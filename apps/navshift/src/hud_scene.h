@@ -1,17 +1,12 @@
 #pragma once
 
+#include "ui_types.h"
+
 #include <cstddef>
 #include <string>
 #include <vector>
 
 namespace navshift {
-
-struct NormalizedRect {
-    float left;
-    float top;
-    float right;
-    float bottom;
-};
 
 struct HudTarget {
     std::wstring id;

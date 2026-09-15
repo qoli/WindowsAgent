@@ -1,6 +1,7 @@
 #include "hud_window.h"
 
 #include "controller_input.h"
+#include "cursor_geometry.h"
 
 #include <d2d1.h>
 #include <dwrite.h>
@@ -200,6 +201,10 @@ public:
         return Render(error);
     }
 
+    void RecordInitializationFailure(const std::wstring& error) {
+        Log("initialization_failed", "reason", NarrowAscii(error));
+    }
+
     int Run() {
         MSG message{};
         while (true) {
@@ -326,22 +331,38 @@ private:
 
         const std::uint16_t pressed = static_cast<std::uint16_t>(current.buttons & ~previous_controller_.buttons);
         if ((pressed & controller_dpad_left) != 0) {
-            changed |= ApplyDirection(Direction::left, L"LEFT");
+            if (!ApplyDirection(Direction::left, L"LEFT", &changed, error)) {
+                return false;
+            }
         } else if ((pressed & controller_dpad_right) != 0) {
-            changed |= ApplyDirection(Direction::right, L"RIGHT");
+            if (!ApplyDirection(Direction::right, L"RIGHT", &changed, error)) {
+                return false;
+            }
         } else if ((pressed & controller_dpad_up) != 0) {
-            changed |= ApplyDirection(Direction::up, L"UP");
+            if (!ApplyDirection(Direction::up, L"UP", &changed, error)) {
+                return false;
+            }
         } else if ((pressed & controller_dpad_down) != 0) {
-            changed |= ApplyDirection(Direction::down, L"DOWN");
+            if (!ApplyDirection(Direction::down, L"DOWN", &changed, error)) {
+                return false;
+            }
         }
         if ((pressed & controller_a) != 0) {
+            if (!ClickMouse(MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, error)) {
+                return false;
+            }
             scene_->status = L"A / SELECT / " + scene_->targets[scene_->selected_index].label;
             Log("controller_button", "button", "A");
+            Log("mouse_click", "button", "left");
             changed = true;
         }
         if ((pressed & controller_b) != 0) {
+            if (!ClickMouse(MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, error)) {
+                return false;
+            }
             scene_->status = L"B / CONTEXT / " + scene_->targets[scene_->selected_index].label;
             Log("controller_button", "button", "B");
+            Log("mouse_click", "button", "right");
             changed = true;
         }
         if ((pressed & controller_y) != 0) {
@@ -352,11 +373,19 @@ private:
 
         const bool stick_active = current.right_x != 0.0F || current.right_y != 0.0F;
         if (stick_active) {
-            constexpr float speed_per_tick = 0.010F;
-            const float dx = std::copysign(current.right_x * current.right_x, current.right_x) * speed_per_tick;
-            const float dy = std::copysign(current.right_y * current.right_y, current.right_y) * speed_per_tick;
-            MovePointer(&*scene_, dx, dy);
-            scene_->status = L"RIGHT STICK / HUD POINTER";
+            constexpr double pixels_per_tick = 24.0;
+            cursor_fraction_x_ += std::copysign(
+                static_cast<double>(current.right_x * current.right_x), static_cast<double>(current.right_x)) * pixels_per_tick;
+            cursor_fraction_y_ += std::copysign(
+                static_cast<double>(current.right_y * current.right_y), static_cast<double>(current.right_y)) * pixels_per_tick;
+            const long delta_x = static_cast<long>(std::trunc(cursor_fraction_x_));
+            const long delta_y = static_cast<long>(std::trunc(cursor_fraction_y_));
+            cursor_fraction_x_ -= static_cast<double>(delta_x);
+            cursor_fraction_y_ -= static_cast<double>(delta_y);
+            if ((delta_x != 0 || delta_y != 0) && !MoveRealCursor(delta_x, delta_y, error)) {
+                return false;
+            }
+            scene_->status = L"RIGHT STICK / REAL CURSOR";
             changed = true;
         }
         if (stick_active != right_stick_active_) {
@@ -371,7 +400,43 @@ private:
         return true;
     }
 
-    bool ApplyDirection(Direction direction, const wchar_t* name) {
+    PixelRect MonitorPixels() const {
+        return PixelRect{monitor_rect_.left, monitor_rect_.top, monitor_rect_.right, monitor_rect_.bottom};
+    }
+
+    bool ClickMouse(DWORD down_flag, DWORD up_flag, std::wstring* error) {
+        std::array<INPUT, 2> inputs{};
+        inputs[0].type = INPUT_MOUSE;
+        inputs[0].mi.dwFlags = down_flag;
+        inputs[1].type = INPUT_MOUSE;
+        inputs[1].mi.dwFlags = up_flag;
+        const UINT sent = SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
+        if (sent != static_cast<UINT>(inputs.size())) {
+            *error = L"SendInput mouse click failed after " + std::to_wstring(sent) +
+                     L" of 2 events: " + std::to_wstring(GetLastError());
+            return false;
+        }
+        return true;
+    }
+
+    bool MoveRealCursor(long delta_x, long delta_y, std::wstring* error) {
+        POINT current{};
+        if (!GetCursorPos(&current)) {
+            *error = L"GetCursorPos failed: " + std::to_wstring(GetLastError());
+            return false;
+        }
+        const PixelPoint next = ClampToScreen(PixelPoint{current.x + delta_x, current.y + delta_y}, MonitorPixels());
+        if (!SetCursorPos(next.x, next.y)) {
+            *error = L"SetCursorPos for right-stick adjustment failed: " + std::to_wstring(GetLastError());
+            return false;
+        }
+        scene_->pointer_x = NormalizeScreenX(next.x, MonitorPixels());
+        scene_->pointer_y = NormalizeScreenY(next.y, MonitorPixels());
+        scene_->pointer_visible = true;
+        return true;
+    }
+
+    bool ApplyDirection(Direction direction, const wchar_t* name, bool* changed, std::wstring* error) {
         const std::size_t previous = scene_->selected_index;
         const std::size_t next = MoveSelection(*scene_, direction);
         scene_->selected_index = next;
@@ -380,9 +445,21 @@ private:
             scene_->status = L"D-PAD " + std::wstring(name) + L" / NO TARGET";
             Log("navigation_blocked", "direction", NarrowAscii(name));
         } else {
+            const PixelPoint center = TargetCenter(scene_->targets[next].bounds, MonitorPixels());
+            if (!SetCursorPos(center.x, center.y)) {
+                *error = L"SetCursorPos for D-pad selection failed: " + std::to_wstring(GetLastError());
+                return false;
+            }
+            cursor_fraction_x_ = 0.0;
+            cursor_fraction_y_ = 0.0;
+            scene_->pointer_x = NormalizeScreenX(center.x, MonitorPixels());
+            scene_->pointer_y = NormalizeScreenY(center.y, MonitorPixels());
+            scene_->pointer_visible = true;
             scene_->status = L"D-PAD " + std::wstring(name) + L" / " + scene_->targets[next].label;
             Log("selection_changed", "target", NarrowAscii(scene_->targets[next].id));
+            Log("cursor_warped", "target", NarrowAscii(scene_->targets[next].id));
         }
+        *changed = true;
         return true;
     }
 
@@ -629,6 +706,8 @@ private:
     ControllerState previous_controller_;
     bool controller_state_observed_ = false;
     bool right_stick_active_ = false;
+    double cursor_fraction_x_ = 0.0;
+    double cursor_fraction_y_ = 0.0;
 
     ID2D1Factory* d2d_factory_ = nullptr;
     IDWriteFactory* write_factory_ = nullptr;
@@ -651,6 +730,7 @@ HudWindow::~HudWindow() = default;
 std::unique_ptr<HudWindow> HudWindow::Create(HINSTANCE instance, HudOptions options, std::wstring* error) {
     auto implementation = std::make_unique<Impl>(instance, std::move(options));
     if (!implementation->Initialize(error)) {
+        implementation->RecordInitializationFailure(*error);
         return nullptr;
     }
     return std::unique_ptr<HudWindow>(new HudWindow(std::move(implementation)));

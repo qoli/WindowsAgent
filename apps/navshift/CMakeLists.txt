@@ -6,10 +6,19 @@ add_executable(navshift WIN32
     src/main.cpp
     src/controller_input.cpp
     src/controller_input.h
+    src/cursor_geometry.cpp
+    src/cursor_geometry.h
     src/hud_scene.cpp
     src/hud_scene.h
     src/hud_window.cpp
     src/hud_window.h
+    src/omniparser_ui_adapter.cpp
+    src/omniparser_ui_adapter.h
+    src/synthetic_ui_adapter.cpp
+    src/synthetic_ui_adapter.h
+    src/ui_snapshot.cpp
+    src/ui_snapshot.h
+    src/ui_types.h
     resources/Navshift.rc
     resources/app.manifest
 )
@@ -46,7 +55,11 @@ include(CTest)
 if(BUILD_TESTING)
     add_executable(hud_scene_tests
         tests/hud_scene_tests.cpp
+        src/cursor_geometry.cpp
         src/hud_scene.cpp
+        src/omniparser_ui_adapter.cpp
+        src/synthetic_ui_adapter.cpp
+        src/ui_snapshot.cpp
     )
     target_compile_features(hud_scene_tests PRIVATE cxx_std_20)
     target_include_directories(hud_scene_tests PRIVATE src)
@@ -54,6 +67,7 @@ if(BUILD_TESTING)
         target_compile_options(hud_scene_tests PRIVATE /W4 /WX /permissive- /utf-8)
     else()
         target_compile_options(hud_scene_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        target_link_options(hud_scene_tests PRIVATE -static)
     endif()
     add_test(NAME hud_scene_tests COMMAND hud_scene_tests)
 endif()

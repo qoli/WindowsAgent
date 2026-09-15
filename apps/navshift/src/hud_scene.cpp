@@ -1,5 +1,8 @@
 #include "hud_scene.h"
 
+#include "synthetic_ui_adapter.h"
+#include "ui_snapshot.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -40,14 +43,16 @@ bool IsValid(const HudScene& scene, std::wstring* reason) {
 }
 
 HudScene MakeDemoScene(std::size_t selected_index, unsigned long long revision) {
-    std::vector<HudTarget> targets{
-        {L"address", L"Address bar", {0.17F, 0.10F, 0.76F, 0.16F}},
-        {L"back", L"Back", {0.045F, 0.10F, 0.085F, 0.16F}},
-        {L"new-tab", L"New tab", {0.78F, 0.10F, 0.90F, 0.16F}},
-        {L"primary-card", L"Primary action", {0.18F, 0.33F, 0.43F, 0.55F}},
-        {L"secondary-card", L"Secondary action", {0.56F, 0.33F, 0.81F, 0.55F}},
-        {L"continue", L"Continue", {0.39F, 0.68F, 0.61F, 0.76F}},
-    };
+    SyntheticUiAdapter adapter;
+    UiSnapshot snapshot;
+    std::wstring error;
+    if (!adapter.Capture(&snapshot, &error)) {
+        return {};
+    }
+    std::vector<HudTarget> targets;
+    for (const auto& element : BoxedElements(snapshot)) {
+        targets.push_back(HudTarget{element.id, element.label, element.bounds});
+    }
     selected_index %= targets.size();
     return HudScene{L"NAVSHIFT", L"CONNECTING CONTROLLER", std::move(targets), selected_index, 0.5F, 0.5F, false, revision};
 }
