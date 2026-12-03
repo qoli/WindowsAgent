@@ -10,7 +10,7 @@ Load it through the skill-owned resolver rather than assembling transport
 configuration from the file:
 
 ```bash
-skill_root="${CODEX_HOME:-$HOME/.codex}/skills/use-windows-pc"
+skill_root="$HOME/.agents/skills/use-windows-pc"
 source "$skill_root/scripts/resolve-pc.sh"
 ```
 

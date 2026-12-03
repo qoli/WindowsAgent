@@ -3,7 +3,7 @@
 Resolve the one configured PC before using these forms:
 
 ```bash
-skill_root="${CODEX_HOME:-$HOME/.codex}/skills/use-windows-pc"
+skill_root="$HOME/.agents/skills/use-windows-pc"
 source "$skill_root/scripts/resolve-pc.sh"
 ```
 
