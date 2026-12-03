@@ -46,6 +46,19 @@ Retired designs.
 
 ## Decide whether the capability belongs in an Action
 
+During development, troubleshooting, or live validation, treat a series of
+operations as repeatedly invoked once it has actually been executed at least
+twice in the current conversation context. Planned or merely described runs do
+not count. At that point, ask the user whether to package that workflow as a
+reusable Rule-owned Action. Include recurring setup and acceptance workflows,
+primitive inputs, and compositions of existing Actions. First check whether an
+existing Action already covers the workflow or can be extended, then propose
+the Action's scope, inputs, and independently observable postcondition.
+
+Repetition alone does not authorize packaging. Follow any existing user decision
+about that workflow rather than asking again, and continue other authorized
+work while awaiting an answer.
+
 Treat an interaction as an Action gap when no existing Action owns its complete,
 evidence-backed postcondition. Create or extend an Action when completion needs:
 
