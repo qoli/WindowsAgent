@@ -72,7 +72,7 @@ func (WindowsDriver) ClickScreen(ctx context.Context, request ScreenPointerClick
 		}
 		return PointerEvidence{}, errors.New("SetCursorPos failed")
 	}
-	if err := clickLeft(ctx, request.Hold); err != nil {
+	if err := clickAfterPointerMove(ctx, request.BeforeButtonDown, func() error { return clickLeft(ctx, request.Hold) }); err != nil {
 		return PointerEvidence{}, err
 	}
 	return PointerEvidence{Backend: BackendSendInputPointer, ScreenX: request.X, ScreenY: request.Y,
@@ -167,7 +167,7 @@ func (WindowsDriver) ClickReference(ctx context.Context, request PointerClickReq
 		}
 		return PointerEvidence{}, errors.New("SetCursorPos failed")
 	}
-	if err := clickLeft(ctx, request.Hold); err != nil {
+	if err := clickAfterPointerMove(ctx, request.BeforeButtonDown, func() error { return clickLeft(ctx, request.Hold) }); err != nil {
 		return PointerEvidence{}, err
 	}
 	return PointerEvidence{Backend: BackendSendInputPointer, ReferenceX: request.ReferenceX, ReferenceY: request.ReferenceY,

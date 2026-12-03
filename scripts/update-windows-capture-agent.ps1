@@ -48,7 +48,7 @@ function Assert-ConsoleExecutable {
     param([Parameter(Mandatory = $true)][string]$Path)
     $subsystem = Get-WindowsPESubsystem -Path $Path
     if ($subsystem -ne 3) {
-        throw "WGC worker executable must use PE console subsystem 3; found subsystem $subsystem: $Path"
+        throw "WGC worker executable must use PE console subsystem 3; found subsystem ${subsystem}: $Path"
     }
 }
 

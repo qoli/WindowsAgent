@@ -69,7 +69,9 @@ func TestDirectPointerRejectsInvalidRequestAndForegroundDrift(t *testing.T) {
 }
 
 func TestDirectPointerReleaseFailureSurvivesCancellation(t *testing.T) {
-	driver := &recordingPointerDriver{err: errors.Join(context.Canceled, &windowsinput.ReleaseError{Cause: errors.New("release failed")})}
+	driver := &recordingPointerDriver{err: errors.Join(context.Canceled,
+		&windowsinput.Error{Code: "INPUT_FOREGROUND_CHANGED", Stage: "revalidating-foreground", Cause: errors.New("foreground changed")},
+		&windowsinput.ReleaseError{Cause: errors.New("release failed")})}
 	controller, _ := NewController(driver, func() (foreground.Info, error) {
 		return foreground.Info{ProcessID: 7, ExecutableName: "Fixture.exe", ExecutablePath: `C:\Apps\Fixture.exe`}, nil
 	})
@@ -77,5 +79,34 @@ func TestDirectPointerReleaseFailureSurvivesCancellation(t *testing.T) {
 	var typed *windowsinput.Error
 	if !errors.As(err, &typed) || typed.Code != "INPUT_RELEASE_FAILED" || !errors.Is(err, context.Canceled) {
 		t.Fatalf("error=%v", err)
+	}
+}
+
+func TestDirectPointerRevalidatesForegroundAfterMovement(t *testing.T) {
+	for _, scenario := range []string{"changed", "unavailable"} {
+		t.Run(scenario, func(t *testing.T) {
+			calls := 0
+			driver := &recordingPointerDriver{}
+			controller, _ := NewController(driver, func() (foreground.Info, error) {
+				calls++
+				info := foreground.Info{ProcessID: 7, ExecutableName: "Fixture.exe", ExecutablePath: `C:\Apps\Fixture.exe`}
+				if calls == 3 {
+					if scenario == "unavailable" {
+						return foreground.Info{}, errors.New("foreground lookup failed")
+					}
+					info.ProcessID++
+				}
+				return info, nil
+			})
+			_, err := controller.ClickDirect(context.Background(), directRequest())
+			wantCode := "INPUT_FOREGROUND_CHANGED"
+			if scenario == "unavailable" {
+				wantCode = "INPUT_FOREGROUND_UNAVAILABLE"
+			}
+			var typed *windowsinput.Error
+			if !errors.As(err, &typed) || typed.Code != wantCode || calls != 3 || driver.buttonDowns != 0 {
+				t.Fatalf("foreground calls=%d button downs=%d error=%v", calls, driver.buttonDowns, err)
+			}
+		})
 	}
 }

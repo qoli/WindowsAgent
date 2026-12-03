@@ -88,7 +88,8 @@ func (c *Controller) ClickDirect(ctx context.Context, request DirectClickRequest
 	}
 	var evidence windowsinput.PointerEvidence
 	if request.Operation == OperationClickScreen {
-		evidence, err = c.driver.ClickScreen(ctx, windowsinput.ScreenPointerClickRequest{X: *request.X, Y: *request.Y, Hold: time.Duration(request.HoldMS) * time.Millisecond})
+		evidence, err = c.driver.ClickScreen(ctx, windowsinput.ScreenPointerClickRequest{X: *request.X, Y: *request.Y, Hold: time.Duration(request.HoldMS) * time.Millisecond,
+			BeforeButtonDown: func() error { return c.validateBeforeButtonDown(request.ExpectedForeground) }})
 	} else {
 		evidence, err = c.driver.ClickCurrent(ctx, windowsinput.CurrentPointerClickRequest{Hold: time.Duration(request.HoldMS) * time.Millisecond})
 	}
@@ -97,6 +98,11 @@ func (c *Controller) ClickDirect(ctx context.Context, request DirectClickRequest
 		var releaseError *windowsinput.ReleaseError
 		if errors.As(err, &releaseError) {
 			code, stage = "INPUT_RELEASE_FAILED", "releasing-input"
+		} else {
+			var inputError *windowsinput.Error
+			if errors.As(err, &inputError) {
+				return DirectClickResult{}, err
+			}
 		}
 		return DirectClickResult{}, &windowsinput.Error{Code: code, Stage: stage, Cause: fmt.Errorf("direct pointer %s: %w", request.Operation, err)}
 	}

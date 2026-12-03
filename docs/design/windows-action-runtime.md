@@ -145,7 +145,14 @@ The driver rejects coordinates outside the current primary monitor. No
 same pointer controller and driver as Rule Actions. Pointer operations are
 serialized so another invocation cannot move the pointer between a move and
 its click. The controller checks exact foreground PID/name/path twice before
-injection. No Rule, manifest, or executable allowlist is required.
+movement. After moving, coordinate clicks allow a cancellable 40 ms interval
+for message-driven UI position and hover state to update, then revalidate the
+foreground again immediately before button-down. The requested `holdMs` still
+measures only the button hold. A failed post-move foreground check sends no
+button-down and preserves its `INPUT_FOREGROUND_*` error. Current-position
+clicks do not move or add this interval. Rule reference-coordinate clicks use
+the same movement interval and post-move foreground check. No Rule, manifest,
+or executable allowlist is required for direct input.
 
 Native clicks and current-pointer sampling temporarily use per-monitor-v2 DPI
 awareness on a pinned OS thread, then restore its previous context. Their
@@ -182,3 +189,12 @@ exactly one terminal event. Cancelling another Action during `task.sleep`
 produced one `action.cancelled`; the second-click counter remained unchanged
 beyond the original wait. These cases validate literal input and workflow
 cancellation, not a game objective or native release-failure injection.
+
+On 2026-12-04 the installed Agent passed ReShade 6.8.0 acceptance in Forza
+Horizon 6, with an unmatched foreground executable in Session 1 at 2560x1440,
+175% scaling, and approximately 120 FPS. Six coordinate clicks through the
+formal `windows-pointer-action-v1` API, each with a 40 ms button hold, changed
+the requested tab on the first click, including the RenoDX add-on tab. Fresh
+WGC captures independently confirmed each transition. The ReShade configuration
+file remained byte-identical and the overlay was closed after acceptance.
+This validates those observed UI transitions, not other frame rates or games.

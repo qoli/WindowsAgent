@@ -644,6 +644,9 @@ coordinates from a fresh native-density capture. The request is sent to
 `POST /v1/pointer-inputs/invoke` and follows the same durable status, watch,
 stop, and terminal-result contract as direct key input. Use
 `pointer click-current-position` to click without moving the cursor.
+Coordinate clicks wait 40 ms after moving so message-driven UI can update its
+position and hover state, then check the foreground again before pressing.
+`holdMs` remains the duration of the button hold.
 
 For a bounded sequence of literal inputs and waits, a caller-authored
 `windows-starlark-action-v1` package can use `windows.input.press`,

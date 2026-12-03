@@ -52,6 +52,8 @@ type PointerClickRequest struct {
 	ReferenceX int
 	ReferenceY int
 	Hold       time.Duration
+	// BeforeButtonDown revalidates caller-owned state after movement settles.
+	BeforeButtonDown func() error
 }
 
 type CurrentPointerClickRequest struct {
@@ -62,6 +64,8 @@ type CurrentPointerClickRequest struct {
 type ScreenPointerClickRequest struct {
 	X, Y int
 	Hold time.Duration
+	// BeforeButtonDown revalidates caller-owned state after movement settles.
+	BeforeButtonDown func() error
 }
 
 type PointerEvidence struct {

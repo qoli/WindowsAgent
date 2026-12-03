@@ -72,7 +72,8 @@ func (c *Controller) Run(ctx context.Context, pkg *Package, inputs map[string]an
 		if coordinateErr != nil {
 			return nil, coordinateErr
 		}
-		evidence, err = c.driver.ClickReference(ctx, windowsinput.PointerClickRequest{ReferenceX: x, ReferenceY: y, Hold: time.Duration(holdMS) * time.Millisecond})
+		evidence, err = c.driver.ClickReference(ctx, windowsinput.PointerClickRequest{ReferenceX: x, ReferenceY: y, Hold: time.Duration(holdMS) * time.Millisecond,
+			BeforeButtonDown: func() error { return c.validateBeforeButtonDown(foreground.IdentityOf(before)) }})
 		result["coordinateSpace"] = "reference-1920x1080-centered"
 		result["x"] = evidence.ReferenceX
 		result["y"] = evidence.ReferenceY
@@ -99,6 +100,17 @@ func (c *Controller) Run(ctx context.Context, pkg *Package, inputs map[string]an
 		return nil, err
 	}
 	return json.Marshal(result)
+}
+
+func (c *Controller) validateBeforeButtonDown(expected foreground.Identity) error {
+	current, err := c.foreground()
+	if err != nil {
+		return &windowsinput.Error{Code: "INPUT_FOREGROUND_UNAVAILABLE", Stage: "revalidating-foreground-before-button-down", Cause: err}
+	}
+	if !expected.Matches(current) {
+		return &windowsinput.Error{Code: "INPUT_FOREGROUND_CHANGED", Stage: "revalidating-foreground-before-button-down", Cause: errors.New("foreground process changed after pointer movement")}
+	}
+	return nil
 }
 
 func integer(v any) (int, error) {
