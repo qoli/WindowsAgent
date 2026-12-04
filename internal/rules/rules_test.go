@@ -235,11 +235,12 @@ func TestEliteRuleDeclaresResidentW480RuntimeAndFiniteActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(profiles) != 2 || profiles[0].ID != "ocr/text-regions" ||
-		profiles[0].Runtime != PpOcrTextRegionsWorkerRuntimeV1 || profiles[0].Residency != ResidencyRuleActive ||
-		profiles[0].ArtifactID != "ppocrv6-small-det-onnx-official" ||
-		profiles[1].ID != "ocr/w480" || profiles[1].Runtime != PpOcrWorkerRuntimeV1 ||
-		profiles[1].Residency != ResidencyRuleActive || profiles[1].ArtifactID != "ppocrv6-small-rec-onnx-official-w480" {
+	wantProfiles := []RuntimeProfile{
+		{ID: "ocr/hud-english-w480", RuleID: "EliteDangerous64.exe", Runtime: PpOcrWorkerRuntimeV1, Residency: ResidencyRuleActive, ArtifactID: "ppocrv5-english-mobile-rec-onnx-official-w480"},
+		{ID: "ocr/text-regions", RuleID: "EliteDangerous64.exe", Runtime: PpOcrTextRegionsWorkerRuntimeV1, Residency: ResidencyRuleActive, ArtifactID: "ppocrv6-small-det-onnx-official"},
+		{ID: "ocr/w480", RuleID: "EliteDangerous64.exe", Runtime: PpOcrWorkerRuntimeV1, Residency: ResidencyRuleActive, ArtifactID: "ppocrv6-small-rec-onnx-official-w480"},
+	}
+	if !reflect.DeepEqual(profiles, wantProfiles) {
 		t.Fatalf("profiles = %+v", profiles)
 	}
 	action, err := store.ResolveAction("elite-dangerous/flight-prompt-text")
@@ -248,6 +249,15 @@ func TestEliteRuleDeclaresResidentW480RuntimeAndFiniteActions(t *testing.T) {
 	}
 	if action.Runtime != PpOcrActionRuntimeV1 || action.RuntimeProfile != "ocr/w480" || action.Execution.Completion != CompletionReturn {
 		t.Fatalf("action = %+v", action)
+	}
+	for _, id := range []string{"elite-dangerous/ship-speed-text", "elite-dangerous/ship-heat-text"} {
+		hud, err := store.ResolveAction(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hud.Runtime != PpOcrActionRuntimeV1 || hud.RuntimeProfile != "ocr/hud-english-w480" || hud.Execution.Completion != CompletionReturn {
+			t.Fatalf("HUD Action = %+v", hud)
+		}
 	}
 	flightStatus, err := store.ResolveAction("elite-dangerous/flight-status")
 	if err != nil {

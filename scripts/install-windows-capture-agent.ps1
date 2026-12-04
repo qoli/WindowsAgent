@@ -109,16 +109,43 @@ $sourceRuleDirectories = @(Get-ChildItem -LiteralPath $sourceRules -Directory)
 if ($sourceRuleDirectories.Count -eq 0 -and -not $AllowEmptyRules) {
     throw "Rules directory must contain at least one executable Rule plugin"
 }
-$requiresOCRRuntime = $false
+$ocrRuntimeFiles = @()
+$smallRecognitionFiles = @(
+    "ppocrv6-small-rec-w480.onnx",
+    "ppocrv6-small-characters.json"
+)
 foreach ($sourceRuleDirectory in $sourceRuleDirectories) {
     $ruleDescriptor = Get-Content -LiteralPath (Join-Path $sourceRuleDirectory.FullName "rule.json") `
         -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
-    if (@($ruleDescriptor.runtimeProfiles.PSObject.Properties).Count -ne 0) {
-        $requiresOCRRuntime = $true
+    foreach ($property in $ruleDescriptor.runtimeProfiles.PSObject.Properties) {
+        $ocrProfile = $property.Value
+        switch -CaseSensitive ($ocrProfile.runtime) {
+            "ppocr-onnx-dml-worker-v1" {
+                $artifactId = [string]$ocrProfile.artifactId
+                if ($artifactId -ceq "ppocrv6-small-rec-onnx-official-w480") {
+                    $ocrRuntimeFiles += @("runtime-config.json") + $smallRecognitionFiles
+                } else {
+                    if ($artifactId -cnotmatch '\A[a-z0-9]+(-[a-z0-9]+)*\z') {
+                        throw "invalid OCR recognition artifact ID: $artifactId"
+                    }
+                    $ocrRuntimeFiles += @(
+                        "recognition\$artifactId\runtime-config.json",
+                        "recognition\$artifactId\model.onnx",
+                        "recognition\$artifactId\characters.json"
+                    )
+                }
+            }
+            "ppocr-onnx-dml-text-regions-worker-v1" {
+                $ocrRuntimeFiles += @("text-regions-runtime-config.json", "ppocrv6-small-det.onnx") + $smallRecognitionFiles
+            }
+            default { throw "unsupported resident OCR runtime: $($ocrProfile.runtime)" }
+        }
     }
 }
+$requiresOCRRuntime = $ocrRuntimeFiles.Count -ne 0
 $sourceOCRRuntime = $null
 if ($requiresOCRRuntime) {
+    $ocrRuntimeFiles = @("PpOcr.DirectML.exe") + @($ocrRuntimeFiles | Select-Object -Unique)
     if ([String]::IsNullOrWhiteSpace($OCRRuntimeBundlePath)) {
         throw "at least one Rule declares a resident runtime profile; OCRRuntimeBundlePath is required"
     }
@@ -126,14 +153,7 @@ if ($requiresOCRRuntime) {
     if (-not (Test-Path -LiteralPath $sourceOCRRuntime -PathType Container)) {
         throw "OCR runtime bundle directory does not exist: $sourceOCRRuntime"
     }
-    foreach ($name in @(
-        "PpOcr.DirectML.exe",
-        "runtime-config.json",
-        "text-regions-runtime-config.json",
-        "ppocrv6-small-det.onnx",
-        "ppocrv6-small-rec-w480.onnx",
-        "ppocrv6-small-characters.json"
-    )) {
+    foreach ($name in $ocrRuntimeFiles) {
         if (-not (Test-Path -LiteralPath (Join-Path $sourceOCRRuntime $name) -PathType Leaf)) {
             throw "OCR runtime bundle is missing required file: $name"
         }
@@ -342,16 +362,10 @@ foreach ($runtime in $runtimeSources.GetEnumerator()) {
 }
 if ($requiresOCRRuntime) {
     New-Item -ItemType Directory -Path $installedOCRRuntime -Force | Out-Null
-    foreach ($name in @(
-        "PpOcr.DirectML.exe",
-        "runtime-config.json",
-        "text-regions-runtime-config.json",
-        "ppocrv6-small-det.onnx",
-        "ppocrv6-small-rec-w480.onnx",
-        "ppocrv6-small-characters.json"
-    )) {
-        Copy-Item -LiteralPath (Join-Path $sourceOCRRuntime $name) `
-            -Destination (Join-Path $installedOCRRuntime $name) -Force
+    foreach ($name in $ocrRuntimeFiles) {
+        $destination = Join-Path $installedOCRRuntime $name
+        New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $sourceOCRRuntime $name) -Destination $destination -Force
     }
 }
 if (Test-Path -LiteralPath $eventTokenFile) {

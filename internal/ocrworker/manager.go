@@ -180,18 +180,14 @@ func (m *Manager) startLocked(ctx context.Context, profile rules.RuntimeProfile)
 	}
 	switch profile.Runtime {
 	case rules.PpOcrWorkerRuntimeV1:
-		client, err := Start(context.Background(), m.runtimeRoot)
+		client, err := Start(context.Background(), m.runtimeRoot, profile.ArtifactID)
 		if err != nil {
 			return err
 		}
 		initialized := client.Initialized()
-		if initialized.Model.ArtifactID != profile.ArtifactID {
-			_ = client.Close()
-			return fmt.Errorf("OCR runtime artifact mismatch: Rule=%s worker=%s", profile.ArtifactID, initialized.Model.ArtifactID)
-		}
 		m.recognitionClients[profile.ID] = client
 		m.logger.Info("ocr_worker_started", "rule_id", profile.RuleID, "profile_id", profile.ID,
-			"process_id", initialized.ProcessID, "model_load_ms", initialized.ModelLoadMS)
+			"artifact_id", initialized.Model.ArtifactID, "process_id", initialized.ProcessID, "model_load_ms", initialized.ModelLoadMS)
 		return nil
 	case rules.PpOcrTextRegionsWorkerRuntimeV1:
 		client, err := StartTextRegions(context.Background(), m.runtimeRoot)

@@ -2,6 +2,11 @@
   "schemaVersion": 6,
   "description": "Elite Dangerous exposes finite observation and binding-resolved keyboard Actions plus supervised streaming flight workflows; registrations remain opt-in.",
   "runtimeProfiles": {
+    "ocr/hud-english-w480": {
+      "runtime": "ppocr-onnx-dml-worker-v1",
+      "residency": "while-rule-active",
+      "artifactId": "ppocrv5-english-mobile-rec-onnx-official-w480"
+    },
     "ocr/w480": {
       "runtime": "ppocr-onnx-dml-worker-v1",
       "residency": "while-rule-active",
@@ -148,7 +153,7 @@
     "elite-dangerous/ship-speed-text": {
       "path": "Actions/ship-speed-text",
       "runtime": "ppocr-w480-text-v1",
-      "runtimeProfile": "ocr/w480",
+      "runtimeProfile": "ocr/hud-english-w480",
       "execution": {"completion": "return"},
       "registrableAs": []
     },
@@ -175,7 +180,7 @@
     "elite-dangerous/ship-heat-text": {
       "path": "Actions/ship-heat-text",
       "runtime": "ppocr-w480-text-v1",
-      "runtimeProfile": "ocr/w480",
+      "runtimeProfile": "ocr/hud-english-w480",
       "execution": {"completion": "return"},
       "registrableAs": []
     },

@@ -3,8 +3,9 @@
   "title": "Read Elite Dangerous ship speed digits",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
-  "referenceRegion": {"x": 1100, "y": 815, "w": 65, "h": 50},
+  "referenceRegion": {"x": 1100, "y": 809, "w": 59, "h": 39},
   "sampling": "reference",
-  "maxPixels": 3250,
-  "characterConstraint": "digits"
+  "maxPixels": 2301,
+  "characterConstraint": "digits",
+  "pixelFilter": {"mode": "rgb-threshold", "minRed": 190, "minGreen": 50, "maxBlue": 150, "minRedMinusBlue": 65, "minGreenMinusBlue": 20}
 }

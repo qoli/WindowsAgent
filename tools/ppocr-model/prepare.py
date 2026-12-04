@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare the official PP-OCRv6 small ONNX artifacts for WindowsAgent."""
+"""Prepare the pinned PP-OCR detection and recognition artifacts for WindowsAgent."""
 
 from __future__ import annotations
 
@@ -30,6 +30,14 @@ ARCHIVES = {
         "modelSha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
         "configSha256": "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1",
     },
+}
+ENGLISH_MOBILE_BASE = (
+    "https://huggingface.co/PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx/resolve/"
+    "3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b"
+)
+ENGLISH_MOBILE_FILES = {
+    "inference.onnx": "b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f",
+    "inference.yml": "27e91d0582f40168aa218303c76e184bc78fa7a5d105aad0cfbad8458b441067",
 }
 
 
@@ -127,6 +135,75 @@ def extract_characters(config: Path) -> list[str]:
     return characters
 
 
+def specialize_recognition(source: Path, destination: Path, input_width: int, *, target_opset: int | None = None) -> None:
+    try:
+        import onnx
+    except ImportError as error:
+        raise PrepareError("onnx==1.19.1 is required to specialize the recognition input shape") from error
+
+    model = onnx.load(source)
+    if target_opset is not None:
+        model = onnx.version_converter.convert_version(model, target_opset)
+    dimensions = model.graph.input[0].type.tensor_type.shape.dim
+    if len(dimensions) != 4:
+        raise PrepareError("recognition ONNX input must have rank 4")
+    for dimension, value in zip(dimensions, [1, 3, 48, input_width]):
+        dimension.ClearField("dim_param")
+        dimension.dim_value = value
+    model = onnx.shape_inference.infer_shapes(model)
+    onnx.checker.check_model(model, full_check=True)
+    onnx.save(model, destination)
+
+
+def prepare_english_mobile(output: Path, input_width: int) -> Path:
+    artifact_id = f"ppocrv5-english-mobile-rec-onnx-official-w{input_width}"
+    destination = output / "recognition" / artifact_id
+    model_path = destination / "model.onnx"
+    dictionary_path = destination / "characters.json"
+
+    with tempfile.TemporaryDirectory(prefix="ppocrv5-english-mobile-") as temporary_value:
+        temporary = Path(temporary_value)
+        for filename, digest in ENGLISH_MOBILE_FILES.items():
+            path = temporary / filename
+            download(f"{ENGLISH_MOBILE_BASE}/{filename}", path)
+            require_hash(path, digest, f"PP-OCRv5 English Mobile {filename}")
+        characters = extract_characters(temporary / "inference.yml")
+        destination.mkdir(parents=True)
+        # Convert the official opset 7 graph to the existing recognition worker's opset 11 contract.
+        specialize_recognition(temporary / "inference.onnx", model_path, input_width, target_opset=11)
+    dictionary_path.write_text(
+        json.dumps(characters, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8"
+    )
+
+    config = {
+        "schemaVersion": 1,
+        "runtime": "ppocr-onnx-dml-v1",
+        "pipeline": "text-line-recognition",
+        "model": {
+            "artifactId": artifact_id,
+            "format": "onnx",
+            "filename": model_path.name,
+            "sha256": sha256_file(model_path),
+            "opset": 11,
+            "inputName": "x",
+            "outputName": "fetch_name_0",
+            "inputHeight": 48,
+            "inputWidth": input_width,
+            "classCount": len(characters) + 1,
+        },
+        "characters": {
+            "filename": dictionary_path.name,
+            "sha256": sha256_file(dictionary_path),
+            "count": len(characters),
+            "blankIndex": 0,
+        },
+        "inference": {"device": "directml:0"},
+    }
+    config_path = destination / "runtime-config.json"
+    config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    return config_path
+
+
 def run(argv: list[str]) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", required=True)
@@ -171,23 +248,10 @@ def run(argv: list[str]) -> int:
             encoding="utf-8",
         )
 
-    try:
-        import onnx
-    except ImportError as error:
-        raise PrepareError("onnx==1.19.1 is required to specialize the recognition input shape") from error
     source_model = output / files["recognitionModel"]
     specialized_name = f"ppocrv6-small-rec-w{args.recognition_input_width}.onnx"
     specialized_path = output / specialized_name
-    model = onnx.load(source_model)
-    dimensions = model.graph.input[0].type.tensor_type.shape.dim
-    if len(dimensions) != 4:
-        raise PrepareError("recognition ONNX input must have rank 4")
-    for dimension, value in zip(dimensions, [1, 3, 48, args.recognition_input_width]):
-        dimension.ClearField("dim_param")
-        dimension.dim_value = value
-    model = onnx.shape_inference.infer_shapes(model)
-    onnx.checker.check_model(model, full_check=True)
-    onnx.save(model, specialized_path)
+    specialize_recognition(source_model, specialized_path, args.recognition_input_width)
 
     artifact = {
         "schemaVersion": 1,
@@ -283,6 +347,7 @@ def run(argv: list[str]) -> int:
     text_regions_config_path.write_text(
         json.dumps(text_regions_config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
+    english_config_path = prepare_english_mobile(output, args.recognition_input_width)
     print(
         json.dumps(
             {
@@ -290,6 +355,7 @@ def run(argv: list[str]) -> int:
                 "manifest": str(artifact_path),
                 "runtimeConfig": str(config_path),
                 "textRegionsRuntimeConfig": str(text_regions_config_path),
+                "englishMobileRuntimeConfig": str(english_config_path),
                 "characterCount": len(characters),
             }
         )

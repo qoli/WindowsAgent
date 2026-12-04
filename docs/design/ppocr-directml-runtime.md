@@ -16,8 +16,8 @@ implemented. The same executable also implements a separately declared
 `ppocr-onnx-dml-v1` is a game-neutral OCR foundation. Its implemented pipeline
 is `text-line-recognition`: a trusted caller supplies one already cropped RGB24
 text-line region, exact dimensions, capture time, artifact identity, and
-SHA-256. In worker mode the runtime validates the pinned PP-OCRv6 small
-recognition ONNX model and generated character dictionary once, then handles
+SHA-256. In worker mode the runtime validates the profile's pinned recognition
+ONNX model and generated character dictionary once, then handles
 strictly framed finite recognition requests through that same initialized
 DirectML session.
 
@@ -77,23 +77,24 @@ Boxes touching the ROI's left edge return an explicitly empty left context.
 Only the game classifier interprets left context; a required label with missing
 or ambiguous context becomes `UNKNOWN`.
 
-The visual ship-speed path reuses the same resident profile but owns a separate
-reference-density ROI:
+The visual ship-speed and ship-heat paths each own a reference-density ROI in
+their Rule Action manifest. Both consume the line recognizer's raw and
+digit-constrained results.
 
 ```text
-65x50 fixed speed-number ROI
+fixed speed-number ROI
   -> aspect-preserved 480x48 recognition input with right padding
   -> unrestricted and digit-only CTC candidates
   -> confidence and raw-versus-constrained margin checks
   -> STOPPED 0 / LOW_SPEED 1-9 / MOVING >=10 / UNKNOWN
 ```
 
-The recognition model and its complete character dictionary are unchanged.
 Digit-constrained decoding restricts each CTC timestep to blank plus `0`–`9`,
 while retaining the unrestricted candidate as evidence. The classifier accepts
 one through four digits only when constrained confidence is at least `0.55`
 and `max(0, rawConfidence - constrainedConfidence)` is at most `0.12`.
-Qualified zero is `STOPPED`; `1-9` becomes `LOW_SPEED` without a public exact
+`STOPPED` requires the Rule-owned slashed-zero glyph evidence. `1-9` becomes
+`LOW_SPEED` without a public exact
 `displayValue`; values of at least `10` become `MOVING` with the concrete
 display value. Otherwise it reports `UNKNOWN`; Player Journal, `Status.json`, and requested
 throttle are not fallback sources. The detector-based speed Action remains a
@@ -149,6 +150,20 @@ the specialized artifact SHA-256 is
 `5352753ebb51f62d5e37d66b3efb1268280edad0f0ffe4ac9a993b535dca3cd5`.
 The transform changes only declared input dimensions and runs ONNX shape
 inference and the full checker.
+
+The same preparer pins the [official PP-OCRv5 English Mobile ONNX export](https://huggingface.co/PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx)
+and its character dictionary. It converts the graph from opset 7 to opset 11
+and specializes it to the same fixed input shape. The `w480` model ID is
+`ppocrv5-english-mobile-rec-onnx-official-w480`, with SHA-256
+`8ff88e6ddce0e6d8c6dbdfc128d07bbb13a72108f3d220af1e25b24ec3e2a21d`.
+
+The Agent uses `runtime-config.json` and the original root-level files for the
+PP-OCRv6 Small line recognizer. Each additional line recognizer uses
+`recognition/<artifactId>/runtime-config.json`, `model.onnx`, and
+`characters.json` under the bundle root. The installer copies the files
+required by the supplied Rule profiles. At startup, the worker verifies the
+model and dictionary hashes from its config and the Agent verifies the
+initialized artifact ID against the Rule declaration.
 
 ## DirectML and failure policy
 

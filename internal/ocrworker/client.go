@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"time"
 
@@ -24,6 +25,10 @@ const (
 	ProtocolVersion = 2
 	MaxFrameBytes   = 512 << 10
 )
+
+const legacyRecognitionArtifactID = "ppocrv6-small-rec-onnx-official-w480"
+
+var recognitionArtifactIDPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 type Request struct {
 	RequestID           string
@@ -123,18 +128,38 @@ type Client struct {
 	closed      bool
 }
 
-func Start(ctx context.Context, root string) (*Client, error) {
+func recognitionWorkerPaths(root, artifactID string) (map[string]string, error) {
+	executable := filepath.Join(root, "PpOcr.DirectML.exe")
+	if artifactID == legacyRecognitionArtifactID {
+		return map[string]string{
+			"executable": executable,
+			"config":     filepath.Join(root, "runtime-config.json"),
+			"model":      filepath.Join(root, "ppocrv6-small-rec-w480.onnx"),
+			"characters": filepath.Join(root, "ppocrv6-small-characters.json"),
+		}, nil
+	}
+	if !recognitionArtifactIDPattern.MatchString(artifactID) {
+		return nil, fmt.Errorf("invalid OCR recognition artifact ID %q", artifactID)
+	}
+	modelRoot := filepath.Join(root, "recognition", artifactID)
+	return map[string]string{
+		"executable": executable,
+		"config":     filepath.Join(modelRoot, "runtime-config.json"),
+		"model":      filepath.Join(modelRoot, "model.onnx"),
+		"characters": filepath.Join(modelRoot, "characters.json"),
+	}, nil
+}
+
+func Start(ctx context.Context, root, artifactID string) (*Client, error) {
 	if ctx == nil {
 		return nil, errors.New("OCR worker context is required")
 	}
 	if root == "" || !filepath.IsAbs(root) {
 		return nil, errors.New("OCR runtime root must be absolute")
 	}
-	paths := map[string]string{
-		"executable": filepath.Join(root, "PpOcr.DirectML.exe"),
-		"config":     filepath.Join(root, "runtime-config.json"),
-		"model":      filepath.Join(root, "ppocrv6-small-rec-w480.onnx"),
-		"characters": filepath.Join(root, "ppocrv6-small-characters.json"),
+	paths, err := recognitionWorkerPaths(root, artifactID)
+	if err != nil {
+		return nil, err
 	}
 	for label, name := range paths {
 		info, err := os.Stat(name)
@@ -179,6 +204,11 @@ func Start(ctx context.Context, root string) (*Client, error) {
 		_ = command.Process.Kill()
 		_ = command.Wait()
 		return nil, errors.New("OCR worker initialize response does not match the w480 DirectML contract")
+	}
+	if initialized.Model.ArtifactID != artifactID {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+		return nil, fmt.Errorf("OCR runtime artifact mismatch: Rule=%s worker=%s", artifactID, initialized.Model.ArtifactID)
 	}
 	client.initialized = initialized
 	return client, nil

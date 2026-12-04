@@ -289,16 +289,17 @@ python3 tools/screenparser-runtime/publish.py \
   --output-dir "$PWD/.build/screenparser-directml"
 ```
 
-Prepare the pinned PP-OCRv6 small artifacts and runtime:
+Prepare the pinned PP-OCRv6 Small and PP-OCRv5 English Mobile artifacts and runtime:
 
 ```bash
 python3 -m pip install -r tools/ppocr-model/requirements-build.in
 python3 tools/ppocr-model/prepare.py \
-  --output-dir "$PWD/.build/ppocrv6-small-w480" \
+  --output-dir "$PWD/.build/ppocr-w480-bundle" \
   --recognition-input-width 480
 python3 tools/ppocr-runtime/publish.py \
   --dotnet "$(command -v dotnet)" \
   --output-dir "$PWD/.build/ppocr-directml"
+cp "$PWD/.build/ppocr-directml/PpOcr.DirectML.exe" "$PWD/.build/ppocr-w480-bundle/"
 ```
 
 Production PP-OCR and ScreenParser paths validate pinned model/runtime
