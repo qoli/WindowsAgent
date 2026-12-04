@@ -21,7 +21,11 @@ collects at most one high-confidence ridge point from each of the same 54
 structural directions, performs one algebraic circle fit, applies one fixed
 median/MAD residual trim, and refits exactly once. At least 36 inliers are
 required. Candidate fitting may use at most 1200 evenly spaced accepted pixels,
-and dense planes above 6000 accepted pixels reject explicitly. The fit exposes
+and dense planes above 6000 accepted pixels reject explicitly. Candidate
+scoring builds row prefix counts from those same sampled pixels. Each
+annulus sums its clipped disk spans and subtracts the inner disk, preserving
+the radial boundaries and sample weights while bounding scoring work by ring
+diameters instead of the number of accepted pixels. The fit exposes
 its point/inlier counts, residual p95, and centre covariance XX/XY/YY/trace;
 covariance trace above 4 square pixels rejects as `CENTER_COVARIANCE_HIGH`.
 These steps only choose the centre at which the unchanged structural classifier

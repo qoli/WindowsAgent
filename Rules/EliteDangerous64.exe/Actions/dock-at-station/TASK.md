@@ -1,4 +1,39 @@
-# Elite Dangerous dock at station
+# Named primary distance observation
+
+Optional targetName selects the named forward HUD distance source before range
+admission and is passed unchanged to the safe-advance child. Omission retains
+the existing lower-left source. A failed named observation never switches to
+that source. Before a named call, the caller uses
+`select-and-lock-destination` to establish the exact Station in NAVIGATION
+during the current session. After returning to Solo, repeat that selection and
+confirm the Compass is visible. The CONTACTS tab is used later for the docking
+request.
+Three range samples in the last five attempts that are unreadable,
+discontinuous, or show a competing detached upper range trigger a stationary
+Compass correction. An isolated successful read can occur between failures
+in a view with overlapping HUD text. After the first sign of interference,
+the Action completes the five-sample window before applying forward throttle.
+For a Compass correction, it checks normal-space flight flags,
+commands 0%, and reads two distinct STOPPED frames before using the Compass
+`DOCKING_APPROACH` profile. This handles partial cockpit occlusion when the
+ordinary alignment radius would accept a marker below center. The same
+threshold after the first correction allows a second stationary correction
+aimed six pixels above and six pixels left
+of Compass center. This moves the Station away from the cockpit edge and
+the altitude scale beside its distance text. Each correction discards the
+earlier range trend. Ten consecutive unreadable named distances end the
+wait explicitly. Only a fresh
+named-distance trend can authorize forward throttle or a docking request.
+
+The named safe-advance child uses the bounded speed estimate, measured
+reacquisition while coasting, and stopped arrival described in
+`advance-toward-station`. It enables stationary Compass correction with
+a 120-second movement and confirmation window. Before requesting docking,
+this Action starts a fresh trend and
+requires its own measured range confirmations. The terminal result records
+targetName and distanceSource.
+
+## Elite Dangerous dock at station
 
 This interruptible linear streaming Action owns the complete low-latency
 docking workflow. It first closes the left panel and waits for the canonical
@@ -8,8 +43,8 @@ apart establish a track; a larger one-frame jump is rejected as an OCR outlier
 and cannot admit the workflow. Two mutually continuous readings on the new
 scale deliberately rebase the track. Admission needs at least three trusted
 trend samples and the last two accepted samples must both be `ALLOWED`.
-`UNKNOWN` remains a streamed waiting state and cannot cause movement. Three
-trusted `DENIED` samples conditionally invoke `advance-toward-station` once at
+`UNKNOWN` remains a streamed waiting state and cannot authorize forward
+throttle. Three trusted `DENIED` samples conditionally invoke `advance-toward-station` once at
 75% throttle, with a 7000m stop target and a 30-second hard limit. The child
 Action owns throttle-zero compensation. After it completes at 0%, this Action
 discards the pre-movement trend and independently rebuilds the range Gate.

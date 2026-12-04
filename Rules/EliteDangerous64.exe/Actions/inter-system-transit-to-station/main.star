@@ -90,11 +90,15 @@ def main(ctx):
             fail("plot-route-to-system did not establish one exact hop")
         emit_update("ROUTE_READY", sample, target_name=destination_system, child_action="elite-dangerous/plot-route-to-system", commanded_throttle=0, reason=route["result"] + ":" + route["routeId"])
 
+        route_target = action.call(id="elite-dangerous/restore-single-hop-route-target", inputs={"targetSystem": destination_system})
+        if not route_target["targetLockConfirmed"] or route_target["routeId"] != route["routeId"]:
+            fail("single-hop route target did not match the plotted route identity")
+
         stream.activity(message="Starting one-System hyperspace jump", level="info")
         emit_update("LOCKING_SYSTEM", sample, target_name=destination_system, child_action="elite-dangerous/hyperspace-jump-to-system", commanded_throttle=0, reason="PLOTTED_ROUTE_CONFIRMED")
         jump = action.call(id="elite-dangerous/hyperspace-jump-to-system", inputs={
             "targetSystem": destination_system,
-            "targetSystemAddress": None,
+            "targetSystemAddress": route_target["targetSystemAddress"],
             "targetLockConfirmed": True,
             "startMode": jump_start_mode,
             "normalSpaceConfirmed": jump_start_mode == "NORMAL_SPACE",
@@ -148,7 +152,7 @@ def main(ctx):
 
     stream.activity(message="Starting station docking", level="info")
     emit_update("DOCKING", sample, target_name=destination_station, child_action="elite-dangerous/dock-at-station", commanded_throttle=0)
-    docking = action.call(id="elite-dangerous/dock-at-station", inputs={})
+    docking = action.call(id="elite-dangerous/dock-at-station", inputs={"targetName": destination_station})
     if not docking["completed"] or docking["finalPhase"] != "VISUAL_CONFIRMATION_REQUIRED":
         fail("dock-at-station did not reach visual confirmation handoff")
     action.clear_on_failure()

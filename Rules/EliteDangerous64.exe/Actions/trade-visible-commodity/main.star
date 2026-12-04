@@ -100,51 +100,137 @@ def inspect_market(raw, operation, commodity_name, station_name):
         "trustedText": trusted_text,
     }
 
+def quantity_number(text):
+    text = text.replace(" ", "").replace(",", "")
+    if not text:
+        return None
+    for i in range(len(text)):
+        if text[i] not in "0123456789":
+            return None
+    return int(text)
+
+def quote_credits(text, suffix, allow_zero_glyph=False):
+    compact = text.upper().replace(" ", "")
+    if not compact.endswith(suffix):
+        return None
+    digits = compact[:-len(suffix)]
+    if allow_zero_glyph and digits == "O":
+        return 0
+    return quantity_number(digits)
+
 def inspect_dialog(raw, operation, commodity_name):
     expected_commodity = normalize_text(commodity_name)
     expected_title = "BUYCOMMODITY" if operation == "BUY" else "SELLCOMMODITY"
     commodity_confirmed = False
     title_confirmed = False
+    buttons = []
+    quote_label = "TOTALSPENDING" if operation == "BUY" else "TOTALINCOME"
+    quote_found = False
+    totals = []
+    unit_prices = []
     for region in raw["regions"]:
         if not trusted(region):
             continue
         normalized = normalize_text(region["text"])
+        box = bounds(region)
         if normalized == expected_commodity:
             commodity_confirmed = True
         if normalized == expected_title:
             title_confirmed = True
-    return {"commodityConfirmed": commodity_confirmed, "titleConfirmed": title_confirmed}
+        y = box["centerY"]
+        if normalized == quote_label:
+            quote_found = True
+        if y >= 450.0 and y <= 508.0:
+            total = quote_credits(region["text"], "CR", allow_zero_glyph=operation == "BUY")
+            if total != None:
+                totals.append(total)
+        if y >= 505.0 and y <= 548.0:
+            unit_price = quote_credits(region["text"], "CRPERUNIT")
+            if unit_price != None and unit_price > 0:
+                unit_prices.append(unit_price)
+        if normalized == operation and y >= 525.0:
+            buttons.append({"x": int(box["centerX"]), "y": int(y)})
+    quote = None
+    if quote_found and len(totals) == 1 and len(unit_prices) == 1 and totals[0] % unit_prices[0] == 0:
+        quote = {"totalCredits": totals[0], "unitCredits": unit_prices[0], "selected": totals[0] // unit_prices[0]}
+    return {
+        "commodityConfirmed": commodity_confirmed,
+        "titleConfirmed": title_confirmed,
+        "button": buttons[0] if len(buttons) == 1 else None,
+        "quote": quote,
+        "capturedAt": raw["evidence"]["capturedAt"],
+    }
+
+def quantity_parts(text, quote):
+    parts = text.split("/")
+    if len(parts) == 2:
+        selected = quantity_number(parts[0])
+        available = quantity_number(parts[1])
+        if selected != None and available != None and selected <= available and (quote == None or selected == quote["selected"]):
+            return {"selected": selected, "available": available, "source": "SLASH_SEPARATED"}
+    elif len(parts) == 1 and quote != None:
+        # Some captures drop the slash. The price arithmetic identifies the
+        # complete selected prefix before separating the two digit strings.
+        compact = text.replace(" ", "").replace(",", "")
+        prefix = str(quote["selected"])
+        if compact.startswith(prefix):
+            suffix = compact[len(prefix):]
+            available = quantity_number(suffix)
+            if available != None and str(available) == suffix and quote["selected"] <= available:
+                return {"selected": quote["selected"], "available": available, "source": "QUOTE_AND_QUANTITY_DIGITS"}
+    return None
+
+def inspect_quantity(raw, quote):
+    candidates = []
+    texts = []
+    for region in raw["regions"]:
+        if not trusted(region):
+            continue
+        texts.append(region["text"])
+        candidate = quantity_parts(region["text"], quote)
+        if candidate != None:
+            candidates.append(candidate)
+    return {"amount": candidates[0] if len(candidates) == 1 else None, "text": texts, "capturedAt": raw["evidence"]["capturedAt"]}
 
 def observe_market_once(operation, commodity_name, station_name):
     header = action.call(id="elite-dangerous/commodity-market-header-text-regions", inputs={})
     upper = action.call(id="elite-dangerous/commodity-market-text-regions", inputs={})
     lower = action.call(id="elite-dangerous/commodity-market-list-text-regions", inputs={})
-    return inspect_market({"regions": header["regions"] + upper["regions"] + lower["regions"]}, operation, commodity_name, station_name)
+    observation = inspect_market({"regions": header["regions"] + upper["regions"] + lower["regions"]}, operation, commodity_name, station_name)
+    observation["capturedAt"] = header["evidence"]["capturedAt"]
+    return observation
 
 def market_context_confirmed(observation):
     return observation["marketTitle"] and observation["stationConfirmed"] and observation["modeConfirmed"]
 
-def locate_commodity(operation, commodity_name, quantity, station_name):
-    observation_count = 0
-    previous_context = False
-    initial = None
-    for _ in range(6):
+def observe_list(operation, commodity_name, quantity, station_name, phase, navigation_steps):
+    previous_context = None
+    previous_match = None
+    confirmed_context = False
+    for count in range(1, 7):
         current = observe_market_once(operation, commodity_name, station_name)
-        observation_count += 1
         if current["exactCommodityCount"] > 1:
             fail("Commodity Market showed ambiguous duplicate exact commodity rows")
-        context = market_context_confirmed(current)
-        emit_update("CONFIRMING_MARKET", operation, commodity_name, quantity, observation=current, reason="EXACT_MARKET_CONTEXT_BEFORE_BOUNDED_LIST_SEARCH")
-        if context and previous_context:
-            initial = current
-            break
-        previous_context = context
+        emit_update(phase, operation, commodity_name, quantity, observation={"navigationSteps": navigation_steps, "market": current}, reason="CURRENT_MARKET_CONTEXT_AND_EXACT_COMMODITY_ROW")
+        if market_context_confirmed(current):
+            frame = current["capturedAt"]
+            if previous_context != None and frame != previous_context:
+                confirmed_context = True
+            previous_context = frame
+            if current["commodity"] != None:
+                if previous_match != None and frame != previous_match:
+                    return {"observation": current, "count": count, "navigationSteps": navigation_steps}
+                previous_match = frame
+            elif confirmed_context and previous_match == None:
+                return {"observation": current, "count": count, "navigationSteps": navigation_steps}
         task.sleep(milliseconds=OCR_SETTLE_MS)
-    if initial == None:
-        fail("Commodity Market did not confirm the exact Station and mode before list search")
+    fail("Commodity Market did not confirm a stable list context or exact commodity row")
 
-    if initial["exactCommodityCount"] == 1:
-        return {"observation": initial, "count": observation_count, "navigationSteps": 0}
+def locate_commodity(operation, commodity_name, quantity, station_name):
+    initial = observe_list(operation, commodity_name, quantity, station_name, "CONFIRMING_MARKET", 0)
+    if initial["observation"]["commodity"] != None:
+        return initial
+    observation_count = initial["count"]
 
     mode_y = 252 if operation == "BUY" else 401
     emit_update("FOCUSING_LIST", operation, commodity_name, quantity, command="POINTER_FOCUS_MODE_TILE", observation={"x": 174, "y": mode_y}, reason="RESET_MARKET_FOCUS_BEFORE_BOUNDED_LIST_SEARCH")
@@ -156,19 +242,10 @@ def locate_commodity(operation, commodity_name, quantity, station_name):
 
     navigation_steps = 0
     for batch in range(LIST_SEARCH_BATCH_LIMIT + 1):
-        current = observe_market_once(operation, commodity_name, station_name)
-        observation_count += 1
-        if not market_context_confirmed(current):
-            fail("Commodity Market context changed during bounded list search")
-        if current["exactCommodityCount"] > 1:
-            fail("Commodity Market showed ambiguous duplicate exact commodity rows")
-        emit_update("SEARCHING_LIST", operation, commodity_name, quantity, observation={"batch": batch, "navigationSteps": navigation_steps, "market": current}, reason="EXACT_COMMODITY_OCR_AFTER_BOUNDED_NAVIGATION")
-        if current["exactCommodityCount"] == 1:
-            confirmation = observe_market_once(operation, commodity_name, station_name)
-            observation_count += 1
-            emit_update("SEARCHING_LIST", operation, commodity_name, quantity, observation={"batch": batch, "navigationSteps": navigation_steps, "market": confirmation}, reason="SECOND_EXACT_COMMODITY_OBSERVATION_WITHOUT_INTERVENING_INPUT")
-            if market_context_confirmed(confirmation) and confirmation["exactCommodityCount"] == 1:
-                return {"observation": confirmation, "count": observation_count, "navigationSteps": navigation_steps}
+        current = observe_list(operation, commodity_name, quantity, station_name, "SEARCHING_LIST", navigation_steps)
+        observation_count += current["count"]
+        if current["observation"]["commodity"] != None:
+            return {"observation": current["observation"], "count": observation_count, "navigationSteps": navigation_steps}
         if batch == LIST_SEARCH_BATCH_LIMIT:
             break
         for _ in range(LIST_SEARCH_BATCH_SIZE):
@@ -179,21 +256,29 @@ def locate_commodity(operation, commodity_name, quantity, station_name):
         task.sleep(milliseconds=CONTROL_SETTLE_MS)
     fail("exact commodity was not found within the bounded Commodity Market list search")
 
-def observe_dialog_stable(operation, commodity_name, quantity):
-    previous = False
-    last = None
-    count = 0
-    for _ in range(6):
-        raw = action.call(id="elite-dangerous/commodity-market-text-regions", inputs={})
-        last = inspect_dialog(raw, operation, commodity_name)
-        count += 1
-        known = last["commodityConfirmed"] and last["titleConfirmed"]
-        emit_update("CONFIRMING_DIALOG", operation, commodity_name, quantity, observation=last, reason="EXACT_TRADE_DIALOG_REQUIRED")
-        if known and previous:
-            return {"observation": last, "count": count}
-        previous = known
+def observe_dialog_stable(operation, commodity_name, quantity, ready_to_submit=False):
+    previous = None
+    for count in range(1, 9):
+        raw = action.call(id="elite-dangerous/commodity-market-trade-dialog-text-regions", inputs={})
+        current = inspect_dialog(raw, operation, commodity_name)
+        read = inspect_quantity(action.call(id="elite-dangerous/commodity-market-trade-quantity-text-regions", inputs={}), current["quote"])
+        amount = read["amount"]
+        current["quantity"] = amount
+        current["quantityText"] = read["text"]
+        current["quantityCapturedAt"] = read["capturedAt"]
+        known = current["commodityConfirmed"] and current["titleConfirmed"] and amount != None
+        if ready_to_submit:
+            known = known and amount["selected"] == quantity and current["button"] != None
+        emit_update("CONFIRMING_DIALOG", operation, commodity_name, quantity, observation=current, reason="EXACT_DIALOG_QUANTITY_AND_SUBMIT_CONTROL")
+        if known:
+            current_amount = (amount["selected"], amount["available"])
+            if previous != None and current_amount == previous["amount"] and current["capturedAt"] != previous["dialogFrame"] and read["capturedAt"] != previous["quantityFrame"]:
+                return {"observation": current, "count": count}
+            previous = {"amount": current_amount, "dialogFrame": current["capturedAt"], "quantityFrame": read["capturedAt"]}
+        elif amount != None:
+            previous = None
         task.sleep(milliseconds=OCR_SETTLE_MS)
-    fail("trade dialog did not show the exact commodity and operation")
+    fail("trade dialog did not confirm the exact commodity, operation and quantity")
 
 def commodity_count(cargo, commodity_name):
     if cargo["state"] != "AVAILABLE" or cargo["data"] == None:
@@ -226,14 +311,14 @@ def single_sell_cargo(cargo, commodity_name, quantity):
             "stolen": item["Stolen"] if "Stolen" in item else 0,
         })
     if len(positive) != 1:
-        fail("mechanical SELL requires exactly one positive Cargo.json commodity")
+        fail("SELL requires exactly one positive Cargo.json commodity")
     item = positive[0]
     if item["normalizedName"] != expected:
-        fail("mechanical SELL Cargo.json commodity does not match the requested exact name")
+        fail("SELL Cargo.json commodity does not match the requested exact name")
     if item["count"] != quantity:
-        fail("mechanical SELL requires selling the complete single-commodity Cargo.json count")
+        fail("SELL requires selling the complete single-commodity Cargo.json count")
     if item["stolen"] != 0:
-        fail("mechanical SELL does not accept stolen cargo")
+        fail("SELL does not accept stolen cargo")
     return {
         "count": item["count"],
         "timestamp": cargo["data"]["timestamp"],
@@ -272,51 +357,39 @@ def main(ctx):
     emit_update("PREFLIGHT", operation, commodity_name, quantity, observation=before, reason="CURRENT_CARGO_BASELINE")
 
     observation_count = 1
-    market_mode_confirmed = False
-    dialog_confirmed = False
-    commodity_market_absent = False
-    single_cargo_confirmed = operation == "SELL"
-    selection_evidence = "SINGLE_CARGO_JSON_AND_FIXED_FOCUS" if operation == "SELL" else "EXACT_CURRENT_FRAME_OCR"
     filter_profile = "SELL_SINGLE_CARGO" if operation == "SELL" else "BUY_ALL_GOODS"
-
-    # The successful open-commodity-market predecessor leaves the requested
-    # deterministic list focus. Failure cleanup remains conditional because a
-    # failed trade may or may not have opened the modal dialog.
     action.on_failure(id="elite-dangerous/exit-commodity-market", inputs={"dialogMayBeOpen": True})
 
-    if operation == "SELL":
-        emit_update("OPENING_DIALOG", operation, commodity_name, quantity, command="SELECT", observation={"selectionEvidence": selection_evidence, "singleCargo": before}, reason="MECHANICAL_FIRST_SELLABLE_CARGO_ROW")
-        action.call(id="elite-dangerous/ui-control", inputs={"control": "SELECT"})
-        task.sleep(milliseconds=UI_SETTLE_MS)
-    else:
-        visible = locate_commodity(operation, commodity_name, quantity, station_name)
-        observation_count += visible["count"]
-        market_mode_confirmed = True
-        commodity = visible["observation"]["commodity"]
-        click_x = int(commodity["bounds"]["centerX"])
-        click_y = int(commodity["bounds"]["centerY"])
-        emit_update("OPENING_DIALOG", operation, commodity_name, quantity, command="POINTER_CLICK", observation={"x": click_x, "y": click_y, "commodity": commodity}, reason="SAME_FRAME_EXACT_OCR_BOX")
-        action.call(id="elite-dangerous/pointer-click", inputs={"x": click_x, "y": click_y, "holdMs": 40})
-        task.sleep(milliseconds=CONTROL_SETTLE_MS)
-        emit_update("OPENING_DIALOG", operation, commodity_name, quantity, command="SELECT", observation={"x": click_x, "y": click_y}, reason="POINTER_ESTABLISHES_FOCUS_AND_BOUND_UI_SELECT_ACTIVATES")
-        action.call(id="elite-dangerous/ui-control", inputs={"control": "SELECT"})
-        task.sleep(milliseconds=UI_SETTLE_MS)
-        dialog = observe_dialog_stable(operation, commodity_name, quantity)
-        observation_count += dialog["count"]
-        dialog_confirmed = True
+    visible = locate_commodity(operation, commodity_name, quantity, station_name)
+    observation_count += visible["count"]
+    commodity = visible["observation"]["commodity"]
+    click_x = int(commodity["bounds"]["centerX"])
+    click_y = int(commodity["bounds"]["centerY"])
+    emit_update("OPENING_DIALOG", operation, commodity_name, quantity, command="POINTER_CLICK", observation={"x": click_x, "y": click_y, "commodity": commodity}, reason="EXACT_VISIBLE_COMMODITY_ROW")
+    action.call(id="elite-dangerous/pointer-click", inputs={"x": click_x, "y": click_y, "holdMs": 40})
+    task.sleep(milliseconds=UI_SETTLE_MS)
 
-    for index in range(quantity):
+    dialog = observe_dialog_stable(operation, commodity_name, quantity)
+    observation_count += dialog["count"]
+    amount = dialog["observation"]["quantity"]
+    if amount["available"] < quantity:
+        fail("trade dialog does not offer the requested quantity")
+    delta = quantity - amount["selected"]
+    control = "RIGHT" if delta >= 0 else "LEFT"
+    for index in range(abs(delta)):
         step = index + 1
-        if step == 1 or step == quantity or step % 25 == 0:
-            emit_update("SETTING_QUANTITY", operation, commodity_name, quantity, command="RIGHT", observation={"step": step, "total": quantity}, reason="EXACT_REQUESTED_QUANTITY")
-        action.call(id="elite-dangerous/ui-control", inputs={"control": "RIGHT"})
+        if step == 1 or step == abs(delta) or step % 25 == 0:
+            emit_update("SETTING_QUANTITY", operation, commodity_name, quantity, command=control, observation={"step": step, "total": abs(delta)}, reason="SET_QUANTITY_FROM_OBSERVED_START")
+        action.call(id="elite-dangerous/ui-control", inputs={"control": control})
         task.sleep(milliseconds=QUANTITY_STEP_MS)
-    task.sleep(milliseconds=CONTROL_SETTLE_MS)
-    emit_update("SUBMITTING", operation, commodity_name, quantity, command="DOWN", observation={"selectionEvidence": selection_evidence}, reason="FOCUS_MATCHING_CONFIRM_BUTTON")
-    action.call(id="elite-dangerous/ui-control", inputs={"control": "DOWN"})
-    task.sleep(milliseconds=CONTROL_SETTLE_MS)
-    emit_update("SUBMITTING", operation, commodity_name, quantity, command="SELECT", observation=None, reason="ONE_CONFIRMED_TRADE_SUBMISSION")
-    action.call(id="elite-dangerous/ui-control", inputs={"control": "SELECT"})
+    if delta != 0:
+        task.sleep(milliseconds=CONTROL_SETTLE_MS)
+
+    ready = observe_dialog_stable(operation, commodity_name, quantity, ready_to_submit=True)
+    observation_count += ready["count"]
+    button = ready["observation"]["button"]
+    emit_update("SUBMITTING", operation, commodity_name, quantity, command="POINTER_CLICK", observation=ready["observation"], reason="EXACT_QUANTITY_AND_CURRENT_TRADE_BUTTON_CONFIRMED")
+    action.call(id="elite-dangerous/pointer-click", inputs={"x": button["x"], "y": button["y"], "holdMs": 40})
 
     expected_after = before["count"] + quantity if operation == "BUY" else before["count"] - quantity
     after = None
@@ -334,13 +407,10 @@ def main(ctx):
 
     emit_update("RESTORING_COCKPIT", operation, commodity_name, quantity, command="EXIT_COMMODITY_MARKET", observation=after, reason="LEAVE_MARKET_AND_STARPORT_SERVICES")
     action.call(id="elite-dangerous/exit-commodity-market", inputs={"dialogMayBeOpen": False})
-    if operation == "BUY":
-        observation_count += observe_market_absent(operation, commodity_name, quantity)
-        commodity_market_absent = True
+    observation_count += observe_market_absent(operation, commodity_name, quantity)
     action.clear_on_failure()
 
-    completion_reason = "EXACT_CARGO_DELTA_AND_COMMODITY_MARKET_ABSENT" if operation == "BUY" else "EXACT_CARGO_DELTA_AND_MECHANICAL_CLEANUP_COMPLETED"
-    emit_update("COMPLETED", operation, commodity_name, quantity, observation={"before": before, "after": after}, reason=completion_reason)
+    emit_update("COMPLETED", operation, commodity_name, quantity, observation={"before": before, "after": after}, reason="EXACT_CARGO_DELTA_AND_COMMODITY_MARKET_ABSENT")
     stream.activity(message=operation + " confirmed: " + str(quantity) + "t " + commodity_name, level="info")
     return {
         "schemaVersion": 1,
@@ -355,11 +425,11 @@ def main(ctx):
         "beforeTimestamp": before["timestamp"],
         "afterTimestamp": after["timestamp"],
         "filterProfile": filter_profile,
-        "selectionEvidence": selection_evidence,
-        "singleCargoConfirmed": single_cargo_confirmed,
-        "marketModeConfirmed": market_mode_confirmed,
-        "dialogConfirmed": dialog_confirmed,
+        "selectionEvidence": "EXACT_CURRENT_FRAME_OCR",
+        "singleCargoConfirmed": operation == "SELL",
+        "marketModeConfirmed": True,
+        "dialogConfirmed": True,
         "cleanupCommandCompleted": True,
-        "commodityMarketAbsent": commodity_market_absent,
+        "commodityMarketAbsent": True,
         "observationCount": observation_count,
     }

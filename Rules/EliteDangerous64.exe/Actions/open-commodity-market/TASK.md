@@ -5,39 +5,25 @@ current docked-cockpit menu to a deterministic Commodity Market view for the
 caller's exact `BUY` or `SELL` operation. It requires two current resident
 PP-OCR observations containing all three docked menu labels before input.
 Repeated `DOWN` clamps focus at `DISEMBARK`; two `UP` inputs then focus
-`STARPORT SERVICES`, which is selected once. After the services transition,
-the Action clicks the fixed Rule-owned Commodity Market tile to establish
-focus, then sends binding-resolved `SELECT` to activate it. Elite Dangerous
-does not reliably accept an injected pointer click as activation on this
-surface even though the tile becomes visibly highlighted.
+`STARPORT SERVICES`, which is selected once. Opening a Station can show the
+welcome overlay for several seconds. Wait for two distinct Services reads
+with the exact connected Station and a unique Commodities Market label.
+Click its current label box once. If the market has already opened, proceed
+to header confirmation. If the click establishes focus within Services,
+require two distinct captures of the exact tile's bright left-context fill
+before sending binding-resolved `SELECT` once. The welcome overlay and an
+unfocused or ambiguous tile authorize no input.
 
-After two current header observations identify `COMMODITIES MARKET`, the exact
-Station, and the current mode, the Action calls the internal
-`set-commodity-market-view` module. BUY always executes `BUY_ALL_GOODS`: it
-mechanically resets persistent filters, applies the empty filter set, activates
-BUY, and focuses the first goods row. SELL always executes
-`SELL_SINGLE_CARGO`: it resets filters, selects Cargo only, applies, activates
-SELL, and focuses the first sellable cargo row. Fixed directional counts clamp
-retained filter focus at UI edges. This is the primary contract, not a retry or
-fallback.
+After two current header observations identify the market, exact Station, and
+current mode, the Action gives that Station and the requested profile to
+`set-commodity-market-view`. BUY uses the reset All Goods view. SELL uses the
+Present in Cargo filter. The child confirms the filter controls and uses the
+market's mode tile plus visually located filter controls. The parent requires
+two final market observations with the exact Station and requested mode.
+Completion leaves the list open for `trade-visible-commodity` and reports the
+observed filter setup and pointer click count.
 
-The Action never treats navigation input alone as the market-mode
-postcondition. After the fixed replay it requires two fresh header observations
-containing `COMMODITIES MARKET`, the exact Station, and the requested
-`BUY FROM MARKET` or `SELL TO MARKET`. It reports the replayed profile and
-control count honestly, but does not claim filter contents were visually
-observed. The successful postcondition leaves the prepared list open for
-`trade-visible-commodity`.
-
-Failure cleanup is registered only after the initial docked cockpit menu has
-been confirmed twice, but before entering Starport Services. From that proven
-starting state, `exit-commodity-market` safely restores the cockpit if market
-opening, the fixed view replay, or final header validation fails. No BACK is
-sent when the initial docked menu is ambiguous. OCR ambiguity, an unexpected
-Station, an invalid child output, or a final mode mismatch fails explicitly.
-No other service, mode, filter profile, coordinate, or algorithm is
-substituted.
-
-Failure cleanup allows one extra conditional BACK because a failed mechanical
-view replay may leave the Filters overlay open. This is cleanup only; it does
-not substitute an alternate market path.
+The Action registers `exit-commodity-market` after proving the docked cockpit
+and before entering Starport Services. Cleanup allows an extra BACK when the
+Filters overlay could still be open. An ambiguous initial cockpit sends no
+input.

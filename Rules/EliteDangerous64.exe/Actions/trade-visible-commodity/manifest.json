@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": 4,
-  "title": "Buy one exact visible commodity or mechanically sell one Cargo.json commodity",
+  "version": 7,
+  "title": "Buy or sell an exact visible Elite Dangerous commodity",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",
   "inputSchema": "input.schema.json",

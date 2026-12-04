@@ -6,18 +6,19 @@ acquires the named Navigation target. With `targetLockConfirmed=true` it uses
 the caller's explicit evidence boundary and does not reopen Navigation. It first
 requires the current stellar `safeToCharge` Gate and completes any necessary
 stellar-angle clearance. Only then does it align at 0% through the strict
-`HYPERSPACE_CHARGE` Compass purpose (ten-pixel entry, then three consecutive
-SOLID observations within the twelve-pixel verification band). This is only a
+`HYPERSPACE_CHARGE` Compass purpose (four-pixel entry, then three consecutive
+SOLID observations within the six-pixel verification band). This is only a
 bounded handoff to the required `align-visible-target` child, which owns exact
 reticle centering before any FSD input. A current `DASHED` three-quarter
 destination reticle is acceptable under exact identity and stable-centre
 evidence; hyperspace does not require the presentation to become `SOLID`. It
-passes `centerHintConfirmed=true` only after the exact route target and Compass
-handoff are established and explicitly selects the caller-owned
-`HYPERSPACE_CHARGE` confirmed-hint profile. That profile permits only the
-reviewed `(800,345)` candidate-only initial ROI and does not first probe screen
-centre; the visible child still requires the next unbiased current-frame local
-reticle detection to validate the candidate before it can steer. It
+uses the visible child's ordinary exact-name identity acquisition after the
+Compass handoff. Compass direction does not establish a screen-space hint:
+normal-space failure evidence showed a stable `(-4,+10)` Compass contact with
+no reticle in the former fixed `(800,345)` search window. The child must now
+locate the requested name and a geometrically compatible reticle before a
+fresh local tracking frame can authorize steering. Missing identity or shape
+evidence still fails before FSD; no alternative fixed window is tried. It
 immediately rechecks substantial stellar coverage
 from that Compass-aligned target line before visible-target fine alignment, so
 a destination behind the arrival star is cleared before its reticle becomes

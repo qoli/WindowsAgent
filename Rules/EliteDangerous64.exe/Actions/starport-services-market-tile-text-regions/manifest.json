@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "title": "Read the current Elite Dangerous Starport Services market tile",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {
+    "x": 218,
+    "y": 124,
+    "w": 450,
+    "h": 570
+  },
+  "sampling": "reference",
+  "maxPixels": 256500,
+  "leftContextWidth": 56,
+  "verticalPadding": 3
+}

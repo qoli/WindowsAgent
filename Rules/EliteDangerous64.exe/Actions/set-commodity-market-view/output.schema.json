@@ -2,14 +2,41 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "task", "completed", "profile", "filterReplayCompleted", "listFocusCommanded", "controlCount"],
+  "required": [
+    "schemaVersion",
+    "task",
+    "completed",
+    "profile",
+    "filtersConfirmed",
+    "modeConfirmed",
+    "clickCount"
+  ],
   "properties": {
-    "schemaVersion": {"const": 1},
-    "task": {"const": "SET_COMMODITY_MARKET_VIEW"},
-    "completed": {"const": true},
-    "profile": {"enum": ["BUY_ALL_GOODS", "SELL_SINGLE_CARGO"]},
-    "filterReplayCompleted": {"const": true},
-    "listFocusCommanded": {"const": true},
-    "controlCount": {"enum": [42, 63]}
+    "schemaVersion": {
+      "const": 1
+    },
+    "task": {
+      "const": "SET_COMMODITY_MARKET_VIEW"
+    },
+    "completed": {
+      "const": true
+    },
+    "profile": {
+      "enum": [
+        "BUY_ALL_GOODS",
+        "SELL_SINGLE_CARGO"
+      ]
+    },
+    "filtersConfirmed": {
+      "const": true
+    },
+    "modeConfirmed": {
+      "const": true
+    },
+    "clickCount": {
+      "type": "integer",
+      "minimum": 3,
+      "maximum": 5
+    }
   }
 }

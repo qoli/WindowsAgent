@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "task",
+    "completed",
+    "result",
+    "routeId",
+    "currentRouteId",
+    "targetSystem",
+    "targetSystemAddress",
+    "targetLockConfirmed",
+    "statusTimestamp",
+    "statusFreshness",
+    "targetCommandCount",
+    "contextRefreshed"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "task": {
+      "const": "RESTORE_SINGLE_HOP_ROUTE_TARGET"
+    },
+    "completed": {
+      "const": true
+    },
+    "result": {
+      "enum": [
+        "EXISTING",
+        "RESTORED"
+      ]
+    },
+    "routeId": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 256
+    },
+    "targetSystem": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 96,
+      "pattern": "^\\S(?:.*\\S)?$"
+    },
+    "targetSystemAddress": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "targetLockConfirmed": {
+      "const": true
+    },
+    "statusTimestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "statusFreshness": {"enum": ["CURRENT", "STALE", "UNKNOWN"]},
+    "targetCommandCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2
+    },
+    "contextRefreshed": {
+      "type": "boolean"
+    },
+    "currentRouteId": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 256
+    }
+  }
+}

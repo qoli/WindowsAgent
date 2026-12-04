@@ -1,13 +1,19 @@
 {
   "schemaVersion": 1,
-  "version": 1,
+  "version": 3,
   "title": "Read Elite Dangerous request docking range",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
   "eventSchema": "event.schema.json",
-  "files": ["main.star", "TASK.md", "input.schema.json", "output.schema.json", "event.schema.json"],
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json",
+    "event.schema.json"
+  ],
   "limits": {
     "maxSteps": 1000000,
     "maxOutputBytes": 16384,

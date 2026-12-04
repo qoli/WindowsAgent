@@ -17,14 +17,15 @@ the requested `STATIC` profile. Before Supercruise
 entry it uses the strict `NORMAL_SPACE` Compass profile with the
 `HYPERSPACE_CHARGE` purpose, which requires the tighter normal-space pre-FSD
 Gate; the visible child then requires the current destination focus frame to
-complete its `DESTINATION`/`STRICT` screen-centre Gate. Both children must
+complete its current-frame `DESTINATION` screen-centre Gate. Both children must
 complete at 0% throttle before Supercruise input or acceleration is permitted.
-The caller-owned exact target lock plus each immediately completed Compass
-child authorizes `centerHintConfirmed=true` for the visible child and explicitly
-selects the caller-owned `SUPERCRUISE_ASSIST` confirmed-hint profile. The
-visible child starts directly with the reviewed `(930,450)` candidate-only ROI;
-it does not first probe screen centre and cannot steer until the next
-current-frame biased local observation validates the candidate. This caller
+Each visible phase uses exact-name identity acquisition with
+`centerHintConfirmed=false` and `confirmedHintProfile=NONE`, then checks a
+fresh local reticle track. This includes Supercruise resume and realignment
+after a confirmed obstruction. The Compass handoff establishes the target's
+forward direction. The visible HUD position still depends on the current
+view. In the observed post-obstruction case the target lay near the edge of
+the fixed hint window, even after three centred Compass samples. This caller
 also enables the visible child's concurrent Blue Zone game Gate: while CV and
 strict heat checks continue, the child samples `flight-status` about every
 2.25 seconds, and two uninterrupted fresh `MOVE THROTTLE TO BLUE ZONE`
@@ -199,3 +200,16 @@ accepts only `SUPERCRUISE ASSIST AND ORBIT`, but ownership confirmation is no
 longer a terminal success: the Action remains responsible until either its
 ordinary observed stop completes or the orbital-scale Gate produces the
 explicit paused human-takeover terminal.
+
+Destination fine alignment explicitly uses
+`heatPolicy=RECENT_SAFE_PROJECTION`. A current raw-percent temperature remains
+primary. Only the visible child's bounded, event-reported thermal model may
+bridge UNKNOWN OCR; it retains the 75% threshold and cannot turn an
+infrastructure error or an expired/unsafe estimate into success. No FSD charge
+or throttle command is authorized by the estimate itself.
+
+Every game-controlled approach observation also emits compact speed evidence:
+classification and reason, raw/constrained text and confidence, both current
+capture timestamps, and the zero-glyph state/component geometry. A terminal
+missing-Assist failure therefore preserves why STOPPED was rejected. This is
+read-only diagnostic evidence and does not change the arrival Gate.

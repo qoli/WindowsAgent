@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "action.enter-solo-play.update"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "menuState",
+        "commandCount",
+        "soloConfirmations",
+        "capturedAt",
+        "journalTimestamp",
+        "statusTimestamp",
+        "gameMode",
+        "clickedLabel",
+        "clickX",
+        "clickY",
+        "reason"
+      ],
+      "properties": {
+        "phase": {
+          "enum": [
+            "OBSERVING_MENU",
+            "SELECTING_CONTINUE",
+            "SELECTING_SOLO",
+            "WAITING_FOR_SOLO",
+            "VERIFYING_COCKPIT",
+            "COMPLETED"
+          ]
+        },
+        "menuState": {
+          "enum": [
+            "UNKNOWN",
+            "MAIN_MENU",
+            "MODE_MENU",
+            "SOLO_COCKPIT"
+          ]
+        },
+        "commandCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "soloConfirmations": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "capturedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "journalTimestamp": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "statusTimestamp": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "gameMode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "clickedLabel": {
+          "enum": [
+            "CONTINUE",
+            "SOLOPLAY",
+            null
+          ]
+        },
+        "clickX": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1919
+        },
+        "clickY": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1079
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

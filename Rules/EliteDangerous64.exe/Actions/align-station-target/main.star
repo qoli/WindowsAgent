@@ -18,7 +18,7 @@ SUPERCRUISE_STATIC_ALIGN_CENTER_RADIUS_PIXELS = 8.0
 SUPERCRUISE_VISIBLE_HANDOFF_RADIUS_PIXELS = 4.0
 SUPERCRUISE_VISIBLE_HANDOFF_HYSTERESIS_PIXELS = 2.0
 SUPERCRUISE_VISIBLE_HANDOFF_ULTRA_FINE_DISTANCE_PIXELS = 24
-HYPERSPACE_CHARGE_RADIUS_PIXELS = 10.0
+HYPERSPACE_CHARGE_RADIUS_PIXELS = 4.0
 HYPERSPACE_CHARGE_HYSTERESIS_PIXELS = 2.0
 HYPERSPACE_CHARGE_HORIZONTAL_RADIUS_PIXELS = 4.0
 HYPERSPACE_CHARGE_HORIZONTAL_HYSTERESIS_PIXELS = 2.0
@@ -177,6 +177,22 @@ def directional_control_progress(commanded_target, target, control):
         if progress == None or pitch_progress > progress:
             progress = pitch_progress
     return progress
+
+def target_at_aim(target, aim_offset_x, aim_offset_y):
+    if (aim_offset_x == 0 and aim_offset_y == 0) or target["presentation"] != "SOLID":
+        return target
+    x = target["offsetX"] - aim_offset_x
+    y = target["offsetY"] - aim_offset_y
+    estimate = abs(x) + abs(y)
+    if estimate != 0:
+        squared_distance = x * x + y * y
+        for _ in range(6):
+            estimate = (estimate + squared_distance / estimate) / 2.0
+    relative = dict(target)
+    relative["offsetX"] = x
+    relative["offsetY"] = y
+    relative["centerDistancePixels"] = estimate
+    return relative
 
 def is_alignment_centered(target, radius_pixels, horizontal_radius_pixels=None):
     return (
@@ -338,6 +354,11 @@ def main(ctx):
         target_motion = "MOVING"
     target_motion_source = "NAV_BEACON_OVERRIDE" if nav_beacon_motion_override else "INPUT"
     alignment_purpose = ctx.inputs["alignmentPurpose"] if "alignmentPurpose" in ctx.inputs else "CENTER"
+    docking_aim_offset_x = ctx.inputs.get("dockingAimOffsetX", 0)
+    docking_aim_offset_y = ctx.inputs.get("dockingAimOffsetY", 0)
+    offset_docking_aim = docking_aim_offset_x != 0 or docking_aim_offset_y != 0
+    if offset_docking_aim and alignment_purpose != "DOCKING_APPROACH":
+        fail("Compass aim offsets require DOCKING_APPROACH")
     stop_before_align = ctx.inputs["stopBeforeAlign"] if "stopBeforeAlign" in ctx.inputs else True
     requested_control_profile = ctx.inputs["controlProfile"] if "controlProfile" in ctx.inputs else "AUTO"
     profile_resolution = resolve_control_profile(requested_control_profile)
@@ -348,6 +369,8 @@ def main(ctx):
         fail("VISIBLE_HANDOFF requires ALIGN with SUPERCRUISE_ASSIST control profile")
     if alignment_purpose == "HYPERSPACE_CHARGE" and mode != "ALIGN":
         fail("HYPERSPACE_CHARGE requires ALIGN")
+    if alignment_purpose == "DOCKING_APPROACH" and (mode != "ALIGN" or control_profile != "NORMAL_SPACE"):
+        fail("DOCKING_APPROACH requires ALIGN with NORMAL_SPACE control profile")
     stable_confirmations_required = 2 if supercruise_profile else STABLE_CENTER_CONFIRMATIONS
     alignment_radius = SUPERCRUISE_CENTER_RADIUS_PIXELS if control_profile == "SUPERCRUISE_ASSIST" else ALIGN_CENTER_RADIUS_PIXELS
     alignment_hysteresis = SUPERCRUISE_CENTER_HYSTERESIS_PIXELS if control_profile == "SUPERCRUISE_ASSIST" else 0.0
@@ -366,12 +389,9 @@ def main(ctx):
         alignment_radius = SUPERCRUISE_VISIBLE_HANDOFF_RADIUS_PIXELS
         alignment_hysteresis = 0.0 if target_name == "NAV BEACON" else SUPERCRUISE_VISIBLE_HANDOFF_HYSTERESIS_PIXELS
         stable_confirmations_required = VISIBLE_HANDOFF_SETTLE_CONFIRMATIONS
-    if alignment_purpose == "HYPERSPACE_CHARGE":
-        # Exact reticle centering belongs to the required align-visible-target
-        # child, but Compass must first place the target inside that child's
-        # OCR-first proposal domain. Live Supercruise verification requires
-        # the actual four-pixel Compass center zone before that handoff;
-        # normal space retains its calibrated ten/twelve-pixel Gate.
+    if alignment_purpose in ["HYPERSPACE_CHARGE", "DOCKING_APPROACH"]:
+        # These handoffs need the forward HUD. A marker inside the ordinary
+        # normal-space center band can still put the target behind the nose.
         alignment_radius = SUPERCRUISE_HYPERSPACE_CHARGE_RADIUS_PIXELS if supercruise_profile else HYPERSPACE_CHARGE_RADIUS_PIXELS
         alignment_hysteresis = SUPERCRUISE_HYPERSPACE_CHARGE_HYSTERESIS_PIXELS if supercruise_profile else HYPERSPACE_CHARGE_HYSTERESIS_PIXELS
         if not supercruise_profile:
@@ -405,6 +425,8 @@ def main(ctx):
         sample_cadence_ms = NAV_BEACON_VISIBLE_HANDOFF_CADENCE_MS
 
     stream.activity(message="Compass control profile " + control_profile + " selected from " + control_profile_source + " for " + alignment_purpose, level="info")
+    if offset_docking_aim:
+        stream.activity(message="Aiming at Compass offset (" + str(docking_aim_offset_x) + ", " + str(docking_aim_offset_y) + ") px to clear Station HUD overlap", level="info")
     if nav_beacon_motion_override:
         information = {
             "code": "NAV_BEACON_TARGET_MOTION_OVERRIDE",
@@ -512,19 +534,22 @@ def main(ctx):
             target_motion_source,
             observation,
         )
+        # Events retain the observed offsets from the physical Compass center.
+        control_target = target_at_aim(target, docking_aim_offset_x, docking_aim_offset_y)
         final_observation = observation
         observed_movement = None
         control_progress = None
         pitch_progress = None
         distance_delta = None
         if commanded_target != None and target["detected"]:
+            commanded_control_target = target_at_aim(commanded_target, docking_aim_offset_x, docking_aim_offset_y)
             observed_movement = max(
                 abs(target["offsetX"] - commanded_target["offsetX"]),
                 abs(target["offsetY"] - commanded_target["offsetY"]),
             )
-            control_progress = directional_control_progress(commanded_target, target, commanded_control)
+            control_progress = directional_control_progress(commanded_control_target, control_target, commanded_control)
             if "PITCH" in commanded_control:
-                pitch_progress = axis_progress(commanded_target, target, "PITCH")
+                pitch_progress = axis_progress(commanded_control_target, control_target, "PITCH")
             if control_progress == None or abs(control_progress) < MIN_CONTROL_PROGRESS_PIXELS:
                 no_movement_count += 1
                 if mode == "TRACK" and no_movement_count > 2:
@@ -539,7 +564,7 @@ def main(ctx):
                 else:
                     pitch_no_movement_count = 0
                     pitch_response_observed = True
-            distance_delta = target["centerDistancePixels"] - commanded_target["centerDistancePixels"]
+            distance_delta = control_target["centerDistancePixels"] - commanded_control_target["centerDistancePixels"]
             if mode == "ALIGN" and commanded_target["presentation"] == "SOLID" and target["presentation"] == "SOLID":
                 if distance_delta >= 1:
                     away_trend_count += 1
@@ -620,7 +645,6 @@ def main(ctx):
             last_clear_presentation == "SOLID" and
             target["presentation"] == "HOLLOW"
         )
-        control_target = target
         if static_track_presentation_continuity:
             # TRACK starts from a separately completed ALIGN. A static target
             # cannot physically move from the front to the rear hemisphere
@@ -689,7 +713,7 @@ def main(ctx):
         if control_target["presentation"] == "SOLID":
             if alignment_centered:
                 phase = "VERIFYING_CENTER"
-            elif target["centerDistancePixels"] > SUSTAINED_DISTANCE_PIXELS:
+            elif control_target["centerDistancePixels"] > SUSTAINED_DISTANCE_PIXELS:
                 phase = "COARSE_ALIGN"
             else:
                 phase = "FINE_ALIGN"
@@ -755,7 +779,7 @@ def main(ctx):
         else:
             stable_confirmations = 0
 
-        if alignment_purpose == "VISIBLE_HANDOFF" and alignment_centered and commanded_target != None:
+        if alignment_purpose in ["VISIBLE_HANDOFF", "DOCKING_APPROACH"] and alignment_centered and commanded_target != None:
             # The first centered Compass frame can still be the measured
             # response to the preceding pulse. Live Evidence showed that a
             # two-frame handoff completed while the visible focus frame kept
@@ -769,7 +793,7 @@ def main(ctx):
             pitch_no_movement_count = 0
             away_trend_count = 0
             stable_confirmations = 0
-            emit_update("VERIFYING_CENTER", sample, command_count, target, 0, sample_started_ms=sample_started_ms, sample_duration_ms=sample_duration_ms, sample_interval_ms=sample_interval_ms, reason="VISIBLE_HANDOFF_WAITING_FOR_PASSIVE_SETTLE")
+            emit_update("VERIFYING_CENTER", sample, command_count, target, 0, sample_started_ms=sample_started_ms, sample_duration_ms=sample_duration_ms, sample_interval_ms=sample_interval_ms, reason=alignment_purpose + "_WAITING_FOR_PASSIVE_SETTLE")
             wait_for_sample_cadence(sample_started_ms, sample_cadence_ms)
             continue
 
@@ -818,9 +842,10 @@ def main(ctx):
                 continue
 
         if mode == "ALIGN" and stable_confirmations >= stable_confirmations_required:
-            emit_update("COMPLETED", sample, command_count, target, stable_confirmations, sample_started_ms=sample_started_ms, sample_duration_ms=sample_duration_ms, sample_interval_ms=sample_interval_ms, reason="SOLID_TARGET_STABLY_CENTERED")
+            center_reason = "SOLID_TARGET_STABLY_AT_DOCKING_AIM" if offset_docking_aim else "SOLID_TARGET_STABLY_CENTERED"
+            emit_update("COMPLETED", sample, command_count, target, stable_confirmations, sample_started_ms=sample_started_ms, sample_duration_ms=sample_duration_ms, sample_interval_ms=sample_interval_ms, reason=center_reason)
             stream.activity(message="Station target aligned", level="info")
-            return {
+            result = {
                 "schemaVersion": 3,
                 "task": "ALIGN_STATION_TARGET",
                 "mode": mode,
@@ -840,6 +865,11 @@ def main(ctx):
                 "maxConsecutiveCenter": max_consecutive_center,
                 "finalObservation": final_observation,
             }
+            if docking_aim_offset_x != 0:
+                result["dockingAimOffsetX"] = docking_aim_offset_x
+            if docking_aim_offset_y != 0:
+                result["dockingAimOffsetY"] = docking_aim_offset_y
+            return result
 
         if mode == "TRACK" and sample >= tracking_samples:
             released_id = active_lease_id

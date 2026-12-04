@@ -9,14 +9,15 @@ import (
 )
 
 type plotRouteCaller struct {
-	search       []json.RawMessage
-	selected     []json.RawMessage
-	routeReady   bool
-	controls     []string
-	textKeys     []string
-	pointer      [][2]int64
-	holdMS       []int64
-	navPlanCalls int
+	search        []json.RawMessage
+	selected      []json.RawMessage
+	routeReady    bool
+	controls      []string
+	textKeys      []string
+	pointer       [][2]int64
+	holdMS        []int64
+	navPlanCalls  int
+	planSnapshots []json.RawMessage
 }
 
 func (c *plotRouteCaller) Call(_ context.Context, id string, inputs map[string]any) (json.RawMessage, error) {
@@ -28,7 +29,12 @@ func (c *plotRouteCaller) Call(_ context.Context, id string, inputs map[string]a
 		if !c.routeReady {
 			return nil, errors.New("ED_NAV_ROUTE_DESTINATION_MISMATCH")
 		}
-		return json.RawMessage(`{"routeId":"2026-08-12T00:00:00Z:178:1","jumpCount":1,"freshness":"CURRENT"}`), nil
+		if len(c.planSnapshots) > 0 {
+			value := c.planSnapshots[0]
+			c.planSnapshots = c.planSnapshots[1:]
+			return value, nil
+		}
+		return plotRoutePlan("2026-08-12T00:00:00Z:178:1"), nil
 	case "elite-dangerous/galaxy-map-search-text-regions":
 		if len(c.search) == 0 {
 			return nil, errors.New("unexpected Galaxy Map search observation")
@@ -59,6 +65,16 @@ func (c *plotRouteCaller) Call(_ context.Context, id string, inputs map[string]a
 	default:
 		return nil, errors.New("unexpected plot-route child Action: " + id)
 	}
+}
+
+func plotRoutePlan(routeID string) json.RawMessage {
+	destination := map[string]any{"name": "LHS 178", "systemAddress": 178, "starClass": "G", "starPos": []any{1, 2, 3}}
+	value, _ := json.Marshal(map[string]any{
+		"routeId": routeID, "jumpCount": 1, "freshness": "CURRENT",
+		"origin":      map[string]any{"name": "TEST ORIGIN", "systemAddress": 100, "starClass": "K", "starPos": []any{0, 0, 0}},
+		"destination": destination, "hops": []any{destination},
+	})
+	return value
 }
 
 func galaxyOCR(regions ...map[string]any) json.RawMessage {
@@ -206,6 +222,42 @@ func TestElitePlotRouteRefreshesExistingRouteContextWithoutReplotting(t *testing
 	}
 	if !equalStrings(caller.controls, []string{"OPEN_GALAXY_MAP", "OPEN_GALAXY_MAP"}) || len(caller.pointer) != 0 || len(caller.textKeys) != 0 || len(caller.holdMS) != 0 || caller.navPlanCalls != 2 {
 		t.Fatalf("controls=%v pointer=%v text=%v holdMS=%v navPlanCalls=%d", caller.controls, caller.pointer, caller.textKeys, caller.holdMS, caller.navPlanCalls)
+	}
+}
+
+func TestElitePlotRouteRefreshDistinguishesTimestampRewriteFromRouteMutation(t *testing.T) {
+	for _, mutation := range []string{"timestamp only", "origin", "position", "star class", "hop address"} {
+		t.Run(mutation, func(t *testing.T) {
+			initial := plotRoutePlan("2026-08-12T00:00:00Z:178:1")
+			refreshed := map[string]any{}
+			if err := json.Unmarshal(plotRoutePlan("2026-08-12T00:00:05Z:178:1"), &refreshed); err != nil {
+				t.Fatal(err)
+			}
+			switch mutation {
+			case "origin":
+				refreshed["origin"].(map[string]any)["name"] = "OTHER ORIGIN"
+			case "position":
+				refreshed["destination"].(map[string]any)["starPos"] = []any{9, 2, 3}
+			case "star class":
+				refreshed["destination"].(map[string]any)["starClass"] = "M"
+			case "hop address":
+				refreshed["hops"].([]any)[0].(map[string]any)["systemAddress"] = 999
+			}
+			raw, _ := json.Marshal(refreshed)
+			absent := galaxyOCR()
+			mapOnly := galaxyOCR(galaxyRegion("GALAXY MAP I REALISTIC", 50))
+			caller := &plotRouteCaller{routeReady: true, planSnapshots: []json.RawMessage{initial, raw}, search: []json.RawMessage{absent, absent, mapOnly, mapOnly, absent, absent}}
+			output, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), plotRoutePackage(t), map[string]any{
+				"targetSystem": "LHS 178", "maxJumps": int64(1), "refreshExistingContext": true,
+			}, caller, &fixtureReporter{})
+			if mutation == "timestamp only" {
+				if err != nil || !contains(string(output), `"routeId":"2026-08-12T00:00:00Z:178:1"`) || !contains(string(output), `"currentRouteId":"2026-08-12T00:00:05Z:178:1"`) {
+					t.Fatalf("output=%s error=%v", output, err)
+				}
+			} else if err == nil || !contains(err.Error(), "NavRoute contents changed") {
+				t.Fatalf("mutated route accepted: output=%s error=%v", output, err)
+			}
+		})
 	}
 }
 

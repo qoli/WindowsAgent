@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "action.restore-single-hop-route-target.update"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "targetSystem",
+        "routeId",
+        "attempt",
+        "sample",
+        "statusTimestamp",
+        "statusFreshness",
+        "reason"
+      ],
+      "properties": {
+        "phase": {
+          "enum": [
+            "CHECKING_ROUTE",
+            "CHECKING_POSITION",
+            "SELECTING_TARGET",
+            "WAITING_TARGET",
+            "REFRESHING_CONTEXT",
+            "COMPLETED"
+          ]
+        },
+        "targetSystem": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 96,
+          "pattern": "^\\S(?:.*\\S)?$"
+        },
+        "routeId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "sample": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "statusTimestamp": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "statusFreshness": {"enum": [null, "CURRENT", "STALE", "UNKNOWN"]},
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

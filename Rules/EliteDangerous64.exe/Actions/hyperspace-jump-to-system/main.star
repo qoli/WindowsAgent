@@ -32,7 +32,7 @@ def coarse_align_target(target_system, sample, phase, control_profile):
     emit_update(phase, sample, target_system, child_action="elite-dangerous/align-station-target", commanded_throttle=0, reason="COMPASS_COARSE_ALIGNMENT")
     result = action.call(id="elite-dangerous/align-station-target", inputs={"mode": "ALIGN", "targetMotion": "STATIC", "alignmentPurpose": "HYPERSPACE_CHARGE", "stopBeforeAlign": True, "controlProfile": control_profile})
     target = result["finalObservation"]["target"]
-    maximum_handoff_distance = 6.0 if control_profile == "SUPERCRUISE_ASSIST" else 12.0
+    maximum_handoff_distance = 6.0
     if not target["detected"] or target["presentation"] != "SOLID" or target["centerDistancePixels"] > maximum_handoff_distance or result["stableConfirmations"] < 3:
         fail("pre-FSD Compass handoff did not satisfy the profile-specific three-frame center Gate")
     return result
@@ -94,7 +94,10 @@ def align_target(target_system, sample, phase, control_profile, start_mode):
             escape_count += 1
             continue
         emit_update(phase, sample, target_system, child_action="elite-dangerous/align-visible-target", commanded_throttle=0, reason="VISIBLE_TARGET_FINE_ALIGNMENT")
-        fine_attempt = action.try_call(id="elite-dangerous/align-visible-target", inputs={"targetName": target_system, "stopBeforeAlign": False, "centerHintConfirmed": True, "confirmedHintProfile": "HYPERSPACE_CHARGE"})
+        # Compass proves a coarse direction, not a fixed screen coordinate.
+        # Acquire the requested current-frame label and reticle before tracking;
+        # a location calibrated for another handoff cannot identify this one.
+        fine_attempt = action.try_call(id="elite-dangerous/align-visible-target", inputs={"targetName": target_system, "stopBeforeAlign": False})
         if not fine_attempt["ok"]:
             fail(fine_attempt["error"])
         fine = fine_attempt["output"]

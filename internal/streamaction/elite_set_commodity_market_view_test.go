@@ -4,28 +4,83 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 )
 
 type setCommodityMarketViewCaller struct {
-	controls []string
-	failAt   int
+	mode              string
+	clicks            []string
+	optionsReads      int
+	headerReads       int
+	checkboxReads     int
+	failAt            int
+	suppressSelection bool
+}
+
+func (c *setCommodityMarketViewCaller) hasClicked(point string) bool {
+	for _, click := range c.clicks {
+		if click == point {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *setCommodityMarketViewCaller) Call(_ context.Context, id string, inputs map[string]any) (json.RawMessage, error) {
-	if id != "elite-dangerous/ui-control" {
-		return nil, errors.New("unexpected set-commodity-market-view child Action: " + id)
+	switch id {
+	case "elite-dangerous/commodity-market-header-text-regions":
+		c.headerReads++
+		regions := []map[string]any{
+			commodityRegion("COMMODITIES MARKET", 140, 70),
+			commodityRegion("SHAW STATION", 140, 106),
+			commodityRegion(c.mode, 250, 180),
+			commodityRegion("GOODS", 368, 220),
+		}
+		return json.Marshal(map[string]any{"regions": regions, "evidence": map[string]any{"capturedAt": fmt.Sprintf("market-%d", c.headerReads)}})
+	case "elite-dangerous/commodity-market-filter-options-text-regions":
+		c.optionsReads++
+		if c.optionsReads == 1 {
+			return commodityOCR(), nil
+		}
+		return commodityOCR(commodityRegion("FILTERS", 510, 230), commodityRegion("PRESENT IN CARGO", 550, 339)), nil
+	case "elite-dangerous/commodity-market-filter-checkboxes":
+		c.checkboxReads++
+		cleared := c.hasClicked("1100,832")
+		cargo := c.hasClicked("529,354") && !c.suppressSelection
+		visible := !c.hasClicked("750,832")
+		options := []any{!cleared || cargo, !cleared, !cleared, !cleared}
+		if !visible {
+			options = []any{nil, nil, nil, nil}
+		}
+		return json.Marshal(map[string]any{"layoutDetected": visible, "options": options, "capturedAt": fmt.Sprintf("options-%d", c.checkboxReads)})
+	case "elite-dangerous/commodity-market-filter-buttons-text-regions":
+		if c.hasClicked("750,832") {
+			return commodityOCR(), nil
+		}
+		return commodityOCR(
+			commodityRegion("CANCEL", 492, 817),
+			commodityRegion("APPLY", 660, 817),
+			commodityRegion("CLEAR FILTERS", 1010, 817),
+			commodityRegion("RESET FILTERS", 1230, 817),
+		), nil
+	case "elite-dangerous/pointer-click":
+		if len(c.clicks)+1 == c.failAt {
+			return nil, errors.New("injected pointer failure")
+		}
+		point := fmt.Sprintf("%d,%d", inputs["x"], inputs["y"])
+		c.clicks = append(c.clicks, point)
+		if point == "163,270" {
+			c.mode = "BUY FROM MARKET"
+		}
+		if point == "163,407" {
+			c.mode = "SELL TO MARKET"
+		}
+		return json.RawMessage(`{"schemaVersion":1}`), nil
+	default:
+		return nil, errors.New("unexpected market view child Action: " + id)
 	}
-	control, ok := inputs["control"].(string)
-	if !ok {
-		return nil, errors.New("UI control is not a string")
-	}
-	if c.failAt > 0 && len(c.controls)+1 == c.failAt {
-		return nil, errors.New("injected UI control failure")
-	}
-	c.controls = append(c.controls, control)
-	return json.RawMessage(`{"schemaVersion":1}`), nil
 }
 
 func loadEliteSetCommodityMarketViewPackage(t *testing.T) *Package {
@@ -41,72 +96,56 @@ func loadEliteSetCommodityMarketViewPackage(t *testing.T) *Package {
 	return pkg
 }
 
-func repeatedControls(control string, count int) []string {
-	result := make([]string, count)
-	for index := range result {
-		result[index] = control
-	}
-	return result
-}
-
-func appendControls(parts ...[]string) []string {
-	result := []string{}
-	for _, part := range parts {
-		result = append(result, part...)
-	}
-	return result
-}
-
-func TestEliteSetCommodityMarketViewReplaysExactBuyAllGoodsStructure(t *testing.T) {
-	caller := &setCommodityMarketViewCaller{}
-	output, err := (Runner{Sleep: immediateSleep}).Run(
-		context.Background(), loadEliteSetCommodityMarketViewPackage(t), map[string]any{"profile": "BUY_ALL_GOODS"}, caller, &fixtureReporter{},
+func runEliteMarketView(t *testing.T, caller *setCommodityMarketViewCaller, profile string) (json.RawMessage, error) {
+	t.Helper()
+	return (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), loadEliteSetCommodityMarketViewPackage(t),
+		map[string]any{"profile": profile, "stationName": "Shaw Station"}, caller, &fixtureReporter{},
 	)
+}
+
+func TestEliteSetCommodityMarketViewResetsAndConfirmsBuyControls(t *testing.T) {
+	caller := &setCommodityMarketViewCaller{mode: "SELL TO MARKET"}
+	output, err := runEliteMarketView(t, caller, "BUY_ALL_GOODS")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := appendControls(
-		repeatedControls("DOWN", 3), []string{"SELECT"}, repeatedControls("DOWN", 20), repeatedControls("RIGHT", 5),
-		[]string{"SELECT"}, repeatedControls("LEFT", 5), []string{"RIGHT", "SELECT"}, repeatedControls("UP", 3), []string{"SELECT", "RIGHT"},
-	)
-	if !equalStrings(caller.controls, want) || len(caller.controls) != 42 {
-		t.Fatalf("controls=%v len=%d", caller.controls, len(caller.controls))
-	}
-	if !contains(string(output), `"profile":"BUY_ALL_GOODS"`) || !contains(string(output), `"controlCount":42`) {
-		t.Fatalf("output=%s", output)
+	want := []string{"163,270", "163,660", "1320,832", "750,832"}
+	if !equalStrings(caller.clicks, want) || !contains(string(output), `"clickCount":4`) {
+		t.Fatalf("clicks=%v want=%v output=%s", caller.clicks, want, output)
 	}
 }
 
-func TestEliteSetCommodityMarketViewReplaysExactSellSingleCargoStructure(t *testing.T) {
-	caller := &setCommodityMarketViewCaller{}
-	output, err := (Runner{Sleep: immediateSleep}).Run(
-		context.Background(), loadEliteSetCommodityMarketViewPackage(t), map[string]any{"profile": "SELL_SINGLE_CARGO"}, caller, &fixtureReporter{},
-	)
+func TestEliteSetCommodityMarketViewSelectsAndConfirmsCargoAfterClear(t *testing.T) {
+	caller := &setCommodityMarketViewCaller{mode: "BUY FROM MARKET"}
+	output, err := runEliteMarketView(t, caller, "SELL_SINGLE_CARGO")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := appendControls(
-		repeatedControls("DOWN", 3), []string{"SELECT"}, repeatedControls("DOWN", 20), repeatedControls("RIGHT", 2), []string{"SELECT"},
-		repeatedControls("UP", 10), []string{"RIGHT", "SELECT"}, repeatedControls("DOWN", 15), repeatedControls("LEFT", 3),
-		[]string{"RIGHT", "SELECT"}, repeatedControls("UP", 2), []string{"SELECT", "RIGHT"},
-	)
-	if !equalStrings(caller.controls, want) || len(caller.controls) != 63 {
-		t.Fatalf("controls=%v len=%d", caller.controls, len(caller.controls))
-	}
-	if !contains(string(output), `"profile":"SELL_SINGLE_CARGO"`) || !contains(string(output), `"controlCount":63`) {
-		t.Fatalf("output=%s", output)
+	want := []string{"163,407", "163,660", "1100,832", "529,354", "750,832"}
+	if !equalStrings(caller.clicks, want) || !contains(string(output), `"filtersConfirmed":true`) {
+		t.Fatalf("clicks=%v want=%v output=%s", caller.clicks, want, output)
 	}
 }
 
-func TestEliteSetCommodityMarketViewStopsAfterFirstInputFailure(t *testing.T) {
-	caller := &setCommodityMarketViewCaller{failAt: 9}
-	_, err := (Runner{Sleep: immediateSleep}).Run(
-		context.Background(), loadEliteSetCommodityMarketViewPackage(t), map[string]any{"profile": "BUY_ALL_GOODS"}, caller, &fixtureReporter{},
-	)
-	if err == nil || !contains(err.Error(), "injected UI control failure") {
+func TestEliteSetCommodityMarketViewDoesNotApplyUnconfirmedFilter(t *testing.T) {
+	caller := &setCommodityMarketViewCaller{mode: "SELL TO MARKET", suppressSelection: true}
+	_, err := runEliteMarketView(t, caller, "SELL_SINGLE_CARGO")
+	if err == nil || !contains(err.Error(), "did not confirm the requested checkbox state") {
 		t.Fatalf("error=%v", err)
 	}
-	if len(caller.controls) != 8 {
-		t.Fatalf("controls after failure=%v", caller.controls)
+	if caller.hasClicked("750,832") {
+		t.Fatalf("unconfirmed filter was applied: %v", caller.clicks)
+	}
+}
+
+func TestEliteSetCommodityMarketViewStopsAfterPointerFailure(t *testing.T) {
+	caller := &setCommodityMarketViewCaller{mode: "BUY FROM MARKET", failAt: 2}
+	_, err := runEliteMarketView(t, caller, "BUY_ALL_GOODS")
+	if err == nil || !contains(err.Error(), "injected pointer failure") {
+		t.Fatalf("error=%v", err)
+	}
+	if !equalStrings(caller.clicks, []string{"163,660"}) {
+		t.Fatalf("clicks after failure=%v", caller.clicks)
 	}
 }

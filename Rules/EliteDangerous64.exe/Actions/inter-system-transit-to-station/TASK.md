@@ -1,4 +1,10 @@
-# Elite Dangerous inter-system transit to station
+# Named docking distance
+
+Pass destinationStation as the docking child's explicit targetName so range
+admission and safe advance use only that current forward name/distance pair.
+There is no observation-source switch on failure.
+
+## Elite Dangerous inter-system transit to station
 
 This interruptible linear Streaming Action owns one visual single-hop journey
 from an origin Station, confirmed normal space, or confirmed Supercruise to one
@@ -11,9 +17,12 @@ uses the Supercruise Compass control profile; it is never inferred from a
 
 Before the jump it delegates complete-name Galaxy Map search, exact suggestion
 selection, held `PLOT ROUTE`, and exact one-hop `NavRoute.json` validation to
-`plot-route-to-system`. That durable route result is the explicit target-lock
-boundary passed to the jump child; the parent no longer asks the current-System
-Navigation list to find an arbitrary unplotted System.
+`plot-route-to-system`. It then calls `restore-single-hop-route-target` and
+requires the same route identity plus the exact CURRENT Status.json destination
+name and SystemAddress before passing a target lock to the jump child. A
+retained route file alone is not a current target lock after returning from the
+main menu. The parent does not ask the current-System Navigation list to find
+an arbitrary unplotted System.
 
 It delegates the resulting exact target lock, 0% alignment, binding-resolved
 `HyperSuperCombination`, FSD charging, hyperspace transition, first-returning-

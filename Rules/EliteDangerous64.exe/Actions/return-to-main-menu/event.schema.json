@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "action.return-to-main-menu.update"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "menuState",
+        "capturedAt",
+        "commandCount",
+        "mainMenuConfirmations",
+        "clickedLabel",
+        "clickX",
+        "clickY",
+        "reason"
+      ],
+      "properties": {
+        "phase": {
+          "enum": [
+            "OBSERVING",
+            "OPENING_MENU",
+            "SELECTING_EXIT",
+            "SELECTING_MAIN_MENU",
+            "WAITING_FOR_MAIN_MENU",
+            "COMPLETED"
+          ]
+        },
+        "menuState": {
+          "enum": [
+            "UNKNOWN",
+            "PAUSE_MENU",
+            "EXIT_MENU",
+            "MAIN_MENU"
+          ]
+        },
+        "capturedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "commandCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "mainMenuConfirmations": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "clickedLabel": {
+          "enum": [
+            "EXIT",
+            "EXITTOMAINMENU",
+            null
+          ]
+        },
+        "clickX": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1919
+        },
+        "clickY": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1079
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

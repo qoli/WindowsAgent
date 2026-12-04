@@ -14,7 +14,8 @@ SEARCH_OUTER_RADIUS_SQUARED = SEARCH_OUTER_RADIUS * SEARCH_OUTER_RADIUS
 INNER_NOISE_MIN_RADIUS_SQUARED = 28 * 28
 INNER_NOISE_MAX_RADIUS_SQUARED = 38 * 38
 OUTER_NOISE_MIN_RADIUS_SQUARED = 54 * 54
-OUTER_NOISE_MAX_RADIUS_SQUARED = 64 * 64
+OUTER_NOISE_MAX_RADIUS = 64
+OUTER_NOISE_MAX_RADIUS_SQUARED = OUTER_NOISE_MAX_RADIUS * OUTER_NOISE_MAX_RADIUS
 RIDGE_SIGNAL_HALF_WIDTH = 1
 RIDGE_BACKGROUND_INNER_OFFSET = 5
 RIDGE_BACKGROUND_OUTER_OFFSET = 5
@@ -135,17 +136,47 @@ def points_at_or_above(scores, threshold):
             points.append([index % ROI_SIZE, index // ROI_SIZE])
     return points
 
-def candidate_score(points, point_weight, candidate_x, candidate_y):
-    ring_score = 0
-    clutter_score = 0
-    for point in points:
-        dx = point[0] - candidate_x
-        dy = point[1] - candidate_y
-        radius_squared = dx * dx + dy * dy
-        if radius_squared >= SEARCH_INNER_RADIUS_SQUARED and radius_squared <= SEARCH_OUTER_RADIUS_SQUARED:
-            ring_score += point_weight
-        elif (radius_squared >= INNER_NOISE_MIN_RADIUS_SQUARED and radius_squared <= INNER_NOISE_MAX_RADIUS_SQUARED) or (radius_squared >= OUTER_NOISE_MIN_RADIUS_SQUARED and radius_squared <= OUTER_NOISE_MAX_RADIUS_SQUARED):
-            clutter_score += point_weight
+def pixel_row_prefixes(points):
+    occupied = [0] * (ROI_SIZE * ROI_SIZE)
+    for x, y in points:
+        occupied[y * ROI_SIZE + x] = 1
+    padding = OUTER_NOISE_MAX_RADIUS
+    outside_row = [0] * (ROI_SIZE + 2 * padding + 1)
+    prefixes = [outside_row] * padding
+    for y in range(ROI_SIZE):
+        offset = y * ROI_SIZE
+        cumulative = 0
+        row = [0] * (padding + 1)
+        for x in range(ROI_SIZE):
+            cumulative += occupied[offset + x]
+            row.append(cumulative)
+        prefixes.append(row + [cumulative] * padding)
+    return prefixes + [outside_row] * padding
+
+def disk_half_widths(max_radius_squared):
+    radius = int(math.sqrt(max_radius_squared))
+    return [int(math.sqrt(max_radius_squared - dy * dy)) for dy in range(-radius, radius + 1)]
+
+def count_disk(prefixes, half_widths, cx, cy):
+    # Padding represents the empty pixels beyond the captured region. A
+    # prefix difference includes just the visible part of each disk span.
+    center_x = cx + OUTER_NOISE_MAX_RADIUS
+    top = cy + OUTER_NOISE_MAX_RADIUS - len(half_widths) // 2
+    total = 0
+    for offset, span in enumerate(half_widths):
+        row = prefixes[top + offset]
+        total += row[center_x + span + 1] - row[center_x - span]
+    return total
+
+def count_annulus(prefixes, band, cx, cy):
+    return count_disk(prefixes, band[1], cx, cy) - count_disk(prefixes, band[0], cx, cy)
+
+def candidate_score(prefixes, point_weight, candidate_x, candidate_y, annuli):
+    ring_score = point_weight * count_annulus(prefixes, annuli[0], candidate_x, candidate_y)
+    clutter_score = point_weight * (
+        count_annulus(prefixes, annuli[1], candidate_x, candidate_y) +
+        count_annulus(prefixes, annuli[2], candidate_x, candidate_y)
+    )
     hint_distance = abs(candidate_x - ROI_HALF) + abs(candidate_y - ROI_HALF)
     return [ring_score * 5 - clutter_score * 7 - hint_distance, ring_score, clutter_score]
 
@@ -403,7 +434,7 @@ def clamp_permille(value):
         return 1000
     return value
 
-def evaluate_plane(name, scores, alpha_scores, threshold_evidence, directions):
+def evaluate_plane(name, scores, alpha_scores, threshold_evidence, directions, annuli):
     threshold = threshold_evidence["threshold"]
     base = {
         "name": name, "state": "REJECTED", "reason": "RING_SCORE_LOW",
@@ -447,12 +478,13 @@ def evaluate_plane(name, scores, alpha_scores, threshold_evidence, directions):
         score_points = []
         for index in range(0, len(points), point_weight):
             score_points.append(points[index])
+    prefixes = pixel_row_prefixes(score_points)
     candidates = []
     coarse_candidates = []
     coarse_best = None
     for candidate_y in range(ROI_HALF - CANDIDATE_SPAN, ROI_HALF + CANDIDATE_SPAN + 1, CANDIDATE_STEP):
         for candidate_x in range(ROI_HALF - CANDIDATE_SPAN, ROI_HALF + CANDIDATE_SPAN + 1, CANDIDATE_STEP):
-            score = candidate_score(score_points, point_weight, candidate_x, candidate_y)
+            score = candidate_score(prefixes, point_weight, candidate_x, candidate_y, annuli)
             candidate = {"x": candidate_x, "y": candidate_y, "quality": score[0], "ringScore": score[1], "clutterScore": score[2]}
             candidates.append(candidate)
             coarse_candidates.append(candidate)
@@ -464,7 +496,7 @@ def evaluate_plane(name, scores, alpha_scores, threshold_evidence, directions):
     best = None
     for candidate_y in range(coarse_best["y"] - REFINEMENT_RADIUS, coarse_best["y"] + REFINEMENT_RADIUS + 1):
         for candidate_x in range(coarse_best["x"] - REFINEMENT_RADIUS, coarse_best["x"] + REFINEMENT_RADIUS + 1):
-            score = candidate_score(score_points, point_weight, candidate_x, candidate_y)
+            score = candidate_score(prefixes, point_weight, candidate_x, candidate_y, annuli)
             candidate = {"x": candidate_x, "y": candidate_y, "quality": score[0], "ringScore": score[1], "clutterScore": score[2]}
             candidates.append(candidate)
             if best == None or candidate["quality"] > best["quality"]:
@@ -727,10 +759,17 @@ def main(ctx):
         "degenerate": False,
     }
     directions = structural_directions()
+    # Subtract the disk ending one squared unit below the inclusive inner
+    # boundary. Shared scanline spans keep the original integer radius tests.
+    annuli = [
+        (disk_half_widths(SEARCH_INNER_RADIUS_SQUARED - 1), disk_half_widths(SEARCH_OUTER_RADIUS_SQUARED)),
+        (disk_half_widths(INNER_NOISE_MIN_RADIUS_SQUARED - 1), disk_half_widths(INNER_NOISE_MAX_RADIUS_SQUARED)),
+        (disk_half_widths(OUTER_NOISE_MIN_RADIUS_SQUARED - 1), disk_half_widths(OUTER_NOISE_MAX_RADIUS_SQUARED)),
+    ]
     planes = [
-        evaluate_plane("STRICT_RGB", strict_scores, hsv_scores, strict_threshold, directions),
-        evaluate_plane("ORANGE_OPPONENT", opponent_scores, hsv_scores, opponent_threshold, directions),
-        evaluate_plane("HSV_ORANGE", hsv_scores, hsv_scores, hsv_threshold, directions),
+        evaluate_plane("STRICT_RGB", strict_scores, hsv_scores, strict_threshold, directions, annuli),
+        evaluate_plane("ORANGE_OPPONENT", opponent_scores, hsv_scores, opponent_threshold, directions, annuli),
+        evaluate_plane("HSV_ORANGE", hsv_scores, hsv_scores, hsv_threshold, directions, annuli),
     ]
     adaptive_viable = []
     strict_viable = None

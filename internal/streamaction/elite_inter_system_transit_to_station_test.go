@@ -21,6 +21,7 @@ type interSystemTransitCaller struct {
 	jumpStartModes       []string
 	jumpTargetLocks      []bool
 	failJump             bool
+	failRouteTarget      bool
 	journalCalls         int
 	journalArrival       bool
 	resumeJournal        bool
@@ -39,6 +40,11 @@ func (c *interSystemTransitCaller) Call(_ context.Context, id string, inputs map
 			return nil, errors.New("unexpected one-hop route request")
 		}
 		return json.RawMessage(`{"completed":true,"result":"PLOTTED","routeId":"2026-08-12T00:00:00Z:123:1","jumpCount":1}`), nil
+	case "elite-dangerous/restore-single-hop-route-target":
+		if c.failRouteTarget {
+			return nil, errors.New("route target was not independently confirmed")
+		}
+		return json.RawMessage(`{"targetLockConfirmed":true,"routeId":"2026-08-12T00:00:00Z:123:1","targetSystemAddress":123}`), nil
 	case "elite-dangerous/hyperspace-jump-to-system":
 		c.jumpStartModes = append(c.jumpStartModes, inputs["startMode"].(string))
 		c.jumpTargetLocks = append(c.jumpTargetLocks, inputs["targetLockConfirmed"].(bool))
@@ -123,6 +129,9 @@ func (c *interSystemTransitCaller) Call(_ context.Context, id string, inputs map
 		}
 		return json.RawMessage(`{"completed":true}`), nil
 	case "elite-dangerous/dock-at-station":
+		if inputs["targetName"] != "SURAYEV HUB" {
+			return nil, errors.New("docking lost the frozen Station name")
+		}
 		return json.RawMessage(`{"completed":true,"finalPhase":"VISUAL_CONFIRMATION_REQUIRED"}`), nil
 	default:
 		return nil, errors.New("unexpected inter-system child Action: " + id)
@@ -317,6 +326,21 @@ func TestEliteInterSystemTransitFailsWithoutChargingAndUsesOnlyZeroCompensation(
 		if id == "elite-dangerous/supercruise-control" || id == "elite-dangerous/filesystem/status" {
 			t.Fatalf("forbidden fallback Action called: %s", id)
 		}
+	}
+}
+
+func TestEliteInterSystemTransitDoesNotJumpFromAnUnconfirmedRouteTarget(t *testing.T) {
+	pkg, err := Load(interSystemTransitPackageRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	caller := &interSystemTransitCaller{failRouteTarget: true}
+	_, err = (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, interSystemInputs(), caller, &fixtureReporter{})
+	if err == nil || !contains(err.Error(), "route target was not independently confirmed") {
+		t.Fatalf("error=%v", err)
+	}
+	if len(caller.jumpStartModes) != 0 || !equalInt64s(caller.throttles, []int64{0}) {
+		t.Fatalf("unconfirmed target reached jump: modes=%v throttles=%v", caller.jumpStartModes, caller.throttles)
 	}
 }
 

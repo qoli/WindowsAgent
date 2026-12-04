@@ -2,29 +2,112 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "profile", "coordinateSpace", "region", "physicalRegion", "requestDockingRange", "evidence"],
+  "required": [
+    "schemaVersion",
+    "profile",
+    "coordinateSpace",
+    "region",
+    "physicalRegion",
+    "requestDockingRange",
+    "evidence",
+    "distanceSource"
+  ],
   "properties": {
-    "schemaVersion": {"const": 1},
-    "profile": {"type": "object"},
-    "coordinateSpace": {"type": "object"},
-    "region": {"type": "object"},
-    "physicalRegion": {"type": "object"},
+    "schemaVersion": {
+      "const": 1
+    },
+    "profile": {
+      "type": "object"
+    },
+    "coordinateSpace": {
+      "type": "object"
+    },
+    "region": {
+      "type": "object"
+    },
+    "physicalRegion": {
+      "type": "object"
+    },
     "requestDockingRange": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["state", "allowed", "displayText", "distanceValue", "unit", "distanceMeters", "thresholdMeters", "comparison", "evidence"],
+      "required": [
+        "state",
+        "allowed",
+        "displayText",
+        "distanceValue",
+        "unit",
+        "distanceMeters",
+        "thresholdMeters",
+        "comparison",
+        "evidence"
+      ],
       "properties": {
-        "state": {"enum": ["ALLOWED", "DENIED", "UNKNOWN"]},
-        "allowed": {"type": ["boolean", "null"]},
-        "displayText": {"type": ["string", "null"]},
-        "distanceValue": {"type": ["number", "null"], "minimum": 0},
-        "unit": {"enum": ["M", "KM", "MM", "LS", "LY", null]},
-        "distanceMeters": {"type": ["number", "null"], "minimum": 0},
-        "thresholdMeters": {"const": 7500},
-        "comparison": {"const": "LT"},
-        "evidence": {"type": "object"}
+        "state": {
+          "enum": [
+            "ALLOWED",
+            "DENIED",
+            "UNKNOWN"
+          ]
+        },
+        "allowed": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "displayText": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "distanceValue": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "unit": {
+          "enum": [
+            "M",
+            "KM",
+            "MM",
+            "LS",
+            "LY",
+            null
+          ]
+        },
+        "distanceMeters": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "thresholdMeters": {
+          "const": 7500
+        },
+        "comparison": {
+          "const": "LT"
+        },
+        "evidence": {
+          "type": "object",
+          "properties": {
+            "unassociatedUpperRangeCount": {"type":"integer","minimum":0}
+          }
+        }
       }
     },
-    "evidence": {"type": "object"}
+    "evidence": {
+      "type": "object"
+    },
+    "distanceSource": {
+      "enum": [
+        "TARGET_LOCK_HUD_OCR",
+        "FORWARD_NAMED_TARGET_HUD_OCR"
+      ]
+    }
   }
 }

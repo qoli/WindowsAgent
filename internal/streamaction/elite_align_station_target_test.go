@@ -593,11 +593,12 @@ func TestEliteAlignStationTargetHyperspaceChargeRequiresStrictNormalSpaceHorizon
 	}
 }
 
-func TestEliteAlignStationTargetHyperspaceChargePreservesNormalSpaceVerticalTolerance(t *testing.T) {
+func TestEliteAlignStationTargetHyperspaceChargeRejectsNormalSpaceVerticalOutOfViewHandoff(t *testing.T) {
 	caller := &alignStationTargetCaller{observations: []json.RawMessage{
-		alignObservation("SOLID", 0, 8, 8, false),
-		alignObservation("SOLID", 0, 9, 9, false),
-		alignObservation("SOLID", 0, 10, 10, false),
+		alignObservation("SOLID", -4, 9, 9.849, false),
+		alignObservation("SOLID", -1, 3, 3.162, true),
+		alignObservation("SOLID", -2, 4, 4.472, false),
+		alignObservation("SOLID", -1, 4, 4.123, false),
 	}}
 	output, err := (Runner{Sleep: immediateSleep}).Run(
 		context.Background(), loadEliteAlignStationTargetPackage(t), map[string]any{
@@ -607,8 +608,79 @@ func TestEliteAlignStationTargetHyperspaceChargePreservesNormalSpaceVerticalTole
 	if err != nil || !contains(string(output), `"completed":true`) || !contains(string(output), `"stableConfirmations":3`) {
 		t.Fatalf("output=%s error=%v", output, err)
 	}
-	if len(caller.controls) != 0 || len(caller.holds) != 0 {
-		t.Fatalf("horizontal strictness must not narrow the calibrated normal-space vertical tolerance: controls=%v holds=%v", caller.controls, caller.holds)
+	if strings.Join(caller.controls, ",") != "PITCH_DOWN" || len(caller.holds) != 1 || caller.holds[0] != 40 {
+		t.Fatalf("normal-space +9px vertical contact must be corrected before a four/six-pixel handoff: controls=%v holds=%v", caller.controls, caller.holds)
+	}
+}
+
+func TestEliteAlignStationTargetDockingApproachCorrectsPartlyHiddenStation(t *testing.T) {
+	caller := &alignStationTargetCaller{observations: []json.RawMessage{
+		alignObservation("SOLID", -1, 11, 11.045, false),
+		alignObservation("SOLID", -1, 3, 3.162, true),
+		alignObservation("SOLID", -1, 2, 2.236, true),
+		alignObservation("SOLID", 0, 2, 2.0, true),
+		alignObservation("SOLID", 0, 2, 2.0, true),
+	}}
+	reporter := &fixtureReporter{}
+	output, err := (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), loadEliteAlignStationTargetPackage(t), map[string]any{
+			"mode": "ALIGN", "targetMotion": "STATIC", "alignmentPurpose": "DOCKING_APPROACH", "stopBeforeAlign": false, "controlProfile": "NORMAL_SPACE",
+		}, caller, reporter,
+	)
+	if err != nil || !contains(string(output), `"sampleCount":5`) || !contains(string(output), `"stableConfirmations":3`) {
+		t.Fatalf("output=%s error=%v", output, err)
+	}
+	if !equalStrings(caller.controls, []string{"PITCH_DOWN"}) ||
+		!contains(joinEventPhases(reporter.payloads), "DOCKING_APPROACH_WAITING_FOR_PASSIVE_SETTLE") {
+		t.Fatalf("controls=%v events=%s", caller.controls, joinEventPhases(reporter.payloads))
+	}
+}
+
+func TestEliteAlignStationTargetDockingCanAimAbovePhysicalCenter(t *testing.T) {
+	caller := &alignStationTargetCaller{observations: []json.RawMessage{
+		alignObservation("SOLID", 0, 2, 2.0, true),
+		alignObservation("SOLID", 0, -1, 1.0, true),
+		alignObservation("SOLID", 0, -4, 4.0, true),
+		alignObservation("SOLID", 0, -5, 5.0, false),
+		alignObservation("SOLID", 0, -6, 6.0, false),
+		alignObservation("SOLID", 0, -5, 5.0, false),
+	}}
+	reporter := &fixtureReporter{}
+	output, err := (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), loadEliteAlignStationTargetPackage(t), map[string]any{
+			"mode": "ALIGN", "targetMotion": "STATIC", "alignmentPurpose": "DOCKING_APPROACH", "dockingAimOffsetY": -6, "stopBeforeAlign": false, "controlProfile": "NORMAL_SPACE",
+		}, caller, reporter,
+	)
+	events := joinEventPhases(reporter.payloads)
+	if err != nil || !contains(string(output), `"dockingAimOffsetY":-6`) || !contains(string(output), `"offsetY":-5`) {
+		t.Fatalf("output=%s error=%v", output, err)
+	}
+	if !equalStrings(caller.controls, []string{"PITCH_DOWN", "PITCH_DOWN"}) ||
+		!contains(events, "SOLID_TARGET_STABLY_AT_DOCKING_AIM") || !contains(events, `"distanceDeltaPixels":-3`) {
+		t.Fatalf("controls=%v events=%s", caller.controls, events)
+	}
+}
+
+func TestEliteAlignStationTargetDockingCanClearRightHandAltitudeScale(t *testing.T) {
+	caller := &alignStationTargetCaller{observations: []json.RawMessage{
+		alignObservation("SOLID", 2, -6, 6.32, false),
+		alignObservation("SOLID", -3, -6, 6.71, false),
+		alignObservation("SOLID", -4, -6, 7.21, false),
+		alignObservation("SOLID", -5, -6, 7.81, false),
+		alignObservation("SOLID", -5, -6, 7.81, false),
+	}}
+	reporter := &fixtureReporter{}
+	output, err := (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), loadEliteAlignStationTargetPackage(t), map[string]any{
+			"mode": "ALIGN", "targetMotion": "STATIC", "alignmentPurpose": "DOCKING_APPROACH",
+			"dockingAimOffsetX": -6, "dockingAimOffsetY": -6, "stopBeforeAlign": false, "controlProfile": "NORMAL_SPACE",
+		}, caller, reporter,
+	)
+	if err != nil || !contains(string(output), `"dockingAimOffsetX":-6`) || !contains(string(output), `"offsetX":-5`) {
+		t.Fatalf("output=%s error=%v", output, err)
+	}
+	if events := joinEventPhases(reporter.payloads); !equalStrings(caller.controls, []string{"YAW_RIGHT"}) || !contains(events, "SOLID_TARGET_STABLY_AT_DOCKING_AIM") {
+		t.Fatalf("controls=%v events=%s", caller.controls, events)
 	}
 }
 

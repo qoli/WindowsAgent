@@ -173,7 +173,10 @@ def text_key(character):
         return upper
     fail("targetSystem contains a character unsupported by exact Galaxy Map text entry")
 
-def completed(target_system, result, plan, exact_suggestion, selected_system, opened_map, observation_count):
+def same_route_contents(first, second):
+    return first["origin"] == second["origin"] and first["destination"] == second["destination"] and first["jumpCount"] == second["jumpCount"] and first["hops"] == second["hops"]
+
+def completed(target_system, result, plan, exact_suggestion, selected_system, opened_map, observation_count, frozen_route_id=None):
     return {
         "schemaVersion": 1,
         "task": "PLOT_ROUTE_TO_SYSTEM",
@@ -182,7 +185,8 @@ def completed(target_system, result, plan, exact_suggestion, selected_system, op
         "targetSystem": target_system,
         "exactSuggestionConfirmed": exact_suggestion,
         "selectedSystemConfirmed": selected_system,
-        "routeId": plan["routeId"],
+        "routeId": plan["routeId"] if frozen_route_id == None else frozen_route_id,
+        "currentRouteId": plan["routeId"],
         "jumpCount": plan["jumpCount"],
         "routeFreshness": plan["freshness"],
         "openedMap": opened_map,
@@ -224,8 +228,8 @@ def main(ctx):
 
         refreshed = route_attempt(target_system, max_jumps)
         observation_count += 1
-        if not refreshed["ok"] or refreshed["plan"]["routeId"] != existing["plan"]["routeId"]:
-            fail("existing NavRoute identity changed while refreshing Galaxy Map context")
+        if not refreshed["ok"] or not same_route_contents(refreshed["plan"], existing["plan"]):
+            fail("existing NavRoute contents changed while refreshing Galaxy Map context")
         emit_update("RESTORING_VIEW", target_system, command="OPEN_GALAXY_MAP", observation=refreshed["plan"], reason="EXISTING_ROUTE_CONTEXT_REFRESHED")
         action.call(id="elite-dangerous/ui-control", inputs={"control": "OPEN_GALAXY_MAP"})
         task.sleep(milliseconds=UI_SETTLE_MS)
@@ -234,7 +238,7 @@ def main(ctx):
         action.clear_on_failure()
         stream.activity(message="Existing Galaxy Map route context refreshed: " + target_system, level="info")
         emit_update("COMPLETED", target_system, observation=refreshed["plan"], reason="REFRESHED_EXACT_ROUTE+FORWARD_VIEW_RESTORED")
-        return completed(target_system, "REFRESHED", refreshed["plan"], False, False, opened_map, observation_count)
+        return completed(target_system, "REFRESHED", refreshed["plan"], False, False, opened_map, observation_count, frozen_route_id=existing["plan"]["routeId"])
 
     observation_count = 0
     initial = observe_initial_map_state(target_system)

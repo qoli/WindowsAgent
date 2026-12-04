@@ -364,6 +364,57 @@ func TestEliteAlignVisibleTargetFailsWhenReviewedAlternateHintIsUnknown(t *testi
 	}
 }
 
+func TestEliteAlignVisibleTargetPreservesRejectedPlaneEvidenceOnProfileHintFailure(t *testing.T) {
+	position := map[string]any{}
+	if err := json.Unmarshal(unknownVisiblePosition(), &position); err != nil {
+		t.Fatal(err)
+	}
+	position["target"].(map[string]any)["reason"] = "NO_EVIDENCE_PLANE_CONFIRMED_RETICLE"
+	planes := []any{}
+	for index, name := range []string{"STRICT_RGB", "ORANGE_OPPONENT", "HSV_ORANGE"} {
+		planes = append(planes, map[string]any{
+			"name": name, "state": "REJECTED", "reason": []string{"EMPTY_PLANE", "CENTER_COVARIANCE_HIGH", "MULTIMODAL_CENTER_AMBIGUOUS"}[index],
+			"pixelCount": 100 * index, "structuralCoverage": 0.5, "circleFitPointCount": 40, "circleFitInlierCount": 36,
+			"circleFitResidualP95": 1.5, "centerCovarianceTrace": 4.5, "centerModeCount": index,
+			"pixels": "must not enter the durable stream",
+		})
+	}
+	position["evidence"] = map[string]any{
+		"capturedAt": "2026-01-01T00:00:00Z", "region": map[string]any{"x": 730, "y": 275, "w": 140, "h": 140},
+		"requestedPolicy": "HUD_OVERLAY_AWARE", "selectionReason": "NO_EVIDENCE_PLANE_CONFIRMED_RETICLE", "planes": planes,
+	}
+	raw, err := json.Marshal(position)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caller := &alignVisibleTargetCaller{heats: []json.RawMessage{visibleHeat("KNOWN", 23)}, positions: []json.RawMessage{raw}}
+	reporter := &fixtureReporter{}
+	_, err = (Runner{Sleep: immediateSleep}).Run(context.Background(), loadEliteAlignVisibleTargetPackage(t), map[string]any{
+		"targetName": "TEST SYSTEM", "stopBeforeAlign": false, "centerHintConfirmed": true, "confirmedHintProfile": "HYPERSPACE_CHARGE",
+	}, caller, reporter)
+	if err == nil || !contains(err.Error(), "NO_EVIDENCE_PLANE_CONFIRMED_RETICLE") {
+		t.Fatalf("error=%v", err)
+	}
+	if len(caller.controls) != 0 || len(caller.positionActions) != 1 {
+		t.Fatalf("rejected evidence authorized extra work: positions=%v controls=%v", caller.positionActions, caller.controls)
+	}
+	events := joinEventPhases(reporter.payloads)
+	for _, want := range []string{
+		`"targetReason":"NO_EVIDENCE_PLANE_CONFIRMED_RETICLE"`, `"reticleDiagnostics":{"planes":[`,
+		`"reason":"EMPTY_PLANE"`, `"reason":"CENTER_COVARIANCE_HIGH"`, `"reason":"MULTIMODAL_CENTER_AMBIGUOUS"`,
+		`"region":{"h":140,"w":140,"x":730,"y":275}`, `"requestedPolicy":"HUD_OVERLAY_AWARE"`,
+		`"circleFitInlierCount":36`, `"centerCovarianceTrace":4.5`, `"reticleCapturedAt":"2026-01-01T00:00:00Z"`,
+		`"trackingHintX":800`, `"trackingHintY":345`, `"relocalizationState":"MISS"`,
+	} {
+		if !contains(events, want) {
+			t.Fatalf("missing %s in events=%s", want, events)
+		}
+	}
+	if contains(events, "must not enter") || contains(events, `"pixels"`) {
+		t.Fatalf("raw image content entered stream: %s", events)
+	}
+}
+
 func TestEliteAlignVisibleTargetFailsWhenFreshLocalTrackContradictsRelocationCandidate(t *testing.T) {
 	caller := &alignVisibleTargetCaller{
 		heats: []json.RawMessage{visibleHeat("KNOWN", 23)},

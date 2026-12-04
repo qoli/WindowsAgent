@@ -1,79 +1,142 @@
-NAV_SETTLE_MS = 150
-ACTIVATE_SETTLE_MS = 600
-APPLY_SETTLE_MS = 750
+OBSERVATIONS = 8
+POLL_MS = 250
+CLICK_SETTLE_MS = 500
+FILTER_ICON = {"x": 163, "y": 660}
+MODE_TILES = {"BUY": {"x": 163, "y": 270}, "SELL": {"x": 163, "y": 407}}
+CARGO_CHECKBOX = {"x": 529, "y": 354}
 
-def emit_update(phase, profile, command, count, reason):
-    stream.emit(
-        type="action.set-commodity-market-view.update",
-        payload={
-            "phase": phase,
-            "profile": profile,
-            "command": command,
-            "count": count,
-            "reason": reason,
-        },
-    )
+def normalize(text):
+    upper = text.upper()
+    return "".join([upper[i] for i in range(len(upper)) if upper[i] in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"])
 
-def send_many(profile, phase, control, count, reason, settle_ms=NAV_SETTLE_MS):
-    emit_update(phase, profile, control + "_X_" + str(count), count, reason)
-    for _ in range(count):
-        action.call(id="elite-dangerous/ui-control", inputs={"control": control})
-        task.sleep(milliseconds=settle_ms)
-    return count
+def text_boxes(raw):
+    groups = {}
+    for region in raw["regions"]:
+        if region["detectionConfidence"] >= 0.45 and region["recognitionConfidence"] >= 0.60:
+            groups.setdefault(normalize(region["text"]), []).append(region)
+    return groups
 
-def activate(profile, phase, reason, settle_ms=ACTIVATE_SETTLE_MS):
-    emit_update(phase, profile, "SELECT", 1, reason)
-    action.call(id="elite-dangerous/ui-control", inputs={"control": "SELECT"})
-    task.sleep(milliseconds=settle_ms)
-    return 1
+def unique(groups, label):
+    boxes = groups.get(label, [])
+    return boxes[0] if len(boxes) == 1 else None
 
-def buy_all_goods(profile):
-    count = 0
-    count += send_many(profile, "RESETTING_FILTERS", "DOWN", 3, "MARKET_ENTRY_FOCUS_TO_FILTERS")
-    count += activate(profile, "RESETTING_FILTERS", "OPEN_FILTERS")
-    count += send_many(profile, "RESETTING_FILTERS", "DOWN", 20, "CLAMP_FILTER_FOCUS_TO_BOTTOM")
-    count += send_many(profile, "RESETTING_FILTERS", "RIGHT", 5, "CLAMP_FILTER_FOCUS_TO_RESET")
-    count += activate(profile, "RESETTING_FILTERS", "ACTIVATE_RESET_FILTERS")
-    count += send_many(profile, "APPLYING_FILTERS", "LEFT", 5, "CLAMP_FILTER_FOCUS_TO_LEFT")
-    count += send_many(profile, "APPLYING_FILTERS", "RIGHT", 1, "FOCUS_APPLY")
-    count += activate(profile, "APPLYING_FILTERS", "ACTIVATE_APPLY", settle_ms=APPLY_SETTLE_MS)
-    count += send_many(profile, "SELECTING_MODE", "UP", 3, "FOCUS_BUY_FROM_FILTERS")
-    count += activate(profile, "SELECTING_MODE", "ACTIVATE_BUY")
-    count += send_many(profile, "FOCUSING_LIST", "RIGHT", 1, "FOCUS_FIRST_GOODS_ROW")
-    return count
+def center(region):
+    points = region["referencePoints"]
+    return {
+        "x": int((points[0]["x"] + points[1]["x"] + points[2]["x"] + points[3]["x"]) / 4.0),
+        "y": int((points[0]["y"] + points[1]["y"] + points[2]["y"] + points[3]["y"]) / 4.0),
+    }
 
-def sell_single_cargo(profile):
-    count = 0
-    count += send_many(profile, "RESETTING_FILTERS", "DOWN", 3, "MARKET_ENTRY_FOCUS_TO_FILTERS")
-    count += activate(profile, "RESETTING_FILTERS", "OPEN_FILTERS")
-    count += send_many(profile, "RESETTING_FILTERS", "DOWN", 20, "CLAMP_FILTER_FOCUS_TO_BOTTOM")
-    count += send_many(profile, "RESETTING_FILTERS", "RIGHT", 2, "FOCUS_RESET_FILTERS")
-    count += activate(profile, "RESETTING_FILTERS", "ACTIVATE_RESET_FILTERS")
-    count += send_many(profile, "SELECTING_FILTER", "UP", 10, "FOCUS_CARGO_FILTER_ROW")
-    count += send_many(profile, "SELECTING_FILTER", "RIGHT", 1, "FOCUS_CARGO_FILTER_VALUE")
-    count += activate(profile, "SELECTING_FILTER", "ACTIVATE_CARGO_FILTER")
-    count += send_many(profile, "APPLYING_FILTERS", "DOWN", 15, "CLAMP_FILTER_FOCUS_TO_BOTTOM")
-    count += send_many(profile, "APPLYING_FILTERS", "LEFT", 3, "CLAMP_FILTER_FOCUS_TO_CANCEL")
-    count += send_many(profile, "APPLYING_FILTERS", "RIGHT", 1, "FOCUS_APPLY")
-    count += activate(profile, "APPLYING_FILTERS", "ACTIVATE_APPLY", settle_ms=APPLY_SETTLE_MS)
-    count += send_many(profile, "SELECTING_MODE", "UP", 2, "FOCUS_SELL_FROM_FILTERS")
-    count += activate(profile, "SELECTING_MODE", "ACTIVATE_SELL")
-    count += send_many(profile, "FOCUSING_LIST", "RIGHT", 1, "FOCUS_ONLY_SELLABLE_CARGO_ROW")
-    return count
+def emit(phase, profile, observation):
+    stream.emit(type="action.set-commodity-market-view.update", payload={
+        "phase": phase, "profile": profile, "observation": observation,
+    })
+
+def click(phase, profile, point):
+    emit(phase, profile, point)
+    action.call(id="elite-dangerous/pointer-click", inputs={"x": point["x"], "y": point["y"], "holdMs": 40})
+    task.sleep(milliseconds=CLICK_SETTLE_MS)
+
+def read_market(station):
+    raw = action.call(id="elite-dangerous/commodity-market-header-text-regions", inputs={})
+    groups = text_boxes(raw)
+    buy = "BUYFROMMARKET" in groups
+    sell = "SELLTOMARKET" in groups
+    return {
+        "identified": "COMMODITIESMARKET" in groups and station in groups,
+        "mode": ("BUY" if buy else "SELL") if buy != sell else None,
+        "allGoods": unique(groups, "GOODS") != None,
+        "capturedAt": raw["evidence"]["capturedAt"],
+    }
+
+def wait_market(profile, station, mode=None, require_all_goods=False):
+    previous_frame = None
+    for _ in range(OBSERVATIONS):
+        current = read_market(station)
+        emit("VERIFYING_MARKET", profile, current)
+        if current["identified"] and current["mode"] != None and (mode == None or current["mode"] == mode) and (not require_all_goods or current["allGoods"]):
+            if previous_frame != None and current["capturedAt"] != previous_frame:
+                return current
+            previous_frame = current["capturedAt"]
+        else:
+            previous_frame = None
+        task.sleep(milliseconds=POLL_MS)
+    fail("Commodity Market did not confirm the requested Station and view")
+
+def wait_filters_open():
+    for _ in range(OBSERVATIONS):
+        boxes = text_boxes(action.call(id="elite-dangerous/commodity-market-filter-options-text-regions", inputs={}))
+        if unique(boxes, "FILTERS") != None and unique(boxes, "PRESENTINCARGO") != None:
+            return
+        task.sleep(milliseconds=POLL_MS)
+    fail("Filters overlay did not show its heading and Present in Cargo label")
+
+def wait_filters(profile, expected):
+    for _ in range(OBSERVATIONS):
+        visible = action.call(id="elite-dangerous/commodity-market-filter-checkboxes", inputs={})
+        emit("VERIFYING_FILTERS", profile, {"filterOverlay": visible["layoutDetected"], "options": visible["options"], "expected": expected})
+        if visible["layoutDetected"] and visible["options"] == expected:
+            return
+        task.sleep(milliseconds=POLL_MS)
+    fail("Filters overlay did not confirm the requested checkbox state")
+
+def wait_filter_button(profile, label):
+    for _ in range(OBSERVATIONS):
+        boxes = text_boxes(action.call(id="elite-dangerous/commodity-market-filter-buttons-text-regions", inputs={}))
+        button = unique(boxes, label)
+        emit("LOCATING_FILTER_BUTTON", profile, {"label": label, "visible": button != None})
+        if button != None and unique(boxes, "CANCEL") != None:
+            return center(button)
+        task.sleep(milliseconds=POLL_MS)
+    fail("Filters footer did not show the requested button and Cancel")
+
+def wait_filters_closed():
+    last_absent = None
+    for _ in range(OBSERVATIONS):
+        visible = action.call(id="elite-dangerous/commodity-market-filter-checkboxes", inputs={})
+        buttons = text_boxes(action.call(id="elite-dangerous/commodity-market-filter-buttons-text-regions", inputs={}))
+        absent = not visible["layoutDetected"] and "APPLY" not in buttons and "CANCEL" not in buttons
+        if absent:
+            if last_absent != None and visible["capturedAt"] != last_absent:
+                return
+            last_absent = visible["capturedAt"]
+        else:
+            last_absent = None
+        task.sleep(milliseconds=POLL_MS)
+    fail("Filters overlay remained visible after Apply")
 
 def main(ctx):
     profile = ctx.inputs["profile"]
-    control_count = buy_all_goods(profile) if profile == "BUY_ALL_GOODS" else sell_single_cargo(profile)
-    expected = 42 if profile == "BUY_ALL_GOODS" else 63
-    if control_count != expected:
-        fail("Commodity Market view replay produced an impossible control count")
-    emit_update("COMPLETED", profile, None, control_count, "FIXED_MARKET_VIEW_REPLAY_COMPLETED")
+    station = normalize(ctx.inputs["stationName"])
+    cargo_only = profile == "SELL_SINGLE_CARGO"
+    mode = "SELL" if cargo_only else "BUY"
+    market = wait_market(profile, station)
+    click_count = 0
+    if market["mode"] != mode:
+        click("SELECTING_MODE", profile, MODE_TILES[mode])
+        click_count += 1
+        wait_market(profile, station, mode)
+    click("OPENING_FILTERS", profile, FILTER_ICON)
+    click_count += 1
+    wait_filters_open()
+    reset_button = "CLEARFILTERS" if cargo_only else "RESETFILTERS"
+    click("RESETTING_FILTERS", profile, wait_filter_button(profile, reset_button))
+    click_count += 1
+    if cargo_only:
+        wait_filters(profile, [False, False, False, False])
+        click("SELECTING_CARGO", profile, CARGO_CHECKBOX)
+        click_count += 1
+        wait_filters(profile, [True, False, False, False])
+    else:
+        wait_filters(profile, [True, True, True, True])
+    click("APPLYING_FILTERS", profile, wait_filter_button(profile, "APPLY"))
+    click_count += 1
+
+    # A readable mode header can also occur behind the dialog. Prove dismissal
+    # with the Filters footer as well as the prepared market header.
+    wait_filters_closed()
+    wait_market(profile, station, mode, require_all_goods=not cargo_only)
     return {
-        "schemaVersion": 1,
-        "task": "SET_COMMODITY_MARKET_VIEW",
-        "completed": True,
-        "profile": profile,
-        "filterReplayCompleted": True,
-        "listFocusCommanded": True,
-        "controlCount": control_count,
+        "schemaVersion": 1, "task": "SET_COMMODITY_MARKET_VIEW", "completed": True,
+        "profile": profile, "filtersConfirmed": True, "modeConfirmed": True, "clickCount": click_count,
     }

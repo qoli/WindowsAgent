@@ -136,7 +136,14 @@ func (c *dockAtStationCaller) Call(_ context.Context, id string, inputs map[stri
 		})
 	case "elite-dangerous/advance-toward-station":
 		c.advanceCalls++
-		if inputs["throttlePercent"] != int64(75) || inputs["stopAtStationDistanceMeters"] != int64(7000) || inputs["maxDurationMs"] != int64(30000) {
+		maxDuration := int64(30000)
+		if inputs["targetName"] != nil {
+			maxDuration = 120000
+			if inputs["allowStoppedCompassRecovery"] != true {
+				return nil, errors.New("named docking advance omitted the stationary Compass correction")
+			}
+		}
+		if inputs["throttlePercent"] != int64(75) || inputs["stopAtStationDistanceMeters"] != int64(7000) || inputs["maxDurationMs"] != maxDuration {
 			return nil, errors.New("unexpected safe advance inputs")
 		}
 		return json.RawMessage(`{"completed":true,"finalPhase":"STATION_DISTANCE_REACHED","finalStationDistanceMeters":6890}`), nil

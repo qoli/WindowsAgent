@@ -2,8 +2,21 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["profile"],
+  "required": [
+    "profile",
+    "stationName"
+  ],
   "properties": {
-    "profile": {"enum": ["BUY_ALL_GOODS", "SELL_SINGLE_CARGO"]}
+    "profile": {
+      "enum": [
+        "BUY_ALL_GOODS",
+        "SELL_SINGLE_CARGO"
+      ]
+    },
+    "stationName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    }
   }
 }

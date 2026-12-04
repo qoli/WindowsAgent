@@ -31,7 +31,7 @@ LIST_MIN_Y = 320.0
 LIST_MAX_Y = 760.0
 LIST_MAX_X = 920.0
 
-def emit_update(phase, sample, target_name, panel_tab=None, assist_button_state=None, flight_status="UNKNOWN", flight_status_source=None, prompt_text=None, mass_lock=None, landing_gear=None, cargo_scoop=None, target=None, assist_active_confirmations=0, assist_missing_samples=0, line_of_sight_required_confirmations=0, line_of_sight_recovery_count=0, line_of_sight_control=None, stopped_confirmations=0, commanded_throttle=None, last_command=None, orbital_scale_state=None, orbital_scale_confidence=None, human_takeover_ready=False, reason=None):
+def emit_update(phase, sample, target_name, panel_tab=None, assist_button_state=None, flight_status="UNKNOWN", flight_status_source=None, prompt_text=None, mass_lock=None, landing_gear=None, cargo_scoop=None, target=None, assist_active_confirmations=0, assist_missing_samples=0, line_of_sight_required_confirmations=0, line_of_sight_recovery_count=0, line_of_sight_control=None, stopped_confirmations=0, commanded_throttle=None, last_command=None, orbital_scale_state=None, orbital_scale_confidence=None, human_takeover_ready=False, reason=None, speed_evidence=None):
     stream.emit(
         type="action.supercruise-assist-to-destination.update",
         payload={
@@ -57,6 +57,7 @@ def emit_update(phase, sample, target_name, panel_tab=None, assist_button_state=
             "lineOfSightRecoveryCount": line_of_sight_recovery_count,
             "lineOfSightControl": line_of_sight_control,
             "stoppedConfirmations": stopped_confirmations,
+            "speedEvidence": speed_evidence,
             "commandedThrottle": commanded_throttle,
             "lastCommand": last_command,
             "orbitalScaleState": orbital_scale_state,
@@ -465,11 +466,11 @@ def align_visible_destination(target_name):
         inputs={
             "targetName": target_name,
             "stopBeforeAlign": False,
-            "centerHintConfirmed": True,
-            "confirmedHintProfile": "SUPERCRUISE_ASSIST",
+            "centerHintConfirmed": False,
+            "confirmedHintProfile": "NONE",
             "blueZoneGateEnabled": True,
             "positionSource": "DESTINATION",
-            "heatPolicy": "STRICT",
+            "heatPolicy": "RECENT_SAFE_PROJECTION",
         },
     )
     emit_update(
@@ -684,6 +685,12 @@ def resolve_assist_line_of_sight_prompt(target_name, sample, recovery_count):
                 }
             task.sleep(milliseconds=POLL_MS)
     fail("LINE_OF_SIGHT_PROMPT_PERSISTED_AFTER_REALIGNMENT: bounded bypass cycles exhausted")
+
+def compact_speed_evidence(observation):
+    speed = observation["speed"]
+    evidence = speed.get("evidence", {})
+    glyph = observation.get("evidence", {}).get("zeroGlyph", {})
+    return {"state": speed["state"], "displayValue": speed.get("displayValue"), "reason": evidence.get("reason"), "rawText": evidence.get("rawText", "")[:64], "constrainedText": evidence.get("constrainedText", "")[:64], "constrainedConfidence": evidence.get("constrainedConfidence"), "glyphState": glyph.get("state"), "glyphReason": glyph.get("reason"), "glyphComponent": glyph.get("component"), "capturedAt": observation.get("profile", {}).get("capturedAt"), "glyphCapturedAt": observation.get("evidence", {}).get("glyphProfile", {}).get("capturedAt")}
 
 def preflight(target_name):
     safe_confirmations = 0
@@ -1041,7 +1048,7 @@ def main(ctx):
             stopped_confirmations = 0
         phase = "REACQUIRING_ASSIST" if reacquiring_assist else ("CONFIRMING_LINE_OF_SIGHT" if line_of_sight_required_samples > 0 else ("VERIFYING_STOP" if assist_missing_samples > 0 else "GAME_CONTROLLED_APPROACH"))
         reason = "POST_SEPARATION_WAITING_FOR_ASSIST_OWNERSHIP" if reacquiring_assist else ("LINE_OF_SIGHT_GATE_PENDING_DEBOUNCE" if line_of_sight_required_samples > 0 else "GAME_OWNS_FLIGHT_UNLESS_EXPLICIT_LINE_OF_SIGHT_RECOVERY_IS_ACTIVE")
-        emit_update(phase, sample, target_name, flight_status=last_flight_status, prompt_text=last_prompt_text, assist_active_confirmations=assist_active_confirmations, assist_missing_samples=assist_missing_samples, line_of_sight_required_confirmations=line_of_sight_required_samples, line_of_sight_recovery_count=line_of_sight_recovery_count, line_of_sight_control=last_line_of_sight_control, stopped_confirmations=stopped_confirmations, commanded_throttle=None, reason=reason)
+        emit_update(phase, sample, target_name, flight_status=last_flight_status, prompt_text=last_prompt_text, assist_active_confirmations=assist_active_confirmations, assist_missing_samples=assist_missing_samples, line_of_sight_required_confirmations=line_of_sight_required_samples, line_of_sight_recovery_count=line_of_sight_recovery_count, line_of_sight_control=last_line_of_sight_control, stopped_confirmations=stopped_confirmations, commanded_throttle=None, reason=reason, speed_evidence=compact_speed_evidence(speed_attempt["output"]))
         if not reacquiring_assist and line_of_sight_required_samples == 0 and assist_missing_samples >= STOPPED_CONFIRMATIONS and stopped_confirmations >= STOPPED_CONFIRMATIONS:
             action.clear_on_failure()
             stream.activity(message="Supercruise Assist arrival confirmed", level="info")

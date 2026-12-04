@@ -32,6 +32,11 @@ BLUE_ZONE_GATE_SAMPLE_INTERVAL = 3
 BLUE_ZONE_GATE_CONFIRMATIONS = 2
 ESCAPE_CHARGE_LAST_KNOWN_MAX_PERCENT = 60
 ESCAPE_CHARGE_UNKNOWN_GRACE_MS = 4000
+HEAT_PROJECTION_MAX_AGE_MS = 20000
+HEAT_PROJECTION_MIN_TREND_MS = 1000
+HEAT_PROJECTION_MARGIN_PERCENT = 2.0
+HEAT_PROJECTION_MIN_RISE_PER_SECOND = 2.0
+HEAT_PROJECTION_RATE_MARGIN = 1.0
 DESTINATION_IDENTITY_REVALIDATION_TRACKED_SAMPLES = 32
 MIN_TRACKING_HINT = 70
 MAX_TRACKING_HINT_X = 1850
@@ -40,7 +45,7 @@ RELOCALIZATION_VALIDATION_MAX_DELTA_SQUARED = 12.0 * 12.0
 SUPERCRUISE_ASSIST_TRACKING_BIAS_X = -30
 SUPERCRUISE_ASSIST_TRACKING_BIAS_Y = -12
 
-def emit_update(phase, target_name, sample, command_count, target=None, stable=0, command=None, hold_ms=None, reason=None, error_code=None, error=None, heat_state=None, heat_percent=None, heat_reason=None, observation_mode=None, flight_status=None, flight_prompt_text=None, blue_zone_confirmations=0, relocalization_state="INACTIVE", relocalization_attempt=0, confirmed_hint_profile="NONE", relocalization_hint_x=None, relocalization_hint_y=None, tracking_hint_x=None, tracking_hint_y=None):
+def emit_update(phase, target_name, sample, command_count, target=None, stable=0, command=None, hold_ms=None, reason=None, error_code=None, error=None, heat_state=None, heat_percent=None, heat_reason=None, observation_mode=None, flight_status=None, flight_prompt_text=None, blue_zone_confirmations=0, relocalization_state="INACTIVE", relocalization_attempt=0, confirmed_hint_profile="NONE", relocalization_hint_x=None, relocalization_hint_y=None, tracking_hint_x=None, tracking_hint_y=None, heat_projection=None):
     presentation = None
     occupied_bins = None
     angular_runs = None
@@ -64,6 +69,7 @@ def emit_update(phase, target_name, sample, command_count, target=None, stable=0
             "sample": sample,
             "commandCount": command_count,
             "targetState": None if target == None else target["state"],
+            "targetReason": None if target == None else target.get("reason"),
             "observationMode": observation_mode,
             "offsetX": None if target == None else target["offsetX"],
             "offsetY": None if target == None else target["offsetY"],
@@ -74,12 +80,14 @@ def emit_update(phase, target_name, sample, command_count, target=None, stable=0
             "heatState": heat_state,
             "heatPercent": heat_percent,
             "heatReason": heat_reason,
+            "heatProjection": heat_projection,
             "presentation": presentation,
             "occupiedAngularBins": occupied_bins,
             "angularRuns": angular_runs,
             "reticleEvidencePlane": evidence_plane,
             "reticleEvidenceQuality": evidence_quality,
             "reticleCapturedAt": captured_at,
+            "reticleDiagnostics": None if target == None else target.get("reticleDiagnostics"),
             "flightStatus": flight_status,
             "flightPromptText": flight_prompt_text,
             "blueZoneConfirmations": blue_zone_confirmations,
@@ -95,6 +103,30 @@ def emit_update(phase, target_name, sample, command_count, target=None, stable=0
             "observationError": error,
         },
     )
+
+def reticle_diagnostics(evidence):
+    planes = []
+    for plane in evidence.get("planes", []):
+        planes.append({
+            "name": plane["name"],
+            "state": plane["state"],
+            "reason": plane["reason"],
+            "pixelCount": plane["pixelCount"],
+            "structuralCoverage": plane["structuralCoverage"],
+            "circleFitPointCount": plane["circleFitPointCount"],
+            "circleFitInlierCount": plane["circleFitInlierCount"],
+            "circleFitResidualP95": plane["circleFitResidualP95"],
+            "centerCovarianceTrace": plane["centerCovarianceTrace"],
+            "centerModeCount": plane["centerModeCount"],
+        })
+    if len(planes) == 0:
+        return None
+    return {
+        "region": evidence["region"],
+        "requestedPolicy": evidence["requestedPolicy"],
+        "selectionReason": evidence["selectionReason"],
+        "planes": planes,
+    }
 
 def wait_for_cadence(started_ms, position_source):
     cadence_ms = ESCAPE_VECTOR_SAMPLE_CADENCE_MS if position_source == "ESCAPE_VECTOR" else SAMPLE_CADENCE_MS
@@ -197,7 +229,9 @@ def observe_blue_zone_gate(target_name, sample, command_count, stable, gate):
     )
     return gate["confirmations"] >= BLUE_ZONE_GATE_CONFIRMATIONS
 
-def blue_zone_completion(target_name, sample, command_count, final_target, gate):
+def blue_zone_completion(target_name, sample, command_count, final_target, gate, thermal=None):
+    if thermal != None and thermal["usingProjection"] and not heat_projection(thermal)["allowed"]:
+        fail("heat projection expired before blue-zone completion")
     emit_update(
         "COMPLETED",
         target_name,
@@ -222,30 +256,103 @@ def blue_zone_completion(target_name, sample, command_count, final_target, gate)
         "blueZoneConfirmations": gate["confirmations"],
         "completionEvidence": "BLUE_ZONE_GAME_ALIGNMENT_CONFIRMED",
         "finalTarget": final_target,
+        "heatProjectionUsed": False if thermal == None else thermal["everUsed"],
+        "heatProjection": None if thermal == None else heat_projection(thermal),
     }
 
-def observe_destination_heat_checkpoint(target_name, sample, command_count, stable, blue_zone_gate):
+def new_heat_model(enabled):
+    return {"enabled": enabled, "count": 0, "lastPercent": None, "lastMs": None, "lastCapture": None, "maxRise": 0.0, "usingProjection": False, "everUsed": False}
+
+def invalidate_heat_model(model):
+    model["count"] = 0
+    model["lastPercent"] = None
+    model["lastMs"] = None
+    model["lastCapture"] = None
+    model["usingProjection"] = False
+
+def record_known_heat(model, observation, read_started_ms):
+    captured_at = observation["profile"]["capturedAt"]
+    if model["lastCapture"] != None and captured_at <= model["lastCapture"]:
+        return False
+    percent = observation["heat"]["percent"]
+    if model["lastMs"] != None:
+        interval = read_started_ms - model["lastMs"]
+        if interval <= 0:
+            return False
+        model["maxRise"] = max(model["maxRise"], max(0.0, (percent - model["lastPercent"]) * 1000.0 / interval))
+        model["count"] = model["count"] + 1 if interval >= HEAT_PROJECTION_MIN_TREND_MS else 1
+    else:
+        model["count"] = 1
+    model["lastPercent"] = percent
+    model["lastMs"] = read_started_ms
+    model["lastCapture"] = captured_at
+    model["usingProjection"] = False
+    return model["count"] >= 2
+
+def heat_projection(model, lookahead_ms=0):
+    if not model["enabled"]:
+        return None
+    age = None if model["lastMs"] == None else task.elapsed_milliseconds() - model["lastMs"]
+    rate = max(HEAT_PROJECTION_MIN_RISE_PER_SECOND, model["maxRise"] + HEAT_PROJECTION_RATE_MARGIN)
+    upper = None if age == None else model["lastPercent"] + HEAT_PROJECTION_MARGIN_PERCENT + rate * (age + lookahead_ms) / 1000.0
+    reason = "PROJECTED_SAFE"
+    if model["count"] < 2 or age == None or age < 0:
+        reason = "TREND_NOT_ESTABLISHED"
+    elif age + lookahead_ms > HEAT_PROJECTION_MAX_AGE_MS:
+        reason = "PROJECTION_EXPIRED"
+    elif upper >= MAX_HEAT_PERCENT:
+        reason = "PROJECTED_HEAT_LIMIT_REACHED"
+    return {"modelVersion": 1, "allowed": reason == "PROJECTED_SAFE", "reason": reason, "lastKnownPercent": model["lastPercent"], "lastKnownCapturedAt": model["lastCapture"], "ageMs": age, "lookaheadMs": lookahead_ms, "observedMaxRisePerSecond": model["maxRise"], "assumedRisePerSecond": rate, "measurementMarginPercent": HEAT_PROJECTION_MARGIN_PERCENT, "projectedUpperPercent": upper, "maximumAgeMs": HEAT_PROJECTION_MAX_AGE_MS}
+
+def refresh_projected_heat(target_name, sample, command_count, stable, blue_zone_gate, model, lookahead_ms=0):
+    if not model["usingProjection"]:
+        return None
+    projection = heat_projection(model, lookahead_ms)
+    if projection["allowed"]:
+        emit_update("SAFETY_GATE", target_name, sample, command_count, stable=stable, reason="RECENT_SAFE_HEAT_PROJECTION_ACCEPTED", heat_state="UNKNOWN", heat_projection=projection)
+        return None
+    emit_update("SAFETY_GATE", target_name, sample, command_count, stable=stable, reason="HEAT_PROJECTION_REQUIRES_FRESH_OCR", heat_state="UNKNOWN", heat_projection=projection)
+    return observe_destination_heat_checkpoint(target_name, sample, command_count, stable, blue_zone_gate, model)
+
+def observe_destination_heat_checkpoint(target_name, sample, command_count, stable, blue_zone_gate, model):
     high_heat_count = 0
     for checkpoint_sample in range(DESTINATION_HEAT_CHECKPOINT_SAMPLES):
-        heat = action.call(id="elite-dangerous/ship-heat", inputs={})["heat"]
+        read_started_ms = task.elapsed_milliseconds()
+        observation = action.call(id="elite-dangerous/ship-heat", inputs={})
+        heat = observation["heat"]
         heat_state = heat["state"]
         heat_percent = heat["percent"]
         heat_reason = heat["evidence"]["reason"]
         if heat_state != "KNOWN":
-            emit_update("SAFETY_GATE", target_name, sample, command_count, stable=stable, reason="STRICT_HEAT_CHECKPOINT_UNKNOWN", heat_state=heat_state, heat_percent=heat_percent, heat_reason=heat_reason)
+            projection = heat_projection(model)
+            if projection != None and projection["allowed"]:
+                model["usingProjection"] = True
+                model["everUsed"] = True
+                emit_update("SAFETY_GATE", target_name, sample, command_count, stable=stable, reason="RECENT_SAFE_HEAT_PROJECTION_ACCEPTED", heat_state=heat_state, heat_reason=heat_reason, heat_projection=projection)
+                return {"heat": None, "blueZoneConfirmed": False}
+            emit_update("SAFETY_GATE", target_name, sample, command_count, stable=stable, reason="STRICT_HEAT_CHECKPOINT_UNKNOWN", heat_state=heat_state, heat_percent=heat_percent, heat_reason=heat_reason, heat_projection=projection)
             if checkpoint_sample + 1 < DESTINATION_HEAT_CHECKPOINT_SAMPLES:
                 task.sleep(milliseconds=DESTINATION_HEAT_UNKNOWN_RETRY_MS)
             continue
         if heat_percent >= MAX_HEAT_PERCENT:
+            if model["enabled"]:
+                record_known_heat(model, observation, read_started_ms)
+                invalidate_heat_model(model)
             high_heat_count += 1
             if high_heat_count >= HIGH_HEAT_CONFIRMATIONS:
                 emit_update("SAFETY_GATE", target_name, sample, command_count, stable=stable, reason="MAX_HEAT_PERCENT_CONFIRMED", heat_state=heat_state, heat_percent=heat_percent, heat_reason=heat_reason)
                 fail("visible target alignment crossed the confirmed 75 percent heat safety gate")
             emit_update("SAFETY_GATE", target_name, sample, command_count, stable=stable, reason="HIGH_HEAT_AWAITING_CONFIRMATION", heat_state=heat_state, heat_percent=heat_percent, heat_reason=heat_reason)
             continue
+        high_heat_count = 0
+        if model["enabled"] and not record_known_heat(model, observation, read_started_ms):
+            emit_update("SAFETY_GATE", target_name, sample, command_count, stable=stable, reason="HEAT_TREND_REQUIRES_DISTINCT_KNOWN_SAMPLES", heat_state=heat_state, heat_percent=heat_percent, heat_reason=heat_reason, heat_projection=heat_projection(model))
+            for _ in range(4):
+                task.sleep(milliseconds=250)
+            continue
         emit_update("SAFETY_GATE", target_name, sample, command_count, stable=stable, reason="STRICT_HEAT_CHECKPOINT_ACCEPTED", heat_state=heat_state, heat_percent=heat_percent, heat_reason=heat_reason)
         return {"heat": heat, "blueZoneConfirmed": False}
-    if blue_zone_gate["confirmations"] > 0 and observe_blue_zone_gate(target_name, sample, command_count, stable, blue_zone_gate):
+    if not model["enabled"] and blue_zone_gate["confirmations"] > 0 and observe_blue_zone_gate(target_name, sample, command_count, stable, blue_zone_gate):
         return {"heat": None, "blueZoneConfirmed": True}
     fail("visible target alignment did not obtain a safe strict heat checkpoint after eight samples")
 
@@ -267,6 +374,9 @@ def main(ctx):
         fail("confirmedHintProfile requires centerHintConfirmed")
     if blue_zone_gate_enabled and position_source != "DESTINATION":
         fail("blueZoneGateEnabled is valid only for the destination position source")
+    if heat_policy == "RECENT_SAFE_PROJECTION" and position_source != "DESTINATION":
+        fail("RECENT_SAFE_PROJECTION is valid only for destination heading alignment")
+    thermal = new_heat_model(heat_policy == "RECENT_SAFE_PROJECTION")
     stable_confirmations_required = 2 if position_source == "ESCAPE_VECTOR" else STABLE_CONFIRMATIONS
     if stop_before_align:
         throttle = action.call(id="elite-dangerous/set-throttle", inputs={"percent": 0})
@@ -300,22 +410,23 @@ def main(ctx):
     if center_hint_confirmed:
         emit_update("OBSERVING", target_name, 0, command_count, stable=0, reason="PROFILE_HINT_RELOCALIZATION_TRIGGERED", observation_mode="RETICLE_RELOCALIZATION", relocalization_state=relocalization_state, relocalization_attempt=0, confirmed_hint_profile=confirmed_hint_profile, relocalization_hint_x=alternate_hint[0], relocalization_hint_y=alternate_hint[1], tracking_hint_x=alternate_hint[0], tracking_hint_y=alternate_hint[1])
     if observe_blue_zone_gate(target_name, 0, command_count, stable, blue_zone_gate):
-        return blue_zone_completion(target_name, 0, command_count, final_target, blue_zone_gate)
+        return blue_zone_completion(target_name, 0, command_count, final_target, blue_zone_gate, thermal)
     if position_source == "DESTINATION":
-        initial_heat = observe_destination_heat_checkpoint(target_name, 0, command_count, stable, blue_zone_gate)
+        initial_heat = observe_destination_heat_checkpoint(target_name, 0, command_count, stable, blue_zone_gate, thermal)
         if initial_heat["blueZoneConfirmed"]:
-            return blue_zone_completion(target_name, 0, command_count, final_target, blue_zone_gate)
+            return blue_zone_completion(target_name, 0, command_count, final_target, blue_zone_gate, thermal)
     for sample in range(1, MAX_SAMPLES + 1):
         started_ms = task.elapsed_milliseconds()
         heat_state = None
         heat_percent = None
         if position_source == "DESTINATION":
+            refresh_projected_heat(target_name, sample, command_count, stable, blue_zone_gate, thermal)
             if sample % BLUE_ZONE_GATE_SAMPLE_INTERVAL == 0 and observe_blue_zone_gate(target_name, sample, command_count, stable, blue_zone_gate):
-                return blue_zone_completion(target_name, sample, command_count, final_target, blue_zone_gate)
+                return blue_zone_completion(target_name, sample, command_count, final_target, blue_zone_gate, thermal)
             if sample > 1 and (sample - 1) % DESTINATION_HEAT_CHECKPOINT_INTERVAL == 0:
-                checkpoint = observe_destination_heat_checkpoint(target_name, sample, command_count, stable, blue_zone_gate)
+                checkpoint = observe_destination_heat_checkpoint(target_name, sample, command_count, stable, blue_zone_gate, thermal)
                 if checkpoint["blueZoneConfirmed"]:
-                    return blue_zone_completion(target_name, sample, command_count, final_target, blue_zone_gate)
+                    return blue_zone_completion(target_name, sample, command_count, final_target, blue_zone_gate, thermal)
         else:
             heat = action.call(id="elite-dangerous/ship-heat", inputs={})["heat"]
             heat_state = heat["state"]
@@ -393,12 +504,18 @@ def main(ctx):
             emit_update("OBSERVATION_ERROR", target_name, sample, command_count, stable=stable, reason="TARGET_POSITION_OBSERVATION_FAILED", error_code=attempt["errorCode"], error=bounded, heat_state=heat_state, heat_percent=heat_percent, observation_mode=observation_mode, relocalization_state=relocalization_state, relocalization_attempt=relocalization_attempt, confirmed_hint_profile=confirmed_hint_profile, relocalization_hint_x=None if alternate_hint == None else alternate_hint[0], relocalization_hint_y=None if alternate_hint == None else alternate_hint[1])
             fail("visible target observation failed: " + text)
 
+        if refresh_projected_heat(target_name, sample, command_count, stable, blue_zone_gate, thermal) != None:
+            stable = 0
+            emit_update("OBSERVING", target_name, sample, command_count, reason="HEAT_REFRESH_DISCARDED_PREVIOUS_TARGET_FRAME")
+            wait_for_cadence(started_ms, position_source)
+            continue
         target = attempt["output"]["target"]
         if observation_hint != None:
             target["trackingHintX"] = observation_hint[0]
             target["trackingHintY"] = observation_hint[1]
         if observation_mode in ["RETICLE_TRACKING", "RETICLE_RELOCALIZATION"]:
             target["reticleCapturedAt"] = attempt["output"]["evidence"]["capturedAt"]
+            target["reticleDiagnostics"] = reticle_diagnostics(attempt["output"]["evidence"])
         final_target = target
         if observation_mode == "RETICLE_RELOCALIZATION":
             candidate_tracking_hint = tracking_hint_for_target(target, confirmed_hint_profile, True) if target["state"] == "DETECTED" else None
@@ -497,6 +614,8 @@ def main(ctx):
                     "blueZoneConfirmations": blue_zone_gate["confirmations"],
                     "completionEvidence": "VISIBLE_TARGET_STABLY_CENTERED",
                     "finalTarget": final_target,
+                    "heatProjectionUsed": thermal["everUsed"],
+                    "heatProjection": heat_projection(thermal),
                 }
             wait_for_cadence(started_ms, position_source)
             continue
@@ -518,6 +637,10 @@ def main(ctx):
             fail("visible target remained outside center but no correction command was available")
         command = pulse[0]
         hold_ms = pulse[1]
+        if refresh_projected_heat(target_name, sample, command_count, stable, blue_zone_gate, thermal, hold_ms) != None:
+            emit_update("OBSERVING", target_name, sample, command_count, reason="HEAT_REFRESH_DISCARDED_PREVIOUS_TARGET_FRAME")
+            wait_for_cadence(started_ms, position_source)
+            continue
         result = action.call(id="elite-dangerous/ship-attitude-control", inputs={"control": command, "holdMs": hold_ms})
         command_count += 1
         stream.activity(message=command + " visible-target pulse for " + str(hold_ms) + " ms", level="info")

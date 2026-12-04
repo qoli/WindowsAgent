@@ -1,3 +1,8 @@
 def main(ctx):
-    raw = action.call(id="elite-dangerous/request-docking-distance-regions", inputs={})
+    target_name = ctx.inputs.get("targetName")
+    if target_name == None:
+        raw = action.call(id="elite-dangerous/request-docking-distance-regions", inputs={})
+    else:
+        raw = action.call(id="elite-dangerous/request-docking-named-distance-regions", inputs={})
+        raw["expectedTargetName"] = target_name
     return action.call(id="elite-dangerous/request-docking-range-classifier", inputs=raw)

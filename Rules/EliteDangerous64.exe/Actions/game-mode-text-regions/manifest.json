@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "title": "Read exact Continue mode-card labels.",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {
+    "x": 150,
+    "y": 530,
+    "w": 1620,
+    "h": 95
+  },
+  "sampling": "reference",
+  "maxPixels": 153900,
+  "leftContextWidth": 1,
+  "verticalPadding": 4
+}

@@ -428,11 +428,11 @@ func TestEliteSupercruiseAssistToDestinationHandsFlightToGameComputer(t *testing
 	}
 	if len(caller.visibleAlignmentInputs) != 1 ||
 		caller.visibleAlignmentInputs[0]["targetName"] != "NAV BEACON" ||
-		caller.visibleAlignmentInputs[0]["centerHintConfirmed"] != true ||
-		caller.visibleAlignmentInputs[0]["confirmedHintProfile"] != "SUPERCRUISE_ASSIST" ||
+		caller.visibleAlignmentInputs[0]["centerHintConfirmed"] != false ||
+		caller.visibleAlignmentInputs[0]["confirmedHintProfile"] != "NONE" ||
 		caller.visibleAlignmentInputs[0]["blueZoneGateEnabled"] != true ||
 		caller.visibleAlignmentInputs[0]["positionSource"] != "DESTINATION" ||
-		caller.visibleAlignmentInputs[0]["heatPolicy"] != "STRICT" {
+		caller.visibleAlignmentInputs[0]["heatPolicy"] != "RECENT_SAFE_PROJECTION" {
 		t.Fatalf("initial visible alignment inputs=%v", caller.visibleAlignmentInputs)
 	}
 	if !strings.Contains(strings.Join(caller.alignmentSequence, ","), "THROTTLE_0,COMPASS,VISIBLE,FSD,THROTTLE_100") {
@@ -707,14 +707,14 @@ func TestEliteSupercruiseAssistRequiresCompassVisibleAndPromptClearBeforeRestori
 	if len(caller.visibleAlignmentInputs) != 2 ||
 		caller.visibleAlignmentInputs[0]["targetName"] != "NAV BEACON" ||
 		caller.visibleAlignmentInputs[0]["stopBeforeAlign"] != false ||
-		caller.visibleAlignmentInputs[0]["centerHintConfirmed"] != true ||
-		caller.visibleAlignmentInputs[0]["confirmedHintProfile"] != "SUPERCRUISE_ASSIST" ||
+		caller.visibleAlignmentInputs[0]["centerHintConfirmed"] != false ||
+		caller.visibleAlignmentInputs[0]["confirmedHintProfile"] != "NONE" ||
 		caller.visibleAlignmentInputs[0]["blueZoneGateEnabled"] != true ||
-		caller.visibleAlignmentInputs[1]["centerHintConfirmed"] != true ||
-		caller.visibleAlignmentInputs[1]["confirmedHintProfile"] != "SUPERCRUISE_ASSIST" ||
+		caller.visibleAlignmentInputs[1]["centerHintConfirmed"] != false ||
+		caller.visibleAlignmentInputs[1]["confirmedHintProfile"] != "NONE" ||
 		caller.visibleAlignmentInputs[1]["blueZoneGateEnabled"] != true ||
 		caller.visibleAlignmentInputs[0]["positionSource"] != "DESTINATION" ||
-		caller.visibleAlignmentInputs[0]["heatPolicy"] != "STRICT" {
+		caller.visibleAlignmentInputs[0]["heatPolicy"] != "RECENT_SAFE_PROJECTION" {
 		t.Fatalf("visible alignment inputs=%v", caller.visibleAlignmentInputs)
 	}
 	wantThrottles := []int{0, 100, 0, 75, 0, 75}
@@ -901,6 +901,12 @@ func TestEliteSupercruiseAssistClearsLineOfSightThenReacquiresGameOwnership(t *t
 	output, err := (Runner{Sleep: immediateSleep}).Run(
 		context.Background(), loadEliteSupercruiseAssistToDestinationPackage(t), supercruiseAssistInputs(), caller, reporter,
 	)
+	if len(caller.visibleAlignmentInputs) != 2 ||
+		caller.visibleAlignmentInputs[1]["centerHintConfirmed"] != false ||
+		caller.visibleAlignmentInputs[1]["confirmedHintProfile"] != "NONE" {
+		t.Fatalf("post-obstruction alignment must reacquire the exact destination: %v", caller.visibleAlignmentInputs)
+	}
+
 	if err != nil || !contains(string(output), `"completed":true`) ||
 		!contains(string(output), `"lineOfSightRecoveryCount":1`) ||
 		!contains(string(output), `"agentFlightInputAfterAssistActive":true`) {

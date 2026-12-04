@@ -5,9 +5,14 @@ from a forward cockpit view or an already-open Galaxy Map. It first accepts an
 already plotted route only when `NavRoute.json` validates to the same complete
 destination. With `refreshExistingContext=true`, an exact existing route is
 not re-plotted or cleared: the Action opens the Galaxy Map, confirms its title,
-revalidates the same route identity, closes the map, and confirms the restored
+revalidates every origin, destination, ordered hop, address, position, star
+class, and hop count, closes the map, and confirms the restored
 forward view. This bounded refresh initializes the game's live plotted-route
-context after a reconnect while preserving the exact route. Otherwise it
+context after a reconnect while preserving the exact route. Opening Galaxy Map
+may rewrite only the NavRoute source timestamp. `routeId` retains the frozen
+pre-refresh identity only when all route contents match exactly;
+`currentRouteId` records the newly read snapshot identity. A different route
+remains terminal. Other results report identical route IDs. Otherwise it
 requires Galaxy Map to be absent, opens it, confirms the map title, focuses the
 fixed search field, clears up to the maximum permitted name length with bounded
 Backspace inputs, enters every character of the complete System name, and

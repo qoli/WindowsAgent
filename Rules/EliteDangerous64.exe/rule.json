@@ -74,10 +74,57 @@
       "execution": {"completion": "return"},
       "registrableAs": []
     },
+    "elite-dangerous/starport-services-market-tile-text-regions": {
+      "path": "Actions/starport-services-market-tile-text-regions",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {"completion": "return"},
+      "registrableAs": []
+    },
     "elite-dangerous/docked-cockpit-menu-text-regions": {
       "path": "Actions/docked-cockpit-menu-text-regions",
       "runtime": "ppocr-text-regions-v1",
       "runtimeProfile": "ocr/text-regions",
+      "execution": {"completion": "return"},
+      "registrableAs": []
+    },
+    "elite-dangerous/commodity-market-filter-options-text-regions": {
+      "path": "Actions/commodity-market-filter-options-text-regions",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {"completion": "return"},
+      "registrableAs": []
+    },
+    "elite-dangerous/commodity-market-filter-checkboxes": {
+      "path": "Actions/commodity-market-filter-checkboxes",
+      "runtime": "windows-observation-v1",
+      "exposure": "internal",
+      "execution": {"completion": "return"},
+      "registrableAs": []
+    },
+    "elite-dangerous/commodity-market-filter-buttons-text-regions": {
+      "path": "Actions/commodity-market-filter-buttons-text-regions",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {"completion": "return"},
+      "registrableAs": []
+    },
+    "elite-dangerous/commodity-market-trade-dialog-text-regions": {
+      "path": "Actions/commodity-market-trade-dialog-text-regions",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {"completion": "return"},
+      "registrableAs": []
+    },
+    "elite-dangerous/commodity-market-trade-quantity-text-regions": {
+      "path": "Actions/commodity-market-trade-quantity-text-regions",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
       "execution": {"completion": "return"},
       "registrableAs": []
     },
@@ -108,6 +155,63 @@
     },
     "elite-dangerous/align-station-target": {
       "path": "Actions/align-station-target",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {"completion": "stream", "lifecycle": "linear", "interruptible": true},
+      "registrableAs": []
+    },
+    "elite-dangerous/game-menu-left-text-regions": {
+      "path": "Actions/game-menu-left-text-regions",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {"completion": "return"},
+      "registrableAs": []
+    },
+    "elite-dangerous/game-menu-exit-text-regions": {
+      "path": "Actions/game-menu-exit-text-regions",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {"completion": "return"},
+      "registrableAs": []
+    },
+    "elite-dangerous/game-mode-text-regions": {
+      "path": "Actions/game-mode-text-regions",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "elite-dangerous/filesystem/journal-session-tail": {
+      "path": "Actions/filesystem-journal-session-tail",
+      "runtime": "windows-observation-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "elite-dangerous/enter-solo-play": {
+      "path": "Actions/enter-solo-play",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "elite-dangerous/return-to-main-menu": {
+      "path": "Actions/return-to-main-menu",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {"completion": "stream", "lifecycle": "linear", "interruptible": true},
+      "registrableAs": []
+    },
+    "elite-dangerous/restore-single-hop-route-target": {
+      "path": "Actions/restore-single-hop-route-target",
       "runtime": "windows-streaming-action-v1",
       "execution": {"completion": "stream", "lifecycle": "linear", "interruptible": true},
       "registrableAs": []
@@ -233,6 +337,14 @@
       "path": "Actions/request-docking-distance-regions",
       "runtime": "ppocr-text-regions-v1",
       "runtimeProfile": "ocr/text-regions",
+      "execution": {"completion": "return"},
+      "registrableAs": []
+    },
+    "elite-dangerous/request-docking-named-distance-regions": {
+      "path": "Actions/request-docking-named-distance-regions",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
       "execution": {"completion": "return"},
       "registrableAs": []
     },

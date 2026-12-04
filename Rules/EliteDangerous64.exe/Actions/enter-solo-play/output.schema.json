@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "task",
+    "completed",
+    "finalState",
+    "gameMode",
+    "commandCount",
+    "soloConfirmations",
+    "baselineJournalTimestamp",
+    "journalTimestamp",
+    "statusTimestamp",
+    "firstCapturedAt",
+    "lastCapturedAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "task": {
+      "const": "ENTER_SOLO_PLAY"
+    },
+    "completed": {
+      "const": true
+    },
+    "finalState": {
+      "const": "SOLO_COCKPIT"
+    },
+    "gameMode": {
+      "const": "Solo"
+    },
+    "commandCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2
+    },
+    "soloConfirmations": {
+      "const": 2
+    },
+    "baselineJournalTimestamp": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "journalTimestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "statusTimestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "firstCapturedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "lastCapturedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

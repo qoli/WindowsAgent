@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "title": "Read exact Exit to Main Menu and Quit to Desktop card labels.",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {
+    "x": 620,
+    "y": 280,
+    "w": 700,
+    "h": 360
+  },
+  "sampling": "reference",
+  "maxPixels": 252000,
+  "leftContextWidth": 1,
+  "verticalPadding": 4
+}

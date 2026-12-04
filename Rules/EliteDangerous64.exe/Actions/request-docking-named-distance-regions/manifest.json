@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "title": "Detect the named forward Station target distance",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {
+    "x": 800,
+    "y": 140,
+    "w": 490,
+    "h": 534
+  },
+  "sampling": "reference",
+  "maxPixels": 261660,
+  "leftContextWidth": 1,
+  "verticalPadding": 0
+}

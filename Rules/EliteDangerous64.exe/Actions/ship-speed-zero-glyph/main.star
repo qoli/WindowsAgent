@@ -22,13 +22,16 @@ ZERO_MAX_HEIGHT = 20
 ZERO_MIN_HOLES = 2
 ZERO_MIN_HOLE_AREA = 12
 ZERO_MAX_HOLE_AREA = 70
+MIN_HOLE_COMPONENT_AREA = 4
+MIN_DIAGONAL_HOLE_OFFSET_X = 0.5
+MIN_DIAGONAL_HOLE_OFFSET_Y = 3.0
 
 def channels(pixel):
     return pixel // 65536, (pixel // 256) % 256, pixel % 256
 
 def is_orange(pixel):
     red, green, blue = channels(pixel)
-    return red >= 140 and green >= 35 and green <= 210 and blue <= 80 and red >= green + 25
+    return red >= 190 and green >= 35 and green <= 210 and blue <= 80 and red >= green + 25
 
 def inside_search(x, y):
     return x >= SEARCH_MIN_X and x < SEARCH_MAX_X and y >= SEARCH_MIN_Y and y < SEARCH_MAX_Y
@@ -102,6 +105,7 @@ def enclosed_background(mask, component):
     hole_visited = [False] * (ROI_WIDTH * ROI_HEIGHT)
     holes = 0
     hole_area = 0
+    hole_components = []
     for y in range(min_y, max_y + 1):
         for x in range(min_x, max_x + 1):
             seed = y * ROI_WIDTH + x
@@ -111,6 +115,9 @@ def enclosed_background(mask, component):
             queue = [seed]
             hole_visited[seed] = True
             queue_index = 0
+            area = 0
+            sum_x = 0
+            sum_y = 0
             for unused in range(ROI_WIDTH * ROI_HEIGHT):
                 if queue_index >= len(queue):
                     break
@@ -119,6 +126,9 @@ def enclosed_background(mask, component):
                 hole_area += 1
                 current_x = index % ROI_WIDTH
                 current_y = index // ROI_WIDTH
+                area += 1
+                sum_x += current_x
+                sum_y += current_y
                 for delta in [[1, 0], [-1, 0], [0, 1], [0, -1]]:
                     neighbor_x = current_x + delta[0]
                     neighbor_y = current_y + delta[1]
@@ -128,7 +138,16 @@ def enclosed_background(mask, component):
                     if not mask[neighbor] and not outside[neighbor] and not hole_visited[neighbor]:
                         hole_visited[neighbor] = True
                         queue.append(neighbor)
-    return holes, hole_area
+            hole_components.append({"area": area, "centerX": sum_x * 1.0 / area, "centerY": sum_y * 1.0 / area})
+    largest = None
+    second = None
+    for hole in hole_components:
+        if largest == None or hole["area"] > largest["area"]:
+            second = largest
+            largest = hole
+        elif second == None or hole["area"] > second["area"]:
+            second = hole
+    return holes, hole_area, largest, second
 
 def main(ctx):
     sample = observer.screen.read_region(x=ROI_X, y=ROI_Y, w=ROI_WIDTH, h=ROI_HEIGHT, sampling="reference")
@@ -172,10 +191,21 @@ def main(ctx):
         reason = "MULTI_DIGIT_COMPONENTS_OBSERVED"
     elif len(candidates) == 1:
         selected = candidates[0]
-        holes, hole_area = enclosed_background(mask, selected)
+        holes, hole_area, first_hole, second_hole = enclosed_background(mask, selected)
         selected["holeCount"] = holes
         selected["holeArea"] = hole_area
-        if selected["area"] >= ZERO_MIN_AREA and selected["width"] >= ZERO_MIN_WIDTH and selected["width"] <= ZERO_MAX_WIDTH and selected["height"] >= ZERO_MIN_HEIGHT and selected["height"] <= ZERO_MAX_HEIGHT and holes >= ZERO_MIN_HOLES and hole_area >= ZERO_MIN_HOLE_AREA and hole_area <= ZERO_MAX_HOLE_AREA:
+        selected["largestHoles"] = []
+        selected["diagonalHoleOffsetX"] = None
+        selected["diagonalHoleOffsetY"] = None
+        diagonal_slash = False
+        if first_hole != None and second_hole != None:
+            upper = first_hole if first_hole["centerY"] < second_hole["centerY"] else second_hole
+            lower = second_hole if upper == first_hole else first_hole
+            selected["largestHoles"] = [upper, lower]
+            selected["diagonalHoleOffsetX"] = lower["centerX"] - upper["centerX"]
+            selected["diagonalHoleOffsetY"] = lower["centerY"] - upper["centerY"]
+            diagonal_slash = upper["area"] >= MIN_HOLE_COMPONENT_AREA and lower["area"] >= MIN_HOLE_COMPONENT_AREA and selected["diagonalHoleOffsetX"] >= MIN_DIAGONAL_HOLE_OFFSET_X and selected["diagonalHoleOffsetY"] >= MIN_DIAGONAL_HOLE_OFFSET_Y
+        if selected["area"] >= ZERO_MIN_AREA and selected["width"] >= ZERO_MIN_WIDTH and selected["width"] <= ZERO_MAX_WIDTH and selected["height"] >= ZERO_MIN_HEIGHT and selected["height"] <= ZERO_MAX_HEIGHT and holes >= ZERO_MIN_HOLES and hole_area >= ZERO_MIN_HOLE_AREA and hole_area <= ZERO_MAX_HOLE_AREA and diagonal_slash:
             state = "ZERO"
             reason = "SLASHED_ZERO_TOPOLOGY_CONFIRMED"
         else:
@@ -194,6 +224,6 @@ def main(ctx):
             "candidateCount": len(candidates),
             "orangePixelCount": orange_count,
             "component": selected,
-            "thresholds": {"minimumArea": ZERO_MIN_AREA, "width": [ZERO_MIN_WIDTH, ZERO_MAX_WIDTH], "height": [ZERO_MIN_HEIGHT, ZERO_MAX_HEIGHT], "minimumHoles": ZERO_MIN_HOLES, "holeArea": [ZERO_MIN_HOLE_AREA, ZERO_MAX_HOLE_AREA]},
+            "thresholds": {"minimumRed": 190, "minimumArea": ZERO_MIN_AREA, "width": [ZERO_MIN_WIDTH, ZERO_MAX_WIDTH], "height": [ZERO_MIN_HEIGHT, ZERO_MAX_HEIGHT], "minimumHoles": ZERO_MIN_HOLES, "holeArea": [ZERO_MIN_HOLE_AREA, ZERO_MAX_HOLE_AREA], "minimumHoleComponentArea": MIN_HOLE_COMPONENT_AREA, "minimumDiagonalHoleOffsetX": MIN_DIAGONAL_HOLE_OFFSET_X, "minimumDiagonalHoleOffsetY": MIN_DIAGONAL_HOLE_OFFSET_Y},
         },
     }

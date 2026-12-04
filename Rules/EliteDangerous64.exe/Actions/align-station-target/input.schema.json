@@ -6,7 +6,9 @@
     "targetName": {"type": "string", "minLength": 2, "maxLength": 96},
     "mode": {"enum": ["ALIGN", "TRACK"], "default": "ALIGN"},
     "targetMotion": {"enum": ["MOVING", "STATIC"], "default": "MOVING"},
-    "alignmentPurpose": {"enum": ["CENTER", "VISIBLE_HANDOFF", "HYPERSPACE_CHARGE"], "default": "CENTER"},
+    "alignmentPurpose": {"enum": ["CENTER", "VISIBLE_HANDOFF", "HYPERSPACE_CHARGE", "DOCKING_APPROACH"], "default": "CENTER"},
+    "dockingAimOffsetX": {"enum": [-6, 0], "default": 0},
+    "dockingAimOffsetY": {"enum": [-6, 0], "default": 0},
     "trackingSamples": {"type": "integer", "minimum": 10, "maximum": 240, "default": 120},
     "stopBeforeAlign": {"type": "boolean", "default": true},
     "controlProfile": {"enum": ["AUTO", "NORMAL_SPACE", "SUPERCRUISE_ASSIST"], "default": "AUTO"}

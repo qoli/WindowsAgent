@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "version": 3,
+  "title": "Restore an exact single-hop route target without travel",
+  "entrypoint": "main.star",
+  "taskDocument": "TASK.md",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "eventSchema": "event.schema.json",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json",
+    "event.schema.json"
+  ],
+  "limits": {
+    "maxSteps": 2000000,
+    "maxOutputBytes": 4096,
+    "maxEventBytes": 4096,
+    "maxSleepMs": 1000
+  }
+}

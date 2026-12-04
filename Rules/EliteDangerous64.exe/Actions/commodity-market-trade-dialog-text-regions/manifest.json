@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "title": "Read Commodity Market trade dialog controls",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {
+    "x": 500,
+    "y": 208,
+    "w": 506,
+    "h": 431
+  },
+  "sampling": "reference",
+  "maxPixels": 218086,
+  "leftContextWidth": 1,
+  "verticalPadding": 4
+}

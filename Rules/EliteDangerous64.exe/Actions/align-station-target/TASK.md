@@ -26,42 +26,38 @@ no usable proposal. `VISIBLE_HANDOFF` now shares the proven 300 ms inner pulse
 through 24 pixels and requires the true four/six-pixel center Gate before it
 delegates local reticle geometry.
 
+`alignmentPurpose=DOCKING_APPROACH` uses the tight forward-view gate for
+normal-space ALIGN. A station can be partly hidden by the cockpit while the
+marker is inside the ordinary 16-pixel center band. The docking profile
+uses the four-pixel radial and horizontal entry gates, then requires three
+settled center observations after the last correction. The owning docking
+Action separately proves stopped speed, the exact named range and distance.
+A second correction can pass `dockingAimOffsetX=-6` and `dockingAimOffsetY=-6`
+to move the Station up and left, clear of the cockpit edge and the altitude
+scale on the right. The six-pixel shift covers the four-pixel gate and
+two-pixel settling allowance on each axis. Steering and progress use the
+chosen aim while observations retain the actual Compass offsets.
+
 `alignmentPurpose=HYPERSPACE_CHARGE` is the pre-FSD Compass-to-visible-target
-handoff. It
-is valid for STATIC ALIGN in normal space or Supercruise; the start mode must
-select the matching control profile. It requires three consecutive SOLID
-Compass observations after entering ten radial reference pixels and four
-horizontal reference pixels in normal space, or the actual four-pixel Compass
-center zone in Supercruise. Normal-space verification permits twelve radial
-pixels but only six horizontal pixels; Supercruise retains its two-pixel radial
-verification hysteresis. A 45-second normal-space Evidence interval with zero
-gaps or missing frames showed the 40 ms control law repeatedly cycling through
-roughly 5-15 pixels until the full 120-command budget was exhausted, even
-though the destination reticle remained visible to the next controller. The
-ten/twelve-pixel Gate stops injecting at that useful handoff instead of asking
-Compass to perform the following controller's job. A later normal-space live
-failure proved that the radial Gate alone was insufficient: three current
-Compass samples at offset `(+8,-1)` and 8.062 pixels completed the handoff while
-the hyperspace target label remained clipped behind the right cockpit pillar;
-the required visible-target child then returned eight consecutive
-`VISIBLE_TARGET_UNKNOWN` samples. The asymmetric four/six-pixel horizontal
-Gate corrects that pillar-occlusion axis without narrowing the calibrated
-vertical tolerance. A later 81-second
-Supercruise Evidence interval with 81 frames, zero gaps, and zero missing slots
-showed the former 40 ms inner-band pulses being lost to heading drift and
-trapping the Compass at roughly 15-21 pixels. Replacing them with 160 ms
-pulses reached a second 9-13-pixel band, but a following 24-frame, zero-gap
-Evidence interval proved that handing off at 19.647 pixels left both the target
-label and its three-quarter focus frame outside the visible-target pipeline's
-valid ROI, and a direct visible-target check after a ten/twelve-pixel completion
-still returned `TARGET_TEXT_NOT_FOUND`. A bounded 300 ms diagnostic Yaw pulse
-moved the same current target from 13 pixels to 5 pixels. Supercruise therefore
-uses that effective inner-band pulse and must enter the true four-pixel Compass
-center zone, then remain within six pixels for three current observations,
-before handoff. Normal space retains its calibrated 40 ms pulse and
-ten/twelve-pixel radial Gate together with the four/six-pixel horizontal Gate.
-The caller must still require exact visible-target completion and recheck the
-stellar `safeToCharge` Gate before sending FSD input.
+handoff. It is valid for STATIC ALIGN in normal space or Supercruise; the start
+mode selects the matching control profile. Both profiles must enter the actual
+four-reference-pixel Compass center zone and then retain three consecutive
+SOLID observations within six pixels. Normal space also retains its four/six-
+pixel horizontal check. This is a coarse handoff, not proof of an exact visible
+reticle or permission to start FSD.
+
+Normal-space live acceptance completed the retired ten/twelve-pixel radial Gate
+at `(-4,+9)` while the destination label and reticle remained below the visible
+HUD. Eight exact-name identity acquisitions returned `TARGET_TEXT_NOT_FOUND`
+without sending attitude input. The wider vertical Gate therefore did not prove
+the visible child's precondition. The current four/six-pixel Gate corrects that
+failure at the Compass owner instead of widening the OCR ROI, guessing another
+fixed reticle hint, or weakening visible-target completion.
+
+Normal space retains its calibrated 40 ms inner pulse and existing measured
+no-movement recovery; Supercruise retains its 300 ms inner pulse. The caller
+must still require exact visible-target completion and recheck stellar and
+heat Gates before sending FSD input.
 
 By default the Action first commands 0% throttle, then repeatedly reads
 `elite-dangerous/compass`. While the marker is hollow, the Action starts a

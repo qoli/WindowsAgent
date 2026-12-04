@@ -16,13 +16,13 @@
     "beforeTimestamp": {"type": "string"},
     "afterTimestamp": {"type": "string"},
     "filterProfile": {"enum": ["BUY_ALL_GOODS", "SELL_SINGLE_CARGO"]},
-    "selectionEvidence": {"enum": ["EXACT_CURRENT_FRAME_OCR", "SINGLE_CARGO_JSON_AND_FIXED_FOCUS"]},
+    "selectionEvidence": {"const": "EXACT_CURRENT_FRAME_OCR"},
     "singleCargoConfirmed": {"type": "boolean"},
     "marketModeConfirmed": {"type": "boolean"},
     "dialogConfirmed": {"type": "boolean"},
     "cleanupCommandCompleted": {"const": true},
     "commodityMarketAbsent": {"type": "boolean"},
-    "observationCount": {"type": "integer", "minimum": 2, "maximum": 64}
+    "observationCount": {"type": "integer", "minimum": 2}
   },
   "allOf": [
     {
@@ -31,7 +31,7 @@
     },
     {
       "if": {"properties": {"operation": {"const": "SELL"}}},
-      "then": {"properties": {"filterProfile": {"const": "SELL_SINGLE_CARGO"}, "selectionEvidence": {"const": "SINGLE_CARGO_JSON_AND_FIXED_FOCUS"}, "singleCargoConfirmed": {"const": true}, "marketModeConfirmed": {"const": false}, "dialogConfirmed": {"const": false}, "commodityMarketAbsent": {"const": false}}}
+      "then": {"properties": {"filterProfile": {"const": "SELL_SINGLE_CARGO"}, "selectionEvidence": {"const": "EXACT_CURRENT_FRAME_OCR"}, "singleCargoConfirmed": {"const": true}, "marketModeConfirmed": {"const": true}, "dialogConfirmed": {"const": true}, "commodityMarketAbsent": {"const": true}}}
     }
   ]
 }

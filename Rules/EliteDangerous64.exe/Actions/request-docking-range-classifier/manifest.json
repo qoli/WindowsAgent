@@ -1,13 +1,22 @@
 {
   "schemaVersion": 2,
-  "version": 1,
+  "version": 6,
   "title": "Classify Elite Dangerous request docking range",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
-  "files": ["main.star", "TASK.md", "input.schema.json", "output.schema.json"],
-  "permissions": {"memory": null, "file": null, "screen": null},
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json"
+  ],
+  "permissions": {
+    "memory": null,
+    "file": null,
+    "screen": null
+  },
   "limits": {
     "wallTimeMs": 1000,
     "maxSteps": 1000000,

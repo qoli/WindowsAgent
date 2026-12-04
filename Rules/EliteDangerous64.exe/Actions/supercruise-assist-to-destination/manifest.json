@@ -1,12 +1,23 @@
 {
   "schemaVersion": 1,
-  "version": 38,
+  "version": 42,
   "title": "Elite Dangerous Supercruise Assist to destination",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
   "eventSchema": "event.schema.json",
-  "files": ["main.star", "TASK.md", "input.schema.json", "output.schema.json", "event.schema.json"],
-  "limits": {"maxSteps": 7000000, "maxOutputBytes": 16384, "maxEventBytes": 16384, "maxSleepMs": 1000}
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json",
+    "event.schema.json"
+  ],
+  "limits": {
+    "maxSteps": 7000000,
+    "maxOutputBytes": 16384,
+    "maxEventBytes": 16384,
+    "maxSleepMs": 1000
+  }
 }

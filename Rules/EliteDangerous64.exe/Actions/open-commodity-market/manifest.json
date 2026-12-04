@@ -1,12 +1,23 @@
 {
   "schemaVersion": 1,
-  "version": 4,
-  "title": "Open and mechanically normalize an Elite Dangerous Commodity Market view",
+  "version": 6,
+  "title": "Open and prepare an Elite Dangerous Commodity Market view",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
   "eventSchema": "event.schema.json",
-  "files": ["main.star", "TASK.md", "input.schema.json", "output.schema.json", "event.schema.json"],
-  "limits": {"maxSteps": 4000000, "maxOutputBytes": 8192, "maxEventBytes": 8192, "maxSleepMs": 1000}
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json",
+    "event.schema.json"
+  ],
+  "limits": {
+    "maxSteps": 4000000,
+    "maxOutputBytes": 8192,
+    "maxEventBytes": 8192,
+    "maxSleepMs": 1000
+  }
 }

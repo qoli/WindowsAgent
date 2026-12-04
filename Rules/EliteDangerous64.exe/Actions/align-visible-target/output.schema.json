@@ -2,32 +2,178 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "task", "completed", "targetName", "sampleCount", "commandCount", "stableConfirmations", "blueZoneConfirmations", "completionEvidence", "finalTarget"],
+  "required": [
+    "schemaVersion",
+    "task",
+    "completed",
+    "targetName",
+    "sampleCount",
+    "commandCount",
+    "stableConfirmations",
+    "blueZoneConfirmations",
+    "completionEvidence",
+    "finalTarget",
+    "heatProjectionUsed",
+    "heatProjection"
+  ],
   "properties": {
-    "schemaVersion": {"const": 2},
-    "task": {"const": "ALIGN_VISIBLE_TARGET"},
-    "completed": {"const": true},
-    "targetName": {"type": "string"},
-    "sampleCount": {"type": "integer", "minimum": 2, "maximum": 192},
-    "commandCount": {"type": "integer", "minimum": 0, "maximum": 160},
-    "stableConfirmations": {"type": "integer", "minimum": 0, "maximum": 120},
-    "blueZoneConfirmations": {"type": "integer", "minimum": 0, "maximum": 2},
-    "completionEvidence": {"enum": ["VISIBLE_TARGET_STABLY_CENTERED", "BLUE_ZONE_GAME_ALIGNMENT_CONFIRMED"]},
-    "finalTarget": {"type": ["object", "null"]}
+    "schemaVersion": {
+      "const": 2
+    },
+    "task": {
+      "const": "ALIGN_VISIBLE_TARGET"
+    },
+    "completed": {
+      "const": true
+    },
+    "targetName": {
+      "type": "string"
+    },
+    "sampleCount": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 192
+    },
+    "commandCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 160
+    },
+    "stableConfirmations": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 120
+    },
+    "blueZoneConfirmations": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2
+    },
+    "completionEvidence": {
+      "enum": [
+        "VISIBLE_TARGET_STABLY_CENTERED",
+        "BLUE_ZONE_GAME_ALIGNMENT_CONFIRMED"
+      ]
+    },
+    "finalTarget": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "heatProjectionUsed": {
+      "type": "boolean"
+    },
+    "heatProjection": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "modelVersion",
+        "allowed",
+        "reason",
+        "lastKnownPercent",
+        "lastKnownCapturedAt",
+        "ageMs",
+        "observedMaxRisePerSecond",
+        "assumedRisePerSecond",
+        "measurementMarginPercent",
+        "projectedUpperPercent",
+        "maximumAgeMs",
+        "lookaheadMs"
+      ],
+      "properties": {
+        "modelVersion": {
+          "const": 1
+        },
+        "allowed": {
+          "type": "boolean"
+        },
+        "reason": {
+          "enum": [
+            "PROJECTED_SAFE",
+            "TREND_NOT_ESTABLISHED",
+            "PROJECTION_EXPIRED",
+            "PROJECTED_HEAT_LIMIT_REACHED"
+          ]
+        },
+        "lastKnownPercent": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 250
+        },
+        "lastKnownCapturedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ageMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "observedMaxRisePerSecond": {
+          "type": "number",
+          "minimum": 0
+        },
+        "assumedRisePerSecond": {
+          "type": "number",
+          "minimum": 2
+        },
+        "measurementMarginPercent": {
+          "const": 2
+        },
+        "projectedUpperPercent": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "maximumAgeMs": {
+          "const": 20000
+        },
+        "lookaheadMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 120
+        }
+      }
+    }
   },
   "oneOf": [
     {
       "properties": {
-        "completionEvidence": {"const": "VISIBLE_TARGET_STABLY_CENTERED"},
-        "stableConfirmations": {"minimum": 2},
-        "finalTarget": {"type": "object"}
+        "completionEvidence": {
+          "const": "VISIBLE_TARGET_STABLY_CENTERED"
+        },
+        "stableConfirmations": {
+          "minimum": 2
+        },
+        "finalTarget": {
+          "type": "object"
+        }
       }
     },
     {
       "properties": {
-        "completionEvidence": {"const": "BLUE_ZONE_GAME_ALIGNMENT_CONFIRMED"},
-        "stableConfirmations": {"const": 0},
-        "blueZoneConfirmations": {"const": 2}
+        "completionEvidence": {
+          "const": "BLUE_ZONE_GAME_ALIGNMENT_CONFIRMED"
+        },
+        "stableConfirmations": {
+          "const": 0
+        },
+        "blueZoneConfirmations": {
+          "const": 2
+        }
       }
     }
   ]

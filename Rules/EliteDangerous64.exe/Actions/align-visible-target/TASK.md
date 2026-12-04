@@ -23,6 +23,15 @@ topology, and capture time in the alignment stream. Completion still requires
 the tracked marker to remain within 12 reference pixels of the 1920x1080 screen
 centre for three consecutive destination samples.
 
+Every local reticle observation also retains its exact `targetReason` and a
+compact `reticleDiagnostics` snapshot in the stream, including on a terminal
+profile-hint miss. The snapshot records the current reference ROI, requested
+evidence policy, selection reason, and each plane's rejection reason, accepted
+pixel count, structural coverage, circle-fit support, residual, covariance,
+and mode count. These fields distinguish an empty search window from a
+shape rejection or ambiguous fit without retaining pixels or authorizing any
+input. They are null for observations that do not provide local CV evidence.
+
 When an owning `supercruise-assist-to-destination` workflow explicitly enables
 `blueZoneGateEnabled`, the Action also samples current `flight-status` inside
 the alignment loop every three destination samples (about 2.25 seconds at the
@@ -165,7 +174,7 @@ two centred samples followed by 13.27 and 12.32 pixel OCR estimates; one-sample
 tolerance issued an unnecessary 80 ms Pitch pulse on the second estimate.
 
 `DESTINATION` mode obtains a bounded visual `ship-heat` checkpoint before the
-first target observation and refreshes it every 32 target samples. This keeps a
+first target observation and refreshes it every eight target samples. This keeps a
 continuously detected same-frame reticle track alive through a full coarse-to-
 fine correction when a cockpit pillar temporarily hides the label; a lost
 reticle still invalidates the track immediately and forces identity reacquisition.
@@ -188,6 +197,35 @@ then produced ten consecutive explicit `23%` results. The stream includes the
 classifier's `heatReason` so future UNKNOWN windows can be attributed without
 weakening the Gate. No attitude input is sent until one sample is explicitly
 KNOWN and below the heat threshold.
+
+`heatPolicy=RECENT_SAFE_PROJECTION` is an explicitly selected destination-only
+failure model for heading alignment. It retains the same raw-percent OCR,
+provider, and 75% threshold. Before allowing estimated heat it requires two
+KNOWN readings from distinct captures at least one second apart. It retains
+the largest positive observed rise rate from the invocation. While OCR reports
+UNKNOWN, its upper estimate is the last KNOWN percentage plus two percentage
+points of measurement allowance, plus elapsed seconds multiplied by the larger
+of 2 percentage points/second and the observed rise rate plus 1 point/second.
+These are declared engineering allowances, not a measured physical maximum
+heating rate. Projection expires twenty seconds after the last KNOWN reading
+and must remain strictly below 75%. New KNOWN readings update the model. Any
+KNOWN high reading invalidates it until two new safe readings establish a trend;
+a single high reading cannot be rescued by an old projection.
+
+An accepted estimate leaves heatState UNKNOWN and heatPercent null. Events and
+terminal output expose the model inputs, age, rate allowance, upper estimate,
+and whether projection was used. Its age starts before the OCR invocation, so
+OCR latency does not extend its lifetime. Repeated capture timestamps cannot
+refresh the model. The estimate is checked every target cycle and again after
+perception before any pulse or completion, including the intended pulse duration. An expired or unsafe estimate
+requires fresh OCR before further control; the existing bounded checkpoint
+fails if fresh evidence cannot restore it. A target captured before a slow
+heat refresh is discarded and must be observed again. Missing baselines, Action or
+infrastructure failures, and Escape Vector charging cannot use this policy.
+It does not start FSD or authorize throttle. Supercruise Assist explicitly
+selects this policy; STRICT remains the default for other callers and
+hyperspace preparation. Two game blue-zone prompts cannot bypass an invalid
+heat model under this policy.
 
 `ESCAPE_VECTOR` mode still calls visual `ship-heat` every alignment cycle
 because active FSD charge changes heat quickly and its target position comes

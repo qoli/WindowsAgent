@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "task",
+    "completed",
+    "finalState",
+    "commandCount",
+    "mainMenuConfirmations",
+    "firstCapturedAt",
+    "lastCapturedAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "task": {
+      "const": "RETURN_TO_MAIN_MENU"
+    },
+    "completed": {
+      "const": true
+    },
+    "finalState": {
+      "const": "MAIN_MENU"
+    },
+    "commandCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3
+    },
+    "mainMenuConfirmations": {
+      "const": 2
+    },
+    "firstCapturedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "lastCapturedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

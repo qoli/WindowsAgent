@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 )
 
 type tradeVisibleCommodityCaller struct {
 	ocr                 []json.RawMessage
+	quantityOCR         []json.RawMessage
 	cargo               []json.RawMessage
 	controls            []string
 	clicks              []map[string]any
@@ -19,27 +21,31 @@ type tradeVisibleCommodityCaller struct {
 
 func (c *tradeVisibleCommodityCaller) Call(_ context.Context, id string, inputs map[string]any) (json.RawMessage, error) {
 	switch id {
-	case "elite-dangerous/commodity-market-header-text-regions":
+	case "elite-dangerous/commodity-market-trade-quantity-text-regions":
+		if len(c.quantityOCR) == 0 {
+			return nil, errors.New("missing quantity OCR fixture")
+		}
+		quantity := c.quantityOCR[0]
+		c.quantityOCR = c.quantityOCR[1:]
+		var receipt map[string]any
+		if err := json.Unmarshal(quantity, &receipt); err != nil {
+			return nil, err
+		}
+		receipt["evidence"] = map[string]any{"capturedAt": fmt.Sprintf("quantity-%d", len(c.quantityOCR))}
+		return json.Marshal(receipt)
+	case "elite-dangerous/commodity-market-header-text-regions", "elite-dangerous/commodity-market-list-text-regions",
+		"elite-dangerous/commodity-market-text-regions", "elite-dangerous/commodity-market-trade-dialog-text-regions":
 		if len(c.ocr) == 0 {
-			return nil, errors.New("missing Commodity Market header OCR fixture")
+			return nil, errors.New("missing OCR fixture for " + id)
 		}
 		value := c.ocr[0]
 		c.ocr = c.ocr[1:]
-		return value, nil
-	case "elite-dangerous/commodity-market-list-text-regions":
-		if len(c.ocr) == 0 {
-			return nil, errors.New("missing Commodity Market full-height list OCR fixture")
+		var receipt map[string]any
+		if err := json.Unmarshal(value, &receipt); err != nil {
+			return nil, err
 		}
-		value := c.ocr[0]
-		c.ocr = c.ocr[1:]
-		return value, nil
-	case "elite-dangerous/commodity-market-text-regions":
-		if len(c.ocr) == 0 {
-			return nil, errors.New("missing Commodity Market OCR fixture")
-		}
-		value := c.ocr[0]
-		c.ocr = c.ocr[1:]
-		return value, nil
+		receipt["evidence"] = map[string]any{"capturedAt": fmt.Sprintf("capture-%d", len(c.ocr))}
+		return json.Marshal(receipt)
 	case "elite-dangerous/filesystem/cargo":
 		if len(c.cargo) == 0 {
 			return nil, errors.New("missing Cargo fixture")
@@ -110,9 +116,25 @@ func commodityMarketOCR(mode, commodity string) json.RawMessage {
 
 func commodityDialogOCR(operation, commodity string) json.RawMessage {
 	return commodityOCR(
-		commodityRegion(operation+" COMMODITY", 550, 250),
-		commodityRegion(commodity, 620, 330),
+		commodityRegion(operation+" COMMODITY", 550, 220),
+		commodityRegion(commodity, 620, 306),
+		commodityRegion(operation, 660, 585),
 	)
+}
+
+func buyQuoteOCR(commodity, total, unitPrice string) json.RawMessage {
+	return commodityOCR(
+		commodityRegion("BUY COMMODITY", 550, 220),
+		commodityRegion(commodity, 620, 306),
+		commodityRegion("TOTAL SPENDING", 690, 435),
+		commodityRegion(total, 690, 476),
+		commodityRegion(unitPrice+" CR PER UNIT", 650, 506),
+		commodityRegion("BUY", 660, 585),
+	)
+}
+
+func quantityOCR(quantity string) json.RawMessage {
+	return commodityOCR(commodityRegion(quantity, 675, 366))
 }
 
 func cargoFixtureWithFreshness(timestamp, commodity string, count int, freshness string) json.RawMessage {
@@ -151,9 +173,11 @@ func TestEliteTradeVisibleCommodityBuysExactQuantityAndRequiresNewCargo(t *testi
 		ocr: []json.RawMessage{
 			commodityMarketOCR("BUY FROM MARKET", "IGNORED"), commodityOCR(), commodityOCR(commodityRegion("HYDROGEN FUEL", 400, 625)),
 			commodityMarketOCR("BUY FROM MARKET", "IGNORED"), commodityOCR(), commodityOCR(commodityRegion("HYDROGEN FUEL", 400, 625)),
-			commodityDialogOCR("BUY", "HYDROGEN FUEL"), commodityDialogOCR("BUY", "HYDROGEN FUEL"),
+			buyQuoteOCR("HYDROGEN FUEL", "OCR", "1,011"), buyQuoteOCR("HYDROGEN FUEL", "0 CR", "1,011"),
+			buyQuoteOCR("HYDROGEN FUEL", "3,033 CR", "1,011"), commodityOCR(), buyQuoteOCR("HYDROGEN FUEL", "3,033 CR", "1,011"),
 			commodityOCR(), commodityOCR(),
 		},
+		quantityOCR: []json.RawMessage{quantityOCR("071"), quantityOCR("071"), quantityOCR("371"), commodityOCR(), quantityOCR("3/71")},
 		cargo: []json.RawMessage{
 			cargoFixtureWithFreshness("2026-08-12T09:41:00Z", "Hydrogen Fuel", 1, "UNKNOWN"),
 			cargoFixture("2026-08-12T09:42:00Z", "Hydrogen Fuel", 4),
@@ -167,11 +191,11 @@ func TestEliteTradeVisibleCommodityBuysExactQuantityAndRequiresNewCargo(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"SELECT", "RIGHT", "RIGHT", "RIGHT", "DOWN", "SELECT"}
+	want := []string{"RIGHT", "RIGHT", "RIGHT"}
 	if !equalStrings(caller.controls, want) {
 		t.Fatalf("controls=%v want=%v", caller.controls, want)
 	}
-	if len(caller.clicks) != 1 || caller.clicks[0]["x"] != int64(490) || caller.clicks[0]["y"] != int64(640) {
+	if len(caller.clicks) != 2 || caller.clicks[0]["x"] != int64(490) || caller.clicks[0]["y"] != int64(640) || caller.clicks[1]["x"] != int64(750) || caller.clicks[1]["y"] != int64(600) {
 		t.Fatalf("clicks=%v", caller.clicks)
 	}
 	if caller.exits != 1 {
@@ -212,8 +236,16 @@ func TestEliteTradeVisibleCommodityFailsBeforeInputOnAmbiguousExactRows(t *testi
 	}
 }
 
-func TestEliteTradeVisibleCommodityMechanicallySellsCompleteSingleCargoWithoutOCR(t *testing.T) {
+func TestEliteTradeVisibleCommoditySellsVerifiedFullCargoWithoutQuantityInput(t *testing.T) {
 	caller := &tradeVisibleCommodityCaller{
+		ocr: []json.RawMessage{
+			commodityMarketOCR("SELL TO MARKET", "SILVER"), commodityOCR(), commodityOCR(),
+			commodityMarketOCR("SELL TO MARKET", "SILVER"), commodityOCR(), commodityOCR(),
+			commodityDialogOCR("SELL", "SILVER"), commodityDialogOCR("SELL", "SILVER"),
+			commodityDialogOCR("SELL", "SILVER"), commodityDialogOCR("SELL", "SILVER"),
+			commodityOCR(), commodityOCR(),
+		},
+		quantityOCR: []json.RawMessage{quantityOCR("2/2"), quantityOCR("2/2"), quantityOCR("2/2"), quantityOCR("2/2")},
 		cargo: []json.RawMessage{
 			cargoFixture("2026-08-12T09:41:00Z", "Silver", 2),
 			cargoFixture("2026-08-12T09:42:00Z", "Silver", 0),
@@ -227,19 +259,67 @@ func TestEliteTradeVisibleCommodityMechanicallySellsCompleteSingleCargoWithoutOC
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(caller.clicks) != 0 {
-		t.Fatalf("clicks=%v", caller.clicks)
-	}
-	if !equalStrings(caller.controls, []string{"SELECT", "RIGHT", "RIGHT", "DOWN", "SELECT"}) {
-		t.Fatalf("controls=%v", caller.controls)
-	}
-	if len(caller.ocr) != 0 {
-		t.Fatalf("SELL unexpectedly consumed OCR fixtures")
+	if len(caller.clicks) != 2 || len(caller.controls) != 0 {
+		t.Fatalf("clicks=%v quantity inputs=%v", caller.clicks, caller.controls)
 	}
 	if !contains(string(output), `"beforeCount":2`) || !contains(string(output), `"afterCount":0`) ||
-		!contains(string(output), `"selectionEvidence":"SINGLE_CARGO_JSON_AND_FIXED_FOCUS"`) ||
-		!contains(string(output), `"singleCargoConfirmed":true`) || !contains(string(output), `"dialogConfirmed":false`) {
+		!contains(string(output), `"selectionEvidence":"EXACT_CURRENT_FRAME_OCR"`) ||
+		!contains(string(output), `"singleCargoConfirmed":true`) || !contains(string(output), `"dialogConfirmed":true`) {
 		t.Fatalf("output=%s", output)
+	}
+}
+
+func TestEliteTradeVisibleCommodityDoesNotSubmitWrongObservedAmount(t *testing.T) {
+	caller := &tradeVisibleCommodityCaller{
+		ocr: []json.RawMessage{
+			commodityMarketOCR("SELL TO MARKET", "SILVER"), commodityOCR(), commodityOCR(),
+			commodityMarketOCR("SELL TO MARKET", "SILVER"), commodityOCR(), commodityOCR(),
+			commodityDialogOCR("SELL", "SILVER"), commodityDialogOCR("SELL", "SILVER"),
+		},
+		quantityOCR: []json.RawMessage{quantityOCR("1/2"), quantityOCR("1/2")},
+		cargo:       []json.RawMessage{cargoFixture("2026-08-12T09:41:00Z", "Silver", 2)},
+	}
+	for range 8 {
+		caller.ocr = append(caller.ocr, commodityDialogOCR("SELL", "SILVER"))
+		caller.quantityOCR = append(caller.quantityOCR, quantityOCR("1/2"))
+	}
+	_, err := (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), loadEliteTradeVisibleCommodityPackage(t), map[string]any{
+			"operation": "SELL", "commodityName": "Silver", "quantity": 2, "stationName": "Creon's Standing",
+		}, caller, &fixtureReporter{},
+	)
+	if err == nil || !contains(err.Error(), "did not confirm the exact commodity, operation and quantity") {
+		t.Fatalf("error=%v", err)
+	}
+	if len(caller.clicks) != 1 || !equalStrings(caller.controls, []string{"RIGHT"}) || caller.exits != 1 {
+		t.Fatalf("clicks=%v controls=%v exits=%d", caller.clicks, caller.controls, caller.exits)
+	}
+}
+
+func TestEliteTradeVisibleCommodityRejectsJoinedQuantityThatDisagreesWithQuote(t *testing.T) {
+	caller := &tradeVisibleCommodityCaller{
+		ocr: []json.RawMessage{
+			commodityMarketOCR("BUY FROM MARKET", "HYDROGEN FUEL"), commodityOCR(), commodityOCR(),
+			commodityMarketOCR("BUY FROM MARKET", "HYDROGEN FUEL"), commodityOCR(), commodityOCR(),
+			buyQuoteOCR("HYDROGEN FUEL", "0 CR", "1,011"), buyQuoteOCR("HYDROGEN FUEL", "0 CR", "1,011"),
+		},
+		quantityOCR: []json.RawMessage{quantityOCR("071"), quantityOCR("071")},
+		cargo:       []json.RawMessage{cargoFixture("2026-08-12T09:41:00Z", "Hydrogen Fuel", 0)},
+	}
+	for range 8 {
+		caller.ocr = append(caller.ocr, buyQuoteOCR("HYDROGEN FUEL", "2,022 CR", "1,011"))
+		caller.quantityOCR = append(caller.quantityOCR, quantityOCR("371"))
+	}
+	_, err := (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), loadEliteTradeVisibleCommodityPackage(t), map[string]any{
+			"operation": "BUY", "commodityName": "Hydrogen Fuel", "quantity": 3, "stationName": "Creon's Standing",
+		}, caller, &fixtureReporter{},
+	)
+	if err == nil || !contains(err.Error(), "did not confirm the exact commodity, operation and quantity") {
+		t.Fatalf("error=%v", err)
+	}
+	if len(caller.clicks) != 1 || caller.exits != 1 {
+		t.Fatalf("possible transaction submission after conflicting evidence: clicks=%v", caller.clicks)
 	}
 }
 

@@ -2,10 +2,62 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["throttlePercent", "stopAtStationDistanceMeters", "maxDurationMs"],
+  "required": [
+    "throttlePercent",
+    "stopAtStationDistanceMeters",
+    "maxDurationMs"
+  ],
   "properties": {
-    "throttlePercent": {"enum": [75, 100]},
-    "stopAtStationDistanceMeters": {"type": "number", "minimum": 1000, "exclusiveMaximum": 7500},
-    "maxDurationMs": {"type": "integer", "minimum": 1000, "maximum": 30000}
-  }
+    "throttlePercent": {
+      "enum": [
+        75,
+        100
+      ]
+    },
+    "stopAtStationDistanceMeters": {
+      "type": "number",
+      "minimum": 1000,
+      "exclusiveMaximum": 7500
+    },
+    "maxDurationMs": {
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 120000
+    },
+    "allowStoppedCompassRecovery": {
+      "type": "boolean",
+      "default": false
+    },
+    "targetName": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 96
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["allowStoppedCompassRecovery"],
+        "properties": {"allowStoppedCompassRecovery": {"const": true}}
+      },
+      "then": {"required": ["targetName"]},
+      "else": {"properties": {"maxDurationMs": {"maximum": 60000}}}
+    },
+    {
+      "if": {
+        "not": {
+          "required": [
+            "targetName"
+          ]
+        }
+      },
+      "then": {
+        "properties": {
+          "maxDurationMs": {
+            "maximum": 30000
+          }
+        }
+      }
+    }
+  ]
 }

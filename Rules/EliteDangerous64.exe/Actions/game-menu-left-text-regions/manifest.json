@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "title": "Read exact left-hand main and pause menu labels.",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {
+    "x": 150,
+    "y": 325,
+    "w": 470,
+    "h": 355
+  },
+  "sampling": "reference",
+  "maxPixels": 166850,
+  "leftContextWidth": 1,
+  "verticalPadding": 4
+}

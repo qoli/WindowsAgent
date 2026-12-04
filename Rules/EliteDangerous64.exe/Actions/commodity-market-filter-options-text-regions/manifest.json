@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "title": "Read Commodity Market filter options",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {
+    "x": 489,
+    "y": 218,
+    "w": 389,
+    "h": 162
+  },
+  "sampling": "reference",
+  "maxPixels": 63018,
+  "leftContextWidth": 1,
+  "verticalPadding": 6
+}

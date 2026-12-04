@@ -21,10 +21,15 @@ RANGE_POLL_MS = 1000
 RANGE_ALLOWED_CONFIRMATIONS = 2
 RANGE_OBSERVATION_ERROR_LIMIT = 5
 RANGE_TREND_MIN_SAMPLES = 3
+NAMED_FORWARD_MISSES_BEFORE_ALIGNMENT = 3
+NAMED_FORWARD_ALIGNMENT_WINDOW = 5
+NAMED_RANGE_UNKNOWN_LIMIT = 10
+DOCKING_COMPASS_AIMS = [(0, 0), (-6, -6)]
 RANGE_MAX_STEP_METERS = 1000
 SAFE_ADVANCE_THROTTLE_PERCENT = 75
 SAFE_ADVANCE_STOP_METERS = 7000
 SAFE_ADVANCE_MAX_DURATION_MS = 30000
+NAMED_ADVANCE_MAX_DURATION_MS = 120000
 AUTO_DOCK_LIFECYCLE_STATUSES = ["WAITING_IN_QUEUE", "SLOW_DOWN_FOR_AUTO_DOCK", "AUTO_DOCK"]
 
 def emit_update(phase, sample, contact_index, range_state, distance_meters, request_state, flight_status, landing_gear, auto_dock_seen, auto_dock_consecutive, auto_dock_missing, landing_gear_on_consecutive, last_command=None, reason=None, observation_error_count=0, observation_error=None, range_wait_samples=0, range_trend_state="NOT_STARTED", range_trend_samples=0, accepted_distance_meters=None, range_outlier_count=0):
@@ -80,7 +85,45 @@ def normalize_range_view(sample):
             fail("left panel remained visible before request-docking-range Gate")
     task.sleep(milliseconds=UI_SETTLE_MS)
 
-def wait_for_range(sample):
+def recover_forward_range_view(sample, target_name, range_wait_samples, aim):
+    status = action.call(id="elite-dangerous/filesystem/status", inputs={})
+    data = status["data"]
+    flags = None if data == None else data.get("Flags")
+    flags2 = None if data == None else data.get("Flags2")
+    if status["state"] != "AVAILABLE" or flags == None or flags2 == None:
+        fail("Docking Compass recovery requires available flight mode flags")
+    if any([(flags // bit) % 2 == 1 for bit in [1, 2, 16, 32, 131072]]) or (flags2 // 524288) % 2 == 1:
+        fail("Docking Compass recovery requires normal space with Flight Assist engaged")
+
+    action.call(id="elite-dangerous/set-throttle", inputs={"percent": 0})
+    stopped = 0
+    previous_frame = None
+    for _ in range(STABLE_ATTEMPTS + 2):
+        speed = action.call(id="elite-dangerous/ship-speed", inputs={})
+        frame = speed["profile"]["capturedAt"]
+        state = speed["speed"]["state"]
+        if frame != None and (previous_frame == None or frame.rstrip("Z") > previous_frame.rstrip("Z")):
+            stopped = stopped + 1 if state == "STOPPED" else 0
+            previous_frame = frame
+            if stopped == 2:
+                break
+        task.sleep(milliseconds=RANGE_POLL_MS)
+    if stopped != 2:
+        fail("Docking Compass recovery could not confirm stopped speed")
+
+    reason = "CORRECTING_UNRELIABLE_FORWARD_VIEW_WHILE_STOPPED" if aim == (0, 0) else "SHIFTING_STATION_UP_AND_LEFT_AFTER_REPEATED_FORWARD_RANGE_MISSES"
+    emit_update("COMPASS_RANGE_ALIGNMENT", sample, 0, "UNKNOWN", None, None, None, None, False, 0, 0, 0, last_command="ALIGN_STATION_TARGET", reason=reason, range_wait_samples=range_wait_samples, range_trend_state="EVIDENCE_UNKNOWN")
+    alignment = action.call(id="elite-dangerous/align-station-target", inputs={
+        "targetName": target_name, "mode": "ALIGN", "targetMotion": "STATIC",
+        "alignmentPurpose": "DOCKING_APPROACH", "dockingAimOffsetX": aim[0], "dockingAimOffsetY": aim[1],
+        "stopBeforeAlign": False, "controlProfile": "NORMAL_SPACE",
+    })
+    if not alignment["completed"] or alignment["finalPhase"] != "COMPLETED" or alignment["stableConfirmations"] < 3:
+        fail("Docking Compass recovery did not confirm a settled target")
+    emit_update("COMPASS_RANGE_ALIGNMENT", sample, 0, "UNKNOWN", None, None, None, None, False, 0, 0, 0, reason="COMPASS_SETTLED_WAITING_FOR_NEW_NAMED_DISTANCE", range_wait_samples=range_wait_samples, range_trend_state="EVIDENCE_UNKNOWN")
+
+def wait_for_range(sample, target_name):
+    distance_inputs = {} if target_name == None else {"targetName": target_name}
     range_wait_samples = 0
     allowed_confirmations = 0
     observation_errors = 0
@@ -92,9 +135,13 @@ def wait_for_range(sample):
     safe_advance_used = False
     safe_advance_initial_distance = None
     safe_advance_final_distance = None
+    forward_misses = []
+    named_unknown_count = 0
+    compass_corrections = 0
+    last_alignment_sample = 0
     while True:
         range_wait_samples += 1
-        attempt = action.try_call(id="elite-dangerous/request-docking-range", inputs={})
+        attempt = action.try_call(id="elite-dangerous/request-docking-range", inputs=distance_inputs)
         if not attempt["ok"]:
             observation_errors += 1
             allowed_confirmations = 0
@@ -149,6 +196,27 @@ def wait_for_range(sample):
         else:
             allowed_confirmations = 0
         emit_update("RANGE_WAIT", sample, 0, range_state, distance_meters, None, None, None, False, 0, 0, 0, reason=range_gate["evidence"]["reason"], range_wait_samples=range_wait_samples, range_trend_state=trend_state, range_trend_samples=trend_samples, accepted_distance_meters=accepted_distance, range_outlier_count=outlier_count)
+        waiting_for_view_window = False
+        if target_name != None:
+            named_unknown_count = named_unknown_count + 1 if range_state == "UNKNOWN" else 0
+            if compass_corrections < len(DOCKING_COMPASS_AIMS):
+                forward_misses = [miss for miss in forward_misses if range_wait_samples - miss < NAMED_FORWARD_ALIGNMENT_WINDOW]
+                if range_state == "UNKNOWN" or trend_state == "OUTLIER_REJECTED" or range_gate["evidence"].get("unassociatedUpperRangeCount", 0) > 0:
+                    forward_misses.append(range_wait_samples)
+                if len(forward_misses) >= NAMED_FORWARD_MISSES_BEFORE_ALIGNMENT:
+                    recover_forward_range_view(sample, target_name, range_wait_samples, DOCKING_COMPASS_AIMS[compass_corrections])
+                    compass_corrections += 1
+                    last_alignment_sample = range_wait_samples
+                    forward_misses = []
+                    named_unknown_count = 0
+                    baseline_candidate = None
+                    rebase_candidate = None
+                    accepted_distance = None
+                    trend_samples = 0
+                    continue
+                waiting_for_view_window = len(forward_misses) > 0 and range_wait_samples - last_alignment_sample < NAMED_FORWARD_ALIGNMENT_WINDOW
+            if named_unknown_count >= NAMED_RANGE_UNKNOWN_LIMIT:
+                fail("Named docking range remained unreadable after its observation window")
         if allowed_confirmations >= RANGE_ALLOWED_CONFIRMATIONS:
             return {
                 "rangeState": range_state,
@@ -160,25 +228,32 @@ def wait_for_range(sample):
                 "safeAdvanceInitialDistanceMeters": safe_advance_initial_distance,
                 "safeAdvanceFinalDistanceMeters": safe_advance_final_distance,
             }
-        if trusted_range and range_state == "DENIED" and not safe_advance_used:
+        if trusted_range and range_state == "DENIED" and not safe_advance_used and not waiting_for_view_window:
             safe_advance_used = True
             safe_advance_initial_distance = accepted_distance
             stream.activity(message="Safely advancing into docking range", level="info")
             emit_update("SAFE_ADVANCE_STARTED", sample, 0, range_state, distance_meters, None, None, None, False, 0, 0, 0, last_command="ADVANCE_TOWARD_STATION", reason="TRUSTED_DISTANCE_OUTSIDE_DOCKING_RANGE", range_wait_samples=range_wait_samples, range_trend_state="TRACKING", range_trend_samples=trend_samples, accepted_distance_meters=accepted_distance, range_outlier_count=outlier_count)
+            advance_inputs = {
+                "throttlePercent": SAFE_ADVANCE_THROTTLE_PERCENT,
+                "stopAtStationDistanceMeters": SAFE_ADVANCE_STOP_METERS,
+                "maxDurationMs": SAFE_ADVANCE_MAX_DURATION_MS,
+            }
+            if target_name != None:
+                advance_inputs["targetName"] = target_name
+                advance_inputs["maxDurationMs"] = NAMED_ADVANCE_MAX_DURATION_MS
+                advance_inputs["allowStoppedCompassRecovery"] = True
             advance = action.call(
                 id="elite-dangerous/advance-toward-station",
-                inputs={
-                    "throttlePercent": SAFE_ADVANCE_THROTTLE_PERCENT,
-                    "stopAtStationDistanceMeters": SAFE_ADVANCE_STOP_METERS,
-                    "maxDurationMs": SAFE_ADVANCE_MAX_DURATION_MS,
-                },
+                inputs=advance_inputs,
             )
-            if not advance["completed"] or advance["finalPhase"] != "STATION_DISTANCE_REACHED" or advance["finalStationDistanceMeters"] > SAFE_ADVANCE_STOP_METERS:
+            valid_phase = advance["finalPhase"] == "STATION_DISTANCE_REACHED" or (target_name != None and advance["finalPhase"] == "TARGET_ALREADY_REACHED")
+            if not advance["completed"] or not valid_phase or advance["finalStationDistanceMeters"] > SAFE_ADVANCE_STOP_METERS:
                 fail("advance-toward-station returned an invalid completion result")
             safe_advance_final_distance = advance["finalStationDistanceMeters"]
             stream.activity(message="Safe docking-range advance completed", level="info")
             emit_update("SAFE_ADVANCE_COMPLETED", sample, 0, "ALLOWED", safe_advance_final_distance, None, None, None, False, 0, 0, 0, last_command="SET_THROTTLE_0", reason="STATION_DISTANCE_REACHED", range_wait_samples=range_wait_samples, range_trend_state="NOT_STARTED", range_trend_samples=0, accepted_distance_meters=None, range_outlier_count=outlier_count)
             allowed_confirmations = 0
+            forward_misses = []
             baseline_candidate = None
             rebase_candidate = None
             accepted_distance = None
@@ -327,10 +402,11 @@ def observe_flight_and_gear():
     }
 
 def main(ctx):
+    target_name = ctx.inputs.get("targetName")
     stream.activity(message="Checking docking range", level="info")
     sample = 0
     normalize_range_view(sample)
-    range_admission = wait_for_range(sample)
+    range_admission = wait_for_range(sample, target_name)
     range_state = range_admission["rangeState"]
     distance_meters = range_admission["distanceMeters"]
     range_wait_samples = range_admission["rangeWaitSamples"]
@@ -443,6 +519,8 @@ def main(ctx):
             emit_update("VISUAL_CONFIRMATION_REQUIRED", sample, contact_index, range_state, distance_meters, "DOCKING_ACTIVE", last_flight_status, last_landing_gear, True, AUTO_DOCK_START_CONFIRMATIONS, auto_dock_missing, landing_gear_on, reason="AUTO_DOCK_ABSENT_AND_LANDING_GEAR_ON")
             return {
                 "schemaVersion": 1,
+                "targetName": target_name,
+                "distanceSource": "TARGET_LOCK_HUD_OCR" if target_name == None else "FORWARD_NAMED_TARGET_HUD_OCR",
                 "task": "DOCK_AT_STATION",
                 "completed": True,
                 "finalPhase": "VISUAL_CONFIRMATION_REQUIRED",

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "version": 2,
+  "title": "Enter a newly confirmed Solo Play ship session",
+  "entrypoint": "main.star",
+  "taskDocument": "TASK.md",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "eventSchema": "event.schema.json",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json",
+    "event.schema.json"
+  ],
+  "limits": {
+    "maxSteps": 10000000,
+    "maxOutputBytes": 4096,
+    "maxEventBytes": 4096,
+    "maxSleepMs": 1000
+  }
+}

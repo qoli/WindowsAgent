@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "title": "Read the Elite Dangerous Commodity Market selected and available quantity",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {
+    "x": 590,
+    "y": 363,
+    "w": 330,
+    "h": 60
+  },
+  "sampling": "reference",
+  "maxPixels": 19800,
+  "leftContextWidth": 1,
+  "verticalPadding": 4
+}
