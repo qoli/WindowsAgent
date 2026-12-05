@@ -40,6 +40,7 @@ type interSystemTransitCaller struct {
 	failClose            bool
 	wrongOrigin          bool
 	changedHop           bool
+	dockingInputs        map[string]any
 }
 
 type dockedTransitMenuFrame struct {
@@ -227,7 +228,8 @@ func (c *interSystemTransitCaller) Call(_ context.Context, id string, inputs map
 		if inputs["targetName"] != "SURAYEV HUB" {
 			return nil, errors.New("docking lost the frozen Station name")
 		}
-		return json.RawMessage(`{"completed":true,"finalPhase":"VISUAL_CONFIRMATION_REQUIRED"}`), nil
+		c.dockingInputs = inputs
+		return json.Marshal(map[string]any{"completed": true, "finalPhase": "VISUAL_CONFIRMATION_REQUIRED", "distanceSource": inputs["distanceSource"]})
 	default:
 		return nil, errors.New("unexpected inter-system child Action: " + id)
 	}
@@ -416,6 +418,27 @@ func TestEliteInterSystemTransitAcceptsExplicitSupercruiseStart(t *testing.T) {
 	}
 	if len(caller.jumpTargetLocks) != 1 || !caller.jumpTargetLocks[0] {
 		t.Fatalf("jumpTargetLocks=%v", caller.jumpTargetLocks)
+	}
+}
+
+func TestEliteInterSystemTransitBindsExplicitDockingSourceToResolvedSystem(t *testing.T) {
+	pkg, err := Load(interSystemTransitPackageRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, start := range []string{"NORMAL_SPACE", "ARRIVED_SUPERCRUISE"} {
+		t.Run(start, func(t *testing.T) {
+			caller := &interSystemTransitCaller{resumeJournal: start == "ARRIVED_SUPERCRUISE"}
+			inputs := interSystemInputs()
+			inputs["startMode"] = start
+			inputs["normalSpaceConfirmed"] = !caller.resumeJournal
+			inputs["supercruiseConfirmed"] = caller.resumeJournal
+			inputs["dockingDistanceSource"] = "TARGET_LOCK_HUD_OCR"
+			_, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, inputs, caller, &fixtureReporter{})
+			if err != nil || caller.dockingInputs["targetSystemAddress"] != int64(123) || caller.dockingInputs["distanceSource"] != "TARGET_LOCK_HUD_OCR" {
+				t.Fatalf("docking inputs=%v error=%v", caller.dockingInputs, err)
+			}
+		})
 	}
 }
 

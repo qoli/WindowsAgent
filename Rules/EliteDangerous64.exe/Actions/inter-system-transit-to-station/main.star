@@ -124,6 +124,7 @@ def require_arrived_supercruise_resume(target_name):
 def main(ctx):
     destination_system = ctx.inputs["destinationSystem"]
     destination_station = ctx.inputs["destinationStation"]
+    docking_distance_source = ctx.inputs.get("dockingDistanceSource")
     start_mode = ctx.inputs["startMode"]
     if not ctx.inputs["stationCompatibilityConfirmed"]:
         fail("stationCompatibilityConfirmed must be true before inter-system transit")
@@ -145,6 +146,7 @@ def main(ctx):
 
     if start_mode == "ARRIVED_SUPERCRUISE":
         resume = require_arrived_supercruise_resume(destination_system)
+        destination_system_address = resume["event"].get("SystemAddress")
         route = {"routeId": "RESUME:" + resume["event"]["timestamp"]}
         jump = {
             "hyperspaceChargingConfirmed": True,
@@ -174,6 +176,7 @@ def main(ctx):
         route_target = action.call(id="elite-dangerous/restore-single-hop-route-target", inputs={"targetSystem": destination_system})
         if not route_target["targetLockConfirmed"] or route_target["routeId"] != lock_route_id:
             fail("single-hop route target did not match the plotted route identity")
+        destination_system_address = route_target["targetSystemAddress"]
 
         stream.activity(message="Starting one-System hyperspace jump", level="info")
         emit_update("LOCKING_SYSTEM", sample, target_name=destination_system, child_action="elite-dangerous/hyperspace-jump-to-system", commanded_throttle=0, reason="PLOTTED_ROUTE_CONFIRMED")
@@ -232,10 +235,18 @@ def main(ctx):
         fail("Supercruise Assist child did not complete")
 
     stream.activity(message="Starting station docking", level="info")
-    emit_update("DOCKING", sample, target_name=destination_station, child_action="elite-dangerous/dock-at-station", commanded_throttle=0)
-    docking = action.call(id="elite-dangerous/dock-at-station", inputs={"targetName": destination_station})
+    docking_inputs = {"targetName": destination_station}
+    if docking_distance_source != None:
+        if type(destination_system_address) != "int" or destination_system_address <= 0:
+            fail("Verified target-lock docking requires the resolved destination System address")
+        docking_inputs["distanceSource"] = docking_distance_source
+        docking_inputs["targetSystemAddress"] = destination_system_address
+    emit_update("DOCKING", sample, target_name=destination_station, child_action="elite-dangerous/dock-at-station", commanded_throttle=0, reason=docking_distance_source)
+    docking = action.call(id="elite-dangerous/dock-at-station", inputs=docking_inputs)
     if not docking["completed"] or docking["finalPhase"] != "VISUAL_CONFIRMATION_REQUIRED":
         fail("dock-at-station did not reach visual confirmation handoff")
+    if docking_distance_source != None and docking.get("distanceSource") != docking_distance_source:
+        fail("dock-at-station did not confirm the selected distance source")
     action.clear_on_failure()
     stream.activity(message="Inter-system transit visual confirmation required", level="warning")
     emit_update("VISUAL_CONFIRMATION_REQUIRED", sample, target_name=destination_station, child_action="elite-dangerous/dock-at-station", commanded_throttle=0, reason="DOCK_AT_STATION_COMPLETED")

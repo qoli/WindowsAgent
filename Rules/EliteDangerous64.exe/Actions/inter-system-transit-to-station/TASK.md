@@ -1,8 +1,12 @@
-# Named docking distance
+# Docking distance source
 
-Pass destinationStation as the docking child's explicit targetName so range
-admission and safe advance use only that current forward name/distance pair.
-There is no observation-source switch on failure.
+The parent passes destinationStation as the docking child's explicit target
+name. By default the child reads the forward name and distance together.
+Callers can select `dockingDistanceSource=TARGET_LOCK_HUD_OCR` before
+departure. The parent also passes the resolved destination System address
+from the verified route target or the matching FSDJump on a resume.
+The docking child then verifies Status.json's Station, System, and body and
+uses the left-hand target-lock distance for its entire invocation.
 
 ## Elite Dangerous inter-system transit to station
 
