@@ -18,7 +18,9 @@ Up to six samples are observed, and an incomplete frame leaves the current
 capture unconfirmed. An unavailable Status.json or a clear Docked flag fails
 at preflight. The stream identifies which evidence confirmed the docked start.
 Before it delegates Auto Launch to `leave-station`, it freezes that route
-and matches the origin to the latest Journal Location or FSDJump. A plot or
+and matches the origin to the most recent Journal Location, Docked, or
+FSDJump position. Docked supplies the station's System after earlier flight
+events have moved outside the bounded tail. A plot or
 validation failure at this stage sends no departure or throttle input.
 If a prior attempt left the map open with the exact route already plotted,
 the docked workflow closes it and revalidates the route before Auto Launch.

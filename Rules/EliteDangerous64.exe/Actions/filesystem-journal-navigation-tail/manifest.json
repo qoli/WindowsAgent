@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 2,
+  "version": 3,
   "title": "Read the bounded Elite Dangerous navigation Journal tail",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",

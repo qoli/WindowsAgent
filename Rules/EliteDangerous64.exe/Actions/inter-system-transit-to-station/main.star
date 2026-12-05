@@ -86,10 +86,13 @@ def leave_with_plotted_route(destination_system, route, docked_gui_focus):
         if not same_hop_route(plan, refreshed):
             fail("single-hop route changed while closing the Galaxy Map")
         plan = refreshed
-    latest = latest_journal_position(["Location", "FSDJump"])
+    latest = latest_journal_position(["Location", "Docked", "FSDJump"])
     origin = plan["origin"]
-    if latest == None or latest.get("StarSystem") != origin["name"] or latest.get("SystemAddress") != origin["systemAddress"]:
+    if latest == None:
+        fail("Journal tail contains no position to confirm the single-hop route origin before Auto Launch")
+    if latest.get("StarSystem") != origin["name"] or latest.get("SystemAddress") != origin["systemAddress"]:
         fail("single-hop route origin does not match the latest Journal position before Auto Launch")
+    emit_update("CONFIRMING_DOCKED_ORIGIN", 0, target_name=origin["name"], child_action="elite-dangerous/filesystem/journal-navigation-tail", reason="MATCHING_" + latest["event"] + ":" + latest["timestamp"])
     action.on_failure(id="elite-dangerous/set-throttle", inputs={"percent": 0}, critical=True, timeout_milliseconds=2000)
     stream.activity(message="Leaving origin station with a verified route", level="info")
     emit_update("DEPARTURE", 0, child_action="elite-dangerous/leave-station", reason="DOCKED_ROUTE_VERIFIED:" + plan["routeId"])

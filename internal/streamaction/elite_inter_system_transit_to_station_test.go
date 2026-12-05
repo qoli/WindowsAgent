@@ -25,6 +25,7 @@ type interSystemTransitCaller struct {
 	journalCalls         int
 	journalArrival       bool
 	resumeJournal        bool
+	dockedJournalEvents  []any
 	hyperspaceControls   int
 	occlusionStates      []string
 	occlusionIndex       int
@@ -176,6 +177,9 @@ func (c *interSystemTransitCaller) Call(_ context.Context, id string, inputs map
 	case "elite-dangerous/filesystem/journal-navigation-tail":
 		c.journalCalls++
 		if c.docked {
+			if c.dockedJournalEvents != nil {
+				return json.Marshal(map[string]any{"events": c.dockedJournalEvents})
+			}
 			origin := "TEST ORIGIN"
 			if c.wrongOrigin {
 				origin = "OTHER ORIGIN"
@@ -263,7 +267,10 @@ func runEliteDockedTransit(t *testing.T, caller *interSystemTransitCaller, repor
 }
 
 func TestEliteInterSystemTransitPlotsDockedThenRevalidatesBeforeJump(t *testing.T) {
-	caller := &interSystemTransitCaller{docked: true}
+	caller := &interSystemTransitCaller{docked: true, dockedJournalEvents: []any{
+		map[string]any{"event": "Docked", "timestamp": "2026-08-12T00:00:00Z", "StarSystem": "TEST ORIGIN", "SystemAddress": 100},
+		map[string]any{"event": "FSDTarget", "timestamp": "2026-08-12T00:00:01Z", "SystemAddress": 123},
+	}}
 	reporter := &fixtureReporter{}
 	output, err := runEliteDockedTransit(t, caller, reporter)
 	if err != nil {
@@ -286,6 +293,7 @@ func TestEliteInterSystemTransitPlotsDockedThenRevalidatesBeforeJump(t *testing.
 	}
 	if !equalStrings(caller.jumpStartModes, []string{"NORMAL_SPACE"}) ||
 		!contains(string(output), interSystemInitialRouteID) ||
+		!contains(joinEventPhases(reporter.payloads), "MATCHING_Docked:2026-08-12T00:00:00Z") ||
 		!contains(joinEventPhases(reporter.payloads), "UNCHANGED_ONE_HOP:"+interSystemDepartedRouteID) {
 		t.Fatalf("modes=%v output=%s events=%v", caller.jumpStartModes, output, reporter.payloads)
 	}
@@ -301,6 +309,11 @@ func TestEliteInterSystemTransitDoesNotLaunchWithAnUnverifiedDockedRoute(t *test
 		{"plot failed", &interSystemTransitCaller{docked: true, failPlot: true}, "exact route plotting failed"},
 		{"open map failed to close", &interSystemTransitCaller{docked: true, dockedGuiFocus: 6, failClose: true}, "could not verify closed Galaxy Map"},
 		{"wrong origin", &interSystemTransitCaller{docked: true, wrongOrigin: true}, "does not match the latest Journal position"},
+		{"no position", &interSystemTransitCaller{docked: true, dockedJournalEvents: []any{}}, "Journal tail contains no position"},
+		{"later mismatch", &interSystemTransitCaller{docked: true, dockedJournalEvents: []any{
+			map[string]any{"event": "Docked", "timestamp": "2026-08-12T00:00:00Z", "StarSystem": "TEST ORIGIN", "SystemAddress": 100},
+			map[string]any{"event": "Location", "timestamp": "2026-08-12T00:00:01Z", "StarSystem": "OTHER ORIGIN", "SystemAddress": 123},
+		}}, "does not match the latest Journal position"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := runEliteDockedTransit(t, tc.caller, &fixtureReporter{})
