@@ -144,6 +144,11 @@ func (WindowsDriver) ClickReference(ctx context.Context, request PointerClickReq
 	if request.Hold <= 0 || request.Hold > 2*time.Second {
 		return PointerEvidence{}, errors.New("pointer hold duration must be between 1ms and 2s")
 	}
+	restore, err := nativePointerCoordinates()
+	if err != nil {
+		return PointerEvidence{}, err
+	}
+	defer restore()
 	width, _, _ := getSystemMetricsProc.Call(smCXScreen)
 	height, _, _ := getSystemMetricsProc.Call(smCYScreen)
 	if width == 0 || height == 0 {
