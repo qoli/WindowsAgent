@@ -29,6 +29,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/inputaction"
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
 	"github.com/qoli/WindowsAgent/internal/processinventory"
+	"github.com/qoli/WindowsAgent/internal/reactionaction"
 	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/scriptlaunch"
 	"github.com/qoli/WindowsAgent/internal/windowsautomation"
@@ -65,6 +66,9 @@ type fakeActionService struct {
 	sequence        actionsequence.Request
 	sequenceResult  actionrun.Invocation
 	sequenceErr     error
+	reaction        reactionaction.Request
+	reactionResult  actionrun.Invocation
+	reactionErr     error
 	toolSchema      actionsequence.ToolSchema
 	toolSchemaErr   error
 	after           uint64
@@ -105,6 +109,11 @@ func (f *fakeActionService) Invoke(_ context.Context, invocation scriptlaunch.In
 func (f *fakeActionService) InvokeSequence(_ context.Context, request actionsequence.Request) (actionrun.Invocation, error) {
 	f.sequence = request
 	return f.sequenceResult, f.sequenceErr
+}
+
+func (f *fakeActionService) RegisterReaction(_ context.Context, request reactionaction.Request) (actionrun.Invocation, error) {
+	f.reaction = request
+	return f.reactionResult, f.reactionErr
 }
 
 func (f *fakeActionService) InvokeStarlark(_ context.Context, pkg *windowsautomation.Package, inputs map[string]any) (actionrun.Invocation, error) {

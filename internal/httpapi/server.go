@@ -24,6 +24,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/inputaction"
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
 	"github.com/qoli/WindowsAgent/internal/processinventory"
+	"github.com/qoli/WindowsAgent/internal/reactionaction"
 	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/scriptlaunch"
 	"github.com/qoli/WindowsAgent/internal/scriptpackage"
@@ -61,6 +62,7 @@ type Server struct {
 type ActionService interface {
 	Invoke(context.Context, scriptlaunch.Invocation) (actionrun.Invocation, error)
 	InvokeSequence(context.Context, actionsequence.Request) (actionrun.Invocation, error)
+	RegisterReaction(context.Context, reactionaction.Request) (actionrun.Invocation, error)
 	InvokeStarlark(context.Context, *windowsautomation.Package, map[string]any) (actionrun.Invocation, error)
 	InvokeExecution(context.Context, windowsexec.Request) (actionrun.Invocation, error)
 	InvokeDirectKey(context.Context, inputaction.DirectPressRequest) (actionrun.Invocation, error)
@@ -235,6 +237,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.requireMethod(recorder, r, requestID, http.MethodPost, s.handleActionInvoke)
 	case r.URL.Path == "/v1/action-sequences/invoke":
 		s.requireMethod(recorder, r, requestID, http.MethodPost, s.handleActionSequenceInvoke)
+	case r.URL.Path == "/v1/reaction-actions/register":
+		s.requireMethod(recorder, r, requestID, http.MethodPost, s.handleReactionRegistration)
 	case r.URL.Path == "/v1/starlark-actions/invoke":
 		s.requireMethod(recorder, r, requestID, http.MethodPost, s.handleStarlarkActionInvoke)
 	case r.URL.Path == "/v1/executions/invoke":
