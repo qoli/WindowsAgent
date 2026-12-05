@@ -54,11 +54,15 @@ the visible child's precondition. The current four/six-pixel Gate corrects that
 failure at the Compass owner instead of widening the OCR ROI, guessing another
 fixed reticle hint, or weakening visible-target completion.
 
-Normal space uses its 80 ms fine pulse until the marker reaches the six-pixel
-verification band, then uses the 40 ms pulse for the final correction. The
-Qi Yomisii return took all 120 commands while repeatedly applying 40 ms outside
-this band. The measured no-movement recovery still applies. Supercruise uses
-its 300 ms inner pulse. The caller
+Normal space starts with an 80 ms fine pulse and uses a 40 ms pulse for the
+final correction in the six-pixel verification band. On departure from
+Qi Yomisii, repeated 80 ms yaw corrections stalled while 27 of 28 existing
+400 ms recovery pulses moved the target closer along the commanded axis.
+Once the no-movement threshold activates recovery inside the normal 32-pixel
+fine band, the next fresh observation keeps that recovery pulse while the
+same direction still needs more than six pixels of correction. A direction
+change or entry to the verification band returns control to the usual pulse
+selection. Supercruise uses its 300 ms inner pulse. The caller
 must still require exact visible-target completion and recheck stellar and
 heat Gates before sending FSD input.
 

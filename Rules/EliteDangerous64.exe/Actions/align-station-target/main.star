@@ -1025,6 +1025,21 @@ def main(ctx):
                         # Qi Yomisii return and exhausted the command budget.
                         pulse = [pulse[0], SUPERCRUISE_STATIC_ALIGN_ULTRA_FINE_HOLD_MS]
                 if (
+                    alignment_purpose == "HYPERSPACE_CHARGE" and
+                    single_axis_fine and
+                    pulse != None and
+                    control_target["presentation"] == "SOLID" and
+                    control_target["centerDistancePixels"] <= fine_distance and
+                    max(abs(control_target["offsetX"]), abs(control_target["offsetY"])) > alignment_radius + alignment_hysteresis and
+                    commanded_target != None and
+                    commanded_target["presentation"] == "SOLID" and
+                    commanded_target["centerDistancePixels"] <= fine_distance and
+                    commanded_control == pulse[0] and
+                    commanded_hold_ms == RECOVERY_HOLD_MS
+                ):
+                    pulse = [pulse[0], RECOVERY_HOLD_MS]
+                    pulse_reason = "CONTINUING_NORMAL_SPACE_CHARGE_RECOVERY"
+                if (
                     alignment_purpose == "VISIBLE_HANDOFF" and
                     target_name == "NAV BEACON" and
                     control_target["presentation"] == "SOLID" and

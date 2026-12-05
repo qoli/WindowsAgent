@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -611,6 +612,32 @@ func TestEliteAlignStationTargetHyperspaceChargeRejectsNormalSpaceVerticalOutOfV
 	}
 	if strings.Join(caller.controls, ",") != "PITCH_DOWN" || len(caller.holds) != 1 || caller.holds[0] != 80 {
 		t.Fatalf("normal-space +9px vertical contact must be corrected before a four/six-pixel handoff: controls=%v holds=%v", caller.controls, caller.holds)
+	}
+}
+
+func TestEliteAlignStationTargetHyperspaceChargeKeepsEffectiveNormalSpaceRecovery(t *testing.T) {
+	caller := &alignStationTargetCaller{observations: []json.RawMessage{
+		alignObservation("SOLID", 24, -1, 24.021, false),
+		alignObservation("SOLID", 24, -1, 24.021, false),
+		alignObservation("SOLID", 24, -1, 24.021, false),
+		alignObservation("SOLID", 21, -1, 21.024, false),
+		alignObservation("SOLID", 14, -1, 14.036, false),
+		alignObservation("SOLID", 5, -1, 5.099, false),
+		alignObservation("SOLID", 3, -1, 3.162, true),
+		alignObservation("SOLID", 4, -1, 4.123, false),
+		alignObservation("SOLID", 5, -1, 5.099, false),
+	}}
+	reporter := &fixtureReporter{}
+	output, err := (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), loadEliteAlignStationTargetPackage(t), map[string]any{
+			"mode": "ALIGN", "targetMotion": "STATIC", "alignmentPurpose": "HYPERSPACE_CHARGE", "stopBeforeAlign": false, "controlProfile": "NORMAL_SPACE",
+		}, caller, reporter,
+	)
+	want := []int{80, 80, 400, 400, 400, 40}
+	if err != nil || !slices.Equal(caller.holds, want) ||
+		!contains(string(output), `"stableConfirmations":3`) ||
+		!contains(joinEventPhases(reporter.payloads), "CONTINUING_NORMAL_SPACE_CHARGE_RECOVERY") {
+		t.Fatalf("holds=%v want=%v output=%s err=%v", caller.holds, want, output, err)
 	}
 }
 
