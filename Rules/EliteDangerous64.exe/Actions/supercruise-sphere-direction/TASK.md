@@ -35,3 +35,6 @@ footprint touches either outer column. The caller samples with no held turn
 input. `LOW_SIGNAL` means no dense cell was observed. The caller owns the
 turn direction and must witness the footprint leave before using
 consecutive low-signal scans.
+
+Both modes use the Capture Agent's resident WGC worker. Each strip is a
+separate bounded region capture with its own capture time.

@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/qoli/WindowsAgent/internal/scriptpackage"
 )
 
 type stellarLimbBroker struct {
-	star   bool
-	strips []int64
+	star    bool
+	strips  []int64
+	failedY int64
 }
 
 func (b *stellarLimbBroker) BlobPath(context.Context, map[string]any) (string, error) {
@@ -30,6 +32,9 @@ func (b *stellarLimbBroker) Call(_ context.Context, namespace, operation string,
 	}
 	startY := args["y"].(int64)
 	b.strips = append(b.strips, startY)
+	if startY == b.failedY {
+		return nil, errors.New("stellar strip capture failed")
+	}
 	pixels := make([]any, width*height)
 	for y := range height {
 		for x := range width {
@@ -55,6 +60,11 @@ func TestEliteStellarLimbMeasuresMagentaDiscAndIgnoresSparseHUD(t *testing.T) {
 	pkg, err := scriptpackage.Load(eliteActionPackageRoot(t, action), "elite-dangerous/"+action)
 	if err != nil {
 		t.Fatal(err)
+	}
+	screen := pkg.Manifest.Permissions.Screen
+	if screen == nil || screen.CaptureMode != scriptpackage.ScreenCaptureResidentWGC ||
+		screen.MaxCalls != 9 || screen.MaxPixels != 51840 {
+		t.Fatalf("unexpected stellar limb capture permissions: %+v", screen)
 	}
 	for _, tc := range []struct {
 		name       string
@@ -101,5 +111,23 @@ func TestEliteStellarLimbMeasuresMagentaDiscAndIgnoresSparseHUD(t *testing.T) {
 				t.Fatalf("stellar limb coverage: %+v", broker.strips)
 			}
 		})
+	}
+}
+
+func TestEliteStellarLimbReportsFailedResidentCapture(t *testing.T) {
+	const action = "supercruise-sphere-direction"
+	pkg, err := scriptpackage.Load(eliteActionPackageRoot(t, action), "elite-dangerous/"+action)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker := &stellarLimbBroker{failedY: 224}
+	runner, err := New(broker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := runner.Run(context.Background(), pkg, map[string]any{"mode": "STELLAR_LIMB"})
+	if err == nil || !strings.Contains(err.Error(), "stellar strip capture failed") ||
+		len(output) != 0 || len(broker.strips) != 3 {
+		t.Fatalf("failed strip produced output %s, error %v after captures %v", output, err, broker.strips)
 	}
 }
