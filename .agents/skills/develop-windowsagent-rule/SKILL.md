@@ -25,8 +25,10 @@ deployment scripts to make one Action pass. When evidence identifies a generic
 runtime defect, preserve the smallest reproduction and hand it to
 `maintain-windowsagent-runtime`.
 
-Do not describe Monitor or Reaction as usable. `registrableAs` proves
-eligibility only; scheduling and dispatch have not passed live acceptance.
+`registrableAs` declares eligibility for Rule v6 registrations. Timer
+scheduling and event dispatch for those declarations remain deferred. For a
+caller-registered visual Reaction Action, use `docs/design/reaction-action.md`
+for the detector, target, and source contracts.
 
 ## Start from the current contract
 

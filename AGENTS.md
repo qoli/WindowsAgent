@@ -47,11 +47,11 @@ The maintained capability layers are:
    external one-way lifecycle owner; monitored modules must not know about it,
    and it must not recover itself.
 
-Rule schema v6 can declare that an Action is eligible for Monitor or Reaction
-registration, and the read-only registration catalog is implemented. Monitor
-scheduling and Reaction subscription/dispatch are not implemented. Never
-describe registration eligibility or a catalog entry as a running, validated
-Monitor or Reaction.
+Rule schema v6 validates Action eligibility and declarations for Monitors and
+event-driven Reactions. The registration catalog is read-only. Timer scheduling
+and event dispatch for declarations in `rule.json` remain deferred. Callers can
+register one-shot visual Reaction Actions at `POST /v1/reaction-actions/register`
+with active Visual Log and a shared Evidence recording.
 
 ## Sources of Truth
 
@@ -85,8 +85,9 @@ inventories:
 
 Do not copy a complete Action catalog into this file. Read the current Rule and
 package on disk, or the live catalog when operating the installed Agent.
-Retired design documents are historical evidence only and must not be used to
-resurrect the old module, reducer, or autonomous ScreenParser-loop model.
+Use Git history for historical context on the retired module registry, scene
+reducer, and autonomous ScreenParser loop. Current design work follows the
+Action model.
 
 ## Development Routing
 

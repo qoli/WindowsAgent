@@ -22,7 +22,7 @@ all records by invocation ID, owns terminal events, and exposes a filtered
 NDJSON endpoint that closes at the terminal event. Finite Actions do not write
 callback records.
 
-The [Reaction Action draft](reaction-action.md) uses this journal for match
+The [Reaction Action runtime](reaction-action.md) uses this journal for match
 and handoff evidence.
 
 The process listens only on an explicit loopback IP and requires one canonical

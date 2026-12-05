@@ -38,12 +38,12 @@ coordinates, bindings, classifiers, and postconditions.
 
 ## Current status
 
-The current public capability surface is summarized below. The
+The table describes capabilities in the current source tree. The
 [design registry](docs/design/README.md) remains the canonical maturity view
 for individual design documents; implementation and tests take precedence when
 prose drifts.
 
-| Capability | Current public state | Primary boundary |
+| Capability | Current state | Primary boundary |
 | --- | --- | --- |
 | WGC capture and foreground Rule resolution | Available | Capture Agent on `:8787` |
 | Finite `windows-observation-v1` packages | Available | Isolated Job, Script Runner, and read-only Observer |
@@ -61,13 +61,11 @@ prose drifts.
 | Event Stream | Partially available | Authenticated loopback append/replay journal |
 | Evidence Recorder and Visual Log | Partially available | Independent finite recorder and passive inference producer |
 | ScreenParser Action | Partially available | One hash-pinned frame per DirectML invocation |
-| Monitor and Reaction registration | Declaration and read-only catalog only | No scheduler or dispatcher is shipped |
-| [Reaction Action](docs/design/reaction-action.md) | Partially available | One-shot coordinate-based detector on the shared 1 FPS cadence, gated by active Visual Log |
+| Rule v6 Monitor and event-driven Reaction declarations | Read-only catalog | Timer scheduling and event dispatch for these declarations remain deferred |
+| [Reaction Action](docs/design/reaction-action.md) | Partially available | Caller-registered, one-shot visual watch with active Visual Log and a shared 1 FPS Evidence recording |
 
-No Monitor or Reaction registration is active in the shipped Rules. A catalog
-entry or `registrableAs` declaration is eligibility, not a running scheduler.
-Retired module-registry, autonomous ScreenParser-loop, and scene-reducer designs
-are historical references and are not current runtime paths.
+The shipped Rules have empty `registrations` catalogs. Callers create a
+one-shot visual watch with `POST /v1/reaction-actions/register`.
 
 ### Capture guarantees
 
@@ -440,7 +438,8 @@ Install the finite ScreenParser runtime and pinned model for the owning Rule:
 ```
 
 Each invocation processes one caller-supplied, hash-pinned RGB24 frame and
-exits. It is not the retired autonomous ScreenParser loop.
+exits. The installer removes owned legacy ScreenParser and scene reducer tasks
+during an upgrade.
 
 ## Deploy from macOS
 
@@ -578,6 +577,11 @@ A finite Action returns HTTP `200` with terminal output. A streaming Action
 returns HTTP `202`, a durable invocation ID, and watch information. Follow the
 returned NDJSON event URL until completion, failure, or cancellation. A stop
 target is present only when the Action declares itself interruptible.
+
+Register a [one-shot visual watch](docs/design/reaction-action.md) with
+`POST /v1/reaction-actions/register` while Visual Log is active and Evidence is
+recording to the shared frame tap. Follow the returned invocation for the watch
+result and the target's invocation after a match.
 
 For an ephemeral plan, fetch
 `/v3/rules/{rule-id}/action-sequence-tool` and send its schema-valid arguments

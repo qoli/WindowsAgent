@@ -255,11 +255,12 @@ calls while excluding it from public catalogs, direct invocation, v1 Script
 projection, registrations, and Ephemeral Action Sequences. Internal Actions
 must declare an empty `registrableAs` list.
 
-`registrableAs` grants eligibility only. Monitor scheduling and Reaction
-subscription/dispatch have not passed the required live acceptance and are not
-usable capabilities under the current v1 operating contract. Do not create,
-start, recommend, or report them as working. An empty `registrations` object
-means every Action remains on-demand.
+`registrableAs` declares eligibility for registrations in `rule.json`. An empty
+`registrations` object leaves the Rule's read-only registration catalog empty.
+Timer scheduling and event dispatch for these declarations remain deferred.
+The [Reaction Action API](../docs/design/reaction-action.md) accepts explicit
+one-shot visual watches and validates both Actions against the foreground
+Rule's public Action catalog.
 
 Runtime profiles configure lifecycle for a runtime used by Actions. Residency
 does not create an Action, registration, timer, event producer, or permission to

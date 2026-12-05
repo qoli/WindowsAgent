@@ -42,8 +42,9 @@ runtime observations, and failure boundary, then hand it to
 5. For incidents or unclear regressions, add targeted reversible
    instrumentation before proposing a behavioral fix.
 
-Do not resurrect the retired continuous ScreenParser loop. Do not describe
-Monitor scheduling or Reaction dispatch as implemented or validated.
+The finite ScreenParser Action is the maintained inference path. Rule v6
+Monitor scheduling and event-driven Reaction dispatch remain deferred. Use
+`docs/design/reaction-action.md` for the caller-registered visual watch API.
 
 ## Keep Core capability-neutral
 

@@ -50,6 +50,9 @@ The callback response is `application/x-ndjson`; it replays from the returned
 cursor, follows new correlated events, and closes after
 `action.completed`, `action.failed`, or `action.cancelled`.
 
+A [Reaction Action watch](reaction-action.md) can start a Streaming Action
+through this invocation path when its detector matches.
+
 Every streaming invocation uses one `act_<hex>` identity as its session and
 correlation ID. Events are serialized into one causation chain in the durable
 `action.runs` stream. Terminal events belong to the host, not plugin code.
@@ -124,4 +127,4 @@ throttle-zero or input-hold STOP budget.
 ## Deferred
 
 - retention or external indexing of the in-memory invocation status map;
-- registration scheduler and Reaction dispatcher.
+- timer scheduling and event dispatch for Rule v6 registration declarations.

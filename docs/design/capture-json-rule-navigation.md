@@ -136,8 +136,8 @@ GET /v3/rules/{canonical-rule-id}/registrations
 
 All endpoints return current external content with `Cache-Control: no-store`.
 The Action catalog exposes capability ID, runtime, and declared registration
-eligibility. The registration catalog exposes only explicitly configured
-Monitor and Reaction instances. The Script compatibility catalog loads and
+eligibility. The registration catalog exposes the Monitor and event-driven
+Reaction declarations in `rule.json`. The Script compatibility catalog loads and
 validates observation packages declared by the current `rule.json`, then
 exposes capability ID, runtime, title, version, input schema,
 output schema, and the launcher contract. Unknown IDs and

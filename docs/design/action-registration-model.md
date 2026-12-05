@@ -2,13 +2,15 @@
 
 ## Status
 
-**Partially landed.** Rule schema version 6, strict runtime-profile and Action
-declarations, explicit execution semantics, Monitor and Reaction
-registrations, read-only catalogs, and direct invocation are implemented.
-Registration execution is deferred.
+**Partially landed.** Rule schema version 6 validates runtime profiles, Actions,
+and Monitor and event-driven Reaction declarations. The read-only catalogs and
+direct Action invocation are implemented. Timer scheduling and event dispatch
+for declarations in `rule.json` remain deferred.
 
-The [Reaction Action draft](reaction-action.md) covers explicit, time-limited
-registrations driven by live visual frames.
+Callers can register an explicit, time-limited visual watch through the
+[Reaction Action API](reaction-action.md). The watch uses live Evidence frames
+and resolves its detector and target from the foreground Rule's public Action
+catalog.
 
 ## Model
 
@@ -34,11 +36,11 @@ registration forms:
 }
 ```
 
-`registrableAs` is permission to register, not a registration. An empty
-`registrations` object means the Action remains directly callable only.
-For example, the Elite Dangerous compass, flight-status, ship-status, and
-ship-speed Actions are eligible for both registration types while their empty
-registration catalog leaves them strictly on-demand. Flight-status is a
+`registrableAs` declares which registration types may reference an Action in
+`rule.json`. An empty `registrations` object leaves the Rule's registration
+catalog empty. For example, the Elite Dangerous compass, flight-status,
+ship-status, and ship-speed Actions are eligible for both declaration types
+and are available for direct invocation. Flight-status is a
 zero-input composite that obtains fresh `flight-prompt-text` evidence and calls
 a Rule-internal pure classifier; registration eligibility therefore applies to
 the complete semantic observation rather than a classifier awaiting external
@@ -121,7 +123,7 @@ semantics.
 
 ## Deferred
 
-- Monitor scheduler and lifecycle control;
-- Reaction event subscription and dispatch;
+- timer scheduling and lifecycle control for declared Monitors;
+- event subscription and dispatch for declared Reactions;
 - registration enable/disable overrides owned by a Game session;
 - restart recovery for running streaming invocations.

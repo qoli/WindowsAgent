@@ -19,20 +19,16 @@ Implementation and tests remain the source of truth when a document drifts.
 | [Assist GUI and executable release distribution](assist-gui-release-distribution.md) | Partially landed | Publish one strict multi-EXE release catalog and provide native LAN/Tailscale access status with an optional ephemeral Tailscale transport. |
 | [Event stream runtime](event-stream-runtime.md) | Partially landed | Persist strict ordered events and expose authenticated local append/replay for independent modules. |
 | [Event Web runtime](event-web-runtime.md) | Landed | Project the durable event timeline and exact Action OSD state through a read-only, unauthenticated, explicitly bound, windowless Web executable. |
-| [Delegated Pi agent runtime](delegated-pi-agent-runtime.md) | Retired | Removed integration; WindowsAgent input and Streaming Actions remain owned by the host runtime. |
 | [Visual log runtime](visual-log-runtime.md) | Partially landed | Run an optional single-frame Gemma description loop as an untrusted timeline index without controlling evidence recording. |
 | [Evidence recorder runtime](evidence-recorder-runtime.md) | Partially landed | Run independent, authenticated, finite borderless 1 FPS 1080p recordings with a 20-minute default and one-hour hard limit, publish recording presence, export UTC ranges, and build exact-timestamp contact sheets from committed MP4 evidence. |
-| [Action registration model](action-registration-model.md) | Partially landed | Declare executable Actions and separately register selected Actions as timer-driven Monitors or event-driven Reactions. |
+| [Action registration model](action-registration-model.md) | Partially landed | Declare executable Actions and expose Rule v6 Monitor and event-driven Reaction declarations through a read-only catalog. |
 | [Streaming Action runtime](streaming-action-runtime.md) | Landed | Invoke one Action through return or durable stream completion; the shipped Elite departure workflow demonstrates supervised linear orchestration. |
 | [Ephemeral Action Sequence](ephemeral-action-sequence.md) | Landed | Preflight and immediately execute an immutable Rule-allowlisted sequence of at most twenty existing Actions without persisting a workflow definition. |
 | [Action OSD](action-osd.md) | Landed | Project recent capture activity, Evidence recording presence, and the current Streaming Action or active Ephemeral Action Sequence child into a non-activating Windows overlay. |
 | [Windows Watchdog](windows-watchdog.md) | Landed | Observe exact installed processes and loopback health, gate bounded recovery on dependencies, and protect observed startup budgets. |
-| [Game module registry v2](game-module-registry-v2.md) | Retired | Historical classified-module model, replaced by Action declarations and explicit registrations. |
 | [ScreenParser Action](screenparser-action.md) | Partially landed | Run the pinned ScreenParser v2 detector Action once for an explicitly supplied, hash-pinned RGB24 frame. |
 | [PP-OCR DirectML runtime](ppocr-directml-runtime.md) | Landed | Keep a Rule-declared DirectML worker resident while its game is active and expose one finite raw-text Action for a fixed-aspect native-density ROI. |
-| [ScreenParser loop module](screenparser-loop-module.md) | Retired | Historical autonomous capture/inference/event-loop design, replaced by the on-demand Action. |
-| [Screen scene reducer](screen-scene-reducer.md) | Retired | Historical reducer for the retired raw ScreenParser event stream. |
-| [Reaction Action](reaction-action.md) | Partially landed | Require active Visual Log at registration, call a coordinate-based detector on the shared 1 FPS cadence, and start one Streaming Action on a match. |
+| [Reaction Action](reaction-action.md) | Partially landed | Accept a caller-registered, time-limited visual watch with active Visual Log and a shared 1 FPS Evidence recording. Start at most one Streaming Action on the first match. |
 | [Windows action runtime](windows-action-runtime.md) | Partially landed | Execute foreground-bound key and pointer input through Rule adapters, direct operator requests, or ephemeral Starlark composition. |
 
 Status meanings:

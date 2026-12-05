@@ -2,10 +2,11 @@
 
 ## Status
 
-**Partially landed.** The Go host gives callers a finite watch that invokes a
-detector with rectangle coordinates on the shared 1 FPS Evidence cadence.
-Registration requires an active Visual Log session. The first eligible
-match starts an existing Streaming Action at most once per registration.
+**Partially landed.** The Capture Agent accepts caller-registered, time-limited
+visual watches. Each registration requires active Visual Log and an Evidence
+recording that publishes to the shared 1 FPS frame tap. The watch invokes one
+detector with rectangle coordinates per eligible slot and starts an existing
+Streaming Action at most once, on the first match.
 
 ## Registration
 
@@ -33,8 +34,9 @@ An accepted registration returns HTTP `202` with an invocation ID,
 `expiresAt`, and watch and stop targets. The `Location` header points to the
 existing invocation status resource. Registration uses the Capture Agent's
 network reachability boundary and resolves both IDs from the public Action
-catalog of the foreground Rule. The [Action Registration Model](action-registration-model.md) covers Rule v6
-eligibility and catalog declarations.
+catalog of the foreground Rule. The
+[Action Registration Model](action-registration-model.md) covers eligibility
+and declarations in `rule.json` for the read-only registration catalog.
 
 ## Detector function
 
