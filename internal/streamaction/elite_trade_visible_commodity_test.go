@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 type tradeVisibleCommodityCaller struct {
 	ocr                 []json.RawMessage
 	quantityOCR         []json.RawMessage
 	cargo               []json.RawMessage
+	onCargoRead         func()
 	controls            []string
 	clicks              []map[string]any
 	exits               int
@@ -52,6 +54,9 @@ func (c *tradeVisibleCommodityCaller) Call(_ context.Context, id string, inputs 
 		}
 		value := c.cargo[0]
 		c.cargo = c.cargo[1:]
+		if c.onCargoRead != nil {
+			c.onCargoRead()
+		}
 		return value, nil
 	case "elite-dangerous/ui-control":
 		control, ok := inputs["control"].(string)
@@ -270,35 +275,62 @@ func TestEliteTradeVisibleCommodityFailsBeforeInputOnAmbiguousExactRows(t *testi
 }
 
 func TestEliteTradeVisibleCommoditySellsVerifiedFullCargoWithoutQuantityInput(t *testing.T) {
-	caller := &tradeVisibleCommodityCaller{
-		ocr: []json.RawMessage{
-			commodityMarketOCR("SELL TO MARKET", "SILVER"), commodityOCR(), commodityOCR(),
-			commodityMarketOCR("SELL TO MARKET", "SILVER"), commodityOCR(), commodityOCR(),
-			commodityDialogOCR("SELL", "SILVER"), commodityDialogOCR("SELL", "SILVER"),
-			commodityDialogOCR("SELL", "SILVER"), commodityDialogOCR("SELL", "SILVER"),
-			commodityOCR(), commodityOCR(),
-		},
-		quantityOCR: []json.RawMessage{quantityOCR("2/2"), quantityOCR("2/2"), quantityOCR("2/2"), quantityOCR("2/2")},
-		cargo: []json.RawMessage{
-			cargoFixture("2026-08-12T09:41:00Z", "Silver", 2),
-			cargoFixture("2026-08-12T09:42:00Z", "Silver", 0),
-		},
-	}
-	output, err := (Runner{Sleep: immediateSleep}).Run(
-		context.Background(), loadEliteTradeVisibleCommodityPackage(t), map[string]any{
-			"operation": "SELL", "commodityName": "Silver", "quantity": 2.0, "stationName": "Creon's Standing",
-		}, caller, &fixtureReporter{},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(caller.clicks) != 2 || len(caller.controls) != 0 {
-		t.Fatalf("clicks=%v quantity inputs=%v", caller.clicks, caller.controls)
-	}
-	if !contains(string(output), `"beforeCount":2`) || !contains(string(output), `"afterCount":0`) ||
-		!contains(string(output), `"selectionEvidence":"EXACT_CURRENT_FRAME_OCR"`) ||
-		!contains(string(output), `"singleCargoConfirmed":true`) || !contains(string(output), `"dialogConfirmed":true`) {
-		t.Fatalf("output=%s", output)
+	for _, test := range []struct {
+		name        string
+		stalePolls  int
+		unconfirmed bool
+	}{
+		{name: "immediate settlement"},
+		{name: "settlement after former twentieth poll", stalePolls: 20},
+		{name: "settlement deadline expires", stalePolls: 40, unconfirmed: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			now := time.Unix(0, 0)
+			dialog := commodityDialogOCR("SELL", "SILVER")
+			baseline := cargoFixture("2026-08-12T09:41:00Z", "Silver", 2)
+			caller := &tradeVisibleCommodityCaller{
+				ocr: []json.RawMessage{
+					commodityMarketOCR("SELL TO MARKET", "SILVER"), commodityOCR(), commodityOCR(),
+					commodityMarketOCR("SELL TO MARKET", "SILVER"), commodityOCR(), commodityOCR(),
+					dialog, dialog, dialog, dialog, commodityOCR(), commodityOCR(),
+				},
+				quantityOCR: []json.RawMessage{quantityOCR("2/2"), quantityOCR("2/2"), quantityOCR("2/2"), quantityOCR("2/2")},
+				cargo:       []json.RawMessage{baseline},
+				onCargoRead: func() { now = now.Add(175 * time.Millisecond) },
+			}
+			for i := 0; i < test.stalePolls; i++ {
+				caller.cargo = append(caller.cargo, baseline)
+			}
+			if !test.unconfirmed {
+				caller.cargo = append(caller.cargo, cargoFixture("2026-08-12T09:42:00Z", "Silver", 0))
+			}
+			runner := Runner{
+				Sleep: func(_ context.Context, delay time.Duration) error { now = now.Add(delay); return nil },
+				Now:   func() time.Time { return now },
+			}
+			output, err := runner.Run(
+				context.Background(), loadEliteTradeVisibleCommodityPackage(t), map[string]any{
+					"operation": "SELL", "commodityName": "Silver", "quantity": 2.0, "stationName": "Creon's Standing",
+				}, caller, &fixtureReporter{},
+			)
+			if len(caller.clicks) != 2 || len(caller.controls) != 0 || caller.exits != 1 {
+				t.Fatalf("clicks=%v quantity inputs=%v exits=%d", caller.clicks, caller.controls, caller.exits)
+			}
+			if test.unconfirmed {
+				if err == nil || !contains(err.Error(), "The exact new Cargo count remains unconfirmed") || !caller.exitDialogMayBeOpen[0] {
+					t.Fatalf("error=%v cleanup=%v", err, caller.exitDialogMayBeOpen)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !contains(string(output), `"beforeCount":2`) || !contains(string(output), `"afterCount":0`) ||
+				!contains(string(output), `"selectionEvidence":"EXACT_CURRENT_FRAME_OCR"`) ||
+				!contains(string(output), `"singleCargoConfirmed":true`) || !contains(string(output), `"dialogConfirmed":true`) {
+				t.Fatalf("output=%s", output)
+			}
+		})
 	}
 }
 

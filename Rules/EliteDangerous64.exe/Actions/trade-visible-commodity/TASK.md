@@ -33,7 +33,13 @@ matching BUY or SELL button, then one click on that button. Progress events
 record each hold and the first, every twenty-fifth, and final unit step.
 
 Both operations require a newer Cargo.json snapshot with the exact expected
-delta. The initial event snapshot can have UNKNOWN freshness when the inventory
-has stayed unchanged. On success the Action leaves the market and Services and
-confirms the market header is absent. A failed operation uses
+delta. An unchanged snapshot remains pending for up to 20 seconds after
+submission. In a live 752-unit BUY, the file was replaced 13.7 seconds after
+the click, just after the last poll of the former fixed-count loop.
+The initial event snapshot can have UNKNOWN freshness when the inventory has
+stayed unchanged. Verification events report elapsed time and the file
+modification timestamp so a pending update can be identified independently.
+An unresolved submission reports that the click was sent once and the exact
+Cargo delta remains unconfirmed. On success the Action leaves the market and
+Services and confirms the market header is absent. A failed operation uses
 `exit-commodity-market` to allow one additional BACK for an open dialog.

@@ -1,13 +1,13 @@
 UI_SETTLE_MS = 750
 OCR_SETTLE_MS = 250
 CARGO_POLL_MS = 500
+CARGO_SETTLEMENT_MS = 20000
 CONTROL_SETTLE_MS = 500
 QUANTITY_STEP_MS = 60
 BUY_QUANTITY_PLUS_X = 974
 BUY_QUANTITY_PLUS_Y = 395
 BUY_QUANTITY_HOLD_MS = 2000
 BUY_QUANTITY_UNITS_PER_HOLD = 100
-CARGO_POLL_LIMIT = 20
 LIST_SEARCH_BATCH_SIZE = 10
 LIST_SEARCH_BATCH_LIMIT = 18
 LIST_SEARCH_STEP_MS = 60
@@ -297,7 +297,12 @@ def commodity_count(cargo, commodity_name):
             count += item["Count"]
     if matches > 1:
         fail("Cargo.json contains duplicate exact commodity entries")
-    return {"count": count, "timestamp": cargo["data"]["timestamp"], "freshness": cargo["freshness"]}
+    return {
+        "count": count,
+        "timestamp": cargo["data"]["timestamp"],
+        "fileModifiedAt": cargo["source"].get("fileModifiedAt"),
+        "freshness": cargo["freshness"],
+    }
 
 def single_sell_cargo(cargo, commodity_name, quantity):
     if cargo["state"] != "AVAILABLE" or cargo["data"] == None:
@@ -326,6 +331,7 @@ def single_sell_cargo(cargo, commodity_name, quantity):
     return {
         "count": item["count"],
         "timestamp": cargo["data"]["timestamp"],
+        "fileModifiedAt": cargo["source"].get("fileModifiedAt"),
         "freshness": cargo["freshness"],
         "inventoryEntryCount": 1,
     }
@@ -411,18 +417,22 @@ def main(ctx):
     action.call(id="elite-dangerous/pointer-click", inputs={"x": button["x"], "y": button["y"], "holdMs": 40})
 
     expected_after = before["count"] + quantity if operation == "BUY" else before["count"] - quantity
-    after = None
-    for _ in range(CARGO_POLL_LIMIT):
-        task.sleep(milliseconds=CARGO_POLL_MS)
+    settlement_started_ms = task.elapsed_milliseconds()
+    while True:
+        remaining_ms = CARGO_SETTLEMENT_MS - (task.elapsed_milliseconds() - settlement_started_ms)
+        if remaining_ms <= 0:
+            fail("Trade submitted once. The exact new Cargo count remains unconfirmed after the settlement deadline.")
+        task.sleep(milliseconds=min(CARGO_POLL_MS, remaining_ms))
         attempt = action.call(id="elite-dangerous/filesystem/cargo", inputs={})
         current = commodity_count(attempt, commodity_name)
         observation_count += 1
-        emit_update("VERIFYING_CARGO", operation, commodity_name, quantity, observation={"before": before, "current": current, "expectedCount": expected_after}, reason="NEW_CARGO_SNAPSHOT_REQUIRED")
+        emit_update("VERIFYING_CARGO", operation, commodity_name, quantity, observation={
+            "before": before, "current": current, "expectedCount": expected_after,
+            "elapsedMs": task.elapsed_milliseconds() - settlement_started_ms,
+        }, reason="NEW_CARGO_SNAPSHOT_REQUIRED")
         if current["timestamp"] != before["timestamp"] and current["count"] == expected_after:
             after = current
             break
-    if after == None:
-        fail("trade submission was not followed by the exact new Cargo count")
 
     emit_update("RESTORING_COCKPIT", operation, commodity_name, quantity, command="EXIT_COMMODITY_MARKET", observation=after, reason="LEAVE_MARKET_AND_STARPORT_SERVICES")
     action.call(id="elite-dangerous/exit-commodity-market", inputs={"dialogMayBeOpen": False})
