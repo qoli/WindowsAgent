@@ -12,9 +12,12 @@ context after a reconnect while preserving the exact route. Opening Galaxy Map
 may rewrite only the NavRoute source timestamp. `routeId` retains the frozen
 pre-refresh identity only when all route contents match exactly;
 `currentRouteId` records the newly read snapshot identity. A different route
-remains terminal. Other results report identical route IDs. Otherwise it
-requires Galaxy Map to be absent, opens it, confirms the map title, focuses the
-fixed search field, clears up to the maximum permitted name length with bounded
+remains terminal. Other results report identical route IDs. When the Galaxy Map
+is closed, the Action opens or uses the current left panel, reaches the
+Navigation tab, and selects Galaxy Map after observing its actual focus. Each
+direction uses the latest uniquely identified focus. After two confirmations
+of the map title, it focuses the fixed search field, clears up to the maximum
+permitted name length with bounded
 Backspace inputs, enters every character of the complete System name, and
 requires an exact normalized suggestion row below the search field. It clicks
 only that exact OCR box, requires the selected System information panel to
@@ -29,10 +32,11 @@ and white mode glyphs; it is not fuzzy matching and never authorizes a System
 name. Suggestions and selected-System confirmation remain exact normalized
 name matches from their owning ROIs.
 
-If the map was already open, the Action takes ownership of its close
-compensation before touching the field. On success it closes Galaxy Map and requires two current observations with no
-Galaxy Map title. When it opened the map it registers the same close operation
-as failure compensation. Partial names, fuzzy suggestions, unsupported text
+After two observations verify the map is open, the Action takes ownership
+of closing it on a failure while working in the map. On success it consumes
+that compensation and invokes the same `close-galaxy-map` Action. The close
+Action clicks the visible map's fixed exit icon, closes a returned Navigation
+panel, and requires two distinct forward cockpit captures. Partial names, fuzzy suggestions, unsupported text
 characters, ambiguous exact suggestion boxes, a different selected System,
 an unexpectedly changed or mismatched route, an excessive hop count, and an un-restored
 forward view fail explicitly. It never substitutes another suggestion, route,

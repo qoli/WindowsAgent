@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "state", "capturedAt", "samples"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "state": {"enum": ["LIST", "SET_FILTERS", "CLEAR_FILTERS", "GALAXY_MAP", "SYSTEM_MAP", "UNKNOWN"]},
+    "capturedAt": {"type": "string", "minLength": 1},
+    "samples": {
+      "type": "object",
+      "required": ["NAVIGATION"],
+      "additionalProperties": false,
+      "properties": {
+        "NAVIGATION": {"type": "integer", "minimum": 0, "maximum": 16},
+        "SET_FILTERS": {"type": "integer", "minimum": 0, "maximum": 16},
+        "CLEAR_FILTERS": {"type": "integer", "minimum": 0, "maximum": 16},
+        "GALAXY_MAP": {"type": "integer", "minimum": 0, "maximum": 16},
+        "SYSTEM_MAP": {"type": "integer", "minimum": 0, "maximum": 16},
+        "LIST_ROWS": {"type": "integer", "minimum": 0, "maximum": 410}
+      }
+    }
+  }
+}

@@ -6,6 +6,7 @@ MIN_DETECTION_CONFIDENCE = 0.45
 MIN_RECOGNITION_CONFIDENCE = 0.60
 SUGGESTION_MIN_Y = 150.0
 SUGGESTION_MAX_Y = 235.0
+NAVIGATION_DIRECTIONS = {"LIST": "LEFT", "SET_FILTERS": "DOWN", "CLEAR_FILTERS": "DOWN", "SYSTEM_MAP": "UP"}
 
 def emit_update(phase, target_system, command=None, observation=None, reason=None):
     stream.emit(
@@ -83,21 +84,18 @@ def inspect_selected_system(raw, target_system):
             exact.append({"text": region["text"], "recognitionConfidence": region["recognitionConfidence"], "bounds": bounds(region)})
     return {"confirmed": len(exact) == 1, "exactMatchCount": len(exact), "match": exact[0] if len(exact) == 1 else None}
 
-def observe_map_stable(target_system, expected_present, phase):
-    previous = False
-    last = None
-    count = 0
-    for _ in range(4):
+def observe_open_map(target_system):
+    confirmations = 0
+    for index in range(6):
         raw = action.call(id="elite-dangerous/galaxy-map-search-text-regions", inputs={})
-        last = inspect_search(raw, target_system)
-        count += 1
-        emit_update(phase, target_system, observation=last, reason="GALAXY_MAP_TITLE")
-        present = last["mapPresent"]
-        if present == expected_present and previous:
-            return {"observation": last, "count": count}
-        previous = present == expected_present
+        observation = inspect_search(raw, target_system)
+        emit_update("OPENING_MAP", target_system, observation=observation, reason="GALAXY_MAP_TITLE")
+        if observation["mapPresent"]:
+            confirmations += 1
+            if confirmations == 2:
+                return index + 1
         task.sleep(milliseconds=OCR_SETTLE_MS)
-    fail("Galaxy Map presence did not reach two stable observations")
+    fail("Galaxy Map presence did not reach two confirmed observations")
 
 def observe_initial_map_state(target_system):
     previous = None
@@ -114,6 +112,74 @@ def observe_initial_map_state(target_system):
         previous = state
         task.sleep(milliseconds=OCR_SETTLE_MS)
     fail("initial Galaxy Map presence did not reach two stable observations")
+
+def wait_for_panel(previous_tab=None):
+    for _ in range(4):
+        panel = action.call(id="elite-dangerous/left-panel-tab-state", inputs={})
+        tab = panel["activeTab"]["state"]
+        if tab != "UNKNOWN" and tab != previous_tab:
+            return tab
+        task.sleep(milliseconds=OCR_SETTLE_MS)
+    fail("left panel did not confirm a current tab transition")
+
+def wait_for_navigation_focus(previous_focus=None):
+    for _ in range(4):
+        focus = action.call(id="elite-dangerous/navigation-galaxy-map-focus", inputs={})
+        state = focus["state"]
+        if state != "UNKNOWN" and state != previous_focus:
+            return focus
+        task.sleep(milliseconds=OCR_SETTLE_MS)
+    fail("Navigation panel did not confirm a current focus transition")
+
+def open_map_via_navigation(target_system):
+    tab = wait_for_panel()
+    if tab == "ABSENT":
+        cockpit = action.call(id="elite-dangerous/cockpit-hud-presence", inputs={})
+        if cockpit["cockpitHud"]["state"] != "PRESENT":
+            fail("Galaxy Map requires a confirmed forward cockpit or visible left panel")
+        emit_update("OPENING_MAP", target_system, command="FOCUS_LEFT_PANEL", reason="CURRENT_FORWARD_COCKPIT")
+        action.call(id="elite-dangerous/ui-control", inputs={"control": "FOCUS_LEFT_PANEL"})
+        task.sleep(milliseconds=UI_SETTLE_MS)
+        tab = wait_for_panel(previous_tab="ABSENT")
+        action.on_failure(id="elite-dangerous/close-left-panel", inputs={}, timeout_milliseconds=10000)
+
+    # The left panel contains four tabs, so its cycle has at most three steps.
+    for _ in range(3):
+        if tab == "NAVIGATION" or tab == "ABSENT":
+            break
+        emit_update("OPENING_MAP", target_system, command="NEXT_PANEL", observation={"activeTab": tab}, reason="NAVIGATION_TAB_REQUIRED")
+        action.call(id="elite-dangerous/ui-control", inputs={"control": "NEXT_PANEL"})
+        task.sleep(milliseconds=UI_SETTLE_MS)
+        tab = wait_for_panel(previous_tab=tab)
+    if tab != "NAVIGATION":
+        fail("left panel did not reach the NAVIGATION tab")
+
+    focus = wait_for_navigation_focus()
+    # List, filter, clear, then Galaxy Map. A skipped row can land on System Map.
+    for _ in range(4):
+        state = focus["state"]
+        if state == "GALAXY_MAP":
+            break
+        command = NAVIGATION_DIRECTIONS[state]
+        emit_update("OPENING_MAP", target_system, command=command, observation=focus, reason="CURRENT_NAVIGATION_FOCUS")
+        action.call(id="elite-dangerous/ui-control", inputs={"control": command})
+        task.sleep(milliseconds=UI_SETTLE_MS)
+        focus = wait_for_navigation_focus(previous_focus=state)
+    if focus["state"] != "GALAXY_MAP":
+        fail("Navigation focus did not reach the Galaxy Map control")
+    emit_update("OPENING_MAP", target_system, command="SELECT", observation=focus, reason="GALAXY_MAP_CONTROL_FOCUSED")
+    action.call(id="elite-dangerous/ui-control", inputs={"control": "SELECT"})
+    task.sleep(milliseconds=UI_SETTLE_MS)
+
+def take_map_ownership(target_system, initial):
+    count = 0
+    opened_here = not initial["present"]
+    if opened_here:
+        open_map_via_navigation(target_system)
+        count = observe_open_map(target_system)
+        action.clear_on_failure()
+    action.on_failure(id="elite-dangerous/close-galaxy-map", inputs={}, timeout_milliseconds=15000)
+    return {"openedHere": opened_here, "observationCount": count}
 
 def observe_exact_suggestion(target_system):
     previous = None
@@ -211,49 +277,25 @@ def main(ctx):
         return completed(target_system, "EXISTING", existing["plan"], False, False, False, 1)
 
     if existing["ok"]:
-        observation_count = 0
         initial = observe_initial_map_state(target_system)
-        observation_count += initial["count"]
-        if initial["present"]:
-            action.on_failure(id="elite-dangerous/ui-control", inputs={"control": "OPEN_GALAXY_MAP"})
-            opened_map = False
-        else:
-            emit_update("OPENING_MAP", target_system, command="OPEN_GALAXY_MAP", observation=initial["observation"], reason="REFRESH_EXISTING_ROUTE_CONTEXT")
-            action.call(id="elite-dangerous/ui-control", inputs={"control": "OPEN_GALAXY_MAP"})
-            action.on_failure(id="elite-dangerous/ui-control", inputs={"control": "OPEN_GALAXY_MAP"})
-            opened_map = True
-            task.sleep(milliseconds=UI_SETTLE_MS)
-            opened = observe_map_stable(target_system, True, "OPENING_MAP")
-            observation_count += opened["count"]
+        map_ownership = take_map_ownership(target_system, initial)
+        observation_count = initial["count"] + map_ownership["observationCount"]
 
         refreshed = route_attempt(target_system, max_jumps)
         observation_count += 1
         if not refreshed["ok"] or not same_route_contents(refreshed["plan"], existing["plan"]):
             fail("existing NavRoute contents changed while refreshing Galaxy Map context")
-        emit_update("RESTORING_VIEW", target_system, command="OPEN_GALAXY_MAP", observation=refreshed["plan"], reason="EXISTING_ROUTE_CONTEXT_REFRESHED")
-        action.call(id="elite-dangerous/ui-control", inputs={"control": "OPEN_GALAXY_MAP"})
-        task.sleep(milliseconds=UI_SETTLE_MS)
-        closed = observe_map_stable(target_system, False, "RESTORING_VIEW")
-        observation_count += closed["count"]
+        emit_update("RESTORING_VIEW", target_system, command="CLOSE_GALAXY_MAP", observation=refreshed["plan"], reason="EXISTING_ROUTE_CONTEXT_REFRESHED")
         action.clear_on_failure()
+        closed = action.call(id="elite-dangerous/close-galaxy-map", inputs={})
+        observation_count += closed["observationCount"]
         stream.activity(message="Existing Galaxy Map route context refreshed: " + target_system, level="info")
         emit_update("COMPLETED", target_system, observation=refreshed["plan"], reason="REFRESHED_EXACT_ROUTE+FORWARD_VIEW_RESTORED")
-        return completed(target_system, "REFRESHED", refreshed["plan"], False, False, opened_map, observation_count, frozen_route_id=existing["plan"]["routeId"])
+        return completed(target_system, "REFRESHED", refreshed["plan"], False, False, map_ownership["openedHere"], observation_count, frozen_route_id=existing["plan"]["routeId"])
 
-    observation_count = 0
     initial = observe_initial_map_state(target_system)
-    observation_count += initial["count"]
-    opened_map = False
-    if initial["present"]:
-        action.on_failure(id="elite-dangerous/ui-control", inputs={"control": "OPEN_GALAXY_MAP"})
-    else:
-        emit_update("OPENING_MAP", target_system, command="OPEN_GALAXY_MAP", observation=initial["observation"], reason="MAP_ABSENT_CONFIRMED")
-        action.call(id="elite-dangerous/ui-control", inputs={"control": "OPEN_GALAXY_MAP"})
-        action.on_failure(id="elite-dangerous/ui-control", inputs={"control": "OPEN_GALAXY_MAP"})
-        opened_map = True
-        task.sleep(milliseconds=UI_SETTLE_MS)
-        opened = observe_map_stable(target_system, True, "OPENING_MAP")
-        observation_count += opened["count"]
+    map_ownership = take_map_ownership(target_system, initial)
+    observation_count = initial["count"] + map_ownership["observationCount"]
 
     emit_update("FOCUSING_SEARCH", target_system, command="POINTER_CLICK", observation={"x": 900, "y": 135}, reason="FIXED_REFERENCE_SEARCH_FIELD")
     action.call(id="elite-dangerous/pointer-click", inputs={"x": 900, "y": 135, "holdMs": 40})
@@ -291,12 +333,10 @@ def main(ctx):
     if plan == None:
         fail("held PLOT ROUTE was not followed by an exact matching NavRoute")
 
-    emit_update("RESTORING_VIEW", target_system, command="OPEN_GALAXY_MAP", observation=plan, reason="ROUTE_VERIFIED")
-    action.call(id="elite-dangerous/ui-control", inputs={"control": "OPEN_GALAXY_MAP"})
-    task.sleep(milliseconds=UI_SETTLE_MS)
-    closed = observe_map_stable(target_system, False, "RESTORING_VIEW")
-    observation_count += closed["count"]
+    emit_update("RESTORING_VIEW", target_system, command="CLOSE_GALAXY_MAP", observation=plan, reason="ROUTE_VERIFIED")
     action.clear_on_failure()
+    closed = action.call(id="elite-dangerous/close-galaxy-map", inputs={})
+    observation_count += closed["observationCount"]
     stream.activity(message="Exact Galaxy Map route plotted: " + target_system, level="info")
     emit_update("COMPLETED", target_system, observation=plan, reason="PLOTTED_EXACT_ROUTE+FORWARD_VIEW_RESTORED")
-    return completed(target_system, "PLOTTED", plan, True, True, opened_map, observation_count)
+    return completed(target_system, "PLOTTED", plan, True, True, map_ownership["openedHere"], observation_count)

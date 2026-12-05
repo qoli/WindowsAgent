@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 6,
+  "version": 9,
   "title": "Elite Dangerous plot exact Galaxy Map route",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",
