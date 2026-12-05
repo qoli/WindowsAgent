@@ -494,7 +494,7 @@ func TestOCRActionCascadeFailureIsTerminal(t *testing.T) {
 	}
 }
 
-func TestDigitOCRActionCapturesFixedSpeedROIWithoutDetector(t *testing.T) {
+func TestSpeedOCRLocalizesBeforeRecognitionInOneCapture(t *testing.T) {
 	rulesRoot, err := filepath.Abs(filepath.Join("..", "..", "Rules"))
 	if err != nil {
 		t.Fatal(err)
@@ -505,28 +505,63 @@ func TestDigitOCRActionCapturesFixedSpeedROIWithoutDetector(t *testing.T) {
 	}
 	observedAt := time.Date(2026, 8, 8, 2, 3, 4, 0, time.UTC)
 	foregroundInfo := foreground.Info{ObservedAt: observedAt, ProcessID: 42, ExecutableName: "EliteDangerous64.exe"}
-	recognizer := &fakeOCRRecognizer{}
-	executor, err := New(
-		ruleStore, fakeObservationExecutor{},
-		fakeRegionCapturer{result: capture.RegionResult{
-			Pixels: make([]uint32, 65*50), ImageWidth: 65, ImageHeight: 50,
-			FrameWidth: 3840, FrameHeight: 2160,
-			PhysicalRegion: capture.PixelRegion{Left: 2200, Top: 1630, Width: 130, Height: 100},
-			Foreground:     foregroundInfo,
-		}},
-		recognizer, fakeInputExecutor{}, fakePointerExecutor{}, func() (foreground.Info, error) { return foregroundInfo, nil },
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := executor.Run(context.Background(), scriptlaunch.Invocation{
-		Capability: "elite-dangerous/ship-speed-text", Inputs: map[string]any{},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if recognizer.request.Width != 65 || recognizer.request.Height != 50 ||
-		recognizer.request.CharacterConstraint != ocrworker.CharacterConstraintDigits {
-		t.Fatalf("OCR request = %#v", recognizer.request)
+	for _, test := range []struct {
+		name         string
+		left, height int
+		wantY        int
+		wantReason   string
+	}{
+		{"raised digit", 19, 14, 801, "ELEVATED_DIGIT_COMPONENT"},
+		{"cockpit line", 4, 2, 809, "CALIBRATED_NUMBER_POSITION"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			pixels := make([]uint32, 59*53)
+			for y := 9; y < 9+test.height; y++ {
+				for x := test.left; x < test.left+9; x++ {
+					pixels[y*59+x] = 0xEDA020
+				}
+			}
+			capturer := &countingRegionCapturer{result: capture.RegionResult{
+				Pixels: pixels, ImageWidth: 59, ImageHeight: 53, FrameWidth: 3840, FrameHeight: 2160,
+				PhysicalRegion: capture.PixelRegion{Left: 2200, Top: 1590, Width: 118, Height: 106},
+				Foreground:     foregroundInfo,
+			}}
+			recognizer := &sequenceOCRRecognizer{texts: []string{"50"}}
+			executor, err := New(ruleStore, fakeObservationExecutor{}, capturer, recognizer, fakeInputExecutor{}, fakePointerExecutor{}, func() (foreground.Info, error) { return foregroundInfo, nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := executor.RunAction(context.Background(), scriptlaunch.Invocation{
+				Capability: "elite-dangerous/ship-speed-text", Inputs: map[string]any{},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(capturer.requests) != 1 || capturer.requests[0].Region != (capture.ReferenceRegion{X: 1100, Y: 795, Width: 59, Height: 53}) {
+				t.Fatalf("capture requests = %+v", capturer.requests)
+			}
+			if len(recognizer.requests) != 1 {
+				t.Fatalf("OCR request count = %d", len(recognizer.requests))
+			}
+			request := recognizer.requests[0]
+			if request.Width != 59 || request.Height != 39 || !request.CapturedAt.Equal(observedAt) ||
+				request.CharacterConstraint != ocrworker.CharacterConstraintDigits {
+				t.Fatalf("OCR raster %dx%d time=%s constraint=%s", request.Width, request.Height, request.CapturedAt, request.CharacterConstraint)
+			}
+			var output struct {
+				Evidence struct {
+					ReferenceRegion capture.ReferenceRegion
+					PhysicalRegion  capture.PixelRegion
+					CropSelection   struct{ Reason string }
+				}
+			}
+			if err := json.Unmarshal(result.Output, &output); err != nil {
+				t.Fatal(err)
+			}
+			if output.Evidence.ReferenceRegion.Y != test.wantY || output.Evidence.PhysicalRegion.Top != 2*test.wantY || output.Evidence.CropSelection.Reason != test.wantReason {
+				t.Fatalf("OCR crop evidence = %+v", output.Evidence)
+			}
+		})
 	}
 }
 

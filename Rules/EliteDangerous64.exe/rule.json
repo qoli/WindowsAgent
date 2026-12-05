@@ -261,6 +261,13 @@
       "execution": {"completion": "return"},
       "registrableAs": []
     },
+    "elite-dangerous/ship-speed-crop": {
+      "path": "Actions/ship-speed-crop",
+      "runtime": "windows-pure-decision-v1",
+      "exposure": "internal",
+      "execution": {"completion": "return"},
+      "registrableAs": []
+    },
     "elite-dangerous/ship-speed-text-regions": {
       "path": "Actions/ship-speed-text-regions",
       "runtime": "ppocr-text-regions-v1",

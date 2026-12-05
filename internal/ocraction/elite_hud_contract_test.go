@@ -19,12 +19,13 @@ func TestEliteHUDPackagesKeepReviewedDigitGeometryAndFiltering(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
-		id     string
-		region capture.ReferenceRegion
-		filter PixelFilter
+		id           string
+		region       capture.ReferenceRegion
+		filter       PixelFilter
+		cropDecision string
 	}{
-		{"elite-dangerous/ship-speed-text", capture.ReferenceRegion{X: 1100, Y: 809, Width: 59, Height: 39}, PixelFilter{Mode: "rgb-threshold", MinRed: 190, MinGreen: 50, MaxBlue: 150, MinRedMinusBlue: 65, MinGreenMinusBlue: 20}},
-		{"elite-dangerous/ship-heat-text", capture.ReferenceRegion{X: 805, Y: 800, Width: 57, Height: 30}, PixelFilter{Mode: "rgb-threshold", MinRed: 120, MinGreen: 30, MaxBlue: 200, MinRedMinusBlue: 25, MinGreenMinusBlue: 10}},
+		{"elite-dangerous/ship-speed-text", capture.ReferenceRegion{X: 1100, Y: 795, Width: 59, Height: 53}, PixelFilter{Mode: "rgb-threshold", MinRed: 190, MinGreen: 50, MaxBlue: 150, MinRedMinusBlue: 65, MinGreenMinusBlue: 20}, "elite-dangerous/ship-speed-crop"},
+		{"elite-dangerous/ship-heat-text", capture.ReferenceRegion{X: 805, Y: 800, Width: 57, Height: 30}, PixelFilter{Mode: "rgb-threshold", MinRed: 120, MinGreen: 30, MaxBlue: 200, MinRedMinusBlue: 25, MinGreenMinusBlue: 10}, ""},
 	} {
 		t.Run(test.id, func(t *testing.T) {
 			action, err := store.ResolveAction(test.id)
@@ -35,7 +36,7 @@ func TestEliteHUDPackagesKeepReviewedDigitGeometryAndFiltering(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if config.ReferenceRegion != test.region || config.Sampling != capture.SamplingReference || config.MaxPixels != uint64(test.region.Width)*uint64(test.region.Height) || config.CharacterConstraint != "digits" || !reflect.DeepEqual(config.PixelFilter, &test.filter) || config.Cascade != nil {
+			if config.ReferenceRegion != test.region || config.Sampling != capture.SamplingReference || config.MaxPixels != uint64(test.region.Width)*uint64(test.region.Height) || config.CharacterConstraint != "digits" || !reflect.DeepEqual(config.PixelFilter, &test.filter) || config.Cascade != nil || config.CropDecisionActionID != test.cropDecision {
 				t.Fatalf("HUD configuration changed from reviewed single-route geometry: %+v", config)
 			}
 			// Orange cores survive; white/cyan overlays and dim bloom do not.

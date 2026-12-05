@@ -1,7 +1,7 @@
 # Elite Dangerous visual ship speed
 
-This finite composite Action captures only the fixed speed-number area, runs
-the resident PP-OCR recognizer with a digit-only CTC constraint, observes the
+This finite composite Action localizes the number within a bounded speed HUD
+area, runs the resident PP-OCR recognizer with a digit-only CTC constraint, observes the
 slashed-zero pixel topology, and applies the conservative ensemble classifier.
 It returns `STOPPED` only when the zero topology is confirmed, `LOW_SPEED` for
 the deliberately imprecise `1-9`
@@ -16,4 +16,4 @@ opt-in; invoking or declaring the Action does not start a loop. A Monitor emits
 the complete Action result, including `UNKNOWN`, so workflow code can compare
 observed speed with input-command evidence without treating them as the same
 state. The detector-based `ship-speed-text-regions` Action remains available as
-diagnostic evidence but is not part of this fixed-coordinate speed path.
+diagnostic evidence for the wider speed HUD.

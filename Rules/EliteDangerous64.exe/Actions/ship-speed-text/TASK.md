@@ -1,11 +1,12 @@
 # Elite Dangerous ship speed digits
 
-Capture the calibrated `x=1100,y=809,w=59,h=39` speed-number rectangle in the
-centered 1920x1080 reference coordinate space. Its upper margin preserves the
-complete number during HUD motion; a tighter crop was observed to turn `34`
-into a confident `4`. The manifest's explicit RGB threshold keeps the bright
-orange glyph cores while excluding the surrounding bloom and cockpit detail.
-It is the sole preprocessing path, not a retry or a second observation.
+Capture one `x=1100,y=795,w=59,h=53` rectangle in the centered 1920x1080
+reference coordinate space. `ship-speed-crop` inspects that frame for an
+orange digit component above the calibrated number area and moves the 59x39
+recognition window up to include its first row and three pixels of margin.
+The ordinary `y=809` window applies when the frame has no elevated component.
+This selects one crop before recognition. The manifest's RGB threshold keeps
+the bright orange glyph cores for that one OCR pass.
 
 The Rule selects `ocr/hud-english-w480`, backed by the pinned
 `ppocrv5-english-mobile-rec-onnx-official-w480` artifact on the resident

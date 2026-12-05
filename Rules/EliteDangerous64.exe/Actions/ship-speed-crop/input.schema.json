@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["image"],
+  "additionalProperties": false,
+  "properties": {
+    "image": {
+      "type": "object",
+      "required": ["width", "height", "pixels"],
+      "additionalProperties": false,
+      "properties": {
+        "width": {"const": 59},
+        "height": {"const": 53},
+        "pixels": {"type": "array", "minItems": 3127, "maxItems": 3127, "items": {"type": "integer", "minimum": 0, "maximum": 16777215}}
+      }
+    }
+  }
+}

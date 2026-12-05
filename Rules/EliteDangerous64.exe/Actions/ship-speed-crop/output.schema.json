@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["crop", "reason"],
+  "additionalProperties": false,
+  "properties": {
+    "crop": {
+      "type": "object",
+      "required": ["x", "y", "w", "h"],
+      "additionalProperties": false,
+      "properties": {
+        "x": {"const": 0},
+        "y": {"type": "integer", "minimum": 0, "maximum": 14},
+        "w": {"const": 59},
+        "h": {"const": 39}
+      }
+    },
+    "reason": {"enum": ["ELEVATED_DIGIT_COMPONENT", "CALIBRATED_NUMBER_POSITION"]}
+  }
+}
