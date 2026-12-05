@@ -31,8 +31,9 @@ the docked workflow closes it and revalidates the route before Auto Launch.
 After departure the parent compares the current origin and hop against the
 frozen plan. A timestamp-only rewrite with identical contents is accepted.
 Following a verified station queue recovery through Solo, the recovered System
-must match the frozen origin. A necessary Galaxy Map context refresh then
-uses the binding-resolved `GalaxyMapOpen` keyboard control.
+must match the frozen origin. When the caller omits the map method, a necessary
+Galaxy Map context refresh after that recovery uses the binding-resolved
+`GalaxyMapOpen` keyboard control.
 It restores and confirms the target against that revalidated route before
 starting the jump. After departure, the parent owns every time-sensitive flight step.
 `SUPERCRUISE` is an explicit start mode with its own confirmation input and
@@ -47,6 +48,12 @@ name and SystemAddress before passing a target lock to the jump child. A
 retained route file alone is not a current target lock after returning from the
 main menu. The parent does not ask the current-System Navigation list to find
 an arbitrary unplotted System.
+
+The optional `mapOpenMethod` applies to both the initial route plot and any map
+refresh needed to restore its target. Use `BOUND_CONTROL` when the active
+keyboard preset has a verified Galaxy Map binding. `NAVIGATION` uses the
+reviewed Navigation panel control. Omitting this input uses the normal plot
+and restoration defaults, including the queue recovery behavior above.
 
 It delegates the resulting exact target lock, 0% alignment, binding-resolved
 `HyperSuperCombination`, FSD charging, hyperspace transition, first-returning-

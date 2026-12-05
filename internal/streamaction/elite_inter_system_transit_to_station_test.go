@@ -40,6 +40,7 @@ type interSystemTransitCaller struct {
 	failClose            bool
 	departureError       error
 	queueRecoveryAddress int64
+	plotMapOpenMethod    string
 	mapOpenMethod        string
 	wrongOrigin          bool
 	changedHop           bool
@@ -83,6 +84,7 @@ func (c *interSystemTransitCaller) Call(_ context.Context, id string, inputs map
 		if inputs["targetSystem"] != "NLTT 8084" || inputs["maxJumps"] != int64(1) {
 			return nil, errors.New("unexpected one-hop route request")
 		}
+		c.plotMapOpenMethod, _ = inputs["mapOpenMethod"].(string)
 		if c.failPlot {
 			return nil, errors.New("exact route plotting failed")
 		}
@@ -356,6 +358,35 @@ func TestEliteInterSystemTransitResumesFrozenRouteAfterSoloQueueRecovery(t *test
 		} else if err == nil || !contains(err.Error(), "Solo departure recovery did not match") || len(caller.jumpStartModes) != 0 {
 			t.Fatalf("error=%v jumps=%v", err, caller.jumpStartModes)
 		}
+	}
+}
+
+func TestEliteInterSystemTransitUsesExplicitMapMethodForPlotAndRestoration(t *testing.T) {
+	pkg, err := Load(interSystemTransitPackageRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name             string
+		startMode        string
+		method           string
+		docked           bool
+		recoveredAddress int64
+	}{
+		{name: "bound control after reconnect", startMode: "NORMAL_SPACE", method: "BOUND_CONTROL"},
+		{name: "explicit navigation after queue recovery", startMode: "DOCKED", method: "NAVIGATION", docked: true, recoveredAddress: 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inputs := interSystemInputs()
+			inputs["startMode"] = tc.startMode
+			inputs["normalSpaceConfirmed"] = !tc.docked
+			inputs["mapOpenMethod"] = tc.method
+			caller := &interSystemTransitCaller{docked: tc.docked, queueRecoveryAddress: tc.recoveredAddress}
+			_, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, inputs, caller, &fixtureReporter{})
+			if err != nil || caller.plotMapOpenMethod != tc.method || caller.mapOpenMethod != tc.method {
+				t.Fatalf("error=%v plot method=%s restoration method=%s", err, caller.plotMapOpenMethod, caller.mapOpenMethod)
+			}
+		})
 	}
 }
 

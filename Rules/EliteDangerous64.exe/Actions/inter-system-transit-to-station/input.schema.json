@@ -7,6 +7,7 @@
     "destinationSystem": {"type": "string", "minLength": 2, "maxLength": 96, "pattern": "^\\S(?:.*\\S)?$"},
     "destinationStation": {"type": "string", "minLength": 2, "maxLength": 96, "pattern": "^\\S(?:.*\\S)?$"},
     "dockingDistanceSource": {"const": "TARGET_LOCK_HUD_OCR"},
+    "mapOpenMethod": {"enum": ["NAVIGATION", "BOUND_CONTROL"]},
     "startMode": {"enum": ["DOCKED", "NORMAL_SPACE", "SUPERCRUISE", "ARRIVED_SUPERCRUISE"]},
     "normalSpaceConfirmed": {"type": "boolean"},
     "supercruiseConfirmed": {"type": "boolean"},

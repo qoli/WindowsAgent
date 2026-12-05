@@ -128,6 +128,7 @@ def main(ctx):
     destination_system = ctx.inputs["destinationSystem"]
     destination_station = ctx.inputs["destinationStation"]
     docking_distance_source = ctx.inputs.get("dockingDistanceSource")
+    map_open_method = ctx.inputs.get("mapOpenMethod")
     start_mode = ctx.inputs["startMode"]
     if not ctx.inputs["stationCompatibilityConfirmed"]:
         fail("stationCompatibilityConfirmed must be true before inter-system transit")
@@ -163,20 +164,24 @@ def main(ctx):
         emit_update("SYSTEM_LOCKED", sample, target_name=destination_system, child_action="elite-dangerous/filesystem/journal-navigation-tail", commanded_throttle=0, reason="RESUMED_MATCHING_FSDJUMP")
     else:
         plotted_throttle = None if start_mode == "DOCKED" else 0
+        plot_inputs = {"targetSystem": destination_system, "maxJumps": 1}
+        restore_inputs = {"targetSystem": destination_system}
+        if map_open_method != None:
+            plot_inputs["mapOpenMethod"] = map_open_method
+            restore_inputs["mapOpenMethod"] = map_open_method
         stream.activity(message="Plotting exact one-hop route", level="info")
         emit_update("PLOTTING_ROUTE", sample, target_name=destination_system, child_action="elite-dangerous/plot-route-to-system", commanded_throttle=plotted_throttle)
-        route = action.call(id="elite-dangerous/plot-route-to-system", inputs={"targetSystem": destination_system, "maxJumps": 1})
+        route = action.call(id="elite-dangerous/plot-route-to-system", inputs=plot_inputs)
         if not route["completed"] or route["jumpCount"] != 1:
             fail("plot-route-to-system did not establish one exact hop")
         emit_update("ROUTE_READY", sample, target_name=destination_system, child_action="elite-dangerous/plot-route-to-system", commanded_throttle=plotted_throttle, reason=route["result"] + ":" + route["routeId"])
 
         lock_route_id = route["routeId"]
         jump_start_mode = start_mode
-        restore_inputs = {"targetSystem": destination_system}
         if start_mode == "DOCKED":
             departure = leave_with_plotted_route(destination_system, route, docked_gui_focus)
             lock_route_id = departure["routeId"]
-            if departure["queueRecovered"]:
+            if departure["queueRecovered"] and map_open_method == None:
                 restore_inputs["mapOpenMethod"] = "BOUND_CONTROL"
             jump_start_mode = "NORMAL_SPACE"
 
