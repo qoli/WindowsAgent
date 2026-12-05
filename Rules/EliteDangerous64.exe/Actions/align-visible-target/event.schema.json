@@ -104,6 +104,8 @@
           "enum": [
             "IDENTITY_ACQUISITION",
             "RETICLE_TRACKING",
+            "MULTI_ARC_SEED",
+            "MULTI_ARC_TRACKING",
             "RETICLE_RELOCALIZATION",
             "ESCAPE_VECTOR_POSITION",
             null
@@ -155,6 +157,8 @@
           "minimum": 40,
           "maximum": 600
         },
+        "measuredReticleTravelPixels": {"type": ["number", "null"], "minimum": 0},
+        "projectedReticleTravelPixels": {"type": ["number", "null"], "minimum": 0},
         "heatState": {
           "type": [
             "string",
@@ -232,6 +236,25 @@
             "string",
             "null"
           ]
+        },
+        "reticleTrackingEvidence": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["algorithm", "capturedAt", "processId", "radiusPixels", "arcContrast", "labelMatchPermille", "labelTiles", "leaderConnected", "flowX", "flowY", "flowSupport", "arcCandidates"],
+          "properties": {
+            "algorithm": {"const": "MULTI_ARC_PIXEL_FLOW"},
+            "capturedAt": {"type": "string"},
+            "processId": {"type": "integer", "minimum": 1},
+            "radiusPixels": {"type": ["integer", "null"], "minimum": 40, "maximum": 52},
+            "arcContrast": {"type": ["integer", "null"], "minimum": 0, "maximum": 255},
+            "labelMatchPermille": {"type": ["integer", "null"], "minimum": 0, "maximum": 1000},
+            "labelTiles": {"type": "integer", "minimum": 0, "maximum": 9},
+            "leaderConnected": {"type": "boolean"},
+            "flowX": {"type": ["integer", "null"], "minimum": -28, "maximum": 28},
+            "flowY": {"type": ["integer", "null"], "minimum": -28, "maximum": 28},
+            "flowSupport": {"type": "integer", "minimum": 0, "maximum": 12},
+            "arcCandidates": {"type": "integer", "minimum": 0, "maximum": 8}
+          }
         },
         "reticleDiagnostics": {
           "type": [

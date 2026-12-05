@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 type alignVisibleTargetCaller struct {
@@ -15,6 +17,7 @@ type alignVisibleTargetCaller struct {
 	flightStatuses  []json.RawMessage
 	posErrors       []error
 	controls        []string
+	holds           []int64
 	positionActions []string
 	positionInputs  []map[string]any
 	heatIndex       int
@@ -38,7 +41,7 @@ func (c *alignVisibleTargetCaller) Call(_ context.Context, id string, inputs map
 		value := c.flightStatuses[c.flightIndex]
 		c.flightIndex++
 		return value, nil
-	case "elite-dangerous/escape-vector-visible-position", "elite-dangerous/supercruise-target-position", "elite-dangerous/supercruise-visible-reticle-position":
+	case "elite-dangerous/escape-vector-visible-position", "elite-dangerous/supercruise-target-position", "elite-dangerous/supercruise-visible-reticle-position", "elite-dangerous/track-visible-target-reticle":
 		c.positionActions = append(c.positionActions, id)
 		c.positionInputs = append(c.positionInputs, inputs)
 		if len(c.posErrors) > 0 {
@@ -55,6 +58,7 @@ func (c *alignVisibleTargetCaller) Call(_ context.Context, id string, inputs map
 	case "elite-dangerous/ship-attitude-control":
 		control := inputs["control"].(string)
 		c.controls = append(c.controls, control)
+		c.holds = append(c.holds, inputs["holdMs"].(int64))
 		return json.Marshal(map[string]any{"control": control})
 	default:
 		return nil, errors.New("unexpected align-visible-target child Action: " + id)
@@ -727,6 +731,9 @@ func TestEliteAlignVisibleTargetConfirmsFreshTrackAndCapsCoarsePulseToTrackerDom
 	if len(caller.controls) < 1 || caller.controls[0] != "PITCH_UP" {
 		t.Fatalf("controls=%v", caller.controls)
 	}
+	if !slices.Equal(caller.holds, []int64{120, 120}) {
+		t.Fatalf("holds=%v", caller.holds)
+	}
 	events := joinEventPhases(reporter.payloads)
 	if !contains(events, `IDENTITY_ACQUIRED_AWAITING_FRESH_RETICLE_TRACK`) ||
 		!contains(events, `"observationMode":"RETICLE_TRACKING"`) ||
@@ -736,6 +743,110 @@ func TestEliteAlignVisibleTargetConfirmsFreshTrackAndCapsCoarsePulseToTrackerDom
 	if len(caller.positionActions) < 2 || caller.positionActions[0] != "elite-dangerous/supercruise-target-position" || caller.positionActions[1] != "elite-dangerous/supercruise-visible-reticle-position" {
 		t.Fatalf("position actions=%v", caller.positionActions)
 	}
+}
+
+func TestEliteAlignVisibleTargetAdaptsPulseToRecentMotionAndResetsAfterOcclusion(t *testing.T) {
+	caller := &alignVisibleTargetCaller{
+		heats: []json.RawMessage{visibleHeat("KNOWN", 25), visibleHeat("KNOWN", 25)},
+		positions: []json.RawMessage{
+			visiblePosition(-179, -80, 196), // exact identity
+			visiblePosition(-180, -80, 197), // first fresh track
+			visiblePosition(-176, -80, 193), // 4px response permits 200ms
+			visiblePosition(-154, -80, 174), // 22px response can still keep 200ms
+			unknownVisiblePosition(),
+			visiblePosition(-147, -80, 167), // identity reacquired after the pillar
+			visiblePosition(-146, -80, 166), // first fresh track after the gap
+			visiblePosition(-129, -76, 150), // wide step keeps the short pulse
+			visiblePosition(5, 3, 6),
+			visiblePosition(5, 3, 6),
+			visiblePosition(5, 3, 6),
+		},
+	}
+	reporter := &fixtureReporter{}
+	output, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), loadEliteAlignVisibleTargetPackage(t), map[string]any{
+		"targetName": "Njulngan", "stopBeforeAlign": false, "positionSource": "DESTINATION", "heatPolicy": "STRICT",
+	}, caller, reporter)
+	if err != nil || !contains(string(output), `"completed":true`) {
+		t.Fatalf("output=%s error=%v", output, err)
+	}
+	want := []int64{120, 200, 200, 120, 120}
+	if !slices.Equal(caller.holds, want) {
+		t.Fatalf("holds=%v want=%v", caller.holds, want)
+	}
+	joined := joinEventPhases(reporter.payloads)
+	if !contains(joined, `"measuredReticleTravelPixels":4`) || !contains(joined, `RETICLE_TRACKING_LOST_REACQUIRE_IDENTITY`) {
+		t.Fatalf("events=%s", joined)
+	}
+}
+
+func TestEliteAlignVisibleTargetUsesCurrentArcAndLabelThroughOcclusion(t *testing.T) {
+	var identity map[string]any
+	if err := json.Unmarshal(visiblePosition(-29, -6, 30), &identity); err != nil {
+		t.Fatal(err)
+	}
+	identity["target"].(map[string]any)["labelBounds"] = map[string]int{"left": 969, "top": 510, "right": 1041, "bottom": 521}
+	named, err := json.Marshal(identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caller := &alignVisibleTargetCaller{
+		heats: []json.RawMessage{visibleHeat("KNOWN", 25)},
+		positions: []json.RawMessage{
+			named,
+			visibleArcTrackFixture(t, "SEEDED", 0, -27, "TRACK_SEED_AWAITING_NEXT_CAPTURE"),
+			visibleArcTrackFixture(t, "TRACKED", 1, -24, "CURRENT_FRAME_ARC_AND_LABEL_CONFIRMED"),
+			visibleArcTrackFixture(t, "UNKNOWN", 2, 0, "TRACK_LABEL_LEADER_DISCONNECTED"),
+			visibleArcTrackFixture(t, "TRACKED", 3, -16, "CURRENT_FRAME_ARC_AND_LABEL_CONFIRMED"),
+			visibleArcTrackFixture(t, "TRACKED", 4, -8, "CURRENT_FRAME_ARC_AND_LABEL_CONFIRMED"),
+			visibleArcTrackFixture(t, "TRACKED", 5, -7, "CURRENT_FRAME_ARC_AND_LABEL_CONFIRMED"),
+			visibleArcTrackFixture(t, "TRACKED", 6, -6, "CURRENT_FRAME_ARC_AND_LABEL_CONFIRMED"),
+		},
+	}
+	reporter := &fixtureReporter{}
+	output, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), loadEliteAlignVisibleTargetPackage(t), map[string]any{
+		"targetName": "Njulngan", "stopBeforeAlign": false,
+	}, caller, reporter)
+	if err != nil || !contains(string(output), `"stableConfirmations":3`) {
+		t.Fatalf("output=%s error=%v", output, err)
+	}
+	if !slices.Equal(caller.controls, []string{"YAW_LEFT", "YAW_LEFT"}) {
+		t.Fatalf("controls=%v; seed and unlinked rim must not authorize steering", caller.controls)
+	}
+	if caller.positionInputs[1]["seedLabel"] == nil || caller.positionInputs[2]["trackState"] == nil {
+		t.Fatalf("track did not receive a label seed followed by retained features")
+	}
+	for _, actionID := range caller.positionActions[1:] {
+		if actionID != "elite-dangerous/track-visible-target-reticle" {
+			t.Fatalf("unexpected re-acquisition or algorithm change: %v", caller.positionActions)
+		}
+	}
+	events := joinEventPhases(reporter.payloads)
+	if !contains(events, "MULTI_ARC_REOBSERVE_WITHOUT_STEERING") || !contains(events, "TRACK_LABEL_LEADER_DISCONNECTED") ||
+		!contains(events, `"algorithm":"MULTI_ARC_PIXEL_FLOW"`) {
+		t.Fatalf("missing arc evidence in events: %s", events)
+	}
+}
+
+func visibleArcTrackFixture(t *testing.T, status string, second, offset int, reason string) json.RawMessage {
+	t.Helper()
+	var target map[string]any
+	if status == "UNKNOWN" {
+		target = map[string]any{"state": "UNKNOWN", "referenceX": nil, "referenceY": nil, "offsetX": nil, "offsetY": nil, "centerDistancePixels": nil, "reason": reason}
+	} else {
+		target = map[string]any{"state": "DETECTED", "referenceX": 960 + offset, "referenceY": 540, "offsetX": offset, "offsetY": 0, "centerDistancePixels": -offset, "reason": reason}
+	}
+	stamp := time.Date(2026, 8, 13, 1, 2, second, 0, time.UTC).Format(time.RFC3339Nano)
+	payload, err := json.Marshal(map[string]any{
+		"schemaVersion": 1, "trackStatus": status, "target": target,
+		"trackState": map[string]any{"label": []int{47}, "flow": []int{1}},
+		"evidence": map[string]any{"algorithm": "MULTI_ARC_PIXEL_FLOW", "capturedAt": stamp, "processId": 1234,
+			"radiusPixels": 47, "arcContrast": 173, "labelMatchPermille": 840, "labelTiles": 4,
+			"leaderConnected": status != "UNKNOWN", "flowX": 3, "flowY": 0, "flowSupport": 6, "arcCandidates": 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return payload
 }
 
 func TestEliteAlignVisibleTargetUsesRaisedNearDestinationYawPulse(t *testing.T) {

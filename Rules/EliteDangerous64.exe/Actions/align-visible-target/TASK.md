@@ -3,25 +3,25 @@
 This interruptible linear Streaming Action refines a target that is already
 visible in the forward HUD. It first calls
 `elite-dangerous/supercruise-target-position` to acquire the exact requested
-identity and a confirmed reticle centre while no attitude command is active.
-It then feeds each current reticle centre into
-`elite-dangerous/supercruise-visible-reticle-position` as the next bounded local
-CV hint. Only that fresh tracked centre can authorize the next dominant-axis
-Pitch or Yaw pulse. The OCR identity result only establishes identity and a
-hint; it never directly authorizes steering. The Action immediately requires a
-current-frame local CV confirmation before issuing a pulse. Identity is reacquired after 32 tracked samples,
-whenever tracking returns `UNKNOWN`, or whenever the centre leaves the local
-tracker's valid hint range. A tracking miss sends no input and the event stream
-exposes the transition back to identity acquisition.
+identity and a measured reticle centre while no attitude command is active.
+The direct SOLID destination path passes the label bounds and centre hint to
+`elite-dangerous/track-visible-target-reticle`. Seeding retains the label
+features while the ship is stationary. On subsequent captures, sparse optical
+flow estimates motion, current visible ring sectors measure the position,
+and matching label strokes corroborate its identity on that frame. An occluded
+underline requires closer agreement between flow, the ring and the label.
+Only a fresh `MULTI_ARC_TRACKING` measurement can authorize a
+Pitch or Yaw pulse on this path. The stream publishes its capture time,
+process, radius, arc contrast, label support, and optical-flow evidence.
 
-This separates slow identity acquisition from fast visual feedback without
-weakening target ownership. It does not cache an old coordinate as current
-evidence, change capture provider, or silently switch algorithms. The reticle
-classifier evaluates the declared strict-RGB, orange-opponent, and HSV-orange
-planes on one current 140x140 RGB region and reports the chosen plane, quality,
-topology, and capture time in the alignment stream. Completion still requires
-the tracked marker to remain within 12 reference pixels of the 1920x1080 screen
-centre for three consecutive destination samples.
+An isolated tracking miss permits one stationary re-observation from the last
+measured hint. Ambiguity or a second miss returns to named acquisition. The
+capture must advance in the same foreground process. Track features remain in
+the invocation. The `DASHED` and caller-owned confirmed-hint profiles use
+`elite-dangerous/supercruise-visible-reticle-position` and revalidate identity
+after 32 tracked samples or after loss according to the profile. Completion
+requires the tracked marker to remain within 12 reference pixels of the
+1920×1080 screen centre for three consecutive destination samples.
 
 Every local reticle observation also retains its exact `targetReason` and a
 compact `reticleDiagnostics` snapshot in the stream, including on a terminal
@@ -95,7 +95,7 @@ next frame fails explicitly. The event stream exposes
 validated, miss, or contradicted transition together with the caller profile
 and actual hint coordinates. No grid search, wider ROI, fuzzy
 identity, different capture, or second relocation attempt is permitted.
-Destination identity acquisition and local tracking explicitly request the
+Destination identity acquisition and 140×140 local observations request the
 `HUD_OVERLAY_AWARE` evidence policy. Adaptive orange remains primary; only
 when both adaptive planes reject a current frame may a valid strict-RGB
 three-quarter ring be selected. Live Obama Reach evidence showed the selected
@@ -141,11 +141,20 @@ miss from authorizing blind steering.
 The Escape Vector profile is time-sensitive: it samples at 350 ms cadence,
 uses 500/300/160 ms correction pulses above 40/20/12 pixels, and accepts two
 consecutive within-12-pixel frames. The ordinary destination profile retains
-its 750 ms cadence and three confirmations. Destination pulses are capped at
-120 ms while local tracking is active. Live Evidence measured a 300 ms Pitch
-pulse moving the reticle 50–53 reference pixels, outside the local tracker's
-28-pixel candidate span; 120 ms retains a conservative closed-loop margin. The
-bounded command budget is 160 pulses within 192 total samples. The sample
+its 750 ms cadence and three confirmations. A newly acquired destination uses
+a 120 ms initial correction outside the fine band. Live Evidence measured a
+300 ms Pitch pulse moving the reticle 50–53 reference pixels, outside the local
+tracker's 28-pixel candidate span. With an unbiased local tracking hint, a
+consecutive fresh frame can measure the displacement from the previous pulse.
+If the target still needs correction along that same axis and has more than
+40 reference pixels of error, the Action can use 160 ms, or 200 ms above
+120 pixels of error. It scales the previous measured displacement by the
+squared duration ratio and includes the two-pixel centre-jitter margin. A
+longer pulse requires projected travel within the 28-pixel local search span.
+Each pulse is judged using a fresh reticle frame. Missing progress, an axis
+change, reacquired identity, or any interruption resets the pulse estimate.
+The events record observed and projected reticle travel for each longer pulse.
+The bounded command budget is 160 pulses within 192 total samples. The sample
 budget includes the required periodic identity revalidation, heat checkpoints,
 and final passive centre confirmations instead of terminating a
 still-converging controller at the former 120-sample boundary. Live
