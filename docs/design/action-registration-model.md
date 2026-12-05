@@ -7,6 +7,9 @@ declarations, explicit execution semantics, Monitor and Reaction
 registrations, read-only catalogs, and direct invocation are implemented.
 Registration execution is deferred.
 
+The [Reaction Action draft](reaction-action.md) covers explicit, time-limited
+registrations driven by live visual frames.
+
 ## Model
 
 An `Action` is the only executable capability definition. It owns a package

@@ -62,7 +62,7 @@ prose drifts.
 | Evidence Recorder and Visual Log | Partially available | Independent finite recorder and passive inference producer |
 | ScreenParser Action | Partially available | One hash-pinned frame per DirectML invocation |
 | Monitor and Reaction registration | Declaration and read-only catalog only | No scheduler or dispatcher is shipped |
-| Mini reaction runtime | Draft only | No end-to-end runtime is shipped |
+| [Reaction Action](docs/design/reaction-action.md) | Draft only | One-shot coordinate-based detector on the shared 1 FPS cadence, gated by active Visual Log |
 
 No Monitor or Reaction registration is active in the shipped Rules. A catalog
 entry or `registrableAs` declaration is eligibility, not a running scheduler.

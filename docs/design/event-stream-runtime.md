@@ -12,7 +12,7 @@ segment rotation are not yet implemented.
 ## Responsibility
 
 The event stream is the shared durable timeline for independent Game runtimes,
-mini-model reactions, actions, and high-level model readers. It assigns event
+Action invocations, Visual Log, and high-level model readers. It assigns event
 identity, commit time, and a contiguous global sequence. It does not interpret,
 merge, summarize, or replace producer-owned event semantics.
 
@@ -21,6 +21,9 @@ The Agent commits `action.started` before returning the watch URL, correlates
 all records by invocation ID, owns terminal events, and exposes a filtered
 NDJSON endpoint that closes at the terminal event. Finite Actions do not write
 callback records.
+
+The [Reaction Action draft](reaction-action.md) uses this journal for match
+and handoff evidence.
 
 The process listens only on an explicit loopback IP and requires one canonical
 bearer token from an absolute token file for append and replay. `/healthz` is

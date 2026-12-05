@@ -6,8 +6,7 @@
 
 The strict manifest, finite DirectML runtime, request/response contracts,
 publisher, installer migration, Palworld Rule, and contract tests are
-implemented. The ScreenVLM reactor that decides when to request preprocessing
-and authors semantic events remains deferred.
+implemented.
 
 The Rule declares `screenparser/ui-elements` as an Action eligible for Monitor
 or Reaction registration. The Rule intentionally creates neither registration,
@@ -23,7 +22,7 @@ runs exactly one inference, atomically creates one response, and exits.
 
 The module does not capture the desktop, poll foreground state, keep a cursor,
 write the event stream, call a VLM, infer semantic Game state, or request an
-action. Repeated or timed use belongs to the later VLM reactor or its host.
+action. The caller decides when to request another frame.
 
 ## Invocation
 

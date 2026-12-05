@@ -32,7 +32,7 @@ Implementation and tests remain the source of truth when a document drifts.
 | [PP-OCR DirectML runtime](ppocr-directml-runtime.md) | Landed | Keep a Rule-declared DirectML worker resident while its game is active and expose one finite raw-text Action for a fixed-aspect native-density ROI. |
 | [ScreenParser loop module](screenparser-loop-module.md) | Retired | Historical autonomous capture/inference/event-loop design, replaced by the on-demand Action. |
 | [Screen scene reducer](screen-scene-reducer.md) | Retired | Historical reducer for the retired raw ScreenParser event stream. |
-| [Mini reaction runtime](mini-reaction-runtime.md) | Draft | Subscribe a configured small VLM to events and allow only declared Game actions. |
+| [Reaction Action](reaction-action.md) | Draft | Require active Visual Log at registration, call a coordinate-based detector on the shared 1 FPS cadence, and start one Streaming Action on a match. |
 | [Windows action runtime](windows-action-runtime.md) | Partially landed | Execute foreground-bound key and pointer input through Rule adapters, direct operator requests, or ephemeral Starlark composition. |
 
 Status meanings:

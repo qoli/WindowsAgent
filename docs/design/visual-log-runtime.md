@@ -53,6 +53,9 @@ and later fresh frames trigger one description attempt per Visual Log interval.
 When Evidence is idle there is no new frame, so Visual Log waits without model
 calls. A later Evidence run resumes input without a separate Visual Log start.
 
+The [Reaction Action draft](reaction-action.md) uses this same 1 FPS tap and
+requires an active Visual Log session before registration.
+
 No new tap frame is a normal wait. A stale, mismatched, invalid, or unreadable
 frame drops that index sample. An unavailable model, invalid or low-quality
 Gemma answer, or unavailable journal also drops only that sample; the next
