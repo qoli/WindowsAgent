@@ -17,6 +17,7 @@ enum {
     mode_separation = 12, max_modes = 8, min_contrast = 32,
     flow_residual = 10, stationary_residual = 6, occluded_leader_residual = 4,
     label_drift_x = 8, label_drift_y = 4,
+    leader_max_below_label_top = 25,
     sector_count = 4, max_band_pixels = 220, bands = 3,
     label_rows = 16, label_tiles = 9, tile_width = 16,
     label_header = 4, label_words = label_header + label_rows * label_tiles,
@@ -153,11 +154,19 @@ static int seed_label(const Planes *planes, const Crop *crop, Circle circle, int
 {
     int left = crop->label_left - crop->left - 1;
     int top = crop->label_top - crop->top - 1;
+    int bottom = crop->label_bottom - crop->top + 2;
     int label_width = low(crop->label_right - crop->label_left + 3, label_tiles * tile_width);
-    int label_height = low(crop->label_bottom - crop->label_top + 3, label_rows);
     if (left < circle.x + 16 || left > circle.x + 80 || top < circle.y - 48 ||
-        top > circle.y + 5 || label_width < tile_width || label_height < 5)
+        label_width < tile_width || bottom - top < 5)
         return 0;
+
+    // A stacked name ends near the rim's right-hand connection. Track the
+    // lower line when the first line sits above the leader search window.
+    if (circle.y > top + leader_max_below_label_top)
+        top = high(top, bottom - label_rows);
+    if (top > circle.y + 5)
+        return 0;
+    int label_height = low(bottom - top, label_rows);
 
     label[0] = circle.radius;
     label[1] = circle.score;
@@ -250,7 +259,7 @@ static int has_label_leader(const Planes *planes, Circle circle, int label_left,
     while (head < tail) {
         int cell = queue[head++], col = cell % w, row = cell / w;
         int y = top + row;
-        if (left + col >= far && y >= label_top + 9 && y <= label_top + 25)
+        if (left + col >= far && y >= label_top + 9 && y <= label_top + leader_max_below_label_top)
             return 1;
         for (int yy = high(0, row - 1); yy <= low(h - 1, row + 1); yy++) {
             for (int xx = high(0, col - 1); xx <= low(w - 1, col + 1); xx++) {

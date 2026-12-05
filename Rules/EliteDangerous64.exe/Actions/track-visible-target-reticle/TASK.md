@@ -21,6 +21,9 @@ the tracked radii to its three-pixel neighborhood.
 A center is usable only when enough distinct pieces of the anchored label
 match in the same crop at the correct offset from the fitted ring. An
 uninterrupted orange path from the rim to the underline supports the association.
+For stacked labels whose first line lies above the underline search window,
+the template follows the lower line of the confirmed name. This anchors the
+underline check to the text directly above it.
 When the path is hidden, the fitted center must agree with the measured flow
 within four pixels and the label offset must stay within six horizontal and
 three vertical pixels of its last measurement. Competing centers with matching

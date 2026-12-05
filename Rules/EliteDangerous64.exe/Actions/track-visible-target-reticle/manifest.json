@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 2,
+  "version": 3,
   "title": "Track the named visible target by its residual arcs and optical flow",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",

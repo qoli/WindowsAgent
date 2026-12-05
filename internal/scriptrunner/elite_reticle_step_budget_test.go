@@ -4,10 +4,33 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/qoli/WindowsAgent/internal/scriptpackage"
 )
+
+func TestEliteNativeReticleBindsSingleAndStackedLabels(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a host POSIX C compiler")
+	}
+	compiler, err := exec.LookPath("cc")
+	if err != nil {
+		t.Skip("host C compiler unavailable")
+	}
+	native := filepath.Join("..", "..", "Rules", "EliteDangerous64.exe", "Actions", "track-visible-target-reticle", "native")
+	fixture := filepath.Join("testdata", "elite_reticle_track_test.c")
+	binary := filepath.Join(t.TempDir(), "reticle-track-test")
+	compile := exec.Command(compiler, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", native, fixture, "-lm", "-o", binary)
+	if output, err := compile.CombinedOutput(); err != nil {
+		t.Fatalf("build native reticle test: %v\n%s", err, output)
+	}
+	if output, err := exec.Command(binary).CombinedOutput(); err != nil {
+		t.Fatalf("run native reticle test: %v\n%s", err, output)
+	}
+}
 
 func TestEliteVisibleReticleKeepsDenseThreePlaneEvidenceWithinStepBudget(t *testing.T) {
 	const (
