@@ -362,12 +362,8 @@ def observe_flight():
     return {"state": classified["flightStatus"]["state"], "text": classified["source"]["text"]}
 
 def handoff_after_near_orbit(target_name, sample, gauge, reason):
-    handoff = action.call(id="elite-dangerous/pause-at-exit-for-human-takeover", inputs={})
-    ready = handoff["keyReplayCompleted"] and handoff["pauseSent"] and handoff["downCount"] == 5 and handoff["firstSelectSent"] and handoff["secondSelectSent"] and handoff["sequenceLength"] == 8 and not handoff["visualPostconditionClaimed"]
-    if not ready:
-        fail("NEAR_ORBIT_SAFE_EXIT_KEY_REPLAY_INCOMPLETE: throttle is 0% but the fixed safe-exit key sequence was incomplete")
-    emit_update("HUMAN_TAKEOVER", sample, target_name, commanded_throttle=0, last_command="SAFE_EXIT_KEY_REPLAY", orbital_scale_state=gauge["state"], orbital_scale_confidence=gauge["confidence"], human_takeover_ready=ready, reason=reason + ":SAFE_EXIT_KEYS_REPLAYED_FOR_HUMAN_TAKEOVER")
-    fail("NEAR_ORBIT_SAFETY_TRIGGERED: orbital scale remained detected after the bounded automatic sphere-separation attempt; throttle is 0% and the fixed safe-exit key sequence was replayed for human takeover; resulting menu state is not asserted")
+    emit_update("HUMAN_TAKEOVER", sample, target_name, commanded_throttle=0, orbital_scale_state=gauge["state"], orbital_scale_confidence=gauge["confidence"], human_takeover_ready=False, reason=reason + ":FLIGHT_VIEW_RETAINED")
+    fail("NEAR_ORBIT_SAFETY_TRIGGERED: the orbital approach requires supervised recovery; throttle is commanded to 0% and the flight view is retained")
 
 def attempt_near_orbit_separation(target_name, sample, gauge, phase):
     attempt = action.try_call(id="elite-dangerous/fixed-supercruise-sphere-separation", inputs={})

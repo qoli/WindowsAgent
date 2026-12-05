@@ -162,8 +162,8 @@ At every near-orbit Gate, the parent makes one bounded automatic avoidance
 attempt before asking for human takeover. It calls the same internal
 `fixed-supercruise-sphere-separation` core used by LOS recovery: two fresh
 matching sphere directions, a fixed 8 x 800 ms outward turn, 30 seconds of
-mechanical separation, and final 0%. Child failure does not become recovery;
-it normally proceeds to safe-exit replay. During a game-controlled `DROP`,
+mechanical separation, and final 0%. An unsuccessful attempt hands off the
+current flight view at 0%. During a game-controlled `DROP`,
 the child may observe that Supercruise ended before the first attitude pulse.
 In that case the parent keeps the ship at 0% and switches to passive arrival
 verification. Three missing Assist samples and three consecutive STOPPED
@@ -182,15 +182,12 @@ shared bounded recovery count. At earlier Gates, the caller resumes its normal
 0%-throttle alignment or entry path after the two clear samples. If the scale
 persists, the Action does not repeat the maneuver.
 
-After an unsuccessful or persistent-scale avoidance, the parent invokes
-`pause-at-exit-for-human-takeover`, which replays the reviewed fixed
-`PAUSE`, `DOWN` x5, `SELECT`, `SELECT` key structure without OCR or CV. The
-child terminal proves only that all eight binding-resolved inputs were sent;
-it deliberately does not claim a resulting menu state. Once the safe-exit key
-replay is complete, the parent emits `HUMAN_TAKEOVER` and fails with the stable
-`NEAR_ORBIT_SAFETY_TRIGGERED` prefix because the requested autonomous flight
-goal was aborted. An input, schema, or Action failure remains terminal and does
-not become a successful handoff.
+After an unsuccessful or persistent-scale avoidance, the parent emits
+`HUMAN_TAKEOVER` at commanded 0% and fails with
+`NEAR_ORBIT_SAFETY_TRIGGERED`. It retains the current flight view so the
+supervisor can inspect whether Supercruise is still active or the game has
+dropped to normal space. An exit from open space belongs to the separately
+verified main-menu Action.
 
 Up to five transient
 failures from the same persistent WGC region-capture provider may be skipped

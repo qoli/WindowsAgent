@@ -58,7 +58,6 @@ type supercruiseAssistDestinationCaller struct {
 	dropRangeStates          []string
 	dropRangeTargets         []string
 	humanTakeoverCalls       int
-	humanTakeoverOutput      json.RawMessage
 }
 
 func focusedPixels(focused bool) []any {
@@ -119,10 +118,7 @@ func (c *supercruiseAssistDestinationCaller) Call(_ context.Context, id string, 
 		})
 	case "elite-dangerous/pause-at-exit-for-human-takeover":
 		c.humanTakeoverCalls++
-		if c.humanTakeoverOutput != nil {
-			return c.humanTakeoverOutput, nil
-		}
-		return json.RawMessage(`{"schemaVersion":3,"task":"PAUSE_AT_EXIT_FOR_HUMAN_TAKEOVER","completed":true,"keyReplayCompleted":true,"pauseSent":true,"downCount":5,"firstSelectSent":true,"secondSelectSent":true,"sequenceLength":8,"visualPostconditionClaimed":false}`), nil
+		return nil, errors.New("unexpected near-orbit menu input")
 	case "elite-dangerous/ship-status":
 		if c.shipStatusIndex < len(c.shipStatuses) {
 			value := c.shipStatuses[c.shipStatusIndex]
@@ -873,8 +869,8 @@ func TestEliteSupercruiseAssistOrbitModeWaitsForNearOrbitThenHandsToHuman(t *tes
 	if selects != 2 {
 		t.Fatalf("ORBIT workflow did not open the target and select Assist: controls=%v", caller.controls)
 	}
-	if caller.humanTakeoverCalls != 1 {
-		t.Fatalf("human takeover calls=%d", caller.humanTakeoverCalls)
+	if caller.humanTakeoverCalls != 0 {
+		t.Fatalf("near-orbit menu calls=%d", caller.humanTakeoverCalls)
 	}
 	if caller.nearOrbitAvoidanceCalls != 1 {
 		t.Fatalf("near-orbit avoidance calls=%d", caller.nearOrbitAvoidanceCalls)
@@ -1109,8 +1105,8 @@ func TestEliteSupercruiseAssistNearOrbitStopsBeforeHumanTakeover(t *testing.T) {
 	if err == nil || !contains(err.Error(), "NEAR_ORBIT_SAFETY_TRIGGERED") {
 		t.Fatalf("error=%v", err)
 	}
-	if caller.humanTakeoverCalls != 1 {
-		t.Fatalf("human takeover calls=%d", caller.humanTakeoverCalls)
+	if caller.humanTakeoverCalls != 0 {
+		t.Fatalf("near-orbit menu calls=%d", caller.humanTakeoverCalls)
 	}
 	if len(caller.throttles) < 2 || caller.throttles[0] != 0 || caller.throttles[1] != 0 {
 		t.Fatalf("zero-throttle ordering missing: %v", caller.throttles)
@@ -1123,7 +1119,7 @@ func TestEliteSupercruiseAssistNearOrbitStopsBeforeHumanTakeover(t *testing.T) {
 	avoidanceIndex := strings.Index(joined, `"phase":"NEAR_ORBIT_AVOIDANCE"`)
 	verifyIndex := strings.Index(joined, `"phase":"VERIFYING_NEAR_ORBIT_CLEAR"`)
 	handoffIndex := strings.Index(joined, `"phase":"HUMAN_TAKEOVER"`)
-	if zeroIndex < 0 || avoidanceIndex <= zeroIndex || verifyIndex <= avoidanceIndex || handoffIndex <= verifyIndex || !contains(joined, `"humanTakeoverReady":true`) {
+	if zeroIndex < 0 || avoidanceIndex <= zeroIndex || verifyIndex <= avoidanceIndex || handoffIndex <= verifyIndex || !contains(joined, `"humanTakeoverReady":false`) || !contains(joined, "FLIGHT_VIEW_RETAINED") {
 		t.Fatalf("events=%s", joined)
 	}
 }
@@ -1150,7 +1146,7 @@ func TestEliteSupercruiseAssistNearOrbitAvoidanceClearsScaleAndSkipsHumanHandoff
 	}
 }
 
-func TestEliteSupercruiseAssistNearOrbitAvoidanceFailureFallsThroughToSafeExitReplay(t *testing.T) {
+func TestEliteSupercruiseAssistNearOrbitAvoidanceFailureRetainsFlightView(t *testing.T) {
 	caller := successfulSupercruiseAssistCaller()
 	caller.orbitalScaleDetected = true
 	caller.nearOrbitAvoidanceError = errors.New("sphere direction unavailable")
@@ -1161,13 +1157,13 @@ func TestEliteSupercruiseAssistNearOrbitAvoidanceFailureFallsThroughToSafeExitRe
 	if err == nil || !contains(err.Error(), "NEAR_ORBIT_SAFETY_TRIGGERED") {
 		t.Fatalf("error=%v", err)
 	}
-	if caller.nearOrbitAvoidanceCalls != 1 || caller.humanTakeoverCalls != 1 {
+	if caller.nearOrbitAvoidanceCalls != 1 || caller.humanTakeoverCalls != 0 {
 		t.Fatalf("avoidance=%d handoff=%d", caller.nearOrbitAvoidanceCalls, caller.humanTakeoverCalls)
 	}
 	joined := joinEventPhases(reporter.payloads)
 	failureIndex := strings.Index(joined, `"phase":"NEAR_ORBIT_AVOIDANCE_FAILED"`)
 	handoffIndex := strings.Index(joined, `"phase":"HUMAN_TAKEOVER"`)
-	if failureIndex < 0 || handoffIndex <= failureIndex {
+	if failureIndex < 0 || handoffIndex <= failureIndex || !contains(joined, "FLIGHT_VIEW_RETAINED") {
 		t.Fatalf("events=%s", joined)
 	}
 }
@@ -1229,22 +1225,5 @@ func TestEliteSupercruiseAssistVerifiesDropThatInterruptsNearOrbitAvoidance(t *t
 				t.Fatalf("drop transition missing from events: %s", joinEventPhases(reporter.payloads))
 			}
 		})
-	}
-}
-
-func TestEliteSupercruiseAssistNearOrbitRejectsIncompleteSafeExitKeyReplay(t *testing.T) {
-	caller := successfulSupercruiseAssistCaller()
-	caller.orbitalScaleDetected = true
-	caller.humanTakeoverOutput = json.RawMessage(`{"schemaVersion":3,"task":"PAUSE_AT_EXIT_FOR_HUMAN_TAKEOVER","completed":true,"keyReplayCompleted":false,"pauseSent":true,"downCount":5,"firstSelectSent":true,"secondSelectSent":false,"sequenceLength":7,"visualPostconditionClaimed":false}`)
-	reporter := &fixtureReporter{}
-	_, err := (Runner{Sleep: immediateSleep}).Run(
-		context.Background(), loadEliteSupercruiseAssistToDestinationPackage(t), supercruiseAssistInputs(), caller, reporter,
-	)
-	if err == nil || !contains(err.Error(), "NEAR_ORBIT_SAFE_EXIT_KEY_REPLAY_INCOMPLETE") {
-		t.Fatalf("error=%v", err)
-	}
-	joined := joinEventPhases(reporter.payloads)
-	if contains(joined, `"phase":"HUMAN_TAKEOVER"`) || contains(joined, `"humanTakeoverReady":true`) {
-		t.Fatalf("incomplete postcondition emitted successful handoff: %s", joined)
 	}
 }
