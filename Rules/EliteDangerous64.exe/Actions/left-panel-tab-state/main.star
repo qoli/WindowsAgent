@@ -11,60 +11,58 @@ TAB_POINTS = [
     {"name": "CONTACTS", "x": 929, "y": 296},
 ]
 
+HEADER_X = min([point["x"] for point in TAB_POINTS])
+HEADER_Y = min([point["y"] for point in TAB_POINTS])
+HEADER_WIDTH = max([point["x"] for point in TAB_POINTS]) + SAMPLE_SIZE - HEADER_X
+HEADER_HEIGHT = max([point["y"] for point in TAB_POINTS]) + SAMPLE_SIZE - HEADER_Y
+
 def is_highlight(red, green, blue):
     return red >= 180 and green >= 70 and green <= 220 and blue <= 90 and red >= green + 45
 
-def read_tab_sample(point):
-    sample = observer.screen.read_region(x=point["x"], y=point["y"], w=SAMPLE_SIZE, h=SAMPLE_SIZE, sampling="reference")
-    if sample["sampling"] != "reference":
-        return job.fail(code="LEFT_PANEL_TAB_EVIDENCE_INVALID", message=point["name"] + " tab sampling is not reference")
-    image = sample["image"]
-    if image["width"] != SAMPLE_SIZE or image["height"] != SAMPLE_SIZE or image["encoding"] != "rgb24-packed":
-        return job.fail(code="LEFT_PANEL_TAB_EVIDENCE_INVALID", message=point["name"] + " tab image shape or encoding is invalid")
-    pixels = image["pixels"]
-    if len(pixels) != SAMPLE_SIZE * SAMPLE_SIZE:
-        return job.fail(code="LEFT_PANEL_TAB_EVIDENCE_INVALID", message=point["name"] + " tab pixel count is incomplete")
-
+def highlight_ratio(point, pixels):
     highlighted = 0
-    for pixel in pixels:
-        red = pixel // 65536
-        green = (pixel // 256) % 256
-        blue = pixel % 256
-        if is_highlight(red, green, blue):
-            highlighted += 1
-    ratio = math.round(float(highlighted) / float(len(pixels)) * OUTPUT_SCALE) / OUTPUT_SCALE
-    return {
-        "name": point["name"],
-        "referenceRegion": {"x": point["x"], "y": point["y"], "w": SAMPLE_SIZE, "h": SAMPLE_SIZE},
-        "physicalRegion": sample["physicalRegion"],
-        "capturedAt": sample["frame"]["capturedAt"],
-        "frameWidth": sample["frame"]["width"],
-        "frameHeight": sample["frame"]["height"],
-        "coordinateSpace": sample["coordinateSpace"],
-        "highlightRatio": ratio,
-    }
+    x = point["x"] - HEADER_X
+    y = point["y"] - HEADER_Y
+    for row in range(SAMPLE_SIZE):
+        start = (y + row) * HEADER_WIDTH + x
+        for pixel in pixels[start:start + SAMPLE_SIZE]:
+            red = pixel // 65536
+            green = (pixel // 256) % 256
+            blue = pixel % 256
+            if is_highlight(red, green, blue):
+                highlighted += 1
+    return math.round(float(highlighted) / (SAMPLE_SIZE * SAMPLE_SIZE) * OUTPUT_SCALE) / OUTPUT_SCALE
+
+def physical_bounds(point, viewport, reference):
+    left = point["x"] * viewport["width"] // reference["width"]
+    top = point["y"] * viewport["height"] // reference["height"]
+    right = ((point["x"] + SAMPLE_SIZE) * viewport["width"] + reference["width"] - 1) // reference["width"]
+    bottom = ((point["y"] + SAMPLE_SIZE) * viewport["height"] + reference["height"] - 1) // reference["height"]
+    return {"left": left + viewport["left"], "top": top + viewport["top"], "width": right - left, "height": bottom - top}
 
 def main(ctx):
+    header = observer.screen.read_region(x=HEADER_X, y=HEADER_Y, w=HEADER_WIDTH, h=HEADER_HEIGHT, sampling="reference")
+    image = header["image"]
+    if header["sampling"] != "reference" or image["width"] != HEADER_WIDTH or image["height"] != HEADER_HEIGHT or image["encoding"] != "rgb24-packed":
+        return job.fail(code="LEFT_PANEL_TAB_EVIDENCE_INVALID", message="tab header image shape or encoding is invalid")
+    pixels = image["pixels"]
+    if len(pixels) != HEADER_WIDTH * HEADER_HEIGHT:
+        return job.fail(code="LEFT_PANEL_TAB_EVIDENCE_INVALID", message="tab header pixel count is incomplete")
+    frame = header["frame"]
+    reference = header["coordinateSpace"]
+
     samples = {}
     ratios = {}
     selected_tabs = []
     all_absent = True
-    first = None
-    last = None
 
     for point in TAB_POINTS:
-        sample = read_tab_sample(point)
-        if first == None:
-            first = sample
-        elif sample["frameWidth"] != first["frameWidth"] or sample["frameHeight"] != first["frameHeight"] or sample["coordinateSpace"] != first["coordinateSpace"]:
-            return job.fail(code="LEFT_PANEL_TAB_EVIDENCE_INVALID", message="tab samples do not share one screen geometry")
-        last = sample
         name = point["name"]
-        ratio = sample["highlightRatio"]
+        ratio = highlight_ratio(point, pixels)
         samples[name] = {
-            "referenceRegion": sample["referenceRegion"],
-            "physicalRegion": sample["physicalRegion"],
-            "capturedAt": sample["capturedAt"],
+            "referenceRegion": {"x": point["x"], "y": point["y"], "w": SAMPLE_SIZE, "h": SAMPLE_SIZE},
+            "physicalRegion": physical_bounds(point, header["viewport"], reference),
+            "capturedAt": frame["capturedAt"],
             "highlightRatio": ratio,
         }
         ratios[name] = ratio
@@ -95,12 +93,12 @@ def main(ctx):
     return {
         "schemaVersion": 3,
         "profile": {
-            "width": first["frameWidth"],
-            "height": first["frameHeight"],
-            "capturedFrom": first["capturedAt"],
-            "capturedThrough": last["capturedAt"],
+            "width": frame["width"],
+            "height": frame["height"],
+            "capturedFrom": frame["capturedAt"],
+            "capturedThrough": frame["capturedAt"],
         },
-        "coordinateSpace": first["coordinateSpace"],
+        "coordinateSpace": reference,
         "samples": samples,
         "activeTab": {
             "state": state,

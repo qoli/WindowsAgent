@@ -177,9 +177,9 @@ func (b *leftPanelTabBroker) Call(_ context.Context, namespace, operation string
 	return map[string]any{
 		"sampling":        "reference",
 		"coordinateSpace": map[string]any{"width": int64(1920), "height": int64(1080), "fit": "centered-16:9"},
-		"frame":           map[string]any{"width": int64(3840), "height": int64(2160), "capturedAt": "2026-08-08T01:02:03Z"},
+		"frame":           map[string]any{"width": int64(3440), "height": int64(1440), "capturedAt": "2026-08-08T01:02:03Z"},
+		"viewport":        map[string]any{"left": int64(440), "top": int64(0), "width": int64(2560), "height": int64(1440)},
 		"region":          map[string]any{"x": x, "y": y, "w": w, "h": h},
-		"physicalRegion":  map[string]any{"left": x * 2, "top": y * 2, "width": w * 2, "height": h * 2},
 		"image":           map[string]any{"width": w, "height": h, "encoding": "rgb24-packed", "pixels": pixels},
 	}, nil
 }
@@ -1322,17 +1322,24 @@ var leftPanelTabSampleCoordinates = map[string][2]int64{
 	"CONTACTS":     {929, 296},
 }
 
-func leftPanelTabSamplePixels(fills map[string]int) map[string][]any {
-	result := make(map[string][]any, len(leftPanelTabSampleCoordinates))
+const (
+	leftPanelHeaderX      = 328
+	leftPanelHeaderY      = 295
+	leftPanelHeaderWidth  = 605
+	leftPanelHeaderHeight = 11
+)
+
+func leftPanelTabSamplePixels(fills map[string]int) []any {
+	result := make([]any, leftPanelHeaderWidth*leftPanelHeaderHeight)
+	for index := range result {
+		result[index] = uint32(0x202020)
+	}
 	for name, point := range leftPanelTabSampleCoordinates {
-		pixels := make([]any, 16)
-		for index := range pixels {
-			pixels[index] = uint32(0x202020)
-		}
 		for index := 0; index < fills[name]; index++ {
-			pixels[index] = uint32(0xFFAA00)
+			x := int(point[0]) - leftPanelHeaderX + index%4
+			y := int(point[1]) - leftPanelHeaderY + index/4
+			result[y*leftPanelHeaderWidth+x] = uint32(0xFFAA00)
 		}
-		result[fmt.Sprintf("%d,%d", point[0], point[1])] = pixels
 	}
 	return result
 }
@@ -1357,7 +1364,7 @@ func TestEliteLeftPanelTabStateClassifiesAllFourTabsAbsentAndAmbiguous(t *testin
 			if err != nil {
 				t.Fatal(err)
 			}
-			broker := &leftPanelTabBroker{pixels: leftPanelTabSamplePixels(test.fills)}
+			broker := &leftPanelTabBroker{pixels: map[string][]any{"328,295": leftPanelTabSamplePixels(test.fills)}}
 			runner, _ := New(broker)
 			output, err := runner.Run(context.Background(), pkg, map[string]any{})
 			if err != nil {
@@ -1371,13 +1378,25 @@ func TestEliteLeftPanelTabStateClassifiesAllFourTabsAbsentAndAmbiguous(t *testin
 			if activeTab["state"] != test.wantState {
 				t.Fatalf("activeTab = %#v", activeTab)
 			}
-			if len(broker.calls) != 4 {
-				t.Fatalf("screen calls = %d, want 4", len(broker.calls))
+			if len(broker.calls) != 1 {
+				t.Fatalf("screen calls = %d, want 1", len(broker.calls))
 			}
-			for _, call := range broker.calls {
-				if call.arguments["w"] != int64(4) || call.arguments["h"] != int64(4) || call.arguments["sampling"] != "reference" {
-					t.Fatalf("screen arguments = %#v", call.arguments)
+			args := broker.calls[0].arguments
+			if args["x"] != int64(leftPanelHeaderX) || args["y"] != int64(leftPanelHeaderY) ||
+				args["w"] != int64(leftPanelHeaderWidth) || args["h"] != int64(leftPanelHeaderHeight) || args["sampling"] != "reference" {
+				t.Fatalf("screen arguments = %#v", args)
+			}
+			profile := result["profile"].(map[string]any)
+			for _, sample := range result["samples"].(map[string]any) {
+				at := sample.(map[string]any)["capturedAt"]
+				if at != profile["capturedFrom"] || at != profile["capturedThrough"] {
+					t.Fatalf("sample timestamp %v differs from frame %+v", at, profile)
 				}
+			}
+			physical := result["samples"].(map[string]any)["SYSTEM"].(map[string]any)["physicalRegion"].(map[string]any)
+			if physical["left"] != float64(877) || physical["top"] != float64(393) ||
+				physical["width"] != float64(6) || physical["height"] != float64(6) {
+				t.Fatalf("SYSTEM physical bounds on centered viewport: %+v", physical)
 			}
 		})
 	}
@@ -1389,8 +1408,7 @@ func TestEliteLeftPanelTabStateRejectsIncompletePixelEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	pixels := leftPanelTabSamplePixels(nil)
-	pixels["328,295"] = make([]any, 10)
-	broker := &leftPanelTabBroker{pixels: pixels}
+	broker := &leftPanelTabBroker{pixels: map[string][]any{"328,295": pixels[:len(pixels)-1]}}
 	runner, _ := New(broker)
 	_, err = runner.Run(context.Background(), pkg, map[string]any{})
 	if err == nil || !strings.Contains(err.Error(), "LEFT_PANEL_TAB_EVIDENCE_INVALID") || !strings.Contains(err.Error(), "pixel count is incomplete") {

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 3,
+  "version": 4,
   "title": "Read Elite Dangerous left-panel active tab",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",
@@ -10,7 +10,7 @@
   "permissions": {
     "memory": null,
     "file": null,
-    "screen": {"operations": ["readRegion"], "maxCalls": 4, "maxPixels": 64}
+    "screen": {"operations": ["readRegion"], "maxCalls": 1, "maxPixels": 6655, "captureMode": "resident-wgc"}
   },
   "limits": {"wallTimeMs": 10000, "maxSteps": 1000000, "maxResultBytes": 4096, "maxLogBytes": 2048}
 }
