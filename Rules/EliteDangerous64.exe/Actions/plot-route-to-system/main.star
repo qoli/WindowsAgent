@@ -59,6 +59,7 @@ def inspect_search(raw, target_system):
     expected = normalize_text(target_system)
     full_title = False
     fixed_title = False
+    shortened_title = False
     region_line = False
     search_placeholder = False
     exact = []
@@ -73,7 +74,9 @@ def inspect_search(raw, target_system):
         # Require a second control in its own position when the mode is lost.
         left = box["left"]
         center_y = box["centerY"]
-        fixed_title = fixed_title or (title_text.startswith("GALAXYMAP") and left >= 780 and left <= 900 and center_y >= 30 and center_y <= 55)
+        in_title_position = left >= 780 and left <= 900 and center_y >= 30 and center_y <= 55
+        fixed_title = fixed_title or (in_title_position and title_text.startswith("GALAXYMAP"))
+        shortened_title = shortened_title or (in_title_position and title_text.startswith("GALAXMAP"))
         region_line = region_line or (normalized.startswith("REGION") and left >= 820 and left <= 900 and center_y >= 55 and center_y <= 85)
         search_placeholder = search_placeholder or (normalized == "SEARCHTHEGALAXY" and left >= 680 and left <= 735 and center_y >= 115 and center_y <= 145)
         if normalized == expected and box["centerY"] >= SUGGESTION_MIN_Y and box["centerY"] <= SUGGESTION_MAX_Y:
@@ -86,7 +89,15 @@ def inspect_search(raw, target_system):
         evidence = "TITLE_WITH_REGION_LINE"
     elif fixed_title and search_placeholder:
         evidence = "TITLE_WITH_SEARCH_PLACEHOLDER"
-    return {"mapPresent": evidence != None, "mapPresenceEvidence": evidence, "exactSuggestionCount": len(exact), "suggestion": suggestion}
+    elif shortened_title and region_line and search_placeholder:
+        evidence = "SHORTENED_TITLE_WITH_BOTH_MAP_ANCHORS"
+    return {
+        "mapPresent": evidence != None,
+        "mapPresenceEvidence": evidence,
+        "searchPlaceholderVisible": search_placeholder,
+        "exactSuggestionCount": len(exact),
+        "suggestion": suggestion,
+    }
 
 def inspect_selected_system(raw, target_system):
     expected = normalize_text(target_system)
@@ -105,7 +116,7 @@ def observe_open_map(target_system):
         if observation["mapPresent"]:
             confirmations += 1
             if confirmations == 2:
-                return index + 1
+                return {"count": index + 1, "observation": observation}
         task.sleep(milliseconds=OCR_SETTLE_MS)
     fail("Galaxy Map presence did not reach two confirmed observations")
 
@@ -185,13 +196,16 @@ def open_map_via_navigation(target_system):
 
 def take_map_ownership(target_system, initial):
     count = 0
+    observation = initial["observation"]
     opened_here = not initial["present"]
     if opened_here:
         open_map_via_navigation(target_system)
-        count = observe_open_map(target_system)
+        opened = observe_open_map(target_system)
+        count = opened["count"]
+        observation = opened["observation"]
         action.clear_on_failure()
     action.on_failure(id="elite-dangerous/close-galaxy-map", inputs={}, timeout_milliseconds=15000)
-    return {"openedHere": opened_here, "observationCount": count}
+    return {"openedHere": opened_here, "observationCount": count, "emptySearch": observation["searchPlaceholderVisible"]}
 
 def observe_exact_suggestion(target_system):
     previous = None
@@ -309,11 +323,13 @@ def main(ctx):
     map_ownership = take_map_ownership(target_system, initial)
     observation_count = initial["count"] + map_ownership["observationCount"]
 
-    emit_update("FOCUSING_SEARCH", target_system, command="POINTER_CLICK", observation={"x": 900, "y": 135}, reason="FIXED_REFERENCE_SEARCH_FIELD")
+    empty_search = map_ownership["emptySearch"]
+    emit_update("FOCUSING_SEARCH", target_system, command="POINTER_CLICK", observation={"x": 900, "y": 135, "emptySearchConfirmed": empty_search}, reason="FIXED_REFERENCE_SEARCH_FIELD")
     action.call(id="elite-dangerous/pointer-click", inputs={"x": 900, "y": 135, "holdMs": 40})
     task.sleep(milliseconds=OCR_SETTLE_MS)
-    for _ in range(SEARCH_CLEAR_LIMIT):
-        action.call(id="elite-dangerous/text-entry-key", inputs={"key": "BACKSPACE"})
+    if not empty_search:
+        for _ in range(SEARCH_CLEAR_LIMIT):
+            action.call(id="elite-dangerous/text-entry-key", inputs={"key": "BACKSPACE"})
     for index in range(len(target_system)):
         key = text_key(target_system[index])
         emit_update("ENTERING_NAME", target_system, command=key, reason="COMPLETE_EXACT_NAME")

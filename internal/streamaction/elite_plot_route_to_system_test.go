@@ -186,11 +186,12 @@ func TestElitePlotRouteRequiresExactSuggestionAndVerifiesNavRoute(t *testing.T) 
 }
 
 func TestElitePlotRouteResumesObservedOpenMapAndStillRestoresView(t *testing.T) {
-	mapOnly := galaxyOCR(galaxyRegion("GALAXYEMAPTPPREALISTIC", 50))
+	title := galaxyRegion("GALAXYEMAPTPPREALISTIC", 50)
+	emptySearch := galaxyOCR(title, galaxyRegionAt("SEARCH THE GALAXY", 700, 115))
 	withSuggestion := galaxyOCR(galaxyRegion("GALAXY MAP I REALISTIC", 50), galaxyRegion("LHS 178", 165))
 	selected := galaxyOCR(galaxyRegion("LHS 178", 220))
 	caller := &plotRouteCaller{
-		search:   []json.RawMessage{mapOnly, mapOnly, withSuggestion, withSuggestion},
+		search:   []json.RawMessage{emptySearch, emptySearch, withSuggestion, withSuggestion},
 		selected: []json.RawMessage{selected, selected},
 	}
 	output, err := (Runner{Sleep: immediateSleep}).Run(
@@ -201,6 +202,9 @@ func TestElitePlotRouteResumesObservedOpenMapAndStillRestoresView(t *testing.T) 
 	}
 	if !contains(string(output), `"result":"PLOTTED"`) || !contains(string(output), `"openedMap":false`) || len(caller.controls) != 0 || caller.closeCalls != 1 {
 		t.Fatalf("output=%s controls=%v closeCalls=%d", output, caller.controls, caller.closeCalls)
+	}
+	if !equalStrings(caller.textKeys, []string{"L", "H", "S", "SPACE", "1", "7", "8"}) {
+		t.Fatalf("an empty search should only type the full name: %v", caller.textKeys)
 	}
 }
 
@@ -225,11 +229,36 @@ func TestElitePlotRouteRecognizesMapWhenStarLabelOverlapsMode(t *testing.T) {
 	}
 }
 
+func TestElitePlotRouteRecognizesShortenedTitleWithBothMapAnchors(t *testing.T) {
+	title := galaxyRegionAt("GALAX MAP REALISTIG NEIGHBOR", 820, 30)
+	region := galaxyRegionAt("REGION :INNER ORION SPUR", 845, 60)
+	placeholder := galaxyRegionAt("SEARCH THE GALAXY...", 700, 119)
+	emptyMap := galaxyOCR(title, region, placeholder)
+	suggestion := galaxyOCR(title, region, galaxyRegion("LHS 178", 165))
+	selected := galaxyOCR(galaxyRegion("LHS 178", 220))
+	caller := &plotRouteCaller{
+		search:   []json.RawMessage{emptyMap, emptyMap, suggestion, suggestion},
+		selected: []json.RawMessage{selected, selected},
+	}
+	reporter := &fixtureReporter{}
+	output, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), plotRoutePackage(t),
+		map[string]any{"targetSystem": "LHS 178", "maxJumps": int64(1)}, caller, reporter)
+	if err != nil || !contains(string(output), `"result":"PLOTTED"`) || len(caller.controls) != 0 || caller.closeCalls != 1 {
+		t.Fatalf("output=%s error=%v controls=%v closeCalls=%d", output, err, caller.controls, caller.closeCalls)
+	}
+	if !contains(joinEventPhases(reporter.payloads), `"mapPresenceEvidence":"SHORTENED_TITLE_WITH_BOTH_MAP_ANCHORS"`) ||
+		!equalStrings(caller.textKeys, []string{"L", "H", "S", "SPACE", "1", "7", "8"}) {
+		t.Fatalf("phases=%s keys=%v", joinEventPhases(reporter.payloads), caller.textKeys)
+	}
+}
+
 func TestElitePlotRouteRejectsAmbiguousMapText(t *testing.T) {
 	title := galaxyRegionAt("GALAXÝ MAP REALISTIG TEST ORIGIN", 820, 28)
 	for name, notMap := range map[string]json.RawMessage{
 		"mode words without Galaxy prefix":      galaxyOCR(galaxyRegion("SEARCH MAP REALISTIC", 50)),
 		"corrupted mode without a fixed anchor": galaxyOCR(title, galaxyRegion("REGION INNER ORION SPUR", 200)),
+		"shortened title with only placeholder": galaxyOCR(galaxyRegionAt("GALAX MAP REALISTIG", 820, 30), galaxyRegionAt("SEARCH THE GALAXY...", 700, 119)),
+		"shortened title with only region":      galaxyOCR(galaxyRegionAt("GALAX MAP REALISTIG", 820, 30), galaxyRegionAt("REGION INNER ORION SPUR", 845, 59)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			caller := &plotRouteCaller{search: []json.RawMessage{notMap, notMap, notMap, notMap, notMap, notMap, notMap, notMap}}

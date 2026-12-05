@@ -16,9 +16,11 @@ remains terminal. Other results report identical route IDs. When the Galaxy Map
 is closed, the Action opens or uses the current left panel, reaches the
 Navigation tab, and selects Galaxy Map after observing its actual focus. Each
 direction uses the latest uniquely identified focus. After two confirmations
-of the map title, it focuses the fixed search field, clears up to the maximum
-permitted name length with bounded
-Backspace inputs, enters every character of the complete System name, and
+of the map title, it focuses the fixed search field. The exact
+`SEARCH THE GALAXY` placeholder in the field on the latest confirmed map
+frame establishes an empty search. Otherwise the Action clears up to the
+maximum permitted name length with bounded Backspace inputs. It enters
+every character of the complete System name and
 requires an exact normalized suggestion row below the search field. It clicks
 only that exact OCR box, requires the selected System information panel to
 repeat the same exact name twice, holds the binding-resolved `UI_Select` on the
@@ -30,9 +32,11 @@ Galaxy Map presence uses the trusted title containing `GALAXY`, `MAP`, and
 second same-frame interface anchor. The second anchor must be the fixed
 `REGION` line or the exact `SEARCH THE GALAXY` placeholder in the search box.
 The title-only normalization accepts an accented read of the `Y` glyph.
-This covers star labels overlapping the mode text. Events record which evidence
-confirmed the map. Suggestions and selected-System confirmation use exact
-normalized name matches from their owning ROIs.
+When a star label covers the title, the observed `GALAX MAP` reading also
+identifies the map if the title is in position and both fixed anchors are
+present in the same frame. Events record which evidence confirmed the map.
+Suggestions and selected-System confirmation use exact normalized name matches
+from their owning ROIs.
 
 After two observations verify the map is open, the Action takes ownership
 of closing it on a failure while working in the map. On success it consumes
