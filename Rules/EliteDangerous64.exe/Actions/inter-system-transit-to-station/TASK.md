@@ -8,9 +8,24 @@ There is no observation-source switch on failure.
 
 This interruptible linear Streaming Action owns one visual single-hop journey
 from an origin Station, confirmed normal space, or confirmed Supercruise to one
-exact Station in one exact destination System. A docked start delegates departure to `leave-station`;
-its existing `AWAITING_AUTO_LAUNCH` event remains an explicit supervised UI
-boundary. After departure, the parent owns every time-sensitive flight step.
+exact Station in one exact destination System. A docked start requires the
+Docked flag and plots the exact one-hop route while at the Station. A current
+Status.json also supplies the open UI focus. When a parked ship's Status.json
+timestamp becomes stale, require two distinct current captures of the complete
+cockpit menu before plotting. Each qualifying capture contains `STARPORT
+SERVICES`, `AUTO LAUNCH`, and `DISEMBARK` from the existing docked-menu OCR.
+Up to six samples are observed, and an incomplete frame leaves the current
+capture unconfirmed. An unavailable Status.json or a clear Docked flag fails
+at preflight. The stream identifies which evidence confirmed the docked start.
+Before it delegates Auto Launch to `leave-station`, it freezes that route
+and matches the origin to the latest Journal Location or FSDJump. A plot or
+validation failure at this stage sends no departure or throttle input.
+If a prior attempt left the map open with the exact route already plotted,
+the docked workflow closes it and revalidates the route before Auto Launch.
+After departure the parent compares the current origin and hop against the
+frozen plan. A timestamp-only rewrite with identical contents is accepted.
+It restores and confirms the target against that revalidated route before
+starting the jump. After departure, the parent owns every time-sensitive flight step.
 `SUPERCRUISE` is an explicit start mode with its own confirmation input and
 uses the Supercruise Compass control profile; it is never inferred from a
 `NORMAL_SPACE` claim.
@@ -63,7 +78,9 @@ the Action does not blindly manipulate the icon-only filter menu.
 Missing or partial Galaxy Map results, a route mismatch, missing Station rows,
 missing bindings, ambiguous OCR, unconfirmed charging,
 cockpit transition failure, missing Supercruise HUD, a destination-name
-mismatch, child failure, or cancellation fails explicitly and commands 0%.
-It reads `NavRoute.json` only through the owning route child and never uses
-network data, prior frames, or a different perception pipeline. It never
-retries FSD or substitutes the dedicated Supercruise binding.
+mismatch, child failure, or cancellation fails explicitly. Compensation
+commands 0% from the start of a confirmed-space invocation or once a docked
+invocation may have started to leave. The workflow reads `NavRoute.json`
+through the filesystem Action and validates it with `nav-route-plan`. It
+never uses network data, prior frames, or a different perception pipeline.
+It never retries FSD or substitutes the dedicated Supercruise binding.

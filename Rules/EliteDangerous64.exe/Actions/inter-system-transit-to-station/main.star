@@ -1,4 +1,9 @@
 POLL_MS = 250
+DOCKED_FLAG = 1
+GALAXY_MAP_FOCUS = 6
+DOCKED_MENU_ATTEMPTS = 6
+DOCKED_MENU_MIN_DETECTION = 0.45
+DOCKED_MENU_MIN_RECOGNITION = 0.60
 
 def same_system_name(actual, expected):
     if actual == None or expected == None:
@@ -22,12 +27,82 @@ def emit_update(phase, sample, target_name=None, child_action=None, hyperspace_s
         },
     )
 
-def require_arrived_supercruise_resume(target_name):
+def latest_journal_position(event_types):
     tail = action.call(id="elite-dangerous/filesystem/journal-navigation-tail", inputs={})
     latest = None
     for event in tail["events"]:
-        if event["event"] == "FSDJump" and (latest == None or event["timestamp"] > latest["timestamp"]):
+        if event["event"] in event_types and event["timestamp"] != None and (latest == None or event["timestamp"] > latest["timestamp"]):
             latest = event
+    return latest
+
+def docked_menu_confirmed(raw):
+    labels = []
+    for region in raw["regions"]:
+        if region["detectionConfidence"] >= DOCKED_MENU_MIN_DETECTION and region["recognitionConfidence"] >= DOCKED_MENU_MIN_RECOGNITION:
+            text = region["text"].upper()
+            labels.append("".join([text[index] for index in range(len(text)) if text[index] in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"]))
+    return all([label in labels for label in ["STARPORTSERVICES", "AUTOLAUNCH", "DISEMBARK"]])
+
+def require_docked():
+    status = action.call(id="elite-dangerous/filesystem/status", inputs={})
+    data = status["data"]
+    flags = data.get("Flags") if data != None else None
+    if status["state"] != "AVAILABLE" or type(flags) != "int" or (flags // DOCKED_FLAG) % 2 != 1:
+        fail("docked transit requires available Status.json with Docked set before route plotting")
+    if status["freshness"] == "CURRENT":
+        emit_update("CONFIRMING_DOCKED_ORIGIN", 0, child_action="elite-dangerous/filesystem/status", reason="CURRENT_DOCKED_FLAG")
+        return data.get("GuiFocus")
+    if status["freshness"] != "STALE":
+        fail("docked transit could not establish Status.json freshness before route plotting")
+    confirmed_frames = {}
+    for attempt in range(DOCKED_MENU_ATTEMPTS):
+        raw = action.call(id="elite-dangerous/docked-cockpit-menu-text-regions", inputs={})
+        evidence = raw["evidence"]
+        complete = docked_menu_confirmed(raw)
+        if complete:
+            confirmed_frames[evidence["artifactId"]] = True
+        emit_update("CONFIRMING_DOCKED_ORIGIN", attempt + 1, child_action="elite-dangerous/docked-cockpit-menu-text-regions", reason=("STALE_DOCKED_FLAG_MENU_CONFIRMED" if complete else "STALE_DOCKED_FLAG_MENU_UNKNOWN") + ":" + evidence["capturedAt"] + ":" + str(len(confirmed_frames)))
+        if len(confirmed_frames) == 2:
+            return None
+        if attempt + 1 < DOCKED_MENU_ATTEMPTS:
+            task.sleep(milliseconds=POLL_MS)
+    fail("docked transit could not confirm a current docked cockpit menu for the stale Docked flag")
+
+def read_one_hop(destination_system):
+    raw = action.call(id="elite-dangerous/filesystem/nav-route", inputs={})
+    return action.call(id="elite-dangerous/nav-route-plan", inputs={"raw": raw, "expectedDestinationSystem": destination_system, "maxJumps": 1})
+
+def same_hop_route(first, second):
+    return first["origin"] == second["origin"] and first["hops"] == second["hops"]
+
+def leave_with_plotted_route(destination_system, route, docked_gui_focus):
+    plan = read_one_hop(destination_system)
+    if plan["routeId"] != route["currentRouteId"]:
+        fail("single-hop route snapshot changed before Auto Launch")
+    if docked_gui_focus == GALAXY_MAP_FOCUS and route["result"] == "EXISTING":
+        emit_update("RESTORING_DOCKED_VIEW", 0, target_name=destination_system, child_action="elite-dangerous/close-galaxy-map", reason="EXISTING_DOCKED_ROUTE")
+        action.call(id="elite-dangerous/close-galaxy-map", inputs={})
+        refreshed = read_one_hop(destination_system)
+        if not same_hop_route(plan, refreshed):
+            fail("single-hop route changed while closing the Galaxy Map")
+        plan = refreshed
+    latest = latest_journal_position(["Location", "FSDJump"])
+    origin = plan["origin"]
+    if latest == None or latest.get("StarSystem") != origin["name"] or latest.get("SystemAddress") != origin["systemAddress"]:
+        fail("single-hop route origin does not match the latest Journal position before Auto Launch")
+    action.on_failure(id="elite-dangerous/set-throttle", inputs={"percent": 0}, critical=True, timeout_milliseconds=2000)
+    stream.activity(message="Leaving origin station with a verified route", level="info")
+    emit_update("DEPARTURE", 0, child_action="elite-dangerous/leave-station", reason="DOCKED_ROUTE_VERIFIED:" + plan["routeId"])
+    action.call(id="elite-dangerous/leave-station", inputs={"stationConfirmed": True})
+    emit_update("DEPARTURE_COMPLETED", 0, child_action="elite-dangerous/leave-station", commanded_throttle=0, reason="NORMAL_SPACE_STOP_CONFIRMED")
+    current = read_one_hop(destination_system)
+    if not same_hop_route(plan, current):
+        fail("single-hop route changed during departure")
+    emit_update("ROUTE_REVALIDATED", 0, target_name=destination_system, child_action="elite-dangerous/nav-route-plan", commanded_throttle=0, reason="UNCHANGED_ONE_HOP:" + current["routeId"])
+    return current["routeId"]
+
+def require_arrived_supercruise_resume(target_name):
+    latest = latest_journal_position(["FSDJump"])
     if latest == None or not same_system_name(latest["StarSystem"], target_name):
         fail("latest Journal FSDJump does not match destinationSystem for arrived Supercruise resume")
     confirmations = 0
@@ -59,15 +134,11 @@ def main(ctx):
         fail("supercruiseConfirmed must be true for ARRIVED_SUPERCRUISE startMode")
 
     sample = 0
-    action.on_failure(id="elite-dangerous/set-throttle", inputs={"percent": 0}, critical=True, timeout_milliseconds=2000)
+    docked_gui_focus = None
     if start_mode == "DOCKED":
-        stream.activity(message="Leaving origin station", level="info")
-        emit_update("DEPARTURE", sample, child_action="elite-dangerous/leave-station", reason="AWAITING_CHILD_WORKFLOW")
-        action.call(id="elite-dangerous/leave-station", inputs={"stationConfirmed": True})
-        emit_update("DEPARTURE_COMPLETED", sample, child_action="elite-dangerous/leave-station", commanded_throttle=0, reason="NORMAL_SPACE_STOP_CONFIRMED")
-        jump_start_mode = "NORMAL_SPACE"
+        docked_gui_focus = require_docked()
     else:
-        jump_start_mode = start_mode
+        action.on_failure(id="elite-dangerous/set-throttle", inputs={"percent": 0}, critical=True, timeout_milliseconds=2000)
 
     if start_mode == "ARRIVED_SUPERCRUISE":
         resume = require_arrived_supercruise_resume(destination_system)
@@ -83,15 +154,22 @@ def main(ctx):
         }
         emit_update("SYSTEM_LOCKED", sample, target_name=destination_system, child_action="elite-dangerous/filesystem/journal-navigation-tail", commanded_throttle=0, reason="RESUMED_MATCHING_FSDJUMP")
     else:
+        plotted_throttle = None if start_mode == "DOCKED" else 0
         stream.activity(message="Plotting exact one-hop route", level="info")
-        emit_update("PLOTTING_ROUTE", sample, target_name=destination_system, child_action="elite-dangerous/plot-route-to-system", commanded_throttle=0)
+        emit_update("PLOTTING_ROUTE", sample, target_name=destination_system, child_action="elite-dangerous/plot-route-to-system", commanded_throttle=plotted_throttle)
         route = action.call(id="elite-dangerous/plot-route-to-system", inputs={"targetSystem": destination_system, "maxJumps": 1})
         if not route["completed"] or route["jumpCount"] != 1:
             fail("plot-route-to-system did not establish one exact hop")
-        emit_update("ROUTE_READY", sample, target_name=destination_system, child_action="elite-dangerous/plot-route-to-system", commanded_throttle=0, reason=route["result"] + ":" + route["routeId"])
+        emit_update("ROUTE_READY", sample, target_name=destination_system, child_action="elite-dangerous/plot-route-to-system", commanded_throttle=plotted_throttle, reason=route["result"] + ":" + route["routeId"])
+
+        lock_route_id = route["routeId"]
+        jump_start_mode = start_mode
+        if start_mode == "DOCKED":
+            lock_route_id = leave_with_plotted_route(destination_system, route, docked_gui_focus)
+            jump_start_mode = "NORMAL_SPACE"
 
         route_target = action.call(id="elite-dangerous/restore-single-hop-route-target", inputs={"targetSystem": destination_system})
-        if not route_target["targetLockConfirmed"] or route_target["routeId"] != route["routeId"]:
+        if not route_target["targetLockConfirmed"] or route_target["routeId"] != lock_route_id:
             fail("single-hop route target did not match the plotted route identity")
 
         stream.activity(message="Starting one-System hyperspace jump", level="info")

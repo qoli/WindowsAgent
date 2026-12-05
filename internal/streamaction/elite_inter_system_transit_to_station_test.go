@@ -30,21 +30,103 @@ type interSystemTransitCaller struct {
 	occlusionIndex       int
 	occlusionEscapes     int
 	failArrivalClearance bool
+	docked               bool
+	dockedStatusStale    bool
+	dockedMenuFrames     []dockedTransitMenuFrame
+	dockedGuiFocus       int
+	departed             bool
+	failPlot             bool
+	failClose            bool
+	wrongOrigin          bool
+	changedHop           bool
 }
+
+type dockedTransitMenuFrame struct {
+	artifact string
+	labels   []string
+}
+
+const interSystemInitialRouteID = "2026-08-12T00:00:00Z:123:1"
+const interSystemDepartedRouteID = "2026-08-12T00:00:01Z:123:1"
 
 func (c *interSystemTransitCaller) Call(_ context.Context, id string, inputs map[string]any) (json.RawMessage, error) {
 	c.calls = append(c.calls, id)
 	switch id {
+	case "elite-dangerous/filesystem/status":
+		flags := 0
+		if c.docked && !c.departed {
+			flags = 1
+		}
+		freshness := "CURRENT"
+		if c.dockedStatusStale {
+			freshness = "STALE"
+		}
+		return json.Marshal(map[string]any{"state": "AVAILABLE", "freshness": freshness, "data": map[string]any{"Flags": flags, "GuiFocus": c.dockedGuiFocus}})
+	case "elite-dangerous/docked-cockpit-menu-text-regions":
+		if len(c.dockedMenuFrames) == 0 {
+			return nil, errors.New("unexpected docked cockpit OCR observation")
+		}
+		frame := c.dockedMenuFrames[0]
+		c.dockedMenuFrames = c.dockedMenuFrames[1:]
+		var raw map[string]any
+		if err := json.Unmarshal(dockedMenuOCR(frame.labels...), &raw); err != nil {
+			return nil, err
+		}
+		raw["evidence"] = map[string]any{"artifactId": frame.artifact, "capturedAt": "2026-08-12T00:00:02Z"}
+		return json.Marshal(raw)
 	case "elite-dangerous/plot-route-to-system":
 		if inputs["targetSystem"] != "NLTT 8084" || inputs["maxJumps"] != int64(1) {
 			return nil, errors.New("unexpected one-hop route request")
 		}
-		return json.RawMessage(`{"completed":true,"result":"PLOTTED","routeId":"2026-08-12T00:00:00Z:123:1","jumpCount":1}`), nil
+		if c.failPlot {
+			return nil, errors.New("exact route plotting failed")
+		}
+		result := "PLOTTED"
+		if c.dockedGuiFocus == 6 {
+			result = "EXISTING"
+		}
+		return json.Marshal(map[string]any{
+			"completed": true, "result": result, "routeId": interSystemInitialRouteID, "currentRouteId": interSystemInitialRouteID, "jumpCount": 1,
+		})
+	case "elite-dangerous/close-galaxy-map":
+		if c.failClose {
+			return nil, errors.New("could not verify closed Galaxy Map")
+		}
+		return json.RawMessage(`{"closed":true}`), nil
+	case "elite-dangerous/filesystem/nav-route":
+		return json.RawMessage(`{"state":"AVAILABLE"}`), nil
+	case "elite-dangerous/nav-route-plan":
+		if inputs["expectedDestinationSystem"] != "NLTT 8084" || inputs["maxJumps"] != int64(1) {
+			return nil, errors.New("unexpected route verification")
+		}
+		routeID := interSystemInitialRouteID
+		hopPosition := []int{1, 2, 3}
+		if c.departed {
+			routeID = interSystemDepartedRouteID
+			if c.changedHop {
+				hopPosition = []int{4, 5, 6}
+			}
+		}
+		return json.Marshal(map[string]any{
+			"routeId": routeID,
+			"origin":  map[string]any{"name": "TEST ORIGIN", "systemAddress": 100, "starClass": "G", "starPos": []int{0, 1, 2}},
+			"hops":    []any{map[string]any{"name": "NLTT 8084", "systemAddress": 123, "starClass": "K", "starPos": hopPosition, "index": 1}},
+		})
+	case "elite-dangerous/leave-station":
+		if inputs["stationConfirmed"] != true {
+			return nil, errors.New("departure was not authorized")
+		}
+		c.departed = true
+		return json.RawMessage(`{"completed":true}`), nil
 	case "elite-dangerous/restore-single-hop-route-target":
 		if c.failRouteTarget {
 			return nil, errors.New("route target was not independently confirmed")
 		}
-		return json.RawMessage(`{"targetLockConfirmed":true,"routeId":"2026-08-12T00:00:00Z:123:1","targetSystemAddress":123}`), nil
+		routeID := interSystemInitialRouteID
+		if c.departed {
+			routeID = interSystemDepartedRouteID
+		}
+		return json.Marshal(map[string]any{"targetLockConfirmed": true, "routeId": routeID, "targetSystemAddress": 123})
 	case "elite-dangerous/hyperspace-jump-to-system":
 		c.jumpStartModes = append(c.jumpStartModes, inputs["startMode"].(string))
 		c.jumpTargetLocks = append(c.jumpTargetLocks, inputs["targetLockConfirmed"].(bool))
@@ -93,6 +175,15 @@ func (c *interSystemTransitCaller) Call(_ context.Context, id string, inputs map
 		return json.RawMessage(`{"supercruiseHud":{"state":"ACTIVE"}}`), nil
 	case "elite-dangerous/filesystem/journal-navigation-tail":
 		c.journalCalls++
+		if c.docked {
+			origin := "TEST ORIGIN"
+			if c.wrongOrigin {
+				origin = "OTHER ORIGIN"
+			}
+			return json.Marshal(map[string]any{"events": []any{map[string]any{
+				"event": "Location", "timestamp": "2026-08-12T00:00:00Z", "StarSystem": origin, "SystemAddress": 100,
+			}}})
+		}
 		if c.resumeJournal {
 			return json.RawMessage(`{"state":"AVAILABLE","events":[{"timestamp":"2026-08-12T07:56:44Z","event":"FSDJump","StarSystem":"Nltt 8084","SystemAddress":123,"JumpType":null,"RemainingJumpsInRoute":null}]}`), nil
 		}
@@ -156,6 +247,135 @@ func interSystemInputs() map[string]any {
 		"supercruiseConfirmed":          false,
 		"stationCompatibilityConfirmed": true,
 		"autoThrottleConfirmed":         true,
+	}
+}
+
+func runEliteDockedTransit(t *testing.T, caller *interSystemTransitCaller, reporter *fixtureReporter) (json.RawMessage, error) {
+	t.Helper()
+	pkg, err := Load(interSystemTransitPackageRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs := interSystemInputs()
+	inputs["startMode"] = "DOCKED"
+	inputs["normalSpaceConfirmed"] = false
+	return (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, inputs, caller, reporter)
+}
+
+func TestEliteInterSystemTransitPlotsDockedThenRevalidatesBeforeJump(t *testing.T) {
+	caller := &interSystemTransitCaller{docked: true}
+	reporter := &fixtureReporter{}
+	output, err := runEliteDockedTransit(t, caller, reporter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"elite-dangerous/filesystem/status",
+		"elite-dangerous/plot-route-to-system",
+		"elite-dangerous/filesystem/nav-route",
+		"elite-dangerous/nav-route-plan",
+		"elite-dangerous/filesystem/journal-navigation-tail",
+		"elite-dangerous/leave-station",
+		"elite-dangerous/filesystem/nav-route",
+		"elite-dangerous/nav-route-plan",
+		"elite-dangerous/restore-single-hop-route-target",
+		"elite-dangerous/hyperspace-jump-to-system",
+	}
+	if len(caller.calls) < len(want) || !equalStrings(caller.calls[:len(want)], want) {
+		t.Fatalf("calls=%v", caller.calls)
+	}
+	if !equalStrings(caller.jumpStartModes, []string{"NORMAL_SPACE"}) ||
+		!contains(string(output), interSystemInitialRouteID) ||
+		!contains(joinEventPhases(reporter.payloads), "UNCHANGED_ONE_HOP:"+interSystemDepartedRouteID) {
+		t.Fatalf("modes=%v output=%s events=%v", caller.jumpStartModes, output, reporter.payloads)
+	}
+}
+
+func TestEliteInterSystemTransitDoesNotLaunchWithAnUnverifiedDockedRoute(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		caller *interSystemTransitCaller
+		reason string
+	}{
+		{"undocked", &interSystemTransitCaller{}, "with Docked set"},
+		{"plot failed", &interSystemTransitCaller{docked: true, failPlot: true}, "exact route plotting failed"},
+		{"open map failed to close", &interSystemTransitCaller{docked: true, dockedGuiFocus: 6, failClose: true}, "could not verify closed Galaxy Map"},
+		{"wrong origin", &interSystemTransitCaller{docked: true, wrongOrigin: true}, "does not match the latest Journal position"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := runEliteDockedTransit(t, tc.caller, &fixtureReporter{})
+			if err == nil || !contains(err.Error(), tc.reason) || tc.caller.departed || len(tc.caller.throttles) != 0 {
+				t.Fatalf("error=%v calls=%v throttles=%v", err, tc.caller.calls, tc.caller.throttles)
+			}
+		})
+	}
+}
+
+func TestEliteInterSystemTransitConfirmsStaleDockedFlagWithCurrentMenu(t *testing.T) {
+	complete := []string{"STARPORT SERVICES", "AUTO LAUNCH", "DISEMBARK"}
+	caller := &interSystemTransitCaller{docked: true, dockedStatusStale: true, dockedMenuFrames: []dockedTransitMenuFrame{
+		{"capture-1", complete}, {"capture-2", []string{"STARPORT SERVICES", "DISEMBARK"}}, {"capture-3", complete},
+	}}
+	reporter := &fixtureReporter{}
+	_, err := runEliteDockedTransit(t, caller, reporter)
+	want := []string{
+		"elite-dangerous/filesystem/status",
+		"elite-dangerous/docked-cockpit-menu-text-regions",
+		"elite-dangerous/docked-cockpit-menu-text-regions",
+		"elite-dangerous/docked-cockpit-menu-text-regions",
+		"elite-dangerous/plot-route-to-system",
+	}
+	if err != nil || len(caller.calls) < len(want) || !equalStrings(caller.calls[:len(want)], want) || !caller.departed {
+		t.Fatalf("error=%v calls=%v", err, caller.calls)
+	}
+	if !contains(joinEventPhases(reporter.payloads), "STALE_DOCKED_FLAG_MENU_CONFIRMED:2026-08-12T00:00:02Z:2") {
+		t.Fatalf("events=%s", joinEventPhases(reporter.payloads))
+	}
+}
+
+func TestEliteInterSystemTransitDoesNotPlotAfterRepeatedDockedMenuCapture(t *testing.T) {
+	repeated := dockedTransitMenuFrame{"same-capture", []string{"STARPORT SERVICES", "AUTO LAUNCH", "DISEMBARK"}}
+	caller := &interSystemTransitCaller{docked: true, dockedStatusStale: true, dockedMenuFrames: []dockedTransitMenuFrame{
+		repeated, repeated, repeated, repeated, repeated, repeated,
+	}}
+	_, err := runEliteDockedTransit(t, caller, &fixtureReporter{})
+	if err == nil || !contains(err.Error(), "could not confirm a current docked cockpit menu") || caller.departed || len(caller.throttles) != 0 {
+		t.Fatalf("error=%v calls=%v throttle=%v", err, caller.calls, caller.throttles)
+	}
+	for _, id := range caller.calls {
+		if id == "elite-dangerous/plot-route-to-system" {
+			t.Fatalf("same capture triggered route plotting: %v", caller.calls)
+		}
+	}
+}
+
+func TestEliteInterSystemTransitClosesMapOfAnExistingDockedRouteBeforeLaunch(t *testing.T) {
+	caller := &interSystemTransitCaller{docked: true, dockedGuiFocus: 6}
+	reporter := &fixtureReporter{}
+	_, err := runEliteDockedTransit(t, caller, reporter)
+	want := []string{
+		"elite-dangerous/filesystem/status",
+		"elite-dangerous/plot-route-to-system",
+		"elite-dangerous/filesystem/nav-route",
+		"elite-dangerous/nav-route-plan",
+		"elite-dangerous/close-galaxy-map",
+		"elite-dangerous/filesystem/nav-route",
+		"elite-dangerous/nav-route-plan",
+		"elite-dangerous/filesystem/journal-navigation-tail",
+		"elite-dangerous/leave-station",
+	}
+	if err != nil || len(caller.calls) < len(want) || !equalStrings(caller.calls[:len(want)], want) ||
+		!contains(joinEventPhases(reporter.payloads), "RESTORING_DOCKED_VIEW") {
+		t.Fatalf("error=%v calls=%v", err, caller.calls)
+	}
+}
+
+func TestEliteInterSystemTransitStopsWhenTheHopChangesDuringDeparture(t *testing.T) {
+	caller := &interSystemTransitCaller{docked: true, changedHop: true}
+	_, err := runEliteDockedTransit(t, caller, &fixtureReporter{})
+	if err == nil || !contains(err.Error(), "route changed during departure") || !caller.departed ||
+		len(caller.jumpStartModes) != 0 || !equalInt64s(caller.throttles, []int64{0}) {
+		t.Fatalf("error=%v calls=%v throttles=%v", err, caller.calls, caller.throttles)
 	}
 }
 
