@@ -85,6 +85,7 @@ def observe():
         "observationScope": "FULL",
         "flightStatus": flight["flightStatus"]["state"],
         "flightPromptText": flight["source"]["text"],
+        "flightPromptCapturedAt": flight.get("recognition", {}).get("evidence", {}).get("capturedAt"),
         "massLock": ship["shipStatus"]["massLock"]["state"],
         "observedSpeedState": speed["observedSpeedState"],
         "observedSpeedDisplayValue": speed["observedSpeedDisplayValue"],
@@ -145,6 +146,7 @@ def emit_update(phase, sample, observation, gate, commanded_throttle=None, instr
             "observationScope": observation["observationScope"],
             "flightStatus": observation["flightStatus"],
             "flightPromptText": observation["flightPromptText"],
+            "flightPromptCapturedAt": observation.get("flightPromptCapturedAt"),
             "massLock": observation["massLock"],
             "observedSpeedState": observation["observedSpeedState"],
             "observedSpeedDisplayValue": observation["observedSpeedDisplayValue"],
@@ -317,11 +319,13 @@ def main(ctx):
 
     samples_since_auto_launch_seen = 0
     movement_seen = observation["observedSpeedState"] == "MOVING"
+    queue_movement_required = observation["flightStatus"] == "WAITING_IN_QUEUE"
     maximum_observed_speed = observation["observedSpeedDisplayValue"] if observation["observedSpeedState"] == "MOVING" else None
     low_speed_samples = []
     handover_evidence = "NONE"
     handover_confirmed = False
     unknown_mass_lock_count = 0
+    conflicting_prompt_at = None
     for _ in range(AUTO_LAUNCH_HANDOVER_LIMIT):
         attempt = observe()
         sample += 1
@@ -360,6 +364,32 @@ def main(ctx):
             emit_update("HANDOVER_CANDIDATE", sample, observation, gate)
             return complete_stopped_departure(sample, observation, gate, wgc_error_count, samples_since_auto_launch_seen, movement_seen, maximum_observed_speed, low_speed_samples, handover_evidence)
         flight_status = observation["flightStatus"]
+        if flight_status in ["AUTO_DOCK", "SLOW_DOWN_FOR_AUTO_DOCK"]:
+            captured_at = observation.get("flightPromptCapturedAt")
+            gate = gate_state(
+                auto_launch_seen=True,
+                samples_since_auto_launch_seen=0,
+                movement_seen=movement_seen,
+                maximum_observed_speed=maximum_observed_speed,
+                decision="WAITING_FOR_CONSISTENT_FLIGHT_PROMPT",
+            )
+            emit_update("AUTO_LAUNCH_ACTIVE", sample, observation, gate)
+            if captured_at == None:
+                fail("Auto Launch conflicting prompt has no capture timestamp")
+            if conflicting_prompt_at != None and captured_at != conflicting_prompt_at:
+                fail("Two current frames showed a conflicting docking prompt during Auto Launch: " + flight_status)
+            conflicting_prompt_at = captured_at
+            samples_since_auto_launch_seen = 0
+            low_speed_samples = []
+            task.sleep(milliseconds=POLL_MS)
+            continue
+        conflicting_prompt_at = None
+
+        if flight_status == "WAITING_IN_QUEUE":
+            queue_movement_required = True
+        elif flight_status == "AUTO_LAUNCH" and observation["observedSpeedState"] == "MOVING":
+            queue_movement_required = False
+
         if flight_status == "AUTO_LAUNCH" or flight_status == "WAITING_IN_QUEUE":
             samples_since_auto_launch_seen = 0
             low_speed_samples = []
@@ -374,7 +404,7 @@ def main(ctx):
                 maximum_observed_speed = speed_value
             movement_seen = True
 
-        handover_candidate = movement_seen and samples_since_auto_launch_seen >= AUTO_LAUNCH_ABSENCE_STABLE and mass_lock == "ON"
+        handover_candidate = not queue_movement_required and movement_seen and samples_since_auto_launch_seen >= AUTO_LAUNCH_ABSENCE_STABLE and mass_lock == "ON"
         if handover_candidate:
             if observation["observedSpeedState"] == "STOPPED" or observation["observedSpeedState"] == "LOW_SPEED":
                 low_speed_samples.append(sample)
@@ -390,6 +420,8 @@ def main(ctx):
         decision = "WAITING_FOR_MOVEMENT"
         if flight_status == "AUTO_LAUNCH" or flight_status == "WAITING_IN_QUEUE":
             decision = "AUTO_LAUNCH_VISIBLE"
+        elif queue_movement_required:
+            decision = "WAITING_FOR_QUEUE_DEPARTURE"
         elif not movement_seen:
             decision = "WAITING_FOR_MOVEMENT"
         elif samples_since_auto_launch_seen < AUTO_LAUNCH_ABSENCE_STABLE:

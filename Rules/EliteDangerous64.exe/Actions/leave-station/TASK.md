@@ -21,7 +21,17 @@ garbage is neutral rather than a false clear signal. While Mass Lock remains
 `ON`, the low-speed handover accepts two classified `STOPPED` or `LOW_SPEED`
 observations within an eight-sample window. `UNKNOWN` never contributes to a
 Gate. Intervening `UNKNOWN` samples do not erase valid low-speed evidence,
-while a later `MOVING` observation does. If the observed Auto Launch lifecycle
+while a later `MOVING` observation does. A `WAITING_IN_QUEUE` prompt also
+requires fresh evidence of `AUTO_LAUNCH` with `MOVING` speed before the
+low-speed handover can proceed. The game can remove its prompt when the
+station's exit timer expires. Prior movement and a blank prompt while the
+ship remains queued cannot authorize throttle. `WAITING_FOR_QUEUE_DEPARTURE`
+records this decision. A positively observed Mass Lock release can still
+complete the game-controlled departure. After Auto Launch is confirmed, a
+single conflicting docking prompt leaves control with the game and clears the
+pending handover evidence. The event preserves the prompt text and capture
+timestamp. Two distinct consecutive docking-prompt observations end the
+workflow explicitly. If the observed Auto Launch lifecycle
 itself releases Mass Lock after movement was proved, the Action records
 `AUTO_LAUNCH_MASS_LOCK_RELEASE`, commands 0%, and proceeds directly to visual
 stop verification; it must not inject a late 100% command after the ship has

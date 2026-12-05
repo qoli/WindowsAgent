@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -33,6 +34,8 @@ type leaveStationCaller struct {
 	shipSpeedCalls               int
 	prepareAutoLaunchCalls       int
 	autoLaunchCycles             map[int]bool
+	queueCycles                  map[int]bool
+	dockingPromptCycles          map[int]bool
 	speedByCycle                 map[int]int
 	throttles                    []int
 }
@@ -85,7 +88,17 @@ func (c *leaveStationCaller) Call(_ context.Context, id string, inputs map[strin
 		} else if c.promptGarbageAfterLaunch && c.cycle >= 4 {
 			text = "V0AVVM"
 		}
-		return json.Marshal(map[string]any{"flightStatus": map[string]any{"state": state}, "source": map[string]any{"text": text}})
+		if c.queueCycles[c.cycle] {
+			state, text = "WAITING_IN_QUEUE", "WAITING IN QUEUE"
+		}
+		if c.dockingPromptCycles[c.cycle] {
+			state, text = "SLOW_DOWN_FOR_AUTO_DOCK", "SLOW DOWN FOR AUTO DOCK"
+		}
+		return json.Marshal(map[string]any{
+			"flightStatus": map[string]any{"state": state},
+			"source":       map[string]any{"text": text},
+			"recognition":  map[string]any{"evidence": map[string]any{"capturedAt": "frame-" + strconv.Itoa(c.cycle)}},
+		})
 	case "elite-dangerous/ship-status":
 		c.shipStatusCalls++
 		state := "ON"
@@ -323,6 +336,46 @@ func TestEliteLeaveStationWorkflowFailsWhenZeroSpeedIsNotVisuallyConfirmed(t *te
 	}
 }
 
+func TestEliteLeaveStationRequiresTwoCurrentConflictingDockingPrompts(t *testing.T) {
+	pkg := loadEliteLeaveStationPackage(t)
+	for _, tc := range []struct {
+		name       string
+		conflicts  map[int]bool
+		repeated   bool
+		wantEvents int
+	}{
+		{name: "isolated docking prompt", conflicts: map[int]bool{5: true}, wantEvents: 1},
+		{name: "repeated docking prompt", conflicts: map[int]bool{5: true, 6: true}, repeated: true, wantEvents: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			caller := &leaveStationCaller{dockingPromptCycles: tc.conflicts}
+			reporter := &leaveStationReporter{}
+			output, err := (Runner{Sleep: immediateSleep}).Run(
+				context.Background(), pkg, map[string]any{"stationConfirmed": true}, caller, reporter,
+			)
+			if tc.repeated {
+				if err == nil || !strings.Contains(err.Error(), "Two current frames showed a conflicting docking prompt") || len(caller.throttles) != 0 {
+					t.Fatalf("error=%v throttle=%v", err, caller.throttles)
+				}
+			} else if err != nil || !contains(string(output), `"finalStopState":"CONFIRMED"`) {
+				t.Fatalf("output=%s error=%v", output, err)
+			}
+			count := 0
+			for _, event := range reporter.payloads {
+				if event["gateDecision"] == "WAITING_FOR_CONSISTENT_FLIGHT_PROMPT" {
+					count++
+					if event["flightPromptCapturedAt"] == nil || event["commandedThrottle"] != nil || event["flightStatus"] != "SLOW_DOWN_FOR_AUTO_DOCK" {
+						t.Fatalf("conflict event=%v", event)
+					}
+				}
+			}
+			if count != tc.wantEvents {
+				t.Fatalf("conflict events=%d, want %d", count, tc.wantEvents)
+			}
+		})
+	}
+}
+
 func TestEliteLeaveStationWorkflowAcceptsAutoLaunchMassLockReleaseWithoutLateFullThrottle(t *testing.T) {
 	pkg := loadEliteLeaveStationPackage(t)
 	caller := &leaveStationCaller{massOffAt: 10}
@@ -347,6 +400,61 @@ func TestEliteLeaveStationWorkflowAcceptsAutoLaunchMassLockReleaseWithoutLateFul
 	}
 	if !seenRelease {
 		t.Fatalf("missing Auto Launch Mass Lock release evidence: %#v", reporter.payloads)
+	}
+}
+
+func TestEliteLeaveStationQueueRequiresCurrentDepartureEvidence(t *testing.T) {
+	pkg := loadEliteLeaveStationPackage(t)
+	for _, tc := range []struct {
+		name          string
+		resumedSpeed  int
+		massOffAt     int
+		wantThrottles []int
+	}{
+		{name: "queue prompt disappears while still stopped", massOffAt: 2000},
+		{name: "game resumes Auto Launch and moves", resumedSpeed: 34, massOffAt: 17, wantThrottles: []int{100, 0}},
+		{name: "game leaves Mass Lock without throttle handover", massOffAt: 15, wantThrottles: []int{0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			caller := &leaveStationCaller{
+				massOffAt:        tc.massOffAt,
+				autoLaunchCycles: map[int]bool{2: true, 3: true, 7: true},
+				queueCycles:      map[int]bool{4: true, 5: true, 6: true},
+				speedByCycle:     map[int]int{3: 24, 4: 6, 5: 0, 6: 0, 7: tc.resumedSpeed},
+			}
+			for cycle := 8; cycle <= 13; cycle++ {
+				caller.speedByCycle[cycle] = 0
+			}
+			if tc.resumedSpeed > 0 {
+				caller.speedByCycle[14] = 54
+			}
+			reporter := &leaveStationReporter{}
+			output, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, map[string]any{"stationConfirmed": true}, caller, reporter)
+			if len(tc.wantThrottles) == 0 {
+				if err == nil || !strings.Contains(err.Error(), "Auto Launch visual handover was not confirmed") {
+					t.Fatalf("unexpected error=%v", err)
+				}
+			} else if err != nil || !strings.Contains(string(output), `"finalStopState":"CONFIRMED"`) {
+				t.Fatalf("output=%s error=%v", output, err)
+			}
+			if !slices.Equal(caller.throttles, tc.wantThrottles) {
+				t.Fatalf("throttles=%v, want %v", caller.throttles, tc.wantThrottles)
+			}
+			if tc.resumedSpeed == 0 {
+				seenQueueWait := false
+				for _, payload := range reporter.payloads {
+					if payload["gateDecision"] == "WAITING_FOR_QUEUE_DEPARTURE" {
+						seenQueueWait = true
+						if payload["handoverCandidate"] != false || payload["commandedThrottle"] != nil {
+							t.Fatalf("queued flight authorized a command: %#v", payload)
+						}
+					}
+				}
+				if !seenQueueWait {
+					t.Fatal("queue hold decision was not reported")
+				}
+			}
+		})
 	}
 }
 
