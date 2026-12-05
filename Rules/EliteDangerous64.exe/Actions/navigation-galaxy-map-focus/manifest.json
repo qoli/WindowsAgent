@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 1,
+  "version": 2,
   "title": "Observe Galaxy Map control focus in Elite Dangerous Navigation",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",
@@ -10,7 +10,7 @@
   "permissions": {
     "memory": null,
     "file": null,
-    "screen": {"operations": ["readRegion"], "maxCalls": 6, "maxPixels": 1720}
+    "screen": {"operations": ["readRegion"], "maxCalls": 3, "maxPixels": 12966, "captureMode": "resident-wgc"}
   },
   "limits": {"wallTimeMs": 5000, "maxSteps": 150000, "maxResultBytes": 2048, "maxLogBytes": 1024}
 }
