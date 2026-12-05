@@ -5,6 +5,7 @@ ARRIVAL_PRESENT_CONFIRMATIONS = 2
 ARRIVAL_LIMIT = 240
 SUPERCRUISE_HUD_CONFIRMATIONS = 2
 MAX_TRANSIENT_WGC_OBSERVATION_ERRORS = 5
+INITIAL_OCCLUSION_RECHECKS = 4
 POST_ALIGNMENT_HEAT_LIMIT = 60
 POST_ALIGNMENT_HEAT_CONFIRMATIONS = 3
 POST_ALIGNMENT_HEAT_SAMPLES = 12
@@ -63,13 +64,34 @@ def substantial_post_alignment_obstruction(obstruction):
         obstruction["centerCoverageRatio"] >= POST_ALIGNMENT_BLOCKING_CENTER_RATIO
     )
 
+def observe_initial_occlusion(target_system, sample):
+    observation = action.call(id="elite-dangerous/hyperspace-target-occlusion", inputs={})["occlusion"]
+    if observation["safeToCharge"] or observation["state"] != "CLEAR":
+        return observation
+    action.call(id="elite-dangerous/set-throttle", inputs={"percent": 0})
+    safe_frames = {}
+    for _ in range(INITIAL_OCCLUSION_RECHECKS):
+        task.sleep(milliseconds=POLL_MS)
+        raw = action.call(id="elite-dangerous/hyperspace-target-occlusion", inputs={})
+        observation = raw["occlusion"]
+        captured_at = raw["profile"]["capturedAt"]
+        if observation["safeToCharge"] and captured_at != None:
+            safe_frames[captured_at] = True
+        reason = observation["state"] + ":SAFE=" + str(observation["safeToCharge"]) + ":MAX_CELL=" + str(observation["maximumCellCoverageRatio"]) + ":SAFE_FRAMES=" + str(len(safe_frames)) + ":CAPTURE=" + str(captured_at)
+        emit_update("RECHECKING_INITIAL_OCCLUSION", sample, target_system, child_action="elite-dangerous/hyperspace-target-occlusion", commanded_throttle=0, reason=reason)
+        if observation["state"] != "CLEAR" or (observation["safeToCharge"] and len(safe_frames) >= 2):
+            return observation
+    if observation["safeToCharge"]:
+        fail("stellar preflight did not confirm two distinct safe views after an initial unsafe reading")
+    return observation
+
 def align_target(target_system, sample, phase, start_mode):
     escape_count = 0
     latest_escape = None
     for _ in range(3):
         # A completed clearance verifies Supercruise and leaves throttle at 0%.
         current_mode = "SUPERCRUISE" if escape_count > 0 else start_mode
-        obstruction = action.call(id="elite-dangerous/hyperspace-target-occlusion", inputs={})["occlusion"]
+        obstruction = observe_initial_occlusion(target_system, sample)
         if not obstruction["safeToCharge"]:
             if escape_count >= 2:
                 fail("hyperspace target remained stellar-obstructed after two Supercruise escapes")

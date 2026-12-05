@@ -5,7 +5,14 @@ jump to an exact System. With `targetLockConfirmed=false` it verifies or
 acquires the named Navigation target. With `targetLockConfirmed=true` it uses
 the caller's explicit evidence boundary and does not reopen Navigation. It first
 requires the current stellar `safeToCharge` Gate and completes any necessary
-stellar-angle clearance. In normal space it then checks the selected target
+stellar-angle clearance. If the view is `CLEAR` but a sample fails the strict
+Gate, command 0% and reobserve before selecting the clearance maneuver. Two distinct
+`safeToCharge` captures within four rechecks, including the final capture, pass
+the initial Gate. A contradictory blocking or partial view takes the existing
+clearance path immediately. When the latest view remains unsafe after the
+rechecks, the existing clearance path applies. If only the last view is safe,
+the Action stops before choosing a maneuver. The stream reports each sample
+and the number of qualifying captures. In normal space it then checks the selected target
 with `supercruise-target-position` using `HUD_OVERLAY_AWARE`. When the current
 observation confirms both the selected identity and a reticle, the workflow
 hands off to `align-visible-target`, which commands 0% before steering and

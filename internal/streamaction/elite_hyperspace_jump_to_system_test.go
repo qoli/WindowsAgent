@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,6 +24,7 @@ type hyperspaceJumpCaller struct {
 	throttles                []int
 	forceObstruction         bool
 	initialObstructions      int
+	initialClearSamples      []bool
 	postAlignObstruction     bool
 	heatUnknown              bool
 	occlusionCalls           int
@@ -44,6 +46,19 @@ func (c *hyperspaceJumpCaller) Call(_ context.Context, id string, inputs map[str
 	case "elite-dangerous/hyperspace-target-occlusion":
 		c.calls = append(c.calls, id)
 		c.occlusionCalls++
+		if len(c.initialClearSamples) != 0 {
+			safe := c.initialClearSamples[0]
+			c.initialClearSamples = c.initialClearSamples[1:]
+			cellRatio := 0.020408
+			if safe {
+				cellRatio = 0.019133
+			}
+			return json.Marshal(map[string]any{
+				"profile": map[string]any{"capturedAt": fmt.Sprintf("2026-01-01T00:00:%02dZ", c.occlusionCalls)},
+				"occlusion": map[string]any{"state": "CLEAR", "stellarCoverageRatio": 0.003, "centerCoverageRatio": 0,
+					"maximumCellCoverageRatio": cellRatio, "safeToCharge": safe},
+			})
+		}
 		if (c.forceObstruction && c.occlusionCalls == 1) || c.occlusionCalls <= c.initialObstructions {
 			return json.RawMessage(`{"occlusion":{"state":"BLOCKING","stellarCoverageRatio":0.2,"centerCoverageRatio":0.01,"maximumCellCoverageRatio":1,"directionConfidence":0.9,"recommendedControl":"PITCH_UP","safeToCharge":false}}`), nil
 		}
@@ -130,6 +145,26 @@ func (c *hyperspaceJumpCaller) Call(_ context.Context, id string, inputs map[str
 		return json.RawMessage(`{"supercruiseHud":{"state":"ACTIVE"}}`), nil
 	default:
 		return nil, errors.New("unexpected hyperspace child Action: " + id)
+	}
+}
+
+func TestEliteHyperspaceJumpRechecksMarginallyUnsafeClearViewBeforeEscape(t *testing.T) {
+	caller := &hyperspaceJumpCaller{initialClearSamples: []bool{false, true, false, true}}
+	reporter := &fixtureReporter{}
+	output, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), loadEliteHyperspaceJumpPackage(t), hyperspaceJumpInputs(), caller, reporter)
+	if err != nil || !strings.Contains(string(output), `"completed":true`) || len(caller.clearStartModes) != 0 || caller.hyperspaceControls != 1 {
+		t.Fatalf("output=%s error=%v escapeModes=%v FSD=%d", output, err, caller.clearStartModes, caller.hyperspaceControls)
+	}
+	if caller.occlusionCalls != 6 || len(caller.throttles) == 0 || caller.throttles[0] != 0 || !strings.Contains(joinEventPhases(reporter.payloads), "SAFE_FRAMES=2") {
+		t.Fatalf("read count=%d throttles=%v events=%s", caller.occlusionCalls, caller.throttles, joinEventPhases(reporter.payloads))
+	}
+}
+
+func TestEliteHyperspaceJumpClearsWhenStrictGateStaysUnsafe(t *testing.T) {
+	caller := &hyperspaceJumpCaller{initialClearSamples: []bool{false, false, false, false, false}}
+	output, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), loadEliteHyperspaceJumpPackage(t), hyperspaceJumpInputs(), caller, &fixtureReporter{})
+	if err != nil || !strings.Contains(string(output), `"completed":true`) || !equalStrings(caller.clearStartModes, []string{"NORMAL_SPACE"}) || caller.hyperspaceControls != 1 {
+		t.Fatalf("output=%s error=%v escapeModes=%v FSD=%d", output, err, caller.clearStartModes, caller.hyperspaceControls)
 	}
 }
 
