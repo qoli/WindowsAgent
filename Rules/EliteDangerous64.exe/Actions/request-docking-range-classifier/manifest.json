@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 6,
+  "version": 7,
   "title": "Classify Elite Dangerous request docking range",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",

@@ -120,3 +120,55 @@ func TestEliteNamedStationDistanceRejectsDetachedRightAlignedAltitude(t *testing
 		})
 	}
 }
+
+func TestEliteNamedStationDistanceAnchorsExactWrappedName(t *testing.T) {
+	first := namedDistanceRegion("EMBERGATE", 964, 354, 91, 15, .95, .98)
+	last := namedDistanceRegion("STATION", 966, 375, 62, 14, .86, .97)
+	below := namedDistanceRegion("9.93km", 984, 400, 61, 16, .89, .98)
+	above := namedDistanceRegion("7.20km", 990, 337, 65, 15, .89, .98)
+	pkg, err := scriptpackage.Load(requestDockingRangePackageRoot(t), "elite-dangerous/request-docking-range-classifier")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner, err := New(&fixtureBroker{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name    string
+		regions []any
+		state   string
+		meters  any
+		reason  string
+	}{
+		{"below the last line", []any{below, last, first}, "DENIED", float64(9930), "DISPLAY_DISTANCE_AT_OR_ABOVE_THRESHOLD"},
+		{"above the first line", []any{first, last, above}, "ALLOWED", float64(7200), "DISPLAY_DISTANCE_BELOW_THRESHOLD"},
+		{"misaligned name line", []any{first, namedDistanceRegion("STATION", 994, 375, 62, 14, .86, .97), below}, "UNKNOWN", nil, "TARGET_NAME_UNCONFIRMED"},
+		{"detached name line", []any{first, namedDistanceRegion("STATION", 966, 422, 62, 14, .86, .97), below}, "UNKNOWN", nil, "TARGET_NAME_UNCONFIRMED"},
+		{"weak name line", []any{first, namedDistanceRegion("STATION", 966, 375, 62, 14, .86, .74), below}, "UNKNOWN", nil, "TARGET_NAME_UNCONFIRMED"},
+		{"duplicate name", []any{first, last, namedDistanceRegion("EMBERGATE STATION", 964, 450, 130, 15, .95, .98), below}, "UNKNOWN", nil, "TARGET_NAME_AMBIGUOUS"},
+		{"malformed number", []any{first, last, namedDistanceRegion("9..93km", 984, 400, 61, 16, .89, .98)}, "UNKNOWN", nil, "DISTANCE_TEXT_INVALID"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			input := requestDockingRangeClassifierInput(test.regions)
+			input["expectedTargetName"] = "Embergate Station"
+			output, err := runner.Run(context.Background(), pkg, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result map[string]any
+			if err := json.Unmarshal(output, &result); err != nil {
+				t.Fatal(err)
+			}
+			gate := result["requestDockingRange"].(map[string]any)
+			evidence := gate["evidence"].(map[string]any)
+			if gate["state"] != test.state || gate["distanceMeters"] != test.meters || evidence["reason"] != test.reason {
+				t.Fatalf("unexpected named distance: %s", output)
+			}
+			if test.meters != nil && (evidence["matchedTargetName"] != "EMBERGATE STATION" ||
+				evidence["targetNameDetectionConfidence"] != 0.86 || evidence["targetNameRecognitionConfidence"] != 0.97) {
+				t.Fatalf("unexpected wrapped name evidence: %s", output)
+			}
+		})
+	}
+}

@@ -1,6 +1,9 @@
 MIN_DETECTION_CONFIDENCE = 0.70
 MIN_RECOGNITION_CONFIDENCE = 0.75
 THRESHOLD_METERS = 7500.0
+WRAPPED_NAME_LEFT_TOLERANCE_PIXELS = 16.0
+WRAPPED_NAME_MIN_CENTER_GAP_PIXELS = 12.0
+WRAPPED_NAME_MAX_CENTER_GAP_PIXELS = 36.0
 
 UNIT_MULTIPLIERS = {
     "M": 1.0,
@@ -109,36 +112,63 @@ def adjacent_lines(upper, lower, line_height):
     gap = lower["top"] - upper["bottom"]
     return upper["top"] < lower["top"] and gap >= -0.25 * line_height and gap <= 1.5 * line_height
 
-def named_distance_layout(distance_region, name_region):
+def line_height(box):
+    return box["bottom"] - box["top"]
+
+def name_match(first, last, text):
+    return {
+        "text": text,
+        "firstBox": region_box(first),
+        "lastBox": region_box(last),
+        "detectionConfidence": min(first["detectionConfidence"], last["detectionConfidence"]),
+        "recognitionConfidence": min(first["recognitionConfidence"], last["recognitionConfidence"]),
+    }
+
+def matching_names(regions, expected_target_name):
+    words = [normalized_name(word) for word in expected_target_name.split() if normalized_name(word)]
+    if not words:
+        fail("expectedTargetName must contain ASCII letters or digits")
+    qualified = {}
+    for region in regions:
+        if region["detectionConfidence"] >= MIN_DETECTION_CONFIDENCE and region["recognitionConfidence"] >= MIN_RECOGNITION_CONFIDENCE:
+            qualified.setdefault(normalized_name(region["text"]), []).append(region)
+    matches = [name_match(region, region, region["text"]) for region in qualified.get("".join(words), [])]
+    for split in range(1, len(words)):
+        for first in qualified.get("".join(words[:split]), []):
+            for last in qualified.get("".join(words[split:]), []):
+                match = name_match(first, last, first["text"].strip() + " " + last["text"].strip())
+                upper = match["firstBox"]
+                lower = match["lastBox"]
+                center_gap = (lower["top"] + lower["bottom"] - upper["top"] - upper["bottom"]) / 2.0
+                if (
+                    abs(upper["left"] - lower["left"]) <= WRAPPED_NAME_LEFT_TOLERANCE_PIXELS and
+                    WRAPPED_NAME_MIN_CENTER_GAP_PIXELS <= center_gap and center_gap <= WRAPPED_NAME_MAX_CENTER_GAP_PIXELS and
+                    adjacent_lines(upper, lower, max(line_height(upper), line_height(lower)))
+                ):
+                    matches.append(match)
+    return matches
+
+def named_distance_layout(distance_region, name):
     distance = region_box(distance_region)
-    name = region_box(name_region)
-    line_height = max(distance["bottom"] - distance["top"], name["bottom"] - name["top"])
-    if line_height <= 0:
-        return None
-    if adjacent_lines(distance, name, line_height) and abs(distance["right"] - name["right"]) <= line_height:
+    first = name["firstBox"]
+    last = name["lastBox"]
+    upper_height = max(line_height(distance), line_height(first))
+    if upper_height > 0 and adjacent_lines(distance, first, upper_height) and abs(distance["right"] - first["right"]) <= upper_height:
         # The upper layout is flush against the name. The orbital altitude
         # scale can have the same right edge with a full text line of gap.
-        return "ABOVE" if name["top"] - distance["bottom"] <= 0.5 * line_height else "SEPARATE_ABOVE"
-    if adjacent_lines(name, distance, line_height):
-        indent = distance["left"] - name["left"]
-        if indent >= -0.25 * line_height and indent <= 2.0 * line_height:
+        return "ABOVE" if first["top"] - distance["bottom"] <= 0.5 * upper_height else "SEPARATE_ABOVE"
+    lower_height = max(line_height(distance), line_height(last))
+    if lower_height > 0 and adjacent_lines(last, distance, lower_height):
+        indent = distance["left"] - last["left"]
+        if indent >= -0.25 * lower_height and indent <= 2.0 * lower_height:
             return "BELOW"
     return None
 
 def main(ctx):
     raw = ctx.inputs
     expected_target_name = raw.get("expectedTargetName")
-    name_matches = []
-    name_region = None
-    if expected_target_name != None:
-        expected_normalized = normalized_name(expected_target_name)
-        if expected_normalized == "":
-            fail("expectedTargetName must contain ASCII letters or digits")
-        for region in raw["regions"]:
-            if normalized_name(region["text"]) == expected_normalized and region["detectionConfidence"] >= MIN_DETECTION_CONFIDENCE and region["recognitionConfidence"] >= MIN_RECOGNITION_CONFIDENCE:
-                name_matches.append(region)
-        if len(name_matches) == 1:
-            name_region = name_matches[0]
+    name_matches = [] if expected_target_name == None else matching_names(raw["regions"], expected_target_name)
+    name = name_matches[0] if len(name_matches) == 1 else None
     candidates = []
     low_confidence_candidates = 0
     unassociated_upper_range_count = 0
@@ -148,7 +178,7 @@ def main(ctx):
         raw_texts.append(region["text"])
         layout = None
         if expected_target_name != None:
-            layout = None if name_region == None else named_distance_layout(region, name_region)
+            layout = None if name == None else named_distance_layout(region, name)
             if layout == None:
                 continue
         parsed = distance_candidates(region["text"])
@@ -228,9 +258,9 @@ def main(ctx):
                 "minimumDetectionConfidence": MIN_DETECTION_CONFIDENCE,
                 "minimumRecognitionConfidence": MIN_RECOGNITION_CONFIDENCE,
                 "expectedTargetName": expected_target_name,
-                "matchedTargetName": None if name_region == None else name_region["text"],
-                "targetNameDetectionConfidence": None if name_region == None else name_region["detectionConfidence"],
-                "targetNameRecognitionConfidence": None if name_region == None else name_region["recognitionConfidence"],
+                "matchedTargetName": None if name == None else name["text"],
+                "targetNameDetectionConfidence": None if name == None else name["detectionConfidence"],
+                "targetNameRecognitionConfidence": None if name == None else name["recognitionConfidence"],
             },
         },
         "evidence": {"models": raw["models"], "timing": raw["timing"]},
