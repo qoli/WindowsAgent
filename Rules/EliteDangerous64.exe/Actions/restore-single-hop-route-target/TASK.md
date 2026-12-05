@@ -19,8 +19,11 @@ origin, requires binding-resolved TARGET_NEXT_ROUTE_SYSTEM. The Action polls
 five times one second apart for a current exact Destination strictly newer
 than the pre-input snapshot. If no observation proves it, the Action
 refreshes the same Galaxy Map context through `plot-route-to-system`, requires
-the identical route identity, issues TARGET_NEXT_ROUTE_SYSTEM once more, and
-polls again. A different named destination, an unavailable Status file, a
+the identical route identity, and reads Status again. If the refresh restores
+the exact current target on its own, the Action completes with one target key
+command. Otherwise it issues TARGET_NEXT_ROUTE_SYSTEM once more and polls
+again. For the refresh, `mapOpenMethod` selects the Navigation route or the
+verified GalaxyMapOpen keyboard binding. A different named destination, an unavailable Status file, a
 different Journal origin, or an infrastructure failure stops the operation.
 
 Before completion, the Action re-reads NavRoute and compares every origin,

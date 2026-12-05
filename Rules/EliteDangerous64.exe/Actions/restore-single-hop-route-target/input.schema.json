@@ -11,6 +11,7 @@
       "minLength": 2,
       "maxLength": 96,
       "pattern": "^\\S(?:.*\\S)?$"
-    }
+    },
+    "mapOpenMethod": {"enum": ["NAVIGATION", "BOUND_CONTROL"], "default": "NAVIGATION"}
   }
 }

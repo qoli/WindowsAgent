@@ -35,6 +35,12 @@ type leaveStationCaller struct {
 	prepareAutoLaunchCalls       int
 	queueExitCycle               int
 	queueExitError               error
+	soloCalls                    int
+	soloError                    error
+	previousGameMode             string
+	reentryFlags                 int64
+	reentryAddress               int64
+	reentryLocationAt            string
 	autoLaunchCycles             map[int]bool
 	queueCycles                  map[int]bool
 	dockingPromptCycles          map[int]bool
@@ -88,6 +94,38 @@ func (c *leaveStationCaller) Call(_ context.Context, id string, inputs map[strin
 			return nil, c.queueExitError
 		}
 		return json.RawMessage(`{"completed":true,"finalState":"MAIN_MENU","mainMenuConfirmations":2}`), nil
+	case "elite-dangerous/filesystem/journal-session-tail":
+		if c.queueExitCycle == 0 {
+			return nil, errors.New("station departure checked the previous session before safe exit")
+		}
+		return json.Marshal(map[string]any{"loadGame": map[string]any{"gameMode": c.previousGameMode}})
+	case "elite-dangerous/filesystem/journal-navigation-tail":
+		if c.queueExitCycle == 0 {
+			return nil, errors.New("station departure used Journal before calling safe exit")
+		}
+		event := map[string]any{"event": "Docked", "timestamp": "2026-08-12T00:00:05Z", "StarSystem": "ORIGIN", "SystemAddress": 100}
+		if c.soloCalls > 0 {
+			event["event"] = "Location"
+			event["timestamp"] = "2026-08-12T00:05:03Z"
+			if c.reentryAddress != 0 {
+				event["SystemAddress"] = c.reentryAddress
+			}
+			if c.reentryLocationAt != "" {
+				event["timestamp"] = c.reentryLocationAt
+			}
+		}
+		return json.Marshal(map[string]any{"events": []any{event}})
+	case "elite-dangerous/enter-solo-play":
+		c.soloCalls++
+		if c.soloError != nil {
+			return nil, c.soloError
+		}
+		return json.RawMessage(`{"completed":true,"finalState":"SOLO_COCKPIT","gameMode":"Solo","journalTimestamp":"2026-08-12T00:05:00Z"}`), nil
+	case "elite-dangerous/filesystem/status":
+		if c.soloCalls != 1 {
+			return nil, errors.New("station departure used reentry Status before confirming Solo session")
+		}
+		return json.Marshal(map[string]any{"state": "AVAILABLE", "freshness": "CURRENT", "source": map[string]any{"sourceTimestamp": "2026-08-12T00:05:09Z"}, "data": map[string]any{"GuiFocus": 0, "Flags": c.reentryFlags, "Flags2": 0}})
 	case "elite-dangerous/flight-status":
 		c.flightPromptCalls++
 		c.cycle++
@@ -469,25 +507,46 @@ func TestEliteLeaveStationQueueRequiresCurrentDepartureEvidence(t *testing.T) {
 	}
 }
 
-func TestEliteLeaveStationReturnsToMainMenuBeforeStationQueueExpires(t *testing.T) {
+func TestEliteLeaveStationSafelyRecoversFromStationQueue(t *testing.T) {
 	pkg := loadEliteLeaveStationPackage(t)
 	for _, tc := range []struct {
-		name         string
-		statusQueued bool
-		menuError    error
-		wantError    string
+		name              string
+		statusQueued      bool
+		menuError         error
+		soloError         error
+		previousGameMode  string
+		reentryFlags      int64
+		reentryAddress    int64
+		reentryLocationAt string
+		wantError         string
+		wantPhase         string
 	}{
-		{name: "queued prompt still visible", statusQueued: true, wantError: "AUTO_LAUNCH_QUEUE_SAFE_EXIT"},
-		{name: "last prompt missed", wantError: "AUTO_LAUNCH_QUEUE_SAFE_EXIT"},
-		{name: "exit cooldown could not be resolved", menuError: errors.New("menu remained in cooldown"), wantError: "menu remained in cooldown"},
+		{name: "queued prompt still visible", statusQueued: true, reentryFlags: 8, wantPhase: "COMPLETED"},
+		{name: "last prompt missed", reentryFlags: 8, wantPhase: "COMPLETED"},
+		{name: "exit cooldown could not be resolved", menuError: errors.New("menu remained in cooldown"), wantError: "menu remained in cooldown", wantPhase: "RETURNING_TO_MAIN_MENU"},
+		{name: "Open session ends at the main menu", previousGameMode: "Open", wantError: "previous Solo session was not confirmed", wantPhase: "MAIN_MENU_CONFIRMED"},
+		{name: "Solo network failure", soloError: errors.New("Solo session did not start"), wantError: "Solo session did not start", wantPhase: "ENTERING_SOLO"},
+		{name: "still mass locked", reentryFlags: 65536, wantError: "did not confirm normal space", wantPhase: "VERIFYING_SOLO_REENTRY"},
+		{name: "respawned docked", reentryFlags: 1, wantError: "did not confirm normal space", wantPhase: "VERIFYING_SOLO_REENTRY"},
+		{name: "spawn is in another system", reentryAddress: 200, wantError: "did not match the origin System", wantPhase: "ENTERING_SOLO"},
+		{name: "only old Journal position", reentryLocationAt: "2026-08-12T00:04:50Z", wantError: "did not confirm normal space", wantPhase: "VERIFYING_SOLO_REENTRY"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			previousGameMode := tc.previousGameMode
+			if previousGameMode == "" {
+				previousGameMode = "Solo"
+			}
 			caller := &leaveStationCaller{
-				massOffAt:        2000,
-				autoLaunchCycles: map[int]bool{2: true, 3: true},
-				queueCycles:      map[int]bool{4: true, 5: true, 6: tc.statusQueued},
-				speedByCycle:     map[int]int{3: 24, 4: 5, 5: 0, 6: 0},
-				queueExitError:   tc.menuError,
+				massOffAt:         2000,
+				autoLaunchCycles:  map[int]bool{2: true, 3: true},
+				queueCycles:       map[int]bool{4: true, 5: true, 6: tc.statusQueued},
+				speedByCycle:      map[int]int{3: 24, 4: 5, 5: 0, 6: 0},
+				queueExitError:    tc.menuError,
+				soloError:         tc.soloError,
+				previousGameMode:  previousGameMode,
+				reentryFlags:      tc.reentryFlags,
+				reentryAddress:    tc.reentryAddress,
+				reentryLocationAt: tc.reentryLocationAt,
 			}
 			start := time.Unix(0, 0)
 			runner := Runner{Sleep: immediateSleep, Now: func() time.Time {
@@ -501,17 +560,29 @@ func TestEliteLeaveStationReturnsToMainMenuBeforeStationQueueExpires(t *testing.
 				}
 			}}
 			reporter := &leaveStationReporter{}
-			_, err := runner.Run(context.Background(), pkg, map[string]any{"stationConfirmed": true}, caller, reporter)
-			if err == nil || !strings.Contains(err.Error(), tc.wantError) || caller.queueExitCycle != 6 || len(caller.throttles) != 0 {
-				t.Fatalf("error=%v exit cycle=%d throttles=%v", err, caller.queueExitCycle, caller.throttles)
+			output, err := runner.Run(context.Background(), pkg, map[string]any{"stationConfirmed": true}, caller, reporter)
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) || len(caller.throttles) != 0 {
+					t.Fatalf("error=%v throttles=%v", err, caller.throttles)
+				}
+			} else if err != nil || !slices.Equal(caller.throttles, []int{0}) || !strings.Contains(string(output), `"systemAddress":100`) || !strings.Contains(string(output), `"zeroSpeedConfirmations":3`) {
+				t.Fatalf("output=%s error=%v throttles=%v", output, err, caller.throttles)
+			}
+			wantSoloCalls := 1
+			if tc.menuError != nil || previousGameMode != "Solo" {
+				wantSoloCalls = 0
+			}
+			if caller.queueExitCycle != 6 || caller.soloCalls != wantSoloCalls {
+				t.Fatalf("exit cycle=%d Solo calls=%d", caller.queueExitCycle, caller.soloCalls)
+			}
+			for _, event := range reporter.payloads {
+				if event["phase"] == "RETURNING_TO_MAIN_MENU" && (event["autoLaunchElapsedMs"] != float64(240000) || event["commandedThrottle"] != nil) {
+					t.Fatalf("queue exit event=%#v", event)
+				}
 			}
 			last := reporter.payloads[len(reporter.payloads)-1]
-			wantPhase := "MAIN_MENU_CONFIRMED"
-			if tc.menuError != nil {
-				wantPhase = "RETURNING_TO_MAIN_MENU"
-			}
-			if last["phase"] != wantPhase || last["autoLaunchElapsedMs"] != float64(240000) || last["commandedThrottle"] != nil {
-				t.Fatalf("last event=%#v", last)
+			if last["phase"] != tc.wantPhase {
+				t.Fatalf("last event=%#v, want %s", last, tc.wantPhase)
 			}
 		})
 	}

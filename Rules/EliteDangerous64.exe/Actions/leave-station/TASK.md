@@ -38,9 +38,16 @@ bridge that observation when speed still confirms stopped, as can happen when
 the game deactivates Auto Launch. A current `AUTO_LAUNCH` prompt or renewed
 movement gives the game time to continue. The event records elapsed time from
 selection. The exit child must confirm two main-menu captures. The parent
-then reports `AUTO_LAUNCH_QUEUE_SAFE_EXIT` for the interrupted departure and
-issues no throttle or further menu commands. A menu failure is reported by the
-exit child.
+then confirms the previous Solo session and origin from the Journal and
+calls `enter-solo-play` once. Other game modes and an unconfirmed previous
+session end at the main menu. Before sending any flight control, require a new
+Journal Location in that origin System after Solo LoadGame and CURRENT cockpit
+Status without Docked, Landed, Mass Lock, Supercruise, overheating or an active
+FSD charge. On confirmation that the game respawned the ship outside the
+station, finish with the usual throttle-0 and three current visual stop
+observations. Completion includes `queueRecovery` with the exact System
+address, Location and Status timestamps. An unverified reentry ends without a
+flight input. Menu or session failures propagate without another relog.
 
 After Auto Launch is confirmed, a
 single conflicting docking prompt leaves control with the game and clears the
@@ -97,5 +104,5 @@ if speed state and values contradict each other, if throttle 100 does not
 produce a `MOVING` observation within 20 successful samples, if departure does not release
 Mass Lock within 600 samples, or if zero speed is not visually confirmed within
 60 samples after the 0% command. Cancellation stops the workflow and prevents
-later controls. It never substitutes prior speed, commanded throttle, Player
-Journal, or `Status.json` for missing visual evidence.
+later controls. Speed verification uses current visual evidence throughout,
+including after the separate Journal and Status checks for a Solo reentry.

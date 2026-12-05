@@ -28,6 +28,8 @@ type multiSystemTransitCaller struct {
 	plotRouteCalls          int
 	executedJumps           int
 	departureError          error
+	queueRecovered          bool
+	mapOpenMethod           string
 }
 
 func (c *multiSystemTransitCaller) Call(_ context.Context, id string, inputs map[string]any) (json.RawMessage, error) {
@@ -97,6 +99,7 @@ func (c *multiSystemTransitCaller) Call(_ context.Context, id string, inputs map
 			return nil, errors.New("unexpected route-context refresh input")
 		}
 		c.plotRouteCalls++
+		c.mapOpenMethod, _ = inputs["mapOpenMethod"].(string)
 		c.routeContextRefreshed = true
 		return json.RawMessage(`{"result":"REFRESHED","routeId":"2026-08-10T08:00:00Z:3:2"}`), nil
 	case "elite-dangerous/hyperspace-jump-to-system":
@@ -117,6 +120,9 @@ func (c *multiSystemTransitCaller) Call(_ context.Context, id string, inputs map
 	case "elite-dangerous/leave-station":
 		if c.departureError != nil {
 			return nil, c.departureError
+		}
+		if c.queueRecovered {
+			return json.RawMessage(`{"completed":true,"queueRecovery":{"systemAddress":1}}`), nil
 		}
 		return json.RawMessage(`{"completed":true}`), nil
 	default:
@@ -289,7 +295,7 @@ func TestEliteMultiSystemTransitStopsAfterDepartureQueueExit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const reason = "AUTO_LAUNCH_QUEUE_SAFE_EXIT: main menu confirmed; station departure interrupted"
+	const reason = "AUTO_LAUNCH_QUEUE_REENTRY_UNVERIFIED: origin System was unavailable at the main menu"
 	caller := &multiSystemTransitCaller{departureError: errors.New(reason)}
 	inputs := multiSystemInputs()
 	inputs["startMode"] = "DOCKED"
@@ -297,6 +303,21 @@ func TestEliteMultiSystemTransitStopsAfterDepartureQueueExit(t *testing.T) {
 	_, err = (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, inputs, caller, &fixtureReporter{})
 	if err == nil || !contains(err.Error(), reason) || len(caller.jumpTargets) != 0 || len(caller.throttles) != 0 {
 		t.Fatalf("error=%v jumps=%v throttles=%v", err, caller.jumpTargets, caller.throttles)
+	}
+}
+
+func TestEliteMultiSystemTransitUsesBoundMapAfterVerifiedQueueRecovery(t *testing.T) {
+	pkg, err := Load(multiSystemPackageRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	caller := &multiSystemTransitCaller{queueRecovered: true, missingDestination: true, routeTargetNeedsRefresh: true, journalPositionEvent: "Location"}
+	inputs := multiSystemInputs()
+	inputs["startMode"] = "DOCKED"
+	inputs["normalSpaceConfirmed"] = false
+	_, err = (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, inputs, caller, &fixtureReporter{})
+	if err != nil || len(caller.jumpTargets) != 2 || caller.mapOpenMethod != "BOUND_CONTROL" || caller.planCalls != 3 {
+		t.Fatalf("error=%v jumps=%v map method=%s route reads=%d", err, caller.jumpTargets, caller.mapOpenMethod, caller.planCalls)
 	}
 }
 

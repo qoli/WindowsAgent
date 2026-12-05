@@ -19,6 +19,16 @@
     "lastObservedSpeedConstrainedText": {"const": "0"},
     "lastObservedSpeedConstrainedConfidence": {"type": "number", "minimum": 0, "maximum": 1},
     "lastObservedSpeedRawConstraintMargin": {"type": "number", "minimum": 0, "maximum": 0.02},
-    "sampleCount": {"type": "integer", "minimum": 1, "maximum": 2000}
+    "sampleCount": {"type": "integer", "minimum": 1, "maximum": 2000},
+    "queueRecovery": {
+      "type": "object", "additionalProperties": false,
+      "required": ["gameMode", "systemAddress", "locationTimestamp", "statusTimestamp"],
+      "properties": {
+        "gameMode": {"const": "Solo"},
+        "systemAddress": {"type": "integer", "minimum": 1},
+        "locationTimestamp": {"type": "string", "format": "date-time"},
+        "statusTimestamp": {"type": "string", "format": "date-time"}
+      }
+    }
   }
 }

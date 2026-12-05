@@ -10,6 +10,7 @@ AUTO_LAUNCH_LOW_SPEED_WINDOW = 8
 # The observed departure window is five minutes. Reserve a minute for the
 # verified menu exit, including the game's cooldown.
 AUTO_LAUNCH_QUEUE_EXIT_MS = 4 * 60 * 1000
+SOLO_REENTRY_SAMPLES = 12
 MASS_LOCK_OFF_STABLE = 2
 STOP_VERIFICATION_LIMIT = 60
 ZERO_SPEED_CONFIRMATIONS = 3
@@ -140,7 +141,7 @@ def gate_state(auto_launch_seen=False, samples_since_auto_launch_seen=None, move
         "stopGateDecision": stop_decision,
     }
 
-def emit_update(phase, sample, observation, gate, commanded_throttle=None, instruction=None, throttle_command=None, observation_error_count=0, observation_error=None, auto_launch_elapsed_ms=None):
+def emit_update(phase, sample, observation, gate, commanded_throttle=None, instruction=None, throttle_command=None, observation_error_count=0, observation_error=None, auto_launch_elapsed_ms=None, queue_recovery=None):
     stream.emit(
         type="action.leave-station.update",
         payload={
@@ -177,18 +178,71 @@ def emit_update(phase, sample, observation, gate, commanded_throttle=None, instr
             "observationErrorCount": observation_error_count,
             "observationError": observation_error,
             "autoLaunchElapsedMs": auto_launch_elapsed_ms,
+            "queueRecovery": queue_recovery,
         },
     )
 
-def exit_station_queue(sample, observation, gate, elapsed_ms):
+def latest_position():
+    journal = action.call(id="elite-dangerous/filesystem/journal-navigation-tail", inputs={})
+    latest = None
+    for event in journal["events"]:
+        if event["event"] in ["Location", "Docked", "FSDJump"] and event["timestamp"] != None:
+            if latest == None or event["timestamp"] >= latest["timestamp"]:
+                latest = event
+    return latest
+
+def normal_space_outside_station(flags, flags2):
+    # Docked, Landed, Supercruise, MassLocked, FsdCharging, OverHeating.
+    for bit in [1, 2, 16, 65536, 131072, 1048576]:
+        if (flags // bit) % 2 != 0:
+            return False
+    return (flags2 // 524288) % 2 == 0  # FsdHyperdriveCharging.
+
+def verify_solo_reentry(sample, gate, origin, loaded_at):
+    for _ in range(SOLO_REENTRY_SAMPLES):
+        sample += 1
+        status = action.call(id="elite-dangerous/filesystem/status", inputs={})
+        data = status["data"]
+        status_at = status["source"]["sourceTimestamp"]
+        if status["state"] == "AVAILABLE" and status["freshness"] == "CURRENT" and data != None and status_at != None and status_at >= loaded_at:
+            flags = data.get("Flags")
+            flags2 = data.get("Flags2")
+            if data.get("GuiFocus") == 0 and type(flags) == "int" and type(flags2) == "int" and normal_space_outside_station(flags, flags2):
+                position = latest_position()
+                if position != None and position["timestamp"] >= loaded_at and position["timestamp"] > origin["timestamp"]:
+                    if position.get("SystemAddress") != origin["SystemAddress"] or position.get("StarSystem") != origin["StarSystem"]:
+                        fail("AUTO_LAUNCH_QUEUE_REENTRY_UNVERIFIED: Solo position did not match the origin System")
+                    if position["event"] == "Location" and status_at >= position["timestamp"]:
+                        recovery = {"gameMode": "Solo", "systemAddress": position["SystemAddress"], "locationTimestamp": position["timestamp"], "statusTimestamp": status_at}
+                        outside = unknown_observation("SOLO_REENTRY")
+                        outside["massLock"] = "OFF"
+                        emit_update("SOLO_REENTRY_CONFIRMED", sample, outside, gate, queue_recovery=recovery)
+                        return sample, outside, recovery
+        emit_update("VERIFYING_SOLO_REENTRY", sample, unknown_observation("SOLO_REENTRY"), gate)
+        task.sleep(milliseconds=500)
+    fail("AUTO_LAUNCH_QUEUE_REENTRY_UNVERIFIED: Solo reentry did not confirm normal space outside the origin station")
+
+def recover_from_station_queue(sample, observation, gate, elapsed_ms, wgc_error_count):
     emit_update("RETURNING_TO_MAIN_MENU", sample, observation, gate, instruction="Station departure queue remained stopped; returning to the main menu.", auto_launch_elapsed_ms=elapsed_ms)
     result = action.call(id="elite-dangerous/return-to-main-menu", inputs={})
     if not result["completed"] or result["finalState"] != "MAIN_MENU" or result["mainMenuConfirmations"] != 2:
         fail("Station queue exit did not confirm the main menu")
     emit_update("MAIN_MENU_CONFIRMED", sample, unknown_observation("NONE"), gate, instruction="Main menu confirmed after interrupted departure.", auto_launch_elapsed_ms=elapsed_ms)
-    fail("AUTO_LAUNCH_QUEUE_SAFE_EXIT: main menu confirmed; station departure interrupted")
+    session = action.call(id="elite-dangerous/filesystem/journal-session-tail", inputs={})
+    previous_load = session["loadGame"]
+    if previous_load == None or previous_load["gameMode"] != "Solo":
+        fail("AUTO_LAUNCH_QUEUE_REENTRY_UNVERIFIED: previous Solo session was not confirmed at the main menu")
+    origin = latest_position()
+    if origin == None or type(origin.get("SystemAddress")) != "int" or origin["SystemAddress"] <= 0 or type(origin.get("StarSystem")) != "string" or not origin["StarSystem"]:
+        fail("AUTO_LAUNCH_QUEUE_REENTRY_UNVERIFIED: origin System was unavailable at the main menu")
+    emit_update("ENTERING_SOLO", sample, unknown_observation("NONE"), gate)
+    solo = action.call(id="elite-dangerous/enter-solo-play", inputs={})
+    if not solo["completed"] or solo["finalState"] != "SOLO_COCKPIT" or solo["gameMode"] != "Solo":
+        fail("Station queue recovery did not confirm a newly loaded Solo cockpit")
+    sample, outside, recovery = verify_solo_reentry(sample, gate, origin, solo["journalTimestamp"])
+    return complete_stopped_departure(sample, outside, gate, wgc_error_count, gate["samplesSinceAutoLaunchSeen"], gate["movementSeen"], gate["maximumObservedSpeed"], [], "AUTO_LAUNCH_QUEUE_SOLO_REENTRY", queue_recovery=recovery)
 
-def complete_stopped_departure(sample, observation, gate, wgc_error_count, samples_since_auto_launch_seen, movement_seen, maximum_observed_speed, low_speed_samples, handover_evidence, stop_compensation_registered=False):
+def complete_stopped_departure(sample, observation, gate, wgc_error_count, samples_since_auto_launch_seen, movement_seen, maximum_observed_speed, low_speed_samples, handover_evidence, stop_compensation_registered=False, queue_recovery=None):
     if not stop_compensation_registered:
         action.on_failure(id="elite-dangerous/set-throttle", inputs={"percent": 0}, critical=True, timeout_milliseconds=2000)
     throttle_0 = action.call(id="elite-dangerous/set-throttle", inputs={"percent": 0})
@@ -254,7 +308,7 @@ def complete_stopped_departure(sample, observation, gate, wgc_error_count, sampl
         emit_update(phase, sample, observation, gate, commanded_throttle=0)
         if stop_decision == "ZERO_SPEED_CONFIRMED":
             stream.activity(message="Departure completed", level="info")
-            return {
+            result = {
                 "schemaVersion": 3,
                 "task": "LEAVE_STATION",
                 "completed": True,
@@ -272,6 +326,9 @@ def complete_stopped_departure(sample, observation, gate, wgc_error_count, sampl
                 "lastObservedSpeedRawConstraintMargin": observation["observedSpeedRawConstraintMargin"],
                 "sampleCount": sample,
             }
+            if queue_recovery != None:
+                result["queueRecovery"] = queue_recovery
+            return result
         task.sleep(milliseconds=POLL_MS)
     fail("Zero speed was not visually confirmed after throttle 0")
 
@@ -441,7 +498,7 @@ def main(ctx):
             elapsed_ms = task.elapsed_milliseconds() - auto_launch_started_ms
             if elapsed_ms >= AUTO_LAUNCH_QUEUE_EXIT_MS:
                 gate = gate_state(auto_launch_seen=True, samples_since_auto_launch_seen=samples_since_auto_launch_seen, movement_seen=movement_seen, maximum_observed_speed=maximum_observed_speed, decision="STATION_QUEUE_EXIT_BUDGET_REACHED")
-                exit_station_queue(sample, observation, gate, elapsed_ms)
+                return recover_from_station_queue(sample, observation, gate, elapsed_ms, wgc_error_count)
 
         decision = "WAITING_FOR_MOVEMENT"
         if flight_status == "AUTO_LAUNCH" or flight_status == "WAITING_IN_QUEUE":

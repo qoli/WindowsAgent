@@ -95,14 +95,17 @@ def leave_with_plotted_route(destination_system, route, docked_gui_focus):
     emit_update("CONFIRMING_DOCKED_ORIGIN", 0, target_name=origin["name"], child_action="elite-dangerous/filesystem/journal-navigation-tail", reason="MATCHING_" + latest["event"] + ":" + latest["timestamp"])
     stream.activity(message="Leaving origin station with a verified route", level="info")
     emit_update("DEPARTURE", 0, child_action="elite-dangerous/leave-station", reason="DOCKED_ROUTE_VERIFIED:" + plan["routeId"])
-    action.call(id="elite-dangerous/leave-station", inputs={"stationConfirmed": True})
+    departure = action.call(id="elite-dangerous/leave-station", inputs={"stationConfirmed": True})
     action.on_failure(id="elite-dangerous/set-throttle", inputs={"percent": 0}, critical=True, timeout_milliseconds=2000)
+    recovery = departure.get("queueRecovery")
+    if recovery != None and recovery["systemAddress"] != origin["systemAddress"]:
+        fail("Solo departure recovery did not match the frozen route origin")
     emit_update("DEPARTURE_COMPLETED", 0, child_action="elite-dangerous/leave-station", commanded_throttle=0, reason="NORMAL_SPACE_STOP_CONFIRMED")
     current = read_one_hop(destination_system)
     if not same_hop_route(plan, current):
         fail("single-hop route changed during departure")
     emit_update("ROUTE_REVALIDATED", 0, target_name=destination_system, child_action="elite-dangerous/nav-route-plan", commanded_throttle=0, reason="UNCHANGED_ONE_HOP:" + current["routeId"])
-    return current["routeId"]
+    return {"routeId": current["routeId"], "queueRecovered": recovery != None}
 
 def require_arrived_supercruise_resume(target_name):
     latest = latest_journal_position(["FSDJump"])
@@ -169,11 +172,15 @@ def main(ctx):
 
         lock_route_id = route["routeId"]
         jump_start_mode = start_mode
+        restore_inputs = {"targetSystem": destination_system}
         if start_mode == "DOCKED":
-            lock_route_id = leave_with_plotted_route(destination_system, route, docked_gui_focus)
+            departure = leave_with_plotted_route(destination_system, route, docked_gui_focus)
+            lock_route_id = departure["routeId"]
+            if departure["queueRecovered"]:
+                restore_inputs["mapOpenMethod"] = "BOUND_CONTROL"
             jump_start_mode = "NORMAL_SPACE"
 
-        route_target = action.call(id="elite-dangerous/restore-single-hop-route-target", inputs={"targetSystem": destination_system})
+        route_target = action.call(id="elite-dangerous/restore-single-hop-route-target", inputs=restore_inputs)
         if not route_target["targetLockConfirmed"] or route_target["routeId"] != lock_route_id:
             fail("single-hop route target did not match the plotted route identity")
         destination_system_address = route_target["targetSystemAddress"]

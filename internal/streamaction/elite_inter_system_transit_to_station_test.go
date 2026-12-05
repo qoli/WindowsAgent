@@ -39,6 +39,8 @@ type interSystemTransitCaller struct {
 	failPlot             bool
 	failClose            bool
 	departureError       error
+	queueRecoveryAddress int64
+	mapOpenMethod        string
 	wrongOrigin          bool
 	changedHop           bool
 	dockingInputs        map[string]any
@@ -123,8 +125,12 @@ func (c *interSystemTransitCaller) Call(_ context.Context, id string, inputs map
 			return nil, c.departureError
 		}
 		c.departed = true
+		if c.queueRecoveryAddress != 0 {
+			return json.Marshal(map[string]any{"completed": true, "queueRecovery": map[string]any{"systemAddress": c.queueRecoveryAddress}})
+		}
 		return json.RawMessage(`{"completed":true}`), nil
 	case "elite-dangerous/restore-single-hop-route-target":
+		c.mapOpenMethod, _ = inputs["mapOpenMethod"].(string)
 		if c.failRouteTarget {
 			return nil, errors.New("route target was not independently confirmed")
 		}
@@ -331,11 +337,25 @@ func TestEliteInterSystemTransitDoesNotLaunchWithAnUnverifiedDockedRoute(t *test
 }
 
 func TestEliteInterSystemTransitStopsAfterDepartureQueueExit(t *testing.T) {
-	const reason = "AUTO_LAUNCH_QUEUE_SAFE_EXIT: main menu confirmed; station departure interrupted"
+	const reason = "AUTO_LAUNCH_QUEUE_REENTRY_UNVERIFIED: origin System was unavailable at the main menu"
 	caller := &interSystemTransitCaller{docked: true, departureError: errors.New(reason)}
 	_, err := runEliteDockedTransit(t, caller, &fixtureReporter{})
 	if err == nil || !contains(err.Error(), reason) || len(caller.jumpStartModes) != 0 || len(caller.throttles) != 0 {
 		t.Fatalf("error=%v calls=%v throttles=%v", err, caller.calls, caller.throttles)
+	}
+}
+
+func TestEliteInterSystemTransitResumesFrozenRouteAfterSoloQueueRecovery(t *testing.T) {
+	for _, systemAddress := range []int64{100, 999} {
+		caller := &interSystemTransitCaller{docked: true, queueRecoveryAddress: systemAddress}
+		_, err := runEliteDockedTransit(t, caller, &fixtureReporter{})
+		if systemAddress == 100 {
+			if err != nil || caller.mapOpenMethod != "BOUND_CONTROL" || !equalStrings(caller.jumpStartModes, []string{"NORMAL_SPACE"}) {
+				t.Fatalf("error=%v map method=%s jumps=%v", err, caller.mapOpenMethod, caller.jumpStartModes)
+			}
+		} else if err == nil || !contains(err.Error(), "Solo departure recovery did not match") || len(caller.jumpStartModes) != 0 {
+			t.Fatalf("error=%v jumps=%v", err, caller.jumpStartModes)
+		}
 	}
 }
 

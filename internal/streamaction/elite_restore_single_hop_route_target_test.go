@@ -20,6 +20,7 @@ type restoreSingleHopCaller struct {
 	planCalls           int
 	controls            int
 	refreshes           int
+	mapOpenMethod       string
 	failAfterActivation bool
 }
 
@@ -93,6 +94,7 @@ func (c *restoreSingleHopCaller) Call(_ context.Context, id string, inputs map[s
 			return nil, errors.New("unexpected context refresh")
 		}
 		c.refreshes++
+		c.mapOpenMethod, _ = inputs["mapOpenMethod"].(string)
 		return json.RawMessage(`{"result":"REFRESHED","routeId":"test-route:1"}`), nil
 	default:
 		return nil, errors.New("unexpected route-restoration child: " + id)
@@ -167,13 +169,25 @@ func TestEliteRestoreSingleHopRequiresNewExactStatusAfterActivation(t *testing.T
 
 func TestEliteRestoreSingleHopRefreshesOnlyAfterFiveAbsentDestinations(t *testing.T) {
 	caller := &restoreSingleHopCaller{}
-	for range 6 {
+	for range 7 {
 		caller.statuses = append(caller.statuses, restoreRouteStatus("", 0, "2026-01-01T00:00:00Z"))
 	}
 	caller.statuses = append(caller.statuses, restoreRouteStatus("TEST DESTINATION", 200, "2026-01-01T00:00:10Z"))
 	output, err := runRestoreSingleHop(t, caller)
 	if err != nil || !contains(string(output), `"contextRefreshed":true`) || caller.controls != 2 || caller.refreshes != 1 {
 		t.Fatalf("output=%s error=%v controls=%d refreshes=%d", output, err, caller.controls, caller.refreshes)
+	}
+}
+
+func TestEliteRestoreSingleHopAcceptsCurrentDestinationFromBoundMapRefresh(t *testing.T) {
+	caller := &restoreSingleHopCaller{}
+	for range 6 {
+		caller.statuses = append(caller.statuses, restoreRouteStatus("", 0, "2026-01-01T00:00:00Z"))
+	}
+	caller.statuses = append(caller.statuses, restoreRouteStatus("TEST DESTINATION", 200, "2026-01-01T00:00:10Z"))
+	output, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), loadRestoreSingleHopPackage(t), map[string]any{"targetSystem": "TEST DESTINATION", "mapOpenMethod": "BOUND_CONTROL"}, caller, &fixtureReporter{})
+	if err != nil || !contains(string(output), `"contextRefreshed":true`) || caller.controls != 1 || caller.refreshes != 1 || caller.mapOpenMethod != "BOUND_CONTROL" {
+		t.Fatalf("output=%s error=%v controls=%d refreshes=%d method=%s", output, err, caller.controls, caller.refreshes, caller.mapOpenMethod)
 	}
 }
 
@@ -200,7 +214,7 @@ func TestEliteRestoreSingleHopRejectsUnprovenOrContradictoryState(t *testing.T) 
 
 func TestEliteRestoreSingleHopStopsAfterSecondUnconfirmedActivation(t *testing.T) {
 	caller := &restoreSingleHopCaller{}
-	for range 11 {
+	for range 12 {
 		caller.statuses = append(caller.statuses, restoreRouteStatus("", 0, "2026-01-01T00:00:00Z"))
 	}
 	_, err := runRestoreSingleHop(t, caller)

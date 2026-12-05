@@ -30,6 +30,9 @@ If a prior attempt left the map open with the exact route already plotted,
 the docked workflow closes it and revalidates the route before Auto Launch.
 After departure the parent compares the current origin and hop against the
 frozen plan. A timestamp-only rewrite with identical contents is accepted.
+Following a verified station queue recovery through Solo, the recovered System
+must match the frozen origin. A necessary Galaxy Map context refresh then
+uses the binding-resolved `GalaxyMapOpen` keyboard control.
 It restores and confirms the target against that revalidated route before
 starting the jump. After departure, the parent owns every time-sensitive flight step.
 `SUPERCRUISE` is an explicit start mode with its own confirmation input and
@@ -87,8 +90,8 @@ cockpit transition failure, missing Supercruise HUD, a destination-name
 mismatch, child failure, or cancellation fails explicitly. Compensation
 commands 0% from the start of a confirmed-space invocation or after a docked
 invocation completes `leave-station`. The departure child owns compensation
-for its flight controls and terminates the journey after a confirmed queue exit
-to the main menu. The workflow reads `NavRoute.json`
+for its flight controls and verifies any Solo queue recovery before completing.
+The workflow reads `NavRoute.json`
 through the filesystem Action and validates it with `nav-route-plan`. It
 never uses network data, prior frames, or a different perception pipeline.
 It never retries FSD or substitutes the dedicated Supercruise binding.

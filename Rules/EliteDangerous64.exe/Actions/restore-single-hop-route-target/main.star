@@ -42,7 +42,7 @@ def require_origin(plan):
         fail("latest Journal Location or FSDJump does not match the single-hop route origin")
     return latest["timestamp"]
 
-def completed(plan, target, status, attempts, reason):
+def completed(plan, target, status, attempts, reason, context_refreshed=False):
     current = read_plan(target["name"])
     if current["origin"] != plan["origin"] or current["destination"] != plan["destination"] or current["hops"] != plan["hops"] or current["jumpCount"] != plan["jumpCount"]:
         fail("single-hop route changed during target restoration")
@@ -62,11 +62,12 @@ def completed(plan, target, status, attempts, reason):
         "statusTimestamp": timestamp,
         "statusFreshness": freshness,
         "targetCommandCount": attempts,
-        "contextRefreshed": attempts == 2,
+        "contextRefreshed": context_refreshed,
     }
 
 def main(ctx):
     target_system = ctx.inputs["targetSystem"]
+    map_open_method = ctx.inputs.get("mapOpenMethod", "NAVIGATION")
     emit_update("CHECKING_ROUTE", target_system, None, reason="FREEZE_EXACT_SINGLE_HOP")
     plan = read_plan(target_system)
     target = plan["hops"][0]
@@ -83,9 +84,12 @@ def main(ctx):
     for attempt in range(1, 3):
         if attempt == 2:
             emit_update("REFRESHING_CONTEXT", target["name"], plan["routeId"], attempt=attempt, reason="FIRST_TARGET_INPUT_PRODUCED_NO_DESTINATION")
-            refreshed = action.call(id="elite-dangerous/plot-route-to-system", inputs={"targetSystem": target_system, "maxJumps": 1, "refreshExistingContext": True})
+            refreshed = action.call(id="elite-dangerous/plot-route-to-system", inputs={"targetSystem": target_system, "maxJumps": 1, "refreshExistingContext": True, "mapOpenMethod": map_open_method})
             if refreshed["result"] != "REFRESHED" or refreshed["routeId"] != plan["routeId"]:
                 fail("Galaxy Map context refresh changed the single-hop route")
+            status = read_status()
+            if target_matches(status, target) and status["freshness"] == "CURRENT" and status["source"]["sourceTimestamp"] > baseline_timestamp:
+                return completed(plan, target, status, 1, "NEW_EXACT_STATUS_DESTINATION_AFTER_MAP_REFRESH", context_refreshed=True)
         emit_update("SELECTING_TARGET", target["name"], plan["routeId"], attempt=attempt, reason="TARGET_NEXT_ROUTE_SYSTEM")
         action.call(id="elite-dangerous/ui-control", inputs={"control": "TARGET_NEXT_ROUTE_SYSTEM"})
         for sample in range(1, TARGET_STATUS_SAMPLES + 1):
@@ -94,6 +98,6 @@ def main(ctx):
             timestamp = status["source"]["sourceTimestamp"]
             matched = target_matches(status, target)
             if matched and status["freshness"] == "CURRENT" and timestamp > baseline_timestamp:
-                return completed(plan, target, status, attempt, "NEW_EXACT_STATUS_DESTINATION_AND_UNCHANGED_ROUTE")
+                return completed(plan, target, status, attempt, "NEW_EXACT_STATUS_DESTINATION_AND_UNCHANGED_ROUTE", context_refreshed=attempt == 2)
             emit_update("WAITING_TARGET", target["name"], plan["routeId"], attempt=attempt, sample=sample, status_timestamp=timestamp, status_freshness=status["freshness"], reason="AWAITING_NEW_EXACT_STATUS_DESTINATION")
     fail("single-hop route target was not independently confirmed after two declared activation attempts")

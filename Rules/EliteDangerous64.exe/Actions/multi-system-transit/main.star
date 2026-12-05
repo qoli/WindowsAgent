@@ -95,7 +95,7 @@ def wait_route_target_activation(hop_index, jump_count, from_system, target, rou
         task.sleep(milliseconds=READINESS_POLL_MS)
     return False
 
-def current_route_progress(origin, hops, jump_count, route_id, destination_system, max_jumps):
+def current_route_progress(origin, hops, jump_count, route_id, destination_system, max_jumps, map_open_method):
     status = action.call(id="elite-dangerous/filesystem/status", inputs={})
     if status["state"] != "AVAILABLE":
         fail("Status.json is unavailable while resolving current route progress")
@@ -113,7 +113,7 @@ def current_route_progress(origin, hops, jump_count, route_id, destination_syste
     action.call(id="elite-dangerous/ui-control", inputs={"control": "TARGET_NEXT_ROUTE_SYSTEM"})
     if not wait_route_target_activation(hop_index, jump_count, from_system, target, route_id):
         emit_update("REFRESHING_ROUTE_CONTEXT", hop_index, jump_count, from_system=from_system, to_system=target["name"], route_id=route_id, child_action="elite-dangerous/plot-route-to-system", commanded_throttle=0, reason="TARGET_NEXT_ROUTE_SYSTEM_REJECTED+REFRESH_EXISTING_GALAXY_MAP_CONTEXT")
-        refreshed = action.call(id="elite-dangerous/plot-route-to-system", inputs={"targetSystem": destination_system, "maxJumps": max_jumps, "refreshExistingContext": True})
+        refreshed = action.call(id="elite-dangerous/plot-route-to-system", inputs={"targetSystem": destination_system, "maxJumps": max_jumps, "refreshExistingContext": True, "mapOpenMethod": map_open_method})
         if refreshed["result"] != "REFRESHED" or refreshed["routeId"] != route_id:
             fail("Galaxy Map route-context refresh changed the frozen route")
         emit_update("RESTORING_ROUTE_TARGET", hop_index, jump_count, from_system=from_system, to_system=target["name"], route_id=route_id, child_action="elite-dangerous/ui-control", commanded_throttle=0, reason="GALAXY_MAP_CONTEXT_REFRESHED+TARGET_NEXT_ROUTE_SYSTEM")
@@ -140,18 +140,28 @@ def main(ctx):
     origin_system = plan["origin"]["name"]
     emit_update("ROUTE_READY", 0, jump_count, from_system=origin_system, to_system=destination_system, route_id=route_id, commanded_throttle=0, reason=plan["freshness"])
 
+    map_open_method = "NAVIGATION"
     if start_mode == "DOCKED":
         stream.activity(message="Leaving origin station for multi-System route", level="info")
         emit_update("DEPARTURE", 0, jump_count, from_system=origin_system, route_id=route_id, child_action="elite-dangerous/leave-station", commanded_throttle=0)
         action.clear_on_failure()
-        action.call(id="elite-dangerous/leave-station", inputs={"stationConfirmed": True})
+        departure = action.call(id="elite-dangerous/leave-station", inputs={"stationConfirmed": True})
         action.on_failure(id="elite-dangerous/set-throttle", inputs={"percent": 0}, critical=True, timeout_milliseconds=2000)
+        recovery = departure.get("queueRecovery")
+        if recovery != None:
+            if recovery["systemAddress"] != plan["origin"]["systemAddress"]:
+                fail("Solo departure recovery did not match the frozen route origin")
+            current = read_route_plan(destination_system, max_jumps)
+            if current["origin"] != plan["origin"] or current["hops"] != plan["hops"] or current["jumpCount"] != jump_count:
+                fail("NavRoute contents changed during Solo departure recovery")
+            route_id = current["routeId"]
+            map_open_method = "BOUND_CONTROL"
         emit_update("DEPARTURE_COMPLETED", 0, jump_count, from_system=origin_system, route_id=route_id, child_action="elite-dangerous/leave-station", commanded_throttle=0, reason="NORMAL_SPACE_STOP_CONFIRMED")
         current_mode = "NORMAL_SPACE"
     else:
         current_mode = start_mode
 
-    start_hop_index = current_route_progress(plan["origin"], plan["hops"], jump_count, route_id, destination_system, max_jumps)
+    start_hop_index = current_route_progress(plan["origin"], plan["hops"], jump_count, route_id, destination_system, max_jumps, map_open_method)
     current_system = origin_system if start_hop_index == 1 else plan["hops"][start_hop_index - 2]["name"]
     previous_status_timestamp = None
     carried_readiness = None

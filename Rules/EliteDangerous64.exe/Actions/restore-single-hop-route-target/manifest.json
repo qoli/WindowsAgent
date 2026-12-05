@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 3,
+  "version": 4,
   "title": "Restore an exact single-hop route target without travel",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",

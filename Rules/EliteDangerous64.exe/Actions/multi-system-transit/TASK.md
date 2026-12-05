@@ -26,8 +26,9 @@ remain valid but the cockpit target context is not initialized. Missing,
 out-of-route, or already-final Journal position evidence
 fails explicitly; an
 existing mismatched Status destination is never overwritten by this recovery.
-A docked start delegates departure
-to `leave-station`; its supervised Auto Launch boundary remains visible. Every
+A docked start delegates departure to `leave-station`. After a Solo queue
+recovery, require the same origin System and unchanged route contents. Any
+necessary Galaxy Map context refresh uses the bound keyboard control. Every
 route hop delegates exactly one jump to `hyperspace-jump-to-system`. The first
 hop uses the caller's explicit start mode; subsequent hops start from confirmed
 Supercruise. The child owns target-lock verification, alignment, FSD control,
@@ -61,8 +62,8 @@ successful route completion, so that file is no longer a valid terminal Gate.
 Unavailable Status,
 insufficient fuel, a missing post-hop timestamp transition, target mismatch,
 child failure, or cancellation. The active flight stage retains registered 0%
-throttle compensation. `leave-station` owns departure compensation and can
-terminate the route at a verified main menu after a stationary queue timeout.
+throttle compensation. `leave-station` owns departure compensation and the
+verification of a queue recovery through Solo.
 No network route, prior route, alternate binding, or hidden perception fallback
 is used. Journal access is restricted to the allowlisted bounded navigation
 tail Action.
