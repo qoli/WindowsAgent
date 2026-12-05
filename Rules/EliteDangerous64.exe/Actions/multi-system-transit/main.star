@@ -183,6 +183,7 @@ def main(ctx):
         else:
             readiness = carried_readiness
         emit_update("HOP_STARTING", hop_index, jump_count, from_system=current_system, to_system=target_system, next_system=next_system, route_id=route_id, child_action="elite-dangerous/hyperspace-jump-to-system", commanded_throttle=0, fuel_main=readiness["fuelMain"], status_timestamp=readiness["sourceTimestamp"], reason=current_mode + ":STATUS_" + readiness["freshness"])
+        action.clear_on_failure()
         jump = action.call(id="elite-dangerous/hyperspace-jump-to-system", inputs={
             "targetSystem": target_system,
             "targetSystemAddress": target_address,
@@ -191,6 +192,7 @@ def main(ctx):
             "normalSpaceConfirmed": current_mode == "NORMAL_SPACE",
             "supercruiseConfirmed": current_mode == "SUPERCRUISE",
         })
+        action.on_failure(id="elite-dangerous/set-throttle", inputs={"percent": 0}, critical=True, timeout_milliseconds=2000)
         if not jump["completed"] or jump["finalPhase"] != "ARRIVED_IN_SUPERCRUISE" or not jump["arrivalBrakeSent"]:
             fail("hyperspace jump child returned an invalid completion result for route hop " + str(hop_index))
         final_readiness = wait_readiness(hop_index, jump_count, route_id, current_system, target_system, readiness["sourceTimestamp"], minimum_fuel, hop_index < jump_count, next_system, next_address)

@@ -596,7 +596,7 @@ func TestEliteInterSystemTransitResumeAcceptsCanonicalJournalCaseForUppercaseInp
 	}
 }
 
-func TestEliteInterSystemTransitFailsWithoutChargingAndUsesOnlyZeroCompensation(t *testing.T) {
+func TestEliteInterSystemTransitLeavesFlightCompensationToJumpChild(t *testing.T) {
 	pkg, err := Load(interSystemTransitPackageRoot(t))
 	if err != nil {
 		t.Fatal(err)
@@ -608,8 +608,8 @@ func TestEliteInterSystemTransitFailsWithoutChargingAndUsesOnlyZeroCompensation(
 	if err == nil || !contains(err.Error(), "FSD charging followed by stable hyperspace cockpit absence was not confirmed") {
 		t.Fatalf("error=%v", err)
 	}
-	if !equalInt64s(caller.throttles, []int64{0}) {
-		t.Fatalf("failure compensation throttles=%v", caller.throttles)
+	if len(caller.throttles) != 0 {
+		t.Fatalf("transit parent overrode its jump child: %v", caller.throttles)
 	}
 	for _, id := range caller.calls {
 		if id == "elite-dangerous/supercruise-control" || id == "elite-dangerous/filesystem/status" {

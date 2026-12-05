@@ -187,6 +187,7 @@ def main(ctx):
 
         stream.activity(message="Starting one-System hyperspace jump", level="info")
         emit_update("LOCKING_SYSTEM", sample, target_name=destination_system, child_action="elite-dangerous/hyperspace-jump-to-system", commanded_throttle=0, reason="PLOTTED_ROUTE_CONFIRMED")
+        action.clear_on_failure()
         jump = action.call(id="elite-dangerous/hyperspace-jump-to-system", inputs={
             "targetSystem": destination_system,
             "targetSystemAddress": route_target["targetSystemAddress"],
@@ -195,6 +196,7 @@ def main(ctx):
             "normalSpaceConfirmed": jump_start_mode == "NORMAL_SPACE",
             "supercruiseConfirmed": jump_start_mode == "SUPERCRUISE",
         })
+        action.on_failure(id="elite-dangerous/set-throttle", inputs={"percent": 0}, critical=True, timeout_milliseconds=2000)
         if not jump["completed"] or jump["finalPhase"] != "ARRIVED_IN_SUPERCRUISE" or not jump["arrivalBrakeSent"]:
             fail("hyperspace-jump-to-system did not reach a stopped Supercruise arrival")
         sample = jump["sampleCount"]

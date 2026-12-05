@@ -28,6 +28,7 @@ type multiSystemTransitCaller struct {
 	plotRouteCalls          int
 	executedJumps           int
 	departureError          error
+	jumpError               error
 	queueRecovered          bool
 	mapOpenMethod           string
 }
@@ -106,6 +107,9 @@ func (c *multiSystemTransitCaller) Call(_ context.Context, id string, inputs map
 		c.jumpTargets = append(c.jumpTargets, inputs["targetSystem"].(string))
 		c.jumpModes = append(c.jumpModes, inputs["startMode"].(string))
 		c.executedJumps++
+		if c.jumpError != nil {
+			return nil, c.jumpError
+		}
 		return json.RawMessage(`{"completed":true,"finalPhase":"ARRIVED_IN_SUPERCRUISE","arrivalBrakeSent":true}`), nil
 	case "elite-dangerous/clear-hyperspace-occlusion":
 		c.clearanceTargets = append(c.clearanceTargets, inputs["targetName"].(string))
@@ -287,6 +291,19 @@ func TestEliteMultiSystemTransitFailsIfRouteIdentityChangesAndStops(t *testing.T
 	}
 	if !equalInt64s(caller.throttles, []int64{0}) || len(caller.jumpTargets) != 1 {
 		t.Fatalf("throttles=%v jumpTargets=%v", caller.throttles, caller.jumpTargets)
+	}
+}
+
+func TestEliteMultiSystemTransitLeavesFlightCompensationToJumpChild(t *testing.T) {
+	pkg, err := Load(multiSystemPackageRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const reason = "Supercruise stellar separation did not confirm cooling; outward throttle remains commanded"
+	caller := &multiSystemTransitCaller{jumpError: errors.New(reason)}
+	_, err = (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, multiSystemInputs(), caller, &fixtureReporter{})
+	if err == nil || !contains(err.Error(), reason) || len(caller.jumpTargets) != 1 || len(caller.throttles) != 0 {
+		t.Fatalf("error=%v jumps=%v throttles=%v", err, caller.jumpTargets, caller.throttles)
 	}
 }
 

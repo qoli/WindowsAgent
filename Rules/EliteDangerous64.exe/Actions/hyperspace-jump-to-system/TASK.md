@@ -95,5 +95,8 @@ The Action does not read `NavRoute.json`, choose a later route hop, select a
 Station, approach a Station, or dock. Missing target rows, ambiguous visual
 evidence, missing bindings, unconfirmed charging, arrival transition failure,
 child failure, cancellation, or missing Supercruise arrival evidence fails
-explicitly and invokes registered 0% compensation. It does not issue more than
-one evidence-gated retry or substitute another control source.
+explicitly. This Action installs 0% compensation for its own flight stages.
+During stellar clearance, the child owns throttle and compensation, including
+retaining outward flight on a verified Escape Vector if the cooling window
+ends while overheating persists. The jump Action resumes throttle ownership
+after the child completes. It permits one evidence-gated retry of FSD control.

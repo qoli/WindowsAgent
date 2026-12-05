@@ -85,6 +85,15 @@ def observe_initial_occlusion(target_system, sample):
         fail("stellar preflight did not confirm two distinct safe views after an initial unsafe reading")
     return observation
 
+def clear_stellar_obstruction(target_system, start_mode):
+    # The clearance child owns throttle while flying an already verified
+    # Escape Vector. It can leave that outward flight active if cooling is
+    # still unconfirmed when its observation window ends.
+    action.clear_on_failure()
+    result = action.call(id="elite-dangerous/clear-hyperspace-occlusion", inputs={"targetName": target_system, "startMode": start_mode})
+    action.on_failure(id="elite-dangerous/set-throttle", inputs={"percent": 0}, critical=True, timeout_milliseconds=2000)
+    return result
+
 def align_target(target_system, sample, phase, start_mode):
     escape_count = 0
     latest_escape = None
@@ -96,7 +105,7 @@ def align_target(target_system, sample, phase, start_mode):
             if escape_count >= 2:
                 fail("hyperspace target remained stellar-obstructed after two Supercruise escapes")
             emit_update("CLEARING_OCCLUSION", sample, target_system, child_action="elite-dangerous/clear-hyperspace-occlusion", commanded_throttle=0, reason="UNSAFE_TO_CHARGE:" + obstruction["state"] + ":CENTER=" + str(obstruction["centerCoverageRatio"]) + ":TOTAL=" + str(obstruction["stellarCoverageRatio"]) + ":MAX_CELL=" + str(obstruction["maximumCellCoverageRatio"]) + ":START_MODE=" + current_mode)
-            latest_escape = action.call(id="elite-dangerous/clear-hyperspace-occlusion", inputs={"targetName": target_system, "startMode": current_mode})
+            latest_escape = clear_stellar_obstruction(target_system, current_mode)
             escape_count += 1
             continue
         alignment_phase = "REALIGNING_TARGET" if escape_count > 0 else phase
@@ -124,7 +133,7 @@ def align_target(target_system, sample, phase, start_mode):
                 fail("hyperspace target line remained substantially stellar-obstructed after two Supercruise escapes")
             reason = "VISIBLE_TARGET_STELLAR_OBSTRUCTION" if visible_entry else "COMPASS_ALIGNED_STELLAR_OBSTRUCTION"
             emit_update("CLEARING_OCCLUSION", sample, target_system, child_action="elite-dangerous/clear-hyperspace-occlusion", commanded_throttle=0, reason=reason)
-            latest_escape = action.call(id="elite-dangerous/clear-hyperspace-occlusion", inputs={"targetName": target_system, "startMode": current_mode})
+            latest_escape = clear_stellar_obstruction(target_system, current_mode)
             escape_count += 1
             continue
         emit_update(phase, sample, target_system, child_action="elite-dangerous/align-visible-target", commanded_throttle=0, reason="VISIBLE_TARGET_FINE_ALIGNMENT")
@@ -145,7 +154,7 @@ def align_target(target_system, sample, phase, start_mode):
             if escape_count >= 2:
                 fail("aligned hyperspace target remained substantially stellar-obstructed after two Supercruise escapes")
             emit_update("CLEARING_OCCLUSION", sample, target_system, child_action="elite-dangerous/clear-hyperspace-occlusion", commanded_throttle=0, reason="POST_ALIGNMENT_STELLAR_OBSTRUCTION")
-            latest_escape = action.call(id="elite-dangerous/clear-hyperspace-occlusion", inputs={"targetName": target_system, "startMode": current_mode})
+            latest_escape = clear_stellar_obstruction(target_system, current_mode)
             escape_count += 1
             continue
         heat = post_alignment_heat_gate(target_system, sample)

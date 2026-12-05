@@ -29,6 +29,7 @@ type hyperspaceJumpCaller struct {
 	heatUnknown              bool
 	occlusionCalls           int
 	clearStartModes          []string
+	clearanceError           error
 	alignmentPurposes        []string
 	alignmentProfiles        []string
 	alignmentRequired        bool
@@ -69,6 +70,9 @@ func (c *hyperspaceJumpCaller) Call(_ context.Context, id string, inputs map[str
 	case "elite-dangerous/clear-hyperspace-occlusion":
 		c.calls = append(c.calls, id)
 		c.clearStartModes = append(c.clearStartModes, inputs["startMode"].(string))
+		if c.clearanceError != nil {
+			return nil, c.clearanceError
+		}
 		return json.RawMessage(`{"completed":true,"finalOcclusionState":"CLEAR"}`), nil
 	case "elite-dangerous/supercruise-target-position":
 		c.calls = append(c.calls, id)
@@ -209,6 +213,15 @@ func TestEliteHyperspaceJumpUsesConfirmedSupercruiseModeForSecondClearance(t *te
 	output, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), loadEliteHyperspaceJumpPackage(t), hyperspaceJumpInputs(), caller, &fixtureReporter{})
 	if err != nil || !contains(string(output), `"escapeCount":2`) || !equalStrings(caller.clearStartModes, []string{"NORMAL_SPACE", "SUPERCRUISE"}) || !equalStrings(caller.alignmentProfiles, []string{"SUPERCRUISE_ASSIST"}) || caller.hyperspaceControls != 1 {
 		t.Fatalf("output=%s error=%v clearance modes=%v alignment profiles=%v FSD=%d", output, err, caller.clearStartModes, caller.alignmentProfiles, caller.hyperspaceControls)
+	}
+}
+
+func TestEliteHyperspaceJumpPreservesClearanceChildOutwardFlight(t *testing.T) {
+	const reason = "Supercruise stellar separation did not confirm cooling; outward throttle remains commanded"
+	caller := &hyperspaceJumpCaller{forceObstruction: true, clearanceError: errors.New(reason)}
+	_, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), loadEliteHyperspaceJumpPackage(t), hyperspaceJumpInputs(), caller, &fixtureReporter{})
+	if err == nil || !strings.Contains(err.Error(), reason) || !equalStrings(caller.clearStartModes, []string{"NORMAL_SPACE"}) || len(caller.throttles) != 0 || caller.hyperspaceControls != 0 {
+		t.Fatalf("error=%v clearances=%v throttles=%v FSD controls=%d", err, caller.clearStartModes, caller.throttles, caller.hyperspaceControls)
 	}
 }
 

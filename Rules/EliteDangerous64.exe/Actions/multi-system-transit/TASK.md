@@ -64,6 +64,8 @@ insufficient fuel, a missing post-hop timestamp transition, target mismatch,
 child failure, or cancellation. The active flight stage retains registered 0%
 throttle compensation. `leave-station` owns departure compensation and the
 verification of a queue recovery through Solo.
+`hyperspace-jump-to-system` owns throttle during each delegated hop, including
+any verified outward escape before the jump.
 No network route, prior route, alternate binding, or hidden perception fallback
 is used. Journal access is restricted to the allowlisted bounded navigation
 tail Action.

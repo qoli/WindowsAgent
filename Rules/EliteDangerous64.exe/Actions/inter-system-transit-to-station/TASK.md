@@ -91,6 +91,8 @@ mismatch, child failure, or cancellation fails explicitly. Compensation
 commands 0% from the start of a confirmed-space invocation or after a docked
 invocation completes `leave-station`. The departure child owns compensation
 for its flight controls and verifies any Solo queue recovery before completing.
+The hyperspace child owns throttle until arrival returns to the parent. This
+preserves its stellar clearance compensation while an escape is in progress.
 The workflow reads `NavRoute.json`
 through the filesystem Action and validates it with `nav-route-plan`. It
 never uses network data, prior frames, or a different perception pipeline.
