@@ -382,6 +382,39 @@ func TestEliteStellarArrivalLeavesThrottleZeroWhenNoEdgeWasWitnessed(t *testing.
 	}
 }
 
+func TestEliteStellarArrivalRechecksWeakOppositeSignalAfterEdgeExit(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		confirm map[string]any
+		clears  bool
+	}{
+		{name: "isolated signal", confirm: stellarLowSignal(), clears: true},
+		{name: "persistent signal", confirm: stellarLimb(50, 11, false)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			caller := newFixedSeparationCaller()
+			caller.limbs = stellarArrivalBeyondFixedTurn()
+			caller.limbs[len(caller.limbs)-1] = stellarLimb(51, 10, false)
+			caller.limbs = append(caller.limbs, tc.confirm)
+			for range 8 {
+				caller.limbs = append(caller.limbs, stellarLowSignal())
+			}
+			reporter := &fixtureReporter{}
+			output, err := runStellarArrival(t, caller, reporter)
+			if tc.clears {
+				if err != nil || caller.pulsesAtFull != 11 || !contains(string(output), `"edgeCoveragePermille":95`) {
+					t.Fatalf("output=%s error=%v pulses at full=%d", output, err, caller.pulsesAtFull)
+				}
+			} else if err == nil || !contains(err.Error(), "STELLAR_ARRIVAL_OPPOSITE_SIGNAL_UNRESOLVED") || containsInt(caller.throttles, 100) {
+				t.Fatalf("error=%v throttles=%v", err, caller.throttles)
+			}
+			if !contains(joinEventPhases(reporter.payloads), "RECHECKING_WEAK_OPPOSITE_STELLAR_SIGNAL") {
+				t.Fatal("opposite-side signal decision missing")
+			}
+		})
+	}
+}
+
 func TestEliteStellarArrivalBrakesOnReappearanceDuringSeparation(t *testing.T) {
 	caller := newFixedSeparationCaller()
 	caller.limbs = append(stellarArrivalBeyondFixedTurn(), stellarLowSignal(), stellarLimb(179, 210, true))

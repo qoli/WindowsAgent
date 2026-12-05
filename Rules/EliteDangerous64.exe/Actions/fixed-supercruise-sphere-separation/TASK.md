@@ -41,6 +41,11 @@ edge footprint, two new low-signal frames, and two more 800 ms pulses in the
 same direction after the edge transition. At least eight pulses run before
 separation. The turn may extend for up to 24 pulses if the star remains visible.
 Brief losses are observed at 0% and may be rejected as ambiguous.
+After a verified edge transition, a small new signal on the opposite side
+without edge contact triggers one fresh check at the same heading. Its
+coverage must be at most half the last tracked edge footprint. The recheck
+must show low signal to continue the verified exit. Persistent or larger
+footprints keep the existing safety gate.
 
 At 0%, the Action can turn while overheating if Supercruise is still active
 and FSD is idle. An overheating flag prohibits acceleration. After acceleration,

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 4,
+  "version": 5,
   "title": "Execute a fixed Elite Dangerous Supercruise sphere-separation manoeuvre",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",

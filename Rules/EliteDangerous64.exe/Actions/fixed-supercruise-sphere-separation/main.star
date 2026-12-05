@@ -168,6 +168,14 @@ def at_stellar_edge(limb, control):
     touches_outward_edge = limb["rightEdge"] if control == "YAW_LEFT" else limb["leftEdge"]
     return touches_outward_edge and outward_column(limb, control) >= STELLAR_VIEW_WIDTH - STELLAR_EDGE_COLUMN
 
+def weak_opposite_stellar_signal(limb, control, edge_coverage):
+    return (
+        limb["state"] == "VISIBLE" and
+        not limb["leftEdge"] and not limb["rightEdge"] and
+        outward_column(limb, control) < STELLAR_VIEW_WIDTH // 2 and
+        limb["coveragePermille"] * 2 <= edge_coverage
+    )
+
 def acquire_stellar_direction(sample):
     control = None
     confirmations = 0
@@ -195,6 +203,7 @@ def execute_stellar_turn(sample):
     initial_column = outward_column(limb, control)
     initial_coverage = limb["coveragePermille"]
     edge_captured_at = limb["capturedAt"] if at_stellar_edge(limb, control) else None
+    edge_coverage = limb["coveragePermille"] if edge_captured_at != None else 0
     clear_confirmations = 0
     margin_pulses = 0
 
@@ -211,11 +220,18 @@ def execute_stellar_turn(sample):
             limb = observe_stellar_limb()
             sample += 1
             fresh = limb["capturedAt"] != previous_capture
+            if fresh and clear_confirmations == STELLAR_CLEAR_SAMPLES and weak_opposite_stellar_signal(limb, control, edge_coverage):
+                emit_update("TRACKING_STELLAR_LIMB", sample, limb=limb, status=status, control=control, direction_confirmations=DIRECTION_CONFIRMATIONS, turn_pulses=min(total_pulses, FIXED_TURN_PULSES), commanded_throttle=0, reason="RECHECKING_WEAK_OPPOSITE_STELLAR_SIGNAL", total_turn_pulses=total_pulses, edge_captured_at=edge_captured_at, clear_confirmations=clear_confirmations, margin_pulses=margin_pulses)
+                if check + 1 == STELLAR_CLEAR_SAMPLES:
+                    fail("STELLAR_ARRIVAL_OPPOSITE_SIGNAL_UNRESOLVED")
+                task.sleep(milliseconds=POLL_MS)
+                continue
             if fresh and limb["state"] == "VISIBLE":
                 moved_outward = outward_column(limb, control) >= initial_column + STELLAR_OUTWARD_PROGRESS_COLUMNS
                 shrank_at_edge = limb["coveragePermille"] * 2 <= initial_coverage
                 on_edge = at_stellar_edge(limb, control) and (edge_captured_at != None or moved_outward or shrank_at_edge)
                 edge_captured_at = limb["capturedAt"] if on_edge else None
+                edge_coverage = limb["coveragePermille"] if on_edge else 0
                 clear_confirmations = 0
                 margin_pulses = 0
                 reason = "STELLAR_LIMB_REACHED_OUTWARD_EDGE" if on_edge else "STELLAR_LIMB_REMAINS_VISIBLE"
@@ -239,6 +255,7 @@ def execute_stellar_turn(sample):
         if total_pulses >= FIXED_TURN_PULSES and margin_pulses >= STELLAR_MARGIN_PULSES:
             return sample, control, {
                 "edgeCapturedAt": edge_captured_at,
+                "edgeCoveragePermille": edge_coverage,
                 "clearCapturedAt": limb["capturedAt"],
                 "turnPulses": total_pulses,
                 "marginPulses": margin_pulses,
@@ -249,6 +266,12 @@ def execute_stellar_turn(sample):
 def verify_stellar_view(sample, status, control, stellar_exit, last_capture, phase, throttle):
     limb = observe_stellar_limb()
     fresh = limb["capturedAt"] != last_capture
+    if fresh and weak_opposite_stellar_signal(limb, control, stellar_exit["edgeCoveragePermille"]):
+        emit_update(phase, sample, limb=limb, status=status, control=control, direction_confirmations=DIRECTION_CONFIRMATIONS, turn_pulses=FIXED_TURN_PULSES, commanded_throttle=throttle, reason="RECHECKING_WEAK_OPPOSITE_STELLAR_SIGNAL", total_turn_pulses=stellar_exit["turnPulses"], edge_captured_at=stellar_exit["edgeCapturedAt"])
+        first_capture = limb["capturedAt"]
+        task.sleep(milliseconds=POLL_MS)
+        limb = observe_stellar_limb()
+        fresh = limb["capturedAt"] != last_capture and limb["capturedAt"] != first_capture
     reason = "STELLAR_FRAME_REPEATED" if not fresh else ("STELLAR_VIEW_LOW_SIGNAL_AFTER_EDGE" if limb["state"] == "LOW_SIGNAL" else "STELLAR_LIMB_REAPPEARED")
     emit_update(phase, sample, limb=limb, status=status, control=control, direction_confirmations=DIRECTION_CONFIRMATIONS, turn_pulses=FIXED_TURN_PULSES, commanded_throttle=throttle, reason=reason, total_turn_pulses=stellar_exit["turnPulses"], edge_captured_at=stellar_exit["edgeCapturedAt"])
     if not fresh:

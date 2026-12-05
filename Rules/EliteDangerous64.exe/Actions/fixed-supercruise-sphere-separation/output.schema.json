@@ -20,9 +20,10 @@
     "stellarExit": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["edgeCapturedAt", "clearCapturedAt", "turnPulses", "marginPulses"],
+      "required": ["edgeCapturedAt", "edgeCoveragePermille", "clearCapturedAt", "turnPulses", "marginPulses"],
       "properties": {
         "edgeCapturedAt": {"type": "string", "minLength": 1, "maxLength": 64},
+        "edgeCoveragePermille": {"type": "integer", "minimum": 1, "maximum": 1000},
         "clearCapturedAt": {"type": "string", "minLength": 1, "maxLength": 64},
         "turnPulses": {"type": "integer", "minimum": 8, "maximum": 24},
         "marginPulses": {"type": "integer", "minimum": 2, "maximum": 24}
