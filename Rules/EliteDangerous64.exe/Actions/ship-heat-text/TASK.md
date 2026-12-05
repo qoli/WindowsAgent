@@ -1,11 +1,11 @@
 # Ship heat text
 
 Capture only the forward-cockpit heat digits and complete percent glyph at
-`x=805,y=800,w=57,h=30` in the centered 1920x1080 reference coordinate space.
-The left margin preserves digits during HUD motion; the right and lower edges
-exclude the adjacent radar detail. Apply the manifest's explicit orange
-`rgb-threshold` filter to remove white or cyan overlays before recognition.
-There is one crop and one preprocessing path, without retry or source change.
+`x=797,y=797,w=59,h=34` in the centered 1920x1080 reference coordinate space.
+The left margin retains the hundreds digit during HUD motion. The right edge
+limits interference from the adjacent display. Apply the manifest's orange
+`rgb-threshold` filter to suppress cockpit reflections and retain the percent
+stroke. Each observation uses one crop and one preprocessing path.
 
 The Rule selects `ocr/hud-english-w480`, backed by the pinned
 `ppocrv5-english-mobile-rec-onnx-official-w480` artifact on the resident
