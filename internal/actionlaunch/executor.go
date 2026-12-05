@@ -352,6 +352,41 @@ func (e *Executor) runOCR(ctx context.Context, action rules.Action, inputs map[s
 	if config.Cascade != nil {
 		return e.runOCRCascade(ctx, action, config, region, image, started, captureMS)
 	}
+	referenceRegion, physicalRegion := config.ReferenceRegion, region.PhysicalRegion
+	var cropEvidence map[string]any
+	if id := config.CropDecisionActionID; id != "" {
+		if image.Width != referenceRegion.Width || image.Height != referenceRegion.Height {
+			return nil, errors.New("OCR crop decision requires a reference-density image")
+		}
+		localizationStarted := time.Now()
+		pixels := make([]any, len(region.Pixels))
+		for i, pixel := range region.Pixels {
+			pixels[i] = pixel
+		}
+		choice, err := e.chooseOCRCrop(ctx, action, id, map[string]any{
+			"image": map[string]any{"width": image.Width, "height": image.Height, "pixels": pixels},
+		})
+		if err != nil {
+			return nil, err
+		}
+		if choice.Crop == nil || choice.RegionIndex != nil {
+			return nil, errors.New("OCR line crop decision requires one crop and no region index")
+		}
+		crop := *choice.Crop
+		image, err = image.SubImage(crop.X, crop.Y, crop.Width, crop.Height)
+		if err != nil {
+			return nil, err
+		}
+		referenceRegion = referenceCrop(referenceRegion, crop)
+		_, physicalRegion, err = capture.MapReferenceRegion(region.FrameWidth, region.FrameHeight, referenceRegion)
+		if err != nil {
+			return nil, fmt.Errorf("map OCR crop to the captured frame: %w", err)
+		}
+		cropEvidence = map[string]any{
+			"decisionActionId": id, "reason": choice.Reason, "searchRegion": config.ReferenceRegion,
+			"localizationMs": float64(time.Since(localizationStarted).Microseconds()) / 1000,
+		}
+	}
 	rgb := image.RGB
 	filteredPixelCount := 0
 	if config.PixelFilter != nil {
@@ -366,7 +401,7 @@ func (e *Executor) runOCR(ctx context.Context, action rules.Action, inputs map[s
 		RequestID:  "ocr-action-" + identity,
 		ArtifactID: "screen-region-" + identity,
 		CapturedAt: capturedAt,
-		Width:      region.ImageWidth, Height: region.ImageHeight, RGB: rgb,
+		Width:      image.Width, Height: image.Height, RGB: rgb,
 		CharacterConstraint: ocrworker.CharacterConstraint(config.CharacterConstraint),
 	})
 	if err != nil {
@@ -391,10 +426,10 @@ func (e *Executor) runOCR(ctx context.Context, action rules.Action, inputs map[s
 			"coordinateSpace": map[string]any{
 				"width": capture.ReferenceWidth, "height": capture.ReferenceHeight, "fit": "centered-16:9",
 			},
-			"referenceRegion": config.ReferenceRegion,
-			"physicalRegion":  region.PhysicalRegion,
+			"referenceRegion": referenceRegion,
+			"physicalRegion":  physicalRegion,
 			"image": map[string]any{
-				"width": region.ImageWidth, "height": region.ImageHeight, "encoding": "rgb24",
+				"width": image.Width, "height": image.Height, "encoding": "rgb24",
 			},
 			"pixelFilter":        config.PixelFilter,
 			"filteredPixelCount": filteredPixelCount,
@@ -407,6 +442,9 @@ func (e *Executor) runOCR(ctx context.Context, action rules.Action, inputs map[s
 			"postprocessMs": result.Timing.PostprocessMS,
 			"ocrTotalMs":    result.Timing.TotalMS,
 		},
+	}
+	if cropEvidence != nil {
+		response["evidence"].(map[string]any)["cropSelection"] = cropEvidence
 	}
 	encoded, err := json.Marshal(response)
 	if err != nil {
@@ -582,22 +620,6 @@ func (e *Executor) runOCRCascadeDecision(
 	config ocraction.CascadeConfig,
 	result ocrworker.Result,
 ) (json.RawMessage, bool, string, error) {
-	decisionAction, err := e.rules.ResolveAction(config.DecisionActionID)
-	if err != nil {
-		return nil, false, "", fmt.Errorf("resolve decision Action %q: %w", config.DecisionActionID, err)
-	}
-	if decisionAction.RuleID != parent.RuleID || decisionAction.Runtime != rules.PureDecisionRuntimeV1 ||
-		decisionAction.Exposure != rules.ActionExposureInternal || decisionAction.Execution.Completion != rules.CompletionReturn {
-		return nil, false, "", errors.New("OCR cascade decision Action must be an internal same-Rule finite pure decision Action")
-	}
-	decisionPackage, err := scriptpackage.Load(decisionAction.Root, decisionAction.ID)
-	if err != nil {
-		return nil, false, "", fmt.Errorf("load OCR cascade decision Action: %w", err)
-	}
-	permissions := decisionPackage.Manifest.Permissions
-	if permissions.Memory != nil || permissions.File != nil || permissions.Screen != nil || len(decisionPackage.Manifest.NativeLibraries) != 0 {
-		return nil, false, "", errors.New("OCR cascade decision Action must not declare permissions or native libraries")
-	}
 	inputs := map[string]any{
 		"schemaVersion": 1, "text": result.Text, "confidence": result.Confidence,
 		"decoding": map[string]any{
@@ -619,9 +641,9 @@ func (e *Executor) runOCRCascadeDecision(
 			"postprocessMs": result.Timing.PostprocessMS, "totalMs": result.Timing.TotalMS,
 		},
 	}
-	decisionOutput, err := puredecision.Run(ctx, decisionPackage, inputs)
+	decisionOutput, err := e.runOCRDecision(ctx, parent, config.DecisionActionID, inputs)
 	if err != nil {
-		return nil, false, "", fmt.Errorf("run decision Action %q: %w", config.DecisionActionID, err)
+		return nil, false, "", err
 	}
 	var document map[string]any
 	if err := json.Unmarshal(decisionOutput, &document); err != nil {
@@ -668,7 +690,15 @@ func (e *Executor) runOCRTextRegions(ctx context.Context, action rules.Action, i
 	if inputs == nil {
 		return nil, errors.New("OCR text regions Action inputs object is required")
 	}
-	if len(inputs) != 0 {
+	config, err := ocrregionsaction.Load(action.Root)
+	if err != nil {
+		return nil, err
+	}
+	if config.LineRefinement != nil {
+		if _, err := e.ValidateAction(scriptlaunch.Invocation{Capability: action.ID, Inputs: inputs}); err != nil {
+			return nil, err
+		}
+	} else if len(inputs) != 0 {
 		return nil, errors.New("OCR text regions Action inputs must be an empty object")
 	}
 	before, err := e.foreground()
@@ -677,10 +707,6 @@ func (e *Executor) runOCRTextRegions(ctx context.Context, action rules.Action, i
 	}
 	if !strings.EqualFold(before.ExecutableName, action.RuleID) {
 		return nil, fmt.Errorf("foreground executable is %q, expected owning Rule %q", before.ExecutableName, action.RuleID)
-	}
-	config, err := ocrregionsaction.Load(action.Root)
-	if err != nil {
-		return nil, err
 	}
 	started := time.Now()
 	region, err := e.capturer.CaptureRegion(ctx, capture.RegionRequest{
@@ -696,24 +722,22 @@ func (e *Executor) runOCRTextRegions(ctx context.Context, action rules.Action, i
 	if region.ImageWidth <= 0 || region.ImageHeight <= 0 || len(region.Pixels) != region.ImageWidth*region.ImageHeight {
 		return nil, errors.New("OCR text regions Action captured an invalid pixel region")
 	}
-	rgb := make([]byte, len(region.Pixels)*3)
-	for index, pixel := range region.Pixels {
-		rgb[index*3] = byte(pixel >> 16)
-		rgb[index*3+1] = byte(pixel >> 8)
-		rgb[index*3+2] = byte(pixel)
+	image, err := ocraction.ImageFromPixels(region.Pixels, region.ImageWidth, region.ImageHeight)
+	if err != nil {
+		return nil, fmt.Errorf("prepare OCR text regions RGB: %w", err)
 	}
 	capturedAt := region.Foreground.ObservedAt.UTC()
 	identity := capturedAt.Format("20060102T150405.000000000Z")
 	result, err := e.ocr.DetectTextRegions(ctx, action.RuleID, action.RuntimeProfile, ocrworker.Request{
 		RequestID: "ocr-regions-action-" + identity, ArtifactID: "screen-region-" + identity,
-		CapturedAt: capturedAt, Width: region.ImageWidth, Height: region.ImageHeight, RGB: rgb,
+		CapturedAt: capturedAt, Width: image.Width, Height: image.Height, RGB: image.RGB,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("run resident OCR text regions profile %s: %w", action.RuntimeProfile, err)
 	}
 	regions := make([]map[string]any, 0, len(result.Regions))
 	for _, detected := range result.Regions {
-		points := make([]map[string]any, 0, len(detected.Points))
+		points := make([]any, 0, len(detected.Points))
 		referencePoints := make([]map[string]any, 0, len(detected.Points))
 		for _, point := range detected.Points {
 			points = append(points, map[string]any{"x": point.X, "y": point.Y})
@@ -758,6 +782,13 @@ func (e *Executor) runOCRTextRegions(ctx context.Context, action rules.Action, i
 			"recognitionPostprocessMs": result.Timing.RecognitionPostprocessMS,
 			"ocrTotalMs":               result.Timing.TotalMS,
 		},
+	}
+	if config.LineRefinement != nil {
+		refinement, err := e.refineOCRLine(ctx, action, config, image, regions, inputs, capturedAt, identity)
+		if err != nil {
+			return nil, err
+		}
+		response["evidence"].(map[string]any)["lineRefinement"] = refinement
 	}
 	encoded, err := json.Marshal(response)
 	if err != nil {

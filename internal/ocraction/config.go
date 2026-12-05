@@ -1,4 +1,4 @@
-// Package ocraction owns fixed-region raw-text OCR Action manifests.
+// Package ocraction owns raw-text OCR Action manifests and their image preparation.
 package ocraction
 
 import (
@@ -16,18 +16,20 @@ import (
 )
 
 const maxManifestBytes = 32 << 10
+const MaxLinePixels = 65_536
 
 type Config struct {
-	SchemaVersion       uint32                  `json:"schemaVersion"`
-	Title               string                  `json:"title"`
-	InputSchema         string                  `json:"inputSchema"`
-	OutputSchema        string                  `json:"outputSchema"`
-	ReferenceRegion     capture.ReferenceRegion `json:"referenceRegion"`
-	Sampling            capture.Sampling        `json:"sampling"`
-	MaxPixels           uint64                  `json:"maxPixels"`
-	CharacterConstraint string                  `json:"characterConstraint"`
-	PixelFilter         *PixelFilter            `json:"pixelFilter,omitempty"`
-	Cascade             *CascadeConfig          `json:"cascade,omitempty"`
+	SchemaVersion        uint32                  `json:"schemaVersion"`
+	Title                string                  `json:"title"`
+	InputSchema          string                  `json:"inputSchema"`
+	OutputSchema         string                  `json:"outputSchema"`
+	ReferenceRegion      capture.ReferenceRegion `json:"referenceRegion"`
+	Sampling             capture.Sampling        `json:"sampling"`
+	MaxPixels            uint64                  `json:"maxPixels"`
+	CharacterConstraint  string                  `json:"characterConstraint"`
+	PixelFilter          *PixelFilter            `json:"pixelFilter,omitempty"`
+	CropDecisionActionID string                  `json:"cropDecisionActionId,omitempty"`
+	Cascade              *CascadeConfig          `json:"cascade,omitempty"`
 }
 
 type CascadeConfig struct {
@@ -172,7 +174,7 @@ func (c Config) Validate(root string) error {
 	if c.Sampling != capture.SamplingReference {
 		return errors.New("OCR Action sampling must equal reference")
 	}
-	if c.MaxPixels == 0 || c.MaxPixels > 65_536 {
+	if c.MaxPixels == 0 || c.MaxPixels > MaxLinePixels {
 		return errors.New("OCR Action maxPixels must be from 1 through 65536")
 	}
 	if c.ReferenceRegion.Width*c.ReferenceRegion.Height > int(c.MaxPixels) {
@@ -185,6 +187,9 @@ func (c Config) Validate(root string) error {
 		if err := c.PixelFilter.Validate(); err != nil {
 			return err
 		}
+	}
+	if c.CropDecisionActionID != "" && (!ValidDecisionActionID(c.CropDecisionActionID) || c.Cascade != nil) {
+		return errors.New("OCR Action cropDecisionActionId must be canonical and cannot be used with a cascade")
 	}
 	if c.SchemaVersion == 2 && c.Cascade != nil {
 		return errors.New("OCR Action cascade requires manifest schemaVersion 3")

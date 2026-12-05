@@ -12,6 +12,8 @@ var routeIDPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 var actionIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$`)
 var decisionPathPattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9]*(\.[a-zA-Z][a-zA-Z0-9]*)+$`)
 
+func ValidDecisionActionID(id string) bool { return actionIDPattern.MatchString(id) }
+
 type RGBImage struct {
 	Width  int
 	Height int
@@ -54,7 +56,7 @@ func (c CascadeConfig) Validate() error {
 	if err := c.Gate.Validate(); err != nil {
 		return err
 	}
-	if !actionIDPattern.MatchString(c.DecisionActionID) {
+	if !ValidDecisionActionID(c.DecisionActionID) {
 		return errors.New("decisionActionId must be one canonical Action id")
 	}
 	if !decisionPathPattern.MatchString(c.DecisionAcceptedPath) || !decisionPathPattern.MatchString(c.DecisionStatePath) {
@@ -175,12 +177,22 @@ func (image RGBImage) Crop(route RouteConfig) (RGBImage, error) {
 	}
 	top := int(math.RoundToEven(float64(image.Height) * float64(route.TopPermille) / 1000))
 	bottom := int(math.RoundToEven(float64(image.Height) * float64(route.BottomPermille) / 1000))
-	if top < 0 || bottom > image.Height || top >= bottom || image.Width <= 0 || len(image.RGB) != image.Width*image.Height*3 {
-		return RGBImage{}, errors.New("route crop does not produce a valid RGB image")
+	return image.SubImage(0, top, image.Width, bottom-top)
+}
+
+// SubImage copies an in-bounds rectangle in sampled-image coordinates.
+func (image RGBImage) SubImage(x, y, width, height int) (RGBImage, error) {
+	if image.Width <= 0 || image.Height <= 0 || len(image.RGB) != image.Width*image.Height*3 ||
+		x < 0 || y < 0 || width <= 0 || height <= 0 || x > image.Width-width || y > image.Height-height {
+		return RGBImage{}, errors.New("OCR crop is outside the captured image")
 	}
-	rgb := make([]byte, image.Width*(bottom-top)*3)
-	copy(rgb, image.RGB[top*image.Width*3:bottom*image.Width*3])
-	return RGBImage{Width: image.Width, Height: bottom - top, RGB: rgb}, nil
+	stride := width * 3
+	rgb := make([]byte, stride*height)
+	for row := 0; row < height; row++ {
+		start := ((y+row)*image.Width + x) * 3
+		copy(rgb[row*stride:(row+1)*stride], image.RGB[start:start+stride])
+	}
+	return RGBImage{Width: width, Height: height, RGB: rgb}, nil
 }
 
 func EvaluateGate(image RGBImage, config GateConfig) (GateEvidence, error) {

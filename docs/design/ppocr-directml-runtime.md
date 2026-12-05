@@ -2,7 +2,7 @@
 
 ## Status
 
-**Landed for fixed-region text-line recognition and text-region boxes.**
+**Landed for text-line recognition and text-region boxes.**
 
 The reproducible official-model preparer, fixed-shape recognition artifact,
 strict request/config contracts, DirectML runtime, CTC decoder, framed resident
@@ -82,12 +82,21 @@ their Rule Action manifest. Both consume the line recognizer's raw and
 digit-constrained results.
 
 ```text
-fixed speed-number ROI
+speed HUD search window → Rule-owned same-frame number crop
   -> aspect-preserved 480x48 recognition input with right padding
   -> unrestricted and digit-only CTC candidates
   -> confidence and raw-versus-constrained margin checks
   -> STOPPED 0 / LOW_SPEED 1-9 / MOVING >=10 / UNKNOWN
 ```
+
+A text-line manifest can declare `cropDecisionActionId`. The Agent passes the
+reference-density image to that internal pure decision and checks the selected
+crop before applying the line pixel filter. A text-regions manifest can declare
+`lineRefinement` with a decision Action and a resident line recognition profile.
+The decision receives current region geometry and the Action parameters. It
+selects a region and rectangle within that raster or reports that the line is
+unavailable. Refinement evidence includes the source capture and appears
+alongside the original regions.
 
 Digit-constrained decoding restricts each CTC timestep to blank plus `0`–`9`,
 while retaining the unrestricted candidate as evidence. The classifier accepts

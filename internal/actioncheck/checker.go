@@ -119,21 +119,49 @@ func Check(rulesRoot string) (Result, error) {
 
 	refs := make([]reference, 0)
 	for _, item := range loaded {
-		if item.action.Runtime == rules.PpOcrActionRuntimeV1 {
+		path := relativePath(rulesRoot, filepath.Join(item.action.Root, "manifest.json"))
+		switch item.action.Runtime {
+		case rules.PpOcrActionRuntimeV1:
 			config, loadErr := ocraction.Load(item.action.Root)
 			if loadErr == nil && config.Cascade != nil {
 				refs = append(refs, reference{
 					caller: item.action, primitive: "ocr.cascade.decisionAction",
-					dependency: config.Cascade.DecisionActionID,
-					path:       relativePath(rulesRoot, filepath.Join(item.action.Root, "manifest.json")),
+					dependency: config.Cascade.DecisionActionID, path: path,
 				})
+			}
+			if loadErr == nil && config.CropDecisionActionID != "" {
+				refs = append(refs, reference{
+					caller: item.action, primitive: "ocr.cropDecisionAction",
+					dependency: config.CropDecisionActionID, path: path,
+				})
+			}
+		case rules.PpOcrTextRegionsActionRuntimeV1:
+			config, loadErr := ocrregionsaction.Load(item.action.Root)
+			if loadErr == nil && config.LineRefinement != nil {
+				refs = append(refs, reference{
+					caller: item.action, primitive: "ocr.lineRefinement.decisionAction",
+					dependency: config.LineRefinement.DecisionActionID, path: path,
+				})
+				profiles, _, err := store.ReadRuntimeProfiles(item.action.RuleID)
+				valid := false
+				for _, profile := range profiles {
+					if profile.ID == config.LineRefinement.RuntimeProfile && profile.Runtime == rules.PpOcrWorkerRuntimeV1 {
+						valid = true
+						break
+					}
+				}
+				if err != nil || !valid {
+					result.Issues = append(result.Issues, Issue{
+						Code: CodePackageLoadFailed, RuleID: item.action.RuleID, ActionID: item.action.ID, Path: path,
+						Message: fmt.Sprintf("OCR line refinement profile %q must declare the same-Rule line recognition worker", config.LineRefinement.RuntimeProfile),
+					})
+				}
 			}
 		}
 		if len(item.script) == 0 {
 			continue
 		}
-		path := filepath.Join(item.action.Root, filepath.FromSlash(item.entrypoint))
-		reportPath := relativePath(rulesRoot, path)
+		reportPath := relativePath(rulesRoot, filepath.Join(item.action.Root, filepath.FromSlash(item.entrypoint)))
 		parsed, _, parseErr := starlark.SourceProgramOptions(
 			&syntax.FileOptions{While: true},
 			reportPath,
@@ -191,23 +219,24 @@ func Check(rulesRoot string) (Result, error) {
 				fmt.Sprintf("Action %q cannot call itself", child.ID)))
 			continue
 		}
-		if ref.primitive == "ocr.cascade.decisionAction" &&
+		ocrDecision := strings.HasPrefix(ref.primitive, "ocr.")
+		if ocrDecision &&
 			(child.Runtime != rules.PureDecisionRuntimeV1 || child.Exposure != rules.ActionExposureInternal || child.Execution.Completion != rules.CompletionReturn) {
 			result.Issues = append(result.Issues, issueForReference(ref, CodeInvalidDecisionAction,
-				fmt.Sprintf("OCR cascade decision Action %q must be an internal finite pure decision Action", child.ID)))
+				fmt.Sprintf("OCR decision Action %q must be an internal finite pure decision Action", child.ID)))
 			continue
 		}
-		if ref.primitive == "ocr.cascade.decisionAction" {
+		if ocrDecision {
 			pkg, loadErr := scriptpackage.Load(child.Root, child.ID)
 			if loadErr != nil {
 				result.Issues = append(result.Issues, issueForReference(ref, CodeInvalidDecisionAction,
-					fmt.Sprintf("load OCR cascade decision Action %q: %v", child.ID, loadErr)))
+					fmt.Sprintf("load OCR decision Action %q: %v", child.ID, loadErr)))
 				continue
 			}
 			permissions := pkg.Manifest.Permissions
 			if permissions.Memory != nil || permissions.File != nil || permissions.Screen != nil || len(pkg.Manifest.NativeLibraries) != 0 {
 				result.Issues = append(result.Issues, issueForReference(ref, CodeInvalidDecisionAction,
-					fmt.Sprintf("OCR cascade decision Action %q must not declare permissions or native libraries", child.ID)))
+					fmt.Sprintf("OCR decision Action %q must not declare permissions or native libraries", child.ID)))
 				continue
 			}
 		}

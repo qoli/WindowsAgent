@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/qoli/WindowsAgent/internal/capture"
+	"github.com/qoli/WindowsAgent/internal/ocraction"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
@@ -28,6 +29,13 @@ type Config struct {
 	MaxPixels        uint64                  `json:"maxPixels"`
 	LeftContextWidth uint32                  `json:"leftContextWidth"`
 	VerticalPadding  uint32                  `json:"verticalPadding"`
+	LineRefinement   *LineRefinementConfig   `json:"lineRefinement,omitempty"`
+}
+
+type LineRefinementConfig struct {
+	DecisionActionID string                 `json:"decisionActionId"`
+	RuntimeProfile   string                 `json:"runtimeProfile"`
+	PixelFilter      *ocraction.PixelFilter `json:"pixelFilter,omitempty"`
 }
 
 func Load(root string) (Config, error) {
@@ -98,6 +106,17 @@ func (c Config) Validate(root string) error {
 	}
 	if c.VerticalPadding > 64 {
 		return errors.New("OCR text regions Action verticalPadding must be at most 64 reference pixels")
+	}
+	if r := c.LineRefinement; r != nil {
+		if c.Sampling != capture.SamplingReference || !ocraction.ValidDecisionActionID(r.DecisionActionID) ||
+			r.RuntimeProfile == "" || strings.TrimSpace(r.RuntimeProfile) != r.RuntimeProfile {
+			return errors.New("OCR text regions lineRefinement requires reference sampling, a canonical decisionActionId, and a runtimeProfile")
+		}
+		if r.PixelFilter != nil {
+			if err := r.PixelFilter.Validate(); err != nil {
+				return fmt.Errorf("OCR text regions lineRefinement: %w", err)
+			}
+		}
 	}
 	return nil
 }
