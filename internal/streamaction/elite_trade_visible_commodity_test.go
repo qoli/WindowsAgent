@@ -207,6 +207,39 @@ func TestEliteTradeVisibleCommodityBuysExactQuantityAndRequiresNewCargo(t *testi
 	}
 }
 
+func TestEliteTradeVisibleCommodityFillsMaximumBuyThenReconcilesMeasuredRemainder(t *testing.T) {
+	dialog := commodityDialogOCR("BUY", "BERTRANDITE")
+	caller := &tradeVisibleCommodityCaller{
+		ocr: []json.RawMessage{
+			commodityMarketOCR("BUY FROM MARKET", "BERTRANDITE"), commodityOCR(), commodityOCR(),
+			commodityMarketOCR("BUY FROM MARKET", "BERTRANDITE"), commodityOCR(), commodityOCR(),
+			dialog, dialog, dialog, dialog, dialog, dialog, commodityOCR(), commodityOCR(),
+		},
+		quantityOCR: []json.RawMessage{
+			quantityOCR("0/752"), quantityOCR("0/752"), quantityOCR("750/752"), quantityOCR("750/752"), quantityOCR("752/752"), quantityOCR("752/752"),
+		},
+		cargo: []json.RawMessage{
+			cargoFixture("2026-08-12T09:41:00Z", "Bertrandite", 0), cargoFixture("2026-08-12T09:42:00Z", "Bertrandite", 752),
+		},
+	}
+	output, err := (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), loadEliteTradeVisibleCommodityPackage(t), map[string]any{
+			"operation": "BUY", "commodityName": "Bertrandite", "quantity": 752.0, "stationName": "Creon's Standing",
+		}, caller, &fixtureReporter{},
+	)
+	if err != nil || len(caller.clicks) != 10 || !equalStrings(caller.controls, []string{"RIGHT", "RIGHT"}) || !contains(string(output), `"quantityHoldCount":8`) {
+		t.Fatalf("output=%s error=%v clicks=%v controls=%v", output, err, caller.clicks, caller.controls)
+	}
+	for _, hold := range caller.clicks[1:9] {
+		if hold["x"] != int64(974) || hold["y"] != int64(395) || hold["holdMs"] != int64(2000) {
+			t.Fatalf("point did not target quantity plus: %v", hold)
+		}
+	}
+	if submit := caller.clicks[9]; submit["x"] != int64(750) || submit["y"] != int64(600) || submit["holdMs"] != int64(40) {
+		t.Fatalf("submit click=%v", submit)
+	}
+}
+
 func TestEliteTradeVisibleCommodityFailsBeforeInputOnAmbiguousExactRows(t *testing.T) {
 	duplicate := commodityOCR(
 		commodityRegion("COMMODITIES MARKET", 250, 170), commodityRegion("CREON'S STANDING", 250, 205),

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 7,
+  "version": 8,
   "title": "Buy or sell an exact visible Elite Dangerous commodity",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",

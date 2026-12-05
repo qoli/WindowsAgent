@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "task", "completed", "operation", "commodityName", "quantity", "stationName", "beforeCount", "afterCount", "beforeTimestamp", "afterTimestamp", "filterProfile", "selectionEvidence", "singleCargoConfirmed", "marketModeConfirmed", "dialogConfirmed", "cleanupCommandCompleted", "commodityMarketAbsent", "observationCount"],
+  "required": ["schemaVersion", "task", "completed", "operation", "commodityName", "quantity", "stationName", "beforeCount", "afterCount", "beforeTimestamp", "afterTimestamp", "filterProfile", "selectionEvidence", "singleCargoConfirmed", "marketModeConfirmed", "dialogConfirmed", "cleanupCommandCompleted", "commodityMarketAbsent", "quantityHoldCount", "observationCount"],
   "properties": {
     "schemaVersion": {"const": 1},
     "task": {"const": "TRADE_VISIBLE_COMMODITY"},
@@ -22,6 +22,7 @@
     "dialogConfirmed": {"type": "boolean"},
     "cleanupCommandCompleted": {"const": true},
     "commodityMarketAbsent": {"type": "boolean"},
+    "quantityHoldCount": {"type": "integer", "minimum": 0},
     "observationCount": {"type": "integer", "minimum": 2}
   },
   "allOf": [

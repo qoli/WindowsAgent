@@ -3,6 +3,10 @@ OCR_SETTLE_MS = 250
 CARGO_POLL_MS = 500
 CONTROL_SETTLE_MS = 500
 QUANTITY_STEP_MS = 60
+BUY_QUANTITY_PLUS_X = 974
+BUY_QUANTITY_PLUS_Y = 395
+BUY_QUANTITY_HOLD_MS = 2000
+BUY_QUANTITY_UNITS_PER_HOLD = 100
 CARGO_POLL_LIMIT = 20
 LIST_SEARCH_BATCH_SIZE = 10
 LIST_SEARCH_BATCH_LIMIT = 18
@@ -375,6 +379,21 @@ def main(ctx):
     if amount["available"] < quantity:
         fail("trade dialog does not offer the requested quantity")
     delta = quantity - amount["selected"]
+    quantity_holds = 0
+    if operation == "BUY" and amount["available"] == quantity and delta >= BUY_QUANTITY_UNITS_PER_HOLD:
+        # The game clamps held increases at the displayed maximum. Measure the
+        # quantity again after this batch because input timing can vary.
+        quantity_holds = (delta + BUY_QUANTITY_UNITS_PER_HOLD - 1) // BUY_QUANTITY_UNITS_PER_HOLD
+        for index in range(quantity_holds):
+            emit_update("SETTING_QUANTITY", operation, commodity_name, quantity, command="POINTER_HOLD_PLUS", observation={"hold": index + 1, "totalHolds": quantity_holds, "holdMs": BUY_QUANTITY_HOLD_MS}, reason="MAXIMUM_BUY_QUANTITY_CONFIRMED")
+            action.call(id="elite-dangerous/pointer-click", inputs={"x": BUY_QUANTITY_PLUS_X, "y": BUY_QUANTITY_PLUS_Y, "holdMs": BUY_QUANTITY_HOLD_MS})
+        task.sleep(milliseconds=CONTROL_SETTLE_MS)
+        after_holds = observe_dialog_stable(operation, commodity_name, quantity)
+        observation_count += after_holds["count"]
+        amount = after_holds["observation"]["quantity"]
+        if amount["available"] < quantity:
+            fail("trade dialog no longer offers the requested quantity")
+        delta = quantity - amount["selected"]
     control = "RIGHT" if delta >= 0 else "LEFT"
     for index in range(abs(delta)):
         step = index + 1
@@ -431,5 +450,6 @@ def main(ctx):
         "dialogConfirmed": True,
         "cleanupCommandCompleted": True,
         "commodityMarketAbsent": True,
+        "quantityHoldCount": quantity_holds,
         "observationCount": observation_count,
     }

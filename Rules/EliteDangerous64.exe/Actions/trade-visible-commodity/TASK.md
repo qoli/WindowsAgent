@@ -21,11 +21,16 @@ confirm zero only together with that zero prefix and a readable price.
 Ambiguous or contradictory reads authorize no submission. Short gaps between
 matching observations are tolerated while there is no intervening input.
 
-The Action adjusts the quantity by the difference from the observed selected
-value. A dialog already set to the requested quantity needs no adjustment.
+For a BUY of the displayed maximum with at least 100 units to add, the Action
+uses two-second holds on the quantity plus button at reference `(974, 395)`.
+The game clamps the selection at its displayed maximum. In a live 752-unit
+dialog, one hold added 101 units and eight holds reached the maximum. The
+Action re-observes the dialog after the holds and adjusts any measured
+remainder one unit at a time. Other orders use the same measured unit steps.
+A dialog already set to the requested quantity needs no adjustment.
 Submission needs two current observations of the exact quantity and the
 matching BUY or SELL button, then one click on that button. Progress events
-cover the first, every twenty-fifth, and final quantity step.
+record each hold and the first, every twenty-fifth, and final unit step.
 
 Both operations require a newer Cargo.json snapshot with the exact expected
 delta. The initial event snapshot can have UNKNOWN freshness when the inventory
