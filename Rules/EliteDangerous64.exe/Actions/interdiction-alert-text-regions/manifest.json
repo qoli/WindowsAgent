@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "title": "Read the Elite Dangerous interdiction alert",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {"x": 1235, "y": 151, "w": 590, "h": 132},
+  "sampling": "reference",
+  "maxPixels": 77880,
+  "leftContextWidth": 1,
+  "verticalPadding": 4
+}

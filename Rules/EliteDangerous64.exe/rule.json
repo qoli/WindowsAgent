@@ -216,6 +216,26 @@
       "execution": {"completion": "return"},
       "registrableAs": []
     },
+    "elite-dangerous/interdiction-alert-text-regions": {
+      "path": "Actions/interdiction-alert-text-regions",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {"completion": "return"},
+      "registrableAs": []
+    },
+    "elite-dangerous/interdiction-reaction-detector": {
+      "path": "Actions/interdiction-reaction-detector",
+      "runtime": "windows-composite-action-v1",
+      "execution": {"completion": "return"},
+      "registrableAs": []
+    },
+    "elite-dangerous/report-interdiction": {
+      "path": "Actions/report-interdiction",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {"completion": "stream", "lifecycle": "linear", "interruptible": true},
+      "registrableAs": []
+    },
     "elite-dangerous/restore-single-hop-route-target": {
       "path": "Actions/restore-single-hop-route-target",
       "runtime": "windows-streaming-action-v1",
