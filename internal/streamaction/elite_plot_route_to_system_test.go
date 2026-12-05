@@ -111,11 +111,15 @@ func galaxyOCR(regions ...map[string]any) json.RawMessage {
 }
 
 func galaxyRegion(text string, y int) map[string]any {
+	return galaxyRegionAt(text, 760, y)
+}
+
+func galaxyRegionAt(text string, x, y int) map[string]any {
 	return map[string]any{
 		"detectionConfidence": 0.95, "recognitionConfidence": 0.96, "text": text,
 		"referencePoints": []any{
-			map[string]any{"x": 760, "y": y}, map[string]any{"x": 940, "y": y},
-			map[string]any{"x": 940, "y": y + 30}, map[string]any{"x": 760, "y": y + 30},
+			map[string]any{"x": x, "y": y}, map[string]any{"x": x + 180, "y": y},
+			map[string]any{"x": x + 180, "y": y + 30}, map[string]any{"x": x, "y": y + 30},
 		},
 	}
 }
@@ -200,17 +204,43 @@ func TestElitePlotRouteResumesObservedOpenMapAndStillRestoresView(t *testing.T) 
 	}
 }
 
-func TestElitePlotRouteRejectsTitleWordsWithoutGalaxyPrefix(t *testing.T) {
-	notMap := galaxyOCR(galaxyRegion("SEARCH MAP REALISTIC", 50))
-	caller := &plotRouteCaller{search: []json.RawMessage{notMap, notMap, notMap, notMap, notMap, notMap, notMap, notMap}}
-	_, err := (Runner{Sleep: immediateSleep}).Run(
-		context.Background(), plotRoutePackage(t), map[string]any{"targetSystem": "LHS 178", "maxJumps": int64(1)}, caller, &fixtureReporter{},
-	)
-	if err == nil || !contains(err.Error(), "Galaxy Map presence did not reach two confirmed observations") {
-		t.Fatalf("error=%v", err)
+func TestElitePlotRouteRecognizesMapWhenStarLabelOverlapsMode(t *testing.T) {
+	title := galaxyRegionAt("GALAXÝ MAP REALISTIG TEST ORIGIN", 820, 28)
+	region := galaxyRegionAt("REGION INNER ORION SPUR", 845, 54)
+	mapOnly := galaxyOCR(title, region)
+	withSuggestion := galaxyOCR(title, region, galaxyRegion("LHS 178", 165))
+	selected := galaxyOCR(galaxyRegion("LHS 178", 220))
+	caller := &plotRouteCaller{
+		search:   []json.RawMessage{mapOnly, mapOnly, withSuggestion, withSuggestion},
+		selected: []json.RawMessage{selected, selected},
 	}
-	if !equalStrings(caller.controls, []string{"SELECT"}) || caller.closeCalls != 0 {
-		t.Fatalf("controls=%v", caller.controls)
+	reporter := &fixtureReporter{}
+	output, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), plotRoutePackage(t),
+		map[string]any{"targetSystem": "LHS 178", "maxJumps": int64(1)}, caller, reporter)
+	if err != nil || !contains(string(output), `"result":"PLOTTED"`) || len(caller.controls) != 0 || caller.closeCalls != 1 {
+		t.Fatalf("output=%s error=%v controls=%v closeCalls=%d", output, err, caller.controls, caller.closeCalls)
+	}
+	if !contains(joinEventPhases(reporter.payloads), `"mapPresenceEvidence":"TITLE_WITH_REGION_LINE"`) {
+		t.Fatalf("missing map evidence: %s", joinEventPhases(reporter.payloads))
+	}
+}
+
+func TestElitePlotRouteRejectsAmbiguousMapText(t *testing.T) {
+	title := galaxyRegionAt("GALAXÝ MAP REALISTIG TEST ORIGIN", 820, 28)
+	for name, notMap := range map[string]json.RawMessage{
+		"mode words without Galaxy prefix":      galaxyOCR(galaxyRegion("SEARCH MAP REALISTIC", 50)),
+		"corrupted mode without a fixed anchor": galaxyOCR(title, galaxyRegion("REGION INNER ORION SPUR", 200)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			caller := &plotRouteCaller{search: []json.RawMessage{notMap, notMap, notMap, notMap, notMap, notMap, notMap, notMap}}
+			_, err := (Runner{Sleep: immediateSleep}).Run(
+				context.Background(), plotRoutePackage(t), map[string]any{"targetSystem": "LHS 178", "maxJumps": int64(1)}, caller, &fixtureReporter{},
+			)
+			if err == nil || !contains(err.Error(), "Galaxy Map presence did not reach two confirmed observations") ||
+				!equalStrings(caller.controls, []string{"SELECT"}) || caller.closeCalls != 0 || len(caller.pointer) != 0 {
+				t.Fatalf("error=%v controls=%v closeCalls=%d pointer=%v", err, caller.controls, caller.closeCalls, caller.pointer)
+			}
+		})
 	}
 }
 
@@ -313,7 +343,9 @@ func TestElitePlotRouteRejectsPartialSuggestionAndClosesOwnedMap(t *testing.T) {
 }
 
 type closeGalaxyMapCaller struct {
-	mapFrames       []json.RawMessage
+	focusFrames     []int
+	defaultFocus    int
+	staleStatus     bool
 	cockpitAt       []string
 	clicks          [][2]int64
 	panelTab        string
@@ -323,13 +355,21 @@ type closeGalaxyMapCaller struct {
 
 func (c *closeGalaxyMapCaller) Call(_ context.Context, id string, inputs map[string]any) (json.RawMessage, error) {
 	switch id {
-	case "elite-dangerous/galaxy-map-search-text-regions":
-		if len(c.mapFrames) == 0 {
-			return galaxyOCR(), nil
+	case "elite-dangerous/filesystem/status":
+		focus := c.defaultFocus
+		if len(c.focusFrames) > 0 {
+			focus = c.focusFrames[0]
+			c.focusFrames = c.focusFrames[1:]
 		}
-		frame := c.mapFrames[0]
-		c.mapFrames = c.mapFrames[1:]
-		return frame, nil
+		freshness := "CURRENT"
+		if c.staleStatus {
+			freshness = "STALE"
+		}
+		return json.Marshal(map[string]any{
+			"state": "AVAILABLE", "freshness": freshness,
+			"data":   map[string]any{"GuiFocus": focus},
+			"source": map[string]any{"sourceTimestamp": "2026-08-12T00:00:00Z"},
+		})
 	case "elite-dangerous/cockpit-hud-presence":
 		if c.panelTab == "NAVIGATION" {
 			c.hudReadsOnPanel++
@@ -369,13 +409,13 @@ func TestEliteCloseGalaxyMapUsesOwnedExitAndDistinctCockpitFrames(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	mapTitle := galaxyOCR(galaxyRegion("GALAXY MAP | REALISTIC", 50))
-	caller := &closeGalaxyMapCaller{mapFrames: []json.RawMessage{mapTitle, mapTitle}, cockpitAt: []string{"a", "a", "b"}}
+	caller := &closeGalaxyMapCaller{focusFrames: []int{6, 6}, cockpitAt: []string{"a", "a", "b"}}
 	output, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, map[string]any{}, caller, &fixtureReporter{})
-	if err != nil || len(caller.clicks) != 1 || caller.clicks[0] != [2]int64{98, 1005} || !contains(string(output), `"observationCount":5`) {
+	if err != nil || len(caller.clicks) != 1 || caller.clicks[0] != [2]int64{98, 1005} ||
+		!contains(string(output), `"initialGuiFocus":6`) || !contains(string(output), `"observationCount":5`) {
 		t.Fatalf("output=%s error=%v clicks=%v", output, err, caller.clicks)
 	}
-	caller = &closeGalaxyMapCaller{mapFrames: []json.RawMessage{mapTitle}, cockpitAt: []string{"a", "b"}, panelTab: "NAVIGATION"}
+	caller = &closeGalaxyMapCaller{focusFrames: []int{6, 2}, cockpitAt: []string{"a", "b"}, panelTab: "NAVIGATION"}
 	output, err = (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, map[string]any{}, caller, &fixtureReporter{})
 	if err != nil || len(caller.clicks) != 1 || caller.closePanelCalls != 1 || caller.hudReadsOnPanel != 0 || !contains(string(output), `"navigationReturned":true`) {
 		t.Fatalf("output=%s error=%v clicks=%v panel calls=%d", output, err, caller.clicks, caller.closePanelCalls)
@@ -384,12 +424,16 @@ func TestEliteCloseGalaxyMapUsesOwnedExitAndDistinctCockpitFrames(t *testing.T) 
 		name      string
 		cockpitAt []string
 		succeeds  bool
+		focus     int
+		stale     bool
 	}{
 		{name: "already in cockpit", cockpitAt: []string{"a", "b"}, succeeds: true},
 		{name: "ambiguous map and cockpit", cockpitAt: []string{"a", "a"}},
+		{name: "system map", cockpitAt: []string{"a", "b"}, focus: 7},
+		{name: "stale Galaxy Map focus", cockpitAt: []string{"a", "b"}, focus: 6, stale: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			caller := &closeGalaxyMapCaller{cockpitAt: tc.cockpitAt}
+			caller := &closeGalaxyMapCaller{cockpitAt: tc.cockpitAt, defaultFocus: tc.focus, staleStatus: tc.stale}
 			output, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, map[string]any{}, caller, &fixtureReporter{})
 			if (err == nil) != tc.succeeds || len(caller.clicks) != 0 || (tc.succeeds && !contains(string(output), `"commandSent":false`)) {
 				t.Fatalf("output=%s error=%v clicks=%v", output, err, caller.clicks)

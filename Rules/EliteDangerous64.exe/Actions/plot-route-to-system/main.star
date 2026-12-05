@@ -57,24 +57,36 @@ def trusted(region):
 
 def inspect_search(raw, target_system):
     expected = normalize_text(target_system)
-    map_title = False
+    full_title = False
+    fixed_title = False
+    region_line = False
+    search_placeholder = False
     exact = []
     for region in raw["regions"]:
         if not trusted(region):
             continue
         normalized = normalize_text(region["text"])
         box = bounds(region)
-        # The orange GALAXY MAP label and white REALISTIC mode text overlap in
-        # this fixed title box. PP-OCR may interleave duplicated transition
-        # glyphs (for example GALAXYEMAPTPPREALISTIC). Presence remains bounded
-        # to one trusted title line with the title prefix and both required
-        # words; this rule is never used for target identity.
-        if normalized.startswith("GALAXY") and "MAP" in normalized and "REALISTIC" in normalized:
-            map_title = True
+        title_text = normalize_text(region["text"].upper().replace("Ý", "Y"))
+        full_title = full_title or (title_text.startswith("GALAXY") and "MAP" in title_text and "REALISTIC" in title_text)
+        # The title can absorb a star label where the mode word is drawn.
+        # Require a second control in its own position when the mode is lost.
+        left = box["left"]
+        center_y = box["centerY"]
+        fixed_title = fixed_title or (title_text.startswith("GALAXYMAP") and left >= 780 and left <= 900 and center_y >= 30 and center_y <= 55)
+        region_line = region_line or (normalized.startswith("REGION") and left >= 820 and left <= 900 and center_y >= 55 and center_y <= 85)
+        search_placeholder = search_placeholder or (normalized == "SEARCHTHEGALAXY" and left >= 680 and left <= 735 and center_y >= 115 and center_y <= 145)
         if normalized == expected and box["centerY"] >= SUGGESTION_MIN_Y and box["centerY"] <= SUGGESTION_MAX_Y:
             exact.append({"text": region["text"], "bounds": box, "recognitionConfidence": region["recognitionConfidence"]})
     suggestion = exact[0] if len(exact) == 1 else None
-    return {"mapPresent": map_title, "exactSuggestionCount": len(exact), "suggestion": suggestion}
+    evidence = None
+    if full_title:
+        evidence = "TITLE_WITH_MODE"
+    elif fixed_title and region_line:
+        evidence = "TITLE_WITH_REGION_LINE"
+    elif fixed_title and search_placeholder:
+        evidence = "TITLE_WITH_SEARCH_PLACEHOLDER"
+    return {"mapPresent": evidence != None, "mapPresenceEvidence": evidence, "exactSuggestionCount": len(exact), "suggestion": suggestion}
 
 def inspect_selected_system(raw, target_system):
     expected = normalize_text(target_system)

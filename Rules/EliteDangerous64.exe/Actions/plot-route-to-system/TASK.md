@@ -25,12 +25,14 @@ repeat the same exact name twice, holds the binding-resolved `UI_Select` on the
 visible `(HOLD) PLOT ROUTE` state, and validates the resulting `NavRoute.json`
 against the requested System and jump limit.
 
-Galaxy Map presence is derived only from a trusted fixed-title line whose
-normalized text starts with `GALAXY` and contains both `MAP` and `REALISTIC`.
-This bounded rule accommodates PP-OCR interleaving the overlapping orange title
-and white mode glyphs; it is not fuzzy matching and never authorizes a System
-name. Suggestions and selected-System confirmation remain exact normalized
-name matches from their owning ROIs.
+Galaxy Map presence uses the trusted title containing `GALAXY`, `MAP`, and
+`REALISTIC`, or the `GALAXY MAP` prefix in its fixed header position with a
+second same-frame interface anchor. The second anchor must be the fixed
+`REGION` line or the exact `SEARCH THE GALAXY` placeholder in the search box.
+The title-only normalization accepts an accented read of the `Y` glyph.
+This covers star labels overlapping the mode text. Events record which evidence
+confirmed the map. Suggestions and selected-System confirmation use exact
+normalized name matches from their owning ROIs.
 
 After two observations verify the map is open, the Action takes ownership
 of closing it on a failure while working in the map. On success it consumes

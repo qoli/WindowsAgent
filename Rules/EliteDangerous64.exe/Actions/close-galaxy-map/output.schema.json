@@ -2,12 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "closed", "commandSent", "navigationReturned", "observationCount"],
+  "required": ["schemaVersion", "closed", "commandSent", "navigationReturned", "observationCount", "initialGuiFocus", "initialStatusTimestamp", "restoredStatusTimestamp"],
   "properties": {
     "schemaVersion": {"const": 1},
     "closed": {"const": true},
     "commandSent": {"type": "boolean"},
     "navigationReturned": {"type": "boolean"},
-    "observationCount": {"type": "integer", "minimum": 2}
+    "observationCount": {"type": "integer", "minimum": 2},
+    "initialGuiFocus": {"enum": [0, 2, 6]},
+    "initialStatusTimestamp": {"type": "string", "format": "date-time"},
+    "restoredStatusTimestamp": {"type": "string", "format": "date-time"}
   }
 }
