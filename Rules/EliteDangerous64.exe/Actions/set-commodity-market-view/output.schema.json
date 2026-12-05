@@ -9,6 +9,9 @@
     "profile",
     "filtersConfirmed",
     "modeConfirmed",
+    "initialMode",
+    "finalMode",
+    "headerObservationCount",
     "clickCount"
   ],
   "properties": {
@@ -32,6 +35,16 @@
     },
     "modeConfirmed": {
       "const": true
+    },
+    "initialMode": {
+      "enum": ["BUY", "SELL"]
+    },
+    "finalMode": {
+      "enum": ["BUY", "SELL"]
+    },
+    "headerObservationCount": {
+      "type": "integer",
+      "minimum": 4
     },
     "clickCount": {
       "type": "integer",

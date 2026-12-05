@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 6,
+  "version": 7,
   "title": "Open and prepare an Elite Dangerous Commodity Market view",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",

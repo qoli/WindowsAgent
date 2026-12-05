@@ -79,23 +79,6 @@ def observe_docked_menu_stable(operation, station_name):
         task.sleep(milliseconds=OCR_SETTLE_MS)
     fail("current screen did not show the complete docked cockpit menu")
 
-def observe_market_stable(operation, station_name, phase, required_mode=None):
-    previous = False
-    count = 0
-    last = None
-    for _ in range(8):
-        last = inspect_market(action.call(id="elite-dangerous/commodity-market-header-text-regions", inputs={}), station_name)
-        count += 1
-        known = last["marketTitle"] and last["stationConfirmed"] and last["mode"] != None and last["mode"] != "AMBIGUOUS"
-        if required_mode != None:
-            known = known and last["mode"] == required_mode
-        emit_update(phase, operation, station_name, observation=last, reason="EXACT_MARKET_STATION_AND_MODE_REQUIRED")
-        if known and previous:
-            return {"count": count, "observation": last}
-        previous = known
-        task.sleep(milliseconds=OCR_SETTLE_MS)
-    fail("Commodity Market header did not confirm the exact Station and mode")
-
 def send(control, operation, station_name):
     emit_update("NAVIGATING", operation, station_name, command=control, reason="DOCKED_MENU_CLAMPED_NAVIGATION")
     action.call(id="elite-dangerous/ui-control", inputs={"control": control})
@@ -203,21 +186,17 @@ def main(ctx):
     task.sleep(milliseconds=SERVICE_TRANSITION_MS)
 
     observation_count += open_observed_market_tile(operation, station_name)
-    initial = observe_market_stable(operation, station_name, "CONFIRMING_MARKET")
-    observation_count += initial["count"]
-    initial_mode = initial["observation"]["mode"]
 
     profile = "BUY_ALL_GOODS" if operation == "BUY" else "SELL_SINGLE_CARGO"
-    emit_update("NORMALIZING_VIEW", operation, station_name, observation={"profile": profile, "initialMode": initial_mode}, reason="OBSERVED_COMMODITY_MARKET_VIEW_REQUIRED")
+    emit_update("NORMALIZING_VIEW", operation, station_name, observation={"profile": profile}, reason="OBSERVED_COMMODITY_MARKET_VIEW_REQUIRED")
     view = action.call(id="elite-dangerous/set-commodity-market-view", inputs={"profile": profile, "stationName": station_name})
-    if not view["completed"] or not view["filtersConfirmed"] or not view["modeConfirmed"] or view["profile"] != profile:
+    if not view["completed"] or not view["filtersConfirmed"] or not view["modeConfirmed"] or view["profile"] != profile or view["finalMode"] != operation:
         fail("Commodity Market view child returned an invalid view confirmation")
 
-    confirmed = observe_market_stable(operation, station_name, "CONFIRMING_MODE", required_mode=operation)
-    observation_count += confirmed["count"]
+    observation_count += view["headerObservationCount"]
 
     action.clear_on_failure()
-    emit_update("COMPLETED", operation, station_name, observation={"initialMode": initial_mode, "finalMode": operation, "profile": profile, "clickCount": view["clickCount"]}, reason="MARKET_VIEW_AND_MODE_CONFIRMED")
+    emit_update("COMPLETED", operation, station_name, observation={"initialMode": view["initialMode"], "finalMode": view["finalMode"], "profile": profile, "clickCount": view["clickCount"]}, reason="MARKET_VIEW_AND_MODE_CONFIRMED")
     stream.activity(message="Commodity Market prepared in " + operation + " mode", level="info")
     return {
         "schemaVersion": 1,
@@ -229,7 +208,7 @@ def main(ctx):
         "marketTitleConfirmed": True,
         "stationConfirmed": True,
         "modeConfirmed": True,
-        "initialMode": initial_mode,
+        "initialMode": view["initialMode"],
         "marketViewProfile": profile,
         "filtersConfirmed": True,
         "viewClickCount": view["clickCount"],

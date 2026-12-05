@@ -50,18 +50,18 @@ def read_market(station):
     }
 
 def wait_market(profile, station, mode=None, require_all_goods=False):
-    previous_frame = None
-    for _ in range(OBSERVATIONS):
+    previous = None
+    for count in range(1, OBSERVATIONS + 1):
         current = read_market(station)
         emit("VERIFYING_MARKET", profile, current)
         if current["identified"] and current["mode"] != None and (mode == None or current["mode"] == mode) and (not require_all_goods or current["allGoods"]):
-            if previous_frame != None and current["capturedAt"] != previous_frame:
-                return current
-            previous_frame = current["capturedAt"]
+            if previous != None and current["mode"] == previous["mode"] and current["capturedAt"] != previous["capturedAt"]:
+                return {"mode": current["mode"], "count": count}
+            previous = current
         else:
-            previous_frame = None
+            previous = None
         task.sleep(milliseconds=POLL_MS)
-    fail("Commodity Market did not confirm the requested Station and view")
+    fail("Commodity Market header did not confirm the exact Station and mode")
 
 def wait_filters_open():
     for _ in range(OBSERVATIONS):
@@ -110,12 +110,13 @@ def main(ctx):
     station = normalize(ctx.inputs["stationName"])
     cargo_only = profile == "SELL_SINGLE_CARGO"
     mode = "SELL" if cargo_only else "BUY"
-    market = wait_market(profile, station)
+    initial = wait_market(profile, station)
+    header_count = initial["count"]
     click_count = 0
-    if market["mode"] != mode:
+    if initial["mode"] != mode:
         click("SELECTING_MODE", profile, MODE_TILES[mode])
         click_count += 1
-        wait_market(profile, station, mode)
+        header_count += wait_market(profile, station, mode)["count"]
     click("OPENING_FILTERS", profile, FILTER_ICON)
     click_count += 1
     wait_filters_open()
@@ -135,8 +136,10 @@ def main(ctx):
     # A readable mode header can also occur behind the dialog. Prove dismissal
     # with the Filters footer as well as the prepared market header.
     wait_filters_closed()
-    wait_market(profile, station, mode, require_all_goods=not cargo_only)
+    final = wait_market(profile, station, mode, require_all_goods=not cargo_only)
     return {
         "schemaVersion": 1, "task": "SET_COMMODITY_MARKET_VIEW", "completed": True,
-        "profile": profile, "filtersConfirmed": True, "modeConfirmed": True, "clickCount": click_count,
+        "profile": profile, "filtersConfirmed": True, "modeConfirmed": True,
+        "initialMode": initial["mode"], "finalMode": final["mode"],
+        "headerObservationCount": header_count + final["count"], "clickCount": click_count,
     }

@@ -15,7 +15,9 @@ type openCommodityMarketCaller struct {
 	controls            []string
 	clicks              []map[string]any
 	views               []string
+	viewInitialMode     string
 	viewOverride        json.RawMessage
+	viewErr             error
 	exits               int
 	exitDialogMayBeOpen []bool
 }
@@ -62,16 +64,29 @@ func (c *openCommodityMarketCaller) Call(_ context.Context, id string, inputs ma
 			return nil, errors.New("market view profile is not a string")
 		}
 		c.views = append(c.views, profile)
+		if c.viewErr != nil {
+			return nil, c.viewErr
+		}
 		if c.viewOverride != nil {
 			return c.viewOverride, nil
 		}
 		clickCount := 3
+		finalMode := "BUY"
+		initialMode := c.viewInitialMode
+		if initialMode == "" {
+			initialMode = "BUY"
+		}
 		if profile == "SELL_SINGLE_CARGO" {
-			clickCount = 5
+			clickCount = 4
+			finalMode = "SELL"
+		}
+		if initialMode != finalMode {
+			clickCount++
 		}
 		value, _ := json.Marshal(map[string]any{
 			"schemaVersion": 1, "task": "SET_COMMODITY_MARKET_VIEW", "completed": true,
 			"profile": profile, "filtersConfirmed": true, "modeConfirmed": true, "clickCount": clickCount,
+			"initialMode": initialMode, "finalMode": finalMode, "headerObservationCount": 6,
 		})
 		return value, nil
 	case "elite-dangerous/exit-commodity-market":
@@ -84,19 +99,16 @@ func (c *openCommodityMarketCaller) Call(_ context.Context, id string, inputs ma
 	}
 }
 
-func TestEliteOpenCommodityMarketNormalizesBuyAllGoodsAndReconfirmsMode(t *testing.T) {
+func TestEliteOpenCommodityMarketUsesBuyViewConfirmationWithoutRepeatingOCR(t *testing.T) {
 	caller := &openCommodityMarketCaller{
 		docked: []json.RawMessage{
 			dockedMenuOCR("STARPORT SERVICES", "AUTO LAUNCH", "DISEMBARK"),
 			dockedMenuOCR("STARPORT SERVICES", "AUTO LAUNCH", "DISEMBARK"),
 		},
-		services: starportServicesReady("SHAW STATION"),
+		services:        starportServicesReady("SHAW STATION"),
+		viewInitialMode: "SELL",
 		header: []json.RawMessage{
 			marketHeaderOCR("SHAW STATION", "SELL TO MARKET"),
-			marketHeaderOCR("SHAW STATION", "SELL TO MARKET"),
-			marketHeaderOCR("SHAW STATION", "SELL TO MARKET"),
-			marketHeaderOCR("SHAW STATION", "BUY FROM MARKET"),
-			marketHeaderOCR("SHAW STATION", "BUY FROM MARKET"),
 		},
 	}
 	output, err := (Runner{Sleep: immediateSleep}).Run(
@@ -107,7 +119,10 @@ func TestEliteOpenCommodityMarketNormalizesBuyAllGoodsAndReconfirmsMode(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !equalStrings(caller.views, []string{"BUY_ALL_GOODS"}) || !contains(string(output), `"viewClickCount":3`) {
+	if !equalStrings(caller.views, []string{"BUY_ALL_GOODS"}) ||
+		!contains(string(output), `"initialMode":"SELL"`) ||
+		!contains(string(output), `"viewClickCount":4`) ||
+		!contains(string(output), `"observationCount":13`) {
 		t.Fatalf("views=%v output=%s", caller.views, output)
 	}
 }
@@ -121,10 +136,8 @@ func TestEliteOpenCommodityMarketRejectsUnconfirmedViewResultAndCleansUp(t *test
 		services: starportServicesReady("SHAW STATION"),
 		header: []json.RawMessage{
 			marketHeaderOCR("SHAW STATION", "BUY FROM MARKET"),
-			marketHeaderOCR("SHAW STATION", "BUY FROM MARKET"),
-			marketHeaderOCR("SHAW STATION", "BUY FROM MARKET"),
 		},
-		viewOverride: json.RawMessage(`{"schemaVersion":1,"task":"SET_COMMODITY_MARKET_VIEW","completed":true,"profile":"BUY_ALL_GOODS","filtersConfirmed":false,"modeConfirmed":true,"clickCount":3}`),
+		viewOverride: json.RawMessage(`{"schemaVersion":1,"task":"SET_COMMODITY_MARKET_VIEW","completed":true,"profile":"BUY_ALL_GOODS","filtersConfirmed":true,"modeConfirmed":true,"initialMode":"SELL","finalMode":"SELL","headerObservationCount":4,"clickCount":3}`),
 	}
 	_, err := (Runner{Sleep: immediateSleep}).Run(
 		context.Background(), loadEliteOpenCommodityMarketPackage(t), map[string]any{
@@ -210,10 +223,6 @@ func TestEliteOpenCommodityMarketOpensAndSwitchesToSellWithOCRPostcondition(t *t
 		header: []json.RawMessage{
 			commodityOCR(),
 			commodityOCR(),
-			marketHeaderOCR("SHAW STATION", "BUY FROM MARKET"),
-			marketHeaderOCR("SHAW STATION", "BUY FROM MARKET"),
-			marketHeaderOCR("SHAW STATION", "SELL TO MARKET"),
-			marketHeaderOCR("SHAW STATION", "SELL TO MARKET"),
 		},
 	}
 	output, err := (Runner{Sleep: immediateSleep}).Run(
@@ -275,15 +284,8 @@ func TestEliteOpenCommodityMarketRejectsWrongStationAfterOpening(t *testing.T) {
 		header: []json.RawMessage{
 			commodityOCR(),
 			commodityOCR(),
-			marketHeaderOCR("OTHER STATION", "BUY FROM MARKET"),
-			marketHeaderOCR("OTHER STATION", "BUY FROM MARKET"),
-			marketHeaderOCR("OTHER STATION", "BUY FROM MARKET"),
-			marketHeaderOCR("OTHER STATION", "BUY FROM MARKET"),
-			marketHeaderOCR("OTHER STATION", "BUY FROM MARKET"),
-			marketHeaderOCR("OTHER STATION", "BUY FROM MARKET"),
-			marketHeaderOCR("OTHER STATION", "BUY FROM MARKET"),
-			marketHeaderOCR("OTHER STATION", "BUY FROM MARKET"),
 		},
+		viewErr: errors.New("Commodity Market header did not confirm the exact Station and mode"),
 	}
 	_, err := (Runner{Sleep: immediateSleep}).Run(
 		context.Background(), loadEliteOpenCommodityMarketPackage(t), map[string]any{

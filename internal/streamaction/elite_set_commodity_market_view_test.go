@@ -11,6 +11,8 @@ import (
 
 type setCommodityMarketViewCaller struct {
 	mode              string
+	headerModes       []string
+	station           string
 	clicks            []string
 	optionsReads      int
 	headerReads       int
@@ -32,10 +34,18 @@ func (c *setCommodityMarketViewCaller) Call(_ context.Context, id string, inputs
 	switch id {
 	case "elite-dangerous/commodity-market-header-text-regions":
 		c.headerReads++
+		station := c.station
+		if station == "" {
+			station = "SHAW STATION"
+		}
+		mode := c.mode
+		if c.headerReads <= len(c.headerModes) {
+			mode = c.headerModes[c.headerReads-1]
+		}
 		regions := []map[string]any{
 			commodityRegion("COMMODITIES MARKET", 140, 70),
-			commodityRegion("SHAW STATION", 140, 106),
-			commodityRegion(c.mode, 250, 180),
+			commodityRegion(station, 140, 106),
+			commodityRegion(mode, 250, 180),
 			commodityRegion("GOODS", 368, 220),
 		}
 		return json.Marshal(map[string]any{"regions": regions, "evidence": map[string]any{"capturedAt": fmt.Sprintf("market-%d", c.headerReads)}})
@@ -111,8 +121,32 @@ func TestEliteSetCommodityMarketViewResetsAndConfirmsBuyControls(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"163,270", "163,660", "1320,832", "750,832"}
-	if !equalStrings(caller.clicks, want) || !contains(string(output), `"clickCount":4`) {
+	if !equalStrings(caller.clicks, want) ||
+		!contains(string(output), `"clickCount":4`) ||
+		!contains(string(output), `"initialMode":"SELL"`) ||
+		!contains(string(output), `"finalMode":"BUY"`) ||
+		!contains(string(output), `"headerObservationCount":6`) {
 		t.Fatalf("clicks=%v want=%v output=%s", caller.clicks, want, output)
+	}
+}
+
+func TestEliteSetCommodityMarketViewRequiresExactStationAndConsistentModeBeforeInput(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		caller *setCommodityMarketViewCaller
+	}{
+		{"wrong station", &setCommodityMarketViewCaller{mode: "BUY FROM MARKET", station: "OTHER STATION"}},
+		{"changing mode", &setCommodityMarketViewCaller{headerModes: []string{
+			"BUY FROM MARKET", "SELL TO MARKET", "BUY FROM MARKET", "SELL TO MARKET",
+			"BUY FROM MARKET", "SELL TO MARKET", "BUY FROM MARKET", "SELL TO MARKET",
+		}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := runEliteMarketView(t, tc.caller, "BUY_ALL_GOODS")
+			if err == nil || !contains(err.Error(), "exact Station and mode") || len(tc.caller.clicks) != 0 {
+				t.Fatalf("error=%v clicks=%v", err, tc.caller.clicks)
+			}
+		})
 	}
 }
 
