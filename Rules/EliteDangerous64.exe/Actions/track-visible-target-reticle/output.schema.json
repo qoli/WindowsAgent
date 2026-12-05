@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "trackStatus", "target", "evidence", "trackState"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "trackStatus": {"enum": ["SEEDED", "TRACKED", "UNKNOWN"]},
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "referenceX", "referenceY", "offsetX", "offsetY", "centerDistancePixels", "reason"],
+      "properties": {
+        "state": {"enum": ["DETECTED", "UNKNOWN"]},
+        "referenceX": {"type": ["integer", "null"], "minimum": 0, "maximum": 1919},
+        "referenceY": {"type": ["integer", "null"], "minimum": 0, "maximum": 1079},
+        "offsetX": {"type": ["integer", "null"]},
+        "offsetY": {"type": ["integer", "null"]},
+        "centerDistancePixels": {"type": ["number", "null"], "minimum": 0},
+        "reason": {
+          "enum": ["CURRENT_FRAME_ARC_AND_LABEL_CONFIRMED", "TRACK_SEED_AWAITING_NEXT_CAPTURE",
+            "MULTI_ARC_NOT_VISIBLE", "TRACK_LABEL_NOT_CORROBORATED", "TRACK_CENTER_AMBIGUOUS",
+            "TRACK_SEED_LABEL_NOT_VISIBLE", "TRACK_MOTION_NOT_CORROBORATED", "TRACK_LABEL_LEADER_DISCONNECTED"]
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "capturedAt", "processId", "radiusPixels", "arcContrast", "labelMatchPermille", "labelTiles", "leaderConnected", "flowX", "flowY", "flowSupport", "arcCandidates"],
+      "properties": {
+        "algorithm": {"const": "MULTI_ARC_PIXEL_FLOW"},
+        "capturedAt": {"type": "string", "format": "date-time"},
+        "processId": {"type": "integer", "minimum": 1},
+        "radiusPixels": {"type": ["integer", "null"], "minimum": 40, "maximum": 52},
+        "arcContrast": {"type": ["integer", "null"], "minimum": 0, "maximum": 255},
+        "labelMatchPermille": {"type": ["integer", "null"], "minimum": 0, "maximum": 1000},
+        "labelTiles": {"type": "integer", "minimum": 0, "maximum": 9},
+        "leaderConnected": {"type": "boolean"},
+        "flowX": {"type": ["integer", "null"], "minimum": -28, "maximum": 28},
+        "flowY": {"type": ["integer", "null"], "minimum": -28, "maximum": 28},
+        "flowSupport": {"type": "integer", "minimum": 0, "maximum": 12},
+        "arcCandidates": {"type": "integer", "minimum": 0, "maximum": 8}
+      }
+    },
+    "trackState": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["label", "flow"],
+      "properties": {
+        "label": {
+          "type": "array", "minItems": 148, "maxItems": 148,
+          "items": {"type": "integer", "minimum": -52, "maximum": 65535}
+        },
+        "flow": {
+          "type": "array", "minItems": 336, "maxItems": 336,
+          "items": {"type": "integer", "minimum": -1, "maximum": 1919}
+        }
+      }
+    }
+  }
+}

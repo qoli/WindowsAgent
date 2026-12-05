@@ -30,6 +30,17 @@
         "identityConfirmed": {"type": "boolean"},
         "horizontalGapPixels": {"type": ["number", "null"]},
         "verticalGapPixels": {"type": ["number", "null"]},
+        "labelBounds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["left", "top", "right", "bottom"],
+          "properties": {
+            "left": {"type": "integer", "minimum": 0, "maximum": 1919},
+            "top": {"type": "integer", "minimum": 0, "maximum": 1079},
+            "right": {"type": "integer", "minimum": 1, "maximum": 1920},
+            "bottom": {"type": "integer", "minimum": 1, "maximum": 1080}
+          }
+        },
         "rawTexts": {"type": "array", "items": {"type": "string"}}
       }
     },

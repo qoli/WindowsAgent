@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["hintX", "hintY"],
+  "oneOf": [{"required": ["seedLabel"]}, {"required": ["trackState"]}],
+  "properties": {
+    "hintX": {"type": "integer", "minimum": 70, "maximum": 1850},
+    "hintY": {"type": "integer", "minimum": 70, "maximum": 1010},
+    "seedLabel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["left", "top", "right", "bottom"],
+      "properties": {
+        "left": {"type": "integer", "minimum": 0, "maximum": 1919},
+        "top": {"type": "integer", "minimum": 0, "maximum": 1079},
+        "right": {"type": "integer", "minimum": 1, "maximum": 1920},
+        "bottom": {"type": "integer", "minimum": 1, "maximum": 1080}
+      }
+    },
+    "trackState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "flow"],
+      "properties": {
+        "label": {
+          "type": "array", "minItems": 148, "maxItems": 148,
+          "items": {"type": "integer", "minimum": -52, "maximum": 65535}
+        },
+        "flow": {
+          "type": "array", "minItems": 336, "maxItems": 336,
+          "items": {"type": "integer", "minimum": -1, "maximum": 1919}
+        }
+      }
+    }
+  }
+}

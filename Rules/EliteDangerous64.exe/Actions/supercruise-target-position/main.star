@@ -571,6 +571,7 @@ def main(ctx):
     reference_y = reticle["referenceY"]
     offset_x = reference_x - SCREEN_CENTER_X
     offset_y = reference_y - SCREEN_CENTER_Y
+    label_box = bounds(region["referencePoints"])
     return {
         "schemaVersion": 1,
         "target": {
@@ -594,6 +595,12 @@ def main(ctx):
             "identityConfirmed": selected["identityConfirmed"],
             "horizontalGapPixels": selected["horizontalGapPixels"],
             "verticalGapPixels": selected["verticalGapPixels"],
+            "labelBounds": {
+                "left": max(0, min(1919, int(label_box["left"]))),
+                "top": max(0, min(1079, int(label_box["top"]))),
+                "right": max(1, min(1920, int(label_box["right"]) + 1)),
+                "bottom": max(1, min(1080, int(label_box["bottom"]) + 1)),
+            },
             "rawTexts": raw_texts,
         },
         "timing": timing_output(bands, identity_band),

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "version": 2,
+  "title": "Track the named visible target by its residual arcs and optical flow",
+  "entrypoint": "main.star",
+  "taskDocument": "TASK.md",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "files": [
+    "main.star", "TASK.md", "input.schema.json", "output.schema.json",
+    "native/reticle.c", "native/build-windows.sh", "native/windows-amd64/elite-reticle-track.dll"
+  ],
+  "permissions": {
+    "screen": {"operations": ["readRegion"], "maxCalls": 1, "maxPixels": 44352}
+  },
+  "nativeLibraries": {
+    "reticle-track": {
+      "platform": "windows-amd64",
+      "artifact": "native/windows-amd64/elite-reticle-track.dll",
+      "maxCalls": 1,
+      "maxNativeMemoryBytes": 196608
+    }
+  },
+  "limits": {"wallTimeMs": 10000, "maxSteps": 500000, "maxResultBytes": 8192, "maxLogBytes": 4096}
+}
