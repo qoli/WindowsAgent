@@ -75,6 +75,21 @@ verifies newer idle Status, cools, and can use another of the eight probes.
 An expired probe cannot count as positive direct-entry evidence. The final
 charging alignment also uses the charging Compass mode.
 
+When the eighth prealignment probe sends a correction, one further short
+probe verifies its result. The verification can establish a centered
+Escape Vector and keeps the correction count bounded at eight.
+
+A charging Compass reading in the center completes alignment and hands the
+entry countdown to the game. If charge cancellation crosses an independently
+confirmed Supercruise entry and commanded 0%, the Action restores outward
+throttle. After entry through the confirmed Escape Vector, the Action logs
+overheating and continues outward at 100%. It commands 0% after at least
+30 seconds, a clear forward observation, and confirmation that overheating has
+ended. The existing cooling budget allows a further 30 seconds of outward
+flight. If cooling is still unconfirmed at that point while the forward view
+and Supercruise remain verified, the Action reports the incomplete result and
+retains the outward throttle command for supervision.
+
 Two complete probes with an unchanged pre-existing Compass marker and no
 `FSD_ESCAPE_VECTOR_REQUIRED` prompt establish the separate
 `DIRECT_SUPERCRUISE_CLEAR_HEADING` mode. This is not treated as missing Escape

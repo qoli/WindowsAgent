@@ -301,7 +301,7 @@ def cancel_supercruise_charge(target_name, sample, turn_count, observation, targ
         if latest_status["supercruise"]:
             emit_update("VERIFYING_ESCAPE_VECTOR_ALIGNMENT", target_name, sample, turn_count, observation=observation, target=target, selected_control=selected_control, throttle=100, mass_lock="OFF", fsd_charging=False, supercruise=True, reason="GAME_SUPERCRUISE_ENTRY_WON_CANCELLATION_RACE")
             reset_failure_compensation()
-            return {"sample": sample, "supercruise": True}
+            return {"sample": sample, "supercruise": True, "throttleWasStopped": False}
     reset_failure_compensation()
     action.call(id="elite-dangerous/supercruise-control", inputs={"command": "TOGGLE"})
     action.call(id="elite-dangerous/set-throttle", inputs={"percent": 0})
@@ -316,10 +316,10 @@ def cancel_supercruise_charge(target_name, sample, turn_count, observation, targ
         if allow_supercruise_entry and status["supercruise"]:
             emit_update("VERIFYING_ESCAPE_VECTOR_ALIGNMENT", target_name, sample, turn_count, observation=observation, target=target, selected_control=selected_control, throttle=100, mass_lock="OFF", fsd_charging=False, supercruise=True, reason="GAME_SUPERCRUISE_ENTRY_WON_CANCELLATION_RACE")
             reset_failure_compensation()
-            return {"sample": sample, "supercruise": True}
+            return {"sample": sample, "supercruise": True, "throttleWasStopped": True}
         if current_after_command and not status["fsdCharging"] and not status["fsdHyperdriveCharging"]:
             reset_failure_compensation()
-            return {"sample": sample, "supercruise": False}
+            return {"sample": sample, "supercruise": False, "throttleWasStopped": True}
     fail("FSD cancellation did not produce a newer non-charging Status snapshot within ten seconds")
 
 def wait_for_safe_heat(target_name, sample, turn_count, observation, selected_control, stable_heading_confirmations):
@@ -521,26 +521,48 @@ def enter_direct_supercruise(target_name, sample, turn_count, observation, statu
         cancel_supercruise_charge(target_name, sample, turn_count, observation, empty_target(), None, "DIRECT_SUPERCRUISE_ENTRY_TIMEOUT", status["sourceTimestamp"])
     fail("direct Supercruise did not enter before the bounded sample limit")
 
-def complete_supercruise_clearance(target_name, sample, turn_count, stable_heading_confirmations, charge_start_heat_percent, prealignment_probe_count, prealignment_turn_count, prealignment_compass_unavailable_count, prealignment_elapsed_ms, visible_handoff_attempt_count, visible_handoff_failure_count, escape_vector_seen, alignment_confirmations, entry_alignment_evidence, alignment_commands, action_started_ms, final_observation, final_target):
+def complete_supercruise_clearance(target_name, sample, turn_count, stable_heading_confirmations, charge_start_heat_percent, prealignment_probe_count, prealignment_turn_count, prealignment_compass_unavailable_count, prealignment_elapsed_ms, visible_handoff_attempt_count, visible_handoff_failure_count, escape_vector_seen, alignment_confirmations, entry_alignment_evidence, alignment_commands, action_started_ms, final_observation, final_target, restore_outward_throttle=False):
     elapsed = 0
-    while elapsed < SUPERCRUISE_ESCAPE_DURATION_MS:
+    if restore_outward_throttle:
+        status = observe_status_flags()
+        if not status["supercruise"] or status["fsdHyperdriveCharging"]:
+            fail("Supercruise escape lost outward flight context before restoring throttle")
+        action.call(id="elite-dangerous/set-throttle", inputs={"percent": 100})
+        emit_update("SUPERCRUISE_ESCAPE", target_name, sample, turn_count, observation=final_observation, target=final_target, stable_heading_confirmations=stable_heading_confirmations, alignment_confirmations=alignment_confirmations, throttle=100, mass_lock="OFF", over_heating=status["overHeating"], supercruise=True, reason="RESTORED_OUTWARD_THROTTLE_AFTER_ENTRY_RACE")
+    cooling_duration_ms = COOLING_SAMPLE_LIMIT * 1000 if escape_vector_seen else 0
+    escape_deadline_ms = SUPERCRUISE_ESCAPE_DURATION_MS + cooling_duration_ms
+    previous_overheating = None
+    while elapsed < escape_deadline_ms:
         task.sleep(milliseconds=1000)
         elapsed += 1000
         sample += 1
         status = observe_status_flags()
-        if not status["supercruise"] or status["overHeating"]:
-            fail("Supercruise stellar escape lost cruise state or crossed the heat gate")
+        if not status["supercruise"] or status["fsdHyperdriveCharging"]:
+            fail("Supercruise stellar escape lost its confirmed flight state")
+        if status["overHeating"] and not escape_vector_seen:
+            fail("direct Supercruise stellar escape crossed its heat gate")
         if elapsed % 5000 == 0:
             final_observation = observe_obstruction()
-            emit_update("SUPERCRUISE_ESCAPE", target_name, sample, turn_count, observation=final_observation, target=final_target, stable_heading_confirmations=stable_heading_confirmations, alignment_confirmations=alignment_confirmations, throttle=100, mass_lock="OFF", supercruise=True, elapsed_ms=elapsed, reason="ESCAPE_VECTOR_STELLAR_CLEARANCE" if escape_vector_seen else "DIRECT_SUPERCRUISE_STELLAR_CLEARANCE")
             if final_observation["state"] == "BLOCKING":
                 fail("Supercruise escape turned back toward a blocking stellar view")
+        if elapsed % 5000 == 0 or status["overHeating"] != previous_overheating:
+            reason = "ESCAPE_VECTOR_STELLAR_CLEARANCE" if escape_vector_seen else "DIRECT_SUPERCRUISE_STELLAR_CLEARANCE"
+            if status["overHeating"]:
+                reason = "OVERHEATING_CONTINUING_CONFIRMED_OUTWARD_FLIGHT"
+            emit_update("SUPERCRUISE_ESCAPE", target_name, sample, turn_count, observation=final_observation, target=final_target, stable_heading_confirmations=stable_heading_confirmations, alignment_confirmations=alignment_confirmations, throttle=100, mass_lock="OFF", over_heating=status["overHeating"], supercruise=True, elapsed_ms=elapsed, reason=reason)
+        previous_overheating = status["overHeating"]
+        if elapsed >= SUPERCRUISE_ESCAPE_DURATION_MS and not status["overHeating"] and final_observation["state"] == "CLEAR":
+            break
 
-    action.call(id="elite-dangerous/set-throttle", inputs={"percent": 0})
     final_observation = observe_obstruction()
     status = observe_status_flags()
-    if final_observation["state"] != "CLEAR" or not status["supercruise"] or status["overHeating"]:
+    if final_observation["state"] == "CLEAR" and status["supercruise"] and not status["fsdHyperdriveCharging"] and status["overHeating"] and escape_vector_seen:
+        action.clear_on_failure()
+        emit_update("SUPERCRUISE_ESCAPE", target_name, sample, turn_count, observation=final_observation, target=final_target, stable_heading_confirmations=stable_heading_confirmations, alignment_confirmations=alignment_confirmations, throttle=100, mass_lock="OFF", over_heating=True, supercruise=True, elapsed_ms=elapsed, reason="COOLING_UNCONFIRMED_OUTWARD_FLIGHT_RETAINED")
+        fail("Supercruise stellar separation did not confirm cooling; outward throttle remains commanded")
+    if final_observation["state"] != "CLEAR" or not status["supercruise"] or status["fsdHyperdriveCharging"] or status["overHeating"]:
         fail("final Supercruise stellar escape evidence is not safe and CLEAR")
+    action.call(id="elite-dangerous/set-throttle", inputs={"percent": 0})
     action.clear_on_failure()
     emit_update("COMPLETED", target_name, sample, turn_count, observation=final_observation, target=final_target, stable_heading_confirmations=stable_heading_confirmations, alignment_confirmations=alignment_confirmations, throttle=0, mass_lock="OFF", supercruise=True, elapsed_ms=elapsed, reason="READY_TO_RESTORE_HYPERSPACE_DESTINATION")
     return {"schemaVersion":9,"task":"CLEAR_HYPERSPACE_OCCLUSION","completed":True,"targetName":target_name,"initialTurnCount":turn_count,"stableInitialHeadingConfirmations":stable_heading_confirmations,"maximumChargeStartHeatPercent":MAX_CHARGE_START_HEAT_PERCENT,"chargeStartHeatPercent":charge_start_heat_percent,"prealignmentProbeCount":prealignment_probe_count,"prealignmentTurnCount":prealignment_turn_count,"prealignmentCompassUnavailableCount":prealignment_compass_unavailable_count,"prealignmentElapsedMs":prealignment_elapsed_ms,"visibleHandoffAttemptCount":visible_handoff_attempt_count,"visibleHandoffFailureCount":visible_handoff_failure_count,"escapeVectorDetected":escape_vector_seen,"escapeVectorAlignmentConfirmations":alignment_confirmations,"entryAlignmentEvidence":entry_alignment_evidence,"escapeVectorAlignmentCommands":alignment_commands,"supercruiseEscapeDurationMs":elapsed,"totalElapsedMs":task.elapsed_milliseconds() - action_started_ms,"finalOcclusionState":final_observation["state"],"finalStellarCoverageRatio":final_observation["stellarCoverageRatio"],"finalSupercruiseConfirmed":True,"restoreHyperspaceDestinationRequired":True,"finalCommandedThrottle":0}
@@ -653,7 +675,12 @@ def main(ctx):
     visible_handoff_failure_count = 0
     direct_supercruise_mode = False
     unowned_probe_count = 0
-    for _ in range(PREALIGN_PROBE_LIMIT):
+    probe_following_turn = False
+    for probe_index in range(PREALIGN_PROBE_LIMIT + 1):
+        final_confirmation = probe_index == PREALIGN_PROBE_LIMIT
+        if final_confirmation and not probe_following_turn:
+            break
+        probe_following_turn = False
         prealignment_probe_count += 1
         baseline_attempt = action.try_call(id="elite-dangerous/compass", inputs={})
         baseline_target = empty_target()
@@ -735,6 +762,8 @@ def main(ctx):
             emit_update("PROBING_ESCAPE_VECTOR", target_name, sample, turn_count, observation=final_observation, target=empty_target(), throttle=0, fsd_charging=True, supercruise=False, elapsed_ms=probe_elapsed_ms, reason="PREALIGN_CHARGE_WINDOW_ELAPSED")
         if not ownership_confirmed:
             sample = cancel_supercruise_charge(target_name, sample, turn_count, final_observation, final_target, selected_control, "PREALIGN_OWNERSHIP_NOT_CONFIRMED_RETRY", probe_status["sourceTimestamp"])["sample"]
+            if final_confirmation:
+                break
             status = observe_status_flags()
             heat_result = wait_for_safe_heat(target_name, sample, turn_count, final_observation, selected_control, stable_heading_confirmations)
             sample = heat_result["sample"]
@@ -762,8 +791,8 @@ def main(ctx):
             heat_result = wait_for_safe_heat(target_name, sample, turn_count, final_observation, selected_control, stable_heading_confirmations)
             sample = heat_result["sample"]
             continue
-        emit_update("PROBING_ESCAPE_VECTOR", target_name, sample, turn_count, observation=final_observation, target=final_target, selected_control=None, stable_heading_confirmations=stable_heading_confirmations, throttle=0, mass_lock="OFF", fsd_charging=True, supercruise=False, reason="SHORT_CHARGE_PROBE")
-        if final_target["presentation"] == "SOLID" and not budget_elapsed:
+        emit_update("PROBING_ESCAPE_VECTOR", target_name, sample, turn_count, observation=final_observation, target=final_target, selected_control=None, stable_heading_confirmations=stable_heading_confirmations, throttle=0, mass_lock="OFF", fsd_charging=True, supercruise=False, reason="FINAL_PULSE_CONFIRMATION" if final_confirmation else "SHORT_CHARGE_PROBE")
+        if final_target["presentation"] == "SOLID" and not budget_elapsed and not final_confirmation:
             visible_gate = observe_visible_escape_vector_stably(probe_deadline_ms)
             if visible_gate["detected"] and task.elapsed_milliseconds() < probe_deadline_ms:
                 visible_handoff_attempt_count += 1
@@ -788,6 +817,8 @@ def main(ctx):
         status = observe_status_flags()
         if final_target["detected"] and final_target["presentation"] == "SOLID" and final_target["centerDistancePixels"] <= ESCAPE_VECTOR_CENTER_RADIUS_PIXELS:
             prealigned = True
+            break
+        if final_confirmation:
             break
         if not final_target["detected"] or final_target["presentation"] == "UNKNOWN":
             continue
@@ -822,6 +853,7 @@ def main(ctx):
         segment_reason = "HOLLOW_FOLLOWUP_BOUNDED_SEGMENT" if hollow_followup else ("DISTANCE_STAGNATION_RECOVERY_SEGMENT" if prealign_stagnated else ("DISTANCE_TREND_REVERSAL_SEGMENT" if prealign_worsened else "TURN_SEGMENT_FROM_CACHED_ONE_SHOT_SNAPSHOT"))
         emit_update("PREALIGNING_ESCAPE_VECTOR", target_name, sample, turn_count, observation=final_observation, target=final_target, selected_control=selected_control, command_hold_ms=prealign_hold_ms, stable_heading_confirmations=stable_heading_confirmations, throttle=0, mass_lock="OFF", fsd_charging=False, supercruise=False, reason=segment_reason, escape_vector_evidence_state="CACHED_ONE_SHOT")
         run_prealignment_segment(selected_control, prealign_hold_ms)
+        probe_following_turn = True
         if final_target["presentation"] == "HOLLOW":
             hollow_coarse_segment_consumed = True
         prealignment_turn_count += 1
@@ -870,6 +902,8 @@ def main(ctx):
     last_commanded_control = None
     alignment_cycle = 0
     charge_heat_unknown_count = 0
+    escape_countdown_armed = visible_alignment_completed
+    restore_outward_throttle = False
 
     for _ in range(ESCAPE_VECTOR_SAMPLE_LIMIT):
         sample += 1
@@ -877,20 +911,21 @@ def main(ctx):
             action.call(id="elite-dangerous/ship-attitude-hold", inputs={"operation": "RENEW", "control": active_lease_control, "leaseId": active_lease_id})
         status = observe_status_flags()
         heat_percent = None
-        countdown_overheat_allowed = visible_alignment_completed and status["overHeating"]
-        if (status["overHeating"] and not countdown_overheat_allowed) or status["massLock"] or status["fsdHyperdriveCharging"]:
+        post_command_status = status["sourceTimestamp"] != precharge_timestamp
+        if post_command_status and status["supercruise"]:
+            release_escape_hold(active_lease_control, active_lease_id)
+            active_lease_id = None
+            active_lease_control = None
+            reset_failure_compensation()
+            if status["fsdHyperdriveCharging"]:
+                fail("Supercruise entry conflicted with an active hyperspace charge")
+            break
+        if (status["overHeating"] and not escape_countdown_armed) or status["massLock"] or status["fsdHyperdriveCharging"]:
             release_escape_hold(active_lease_control, active_lease_id, cancel_charge=True)
             active_lease_id = None
             active_lease_control = None
             cancel_supercruise_charge(target_name, sample, turn_count, final_observation, final_target, selected_control, "FAST_STATUS_SAFETY_GATE", status["sourceTimestamp"])
             fail("Supercruise escape charge was cancelled by the fast Status safety gate")
-        post_command_status = status["sourceTimestamp"] != precharge_timestamp
-        if post_command_status and status["supercruise"]:
-            release_escape_hold(active_lease_control, active_lease_id, cancel_charge=True)
-            active_lease_id = None
-            active_lease_control = None
-            reset_failure_compensation()
-            break
         if not post_command_status or not status["fsdCharging"]:
             emit_update("WAITING_ESCAPE_VECTOR", target_name, sample, turn_count, observation=final_observation, target=final_target, selected_control=None, stable_heading_confirmations=stable_heading_confirmations, alignment_confirmations=alignment_confirmations, throttle=100, mass_lock="OFF", heat_percent=heat_percent, fsd_charging=False, fsd_hyperdrive_charging=status["fsdHyperdriveCharging"], fsd_cooldown=status["fsdCooldown"], over_heating=status["overHeating"], supercruise=False, elapsed_ms=task.elapsed_milliseconds() - entry_started_ms, reason="WAITING_FOR_SUPERCRUISE_CHARGING_BEFORE_COMPASS_SWITCH")
             task.sleep(milliseconds=50)
@@ -913,9 +948,9 @@ def main(ctx):
                 charge_heat_unknown_count = 0
             else:
                 charge_heat_unknown_count += 1
-            heat_limit = POST_ALIGNMENT_COUNTDOWN_HEAT_CANCEL_PERCENT if visible_alignment_completed else CHARGE_HEAT_CANCEL_PERCENT
-            heat_phase = "CHECKING_COUNTDOWN_HEAT" if visible_alignment_completed else "CHECKING_CHARGE_HEAT"
-            heat_reason = ("COUNTDOWN_HEAT_KNOWN_LIMIT_160" if heat["state"] == "KNOWN" else "COUNTDOWN_HEAT_UNKNOWN_TOLERATED") if visible_alignment_completed else ("HEAT_KNOWN_LIMIT_75" if heat["state"] == "KNOWN" else "HEAT_UNKNOWN_RETRY")
+            heat_limit = POST_ALIGNMENT_COUNTDOWN_HEAT_CANCEL_PERCENT if escape_countdown_armed else CHARGE_HEAT_CANCEL_PERCENT
+            heat_phase = "CHECKING_COUNTDOWN_HEAT" if escape_countdown_armed else "CHECKING_CHARGE_HEAT"
+            heat_reason = ("COUNTDOWN_HEAT_KNOWN_LIMIT_160" if heat["state"] == "KNOWN" else "COUNTDOWN_HEAT_UNKNOWN_TOLERATED") if escape_countdown_armed else ("HEAT_KNOWN_LIMIT_75" if heat["state"] == "KNOWN" else "HEAT_UNKNOWN_RETRY")
             emit_update(heat_phase, target_name, sample, turn_count, observation=final_observation, target=final_target, selected_control=selected_control, stable_heading_confirmations=stable_heading_confirmations, alignment_confirmations=alignment_confirmations, throttle=100, mass_lock="OFF", heat_percent=heat_percent, fsd_charging=status["fsdCharging"], fsd_hyperdrive_charging=status["fsdHyperdriveCharging"], fsd_cooldown=status["fsdCooldown"], over_heating=status["overHeating"], supercruise=status["supercruise"], elapsed_ms=task.elapsed_milliseconds() - entry_started_ms, reason=heat_reason)
             # ship-heat is an OCR Action and may finish after the FSD transition.
             # Re-read the fast Status source before issuing any cancellation so
@@ -923,12 +958,12 @@ def main(ctx):
             post_heat_status = observe_status_flags()
             if post_heat_status["supercruise"]:
                 status = post_heat_status
-                release_escape_hold(active_lease_control, active_lease_id, cancel_charge=True)
+                release_escape_hold(active_lease_control, active_lease_id)
                 active_lease_id = None
                 active_lease_control = None
                 reset_failure_compensation()
                 break
-            unknown_heat_limit_reached = not visible_alignment_completed and charge_heat_unknown_count >= CHARGE_HEAT_UNKNOWN_LIMIT
+            unknown_heat_limit_reached = not escape_countdown_armed and charge_heat_unknown_count >= CHARGE_HEAT_UNKNOWN_LIMIT
             if (heat["state"] == "KNOWN" and heat_percent >= heat_limit) or unknown_heat_limit_reached:
                 release_escape_hold(active_lease_control, active_lease_id, cancel_charge=True)
                 active_lease_id = None
@@ -937,11 +972,13 @@ def main(ctx):
                 sample = cancel_result["sample"]
                 if cancel_result["supercruise"]:
                     status = observe_status_flags()
+                    restore_outward_throttle = cancel_result["throttleWasStopped"]
                     break
                 fail("Supercruise escape charge was cancelled by the local visual heat gate")
 
-        if visible_alignment_completed:
-            emit_update("WAITING_FSD_COUNTDOWN", target_name, sample, turn_count, observation=final_observation, target=empty_target(), selected_control=None, stable_heading_confirmations=stable_heading_confirmations, alignment_confirmations=alignment_confirmations, throttle=100, mass_lock="OFF", heat_percent=heat_percent, fsd_charging=status["fsdCharging"], fsd_hyperdrive_charging=status["fsdHyperdriveCharging"], fsd_cooldown=status["fsdCooldown"], over_heating=status["overHeating"], supercruise=status["supercruise"], elapsed_ms=task.elapsed_milliseconds() - entry_started_ms, reason="VISIBLE_ALIGNMENT_COMPLETE_RETICLE_NO_LONGER_REQUIRED")
+        if escape_countdown_armed:
+            countdown_reason = "VISIBLE_ALIGNMENT_COMPLETE_RETICLE_NO_LONGER_REQUIRED" if visible_alignment_completed else "CENTERED_ESCAPE_VECTOR_COUNTDOWN"
+            emit_update("WAITING_FSD_COUNTDOWN", target_name, sample, turn_count, observation=final_observation, target=final_target, selected_control=None, stable_heading_confirmations=stable_heading_confirmations, alignment_confirmations=alignment_confirmations, throttle=100, mass_lock="OFF", heat_percent=heat_percent, fsd_charging=status["fsdCharging"], fsd_hyperdrive_charging=status["fsdHyperdriveCharging"], fsd_cooldown=status["fsdCooldown"], over_heating=status["overHeating"], supercruise=status["supercruise"], elapsed_ms=task.elapsed_milliseconds() - entry_started_ms, reason=countdown_reason)
             task.sleep(milliseconds=100)
             continue
 
@@ -1017,6 +1054,7 @@ def main(ctx):
             continue
         if centered:
             alignment_confirmations += 1
+            escape_countdown_armed = alignment_confirmations >= ESCAPE_VECTOR_CENTER_CONFIRMATIONS_REQUIRED
             selected_control = None
             emit_update("VERIFYING_ESCAPE_VECTOR_ALIGNMENT", target_name, sample, turn_count, observation=final_observation, target=final_target, stable_heading_confirmations=stable_heading_confirmations, alignment_confirmations=alignment_confirmations, throttle=100, mass_lock="OFF", heat_percent=heat_percent, fsd_charging=status["fsdCharging"], supercruise=status["supercruise"], elapsed_ms=task.elapsed_milliseconds() - entry_started_ms, reason="ESCAPE_VECTOR_CENTERED")
         else:
@@ -1066,4 +1104,4 @@ def main(ctx):
         entry_alignment_evidence = "GAME_SUPERCRUISE_TRANSITION"
         emit_update("VERIFYING_ESCAPE_VECTOR_ALIGNMENT", target_name, sample, turn_count, observation=final_observation, target=final_target, stable_heading_confirmations=stable_heading_confirmations, alignment_confirmations=alignment_confirmations, throttle=100, mass_lock="OFF", heat_percent=heat_percent, fsd_charging=False, supercruise=True, elapsed_ms=task.elapsed_milliseconds() - entry_started_ms, reason="GAME_SUPERCRUISE_ENTRY_CONFIRMED_ALIGNMENT")
 
-    return complete_supercruise_clearance(target_name, sample, turn_count, stable_heading_confirmations, charge_start_heat_percent, prealignment_probe_count, prealignment_turn_count, prealignment_compass_unavailable_count, prealignment_elapsed_ms, visible_handoff_attempt_count, visible_handoff_failure_count, escape_vector_seen, alignment_confirmations, entry_alignment_evidence, alignment_commands, action_started_ms, final_observation, final_target)
+    return complete_supercruise_clearance(target_name, sample, turn_count, stable_heading_confirmations, charge_start_heat_percent, prealignment_probe_count, prealignment_turn_count, prealignment_compass_unavailable_count, prealignment_elapsed_ms, visible_handoff_attempt_count, visible_handoff_failure_count, escape_vector_seen, alignment_confirmations, entry_alignment_evidence, alignment_commands, action_started_ms, final_observation, final_target, restore_outward_throttle=restore_outward_throttle)

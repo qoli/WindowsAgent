@@ -1,5 +1,5 @@
 {
-  "schemaVersion":1,"version":59,"title":"Clear a Supercruise stellar obstruction or enter Supercruise safely",
+  "schemaVersion":1,"version":60,"title":"Clear a Supercruise stellar obstruction or enter Supercruise safely",
   "entrypoint":"main.star","taskDocument":"TASK.md","inputSchema":"input.schema.json","outputSchema":"output.schema.json","eventSchema":"event.schema.json",
   "files":["main.star","TASK.md","input.schema.json","output.schema.json","event.schema.json"],
   "limits":{"maxSteps":500000,"maxOutputBytes":8192,"maxEventBytes":8192,"maxSleepMs":1000}

@@ -44,6 +44,7 @@ type clearHyperspaceOcclusionCaller struct {
 	entryCountdownReads       int
 	countdownReadIndex        int
 	countdownOverheat         bool
+	postEntryOverheatReads    int
 	visiblePositionUnknown    bool
 	visiblePositionUnknownAt  map[int]bool
 	visiblePositionCallCount  int
@@ -151,6 +152,10 @@ func (c *clearHyperspaceOcclusionCaller) Call(_ context.Context, id string, inpu
 			} else {
 				flags = 131072
 			}
+		}
+		if flags == 16 && c.postEntryOverheatReads > 0 {
+			flags += 1048576
+			c.postEntryOverheatReads--
 		}
 		timestamp := c.lastStatusTime
 		if c.supercruiseToggle%2 == 0 && c.staleCancelReads > 0 {
@@ -744,6 +749,7 @@ func TestEliteClearHyperspaceOcclusionLetsGameEntryWinHeatCancellationRace(t *te
 		preventEntry:           true,
 		visiblePositionUnknown: true,
 		enterDuringCancel:      true,
+		postEntryOverheatReads: 8,
 	}
 	reporter := &fixtureReporter{}
 	output, err := (Runner{Sleep: immediateSleep}).Run(
@@ -755,8 +761,81 @@ func TestEliteClearHyperspaceOcclusionLetsGameEntryWinHeatCancellationRace(t *te
 	if !contains(string(output), `"entryAlignmentEvidence":"GAME_SUPERCRUISE_TRANSITION"`) {
 		t.Fatalf("output=%s", output)
 	}
-	if !contains(joinEventPhases(reporter.payloads), `"reason":"GAME_SUPERCRUISE_ENTRY_WON_CANCELLATION_RACE"`) {
+	events := joinEventPhases(reporter.payloads)
+	if !contains(events, `"reason":"GAME_SUPERCRUISE_ENTRY_WON_CANCELLATION_RACE"`) ||
+		!contains(events, "RESTORED_OUTWARD_THROTTLE_AFTER_ENTRY_RACE") ||
+		!contains(events, "OVERHEATING_CONTINUING_CONFIRMED_OUTWARD_FLIGHT") {
 		t.Fatalf("missing cancellation-race event: %s", joinEventPhases(reporter.payloads))
+	}
+	if !equalInt64s(caller.throttles, []int64{0, 0, 100, 0, 100, 0}) {
+		t.Fatalf("expected confirmation of outward throttle after cancellation raced entry: %v", caller.throttles)
+	}
+}
+
+func TestEliteClearHyperspaceOcclusionKeepsAlignedEscapeMovingInOverheat(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		overheating     int
+		wantDurationMs  int
+		wantLastCommand int64
+	}{
+		{name: "cooling needs several extra seconds", overheating: 37, wantDurationMs: 36000, wantLastCommand: 0},
+		{name: "cooling remains unconfirmed", overheating: 100, wantLastCommand: 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			caller := &clearHyperspaceOcclusionCaller{
+				occlusions: clearThenCruiseOcclusions(),
+				compassTargets: repeatCompassTargets(
+					escapeVectorTarget("SOLID", 0, 0, 0),
+				),
+				heatPercents:           []int64{51, 51, 51, 59},
+				postEntryOverheatReads: tc.overheating,
+			}
+			reporter := &fixtureReporter{}
+			output, err := (Runner{Sleep: immediateSleep}).Run(
+				context.Background(), loadEliteClearHyperspaceOcclusionPackage(t),
+				map[string]any{"targetName": "Seddon Terminal"}, caller, reporter,
+			)
+			if tc.wantDurationMs > 0 {
+				var result struct {
+					SupercruiseEscapeDurationMs int
+				}
+				if err != nil || json.Unmarshal(output, &result) != nil ||
+					result.SupercruiseEscapeDurationMs != tc.wantDurationMs {
+					t.Fatalf("expected continued outward flight after nominal separation: output=%s error=%v", output, err)
+				}
+			} else if err == nil || !contains(err.Error(), "outward throttle remains commanded") {
+				t.Fatalf("expected continued-flight handoff after the cooling budget: output=%s error=%v", output, err)
+			}
+			if caller.throttles[len(caller.throttles)-1] != tc.wantLastCommand {
+				t.Fatalf("throttles=%v final command=%d", caller.throttles, tc.wantLastCommand)
+			}
+		})
+	}
+}
+
+func TestEliteClearHyperspaceOcclusionChecksTheLastProbeCorrection(t *testing.T) {
+	var targets []json.RawMessage
+	for delta := int64(20); delta >= 6; delta -= 2 {
+		targets = append(targets, escapeVectorTarget("SOLID", delta, 0, float64(delta)))
+	}
+	centered := escapeVectorTarget("SOLID", 0, 0, 0)
+	targets = append(targets, centered)
+	caller := &clearHyperspaceOcclusionCaller{
+		occlusions:                clearThenCruiseOcclusions(),
+		compassTargets:            append(repeatCompassTargets(targets...), centered),
+		entryRequiresFullThrottle: true,
+		visiblePositionUnknown:    true,
+	}
+	reporter := &fixtureReporter{}
+	output, err := (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), loadEliteClearHyperspaceOcclusionPackage(t),
+		map[string]any{"targetName": "Seddon Terminal"}, caller, reporter,
+	)
+	if err != nil || !contains(string(output), `"prealignmentProbeCount":9`) ||
+		!contains(string(output), `"prealignmentTurnCount":8`) ||
+		!contains(joinEventPhases(reporter.payloads), "FINAL_PULSE_CONFIRMATION") {
+		t.Fatalf("did not verify eighth correction: output=%s error=%v", output, err)
 	}
 }
 
