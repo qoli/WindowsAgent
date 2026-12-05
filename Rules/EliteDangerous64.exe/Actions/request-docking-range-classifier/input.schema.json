@@ -24,12 +24,9 @@
   },
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "schemaVersion",
-    "regions",
-    "evidence",
-    "models",
-    "timing"
+  "oneOf": [
+    {"required": ["schemaVersion", "regions", "evidence", "models", "timing"], "not": {"anyOf": [{"required": ["window"]}, {"required": ["candidates"]}, {"required": ["parameters"]}]}},
+    {"required": ["window", "candidates", "parameters"], "not": {"anyOf": [{"required": ["regions"]}, {"required": ["expectedTargetName"]}]}}
   ],
   "properties": {
     "schemaVersion": {
@@ -156,6 +153,33 @@
     },
     "timing": {
       "type": "object"
+    },
+    "window": {
+      "type": "object",
+      "required": ["width", "height"],
+      "additionalProperties": false,
+      "properties": {"width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}
+    },
+    "candidates": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "required": ["points", "detectionConfidence", "text", "recognitionConfidence"],
+        "additionalProperties": false,
+        "properties": {
+          "points": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"$ref": "#/$defs/point"}},
+          "detectionConfidence": {"type": "number", "minimum": 0, "maximum": 1},
+          "recognitionConfidence": {"type": "number", "minimum": 0, "maximum": 1},
+          "text": {"type": "string", "maxLength": 256}
+        }
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "required": ["targetName"],
+      "additionalProperties": false,
+      "properties": {"targetName": {"$ref": "#/properties/expectedTargetName"}}
     },
     "expectedTargetName": {
       "type": "string",

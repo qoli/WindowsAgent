@@ -2,17 +2,22 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "schemaVersion",
-    "profile",
-    "coordinateSpace",
-    "region",
-    "physicalRegion",
-    "requestDockingRange",
-    "evidence",
-    "distanceSource"
+  "oneOf": [
+    {"required": ["schemaVersion", "profile", "coordinateSpace", "region", "physicalRegion", "requestDockingRange", "evidence", "distanceSource"], "not": {"required": ["crop"]}},
+    {"required": ["crop", "reason"], "not": {"required": ["schemaVersion"]}}
   ],
   "properties": {
+    "crop": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["x", "y", "w", "h"],
+      "properties": {
+        "x": {"type": "integer", "minimum": 0}, "y": {"type": "integer", "minimum": 0},
+        "w": {"type": "integer", "minimum": 1}, "h": {"type": "integer", "minimum": 1}
+      }
+    },
+    "regionIndex": {"type": "integer", "minimum": 0, "maximum": 63},
+    "reason": {"enum": ["ADJACENT_ABOVE", "ADJACENT_BELOW", "ANCHORED_BELOW", "DISTANCE_REGIONS_MISSING", "TARGET_NAME_AMBIGUOUS", "TARGET_NAME_UNCONFIRMED", "DISTANCE_TEXT_AMBIGUOUS", "DISTANCE_TEXT_INVALID", "DISTANCE_CROP_UNAVAILABLE"]},
     "schemaVersion": {
       "const": 1
     },

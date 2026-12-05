@@ -12,5 +12,10 @@
   "sampling": "reference",
   "maxPixels": 261660,
   "leftContextWidth": 1,
-  "verticalPadding": 0
+  "verticalPadding": 0,
+  "lineRefinement": {
+    "decisionActionId": "elite-dangerous/request-docking-range-classifier",
+    "runtimeProfile": "ocr/w480",
+    "pixelFilter": {"mode": "rgb-threshold", "minRed": 165, "minGreen": 50, "maxBlue": 150, "minRedMinusBlue": 65, "minGreenMinusBlue": 20}
+  }
 }

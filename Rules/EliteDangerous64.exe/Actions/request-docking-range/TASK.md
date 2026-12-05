@@ -7,11 +7,10 @@ invocation; a failed or UNKNOWN named observation never invokes the lower-left
 sensor. Output distanceSource records the selection.
 
 The named path requires exactly one sufficiently confident, ASCII
-alphanumeric-normalized exact Station name and one same-frame distance, either
-flush above its right edge or slightly indented below its left edge. A detached
-upper range can be reported as an additional number in the frame while the
-classifier uses the Station's own distance. Text and confidence are reported
-as observed for the current frame.
+alphanumeric-normalized exact Station name. That name anchors one same-frame
+distance strip, either flush above its right edge or slightly indented below
+its left edge. The gate reads a complete number and unit from the strip.
+Detached upper ranges, such as an altitude, remain diagnostic evidence.
 
 ## Elite Dangerous request docking range
 

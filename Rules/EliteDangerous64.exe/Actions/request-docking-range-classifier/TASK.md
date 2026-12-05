@@ -6,10 +6,11 @@ extracts exactly one numeric distance from one recognized region with an `m`,
 normalizes it to metres, and compares the displayed distance with the strict
 `distanceMeters < 7500` request-docking Gate.
 
-Detection confidence below `0.70`, recognition confidence below `0.75`, missing
-or malformed numeric text, an unrecognized unit, or more than one distance
-candidate returns `UNKNOWN`. The classifier reads the entire distance from one
-current region. A displayed `7.50km` is `DENIED`.
+For the lower-left observation, detection confidence below `0.70`, recognition
+confidence below `0.75`, missing or malformed numeric text, an unrecognized
+unit, or more than one distance candidate returns `UNKNOWN`. The classifier
+reads the entire distance from one current region. A displayed `7.50km` is
+`DENIED`.
 
 An internal expectedTargetName selects the explicit forward named-source
 contract. The complete ASCII alphanumeric-normalized name must be unique at
@@ -29,8 +30,13 @@ The lower layout accepts gaps of up to one-and-a-half line heights. Both
 layouts tolerate up to a quarter-line of vertical overlap. Geometry uses
 current-frame reference boxes. More than one qualifying distance and
 missing, ambiguous, or low-confidence identity return UNKNOWN.
-The forward numeric region must contain the complete distance alone. A
-misread prefix such as `i0.0km` or two strings in a single region return UNKNOWN.
+For forward localization this Action accepts image-local boxes and selects
+one adjacent line. A calibrated strip below the last name line can isolate
+the station range when the detector joins it with a second number. In this
+case the confirmed name locates the strip even when the joined box falls
+below `0.70` detection confidence. The final line read must reach `0.75`
+recognition confidence and contain one complete distance and unit. The gate
+checks the capture identity and reports the crop and original confidences.
 
 Malformed numeric tokens are rejected as a whole until the next whitespace
 boundary. In particular, `10-00km`, `10,00km`, and `10/00km` must not yield the

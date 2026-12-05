@@ -138,10 +138,13 @@ func TestEliteRequestDockingRangeKeepsCallerSelectedPrimarySource(t *testing.T) 
 				calls = append(calls, id)
 				switch id {
 				case observation:
+					if named && childInputs["targetName"] != "Tesla Terminal" {
+						t.Fatalf("name not passed to the crop Action: %v", childInputs)
+					}
 					if failObservation {
 						return nil, errors.New("recorded capture failure")
 					}
-					return json.RawMessage(`{"schemaVersion":1}`), nil
+					return json.RawMessage(`{"schemaVersion":1,"evidence":{"lineRefinement":{"reason":"TARGET_NAME_UNCONFIRMED"}}}`), nil
 				case "elite-dangerous/request-docking-range-classifier":
 					if named && childInputs["expectedTargetName"] != "Tesla Terminal" {
 						t.Fatalf("name not passed to same-frame classifier: %v", childInputs)
