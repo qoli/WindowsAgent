@@ -16,7 +16,14 @@
     "arrivalBrakeSent": {"const": true},
     "cockpitReturnConfirmations": {"type": "integer", "minimum": 0},
     "supercruiseHudConfirmations": {"type": "integer", "minimum": 2},
-    "initialAlignment": {"type": "object"},
+    "initialAlignment": {
+      "type": "object",
+      "required": ["entryEvidence", "coarseSamples", "fineSamples", "postAlignmentHeatPercent", "postAlignmentHeatConfirmations"],
+      "properties": {
+        "entryEvidence": {"enum": ["COMPASS_CENTER", "VISIBLE_SELECTED_TARGET"]},
+        "coarseSamples": {"type": "integer", "minimum": 0}
+      }
+    },
     "recoveryAlignment": {"type": ["object", "null"]},
     "sampleCount": {"type": "integer", "minimum": 1}
   }

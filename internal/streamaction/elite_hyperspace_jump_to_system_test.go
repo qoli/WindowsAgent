@@ -18,8 +18,11 @@ type hyperspaceJumpCaller struct {
 	alignVisibleError        error
 	alignVisiblePresentation string
 	alignVisibleInputs       []map[string]any
+	visibleEntryObservation  json.RawMessage
+	visibleEntryError        error
 	throttles                []int
 	forceObstruction         bool
+	initialObstructions      int
 	postAlignObstruction     bool
 	heatUnknown              bool
 	occlusionCalls           int
@@ -41,7 +44,7 @@ func (c *hyperspaceJumpCaller) Call(_ context.Context, id string, inputs map[str
 	case "elite-dangerous/hyperspace-target-occlusion":
 		c.calls = append(c.calls, id)
 		c.occlusionCalls++
-		if c.forceObstruction && c.occlusionCalls == 1 {
+		if (c.forceObstruction && c.occlusionCalls == 1) || c.occlusionCalls <= c.initialObstructions {
 			return json.RawMessage(`{"occlusion":{"state":"BLOCKING","stellarCoverageRatio":0.2,"centerCoverageRatio":0.01,"maximumCellCoverageRatio":1,"directionConfidence":0.9,"recommendedControl":"PITCH_UP","safeToCharge":false}}`), nil
 		}
 		if c.postAlignObstruction && c.occlusionCalls == 2 {
@@ -52,6 +55,15 @@ func (c *hyperspaceJumpCaller) Call(_ context.Context, id string, inputs map[str
 		c.calls = append(c.calls, id)
 		c.clearStartModes = append(c.clearStartModes, inputs["startMode"].(string))
 		return json.RawMessage(`{"completed":true,"finalOcclusionState":"CLEAR"}`), nil
+	case "elite-dangerous/supercruise-target-position":
+		c.calls = append(c.calls, id)
+		if inputs["reticleEvidencePolicy"] != "HUD_OVERLAY_AWARE" {
+			return nil, errors.New("unexpected visible entry evidence policy")
+		}
+		if c.visibleEntryError != nil || c.visibleEntryObservation != nil {
+			return c.visibleEntryObservation, c.visibleEntryError
+		}
+		return json.RawMessage(`{"target":{"state":"UNKNOWN","identityConfirmed":false}}`), nil
 	case "elite-dangerous/align-visible-target":
 		c.calls = append(c.calls, id)
 		c.alignVisibleInputs = append(c.alignVisibleInputs, inputs)
@@ -130,7 +142,7 @@ func TestEliteHyperspaceJumpReclearsBeforeVisibleAlignmentWhenCompassPointsBackI
 	if !strings.Contains(string(output), `"completed":true`) {
 		t.Fatalf("output=%s", output)
 	}
-	if len(caller.clearStartModes) != 1 || caller.clearStartModes[0] != "SUPERCRUISE" {
+	if len(caller.clearStartModes) != 1 || caller.clearStartModes[0] != "NORMAL_SPACE" {
 		t.Fatalf("post-alignment clear start modes=%v", caller.clearStartModes)
 	}
 	alignCalls := 0
@@ -154,6 +166,14 @@ func TestEliteHyperspaceJumpReclearsBeforeVisibleAlignmentWhenCompassPointsBackI
 	}
 	if firstClear < 0 || firstVisible < 0 || firstClear > firstVisible {
 		t.Fatalf("stellar clearance must precede visible-target refinement, calls=%v", caller.calls)
+	}
+}
+
+func TestEliteHyperspaceJumpUsesConfirmedSupercruiseModeForSecondClearance(t *testing.T) {
+	caller := &hyperspaceJumpCaller{initialObstructions: 2}
+	output, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), loadEliteHyperspaceJumpPackage(t), hyperspaceJumpInputs(), caller, &fixtureReporter{})
+	if err != nil || !contains(string(output), `"escapeCount":2`) || !equalStrings(caller.clearStartModes, []string{"NORMAL_SPACE", "SUPERCRUISE"}) || !equalStrings(caller.alignmentProfiles, []string{"SUPERCRUISE_ASSIST"}) || caller.hyperspaceControls != 1 {
+		t.Fatalf("output=%s error=%v clearance modes=%v alignment profiles=%v FSD=%d", output, err, caller.clearStartModes, caller.alignmentProfiles, caller.hyperspaceControls)
 	}
 }
 
@@ -217,10 +237,41 @@ func TestEliteHyperspaceJumpAcceptsCompletedDashedVisibleTargetBeforeFSD(t *test
 }
 
 func TestEliteHyperspaceJumpNormalSpaceUsesNormalSpaceCompassProfile(t *testing.T) {
-	caller := &hyperspaceJumpCaller{alignVisibleError: errors.New("stop after profile evidence")}
+	caller := &hyperspaceJumpCaller{
+		visibleEntryObservation: json.RawMessage(`{"target":{"state":"DETECTED","identityConfirmed":false}}`),
+		alignVisibleError:       errors.New("stop after profile evidence"),
+	}
 	_, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), loadEliteHyperspaceJumpPackage(t), hyperspaceJumpInputs(), caller, &fixtureReporter{})
 	if err == nil || len(caller.alignmentProfiles) != 1 || caller.alignmentProfiles[0] != "NORMAL_SPACE" {
 		t.Fatalf("error=%v alignmentProfiles=%v", err, caller.alignmentProfiles)
+	}
+}
+
+func TestEliteHyperspaceJumpAlreadyVisibleTargetStillRequiresFineAlignmentAndHeat(t *testing.T) {
+	for _, unknownHeat := range []bool{false, true} {
+		caller := &hyperspaceJumpCaller{
+			visibleEntryObservation: json.RawMessage(`{"target":{"state":"DETECTED","identityConfirmed":true,"referenceX":847,"referenceY":619}}`),
+			heatUnknown:             unknownHeat,
+		}
+		output, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), loadEliteHyperspaceJumpPackage(t), hyperspaceJumpInputs(), caller, &fixtureReporter{})
+		if len(caller.alignmentProfiles) != 0 || len(caller.alignVisibleInputs) != 1 || caller.alignVisibleInputs[0]["stopBeforeAlign"] != true || caller.occlusionCalls != 3 {
+			t.Fatalf("unexpected handoff: Compass=%v visible=%v occlusionCalls=%d", caller.alignmentProfiles, caller.alignVisibleInputs, caller.occlusionCalls)
+		}
+		if unknownHeat {
+			if err == nil || !strings.Contains(err.Error(), "post-alignment ship heat") || caller.hyperspaceControls != 0 {
+				t.Fatalf("unknown heat authorized FSD: error=%v calls=%d", err, caller.hyperspaceControls)
+			}
+		} else if err != nil || !strings.Contains(string(output), `"entryEvidence":"VISIBLE_SELECTED_TARGET"`) || caller.hyperspaceControls != 1 {
+			t.Fatalf("output=%s error=%v calls=%d", output, err, caller.hyperspaceControls)
+		}
+	}
+}
+
+func TestEliteHyperspaceJumpVisibleEntryInfrastructureErrorIsTerminal(t *testing.T) {
+	caller := &hyperspaceJumpCaller{visibleEntryError: errors.New("visible observation transport failed")}
+	_, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), loadEliteHyperspaceJumpPackage(t), hyperspaceJumpInputs(), caller, &fixtureReporter{})
+	if err == nil || !strings.Contains(err.Error(), "visible observation transport failed") || len(caller.alignmentProfiles) != 0 || caller.hyperspaceControls != 0 {
+		t.Fatalf("error=%v Compass=%v FSD=%d", err, caller.alignmentProfiles, caller.hyperspaceControls)
 	}
 }
 
@@ -311,6 +362,7 @@ func TestEliteHyperspaceJumpChecksSubstantialStellarCoverageAndHeatAfterAlignmen
 	}
 	wantPrefix := []string{
 		"elite-dangerous/hyperspace-target-occlusion",
+		"elite-dangerous/supercruise-target-position",
 		"elite-dangerous/align-station-target",
 		"elite-dangerous/hyperspace-target-occlusion",
 		"elite-dangerous/align-visible-target",

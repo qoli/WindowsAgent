@@ -5,11 +5,16 @@ jump to an exact System. With `targetLockConfirmed=false` it verifies or
 acquires the named Navigation target. With `targetLockConfirmed=true` it uses
 the caller's explicit evidence boundary and does not reopen Navigation. It first
 requires the current stellar `safeToCharge` Gate and completes any necessary
-stellar-angle clearance. Only then does it align at 0% through the strict
-`HYPERSPACE_CHARGE` Compass purpose (four-pixel entry, then three consecutive
-SOLID observations within the six-pixel verification band). This is only a
-bounded handoff to the required `align-visible-target` child, which owns exact
-reticle centering before any FSD input. A current `DASHED` three-quarter
+stellar-angle clearance. In normal space it then checks the selected target
+with `supercruise-target-position` using `HUD_OVERLAY_AWARE`. When the current
+observation confirms both the selected identity and a reticle, the workflow
+hands off to `align-visible-target`, which commands 0% before steering and
+independently reacquires the target. All other normal-space observations, and
+Supercruise starts, use the `HYPERSPACE_CHARGE` Compass purpose at 0%
+(four-pixel entry and three consecutive SOLID observations within the
+six-pixel verification band) to bring the target into view. `entryEvidence`
+reports what authorized the handoff. The required `align-visible-target`
+child owns exact reticle centering before any FSD input. A current `DASHED` three-quarter
 destination reticle is acceptable under exact identity and stable-centre
 evidence; hyperspace does not require the presentation to become `SOLID`. It
 uses the visible child's ordinary exact-name identity acquisition after the
@@ -19,8 +24,8 @@ no reticle in the former fixed `(800,345)` search window. The child must now
 locate the requested name and a geometrically compatible reticle before a
 fresh local tracking frame can authorize steering. Missing identity or shape
 evidence still fails before FSD; no alternative fixed window is tried. It
-immediately rechecks substantial stellar coverage
-from that Compass-aligned target line before visible-target fine alignment, so
+immediately rechecks substantial stellar coverage after choosing the entry
+evidence and before visible-target fine alignment, so
 a destination behind the arrival star is cleared before its reticle becomes
 washed out. It then fine-aligns, rechecks substantial stellar coverage again,
 and requires three fresh numeric heat
@@ -56,8 +61,10 @@ from cancelling an already accepted charge.
 `clear-hyperspace-occlusion` with the jump Action's explicit start mode before
 either alignment child is allowed to run. From
 normal space that child enters dedicated Supercruise and completes a bounded
-tangential escape. From an existing Supercruise arrival it never toggles FSD;
-it turns at 0% until the stellar view is stably `CLEAR`. The parent then runs the
+tangential escape. Its completed result confirms Supercruise. The jump Action
+uses that mode for subsequent alignment and any remaining clearance attempt.
+From an existing Supercruise arrival the clearance child turns at 0% until
+the stellar view is stably `CLEAR`. The parent then runs the
 strict Compass and visible-target Gates. At most two such escapes are allowed;
 FSD input is never sent through a currently obstructed target line.
 

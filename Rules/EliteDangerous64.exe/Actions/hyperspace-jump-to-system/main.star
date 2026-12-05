@@ -63,41 +63,53 @@ def substantial_post_alignment_obstruction(obstruction):
         obstruction["centerCoverageRatio"] >= POST_ALIGNMENT_BLOCKING_CENTER_RATIO
     )
 
-def align_target(target_system, sample, phase, control_profile, start_mode):
+def align_target(target_system, sample, phase, start_mode):
     escape_count = 0
     latest_escape = None
     for _ in range(3):
+        # A completed clearance verifies Supercruise and leaves throttle at 0%.
+        current_mode = "SUPERCRUISE" if escape_count > 0 else start_mode
         obstruction = action.call(id="elite-dangerous/hyperspace-target-occlusion", inputs={})["occlusion"]
         if not obstruction["safeToCharge"]:
             if escape_count >= 2:
                 fail("hyperspace target remained stellar-obstructed after two Supercruise escapes")
-            emit_update("CLEARING_OCCLUSION", sample, target_system, child_action="elite-dangerous/clear-hyperspace-occlusion", commanded_throttle=0, reason="UNSAFE_TO_CHARGE:" + obstruction["state"] + ":CENTER=" + str(obstruction["centerCoverageRatio"]) + ":TOTAL=" + str(obstruction["stellarCoverageRatio"]) + ":MAX_CELL=" + str(obstruction["maximumCellCoverageRatio"]))
-            latest_escape = action.call(id="elite-dangerous/clear-hyperspace-occlusion", inputs={"targetName": target_system, "startMode": start_mode})
+            emit_update("CLEARING_OCCLUSION", sample, target_system, child_action="elite-dangerous/clear-hyperspace-occlusion", commanded_throttle=0, reason="UNSAFE_TO_CHARGE:" + obstruction["state"] + ":CENTER=" + str(obstruction["centerCoverageRatio"]) + ":TOTAL=" + str(obstruction["stellarCoverageRatio"]) + ":MAX_CELL=" + str(obstruction["maximumCellCoverageRatio"]) + ":START_MODE=" + current_mode)
+            latest_escape = action.call(id="elite-dangerous/clear-hyperspace-occlusion", inputs={"targetName": target_system, "startMode": current_mode})
             escape_count += 1
             continue
         alignment_phase = "REALIGNING_TARGET" if escape_count > 0 else phase
-        alignment_profile = "SUPERCRUISE_ASSIST" if escape_count > 0 else control_profile
-        coarse = coarse_align_target(target_system, sample, alignment_phase, alignment_profile)
-        # Compass alignment changes the forward view. Re-check the stellar
-        # field before visible-target refinement: when the destination lies
+        alignment_profile = "SUPERCRUISE_ASSIST" if current_mode == "SUPERCRUISE" else "NORMAL_SPACE"
+        coarse_samples = 0
+        visible_entry = False
+        if alignment_profile == "NORMAL_SPACE":
+            target = action.call(id="elite-dangerous/supercruise-target-position", inputs={"targetName": target_system, "reticleEvidencePolicy": "HUD_OVERLAY_AWARE"})["target"]
+            visible_entry = target["state"] == "DETECTED" and target["identityConfirmed"]
+            if visible_entry:
+                emit_update(alignment_phase, sample, target_system, child_action="elite-dangerous/supercruise-target-position", reason="VISIBLE_SELECTED_TARGET:" + str(target["referenceX"]) + "," + str(target["referenceY"]))
+        if not visible_entry:
+            coarse = coarse_align_target(target_system, sample, alignment_phase, alignment_profile)
+            coarse_samples = coarse["sampleCount"]
+        # Recheck the forward view before visible refinement: when the destination lies
         # behind the arrival star, the reticle can be washed out and the fine
         # controller would otherwise steer deeper into the obstruction. The
         # clearance flight must create enough parallax before either fine
         # alignment or FSD is allowed.
         coarse_obstruction = action.call(id="elite-dangerous/hyperspace-target-occlusion", inputs={})["occlusion"]
-        emit_update("VERIFYING_COMPASS_ALIGNED_OCCLUSION", sample, target_system, child_action="elite-dangerous/hyperspace-target-occlusion", commanded_throttle=0, reason=coarse_obstruction["state"] + ":CENTER=" + str(coarse_obstruction["centerCoverageRatio"]) + ":TOTAL=" + str(coarse_obstruction["stellarCoverageRatio"]))
+        occlusion_phase = "VERIFYING_VISIBLE_TARGET_OCCLUSION" if visible_entry else "VERIFYING_COMPASS_ALIGNED_OCCLUSION"
+        emit_update(occlusion_phase, sample, target_system, child_action="elite-dangerous/hyperspace-target-occlusion", commanded_throttle=0, reason=coarse_obstruction["state"] + ":CENTER=" + str(coarse_obstruction["centerCoverageRatio"]) + ":TOTAL=" + str(coarse_obstruction["stellarCoverageRatio"]))
         if substantial_post_alignment_obstruction(coarse_obstruction):
             if escape_count >= 2:
-                fail("Compass-aligned hyperspace target remained substantially stellar-obstructed after two Supercruise escapes")
-            emit_update("CLEARING_OCCLUSION", sample, target_system, child_action="elite-dangerous/clear-hyperspace-occlusion", commanded_throttle=0, reason="COMPASS_ALIGNED_STELLAR_OBSTRUCTION")
-            latest_escape = action.call(id="elite-dangerous/clear-hyperspace-occlusion", inputs={"targetName": target_system, "startMode": "SUPERCRUISE"})
+                fail("hyperspace target line remained substantially stellar-obstructed after two Supercruise escapes")
+            reason = "VISIBLE_TARGET_STELLAR_OBSTRUCTION" if visible_entry else "COMPASS_ALIGNED_STELLAR_OBSTRUCTION"
+            emit_update("CLEARING_OCCLUSION", sample, target_system, child_action="elite-dangerous/clear-hyperspace-occlusion", commanded_throttle=0, reason=reason)
+            latest_escape = action.call(id="elite-dangerous/clear-hyperspace-occlusion", inputs={"targetName": target_system, "startMode": current_mode})
             escape_count += 1
             continue
         emit_update(phase, sample, target_system, child_action="elite-dangerous/align-visible-target", commanded_throttle=0, reason="VISIBLE_TARGET_FINE_ALIGNMENT")
         # Compass proves a coarse direction, not a fixed screen coordinate.
         # Acquire the requested current-frame label and reticle before tracking;
         # a location calibrated for another handoff cannot identify this one.
-        fine_attempt = action.try_call(id="elite-dangerous/align-visible-target", inputs={"targetName": target_system, "stopBeforeAlign": False})
+        fine_attempt = action.try_call(id="elite-dangerous/align-visible-target", inputs={"targetName": target_system, "stopBeforeAlign": visible_entry})
         if not fine_attempt["ok"]:
             fail(fine_attempt["error"])
         fine = fine_attempt["output"]
@@ -111,15 +123,15 @@ def align_target(target_system, sample, phase, control_profile, start_mode):
             if escape_count >= 2:
                 fail("aligned hyperspace target remained substantially stellar-obstructed after two Supercruise escapes")
             emit_update("CLEARING_OCCLUSION", sample, target_system, child_action="elite-dangerous/clear-hyperspace-occlusion", commanded_throttle=0, reason="POST_ALIGNMENT_STELLAR_OBSTRUCTION")
-            latest_escape = action.call(id="elite-dangerous/clear-hyperspace-occlusion", inputs={"targetName": target_system, "startMode": "SUPERCRUISE"})
+            latest_escape = action.call(id="elite-dangerous/clear-hyperspace-occlusion", inputs={"targetName": target_system, "startMode": current_mode})
             escape_count += 1
             continue
         heat = post_alignment_heat_gate(target_system, sample)
         recovery_alignment = None
         if escape_count > 0:
-            recovery_alignment = {"escapeCount": escape_count, "escape": latest_escape, "coarseSamples": coarse["sampleCount"], "fineSamples": fine["sampleCount"]}
+            recovery_alignment = {"escapeCount": escape_count, "escape": latest_escape, "coarseSamples": coarse_samples, "fineSamples": fine["sampleCount"]}
         return {
-            "initialAlignment": {"coarseSamples": coarse["sampleCount"], "fineSamples": fine["sampleCount"], "postAlignmentHeatPercent": heat["percent"], "postAlignmentHeatConfirmations": heat["confirmations"]},
+            "initialAlignment": {"entryEvidence": "VISIBLE_SELECTED_TARGET" if visible_entry else "COMPASS_CENTER", "coarseSamples": coarse_samples, "fineSamples": fine["sampleCount"], "postAlignmentHeatPercent": heat["percent"], "postAlignmentHeatConfirmations": heat["confirmations"]},
             "recoveryAlignment": recovery_alignment,
         }
     fail("hyperspace target alignment did not reach a clear forward view")
@@ -224,9 +236,8 @@ def main(ctx):
             fail("hyperspace target lock Action did not confirm targetLocked")
         emit_update("TARGET_LOCKED", sample, target_system, child_action="elite-dangerous/select-and-lock-destination", commanded_throttle=0, reason=target_lock["result"])
 
-    control_profile = "SUPERCRUISE_ASSIST" if start_mode == "SUPERCRUISE" else "NORMAL_SPACE"
     stream.activity(message="Aligning hyperspace target", level="info")
-    alignment = align_target(target_system, sample, "ALIGNING_TARGET", control_profile, start_mode)
+    alignment = align_target(target_system, sample, "ALIGNING_TARGET", start_mode)
     initial_alignment = alignment["initialAlignment"]
     recovery_alignment = alignment["recoveryAlignment"]
     initial = observe_hyperspace()

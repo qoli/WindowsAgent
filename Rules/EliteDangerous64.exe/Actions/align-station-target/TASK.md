@@ -54,8 +54,11 @@ the visible child's precondition. The current four/six-pixel Gate corrects that
 failure at the Compass owner instead of widening the OCR ROI, guessing another
 fixed reticle hint, or weakening visible-target completion.
 
-Normal space retains its calibrated 40 ms inner pulse and existing measured
-no-movement recovery; Supercruise retains its 300 ms inner pulse. The caller
+Normal space uses its 80 ms fine pulse until the marker reaches the six-pixel
+verification band, then uses the 40 ms pulse for the final correction. The
+Qi Yomisii return took all 120 commands while repeatedly applying 40 ms outside
+this band. The measured no-movement recovery still applies. Supercruise uses
+its 300 ms inner pulse. The caller
 must still require exact visible-target completion and recheck stellar and
 heat Gates before sending FSD input.
 

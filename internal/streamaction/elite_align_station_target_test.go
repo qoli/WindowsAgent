@@ -576,6 +576,7 @@ func TestEliteAlignStationTargetHyperspaceChargeDrivesThroughFormerSupercruiseQu
 func TestEliteAlignStationTargetHyperspaceChargeRequiresStrictNormalSpaceHorizontalHandoff(t *testing.T) {
 	caller := &alignStationTargetCaller{observations: []json.RawMessage{
 		alignObservation("SOLID", 8, -1, 8.062, false),
+		alignObservation("SOLID", 5, -1, 5.099, false),
 		alignObservation("SOLID", 3, -1, 3.162, true),
 		alignObservation("SOLID", 4, -1, 4.123, false),
 		alignObservation("SOLID", 5, -1, 5.099, false),
@@ -585,11 +586,11 @@ func TestEliteAlignStationTargetHyperspaceChargeRequiresStrictNormalSpaceHorizon
 			"mode": "ALIGN", "targetMotion": "STATIC", "alignmentPurpose": "HYPERSPACE_CHARGE", "stopBeforeAlign": false, "controlProfile": "NORMAL_SPACE",
 		}, caller, &fixtureReporter{},
 	)
-	if err != nil || !contains(string(output), `"completed":true`) || !contains(string(output), `"controlProfile":"NORMAL_SPACE"`) || !contains(string(output), `"sampleCount":4`) || !contains(string(output), `"stableConfirmations":3`) {
+	if err != nil || !contains(string(output), `"completed":true`) || !contains(string(output), `"controlProfile":"NORMAL_SPACE"`) || !contains(string(output), `"sampleCount":5`) || !contains(string(output), `"stableConfirmations":3`) {
 		t.Fatalf("output=%s error=%v", output, err)
 	}
-	if strings.Join(caller.controls, ",") != "YAW_RIGHT" || len(caller.holds) != 1 || caller.holds[0] != 40 {
-		t.Fatalf("normal-space HYPERSPACE_CHARGE must correct the live +8px horizontal pillar-occlusion case before handoff: controls=%v holds=%v", caller.controls, caller.holds)
+	if strings.Join(caller.controls, ",") != "YAW_RIGHT,YAW_RIGHT" || len(caller.holds) != 2 || caller.holds[0] != 80 || caller.holds[1] != 40 {
+		t.Fatalf("normal-space HYPERSPACE_CHARGE must use its 80ms pulse outside the verification band and its 40ms pulse inside: controls=%v holds=%v", caller.controls, caller.holds)
 	}
 }
 
@@ -608,7 +609,7 @@ func TestEliteAlignStationTargetHyperspaceChargeRejectsNormalSpaceVerticalOutOfV
 	if err != nil || !contains(string(output), `"completed":true`) || !contains(string(output), `"stableConfirmations":3`) {
 		t.Fatalf("output=%s error=%v", output, err)
 	}
-	if strings.Join(caller.controls, ",") != "PITCH_DOWN" || len(caller.holds) != 1 || caller.holds[0] != 40 {
+	if strings.Join(caller.controls, ",") != "PITCH_DOWN" || len(caller.holds) != 1 || caller.holds[0] != 80 {
 		t.Fatalf("normal-space +9px vertical contact must be corrected before a four/six-pixel handoff: controls=%v holds=%v", caller.controls, caller.holds)
 	}
 }

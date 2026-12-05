@@ -1016,8 +1016,14 @@ def main(ctx):
                     # bounded 300 ms diagnostic pulse moved the same target
                     # from 13 px to 5 px. Keep that effective pulse until the
                     # target actually crosses the four-pixel center Gate.
-                    # Normal space retains the calibrated 40 ms pulse.
-                    pulse = [pulse[0], SUPERCRUISE_HYPERSPACE_CHARGE_FINE_HOLD_MS if supercruise_profile else SUPERCRUISE_STATIC_ALIGN_ULTRA_FINE_HOLD_MS]
+                    if supercruise_profile:
+                        pulse = [pulse[0], SUPERCRUISE_HYPERSPACE_CHARGE_FINE_HOLD_MS]
+                    elif target["centerDistancePixels"] <= alignment_radius + alignment_hysteresis:
+                        # Use the normal 80 ms fine pulse until the marker
+                        # reaches the verification band. The 40 ms pulse lost
+                        # too much travel to jitter outside this band on the
+                        # Qi Yomisii return and exhausted the command budget.
+                        pulse = [pulse[0], SUPERCRUISE_STATIC_ALIGN_ULTRA_FINE_HOLD_MS]
                 if (
                     alignment_purpose == "VISIBLE_HANDOFF" and
                     target_name == "NAV BEACON" and
