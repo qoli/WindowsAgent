@@ -22,9 +22,12 @@ Live Houssay Ring evidence bounded that coarse domain: a 19.105-pixel Compass
 contact satisfied the former 16+4 Gate while the destination label remained at
 the extreme left edge of the forward HUD. A later Supercruise Assist run
 reproduced a 15-to-23-pixel cycle while the visible-target detector still had
-no usable proposal. `VISIBLE_HANDOFF` now shares the proven 300 ms inner pulse
-through 24 pixels and requires the true four/six-pixel center Gate before it
-delegates local reticle geometry.
+no usable proposal. `VISIBLE_HANDOFF` uses the 300 ms inner pulse through
+24 pixels and requires the four/six-pixel center Gate before delegating local
+reticle geometry. If the current SOLID sample shows a single-axis 300 ms
+pulse crossed center inside that band and the next correction reverses that
+axis, scale the reversal to the remaining offset using the measured travel.
+The adapted duration stays within the existing 80–160 ms fine-pulse range.
 
 `alignmentPurpose=DOCKING_APPROACH` uses the tight forward-view gate for
 normal-space ALIGN. A station can be partly hidden by the cockpit while the
@@ -142,8 +145,8 @@ In the outer 24–30-pixel `VISIBLE_HANDOFF` band, two consecutive 160 ms
 no-progress observations preserve the generic bounded 240 ms recovery pulse.
 The prior static-gain override accidentally replaced that recovery with another
 160 ms pulse indefinitely; live Evidence reproduced eight such ineffective
-pulses at roughly 26 pixels. The inner calibrated band retains its existing
-160/300 ms law so this recovery does not widen the center Gate.
+pulses at roughly 26 pixels. The outer recovery and the measured inner-band
+reversal both feed the same settled center Gate.
 When two consecutive 40 ms `STATIC` ALIGN pulses inside twelve pixels produce no
 measurable Compass displacement, the next pulse is promoted only to the
 existing bounded 160 ms mid-band duration. A 40 ms or 80 ms pulse that enters

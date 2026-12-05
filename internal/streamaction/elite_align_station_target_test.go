@@ -512,6 +512,31 @@ func TestEliteAlignStationTargetVisibleHandoffStopsCompassCorrectionBeforeVisibl
 	}
 }
 
+func TestEliteAlignStationTargetVisibleHandoffScalesReversalAfterOvershootingCenter(t *testing.T) {
+	caller := &alignStationTargetCaller{observations: []json.RawMessage{
+		alignObservation("SOLID", 0, -7, 7, false),
+		alignObservation("SOLID", 4, 10, 10.77, false),
+		alignObservation("SOLID", 0, -1, 1, true),
+		alignObservation("SOLID", 0, -2, 2, true),
+		alignObservation("SOLID", 0, -1, 1, true),
+		alignObservation("SOLID", 0, 2, 2, true),
+	}}
+	reporter := &fixtureReporter{}
+	output, err := (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), loadEliteAlignStationTargetPackage(t), map[string]any{
+			"mode": "ALIGN", "targetMotion": "STATIC", "alignmentPurpose": "VISIBLE_HANDOFF", "stopBeforeAlign": false, "controlProfile": "SUPERCRUISE_ASSIST",
+		}, caller, reporter,
+	)
+	if err != nil || !contains(string(output), `"stableConfirmations":3`) ||
+		!contains(joinEventPhases(reporter.payloads), `VISIBLE_HANDOFF_OVERSHOOT_CORRECTION`) {
+		t.Fatalf("output=%s error=%v events=%s", output, err, joinEventPhases(reporter.payloads))
+	}
+	if strings.Join(caller.controls, ",") != "PITCH_UP,PITCH_DOWN" ||
+		len(caller.holds) != 2 || caller.holds[0] != 300 || caller.holds[1] != 160 {
+		t.Fatalf("controls=%v holds=%v", caller.controls, caller.holds)
+	}
+}
+
 func TestEliteAlignStationTargetVisibleHandoffRejectsFormerNineteenPixelCompletion(t *testing.T) {
 	caller := &alignStationTargetCaller{observations: []json.RawMessage{
 		alignObservation("SOLID", -19, -2, 19.105, false),

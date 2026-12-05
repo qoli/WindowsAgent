@@ -1104,6 +1104,28 @@ def main(ctx):
                     if static_ultra_fine_pulse and alignment_purpose in ["HYPERSPACE_CHARGE", "VISIBLE_HANDOFF"]:
                         static_hold_ms = SUPERCRUISE_HYPERSPACE_CHARGE_FINE_HOLD_MS
                     pulse = [pulse[0], static_hold_ms]
+        if (
+            pulse != None and
+            alignment_purpose == "VISIBLE_HANDOFF" and
+            commanded_target != None and
+            commanded_target["presentation"] == "SOLID" and
+            control_target["presentation"] == "SOLID" and
+            commanded_hold_ms == SUPERCRUISE_HYPERSPACE_CHARGE_FINE_HOLD_MS and
+            commanded_control != None and
+            not is_vector_control(commanded_control) and
+            pulse[0] == opposite_control(commanded_control) and
+            commanded_target["centerDistancePixels"] <= SUPERCRUISE_VISIBLE_HANDOFF_ULTRA_FINE_DISTANCE_PIXELS and
+            control_target["centerDistancePixels"] <= SUPERCRUISE_VISIBLE_HANDOFF_ULTRA_FINE_DISTANCE_PIXELS
+        ):
+            axis = "offsetY" if "PITCH" in commanded_control else "offsetX"
+            previous_offset = commanded_target[axis]
+            current_offset = control_target[axis]
+            if previous_offset * current_offset < 0:
+                # Fit the reversal to the remaining distance using the measured overshoot.
+                correction_ms = commanded_hold_ms * abs(current_offset) // abs(current_offset - previous_offset)
+                bounded_ms = max(SUPERCRUISE_STATIC_TRACK_FINE_HOLD_MS, min(SUPERCRUISE_STATIC_TRACK_MID_HOLD_MS, correction_ms))
+                pulse = [pulse[0], min(pulse[1], bounded_ms)]
+                pulse_reason = "VISIBLE_HANDOFF_OVERSHOOT_CORRECTION"
         if pulse == None:
             commanded_target = None
             commanded_control = None
