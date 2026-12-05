@@ -29,8 +29,12 @@ Action re-observes the dialog after the holds and adjusts any measured
 remainder one unit at a time. Other orders use the same measured unit steps.
 A dialog already set to the requested quantity needs no adjustment.
 Submission needs two current observations of the exact quantity and the
-matching BUY or SELL button, then one click on that button. Progress events
-record each hold and the first, every twenty-fifth, and final unit step.
+matching BUY or SELL button, then one click on that button. A settled
+dialog pair can authorize that click if both samples already confirm the
+quantity and button and no quantity input followed either sample. A
+quantity adjustment or incomplete button evidence requires a fresh pair.
+Progress events record each hold and the first, every twenty-fifth, and
+final unit step.
 
 Both operations require a newer Cargo.json snapshot with the exact expected
 delta. An unchanged snapshot remains pending for up to 20 seconds after

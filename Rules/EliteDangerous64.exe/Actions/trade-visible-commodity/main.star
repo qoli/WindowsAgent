@@ -270,15 +270,16 @@ def observe_dialog_stable(operation, commodity_name, quantity, ready_to_submit=F
         current["quantity"] = amount
         current["quantityText"] = read["text"]
         current["quantityCapturedAt"] = read["capturedAt"]
+        submit_candidate = amount != None and amount["selected"] == quantity and current["button"] != None
         known = current["commodityConfirmed"] and current["titleConfirmed"] and amount != None
         if ready_to_submit:
-            known = known and amount["selected"] == quantity and current["button"] != None
+            known = known and submit_candidate
         emit_update("CONFIRMING_DIALOG", operation, commodity_name, quantity, observation=current, reason="EXACT_DIALOG_QUANTITY_AND_SUBMIT_CONTROL")
         if known:
             current_amount = (amount["selected"], amount["available"])
             if previous != None and current_amount == previous["amount"] and current["capturedAt"] != previous["dialogFrame"] and read["capturedAt"] != previous["quantityFrame"]:
-                return {"observation": current, "count": count}
-            previous = {"amount": current_amount, "dialogFrame": current["capturedAt"], "quantityFrame": read["capturedAt"]}
+                return {"observation": current, "count": count, "submitConfirmed": submit_candidate and previous["submitCandidate"]}
+            previous = {"amount": current_amount, "dialogFrame": current["capturedAt"], "quantityFrame": read["capturedAt"], "submitCandidate": submit_candidate}
         elif amount != None:
             previous = None
         task.sleep(milliseconds=OCR_SETTLE_MS)
@@ -394,9 +395,9 @@ def main(ctx):
             emit_update("SETTING_QUANTITY", operation, commodity_name, quantity, command="POINTER_HOLD_PLUS", observation={"hold": index + 1, "totalHolds": quantity_holds, "holdMs": BUY_QUANTITY_HOLD_MS}, reason="MAXIMUM_BUY_QUANTITY_CONFIRMED")
             action.call(id="elite-dangerous/pointer-click", inputs={"x": BUY_QUANTITY_PLUS_X, "y": BUY_QUANTITY_PLUS_Y, "holdMs": BUY_QUANTITY_HOLD_MS})
         task.sleep(milliseconds=CONTROL_SETTLE_MS)
-        after_holds = observe_dialog_stable(operation, commodity_name, quantity)
-        observation_count += after_holds["count"]
-        amount = after_holds["observation"]["quantity"]
+        dialog = observe_dialog_stable(operation, commodity_name, quantity)
+        observation_count += dialog["count"]
+        amount = dialog["observation"]["quantity"]
         if amount["available"] < quantity:
             fail("trade dialog no longer offers the requested quantity")
         delta = quantity - amount["selected"]
@@ -410,10 +411,14 @@ def main(ctx):
     if delta != 0:
         task.sleep(milliseconds=CONTROL_SETTLE_MS)
 
-    ready = observe_dialog_stable(operation, commodity_name, quantity, ready_to_submit=True)
-    observation_count += ready["count"]
+    ready = dialog
+    direct_submit = delta == 0 and dialog["submitConfirmed"]
+    if not direct_submit:
+        ready = observe_dialog_stable(operation, commodity_name, quantity, ready_to_submit=True)
+        observation_count += ready["count"]
     button = ready["observation"]["button"]
-    emit_update("SUBMITTING", operation, commodity_name, quantity, command="POINTER_CLICK", observation=ready["observation"], reason="EXACT_QUANTITY_AND_CURRENT_TRADE_BUTTON_CONFIRMED")
+    submit_reason = "SETTLED_DIALOG_ALREADY_CONFIRMED_QUANTITY_AND_BUTTON" if direct_submit else "EXACT_QUANTITY_AND_CURRENT_TRADE_BUTTON_CONFIRMED"
+    emit_update("SUBMITTING", operation, commodity_name, quantity, command="POINTER_CLICK", observation=ready["observation"], reason=submit_reason)
     action.call(id="elite-dangerous/pointer-click", inputs={"x": button["x"], "y": button["y"], "holdMs": 40})
 
     expected_after = before["count"] + quantity if operation == "BUY" else before["count"] - quantity

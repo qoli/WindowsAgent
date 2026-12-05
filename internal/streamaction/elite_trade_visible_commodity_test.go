@@ -279,8 +279,10 @@ func TestEliteTradeVisibleCommoditySellsVerifiedFullCargoWithoutQuantityInput(t 
 		name        string
 		stalePolls  int
 		unconfirmed bool
+		lateButton  bool
 	}{
 		{name: "immediate settlement"},
+		{name: "late button requires a fresh pair", lateButton: true},
 		{name: "settlement after former twentieth poll", stalePolls: 20},
 		{name: "settlement deadline expires", stalePolls: 40, unconfirmed: true},
 	} {
@@ -292,12 +294,20 @@ func TestEliteTradeVisibleCommoditySellsVerifiedFullCargoWithoutQuantityInput(t 
 				ocr: []json.RawMessage{
 					commodityMarketOCR("SELL TO MARKET", "SILVER"), commodityOCR(), commodityOCR(),
 					commodityMarketOCR("SELL TO MARKET", "SILVER"), commodityOCR(), commodityOCR(),
-					dialog, dialog, dialog, dialog, commodityOCR(), commodityOCR(),
+					dialog, dialog,
 				},
-				quantityOCR: []json.RawMessage{quantityOCR("2/2"), quantityOCR("2/2"), quantityOCR("2/2"), quantityOCR("2/2")},
+				quantityOCR: []json.RawMessage{quantityOCR("2/2"), quantityOCR("2/2")},
 				cargo:       []json.RawMessage{baseline},
 				onCargoRead: func() { now = now.Add(175 * time.Millisecond) },
 			}
+			wantReason := "SETTLED_DIALOG_ALREADY_CONFIRMED_QUANTITY_AND_BUTTON"
+			if test.lateButton {
+				wantReason = "EXACT_QUANTITY_AND_CURRENT_TRADE_BUTTON_CONFIRMED"
+				caller.ocr[6] = commodityOCR(commodityRegion("SELL COMMODITY", 550, 220), commodityRegion("SILVER", 620, 306))
+				caller.ocr = append(caller.ocr, dialog, dialog)
+				caller.quantityOCR = append(caller.quantityOCR, quantityOCR("2/2"), quantityOCR("2/2"))
+			}
+			caller.ocr = append(caller.ocr, commodityOCR(), commodityOCR())
 			for i := 0; i < test.stalePolls; i++ {
 				caller.cargo = append(caller.cargo, baseline)
 			}
@@ -308,13 +318,23 @@ func TestEliteTradeVisibleCommoditySellsVerifiedFullCargoWithoutQuantityInput(t 
 				Sleep: func(_ context.Context, delay time.Duration) error { now = now.Add(delay); return nil },
 				Now:   func() time.Time { return now },
 			}
+			reporter := &fixtureReporter{}
 			output, err := runner.Run(
 				context.Background(), loadEliteTradeVisibleCommodityPackage(t), map[string]any{
 					"operation": "SELL", "commodityName": "Silver", "quantity": 2.0, "stationName": "Creon's Standing",
-				}, caller, &fixtureReporter{},
+				}, caller, reporter,
 			)
-			if len(caller.clicks) != 2 || len(caller.controls) != 0 || caller.exits != 1 {
-				t.Fatalf("clicks=%v quantity inputs=%v exits=%d", caller.clicks, caller.controls, caller.exits)
+			if len(caller.clicks) != 2 || len(caller.controls) != 0 || caller.exits != 1 || len(caller.quantityOCR) != 0 {
+				t.Fatalf("clicks=%v quantity inputs=%v exits=%d unused quantity observations=%d", caller.clicks, caller.controls, caller.exits, len(caller.quantityOCR))
+			}
+			submissionConfirmed := false
+			for _, payload := range reporter.payloads {
+				if contains(string(payload), `"phase":"SUBMITTING"`) && contains(string(payload), wantReason) {
+					submissionConfirmed = true
+				}
+			}
+			if !submissionConfirmed {
+				t.Fatalf("proposal did not use the expected fresh pair: %s", reporter.payloads)
 			}
 			if test.unconfirmed {
 				if err == nil || !contains(err.Error(), "The exact new Cargo count remains unconfirmed") || !caller.exitDialogMayBeOpen[0] {
