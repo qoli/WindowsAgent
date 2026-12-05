@@ -210,6 +210,12 @@
       "execution": {"completion": "stream", "lifecycle": "linear", "interruptible": true},
       "registrableAs": []
     },
+    "elite-dangerous/target-lock-hud-reaction-detector": {
+      "path": "Actions/target-lock-hud-reaction-detector",
+      "runtime": "windows-composite-action-v1",
+      "execution": {"completion": "return"},
+      "registrableAs": []
+    },
     "elite-dangerous/restore-single-hop-route-target": {
       "path": "Actions/restore-single-hop-route-target",
       "runtime": "windows-streaming-action-v1",

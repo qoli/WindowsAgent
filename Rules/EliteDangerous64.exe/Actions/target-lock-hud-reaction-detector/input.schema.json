@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["x1", "y1", "x2", "y2"],
+  "properties": {
+    "x1": {"type": "integer", "const": 634},
+    "y1": {"type": "integer", "const": 723},
+    "x2": {"type": "integer", "const": 826},
+    "y2": {"type": "integer", "const": 915}
+  }
+}
