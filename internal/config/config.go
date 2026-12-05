@@ -25,6 +25,8 @@ type Config struct {
 	OCRRuntimeRoot       string
 	EventAPIURL          string
 	EventTokenFile       string
+	EvidenceAPIURL       string
+	VisualLogAPIURL      string
 	FrontierBindingsRoot string
 }
 
@@ -49,6 +51,8 @@ func Parse(args []string, localAppData string) (Config, error) {
 	flagSet.StringVar(&cfg.OCRRuntimeRoot, "ocr-runtime-root", "", "absolute resident w480 OCR runtime bundle root; empty uses <data-dir>/runtimes/ppocr-w480")
 	flagSet.StringVar(&cfg.EventAPIURL, "event-api-url", "http://127.0.0.1:8788", "loopback windows-event-stream HTTP origin")
 	flagSet.StringVar(&cfg.EventTokenFile, "event-token-file", "", "absolute windows-event-stream token file; empty uses <data-dir>/event-api.token")
+	flagSet.StringVar(&cfg.EvidenceAPIURL, "evidence-api-url", "http://127.0.0.1:8792", "loopback Evidence status HTTP origin for Reaction Actions")
+	flagSet.StringVar(&cfg.VisualLogAPIURL, "visual-log-api-url", "http://127.0.0.1:8789", "loopback Visual Log status HTTP origin for Reaction Actions")
 	flagSet.StringVar(&cfg.FrontierBindingsRoot, "frontier-bindings-root", "", "absolute Elite Dangerous bindings directory; empty uses LOCALAPPDATA/Frontier Developments/Elite Dangerous/Options/Bindings")
 	if err := flagSet.Parse(args); err != nil {
 		return Config{}, fmt.Errorf("parse flags: %w", err)

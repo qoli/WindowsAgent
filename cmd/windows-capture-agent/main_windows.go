@@ -29,6 +29,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/ocrworker"
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
 	"github.com/qoli/WindowsAgent/internal/processinventory"
+	"github.com/qoli/WindowsAgent/internal/reactionaction"
 	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/scriptlaunch"
 	"github.com/qoli/WindowsAgent/internal/wgcworker"
@@ -174,7 +175,11 @@ func run() (runErr error) {
 	if err != nil {
 		return fmt.Errorf("require event journal service: %w", err)
 	}
-	actionManager, err := actionrun.NewManager(ruleStore, actionExecutor, automationExecutor, windowsexec.OSExecutor{}, eventJournal, foreground.Snapshot, logger)
+	reactionSource, err := reactionaction.NewLocalSource(cfg.DataDir, cfg.RulesDir, cfg.EvidenceAPIURL, cfg.VisualLogAPIURL)
+	if err != nil {
+		return fmt.Errorf("initialize Reaction Action source: %w", err)
+	}
+	actionManager, err := actionrun.NewManagerWithReactions(ruleStore, actionExecutor, automationExecutor, windowsexec.OSExecutor{}, eventJournal, foreground.Snapshot, logger, reactionSource)
 	if err != nil {
 		return fmt.Errorf("initialize Action invocation manager: %w", err)
 	}
