@@ -16,8 +16,6 @@ import (
 	"github.com/qoli/WindowsAgent/internal/eventstream"
 )
 
-const testToken = "0123456789abcdef0123456789abcdef"
-
 type fakeSource struct {
 	events     []eventstream.Event
 	next       uint64
@@ -56,8 +54,11 @@ type fakeIndicators struct {
 func (f fakeIndicators) CaptureActive() (bool, error)   { return f.capture, f.captureErr }
 func (f fakeIndicators) RecordingActive() (bool, error) { return f.recording, f.recordingErr }
 
-func TestServerServesEmbeddedUIAndRequiresAPIToken(t *testing.T) {
-	server := newTestServer(t, &fakeSource{}, &Projection{}, fakeIndicators{})
+func TestServerServesEmbeddedUIAndAPIsWithoutCredentials(t *testing.T) {
+	projection := &Projection{}
+	projection.SetConnection(true, 1)
+	event := actionEvent(1, "action.activity", time.Now().UTC(), `{"message":"Public projection","level":"info"}`)
+	server := newTestServer(t, &fakeSource{events: []eventstream.Event{event}, next: 1, last: 1}, projection, fakeIndicators{})
 
 	ui := httptest.NewRecorder()
 	server.Handler().ServeHTTP(ui, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -68,10 +69,28 @@ func TestServerServesEmbeddedUIAndRequiresAPIToken(t *testing.T) {
 		t.Fatal("UI response is missing browser security headers")
 	}
 
-	unauthorized := httptest.NewRecorder()
-	server.Handler().ServeHTTP(unauthorized, httptest.NewRequest(http.MethodGet, "/api/v1/osd", nil))
-	if unauthorized.Code != http.StatusUnauthorized || unauthorized.Header().Get("WWW-Authenticate") != "Bearer" {
-		t.Fatalf("unexpected unauthorized response: status=%d body=%s", unauthorized.Code, unauthorized.Body.String())
+	for _, target := range []string{"/healthz", "/api/v1/osd", "/api/v1/events?after=0", "/api/v1/events/stream?after=0"} {
+		t.Run(target, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, target, nil))
+			if response.Code != http.StatusOK || response.Header().Get("WWW-Authenticate") != "" {
+				t.Fatalf("request without credentials failed: status=%d body=%s", response.Code, response.Body.String())
+			}
+			if strings.HasPrefix(target, "/api/v1/events") && !strings.Contains(response.Body.String(), "Public projection") {
+				t.Fatalf("event response is missing the projected event: %s", response.Body.String())
+			}
+		})
+	}
+}
+
+func TestServerAPIsRemainReadOnlyWithoutCredentials(t *testing.T) {
+	server := newTestServer(t, &fakeSource{}, &Projection{}, fakeIndicators{})
+	for _, target := range []string{"/api/v1/osd", "/api/v1/events?after=0", "/api/v1/events/stream?after=0"} {
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, target, nil))
+		if response.Code != http.StatusMethodNotAllowed || response.Header().Get("Allow") != http.MethodGet {
+			t.Fatalf("write request to %s was not rejected: status=%d body=%s", target, response.Code, response.Body.String())
+		}
 	}
 }
 
@@ -85,7 +104,7 @@ func TestEmbeddedUISeparatesTabsWithoutSplittingGlobalLiveStream(t *testing.T) {
 		`role="tablist"`,
 		`aria-selected="true" aria-controls="events" data-stream="action.runs"`,
 		`aria-selected="false" aria-controls="events" data-stream="visual-log"`,
-		`const state = { token: sessionStorage.getItem('windowsAgentWebToken') || '', cursor:'0', activeStream:streams.actionRuns`,
+		`const state = { cursor:'0', activeStream:streams.actionRuns`,
 		`x.event.stream===state.activeStream`,
 		`state.events.length>eventBufferLimit`,
 		`/api/v1/events/stream?after=`,
@@ -134,26 +153,19 @@ func TestEmbeddedUIBootstrapsRecentTailAndBatchesRendering(t *testing.T) {
 	}
 }
 
-func TestEmbeddedUIUsesNonBlockingTokenPanel(t *testing.T) {
+func TestEmbeddedUIConnectsWithoutTokenStorageOrLogin(t *testing.T) {
 	data, err := assets.ReadFile("assets/index.html")
 	if err != nil {
 		t.Fatal(err)
 	}
 	ui := string(data)
-	for _, marker := range []string{
-		`<div id="token-panel" class="token-panel" hidden>`,
-		`<form id="token-form">`,
-		`<input id="web-token" type="password" autocomplete="off" required>`,
-		`function showTokenPanel(status='token required')`,
-		`sessionStorage.removeItem('windowsAgentWebToken')`,
-		`$('token-form').onsubmit=submitToken`,
-	} {
-		if !strings.Contains(ui, marker) {
-			t.Fatalf("embedded UI is missing non-blocking token marker %q", marker)
+	for _, forbidden := range []string{"web-token", "token-panel", "sessionStorage", "Authorization", "Bearer ", "prompt(", "alert(", "confirm("} {
+		if strings.Contains(ui, forbidden) {
+			t.Fatalf("embedded UI must not require browser credentials or blocking dialogs: %q", forbidden)
 		}
 	}
-	if strings.Contains(ui, "prompt(") || strings.Contains(ui, "alert(") || strings.Contains(ui, "confirm(") {
-		t.Fatal("embedded UI must not use blocking browser dialogs")
+	if !strings.Contains(ui, "await pollOSD();await loadRecent();follow();") || !strings.Contains(ui, "setInterval(pollOSD,500); start();") {
+		t.Fatal("embedded UI must start OSD polling, replay, and live streaming on load")
 	}
 }
 
@@ -203,7 +215,7 @@ func TestServerProjectsActionOSDAndSessionIndicators(t *testing.T) {
 	server.now = func() time.Time { return start.Add(2 * time.Second) }
 
 	response := httptest.NewRecorder()
-	request := authorizedRequest(http.MethodGet, "/api/v1/osd")
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/osd", nil)
 	server.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
 		t.Fatalf("unexpected OSD response: status=%d body=%s", response.Code, response.Body.String())
@@ -238,7 +250,7 @@ func TestServerUsesStringCursorEnvelopeForReplayAndLiveStream(t *testing.T) {
 	server := newTestServer(t, source, &Projection{}, fakeIndicators{})
 
 	replay := httptest.NewRecorder()
-	server.Handler().ServeHTTP(replay, authorizedRequest(http.MethodGet, "/api/v1/events?after=0&limit=1&stream=action.runs"))
+	server.Handler().ServeHTTP(replay, httptest.NewRequest(http.MethodGet, "/api/v1/events?after=0&limit=1&stream=action.runs", nil))
 	if replay.Code != http.StatusOK || source.lastStream != "action.runs" {
 		t.Fatalf("unexpected replay response: status=%d body=%s stream=%q", replay.Code, replay.Body.String(), source.lastStream)
 	}
@@ -249,7 +261,7 @@ func TestServerUsesStringCursorEnvelopeForReplayAndLiveStream(t *testing.T) {
 	}
 
 	live := httptest.NewRecorder()
-	server.Handler().ServeHTTP(live, authorizedRequest(http.MethodGet, "/api/v1/events/stream?after=0"))
+	server.Handler().ServeHTTP(live, httptest.NewRequest(http.MethodGet, "/api/v1/events/stream?after=0", nil))
 	if live.Code != http.StatusOK || live.Header().Get("Content-Type") != "application/x-ndjson" {
 		t.Fatalf("unexpected live response: status=%d content-type=%q", live.Code, live.Header().Get("Content-Type"))
 	}
@@ -270,7 +282,7 @@ func TestServerReportsDegradedProjectionAndExplicitUpstreamFailures(t *testing.T
 	}
 
 	replay := httptest.NewRecorder()
-	server.Handler().ServeHTTP(replay, authorizedRequest(http.MethodGet, "/api/v1/events?after=0"))
+	server.Handler().ServeHTTP(replay, httptest.NewRequest(http.MethodGet, "/api/v1/events?after=0", nil))
 	if replay.Code != http.StatusBadGateway || !strings.Contains(replay.Body.String(), "event_replay_failed") ||
 		strings.Contains(replay.Body.String(), "upstream unavailable") {
 		t.Fatalf("unexpected upstream failure response: status=%d body=%s", replay.Code, replay.Body.String())
@@ -278,7 +290,7 @@ func TestServerReportsDegradedProjectionAndExplicitUpstreamFailures(t *testing.T
 
 	indicatorServer := newTestServer(t, &fakeSource{}, &Projection{}, fakeIndicators{captureErr: errors.New("private detail")})
 	indicator := httptest.NewRecorder()
-	indicatorServer.Handler().ServeHTTP(indicator, authorizedRequest(http.MethodGet, "/api/v1/osd"))
+	indicatorServer.Handler().ServeHTTP(indicator, httptest.NewRequest(http.MethodGet, "/api/v1/osd", nil))
 	if indicator.Code != http.StatusInternalServerError || !strings.Contains(indicator.Body.String(), "capture_indicator_failed") ||
 		strings.Contains(indicator.Body.String(), "private detail") {
 		t.Fatalf("unexpected indicator failure response: status=%d body=%s", indicator.Code, indicator.Body.String())
@@ -292,19 +304,22 @@ func TestServerRejectsUnknownAndNonCanonicalQueries(t *testing.T) {
 		"/api/v1/events/stream?after=-1", "/api/v1/osd?after=0",
 	} {
 		response := httptest.NewRecorder()
-		server.Handler().ServeHTTP(response, authorizedRequest(http.MethodGet, target))
+		server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, target, nil))
 		if response.Code != http.StatusBadRequest {
 			t.Fatalf("target %s returned HTTP %d: %s", target, response.Code, response.Body.String())
 		}
 	}
 }
 
-func TestNewRejectsMissingDependenciesAndWeakToken(t *testing.T) {
-	if _, err := New(nil, &Projection{}, fakeIndicators{}, testToken); err == nil {
+func TestNewRejectsMissingDependencies(t *testing.T) {
+	if _, err := New(nil, &Projection{}, fakeIndicators{}); err == nil {
 		t.Fatal("missing source was accepted")
 	}
-	if _, err := New(&fakeSource{}, &Projection{}, fakeIndicators{}, "short"); err == nil {
-		t.Fatal("weak token was accepted")
+	if _, err := New(&fakeSource{}, nil, fakeIndicators{}); err == nil {
+		t.Fatal("missing projection was accepted")
+	}
+	if _, err := New(&fakeSource{}, &Projection{}, nil); err == nil {
+		t.Fatal("missing indicators were accepted")
 	}
 }
 
@@ -323,17 +338,11 @@ func TestValidateListenAddressAllowsOnlyExplicitPrivateIPv4(t *testing.T) {
 
 func newTestServer(t *testing.T, source EventSource, projection *Projection, indicators Indicators) *Server {
 	t.Helper()
-	server, err := New(source, projection, indicators, testToken)
+	server, err := New(source, projection, indicators)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return server
-}
-
-func authorizedRequest(method, target string) *http.Request {
-	request := httptest.NewRequest(method, target, nil)
-	request.Header.Set("Authorization", "Bearer "+testToken)
-	return request
 }
 
 func actionEvent(sequence uint64, kind string, observedAt time.Time, payload string) eventstream.Event {

@@ -103,7 +103,6 @@ $binDir = Join-Path $resolvedDataDir "bin"
 $logDir = Join-Path $resolvedDataDir "logs"
 $installedExecutable = Join-Path $binDir "windows-event-web.exe"
 $eventTokenFile = Join-Path $resolvedDataDir "event-api.token"
-$webTokenFile = Join-Path $resolvedDataDir "event-web-api.token"
 $logFile = Join-Path $logDir "event-web.jsonl"
 
 if (-not (Test-Path -LiteralPath $eventTokenFile -PathType Leaf)) {
@@ -120,20 +119,6 @@ if (-not $eventHealth -or $eventHealth.status -ne "ok") {
 
 New-Item -ItemType Directory -Path $binDir -Force | Out-Null
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
-if (-not (Test-Path -LiteralPath $webTokenFile)) {
-    $tokenBytes = New-Object byte[] 32
-    $tokenRng = [Security.Cryptography.RandomNumberGenerator]::Create()
-    try {
-        $tokenRng.GetBytes($tokenBytes)
-        [IO.File]::WriteAllText($webTokenFile, [Convert]::ToBase64String($tokenBytes))
-    } finally {
-        $tokenRng.Dispose()
-    }
-}
-$webTokenInfo = Get-Item -LiteralPath $webTokenFile -Force
-if ($webTokenInfo.PSIsContainer -or $webTokenInfo.Length -lt 32 -or $webTokenInfo.Length -gt 4096) {
-    throw "Web API token must be a regular file between 32 and 4096 bytes: $webTokenFile"
-}
 
 $existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 if ($existing) {
@@ -165,7 +150,6 @@ $arguments = @(
     "--listen", (ConvertTo-NativeQuotedArgument $WebListen),
     "--event-api-url", (ConvertTo-NativeQuotedArgument ("http://" + $EventListen)),
     "--event-token-file", (ConvertTo-NativeQuotedArgument $eventTokenFile),
-    "--web-token-file", (ConvertTo-NativeQuotedArgument $webTokenFile),
     "--log-file", (ConvertTo-NativeQuotedArgument $logFile)
 )
 if ($MinimumEventCursor -gt 0) {
@@ -238,7 +222,6 @@ if ($process.MainWindowHandle -ne 0) {
     session_id = $process.SessionId
     main_window_handle = $process.MainWindowHandle.ToInt64()
     web_url = "http://$WebListen/"
-    web_token_file = $webTokenFile
     event_api = "http://$EventListen"
     cursor = [string]$health.cursor
     log_file = $logFile

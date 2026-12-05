@@ -5,7 +5,7 @@
 **Landed.** The read-only Web projection module, embedded browser UI, strict
 HTTP interface, independent Windows executable, GUI-subsystem verification,
 installer, and focused tests are implemented and accepted in a signed-in
-Windows session and an existing authenticated Arc browser session.
+Windows session and an existing Arc browser session with no stored Web token.
 
 ## Responsibility
 
@@ -33,22 +33,21 @@ The process listens only on one explicit IPv4 address. Loopback is the default;
 an operator may explicitly select an RFC1918 private LAN address. Wildcard,
 public, multicast, and inferred host bindings are rejected. The runtime does
 not create a TLS endpoint, Windows Firewall rule, or public route. A private-LAN
-HTTP deployment sends the Web bearer token and event contents without transport
-encryption, so it is appropriate only on the operator's trusted LAN.
+HTTP deployment sends event contents without transport encryption, so it is
+appropriate only on the operator's trusted LAN. Every Web route, including
+`/api/v1/*`, is read-only and requires no browser credential. Network
+reachability is the trust boundary for event contents and OSD state.
 
-It holds two distinct regular-file credentials:
-
-- the event-stream bearer token is used only by the backend loopback client;
-- the Web bearer token protects every `/api/v1/*` request and is the only token
-  supplied to browser JavaScript.
+The event-stream bearer token remains a regular-file credential used only by
+the backend loopback client. It is never supplied to browser JavaScript. There
+is no Web token file or `--web-token-file` option. When upgrading an existing
+installation, rerun the installer to replace its Scheduled Task arguments;
+any old Web token file is unused.
 
 The embedded UI is same-origin, has no external resources, and receives a
-restrictive Content Security Policy. It keeps the Web token in browser
-`sessionStorage`, never a query parameter. Missing or rejected credentials are
-handled by a non-blocking in-page password form; the UI never opens a native
-`prompt`, `alert`, or `confirm` dialog that could block its main thread or CDP
-control. The unauthenticated surface is only the embedded page and `/healthz`;
-neither returns event contents or identifiers.
+restrictive Content Security Policy. It starts OSD polling, durable replay,
+and live streaming immediately without a login form, credential storage, or
+native browser dialogs.
 
 ## HTTP interface
 
@@ -115,10 +114,17 @@ log, WebSocket, model, source, or protocol fallback.
 
 ## Live acceptance
 
-The exact built artifact was installed through the maintained installer in the
-signed-in interactive session. Acceptance verified PE GUI subsystem 2, no main
-window, one explicit RFC1918 listener, matching installed hash, healthy Event
-Stream and Capture Agent processes, browser bearer authentication, durable live
-cursor advancement, raw event rendering, and the Action/Evidence OSD mirror.
-The browser connected directly over the trusted LAN with no SSH tunnel and no
-installer-created Windows Firewall rule.
+The token-free projection was installed through the maintained installer in
+the signed-in interactive session. Acceptance verified PE GUI subsystem 2, no
+main window, one explicit RFC1918 listener, matching installed hash, healthy
+Event Stream and Capture Agent processes, raw event rendering, and the
+Action/Evidence OSD mirror. The Watchdog resumed with its configuration
+unchanged, and the Event Web task retained its trigger-free managed startup.
+
+The existing browser token was cleared before reloading the page. OSD, replay,
+and live-stream requests returned HTTP 200 with no Authorization header, login
+form, or stored Web token. A read-only execution probe produced new events and
+advanced the rendered durable cursor through the same live connection. The
+browser reported no script errors. Event Stream independently returned HTTP
+401 for replay without its backend token. The browser connected directly over
+the trusted LAN with no SSH tunnel or installer-created Windows Firewall rule.

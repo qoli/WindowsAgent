@@ -71,6 +71,13 @@ sensitive host data: events may contain foreground executable identity, parsed
 screen state, action intent, and artifact references. The token and journal
 must not be committed or distributed with a Rule plugin.
 
+`windows-event-web.exe` exposes a read-only browser projection without
+authentication or TLS. It defaults to `127.0.0.1:8790` and accepts only an
+explicit loopback or RFC1918 private LAN IPv4 binding. Any reachable client can
+read projected events and Action OSD state; network reachability is the trust
+boundary. The backend alone uses the Event Stream token for its authenticated
+loopback connection. No event token is supplied to the browser.
+
 The ScreenParser Action is a finite self-contained interactive-user
 process. Its official `best.pt` checkpoint is a PyTorch pickle artifact rather
 than safe-tensors, so only the build-time exporter loads it after revision and

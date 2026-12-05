@@ -22,7 +22,8 @@ func TestInstallerPreservesWindowlessInteractiveLoopbackContract(t *testing.T) {
 		`Event Web executable must use PE Windows GUI subsystem 2`,
 		`New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Limited`,
 		`if ($process.MainWindowHandle -ne 0)`,
-		`event-web-api.token`,
+		`event-api.token`,
+		`"--event-token-file", (ConvertTo-NativeQuotedArgument $eventTokenFile)`,
 		`Assert-EventListen -Value $EventListen`,
 		`Assert-WebListen -Value $WebListen`,
 		`WebListen must use loopback or an RFC1918 private LAN address`,
@@ -33,5 +34,10 @@ func TestInstallerPreservesWindowlessInteractiveLoopbackContract(t *testing.T) {
 	}
 	if strings.Contains(script, "New-NetFirewallRule") {
 		t.Fatal("installer must not expose the Event Web listener or alter Windows Firewall")
+	}
+	for _, forbidden := range []string{"web-token-file", "web_token_file", "webToken", "event-web-api.token", "RandomNumberGenerator"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("installer must not create or configure a browser token: %q", forbidden)
+		}
 	}
 }

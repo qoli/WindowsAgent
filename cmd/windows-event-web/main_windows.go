@@ -33,7 +33,6 @@ type config struct {
 	Listen             string
 	EventAPIURL        string
 	EventTokenFile     string
-	WebTokenFile       string
 	LogFile            string
 	MinimumEventCursor uint64
 }
@@ -74,10 +73,6 @@ func run(cfg config, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("initialize event client: %w", err)
 	}
-	webToken, err := readToken(cfg.WebTokenFile, "web")
-	if err != nil {
-		return err
-	}
 	projection := &eventweb.Projection{}
 	startupContext, startupCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer startupCancel()
@@ -86,7 +81,7 @@ func run(cfg config, logger *slog.Logger) error {
 		return err
 	}
 	projection.SetConnection(true, after)
-	web, err := eventweb.New(source, projection, localIndicators{}, webToken)
+	web, err := eventweb.New(source, projection, localIndicators{})
 	if err != nil {
 		return fmt.Errorf("initialize event Web interface: %w", err)
 	}
@@ -237,7 +232,6 @@ func parseConfig(arguments []string) (config, error) {
 	flags.StringVar(&cfg.Listen, "listen", "127.0.0.1:8790", "loopback Web HTTP listen address")
 	flags.StringVar(&cfg.EventAPIURL, "event-api-url", "http://127.0.0.1:8788", "loopback windows-event-stream origin")
 	flags.StringVar(&cfg.EventTokenFile, "event-token-file", "", "absolute event-stream bearer token file")
-	flags.StringVar(&cfg.WebTokenFile, "web-token-file", "", "absolute browser-facing bearer token file")
 	flags.StringVar(&cfg.LogFile, "log-file", "", "absolute JSON log file")
 	flags.Uint64Var(&cfg.MinimumEventCursor, "minimum-event-cursor", 0, "explicit lower bound for OSD reconstruction")
 	if err := flags.Parse(arguments); err != nil {
@@ -250,32 +244,13 @@ func parseConfig(arguments []string) (config, error) {
 		return config{}, err
 	}
 	for label, name := range map[string]string{
-		"--event-token-file": cfg.EventTokenFile, "--web-token-file": cfg.WebTokenFile, "--log-file": cfg.LogFile,
+		"--event-token-file": cfg.EventTokenFile, "--log-file": cfg.LogFile,
 	} {
 		if name == "" || !filepath.IsAbs(name) {
 			return config{}, fmt.Errorf("%s must be an absolute path", label)
 		}
 	}
 	return cfg, nil
-}
-
-func readToken(name, label string) (string, error) {
-	info, err := os.Stat(name)
-	if err != nil {
-		return "", fmt.Errorf("stat %s token file: %w", label, err)
-	}
-	if !info.Mode().IsRegular() || info.Size() < 32 || info.Size() > 4096 {
-		return "", fmt.Errorf("%s token file must be a regular file between 32 and 4096 bytes", label)
-	}
-	data, err := os.ReadFile(name)
-	if err != nil {
-		return "", fmt.Errorf("read %s token file: %w", label, err)
-	}
-	token := string(data)
-	if strings.TrimSpace(token) != token {
-		return "", fmt.Errorf("%s token file must not contain leading or trailing whitespace", label)
-	}
-	return token, nil
 }
 
 func newLogger(name string) (*slog.Logger, func(), error) {

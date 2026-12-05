@@ -4,7 +4,6 @@ package eventweb
 
 import (
 	"context"
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -12,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -46,7 +44,6 @@ type Server struct {
 	source     EventSource
 	projection *Projection
 	indicators Indicators
-	token      string
 	now        func() time.Time
 }
 
@@ -86,14 +83,11 @@ type activityResponse struct {
 	Level      string    `json:"level"`
 }
 
-func New(source EventSource, projection *Projection, indicators Indicators, token string) (*Server, error) {
+func New(source EventSource, projection *Projection, indicators Indicators) (*Server, error) {
 	if source == nil || projection == nil || indicators == nil {
 		return nil, errors.New("event source, OSD projection, and indicators are required")
 	}
-	if len(token) < 32 || strings.TrimSpace(token) != token {
-		return nil, errors.New("web token must be canonical and at least 32 bytes")
-	}
-	return &Server{source: source, projection: projection, indicators: indicators, token: token, now: time.Now}, nil
+	return &Server{source: source, projection: projection, indicators: indicators, now: time.Now}, nil
 }
 
 func ValidateListenAddress(listen string) error {
@@ -179,27 +173,18 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, code, map[string]string{"status": status, "cursor": strconv.FormatUint(cursor, 10)})
 	case "/api/v1/osd":
-		if !s.authorized(w, r) {
-			return
-		}
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, http.MethodGet)
 			return
 		}
 		s.handleOSD(w, r)
 	case "/api/v1/events":
-		if !s.authorized(w, r) {
-			return
-		}
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, http.MethodGet)
 			return
 		}
 		s.handleReplay(w, r)
 	case "/api/v1/events/stream":
-		if !s.authorized(w, r) {
-			return
-		}
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, http.MethodGet)
 			return
@@ -333,19 +318,6 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		flusher.Flush()
 		return nil
 	})
-}
-
-func (s *Server) authorized(w http.ResponseWriter, r *http.Request) bool {
-	const prefix = "Bearer "
-	header := r.Header.Get("Authorization")
-	provided := strings.TrimPrefix(header, prefix)
-	if !strings.HasPrefix(header, prefix) || len(provided) != len(s.token) ||
-		subtle.ConstantTimeCompare([]byte(provided), []byte(s.token)) != 1 {
-		w.Header().Set("WWW-Authenticate", "Bearer")
-		writeError(w, http.StatusUnauthorized, "unauthorized", "a valid web bearer token is required")
-		return false
-	}
-	return true
 }
 
 func wrapEvents(events []eventstream.Event) []webEvent {

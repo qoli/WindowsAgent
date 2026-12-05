@@ -370,10 +370,12 @@ Install the browser projection:
   -ExecutablePath .\.build\windows-event-web.exe
 ```
 
-Event Web defaults to `http://127.0.0.1:8790/`, uses a browser token distinct
-from the Event Stream token, and accepts only an explicit loopback or private
-LAN IPv4 listener. It does not expose the loopback journal directly or alter
-Windows Firewall.
+Event Web defaults to `http://127.0.0.1:8790/` and opens directly without a
+browser token. It accepts only an explicit loopback or private LAN IPv4
+listener; network reachability is its trust boundary. The backend retains the
+Event Stream token and does not expose the loopback journal directly or alter
+Windows Firewall. When upgrading from a token-based Web installation, rerun
+the installer to replace the Scheduled Task arguments.
 
 Install the elevated SFTP-only filesystem process:
 
@@ -665,7 +667,7 @@ listener:
 | Process | Default listener | Authentication | Surface |
 | --- | --- | --- | --- |
 | Event Stream | `127.0.0.1:8788` | Bearer token except health | append, replay, time range, NDJSON stream |
-| Event Web | `127.0.0.1:8790` | distinct browser bearer token | browser timeline and exact OSD projection |
+| Event Web | `127.0.0.1:8790` | none; trusted-network reachability | read-only browser timeline and exact OSD projection |
 | Visual Log | `127.0.0.1:8789` | bearer token except health | read-only status |
 | Evidence Recorder | `127.0.0.1:8792` | bearer token except health | finite runs, status, UTC range ZIP, contact sheet |
 | SFTP health | `127.0.0.1:8793` | none | health only |
@@ -709,9 +711,12 @@ the [OpenCode black-box acceptance contract](docs/testing/opencode-black-box-acc
   authentication or authorization.
 - SFTP accepts no client credential. Clients persist the first observed host
   key and reject later key changes; restrict network reachability independently.
-- Event, Web, Visual Log, and Evidence processes use separate
+- Event, Visual Log, and Evidence processes use separate
   authenticated control planes. Do not reuse their tokens or expose loopback
   listeners through the Capture Agent.
+- Event Web is an unauthenticated read-only projection. Any client that can
+  reach its explicit loopback or private LAN listener can read events and OSD
+  state; keep it on a trusted network.
 - The installers do not alter Windows Firewall.
 - Do not run the Capture Agent as a traditional Windows service.
 - Captures and logs may disclose process paths, usernames, window titles,
