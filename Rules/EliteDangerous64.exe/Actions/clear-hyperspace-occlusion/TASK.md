@@ -72,8 +72,9 @@ observed delayed HUD presentation after a later probe charge.
 An entire probe can coincide with a period where the flashing Compass and
 the short OCR prompt are absent. The Action cancels at the time budget,
 verifies newer idle Status, cools, and can use another of the eight probes.
-An expired probe cannot count as positive direct-entry evidence. The final
-charging alignment also uses the charging Compass mode.
+Compass samples returned after expiry cannot count toward direct-entry
+confirmation. The final charging alignment also uses the charging Compass
+mode.
 
 When the eighth prealignment probe sends a correction, one further short
 probe verifies its result. The verification can establish a centered
