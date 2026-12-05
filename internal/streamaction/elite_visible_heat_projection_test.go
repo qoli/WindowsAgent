@@ -100,6 +100,21 @@ func TestEliteVisibleHeatProjectionBridgesOcclusionWithoutInventingKnownHeat(t *
 	}
 }
 
+func TestEliteVisibleHeatProjectionCoversAdaptiveDestinationPulse(t *testing.T) {
+	c := projectionCaller(24, 24)
+	c.base.positions[6] = visiblePosition(-179, -80, 196)
+	c.base.positions[7] = visiblePosition(-175, -80, 192)
+	c.base.positions[8] = visiblePosition(-171, -80, 189)
+	c.base.positions = append(c.base.positions, visiblePosition(6, 4, 7.2))
+	output, reporter, err := runProjectedAlignment(t, c)
+	if err != nil || !contains(string(output), `"heatProjectionUsed":true`) {
+		t.Fatalf("output=%s err=%v", output, err)
+	}
+	if !contains(joinEventPhases(reporter.payloads), `"lookaheadMs":200`) {
+		t.Fatal("adaptive pulse horizon was missing from heat projection events")
+	}
+}
+
 func TestEliteVisibleHeatProjectionStopsAfterPerceptionUsesItsTimeBudget(t *testing.T) {
 	c := projectionCaller(24, 24)
 	c.positionDurations = map[int]time.Duration{8: 25 * time.Second}
