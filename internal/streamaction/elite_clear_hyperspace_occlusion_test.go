@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -899,6 +900,48 @@ func TestEliteClearHyperspaceOcclusionUsesDirectSupercruiseWhenNoEscapeVectorOwn
 	}
 	if !contains(joinEventPhases(reporter.payloads), `"reason":"DIRECT_SUPERCRUISE_ENTRY_CONFIRMED"`) {
 		t.Fatalf("missing direct entry evidence: %s", joinEventPhases(reporter.payloads))
+	}
+}
+
+func TestEliteClearHyperspaceOcclusionRetainsTimelyCompassEvidenceWhenProbeExpires(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		compassTime time.Duration
+		wantDirect  bool
+	}{
+		{name: "stable marker before deadline", compassTime: 800 * time.Millisecond, wantDirect: true},
+		{name: "only late marker", compassTime: 3600 * time.Millisecond},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Unix(1, 0)
+			marker := escapeVectorTarget("HOLLOW", 10, 18, 20.6)
+			caller := &clearHyperspaceOcclusionCaller{
+				occlusions:                clearThenCruiseOcclusions(),
+				baselineTarget:            marker,
+				compassTargets:            repeatCompassTargets(marker, marker, marker, marker),
+				heatPercents:              []int64{24, 24, 24, 24, 24, 24, 24, 24, 24},
+				entryRequiresFullThrottle: true,
+				onChargingCompass:         func() { now = now.Add(tc.compassTime) },
+			}
+			reporter := &fixtureReporter{}
+			runner := Runner{Now: func() time.Time { return now }, Sleep: func(_ context.Context, duration time.Duration) error {
+				now = now.Add(duration)
+				return nil
+			}}
+			output, err := runner.Run(context.Background(), loadEliteClearHyperspaceOcclusionPackage(t),
+				map[string]any{"targetName": "Qi Yomisii"}, caller, reporter)
+			events := joinEventPhases(reporter.payloads)
+			if !contains(events, "PREALIGN_CHARGE_WINDOW_ELAPSED") {
+				t.Fatalf("test never reached the charge deadline: %v", err)
+			}
+			if tc.wantDirect {
+				if err != nil || caller.supercruiseToggle != 5 || !contains(string(output), "DIRECT_SUPERCRUISE_CLEAR_HEADING") {
+					t.Fatalf("output=%s err=%v toggles=%d", output, err, caller.supercruiseToggle)
+				}
+			} else if err == nil || contains(events, "DIRECT_SUPERCRUISE_ENTRY_CONFIRMED") || slices.Contains(caller.throttles, 100) {
+				t.Fatalf("late marker authorized flight: output=%s err=%v throttles=%v", output, err, caller.throttles)
+			}
+		})
 	}
 }
 

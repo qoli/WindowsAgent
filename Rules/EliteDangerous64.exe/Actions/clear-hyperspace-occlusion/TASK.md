@@ -90,11 +90,11 @@ flight. If cooling is still unconfirmed at that point while the forward view
 and Supercruise remain verified, the Action reports the incomplete result and
 retains the outward throttle command for supervision.
 
-Two complete probes with an unchanged pre-existing Compass marker and no
-`FSD_ESCAPE_VECTOR_REQUIRED` prompt establish the separate
-`DIRECT_SUPERCRUISE_CLEAR_HEADING` mode. This is not treated as missing Escape
-Vector evidence: it means the ship is not gravity-gated and may enter ordinary
-Supercruise. The Action cancels the second probe, uses the declared stellar CV
+Two probes with an unchanged pre-existing Compass marker confirmed at least
+twice within each charge window and no `FSD_ESCAPE_VECTOR_REQUIRED` prompt
+establish the separate `DIRECT_SUPERCRUISE_CLEAR_HEADING` mode. In-window
+evidence remains valid when the charge window expires. The Action cancels
+the second probe, uses the declared stellar CV
 `recommendedControl` only while throttle remains 0%, and requires the forward
 view to become `CLEAR` within eight one-second attitude pulses. It then starts
 one fresh Supercruise charge, commands 100%, retains the 75% heat and Status

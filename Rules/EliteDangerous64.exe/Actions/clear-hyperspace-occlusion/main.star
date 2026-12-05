@@ -730,6 +730,8 @@ def main(ctx):
                 prealignment_compass_unavailable_count += 1
                 emit_update("PROBING_ESCAPE_VECTOR", target_name, sample, turn_count, observation=final_observation, target=empty_target(), selected_control=None, stable_heading_confirmations=stable_heading_confirmations, throttle=0, mass_lock="OFF", fsd_charging=True, supercruise=False, reason="COMPASS_SAMPLE_UNAVAILABLE:" + str(candidate_attempt["errorCode"]))
                 continue
+            if task.elapsed_milliseconds() >= probe_deadline_ms:
+                break
             if not candidate_attempt["output"]["target"]["detected"]:
                 emit_update("PROBING_ESCAPE_VECTOR", target_name, sample, turn_count, observation=final_observation, target=empty_target(), selected_control=None, stable_heading_confirmations=stable_heading_confirmations, throttle=0, mass_lock="OFF", fsd_charging=True, supercruise=False, reason="COMPASS_TARGET_NOT_DETECTED")
                 continue
@@ -767,7 +769,9 @@ def main(ctx):
             status = observe_status_flags()
             heat_result = wait_for_safe_heat(target_name, sample, turn_count, final_observation, selected_control, stable_heading_confirmations)
             sample = heat_result["sample"]
-            unchanged_preexisting_compass = not budget_elapsed and baseline_detected and (solid_votes >= 2 or hollow_votes >= 2)
+            # A charge-window expiry stops sampling but preserves stable
+            # Compass observations received before the deadline.
+            unchanged_preexisting_compass = baseline_detected and (solid_votes >= 2 or hollow_votes >= 2)
             unowned_probe_count = unowned_probe_count + 1 if unchanged_preexisting_compass else 0
             if unowned_probe_count >= DIRECT_SUPERCRUISE_PROBES_REQUIRED:
                 final_observation = observe_obstruction()
