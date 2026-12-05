@@ -641,6 +641,29 @@ func TestEliteAlignStationTargetHyperspaceChargeKeepsEffectiveNormalSpaceRecover
 	}
 }
 
+func TestEliteAlignStationTargetHyperspaceChargeRetainsRecoveryAcrossNearEqualAxes(t *testing.T) {
+	caller := &alignStationTargetCaller{observations: []json.RawMessage{
+		alignObservation("SOLID", 14, -13, 19.105, false),
+		alignObservation("SOLID", 14, -13, 19.105, false),
+		alignObservation("SOLID", 14, -13, 19.105, false),
+		alignObservation("SOLID", 12, -13, 17.692, false),
+		alignObservation("SOLID", 5, -10, 11.180, false),
+		alignObservation("SOLID", 2, -2, 2.828, true),
+		alignObservation("SOLID", 2, -2, 2.828, true),
+		alignObservation("SOLID", 2, -2, 2.828, true),
+	}}
+	output, err := (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), loadEliteAlignStationTargetPackage(t), map[string]any{
+			"mode": "ALIGN", "targetMotion": "STATIC", "alignmentPurpose": "HYPERSPACE_CHARGE", "stopBeforeAlign": false, "controlProfile": "NORMAL_SPACE",
+		}, caller, &fixtureReporter{},
+	)
+	if err != nil || !slices.Equal(caller.holds, []int{80, 80, 400, 400, 80}) ||
+		!slices.Equal(caller.controls, []string{"YAW_RIGHT", "YAW_RIGHT", "YAW_RIGHT", "YAW_RIGHT", "PITCH_UP"}) ||
+		!contains(string(output), `"stableConfirmations":3`) {
+		t.Fatalf("controls=%v holds=%v output=%s err=%v", caller.controls, caller.holds, output, err)
+	}
+}
+
 func TestEliteAlignStationTargetDockingApproachCorrectsPartlyHiddenStation(t *testing.T) {
 	caller := &alignStationTargetCaller{observations: []json.RawMessage{
 		alignObservation("SOLID", -1, 11, 11.045, false),

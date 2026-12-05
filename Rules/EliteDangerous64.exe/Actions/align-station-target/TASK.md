@@ -60,8 +60,12 @@ Qi Yomisii, repeated 80 ms yaw corrections stalled while 27 of 28 existing
 400 ms recovery pulses moved the target closer along the commanded axis.
 Once the no-movement threshold activates recovery inside the normal 32-pixel
 fine band, the next fresh observation keeps that recovery pulse while the
-same direction still needs more than six pixels of correction. A direction
-change or entry to the verification band returns control to the usual pulse
+same direction still needs more than six pixels of correction. At Embergate,
+80 ms corrections had zero median progress and near-equal pitch and yaw
+often interrupted the useful 400 ms pulse. The controller keeps that axis
+while the competing component is at most two pixels larger. A sign change,
+a clearly larger competing component, or entry to the verification band
+returns control to the usual pulse
 selection. Supercruise uses its 300 ms inner pulse. The caller
 must still require exact visible-target completion and recheck stellar and
 heat Gates before sending FSD input.

@@ -164,6 +164,17 @@ def choose_front_control(target):
         return "PITCH_DOWN" if offset_y > 0 else "PITCH_UP"
     return None
 
+def retains_fine_charge_axis(target, command, verification_margin, axis_hysteresis):
+    if command in ["YAW_LEFT", "YAW_RIGHT"]:
+        axis, other = target["offsetX"], target["offsetY"]
+        matching = "YAW_RIGHT" if axis > 0 else "YAW_LEFT"
+    elif command in ["PITCH_UP", "PITCH_DOWN"]:
+        axis, other = target["offsetY"], target["offsetX"]
+        matching = "PITCH_DOWN" if axis > 0 else "PITCH_UP"
+    else:
+        return False
+    return matching == command and abs(axis) > verification_margin and abs(other) <= abs(axis) + axis_hysteresis
+
 def axis_progress(commanded_target, target, axis):
     key = "offsetX" if axis == "YAW" else "offsetY"
     return abs(commanded_target[key]) - abs(target[key])
@@ -1030,14 +1041,13 @@ def main(ctx):
                     pulse != None and
                     control_target["presentation"] == "SOLID" and
                     control_target["centerDistancePixels"] <= fine_distance and
-                    max(abs(control_target["offsetX"]), abs(control_target["offsetY"])) > alignment_radius + alignment_hysteresis and
                     commanded_target != None and
                     commanded_target["presentation"] == "SOLID" and
                     commanded_target["centerDistancePixels"] <= fine_distance and
-                    commanded_control == pulse[0] and
-                    commanded_hold_ms == RECOVERY_HOLD_MS
+                    commanded_hold_ms == RECOVERY_HOLD_MS and
+                    retains_fine_charge_axis(control_target, commanded_control, alignment_radius + alignment_hysteresis, alignment_hysteresis)
                 ):
-                    pulse = [pulse[0], RECOVERY_HOLD_MS]
+                    pulse = [commanded_control, RECOVERY_HOLD_MS]
                     pulse_reason = "CONTINUING_NORMAL_SPACE_CHARGE_RECOVERY"
                 if (
                     alignment_purpose == "VISIBLE_HANDOFF" and
