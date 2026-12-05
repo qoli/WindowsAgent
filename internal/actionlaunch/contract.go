@@ -22,10 +22,11 @@ import (
 
 // Contract is the package-backed model and validation contract for one Action.
 type Contract struct {
-	Action      rules.Action
-	Title       string
-	InputSchema json.RawMessage
-	input       *jsonschema.Schema
+	Action       rules.Action
+	Title        string
+	InputSchema  json.RawMessage
+	OutputSchema json.RawMessage
+	input        *jsonschema.Schema
 }
 
 func (c Contract) ValidateInput(inputs map[string]any) error {
@@ -50,7 +51,7 @@ func (e *Executor) Contract(actionID string) (Contract, error) {
 		return Contract{}, fmt.Errorf("resolve Action %q: %w", actionID, err)
 	}
 	var title string
-	var schemaBytes []byte
+	var schemaBytes, outputSchema []byte
 	switch action.Runtime {
 	case rules.ObservationRuntimeV1:
 		pkg, loadErr := scriptpackage.Load(action.Root, action.ID)
@@ -58,6 +59,7 @@ func (e *Executor) Contract(actionID string) (Contract, error) {
 			return Contract{}, fmt.Errorf("load observation Action %q: %w", action.ID, loadErr)
 		}
 		title, schemaBytes = pkg.Manifest.Title, pkg.InputSchema
+		outputSchema = pkg.OutputSchema
 	case rules.PpOcrActionRuntimeV1:
 		config, loadErr := ocraction.Load(action.Root)
 		if loadErr != nil {
@@ -90,6 +92,7 @@ func (e *Executor) Contract(actionID string) (Contract, error) {
 			return Contract{}, fmt.Errorf("load Starlark Action %q: %w", action.ID, loadErr)
 		}
 		title, schemaBytes = pkg.Manifest.Title, pkg.InputSchema
+		outputSchema = pkg.OutputSchema
 	default:
 		return Contract{}, fmt.Errorf("Action %q runtime %q cannot participate in an ephemeral Action Sequence", action.ID, action.Runtime)
 	}
@@ -102,6 +105,7 @@ func (e *Executor) Contract(actionID string) (Contract, error) {
 	}
 	return Contract{
 		Action: action, Title: title, InputSchema: append(json.RawMessage(nil), schemaBytes...), input: compiled,
+		OutputSchema: append(json.RawMessage(nil), outputSchema...),
 	}, nil
 }
 
