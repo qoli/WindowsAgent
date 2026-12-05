@@ -1,6 +1,7 @@
 POLL_MS = 500
 STATUS_OBSERVER_RETRY_LIMIT = 3
 DIRECTION_CONFIRMATIONS = 2
+DIRECTION_OBSERVATIONS = 2 * DIRECTION_CONFIRMATIONS
 TURN_PULSE_MS = 800
 FIXED_TURN_PULSES = 8
 FIXED_TURN_DURATION_MS = 6400
@@ -74,6 +75,11 @@ def emit_update(phase, sample, observation=None, status=None, control=None, dire
         "phase": phase,
         "sample": sample,
         "sphereState": None if sphere == None else sphere["state"],
+        "sphereCenterX": None if sphere == None else sphere["centerX"],
+        "sphereCenterY": None if sphere == None else sphere["centerY"],
+        "sphereRadiusPixels": None if sphere == None else sphere["radiusPixels"],
+        "sphereConfidencePermille": None if sphere == None else sphere["confidencePermille"],
+        "captureTimestamp": None if observation == None else observation["evidence"]["capturedAt"],
         "directionState": None if direction == None else direction["state"],
         "control": control,
         "directionConfirmations": direction_confirmations,
@@ -101,24 +107,36 @@ def main(ctx):
 
     control = None
     direction_confirmations = 0
-    for _ in range(DIRECTION_CONFIRMATIONS):
+    last_unready_reason = None
+    for attempt in range(DIRECTION_OBSERVATIONS):
         sample += 1
         observation = observe_sphere()
         sphere = observation["sphere"]
         direction = observation["direction"]
         if sphere["state"] != "DETECTED" or direction["state"] != "READY" or direction["control"] == None:
-            emit_update("CONFIRMING_OUTWARD_DIRECTION", sample, observation=observation, control=control, direction_confirmations=direction_confirmations, commanded_throttle=0, reason="SPHERE_DIRECTION_NOT_READY:" + direction["reason"])
-            fail("FIXED_SPHERE_SEPARATION_DIRECTION_UNKNOWN:" + direction["reason"])
-        if control == None:
+            control = None
+            direction_confirmations = 0
+            last_unready_reason = direction["reason"]
+            reason = "SPHERE_DIRECTION_NOT_READY:" + last_unready_reason
+        else:
+            previous_control = control
             control = direction["control"]
-        elif direction["control"] != control:
-            emit_update("CONFIRMING_OUTWARD_DIRECTION", sample, observation=observation, control=direction["control"], direction_confirmations=direction_confirmations, commanded_throttle=0, reason="DIRECTION_CONTROL_DISAGREEMENT:" + control + ":" + direction["control"])
-            fail("FIXED_SPHERE_SEPARATION_DIRECTION_NOT_STABLE")
-        direction_confirmations += 1
-        emit_update("CONFIRMING_OUTWARD_DIRECTION", sample, observation=observation, control=control, direction_confirmations=direction_confirmations, commanded_throttle=0, reason="COMPATIBLE_DIRECTION_" + str(direction_confirmations) + "_OF_" + str(DIRECTION_CONFIRMATIONS))
-        if direction_confirmations < DIRECTION_CONFIRMATIONS:
+            last_unready_reason = None
+            direction_confirmations = direction_confirmations + 1 if control == previous_control else 1
+            reason = "COMPATIBLE_DIRECTION_" + str(direction_confirmations) + "_OF_" + str(DIRECTION_CONFIRMATIONS)
+            if previous_control != None and control != previous_control:
+                reason = "DIRECTION_CONTROL_DISAGREEMENT:" + previous_control + ":" + control
+        emit_update("CONFIRMING_OUTWARD_DIRECTION", sample, observation=observation, control=control, direction_confirmations=direction_confirmations, commanded_throttle=0, reason=reason)
+        if direction_confirmations == DIRECTION_CONFIRMATIONS:
+            break
+        if attempt + 1 < DIRECTION_OBSERVATIONS:
             task.sleep(milliseconds=POLL_MS)
+    if direction_confirmations < DIRECTION_CONFIRMATIONS:
+        if last_unready_reason != None:
+            fail("FIXED_SPHERE_SEPARATION_DIRECTION_UNKNOWN:" + last_unready_reason)
+        fail("FIXED_SPHERE_SEPARATION_DIRECTION_NOT_STABLE")
 
+    require_safe_supercruise(observe_status(), "BEFORE_OUTWARD_TURN")
     turn_pulses = 0
     for _ in range(FIXED_TURN_PULSES):
         pulse(control)

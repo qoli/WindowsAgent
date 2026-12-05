@@ -8,13 +8,12 @@ exact mechanical core used by line-of-sight recovery.
 
 The existing-Supercruise path first commands 0% and requires Status evidence
 for idle Supercruise without either FSD charge or overheating. It then delegates
-to `fixed-supercruise-sphere-separation`: two fresh full-viewport robust-circle
-observations must both be `DETECTED+READY` and choose the same outward control;
-the child executes exactly eight 800 ms pulses in that fixed direction, then a
-fixed 30-second 100% separation flight, returns to 0%, and confirms Supercruise
-twice. Detector `ABSENT`, `UNKNOWN`, or disagreement fails before attitude or
-100% input. Once direction is confirmed, later detector absence cannot shorten,
-reverse, or interrupt the mechanical segment.
+to `fixed-supercruise-sphere-separation`. The child requires two consecutive
+full-viewport robust-circle observations that report `DETECTED+READY` and the
+same outward control within four calls. It executes eight 800 ms pulses in that
+direction, then a fixed 30-second 100% separation flight, returns to 0%, and
+confirms Supercruise twice. If the observation window expires without a matching
+pair, the child fails before attitude or 100% input.
 
 This path never calls the legacy colour/coverage classifier and never maps a
 zero pixel count, detector absence, or disappearing sphere to `CLEAR`. Its

@@ -47,6 +47,7 @@ func (c *fixedSupercruiseSphereSeparationCaller) Call(_ context.Context, id stri
 			return nil, errors.New("unexpected sphere observation")
 		}
 		result := c.spheres[c.sphereIndex]
+		result["evidence"] = map[string]any{"capturedAt": "sphere-" + string(rune('A'+c.sphereIndex))}
 		c.sphereIndex++
 		return json.Marshal(result)
 	case "elite-dangerous/set-throttle":
@@ -135,8 +136,8 @@ func TestEliteFixedSupercruiseSphereSeparationExecutesOneFixedMechanicalSegment(
 	if caller.sphereIndex != 2 {
 		t.Fatalf("sphere observations=%d want=2", caller.sphereIndex)
 	}
-	if caller.statusIndex != 63 {
-		t.Fatalf("Status observations=%d want=63", caller.statusIndex)
+	if caller.statusIndex != 64 {
+		t.Fatalf("Status observations=%d want=64", caller.statusIndex)
 	}
 	if len(caller.controls) != 8 {
 		t.Fatalf("controls=%v", caller.controls)
@@ -158,10 +159,20 @@ func TestEliteFixedSupercruiseSphereSeparationExecutesOneFixedMechanicalSegment(
 			t.Fatalf("missing phase %s events=%s", phase, joined)
 		}
 	}
+	for _, evidence := range []string{`"captureTimestamp":"sphere-A"`, `"captureTimestamp":"sphere-B"`, `"sphereCenterX":1100`, `"sphereCenterY":500`, `"sphereRadiusPixels":500`, `"sphereConfidencePermille":850`} {
+		if !contains(joined, evidence) {
+			t.Fatalf("missing %s events=%s", evidence, joined)
+		}
+	}
 }
 
 func TestEliteFixedSupercruiseSphereSeparationFailsStoppedWhenDirectionIsAbsent(t *testing.T) {
-	caller := newFixedSeparationCaller(fixedSeparationAbsentSphere())
+	caller := newFixedSeparationCaller(
+		fixedSeparationAbsentSphere(),
+		fixedSeparationAbsentSphere(),
+		fixedSeparationAbsentSphere(),
+		fixedSeparationAbsentSphere(),
+	)
 	_, err := (Runner{Sleep: immediateSleep}).Run(
 		context.Background(), loadEliteFixedSupercruiseSphereSeparationPackage(t), map[string]any{}, caller, &fixtureReporter{},
 	)
@@ -177,11 +188,76 @@ func TestEliteFixedSupercruiseSphereSeparationRejectsDirectionDisagreementBefore
 	caller := newFixedSeparationCaller(
 		fixedSeparationDetectedSphere("YAW_RIGHT"),
 		fixedSeparationDetectedSphere("PITCH_UP"),
+		fixedSeparationDetectedSphere("YAW_RIGHT"),
+		fixedSeparationDetectedSphere("PITCH_UP"),
 	)
 	_, err := (Runner{Sleep: immediateSleep}).Run(
 		context.Background(), loadEliteFixedSupercruiseSphereSeparationPackage(t), map[string]any{}, caller, &fixtureReporter{},
 	)
 	if err == nil || !contains(err.Error(), "FIXED_SPHERE_SEPARATION_DIRECTION_NOT_STABLE") {
+		t.Fatalf("error=%v", err)
+	}
+	if len(caller.controls) != 0 || containsInt(caller.throttles, 100) || caller.throttles[len(caller.throttles)-1] != 0 {
+		t.Fatalf("controls=%v throttles=%v", caller.controls, caller.throttles)
+	}
+}
+
+func TestEliteFixedSupercruiseSphereSeparationUsesFirstConsecutiveCurrentPair(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		initial []map[string]any
+	}{
+		{
+			name: "arrival direction changes before settling on the opposite yaw",
+			initial: []map[string]any{
+				fixedSeparationDetectedSphere("PITCH_UP_YAW_LEFT"),
+				fixedSeparationDetectedSphere("YAW_LEFT"),
+			},
+		},
+		{
+			name: "a missing sphere breaks the direction streak",
+			initial: []map[string]any{
+				fixedSeparationDetectedSphere("YAW_RIGHT"),
+				fixedSeparationAbsentSphere(),
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			caller := newFixedSeparationCaller(append(tc.initial,
+				fixedSeparationDetectedSphere("YAW_RIGHT"),
+				fixedSeparationDetectedSphere("YAW_RIGHT"),
+			)...)
+			_, err := (Runner{Sleep: immediateSleep}).Run(
+				context.Background(), loadEliteFixedSupercruiseSphereSeparationPackage(t), map[string]any{}, caller, &fixtureReporter{},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if caller.sphereIndex != 4 || len(caller.controls) != 8 || len(caller.vectorOps) != 0 {
+				t.Fatalf("sphere calls=%d controls=%v vector operations=%v", caller.sphereIndex, caller.controls, caller.vectorOps)
+			}
+			for _, control := range caller.controls {
+				if control != "YAW_RIGHT" {
+					t.Fatalf("controls=%v", caller.controls)
+				}
+			}
+			if got := caller.throttles; len(got) != 3 || got[0] != 0 || got[1] != 100 || got[2] != 0 {
+				t.Fatalf("throttles=%v", got)
+			}
+		})
+	}
+}
+
+func TestEliteFixedSupercruiseSphereSeparationRechecksStatusBeforeTurning(t *testing.T) {
+	caller := newFixedSeparationCaller(
+		fixedSeparationDetectedSphere("YAW_RIGHT"),
+		fixedSeparationDetectedSphere("YAW_RIGHT"),
+	)
+	caller.overheatAt = 1
+	_, err := (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), loadEliteFixedSupercruiseSphereSeparationPackage(t), map[string]any{}, caller, &fixtureReporter{},
+	)
+	if err == nil || !contains(err.Error(), "FIXED_SPHERE_SEPARATION_OVERHEATING:BEFORE_OUTWARD_TURN") {
 		t.Fatalf("error=%v", err)
 	}
 	if len(caller.controls) != 0 || containsInt(caller.throttles, 100) || caller.throttles[len(caller.throttles)-1] != 0 {

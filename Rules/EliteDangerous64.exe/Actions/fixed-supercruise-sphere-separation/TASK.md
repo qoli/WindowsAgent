@@ -6,17 +6,21 @@ inspect a destination prompt, align a target, or claim that the body is clear.
 
 The Action first commands 0% throttle and requires current `Status.json`
 evidence that the ship is in Supercruise, is not charging either FSD mode, and
-is not overheating. It then requires two fresh
-`supercruise-sphere-direction` observations that both return `DETECTED`, both
-return `READY`, and select exactly the same attitude control. `ABSENT`,
-`UNKNOWN`, disagreement, observation failure, or schema failure is terminal
-while throttle remains commanded to 0%.
+is not overheating. It then samples `supercruise-sphere-direction` until two
+consecutive current observations return `DETECTED`, `READY`, and the same
+attitude control. The first agreement starts the manoeuvre. Up to four
+observations at 500 ms intervals between calls allow a new pair to settle if
+the arrival view changes. A changed control starts a new pair, and `ABSENT`
+or `UNKNOWN` clears the pair. An exhausted window, observation failure, or
+schema failure is terminal while throttle remains commanded to 0%.
+Direction events carry the capture time and fitted circle geometry in
+reference pixels alongside the proposed control and confirmation count.
 
-After direction confirmation, the Action executes exactly eight 800 ms pulses
-in that fixed direction, for 6,400 ms of commanded turn time. It never
-recomputes, reverses, or shortens the direction after the first two
-observations. Diagonal controls use a separate vector-hold START/STOP lease for
-each pulse; failure compensation owns both exact lease release and 0% throttle.
+After direction confirmation, the Action checks current Status again and
+executes exactly eight 800 ms pulses in the confirmed direction, for 6,400 ms
+of commanded turn time. It holds that direction for all eight pulses.
+Diagonal controls use a separate vector-hold START/STOP lease for each pulse.
+Failure compensation releases the active lease and commands 0% throttle.
 
 The Action then commands 100% throttle for exactly 30 seconds. Every 500 ms it
 requires current Status evidence that Supercruise remains active, neither FSD
