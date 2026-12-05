@@ -603,6 +603,13 @@
       "execution": {"completion": "return"},
       "registrableAs": []
     },
+    "elite-dangerous/navigation-focused-row": {
+      "path": "Actions/navigation-focused-row",
+      "runtime": "windows-observation-v1",
+      "exposure": "internal",
+      "execution": {"completion": "return"},
+      "registrableAs": []
+    },
     "elite-dangerous/lock-destination-button-state": {
       "path": "Actions/lock-destination-button-state",
       "runtime": "windows-observation-v1",

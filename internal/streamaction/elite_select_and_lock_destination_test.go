@@ -4,16 +4,35 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
+type navigationSample struct {
+	rows       []map[string]any
+	focus      map[string]any
+	artifactID string
+}
+
 type selectAndLockDestinationCaller struct {
-	contacts []string
-	regions  []json.RawMessage
-	buttons  []json.RawMessage
-	details  []json.RawMessage
-	controls []string
+	contacts   []string
+	regions    []navigationSample
+	buttons    []json.RawMessage
+	details    []json.RawMessage
+	controls   []string
+	captures   int
+	focus      map[string]any
+	focusCalls int
+}
+
+func navigationCaptureTime(capture int) string {
+	return time.Date(2026, 1, 1, 0, 0, capture, 0, time.UTC).Format(time.RFC3339Nano)
+}
+
+func navigationCaptureFrame(processID int) map[string]any {
+	return map[string]any{"width": 1920, "height": 1080, "foreground": map[string]any{"processId": processID, "executableName": "EliteDangerous64.exe"}}
 }
 
 func (c *selectAndLockDestinationCaller) Call(_ context.Context, id string, inputs map[string]any) (json.RawMessage, error) {
@@ -29,9 +48,32 @@ func (c *selectAndLockDestinationCaller) Call(_ context.Context, id string, inpu
 		if len(c.regions) == 0 {
 			return nil, errors.New("unexpected Navigation OCR observation")
 		}
-		value := c.regions[0]
+		sample := c.regions[0]
 		c.regions = c.regions[1:]
-		return value, nil
+		c.captures++
+		c.focus = sample.focus
+		artifact := sample.artifactID
+		if artifact == "" {
+			artifact = fmt.Sprintf("capture-%d", c.captures)
+		}
+		return json.Marshal(map[string]any{
+			"schemaVersion": 1, "regions": sample.rows,
+			"evidence": map[string]any{"artifactId": artifact, "capturedAt": navigationCaptureTime(c.captures * 2), "frame": navigationCaptureFrame(123)},
+		})
+	case "elite-dangerous/navigation-focused-row":
+		if c.focus == nil {
+			return nil, errors.New("unexpected Navigation focused-row observation")
+		}
+		c.focusCalls++
+		value := map[string]any{
+			"schemaVersion": 1,
+			"evidence":      map[string]any{"capturedAt": navigationCaptureTime(c.captures*2 + 1), "frame": navigationCaptureFrame(123)},
+		}
+		for key, item := range c.focus {
+			value[key] = item
+		}
+		c.focus = nil
+		return json.Marshal(value)
 	case "elite-dangerous/lock-destination-button-state":
 		if len(c.buttons) == 0 {
 			return nil, errors.New("unexpected lock button observation")
@@ -58,73 +100,83 @@ func (c *selectAndLockDestinationCaller) Call(_ context.Context, id string, inpu
 	}
 }
 
-func navigationTargetRow(text string) json.RawMessage {
-	value, _ := json.Marshal(map[string]any{
-		"schemaVersion": 1,
-		"regions": []any{map[string]any{
-			"detectionConfidence":   0.92,
-			"recognitionConfidence": 0.98,
-			"text":                  text,
-			"referencePoints": []any{
-				map[string]any{"x": 520, "y": 480}, map[string]any{"x": 700, "y": 480},
-				map[string]any{"x": 700, "y": 510}, map[string]any{"x": 520, "y": 510},
-			},
-			"leftContext": map[string]any{"w": 1, "h": 1, "pixels": []any{0}},
-		}},
-	})
-	return value
+func navigationSampleRows(regions ...map[string]any) navigationSample {
+	if regions == nil {
+		regions = []map[string]any{}
+	}
+	return navigationSample{rows: regions}
 }
 
-func navigationRows(targetText string, targetY int, focusedText string, focusedY int) json.RawMessage {
+func navigationFocusBand(y, rightRise int) map[string]any {
+	start := (y - 320) / 3
+	return map[string]any{
+		"state": "FOCUSED", "reason": "UNIQUE_HIGHLIGHT_BAND", "candidateCount": 1,
+		"row": map[string]any{
+			"start": start, "end": start + 10, "contrast": 110.0,
+			"referencePoints": []map[string]int{
+				{"x": 440, "y": y - 1}, {"x": 1280, "y": y - rightRise - 1},
+				{"x": 1280, "y": y - rightRise + 31}, {"x": 440, "y": y + 31},
+			},
+		},
+	}
+}
+
+func navigationSampleRow(text string, x, y, width, height, rightRise int, context map[string]any) map[string]any {
+	points := []map[string]int{
+		{"x": x, "y": y}, {"x": x + width, "y": y - rightRise},
+		{"x": x + width, "y": y + height - rightRise}, {"x": x, "y": y + height},
+	}
+	return map[string]any{
+		"detectionConfidence": 0.92, "recognitionConfidence": 0.98, "text": text,
+		"points": points, "referencePoints": points, "leftContext": context,
+	}
+}
+
+func navigationTargetRow(text string) navigationSample {
+	return navigationSampleRows(navigationSampleRow(text, 520, 480, 180, 30, 0,
+		map[string]any{"x": 519, "y": 495, "w": 1, "h": 1, "pixels": []int{0}},
+	))
+}
+
+func navigationRows(targetText string, targetY int, focusedText string, focusedY int) navigationSample {
 	row := func(text string, y int, focused bool) map[string]any {
 		pixel := 0
 		if focused {
 			pixel = 0xff9000
 		}
-		return map[string]any{
-			"detectionConfidence": 0.92, "recognitionConfidence": 0.98, "text": text,
-			"referencePoints": []any{
-				map[string]any{"x": 520, "y": y}, map[string]any{"x": 700, "y": y},
-				map[string]any{"x": 700, "y": y + 30}, map[string]any{"x": 520, "y": y + 30},
-			},
-			"leftContext": map[string]any{"w": 1, "h": 1, "pixels": []any{pixel}},
-		}
+		return navigationSampleRow(text, 520, y, 180, 30, 0,
+			map[string]any{"x": 519, "y": y + 15, "w": 1, "h": 1, "pixels": []int{pixel}},
+		)
 	}
-	regions := []any{row(targetText, targetY, targetText == focusedText)}
+	regions := []map[string]any{row(targetText, targetY, targetText == focusedText)}
 	if targetText != focusedText {
 		regions = append(regions, row(focusedText, focusedY, true))
 	}
-	value, _ := json.Marshal(map[string]any{"schemaVersion": 1, "regions": regions})
-	return value
+	sample := navigationSampleRows(regions...)
+	if !contains(targetText, "<") && !contains(targetText, ">") {
+		sample.focus = navigationFocusBand(focusedY, 0)
+	}
+	return sample
 }
 
-func navigationRowsWithFocusRatios(targetText string, targetY int, targetSamples int, focusedText string, focusedY int, focusedSamples int) json.RawMessage {
+func navigationRowsWithContextFill(targetText string, targetY int, targetSamples int, otherText string, otherY int, otherSamples int, focusY int) navigationSample {
 	row := func(text string, y int, orangeSamples int) map[string]any {
-		pixels := make([]any, 80)
-		for index := range pixels {
-			pixels[index] = 0
-		}
+		pixels := make([]int, 80)
 		for index := 0; index < orangeSamples && index < 10; index++ {
 			pixels[index*8] = 0xff9000
 		}
-		return map[string]any{
-			"detectionConfidence": 0.92, "recognitionConfidence": 0.98, "text": text,
-			"referencePoints": []any{
-				map[string]any{"x": 520, "y": y}, map[string]any{"x": 700, "y": y},
-				map[string]any{"x": 700, "y": y + 30}, map[string]any{"x": 520, "y": y + 30},
-			},
-			"leftContext": map[string]any{"w": 80, "h": 1, "pixels": pixels},
-		}
+		return navigationSampleRow(text, 520, y, 180, 30, 0,
+			map[string]any{"x": 440, "y": y + 15, "w": 80, "h": 1, "pixels": pixels},
+		)
 	}
-	value, _ := json.Marshal(map[string]any{"schemaVersion": 1, "regions": []any{
-		row(targetText, targetY, targetSamples), row(focusedText, focusedY, focusedSamples),
-	}})
-	return value
+	sample := navigationSampleRows(row(targetText, targetY, targetSamples), row(otherText, otherY, otherSamples))
+	sample.focus = navigationFocusBand(focusY, 0)
+	return sample
 }
 
-func navigationMenuRows(targetText string, focusedIndex int, locked bool) json.RawMessage {
+func navigationMenuRows(targetText string, focusedIndex int, locked bool) navigationSample {
 	texts := []string{"LHS 178", "NAV BEACON", "UNEXPLORED A", "UNEXPLORED B", "LAVOISIER'S HORIZON", "UNEXPLORED C", "UNEXPLORED D", "UNEXPLORED E", targetText}
-	regions := make([]any, 0, len(texts))
+	regions := make([]map[string]any, 0, len(texts))
 	for index, text := range texts {
 		pixel := 0
 		if index == focusedIndex {
@@ -134,17 +186,15 @@ func navigationMenuRows(targetText string, focusedIndex int, locked bool) json.R
 			text = "< " + text + " >"
 		}
 		y := 330 + index*40
-		regions = append(regions, map[string]any{
-			"detectionConfidence": 0.92, "recognitionConfidence": 0.98, "text": text,
-			"referencePoints": []any{
-				map[string]any{"x": 520, "y": y}, map[string]any{"x": 800, "y": y},
-				map[string]any{"x": 800, "y": y + 30}, map[string]any{"x": 520, "y": y + 30},
-			},
-			"leftContext": map[string]any{"w": 1, "h": 1, "pixels": []any{pixel}},
-		})
+		regions = append(regions, navigationSampleRow(text, 520, y, 280, 30, 0,
+			map[string]any{"x": 519, "y": y + 15, "w": 1, "h": 1, "pixels": []int{pixel}},
+		))
 	}
-	value, _ := json.Marshal(map[string]any{"schemaVersion": 1, "regions": regions})
-	return value
+	sample := navigationSampleRows(regions...)
+	if !locked {
+		sample.focus = navigationFocusBand(330+focusedIndex*40, 0)
+	}
+	return sample
 }
 
 func loadEliteSelectAndLockDestinationPackage(t *testing.T) *Package {
@@ -163,7 +213,7 @@ func loadEliteSelectAndLockDestinationPackage(t *testing.T) *Package {
 func TestEliteSelectAndLockDestinationMovesHighlightBeforeSelectingTarget(t *testing.T) {
 	caller := &selectAndLockDestinationCaller{
 		contacts: []string{"ABSENT", "ABSENT", "NAVIGATION", "NAVIGATION", "ABSENT", "ABSENT"},
-		regions: []json.RawMessage{
+		regions: []navigationSample{
 			navigationRows("MOONGLOW CITY", 460, "< NAV BEACON >", 520), navigationRows("MOONGLOW CITY", 460, "< NAV BEACON >", 520),
 			navigationRows("MOONGLOW CITY", 460, "MOONGLOW CITY", 460), navigationRows("MOONGLOW CITY", 460, "MOONGLOW CITY", 460),
 			navigationRows("< MOONGLOW CITY >", 460, "< MOONGLOW CITY >", 460), navigationRows("< MOONGLOW CITY >", 460, "< MOONGLOW CITY >", 460),
@@ -186,10 +236,148 @@ func TestEliteSelectAndLockDestinationMovesHighlightBeforeSelectingTarget(t *tes
 	}
 }
 
+func TestEliteSelectAndLockDestinationBridgesAnIsolatedUnreadableFrame(t *testing.T) {
+	const target = "SHAW STATION"
+	visible := navigationRows(target, 480, "LHS 6050", 530)
+	missingFocus := visible
+	missingFocus.focus = map[string]any{"state": "UNKNOWN", "reason": "FOCUSED_ROW_NOT_VISIBLE", "candidateCount": 0, "row": nil}
+	focused := navigationRows(target, 480, target, 480)
+	firstBracket := navigationRows("< SHAW STATION", 480, "< SHAW STATION", 480)
+	secondBracket := navigationRows("SHAW STATION >", 480, "SHAW STATION >", 480)
+	caller := &selectAndLockDestinationCaller{
+		contacts: []string{"NAVIGATION", "NAVIGATION", "ABSENT", "ABSENT"},
+		regions: []navigationSample{
+			visible, missingFocus, visible, focused, focused,
+			firstBracket, focused, secondBracket,
+		},
+		buttons: []json.RawMessage{lockDestinationButton("FOCUSED"), lockDestinationButton("FOCUSED")},
+		details: []json.RawMessage{lockDestinationOCR("LOCK DESTINATION"), lockDestinationOCR("LOCK DESTINATION")},
+	}
+	reporter := &fixtureReporter{}
+	output, err := (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), loadEliteSelectAndLockDestinationPackage(t), map[string]any{"targetName": target}, caller, reporter,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !equalStrings(caller.controls, []string{"UP", "SELECT", "SELECT", "FOCUS_LEFT_PANEL"}) || !contains(string(output), `"result":"ACQUIRED"`) {
+		t.Fatalf("controls=%v output=%s", caller.controls, output)
+	}
+	for _, expected := range []struct{ phase, artifact string }{
+		{"LOCATING_TARGET", "capture-3"}, {"VERIFYING_LOCK", "capture-8"},
+	} {
+		found := false
+		for _, payload := range reporter.payloads {
+			event := string(payload)
+			if contains(event, `"phase":"`+expected.phase+`"`) && contains(event, `"captureArtifactId":"`+expected.artifact+`"`) && contains(event, `"bridgedSamples":1`) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("%s did not report the gap followed by fresh evidence for %s", expected.phase, expected.artifact)
+		}
+	}
+}
+
+func TestEliteSelectAndLockDestinationRequiresDistinctAgreeingDirection(t *testing.T) {
+	const target = "SHAW STATION"
+	up := navigationRows(target, 480, "LHS 6050", 530)
+	otherBandBelowTarget := navigationRows(target, 480, "LHS 6050", 580)
+	down := navigationRows(target, 480, "LHS 6050", 440)
+	unknown := navigationTargetRow("LHS 6050")
+	duplicate := up
+	duplicate.artifactID = "reused"
+	straddling := navigationSampleRows(navigationSampleRow(target, 520, 480, 180, 30, 45, nil))
+	straddling.focus = navigationFocusBand(480, 0)
+	double := up
+	double.focus = map[string]any{"state": "UNKNOWN", "reason": "FOCUSED_ROW_NOT_UNIQUE", "candidateCount": 2, "row": nil}
+	stale := up
+	stale.focus = navigationFocusBand(530, 0)
+	stale.focus["evidence"] = map[string]any{"capturedAt": navigationCaptureTime(0), "frame": navigationCaptureFrame(123)}
+	for name, samples := range map[string][]navigationSample{
+		"opposite direction after gap":                {up, unknown, down, unknown},
+		"other focused band in same direction":        {up, otherBandBelowTarget, up, otherBandBelowTarget},
+		"same capture cannot confirm":                 {duplicate, duplicate, duplicate, duplicate},
+		"two unreadable frames separate observations": {up, unknown, unknown, up},
+		"straddling text centerline":                  {straddling, straddling, straddling, straddling},
+		"double highlight resets confirmation":        {up, double, up, double},
+		"focus capture predates text capture":         {stale, stale, stale, stale},
+	} {
+		t.Run(name, func(t *testing.T) {
+			caller := &selectAndLockDestinationCaller{contacts: []string{"NAVIGATION", "NAVIGATION"}, regions: samples}
+			_, err := (Runner{Sleep: immediateSleep}).Run(
+				context.Background(), loadEliteSelectAndLockDestinationPackage(t), map[string]any{"targetName": target}, caller, &fixtureReporter{},
+			)
+			if err == nil || !contains(err.Error(), "named Navigation target did not produce two agreeing current observations") || len(caller.controls) != 0 {
+				t.Fatalf("controls=%v error=%v", caller.controls, err)
+			}
+		})
+	}
+}
+
+func TestEliteSelectAndLockDestinationRejectsMismatchedFocusForeground(t *testing.T) {
+	const target = "SHAW STATION"
+	visible := navigationRows(target, 480, "LHS 6050", 530)
+	visible.focus["evidence"] = map[string]any{"capturedAt": navigationCaptureTime(3), "frame": navigationCaptureFrame(321)}
+	caller := &selectAndLockDestinationCaller{contacts: []string{"NAVIGATION", "NAVIGATION"}, regions: []navigationSample{visible}}
+	_, err := (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), loadEliteSelectAndLockDestinationPackage(t), map[string]any{"targetName": target}, caller, &fixtureReporter{},
+	)
+	if err == nil || !contains(err.Error(), "Navigation OCR and focused row captures disagree on foreground or frame size") || len(caller.controls) != 0 {
+		t.Fatalf("controls=%v error=%v", caller.controls, err)
+	}
+}
+
+func TestEliteSelectAndLockDestinationMatchesSkewedRow(t *testing.T) {
+	// The same orange row occupies most of the padded context of two long
+	// skewed labels. Their aligned center bands distinguish the actual focus.
+	const target = "SHAW STATION"
+	const focusY = 562
+	row := func(text string, y int) map[string]any {
+		const width, height, rise = 260, 20, 32
+		const contextWidth, contextHeight = 96, height + rise + 16
+		const left = 605
+		top := y - rise - 8
+		pixels := make([]int, contextWidth*contextHeight)
+		for dy := range contextHeight {
+			for dx := range contextWidth {
+				highlightCenter := focusY + height/2 + (contextWidth-dx)*rise/width
+				if yy := top + dy; yy >= highlightCenter-17 && yy <= highlightCenter+17 {
+					pixels[dy*contextWidth+dx] = 0xff9000
+				}
+			}
+		}
+		return navigationSampleRow(text, left, y, width, height, rise,
+			map[string]any{"x": left - contextWidth, "y": top, "w": contextWidth, "h": contextHeight, "pixels": pixels},
+		)
+	}
+	visible := navigationSampleRows(row(target, 460), row("LHS 6050", focusY), row("LHS 6051", focusY+32))
+	visible.focus = navigationFocusBand(focusY+20, 103)
+	focused := visible
+	focused.focus = navigationFocusBand(480, 103)
+	locked := navigationRows("< SHAW STATION >", 460, "< SHAW STATION >", 460)
+	caller := &selectAndLockDestinationCaller{
+		contacts: []string{"NAVIGATION", "NAVIGATION", "ABSENT", "ABSENT"},
+		regions:  []navigationSample{visible, visible, focused, focused, locked, locked},
+		buttons:  []json.RawMessage{lockDestinationButton("FOCUSED"), lockDestinationButton("FOCUSED")},
+		details:  []json.RawMessage{lockDestinationOCR("LOCK DESTINATION"), lockDestinationOCR("LOCK DESTINATION")},
+	}
+	output, err := (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), loadEliteSelectAndLockDestinationPackage(t), map[string]any{"targetName": target}, caller, &fixtureReporter{},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !equalStrings(caller.controls, []string{"UP", "SELECT", "SELECT", "FOCUS_LEFT_PANEL"}) || !contains(string(output), `"result":"ACQUIRED"`) {
+		t.Fatalf("controls=%v output=%s", caller.controls, output)
+	}
+}
+
 func TestEliteSelectAndLockDestinationAcceptsStableSingleBracketLockEvidence(t *testing.T) {
 	caller := &selectAndLockDestinationCaller{
 		contacts: []string{"NAVIGATION", "NAVIGATION", "ABSENT", "ABSENT"},
-		regions: []json.RawMessage{
+		regions: []navigationSample{
 			navigationRows("LHS 163", 460, "LHS 163", 460), navigationRows("LHS 163", 460, "LHS 163", 460),
 			navigationRows("< LHS 163", 460, "< LHS 163", 460), navigationRows("< LHS 163", 460, "< LHS 163", 460),
 		},
@@ -208,7 +396,7 @@ func TestEliteSelectAndLockDestinationAcceptsStableSingleBracketLockEvidence(t *
 }
 
 func TestEliteSelectAndLockDestinationRecoversWhenCompactHeaderLooksSelected(t *testing.T) {
-	emptyRegions := json.RawMessage(`{"schemaVersion":1,"regions":[]}`)
+	emptyRegions := navigationSampleRows()
 	caller := &selectAndLockDestinationCaller{
 		contacts: []string{
 			"CONTACTS", "CONTACTS", // compact forward-view header false positive
@@ -216,7 +404,7 @@ func TestEliteSelectAndLockDestinationRecoversWhenCompactHeaderLooksSelected(t *
 			"NAVIGATION", "NAVIGATION", // FOCUS_LEFT_PANEL opens Navigation
 			"CONTACTS", "CONTACTS", // compact header remains after panel closes
 		},
-		regions: []json.RawMessage{
+		regions: []navigationSample{
 			navigationRows("SURAYEV HUB", 460, "SURAYEV HUB", 460), navigationRows("SURAYEV HUB", 460, "SURAYEV HUB", 460),
 			navigationRows("< SURAYEV HUB >", 460, "< SURAYEV HUB >", 460), navigationRows("< SURAYEV HUB >", 460, "< SURAYEV HUB >", 460),
 			emptyRegions, emptyRegions, emptyRegions, emptyRegions,
@@ -240,14 +428,14 @@ func TestEliteSelectAndLockDestinationRecoversWhenCompactHeaderLooksSelected(t *
 }
 
 func TestEliteSelectAndLockDestinationProbesAmbiguousForwardViewBeforeSelecting(t *testing.T) {
-	emptyRegions := json.RawMessage(`{"schemaVersion":1,"regions":[]}`)
+	emptyRegions := navigationSampleRows()
 	caller := &selectAndLockDestinationCaller{
 		contacts: []string{
 			"UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN", // unrelated cockpit pixels conflict at the fixed tab samples
 			"NAVIGATION", "NAVIGATION", // the bounded focus probe opens the actual panel
 			"ABSENT", "ABSENT",
 		},
-		regions: []json.RawMessage{
+		regions: []navigationSample{
 			emptyRegions, emptyRegions, emptyRegions, emptyRegions,
 			navigationRows("SHAW STATION", 460, "SHAW STATION", 460), navigationRows("SHAW STATION", 460, "SHAW STATION", 460),
 			navigationRows("< SHAW STATION >", 460, "< SHAW STATION >", 460), navigationRows("< SHAW STATION >", 460, "< SHAW STATION >", 460),
@@ -268,7 +456,7 @@ func TestEliteSelectAndLockDestinationProbesAmbiguousForwardViewBeforeSelecting(
 }
 
 func TestEliteSelectAndLockDestinationUsesSecondProbeForAmbiguousOpenPanel(t *testing.T) {
-	emptyRegions := json.RawMessage(`{"schemaVersion":1,"regions":[]}`)
+	emptyRegions := navigationSampleRows()
 	caller := &selectAndLockDestinationCaller{
 		contacts: []string{
 			"UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN", // an open non-Navigation panel cannot be classified
@@ -277,7 +465,7 @@ func TestEliteSelectAndLockDestinationUsesSecondProbeForAmbiguousOpenPanel(t *te
 			"NAVIGATION", "NAVIGATION",
 			"ABSENT", "ABSENT",
 		},
-		regions: []json.RawMessage{
+		regions: []navigationSample{
 			emptyRegions, emptyRegions, emptyRegions, emptyRegions,
 			navigationRows("SHAW STATION", 460, "SHAW STATION", 460), navigationRows("SHAW STATION", 460, "SHAW STATION", 460),
 			navigationRows("< SHAW STATION >", 460, "< SHAW STATION >", 460), navigationRows("< SHAW STATION >", 460, "< SHAW STATION >", 460),
@@ -298,28 +486,16 @@ func TestEliteSelectAndLockDestinationUsesSecondProbeForAmbiguousOpenPanel(t *te
 }
 
 func TestEliteSelectAndLockDestinationAcceptsUniqueExactNameBesideSimilarSystem(t *testing.T) {
-	rows := func(targetText string, focusedText string) json.RawMessage {
+	rows := func(targetText string, focusedText string) navigationSample {
 		value := navigationRows(targetText, 460, focusedText, 460)
-		var decoded map[string]any
-		if err := json.Unmarshal(value, &decoded); err != nil {
-			t.Fatal(err)
-		}
-		regions := decoded["regions"].([]any)
-		regions = append(regions, map[string]any{
-			"detectionConfidence": 0.92, "recognitionConfidence": 0.98, "text": "TASCHETER SECTOR AG-O A6-1",
-			"referencePoints": []any{
-				map[string]any{"x": 520, "y": 520}, map[string]any{"x": 800, "y": 520},
-				map[string]any{"x": 800, "y": 550}, map[string]any{"x": 520, "y": 550},
-			},
-			"leftContext": map[string]any{"w": 1, "h": 1, "pixels": []any{0}},
-		})
-		decoded["regions"] = regions
-		result, _ := json.Marshal(decoded)
-		return result
+		value.rows = append(value.rows, navigationSampleRow("TASCHETER SECTOR AG-O A6-1", 520, 520, 280, 30, 0,
+			map[string]any{"x": 519, "y": 535, "w": 1, "h": 1, "pixels": []int{0}},
+		))
+		return value
 	}
 	caller := &selectAndLockDestinationCaller{
 		contacts: []string{"NAVIGATION", "NAVIGATION", "ABSENT", "ABSENT"},
-		regions: []json.RawMessage{
+		regions: []navigationSample{
 			rows("TASCHETER SECTOR BG-O A6-1", "TASCHETER SECTOR BG-O A6-1"), rows("TASCHETER SECTOR BG-O A6-1", "TASCHETER SECTOR BG-O A6-1"),
 			navigationRows("< TASCHETER SECTOR BG-O A6-1", 460, "< TASCHETER SECTOR BG-O A6-1", 460), navigationRows("< TASCHETER SECTOR BG-O A6-1", 460, "< TASCHETER SECTOR BG-O A6-1", 460),
 		},
@@ -337,21 +513,25 @@ func TestEliteSelectAndLockDestinationAcceptsUniqueExactNameBesideSimilarSystem(
 	}
 }
 
-func TestEliteSelectAndLockDestinationUsesUniqueRelativeFocusBelowOldThreshold(t *testing.T) {
+func TestEliteSelectAndLockDestinationWaitsForTwoFreshPairsWhenFocusedNameIsUnreadable(t *testing.T) {
+	const target = "NLTT 8662"
+	visible := navigationRows(target, 520, target, 520)
+	visible.focus = navigationFocusBand(460, 0)
+	ambiguous := visible
+	ambiguous.focus = map[string]any{"state": "UNKNOWN", "reason": "FOCUSED_ROW_NOT_UNIQUE", "candidateCount": 2, "row": nil}
+	focused := navigationRows(target, 520, target, 520)
+	locked := navigationRows("< NLTT 8662", 520, "< NLTT 8662", 520)
 	caller := &selectAndLockDestinationCaller{
 		contacts: []string{"NAVIGATION", "NAVIGATION", "ABSENT", "ABSENT"},
-		regions: []json.RawMessage{
-			navigationRowsWithFocusRatios("NLTT 8662", 520, 3, "TASCHETER SECTOR AG-O A6-1", 460, 5),
-			navigationRowsWithFocusRatios("NLTT 8662", 520, 3, "TASCHETER SECTOR AG-O A6-1", 460, 5),
-			navigationRowsWithFocusRatios("NLTT 8662", 520, 5, "TASCHETER SECTOR AG-O A6-1", 460, 3),
-			navigationRowsWithFocusRatios("NLTT 8662", 520, 5, "TASCHETER SECTOR AG-O A6-1", 460, 3),
-			navigationRows("< NLTT 8662", 520, "< NLTT 8662", 520), navigationRows("< NLTT 8662", 520, "< NLTT 8662", 520),
+		regions: []navigationSample{
+			visible, ambiguous, visible, visible, focused, focused, locked, locked,
 		},
 		buttons: []json.RawMessage{lockDestinationButton("FOCUSED"), lockDestinationButton("FOCUSED")},
 		details: []json.RawMessage{lockDestinationOCR("LOCK DESTINATION"), lockDestinationOCR("LOCK DESTINATION")},
 	}
+	reporter := &fixtureReporter{}
 	output, err := (Runner{Sleep: immediateSleep}).Run(
-		context.Background(), loadEliteSelectAndLockDestinationPackage(t), map[string]any{"targetName": "NLTT 8662"}, caller, &fixtureReporter{},
+		context.Background(), loadEliteSelectAndLockDestinationPackage(t), map[string]any{"targetName": target}, caller, reporter,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -360,16 +540,32 @@ func TestEliteSelectAndLockDestinationUsesUniqueRelativeFocusBelowOldThreshold(t
 	if !equalStrings(caller.controls, wantControls) || !contains(string(output), `"result":"ACQUIRED"`) {
 		t.Fatalf("controls=%v output=%s", caller.controls, output)
 	}
+	var sawAmbiguity, sawMove bool
+	for _, payload := range reporter.payloads {
+		event := string(payload)
+		if contains(event, `"targetState":"UNKNOWN"`) && contains(event, `"candidateCount":2`) {
+			sawAmbiguity = true
+		}
+		if contains(event, `"phase":"MOVING_FOCUS"`) {
+			sawMove = true
+			if !sawAmbiguity || !contains(event, `"captureArtifactId":"capture-4"`) {
+				t.Fatalf("input preceded two fresh observations after ambiguity: %s", event)
+			}
+		}
+	}
+	if !sawMove || caller.focusCalls != 6 {
+		t.Fatalf("saw move=%v focus calls=%d, want six focus observations and then bracket-only lock confirmation", sawMove, caller.focusCalls)
+	}
 }
 
-func TestEliteSelectAndLockDestinationAcceptsStrongTargetFillDespiteAdjacentContextSpill(t *testing.T) {
+func TestEliteSelectAndLockDestinationAcceptsBandDespiteAdjacentContextSpill(t *testing.T) {
 	caller := &selectAndLockDestinationCaller{
 		contacts: []string{"NAVIGATION", "NAVIGATION", "ABSENT", "ABSENT"},
-		regions: []json.RawMessage{
-			navigationRowsWithFocusRatios("NAV BEACON", 520, 2, "OBAMA REACH", 480, 7),
-			navigationRowsWithFocusRatios("NAV BEACON", 520, 2, "OBAMA REACH", 480, 7),
-			navigationRowsWithFocusRatios("NAV BEACON", 520, 6, "OBAMA REACH", 480, 5),
-			navigationRowsWithFocusRatios("NAV BEACON", 520, 6, "OBAMA REACH", 480, 5),
+		regions: []navigationSample{
+			navigationRowsWithContextFill("NAV BEACON", 520, 6, "OBAMA REACH", 480, 5, 480),
+			navigationRowsWithContextFill("NAV BEACON", 520, 6, "OBAMA REACH", 480, 5, 480),
+			navigationRowsWithContextFill("NAV BEACON", 520, 5, "OBAMA REACH", 480, 6, 520),
+			navigationRowsWithContextFill("NAV BEACON", 520, 5, "OBAMA REACH", 480, 6, 520),
 			navigationRows("< NAV BEACON", 520, "< NAV BEACON", 520), navigationRows("< NAV BEACON", 520, "< NAV BEACON", 520),
 		},
 		buttons: []json.RawMessage{lockDestinationButton("FOCUSED"), lockDestinationButton("FOCUSED")},
@@ -388,38 +584,22 @@ func TestEliteSelectAndLockDestinationAcceptsStrongTargetFillDespiteAdjacentCont
 }
 
 func TestEliteSelectAndLockDestinationIgnoresBrightRepeatedXPanelControl(t *testing.T) {
-	withControl := func(targetSamples, focusedSamples int) json.RawMessage {
-		base := navigationRowsWithFocusRatios("OBAMA REACH", 520, targetSamples, "< NAV BEACON >", 480, focusedSamples)
-		var decoded map[string]any
-		if err := json.Unmarshal(base, &decoded); err != nil {
-			t.Fatal(err)
-		}
-		pixels := make([]any, 80)
-		for index := range pixels {
-			pixels[index] = 0
-		}
+	withControl := func() navigationSample {
+		base := navigationRows("OBAMA REACH", 520, "< NAV BEACON >", 480)
+		pixels := make([]int, 80)
 		for index := 0; index < 7; index++ {
 			pixels[index*8] = 0xff9000
 		}
-		regions := decoded["regions"].([]any)
-		regions = append(regions, map[string]any{
-			"detectionConfidence": 0.92, "recognitionConfidence": 0.98, "text": "XX",
-			"referencePoints": []any{
-				map[string]any{"x": 450, "y": 390}, map[string]any{"x": 470, "y": 390},
-				map[string]any{"x": 470, "y": 410}, map[string]any{"x": 450, "y": 410},
-			},
-			"leftContext": map[string]any{"w": 80, "h": 1, "pixels": pixels},
-		})
-		decoded["regions"] = regions
-		value, _ := json.Marshal(decoded)
-		return value
+		base.rows = append(base.rows, navigationSampleRow("XX", 450, 390, 20, 20, 0,
+			map[string]any{"x": 370, "y": 400, "w": 80, "h": 1, "pixels": pixels},
+		))
+		return base
 	}
 	caller := &selectAndLockDestinationCaller{
 		contacts: []string{"NAVIGATION", "NAVIGATION", "ABSENT", "ABSENT"},
-		regions: []json.RawMessage{
-			withControl(2, 6), withControl(2, 6),
-			navigationRowsWithFocusRatios("OBAMA REACH", 520, 6, "< NAV BEACON >", 480, 2),
-			navigationRowsWithFocusRatios("OBAMA REACH", 520, 6, "< NAV BEACON >", 480, 2),
+		regions: []navigationSample{
+			withControl(), withControl(),
+			navigationRows("OBAMA REACH", 520, "OBAMA REACH", 520), navigationRows("OBAMA REACH", 520, "OBAMA REACH", 520),
 			navigationRows("< OBAMA REACH", 520, "< OBAMA REACH", 520), navigationRows("< OBAMA REACH", 520, "< OBAMA REACH", 520),
 		},
 		buttons: []json.RawMessage{lockDestinationButton("FOCUSED"), lockDestinationButton("FOCUSED")},
@@ -438,7 +618,7 @@ func TestEliteSelectAndLockDestinationIgnoresBrightRepeatedXPanelControl(t *test
 }
 
 func TestEliteSelectAndLockDestinationReachesExactTargetOnEighthInputWithinStepBudget(t *testing.T) {
-	regions := make([]json.RawMessage, 0, 20)
+	regions := make([]navigationSample, 0, 20)
 	for focusedIndex := 0; focusedIndex <= 8; focusedIndex++ {
 		observation := navigationMenuRows("CREON'S STANDING", focusedIndex, false)
 		regions = append(regions, observation, observation)
@@ -466,7 +646,7 @@ func TestEliteSelectAndLockDestinationReachesExactTargetOnEighthInputWithinStepB
 func TestEliteSelectAndLockDestinationFailsWithoutNamedVisibleTarget(t *testing.T) {
 	caller := &selectAndLockDestinationCaller{
 		contacts: []string{"NAVIGATION", "NAVIGATION"},
-		regions: []json.RawMessage{
+		regions: []navigationSample{
 			navigationTargetRow("LHS 6050"), navigationTargetRow("LHS 6050"),
 			navigationTargetRow("LHS 6050"), navigationTargetRow("LHS 6050"),
 		},
@@ -474,7 +654,7 @@ func TestEliteSelectAndLockDestinationFailsWithoutNamedVisibleTarget(t *testing.
 	_, err := (Runner{Sleep: immediateSleep}).Run(
 		context.Background(), loadEliteSelectAndLockDestinationPackage(t), map[string]any{"targetName": "NAV BEACON"}, caller, &fixtureReporter{},
 	)
-	if err == nil || !contains(err.Error(), "named Navigation target did not produce two consecutive known observations") {
+	if err == nil || !contains(err.Error(), "named Navigation target did not produce two agreeing current observations") {
 		t.Fatalf("error=%v", err)
 	}
 	for _, control := range caller.controls {
@@ -487,7 +667,7 @@ func TestEliteSelectAndLockDestinationFailsWithoutNamedVisibleTarget(t *testing.
 func TestEliteSelectAndLockDestinationRejectsDifferentNumericIdentity(t *testing.T) {
 	caller := &selectAndLockDestinationCaller{
 		contacts: []string{"NAVIGATION", "NAVIGATION"},
-		regions: []json.RawMessage{
+		regions: []navigationSample{
 			navigationTargetRow("23 ARIETIS"), navigationTargetRow("23 ARIETIS"),
 			navigationTargetRow("23 ARIETIS"), navigationTargetRow("23 ARIETIS"),
 		},
@@ -495,7 +675,7 @@ func TestEliteSelectAndLockDestinationRejectsDifferentNumericIdentity(t *testing
 	_, err := (Runner{Sleep: immediateSleep}).Run(
 		context.Background(), loadEliteSelectAndLockDestinationPackage(t), map[string]any{"targetName": "47 ARIETIS"}, caller, &fixtureReporter{},
 	)
-	if err == nil || !contains(err.Error(), "named Navigation target did not produce two consecutive known observations") {
+	if err == nil || !contains(err.Error(), "named Navigation target did not produce two agreeing current observations") {
 		t.Fatalf("error=%v", err)
 	}
 	if len(caller.controls) != 0 {
@@ -511,7 +691,7 @@ func TestEliteSelectAndLockDestinationUsesObservedTabStatesToReachNavigation(t *
 			"NAVIGATION", "NAVIGATION",
 			"ABSENT", "ABSENT",
 		},
-		regions: []json.RawMessage{navigationRows("< NAV BEACON >", 480, "< NAV BEACON >", 480), navigationRows("< NAV BEACON >", 480, "< NAV BEACON >", 480)},
+		regions: []navigationSample{navigationRows("< NAV BEACON >", 480, "< NAV BEACON >", 480), navigationRows("< NAV BEACON >", 480, "< NAV BEACON >", 480)},
 	}
 	output, err := (Runner{Sleep: immediateSleep}).Run(
 		context.Background(), loadEliteSelectAndLockDestinationPackage(t), map[string]any{"targetName": "NAV BEACON"}, caller, &fixtureReporter{},

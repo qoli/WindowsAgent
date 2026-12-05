@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 6,
+  "version": 8,
   "title": "Elite Dangerous select and lock Navigation destination",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",

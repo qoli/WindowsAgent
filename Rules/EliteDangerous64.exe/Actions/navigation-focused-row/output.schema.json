@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": {"type": "number", "minimum": 0, "maximum": 1920},
+        "y": {"type": "number", "minimum": 0, "maximum": 1080}
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "state", "reason", "candidateCount", "row", "evidence"],
+  "oneOf": [
+    {
+      "properties": {
+        "state": {"const": "FOCUSED"}, "reason": {"const": "UNIQUE_HIGHLIGHT_BAND"},
+        "candidateCount": {"const": 1}, "row": {"type": "object"}
+      }
+    },
+    {
+      "properties": {
+        "state": {"const": "UNKNOWN"}, "reason": {"const": "FOCUSED_ROW_NOT_VISIBLE"},
+        "candidateCount": {"const": 0}, "row": {"type": "null"}
+      }
+    },
+    {
+      "properties": {
+        "state": {"const": "UNKNOWN"}, "reason": {"const": "FOCUSED_ROW_NOT_UNIQUE"},
+        "candidateCount": {"minimum": 2}, "row": {"type": "null"}
+      }
+    }
+  ],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "state": {"enum": ["FOCUSED", "UNKNOWN"]},
+    "reason": {"enum": ["UNIQUE_HIGHLIGHT_BAND", "FOCUSED_ROW_NOT_VISIBLE", "FOCUSED_ROW_NOT_UNIQUE"]},
+    "candidateCount": {"type": "integer", "minimum": 0, "maximum": 22},
+    "row": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["start", "end", "contrast", "referencePoints"],
+      "properties": {
+        "start": {"type": "integer", "minimum": 0, "maximum": 175},
+        "end": {"type": "integer", "minimum": 1, "maximum": 176},
+        "contrast": {"type": "number", "minimum": 0, "maximum": 255},
+        "referencePoints": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"$ref": "#/$defs/point"}}
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["capturedAt", "frame"],
+      "properties": {
+        "capturedAt": {"type": "string", "format": "date-time"},
+        "frame": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["width", "height", "foreground"],
+          "properties": {
+            "width": {"type": "integer", "minimum": 1},
+            "height": {"type": "integer", "minimum": 1},
+            "foreground": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["processId", "executableName"],
+              "properties": {
+                "processId": {"type": "integer", "minimum": 1},
+                "executableName": {"type": "string", "minLength": 1}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

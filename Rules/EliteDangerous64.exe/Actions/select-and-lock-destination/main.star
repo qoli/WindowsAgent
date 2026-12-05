@@ -8,9 +8,6 @@ MIN_DETECTION_CONFIDENCE = 0.45
 MIN_RECOGNITION_CONFIDENCE = 0.60
 MIN_TEXT_SIMILARITY = 0.75
 MIN_TEXT_MARGIN = 0.15
-FOCUSED_FILL_MINIMUM = 0.40
-FOCUSED_FILL_MARGIN = 0.10
-FOCUSED_STRONG_TARGET_MINIMUM = 0.60
 LIST_MIN_Y = 320.0
 LIST_MAX_Y = 760.0
 LIST_MAX_X = 920.0
@@ -46,14 +43,6 @@ def digits(text):
             result += text[index]
     return result
 
-def is_filter_clear_control(normalized):
-    if len(normalized) == 0:
-        return False
-    for index in range(len(normalized)):
-        if normalized[index] != "X":
-            return False
-    return True
-
 def edit_distance(left, right):
     previous = []
     for index in range(len(right) + 1):
@@ -85,37 +74,11 @@ def similarity(left, right):
 
 def bounds(region):
     minimum_x = region["referencePoints"][0]["x"]
-    maximum_x = minimum_x
-    minimum_y = region["referencePoints"][0]["y"]
-    maximum_y = minimum_y
     for point in region["referencePoints"]:
         if point["x"] < minimum_x:
             minimum_x = point["x"]
-        if point["x"] > maximum_x:
-            maximum_x = point["x"]
-        if point["y"] < minimum_y:
-            minimum_y = point["y"]
-        if point["y"] > maximum_y:
-            maximum_y = point["y"]
-    return {"left": minimum_x, "right": maximum_x, "centerY": (minimum_y + maximum_y) / 2.0}
-
-def pixel_channels(pixel):
-    return pixel // 65536, (pixel // 256) % 256, pixel % 256
-
-def focus_fill_ratio(region):
-    context = region["leftContext"]
-    pixels = context["pixels"]
-    expected = context["w"] * context["h"]
-    if expected <= 0 or len(pixels) != expected:
-        return None
-    focused = 0
-    inspected = 0
-    for index in range(0, len(pixels), 8):
-        red, green, blue = pixel_channels(pixels[index])
-        inspected += 1
-        if red >= 180 and green >= 70 and blue <= 100:
-            focused += 1
-    return float(focused) / float(inspected)
+    points = region["referencePoints"]
+    return {"left": minimum_x, "centerY": (points[0]["y"] + points[3]["y"]) / 2.0}
 
 def inspect_target(raw, target_name):
     expected = normalize_text(target_name)
@@ -123,8 +86,7 @@ def inspect_target(raw, target_name):
     exact = []
     best = None
     runner_up_score = 0.0
-    focus_best = None
-    focus_runner_up = 0.0
+    other_locked_text = None
     meaningful = 0
     for region in raw["regions"]:
         if len(region["referencePoints"]) != 4:
@@ -136,28 +98,18 @@ def inspect_target(raw, target_name):
         if region["detectionConfidence"] < MIN_DETECTION_CONFIDENCE or region["recognitionConfidence"] < MIN_RECOGNITION_CONFIDENCE or len(normalized) == 0:
             continue
         meaningful += 1
-        candidate = {"region": region, "normalized": normalized, "bounds": box}
+        candidate = {"region": region, "normalized": normalized}
         candidates.append(candidate)
         if normalized == expected:
             exact.append(candidate)
-        ratio = focus_fill_ratio(region)
-        # OCR may return the filter-clear X icon as X, XX, or another repeated
-        # run of X glyphs. It is not a Navigation destination row, and its icon
-        # background can be brighter than the actual focused row.
-        if ratio != None and len(normalized) >= 2 and not is_filter_clear_control(normalized):
-            focus_candidate = {"text": region["text"], "normalized": normalized, "centerY": box["centerY"], "fillRatio": ratio}
-            if focus_best == None or ratio > focus_best["fillRatio"]:
-                if focus_best != None and focus_best["fillRatio"] > focus_runner_up:
-                    focus_runner_up = focus_best["fillRatio"]
-                focus_best = focus_candidate
-            elif ratio > focus_runner_up:
-                focus_runner_up = ratio
+        elif "<" in region["text"] or ">" in region["text"]:
+            other_locked_text = region["text"]
     if len(exact) == 1:
         best = exact[0]
         best["similarity"] = 1.0
         best["score"] = best["region"]["recognitionConfidence"]
     elif len(exact) > 1:
-        return {"state": "UNKNOWN", "locked": None, "focused": None, "direction": None, "text": exact[0]["region"]["text"], "similarity": 1.0, "margin": 0.0, "meaningfulRegionCount": meaningful, "focusFillRatio": None, "reason": "DUPLICATE_EXACT_TARGET_ROWS"}
+        return {"state": "UNKNOWN", "locked": None, "focused": None, "direction": None, "text": exact[0]["region"]["text"], "similarity": 1.0, "margin": 0.0, "meaningfulRegionCount": meaningful, "reason": "DUPLICATE_EXACT_TARGET_ROWS"}
     else:
         for candidate in candidates:
             # A different numeric identity is a different System or Station,
@@ -179,7 +131,7 @@ def inspect_target(raw, target_name):
     margin = 0.0 if best == None else best["score"] - runner_up_score
     unique_exact_match = len(exact) == 1
     if best == None or best["similarity"] < MIN_TEXT_SIMILARITY or (margin < MIN_TEXT_MARGIN and not unique_exact_match):
-        return {"state": "UNKNOWN", "locked": None, "focused": None, "direction": None, "text": None if best == None else best["region"]["text"], "similarity": 0.0 if best == None else best["similarity"], "margin": margin, "meaningfulRegionCount": meaningful, "focusFillRatio": None, "reason": "TARGET_TEXT_NOT_CONFIRMED"}
+        return {"state": "UNKNOWN", "locked": None, "focused": None, "direction": None, "text": None if best == None else best["region"]["text"], "similarity": 0.0 if best == None else best["similarity"], "margin": margin, "meaningfulRegionCount": meaningful, "otherLockedText": other_locked_text, "reason": "TARGET_TEXT_NOT_CONFIRMED"}
     text = best["region"]["text"]
     has_leading_bracket = "<" in text
     has_trailing_bracket = ">" in text
@@ -191,59 +143,147 @@ def inspect_target(raw, target_name):
         bracket_evidence = "LEADING_ONLY"
     elif has_trailing_bracket:
         bracket_evidence = "TRAILING_ONLY"
-    target_fill = focus_fill_ratio(best["region"])
-    focus_margin = 0.0 if focus_best == None else focus_best["fillRatio"] - focus_runner_up
-    focus_unique = focus_best != None and focus_best["fillRatio"] >= FOCUSED_FILL_MINIMUM and focus_margin >= FOCUSED_FILL_MARGIN
-    strong_target_focus = focus_best != None and focus_best["normalized"] == expected and target_fill != None and target_fill >= FOCUSED_STRONG_TARGET_MINIMUM
-    focused = strong_target_focus or (focus_unique and focus_best["normalized"] == expected)
     # These rows belong specifically to NAVIGATION: angle brackets are direct
     # LOCK DESTINATION evidence here. CONTACTS uses the same glyphs for a
     # different ship-target concept and is classified by another Action.
-    state = "LOCKED" if locked else ("FOCUSED" if focused else "VISIBLE")
-    direction = None
-    reason = "NAVIGATION_DESTINATION_BRACKETS_CONFIRMED" if locked else ("TARGET_ROW_FOCUSED_STRONG_FILL" if strong_target_focus else ("TARGET_ROW_FOCUSED" if focused else "TARGET_ROW_VISIBLE"))
-    if not locked and not focused:
-        if not focus_unique:
-            state = "UNKNOWN"
-            reason = "FOCUSED_ROW_NOT_UNIQUE"
-        elif focus_best["centerY"] < best["bounds"]["centerY"]:
-            direction = "DOWN"
-        elif focus_best["centerY"] > best["bounds"]["centerY"]:
-            direction = "UP"
-        else:
-            state = "UNKNOWN"
-            reason = "FOCUS_GEOMETRY_AMBIGUOUS"
-    return {"state": state, "locked": locked, "bracketEvidence": bracket_evidence, "focused": focused, "direction": direction, "text": text, "similarity": best["similarity"], "margin": margin, "meaningfulRegionCount": meaningful, "focusFillRatio": target_fill, "focusLeaderText": None if focus_best == None else focus_best["text"], "focusLeaderFillRatio": None if focus_best == None else focus_best["fillRatio"], "focusRunnerUpFillRatio": focus_runner_up, "focusFillMargin": focus_margin, "reason": reason}
+    return {
+        "state": "LOCKED" if locked else "VISIBLE",
+        "locked": locked,
+        "bracketEvidence": bracket_evidence,
+        "focused": None,
+        "direction": None,
+        "text": text,
+        "targetReferencePoints": best["region"]["referencePoints"],
+        "similarity": best["similarity"],
+        "margin": margin,
+        "meaningfulRegionCount": meaningful,
+        "otherLockedText": other_locked_text,
+        "reason": "NAVIGATION_DESTINATION_BRACKETS_CONFIRMED" if locked else "TARGET_TEXT_CONFIRMED",
+    }
+
+def edge_side(left, right, x, y):
+    return (right["x"] - left["x"]) * (y - left["y"]) - (right["y"] - left["y"]) * (x - left["x"])
+
+def row_relation(top, bottom, row):
+    x = (top["x"] + bottom["x"]) / 2.0
+    y = (top["y"] + bottom["y"]) / 2.0
+    if x < min(row[0]["x"], row[3]["x"]) or x > max(row[1]["x"], row[2]["x"]):
+        return None
+    top_side = edge_side(row[0], row[1], x, y)
+    bottom_side = edge_side(row[3], row[2], x, y)
+    if top_side < 0:
+        return "UP"
+    if bottom_side > 0:
+        return "DOWN"
+    return "FOCUSED" if top_side > 0 and bottom_side < 0 else None
+
+def apply_focused_row(observation, focus):
+    observation["focusObservation"] = focus
+    if focus["state"] == "UNKNOWN":
+        observation["state"] = "UNKNOWN"
+        observation["reason"] = focus["reason"]
+        return
+    row = focus["row"]["referencePoints"]
+    text_box = observation["targetReferencePoints"]
+    # Both ends of the text centerline must agree in the same reference
+    # coordinates. A box that straddles two rows supplies no control.
+    left = row_relation(text_box[0], text_box[3], row)
+    right = row_relation(text_box[1], text_box[2], row)
+    if left == None or left != right:
+        observation["state"] = "UNKNOWN"
+        observation["reason"] = "FOCUS_GEOMETRY_AMBIGUOUS"
+    elif left == "FOCUSED":
+        observation["state"] = "FOCUSED"
+        observation["focused"] = True
+        observation["reason"] = "TARGET_ROW_FOCUSED"
+    else:
+        observation["focused"] = False
+        observation["direction"] = left
+        observation["reason"] = "TARGET_ROW_VISIBLE"
+
+def capture_order(timestamp):
+    parts = timestamp[:-1].split(".")
+    fraction = "" if len(parts) == 1 else parts[1]
+    return parts[0] + (fraction + "000000000")[:9]
+
+def target_confirmation_key(observation, frame, verifying_lock):
+    state = observation["state"]
+    if state == "UNKNOWN" or (verifying_lock and state != "LOCKED"):
+        return None
+    return (state, normalize_text(observation["text"]), observation["direction"], frame)
+
+def same_focused_band(previous, current):
+    if current["state"] == "LOCKED":
+        return True
+    first = previous["focusObservation"]["row"]
+    second = current["focusObservation"]["row"]
+    first_center = (first["start"] + first["end"]) / 2.0
+    second_center = (second["start"] + second["end"]) / 2.0
+    return first["start"] <= second_center and second_center < first["end"] and second["start"] <= first_center and first_center < second["end"]
 
 def observe_target_stable(target_name, phase, panel_cycles, navigation_count, opened_panel):
-    previous = None
+    previous_key = None
+    previous_observation = None
+    latest_capture = ""
+    missed = 0
+    seen = {}
+    verifying_lock = phase == "VERIFYING_LOCK"
     for attempt in range(STABLE_ATTEMPTS):
         raw = action.call(id="elite-dangerous/navigation-list-text-regions", inputs={})
         observation = inspect_target(raw, target_name)
+        evidence = raw["evidence"]
+        artifact = evidence["artifactId"]
+        captured = capture_order(evidence["capturedAt"])
+        duplicate = artifact in seen or captured <= latest_capture
+        seen[artifact] = True
+        if duplicate:
+            observation["state"] = "UNKNOWN"
+            observation["reason"] = "REPEATED_NAVIGATION_CAPTURE"
+        else:
+            latest_capture = captured
+            if not verifying_lock and observation["state"] == "VISIBLE":
+                focus = action.call(id="elite-dangerous/navigation-focused-row", inputs={})
+                focus_evidence = focus["evidence"]
+                if focus_evidence["frame"] != evidence["frame"]:
+                    fail("Navigation OCR and focused row captures disagree on foreground or frame size")
+                focus_captured = capture_order(focus_evidence["capturedAt"])
+                if focus_captured < captured:
+                    observation["state"] = "UNKNOWN"
+                    observation["reason"] = "FOCUS_CAPTURE_PRECEDES_TARGET_TEXT"
+                    observation["focusObservation"] = focus
+                else:
+                    # The next OCR capture must follow this focus capture. Its
+                    # text will then sit between two agreeing focus samples.
+                    latest_capture = focus_captured
+                    apply_focused_row(observation, focus)
+        key = None if duplicate else target_confirmation_key(observation, evidence["frame"], verifying_lock)
+        confirmed = key != None and key == previous_key and same_focused_band(previous_observation, observation)
+        observation["captureArtifactId"] = artifact
+        observation["captureTimestamp"] = evidence["capturedAt"]
+        observation["repeatCapture"] = duplicate
+        observation["bridgedSamples"] = missed if confirmed else 0
         emit_update(phase, target_name, observation["state"], observation, None, panel_cycles, navigation_count, opened_panel)
-        key = observation["state"] + ":" + str(observation["text"])
-        if observation["state"] != "UNKNOWN" and key == previous:
-            return {"observation": observation, "count": attempt + 1}
-        previous = None if observation["state"] == "UNKNOWN" else key
-        if attempt + 1 < STABLE_ATTEMPTS:
-            task.sleep(milliseconds=OBSERVATION_SETTLE_MS)
-    fail("named Navigation target did not produce two consecutive known observations")
-
-def observe_navigation_presence_stable(target_name, phase, panel_cycles, navigation_count, opened_panel):
-    previous = None
-    last = None
-    for attempt in range(STABLE_ATTEMPTS):
-        raw = action.call(id="elite-dangerous/navigation-list-text-regions", inputs={})
-        observation = inspect_target(raw, target_name)
-        last = observation
-        emit_update(phase, target_name, observation["state"], {"evidence": "NAVIGATION_TARGET_TEXT", "target": observation}, None, panel_cycles, navigation_count, opened_panel)
-        key = observation["state"] + ":" + str(observation["text"])
-        if observation["state"] != "UNKNOWN" and key == previous:
+        if confirmed:
             return {"confirmed": True, "observation": observation, "count": attempt + 1}
-        previous = None if observation["state"] == "UNKNOWN" else key
+        if key != None:
+            previous_key = key
+            previous_observation = observation
+            missed = 0
+        else:
+            transient = duplicate or observation["reason"] in ["TARGET_TEXT_NOT_CONFIRMED", "FOCUSED_ROW_NOT_VISIBLE"]
+            if verifying_lock:
+                transient = observation.get("otherLockedText") == None and (transient or observation["state"] == "VISIBLE")
+            missed += 1
+            if not transient or missed > 1:
+                previous_key = None
+                previous_observation = None
         if attempt + 1 < STABLE_ATTEMPTS:
             task.sleep(milliseconds=OBSERVATION_SETTLE_MS)
-    return {"confirmed": False, "observation": last, "count": STABLE_ATTEMPTS}
+    if phase == "VERIFYING_NAVIGATION_SEMANTIC":
+        return {"confirmed": False, "observation": observation, "count": STABLE_ATTEMPTS}
+    if verifying_lock:
+        fail("LOCK DESTINATION was not followed by two angle-bracketed target observations")
+    fail("named Navigation target did not produce two agreeing current observations")
 
 def observe_contacts_stable():
     previous = None
@@ -260,7 +300,7 @@ def observe_contacts_stable():
     return {"observation": last, "count": STABLE_ATTEMPTS}
 
 def resolve_navigation_from_target(target_name, phase, panel_cycles, navigation_count, opened_panel):
-    presence = observe_navigation_presence_stable(target_name, phase, panel_cycles, navigation_count, opened_panel)
+    presence = observe_target_stable(target_name, phase, panel_cycles, navigation_count, opened_panel)
     if presence["confirmed"]:
         emit_update(phase, target_name, presence["observation"]["state"], {"evidence": "NAVIGATION_TARGET_TEXT_CONFIRMED", "target": presence["observation"]}, None, panel_cycles, navigation_count, opened_panel)
         return {"state": "NAVIGATION", "count": presence["count"], "observation": presence["observation"]}
@@ -452,8 +492,6 @@ def main(ctx):
             verified = observe_target_stable(target_name, "VERIFYING_LOCK", panel_cycles, navigation_count, opened_panel)
             observation_count += verified["count"]
             final_observation = verified["observation"]
-            if final_observation["state"] != "LOCKED":
-                fail("LOCK DESTINATION was not followed by two angle-bracketed target observations")
             result = "ACQUIRED"
             break
         if target["state"] != "VISIBLE" or target["direction"] == None:
