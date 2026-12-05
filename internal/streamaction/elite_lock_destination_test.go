@@ -9,10 +9,10 @@ import (
 )
 
 type lockDestinationCaller struct {
-	buttons  []json.RawMessage
-	details  []json.RawMessage
+	buttons    []json.RawMessage
+	details    []json.RawMessage
 	navigation []json.RawMessage
-	controls []string
+	controls   []string
 }
 
 func (c *lockDestinationCaller) next(values *[]json.RawMessage, name string) (json.RawMessage, error) {
@@ -97,9 +97,9 @@ func loadEliteLockDestinationPackage(t *testing.T) *Package {
 
 func TestEliteLockDestinationSelectsOnceAndVerifiesNamedBracketedRow(t *testing.T) {
 	caller := &lockDestinationCaller{
-		buttons:  []json.RawMessage{lockDestinationButton("FOCUSED"), lockDestinationButton("FOCUSED")},
-		details:  []json.RawMessage{lockDestinationOCR("LOCK DESTINATION"), lockDestinationOCR("LOCK DESTINATION")},
-		navigation: []json.RawMessage{lockedNavigationRow("< NAV BEACON >"), lockedNavigationRow("< NAV BEACON >")},
+		buttons:    []json.RawMessage{lockDestinationButton("FOCUSED"), lockDestinationButton("FOCUSED")},
+		details:    []json.RawMessage{lockDestinationOCR("LOCK DESTINATION"), lockDestinationOCR("LOCK DESTINATION")},
+		navigation: []json.RawMessage{lockedNavigationRow("NAV BEACON >"), lockedNavigationRow("< NAV BEACON")},
 	}
 	output, err := (Runner{Sleep: immediateSleep}).Run(
 		context.Background(), loadEliteLockDestinationPackage(t), map[string]any{"targetName": "NAV BEACON"}, caller, &fixtureReporter{},
@@ -110,8 +110,23 @@ func TestEliteLockDestinationSelectsOnceAndVerifiesNamedBracketedRow(t *testing.
 	if len(caller.controls) != 1 || caller.controls[0] != "SELECT" {
 		t.Fatalf("controls=%v", caller.controls)
 	}
-	if !contains(string(output), `"result":"ACQUIRED"`) || !contains(string(output), `"targetLocked":true`) || !contains(string(output), `"selectSent":true`) {
+	if !contains(string(output), `"result":"ACQUIRED"`) || !contains(string(output), `"targetLocked":true`) || !contains(string(output), `"selectSent":true`) || !contains(string(output), `"bracketEvidence":"LEADING_ONLY"`) {
 		t.Fatalf("output=%s", output)
+	}
+}
+
+func TestEliteLockDestinationDoesNotVerifyFuzzyNameWithOneBracket(t *testing.T) {
+	almost := lockedNavigationRow("NAV BEACAN >")
+	caller := &lockDestinationCaller{
+		buttons:    []json.RawMessage{lockDestinationButton("FOCUSED"), lockDestinationButton("FOCUSED")},
+		details:    []json.RawMessage{lockDestinationOCR("LOCK DESTINATION"), lockDestinationOCR("LOCK DESTINATION")},
+		navigation: []json.RawMessage{almost, almost, almost, almost},
+	}
+	_, err := (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), loadEliteLockDestinationPackage(t), map[string]any{"targetName": "NAV BEACON"}, caller, &fixtureReporter{},
+	)
+	if err == nil || !contains(err.Error(), "two consecutive angle-bracketed destination observations") || !equalStrings(caller.controls, []string{"SELECT"}) {
+		t.Fatalf("controls=%v err=%v", caller.controls, err)
 	}
 }
 

@@ -134,8 +134,12 @@ def inspect_locked_target(raw, target_name):
             best = {"text": region["text"], "normalizedText": normalized, "similarity": text_similarity, "score": score, "referencePoints": region["referencePoints"]}
     if best == None or best["similarity"] < MIN_TEXT_SIMILARITY:
         return {"state": "UNKNOWN", "text": None if best == None else best["text"], "similarity": 0.0 if best == None else best["similarity"], "referencePoints": None if best == None else best["referencePoints"]}
-    locked = "<" in best["text"] and ">" in best["text"]
-    return {"state": "LOCKED" if locked else "VISIBLE", "text": best["text"], "similarity": best["similarity"], "referencePoints": best["referencePoints"]}
+    text = best["text"].strip()
+    leading = text.startswith("<")
+    trailing = text.endswith(">")
+    bracket_evidence = "BOTH" if leading and trailing else ("LEADING_ONLY" if leading else ("TRAILING_ONLY" if trailing else "NONE"))
+    locked = bracket_evidence == "BOTH" or (bracket_evidence != "NONE" and best["normalizedText"] == expected)
+    return {"state": "LOCKED" if locked else "VISIBLE", "text": best["text"], "normalizedText": best["normalizedText"], "similarity": best["similarity"], "referencePoints": best["referencePoints"], "bracketEvidence": bracket_evidence}
 
 def verify_locked_target(target_name):
     previous = None
@@ -145,10 +149,10 @@ def verify_locked_target(target_name):
         observation = inspect_locked_target(raw, target_name)
         final = observation
         emit_update("VERIFYING_LOCK", target_name, None, None, True, observation)
-        key = observation["state"] + ":" + str(observation["text"])
-        if observation["state"] == "LOCKED" and key == previous:
+        key = observation["normalizedText"] if observation["state"] == "LOCKED" else None
+        if key != None and key == previous:
             return observation
-        previous = key if observation["state"] == "LOCKED" else None
+        previous = key
         if attempt + 1 < STABLE_ATTEMPTS:
             task.sleep(milliseconds=OBSERVATION_SETTLE_MS)
     fail("SELECT was not followed by two consecutive angle-bracketed destination observations: " + str(final))
