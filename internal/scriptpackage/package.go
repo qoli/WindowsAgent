@@ -44,10 +44,13 @@ type Permissions struct {
 }
 
 type ScreenPermissions struct {
-	Operations []string `json:"operations"`
-	MaxCalls   uint32   `json:"maxCalls"`
-	MaxPixels  uint64   `json:"maxPixels"`
+	Operations  []string `json:"operations"`
+	MaxCalls    uint32   `json:"maxCalls"`
+	MaxPixels   uint64   `json:"maxPixels"`
+	CaptureMode string   `json:"captureMode,omitempty"`
 }
+
+const ScreenCaptureResidentWGC = "resident-wgc"
 
 type MemoryPermissions struct {
 	Target       string   `json:"target"`
@@ -123,16 +126,9 @@ func Load(root, capabilityID string) (*Package, error) {
 	if !info.IsDir() {
 		return nil, errors.New("script package root must be a directory")
 	}
-	manifestBytes, err := readBoundedFile(filepath.Join(canonicalRoot, ManifestName))
+	manifest, err := ReadManifest(canonicalRoot)
 	if err != nil {
-		return nil, fmt.Errorf("read manifest: %w", err)
-	}
-	var manifest Manifest
-	if err := decodeStrictJSON(manifestBytes, &manifest); err != nil {
-		return nil, fmt.Errorf("decode manifest: %w", err)
-	}
-	if err := validateManifest(manifest); err != nil {
-		return nil, fmt.Errorf("validate manifest: %w", err)
+		return nil, err
 	}
 	expectedNames := map[string]struct{}{ManifestName: {}}
 	contents := make(map[string][]byte, len(manifest.Files))
@@ -189,6 +185,21 @@ func Load(root, capabilityID string) (*Package, error) {
 		compiledInput:  compiledInput,
 		compiledSchema: compiledSchema,
 	}, nil
+}
+
+func ReadManifest(root string) (Manifest, error) {
+	manifestBytes, err := readBoundedFile(filepath.Join(root, ManifestName))
+	if err != nil {
+		return Manifest{}, fmt.Errorf("read manifest: %w", err)
+	}
+	var manifest Manifest
+	if err := decodeStrictJSON(manifestBytes, &manifest); err != nil {
+		return Manifest{}, fmt.Errorf("decode manifest: %w", err)
+	}
+	if err := validateManifest(manifest); err != nil {
+		return Manifest{}, fmt.Errorf("validate manifest: %w", err)
+	}
+	return manifest, nil
 }
 
 func (p *Package) ValidateInputs(value any) error {
@@ -301,6 +312,9 @@ func validateManifest(manifest Manifest) error {
 		}
 	}
 	if screen := manifest.Permissions.Screen; screen != nil {
+		if screen.CaptureMode != "" && screen.CaptureMode != ScreenCaptureResidentWGC {
+			return fmt.Errorf("unsupported screen capture mode %q", screen.CaptureMode)
+		}
 		if screen.MaxCalls == 0 || screen.MaxCalls > 16 || screen.MaxPixels == 0 || screen.MaxPixels > 65_536 {
 			return errors.New("screen maxCalls and maxPixels must be from 1 through 16 and 1 through 65536 respectively")
 		}

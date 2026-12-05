@@ -48,7 +48,10 @@ missing read may fall between matching current observations. Ambiguous bands,
 conflicting geometry and duplicate target names reset confirmation. After
 `LOCK DESTINATION`, two current bracket-bearing OCR reads confirm the lock and
 can span one missing bracket read. The stream reports capture identities,
-geometry, and any bridged sample. Persistent uncertainty, unknown detail
+geometry, and any bridged sample. `focusObservationElapsedMs` times the
+focused-row child call from invocation to return, including its screen capture,
+classification, and process overhead. The preceding OCR call is timed
+separately by its own provider. Persistent uncertainty, unknown detail
 labels, and unexpected panel states produce an explicit terminal result within
 the existing budget.
 

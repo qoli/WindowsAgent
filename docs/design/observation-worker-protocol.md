@@ -57,6 +57,15 @@ The region path requires D3D11 compute shader model 5.0 and the Windows
 `d3dcompiler_47.dll`. Shader compilation or device support failure is terminal;
 there is no full-frame CPU fallback.
 
+An observation can declare `screen.captureMode: "resident-wgc"` to reuse the
+Capture Agent's existing WGC worker. The Script Runner and Observer still run
+under the job object. After the Observer authorizes a pending `screen.readRegion`,
+it signals the job broker over the inherited pipe. The broker derives the
+rectangle and pixel cap from the original call and gets a fresh frame from the
+resident worker. It sends the region back to that Observer for the usual
+foreground, geometry and accounting checks. The standalone launcher requires
+the default capture mode.
+
 The Observer does not load DLLs, bind native exports, decode saves, know game
 schemas or UI coordinates, poll, watch files, choose a file, or expose an HTTP
 API. It returns bounded directory metadata or pixels; package Starlark owns

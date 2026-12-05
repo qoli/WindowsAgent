@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 1,
+  "version": 3,
   "title": "Observe the focused row in Elite Dangerous Navigation",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",
@@ -10,7 +10,7 @@
   "permissions": {
     "memory": null,
     "file": null,
-    "screen": {"operations": ["readRegion"], "maxCalls": 1, "maxPixels": 63720}
+    "screen": {"operations": ["readRegion"], "maxCalls": 1, "maxPixels": 65238, "captureMode": "resident-wgc"}
   },
   "limits": {"wallTimeMs": 5000, "maxSteps": 2500000, "maxResultBytes": 4096, "maxLogBytes": 1024}
 }

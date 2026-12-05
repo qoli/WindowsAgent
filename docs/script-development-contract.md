@@ -135,6 +135,10 @@ Undeclared files, missing files, unknown manifest fields,
 duplicate strict-JSON keys, and package members larger than 4 MiB fail loading.
 `manifest.json` itself is not listed in `files`.
 
+Set `screen.captureMode` to `"resident-wgc"` when the package requires the
+Capture Agent's resident WGC worker. The permission uses the same region and
+fresh-frame contract. Leaving the field absent selects per-Observer WGC.
+
 The current allowed permission operations are:
 
 ```text

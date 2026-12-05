@@ -221,8 +221,9 @@ func TestEliteSelectAndLockDestinationMovesHighlightBeforeSelectingTarget(t *tes
 		buttons: []json.RawMessage{lockDestinationButton("FOCUSED"), lockDestinationButton("FOCUSED")},
 		details: []json.RawMessage{lockDestinationOCR("LOCK DESTINATION"), lockDestinationOCR("LOCK DESTINATION")},
 	}
+	reporter := &fixtureReporter{}
 	output, err := (Runner{Sleep: immediateSleep}).Run(
-		context.Background(), loadEliteSelectAndLockDestinationPackage(t), map[string]any{"targetName": "MOONGLOW CITY"}, caller, &fixtureReporter{},
+		context.Background(), loadEliteSelectAndLockDestinationPackage(t), map[string]any{"targetName": "MOONGLOW CITY"}, caller, reporter,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -233,6 +234,27 @@ func TestEliteSelectAndLockDestinationMovesHighlightBeforeSelectingTarget(t *tes
 	}
 	if !contains(string(output), `"result":"ACQUIRED"`) || !contains(string(output), `"navigationCount":1`) || !contains(string(output), `"rowSelectSent":true`) || !contains(string(output), `"lockSelectSent":true`) || !contains(string(output), `"restoredView":true`) {
 		t.Fatalf("output=%s", output)
+	}
+	timedFocusReads := 0
+	for _, payload := range reporter.payloads {
+		var event struct {
+			Phase       string
+			Observation struct {
+				FocusObservationElapsedMs *int
+			}
+		}
+		if err := json.Unmarshal(payload, &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Phase == "LOCATING_TARGET" && event.Observation.FocusObservationElapsedMs != nil {
+			if *event.Observation.FocusObservationElapsedMs < 0 {
+				t.Fatalf("negative focus observation time: %s", payload)
+			}
+			timedFocusReads++
+		}
+	}
+	if timedFocusReads != 4 {
+		t.Fatalf("timed focus reads=%d, want 4", timedFocusReads)
 	}
 }
 

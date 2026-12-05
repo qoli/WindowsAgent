@@ -49,7 +49,7 @@ func (b *ScreenBackend) Call(ctx context.Context, namespace, operation string, a
 	if namespace != observationapi.NamespaceScreen || operation != "readRegion" {
 		return BackendResult{}, fmt.Errorf("screen backend does not implement %s.%s", namespace, operation)
 	}
-	request, err := parseScreenRegion(arguments, b.maxPixels)
+	request, err := ParseScreenRegion(arguments, b.maxPixels)
 	if err != nil {
 		return BackendResult{}, observationapi.NewError(
 			"OBSERVER_PROTOCOL_INVALID", "validating-arguments", namespace, operation, err,
@@ -57,6 +57,10 @@ func (b *ScreenBackend) Call(ctx context.Context, namespace, operation string, a
 	}
 	result, err := b.capturer.CaptureRegion(ctx, request)
 	if err != nil {
+		var observerFailure *observationapi.Error
+		if errors.As(err, &observerFailure) {
+			return BackendResult{}, observerFailure
+		}
 		var captureFailure *capture.Error
 		if errors.As(err, &captureFailure) && captureFailure.Code == "screen_pixel_limit_exceeded" {
 			return BackendResult{}, observationapi.NewError(
@@ -120,7 +124,7 @@ func (b *ScreenBackend) Call(ctx context.Context, namespace, operation string, a
 	}, nil
 }
 
-func parseScreenRegion(arguments map[string]any, maxPixels uint64) (capture.RegionRequest, error) {
+func ParseScreenRegion(arguments map[string]any, maxPixels uint64) (capture.RegionRequest, error) {
 	required := []string{"x", "y", "w", "h", "sampling"}
 	if len(arguments) != len(required) {
 		return capture.RegionRequest{}, errors.New("readRegion requires exactly x, y, w, h, and sampling")

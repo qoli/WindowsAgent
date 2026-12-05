@@ -11,10 +11,10 @@ import (
 )
 
 const (
-	navigationFocusX      = 976
-	navigationFocusY      = 448
-	navigationFocusWidth  = 177
-	navigationFocusHeight = 360
+	navigationFocusX      = 956
+	navigationFocusY      = 416
+	navigationFocusWidth  = 166
+	navigationFocusHeight = 393
 	navigationFocusTime   = "2026-08-08T01:02:03Z"
 )
 
@@ -101,8 +101,9 @@ func TestEliteNavigationFocusedRowClassifiesProjectedBands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	upper := navigationHighlight{centerY: 155, rise: 15, height: 32, right: navigationFocusWidth, color: 0xe08708}
-	lower := navigationHighlight{centerY: 197, rise: 16, height: 32, right: navigationFocusWidth, color: 0xb87704}
+	upper := navigationHighlight{centerY: 187, rise: 15, height: 32, right: navigationFocusWidth, color: 0xe08708}
+	lower := navigationHighlight{centerY: 229, rise: 16, height: 32, right: navigationFocusWidth, color: 0xb87704}
+	first := navigationHighlight{centerY: 32, rise: 7, height: 32, right: navigationFocusWidth, color: 0xffad07}
 	for _, tc := range []struct {
 		name       string
 		highlights []navigationHighlight
@@ -111,10 +112,12 @@ func TestEliteNavigationFocusedRowClassifiesProjectedBands(t *testing.T) {
 		count      int
 	}{
 		{"unique skewed fill", []navigationHighlight{upper}, "FOCUSED", "UNIQUE_HIGHLIGHT_BAND", 1},
-		{"dim band across three strips", []navigationHighlight{{centerY: 155, rise: 15, height: 32, left: 44, right: 177, color: 0x774900}}, "FOCUSED", "UNIQUE_HIGHLIGHT_BAND", 1},
+		{"first row below a one-line System header", []navigationHighlight{first}, "FOCUSED", "UNIQUE_HIGHLIGHT_BAND", 1},
+		{"dim band across three strips", []navigationHighlight{{centerY: 187, rise: 15, height: 32, left: 44, right: navigationFocusWidth, color: 0x774900}}, "FOCUSED", "UNIQUE_HIGHLIGHT_BAND", 1},
 		{"two differently lit bands", []navigationHighlight{upper, lower}, "UNKNOWN", "FOCUSED_ROW_NOT_UNIQUE", 2},
-		{"bright patch in one strip", []navigationHighlight{{centerY: 155, rise: 15, height: 32, right: 45, color: 0xff9500}}, "UNKNOWN", "FOCUSED_ROW_NOT_VISIBLE", 0},
-		{"bright horizontal line", []navigationHighlight{{centerY: 155, rise: 15, height: 4, right: 177, color: 0xff9500}}, "UNKNOWN", "FOCUSED_ROW_NOT_VISIBLE", 0},
+		{"bright patch in one strip", []navigationHighlight{{centerY: 187, rise: 15, height: 32, right: 45, color: 0xff9500}}, "UNKNOWN", "FOCUSED_ROW_NOT_VISIBLE", 0},
+		{"bright horizontal line", []navigationHighlight{{centerY: 187, rise: 15, height: 4, right: navigationFocusWidth, color: 0xff9500}}, "UNKNOWN", "FOCUSED_ROW_NOT_VISIBLE", 0},
+		{"bright line near the top of the list", []navigationHighlight{{centerY: 18, rise: 7, height: 4, right: navigationFocusWidth, color: 0xffad07}}, "UNKNOWN", "FOCUSED_ROW_NOT_VISIBLE", 0},
 		{"text and edges only", nil, "UNKNOWN", "FOCUSED_ROW_NOT_VISIBLE", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -139,11 +142,13 @@ func TestEliteNavigationFocusedRowClassifiesProjectedBands(t *testing.T) {
 			}
 			if result.Row != nil {
 				points := result.Row.ReferencePoints
+				middleX := float64(navigationFocusX + navigationFocusWidth/2)
+				expectedY := float64(navigationFocusY + tc.highlights[0].centerY)
 				lineY := func(left, right int) float64 {
-					return points[left].Y + (points[right].Y-points[left].Y)*(1064-points[left].X)/(points[right].X-points[left].X)
+					return points[left].Y + (points[right].Y-points[left].Y)*(middleX-points[left].X)/(points[right].X-points[left].X)
 				}
 				top, bottom := lineY(0, 1), lineY(3, 2)
-				if math.Abs((top+bottom)/2-603) > 3 || bottom-top < 27 || bottom-top > 36 || points[0].Y-points[1].Y < 45 {
+				if math.Abs((top+bottom)/2-expectedY) > 3 || bottom-top < 27 || bottom-top > 36 || points[0].Y-points[1].Y < 25 {
 					t.Fatalf("unexpected projected band: %s", output)
 				}
 			}

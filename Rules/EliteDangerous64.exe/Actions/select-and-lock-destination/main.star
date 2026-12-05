@@ -242,7 +242,9 @@ def observe_target_stable(target_name, phase, panel_cycles, navigation_count, op
         else:
             latest_capture = captured
             if not verifying_lock and observation["state"] == "VISIBLE":
+                focus_started_ms = task.elapsed_milliseconds()
                 focus = action.call(id="elite-dangerous/navigation-focused-row", inputs={})
+                observation["focusObservationElapsedMs"] = task.elapsed_milliseconds() - focus_started_ms
                 focus_evidence = focus["evidence"]
                 if focus_evidence["frame"] != evidence["frame"]:
                     fail("Navigation OCR and focused row captures disagree on foreground or frame size")

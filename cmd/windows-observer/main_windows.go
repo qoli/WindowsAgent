@@ -13,6 +13,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/qoli/WindowsAgent/internal/capture"
 	"github.com/qoli/WindowsAgent/internal/observationapi"
 	"github.com/qoli/WindowsAgent/internal/observationprotocol"
 	"github.com/qoli/WindowsAgent/internal/observer"
@@ -92,11 +93,14 @@ func run() error {
 		if params.Process == nil {
 			return errors.New("screen permission requires an exact process identity")
 		}
-		capturer, captureErr := wgc.New(slog.New(slog.NewJSONHandler(io.Discard, nil)))
-		if captureErr != nil {
-			router.Close()
-			writeError(conn, first.ID, -32013, "initialize screen observer", captureErr)
-			return captureErr
+		var capturer capture.RegionCapturer = observer.ResidentRegionClient{Conn: conn}
+		if params.Permissions.Screen.CaptureMode != scriptpackage.ScreenCaptureResidentWGC {
+			capturer, err = wgc.New(slog.New(slog.NewJSONHandler(io.Discard, nil)))
+			if err != nil {
+				router.Close()
+				writeError(conn, first.ID, -32013, "initialize screen observer", err)
+				return err
+			}
 		}
 		router.Screen, err = observer.NewScreenBackend(capturer, *params.Process, params.Permissions.Screen.MaxPixels)
 		if err != nil {

@@ -5,6 +5,8 @@ package observationjob
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qoli/WindowsAgent/internal/capture"
 	"github.com/qoli/WindowsAgent/internal/observationapi"
 	"github.com/qoli/WindowsAgent/internal/observationlauncher"
 	"github.com/qoli/WindowsAgent/internal/observationprotocol"
@@ -24,6 +27,7 @@ import (
 )
 
 const maxScriptSnapshotMemberBytes = 4 << 20
+const DefaultDeadline = 75 * time.Second
 
 type Spec struct {
 	JobID                  string
@@ -37,6 +41,7 @@ type Spec struct {
 	SavedGames             string
 	SavedGamesError        error
 	Inputs                 map[string]any
+	ScreenCapturer         capture.RegionCapturer
 }
 
 type Provenance struct {
@@ -53,6 +58,21 @@ type Result struct {
 	Package    scriptpackage.Identity `json:"package"`
 	Output     json.RawMessage        `json:"output"`
 	Provenance []Provenance           `json:"provenance"`
+}
+
+func NewJobID() (string, error) {
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(id[:]), nil
+}
+
+func (r Result) Encode(jobID, capability, ruleID string) (json.RawMessage, error) {
+	return json.Marshal(map[string]any{
+		"ok": true, "jobId": jobID, "capability": capability, "ruleId": ruleID,
+		"package": r.Package, "output": r.Output, "provenance": r.Provenance,
+	})
 }
 
 type Error struct {
@@ -167,7 +187,7 @@ func Run(ctx context.Context, spec Spec) (_ Result, runErr error) {
 		return Result{}, &Error{Code: "SCRIPT_PROTOCOL_INVALID", Stage: "starting-script", Cause: err}
 	}
 	output, provenance, scriptFailure, err := brokerUntilResult(
-		runContext, spec.JobID, pkg, scriptConn, observerConn, blobs,
+		runContext, spec.JobID, pkg, scriptConn, observerConn, blobs, spec.ScreenCapturer,
 	)
 	if err != nil {
 		var transport *scriptRunnerTransportError
@@ -228,6 +248,10 @@ func validateBindings(pkg *scriptpackage.Package, spec Spec) error {
 	}
 	if spec.Process == nil {
 		return errors.New("owning Rule process identity is required")
+	}
+	screen := pkg.Manifest.Permissions.Screen
+	if (screen != nil && screen.CaptureMode == scriptpackage.ScreenCaptureResidentWGC) != (spec.ScreenCapturer != nil) {
+		return errors.New("resident WGC requires a matching Agent capture binding")
 	}
 	if memory := pkg.Manifest.Permissions.Memory; memory != nil {
 		if memory.Target != "rule/current-process" {
@@ -363,9 +387,11 @@ func brokerUntilResult(
 	pkg *scriptpackage.Package,
 	scriptConn, observerConn *observationprotocol.Conn,
 	blobs *blobCatalog,
+	screenCapturer capture.RegionCapturer,
 ) (json.RawMessage, []Provenance, *observationprotocol.ResponseError, error) {
 	var provenance []Provenance
 	lastCall := "none"
+	var residentCalls uint32
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, provenance, nil, err
@@ -460,6 +486,16 @@ func brokerUntilResult(
 		if err != nil {
 			return nil, provenance, nil, fmt.Errorf("read observer response for %s: %w", lastCall, err)
 		}
+		if response.Method == observer.ResidentRegionMethod {
+			if err := captureResidentRegion(ctx, observerConn, call, response, pkg.Manifest.Permissions.Screen, screenCapturer, residentCalls); err != nil {
+				return nil, provenance, nil, err
+			}
+			residentCalls++
+			response, err = observerConn.Read()
+			if err != nil {
+				return nil, provenance, nil, fmt.Errorf("read observer response for %s: %w", lastCall, err)
+			}
+		}
 		if response.ID != message.ID || response.Method != "" {
 			return nil, provenance, nil, errors.New("observer response does not match broker call")
 		}
@@ -498,6 +534,25 @@ func brokerUntilResult(
 			return nil, provenance, nil, err
 		}
 	}
+}
+
+func captureResidentRegion(ctx context.Context, conn *observationprotocol.Conn, call observationapi.Call,
+	message observationprotocol.Message, permission *scriptpackage.ScreenPermissions, capturer capture.RegionCapturer, callsUsed uint32,
+) error {
+	if capturer == nil || permission == nil || permission.CaptureMode != scriptpackage.ScreenCaptureResidentWGC ||
+		callsUsed >= permission.MaxCalls || call.Namespace != observationapi.NamespaceScreen || call.Operation != "readRegion" ||
+		message.ID != observer.ResidentRegionID || len(message.Params) != 0 {
+		return errors.New("resident capture does not match an authorized screen call")
+	}
+	var arguments map[string]any
+	if err := decodeStrict(call.Arguments, &arguments); err != nil {
+		return fmt.Errorf("decode resident capture arguments: %w", err)
+	}
+	request, err := observer.ParseScreenRegion(arguments, permission.MaxPixels)
+	if err != nil {
+		return fmt.Errorf("authorize resident capture arguments: %w", err)
+	}
+	return observer.WriteResidentRegion(ctx, conn, capturer, request)
 }
 
 type scriptRunnerTransportError struct {

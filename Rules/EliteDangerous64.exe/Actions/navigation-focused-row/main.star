@@ -1,18 +1,18 @@
-CAPTURE_X = 976
-CAPTURE_Y = 448
-CAPTURE_WIDTH = 177
-CAPTURE_HEIGHT = 360
+CAPTURE_X = 956
+CAPTURE_Y = 416
+CAPTURE_WIDTH = 166
+CAPTURE_HEIGHT = 393
 RECTIFIED_ROWS = 176
 STRIP_COUNT = 4
 SAMPLES_PER_STRIP = 16
-STRIP_START = 0.61
-STRIP_WIDTH = 0.20
+STRIP_START = 0.59
+STRIP_WIDTH = 0.18
 MIN_SUPPORTING_STRIPS = 3
 MIN_ROW_HEIGHT = 8
 MAX_ROW_HEIGHT = 25
 
-# The corners are the list body, excluding its header and the controls to its left.
-LIST_CORNERS = [(445.5, 478.5), (1276.5, 444.0), (1291.5, 777.0), (469.5, 856.5)]
+# The upper edge includes the first row when the System name fits on one line.
+LIST_CORNERS = [(443.0, 443.0), (1275.0, 410.0), (1291.5, 777.0), (469.5, 856.5)]
 
 def list_projection():
     # Homography from the unit square to the list in reference coordinates.

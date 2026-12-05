@@ -17,8 +17,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/qoli/WindowsAgent/internal/capture"
 	"github.com/qoli/WindowsAgent/internal/foreground"
+	"github.com/qoli/WindowsAgent/internal/observationjob"
+	"github.com/qoli/WindowsAgent/internal/observer"
 	"github.com/qoli/WindowsAgent/internal/rules"
+	"github.com/qoli/WindowsAgent/internal/scriptpackage"
 	"golang.org/x/sys/windows"
 )
 
@@ -27,12 +31,13 @@ const maxWGCObservationAttempts = 5
 const wgcObservationRetryDelay = 100 * time.Millisecond
 
 type LocalExecutor struct {
-	launcher string
-	rulesDir string
-	logger   *slog.Logger
+	launcher       string
+	rulesDir       string
+	logger         *slog.Logger
+	screenCapturer capture.RegionCapturer
 }
 
-func NewLocalExecutor(installRoot, rulesDir string, logger *slog.Logger) (*LocalExecutor, error) {
+func NewLocalExecutor(installRoot, rulesDir string, logger *slog.Logger, screenCapturer capture.RegionCapturer) (*LocalExecutor, error) {
 	if installRoot == "" || !filepath.IsAbs(installRoot) {
 		return nil, errors.New("script runtime install root must be absolute")
 	}
@@ -56,7 +61,7 @@ func NewLocalExecutor(installRoot, rulesDir string, logger *slog.Logger) (*Local
 			return nil, fmt.Errorf("%s must be a regular file", name)
 		}
 	}
-	return &LocalExecutor{launcher: launcher, rulesDir: rulesDir, logger: logger}, nil
+	return &LocalExecutor{launcher: launcher, rulesDir: rulesDir, logger: logger, screenCapturer: screenCapturer}, nil
 }
 
 func (e *LocalExecutor) Run(ctx context.Context, invocation Invocation) (json.RawMessage, error) {
@@ -92,12 +97,10 @@ func (e *LocalExecutor) Run(ctx context.Context, invocation Invocation) (json.Ra
 			script.RuleID,
 		)
 	}
-	requestRoot, err := os.MkdirTemp("", "windowsagent-script-request-")
+	manifest, err := scriptpackage.ReadManifest(script.Root)
 	if err != nil {
-		return nil, fmt.Errorf("create Script request directory: %w", err)
+		return nil, &Error{Code: "SCRIPT_PACKAGE_INVALID", Stage: "loading-package", Cause: err}
 	}
-	defer os.RemoveAll(requestRoot)
-	requestPath := filepath.Join(requestRoot, "request.json")
 	requestBytes, err := json.Marshal(Request{Inputs: invocation.Inputs})
 	if err != nil {
 		return nil, fmt.Errorf("encode Script request: %w", err)
@@ -105,6 +108,25 @@ func (e *LocalExecutor) Run(ctx context.Context, invocation Invocation) (json.Ra
 	if len(requestBytes) > MaxRequestBytes {
 		return nil, fmt.Errorf("Script request exceeds %d bytes", MaxRequestBytes)
 	}
+	if screen := manifest.Permissions.Screen; screen != nil && screen.CaptureMode == scriptpackage.ScreenCaptureResidentWGC {
+		if e.screenCapturer == nil {
+			return nil, &Error{Code: "JOB_INVALID", Stage: "validating-bindings", Cause: errors.New("resident WGC requires an Agent capture binding")}
+		}
+		var request Request
+		if err := decodeStrictJSON(requestBytes, &request); err != nil {
+			return nil, fmt.Errorf("decode Script request: %w", err)
+		}
+		return runWithSilentWGCObservationRetry(ctx, invocation.Capability, maxWGCObservationAttempts, wgcObservationRetryDelay, e.logger,
+			func() (json.RawMessage, error) {
+				return e.runResidentAttempt(ctx, script, request.Inputs, foregroundInfo)
+			})
+	}
+	requestRoot, err := os.MkdirTemp("", "windowsagent-script-request-")
+	if err != nil {
+		return nil, fmt.Errorf("create Script request directory: %w", err)
+	}
+	defer os.RemoveAll(requestRoot)
+	requestPath := filepath.Join(requestRoot, "request.json")
 	if err := os.WriteFile(requestPath, requestBytes, 0o600); err != nil {
 		return nil, fmt.Errorf("write Script request: %w", err)
 	}
@@ -119,6 +141,47 @@ func (e *LocalExecutor) Run(ctx context.Context, invocation Invocation) (json.Ra
 			return e.runAttempt(ctx, invocation, requestPath, foregroundInfo)
 		},
 	)
+}
+
+func (e *LocalExecutor) runResidentAttempt(
+	ctx context.Context, script rules.Script, inputs map[string]any, foregroundInfo foreground.Info,
+) (json.RawMessage, error) {
+	process, err := observer.ResolveProcessIdentity(foregroundInfo.ProcessID, foregroundInfo.ExecutablePath)
+	if err != nil {
+		return nil, err
+	}
+	jobID, err := observationjob.NewJobID()
+	if err != nil {
+		return nil, err
+	}
+	savedGames, savedGamesErr := windows.KnownFolderPath(windows.FOLDERID_SavedGames, windows.KF_FLAG_DEFAULT)
+	installRoot := filepath.Dir(e.launcher)
+	result, err := observationjob.Run(ctx, observationjob.Spec{
+		JobID:                  jobID,
+		Deadline:               time.Now().Add(observationjob.DefaultDeadline),
+		CapabilityID:           script.ID,
+		PackageRoot:            script.Root,
+		ScriptRunnerExecutable: filepath.Join(installRoot, "windows-observation-script-runner.exe"),
+		ObserverExecutable:     filepath.Join(installRoot, "windows-observer.exe"),
+		Process:                &process,
+		LocalAppData:           os.Getenv("LOCALAPPDATA"),
+		SavedGames:             savedGames,
+		SavedGamesError:        savedGamesErr,
+		Inputs:                 inputs,
+		ScreenCapturer:         e.screenCapturer,
+	})
+	if err != nil {
+		var jobErr *observationjob.Error
+		if errors.As(err, &jobErr) {
+			return nil, &Error{Code: jobErr.Code, Stage: jobErr.Stage, Cause: jobErr.Cause}
+		}
+		return nil, err
+	}
+	encoded, err := result.Encode(jobID, script.ID, script.RuleID)
+	if len(encoded) > maxLauncherOutputBytes {
+		return nil, errors.New("Script result exceeds its bound")
+	}
+	return encoded, err
 }
 
 func (e *LocalExecutor) runAttempt(

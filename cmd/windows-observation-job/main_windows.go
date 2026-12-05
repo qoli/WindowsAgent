@@ -4,8 +4,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -22,8 +20,6 @@ import (
 	"github.com/qoli/WindowsAgent/internal/scriptlaunch"
 	"golang.org/x/sys/windows"
 )
-
-const launcherDeadline = 75 * time.Second
 
 func main() {
 	if err := run(); err != nil {
@@ -116,11 +112,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	jobID, err := newJobID()
+	jobID, err := observationjob.NewJobID()
 	if err != nil {
 		return err
 	}
-	deadline := time.Now().Add(launcherDeadline)
+	deadline := time.Now().Add(observationjob.DefaultDeadline)
 	savedGames, savedGamesErr := windows.KnownFolderPath(windows.FOLDERID_SavedGames, windows.KF_FLAG_DEFAULT)
 	result, err := observationjob.Run(context.Background(), observationjob.Spec{
 		JobID:                  jobID,
@@ -138,26 +134,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	encoded, err := json.Marshal(map[string]any{
-		"ok":         true,
-		"jobId":      jobID,
-		"capability": capability,
-		"ruleId":     script.RuleID,
-		"package":    result.Package,
-		"output":     result.Output,
-		"provenance": result.Provenance,
-	})
+	encoded, err := result.Encode(jobID, capability, script.RuleID)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stdout, string(encoded))
 	return nil
-}
-
-func newJobID() (string, error) {
-	var bytes [16]byte
-	if _, err := rand.Read(bytes[:]); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(bytes[:]), nil
 }
