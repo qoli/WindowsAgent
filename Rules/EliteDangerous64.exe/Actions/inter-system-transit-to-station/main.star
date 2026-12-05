@@ -93,10 +93,10 @@ def leave_with_plotted_route(destination_system, route, docked_gui_focus):
     if latest.get("StarSystem") != origin["name"] or latest.get("SystemAddress") != origin["systemAddress"]:
         fail("single-hop route origin does not match the latest Journal position before Auto Launch")
     emit_update("CONFIRMING_DOCKED_ORIGIN", 0, target_name=origin["name"], child_action="elite-dangerous/filesystem/journal-navigation-tail", reason="MATCHING_" + latest["event"] + ":" + latest["timestamp"])
-    action.on_failure(id="elite-dangerous/set-throttle", inputs={"percent": 0}, critical=True, timeout_milliseconds=2000)
     stream.activity(message="Leaving origin station with a verified route", level="info")
     emit_update("DEPARTURE", 0, child_action="elite-dangerous/leave-station", reason="DOCKED_ROUTE_VERIFIED:" + plan["routeId"])
     action.call(id="elite-dangerous/leave-station", inputs={"stationConfirmed": True})
+    action.on_failure(id="elite-dangerous/set-throttle", inputs={"percent": 0}, critical=True, timeout_milliseconds=2000)
     emit_update("DEPARTURE_COMPLETED", 0, child_action="elite-dangerous/leave-station", commanded_throttle=0, reason="NORMAL_SPACE_STOP_CONFIRMED")
     current = read_one_hop(destination_system)
     if not same_hop_route(plan, current):

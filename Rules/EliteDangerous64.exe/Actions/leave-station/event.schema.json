@@ -10,7 +10,7 @@
       "additionalProperties": false,
       "required": ["phase", "sample", "observationScope", "flightStatus", "flightPromptText", "massLock", "observedSpeedState", "observedSpeedDisplayValue", "observedSpeedRawCandidate", "observedSpeedReason", "observedSpeedRawText", "observedSpeedRawConfidence", "observedSpeedConstrainedText", "observedSpeedConstrainedConfidence", "observedSpeedRawConstraintMargin", "autoLaunchSeen", "samplesSinceAutoLaunchSeen", "movementSeen", "maximumObservedSpeed", "lowSpeedConfirmations", "handoverEvidence", "handoverCandidate", "gateDecision", "samplesSinceThrottleZero", "zeroSpeedConfirmations", "stopGateDecision", "commandedThrottle", "instruction", "throttleCommand", "observationErrorCount", "observationError"],
       "properties": {
-        "phase": {"enum": ["AWAITING_AUTO_LAUNCH", "AUTO_LAUNCH_ACTIVE", "HANDOVER_CANDIDATE", "DEPARTING", "VERIFYING_STOP", "OBSERVATION_ERROR", "COMPLETED"]},
+        "phase": {"enum": ["AWAITING_AUTO_LAUNCH", "AUTO_LAUNCH_ACTIVE", "HANDOVER_CANDIDATE", "RETURNING_TO_MAIN_MENU", "MAIN_MENU_CONFIRMED", "DEPARTING", "VERIFYING_STOP", "OBSERVATION_ERROR", "COMPLETED"]},
         "sample": {"type": "integer", "minimum": 0, "maximum": 2000},
         "observationScope": {"enum": ["NONE", "FULL", "SPEED_ONLY"]},
         "flightStatus": {"enum": ["SUPERCRUISE_ASSIST_ACTIVE", "SUPERCRUISE_ASSIST_LINE_OF_SIGHT_REQUIRED", "SUPERCRUISE", "AUTO_LAUNCH", "WAITING_IN_QUEUE", "SLOW_DOWN_FOR_AUTO_DOCK", "FSD_CHARGING", "FSD_ALIGNMENT_REQUIRED", "SAFE_DISENGAGE_READY", "AUTO_DOCK", "UNKNOWN"]},
@@ -34,8 +34,9 @@
         "handoverEvidence": {"enum": ["NONE", "CLASSIFIED_LOW_SPEED", "AUTO_LAUNCH_MASS_LOCK_RELEASE"]},
         "handoverCandidate": {"type": "boolean"},
         "gateDecision": {
-          "enum": ["WAITING_FOR_AUTO_LAUNCH", "AUTO_LAUNCH_VISIBLE", "WAITING_FOR_MOVEMENT", "WAITING_FOR_QUEUE_DEPARTURE", "WAITING_FOR_AUTO_LAUNCH_ABSENCE", "WAITING_FOR_MASS_LOCK", "WAITING_FOR_LOW_SPEED_CONFIRMATION", "WAITING_FOR_CONSISTENT_FLIGHT_PROMPT", "HANDOVER_CONFIRMED", "WAITING_FOR_MASS_LOCK_RELEASE", "MASS_LOCK_RELEASE_CONFIRMED", "THROTTLE_REAPPLIED_AFTER_CONFIRMED_LOW_SPEED"]
+          "enum": ["WAITING_FOR_AUTO_LAUNCH", "AUTO_LAUNCH_VISIBLE", "WAITING_FOR_MOVEMENT", "WAITING_FOR_QUEUE_DEPARTURE", "STATION_QUEUE_EXIT_BUDGET_REACHED", "WAITING_FOR_AUTO_LAUNCH_ABSENCE", "WAITING_FOR_MASS_LOCK", "WAITING_FOR_LOW_SPEED_CONFIRMATION", "WAITING_FOR_CONSISTENT_FLIGHT_PROMPT", "HANDOVER_CONFIRMED", "WAITING_FOR_MASS_LOCK_RELEASE", "MASS_LOCK_RELEASE_CONFIRMED", "THROTTLE_REAPPLIED_AFTER_CONFIRMED_LOW_SPEED"]
         },
+        "autoLaunchElapsedMs": {"type": ["integer", "null"], "minimum": 0},
         "samplesSinceThrottleZero": {"type": ["integer", "null"], "minimum": 0, "maximum": 60},
         "zeroSpeedConfirmations": {"type": "integer", "minimum": 0, "maximum": 3},
         "stopGateDecision": {"enum": ["NOT_STARTED", "WAITING_FOR_ZERO_SPEED", "ZERO_SPEED_CONFIRMED"]},

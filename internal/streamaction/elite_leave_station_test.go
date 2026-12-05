@@ -33,6 +33,8 @@ type leaveStationCaller struct {
 	shipStatusCalls              int
 	shipSpeedCalls               int
 	prepareAutoLaunchCalls       int
+	queueExitCycle               int
+	queueExitError               error
 	autoLaunchCycles             map[int]bool
 	queueCycles                  map[int]bool
 	dockingPromptCycles          map[int]bool
@@ -77,6 +79,15 @@ func (c *leaveStationCaller) Call(_ context.Context, id string, inputs map[strin
 		})
 	case "elite-dangerous/flight-prompt-text":
 		return nil, errors.New("workflow bypassed public flight-status Action")
+	case "elite-dangerous/return-to-main-menu":
+		if c.queueExitCycle != 0 {
+			return nil, errors.New("station departure attempted safe exit twice")
+		}
+		c.queueExitCycle = c.cycle
+		if c.queueExitError != nil {
+			return nil, c.queueExitError
+		}
+		return json.RawMessage(`{"completed":true,"finalState":"MAIN_MENU","mainMenuConfirmations":2}`), nil
 	case "elite-dangerous/flight-status":
 		c.flightPromptCalls++
 		c.cycle++
@@ -453,6 +464,54 @@ func TestEliteLeaveStationQueueRequiresCurrentDepartureEvidence(t *testing.T) {
 				if !seenQueueWait {
 					t.Fatal("queue hold decision was not reported")
 				}
+			}
+		})
+	}
+}
+
+func TestEliteLeaveStationReturnsToMainMenuBeforeStationQueueExpires(t *testing.T) {
+	pkg := loadEliteLeaveStationPackage(t)
+	for _, tc := range []struct {
+		name         string
+		statusQueued bool
+		menuError    error
+		wantError    string
+	}{
+		{name: "queued prompt still visible", statusQueued: true, wantError: "AUTO_LAUNCH_QUEUE_SAFE_EXIT"},
+		{name: "last prompt missed", wantError: "AUTO_LAUNCH_QUEUE_SAFE_EXIT"},
+		{name: "exit cooldown could not be resolved", menuError: errors.New("menu remained in cooldown"), wantError: "menu remained in cooldown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			caller := &leaveStationCaller{
+				massOffAt:        2000,
+				autoLaunchCycles: map[int]bool{2: true, 3: true},
+				queueCycles:      map[int]bool{4: true, 5: true, 6: tc.statusQueued},
+				speedByCycle:     map[int]int{3: 24, 4: 5, 5: 0, 6: 0},
+				queueExitError:   tc.menuError,
+			}
+			start := time.Unix(0, 0)
+			runner := Runner{Sleep: immediateSleep, Now: func() time.Time {
+				switch caller.cycle {
+				case 5:
+					return start.Add(4*time.Minute - time.Millisecond)
+				case 6:
+					return start.Add(4 * time.Minute)
+				default:
+					return start
+				}
+			}}
+			reporter := &leaveStationReporter{}
+			_, err := runner.Run(context.Background(), pkg, map[string]any{"stationConfirmed": true}, caller, reporter)
+			if err == nil || !strings.Contains(err.Error(), tc.wantError) || caller.queueExitCycle != 6 || len(caller.throttles) != 0 {
+				t.Fatalf("error=%v exit cycle=%d throttles=%v", err, caller.queueExitCycle, caller.throttles)
+			}
+			last := reporter.payloads[len(reporter.payloads)-1]
+			wantPhase := "MAIN_MENU_CONFIRMED"
+			if tc.menuError != nil {
+				wantPhase = "RETURNING_TO_MAIN_MENU"
+			}
+			if last["phase"] != wantPhase || last["autoLaunchElapsedMs"] != float64(240000) || last["commandedThrottle"] != nil {
+				t.Fatalf("last event=%#v", last)
 			}
 		})
 	}

@@ -60,7 +60,9 @@ does not re-read NavRoute: Elite Dangerous normally writes `NavRouteClear` on
 successful route completion, so that file is no longer a valid terminal Gate.
 Unavailable Status,
 insufficient fuel, a missing post-hop timestamp transition, target mismatch,
-child failure, or cancellation. All failure paths retain registered 0% throttle compensation.
+child failure, or cancellation. The active flight stage retains registered 0%
+throttle compensation. `leave-station` owns departure compensation and can
+terminate the route at a verified main menu after a stationary queue timeout.
 No network route, prior route, alternate binding, or hidden perception fallback
 is used. Journal access is restricted to the allowlisted bounded navigation
 tail Action.

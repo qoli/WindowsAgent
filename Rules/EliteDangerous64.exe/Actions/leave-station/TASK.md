@@ -27,7 +27,22 @@ low-speed handover can proceed. The game can remove its prompt when the
 station's exit timer expires. Prior movement and a blank prompt while the
 ship remains queued cannot authorize throttle. `WAITING_FOR_QUEUE_DEPARTURE`
 records this decision. A positively observed Mass Lock release can still
-complete the game-controlled departure. After Auto Launch is confirmed, a
+complete the game-controlled departure.
+
+After four minutes from Auto Launch selection, a confirmed stationary queue
+with current `STOPPED` speed and Mass Lock `ON` invokes `return-to-main-menu`
+once. The budget leaves time for the game's Exit cooldown before the observed
+five-minute departure limit. The queue must have shown `WAITING_IN_QUEUE`
+with stopped speed since the last observed movement. A missing prompt can
+bridge that observation when speed still confirms stopped, as can happen when
+the game deactivates Auto Launch. A current `AUTO_LAUNCH` prompt or renewed
+movement gives the game time to continue. The event records elapsed time from
+selection. The exit child must confirm two main-menu captures. The parent
+then reports `AUTO_LAUNCH_QUEUE_SAFE_EXIT` for the interrupted departure and
+issues no throttle or further menu commands. A menu failure is reported by the
+exit child.
+
+After Auto Launch is confirmed, a
 single conflicting docking prompt leaves control with the game and clears the
 pending handover evidence. The event preserves the prompt text and capture
 timestamp. Two distinct consecutive docking-prompt observations end the

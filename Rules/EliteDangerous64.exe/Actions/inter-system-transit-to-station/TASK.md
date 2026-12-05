@@ -85,8 +85,10 @@ Missing or partial Galaxy Map results, a route mismatch, missing Station rows,
 missing bindings, ambiguous OCR, unconfirmed charging,
 cockpit transition failure, missing Supercruise HUD, a destination-name
 mismatch, child failure, or cancellation fails explicitly. Compensation
-commands 0% from the start of a confirmed-space invocation or once a docked
-invocation may have started to leave. The workflow reads `NavRoute.json`
+commands 0% from the start of a confirmed-space invocation or after a docked
+invocation completes `leave-station`. The departure child owns compensation
+for its flight controls and terminates the journey after a confirmed queue exit
+to the main menu. The workflow reads `NavRoute.json`
 through the filesystem Action and validates it with `nav-route-plan`. It
 never uses network data, prior frames, or a different perception pipeline.
 It never retries FSD or substitutes the dedicated Supercruise binding.

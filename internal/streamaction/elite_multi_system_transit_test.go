@@ -27,6 +27,7 @@ type multiSystemTransitCaller struct {
 	routeContextRefreshed   bool
 	plotRouteCalls          int
 	executedJumps           int
+	departureError          error
 }
 
 func (c *multiSystemTransitCaller) Call(_ context.Context, id string, inputs map[string]any) (json.RawMessage, error) {
@@ -114,6 +115,9 @@ func (c *multiSystemTransitCaller) Call(_ context.Context, id string, inputs map
 		c.throttles = append(c.throttles, percent)
 		return json.RawMessage(`{"control":"SetSpeedZero"}`), nil
 	case "elite-dangerous/leave-station":
+		if c.departureError != nil {
+			return nil, c.departureError
+		}
 		return json.RawMessage(`{"completed":true}`), nil
 	default:
 		return nil, errors.New("unexpected multi-System child Action: " + id)
@@ -277,6 +281,22 @@ func TestEliteMultiSystemTransitFailsIfRouteIdentityChangesAndStops(t *testing.T
 	}
 	if !equalInt64s(caller.throttles, []int64{0}) || len(caller.jumpTargets) != 1 {
 		t.Fatalf("throttles=%v jumpTargets=%v", caller.throttles, caller.jumpTargets)
+	}
+}
+
+func TestEliteMultiSystemTransitStopsAfterDepartureQueueExit(t *testing.T) {
+	pkg, err := Load(multiSystemPackageRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const reason = "AUTO_LAUNCH_QUEUE_SAFE_EXIT: main menu confirmed; station departure interrupted"
+	caller := &multiSystemTransitCaller{departureError: errors.New(reason)}
+	inputs := multiSystemInputs()
+	inputs["startMode"] = "DOCKED"
+	inputs["normalSpaceConfirmed"] = false
+	_, err = (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, inputs, caller, &fixtureReporter{})
+	if err == nil || !contains(err.Error(), reason) || len(caller.jumpTargets) != 0 || len(caller.throttles) != 0 {
+		t.Fatalf("error=%v jumps=%v throttles=%v", err, caller.jumpTargets, caller.throttles)
 	}
 }
 

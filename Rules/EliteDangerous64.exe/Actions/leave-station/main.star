@@ -7,6 +7,9 @@ UNKNOWN_MASS_LOCK_LIMIT = 20
 AUTO_LAUNCH_ABSENCE_STABLE = 5
 AUTO_LAUNCH_LOW_SPEED_CONFIRMATIONS = 2
 AUTO_LAUNCH_LOW_SPEED_WINDOW = 8
+# The observed departure window is five minutes. Reserve a minute for the
+# verified menu exit, including the game's cooldown.
+AUTO_LAUNCH_QUEUE_EXIT_MS = 4 * 60 * 1000
 MASS_LOCK_OFF_STABLE = 2
 STOP_VERIFICATION_LIMIT = 60
 ZERO_SPEED_CONFIRMATIONS = 3
@@ -137,7 +140,7 @@ def gate_state(auto_launch_seen=False, samples_since_auto_launch_seen=None, move
         "stopGateDecision": stop_decision,
     }
 
-def emit_update(phase, sample, observation, gate, commanded_throttle=None, instruction=None, throttle_command=None, observation_error_count=0, observation_error=None):
+def emit_update(phase, sample, observation, gate, commanded_throttle=None, instruction=None, throttle_command=None, observation_error_count=0, observation_error=None, auto_launch_elapsed_ms=None):
     stream.emit(
         type="action.leave-station.update",
         payload={
@@ -173,14 +176,24 @@ def emit_update(phase, sample, observation, gate, commanded_throttle=None, instr
             "throttleCommand": throttle_command,
             "observationErrorCount": observation_error_count,
             "observationError": observation_error,
+            "autoLaunchElapsedMs": auto_launch_elapsed_ms,
         },
     )
 
-def complete_stopped_departure(sample, observation, gate, wgc_error_count, samples_since_auto_launch_seen, movement_seen, maximum_observed_speed, low_speed_samples, handover_evidence, clear_failure_compensation=False):
+def exit_station_queue(sample, observation, gate, elapsed_ms):
+    emit_update("RETURNING_TO_MAIN_MENU", sample, observation, gate, instruction="Station departure queue remained stopped; returning to the main menu.", auto_launch_elapsed_ms=elapsed_ms)
+    result = action.call(id="elite-dangerous/return-to-main-menu", inputs={})
+    if not result["completed"] or result["finalState"] != "MAIN_MENU" or result["mainMenuConfirmations"] != 2:
+        fail("Station queue exit did not confirm the main menu")
+    emit_update("MAIN_MENU_CONFIRMED", sample, unknown_observation("NONE"), gate, instruction="Main menu confirmed after interrupted departure.", auto_launch_elapsed_ms=elapsed_ms)
+    fail("AUTO_LAUNCH_QUEUE_SAFE_EXIT: main menu confirmed; station departure interrupted")
+
+def complete_stopped_departure(sample, observation, gate, wgc_error_count, samples_since_auto_launch_seen, movement_seen, maximum_observed_speed, low_speed_samples, handover_evidence, stop_compensation_registered=False):
+    if not stop_compensation_registered:
+        action.on_failure(id="elite-dangerous/set-throttle", inputs={"percent": 0}, critical=True, timeout_milliseconds=2000)
     throttle_0 = action.call(id="elite-dangerous/set-throttle", inputs={"percent": 0})
     stream.activity(message="Throttle set to 0%", level="info")
-    if clear_failure_compensation:
-        action.clear_on_failure()
+    action.clear_on_failure()
     gate = gate_state(
         auto_launch_seen=True,
         samples_since_auto_launch_seen=samples_since_auto_launch_seen,
@@ -279,6 +292,7 @@ def main(ctx):
         instruction="Running the deterministic dock-menu service and Auto Launch sequence.",
     )
     action.call(id="elite-dangerous/prepare-auto-launch", inputs={"activateAutoLaunch": True})
+    auto_launch_started_ms = task.elapsed_milliseconds()
     stream.activity(message="Auto Launch selection submitted; waiting for visual confirmation", level="info")
 
     auto_launch_seen = False
@@ -320,6 +334,7 @@ def main(ctx):
     samples_since_auto_launch_seen = 0
     movement_seen = observation["observedSpeedState"] == "MOVING"
     queue_movement_required = observation["flightStatus"] == "WAITING_IN_QUEUE"
+    stationary_queue_seen = queue_movement_required and observation["observedSpeedState"] == "STOPPED"
     maximum_observed_speed = observation["observedSpeedDisplayValue"] if observation["observedSpeedState"] == "MOVING" else None
     low_speed_samples = []
     handover_evidence = "NONE"
@@ -379,6 +394,7 @@ def main(ctx):
             if conflicting_prompt_at != None and captured_at != conflicting_prompt_at:
                 fail("Two current frames showed a conflicting docking prompt during Auto Launch: " + flight_status)
             conflicting_prompt_at = captured_at
+            stationary_queue_seen = False
             samples_since_auto_launch_seen = 0
             low_speed_samples = []
             task.sleep(milliseconds=POLL_MS)
@@ -387,8 +403,12 @@ def main(ctx):
 
         if flight_status == "WAITING_IN_QUEUE":
             queue_movement_required = True
-        elif flight_status == "AUTO_LAUNCH" and observation["observedSpeedState"] == "MOVING":
-            queue_movement_required = False
+            if observation["observedSpeedState"] == "STOPPED":
+                stationary_queue_seen = True
+        if observation["observedSpeedState"] == "MOVING" or flight_status == "AUTO_LAUNCH":
+            stationary_queue_seen = False
+            if flight_status == "AUTO_LAUNCH" and observation["observedSpeedState"] == "MOVING":
+                queue_movement_required = False
 
         if flight_status == "AUTO_LAUNCH" or flight_status == "WAITING_IN_QUEUE":
             samples_since_auto_launch_seen = 0
@@ -416,6 +436,12 @@ def main(ctx):
             if sample - low_speed_sample < AUTO_LAUNCH_LOW_SPEED_WINDOW:
                 recent_low_speed_samples.append(low_speed_sample)
         low_speed_samples = recent_low_speed_samples
+
+        if stationary_queue_seen and mass_lock == "ON" and observation["observedSpeedState"] == "STOPPED":
+            elapsed_ms = task.elapsed_milliseconds() - auto_launch_started_ms
+            if elapsed_ms >= AUTO_LAUNCH_QUEUE_EXIT_MS:
+                gate = gate_state(auto_launch_seen=True, samples_since_auto_launch_seen=samples_since_auto_launch_seen, movement_seen=movement_seen, maximum_observed_speed=maximum_observed_speed, decision="STATION_QUEUE_EXIT_BUDGET_REACHED")
+                exit_station_queue(sample, observation, gate, elapsed_ms)
 
         decision = "WAITING_FOR_MOVEMENT"
         if flight_status == "AUTO_LAUNCH" or flight_status == "WAITING_IN_QUEUE":
@@ -523,6 +549,6 @@ def main(ctx):
         emit_update("DEPARTING", sample, observation, gate, commanded_throttle=100, throttle_command=throttle_command)
         if mass_lock_off_count >= MASS_LOCK_OFF_STABLE:
             stream.activity(message="Mass Lock released", level="info")
-            return complete_stopped_departure(sample, observation, gate, wgc_error_count, samples_since_auto_launch_seen, movement_seen, maximum_observed_speed, low_speed_samples, handover_evidence, clear_failure_compensation=True)
+            return complete_stopped_departure(sample, observation, gate, wgc_error_count, samples_since_auto_launch_seen, movement_seen, maximum_observed_speed, low_speed_samples, handover_evidence, stop_compensation_registered=True)
         task.sleep(milliseconds=POLL_MS)
     fail("Mass Lock did not become OFF before the departure sample limit")

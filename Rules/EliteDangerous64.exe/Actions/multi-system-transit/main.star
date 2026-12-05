@@ -143,7 +143,9 @@ def main(ctx):
     if start_mode == "DOCKED":
         stream.activity(message="Leaving origin station for multi-System route", level="info")
         emit_update("DEPARTURE", 0, jump_count, from_system=origin_system, route_id=route_id, child_action="elite-dangerous/leave-station", commanded_throttle=0)
+        action.clear_on_failure()
         action.call(id="elite-dangerous/leave-station", inputs={"stationConfirmed": True})
+        action.on_failure(id="elite-dangerous/set-throttle", inputs={"percent": 0}, critical=True, timeout_milliseconds=2000)
         emit_update("DEPARTURE_COMPLETED", 0, jump_count, from_system=origin_system, route_id=route_id, child_action="elite-dangerous/leave-station", commanded_throttle=0, reason="NORMAL_SPACE_STOP_CONFIRMED")
         current_mode = "NORMAL_SPACE"
     else:

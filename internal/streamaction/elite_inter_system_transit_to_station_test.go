@@ -38,6 +38,7 @@ type interSystemTransitCaller struct {
 	departed             bool
 	failPlot             bool
 	failClose            bool
+	departureError       error
 	wrongOrigin          bool
 	changedHop           bool
 	dockingInputs        map[string]any
@@ -117,6 +118,9 @@ func (c *interSystemTransitCaller) Call(_ context.Context, id string, inputs map
 	case "elite-dangerous/leave-station":
 		if inputs["stationConfirmed"] != true {
 			return nil, errors.New("departure was not authorized")
+		}
+		if c.departureError != nil {
+			return nil, c.departureError
 		}
 		c.departed = true
 		return json.RawMessage(`{"completed":true}`), nil
@@ -323,6 +327,15 @@ func TestEliteInterSystemTransitDoesNotLaunchWithAnUnverifiedDockedRoute(t *test
 				t.Fatalf("error=%v calls=%v throttles=%v", err, tc.caller.calls, tc.caller.throttles)
 			}
 		})
+	}
+}
+
+func TestEliteInterSystemTransitStopsAfterDepartureQueueExit(t *testing.T) {
+	const reason = "AUTO_LAUNCH_QUEUE_SAFE_EXIT: main menu confirmed; station departure interrupted"
+	caller := &interSystemTransitCaller{docked: true, departureError: errors.New(reason)}
+	_, err := runEliteDockedTransit(t, caller, &fixtureReporter{})
+	if err == nil || !contains(err.Error(), reason) || len(caller.jumpStartModes) != 0 || len(caller.throttles) != 0 {
+		t.Fatalf("error=%v calls=%v throttles=%v", err, caller.calls, caller.throttles)
 	}
 }
 

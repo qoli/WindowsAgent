@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 13,
+  "version": 14,
   "title": "Elite Dangerous inter-system transit to station",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",
