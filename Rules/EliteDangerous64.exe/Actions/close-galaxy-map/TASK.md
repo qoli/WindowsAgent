@@ -10,6 +10,8 @@ names to identify the selected system.
 If Status reports the left panel (`GuiFocus=2`), the Action confirms the
 visible Navigation tab and calls `close-left-panel`. The final postcondition
 requires two distinct cockpit HUD captures, each preceded by
-`GuiFocus=0` and an absent left panel. The already restored cockpit needs the
+current `GuiFocus=0`. The Navigation classifier is read only with
+`GuiFocus=2`: a bright planet can produce orange patches in its tab samples
+while the cockpit is already forward. The already restored cockpit needs the
 same evidence and no input. Unavailable or stale focus supplies no control
 authority. Completion reports the initial and restored Status timestamps.

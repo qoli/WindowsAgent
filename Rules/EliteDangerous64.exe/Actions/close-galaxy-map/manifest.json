@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 4,
+  "version": 5,
   "title": "Close Elite Dangerous Galaxy Map",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",

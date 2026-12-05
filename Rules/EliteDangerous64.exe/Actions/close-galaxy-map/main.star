@@ -16,20 +16,19 @@ def observe_view(accept_open_map, accept_navigation=False):
         timestamp = snapshot["source"]["sourceTimestamp"]
         if focus == GALAXY_MAP_FOCUS and accept_open_map:
             return {"state": "MAP", "observationCount": count, "guiFocus": focus, "statusTimestamp": timestamp}
-        if focus in [FORWARD_FOCUS, LEFT_PANEL_FOCUS]:
+        if focus == LEFT_PANEL_FOCUS and accept_navigation:
             panel = action.call(id="elite-dangerous/left-panel-tab-state", inputs={})
-            tab = panel["activeTab"]["state"]
-            if focus == LEFT_PANEL_FOCUS and tab == "NAVIGATION" and accept_navigation:
+            if panel["activeTab"]["state"] == "NAVIGATION":
                 return {"state": "NAVIGATION", "observationCount": count, "guiFocus": focus, "statusTimestamp": timestamp}
-            if focus == FORWARD_FOCUS and tab == "ABSENT":
-                cockpit = action.call(id="elite-dangerous/cockpit-hud-presence", inputs={})
-                if cockpit["cockpitHud"]["state"] == "PRESENT":
-                    captured_at = cockpit["profile"]["capturedAt"]
-                    if previous_cockpit_at != None and captured_at != previous_cockpit_at:
-                        return {"state": "COCKPIT", "observationCount": count, "guiFocus": focus, "statusTimestamp": timestamp}
-                    previous_cockpit_at = captured_at
-                    task.sleep(milliseconds=OBSERVATION_MS)
-                    continue
+        if focus == FORWARD_FOCUS:
+            cockpit = action.call(id="elite-dangerous/cockpit-hud-presence", inputs={})
+            if cockpit["cockpitHud"]["state"] == "PRESENT":
+                captured_at = cockpit["profile"]["capturedAt"]
+                if previous_cockpit_at != None and captured_at != previous_cockpit_at:
+                    return {"state": "COCKPIT", "observationCount": count, "guiFocus": focus, "statusTimestamp": timestamp}
+                previous_cockpit_at = captured_at
+                task.sleep(milliseconds=OBSERVATION_MS)
+                continue
         previous_cockpit_at = None
         task.sleep(milliseconds=OBSERVATION_MS)
     fail("Galaxy Map exit did not confirm current interface focus and two fresh cockpit frames")

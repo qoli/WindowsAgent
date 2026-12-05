@@ -422,6 +422,7 @@ type closeGalaxyMapCaller struct {
 	panelTab        string
 	closePanelCalls int
 	hudReadsOnPanel int
+	panelReads      int
 }
 
 func (c *closeGalaxyMapCaller) Call(_ context.Context, id string, inputs map[string]any) (json.RawMessage, error) {
@@ -455,6 +456,7 @@ func (c *closeGalaxyMapCaller) Call(_ context.Context, id string, inputs map[str
 		}
 		return json.RawMessage(`{"cockpitHud":{"state":"PRESENT"},"profile":{"capturedAt":"` + capturedAt + `"}}`), nil
 	case "elite-dangerous/left-panel-tab-state":
+		c.panelReads++
 		if c.panelTab == "" {
 			return json.RawMessage(`{"activeTab":{"state":"ABSENT"}}`), nil
 		}
@@ -490,6 +492,11 @@ func TestEliteCloseGalaxyMapUsesOwnedExitAndDistinctCockpitFrames(t *testing.T) 
 	output, err = (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, map[string]any{}, caller, &fixtureReporter{})
 	if err != nil || len(caller.clicks) != 1 || caller.closePanelCalls != 1 || caller.hudReadsOnPanel != 0 || !contains(string(output), `"navigationReturned":true`) {
 		t.Fatalf("output=%s error=%v clicks=%v panel calls=%d", output, err, caller.clicks, caller.closePanelCalls)
+	}
+	caller = &closeGalaxyMapCaller{focusFrames: []int{6}, cockpitAt: []string{"a", "b"}, panelTab: "SYSTEM"}
+	output, err = (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, map[string]any{}, caller, &fixtureReporter{})
+	if err != nil || len(caller.clicks) != 1 || caller.panelReads != 0 || caller.closePanelCalls != 0 || !contains(string(output), `"closed":true`) {
+		t.Fatalf("output=%s error=%v clicks=%v panel reads=%d", output, err, caller.clicks, caller.panelReads)
 	}
 	for _, tc := range []struct {
 		name      string
