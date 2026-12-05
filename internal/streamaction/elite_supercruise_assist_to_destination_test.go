@@ -55,6 +55,8 @@ type supercruiseAssistDestinationCaller struct {
 	nearOrbitAvoidanceCalls  int
 	nearOrbitAvoidanceClears bool
 	nearOrbitAvoidanceError  error
+	dropRangeStates          []string
+	dropRangeTargets         []string
 	humanTakeoverCalls       int
 	humanTakeoverOutput      json.RawMessage
 }
@@ -99,6 +101,22 @@ func (c *supercruiseAssistDestinationCaller) Call(_ context.Context, id string, 
 			return json.RawMessage(`{"schemaVersion":2,"gauge":{"state":"DETECTED","confidence":0.91,"threshold":0.75,"reason":"ORBITAL_VERTICAL_SCALE_GEOMETRY_CONFIRMED"},"evidence":{}}`), nil
 		}
 		return json.RawMessage(`{"schemaVersion":2,"gauge":{"state":"ABSENT","confidence":0.12,"threshold":0.75,"reason":"ORBITAL_VERTICAL_SCALE_GEOMETRY_NOT_CONFIRMED"},"evidence":{}}`), nil
+	case "elite-dangerous/request-docking-range":
+		target, _ := inputs["targetName"].(string)
+		c.dropRangeTargets = append(c.dropRangeTargets, target)
+		state := "UNKNOWN"
+		var distance any
+		if len(c.dropRangeStates) > 0 {
+			state = c.dropRangeStates[0]
+			c.dropRangeStates = c.dropRangeStates[1:]
+			if state == "DENIED" {
+				distance = 10000
+			}
+		}
+		return json.Marshal(map[string]any{
+			"distanceSource":      "FORWARD_NAMED_TARGET_HUD_OCR",
+			"requestDockingRange": map[string]any{"state": state, "distanceMeters": distance},
+		})
 	case "elite-dangerous/pause-at-exit-for-human-takeover":
 		c.humanTakeoverCalls++
 		if c.humanTakeoverOutput != nil {
@@ -1151,6 +1169,66 @@ func TestEliteSupercruiseAssistNearOrbitAvoidanceFailureFallsThroughToSafeExitRe
 	handoffIndex := strings.Index(joined, `"phase":"HUMAN_TAKEOVER"`)
 	if failureIndex < 0 || handoffIndex <= failureIndex {
 		t.Fatalf("events=%s", joined)
+	}
+}
+
+func TestEliteSupercruiseAssistVerifiesDropThatInterruptsNearOrbitAvoidance(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		dropSamples int
+		ranges      []string
+		wantError   string
+	}{
+		{name: "named station after a missed range frame", dropSamples: 4, ranges: []string{"UNKNOWN", "DENIED"}},
+		{name: "stop without named station", dropSamples: 30, wantError: "ASSIST_DROP_TARGET_UNCONFIRMED"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			caller := successfulSupercruiseAssistCaller()
+			caller.orbitalScaleDetected = true
+			caller.orbitalScaleDetectAt = 11
+			caller.nearOrbitAvoidanceError = errors.New("fail: FIXED_SPHERE_SEPARATION_SUPERCRUISE_REQUIRED:BEFORE_OUTWARD_TURN")
+			caller.dropRangeStates = tc.ranges
+			caller.flightStates = caller.flightStates[:5]
+			caller.speedStates = nil
+			for range tc.dropSamples {
+				caller.flightStates = append(caller.flightStates, "UNKNOWN")
+				caller.speedStates = append(caller.speedStates, "STOPPED")
+			}
+			reporter := &fixtureReporter{}
+			output, err := (Runner{Sleep: immediateSleep}).Run(
+				context.Background(), loadEliteSupercruiseAssistToDestinationPackage(t), supercruiseAssistInputs(), caller, reporter,
+			)
+			if tc.wantError == "" {
+				if err != nil || !contains(string(output), `"stoppedConfirmations":3`) || !contains(string(output), `"agentFlightInputAfterAssistActive":true`) {
+					t.Fatalf("output=%s error=%v", output, err)
+				}
+				if len(caller.dropRangeTargets) != len(tc.ranges) {
+					t.Fatalf("named range targets=%v", caller.dropRangeTargets)
+				}
+			} else if err == nil || !contains(err.Error(), tc.wantError) {
+				t.Fatalf("output=%s error=%v", output, err)
+			}
+			if caller.nearOrbitAvoidanceCalls != 1 || caller.humanTakeoverCalls != 0 || caller.orbitalScaleCalls != caller.orbitalScaleDetectAt {
+				t.Fatalf("avoidance=%d handoff=%d gauge observations=%d", caller.nearOrbitAvoidanceCalls, caller.humanTakeoverCalls, caller.orbitalScaleCalls)
+			}
+			if len(caller.flightInputAfterAssist) == 0 || len(caller.flightInputAfterAssist) > len(caller.throttles) {
+				t.Fatalf("flight input after Assist=%v throttles=%v", caller.flightInputAfterAssist, caller.throttles)
+			}
+			postAssistThrottles := caller.throttles[len(caller.throttles)-len(caller.flightInputAfterAssist):]
+			for index, command := range caller.flightInputAfterAssist {
+				if command != "THROTTLE" || postAssistThrottles[index] != 0 {
+					t.Fatalf("flight input after Assist=%v", caller.flightInputAfterAssist)
+				}
+			}
+			for _, target := range caller.dropRangeTargets {
+				if target != "NAV BEACON" {
+					t.Fatalf("named range targets=%v", caller.dropRangeTargets)
+				}
+			}
+			if !contains(joinEventPhases(reporter.payloads), "SUPERCRUISE_ENDED_BEFORE_NEAR_ORBIT_TURN_VERIFYING_DROP") {
+				t.Fatalf("drop transition missing from events: %s", joinEventPhases(reporter.payloads))
+			}
+		})
 	}
 }
 

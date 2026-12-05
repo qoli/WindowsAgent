@@ -372,8 +372,13 @@ def handoff_after_near_orbit(target_name, sample, gauge, reason):
 def attempt_near_orbit_separation(target_name, sample, gauge, phase):
     attempt = action.try_call(id="elite-dangerous/fixed-supercruise-sphere-separation", inputs={})
     if not attempt["ok"]:
+        failure = attempt["error"]
+        supercruise_ended_before_turn = (
+            "FIXED_SPHERE_SEPARATION_SUPERCRUISE_REQUIRED:INITIAL" in failure or
+            "FIXED_SPHERE_SEPARATION_SUPERCRUISE_REQUIRED:BEFORE_OUTWARD_TURN" in failure
+        )
         emit_update("NEAR_ORBIT_AVOIDANCE_FAILED", sample, target_name, commanded_throttle=0, last_command="FIXED_SPHERE_SEPARATION", orbital_scale_state=gauge["state"], orbital_scale_confidence=gauge["confidence"], reason="NEAR_ORBIT_FIXED_SPHERE_SEPARATION_FAILED:" + str(attempt["errorCode"]))
-        return {"cleared": False, "sample": sample, "control": None, "gauge": gauge, "reason": "NEAR_ORBIT_FIXED_SPHERE_SEPARATION_FAILED_DURING_" + phase}
+        return {"cleared": False, "sample": sample, "control": None, "gauge": gauge, "reason": "NEAR_ORBIT_FIXED_SPHERE_SEPARATION_FAILED_DURING_" + phase, "supercruiseEndedBeforeTurn": supercruise_ended_before_turn}
 
     separation = attempt["output"]
     sample += separation["sampleCount"]
@@ -409,19 +414,22 @@ def guard_near_orbit(target_name, sample, phase):
         return recovered["gauge"]
     handoff_after_near_orbit(target_name, recovered["sample"], recovered["gauge"], recovered["reason"])
 
-def recover_near_orbit_or_handoff(target_name, sample):
+def recover_near_orbit_or_handoff(target_name, sample, accept_game_controlled_drop):
     gauge = action.call(id="elite-dangerous/orbital-scale-gauge-state", inputs={})["gauge"]
     if gauge["state"] != "DETECTED":
-        return {"recovered": False, "sample": sample, "control": None}
+        return {"recovered": False, "verifyDrop": False, "sample": sample, "control": None}
     throttle = action.call(id="elite-dangerous/set-throttle", inputs={"percent": 0})
     emit_update("NEAR_ORBIT_SAFETY_TRIGGERED", sample, target_name, commanded_throttle=0, last_command="SET_THROTTLE_0", orbital_scale_state=gauge["state"], orbital_scale_confidence=gauge["confidence"], reason="ORBITAL_SCALE_DETECTED_DURING_GAME_CONTROLLED_APPROACH:" + throttle["control"])
     recovered = attempt_near_orbit_separation(target_name, sample, gauge, "GAME_CONTROLLED_APPROACH")
     if not recovered["cleared"]:
+        if accept_game_controlled_drop and recovered.get("supercruiseEndedBeforeTurn", False):
+            emit_update("VERIFYING_STOP", recovered["sample"], target_name, commanded_throttle=0, orbital_scale_state=gauge["state"], orbital_scale_confidence=gauge["confidence"], reason="SUPERCRUISE_ENDED_BEFORE_NEAR_ORBIT_TURN_VERIFYING_DROP")
+            return {"recovered": False, "verifyDrop": True, "sample": recovered["sample"], "control": None}
         handoff_after_near_orbit(target_name, recovered["sample"], recovered["gauge"], recovered["reason"])
     alignment = resolve_assist_alignment_prompt(target_name, recovered["sample"])
     restored = action.call(id="elite-dangerous/set-throttle", inputs={"percent": 75})
     emit_update("REACQUIRING_ASSIST", alignment["sample"], target_name, flight_status=alignment["flight"]["state"], prompt_text=alignment["flight"]["text"], assist_active_confirmations=alignment["assistActiveConfirmations"], commanded_throttle=75, last_command="SET_THROTTLE_75", orbital_scale_state=recovered["gauge"]["state"], orbital_scale_confidence=recovered["gauge"]["confidence"], line_of_sight_control=recovered["control"], reason="NEAR_ORBIT_AVOIDANCE_ALIGNMENT_CLEAR_RESTORING_BLUE_ZONE:" + restored["control"])
-    return {"recovered": True, "sample": alignment["sample"], "control": recovered["control"], "flight": alignment["flight"], "assistActiveConfirmations": alignment["assistActiveConfirmations"]}
+    return {"recovered": True, "verifyDrop": False, "sample": alignment["sample"], "control": recovered["control"], "flight": alignment["flight"], "assistActiveConfirmations": alignment["assistActiveConfirmations"]}
 
 def observe_supercruise_hud_stable():
     confirmations = 0
@@ -944,20 +952,28 @@ def main(ctx):
     reacquiring_assist = False
     assist_reacquire_samples = 0
     agent_flight_input_after_assist_active = False
+    verifying_drop_after_orbital_scale = False
     for _ in range(ASSIST_ACTIVE_LIMIT):
         sample += 1
-        near_orbit = recover_near_orbit_or_handoff(target_name, sample)
-        if near_orbit["recovered"]:
-            sample = near_orbit["sample"]
-            line_of_sight_recovery_count += 1
-            last_line_of_sight_control = near_orbit["control"]
-            assist_active_confirmations = near_orbit["assistActiveConfirmations"]
-            line_of_sight_required_samples = 0
-            assist_missing_samples = 0
-            stopped_confirmations = 0
-            assist_reacquire_samples = 0
-            reacquiring_assist = assist_active_confirmations < ASSIST_ACTIVE_CONFIRMATIONS
-            agent_flight_input_after_assist_active = True
+        if not verifying_drop_after_orbital_scale:
+            near_orbit = recover_near_orbit_or_handoff(target_name, sample, destination_mode == "DROP" and not reacquiring_assist)
+            if near_orbit["verifyDrop"]:
+                verifying_drop_after_orbital_scale = True
+                line_of_sight_required_samples = 0
+                assist_missing_samples = 0
+                stopped_confirmations = 0
+                agent_flight_input_after_assist_active = True
+            elif near_orbit["recovered"]:
+                sample = near_orbit["sample"]
+                line_of_sight_recovery_count += 1
+                last_line_of_sight_control = near_orbit["control"]
+                assist_active_confirmations = near_orbit["assistActiveConfirmations"]
+                line_of_sight_required_samples = 0
+                assist_missing_samples = 0
+                stopped_confirmations = 0
+                assist_reacquire_samples = 0
+                reacquiring_assist = assist_active_confirmations < ASSIST_ACTIVE_CONFIRMATIONS
+                agent_flight_input_after_assist_active = True
         flight = observe_flight()
         speed_attempt = action.try_call(id="elite-dangerous/ship-speed", inputs={})
         if not speed_attempt["ok"]:
@@ -975,7 +991,15 @@ def main(ctx):
         final_speed = speed
         last_flight_status = flight["state"]
         last_prompt_text = flight["text"]
-        if last_flight_status == "SUPERCRUISE_ASSIST_ACTIVE":
+        if verifying_drop_after_orbital_scale:
+            if last_flight_status in ["UNKNOWN", "SUPERCRUISE"]:
+                assist_missing_samples += 1
+            elif last_flight_status in ["SUPERCRUISE_ASSIST_ACTIVE", "SAFE_DISENGAGE_READY", "SUPERCRUISE_ASSIST_LINE_OF_SIGHT_REQUIRED"]:
+                assist_missing_samples = 0
+                stopped_confirmations = 0
+            else:
+                fail("ASSIST_DROP_FLIGHT_STATUS_CONTRADICTED: " + last_flight_status)
+        elif last_flight_status == "SUPERCRUISE_ASSIST_ACTIVE":
             assist_missing_samples = 0
             line_of_sight_required_samples = 0
             assist_reacquire_samples = 0
@@ -1043,16 +1067,26 @@ def main(ctx):
         if reacquiring_assist and assist_reacquire_samples >= ASSIST_START_LIMIT:
             fail("SUPERCRUISE ASSIST ACTIVE was not reacquired after clearing line of sight")
         if not reacquiring_assist and line_of_sight_required_samples == 0 and speed["state"] == "STOPPED":
-            stopped_confirmations += 1
+            stopped_confirmations = min(stopped_confirmations + 1, STOPPED_CONFIRMATIONS)
         else:
             stopped_confirmations = 0
         phase = "REACQUIRING_ASSIST" if reacquiring_assist else ("CONFIRMING_LINE_OF_SIGHT" if line_of_sight_required_samples > 0 else ("VERIFYING_STOP" if assist_missing_samples > 0 else "GAME_CONTROLLED_APPROACH"))
         reason = "POST_SEPARATION_WAITING_FOR_ASSIST_OWNERSHIP" if reacquiring_assist else ("LINE_OF_SIGHT_GATE_PENDING_DEBOUNCE" if line_of_sight_required_samples > 0 else "GAME_OWNS_FLIGHT_UNLESS_EXPLICIT_LINE_OF_SIGHT_RECOVERY_IS_ACTIVE")
         emit_update(phase, sample, target_name, flight_status=last_flight_status, prompt_text=last_prompt_text, assist_active_confirmations=assist_active_confirmations, assist_missing_samples=assist_missing_samples, line_of_sight_required_confirmations=line_of_sight_required_samples, line_of_sight_recovery_count=line_of_sight_recovery_count, line_of_sight_control=last_line_of_sight_control, stopped_confirmations=stopped_confirmations, commanded_throttle=None, reason=reason, speed_evidence=compact_speed_evidence(speed_attempt["output"]))
-        if not reacquiring_assist and line_of_sight_required_samples == 0 and assist_missing_samples >= STOPPED_CONFIRMATIONS and stopped_confirmations >= STOPPED_CONFIRMATIONS:
+        stop_confirmed = not reacquiring_assist and line_of_sight_required_samples == 0 and assist_missing_samples >= STOPPED_CONFIRMATIONS and assist_missing_samples < ASSIST_MISSING_LIMIT and stopped_confirmations >= STOPPED_CONFIRMATIONS
+        completion_reason = "ASSIST_AUTO_DROP_AND_STOP_CONFIRMED"
+        if stop_confirmed and verifying_drop_after_orbital_scale:
+            named_range = action.call(id="elite-dangerous/request-docking-range", inputs={"targetName": target_name})
+            measured_range = named_range["requestDockingRange"]
+            stop_confirmed = named_range["distanceSource"] == "FORWARD_NAMED_TARGET_HUD_OCR" and measured_range["state"] in ["ALLOWED", "DENIED"] and measured_range["distanceMeters"] != None
+            if stop_confirmed:
+                completion_reason = "ASSIST_AUTO_DROP_AND_NAMED_TARGET_STOP_CONFIRMED"
+            else:
+                emit_update("VERIFYING_STOP", sample, target_name, flight_status=last_flight_status, assist_missing_samples=assist_missing_samples, stopped_confirmations=stopped_confirmations, commanded_throttle=0, reason="ASSIST_DROP_WAITING_FOR_NAMED_TARGET_DISTANCE")
+        if stop_confirmed:
             action.clear_on_failure()
             stream.activity(message="Supercruise Assist arrival confirmed", level="info")
-            emit_update("COMPLETED", sample, target_name, flight_status=last_flight_status, prompt_text=last_prompt_text, assist_active_confirmations=assist_active_confirmations, assist_missing_samples=assist_missing_samples, stopped_confirmations=stopped_confirmations, commanded_throttle=None, reason="ASSIST_AUTO_DROP_AND_STOP_CONFIRMED")
+            emit_update("COMPLETED", sample, target_name, flight_status=last_flight_status, prompt_text=last_prompt_text, assist_active_confirmations=assist_active_confirmations, assist_missing_samples=assist_missing_samples, stopped_confirmations=stopped_confirmations, commanded_throttle=None, reason=completion_reason)
             return {
                 "schemaVersion": 1,
                 "task": "SUPERCRUISE_ASSIST_TO_DESTINATION",
@@ -1069,6 +1103,8 @@ def main(ctx):
                 "sampleCount": sample,
             }
         if not reacquiring_assist and line_of_sight_required_samples == 0 and assist_missing_samples >= ASSIST_MISSING_LIMIT:
+            if verifying_drop_after_orbital_scale and stopped_confirmations >= STOPPED_CONFIRMATIONS:
+                fail("ASSIST_DROP_TARGET_UNCONFIRMED: stopped after leaving Supercruise without a confirmed named destination distance")
             fail("ASSIST_INTERRUPTED: Supercruise Assist prompt disappeared without a visually confirmed normal-space stop")
         task.sleep(milliseconds=POLL_MS)
     fail("Supercruise Assist did not reach automatic drop and stop before the active limit")

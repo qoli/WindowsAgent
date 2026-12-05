@@ -163,7 +163,17 @@ attempt before asking for human takeover. It calls the same internal
 `fixed-supercruise-sphere-separation` core used by LOS recovery: two fresh
 matching sphere directions, a fixed 8 x 800 ms outward turn, 30 seconds of
 mechanical separation, and final 0%. Child failure does not become recovery;
-it proceeds to safe-exit replay. Child success must then be followed by two
+it normally proceeds to safe-exit replay. During a game-controlled `DROP`,
+the child may observe that Supercruise ended before the first attitude pulse.
+In that case the parent keeps the ship at 0% and switches to passive arrival
+verification. Three missing Assist samples and three consecutive STOPPED
+samples still apply. The parent also requires a measured forward HUD distance
+associated with the exact named destination. A missed named reading can be
+retried within the existing missing-Assist budget. A stop without that named
+evidence fails at 0%, leaving the current game view available. This transition
+does not authorize another avoidance or an exit key replay.
+
+Child success must then be followed by two
 fresh `orbital-scale-gauge-state=ABSENT` samples. During game-controlled
 approach, a cleared Gate is followed by the ordinary Compass and visible-target
 realignment, restoration of 75%, and renewed Assist ownership. That recovery
