@@ -6,11 +6,14 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 type fixedSupercruiseSphereSeparationCaller struct {
 	spheres       []map[string]any
 	sphereIndex   int
+	limbs         []map[string]any
+	limbIndex     int
 	statusIndex   int
 	overheatAt    int
 	chargeAt      int
@@ -18,9 +21,14 @@ type fixedSupercruiseSphereSeparationCaller struct {
 	controls      []string
 	vectorOps     []string
 	throttles     []int
+	pulsesAtFull  int
+	onCall        func(string, map[string]any)
 }
 
 func (c *fixedSupercruiseSphereSeparationCaller) Call(_ context.Context, id string, inputs map[string]any) (json.RawMessage, error) {
+	if c.onCall != nil {
+		c.onCall(id, inputs)
+	}
 	switch id {
 	case "elite-dangerous/filesystem/status":
 		callIndex := c.statusIndex
@@ -43,6 +51,18 @@ func (c *fixedSupercruiseSphereSeparationCaller) Call(_ context.Context, id stri
 			"data":      map[string]any{"Flags": flags, "Flags2": flags2},
 		})
 	case "elite-dangerous/supercruise-sphere-direction":
+		if inputs["mode"] == "STELLAR_LIMB" {
+			if c.limbIndex >= len(c.limbs) {
+				return nil, errors.New("unexpected stellar limb observation")
+			}
+			limb := c.limbs[c.limbIndex]
+			if limb["capturedAt"] == nil {
+				limb["capturedAt"] = "limb-" + string(rune('A'+c.limbIndex))
+			}
+			limb["firstCapturedAt"] = limb["capturedAt"]
+			c.limbIndex++
+			return json.Marshal(map[string]any{"stellarLimb": limb})
+		}
 		if c.sphereIndex >= len(c.spheres) {
 			return nil, errors.New("unexpected sphere observation")
 		}
@@ -56,6 +76,9 @@ func (c *fixedSupercruiseSphereSeparationCaller) Call(_ context.Context, id stri
 			return nil, errors.New("throttle percent is not an integer")
 		}
 		c.throttles = append(c.throttles, int(percent))
+		if percent == 100 {
+			c.pulsesAtFull = len(c.controls)
+		}
 		return json.Marshal(map[string]any{"control": map[int64]string{0: "SetSpeedZero", 100: "SetSpeed100"}[percent]})
 	case "elite-dangerous/ship-attitude-control":
 		control := inputs["control"].(string)
@@ -279,6 +302,143 @@ func TestEliteFixedSupercruiseSphereSeparationStopsOnUnsafeSeparationStatus(t *t
 	}
 	if !containsInt(caller.throttles, 100) || caller.throttles[len(caller.throttles)-1] != 0 {
 		t.Fatalf("throttles=%v", caller.throttles)
+	}
+}
+
+func stellarLimb(center int, coverage int, edge bool) map[string]any {
+	return map[string]any{
+		"state": "VISIBLE", "centerColumn": center, "coveragePermille": coverage,
+		"leftEdge": edge && center < 128, "rightEdge": edge && center >= 128,
+	}
+}
+
+func stellarLowSignal() map[string]any {
+	return map[string]any{
+		"state": "LOW_SIGNAL", "centerColumn": nil, "coveragePermille": 0,
+		"leftEdge": false, "rightEdge": false,
+	}
+}
+
+func runStellarArrival(t *testing.T, caller *fixedSupercruiseSphereSeparationCaller, reporter *fixtureReporter) (json.RawMessage, error) {
+	t.Helper()
+	return (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), loadEliteFixedSupercruiseSphereSeparationPackage(t),
+		map[string]any{"mode": "STELLAR_ARRIVAL"}, caller, reporter,
+	)
+}
+
+func stellarArrivalBeyondFixedTurn() []map[string]any {
+	limbs := []map[string]any{stellarLimb(147, 400, false), stellarLimb(149, 399, false)}
+	// At the nominal eighth pulse, the star is on the edge and still visible.
+	for pulse := range 7 {
+		limbs = append(limbs, stellarLimb(150+10*pulse, 390-30*pulse, pulse >= 5))
+	}
+	return append(limbs, stellarLimb(231, 95, true), stellarLowSignal(), stellarLowSignal(), stellarLowSignal(), stellarLowSignal())
+}
+
+func TestEliteStellarArrivalTracksPastFixedAngleBeforeAccelerating(t *testing.T) {
+	caller := newFixedSeparationCaller()
+	caller.overheatAt = 0
+	caller.limbs = stellarArrivalBeyondFixedTurn()
+	for range 8 {
+		caller.limbs = append(caller.limbs, stellarLowSignal())
+	}
+	reporter := &fixtureReporter{}
+	output, err := runStellarArrival(t, caller, reporter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if caller.sphereIndex != 0 || caller.pulsesAtFull != 11 || len(caller.throttles) != 3 || caller.throttles[2] != 0 {
+		t.Fatalf("circle calls=%d pulses when accelerating=%d throttles=%v", caller.sphereIndex, caller.pulsesAtFull, caller.throttles)
+	}
+	for _, control := range caller.controls {
+		if control != "YAW_LEFT" {
+			t.Fatalf("changed the observed outward direction: %v", caller.controls)
+		}
+	}
+	if !contains(string(output), `"turnPulses":11`) || !contains(string(output), `"marginPulses":2`) {
+		t.Fatalf("missing measured turn details: %s", output)
+	}
+	events := joinEventPhases(reporter.payloads)
+	for _, want := range []string{"STELLAR_LIMB_REACHED_OUTWARD_EDGE", "VERIFYING_STELLAR_HEADING", "VERIFYING_STELLAR_SEPARATION"} {
+		if !contains(events, want) {
+			t.Fatalf("missing %s", want)
+		}
+	}
+}
+
+func TestEliteStellarArrivalLeavesThrottleZeroWhenNoEdgeWasWitnessed(t *testing.T) {
+	caller := newFixedSeparationCaller()
+	caller.limbs = []map[string]any{
+		stellarLimb(148, 400, false), stellarLimb(149, 390, false),
+		stellarLimb(160, 360, false), stellarLowSignal(), stellarLowSignal(),
+	}
+	_, err := runStellarArrival(t, caller, &fixtureReporter{})
+	if err == nil || !contains(err.Error(), "STELLAR_ARRIVAL_LIMB_LOST_BEFORE_EDGE_CONFIRMED") {
+		t.Fatalf("error=%v", err)
+	}
+	if containsInt(caller.throttles, 100) || caller.throttles[len(caller.throttles)-1] != 0 {
+		t.Fatalf("throttles=%v", caller.throttles)
+	}
+}
+
+func TestEliteStellarArrivalBrakesOnReappearanceDuringSeparation(t *testing.T) {
+	caller := newFixedSeparationCaller()
+	caller.limbs = append(stellarArrivalBeyondFixedTurn(), stellarLowSignal(), stellarLimb(179, 210, true))
+	_, err := runStellarArrival(t, caller, &fixtureReporter{})
+	if err == nil || !contains(err.Error(), "STELLAR_ARRIVAL_LIMB_REAPPEARED:VERIFYING_STELLAR_SEPARATION") {
+		t.Fatalf("error=%v", err)
+	}
+	if caller.pulsesAtFull != 11 || caller.throttles[len(caller.throttles)-1] != 0 {
+		t.Fatalf("pulses when accelerating=%d throttles=%v", caller.pulsesAtFull, caller.throttles)
+	}
+}
+
+func TestEliteStellarArrivalSeparationUsesClockDeadlines(t *testing.T) {
+	caller := newFixedSeparationCaller()
+	caller.limbs = stellarArrivalBeyondFixedTurn()
+	for range 8 {
+		caller.limbs = append(caller.limbs, stellarLowSignal())
+	}
+	now := time.Unix(1, 0)
+	var full, stopped time.Time
+	var statusOffsets []time.Duration
+	caller.onCall = func(id string, inputs map[string]any) {
+		switch id {
+		case "elite-dangerous/set-throttle":
+			if inputs["percent"] == int64(100) {
+				full = now
+			} else if !full.IsZero() {
+				stopped = now
+			}
+		case "elite-dangerous/filesystem/status":
+			if !full.IsZero() && stopped.IsZero() {
+				statusOffsets = append(statusOffsets, now.Sub(full))
+			}
+			now = now.Add(160 * time.Millisecond)
+		case "elite-dangerous/supercruise-sphere-direction":
+			now = now.Add(90 * time.Millisecond)
+		}
+	}
+	runner := Runner{
+		Now: func() time.Time { return now },
+		Sleep: func(_ context.Context, duration time.Duration) error {
+			now = now.Add(duration)
+			return nil
+		},
+	}
+	_, err := runner.Run(context.Background(), loadEliteFixedSupercruiseSphereSeparationPackage(t),
+		map[string]any{"mode": "STELLAR_ARRIVAL"}, caller, &fixtureReporter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(statusOffsets) != 60 || stopped.Sub(full) != 30250*time.Millisecond {
+		t.Fatalf("separation=%s Status samples=%d", stopped.Sub(full), len(statusOffsets))
+	}
+	for index, offset := range statusOffsets {
+		if want := time.Duration(index+1) * 500 * time.Millisecond; offset != want {
+			t.Fatalf("sample %d taken at %s, want %s", index+1, offset, want)
+		}
 	}
 }
 

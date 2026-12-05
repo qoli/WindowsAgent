@@ -2,9 +2,29 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "sphere", "direction", "evidence"],
+  "oneOf": [
+    {"required": ["schemaVersion", "sphere", "direction", "evidence"], "not": {"required": ["stellarLimb"]}},
+    {"required": ["schemaVersion", "stellarLimb"], "not": {"anyOf": [{"required": ["sphere"]}, {"required": ["direction"]}, {"required": ["evidence"]}]}}
+  ],
   "properties": {
     "schemaVersion": {"const": 1},
+    "stellarLimb": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "centerColumn", "coveragePermille", "leftEdge", "rightEdge", "firstCapturedAt", "capturedAt"],
+      "properties": {
+        "state": {"enum": ["VISIBLE", "LOW_SIGNAL"]},
+        "centerColumn": {"type": ["number", "null"], "minimum": 0, "exclusiveMaximum": 256},
+        "coveragePermille": {"type": "integer", "minimum": 0, "maximum": 1000},
+        "leftEdge": {"type": "boolean"},
+        "rightEdge": {"type": "boolean"},
+          "firstCapturedAt": {"type": "string", "minLength": 1, "maxLength": 64},
+        "capturedAt": {"type": "string", "minLength": 1, "maxLength": 64}
+      },
+      "if": {"properties": {"state": {"const": "LOW_SIGNAL"}}},
+      "then": {"properties": {"centerColumn": {"type": "null"}, "coveragePermille": {"const": 0}, "leftEdge": {"const": false}, "rightEdge": {"const": false}}},
+      "else": {"properties": {"centerColumn": {"type": "number"}, "coveragePermille": {"minimum": 1}}}
+    },
     "sphere": {
       "type": "object",
       "additionalProperties": false,

@@ -31,6 +31,8 @@ PREALIGN_OWNERSHIP_SAMPLE_LIMIT = 16
 # post-toggle HUD presentation without extending a probe beyond ~2.2 seconds.
 PREALIGN_COMPASS_SAMPLE_INTERVAL_MS = 137
 PREALIGN_HEAT_CANCEL_PERCENT = 70
+PREALIGN_MAX_CHARGE_MS = 3600
+PREALIGN_HEAT_HEADROOM_MS_PER_PERCENT = 180
 PREALIGN_COMPASS_SWITCH_PIXELS = 8.0
 HOLLOW_PREALIGN_HOLD_MS = 3000
 HOLLOW_FOLLOWUP_PREALIGN_HOLD_MS = 700
@@ -226,11 +228,13 @@ def choose_stagnation_recovery_hold(target, default_hold_ms):
         return PREALIGN_NEAR_RECOVERY_HOLD_MS
     return default_hold_ms
 
-def observe_visible_escape_vector_stably():
+def observe_visible_escape_vector_stably(deadline_ms=None):
     confirmations = 0
     attempts = 0
     last_target = None
     for attempt_index in range(VISIBLE_ROI_SAMPLE_LIMIT):
+        if deadline_ms != None and task.elapsed_milliseconds() >= deadline_ms:
+            break
         attempt = action.try_call(id="elite-dangerous/escape-vector-visible-position", inputs={})
         attempts += 1
         if attempt["ok"] and attempt["output"]["target"]["state"] == "DETECTED":
@@ -249,6 +253,11 @@ def observe_visible_escape_vector_stably():
         if attempt_index + 1 < VISIBLE_ROI_SAMPLE_LIMIT:
             task.sleep(milliseconds=VISIBLE_ROI_SAMPLE_INTERVAL_MS)
     return {"detected": False, "confirmations": confirmations, "attempts": attempts, "target": last_target}
+
+def stable_compass_marker(previous, current):
+    if previous == None:
+        return False
+    return abs(previous["offsetX"] - current["offsetX"]) + abs(previous["offsetY"] - current["offsetY"]) <= PREALIGN_COMPASS_SWITCH_PIXELS
 
 def choose_sustained_escape_control(target):
     if target["presentation"] == "HOLLOW":
@@ -538,12 +547,13 @@ def complete_supercruise_clearance(target_name, sample, turn_count, stable_headi
 
 def clear_existing_supercruise(target_name, sample, action_started_ms):
     status = observe_status_flags()
-    if not status["supercruise"] or status["fsdCharging"] or status["fsdHyperdriveCharging"] or status["overHeating"]:
-        fail("existing-Supercruise clearance requires idle Supercruise without active FSD charge or overheating")
-    emit_update("VERIFYING_EXISTING_SUPERCRUISE_CLEARANCE", target_name, sample, 0, throttle=0, mass_lock="ON" if status["massLock"] else "OFF", supercruise=True, reason="FIXED_SPHERE_SEPARATION_REQUIRED")
-    separation = action.call(id="elite-dangerous/fixed-supercruise-sphere-separation", inputs={})
+    if not status["supercruise"] or status["fsdCharging"] or status["fsdHyperdriveCharging"]:
+        fail("existing-Supercruise clearance requires idle Supercruise without active FSD charge")
+    emit_update("VERIFYING_EXISTING_SUPERCRUISE_CLEARANCE", target_name, sample, 0, throttle=0, mass_lock="ON" if status["massLock"] else "OFF", supercruise=True, over_heating=status["overHeating"], reason="STELLAR_EDGE_EXIT_REQUIRED")
+    separation = action.call(id="elite-dangerous/fixed-supercruise-sphere-separation", inputs={"mode": "STELLAR_ARRIVAL"})
     if (
         not separation["completed"] or
+        separation.get("stellarExit") == None or
         separation["directionConfirmations"] != 2 or
         separation["turnPulses"] != 8 or
         separation["fixedTurnDurationMs"] != 6400 or
@@ -553,8 +563,38 @@ def clear_existing_supercruise(target_name, sample, action_started_ms):
     ):
         fail("fixed Supercruise sphere-separation child returned an invalid terminal result")
     action.clear_on_failure()
-    emit_update("COMPLETED", target_name, sample + separation["sampleCount"], separation["turnPulses"], selected_control=separation["control"], stable_heading_confirmations=separation["directionConfirmations"], throttle=0, mass_lock="OFF", supercruise=True, elapsed_ms=separation["separationDurationMs"], reason="EXISTING_SUPERCRUISE_FIXED_SPHERE_SEPARATION")
-    return {"schemaVersion":10,"task":"CLEAR_HYPERSPACE_OCCLUSION","completed":True,"targetName":target_name,"initialTurnCount":separation["turnPulses"],"stableInitialHeadingConfirmations":separation["directionConfirmations"],"maximumChargeStartHeatPercent":MAX_CHARGE_START_HEAT_PERCENT,"chargeStartHeatPercent":None,"prealignmentProbeCount":0,"prealignmentTurnCount":separation["turnPulses"],"prealignmentCompassUnavailableCount":0,"prealignmentElapsedMs":0,"visibleHandoffAttemptCount":0,"visibleHandoffFailureCount":0,"escapeVectorDetected":False,"escapeVectorAlignmentConfirmations":0,"entryAlignmentEvidence":"EXISTING_SUPERCRUISE_FIXED_SPHERE_SEPARATION","escapeVectorAlignmentCommands":0,"fixedOutwardTurnCompleted":True,"fixedTurnDurationMs":separation["fixedTurnDurationMs"],"directionConfirmations":separation["directionConfirmations"],"turnPulses":separation["turnPulses"],"supercruiseEscapeDurationMs":separation["separationDurationMs"],"totalElapsedMs":task.elapsed_milliseconds() - action_started_ms,"finalOcclusionState":None,"finalStellarCoverageRatio":None,"finalSupercruiseConfirmed":True,"restoreHyperspaceDestinationRequired":True,"finalCommandedThrottle":0}
+    emit_update("COMPLETED", target_name, sample + separation["sampleCount"], separation["stellarExit"]["turnPulses"], selected_control=separation["control"], stable_heading_confirmations=separation["directionConfirmations"], throttle=0, mass_lock="OFF", supercruise=True, elapsed_ms=separation["separationDurationMs"], reason="EXISTING_SUPERCRUISE_STELLAR_EDGE_EXIT_CONFIRMED")
+    return {
+        "schemaVersion": 10,
+        "task": "CLEAR_HYPERSPACE_OCCLUSION",
+        "completed": True,
+        "targetName": target_name,
+        "initialTurnCount": separation["stellarExit"]["turnPulses"],
+        "stableInitialHeadingConfirmations": separation["directionConfirmations"],
+        "maximumChargeStartHeatPercent": MAX_CHARGE_START_HEAT_PERCENT,
+        "chargeStartHeatPercent": None,
+        "prealignmentProbeCount": 0,
+        "prealignmentTurnCount": separation["stellarExit"]["turnPulses"],
+        "prealignmentCompassUnavailableCount": 0,
+        "prealignmentElapsedMs": 0,
+        "visibleHandoffAttemptCount": 0,
+        "visibleHandoffFailureCount": 0,
+        "escapeVectorDetected": False,
+        "escapeVectorAlignmentConfirmations": 0,
+        "entryAlignmentEvidence": "EXISTING_SUPERCRUISE_FIXED_SPHERE_SEPARATION",
+        "escapeVectorAlignmentCommands": 0,
+        "fixedOutwardTurnCompleted": True,
+        "fixedTurnDurationMs": separation["fixedTurnDurationMs"],
+        "directionConfirmations": separation["directionConfirmations"],
+        "turnPulses": separation["turnPulses"],
+        "supercruiseEscapeDurationMs": separation["separationDurationMs"],
+        "totalElapsedMs": task.elapsed_milliseconds() - action_started_ms,
+        "finalOcclusionState": None,
+        "finalStellarCoverageRatio": None,
+        "finalSupercruiseConfirmed": True,
+        "restoreHyperspaceDestinationRequired": True,
+        "finalCommandedThrottle": 0,
+    }
 
 def main(ctx):
     action_started_ms = task.elapsed_milliseconds()
@@ -622,6 +662,9 @@ def main(ctx):
             baseline_target = baseline_attempt["output"]["target"]
             baseline_detected = True
         probe_precharge_timestamp = status["sourceTimestamp"]
+        headroom_ms = (PREALIGN_HEAT_CANCEL_PERCENT - heat_result["heatPercent"]) * PREALIGN_HEAT_HEADROOM_MS_PER_PERCENT
+        probe_started_ms = task.elapsed_milliseconds()
+        probe_deadline_ms = probe_started_ms + min(PREALIGN_MAX_CHARGE_MS, headroom_ms)
         action.call(id="elite-dangerous/supercruise-control", inputs={"command": "TOGGLE"})
         reset_failure_compensation(cancel_charge=True)
         probe_status = status
@@ -632,6 +675,8 @@ def main(ctx):
             probe_status = observe_status_flags()
             if probe_status["sourceTimestamp"] != probe_precharge_timestamp and probe_status["fsdCharging"]:
                 probe_charging = True
+                break
+            if task.elapsed_milliseconds() >= probe_deadline_ms:
                 break
         if not probe_charging:
             fail("Supercruise prealignment probe did not produce a newer charging Status snapshot")
@@ -649,8 +694,10 @@ def main(ctx):
         solid_target = None
         hollow_target = None
         for _ in range(PREALIGN_OWNERSHIP_SAMPLE_LIMIT):
+            if task.elapsed_milliseconds() + PREALIGN_COMPASS_SAMPLE_INTERVAL_MS >= probe_deadline_ms:
+                break
             task.sleep(milliseconds=PREALIGN_COMPASS_SAMPLE_INTERVAL_MS)
-            candidate_attempt = action.try_call(id="elite-dangerous/compass", inputs={})
+            candidate_attempt = action.try_call(id="elite-dangerous/compass", inputs={"mode": "ESCAPE_VECTOR_CHARGE"})
             sample += 1
             if not candidate_attempt["ok"]:
                 prealignment_compass_unavailable_count += 1
@@ -663,31 +710,35 @@ def main(ctx):
             switch_delta = 200.0 if not baseline_detected else float(abs(candidate_target["offsetX"] - baseline_target["offsetX"]) + abs(candidate_target["offsetY"] - baseline_target["offsetY"]))
             presentation_changed = not baseline_detected or candidate_target["presentation"] != baseline_target["presentation"]
             if candidate_target["presentation"] == "SOLID":
-                solid_votes += 1
+                solid_votes = solid_votes + 1 if stable_compass_marker(solid_target, candidate_target) else 1
                 solid_target = candidate_target
             elif candidate_target["presentation"] == "HOLLOW":
-                hollow_votes += 1
+                hollow_votes = hollow_votes + 1 if stable_compass_marker(hollow_target, candidate_target) else 1
                 hollow_target = candidate_target
             if prompt_ownership_confirmed or presentation_changed or switch_delta >= PREALIGN_COMPASS_SWITCH_PIXELS:
                 ownership_confirmed = True
             emit_update("PROBING_ESCAPE_VECTOR", target_name, sample, turn_count, observation=final_observation, target=candidate_target, selected_control=None, probe_delta=min(1.0, switch_delta / 200.0), stable_heading_confirmations=stable_heading_confirmations, throttle=0, mass_lock="OFF", fsd_charging=True, supercruise=False, reason="COMPASS_SWITCH_DELTA:" + str(switch_delta) + ":PRESENTATION_VOTES:S" + str(solid_votes) + ":H" + str(hollow_votes))
             if ownership_confirmed and (solid_votes >= 2 or hollow_votes >= 2):
                 break
-        if not ownership_confirmed and observe_flight_status_state() == "FSD_ESCAPE_VECTOR_REQUIRED":
+        if not ownership_confirmed and task.elapsed_milliseconds() < probe_deadline_ms and observe_flight_status_state() == "FSD_ESCAPE_VECTOR_REQUIRED":
             prompt_ownership_confirmed = True
             ownership_confirmed = True
             emit_update("PROBING_ESCAPE_VECTOR", target_name, sample, turn_count, observation=final_observation, target=solid_target if solid_votes >= hollow_votes else hollow_target, selected_control=None, stable_heading_confirmations=stable_heading_confirmations, throttle=0, mass_lock="OFF", fsd_charging=True, supercruise=False, reason="DELAYED_PROMPT_OWNERSHIP_CONFIRMED:FSD_ESCAPE_VECTOR_REQUIRED")
-        probe_heat = action.call(id="elite-dangerous/ship-heat", inputs={})["heat"]
+        probe_elapsed_ms = task.elapsed_milliseconds() - probe_started_ms
+        budget_elapsed = task.elapsed_milliseconds() >= probe_deadline_ms
+        probe_heat = None if budget_elapsed else action.call(id="elite-dangerous/ship-heat", inputs={})["heat"]
         probe_status = observe_status_flags()
-        if probe_status["massLock"] or probe_status["overHeating"] or probe_status["fsdHyperdriveCharging"] or (probe_heat["state"] == "KNOWN" and probe_heat["percent"] >= PREALIGN_HEAT_CANCEL_PERCENT):
+        if probe_status["massLock"] or probe_status["overHeating"] or probe_status["fsdHyperdriveCharging"] or (probe_heat != None and probe_heat["state"] == "KNOWN" and probe_heat["percent"] >= PREALIGN_HEAT_CANCEL_PERCENT):
             cancel_supercruise_charge(target_name, sample, turn_count, final_observation, final_target, selected_control, "PREALIGN_HEAT_OR_STATUS_GATE", probe_status["sourceTimestamp"])
             fail("Supercruise prealignment burst crossed its local heat or Status safety gate")
+        if budget_elapsed:
+            emit_update("PROBING_ESCAPE_VECTOR", target_name, sample, turn_count, observation=final_observation, target=empty_target(), throttle=0, fsd_charging=True, supercruise=False, elapsed_ms=probe_elapsed_ms, reason="PREALIGN_CHARGE_WINDOW_ELAPSED")
         if not ownership_confirmed:
             sample = cancel_supercruise_charge(target_name, sample, turn_count, final_observation, final_target, selected_control, "PREALIGN_OWNERSHIP_NOT_CONFIRMED_RETRY", probe_status["sourceTimestamp"])["sample"]
             status = observe_status_flags()
             heat_result = wait_for_safe_heat(target_name, sample, turn_count, final_observation, selected_control, stable_heading_confirmations)
             sample = heat_result["sample"]
-            unchanged_preexisting_compass = baseline_detected and (solid_votes >= 2 or hollow_votes >= 2)
+            unchanged_preexisting_compass = not budget_elapsed and baseline_detected and (solid_votes >= 2 or hollow_votes >= 2)
             unowned_probe_count = unowned_probe_count + 1 if unchanged_preexisting_compass else 0
             if unowned_probe_count >= DIRECT_SUPERCRUISE_PROBES_REQUIRED:
                 final_observation = observe_obstruction()
@@ -712,9 +763,9 @@ def main(ctx):
             sample = heat_result["sample"]
             continue
         emit_update("PROBING_ESCAPE_VECTOR", target_name, sample, turn_count, observation=final_observation, target=final_target, selected_control=None, stable_heading_confirmations=stable_heading_confirmations, throttle=0, mass_lock="OFF", fsd_charging=True, supercruise=False, reason="SHORT_CHARGE_PROBE")
-        if final_target["presentation"] == "SOLID":
-            visible_gate = observe_visible_escape_vector_stably()
-            if visible_gate["detected"]:
+        if final_target["presentation"] == "SOLID" and not budget_elapsed:
+            visible_gate = observe_visible_escape_vector_stably(probe_deadline_ms)
+            if visible_gate["detected"] and task.elapsed_milliseconds() < probe_deadline_ms:
                 visible_handoff_attempt_count += 1
                 emit_update("ALIGNING_VISIBLE_ESCAPE_VECTOR", target_name, sample, turn_count, observation=final_observation, target=final_target, selected_control=None, stable_heading_confirmations=stable_heading_confirmations, throttle=0, mass_lock="OFF", fsd_charging=True, supercruise=False, reason="VISIBLE_ESCAPE_VECTOR_ROI_STABLY_DETECTED:" + str(visible_gate["confirmations"]) + ":ATTEMPTS:" + str(visible_gate["attempts"]))
                 visible_result_attempt = action.try_call(id="elite-dangerous/align-visible-target", inputs={"targetName": "ESCAPE VECTOR", "stopBeforeAlign": False, "positionSource": "ESCAPE_VECTOR", "heatPolicy": "ESCAPE_VECTOR_CHARGE"})
@@ -894,7 +945,7 @@ def main(ctx):
             task.sleep(milliseconds=100)
             continue
 
-        attempt = action.try_call(id="elite-dangerous/compass", inputs={})
+        attempt = action.try_call(id="elite-dangerous/compass", inputs={"mode": "ESCAPE_VECTOR_CHARGE"})
         if not attempt["ok"]:
             release_escape_hold(active_lease_control, active_lease_id, cancel_charge=True)
             active_lease_id = None

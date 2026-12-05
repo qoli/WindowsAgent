@@ -6,10 +6,8 @@ identify the destination. Its small interface returns only current-frame body
 geometry, confidence, and an image-space direction away from the projected
 body centre.
 
-The Action captures the complete 1920×1080 reference viewport as one 256×144
-reference sample. This is an explicit performance profile: geometry is
-calculated in that sample and converted back to reference pixels. It does not
-claim native 4K precision. The package-owned pinned DLL applies a separable
+The default circle fit receives one 256×144 reference crop. The package-owned
+pinned DLL applies a separable
 9×9 Gaussian blur, global Otsu thresholding, deterministic robust circle
 fitting, angular-coverage and residual checks. The bottom cockpit quarter is
 excluded from circle proposals so radar and ship holograms cannot win the body
@@ -25,3 +23,15 @@ The Streaming caller must retain the initial direction, require outward
 geometric progress, and require consecutive `ABSENT` observations after a
 previously tracked body reached the viewport edge. A single observation never
 authorizes completion.
+
+The explicit `STELLAR_LIMB` mode observes large luminous bodies on nine
+full-width reference strips across the upper three quarters of the viewport.
+It measures the horizontal centroid of saturated or bright pixels in cells
+along the strips. A cell must be at least half luminous and adjoin another
+dense cell. This records solid
+magenta or red stellar faces even when no circle fits. The result includes
+the first and last WGC capture times, sampled coverage, and whether the
+footprint touches either outer column. The caller samples with no held turn
+input. `LOW_SIGNAL` means no dense cell was observed. The caller owns the
+turn direction and must witness the footprint leave before using
+consecutive low-signal scans.

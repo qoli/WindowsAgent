@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 type clearHyperspaceOcclusionCaller struct {
@@ -15,6 +17,7 @@ type clearHyperspaceOcclusionCaller struct {
 	compassIndex              int
 	compassCallIndex          int
 	compassUnavailableAt      map[int]bool
+	onChargingCompass         func()
 	heatPercents              []int64
 	heatIndex                 int
 	heatUnknownAt             map[int]bool
@@ -62,13 +65,19 @@ func (c *clearHyperspaceOcclusionCaller) Call(_ context.Context, id string, inpu
 		c.occlusionIndex++
 		return result, nil
 	case "elite-dangerous/fixed-supercruise-sphere-separation":
-		return json.RawMessage(`{"schemaVersion":1,"task":"FIXED_SUPERCRUISE_SPHERE_SEPARATION","completed":true,"control":"PITCH_DOWN_YAW_RIGHT","directionConfirmations":2,"turnPulses":8,"fixedTurnDurationMs":6400,"separationDurationMs":30000,"separationSamples":60,"finalStatusConfirmations":2,"finalSupercruiseConfirmed":true,"finalCommandedThrottle":0,"sampleCount":73}`), nil
+		if inputs["mode"] != "STELLAR_ARRIVAL" {
+			return nil, errors.New("existing Supercruise must use the stellar arrival mode")
+		}
+		return json.RawMessage(`{"schemaVersion":1,"task":"FIXED_SUPERCRUISE_SPHERE_SEPARATION","completed":true,"control":"YAW_LEFT","directionConfirmations":2,"turnPulses":8,"fixedTurnDurationMs":6400,"separationDurationMs":30000,"separationSamples":60,"finalStatusConfirmations":2,"finalSupercruiseConfirmed":true,"finalCommandedThrottle":0,"sampleCount":77,"stellarExit":{"edgeCapturedAt":"edge","clearCapturedAt":"clear","turnPulses":11,"marginPulses":2}}`), nil
 	case "elite-dangerous/compass":
 		if c.supercruiseToggle%2 == 0 {
 			if c.baselineTarget != nil {
 				return c.baselineTarget, nil
 			}
 			return escapeVectorTarget("SOLID", 100, 0, 100), nil
+		}
+		if c.onChargingCompass != nil {
+			c.onChargingCompass()
 		}
 		callIndex := c.compassCallIndex
 		c.compassCallIndex++
@@ -330,7 +339,7 @@ func TestEliteClearHyperspaceOcclusionReusesExistingSupercruiseWithoutTogglingFS
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{`"completed":true`, `"prealignmentProbeCount":0`, `"entryAlignmentEvidence":"EXISTING_SUPERCRUISE_FIXED_SPHERE_SEPARATION"`, `"fixedOutwardTurnCompleted":true`, `"fixedTurnDurationMs":6400`, `"supercruiseEscapeDurationMs":30000`, `"finalOcclusionState":null`} {
+	for _, expected := range []string{`"completed":true`, `"prealignmentProbeCount":0`, `"initialTurnCount":11`, `"entryAlignmentEvidence":"EXISTING_SUPERCRUISE_FIXED_SPHERE_SEPARATION"`, `"fixedOutwardTurnCompleted":true`, `"fixedTurnDurationMs":6400`, `"supercruiseEscapeDurationMs":30000`, `"finalOcclusionState":null`} {
 		if !contains(string(output), expected) {
 			t.Fatalf("missing %s output=%s", expected, output)
 		}
@@ -482,6 +491,43 @@ func TestEliteClearHyperspaceOcclusionRetriesOneFullyMissedFlashingProbe(t *test
 	}
 	if !contains(joined, `"phase":"PREALIGNING_ESCAPE_VECTOR"`) || !contains(joined, `"commandHoldMs":300`) {
 		t.Fatalf("a 6.4-pixel SOLID correction must use the fine 300 ms segment: %s", joined)
+	}
+}
+
+func TestEliteClearHyperspaceOcclusionCapsSlowCompassProbeByElapsedHeatBudget(t *testing.T) {
+	now := time.Unix(1, 0)
+	caller := &clearHyperspaceOcclusionCaller{
+		occlusions: clearThenCruiseOcclusions(),
+		compassTargets: repeatCompassTargets(
+			escapeVectorTarget("SOLID", 5, -4, 6.403),
+			escapeVectorTarget("SOLID", 0, 0, 0),
+		),
+		compassUnavailableAt:      map[int]bool{0: true, 1: true, 2: true},
+		heatPercents:              []int64{51, 51, 51, 51, 51, 51, 51, 51, 51, 51},
+		visiblePositionUnknown:    true,
+		entryRequiresFullThrottle: true,
+	}
+	caller.onChargingCompass = func() {
+		now = now.Add(1300 * time.Millisecond)
+	}
+	reporter := &fixtureReporter{}
+	runner := Runner{
+		Now: func() time.Time { return now },
+		Sleep: func(_ context.Context, duration time.Duration) error {
+			now = now.Add(duration)
+			return nil
+		},
+	}
+	_, err := runner.Run(context.Background(), loadEliteClearHyperspaceOcclusionPackage(t),
+		map[string]any{"targetName": "Seddon Terminal"}, caller, reporter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventsBeforeCancel := joinEventPhases(reporter.payloads)
+	eventsBeforeCancel, _, _ = strings.Cut(eventsBeforeCancel, "PREALIGN_OWNERSHIP_NOT_CONFIRMED_RETRY")
+	if !contains(eventsBeforeCancel, "PREALIGN_CHARGE_WINDOW_ELAPSED") ||
+		strings.Count(eventsBeforeCancel, "COMPASS_SAMPLE_UNAVAILABLE") != 3 {
+		t.Fatalf("first probe did not close after the three slow observations: %s", eventsBeforeCancel)
 	}
 }
 

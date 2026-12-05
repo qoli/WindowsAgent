@@ -3,25 +3,24 @@
 This interruptible linear Streaming Action owns two explicit modes.
 `startMode=NORMAL_SPACE` (also the compatibility default) retains the bounded
 Escape Vector, heat, FSD-entry, and Supercruise separation workflow described
-below. `startMode=SUPERCRUISE` is deliberately much smaller and shares the
-exact mechanical core used by line-of-sight recovery.
+below. `startMode=SUPERCRUISE` uses the stellar mode of the shared
+Supercruise separation Action.
 
 The existing-Supercruise path first commands 0% and requires Status evidence
-for idle Supercruise without either FSD charge or overheating. It then delegates
-to `fixed-supercruise-sphere-separation`. The child requires two consecutive
-full-viewport robust-circle observations that report `DETECTED+READY` and the
-same outward control within four calls. It executes eight 800 ms pulses in that
-direction, then a fixed 30-second 100% separation flight, returns to 0%, and
-confirms Supercruise twice. If the observation window expires without a matching
-pair, the child fails before attitude or 100% input.
+for idle Supercruise without either FSD charge. It calls
+`fixed-supercruise-sphere-separation(mode=STELLAR_ARRIVAL)`. The child observes
+two current stellar footprints, selects an outward yaw, and follows the
+footprint to the side of the viewport at 0%. After watching the limb leave
+and turning farther in the same direction, it confirms idle Supercruise
+without overheating before commanding 100%. It checks for the stellar
+footprint again during separation, then returns to 0% and confirms
+Supercruise twice.
 
-This path never calls the legacy colour/coverage classifier and never maps a
-zero pixel count, detector absence, or disappearing sphere to `CLEAR`. Its
-terminal evidence is
-`EXISTING_SUPERCRUISE_FIXED_SPHERE_SEPARATION`; `finalOcclusionState` and
-`finalStellarCoverageRatio` are null because completion proves only the fixed
-turn, fixed separation interval, retained Supercruise, and commanded 0%.
-Callers still own target restoration/alignment and every later FSD Gate.
+The result retains the `EXISTING_SUPERCRUISE_FIXED_SPHERE_SEPARATION` evidence
+value used by other transit Actions. `initialTurnCount` includes any pulses
+beyond the nominal eight. The child events record the witnessed edge and
+the observed low-signal frames that authorized acceleration. Callers own
+target restoration, alignment, and later FSD Gates.
 
 The Action commands 0% throttle and records `hyperspace-target-occlusion` only
 as diagnostic context. Forward-view CV does not choose an attitude command or
@@ -38,9 +37,13 @@ cancelled. Each prealignment cycle therefore has a strict lifetime:
 
 1. keep throttle at 0% and briefly start Supercruise charging;
 2. require a newer charging Status snapshot;
-3. collect up to sixteen Compass samples at 137 ms cadence, but stop as soon
-   as two consistent SOLID or HOLLOW observations are available;
-4. require at least two consistent SOLID or HOLLOW observations;
+3. sample `compass(mode=ESCAPE_VECTOR_CHARGE)` with 137 ms between observations.
+   Keep the confirmed charge open for at most 3,600 ms, with less time when
+   the latest confirmed starting heat is nearer 70%. Use 180 ms of probe time
+   per percentage point of headroom. The recorded 51% to 69% rise during the
+   first three seconds sets the scale of this budget;
+4. require two samples with matching SOLID or HOLLOW presentation and at most
+   eight reference pixels of total displacement from one another;
 5. cancel charge and verify a newer non-charging Status snapshot;
 6. consume that Compass snapshot with at most one bounded attitude pulse;
 7. invalidate the snapshot and cool before another probe.
@@ -66,11 +69,11 @@ phase; a fixed 100 ms interval reproduced alternating and then fully
 phase-locked `COMPASS_NOT_VISIBLE` bursts. Sixteen samples also cover the
 observed delayed HUD presentation after a later probe charge.
 
-An entire probe can still coincide with a period where both the flashing
-Compass and the short OCR prompt are absent. That single window is not a
-durable domain conclusion: the Action cancels charge, verifies the newer idle
-Status, cools, and consumes another one of the existing eight bounded probes.
-Only exhaustion of the total probe budget fails prealignment.
+An entire probe can coincide with a period where the flashing Compass and
+the short OCR prompt are absent. The Action cancels at the time budget,
+verifies newer idle Status, cools, and can use another of the eight probes.
+An expired probe cannot count as positive direct-entry evidence. The final
+charging alignment also uses the charging Compass mode.
 
 Two complete probes with an unchanged pre-existing Compass marker and no
 `FSD_ESCAPE_VECTOR_REQUIRED` prompt establish the separate

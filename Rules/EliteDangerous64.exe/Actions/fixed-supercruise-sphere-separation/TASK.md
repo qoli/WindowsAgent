@@ -31,3 +31,24 @@ Completion proves only the fixed 6,400 ms outward turn, the fixed 30,000 ms
 separation interval, retained Supercruise state, and commanded 0% throttle. It
 does not prove a sphere edge transition, detector absence, stellar clearance,
 safe FSD charging, prompt clearance, target identity, or target alignment.
+
+The `STELLAR_ARRIVAL` mode is selected explicitly after a hyperspace jump
+or when clearing an existing Supercruise view of a star. It substitutes the
+current-frame `STELLAR_LIMB` observation for circle fitting. Two distinct frames
+choose one yaw direction. With throttle commanded to 0%, the Action tracks the
+footprint toward the same horizontal edge. Full throttle requires a witnessed
+edge footprint, two new low-signal frames, and two more 800 ms pulses in the
+same direction after the edge transition. At least eight pulses run before
+separation. The turn may extend for up to 24 pulses if the star remains visible.
+Brief losses are observed at 0% and may be rejected as ambiguous.
+
+At 0%, the Action can turn while overheating if Supercruise is still active
+and FSD is idle. An overheating flag prohibits acceleration. After acceleration,
+Status remains a live guard and stellar visibility is rechecked immediately
+and at regular five-second control intervals. The 500 ms Status deadlines
+are measured from the throttle command, so observer time counts toward the
+30-second separation interval. A current dense stellar
+footprint aborts separation and commands 0%. The durable events include frame
+times, coverage, edge and angle evidence, and the total number of turn pulses.
+The `STELLAR_ARRIVAL` result proves the observed edge exit and commanded yaw
+margin. The fixed 6,400 ms field records the first eight pulses.

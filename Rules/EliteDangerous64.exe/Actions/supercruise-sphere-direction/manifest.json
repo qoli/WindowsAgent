@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 1,
+  "version": 2,
   "title": "Observe the Elite Dangerous Supercruise obstruction body",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",
@@ -14,7 +14,7 @@
     "native/windows-amd64/elite-supercruise-sphere-cv.dll"
   ],
   "permissions": {
-    "screen": {"operations": ["readRegion"], "maxCalls": 1, "maxPixels": 36864}
+    "screen": {"operations": ["readRegion"], "maxCalls": 9, "maxPixels": 51840}
   },
   "nativeLibraries": {
     "sphere-cv": {

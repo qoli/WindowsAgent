@@ -20,6 +20,15 @@ may escalate; no other condition silently changes sampling or algorithm. This
 Action is deliberately Elite-Dangerous-specific; the generic screen API only
 maps and captures the declared region.
 
+`mode=ESCAPE_VECTOR_CHARGE` uses the fixed reference crop while the parent
+owns a current Supercruise charge. The annulus vote allows the brighter
+charging palette. In the warm phase, the small cyan marker uses a reduced
+red reference to compensate for stellar lighting. A diffuse cyan wash
+preserves the observed annulus and returns an unknown marker. The attempts
+record distinguishes a charging annulus from a diffuse flash. This mode
+finishes with one capture so a missing marker can be sampled again within
+the parent's heat budget.
+
 The Action first confirms the orange Compass itself. It uses the reference
 orange mask only for a bounded Hough-style center/radius vote, searches the
 reviewed 24–34 reference-pixel radius range and the calibrated Compass-center

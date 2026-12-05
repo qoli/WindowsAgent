@@ -29,7 +29,76 @@ CONTROLS = {
     7: "PITCH_DOWN_YAW_LEFT", 8: "PITCH_DOWN_YAW_RIGHT",
 }
 
+LIMB_REFERENCE_WIDTH = 1920
+LIMB_STRIP_Y = [44, 134, 224, 314, 404, 494, 584, 674, 764]
+LIMB_STRIP_HEIGHT = 3
+LIMB_CELL_WIDTH = 120
+LIMB_PIXEL_STRIDE = 15
+LIMB_COLUMNS = LIMB_REFERENCE_WIDTH // LIMB_CELL_WIDTH
+LIMB_CELL_SAMPLES = (LIMB_CELL_WIDTH // LIMB_PIXEL_STRIDE) * LIMB_STRIP_HEIGHT
+LIMB_TOTAL_SAMPLES = (LIMB_REFERENCE_WIDTH // LIMB_PIXEL_STRIDE) * LIMB_STRIP_HEIGHT * len(LIMB_STRIP_Y)
+
+def is_luminous(pixel):
+    red = pixel // 65536
+    green = (pixel // 256) % 256
+    blue = pixel % 256
+    return red >= 205 or (green >= 180 and blue >= 120) or (blue >= 215 and green >= 110)
+
+def observe_stellar_limb():
+    count = 0
+    x_sum = 0
+    left_edge = False
+    right_edge = False
+    first_capture = None
+    last_capture = None
+    dense_cells = {}
+    for y in LIMB_STRIP_Y:
+        strip = observer.screen.read_region(x=0, y=y, w=LIMB_REFERENCE_WIDTH, h=LIMB_STRIP_HEIGHT, sampling="reference")
+        image = strip["image"]
+        pixels = image["pixels"]
+        if image["width"] != LIMB_REFERENCE_WIDTH or image["height"] != LIMB_STRIP_HEIGHT or image["encoding"] != "rgb24-packed" or len(pixels) != LIMB_REFERENCE_WIDTH * LIMB_STRIP_HEIGHT:
+            return job.fail(code="STELLAR_LIMB_EVIDENCE_INVALID", message="stellar limb requires each full-width RGB reference strip")
+        last_capture = strip["frame"]["capturedAt"]
+        if first_capture == None:
+            first_capture = last_capture
+        for x in range(0, LIMB_REFERENCE_WIDTH, LIMB_CELL_WIDTH):
+            cell_count = 0
+            cell_x_sum = 0
+            for row in range(LIMB_STRIP_HEIGHT):
+                row_start = row * LIMB_REFERENCE_WIDTH
+                for column in range(x + LIMB_PIXEL_STRIDE // 2, x + LIMB_CELL_WIDTH, LIMB_PIXEL_STRIDE):
+                    if is_luminous(pixels[row_start + column]):
+                        cell_count += 1
+                        cell_x_sum += column
+            if cell_count * 2 >= LIMB_CELL_SAMPLES:
+                dense_cells[(y, x)] = (cell_count, cell_x_sum)
+    strip_spacing = LIMB_STRIP_Y[1] - LIMB_STRIP_Y[0]
+    for (y, x), (cell_count, cell_x_sum) in dense_cells.items():
+        has_neighbor = (
+            (y - strip_spacing, x) in dense_cells or (y + strip_spacing, x) in dense_cells or
+            (y, x - LIMB_CELL_WIDTH) in dense_cells or (y, x + LIMB_CELL_WIDTH) in dense_cells
+        )
+        if has_neighbor:
+            count += cell_count
+            x_sum += cell_x_sum
+            left_edge = left_edge or x == 0
+            right_edge = right_edge or x == (LIMB_COLUMNS - 1) * LIMB_CELL_WIDTH
+    return {
+        "schemaVersion": 1,
+        "stellarLimb": {
+            "state": "VISIBLE" if count > 0 else "LOW_SIGNAL",
+            "centerColumn": float(x_sum) / float(count) / REFERENCE_SCALE if count > 0 else None,
+            "coveragePermille": count * 1000 // LIMB_TOTAL_SAMPLES,
+            "leftEdge": left_edge,
+            "rightEdge": right_edge,
+            "firstCapturedAt": first_capture,
+            "capturedAt": last_capture,
+        },
+    }
+
 def main(ctx):
+    if ctx.inputs.get("mode") == "STELLAR_LIMB":
+        return observe_stellar_limb()
     sample = observer.screen.read_region(x=0, y=0, w=WIDTH, h=HEIGHT, sampling="reference")
     library = native.load_library(LIBRARY)
     analyze = library.bind(

@@ -46,11 +46,13 @@ def is_orange(red, green, blue):
 def pixel_channels(pixel):
     return [pixel // 65536, (pixel // 256) % 256, pixel % 256]
 
-def build_responses(pixels):
+def build_responses(pixels, charging=False):
     orange = []
+    ring = []
     strict = []
     opponent = []
     orange_count = 0
+    ring_count = 0
     for pixel in pixels:
         channels = pixel_channels(pixel)
         red = channels[0]
@@ -60,12 +62,25 @@ def build_responses(pixels):
         orange.append(orange_pixel)
         if orange_pixel:
             orange_count += 1
+        ring_pixel = orange_pixel or (charging and green >= 75 and max(red, green, blue) >= 135)
+        ring.append(ring_pixel)
+        if ring_pixel:
+            ring_count += 1
         cyan_floor = min(green, blue)
         strict.append(255 if cyan_floor >= 100 and cyan_floor >= red + 12 and abs(green - blue) <= 48 else 0)
         opponent.append(max(0, cyan_floor - red))
+    if charging and orange_count >= MIN_ORANGE_PIXELS_REFERENCE:
+        for index, pixel in enumerate(pixels):
+            red, green, blue = pixel_channels(pixel)
+            cyan_floor = min(green, blue)
+            red_reference = red * 85 // 100
+            strict[index] = 255 if cyan_floor >= 100 and cyan_floor >= red_reference + 12 and abs(green - blue) <= 48 else 0
+            opponent[index] = max(0, cyan_floor - red_reference)
     return {
         "orange": orange,
         "orangeCount": orange_count,
+        "ring": ring,
+        "ringCount": ring_count,
         "strict": strict,
         "opponent": opponent,
     }
@@ -484,7 +499,19 @@ def route_output(route):
 def empty_route(solid_threshold, hollow_threshold, margin):
     return classify_route({"solidScore": 0.0, "hollowScore": 0.0, "solid": None, "hollow": None, "clusterCount": 0}, solid_threshold, hollow_threshold, margin)
 
-def analyze_sample(sample, expected_sampling):
+def has_diffuse_charging_flash(pixels, width, center_x, center_y):
+    cyan_count = 0
+    for y in range(center_y - 12, center_y + 13, 3):
+        for x in range(center_x - 12, center_x + 13, 3):
+            red, green, blue = pixel_channels(pixels[y * width + x])
+            cyan_floor = min(green, blue)
+            if cyan_floor >= 100 and cyan_floor >= red + 12:
+                cyan_count += 1
+    # A large interior cyan wash produced marker-shaped fragments during the
+    # FSD animation. Preserve the annulus and wait for locally distinct ink.
+    return cyan_count > 27
+
+def analyze_sample(sample, expected_sampling, charging=False):
     if sample["sampling"] != expected_sampling:
         return job.fail(code="COMPASS_EVIDENCE_INVALID", message="Compass region sampling does not match the requested " + expected_sampling + " path")
     coordinate_space = sample["coordinateSpace"]
@@ -513,14 +540,15 @@ def analyze_sample(sample, expected_sampling):
     scale_x = image_width / float(ROI_WIDTH)
     scale_y = image_height / float(ROI_HEIGHT)
     scale = (scale_x + scale_y) / 2.0
-    responses = build_responses(pixels)
-    reference_orange = native_mask_to_reference(responses["orange"], image_width, image_height)
-    geometry = locate_compass_circle(reference_orange, ROI_WIDTH, ROI_HEIGHT, responses["orangeCount"], len(pixels), FAST_CENTER_MIN, FAST_CENTER_MAX_EXCLUSIVE)
+    responses = build_responses(pixels, charging)
+    reference_ring = native_mask_to_reference(responses["ring"], image_width, image_height)
+    geometry = locate_compass_circle(reference_ring, ROI_WIDTH, ROI_HEIGHT, responses["orangeCount"], len(pixels), FAST_CENTER_MIN, FAST_CENTER_MAX_EXCLUSIVE)
     minimum_orange = int(MIN_ORANGE_PIXELS_REFERENCE * scale_x * scale_y)
-    geometry_verified = responses["orangeCount"] >= minimum_orange and geometry["visible"]
+    geometry_verified = responses["ringCount"] >= minimum_orange and geometry["visible"]
     strict_route = empty_route(STRICT_SOLID_THRESHOLD, STRICT_HOLLOW_THRESHOLD, STRICT_MARGIN)
     opponent_route = empty_route(OPPONENT_SOLID_THRESHOLD, OPPONENT_HOLLOW_THRESHOLD, OPPONENT_MARGIN)
-    if geometry_verified:
+    diffuse_flash = charging and geometry_verified and has_diffuse_charging_flash(pixels, image_width, geometry["centerX"], geometry["centerY"])
+    if geometry_verified and not diffuse_flash:
         compass_center_x = geometry["centerX"] * scale_x
         compass_center_y = geometry["centerY"] * scale_y
         compass_radius = geometry["radius"] * scale
@@ -539,6 +567,7 @@ def analyze_sample(sample, expected_sampling):
         "geometryVerified": geometry_verified,
         "strictRoute": strict_route,
         "opponentRoute": opponent_route,
+        "diffuseFlash": diffuse_flash,
     }
 
 def reference_escalation_reason(analysis):
@@ -766,6 +795,7 @@ def localized_reference_sample(wide_sample, geometry):
     }
 
 def main(ctx):
+    charging = ctx.inputs.get("mode") == "ESCAPE_VECTOR_CHARGE"
     sample = observer.screen.read_region(
         x = ROI_X,
         y = ROI_Y,
@@ -773,8 +803,17 @@ def main(ctx):
         h = ROI_HEIGHT,
         sampling = "reference",
     )
-    reference_analysis = analyze_sample(sample, "reference")
+    reference_analysis = analyze_sample(sample, "reference", charging)
     escalation_reason = reference_escalation_reason(reference_analysis)
+    if charging:
+        if not reference_analysis["geometryVerified"]:
+            return job.fail(code="COMPASS_NOT_VISIBLE", message="charging Compass has no verified annulus in the current fixed window")
+        return result_output(
+            reference_analysis,
+            "REFERENCE_FAST_PATH",
+            [attempt_output(reference_analysis, "ACCEPTED", "CHARGING_COMPASS_DIFFUSE_FLASH" if reference_analysis["diffuseFlash"] else "CHARGING_COMPASS_ANNULUS_CONFIRMED")],
+            localization_output("FIXED_96", sample, reference_analysis["geometry"]),
+        )
     if escalation_reason == None:
         return result_output(
             reference_analysis,
