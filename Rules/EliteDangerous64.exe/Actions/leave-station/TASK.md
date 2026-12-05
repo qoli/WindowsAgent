@@ -1,6 +1,6 @@
 # Elite Dangerous serviced Auto Launch and leave station
 
-This version 11 interruptible linear Streaming Action begins only after a supervising
+This interruptible linear Streaming Action begins only after a supervising
 model supplies `stationConfirmed: true` for the visible docked cockpit menu.
 It first delegates to `elite-dangerous/prepare-auto-launch` with
 `activateAutoLaunch=true`. The child reads the remembered four-tile service
@@ -38,6 +38,12 @@ Mass Lock OFF gate, and its events mark those unobserved fields explicitly.
 Each contributing frame must be classified `STOPPED`; `LOW_SPEED`, `MOVING`,
 or `UNKNOWN` clears the count. Failure to confirm zero within 60 samples fails
 the workflow instead of reporting completion from the throttle command alone.
+
+If commanded 100% yields no measured departure progress halfway through
+the existing 20-sample progress gate, two current stopped or low-speed
+observations with Mass Lock ON and the Auto Launch prompt absent allow one
+reapplication of that same binding. The event records the reapplication.
+The existing progress deadline and 0% failure compensation still apply.
 
 Every update separates `commandedThrottle` from `observedSpeedState` and
 `observedSpeedDisplayValue`. A successful input command is not reported as

@@ -24,6 +24,7 @@ type leaveStationCaller struct {
 	unknownLowSpeedFrom          int
 	stopEvidenceNever            bool
 	departureSpeedAlwaysLow      bool
+	departureNeedsReapply        bool
 	wgcFailuresAfterThrottle100  int
 	wgcFailuresAfterThrottleZero int
 	throttleZeroCommanded        bool
@@ -44,6 +45,12 @@ func (c *leaveStationCaller) isAutoLaunchCycle() bool {
 }
 
 func (c *leaveStationCaller) visibleSpeed() (int, bool) {
+	if c.departureNeedsReapply && len(c.throttles) > 0 {
+		if len(c.throttles) == 1 {
+			return 6, true
+		}
+		return 76, true
+	}
 	if c.speedByCycle != nil {
 		value, ok := c.speedByCycle[c.cycle]
 		return value, ok
@@ -414,8 +421,45 @@ func TestEliteLeaveStationWorkflowSendsThrottleZeroWhenDepartureMakesNoSpeedProg
 	if err == nil || !strings.Contains(err.Error(), "Throttle 100 produced no confirmed departure speed progress") {
 		t.Fatalf("error=%v", err)
 	}
-	if len(caller.throttles) != 2 || caller.throttles[0] != 100 || caller.throttles[1] != 0 {
+	if len(caller.throttles) != 3 || caller.throttles[0] != 100 || caller.throttles[1] != 100 || caller.throttles[2] != 0 {
 		t.Fatalf("failure compensation throttle controls=%v", caller.throttles)
+	}
+}
+
+func TestEliteLeaveStationWorkflowReappliesThrottleAfterMeasuredStall(t *testing.T) {
+	pkg := loadEliteLeaveStationPackage(t)
+	caller := &leaveStationCaller{massOffAt: 25, departureNeedsReapply: true}
+	reporter := &leaveStationReporter{}
+	output, err := (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), pkg, map[string]any{"stationConfirmed": true}, caller, reporter,
+	)
+	if err != nil || !strings.Contains(string(output), `"finalMassLock":"OFF"`) ||
+		len(caller.throttles) != 3 || caller.throttles[0] != 100 || caller.throttles[1] != 100 || caller.throttles[2] != 0 {
+		t.Fatalf("output=%s error=%v throttle controls=%v", output, err, caller.throttles)
+	}
+	reapplied := 0
+	for _, event := range reporter.payloads {
+		if event["gateDecision"] == "THROTTLE_REAPPLIED_AFTER_CONFIRMED_LOW_SPEED" {
+			reapplied++
+			if event["observedSpeedRawCandidate"] != float64(6) || event["massLock"] != "ON" || event["throttleCommand"] == nil {
+				t.Fatalf("reapplication lacks the observed speed, mass lock or input evidence: %v", event)
+			}
+		}
+	}
+	if reapplied != 1 {
+		t.Fatalf("reapplication event count=%d", reapplied)
+	}
+}
+
+func TestEliteLeaveStationWorkflowDoesNotReapplyThrottleForUnreadableSpeed(t *testing.T) {
+	pkg := loadEliteLeaveStationPackage(t)
+	caller := &leaveStationCaller{massOffAt: 2000, unknownLowSpeedFrom: 12}
+	_, err := (Runner{Sleep: immediateSleep}).Run(
+		context.Background(), pkg, map[string]any{"stationConfirmed": true}, caller, &leaveStationReporter{},
+	)
+	if err == nil || !strings.Contains(err.Error(), "Throttle 100 produced no confirmed departure speed progress") ||
+		len(caller.throttles) != 2 || caller.throttles[0] != 100 || caller.throttles[1] != 0 {
+		t.Fatalf("error=%v throttle controls=%v", err, caller.throttles)
 	}
 }
 

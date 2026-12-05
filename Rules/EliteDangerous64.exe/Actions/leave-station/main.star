@@ -431,6 +431,8 @@ def main(ctx):
     unknown_mass_lock_count = 0
     departure_progress_seen = False
     departure_samples = 0
+    low_speed_after_full_throttle = 0
+    full_throttle_reapplied = False
     for _ in range(DEPARTURE_LIMIT):
         attempt = observe()
         sample += 1
@@ -461,7 +463,21 @@ def main(ctx):
         else:
             unknown_mass_lock_count = 0
             mass_lock_off_count = 0
+        settled_low_speed = mass_lock == "ON" and observation["flightStatus"] == "UNKNOWN" and observation["observedSpeedState"] in ["STOPPED", "LOW_SPEED"]
+        low_speed_after_full_throttle = low_speed_after_full_throttle + 1 if settled_low_speed else 0
+        reapply_full_throttle = (
+            not departure_progress_seen and
+            not full_throttle_reapplied and
+            departure_samples >= DEPARTURE_PROGRESS_LIMIT // 2 and
+            low_speed_after_full_throttle >= AUTO_LAUNCH_LOW_SPEED_CONFIRMATIONS
+        )
         departure_decision = "MASS_LOCK_RELEASE_CONFIRMED" if mass_lock_off_count >= MASS_LOCK_OFF_STABLE else "WAITING_FOR_MASS_LOCK_RELEASE"
+        throttle_command = None
+        if reapply_full_throttle:
+            throttle_command = action.call(id="elite-dangerous/set-throttle", inputs={"percent": 100})
+            full_throttle_reapplied = True
+            departure_decision = "THROTTLE_REAPPLIED_AFTER_CONFIRMED_LOW_SPEED"
+            stream.activity(message="Reapplied 100% throttle after confirming low speed in the departure lane", level="info")
         gate = gate_state(
             auto_launch_seen=True,
             samples_since_auto_launch_seen=samples_since_auto_launch_seen,
@@ -472,7 +488,7 @@ def main(ctx):
             handover_candidate=True,
             decision=departure_decision,
         )
-        emit_update("DEPARTING", sample, observation, gate, commanded_throttle=100)
+        emit_update("DEPARTING", sample, observation, gate, commanded_throttle=100, throttle_command=throttle_command)
         if mass_lock_off_count >= MASS_LOCK_OFF_STABLE:
             stream.activity(message="Mass Lock released", level="info")
             return complete_stopped_departure(sample, observation, gate, wgc_error_count, samples_since_auto_launch_seen, movement_seen, maximum_observed_speed, low_speed_samples, handover_evidence, clear_failure_compensation=True)
