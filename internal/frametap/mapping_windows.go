@@ -74,6 +74,22 @@ func CreatePublisher(name string) (Publisher, error) {
 }
 
 func OpenReader(name string) (Reader, error) {
+	reader, err := openReader(name)
+	if err != nil {
+		return nil, err
+	}
+	return reader, nil
+}
+
+func OpenSlotReader(name string) (SlotReader, error) {
+	reader, err := openReader(name)
+	if err != nil {
+		return nil, err
+	}
+	return reader, nil
+}
+
+func openReader(name string) (*mapping, error) {
 	if err := ValidateName(name); err != nil {
 		return nil, err
 	}
@@ -138,51 +154,76 @@ func (m *mapping) Publish(ctx context.Context, frame videocapture.Frame) error {
 }
 
 func (m *mapping) Latest(ctx context.Context, after time.Time) (videocapture.Frame, error) {
+	slot, pixels, err := m.readLatest(ctx, after, true)
+	if err != nil {
+		return videocapture.Frame{}, err
+	}
+	return videocapture.Frame{
+		Sequence: slot.Sequence, ScheduledAt: slot.ScheduledAt, ObservedAt: slot.ObservedAt,
+		ForegroundExecutable: slot.ForegroundExecutable, Width: Width, Height: Height,
+		PixelFormat: videocapture.PixelFormatBGRX32BottomUp, Pixels: pixels,
+	}, nil
+}
+
+func (m *mapping) LatestSlot(ctx context.Context, after time.Time) (Slot, error) {
+	slot, _, err := m.readLatest(ctx, after, false)
+	return slot, err
+}
+
+func (m *mapping) readLatest(ctx context.Context, after time.Time, includePixels bool) (Slot, []byte, error) {
 	if m == nil || m.write || m.view == 0 {
-		return videocapture.Frame{}, errors.New("frame tap reader is closed")
+		return Slot{}, nil, errors.New("frame tap reader is closed")
 	}
 	for attempt := 0; attempt < 8; attempt++ {
 		if err := ctx.Err(); err != nil {
-			return videocapture.Frame{}, err
+			return Slot{}, nil, err
 		}
 		generation := atomic.LoadUint64((*uint64)(unsafe.Pointer(&m.bytes[16])))
 		if generation == 0 {
-			return videocapture.Frame{}, ErrNoFrame
+			return Slot{}, nil, ErrNoFrame
 		}
 		if generation%2 != 0 {
 			time.Sleep(time.Millisecond)
 			continue
 		}
 		header := append([]byte(nil), m.bytes[:HeaderBytes]...)
-		pixels := append([]byte(nil), m.bytes[HeaderBytes:]...)
+		var pixels []byte
+		if includePixels {
+			pixels = append([]byte(nil), m.bytes[HeaderBytes:]...)
+		}
 		if generation != atomic.LoadUint64((*uint64)(unsafe.Pointer(&m.bytes[16]))) {
 			continue
 		}
-		frame, err := decodeFrame(header, pixels)
+		slot, err := decodeSlot(header)
 		if err != nil {
-			return videocapture.Frame{}, err
+			return Slot{}, nil, err
 		}
-		if !frame.ScheduledAt.After(after) {
-			return videocapture.Frame{}, ErrNoNewFrame
+		if !slot.ScheduledAt.After(after) {
+			return Slot{}, nil, ErrNoNewFrame
 		}
-		return frame, nil
+		return slot, pixels, nil
 	}
-	return videocapture.Frame{}, errors.New("frame tap changed during every read attempt")
+	return Slot{}, nil, errors.New("frame tap changed during every read attempt")
 }
 
-func decodeFrame(header, pixels []byte) (videocapture.Frame, error) {
-	if len(header) != HeaderBytes || len(pixels) != PixelBytes || string(header[:8]) != string(mappingMagic[:]) || binary.LittleEndian.Uint32(header[8:12]) != 1 || binary.LittleEndian.Uint32(header[12:16]) != HeaderBytes || binary.LittleEndian.Uint32(header[48:52]) != Width || binary.LittleEndian.Uint32(header[52:56]) != Height || binary.LittleEndian.Uint32(header[56:60]) != 1 || binary.LittleEndian.Uint32(header[64:68]) != PixelBytes {
-		return videocapture.Frame{}, errors.New("frame tap header identity is invalid")
+func decodeSlot(header []byte) (Slot, error) {
+	if len(header) != HeaderBytes || string(header[:8]) != string(mappingMagic[:]) || binary.LittleEndian.Uint32(header[8:12]) != 1 || binary.LittleEndian.Uint32(header[12:16]) != HeaderBytes || binary.LittleEndian.Uint32(header[48:52]) != Width || binary.LittleEndian.Uint32(header[52:56]) != Height || binary.LittleEndian.Uint32(header[56:60]) != 1 || binary.LittleEndian.Uint32(header[64:68]) != PixelBytes {
+		return Slot{}, errors.New("frame tap header identity is invalid")
 	}
 	length := int(binary.LittleEndian.Uint32(header[60:64]))
 	if length < 1 || length > foregroundMax {
-		return videocapture.Frame{}, errors.New("frame tap foreground length is invalid")
+		return Slot{}, errors.New("frame tap foreground length is invalid")
 	}
-	frame := videocapture.Frame{Sequence: binary.LittleEndian.Uint64(header[40:48]), ScheduledAt: time.Unix(0, int64(binary.LittleEndian.Uint64(header[24:32]))).UTC(), ObservedAt: time.Unix(0, int64(binary.LittleEndian.Uint64(header[32:40]))).UTC(), ForegroundExecutable: string(header[128 : 128+length]), Width: Width, Height: Height, PixelFormat: videocapture.PixelFormatBGRX32BottomUp, Pixels: pixels}
-	if err := frame.Validate(); err != nil {
-		return videocapture.Frame{}, err
+	slot := Slot{
+		Sequence:             binary.LittleEndian.Uint64(header[40:48]),
+		ScheduledAt:          time.Unix(0, int64(binary.LittleEndian.Uint64(header[24:32]))).UTC(),
+		ObservedAt:           time.Unix(0, int64(binary.LittleEndian.Uint64(header[32:40]))).UTC(),
+		ForegroundExecutable: string(header[128 : 128+length]),
 	}
-	return frame, nil
+	if slot.Sequence == 0 || slot.ScheduledAt.IsZero() || slot.ScheduledAt.Nanosecond() != 0 || slot.ObservedAt.IsZero() {
+		return Slot{}, errors.New("frame tap slot identity or timestamps are invalid")
+	}
+	return slot, nil
 }
 
 func (m *mapping) Close() error {

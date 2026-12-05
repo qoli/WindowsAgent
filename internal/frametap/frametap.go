@@ -35,6 +35,18 @@ type Reader interface {
 	Close() error
 }
 
+type Slot struct {
+	Sequence             uint64    `json:"sequence"`
+	ScheduledAt          time.Time `json:"scheduledAt"`
+	ObservedAt           time.Time `json:"observedAt"`
+	ForegroundExecutable string    `json:"foregroundExecutable"`
+}
+
+type SlotReader interface {
+	LatestSlot(context.Context, time.Time) (Slot, error)
+	Close() error
+}
+
 func ValidateName(name string) error {
 	const prefix = `Local\WindowsAgent.Evidence.`
 	if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".v1") || len(name) > 180 {
