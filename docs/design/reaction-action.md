@@ -2,15 +2,16 @@
 
 ## Status
 
-**Draft.** This proposal gives callers a finite watch that invokes a
+**Partially landed.** The Go host gives callers a finite watch that invokes a
 detector with rectangle coordinates on the shared 1 FPS Evidence cadence.
 Registration requires an active Visual Log session. The first eligible
 match starts an existing Streaming Action at most once per registration.
 
 ## Registration
 
-The registration binds the current foreground process and its Rule. The
-caller supplies four fields. The IDs in this example are illustrative.
+`POST /v1/reaction-actions/register` binds the current foreground process and
+its Rule. The caller supplies four fields. The IDs in this example are
+illustrative.
 
 ```json
 {
@@ -25,12 +26,14 @@ caller supplies four fields. The IDs in this example are illustrative.
 | --- | --- |
 | `durationSeconds` | Positive integer duration in seconds from acceptance. The host returns the resulting `expiresAt`. |
 | `region` | Rectangle in the shared 1920×1080 frame. The origin is the top-left pixel. The right and bottom edges `x2` and `y2` are exclusive. The rectangle must have positive area within the frame. |
-| `detector` | The ID of the Rule-defined function that receives the four coordinates from `region` and returns a Boolean. |
+| `detector` | The ID of a public finite Action in the same Rule. Its input schema accepts the four coordinates from `region` and its output schema declares a JSON boolean. |
 | `onMatch` | The ID and schema-validated inputs of a public Streaming Action in the same Rule. The host resolves and validates it before arming the watch. |
 
-An accepted registration returns its invocation ID, `expiresAt`, and status,
-watch, and stop targets. The caller creates each watch explicitly. The
-[Action Registration Model](action-registration-model.md) covers Rule v6
+An accepted registration returns HTTP `202` with an invocation ID,
+`expiresAt`, and watch and stop targets. The `Location` header points to the
+existing invocation status resource. Registration uses the Capture Agent's
+network reachability boundary and resolves both IDs from the public Action
+catalog of the foreground Rule. The [Action Registration Model](action-registration-model.md) covers Rule v6
 eligibility and catalog declarations.
 
 ## Detector function
@@ -39,9 +42,10 @@ eligibility and catalog declarations.
 detector(x1, y1, x2, y2) → Bool
 ```
 
-Reaction passes the four registered coordinates in that order on every call.
-The Rule owns the detector's implementation, including how it uses the
-coordinates, obtains its inputs, and decides the result. For example, an OCR
+Reaction supplies these arguments as the flat JSON inputs object
+`{"x1":120,"y1":80,"x2":560,"y2":150}`. The Action returns a JSON root
+`true` or `false`. The Rule owns the detector's implementation, including how
+it uses the coordinates, obtains its inputs, and decides the result. An OCR
 detector can obtain an image for the rectangle and test for a keyword.
 
 ## Shared 1 FPS source
@@ -55,8 +59,8 @@ the authenticated local status interfaces and the configured frame tap.
   that same tap. The tap must be readable and have a frame from the current
   run. See [Evidence Recorder](evidence-recorder-runtime.md).
 
-The host rejects an unmet prerequisite with an error naming the unavailable
-dependency. On acceptance, it records the Visual Log session ID and binds
+The host returns HTTP `503` with `reaction_source_unavailable` for an
+unavailable source. On acceptance, it records the Visual Log session ID and binds
 the watch to the Evidence run ID and tap. The Watchdog owns Visual Log
 process availability. The operator or caller starts the finite Evidence run
 through its existing control interface before registering.
@@ -71,17 +75,16 @@ flowchart LR
 ```
 
 Evidence produces one 1920×1080 BGRX frame per successful 1 FPS slot. Each
-consumer keeps its own cursor on the local shared-memory tap. Fresh slots
-pace Reaction's detector calls. Visual Log produces its untrusted
+consumer keeps its own cursor on the local shared-memory tap. Reaction reads
+slot metadata to pace its detector calls. Visual Log produces its untrusted
 descriptions at its own configured interval.
 
 ## Matching and handoff
 
-The watch schedules detector calls from slots scheduled and observed after
+The watch considers slots with scheduled and observed timestamps after
 acceptance, with at most one evaluation per slot and one evaluation in flight
-per registration.
-It reads the newest available slot after the previous one. A slot that was
-overwritten while the detector ran is skipped. A gap or an unchanged tap
+per registration. It reads the newest available slot after the previous one.
+A slot that was overwritten while the detector ran is skipped. A gap or an unchanged tap
 cursor leaves the watch waiting while the bound source is available. A
 `false` result also keeps it waiting. A detector or tap error ends the watch
 with an explicit failure.
@@ -104,7 +107,7 @@ and before `expiresAt`. The attempt uses the
 
 | Reaction result | Meaning |
 | --- | --- |
-| `COMPLETED` with outcome `started` | The target invocation was accepted. The result includes its invocation ID and watch target. |
+| `COMPLETED` with outcome `started` | The target invocation was accepted. The output includes its `targetInvocationId`, `targetWatch`, and, for interruptible targets, `targetStop`. |
 | `COMPLETED` with outcome `expired` | The deadline elapsed before handoff. |
 | `CANCELLED` | Stop won before handoff. It cancels any in-flight detector evaluation. |
 | `FAILED` | A source, foreground, detector, journal, or target start failure ended the registration. The outcome records the failing stage. |
@@ -117,6 +120,20 @@ A later watch requires a fresh registration.
 The event journal records the registration, match, and terminal result.
 The match record identifies the Evidence run and slot that scheduled the
 detector call, the slot's scheduled and observed timestamps, the rectangle,
-foreground executable, detector ID, and target Action ID. A successful
-handoff links the Reaction invocation to the target invocation. The
-target's own events report its execution outcome.
+foreground executable, detector ID, and target Action ID. The target's
+`action.started` records the `action.reaction.matched` event ID as its
+`causationId`. The target's own events report its execution outcome.
+
+## Windows trial
+
+On 2026-12-05, Capture Agent `0.1.16-reaction-action-trial` ran two
+registrations in a signed-in Windows session with Elite Dangerous in the
+foreground, active Visual Log, and a shared Evidence run.
+
+- With no target lock, the Reaction completed as `expired`. Its watch
+  replay contained the start and terminal events.
+- With the target already locked, the first eligible slot matched. The
+  Reaction started one `elite-dangerous/return-to-main-menu` invocation.
+  Its start event linked to the match by `causationId` and its terminal
+  output reported two main-menu confirmations. A fresh capture
+  independently showed the main menu.
