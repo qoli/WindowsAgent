@@ -8,6 +8,7 @@
       "state":{"enum":["CLEAR","PARTIAL","BLOCKING","UNKNOWN"]},
       "brightPixelCount":{"type":"integer","minimum":0,"maximum":58800},
       "warmOrangePixelCount":{"type":"integer","minimum":0,"maximum":58800},
+      "orbitalHudPixelCount":{"enum":[0,28]},
       "stellarPixelCount":{"type":"integer","minimum":0,"maximum":58800},
       "sampledPixelCount":{"const":58800},
       "brightRatio":{"type":"number","minimum":0,"maximum":1},

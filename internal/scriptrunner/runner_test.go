@@ -2473,12 +2473,26 @@ func TestEliteHyperspaceTargetOcclusionReportsCoverageAndEscapeDirection(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
+	paintOrbitalSpine := func(strips map[int64][]any) {
+		for _, y := range []int64{440, 580} {
+			for row := range 7 {
+				strips[y][row*1680+1188-120] = uint32(0xFBCF00)
+				strips[y][row*1680+1189-120] = uint32(0xF5CC00)
+			}
+		}
+		for row := range 7 {
+			for x := 1345; x < 1351; x++ {
+				strips[580][row*1680+x-120] = uint32(0xF0ACAA)
+			}
+		}
+	}
 	for _, test := range []struct {
 		name        string
 		paint       func(map[int64][]any)
 		wantState   string
 		wantControl any
 		wantSafe    bool
+		wantHUD     int
 	}{
 		{
 			name: "full stellar disc has no invented direction",
@@ -2524,6 +2538,30 @@ func TestEliteHyperspaceTargetOcclusionReportsCoverageAndEscapeDirection(t *test
 			wantState: "CLEAR", wantControl: nil, wantSafe: true,
 		},
 		{
+			name:  "isolated orbital scale spine leaves external bright pixels",
+			paint: paintOrbitalSpine, wantState: "CLEAR", wantControl: "PITCH_UP", wantSafe: true, wantHUD: 28,
+		},
+		{
+			name: "break in one orbital strip retains both samples",
+			paint: func(strips map[int64][]any) {
+				paintOrbitalSpine(strips)
+				strips[440][1188-120] = uint32(0)
+			},
+			wantState: "CLEAR", wantControl: "PITCH_UP", wantSafe: false,
+		},
+		{
+			name: "bright star can extend across the orbital scale coordinates",
+			paint: func(strips map[int64][]any) {
+				paintOrbitalSpine(strips)
+				for row := range 7 {
+					for x := 1186; x < 1192; x++ {
+						strips[580][row*1680+x-120] = uint32(0xFBCF00)
+					}
+				}
+			},
+			wantState: "CLEAR", wantControl: "PITCH_UP", wantSafe: false,
+		},
+		{
 			name: "empty starfield is clear",
 			paint: func(map[int64][]any) {
 			},
@@ -2555,6 +2593,10 @@ func TestEliteHyperspaceTargetOcclusionReportsCoverageAndEscapeDirection(t *test
 			occlusion := result["occlusion"].(map[string]any)
 			if occlusion["state"] != test.wantState || occlusion["recommendedControl"] != test.wantControl || occlusion["safeToCharge"] != test.wantSafe {
 				t.Fatalf("occlusion=%#v", occlusion)
+			}
+			if occlusion["orbitalHudPixelCount"] != float64(test.wantHUD) ||
+				(test.wantHUD > 0 && occlusion["stellarPixelCount"] != float64(42)) {
+				t.Fatalf("orbital HUD evidence=%#v", occlusion)
 			}
 			if occlusion["sampledPixelCount"] != float64(58800) || len(occlusion["gridCoverageRatios"].([]any)) != 25 {
 				t.Fatalf("sampling evidence=%#v", occlusion)

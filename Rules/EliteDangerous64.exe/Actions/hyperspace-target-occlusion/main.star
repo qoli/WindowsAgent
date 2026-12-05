@@ -6,6 +6,9 @@ ROI_WIDTH = 1680
 ROI_HEIGHT = 900
 STRIP_HEIGHT = 7
 STRIP_Y = [20, 160, 300, 440, 580]
+ORBITAL_SPINE_X = 1188
+ORBITAL_SPINE_WIDTH = 2
+ORBITAL_SPINE_STRIP_Y = [440, 580]
 SAMPLED_CENTER_Y = 230.0
 GRID_COLUMNS = 5
 GRID_ROWS = 5
@@ -26,9 +29,26 @@ def is_bright(red, green, blue):
 def is_warm_orange(red, green, blue):
     return red >= 150 and green >= 55 and red >= blue + 25 and green >= blue + 10
 
+def has_isolated_orbital_spine(pixels):
+    left = ORBITAL_SPINE_X - ROI_X
+    right = left + ORBITAL_SPINE_WIDTH
+    for y in range(STRIP_HEIGHT):
+        for x in range(left - 1, right + 1):
+            pixel = pixels[y * ROI_WIDTH + x]
+            red = pixel // 65536
+            green = (pixel // 256) % 256
+            blue = pixel % 256
+            if left <= x and x < right:
+                if red < 230 or green < 185 or blue > 25:
+                    return False
+            elif is_bright(red, green, blue):
+                return False
+    return True
+
 def main(ctx):
     cell_width = ROI_WIDTH // GRID_COLUMNS
-    grid_ratios = []
+    grid_counts = []
+    orbital_spine_strips = []
     bright_count = 0
     warm_count = 0
     stellar_count = 0
@@ -44,9 +64,10 @@ def main(ctx):
         if sample["sampling"] != "reference" or sample["coordinateSpace"]["width"] != REFERENCE_WIDTH or sample["coordinateSpace"]["height"] != REFERENCE_HEIGHT or image["encoding"] != "rgb24-packed" or len(image["pixels"]) != ROI_WIDTH * STRIP_HEIGHT:
             return job.fail(code="HYPERSPACE_OCCLUSION_EVIDENCE_INVALID", message="wide-field forward-view strip is incomplete")
         pixels = image["pixels"]
+        if strip_y in ORBITAL_SPINE_STRIP_Y and has_isolated_orbital_spine(pixels):
+            orbital_spine_strips.append(strip_index)
         for grid_x in range(GRID_COLUMNS):
             cell_stellar = 0
-            cell_samples = 0
             start_x = grid_x * cell_width
             end_x = start_x + cell_width
             for pixel_y in range(STRIP_HEIGHT):
@@ -64,7 +85,6 @@ def main(ctx):
                     # ordinary bright stellar evidence including warm discs.
                     stellar = bright and (strip_index != 0 or not warm)
                     sampled_count += 1
-                    cell_samples += 1
                     if bright:
                         bright_count += 1
                     if warm:
@@ -74,8 +94,23 @@ def main(ctx):
                         cell_stellar += 1
                         stellar_x_total += pixel_x
                         stellar_y_total += strip_y - ROI_Y + pixel_y
-            grid_ratios.append(rounded(float(cell_stellar) / float(cell_samples)))
+            grid_counts.append(cell_stellar)
 
+    # Subtract the known HUD stroke only when both strips prove the same
+    # isolated geometry. Other luminous pixels still enter the strict Gate.
+    orbital_hud_pixels = 0
+    if len(orbital_spine_strips) == len(ORBITAL_SPINE_STRIP_Y):
+        left = ORBITAL_SPINE_X - ROI_X
+        pixels_per_strip = ORBITAL_SPINE_WIDTH * STRIP_HEIGHT
+        x_total_per_strip = pixels_per_strip * (2 * left + ORBITAL_SPINE_WIDTH - 1) // 2
+        for strip_index in orbital_spine_strips:
+            grid_counts[strip_index * GRID_COLUMNS + left // cell_width] -= pixels_per_strip
+            orbital_hud_pixels += pixels_per_strip
+            stellar_x_total -= x_total_per_strip
+            stellar_y_total -= pixels_per_strip * (STRIP_Y[strip_index] - ROI_Y + STRIP_HEIGHT // 2)
+        stellar_count -= orbital_hud_pixels
+
+    grid_ratios = [rounded(float(count) / float(cell_width * STRIP_HEIGHT)) for count in grid_counts]
     bright_ratio = rounded(float(bright_count) / float(sampled_count))
     warm_ratio = rounded(float(warm_count) / float(sampled_count))
     stellar_ratio = rounded(float(stellar_count) / float(sampled_count))
@@ -121,6 +156,7 @@ def main(ctx):
             "state": state,
             "brightPixelCount": bright_count,
             "warmOrangePixelCount": warm_count,
+            "orbitalHudPixelCount": orbital_hud_pixels,
             "stellarPixelCount": stellar_count,
             "sampledPixelCount": sampled_count,
             "brightRatio": bright_ratio,

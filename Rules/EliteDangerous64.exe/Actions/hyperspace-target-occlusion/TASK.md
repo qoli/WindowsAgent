@@ -18,6 +18,13 @@ stellar centroid, escape vector, and direction confidence. The wide field is
 deliberate: moving a nearby star outside a small central ROI is not evidence
 that the ship faces away from the stellar thermal zone.
 
+The fixed orbital altitude scale can add two bright columns at reference
+x 1188–1189. Attribute those pixels to HUD only when every row of both
+y 440 and y 580 strips has the isolated saturated amber pair with a non-bright
+neighbor on each side. The output records the 28 attributed pixels in
+`orbitalHudPixelCount`. A missing or wider line keeps the original pixels in
+the stellar measurements.
+
 `BLOCKING` means either the central target cell or the complete forward view is
 substantially occupied. `PARTIAL` preserves non-trivial stellar presence;
 `CLEAR` requires both central and complete-view bright ratios below 0.015. The
