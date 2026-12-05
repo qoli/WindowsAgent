@@ -23,6 +23,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/foreground"
 	"github.com/qoli/WindowsAgent/internal/inputaction"
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
+	"github.com/qoli/WindowsAgent/internal/reactionaction"
 	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/scriptlaunch"
 	"github.com/qoli/WindowsAgent/internal/streamaction"
@@ -94,6 +95,7 @@ type Invocation struct {
 	Error        string                `json:"error,omitempty"`
 	ErrorCode    string                `json:"errorCode,omitempty"`
 	ErrorStage   string                `json:"errorStage,omitempty"`
+	ExpiresAt    *time.Time            `json:"expiresAt,omitempty"`
 }
 
 type Manager struct {
@@ -102,6 +104,7 @@ type Manager struct {
 	automation AutomationExecutor
 	execution  windowsexec.Executor
 	journal    Journal
+	reactions  reactionaction.Source
 	foreground func() (foreground.Info, error)
 	now        func() time.Time
 	random     io.Reader
@@ -138,6 +141,9 @@ type run struct {
 	executionRequest     *windowsexec.Request
 	directInputRequest   *inputaction.DirectPressRequest
 	directPointerRequest *pointeraction.DirectClickRequest
+	reaction             *reactionRun
+	expiresAt            time.Time
+	reactionHandoff      bool
 	errorCode            string
 	errorStage           string
 }
@@ -216,11 +222,15 @@ func (m *Manager) InvokeDirectKey(ctx context.Context, request inputaction.Direc
 }
 
 func NewManager(ruleStore *rules.Store, executor Executor, automation AutomationExecutor, execution windowsexec.Executor, journal Journal, foregroundSnapshot func() (foreground.Info, error), logger *slog.Logger) (*Manager, error) {
+	return NewManagerWithReactions(ruleStore, executor, automation, execution, journal, foregroundSnapshot, logger, nil)
+}
+
+func NewManagerWithReactions(ruleStore *rules.Store, executor Executor, automation AutomationExecutor, execution windowsexec.Executor, journal Journal, foregroundSnapshot func() (foreground.Info, error), logger *slog.Logger, reactions reactionaction.Source) (*Manager, error) {
 	if ruleStore == nil || executor == nil || automation == nil || execution == nil || journal == nil || foregroundSnapshot == nil || logger == nil {
 		return nil, errors.New("Rule store, Action executor, Starlark automation executor, Windows execution executor, event journal, foreground resolver, and logger are required")
 	}
 	manager := &Manager{
-		rules: ruleStore, executor: executor, automation: automation, execution: execution, journal: journal, foreground: foregroundSnapshot,
+		rules: ruleStore, executor: executor, automation: automation, execution: execution, journal: journal, foreground: foregroundSnapshot, reactions: reactions,
 		now: time.Now, random: rand.Reader, logger: logger, runs: map[string]*run{},
 		sequenceByRule: map[string]string{}, activeExternal: map[string]uint32{},
 	}
@@ -254,8 +264,9 @@ func (m *Manager) recoverInterrupted(ctx context.Context) error {
 			switch event.Type {
 			case "action.started":
 				var payload struct {
-					Lifecycle     string `json:"lifecycle"`
-					Interruptible bool   `json:"interruptible"`
+					Lifecycle     string    `json:"lifecycle"`
+					Interruptible bool      `json:"interruptible"`
+					ExpiresAt     time.Time `json:"expiresAt"`
 				}
 				if err := json.Unmarshal(event.Payload, &payload); err != nil {
 					return fmt.Errorf("decode start event %s: %w", event.EventID, err)
@@ -273,6 +284,7 @@ func (m *Manager) recoverInterrupted(ctx context.Context) error {
 					foreground:            foreground.Info{ExecutableName: event.Foreground.ExecutableName},
 					foregroundUnavailable: event.Foreground.Available != nil && !*event.Foreground.Available,
 					afterCursor:           event.Sequence - 1, lastEventID: event.EventID,
+					expiresAt: payload.ExpiresAt,
 				}
 				pending[event.CorrelationID] = interruptedRun{instance: instance, started: event, last: event}
 			case "action.completed", "action.failed", "action.cancelled":
@@ -339,6 +351,10 @@ func isHostOwnedActionID(actionID string) bool {
 }
 
 func (m *Manager) Invoke(ctx context.Context, invocation scriptlaunch.Invocation) (Invocation, error) {
+	return m.invoke(ctx, invocation, nil, "")
+}
+
+func (m *Manager) invoke(ctx context.Context, invocation scriptlaunch.Invocation, expected *foreground.Identity, cause string) (Invocation, error) {
 	if m == nil {
 		return Invocation{}, errors.New("Action invocation manager is required")
 	}
@@ -351,6 +367,17 @@ func (m *Manager) Invoke(ctx context.Context, invocation scriptlaunch.Invocation
 	action, err := m.rules.ResolvePublicAction(invocation.Capability)
 	if err != nil {
 		return Invocation{}, fmt.Errorf("resolve Action %q: %w", invocation.Capability, err)
+	}
+	if expected != nil {
+		if action.Execution.Completion != rules.CompletionStream || !strings.EqualFold(action.RuleID, expected.ExecutableName) {
+			return Invocation{}, errors.New("reaction target must be a Streaming Action in the bound Rule")
+		}
+		if _, err := m.executor.ValidateAction(invocation); err != nil {
+			return Invocation{}, fmt.Errorf("validate reaction target at handoff: %w", err)
+		}
+		if err := ctx.Err(); err != nil {
+			return Invocation{}, err
+		}
 	}
 	if err := m.beginExternal(action.RuleID); err != nil {
 		return Invocation{}, err
@@ -371,7 +398,7 @@ func (m *Manager) Invoke(ctx context.Context, invocation scriptlaunch.Invocation
 			Output: append(json.RawMessage(nil), result.Output...),
 		}, nil
 	}
-	return m.startStreaming(action, invocation, identity)
+	return m.startStreaming(action, invocation, identity, expected, cause)
 }
 
 // InvokeStarlark starts one host-owned ephemeral Starlark Action. The package
@@ -736,7 +763,7 @@ func (m *Manager) endExternal(ruleID string) {
 	m.activeExternal[ruleID]--
 }
 
-func (m *Manager) startStreaming(action rules.Action, invocation scriptlaunch.Invocation, identity string) (Invocation, error) {
+func (m *Manager) startStreaming(action rules.Action, invocation scriptlaunch.Invocation, identity string, expected *foreground.Identity, cause string) (Invocation, error) {
 	observed, err := m.foreground()
 	if err != nil {
 		return Invocation{}, fmt.Errorf("resolve foreground before streaming Action: %w", err)
@@ -744,46 +771,45 @@ func (m *Manager) startStreaming(action rules.Action, invocation scriptlaunch.In
 	if !strings.EqualFold(observed.ExecutableName, action.RuleID) {
 		return Invocation{}, fmt.Errorf("foreground executable is %q, expected owning Rule %q", observed.ExecutableName, action.RuleID)
 	}
+	if expected != nil && !expected.Matches(observed) {
+		return Invocation{}, errors.New("foreground process changed before reaction target start")
+	}
 	runContext, cancel := context.WithCancel(context.Background())
 	instance := &run{
 		manager: m, action: action, invocation: invocation, identity: identity,
 		foreground: observed, ctx: runContext, cancel: cancel, state: StateRunning,
+		lastEventID: cause,
 	}
-	m.mu.Lock()
-	if m.closed {
-		m.mu.Unlock()
-		cancel()
-		return Invocation{}, errors.New("Action invocation manager is closed")
-	}
-	m.runs[identity] = instance
-	m.mu.Unlock()
-	started, err := instance.appendEvent(context.Background(), "action.started", map[string]any{
+	return m.startManagedRun(instance, map[string]any{
 		"state": StateRunning, "actionId": action.ID, "lifecycle": action.Execution.Lifecycle,
 		"interruptible": action.Execution.Interruptible,
 	})
-	if err != nil {
-		cancel()
-		m.mu.Lock()
-		delete(m.runs, identity)
+}
+
+func (m *Manager) startManagedRun(instance *run, startPayload map[string]any) (Invocation, error) {
+	m.mu.Lock()
+	if m.closed {
 		m.mu.Unlock()
-		return Invocation{}, fmt.Errorf("commit streaming Action start event: %w", err)
+		instance.cancel()
+		return Invocation{}, errors.New("Action invocation manager is closed")
+	}
+	m.runs[instance.identity] = instance
+	m.wg.Add(1)
+	m.mu.Unlock()
+	started, err := instance.appendEvent(context.Background(), "action.started", startPayload)
+	if err != nil {
+		instance.cancel()
+		m.mu.Lock()
+		delete(m.runs, instance.identity)
+		m.mu.Unlock()
+		m.wg.Done()
+		return Invocation{}, fmt.Errorf("commit Action start event: %w", err)
 	}
 	instance.mu.Lock()
 	instance.afterCursor = started.Sequence - 1
+	response := instance.snapshotLocked()
 	instance.mu.Unlock()
-	m.wg.Add(1)
 	go instance.execute()
-	response := Invocation{
-		InvocationID: identity, ActionID: action.ID, RuleID: action.RuleID, Runtime: action.Runtime,
-		State: StateRunning, Execution: action.Execution,
-		Watch: &WatchTarget{
-			URL:         "/v1/action-invocations/" + identity + "/events?after=" + fmt.Sprint(started.Sequence-1),
-			ContentType: "application/x-ndjson", AfterCursor: started.Sequence - 1,
-		},
-	}
-	if action.Execution.Interruptible {
-		response.Stop = &StopTarget{Method: "POST", URL: "/v1/action-invocations/" + identity + "/stop"}
-	}
 	return response, nil
 }
 
@@ -798,8 +824,10 @@ func (m *Manager) Stop(identity string) (Invocation, error) {
 	instance.mu.Lock()
 	switch instance.state {
 	case StateRunning:
-		instance.state = StateCancelling
-		instance.cancel()
+		if !instance.reactionHandoff {
+			instance.state = StateCancelling
+			instance.cancel()
+		}
 	case StateCancelling, StateCompleted, StateFailed, StateCancelled:
 		// Repeated stop is idempotent for the exact invocation.
 	default:
@@ -875,6 +903,7 @@ func (r *run) execute() {
 	isExecution := r.executionRequest != nil
 	isDirectInput := r.directInputRequest != nil
 	isDirectPointer := r.directPointerRequest != nil
+	isReaction := r.reaction != nil
 	if isSequence {
 		defer r.manager.releaseSequence(r.action.RuleID, r.identity)
 	}
@@ -910,11 +939,13 @@ func (r *run) execute() {
 		runErr = err
 	} else if isSequence {
 		result, runErr = r.executeSequence()
+	} else if isReaction {
+		result, runErr = r.executeReaction()
 	} else {
 		result, runErr = r.manager.executor.RunStreaming(r.ctx, r.invocation, r)
 	}
 	r.mu.Lock()
-	cancelled := r.ctx.Err() != nil
+	cancelled := r.ctx.Err() != nil && !r.reactionHandoff
 	r.mu.Unlock()
 	if isExecution && r.executionRequest.Operation == windowsexec.OperationStart && runErr == nil {
 		// Once the breakaway process has resumed, its receipt is authoritative:
@@ -972,6 +1003,11 @@ func (r *run) execute() {
 			terminalErrorCode = inputError.Code
 			terminalErrorStage = inputError.Stage
 		}
+		var reactionErr *reactionaction.Error
+		if errors.As(runErr, &reactionErr) {
+			terminalErrorCode, terminalErrorStage = reactionErr.Code, reactionErr.Stage
+			payload["errorCode"], payload["errorStage"] = terminalErrorCode, terminalErrorStage
+		}
 	case r.action.Execution.Lifecycle == rules.LifecycleLoop:
 		state, eventType = StateFailed, "action.failed"
 		runErr = errors.New("loop streaming Action returned without cancellation")
@@ -1015,6 +1051,9 @@ func (r *run) execute() {
 	}
 	if isDirectPointer {
 		r.directPointerRequest = nil
+	}
+	if isReaction {
+		r.reaction = nil
 	}
 	r.state = state
 	if state == StateCompleted {
@@ -1286,12 +1325,16 @@ func (r *run) snapshotLocked() Invocation {
 	if len(r.output) != 0 {
 		response.Output = append(json.RawMessage(nil), r.output...)
 	}
+	if !r.expiresAt.IsZero() {
+		expiresAt := r.expiresAt.UTC()
+		response.ExpiresAt = &expiresAt
+	}
 	response.Watch = &WatchTarget{
 		URL:         "/v1/action-invocations/" + r.identity + "/events?after=" + fmt.Sprint(r.afterCursor),
 		ContentType: "application/x-ndjson",
 		AfterCursor: r.afterCursor,
 	}
-	if r.action.Execution.Interruptible && (r.state == StateRunning || r.state == StateCancelling) {
+	if r.action.Execution.Interruptible && !r.reactionHandoff && (r.state == StateRunning || r.state == StateCancelling) {
 		response.Stop = &StopTarget{Method: "POST", URL: "/v1/action-invocations/" + r.identity + "/stop"}
 	}
 	return response

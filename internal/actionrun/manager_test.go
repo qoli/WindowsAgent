@@ -176,6 +176,8 @@ func (f *fakeExecutor) ValidateAction(invocation scriptlaunch.Invocation) (rules
 	switch invocation.Capability {
 	case "game/finite":
 		return rules.Action{ID: invocation.Capability, RuleID: "Game.exe", Runtime: rules.WindowsKeyActionRuntimeV1, Execution: rules.ActionExecution{Completion: rules.CompletionReturn}, SequenceEligible: true}, nil
+	case "game/detect":
+		return rules.Action{ID: invocation.Capability, RuleID: "Game.exe", Runtime: rules.CompositeActionRuntimeV1, Execution: rules.ActionExecution{Completion: rules.CompletionReturn}}, nil
 	case "game/linear":
 		return rules.Action{ID: invocation.Capability, RuleID: "Game.exe", Runtime: rules.StreamingActionRuntimeV1, Execution: rules.ActionExecution{Completion: rules.CompletionStream, Lifecycle: rules.LifecycleLinear, Interruptible: true}, SequenceEligible: true}, nil
 	default:
@@ -188,7 +190,11 @@ func (f *fakeExecutor) Contract(actionID string) (actionlaunch.Contract, error) 
 	if err != nil {
 		return actionlaunch.Contract{}, err
 	}
-	return actionlaunch.Contract{Action: action, Title: actionID, InputSchema: json.RawMessage(`{"type":"object","additionalProperties":true}`)}, nil
+	contract := actionlaunch.Contract{Action: action, Title: actionID, InputSchema: json.RawMessage(`{"type":"object","additionalProperties":true}`)}
+	if actionID == "game/detect" {
+		contract.OutputSchema = json.RawMessage(`{"type":"boolean"}`)
+	}
+	return contract, nil
 }
 
 func (f *fakeExecutor) RunAction(_ context.Context, invocation scriptlaunch.Invocation) (actionlaunch.Result, error) {
@@ -907,7 +913,7 @@ func newTestManagerWithAutomation(t *testing.T, executor *fakeExecutor, automati
 	t.Helper()
 	rulesRoot := t.TempDir()
 	ruleRoot := filepath.Join(rulesRoot, "Game.exe")
-	for _, name := range []string{"finite", "linear", "fixed-linear", "loop"} {
+	for _, name := range []string{"finite", "detect", "linear", "fixed-linear", "loop"} {
 		if err := os.MkdirAll(filepath.Join(ruleRoot, "Actions", name), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -918,6 +924,7 @@ func newTestManagerWithAutomation(t *testing.T, executor *fakeExecutor, automati
   "runtimeProfiles":{},
   "actions":{
     "game/finite":{"path":"Actions/finite","runtime":"windows-key-action-v1","execution":{"completion":"return"},"registrableAs":[]},
+    "game/detect":{"path":"Actions/detect","runtime":"windows-composite-action-v1","execution":{"completion":"return"},"registrableAs":[]},
     "game/linear":{"path":"Actions/linear","runtime":"windows-streaming-action-v1","execution":{"completion":"stream","lifecycle":"linear","interruptible":true},"registrableAs":[]},
     "game/fixed-linear":{"path":"Actions/fixed-linear","runtime":"fixture-v1","execution":{"completion":"stream","lifecycle":"linear","interruptible":false},"registrableAs":[]},
     "game/loop":{"path":"Actions/loop","runtime":"fixture-v1","execution":{"completion":"stream","lifecycle":"loop","interruptible":true},"registrableAs":[]}
