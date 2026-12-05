@@ -931,6 +931,30 @@ func TestEliteAlignVisibleTargetAllowsTwoBoundarySamplesOnlyAfterEnteringGate(t 
 	}
 }
 
+func TestEliteAlignVisibleTargetCorrectsRepeatedCrossingsOfCenterBoundary(t *testing.T) {
+	inside := visiblePosition(8, -8, 11.31)
+	outside := visiblePosition(8, -10, 12.81)
+	centered := visiblePosition(8, -6, 10)
+	caller := &alignVisibleTargetCaller{
+		heats: []json.RawMessage{visibleHeat("KNOWN", 23), visibleHeat("KNOWN", 23)},
+		positions: []json.RawMessage{
+			inside, inside, outside, inside, outside, inside, outside,
+			centered, centered, centered,
+		},
+	}
+	reporter := &fixtureReporter{}
+	output, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), loadEliteAlignVisibleTargetPackage(t), map[string]any{
+		"targetName": "LTT 11244 A 2", "stopBeforeAlign": false, "positionSource": "DESTINATION", "heatPolicy": "STRICT",
+	}, caller, reporter)
+	if err != nil || !contains(string(output), `"stableConfirmations":3`) || !equalStrings(caller.controls, []string{"PITCH_UP"}) {
+		t.Fatalf("controls=%v output=%s error=%v", caller.controls, output, err)
+	}
+	events := joinEventPhases(reporter.payloads)
+	if strings.Count(events, `CENTER_BOUNDARY_JITTER_TOLERATED`) != 2 || !contains(events, `CENTER_BOUNDARY_JITTER_BUDGET_EXHAUSTED`) {
+		t.Fatalf("events=%s", events)
+	}
+}
+
 func TestEliteAlignVisibleTargetDoesNotTolerateBoundaryBeforeEnteringGate(t *testing.T) {
 	caller := &alignVisibleTargetCaller{
 		heats: []json.RawMessage{visibleHeat("KNOWN", 23)},

@@ -173,12 +173,13 @@ and requiring eleven commands to close a 26-pixel error; the already exercised
 120 ms Yaw moved about 3.6 pixels per sample in the adjacent band. Escape
 Vector gains remain unchanged.
 After at least one destination sample has entered the 12-pixel Gate, at most
-two consecutive 12–14 pixel samples are treated as OCR boundary-jitter
-observations without sending input. The stable counter is reset, so completion
-still requires three consecutive current samples at or below 12 pixels. A
-third outside sample resumes ordinary feedback control. Any control command or
-UNKNOWN target invalidates the prior Gate entry, so a target that has not
-entered the Gate never receives this tolerance. Live vertical evidence showed
+two 12–14 pixel samples during the same centering attempt are treated as
+boundary-jitter observations without sending input. A sample back within the
+Gate does not reset this allowance. The stable counter is reset on each
+outside sample, so completion still requires three consecutive current samples
+at or below 12 pixels. A third outside sample resumes ordinary feedback
+control. Any control command or UNKNOWN target invalidates the prior Gate entry.
+Live vertical evidence showed
 two centred samples followed by 13.27 and 12.32 pixel OCR estimates; one-sample
 tolerance issued an unnecessary 80 ms Pitch pulse on the second estimate.
 

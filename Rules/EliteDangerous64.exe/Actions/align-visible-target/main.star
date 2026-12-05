@@ -676,7 +676,6 @@ def main(ctx):
 
         if target["centerDistancePixels"] <= CENTER_RADIUS_PIXELS:
             entered_center_gate = True
-            boundary_jitter_samples = 0
             stable += 1
             emit_update("VERIFYING_CENTER", target_name, sample, command_count, target=target, stable=stable, reason="VISIBLE_TARGET_CENTER_CANDIDATE", heat_state=heat_state, heat_percent=heat_percent, observation_mode=observation_mode)
             if stable >= stable_confirmations_required:
@@ -699,12 +698,14 @@ def main(ctx):
             wait_for_cadence(started_ms, position_source)
             continue
 
-        if position_source == "DESTINATION" and entered_center_gate and boundary_jitter_samples < DESTINATION_VERIFY_JITTER_SAMPLES and target["centerDistancePixels"] <= DESTINATION_VERIFY_JITTER_RADIUS_PIXELS:
-            stable = 0
-            boundary_jitter_samples += 1
-            emit_update("OBSERVING", target_name, sample, command_count, target=target, stable=stable, reason="CENTER_BOUNDARY_JITTER_TOLERATED", heat_state=heat_state, heat_percent=heat_percent, observation_mode=observation_mode)
-            wait_for_cadence(started_ms, position_source)
-            continue
+        if position_source == "DESTINATION" and entered_center_gate and target["centerDistancePixels"] <= DESTINATION_VERIFY_JITTER_RADIUS_PIXELS:
+            if boundary_jitter_samples < DESTINATION_VERIFY_JITTER_SAMPLES:
+                stable = 0
+                boundary_jitter_samples += 1
+                emit_update("OBSERVING", target_name, sample, command_count, target=target, stable=stable, reason="CENTER_BOUNDARY_JITTER_TOLERATED", heat_state=heat_state, heat_percent=heat_percent, observation_mode=observation_mode)
+                wait_for_cadence(started_ms, position_source)
+                continue
+            emit_update("OBSERVING", target_name, sample, command_count, target=target, reason="CENTER_BOUNDARY_JITTER_BUDGET_EXHAUSTED", heat_state=heat_state, heat_percent=heat_percent, observation_mode=observation_mode)
 
         stable = 0
         entered_center_gate = False
