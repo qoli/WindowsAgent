@@ -84,10 +84,18 @@ type dockAtStationCaller struct {
 	advanceCalls         int
 	cleanupCalls         int
 	controls             []string
+	verifiedLockStatuses []json.RawMessage
 }
 
 func (c *dockAtStationCaller) Call(_ context.Context, id string, inputs map[string]any) (json.RawMessage, error) {
 	switch id {
+	case "elite-dangerous/filesystem/status":
+		if len(c.verifiedLockStatuses) == 0 {
+			return nil, errors.New("unexpected Status observation")
+		}
+		current := c.verifiedLockStatuses[0]
+		c.verifiedLockStatuses = c.verifiedLockStatuses[1:]
+		return current, nil
 	case "elite-dangerous/left-panel-tab-state":
 		if c.contactsIndex >= len(c.contactsStates) {
 			return nil, errors.New("unexpected Contacts observation")
@@ -97,6 +105,9 @@ func (c *dockAtStationCaller) Call(_ context.Context, id string, inputs map[stri
 		return json.Marshal(map[string]any{"activeTab": map[string]any{"state": state}})
 	case "elite-dangerous/request-docking-range":
 		c.rangeCalls++
+		if c.verifiedLockStatuses != nil && len(inputs) != 0 {
+			return nil, errors.New("verified lock must use the dedicated left-hand range")
+		}
 		state := c.rangeState
 		rangeIndex := c.rangeIndex
 		if c.rangeStates != nil {
@@ -136,6 +147,9 @@ func (c *dockAtStationCaller) Call(_ context.Context, id string, inputs map[stri
 		})
 	case "elite-dangerous/advance-toward-station":
 		c.advanceCalls++
+		if c.verifiedLockStatuses != nil && inputs["targetName"] != nil {
+			return nil, errors.New("verified lock must keep the same distance source during advance")
+		}
 		if inputs["targetName"] != nil && inputs["allowStoppedCompassRecovery"] != true {
 			return nil, errors.New("named docking advance omitted the stationary Compass correction")
 		}
@@ -945,6 +959,61 @@ func TestEliteDockAtStationSafelyAdvancesOnlyAfterTrustedDeniedRange(t *testing.
 	}
 	if !started || !completed {
 		t.Fatalf("safe advance events missing: %s", reporter.payloads)
+	}
+}
+
+func TestEliteDockAtStationChecksExplicitTargetLockBeforeActing(t *testing.T) {
+	pkg, err := Load(dockAtStationPackageRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	correct := json.RawMessage(`{"state":"AVAILABLE","freshness":"STALE","data":{"Flags":0,"Flags2":0,"Destination":{"Name":"Embergate Station","System":22954989341440,"Body":11}}}`)
+	wrongSystem := json.RawMessage(`{"state":"AVAILABLE","data":{"Flags":0,"Flags2":0,"Destination":{"Name":"Embergate Station","System":22,"Body":11}}}`)
+	changedBody := json.RawMessage(`{"state":"AVAILABLE","data":{"Flags":0,"Flags2":0,"Destination":{"Name":"Embergate Station","System":22954989341440,"Body":12}}}`)
+	for _, tc := range []struct {
+		name       string
+		statuses   []json.RawMessage
+		rangeCalls int
+		advances   int
+		err        string
+	}{
+		{name: "fixed target throughout", statuses: []json.RawMessage{correct, correct, correct, correct}, rangeCalls: 7, advances: 1},
+		{name: "wrong system before measuring", statuses: []json.RawMessage{wrongSystem}, err: "exact Station and System"},
+		{name: "changed lock before advancing", statuses: []json.RawMessage{correct, changedBody}, rangeCalls: 3, err: "body was unavailable or changed"},
+		{name: "changed lock before submitting", statuses: []json.RawMessage{correct, correct, correct, changedBody}, rangeCalls: 7, advances: 1, err: "body was unavailable or changed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			caller := &dockAtStationCaller{
+				verifiedLockStatuses: tc.statuses,
+				contactsStates:       []string{"ABSENT", "ABSENT", "CONTACTS", "CONTACTS", "ABSENT", "ABSENT"},
+				requestStates:        []string{"AVAILABLE", "FOCUSED", "DOCKING_ACTIVE", "DOCKING_ACTIVE"},
+				flightStates:         []string{"AUTO_DOCK", "AUTO_DOCK", "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN"},
+				gearStates:           []string{"OFF", "OFF", "OFF", "OFF", "OFF", "ON", "ON"},
+				rangeStates:          []string{"DENIED", "DENIED", "DENIED", "ALLOWED", "ALLOWED", "ALLOWED", "ALLOWED"},
+			}
+			inputs := map[string]any{"targetName": "Embergate Station", "targetSystemAddress": int64(22954989341440), "distanceSource": "TARGET_LOCK_HUD_OCR"}
+			output, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, inputs, caller, &fixtureReporter{})
+			if caller.rangeCalls != tc.rangeCalls || caller.advanceCalls != tc.advances {
+				t.Fatalf("range calls=%d advances=%d error=%v", caller.rangeCalls, caller.advanceCalls, err)
+			}
+			if tc.err == "" {
+				if err != nil || !contains(string(output), `"distanceSource":"TARGET_LOCK_HUD_OCR"`) || !contains(string(output), `"targetName":"Embergate Station"`) {
+					t.Fatalf("output=%s error=%v", output, err)
+				}
+				return
+			}
+			if err == nil || !contains(err.Error(), tc.err) {
+				t.Fatalf("error=%v, want %q", err, tc.err)
+			}
+			for _, control := range caller.controls {
+				if control == "SELECT" {
+					t.Fatalf("docking submitted despite the changed target lock: %v", caller.controls)
+				}
+			}
+		})
+	}
+	if err := pkg.ValidateInput(map[string]any{"targetName": "Embergate Station", "distanceSource": "TARGET_LOCK_HUD_OCR"}); err == nil {
+		t.Fatal("explicit distance source accepted without a System address")
 	}
 }
 

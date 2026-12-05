@@ -1,9 +1,8 @@
 # Named primary distance observation
 
-Optional targetName selects the named forward HUD distance source before range
-admission and is passed unchanged to the safe-advance child. Omission retains
-the existing lower-left source. A failed named observation never switches to
-that source. Before a named call, the caller uses
+With no explicit distanceSource, targetName selects the named forward HUD
+distance source and is passed unchanged to the safe-advance child. An
+unnamed invocation uses the left-hand source. Before a named call, the caller uses
 `select-and-lock-destination` to establish the exact Station in NAVIGATION
 during the current session. After returning to Solo, repeat that selection and
 confirm the Compass is visible. The CONTACTS tab is used later for the docking
@@ -32,6 +31,16 @@ correction. Before requesting docking,
 this Action starts a fresh trend and
 requires its own measured range confirmations. The terminal result records
 targetName and distanceSource.
+
+A caller can choose the left-hand target-lock distance explicitly with
+`distanceSource=TARGET_LOCK_HUD_OCR`, the exact `targetName` and
+`targetSystemAddress`. Use this for a preverified Station lock when the
+forward label crosses busy geometry. The distance source is fixed for the
+whole invocation, including any safe advance. The Action requires
+`Status.json` to identify the Station, System, and positive body ID in normal
+space. It checks that identity before reading range, before an advance,
+after range admission, and before submitting each docking request. The
+Status.json lock verifies identity independently of the measured range.
 
 ## Elite Dangerous dock at station
 

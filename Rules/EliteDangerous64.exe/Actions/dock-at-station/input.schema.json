@@ -7,6 +7,12 @@
       "type": "string",
       "minLength": 2,
       "maxLength": 96
-    }
-  }
+    },
+    "distanceSource": {"const": "TARGET_LOCK_HUD_OCR"},
+    "targetSystemAddress": {"type": "integer", "minimum": 1}
+  },
+  "allOf": [
+    {"if": {"required": ["distanceSource"]}, "then": {"required": ["targetName", "targetSystemAddress"]}},
+    {"if": {"required": ["targetSystemAddress"]}, "then": {"required": ["distanceSource"]}}
+  ]
 }

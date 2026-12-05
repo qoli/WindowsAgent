@@ -121,7 +121,24 @@ def recover_forward_range_view(sample, target_name, range_wait_samples, aim):
         fail("Docking Compass recovery did not confirm a settled target")
     emit_update("COMPASS_RANGE_ALIGNMENT", sample, 0, "UNKNOWN", None, None, None, None, False, 0, 0, 0, reason="COMPASS_SETTLED_WAITING_FOR_NEW_NAMED_DISTANCE", range_wait_samples=range_wait_samples, range_trend_state="EVIDENCE_UNKNOWN")
 
-def wait_for_range(sample, target_name):
+def verify_station_lock(target_name, system_address, expected_body=None):
+    status = action.call(id="elite-dangerous/filesystem/status", inputs={})
+    data = status.get("data")
+    if status["state"] != "AVAILABLE" or data == None:
+        fail("Verified target-lock range requires available Status.json")
+    flags = data.get("Flags")
+    flags2 = data.get("Flags2")
+    if flags == None or flags2 == None or any([(flags // bit) % 2 == 1 for bit in [1, 2, 16, 32, 131072]]) or (flags2 // 524288) % 2 == 1:
+        fail("Verified target-lock range requires normal space with Flight Assist engaged")
+    destination = data.get("Destination")
+    if type(destination) != "dict" or type(destination.get("Name")) != "string" or destination["Name"].upper() != target_name.upper() or destination.get("System") != system_address:
+        fail("Status.json Destination did not match the exact Station and System")
+    body = destination.get("Body")
+    if type(body) != "int" or body <= 0 or (expected_body != None and body != expected_body):
+        fail("Status.json Destination body was unavailable or changed")
+    return body
+
+def wait_for_range(sample, target_name, lock):
     distance_inputs = {} if target_name == None else {"targetName": target_name}
     range_wait_samples = 0
     allowed_confirmations = 0
@@ -228,6 +245,8 @@ def wait_for_range(sample, target_name):
                 "safeAdvanceFinalDistanceMeters": safe_advance_final_distance,
             }
         if trusted_range and range_state == "DENIED" and not safe_advance_used and not waiting_for_view_window:
+            if lock != None:
+                verify_station_lock(lock["name"], lock["system"], lock["body"])
             safe_advance_used = True
             safe_advance_initial_distance = accepted_distance
             stream.activity(message="Safely advancing into docking range", level="info")
@@ -316,7 +335,9 @@ def locate_and_focus_request(sample, range_state, distance_meters):
         task.sleep(milliseconds=UI_SETTLE_MS)
     fail("Request Docking was not found within sixteen Contacts targets")
 
-def request_and_verify(sample, contact_index, range_state, distance_meters, already_active):
+def request_and_verify(sample, contact_index, range_state, distance_meters, already_active, lock):
+    if lock != None:
+        verify_station_lock(lock["name"], lock["system"], lock["body"])
     if already_active:
         emit_update("VERIFYING_GRANTED", sample, contact_index, range_state, distance_meters, "DOCKING_ACTIVE", None, None, False, 0, 0, 0, reason="CANCEL_DOCKING_ALREADY_PRESENT")
         return
@@ -332,6 +353,8 @@ def request_and_verify(sample, contact_index, range_state, distance_meters, alre
         if state != "FOCUSED":
             fail("Request Docking submit retry could not prove focused state: " + state)
 
+        if submit_attempt > 0 and lock != None:
+            verify_station_lock(lock["name"], lock["system"], lock["body"])
         action.call(id="elite-dangerous/ui-control", inputs={"control": "SELECT"})
         emit_update("REQUESTING_DOCKING", sample, contact_index, range_state, distance_meters, "FOCUSED", None, None, False, 0, 0, 0, last_command="SELECT", reason="SUBMIT_ATTEMPT_" + str(submit_attempt + 1))
         confirmations = 0
@@ -401,10 +424,21 @@ def observe_flight_and_gear():
 
 def main(ctx):
     target_name = ctx.inputs.get("targetName")
+    distance_source = ctx.inputs.get("distanceSource", "TARGET_LOCK_HUD_OCR" if target_name == None else "FORWARD_NAMED_TARGET_HUD_OCR")
+    verified_lock = ctx.inputs.get("distanceSource") == "TARGET_LOCK_HUD_OCR"
+    range_target_name = None if distance_source == "TARGET_LOCK_HUD_OCR" else target_name
     stream.activity(message="Checking docking range", level="info")
     sample = 0
     normalize_range_view(sample)
-    range_admission = wait_for_range(sample, target_name)
+    lock = None
+    if verified_lock:
+        system_address = ctx.inputs["targetSystemAddress"]
+        body = verify_station_lock(target_name, system_address)
+        lock = {"name": target_name, "system": system_address, "body": body}
+        emit_update("VERIFYING_RANGE_TARGET", sample, 0, None, None, None, None, None, False, 0, 0, 0, reason="EXACT_STATION_SYSTEM_AND_BODY_FOR_TARGET_LOCK_HUD")
+    range_admission = wait_for_range(sample, range_target_name, lock)
+    if lock != None:
+        verify_station_lock(lock["name"], lock["system"], lock["body"])
     range_state = range_admission["rangeState"]
     distance_meters = range_admission["distanceMeters"]
     range_wait_samples = range_admission["rangeWaitSamples"]
@@ -425,7 +459,7 @@ def main(ctx):
     open_contacts(sample, range_state, distance_meters)
     target = locate_and_focus_request(sample, range_state, distance_meters)
     contact_index = target["contactIndex"]
-    request_and_verify(sample, contact_index, range_state, distance_meters, target["alreadyActive"])
+    request_and_verify(sample, contact_index, range_state, distance_meters, target["alreadyActive"], lock)
     stream.activity(message="Docking request confirmed", level="info")
     close_panel(sample, contact_index, range_state, distance_meters)
     action.clear_on_failure()
@@ -518,7 +552,7 @@ def main(ctx):
             return {
                 "schemaVersion": 1,
                 "targetName": target_name,
-                "distanceSource": "TARGET_LOCK_HUD_OCR" if target_name == None else "FORWARD_NAMED_TARGET_HUD_OCR",
+                "distanceSource": distance_source,
                 "task": "DOCK_AT_STATION",
                 "completed": True,
                 "finalPhase": "VISUAL_CONFIRMATION_REQUIRED",
