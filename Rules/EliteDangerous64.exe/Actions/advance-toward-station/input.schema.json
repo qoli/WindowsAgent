@@ -40,24 +40,7 @@
         "required": ["allowStoppedCompassRecovery"],
         "properties": {"allowStoppedCompassRecovery": {"const": true}}
       },
-      "then": {"required": ["targetName"]},
-      "else": {"properties": {"maxDurationMs": {"maximum": 60000}}}
-    },
-    {
-      "if": {
-        "not": {
-          "required": [
-            "targetName"
-          ]
-        }
-      },
-      "then": {
-        "properties": {
-          "maxDurationMs": {
-            "maximum": 30000
-          }
-        }
-      }
+      "then": {"required": ["targetName"]}
     }
   ]
 }

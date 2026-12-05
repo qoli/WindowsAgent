@@ -68,10 +68,10 @@ def newer_capture(current, previous):
     # before the fractional timestamps in that same second.
     return current != None and (previous == None or current.rstrip("Z") > previous.rstrip("Z"))
 
-def named_distance_has_current_evidence(observation, previous):
+def has_current_range(observation, previous, target_name):
     evidence = observation["evidence"]
     return (observation["ok"] and evidence["unit"] in ["M", "KM"] and
-            evidence["matchedTargetName"] != None and
+            (target_name == None or evidence["matchedTargetName"] != None) and
             newer_capture(evidence["capturedAt"], previous))
 
 def has_flag(flags, flag):
@@ -91,7 +91,11 @@ def require_compatible_flight_mode():
         fail("Station approach projection requires normal space with Flight Assist engaged")
     # The game can leave the file timestamp unchanged while its mode is
     # unchanged. These flags are a contradiction check, not the range clock.
-    return {"timestamp": status["source"]["sourceTimestamp"], "freshness": status["freshness"]}
+    return {"timestamp": status["source"]["sourceTimestamp"], "freshness": status["freshness"], "destination": data.get("Destination")}
+
+def same_target_lock(initial, current):
+    return (type(initial) == "dict" and type(initial.get("Name")) == "string" and initial["Name"] != "" and
+            type(initial.get("System")) == "int" and initial["System"] > 0 and current == initial)
 
 def observed_closing_speed(anchor, observation):
     interval_ms = observation["startedMs"] - anchor["startedMs"]
@@ -99,7 +103,7 @@ def observed_closing_speed(anchor, observation):
         return 0.0
     return max(0.0, (anchor["distance"] - observation["distance"]) * 1000.0 / interval_ms)
 
-def named_distance_step(anchor, observed_at_ms, rate_limit):
+def distance_step_limit(anchor, observed_at_ms, rate_limit):
     age_ms = max(0, observed_at_ms - anchor["startedMs"])
     return min(MAX_DISTANCE_STEP_METERS, DISPLAY_ROUNDING_METERS + rate_limit * age_ms / 1000.0)
 
@@ -156,7 +160,7 @@ def verify_braked_distance(target_name, anchor, sample, target_distance, started
         # Require a plausible step from the last accepted reading. Successful
         # readings refresh this local track even while the ship is coasting.
         reference = anchor if candidate == None else candidate
-        valid = named_distance_has_current_evidence(observation, previous_range_capture) and abs(distance - reference["distance"]) <= named_distance_step(reference, now_ms, rate_limit)
+        valid = has_current_range(observation, previous_range_capture, target_name) and abs(distance - reference["distance"]) <= distance_step_limit(reference, now_ms, rate_limit)
         closing_speed = 0.0
         if valid:
             previous_range_capture = observation["evidence"]["capturedAt"]
@@ -249,8 +253,8 @@ def start_throttle(throttle_percent):
     action.on_failure(id="elite-dangerous/set-throttle", inputs={"percent": 0}, critical=True, timeout_milliseconds=2000)
     return action.call(id="elite-dangerous/set-throttle", inputs={"percent": throttle_percent})
 
-def advance_named(target_name, throttle_percent, target_distance, max_duration_ms, anchor, sample, allow_compass_recovery):
-    require_compatible_flight_mode()
+def advance_with_projection(target_name, throttle_percent, target_distance, max_duration_ms, anchor, sample, allow_compass_recovery):
+    initial_target = require_compatible_flight_mode()["destination"]
     initial_distance = anchor["distance"]
     distance_source = anchor["evidence"]["source"]
     started_ms = task.elapsed_milliseconds()
@@ -280,9 +284,9 @@ def advance_named(target_name, throttle_percent, target_distance, max_duration_m
         rejected_reason = None
         if not observation["ok"]:
             rejected_reason = observation["reason"]
-        elif not named_distance_has_current_evidence(observation, anchor["evidence"]["capturedAt"]):
-            rejected_reason = "NAMED_DISTANCE_EVIDENCE_NOT_CURRENT"
-        elif abs(distance - anchor["distance"]) > named_distance_step(anchor, now_ms, rate_limit):
+        elif not has_current_range(observation, anchor["evidence"]["capturedAt"], target_name):
+            rejected_reason = "DISTANCE_EVIDENCE_NOT_CURRENT" if target_name == None else "NAMED_DISTANCE_EVIDENCE_NOT_CURRENT"
+        elif abs(distance - anchor["distance"]) > distance_step_limit(anchor, now_ms, rate_limit):
             rejected_reason = "STATION_DISTANCE_DISCONTINUITY"
 
         projection = None
@@ -291,6 +295,8 @@ def advance_named(target_name, throttle_percent, target_distance, max_duration_m
             projection = project_distance(anchor, closing_speed, rate_limit, target_distance, now_ms)
             if projection["allowed"]:
                 flight_mode = require_compatible_flight_mode()
+                if target_name == None and not same_target_lock(initial_target, flight_mode["destination"]):
+                    stop_and_fail("Lower-left HUD projection lost its verified target lock", sample, distance, anchor["distance"], target_distance, elapsed_ms, max_duration_ms, "UNKNOWN", "TARGET_LOCK_CHANGED_OR_UNAVAILABLE", distance_evidence=observation["evidence"])
                 now_ms = task.elapsed_milliseconds()
                 elapsed_ms = now_ms - started_ms
                 projection = project_distance(anchor, closing_speed, rate_limit, target_distance, now_ms, flight_mode)
@@ -333,7 +339,9 @@ def advance_named(target_name, throttle_percent, target_distance, max_duration_m
             stream.activity(message="Station HUD distance and stopped speed confirmed", level="info")
             return completed_output("STATION_DISTANCE_REACHED", throttle_percent, target_distance, initial_distance, distance, elapsed_ms, sample, stop_result, distance_source, projected_count, reacquisition_count)
 
-        require_compatible_flight_mode()
+        flight_mode = require_compatible_flight_mode()
+        if target_name == None and not same_target_lock(initial_target, flight_mode["destination"]):
+            fail("Lower-left HUD approach cannot resume without the same verified target lock")
         elapsed_ms = task.elapsed_milliseconds() - started_ms
         if elapsed_ms >= max_duration_ms:
             fail("Station approach timed out at zero throttle before resuming")
@@ -366,8 +374,8 @@ def main(ctx):
             emit_update("PREFLIGHT", sample, None, None, None, target_distance, 0, max_duration_ms, "UNKNOWN", reason=observation["reason"], distance_evidence=observation["evidence"])
             fail("Station distance observation failed before throttle: " + str(observation["evidence"]["errorCode"]))
         trend = "UNKNOWN" if not observation["ok"] else "SEEKING_BASELINE"
-        if observation["ok"] and (target_name == None or named_distance_has_current_evidence(observation, baseline_capture)):
-            if target_name != None and baseline_started_ms != None and task.elapsed_milliseconds() - baseline_started_ms > PROJECTION_MAX_AGE_MS:
+        if has_current_range(observation, baseline_capture, target_name):
+            if baseline_started_ms != None and task.elapsed_milliseconds() - baseline_started_ms > PROJECTION_MAX_AGE_MS:
                 baseline_candidate = None
             if baseline_candidate == None:
                 baseline_candidate = observed_distance
@@ -395,61 +403,4 @@ def main(ctx):
         stream.activity(message="Station target distance already satisfies the requested stop point", level="info")
         return completed_output("TARGET_ALREADY_REACHED", throttle_percent, target_distance, initial_distance, initial_distance, 0, sample, stop_result, distance_source)
 
-    if target_name != None:
-        return advance_named(target_name, throttle_percent, target_distance, max_duration_ms, observation, sample, ctx.inputs.get("allowStoppedCompassRecovery", False))
-
-    throttle_result = start_throttle(throttle_percent)
-    started_ms = task.elapsed_milliseconds()
-    accepted_distance = initial_distance
-    moving_away_count = 0
-    emit_update("ADVANCING", sample, throttle_percent, initial_distance, accepted_distance, target_distance, 0, max_duration_ms, "BASELINE", last_command=throttle_result["control"], reason="FORWARD_THROTTLE_APPLIED", distance_evidence=observation["evidence"])
-    stream.activity(message="Advancing toward Station HUD distance " + str(target_distance) + " m", level="info")
-
-    while True:
-        elapsed_ms = task.elapsed_milliseconds() - started_ms
-        if elapsed_ms >= max_duration_ms:
-            stop_and_fail("Timed advance reached maxDurationMs before the Station HUD distance target", sample, None, accepted_distance, target_distance, elapsed_ms, max_duration_ms, "TIMED_OUT", "MAX_DURATION_REACHED", distance_source=distance_source)
-
-        observation = observe_station_distance(target_name)
-        sample += 1
-        elapsed_ms = task.elapsed_milliseconds() - started_ms
-        observed_distance = observation["distance"]
-        if not observation["ok"]:
-            stop_and_fail("Station target-lock HUD distance became unavailable while advancing", sample, observed_distance, accepted_distance, target_distance, elapsed_ms, max_duration_ms, "UNKNOWN", observation["reason"], distance_evidence=observation["evidence"])
-
-        delta = observed_distance - accepted_distance
-        if abs(delta) > MAX_DISTANCE_STEP_METERS:
-            stop_and_fail("Station HUD distance changed discontinuously while advancing", sample, observed_distance, accepted_distance, target_distance, elapsed_ms, max_duration_ms, "OUTLIER", "STATION_DISTANCE_DISCONTINUITY", distance_evidence=observation["evidence"])
-
-        if observed_distance <= target_distance:
-            stop_result = action.call(id="elite-dangerous/set-throttle", inputs={"percent": 0})
-            action.clear_on_failure()
-            emit_update("STOPPING", sample, 0, observed_distance, accepted_distance, target_distance, elapsed_ms, remaining_time(max_duration_ms, elapsed_ms), "TARGET_CANDIDATE", last_command=stop_result["control"], reason="TARGET_DISTANCE_CANDIDATE_STOPPED", distance_evidence=observation["evidence"])
-            stream.activity(message="Station distance candidate reached; throttle stopped before confirmation", level="info")
-            task.sleep(milliseconds=POLL_MS)
-            confirmation = observe_station_distance(target_name)
-            sample += 1
-            confirmed_distance = confirmation["distance"]
-            elapsed_ms = task.elapsed_milliseconds() - started_ms
-            if not confirmation["ok"] or confirmed_distance > target_distance or abs(confirmed_distance - observed_distance) > MAX_DISTANCE_STEP_METERS:
-                reason = confirmation["reason"] if not confirmation["ok"] else "TARGET_DISTANCE_CONFIRMATION_INCONSISTENT"
-                emit_update("STOPPING", sample, 0, confirmed_distance, observed_distance, target_distance, elapsed_ms, remaining_time(max_duration_ms, elapsed_ms), "UNKNOWN", last_command=stop_result["control"], reason=reason, distance_evidence=confirmation["evidence"])
-                fail("Station HUD distance target could not be confirmed after throttle stopped")
-            emit_update("COMPLETED", sample, 0, confirmed_distance, confirmed_distance, target_distance, elapsed_ms, remaining_time(max_duration_ms, elapsed_ms), "CONFIRMED", last_command=stop_result["control"], reason="STATION_DISTANCE_REACHED", distance_evidence=confirmation["evidence"])
-            stream.activity(message="Station HUD distance reached and throttle stopped", level="info")
-            return completed_output("STATION_DISTANCE_REACHED", throttle_percent, target_distance, initial_distance, confirmed_distance, elapsed_ms, sample, stop_result, distance_source)
-
-        trend = "STABLE"
-        if delta < -TREND_EPSILON_METERS:
-            trend = "DECREASING"
-            moving_away_count = 0
-        elif delta > TREND_EPSILON_METERS:
-            trend = "INCREASING"
-            moving_away_count += 1
-        else:
-            moving_away_count = 0
-        accepted_distance = observed_distance
-        emit_update("ADVANCING", sample, throttle_percent, observed_distance, accepted_distance, target_distance, elapsed_ms, remaining_time(max_duration_ms, elapsed_ms), trend, reason=observation["reason"], distance_evidence=observation["evidence"])
-        if moving_away_count >= MOVING_AWAY_LIMIT:
-            stop_and_fail("Station HUD distance increased for two consecutive trusted samples", sample, observed_distance, accepted_distance, target_distance, elapsed_ms, max_duration_ms, "INCREASING", "STATION_DISTANCE_MOVING_AWAY", distance_evidence=observation["evidence"])
-        task.sleep(milliseconds=POLL_MS)
+    return advance_with_projection(target_name, throttle_percent, target_distance, max_duration_ms, observation, sample, ctx.inputs.get("allowStoppedCompassRecovery", False))

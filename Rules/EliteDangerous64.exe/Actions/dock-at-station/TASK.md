@@ -25,10 +25,10 @@ earlier range trend. Ten consecutive unreadable named distances end the
 wait explicitly. Only a fresh
 named-distance trend can authorize forward throttle or a docking request.
 
-The named safe-advance child uses the bounded speed estimate, measured
+The safe-advance child uses the bounded speed estimate, measured
 reacquisition while coasting, and stopped arrival described in
-`advance-toward-station`. It enables stationary Compass correction with
-a 120-second movement and confirmation window. Before requesting docking,
+`advance-toward-station`. The named mode also enables stationary Compass
+correction. Before requesting docking,
 this Action starts a fresh trend and
 requires its own measured range confirmations. The terminal result records
 targetName and distanceSource.
@@ -45,7 +45,9 @@ scale deliberately rebase the track. Admission needs at least three trusted
 trend samples and the last two accepted samples must both be `ALLOWED`.
 `UNKNOWN` remains a streamed waiting state and cannot authorize forward
 throttle. Three trusted `DENIED` samples conditionally invoke `advance-toward-station` once at
-75% throttle, with a 7000m stop target and a 30-second hard limit. The child
+75% throttle, with a 7000m stop target and a 120-second hard limit for movement
+and confirmation. During a loaded Type-9 approach, the measured progress was
+approximately 40 m/s near 10 km, too slow to reach 7 km in 30 seconds. The child
 Action owns throttle-zero compensation. After it completes at 0%, this Action
 discards the pre-movement trend and independently rebuilds the range Gate.
 When the initial trusted samples are already `ALLOWED`, the child is never

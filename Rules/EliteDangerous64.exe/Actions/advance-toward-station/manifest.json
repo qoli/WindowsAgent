@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 8,
+  "version": 9,
   "title": "Advance toward Elite Dangerous Station HUD distance",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",

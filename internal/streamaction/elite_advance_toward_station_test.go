@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/qoli/WindowsAgent/internal/scriptlaunch"
 )
@@ -17,6 +18,9 @@ type advanceTowardStationCaller struct {
 	throttles     []int
 	distanceError error
 	distanceCalls int
+	now           time.Time
+	statusReads   int
+	targetChange  bool
 }
 
 func (c *advanceTowardStationCaller) Call(_ context.Context, id string, inputs map[string]any) (json.RawMessage, error) {
@@ -31,7 +35,33 @@ func (c *advanceTowardStationCaller) Call(_ context.Context, id string, inputs m
 		}
 		result := c.observations[c.index]
 		c.index++
-		return result, nil
+		var decoded map[string]any
+		if err := json.Unmarshal(result, &decoded); err != nil {
+			return nil, err
+		}
+		if decoded["profile"] == nil {
+			decoded["profile"] = map[string]any{"capturedAt": c.now.Format(time.RFC3339Nano)}
+		}
+		c.now = c.now.Add(600 * time.Millisecond)
+		return json.Marshal(decoded)
+	case "elite-dangerous/filesystem/status":
+		c.statusReads++
+		target := "STATION A"
+		if c.targetChange && c.statusReads > 1 {
+			target = "STATION B"
+		}
+		return json.Marshal(map[string]any{
+			"state": "AVAILABLE", "freshness": "CURRENT",
+			"source": map[string]any{"sourceTimestamp": c.now.Format(time.RFC3339Nano)},
+			"data": map[string]any{"Flags": 0, "Flags2": 0, "Destination": map[string]any{
+				"Name": target, "System": 123,
+			}},
+		})
+	case "elite-dangerous/ship-speed":
+		if len(c.throttles) == 0 || c.throttles[len(c.throttles)-1] != 0 {
+			return nil, errors.New("STOPPED observation requested before zero throttle")
+		}
+		return json.Marshal(map[string]any{"speed": map[string]any{"state": "STOPPED"}, "profile": map[string]any{"capturedAt": c.now.Format(time.RFC3339Nano)}})
 	case "elite-dangerous/set-throttle":
 		percent, ok := inputs["percent"].(int64)
 		if !ok {
@@ -48,7 +78,7 @@ func (c *advanceTowardStationCaller) Call(_ context.Context, id string, inputs m
 func stationDistanceObservation(state string, distance any, reason string) json.RawMessage {
 	value, _ := json.Marshal(map[string]any{
 		"requestDockingRange": map[string]any{
-			"state": state, "distanceMeters": distance,
+			"state": state, "distanceMeters": distance, "unit": "KM",
 			"evidence": map[string]any{"reason": reason},
 		},
 	})
@@ -76,18 +106,31 @@ func advanceTowardStationInputs() map[string]any {
 	}
 }
 
+func runEliteLowerLeftApproach(t *testing.T, caller *advanceTowardStationCaller, inputs map[string]any, reporter *fixtureReporter) (json.RawMessage, error) {
+	t.Helper()
+	caller.now = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	runner := Runner{
+		Now: func() time.Time { return caller.now },
+		Sleep: func(_ context.Context, duration time.Duration) error {
+			caller.now = caller.now.Add(duration)
+			return nil
+		},
+	}
+	return runner.Run(context.Background(), loadEliteAdvanceTowardStationPackage(t), inputs, caller, reporter)
+}
+
 func TestEliteAdvanceTowardStationStopsBeforeConfirmingTargetDistance(t *testing.T) {
 	caller := &advanceTowardStationCaller{observations: []json.RawMessage{
 		stationDistanceObservation("DENIED", 9000, "DISPLAY_DISTANCE_AT_OR_ABOVE_THRESHOLD"),
 		stationDistanceObservation("DENIED", 8900, "DISPLAY_DISTANCE_AT_OR_ABOVE_THRESHOLD"),
 		stationDistanceObservation("DENIED", 8200, "DISPLAY_DISTANCE_AT_OR_ABOVE_THRESHOLD"),
 		stationDistanceObservation("ALLOWED", 7400, "DISPLAY_DISTANCE_BELOW_THRESHOLD"),
+		stationDistanceObservation("ALLOWED", 7390, "DISPLAY_DISTANCE_BELOW_THRESHOLD"),
+		stationDistanceObservation("ALLOWED", 7370, "DISPLAY_DISTANCE_BELOW_THRESHOLD"),
 		stationDistanceObservation("ALLOWED", 7350, "DISPLAY_DISTANCE_BELOW_THRESHOLD"),
 	}}
 	reporter := &fixtureReporter{}
-	output, err := (Runner{Sleep: immediateSleep}).Run(
-		context.Background(), loadEliteAdvanceTowardStationPackage(t), advanceTowardStationInputs(), caller, reporter,
-	)
+	output, err := runEliteLowerLeftApproach(t, caller, advanceTowardStationInputs(), reporter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,9 +159,7 @@ func TestEliteAdvanceTowardStationDoesNotMoveWhenTargetAlreadyReached(t *testing
 		stationDistanceObservation("ALLOWED", 7100, "DISPLAY_DISTANCE_BELOW_THRESHOLD"),
 		stationDistanceObservation("ALLOWED", 7000, "DISPLAY_DISTANCE_BELOW_THRESHOLD"),
 	}}
-	output, err := (Runner{Sleep: immediateSleep}).Run(
-		context.Background(), loadEliteAdvanceTowardStationPackage(t), advanceTowardStationInputs(), caller, &fixtureReporter{},
-	)
+	output, err := runEliteLowerLeftApproach(t, caller, advanceTowardStationInputs(), &fixtureReporter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,9 +178,7 @@ func TestEliteAdvanceTowardStationStopsWhenTrustedDistanceMovesAway(t *testing.T
 		stationDistanceObservation("DENIED", 9000, "DISPLAY_DISTANCE_AT_OR_ABOVE_THRESHOLD"),
 		stationDistanceObservation("DENIED", 9100, "DISPLAY_DISTANCE_AT_OR_ABOVE_THRESHOLD"),
 	}}
-	_, err := (Runner{Sleep: immediateSleep}).Run(
-		context.Background(), loadEliteAdvanceTowardStationPackage(t), advanceTowardStationInputs(), caller, &fixtureReporter{},
-	)
+	_, err := runEliteLowerLeftApproach(t, caller, advanceTowardStationInputs(), &fixtureReporter{})
 	if err == nil || !strings.Contains(err.Error(), "increased for two consecutive trusted samples") {
 		t.Fatalf("error=%v", err)
 	}
@@ -156,9 +195,7 @@ func TestEliteAdvanceTowardStationNeverMovesWithoutStableDistanceBaseline(t *tes
 		stationDistanceObservation("UNKNOWN", nil, "DISTANCE_REGIONS_MISSING"),
 		stationDistanceObservation("UNKNOWN", nil, "DISTANCE_TEXT_INVALID"),
 	}}
-	_, err := (Runner{Sleep: immediateSleep}).Run(
-		context.Background(), loadEliteAdvanceTowardStationPackage(t), advanceTowardStationInputs(), caller, &fixtureReporter{},
-	)
+	_, err := runEliteLowerLeftApproach(t, caller, advanceTowardStationInputs(), &fixtureReporter{})
 	if err == nil || !strings.Contains(err.Error(), "no throttle was applied") {
 		t.Fatalf("error=%v", err)
 	}
@@ -167,28 +204,38 @@ func TestEliteAdvanceTowardStationNeverMovesWithoutStableDistanceBaseline(t *tes
 	}
 }
 
-func TestEliteAdvanceTowardStationRejectsScaleDropBeforeTargetConfirmation(t *testing.T) {
+func TestEliteAdvanceTowardStationCarriesScaleDropWithoutAcceptingItsDistance(t *testing.T) {
 	caller := &advanceTowardStationCaller{observations: []json.RawMessage{
 		stationDistanceObservation("DENIED", 10000, "DISPLAY_DISTANCE_AT_OR_ABOVE_THRESHOLD"),
 		stationDistanceObservation("DENIED", 10000, "DISPLAY_DISTANCE_AT_OR_ABOVE_THRESHOLD"),
 		stationDistanceObservation("DENIED", 9990, "DISPLAY_DISTANCE_AT_OR_ABOVE_THRESHOLD"),
 		json.RawMessage(`{"profile":{"capturedAt":"2026-01-01T00:00:04Z"},"requestDockingRange":{"state":"ALLOWED","distanceMeters":9.981,"displayText":"9.981M","unit":"M","evidence":{"reason":"DISPLAY_DISTANCE_BELOW_THRESHOLD","rawTexts":["9.981m"],"detectionConfidence":0.98,"recognitionConfidence":0.95}}}`),
-		stationDistanceObservation("ALLOWED", 9.980, "DISPLAY_DISTANCE_BELOW_THRESHOLD"),
+		stationDistanceObservation("UNKNOWN", nil, "DISTANCE_TEXT_INVALID"),
+		stationDistanceObservation("DENIED", 9700, "DISPLAY_DISTANCE_AT_OR_ABOVE_THRESHOLD"),
+		stationDistanceObservation("DENIED", 9200, "DISPLAY_DISTANCE_AT_OR_ABOVE_THRESHOLD"),
+		stationDistanceObservation("DENIED", 8700, "DISPLAY_DISTANCE_AT_OR_ABOVE_THRESHOLD"),
+		stationDistanceObservation("DENIED", 8100, "DISPLAY_DISTANCE_AT_OR_ABOVE_THRESHOLD"),
+		stationDistanceObservation("ALLOWED", 7420, "DISPLAY_DISTANCE_BELOW_THRESHOLD"),
+		stationDistanceObservation("ALLOWED", 7400, "DISPLAY_DISTANCE_BELOW_THRESHOLD"),
+		stationDistanceObservation("ALLOWED", 7380, "DISPLAY_DISTANCE_BELOW_THRESHOLD"),
+		stationDistanceObservation("ALLOWED", 7360, "DISPLAY_DISTANCE_BELOW_THRESHOLD"),
 	}}
 	reporter := &fixtureReporter{}
-	_, err := (Runner{Sleep: immediateSleep}).Run(
-		context.Background(), loadEliteAdvanceTowardStationPackage(t), advanceTowardStationInputs(), caller, reporter,
-	)
-	if err == nil || !strings.Contains(err.Error(), "changed discontinuously") {
-		t.Fatalf("error=%v", err)
+	inputs := advanceTowardStationInputs()
+	inputs["maxDurationMs"] = float64(30000)
+	output, err := runEliteLowerLeftApproach(t, caller, inputs, reporter)
+	if err != nil || !contains(string(output), `"projectedSampleCount":2`) || !contains(string(output), `"finalStationDistanceMeters":7360`) {
+		t.Fatalf("output=%s error=%v", output, err)
 	}
-	if caller.index != 4 || len(caller.throttles) != 2 || caller.throttles[0] != 75 || caller.throttles[1] != 0 {
+	if len(caller.throttles) != 2 || caller.throttles[0] != 75 || caller.throttles[1] != 0 {
 		t.Fatalf("observations=%d throttles=%v", caller.index, caller.throttles)
 	}
 	outlierSeen := false
 	for _, raw := range reporter.payloads {
 		var event struct {
-			Reason           string `json:"reason"`
+			Reason           string  `json:"reason"`
+			Accepted         float64 `json:"acceptedStationDistanceMeters"`
+			Observed         float64 `json:"observedStationDistanceMeters"`
 			DistanceEvidence struct {
 				DisplayText           string   `json:"displayText"`
 				Unit                  string   `json:"unit"`
@@ -200,18 +247,30 @@ func TestEliteAdvanceTowardStationRejectsScaleDropBeforeTargetConfirmation(t *te
 		if err := json.Unmarshal(raw, &event); err != nil {
 			t.Fatal(err)
 		}
-		if event.Reason == "TARGET_DISTANCE_CANDIDATE_STOPPED" {
+		if event.Reason == "TARGET_DISTANCE_CANDIDATE_STOPPED" && event.Observed == 9.981 {
 			t.Fatalf("scale drop was accepted as a target candidate: %s", raw)
 		}
 		if event.Reason == "STATION_DISTANCE_DISCONTINUITY" {
 			outlierSeen = true
-			if event.DistanceEvidence.DisplayText != "9.981M" || event.DistanceEvidence.Unit != "M" || event.DistanceEvidence.CapturedAt != "2026-01-01T00:00:04Z" || len(event.DistanceEvidence.RawTexts) != 1 || event.DistanceEvidence.RawTexts[0] != "9.981m" || event.DistanceEvidence.RecognitionConfidence != 0.95 {
+			if event.Accepted != 9990 || event.DistanceEvidence.DisplayText != "9.981M" || event.DistanceEvidence.Unit != "M" || event.DistanceEvidence.CapturedAt != "2026-01-01T00:00:04Z" || len(event.DistanceEvidence.RawTexts) != 1 || event.DistanceEvidence.RawTexts[0] != "9.981m" || event.DistanceEvidence.RecognitionConfidence != 0.95 {
 				t.Fatalf("missing current OCR evidence: %s", raw)
 			}
 		}
 	}
 	if !outlierSeen {
 		t.Fatal("missing scale discontinuity evidence")
+	}
+}
+
+func TestEliteAdvanceTowardStationBrakesWhenLowerLeftTargetLockChanges(t *testing.T) {
+	caller := &advanceTowardStationCaller{targetChange: true, observations: []json.RawMessage{
+		stationDistanceObservation("DENIED", 10000, "DISPLAY_DISTANCE_AT_OR_ABOVE_THRESHOLD"),
+		stationDistanceObservation("DENIED", 9990, "DISPLAY_DISTANCE_AT_OR_ABOVE_THRESHOLD"),
+		stationDistanceObservation("UNKNOWN", nil, "DISTANCE_TEXT_INVALID"),
+	}}
+	_, err := runEliteLowerLeftApproach(t, caller, advanceTowardStationInputs(), &fixtureReporter{})
+	if err == nil || !contains(err.Error(), "lost its verified target lock") || len(caller.throttles) != 2 || caller.throttles[0] != 75 || caller.throttles[1] != 0 {
+		t.Fatalf("throttles=%v error=%v", caller.throttles, err)
 	}
 }
 
@@ -228,9 +287,7 @@ func TestEliteAdvanceTowardStationDoesNotRetryInfrastructureFailureForBaseline(t
 		t.Run(test.name, func(t *testing.T) {
 			caller := &advanceTowardStationCaller{distanceError: test.err}
 			reporter := &fixtureReporter{}
-			_, err := (Runner{Sleep: immediateSleep}).Run(
-				context.Background(), loadEliteAdvanceTowardStationPackage(t), advanceTowardStationInputs(), caller, reporter,
-			)
+			_, err := runEliteLowerLeftApproach(t, caller, advanceTowardStationInputs(), reporter)
 			if err == nil || !strings.Contains(err.Error(), "observation failed before throttle") {
 				t.Fatalf("error=%v", err)
 			}

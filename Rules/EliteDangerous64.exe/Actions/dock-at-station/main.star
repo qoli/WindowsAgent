@@ -28,8 +28,7 @@ DOCKING_COMPASS_AIMS = [(0, 0), (-6, -6)]
 RANGE_MAX_STEP_METERS = 1000
 SAFE_ADVANCE_THROTTLE_PERCENT = 75
 SAFE_ADVANCE_STOP_METERS = 7000
-SAFE_ADVANCE_MAX_DURATION_MS = 30000
-NAMED_ADVANCE_MAX_DURATION_MS = 120000
+SAFE_ADVANCE_MAX_DURATION_MS = 120000
 AUTO_DOCK_LIFECYCLE_STATUSES = ["WAITING_IN_QUEUE", "SLOW_DOWN_FOR_AUTO_DOCK", "AUTO_DOCK"]
 
 def emit_update(phase, sample, contact_index, range_state, distance_meters, request_state, flight_status, landing_gear, auto_dock_seen, auto_dock_consecutive, auto_dock_missing, landing_gear_on_consecutive, last_command=None, reason=None, observation_error_count=0, observation_error=None, range_wait_samples=0, range_trend_state="NOT_STARTED", range_trend_samples=0, accepted_distance_meters=None, range_outlier_count=0):
@@ -240,7 +239,6 @@ def wait_for_range(sample, target_name):
             }
             if target_name != None:
                 advance_inputs["targetName"] = target_name
-                advance_inputs["maxDurationMs"] = NAMED_ADVANCE_MAX_DURATION_MS
                 advance_inputs["allowStoppedCompassRecovery"] = True
             advance = action.call(
                 id="elite-dangerous/advance-toward-station",
