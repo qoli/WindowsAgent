@@ -28,7 +28,7 @@
     "commandCount": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 3
+      "maximum": 5
     },
     "mainMenuConfirmations": {
       "const": 2

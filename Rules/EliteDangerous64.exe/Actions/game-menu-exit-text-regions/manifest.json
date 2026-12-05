@@ -11,6 +11,6 @@
   },
   "sampling": "reference",
   "maxPixels": 252000,
-  "leftContextWidth": 1,
+  "leftContextWidth": 8,
   "verticalPadding": 4
 }

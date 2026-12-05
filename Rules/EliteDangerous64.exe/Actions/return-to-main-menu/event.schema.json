@@ -28,9 +28,12 @@
         "phase": {
           "enum": [
             "OBSERVING",
+            "CLOSING_LEFT_PANEL",
             "OPENING_MENU",
+            "WAITING_FOR_PAUSE_EXIT",
             "SELECTING_EXIT",
             "SELECTING_MAIN_MENU",
+            "WAITING_FOR_EXIT_COOLDOWN",
             "WAITING_FOR_MAIN_MENU",
             "COMPLETED"
           ]
@@ -38,6 +41,7 @@
         "menuState": {
           "enum": [
             "UNKNOWN",
+            "LEFT_PANEL",
             "PAUSE_MENU",
             "EXIT_MENU",
             "MAIN_MENU"
@@ -50,7 +54,7 @@
         "commandCount": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 3
+          "maximum": 5
         },
         "mainMenuConfirmations": {
           "type": "integer",
