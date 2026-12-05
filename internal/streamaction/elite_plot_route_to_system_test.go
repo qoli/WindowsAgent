@@ -21,6 +21,7 @@ type plotRouteCaller struct {
 	holdMS        []int64
 	navPlanCalls  int
 	planSnapshots []json.RawMessage
+	boundMapError error
 }
 
 func (c *plotRouteCaller) Call(_ context.Context, id string, inputs map[string]any) (json.RawMessage, error) {
@@ -54,6 +55,9 @@ func (c *plotRouteCaller) Call(_ context.Context, id string, inputs map[string]a
 		return value, nil
 	case "elite-dangerous/ui-control":
 		c.controls = append(c.controls, inputs["control"].(string))
+		if inputs["control"] == "OPEN_GALAXY_MAP" && c.boundMapError != nil {
+			return nil, c.boundMapError
+		}
 		return json.RawMessage(`{"schemaVersion":1}`), nil
 	case "elite-dangerous/left-panel-tab-state":
 		tab := "NAVIGATION"
@@ -205,6 +209,44 @@ func TestElitePlotRouteResumesObservedOpenMapAndStillRestoresView(t *testing.T) 
 	}
 	if !equalStrings(caller.textKeys, []string{"L", "H", "S", "SPACE", "1", "7", "8"}) {
 		t.Fatalf("an empty search should only type the full name: %v", caller.textKeys)
+	}
+}
+
+func TestElitePlotRouteUsesExplicitBoundMapControl(t *testing.T) {
+	absent := galaxyOCR()
+	title := galaxyRegion("GALAXY MAP I REALISTIC", 50)
+	emptyMap := galaxyOCR(title, galaxyRegionAt("SEARCH THE GALAXY", 700, 115))
+	suggestion := galaxyOCR(title, galaxyRegion("LHS 178", 165))
+	selected := galaxyOCR(galaxyRegion("LHS 178", 220))
+	for _, tc := range []struct {
+		name       string
+		controlErr error
+	}{
+		{name: "exact route from confirmed forward cockpit"},
+		{name: "unbound control", controlErr: errors.New("GalaxyMapOpen has no Keyboard binding")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			caller := &plotRouteCaller{
+				search:        []json.RawMessage{absent, absent, emptyMap, emptyMap, suggestion, suggestion},
+				selected:      []json.RawMessage{selected, selected},
+				leftTabs:      []string{"ABSENT"},
+				boundMapError: tc.controlErr,
+			}
+			inputs := map[string]any{"targetSystem": "LHS 178", "maxJumps": int64(1), "mapOpenMethod": "BOUND_CONTROL"}
+			output, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), plotRoutePackage(t), inputs, caller, &fixtureReporter{})
+			if !equalStrings(caller.controls, []string{"OPEN_GALAXY_MAP"}) {
+				t.Fatalf("controls=%v", caller.controls)
+			}
+			if tc.controlErr != nil {
+				if err == nil || !contains(err.Error(), tc.controlErr.Error()) || len(caller.pointer) != 0 {
+					t.Fatalf("error=%v pointer inputs=%v", err, caller.pointer)
+				}
+				return
+			}
+			if err != nil || !contains(string(output), `"result":"PLOTTED"`) || caller.closeCalls != 1 {
+				t.Fatalf("output=%s error=%v closeCalls=%d", output, err, caller.closeCalls)
+			}
+		})
 	}
 }
 

@@ -15,7 +15,11 @@ pre-refresh identity only when all route contents match exactly;
 remains terminal. Other results report identical route IDs. When the Galaxy Map
 is closed, the Action opens or uses the current left panel, reaches the
 Navigation tab, and selects Galaxy Map after observing its actual focus. Each
-direction uses the latest uniquely identified focus. After two confirmations
+direction uses the latest uniquely identified focus. Callers with a unique
+keyboard binding for `GalaxyMapOpen` can select `mapOpenMethod=BOUND_CONTROL`.
+The Action closes an open left panel, confirms the forward cockpit, and
+sends one binding-resolved map control. Failure of the chosen control or
+its postcondition ends that invocation. After two confirmations
 of the map title, it focuses the fixed search field. The exact
 `SEARCH THE GALAXY` placeholder in the field on the latest confirmed map
 frame establishes an empty search. Otherwise the Action clears up to the

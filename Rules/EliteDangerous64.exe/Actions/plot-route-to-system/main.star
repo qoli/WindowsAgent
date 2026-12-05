@@ -194,12 +194,25 @@ def open_map_via_navigation(target_system):
     action.call(id="elite-dangerous/ui-control", inputs={"control": "SELECT"})
     task.sleep(milliseconds=UI_SETTLE_MS)
 
-def take_map_ownership(target_system, initial):
+def open_map_via_bound_control(target_system):
+    if wait_for_panel() != "ABSENT":
+        action.call(id="elite-dangerous/close-left-panel", inputs={})
+    cockpit = action.call(id="elite-dangerous/cockpit-hud-presence", inputs={})
+    if cockpit["cockpitHud"]["state"] != "PRESENT":
+        fail("The bound Galaxy Map control requires a confirmed forward cockpit")
+    emit_update("OPENING_MAP", target_system, command="OPEN_GALAXY_MAP", reason="BOUND_MAP_CONTROL_FROM_FORWARD_COCKPIT")
+    action.call(id="elite-dangerous/ui-control", inputs={"control": "OPEN_GALAXY_MAP"})
+    task.sleep(milliseconds=UI_SETTLE_MS)
+
+def take_map_ownership(target_system, initial, map_open_method):
     count = 0
     observation = initial["observation"]
     opened_here = not initial["present"]
     if opened_here:
-        open_map_via_navigation(target_system)
+        if map_open_method == "BOUND_CONTROL":
+            open_map_via_bound_control(target_system)
+        else:
+            open_map_via_navigation(target_system)
         opened = observe_open_map(target_system)
         count = opened["count"]
         observation = opened["observation"]
@@ -290,6 +303,7 @@ def main(ctx):
     target_system = ctx.inputs["targetSystem"]
     max_jumps = ctx.inputs["maxJumps"]
     refresh_existing_context = ctx.inputs.get("refreshExistingContext", False)
+    map_open_method = ctx.inputs.get("mapOpenMethod", "NAVIGATION")
     if len(normalize_text(target_system)) < 2:
         fail("targetSystem must contain at least two letters or digits")
     for index in range(len(target_system)):
@@ -304,7 +318,7 @@ def main(ctx):
 
     if existing["ok"]:
         initial = observe_initial_map_state(target_system)
-        map_ownership = take_map_ownership(target_system, initial)
+        map_ownership = take_map_ownership(target_system, initial, map_open_method)
         observation_count = initial["count"] + map_ownership["observationCount"]
 
         refreshed = route_attempt(target_system, max_jumps)
@@ -320,7 +334,7 @@ def main(ctx):
         return completed(target_system, "REFRESHED", refreshed["plan"], False, False, map_ownership["openedHere"], observation_count, frozen_route_id=existing["plan"]["routeId"])
 
     initial = observe_initial_map_state(target_system)
-    map_ownership = take_map_ownership(target_system, initial)
+    map_ownership = take_map_ownership(target_system, initial, map_open_method)
     observation_count = initial["count"] + map_ownership["observationCount"]
 
     empty_search = map_ownership["emptySearch"]
