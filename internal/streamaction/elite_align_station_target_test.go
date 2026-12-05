@@ -666,6 +666,47 @@ func TestEliteAlignStationTargetHyperspaceChargeKeepsEffectiveNormalSpaceRecover
 	}
 }
 
+func TestEliteAlignStationTargetNormalChargeAccumulatesConfirmedFineProgress(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		offsets []int
+		stalls  bool
+	}{
+		{
+			name:    "successive one-pixel advances",
+			offsets: []int{18, 18, 18, 16, 14, 12, 11, 11, 10, 10, 9, 9, 8, 8, 7, 7, 6, 5, 3, 3, 2},
+		},
+		{
+			name:    "one-pixel jitter has no net progress",
+			offsets: []int{18, 18, 18, 16, 14, 12, 11, 12, 11, 12, 11, 12, 11, 12, 11},
+			stalls:  true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			caller := &alignStationTargetCaller{}
+			for _, x := range tc.offsets {
+				caller.observations = append(caller.observations, alignObservation("SOLID", x, 0, float64(x), x <= 4))
+			}
+			reporter := &fixtureReporter{}
+			output, err := (Runner{Sleep: immediateSleep}).Run(
+				context.Background(), loadEliteAlignStationTargetPackage(t), map[string]any{
+					"mode": "ALIGN", "targetMotion": "STATIC", "alignmentPurpose": "HYPERSPACE_CHARGE", "stopBeforeAlign": false, "controlProfile": "NORMAL_SPACE",
+				}, caller, reporter,
+			)
+			events := joinEventPhases(reporter.payloads)
+			if tc.stalls {
+				if err == nil || !contains(events, "ATTITUDE_CONTROL_NO_PROGRESS") ||
+					contains(events, "NORMAL_SPACE_CHARGE_RECOVERY_ACCUMULATED_PROGRESS") {
+					t.Fatalf("jitter classified as movement: output=%s error=%v", output, err)
+				}
+			} else if err != nil || !contains(string(output), `"stableConfirmations":3`) ||
+				!contains(events, "NORMAL_SPACE_CHARGE_RECOVERY_ACCUMULATED_PROGRESS") {
+				t.Fatalf("output=%s error=%v holds=%v", output, err, caller.holds)
+			}
+		})
+	}
+}
+
 func TestEliteAlignStationTargetHyperspaceChargeRetainsRecoveryAcrossNearEqualAxes(t *testing.T) {
 	caller := &alignStationTargetCaller{observations: []json.RawMessage{
 		alignObservation("SOLID", 14, -13, 19.105, false),

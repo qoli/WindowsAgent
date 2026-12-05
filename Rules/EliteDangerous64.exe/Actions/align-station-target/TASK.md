@@ -69,7 +69,12 @@ often interrupted the useful 400 ms pulse. The controller keeps that axis
 while the competing component is at most two pixels larger. A sign change,
 a clearly larger competing component, or entry to the verification band
 returns control to the usual pulse
-selection. Supercruise uses its 300 ms inner pulse. The caller
+selection. During a single-axis normal-space charge recovery, the settled
+SOLID Compass samples can also prove the existing two-pixel response threshold
+by accumulating net progress across consecutive 400 ms pulses on that axis.
+At Seddon the target moved four pixels toward center across eight individually
+subthreshold samples. A changed command or missing Compass evidence clears the
+accumulation. Supercruise uses its 300 ms inner pulse. The caller
 must still require exact visible-target completion and recheck stellar and
 heat Gates before sending FSD input.
 

@@ -473,6 +473,7 @@ def main(ctx):
     commanded_control = None
     commanded_hold_ms = None
     no_movement_count = 0
+    charge_recovery_progress = 0
     pitch_no_movement_count = 0
     pitch_response_observed = False
     away_trend_count = 0
@@ -552,6 +553,9 @@ def main(ctx):
         control_progress = None
         pitch_progress = None
         distance_delta = None
+        accumulated_charge_progress_confirmed = False
+        if commanded_target == None:
+            charge_recovery_progress = 0
         if commanded_target != None and target["detected"]:
             commanded_control_target = target_at_aim(commanded_target, docking_aim_offset_x, docking_aim_offset_y)
             observed_movement = max(
@@ -561,7 +565,21 @@ def main(ctx):
             control_progress = directional_control_progress(commanded_control_target, control_target, commanded_control)
             if "PITCH" in commanded_control:
                 pitch_progress = axis_progress(commanded_control_target, control_target, "PITCH")
-            if control_progress == None or abs(control_progress) < MIN_CONTROL_PROGRESS_PIXELS:
+            if (
+                not supercruise_profile and alignment_purpose == "HYPERSPACE_CHARGE" and target_motion == "STATIC" and
+                commanded_hold_ms == RECOVERY_HOLD_MS and not is_vector_control(commanded_control) and
+                commanded_target["presentation"] == "SOLID" and target["presentation"] == "SOLID" and
+                control_progress != None
+            ):
+                # Small steps can be real even when each one is below the Compass's response threshold.
+                charge_recovery_progress += control_progress
+                accumulated_charge_progress_confirmed = (
+                    abs(control_progress) < MIN_CONTROL_PROGRESS_PIXELS and
+                    charge_recovery_progress >= MIN_CONTROL_PROGRESS_PIXELS
+                )
+            else:
+                charge_recovery_progress = 0
+            if not accumulated_charge_progress_confirmed and (control_progress == None or abs(control_progress) < MIN_CONTROL_PROGRESS_PIXELS):
                 no_movement_count += 1
                 if mode == "TRACK" and no_movement_count > 2:
                     no_movement_count = 2
@@ -569,8 +587,9 @@ def main(ctx):
                     no_movement_count = VERIFIED_CONTEXT_STALL_LIMIT
             else:
                 no_movement_count = 0
+                charge_recovery_progress = 0
             if "PITCH" in commanded_control:
-                if pitch_progress == None or abs(pitch_progress) < MIN_CONTROL_PROGRESS_PIXELS:
+                if not accumulated_charge_progress_confirmed and (pitch_progress == None or abs(pitch_progress) < MIN_CONTROL_PROGRESS_PIXELS):
                     pitch_no_movement_count += 1
                 else:
                     pitch_no_movement_count = 0
@@ -1048,7 +1067,7 @@ def main(ctx):
                     retains_fine_charge_axis(control_target, commanded_control, alignment_radius + alignment_hysteresis, alignment_hysteresis)
                 ):
                     pulse = [commanded_control, RECOVERY_HOLD_MS]
-                    pulse_reason = "CONTINUING_NORMAL_SPACE_CHARGE_RECOVERY"
+                    pulse_reason = "NORMAL_SPACE_CHARGE_RECOVERY_ACCUMULATED_PROGRESS" if accumulated_charge_progress_confirmed else "CONTINUING_NORMAL_SPACE_CHARGE_RECOVERY"
                 if (
                     alignment_purpose == "VISIBLE_HANDOFF" and
                     target_name == "NAV BEACON" and
@@ -1140,6 +1159,8 @@ def main(ctx):
 
         command = pulse[0]
         hold_ms = pulse[1]
+        if command != commanded_control or hold_ms != commanded_hold_ms:
+            charge_recovery_progress = 0
         command_result = pulse_control(command, hold_ms)
         command_count += 1
         commanded_target = target
