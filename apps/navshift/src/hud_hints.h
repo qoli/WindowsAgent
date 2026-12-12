@@ -5,6 +5,11 @@
 
 namespace navshift {
 
+// The mode badge is independent of the timers for the expanded help.
+constexpr const wchar_t* ModeBadgeLabel(Mode mode) {
+    return mode == Mode::app ? L"APP" : mode == Mode::game ? L"GAME" : nullptr;
+}
+
 // Opacity belongs to the hints alone. Menus, scan targets and the precision
 // pointer are interactive and must not fade with the surrounding help.
 struct HintOpacity {

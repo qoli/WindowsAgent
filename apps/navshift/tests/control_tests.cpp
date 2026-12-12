@@ -4,6 +4,7 @@
 
 #include <iostream>
 #include <sstream>
+#include <string_view>
 
 #define CHECK(expr)                                                                                               \
     do {                                                                                                          \
@@ -15,6 +16,9 @@
 
 int main() {
     using namespace navshift;
+    static_assert(std::wstring_view(ModeBadgeLabel(Mode::app)) == L"APP");
+    static_assert(std::wstring_view(ModeBadgeLabel(Mode::game)) == L"GAME");
+    static_assert(!ModeBadgeLabel(Mode::off));
     HudHints hints;
     hints.ModeChanged(Mode::app, 100);
     CHECK(hints.At(100).status == 1 && hints.At(1450).status == 1);

@@ -961,6 +961,17 @@ class HudWindow::Impl {
                  secondary_text_brush_);
     }
 
+    void DrawModeBadge(float y) {
+        const auto mode = controls_.mode();
+        const auto label = ModeBadgeLabel(mode);
+        if (!label)
+            return;
+        auto* accent = mode == Mode::game ? selected_stroke_brush_ : target_stroke_brush_;
+        PanelBox(16, y, 76, 28, 14, panel_brush_);
+        render_target_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(29, y + 14), 4, 4), accent);
+        DrawText(label, D2D1::RectF(36, y, 86, y + 28), hint_format_, primary_text_brush_);
+    }
+
     void DrawScene(float width, float height, HintOpacity hints) {
         const auto state = route_.Current();
         if (state == GamepadRoute::State::acquiring || state == GamepadRoute::State::releasing) {
@@ -971,6 +982,7 @@ class HudWindow::Impl {
             return;
         }
         if (controls_.panel() != Panel::none) {
+            DrawModeBadge(16);
             DrawControls(width, height);
             return;
         }
@@ -987,21 +999,21 @@ class HudWindow::Impl {
         }
 
         const bool game = controls_.mode() == Mode::game;
+        const bool near_top_left = scene_->pointer_y < .16F && scene_->pointer_x < .55F;
         if (status > 0) {
             const bool game_shortcuts =
                 game && controls_.game.keys[11] == space && controls_.game.keys[12] == escape;
-            const float size = std::min(game ? (game_shortcuts ? 408.F : 270.F) : 460.F, width - 32);
-            const float y = scene_->pointer_y < .16F && scene_->pointer_x < .55F ? height - 74 : 16;
-            PanelBox(16, y, size, 58, 14, panel_brush_, status);
-            std::wstring heading = game ? L"NAVSHIFT    /    GAME"
-                                        : (options_.demo ? L"NAVSHIFT    /    DEMO" : L"NAVSHIFT    /    APP");
+            const float size = std::min(game ? (game_shortcuts ? 340.F : 220.F) : 380.F, width - 114);
+            const float y = near_top_left ? height - 74 : 16;
+            PanelBox(98, y, size, 58, 14, panel_brush_, status);
+            std::wstring heading = options_.demo ? L"NAVSHIFT    /    DEMO" : L"NAVSHIFT";
             if (options_.observe)
                 heading += L"    /    PREVIEW";
             else if (game_shortcuts)
                 heading += L"    RS  Esc    LS  Space";
-            DrawText(heading, D2D1::RectF(32, y + 3, size + 8, y + 31), label_format_, target_stroke_brush_,
+            DrawText(heading, D2D1::RectF(114, y + 3, size + 90, y + 31), label_format_, target_stroke_brush_,
                      status);
-            DrawText(scene_->status, D2D1::RectF(22, y + 29, size + 10, y + 53), hint_format_, primary_text_brush_,
+            DrawText(scene_->status, D2D1::RectF(104, y + 29, size + 92, y + 53), hint_format_, primary_text_brush_,
                      status);
         }
 
@@ -1025,7 +1037,6 @@ class HudWindow::Impl {
         }
         if (const float guide = hints.guide; guide > 0) {
             const float w = std::min(720.F, width - 30), x = (width - w) / 2;
-            const bool near_top_left = scene_->pointer_y < .16F && scene_->pointer_x < .55F;
             const float y = scene_->pointer_y > .88F ? 84.F : (near_top_left ? height - 122 : height - 60);
             const auto text =
                 game ? L"Right stick  Pointer    View + Left stick  Zoom    LB  Precision    View + Menu  Modes"
@@ -1033,6 +1044,7 @@ class HudWindow::Impl {
             PanelBox(x, y, w, 42, 14, panel_brush_, guide);
             DrawText(text, D2D1::RectF(x, y, x + w, y + 42), hint_format_, primary_text_brush_, guide);
         }
+        DrawModeBadge(near_top_left ? height - 44 : 16);
         if (controls_.precision) {
             const auto& r = *controls_.precision;
             const auto screen = MonitorPixels();
