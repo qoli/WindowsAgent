@@ -17,8 +17,8 @@ By default Navshift reads controllers non-exclusively. See below for Steam
 coexistence on an 8BitDo Ultimate 2.
 
 Tap View once in App or Game to show the controls for 3 seconds. Tap again
-to restart the timer. App and Game keep a small APP or GAME badge visible
-after the 1.5-second status panel fades. Off shows a brief 0.8-second
+to restart the timer. A small APP or GAME badge stays in the bottom-left
+corner after the 1.5-second status panel fades. Off shows a brief 0.8-second
 confirmation and no badge. App shows the bottom guide for 2 seconds. Scan results display
 for 1 second and errors for 3 seconds, including a 150 ms fade. The timers
 leave menus, the keyboard, the pointer and navigation targets intact.

@@ -1005,13 +1005,19 @@ class HudWindow::Impl {
         brush->SetOpacity(1.F);
     }
 
+    static constexpr float badge_margin = 16, badge_width = 76, badge_height = 28;
+    static constexpr float beside_badge = badge_margin + badge_width + 6;
+
     void DrawControls(float w, float h) {
         const bool keyboard = controls_.panel() == Panel::keyboard;
         const int rows = keyboard ? Controls::keyboard_rows : 5;
         const float width = std::min(keyboard ? 760.F : 406.F, w - 32);
+        const float x = (w - width) / 2;
+        if (x < beside_badge && controls_.mode() != Mode::off)
+            h -= badge_height + 6;
         const float row = std::min(keyboard ? 40.F : 46.F, (h - 136.F) / rows);
         const float height = rows * row + 104;
-        const float x = (w - width) / 2, y = keyboard ? h - height - 16 : (h - height) / 2;
+        const float y = keyboard ? h - height - 16 : (h - height) / 2;
         PanelBox(x, y, width, height, 19, panel_brush_);
         const auto heading = controls_.mode() == Mode::game ? L"Game keyboard    /    Hold A to hold a key"
                                                             : L"Keyboard    /    Type into the active window";
@@ -1042,15 +1048,16 @@ class HudWindow::Impl {
                  secondary_text_brush_);
     }
 
-    void DrawModeBadge(float y, float x = 16) {
+    void DrawModeBadge(float height) {
         const auto mode = controls_.mode();
         const auto label = ModeBadgeLabel(mode);
         if (!label)
             return;
         auto* accent = mode == Mode::game ? selected_stroke_brush_ : target_stroke_brush_;
-        PanelBox(x, y, 76, 28, 14, panel_brush_);
+        const float x = badge_margin, y = height - badge_margin - badge_height;
+        PanelBox(x, y, badge_width, badge_height, 14, panel_brush_);
         render_target_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x + 13, y + 14), 4, 4), accent);
-        DrawText(label, D2D1::RectF(x + 20, y, x + 70, y + 28), hint_format_, primary_text_brush_);
+        DrawText(label, D2D1::RectF(x + 20, y, x + 70, y + badge_height), hint_format_, primary_text_brush_);
     }
 
     void DrawScene(float width, float height, HintOpacity hints) {
@@ -1063,7 +1070,7 @@ class HudWindow::Impl {
             return;
         }
         if (controls_.panel() != Panel::none) {
-            DrawModeBadge(16);
+            DrawModeBadge(height);
             DrawControls(width, height);
             return;
         }
@@ -1084,19 +1091,20 @@ class HudWindow::Impl {
         if (status > 0) {
             const bool game_shortcuts =
                 game && controls_.game.keys[11] == space && controls_.game.keys[12] == escape;
-            const float size = std::min(game ? (game_shortcuts ? 340.F : 220.F) : 380.F, width - 114);
+            const float x = near_top_left ? beside_badge : 16.F;
+            const float size = std::min(game ? (game_shortcuts ? 340.F : 220.F) : 380.F, width - x - 16);
             const float y = near_top_left ? height - 74 : 16;
-            PanelBox(98, y, size, 58, 14, panel_brush_, status);
+            PanelBox(x, y, size, 58, 14, panel_brush_, status);
             std::wstring heading = options_.demo ? L"NAVSHIFT    /    DEMO" : L"NAVSHIFT";
             if (options_.observe)
                 heading += L"    /    PREVIEW";
             else if (game_shortcuts)
                 heading += L"    RS  Esc    LS  Space";
-            DrawText(heading, D2D1::RectF(114, y + 3, size + 90, y + 31), label_format_, target_stroke_brush_,
+            DrawText(heading, D2D1::RectF(x + 16, y + 3, x + size - 8, y + 31), label_format_, target_stroke_brush_,
                      status);
             const bool win_warning = game && GetTickCount64() < win_warning_until_;
             DrawText(win_warning ? L"Release Win and retry" : scene_->status,
-                     D2D1::RectF(104, y + 29, size + 92, y + 53), hint_format_, primary_text_brush_, status);
+                     D2D1::RectF(x + 6, y + 29, x + size - 6, y + 53), hint_format_, primary_text_brush_, status);
         }
 
         if (!game) {
@@ -1128,7 +1136,8 @@ class HudWindow::Impl {
                      D2D1::RectF(x, y, x + w, y + 42), hint_format_, primary_text_brush_);
         } else if (const float guide = hints.guide; guide > 0) {
             const float w = std::min(720.F, width - 30), x = (width - w) / 2;
-            const float y = scene_->pointer_y > .88F ? 84.F : (near_top_left ? height - 122 : height - 60);
+            const bool raise_guide = near_top_left || x < beside_badge;
+            const float y = scene_->pointer_y > .88F ? 84.F : (raise_guide ? height - 122 : height - 60);
             const auto text =
                 game && controls_.game.coh3
                     ? L"Y  Commands    View + ←  Minimap    View + ↑ / ↓  Idle units    View + →  Map"
@@ -1138,10 +1147,7 @@ class HudWindow::Impl {
             PanelBox(x, y, w, 42, 14, panel_brush_, guide);
             DrawText(text, D2D1::RectF(x, y, x + w, y + 42), hint_format_, primary_text_brush_, guide);
         }
-        if (game && controls_.game.coh3)
-            DrawModeBadge(16, width - 92);
-        else
-            DrawModeBadge(near_top_left ? height - 44 : 16);
+        DrawModeBadge(height);
         if (controls_.precision) {
             const auto& r = *controls_.precision;
             const auto screen = MonitorPixels();
