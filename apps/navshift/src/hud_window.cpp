@@ -243,7 +243,7 @@ class HudWindow::Impl {
 
     void TrayMenu() {
         if (!input_.ReleaseAll()) {
-            PostQuitMessage(1);
+            PauseOutput(L"Cannot release input before tray menu");
             return;
         }
         controls_.Reset();
@@ -443,6 +443,20 @@ class HudWindow::Impl {
         return true;
     }
 
+    // A desktop transition can temporarily deny cursor or keyboard access.
+    // Drop the failed action, retain the current mode and retry only releases.
+    void PauseOutput(const std::wstring& reason) {
+        if (!output_paused_) {
+            Log("output_paused", "reason", NarrowAscii(reason));
+            controls_.Reset();
+            dragging_ = false;
+            ClearTargets();
+            observed_ = false;
+            output_paused_ = true;
+        }
+        input_.ReleaseAll();
+    }
+
     bool RouteFailure(DWORD code, std::wstring* error) {
         controls_.SetMode(Mode::off);
         Log("route_failed", "code", std::to_string(code));
@@ -473,10 +487,8 @@ class HudWindow::Impl {
         }
         release_deadline_ = 0;
         if ((old == State::shared && want) || (old == State::owned && !want)) {
-            if (!input_.ReleaseAll()) {
-                *error = L"Cannot release held keys";
-                return false;
-            }
+            if (!input_.ReleaseAll())
+                PauseOutput(L"Cannot release held keys during handoff");
             controller_.reset();
             ClearTargets();
             controls_.Rearm();
@@ -493,10 +505,8 @@ class HudWindow::Impl {
                                             : "failed");
             if (state == State::failed) {
                 controller_.reset();
-                if (!input_.ReleaseAll()) {
-                    *error = L"Cannot release held keys";
-                    return false;
-                }
+                if (!input_.ReleaseAll())
+                    PauseOutput(L"Cannot release held keys after route failure");
                 return RouteFailure(route_.Error(), error);
             }
             if (state == State::acquiring || state == State::releasing) {
@@ -537,6 +547,8 @@ class HudWindow::Impl {
     }
 
     bool UpdateController(std::wstring* error) {
+        if (output_paused_ && !input_.ReleaseAll())
+            return true;
         if (options_.exclusive) {
             bool ready = false;
             if (!PrepareRoute(ready, error))
@@ -559,10 +571,8 @@ class HudWindow::Impl {
                 PostQuitMessage(4);
                 return true;
             }
-            if (!input_.ReleaseAll()) {
-                *error = L"Cannot release held inputs";
-                return false;
-            }
+            if (!input_.ReleaseAll())
+                PauseOutput(L"Cannot release input after disconnect");
             controller_.reset();
             controls_.SetMode(Mode::off);
             ClearTargets();
@@ -574,21 +584,21 @@ class HudWindow::Impl {
             return false;
         POINT point{};
         if (!GetCursorPos(&point)) {
-            controls_.Reset();
-            ClearTargets();
-            if (!input_.ReleaseAll()) {
-                *error = L"Cannot release input";
-                return false;
-            }
+            if (!output_paused_)
+                PauseOutput(L"GetCursorPos failed / " + std::to_wstring(GetLastError()));
             return true;
+        }
+        if (output_paused_) {
+            output_paused_ = false;
+            Log("output_rearmed", "state", "waiting_for_neutral");
         }
         PixelPoint cursor{point.x, point.y};
         const auto foreground = GetForegroundWindow();
         bool changed = false;
         if (!observed_ || connected_ != pad.connected || foreground_ != foreground) {
             if (!input_.ReleaseAll()) {
-                *error = L"Cannot release input";
-                return false;
+                PauseOutput(L"Cannot release input on focus change");
+                return true;
             }
             controls_.Reset();
             dragging_ = false;
@@ -720,15 +730,13 @@ class HudWindow::Impl {
         if (warp)
             changed = true;
         if (!options_.observe && foreground && GetForegroundWindow() == foreground) {
-            if (warp && !SetCursorPos(cursor.x, cursor.y)) {
-                *error = L"Cursor movement failed";
-                return false;
+            if (!input_.Apply(actions, error, warp ? std::optional{cursor} : std::nullopt)) {
+                PauseOutput(*error);
+                return true;
             }
-            if (!input_.Apply(actions, error))
-                return false;
         } else if (!input_.ReleaseAll()) {
-            *error = L"Cannot release input";
-            return false;
+            PauseOutput(L"Cannot release input without foreground");
+            return true;
         }
         const float px = NormalizeScreenX(cursor.x, MonitorPixels()),
                     py = NormalizeScreenY(cursor.y, MonitorPixels());
@@ -787,10 +795,8 @@ class HudWindow::Impl {
         }
         controls_.Reset();
         ClearTargets();
-        if (!input_.ReleaseAll()) {
-            *error = L"Input release failed";
-            return false;
-        }
+        if (!input_.ReleaseAll())
+            PauseOutput(L"Cannot release input after display change");
         monitor_rect_ = next;
         DiscardGraphics();
         DiscardBackBuffer();
@@ -1094,6 +1100,7 @@ class HudWindow::Impl {
     ULONGLONG check_until_ = 0;
     std::uint32_t buttons_ = 0;
     bool dragging_ = false;
+    bool output_paused_ = false;
     std::optional<PixelPoint> preview_;
 
     ID2D1Factory* d2d_factory_ = nullptr;

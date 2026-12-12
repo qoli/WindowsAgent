@@ -6,6 +6,7 @@
 
 namespace navshift {
 bool WindowsInput::Send(INPUT event) {
+    SetLastError(ERROR_SUCCESS);
     return sender_(1, &event, sizeof(INPUT)) == 1;
 }
 
@@ -67,12 +68,18 @@ bool WindowsInput::ReleaseAll() {
     return held_.empty();
 }
 
-bool WindowsInput::Apply(const Actions& actions, std::wstring* error) {
-    auto fail = [&]() {
-        *error = L"Windows rejected input / " + std::to_wstring(GetLastError());
+bool WindowsInput::Apply(const Actions& actions, std::wstring* error, std::optional<PixelPoint> cursor) {
+    auto fail = [&](const wchar_t* operation = L"SendInput") {
+        const auto code = GetLastError();
+        *error = std::wstring(operation) + L" failed / " + std::to_wstring(code);
         ReleaseAll();
         return false;
     };
+    if (cursor) {
+        SetLastError(ERROR_SUCCESS);
+        if (!move_(cursor->x, cursor->y))
+            return fail(L"SetCursorPos");
+    }
     const auto keys = held_;
     const auto& next = actions.held;
     for (auto i = keys.rbegin(); i != keys.rend(); ++i) {

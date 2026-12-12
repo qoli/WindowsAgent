@@ -4,6 +4,14 @@
 namespace {
 std::vector<INPUT> events;
 bool reject_mouse = false;
+bool reject_move = true;
+BOOL WINAPI Move(int, int) {
+    if (reject_move) {
+        SetLastError(ERROR_ACCESS_DENIED);
+        return FALSE;
+    }
+    return TRUE;
+}
 UINT WINAPI Record(UINT count, LPINPUT event, int size) {
     if (count != 1 || size != sizeof(INPUT) || (reject_mouse && event->type == INPUT_MOUSE))
         return 0;
@@ -23,7 +31,7 @@ UINT WINAPI Record(UINT count, LPINPUT event, int size) {
 int main() {
     using namespace navshift;
     // Use the real Windows scan-code translation, but never send to the foreground.
-    WindowsInput input(Record);
+    WindowsInput input(Record, Move);
     std::wstring error;
     Actions action;
     action.held = {control, '1', mouse_left};
@@ -57,5 +65,20 @@ int main() {
     CHECK(events.size() == 3 && events[0].ki.wScan == '@' && events[0].ki.dwFlags == KEYEVENTF_UNICODE);
     CHECK(events[1].ki.dwFlags == (KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
     CHECK(events[2].mi.dwFlags == MOUSEEVENTF_WHEEL && static_cast<LONG>(events[2].mi.mouseData) == -120);
+    events.clear();
+    action = {};
+    action.held = {mouse_left};
+    CHECK(input.Apply(action, &error));
+    action.tap = enter;
+    CHECK(!input.Apply(action, &error, PixelPoint{20, 30}));
+    CHECK(error == L"SetCursorPos failed / 5");
+    CHECK(events.size() == 2 && events.back().mi.dwFlags == MOUSEEVENTF_LEFTUP);
+    reject_move = false;
+    CHECK(input.Apply({}, &error, PixelPoint{10, 20}) && events.size() == 2);
+    CHECK(input.Apply(action, &error, PixelPoint{20, 30}) && events.size() == 5);
+    reject_mouse = true;
+    CHECK(!input.ReleaseAll());
+    reject_mouse = false;
+    CHECK(input.ReleaseAll() && events.size() == 6 && events.back().mi.dwFlags == MOUSEEVENTF_LEFTUP);
     std::cout << "windows_input_tests passed\n";
 }

@@ -94,6 +94,14 @@ int main() {
     CHECK(group.held == (std::vector<int>{control, '1'}));
     CHECK(tick(rt | rb, 16, .7F, -1).held == (std::vector<int>{shift, mouse_left, arrow_up}));
     CHECK(tick(rt).held == std::vector<int>{mouse_left});
+    // A rejected cursor move during a drag must not replay on the next frame.
+    c.Reset();
+    CHECK(c.mode() == Mode::game && c.WantsGamepad());
+    const auto still_down = tick(rt, 16, 1);
+    CHECK(!still_down.dx && still_down.held.empty());
+    CHECK(!tick(0, 16, 1).dx);
+    tick();
+    CHECK(tick(rt, 16, 1).dx > 0);
     auto zoom = tick(view, 16, 0, 1);
     CHECK(zoom.wheel == -1 && zoom.held.empty());
     CHECK(c.Tick({}, now, {0, 0}, {0, 0, 1920, 1080}).held.empty());
