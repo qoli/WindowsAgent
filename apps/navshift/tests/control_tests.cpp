@@ -83,7 +83,7 @@ int main() {
     auto open = [&]() {
         tick(menu | view);
         tick();
-        return c.panel() == Panel::modes;
+        return c.panel() == Panel::modes && c.WantsGamepad();
     };
     CHECK(open());
     tick(controller_dpad_down);
@@ -103,7 +103,7 @@ int main() {
     tick(controller_dpad_down);
     tick(controller_a);
     tick();
-    CHECK(c.mode() == Mode::off);
+    CHECK(c.mode() == Mode::off && !c.WantsGamepad());
     auto off = tick(controller_a | controller_y | lb, 50, 1, 1);
     CHECK(!off.scan && !off.dx && !off.wheel && !off.center && off.held.empty() && !off.direction);
     tick();
@@ -112,7 +112,15 @@ int main() {
     tick();
     tick(controller_dpad_up);
     tick(controller_a);
-    CHECK(c.mode() == Mode::app);
+    CHECK(c.mode() == Mode::app && c.WantsGamepad());
+    c.SetMode(Mode::off);
+    tick();
+    CHECK(open());
+    c.Rearm();
+    CHECK(tick(controller_a).held.empty() && c.panel()==Panel::modes);
+    tick();
+    tick(controller_b);
+    CHECK(!c.WantsGamepad() && c.panel()==Panel::none);
     std::istringstream profile("A=F2\nPanLeft=A\r\nSpeed=220\n");
     CHECK(ReadProfile(profile, &c.game, &error) && c.game.keys[4] == 113 && c.game.keys[13] == 'A' &&
           c.game.speed == 220);

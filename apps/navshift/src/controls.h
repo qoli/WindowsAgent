@@ -51,6 +51,11 @@ class Controls {
   public:
     Actions Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor, PixelRect screen);
     void Reset();
+    bool WantsGamepad() const { return mode_ != Mode::off || panel_ != Panel::none; }
+    void Rearm() {
+        blocked_ = true;
+        last_ = 0;
+    }
     void SetMode(Mode mode);
     Mode mode() const { return mode_; }
     Panel panel() const { return panel_; }

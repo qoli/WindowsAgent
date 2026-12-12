@@ -47,3 +47,19 @@ keyboard input.
    executable-specific profile and check for native gamepad conflicts.
 4. Switch to Off, disconnect while dragging, and change focus with a held
    modifier. Check for stuck inputs and confirm reconnect requires neutral.
+
+## Follow-up on Steam coexistence
+
+The exclusive routing update was tested separately from the archive above.
+Steam had the Bluetooth 2dc8:6012 gamepad open through HIDAPI. Hiding it
+alone prevented new access but left Steam's existing handle active. Refreshing
+the specific HID gamepad node made Steam log a device close and stop polling.
+
+The updated hidden check went from shared to owned in 349 ms, performed
+two real scans, then released to shared in 149 ms. Both scans retained 39
+targets. The DirectInput device reopened in the same process after both
+transitions. These are individual measurements, without physical button
+interaction. An independent DirectInput probe could not enumerate the pad
+while held. After terminating just the test HUD, the helper restored the
+original HidHide settings, the probe enumerated the pad, and Steam reopened
+it. This covered a HUD crash with the helper still running, not a system crash.

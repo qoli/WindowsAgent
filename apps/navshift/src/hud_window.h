@@ -17,6 +17,7 @@ struct HudOptions {
     bool demo = false;
     bool check = false;
     bool observe = false;
+    bool exclusive = false;
     bool start_off = false;
     Provider provider = Provider::automatic;
     int xbox_slot = -1;

@@ -1,6 +1,7 @@
 #include "hud_window.h"
 
 #include "controller_input.h"
+#include "gamepad_route.h"
 #include "cursor_geometry.h"
 #include "windows_input.h"
 #include "parser_client.h"
@@ -71,6 +72,8 @@ class HudWindow::Impl {
         if (tray_.hWnd)
             Shell_NotifyIconW(NIM_DELETE, &tray_);
         input_.ReleaseAll();
+        controller_.reset();
+        route_.Shutdown();
         if (hwnd_ != nullptr) {
             KillTimer(hwnd_, kControllerTimer);
             KillTimer(hwnd_, kDurationTimer);
@@ -91,7 +94,7 @@ class HudWindow::Impl {
     }
 
     bool Initialize(std::wstring* error) {
-        if (options_.start_off)
+        if (options_.start_off || (options_.exclusive && options_.check))
             controls_.SetMode(Mode::off);
         if (!options_.log_file.empty() && !OpenLog(error))
             return false;
@@ -137,7 +140,7 @@ class HudWindow::Impl {
             *error = L"CreateWindowExW failed: " + std::to_wstring(GetLastError());
             return false;
         }
-        {
+        if (!options_.exclusive) {
             controller_ = ControllerInput::Create(hwnd_, options_.provider, options_.xbox_slot, error);
             if (!controller_) {
                 return false;
@@ -440,16 +443,129 @@ class HudWindow::Impl {
         return true;
     }
 
+    bool RouteFailure(DWORD code, std::wstring* error) {
+        controls_.SetMode(Mode::off);
+        Log("route_failed", "code", std::to_string(code));
+        if (options_.check) {
+            PostQuitMessage(5);
+            return true;
+        }
+        notice_until_ = GetTickCount64() + 7000;
+        notice_ = code == 11 ? L"Off   /   Device restart requires administrator rights"
+                             : L"Off   /   Check HidHide and 8BitDo   (" + std::to_wstring(code) + L")";
+        return Render(error);
+    }
+
+    // During the device restart there is no valid DirectInput handle. Suppress
+    // mapping until the driver confirms ownership and a fresh device is neutral.
+    bool PrepareRoute(bool& ready, std::wstring* error) {
+        using State = GamepadRoute::State;
+        const bool want = controls_.WantsGamepad();
+        const auto old = route_.Current();
+        // Do not deliver the menu confirmation press to Steam during handoff.
+        if (old == State::owned && !want && controller_ && !options_.check) {
+            ControllerState sample;
+            if (!release_deadline_)
+                release_deadline_ = GetTickCount64() + 1200;
+            if (GetTickCount64() < release_deadline_ && controller_->Poll(&sample, error) && sample.buttons)
+                return true;
+        }
+        release_deadline_ = 0;
+        if ((old == State::shared && want) || (old == State::owned && !want)) {
+            if (!input_.ReleaseAll()) {
+                *error = L"Cannot release held keys";
+                return false;
+            }
+            controller_.reset();
+            ClearTargets();
+            controls_.Rearm();
+            notice_until_ = 0;
+        }
+        const auto state = route_.Update(want);
+        const auto now = GetTickCount64();
+        if (state != old) {
+            Log("gamepad_route", "state",
+                state == State::owned       ? "owned"
+                : state == State::shared    ? "shared"
+                : state == State::acquiring ? "acquiring"
+                : state == State::releasing ? "releasing"
+                                            : "failed");
+            if (state == State::failed) {
+                controller_.reset();
+                if (!input_.ReleaseAll()) {
+                    *error = L"Cannot release held keys";
+                    return false;
+                }
+                return RouteFailure(route_.Error(), error);
+            }
+            if (state == State::acquiring || state == State::releasing) {
+                return Render(error);
+            }
+            retry_device_ = 0;
+            route_deadline_ = now + 4000;
+        }
+        if (state == State::acquiring || state == State::releasing || state == State::failed)
+            return true;
+        if (notice_until_ && now >= notice_until_) {
+            notice_until_ = 0;
+            if (!Render(error))
+                return false;
+        }
+        if (!controller_) {
+            if (now < retry_device_)
+                return true;
+            retry_device_ = now + 250;
+            std::wstring device_error;
+            controller_ = ControllerInput::Create(hwnd_, Provider::ultimate, -1, &device_error);
+            if (!controller_) {
+                if (state == State::owned && now >= route_deadline_)
+                    return RouteFailure(18, error);
+                return true;
+            }
+            Log("route_device", "device", NarrowAscii(controller_->ProductName()));
+            controls_.Rearm();
+            if (!Render(error))
+                return false;
+        }
+        ready = want == (state == State::owned);
+        return true;
+    }
+
     bool UpdateController(std::wstring* error) {
+        if (options_.exclusive) {
+            bool ready = false;
+            if (!PrepareRoute(ready, error))
+                return false;
+            if (!ready)
+                return true;
+        }
         const auto now = GetTickCount64();
         ControllerState pad;
-        if (!connected_ && observed_ && now >= reconnect_ && options_.provider != Provider::xbox) {
+        if (!options_.exclusive && !connected_ && observed_ && now >= reconnect_ &&
+            options_.provider != Provider::xbox) {
             reconnect_ = now + 1500;
             auto next = ControllerInput::Create(hwnd_, options_.provider, options_.xbox_slot, error);
             if (next)
                 controller_ = std::move(next);
         }
-        if (!controller_->Poll(&pad, error))
+        const bool polled = controller_->Poll(&pad, error);
+        if (options_.exclusive && (!polled || !pad.connected)) {
+            if (options_.check) {
+                PostQuitMessage(4);
+                return true;
+            }
+            if (!input_.ReleaseAll()) {
+                *error = L"Cannot release held inputs";
+                return false;
+            }
+            controller_.reset();
+            controls_.SetMode(Mode::off);
+            ClearTargets();
+            connected_ = false;
+            Log("controller_connection", "device", "disconnected");
+            return Render(error);
+        }
+        if (!polled)
             return false;
         POINT point{};
         if (!GetCursorPos(&point)) {
@@ -485,13 +601,31 @@ class HudWindow::Impl {
             changed = true;
         }
         if (options_.check) {
+            // Exercise the same device transitions as the tray with injection disabled.
+            if (options_.exclusive && controls_.mode() == Mode::off) {
+                if (checks_ == 2) {
+                    Log("route_check", "result", "returned");
+                    PostQuitMessage(0);
+                } else {
+                    controls_.SetMode(Mode::app);
+                }
+                return true;
+            }
             if (!parser_.Busy())
                 Scan();
             if (FinishScan(cursor)) {
                 if (!Render(error))
                     return false;
-                if (checks_ == 2)
-                    PostQuitMessage(connected_ && !scene_->targets.empty() ? 0 : 4);
+                if (options_.exclusive && checks_ == 1)
+                    controls_.SetMode(Mode::game);
+                if (checks_ == 2) {
+                    if (!connected_ || scene_->targets.empty())
+                        PostQuitMessage(4);
+                    else if (options_.exclusive)
+                        controls_.SetMode(Mode::off);
+                    else
+                        PostQuitMessage(0);
+                }
             }
             return true;
         }
@@ -774,6 +908,15 @@ class HudWindow::Impl {
     }
 
     void DrawScene(float width, float height) {
+        if (notice_until_ || route_.Current() == GamepadRoute::State::acquiring ||
+            route_.Current() == GamepadRoute::State::releasing) {
+            PanelBox(16, 16, 460, 50, 12, panel_brush_);
+            DrawText(notice_until_                                        ? notice_
+                     : route_.Current() == GamepadRoute::State::acquiring ? L"Connecting controller to Navshift…"
+                                                                          : L"Returning controller to Steam…",
+                     D2D1::RectF(20, 16, 472, 66), hint_format_, primary_text_brush_);
+            return;
+        }
         if (controls_.panel() != Panel::none) {
             DrawControls(width, height);
             return;
@@ -917,6 +1060,10 @@ class HudWindow::Impl {
     HANDLE log_file_ = INVALID_HANDLE_VALUE;
     std::optional<HudScene> scene_;
     std::unique_ptr<ControllerInput> controller_;
+    GamepadRoute route_;
+    ULONGLONG release_deadline_ = 0;
+    ULONGLONG retry_device_ = 0, route_deadline_ = 0, notice_until_ = 0;
+    std::wstring notice_;
     Controls controls_;
     WindowsInput input_;
     ParserClient parser_;

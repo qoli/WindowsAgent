@@ -6,8 +6,11 @@ using ScreenParser.DirectML;
 internal static class Program
 {
     // Only Navshift writes requests. Replies are single ASCII records, never screenshots.
-    static int Main()
+    static int Main(string[] args)
     {
+        if (args is ["--gamepad-owner", var parent] && int.TryParse(parent, out var pid) && OperatingSystem.IsWindows())
+            return GamepadOwner.RunLease(pid);
+        if (args.Length != 0) return 2;
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         YoloDetector? detector = null;
         try

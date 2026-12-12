@@ -22,7 +22,7 @@ navshift_settings(navshift_core)
 if(WIN32)
     enable_language(RC)
     add_executable(navshift WIN32
-        src/main.cpp src/controller_input.cpp src/hud_window.cpp src/parser_client.cpp
+        src/main.cpp src/gamepad_route.cpp src/controller_input.cpp src/hud_window.cpp src/parser_client.cpp
         src/windows_input.cpp resources/Navshift.rc resources/app.manifest)
     navshift_settings(navshift)
     target_compile_definitions(navshift PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)

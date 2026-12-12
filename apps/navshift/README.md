@@ -12,8 +12,8 @@ mode changes. Press **View + Menu** together, then release both. Select a mode
 with the D-pad and A. B cancels. The tray icon also switches modes and quits.
 Off keeps the mode chord active and emits no mouse or keyboard actions.
 Launch with `--start-off` to start in the tray with mapping disabled.
-Navshift reads controllers non-exclusively. Games that also respond to native
-gamepad input may require their own keyboard/mouse setting.
+By default Navshift reads controllers non-exclusively. See below for Steam
+coexistence on an 8BitDo Ultimate 2.
 
 | Control | App | Game (default RTS profile) |
 | --- | --- | --- |
@@ -42,6 +42,36 @@ again to reload. Bindings take A–Z, 0–9, F1–F12, LeftMouse, RightMouse, Sh
 Ctrl, Esc, Space, Tab, Enter, Left, Right, Up, Down or None. Speed is 10–400
 percent. Duplicate keys, unknown names and invalid values reject the profile
 with a HUD error. Use exact case and one key=value per line.
+
+## Handing an 8BitDo Ultimate 2 back to Steam
+
+`navshift.exe --start-off --exclusive-8bitdo` opts into device routing for one
+2dc8:6012 DirectInput gamepad. This option needs the installed HidHide driver
+and CLI, and an elevated Windows session for the targeted device restart.
+The default shared mode has no such requirement. Do not combine this option
+with an XInput player slot or a Sony controller.
+
+- Off listens for View + Menu. Steam can see that initial chord. To avoid
+  sending the chord, select App or Game from the tray.
+- Opening the controller menu, App and Game claim the pad. Wait for the
+  connection message to disappear, then release the controls before using
+  them. Switching App ↔ Game keeps ownership. Selecting Off or dismissing
+  the menu back to Off returns the pad. A failed acquisition disables mapping.
+- The helper temporarily registers Navshift and hides the single gamepad
+  from applications outside the HidHide allowlist, including Steam. Existing
+  allowed applications retain access. The helper refuses inverse lists,
+  existing exceptions for Steam, pre-hidden target devices and enabling a
+  disabled set of unrelated device rules. Close the HidHide configuration
+  utility during switches. Avoid concurrent edits to its lists.
+- The helper refreshes only the gamepad HID node to release existing handles.
+  It restores the changed rules when the HUD closes or unexpectedly exits.
+  If both processes are killed together or power is lost, persistent rules
+  may remain. In HidHide Configuration Client uncheck only the affected
+  8BitDo gamepad, remove the Navshift exception if newly added, restore the
+  prior hiding switch and reconnect the device. See the [HidHide CLI guide](https://docs.nefarius.at/projects/HidHide/CLI-Usage/).
+
+`--check --exclusive-8bitdo` exercises Off → App → Game → Off with injection
+disabled and two scans. This briefly disconnects the device from Steam.
 
 ## Input and display
 

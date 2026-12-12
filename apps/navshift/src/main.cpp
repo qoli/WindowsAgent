@@ -53,6 +53,8 @@ bool ParseOptions(HudOptions* options, std::wstring* error) {
             options->check = options->observe = true;
         } else if (argument == L"--observe") {
             options->observe = true;
+        } else if (argument == L"--exclusive-8bitdo") {
+            options->exclusive = true;
         } else if (argument == L"--start-off") {
             options->start_off = true;
         } else if (argument == L"--controller" && index + 1 < count) {
@@ -106,6 +108,14 @@ bool ParseOptions(HudOptions* options, std::wstring* error) {
             return false;
         }
         options->provider = navshift::Provider::xbox;
+    }
+    if (options->exclusive) {
+        if (options->provider != navshift::Provider::automatic &&
+            options->provider != navshift::Provider::ultimate) {
+            *error = L"Exclusive routing requires the 8BitDo Ultimate 2 DirectInput device";
+            return false;
+        }
+        options->provider = navshift::Provider::ultimate;
     }
     if (options->check && (options->demo || options->allow_capture)) {
         *error = L"--check requires live capture exclusion";
