@@ -54,7 +54,7 @@ bool ReadProfile(std::istream& input, GameProfile* profile, std::wstring* error)
 struct Actions {
     std::vector<int> held;
     std::optional<Direction> direction;
-    bool scan = false, quit = false, center = false, invalidate = false;
+    bool scan = false, quit = false, center = false, invalidate = false, view_help = false;
     int wheel = 0;
     int tap = 0;
     wchar_t text = 0;

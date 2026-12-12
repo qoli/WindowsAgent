@@ -241,6 +241,7 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
         }
         return out;
     }
+    out.view_help = buttons == view && (mode_ != Mode::game || std::abs(pad.left_y) <= .2F);
     if (pressed & lb) {
         lb_start_ = now;
         if (last_tap_ && now - last_tap_ <= 300) {

@@ -1,4 +1,5 @@
 #include "hud_window.h"
+#include "hud_hints.h"
 
 #include "controller_input.h"
 #include "gamepad_route.h"
@@ -198,6 +199,8 @@ class HudWindow::Impl {
             return false;
         }
         scene_ = std::move(scene);
+        if (!options_.exclusive)
+            ShowMode();
         Log("scene_updated", "revision", std::to_string(scene_->revision));
         return Render(error);
     }
@@ -275,8 +278,10 @@ class HudWindow::Impl {
             PostQuitMessage(0);
             return;
         }
-        if (selected >= 1 && selected <= 3)
+        if (selected >= 1 && selected <= 3) {
             controls_.SetMode(static_cast<Mode>(selected - 1));
+            ShowMode();
+        }
         observed_ = false;
     }
 
@@ -316,7 +321,7 @@ class HudWindow::Impl {
                 return 0;
             if (self != nullptr && wparam == kControllerTimer && self->scene_.has_value()) {
                 std::wstring error;
-                if (!self->UpdateController(&error)) {
+                if (!self->UpdateController(&error) || !self->RefreshHints(&error)) {
                     self->input_.ReleaseAll();
                     self->Log("controller_failed", "reason", NarrowAscii(error));
                     PostQuitMessage(1);
@@ -384,6 +389,7 @@ class HudWindow::Impl {
 
     void ScanError(const std::wstring& message) {
         ClearTargets();
+        hints_.Error(GetTickCount64());
         scene_->status = message;
         Log("scan_failed", "reason", NarrowAscii(message));
         if (options_.check)
@@ -395,6 +401,7 @@ class HudWindow::Impl {
             return;
         if (options_.demo) {
             *scene_ = MakeDemoScene(0, scene_->revision + 1);
+            hints_.ScanFinished(GetTickCount64());
             scene_->status = L"Demo targets reset";
             return;
         }
@@ -438,6 +445,7 @@ class HudWindow::Impl {
         scene_->selected_index = closest;
         scene_->anchored = false;
         const auto count = scene_->targets.size();
+        hints_.ScanFinished(GetTickCount64());
         const auto elapsed = GetTickCount64() - started_;
         scene_->status = count ? std::to_wstring(count) + L" targets   /   " + std::to_wstring(elapsed) + L" ms"
                                : L"No targets found. Press Y to retry.";
@@ -453,6 +461,7 @@ class HudWindow::Impl {
     void PauseOutput(const std::wstring& reason) {
         if (!output_paused_) {
             Log("output_paused", "reason", NarrowAscii(reason));
+            hints_.ViewHeld(false, GetTickCount64());
             controls_.Reset();
             dragging_ = false;
             ClearTargets();
@@ -462,6 +471,11 @@ class HudWindow::Impl {
         input_.ReleaseAll();
     }
 
+    void ShowMode() {
+        notice_.clear();
+        hints_.ModeChanged(controls_.mode(), GetTickCount64());
+    }
+
     bool RouteFailure(DWORD code, std::wstring* error) {
         controls_.SetMode(Mode::off);
         Log("route_failed", "code", std::to_string(code));
@@ -469,7 +483,8 @@ class HudWindow::Impl {
             PostQuitMessage(5);
             return true;
         }
-        notice_until_ = GetTickCount64() + 7000;
+        hints_ = {};
+        hints_.Error(GetTickCount64());
         notice_ = code == 19   ? L"Off   /   Controller isolation check failed"
                   : code == 11 ? L"Off   /   Device restart requires administrator rights"
                                : L"Off   /   Check HidHide and 8BitDo   (" + std::to_wstring(code) + L")";
@@ -497,7 +512,6 @@ class HudWindow::Impl {
             controller_.reset();
             ClearTargets();
             controls_.Rearm();
-            notice_until_ = 0;
         }
         const auto state = route_.Update(want);
         const auto now = GetTickCount64();
@@ -522,11 +536,6 @@ class HudWindow::Impl {
         }
         if (state == State::acquiring || state == State::releasing || state == State::failed)
             return true;
-        if (notice_until_ && now >= notice_until_) {
-            notice_until_ = 0;
-            if (!Render(error))
-                return false;
-        }
         if (!controller_) {
             if (now < retry_device_)
                 return true;
@@ -544,6 +553,8 @@ class HudWindow::Impl {
             Log("route_device", "device", NarrowAscii(controller_->ProductName()));
             Log("direct_input", "access", exclusive ? "exclusive" : "shared");
             controls_.Rearm();
+            if (notice_.empty() && controls_.panel() == Panel::none)
+                ShowMode();
             if (!Render(error))
                 return false;
         }
@@ -580,6 +591,7 @@ class HudWindow::Impl {
                 PauseOutput(L"Cannot release input after disconnect");
             controller_.reset();
             controls_.SetMode(Mode::off);
+            ShowMode();
             ClearTargets();
             connected_ = false;
             Log("controller_connection", "device", "disconnected");
@@ -676,12 +688,17 @@ class HudWindow::Impl {
         const bool was_shifted = controls_.shifted();
         const bool was_precise = controls_.precision.has_value();
         const auto actions = controls_.Tick(pad, now, cursor, MonitorPixels());
+        hints_.ViewHeld(actions.view_help, now);
         if (actions.quit) {
             PostQuitMessage(0);
             return true;
         }
         if (old_mode != controls_.mode() || old_panel != controls_.panel()) {
             ClearTargets();
+            if (old_mode != controls_.mode())
+                ShowMode();
+            else if (controls_.panel() != Panel::none)
+                hints_ = {};
             if (controls_.mode() == Mode::game)
                 SetGameProfile();
             else
@@ -763,6 +780,7 @@ class HudWindow::Impl {
         std::wstring error;
         if (!LoadGameProfile(foreground_, &controls_.game, &profile_, &error)) {
             controls_.SetMode(Mode::app);
+            hints_.Error(GetTickCount64());
             scene_->status = error;
             Log("profile_error", "reason", NarrowAscii(error));
         } else
@@ -897,9 +915,11 @@ class HudWindow::Impl {
         Release(render_target_);
     }
 
-    void PanelBox(float x, float y, float w, float h, float radius, ID2D1Brush* brush) {
+    void PanelBox(float x, float y, float w, float h, float radius, ID2D1Brush* brush, float opacity = 1.F) {
+        brush->SetOpacity(opacity);
         render_target_->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), radius, radius),
                                              brush);
+        brush->SetOpacity(1.F);
     }
 
     void DrawControls(float w, float h) {
@@ -939,13 +959,12 @@ class HudWindow::Impl {
                  secondary_text_brush_);
     }
 
-    void DrawScene(float width, float height) {
-        if (notice_until_ || route_.Current() == GamepadRoute::State::acquiring ||
-            route_.Current() == GamepadRoute::State::releasing) {
+    void DrawScene(float width, float height, HintOpacity hints) {
+        const auto state = route_.Current();
+        if (state == GamepadRoute::State::acquiring || state == GamepadRoute::State::releasing) {
             PanelBox(16, 16, 460, 50, 12, panel_brush_);
-            DrawText(notice_until_                                        ? notice_
-                     : route_.Current() == GamepadRoute::State::acquiring ? L"Connecting controller to Navshift…"
-                                                                          : L"Returning controller to Steam…",
+            DrawText(state == GamepadRoute::State::acquiring ? L"Connecting controller to Navshift…"
+                                                             : L"Returning controller to Steam…",
                      D2D1::RectF(20, 16, 472, 66), hint_format_, primary_text_brush_);
             return;
         }
@@ -953,23 +972,36 @@ class HudWindow::Impl {
             DrawControls(width, height);
             return;
         }
-        if (controls_.mode() == Mode::off)
+
+        const float status = hints.status;
+        if (controls_.mode() == Mode::off) {
+            if (status > 0) {
+                const float size = notice_.empty() ? 220.F : 460.F;
+                PanelBox(16, 16, size, 50, 12, panel_brush_, status);
+                DrawText(notice_.empty() ? L"NAVSHIFT    /    OFF" : notice_, D2D1::RectF(20, 16, size + 12, 66),
+                         hint_format_, primary_text_brush_, status);
+            }
             return;
+        }
+
         const bool game = controls_.mode() == Mode::game;
-        const bool game_shortcuts = game && controls_.game.keys[11] == space && controls_.game.keys[12] == escape;
-        const float size = std::min(game ? (game_shortcuts ? 408.F : 270.F) : 460.F, width - 32);
-        const float status_y = scene_->pointer_y < .16F && scene_->pointer_x < .55F ? height - 74 : 16;
-        PanelBox(16, status_y, size, 58, 14, panel_brush_);
-        std::wstring heading =
-            game ? L"NAVSHIFT    /    GAME" : (options_.demo ? L"NAVSHIFT    /    DEMO" : L"NAVSHIFT    /    APP");
-        if (options_.observe)
-            heading += L"    /    PREVIEW";
-        else if (game_shortcuts)
-            heading += L"    RS  Esc    LS  Space";
-        DrawText(heading, D2D1::RectF(32, status_y + 3, size + 8, status_y + 31), label_format_,
-                 target_stroke_brush_);
-        DrawText(scene_->status, D2D1::RectF(22, status_y + 29, size + 10, status_y + 53), hint_format_,
-                 primary_text_brush_);
+        if (status > 0) {
+            const bool game_shortcuts =
+                game && controls_.game.keys[11] == space && controls_.game.keys[12] == escape;
+            const float size = std::min(game ? (game_shortcuts ? 408.F : 270.F) : 460.F, width - 32);
+            const float y = scene_->pointer_y < .16F && scene_->pointer_x < .55F ? height - 74 : 16;
+            PanelBox(16, y, size, 58, 14, panel_brush_, status);
+            std::wstring heading = game ? L"NAVSHIFT    /    GAME"
+                                        : (options_.demo ? L"NAVSHIFT    /    DEMO" : L"NAVSHIFT    /    APP");
+            if (options_.observe)
+                heading += L"    /    PREVIEW";
+            else if (game_shortcuts)
+                heading += L"    RS  Esc    LS  Space";
+            DrawText(heading, D2D1::RectF(32, y + 3, size + 8, y + 31), label_format_, target_stroke_brush_,
+                     status);
+            DrawText(scene_->status, D2D1::RectF(22, y + 29, size + 10, y + 53), hint_format_, primary_text_brush_,
+                     status);
+        }
 
         if (!game) {
             for (std::size_t i = 0; i < scene_->targets.size(); ++i) {
@@ -988,13 +1020,16 @@ class HudWindow::Impl {
                 if (options_.demo)
                     DrawText(target.label, rect, hint_format_, primary_text_brush_);
             }
-            if (status_y == 16 && scene_->pointer_y < .88F) {
-                const float w = std::min(696.F, width - 30), x = (width - w) / 2;
-                PanelBox(x, height - 60, w, 42, 14, panel_brush_);
-                DrawText(L"Y  Scan     D-pad  Jump     A / B  Click     X  Type     LB  Precision     View + Menu "
-                         L" Modes",
-                         D2D1::RectF(x, height - 60, x + w, height - 18), hint_format_, primary_text_brush_);
-            }
+        }
+        if (const float guide = hints.guide; guide > 0) {
+            const float w = std::min(720.F, width - 30), x = (width - w) / 2;
+            const bool near_top_left = scene_->pointer_y < .16F && scene_->pointer_x < .55F;
+            const float y = scene_->pointer_y > .88F ? 84.F : (near_top_left ? height - 122 : height - 60);
+            const auto text =
+                game ? L"Right stick  Pointer    View + Left stick  Zoom    LB  Precision    View + Menu  Modes"
+                     : L"Y  Scan    D-pad  Jump    A / B  Click    X  Type    LB  Precision    View + Menu  Modes";
+            PanelBox(x, y, w, 42, 14, panel_brush_, guide);
+            DrawText(text, D2D1::RectF(x, y, x + w, y + 42), hint_format_, primary_text_brush_, guide);
         }
         if (controls_.precision) {
             const auto& r = *controls_.precision;
@@ -1010,6 +1045,17 @@ class HudWindow::Impl {
             render_target_->DrawEllipse(D2D1::Ellipse(pointer, 13, 13), selected_stroke_brush_, 2);
         }
     }
+
+    HintOpacity VisibleHints() const {
+        const auto state = route_.Current();
+        if (controls_.panel() != Panel::none || state == GamepadRoute::State::acquiring ||
+            state == GamepadRoute::State::releasing)
+            return {};
+        return hints_.At(GetTickCount64(), parser_.Busy());
+    }
+
+    // Timers must erase the last frame even with an idle pad or no device.
+    bool RefreshHints(std::wstring* error) { return VisibleHints() == drawn_hints_ || Render(error); }
 
     bool Render(std::wstring* error) {
         if (!scene_.has_value() || render_target_ == nullptr) {
@@ -1029,7 +1075,8 @@ class HudWindow::Impl {
         render_target_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         render_target_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
 
-        DrawScene(width, height);
+        const auto next = VisibleHints();
+        DrawScene(width, height, next);
 
         result = render_target_->EndDraw();
         if (result == D2DERR_RECREATE_TARGET) {
@@ -1053,14 +1100,21 @@ class HudWindow::Impl {
             *error = L"UpdateLayeredWindow failed: " + std::to_wstring(GetLastError());
             return false;
         }
+        if ((next.status > 0) != (drawn_hints_.status > 0))
+            Log("status_hint", "visible", next.status > 0 ? "true" : "false");
+        if ((next.guide > 0) != (drawn_hints_.guide > 0))
+            Log("guide_hint", "visible", next.guide > 0 ? "true" : "false");
+        drawn_hints_ = next;
         Log("frame_presented", "revision", std::to_string(scene_->revision));
         return true;
     }
 
     void DrawText(const std::wstring& text, const D2D1_RECT_F& bounds, IDWriteTextFormat* format,
-                  ID2D1Brush* brush) {
+                  ID2D1Brush* brush, float opacity = 1.F) {
+        brush->SetOpacity(opacity);
         render_target_->DrawTextW(text.c_str(), static_cast<UINT32>(text.size()), format, bounds, brush,
                                   D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        brush->SetOpacity(1.F);
     }
 
     void Log(const std::string& event, const std::string& key, const std::string& value) {
@@ -1097,7 +1151,9 @@ class HudWindow::Impl {
     std::unique_ptr<ControllerInput> controller_;
     GamepadRoute route_;
     ULONGLONG release_deadline_ = 0;
-    ULONGLONG retry_device_ = 0, route_deadline_ = 0, notice_until_ = 0;
+    ULONGLONG retry_device_ = 0, route_deadline_ = 0;
+    HudHints hints_;
+    HintOpacity drawn_hints_;
     std::wstring notice_;
     Controls controls_;
     WindowsInput input_;

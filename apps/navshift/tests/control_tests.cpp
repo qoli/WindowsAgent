@@ -1,4 +1,5 @@
 #include "controls.h"
+#include "hud_hints.h"
 #include "screen_parser.h"
 
 #include <iostream>
@@ -14,6 +15,28 @@
 
 int main() {
     using namespace navshift;
+    HudHints hints;
+    hints.ModeChanged(Mode::app, 100);
+    CHECK(hints.At(100).status == 1 && hints.At(1450).status == 1);
+    CHECK(hints.At(1525).status == .5F && !hints.At(1600).status);
+    CHECK(hints.At(1600).guide == 1 && hints.At(2025).guide == .5F && !hints.At(2100).guide);
+    CHECK(hints.At(3000, true).status == 1 && !hints.At(3000, true).guide);
+    hints.ScanFinished(3100);
+    CHECK(hints.At(4025).status == .5F && !hints.At(4100).status);
+    hints.ModeChanged(Mode::game, 5000);
+    CHECK(!hints.At(5000).guide && hints.At(6500) == HintOpacity{});
+    hints.ViewHeld(true, 7000);
+    hints.ViewHeld(false, 7200);
+    CHECK(hints.At(7300) == HintOpacity{});
+    hints.ViewHeld(true, 8000);
+    CHECK(!hints.At(8249).guide && hints.At(8250).guide == 1);
+    CHECK(hints.At(15000).status == 1 && hints.At(15000).guide == 1);
+    hints.ViewHeld(false, 15000);
+    CHECK(hints.At(15075).guide == .5F && hints.At(15150) == HintOpacity{});
+    hints.ModeChanged(Mode::off, 16000);
+    CHECK(hints.At(16725).status == .5F && hints.At(16800) == HintOpacity{});
+    hints.Error(17000);
+    CHECK(hints.At(19925).status == .5F && hints.At(20000) == HintOpacity{});
     const auto xbox = DecodeXbox(0x9008, 30, 31, 0, 32767, -32768, -32768);
     CHECK(xbox.buttons == (controller_a | controller_y | controller_dpad_right | rt));
     CHECK(xbox.left_y == -1 && xbox.right_y == 1 && xbox.right_x == -1);
@@ -51,6 +74,8 @@ int main() {
     };
     CHECK(tick(controller_a).held.empty()); // Require neutral before arming.
     tick();
+    CHECK(tick(view).view_help);
+    CHECK(!tick().view_help);
     CHECK(tick(controller_y).scan);
     CHECK(!tick(controller_y).scan);
     CHECK(tick(controller_dpad_right).direction == Direction::right);
@@ -86,7 +111,8 @@ int main() {
     CHECK(tick().held.empty() && c.panel() == Panel::none);
     tick();
     auto open = [&]() {
-        tick(menu | view);
+        if (tick(menu | view).view_help)
+            return false;
         tick();
         return c.panel() == Panel::modes && c.WantsGamepad();
     };
@@ -130,7 +156,7 @@ int main() {
     tick();
     CHECK(tick(rt, 16, 1).dx > 0);
     auto zoom = tick(view, 16, 0, 1);
-    CHECK(zoom.wheel == -1 && zoom.held.empty());
+    CHECK(zoom.wheel == -1 && zoom.held.empty() && !zoom.view_help);
     CHECK(c.Tick({}, now, {0, 0}, {0, 0, 1920, 1080}).held.empty());
     CHECK(tick(rt).held.empty());
     tick();
@@ -139,6 +165,7 @@ int main() {
     tick(controller_a);
     tick();
     CHECK(c.mode() == Mode::off && !c.WantsGamepad());
+    CHECK(!tick(view).view_help);
     auto off = tick(controller_a | controller_y | lb, 50, 1, 1);
     CHECK(!off.scan && !off.dx && !off.wheel && !off.center && off.held.empty() && !off.direction);
     tick();
