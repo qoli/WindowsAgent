@@ -82,7 +82,7 @@ func (e *LocalExecutor) Run(ctx context.Context, invocation Invocation) (json.Ra
 	if err != nil {
 		return nil, fmt.Errorf("initialize Rule store: %w", err)
 	}
-	script, err := ruleStore.ResolveScript(invocation.Capability)
+	script, err := invocation.ResolveScript(ruleStore)
 	if err != nil {
 		return nil, fmt.Errorf("resolve capability %q: %w", invocation.Capability, err)
 	}
@@ -201,6 +201,12 @@ func (e *LocalExecutor) runAttempt(
 		"--process-id", strconv.FormatUint(uint64(foregroundInfo.ProcessID), 10),
 		"--process-path", foregroundInfo.ExecutablePath,
 	)
+	if invocation.PublicRuleID != "" {
+		command.Args = append(command.Args, "--public-rule-id", invocation.PublicRuleID)
+	}
+	if invocation.Sequence {
+		command.Args = append(command.Args, "--sequence")
+	}
 	command.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
 		CreationFlags: windows.CREATE_NO_WINDOW,

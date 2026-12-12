@@ -220,7 +220,7 @@ func TestStreamingActionCallsSameRuleFiniteChild(t *testing.T) {
   "runtimeProfiles":{},
   "actions":{
     "game/workflow":{"path":"Actions/workflow","runtime":"windows-streaming-action-v1","execution":{"completion":"stream","lifecycle":"linear","interruptible":true},"registrableAs":[]},
-    "game/status":{"path":"Actions/status","runtime":"windows-observation-v1","execution":{"completion":"return"},"registrableAs":[]}
+    "game/status":{"path":"Actions/status","exposure":"internal","runtime":"windows-observation-v1","execution":{"completion":"return"},"registrableAs":[]}
   },
   "ephemeralActionSequence":{"allowedActions":[]},
   "registrations":{}
@@ -238,9 +238,19 @@ func TestStreamingActionCallsSameRuleFiniteChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	public := scriptlaunch.Invocation{Capability: "game/status", PublicRuleID: "game.exe", Inputs: map[string]any{}}
+	if _, err := executor.RunAction(context.Background(), public); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("public call to internal child: %v", err)
+	}
+	if _, err := public.ResolveScript(ruleStore); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("public launcher resolution: %v", err)
+	}
+	if _, err := ruleStore.ResolveScript("game/status"); err != nil {
+		t.Fatalf("internal observation: %v", err)
+	}
 	reporter := &fakeStreamingReporter{}
 	result, err := executor.RunStreaming(context.Background(), scriptlaunch.Invocation{
-		Capability: "game/workflow", Inputs: map[string]any{"enabled": true},
+		Capability: "game/workflow", PublicRuleID: "game.exe", Inputs: map[string]any{"enabled": true},
 	}, reporter)
 	if err != nil {
 		t.Fatal(err)

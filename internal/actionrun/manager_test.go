@@ -1009,3 +1009,40 @@ func eventTypes(events []eventstream.Event) []string {
 	}
 	return result
 }
+
+func TestSequenceStopsBeforeRevokedStep(t *testing.T) {
+	executor := &fakeExecutor{started: make(chan struct{}), release: make(chan struct{}), output: json.RawMessage(`{}`)}
+	manager, _ := newTestManager(t, executor)
+	inv, err := manager.InvokeSequence(context.Background(), actionsequence.Request{
+		RuleID: "Game.exe", Steps: []actionsequence.Step{
+			{Action: "game/linear", Inputs: map[string]any{}},
+			{Action: "game/finite", Inputs: map[string]any{}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-executor.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first step did not start")
+	}
+	name := filepath.Join(manager.rules.Root(), "Game.exe", rules.RuleFilename)
+	data, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = []byte(strings.Replace(string(data), `["game/finite","game/linear"]`, `["game/linear"]`, 1))
+	if err := os.WriteFile(name, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	close(executor.release)
+	events := collectUntilTerminal(t, manager, inv.InvocationID, inv.Watch.AfterCursor)
+	if got := executor.callSnapshot(); len(got) != 1 || got[0] != "game/linear" {
+		t.Fatalf("dispatched %v", got)
+	}
+	status, err := manager.Get(inv.InvocationID)
+	if err != nil || status.State != StateFailed || !strings.Contains(status.Error, "not allowed") || events[len(events)-1].Type != "action.failed" {
+		t.Fatalf("status=%+v err=%v", status, err)
+	}
+}

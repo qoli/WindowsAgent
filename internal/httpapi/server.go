@@ -47,7 +47,7 @@ type Server struct {
 	capturer   capture.Capturer
 	store      *artifact.Store
 	rules      *rules.Store
-	scripts    scriptlaunch.Executor
+	scripts    PublicScriptExecutor
 	actions    ActionService
 	processes  processinventory.Collector
 	timeout    time.Duration
@@ -57,6 +57,10 @@ type Server struct {
 	gate       chan struct{}
 	scriptGate chan struct{}
 	sequence   atomic.Uint64
+}
+
+type PublicScriptExecutor interface {
+	RunPublicScript(context.Context, rules.Script, map[string]any) (json.RawMessage, error)
 }
 
 type ActionService interface {
@@ -137,7 +141,7 @@ func New(
 	capturer capture.Capturer,
 	store *artifact.Store,
 	ruleStore *rules.Store,
-	scriptExecutor scriptlaunch.Executor,
+	scriptExecutor PublicScriptExecutor,
 	actionService ActionService,
 	processCollector processinventory.Collector,
 	timeout time.Duration,
@@ -369,7 +373,8 @@ func (s *Server) handleScriptRun(w http.ResponseWriter, r *http.Request, request
 		writeError(w, requestID, http.StatusBadRequest, "invalid_script_request", err.Error())
 		return
 	}
-	if _, err := s.rules.ResolvePublicAction(invocation.Capability); err != nil {
+	script, err := s.rules.ResolvePublicScript(invocation.Capability)
+	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			writeError(w, requestID, http.StatusNotFound, "script_not_found", "Script Action not found")
 			return
@@ -386,7 +391,7 @@ func (s *Server) handleScriptRun(w http.ResponseWriter, r *http.Request, request
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), scriptRequestTimeout)
 	defer cancel()
-	result, err := s.scripts.Run(ctx, invocation)
+	result, err := s.scripts.RunPublicScript(ctx, script, invocation.Inputs)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			writeError(w, requestID, http.StatusGatewayTimeout, "script_timeout", "Script launch timed out")

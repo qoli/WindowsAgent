@@ -315,15 +315,36 @@ func (s *Store) ReadAGENTS(id string) ([]byte, Resolution, error) {
 	return content, matchedResolution(canonicalID, descriptor.Description), nil
 }
 
+// ResolveScript also serves Rule-internal children. Remote callers must use
+// ResolvePublicScript, which shares its eligibility check with the catalog.
 func (s *Store) ResolveScript(capabilityID string) (Script, error) {
 	action, err := s.ResolveAction(capabilityID)
 	if err != nil {
 		return Script{}, err
 	}
-	if action.Runtime != ObservationRuntimeV1 {
-		return Script{}, fmt.Errorf("action %q runtime %q is not supported by the v1 Script launcher", capabilityID, action.Runtime)
+	return action.Observation()
+}
+
+func (a Action) Observation() (Script, error) {
+	if a.Runtime != ObservationRuntimeV1 || a.Execution.Completion != CompletionReturn {
+		return Script{}, fmt.Errorf("action %q is not a finite v1 observation", a.ID)
 	}
-	return Script{ID: action.ID, RuleID: action.RuleID, Runtime: action.Runtime, Root: action.Root}, nil
+	return Script{ID: a.ID, RuleID: a.RuleID, Runtime: a.Runtime, Root: a.Root}, nil
+}
+
+func publicScript(runtime, exposure, completion string) bool {
+	return runtime == ObservationRuntimeV1 && resolvedActionExposure(exposure) == ActionExposurePublic && completion == CompletionReturn
+}
+
+func (s *Store) ResolvePublicScript(id string) (Script, error) {
+	action, err := s.ResolveAction(id)
+	if err != nil {
+		return Script{}, err
+	}
+	if !publicScript(action.Runtime, action.Exposure, action.Execution.Completion) {
+		return Script{}, fs.ErrNotExist
+	}
+	return action.Observation()
 }
 
 func (s *Store) ResolveAction(actionID string) (Action, error) {
@@ -406,7 +427,7 @@ func (s *Store) ReadScripts(id string) ([]Script, Resolution, error) {
 	}
 	capabilityIDs := make([]string, 0, len(descriptor.Actions))
 	for capabilityID, declaration := range descriptor.Actions {
-		if declaration.Runtime != ObservationRuntimeV1 || resolvedActionExposure(declaration.Exposure) != ActionExposurePublic {
+		if !publicScript(declaration.Runtime, declaration.Exposure, declaration.Execution.Completion) {
 			continue
 		}
 		capabilityIDs = append(capabilityIDs, capabilityID)
@@ -414,7 +435,7 @@ func (s *Store) ReadScripts(id string) ([]Script, Resolution, error) {
 	sort.Strings(capabilityIDs)
 	scripts := make([]Script, 0, len(capabilityIDs))
 	for _, capabilityID := range capabilityIDs {
-		script, err := s.ResolveScript(capabilityID)
+		script, err := s.ResolvePublicScript(capabilityID)
 		if err != nil {
 			return nil, Resolution{}, fmt.Errorf("resolve script %s: %w", capabilityID, err)
 		}

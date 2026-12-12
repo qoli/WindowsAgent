@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
@@ -23,8 +24,37 @@ type Request struct {
 }
 
 type Invocation struct {
-	Capability string         `json:"capability"`
-	Inputs     map[string]any `json:"inputs"`
+	// Host-only constraints must survive every live Rule lookup. A same-Rule
+	// implementation child may use internal Actions and has no public binding.
+	PublicRuleID string         `json:"-"`
+	Sequence     bool           `json:"-"`
+	Capability   string         `json:"capability"`
+	Inputs       map[string]any `json:"inputs"`
+}
+
+func (i Invocation) ResolveAction(store *rules.Store) (rules.Action, error) {
+	if i.PublicRuleID == "" && !i.Sequence {
+		return store.ResolveAction(i.Capability)
+	}
+	action, err := store.ResolvePublicAction(i.Capability)
+	if err != nil {
+		return rules.Action{}, err
+	}
+	if !strings.EqualFold(action.RuleID, i.PublicRuleID) {
+		return rules.Action{}, fmt.Errorf("Action %q no longer belongs to Rule %q", i.Capability, i.PublicRuleID)
+	}
+	if i.Sequence && !action.SequenceEligible {
+		return rules.Action{}, fmt.Errorf("Action %q is not allowed in an ephemeral Action Sequence", i.Capability)
+	}
+	return action, nil
+}
+
+func (i Invocation) ResolveScript(store *rules.Store) (rules.Script, error) {
+	action, err := i.ResolveAction(store)
+	if err != nil {
+		return rules.Script{}, err
+	}
+	return action.Observation()
 }
 
 type Error struct {

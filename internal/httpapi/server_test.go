@@ -154,6 +154,10 @@ func (f *fakeActionService) Stream(_ context.Context, _ string, after uint64, vi
 	return nil
 }
 
+func (f *fakeScriptExecutor) RunPublicScript(ctx context.Context, script rules.Script, inputs map[string]any) (json.RawMessage, error) {
+	return f.Run(ctx, scriptlaunch.Invocation{Capability: script.ID, Inputs: inputs, PublicRuleID: script.RuleID})
+}
+
 func (f *fakeScriptExecutor) Run(_ context.Context, invocation scriptlaunch.Invocation) (json.RawMessage, error) {
 	f.calls++
 	f.invocation = invocation
@@ -1040,7 +1044,7 @@ func newTestServerWithExecutor(
 	t *testing.T,
 	capturer capture.Capturer,
 	timeout time.Duration,
-	executor scriptlaunch.Executor,
+	executor PublicScriptExecutor,
 ) (*Server, *artifact.Store) {
 	t.Helper()
 	server, store, ruleRoot := newTestServerAndRuleRootWithExecutor(t, capturer, timeout, executor)
@@ -1083,7 +1087,7 @@ func newTestServerAndRuleRootWithExecutor(
 	t *testing.T,
 	capturer capture.Capturer,
 	timeout time.Duration,
-	executor scriptlaunch.Executor,
+	executor PublicScriptExecutor,
 ) (*Server, *artifact.Store, string) {
 	t.Helper()
 	return newTestServerAndRuleRootWithServices(t, capturer, timeout, executor, &fakeActionService{})
@@ -1093,7 +1097,7 @@ func newTestServerAndRuleRootWithServices(
 	t *testing.T,
 	capturer capture.Capturer,
 	timeout time.Duration,
-	executor scriptlaunch.Executor,
+	executor PublicScriptExecutor,
 	actions ActionService,
 ) (*Server, *artifact.Store, string) {
 	t.Helper()

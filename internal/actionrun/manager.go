@@ -360,6 +360,7 @@ func (m *Manager) invoke(ctx context.Context, invocation scriptlaunch.Invocation
 	if err != nil {
 		return Invocation{}, fmt.Errorf("resolve Action %q: %w", invocation.Capability, err)
 	}
+	invocation.PublicRuleID = action.RuleID
 	if expected != nil {
 		if action.Execution.Completion != rules.CompletionStream || !strings.EqualFold(action.RuleID, expected.ExecutableName) {
 			return Invocation{}, errors.New("reaction target must be a Streaming Action in the bound Rule")
@@ -978,7 +979,8 @@ func (r *run) executeSequence() (actionlaunch.Result, error) {
 }
 
 func (r *run) executeSequenceStep(index int, step actionsequence.Step) error {
-	action, err := r.manager.rules.ResolveAction(step.Action)
+	invocation := scriptlaunch.Invocation{Capability: step.Action, Inputs: step.Inputs, PublicRuleID: r.action.RuleID, Sequence: true}
+	action, err := invocation.ResolveAction(r.manager.rules)
 	if err != nil {
 		return fmt.Errorf("resolve preflighted Action Sequence step %d Action %q: %w", index+1, step.Action, err)
 	}
@@ -992,7 +994,6 @@ func (r *run) executeSequenceStep(index int, step actionsequence.Step) error {
 	}); err != nil {
 		return err
 	}
-	invocation := scriptlaunch.Invocation{Capability: action.ID, Inputs: step.Inputs}
 	if action.Execution.Completion == rules.CompletionReturn {
 		result, err := r.manager.executor.RunAction(r.ctx, invocation)
 		if err != nil {

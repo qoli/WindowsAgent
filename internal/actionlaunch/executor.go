@@ -88,6 +88,32 @@ func New(
 	}, nil
 }
 
+// RunPublicScript deliberately has no generic Action dispatch. Keep the v1
+// response envelope while the observation launcher rechecks the public Rule.
+func (e *Executor) RunPublicScript(ctx context.Context, script rules.Script, inputs map[string]any) (json.RawMessage, error) {
+	if e == nil || script.RuleID == "" || script.Runtime != rules.ObservationRuntimeV1 {
+		return nil, errors.New("public observation and owning Rule required")
+	}
+	invocation := scriptlaunch.Invocation{Capability: script.ID, Inputs: inputs, PublicRuleID: script.RuleID}
+	output, err := e.observe(ctx, invocation)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(Result{ActionID: script.ID, RuleID: script.RuleID, Runtime: script.Runtime, Output: output})
+}
+
+func (e *Executor) observe(ctx context.Context, invocation scriptlaunch.Invocation) (json.RawMessage, error) {
+	raw, err := e.observation.Run(ctx, invocation)
+	if err != nil {
+		return nil, err
+	}
+	output, err := observationOutput(raw)
+	if err != nil {
+		return nil, fmt.Errorf("decode observation Action output: %w", err)
+	}
+	return output, nil
+}
+
 func (e *Executor) Run(ctx context.Context, invocation scriptlaunch.Invocation) (json.RawMessage, error) {
 	result, err := e.RunAction(ctx, invocation)
 	if err != nil {
@@ -100,7 +126,7 @@ func (e *Executor) RunAction(ctx context.Context, invocation scriptlaunch.Invoca
 	if e == nil {
 		return Result{}, errors.New("Action executor is required")
 	}
-	action, err := e.rules.ResolveAction(invocation.Capability)
+	action, err := invocation.ResolveAction(e.rules)
 	if err != nil {
 		return Result{}, fmt.Errorf("resolve Action %q: %w", invocation.Capability, err)
 	}
@@ -110,13 +136,9 @@ func (e *Executor) RunAction(ctx context.Context, invocation scriptlaunch.Invoca
 	var output json.RawMessage
 	switch action.Runtime {
 	case rules.ObservationRuntimeV1:
-		raw, err := e.observation.Run(ctx, invocation)
+		output, err = e.observe(ctx, invocation)
 		if err != nil {
 			return Result{}, err
-		}
-		output, err = observationOutput(raw)
-		if err != nil {
-			return Result{}, fmt.Errorf("decode observation Action output: %w", err)
 		}
 	case rules.PureDecisionRuntimeV1:
 		pkg, err := scriptpackage.Load(action.Root, action.ID)
@@ -183,7 +205,7 @@ func (e *Executor) RunStreaming(ctx context.Context, invocation scriptlaunch.Inv
 	if e == nil || ctx == nil || reporter == nil {
 		return Result{}, errors.New("Action executor, context, and streaming reporter are required")
 	}
-	action, err := e.rules.ResolveAction(invocation.Capability)
+	action, err := invocation.ResolveAction(e.rules)
 	if err != nil {
 		return Result{}, fmt.Errorf("resolve Action %q: %w", invocation.Capability, err)
 	}

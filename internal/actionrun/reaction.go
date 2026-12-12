@@ -205,6 +205,7 @@ func (m *Manager) evaluateReactionDetector(ctx context.Context, ruleID string, d
 		return actionlaunch.Result{}, err
 	}
 	defer m.endExternal(ruleID)
+	detector.PublicRuleID = ruleID
 	return m.executor.RunAction(ctx, detector)
 }
 

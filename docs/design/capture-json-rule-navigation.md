@@ -144,7 +144,13 @@ output schema, and the launcher contract. Unknown IDs and
 non-canonical casing return `404 rule_not_found`. Neither endpoint accepts
 arbitrary file paths or launches a Script. The separate unauthenticated
 `POST /v1/scripts/run` endpoint consumes the catalog contract and launches the
-generic local runtime from the signed-in agent session. Network reachability
+finite observation runtime from the signed-in agent session. Catalog and
+launcher both require public exposure, `windows-observation-v1` and return
+completion. Other Action types and internal observations return HTTP 404
+`script_not_found` before dispatch. The Agent carries the owning Rule into
+the observation job and rechecks eligibility at live lookups. Deploy the
+matching observation job with the Agent for the host-only Rule arguments.
+Network reachability
 is the deployment trust boundary.
 
 ### Invariants

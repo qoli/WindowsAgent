@@ -39,6 +39,9 @@ func run() error {
 	flags := flag.NewFlagSet("windows-observation-job", flag.ContinueOnError)
 	flags.SetOutput(os.Stderr)
 	var capability, installRoot, rulesDir, requestFile, processPath string
+	var invocation scriptlaunch.Invocation
+	flags.StringVar(&invocation.PublicRuleID, "public-rule-id", "", "require public observation owned by this Rule")
+	flags.BoolVar(&invocation.Sequence, "sequence", false, "require current sequence eligibility")
 	var processID uint
 	flags.StringVar(&capability, "capability", "", "registered observation capability ID")
 	flags.StringVar(&installRoot, "install-root", "", "absolute WindowsAgent observation runtime root")
@@ -71,7 +74,8 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("initialize rule store: %w", err)
 	}
-	script, err := ruleStore.ResolveScript(capability)
+	invocation.Capability = capability
+	script, err := invocation.ResolveScript(ruleStore)
 	if err != nil {
 		return fmt.Errorf("resolve capability %q: %w", capability, err)
 	}

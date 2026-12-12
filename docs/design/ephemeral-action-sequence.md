@@ -62,6 +62,11 @@ Rule identity, allowlist, child lifecycle, and every package input schema
 before the first child can cause an effect. There is no partial preflight and
 no alternate provider or compatibility path.
 
+At each step the host rechecks public exposure, Rule ownership and current
+allowlist membership before dispatch. Revoking a future step stops the
+sequence at that step. This check does not pin package contents or undo
+previous steps.
+
 One sequence owns its Rule until terminal state. Another sequence, a normal
 Action invocation, or an already active streaming Action for that Rule causes
 an explicit conflict. Children execute strictly one at a time and the first
