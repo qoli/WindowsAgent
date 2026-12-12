@@ -30,7 +30,42 @@ The init command prints the SHA-256 of a random pairing secret. Transfer
 only this hash and the verified Windows binary to the operator. Never copy
 the secret into a command line or accept a bundle digest from the peer.
 
-## Choose one transport
+## Resident mode for one signed-in Windows session
+
+Use the two builds above. Resident pairing manages its own secret, so omit
+the disposable directory and init steps. Use an already trusted PC configured
+by `use-windows-pc`. Place the reviewed Windows executable in a user-owned,
+writable directory. In a Bash shell, run the following with its absolute
+Windows drive path. Pairing reads back the executable, verifies its bytes,
+starts it hidden in the interactive session and discovers the pinned guide.
+It requires the configured SFTP and execution services. Bootstrap trust
+depends on the operator's private network and trusted endpoints.
+
+```bash
+skill_root="$PWD/.agents/skills/use-windows-pc"
+source "$skill_root/scripts/resolve-pc.sh"
+python3 tools/companion/pair.py '<absolute Windows path to windows-companion.exe>'
+"$skill_root/scripts/companion.sh" discover
+"$skill_root/scripts/companion.sh" status
+```
+
+The operator stores public client metadata in `companion/app.json` next to
+the PC env file using the format below. Use the same wrapper for `login`,
+`guide` and `invoke`. See the [Harness guide](../../.agents/skills/use-windows-pc/references/companion.md).
+Each command binds the selected Harness IPv4 address for one connection and
+signals the resident via the installed executable. The peer and certificate
+stay fixed. Keep that receiver port available and serialize calls.
+The resident sleeps when unused. Authorized reads within one minute of
+access expiry rotate the grant when available. A spent or expired refresh
+token needs sign-in. No login secrets are stored on disk by the Companion.
+
+Use `"$skill_root/scripts/companion.sh" stop` to request shutdown. Confirm
+process exit separately. After logout, a changed receiver address or a
+restart, archive the old private pairing directory and pair again. Never
+reuse its secret. Reuse only the public application configuration.
+No Scheduled Task, watchdog, firewall change or startup registration is needed.
+
+## One-shot transport
 
 For direct operation on a Windows host accessible to the Harness, run this
 command with a specific private interface IP and the hash printed by init.

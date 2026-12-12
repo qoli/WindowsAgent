@@ -24,7 +24,7 @@ func fail(code string, status int) *failure { return &failure{Code: code, Status
 func (p *provider) begin(_ context.Context, in obj) (obj, *failure) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if time.Now().Before(p.expires) {
+	if time.Now().Before(p.expires) || p.refresh != "" {
 		return nil, fail("ALREADY_AUTHORIZED", 409)
 	}
 	p.app = in["clientId"].(string)
@@ -48,22 +48,68 @@ func (p *provider) finish(ctx context.Context, in obj) (obj, *failure) {
 	form := url.Values{"client_id": {p.app}, "grant_type": {"authorization_code"}, "scope": {scope}, "code": {in["code"].(string)}, "redirect_uri": {p.redirect}, "code_verifier": {p.verifier}}
 	p.state = ""
 	p.verifier = ""
-	var t struct {
-		Access  string `json:"access_token"`
-		Scope   string
-		Expires int `json:"expires_in"`
-	}
-	if f := p.request(ctx, "https://www.pathofexile.com/oauth/token", form, &t); f != nil {
+	if f := p.exchange(ctx, form, false); f != nil {
 		return nil, f
 	}
-	if t.Scope != scope || t.Access == "" || t.Expires <= 0 {
-		return nil, fail("INVALID_TOKEN_RESPONSE", 502)
-	}
-	p.token = t.Access
-	p.expires = time.Now().Add(time.Duration(t.Expires) * time.Second)
 	p.binding = companion.ID()
 	p.roster = nil
 	return obj{"scope": scope}, nil
+}
+
+const tokenEndpoint = "https://www.pathofexile.com/oauth/token"
+
+func (p *provider) clearAccount() {
+	p.binding, p.token, p.refresh, p.subject = "", "", "", ""
+	p.expires = time.Time{}
+	p.roster = nil
+}
+
+// All account operations hold mu through exchange and the subsequent read.
+// GGG invalidates the old refresh token when it issues the next one.
+func (p *provider) exchange(ctx context.Context, form url.Values, rotating bool) *failure {
+	var t struct {
+		Access  string `json:"access_token"`
+		Refresh string `json:"refresh_token"`
+		Subject string `json:"sub"`
+		Scope   string
+		Expires int `json:"expires_in"`
+	}
+	if f := p.request(ctx, tokenEndpoint, form, &t); f != nil {
+		// An interrupted exchange may already have consumed its single-use token.
+		// Never replay it after an ambiguous result.
+		if rotating && f.Code != "RATE_LIMITED" {
+			p.clearAccount()
+			if f.Code == "GGG_HTTP_400" {
+				return fail("ACCOUNT_AUTH_REQUIRED", 401)
+			}
+		}
+		return f
+	}
+	if t.Scope != scope || t.Access == "" || t.Expires <= 0 || t.Expires > 365*86400 ||
+		(rotating && (t.Refresh == "" || t.Refresh == p.refresh || (p.subject != "" && p.subject != t.Subject))) {
+		p.clearAccount()
+		return fail("INVALID_TOKEN_RESPONSE", 502)
+	}
+	p.token, p.refresh, p.subject = t.Access, t.Refresh, t.Subject
+	p.expires = time.Now().Add(time.Duration(t.Expires) * time.Second)
+	return nil
+}
+
+func (p *provider) ensureAccess(ctx context.Context) *failure {
+	if p.refresh != "" && time.Until(p.expires) <= time.Minute {
+		return p.exchange(ctx, url.Values{"client_id": {p.app}, "grant_type": {"refresh_token"}, "refresh_token": {p.refresh}}, true)
+	}
+	if p.token == "" || !time.Now().Before(p.expires) {
+		p.clearAccount()
+		return fail("ACCOUNT_AUTH_REQUIRED", 401)
+	}
+	return nil
+}
+
+func (p *provider) status(_ context.Context, _ obj) (obj, *failure) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return obj{"accessValid": p.token != "" && time.Now().Before(p.expires), "refreshAvailable": p.refresh != ""}, nil
 }
 
 func (p *provider) request(ctx context.Context, target string, form url.Values, out any) *failure {
@@ -75,8 +121,8 @@ func (p *provider) request(ctx context.Context, target string, form url.Values, 
 	if form != nil {
 		req, err = http.NewRequestWithContext(ctx, "POST", target, strings.NewReader(form.Encode()))
 	} else {
-		if p.token == "" || !time.Now().Before(p.expires) {
-			return fail("ACCOUNT_AUTH_REQUIRED", 401)
+		if f := p.ensureAccess(ctx); f != nil {
+			return f
 		}
 		req, err = http.NewRequestWithContext(ctx, "GET", target, nil)
 	}
@@ -104,9 +150,7 @@ func (p *provider) request(ctx context.Context, target string, form url.Values, 
 		return &failure{Code: "RATE_LIMITED", Status: 429, RetryAfter: n}
 	}
 	if r.StatusCode == 401 {
-		p.expires = time.Time{}
-		p.token = ""
-		p.roster = nil
+		p.clearAccount()
 		return fail("ACCOUNT_AUTH_REQUIRED", 401)
 	}
 	if r.StatusCode != 200 {

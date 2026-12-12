@@ -3,10 +3,11 @@ package poe2profile
 
 import (
 	_ "embed"
-	c "github.com/qoli/WindowsAgent/internal/companion"
 	"net/http"
 	"sync"
 	"time"
+
+	c "github.com/qoli/WindowsAgent/internal/companion"
 )
 
 //go:embed SKILL.md
@@ -15,11 +16,13 @@ var guide string
 type obj = c.Object
 type failure = c.Failure
 type provider struct {
-	mu                                                      sync.Mutex
-	client                                                  *http.Client
-	app, contact, redirect, state, verifier, token, binding string
-	pendingUntil, expires, blocked                          time.Time
-	roster                                                  map[string]character
+	mu                               sync.Mutex
+	client                           *http.Client
+	app, contact, redirect           string
+	state, verifier                  string
+	token, refresh, binding, subject string
+	pendingUntil, expires, blocked   time.Time
+	roster                           map[string]character
 }
 
 func object(fields obj, required ...string) obj {
@@ -32,7 +35,7 @@ func object(fields obj, required ...string) obj {
 func array(item obj) obj { return obj{"type": "array", "items": item} }
 
 func New(auth [32]byte) (*c.Server, error) {
-	p := &provider{client: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	p := &provider{client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	return p.server(auth)
 }
 func (p *provider) server(auth [32]byte) (*c.Server, error) {
@@ -73,6 +76,7 @@ func (p *provider) server(auth [32]byte) (*c.Server, error) {
 		"list-characters": {Input: object(obj{}), Output: result(obj{"characters": array(character)}, "characters"), Run: p.list},
 		"get-profile":     {Input: object(obj{"characterRef": text, "sections": selectSections}, "characterRef", "sections"), Output: result(obj{"character": character, "sections": sections}, "character", "sections"), Run: p.profile},
 	}}, auth, map[string]c.Operation{
+		"status": {Input: object(obj{}), Output: object(obj{"accessValid": obj{"type": "boolean"}, "refreshAvailable": obj{"type": "boolean"}}, "accessValid", "refreshAvailable"), Run: p.status},
 		"begin":  {Input: object(obj{"clientId": obj{"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,96}$"}, "contact": obj{"type": "string", "pattern": "^[a-zA-Z0-9._+@-]{3,128}$"}, "port": obj{"type": "integer", "minimum": 1024, "maximum": 65535}}, "clientId", "contact", "port"), Output: object(obj{"url": str}, "url"), Run: p.begin},
 		"finish": {Input: object(obj{"code": obj{"type": "string", "minLength": 1, "maxLength": 4096}, "state": text}, "code", "state"), Output: object(obj{"scope": text}, "scope"), Run: p.finish},
 	})

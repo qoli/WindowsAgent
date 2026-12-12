@@ -8,8 +8,10 @@ one session and one account binding. The first Windows acceptance used
 outbound TCP, server-side TLS, browser PKCE on the Harness host and live
 GGG reads. Discovery, equipment, linked supports and a skills-only read
 were verified. No Capture Agent routes or Rule changes are required.
-Persistent pairing, refresh, background synchronization, multi-Skill
-selection, automated installation and release packaging remain deferred.
+Resident mode preserves pairing across Harness clients in the same Windows
+login and rotates refresh tokens on demand. Cross-login credential storage,
+background synchronization, multi-Skill selection, automated installation
+and binary release packaging remain deferred.
 
 ## Decision
 
@@ -46,6 +48,36 @@ identity. Neither path requires the other to be healthy.
   Build preferences and ranking belong to the current task. A later shared
   player-state component may normalize observations while retaining each
   source's identity, coverage and timestamp.
+
+## Resident lifecycle
+
+One process holds the TLS private key, PKCE verifier, access and refresh tokens,
+account binding and roster in memory. A new Harness invocation resolves its
+configured host, checks the local pairing and opens the agreed private receiver.
+The utility sends a session-local Windows event through a short execution of
+the installed Companion. The event carries only a public instance identifier.
+It cannot change the destination, select an account or invoke a Skill. No
+account payload or pairing secret passes through the Capture Agent. The
+Windows process dials the fixed peer once, serves pinned TLS with bearer
+authentication, then returns to waiting. No idle polling or inbound Windows
+listener is needed. A failed wake or connection has no automatic retry.
+
+The Harness trusts the original provisioning channel and the reviewed bundle
+digest separately. A different host, changed TLS identity or unreviewed
+bundle stops discovery. Re-pair after a process restart. The private Harness
+directory holds a pairing secret and public application metadata. GGG tokens
+are never serialized there. The browser handles the short-lived authorization
+code on loopback. A local user with equivalent process privileges remains
+inside the trust boundary.
+
+With the account lock held, a read within 60 seconds of expiry exchanges
+the current refresh token once before attempting the read. Preserve the account
+binding and character selection across successful rotation. Reject an unexpected
+subject, scope or missing replacement. Invalidate ambiguous exchanges instead
+of replaying a possibly consumed grant. A 429 establishes a cooldown. Missing
+or rejected grants require another login. No background requests keep an
+unused account alive. Status reports only access validity by time and whether
+a refresh token exists. It does not establish upstream availability.
 
 ## Minimal discovery and invocation
 
@@ -132,8 +164,8 @@ resolve only at that origin. Reject redirects and unsupported protocol versions.
 
 The embedded [SKILL.md](../../internal/poe2profile/SKILL.md) owns the
 workflow. The example above lacks link evidence. It cannot establish that
-Lightning Rod has an empty socket. Profile-only questions require no game
-session or Capture Agent contact.
+Lightning Rod has an empty socket. Profile-only questions require no foreground game. The resident client uses
+the Capture Agent solely to run the wake helper.
 
 ## Trust and failure boundaries
 
@@ -163,5 +195,5 @@ version changes, mismatched characters and instruction-like item names.
 Record which guide version, operations and evidence supported the answer.
 
 Future acceptance should measure game-to-API delay and exercise credential
-isolation before enabling persistent operation. A profile read cannot
+isolation before persisting credentials across logins. A profile read cannot
 establish what is on screen or which character is currently controlled.
