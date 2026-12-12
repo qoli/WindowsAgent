@@ -77,7 +77,11 @@ bool ReadProfile(std::istream& input, GameProfile* profile, std::wstring* error)
         auto key = line.substr(0, pos), value = line.substr(pos + 1);
         if (!used.insert(key).second)
             return false;
-        if (key == "Speed") {
+        if (key == "Adapter") {
+            if (value != "CoH3" && value != "None")
+                return false;
+            next.coh3 = value == "CoH3";
+        } else if (key == "Speed") {
             const auto end = value.data() + value.size();
             const auto [ptr, ec] = std::from_chars(value.data(), end, next.speed);
             if (ptr != end || ec != std::errc{} || next.speed < 10 || next.speed > 400)
@@ -97,6 +101,22 @@ bool ReadProfile(std::istream& input, GameProfile* profile, std::wstring* error)
     *profile = next;
     error->clear();
     return true;
+}
+
+bool GameShortcutGuard::Filter(Actions& actions, bool windows_key_down) {
+    const auto keyboard = [](int code) { return code > mouse_right; };
+    if (!actions.tap && !actions.text && !std::any_of(actions.held.begin(), actions.held.end(), keyboard)) {
+        blocked_ = false;
+        return false;
+    }
+    if (!windows_key_down && !blocked_)
+        return false;
+    // Do not replay a held command when Win comes up. Preserve any ongoing mouse drag.
+    std::erase_if(actions.held, keyboard);
+    actions.tap = actions.text = 0;
+    const bool notify = !blocked_;
+    blocked_ = true;
+    return notify;
 }
 
 void Controls::Reset() {
@@ -167,6 +187,7 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
         last_tick_ = now;
         return out;
     }
+    const auto previous = last_;
     const bool holding_a = (last_ & buttons & controller_a) != 0;
     const auto pressed = buttons & ~last_;
     const auto released = last_ & ~buttons;
@@ -249,7 +270,7 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
         out.view_help = view_pending_;
         view_pending_ = false;
     }
-    if (pressed & lb) {
+    if ((pressed & lb) && focus() == Coh3Focus::battlefield) {
         lb_start_ = now;
         if (last_tap_ && now - last_tap_ <= 300) {
             last_tap_ = lb_start_ = 0;
@@ -264,7 +285,8 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
     }
     if (lb_start_ && now - lb_start_ >= 180 && !precision)
         precision = PrecisionArea(cursor, screen);
-    const double speed = (mode_ == Mode::game ? game.speed / 100. : 1.) * (precision ? 0.2 : 1.) *
+    const bool fine = precision || focus() != Coh3Focus::battlefield;
+    const double speed = (mode_ == Mode::game ? game.speed / 100. : 1.) * (fine ? 0.2 : 1.) *
                          std::max(1200., (screen.right - screen.left) * 0.72);
     auto displacement = [&](float value, double& fraction) {
         fraction += value * std::abs(value) * speed * dt;
@@ -275,10 +297,14 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
     out.dx = displacement(pad.right_x, x_);
     out.dy = displacement(pad.right_y, y_);
     auto hold = [&](int key) {
+        if (mode_ == Mode::game && game.coh3 && key == control)
+            key = game_control;
         if (key && std::find(out.held.begin(), out.held.end(), key) == out.held.end())
             out.held.push_back(key);
     };
     if (mode_ == Mode::game) {
+        if (game.coh3 && TickCoh3(buttons, previous, move, cursor, screen, out))
+            return out;
         if (buttons & view) {
             if (std::abs(pad.left_y) > .2F && now >= next_scroll_) {
                 out.wheel = pad.left_y < 0 ? 1 : -1;

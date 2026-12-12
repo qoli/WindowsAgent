@@ -1,8 +1,10 @@
 #include "windows_input.h"
+#include "private_gamepad.h"
 #include <iostream>
 
 namespace {
 std::vector<INPUT> events;
+std::vector<std::size_t> moves;
 bool reject_mouse = false;
 bool reject_move = true;
 BOOL WINAPI Move(int, int) {
@@ -10,6 +12,7 @@ BOOL WINAPI Move(int, int) {
         SetLastError(ERROR_ACCESS_DENIED);
         return FALSE;
     }
+    moves.push_back(events.size());
     return TRUE;
 }
 UINT WINAPI Record(UINT count, LPINPUT event, int size) {
@@ -30,6 +33,44 @@ UINT WINAPI Record(UINT count, LPINPUT event, int size) {
 
 int main() {
     using namespace navshift;
+    {
+        const auto pid = GetCurrentProcessId();
+        const auto name = PrivateGamepad::PipeName() + L".test." + std::to_wstring(pid);
+        auto listen = [&] {
+            return CreateNamedPipeW(name.c_str(), PIPE_ACCESS_OUTBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                                    PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS, 1, 1024, 0, 0, nullptr);
+        };
+        HANDLE pipe = listen();
+        CHECK(pipe != INVALID_HANDLE_VALUE);
+        PrivateGamepad pad(name);
+        CHECK(!pad.Poll(pid + 1, 0).connected);
+        CHECK(CloseHandle(pipe));
+        pipe = listen();
+        CHECK(pipe != INVALID_HANDLE_VALUE);
+        CHECK(!pad.Poll(pid, 300).connected);
+        XINPUT_GAMEPAD report{XINPUT_GAMEPAD_DPAD_RIGHT, 0, 200, 0, 32767, -32768, 0};
+        auto* bytes = reinterpret_cast<unsigned char*>(&report);
+        DWORD written = 0;
+        CHECK(WriteFile(pipe, bytes, 5, &written, nullptr));
+        CHECK(!pad.Poll(pid, 301).connected);
+        CHECK(WriteFile(pipe, bytes + 5, 7, &written, nullptr));
+        const auto sample = pad.Poll(pid, 310);
+        CHECK(sample.connected && sample.buttons == (controller_dpad_right | rt));
+        CHECK(sample.left_y == -1 && sample.right_x == -1);
+        CHECK(WriteFile(pipe, bytes, 3, &written, nullptr));
+        CHECK(pad.Poll(pid, 459).connected);
+        CHECK(!pad.Poll(pid, 460).connected);
+        CHECK(CloseHandle(pipe));
+        pipe = listen();
+        CHECK(pipe != INVALID_HANDLE_VALUE);
+        CHECK(!pad.Poll(pid, 650).connected);
+        report = {};
+        CHECK(WriteFile(pipe, bytes, 12, &written, nullptr));
+        const auto reset = pad.Poll(pid, 660);
+        CHECK(reset.connected && !reset.buttons && !reset.right_x);
+        CloseHandle(pipe);
+        CHECK(!pad.Poll(pid, 670).connected);
+    }
     // Use the real Windows scan-code translation, but never send to the foreground.
     WindowsInput input(Record, Move);
     std::wstring error;
@@ -43,6 +84,7 @@ int main() {
     CHECK(events[3].mi.dwFlags == MOUSEEVENTF_LEFTUP);
     CHECK(events[4].ki.wScan == 2 && (events[4].ki.dwFlags & KEYEVENTF_KEYUP));
     CHECK(events[5].ki.wScan == 0x1d && (events[5].ki.dwFlags & KEYEVENTF_KEYUP));
+    CHECK(!events[0].ki.dwExtraInfo && !events[5].ki.dwExtraInfo);
     events.clear();
     action.held = {arrow_up, mouse_right};
     CHECK(input.Apply(action, &error));
@@ -90,6 +132,51 @@ int main() {
         CHECK(events.front().ki.dwFlags == flags);
         CHECK(input.Apply({}, &error) && events.size() == 2);
         CHECK(events.back().ki.dwFlags == (flags | KEYEVENTF_KEYUP));
+    }
+    // Exercise the CoH3 controller path with a recording mouse and real keyboard scan codes.
+    Controls c;
+    c.SetMode(Mode::game);
+    c.game.coh3 = true;
+    std::uint64_t now = 0;
+    auto tick = [&](std::uint32_t buttons) {
+        const auto next = c.Tick({true, buttons}, now += 16, {512, 400}, {0, 0, 2560, 1440});
+        return input.Apply(next, &error, next.target);
+    };
+    events.clear();
+    CHECK(tick(0) && tick(controller_x | controller_dpad_right) && input.ReleaseAll());
+    CHECK(events.size() == 4 && events[0].ki.wScan == 0x1d && events[3].ki.wScan == 0x1d);
+    CHECK((events[0].ki.dwExtraInfo & 1) && events[0].ki.dwExtraInfo == events[3].ki.dwExtraInfo);
+    CHECK(events[3].ki.dwFlags == (KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP));
+    CHECK(events[1].ki.wScan == 3 && !events[1].ki.dwExtraInfo && !events[2].ki.dwExtraInfo);
+    GameShortcutGuard guard;
+    for (auto [button, scan] : {std::pair{controller_dpad_right, 3}, {controller_dpad_down, 4}}) {
+        events.clear();
+        auto step = [&](std::uint32_t buttons, bool win) {
+            auto next = c.Tick({true, buttons}, now += 16, {512, 400}, {0, 0, 2560, 1440});
+            guard.Filter(next, win);
+            return input.Apply(next, &error);
+        };
+        CHECK(step(0, true) && step(button, true) && step(button, false) && step(0, false));
+        CHECK(events.empty());
+        CHECK(step(button, false) && step(button, true) && step(button, false) && step(0, false));
+        CHECK(events.size() == 2 && events[0].ki.wScan == scan && events[1].ki.wScan == scan);
+        CHECK(events[0].ki.dwFlags == KEYEVENTF_SCANCODE &&
+              events[1].ki.dwFlags == (KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP));
+    }
+    events.clear();
+    moves.clear();
+    CHECK(tick(0) && tick(controller_y) && tick(0) && tick(controller_a) && tick(controller_a));
+    CHECK(tick(0) && tick(0));
+    CHECK(events.size() == 2 && events[0].mi.dwFlags == MOUSEEVENTF_LEFTDOWN &&
+          events[1].mi.dwFlags == MOUSEEVENTF_LEFTUP);
+    CHECK(moves == (std::vector<std::size_t>{0, 2}));
+    for (auto [button, scan] : {std::pair{controller_dpad_up, 0x33}, {controller_dpad_down, 0x34},
+                                {controller_dpad_right, 0x32}}) {
+        events.clear();
+        CHECK(tick(view | button) && tick(button) && tick(0));
+        CHECK(events.size() == 2 && events[0].ki.wScan == scan && events[1].ki.wScan == scan);
+        CHECK(events[0].ki.dwFlags == KEYEVENTF_SCANCODE &&
+              events[1].ki.dwFlags == (KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP));
     }
     std::cout << "windows_input_tests passed\n";
 }

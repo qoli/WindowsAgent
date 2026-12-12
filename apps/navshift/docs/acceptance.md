@@ -63,3 +63,48 @@ interaction. An independent DirectInput probe could not enumerate the pad
 while held. After terminating just the test HUD, the helper restored the
 original HidHide settings, the probe enumerated the pad, and Steam reopened
 it. This covered a HUD crash with the helper still running, not a system crash.
+
+## Company of Heroes 3 follow-up, 2026-12-13
+
+The CoH3 package has SHA-256
+`1e2d0a942247d9f8a4bc3b6fd680998dcf5e593a128d401269f33e6437183860`.
+All three portable tests and all four Windows tests passed. The Windows
+tests include a real named pipe, a mismatched server PID, fragmented frames,
+timeout with a partial frame, reconnect and disconnect. The recorded input
+test checks that a held Win key suppresses groups 2 and 3, that a suppressed
+command is never replayed and that a mouse release precedes the return warp.
+
+A read-only sample during the focus problem showed left Win down across
+multiple foreground changes. The PC has Alt remapped to Win. Pressing and
+releasing the remapped Alt cleared that state. The original cause of the
+held key was not captured. The PC's Steam layout also maps D-pad Right and
+Down to 2 and 3. With the system-wide virtual Xbox attached, Windows received
+both digits and mouse motion even when Navshift was closed. With Navshift
+open and Win held, a suppressed Right press still switched to the second
+taskbar application. A successful XInput report alone cannot attribute these
+events to Navshift. Use the private test source for in-game acceptance.
+
+The first private server disconnected during HUD repaints. The WindowsAgent
+build with a 96-byte buffer completed both live sessions. In the first, X
+produced Alt under the PC's Ctrl-to-Alt mapping. The final build tags the
+CoH3 Ctrl press and release using the low bit recognized by PowerToys
+Keyboard Manager. This depends on its implementation. Repeat the modifier
+check after upgrading PowerToys.
+
+With RelicCoH3.exe in the foreground at 2560 × 1440, an independent Windows
+observer and the timed Navshift trace agreed on the final run.
+
+- X and RB separately held Ctrl and Shift. Both released cleanly. Neither
+  Alt nor Win was observed. Right, Down, Right, Down produced one press and
+  release each of 2, 3, 2, 3. The game retained focus.
+- Y, Right, Down visited (2244,1215), (2333,1215), (2333,1302) without
+  emitting digits. B returned to (624,890). View + Left reached (264,1114),
+  the right stick moved within the minimap and B restored the same origin.
+  View displayed the CoH3 guide.
+- The private server stopped neutral. The test HUD exited cleanly. The
+  normal Game instance loaded RelicCoH3.exe and acquired the 8BitDo Ultimate 2
+  exclusively. An independent device probe could no longer see the pad.
+
+This run verified the inputs and cursor path. Actual group assignment and
+issuing orders were excluded to preserve the current game. Physical button
+presses and play through the mission remain unverified.

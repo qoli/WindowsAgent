@@ -22,6 +22,7 @@ struct HudOptions {
     bool start_game = false;
     Provider provider = Provider::automatic;
     int xbox_slot = -1;
+    DWORD test_pad_pid = 0, test_game_pid = 0;
     std::optional<std::chrono::milliseconds> duration;
     std::wstring log_file;
 };

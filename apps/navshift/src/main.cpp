@@ -78,6 +78,22 @@ bool ParseOptions(HudOptions* options, std::wstring* error) {
                 return false;
             }
             options->xbox_slot = slot[0] - L'1';
+        } else if (argument == L"--test-gamepad" && index + 2 < count) {
+            for (auto* pid : {&options->test_pad_pid, &options->test_game_pid}) {
+                const std::wstring_view value(arguments[++index]);
+                unsigned long long number = 0;
+                for (wchar_t ch : value) {
+                    if (ch < L'0' || ch > L'9' || (number = number * 10 + (ch - L'0')) > MAXDWORD) {
+                        *error = L"Expected gamepad and game process IDs";
+                        return false;
+                    }
+                }
+                if (!number) {
+                    *error = L"Expected positive process IDs";
+                    return false;
+                }
+                *pid = static_cast<DWORD>(number);
+            }
         } else if (argument == L"--duration-ms") {
             if (++index >= count) {
                 *error = L"--duration-ms requires a value";
@@ -103,6 +119,14 @@ bool ParseOptions(HudOptions* options, std::wstring* error) {
             *error = L"unknown argument: " + std::wstring(argument);
             return false;
         }
+    }
+    if (options->test_pad_pid) {
+        if (options->exclusive || options->start_off || options->check || options->demo || !options->duration ||
+            options->xbox_slot >= 0 || options->provider != navshift::Provider::automatic) {
+            *error = L"--test-gamepad requires --duration-ms and no other controller, Off, check or demo option";
+            return false;
+        }
+        options->start_game = true;
     }
     if (options->start_game && (options->start_off || options->check)) {
         *error = L"--start-game cannot be combined with --start-off or --check";

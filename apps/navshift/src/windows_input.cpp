@@ -30,6 +30,12 @@ bool WindowsInput::SendKey(int key, bool down) {
     } else {
         event.type = INPUT_KEYBOARD;
         event.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+        if (key == game_control) {
+            // Tag both edges of the adapter's logical Ctrl. PowerToys Keyboard Manager
+            // treats bit 0 (KEYBOARDMANAGER_INJECTED_FLAG) as already translated.
+            event.ki.dwExtraInfo = 0x4e530001;
+            key = control;
+        }
         if (key == browser_back || key == browser_forward) {
             event.ki.wVk = static_cast<WORD>(key);
             event.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;

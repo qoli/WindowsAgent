@@ -14,7 +14,7 @@ function(navshift_settings target)
 endfunction()
 
 add_library(navshift_core STATIC
-    src/controls.cpp src/pad.cpp src/cursor_geometry.cpp src/hud_scene.cpp
+    src/controls.cpp src/coh3.cpp src/pad.cpp src/cursor_geometry.cpp src/hud_scene.cpp
     src/screen_parser.cpp src/omniparser_ui_adapter.cpp src/synthetic_ui_adapter.cpp src/ui_snapshot.cpp)
 target_include_directories(navshift_core PUBLIC src)
 navshift_settings(navshift_core)
@@ -39,7 +39,8 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-    foreach(test IN ITEMS hud_scene_tests control_tests)
+    configure_file(profiles/RelicCoH3.exe.ini profiles/RelicCoH3.exe.ini COPYONLY)
+    foreach(test IN ITEMS hud_scene_tests control_tests coh3_tests)
         add_executable(${test} tests/${test}.cpp)
         navshift_settings(${test})
         target_link_libraries(${test} PRIVATE navshift_core)

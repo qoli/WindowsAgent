@@ -9,6 +9,7 @@ struct PixelRect {
     long top;
     long right;
     long bottom;
+    bool operator==(const PixelRect&) const = default;
 };
 
 struct PixelPoint {

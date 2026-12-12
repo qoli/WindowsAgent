@@ -58,6 +58,60 @@ Ctrl, Esc, Space, Tab, Enter, Left, Right, Up, Down or None. Speed is 10–400
 percent. Duplicate keys, unknown names and invalid values reject the profile
 with a HUD error. Use exact case and one key=value per line.
 
+Game suppresses keyboard output while Windows reports either Win key down.
+Release Win (or its remapped equivalent) and the affected controls, then
+retry. Mouse movement and dragging still work. Navshift never releases a
+Win key owned by another input source.
+
+## Company of Heroes 3
+
+Game loads [the CoH3 profile](profiles/RelicCoH3.exe.ini) when `RelicCoH3.exe`
+has focus. Tap View for the guide. In a battle, use the following controls.
+
+| Control | Effect |
+| --- | --- |
+| Y | Jump to Q in the lower-right command grid |
+| D-pad in the grid | Move through the 4 × 3 grid. Left from Q reaches T |
+| View + Left | Jump to the minimap |
+| Right stick in either area | Fine-tune the pointer |
+| A or RT | Left-click and return to the previous battlefield position |
+| LT on the minimap | Right-click and return |
+| B, Y or RS in either area | Return without clicking |
+| View + Up / Down | Next idle infantry / vehicle (comma / period) |
+| View + Right | Tactical map (M) |
+
+Press View first for shortcuts. The regular D-pad still recalls groups on
+the battlefield. Hold X before pressing a direction to assign a group.
+The adapter tags both edges of Ctrl so PowerToys Keyboard Manager can
+leave that generated modifier intact. Physical keyboard mappings are unchanged.
+LS sends Space for tactical pause in supported modes.
+Keep the game on the primary display. Targets scale from a 2560 × 1440
+default battle HUD using the client height and lower corners. Custom HUD
+layouts can shift them. The adapter does not detect menus, empty cells or
+cooldowns. Check the highlighted position before confirming. App mode still
+uses ScreenParser. Remove the game profile and re-enter Game to revert.
+
+For bounded acceptance runs, use `--start-game --controller xbox --player N`
+with the one-based XInput slot, `--duration-ms` and an absolute `--log-file`.
+During a timed run, the CoH3 battle controls log controller mask changes,
+mapped outputs and pointer jumps. Check for `game_shortcut_blocked` and
+foreground profile changes alongside actual game feedback.
+
+If Steam Input also translates the virtual Xbox controller, use the
+WindowsAgent private gamepad (see `tools/gamepad/README.md` in WindowsAgent)
+for an isolated run. Start `windows-gamepad.exe serve --private --ttl 10m`
+in the same Windows login. With the live Navshift instance closed, run
+`navshift.exe --test-gamepad PAD_PID GAME_PID --duration-ms 600000 --log-file ABSOLUTE_PATH`.
+Supply the server PID first, then the foreground game's PID. No physical
+controller or system XInput slot is used in this mode. Check that
+`windows-gamepad.exe status --private` reports a connected reader and a
+neutral pad before sending any input. For example, with CoH3 in focus,
+`windows-gamepad.exe press --private --pid GAME_PID --buttons DPAD_RIGHT --ms 150`
+should recall group 2. A lost foreground, disconnected pipe or 150 ms
+without a complete report releases held input. Finish with
+`windows-gamepad.exe stop --private`, close the test HUD and restart the
+normal tray instance. This path tests mappings separately from device routing.
+
 ## Handing an 8BitDo Ultimate 2 back to Steam
 
 `navshift.exe --start-off --exclusive-8bitdo` opts into device routing for one

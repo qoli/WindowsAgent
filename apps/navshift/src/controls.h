@@ -10,6 +10,7 @@
 namespace navshift {
 enum class Mode { app, game, off };
 enum class Panel { none, modes, keyboard };
+enum class Coh3Focus { battlefield, commands, minimap };
 enum Key : int {
     mouse_left = 1,
     mouse_right = 2,
@@ -32,7 +33,8 @@ enum Key : int {
     insert_key = 45,
     delete_key,
     browser_back = 166,
-    browser_forward = 167
+    browser_forward = 167,
+    game_control = 0x10000 // Logical Ctrl. Keep distinct through release, even after focus changes.
 };
 
 struct Keycap {
@@ -48,17 +50,28 @@ struct GameProfile {
                              control, 'A',        shift,       mouse_right, mouse_left, space,
                              escape,  arrow_left, arrow_right, arrow_up,    arrow_down};
     int speed = 100;
+    bool coh3 = false;
 };
 bool ReadProfile(std::istream& input, GameProfile* profile, std::wstring* error);
 
 struct Actions {
     std::vector<int> held;
     std::optional<Direction> direction;
+    std::optional<PixelPoint> target;
     bool scan = false, quit = false, center = false, invalidate = false, view_help = false;
     int wheel = 0;
     int tap = 0;
     wchar_t text = 0;
     long dx = 0, dy = 0;
+};
+
+// Game hotkeys must not combine with a Windows key held by another input source.
+class GameShortcutGuard {
+  public:
+    bool Filter(Actions& actions, bool windows_key_down);
+
+  private:
+    bool blocked_ = false;
 };
 
 class Controls {
@@ -69,11 +82,13 @@ class Controls {
     void Rearm() {
         blocked_ = true;
         view_pending_ = false;
+        coh3_ = {};
         last_ = 0;
     }
     void SetMode(Mode mode);
     Mode mode() const { return mode_; }
     Panel panel() const { return panel_; }
+    Coh3Focus focus() const { return coh3_.focus; }
     int selection() const { return choice_; }
     static constexpr int keyboard_columns = 10, keyboard_rows = 8;
     Keycap KeyboardKey(int index) const;
@@ -82,6 +97,15 @@ class Controls {
     GameProfile game;
 
   private:
+    struct Coh3State {
+        Coh3Focus focus = Coh3Focus::battlefield;
+        PixelPoint origin{};
+        int column = 0, row = 0, mouse = 0;
+        bool returning = false;
+        std::uint32_t shortcut = 0;
+    } coh3_;
+    bool TickCoh3(std::uint32_t buttons, std::uint32_t previous, bool move, PixelPoint cursor,
+                  PixelRect screen, Actions& out);
     void OpenKeyboard();
     Mode mode_ = Mode::app;
     Panel panel_ = Panel::none;
