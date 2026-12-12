@@ -15,7 +15,7 @@ enum class Provider { automatic, xbox, ultimate, sony };
 class ControllerInput final {
   public:
     static std::unique_ptr<ControllerInput> Create(HWND window, Provider provider, int xbox_slot,
-                                                   std::wstring* error);
+                                                   std::wstring* error, bool exclusive = false);
     ~ControllerInput();
 
     ControllerInput(const ControllerInput&) = delete;

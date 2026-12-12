@@ -57,6 +57,12 @@ with an XInput player slot or a Sony controller.
   connection message to disappear, then release the controls before using
   them. Switching App ↔ Game keeps ownership. Selecting Off or dismissing
   the menu back to Off returns the pad. A failed acquisition disables mapping.
+- While routed, Navshift requests exclusive DirectInput access. Its separate
+  helper verifies that it can open the target HID before routing, receives
+  access denied after the restart, and remains denied during use. Losing
+  isolation returns Navshift to Off. Windows still manages the physical device.
+  Steam can respond to Navshift's mapped mouse and keyboard input just like any
+  other foreground app. No virtual gamepad is created.
 - The helper temporarily registers Navshift and hides the single gamepad
   from applications outside the HidHide allowlist, including Steam. Existing
   allowed applications retain access. The helper refuses inverse lists,
@@ -71,7 +77,17 @@ with an XInput player slot or a Sony controller.
   prior hiding switch and reconnect the device. See the [HidHide CLI guide](https://docs.nefarius.at/projects/HidHide/CLI-Usage/).
 
 `--check --exclusive-8bitdo` exercises Off → App → Game → Off with injection
-disabled and two scans. This briefly disconnects the device from Steam.
+disabled and two scans. This briefly disconnects the device from Steam. It
+logs a four-second sampling window for each active mode (`route_check` with
+`mode` set to `app` or `game`) when a log file is supplied.
+
+With only this pad connected, run the Windows test binary `route_probe.exe`
+outside the allowlist. Use `visible` in Off, `hidden` in both App and Game,
+then `visible` again in Off. Each run samples joystick/gamepad Raw Input for
+1.6 seconds, checks HID access on enumerated devices, polls DirectInput and
+counts XInput slots. A mismatch returns exit code 7. Do not infer universal
+Raw Input isolation from the driver setting alone. See the
+[HidHide FAQ](https://docs.nefarius.at/projects/HidHide/FAQ/).
 
 ## Input and display
 

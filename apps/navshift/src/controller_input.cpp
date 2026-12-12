@@ -83,7 +83,11 @@ ControllerInput::~ControllerInput() {
 }
 
 std::unique_ptr<ControllerInput> ControllerInput::Create(HWND window, Provider provider, int xbox_slot,
-                                                         std::wstring* error) {
+                                                         std::wstring* error, bool exclusive) {
+    if (exclusive && provider != Provider::ultimate) {
+        *error = L"Exclusive access requires a routed Ultimate 2";
+        return nullptr;
+    }
     if (provider == Provider::automatic) {
         XINPUT_STATE sample{};
         for (DWORD index = 0; index < XUSER_MAX_COUNT; ++index) {
@@ -148,9 +152,10 @@ std::unique_ptr<ControllerInput> ControllerInput::Create(HWND window, Provider p
         direct_input->Release();
         return nullptr;
     }
-    result = device->SetCooperativeLevel(window, DISCL_BACKGROUND | DISCL_NONEXCLUSIVE);
+    result =
+        device->SetCooperativeLevel(window, DISCL_BACKGROUND | (exclusive ? DISCL_EXCLUSIVE : DISCL_NONEXCLUSIVE));
     if (FAILED(result)) {
-        *error = L"DirectInput failed to configure background nonexclusive input: " + std::to_wstring(result);
+        *error = L"DirectInput failed to configure background access: " + std::to_wstring(result);
         device->Release();
         direct_input->Release();
         return nullptr;

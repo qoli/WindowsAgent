@@ -38,5 +38,8 @@ RB / Y        Shift / 鍵盤 A。左、右搖桿按下分別為空格和 Esc。
 Steam 與 8BitDo Ultimate 2
 以 --start-off --exclusive-8bitdo 啟動時，Off 保留 Steam 原生操作。開啟手柄選單、
 App 或 Game 會透過 HidHide 暫時接管這支手柄。選回 Off 或退出後歸還。
+接管時 Navshift 獨佔 DirectInput，並由白名單外的輔助程式驗證手柄讀取被拒絕。
+若驗證失敗，會回到 Off。已在 HidHide 白名單的其他程式仍保有原有權限。
+Steam 在前景時仍可接收 Navshift 轉出的普通滑鼠和鍵盤操作。
 切換時請放開按鍵，等待手柄重新連線。初次按下的 View + Menu 仍可能傳給 Steam，
 也可以從系統匣切換。此選項需要 HidHide 及系統管理員權限才能重新啟動手柄介面。

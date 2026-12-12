@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 
 [SupportedOSPlatform("windows")]
 internal static class GamepadOwner
@@ -37,15 +39,32 @@ internal static class GamepadOwner
             .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
         StringComparer.OrdinalIgnoreCase);
 
-    private static string Device()
+    private static (string Id, string Link) Device()
     {
         using var json = JsonDocument.Parse(Run(cli, "--dev-gaming"));
         return json.RootElement.EnumerateArray().SelectMany(group => group.GetProperty("devices").EnumerateArray())
             .Where(d => d.GetProperty("present").GetBoolean() && d.GetProperty("gamingDevice").GetBoolean())
-            .Select(d => d.GetProperty("deviceInstancePath").GetString()!)
-            .Single(id => id.StartsWith(@"HID\", StringComparison.OrdinalIgnoreCase) &&
-                (id.Contains("VID&122DC8_PID&6012", StringComparison.OrdinalIgnoreCase) ||
-                 id.Contains("VID_2DC8&PID_6012", StringComparison.OrdinalIgnoreCase)));
+            .Select(d => (Id: d.GetProperty("deviceInstancePath").GetString()!,
+                          Link: d.GetProperty("symbolicLink").GetString()!))
+            .Single(d => d.Id.StartsWith(@"HID\", StringComparison.OrdinalIgnoreCase) &&
+                (d.Id.Contains("VID&122DC8_PID&6012", StringComparison.OrdinalIgnoreCase) ||
+                 d.Id.Contains("VID_2DC8&PID_6012", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private const int AccessDenied = 5;
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, FileShare share,
+        IntPtr security, FileMode mode, uint flags, IntPtr template);
+
+    // This process is deliberately outside the allowlist. Test the same HID
+    // interface before and after routing, without consuming any input reports.
+    private static int ReadAccess(string link)
+    {
+        if (!link.StartsWith(@"\\?\hid#", StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Expected a local HID interface");
+        using var handle = CreateFileW(link, 0x80000000, FileShare.ReadWrite,
+            IntPtr.Zero, FileMode.Open, 0, IntPtr.Zero);
+        return handle.IsInvalid ? Marshal.GetLastWin32Error() : 0;
     }
 
     private static void Refresh(string id) =>
@@ -98,21 +117,25 @@ internal static class GamepadOwner
             var rules = Rules();
             if (!rules.Contains("--inv-off") || rules.Any(s => s.EndsWith("steam.exe\"", StringComparison.OrdinalIgnoreCase)
                 || s.EndsWith("steamwebhelper.exe\"", StringComparison.OrdinalIgnoreCase))) return 13;
-            var id = Device();
+            var (id, link) = Device();
             var hide = $"--dev-hide \"{id}\"";
             var app = $"--app-reg \"{exe}\"";
             bool enable = rules.Contains("--cloak-off");
             if ((!enable && !rules.Contains("--cloak-on")) || rules.Contains(hide) ||
                 (enable && rules.Any(r => r.StartsWith("--dev-hide ")))) return 14;
             if (parent.HasExited || release.WaitOne(0)) return 0;
+            if (ReadAccess(link) != 0) return 19;
             try
             {
                 Run(cli, "--app-reg", exe, "--dev-hide", id, "--cloak-on");
                 var check = Rules();
                 if (!check.Contains(app) || !check.Contains(hide) || !check.Contains("--cloak-on")) return 15;
                 Refresh(id);
+                // A missing or restarting device is not proof of isolation.
+                if (ReadAccess(link) != AccessDenied) return 19;
                 ready.Set();
-                while (!release.WaitOne(200) && !parent.HasExited) { }
+                while (!release.WaitOne(1000) && !parent.HasExited)
+                    if (ReadAccess(link) != AccessDenied) return 19;
             }
             finally { Restore(id, exe, !rules.Contains(app), enable); }
             return 0;

@@ -451,8 +451,9 @@ class HudWindow::Impl {
             return true;
         }
         notice_until_ = GetTickCount64() + 7000;
-        notice_ = code == 11 ? L"Off   /   Device restart requires administrator rights"
-                             : L"Off   /   Check HidHide and 8BitDo   (" + std::to_wstring(code) + L")";
+        notice_ = code == 19   ? L"Off   /   Controller isolation check failed"
+                  : code == 11 ? L"Off   /   Device restart requires administrator rights"
+                               : L"Off   /   Check HidHide and 8BitDo   (" + std::to_wstring(code) + L")";
         return Render(error);
     }
 
@@ -516,13 +517,17 @@ class HudWindow::Impl {
                 return true;
             retry_device_ = now + 250;
             std::wstring device_error;
-            controller_ = ControllerInput::Create(hwnd_, Provider::ultimate, -1, &device_error);
+            const bool exclusive = state == State::owned;
+            controller_ = ControllerInput::Create(hwnd_, Provider::ultimate, -1, &device_error, exclusive);
             if (!controller_) {
-                if (state == State::owned && now >= route_deadline_)
+                if (exclusive && now >= route_deadline_) {
+                    Log("exclusive_failed", "reason", NarrowAscii(device_error));
                     return RouteFailure(18, error);
+                }
                 return true;
             }
             Log("route_device", "device", NarrowAscii(controller_->ProductName()));
+            Log("direct_input", "access", exclusive ? "exclusive" : "shared");
             controls_.Rearm();
             if (!Render(error))
                 return false;
@@ -611,13 +616,25 @@ class HudWindow::Impl {
                 }
                 return true;
             }
+            // Give the independent route_probe process time to sample each
+            // mode after the new device is connected, even on a warm GPU.
+            if (options_.exclusive) {
+                if (!check_until_) {
+                    Log("route_check", "mode", controls_.mode() == Mode::app ? "app" : "game");
+                    check_until_ = now + 4000;
+                }
+                if (now < check_until_)
+                    return true;
+            }
             if (!parser_.Busy())
                 Scan();
             if (FinishScan(cursor)) {
                 if (!Render(error))
                     return false;
-                if (options_.exclusive && checks_ == 1)
+                if (options_.exclusive && checks_ == 1) {
                     controls_.SetMode(Mode::game);
+                    check_until_ = 0;
+                }
                 if (checks_ == 2) {
                     if (!connected_ || scene_->targets.empty())
                         PostQuitMessage(4);
@@ -1074,6 +1091,7 @@ class HudWindow::Impl {
     bool connected_ = false, observed_ = false;
     ULONGLONG started_ = 0, reconnect_ = 0;
     int checks_ = 0;
+    ULONGLONG check_until_ = 0;
     std::uint32_t buttons_ = 0;
     bool dragging_ = false;
     std::optional<PixelPoint> preview_;
