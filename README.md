@@ -350,6 +350,12 @@ set if the new runtime does not become healthy.
 
 ### Companion processes
 
+The experimental [Companion-hosted Skill](tools/companion/README.md) runs
+separately from the Capture Agent. Build it from source to discover the
+`poe2.profile` guide and query characters, equipment and skills through a
+paired, temporary HTTPS session. It has no scheduled installation, default
+LAN port or release catalog entry.
+
 Install the Action OSD after Event Stream is healthy:
 
 ```powershell
