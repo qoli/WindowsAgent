@@ -19,6 +19,7 @@ struct HudOptions {
     bool observe = false;
     bool exclusive = false;
     bool start_off = false;
+    bool start_game = false;
     Provider provider = Provider::automatic;
     int xbox_slot = -1;
     std::optional<std::chrono::milliseconds> duration;

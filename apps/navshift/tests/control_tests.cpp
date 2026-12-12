@@ -72,13 +72,18 @@ int main() {
     tick();
     tick(controller_x);
     tick();
-    CHECK(c.panel() == Panel::keyboard && c.Keyboard().size() == 50);
+    CHECK(c.panel() == Panel::keyboard && c.KeyboardKey(c.selection()).label == L"1");
+    for (int i = 0; i < Controls::keyboard_columns * Controls::keyboard_rows; ++i) {
+        const auto key = c.KeyboardKey(i);
+        CHECK(!key.label.empty() && key.code > mouse_right);
+    }
     CHECK(tick(controller_a).text == '1');
     tick(lb);
-    CHECK(c.Keyboard().size() == 50 && tick(controller_a).text == '!');
-    CHECK(tick(controller_y).text == ' ');
-    CHECK(tick(controller_x).tap == backspace);
-    CHECK(tick(rb).tap == enter && c.panel() == Panel::none);
+    CHECK(tick(controller_a).text == '!');
+    CHECK(tick(controller_y).held == std::vector<int>{space});
+    CHECK(tick(controller_x).held == std::vector<int>{backspace});
+    CHECK(tick(rb).held == std::vector<int>{enter});
+    CHECK(tick().held.empty() && c.panel() == Panel::none);
     tick();
     auto open = [&]() {
         tick(menu | view);
@@ -89,6 +94,28 @@ int main() {
     tick(controller_dpad_down);
     CHECK(tick(controller_a).held.empty() && c.mode() == Mode::game);
     CHECK(tick(controller_a).held.empty());
+    tick();
+    CHECK(tick(rs).held == std::vector<int>{escape});
+    CHECK(tick(ls).held == std::vector<int>{space});
+    tick();
+    CHECK(open());
+    tick(controller_dpad_down);
+    tick();
+    tick(controller_dpad_down);
+    CHECK(tick(controller_a).held.empty() && c.panel() == Panel::keyboard);
+    CHECK(c.KeyboardKey(c.selection()).code == escape);
+    CHECK(tick(controller_a).held.empty()); // Don't pass the menu confirmation through.
+    tick();
+    CHECK(tick(controller_a).held == std::vector<int>{escape});
+    CHECK(tick(controller_a | controller_dpad_down, 850).held == std::vector<int>{escape});
+    CHECK(tick().held.empty());
+    tick(controller_dpad_down);
+    CHECK(tick(controller_a).held == std::vector<int>{'1'});
+    tick();
+    tick(lb);
+    CHECK(tick(controller_a).held == (std::vector<int>{shift, '1'}));
+    CHECK(tick(rs).held == std::vector<int>{escape});
+    CHECK(tick().held.empty() && c.panel() == Panel::none && c.mode() == Mode::game);
     tick();
     auto group = tick(controller_x | controller_dpad_up);
     CHECK(group.held == (std::vector<int>{control, '1'}));

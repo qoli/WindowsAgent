@@ -40,7 +40,7 @@ bool WindowsInput::SendKey(int key, bool down) {
             event.ki.wScan = static_cast<WORD>(scan & 255U);
             event.ki.dwFlags |= KEYEVENTF_SCANCODE;
             // Some layouts return the keypad scan without the E0 prefix for VK_UP etc.
-            if ((scan & 0xff00U) || (key >= VK_LEFT && key <= VK_DOWN))
+            if ((scan & 0xff00U) || (key >= VK_PRIOR && key <= VK_DOWN) || key == VK_INSERT || key == VK_DELETE)
                 event.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
         }
     }

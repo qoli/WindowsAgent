@@ -80,5 +80,16 @@ int main() {
     CHECK(!input.ReleaseAll());
     reject_mouse = false;
     CHECK(input.ReleaseAll() && events.size() == 6 && events.back().mi.dwFlags == MOUSEEVENTF_LEFTUP);
+    for (auto [key, scan] : {std::pair{escape, 1}, {enter, 28}, {space, 57}, {delete_key, 83}}) {
+        events.clear();
+        action = {};
+        action.held = {key};
+        CHECK(input.Apply(action, &error) && input.Apply(action, &error));
+        CHECK(events.size() == 1 && events.front().ki.wScan == scan);
+        const DWORD flags = KEYEVENTF_SCANCODE | (key == delete_key ? KEYEVENTF_EXTENDEDKEY : 0);
+        CHECK(events.front().ki.dwFlags == flags);
+        CHECK(input.Apply({}, &error) && events.size() == 2);
+        CHECK(events.back().ki.dwFlags == (flags | KEYEVENTF_KEYUP));
+    }
     std::cout << "windows_input_tests passed\n";
 }

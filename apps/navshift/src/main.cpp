@@ -57,6 +57,8 @@ bool ParseOptions(HudOptions* options, std::wstring* error) {
             options->exclusive = true;
         } else if (argument == L"--start-off") {
             options->start_off = true;
+        } else if (argument == L"--start-game") {
+            options->start_game = true;
         } else if (argument == L"--controller" && index + 1 < count) {
             std::wstring kind(arguments[++index]);
             if (kind == L"sony")
@@ -101,6 +103,10 @@ bool ParseOptions(HudOptions* options, std::wstring* error) {
             *error = L"unknown argument: " + std::wstring(argument);
             return false;
         }
+    }
+    if (options->start_game && (options->start_off || options->check)) {
+        *error = L"--start-game cannot be combined with --start-off or --check";
+        return false;
     }
     if (options->xbox_slot >= 0) {
         if (options->provider == navshift::Provider::sony || options->provider == navshift::Provider::ultimate) {

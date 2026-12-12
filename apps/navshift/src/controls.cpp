@@ -5,6 +5,7 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <string_view>
 
 namespace navshift {
 namespace {
@@ -112,9 +113,47 @@ void Controls::SetMode(Mode mode) {
     mode_ = mode;
 }
 
-std::wstring Controls::Keyboard() const {
-    return upper_ ? L"!@#$%^&*()QWERTYUIOPASDFGHJKL:ZXCVBNM<>?~_+{}|\"'[]"
-                  : L"1234567890qwertyuiopasdfghjkl;zxcvbnm,./`-=\\'[]@:_";
+void Controls::OpenKeyboard() {
+    Reset();
+    panel_ = Panel::keyboard;
+    choice_ = mode_ == Mode::game ? 0 : keyboard_columns;
+    upper_ = false;
+}
+
+Keycap Controls::KeyboardKey(int index) const {
+    static const Keycap actions[] = {
+        {L"Esc", escape},     {L"Enter", enter},  {L"Space", space}, {L"Tab", tab},      {L"Bksp", backspace},
+        {L"Del", delete_key}, {L"←", arrow_left}, {L"↑", arrow_up},  {L"↓", arrow_down}, {L"→", arrow_right}};
+    static const Keycap navigation[] = {{L"Home", home_key},  {L"End", end_key},    {L"PgUp", page_up},
+                                        {L"PgDn", page_down}, {L"Ins", insert_key}, {L"Ctrl", control},
+                                        {L"Alt", alt},        {L"Shift", shift}};
+    if (index < 0 || index >= keyboard_columns * keyboard_rows)
+        return {};
+    if (index < keyboard_columns)
+        return actions[index];
+    if (index >= 72)
+        return navigation[index - 72];
+    if (index >= 60)
+        return {L"F" + std::to_wstring(index - 59), 112 + index - 60};
+
+    // Each printable key has a Unicode glyph for text fields and a US physical
+    // key for games. The last three cells duplicate common symbols.
+    constexpr wchar_t lower[] = L"1234567890qwertyuiopasdfghjkl;zxcvbnm,./`-=\\'[]@:_";
+    constexpr wchar_t upper[] = L"!@#$%^&*()QWERTYUIOPASDFGHJKL:ZXCVBNM<>?~_+|\"{}'[]";
+    static_assert(std::size(lower) == 51 && std::size(upper) == 51);
+    const int position = index - keyboard_columns;
+    const wchar_t ch = upper_ ? upper[position] : lower[position];
+    const auto key = position < 47 ? lower[position] : (upper_ ? L"'[]" : L"2;-")[position - 47];
+    const bool shifted = position < 47 ? upper_ : !upper_;
+    int code = key;
+    if (key >= 'a' && key <= 'z')
+        code = key - 'a' + 'A';
+    else if (key < '0' || key > '9') {
+        constexpr std::wstring_view punctuation = L";,./`-=\\'[]";
+        constexpr int oem[] = {0xba, 0xbc, 0xbe, 0xbf, 0xc0, 0xbd, 0xbb, 0xdc, 0xde, 0xdb, 0xdd};
+        code = oem[punctuation.find(key)];
+    }
+    return {std::wstring(1, ch), code, shifted, ch};
 }
 
 Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor, PixelRect screen) {
@@ -129,6 +168,7 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
         last_tick_ = now;
         return out;
     }
+    const bool holding_a = (last_ & buttons & controller_a) != 0;
     const auto pressed = buttons & ~last_;
     const auto released = last_ & ~buttons;
     last_ = buttons;
@@ -156,9 +196,9 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
             return out;
         }
         const bool modes = panel_ == Panel::modes;
-        const int total = modes ? 5 : 50;
-        const int step = modes ? 1 : 10;
-        if (move) {
+        const int total = modes ? 5 : keyboard_rows * keyboard_columns;
+        const int step = modes ? 1 : keyboard_columns;
+        if (move && (modes || !holding_a)) {
             int delta = (dpad & 1) ? -step : (dpad & 2) ? step : (dpad & 4) ? -1 : 1;
             choice_ = (choice_ + delta + total) % total;
         }
@@ -167,24 +207,36 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
                 if (choice_ < 3)
                     SetMode(static_cast<Mode>(choice_));
                 else if (choice_ == 3 && mode_ != Mode::off) {
-                    Reset();
-                    panel_ = Panel::keyboard;
-                    choice_ = 0;
+                    OpenKeyboard();
                 } else if (choice_ == 4)
                     out.quit = true;
             }
         } else {
-            if (pressed & lb)
-                upper_ = !upper_;
-            if (pressed & controller_a)
-                out.text = Keyboard()[choice_];
-            if (pressed & controller_y)
-                out.text = ' ';
-            if (pressed & controller_x)
-                out.tap = backspace;
-            if (pressed & rb) {
-                out.tap = enter;
+            // Use key-down/up across frames so games can poll the key or require a hold.
+            if (released & (rs | rb)) {
                 Reset();
+            } else if (buttons & rs)
+                out.held = {escape};
+            else if (buttons & rb)
+                out.held = {enter};
+            else if (buttons & controller_y)
+                out.held = {space};
+            else if (buttons & controller_x)
+                out.held = {backspace};
+            else {
+                if ((pressed & lb) && !holding_a)
+                    upper_ = !upper_;
+                if (buttons & controller_a) {
+                    const auto key = KeyboardKey(choice_);
+                    if (key.text && mode_ == Mode::app) {
+                        if (pressed & controller_a)
+                            out.text = key.text;
+                    } else {
+                        if (key.shifted)
+                            out.held.push_back(shift);
+                        out.held.push_back(key.code);
+                    }
+                }
             }
         }
         return out;
@@ -244,9 +296,7 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
             hold(game.keys[16]);
     } else {
         if (pressed & controller_x) {
-            Reset();
-            panel_ = Panel::keyboard;
-            choice_ = 0;
+            OpenKeyboard();
             out.invalidate = true;
             return out;
         }

@@ -96,6 +96,8 @@ class HudWindow::Impl {
     bool Initialize(std::wstring* error) {
         if (options_.start_off || (options_.exclusive && options_.check))
             controls_.SetMode(Mode::off);
+        else if (options_.start_game)
+            controls_.SetMode(Mode::game);
         if (!options_.log_file.empty() && !OpenLog(error))
             return false;
         const HRESULT d2d_result = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &d2d_factory_);
@@ -169,7 +171,10 @@ class HudWindow::Impl {
                 *error = L"Cannot add Navshift tray icon";
                 return false;
             }
-            Log("tray_ready", "mode", controls_.mode() == Mode::off ? "off" : "app");
+            Log("tray_ready", "mode",
+                controls_.mode() == Mode::off    ? "off"
+                : controls_.mode() == Mode::game ? "game"
+                                                 : "app");
         }
         Log("hud_started", "capture_visible", options_.allow_capture ? "true" : "false");
         Log("hud_started", "renderer", "direct2d-directwrite-layered-hwnd");
@@ -668,6 +673,7 @@ class HudWindow::Impl {
         const auto old_mode = controls_.mode();
         const auto old_panel = controls_.panel();
         const auto old_choice = controls_.selection();
+        const bool was_shifted = controls_.shifted();
         const bool was_precise = controls_.precision.has_value();
         const auto actions = controls_.Tick(pad, now, cursor, MonitorPixels());
         if (actions.quit) {
@@ -684,7 +690,7 @@ class HudWindow::Impl {
             Log("mode", "index", std::to_string(static_cast<int>(controls_.mode())));
         }
         if (old_choice != controls_.selection() || was_precise != controls_.precision.has_value() ||
-            (old_panel == Panel::keyboard && pad.buttons))
+            was_shifted != controls_.shifted())
             changed = true;
         const bool clicking = controls_.mode() == Mode::app && !actions.held.empty();
         const bool clicked = dragging_ && !clicking;
@@ -898,22 +904,24 @@ class HudWindow::Impl {
 
     void DrawControls(float w, float h) {
         const bool keyboard = controls_.panel() == Panel::keyboard;
-        const float width = std::min(keyboard ? 680.F : 406.F, w - 32);
-        const float row = std::min(46.F, (h - 124.F) / 5);
-        const float height = 5 * row + 104;
+        const int rows = keyboard ? Controls::keyboard_rows : 5;
+        const float width = std::min(keyboard ? 760.F : 406.F, w - 32);
+        const float row = std::min(keyboard ? 40.F : 46.F, (h - 136.F) / rows);
+        const float height = rows * row + 104;
         const float x = (w - width) / 2, y = keyboard ? h - height - 16 : (h - height) / 2;
         PanelBox(x, y, width, height, 19, panel_brush_);
-        DrawText(keyboard ? L"Type into the active window" : L"Navshift   /   Controller mode",
+        const auto heading = controls_.mode() == Mode::game ? L"Game keyboard    /    Hold A to hold a key"
+                                                            : L"Keyboard    /    Type into the active window";
+        DrawText(keyboard ? heading : L"Navshift   /   Controller mode",
                  D2D1::RectF(x + 22, y + 8, x + width - 12, y + 49), label_format_, primary_text_brush_);
         const wchar_t* modes[]{L"App     ·     Desktop navigation", L"Game     ·     Mouse & hotkeys",
                                L"Off     ·     Standard gamepad",
                                controls_.mode() == Mode::off ? L"Keyboard   /   Enable App or Game first"
                                                              : L"Keyboard",
                                L"Quit Navshift"};
-        const int cols = keyboard ? 10 : 1;
-        const auto letters = controls_.Keyboard();
+        const int cols = keyboard ? Controls::keyboard_columns : 1;
         const float cell = (width - 32) / cols;
-        for (int i = 0; i < 5 * cols; ++i) {
+        for (int i = 0; i < rows * cols; ++i) {
             const float left = x + 16 + i % cols * cell, top = y + 50 + i / cols * row;
             const bool selected = i == controls_.selection();
             PanelBox(left + 2, top + 2, cell - 4, row - 4, 8,
@@ -921,10 +929,11 @@ class HudWindow::Impl {
             const auto rect = D2D1::RectF(left + 2, top + 2, left + cell - 2, top + row - 2);
             if (selected)
                 render_target_->DrawRoundedRectangle(D2D1::RoundedRect(rect, 8, 8), selected_stroke_brush_, 2);
-            const auto text = keyboard ? std::wstring(1, letters[i]) : std::wstring(modes[i]);
-            DrawText(text, rect, hint_format_, selected ? selected_stroke_brush_ : primary_text_brush_);
+            const auto key = keyboard ? controls_.KeyboardKey(i) : Keycap{modes[i], 0};
+            auto brush = keyboard && !key.text ? target_stroke_brush_ : primary_text_brush_;
+            DrawText(key.label, rect, hint_format_, selected ? selected_stroke_brush_ : brush);
         }
-        DrawText(keyboard ? L"A  Type    X  Delete    Y  Space    LB  Shift    RB  Enter    B  Close"
+        DrawText(keyboard ? L"A  Key    RS  Esc    RB  Enter    Y  Space    X  Bksp    LB  Shift    B  Close"
                           : L"D-pad  Move      A  Select      B  Close",
                  D2D1::RectF(x + 4, y + height - 51, x + width - 4, y + height - 3), hint_format_,
                  secondary_text_brush_);
@@ -947,13 +956,16 @@ class HudWindow::Impl {
         if (controls_.mode() == Mode::off)
             return;
         const bool game = controls_.mode() == Mode::game;
-        const float size = std::min(game ? 270.F : 460.F, width - 32);
+        const bool game_shortcuts = game && controls_.game.keys[11] == space && controls_.game.keys[12] == escape;
+        const float size = std::min(game ? (game_shortcuts ? 408.F : 270.F) : 460.F, width - 32);
         const float status_y = scene_->pointer_y < .16F && scene_->pointer_x < .55F ? height - 74 : 16;
         PanelBox(16, status_y, size, 58, 14, panel_brush_);
         std::wstring heading =
             game ? L"NAVSHIFT    /    GAME" : (options_.demo ? L"NAVSHIFT    /    DEMO" : L"NAVSHIFT    /    APP");
         if (options_.observe)
             heading += L"    /    PREVIEW";
+        else if (game_shortcuts)
+            heading += L"    RS  Esc    LS  Space";
         DrawText(heading, D2D1::RectF(32, status_y + 3, size + 8, status_y + 31), label_format_,
                  target_stroke_brush_);
         DrawText(scene_->status, D2D1::RectF(22, status_y + 29, size + 10, status_y + 53), hint_format_,

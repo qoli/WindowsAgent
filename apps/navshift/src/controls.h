@@ -18,14 +18,28 @@ enum Key : int {
     enter = 13,
     shift = 16,
     control = 17,
+    alt = 18,
     escape = 27,
     space = 32,
+    page_up = 33,
+    page_down,
+    end_key,
+    home_key,
     arrow_left = 37,
     arrow_up,
     arrow_right,
     arrow_down,
+    insert_key = 45,
+    delete_key,
     browser_back = 166,
     browser_forward = 167
+};
+
+struct Keycap {
+    std::wstring label;
+    int code;
+    bool shifted = false;
+    wchar_t text = 0;
 };
 
 struct GameProfile {
@@ -60,11 +74,14 @@ class Controls {
     Mode mode() const { return mode_; }
     Panel panel() const { return panel_; }
     int selection() const { return choice_; }
-    std::wstring Keyboard() const;
+    static constexpr int keyboard_columns = 10, keyboard_rows = 8;
+    Keycap KeyboardKey(int index) const;
+    bool shifted() const { return upper_; }
     std::optional<PixelRect> precision;
     GameProfile game;
 
   private:
+    void OpenKeyboard();
     Mode mode_ = Mode::app;
     Panel panel_ = Panel::none;
     int choice_ = 0;

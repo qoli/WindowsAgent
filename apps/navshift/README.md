@@ -11,7 +11,8 @@ Release the sticks and buttons once after launch, focus changes, reconnects or
 mode changes. Press **View + Menu** together, then release both. Select a mode
 with the D-pad and A. B cancels. The tray icon also switches modes and quits.
 Off keeps the mode chord active and emits no mouse or keyboard actions.
-Launch with `--start-off` to start in the tray with mapping disabled.
+Launch with `--start-off` to start in the tray with mapping disabled or
+`--start-game` to go straight to Game.
 By default Navshift reads controllers non-exclusively. See below for Steam
 coexistence on an 8BitDo Ultimate 2.
 
@@ -31,9 +32,16 @@ coexistence on an 8BitDo Ultimate 2.
 In App, press Y on a browser page, jump with the D-pad, fine-tune with the
 right stick and click. Press Y again after opening a context menu or changing
 the page. Click release, scrolling, focus changes and switching modes clear
-the targets. Typing requires a focused field. X opens a 50-key English and
-symbols keyboard, A types, LB changes case, X deletes, Y inserts a space,
-RB submits Enter and B closes. Text input uses Windows Unicode events.
+the targets. Typing requires a focused field. X opens the keyboard in App.
+In either mode, use View + Menu → Keyboard. Choose with the D-pad and
+press A. LB toggles case and symbols, X sends Backspace, Y sends Space,
+RS sends Esc and RB sends Enter. Releasing RS or RB closes the keyboard.
+B closes without sending a key. App uses Unicode for printable characters.
+
+Game opens the keyboard on Esc. Hold A to hold the selected key. Game uses
+scan codes with US key positions, including for letters and digits. Both
+modes include F1–F12, arrows and editing keys. With the keyboard closed,
+the default Game profile maps RS to Esc and LS to Space for skipping intros.
 
 Game reads [profiles/default.ini](profiles/default.ini), then an optional
 `profiles/<foreground executable>.ini` (e.g. `strategy.exe.ini`). Copy only the
