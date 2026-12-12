@@ -179,6 +179,13 @@ func run() (runErr error) {
 	if err != nil {
 		return fmt.Errorf("initialize Reaction Action source: %w", err)
 	}
+	// Claim the public endpoint before any recovery can mutate the journal.
+	listener, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
+	}
+	defer listener.Close()
+
 	actionManager, err := actionrun.NewManagerWithReactions(ruleStore, actionExecutor, automationExecutor, windowsexec.OSExecutor{}, eventJournal, foreground.Snapshot, logger, reactionSource)
 	if err != nil {
 		return fmt.Errorf("initialize Action invocation manager: %w", err)
@@ -199,12 +206,6 @@ func run() (runErr error) {
 	if err != nil {
 		return fmt.Errorf("initialize HTTP API: %w", err)
 	}
-
-	listener, err := net.Listen("tcp", cfg.Listen)
-	if err != nil {
-		return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
-	}
-	defer listener.Close()
 
 	server := &http.Server{
 		Handler:           api.Handler(),

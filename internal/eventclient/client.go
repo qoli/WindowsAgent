@@ -40,6 +40,14 @@ type TimeRangeResponse struct {
 	Complete     bool                `json:"complete"`
 }
 
+// JournalID identifies the local event listener independently of the capture
+// listener, token file location, and textual IP representation.
+func (c *Client) JournalID() string {
+	u, _ := url.Parse(c.baseURL)
+	port, _ := strconv.Atoi(u.Port())
+	return net.JoinHostPort(net.ParseIP(u.Hostname()).String(), strconv.Itoa(port))
+}
+
 func (c *Client) Health(ctx context.Context) error {
 	if c == nil || ctx == nil {
 		return errors.New("event client and context are required")

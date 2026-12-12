@@ -217,6 +217,10 @@ func (s *Server) handleAppend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	event, err := s.store.Append(r.Context(), request)
+	if errors.Is(err, eventstream.ErrCorrelationConflict) {
+		writeError(w, http.StatusConflict, "event_correlation_conflict", err.Error())
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "event_append_failed", err.Error())
 		return

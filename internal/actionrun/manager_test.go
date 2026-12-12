@@ -31,6 +31,8 @@ var errTerminalSeen = errors.New("terminal event seen")
 
 type storeJournal struct{ store *eventstream.Store }
 
+func (j storeJournal) JournalID() string { return j.store.Root() }
+
 func (j storeJournal) Append(ctx context.Context, request eventstream.AppendRequest) (eventstream.Event, error) {
 	return j.store.Append(ctx, request)
 }

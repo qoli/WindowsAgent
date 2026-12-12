@@ -39,6 +39,14 @@ positive revision. A host capability that does not require a foreground window
 may instead record `available: false` with no executable or revision. The
 journal assigns `schemaVersion`, `sequence`, `eventId`, and `committedAt`.
 
+An append may supply `expectedPreviousSequence` with `correlationId`.
+The journal checks the latest sequence for that stream and correlation
+under the write lock. Zero requires a new correlation. A stale writer
+receives HTTP 409 `event_correlation_conflict` without consuming a sequence.
+Startup rebuilds the index from the unchanged event format. Deploy the new
+Event Stream before or together with the Capture Agent. Older strict servers
+reject the extra request field at Action start, before execution.
+
 `GET /v1/events?after=<sequence>&limit=<count>` returns ordered events plus the
 next cursor and current last sequence. A cursor ahead of the journal is an
 explicit conflict. Journal startup rejects malformed, non-newline-terminated,

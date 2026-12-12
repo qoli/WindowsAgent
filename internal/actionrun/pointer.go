@@ -44,34 +44,11 @@ func (m *Manager) InvokeDirectPointer(ctx context.Context, request pointeraction
 	runContext, cancel := context.WithCancel(context.Background())
 	instance := &run{manager: m, action: action, identity: identity, foreground: observed, foregroundUnavailable: foregroundErr != nil,
 		ctx: runContext, cancel: cancel, state: StateRunning, directPointerRequest: &cloned}
-	m.mu.Lock()
-	if m.closed {
-		m.mu.Unlock()
-		cancel()
-		return Invocation{}, errors.New("Action invocation manager is closed")
-	}
-	m.runs[identity] = instance
-	m.mu.Unlock()
 	digest := sha256.Sum256(encoded)
-	started, err := instance.appendEvent(context.Background(), "action.started", map[string]any{
+	return m.startManagedRun(instance, map[string]any{
 		"state": StateRunning, "actionId": action.ID, "lifecycle": action.Execution.Lifecycle, "interruptible": true,
 		"operation": request.Operation, "x": request.X, "y": request.Y, "holdMs": request.HoldMS,
 		"toX": request.ToX, "toY": request.ToY, "durationMs": request.DurationMS, "notches": request.Notches,
 		"expectedForeground": request.ExpectedForeground, "requestDigest": hex.EncodeToString(digest[:]),
 	})
-	if err != nil {
-		cancel()
-		m.mu.Lock()
-		delete(m.runs, identity)
-		m.mu.Unlock()
-		return Invocation{}, fmt.Errorf("commit direct pointer start event: %w", err)
-	}
-	instance.mu.Lock()
-	instance.afterCursor = started.Sequence - 1
-	instance.mu.Unlock()
-	m.wg.Add(1)
-	go instance.execute()
-	return Invocation{InvocationID: identity, ActionID: action.ID, Runtime: action.Runtime, State: StateRunning, Execution: action.Execution,
-		Watch: &WatchTarget{URL: "/v1/action-invocations/" + identity + "/events?after=" + fmt.Sprint(started.Sequence-1), ContentType: "application/x-ndjson", AfterCursor: started.Sequence - 1},
-		Stop:  &StopTarget{Method: "POST", URL: "/v1/action-invocations/" + identity + "/stop"}}, nil
 }

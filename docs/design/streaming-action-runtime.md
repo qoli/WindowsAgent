@@ -57,6 +57,24 @@ Every streaming invocation uses one `act_<hex>` identity as its session and
 correlation ID. Events are serialized into one causation chain in the durable
 `action.runs` stream. Terminal events belong to the host, not plugin code.
 
+### Terminal agreement
+
+Status and watch use the same committed terminal record. If the append reply
+is lost, the host reads back this invocation from its last acknowledged
+sequence. Only a successful replay to the tail with no terminal permits one
+conditional retry of the journal write. No Action or input is repeated.
+If the host still cannot confirm a terminal, status, stop and new watch
+requests return HTTP 503 with `action_terminal_unconfirmed`. Query the
+same invocation again to check for a durable receipt. Never infer execution
+failure or resubmit the operation from this response.
+
+The Capture Agent binds its listener before recovery. One Action manager
+owns the local Event Stream endpoint across processes from recovery through
+shutdown, including pending start writes and terminal cleanup. A second
+manager cannot mark the current owner's work as interrupted. All writers
+use the [conditional append contract](event-stream-runtime.md), including
+restart recovery, to fence delayed writes from an earlier process.
+
 ## Streaming package
 
 `windows-streaming-action-v1` packages declare exact files, input/output/event

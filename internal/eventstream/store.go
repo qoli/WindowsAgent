@@ -30,6 +30,7 @@ const (
 	MaxReplayLimit     = 4096
 )
 
+var ErrCorrelationConflict = errors.New("event correlation has advanced")
 var ErrCursorAhead = errors.New("event cursor is ahead of the journal")
 var ErrEventTooLarge = errors.New("event exceeds maximum encoded size")
 
@@ -51,16 +52,19 @@ type Artifact struct {
 }
 
 type AppendRequest struct {
-	SessionID     string          `json:"sessionId"`
-	Stream        string          `json:"stream"`
-	Type          string          `json:"type"`
-	ObservedAt    time.Time       `json:"observedAt"`
-	Source        Source          `json:"source"`
-	Foreground    Foreground      `json:"foreground"`
-	CorrelationID string          `json:"correlationId,omitempty"`
-	CausationID   string          `json:"causationId,omitempty"`
-	Payload       json.RawMessage `json:"payload"`
-	Artifacts     []Artifact      `json:"artifacts,omitempty"`
+	// When specified, append only if this is still the latest sequence for
+	// (stream, correlationId). Zero requires a new correlation.
+	ExpectedPreviousSequence *uint64         `json:"expectedPreviousSequence,omitempty"`
+	SessionID                string          `json:"sessionId"`
+	Stream                   string          `json:"stream"`
+	Type                     string          `json:"type"`
+	ObservedAt               time.Time       `json:"observedAt"`
+	Source                   Source          `json:"source"`
+	Foreground               Foreground      `json:"foreground"`
+	CorrelationID            string          `json:"correlationId,omitempty"`
+	CausationID              string          `json:"causationId,omitempty"`
+	Payload                  json.RawMessage `json:"payload"`
+	Artifacts                []Artifact      `json:"artifacts,omitempty"`
 }
 
 type Event struct {
@@ -87,7 +91,10 @@ type TimeRangeResult struct {
 	Complete     bool
 }
 
+type correlationKey struct{ stream, id string }
+
 type Store struct {
+	latest        map[correlationKey]uint64
 	mu            sync.Mutex
 	root          string
 	path          string
@@ -127,9 +134,13 @@ func Open(root string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open event journal: %w", err)
 	}
+	latest := make(map[correlationKey]uint64)
 	var offsets []int64
 	streamOffsets := map[string][]streamOffset{}
 	last, err := scanJournal(file, func(event Event, offset int64) error {
+		if event.CorrelationID != "" {
+			latest[correlationKey{event.Stream, event.CorrelationID}] = event.Sequence
+		}
 		offsets = append(offsets, offset)
 		streamOffsets[event.Stream] = append(streamOffsets[event.Stream], streamOffset{sequence: event.Sequence, offset: offset})
 		return nil
@@ -139,6 +150,7 @@ func Open(root string) (*Store, error) {
 		return nil, fmt.Errorf("validate event journal: %w", err)
 	}
 	return &Store{
+		latest:        latest,
 		root:          canonicalRoot,
 		path:          path,
 		file:          file,
@@ -192,6 +204,10 @@ func (s *Store) Append(ctx context.Context, request AppendRequest) (Event, error
 	if err := ctx.Err(); err != nil {
 		return Event{}, err
 	}
+	key := correlationKey{request.Stream, request.CorrelationID}
+	if expected := request.ExpectedPreviousSequence; expected != nil && s.latest[key] != *expected {
+		return Event{}, fmt.Errorf("%w: expected sequence %d, got %d", ErrCorrelationConflict, *expected, s.latest[key])
+	}
 	eventID, err := newEventID(s.random)
 	if err != nil {
 		return Event{}, fmt.Errorf("create event ID: %w", err)
@@ -232,6 +248,9 @@ func (s *Store) Append(ctx context.Context, request AppendRequest) (Event, error
 	}
 	if err := s.file.Sync(); err != nil {
 		return Event{}, s.poison(fmt.Errorf("sync event record: %w", err))
+	}
+	if event.CorrelationID != "" {
+		s.latest[key] = event.Sequence
 	}
 	s.lastSequence = event.Sequence
 	s.offsets = append(s.offsets, offset)
@@ -587,6 +606,9 @@ func ValidateAppendRequest(request AppendRequest) error {
 }
 
 func validateAppendRequest(request AppendRequest) error {
+	if request.ExpectedPreviousSequence != nil && request.CorrelationID == "" {
+		return errors.New("expectedPreviousSequence requires correlationId")
+	}
 	if err := validateIdentifier("sessionId", request.SessionID, false); err != nil {
 		return err
 	}

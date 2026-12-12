@@ -345,3 +345,45 @@ func TestAppendAcceptsExplicitlyUnavailableForeground(t *testing.T) {
 		t.Fatalf("foreground = %+v", event.Foreground)
 	}
 }
+
+func TestConditionalAppendRejectsLateWriterAcrossReopen(t *testing.T) {
+	root := t.TempDir()
+	store, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := testAppendRequest()
+	seq := uint64(0)
+	req.ExpectedPreviousSequence = &seq
+	if _, err := store.Append(context.Background(), req); err == nil {
+		t.Fatal("missing correlation accepted")
+	}
+	req.CorrelationID = "run_1"
+	start, err := store.Append(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seq = start.Sequence
+	req.Type = "fixture.done"
+	if _, err := store.Append(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err = Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	req.Type = "fixture.aborted"
+	if _, err := store.Append(context.Background(), req); !errors.Is(err, ErrCorrelationConflict) {
+		t.Fatalf("stale append: %v", err)
+	}
+	seq = 0
+	req.Stream = "other"
+	ev, err := store.Append(context.Background(), req)
+	if err != nil || ev.Sequence != 3 {
+		t.Fatalf("independent stream: %+v %v", ev, err)
+	}
+}

@@ -742,6 +742,8 @@ func (s *Server) writeActionError(w http.ResponseWriter, requestID string, err e
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		writeError(w, requestID, http.StatusNotFound, "action_not_found", "Action not found")
+	case errors.Is(err, actionrun.ErrTerminalUnconfirmed):
+		writeError(w, requestID, http.StatusServiceUnavailable, "action_terminal_unconfirmed", err.Error())
 	case errors.Is(err, actionrun.ErrInvocationNotFound):
 		writeError(w, requestID, http.StatusNotFound, "action_invocation_not_found", "Action invocation not found")
 	case errors.Is(err, actionrun.ErrNotInterruptible):

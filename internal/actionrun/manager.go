@@ -52,7 +52,10 @@ const (
 	StateCancelled  = "CANCELLED"
 )
 
+var ErrJournalOwned = errors.New("another Action manager owns this event journal")
+
 type Journal interface {
+	JournalID() string
 	Append(context.Context, eventstream.AppendRequest) (eventstream.Event, error)
 	ReplayStream(context.Context, uint64, int, string) ([]eventstream.Event, uint64, uint64, error)
 	Stream(context.Context, uint64, func(eventstream.Event) error) error
@@ -115,6 +118,9 @@ type Manager struct {
 	sequenceByRule map[string]string
 	activeExternal map[string]uint32
 	closed         bool
+	releaseOwner   func() error
+	closeOnce      sync.Once
+	closeErr       error
 	wg             sync.WaitGroup
 }
 
@@ -134,6 +140,9 @@ type run struct {
 	errorText            string
 	output               json.RawMessage
 	lastEventID          string
+	lastSequence         uint64
+	commitMu             sync.Mutex
+	commitErr            error
 	afterCursor          uint64
 	sequence             *actionsequence.Request
 	automationPackage    *windowsautomation.Package
@@ -187,38 +196,12 @@ func (m *Manager) InvokeDirectKey(ctx context.Context, request inputaction.Direc
 		manager: m, action: action, identity: identity, foreground: observed, foregroundUnavailable: foregroundUnavailable,
 		ctx: runContext, cancel: cancel, state: StateRunning, directInputRequest: &cloned,
 	}
-	m.mu.Lock()
-	if m.closed {
-		m.mu.Unlock()
-		cancel()
-		return Invocation{}, errors.New("Action invocation manager is closed")
-	}
-	m.runs[identity] = instance
-	m.mu.Unlock()
 	digest := sha256.Sum256(encoded)
-	started, err := instance.appendEvent(context.Background(), "action.started", map[string]any{
+	return m.startManagedRun(instance, map[string]any{
 		"state": StateRunning, "actionId": action.ID, "lifecycle": action.Execution.Lifecycle,
 		"interruptible": true, "key": request.Key, "holdMs": request.HoldMS,
 		"expectedForeground": request.ExpectedForeground, "requestDigest": hex.EncodeToString(digest[:]),
 	})
-	if err != nil {
-		cancel()
-		m.mu.Lock()
-		delete(m.runs, identity)
-		m.mu.Unlock()
-		return Invocation{}, fmt.Errorf("commit direct key input start event: %w", err)
-	}
-	instance.mu.Lock()
-	instance.afterCursor = started.Sequence - 1
-	instance.mu.Unlock()
-	m.wg.Add(1)
-	go instance.execute()
-	return Invocation{
-		InvocationID: identity, ActionID: action.ID, Runtime: action.Runtime,
-		State: StateRunning, Execution: action.Execution,
-		Watch: &WatchTarget{URL: "/v1/action-invocations/" + identity + "/events?after=" + fmt.Sprint(started.Sequence-1), ContentType: "application/x-ndjson", AfterCursor: started.Sequence - 1},
-		Stop:  &StopTarget{Method: "POST", URL: "/v1/action-invocations/" + identity + "/stop"},
-	}, nil
 }
 
 func NewManager(ruleStore *rules.Store, executor Executor, automation AutomationExecutor, execution windowsexec.Executor, journal Journal, foregroundSnapshot func() (foreground.Info, error), logger *slog.Logger) (*Manager, error) {
@@ -229,15 +212,21 @@ func NewManagerWithReactions(ruleStore *rules.Store, executor Executor, automati
 	if ruleStore == nil || executor == nil || automation == nil || execution == nil || journal == nil || foregroundSnapshot == nil || logger == nil {
 		return nil, errors.New("Rule store, Action executor, Starlark automation executor, Windows execution executor, event journal, foreground resolver, and logger are required")
 	}
+	key := sha256.Sum256([]byte(journal.JournalID()))
+	release, err := acquireOwner(hex.EncodeToString(key[:]))
+	if err != nil {
+		return nil, fmt.Errorf("claim Action journal before recovery: %w", err)
+	}
 	manager := &Manager{
-		rules: ruleStore, executor: executor, automation: automation, execution: execution, journal: journal, foreground: foregroundSnapshot, reactions: reactions,
+		releaseOwner: release,
+		rules:        ruleStore, executor: executor, automation: automation, execution: execution, journal: journal, foreground: foregroundSnapshot, reactions: reactions,
 		now: time.Now, random: rand.Reader, logger: logger, runs: map[string]*run{},
 		sequenceByRule: map[string]string{}, activeExternal: map[string]uint32{},
 	}
 	recoveryContext, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := manager.recoverInterrupted(recoveryContext); err != nil {
-		return nil, fmt.Errorf("recover interrupted Action invocations: %w", err)
+		return nil, errors.Join(fmt.Errorf("recover interrupted Action invocations: %w", err), release())
 	}
 	return manager, nil
 }
@@ -283,7 +272,7 @@ func (m *Manager) recoverInterrupted(ctx context.Context) error {
 					ctx: context.Background(), cancel: func() {},
 					foreground:            foreground.Info{ExecutableName: event.Foreground.ExecutableName},
 					foregroundUnavailable: event.Foreground.Available != nil && !*event.Foreground.Available,
-					afterCursor:           event.Sequence - 1, lastEventID: event.EventID,
+					afterCursor:           event.Sequence - 1, lastEventID: event.EventID, lastSequence: event.Sequence,
 					expiresAt: payload.ExpiresAt,
 				}
 				pending[event.CorrelationID] = interruptedRun{instance: instance, started: event, last: event}
@@ -298,6 +287,7 @@ func (m *Manager) recoverInterrupted(ctx context.Context) error {
 					}
 					if payload.ErrorCode == "ABORTED_BY_AGENT_RESTART" {
 						if recovered, ok := pending[event.CorrelationID]; ok {
+							recovered.instance.errorCode = payload.ErrorCode
 							recovered.instance.errorText = payload.Error
 							recovered.instance.lastEventID = event.EventID
 							restartTerminated[event.CorrelationID] = recovered.instance
@@ -308,6 +298,7 @@ func (m *Manager) recoverInterrupted(ctx context.Context) error {
 			default:
 				if recovered, ok := pending[event.CorrelationID]; ok {
 					recovered.last = event
+					recovered.instance.lastSequence = event.Sequence
 					recovered.instance.lastEventID = event.EventID
 					pending[event.CorrelationID] = recovered
 				}
@@ -326,6 +317,7 @@ func (m *Manager) recoverInterrupted(ctx context.Context) error {
 	}
 	for identity, recovered := range pending {
 		errorText := "streaming Action was interrupted because the Windows Agent process exited"
+		recovered.instance.errorCode = "ABORTED_BY_AGENT_RESTART"
 		recovered.instance.errorText = errorText
 		terminal, err := recovered.instance.appendEvent(ctx, "action.failed", map[string]any{
 			"state": StateFailed, "error": errorText, "errorCode": "ABORTED_BY_AGENT_RESTART",
@@ -436,36 +428,10 @@ func (m *Manager) InvokeStarlark(ctx context.Context, pkg *windowsautomation.Pac
 		ctx: runContext, cancel: cancel, state: StateRunning,
 		automationPackage: pkg, automationInputs: clonedInputs,
 	}
-	m.mu.Lock()
-	if m.closed {
-		m.mu.Unlock()
-		cancel()
-		return Invocation{}, errors.New("Action invocation manager is closed")
-	}
-	m.runs[identity] = instance
-	m.mu.Unlock()
-	started, err := instance.appendEvent(context.Background(), "action.started", map[string]any{
+	return m.startManagedRun(instance, map[string]any{
 		"state": StateRunning, "actionId": action.ID, "lifecycle": action.Execution.Lifecycle,
 		"interruptible": true, "packageDigest": pkg.Digest, "packageVersion": pkg.Manifest.Version,
 	})
-	if err != nil {
-		cancel()
-		m.mu.Lock()
-		delete(m.runs, identity)
-		m.mu.Unlock()
-		return Invocation{}, fmt.Errorf("commit ephemeral Starlark start event: %w", err)
-	}
-	instance.mu.Lock()
-	instance.afterCursor = started.Sequence - 1
-	instance.mu.Unlock()
-	m.wg.Add(1)
-	go instance.execute()
-	return Invocation{
-		InvocationID: identity, ActionID: action.ID, Runtime: action.Runtime,
-		State: StateRunning, Execution: action.Execution,
-		Watch: &WatchTarget{URL: "/v1/action-invocations/" + identity + "/events?after=" + fmt.Sprint(started.Sequence-1), ContentType: "application/x-ndjson", AfterCursor: started.Sequence - 1},
-		Stop:  &StopTarget{Method: "POST", URL: "/v1/action-invocations/" + identity + "/stop"},
-	}, nil
 }
 
 // InvokeExecution starts one host-owned ephemeral Windows execution. It runs
@@ -507,41 +473,12 @@ func (m *Manager) InvokeExecution(ctx context.Context, request windowsexec.Reque
 		manager: m, action: action, identity: identity, foreground: observed, foregroundUnavailable: foregroundUnavailable,
 		ctx: runContext, cancel: cancel, state: StateRunning, executionRequest: &cloned,
 	}
-	m.mu.Lock()
-	if m.closed {
-		m.mu.Unlock()
-		cancel()
-		return Invocation{}, errors.New("Action invocation manager is closed")
-	}
-	m.runs[identity] = instance
-	m.mu.Unlock()
 	digest := sha256.Sum256(encoded)
-	started, err := instance.appendEvent(context.Background(), "action.started", map[string]any{
+	return m.startManagedRun(instance, map[string]any{
 		"state": StateRunning, "actionId": action.ID, "lifecycle": action.Execution.Lifecycle,
 		"interruptible": interruptible, "operation": request.Operation, "requestDigest": hex.EncodeToString(digest[:]),
 		"foregroundAvailable": !foregroundUnavailable,
 	})
-	if err != nil {
-		cancel()
-		m.mu.Lock()
-		delete(m.runs, identity)
-		m.mu.Unlock()
-		return Invocation{}, fmt.Errorf("commit ephemeral Windows execution start event: %w", err)
-	}
-	instance.mu.Lock()
-	instance.afterCursor = started.Sequence - 1
-	instance.mu.Unlock()
-	m.wg.Add(1)
-	go instance.execute()
-	response := Invocation{
-		InvocationID: identity, ActionID: action.ID, Runtime: action.Runtime,
-		State: StateRunning, Execution: action.Execution,
-		Watch: &WatchTarget{URL: "/v1/action-invocations/" + identity + "/events?after=" + fmt.Sprint(started.Sequence-1), ContentType: "application/x-ndjson", AfterCursor: started.Sequence - 1},
-	}
-	if interruptible {
-		response.Stop = &StopTarget{Method: "POST", URL: "/v1/action-invocations/" + identity + "/stop"}
-	}
-	return response, nil
 }
 
 func cloneInputs(inputs map[string]any) (map[string]any, error) {
@@ -708,36 +645,10 @@ func (m *Manager) startSequence(request actionsequence.Request, identity string)
 		manager: m, action: action, invocation: scriptlaunch.Invocation{Capability: action.ID, Inputs: map[string]any{}},
 		identity: identity, foreground: observed, ctx: runContext, cancel: cancel, state: StateRunning, sequence: &request,
 	}
-	m.mu.Lock()
-	if m.closed {
-		m.mu.Unlock()
-		cancel()
-		return Invocation{}, errors.New("Action invocation manager is closed")
-	}
-	m.runs[identity] = instance
-	m.mu.Unlock()
-	started, err := instance.appendEvent(context.Background(), "action.started", map[string]any{
+	return m.startManagedRun(instance, map[string]any{
 		"state": StateRunning, "actionId": action.ID, "lifecycle": action.Execution.Lifecycle,
 		"interruptible": true,
 	})
-	if err != nil {
-		cancel()
-		m.mu.Lock()
-		delete(m.runs, identity)
-		m.mu.Unlock()
-		return Invocation{}, fmt.Errorf("commit Action Sequence start event: %w", err)
-	}
-	instance.mu.Lock()
-	instance.afterCursor = started.Sequence - 1
-	instance.mu.Unlock()
-	m.wg.Add(1)
-	go instance.execute()
-	return Invocation{
-		InvocationID: identity, ActionID: action.ID, RuleID: action.RuleID, Runtime: action.Runtime,
-		State: StateRunning, Execution: action.Execution,
-		Watch: &WatchTarget{URL: "/v1/action-invocations/" + identity + "/events?after=" + fmt.Sprint(started.Sequence-1), ContentType: "application/x-ndjson", AfterCursor: started.Sequence - 1},
-		Stop:  &StopTarget{Method: "POST", URL: "/v1/action-invocations/" + identity + "/stop"},
-	}, nil
 }
 
 func (m *Manager) beginExternal(ruleID string) error {
@@ -796,7 +707,9 @@ func (m *Manager) startManagedRun(instance *run, startPayload map[string]any) (I
 	m.runs[instance.identity] = instance
 	m.wg.Add(1)
 	m.mu.Unlock()
-	started, err := instance.appendEvent(context.Background(), "action.started", startPayload)
+	startCtx, cancel := context.WithTimeout(context.Background(), journalTimeout)
+	defer cancel()
+	started, err := instance.appendEvent(startCtx, "action.started", startPayload)
 	if err != nil {
 		instance.cancel()
 		m.mu.Lock()
@@ -816,6 +729,11 @@ func (m *Manager) startManagedRun(instance *run, startPayload map[string]any) (I
 func (m *Manager) Stop(identity string) (Invocation, error) {
 	instance, err := m.lookup(identity)
 	if err != nil {
+		return Invocation{}, err
+	}
+	instance.commitMu.Lock()
+	defer instance.commitMu.Unlock()
+	if err := instance.checkCommit(); err != nil {
 		return Invocation{}, err
 	}
 	if !instance.action.Execution.Interruptible {
@@ -844,6 +762,11 @@ func (m *Manager) Get(identity string) (Invocation, error) {
 	if err != nil {
 		return Invocation{}, err
 	}
+	instance.commitMu.Lock()
+	defer instance.commitMu.Unlock()
+	if err := instance.checkCommit(); err != nil {
+		return Invocation{}, err
+	}
 	instance.mu.Lock()
 	defer instance.mu.Unlock()
 	return instance.snapshotLocked(), nil
@@ -868,18 +791,17 @@ func (m *Manager) Close() error {
 	if m == nil {
 		return nil
 	}
-	m.mu.Lock()
-	if m.closed {
+	m.closeOnce.Do(func() {
+		m.mu.Lock()
+		m.closed = true
+		for _, instance := range m.runs {
+			instance.cancel()
+		}
 		m.mu.Unlock()
-		return nil
-	}
-	m.closed = true
-	for _, instance := range m.runs {
-		instance.cancel()
-	}
-	m.mu.Unlock()
-	m.wg.Wait()
-	return nil
+		m.wg.Wait()
+		m.closeErr = m.releaseOwner()
+	})
+	return m.closeErr
 }
 
 func (m *Manager) lookup(identity string) (*run, error) {
@@ -954,7 +876,7 @@ func (r *run) execute() {
 	}
 	var state, eventType string
 	var payload map[string]any
-	var terminalErrorCode, terminalErrorStage string
+
 	var executionError *windowsexec.Error
 	_ = errors.As(runErr, &executionError)
 	var inputError *inputaction.Error
@@ -965,17 +887,15 @@ func (r *run) execute() {
 		payload = map[string]any{"state": state, "error": runErr.Error()}
 	case cancelled && isExecution && executionError != nil && executionError.Code == "EXEC_CANCEL_FAILED":
 		state, eventType = StateFailed, "action.failed"
-		terminalErrorCode, terminalErrorStage = executionError.Code, executionError.Stage
 		payload = map[string]any{
 			"state": state, "error": runErr.Error(),
-			"errorCode": terminalErrorCode, "errorStage": terminalErrorStage,
+			"errorCode": executionError.Code, "errorStage": executionError.Stage,
 		}
 	case cancelled && inputError != nil && inputError.Code == "INPUT_RELEASE_FAILED":
 		state, eventType = StateFailed, "action.failed"
-		terminalErrorCode, terminalErrorStage = inputError.Code, inputError.Stage
 		payload = map[string]any{
 			"state": state, "error": runErr.Error(),
-			"errorCode": terminalErrorCode, "errorStage": terminalErrorStage,
+			"errorCode": inputError.Code, "errorStage": inputError.Stage,
 		}
 	case cancelled:
 		state, eventType = StateCancelled, "action.cancelled"
@@ -987,26 +907,19 @@ func (r *run) execute() {
 		if errors.As(runErr, &automationError) {
 			payload["errorCode"] = automationError.Code
 			payload["errorStage"] = automationError.Stage
-			terminalErrorCode = automationError.Code
-			terminalErrorStage = automationError.Stage
 		}
 		if errors.As(runErr, &executionError) {
 			payload["errorCode"] = executionError.Code
 			payload["errorStage"] = executionError.Stage
-			terminalErrorCode = executionError.Code
-			terminalErrorStage = executionError.Stage
 			addExecutionFailureDetails(payload, executionError)
 		}
 		if errors.As(runErr, &inputError) {
 			payload["errorCode"] = inputError.Code
 			payload["errorStage"] = inputError.Stage
-			terminalErrorCode = inputError.Code
-			terminalErrorStage = inputError.Stage
 		}
 		var reactionErr *reactionaction.Error
 		if errors.As(runErr, &reactionErr) {
-			terminalErrorCode, terminalErrorStage = reactionErr.Code, reactionErr.Stage
-			payload["errorCode"], payload["errorStage"] = terminalErrorCode, terminalErrorStage
+			payload["errorCode"], payload["errorStage"] = reactionErr.Code, reactionErr.Stage
 		}
 	case r.action.Execution.Lifecycle == rules.LifecycleLoop:
 		state, eventType = StateFailed, "action.failed"
@@ -1020,55 +933,7 @@ func (r *run) execute() {
 		state, eventType = StateCompleted, "action.completed"
 		payload = map[string]any{"state": state, "output": json.RawMessage(result.Output)}
 	}
-	_, appendErr := r.appendEvent(context.Background(), eventType, payload)
-	if appendErr != nil && errors.Is(appendErr, eventstream.ErrEventTooLarge) {
-		terminalErrorCode = "ACTION_TERMINAL_EVENT_TOO_LARGE"
-		terminalErrorStage = "committing-terminal-event"
-		if isExecution && state == StateCompleted {
-			terminalErrorCode = "EXEC_RESULT_TOO_LARGE"
-		}
-		runErr = fmt.Errorf("%s at %s: %w", terminalErrorCode, terminalErrorStage, appendErr)
-		state = StateFailed
-		payload = map[string]any{
-			"state": StateFailed, "error": runErr.Error(),
-			"errorCode": terminalErrorCode, "errorStage": terminalErrorStage,
-		}
-		_, appendErr = r.appendEvent(context.Background(), "action.failed", payload)
-	}
-	r.mu.Lock()
-	if isSequence {
-		r.sequence = nil
-	}
-	if isAutomation {
-		r.automationPackage = nil
-		r.automationInputs = nil
-	}
-	if isExecution {
-		r.executionRequest = nil
-	}
-	if isDirectInput {
-		r.directInputRequest = nil
-	}
-	if isDirectPointer {
-		r.directPointerRequest = nil
-	}
-	if isReaction {
-		r.reaction = nil
-	}
-	r.state = state
-	if state == StateCompleted {
-		r.output = append(json.RawMessage(nil), result.Output...)
-	}
-	if runErr != nil {
-		r.errorText = runErr.Error()
-		r.errorCode = terminalErrorCode
-		r.errorStage = terminalErrorStage
-	}
-	if appendErr != nil {
-		r.state = StateFailed
-		r.errorText = "commit terminal Action event: " + appendErr.Error()
-	}
-	r.mu.Unlock()
+	r.finish(eventType, payload)
 }
 
 func addExecutionFailureDetails(payload map[string]any, failure *windowsexec.Error) {
@@ -1244,30 +1109,7 @@ func (r *run) recoverPanic() {
 		payload["errorCode"] = "INPUT_RUNTIME_PANICKED"
 		payload["errorStage"] = "executing-input"
 	}
-	_, appendErr := r.appendEvent(context.Background(), "action.failed", payload)
-	r.mu.Lock()
-	r.sequence = nil
-	r.automationPackage = nil
-	r.automationInputs = nil
-	r.executionRequest = nil
-	r.directInputRequest = nil
-	r.directPointerRequest = nil
-	r.state = StateFailed
-	r.errorText = errorText
-	if r.action.Runtime == windowsautomation.RuntimeID {
-		r.errorCode = "AUTOMATION_RUNTIME_PANICKED"
-		r.errorStage = "executing-action"
-	} else if r.action.Runtime == windowsexec.RuntimeID {
-		r.errorCode = "WINDOWS_EXECUTION_RUNTIME_PANICKED"
-		r.errorStage = "executing-execution"
-	} else if r.action.ID == DirectKeyInputActionID || r.action.ID == DirectPointerInputActionID {
-		r.errorCode = "INPUT_RUNTIME_PANICKED"
-		r.errorStage = "executing-input"
-	}
-	if appendErr != nil {
-		r.errorText += "; commit terminal Action event: " + appendErr.Error()
-	}
-	r.mu.Unlock()
+	r.finish("action.failed", payload)
 }
 
 func (r *run) Emit(ctx context.Context, eventType string, payload json.RawMessage) (eventstream.Event, error) {
@@ -1288,32 +1130,7 @@ func (r *run) Emit(ctx context.Context, eventType string, payload json.RawMessag
 func (r *run) appendEvent(ctx context.Context, eventType string, payload any) (eventstream.Event, error) {
 	r.eventMu.Lock()
 	defer r.eventMu.Unlock()
-	encoded, err := json.Marshal(payload)
-	if err != nil {
-		return eventstream.Event{}, err
-	}
-	r.mu.Lock()
-	causationID := r.lastEventID
-	r.mu.Unlock()
-	eventForeground := eventstream.Foreground{ExecutableName: r.foreground.ExecutableName, Revision: 1}
-	if r.foregroundUnavailable {
-		available := false
-		eventForeground = eventstream.Foreground{Available: &available}
-	}
-	event, err := r.manager.journal.Append(ctx, eventstream.AppendRequest{
-		SessionID: r.identity, Stream: StreamName, Type: eventType,
-		ObservedAt:    r.manager.now().UTC(),
-		Source:        eventstream.Source{ModuleID: r.action.ID, InstanceID: r.identity, Runtime: r.action.Runtime},
-		Foreground:    eventForeground,
-		CorrelationID: r.identity, CausationID: causationID, Payload: encoded,
-	})
-	if err != nil {
-		return eventstream.Event{}, err
-	}
-	r.mu.Lock()
-	r.lastEventID = event.EventID
-	r.mu.Unlock()
-	return event, nil
+	return r.appendLocked(ctx, eventType, payload)
 }
 
 func (r *run) snapshotLocked() Invocation {
