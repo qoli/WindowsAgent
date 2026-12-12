@@ -45,9 +45,11 @@ identity. Neither path requires the other to be healthy.
   catalog and Action contracts determine eligibility, side effects and
   completion. The Companion gets no desktop-control channel.
 - The Harness combines evidence for the user's selected character and Build.
-  Build preferences and ranking belong to the current task. A later shared
-  player-state component may normalize observations while retaining each
-  source's identity, coverage and timestamp.
+  Build preferences and ranking belong to the current task. The bundled
+  [player-state composition](../../.agents/skills/use-windows-pc/references/poe2-player-state.md)
+  preserves observation identity, scope and timestamps. Discovery advertises
+  it separately under `harnessCompositions`. Only the profile operations
+  execute on the paired Companion.
 
 ## Resident lifecycle
 

@@ -12,6 +12,7 @@ import subprocess
 import sys
 from pathlib import Path, PureWindowsPath
 
+import poe2_player_state as player_state
 from companion_client import Client, run
 
 
@@ -91,6 +92,8 @@ def paired(directory, origin, command, operation=None, payload=None):
     with accepted:
         client = Client(directory, accepted)
         try:
+            if command == "player-state":
+                return player_state.compose(client, payload)
             if command == "discover":
                 _, skill = client.load()
                 return {
@@ -99,6 +102,10 @@ def paired(directory, origin, command, operation=None, payload=None):
                     "version": skill["version"],
                     "description": skill["description"],
                     "operations": sorted(skill["operations"]),
+                    "harnessCompositions": [player_state.CAPABILITY]
+                    if skill["id"] == player_state.PROFILE
+                    and skill["version"] == "1.0.0"
+                    else [],
                     "guide": skill["SKILL.md"],
                 }
             return run(client, directory, command, operation, payload)
@@ -113,7 +120,15 @@ def main():
         "command",
         nargs="?",
         default="discover",
-        choices=["discover", "guide", "login", "status", "invoke", "stop"],
+        choices=[
+            "player-state",
+            "discover",
+            "guide",
+            "login",
+            "status",
+            "invoke",
+            "stop",
+        ],
     )
     parser.add_argument("operation", nargs="?")
     args = parser.parse_args()
@@ -124,6 +139,8 @@ def main():
         or Path.home() / ".config/windowsagent/pc.env"
     )
     payload = json.load(sys.stdin) if args.command == "invoke" else None
+    if args.command == "player-state":
+        payload = player_state.read_input(sys.stdin.buffer)
     result = paired(
         env.parent / "companion",
         os.environ["WINDOWS_AGENT_HTTP_ORIGIN"],
@@ -137,6 +154,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except player_state.StateError as error:
+        raise SystemExit(json.dumps({"error": error.detail})) from None
     except (
         OSError,
         ValueError,

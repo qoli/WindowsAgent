@@ -1,0 +1,305 @@
+"""Synthetic evidence only. No network, user pairing or UI input required."""
+
+import copy
+import io
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(
+    0,
+    str(Path(__file__).resolve().parents[2] / ".agents/skills/use-windows-pc/scripts"),
+)
+import poe2_player_state as player  # noqa: E402
+
+START = "2026-01-01T00:00:01.1234567Z"
+END = "2026-01-01T00:00:02Z"
+SUBJECT = {
+    "accountBinding": "binding",
+    "realm": "poe2",
+    "league": "Example",
+    "characterRef": "example",
+}
+
+
+def skill(name, *supports):
+    return {
+        "typeLine": name,
+        "sockets": [{"type": "gem"}] * 2,
+        "socketedItems": [
+            {"typeLine": s, "socket": i, "support": True}
+            for i, s in enumerate(supports)
+        ],
+    }
+
+
+class FakeClient:
+    def __init__(self):
+        self.char = {
+            "name": "Example",
+            "league": "Example",
+            "class": "Ranger",
+            "level": 8,
+            "characterRef": "example",
+        }
+        self.roster = [self.char]
+        self.skills = {
+            "coverage": "returned",
+            "items": [
+                skill("Lightning Arrow", "Innervate", "Elemental Armament I"),
+                skill("Lightning Rod", "Concentrated Area"),
+            ],
+        }
+        self.gear = {
+            "coverage": "returned",
+            "items": [
+                {"inventoryId": "Weapon", "rarity": "Magic"},
+                {"inventoryId": "Offhand", "rarity": "Rare"},
+            ],
+        }
+        self.time = "2026-01-01T00:01:00Z"
+        self.calls = []
+        self.binding = "binding"
+
+    def load(self):
+        return "/test", {"id": "poe2.profile", "version": "1.0.0"}
+
+    def invoke(self, op, payload):
+        self.calls.append(op)
+        if op == "list-characters":
+            data = {
+                "source": "ggg.characters",
+                "characters": self.roster,
+                "accountBinding": "binding",
+            }
+        elif op == "get-profile":
+            assert payload == {
+                "characterRef": "example",
+                "sections": ["equipment", "skills"],
+            }
+            data = {
+                "source": "ggg.character",
+                "fetchedAt": self.time,
+                "accountBinding": self.binding,
+                "character": self.char,
+                "sections": {"skills": self.skills, "equipment": self.gear},
+            }
+        else:
+            raise AssertionError("unexpected operation")
+        return {"requestId": op, "result": dict(data, realm="poe2")}
+
+
+def report(kind="stash", layout="GEMS_FIRST_ROW", mode="COPY"):
+    widths, n = player.LAYOUTS[kind][layout]
+    cells = [
+        {"row": i, "column": j, "state": "EMPTY"}
+        for i, width in enumerate(widths, 1)
+        for j in range(1, width + 1)
+    ]
+    cells[0]["state"] = "OCCUPIED"
+    if mode == "COPY":
+        cells[0].update(
+            copy="FRESH",
+            itemClass="未切割的技能寶石",
+            name="未切割的技能寶石（等級 1）",
+            rarity="通貨",
+        )
+    output = {
+        "source": "resident-wgc",
+        "schemaVersion": 1,
+        "processId": 7,
+        "layout": layout,
+        "result": "COMPLETE",
+        "mode": mode,
+        "cells": cells,
+        "times": [START] * n,
+        "verifiedTimes": [END] * n,
+        "occupied": 1,
+        "copied": int(mode == "COPY"),
+        "unknown": 0,
+        "empty": len(cells) - 1,
+    }
+    return {
+        "invocationId": "act_" + "a" * 32,
+        "runtime": "windows-streaming-action-v1",
+        "ruleId": "PathOfExileSteam.exe",
+        "actionId": "poe2/" + kind + "-scan",
+        "state": "COMPLETED",
+        "output": output,
+    }
+
+
+class PlayerStateTests(unittest.TestCase):
+    def setUp(self):
+        self.client = FakeClient()
+        self.scan = report()
+        self.screen = {
+            "captureId": "cap_stats",
+            "capturedAt": END,
+            "processId": 7,
+            "intelligence": 4,
+            "strengthCapacity": {"used": 1, "limit": 1},
+        }
+        identity = {
+            "name": "Example",
+            "level": 8,
+            "league": "Example",
+            "captureId": "cap_identity",
+            "processId": 7,
+            "capturedAt": START,
+        }
+        self.obs = {
+            "subject": SUBJECT.copy(),
+            "processId": 7,
+            "identity": identity,
+            "scans": [self.scan],
+            "screens": [self.screen],
+        }
+        self.request = {
+            "selector": {"class": "Ranger"},
+            "build": "ice-shot-act1",
+            "observation": self.obs,
+        }
+
+    def state(self):
+        return player.compose(self.client, self.request)
+
+    def test_link_priority_and_observed_capacity(self):
+        plan = self.state()["build"]
+        self.assertEqual(self.client.calls, ["list-characters", "get-profile"])
+        self.assertEqual(plan["next"]["skill"], "Frost Bomb")
+        self.assertEqual(plan["bossOption"]["to"], "Lightning Rod")
+        self.assertIn("strength-capacity-full", plan["candidates"][0]["checks"])
+        self.assertEqual(
+            plan["candidates"][0]["material"]["availability"], "unconfirmed"
+        )
+        self.screen["strengthCapacity"]["limit"] = 2
+        self.screen["uncut"] = {"kind": "support", "level": 1, "location": "inventory"}
+        next_step = self.state()["build"]["next"]
+        self.assertEqual(
+            (next_step["skill"], next_step["support"]),
+            ("Lightning Rod", "Elemental Armament I"),
+        )
+
+    def test_missing_evidence_is_not_empty(self):
+        del self.request["observation"]
+        state = self.state()
+        self.assertIsNone(state["inventory"])
+        self.assertEqual(state["stash"], [])
+        self.assertIsNone(state["build"]["next"])
+        self.client.skills = {"coverage": "unknown"}
+        self.assertEqual(self.state()["build"]["status"], "skills-unknown")
+
+    def test_no_swap_for_unverified_links_or_full_slots(self):
+        for children in [
+            None,
+            [{"typeLine": "Example"}],
+            skill("X", "A", "B")["socketedItems"],
+        ]:
+            self.client.skills["items"][1]["socketedItems"] = children
+            self.assertNotIn("bossOption", self.state()["build"])
+
+    def test_no_recommendation_for_wrong_stage_or_existing_skill(self):
+        self.client.skills["items"].append(skill("Frost Bomb"))
+        self.assertIsNone(self.state()["build"]["next"])
+        self.client.char["level"] = self.obs["identity"]["level"] = 14
+        self.assertEqual(self.state()["build"]["status"], "outside-stage")
+
+    def test_grid_partial_and_stale(self):
+        for kind, layouts in player.LAYOUTS.items():
+            for layout in layouts:
+                self.obs["scans"] = [report(kind, layout, "GRID")]
+                self.assertIsNone(self.state()["build"]["next"])
+        self.obs["scans"] = [self.scan]
+        out = self.scan["output"]
+        out["cells"][1]["state"] = "UNKNOWN"
+        out.update(unknown=1, empty=10, result="PARTIAL")
+        self.assertEqual(self.state()["stash"][0]["coverage"], "PARTIAL")
+        self.client.time = "2026-01-01T00:12:00Z"
+        self.assertEqual(self.state()["stash"][0]["freshness"], "stale")
+        self.assertIsNone(self.state()["build"]["next"])
+
+    def test_currency_counts_only_explicit_stacks(self):
+        r = report("stash", "CURRENCY")
+        self.obs["scans"] = [r]
+        cell = r["output"]["cells"][0]
+        cell.update(
+            itemClass="Stackable Currency",
+            name="Orb of Augmentation",
+            stackSize=3,
+            stackLimit=40,
+        )
+        gear = self.state()["build"]["equipment"]["checks"]
+        self.assertEqual(gear[0]["material"]["evidence"][0]["stackSize"], 3)
+        self.assertEqual(gear[1]["status"], "skip-basic-currency")
+        cell["stackSize"] = 41
+        with self.assertRaisesRegex(player.StateError, "INVALID_STACK"):
+            self.state()
+
+    def test_two_cells_do_not_prove_two_items(self):
+        r = report("inventory", "KEYBOARD")
+        self.obs["scans"] = [r]
+        out = r["output"]
+        out["cells"][0].update(name="Example", itemClass="Quest Item")
+        out["cells"][1] = dict(out["cells"][0], column=2)
+        out.update(occupied=2, empty=58, copied=2)
+        block = self.state()["inventory"]
+        self.assertEqual(len(block["observations"]), 2)
+        self.assertTrue(all("stackSize" not in c for c in block["observations"]))
+        self.assertNotIn("itemCount", block)
+
+    def test_fail_closed(self):
+        for key, value in (
+            ("state", "FAILED"),
+            ("ruleId", "Other.exe"),
+            ("runtime", "other"),
+            ("invocationId", "bad"),
+        ):
+            self.obs["scans"] = [dict(self.scan, **{key: value})]
+            with self.assertRaises(player.StateError):
+                self.state()
+        for key, value in (
+            ("processId", 4),
+            ("source", "cached"),
+            ("mode", "other"),
+            ("copied", 2),
+            ("verifiedTimes", [START] * 2),
+        ):
+            self.obs["scans"] = [
+                dict(self.scan, output=dict(self.scan["output"], **{key: value}))
+            ]
+            with self.assertRaises(player.StateError):
+                self.state()
+        self.obs["scans"] = [self.scan, copy.deepcopy(self.scan)]
+        with self.assertRaisesRegex(player.StateError, "DUPLICATE_SCAN_SCOPE"):
+            self.state()
+
+    def test_identity_checks(self):
+        self.client.roster.append(self.client.char.copy())
+        with self.assertRaisesRegex(player.StateError, "AMBIGUOUS_CHARACTER"):
+            self.state()
+        self.client.roster.pop()
+        self.obs["identity"]["name"] = "Different"
+        with self.assertRaisesRegex(player.StateError, "SCREEN_CHARACTER_MISMATCH"):
+            self.state()
+        self.obs["identity"]["name"] = "Example"
+        self.client.binding = "other"
+        with self.assertRaisesRegex(player.StateError, "SUBJECT_MISMATCH"):
+            self.state()
+
+    def test_stale_or_wrong_gem_and_stats(self):
+        self.screen["intelligence"] = 3
+        self.assertIsNone(self.state()["build"]["next"])
+        self.screen["intelligence"] = 5
+        self.scan["output"]["cells"][0]["name"] = "未切割的技能寶石（等級 3）"
+        self.assertIsNone(self.state()["build"]["next"])
+        self.screen["uncut"] = {"kind": "skill", "level": 1, "location": "stash"}
+        self.assertEqual(self.state()["build"]["next"]["skill"], "Frost Bomb")
+        self.screen["capturedAt"] = "2026-01-01T00:10:00Z"
+        with self.assertRaisesRegex(player.StateError, "EVIDENCE_TIME_MISMATCH"):
+            self.state()
+
+    def test_strict_input(self):
+        for data in [b'{"build":1,"build":2}', b"x" * (2**21 + 1), b"not json"]:
+            with self.assertRaises(player.StateError):
+                player.read_input(io.BytesIO(data))

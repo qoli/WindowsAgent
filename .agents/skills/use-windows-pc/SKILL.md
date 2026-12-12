@@ -42,7 +42,8 @@ Use only the capability needed for the requested outcome:
 - **Game account, equipment, skills or Build questions:** when the configured
   PC has a Companion pairing, run `scripts/companion.sh discover` first. Use
   its verified guide for matching tasks, including PoE2 profile reads. See
-  [resident Skill operations](references/companion.md). Discovery and account
+  [resident Skill operations](references/companion.md) and the
+  [PoE2 player-state workflow](references/poe2-player-state.md). Discovery and account
   reads need no foreground game, capture or input. Keep local Rule observations
   separate from account data.
 - **Current desktop and foreground:** use the bundled `scripts/capture.sh`. A

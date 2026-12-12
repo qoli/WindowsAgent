@@ -358,6 +358,12 @@ Harness invocations throughout a Windows login and refreshes authorized reads
 on demand. It has no scheduled installation, default LAN port or release
 catalog entry.
 
+The bundled Harness exposes [PoE2 player state](.agents/skills/use-windows-pc/references/poe2-player-state.md)
+when paired with the reviewed profile Skill. It can combine live equipment
+and skill links with supplied backpack and stash scan results, supervised
+screen readings and a limited Act 1 Ice Shot checklist. The report performs
+no desktop input.
+
 Install the Action OSD after Event Stream is healthy:
 
 ```powershell
