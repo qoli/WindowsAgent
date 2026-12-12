@@ -80,6 +80,13 @@ WGC initialization budget and five-second required Event Stream health check;
 early readiness avoids delaying dependents for that full duration. Existing
 operator-owned configurations remain explicit and are not silently rewritten.
 
+The first healthy observation of each target ends its bootstrap phase. The
+engine clears that target's attempt window and backoff once at this boundary.
+Both phases use the configured attempt limit. A subsequent healthy observation
+preserves the runtime window, so intermittent failures still trip the breaker.
+`restartAttempts` remains the lifetime count for this Watchdog process and
+`bootstrapAttempts` counts the subset before first readiness.
+
 There is no alternate task lookup,
 PID-only kill, direct executable launch, guessed path, port substitution, or
 provider fallback.
@@ -158,6 +165,44 @@ A typical installed graph is:
 This ordering is watchdog-owned configuration only. None of the seven target
 executables reads or references it. Evidence Recorder and Visual Log remain
 independent executables even when this graph supervises their availability.
+
+## Binary deployment
+
+The deployment coordinator validates the installed configuration with the
+candidate Watchdog before stopping any task. An unhealthy baseline blocks
+publication. The receipt names the affected targets and includes the independent
+probes in `preflight` and a matching Watchdog snapshot in `preflight_status`
+when available. Repair the affected component before retrying publication.
+
+The coordinator computes a wait allowance for
+one cold start from the longest dependency chain of startup grace periods,
+one probe pass per level, all serial task action timeouts and one extra probe
+pass. A pass includes the check interval and all HTTP probe timeouts. The
+configured deployment timeout is a lower bound. This budget does not guarantee
+time for every possible retry. A healthy cycle can finish the wait early.
+
+After starting the Watchdog, the coordinator checks its installed path,
+interactive session, new process start time and PID. Only an `IDLE` snapshot
+from that generation with the exact configured target IDs and all targets
+`HEALTHY` allows independent task, process, HTTP and hash verification.
+An observation or recovery error fails the attempt. An open circuit is
+recorded while probes continue within the deadline because a running target
+can still finish starting. The coordinator never restarts individual targets.
+
+The receipt keeps `startup` and `rollback_startup` separate. Each records the
+last status, completed cycle, observed open circuits and independent verification
+when available. `final_state` describes the verified installation after the
+transaction. Inspect `startup.last_status` first when a rollback succeeds.
+
+The explicit `--migrate-startup-grace` option proposes increases by installed
+task executable. Capture Agent requires 125 seconds. Event Stream and Evidence
+Recorder use suggested allowances of 30 and 90 seconds respectively to cover
+observed cold starts with margin. Operators can configure longer allowances.
+New Assist installations use 30 seconds for Event Stream. Existing installations
+retain longer values and all unrelated settings. Preview the proposed plan with
+`--validate-only`. Publication atomically replaces the configuration while the
+Watchdog is stopped and verifies both the backup and the replacement. Rollback
+restores the original bytes and uses the previous startup plan.
 
 ## Local evidence
 

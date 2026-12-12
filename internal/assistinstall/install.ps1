@@ -78,7 +78,7 @@ $watchdogConfig = [ordered]@{
         [ordered]@{id="event-stream"; desiredState="running"; startAfterHealthy=@(); failureThreshold=3; probes=@(
             [ordered]@{type="process"; executablePath=$eventExecutable; requireInteractiveSession=$true},
             [ordered]@{type="http-json"; url="http://127.0.0.1:8788/healthz"; timeoutMs=2000; expectedStatusCode=200; expectedJsonStatus="ok"}
-        ); recovery=[ordered]@{scheduledTaskName=$eventTask; expectedTaskDescription=$eventDescription; maxAttempts=3; attemptWindowMs=300000; backoffMs=5000; actionTimeoutMs=20000; startupGraceMs=10000}},
+        ); recovery=[ordered]@{scheduledTaskName=$eventTask; expectedTaskDescription=$eventDescription; maxAttempts=3; attemptWindowMs=300000; backoffMs=5000; actionTimeoutMs=20000; startupGraceMs=30000}},
         [ordered]@{id="capture-agent"; desiredState="running"; startAfterHealthy=@("event-stream"); failureThreshold=3; probes=@(
             [ordered]@{type="process"; executablePath=$agentExecutable; requireInteractiveSession=$true},
             [ordered]@{type="http-json"; url="http://127.0.0.1:8787/healthz"; timeoutMs=2000; expectedStatusCode=200; expectedJsonStatus="ok"}
@@ -200,10 +200,8 @@ try {
         $deploySums = Join-Path $deployPayload "SHA256SUMS"
         [IO.File]::WriteAllText($deploySums, (($sumLines -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
         $deployPayloadSHA256 = (Get-FileHash -LiteralPath $deploySums -Algorithm SHA256).Hash.ToLowerInvariant()
-        # Fresh unsigned release binaries can spend tens of seconds in first-run
-        # Windows security inspection before the dependency-ordered targets are
-        # healthy. The repository deployer already supports this bounded window.
-        $deployOutput = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "deploy-windows-binaries.ps1") -PayloadRoot $deployPayload -DeploymentId $transaction -PayloadSha256 $deployPayloadSHA256 -DataDir $dataDir -TimeoutSeconds 180 2>&1
+        # The deployer derives startup readiness from the installed graph.
+        $deployOutput = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "deploy-windows-binaries.ps1") -PayloadRoot $deployPayload -DeploymentId $transaction -PayloadSha256 $deployPayloadSHA256 -DataDir $dataDir 2>&1
         if ($LASTEXITCODE -ne 0) { throw "repository binary deployment failed: $($deployOutput -join [Environment]::NewLine)" }
         $deployReceipt = @($deployOutput)[-1] | ConvertFrom-Json -ErrorAction Stop
         if ([string]$deployReceipt.status -cne "SUCCEEDED" -or -not [bool]$deployReceipt.published -or -not [bool]$deployReceipt.task_actions_preserved) {

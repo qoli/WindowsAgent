@@ -51,6 +51,7 @@ type TargetStatus struct {
 	State                     string         `json:"state"`
 	Detail                    string         `json:"detail,omitempty"`
 	ConsecutiveFailures       uint32         `json:"consecutiveFailures"`
+	BootstrapAttempts         uint64         `json:"bootstrapAttempts"`
 	RestartAttempts           uint64         `json:"restartAttempts"`
 	LastObservedAt            *time.Time     `json:"lastObservedAt,omitempty"`
 	LastRecoveryAt            *time.Time     `json:"lastRecoveryAt,omitempty"`

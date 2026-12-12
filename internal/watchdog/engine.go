@@ -146,7 +146,12 @@ func (e *Engine) observeTarget(ctx context.Context, target Target, cycleStarted 
 		runtime.status.State = StateHealthy
 		runtime.status.Detail = observation.Detail
 		runtime.status.ConsecutiveFailures = 0
-		runtime.bootstrapped = true
+		if !runtime.bootstrapped {
+			// The first confirmed readiness ends the bounded bootstrap window.
+			// Later healthy cycles must not forgive steady-state restart loops.
+			runtime.restartAttempts = nil
+			runtime.bootstrapped = true
+		}
 		runtime.startupDeadline = time.Time{}
 		runtime.status.StartupDeadline = nil
 		runtime.circuitOpenLogged = false
@@ -213,23 +218,23 @@ func (e *Engine) observeTarget(ctx context.Context, target Target, cycleStarted 
 	}
 	recoveryStarted := e.clock.Now()
 	e.logger.Warn("watchdog_recovery_started", "target_id", target.ID,
-		"scheduled_task", target.Recovery.ScheduledTaskName, "attempt", runtime.status.RestartAttempts+1,
+		"scheduled_task", target.Recovery.ScheduledTaskName, "attempt", runtime.status.RestartAttempts+1, "bootstrap", !runtime.bootstrapped,
 		"observation", runtime.status.Observation)
 	recoveryErr := e.recoverer.RestartScheduledTask(recoveryContext, target.Recovery)
 	runtime.status.LastRecoveryDurationMS = e.clock.Now().Sub(recoveryStarted).Milliseconds()
+	runtime.restartAttempts = append(runtime.restartAttempts, now)
+	runtime.status.RestartAttempts++
+	if !runtime.bootstrapped {
+		runtime.status.BootstrapAttempts++
+	}
+	runtime.status.LastRecoveryAt = timePointer(recoveryStarted)
 	if recoveryErr != nil {
-		runtime.restartAttempts = append(runtime.restartAttempts, now)
-		runtime.status.RestartAttempts++
-		runtime.status.LastRecoveryAt = timePointer(recoveryStarted)
 		runtime.status.State = StateRecoveryFailed
 		runtime.status.Detail = recoveryErr.Error()
 		e.logger.Error("watchdog_recovery_failed", "target_id", target.ID, "error", recoveryErr,
 			"duration_ms", runtime.status.LastRecoveryDurationMS)
 		return nil
 	}
-	runtime.restartAttempts = append(runtime.restartAttempts, now)
-	runtime.status.RestartAttempts++
-	runtime.status.LastRecoveryAt = timePointer(recoveryStarted)
 	runtime.status.State = StateGrace
 	runtime.status.Detail = "scheduled task restart completed; waiting for startup grace period"
 	runtime.status.ConsecutiveFailures = 0

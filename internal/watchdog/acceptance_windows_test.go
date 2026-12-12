@@ -188,7 +188,7 @@ func TestWatchdogLiveAcceptance(t *testing.T) {
 				{Type: "process", ExecutablePath: path, RequireInteractiveSession: &interactive},
 				{Type: "http-json", URL: "http://" + address + "/healthz", TimeoutMS: 1000, ExpectedStatusCode: 200, ExpectedJSONStatus: "ok"},
 			},
-			Recovery: RecoveryConfig{ScheduledTaskName: name, ExpectedTaskDescription: description, MaxAttempts: 3, AttemptWindowMS: 60000, BackoffMS: 1, ActionTimeoutMS: 10000, StartupGraceMS: 3000},
+			Recovery: RecoveryConfig{ScheduledTaskName: name, ExpectedTaskDescription: description, MaxAttempts: 1, AttemptWindowMS: 60000, BackoffMS: 1, ActionTimeoutMS: 10000, StartupGraceMS: 3000},
 		}
 		if id == "dependent" {
 			target.StartAfterHealthy = []string{"upstream"}

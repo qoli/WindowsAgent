@@ -6,13 +6,16 @@ usage() {
   cat <<'EOF'
 Usage: deploy-windows-agent.sh [--host <ssh-host>] [--allow-dirty]
                                [--validate-only] [--timeout-seconds <5-300>]
+                               [--migrate-startup-grace]
 
 Builds every deployed WindowsAgent binary on macOS, stops the installed
 Watchdog and its current configured targets, replaces only their binaries,
 then starts the Watchdog and verifies hashes and health. --validate-only
 performs the complete local build, upload, payload check, installed mapping,
 Task-action, process/session, and HTTP-probe preflight without stopping or
-replacing the installed runtime.
+replacing the installed runtime. Timeout controls stop/copy waits and the
+minimum startup wait. --migrate-startup-grace explicitly raises short startup
+budgets in the same transaction. Combine with --validate-only for a preview.
 EOF
 }
 
@@ -20,6 +23,7 @@ ssh_host="Ronnie-PC"
 allow_dirty=0
 validate_only=0
 timeout_seconds=45
+migrate_literal='$false'
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --host)
@@ -33,6 +37,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --validate-only)
       validate_only=1
+      shift
+      ;;
+    --migrate-startup-grace)
+      migrate_literal='$true'
       shift
       ;;
     --timeout-seconds)
@@ -158,6 +166,7 @@ ssh -o BatchMode=yes "$ssh_host" \
       -DeploymentId '${deployment_id}' \
       -PayloadSha256 '${payload_sha256}' \
       -ValidateOnly:${validate_literal} \
+      -MigrateStartupGrace:${migrate_literal} \
       -TimeoutSeconds ${timeout_seconds}\"" >"$remote_output"
 remote_status=$?
 set -e

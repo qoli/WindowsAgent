@@ -478,9 +478,24 @@ stopping or replacing the runtime. Both validation and publication write a JSON
 receipt under `.build/binary-deployments/`. A dirty worktree is rejected unless
 `--allow-dirty` is explicitly supplied.
 
-The deployment script does not register Tasks, change triggers, rewrite the
-Watchdog configuration, alter model endpoints, or start an Evidence or Visual
-Log run.
+Preflight reports the installed startup budgets and suggested increases in
+`previous_plan.recommended_changes`. Run the first command to preview the
+changes. The second command publishes the binaries and applies the increases.
+
+```bash
+./scripts/deploy-windows-agent.sh --host <ssh-host> --migrate-startup-grace --validate-only
+./scripts/deploy-windows-agent.sh --host <ssh-host> --migrate-startup-grace
+```
+
+Migration backs up the original bytes and restores them if publication fails.
+Ordinary binary updates
+preserve the operator's configuration. Neither path registers Tasks, changes
+triggers or model endpoints, or starts an Evidence or Visual Log run.
+
+The deployer waits for a completed healthy cycle from the new Watchdog before
+independently verifying the runtime. The dependency graph determines the
+startup deadline. `--timeout-seconds` sets the minimum startup allowance and
+the per-operation stop and copy timeout. See [startup and rollback evidence](docs/design/windows-watchdog.md#binary-deployment).
 
 ### Deploy Rules
 

@@ -93,6 +93,10 @@ func (m *Model) Apply(event eventstream.Event) error {
 			HoldMS              uint32                          `json:"holdMs,omitempty"`
 			X                   *int                            `json:"x,omitempty"`
 			Y                   *int                            `json:"y,omitempty"`
+			ToX                 *int                            `json:"toX,omitempty"`
+			ToY                 *int                            `json:"toY,omitempty"`
+			DurationMS          uint32                          `json:"durationMs,omitempty"`
+			Notches             int                             `json:"notches,omitempty"`
 		}
 		if err := decodeStrict(event.Payload, &payload); err != nil {
 			return fmt.Errorf("decode action.started payload: %w", err)

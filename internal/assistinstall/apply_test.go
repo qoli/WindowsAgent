@@ -54,7 +54,6 @@ func TestEmbeddedInstallerWrapsRepositoryInstallersAndRollback(t *testing.T) {
 		`install-windows-watchdog.ps1`,
 		`-StartAtLogon:$watchdogStartAtLogon`,
 		`deploy-windows-binaries.ps1`,
-		`-TimeoutSeconds 180`,
 		`task_actions_preserved`,
 		`WindowsAgent installation is incomplete; use Repair`,
 		"windowsagent-release.json",

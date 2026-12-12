@@ -472,3 +472,44 @@ func TestEngineLogsCircuitOpenOnlyOnceUntilStateChanges(t *testing.T) {
 		t.Fatalf("budget-exhausted log count = %d\n%s", got, logs.String())
 	}
 }
+
+func TestFirstReadinessSeparatesBootstrapAndRuntimeBudgets(t *testing.T) {
+	config, err := ParseConfig([]byte(validConfigJSON()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.Targets[0].Recovery.MaxAttempts = 1
+	config.Targets[0].Recovery.AttemptWindowMS = 60000
+	config.Targets[0].Recovery.BackoffMS = 30000
+	config.Targets[0].FailureThreshold = 1
+	observer, recoverer := &fakeObserver{}, &fakeRecoverer{}
+	engine, err := NewEngine(config, observer, recoverer, &memoryStatusSink{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := &fakeClock{now: time.Now()}
+	engine.clock = clock
+	for _, step := range []struct {
+		healthy bool
+		delay   time.Duration
+		state   string
+		calls   int
+	}{
+		{false, 0, StateGrace, 1},
+		{false, 6 * time.Second, StateCircuitOpen, 1},
+		{true, time.Second, StateHealthy, 1},
+		{false, time.Second, StateGrace, 2},
+		{true, time.Second, StateHealthy, 2},
+		{false, time.Second, StateCircuitOpen, 2},
+	} {
+		clock.now = clock.now.Add(step.delay)
+		observer.observation.Healthy = step.healthy
+		if err := engine.Cycle(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		got := engine.targets["event-stream"].status
+		if got.State != step.state || got.BootstrapAttempts != 1 || got.RestartAttempts != uint64(step.calls) || recoverer.calls != step.calls {
+			t.Fatalf("step %+v: calls=%d status=%+v", step, recoverer.calls, got)
+		}
+	}
+}

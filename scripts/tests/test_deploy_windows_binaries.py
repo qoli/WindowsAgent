@@ -108,7 +108,13 @@ class DeployWindowsBinariesContractTests(unittest.TestCase):
         ):
             self.assertIn(field, self.powershell)
 
-    def test_executor_cannot_reconfigure_scheduled_tasks_or_watchdog_config(self):
+    def test_executor_preserves_tasks_and_requires_explicit_grace_migration(self):
+        self.assertIn("migrate_literal='$false'", self.bash)
+        self.assertIn("--migrate-startup-grace)", self.bash)
+        self.assertIn("-MigrateStartupGrace:${migrate_literal}", self.bash)
+        self.assertIn("$migrate = $MigrateStartupGrace -and $changes.Count -gt 0", self.powershell)
+        self.assertIn("[IO.File]::Replace($nextConfig, $configPath, $originalConfig)", self.powershell)
+        self.assertIn("[IO.File]::Replace($restoreConfig, $configPath,", self.powershell)
         for forbidden in (
             "Register-ScheduledTask",
             "Set-ScheduledTask",

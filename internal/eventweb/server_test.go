@@ -354,3 +354,23 @@ func actionEvent(sequence uint64, kind string, observedAt time.Time, payload str
 		Payload: json.RawMessage(payload),
 	}
 }
+
+func TestProjectionReplaysDirectPointerStart(t *testing.T) {
+	for _, fields := range []string{
+		`"operation":"click","toX":null,"toY":null,"durationMs":0,"notches":0`,
+		`"operation":"drag","toX":0,"toY":40,"durationMs":200,"notches":0`,
+		`"operation":"scroll","toX":null,"toY":null,"durationMs":0,"notches":-1`,
+	} {
+		p := &Projection{}
+		now := time.Now().UTC()
+		event := actionEvent(42, "action.started", now, `{"state":"RUNNING","actionId":"windows/direct-pointer-input","lifecycle":"linear","interruptible":true,"x":10,"y":20,`+fields+`}`)
+		event.Source.ModuleID = "windows/direct-pointer-input"
+		if err := p.Apply(event); err != nil {
+			t.Fatalf("project %s: %v", fields, err)
+		}
+		snapshot, cursor, _ := p.state(now)
+		if cursor != event.Sequence || !snapshot.Visible || snapshot.ActionID != event.Source.ModuleID {
+			t.Fatalf("cursor=%d snapshot=%+v", cursor, snapshot)
+		}
+	}
+}

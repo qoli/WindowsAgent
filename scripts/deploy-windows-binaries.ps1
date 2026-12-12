@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-f]{32}$')][string]$DeploymentId,
     [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-f]{64}$')][string]$PayloadSha256,
     [string]$DataDir = (Join-Path $env:LOCALAPPDATA "gameGuide\windows-capture-agent"),
+    [switch]$MigrateStartupGrace,
     [bool]$ValidateOnly = $false,
     [ValidateRange(5, 300)][int]$TimeoutSeconds = 45
 )
@@ -242,21 +243,149 @@ function Get-RuntimeState {
     }
 }
 
-function Wait-RuntimeHealthy {
-    param(
-        [Parameter(Mandatory = $true)][object[]]$Targets,
-        [Parameter(Mandatory = $true)][string]$WatchdogPath,
-        [Parameter(Mandatory = $true)][hashtable]$TargetTaskNames
-    )
-    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
-    $state = $null
+function Get-StartupPlan {
+    param($Config, [hashtable]$Tasks, [int]$MinimumSeconds)
+    # Allow one full cold start. Task operations are serial; independent
+    # initialization overlaps. Include a complete probe pass at each level.
+    $recommended = @{
+        "windows-capture-agent.exe" = 125000
+        "windows-event-stream.exe" = 30000
+        "windows-evidence-recorder.exe" = 90000
+    }
+    $changes = @()
+    $passMs = [long]$Config.checkIntervalMs
+    $serialMs = 0L
+    $pending = @{}
+    foreach ($target in $Config.targets) {
+        $pending[$target.id] = $target
+        $name = [IO.Path]::GetFileName($Tasks[$target.recovery.scheduledTaskName].execute)
+        $grace = [long]$target.recovery.startupGraceMs
+        if ($recommended.ContainsKey($name) -and $grace -lt $recommended[$name]) {
+            $changes += [pscustomobject]@{ id = $target.id; current_ms = $grace; recommended_ms = $recommended[$name] }
+        }
+        $serialMs += [long]$target.recovery.actionTimeoutMs
+        foreach ($probe in $target.probes) {
+            if ($probe.type -ceq "http-json") { $passMs += [long]$probe.timeoutMs }
+        }
+    }
+    $ready = @{}
+    $longestMs = 0L
+    while ($pending.Count) {
+        $before = $pending.Count
+        foreach ($id in @($pending.Keys)) {
+            $target = $pending[$id]
+            $upstreamMs = 0L
+            foreach ($dep in $target.startAfterHealthy) {
+                if (-not $ready.ContainsKey($dep)) { $upstreamMs = -1L; break }
+                $upstreamMs = [Math]::Max($upstreamMs, $ready[$dep])
+            }
+            if ($upstreamMs -lt 0) { continue }
+            $ready[$id] = $upstreamMs + [long]$target.recovery.startupGraceMs + $passMs
+            $longestMs = [Math]::Max($longestMs, $ready[$id])
+            $pending.Remove($id)
+        }
+        if ($pending.Count -eq $before) { throw "invalid Watchdog startup dependencies" }
+    }
+    return [ordered]@{
+        recommended_changes = $changes
+        critical_path_ms = $longestMs
+        serial_actions_ms = $serialMs
+        probe_pass_ms = $passMs
+        wait_seconds = [Math]::Max([double]$MinimumSeconds, [Math]::Ceiling(($longestMs + $serialMs + $passMs) / 1000))
+    }
+}
+
+function Assert-WatchdogConfig {
+    param([string]$Executable, [string]$ConfigFile)
+    $check = Start-Process -FilePath $Executable -ArgumentList @("--validate-only", "--config", ('"' + $ConfigFile + '"')) -PassThru -Wait
+    if ($check.ExitCode -ne 0) { throw "candidate Watchdog rejected configuration (exit $($check.ExitCode))" }
+}
+
+function Read-WatchdogStatus {
+    param([string]$Path)
+    # Do not prevent the watchdog from atomically replacing its status file.
+    $file = [IO.File]::Open($Path, 'Open', 'Read', [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+    try {
+        $reader = [IO.StreamReader]::new($file, [Text.Encoding]::UTF8)
+        try { return ($reader.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop) }
+        finally { $reader.Dispose() }
+    } finally { $file.Dispose() }
+}
+
+function Test-WatchdogReady {
+    param($Snapshot, [string[]]$TargetIds, [int]$ProcessId, [datetime]$StartedAfter)
+    if ($Snapshot.schemaVersion -ne 1) { throw "unsupported Watchdog status schema" }
+    $owner = $Snapshot.watchdog
+    if ($owner.pid -ne $ProcessId -or [DateTimeOffset]$owner.startedAt -lt $StartedAfter) { return $false }
+    if ($owner.state -ceq "OBSERVING") { return $false }
+    if ($owner.state -cne "IDLE" -or [DateTimeOffset]$owner.lastCycleStartedAt -lt [DateTimeOffset]$owner.startedAt -or
+        [DateTimeOffset]$owner.lastCycleCompletedAt -lt [DateTimeOffset]$owner.lastCycleStartedAt) {
+        throw "invalid Watchdog cycle"
+    }
+    if ((@($Snapshot.targets.id | Sort-Object) -join ",") -cne (@($TargetIds | Sort-Object) -join ",")) {
+        throw "Watchdog status does not match installed targets"
+    }
+    $ready = $true
+    foreach ($target in $Snapshot.targets) {
+        if ($target.state -ceq "HEALTHY") { continue }
+        if ($target.state -cnotin @("PENDING","BLOCKED","STARTUP_GRACE","BACKOFF","RECOVERING","UNHEALTHY","CIRCUIT_OPEN")) {
+            throw "Watchdog target $($target.id) entered $($target.state): $($target.detail)"
+        }
+        # An open circuit inhibits further restarts. An already running
+        # process can still finish initialization before the deadline.
+        $ready = $false
+    }
+    return $ready
+}
+
+function Start-VerifiedRuntime {
+    param($Plan, $Evidence)
+    $startedAfter = [DateTime]::UtcNow
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    Start-ScheduledTask -TaskName $watchdogTaskName -ErrorAction Stop
+    $owner = $null
     do {
-        $state = Get-RuntimeState -Targets $Targets -WatchdogPath $WatchdogPath `
-            -TargetTaskNames $TargetTaskNames
-        if ($state.healthy) { return $state }
-        Start-Sleep -Milliseconds 500
-    } while ([DateTime]::UtcNow -lt $deadline)
-    return $state
+        if ($null -eq $owner) {
+            $found = @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($watchdogPath)) -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -eq $watchdogPath })
+            if ($found.Count -gt 1) { throw "ambiguous Watchdog process identity" }
+            if ($found.Count -eq 1) {
+                $owner = $found[0]
+                if ($owner.SessionId -eq 0 -or $owner.StartTime.ToUniversalTime() -lt $startedAfter) {
+                    throw "expected a new interactive Watchdog process"
+                }
+                $Evidence.process_id = $owner.Id
+            }
+        }
+        if ($null -ne $owner) {
+            if ($owner.HasExited) { throw "Watchdog exited during startup" }
+            if (Test-Path -LiteralPath $statusPath -PathType Leaf) {
+                $snapshot = Read-WatchdogStatus $statusPath
+                $Evidence.last_status = $snapshot
+                $ready = Test-WatchdogReady $snapshot $targetTaskNames.Keys $owner.Id $startedAfter
+                if ($snapshot.watchdog.pid -eq $owner.Id -and $snapshot.watchdog.state -ceq "IDLE" -and
+                    [DateTimeOffset]$snapshot.watchdog.startedAt -ge $startedAfter) {
+                    $Evidence.completed_cycle = $snapshot
+                    foreach ($target in $snapshot.targets) {
+                        if ($target.state -ceq "CIRCUIT_OPEN") { $Evidence.circuit_open[$target.id] = $target }
+                    }
+                }
+                if ($ready) {
+                    $state = Get-RuntimeState -Targets $targets -WatchdogPath $watchdogPath -TargetTaskNames $targetTaskNames
+                    $Evidence.verification = $state
+                    if ($owner.HasExited -or $state.watchdog.process_id -ne $owner.Id) { throw "Watchdog changed during verification" }
+                    [void](Assert-TaskActionsPreserved -Before $targetTaskSnapshots -State $state)
+                    return $state
+                }
+            }
+        }
+        Start-Sleep -Milliseconds 250
+    } while ($timer.Elapsed.TotalSeconds -lt $Plan.wait_seconds)
+    throw "Watchdog readiness timed out after $($Plan.wait_seconds)s; inspect startup evidence"
+}
+
+function New-StartupEvidence {
+    return [ordered]@{process_id=$null; last_status=$null; completed_cycle=$null; circuit_open=@{}; verification=$null}
 }
 
 function Assert-TaskActionsPreserved {
@@ -317,6 +446,12 @@ $receipt = [ordered]@{
     transaction_retention = "retained"
     binaries = @()
     preflight = $null
+    startup_plan = $null
+    previous_plan = $null
+    startup = New-StartupEvidence
+    rollback_startup = New-StartupEvidence
+    config_migrated = $false
+    config_restored = $false
     final_state = $null
     error = $null
     rollback_error = $null
@@ -372,6 +507,14 @@ try {
     $watchdogPath = [IO.Path]::GetFullPath($watchdogSnapshot.execute)
     $destinations["windows-watchdog.exe"] = $watchdogPath
     $targetTaskSnapshots[$watchdogTaskName] = $watchdogSnapshot
+    $statusPath = Join-Path $root "watchdog\status.json"
+    $expectedArgs = '--config "' + $configPath + '" --status-file "' + $statusPath + '" --log-file "'
+    if ($watchdogSnapshot.arguments -notmatch ('^' + [regex]::Escape($expectedArgs) + '[^"]+"$')) {
+        throw "Watchdog task must use the installed configuration and status file"
+    }
+    $candidateWatchdog = Join-Path $payload "windows-watchdog.exe"
+    $configHash = Get-Sha256 $configPath
+    Assert-WatchdogConfig $candidateWatchdog $configPath
     $config = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
     $targets = @($config.targets)
     if ($targets.Count -eq 0) { throw "installed Watchdog config has no targets" }
@@ -393,6 +536,25 @@ try {
     }
 
     Complete-InstalledBinaryMapping -Destinations $destinations
+
+    $receipt.previous_plan = Get-StartupPlan $config $targetTaskSnapshots $TimeoutSeconds
+    $receipt.startup_plan = $receipt.previous_plan
+    $changes = $receipt.previous_plan.recommended_changes
+    $migrate = $MigrateStartupGrace -and $changes.Count -gt 0
+    if ($migrate) {
+        if (((Get-Item -LiteralPath $configPath).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw "cannot migrate a linked Watchdog configuration"
+        }
+        foreach ($change in $changes) {
+            $target = $targets | Where-Object { $_.id -ceq $change.id }
+            $target.recovery.startupGraceMs = $change.recommended_ms
+        }
+        $proposal = Join-Path $payload "proposed-watchdog-config.json"
+        [IO.File]::WriteAllText($proposal, ($config | ConvertTo-Json -Depth 30), [Text.UTF8Encoding]::new($false))
+        Assert-WatchdogConfig $candidateWatchdog $proposal
+        $proposalHash = Get-Sha256 $proposal
+        $receipt.startup_plan = Get-StartupPlan $config $targetTaskSnapshots $TimeoutSeconds
+    }
 
     $binaryReceipt = @()
     $rootPrefix = $root.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
@@ -421,7 +583,17 @@ try {
     [void](Assert-TaskActionsPreserved -Before $targetTaskSnapshots -State $preflight)
     $receipt.preflight = $preflight
     $receipt.task_actions_preserved = $true
-    if (-not $preflight.healthy) { throw "installed runtime is unhealthy before deployment; inspect receipt preflight details" }
+    if (-not $preflight.healthy) {
+        $unhealthy = @($preflight.targets | Where-Object { $_.state -cne "HEALTHY" } | ForEach-Object { $_.id })
+        if ($preflight.watchdog.state -cne "HEALTHY") { $unhealthy += "watchdog" }
+        if (Test-Path -LiteralPath $statusPath -PathType Leaf) {
+            $snapshot = Read-WatchdogStatus $statusPath
+            if ($snapshot.watchdog.pid -eq $preflight.watchdog.process_id) {
+                $receipt.preflight_status = $snapshot
+            }
+        }
+        throw "installed runtime is unhealthy before deployment: $($unhealthy -join ', '); inspect receipt preflight details"
+    }
 
     if ($ValidateOnly) {
         $receipt.status = "VALIDATED"
@@ -442,6 +614,7 @@ try {
             if ((Get-Sha256 -Path $backup) -cne $previousHashes[$name]) { throw "backup hash mismatch: $name" }
         }
 
+        if ((Get-Sha256 $configPath) -cne $configHash) { throw "Watchdog configuration changed during preflight" }
         $receipt.phase = "stop_runtime"
         Stop-ScheduledTask -TaskName $watchdogTaskName -ErrorAction SilentlyContinue
         $runtimeStopped = $true
@@ -450,6 +623,18 @@ try {
         foreach ($name in $expectedNames) { Wait-PathStopped -ExecutablePath $destinations[$name] }
         $mutationStarted = $true
 
+        if ($migrate) {
+            $receipt.phase = "migrate_startup_grace"
+            $nextConfig = Join-Path $transactionRoot "next-config.json"
+            $originalConfig = Join-Path $backupRoot "config.json"
+            Copy-VerifiedBinary $proposal $nextConfig $proposalHash "prepare Watchdog configuration"
+            if ((Get-Sha256 $configPath) -cne $configHash) { throw "Watchdog configuration changed during deployment" }
+            [IO.File]::Replace($nextConfig, $configPath, $originalConfig)
+            $receipt.config_migrated = $true
+            if ((Get-Sha256 $configPath) -cne $proposalHash -or (Get-Sha256 $originalConfig) -cne $configHash) {
+                throw "Watchdog configuration migration hash mismatch"
+            }
+        }
         $receipt.phase = "replace_binaries"
         foreach ($name in $expectedNames) {
             Copy-VerifiedBinary -Source (Join-Path $payload $name) -Destination $destinations[$name] `
@@ -468,13 +653,14 @@ try {
         }
 
         $receipt.phase = "start_and_verify"
-        Start-ScheduledTask -TaskName $watchdogTaskName -ErrorAction Stop
         $runtimeStopped = $false
-        $finalState = Wait-RuntimeHealthy -Targets $targets -WatchdogPath $watchdogPath -TargetTaskNames $targetTaskNames
-        [void](Assert-TaskActionsPreserved -Before $targetTaskSnapshots -State $finalState)
+        $finalState = Start-VerifiedRuntime $receipt.startup_plan $receipt.startup
         $receipt.final_state = $finalState
-        if (-not $finalState.healthy) { throw "Watchdog recovery timed out; inspect receipt final_state target and probe errors" }
-        foreach ($binary in $receipt.binaries) { $binary.final_sha256 = Get-Sha256 -Path $binary.path }
+        if (-not $finalState.healthy) { throw "independent runtime verification failed; inspect startup.verification" }
+        foreach ($binary in $receipt.binaries) {
+            $binary.final_sha256 = Get-Sha256 -Path $binary.path
+            if ($binary.final_sha256 -cne $binary.payload_sha256) { throw "final hash mismatch: $($binary.name)" }
+        }
         $receipt.status = "SUCCEEDED"
         $receipt.published = $true
         $receipt.phase = "complete"
@@ -510,15 +696,24 @@ try {
                 Copy-VerifiedBinary -Source (Join-Path $backupRoot $name) -Destination $destinations[$name] `
                     -ExpectedSha256 $previousHashes[$name] -Operation "rollback $name"
             }
-            Start-ScheduledTask -TaskName $watchdogTaskName -ErrorAction Stop
+            if ($receipt.config_migrated) {
+                if ((Get-Sha256 $originalConfig) -cne $configHash -or (Get-Sha256 $configPath) -cne $proposalHash) {
+                    throw "cannot restore changed Watchdog configuration"
+                }
+                $restoreConfig = Join-Path $transactionRoot "restore-config.json"
+                Copy-VerifiedBinary $originalConfig $restoreConfig $configHash "restore Watchdog configuration"
+                [IO.File]::Replace($restoreConfig, $configPath, (Join-Path $transactionRoot "failed-config.json"))
+                if ((Get-Sha256 $configPath) -cne $configHash) { throw "Watchdog configuration restore hash mismatch" }
+                $receipt.config_restored = $true
+            }
             $runtimeStopped = $false
-            $rollbackState = Wait-RuntimeHealthy -Targets $targets -WatchdogPath $watchdogPath -TargetTaskNames $targetTaskNames
-            [void](Assert-TaskActionsPreserved -Before $targetTaskSnapshots -State $rollbackState)
+            $rollbackState = Start-VerifiedRuntime $receipt.previous_plan $receipt.rollback_startup
             $receipt.final_state = $rollbackState
             if (-not $rollbackState.healthy) { throw "previous runtime did not recover before rollback deadline" }
             foreach ($binary in $receipt.binaries) {
                 $binary.final_sha256 = Get-Sha256 -Path $binary.path
                 $binary.restored = ($binary.final_sha256 -ceq $binary.previous_sha256)
+                if (-not $binary.restored) { throw "rollback hash mismatch: $($binary.name)" }
             }
             $receipt.rollback_performed = $true
             $receipt.rollback_verified = $true
@@ -532,9 +727,9 @@ try {
         }
     } elseif ($runtimeStopped -and $watchdogPath) {
         try {
-            Start-ScheduledTask -TaskName $watchdogTaskName -ErrorAction Stop
             $runtimeStopped = $false
-            $receipt.final_state = Wait-RuntimeHealthy -Targets $targets -WatchdogPath $watchdogPath -TargetTaskNames $targetTaskNames
+            $receipt.final_state = Start-VerifiedRuntime $receipt.previous_plan $receipt.rollback_startup
+            if (-not $receipt.final_state.healthy) { throw "independent runtime verification failed" }
         } catch {
             $receipt.rollback_error = "restart after pre-mutation failure: $($_.Exception.Message)"
         }
