@@ -1,4 +1,4 @@
-// Package gamepad owns one temporary, foreground-guarded XInput target.
+// Package gamepad owns one temporary, foreground-guarded gamepad.
 package gamepad
 
 import (
@@ -46,6 +46,7 @@ func Buttons(names string) (uint16, error) {
 }
 
 type Request struct {
+	Private  bool                `json:"private,omitempty"`
 	Op       string              `json:"op"`
 	Expected foreground.Identity `json:"expectedForeground"`
 	MS       int                 `json:"ms"`
@@ -55,7 +56,7 @@ type Request struct {
 func (r Request) Validate() error {
 	switch r.Op {
 	case "status", "neutral", "stop":
-		if r != (Request{Op: r.Op}) {
+		if r != (Request{Op: r.Op, Private: r.Private}) {
 			return errors.New("unexpected fields")
 		}
 	case "press":
@@ -73,6 +74,10 @@ func (r Request) Validate() error {
 }
 
 type Result struct {
+	Backend         string  `json:"backend"`
+	ReaderConnected bool    `json:"readerConnected"`
+	Published       *Report `json:"published,omitempty"`
+
 	Version  string  `json:"version"`
 	Slot     int     `json:"slot"`
 	Player   int     `json:"player"`
@@ -102,10 +107,30 @@ func matches(s snapshot, id foreground.Identity) bool {
 	return err == nil && id.Matches(f)
 }
 
-// The device owner serializes writes. Pipe readers and writers never run here.
-// A press only completes after observing both the requested and neutral states.
+// Serialize device changes and release independently of control clients.
+// A private frame is published to the pipe, never asserted to be consumed.
 func run(ctx context.Context, d device, slot int, snap snapshot, calls <-chan call) (err error) {
-	base := Result{Version: Version, Slot: slot, Player: slot + 1}
+	base := Result{Version: Version, Slot: slot, Player: slot + 1, Backend: "vigem"}
+	private, _ := d.(*privatePad)
+	var incoming <-chan accepted
+	var heartbeat <-chan time.Time
+	if private != nil {
+		base.Backend = "private"
+		incoming = private.incoming
+		beat := time.NewTicker(heartbeatPeriod)
+		defer beat.Stop()
+		heartbeat = beat.C
+	}
+	result := func(v *Report) Result {
+		r := base
+		if private != nil {
+			r.ReaderConnected = private.conn != nil
+			r.Published = v
+		} else {
+			r.Observed = v
+		}
+		return r
+	}
 	var pending chan Result
 	var held Request
 	var until time.Time
@@ -118,11 +143,15 @@ func run(ctx context.Context, d device, slot int, snap snapshot, calls <-chan ca
 			timer.Stop()
 			tick = nil
 		}
-		reply := base
-		reply.Observed = observed
+		e := sendAndObserve(d, Report{})
+		reply := result(observed)
 		reply.Code = code
 		observed = nil
-		e := sendAndObserve(d, Report{})
+		if errors.Is(e, errReaderLost) {
+			code = "READER_LOST"
+			reply.Code = code
+			e = nil // the private device has already dropped the pipe and reset
+		}
 		reply.Neutral = e == nil
 		reply.OK = e == nil && code == ""
 		if e != nil {
@@ -151,26 +180,53 @@ func run(ctx context.Context, d device, slot int, snap snapshot, calls <-chan ca
 			stop <- r
 		}
 	}()
+	endHold := func() (string, bool) {
+		if !matches(snap, held.Expected) {
+			return "FOREGROUND_LOST", true
+		}
+		return "", !time.Now().Before(until)
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-tick:
-			code := ""
-			if !matches(snap, held.Expected) {
-				code = "FOREGROUND_LOST"
-			} else if time.Now().Before(until) {
-				continue
-			}
-			if e := finish(code); e != nil {
+		case in := <-incoming:
+			if e := private.connect(in); e != nil {
 				return e
 			}
+		case <-heartbeat:
+			if pending != nil {
+				if code, end := endHold(); end {
+					if e := finish(code); e != nil {
+						return e
+					}
+					continue
+				}
+			}
+			if private.conn != nil {
+				if e := private.write(private.state); e != nil && pending != nil {
+					if e = finish("READER_LOST"); e != nil {
+						return e
+					}
+				}
+			}
+		case <-tick:
+			if code, end := endHold(); end {
+				if e := finish(code); e != nil {
+					return e
+				}
+			}
 		case c := <-calls:
-			r := base
+			r := result(nil)
 			q := c.req
 			if e := q.Validate(); e != nil {
 				r.Code = "INVALID_REQUEST"
 				r.Error = e.Error()
+				c.reply <- r
+				continue
+			}
+			if q.Private && private == nil {
+				r.Code = "BACKEND_MISMATCH"
 				c.reply <- r
 				continue
 			}
@@ -185,6 +241,7 @@ func run(ctx context.Context, d device, slot int, snap snapshot, calls <-chan ca
 					c.reply <- r
 					return e
 				}
+				r = result(nil)
 				r.OK = true
 				r.Neutral = true
 			case "status":
@@ -195,8 +252,8 @@ func run(ctx context.Context, d device, slot int, snap snapshot, calls <-chan ca
 					c.reply <- r
 					return e
 				}
+				r = result(&v)
 				r.OK = true
-				r.Observed = &v
 				r.Neutral = v == (Report{})
 			case "press":
 				if pending != nil {
@@ -207,10 +264,21 @@ func run(ctx context.Context, d device, slot int, snap snapshot, calls <-chan ca
 					r.Code = "FOREGROUND_MISMATCH"
 					break
 				}
+				if private != nil && private.conn == nil {
+					r.Code = "NO_READER"
+					r.Neutral = true
+					break
+				}
 				held = q
 				pending = c.reply
 				until = time.Now().Add(time.Duration(q.MS) * time.Millisecond)
 				if e := sendAndObserve(d, q.Report); e != nil {
+					if errors.Is(e, errReaderLost) {
+						if e = finish("READER_LOST"); e != nil {
+							return e
+						}
+						continue
+					}
 					release := finish("PRESS_FAILED")
 					return errors.Join(e, release)
 				}

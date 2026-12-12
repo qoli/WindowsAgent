@@ -354,12 +354,12 @@ The updater verifies subsystem and hashes before replacement, retains the
 previous binaries, probes the interactive listener, and restores the previous
 set if the new runtime does not become healthy.
 
-### Optional XInput acceptance tool
+### Optional gamepad acceptance tool
 
-[windows-gamepad](tools/gamepad/README.md) provides a temporary Xbox 360
-controller for interactive Windows x64 testing with an existing ViGEmBus
-installation. The local CLI checks the foreground, bounds each press and
-verifies release through XInput. Build and start it separately.
+[windows-gamepad](tools/gamepad/README.md) can publish private 12-byte
+controller reports to one local consumer or create a temporary Xbox 360
+controller with an existing ViGEmBus installation. Both modes check the
+foreground and bound each press. Build and start the Windows x64 CLI separately.
 
 ### Companion processes
 

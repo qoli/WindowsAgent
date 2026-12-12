@@ -18,28 +18,42 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func endpoint() (string, string, error) {
+func endpoint() (string, string, uint32, error) {
 	var session uint32
 	if e := windows.ProcessIdToSessionId(uint32(os.Getpid()), &session); e != nil {
-		return "", "", e
+		return "", "", 0, e
 	}
 	if session == 0 {
-		return "", "", errors.New("interactive session required")
+		return "", "", 0, errors.New("interactive session required")
 	}
 	user, e := windows.GetCurrentProcessToken().GetTokenUser()
 	if e != nil {
-		return "", "", e
+		return "", "", 0, e
 	}
 	sid := user.User.Sid.String()
-	return fmt.Sprintf(`\\.\pipe\WindowsAgent.Gamepad.v1.%s.%d`, sid, session), "D:P(A;;GA;;;" + sid + ")", nil
+	return fmt.Sprintf(`\\.\pipe\WindowsAgent.Gamepad.v1.%s.%d`, sid, session), "D:P(A;;GA;;;" + sid + ")", session, nil
 }
 
-// Serve owns one Xbox target per local user/session. No network listener.
-func Serve(parent context.Context, dll, hash string, ttl time.Duration) error {
+func listenPrivate(session uint32, acl string) (net.Listener, error) {
+	name := fmt.Sprintf(`\\.\pipe\WindowsAgent.Gamepad.Private.v1.%d`, session)
+	return winio.ListenPipe(name, privatePipeConfig(acl))
+}
+
+func privatePipeConfig(acl string) *winio.PipeConfig {
+	// Allow a reader to miss a few polls while painting. Keep the write
+	// deadline independent so a stalled reader cannot block release.
+	return &winio.PipeConfig{SecurityDescriptor: acl, InputBufferSize: 12, OutputBufferSize: 8 * 12}
+}
+
+// Serve owns one explicitly selected backend per login. No network listener.
+func Serve(parent context.Context, dll, hash string, ttl time.Duration, private bool) error {
+	if private && (dll != "" || hash != "") {
+		return errors.New("--private forbids --dll and --sha256")
+	}
 	if ttl < time.Second || ttl > 8*time.Hour {
 		return errors.New("ttl must be 1s..8h")
 	}
-	name, acl, e := endpoint()
+	name, acl, session, e := endpoint()
 	if e != nil {
 		return e
 	}
@@ -48,7 +62,13 @@ func Serve(parent context.Context, dll, hash string, ttl time.Duration) error {
 		return e
 	}
 	defer l.Close()
-	d, e := attach(dll, hash)
+	var device *target
+	var stream net.Listener
+	if private {
+		stream, e = listenPrivate(session, acl)
+	} else {
+		device, e = attach(dll, hash)
+	}
 	if e != nil {
 		return e
 	}
@@ -84,7 +104,11 @@ func Serve(parent context.Context, dll, hash string, ttl time.Duration) error {
 			}
 		}
 	}()
-	e = run(ctx, d, int(d.slot), foreground.Snapshot, calls)
+	if private {
+		e = servePrivateStream(ctx, stream, foreground.Snapshot, calls)
+	} else {
+		e = run(ctx, device, int(device.slot), foreground.Snapshot, calls)
+	}
 	close(done)
 	cancel()
 	l.Close()
@@ -130,7 +154,7 @@ func Invoke(ctx context.Context, q Request, pid uint32) (Result, error) {
 	if e := q.Validate(); e != nil {
 		return Result{}, e
 	}
-	name, _, e := endpoint()
+	name, _, _, e := endpoint()
 	if e != nil {
 		return Result{}, e
 	}

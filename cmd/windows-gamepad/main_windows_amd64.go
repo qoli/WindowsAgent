@@ -42,6 +42,7 @@ func execute(ctx context.Context, args []string) (gamepad.Result, error) {
 	var names, dll, hash string
 	var ttl time.Duration
 	var lx, ly, rx, ry, lt, rt int
+	f.BoolVar(&q.Private, "private", false, "select or require the private pipe backend")
 	switch q.Op {
 	case "serve":
 		f.StringVar(&dll, "dll", "", "absolute ViGEmClient.dll")
@@ -68,7 +69,7 @@ func execute(ctx context.Context, args []string) (gamepad.Result, error) {
 		return empty, errors.New("unexpected positional arguments")
 	}
 	if q.Op == "serve" {
-		return empty, gamepad.Serve(ctx, dll, hash, ttl)
+		return empty, gamepad.Serve(ctx, dll, hash, ttl, q.Private)
 	}
 	if q.Op == "press" {
 		if pid == 0 || pid > 0xffffffff {
