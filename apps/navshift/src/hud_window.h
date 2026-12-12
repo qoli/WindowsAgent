@@ -1,6 +1,7 @@
 #pragma once
 
 #include "hud_scene.h"
+#include "controller_input.h"
 
 #include <windows.h>
 
@@ -14,12 +15,17 @@ namespace navshift {
 struct HudOptions {
     bool allow_capture = false;
     bool demo = false;
+    bool check = false;
+    bool observe = false;
+    bool start_off = false;
+    Provider provider = Provider::automatic;
+    int xbox_slot = -1;
     std::optional<std::chrono::milliseconds> duration;
     std::wstring log_file;
 };
 
 class HudWindow final {
-public:
+  public:
     static std::unique_ptr<HudWindow> Create(HINSTANCE instance, HudOptions options, std::wstring* error);
     ~HudWindow();
 
@@ -29,11 +35,10 @@ public:
     bool SetScene(HudScene scene, std::wstring* error);
     int Run();
 
-private:
+  private:
     class Impl;
     explicit HudWindow(std::unique_ptr<Impl> implementation);
     std::unique_ptr<Impl> implementation_;
 };
 
-}  // namespace navshift
-
+} // namespace navshift

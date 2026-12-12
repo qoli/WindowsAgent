@@ -4,32 +4,18 @@
 #include <windows.h>
 #include <dinput.h>
 
-#include <cstdint>
+#include "pad.h"
 #include <memory>
 #include <string>
 
 namespace navshift {
 
-enum ControllerButton : std::uint16_t {
-    controller_dpad_up = 1U << 0U,
-    controller_dpad_down = 1U << 1U,
-    controller_dpad_left = 1U << 2U,
-    controller_dpad_right = 1U << 3U,
-    controller_a = 1U << 4U,
-    controller_b = 1U << 5U,
-    controller_y = 1U << 6U,
-};
-
-struct ControllerState {
-    bool connected = false;
-    std::uint16_t buttons = 0;
-    float right_x = 0.0F;
-    float right_y = 0.0F;
-};
+enum class Provider { automatic, xbox, ultimate, sony };
 
 class ControllerInput final {
-public:
-    static std::unique_ptr<ControllerInput> Create(HWND window, std::wstring* error);
+  public:
+    static std::unique_ptr<ControllerInput> Create(HWND window, Provider provider, int xbox_slot,
+                                                   std::wstring* error);
     ~ControllerInput();
 
     ControllerInput(const ControllerInput&) = delete;
@@ -38,13 +24,15 @@ public:
     bool Poll(ControllerState* state, std::wstring* error);
     [[nodiscard]] const std::wstring& ProductName() const;
 
-private:
+  private:
     ControllerInput(IDirectInput8W* direct_input, IDirectInputDevice8W* device, std::wstring product_name);
 
+    bool ultimate_ = false;
+    int slot_ = -1;
+    bool automatic_ = true;
     IDirectInput8W* direct_input_ = nullptr;
     IDirectInputDevice8W* device_ = nullptr;
     std::wstring product_name_;
 };
 
-}  // namespace navshift
-
+} // namespace navshift

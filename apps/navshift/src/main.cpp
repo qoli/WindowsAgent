@@ -49,6 +49,31 @@ bool ParseOptions(HudOptions* options, std::wstring* error) {
             options->allow_capture = true;
         } else if (argument == L"--demo") {
             options->demo = true;
+        } else if (argument == L"--check") {
+            options->check = options->observe = true;
+        } else if (argument == L"--observe") {
+            options->observe = true;
+        } else if (argument == L"--start-off") {
+            options->start_off = true;
+        } else if (argument == L"--controller" && index + 1 < count) {
+            std::wstring kind(arguments[++index]);
+            if (kind == L"sony")
+                options->provider = navshift::Provider::sony;
+            else if (kind == L"8bitdo")
+                options->provider = navshift::Provider::ultimate;
+            else if (kind == L"xbox")
+                options->provider = navshift::Provider::xbox;
+            else {
+                *error = L"Expected xbox, 8bitdo or sony";
+                return false;
+            }
+        } else if (argument == L"--player" && index + 1 < count) {
+            std::wstring slot(arguments[++index]);
+            if (slot.size() != 1 || slot[0] < L'1' || slot[0] > L'4') {
+                *error = L"Expected XInput player number 1 to 4";
+                return false;
+            }
+            options->xbox_slot = slot[0] - L'1';
         } else if (argument == L"--duration-ms") {
             if (++index >= count) {
                 *error = L"--duration-ms requires a value";
@@ -75,10 +100,19 @@ bool ParseOptions(HudOptions* options, std::wstring* error) {
             return false;
         }
     }
-    if (!options->demo) {
-        *error = L"this milestone requires --demo because no controller or ScreenParser scene source exists yet";
+    if (options->xbox_slot >= 0) {
+        if (options->provider == navshift::Provider::sony || options->provider == navshift::Provider::ultimate) {
+            *error = L"--player requires Xbox XInput";
+            return false;
+        }
+        options->provider = navshift::Provider::xbox;
+    }
+    if (options->check && (options->demo || options->allow_capture)) {
+        *error = L"--check requires live capture exclusion";
         return false;
     }
+    if (options->check && !options->duration)
+        options->duration = std::chrono::seconds(25);
     return true;
 }
 
@@ -86,7 +120,7 @@ void ShowFailure(const std::wstring& message) {
     MessageBoxW(nullptr, message.c_str(), L"Navshift HUD", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
 }
 
-}  // namespace
+} // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     HudOptions options;
@@ -95,12 +129,22 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         ShowFailure(error);
         return 2;
     }
-    auto window = navshift::HudWindow::Create(instance, std::move(options), &error);
-    if (!window) {
-        ShowFailure(error);
+    const std::unique_ptr<void, decltype(&CloseHandle)> guard(
+        options.observe ? nullptr : CreateMutexW(nullptr, FALSE, L"Local\\Navshift.Interaction"), &CloseHandle);
+    if (!options.observe && (!guard || GetLastError() == ERROR_ALREADY_EXISTS)) {
+        ShowFailure(L"Cannot start another instance. Check the Navshift tray icon.");
         return 1;
     }
-    if (!window->SetScene(navshift::MakeDemoScene(0, 1), &error)) {
+    auto window = navshift::HudWindow::Create(instance, options, &error);
+    if (!window) {
+        if (!options.observe)
+            ShowFailure(error);
+        return 1;
+    }
+    auto scene = options.demo
+                     ? navshift::MakeDemoScene(0, 1)
+                     : navshift::HudScene{L"NAVSHIFT", L"Waiting for controller", {}, 0, .5F, .5F, false, 1};
+    if (!window->SetScene(std::move(scene), &error)) {
         ShowFailure(error);
         return 1;
     }

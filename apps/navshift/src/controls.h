@@ -1,0 +1,71 @@
+#pragma once
+
+#include "pad.h"
+#include "cursor_geometry.h"
+
+#include <array>
+#include <istream>
+#include <optional>
+
+namespace navshift {
+enum class Mode { app, game, off };
+enum class Panel { none, modes, keyboard };
+enum Key : int {
+    mouse_left = 1,
+    mouse_right = 2,
+    backspace = 8,
+    tab = 9,
+    enter = 13,
+    shift = 16,
+    control = 17,
+    escape = 27,
+    space = 32,
+    arrow_left = 37,
+    arrow_up,
+    arrow_right,
+    arrow_down,
+    browser_back = 166,
+    browser_forward = 167
+};
+
+struct GameProfile {
+    // D-pad, face buttons, shoulders/triggers, stick clicks, left stick.
+    std::array<int, 17> keys{'1',     '2',        '3',         '4',         mouse_left, mouse_right,
+                             control, 'A',        shift,       mouse_right, mouse_left, space,
+                             escape,  arrow_left, arrow_right, arrow_up,    arrow_down};
+    int speed = 100;
+};
+bool ReadProfile(std::istream& input, GameProfile* profile, std::wstring* error);
+
+struct Actions {
+    std::vector<int> held;
+    std::optional<Direction> direction;
+    bool scan = false, quit = false, center = false, invalidate = false;
+    int wheel = 0;
+    int tap = 0;
+    wchar_t text = 0;
+    long dx = 0, dy = 0;
+};
+
+class Controls {
+  public:
+    Actions Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor, PixelRect screen);
+    void Reset();
+    void SetMode(Mode mode);
+    Mode mode() const { return mode_; }
+    Panel panel() const { return panel_; }
+    int selection() const { return choice_; }
+    std::wstring Keyboard() const;
+    std::optional<PixelRect> precision;
+    GameProfile game;
+
+  private:
+    Mode mode_ = Mode::app;
+    Panel panel_ = Panel::none;
+    int choice_ = 0;
+    bool blocked_ = true, upper_ = false;
+    std::uint32_t last_ = 0;
+    std::uint64_t last_tick_ = 0, next_move_ = 0, lb_start_ = 0, last_tap_ = 0, next_scroll_ = 0;
+    double x_ = 0, y_ = 0;
+};
+} // namespace navshift

@@ -1,0 +1,124 @@
+#include "controls.h"
+#include "screen_parser.h"
+
+#include <iostream>
+#include <sstream>
+
+#define CHECK(expr)                                                                                               \
+    do {                                                                                                          \
+        if (!(expr)) {                                                                                            \
+            std::cerr << __LINE__ << " failed: " #expr "\n";                                                      \
+            return 1;                                                                                             \
+        }                                                                                                         \
+    } while (false)
+
+int main() {
+    using namespace navshift;
+    const auto xbox = DecodeXbox(0x9008, 30, 31, 0, 32767, -32768, -32768);
+    CHECK(xbox.buttons == (controller_a | controller_y | controller_dpad_right | rt));
+    CHECK(xbox.left_y == -1 && xbox.right_y == 1 && xbox.right_x == -1);
+    const auto center = DecodeXbox(0, 0, 0, 7849, -7849, 8689, -8689);
+    CHECK(!center.left_x && !center.left_y && !center.right_x && !center.right_y);
+    unsigned char raw[24]{};
+    raw[0] = raw[2] = raw[4] = raw[10] = raw[11] = 128;
+    CHECK(DecodeHid(raw, true) == (controller_a | controller_y | view | menu));
+    CHECK(DecodeHid(raw, false) == (controller_x | controller_b | lb | ls | rs));
+
+    std::wstring error;
+    UiSnapshot snapshot;
+    CHECK(DecodeScan("OK 3 200 100 4 24 .9 0 0 200 100 18 .8 5 5 45 45 2 .7 5 6 45 45 42 .5 60 5 80 45\r\n", 3,
+                     200, 100, &snapshot, &error));
+    auto targets = BoxedElements(snapshot);
+    CHECK(targets.size() == 2 && targets[0].label == L"Button" && targets[1].bounds.right == .4F);
+    for (auto invalid : {"OK 4 200 100 0", "OK 3 201 100 0", "OK 3 200 100 0 tail", "OK 3 200 100 1",
+                         "OK 3 200 100 1 2 .5 5 5 250 45", "OK 3 200 100 1 1 nan 0 0 1 1",
+                         "OK 3 200 100 1 56 .9 1 2 3 4", "ERR invalid model"}) {
+        CHECK(!DecodeScan(invalid, 3, 200, 100, &snapshot, &error));
+        CHECK(snapshot.elements.size() == 4 && !error.empty());
+    }
+    CHECK(DecodeScan("OK 7 200 100 0", 7, 200, 100, &snapshot, &error) && snapshot.elements.empty());
+
+    auto scene = MakeDemoScene(0, 1);
+    scene.anchored = false;
+    scene.pointer_x = .49F;
+    scene.pointer_y = .44F;
+    CHECK(MoveSelection(scene, Direction::right, 16.F / 9) == 4);
+    CHECK(MoveSelection(scene, Direction::left, 16.F / 9) == 3);
+    Controls c;
+    std::uint64_t now = 100;
+    auto tick = [&](std::uint32_t buttons = 0, int delta = 16, float rx = 0, float ly = 0) {
+        return c.Tick({true, buttons, rx, 0, 0, ly}, now += delta, {1900, 24}, {0, 0, 1920, 1080});
+    };
+    CHECK(tick(controller_a).held.empty()); // Require neutral before arming.
+    tick();
+    CHECK(tick(controller_y).scan);
+    CHECK(!tick(controller_y).scan);
+    CHECK(tick(controller_dpad_right).direction == Direction::right);
+    CHECK(!tick(controller_dpad_right).direction);
+    CHECK(tick(controller_dpad_right, 360).direction == Direction::right);
+    CHECK(tick(controller_a | rt).held == std::vector<int>{mouse_left});
+    CHECK(tick(controller_b).held == std::vector<int>{mouse_right});
+    CHECK(tick(0, 20, 1, -1).wheel == 1);
+    tick(lb);
+    CHECK(tick(lb, 200, 1).dx > 0 && c.precision);
+    const auto box = *c.precision;
+    CHECK(box.left == 1280 && box.right == 1920 && box.top == 0 && box.bottom == 360);
+    CHECK(!tick(lb | controller_dpad_down).direction);
+    tick();
+    CHECK(!c.precision);
+    tick(lb);
+    tick();
+    CHECK(tick(lb).center);
+    tick();
+    tick(controller_x);
+    tick();
+    CHECK(c.panel() == Panel::keyboard && c.Keyboard().size() == 50);
+    CHECK(tick(controller_a).text == '1');
+    tick(lb);
+    CHECK(c.Keyboard().size() == 50 && tick(controller_a).text == '!');
+    CHECK(tick(controller_y).text == ' ');
+    CHECK(tick(controller_x).tap == backspace);
+    CHECK(tick(rb).tap == enter && c.panel() == Panel::none);
+    tick();
+    auto open = [&]() {
+        tick(menu | view);
+        tick();
+        return c.panel() == Panel::modes;
+    };
+    CHECK(open());
+    tick(controller_dpad_down);
+    CHECK(tick(controller_a).held.empty() && c.mode() == Mode::game);
+    CHECK(tick(controller_a).held.empty());
+    tick();
+    auto group = tick(controller_x | controller_dpad_up);
+    CHECK(group.held == (std::vector<int>{control, '1'}));
+    CHECK(tick(rt | rb, 16, .7F, -1).held == (std::vector<int>{shift, mouse_left, arrow_up}));
+    CHECK(tick(rt).held == std::vector<int>{mouse_left});
+    auto zoom = tick(view, 16, 0, 1);
+    CHECK(zoom.wheel == -1 && zoom.held.empty());
+    CHECK(c.Tick({}, now, {0, 0}, {0, 0, 1920, 1080}).held.empty());
+    CHECK(tick(rt).held.empty());
+    tick();
+    CHECK(open());
+    tick(controller_dpad_down);
+    tick(controller_a);
+    tick();
+    CHECK(c.mode() == Mode::off);
+    auto off = tick(controller_a | controller_y | lb, 50, 1, 1);
+    CHECK(!off.scan && !off.dx && !off.wheel && !off.center && off.held.empty() && !off.direction);
+    tick();
+    CHECK(open());
+    tick(controller_dpad_up);
+    tick();
+    tick(controller_dpad_up);
+    tick(controller_a);
+    CHECK(c.mode() == Mode::app);
+    std::istringstream profile("A=F2\nPanLeft=A\r\nSpeed=220\n");
+    CHECK(ReadProfile(profile, &c.game, &error) && c.game.keys[4] == 113 && c.game.keys[13] == 'A' &&
+          c.game.speed == 220);
+    for (auto invalid : {"A=LeftMouse\nA=None", "A=left", "Speed=-1", "Speed=45x", "Unknown=R"}) {
+        std::istringstream bad(invalid);
+        CHECK(!ReadProfile(bad, &c.game, &error) && c.game.keys[4] == 113);
+    }
+    std::cout << "control_tests passed\n";
+}

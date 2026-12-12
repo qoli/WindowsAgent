@@ -1,73 +1,68 @@
 cmake_minimum_required(VERSION 3.24)
+project(Navshift VERSION 0.2.0 LANGUAGES CXX)
 
-project(Navshift VERSION 0.1.0 LANGUAGES CXX RC)
+function(navshift_settings target)
+    target_compile_features(${target} PUBLIC cxx_std_20)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /WX /permissive- /utf-8)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        if(WIN32)
+            target_link_options(${target} PRIVATE -static)
+        endif()
+    endif()
+endfunction()
 
-add_executable(navshift WIN32
-    src/main.cpp
-    src/controller_input.cpp
-    src/controller_input.h
-    src/cursor_geometry.cpp
-    src/cursor_geometry.h
-    src/hud_scene.cpp
-    src/hud_scene.h
-    src/hud_window.cpp
-    src/hud_window.h
-    src/omniparser_ui_adapter.cpp
-    src/omniparser_ui_adapter.h
-    src/synthetic_ui_adapter.cpp
-    src/synthetic_ui_adapter.h
-    src/ui_snapshot.cpp
-    src/ui_snapshot.h
-    src/ui_types.h
-    resources/Navshift.rc
-    resources/app.manifest
-)
+add_library(navshift_core STATIC
+    src/controls.cpp src/pad.cpp src/cursor_geometry.cpp src/hud_scene.cpp
+    src/screen_parser.cpp src/omniparser_ui_adapter.cpp src/synthetic_ui_adapter.cpp src/ui_snapshot.cpp)
+target_include_directories(navshift_core PUBLIC src)
+navshift_settings(navshift_core)
 
-target_compile_features(navshift PRIVATE cxx_std_20)
-target_compile_definitions(navshift PRIVATE
-    UNICODE
-    _UNICODE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    _WIN32_WINNT=0x0A00
-)
-
-if(MSVC)
-    target_compile_options(navshift PRIVATE /W4 /WX /permissive- /utf-8)
-else()
-    target_compile_options(navshift PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    target_link_options(navshift PRIVATE -municode -static)
+if(WIN32)
+    enable_language(RC)
+    add_executable(navshift WIN32
+        src/main.cpp src/controller_input.cpp src/hud_window.cpp src/parser_client.cpp
+        src/windows_input.cpp resources/Navshift.rc resources/app.manifest)
+    navshift_settings(navshift)
+    target_compile_definitions(navshift PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
+    target_link_libraries(navshift PRIVATE navshift_core d2d1 dinput8 dwrite dxguid gdi32 ole32 shell32 shlwapi user32)
+    if(MSVC)
+        target_link_libraries(navshift PRIVATE Xinput)
+    else()
+        target_link_libraries(navshift PRIVATE xinput1_4)
+        target_link_options(navshift PRIVATE -municode)
+    endif()
+    install(TARGETS navshift RUNTIME DESTINATION .)
+    install(DIRECTORY profiles DESTINATION .)
 endif()
-
-target_link_libraries(navshift PRIVATE
-    d2d1
-    dinput8
-    dwrite
-    dxguid
-    gdi32
-    ole32
-    shell32
-    shlwapi
-    user32
-)
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(hud_scene_tests
-        tests/hud_scene_tests.cpp
-        src/cursor_geometry.cpp
-        src/hud_scene.cpp
-        src/omniparser_ui_adapter.cpp
-        src/synthetic_ui_adapter.cpp
-        src/ui_snapshot.cpp
-    )
-    target_compile_features(hud_scene_tests PRIVATE cxx_std_20)
-    target_include_directories(hud_scene_tests PRIVATE src)
+    foreach(test IN ITEMS hud_scene_tests control_tests)
+        add_executable(${test} tests/${test}.cpp)
+        navshift_settings(${test})
+        target_link_libraries(${test} PRIVATE navshift_core)
+        add_test(NAME ${test} COMMAND ${test})
+    endforeach()
+endif()
+
+if(WIN32 AND BUILD_TESTING)
+    add_executable(pad_check tests/pad_check.cpp src/controller_input.cpp)
+    target_compile_definitions(pad_check PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(pad_check PRIVATE navshift_core dinput8 dxguid user32)
     if(MSVC)
-        target_compile_options(hud_scene_tests PRIVATE /W4 /WX /permissive- /utf-8)
+        target_link_libraries(pad_check PRIVATE Xinput)
     else()
-        target_compile_options(hud_scene_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
-        target_link_options(hud_scene_tests PRIVATE -static)
+        target_link_libraries(pad_check PRIVATE xinput1_4)
     endif()
-    add_test(NAME hud_scene_tests COMMAND hud_scene_tests)
+    navshift_settings(pad_check)
+endif()
+
+if(WIN32 AND BUILD_TESTING)
+    add_executable(windows_input_tests tests/windows_input_tests.cpp src/windows_input.cpp src/parser_client.cpp)
+    target_compile_definitions(windows_input_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(windows_input_tests PRIVATE navshift_core user32)
+    navshift_settings(windows_input_tests)
+    add_test(NAME windows_input_tests COMMAND windows_input_tests)
 endif()

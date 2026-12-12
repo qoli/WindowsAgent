@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DebugType>embedded</DebugType>
+    <ParserSource Condition="'$(ParserSource)' == ''">../../WindowsAgent/runtimes/screenparser-directml/ScreenParser.DirectML</ParserSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(ParserSource)/Configuration.cs;$(ParserSource)/RequestContract.cs;$(ParserSource)/YoloDetector.cs" LinkBase="ScreenParser" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" />
+    <None Update="screenparser.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

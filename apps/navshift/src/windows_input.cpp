@@ -1,0 +1,137 @@
+#include "windows_input.h"
+#include "parser_client.h"
+
+#include <algorithm>
+#include <fstream>
+
+namespace navshift {
+bool WindowsInput::Send(INPUT event) {
+    return sender_(1, &event, sizeof(INPUT)) == 1;
+}
+
+bool WindowsInput::SendText(wchar_t text) {
+    INPUT event{};
+    event.type = INPUT_KEYBOARD;
+    event.ki.wScan = text;
+    event.ki.dwFlags = KEYEVENTF_UNICODE;
+    if (!Send(event))
+        return false;
+    event.ki.dwFlags |= KEYEVENTF_KEYUP;
+    return Send(event);
+}
+
+bool WindowsInput::SendKey(int key, bool down) {
+    INPUT event{};
+    if (key == mouse_left || key == mouse_right) {
+        event.type = INPUT_MOUSE;
+        event.mi.dwFlags = key == mouse_left ? (down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP)
+                                             : (down ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_RIGHTUP);
+    } else {
+        event.type = INPUT_KEYBOARD;
+        event.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+        if (key == browser_back || key == browser_forward) {
+            event.ki.wVk = static_cast<WORD>(key);
+            event.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+        } else {
+            const auto scan = MapVirtualKeyW(static_cast<UINT>(key), MAPVK_VK_TO_VSC_EX);
+            if (!scan)
+                return false;
+            event.ki.wScan = static_cast<WORD>(scan & 255U);
+            event.ki.dwFlags |= KEYEVENTF_SCANCODE;
+            // Some layouts return the keypad scan without the E0 prefix for VK_UP etc.
+            if ((scan & 0xff00U) || (key >= VK_LEFT && key <= VK_DOWN))
+                event.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+        }
+    }
+    return Send(event);
+}
+
+WindowsInput::~WindowsInput() {
+    ReleaseAll();
+}
+
+bool WindowsInput::Change(int key, bool down) {
+    if (!SendKey(key, down))
+        return false;
+    if (down)
+        held_.push_back(key);
+    else
+        std::erase(held_, key);
+    return true;
+}
+
+bool WindowsInput::ReleaseAll() {
+    const auto keys = held_;
+    for (auto i = keys.rbegin(); i != keys.rend(); ++i)
+        Change(*i, false);
+    return held_.empty();
+}
+
+bool WindowsInput::Apply(const Actions& actions, std::wstring* error) {
+    auto fail = [&]() {
+        *error = L"Windows rejected input / " + std::to_wstring(GetLastError());
+        ReleaseAll();
+        return false;
+    };
+    const auto keys = held_;
+    const auto& next = actions.held;
+    for (auto i = keys.rbegin(); i != keys.rend(); ++i) {
+        if (std::find(next.begin(), next.end(), *i) == next.end() && !Change(*i, false))
+            return fail();
+    }
+    for (int key : next) {
+        if (std::find(held_.begin(), held_.end(), key) == held_.end() && !Change(key, true))
+            return fail();
+    }
+    if (actions.tap && (!Change(actions.tap, true) || !Change(actions.tap, false)))
+        return fail();
+    if (actions.text && !SendText(actions.text))
+        return fail();
+    if (actions.wheel) {
+        INPUT event{};
+        event.type = INPUT_MOUSE;
+        event.mi.dwFlags = MOUSEEVENTF_WHEEL;
+        event.mi.mouseData = static_cast<DWORD>(actions.wheel * WHEEL_DELTA);
+        if (!Send(event))
+            return fail();
+    }
+    return true;
+}
+
+bool LoadGameProfile(HWND foreground, GameProfile* profile, std::wstring* name, std::wstring* error) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(foreground, &pid);
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    wchar_t path[32768]{};
+    DWORD length = static_cast<DWORD>(std::size(path));
+    const bool ok = process && QueryFullProcessImageNameW(process, 0, path, &length);
+    if (process)
+        CloseHandle(process);
+    if (!ok) {
+        *error = L"Cannot identify foreground game";
+        return false;
+    }
+    const std::wstring exe = std::filesystem::path(path).filename().wstring();
+    const auto root = AppDirectory() / L"profiles";
+    GameProfile next;
+    *name = L"Default";
+    for (const std::wstring& file : {std::wstring(L"default.ini"), exe + L".ini"}) {
+        std::error_code ec;
+        if (!std::filesystem::exists(root / file, ec) && !ec)
+            continue;
+        std::ifstream input(root / file);
+        if (!input) {
+            *error = L"Cannot open " + file;
+            return false;
+        }
+        if (!ReadProfile(input, &next, error)) {
+            *error = file + L" / " + *error;
+            return false;
+        }
+        if (file != L"default.ini")
+            *name = exe;
+    }
+    *profile = next;
+    return true;
+}
+} // namespace navshift

@@ -1,50 +1,112 @@
 # Navshift
 
-Navshift is a controller-first Windows interaction layer. The current milestone
-contains the native HUD foundation: a click-through, non-activating Win32
-overlay rendered with Direct2D and DirectWrite, plus DualSense-driven boxed
-navigation and mouse interaction testing.
+A Windows x64 controller layer for desktop navigation and mouse-driven games.
+Extract the complete portable archive and launch `Navshift/navshift.exe` as a
+normal user. No service, administrator account or startup task is required.
+The [繁體中文 guide](docs/QuickStart.txt) is included in the package.
 
-## Build on Windows
+## Controls
 
-Use a Visual Studio 2022 Developer PowerShell:
+Release the sticks and buttons once after launch, focus changes, reconnects or
+mode changes. Press **View + Menu** together, then release both. Select a mode
+with the D-pad and A. B cancels. The tray icon also switches modes and quits.
+Off keeps the mode chord active and emits no mouse or keyboard actions.
+Launch with `--start-off` to start in the tray with mapping disabled.
+Navshift reads controllers non-exclusively. Games that also respond to native
+gamepad input may require their own keyboard/mouse setting.
+
+| Control | App | Game (default RTS profile) |
+| --- | --- | --- |
+| Right stick | Move pointer | Move pointer |
+| LB | Hold 180 ms for 1/5 speed within a 1/3 width × 1/3 height box. Double tap within 300 ms to center | Same |
+| A / RT | Left mouse, hold to drag | Select or drag a rectangle |
+| B / LT | Right mouse | Context command |
+| Left stick | Vertical scroll, horizontal arrow keys | Arrow keys, hold View for wheel zoom |
+| D-pad | Jump the actual pointer between targets | Up/right/down/left = groups 1/2/3/4 |
+| X | Show keyboard | Hold Ctrl to assign a group |
+| Y | Scan or rescan | Keyboard A |
+| RB | Browser back | Hold Shift |
+| LS / RS click | Browser forward / left mouse | Space / Esc |
+
+In App, press Y on a browser page, jump with the D-pad, fine-tune with the
+right stick and click. Press Y again after opening a context menu or changing
+the page. Click release, scrolling, focus changes and switching modes clear
+the targets. Typing requires a focused field. X opens a 50-key English and
+symbols keyboard, A types, LB changes case, X deletes, Y inserts a space,
+RB submits Enter and B closes. Text input uses Windows Unicode events.
+
+Game reads [profiles/default.ini](profiles/default.ini), then an optional
+`profiles/<foreground executable>.ini` (e.g. `strategy.exe.ini`). Copy only the
+keys to change, see [the WASD example](profiles/wasd.example.ini). Enter Game
+again to reload. Bindings take A–Z, 0–9, F1–F12, LeftMouse, RightMouse, Shift,
+Ctrl, Esc, Space, Tab, Enter, Left, Right, Up, Down or None. Speed is 10–400
+percent. Duplicate keys, unknown names and invalid values reject the profile
+with a HUD error. Use exact case and one key=value per line.
+
+## Input and display
+
+Automatic selection prefers the first connected XInput slot, then the
+8BitDo Ultimate 2 DirectInput layout (2dc8:6012, mapping reference in
+[SDL GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB/blob/master/gamecontrollerdb.txt)).
+Use `--controller xbox --player 1` through `4` to pin an XInput player,
+`--controller 8bitdo` to pin that HID layout or `--controller sony` for the
+original DirectInput layout. A DirectInput selection requires one matching pad.
+
+The HUD and pointer are designed for the primary display in windowed or
+borderless mode. Exclusive fullscreen, protected surfaces, elevated targets
+and games that ignore standard Windows input are outside verified support.
+After focus loss or disconnect the app releases its held inputs and waits for
+neutral. Only one live mapping instance can run per session.
+
+## ScreenParser
+
+Y sends one numbered request to a local child process. It captures the primary
+screen via GDI, constructs an RGB frame in memory, and reuses a DirectML
+session on adapter 0. No screenshot, OCR or detected text is written to disk.
+The worker links the matching WindowsAgent detector sources at build time.
+The portable app needs no WindowsAgent HTTP server. It loads the pinned ONNX
+file beside Navshift.Parser.exe, or the same SHA-256 from the WindowsAgent
+model directory under LocalAppData. See [model metadata](worker/screenparser.json).
+The [older OmniParser experiment](docs/omniparser-v2-validation.md) is separate.
+
+The HWND timer drains complete replies without blocking on inference. The
+adapter validates sequence, dimensions and boxes, discards containers and
+prefers controls over overlapping images and text. A failed scan clears
+targets and displays an error. Manual pointer control remains available.
+ScreenParser is a coarse locator and can miss controls or include decoration.
+
+## Build and package
+
+Use Visual Studio 2022 x64 Developer PowerShell, CMake 3.24+, a .NET SDK
+supporting net8.0 and Python 3.10+. Keep the WindowsAgent checkout beside
+Navshift. The worker links Configuration.cs, RequestContract.cs and
+YoloDetector.cs from its ScreenParser.DirectML runtime. Supply the pinned
+FP16 model from the WindowsAgent installation.
 
 ```powershell
-cmake -S . -B .build\windows-amd64 -A x64
-cmake --build .build\windows-amd64 --config Release
-ctest --test-dir .build\windows-amd64 -C Release --output-on-failure
+cmake -S . -B .build/win -A x64
+cmake --build .build/win --config Release
+ctest --test-dir .build/win -C Release --output-on-failure
+$model = Get-Content worker/screenparser.json -Raw | ConvertFrom-Json
+$root = Join-Path $env:LOCALAPPDATA 'gameGuide\windows-capture-agent\screenparser\models'
+$onnx = Join-Path (Join-Path $root $model.model.artifactId) $model.model.filename
+python tools/package_windows.py .build/win $onnx
 ```
 
-## HUD diagnostic
+The result is `.build/Navshift-win-x64.zip`. Cross-builds can pass
+`--strip x86_64-w64-mingw32-strip`. The portable core tests also build on
+macOS with CMake and CTest. Windows input tests record events in memory.
 
-The normal HUD excludes itself from Windows screen capture:
+## Diagnostics
 
-```powershell
-.\navshift.exe --demo --log-file C:\absolute\path\navshift-hud.jsonl
-```
-
-Visual acceptance requires the explicit diagnostic flag. It never becomes a
-silent fallback if capture exclusion fails:
-
-```powershell
-.\navshift.exe --demo --allow-capture --log-file C:\absolute\path\navshift-hud.jsonl
-```
-
-With the connected Sony DualSense controller, D-pad moves the synthetic selected
-box and immediately warps the real Windows cursor to its center. The right stick
-fine-adjusts that real cursor. A injects one left click and B injects one right
-click at the current cursor position. Each injection fails explicitly if Windows
-does not accept every event.
-
-Y currently reports refresh intent only; it does not launch OmniParser yet.
-OmniParser v2 capability has been validated independently, and its parsed-content
-adapter now emits the same neutral `UiSnapshot` contract as the synthetic adapter.
-See [the validation report](docs/omniparser-v2-validation.md).
-
-`--duration-ms N` is available for finite test runs. Without it the HUD stays
-open until the process is closed. DirectInput 8 with an attached Sony controller
-is the only controller source; missing or ambiguous devices fail explicitly and
-do not switch providers.
-
-This milestone does not yet connect Y to capture/inference/snapshot replacement.
-It also does not implement App Mode switching or Game Mode.
+- `navshift.exe --check --log-file C:\Temp\navshift.jsonl` runs two live
+  scans with a hidden HUD and no injected input. Use an existing log directory.
+  Exit 0 requires a connected controller and a nonempty final target set.
+- `--observe` previews controls without moving the system cursor or injecting
+  events. If a log is requested it includes button masks. Use `--duration-ms N`
+  for a bounded run. Normal operation needs no log.
+- `--demo --observe --allow-capture` previews six synthetic targets with a
+  capture-visible HUD. Live scanning requires capture exclusion.
+- The separate `pad_check.exe` test reads the connected device for up to two
+  minutes without input injection. Exercise both sticks, D-pad, face buttons
+  and a shoulder or trigger. Exit 3 means some categories were not observed.

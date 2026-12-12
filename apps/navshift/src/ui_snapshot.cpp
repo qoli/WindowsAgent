@@ -1,5 +1,7 @@
 #include "ui_snapshot.h"
 
+#include <cmath>
+
 namespace navshift {
 
 bool IsValid(const UiSnapshot& snapshot, std::wstring* reason) {
@@ -20,7 +22,7 @@ bool IsValid(const UiSnapshot& snapshot, std::wstring* reason) {
             return fail(L"UI element id, label, and source are required");
         }
         const auto& box = element.bounds;
-        if (box.left < 0.0F || box.top < 0.0F || box.right > 1.0F || box.bottom > 1.0F ||
+        if (!std::isfinite(box.left + box.top + box.right + box.bottom) || box.left < 0.0F || box.top < 0.0F || box.right > 1.0F || box.bottom > 1.0F ||
             box.left >= box.right || box.top >= box.bottom) {
             return fail(L"UI element bounds must be a non-empty normalized rectangle");
         }

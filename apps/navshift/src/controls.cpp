@@ -1,0 +1,280 @@
+#include "controls.h"
+
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <map>
+#include <set>
+
+namespace navshift {
+namespace {
+constexpr std::uint32_t bindings[]{controller_dpad_up,
+                                   controller_dpad_right,
+                                   controller_dpad_down,
+                                   controller_dpad_left,
+                                   controller_a,
+                                   controller_b,
+                                   controller_x,
+                                   controller_y,
+                                   rb,
+                                   lt,
+                                   rt,
+                                   ls,
+                                   rs};
+
+int KeyCode(const std::string& value) {
+    if (value.size() == 1 && ((value[0] >= 'A' && value[0] <= 'Z') || (value[0] >= '0' && value[0] <= '9')))
+        return value[0];
+    static const std::map<std::string, int> names{{"LeftMouse", mouse_left},
+                                                  {"RightMouse", mouse_right},
+                                                  {"Shift", shift},
+                                                  {"Ctrl", control},
+                                                  {"Esc", escape},
+                                                  {"Space", space},
+                                                  {"Tab", tab},
+                                                  {"Enter", enter},
+                                                  {"Left", arrow_left},
+                                                  {"Right", arrow_right},
+                                                  {"Up", arrow_up},
+                                                  {"Down", arrow_down},
+                                                  {"None", 0}};
+    auto found = names.find(value);
+    if (found != names.end())
+        return found->second;
+    for (int i = 1; i <= 12; ++i)
+        if (value == "F" + std::to_string(i))
+            return 111 + i;
+    return -1;
+}
+
+PixelRect PrecisionArea(PixelPoint cursor, PixelRect screen) {
+    const long w = std::max(1L, (screen.right - screen.left) / 3);
+    const long h = std::max(1L, (screen.bottom - screen.top) / 3);
+    const long left = std::clamp(cursor.x - w / 2, screen.left, screen.right - w);
+    const long top = std::clamp(cursor.y - h / 2, screen.top, screen.bottom - h);
+    return {left, top, left + w, top + h};
+}
+} // namespace
+
+bool ReadProfile(std::istream& input, GameProfile* profile, std::wstring* error) {
+    static const std::array<std::string, 17> names{"Up", "Right",   "Down",     "Left",  "A",      "B",
+                                                   "X",  "Y",       "RB",       "LT",    "RT",     "LS",
+                                                   "RS", "PanLeft", "PanRight", "PanUp", "PanDown"};
+    GameProfile next = *profile;
+    std::set<std::string> used;
+    int number = 0;
+    for (std::string line; std::getline(input, line);) {
+        ++number;
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        if (line.empty() || line[0] == '#')
+            continue;
+        *error = L"Invalid game profile, line " + std::to_wstring(number);
+        auto pos = line.find('=');
+        if (pos == std::string::npos)
+            return false;
+        auto key = line.substr(0, pos), value = line.substr(pos + 1);
+        if (!used.insert(key).second)
+            return false;
+        if (key == "Speed") {
+            const auto end = value.data() + value.size();
+            const auto [ptr, ec] = std::from_chars(value.data(), end, next.speed);
+            if (ptr != end || ec != std::errc{} || next.speed < 10 || next.speed > 400)
+                return false;
+        } else {
+            auto it = std::find(names.begin(), names.end(), key);
+            const int code = KeyCode(value);
+            if (it == names.end() || code < 0)
+                return false;
+            next.keys[static_cast<std::size_t>(it - names.begin())] = code;
+        }
+    }
+    if (input.bad()) {
+        *error = L"Game profile read failed";
+        return false;
+    }
+    *profile = next;
+    error->clear();
+    return true;
+}
+
+void Controls::Reset() {
+    blocked_ = true;
+    panel_ = Panel::none;
+    precision.reset();
+    last_ = 0;
+    x_ = y_ = 0;
+    last_tick_ = next_move_ = lb_start_ = last_tap_ = next_scroll_ = 0;
+}
+
+void Controls::SetMode(Mode mode) {
+    Reset();
+    mode_ = mode;
+}
+
+std::wstring Controls::Keyboard() const {
+    return upper_ ? L"!@#$%^&*()QWERTYUIOPASDFGHJKL:ZXCVBNM<>?~_+{}|\"'[]"
+                  : L"1234567890qwertyuiopasdfghjkl;zxcvbnm,./`-=\\'[]@:_";
+}
+
+Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor, PixelRect screen) {
+    Actions out;
+    if (!pad.connected) {
+        Reset();
+        return out;
+    }
+    const auto buttons = pad.buttons;
+    if (blocked_) {
+        blocked_ = buttons != 0 || pad.left_x != 0 || pad.left_y != 0 || pad.right_x != 0 || pad.right_y != 0;
+        last_tick_ = now;
+        return out;
+    }
+    const auto pressed = buttons & ~last_;
+    const auto released = last_ & ~buttons;
+    last_ = buttons;
+    const double dt = static_cast<double>(std::min<std::uint64_t>(now - last_tick_, 50)) / 1000.;
+    last_tick_ = now;
+    if ((buttons & (view | menu)) == (view | menu) && (pressed & (view | menu))) {
+        bool open = panel_ == Panel::none;
+        Reset();
+        if (open) {
+            panel_ = Panel::modes;
+            choice_ = static_cast<int>(mode_);
+        }
+        out.invalidate = true;
+        return out;
+    }
+    if (mode_ == Mode::off && panel_ == Panel::none)
+        return out;
+    const auto dpad = buttons & 15U;
+    const bool move = dpad && ((pressed & 15U) || now >= next_move_);
+    if (move)
+        next_move_ = now + ((pressed & 15U) ? 350 : 115);
+    if (panel_ != Panel::none) {
+        if (pressed & controller_b) {
+            Reset();
+            return out;
+        }
+        const bool modes = panel_ == Panel::modes;
+        const int total = modes ? 5 : 50;
+        const int step = modes ? 1 : 10;
+        if (move) {
+            int delta = (dpad & 1) ? -step : (dpad & 2) ? step : (dpad & 4) ? -1 : 1;
+            choice_ = (choice_ + delta + total) % total;
+        }
+        if (modes) {
+            if (pressed & controller_a) {
+                if (choice_ < 3)
+                    SetMode(static_cast<Mode>(choice_));
+                else if (choice_ == 3 && mode_ != Mode::off) {
+                    Reset();
+                    panel_ = Panel::keyboard;
+                    choice_ = 0;
+                } else if (choice_ == 4)
+                    out.quit = true;
+            }
+        } else {
+            if (pressed & lb)
+                upper_ = !upper_;
+            if (pressed & controller_a)
+                out.text = Keyboard()[choice_];
+            if (pressed & controller_y)
+                out.text = ' ';
+            if (pressed & controller_x)
+                out.tap = backspace;
+            if (pressed & rb) {
+                out.tap = enter;
+                Reset();
+            }
+        }
+        return out;
+    }
+    if (pressed & lb) {
+        lb_start_ = now;
+        if (last_tap_ && now - last_tap_ <= 300) {
+            last_tap_ = lb_start_ = 0;
+            out.center = true;
+            x_ = y_ = 0;
+        }
+    }
+    if (released & lb) {
+        last_tap_ = lb_start_ && now - lb_start_ < 180 ? now : 0;
+        precision.reset();
+        lb_start_ = 0;
+    }
+    if (lb_start_ && now - lb_start_ >= 180 && !precision)
+        precision = PrecisionArea(cursor, screen);
+    const double speed = (mode_ == Mode::game ? game.speed / 100. : 1.) * (precision ? 0.2 : 1.) *
+                         std::max(1200., (screen.right - screen.left) * 0.72);
+    auto displacement = [&](float value, double& fraction) {
+        fraction += value * std::abs(value) * speed * dt;
+        auto pixels = static_cast<long>(fraction);
+        fraction -= pixels;
+        return pixels;
+    };
+    out.dx = displacement(pad.right_x, x_);
+    out.dy = displacement(pad.right_y, y_);
+    auto hold = [&](int key) {
+        if (key && std::find(out.held.begin(), out.held.end(), key) == out.held.end())
+            out.held.push_back(key);
+    };
+    if (mode_ == Mode::game) {
+        if (buttons & view) {
+            if (std::abs(pad.left_y) > .2F && now >= next_scroll_) {
+                out.wheel = pad.left_y < 0 ? 1 : -1;
+                next_scroll_ = now + 120;
+            }
+            return out;
+        }
+        // Modifiers precede number keys and mouse-down for group assignment and additive selection.
+        for (bool modifier : {true, false}) {
+            for (std::size_t i = 0; i < std::size(bindings); ++i) {
+                const int k = game.keys[i];
+                if ((buttons & bindings[i]) && modifier == (k == control || k == shift))
+                    hold(k);
+            }
+        }
+        if (pad.left_x < -.4F)
+            hold(game.keys[13]);
+        if (pad.left_x > .4F)
+            hold(game.keys[14]);
+        if (pad.left_y < -.4F)
+            hold(game.keys[15]);
+        if (pad.left_y > .4F)
+            hold(game.keys[16]);
+    } else {
+        if (pressed & controller_x) {
+            Reset();
+            panel_ = Panel::keyboard;
+            choice_ = 0;
+            out.invalidate = true;
+            return out;
+        }
+        if (buttons & (controller_a | rt | rs))
+            hold(mouse_left);
+        if (buttons & (controller_b | lt))
+            hold(mouse_right);
+        if (pressed & rb)
+            out.tap = browser_back;
+        if (pressed & ls)
+            out.tap = browser_forward;
+        if (std::abs(pad.left_y) > .2F) {
+            if (now >= next_scroll_) {
+                out.wheel = pad.left_y < 0 ? 1 : -1;
+                next_scroll_ = now + static_cast<unsigned>(220 - 175 * std::abs(pad.left_y));
+            }
+        } else
+            next_scroll_ = 0;
+        if (std::abs(pad.left_x) > .6F)
+            hold(pad.left_x < 0 ? arrow_left : arrow_right);
+        if (move && !precision)
+            out.direction = (dpad & 1)   ? Direction::up
+                            : (dpad & 2) ? Direction::down
+                            : (dpad & 4) ? Direction::left
+                                         : Direction::right;
+        out.scan = (pressed & controller_y) != 0;
+        out.invalidate = out.wheel || out.tap;
+    }
+    return out;
+}
+} // namespace navshift

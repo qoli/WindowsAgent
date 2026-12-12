@@ -2,9 +2,12 @@
 
 #include "controller_input.h"
 #include "cursor_geometry.h"
+#include "windows_input.h"
+#include "parser_client.h"
 
 #include <d2d1.h>
 #include <dwrite.h>
+#include <shellapi.h>
 
 #include <algorithm>
 #include <array>
@@ -24,8 +27,7 @@ constexpr UINT_PTR kDurationTimer = 2;
 constexpr UINT kControllerIntervalMs = 16;
 constexpr DWORD kExcludeFromCapture = 0x00000011;
 
-template <typename T>
-void Release(T*& value) {
+template <typename T> void Release(T*& value) {
     if (value != nullptr) {
         value->Release();
         value = nullptr;
@@ -59,13 +61,16 @@ D2D1_COLOR_F Color(float red, float green, float blue, float alpha = 1.0F) {
     return D2D1::ColorF(red, green, blue, alpha);
 }
 
-}  // namespace
+} // namespace
 
 class HudWindow::Impl {
-public:
+  public:
     Impl(HINSTANCE instance, HudOptions options) : instance_(instance), options_(std::move(options)) {}
 
     ~Impl() {
+        if (tray_.hWnd)
+            Shell_NotifyIconW(NIM_DELETE, &tray_);
+        input_.ReleaseAll();
         if (hwnd_ != nullptr) {
             KillTimer(hwnd_, kControllerTimer);
             KillTimer(hwnd_, kDurationTimer);
@@ -86,37 +91,17 @@ public:
     }
 
     bool Initialize(std::wstring* error) {
-        if (options_.log_file.empty()) {
-            *error = L"--log-file is required for HUD acceptance evidence";
+        if (options_.start_off)
+            controls_.SetMode(Mode::off);
+        if (!options_.log_file.empty() && !OpenLog(error))
             return false;
-        }
-        const std::size_t separator = options_.log_file.find_last_of(L"\\/");
-        if (separator == std::wstring::npos || separator == 0) {
-            *error = L"--log-file must include an existing absolute parent directory";
-            return false;
-        }
-        const std::wstring parent = options_.log_file.substr(0, separator);
-        const DWORD parent_attributes = GetFileAttributesW(parent.c_str());
-        if (parent_attributes == INVALID_FILE_ATTRIBUTES || (parent_attributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
-            *error = L"--log-file parent directory must already exist";
-            return false;
-        }
-        log_file_ = CreateFileW(options_.log_file.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
-                                FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (log_file_ == INVALID_HANDLE_VALUE) {
-            *error = L"open HUD log file failed: " + std::to_wstring(GetLastError());
-            return false;
-        }
-
         const HRESULT d2d_result = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &d2d_factory_);
         if (FAILED(d2d_result)) {
             *error = HResultText(L"D2D1CreateFactory", d2d_result);
             return false;
         }
-        const HRESULT write_result = DWriteCreateFactory(
-            DWRITE_FACTORY_TYPE_SHARED,
-            __uuidof(IDWriteFactory),
-            reinterpret_cast<IUnknown**>(&write_factory_));
+        const HRESULT write_result = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                                                         reinterpret_cast<IUnknown**>(&write_factory_));
         if (FAILED(write_result)) {
             *error = HResultText(L"DWriteCreateFactory", write_result);
             return false;
@@ -144,48 +129,56 @@ public:
         monitor_rect_ = monitor_info.rcMonitor;
         const int width = monitor_rect_.right - monitor_rect_.left;
         const int height = monitor_rect_.bottom - monitor_rect_.top;
-        const DWORD extended_style = WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        hwnd_ = CreateWindowExW(
-            extended_style,
-            kWindowClass,
-            L"Navshift HUD",
-            WS_POPUP,
-            monitor_rect_.left,
-            monitor_rect_.top,
-            width,
-            height,
-            nullptr,
-            nullptr,
-            instance_,
-            this);
+        const DWORD extended_style =
+            WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        hwnd_ = CreateWindowExW(extended_style, kWindowClass, L"Navshift HUD", WS_POPUP, monitor_rect_.left,
+                                monitor_rect_.top, width, height, nullptr, nullptr, instance_, this);
         if (hwnd_ == nullptr) {
             *error = L"CreateWindowExW failed: " + std::to_wstring(GetLastError());
             return false;
         }
-        if (options_.demo) {
-            controller_ = ControllerInput::Create(hwnd_, error);
+        {
+            controller_ = ControllerInput::Create(hwnd_, options_.provider, options_.xbox_slot, error);
             if (!controller_) {
                 return false;
             }
-            Log("controller_provider", "name", "directinput8-sony");
             Log("controller_provider", "product", NarrowAscii(controller_->ProductName()));
         }
         if (!options_.allow_capture && !SetWindowDisplayAffinity(hwnd_, kExcludeFromCapture)) {
-            *error = L"SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE) failed: " + std::to_wstring(GetLastError());
+            *error =
+                L"SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE) failed: " + std::to_wstring(GetLastError());
             return false;
         }
         if (!CreateBackBuffer(width, height, error) || !CreateGraphics(error)) {
             return false;
         }
         SetWindowPos(hwnd_, HWND_TOPMOST, monitor_rect_.left, monitor_rect_.top, width, height,
-                     SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                     SWP_NOACTIVATE | (options_.check ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
+        if (!options_.observe) {
+            tray_.cbSize = sizeof(tray_);
+            tray_.hWnd = hwnd_;
+            tray_.uID = 1;
+            tray_.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+            tray_.uCallbackMessage = WM_APP + 1;
+            tray_.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+            lstrcpynW(tray_.szTip, L"Navshift  /  View + Menu", 128);
+            if (!Shell_NotifyIconW(NIM_ADD, &tray_)) {
+                *error = L"Cannot add Navshift tray icon";
+                return false;
+            }
+            Log("tray_ready", "mode", controls_.mode() == Mode::off ? "off" : "app");
+        }
         Log("hud_started", "capture_visible", options_.allow_capture ? "true" : "false");
         Log("hud_started", "renderer", "direct2d-directwrite-layered-hwnd");
-        if (options_.demo) {
-            SetTimer(hwnd_, kControllerTimer, kControllerIntervalMs, nullptr);
+        if (!SetTimer(hwnd_, kControllerTimer, kControllerIntervalMs, nullptr)) {
+            *error = L"Controller timer unavailable";
+            return false;
         }
         if (options_.duration.has_value()) {
-            SetTimer(hwnd_, kDurationTimer, static_cast<UINT>(options_.duration->count()), nullptr);
+            if (!SetTimer(hwnd_, kDurationTimer, static_cast<UINT>(options_.duration->count()), nullptr)) {
+                *error = L"Duration timer unavailable";
+                return false;
+            }
         }
         return true;
     }
@@ -222,7 +215,63 @@ public:
         }
     }
 
-private:
+  private:
+    bool OpenLog(std::wstring* error) {
+        const std::size_t separator = options_.log_file.find_last_of(L"\\/");
+        if (separator == std::wstring::npos || separator == 0) {
+            *error = L"--log-file must include an existing absolute parent directory";
+            return false;
+        }
+        const std::wstring parent = options_.log_file.substr(0, separator);
+        const DWORD parent_attributes = GetFileAttributesW(parent.c_str());
+        if (parent_attributes == INVALID_FILE_ATTRIBUTES || (parent_attributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+            *error = L"--log-file parent directory must already exist";
+            return false;
+        }
+        log_file_ = CreateFileW(options_.log_file.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
+                                FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (log_file_ == INVALID_HANDLE_VALUE) {
+            *error = L"open HUD log file failed: " + std::to_wstring(GetLastError());
+            return false;
+        }
+
+        return true;
+    }
+
+    void TrayMenu() {
+        if (!input_.ReleaseAll()) {
+            PostQuitMessage(1);
+            return;
+        }
+        controls_.Reset();
+        ClearTargets();
+        HMENU popup = CreatePopupMenu();
+        if (!popup)
+            return;
+        AppendMenuW(popup, MF_STRING, 1, L"App mode");
+        AppendMenuW(popup, MF_STRING, 2, L"Game mode");
+        AppendMenuW(popup, MF_STRING, 3, L"Off");
+        CheckMenuRadioItem(popup, 1, 3, static_cast<UINT>(controls_.mode()) + 1, MF_BYCOMMAND);
+        AppendMenuW(popup, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(popup, MF_STRING, 4, L"Quit Navshift");
+        POINT point{};
+        GetCursorPos(&point);
+        tray_open_ = true;
+        SetForegroundWindow(hwnd_);
+        const int selected = TrackPopupMenu(popup, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x,
+                                            point.y, 0, hwnd_, nullptr);
+        DestroyMenu(popup);
+        tray_open_ = false;
+        PostMessageW(hwnd_, WM_NULL, 0, 0);
+        if (selected == 4) {
+            PostQuitMessage(0);
+            return;
+        }
+        if (selected >= 1 && selected <= 3)
+            controls_.SetMode(static_cast<Mode>(selected - 1));
+        observed_ = false;
+    }
+
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
         Impl* self = reinterpret_cast<Impl*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
         if (message == WM_NCCREATE) {
@@ -231,53 +280,60 @@ private:
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
         }
         switch (message) {
-            case WM_NCHITTEST:
-                return HTTRANSPARENT;
-            case WM_MOUSEACTIVATE:
-                return MA_NOACTIVATE;
-            case WM_ERASEBKGND:
-                return 1;
-            case WM_PAINT: {
-                PAINTSTRUCT paint{};
-                BeginPaint(hwnd, &paint);
-                EndPaint(hwnd, &paint);
-                if (self != nullptr) {
-                    std::wstring error;
-                    if (!self->Render(&error)) {
-                        self->Log("render_failed", "reason", NarrowAscii(error));
-                        PostQuitMessage(1);
-                    }
+        case WM_APP + 1:
+            if (self && (lparam == WM_RBUTTONUP || lparam == WM_LBUTTONUP) && !self->tray_open_)
+                self->TrayMenu();
+            return 0;
+        case WM_NCHITTEST:
+            return HTTRANSPARENT;
+        case WM_MOUSEACTIVATE:
+            return MA_NOACTIVATE;
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_PAINT: {
+            PAINTSTRUCT paint{};
+            BeginPaint(hwnd, &paint);
+            EndPaint(hwnd, &paint);
+            if (self != nullptr) {
+                std::wstring error;
+                if (!self->Render(&error)) {
+                    self->Log("render_failed", "reason", NarrowAscii(error));
+                    PostQuitMessage(1);
                 }
-                return 0;
             }
-            case WM_TIMER:
-                if (self != nullptr && wparam == kControllerTimer && self->scene_.has_value()) {
-                    std::wstring error;
-                    if (!self->UpdateController(&error)) {
-                        self->Log("render_failed", "reason", NarrowAscii(error));
-                        PostQuitMessage(1);
-                    }
-                } else if (self != nullptr && wparam == kDurationTimer) {
-                    self->Log("duration_elapsed", "status", "closing");
-                    DestroyWindow(hwnd);
+            return 0;
+        }
+        case WM_TIMER:
+            if (self && self->tray_open_)
+                return 0;
+            if (self != nullptr && wparam == kControllerTimer && self->scene_.has_value()) {
+                std::wstring error;
+                if (!self->UpdateController(&error)) {
+                    self->input_.ReleaseAll();
+                    self->Log("controller_failed", "reason", NarrowAscii(error));
+                    PostQuitMessage(1);
                 }
-                return 0;
-            case WM_DISPLAYCHANGE:
-            case WM_DPICHANGED:
-                if (self != nullptr) {
-                    self->Log("display_changed", "message", std::to_string(message));
-                    std::wstring error;
-                    if (!self->RefreshMonitor(&error)) {
-                        self->Log("display_refresh_failed", "reason", NarrowAscii(error));
-                        PostQuitMessage(1);
-                    }
+            } else if (self != nullptr && wparam == kDurationTimer) {
+                self->Log("duration_elapsed", "status", "closing");
+                PostQuitMessage(self->options_.check ? 2 : 0);
+            }
+            return 0;
+        case WM_DISPLAYCHANGE:
+        case WM_DPICHANGED:
+            if (self != nullptr) {
+                self->Log("display_changed", "message", std::to_string(message));
+                std::wstring error;
+                if (!self->RefreshMonitor(&error)) {
+                    self->Log("display_refresh_failed", "reason", NarrowAscii(error));
+                    PostQuitMessage(1);
                 }
-                return 0;
-            case WM_DESTROY:
-                PostQuitMessage(0);
-                return 0;
-            default:
-                return DefWindowProcW(hwnd, message, wparam, lparam);
+            }
+            return 0;
+        case WM_DESTROY:
+            PostQuitMessage(0);
+            return 0;
+        default:
+            return DefWindowProcW(hwnd, message, wparam, lparam);
         }
     }
 
@@ -305,162 +361,247 @@ private:
         return true;
     }
 
-    bool UpdateController(std::wstring* error) {
-        ControllerState current;
-        if (controller_ == nullptr || !controller_->Poll(&current, error)) {
+    PixelRect MonitorPixels() const {
+        return {monitor_rect_.left, monitor_rect_.top, monitor_rect_.right, monitor_rect_.bottom};
+    }
+
+    void ClearTargets() {
+        if (parser_.Busy())
+            parser_.Stop();
+        if (scene_ && !options_.demo) {
+            scene_->targets.clear();
+            scene_->selected_index = 0;
+        }
+    }
+
+    void ScanError(const std::wstring& message) {
+        ClearTargets();
+        scene_->status = message;
+        Log("scan_failed", "reason", NarrowAscii(message));
+        if (options_.check)
+            PostQuitMessage(3);
+    }
+
+    void Scan() {
+        if (parser_.Busy())
+            return;
+        if (options_.demo) {
+            *scene_ = MakeDemoScene(0, scene_->revision + 1);
+            scene_->status = L"Demo targets reset";
+            return;
+        }
+        ClearTargets();
+        if (options_.allow_capture) {
+            ScanError(L"Disable --allow-capture for live scans");
+            return;
+        }
+        std::wstring error;
+        started_ = GetTickCount64();
+        if (!parser_.Start(pixel_width_, pixel_height_, &error)) {
+            ScanError(error);
+            return;
+        }
+        scene_->status = L"Scanning desktop…";
+        Log("scan_started", "sequence", std::to_string(checks_ + 1));
+    }
+
+    bool FinishScan(PixelPoint cursor) {
+        UiSnapshot snapshot;
+        std::wstring error;
+        if (!parser_.Poll(&snapshot, &error))
             return false;
+        if (!error.empty()) {
+            ScanError(error);
+            return true;
         }
-        bool changed = false;
-        if (!controller_state_observed_ || current.connected != previous_controller_.connected) {
-            scene_->status = current.connected
-                ? L"DUALSENSE / CONNECTED"
-                : L"CONTROLLER DISCONNECTED";
-            scene_->pointer_visible = current.connected;
-            Log("controller_connection", "state", current.connected ? "connected" : "disconnected");
-            controller_state_observed_ = true;
-            changed = true;
+        std::vector<HudTarget> targets;
+        std::size_t closest = 0;
+        double best = INFINITY;
+        for (const auto& e : BoxedElements(snapshot)) {
+            const auto p = TargetCenter(e.bounds, MonitorPixels());
+            const double distance = std::hypot(p.x - cursor.x, p.y - cursor.y);
+            if (distance < best) {
+                best = distance;
+                closest = targets.size();
+            }
+            targets.push_back({e.id, e.label, e.bounds});
         }
-        if (!current.connected) {
-            previous_controller_ = current;
-            if (changed) {
-                scene_->revision++;
-                return Render(error);
+        scene_->targets = std::move(targets);
+        scene_->selected_index = closest;
+        scene_->anchored = false;
+        const auto count = scene_->targets.size();
+        const auto elapsed = GetTickCount64() - started_;
+        scene_->status = count ? std::to_wstring(count) + L" targets   /   " + std::to_wstring(elapsed) + L" ms"
+                               : L"No targets found. Press Y to retry.";
+        Log("scan_ms", "elapsed", std::to_string(elapsed));
+        Log("targets_ready", "count", std::to_string(count));
+        ++checks_;
+
+        return true;
+    }
+
+    bool UpdateController(std::wstring* error) {
+        const auto now = GetTickCount64();
+        ControllerState pad;
+        if (!connected_ && observed_ && now >= reconnect_ && options_.provider != Provider::xbox) {
+            reconnect_ = now + 1500;
+            auto next = ControllerInput::Create(hwnd_, options_.provider, options_.xbox_slot, error);
+            if (next)
+                controller_ = std::move(next);
+        }
+        if (!controller_->Poll(&pad, error))
+            return false;
+        POINT point{};
+        if (!GetCursorPos(&point)) {
+            controls_.Reset();
+            ClearTargets();
+            if (!input_.ReleaseAll()) {
+                *error = L"Cannot release input";
+                return false;
             }
             return true;
         }
-
-        const std::uint16_t pressed = static_cast<std::uint16_t>(current.buttons & ~previous_controller_.buttons);
-        if ((pressed & controller_dpad_left) != 0) {
-            if (!ApplyDirection(Direction::left, L"LEFT", &changed, error)) {
+        PixelPoint cursor{point.x, point.y};
+        const auto foreground = GetForegroundWindow();
+        bool changed = false;
+        if (!observed_ || connected_ != pad.connected || foreground_ != foreground) {
+            if (!input_.ReleaseAll()) {
+                *error = L"Cannot release input";
                 return false;
             }
-        } else if ((pressed & controller_dpad_right) != 0) {
-            if (!ApplyDirection(Direction::right, L"RIGHT", &changed, error)) {
-                return false;
+            controls_.Reset();
+            dragging_ = false;
+            ClearTargets();
+            if (!observed_ || connected_ != pad.connected) {
+                Log("controller_connection", "device",
+                    pad.connected ? NarrowAscii(controller_->ProductName()) : "disconnected");
             }
-        } else if ((pressed & controller_dpad_up) != 0) {
-            if (!ApplyDirection(Direction::up, L"UP", &changed, error)) {
-                return false;
-            }
-        } else if ((pressed & controller_dpad_down) != 0) {
-            if (!ApplyDirection(Direction::down, L"DOWN", &changed, error)) {
-                return false;
-            }
-        }
-        if ((pressed & controller_a) != 0) {
-            if (!ClickMouse(MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, error)) {
-                return false;
-            }
-            scene_->status = L"A / SELECT / " + scene_->targets[scene_->selected_index].label;
-            Log("controller_button", "button", "A");
-            Log("mouse_click", "button", "left");
+            observed_ = true;
+            connected_ = pad.connected;
+            foreground_ = foreground;
+            scene_->status = connected_ ? controller_->ProductName() : L"Connect an Xbox controller";
+            if (connected_ && controls_.mode() == Mode::game && foreground_)
+                SetGameProfile();
             changed = true;
         }
-        if ((pressed & controller_b) != 0) {
-            if (!ClickMouse(MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, error)) {
+        if (options_.check) {
+            if (!parser_.Busy())
+                Scan();
+            if (FinishScan(cursor)) {
+                if (!Render(error))
+                    return false;
+                if (checks_ == 2)
+                    PostQuitMessage(connected_ && !scene_->targets.empty() ? 0 : 4);
+            }
+            return true;
+        }
+        if (options_.observe) {
+            if (changed || !preview_)
+                preview_ = cursor;
+            cursor = *preview_;
+        }
+        if (options_.observe && buttons_ != pad.buttons) {
+            buttons_ = pad.buttons;
+            Log("controller_buttons", "mask", std::to_string(buttons_));
+        }
+        const auto old_mode = controls_.mode();
+        const auto old_panel = controls_.panel();
+        const auto old_choice = controls_.selection();
+        const bool was_precise = controls_.precision.has_value();
+        const auto actions = controls_.Tick(pad, now, cursor, MonitorPixels());
+        if (actions.quit) {
+            PostQuitMessage(0);
+            return true;
+        }
+        if (old_mode != controls_.mode() || old_panel != controls_.panel()) {
+            ClearTargets();
+            if (controls_.mode() == Mode::game)
+                SetGameProfile();
+            else
+                scene_->status = L"Y   Scan desktop";
+            changed = true;
+            Log("mode", "index", std::to_string(static_cast<int>(controls_.mode())));
+        }
+        if (old_choice != controls_.selection() || was_precise != controls_.precision.has_value() ||
+            (old_panel == Panel::keyboard && pad.buttons))
+            changed = true;
+        const bool clicking = controls_.mode() == Mode::app && !actions.held.empty();
+        const bool clicked = dragging_ && !clicking;
+        dragging_ = clicking;
+        if (controls_.mode() == Mode::app && (actions.invalidate || clicked)) {
+            ClearTargets();
+            scene_->status = L"Y   Scan desktop";
+            changed = true;
+        }
+        if (actions.scan && !clicking) {
+            Scan();
+            changed = true;
+        }
+        if (FinishScan(cursor))
+            changed = true;
+        bool warp = false;
+        if (actions.direction && !scene_->targets.empty()) {
+            scene_->pointer_x = NormalizeScreenX(cursor.x, MonitorPixels());
+            scene_->pointer_y = NormalizeScreenY(cursor.y, MonitorPixels());
+            const auto next =
+                MoveSelection(*scene_, *actions.direction, static_cast<float>(pixel_width_) / pixel_height_);
+            if (!scene_->anchored || next != scene_->selected_index) {
+                scene_->anchored = true;
+                scene_->selected_index = next;
+                cursor = TargetCenter(scene_->targets[next].bounds, MonitorPixels());
+                scene_->status = scene_->targets[next].label;
+                warp = true;
+                Log("selected", "target", NarrowAscii(scene_->targets[next].id));
+            }
+        }
+        if (actions.center) {
+            scene_->anchored = false;
+            cursor = TargetCenter({0, 0, 1, 1}, MonitorPixels());
+            warp = true;
+        } else if (actions.dx || actions.dy) {
+            scene_->anchored = false;
+            cursor = ClampToScreen({cursor.x + actions.dx, cursor.y + actions.dy},
+                                   controls_.precision.value_or(MonitorPixels()));
+            warp = true;
+        }
+        if (options_.observe)
+            preview_ = cursor;
+        if (warp)
+            changed = true;
+        if (!options_.observe && foreground && GetForegroundWindow() == foreground) {
+            if (warp && !SetCursorPos(cursor.x, cursor.y)) {
+                *error = L"Cursor movement failed";
                 return false;
             }
-            scene_->status = L"B / CONTEXT / " + scene_->targets[scene_->selected_index].label;
-            Log("controller_button", "button", "B");
-            Log("mouse_click", "button", "right");
-            changed = true;
-        }
-        if ((pressed & controller_y) != 0) {
-            scene_->status = L"Y / REFRESH HUD TARGETS";
-            Log("controller_button", "button", "Y");
-            changed = true;
-        }
-
-        const bool stick_active = current.right_x != 0.0F || current.right_y != 0.0F;
-        if (stick_active) {
-            constexpr double pixels_per_tick = 24.0;
-            cursor_fraction_x_ += std::copysign(
-                static_cast<double>(current.right_x * current.right_x), static_cast<double>(current.right_x)) * pixels_per_tick;
-            cursor_fraction_y_ += std::copysign(
-                static_cast<double>(current.right_y * current.right_y), static_cast<double>(current.right_y)) * pixels_per_tick;
-            const long delta_x = static_cast<long>(std::trunc(cursor_fraction_x_));
-            const long delta_y = static_cast<long>(std::trunc(cursor_fraction_y_));
-            cursor_fraction_x_ -= static_cast<double>(delta_x);
-            cursor_fraction_y_ -= static_cast<double>(delta_y);
-            if ((delta_x != 0 || delta_y != 0) && !MoveRealCursor(delta_x, delta_y, error)) {
+            if (!input_.Apply(actions, error))
                 return false;
-            }
-            scene_->status = L"RIGHT STICK / REAL CURSOR";
+        } else if (!input_.ReleaseAll()) {
+            *error = L"Cannot release input";
+            return false;
+        }
+        const float px = NormalizeScreenX(cursor.x, MonitorPixels()),
+                    py = NormalizeScreenY(cursor.y, MonitorPixels());
+        if (connected_ && (controls_.mode() == Mode::app || controls_.precision) &&
+            (scene_->pointer_x != px || scene_->pointer_y != py))
             changed = true;
-        }
-        if (stick_active != right_stick_active_) {
-            Log("right_stick", "state", stick_active ? "active" : "idle");
-            right_stick_active_ = stick_active;
-        }
-        previous_controller_ = current;
+        scene_->pointer_visible = connected_;
+        scene_->pointer_x = px;
+        scene_->pointer_y = py;
         if (changed) {
-            scene_->revision++;
+            ++scene_->revision;
             return Render(error);
         }
         return true;
     }
 
-    PixelRect MonitorPixels() const {
-        return PixelRect{monitor_rect_.left, monitor_rect_.top, monitor_rect_.right, monitor_rect_.bottom};
-    }
-
-    bool ClickMouse(DWORD down_flag, DWORD up_flag, std::wstring* error) {
-        std::array<INPUT, 2> inputs{};
-        inputs[0].type = INPUT_MOUSE;
-        inputs[0].mi.dwFlags = down_flag;
-        inputs[1].type = INPUT_MOUSE;
-        inputs[1].mi.dwFlags = up_flag;
-        const UINT sent = SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
-        if (sent != static_cast<UINT>(inputs.size())) {
-            *error = L"SendInput mouse click failed after " + std::to_wstring(sent) +
-                     L" of 2 events: " + std::to_wstring(GetLastError());
-            return false;
-        }
-        return true;
-    }
-
-    bool MoveRealCursor(long delta_x, long delta_y, std::wstring* error) {
-        POINT current{};
-        if (!GetCursorPos(&current)) {
-            *error = L"GetCursorPos failed: " + std::to_wstring(GetLastError());
-            return false;
-        }
-        const PixelPoint next = ClampToScreen(PixelPoint{current.x + delta_x, current.y + delta_y}, MonitorPixels());
-        if (!SetCursorPos(next.x, next.y)) {
-            *error = L"SetCursorPos for right-stick adjustment failed: " + std::to_wstring(GetLastError());
-            return false;
-        }
-        scene_->pointer_x = NormalizeScreenX(next.x, MonitorPixels());
-        scene_->pointer_y = NormalizeScreenY(next.y, MonitorPixels());
-        scene_->pointer_visible = true;
-        return true;
-    }
-
-    bool ApplyDirection(Direction direction, const wchar_t* name, bool* changed, std::wstring* error) {
-        const std::size_t previous = scene_->selected_index;
-        const std::size_t next = MoveSelection(*scene_, direction);
-        scene_->selected_index = next;
-        Log("controller_button", "button", "DPAD_" + NarrowAscii(name));
-        if (next == previous) {
-            scene_->status = L"D-PAD " + std::wstring(name) + L" / NO TARGET";
-            Log("navigation_blocked", "direction", NarrowAscii(name));
-        } else {
-            const PixelPoint center = TargetCenter(scene_->targets[next].bounds, MonitorPixels());
-            if (!SetCursorPos(center.x, center.y)) {
-                *error = L"SetCursorPos for D-pad selection failed: " + std::to_wstring(GetLastError());
-                return false;
-            }
-            cursor_fraction_x_ = 0.0;
-            cursor_fraction_y_ = 0.0;
-            scene_->pointer_x = NormalizeScreenX(center.x, MonitorPixels());
-            scene_->pointer_y = NormalizeScreenY(center.y, MonitorPixels());
-            scene_->pointer_visible = true;
-            scene_->status = L"D-PAD " + std::wstring(name) + L" / " + scene_->targets[next].label;
-            Log("selection_changed", "target", NarrowAscii(scene_->targets[next].id));
-            Log("cursor_warped", "target", NarrowAscii(scene_->targets[next].id));
-        }
-        *changed = true;
-        return true;
+    void SetGameProfile() {
+        std::wstring error;
+        if (!LoadGameProfile(foreground_, &controls_.game, &profile_, &error)) {
+            controls_.SetMode(Mode::app);
+            scene_->status = error;
+            Log("profile_error", "reason", NarrowAscii(error));
+        } else
+            scene_->status = profile_;
     }
 
     void DiscardBackBuffer() {
@@ -493,13 +634,20 @@ private:
             *error = L"primary monitor reported empty bounds after display change";
             return false;
         }
+        controls_.Reset();
+        ClearTargets();
+        if (!input_.ReleaseAll()) {
+            *error = L"Input release failed";
+            return false;
+        }
         monitor_rect_ = next;
         DiscardGraphics();
         DiscardBackBuffer();
         if (!CreateBackBuffer(width, height, error) || !CreateGraphics(error)) {
             return false;
         }
-        SetWindowPos(hwnd_, HWND_TOPMOST, next.left, next.top, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        SetWindowPos(hwnd_, HWND_TOPMOST, next.left, next.top, width, height,
+                     SWP_NOACTIVATE | (options_.check ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
         return Render(error);
     }
 
@@ -530,25 +678,25 @@ private:
             !CreateBrush(Color(0.58F, 0.68F, 0.79F, 1.0F), &secondary_text_brush_, error)) {
             return false;
         }
-        result = write_factory_->CreateTextFormat(
-            L"Segoe UI Variable Display", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-            DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 18.0F, L"en-us", &label_format_);
+        result = write_factory_->CreateTextFormat(L"Segoe UI Variable Display", nullptr,
+                                                  DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
+                                                  DWRITE_FONT_STRETCH_NORMAL, 18.0F, L"en-us", &label_format_);
         if (FAILED(result)) {
-            result = write_factory_->CreateTextFormat(
-                L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 18.0F, L"en-us", &label_format_);
+            result = write_factory_->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 18.0F,
+                                                      L"en-us", &label_format_);
         }
         if (FAILED(result)) {
             *error = HResultText(L"CreateTextFormat(label)", result);
             return false;
         }
-        result = write_factory_->CreateTextFormat(
-            L"Segoe UI Variable Text", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
-            DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 15.0F, L"en-us", &hint_format_);
+        result = write_factory_->CreateTextFormat(L"Segoe UI Variable Text", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                                                  DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 15.0F,
+                                                  L"en-us", &hint_format_);
         if (FAILED(result)) {
-            result = write_factory_->CreateTextFormat(
-                L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
-                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 15.0F, L"en-us", &hint_format_);
+            result = write_factory_->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 15.0F,
+                                                      L"en-us", &hint_format_);
         }
         if (FAILED(result)) {
             *error = HResultText(L"CreateTextFormat(hint)", result);
@@ -586,6 +734,105 @@ private:
         Release(render_target_);
     }
 
+    void PanelBox(float x, float y, float w, float h, float radius, ID2D1Brush* brush) {
+        render_target_->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), radius, radius),
+                                             brush);
+    }
+
+    void DrawControls(float w, float h) {
+        const bool keyboard = controls_.panel() == Panel::keyboard;
+        const float width = std::min(keyboard ? 680.F : 406.F, w - 32);
+        const float row = std::min(46.F, (h - 124.F) / 5);
+        const float height = 5 * row + 104;
+        const float x = (w - width) / 2, y = keyboard ? h - height - 16 : (h - height) / 2;
+        PanelBox(x, y, width, height, 19, panel_brush_);
+        DrawText(keyboard ? L"Type into the active window" : L"Navshift   /   Controller mode",
+                 D2D1::RectF(x + 22, y + 8, x + width - 12, y + 49), label_format_, primary_text_brush_);
+        const wchar_t* modes[]{L"App     ·     Desktop navigation", L"Game     ·     Mouse & hotkeys",
+                               L"Off     ·     Standard gamepad",
+                               controls_.mode() == Mode::off ? L"Keyboard   /   Enable App or Game first"
+                                                             : L"Keyboard",
+                               L"Quit Navshift"};
+        const int cols = keyboard ? 10 : 1;
+        const auto letters = controls_.Keyboard();
+        const float cell = (width - 32) / cols;
+        for (int i = 0; i < 5 * cols; ++i) {
+            const float left = x + 16 + i % cols * cell, top = y + 50 + i / cols * row;
+            const bool selected = i == controls_.selection();
+            PanelBox(left + 2, top + 2, cell - 4, row - 4, 8,
+                     selected ? selected_fill_brush_ : target_fill_brush_);
+            const auto rect = D2D1::RectF(left + 2, top + 2, left + cell - 2, top + row - 2);
+            if (selected)
+                render_target_->DrawRoundedRectangle(D2D1::RoundedRect(rect, 8, 8), selected_stroke_brush_, 2);
+            const auto text = keyboard ? std::wstring(1, letters[i]) : std::wstring(modes[i]);
+            DrawText(text, rect, hint_format_, selected ? selected_stroke_brush_ : primary_text_brush_);
+        }
+        DrawText(keyboard ? L"A  Type    X  Delete    Y  Space    LB  Shift    RB  Enter    B  Close"
+                          : L"D-pad  Move      A  Select      B  Close",
+                 D2D1::RectF(x + 4, y + height - 51, x + width - 4, y + height - 3), hint_format_,
+                 secondary_text_brush_);
+    }
+
+    void DrawScene(float width, float height) {
+        if (controls_.panel() != Panel::none) {
+            DrawControls(width, height);
+            return;
+        }
+        if (controls_.mode() == Mode::off)
+            return;
+        const bool game = controls_.mode() == Mode::game;
+        const float size = std::min(game ? 270.F : 460.F, width - 32);
+        const float status_y = scene_->pointer_y < .16F && scene_->pointer_x < .55F ? height - 74 : 16;
+        PanelBox(16, status_y, size, 58, 14, panel_brush_);
+        std::wstring heading =
+            game ? L"NAVSHIFT    /    GAME" : (options_.demo ? L"NAVSHIFT    /    DEMO" : L"NAVSHIFT    /    APP");
+        if (options_.observe)
+            heading += L"    /    PREVIEW";
+        DrawText(heading, D2D1::RectF(32, status_y + 3, size + 8, status_y + 31), label_format_,
+                 target_stroke_brush_);
+        DrawText(scene_->status, D2D1::RectF(22, status_y + 29, size + 10, status_y + 53), hint_format_,
+                 primary_text_brush_);
+
+        if (!game) {
+            for (std::size_t i = 0; i < scene_->targets.size(); ++i) {
+                const auto& target = scene_->targets[i];
+                const auto& b = target.bounds;
+                auto rect = D2D1::RectF(b.left * width, b.top * height, b.right * width, b.bottom * height);
+                const bool selected = scene_->anchored && i == scene_->selected_index;
+                const float radius =
+                    std::min({8.F, (rect.right - rect.left) * .2F, (rect.bottom - rect.top) * .2F});
+                auto rounded = D2D1::RoundedRect(rect, radius, radius);
+                if (selected || options_.demo)
+                    render_target_->FillRoundedRectangle(rounded,
+                                                         selected ? selected_fill_brush_ : target_fill_brush_);
+                render_target_->DrawRoundedRectangle(
+                    rounded, selected ? selected_stroke_brush_ : target_stroke_brush_, selected ? 3.F : 1.F);
+                if (options_.demo)
+                    DrawText(target.label, rect, hint_format_, primary_text_brush_);
+            }
+            if (status_y == 16 && scene_->pointer_y < .88F) {
+                const float w = std::min(696.F, width - 30), x = (width - w) / 2;
+                PanelBox(x, height - 60, w, 42, 14, panel_brush_);
+                DrawText(L"Y  Scan     D-pad  Jump     A / B  Click     X  Type     LB  Precision     View + Menu "
+                         L" Modes",
+                         D2D1::RectF(x, height - 60, x + w, height - 18), hint_format_, primary_text_brush_);
+            }
+        }
+        if (controls_.precision) {
+            const auto& r = *controls_.precision;
+            const auto screen = MonitorPixels();
+            auto rect = D2D1::RectF(
+                NormalizeScreenX(r.left, screen) * width, NormalizeScreenY(r.top, screen) * height,
+                NormalizeScreenX(r.right, screen) * width, NormalizeScreenY(r.bottom, screen) * height);
+            render_target_->DrawRoundedRectangle(D2D1::RoundedRect(rect, 12, 12), selected_stroke_brush_, 2);
+        }
+        if (scene_->pointer_visible && (!game || controls_.precision)) {
+            auto pointer = D2D1::Point2F(scene_->pointer_x * width, scene_->pointer_y * height);
+            render_target_->DrawEllipse(D2D1::Ellipse(pointer, 13, 13), panel_brush_, 4);
+            render_target_->DrawEllipse(D2D1::Ellipse(pointer, 13, 13), selected_stroke_brush_, 2);
+        }
+    }
+
     bool Render(std::wstring* error) {
         if (!scene_.has_value() || render_target_ == nullptr) {
             return true;
@@ -604,42 +851,7 @@ private:
         render_target_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         render_target_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
 
-        const D2D1_ROUNDED_RECT status_panel{D2D1::RectF(24.0F, 24.0F, 390.0F, 88.0F), 16.0F, 16.0F};
-        render_target_->FillRoundedRectangle(status_panel, panel_brush_);
-        DrawText(scene_->title, D2D1::RectF(46.0F, 31.0F, 160.0F, 59.0F), label_format_, primary_text_brush_);
-        DrawText(scene_->status, D2D1::RectF(46.0F, 56.0F, 368.0F, 82.0F), hint_format_, secondary_text_brush_);
-
-        for (std::size_t index = 0; index < scene_->targets.size(); ++index) {
-            const auto& target = scene_->targets[index];
-            const auto& normalized = target.bounds;
-            const D2D1_RECT_F box = D2D1::RectF(
-                normalized.left * width,
-                normalized.top * height,
-                normalized.right * width,
-                normalized.bottom * height);
-            const bool selected = index == scene_->selected_index;
-            const D2D1_ROUNDED_RECT rounded{box, 11.0F, 11.0F};
-            render_target_->FillRoundedRectangle(rounded, selected ? selected_fill_brush_ : target_fill_brush_);
-            render_target_->DrawRoundedRectangle(
-                rounded, selected ? selected_stroke_brush_ : target_stroke_brush_, selected ? 4.0F : 2.0F);
-            const float label_bottom = std::min(box.bottom, box.top + 42.0F);
-            DrawText(target.label, D2D1::RectF(box.left + 12.0F, box.top, box.right - 12.0F, label_bottom),
-                     label_format_, selected ? selected_stroke_brush_ : primary_text_brush_);
-        }
-
-        const float panel_width = std::min(680.0F, width - 48.0F);
-        const float panel_left = (width - panel_width) * 0.5F;
-        const D2D1_ROUNDED_RECT mapping_panel{
-            D2D1::RectF(panel_left, height - 86.0F, panel_left + panel_width, height - 24.0F), 18.0F, 18.0F};
-        render_target_->FillRoundedRectangle(mapping_panel, panel_brush_);
-        DrawText(L"D-PAD   NAVIGATE        A   SELECT        B   CONTEXT        Y   REFRESH",
-                 mapping_panel.rect, hint_format_, primary_text_brush_);
-
-        if (scene_->pointer_visible) {
-            const D2D1_POINT_2F pointer{scene_->pointer_x * width, scene_->pointer_y * height};
-            render_target_->FillEllipse(D2D1::Ellipse(pointer, 9.0F, 9.0F), selected_stroke_brush_);
-            render_target_->DrawEllipse(D2D1::Ellipse(pointer, 17.0F, 17.0F), primary_text_brush_, 3.0F);
-        }
+        DrawScene(width, height);
 
         result = render_target_->EndDraw();
         if (result == D2DERR_RECREATE_TARGET) {
@@ -667,10 +879,10 @@ private:
         return true;
     }
 
-    void DrawText(const std::wstring& text, const D2D1_RECT_F& bounds, IDWriteTextFormat* format, ID2D1Brush* brush) {
-        render_target_->DrawTextW(
-            text.c_str(), static_cast<UINT32>(text.size()), format, bounds, brush,
-            D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    void DrawText(const std::wstring& text, const D2D1_RECT_F& bounds, IDWriteTextFormat* format,
+                  ID2D1Brush* brush) {
+        render_target_->DrawTextW(text.c_str(), static_cast<UINT32>(text.size()), format, bounds, brush,
+                                  D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
     }
 
     void Log(const std::string& event, const std::string& key, const std::string& value) {
@@ -678,13 +890,15 @@ private:
             return;
         }
         const auto now = std::chrono::system_clock::now();
-        const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
+        const auto milliseconds =
+            std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
         std::ostringstream line;
-        line << "{\"timestampUnixMs\":" << milliseconds << ",\"event\":\"" << event << "\",\""
-             << key << "\":\"" << value << "\"}\r\n";
+        line << "{\"timestampUnixMs\":" << milliseconds << ",\"event\":\"" << event << "\",\"" << key << "\":\""
+             << value << "\"}\r\n";
         const std::string bytes = line.str();
         DWORD written = 0;
-        if (!WriteFile(log_file_, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) || written != bytes.size()) {
+        if (!WriteFile(log_file_, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) ||
+            written != bytes.size()) {
             OutputDebugStringW(L"Navshift failed to append its HUD log\n");
         }
     }
@@ -703,11 +917,19 @@ private:
     HANDLE log_file_ = INVALID_HANDLE_VALUE;
     std::optional<HudScene> scene_;
     std::unique_ptr<ControllerInput> controller_;
-    ControllerState previous_controller_;
-    bool controller_state_observed_ = false;
-    bool right_stick_active_ = false;
-    double cursor_fraction_x_ = 0.0;
-    double cursor_fraction_y_ = 0.0;
+    Controls controls_;
+    WindowsInput input_;
+    ParserClient parser_;
+    NOTIFYICONDATAW tray_{};
+    bool tray_open_ = false;
+    HWND foreground_ = nullptr;
+    std::wstring profile_;
+    bool connected_ = false, observed_ = false;
+    ULONGLONG started_ = 0, reconnect_ = 0;
+    int checks_ = 0;
+    std::uint32_t buttons_ = 0;
+    bool dragging_ = false;
+    std::optional<PixelPoint> preview_;
 
     ID2D1Factory* d2d_factory_ = nullptr;
     IDWriteFactory* write_factory_ = nullptr;
@@ -723,7 +945,8 @@ private:
     IDWriteTextFormat* hint_format_ = nullptr;
 };
 
-HudWindow::HudWindow(std::unique_ptr<Impl> implementation) : implementation_(std::move(implementation)) {}
+HudWindow::HudWindow(std::unique_ptr<Impl> implementation) : implementation_(std::move(implementation)) {
+}
 
 HudWindow::~HudWindow() = default;
 
@@ -744,4 +967,4 @@ int HudWindow::Run() {
     return implementation_->Run();
 }
 
-}  // namespace navshift
+} // namespace navshift
