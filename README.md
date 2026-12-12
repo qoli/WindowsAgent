@@ -14,6 +14,12 @@ control server. Generic Core code owns execution, isolation, validation, and
 lifecycle. Executable-scoped Rules own game or application semantics,
 coordinates, bindings, classifiers, and postconditions.
 
+WindowsAgent follows the [Pi coding agent](https://pi.dev/) approach to
+permissions. It is built for operators who understand what their tools can
+read, change, and execute. You decide which callers to trust before granting
+access. The Capture Agent does not ask for approval on each request.
+Read the [authorization model](docs/authorization.md) · [繁體中文](docs/authorization.md#授權設計與運行安全).
+
 > [!WARNING]
 > The Capture Agent listens on `0.0.0.0:8787` without authentication or TLS by
 > default. Any client that can reach it can capture the desktop and invoke

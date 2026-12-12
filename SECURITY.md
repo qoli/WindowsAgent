@@ -13,6 +13,9 @@ dumps, or host information.
 
 ## Deployment warning
 
+Read the [authorization model](docs/authorization.md) before granting a person,
+application, or AI agent access to the Windows session.
+
 The HTTP API has no authentication or TLS and listens on `0.0.0.0:8787` by
 default. Restrict reachability to a trusted LAN or private overlay network. Do
 not expose it directly to the public Internet. Capture metadata includes the
