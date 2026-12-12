@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {"const": "action.inventory.update"},
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "decision",
+        "command",
+        "column",
+        "elapsedMs",
+        "observation"
+      ],
+      "properties": {
+        "phase": {
+          "enum": [
+            "INITIAL",
+            "READY",
+            "PICK",
+            "CARRY",
+            "DROP",
+            "PLACED",
+            "FINAL"
+          ]
+        },
+        "decision": {
+          "enum": [
+            "OBSERVED",
+            "PASS",
+            "WAIT",
+            "BLOCK",
+            "COMMAND"
+          ]
+        },
+        "command": {
+          "enum": [
+            "NONE",
+            "PARK",
+            "PICK",
+            "HOVER",
+            "DROP"
+          ]
+        },
+        "column": {"type": "integer", "minimum": 0, "maximum": 12},
+        "elapsedMs": {"type": "integer", "minimum": 0, "maximum": 86400000},
+        "observation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "schemaVersion",
+            "source",
+            "processId",
+            "capturedAt",
+            "cells",
+            "highlight"
+          ],
+          "properties": {
+            "schemaVersion": {"const": 1},
+            "source": {"const": "resident-wgc"},
+            "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+            "capturedAt": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 48
+            },
+            "cells": {
+              "type": "array",
+              "minItems": 12,
+              "maxItems": 12,
+              "items": {
+                "enum": [
+                  "UNKNOWN",
+                  "EMPTY",
+                  "GEM",
+                  "SHARD",
+                  "SCROLL"
+                ]
+              }
+            },
+            "highlight": {"type": "integer", "minimum": 0, "maximum": 12}
+          }
+        }
+      }
+    }
+  }
+}

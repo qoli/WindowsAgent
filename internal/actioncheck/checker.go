@@ -259,7 +259,11 @@ func loadPackage(action rules.Action) (entrypoint string, script []byte, err err
 	case rules.PpOcrTextRegionsActionRuntimeV1:
 		_, err = ocrregionsaction.Load(action.Root)
 	case rules.WindowsKeyActionRuntimeV1:
-		_, err = inputaction.Load(action.Root)
+		var pkg *inputaction.Package
+		pkg, err = inputaction.Load(action.Root)
+		if err == nil {
+			err = pkg.ValidateExposure(action.Exposure == rules.ActionExposureInternal)
+		}
 	case rules.WindowsPointerActionRuntimeV1:
 		_, err = pointeraction.Load(action.Root)
 	case rules.CompositeActionRuntimeV1, rules.StreamingActionRuntimeV1:

@@ -110,3 +110,42 @@ func TestDirectPointerRevalidatesForegroundAfterMovement(t *testing.T) {
 		})
 	}
 }
+
+func TestDirectGestureChecksForegroundAndReturnsReadback(t *testing.T) {
+	request := directRequest()
+	request.Operation, request.HoldMS = windowsinput.PointerDragOperation, 0
+	x, y := 0, 1050
+	request.ToX, request.ToY, request.DurationMS = &x, &y, 120
+	for _, scenario := range []string{"ok", "changed", "release-error"} {
+		t.Run(scenario, func(t *testing.T) {
+			d := &recordingPointerDriver{}
+			calls := 0
+			controller, _ := NewController(d, func() (foreground.Info, error) {
+				calls++
+				info := foreground.Info{ProcessID: 7, ExecutableName: "Fixture.exe", ExecutablePath: `C:\Apps\Fixture.exe`}
+				if scenario == "changed" && calls == 3 {
+					info.ProcessID++
+				}
+				return info, nil
+			})
+			if scenario == "release-error" {
+				d.err = errors.Join(context.Canceled, &windowsinput.ReleaseError{Cause: errors.New("button up failed")})
+			}
+			result, err := controller.ClickDirect(context.Background(), request)
+			if scenario == "ok" {
+				if err != nil || result.Button != "LEFT" || result.Observed == nil || result.Observed.X != 99 || d.gesture.ToY != y || d.gesture.Duration.Milliseconds() != 120 || d.gestureCalls != 1 {
+					t.Fatalf("gesture=%+v result=%+v err=%v", d.gesture, result, err)
+				}
+				return
+			}
+			code := "INPUT_FOREGROUND_CHANGED"
+			if scenario == "release-error" {
+				code = "INPUT_RELEASE_FAILED"
+			}
+			var typed *windowsinput.Error
+			if !errors.As(err, &typed) || typed.Code != code {
+				t.Fatalf("want %s got %v", code, err)
+			}
+		})
+	}
+}

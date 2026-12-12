@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "source",
+    "processId",
+    "capturedAt",
+    "cells",
+    "highlight"
+  ],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "source": {"const": "resident-wgc"},
+    "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+    "capturedAt": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48
+    },
+    "cells": {
+      "type": "array",
+      "minItems": 12,
+      "maxItems": 12,
+      "items": {
+        "enum": [
+          "UNKNOWN",
+          "EMPTY",
+          "GEM",
+          "SHARD",
+          "SCROLL"
+        ]
+      }
+    },
+    "highlight": {"type": "integer", "minimum": 0, "maximum": 12}
+  }
+}

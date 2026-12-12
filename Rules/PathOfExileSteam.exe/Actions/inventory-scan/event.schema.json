@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "action.inventory.scan"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "index",
+        "copied",
+        "elapsedMs"
+      ],
+      "properties": {
+        "phase": {
+          "enum": [
+            "INITIAL",
+            "HOVER",
+            "COPY",
+            "VERIFY",
+            "COMPLETE",
+            "PARTIAL"
+          ]
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60
+        },
+        "copied": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60
+        },
+        "elapsedMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000
+        }
+      }
+    }
+  }
+}

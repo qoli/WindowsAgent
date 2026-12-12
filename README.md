@@ -656,6 +656,25 @@ Coordinate clicks wait 40 ms after moving so message-driven UI can update its
 position and hover state, then check the foreground again before pressing.
 `holdMs` remains the duration of the button hold.
 
+The same foreground flags are required for each of these commands. Substitute
+the appropriate command and coordinates in the example above.
+
+| Command | Behavior |
+| --- | --- |
+| `pointer state` | Read cursor and button state without injecting input. |
+| `pointer move --x 800 --y 400` | Move the cursor without pressing a button. |
+| `pointer right-click --x 800 --y 400 --hold-ms 40` | Press and release the right button for a 1–2000 ms hold. |
+| `pointer drag --x 800 --y 400 --to-x 960 --to-y 450 --duration-ms 240` | Drag with the left button to a distinct endpoint over 32–2000 ms. |
+| `pointer scroll --x 800 --y 400 --notches -2` | Scroll vertically by 1–12 wheel steps. Positive scrolls up, negative down. |
+
+These five operations return an `observed` sample with `x`, `y`, `leftDown`,
+`rightDown`, `middleDown` and UTC `sampledAt`. Compare it with the commanded
+`screenX` and `screenY` (the endpoint for drag, the sample itself for state).
+The cursor must be on the primary screen. A pressed button blocks these new
+gestures except for read-only `state`. A drag rechecks foreground while moving
+and attempts release even on cancellation or failure. A fresh capture is
+needed to verify any application effect.
+
 For a bounded sequence of literal inputs and waits, a caller-authored
 `windows-starlark-action-v1` package can use `windows.input.press`,
 `windows.pointer.click`, `windows.pointer.click_current`, and `task.sleep`.
@@ -697,6 +716,7 @@ The repository currently ships Rules for:
 | `Cyberpunk2077.exe` | foreground-bound pointer operations |
 | `EliteDangerous64.exe` | finite observations, resident OCR, binding-resolved input, and supervised streaming workflows |
 | `Palworld-Win64-Shipping.exe` | finite ScreenParser UI-element inference |
+| `PathOfExileSteam.exe` | [PoE2 60-cell inventory scan and optional item header copy](Rules/PathOfExileSteam.exe/Actions/inventory-scan/TASK.md), [bottom-row inspection and compaction](Rules/PathOfExileSteam.exe/Actions/compact-bottom-row/TASK.md) with optional [Dexter visual targets](tools/dexter/README.md) |
 
 Do not treat this table as an Action catalog. Read the files on disk during
 development or the live Rule endpoints while operating an installed Agent.

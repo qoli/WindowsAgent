@@ -56,6 +56,7 @@ func (m *Manager) InvokeDirectPointer(ctx context.Context, request pointeraction
 	started, err := instance.appendEvent(context.Background(), "action.started", map[string]any{
 		"state": StateRunning, "actionId": action.ID, "lifecycle": action.Execution.Lifecycle, "interruptible": true,
 		"operation": request.Operation, "x": request.X, "y": request.Y, "holdMs": request.HoldMS,
+		"toX": request.ToX, "toY": request.ToY, "durationMs": request.DurationMS, "notches": request.Notches,
 		"expectedForeground": request.ExpectedForeground, "requestDigest": hex.EncodeToString(digest[:]),
 	})
 	if err != nil {

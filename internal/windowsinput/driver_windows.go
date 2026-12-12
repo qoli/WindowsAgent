@@ -325,9 +325,14 @@ type windowsMouseInput struct {
 }
 
 func sendMouseButton(flags uint32) error {
+	return sendMouseInput(flags, 0)
+}
+
+func sendMouseInput(flags, data uint32) error {
 	input := windowsInput{Type: inputMouse}
 	mouse := (*windowsMouseInput)(unsafe.Pointer(&input.Data[0]))
 	mouse.Flags = flags
+	mouse.MouseData = data
 	inserted, _, callErr := sendInputProc.Call(1, uintptr(unsafe.Pointer(&input)), unsafe.Sizeof(input))
 	if inserted == 1 {
 		return nil

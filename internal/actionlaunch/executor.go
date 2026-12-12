@@ -142,6 +142,9 @@ func (e *Executor) RunAction(ctx context.Context, invocation scriptlaunch.Invoca
 		if err != nil {
 			return Result{}, fmt.Errorf("load Windows key Action %q: %w", action.ID, err)
 		}
+		if err := pkg.ValidateExposure(action.Exposure == rules.ActionExposureInternal); err != nil {
+			return Result{}, err
+		}
 		output, err = e.input.Run(ctx, pkg, invocation.Inputs, action.RuleID)
 		if err != nil {
 			return Result{}, err

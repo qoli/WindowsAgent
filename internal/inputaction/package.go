@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/qoli/WindowsAgent/internal/clipboardcopy"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 	"github.com/qoli/WindowsAgent/internal/windowsinput"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -46,6 +47,7 @@ type BindingSource struct {
 }
 
 type Gesture struct {
+	FieldPattern     string `json:"fieldPattern,omitempty"`
 	Type             string `json:"type"`
 	HoldMS           uint32 `json:"holdMs"`
 	HoldMSInputField string `json:"holdMsInputField,omitempty"`
@@ -162,7 +164,22 @@ func validateManifest(manifest Manifest) error {
 	if manifest.BindingSource.Type != BindingSourceFrontier && manifest.BindingSource.Type != BindingSourceLiteral {
 		return fmt.Errorf("input Action bindingSource type %q is unsupported", manifest.BindingSource.Type)
 	}
+	if manifest.Gesture.Type != clipboardcopy.Gesture && manifest.Gesture.FieldPattern != "" {
+		return errors.New("fieldPattern requires copy-fields")
+	}
 	switch manifest.Gesture.Type {
+	case clipboardcopy.Gesture:
+		if manifest.BindingSource.Type != BindingSourceLiteral || manifest.Selector.InputField != "modifier" || manifest.Gesture != (Gesture{Type: clipboardcopy.Gesture, FieldPattern: manifest.Gesture.FieldPattern}) {
+			return errors.New("invalid copy-fields gesture")
+		}
+		if _, err := clipboardcopy.Compile(manifest.Gesture.FieldPattern); err != nil {
+			return err
+		}
+		for name, b := range manifest.Bindings {
+			if (name != "CTRL" && name != "WIN_AS_CTRL") || b.Key != "Key_C" {
+				return errors.New("invalid copy-fields binding")
+			}
+		}
 	case "press":
 		if manifest.Gesture.HoldMS == 0 || manifest.Gesture.HoldMS > 1000 {
 			return errors.New("press input Action gesture holdMs must be between 1 and 1000")

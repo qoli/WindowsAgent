@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qoli/WindowsAgent/internal/clipboardcopy"
 	"github.com/qoli/WindowsAgent/internal/foreground"
 	"github.com/qoli/WindowsAgent/internal/windowsinput"
 )
@@ -149,6 +150,9 @@ func (c *Controller) Run(ctx context.Context, pkg *Package, inputs map[string]an
 	binding, ok := pkg.Manifest.Bindings[selection]
 	if !ok {
 		return nil, fmt.Errorf("input Action selector resolved undeclared binding %q", selection)
+	}
+	if pkg.Manifest.Gesture.Type == clipboardcopy.Gesture {
+		return c.runCopy(ctx, pkg, inputs, ruleID, selection)
 	}
 	if pkg.Manifest.Gesture.Type == "lease" {
 		return c.runLease(ctx, pkg, inputs, ruleID, selection, binding)

@@ -28,3 +28,34 @@ func TestDirectPointerEndpointAcceptsLiteralInputWithoutRule(t *testing.T) {
 		}
 	}
 }
+
+func TestPointerGestureRequestShapes(t *testing.T) {
+	server, _, _ := newTestServerAndRuleRoot(t, &fakeCapturer{status: testStatus(), result: testResult()}, time.Second)
+	const prefix = `{"schemaVersion":1,"expectedForeground":{"processId":42,"executableName":"Fixture.exe","executablePath":"C:\\Apps\\Fixture.exe"},"operation":`
+	for _, tc := range []struct {
+		body  string
+		valid bool
+	}{
+		{`"state"`, true}, {`"state","x":0`, false}, {`"move","x":0,"y":0`, true}, {`"move","x":-1,"y":1`, false},
+		{`"drag","x":20,"y":5,"toX":0,"toY":7,"durationMs":50`, true},
+		{`"drag","x":20,"y":5,"toX":0,"durationMs":50`, false},
+		{`"drag","x":20,"y":5,"toX":20,"toY":5,"durationMs":50`, false},
+		{`"drag","x":20,"y":5,"toX":1,"toY":5,"durationMs":2001`, false},
+		{`"right-click","x":20,"y":5,"holdMs":50`, true}, {`"right-click","x":20,"y":5`, false},
+		{`"scroll","x":20,"y":5,"notches":-1`, true}, {`"scroll","x":20,"y":5,"notches":0`, false},
+		{`"scroll","x":20,"y":5,"notches":13`, false}, {`"scroll","x":20,"y":5,"notches":1,"holdMs":30`, false},
+		{`"click","x":1,"y":2,"toX":3,"holdMs":50`, false}, {`"down","x":1,"y":2`, false},
+	} {
+		service := &fakeActionService{directKeyResult: actionrun.Invocation{InvocationID: "act_pointer", State: actionrun.StateRunning}}
+		server.actions = service
+		w := httptest.NewRecorder()
+		server.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/pointer-inputs/invoke", strings.NewReader(prefix+tc.body+"}")))
+		want := http.StatusBadRequest
+		if tc.valid {
+			want = http.StatusAccepted
+		}
+		if w.Code != want || (service.directPointer.Operation != "") != tc.valid {
+			t.Errorf("body=%s status=%d response=%s", tc.body, w.Code, w.Body.String())
+		}
+	}
+}

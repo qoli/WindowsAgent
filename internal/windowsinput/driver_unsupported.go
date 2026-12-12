@@ -32,3 +32,7 @@ func (WindowsDriver) ClickCurrent(context.Context, CurrentPointerClickRequest) (
 func (WindowsDriver) ClickScreen(context.Context, ScreenPointerClickRequest) (PointerEvidence, error) {
 	return PointerEvidence{}, errors.New("Windows pointer injection is supported only on Windows")
 }
+
+func (WindowsDriver) Gesture(context.Context, PointerGesture) (PointerEvidence, error) {
+	return PointerEvidence{}, errors.New("Windows pointer gestures are supported only on Windows")
+}

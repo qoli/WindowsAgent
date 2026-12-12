@@ -69,6 +69,7 @@ type ScreenPointerClickRequest struct {
 }
 
 type PointerEvidence struct {
+	Observed       *PointerState
 	Backend        string
 	ReferenceX     int
 	ReferenceY     int

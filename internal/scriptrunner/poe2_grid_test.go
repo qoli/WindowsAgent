@@ -1,0 +1,132 @@
+package scriptrunner
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"testing"
+
+	"github.com/qoli/WindowsAgent/internal/scriptpackage"
+)
+
+type gridBroker struct {
+	inventoryStrip
+	pad   bool
+	bad   string
+	pixel func(x, y int) int
+}
+
+func (b *gridBroker) Call(_ context.Context, ns, op string, args map[string]any) (any, error) {
+	i := b.calls
+	b.calls++
+	left, delta := 1692, 0
+	if b.pad {
+		left, delta = 1676, 88
+	}
+	if i >= 6 {
+		return nil, errors.New("too many strips")
+	}
+	top := []int{1132, 816, 888, 956, 1028, 1096}[i] + delta
+	height := 12
+	if i == 0 {
+		height = 16
+	}
+	if ns != "screen" || op != "readRegion" || args["sampling"] != "native" || args["x"] != int64(left*3/4) || args["y"] != int64(top*3/4) || args["w"] != int64(636) || args["h"] != int64(height*3/4) {
+		return nil, fmt.Errorf("bad region %v", args)
+	}
+	pixels := make([]any, 848*height)
+	for n := range pixels {
+		x, y := n%848, n/848
+		p := 0
+		switch {
+		case b.pixel != nil:
+			p = b.pixel(left+x, top+y)
+		case i == 0:
+			if y == 6 && b.bad != "rail" {
+				p = 0x674e33
+			}
+		case i == 1 && x < 70:
+			p = 0x680505
+		case i == 5 && x > 776:
+			p = 0x090961
+		case i == 3 && x < 70:
+			p = 0x505050
+		case y < 8:
+			p = 0x141414
+		case y < 10:
+			p = 0x080808
+		}
+		pixels[n] = int64(p)
+	}
+	pid := 7
+	if b.bad == "pid" && i == 2 {
+		pid++
+	}
+	if b.bad == "region" {
+		left++
+	}
+	if b.bad == "pixels" {
+		pixels = pixels[:len(pixels)-1]
+	}
+	return map[string]any{
+		"frame":          map[string]any{"width": 2560, "height": 1440, "capturedAt": fmt.Sprintf("2026-01-01T00:00:0%dZ", i), "foreground": map[string]any{"processId": pid, "executableName": "PathOfExileSteam.exe"}},
+		"physicalRegion": map[string]any{"left": left, "top": top, "width": 848, "height": height}, "sampling": "native",
+		"image": map[string]any{"width": 848, "height": height, "encoding": "rgb24-packed", "pixels": pixels}}, nil
+}
+
+func runGrid(t *testing.T, b *gridBroker) ([]string, error) {
+	t.Helper()
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/inventory-grid")
+	pkg, err := scriptpackage.Load(root, "poe2/inventory-grid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := pkg.Manifest.Permissions.Screen; p.MaxCalls != 6 || p.MaxPixels != 64448 || p.CaptureMode != "resident-wgc" {
+		t.Fatal(p)
+	}
+	r, err := New(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout := "KEYBOARD"
+	if b.pad {
+		layout = "CONTROLLER"
+	}
+	out, err := r.Run(context.Background(), pkg, map[string]any{"layout": layout})
+	if err != nil {
+		return nil, err
+	}
+	var got struct{ Cells []string }
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	return got.Cells, nil
+}
+func TestPoE2Grid(t *testing.T) {
+	for _, pad := range []bool{false, true} {
+		b := &gridBroker{pad: pad}
+		slots, err := runGrid(t, b)
+		if err != nil || b.calls != 6 || len(slots) != 60 {
+			t.Fatalf("calls %d err %v", b.calls, err)
+		}
+		for i, v := range slots {
+			want := "EMPTY"
+			if i == 0 || i == 59 {
+				want = "OCCUPIED"
+			}
+			if i == 24 {
+				want = "UNKNOWN"
+			}
+			if v != want {
+				t.Fatalf("%d got %s", i, v)
+			}
+		}
+	}
+	for _, bad := range []string{"region", "rail", "pid", "pixels"} {
+		if _, err := runGrid(t, &gridBroker{bad: bad}); err == nil {
+			t.Fatal("accepted", bad)
+		}
+	}
+}

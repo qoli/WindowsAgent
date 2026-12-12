@@ -14,6 +14,7 @@ import (
 )
 
 type Driver interface {
+	Gesture(context.Context, windowsinput.PointerGesture) (windowsinput.PointerEvidence, error)
 	ClickReference(context.Context, windowsinput.PointerClickRequest) (windowsinput.PointerEvidence, error)
 	ClickCurrent(context.Context, windowsinput.CurrentPointerClickRequest) (windowsinput.PointerEvidence, error)
 	ClickScreen(context.Context, windowsinput.ScreenPointerClickRequest) (windowsinput.PointerEvidence, error)
@@ -53,12 +54,21 @@ func (c *Controller) Run(ctx context.Context, pkg *Package, inputs map[string]an
 	if !strings.EqualFold(before.ExecutableName, ruleID) {
 		return nil, fmt.Errorf("foreground executable is %q, expected owning Rule %q", before.ExecutableName, ruleID)
 	}
+	if value, ok := inputs["expectedProcessId"]; ok {
+		pid, parseErr := integer(value)
+		if parseErr != nil || pid <= 0 || pid != int(before.ProcessID) {
+			return nil, errors.New("foreground process changed since observation")
+		}
+	}
 	current, err := c.foreground()
 	if err != nil {
 		return nil, err
 	}
 	if before.ProcessID != current.ProcessID || !strings.EqualFold(current.ExecutableName, ruleID) {
 		return nil, errors.New("foreground process changed before pointer injection")
+	}
+	if pkg.Manifest.Operation == OperationMoveScreen {
+		return c.moveScreen(ctx, pkg, inputs, foreground.IdentityOf(before))
 	}
 	var evidence windowsinput.PointerEvidence
 	result := map[string]any{"schemaVersion": 1, "button": "LEFT"}
@@ -127,4 +137,40 @@ func integer(v any) (int, error) {
 	default:
 		return 0, errors.New("pointer coordinate must be an integer")
 	}
+}
+
+// moveScreen keeps the same input lock and identity guard as Rule clicks.
+// The driver independently samples the cursor after moving it.
+func (c *Controller) moveScreen(ctx context.Context, pkg *Package, inputs map[string]any, expected foreground.Identity) (json.RawMessage, error) {
+	x, err := integer(inputs["x"])
+	if err != nil {
+		return nil, err
+	}
+	y, err := integer(inputs["y"])
+	if err != nil {
+		return nil, err
+	}
+	if _, hasHold := inputs["holdMs"]; hasHold || x < 0 || y < 0 {
+		return nil, errors.New("move-screen requires only nonnegative x and y")
+	}
+	evidence, err := c.driver.Gesture(ctx, windowsinput.PointerGesture{
+		Operation: windowsinput.PointerMoveOperation, X: x, Y: y,
+		CheckForeground: func() error { return c.validateBeforeButtonDown(expected) },
+	})
+	if err != nil {
+		return nil, err
+	}
+	state := evidence.Observed
+	if state == nil || state.X != x || state.Y != y || state.LeftDown || state.RightDown || state.MiddleDown {
+		return nil, errors.New("move-screen cursor or button readback mismatch")
+	}
+	result := map[string]any{
+		"schemaVersion": 1, "operation": OperationMoveScreen, "backend": evidence.Backend,
+		"screenWidth": evidence.ScreenWidth, "screenHeight": evidence.ScreenHeight,
+		"x": x, "y": y, "observedX": state.X, "observedY": state.Y,
+	}
+	if err := pkg.ValidateOutput(result); err != nil {
+		return nil, err
+	}
+	return json.Marshal(result)
 }

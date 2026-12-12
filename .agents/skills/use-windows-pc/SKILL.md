@@ -58,10 +58,12 @@ Use only the capability needed for the requested outcome:
   This is the game-neutral `windows-key-action-v1` adapter for an explicit
   operator-selected key; it is not a substitute for domain behavior owned by
   a Rule Action.
-- **One literal mouse click:** after a fresh native-density capture, use the
-  bundled portable client's `pointer click` with native primary-screen `x/y`
-  and the exact foreground PID/name/path. `pointer click-current-position`
-  clicks without moving the cursor. A matched Rule is not required.
+- **One pointer operation:** after a fresh native-density capture, use the
+  bundled portable client's `pointer` command with the exact foreground
+  PID/name/path. Use `state` to sample the cursor and buttons, or `move`,
+  `click`, `right-click`, `drag` or `scroll` with native primary-screen pixels.
+  `pointer click-current-position` clicks without moving the cursor. A matched
+  Rule is not required. See [arguments and limits](references/operations.md#direct-foreground-pinned-pointer-input).
 - **Game- or application-owned behavior:** start from a fresh matched capture,
   read the live Rule guidance and Action catalog, and invoke the highest-level
   Action whose postcondition owns the goal.

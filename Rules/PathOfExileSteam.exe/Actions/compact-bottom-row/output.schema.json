@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "mode",
+    "result",
+    "selection",
+    "moves",
+    "expected",
+    "observed",
+    "elapsedMs"
+  ],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "mode": {
+      "enum": [
+        "PREVIEW",
+        "APPLY"
+      ]
+    },
+    "result": {
+      "enum": [
+        "PLANNED",
+        "VERIFIED"
+      ]
+    },
+    "selection": {
+      "enum": [
+        "ALL",
+        "ANCHORS"
+      ]
+    },
+    "moves": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "item",
+          "source",
+          "destination"
+        ],
+        "properties": {
+          "item": {
+            "enum": [
+              "GEM",
+              "SHARD",
+              "SCROLL"
+            ]
+          },
+          "source": {"type": "integer", "minimum": 1, "maximum": 12},
+          "destination": {"type": "integer", "minimum": 1, "maximum": 12}
+        }
+      }
+    },
+    "expected": {
+      "type": "array",
+      "minItems": 12,
+      "maxItems": 12,
+      "items": {
+        "enum": [
+          "UNKNOWN",
+          "EMPTY",
+          "GEM",
+          "SHARD",
+          "SCROLL"
+        ]
+      }
+    },
+    "observed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "source",
+        "processId",
+        "capturedAt",
+        "cells",
+        "highlight"
+      ],
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "source": {"const": "resident-wgc"},
+        "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "capturedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "cells": {
+          "type": "array",
+          "minItems": 12,
+          "maxItems": 12,
+          "items": {
+            "enum": [
+              "UNKNOWN",
+              "EMPTY",
+              "GEM",
+              "SHARD",
+              "SCROLL"
+            ]
+          }
+        },
+        "highlight": {"type": "integer", "minimum": 0, "maximum": 12}
+      }
+    },
+    "elapsedMs": {"type": "integer", "minimum": 0, "maximum": 60000}
+  }
+}

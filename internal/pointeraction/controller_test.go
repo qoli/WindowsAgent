@@ -12,6 +12,8 @@ import (
 )
 
 type recordingPointerDriver struct {
+	gesture       windowsinput.PointerGesture
+	gestureCalls  int
 	request       windowsinput.PointerClickRequest
 	currentCalls  int
 	screenRequest windowsinput.ScreenPointerClickRequest
@@ -160,5 +162,60 @@ func TestReferencePointerRevalidatesForegroundAfterMovement(t *testing.T) {
 	var typed *windowsinput.Error
 	if !errors.As(err, &typed) || typed.Code != "INPUT_FOREGROUND_CHANGED" || calls != 3 || driver.buttonDowns != 0 {
 		t.Fatalf("foreground calls=%d button downs=%d error=%v", calls, driver.buttonDowns, err)
+	}
+}
+
+func (d *recordingPointerDriver) Gesture(_ context.Context, request windowsinput.PointerGesture) (windowsinput.PointerEvidence, error) {
+	d.gesture = request
+	d.gestureCalls++
+	if err := request.CheckForeground(); err != nil {
+		return windowsinput.PointerEvidence{}, err
+	}
+	return windowsinput.PointerEvidence{ScreenX: request.X, ScreenY: request.Y, Observed: &windowsinput.PointerState{X: 99, Y: 67}}, d.err
+}
+
+type ruleMoveDriver struct {
+	recordingPointerDriver
+	drift int
+}
+
+func (d *ruleMoveDriver) Gesture(ctx context.Context, g windowsinput.PointerGesture) (windowsinput.PointerEvidence, error) {
+	if _, err := d.recordingPointerDriver.Gesture(ctx, g); err != nil {
+		return windowsinput.PointerEvidence{}, err
+	}
+	return windowsinput.PointerEvidence{ScreenWidth: 2560, ScreenHeight: 1440, Backend: "setcursorpos",
+		Observed: &windowsinput.PointerState{X: g.X + d.drift, Y: g.Y}}, nil
+}
+
+func TestRuleMoveScreenUsesProcessAndPositionReadback(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/inventory-move")
+	pkg, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &ruleMoveDriver{}
+	const ruleID = "PathOfExileSteam.exe"
+	c, err := NewController(d, func() (foreground.Info, error) { return foreground.Info{ExecutableName: ruleID, ProcessID: 7}, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs := map[string]any{"x": 2170, "y": 1170, "expectedProcessId": 7}
+	if _, err := c.Run(context.Background(), pkg, inputs, ruleID); err != nil {
+		t.Fatal(err)
+	}
+	if d.gestureCalls != 1 || d.gesture.Operation != "move" || d.buttonDowns != 0 {
+		t.Fatalf("driver=%+v", d)
+	}
+	d.drift = 1
+	if _, err := c.Run(context.Background(), pkg, inputs, ruleID); err == nil {
+		t.Fatal("accepted cursor drift")
+	}
+	inputs["expectedProcessId"] = 8
+	if _, err := c.Run(context.Background(), pkg, inputs, ruleID); err == nil || d.gestureCalls != 2 {
+		t.Fatal("accepted stale PID")
+	}
+	inputs["y"] = 1103
+	if pkg.ValidateInput(inputs) == nil {
+		t.Fatal("accepted off-grid coordinate pair")
 	}
 }

@@ -64,15 +64,22 @@ def parser() -> argparse.ArgumentParser:
 
     pointer = commands.add_parser("pointer")
     pointer_commands = pointer.add_subparsers(dest="pointer_operation", required=True)
-    for operation in ("click", "click-current-position"):
-        click = pointer_commands.add_parser(operation)
-        if operation == "click":
-            click.add_argument("--x", type=int, required=True)
-            click.add_argument("--y", type=int, required=True)
-        click.add_argument("--hold-ms", type=int, required=True)
-        click.add_argument("--expected-process-id", type=int, required=True)
-        click.add_argument("--expected-executable-name", required=True)
-        click.add_argument("--expected-executable-path", required=True)
+    for operation in ("click", "click-current-position", "move", "state", "drag", "right-click", "scroll"):
+        action = pointer_commands.add_parser(operation)
+        if operation not in ("state", "click-current-position"):
+            action.add_argument("--x", type=int, required=True)
+            action.add_argument("--y", type=int, required=True)
+        if operation in ("click", "click-current-position", "right-click"):
+            action.add_argument("--hold-ms", type=int, required=True)
+        if operation == "drag":
+            action.add_argument("--to-x", type=int, required=True)
+            action.add_argument("--to-y", type=int, required=True)
+            action.add_argument("--duration-ms", type=int, required=True)
+        if operation == "scroll":
+            action.add_argument("--notches", type=int, required=True, help="signed vertical steps, positive up")
+        action.add_argument("--expected-process-id", type=int, required=True)
+        action.add_argument("--expected-executable-name", required=True)
+        action.add_argument("--expected-executable-path", required=True)
     return root
 
 
@@ -269,8 +276,9 @@ def direct_key_payload(args):
 
 
 def direct_pointer_payload(args):
-    if args.hold_ms <= 0 or args.expected_process_id <= 0:
-        raise ClientError("pointer click requires positive hold and process ID values")
+    if args.expected_process_id <= 0:
+        raise ClientError("pointer requires a positive process ID")
+    op = args.pointer_operation
     payload = {
         "schemaVersion": 1,
         "expectedForeground": {
@@ -278,11 +286,26 @@ def direct_pointer_payload(args):
             "executableName": args.expected_executable_name,
             "executablePath": args.expected_executable_path,
         },
-        "operation": args.pointer_operation,
-        "holdMs": args.hold_ms,
+        "operation": op,
     }
-    if args.pointer_operation == "click":
+    if op not in ("state", "click-current-position"):
+        if min(args.x, args.y) < 0:
+            raise ClientError("pointer coordinates must be nonnegative")
         payload.update(x=args.x, y=args.y)
+    if op in ("click", "click-current-position", "right-click"):
+        if not 1 <= args.hold_ms <= 2000:
+            raise ClientError("hold-ms must be between 1 and 2000")
+        payload.update(holdMs=args.hold_ms)
+    if op == "drag":
+        if min(args.to_x, args.to_y) < 0 or (args.x, args.y) == (args.to_x, args.to_y):
+            raise ClientError("drag requires a different nonnegative destination")
+        if not 32 <= args.duration_ms <= 2000:
+            raise ClientError("duration-ms must be between 32 and 2000")
+        payload.update(toX=args.to_x, toY=args.to_y, durationMs=args.duration_ms)
+    if op == "scroll":
+        if not 1 <= abs(args.notches) <= 12:
+            raise ClientError("notches must be nonzero and between -12 and 12")
+        payload.update(notches=args.notches)
     return payload
 
 

@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 2,
+  "version": 1,
+  "title": "Inspect twelve bottom-row inventory slots",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "permissions": {
+    "memory": null,
+    "file": null,
+    "screen": {
+      "operations": [
+        "readRegion"
+      ],
+      "captureMode": "resident-wgc",
+      "maxCalls": 1,
+      "maxPixels": 64448
+    }
+  },
+  "limits": {
+    "wallTimeMs": 3000,
+    "maxSteps": 1500000,
+    "maxResultBytes": 2048,
+    "maxLogBytes": 512
+  },
+  "entrypoint": "main.star",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json"
+  ]
+}

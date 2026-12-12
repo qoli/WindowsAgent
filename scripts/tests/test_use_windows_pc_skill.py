@@ -135,6 +135,32 @@ class PortableClientTests(unittest.TestCase):
         self.assertEqual(payload["expectedForeground"]["processId"], 42)
         self.assertNotIn("ruleId", payload)
 
+    def test_pointer_gestures_have_bounded_operation_specific_payloads(self):
+        identity = ["--expected-process-id", "42", "--expected-executable-name", "app.exe",
+                    "--expected-executable-path", r"C:\app.exe"]
+        xy = ["--x", "0", "--y", "200"]
+        for operation, args, expected in [
+            ("state", [], {}),
+            ("move", xy, {"x": 0, "y": 200}),
+            ("drag", xy + ["--to-x", "300", "--to-y", "0", "--duration-ms", "200"],
+             {"x": 0, "y": 200, "toX": 300, "toY": 0, "durationMs": 200}),
+            ("right-click", xy + ["--hold-ms", "40"], {"x": 0, "y": 200, "holdMs": 40}),
+            ("scroll", xy + ["--notches", "-3"], {"x": 0, "y": 200, "notches": -3}),
+        ]:
+            with self.subTest(operation=operation):
+                result = self.run_client("pointer", operation, *args, *identity)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                request = [body for method, path, body in PortableClientHandler.requests
+                           if method == "POST" and path == "/v1/pointer-inputs/invoke"][-1]
+                self.assertEqual(request, dict(expected, schemaVersion=1, operation=operation,
+                    expectedForeground={"processId": 42, "executableName": "app.exe", "executablePath": r"C:\app.exe"}))
+        count = len(PortableClientHandler.requests)
+        for bad in [["state", *xy], ["move", *xy, "--hold-ms", "40"],
+                    ["drag", *xy, "--to-x", "100", "--to-y", "0", "--duration-ms", "2001"],
+                    ["scroll", *xy, "--notches", "0"], ["right-click", *xy, "--hold-ms", "0"]]:
+            self.assertNotEqual(self.run_client("pointer", *bad, *identity).returncode, 0)
+        self.assertEqual(len(PortableClientHandler.requests), count)
+
 
 class UseWindowsPCContractTests(unittest.TestCase):
     def resolve(self, host: str):

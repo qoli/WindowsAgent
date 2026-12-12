@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 6,
+  "description": "Path of Exile 2 Steam inventory scanning and bounded bottom-row compaction.",
+  "runtimeProfiles": {},
+  "actions": {
+    "poe2/bottom-row": {
+      "path": "Actions/bottom-row",
+      "runtime": "windows-observation-v1",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/compact-bottom-row": {
+      "path": "Actions/compact-bottom-row",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/inventory-click": {
+      "path": "Actions/inventory-click",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/inventory-move": {
+      "path": "Actions/inventory-move",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/inventory-grid": {
+      "path": "Actions/inventory-grid",
+      "runtime": "windows-observation-v1",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": [],
+      "exposure": "internal"
+    },
+    "poe2/inventory-scan": {
+      "path": "Actions/inventory-scan",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/inventory-copy": {
+      "path": "Actions/inventory-copy",
+      "runtime": "windows-key-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    }
+  },
+  "ephemeralActionSequence": {
+    "allowedActions": []
+  },
+  "registrations": {}
+}

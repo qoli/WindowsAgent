@@ -1,0 +1,67 @@
+# Offsets from the left of each 848-pixel strip.
+CENTERS = [39, 109, 179, 250, 320, 390, 460, 530, 601, 671, 741, 811]
+
+def strip(left, top, height):
+    s = observer.screen.read_region(x=left*3//4, y=top*3//4, w=636, h=height*3//4, sampling="native")
+    f, im, box = s["frame"], s["image"], s["physicalRegion"]
+    fg = f["foreground"]
+    if fg["executableName"].lower() != "pathofexilesteam.exe" or f["width"] != 2560 or f["height"] != 1440:
+        return job.fail(code="INVENTORY_PROFILE", message="Expected 2560x1440 Steam foreground")
+    if s["sampling"] != "native" or box["left"] != left or box["top"] != top or box["width"] != 848 or box["height"] != height:
+        return job.fail(code="INVENTORY_REGION", message="Unexpected native strip")
+    if im["encoding"] != "rgb24-packed" or im["width"] != 848 or im["height"] != height or len(im["pixels"]) != 848*height:
+        return job.fail(code="INVENTORY_PIXELS", message="Invalid strip pixels")
+    return fg["processId"], f["capturedAt"], im["pixels"]
+
+def rail(pixels):
+    for y in range(12):
+        hits = 0
+        for x in CENTERS:
+            red, blue, below = 0, 0, 0
+            for dx in range(-25, 25, 2):
+                i = y*848 + x + dx
+                red += pixels[i] // 65536
+                blue += pixels[i] % 256
+                below += pixels[i+1696] // 65536
+            if 55*25 < red and red < 175*25 and red - blue > 10*25 and below < 25*25:
+                hits += 1
+        if hits == 12:
+            return True
+    return False
+
+def cell(pixels, x):
+    dark, mid, lit, colour = 0, 0, 0, 0
+    for y in range(0, 12, 2):
+        for dx in range(-30, 30, 2):
+            p = pixels[y*848 + x + dx]
+            r, g, b = p // 65536, (p // 256) % 256, p % 256
+            total = r + g + b
+            if total < 20:
+                dark += 1
+            if total > 50:
+                mid += 1
+            if total > 150:
+                lit += 1
+            if abs(r-b) > 22 or abs(g-b) > 22:
+                colour += 1
+    if 4 <= dark and dark <= 38 and 100 <= mid and mid <= 158 and not lit and not colour:
+        return "EMPTY"
+    if mid >= 145 and dark <= 15 and (colour >= 60 or (colour >= 18 and lit >= 20)):
+        return "OCCUPIED"
+    return "UNKNOWN"
+
+def main(ctx):
+    pad = ctx.inputs["layout"] == "CONTROLLER"
+    left, delta = (1676, 88) if pad else (1692, 0)
+    pid, first, pixels = strip(left, 1132 + delta, 16)
+    if not rail(pixels):
+        return job.fail(code="INVENTORY_RAIL", message="Open the selected inventory layout and clear overlays")
+    cells, stamps = [], [first]
+    for top in [816, 888, 956, 1028, 1096]:
+        current, stamp, row = strip(left, top + delta, 12)
+        if current != pid:
+            return job.fail(code="INVENTORY_PROCESS", message="Foreground changed during inventory sweep")
+        stamps.append(stamp)
+        for x in CENTERS:
+            cells.append(cell(row, x))
+    return {"processId": pid, "source": "resident-wgc", "times": stamps, "cells": cells}

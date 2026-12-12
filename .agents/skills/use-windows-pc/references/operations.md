@@ -132,7 +132,7 @@ acceptance matters. Foreground drift, an active lease conflict, injection
 failure, and release failure are terminal. Do not switch to a PowerShell,
 SSH, virtual-key, or window-message input path.
 
-## Direct foreground-pinned pointer click
+## Direct foreground-pinned pointer input
 
 Use a fresh native-density capture and its exact foreground identity:
 
@@ -148,10 +148,27 @@ python3 "$skill_root/scripts/windowsagent_client.py" \
 Replace example coordinates with native primary-screen pixels from the
 capture; do not scale through a Rule's reference viewport. Use
 `pointer click-current-position` with the same identity and hold arguments to
-click without moving. The endpoint is `/v1/pointer-inputs/invoke`; no Rule is
-needed. The client follows its invocation to the durable terminal result.
-Input completion proves the click and release; use a new capture to verify the
-application's response.
+click without moving. The endpoint is `/v1/pointer-inputs/invoke`. The client
+follows the invocation to its durable terminal result without requiring a Rule.
+
+Keep all three expected foreground arguments when replacing the example
+command with any of the following.
+
+- `pointer state` reads the cursor position and three mouse buttons.
+- `pointer move --x 800 --y 400` moves without a button press.
+- `pointer right-click --x 800 --y 400 --hold-ms 40` holds for 1–2000 ms.
+- `pointer drag --x 800 --y 400 --to-x 960 --to-y 450 --duration-ms 240`
+  presses the left button, moves to a distinct destination over 32–2000 ms
+  and releases in one invocation. Cancellation still triggers release.
+- `pointer scroll --x 800 --y 400 --notches -2` moves to the target and
+  scrolls vertically. Use 1–12 steps, positive up or negative down.
+
+For these five commands, inspect the terminal result's `observed` object for
+`x`, `y`, `leftDown`, `rightDown`, `middleDown` and UTC `sampledAt`. A cursor
+outside the primary screen blocks the operation. If a button is already
+pressed, only `state` can proceed among these five. On
+`INPUT_RELEASE_FAILED`, stop and check the button state before further input.
+Use a new capture to verify the application's response.
 
 ## Rule Actions
 

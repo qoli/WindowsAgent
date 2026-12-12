@@ -2,13 +2,36 @@ package actionrun
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 
 	"github.com/qoli/WindowsAgent/internal/inputaction"
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
+	"github.com/qoli/WindowsAgent/internal/windowsinput"
 )
+
+func TestDirectDragRecordsNativePathWithoutRule(t *testing.T) {
+	manager, _ := newTestManager(t, &fakeExecutor{})
+	x, y, toX, toY := 200, 50, 0, 210
+	request := pointeraction.DirectClickRequest{SchemaVersion: 1, Operation: windowsinput.PointerDragOperation,
+		ExpectedForeground: testDirectKeyRequest().ExpectedForeground, X: &x, Y: &y, ToX: &toX, ToY: &toY, DurationMS: 200}
+	response, err := manager.InvokeDirectPointer(context.Background(), request)
+	if err != nil || response.RuleID != "" || response.ActionID != DirectPointerInputActionID || response.Watch == nil {
+		t.Fatalf("response=%+v err=%v", response, err)
+	}
+	events := collectUntilTerminal(t, manager, response.InvocationID, response.Watch.AfterCursor)
+	if got := strings.Join(eventTypes(events), ","); got != "action.started,action.completed" {
+		t.Fatalf("events=%s", got)
+	}
+	var started pointeraction.DirectClickRequest
+	if err := json.Unmarshal(events[0].Payload, &started); err != nil ||
+		started.Operation != request.Operation || started.X == nil || *started.X != x || started.Y == nil || *started.Y != y ||
+		started.ToX == nil || *started.ToX != toX || started.ToY == nil || *started.ToY != toY || started.DurationMS != request.DurationMS {
+		t.Fatalf("started=%s err=%v", events[0].Payload, err)
+	}
+}
 
 func TestDirectPointerRunsOutsideRuleAndReplaysTerminalResult(t *testing.T) {
 	manager, _ := newTestManager(t, &fakeExecutor{})

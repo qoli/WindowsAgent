@@ -1,0 +1,157 @@
+package windowsinput
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+)
+
+type fakePointer struct {
+	state      PointerState
+	moves      [][2]int
+	buttons    [][2]bool
+	notches    int
+	onDown     func()
+	failMove   int
+	releaseErr error
+	readErr    error
+	clipped    bool
+}
+
+func (d *fakePointer) sample() (PointerState, error) { return d.state, d.readErr }
+func (d *fakePointer) move(x, y int) error {
+	d.moves = append(d.moves, [2]int{x, y})
+	if d.failMove == len(d.moves) {
+		return errors.New("move failed")
+	}
+	if !d.clipped {
+		d.state.X, d.state.Y = x, y
+	}
+	return nil
+}
+func (d *fakePointer) button(right, down bool) error {
+	d.buttons = append(d.buttons, [2]bool{right, down})
+	if !down {
+		return d.releaseErr
+	}
+	if d.onDown != nil {
+		d.onDown()
+	}
+	return nil
+}
+func (d *fakePointer) scroll(n int) error { d.notches = n; return nil }
+
+func drag() PointerGesture {
+	return PointerGesture{Operation: PointerDragOperation, X: 80, Y: 0, ToX: 0, ToY: 60, Duration: 32 * time.Millisecond, CheckForeground: func() error { return nil }}
+}
+
+func TestDragPreflightAndRelease(t *testing.T) {
+	for _, test := range []string{"complete", "cancel", "lost-focus", "lost-focus-and-release", "cancel-and-release", "failed-move", "outside", "busy", "clipped", "read-error"} {
+		t.Run(test, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			g, d := drag(), &fakePointer{}
+			focus := errors.New("foreground lost")
+			switch test {
+			case "cancel", "cancel-and-release":
+				d.onDown = cancel
+			case "lost-focus", "lost-focus-and-release":
+				g.CheckForeground = func() error {
+					if len(d.buttons) > 0 {
+						return focus
+					}
+					return nil
+				}
+			case "failed-move":
+				d.failMove = 2
+			case "outside":
+				g.ToX = 100
+			case "busy":
+				d.state.RightDown = true
+			case "clipped":
+				d.clipped = true
+			case "read-error":
+				d.readErr = errors.New("read denied")
+			}
+			if test == "cancel-and-release" || test == "lost-focus-and-release" {
+				d.releaseErr = errors.New("release denied")
+			}
+			got, err := runGesture(ctx, d, 100, 100, g)
+			if (err == nil) != (test == "complete") {
+				t.Fatalf("result=%+v err=%v", got, err)
+			}
+			if test == "complete" && (!reflect.DeepEqual(d.moves, [][2]int{{80, 0}, {40, 30}, {0, 60}}) || got.Observed == nil || got.Observed.Y != 60) {
+				t.Fatalf("result=%+v moves=%v", got, d.moves)
+			}
+			switch test {
+			case "outside", "busy", "read-error":
+				if len(d.moves) != 0 || len(d.buttons) != 0 {
+					t.Fatalf("unexpected side effects: %+v", d)
+				}
+			case "clipped":
+				if len(d.buttons) != 0 {
+					t.Fatalf("down despite clipped cursor: %+v", d)
+				}
+			default:
+				if !reflect.DeepEqual(d.buttons, [][2]bool{{false, true}, {false, false}}) {
+					t.Fatalf("buttons=%v", d.buttons)
+				}
+			}
+			var release *ReleaseError
+			if errors.As(err, &release) != (d.releaseErr != nil) {
+				t.Fatalf("release lost: %v", err)
+			}
+			if d.onDown != nil && (!errors.Is(err, context.Canceled) || len(d.moves) != 1) {
+				t.Fatalf("cancellation err=%v moves=%v", err, d.moves)
+			}
+			if (test == "lost-focus" || test == "lost-focus-and-release") && (!errors.Is(err, focus) || len(d.moves) != 1) {
+				t.Fatalf("focus err=%v moves=%v", err, d.moves)
+			}
+		})
+	}
+}
+
+func TestStateMoveScrollAndRightClick(t *testing.T) {
+	for _, op := range []string{PointerStateOperation, PointerMoveOperation, PointerScrollOperation, PointerRightClickOperation} {
+		t.Run(op, func(t *testing.T) {
+			d := &fakePointer{state: PointerState{X: 15, Y: 20}}
+			g := PointerGesture{Operation: op, CheckForeground: func() error { return nil }}
+			if op == PointerStateOperation {
+				d.state.LeftDown = true
+			} else {
+				g.X, g.Y = 97, 32
+			}
+			if op == PointerRightClickOperation {
+				g.Duration = time.Millisecond
+			}
+			if op == PointerScrollOperation {
+				g.Notches = -3
+			}
+			if op == PointerMoveOperation {
+				d.clipped = true
+			}
+			got, err := runGesture(context.Background(), d, 100, 100, g)
+			if err != nil || got.Observed == nil || *got.Observed != d.state {
+				t.Fatalf("got=%+v err=%v", got, err)
+			}
+			if op == PointerStateOperation && (len(d.moves) != 0 || !got.Observed.LeftDown || got.ScreenX != 15) {
+				t.Fatalf("state=%+v, moves=%v", got, d.moves)
+			}
+			if op == PointerMoveOperation && (got.ScreenX != 97 || got.Observed.X != 15) {
+				t.Fatalf("requested vs observed: %+v", got)
+			}
+			if op == PointerRightClickOperation {
+				if !reflect.DeepEqual(d.buttons, [][2]bool{{true, true}, {true, false}}) {
+					t.Fatalf("buttons=%v", d.buttons)
+				}
+			} else if len(d.buttons) != 0 {
+				t.Fatalf("unexpected button input %v", d.buttons)
+			}
+			if d.notches != g.Notches {
+				t.Fatalf("notches=%d", d.notches)
+			}
+		})
+	}
+}

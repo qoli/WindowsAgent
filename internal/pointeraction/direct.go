@@ -13,7 +13,7 @@ import (
 const DirectSchemaVersion = 1
 const OperationClickScreen = "click"
 
-// DirectClickRequest is a literal operator-selected left click. Coordinates
+// DirectClickRequest is the direct pointer v1 request (including gestures). Coordinates
 // are native primary-monitor pixels, never Rule reference coordinates.
 type DirectClickRequest struct {
 	SchemaVersion      uint32              `json:"schemaVersion"`
@@ -21,7 +21,11 @@ type DirectClickRequest struct {
 	Operation          string              `json:"operation"`
 	X                  *int                `json:"x,omitempty"`
 	Y                  *int                `json:"y,omitempty"`
-	HoldMS             uint32              `json:"holdMs"`
+	HoldMS             uint32              `json:"holdMs,omitempty"`
+	ToX                *int                `json:"toX,omitempty"`
+	ToY                *int                `json:"toY,omitempty"`
+	DurationMS         uint32              `json:"durationMs,omitempty"`
+	Notches            int                 `json:"notches,omitempty"`
 }
 
 func (request DirectClickRequest) Validate() error {
@@ -31,36 +35,58 @@ func (request DirectClickRequest) Validate() error {
 	if err := request.ExpectedForeground.Validate(); err != nil {
 		return err
 	}
-	if request.HoldMS < 1 || request.HoldMS > 2000 {
-		return errors.New("direct pointer holdMs must be between 1 and 2000")
-	}
 	switch request.Operation {
-	case OperationClickScreen:
-		if request.X == nil || request.Y == nil || *request.X < 0 || *request.Y < 0 {
-			return errors.New("click requires nonnegative native primary-screen x and y")
+	case OperationClickScreen, OperationClickCurrentPosition, windowsinput.PointerRightClickOperation:
+		if request.HoldMS < 1 || request.HoldMS > 2000 {
+			return errors.New("direct pointer holdMs must be between 1 and 2000")
 		}
-	case OperationClickCurrentPosition:
-		if request.X != nil || request.Y != nil {
-			return errors.New("click-current-position forbids x and y")
+	case windowsinput.PointerMoveOperation, windowsinput.PointerStateOperation, windowsinput.PointerDragOperation, windowsinput.PointerScrollOperation:
+		if request.HoldMS != 0 {
+			return errors.New("holdMs applies only to clicks")
 		}
 	default:
-		return errors.New("direct pointer operation must be click or click-current-position")
+		return errors.New("unknown direct pointer operation")
+	}
+	if request.Operation == OperationClickCurrentPosition || request.Operation == windowsinput.PointerStateOperation {
+		if request.X != nil || request.Y != nil {
+			return errors.New("current-position operations forbid x and y")
+		}
+	} else if request.X == nil || request.Y == nil || *request.X < 0 || *request.Y < 0 {
+		return errors.New("nonnegative native primary-screen x and y required")
+	}
+	if request.Operation == windowsinput.PointerDragOperation {
+		if request.ToX == nil || request.ToY == nil || *request.ToX < 0 || *request.ToY < 0 ||
+			(*request.ToX == *request.X && *request.ToY == *request.Y) || request.DurationMS < 32 || request.DurationMS > 2000 {
+			return errors.New("drag requires a different nonnegative toX and toY destination and durationMs between 32 and 2000")
+		}
+	} else if request.ToX != nil || request.ToY != nil || request.DurationMS != 0 {
+		return errors.New("toX, toY and durationMs apply only to drag")
+	}
+	if request.Operation == windowsinput.PointerScrollOperation {
+		if request.Notches == 0 || request.Notches < -12 || request.Notches > 12 {
+			return errors.New("scroll requires nonzero notches between -12 and 12")
+		}
+	} else if request.Notches != 0 {
+		return errors.New("notches applies only to scroll")
 	}
 	return nil
 }
 
 type DirectClickResult struct {
-	SchemaVersion   uint32              `json:"schemaVersion"`
-	Operation       string              `json:"operation"`
-	Foreground      foreground.Identity `json:"foreground"`
-	Button          string              `json:"button"`
-	CoordinateSpace string              `json:"coordinateSpace"`
-	Backend         string              `json:"backend"`
-	ScreenX         int                 `json:"screenX"`
-	ScreenY         int                 `json:"screenY"`
-	ScreenWidth     int                 `json:"screenWidth"`
-	ScreenHeight    int                 `json:"screenHeight"`
-	HoldMS          int64               `json:"holdMs"`
+	SchemaVersion   uint32                     `json:"schemaVersion"`
+	Operation       string                     `json:"operation"`
+	Foreground      foreground.Identity        `json:"foreground"`
+	Button          string                     `json:"button,omitempty"`
+	CoordinateSpace string                     `json:"coordinateSpace"`
+	Backend         string                     `json:"backend"`
+	ScreenX         int                        `json:"screenX"`
+	ScreenY         int                        `json:"screenY"`
+	ScreenWidth     int                        `json:"screenWidth"`
+	ScreenHeight    int                        `json:"screenHeight"`
+	HoldMS          int64                      `json:"holdMs,omitempty"`
+	DurationMS      uint32                     `json:"durationMs,omitempty"`
+	Notches         int                        `json:"notches,omitempty"`
+	Observed        *windowsinput.PointerState `json:"observed,omitempty"`
 }
 
 func (c *Controller) ClickDirect(ctx context.Context, request DirectClickRequest) (DirectClickResult, error) {
@@ -72,6 +98,9 @@ func (c *Controller) ClickDirect(ctx context.Context, request DirectClickRequest
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return DirectClickResult{}, err
+	}
 	before, err := c.foreground()
 	if err != nil {
 		return DirectClickResult{}, &windowsinput.Error{Code: "INPUT_FOREGROUND_UNAVAILABLE", Stage: "resolving-foreground", Cause: err}
@@ -87,11 +116,38 @@ func (c *Controller) ClickDirect(ctx context.Context, request DirectClickRequest
 		return DirectClickResult{}, &windowsinput.Error{Code: "INPUT_FOREGROUND_CHANGED", Stage: "revalidating-foreground", Cause: errors.New("foreground process changed before pointer injection")}
 	}
 	var evidence windowsinput.PointerEvidence
-	if request.Operation == OperationClickScreen {
+	button := "LEFT"
+	switch request.Operation {
+	case OperationClickScreen:
 		evidence, err = c.driver.ClickScreen(ctx, windowsinput.ScreenPointerClickRequest{X: *request.X, Y: *request.Y, Hold: time.Duration(request.HoldMS) * time.Millisecond,
 			BeforeButtonDown: func() error { return c.validateBeforeButtonDown(request.ExpectedForeground) }})
-	} else {
+	case OperationClickCurrentPosition:
 		evidence, err = c.driver.ClickCurrent(ctx, windowsinput.CurrentPointerClickRequest{Hold: time.Duration(request.HoldMS) * time.Millisecond})
+	default:
+		gesture := windowsinput.PointerGesture{Operation: request.Operation, Notches: request.Notches, CheckForeground: func() error {
+			info, err := c.foreground()
+			if err != nil {
+				return &windowsinput.Error{Code: "INPUT_FOREGROUND_UNAVAILABLE", Stage: "checking-pointer-foreground", Cause: err}
+			}
+			if !request.ExpectedForeground.Matches(info) {
+				return &windowsinput.Error{Code: "INPUT_FOREGROUND_CHANGED", Stage: "checking-pointer-foreground", Cause: errors.New("foreground changed during pointer operation")}
+			}
+			return nil
+		}}
+		if request.X != nil {
+			gesture.X, gesture.Y = *request.X, *request.Y
+		}
+		switch request.Operation {
+		case windowsinput.PointerDragOperation:
+			gesture.ToX, gesture.ToY = *request.ToX, *request.ToY
+			gesture.Duration = time.Duration(request.DurationMS) * time.Millisecond
+		case windowsinput.PointerRightClickOperation:
+			button = "RIGHT"
+			gesture.Duration = time.Duration(request.HoldMS) * time.Millisecond
+		default:
+			button = ""
+		}
+		evidence, err = c.driver.Gesture(ctx, gesture)
 	}
 	if err != nil {
 		code, stage := "INPUT_INJECTION_FAILED", "injecting-input"
@@ -107,6 +163,6 @@ func (c *Controller) ClickDirect(ctx context.Context, request DirectClickRequest
 		return DirectClickResult{}, &windowsinput.Error{Code: code, Stage: stage, Cause: fmt.Errorf("direct pointer %s: %w", request.Operation, err)}
 	}
 	return DirectClickResult{SchemaVersion: DirectSchemaVersion, Operation: request.Operation, Foreground: foreground.IdentityOf(current),
-		Button: "LEFT", CoordinateSpace: "native-primary-screen", Backend: evidence.Backend, ScreenX: evidence.ScreenX, ScreenY: evidence.ScreenY,
-		ScreenWidth: evidence.ScreenWidth, ScreenHeight: evidence.ScreenHeight, HoldMS: evidence.HoldMS}, nil
+		Button: button, CoordinateSpace: "native-primary-screen", Backend: evidence.Backend, ScreenX: evidence.ScreenX, ScreenY: evidence.ScreenY,
+		ScreenWidth: evidence.ScreenWidth, ScreenHeight: evidence.ScreenHeight, HoldMS: int64(request.HoldMS), DurationMS: request.DurationMS, Notches: request.Notches, Observed: evidence.Observed}, nil
 }

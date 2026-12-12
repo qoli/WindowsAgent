@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "x",
+    "y",
+    "expectedProcessId"
+  ],
+  "properties": {
+    "expectedProcessId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+    "x": {
+      "enum": [
+        1298,
+        1351,
+        1403,
+        1456,
+        1509,
+        1562,
+        1614,
+        1666,
+        1720,
+        1772,
+        1825,
+        1877
+      ]
+    },
+    "y": {"const": 827}
+  }
+}

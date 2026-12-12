@@ -6,9 +6,10 @@
 implements serialized, foreground-bound keyboard presses and one non-blocking
 held-key lease through Windows scan-code `SendInput`. A host-owned direct press
 surface is implemented for callers that already hold a fresh exact foreground
-identity. Direct pointer clicks and ephemeral Starlark composition are
-implemented and passed the signed-in Windows acceptance below. Direct leases
-and chords remain deferred.
+identity. Direct left clicks and ephemeral Starlark composition passed the
+signed-in Windows acceptance below. Pointer state, absolute movement, drag,
+right-click and scroll still require signed-in Windows acceptance. Direct
+leases and chords remain deferred.
 
 ## Boundary
 
@@ -29,8 +30,8 @@ A Rule package selects one of two binding sources:
   `SetSpeed100` or `UI_Select` and resolves its physical key from the active
   Frontier preset.
 
-Both adapters use the same `windowsinput` driver. The manifest declares either
-a `press` gesture or a `lease` gesture. A press has a default hold time from 1
+Both adapters use the same `windowsinput` driver. Regular input packages
+declare a `press` or `lease` gesture. Internal copy packages are described below. A press has a default hold time from 1
 to 1000 milliseconds. A
 package may expose one schema-validated integer input as an explicit hold-time
 override within manifest-declared minimum and maximum bounds; physical keys
@@ -45,6 +46,26 @@ an exact key conflict fails before injection. Explicit stop, expiry, streaming f
 and Agent shutdown release the same resolved key or key pair.
 Literal-key packages do not require Frontier configuration; a missing Frontier
 root fails only a package that explicitly selects the Frontier binding source.
+
+### Private copy-fields gesture
+
+An installed internal literal-key Action may bind only Key_C to CTRL or
+WIN_AS_CTRL with a Rule-owned anchored fieldPattern. This gesture has no
+direct HTTP or generic clipboard-read adapter. It runs under the key lock,
+rejects an active lease, pins foreground PID, checks cursor and released
+buttons, and samples logical left Ctrl three times before pressing C.
+An explicit Windows-key remap applies only to this gesture. All exits
+after modifier down attempt release, including cancellation.
+
+The system clipboard is shared. Callers must exclude concurrent writers.
+One copy overwrites it. Never read a pre-existing value. Poll a changed
+nonzero sequence up to 20 times, 15 ms apart. Reject foreign owners,
+changed sequences, invalid Unicode allocations and unexpected headers.
+Ownerless copies are possible, so field matching limits disclosure but
+cannot prove provenance against a concurrent matching writer. Return only
+1–6 bounded captures or NO_UPDATE, never the raw clipboard. Selected fields
+can appear in terminal results. Treat the local network and installed Rule
+as trusted. Live signed-in Windows acceptance is pending.
 
 The direct request schema is deliberately narrow and all fields are required:
 
@@ -131,17 +152,35 @@ diagnostic-only filename.
 - authenticated remote Action invocation and a complete durable finite-action
   lifecycle journal.
 
+## Rule pointer movement
+
+A schema v2 pointer manifest can select `move-screen` for a single
+button-free move in native primary-monitor pixels. The input schema
+bounds x and y. The driver requires released buttons, revalidates foreground
+and returns independent position and button evidence. The adapter checks
+that the cursor reached the requested point with buttons up before returning
+the requested and observed coordinates. No click or hold is implied.
+A Rule pointer package may require `expectedProcessId` to bind an operation
+to its preceding observation. The process must match the current foreground
+and the owning executable. This value never selects a background process.
+
 ## Direct pointer and ephemeral composition
 
 `POST /v1/pointer-inputs/invoke` accepts `schemaVersion: 1`, an exact
-`expectedForeground` identity, `holdMs` from 1 through 2000, and either:
+`expectedForeground` identity, and one of the following operations. All
+coordinates are nonnegative integers in native primary-monitor pixels.
 
-- `operation: "click"` with nonnegative integer `x` and `y` in native
-  primary-monitor pixels; or
-- `operation: "click-current-position"` without coordinates.
+| `operation` | Additional request fields |
+| --- | --- |
+| `click`, `right-click` | `x`, `y`, `holdMs` (1–2000) |
+| `click-current-position` | `holdMs` (1–2000) |
+| `state` | None |
+| `move` | `x`, `y` |
+| `drag` | `x`, `y`, distinct destination `toX`, `toY`, `durationMs` (32–2000) |
+| `scroll` | `x`, `y`, signed nonzero `notches` (−12 to 12, positive up) |
 
 The driver rejects coordinates outside the current primary monitor. No
-1920x1080 reference mapping is applied to direct clicks. Both adapters use the
+1920x1080 reference mapping is applied to direct input. All operations use the
 same pointer controller and driver as Rule Actions. Pointer operations are
 serialized so another invocation cannot move the pointer between a move and
 its click. The controller checks exact foreground PID/name/path twice before
@@ -157,6 +196,25 @@ or executable allowlist is required for direct input.
 Native clicks and current-pointer sampling temporarily use per-monitor-v2 DPI
 awareness on a pinned OS thread, then restore its previous context. Their
 coordinates therefore use WGC's physical-pixel space even with display scaling.
+
+`state`, `move`, `right-click`, `drag` and `scroll` sample the cursor on the
+primary screen with `GetCursorPos` and physical left, right and middle button
+high bits with `GetAsyncKeyState`. The terminal `observed` object includes
+these readings and UTC `sampledAt`. Button readings are best effort because
+Windows can also return zero for an inaccessible desktop. The sample can
+differ from the commanded `screenX` and `screenY` (drag destination). For
+read-only `state`, these fields mirror the sample. Foreground is checked
+again after sampling.
+
+The four new mutating operations reject an already pressed button. After
+moving, right-click, drag and scroll wait 40 ms and verify the foreground,
+cursor position and button state before injecting. Drag owns the entire left
+button lifecycle. It revalidates foreground at each interpolated step along
+the straight path, then waits 16 ms at the endpoint before releasing. The
+requested duration covers movement only. Every successful down schedules
+release even on cancellation, foreground loss or movement failure. No API
+returns a caller-owned button hold. Scroll sends a single vertical wheel
+event with `notches * 120` as the signed delta.
 
 The host-owned identity is `windows/direct-pointer-input` with the existing
 `windows-pointer-action-v1` runtime and common status, watch, stop, replay, and

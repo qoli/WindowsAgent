@@ -22,6 +22,7 @@ type Manifest struct {
 }
 
 const (
+	OperationMoveScreen           = "move-screen"
 	OperationClickReference       = "click-reference"
 	OperationClickCurrentPosition = "click-current-position"
 )
@@ -61,7 +62,7 @@ func Load(root string) (*Package, error) {
 		}
 		manifest.Operation = OperationClickReference
 	case 2:
-		if manifest.Operation != OperationClickReference && manifest.Operation != OperationClickCurrentPosition {
+		if manifest.Operation != OperationClickReference && manifest.Operation != OperationClickCurrentPosition && manifest.Operation != OperationMoveScreen {
 			return nil, errors.New("pointer Action manifest schemaVersion 2 has unsupported operation")
 		}
 	default:

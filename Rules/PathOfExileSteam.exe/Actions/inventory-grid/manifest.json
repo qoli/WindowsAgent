@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 2,
+  "version": 1,
+  "title": "Inspect five inventory rows and validate the HUD",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "permissions": {
+    "memory": null,
+    "file": null,
+    "screen": {
+      "operations": [
+        "readRegion"
+      ],
+      "captureMode": "resident-wgc",
+      "maxCalls": 6,
+      "maxPixels": 64448
+    }
+  },
+  "limits": {
+    "wallTimeMs": 6000,
+    "maxSteps": 2100000,
+    "maxResultBytes": 4096,
+    "maxLogBytes": 512
+  },
+  "entrypoint": "main.star",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json"
+  ]
+}

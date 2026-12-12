@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "expectedProcessId",
+    "x",
+    "y",
+    "modifier"
+  ],
+  "properties": {
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "x": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2559
+    },
+    "y": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1439
+    },
+    "modifier": {
+      "enum": [
+        "CTRL",
+        "WIN_AS_CTRL"
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "x": {
+          "enum": [
+            1731,
+            1801,
+            1871,
+            1942,
+            2012,
+            2082,
+            2152,
+            2222,
+            2293,
+            2363,
+            2433,
+            2503
+          ]
+        },
+        "y": {
+          "enum": [
+            823,
+            893,
+            963,
+            1033,
+            1103
+          ]
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "enum": [
+            1715,
+            1785,
+            1855,
+            1926,
+            1996,
+            2066,
+            2136,
+            2206,
+            2277,
+            2347,
+            2417,
+            2487
+          ]
+        },
+        "y": {
+          "enum": [
+            911,
+            981,
+            1051,
+            1121,
+            1191
+          ]
+        }
+      }
+    }
+  ]
+}
