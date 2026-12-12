@@ -1,6 +1,7 @@
 #pragma once
 
 #include "controls.h"
+#include <algorithm>
 
 namespace navshift {
 
@@ -23,23 +24,10 @@ class HudHints {
     void ScanFinished(std::uint64_t now) { status_until_ = now + 1000; }
     void Error(std::uint64_t now) { status_until_ = now + 3000; }
 
-    void ViewHeld(bool held, std::uint64_t now) {
-        // Wait for the second button of View + Menu, or a zoom gesture.
-        if (held) {
-            if (!view_start_)
-                view_start_ = now;
-        } else {
-            if (ShowingHelp(now)) {
-                guide_until_ = now + fade_ms;
-                status_until_ = now + fade_ms;
-            }
-            view_start_.reset();
-        }
-    }
+    void ShowHelp(std::uint64_t now) { guide_until_ = help_until_ = now + 3000; }
 
     HintOpacity At(std::uint64_t now, bool scanning = false) const {
-        const bool help = ShowingHelp(now);
-        return {(help || scanning) ? 1.F : Alpha(status_until_, now), help ? 1.F : Alpha(guide_until_, now)};
+        return {scanning ? 1.F : Alpha(std::max(status_until_, help_until_), now), Alpha(guide_until_, now)};
     }
 
   private:
@@ -49,10 +37,7 @@ class HudHints {
             return 0;
         return until - now >= fade_ms ? 1.F : static_cast<float>(until - now) / fade_ms;
     }
-    bool ShowingHelp(std::uint64_t now) const { return view_start_ && now >= *view_start_ + 250; }
-
-    std::uint64_t status_until_ = 0, guide_until_ = 0;
-    std::optional<std::uint64_t> view_start_;
+    std::uint64_t status_until_ = 0, guide_until_ = 0, help_until_ = 0;
 };
 
 } // namespace navshift

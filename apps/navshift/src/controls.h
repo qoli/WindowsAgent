@@ -68,6 +68,7 @@ class Controls {
     bool WantsGamepad() const { return mode_ != Mode::off || panel_ != Panel::none; }
     void Rearm() {
         blocked_ = true;
+        view_pending_ = false;
         last_ = 0;
     }
     void SetMode(Mode mode);
@@ -85,7 +86,7 @@ class Controls {
     Mode mode_ = Mode::app;
     Panel panel_ = Panel::none;
     int choice_ = 0;
-    bool blocked_ = true, upper_ = false;
+    bool blocked_ = true, upper_ = false, view_pending_ = false;
     std::uint32_t last_ = 0;
     std::uint64_t last_tick_ = 0, next_move_ = 0, lb_start_ = 0, last_tap_ = 0, next_scroll_ = 0;
     double x_ = 0, y_ = 0;

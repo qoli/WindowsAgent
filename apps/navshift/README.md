@@ -16,8 +16,8 @@ Launch with `--start-off` to start in the tray with mapping disabled or
 By default Navshift reads controllers non-exclusively. See below for Steam
 coexistence on an 8BitDo Ultimate 2.
 
-Hold View alone for 250 ms to show the controls in App or Game. Release to
-fade the guide out. App and Game show their mode for 1.5 seconds, Off for
+Tap View once in App or Game to show the controls for 3 seconds. Tap again
+to restart the timer. App and Game show their mode for 1.5 seconds, Off for
 0.8 seconds. App shows the bottom guide for 2 seconds. Scan results display
 for 1 second and errors for 3 seconds, including a 150 ms fade. The timers
 leave menus, the keyboard, the pointer and navigation targets intact.

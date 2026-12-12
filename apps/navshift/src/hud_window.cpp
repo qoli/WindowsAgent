@@ -461,7 +461,6 @@ class HudWindow::Impl {
     void PauseOutput(const std::wstring& reason) {
         if (!output_paused_) {
             Log("output_paused", "reason", NarrowAscii(reason));
-            hints_.ViewHeld(false, GetTickCount64());
             controls_.Reset();
             dragging_ = false;
             ClearTargets();
@@ -688,7 +687,10 @@ class HudWindow::Impl {
         const bool was_shifted = controls_.shifted();
         const bool was_precise = controls_.precision.has_value();
         const auto actions = controls_.Tick(pad, now, cursor, MonitorPixels());
-        hints_.ViewHeld(actions.view_help, now);
+        if (actions.view_help) {
+            hints_.ShowHelp(now);
+            Log("guide_requested", "source", "view");
+        }
         if (actions.quit) {
             PostQuitMessage(0);
             return true;

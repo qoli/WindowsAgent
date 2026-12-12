@@ -100,10 +100,9 @@ bool ReadProfile(std::istream& input, GameProfile* profile, std::wstring* error)
 }
 
 void Controls::Reset() {
-    blocked_ = true;
+    Rearm();
     panel_ = Panel::none;
     precision.reset();
-    last_ = 0;
     x_ = y_ = 0;
     last_tick_ = next_move_ = lb_start_ = last_tap_ = next_scroll_ = 0;
 }
@@ -241,7 +240,15 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
         }
         return out;
     }
-    out.view_help = buttons == view && (mode_ != Mode::game || std::abs(pad.left_y) <= .2F);
+    // Commit a solo View tap on release, after ruling out the menu chord and zoom.
+    if (pressed & view)
+        view_pending_ = true;
+    if ((buttons & ~view) || (mode_ == Mode::game && std::abs(pad.left_y) > .2F))
+        view_pending_ = false;
+    if (released & view) {
+        out.view_help = view_pending_;
+        view_pending_ = false;
+    }
     if (pressed & lb) {
         lb_start_ = now;
         if (last_tap_ && now - last_tap_ <= 300) {
