@@ -1,0 +1,13 @@
+# Copy the item under a verified stash cursor
+
+Internal only. Require a preflighted stash slot, expected foreground PID,
+released buttons and modifiers, and exact pointer readback. Use the selected
+CTRL or WIN_AS_CTRL binding once. The host verifies logical Ctrl before C,
+releases keys on cancellation, and rejects sequence races and foreign owners.
+A missing clipboard owner is possible. Exclude other clipboard writers.
+
+Return NO_UPDATE when no new text arrives. Otherwise require a fresh English
+or Traditional Chinese item header. Project only class, rarity, first name
+line and the stack fraction immediately after the separator. The final dash of the
+separator in the fourth field means no recognized stack line. Never treat it
+as a count. No raw text, pre-existing clipboard read, restoration or retry.

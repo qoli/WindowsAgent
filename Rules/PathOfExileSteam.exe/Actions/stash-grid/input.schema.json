@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "layout"
+  ],
+  "properties": {
+    "layout": {
+      "enum": [
+        "NORMAL",
+        "QUAD_TOP",
+        "QUAD_BOTTOM",
+        "CURRENCY",
+        "GEMS_FIRST_ROW"
+      ]
+    }
+  }
+}

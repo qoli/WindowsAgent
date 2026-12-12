@@ -1,0 +1,31 @@
+{
+  "title": "Copy a fresh stash item header and stack fraction",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "schemaVersion": 1,
+  "version": 1,
+  "bindingSource": {
+    "type": "literal-key-v1"
+  },
+  "selector": {
+    "inputField": "modifier"
+  },
+  "gesture": {
+    "type": "copy-fields",
+    "fieldPattern": "\\A(?:物品種類|Item Class): ([^\\r\\n]{1,80})\\r?\\n(?:稀有度|Rarity): ([^\\r\\n]{1,80})\\r?\\n([^\\r\\n]{1,80})\\r?\\n(?:[^\\r\\n]{1,80}\\r?\\n)??-------(?:-\\r?\\n(?:堆疊數量|Stack Size): )?([0-9]{1,7} *\\/ *[0-9]{1,7}|-)(?:\\r?\\n|$)"
+  },
+  "bindings": {
+    "CTRL": {
+      "key": "Key_C"
+    },
+    "WIN_AS_CTRL": {
+      "key": "Key_C"
+    }
+  },
+  "files": [
+    "input.schema.json",
+    "output.schema.json",
+    "TASK.md"
+  ]
+}

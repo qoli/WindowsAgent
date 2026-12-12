@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 2,
+  "version": 1,
+  "title": "Verify the stash panel and measure visible slots",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "permissions": {
+    "memory": null,
+    "file": null,
+    "screen": {
+      "operations": [
+        "readRegion"
+      ],
+      "captureMode": "resident-wgc",
+      "maxCalls": 13,
+      "maxPixels": 44096
+    }
+  },
+  "limits": {
+    "wallTimeMs": 9000,
+    "maxSteps": 4200000,
+    "maxResultBytes": 32768,
+    "maxLogBytes": 512
+  },
+  "entrypoint": "main.star",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json"
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "mode",
+    "layout"
+  ],
+  "properties": {
+    "mode": {
+      "enum": [
+        "GRID",
+        "COPY"
+      ]
+    },
+    "layout": {
+      "enum": [
+        "NORMAL",
+        "QUAD",
+        "CURRENCY",
+        "GEMS_FIRST_ROW"
+      ]
+    },
+    "modifier": {
+      "enum": [
+        "CTRL",
+        "WIN_AS_CTRL"
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "mode": {
+          "const": "COPY"
+        }
+      },
+      "required": [
+        "modifier"
+      ]
+    },
+    {
+      "properties": {
+        "mode": {
+          "const": "GRID"
+        }
+      },
+      "not": {
+        "required": [
+          "modifier"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "source",
+    "times",
+    "cells"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "source": {
+      "const": "resident-wgc"
+    },
+    "times": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 13,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 48
+      }
+    },
+    "cells": {
+      "type": "array",
+      "minItems": 12,
+      "maxItems": 288,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "row": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24
+          },
+          "column": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24
+          },
+          "state": {
+            "enum": [
+              "EMPTY",
+              "OCCUPIED",
+              "UNKNOWN"
+            ]
+          },
+          "x": {
+            "type": "integer",
+            "minimum": 40,
+            "maximum": 845
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 186,
+            "maximum": 991
+          }
+        },
+        "required": [
+          "row",
+          "column",
+          "state",
+          "x",
+          "y"
+        ]
+      }
+    }
+  }
+}

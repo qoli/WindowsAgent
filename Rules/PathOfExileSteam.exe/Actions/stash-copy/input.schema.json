@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "expectedProcessId",
+    "x",
+    "y",
+    "modifier"
+  ],
+  "properties": {
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "x": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2559
+    },
+    "y": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1439
+    },
+    "modifier": {
+      "enum": [
+        "CTRL",
+        "WIN_AS_CTRL"
+      ]
+    }
+  },
+  "anyOf": [
+    {"properties": {"x": {"enum": [58, 128, 198, 268, 338, 408, 478, 548, 618, 688, 758, 828]}, "y": {"enum": [203, 273, 343, 413, 483, 553, 623, 693, 763, 833, 903, 973]}}},
+    {"properties": {"x": {"enum": [40, 75, 110, 145, 180, 215, 250, 285, 320, 355, 390, 425, 460, 495, 530, 565, 600, 635, 670, 705, 740, 775, 810, 845]}, "y": {"enum": [186, 221, 256, 291, 326, 361, 396, 431, 466, 501, 536, 571, 606, 641, 676, 711, 746, 781, 816, 851, 886, 921, 956, 991]}}},
+    {"properties": {"x": {"enum": [72, 136, 200, 264, 328, 392, 456, 520, 584, 648, 712, 776]}, "y": {"enum": [322]}}},
+    {"properties": {"x": {"enum": [84, 165, 246, 354, 444, 534, 642, 723, 804]}, "y": {"enum": [240]}}},
+    {"properties": {"x": {"enum": [84, 165, 246, 354, 444, 534, 804]}, "y": {"enum": [328]}}},
+    {"properties": {"x": {"enum": [84, 165, 246, 399, 489]}, "y": {"enum": [420]}}},
+    {"properties": {"x": {"enum": [624, 714, 804]}, "y": {"enum": [448]}}},
+    {"properties": {"x": {"enum": [84, 165, 246]}, "y": {"enum": [508]}}},
+    {"properties": {"x": {"enum": [714, 804]}, "y": {"enum": [536]}}},
+    {"properties": {"x": {"enum": [84, 165, 246]}, "y": {"enum": [600]}}},
+    {"properties": {"x": {"enum": [804]}, "y": {"enum": [652]}}},
+    {"properties": {"x": {"enum": [309, 399, 489, 579]}, "y": {"enum": [772]}}},
+    {"properties": {"x": {"enum": [201, 282, 363, 444, 525, 606, 687]}, "y": {"enum": [868]}}},
+    {"properties": {"x": {"enum": [201, 282, 363, 444, 525, 606, 687]}, "y": {"enum": [948]}}}
+  ]
+}

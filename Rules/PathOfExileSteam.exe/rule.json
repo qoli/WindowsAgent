@@ -1,6 +1,6 @@
 {
   "schemaVersion": 6,
-  "description": "Path of Exile 2 Steam inventory scanning and bounded bottom-row compaction.",
+  "description": "Path of Exile 2 Steam inventory and stash scanning and bounded bottom-row compaction.",
   "runtimeProfiles": {},
   "actions": {
     "poe2/bottom-row": {
@@ -60,6 +60,43 @@
     },
     "poe2/inventory-copy": {
       "path": "Actions/inventory-copy",
+      "runtime": "windows-key-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/stash-scan": {
+      "path": "Actions/stash-scan",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/stash-grid": {
+      "path": "Actions/stash-grid",
+      "runtime": "windows-observation-v1",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": [],
+      "exposure": "internal"
+    },
+    "poe2/stash-move": {
+      "path": "Actions/stash-move",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/stash-copy": {
+      "path": "Actions/stash-copy",
       "runtime": "windows-key-action-v1",
       "exposure": "internal",
       "execution": {
