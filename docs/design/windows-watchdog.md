@@ -223,7 +223,7 @@ transaction. Inspect `startup.last_status` first when a rollback succeeds.
 
 The explicit `--migrate-startup-grace` option proposes increases by installed
 task executable. Capture Agent requires 125 seconds. Event Stream and Evidence
-Recorder use suggested allowances of 30 and 90 seconds respectively to cover
+Recorder use suggested allowances of 30 and 120 seconds respectively to cover
 observed cold starts with margin. Operators can configure longer allowances.
 New Assist installations use 30 seconds for Event Stream. Existing installations
 retain longer values and all unrelated settings. Preview the proposed plan with

@@ -65,6 +65,7 @@ function Get-TaskSnapshot {
     $exe = switch ($TaskName) {
         "stream" {"windows-event-stream.exe"}
         "web" {"windows-event-web.exe"}
+        "recorder" {"windows-evidence-recorder.exe"}
         "agent" {"windows-capture-agent.exe"}
         default {"windows-watchdog.exe"}
     }
@@ -97,6 +98,7 @@ function Read-WatchdogStatus {
                     "rollback" { $agent.state = "OBSERVATION_FAILED" }
                     "missing" { $agent.id = "unexpected" }
                     "projectionRollback" { $agent.state = "REPAIR_REQUIRED" }
+                    "evidenceRollback" { $agent.state = "OBSERVATION_FAILED" }
                     "late" { $agent.state = "CIRCUIT_OPEN" }
                 }
             }
@@ -104,6 +106,7 @@ function Read-WatchdogStatus {
     }
     $all = @([pscustomobject]$agent,[pscustomobject]@{id="stream"; state="HEALTHY"})
     if ($case -like "projection*") { $all += [pscustomobject]@{id="web"; state="HEALTHY"} }
+    if ($case -like "evidence*") { $all += [pscustomobject]@{id="recorder"; state="HEALTHY"} }
     foreach ($entry in $all) { $entry | Add-Member -NotePropertyName lastObservedAt -NotePropertyValue $owner.lastCycleStartedAt }
     return [pscustomobject]@{schemaVersion=1; watchdog=$owner; targets=$all}
 }
@@ -124,7 +127,7 @@ foreach ($name in $names) {
     [IO.File]::WriteAllText($path, "candidate")
     Add-Content $sum ((Get-FileHash $path).Hash.ToLowerInvariant()+"  "+$file) -Encoding ASCII
 }
-foreach ($case in @("preview","rollback","missing","late","preserve","projection","projectionRollback")) {
+foreach ($case in @("preview","rollback","missing","late","preserve","projection","projectionRollback","evidence","evidenceLonger","evidenceRollback")) {
     foreach ($name in $names) { [IO.File]::WriteAllText((Join-Path $root ("windows-"+$name+".exe")), "original") }
     $optional = Join-Path $root "windows-companion.exe"
     if ($case -in @("preview","preserve","rollback")) { Remove-Item -LiteralPath $optional }
@@ -138,12 +141,30 @@ foreach ($case in @("preview","rollback","missing","late","preserve","projection
         $targets += @{id="web"; startAfterHealthy=@("stream"); probes=@(@{type="process"})
            recovery=@{scheduledTaskName="web"; expectedTaskDescription="fixture"; startupGraceMs=5000;actionTimeoutMs=20000}}
     }
+    if ($case -like "evidence*") {
+        $grace = if ($case -eq "evidenceLonger") { 150000 } else { 90000 }
+        $targets += @{id="recorder"; startAfterHealthy=@(); probes=@(@{type="process"})
+           recovery=@{scheduledTaskName="recorder"; expectedTaskDescription="fixture"; startupGraceMs=$grace;actionTimeoutMs=20000}}
+    }
     [IO.File]::WriteAllText($configPath, (@{targets=$targets; checkIntervalMs=1000} | ConvertTo-Json -Depth 10))
     $original = (Get-FileHash $configPath).Hash
     $json = & (Join-Path $PSScriptRoot "deploy.ps1") -PayloadRoot $payload -DataDir $root -PayloadSha256 (Get-FileHash $sum).Hash.ToLowerInvariant() -DeploymentId ([guid]::NewGuid().ToString("N")) -MigrateProjectionHealth:($case -like "projection*") -MigrateStartupGrace:($case -ne "preserve" -and $case -notlike "projection*") -ValidateOnly:($case -eq "preview")
     $r = $json | ConvertFrom-Json
     if ($case -in @("preview","rollback") -and (Test-Path -LiteralPath $optional)) { throw "unexpected optional artifact" }
     if ($case -eq "preserve" -and [IO.File]::ReadAllText($optional) -cne "candidate") { throw "optional artifact not added" }
+    if ($case -like "evidence*") {
+        $recommend = @($r.previous_plan.recommended_changes | Where-Object { $_.id -eq "recorder" })
+        $installed = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).targets | Where-Object { $_.id -eq "recorder" }
+        if ($case -eq "evidenceLonger") {
+            if ($recommend.Count -or $installed.recovery.startupGraceMs -ne 150000 -or $r.status -ne "SUCCEEDED") { throw $json }
+        } else {
+            if ($recommend.Count -ne 1 -or $recommend[0].recommended_ms -ne 120000 -or $recommend[0].current_ms -ne 90000) { throw $json }
+            if ($case -eq "evidenceRollback") {
+                if ($r.status -ne "ROLLED_BACK" -or !$r.rollback_verified -or (Get-FileHash $configPath).Hash -ne $original) { throw $json }
+            } elseif ($r.status -ne "SUCCEEDED" -or !$r.config_migrated -or $installed.recovery.startupGraceMs -ne 120000) { throw $json }
+        }
+        continue
+    }
     if ($case -like "projection*") {
         if ($r.projection_probes.Count -ne 1 -or $r.projection_probes[0].url -ne "http://127.0.0.1:8795/healthz") { throw $json }
         if ($case -eq "projection") {

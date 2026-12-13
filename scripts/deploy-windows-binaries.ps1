@@ -275,12 +275,12 @@ function Add-ProjectionHealthProbes {
 
 function Get-StartupPlan {
     param($Config, [hashtable]$Tasks, [int]$MinimumSeconds)
-    # Allow one full cold start. Task operations are serial; independent
-    # initialization overlaps. Include a complete probe pass at each level.
+    # Budget conservatively for both serial and independent task recovery.
+    # Include a full cold start. Include a complete probe pass at each level.
     $recommended = @{
         "windows-capture-agent.exe" = 125000
         "windows-event-stream.exe" = 30000
-        "windows-evidence-recorder.exe" = 90000
+        "windows-evidence-recorder.exe" = 120000
     }
     $changes = @()
     $passMs = [long]$Config.checkIntervalMs

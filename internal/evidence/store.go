@@ -119,6 +119,14 @@ type Store struct {
 var ErrRangeNotCommitted = errors.New("evidence range includes uncommitted recording")
 
 func OpenStore(root string, config Config, factory EncoderFactory) (*Store, error) {
+	return OpenStoreWithStats(root, config, factory, &OpenStats{})
+}
+
+func OpenStoreWithStats(root string, config Config, factory EncoderFactory, stats *OpenStats) (*Store, error) {
+	if stats == nil {
+		return nil, errors.New("evidence startup metrics are required")
+	}
+	*stats = OpenStats{}
 	if !filepath.IsAbs(root) {
 		return nil, errors.New("evidence data root must be absolute")
 	}
@@ -134,15 +142,11 @@ func OpenStore(root string, config Config, factory EncoderFactory) (*Store, erro
 		}
 	}
 	store := &Store{root: root, config: config, factory: factory, contact: make(chan struct{}, 1)}
-	segments, err := store.listSegments(context.Background(), time.Time{}, time.Time{})
+	available, err := store.scanCommitted(context.Background(), stats)
 	if err != nil {
 		return nil, fmt.Errorf("scan committed evidence segments: %w", err)
 	}
-	for _, segment := range segments {
-		if segment.End.After(store.available) {
-			store.available = segment.End
-		}
-	}
+	store.available = available
 	return store, nil
 }
 
@@ -362,26 +366,9 @@ func (s *Store) requireCommittedRange(from, to time.Time) error {
 
 func (s *Store) listSegments(ctx context.Context, from, to time.Time) ([]SegmentManifest, error) {
 	segments := make([]SegmentManifest, 0)
-	root := filepath.Join(s.root, "segments")
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
-			return nil
-		}
-		data, err := os.ReadFile(path)
+	err := s.walkManifests(ctx, func(path string) error {
+		segment, err := s.readManifest(path)
 		if err != nil {
-			return err
-		}
-		var segment SegmentManifest
-		if err = json.Unmarshal(data, &segment); err != nil {
-			return fmt.Errorf("decode evidence video segment %s: %w", entry.Name(), err)
-		}
-		if err = validateSegment(segment, entry.Name(), s.config.TargetExecutable); err != nil {
 			return err
 		}
 		if from.IsZero() || (segment.Start.Before(to) && segment.End.After(from)) {
@@ -390,9 +377,6 @@ func (s *Store) listSegments(ctx context.Context, from, to time.Time) ([]Segment
 		return nil
 	})
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return segments, nil
-		}
 		return nil, err
 	}
 	sort.Slice(segments, func(i, j int) bool { return segments[i].Start.Before(segments[j].Start) })

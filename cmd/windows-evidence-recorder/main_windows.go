@@ -26,7 +26,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/wgc"
 )
 
-type options struct{ config, dataDir, listen, tokenFile string }
+type options struct{ config, dataDir, listen, tokenFile, startupReport string }
 
 func main() {
 	if err := run(); err != nil {
@@ -35,10 +35,17 @@ func main() {
 	}
 }
 func run() error {
+	started := time.Now()
 	opts, err := parseFlags(os.Args[1:])
 	if err != nil {
 		return err
 	}
+	report := newStartup(opts.startupReport, started)
+	defer func() {
+		if report.State == "starting" {
+			report.advance("failed")
+		}
+	}()
 	config, err := evidence.LoadConfig(opts.config)
 	if err != nil {
 		return err
@@ -50,20 +57,24 @@ func run() error {
 	encoderFactory := evidence.EncoderFactoryFunc(func(path string, format evidence.VideoFormat) (evidence.SegmentEncoder, error) {
 		return mfvideo.NewEncoder(path, mfvideo.Format{Width: format.Width, Height: format.Height, FramesPerSecond: format.FramesPerSecond, Bitrate: format.Bitrate})
 	})
-	store, err := evidence.OpenStore(opts.dataDir, config, encoderFactory)
+	report.advance("openStore")
+	store, err := evidence.OpenStoreWithStats(opts.dataDir, config, encoderFactory, &report.Store)
 	if err != nil {
 		return err
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	report.advance("frameTap")
 	tap, err := frametap.CreatePublisher(config.FrameTap.Name)
 	if err != nil {
 		return err
 	}
 	defer tap.Close()
+	report.advance("wgc")
 	capturer, err := wgc.New(logger)
 	if err != nil {
 		return err
 	}
+	report.advance("controller")
 	recordingIndicator := recordingindicator.NewPublisher()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -77,11 +88,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	report.advance("listen")
 	listener, err := net.Listen("tcp", opts.listen)
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
+	report.advance("listening")
 	server := &http.Server{Handler: api.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 10 * time.Minute, IdleTimeout: 60 * time.Second}
 	errorsChannel := make(chan error, 1)
 	go func() {
@@ -112,16 +125,23 @@ func parseFlags(args []string) (options, error) {
 	flags.StringVar(&o.dataDir, "data-dir", "", "absolute evidence data directory")
 	flags.StringVar(&o.listen, "listen", "127.0.0.1:8792", "loopback evidence API listen address")
 	flags.StringVar(&o.tokenFile, "token-file", "", "absolute bearer token file")
+	flags.StringVar(&o.startupReport, "startup-report", "", "absolute local startup timing report (default data directory)")
 	if err := flags.Parse(args); err != nil {
 		return options{}, err
 	}
 	if flags.NArg() != 0 {
 		return options{}, errors.New("positional arguments are not accepted")
 	}
-	for name, value := range map[string]string{"--config": o.config, "--data-dir": o.dataDir, "--token-file": o.tokenFile} {
+	if o.startupReport == "" {
+		o.startupReport = filepath.Join(o.dataDir, "startup.json")
+	}
+	for name, value := range map[string]string{"--startup-report": o.startupReport, "--config": o.config, "--data-dir": o.dataDir, "--token-file": o.tokenFile} {
 		if !filepath.IsAbs(value) {
 			return options{}, fmt.Errorf("%s must be an absolute path", name)
 		}
+	}
+	if filepath.Base(o.startupReport) != "startup.json" || strings.EqualFold(filepath.Clean(o.startupReport), filepath.Clean(o.config)) || strings.EqualFold(filepath.Clean(o.startupReport), filepath.Clean(o.tokenFile)) {
+		return options{}, errors.New("--startup-report requires a dedicated startup.json")
 	}
 	host, port, err := net.SplitHostPort(o.listen)
 	if err != nil || port == "" || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {

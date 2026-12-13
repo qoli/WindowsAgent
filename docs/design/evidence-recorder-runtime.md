@@ -31,6 +31,22 @@ without its own trigger or restart policy. The external Watchdog keeps that
 control process available. Process start or recovery is not recording activity:
 only an authenticated finite-run request starts WGC and evidence capture.
 
+Before listening, the Recorder validates every committed segment manifest with
+the same decoder used for exports. Up to four workers read manifests. Startup
+retains only the intervals needed to reject overlaps and establish the latest
+committed end. A missing, unreadable or malformed entry fails startup. There is
+no persistent index or deletion of old recordings.
+
+The local `startup.json` in the data directory records the process ID,
+start time, runtime, current phase, elapsed milliseconds, phase timings and
+the manifest count, worker count and scan time within `openStore`. Configuration,
+frame tap, WGC construction, controller and listen times are separate.
+`--startup-report` may point to a dedicated absolute `startup.json` for an
+isolated run. Check the PID and start time before using the report. It is
+diagnostic only. Readiness still requires the installed process and HTTP
+health probe. The optional Watchdog grace migration allows 120 seconds and
+honors earlier readiness or a longer configured allowance.
+
 Before starting the session, the process requests Windows borderless-capture
 access and requires `IsBorderRequired=false` to read back exactly. Unsupported,
 denied, canceled, timed-out, or mismatched permission state is a terminal
