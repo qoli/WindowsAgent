@@ -398,9 +398,11 @@ foreground and bound each press. Build and start the Windows x64 CLI separately.
 
 ### Companion processes
 
-[Companion-hosted Skills](tools/companion/README.md) are an optional
-Watchdog target in the interactive session. Enable the installed executable
-with `scripts/install-windows-companion.ps1 -Action Enable -Apply`. The client
+[Companion-hosted Skills](tools/companion/README.md) run in an optional
+Watchdog target in the interactive session. Once the Watchdog is running,
+preview the change with `scripts/install-windows-companion.ps1 -Action Enable`
+and add `-Apply` to register the triggerless task and enable monitoring.
+Use `-Action Disable -Apply` to remove the target and its task. The client
 opens a TLS session through a fixed HTTP Upgrade at `GET /v1/companion` on
 the configured Agent. No separate inbound LAN port or client pairing is
 required. **All clients with network access on the trusted LAN share the
@@ -519,11 +521,13 @@ during an upgrade.
 
 ### Deploy binaries
 
-`scripts/deploy-windows-agent.sh` is the transactional macOS interface for the
-twelve installed WindowsAgent binaries. It builds and hashes the payload,
+`scripts/deploy-windows-agent.sh` builds and hashes the 13 executables in
+the [Windows deployment manifest](scripts/deploy-windows-binaries.ps1),
 reads the installed Scheduled Tasks and Watchdog configuration as the deployment
 map, preserves their exact actions, replaces only mapped binaries, and restores
 the previous verified set if replacement or health validation fails.
+The first upgrade can add `windows-companion.exe` without enabling the
+service. Enable it separately as described under [Companion processes](#companion-processes).
 
 Always provide the intended SSH host explicitly in public or shared commands:
 
@@ -539,12 +543,15 @@ receipt under `.build/binary-deployments/`. A dirty worktree is rejected unless
 `--allow-dirty` is explicitly supplied.
 
 Preflight reports the installed startup budgets and suggested increases in
-`previous_plan.recommended_changes`. Run the first command to preview the
-changes. The second command publishes the binaries and applies the increases.
+`previous_plan.recommended_changes`. `--migrate-startup-grace` raises short
+budgets, including the 120-second Evidence Recorder allowance, and preserves
+longer values. `--migrate-projection-health` adds missing loopback readiness
+probes to configured Action OSD and Event Web targets. Either option can be
+used independently. Preview both changes before applying them.
 
 ```bash
-./scripts/deploy-windows-agent.sh --host <ssh-host> --migrate-startup-grace --validate-only
-./scripts/deploy-windows-agent.sh --host <ssh-host> --migrate-startup-grace
+./scripts/deploy-windows-agent.sh --host <ssh-host> --migrate-startup-grace --migrate-projection-health --validate-only
+./scripts/deploy-windows-agent.sh --host <ssh-host> --migrate-startup-grace --migrate-projection-health
 ```
 
 Migration backs up the original bytes and restores them if publication fails.
