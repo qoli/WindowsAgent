@@ -20,7 +20,7 @@ func main() {
 	ready := flag.String("ready-file", "", "new public pairing metadata file (default stdout)")
 	lifetime := flag.Duration("ttl", 30*time.Minute, "session lifetime, maximum 8h")
 	hash := flag.String("token-sha256", "", "SHA-256 of the Harness pairing secret")
-	digest := flag.Bool("digest", false, "print the reviewed Skill bundle SHA-256 and exit")
+	digest := flag.Bool("digest", false, "print the reviewed catalog SHA-256 (bundle for a single Skill) and exit")
 	resident := flag.Bool("resident", false, "stay in the current Windows login, dial the fixed --connect peer only on wake")
 	wake := flag.String("wake", "", "signal a resident by certificate fingerprint")
 	stopResident := flag.String("stop", "", "end a resident by certificate fingerprint")

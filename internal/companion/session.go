@@ -96,7 +96,7 @@ func (s *Server) Serve(ctx context.Context, addr, ready string, reverse bool) er
 	}
 
 	defer raw.Close()
-	cleanup, err := publish(ready, Object{"address": raw.Addr().String(), "reverse": reverse, "certificateSha256": pin, "bundleSha256": s.Digest})
+	cleanup, err := publish(ready, s.readiness(raw.Addr().String(), pin, reverse, false))
 	if err != nil {
 		return err
 	}

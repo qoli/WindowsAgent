@@ -72,12 +72,15 @@ func (p *provider) server(auth [32]byte) (*c.Server, error) {
 	selectSections["uniqueItems"] = true
 	selectSections["minItems"] = 1
 	selectSections["maxItems"] = 2
-	return c.New(c.Skill{Metadata: c.Metadata{ID: "poe2.profile", Version: "1.0.0", Description: "Inspect PoE2 characters, equipped items and skills for leveling and Build comparisons.", Effects: []string{"account.read"}}, Guide: guide, Operations: map[string]c.Operation{
+	profile := c.Skill{Metadata: c.Metadata{ID: "poe2.profile", Version: "1.0.0", Description: "Inspect PoE2 characters, equipped items and skills for leveling and Build comparisons.", Effects: []string{"account.read"}}, Guide: guide, Operations: map[string]c.Operation{
 		"list-characters": {Input: object(obj{}), Output: result(obj{"characters": array(character)}, "characters"), Run: p.list},
 		"get-profile":     {Input: object(obj{"characterRef": text, "sections": selectSections}, "characterRef", "sections"), Output: result(obj{"character": character, "sections": sections}, "character", "sections"), Run: p.profile},
-	}}, auth, map[string]c.Operation{
+	}}
+	account := map[string]c.Operation{
 		"status": {Input: object(obj{}), Output: object(obj{"accessValid": obj{"type": "boolean"}, "refreshAvailable": obj{"type": "boolean"}}, "accessValid", "refreshAvailable"), Run: p.status},
 		"begin":  {Input: object(obj{"clientId": obj{"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,96}$"}, "contact": obj{"type": "string", "pattern": "^[a-zA-Z0-9._+@-]{3,128}$"}, "port": obj{"type": "integer", "minimum": 1024, "maximum": 65535}}, "clientId", "contact", "port"), Output: object(obj{"url": str}, "url"), Run: p.begin},
 		"finish": {Input: object(obj{"code": obj{"type": "string", "minLength": 1, "maxLength": 4096}, "state": text}, "code", "state"), Output: object(obj{"scope": text}, "scope"), Run: p.finish},
-	})
+	}
+	links := p.linkSkill(profile.Operations["list-characters"], text, character, result)
+	return c.New(profile, auth, account, links)
 }

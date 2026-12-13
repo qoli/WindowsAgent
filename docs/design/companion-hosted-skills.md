@@ -3,14 +3,15 @@
 ## Current status
 
 **Partially landed.** The standalone console binary and the
-[Harness client](../../tools/companion/README.md) support one pinned Skill,
-one session and one account binding. The first Windows acceptance used
+[Harness client](../../tools/companion/README.md) support a pinned catalog
+of read-only Skills in one session with one account binding. Version 1.0.0
+of both `poe2.profile` and `poe2.skill-links` is available. The first Windows acceptance used
 outbound TCP, server-side TLS, browser PKCE on the Harness host and live
 GGG reads. Discovery, equipment, linked supports and a skills-only read
 were verified. No Capture Agent routes or Rule changes are required.
 Resident mode preserves pairing across Harness clients in the same Windows
 login and rotates refresh tokens on demand. Cross-login credential storage,
-background synchronization, multi-Skill selection, automated installation
+background synchronization, automated installation
 and binary release packaging remain deferred.
 
 ## Decision
@@ -48,8 +49,8 @@ identity. Neither path requires the other to be healthy.
   Build preferences and ranking belong to the current task. The bundled
   [player-state composition](../../.agents/skills/use-windows-pc/references/poe2-player-state.md)
   preserves observation identity, scope and timestamps. Discovery advertises
-  it separately under `harnessCompositions`. Only the profile operations
-  execute on the paired Companion.
+  it separately under `harnessCompositions` when the profile Skill is selected.
+  Profile and skill-link operations execute on the paired Companion.
 
 ## Resident lifecycle
 
@@ -64,8 +65,8 @@ Windows process dials the fixed peer once, serves pinned TLS with bearer
 authentication, then returns to waiting. No idle polling or inbound Windows
 listener is needed. A failed wake or connection has no automatic retry.
 
-The Harness trusts the original provisioning channel and the reviewed bundle
-digest separately. A different host, changed TLS identity or unreviewed
+The Harness trusts the original provisioning channel and its independently
+reviewed catalog digest separately. A different host, changed TLS identity or unreviewed
 bundle stops discovery. Re-pair after a process restart. The private Harness
 directory holds a pairing secret and public application metadata. GGG tokens
 are never serialized there. The browser handles the short-lived authorization
@@ -91,25 +92,28 @@ resolve only at that origin. Reject redirects and unsupported protocol versions.
 1. `GET /v1/skills` returns bounded metadata. Listing Skills fetches no player
    data, requires no game capture and initiates no GGG login.
 
-   ```json
-   {
-     "protocol": 1,
-     "skills": [{
-       "id": "poe2.profile",
-       "version": "1.0.0",
-       "description": "Inspect PoE2 characters, equipped items and skills for leveling and Build comparisons.",
-       "requiresForeground": false,
-       "effects": ["account.read"]
-     }]
-   }
-   ```
+   The protocol 1 document includes `accountSkill` and a sorted `skills`
+   array for multi-Skill builds. Each entry carries `id`, `version`,
+   `description`, `requiresForeground`, `effects` and `bundleSha256`. The
+   host registers up to 16 unique IDs with one version per ID. No entry
+   can add another account route. These integrations support only
+   `account.read` and require no foreground process.
 
-2. `GET /v1/skills/poe2.profile/versions/1.0.0` returns the selected immutable
-   bundle. It contains metadata, authored `SKILL.md` and JSON Schemas for
-   each operation. The client checks the exact bytes against a digest from
-   the reviewed local build. A digest in the same response cannot establish
-   trust. The first client rejects multiple entries, unknown effects, changed
-   content and undeclared operations.
+2. The Harness checks the catalog's exact bytes against the SHA-256
+   produced by its own reviewed build. It then selects an exact ID and
+   version and verifies the chosen bundle against that catalog entry.
+   For example, `GET /v1/skills/poe2.skill-links/versions/1.0.0` returns
+   the metadata, authored guide and schemas of the link-only projection.
+   The catalog digest covers every bundle digest and the primary account
+   owner. A peer-provided digest by itself establishes no trust.
+
+   A multi-Skill session publishes `catalogSha256` in its readiness file.
+   A single-Skill session publishes only `bundleSha256`, retaining the
+   legacy direct pin. The client rejects ambiguous readiness, duplicate
+   IDs, changed metadata, unknown effects and mismatched versions. It
+   checks a legacy guide before returning catalog metadata. Omitting
+   the selector always requests `poe2.profile@1.0.0`. Account endpoints
+   stay bound to that identity. No lookup chooses the first result.
 
 3. `POST /v1/skills/poe2.profile/versions/1.0.0/operations/get-profile`
    accepts a schema-checked request. The Companion checks caller permission,
@@ -164,8 +168,12 @@ resolve only at that origin. Reject redirects and unsupported protocol versions.
 
 ## Operating guide
 
-The embedded [SKILL.md](../../internal/poe2profile/SKILL.md) owns the
-workflow. The example above lacks link evidence. It cannot establish that
+The [profile guide](../../internal/poe2profile/SKILL.md) covers equipment
+and Build questions. The [skill-link guide](../../internal/poe2profile/skilllinks/SKILL.md)
+uses `list-characters` and `get-skill-links` for the smaller projection.
+The two operations share roster identity, authorization, refresh and
+cooldown across Skills. Each character read fetches upstream once.
+An identity mismatch invalidates the reference in both Skills. The example above lacks link evidence. It cannot establish that
 Lightning Rod has an empty socket. Profile-only questions require no foreground game. The resident client uses
 the Capture Agent solely to run the wake helper.
 

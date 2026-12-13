@@ -22,7 +22,7 @@ func TestResidentReusesPinAndStopsWhileIdle(t *testing.T) {
 	}
 	defer receiver.Close()
 	secret := strings.Repeat("b", 64)
-	server, err := New(Skill{Metadata: Metadata{ID: "example", Version: "1.0"}}, sha256.Sum256([]byte(secret)), nil)
+	server, err := New(fixtureSkill("example"), sha256.Sum256([]byte(secret)), nil, fixtureSkill("another"))
 	if err != nil {
 		t.Fatal(err)
 	}

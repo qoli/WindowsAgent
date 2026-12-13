@@ -1,4 +1,4 @@
-# Paired profile session
+# Paired Companion Skills
 
 Build this experimental companion separately. It uses a foreground-independent
 HTTPS service, a single temporary account binding and the Python 3.10+ standard
@@ -11,7 +11,8 @@ access. Keep all session files outside the checkout.
 ## Prepare the Harness
 
 From the repository root on a Mac or Linux Harness host, review the
-[guide](../../internal/poe2profile/SKILL.md) and implementation, then build
+[profile guide](../../internal/poe2profile/SKILL.md),
+[skill-link guide](../../internal/poe2profile/skilllinks/SKILL.md) and implementation, then build
 from that revision. Use a new private directory for every session.
 
 ```sh
@@ -23,8 +24,14 @@ go build -o .build/companion ./cmd/windows-companion
 python3 tools/companion/client.py "$session" init
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o .build/windows-companion.exe ./cmd/windows-companion
 python3 scripts/verify-windows-pe-subsystem.py .build/windows-companion.exe --expect console
-python3 tools/companion/test_client.py
+python3 -m unittest discover -s tools/companion
 ```
+
+The reviewed build's `--digest` pins the entire catalog. The client checks
+its exact bytes, then the selected bundle's SHA-256 from that verified
+catalog before using its guide or operations. Existing single-Skill sessions
+continue to pin the original bundle directly. No local pairing is upgraded
+automatically. A new build or changed catalog requires a separate review.
 
 The init command prints the SHA-256 of a random pairing secret. Transfer
 only this hash and the verified Windows binary to the operator. Never copy
@@ -37,7 +44,7 @@ the disposable directory and init steps. Use an already trusted PC configured
 by `use-windows-pc`. Place the reviewed Windows executable in a user-owned,
 writable directory. In a Bash shell, run the following with its absolute
 Windows drive path. Pairing reads back the executable, verifies its bytes,
-starts it hidden in the interactive session and discovers the pinned guide.
+starts it hidden in the interactive session and discovers the pinned catalog.
 It requires the configured SFTP and execution services. Bootstrap trust
 depends on the operator's private network and trusted endpoints.
 
@@ -45,7 +52,8 @@ depends on the operator's private network and trusted endpoints.
 skill_root="$PWD/.agents/skills/use-windows-pc"
 source "$skill_root/scripts/resolve-pc.sh"
 python3 tools/companion/pair.py '<absolute Windows path to windows-companion.exe>'
-"$skill_root/scripts/companion.sh" discover
+"$skill_root/scripts/companion.sh" catalog
+"$skill_root/scripts/companion.sh" discover --skill poe2.skill-links@1.0.0
 "$skill_root/scripts/companion.sh" status
 ```
 
@@ -96,6 +104,36 @@ TCP direction changes while Windows still serves TLS. The receiver prints
 the catalog and accepts one command per line. Use `guide`, `login`,
 `invoke list-characters {}`, `invoke get-profile <JSON>` and `quit`.
 Disconnect ends this session. The client never reconnects automatically.
+
+## Select a Skill
+
+The `catalog` command returns metadata without account data. Use an exact
+`--skill ID@VERSION` with `guide`, `invoke` or resident `discover`. Omitting
+the selector preserves the original `poe2.profile@1.0.0` workflow, independent
+of catalog order. Account login and status belong to the profile Skill.
+Neither guide selection nor version failure triggers an account request.
+
+| Selector | Operations | Evidence |
+| --- | --- | --- |
+| `poe2.profile@1.0.0` | `list-characters`, `get-profile` | Selected equipment and skills sections with item details |
+| `poe2.skill-links@1.0.0` | `list-characters`, `get-skill-links` | Skill names, observed children and explicit support markers |
+
+Both use the same authorized roster. A link-only read fetches the character
+once and omits equipment and modifiers from the result. An absent skills
+section has unknown coverage. A null child list and an observed empty list
+remain distinct.
+
+```sh
+python3 tools/companion/client.py "$session" guide --skill poe2.skill-links@1.0.0
+echo '{}' | python3 tools/companion/client.py "$session" invoke list-characters --skill poe2.skill-links@1.0.0
+echo '{"characterRef":"<selected-ref>"}' |
+  python3 tools/companion/client.py "$session" invoke get-skill-links --skill poe2.skill-links@1.0.0
+```
+
+In the interactive receiver, put the selector after the command. Use
+`guide poe2.skill-links@1.0.0` or
+`invoke poe2.skill-links@1.0.0 list-characters {}`. Missing versions,
+undeclared operations and mismatched pins stop the request.
 
 ## Authorize and inspect
 

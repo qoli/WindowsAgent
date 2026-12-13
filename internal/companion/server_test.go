@@ -12,7 +12,7 @@ func TestPairingAndOutputValidation(t *testing.T) {
 	secret := strings.Repeat("a", 64)
 	run := func(context.Context, Object) (Object, *Failure) { return Object{"unexpected": "private"}, nil }
 	op := Operation{Input: Object{"type": "object"}, Output: Object{"type": "object", "additionalProperties": false}, Run: run}
-	s, err := New(Skill{Metadata: Metadata{ID: "example", Version: "1"}, Operations: map[string]Operation{"read": op}}, sha256.Sum256([]byte(secret)), nil)
+	s, err := New(Skill{Metadata: Metadata{ID: "example", Version: "1", Description: "Read fixture", Effects: []string{"account.read"}}, Guide: "Fixture", Operations: map[string]Operation{"read": op}}, sha256.Sum256([]byte(secret)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

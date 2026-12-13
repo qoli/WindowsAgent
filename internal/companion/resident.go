@@ -32,7 +32,7 @@ func (s *Server) resident(ctx context.Context, peer, ready string, watch func(st
 	if err != nil {
 		return err
 	}
-	cleanup, err := publish(ready, Object{"address": peer, "reverse": true, "resident": true, "certificateSha256": pin, "bundleSha256": s.Digest})
+	cleanup, err := publish(ready, s.readiness(peer, pin, true, true))
 	if err != nil {
 		return err
 	}

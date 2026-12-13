@@ -13,7 +13,7 @@ import sys
 from pathlib import Path, PureWindowsPath
 
 import poe2_player_state as player_state
-from companion_client import Client, run
+from companion_client import PROFILE, Client, run, validate_review
 
 
 def signal(origin, executable, pin, operation):
@@ -55,7 +55,9 @@ def signal(origin, executable, pin, operation):
     return report["invocationId"]
 
 
-def paired(directory, origin, command, operation=None, payload=None):
+def paired(directory, origin, command, operation=None, payload=None, selector=PROFILE):
+    if selector != PROFILE and command not in ("invoke", "guide", "discover"):
+        raise SystemExit("Unsupported command for Skill selection")
     if not (directory / "pair.json").is_file():
         raise SystemExit("COMPANION_NOT_PAIRED")
     pair = json.loads((directory / "pair.json").read_text())
@@ -80,8 +82,7 @@ def paired(directory, origin, command, operation=None, payload=None):
         )
     ):
         raise SystemExit("Invalid receiver metadata")
-    if meta["bundleSha256"] != (directory / "reviewed.sha256").read_text().strip():
-        raise SystemExit("Unreviewed Skill bundle")
+    validate_review(meta, (directory / "reviewed.sha256").read_text().strip())
     pin = meta["certificateSha256"]
     if command == "stop":
         return {"stopRequested": signal(origin, pair["executable"], pin, "stop")}
@@ -95,9 +96,10 @@ def paired(directory, origin, command, operation=None, payload=None):
             if command == "player-state":
                 return player_state.compose(client, payload)
             if command == "discover":
-                _, skill = client.load()
+                catalog, _, skill = client.select(selector)
                 return {
                     "wakeInvocation": invocation,
+                    "skills": catalog["skills"],
                     "id": skill["id"],
                     "version": skill["version"],
                     "description": skill["description"],
@@ -108,7 +110,7 @@ def paired(directory, origin, command, operation=None, payload=None):
                     else [],
                     "guide": skill["SKILL.md"],
                 }
-            return run(client, directory, command, operation, payload)
+            return run(client, directory, command, operation, payload, selector)
         finally:
             if client.connection:
                 client.connection.close()
@@ -122,6 +124,7 @@ def main():
         default="discover",
         choices=[
             "player-state",
+            "catalog",
             "discover",
             "guide",
             "login",
@@ -131,7 +134,12 @@ def main():
         ],
     )
     parser.add_argument("operation", nargs="?")
+    parser.add_argument("--skill", metavar="ID@VERSION")
     args = parser.parse_args()
+    if args.skill is not None and (
+        not args.skill or args.command not in ("guide", "discover", "invoke")
+    ):
+        parser.error("--skill requires guide, discover or invoke")
     if (args.command == "invoke") != bool(args.operation):
         parser.error("invoke requires one operation, other commands take no arguments")
     env = Path(
@@ -147,6 +155,7 @@ def main():
         args.command,
         args.operation,
         payload,
+        args.skill or PROFILE,
     )
     print(json.dumps(result, ensure_ascii=False))
 

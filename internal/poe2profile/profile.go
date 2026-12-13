@@ -84,30 +84,39 @@ type equipped struct {
 	Children []item `json:"socketedItems"`
 }
 
-func (p *provider) profile(ctx context.Context, in obj) (obj, *failure) {
+type characterDetail struct {
+	character
+	Equipment, Skills []equipped
+}
+
+// Fetch once per operation under the provider lock. Each Skill projects
+// only its own fields from this response. The account and roster are shared.
+func (p *provider) readCharacter(ctx context.Context, ref string) (obj, *characterDetail, *failure) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	ref := in["characterRef"].(string)
 	ch, ok := p.roster[ref]
 	if !ok {
-		return nil, fail("CHARACTER_SELECTION_REQUIRED", 409)
+		return nil, nil, fail("CHARACTER_SELECTION_REQUIRED", 409)
 	}
-	var data struct {
-		Character struct {
-			character
-			Equipment, Skills []equipped
-		}
-	}
+	var data struct{ Character characterDetail }
 	if f := p.request(ctx, endpoint+"/"+url.PathEscape(ch.Name), nil, &data); f != nil {
-		return nil, f
+		return nil, nil, f
 	}
 	current := data.Character
 	if current.ID != ch.ID || current.Name != ch.Name || current.League != ch.League || current.Class != ch.Class {
 		delete(p.roster, ref)
-		return nil, fail("CHARACTER_MISMATCH", 409)
+		return nil, nil, fail("CHARACTER_MISMATCH", 409)
 	}
 	r := p.result("ggg.character")
 	r["character"] = current.summary(ref)
+	return r, &current, nil
+}
+
+func (p *provider) profile(ctx context.Context, in obj) (obj, *failure) {
+	r, current, f := p.readCharacter(ctx, in["characterRef"].(string))
+	if f != nil {
+		return nil, f
+	}
 	sections := obj{}
 	for _, section := range in["sections"].([]any) {
 		name := section.(string)

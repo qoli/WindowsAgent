@@ -397,10 +397,12 @@ foreground and bound each press. Build and start the Windows x64 CLI separately.
 
 ### Companion processes
 
-The experimental [Companion-hosted Skill](tools/companion/README.md) runs
-separately from the Capture Agent. Build it from source to discover the
-`poe2.profile` guide and query characters, equipment and skills through a
-paired HTTPS session. Its optional Windows resident mode serves separate
+The experimental [Companion-hosted Skills](tools/companion/README.md) run
+separately from the Capture Agent. A paired HTTPS session exposes a pinned
+catalog. Select `poe2.profile@1.0.0` for character, equipment and skill reads
+or `poe2.skill-links@1.0.0` for a smaller projection of skill links. They
+share one account binding and need no foreground game. Selectors never
+switch versions automatically. Optional Windows resident mode serves separate
 Harness invocations throughout a Windows login and refreshes authorized reads
 on demand. It has no scheduled installation, default LAN port or release
 catalog entry.

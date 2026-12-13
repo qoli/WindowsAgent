@@ -16,6 +16,9 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / ".agents/skills/use-windows-pc/scripts"
 BUILD = ROOT / ".build"
 
+sys.path.insert(0, str(SCRIPTS))
+from companion_client import validate_review  # noqa: E402
+
 
 def fetch(remote, local, *, await_creation=False):
     source = "/" + remote.as_posix()
@@ -121,10 +124,11 @@ def pair(exe):
     )
     fetch(ready, target / "ready.json", await_creation=True)
     meta = json.loads((target / "ready.json").read_text())
+    validate_review(meta, bundle)
     if (
         meta.get("resident") is not True
         or meta["address"] != peer
-        or meta["bundleSha256"] != bundle
+        or meta.get("reverse") is not True
     ):
         raise SystemExit("Resident metadata mismatch")
     (target / "pair.json").write_text(
@@ -140,7 +144,10 @@ def pair(exe):
     )
     print(
         json.dumps(
-            {k: result[k] for k in ("wakeInvocation", "id", "version", "operations")}
+            {
+                k: result[k]
+                for k in ("wakeInvocation", "id", "version", "operations", "skills")
+            }
         )
     )
 
