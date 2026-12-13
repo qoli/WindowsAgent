@@ -3,7 +3,56 @@
 Run these optional local tools from the WindowsAgent source checkout.
 They use the [configured PC](../../.agents/skills/use-windows-pc/references/pc-env.md).
 The portable PC Skill ships separately. Its catalog lists only Remote Skills
-served by the Companion. The Currency tab command needs no Companion.
+served by the Companion. The snapshot and Currency commands need no Companion.
+
+## Take a snapshot
+
+Run the [snapshot Action](../../Rules/PathOfExileSteam.exe/Actions/snapshot/TASK.md)
+through its live watcher. Use Python with Pillow, the matched Steam Rule and
+the pinned PP-OCRv6 DirectML runtime. Stand beside the personal stash in a
+safe town or hideout. Use the Traditional Chinese client at 2560×1440 with
+default scale and bindings. The stash label must be visible near the centre
+when the sheet closes. Pin the tab list open with all 1–24 tabs visible,
+no folders, filters or overlays. Keep the cursor empty, release controls and
+avoid concurrent input or clipboard changes. Item copies overwrite the clipboard.
+
+If the workspace specifies a Python screenshot helper, export its absolute
+path as `WINDOWS_AGENT_CAPTURE_HELPER` before running the command. Otherwise
+the watcher uses the PC Skill's `capture.sh`. A failed capture stops the
+handoff. Choose `WIN_AS_CTRL` only when the Windows key is mapped to Ctrl.
+
+```sh
+printf '%s\n' '{"modifier":"CTRL"}' | tools/poe2/harness.sh snapshot
+```
+
+One invocation opens and closes the character sheet, locates the isolated
+personal stash label, opens it and visits the tabs. It leaves the Currency
+tab open if present. The watcher captures the character during a four-second
+hold and checks the terminal result before capturing currency. The journal
+alone cannot reproduce the images. The limits are 15 minutes, 1,024 item
+probes and 210 seconds per grid scan.
+
+Use the returned paths in the private output directory under `TMPDIR`.
+
+- `characterImage.image_path` points to `character.png`. Read the visible
+  sheet directly. The watcher does no OCR on character statistics.
+- `stash.json_path` points to `stash.json`. Read `tabs` in tab list order.
+  Each item has its one-based position, footprint, class, rarity, first
+  name line and any explicit stack fraction. It has no equipment modifiers.
+  Normal and quad grids use hover bounds to distinguish adjacent items.
+  The gem count must match the visible items in up to seven single-row groups.
+- `stash.currencyImage.image_path` points to `currency.png`. Read the 37
+  labelled fixed slots using the guidance below. Flexible slots and the
+  crafting well are masked. The Currency tab has result `IMAGE` and no item list.
+
+Check `stash.result` before using totals. `PARTIAL` indicates missing currency,
+an unsupported tab, an incomplete view or unresolved items. Inspect each
+tab's `result`, `unresolved` and section measurements. Fixed fragment and
+socketable slots are checked individually. Waystone, tablet and trial
+categories are complete only when every counter is a verified zero.
+Coverage applies to this visible personal stash only. Keep the invocation
+ID and capture times with any report. Do not pass this inventory to
+`player-state` as a single-page COPY scan. Keep the files outside the repository.
 
 ## Read player state
 

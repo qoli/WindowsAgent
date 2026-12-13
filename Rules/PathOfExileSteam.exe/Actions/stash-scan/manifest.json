@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "version": 1,
-  "title": "Scan a stash page or top gem row with optional stack and item copy",
+  "version": 2,
+  "title": "Scan one stash page, optionally measuring and copying individual items",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
   "taskDocument": "TASK.md",
   "eventSchema": "event.schema.json",
   "limits": {
-    "maxSteps": 1100000,
+    "maxSteps": 2200000,
     "maxOutputBytes": 950000,
     "maxEventBytes": 4096,
     "maxSleepMs": 500

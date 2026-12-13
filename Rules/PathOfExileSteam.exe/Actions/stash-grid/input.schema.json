@@ -12,7 +12,8 @@
         "QUAD_TOP",
         "QUAD_BOTTOM",
         "CURRENCY",
-        "GEMS_FIRST_ROW"
+        "GEMS_FIRST_ROW",
+        "GEMS_VISIBLE"
       ]
     }
   }

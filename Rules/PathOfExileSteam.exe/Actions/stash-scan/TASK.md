@@ -36,3 +36,17 @@ Bound execution to 576 hover/copy pairs and 210 seconds. Stop on an
 inconsistent fraction. A stackSize is the numerator and stackLimit the
 denominator. An uncut gem's name includes its level. No implicit total
 across pages. Confirm material availability with a fresh scan before use.
+
+ITEMS additionally requires expectedProcessId and a probe budget. It uses the
+same explicit copy binding, clipboard and parking contract as COPY. For NORMAL
+and QUAD, hover the first uncovered occupied or uncertain cell, measure the
+green item rectangle in a fresh native frame and copy once per verified
+rectangle. Do not merge by name. An unmeasured rectangle or missing copy is
+PARTIAL. A changed or overlapping footprint is a failure. An UNKNOWN baseline
+cell can be covered by a measured item. Occupancy counters still describe the
+original sweep. GEMS_VISIBLE uses single-cell items in consecutive visible
+one-row level groups. Its caller must check the capacity footer separately.
+If every position on the initial ITEMS sweep is EMPTY, omit the pointer
+move and redundant baseline. Still require an identical second sweep.
+ITEMS excludes all currency slots. It never claims coverage beyond the
+verified portion of this one page.

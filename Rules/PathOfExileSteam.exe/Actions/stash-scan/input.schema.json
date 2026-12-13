@@ -10,7 +10,8 @@
     "mode": {
       "enum": [
         "GRID",
-        "COPY"
+        "COPY",
+        "ITEMS"
       ]
     },
     "layout": {
@@ -18,7 +19,8 @@
         "NORMAL",
         "QUAD",
         "CURRENCY",
-        "GEMS_FIRST_ROW"
+        "GEMS_FIRST_ROW",
+        "GEMS_VISIBLE"
       ]
     },
     "modifier": {
@@ -26,6 +28,16 @@
         "CTRL",
         "WIN_AS_CTRL"
       ]
+    },
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "maxProbes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1024
     }
   },
   "oneOf": [
@@ -33,7 +45,17 @@
       "properties": {
         "mode": {
           "const": "COPY"
-        }
+        },
+        "layout": {
+          "enum": [
+            "NORMAL",
+            "QUAD",
+            "CURRENCY",
+            "GEMS_FIRST_ROW"
+          ]
+        },
+        "maxProbes": false,
+        "expectedProcessId": false
       },
       "required": [
         "modifier"
@@ -43,13 +65,38 @@
       "properties": {
         "mode": {
           "const": "GRID"
+        },
+        "layout": {
+          "enum": [
+            "NORMAL",
+            "QUAD",
+            "CURRENCY",
+            "GEMS_FIRST_ROW"
+          ]
+        },
+        "modifier": false,
+        "maxProbes": false,
+        "expectedProcessId": false
+      }
+    },
+    {
+      "properties": {
+        "mode": {
+          "const": "ITEMS"
+        },
+        "layout": {
+          "enum": [
+            "NORMAL",
+            "QUAD",
+            "GEMS_VISIBLE"
+          ]
         }
       },
-      "not": {
-        "required": [
-          "modifier"
-        ]
-      }
+      "required": [
+        "modifier",
+        "expectedProcessId",
+        "maxProbes"
+      ]
     }
   ]
 }

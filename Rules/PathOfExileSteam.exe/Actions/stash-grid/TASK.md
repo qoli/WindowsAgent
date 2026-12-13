@@ -3,7 +3,10 @@
 Internal resident WGC sweep. Require the 2560x1440 Steam keyboard HUD and
 a clear stash heading. Validate the requested geometry using recurring
 column edges for normal and quad tabs, the seven socket frames on currency
-tabs or the twelve gem slots at the top of a gem tab. Reject a missing
+tabs or the twelve gem slots at the top of a gem tab. GEMS_VISIBLE measures
+up to seven consecutive single-row groups at 107-pixel intervals. Stop at the
+first missing group. This does not establish coverage of wrapped or scrolled
+groups. GEMS_FIRST_ROW retains its single-row contract. Reject a missing
 layout signature. Each bounded strip must have the same PID, native RGB24
 packing and correct mapped coordinates. At most 13 strips of 848 x 4 pixels.
 Report per-strip UTC times and native slot centres, never pixels.

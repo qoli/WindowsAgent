@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "title": "Read the keyboard gem tab capacity footer",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {
+    "x": 225,
+    "y": 747,
+    "w": 225,
+    "h": 48
+  },
+  "sampling": "native",
+  "maxPixels": 19200,
+  "leftContextWidth": 1,
+  "verticalPadding": 0
+}

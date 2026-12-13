@@ -17,7 +17,7 @@ RULE = "PathOfExileSteam.exe"
 ACTION = "poe2/currency-scan"
 
 
-def read_page(capture, invoke):
+def capture_bytes(capture, label="CURRENCY"):
     require(
         capture["foreground"]["executable_name"] == RULE
         and capture["rule"]["status"] == "matched"
@@ -25,10 +25,15 @@ def read_page(capture, invoke):
         and capture["profile"] == "native-png"
         and capture["include_cursor"] is False
         and (capture["width"], capture["height"]) == (2560, 1440),
-        "CURRENCY_CAPTURE",
+        f"{label}_CAPTURE",
     )
     raw = Path(capture.get("png_path") or capture["image_path"]).read_bytes()
-    require(hashlib.sha256(raw).hexdigest() == capture["sha256"], "CURRENCY_DIGEST")
+    require(hashlib.sha256(raw).hexdigest() == capture["sha256"], f"{label}_DIGEST")
+    return raw
+
+
+def read_page(capture, invoke):
+    raw = capture_bytes(capture)
     report = invoke()
     ref = report["invocationId"]
     require(
@@ -40,14 +45,18 @@ def read_page(capture, invoke):
         "CURRENCY_INVOCATION",
         ref,
     )
-    out = report["output"]
+    return fixed_slots(capture, raw, report["output"], ref, ACTION)
+
+
+def fixed_slots(capture, raw, out, ref, action_id, *, capture_after=False):
+    age = (utc(out["capturedAt"]) - utc(capture["created_at"])).total_seconds()
+    if capture_after:
+        age = -age
     require(
         out["schemaVersion"] == 1
         and out["source"] == "resident-wgc"
         and out["processId"] == capture["foreground"]["process_id"]
-        and 0
-        <= (utc(out["capturedAt"]) - utc(capture["created_at"])).total_seconds()
-        <= 10,
+        and 0 <= age <= 10,
         "CURRENCY_EVIDENCE_MISMATCH",
         ref,
     )
@@ -78,7 +87,7 @@ def read_page(capture, invoke):
         require(36 <= x <= 804 and 36 <= y <= 612, "CURRENCY_BOUNDS", ref)
         sheet.paste(page.crop((x - 36, y - 36, x + 36, y + 36)), (x - 36, y - 36))
     return sheet, {
-        "actionId": ACTION,
+        "actionId": action_id,
         "invocationId": ref,
         "captureId": capture["id"],
         "capturedAt": capture["created_at"],

@@ -1,7 +1,13 @@
 {
   "schemaVersion": 6,
-  "description": "Path of Exile 2 Steam inventory and stash scanning and bounded bottom-row compaction.",
-  "runtimeProfiles": {},
+  "description": "Path of Exile 2 Steam character and stash snapshots, inventory scans and bounded bottom-row compaction.",
+  "runtimeProfiles": {
+    "ocr/text-regions": {
+      "runtime": "ppocr-onnx-dml-text-regions-worker-v1",
+      "residency": "while-rule-active",
+      "artifactId": "ppocrv6-small-det-onnx-official"
+    }
+  },
   "actions": {
     "poe2/bottom-row": {
       "path": "Actions/bottom-row",
@@ -107,6 +113,99 @@
     "poe2/currency-scan": {
       "path": "Actions/currency-scan",
       "runtime": "windows-observation-v1",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/stash-label": {
+      "path": "Actions/stash-label",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/snapshot-key": {
+      "path": "Actions/snapshot-key",
+      "runtime": "windows-key-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/snapshot-click": {
+      "path": "Actions/snapshot-click",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/stash-label-check": {
+      "path": "Actions/stash-label-check",
+      "runtime": "windows-observation-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/snapshot-panel": {
+      "path": "Actions/snapshot-panel",
+      "runtime": "windows-observation-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/stash-footprint": {
+      "path": "Actions/stash-footprint",
+      "runtime": "windows-observation-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/gem-count": {
+      "path": "Actions/gem-count",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/snapshot": {
+      "path": "Actions/snapshot",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/stash-special": {
+      "path": "Actions/stash-special",
+      "runtime": "windows-observation-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/stash-section-click": {
+      "path": "Actions/stash-section-click",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
       "execution": {
         "completion": "return"
       },

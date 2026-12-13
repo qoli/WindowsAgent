@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["layout", "row", "column"],
+  "properties": {
+    "layout": {"enum": ["NORMAL", "QUAD"]},
+    "row": {"type": "integer", "minimum": 1, "maximum": 24},
+    "column": {"type": "integer", "minimum": 1, "maximum": 24}
+  }
+}

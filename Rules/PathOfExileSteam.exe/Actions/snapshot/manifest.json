@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "version": 1,
+  "title": "Collect the character image, personal stash item list and currency image",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "eventSchema": "event.schema.json",
+  "limits": {
+    "maxSteps": 3500000,
+    "maxOutputBytes": 925000,
+    "maxEventBytes": 4096,
+    "maxSleepMs": 4000
+  },
+  "entrypoint": "main.star",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json",
+    "event.schema.json"
+  ]
+}

@@ -25,7 +25,8 @@
     "mode": {
       "enum": [
         "GRID",
-        "COPY"
+        "COPY",
+        "ITEMS"
       ]
     },
     "layout": {
@@ -33,7 +34,8 @@
         "NORMAL",
         "QUAD",
         "CURRENCY",
-        "GEMS_FIRST_ROW"
+        "GEMS_FIRST_ROW",
+        "GEMS_VISIBLE"
       ]
     },
     "processId": {
@@ -130,6 +132,19 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 9999999
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          },
+          "unresolved": {
+            "const": true
           }
         },
         "dependentRequired": {
@@ -138,6 +153,14 @@
           ],
           "stackLimit": [
             "stackSize"
+          ],
+          "width": [
+            "height",
+            "copy"
+          ],
+          "height": [
+            "width",
+            "copy"
           ]
         }
       }

@@ -1,0 +1,403 @@
+package streamaction
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/qoli/WindowsAgent/internal/inputaction"
+	"github.com/qoli/WindowsAgent/internal/pointeraction"
+)
+
+// The simulated UI changes independently of the result of a key or click.
+type snapshotUI struct {
+	fault, panel                                      string
+	tab, section, clock, clicks, checks, scans, moves int
+	measurements                                      int
+	scanned                                           []int
+	cancel                                            context.CancelFunc
+	key                                               *inputaction.Package
+	click, sectionClick, move                         *pointeraction.Package
+}
+
+type snapshotObject = map[string]any
+
+func (u *snapshotUI) stamp() string {
+	u.clock++
+	return time.Unix(1000+int64(u.clock), 0).UTC().Format(time.RFC3339)
+}
+
+func textBox(x, y, width int, text string) snapshotObject {
+	return snapshotObject{"text": text, "recognitionConfidence": .97, "detectionConfidence": .92, "points": []snapshotObject{
+		{"x": x, "y": y}, {"x": x + width, "y": y}, {"x": x + width, "y": y + 30}, {"x": x, "y": y + 30},
+	}}
+}
+
+func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	stamp := u.stamp()
+	out := snapshotObject{"processId": 7, "capturedAt": stamp}
+	switch id {
+	case "poe2/snapshot-panel":
+		tab, kind, section := 0, "NONE", 0
+		if u.panel == "STASH" {
+			tab = u.tab
+			kind = []string{"", "NORMAL", "FRAGMENTS", "CURRENCY", "GEMS_VISIBLE"}[tab]
+			if tab == 2 {
+				section = u.section
+			}
+			if u.fault == "unsupported" && tab == 2 {
+				kind = "UNSUPPORTED"
+				section = 0
+			}
+		}
+		out["panel"], out["selected"], out["tabCount"], out["layout"], out["section"] = u.panel, tab, 4, kind, section
+	case "poe2/snapshot-key":
+		if err := u.key.ValidateInput(in); err != nil {
+			return nil, err
+		}
+		switch in["key"] {
+		case "C":
+			if u.panel == "CHARACTER" {
+				u.panel = "HUD"
+			} else if u.fault != "ignored" {
+				u.panel = "CHARACTER"
+			}
+		case "LEFT":
+			u.tab--
+		case "RIGHT":
+			if u.fault != "stuck" {
+				u.tab++
+			}
+		}
+	case "poe2/stash-move":
+		if err := u.move.ValidateInput(in); err != nil {
+			return nil, err
+		}
+		u.moves++
+	case "poe2/stash-label", "poe2/gem-count":
+		provider := "DirectML"
+		if u.fault == "provider" {
+			provider = "other"
+		}
+		w, h := 640, 408
+		regions := []snapshotObject{textBox(400, 115, 108, "公會倉庫")}
+		if id == "poe2/gem-count" {
+			w, h = 300, 64
+			count := "1/500"
+			if u.fault == "missing-gem" {
+				count = "2/500"
+			}
+			regions = []snapshotObject{textBox(99, 12, 90, count)}
+		} else if u.fault != "guild" {
+			regions = append(regions, textBox(146, 132, 56, "unreliable"))
+			if u.fault == "ambiguous" {
+				regions = append(regions, textBox(250, 120, 56, "倉庫"))
+			}
+		}
+		out = snapshotObject{"regions": regions,
+			"evidence": snapshotObject{"capturedAt": stamp, "frame": snapshotObject{"width": 2560, "height": 1440, "foreground": snapshotObject{"processId": 7, "executableName": "PathOfExileSteam.exe"}}, "image": snapshotObject{"width": w, "height": h}},
+			"models":   snapshotObject{"provider": provider, "adapterIndex": 0, "detectionArtifactId": "ppocrv6-small-det-onnx-official", "recognitionArtifactId": "ppocrv6-small-rec-onnx-official-w480"}}
+	case "poe2/stash-label-check":
+		u.checks++
+		out["matched"] = u.fault != "moved" || u.checks == 1
+		if u.fault == "lost" {
+			out["processId"] = 8
+		}
+		if u.fault == "stale" {
+			out["capturedAt"] = "1970-01-01T00:00:00Z"
+		}
+		if u.fault == "cancel" {
+			u.cancel()
+			return nil, ctx.Err()
+		}
+	case "poe2/snapshot-click":
+		if err := u.click.ValidateInput(in); err != nil {
+			return nil, err
+		}
+		if u.panel != "HUD" || u.checks != 2 || fmt.Sprint(in["x"]) != "851" || fmt.Sprint(in["y"]) != "320" {
+			return nil, fmt.Errorf("unchecked point %v", in)
+		}
+		u.clicks++
+		if u.fault != "not-opened" {
+			u.panel = "STASH"
+			u.tab = 3
+			if u.fault == "forward" {
+				u.tab = 1
+			}
+		}
+	case "poe2/stash-scan":
+		u.scans++
+		u.scanned = append(u.scanned, u.tab)
+		if in["mode"] != "ITEMS" || in["modifier"] != "CTRL" || fmt.Sprint(in["expectedProcessId"]) != "7" {
+			return nil, errors.New("invalid scan inputs")
+		}
+		if u.fault == "broken" {
+			return nil, errors.New("broken scan")
+		}
+		cell := snapshotObject{"copy": "FRESH", "state": "OCCUPIED", "width": 1, "height": 1, "row": 1, "column": 1, "itemClass": "Sample", "name": "Distinct", "rarity": "Normal"}
+		out = snapshotObject{"processId": 7, "mode": "ITEMS", "layout": in["layout"], "cells": []snapshotObject{cell}, "result": "COMPLETE"}
+	case "poe2/stash-section-click":
+		if err := u.sectionClick.ValidateInput(in); err != nil {
+			return nil, err
+		}
+		if u.tab != 2 || u.panel != "STASH" {
+			return nil, errors.New("invalid section page")
+		}
+		if u.fault != "section" {
+			u.section = map[string]int{"164": 1, "333": 2, "503": 3}[fmt.Sprint(in["x"])]
+		}
+	case "poe2/stash-special":
+		u.measurements++
+		out["checked"], out["measurement"], out["candidates"] = 2, "COUNTERS", []any{}
+		if u.fault == "counter" && u.section == 2 {
+			out["candidates"] = []snapshotObject{{"row": 1, "column": 1, "x": 100, "y": 100, "state": "COUNTER"}}
+		}
+		if u.measurements == 2 {
+			switch u.fault {
+			case "content-changed":
+				out["candidates"] = []snapshotObject{{"row": 1, "column": 1, "x": 364, "y": 348, "state": "UNKNOWN"}}
+			case "selection-changed":
+				u.section = 2
+			}
+		}
+	case "poe2/currency-scan":
+		if u.tab != 3 || u.panel != "STASH" {
+			return nil, errors.New("wrong final tab")
+		}
+		slots := []snapshotObject{}
+		for i := 0; i < 37; i++ {
+			slots = append(slots, snapshotObject{"row": i/9 + 1, "column": 1 + i%9, "x": 60 + 80*(i%9), "y": 60 + 80*(i/9), "name": fmt.Sprint(i), "nameZh": "示例"})
+		}
+		out["slots"], out["hud"], out["source"], out["schemaVersion"] = slots, "KEYBOARD", "resident-wgc", 1
+		out["crop"] = snapshotObject{"left": 22, "top": 169, "width": 840, "height": 648}
+	default:
+		return nil, fmt.Errorf("unexpected action %s", id)
+	}
+	return json.Marshal(out)
+}
+
+func TestPoE2Snapshot(t *testing.T) {
+	dir, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg, err := Load(filepath.Join(dir, "snapshot"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := inputaction.Load(filepath.Join(dir, "snapshot-key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pointer := func(name string) *pointeraction.Package {
+		p, err := pointeraction.Load(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	normal, section, move := pointer("snapshot-click"), pointer("stash-section-click"), pointer("stash-move")
+	failures := map[string]string{
+		"guild": "NOT_UNIQUE", "ambiguous": "NOT_UNIQUE", "ignored": "PANEL_MISMATCH", "moved": "LABEL_CHANGED", "lost": "PID_CHANGED", "stale": "STALE_FRAME",
+		"provider": "OCR_SOURCE", "cancel": "cancel", "stuck": "TAB_CHANGED", "section": "WRONG_SECTION", "not-opened": "PANEL_MISMATCH", "broken": "broken scan", "invalid": "schema",
+		"content-changed": "SECTION_CONTENT_CHANGED", "selection-changed": "SECTION_SELECTION_CHANGED",
+	}
+	for _, test := range []string{"success", "forward", "open", "missing-gem", "unsupported", "counter", "invalid", "guild", "ambiguous", "ignored", "moved", "lost", "stale", "provider", "cancel", "stuck", "section", "not-opened", "broken", "content-changed", "selection-changed"} {
+		t.Run(test, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			u := &snapshotUI{fault: test, panel: "HUD", section: 2, cancel: cancel, key: key, click: normal, sectionClick: section, move: move}
+			if test == "open" {
+				u.panel = "CHARACTER"
+			}
+			rep := &fixtureReporter{}
+			in := snapshotObject{"modifier": "CTRL"}
+			if test == "invalid" {
+				in["x"] = 123
+			}
+			data, err := (Runner{Sleep: immediateSleep}).Run(ctx, pkg, in, u, rep)
+			if want := failures[test]; want != "" {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("want %s, got %v", want, err)
+				}
+				switch test {
+				case "broken", "section", "stuck", "not-opened":
+				case "content-changed", "selection-changed":
+					if u.measurements != 2 || u.tab != 2 {
+						t.Fatal("continued after changed section")
+					}
+				default:
+					if u.clicks > 0 || u.scans > 0 {
+						t.Fatal("acted before verification")
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result struct {
+				CharacterImage snapshotObject
+				Stash          struct {
+					Result string
+					Tabs   []struct {
+						Index          int
+						Layout, Result string
+						Items          []snapshotObject
+					}
+				}
+			}
+			if err = json.Unmarshal(data, &result); err != nil {
+				t.Fatal(err)
+			}
+			want := "COMPLETE"
+			if test == "missing-gem" || test == "unsupported" || test == "counter" {
+				want = "PARTIAL"
+			}
+			if result.Stash.Result != want || len(result.Stash.Tabs) != 4 || u.scans != 2 || u.clicks != 1 || u.section != 2 || u.tab != 3 {
+				t.Fatalf("wrong coverage %+v", result.Stash)
+			}
+			for i, tab := range result.Stash.Tabs {
+				if tab.Index != i+1 {
+					t.Fatal("report order depends on scan direction")
+				}
+			}
+			if test == "forward" && u.scanned[0] != 1 || test != "forward" && u.scanned[0] != 4 {
+				t.Fatal("did not start at nearest end")
+			}
+			frames := 0
+			for i, typ := range rep.types {
+				if typ == "action.poe2.character-frame" {
+					frames++
+				}
+				if strings.Contains(string(rep.payloads[i]), "Distinct") {
+					t.Fatal("item name exposed in progress")
+				}
+			}
+			if frames != 1 || result.CharacterImage["openedAt"] == nil || result.CharacterImage["crop"] == nil {
+				t.Fatal("missing image opportunity")
+			}
+		})
+	}
+}
+
+type itemScan struct {
+	*stashCaller
+	scenario  string
+	footprint int
+}
+
+func (c *itemScan) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	if id == "poe2/stash-footprint" {
+		c.footprint++
+		width, height, pid := 2, 2, 7
+		if c.scenario == "bad-pid" {
+			pid = 99
+		}
+		if c.scenario == "obscured" {
+			width, height = 0, 0
+		}
+		if c.scenario == "invalid-shape" {
+			height = 3
+		}
+		return json.Marshal(snapshotObject{"width": width, "height": height, "processId": pid, "capturedAt": "2026-01-01T00:00:10Z"})
+	}
+	raw, err := c.stashCaller.Call(ctx, id, in)
+	if err != nil || id != "poe2/stash-grid" {
+		return raw, err
+	}
+	var response snapshotObject
+	if err = json.Unmarshal(raw, &response); err != nil {
+		return nil, err
+	}
+	for i, slot := range response["cells"].([]any) {
+		s := slot.(snapshotObject)
+		s["row"], s["column"], s["state"] = i/12+1, i%12+1, "EMPTY"
+		if i/12 < 2 && i%12 < 4 && c.scenario != "empty" {
+			s["state"] = "OCCUPIED"
+			if i == 12 {
+				s["state"] = "UNKNOWN"
+			}
+		}
+	}
+	return json.Marshal(response)
+}
+
+func TestPoE2SnapshotItems(t *testing.T) {
+	dir, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg, err := Load(filepath.Join(dir, "stash-scan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	move, err := pointeraction.Load(filepath.Join(dir, "stash-move"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp, err := inputaction.Load(filepath.Join(dir, "stash-copy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range []string{"identical", "empty", "cancel", "budget", "invalid-shape", "bad-pid", "obscured", "no-update", "invalid-input"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			c := &itemScan{stashCaller: &stashCaller{fault: scenario, move: move, copyPkg: cp}, scenario: scenario}
+			if scenario == "cancel" {
+				c.cancel = cancel
+			}
+			in := snapshotObject{"layout": "NORMAL", "mode": "ITEMS", "maxProbes": 8, "modifier": "CTRL", "expectedProcessId": 7}
+			if scenario == "budget" {
+				in["maxProbes"] = 1
+			}
+			if scenario == "invalid-input" {
+				in["layout"] = "CURRENCY"
+			}
+			out, err := (Runner{Sleep: immediateSleep}).Run(ctx, pkg, in, c, &fixtureReporter{})
+			if c.moves > 0 && !c.parked {
+				t.Fatal("failed to park")
+			}
+			if fail := map[string]string{"invalid-input": "schema", "budget": "budget", "bad-pid": "PID", "invalid-shape": "conflicts", "cancel": "cancel"}[scenario]; fail != "" {
+				if err == nil || !strings.Contains(err.Error(), fail) {
+					t.Fatalf("want %s, got %v", fail, err)
+				}
+				if scenario == "budget" && c.copies != 1 || scenario == "invalid-input" && c.sweeps != 0 {
+					t.Fatal("guard failed")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result struct {
+				Result string
+				Copied int
+				Cells  []struct {
+					Row, Column, Width, Height int
+					Name, Copy                 string
+				}
+			}
+			if err = json.Unmarshal(out, &result); err != nil {
+				t.Fatal(err)
+			}
+			switch scenario {
+			case "identical":
+				if result.Result != "COMPLETE" || result.Copied != 2 || c.footprint != 2 || result.Cells[0].Name != result.Cells[2].Name || result.Cells[0].Width != 2 || result.Cells[2].Height != 2 {
+					t.Fatal("two identical adjacent items must remain distinct")
+				}
+			case "empty":
+				if c.moves != 0 || c.sweeps != 2 || result.Copied != 0 {
+					t.Fatal("empty page should be read-only and verified")
+				}
+			default:
+				if result.Result != "PARTIAL" {
+					t.Fatal("lost incomplete evidence")
+				}
+			}
+		})
+	}
+}

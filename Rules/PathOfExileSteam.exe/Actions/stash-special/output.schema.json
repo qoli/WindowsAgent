@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["processId", "capturedAt", "measurement", "checked", "candidates"],
+  "properties": {
+    "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+    "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+    "measurement": {"enum": ["COUNTERS", "FIXED_SLOTS"]},
+    "checked": {"type": "integer", "minimum": 1, "maximum": 72},
+    "candidates": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 72,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["row", "column", "x", "y", "state"],
+        "properties": {
+          "row": {"type": "integer", "minimum": 1, "maximum": 8},
+          "column": {"type": "integer", "minimum": 1, "maximum": 9},
+          "x": {"type": "integer", "minimum": 0, "maximum": 864},
+          "y": {"type": "integer", "minimum": 0, "maximum": 1000},
+          "state": {"enum": ["OCCUPIED", "UNKNOWN", "COUNTER"]}
+        }
+      }
+    }
+  }
+}

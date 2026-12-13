@@ -1,0 +1,352 @@
+package scriptrunner
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"testing"
+
+	"github.com/qoli/WindowsAgent/internal/inputaction"
+	"github.com/qoli/WindowsAgent/internal/pointeraction"
+	"github.com/qoli/WindowsAgent/internal/scriptpackage"
+)
+
+// Synthetic native frames keep the actual player, data and pixels off disk.
+type snapshotFrame struct {
+	inventoryStrip
+	pixel func(int, int) int
+	bad   string
+	total int
+}
+
+func (b *snapshotFrame) Call(_ context.Context, ns, op string, args map[string]any) (any, error) {
+	if ns != "screen" || op != "readRegion" || args["sampling"] != "native" {
+		return nil, fmt.Errorf("unexpected operation %s.%s %v", ns, op, args)
+	}
+	native := func(name string) int { return int(args[name].(int64)) * 4 / 3 }
+	x, y, w, h := native("x"), native("y"), native("w"), native("h")
+	b.calls++
+	b.total += w * h
+	pix := make([]any, w*h)
+	for i := range pix {
+		pix[i] = int64(b.pixel(x+i%w, y+i/w))
+	}
+	pid, width := 7, 2560
+	exe := "PathOfExileSteam.exe"
+	switch b.bad {
+	case "exe":
+		exe = "outside.exe"
+	case "pid":
+		if b.calls > 1 {
+			pid++
+		}
+	case "width":
+		width = 1920
+	case "pixels":
+		pix = pix[:len(pix)-1]
+	case "box":
+		x++
+	}
+	return map[string]any{
+		"frame":    map[string]any{"width": width, "height": 1440, "capturedAt": fmt.Sprintf("2026-01-01T00:00:%02dZ", b.calls), "foreground": map[string]any{"processId": pid, "executableName": exe}},
+		"sampling": "native", "physicalRegion": map[string]any{"left": x, "top": y, "width": w, "height": h},
+		"image": map[string]any{"width": w, "height": h, "encoding": "rgb24-packed", "pixels": pix},
+	}, nil
+}
+
+func readSnapshotFrame(t *testing.T, name string, f *snapshotFrame, input map[string]any) (map[string]any, error) {
+	t.Helper()
+	path, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/" + name)
+	pkg, err := scriptpackage.Load(path, "poe2/"+name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := New(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := r.Run(context.Background(), pkg, input)
+	limits := pkg.Manifest.Permissions.Screen
+	if uint32(f.calls) > limits.MaxCalls || uint64(f.total) > limits.MaxPixels || limits.CaptureMode != "resident-wgc" {
+		t.Fatal("screen budget", f.calls, f.total)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var obj map[string]any
+	err = json.Unmarshal(out, &obj)
+	return obj, err
+}
+
+func TestPoE2SnapshotFootprint(t *testing.T) {
+	for _, layout := range []string{"NORMAL", "QUAD"} {
+		for _, bad := range []string{"", "exe", "box", "width", "pixels", "hole", "dim"} {
+			t.Run(layout+"/"+bad, func(t *testing.T) {
+				pitch := 70
+				if layout == "QUAD" {
+					pitch = 35
+				}
+				b := &snapshotFrame{bad: bad, pixel: func(x, y int) int {
+					x -= 22
+					y -= 168
+					if x < 0 || y < 0 || x >= pitch*2 || y >= pitch*3 || bad == "dim" || bad == "hole" && x >= pitch && y < pitch {
+						return 0x101020
+					}
+					return 0x094209
+				}}
+				got, err := readSnapshotFrame(t, "stash-footprint", b, map[string]any{"row": 1, "column": 1, "layout": layout})
+				if bad != "" && bad != "hole" && bad != "dim" {
+					if err == nil {
+						t.Fatal("accepted bad evidence")
+					}
+					return
+				}
+				w, h := 2., 3.
+				if bad != "" {
+					w, h = 0, 0
+				}
+				if err != nil || got["width"] != w || got["height"] != h {
+					t.Fatal(got, err)
+				}
+			})
+		}
+	}
+}
+
+func TestPoE2SnapshotLabel(t *testing.T) {
+	for _, bad := range []string{"", "prefix", "suffix", "missing", "one", "box", "pixels", "exe", "width"} {
+		t.Run(bad, func(t *testing.T) {
+			b := &snapshotFrame{bad: bad, pixel: func(x, y int) int {
+				x -= 1100
+				y -= 410 - 11
+				if bad == "prefix" && x == -30 || bad == "suffix" && x == 32 {
+					return 0xffffff
+				}
+				if bad == "missing" || y < 0 || y > 22 {
+					return 0x161616
+				}
+				if x < 0 && x >= -20 {
+					switch y {
+					case 5, 8, 11, 13, 16, 21:
+						return 0xe4e4e4
+					}
+				}
+				if x > 0 && x < 21 && bad != "one" {
+					switch y {
+					case 2, 3, 6, 7, 9, 12, 13, 15, 16, 18, 19:
+						return 0xe4e4e4
+					}
+				}
+				return 0x161616
+			}}
+			got, err := readSnapshotFrame(t, "stash-label-check", b, map[string]any{"x": 1100, "y": 410})
+			switch bad {
+			case "box", "pixels", "exe", "width":
+				if err == nil {
+					t.Fatal("accepted corrupt label evidence")
+				}
+			default:
+				if err != nil || got["matched"] != (bad == "") {
+					t.Fatal(got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestPoE2SnapshotPanel(t *testing.T) {
+	for _, kind := range []string{"HUD", "CHARACTER", "STASH", "hidden-list", "duplicate", "pid", "UNKNOWN"} {
+		t.Run(kind, func(t *testing.T) {
+			b := &snapshotFrame{bad: kind, pixel: func(x, y int) int {
+				if kind == "HUD" && y >= 1300 {
+					return 0x990000
+				}
+				if kind == "UNKNOWN" || kind == "HUD" {
+					return 0
+				}
+				if y >= 76 && y < 112 {
+					if kind == "CHARACTER" {
+						if y == 90 || y == 102 {
+							return 0
+						}
+					} else if y == 93 || y == 94 || y == 105 {
+						return 0
+					}
+					return 0xfedc94
+				}
+				if x >= 884 && kind != "hidden-list" {
+					if y == 120 || y == 188 || x == 887 {
+						return 0x866942
+					}
+					if x >= 895 && x < 911 && (y >= 166 && y <= 174 || kind == "duplicate" && y >= 135 && y <= 143) {
+						return 0xcd6240
+					}
+				}
+				if y >= 196 && y < 200 && (x-92)%70 == 0 {
+					return 0xc07a50
+				}
+				return 0x191919
+			}}
+			out, err := readSnapshotFrame(t, "snapshot-panel", b, map[string]any{})
+			if kind == "duplicate" || kind == "hidden-list" || kind == "pid" {
+				if err == nil {
+					t.Fatal("accepted ambiguous panel")
+				}
+				return
+			}
+			if err != nil || out["panel"] != kind {
+				t.Fatal(out, err)
+			}
+			if kind == "STASH" && (out["layout"] != "NORMAL" || out["selected"] != 2. || out["tabCount"] != 2.) {
+				t.Fatal(out)
+			}
+		})
+	}
+}
+
+func TestPoE2SnapshotGroupCounters(t *testing.T) {
+	for _, pattern := range []string{"zero", "eight", "suffix", "blank", "pid"} {
+		t.Run(pattern, func(t *testing.T) {
+			b := &snapshotFrame{bad: pattern, pixel: func(x, y int) int {
+				for _, cy := range []int{209, 296} {
+					for _, cx := range []int{84, 178, 271, 365, 459, 552, 646, 739} {
+						dx, dy := x-cx, y-cy
+						if dx < -12 || dx >= 12 || dy < -6 || dy > 6 {
+							continue
+						}
+						if cx == 84 && cy == 209 {
+							if pattern == "blank" {
+								return 0
+							}
+							if pattern == "eight" && dy == 0 && dx >= -3 && dx < 3 || pattern == "suffix" && dx == -9 {
+								return 0xffffff
+							}
+						}
+						if dx >= -4 && dx < 4 && (dy <= -4 || dy >= 4 || dx <= -3 || dx >= 2) {
+							return 0xffffff
+						}
+					}
+				}
+				return 0
+			}}
+			out, err := readSnapshotFrame(t, "stash-special", b, map[string]any{"layout": "WAYSTONES", "section": 1})
+			if pattern == "pid" {
+				if err == nil {
+					t.Fatal("changed PID")
+				}
+				return
+			}
+			if err != nil || out["checked"] != 16. {
+				t.Fatal(out, err)
+			}
+			want := 1
+			if pattern == "zero" {
+				want = 0
+			}
+			if len(out["candidates"].([]any)) != want {
+				t.Fatal(out)
+			}
+		})
+	}
+}
+
+func TestPoE2SnapshotSpecialSlots(t *testing.T) {
+	for _, pattern := range []string{"empty", "stack", "obscured"} {
+		t.Run(pattern, func(t *testing.T) {
+			b := &snapshotFrame{pixel: func(x, y int) int {
+				// The fifth section contains a central single slot and four four-slot rows.
+				for _, cx := range []int{310, 400, 445, 490, 580} {
+					if x == cx-39 && !(pattern == "obscured" && cx == 310 && y < 400) {
+						return 0xeac587
+					}
+				}
+				if pattern == "stack" && y < 400 && x >= 282 && x < 301 {
+					if x < 288 {
+						return 0xffffff
+					}
+					return 0x0b1066
+				}
+				return 0x202020
+			}}
+			out, err := readSnapshotFrame(t, "stash-special", b, map[string]any{"layout": "SOCKETABLES", "section": 5})
+			if err != nil || out["checked"] != 17. {
+				t.Fatal(err, out)
+			}
+			hits := out["candidates"].([]any)
+			if pattern == "empty" && len(hits) != 0 || pattern != "empty" && (len(hits) != 1 || hits[0].(map[string]any)["state"] != map[string]string{"stack": "OCCUPIED", "obscured": "UNKNOWN"}[pattern]) {
+				t.Fatal(out)
+			}
+		})
+	}
+}
+
+func TestPoE2SnapshotSlotBindings(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	move, err := pointeraction.Load(filepath.Join(root, "stash-move"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp, err := inputaction.Load(filepath.Join(root, "stash-copy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(x, y int) {
+		t.Helper()
+		in := map[string]any{"expectedProcessId": 7, "x": x, "y": y}
+		if err := move.ValidateInput(in); err != nil {
+			t.Fatalf("unreachable slot (%d,%d): %v", x, y, err)
+		}
+		in["modifier"] = "CTRL"
+		if err := cp.ValidateInput(in); err != nil {
+			t.Fatalf("uncopyable slot (%d,%d): %v", x, y, err)
+		}
+	}
+	for _, rows := range []int{0, 4, 7} {
+		b := &stashBroker{layout: "GEMS_VISIBLE", pixel: func(x, y int) int {
+			if y == 88 {
+				return 0xffdf80
+			}
+			if y < 320+107*rows-3 && (x-39)%64 == 0 {
+				return 0x806050
+			}
+			if x%5 == 0 {
+				return 0x080808
+			}
+			return 0x141414
+		}}
+		slots, err := readStash(t, b)
+		if rows == 0 {
+			if err == nil {
+				t.Fatal("accepted absent first gem row")
+			}
+			continue
+		}
+		if err != nil || len(slots) != rows*12 {
+			t.Fatalf("expected %d gem rows, got %d cells: %v", rows, len(slots), err)
+		}
+		for i, s := range slots {
+			if s.State != "EMPTY" || s.Row != 1+i/12 || s.Column != 1+i%12 {
+				t.Fatalf("unexpected gem position %+v", s)
+			}
+			check(s.X, s.Y)
+		}
+	}
+	for layout, counts := range map[string][]int{"FRAGMENTS": {20}, "SOCKETABLES": {67, 61, 48, 31, 17}} {
+		for i, n := range counts {
+			// Occluding the entire row must expose every unresolved slot.
+			f := &snapshotFrame{pixel: func(int, int) int { return 0 }}
+			out, err := readSnapshotFrame(t, "stash-special", f, map[string]any{"layout": layout, "section": i + 1})
+			if err != nil || out["checked"] != float64(n) || len(out["candidates"].([]any)) != n {
+				t.Fatalf("%s section %d: %v %v", layout, i+1, out, err)
+			}
+			for _, entry := range out["candidates"].([]any) {
+				s := entry.(map[string]any)
+				if s["state"] != "UNKNOWN" {
+					t.Fatal("occluded position treated as known")
+				}
+				check(int(s["x"].(float64)), int(s["y"].(float64)))
+			}
+		}
+	}
+}

@@ -97,7 +97,7 @@ def main(ctx):
         return job.fail(code="STASH_HEADER", message="Open the keyboard stash and clear overlays")
     times, cells = [stamp], []
     currency = layout == "CURRENCY"
-    gems = layout == "GEMS_FIRST_ROW"
+    gems = layout in ["GEMS_FIRST_ROW", "GEMS_VISIBLE"]
     quad = layout in ["QUAD_TOP", "QUAD_BOTTOM"]
     start = 12 if layout == "QUAD_BOTTOM" else 0
     if currency:
@@ -107,7 +107,9 @@ def main(ctx):
             return job.fail(code="STASH_CURRENCY", message="Currency slots not found")
         rows = CURRENCY
     elif gems:
-        rows = [(322, range(72, 840, 64))]
+        # A new level group starts every 107 px when each fits on one row.
+        # The parent checks the item count against the tab's capacity footer.
+        rows = [(322+107*r, range(72, 840, 64)) for r in range(7 if layout == "GEMS_VISIBLE" else 1)]
     elif quad:
         rows = [(186+35*r, range(40, 880, 35)) for r in range(start, start+12)]
     else:
@@ -119,6 +121,8 @@ def main(ctx):
         _, stamp, pixels = strip(top, pid)
         times.append(stamp)
         if gems and edges(pixels, 103, 64, 11) < 9:
+            if layout == "GEMS_VISIBLE" and row > 0:
+                break
             return job.fail(code="STASH_GEMS", message="First gem row not visible")
         if not gems and not currency:
             small = edges(pixels, 57, 70, 12)

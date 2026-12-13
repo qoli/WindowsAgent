@@ -23,7 +23,10 @@ def sweep(layout, previous=None):
         cells.extend(obs["cells"])
         times.extend(stamps)
     expected = {"NORMAL": 144, "QUAD": 576, "CURRENCY": 51, "GEMS_FIRST_ROW": 12}
-    if len(cells) != expected[layout]:
+    if layout == "GEMS_VISIBLE":
+        if not cells or len(cells) > 84 or len(cells)%12:
+            fail("Incomplete gem row")
+    elif len(cells) != expected[layout]:
         fail("Incomplete stash layout")
     return {"processId": pid, "times": times, "cells": cells}
 
@@ -46,18 +49,44 @@ def project(entry, result):
     entry.update(stackSize=size, stackLimit=limit)
     return True
 
+def measure(layout, pid, entry, slots, covered):
+    row, col = entry["row"], entry["column"]
+    width, height = 1, 1
+    if layout != "GEMS_VISIBLE":
+        box = action.call(id="poe2/stash-footprint", inputs={"layout": layout, "row": row, "column": col})
+        if box["processId"] != pid:
+            fail("Stash PID changed during hover")
+        width, height = box["width"], box["height"]
+        if not width or not height:
+            return False
+    for y in range(row, row+height):
+        for x in range(col, col+width):
+            cell = (y, x)
+            if cell in covered or slots.get(cell, "EMPTY") == "EMPTY":
+                fail("Stash footprint conflicts with grid")
+            covered[cell] = True
+    entry.update(width=width, height=height)
+    return True
+
 def main(ctx):
     mode, layout = ctx.inputs["mode"], ctx.inputs["layout"]
     progress("INITIAL", 0, 0)
     first = sweep(layout)
     pid = first["processId"]
-    if mode == "COPY":
+    if mode == "ITEMS" and pid != ctx.inputs["expectedProcessId"]:
+        fail("Unexpected stash PID")
+    # A completely empty ITEMS page has no hover or clipboard work. Preserve
+    # the independent final sweep while skipping the unnecessary park/baseline.
+    moving = mode == "COPY" or (mode == "ITEMS" and any([s["state"] != "EMPTY" for s in first["cells"]]))
+    if moving:
         footer = {"expectedProcessId": pid, "x": 440, "y": 1136}
         action.on_failure(id="poe2/stash-move", inputs=footer)
         park(footer)
         first = sweep(layout, first)
     cells = []
     occupied, unknown, copied = 0, 0, 0
+    covered, probes = {}, 0
+    slots = {(s["row"], s["column"]): s["state"] for s in first["cells"]} if mode == "ITEMS" else {}
     partial = False
     for i, slot in enumerate(first["cells"]):
         entry = {"row": slot["row"], "column": slot["column"], "state": slot["state"]}
@@ -65,11 +94,21 @@ def main(ctx):
             unknown += 1
         if slot["state"] == "OCCUPIED":
             occupied += 1
-            if mode == "COPY":
-                progress("HOVER", i+1, copied)
-                point = {"expectedProcessId": pid, "x": slot["x"], "y": slot["y"]}
-                action.call(id="poe2/stash-move", inputs=point)
-                task.sleep(milliseconds=140)
+        inspect = mode == "COPY" and slot["state"] == "OCCUPIED"
+        if mode == "ITEMS":
+            inspect = slot["state"] != "EMPTY" and (slot["row"], slot["column"]) not in covered
+            if inspect and probes >= ctx.inputs["maxProbes"]:
+                fail("Snapshot probe budget exhausted")
+        if inspect:
+            probes += 1
+            progress("HOVER", i+1, copied)
+            point = {"expectedProcessId": pid, "x": slot["x"], "y": slot["y"]}
+            action.call(id="poe2/stash-move", inputs=point)
+            task.sleep(milliseconds=140)
+            if mode == "ITEMS" and not measure(layout, pid, entry, slots, covered):
+                entry["unresolved"] = True
+                partial = True
+            else:
                 progress("COPY", i+1, copied)
                 result = action.call(id="poe2/stash-copy", inputs=dict(point, modifier=ctx.inputs["modifier"]))
                 if not project(entry, result):
@@ -77,7 +116,7 @@ def main(ctx):
                 if result["status"] == "FRESH":
                     copied += 1
         cells.append(entry)
-    if mode == "COPY":
+    if moving:
         park(footer)
         action.clear_on_failure()
     else:
@@ -86,7 +125,7 @@ def main(ctx):
     last = sweep(layout, first)
     if last["cells"] != first["cells"]:
         fail("Stash occupancy changed")
-    result = "PARTIAL" if partial or unknown else "COMPLETE"
+    result = "PARTIAL" if partial or (unknown and mode != "ITEMS") else "COMPLETE"
     progress(result, len(cells), copied)
     return {"schemaVersion": 1, "mode": mode, "layout": layout, "processId": pid,
             "result": result, "source": "resident-wgc", "times": first["times"],

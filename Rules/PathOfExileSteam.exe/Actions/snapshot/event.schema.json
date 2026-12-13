@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "payload"],
+      "properties": {
+        "type": {"const": "action.poe2.snapshot"},
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["phase", "reason", "command", "index", "count", "elapsedMs"],
+          "properties": {
+            "phase": {"enum": ["CHARACTER", "LOCATE", "OPEN", "NAVIGATE", "SCAN", "SECTION", "VERIFY", "END"]},
+            "reason": {"type": "string", "minLength": 1, "maxLength": 48},
+            "command": {"enum": ["NONE", "C", "LEFT", "RIGHT", "CLICK", "SECTION"]},
+            "index": {"type": "integer", "minimum": 0, "maximum": 24},
+            "count": {"type": "integer", "minimum": 0, "maximum": 1024},
+            "elapsedMs": {"type": "integer", "minimum": 0, "maximum": 900000}
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "payload"],
+      "properties": {
+        "type": {"const": "action.poe2.character-frame"},
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["processId", "source", "openedAt", "crop"],
+          "properties": {
+            "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+            "source": {"const": "resident-wgc"},
+            "openedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+            "crop": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["left", "top", "width", "height"],
+              "properties": {"left": {"const": 0}, "top": {"const": 0}, "width": {"const": 888}, "height": {"const": 1148}}
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "payload"],
+      "properties": {
+        "type": {"const": "action.poe2.section-evidence"},
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["index", "section", "stage", "capturedAt", "measurement", "checked", "candidates", "sample", "elapsedMs"],
+          "properties": {
+            "index": {"type": "integer", "minimum": 1, "maximum": 24},
+            "section": {"type": "integer", "minimum": 1, "maximum": 5},
+            "stage": {"enum": ["BASELINE", "VERIFY"]},
+            "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+            "measurement": {"enum": ["FIXED_SLOTS", "COUNTERS"]},
+            "checked": {"type": "integer", "minimum": 1, "maximum": 72},
+            "candidates": {"type": "integer", "minimum": 0, "maximum": 72},
+            "sample": {
+              "type": "array",
+              "minItems": 0,
+              "maxItems": 4,
+              "items": {
+                "type": "array",
+                "prefixItems": [
+                  {"type": "integer", "minimum": 1, "maximum": 8},
+                  {"type": "integer", "minimum": 1, "maximum": 9},
+                  {"enum": ["OCCUPIED", "UNKNOWN", "COUNTER"]}
+                ],
+                "minItems": 3,
+                "maxItems": 3
+              }
+            },
+            "elapsedMs": {"type": "integer", "minimum": 0, "maximum": 900000}
+          }
+        }
+      }
+    }
+  ]
+}

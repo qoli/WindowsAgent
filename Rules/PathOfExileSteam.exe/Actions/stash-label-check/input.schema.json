@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["x", "y"],
+  "properties": {"x": {"type": "integer", "minimum": 988, "maximum": 1572}, "y": {"type": "integer", "minimum": 300, "maximum": 668}}
+}
