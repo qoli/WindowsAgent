@@ -17,6 +17,7 @@ type Facts struct {
 	Version              string        `json:"version,omitempty"`
 	WatchdogInstalled    bool          `json:"watchdogInstalled"`
 	WatchdogRunning      bool          `json:"watchdogRunning"`
+	WatchdogProgress     string        `json:"watchdogProgress,omitempty"`
 	WatchdogStartAtLogon bool          `json:"watchdogStartAtSignIn"`
 	Processes            []ProcessFact `json:"processes"`
 	TailscaleState       string        `json:"tailscaleState"`

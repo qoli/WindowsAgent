@@ -42,6 +42,57 @@ function Get-ExactPathProcesses([string[]]$Paths) {
     return @($matches)
 }
 
+function Get-WatchdogProgress($Owners, $Config, [string]$StatusPath, [DateTimeOffset]$After = [DateTimeOffset]::MinValue) {
+    # The caller has already matched the installed executable path. A live
+    # process alone cannot establish progress or successful startup.
+    if ($Owners.Count -eq 0) { return "STOPPED" }
+    if ($Owners.Count -ne 1 -or $Owners[0].SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId -or
+        $Owners[0].SessionId -eq 0 -or $null -eq $Config) { return "INVALID" }
+    try {
+        $process = Get-Process -Id $Owners[0].ProcessId -ErrorAction Stop
+        if ($process.Path -ine $Owners[0].Path) { return "INVALID" }
+        $launch = $process.StartTime.ToUniversalTime()
+        $file = [IO.File]::Open($StatusPath, 'Open', 'Read', [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+        try {
+            $reader = [IO.StreamReader]::new($file, [Text.Encoding]::UTF8)
+            try { $status = $reader.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop }
+            finally { $reader.Dispose() }
+        } finally { $file.Dispose() }
+        $owner = $status.watchdog
+        $now = [DateTimeOffset]::UtcNow
+        $started = [DateTimeOffset]$owner.startedAt
+        $cycle = [DateTimeOffset]$owner.lastCycleStartedAt
+        if ($status.schemaVersion -ne 1 -or $owner.pid -ne $process.Id -or $started -lt $launch -or
+            $cycle -lt $started -or $cycle -gt $now -or $process.HasExited) { return "INVALID" }
+        $targets = @($Config.targets)
+        $actual = @($status.targets)
+        if ($targets.Count -lt 1 -or $targets.Count -ne $actual.Count -or
+            (@($actual.id | Sort-Object) -join ",") -cne (@($targets.id | Sort-Object) -join ",")) { return "INVALID" }
+        $budget = 3 * [long]$Config.checkIntervalMs + 2000
+        foreach ($target in $targets) {
+            foreach ($probe in $target.probes) {
+                if ($probe.type -ceq "http-json") { $budget += [long]$probe.timeoutMs }
+            }
+        }
+        if ($owner.state -ceq "STOPPED") { return "STOPPED" }
+        if ($owner.state -ceq "OBSERVING") {
+            if (($now - $cycle).TotalMilliseconds -gt $budget) { return "STALE" }
+            return "OBSERVING"
+        }
+        $completed = [DateTimeOffset]$owner.lastCycleCompletedAt
+        if ($owner.state -cne "IDLE" -or $completed -lt $cycle -or $completed -gt $now) { return "INVALID" }
+        if (($now - $completed).TotalMilliseconds -gt $budget) { return "STALE" }
+        if ($cycle -lt $After) { return "WAITING" }
+        foreach ($target in $actual) {
+            if ($target.state -cne "HEALTHY") { return "NOT_READY" }
+            $observed = [DateTimeOffset]$target.lastObservedAt
+            if ($observed -lt $cycle -or $observed -gt $completed) { return "INVALID" }
+        }
+        return "HEALTHY"
+    } catch { return "UNAVAILABLE" }
+}
+
+
 function Wait-PathsStopped([string[]]$Paths, [int]$Seconds, [bool]$ForceAfterTimeout) {
     $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
     do {
@@ -170,33 +221,19 @@ if ($null -eq $watchdogTask) {
 }
 
 if ($action -ceq "start") {
+    $requested = [DateTimeOffset]::UtcNow
     Start-ScheduledTask -TaskName $watchdogTaskName -ErrorAction Stop
-    $deadline = [DateTime]::UtcNow.AddSeconds(180)
-    $lastDetail = "Watchdog status has not been published"
-    $healthy = $false
+    $deadline = $requested.AddSeconds(180)
+    $seen = $false
     do {
         $watchdogProcesses = @(Get-ExactPathProcesses -Paths @($watchdogExecutable))
-        if ($watchdogProcesses.Count -eq 1 -and $watchdogProcesses[0].SessionId -ne 0 -and (Test-Path -LiteralPath $statusPath -PathType Leaf)) {
-            try {
-                $status = Get-Content -LiteralPath $statusPath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
-                $healthy = ([int]$status.schemaVersion -eq 1 -and [int]$status.watchdog.pid -eq $watchdogProcesses[0].ProcessId)
-                $states = @{}
-                foreach ($targetStatus in @($status.targets)) { $states[[string]$targetStatus.id] = [string]$targetStatus.state }
-                foreach ($target in $targets) {
-					$targetID = [string]$target.id
-					$targetState = [string]$states[$targetID]
-                    if (-not $states.ContainsKey($targetID) -or $targetState -cne "HEALTHY") {
-                        $healthy = $false
-						$lastDetail = "target '$targetID' is '$targetState'"
-                        break
-                    }
-                }
-                if ($healthy) { break }
-            } catch { $lastDetail = $_.Exception.Message }
-        }
+        $progressState = Get-WatchdogProgress $watchdogProcesses $config $statusPath $requested
+        if ($progressState -ceq "HEALTHY") { break }
+        if ($seen -and $progressState -ceq "STOPPED") { throw "Watchdog exited during startup" }
+        if ($watchdogProcesses.Count -gt 0) { $seen = $true }
         Start-Sleep -Milliseconds 500
-    } while ([DateTime]::UtcNow -lt $deadline)
-    if (-not $healthy) { throw "Watchdog recovery did not become healthy within 180 seconds: $lastDetail" }
+    } while ([DateTimeOffset]::UtcNow -lt $deadline)
+    if ($progressState -cne "HEALTHY") { throw "Watchdog recovery did not become healthy within 180 seconds: $progressState" }
 }
 
 if ($action -ceq "stop") {
@@ -211,13 +248,16 @@ if ($action -ceq "stop") {
 
 $watchdogTask = Get-ScheduledTask -TaskName $watchdogTaskName -ErrorAction SilentlyContinue
 $processes = @(Get-ExactPathProcesses -Paths @($runtimePaths))
-$watchdogRunning = @($processes | Where-Object { $_.Path -ieq $watchdogExecutable }).Count -eq 1
+$owners = @($processes | Where-Object { $_.Path -ieq $watchdogExecutable })
+$watchdogRunning = $owners.Count -eq 1
+$watchdogProgress = Get-WatchdogProgress $owners $config $statusPath
 if ($action -ceq "stop" -and $processes.Count -ne 0) { throw "WindowsAgent process read-back found running installed runtime processes" }
 [ordered]@{
     installed = $true
     version = [string]$catalog.version
     watchdogInstalled = ($null -ne $watchdogTask)
     watchdogRunning = $watchdogRunning
+    watchdogProgress = $watchdogProgress
     watchdogStartAtSignIn = $startAtSignIn
     processes = @($processes)
     tailscaleState = (Read-TailscaleState)

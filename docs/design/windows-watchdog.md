@@ -85,6 +85,15 @@ the latest probe evidence. When that deadline expires, the configured failure
 threshold and recovery budget apply again. An observation error remains
 `OBSERVATION_FAILED`, never a successful readiness result.
 
+In resident mode the engine dispatches one recovery per target at a time.
+Independent targets continue their checks while synchronous Task Scheduler
+calls are outstanding. A cancelled context is checked immediately before
+each Stop and Run. A call already in COM may still return later. A timeout
+publishes `RECOVERY_FAILED` and inhibits another attempt until that call
+returns and the target has been observed again. Cancellation after a stop
+request leaves the restart unconfirmed. Shutdown never forces a compensating
+start. The diagnostic `--once` waits for dispatched work up to its deadline.
+
 `startupGraceMs` is a per-target initialization budget, not a fixed delay or a
 steady-state HTTP timeout. Size it against the target's actual startup
 contract. Assist setup gives Capture Agent 125 seconds to cover its two-minute
@@ -229,7 +238,18 @@ On Windows, a reader can briefly deny replacement sharing while it has the
 current status file open. Publication retries only the same atomic rename for a
 bounded one-second window when Windows reports access denied or a sharing
 violation. It never switches to an in-place or non-atomic write; a non-transient
-error or exhausted retry budget remains terminal and preserves the cause.
+error or exhausted retry budget remains terminal and preserves the cause
+in `watchdog_stopped_on_error` when the independent log is writable.
+
+Assist reports process presence separately from inspection progress. Startup
+requires the installed interactive process, a matching PID and generation,
+the complete configured target set and a fresh IDLE cycle begun after the
+request. Each healthy observation must belong to that cycle. An OBSERVING
+snapshot carries the previous completion time and cannot confirm readiness.
+An expired snapshot, missing process or inaccessible file is reported without
+restarting the Watchdog. The interactive test
+`scripts/tests/verify-watchdog-progress.ps1 -BinaryDir <build>` exercises a
+real file lock and an isolated target.
 
 The JSONL log records target transitions and recovery decisions. Unhealthy
 observations preserve the exact probe evidence, including process PID/session,

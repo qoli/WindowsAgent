@@ -38,15 +38,17 @@ type realClock struct{}
 func (realClock) Now() time.Time { return time.Now().UTC() }
 
 type Engine struct {
-	config    Config
-	observer  Observer
-	recoverer Recoverer
-	sink      StatusSink
-	logger    *slog.Logger
-	clock     Clock
-	startedAt time.Time
-	ordered   []Target
-	targets   map[string]*targetRuntime
+	config        Config
+	observer      Observer
+	recoverer     Recoverer
+	sink          StatusSink
+	logger        *slog.Logger
+	clock         Clock
+	startedAt     time.Time
+	cycleStarted  time.Time
+	lastCompleted time.Time
+	ordered       []Target
+	targets       map[string]*targetRuntime
 }
 
 type targetRuntime struct {
@@ -55,6 +57,7 @@ type targetRuntime struct {
 	startupDeadline   time.Time
 	bootstrapped      bool
 	circuitOpenLogged bool
+	pending           *pendingRecovery
 }
 
 func NewEngine(config Config, observer Observer, recoverer Recoverer, sink StatusSink, logger *slog.Logger) (*Engine, error) {
@@ -79,27 +82,53 @@ func NewEngine(config Config, observer Observer, recoverer Recoverer, sink Statu
 	return engine, nil
 }
 
-func (e *Engine) Run(ctx context.Context) error {
-	if err := e.Cycle(ctx); err != nil {
-		return err
-	}
+func (e *Engine) Run(ctx context.Context) (result error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer func() {
+		cancel()
+		// Never wait on a blocked COM call during shutdown or retry a
+		// mutation whose outcome cannot be established.
+		interrupted := false
+		for _, target := range e.ordered {
+			rt := e.targets[target.ID]
+			if rt.pending == nil {
+				continue
+			}
+			interrupted = true
+			rt.pending.cancel()
+			e.pollRecovery(target)
+		}
+		if interrupted && result == nil {
+			result = e.sink.Write(e.snapshot(StateStopped, e.cycleStarted, e.lastCompleted))
+		}
+		if result != nil {
+			e.logger.Error("watchdog_stopped_on_error", "error", result)
+		}
+	}()
 	ticker := time.NewTicker(time.Duration(e.config.CheckIntervalMS) * time.Millisecond)
 	defer ticker.Stop()
 	for {
+		if err := e.cycle(ctx, false); err != nil {
+			return err
+		}
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			if err := e.Cycle(ctx); err != nil {
-				return err
-			}
 		}
 	}
 }
 
+// Cycle is the single-pass diagnostic used by --once. Wait for each
+// dispatched result up to its configured deadline before exiting.
 func (e *Engine) Cycle(ctx context.Context) error {
+	return e.cycle(ctx, true)
+}
+
+func (e *Engine) cycle(ctx context.Context, once bool) error {
 	cycleStarted := e.clock.Now()
-	status := e.snapshot(StateObserving, cycleStarted, time.Time{})
+	e.cycleStarted = cycleStarted
+	status := e.snapshot(StateObserving, cycleStarted, e.lastCompleted)
 	if err := e.sink.Write(status); err != nil {
 		return fmt.Errorf("write watchdog observing state: %w", err)
 	}
@@ -107,22 +136,26 @@ func (e *Engine) Cycle(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return nil
 		}
-		if err := e.observeTarget(ctx, target, cycleStarted); err != nil {
+		if err := e.observeTarget(ctx, target, cycleStarted, once); err != nil {
 			return err
 		}
-		if err := e.sink.Write(e.snapshot(StateObserving, cycleStarted, time.Time{})); err != nil {
+		if err := e.sink.Write(e.snapshot(StateObserving, cycleStarted, e.lastCompleted)); err != nil {
 			return fmt.Errorf("write watchdog target state: %w", err)
 		}
 	}
 	completed := e.clock.Now()
+	e.lastCompleted = completed
 	if err := e.sink.Write(e.snapshot(StateIdle, cycleStarted, completed)); err != nil {
 		return fmt.Errorf("write watchdog completed state: %w", err)
 	}
 	return nil
 }
 
-func (e *Engine) observeTarget(ctx context.Context, target Target, cycleStarted time.Time) error {
+func (e *Engine) observeTarget(ctx context.Context, target Target, cycleStarted time.Time, once bool) error {
 	runtime := e.targets[target.ID]
+	if runtime.pending != nil && !e.pollRecovery(target) {
+		return nil
+	}
 	now := e.clock.Now()
 	if !runtime.bootstrapped && runtime.startupDeadline.IsZero() && e.blockOnDependencies(target) {
 		return nil
@@ -221,40 +254,39 @@ func (e *Engine) observeTarget(ctx context.Context, target Target, cycleStarted 
 		}
 	}
 
-	recoveryContext, cancel := context.WithTimeout(ctx, time.Duration(target.Recovery.ActionTimeoutMS)*time.Millisecond)
-	defer cancel()
 	runtime.status.State = StateRecovering
 	runtime.status.Detail = "restarting exact configured Scheduled Task"
-	if err := e.sink.Write(e.snapshot(StateObserving, cycleStarted, time.Time{})); err != nil {
+	if err := e.sink.Write(e.snapshot(StateObserving, cycleStarted, e.lastCompleted)); err != nil {
 		return fmt.Errorf("write watchdog recovery state: %w", err)
 	}
 	recoveryStarted := e.clock.Now()
 	e.logger.Warn("watchdog_recovery_started", "target_id", target.ID,
 		"scheduled_task", target.Recovery.ScheduledTaskName, "attempt", runtime.status.RestartAttempts+1, "bootstrap", !runtime.bootstrapped,
 		"observation", runtime.status.Observation)
-	recoveryErr := e.recoverer.RestartScheduledTask(recoveryContext, target.Recovery)
-	runtime.status.LastRecoveryDurationMS = e.clock.Now().Sub(recoveryStarted).Milliseconds()
+	if ctx.Err() != nil {
+		return nil
+	}
 	runtime.restartAttempts = append(runtime.restartAttempts, now)
 	runtime.status.RestartAttempts++
 	if !runtime.bootstrapped {
 		runtime.status.BootstrapAttempts++
 	}
 	runtime.status.LastRecoveryAt = timePointer(recoveryStarted)
-	if recoveryErr != nil {
-		runtime.status.State = StateRecoveryFailed
-		runtime.status.Detail = recoveryErr.Error()
-		e.logger.Error("watchdog_recovery_failed", "target_id", target.ID, "error", recoveryErr,
-			"duration_ms", runtime.status.LastRecoveryDurationMS)
-		return nil
+	p := &pendingRecovery{started: recoveryStarted, done: make(chan recoveryResult, 1)}
+	p.ctx, p.cancel = context.WithTimeout(ctx, time.Duration(target.Recovery.ActionTimeoutMS)*time.Millisecond)
+	runtime.pending = p
+	go func() {
+		err := e.recoverer.RestartScheduledTask(p.ctx, target.Recovery)
+		p.done <- recoveryResult{err: err, at: e.clock.Now()}
+	}()
+	if once {
+		select {
+		case result := <-p.done:
+			e.finishRecovery(target, result)
+		case <-p.ctx.Done():
+			e.pollRecovery(target)
+		}
 	}
-	runtime.status.State = StateGrace
-	runtime.status.Detail = "scheduled task restart completed; waiting for startup grace period"
-	runtime.status.ConsecutiveFailures = 0
-	runtime.startupDeadline = e.clock.Now().Add(time.Duration(target.Recovery.StartupGraceMS) * time.Millisecond)
-	runtime.status.StartupDeadline = timePointer(runtime.startupDeadline)
-	e.logger.Info("watchdog_recovery_completed", "target_id", target.ID,
-		"scheduled_task", target.Recovery.ScheduledTaskName, "startup_grace_ms", target.Recovery.StartupGraceMS,
-		"duration_ms", runtime.status.LastRecoveryDurationMS, "startup_deadline", runtime.startupDeadline)
 	return nil
 }
 

@@ -31,6 +31,7 @@ const (
 	StateBlocked           = "BLOCKED"
 	StateObserving         = "OBSERVING"
 	StateIdle              = "IDLE"
+	StateStopped           = "STOPPED"
 )
 
 type Status struct {

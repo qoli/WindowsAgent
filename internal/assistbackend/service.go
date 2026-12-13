@@ -39,7 +39,7 @@ func Execute(ctx context.Context, request Request, emitter *Emitter) error {
 		if err := progress("inspect", "Reading installed WindowsAgent state"); err != nil {
 			return err
 		}
-		snapshot, err := inspect(ctx, dataDir)
+		snapshot, err := inspect(ctx, dataDir, progress)
 		if err != nil {
 			return fail("INSPECTION_FAILED", err)
 		}
@@ -127,7 +127,7 @@ func Execute(ctx context.Context, request Request, emitter *Emitter) error {
 	default:
 		return fail("REQUEST_INVALID", fmt.Errorf("unsupported command %q", request.Command))
 	}
-	snapshot, err := inspect(ctx, dataDir)
+	snapshot, err := inspect(ctx, dataDir, progress)
 	if err != nil {
 		return fail("POSTCONDITION_FAILED", err)
 	}
@@ -160,7 +160,7 @@ func dataDirectory() (string, error) {
 	return filepath.Clean(filepath.Join(localAppData, "gameGuide", "windows-capture-agent")), nil
 }
 
-func inspect(ctx context.Context, dataDir string) (Snapshot, error) {
+func inspect(ctx context.Context, dataDir string, progress func(string, string) error) (Snapshot, error) {
 	agent, err := (assistgui.Inspector{DataDir: dataDir, AgentURL: "http://127.0.0.1:8787/healthz", Port: "8787"}).Snapshot(ctx)
 	if err != nil {
 		return Snapshot{}, err
@@ -168,7 +168,12 @@ func inspect(ctx context.Context, dataDir string) (Snapshot, error) {
 	agent.Tailscale = assisttailscale.Inspect(ctx, dataDir)
 	lifecycle, err := assistlifecycle.Inspect(ctx, dataDir)
 	if err != nil {
-		lifecycle = assistlifecycle.Facts{Installed: agent.Installed}
+		lifecycle = assistlifecycle.Facts{Installed: agent.Installed, WatchdogProgress: "UNAVAILABLE"}
+	}
+	if lifecycle.Installed && lifecycle.WatchdogProgress != "" {
+		if err := progress("inspect", "Watchdog progress: "+lifecycle.WatchdogProgress); err != nil {
+			return Snapshot{}, err
+		}
 	}
 	version := agent.InstalledVersion
 	if version == "" {

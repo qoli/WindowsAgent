@@ -104,6 +104,7 @@ function Read-WatchdogStatus {
     }
     $all = @([pscustomobject]$agent,[pscustomobject]@{id="stream"; state="HEALTHY"})
     if ($case -like "projection*") { $all += [pscustomobject]@{id="web"; state="HEALTHY"} }
+    foreach ($entry in $all) { $entry | Add-Member -NotePropertyName lastObservedAt -NotePropertyValue $owner.lastCycleStartedAt }
     return [pscustomobject]@{schemaVersion=1; watchdog=$owner; targets=$all}
 }
 $script:generation=0

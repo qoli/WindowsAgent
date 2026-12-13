@@ -343,7 +343,7 @@ function Read-WatchdogStatus {
 }
 
 function Test-WatchdogReady {
-    param($Snapshot, [string[]]$TargetIds, [int]$ProcessId, [datetime]$StartedAfter)
+    param($Snapshot, [string[]]$TargetIds, [int]$ProcessId, [datetime]$StartedAfter, [long]$ProbePassMs)
     if ($Snapshot.schemaVersion -ne 1) { throw "unsupported Watchdog status schema" }
     $owner = $Snapshot.watchdog
     if ($owner.pid -ne $ProcessId -or [DateTimeOffset]$owner.startedAt -lt $StartedAfter) { return $false }
@@ -352,12 +352,18 @@ function Test-WatchdogReady {
         [DateTimeOffset]$owner.lastCycleCompletedAt -lt [DateTimeOffset]$owner.lastCycleStartedAt) {
         throw "invalid Watchdog cycle"
     }
+    $age = ([DateTimeOffset]::UtcNow - [DateTimeOffset]$owner.lastCycleCompletedAt).TotalMilliseconds
+    if ($age -lt 0 -or $age -gt 3 * $ProbePassMs + 2000) { return $false }
     if ((@($Snapshot.targets.id | Sort-Object) -join ",") -cne (@($TargetIds | Sort-Object) -join ",")) {
         throw "Watchdog status does not match installed targets"
     }
     $ready = $true
     foreach ($target in $Snapshot.targets) {
-        if ($target.state -ceq "HEALTHY") { continue }
+        if ($target.state -ceq "HEALTHY") {
+            if ([DateTimeOffset]$target.lastObservedAt -lt [DateTimeOffset]$owner.lastCycleStartedAt -or
+                [DateTimeOffset]$target.lastObservedAt -gt [DateTimeOffset]$owner.lastCycleCompletedAt) { throw "target observation outside completed cycle" }
+            continue
+        }
         if ($target.state -cnotin @("PENDING","BLOCKED","STARTUP_GRACE","BACKOFF","RECOVERING","UNHEALTHY","CIRCUIT_OPEN")) {
             throw "Watchdog target $($target.id) entered $($target.state): $($target.detail)"
         }
@@ -392,7 +398,7 @@ function Start-VerifiedRuntime {
             if (Test-Path -LiteralPath $statusPath -PathType Leaf) {
                 $snapshot = Read-WatchdogStatus $statusPath
                 $Evidence.last_status = $snapshot
-                $ready = Test-WatchdogReady $snapshot $targetTaskNames.Keys $owner.Id $startedAfter
+                $ready = Test-WatchdogReady $snapshot $targetTaskNames.Keys $owner.Id $owner.StartTime.ToUniversalTime() $Plan.probe_pass_ms
                 if ($snapshot.watchdog.pid -eq $owner.Id -and $snapshot.watchdog.state -ceq "IDLE" -and
                     [DateTimeOffset]$snapshot.watchdog.startedAt -ge $startedAfter) {
                     $Evidence.completed_cycle = $snapshot
