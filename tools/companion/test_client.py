@@ -1,57 +1,103 @@
-"""Run against a locally built Companion. No GGG access is necessary."""
+"""Exercise the real Companion through the same HTTP Upgrade as the Agent."""
 
-import io
 import json
 import os
 import socket
+import signal
 import subprocess
-import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
-
 from unittest.mock import patch
+from urllib.request import urlopen
+
 from client import Client
-from companion_client import commands, run, validate_catalog, validate_review
+from companion_client import REVIEWED_CATALOG, run, validate_catalog
 
 LINKS = "poe2.skill-links@1.0.0"
 
 
-class PairingTests(unittest.TestCase):
+class CompanionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.root = Path(tmp.name)
+        cls.binary = os.environ.get("COMPANION_BIN", ".build/companion")
+        cls.base = [cls.binary, "--data-dir", tmp.name]
+        subprocess.run([*cls.base, "--initialize-identity"], check=True)
+        fixture = cls.root / "fixture"
+        subprocess.run(
+            ["go", "test", "-c", "-o", str(fixture), "./internal/companionlink"],
+            check=True,
+        )
+        proc = subprocess.Popen(
+            [str(fixture), "-test.run=^TestClientFixture$"],
+            text=True,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            env={**os.environ, "WINDOWSAGENT_COMPANION_TEST_DATA": tmp.name},
+        )
+        cls.addClassCleanup(proc.stdout.close)
+        cls.addClassCleanup(proc.wait, timeout=5)
+        cls.addClassCleanup(proc.stdin.close)
+        cls.origin = proc.stdout.readline().strip()
+        if not cls.origin.startswith("http://127.0.0.1:"):
+            raise AssertionError("invalid test entry point")
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
-        self.binary = os.environ.get("COMPANION_BIN", ".build/companion")
-        self.token_hash = subprocess.check_output(
-            [
-                sys.executable,
-                str(Path(__file__).with_name("client.py")),
-                tmp.name,
-                "init",
-            ],
-            text=True,
-        ).strip()
-        (self.root / "reviewed.sha256").write_bytes(
-            subprocess.check_output([self.binary, "--digest"])
-        )
+        self.state = Path(tmp.name)
 
-    def start(self, *args):
-        p = subprocess.Popen(
-            [self.binary, "--token-sha256", self.token_hash, *args],
-            text=True,
-            stdout=subprocess.PIPE,
+    def start(self):
+        with socket.socket() as selected:
+            selected.bind(("127.0.0.1", 0))
+            address = "127.0.0.1:" + str(selected.getsockname()[1])
+        proc = subprocess.Popen([*self.base, "--health-listen", address])
+
+        def stop():
+            if proc.poll() is None:
+                proc.send_signal(signal.SIGINT)
+                proc.wait(timeout=5)
+
+        self.addCleanup(stop)
+        for _ in range(80):
+            if proc.poll() is not None:
+                self.fail("Companion failed to start")
+            try:
+                with urlopen("http://" + address + "/healthz", timeout=1) as response:
+                    self.assertEqual(json.load(response), {"status": "ok"})
+                return stop
+            except OSError:
+                time.sleep(0.05)
+        self.fail("Companion health timeout")
+
+    def test_new_client_across_restarts(self):
+        self.assertEqual(
+            subprocess.check_output([self.binary, "--digest"], text=True).strip(),
+            REVIEWED_CATALOG,
         )
-        self.addCleanup(p.stdout.close)
-        self.addCleanup(p.wait, timeout=5)
-        self.addCleanup(p.terminate)
-        metadata = json.loads(p.stdout.readline())
-        (self.root / "ready.json").write_text(json.dumps(metadata))
-        return p
+        stop = self.start()
+        client = Client(self.origin, self.state)
+        self.assertIsNone(client.pin)
+        before = client.discover()
+        self.assertEqual([client.known], list(self.state.iterdir()))
+        stop()
+        self.start()
+        after = Client(self.origin, self.state)
+        self.assertEqual(client.pin, after.pin)
+        self.assertEqual(after.discover(), before)
+        with tempfile.TemporaryDirectory() as blank:
+            self.assertEqual(Client(self.origin, Path(blank)).discover(), before)
+        client.known.write_text("a" * 64)
+        with self.assertRaisesRegex(SystemExit, "certificate mismatch"):
+            Client(self.origin, self.state).discover()
 
     def test_direct(self):
         self.start()
-        client = Client(self.root)
+        client = Client(self.origin, self.state)
         _, bundle = client.load()
         self.assertIn("SKILL.md", bundle)
         with self.assertRaisesRegex(SystemExit, "Undeclared"):
@@ -67,7 +113,7 @@ class PairingTests(unittest.TestCase):
 
     def test_select_matching_skill_and_pin_before_dispatch(self):
         self.start()
-        client = Client(self.root)
+        client = Client(self.origin, self.state)
         catalog = client.discover()
         self.assertEqual(
             [s["id"] for s in catalog["skills"]], ["poe2.profile", "poe2.skill-links"]
@@ -104,7 +150,7 @@ class PairingTests(unittest.TestCase):
 
     def test_catalog_cannot_redirect_or_downgrade(self):
         self.start()
-        client = Client(self.root)
+        client = Client(self.origin, self.state)
         doc = client.discover()
         entries = doc["skills"]
         for invalid in [
@@ -125,14 +171,7 @@ class PairingTests(unittest.TestCase):
             ],
         ]:
             with self.subTest(doc=invalid), self.assertRaises(SystemExit):
-                validate_catalog(invalid, True)
-        self.assertRaises(SystemExit, validate_catalog, doc, False)
-        self.assertRaises(
-            SystemExit,
-            validate_review,
-            {"catalogSha256": client.bundle, "bundleSha256": client.bundle},
-            client.bundle,
-        )
+                validate_catalog(invalid)
         with patch.object(
             client, "_catalog", return_value=doc | {"skills": list(reversed(entries))}
         ):
@@ -162,67 +201,3 @@ class PairingTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "identity changed"):
                 client.operation("/fixture", {}, LINKS)
             request.assert_called_once()
-
-    def test_interactive_selector(self):
-        self.start()
-        client = Client(self.root)
-        stream = io.StringIO(
-            "guide "
-            + LINKS
-            + "\ninvoke "
-            + LINKS
-            + ' get-skill-links {"characterRef": "fixture"}\nquit\n'
-        )
-        with (
-            patch("sys.stdin", stream),
-            patch("sys.stdout", new_callable=io.StringIO) as out,
-            patch("sys.stderr", new_callable=io.StringIO) as err,
-        ):
-            commands(client, self.root)
-        self.assertEqual(json.loads(out.getvalue())["id"], "poe2.skill-links")
-        self.assertIn("CHARACTER_SELECTION_REQUIRED", err.getvalue())
-        self.assertNotIn("Undeclared", err.getvalue())
-
-    def test_legacy_catalog_checks_metadata_against_guide(self):
-        client = Client.__new__(Client)
-        client.multi = False
-        client.bundle = "0" * 64
-        meta = {
-            "id": "poe2.profile",
-            "version": "1.0.0",
-            "description": "original",
-            "requiresForeground": False,
-            "effects": ["account.read"],
-        }
-        legacy = {"protocol": 1, "skills": [meta]}
-        skill = meta | {
-            "SKILL.md": "fixture",
-            "operations": {"read": {"inputSchema": {}, "outputSchema": {}}},
-        }
-        with patch.object(client, "request", side_effect=[legacy, skill]) as get:
-            self.assertEqual(client.discover(), legacy)
-            self.assertEqual(get.call_args.kwargs["expected"], client.bundle)
-        with patch.object(
-            client, "request", side_effect=[legacy, skill | {"description": "changed"}]
-        ):
-            with self.assertRaisesRegex(SystemExit, "metadata changed"):
-                client.discover()
-
-    def test_reverse_lifetime(self):
-        with socket.create_server(("127.0.0.1", 0)) as listener:
-            listener.settimeout(5)
-            p = self.start("--connect", "127.0.0.1:%d" % listener.getsockname()[1])
-            accepted, _ = listener.accept()
-        with accepted:
-            client = Client(self.root, accepted)
-            try:
-                client.load()
-                with self.assertRaisesRegex(SystemExit, "ACCOUNT_AUTH_REQUIRED"):
-                    client.invoke("list-characters", {})
-            finally:
-                client.connection.close()
-        self.assertEqual(p.wait(timeout=3), 0)
-
-
-if __name__ == "__main__":
-    unittest.main()

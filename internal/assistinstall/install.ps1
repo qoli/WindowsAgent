@@ -182,7 +182,7 @@ try {
             "windows-action-osd.exe", "windows-watchdog.exe", "windows-observer.exe",
             "windows-observation-script-runner.exe", "windows-observation-job.exe",
             "windows-evidence-recorder.exe", "windows-visual-log.exe", "windows-event-web.exe",
-            "windows-sftp.exe"
+            "windows-sftp.exe", "windows-companion.exe"
         )
         foreach ($file in $files | Where-Object { $_.Name -cnotin $deployedNames -and $_.Name -ne "watchdog-config.json" }) {
             New-Item -ItemType Directory -Path (Split-Path -Parent $file.Destination) -Force | Out-Null

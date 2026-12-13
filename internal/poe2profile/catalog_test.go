@@ -1,7 +1,6 @@
 package poe2profile
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"strings"
@@ -10,7 +9,7 @@ import (
 )
 
 func TestIndependentSkillDiscovery(t *testing.T) {
-	s, err := New(sha256.Sum256([]byte(secret)))
+	s, err := New()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +54,7 @@ func TestLinkSkillSharesBindingButProjectsOnlySkillEvidence(t *testing.T) {
 			return nil
 		}
 	})}}
-	server, err := p.server(sha256.Sum256([]byte(secret)))
+	server, err := p.server()
 	if err != nil {
 		t.Fatal(err)
 	}

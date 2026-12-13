@@ -6,7 +6,7 @@ Implementation and tests remain the source of truth when a document drifts.
 | Design | Status | Responsibility |
 | --- | --- | --- |
 | [Capture JSON rule navigation](capture-json-rule-navigation.md) | Landed | Load an external executable-scoped Rule plugin for each capture and navigate to its current guidance. |
-| [Companion-hosted Skills](companion-hosted-skills.md) | Partially landed | Select pinned PoE2 profile and skill-link guides with independent operations in one paired session, separate from foreground Rules. Persistent pairing and distribution remain deferred. |
+| [Companion-hosted Skills](companion-hosted-skills.md) | Landed | Optional Watchdog-managed read-only Skills. Client access follows the trusted LAN model. Account authorization is scoped to one resident process. |
 | [Persistent WGC worker runtime](persistent-wgc-worker-runtime.md) | Landed | Reuse one borderless WGC/D3D11 session across Agent captures while isolating native capture faults in an Agent-owned worker generation. |
 | [Scripted observation job model](observation-job-model.md) | Landed | Resolve any registered windows-observation-v1 capability and bind one package, runner, observer, owning Rule process, Host resources, and terminal result. |
 | [Pure decision Action runtime](pure-decision-runtime.md) | Landed | Execute one internal, permission-free Starlark JSON decision in-process for bounded runtime-internal composition without duplicating Rule semantics in Core. |

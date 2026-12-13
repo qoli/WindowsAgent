@@ -129,7 +129,9 @@ class DeployWindowsBinariesContractTests(unittest.TestCase):
         self.assertIn('"windows-event-web.exe"', self.powershell)
         self.assertIn("windows-sftp.exe", self.bash)
         self.assertIn('"windows-sftp.exe"', self.powershell)
-        self.assertIn("exactly the twelve deployed binaries", self.powershell)
+        self.assertIn("windows-companion.exe", self.bash)
+        self.assertIn('"windows-companion.exe"', self.powershell)
+        self.assertIn("exactly the thirteen deployed binaries", self.powershell)
 
 
 if __name__ == "__main__":

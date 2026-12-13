@@ -34,11 +34,11 @@ func object(fields obj, required ...string) obj {
 }
 func array(item obj) obj { return obj{"type": "array", "items": item} }
 
-func New(auth [32]byte) (*c.Server, error) {
+func New() (*c.Server, error) {
 	p := &provider{client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	return p.server(auth)
+	return p.server()
 }
-func (p *provider) server(auth [32]byte) (*c.Server, error) {
+func (p *provider) server() (*c.Server, error) {
 	str := obj{"type": "string"}
 	text := obj{"type": "string", "minLength": 1, "maxLength": 512}
 	character := object(obj{"characterRef": text, "name": text, "league": text, "class": text, "level": obj{"type": "integer", "minimum": 1}}, "characterRef", "name", "league", "class", "level")
@@ -82,5 +82,5 @@ func (p *provider) server(auth [32]byte) (*c.Server, error) {
 		"finish": {Input: object(obj{"code": obj{"type": "string", "minLength": 1, "maxLength": 4096}, "state": text}, "code", "state"), Output: object(obj{"scope": text}, "scope"), Run: p.finish},
 	}
 	links := p.linkSkill(profile.Operations["list-characters"], text, character, result)
-	return c.New(profile, auth, account, links)
+	return c.New(profile, account, links)
 }

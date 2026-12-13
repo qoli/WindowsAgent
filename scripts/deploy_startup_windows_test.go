@@ -116,7 +116,7 @@ $payload = Join-Path $PSScriptRoot "payload"
 $root = Join-Path $PSScriptRoot "installed"
 New-Item -ItemType Directory $payload,(Join-Path $root "watchdog") -Force | Out-Null
 $configPath = Join-Path $root "watchdog\config.json"
-$names = @("capture-agent","wgc-worker","event-stream","action-osd","watchdog","observer","observation-script-runner","observation-job","evidence-recorder","visual-log","event-web","sftp")
+$names = @("capture-agent","wgc-worker","event-stream","action-osd","watchdog","observer","observation-script-runner","observation-job","evidence-recorder","visual-log","event-web","sftp","companion")
 $sum = Join-Path $payload "SHA256SUMS"
 foreach ($name in $names) {
     $file = "windows-"+$name+".exe"
@@ -126,6 +126,8 @@ foreach ($name in $names) {
 }
 foreach ($case in @("preview","rollback","missing","late","preserve","projection","projectionRollback")) {
     foreach ($name in $names) { [IO.File]::WriteAllText((Join-Path $root ("windows-"+$name+".exe")), "original") }
+    $optional = Join-Path $root "windows-companion.exe"
+    if ($case -in @("preview","preserve","rollback")) { Remove-Item -LiteralPath $optional }
     $targets = foreach ($id in @("agent","stream")) {
         $deps = @()
         if ($id -eq "agent") { $deps = @("stream") }
@@ -140,6 +142,8 @@ foreach ($case in @("preview","rollback","missing","late","preserve","projection
     $original = (Get-FileHash $configPath).Hash
     $json = & (Join-Path $PSScriptRoot "deploy.ps1") -PayloadRoot $payload -DataDir $root -PayloadSha256 (Get-FileHash $sum).Hash.ToLowerInvariant() -DeploymentId ([guid]::NewGuid().ToString("N")) -MigrateProjectionHealth:($case -like "projection*") -MigrateStartupGrace:($case -ne "preserve" -and $case -notlike "projection*") -ValidateOnly:($case -eq "preview")
     $r = $json | ConvertFrom-Json
+    if ($case -in @("preview","rollback") -and (Test-Path -LiteralPath $optional)) { throw "unexpected optional artifact" }
+    if ($case -eq "preserve" -and [IO.File]::ReadAllText($optional) -cne "candidate") { throw "optional artifact not added" }
     if ($case -like "projection*") {
         if ($r.projection_probes.Count -ne 1 -or $r.projection_probes[0].url -ne "http://127.0.0.1:8795/healthz") { throw $json }
         if ($case -eq "projection") {

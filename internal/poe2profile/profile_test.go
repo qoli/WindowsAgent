@@ -22,8 +22,6 @@ func response(code int, body string) *http.Response {
 	return &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}
 }
 
-var secret = strings.Repeat("a", 64)
-
 const base = "/v1/skills/poe2.profile/versions/1.0.0"
 const ops = base + "/operations/"
 const example = `"name":"Example","class":"Test","league":"Example league","level":12,"id":"example-id"`
@@ -36,7 +34,6 @@ func send(t *testing.T, s http.Handler, path, payload string, status int) obj {
 	}
 	r := httptest.NewRequest(method, path, strings.NewReader(payload))
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Authorization", "Bearer "+secret)
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, r)
 	var v obj
@@ -82,7 +79,7 @@ func TestSkillFlow(t *testing.T) {
 		}
 		return nil
 	})}}
-	s, err := p.server(sha256.Sum256([]byte(secret)))
+	s, err := p.server()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +134,7 @@ func TestSkillFlow(t *testing.T) {
 	send(t, s, ops+"get-profile", req, 409)
 }
 func TestRejectInvalidRequest(t *testing.T) {
-	s, err := New(sha256.Sum256([]byte(secret)))
+	s, err := New()
 	if err != nil {
 		t.Fatal(err)
 	}

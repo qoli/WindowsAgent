@@ -22,7 +22,7 @@ $expectedNames = @(
     "windows-action-osd.exe", "windows-watchdog.exe", "windows-observer.exe",
     "windows-observation-script-runner.exe", "windows-observation-job.exe",
     "windows-evidence-recorder.exe", "windows-visual-log.exe", "windows-event-web.exe",
-    "windows-sftp.exe"
+    "windows-sftp.exe", "windows-companion.exe"
 )
 
 function Complete-InstalledBinaryMapping {
@@ -39,7 +39,7 @@ function Complete-InstalledBinaryMapping {
     }
     # Optional companions are installed even when no task enables them. A
     # configured task remains authoritative for its companion's installed path.
-    foreach ($name in @("windows-action-osd.exe", "windows-evidence-recorder.exe", "windows-visual-log.exe", "windows-event-web.exe", "windows-sftp.exe")) {
+    foreach ($name in @("windows-action-osd.exe", "windows-evidence-recorder.exe", "windows-visual-log.exe", "windows-event-web.exe", "windows-sftp.exe", "windows-companion.exe")) {
         if (-not $Destinations.ContainsKey($name)) { $Destinations[$name] = Join-Path $binDir $name }
     }
     if ((($Destinations.Keys | Sort-Object) -join "`n") -cne (($expectedNames | Sort-Object) -join "`n")) {
@@ -531,7 +531,7 @@ try {
         $hashes[$Matches[2]] = $Matches[1]
     }
     if ((($hashes.Keys | Sort-Object) -join "`n") -cne (($expectedNames | Sort-Object) -join "`n")) {
-        throw "payload must contain exactly the twelve deployed binaries"
+        throw "payload must contain exactly the thirteen deployed binaries"
     }
     foreach ($name in $expectedNames) {
         $source = Join-Path $payload $name
@@ -572,6 +572,10 @@ try {
         $targetTaskSnapshots[$taskName] = $snapshot
     }
 
+    # The first upgrade from a pre-Companion release may add the optional
+    # executable. It cannot create a task, enable the service or replace a
+    # missing executable already owned by a configured target.
+    $addCompanion = -not $destinations.ContainsKey("windows-companion.exe")
     Complete-InstalledBinaryMapping -Destinations $destinations
 
     $receipt.previous_plan = Get-StartupPlan $config $targetTaskSnapshots $TimeoutSeconds
@@ -608,11 +612,15 @@ try {
         if (-not $destination.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
             throw "installed binary escaped the bounded data directory: $destination"
         }
-        if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) { throw "installed binary is missing: $destination" }
-        if (((Get-Item -LiteralPath $destination).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-            throw "installed binary must not be a reparse point: $destination"
+        if ($addCompanion -and $name -ceq "windows-companion.exe" -and !(Test-Path -LiteralPath $destination)) {
+            $previousHashes[$name] = $null
+        } else {
+            if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) { throw "installed binary is missing: $destination" }
+            if (((Get-Item -LiteralPath $destination).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                throw "installed binary must not be a reparse point: $destination"
+            }
+            $previousHashes[$name] = Get-Sha256 -Path $destination
         }
-        $previousHashes[$name] = Get-Sha256 -Path $destination
         $binaryReceipt += [pscustomobject][ordered]@{
             name = $name
             path = $destination
@@ -654,6 +662,7 @@ try {
         $receipt.transaction_path = $transactionRoot
         $receipt.backup_path = $backupRoot
         foreach ($name in $expectedNames) {
+            if ($null -eq $previousHashes[$name]) { continue }
             $backup = Join-Path $backupRoot $name
             Copy-Item -LiteralPath $destinations[$name] -Destination $backup
             if ((Get-Sha256 -Path $backup) -cne $previousHashes[$name]) { throw "backup hash mismatch: $name" }
@@ -682,6 +691,11 @@ try {
         }
         $receipt.phase = "replace_binaries"
         foreach ($name in $expectedNames) {
+            if ($null -eq $previousHashes[$name]) {
+                [IO.File]::Copy((Join-Path $payload $name), $destinations[$name], $false)
+                if ((Get-Sha256 $destinations[$name]) -cne $hashes[$name]) { throw "new artifact hash mismatch: $name" }
+                continue
+            }
             Copy-VerifiedBinary -Source (Join-Path $payload $name) -Destination $destinations[$name] `
                 -ExpectedSha256 $hashes[$name] -Operation "install $name"
         }
@@ -738,6 +752,13 @@ try {
                         $receipt.failed_snapshot_errors += "snapshot ${name}: $($_.Exception.Message)"
                     }
                 }
+                if ($null -eq $previousHashes[$name]) {
+                    if (Test-Path -LiteralPath $destinations[$name]) {
+                        if ((Get-Sha256 $destinations[$name]) -cne $hashes[$name]) { throw "new artifact changed during rollback: $name" }
+                        Remove-Item -LiteralPath $destinations[$name] -Force
+                    }
+                    continue
+                }
                 Copy-VerifiedBinary -Source (Join-Path $backupRoot $name) -Destination $destinations[$name] `
                     -ExpectedSha256 $previousHashes[$name] -Operation "rollback $name"
             }
@@ -757,7 +778,7 @@ try {
             $receipt.final_state = $rollbackState
             if (-not $rollbackState.healthy) { throw "previous runtime did not recover before rollback deadline" }
             foreach ($binary in $receipt.binaries) {
-                $binary.final_sha256 = Get-Sha256 -Path $binary.path
+                $binary.final_sha256 = if (Test-Path -LiteralPath $binary.path -PathType Leaf) { Get-Sha256 -Path $binary.path } else { $null }
                 $binary.restored = ($binary.final_sha256 -ceq $binary.previous_sha256)
                 if (-not $binary.restored) { throw "rollback hash mismatch: $($binary.name)" }
             }

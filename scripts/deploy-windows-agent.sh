@@ -111,6 +111,7 @@ binaries=(
   windows-visual-log.exe
   windows-event-web.exe
   windows-sftp.exe
+  windows-companion.exe
 )
 
 : >"${release_dir}/SHA256SUMS"

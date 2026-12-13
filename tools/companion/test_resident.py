@@ -1,116 +1,84 @@
-"""Offline checks for the portable receiver and its local pairing boundary."""
+"""The trusted LAN client never starts, wakes or authenticates a Windows task."""
 
-import hashlib
-import json
-import subprocess
+import socket
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import pair
-
-sys.path.insert(0, str(pair.SCRIPTS))
+sys.path.insert(
+    0,
+    str(Path(__file__).resolve().parents[2] / ".agents/skills/use-windows-pc/scripts"),
+)
+import companion_client as client  # noqa: E402
 import companion_resident as resident  # noqa: E402
 
 
 class ResidentTests(unittest.TestCase):
-    def setUp(self):
-        house = tempfile.TemporaryDirectory()
-        self.addCleanup(house.cleanup)
-        self.home = Path(house.name)
-        self.origin = "http://example.invalid"
-        self.exe = r"C:\Example\windows-companion.exe"
-        self.pin = "0" * 64
-        self.metadata = {
-            "resident": True,
-            "reverse": True,
-            "address": "127.0.0.1:12345",
-            "certificateSha256": self.pin,
-            "bundleSha256": "1" * 64,
-        }
-        (self.home / "reviewed.sha256").write_text("1" * 64)
-        (self.home / "pair.json").write_text(
-            json.dumps(
+    def test_reject_public_or_redirected_pc(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for origin in (
+                "https://example.test:8787",
+                "http://user@example.test:8787",
+                "http://example.test:8787/alternate",
+            ):
+                with self.assertRaisesRegex(SystemExit, "Invalid configured"):
+                    client.Client(origin, Path(tmp))
+            with patch.object(socket, "socket") as dial:
+                with self.assertRaisesRegex(SystemExit, "trusted LAN"):
+                    client._dial("203.0.113.1", 8787)
+                dial.assert_not_called()
+
+    def test_upgrade_is_fixed_and_bodyless(self):
+        for response in (
+            b"HTTP/1.1 302 Found\r\nLocation: https://other.invalid\r\n\r\n",
+            b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: other\r\n\r\n",
+            b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n",
+        ):
+            outgoing, peer = socket.socketpair()
+            with outgoing, peer:
+                peer.sendall(response)
+                with self.assertRaises(SystemExit):
+                    client._upgrade(outgoing)
+                sent = peer.recv(4096)
+                self.assertTrue(sent.startswith(b"GET /v1/companion HTTP/1.1\r\n"))
+                self.assertTrue(sent.endswith(b"\r\n\r\n"))
+                self.assertNotIn(b"Authorization", sent)
+                self.assertNotIn(b"account", sent)
+
+    def test_discovery_requires_no_private_directory(self):
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch.object(resident, "Client") as factory,
+        ):
+            state = Path(d) / "state"
+            origin = "http://127.0.0.1:8787"
+            factory.return_value.select.return_value = (
+                {"skills": []},
+                "/unused",
                 {
-                    "originSha256": hashlib.sha256(self.origin.encode()).hexdigest(),
-                    "executable": self.exe,
-                }
+                    "id": "poe2.profile",
+                    "version": "1.0.0",
+                    "description": "fixture",
+                    "operations": {},
+                    "SKILL.md": "fixture",
+                },
             )
-        )
+            value = resident.execute(Path(d) / "missing", origin, state, "discover")
+            factory.assert_called_once_with(origin, state)
+            self.assertEqual(value["guide"], "fixture")
+            self.assertNotIn("wakeInvocation", value)
+            self.assertFalse(state.exists())
 
-    def test_fail_closed_before_signal(self):
-        with patch.object(resident, "signal") as sender:
-            for change, origin in [
-                ({}, "other"),
-                ({"resident": False}, self.origin),
-                ({"reverse": False}, self.origin),
-                ({"bundleSha256": "2" * 64}, self.origin),
-                ({"address": "0.0.0.0:9001"}, self.origin),
-            ]:
-                (self.home / "ready.json").write_text(
-                    json.dumps(self.metadata | change)
-                )
-                with self.assertRaises(SystemExit):
-                    resident.paired(self.home, origin, "discover")
-            sender.assert_not_called()
-
-    def test_signal_never_supplies_account_data(self):
-        with patch.object(subprocess, "run") as call:
-            call.return_value = subprocess.CompletedProcess(
-                [],
-                0,
-                json.dumps(
-                    {
-                        "state": "COMPLETED",
-                        "output": {"exitCode": 0},
-                        "invocationId": "ex",
-                    }
-                ),
-            )
-            self.assertEqual(
-                resident.signal(self.origin, self.exe, self.pin, "wake"), "ex"
-            )
-            argv = call.call_args.args[0]
-            self.assertEqual(
-                [x for x in argv if x.startswith("--arg")], ["--arg=--wake=" + self.pin]
-            )
-            for exe in [
-                r"C:\Example\other.exe",
-                r"\\server\share\windows-companion.exe",
-                "windows-companion.exe",
-            ]:
-                with self.assertRaises(SystemExit):
-                    resident.signal(self.origin, exe, self.pin, "wake")
-            call.assert_called_once()
-
-    def test_wait_only_for_missing_file(self):
-        for err, success in [
-            ("No such file or directory", True),
-            ("Permission denied", False),
-            ("Connection closed", False),
-        ]:
-            with patch.object(
-                subprocess,
-                "run",
-                side_effect=[
-                    subprocess.CompletedProcess([], 1, "", err),
-                    subprocess.CompletedProcess([], 0),
-                ],
-            ) as call:
-                if success:
-                    pair.fetch(
-                        Path("ready.json"), self.home / "ready", await_creation=True
-                    )
-                    self.assertEqual(call.call_count, 2)
-                else:
-                    with self.assertRaises(SystemExit):
-                        pair.fetch(
-                            Path("ready.json"), self.home / "ready", await_creation=True
-                        )
-                    call.assert_called_once()
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_corrupt_local_identity_does_not_connect(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(client, "_dial") as dial,
+        ):
+            origin = "http://127.0.0.1:8787"
+            saved = client.Client(origin, Path(tmp)).known
+            saved.write_text("changed")
+            with self.assertRaisesRegex(SystemExit, "saved Companion identity"):
+                client.Client(origin, Path(tmp))
+            dial.assert_not_called()

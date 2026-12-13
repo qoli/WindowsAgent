@@ -2,7 +2,8 @@
 # event services. It never changes sign-in state or the installed runtime.
 param(
     [Parameter(Mandatory=$true)][string]$BinaryDir,
-    [string]$ScriptDir = (Split-Path -Parent $PSScriptRoot)
+    [string]$ScriptDir = (Split-Path -Parent $PSScriptRoot),
+    [switch]$Companion
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -106,7 +107,44 @@ try {
     Assert-Logons 0
     $second=Wait-Healthy
     if ($second.watchdog.pid -eq $first.watchdog.pid -or @($second.targets|Where-Object {$_.restartAttempts -ne 0}).Count) {throw 'Unexpected target restarts'}
-    [ordered]@{duplicateRejected=$true;triggers=@(3,1,3,1,3,1,0);dependencies=$true;stable=$true;session=$session} | ConvertTo-Json -Compress
+    $result = [ordered]@{duplicateRejected=$true;triggers=@(3,1,3,1,3,1,0);dependencies=$true;stable=$true;session=$session}
+    if ($Companion) {
+        $taskName = $tag+'-companion'
+        $names += $taskName
+        $service = Join-Path $data 'bin\windows-companion.exe'
+        Copy-Item -LiteralPath (Join-Path $BinaryDir 'windows-companion.exe') -Destination $service
+        $setup = Join-Path $ScriptDir 'install-windows-companion.ps1'
+        $port = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+        $port.Start()
+        $params = @{DataDir=$data;TaskName=$taskName;WatchdogTaskName=$monitor;HealthPort=$port.LocalEndpoint.Port}
+        $preview = & $setup @params | ConvertFrom-Json
+        if (!$preview.preview -or $preview.changed -or (Test-Path "$data\companion")) { throw 'Companion preview mutated data' }
+        $port.Stop()
+        $enabled = & $setup @params -Apply | ConvertFrom-Json
+        if (!$enabled.changed -or !$enabled.backupId) { throw 'Enable failed' }
+        Assert-Logons 0
+        $cert = Join-Path $data 'companion\identity\server.crt'
+        $pin = (Get-FileHash -LiteralPath $cert).Hash
+        $pidBefore = @(Get-Process -Name windows-companion | Where-Object {$_.Path -eq $service})[0].Id
+        Stop-ScheduledTask -TaskName $taskName -TaskPath '\'
+        $deadline = [DateTime]::UtcNow.AddSeconds(20)
+        do {
+            Start-Sleep -Milliseconds 250
+            $state = Get-Content -LiteralPath $status -Raw | ConvertFrom-Json
+            $entry = $state.targets | Where-Object {$_.id -eq 'companion'}
+            if ([DateTime]::UtcNow -gt $deadline) { throw 'Companion recovery timeout' }
+        } until ($entry.state -eq 'HEALTHY' -and $entry.observation.probe0.pid -ne $pidBefore)
+        if ($entry.restartAttempts -ne 2 -or (Get-FileHash $cert).Hash -ne $pin) { throw 'Unexpected restart count or changed identity' }
+        $same = & $setup @params -Apply | ConvertFrom-Json
+        if ($same.changed) { throw 'Companion enable not idempotent' }
+        $disabled = & $setup @params -Apply -Action Disable | ConvertFrom-Json
+        if (!$disabled.changed -or (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) { throw 'Disable did not remove task' }
+        Start-Sleep -Seconds 2
+        $final = Wait-Healthy
+        if ($final.targets.Count -ne 2 -or (Get-FileHash $cert).Hash -ne $pin) { throw 'Disabled target restored or identity changed' }
+        $result.companion = @{preview=$true; restart=$true; stableCertificate=$true; disabled=$true; idempotent=$true}
+    }
+    $result | ConvertTo-Json -Compress
 } finally {
     foreach ($name in $names) {
         $task=Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue
@@ -116,7 +154,7 @@ try {
         }
     }
     for ($i=0;$i -lt 40;$i++) {
-        if (!(Get-Process -Name windows-watchdog,windows-event-stream -ErrorAction SilentlyContinue | Where-Object {$_.Path -and $_.Path.StartsWith($data+'\',[StringComparison]::OrdinalIgnoreCase)})) {break}
+        if (!(Get-Process -Name windows-watchdog,windows-event-stream,windows-companion -ErrorAction SilentlyContinue | Where-Object {$_.Path -and $_.Path.StartsWith($data+'\',[StringComparison]::OrdinalIgnoreCase)})) {break}
         Start-Sleep -Milliseconds 200
     }
     if (Test-Path -LiteralPath $data) { Remove-Item -LiteralPath $data -Recurse -Force }

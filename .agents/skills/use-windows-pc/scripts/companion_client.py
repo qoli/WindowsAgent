@@ -1,6 +1,5 @@
-"""Pair with one session. No redirects, persistent account data or downloaded code."""
+"""Read reviewed Skills over the configured PC connection. No redirects, persistent account data or downloaded code."""
 
-import argparse
 import hashlib
 import hmac
 import http.client
@@ -9,7 +8,7 @@ import ipaddress
 import json
 import os
 import re
-import secrets
+import tempfile
 import socket
 import ssl
 import sys
@@ -29,44 +28,26 @@ PIN = re.compile(r"[0-9a-f]{64}")
 METADATA = {"id", "version", "description", "effects", "requiresForeground"}
 
 
-def validate_review(ready, reviewed):
-    """Only an independent local build can authorize a catalog or legacy bundle."""
-    fields = {"bundleSha256", "catalogSha256"}.intersection(ready)
-    if len(fields) != 1 or not PIN.fullmatch(reviewed):
-        raise SystemExit("Invalid Skill review metadata")
-    key = fields.pop()
-    value = ready[key]
-    if (
-        not isinstance(value, str)
-        or not PIN.fullmatch(value)
-        or not hmac.compare_digest(reviewed, value)
-    ):
-        raise SystemExit("Unreviewed Skill bundle or catalog")
-    return key == "catalogSha256"
-
-
 def selection(meta):
     return meta["id"] + "@" + meta["version"]
 
 
-def validate_catalog(doc, multi):
+def validate_catalog(doc):
     if (
         not isinstance(doc, dict)
         or type(doc.get("protocol")) is not int
         or doc["protocol"] != 1
     ):
         raise SystemExit("Unsupported Skill catalog")
-    fields = {"protocol", "skills", "accountSkill"} if multi else {"protocol", "skills"}
+    fields = {"protocol", "skills", "accountSkill"}
     if set(doc) != fields:
         raise SystemExit("Unexpected Skill catalog fields")
     entries = doc.get("skills")
-    if not isinstance(entries, list) or not (
-        2 <= len(entries) <= 16 if multi else len(entries) == 1
-    ):
+    if not isinstance(entries, list) or not (2 <= len(entries) <= 16):
         raise SystemExit("Unsupported Skill catalog")
     seen = set()
     for meta in entries:
-        expected = METADATA | ({"bundleSha256"} if multi else set())
+        expected = METADATA | {"bundleSha256"}
         if not isinstance(meta, dict) or set(meta) != expected:
             raise SystemExit("Invalid Skill metadata")
         if (
@@ -91,90 +72,176 @@ def validate_catalog(doc, multi):
             or meta["requiresForeground"] is not False
         ):
             raise SystemExit("Unsupported effects")
-        if multi and (
-            not isinstance(meta["bundleSha256"], str)
-            or not PIN.fullmatch(meta["bundleSha256"])
+        if not isinstance(meta["bundleSha256"], str) or not PIN.fullmatch(
+            meta["bundleSha256"]
         ):
             raise SystemExit("Invalid Skill digest")
-    if multi and (
-        not isinstance(doc.get("accountSkill"), str) or doc["accountSkill"] not in seen
-    ):
+    if not isinstance(doc.get("accountSkill"), str) or doc["accountSkill"] not in seen:
         raise SystemExit("Invalid account Skill")
     return doc
 
 
+# SHA-256 of the exact catalog from the reviewed build. The remote server
+# cannot add guides, change a version or supply a replacement trust policy.
+REVIEWED_CATALOG = "3c9cd80b9a8289b4eaae4e0bcc3e0ef1ad39379c723acdb80a22669612513fef"
+PROTOCOL = "windowsagent-companion/1"
+SERVER_NAME = "companion.windowsagent.invalid"
+PRIVATE = tuple(
+    ipaddress.ip_network(prefix)
+    for prefix in (
+        "127.0.0.0/8",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "100.64.0.0/10",
+        "::1/128",
+        "fc00::/7",
+    )
+)
+
+
+def _dial(host, port):
+    # Resolve the selected PC once per connection. Do not attempt a second
+    # host, proxy, redirect, command or unencrypted request on failure.
+    family, kind, proto, _, address = socket.getaddrinfo(
+        host, port, type=socket.SOCK_STREAM
+    )[0]
+    if not any(ipaddress.ip_address(address[0]) in block for block in PRIVATE):
+        raise SystemExit("Companion requires a trusted LAN address")
+    sock = socket.socket(family, kind, proto)
+    try:
+        sock.settimeout(30)
+        sock.connect(address)
+        return sock
+    except BaseException:
+        sock.close()
+        raise
+
+
+def _upgrade(sock):
+    sock.sendall(
+        (
+            "GET /v1/companion HTTP/1.1\r\nHost: windowsagent.invalid\r\n"
+            f"Connection: Upgrade\r\nUpgrade: {PROTOCOL}\r\n\r\n"
+        ).encode("ascii")
+    )
+    with http.client.HTTPResponse(sock) as response:
+        response.begin()
+        if response.status != 101:
+            if (
+                response.status == 503
+                and response.read(128).strip() == b"COMPANION_IDENTITY_UNAVAILABLE"
+            ):
+                raise SystemExit("COMPANION_IDENTITY_UNAVAILABLE")
+            raise SystemExit(f"COMPANION_UNAVAILABLE (HTTP {response.status})")
+        pin = response.getheader("Companion-Certificate-SHA256", "")
+        if (
+            response.getheader("Upgrade") != PROTOCOL
+            or response.getheader("Connection", "").lower() != "upgrade"
+            or not PIN.fullmatch(pin)
+        ):
+            raise SystemExit("Invalid Companion upgrade")
+        return pin
+
+
 class Client:
-    def __init__(self, directory, accepted=None):
-        ready = json.loads((directory / "ready.json").read_text())
-        self.secret = (directory / "secret").read_text().strip()
-        self.pin = ready["certificateSha256"]
-        self.bundle = (directory / "reviewed.sha256").read_text().strip()
-        self.multi = validate_review(ready, self.bundle)
-        self.address = ready["address"]
-        self.accepted = accepted
-        self.connection = None
-        if ready["reverse"] != (accepted is not None):
-            raise SystemExit("Incorrect transport mode")
+    def __init__(self, origin, state):
+        url = urlsplit(origin)
+        if (
+            url.scheme != "http"
+            or not url.hostname
+            or not url.port
+            or url.username is not None
+            or url.password is not None
+            or url.path
+            or url.query
+            or url.fragment
+        ):
+            raise SystemExit("Invalid configured PC")
+        self.host, self.port = url.hostname, url.port
+        self.known = state / (digest(origin.encode()) + ".sha256")
+        self.pin = None
+        if self.known.exists():
+            self.pin = self.known.read_text().strip()
+            if not PIN.fullmatch(self.pin):
+                raise SystemExit("Invalid saved Companion identity")
+        self.bundle = REVIEWED_CATALOG
+
+    def _remember(self, pin):
+        # Public installation identity only, with the same first-use trust
+        # boundary as the configured PC. Never overwrite a different key.
+        if self.pin is not None:
+            return
+        self.known.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=self.known.parent, delete=False) as temp:
+            temp.write((pin + "\n").encode("ascii"))
+        try:
+            try:
+                os.link(temp.name, self.known)
+            except FileExistsError:
+                if self.known.read_text().strip() != pin:
+                    raise SystemExit("Companion certificate mismatch")
+            self.pin = pin
+        finally:
+            Path(temp.name).unlink()
 
     def request(self, path, payload=None, *, expected=None):
-        # The trusted bootstrap pins the exact ephemeral DER leaf before we
-        # send HTTP headers. No system CA or alternate certificate is accepted.
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
+        ctx.verify_mode = ssl.CERT_NONE  # Compare exact DER before any inner HTTP.
         ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-        conn = self.connection or http.client.HTTPSConnection(
-            self.address, timeout=25, context=ctx
-        )
-        try:
-            if self.accepted is None:
-                conn.connect()
-            elif self.connection is None:
-                self.accepted.settimeout(30)
-                conn.sock = ctx.wrap_socket(self.accepted)
-                self.connection = conn
-            elif conn.sock is None:
-                raise SystemExit("Session disconnected")
-            if not hmac.compare_digest(digest(conn.sock.getpeercert(True)), self.pin):
+        with _dial(self.host, self.port) as sock:
+            pin = _upgrade(sock)
+            if self.pin is not None and not hmac.compare_digest(self.pin, pin):
                 raise SystemExit("Companion certificate mismatch")
-            conn.auto_open = False
-            body = None if payload is None else json.dumps(payload).encode()
-            conn.request(
-                "GET" if body is None else "POST",
-                path,
-                body,
-                {
-                    "Authorization": "Bearer " + self.secret,
-                    "Content-Type": "application/json",
-                },
-            )
-            response = conn.getresponse()
-            data = response.read(2**22 + 1)
-            if len(data) > 2**22:
-                raise SystemExit("Response too large")
-            if response.status != 200:
-                raise SystemExit(json.dumps(json.loads(data)))
-            if expected is not None and not hmac.compare_digest(digest(data), expected):
-                raise SystemExit("Unreviewed Skill bundle or catalog")
-            return json.loads(data)
-        finally:
-            if self.accepted is None:
+            if self.pin is None and (
+                path != "/v1/skills" or expected != REVIEWED_CATALOG
+            ):
+                raise SystemExit("Verify the Companion catalog first")
+            conn = http.client.HTTPSConnection(SERVER_NAME, timeout=30, context=ctx)
+            try:
+                conn.sock = ctx.wrap_socket(sock, server_hostname=SERVER_NAME)
+                conn.auto_open = False
+                if not hmac.compare_digest(digest(conn.sock.getpeercert(True)), pin):
+                    raise SystemExit("Companion certificate mismatch")
+                body = None if payload is None else json.dumps(payload).encode()
+                conn.request(
+                    "GET" if body is None else "POST",
+                    path,
+                    body,
+                    {"Content-Type": "application/json", "Connection": "close"},
+                )
+                response = conn.getresponse()
+                data = response.read(2**22 + 1)
+                if len(data) > 2**22:
+                    raise SystemExit("Response too large")
+                if response.status != 200:
+                    if expected is not None or 300 <= response.status < 400:
+                        raise SystemExit(
+                            f"Companion request failed (HTTP {response.status})"
+                        )
+                    raise SystemExit(json.dumps(json.loads(data)))
+                if expected is not None and not hmac.compare_digest(
+                    digest(data), expected
+                ):
+                    raise SystemExit("Unreviewed Skill bundle or catalog")
+                doc = json.loads(data)
+                if self.pin is None:
+                    validate_catalog(doc)
+                    self._remember(pin)
+                return doc
+            finally:
                 conn.close()
 
     def _catalog(self):
-        data = self.request("/v1/skills", expected=self.bundle if self.multi else None)
-        return validate_catalog(data, self.multi)
+        return validate_catalog(self.request("/v1/skills", expected=self.bundle))
 
     def discover(self):
-        doc = self._catalog()
-        if not self.multi:
-            # Legacy sessions pin the guide bytes, not the catalog metadata.
-            self._fetch(doc["skills"][0])
-        return doc
+        return self._catalog()
 
     def _fetch(self, meta):
         base = "/v1/skills/{id}/versions/{version}".format(**meta)
-        pin = meta["bundleSha256"] if self.multi else self.bundle
+        pin = meta["bundleSha256"]
         skill = self.request(base, expected=pin)
         if not isinstance(skill, dict) or any(
             skill.get(k) != meta[k] for k in METADATA
@@ -307,122 +374,4 @@ def run(client, directory, command, operation=None, payload=None, selector=PROFI
         return login(client, json.loads((directory / "app.json").read_text()))
     if command == "invoke":
         return client.invoke(operation, payload, selector)
-    raise SystemExit("Expected catalog, guide, status, login, invoke or quit")
-
-
-def session(directory, bind):
-    address = ipaddress.IPv4Address(bind)
-    if not any(
-        address in ipaddress.ip_network(block)
-        for block in (
-            "127.0.0.0/8",
-            "10.0.0.0/8",
-            "172.16.0.0/12",
-            "192.168.0.0/16",
-            "100.64.0.0/10",
-        )
-    ):
-        raise SystemExit("Expected a private IPv4 receiver address")
-    if (directory / "ready.json").exists():
-        raise SystemExit("Use a new session directory without stale metadata")
-    with socket.create_server((bind, 0), family=socket.AF_INET) as server:
-        server.settimeout(120)
-        print(f"Waiting on {bind}:{server.getsockname()[1]}", flush=True)
-        accepted, _ = server.accept()
-    with accepted:
-        deadline = time.monotonic() + 6
-        while not (directory / "ready.json").exists() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        if not (directory / "ready.json").exists():
-            raise SystemExit("Timeout waiting for trusted pairing metadata")
-        client = Client(directory, accepted)
-        try:
-            print(json.dumps(client.discover()), flush=True)
-            commands(client, directory)
-        finally:
-            if client.connection:
-                client.connection.close()
-
-
-def commands(client, directory):
-    for line in sys.stdin:
-        if line.strip() == "quit":
-            return
-        try:
-            args = line.strip().split(maxsplit=2)
-            if not args:
-                continue
-            selector = PROFILE
-            if args[0] in ("guide", "invoke") and len(args) > 1 and "@" in args[1]:
-                selector = args[1]
-                args = [args[0]] + (args[2].split(maxsplit=1) if len(args) == 3 else [])
-            if args[0] == "invoke":
-                if len(args) != 3:
-                    raise ValueError("Expected invoke [id@version] <operation> <JSON>")
-                args[2] = json.loads(args[2])
-            elif len(args) != 1:
-                raise ValueError("Unexpected arguments")
-            print(
-                json.dumps(
-                    run(client, directory, *args, selector=selector), ensure_ascii=False
-                ),
-                flush=True,
-            )
-        except (SystemExit, ValueError) as e:
-            print(str(e), file=sys.stderr, flush=True)
-
-
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("directory", type=Path)
-    parser.add_argument(
-        "command",
-        choices=["session", "init", "catalog", "guide", "status", "login", "invoke"],
-    )
-    parser.add_argument("operation", nargs="?")
-    parser.add_argument("--skill", metavar="ID@VERSION")
-    args = parser.parse_args()
-    if args.skill is not None and (
-        not args.skill or args.command not in ("guide", "invoke")
-    ):
-        parser.error("--skill requires guide or invoke")
-    if (
-        args.command == "invoke"
-        and not args.operation
-        or args.command not in ("invoke", "session")
-        and args.operation is not None
-    ):
-        parser.error(
-            "expected an operation for invoke or a receiver address for session"
-        )
-    directory = args.directory
-    if args.command == "init":
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        secret = secrets.token_hex(32)
-        with open(
-            directory / "secret", "x", opener=lambda p, f: os.open(p, f, 0o600)
-        ) as file:
-            file.write(secret)
-        print(digest(secret.encode()))
-        return
-    if args.command == "session":
-        return session(directory, args.operation or "127.0.0.1")
-    client = Client(directory)
-    payload = json.load(sys.stdin) if args.command == "invoke" else None
-    result = run(
-        client, directory, args.command, args.operation, payload, args.skill or PROFILE
-    )
-    print(json.dumps(result, ensure_ascii=False))
-
-
-def entrypoint():
-    try:
-        main()
-    except (OSError, http.client.HTTPException) as error:
-        raise SystemExit(
-            f"Companion connection or file failure ({type(error).__name__})"
-        ) from None
-
-
-if __name__ == "__main__":
-    entrypoint()
+    raise SystemExit("Expected catalog, guide, status, login, invoke")

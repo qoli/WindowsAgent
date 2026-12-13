@@ -47,13 +47,13 @@ func validateSkill(skill Skill) error {
 // New builds one immutable, version-exact route table. The explicitly named
 // primary Skill owns the session-level account endpoints. Extra Skills never
 // register account routes, even when operation names overlap.
-func New(primary Skill, auth [32]byte, account map[string]Operation, additional ...Skill) (*Server, error) {
+func New(primary Skill, account map[string]Operation, additional ...Skill) (*Server, error) {
 	if len(additional) >= maxSkills {
 		return nil, fmt.Errorf("at most %d Skills can be served", maxSkills)
 	}
 	skills := append([]Skill{primary}, additional...)
 	sort.Slice(skills, func(i, j int) bool { return skills[i].ID < skills[j].ID })
-	s := &Server{auth: auth, routes: map[string]http.HandlerFunc{}}
+	s := &Server{routes: map[string]http.HandlerFunc{}}
 	catalog := make([]catalogEntry, 0, len(skills))
 	for i, skill := range skills {
 		if err := validateSkill(skill); err != nil {
@@ -76,7 +76,7 @@ func New(primary Skill, auth [32]byte, account map[string]Operation, additional 
 		}
 		entry := catalogEntry{Metadata: skill.Metadata}
 		if len(skills) == 1 {
-			// Preserve the single-bundle pairing and discovery format.
+			// Preserve the single-bundle digest format.
 			s.Digest = digest(bundle)
 		} else {
 			entry.BundleSHA256 = digest(bundle)
@@ -97,7 +97,6 @@ func New(primary Skill, auth [32]byte, account map[string]Operation, additional 
 	if len(skills) > 1 {
 		// The Harness pins these exact bytes from its own reviewed build.
 		// Each independently fetched guide is pinned transitively.
-		s.catalogPin = true
 		s.Digest = digest(raw)
 	}
 	s.routes["GET /v1/skills"] = document(raw)
@@ -106,17 +105,4 @@ func New(primary Skill, auth [32]byte, account map[string]Operation, additional 
 
 func document(data []byte) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(data) }
-}
-
-func (s *Server) readiness(address, pin string, reverse, resident bool) Object {
-	doc := Object{"address": address, "reverse": reverse, "certificateSha256": pin}
-	if resident {
-		doc["resident"] = true
-	}
-	if s.catalogPin {
-		doc["catalogSha256"] = s.Digest
-	} else {
-		doc["bundleSha256"] = s.Digest
-	}
-	return doc
 }

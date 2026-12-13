@@ -398,18 +398,18 @@ foreground and bound each press. Build and start the Windows x64 CLI separately.
 
 ### Companion processes
 
-The experimental [Companion-hosted Skills](tools/companion/README.md) run
-separately from the Capture Agent. A paired HTTPS session exposes a pinned
-catalog. Select `poe2.profile@1.0.0` for character, equipment and skill reads
-or `poe2.skill-links@1.0.0` for a smaller projection of skill links. They
-share one account binding and need no foreground game. Selectors never
-switch versions automatically. Optional Windows resident mode serves separate
-Harness invocations throughout a Windows login and refreshes authorized reads
-on demand. It has no scheduled installation, default LAN port or release
-catalog entry.
+[Companion-hosted Skills](tools/companion/README.md) are an optional
+Watchdog target in the interactive session. Enable the installed executable
+with `scripts/install-windows-companion.ps1 -Action Enable -Apply`. The client
+opens a TLS session through a fixed HTTP Upgrade at `GET /v1/companion` on
+the configured Agent. No separate inbound LAN port or client pairing is
+required. **All clients with network access on the trusted LAN share the
+same authorized account.** GGG sign-in is separate and held in memory.
+Select `poe2.profile@1.0.0` or `poe2.skill-links@1.0.0` without a foreground
+game. The reviewed client checks the exact version, catalog and guide.
 
 The bundled Harness exposes [PoE2 player state](.agents/skills/use-windows-pc/references/poe2-player-state.md)
-when paired with the reviewed profile Skill. It can combine live equipment
+when the reviewed profile Skill is available. It can combine live equipment
 and skill links with supplied backpack and stash scan results, supervised
 screen readings and a limited Act 1 Ice Shot checklist. The report performs
 no desktop input.
@@ -580,6 +580,7 @@ The Capture Agent surface on port `8787` is:
 ```text
 GET  /healthz
 GET  /v1/status
+GET  /v1/companion  (optional, Upgrade only)
 GET  /v1/processes
 POST /v1/captures
 GET  /v1/captures/latest
@@ -785,11 +786,13 @@ Rule Actions continue to own domain bindings, classifiers, and postconditions.
 
 ### Companion APIs
 
-These independent processes do not extend the unauthenticated Capture Agent
-listener:
+The optional Companion uses the existing trusted LAN listener for a fixed
+transport upgrade. All other service listeners below are independent.
 
 | Process | Default listener | Authentication | Surface |
 | --- | --- | --- | --- |
+| Companion | Agent `GET /v1/companion` with Upgrade | trusted LAN, TLS server identity, separate account consent | reviewed read-only Skills |
+| Companion readiness | `127.0.0.1:8796` | loopback only | `GET /healthz` checks the local TLS catalog |
 | Event Stream | `127.0.0.1:8788` | Bearer token except health | append, replay, time range, NDJSON stream |
 | Event Web | `127.0.0.1:8790` | none; trusted-network reachability | read-only browser timeline and exact OSD projection |
 | Action OSD readiness | `127.0.0.1:8794` | loopback only | `GET /healthz` for stream, projection and window progress |

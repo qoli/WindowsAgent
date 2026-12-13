@@ -2,17 +2,12 @@
 
 ## Current status
 
-**Partially landed.** The standalone console binary and the
-[Harness client](../../tools/companion/README.md) support a pinned catalog
-of read-only Skills in one session with one account binding. Version 1.0.0
-of both `poe2.profile` and `poe2.skill-links` is available. The first Windows acceptance used
-outbound TCP, server-side TLS, browser PKCE on the Harness host and live
-GGG reads. Discovery, equipment, linked supports and a skills-only read
-were verified. No Capture Agent routes or Rule changes are required.
-Resident mode preserves pairing across Harness clients in the same Windows
-login and rotates refresh tokens on demand. Cross-login credential storage,
-background synchronization, automated installation
-and binary release packaging remain deferred.
+**Landed.** The optional release artifact runs under an interactive Scheduled
+Task managed by Watchdog. A client configured for the same trusted Windows PC
+can discover and select `poe2.profile@1.0.0` and `poe2.skill-links@1.0.0`.
+GGG authorization, roster references and refresh state live in memory.
+Cross-login credential storage and background synchronization remain deferred.
+See the [operator guide](../../tools/companion/README.md).
 
 ## Decision
 
@@ -27,11 +22,11 @@ Discovery has two independent starting points.
 | Starting point | Authority | What it establishes |
 | --- | --- | --- |
 | Fresh capture → matched Rule → `AGENTS.md` and Action catalog | [Foreground Rule navigation](capture-json-rule-navigation.md) | Which game is in the foreground and which operations are available there |
-| Paired Companion → catalog → selected `SKILL.md` and operation schemas | Companion release and local pairing policy | Which account data and workflows this installation supports, even with the game closed |
+| Installed Companion → catalog → selected `SKILL.md` and operation schemas | Reviewed client and release catalog | Which account data and workflows this installation supports, even with the game closed |
 
-A Rule may mention a Skill ID as a hint. It cannot choose a server, establish
-pairing, or attest to an account. A Companion cannot establish foreground
-identity. Neither path requires the other to be healthy.
+A Rule may mention a Skill ID as a hint. It cannot choose a server, change
+the configured PC, or attest to an account. A Companion cannot establish foreground
+identity. Account discovery does not depend on the matched Rule.
 
 ## Ownership
 
@@ -50,28 +45,35 @@ identity. Neither path requires the other to be healthy.
   [player-state composition](../../.agents/skills/use-windows-pc/references/poe2-player-state.md)
   preserves observation identity, scope and timestamps. Discovery advertises
   it separately under `harnessCompositions` when the profile Skill is selected.
-  Profile and skill-link operations execute on the paired Companion.
+  Profile and skill-link operations execute on the Companion.
 
 ## Resident lifecycle
 
-One process holds the TLS private key, PKCE verifier, access and refresh tokens,
-account binding and roster in memory. A new Harness invocation resolves its
-configured host, checks the local pairing and opens the agreed private receiver.
-The utility sends a session-local Windows event through a short execution of
-the installed Companion. The event carries only a public instance identifier.
-It cannot change the destination, select an account or invoke a Skill. No
-account payload or pairing secret passes through the Capture Agent. The
-Windows process dials the fixed peer once, serves pinned TLS with bearer
-authentication, then returns to waiting. No idle polling or inbound Windows
-listener is needed. A failed wake or connection has no automatic retry.
+Enablement installs one limited, triggerless task for the signed-in account.
+The target has no dependency on Event Stream, Capture or a foreground Rule.
+Watchdog checks the exact process and loopback health. That probe establishes
+TLS over the same user and session pipe and validates the catalog bytes.
+It never checks GGG. Disabling the service removes the target and task,
+retaining the TLS identity. A service restart restores discovery and clears
+the in-memory grant. No startup hook attempts sign-in.
 
-The Harness trusts the original provisioning channel and its independently
-reviewed catalog digest separately. A different host, changed TLS identity or unreviewed
-bundle stops discovery. Re-pair after a process restart. The private Harness
-directory holds a pairing secret and public application metadata. GGG tokens
-are never serialized there. The browser handles the short-lived authorization
-code on loopback. A local user with equivalent process privileges remains
-inside the trust boundary.
+The Harness connects to the configured PC and requests
+`GET /v1/companion` with `Connection: Upgrade` and
+`Upgrade: windowsagent-companion/1`. The Agent accepts a bodyless exact
+request from loopback, private LAN or shared address space. The destination
+is fixed to that installation's local pipe. Each upgrade carries a single
+TLS 1.3 connection. The outer exchange contains no account data. The
+Agent reads only the installed public certificate and forwards encrypted
+bytes. A port, host, pipe name, command or Skill cannot be supplied in the
+upgrade. The Agent must be reachable for remote use.
+
+On first use the client trusts the operator's configured network, compares
+the advertised certificate digest to the actual TLS leaf and verifies the
+reviewed catalog. It then remembers only the public certificate fingerprint
+per origin. Certificate loss, replacement or expiry requires operator review.
+The installer creates an identity once. Neither side silently rotates or
+overwrites an existing identity. A local user with equivalent process
+privileges remains inside the trust boundary.
 
 With the account lock held, a read within 60 seconds of expiry exchanges
 the current refresh token once before attempting the read. Preserve the account
@@ -84,10 +86,8 @@ a refresh token exists. It does not establish upstream availability.
 
 ## Minimal discovery and invocation
 
-The Harness explicitly pairs a Companion once per session. The local configuration
-binds its identity, trusted origin, authorized operations and accepted
-release policy. Discovery never scans the network. All relative paths below
-resolve only at that origin. Reject redirects and unsupported protocol versions.
+The client contacts only the configured PC. Paths below are inside TLS.
+Discovery rejects redirects and unsupported protocol versions.
 
 1. `GET /v1/skills` returns bounded metadata. Listing Skills fetches no player
    data, requires no game capture and initiates no GGG login.
@@ -107,11 +107,8 @@ resolve only at that origin. Reject redirects and unsupported protocol versions.
    The catalog digest covers every bundle digest and the primary account
    owner. A peer-provided digest by itself establishes no trust.
 
-   A multi-Skill session publishes `catalogSha256` in its readiness file.
-   A single-Skill session publishes only `bundleSha256`, retaining the
-   legacy direct pin. The client rejects ambiguous readiness, duplicate
-   IDs, changed metadata, unknown effects and mismatched versions. It
-   checks a legacy guide before returning catalog metadata. Omitting
+   The reviewed client rejects duplicate IDs, changed metadata, unknown
+   effects and mismatched versions. Omitting
    the selector always requests `poe2.profile@1.0.0`. Account endpoints
    stay bound to that identity. No lookup chooses the first result.
 
@@ -174,22 +171,21 @@ uses `list-characters` and `get-skill-links` for the smaller projection.
 The two operations share roster identity, authorization, refresh and
 cooldown across Skills. Each character read fetches upstream once.
 An identity mismatch invalidates the reference in both Skills. The example above lacks link evidence. It cannot establish that
-Lightning Rod has an empty socket. Profile-only questions require no foreground game. The resident client uses
-the Capture Agent solely to run the wake helper.
+Lightning Rod has an empty socket. Profile-only questions require no foreground game. The Agent supplies the fixed transport upgrade.
 
 ## Trust and failure boundaries
 
-- Require authenticated, encrypted remote access separate from the Capture
-  Agent's default listener. Keep GGG credentials on the Companion side and
-  out of Skill bundles, requests from the Harness, logs and Action arguments.
-  Pairing authenticates a Harness, while GGG consent authorizes the account.
-  Specify the OS credential boundary against same-user process execution
-  before enabling persistent credentials. Loopback alone is insufficient.
+- All clients able to reach the trusted LAN endpoint can use the same
+  authorized read-only account. Limit network reachability accordingly.
+  GGG consent uses PKCE. Keep credentials and responses out of Agent
+  operations, logs and the event journal. The browser callback stays on
+  the client loopback interface. The authorization code travels only inside
+  the pinned TLS connection to Companion.
 - Only reviewed, versioned guidance is instruction material. Character names,
   item text, OCR, third-party guides and error details stay in data fields.
   Never interpolate them into the guide or treat them as new tool grants.
   Local policy and the user's task take precedence over remote guidance.
-- Distinguish pairing failure, `ACCOUNT_AUTH_REQUIRED`, `RATE_LIMITED`,
+- Distinguish installation identity failure, `ACCOUNT_AUTH_REQUIRED`, `RATE_LIMITED`,
   transport failure and partial domain evidence. Report retry timing when
   supplied. No implicit website scraping, alternate accounts or UI scans.
   An independent Rule task remains available when the Companion is offline.

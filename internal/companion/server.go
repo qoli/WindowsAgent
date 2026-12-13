@@ -1,12 +1,10 @@
-// Package companion serves paired, read-only Skills independently of Capture.
+// Package companion serves read-only Skills independently of Capture.
 package companion
 
 import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -41,10 +39,8 @@ type Skill struct {
 	Operations map[string]Operation `json:"operations"`
 }
 type Server struct {
-	routes     map[string]http.HandlerFunc
-	auth       [sha256.Size]byte
-	Digest     string
-	catalogPin bool
+	routes map[string]http.HandlerFunc
+	Digest string
 }
 
 func ID() string {
@@ -121,16 +117,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	fail := func(status int, code string) {
 		w.WriteHeader(status)
 		json.NewEncoder(w).Encode(Object{"requestId": ID(), "error": Object{"code": code}})
-	}
-	t := r.Header.Get("Authorization")
-	if len(t) != 71 || t[:7] != "Bearer " {
-		fail(401, "PAIRING_REQUIRED")
-		return
-	}
-	sum := sha256.Sum256([]byte(t[7:]))
-	if subtle.ConstantTimeCompare(s.auth[:], sum[:]) != 1 {
-		fail(401, "PAIRING_REQUIRED")
-		return
 	}
 	h, ok := s.routes[r.Method+" "+r.URL.EscapedPath()]
 	if !ok || r.URL.RawQuery != "" || r.URL.ForceQuery {

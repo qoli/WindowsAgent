@@ -182,10 +182,16 @@ A typical installed graph is:
 | `event-web` | `["event-stream"]` |
 | `visual-log` | `["event-stream", "evidence-recorder"]` |
 | `sftp` | `[]` |
+| `companion` (opt-in) | `[]` |
 
-This ordering is watchdog-owned configuration only. None of the seven target
+This ordering is watchdog-owned configuration only. None of the target
 executables reads or references it. Evidence Recorder and Visual Log remain
 independent executables even when this graph supervises their availability.
+
+Companion uses its own triggerless interactive task, a process check and a
+loopback TLS catalog readiness check. Its account state, the game foreground
+and the availability of the Agent transport are independent of that check.
+See [enablement and removal](../../tools/companion/README.md).
 
 ## Binary deployment
 

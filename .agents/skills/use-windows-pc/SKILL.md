@@ -1,6 +1,6 @@
 ---
 name: use-windows-pc
-description: "Operate one user-configured Windows PC through stable WindowsAgent capture, file transfer, structured process execution, bounded key and pointer input, installed Rule Actions, or paired Remote Skills for game character, equipment and skill questions. Use for normal end-user Windows inspection and operation. Read only PC identity from the private user env file and derive normal endpoints from that host; report product defects instead of requiring repository-maintainer workflows."
+description: "Operate one user-configured Windows PC through stable WindowsAgent capture, file transfer, structured process execution, bounded key and pointer input, installed Rule Actions, or trusted LAN Remote Skills for game character, equipment and skill questions. Use for normal end-user Windows inspection and operation. Read only PC identity from the private user env file and derive normal endpoints from that host; report product defects instead of requiring repository-maintainer workflows."
 ---
 
 # Use Windows PC
@@ -39,8 +39,7 @@ in this skill.
 
 Use only the capability needed for the requested outcome:
 
-- **Game account, equipment, skills or Build questions:** when the configured
-  PC has a Companion pairing, run `scripts/companion.sh discover` first. Use
+- **Game account, equipment, skills or Build questions:** run `scripts/companion.sh discover` first. Use
   its verified guide for matching tasks, including PoE2 profile reads. See
   [resident Skill operations](references/companion.md) and the
   [PoE2 player-state workflow](references/poe2-player-state.md). Discovery and account

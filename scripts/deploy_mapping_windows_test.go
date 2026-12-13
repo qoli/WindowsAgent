@@ -36,19 +36,19 @@ function Assert-Rejected([hashtable]$Mapping, [string]$Message) {
 }
 $minimal = New-BaseMapping
 Complete-InstalledBinaryMapping -Destinations $minimal
-if ($minimal.Count -ne 12) { throw "Assist default mapping omitted installed artifacts" }
+if ($minimal.Count -ne 13) { throw "Assist default mapping omitted installed artifacts" }
 if ($minimal["windows-sftp.exe"] -cne "C:\Agent\bin\windows-sftp.exe") { throw "unconfigured companion must use Capture bin directory" }
 if ($minimal["windows-event-stream.exe"] -cne "C:\Agent\events\windows-event-stream.exe") { throw "event task path was changed" }
 foreach ($name in $expectedNames) {
     if (-not $minimal.ContainsKey($name)) { throw "missing payload destination: $name" }
 }
 $configured = New-BaseMapping
-foreach ($name in @("windows-action-osd.exe", "windows-evidence-recorder.exe", "windows-visual-log.exe", "windows-event-web.exe", "windows-sftp.exe")) {
+foreach ($name in @("windows-action-osd.exe", "windows-evidence-recorder.exe", "windows-visual-log.exe", "windows-event-web.exe", "windows-sftp.exe", "windows-companion.exe")) {
     $configured[$name] = "C:\Agent\custom\$name"
 }
 $before = $configured.Clone()
 Complete-InstalledBinaryMapping -Destinations $configured
-if ($configured.Count -ne 12) { throw "complete configured mapping omitted installed artifacts" }
+if ($configured.Count -ne 13) { throw "complete configured mapping omitted installed artifacts" }
 foreach ($name in $before.Keys) {
     if ($configured[$name] -cne $before[$name]) { throw "configured task path changed: $name" }
 }

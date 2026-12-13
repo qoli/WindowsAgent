@@ -7,9 +7,15 @@ sys.path.insert(
     0,
     str(Path(__file__).resolve().parents[2] / ".agents/skills/use-windows-pc/scripts"),
 )
-from companion_client import Client, entrypoint  # noqa: E402
+from companion_client import Client  # noqa: E402
 
 __all__ = ["Client"]
 
 if __name__ == "__main__":
-    entrypoint()
+    import os
+
+    wrapper = (
+        Path(__file__).resolve().parents[2]
+        / ".agents/skills/use-windows-pc/scripts/companion.sh"
+    )
+    os.execv(wrapper, [str(wrapper), *sys.argv[1:]])
