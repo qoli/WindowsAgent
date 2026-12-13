@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/qoli/WindowsAgent/internal/inputaction"
+	"github.com/qoli/WindowsAgent/internal/keybinding/builtin"
 	"github.com/qoli/WindowsAgent/internal/ocraction"
 	"github.com/qoli/WindowsAgent/internal/ocrregionsaction"
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
@@ -142,7 +143,11 @@ func runDecision(ctx context.Context, c runtimeCall, p *scriptpackage.Package) (
 }
 
 func loadKey(a rules.Action) (*inputaction.Package, error) {
-	p, err := inputaction.Load(a.Root)
+	catalog, err := (builtin.Options{}).Registry()
+	if err != nil {
+		return nil, err
+	}
+	p, err := inputaction.LoadForRule(a.Root, a.RuleID, catalog)
 	if err != nil {
 		return nil, err
 	}

@@ -30,6 +30,13 @@ A Rule package selects one of two binding sources:
   `SetSpeed100` or `UI_Select` and resolves its physical key from the active
   Frontier preset.
 
+The host assembles trusted control resolvers in `internal/keybinding/builtin`.
+A resolver declares one source and its owning executable. The offline
+checker, preflight and input controller check that pairing before reading
+any user files. A Rule cannot provide a resolver or a filesystem root.
+The Frontier adapter owns the existing `--frontier-bindings-root` option
+and its LocalAppData default. Only `EliteDangerous64.exe` may select it.
+
 Both adapters use the same `windowsinput` driver. Regular input packages
 declare a `press` or `lease` gesture. Internal copy packages are described below. A press has a default hold time from 1
 to 1000 milliseconds. A
@@ -41,9 +48,10 @@ owns one resolved key; a compound Frontier binding may own exactly two
 distinct controls for overlapping diagonal input under the same lease ID. A
 package-declared one through ten second duration bounds each renewal; the
 shipped Elite attitude hold uses 2500 ms. A press Action may run while a lease
-remains active only when its resolved physical key differs from every held key;
-an exact key conflict fails before injection. Explicit stop, expiry, streaming failure compensation,
-and Agent shutdown release the same resolved key or key pair.
+remains active only when its resolved physical key differs from every held
+key. Aliases of the same Windows virtual key also conflict before injection.
+Explicit stop, expiry, streaming failure compensation and Agent shutdown
+release the same resolved key or key pair.
 Literal-key packages do not require Frontier configuration; a missing Frontier
 root fails only a package that explicitly selects the Frontier binding source.
 
@@ -88,9 +96,13 @@ result reports the second foreground snapshot actually used for injection plus
 the scan-code evidence. It proves only that the input runtime completed, not
 that the application accepted the key or that a visual goal was reached.
 
-For a Frontier binding, every invocation reads `StartPreset.4.start`, locates
-the unique regular `.binds` file whose XML `PresetName` matches, and requires
-one supported Keyboard binding for the declared logical control. A literal
+For a Frontier press or lease start, the adapter reads `StartPreset.4.start`
+and locates the unique `.binds` file whose XML `PresetName` matches. Both
+files must be regular, non-symlink files of at most 1 MiB. Each resolution
+uses one copy of the selected XML document for all controls and requires
+a single supported Keyboard key per control. The controller rechecks the
+keys and source evidence before injection. Lease release uses the keys
+recorded at start, even if the preset has since changed or disappeared. A literal
 binding performs no game-specific filesystem lookup. Both paths snapshot the
 owning foreground process before resolution, revalidate the same PID/name/path
 immediately before injection, and serialize all injected input.

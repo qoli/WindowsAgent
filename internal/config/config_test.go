@@ -10,7 +10,7 @@ import (
 )
 
 func TestParseDefaults(t *testing.T) {
-	root := filepath.Join(string(filepath.Separator), "LocalAppData")
+	root := t.TempDir()
 	cfg, err := Parse(nil, root)
 	if err != nil {
 		t.Fatal(err)
@@ -21,7 +21,6 @@ func TestParseDefaults(t *testing.T) {
 		cfg.OCRRuntimeRoot != filepath.Join(root, "gameGuide", "windows-capture-agent", "runtimes", "ppocr-w480") ||
 		cfg.EventAPIURL != "http://127.0.0.1:8788" ||
 		cfg.EventTokenFile != filepath.Join(root, "gameGuide", "windows-capture-agent", "event-api.token") ||
-		cfg.FrontierBindingsRoot != filepath.Join(root, "Frontier Developments", "Elite Dangerous", "Options", "Bindings") ||
 		cfg.CaptureTimeout != 5*time.Second ||
 		cfg.Retention != 100 ||
 		cfg.LogLevel != slog.LevelInfo ||
@@ -33,7 +32,7 @@ func TestParseDefaults(t *testing.T) {
 }
 
 func TestParseOverrides(t *testing.T) {
-	root := filepath.Join(string(filepath.Separator), "capture-data")
+	root := t.TempDir()
 	cfg, err := Parse([]string{
 		"--listen", "127.0.0.1:9999",
 		"--data-dir", root,
@@ -47,7 +46,6 @@ func TestParseOverrides(t *testing.T) {
 		"--ocr-runtime-root", filepath.Join(root, "ocr"),
 		"--event-api-url", "http://127.0.0.1:9876",
 		"--event-token-file", filepath.Join(root, "event.token"),
-		"--frontier-bindings-root", filepath.Join(root, "bindings"),
 	}, filepath.Dir(root))
 	if err != nil {
 		t.Fatal(err)
@@ -63,33 +61,32 @@ func TestParseOverrides(t *testing.T) {
 		!cfg.WGCTrace ||
 		cfg.OCRRuntimeRoot != filepath.Join(root, "ocr") ||
 		cfg.EventAPIURL != "http://127.0.0.1:9876" ||
-		cfg.EventTokenFile != filepath.Join(root, "event.token") ||
-		cfg.FrontierBindingsRoot != filepath.Join(root, "bindings") {
+		cfg.EventTokenFile != filepath.Join(root, "event.token") {
 		t.Fatalf("unexpected overrides: %+v", cfg)
 	}
 }
 
 func TestParseRejectsInvalidRequiredState(t *testing.T) {
+	root := t.TempDir()
 	tests := []struct {
 		name         string
 		args         []string
 		localAppData string
 	}{
 		{name: "missing local app data"},
-		{name: "empty listen", args: []string{"--listen", ""}, localAppData: filepath.Join(string(filepath.Separator), "data")},
-		{name: "relative data dir", args: []string{"--data-dir", "relative"}, localAppData: filepath.Join(string(filepath.Separator), "data")},
-		{name: "relative rules dir", args: []string{"--rules-dir", "relative"}, localAppData: filepath.Join(string(filepath.Separator), "data")},
-		{name: "zero timeout", args: []string{"--capture-timeout", "0s"}, localAppData: filepath.Join(string(filepath.Separator), "data")},
-		{name: "zero retention", args: []string{"--retention", "0"}, localAppData: filepath.Join(string(filepath.Separator), "data")},
-		{name: "unknown log level", args: []string{"--log-level", "verbose"}, localAppData: filepath.Join(string(filepath.Separator), "data")},
-		{name: "relative log file", args: []string{"--log-file", "agent.jsonl"}, localAppData: filepath.Join(string(filepath.Separator), "data")},
-		{name: "relative runtime log file", args: []string{"--runtime-log-file", "runtime.log"}, localAppData: filepath.Join(string(filepath.Separator), "data")},
-		{name: "relative OCR runtime root", args: []string{"--ocr-runtime-root", "runtime"}, localAppData: filepath.Join(string(filepath.Separator), "data")},
-		{name: "empty event API URL", args: []string{"--event-api-url", ""}, localAppData: filepath.Join(string(filepath.Separator), "data")},
-		{name: "relative event token", args: []string{"--event-token-file", "event.token"}, localAppData: filepath.Join(string(filepath.Separator), "data")},
-		{name: "relative Frontier bindings root", args: []string{"--frontier-bindings-root", "bindings"}, localAppData: filepath.Join(string(filepath.Separator), "data")},
-		{name: "removed script token flag", args: []string{"--script-api-token-file", filepath.Join(string(filepath.Separator), "token")}, localAppData: filepath.Join(string(filepath.Separator), "data")},
-		{name: "positional argument", args: []string{"unexpected"}, localAppData: filepath.Join(string(filepath.Separator), "data")},
+		{name: "empty listen", args: []string{"--listen", ""}, localAppData: root},
+		{name: "relative data dir", args: []string{"--data-dir", "relative"}, localAppData: root},
+		{name: "relative rules dir", args: []string{"--rules-dir", "relative"}, localAppData: root},
+		{name: "zero timeout", args: []string{"--capture-timeout", "0s"}, localAppData: root},
+		{name: "zero retention", args: []string{"--retention", "0"}, localAppData: root},
+		{name: "unknown log level", args: []string{"--log-level", "verbose"}, localAppData: root},
+		{name: "relative log file", args: []string{"--log-file", "agent.jsonl"}, localAppData: root},
+		{name: "relative runtime log file", args: []string{"--runtime-log-file", "runtime.log"}, localAppData: root},
+		{name: "relative OCR runtime root", args: []string{"--ocr-runtime-root", "runtime"}, localAppData: root},
+		{name: "empty event API URL", args: []string{"--event-api-url", ""}, localAppData: root},
+		{name: "relative event token", args: []string{"--event-token-file", "event.token"}, localAppData: root},
+		{name: "removed script token flag", args: []string{"--script-api-token-file", filepath.Join(root, "token")}, localAppData: root},
+		{name: "positional argument", args: []string{"unexpected"}, localAppData: root},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

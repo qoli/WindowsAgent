@@ -28,7 +28,7 @@ func (f *fixture) startAgent(t *testing.T, proxy *faultProxy, name string) *agen
 	t.Helper()
 	addr := loopback(t)
 	p := f.launch(t, "windows-capture-agent.exe", "--listen", addr, "--event-api-url", proxy.url,
-		"--data-dir", f.root, "--log-file", filepath.Join(f.root, name+".log"))
+		"--data-dir", f.root, "--frontier-bindings-root", filepath.Join(f.root, "fixture-bindings"), "--log-file", filepath.Join(f.root, name+".log"))
 	f.ready(t, p, addr)
 	return &agent{f, p, "http://" + addr}
 }

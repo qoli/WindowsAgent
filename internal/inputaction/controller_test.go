@@ -11,8 +11,34 @@ import (
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/foreground"
+	"github.com/qoli/WindowsAgent/internal/keybinding"
+	"github.com/qoli/WindowsAgent/internal/keybinding/frontier"
 	"github.com/qoli/WindowsAgent/internal/windowsinput"
 )
+
+func fixtureRegistry(root string) (keybinding.Registry, error) {
+	resolver, err := frontier.New(root)
+	if err != nil {
+		return keybinding.Registry{}, err
+	}
+	return keybinding.New(resolver)
+}
+
+func newFixtureController(root string, driver windowsinput.Driver, fg func() (foreground.Info, error)) (*Controller, error) {
+	registry, err := fixtureRegistry(root)
+	if err != nil {
+		return nil, err
+	}
+	return NewController(registry, driver, fg)
+}
+
+func loadFixturePackage(root string) (*Package, error) {
+	registry, err := fixtureRegistry("")
+	if err != nil {
+		return nil, err
+	}
+	return LoadForRule(root, frontier.RuleID, registry)
+}
 
 type recordingDriver struct {
 	requests []windowsinput.PressRequest
@@ -58,7 +84,7 @@ func TestControllerResolvesCurrentKeyboardBindingAndPressesIt(t *testing.T) {
   <SetSpeed100><Primary Device="{NoDevice}" Key=""/><Secondary Device="Keyboard" Key="Key_F7"/></SetSpeed100>
 </Root>`)
 	driver := &recordingDriver{}
-	controller, err := NewController(bindingsRoot, driver, fixtureForeground)
+	controller, err := newFixtureController(bindingsRoot, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +101,7 @@ func TestControllerResolvesCurrentKeyboardBindingAndPressesIt(t *testing.T) {
 
 func TestControllerPressesDirectCanonicalKeyAgainstExactForeground(t *testing.T) {
 	driver := &recordingDriver{}
-	controller, err := NewController("", driver, fixtureForeground)
+	controller, err := NewController(keybinding.Registry{}, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +134,7 @@ func TestControllerRejectsInvalidDirectPressBeforeInjection(t *testing.T) {
 	}
 	for _, request := range tests {
 		driver := &recordingDriver{}
-		controller, err := NewController("", driver, fixtureForeground)
+		controller, err := NewController(keybinding.Registry{}, driver, fixtureForeground)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -128,7 +154,7 @@ func TestControllerRejectsDirectForegroundMismatchAndDrift(t *testing.T) {
 		Key:                "Key_Insert", HoldMS: 40,
 	}
 	driver := &recordingDriver{}
-	controller, err := NewController("", driver, func() (foreground.Info, error) {
+	controller, err := newFixtureController("", driver, func() (foreground.Info, error) {
 		return foreground.Info{ProcessID: 7, ExecutableName: "Other.exe", ExecutablePath: `C:\Other.exe`}, nil
 	})
 	if err != nil {
@@ -141,7 +167,7 @@ func TestControllerRejectsDirectForegroundMismatchAndDrift(t *testing.T) {
 	}
 
 	calls := 0
-	controller, err = NewController("", driver, func() (foreground.Info, error) {
+	controller, err = newFixtureController("", driver, func() (foreground.Info, error) {
 		calls++
 		if calls == 1 {
 			return fixtureForeground()
@@ -163,7 +189,7 @@ func TestControllerRejectsDirectForegroundMismatchAndDrift(t *testing.T) {
 
 func TestControllerClassifiesDirectKeyReleaseFailure(t *testing.T) {
 	driver := &recordingDriver{err: errors.Join(context.Canceled, &windowsinput.ReleaseError{Cause: errors.New("key up failed")})}
-	controller, err := NewController("", driver, fixtureForeground)
+	controller, err := NewController(keybinding.Registry{}, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +211,7 @@ func TestControllerStartsRenewsAndStopsKeyHoldLease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := Load(root)
+	pkg, err := loadFixturePackage(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +220,7 @@ func TestControllerStartsRenewsAndStopsKeyHoldLease(t *testing.T) {
   <PitchUpButton><Primary Device="Keyboard" Key="Key_UpArrow"/><Secondary Device="{NoDevice}" Key=""/></PitchUpButton>
 </Root>`)
 	driver := &recordingDriver{}
-	controller, err := NewController(bindingsRoot, driver, fixtureForeground)
+	controller, err := newFixtureController(bindingsRoot, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +261,7 @@ func TestControllerStartsAndStopsCompoundKeyHoldLease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := Load(root)
+	pkg, err := loadFixturePackage(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +271,7 @@ func TestControllerStartsAndStopsCompoundKeyHoldLease(t *testing.T) {
   <YawLeftButton><Primary Device="Keyboard" Key="Key_A"/></YawLeftButton>
 </Root>`)
 	driver := &recordingDriver{}
-	controller, err := NewController(bindingsRoot, driver, fixtureForeground)
+	controller, err := newFixtureController(bindingsRoot, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +304,7 @@ func TestControllerExpiresKeyHoldLeaseAndReportsExpiryOnStop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := Load(root)
+	pkg, err := loadFixturePackage(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +313,7 @@ func TestControllerExpiresKeyHoldLeaseAndReportsExpiryOnStop(t *testing.T) {
   <YawLeftButton><Primary Device="Keyboard" Key="Key_A"/><Secondary Device="{NoDevice}" Key=""/></YawLeftButton>
 </Root>`)
 	driver := &recordingDriver{}
-	controller, err := NewController(bindingsRoot, driver, fixtureForeground)
+	controller, err := newFixtureController(bindingsRoot, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +338,7 @@ func TestControllerStopsOlderExpiredLeaseAfterNewLeaseStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := Load(root)
+	pkg, err := loadFixturePackage(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +348,7 @@ func TestControllerStopsOlderExpiredLeaseAfterNewLeaseStarts(t *testing.T) {
   <YawRightButton><Primary Device="Keyboard" Key="Key_D"/></YawRightButton>
 </Root>`)
 	driver := &recordingDriver{}
-	controller, err := NewController(bindingsRoot, driver, fixtureForeground)
+	controller, err := newFixtureController(bindingsRoot, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +390,7 @@ func TestControllerRejectsUnknownLeaseWhileAnotherLeaseIsActive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := Load(root)
+	pkg, err := loadFixturePackage(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +398,7 @@ func TestControllerRejectsUnknownLeaseWhileAnotherLeaseIsActive(t *testing.T) {
   <YawLeftButton><Primary Device="Keyboard" Key="Key_A"/></YawLeftButton>
 </Root>`)
 	driver := &recordingDriver{}
-	controller, err := NewController(bindingsRoot, driver, fixtureForeground)
+	controller, err := newFixtureController(bindingsRoot, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +419,7 @@ func TestControllerAllowsDistinctPressDuringKeyHoldLease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	holdPackage, err := Load(holdRoot)
+	holdPackage, err := loadFixturePackage(holdRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +431,7 @@ func TestControllerAllowsDistinctPressDuringKeyHoldLease(t *testing.T) {
   <SetSpeedZero><Primary Device="Keyboard" Key="Key_X"/></SetSpeedZero>
 </Root>`)
 	driver := &recordingDriver{}
-	controller, err := NewController(bindingsRoot, driver, fixtureForeground)
+	controller, err := newFixtureController(bindingsRoot, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,7 +451,7 @@ func TestControllerRejectsConflictingPressDuringKeyHoldLease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	holdPackage, err := Load(holdRoot)
+	holdPackage, err := loadFixturePackage(holdRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +463,7 @@ func TestControllerRejectsConflictingPressDuringKeyHoldLease(t *testing.T) {
   <SetSpeedZero><Primary Device="Keyboard" Key="Key_UpArrow"/></SetSpeedZero>
 </Root>`)
 	driver := &recordingDriver{}
-	controller, err := NewController(bindingsRoot, driver, fixtureForeground)
+	controller, err := newFixtureController(bindingsRoot, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +489,7 @@ func TestControllerUsesValidatedDynamicHoldOverride(t *testing.T) {
   <SetSpeedZero><Primary Device="Keyboard" Key="Key_X"/></SetSpeedZero>
 </Root>`)
 	driver := &recordingDriver{}
-	controller, err := NewController(bindingsRoot, driver, fixtureForeground)
+	controller, err := newFixtureController(bindingsRoot, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -489,7 +515,7 @@ func TestEliteSetThrottleResolvesMinus100Binding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := Load(packageRoot)
+	pkg, err := loadFixturePackage(packageRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -497,7 +523,7 @@ func TestEliteSetThrottleResolvesMinus100Binding(t *testing.T) {
   <SetSpeedMinus100><Primary Device="Keyboard" Key="Key_F8"/><Secondary Device="{NoDevice}" Key=""/></SetSpeedMinus100>
 </Root>`)
 	driver := &recordingDriver{}
-	controller, err := NewController(bindingsRoot, driver, fixtureForeground)
+	controller, err := newFixtureController(bindingsRoot, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -517,7 +543,7 @@ func TestEliteSetThrottleResolves75Binding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := Load(packageRoot)
+	pkg, err := loadFixturePackage(packageRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -525,7 +551,7 @@ func TestEliteSetThrottleResolves75Binding(t *testing.T) {
   <SetSpeed75><Primary Device="Keyboard" Key="Key_F9"/><Secondary Device="{NoDevice}" Key=""/></SetSpeed75>
 </Root>`)
 	driver := &recordingDriver{}
-	controller, err := NewController(bindingsRoot, driver, fixtureForeground)
+	controller, err := newFixtureController(bindingsRoot, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -545,7 +571,7 @@ func TestEliteSupercruiseControlRequiresDedicatedBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := Load(packageRoot)
+	pkg, err := loadFixturePackage(packageRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -554,7 +580,7 @@ func TestEliteSupercruiseControlRequiresDedicatedBinding(t *testing.T) {
   <HyperSuperCombination><Primary Device="Keyboard" Key="Key_K"/><Secondary Device="{NoDevice}" Key=""/></HyperSuperCombination>
 </Root>`)
 	driver := &recordingDriver{}
-	controller, err := NewController(bindingsRoot, driver, fixtureForeground)
+	controller, err := newFixtureController(bindingsRoot, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -573,7 +599,7 @@ func TestEliteUIControlResolvesFocusLeftPanel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := Load(packageRoot)
+	pkg, err := loadFixturePackage(packageRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -585,7 +611,7 @@ func TestEliteUIControlResolvesFocusLeftPanel(t *testing.T) {
   </FocusLeftPanel>
 </Root>`)
 	driver := &recordingDriver{}
-	controller, err := NewController(bindingsRoot, driver, fixtureForeground)
+	controller, err := newFixtureController(bindingsRoot, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -605,7 +631,7 @@ func TestEliteUIControlResolvesDedicatedPanelCycleControls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := Load(packageRoot)
+	pkg, err := loadFixturePackage(packageRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -619,7 +645,7 @@ func TestEliteUIControlResolvesDedicatedPanelCycleControls(t *testing.T) {
 	} {
 		t.Run(test.selection, func(t *testing.T) {
 			driver := &recordingDriver{}
-			controller, err := NewController(bindingsRoot, driver, fixtureForeground)
+			controller, err := newFixtureController(bindingsRoot, driver, fixtureForeground)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -640,7 +666,7 @@ func TestEliteUIControlResolvesPauseBindingWithoutHardcodedKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := Load(packageRoot)
+	pkg, err := loadFixturePackage(packageRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -648,7 +674,7 @@ func TestEliteUIControlResolvesPauseBindingWithoutHardcodedKey(t *testing.T) {
   <Pause><Primary Device="Keyboard" Key="Key_P"/><Secondary Device="{NoDevice}" Key=""/></Pause>
 </Root>`)
 	driver := &recordingDriver{}
-	controller, err := NewController(bindingsRoot, driver, fixtureForeground)
+	controller, err := newFixtureController(bindingsRoot, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -669,7 +695,7 @@ func TestEliteShipAttitudeControlResolvesFrontierArrowAndDynamicHold(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := Load(packageRoot)
+	pkg, err := loadFixturePackage(packageRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -677,7 +703,7 @@ func TestEliteShipAttitudeControlResolvesFrontierArrowAndDynamicHold(t *testing.
   <PitchUpButton><Primary Device="Keyboard" Key="Key_UpArrow"/></PitchUpButton>
 </Root>`)
 	driver := &recordingDriver{}
-	controller, err := NewController(bindingsRoot, driver, fixtureForeground)
+	controller, err := newFixtureController(bindingsRoot, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -702,7 +728,7 @@ func TestControllerRejectsMissingUnsupportedOrAmbiguousBindings(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := writeBindings(t, "ControlPadKeyboard", test.xml)
-			controller, err := NewController(root, &recordingDriver{}, fixtureForeground)
+			controller, err := newFixtureController(root, &recordingDriver{}, fixtureForeground)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -717,7 +743,7 @@ func TestControllerResolvesActivePresetByRootDeclaration(t *testing.T) {
 	pkg := writeInputPackage(t, Selector{Constant: "select"}, map[string]Binding{"select": {Control: "UI_Select"}})
 	root := writeBindings(t, "Custom", `<Root PresetName="Custom"><UI_Select><Primary Device="Keyboard" Key="Key_Space"/></UI_Select></Root>`)
 	driver := &recordingDriver{}
-	controller, err := NewController(root, driver, fixtureForeground)
+	controller, err := newFixtureController(root, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -735,7 +761,7 @@ func TestControllerRunsLiteralKeyPackageWithoutFrontierResolution(t *testing.T) 
 		"open": {Key: "Key_F12"},
 	})
 	driver := &recordingDriver{}
-	controller, err := NewController("", driver, fixtureForeground)
+	controller, err := NewController(keybinding.Registry{}, driver, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -750,7 +776,7 @@ func TestControllerRunsLiteralKeyPackageWithoutFrontierResolution(t *testing.T) 
 
 func TestControllerRequiresFrontierConfigurationOnlyForFrontierSource(t *testing.T) {
 	pkg := writeInputPackage(t, Selector{Constant: "select"}, map[string]Binding{"select": {Control: "UI_Select"}})
-	controller, err := NewController("", &recordingDriver{}, fixtureForeground)
+	controller, err := newFixtureController("", &recordingDriver{}, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -762,14 +788,14 @@ func TestControllerRequiresFrontierConfigurationOnlyForFrontierSource(t *testing
 func TestControllerRejectsMissingActivePresetOrForegroundDrift(t *testing.T) {
 	pkg := writeInputPackage(t, Selector{Constant: "select"}, map[string]Binding{"select": {Control: "UI_Select"}})
 	root := writeBindings(t, "Custom", `<Root PresetName="Different"><UI_Select><Primary Device="Keyboard" Key="Key_Space"/></UI_Select></Root>`)
-	controller, err := NewController(root, &recordingDriver{}, fixtureForeground)
+	controller, err := newFixtureController(root, &recordingDriver{}, fixtureForeground)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := controller.Run(context.Background(), pkg, map[string]any{}, "EliteDangerous64.exe"); err == nil || !strings.Contains(err.Error(), "no .binds file declares active") {
 		t.Fatalf("preset error=%v", err)
 	}
-	controller, err = NewController(root, &recordingDriver{}, func() (foreground.Info, error) {
+	controller, err = newFixtureController(root, &recordingDriver{}, func() (foreground.Info, error) {
 		return foreground.Info{ProcessID: 4, ExecutableName: "Other.exe", ExecutablePath: `C:\Other.exe`}, nil
 	})
 	if err != nil {
@@ -785,7 +811,7 @@ func TestControllerRejectsForegroundChangeBeforeInjection(t *testing.T) {
 	root := writeBindings(t, "ControlPadKeyboard", `<Root PresetName="ControlPadKeyboard"><UI_Select><Primary Device="Keyboard" Key="Key_Space"/></UI_Select></Root>`)
 	driver := &recordingDriver{}
 	calls := 0
-	controller, err := NewController(root, driver, func() (foreground.Info, error) {
+	controller, err := newFixtureController(root, driver, func() (foreground.Info, error) {
 		calls++
 		if calls == 1 {
 			return fixtureForeground()
@@ -810,7 +836,7 @@ func fixtureForeground() (foreground.Info, error) {
 func writeBindings(t *testing.T, activePreset, document string) string {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, activePresetFilename), []byte(activePreset+"\r\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "StartPreset.4.start"), []byte(activePreset+"\r\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, activePreset+".4.2.binds"), []byte(document), 0o600); err != nil {
@@ -820,7 +846,7 @@ func writeBindings(t *testing.T, activePreset, document string) string {
 }
 
 func writeInputPackage(t *testing.T, selector Selector, bindings map[string]Binding) *Package {
-	return writeInputPackageForSource(t, BindingSource{Type: BindingSourceFrontier}, selector, bindings)
+	return writeInputPackageForSource(t, BindingSource{Type: frontier.Source}, selector, bindings)
 }
 
 func writeInputPackageForSource(t *testing.T, source BindingSource, selector Selector, bindings map[string]Binding) *Package {
@@ -854,9 +880,75 @@ func writeInputPackageForSource(t *testing.T, source BindingSource, selector Sel
 			t.Fatal(err)
 		}
 	}
-	pkg, err := Load(root)
+	pkg, err := loadFixturePackage(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return pkg
+}
+
+func TestControllerRestrictsPresetToOwningRule(t *testing.T) {
+	pkg := writeInputPackage(t, Selector{Constant: "select"}, map[string]Binding{"select": {Control: "UI_Select"}})
+	root := writeBindings(t, "Custom", `<Root PresetName="Custom"><UI_Select><Primary Device="Keyboard" Key="Key_Space"/></UI_Select></Root>`)
+	driver := &recordingDriver{}
+	controller, err := newFixtureController(root, driver, func() (foreground.Info, error) {
+		return foreground.Info{ProcessID: 42, ExecutableName: "Other.exe", ExecutablePath: `C:\Other.exe`}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = controller.Run(context.Background(), pkg, map[string]any{}, "Other.exe")
+	if err == nil || len(driver.requests) != 0 {
+		t.Fatalf("unrelated Rule resolved active preset, recorded presses=%d error=%v", len(driver.requests), err)
+	}
+}
+
+func TestControllerRejectsOversizedPresetSelector(t *testing.T) {
+	pkg := writeInputPackage(t, Selector{Constant: "select"}, map[string]Binding{"select": {Control: "UI_Select"}})
+	root := writeBindings(t, "Custom", `<Root PresetName="Custom"><UI_Select><Primary Device="Keyboard" Key="Key_Space"/></UI_Select></Root>`)
+	if err := os.WriteFile(filepath.Join(root, "StartPreset.4.start"), []byte("Custom\n"+strings.Repeat("x", 1<<20)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	driver := &recordingDriver{}
+	controller, err := newFixtureController(root, driver, fixtureForeground)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = controller.Run(context.Background(), pkg, map[string]any{}, "EliteDangerous64.exe")
+	if err == nil || len(driver.requests) != 0 {
+		t.Fatalf("oversized preset selector read, recorded presses=%d error=%v", len(driver.requests), err)
+	}
+}
+
+func TestControllerRejectsPhysicalAliasOfHeldKey(t *testing.T) {
+	root := writeBindings(t, "Custom", `<Root PresetName="Custom"><PitchUpButton><Primary Device="Keyboard" Key="Key_UpArrow"/></PitchUpButton></Root>`)
+	driver := &recordingDriver{}
+	controller, err := newFixtureController(root, driver, fixtureForeground)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	packageDir, err := filepath.Abs(filepath.Join("..", "..", "Rules", frontier.RuleID, "Actions", "ship-attitude-hold"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := loadFixturePackage(packageDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = controller.Run(context.Background(), pkg, map[string]any{"operation": "START", "control": "PITCH_UP"}, frontier.RuleID); err != nil {
+		t.Fatal(err)
+	}
+	observed, _ := fixtureForeground()
+	_, err = controller.PressDirect(context.Background(), DirectPressRequest{SchemaVersion: 1, ExpectedForeground: foregroundIdentity(observed), Key: "Key_Up", HoldMS: 40})
+	var typed *Error
+	if !errors.As(err, &typed) || typed.Code != "INPUT_KEY_CONFLICT" || len(driver.requests) > 0 {
+		t.Fatalf("alias pressed through held key, recorded=%d err=%v", len(driver.requests), err)
+	}
+	if err = os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	if err = controller.Close(); err != nil || len(driver.ups) != 1 || driver.ups[0].Key != "Key_UpArrow" {
+		t.Fatalf("release did not retain original key: %v %v", driver.ups, err)
+	}
 }

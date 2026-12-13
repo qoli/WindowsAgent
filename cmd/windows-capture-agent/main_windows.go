@@ -26,6 +26,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/foreground"
 	"github.com/qoli/WindowsAgent/internal/httpapi"
 	"github.com/qoli/WindowsAgent/internal/inputaction"
+	"github.com/qoli/WindowsAgent/internal/keybinding/builtin"
 	"github.com/qoli/WindowsAgent/internal/ocrworker"
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
 	"github.com/qoli/WindowsAgent/internal/processinventory"
@@ -48,7 +49,12 @@ func main() {
 }
 
 func run() (runErr error) {
-	cfg, err := config.Parse(os.Args[1:], os.Getenv("LOCALAPPDATA"))
+	var adapters builtin.Options
+	cfg, err := config.Parse(os.Args[1:], os.Getenv("LOCALAPPDATA"), adapters.RegisterFlags)
+	if err != nil {
+		return err
+	}
+	bindings, err := adapters.Registry()
 	if err != nil {
 		return err
 	}
@@ -135,9 +141,9 @@ func run() (runErr error) {
 			logger.Error("ocr_runtime_shutdown_failed", "error", err)
 		}
 	}()
-	inputController, err := inputaction.NewController(cfg.FrontierBindingsRoot, windowsinput.WindowsDriver{}, foreground.Snapshot)
+	inputController, err := inputaction.NewController(bindings, windowsinput.WindowsDriver{}, foreground.Snapshot)
 	if err != nil {
-		return fmt.Errorf("initialize Frontier key Action controller: %w", err)
+		return fmt.Errorf("initialize key Action controller: %w", err)
 	}
 	defer func() {
 		if err := inputController.Close(); err != nil {
@@ -228,7 +234,6 @@ func run() (runErr error) {
 		"windows_execution_api_auth", "none",
 		"process_inventory_api_auth", "none",
 		"event_api_url", cfg.EventAPIURL,
-		"frontier_bindings_root", cfg.FrontierBindingsRoot,
 		"runtime_stderr_log", cfg.RuntimeLogFile,
 		"wgc_trace", cfg.WGCTrace,
 	)

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/qoli/WindowsAgent/internal/clipboardcopy"
+	"github.com/qoli/WindowsAgent/internal/keybinding"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 	"github.com/qoli/WindowsAgent/internal/windowsinput"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -37,10 +38,7 @@ type Manifest struct {
 	Files         []string           `json:"files"`
 }
 
-const (
-	BindingSourceFrontier = "frontier-active-preset-v1"
-	BindingSourceLiteral  = "literal-key-v1"
-)
+const BindingSourceLiteral = keybinding.Literal
 
 type BindingSource struct {
 	Type string `json:"type"`
@@ -78,7 +76,13 @@ type Package struct {
 	compiledOutput *jsonschema.Schema
 }
 
+// Load validates standalone literal-key packages. Logical controls require an
+// explicitly bound Rule and a host-provided resolver registry.
 func Load(root string) (*Package, error) {
+	return LoadForRule(root, "", keybinding.Registry{})
+}
+
+func LoadForRule(root, ruleID string, registry keybinding.Registry) (*Package, error) {
 	if root == "" || !filepath.IsAbs(root) {
 		return nil, errors.New("input Action package root must be absolute")
 	}
@@ -93,6 +97,9 @@ func Load(root string) (*Package, error) {
 	var manifest Manifest
 	if err := decodeStrict(manifestBytes, &manifest); err != nil {
 		return nil, fmt.Errorf("decode input Action manifest: %w", err)
+	}
+	if err := registry.Check(manifest.BindingSource.Type, ruleID); err != nil {
+		return nil, err
 	}
 	if err := validateManifest(manifest); err != nil {
 		return nil, err
@@ -160,9 +167,6 @@ func validateManifest(manifest Manifest) error {
 	}
 	if len(manifest.Bindings) == 0 {
 		return errors.New("input Action bindings must not be empty")
-	}
-	if manifest.BindingSource.Type != BindingSourceFrontier && manifest.BindingSource.Type != BindingSourceLiteral {
-		return fmt.Errorf("input Action bindingSource type %q is unsupported", manifest.BindingSource.Type)
 	}
 	if manifest.Gesture.Type != clipboardcopy.Gesture && manifest.Gesture.FieldPattern != "" {
 		return errors.New("fieldPattern requires copy-fields")
@@ -232,8 +236,8 @@ func validateManifest(manifest Manifest) error {
 		if boolCount(control, controls, key) != 1 {
 			return fmt.Errorf("input Action binding %q must declare exactly one of control, controls, or key", name)
 		}
-		if control && (manifest.BindingSource.Type != BindingSourceFrontier || strings.TrimSpace(binding.Control) != binding.Control) {
-			return fmt.Errorf("input Action binding %q has an invalid Frontier control", name)
+		if control && (manifest.BindingSource.Type == BindingSourceLiteral || strings.TrimSpace(binding.Control) != binding.Control) {
+			return fmt.Errorf("input Action binding %q has an invalid logical control", name)
 		}
 		if key {
 			if manifest.BindingSource.Type != BindingSourceLiteral || strings.TrimSpace(binding.Key) != binding.Key {
@@ -244,16 +248,16 @@ func validateManifest(manifest Manifest) error {
 			}
 		}
 		if controls {
-			if manifest.Gesture.Type != "lease" || manifest.BindingSource.Type != BindingSourceFrontier || len(binding.Controls) != 2 {
-				return fmt.Errorf("input Action binding %q controls requires exactly two Frontier controls on a lease gesture", name)
+			if manifest.Gesture.Type != "lease" || manifest.BindingSource.Type == BindingSourceLiteral || len(binding.Controls) != 2 {
+				return fmt.Errorf("input Action binding %q controls requires exactly two logical controls on a lease gesture", name)
 			}
 			seen := map[string]struct{}{}
 			for _, candidate := range binding.Controls {
 				if strings.TrimSpace(candidate) == "" || strings.TrimSpace(candidate) != candidate {
-					return fmt.Errorf("input Action binding %q has an invalid Frontier control", name)
+					return fmt.Errorf("input Action binding %q has an invalid logical control", name)
 				}
 				if _, ok := seen[candidate]; ok {
-					return fmt.Errorf("input Action binding %q repeats Frontier control %q", name, candidate)
+					return fmt.Errorf("input Action binding %q repeats logical control %q", name, candidate)
 				}
 				seen[candidate] = struct{}{}
 			}

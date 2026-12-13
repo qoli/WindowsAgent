@@ -5,12 +5,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/xml"
 	"errors"
 	"fmt"
-	"io"
 	"math"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -18,15 +15,14 @@ import (
 
 	"github.com/qoli/WindowsAgent/internal/clipboardcopy"
 	"github.com/qoli/WindowsAgent/internal/foreground"
+	"github.com/qoli/WindowsAgent/internal/keybinding"
 	"github.com/qoli/WindowsAgent/internal/windowsinput"
 )
-
-const activePresetFilename = "StartPreset.4.start"
 
 const recentReleasedLeaseLimit = 64
 
 type Controller struct {
-	frontierBindingsRoot string
+	bindings             keybinding.Registry
 	driver               windowsinput.Driver
 	foreground           func() (foreground.Info, error)
 	mu                   sync.Mutex
@@ -118,15 +114,12 @@ type keyLease struct {
 	generation    uint64
 }
 
-func NewController(frontierBindingsRoot string, driver windowsinput.Driver, foregroundSnapshot func() (foreground.Info, error)) (*Controller, error) {
-	if frontierBindingsRoot != "" && !filepath.IsAbs(frontierBindingsRoot) {
-		return nil, errors.New("configured Frontier bindings root must be absolute")
-	}
+func NewController(bindings keybinding.Registry, driver windowsinput.Driver, foregroundSnapshot func() (foreground.Info, error)) (*Controller, error) {
 	if driver == nil || foregroundSnapshot == nil {
 		return nil, errors.New("Windows input driver and foreground resolver are required")
 	}
 	return &Controller{
-		frontierBindingsRoot: frontierBindingsRoot,
+		bindings:             bindings,
 		driver:               driver,
 		foreground:           foregroundSnapshot,
 		recentReleasedLeases: make(map[string]*keyLease),
@@ -171,17 +164,11 @@ func (c *Controller) Run(ctx context.Context, pkg *Package, inputs map[string]an
 	if !strings.EqualFold(before.ExecutableName, ruleID) {
 		return nil, fmt.Errorf("foreground executable is %q, expected owning Rule %q", before.ExecutableName, ruleID)
 	}
-	resolved, err := c.resolveBinding(pkg.Manifest.BindingSource, binding)
+	bindings, err := c.stableBindings(ctx, pkg.Manifest.BindingSource, ruleID, binding)
 	if err != nil {
 		return nil, err
 	}
-	revalidated, err := c.resolveBinding(pkg.Manifest.BindingSource, binding)
-	if err != nil {
-		return nil, fmt.Errorf("revalidate input Action binding before injection: %w", err)
-	}
-	if revalidated != resolved {
-		return nil, errors.New("input Action binding changed before injection")
-	}
+	resolved := bindings[0]
 	evidence, _, err := c.pressLocked(ctx, resolved, holdMS, ExpectedForeground{ExecutableName: ruleID}, &before)
 	if err != nil {
 		return nil, err
@@ -195,10 +182,7 @@ func (c *Controller) Run(ctx context.Context, pkg *Package, inputs map[string]an
 	if resolved.control != "" {
 		result["control"] = resolved.control
 	}
-	if resolved.preset != "" {
-		result["activePreset"] = resolved.preset
-		result["bindingFile"] = resolved.filename
-	}
+	resolved.addEvidence(result)
 	if err := pkg.ValidateOutput(result); err != nil {
 		return nil, fmt.Errorf("validate input Action output: %w", err)
 	}
@@ -230,8 +214,13 @@ func (c *Controller) pressLocked(ctx context.Context, resolved resolvedBinding, 
 		return windowsinput.Evidence{}, foreground.Info{}, directError("INPUT_FOREGROUND_CHANGED", "revalidating-foreground", errors.New("foreground process changed before input injection"))
 	}
 	if c.activeLease != nil {
+		// An adapter may use a different spelling of the same physical key.
+		code, err := windowsinput.VirtualKey(resolved.key)
+		if err != nil {
+			return windowsinput.Evidence{}, foreground.Info{}, err
+		}
 		for _, held := range c.activeLease.resolved {
-			if held.key == resolved.key {
+			if held.virtualKey == code {
 				return windowsinput.Evidence{}, foreground.Info{}, directError("INPUT_KEY_CONFLICT", "preflighting-input", fmt.Errorf("press Action key %s conflicts with active key hold lease %q", resolved.key, c.activeLease.id))
 			}
 		}
@@ -300,16 +289,9 @@ func (c *Controller) startLease(ctx context.Context, pkg *Package, ruleID, selec
 	if !strings.EqualFold(before.ExecutableName, ruleID) {
 		return nil, fmt.Errorf("foreground executable is %q, expected owning Rule %q", before.ExecutableName, ruleID)
 	}
-	resolved, err := c.resolveLeaseBindings(pkg.Manifest.BindingSource, binding)
+	resolved, err := c.stableBindings(ctx, pkg.Manifest.BindingSource, ruleID, binding)
 	if err != nil {
 		return nil, err
-	}
-	revalidated, err := c.resolveLeaseBindings(pkg.Manifest.BindingSource, binding)
-	if err != nil {
-		return nil, fmt.Errorf("revalidate key hold binding before injection: %w", err)
-	}
-	if !sameResolvedBindings(revalidated, resolved) {
-		return nil, errors.New("key hold binding changed before injection")
 	}
 	current, err := c.foreground()
 	if err != nil {
@@ -472,10 +454,7 @@ func (c *Controller) encodeLeaseResult(pkg *Package, operation string, lease *ke
 		result["scanCodes"] = scanCodes
 		result["extendedKeys"] = extended
 	}
-	if lease.resolved[0].preset != "" {
-		result["activePreset"] = lease.resolved[0].preset
-		result["bindingFile"] = lease.resolved[0].filename
-	}
+	lease.resolved[0].addEvidence(result)
 	if err := pkg.ValidateOutput(result); err != nil {
 		return nil, fmt.Errorf("validate key hold Action output: %w", err)
 	}
@@ -508,42 +487,6 @@ func (c *Controller) releaseLeaseKeys(ctx context.Context, lease *keyLease) erro
 		}
 	}
 	return errors.Join(releaseErrors...)
-}
-
-func (c *Controller) resolveLeaseBindings(source BindingSource, binding Binding) ([]resolvedBinding, error) {
-	if len(binding.Controls) == 0 {
-		resolved, err := c.resolveBinding(source, binding)
-		if err != nil {
-			return nil, err
-		}
-		return []resolvedBinding{resolved}, nil
-	}
-	result := make([]resolvedBinding, 0, len(binding.Controls))
-	seenKeys := map[string]struct{}{}
-	for _, control := range binding.Controls {
-		resolved, err := c.resolveBinding(source, Binding{Control: control})
-		if err != nil {
-			return nil, err
-		}
-		if _, exists := seenKeys[resolved.key]; exists {
-			return nil, fmt.Errorf("compound key hold resolves duplicate key %s", resolved.key)
-		}
-		seenKeys[resolved.key] = struct{}{}
-		result = append(result, resolved)
-	}
-	return result, nil
-}
-
-func sameResolvedBindings(left, right []resolvedBinding) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for index := range left {
-		if left[index] != right[index] {
-			return false
-		}
-	}
-	return true
 }
 
 func newLeaseID() (string, error) {
@@ -617,171 +560,6 @@ func selectBinding(selector Selector, inputs map[string]any) (string, error) {
 	default:
 		return "", fmt.Errorf("input Action selector field %q has unsupported type", selector.InputField)
 	}
-}
-
-type resolvedBinding struct {
-	key      string
-	control  string
-	preset   string
-	filename string
-}
-
-func (c *Controller) resolveBinding(source BindingSource, binding Binding) (resolvedBinding, error) {
-	if source.Type == BindingSourceLiteral {
-		if _, err := windowsinput.VirtualKey(binding.Key); err != nil {
-			return resolvedBinding{}, err
-		}
-		return resolvedBinding{key: binding.Key}, nil
-	}
-	if source.Type != BindingSourceFrontier {
-		return resolvedBinding{}, fmt.Errorf("unsupported input Action binding source %q", source.Type)
-	}
-	if c.frontierBindingsRoot == "" {
-		return resolvedBinding{}, errors.New("Frontier binding source is not configured")
-	}
-	presetBytes, err := os.ReadFile(filepath.Join(c.frontierBindingsRoot, activePresetFilename))
-	if err != nil {
-		return resolvedBinding{}, fmt.Errorf("read active Elite Dangerous preset: %w", err)
-	}
-	lines := strings.Split(strings.ReplaceAll(string(presetBytes), "\r\n", "\n"), "\n")
-	activePreset := firstLine(lines)
-	if activePreset == "" || strings.TrimSpace(activePreset) != activePreset {
-		return resolvedBinding{}, errors.New("active Elite Dangerous preset is empty or non-canonical")
-	}
-	bindingPath, err := c.findActiveBindingFile(activePreset)
-	if err != nil {
-		return resolvedBinding{}, err
-	}
-	info, err := os.Lstat(bindingPath)
-	if err != nil {
-		return resolvedBinding{}, fmt.Errorf("stat Elite Dangerous binding file: %w", err)
-	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return resolvedBinding{}, errors.New("Elite Dangerous binding file must be a regular non-symlink file")
-	}
-	if info.Size() > maxFileBytes {
-		return resolvedBinding{}, errors.New("Elite Dangerous binding file exceeds the size limit")
-	}
-	file, err := os.Open(bindingPath)
-	if err != nil {
-		return resolvedBinding{}, fmt.Errorf("open Elite Dangerous binding file: %w", err)
-	}
-	defer file.Close()
-	decoder := xml.NewDecoder(file)
-	for {
-		token, err := decoder.Token()
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			return resolvedBinding{}, fmt.Errorf("decode Elite Dangerous binding file: %w", err)
-		}
-		start, ok := token.(xml.StartElement)
-		if !ok || start.Name.Local != binding.Control {
-			continue
-		}
-		var control struct {
-			Primary   bindingEndpoint `xml:"Primary"`
-			Secondary bindingEndpoint `xml:"Secondary"`
-		}
-		if err := decoder.DecodeElement(&control, &start); err != nil {
-			return resolvedBinding{}, fmt.Errorf("decode Elite Dangerous control %s: %w", binding.Control, err)
-		}
-		keys := map[string]struct{}{}
-		for _, endpoint := range []bindingEndpoint{control.Primary, control.Secondary} {
-			if endpoint.Device == "Keyboard" && endpoint.Key != "" {
-				keys[endpoint.Key] = struct{}{}
-			}
-		}
-		if len(keys) == 0 {
-			return resolvedBinding{}, fmt.Errorf("Elite Dangerous control %s has no Keyboard binding", binding.Control)
-		}
-		if len(keys) != 1 {
-			return resolvedBinding{}, fmt.Errorf("Elite Dangerous control %s has ambiguous Keyboard bindings", binding.Control)
-		}
-		for key := range keys {
-			if _, err := windowsinput.VirtualKey(key); err != nil {
-				return resolvedBinding{}, fmt.Errorf("Elite Dangerous control %s: %w", binding.Control, err)
-			}
-			return resolvedBinding{key: key, control: binding.Control, preset: activePreset, filename: filepath.Base(bindingPath)}, nil
-		}
-	}
-	return resolvedBinding{}, fmt.Errorf("Elite Dangerous control %s is missing from active preset %s", binding.Control, activePreset)
-}
-
-func (c *Controller) findActiveBindingFile(activePreset string) (string, error) {
-	entries, err := os.ReadDir(c.frontierBindingsRoot)
-	if err != nil {
-		return "", fmt.Errorf("list Elite Dangerous binding files: %w", err)
-	}
-	var matches []string
-	for _, entry := range entries {
-		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || !strings.EqualFold(filepath.Ext(entry.Name()), ".binds") {
-			continue
-		}
-		name := filepath.Join(c.frontierBindingsRoot, entry.Name())
-		presetName, err := readPresetName(name)
-		if err != nil {
-			return "", fmt.Errorf("inspect Elite Dangerous binding file %s: %w", entry.Name(), err)
-		}
-		if presetName == activePreset {
-			matches = append(matches, name)
-		}
-	}
-	if len(matches) == 0 {
-		return "", fmt.Errorf("no .binds file declares active Elite Dangerous preset %q", activePreset)
-	}
-	if len(matches) != 1 {
-		return "", fmt.Errorf("multiple .binds files declare active Elite Dangerous preset %q", activePreset)
-	}
-	return matches[0], nil
-}
-
-func readPresetName(name string) (string, error) {
-	info, err := os.Lstat(name)
-	if err != nil {
-		return "", err
-	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > maxFileBytes {
-		return "", errors.New("binding file must be one bounded regular non-symlink file")
-	}
-	file, err := os.Open(name)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	decoder := xml.NewDecoder(file)
-	for {
-		token, err := decoder.Token()
-		if err != nil {
-			return "", err
-		}
-		start, ok := token.(xml.StartElement)
-		if !ok {
-			continue
-		}
-		if start.Name.Local != "Root" {
-			return "", errors.New("first XML element is not Root")
-		}
-		for _, attribute := range start.Attr {
-			if attribute.Name.Local == "PresetName" && attribute.Value != "" {
-				return attribute.Value, nil
-			}
-		}
-		return "", errors.New("Root is missing PresetName")
-	}
-}
-
-type bindingEndpoint struct {
-	Device string `xml:"Device,attr"`
-	Key    string `xml:"Key,attr"`
-}
-
-func firstLine(lines []string) string {
-	if len(lines) == 0 {
-		return ""
-	}
-	return lines[0]
 }
 
 func sameForeground(left, right foreground.Info) bool {
