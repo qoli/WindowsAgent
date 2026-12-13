@@ -294,6 +294,29 @@ Exit code `0` means valid, `1` means validation issues were found, and `2`
 means the check could not run or write its report. The Capture Agent does not
 run this checker at startup.
 
+### Test the Windows runtime across processes
+
+The Windows CI job runs a real Event Stream executable, interrupts its
+writer and verifies recovery, cursor expiration and conditional appends.
+The additional desktop test requires a signed-in interactive user and the
+matching Capture Agent, WGC worker, Event Stream, Observation Job, Observer
+and Script Runner binaries from the same build. Keep the named executable
+in the foreground for the duration of the test.
+
+```powershell
+$bin = (Resolve-Path .build).Path
+go test -v -count=1 -timeout=2m ./internal/runtimeacceptance -args "-windowsagent-bin=$bin" "-interactive-foreground=WindowsTerminal.exe"
+```
+
+Substitute the current foreground executable for the example. With no
+`-interactive-foreground`, the desktop case is skipped. With neither flag,
+both tests skip. Desktop acceptance requires **both** named tests to pass.
+The tests use temporary copies, loopback listeners, an isolated event token
+and a synthetic Rule with no Observer permissions. They exercise lost
+acknowledgements, cancellation of a test child, competing ownership, Rule
+hot replacement and revocation, and two forced restarts. They leave installed
+binaries, Rules, settings and Scheduled Tasks untouched and send no input.
+
 ### Build DirectML runtime bundles
 
 Build the ScreenParser runtime:

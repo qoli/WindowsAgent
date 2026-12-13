@@ -51,6 +51,30 @@ jobs:
           scripts/tests/test_use_windows_pc_skill.py
           scripts/tests/test_user_skills_bundle.py
 
+  windows-native-runtime:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache: true
+      - name: Run native journal and invocation tests
+        run: go test -count=1 ./internal/eventstream ./internal/eventhttp ./internal/eventclient ./internal/invocation ./internal/actionrun
+      - name: Build the isolated Event Stream candidate
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force .build | Out-Null
+          go build -trimpath -ldflags "-H=windowsgui" -o .build/windows-event-stream.exe ./cmd/windows-event-stream
+      - name: Kill and restart the real Event Stream process
+        shell: pwsh
+        run: |
+          $bin = (Resolve-Path .build).Path
+          go test -v -count=1 -timeout=2m -run '^TestNativeEventServiceRestart$' ./internal/runtimeacceptance -args "-windowsagent-bin=$bin"
+
   windows-cross-build:
     runs-on: ubuntu-latest
     steps:

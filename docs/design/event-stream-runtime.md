@@ -106,8 +106,15 @@ conditional writes and recovery remain independent of this window.
 Segments and the disk index grow with traffic. This version never deletes
 evidence. The replay window limits cursor validity only.
 
+## Windows acceptance
+
+`internal/runtimeacceptance` kills a test writer after the next segment has
+received three durable but uncheckpointed records. A second restart checks
+that the terminal receipt and stale-writer fence survive. The opt-in desktop
+test also interrupts a streaming Action and verifies one recovery failure
+against its watch, status and on-disk records after two restarts.
+
 ## Deferred
 
 - Game session creation and closure records;
-- module credentials issued by the Windows Agent control plane;
-- crash-injection acceptance beyond managed task restart.
+- module credentials issued by the Windows Agent control plane.
