@@ -257,7 +257,6 @@ func TestStreamingActionPanicFailsInvocationWithoutCrashingManager(t *testing.T)
 
 	executor.panic = nil
 	executor.output = json.RawMessage(`{"done":true}`)
-	manager.random = strings.NewReader("fedcba9876543210")
 	next, err := manager.Invoke(context.Background(), scriptlaunch.Invocation{Capability: "game/linear", Inputs: map[string]any{}})
 	if err != nil {
 		t.Fatal(err)
@@ -848,14 +847,9 @@ func TestActionSequenceForwardsStreamingChildAndCanCancelIt(t *testing.T) {
 	if got := strings.Join(eventTypes(events), ","); !strings.Contains(got, "action.sequence.child.event") || !strings.HasSuffix(got, "action.cancelled") {
 		t.Fatalf("event types = %s", got)
 	}
-	manager.wg.Wait()
 	status, err := manager.Get(response.InvocationID)
 	if err != nil || status.State != StateCancelled {
 		t.Fatalf("status = %+v, err = %v", status, err)
-	}
-	instance, err := manager.lookup(response.InvocationID)
-	if err != nil || instance.sequence != nil {
-		t.Fatalf("terminal sequence AST was retained: instance = %+v, err = %v", instance, err)
 	}
 	if _, err := manager.Invoke(context.Background(), scriptlaunch.Invocation{Capability: "game/finite", Inputs: map[string]any{}}); err != nil {
 		t.Fatalf("Rule lease was not released: %v", err)
@@ -898,12 +892,8 @@ func TestActionSequenceForwardsStreamingChildThroughNaturalCompletion(t *testing
 	if child.Type != "action.phase.changed" || child.ActionID != "game/linear" || child.ChildExecutionID == "" || string(child.Payload) != `{"phase":"WAITING"}` {
 		t.Fatalf("child event = %+v", child)
 	}
-	manager.wg.Wait()
-	manager.mu.Lock()
-	runCount := len(manager.runs)
-	manager.mu.Unlock()
-	if runCount != 1 {
-		t.Fatalf("Sequence created addressable child invocations: run count = %d", runCount)
+	if _, err := manager.Get(child.ChildExecutionID); !errors.Is(err, ErrInvocationNotFound) {
+		t.Fatalf("sequence child was addressable: %v", err)
 	}
 }
 
@@ -912,6 +902,11 @@ func newTestManager(t *testing.T, executor *fakeExecutor) (*Manager, *eventstrea
 }
 
 func newTestManagerWithAutomation(t *testing.T, executor *fakeExecutor, automation AutomationExecutor) (*Manager, *eventstream.Store) {
+	t.Helper()
+	return newTestManagerWithJournal(t, executor, automation, func(store *eventstream.Store) Journal { return storeJournal{store} })
+}
+
+func newTestManagerWithJournal(t *testing.T, executor *fakeExecutor, automation AutomationExecutor, wrap func(*eventstream.Store) Journal) (*Manager, *eventstream.Store) {
 	t.Helper()
 	rulesRoot := t.TempDir()
 	ruleRoot := filepath.Join(rulesRoot, "Game.exe")
@@ -949,7 +944,7 @@ func newTestManagerWithAutomation(t *testing.T, executor *fakeExecutor, automati
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	manager, err := NewManager(ruleStore, executor, automation, &fakeExecutionExecutor{}, storeJournal{store: store}, func() (foreground.Info, error) {
+	manager, err := NewManager(ruleStore, executor, automation, &fakeExecutionExecutor{}, wrap(store), func() (foreground.Info, error) {
 		return foreground.Info{
 			ObservedAt: time.Now().UTC(), ProcessID: 42, ExecutableName: "Game.exe", ExecutablePath: `C:\Games\Game.exe`,
 		}, nil
@@ -957,7 +952,6 @@ func newTestManagerWithAutomation(t *testing.T, executor *fakeExecutor, automati
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager.random = strings.NewReader(strings.Repeat("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", 10))
 	t.Cleanup(func() { manager.Close() })
 	return manager, store
 }

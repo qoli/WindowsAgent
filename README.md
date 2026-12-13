@@ -810,7 +810,8 @@ internal/rules/               Rule loading and live navigation
 internal/observation*/        finite observation Job, launcher, and protocols
 internal/scriptrunner/        isolated Starlark and generic native-library FFI
 internal/puredecision/        permission-free JSON decision runtime
-internal/action*/             Action loading, lifecycle, checks, and sequences
+internal/invocation/          shared admission, cancellation, journal and recovery
+internal/action*/             Action loading, adapters, checks, and sequences
 internal/*input*/             foreground-bound keyboard input ownership
 internal/*pointer*/           foreground-bound pointer operations
 internal/ocr*/                raw OCR Action and resident-worker contracts

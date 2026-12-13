@@ -57,6 +57,20 @@ Every streaming invocation uses one `act_<hex>` identity as its session and
 correlation ID. Events are serialized into one causation chain in the durable
 `action.runs` stream. Terminal events belong to the host, not plugin code.
 
+### Invocation ownership
+
+`internal/actionrun` validates each request and adapts its executor to
+`internal/invocation.Operation`. The invocation manager owns identifiers,
+Rule admission, cancellation, journal writes, queries and restart recovery.
+Only the operation closure retains a request or a package. Operations can
+publish progress, but cannot append a terminal or emit after completion.
+A reaction claims its handoff atomically with respect to stop requests.
+
+Finite calls join the same admission and shutdown barrier without creating
+callbacks. An exclusive sequence conflicts with admitted work for its Rule,
+including starts waiting for a journal receipt. Shutdown cancels all admitted
+work and waits for cleanup before releasing journal ownership.
+
 ### Terminal agreement
 
 Status and watch use the same committed terminal record. If the append reply

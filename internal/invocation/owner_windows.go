@@ -1,4 +1,4 @@
-package actionrun
+package invocation
 
 import (
 	"errors"

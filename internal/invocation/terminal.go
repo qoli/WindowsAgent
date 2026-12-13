@@ -1,4 +1,4 @@
-package actionrun
+package invocation
 
 import (
 	"context"
@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/eventstream"
-	"github.com/qoli/WindowsAgent/internal/windowsexec"
 )
 
 const journalTimeout = 5 * time.Second
@@ -43,28 +42,17 @@ func (r *run) appendLocked(ctx context.Context, eventType string, payload any) (
 
 // Only a terminal journal record can supply a terminal status. A dropped
 // response must never cause another execution of the operation.
-func (r *run) finish(kind string, payload map[string]any) {
-	r.commitMu.Lock()
-	defer r.commitMu.Unlock()
+func (r *run) finish(kind string, payload map[string]any, oversizedCode string) {
 	r.eventMu.Lock()
 	defer r.eventMu.Unlock()
-	r.mu.Lock()
-	r.sequence = nil
-	r.automationPackage = nil
-	r.automationInputs = nil
-	r.executionRequest = nil
-	r.directInputRequest = nil
-	r.directPointerRequest = nil
-	r.reaction = nil
-	r.mu.Unlock()
-
+	r.sealed = true
 	ctx, cancel := context.WithTimeout(context.Background(), journalTimeout)
 	defer cancel()
 	event, err := r.appendLocked(ctx, kind, payload)
 	if errors.Is(err, eventstream.ErrEventTooLarge) {
 		code := "ACTION_TERMINAL_EVENT_TOO_LARGE"
-		if r.action.Runtime == windowsexec.RuntimeID && kind == "action.completed" {
-			code = "EXEC_RESULT_TOO_LARGE"
+		if oversizedCode != "" && kind == "action.completed" {
+			code = oversizedCode
 		}
 		const stage = "committing-terminal-event"
 		kind = "action.failed"

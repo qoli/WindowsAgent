@@ -11,12 +11,18 @@ import (
 
 	"github.com/qoli/WindowsAgent/internal/actionlaunch"
 	"github.com/qoli/WindowsAgent/internal/foreground"
+	lifecycle "github.com/qoli/WindowsAgent/internal/invocation"
 	"github.com/qoli/WindowsAgent/internal/reactionaction"
 	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/scriptlaunch"
 )
 
 type reactionRun struct {
+	manager    *Manager
+	action     rules.Action
+	foreground foreground.Info
+	expiresAt  time.Time
+
 	request    reactionaction.Request
 	source     reactionaction.Session
 	acceptedAt time.Time
@@ -67,10 +73,6 @@ func (m *Manager) RegisterReaction(ctx context.Context, request reactionaction.R
 	if !foreground.IdentityOf(observed).Matches(current) {
 		return Invocation{}, errors.New("foreground process changed before reaction registration")
 	}
-	identity, err := newInvocationID(m.random)
-	if err != nil {
-		return Invocation{}, fmt.Errorf("create Reaction Action invocation ID: %w", err)
-	}
 	if err := ctx.Err(); err != nil {
 		return Invocation{}, err
 	}
@@ -80,17 +82,17 @@ func (m *Manager) RegisterReaction(ctx context.Context, request reactionaction.R
 		ID: reactionaction.ActionID, RuleID: observed.ExecutableName, Runtime: reactionaction.RuntimeID,
 		Execution: rules.ActionExecution{Completion: rules.CompletionStream, Lifecycle: rules.LifecycleLinear, Interruptible: true},
 	}
-	runContext, cancel := context.WithCancel(context.Background())
-	instance := &run{
-		manager: m, action: action, identity: identity, ctx: runContext, cancel: cancel,
-		state: StateRunning, foreground: observed, expiresAt: expiresAt,
-		reaction: &reactionRun{request: request, source: session, acceptedAt: acceptedAt},
-	}
-	response, err := m.startManagedRun(instance, map[string]any{
-		"state": StateRunning, "actionId": action.ID, "lifecycle": action.Execution.Lifecycle, "interruptible": true,
-		"expiresAt": expiresAt.UTC(), "region": request.Region, "detector": request.Detector,
-		"targetActionId": request.OnMatch.ActionID, "source": session.Identity(),
-	})
+	watch := &reactionRun{manager: m, action: action, foreground: observed, request: request, source: session, acceptedAt: acceptedAt, expiresAt: expiresAt}
+	response, err := m.lifecycle.Start(lifecycle.Spec{Action: action, Foreground: observed, ExpiresAt: expiresAt,
+		Metadata: map[string]any{"region": request.Region, "detector": request.Detector, "targetActionId": request.OnMatch.ActionID, "source": session.Identity()}},
+		func(ctx context.Context, reporter lifecycle.Reporter) (json.RawMessage, error) {
+			result, err := watch.executeReaction(ctx, reporter)
+			var failure *reactionaction.Error
+			if errors.As(err, &failure) {
+				err = &lifecycle.Failure{Cause: err, Code: failure.Code, Stage: failure.Stage}
+			}
+			return result.Output, err
+		})
 	started = err == nil
 	return response, err
 }
@@ -120,24 +122,24 @@ func (m *Manager) validateReactionAction(invocation scriptlaunch.Invocation, rul
 	return nil
 }
 
-func (r *run) executeReaction() (actionlaunch.Result, error) {
-	watch := r.reaction
+func (r *reactionRun) executeReaction(parent context.Context, reporter lifecycle.Reporter) (actionlaunch.Result, error) {
+
 	defer func() {
-		if err := watch.source.Close(); err != nil {
-			r.manager.logger.Error("reaction_source_close_failed", "invocation_id", r.identity, "error", err)
+		if err := r.source.Close(); err != nil {
+			r.manager.logger.Error("reaction_source_close_failed", "invocation_id", reporter.ID(), "error", err)
 		}
 	}()
-	ctx, cancel := context.WithDeadline(r.ctx, r.expiresAt)
+	ctx, cancel := context.WithDeadline(parent, r.expiresAt)
 	defer cancel()
-	request := watch.request
+	request := r.request
 	detector := scriptlaunch.Invocation{Capability: request.Detector, Inputs: request.Region.Inputs()}
 	expected := foreground.IdentityOf(r.foreground)
-	after := watch.acceptedAt
+	after := r.acceptedAt
 	for {
 		if err := r.checkReactionForeground(expected); err != nil {
 			return r.reactionFailure(ctx, "REACTION_FOREGROUND_CHANGED", "waiting-for-slot", err)
 		}
-		slot, err := watch.source.Next(ctx, after)
+		slot, err := r.source.Next(ctx, after)
 		if err != nil {
 			return r.reactionFailure(ctx, "REACTION_SOURCE_FAILED", "reading-source", err)
 		}
@@ -145,7 +147,7 @@ func (r *run) executeReaction() (actionlaunch.Result, error) {
 			return r.reactionFailure(ctx, "REACTION_SOURCE_FAILED", "reading-source", errors.New("frame tap slot did not advance"))
 		}
 		after = slot.ScheduledAt
-		if !slot.ObservedAt.After(watch.acceptedAt) {
+		if !slot.ObservedAt.After(r.acceptedAt) {
 			continue
 		}
 		if !strings.EqualFold(slot.ForegroundExecutable, expected.ExecutableName) {
@@ -165,32 +167,32 @@ func (r *run) executeReaction() (actionlaunch.Result, error) {
 		default:
 			return r.reactionFailure(ctx, "REACTION_DETECTOR_FAILED", "evaluating-detector", errors.New("detector output must be a JSON boolean"))
 		}
-		match, err := r.appendEvent(ctx, "action.reaction.matched", map[string]any{
+		payload, err := json.Marshal(map[string]any{
 			"region": request.Region, "detector": request.Detector, "targetActionId": request.OnMatch.ActionID,
-			"source": watch.source.Identity(), "slot": slot,
+			"source": r.source.Identity(), "slot": slot,
 		})
+		if err != nil {
+			return r.reactionFailure(ctx, "REACTION_JOURNAL_FAILED", "encoding-match", err)
+		}
+		match, err := reporter.Emit(ctx, "action.reaction.matched", payload)
 		if err != nil {
 			return r.reactionFailure(ctx, "REACTION_JOURNAL_FAILED", "committing-match", err)
 		}
-		if err := watch.source.Check(ctx); err != nil {
+		if err := r.source.Check(ctx); err != nil {
 			return r.reactionFailure(ctx, "REACTION_SOURCE_FAILED", "validating-handoff-source", err)
 		}
 		if err := r.checkReactionForeground(expected); err != nil {
 			return r.reactionFailure(ctx, "REACTION_FOREGROUND_CHANGED", "validating-handoff-foreground", err)
 		}
-		r.mu.Lock()
-		err = ctx.Err()
-		if err == nil && !r.manager.now().Before(r.expiresAt) {
+		if !r.manager.now().Before(r.expiresAt) {
 			err = context.DeadlineExceeded
+		} else {
+			err = reporter.ClaimHandoff(ctx)
 		}
-		if err == nil {
-			r.reactionHandoff = true
-		}
-		r.mu.Unlock()
 		if err != nil {
 			return r.reactionFailure(ctx, "REACTION_DISPATCH_FAILED", "claiming-handoff", err)
 		}
-		targetInvocation, err := r.manager.invoke(r.ctx, scriptlaunch.Invocation{
+		targetInvocation, err := r.manager.invoke(parent, scriptlaunch.Invocation{
 			Capability: request.OnMatch.ActionID, Inputs: request.OnMatch.Inputs,
 		}, &expected, match.EventID)
 		if err != nil {
@@ -201,15 +203,11 @@ func (r *run) executeReaction() (actionlaunch.Result, error) {
 }
 
 func (m *Manager) evaluateReactionDetector(ctx context.Context, ruleID string, detector scriptlaunch.Invocation) (actionlaunch.Result, error) {
-	if err := m.beginExternal(ruleID); err != nil {
-		return actionlaunch.Result{}, err
-	}
-	defer m.endExternal(ruleID)
 	detector.PublicRuleID = ruleID
 	return m.executor.RunAction(ctx, detector)
 }
 
-func (r *run) checkReactionForeground(expected foreground.Identity) error {
+func (r *reactionRun) checkReactionForeground(expected foreground.Identity) error {
 	current, err := r.manager.foreground()
 	if err != nil {
 		return err
@@ -220,7 +218,7 @@ func (r *run) checkReactionForeground(expected foreground.Identity) error {
 	return nil
 }
 
-func (r *run) reactionFailure(ctx context.Context, code, stage string, cause error) (actionlaunch.Result, error) {
+func (r *reactionRun) reactionFailure(ctx context.Context, code, stage string, cause error) (actionlaunch.Result, error) {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(cause, context.DeadlineExceeded) && !r.manager.now().Before(r.expiresAt) {
 		return r.reactionResult("expired", Invocation{})
 	}
@@ -230,7 +228,7 @@ func (r *run) reactionFailure(ctx context.Context, code, stage string, cause err
 	return actionlaunch.Result{}, &reactionaction.Error{Code: code, Stage: stage, Cause: cause}
 }
 
-func (r *run) reactionResult(outcome string, target Invocation) (actionlaunch.Result, error) {
+func (r *reactionRun) reactionResult(outcome string, target Invocation) (actionlaunch.Result, error) {
 	output, err := json.Marshal(struct {
 		Outcome            string       `json:"outcome"`
 		TargetInvocationID string       `json:"targetInvocationId,omitempty"`

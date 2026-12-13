@@ -58,14 +58,27 @@ func TestTerminalCommitAgreement(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			executor := &fakeExecutor{output: []byte(`{"ok":true}`), err: tc.runErr}
-			m, store := newTestManager(t, executor)
-			j := &interruptedJournal{storeJournal: storeJournal{store}, offline: tc.offline, beforeWrite: tc.beforeWrite}
-			m.journal = j
+			j := &interruptedJournal{beforeWrite: tc.beforeWrite}
+			m, store := newTestManagerWithJournal(t, executor, &fakeAutomationExecutor{}, func(store *eventstream.Store) Journal {
+				j.storeJournal = storeJournal{store}
+				return j
+			})
+			j.offline = tc.offline
 			inv, err := m.Invoke(context.Background(), scriptlaunch.Invocation{Capability: "game/linear", Inputs: map[string]any{}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			m.wg.Wait()
+			deadline := time.Now().Add(2 * time.Second)
+			for {
+				current, getErr := m.Get(inv.InvocationID)
+				if getErr != nil || current.State != StateRunning {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("invocation did not settle")
+				}
+				time.Sleep(time.Millisecond)
+			}
 			if tc.offline {
 				for _, op := range []func(string) (Invocation, error){m.Get, m.Stop} {
 					if _, err := op(inv.InvocationID); !errors.Is(err, ErrTerminalUnconfirmed) {
@@ -110,9 +123,11 @@ func (j gatedStartJournal) Append(ctx context.Context, req eventstream.AppendReq
 }
 
 func TestJournalOwnershipCoversStartingSequenceAndShutdown(t *testing.T) {
-	m, store := newTestManager(t, &fakeExecutor{})
-	j := gatedStartJournal{storeJournal{store}, make(chan struct{}), make(chan struct{})}
-	m.journal = j
+	j := gatedStartJournal{entered: make(chan struct{}), release: make(chan struct{})}
+	m, store := newTestManagerWithJournal(t, &fakeExecutor{}, &fakeAutomationExecutor{}, func(store *eventstream.Store) Journal {
+		j.storeJournal = storeJournal{store}
+		return j
+	})
 	started := make(chan error, 1)
 	go func() {
 		_, err := m.InvokeSequence(context.Background(), actionsequence.Request{RuleID: "Game.exe", Steps: []actionsequence.Step{{Action: "game/finite", Inputs: map[string]any{}}}})
@@ -125,12 +140,7 @@ func TestJournalOwnershipCoversStartingSequenceAndShutdown(t *testing.T) {
 	}
 	stopped := make(chan error, 1)
 	go func() { stopped <- m.Close() }()
-	m.mu.Lock()
-	var cancelled <-chan struct{}
-	for _, instance := range m.runs {
-		cancelled = instance.ctx.Done()
-	}
-	m.mu.Unlock()
+	cancelled := m.lifecycle.Closing()
 	select {
 	case <-cancelled:
 	case <-time.After(2 * time.Second):

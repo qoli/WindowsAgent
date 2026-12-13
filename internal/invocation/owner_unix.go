@@ -1,6 +1,6 @@
 //go:build unix
 
-package actionrun
+package invocation
 
 import (
 	"errors"
