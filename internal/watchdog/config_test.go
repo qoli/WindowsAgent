@@ -44,6 +44,9 @@ func TestConfigOrdersStartupDependenciesAndRejectsCycles(t *testing.T) {
 	}
 	capture := config.Targets[0]
 	capture.ID = "capture-agent"
+	capture.Recovery.ScheduledTaskName = "Capture Agent"
+	capture.Probes = append([]ProbeConfig(nil), capture.Probes...)
+	capture.Probes[0].ExecutablePath = `C:\Agent\windows-capture-agent.exe`
 	capture.StartAfterHealthy = []string{"event-stream"}
 	config.Targets = []Target{capture, config.Targets[0]}
 	if err := config.Validate(); err != nil {

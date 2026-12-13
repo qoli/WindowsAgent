@@ -2,32 +2,46 @@ package watchdog
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 )
 
-const taskStateRunning uint32 = 4
+const (
+	taskStateReady   uint32 = 3
+	taskStateRunning uint32 = 4
+)
+
+var errTaskIdentity = errors.New("scheduled task identity rejected")
+
+// A recovery has no separate path or session policy in JSON. These values
+// come only from the target's validated process probe and current observation.
+type RecoveryRequest struct {
+	RecoveryConfig
+	ExecutablePath            string
+	RequireInteractiveSession bool
+	ObservedPID               uint32
+}
 
 type scheduledTask interface {
-	Description() (string, error)
+	Verify(context.Context, RecoveryRequest, bool) error
 	State() (uint32, error)
 	Stop() error
 	Run() error
 }
 
-func restartScheduledTask(ctx context.Context, recovery RecoveryConfig, task scheduledTask) (result error) {
+func restartScheduledTask(ctx context.Context, recovery RecoveryRequest, task scheduledTask) (result error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	description, err := task.Description()
-	if err != nil {
-		return fmt.Errorf("read scheduled task %q identity: %w", recovery.ScheduledTaskName, err)
-	}
-	if description != recovery.ExpectedTaskDescription {
-		return fmt.Errorf("scheduled task %q description mismatch", recovery.ScheduledTaskName)
-	}
-	if err := ctx.Err(); err != nil {
-		return err
+	verify := func(stopping bool) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := task.Verify(ctx, recovery, stopping); err != nil {
+			return fmt.Errorf("verify scheduled task %q: %w", recovery.ScheduledTaskName, err)
+		}
+		return ctx.Err()
 	}
 	state, err := task.State()
 	if err != nil {
@@ -36,7 +50,7 @@ func restartScheduledTask(ctx context.Context, recovery RecoveryConfig, task sch
 	if state == taskStateRunning {
 		// State and Stop are separate synchronous COM calls. Cancellation
 		// while reading state must not turn into a new mutating call.
-		if err := ctx.Err(); err != nil {
+		if err := verify(true); err != nil {
 			return err
 		}
 		if err := task.Stop(); err != nil {
@@ -68,7 +82,10 @@ func restartScheduledTask(ctx context.Context, recovery RecoveryConfig, task sch
 			}
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if state != taskStateReady {
+		return fmt.Errorf("scheduled task %q is not ready (state %d)", recovery.ScheduledTaskName, state)
+	}
+	if err := verify(false); err != nil {
 		return err
 	}
 	if err := task.Run(); err != nil {

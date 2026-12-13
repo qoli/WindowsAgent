@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"runtime"
+	"syscall"
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/strictjson"
@@ -20,12 +24,14 @@ type ProcessInfo struct {
 }
 
 type ProcessInspector interface {
+	SessionID() (uint32, error)
 	FindByExecutablePath(context.Context, string) ([]ProcessInfo, error)
 }
 
 type TargetObserver struct {
 	httpClient       *http.Client
 	processInspector ProcessInspector
+	sessionID        uint32
 }
 
 func (o *TargetObserver) newCycle() Observer {
@@ -40,7 +46,13 @@ func NewTargetObserver(httpClient *http.Client, processInspector ProcessInspecto
 	if httpClient == nil || processInspector == nil {
 		return nil, fmt.Errorf("watchdog HTTP client and process inspector are required")
 	}
-	return &TargetObserver{httpClient: httpClient, processInspector: processInspector}, nil
+	session, err := processInspector.SessionID()
+	if err != nil {
+		return nil, fmt.Errorf("identify watchdog session: %w", err)
+	}
+	client := *httpClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &TargetObserver{httpClient: &client, processInspector: processInspector, sessionID: session}, nil
 }
 
 func (o *TargetObserver) Observe(ctx context.Context, target Target) (Observation, error) {
@@ -80,13 +92,11 @@ func (o *TargetObserver) observeProcess(ctx context.Context, probe ProbeConfig) 
 			Data: map[string]any{"executablePath": probe.ExecutablePath, "processCount": 0}}, nil
 	}
 	if len(processes) != 1 {
-		return Observation{Healthy: false, Detail: "configured executable has multiple running processes",
-			Data: map[string]any{"executablePath": probe.ExecutablePath, "processCount": len(processes)}}, nil
+		return Observation{}, fmt.Errorf("configured executable has %d matching processes, identity is ambiguous", len(processes))
 	}
 	process := processes[0]
-	if *probe.RequireInteractiveSession && process.SessionID == 0 {
-		return Observation{Healthy: false, Detail: "configured executable is running in Session 0",
-			Data: map[string]any{"executablePath": probe.ExecutablePath, "pid": process.PID, "sessionId": process.SessionID}}, nil
+	if *probe.RequireInteractiveSession && (o.sessionID == 0 || process.SessionID != o.sessionID) {
+		return Observation{}, fmt.Errorf("process %d in session %d does not match interactive watchdog session %d", process.PID, process.SessionID, o.sessionID)
 	}
 	return Observation{Healthy: true, Detail: "configured executable has one matching process",
 		Data: map[string]any{"executablePath": probe.ExecutablePath, "pid": process.PID, "sessionId": process.SessionID}}, nil
@@ -101,10 +111,25 @@ func (o *TargetObserver) observeHTTP(ctx context.Context, probe ProbeConfig) (Ob
 	}
 	response, err := o.httpClient.Do(request)
 	if err != nil {
+		if ctx.Err() != nil {
+			return Observation{}, ctx.Err()
+		}
+		// Only an explicit refusal or a probe timeout establishes an
+		// unavailable endpoint. Permission, transport and framing errors
+		// are observations of unknown outcome and cannot justify a stop.
+		const wsaConnectionRefused syscall.Errno = 10061
+		refused := errors.Is(err, syscall.ECONNREFUSED) || (runtime.GOOS == "windows" && errors.Is(err, wsaConnectionRefused))
+		var networkError net.Error
+		if !refused && !(errors.As(err, &networkError) && networkError.Timeout()) {
+			return Observation{}, fmt.Errorf("cannot observe health endpoint: %w", err)
+		}
 		return Observation{Healthy: false, Detail: "configured HTTP health request failed",
 			Data: map[string]any{"url": probe.URL, "timeoutMs": probe.TimeoutMS, "error": err.Error()}}, nil
 	}
 	defer response.Body.Close()
+	if response.StatusCode >= 300 && response.StatusCode < 400 {
+		return Observation{}, fmt.Errorf("health endpoint returned HTTP %d, redirects are forbidden", response.StatusCode)
+	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxHealthResponseBytes+1))
 	if err != nil {
 		return Observation{}, fmt.Errorf("read health response: %w", err)

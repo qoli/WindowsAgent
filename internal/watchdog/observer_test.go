@@ -14,6 +14,8 @@ type fakeProcessInspector struct {
 	path      string
 }
 
+func (f *fakeProcessInspector) SessionID() (uint32, error) { return 1, nil }
+
 func (f *fakeProcessInspector) FindByExecutablePath(_ context.Context, path string) ([]ProcessInfo, error) {
 	f.path = path
 	return f.processes, f.err

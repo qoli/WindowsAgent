@@ -83,7 +83,7 @@ type liveTaskRecoverer struct {
 	desktop  *liveDesktopTrace
 }
 
-func (r liveTaskRecoverer) RestartScheduledTask(ctx context.Context, recovery RecoveryConfig) (resultErr error) {
+func (r liveTaskRecoverer) RestartScheduledTask(ctx context.Context, recovery RecoveryRequest) (resultErr error) {
 	started := time.Now()
 	r.desktop.record("recovery", map[string]any{"task": recovery.ScheduledTaskName, "state": "starting"})
 	defer func() {
@@ -237,6 +237,9 @@ func TestWatchdogLiveAcceptance(t *testing.T) {
 	}
 	if err := engine.Cycle(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if upstream := engine.targets["upstream"].status; upstream.State != StateGrace {
+		t.Fatalf("upstream recovery returned %s after %d attempts: %s", upstream.State, upstream.RestartAttempts, upstream.Detail)
 	}
 	if engine.targets["dependent"].status.State != StateHealthy || liveStarts(t, fixtures["dependent"].Starts) != 1 {
 		t.Fatal("healthy dependent was disturbed by upstream recovery")

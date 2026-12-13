@@ -81,7 +81,7 @@ type fakeRecoverer struct {
 	onRestart func()
 }
 
-func (f *fakeRecoverer) RestartScheduledTask(context.Context, RecoveryConfig) error {
+func (f *fakeRecoverer) RestartScheduledTask(context.Context, RecoveryRequest) error {
 	f.calls++
 	if f.onRestart != nil {
 		f.onRestart()
@@ -296,6 +296,8 @@ func TestEngineBootstrapsInDependencyOrderWithoutWaitingForRuntimeThreshold(t *t
 	capture.ID = "capture-agent"
 	capture.StartAfterHealthy = []string{"event-stream"}
 	capture.Recovery.ScheduledTaskName = "Capture Agent"
+	capture.Probes = append([]ProbeConfig(nil), capture.Probes...)
+	capture.Probes[0].ExecutablePath = `C:\Agent\windows-capture-agent.exe`
 	config.Targets = []Target{capture, config.Targets[0]}
 	observer := &targetObserverFixture{health: map[string]bool{"event-stream": false, "capture-agent": false}}
 	recoverer := &recordingRecoverer{}
@@ -346,6 +348,8 @@ func TestEngineRechecksDependenciesBeforeEveryRecovery(t *testing.T) {
 			capture.ID = "capture-agent"
 			capture.StartAfterHealthy = []string{"event-stream"}
 			capture.Recovery.ScheduledTaskName = "Capture Agent"
+			capture.Probes = append([]ProbeConfig(nil), capture.Probes...)
+			capture.Probes[0].ExecutablePath = `C:\Agent\windows-capture-agent.exe`
 			config.Targets = append(config.Targets, capture)
 			observer := &targetObserverFixture{health: map[string]bool{"event-stream": true, "capture-agent": true}, errors: map[string]error{}, calls: map[string]int{}}
 			recoverer := &recordingRecoverer{}
@@ -404,7 +408,7 @@ func (f *targetObserverFixture) Observe(_ context.Context, target Target) (Obser
 
 type recordingRecoverer struct{ targets []string }
 
-func (r *recordingRecoverer) RestartScheduledTask(_ context.Context, recovery RecoveryConfig) error {
+func (r *recordingRecoverer) RestartScheduledTask(_ context.Context, recovery RecoveryRequest) error {
 	r.targets = append(r.targets, recovery.ScheduledTaskName)
 	return nil
 }

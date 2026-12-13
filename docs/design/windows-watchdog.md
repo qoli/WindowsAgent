@@ -68,20 +68,44 @@ failure and periodic counts with the first and last occurrence times.
 
 The watchdog understands only two generic probe types:
 
-- `process`: require exactly one process at an exact absolute executable path,
-  with an explicit decision about whether Session 0 is forbidden;
+- `process`: require exactly one process at an exact absolute executable path
+  and the Watchdog user's SID. With `requireInteractiveSession=true` the
+  process must also be in the Watchdog's own nonzero session. SFTP may use
+  `false` for independence from the desktop.
 - `http-json`: require an exact loopback URL, status code, and strict
-  `{"status":"..."}` response.
+  `{"status":"..."}` response. Redirects are never followed.
 
-Every configured probe must pass. A probe implementation error such as denied
-process enumeration becomes `OBSERVATION_FAILED` and cannot trigger recovery,
-because the target's state was not established. A valid unhealthy observation
-increments the target's consecutive failure count.
+Each target has one leading process probe. Targets cannot share an executable
+path or a root-level Scheduled Task, including case variants. The Watchdog
+itself is never an eligible recovery target. Every configured probe must pass.
+An absent process, a refused connection or a health probe timeout can establish
+an unavailable service. An ambiguous process, mismatched owner or session,
+denied inspection, redirected endpoint or interrupted response becomes
+`OBSERVATION_FAILED`. This resets the unhealthy streak and cannot authorize
+a restart.
+
+`observationErrors` counts observation errors since startup.
+`consecutiveObservationErrors` counts the current streak. At the configured
+`failureThreshold`, `observationAlert` becomes true and the Watchdog logs
+`watchdog_observation_alert` once. The next conclusive observation clears
+the alert and streak, even if it establishes an unhealthy service. Its
+health result still contributes to the separate `consecutiveFailures` count.
 
 After the configured threshold, the watchdog may restart only the exact
-Scheduled Task named by the target. Before mutation it verifies the task's
-description, preventing a configuration typo from operating an unrelated
-task. Restart attempts have an explicit window, backoff, action timeout,
+Scheduled Task named by the target. Before each Stop or Run it reads a fresh
+registration, checks the expected description, a single executable action,
+exact command path, principal SID, applicable interactive logon policy and
+task state. Stop requires the original PID to still match. The Watchdog waits
+for the original process handle to signal exit, then checks for absence and
+revalidates the task before starting it. Interactive starts specify the
+Watchdog session. A rejected identity is `REPAIR_REQUIRED` and inhibits further
+recovery until the target is observed healthy or the operator corrects the
+registration and restarts the Watchdog. `restartAttempts` counts dispatched
+requests, including requests rejected before mutation.
+`scripts/tests/verify-watchdog-identity.ps1 -BinaryDir <build>` checks this
+against a same-description, wrong-executable fixture on Windows.
+
+Restart attempts have an explicit window, backoff, action timeout,
 startup grace period, and circuit breaker. The startup grace period begins
 after the Scheduled Task restart returns; time spent observing or stopping
 the previous process does not consume it. Probes continue during this window:

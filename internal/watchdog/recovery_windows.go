@@ -6,15 +6,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
+	"strings"
+	"time"
 
 	"github.com/whiteboxsolutions/go-ole"
 	"github.com/whiteboxsolutions/go-ole/oleutil"
+	"golang.org/x/sys/windows"
 )
 
 type WindowsTaskRecoverer struct{}
 
-func (WindowsTaskRecoverer) RestartScheduledTask(ctx context.Context, recovery RecoveryConfig) error {
+func (WindowsTaskRecoverer) RestartScheduledTask(ctx context.Context, recovery RecoveryRequest) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -48,48 +52,149 @@ func (WindowsTaskRecoverer) RestartScheduledTask(ctx context.Context, recovery R
 	if folder == nil {
 		return errors.New("Task Scheduler root folder did not return a dispatch object")
 	}
-	taskVariant, err := oleutil.CallMethod(folder, "GetTask", recovery.ScheduledTaskName)
-	if err != nil {
-		return fmt.Errorf("open scheduled task %q: %w", recovery.ScheduledTaskName, err)
+	target := &comScheduledTask{folder: folder, name: recovery.ScheduledTaskName}
+	defer func() {
+		target.close()
+		if target.previous != 0 {
+			windows.CloseHandle(target.previous)
+		}
+	}()
+	if err := target.reload(); err != nil {
+		return err
 	}
-	defer taskVariant.Clear()
-	task := taskVariant.ToIDispatch()
-	if task == nil {
-		return fmt.Errorf("scheduled task %q did not return a dispatch object", recovery.ScheduledTaskName)
-	}
-	target := &comScheduledTask{dispatch: task}
 	return restartScheduledTask(ctx, recovery, target)
 }
 
 type comScheduledTask struct {
+	folder   *ole.IDispatch
+	name     string
+	handle   *ole.VARIANT
 	dispatch *ole.IDispatch
+	session  uint32
+	previous windows.Handle
 }
 
-func (t *comScheduledTask) Description() (string, error) {
-	definitionVariant, err := oleutil.GetProperty(t.dispatch, "Definition")
+func (t *comScheduledTask) close() {
+	if t.handle != nil {
+		t.handle.Clear()
+		t.handle = nil
+		t.dispatch = nil
+	}
+}
+
+func (t *comScheduledTask) reload() error {
+	t.close()
+	v, err := oleutil.CallMethod(t.folder, "GetTask", t.name)
 	if err != nil {
-		return "", fmt.Errorf("read task definition: %w", err)
+		return fmt.Errorf("open scheduled task %q: %w", t.name, err)
 	}
-	defer definitionVariant.Clear()
-	definition := definitionVariant.ToIDispatch()
-	if definition == nil {
-		return "", errors.New("task definition did not return a dispatch object")
+	t.handle = v
+	t.dispatch = v.ToIDispatch()
+	if t.dispatch == nil {
+		return errors.New("task did not return a dispatch object")
 	}
-	registrationVariant, err := oleutil.GetProperty(definition, "RegistrationInfo")
+	return nil
+}
+
+func currentTaskUser(user string) (bool, error) {
+	var sid *windows.SID
+	var err error
+	if strings.HasPrefix(strings.ToUpper(user), "S-1-") {
+		sid, err = windows.StringToSid(user)
+	} else {
+		sid, _, _, err = windows.LookupSID("", user)
+	}
 	if err != nil {
-		return "", fmt.Errorf("read task registration info: %w", err)
+		return false, err
 	}
-	defer registrationVariant.Clear()
-	registration := registrationVariant.ToIDispatch()
-	if registration == nil {
-		return "", errors.New("task registration info did not return a dispatch object")
-	}
-	descriptionVariant, err := oleutil.GetProperty(registration, "Description")
+	current, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
-		return "", fmt.Errorf("read task description: %w", err)
+		return false, err
 	}
-	defer descriptionVariant.Clear()
-	return descriptionVariant.ToString(), nil
+	return sid.Equals(current.User.Sid), nil
+}
+
+func (t *comScheduledTask) Verify(ctx context.Context, r RecoveryRequest, stopping bool) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if executableKey(self) == executableKey(r.ExecutablePath) {
+		return fmt.Errorf("%w: cannot recover watchdog", errTaskIdentity)
+	}
+	if !stopping && t.previous != 0 {
+		if err := waitPreviousProcess(ctx, t.previous); err != nil {
+			return err
+		}
+	}
+	// Keep the observed process object alive while rechecking the PID.
+	// A different process must never inherit our authority to stop it.
+	if stopping && r.ObservedPID != 0 {
+		t.previous, err = windows.OpenProcess(windows.SYNCHRONIZE, false, r.ObservedPID)
+		if err != nil {
+			return fmt.Errorf("track original process before stop: %w", err)
+		}
+	}
+	inspector := WindowsProcessInspector{}
+	session, err := inspector.SessionID()
+	if err != nil {
+		return fmt.Errorf("read watchdog session: %w", err)
+	}
+	current, err := inspector.FindByExecutablePath(ctx, r.ExecutablePath)
+	if err != nil {
+		return err
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	// Fetch a new registration for every mutation. Stop and Run can be
+	// separated by seconds, during which the registered task can change.
+	if err = t.reload(); err != nil {
+		return err
+	}
+	v, err := oleutil.GetProperty(t.dispatch, "Xml")
+	if err != nil {
+		return fmt.Errorf("read registered task XML: %w", err)
+	}
+	defer v.Clear()
+	if err = verifyTaskDefinition(v.ToString(), r, currentTaskUser); err != nil {
+		return err
+	}
+	if err = verifyProcessBeforeMutation(r, stopping, session, current); err != nil {
+		return err
+	}
+	state, err := t.State()
+	if err != nil {
+		return err
+	}
+	if (stopping && state != taskStateRunning) || (!stopping && state != taskStateReady) {
+		return fmt.Errorf("scheduled task state changed before mutation (state %d)", state)
+	}
+	if r.RequireInteractiveSession {
+		t.session = session
+	}
+	return ctx.Err()
+}
+
+// Task Scheduler may report READY before the original process actually
+// exits. Wait for that exact handle, then recheck path, owner and absence.
+func waitPreviousProcess(ctx context.Context, handle windows.Handle) error {
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		result, err := windows.WaitForSingleObject(handle, 100)
+		if err != nil {
+			return fmt.Errorf("wait for original process: %w", err)
+		}
+		if result == windows.WAIT_OBJECT_0 {
+			return nil
+		}
+		if result != uint32(windows.WAIT_TIMEOUT) || time.Now().After(deadline) {
+			return fmt.Errorf("original process did not exit after scheduled task stop (wait %d)", result)
+		}
+	}
 }
 
 func (t *comScheduledTask) State() (uint32, error) {
@@ -106,6 +211,10 @@ func (t *comScheduledTask) Stop() error {
 }
 
 func (t *comScheduledTask) Run() error {
+	if t.session != 0 {
+		const taskRunUseSessionID int32 = 4
+		return callTaskSchedulerMethod(t.dispatch, "RunEx", nil, taskRunUseSessionID, int32(t.session), "")
+	}
 	return callTaskSchedulerMethod(t.dispatch, "Run", nil)
 }
 

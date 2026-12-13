@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"unsafe"
@@ -14,6 +15,12 @@ import (
 )
 
 type WindowsProcessInspector struct{}
+
+func (WindowsProcessInspector) SessionID() (uint32, error) {
+	var session uint32
+	err := windows.ProcessIdToSessionId(uint32(os.Getpid()), &session)
+	return session, err
+}
 
 func (WindowsProcessInspector) newProcessCycle() ProcessInspector {
 	return &windowsProcessCycle{snapshot: processCandidates}
@@ -29,6 +36,7 @@ type processIndex map[string][]uint32
 // every candidate at probe time for the full path and session. A negative or
 // ambiguous result from a reused index needs a fresh snapshot before recovery.
 type windowsProcessCycle struct {
+	WindowsProcessInspector
 	snapshot func(context.Context) (processIndex, error)
 	index    processIndex
 }
@@ -84,35 +92,54 @@ func (index processIndex) resolve(ctx context.Context, expectedPath string) ([]P
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		path, err := processImagePath(pid)
+		process, matched, err := inspectProcess(pid, wanted)
 		if err != nil {
-			return nil, fmt.Errorf("resolve path for candidate process %d: %w", pid, err)
+			return nil, fmt.Errorf("verify candidate process %d: %w", pid, err)
 		}
-		if !strings.EqualFold(filepath.Clean(path), wanted) {
-			continue
+		if matched {
+			matches = append(matches, process)
 		}
-		var sessionID uint32
-		if err := windows.ProcessIdToSessionId(pid, &sessionID); err != nil {
-			return nil, fmt.Errorf("resolve session for process %d: %w", pid, err)
-		}
-		matches = append(matches, ProcessInfo{PID: pid, SessionID: sessionID})
 	}
 	return matches, nil
 }
 
-func processImagePath(processID uint32) (string, error) {
+// Hold the same process handle across the image, owner and session checks.
+func inspectProcess(processID uint32, wanted string) (ProcessInfo, bool, error) {
 	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, processID)
 	if err != nil {
-		return "", err
+		return ProcessInfo{}, false, err
 	}
 	defer windows.CloseHandle(process)
 	buffer := make([]uint16, 32768)
 	size := uint32(len(buffer))
 	if err := windows.QueryFullProcessImageName(process, 0, &buffer[0], &size); err != nil {
-		return "", err
+		return ProcessInfo{}, false, err
 	}
 	if size == 0 || size > uint32(len(buffer)) {
-		return "", errors.New("QueryFullProcessImageNameW returned an invalid path length")
+		return ProcessInfo{}, false, errors.New("QueryFullProcessImageNameW returned an invalid path length")
 	}
-	return windows.UTF16ToString(buffer[:size]), nil
+	if !strings.EqualFold(filepath.Clean(windows.UTF16ToString(buffer[:size])), wanted) {
+		return ProcessInfo{}, false, nil
+	}
+	var token windows.Token
+	if err := windows.OpenProcessToken(process, windows.TOKEN_QUERY, &token); err != nil {
+		return ProcessInfo{}, false, fmt.Errorf("open process owner: %w", err)
+	}
+	defer token.Close()
+	user, err := token.GetTokenUser()
+	if err != nil {
+		return ProcessInfo{}, false, fmt.Errorf("read process owner: %w", err)
+	}
+	current, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return ProcessInfo{}, false, fmt.Errorf("read watchdog owner: %w", err)
+	}
+	if !user.User.Sid.Equals(current.User.Sid) {
+		return ProcessInfo{}, false, errors.New("process belongs to another account")
+	}
+	var sessionID uint32
+	if err := windows.ProcessIdToSessionId(processID, &sessionID); err != nil {
+		return ProcessInfo{}, false, fmt.Errorf("resolve session: %w", err)
+	}
+	return ProcessInfo{PID: processID, SessionID: sessionID}, true, nil
 }

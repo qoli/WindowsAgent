@@ -41,8 +41,8 @@ func TestCancellationAroundStop(t *testing.T) {
 		want []string
 	}{
 		{"before", nil},
-		{"state", []string{"description", "state"}},
-		{"stop", []string{"description", "state", "stop"}},
+		{"state", []string{"state"}},
+		{"stop", []string{"state", "verify", "stop"}},
 	} {
 		t.Run(test.at, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -51,7 +51,7 @@ func TestCancellationAroundStop(t *testing.T) {
 			if test.at == "before" {
 				cancel()
 			}
-			err := restartScheduledTask(ctx, RecoveryConfig{ScheduledTaskName: "fixture", ExpectedTaskDescription: "owned"}, task)
+			err := restartScheduledTask(ctx, testRecoveryRequest(), task)
 			if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(task.calls, test.want) {
 				t.Fatalf("calls=%v err=%v", task.calls, err)
 			}
@@ -69,7 +69,7 @@ type blockedTask struct {
 	checked atomic.Int32
 }
 
-func (b *blockedTask) RestartScheduledTask(_ context.Context, _ RecoveryConfig) error {
+func (b *blockedTask) RestartScheduledTask(_ context.Context, _ RecoveryRequest) error {
 	b.calls.Add(1)
 	<-b.release
 	b.ready.Store(true)

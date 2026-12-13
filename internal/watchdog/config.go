@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -142,6 +143,8 @@ func (c Config) Validate() error {
 		return errors.New("watchdog config targets must not be empty")
 	}
 	seen := make(map[string]struct{}, len(c.Targets))
+	tasks := make(map[string]string, len(c.Targets))
+	executables := make(map[string]string, len(c.Targets))
 	for index, target := range c.Targets {
 		if err := target.validate(); err != nil {
 			return fmt.Errorf("watchdog target %d: %w", index, err)
@@ -150,6 +153,19 @@ func (c Config) Validate() error {
 			return fmt.Errorf("watchdog target %d: duplicate id %q", index, target.ID)
 		}
 		seen[target.ID] = struct{}{}
+		task := strings.ToUpper(target.Recovery.ScheduledTaskName)
+		if owner, exists := tasks[task]; exists {
+			return fmt.Errorf("watchdog targets %q and %q share a scheduled task", owner, target.ID)
+		}
+		tasks[task] = target.ID
+		exe := executableKey(target.Probes[0].ExecutablePath)
+		if path.Base(exe) == "WINDOWS-WATCHDOG.EXE" {
+			return fmt.Errorf("watchdog target %q cannot recover the watchdog", target.ID)
+		}
+		if owner, exists := executables[exe]; exists {
+			return fmt.Errorf("watchdog targets %q and %q share an executable", owner, target.ID)
+		}
+		executables[exe] = target.ID
 	}
 	for index, target := range c.Targets {
 		for _, dependency := range target.StartAfterHealthy {
@@ -187,10 +203,13 @@ func (t Target) validate() error {
 	if t.FailureThreshold == 0 {
 		return errors.New("failureThreshold must be positive")
 	}
-	if len(t.Probes) == 0 {
-		return errors.New("probes must not be empty")
+	if len(t.Probes) == 0 || t.Probes[0].Type != "process" {
+		return errors.New("first probe must establish the process identity")
 	}
 	for index, probe := range t.Probes {
+		if index != 0 && probe.Type == "process" {
+			return errors.New("a target must have exactly one process probe")
+		}
 		if err := probe.validate(); err != nil {
 			return fmt.Errorf("probe %d: %w", index, err)
 		}
@@ -287,6 +306,9 @@ func (r RecoveryConfig) validate() error {
 	if r.ScheduledTaskName == "" || strings.TrimSpace(r.ScheduledTaskName) != r.ScheduledTaskName {
 		return errors.New("scheduledTaskName must be non-empty without surrounding whitespace")
 	}
+	if strings.ContainsAny(r.ScheduledTaskName, "\\/\x00") || r.ScheduledTaskName == "." || r.ScheduledTaskName == ".." {
+		return errors.New("scheduledTaskName must identify one task in the root folder")
+	}
 	if r.ExpectedTaskDescription == "" || strings.TrimSpace(r.ExpectedTaskDescription) != r.ExpectedTaskDescription {
 		return errors.New("expectedTaskDescription must be non-empty without surrounding whitespace")
 	}
@@ -307,4 +329,8 @@ func (r RecoveryConfig) validate() error {
 
 func isWindowsAbsolutePath(value string) bool {
 	return windowsDrivePath.MatchString(value) || windowsNetworkPath.MatchString(value)
+}
+
+func executableKey(value string) string {
+	return strings.ToUpper(path.Clean(strings.ReplaceAll(value, `\`, "/")))
 }

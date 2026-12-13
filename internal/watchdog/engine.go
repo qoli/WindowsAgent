@@ -22,7 +22,7 @@ type Observer interface {
 }
 
 type Recoverer interface {
-	RestartScheduledTask(context.Context, RecoveryConfig) error
+	RestartScheduledTask(context.Context, RecoveryRequest) error
 }
 
 type StatusSink interface {
@@ -61,6 +61,7 @@ type targetRuntime struct {
 	circuitOpenLogged bool
 	pending           *pendingRecovery
 	failures          failureSeries
+	identityRejection string
 }
 
 func NewEngine(config Config, observer Observer, recoverer Recoverer, sink StatusSink, logger *slog.Logger) (*Engine, error) {
@@ -151,7 +152,7 @@ func (e *Engine) cycle(ctx context.Context, once bool) error {
 		if ctx.Err() != nil {
 			return nil
 		}
-		if before.State != rt.status.State || before.Detail != rt.status.Detail ||
+		if before.State != rt.status.State || before.Detail != rt.status.Detail || before.ObservationAlert != rt.status.ObservationAlert ||
 			observedPID(before) != observedPID(rt.status) || e.clock.Now().Sub(e.lastProgress) >= progressInterval {
 			if err := e.progress(); err != nil {
 				return err
@@ -191,12 +192,26 @@ func (e *Engine) observeTarget(ctx context.Context, target Target, once bool) er
 		runtime.status.State = StateObservationFailed
 		runtime.status.Detail = err.Error()
 		runtime.status.Observation = nil
+		runtime.status.ConsecutiveFailures = 0
+		runtime.status.ObservationErrors++
+		runtime.status.ConsecutiveObservationErrors++
 		if runtime.failures.record(e.logger, target.ID, "observation", err.Error(), now) {
 			e.logger.Error("watchdog_observation_failed", "target_id", target.ID, "error", err,
 				"duration_ms", runtime.status.LastObservationDurationMS)
 		}
+		if !runtime.status.ObservationAlert && runtime.status.ConsecutiveObservationErrors >= uint64(target.FailureThreshold) {
+			runtime.status.ObservationAlert = true
+			e.logger.Error("watchdog_observation_alert", "target_id", target.ID, "error", err,
+				"consecutive_errors", runtime.status.ConsecutiveObservationErrors, "threshold", target.FailureThreshold)
+		}
 		return nil
 	}
+	if runtime.status.ObservationAlert {
+		e.logger.Info("watchdog_observation_alert_cleared", "target_id", target.ID,
+			"consecutive_errors", runtime.status.ConsecutiveObservationErrors)
+	}
+	runtime.status.ConsecutiveObservationErrors = 0
+	runtime.status.ObservationAlert = false
 	runtime.status.Observation = observation.Data
 	if observation.RepairRequired {
 		runtime.failures.finish(e.logger, target.ID)
@@ -217,6 +232,7 @@ func (e *Engine) observeTarget(ctx context.Context, target Target, once bool) er
 				"duration_ms", runtime.status.LastObservationDurationMS, "observation", observation.Data)
 		}
 		runtime.status.State = StateHealthy
+		runtime.identityRejection = ""
 		runtime.status.Detail = observation.Detail
 		runtime.status.ConsecutiveFailures = 0
 		if !runtime.bootstrapped {
@@ -231,6 +247,11 @@ func (e *Engine) observeTarget(ctx context.Context, target Target, once bool) er
 		return nil
 	}
 	now = e.clock.Now()
+	if runtime.identityRejection != "" {
+		runtime.status.State = StateRepairRequired
+		runtime.status.Detail = runtime.identityRejection
+		return nil
+	}
 	if now.Before(runtime.startupDeadline) {
 		runtime.status.State = StateGrace
 		runtime.status.Detail = "initializing within configured startup budget: " + observation.Detail
@@ -306,8 +327,10 @@ func (e *Engine) observeTarget(ctx context.Context, target Target, once bool) er
 	p := &pendingRecovery{started: recoveryStarted, done: make(chan recoveryResult, 1)}
 	p.ctx, p.cancel = context.WithTimeout(ctx, time.Duration(target.Recovery.ActionTimeoutMS)*time.Millisecond)
 	runtime.pending = p
+	request := RecoveryRequest{RecoveryConfig: target.Recovery, ExecutablePath: target.Probes[0].ExecutablePath,
+		RequireInteractiveSession: *target.Probes[0].RequireInteractiveSession, ObservedPID: observedPID(runtime.status)}
 	go func() {
-		err := e.recoverer.RestartScheduledTask(p.ctx, target.Recovery)
+		err := e.recoverer.RestartScheduledTask(p.ctx, request)
 		p.done <- recoveryResult{err: err, at: e.clock.Now()}
 	}()
 	if once {

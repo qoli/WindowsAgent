@@ -2,6 +2,7 @@ package watchdog
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -47,6 +48,13 @@ func (e *Engine) finishRecovery(target Target, result recoveryResult) {
 	p.cancel()
 	rt.pending = nil
 	rt.status.LastRecoveryDurationMS = result.at.Sub(p.started).Milliseconds()
+	if errors.Is(result.err, errTaskIdentity) {
+		rt.status.State = StateRepairRequired
+		rt.status.Detail = result.err.Error()
+		rt.identityRejection = rt.status.Detail
+		e.logger.Error("watchdog_recovery_identity_rejected", "target_id", target.ID, "error", result.err)
+		return
+	}
 	if result.err != nil {
 		rt.status.State = StateRecoveryFailed
 		rt.status.Detail = result.err.Error()
