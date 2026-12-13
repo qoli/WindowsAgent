@@ -40,6 +40,8 @@ func run() error {
 	flags.SetOutput(os.Stderr)
 	var capability, installRoot, rulesDir, requestFile, processPath string
 	var invocation scriptlaunch.Invocation
+	var snapshotDir string
+	flags.StringVar(&snapshotDir, "snapshot-rules-dir", "", "host-owned Rule snapshot directory")
 	flags.StringVar(&invocation.PublicRuleID, "public-rule-id", "", "require public observation owned by this Rule")
 	flags.BoolVar(&invocation.Sequence, "sequence", false, "require current sequence eligibility")
 	var processID uint
@@ -75,7 +77,25 @@ func run() error {
 		return fmt.Errorf("initialize rule store: %w", err)
 	}
 	invocation.Capability = capability
-	script, err := invocation.ResolveScript(ruleStore)
+	action, err := invocation.ResolveAction(ruleStore)
+	if err != nil {
+		return fmt.Errorf("resolve live capability %q: %w", capability, err)
+	}
+	if snapshotDir != "" {
+		pinned, err := rules.New(snapshotDir)
+		if err != nil {
+			return fmt.Errorf("initialize Rule snapshot: %w", err)
+		}
+		candidate, err := invocation.ResolveAction(pinned)
+		if err != nil {
+			return fmt.Errorf("resolve pinned capability %q: %w", capability, err)
+		}
+		action, err = rules.CheckBinding(action, candidate)
+		if err != nil {
+			return err
+		}
+	}
+	script, err := action.Observation()
 	if err != nil {
 		return fmt.Errorf("resolve capability %q: %w", capability, err)
 	}

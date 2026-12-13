@@ -33,6 +33,17 @@ func (m *Manager) invoke(ctx context.Context, invocation scriptlaunch.Invocation
 		return Invocation{}, fmt.Errorf("resolve Action %q: %w", invocation.Capability, err)
 	}
 	invocation.PublicRuleID = action.RuleID
+	if invocation.Snapshot == nil {
+		invocation.Snapshot, err = m.rules.Pin(ctx, action.RuleID)
+		if err != nil {
+			return Invocation{}, err
+		}
+		defer m.releaseSnapshot(invocation.Snapshot)
+	}
+	action, err = invocation.ResolveAction(m.rules)
+	if err != nil {
+		return Invocation{}, err
+	}
 	if expected != nil {
 		if action.Execution.Completion != rules.CompletionStream || !strings.EqualFold(action.RuleID, expected.ExecutableName) {
 			return Invocation{}, errors.New("reaction target must be a Streaming Action in the bound Rule")
@@ -67,7 +78,7 @@ func (m *Manager) invoke(ctx context.Context, invocation scriptlaunch.Invocation
 		return Invocation{}, errors.New("foreground process changed before reaction target start")
 	}
 
-	return m.lifecycle.Start(lifecycle.Spec{Action: action, Foreground: observed, Cause: cause},
+	return m.startPinned(invocation.Snapshot, lifecycle.Spec{Action: action, Foreground: observed, Cause: cause},
 		func(ctx context.Context, reporter lifecycle.Reporter) (json.RawMessage, error) {
 			result, err := m.executor.RunStreaming(ctx, invocation, reporter)
 			return result.Output, inputFailure(err)

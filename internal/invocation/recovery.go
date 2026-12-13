@@ -33,15 +33,16 @@ func (m *Manager) recoverInterrupted(ctx context.Context) error {
 			switch event.Type {
 			case "action.started":
 				var payload struct {
-					Lifecycle     string    `json:"lifecycle"`
-					Interruptible bool      `json:"interruptible"`
-					ExpiresAt     time.Time `json:"expiresAt"`
+					RuleVersion   *rules.Version `json:"ruleVersion"`
+					Lifecycle     string         `json:"lifecycle"`
+					Interruptible bool           `json:"interruptible"`
+					ExpiresAt     time.Time      `json:"expiresAt"`
 				}
 				if err := json.Unmarshal(event.Payload, &payload); err != nil {
 					return fmt.Errorf("decode start event %s: %w", event.EventID, err)
 				}
 				action := rules.Action{
-					ID: event.Source.ModuleID, Runtime: event.Source.Runtime,
+					Version: payload.RuleVersion, ID: event.Source.ModuleID, Runtime: event.Source.Runtime,
 					Execution: rules.ActionExecution{Completion: rules.CompletionStream, Lifecycle: payload.Lifecycle, Interruptible: payload.Interruptible},
 				}
 				if !m.hostOwned(event.Source.ModuleID) {

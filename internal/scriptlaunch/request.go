@@ -26,15 +26,20 @@ type Request struct {
 type Invocation struct {
 	// Host-only constraints must survive every live Rule lookup. A same-Rule
 	// implementation child may use internal Actions and has no public binding.
-	PublicRuleID string         `json:"-"`
-	Sequence     bool           `json:"-"`
-	Capability   string         `json:"capability"`
-	Inputs       map[string]any `json:"inputs"`
+	Snapshot     *rules.Snapshot `json:"-"`
+	PublicRuleID string          `json:"-"`
+	Sequence     bool            `json:"-"`
+	Capability   string          `json:"capability"`
+	Inputs       map[string]any  `json:"inputs"`
 }
 
 func (i Invocation) ResolveAction(store *rules.Store) (rules.Action, error) {
 	if i.PublicRuleID == "" && !i.Sequence {
-		return store.ResolveAction(i.Capability)
+		action, err := store.ResolveAction(i.Capability)
+		if err != nil {
+			return rules.Action{}, err
+		}
+		return i.Snapshot.Bind(action)
 	}
 	action, err := store.ResolvePublicAction(i.Capability)
 	if err != nil {
@@ -42,6 +47,10 @@ func (i Invocation) ResolveAction(store *rules.Store) (rules.Action, error) {
 	}
 	if !strings.EqualFold(action.RuleID, i.PublicRuleID) {
 		return rules.Action{}, fmt.Errorf("Action %q no longer belongs to Rule %q", i.Capability, i.PublicRuleID)
+	}
+	action, err = i.Snapshot.Bind(action)
+	if err != nil {
+		return rules.Action{}, err
 	}
 	if i.Sequence && !action.SequenceEligible {
 		return rules.Action{}, fmt.Errorf("Action %q is not allowed in an ephemeral Action Sequence", i.Capability)

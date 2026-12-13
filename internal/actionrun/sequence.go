@@ -26,7 +26,7 @@ func (m *Manager) SequenceToolSchema(ruleID string) (actionsequence.ToolSchema, 
 		if !action.SequenceEligible {
 			continue
 		}
-		contract, err := m.executor.Contract(action.ID)
+		contract, err := m.executor.ContractFor(scriptlaunch.Invocation{Capability: action.ID})
 		if err != nil {
 			return actionsequence.ToolSchema{}, err
 		}
@@ -62,9 +62,15 @@ func (m *Manager) InvokeSequence(ctx context.Context, request actionsequence.Req
 	if resolution.ID != cloned.RuleID {
 		return Invocation{}, fmt.Errorf("Action Sequence ruleId must use canonical Rule ID %q", resolution.ID)
 	}
+	snap, err := m.rules.Pin(ctx, cloned.RuleID)
+	if err != nil {
+		return Invocation{}, err
+	}
+	defer m.releaseSnapshot(snap)
 	for index := range cloned.Steps {
 		step := &cloned.Steps[index]
-		contract, err := m.executor.Contract(step.Action)
+		inv := scriptlaunch.Invocation{Capability: step.Action, Snapshot: snap, PublicRuleID: cloned.RuleID, Sequence: true}
+		contract, err := m.executor.ContractFor(inv)
 		if err != nil {
 			return Invocation{}, fmt.Errorf("preflight Action Sequence step %d contract: %w", index+1, err)
 		}
@@ -73,7 +79,8 @@ func (m *Manager) InvokeSequence(ctx context.Context, request actionsequence.Req
 			return Invocation{}, fmt.Errorf("preflight Action Sequence step %d inputs: %w", index+1, err)
 		}
 		step.Inputs = canonicalInputs
-		action, err := m.executor.ValidateAction(scriptlaunch.Invocation{Capability: step.Action, Inputs: step.Inputs})
+		inv.Inputs = step.Inputs
+		action, err := m.executor.ValidateAction(inv)
 		if err != nil {
 			return Invocation{}, fmt.Errorf("preflight Action Sequence step %d: %w", index+1, err)
 		}
@@ -89,7 +96,7 @@ func (m *Manager) InvokeSequence(ctx context.Context, request actionsequence.Req
 		}
 	}
 
-	return m.startSequence(cloned)
+	return m.startSequence(cloned, snap)
 }
 
 func cloneSequenceRequest(request actionsequence.Request) (actionsequence.Request, error) {
@@ -104,7 +111,7 @@ func cloneSequenceRequest(request actionsequence.Request) (actionsequence.Reques
 	return cloned, nil
 }
 
-func (m *Manager) startSequence(request actionsequence.Request) (Invocation, error) {
+func (m *Manager) startSequence(request actionsequence.Request, snap *rules.Snapshot) (Invocation, error) {
 	observed, err := m.foreground()
 	if err != nil {
 		return Invocation{}, fmt.Errorf("resolve foreground before Action Sequence: %w", err)
@@ -113,12 +120,12 @@ func (m *Manager) startSequence(request actionsequence.Request) (Invocation, err
 		return Invocation{}, fmt.Errorf("foreground executable is %q, expected Action Sequence Rule %q", observed.ExecutableName, request.RuleID)
 	}
 	action := rules.Action{
-		ID: actionsequence.ActionID, RuleID: request.RuleID, Runtime: actionsequence.RuntimeID,
+		ID: actionsequence.ActionID, RuleID: request.RuleID, Runtime: actionsequence.RuntimeID, Version: snap.Version(),
 		Execution: rules.ActionExecution{Completion: rules.CompletionStream, Lifecycle: rules.LifecycleLinear, Interruptible: true},
 	}
 
-	return m.lifecycle.Start(lifecycle.Spec{Action: action, Foreground: observed, Exclusive: true}, func(ctx context.Context, reporter lifecycle.Reporter) (json.RawMessage, error) {
-		seq := sequenceRun{manager: m, ctx: ctx, Reporter: reporter, sequence: &request}
+	return m.startPinned(snap, lifecycle.Spec{Action: action, Foreground: observed, Exclusive: true}, func(ctx context.Context, reporter lifecycle.Reporter) (json.RawMessage, error) {
+		seq := sequenceRun{manager: m, ctx: ctx, Reporter: reporter, sequence: &request, snapshot: snap}
 		result, err := seq.executeSequence()
 		err = inputFailure(err)
 		if err != nil && !errors.Is(err, context.Canceled) {
@@ -138,6 +145,7 @@ type sequenceRun struct {
 	ctx     context.Context
 	lifecycle.Reporter
 	sequence *actionsequence.Request
+	snapshot *rules.Snapshot
 }
 
 func (r *sequenceRun) executeSequence() (actionlaunch.Result, error) {
@@ -168,7 +176,7 @@ func (r *sequenceRun) executeSequence() (actionlaunch.Result, error) {
 }
 
 func (r *sequenceRun) executeSequenceStep(index int, step actionsequence.Step) error {
-	invocation := scriptlaunch.Invocation{Capability: step.Action, Inputs: step.Inputs, PublicRuleID: r.sequence.RuleID, Sequence: true}
+	invocation := scriptlaunch.Invocation{Capability: step.Action, Inputs: step.Inputs, PublicRuleID: r.sequence.RuleID, Sequence: true, Snapshot: r.snapshot}
 	action, err := invocation.ResolveAction(r.manager.rules)
 	if err != nil {
 		return fmt.Errorf("resolve preflighted Action Sequence step %d Action %q: %w", index+1, step.Action, err)
@@ -179,7 +187,7 @@ func (r *sequenceRun) executeSequenceStep(index int, step actionsequence.Step) e
 	}
 	if err := r.emitSequenceEvent(r.ctx, actionsequence.EventStepStarted, actionsequence.StepStartedEvent{
 		Step: index + 1, TotalSteps: len(r.sequence.Steps), ActionID: action.ID,
-		ChildExecutionID: childExecutionID, Completion: action.Execution.Completion,
+		ChildExecutionID: childExecutionID, Completion: action.Execution.Completion, RuleVersion: action.Version, Runtime: action.Runtime,
 	}); err != nil {
 		return err
 	}

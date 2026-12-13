@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/qoli/WindowsAgent/internal/rules"
 )
 
 const (
@@ -25,11 +27,13 @@ type StartedEvent struct {
 }
 
 type StepStartedEvent struct {
-	Step             int    `json:"step"`
-	TotalSteps       int    `json:"totalSteps"`
-	ActionID         string `json:"actionId"`
-	ChildExecutionID string `json:"childExecutionId"`
-	Completion       string `json:"completion"`
+	RuleVersion      *rules.Version `json:"ruleVersion,omitempty"`
+	Runtime          string         `json:"runtime,omitempty"`
+	Step             int            `json:"step"`
+	TotalSteps       int            `json:"totalSteps"`
+	ActionID         string         `json:"actionId"`
+	ChildExecutionID string         `json:"childExecutionId"`
+	Completion       string         `json:"completion"`
 }
 
 type ChildEvent struct {

@@ -13,6 +13,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/ocrworker"
 	"github.com/qoli/WindowsAgent/internal/puredecision"
 	"github.com/qoli/WindowsAgent/internal/rules"
+	"github.com/qoli/WindowsAgent/internal/scriptlaunch"
 	"github.com/qoli/WindowsAgent/internal/scriptpackage"
 )
 
@@ -23,7 +24,7 @@ type ocrCropChoice struct {
 }
 
 func (e *Executor) runOCRDecision(ctx context.Context, parent rules.Action, id string, inputs map[string]any) (json.RawMessage, error) {
-	action, err := e.rules.ResolveAction(id)
+	action, err := (scriptlaunch.Invocation{Capability: id, Snapshot: e.snapshot}).ResolveAction(e.rules)
 	if err != nil {
 		return nil, fmt.Errorf("resolve OCR decision Action %q: %w", id, err)
 	}
@@ -118,7 +119,7 @@ func (e *Executor) refineOCRLine(
 		evidence["filteredPixelCount"] = filtered
 	}
 	result, err := e.ocr.Recognize(ctx, action.RuleID, refinement.RuntimeProfile, ocrworker.Request{
-		RequestID: "ocr-line-refinement-" + identity, ArtifactID: "screen-region-" + identity,
+		Snapshot: e.snapshot, RequestID: "ocr-line-refinement-" + identity, ArtifactID: "screen-region-" + identity,
 		CapturedAt: capturedAt, Width: line.Width, Height: line.Height, RGB: line.RGB,
 		CharacterConstraint: ocrworker.CharacterConstraintNone,
 	})

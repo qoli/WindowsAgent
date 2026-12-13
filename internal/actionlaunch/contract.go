@@ -43,10 +43,15 @@ func (c Contract) ValidateInput(inputs map[string]any) error {
 }
 
 func (e *Executor) Contract(actionID string) (Contract, error) {
+	return e.ContractFor(scriptlaunch.Invocation{Capability: actionID})
+}
+
+func (e *Executor) ContractFor(inv scriptlaunch.Invocation) (Contract, error) {
+	actionID := inv.Capability
 	if e == nil {
 		return Contract{}, errors.New("Action executor is required")
 	}
-	action, err := e.rules.ResolveAction(actionID)
+	action, err := inv.ResolveAction(e.rules)
 	if err != nil {
 		return Contract{}, fmt.Errorf("resolve Action %q: %w", actionID, err)
 	}
@@ -111,7 +116,7 @@ func (e *Executor) Contract(actionID string) (Contract, error) {
 
 // ValidateAction resolves and validates one invocation without executing it.
 func (e *Executor) ValidateAction(invocation scriptlaunch.Invocation) (rules.Action, error) {
-	contract, err := e.Contract(invocation.Capability)
+	contract, err := e.ContractFor(invocation)
 	if err != nil {
 		return rules.Action{}, err
 	}

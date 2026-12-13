@@ -30,6 +30,8 @@ import (
 )
 
 type Executor struct {
+	snapshot    *rules.Snapshot
+	bindings    []scriptlaunch.Invocation
 	rules       *rules.Store
 	observation scriptlaunch.Executor
 	capturer    capture.RegionCapturer
@@ -94,7 +96,15 @@ func (e *Executor) RunPublicScript(ctx context.Context, script rules.Script, inp
 	if e == nil || script.RuleID == "" || script.Runtime != rules.ObservationRuntimeV1 {
 		return nil, errors.New("public observation and owning Rule required")
 	}
-	invocation := scriptlaunch.Invocation{Capability: script.ID, Inputs: inputs, PublicRuleID: script.RuleID}
+	snap, err := e.rules.Pin(ctx, script.RuleID)
+	if err != nil {
+		return nil, err
+	}
+	defer snap.Close()
+	invocation := scriptlaunch.Invocation{Snapshot: snap, Capability: script.ID, Inputs: inputs, PublicRuleID: script.RuleID}
+	if _, err = invocation.ResolveScript(e.rules); err != nil {
+		return nil, err
+	}
 	output, err := e.observe(ctx, invocation)
 	if err != nil {
 		return nil, err
@@ -123,13 +133,56 @@ func (e *Executor) Run(ctx context.Context, invocation scriptlaunch.Invocation) 
 }
 
 func (e *Executor) RunAction(ctx context.Context, invocation scriptlaunch.Invocation) (Result, error) {
-	if e == nil {
-		return Result{}, errors.New("Action executor is required")
+	return e.dispatch(ctx, invocation, nil)
+}
+
+func (e *Executor) RunStreaming(ctx context.Context, invocation scriptlaunch.Invocation, reporter streamaction.Reporter) (Result, error) {
+	if reporter == nil {
+		return Result{}, errors.New("streaming reporter is required")
 	}
-	action, err := invocation.ResolveAction(e.rules)
+	return e.dispatch(ctx, invocation, reporter)
+}
+
+// Bind a private executor view to each call. Nested Actions share the same
+// publication without modifying the executor used by concurrent requests.
+func (e *Executor) dispatch(ctx context.Context, inv scriptlaunch.Invocation, reporter streamaction.Reporter) (result Result, err error) {
+	if e == nil || ctx == nil {
+		return Result{}, errors.New("Action executor and context are required")
+	}
+	if inv.Snapshot == nil {
+		live, err := inv.ResolveAction(e.rules)
+		if err != nil {
+			return Result{}, fmt.Errorf("resolve Action %q: %w", inv.Capability, err)
+		}
+		inv.Snapshot, err = e.rules.Pin(ctx, live.RuleID)
+		if err != nil {
+			return Result{}, err
+		}
+		defer func() {
+			if cleanup := inv.Snapshot.Close(); cleanup != nil {
+				err = errors.Join(err, cleanup)
+			}
+		}()
+	}
+	action, err := inv.ResolveAction(e.rules)
 	if err != nil {
-		return Result{}, fmt.Errorf("resolve Action %q: %w", invocation.Capability, err)
+		return Result{}, fmt.Errorf("resolve Action %q: %w", inv.Capability, err)
 	}
+	bound := *e
+	bound.snapshot = inv.Snapshot
+	if reporter != nil || action.Runtime == rules.CompositeActionRuntimeV1 {
+		binding := inv
+		binding.Inputs = nil
+		bound.bindings = append(e.bindings[:len(e.bindings):len(e.bindings)], binding)
+	}
+	if reporter != nil {
+		return bound.runStreaming(ctx, action, inv, reporter)
+	}
+	return bound.runFinite(ctx, action, inv)
+}
+
+func (e *Executor) runFinite(ctx context.Context, action rules.Action, invocation scriptlaunch.Invocation) (Result, error) {
+	var err error
 	if action.Execution.Completion != rules.CompletionReturn {
 		return Result{}, fmt.Errorf("Action %q does not declare return completion", action.ID)
 	}
@@ -201,14 +254,7 @@ func (e *Executor) RunAction(ctx context.Context, invocation scriptlaunch.Invoca
 	return Result{ActionID: action.ID, RuleID: action.RuleID, Runtime: action.Runtime, Output: output}, nil
 }
 
-func (e *Executor) RunStreaming(ctx context.Context, invocation scriptlaunch.Invocation, reporter streamaction.Reporter) (Result, error) {
-	if e == nil || ctx == nil || reporter == nil {
-		return Result{}, errors.New("Action executor, context, and streaming reporter are required")
-	}
-	action, err := invocation.ResolveAction(e.rules)
-	if err != nil {
-		return Result{}, fmt.Errorf("resolve Action %q: %w", invocation.Capability, err)
-	}
+func (e *Executor) runStreaming(ctx context.Context, action rules.Action, invocation scriptlaunch.Invocation, reporter streamaction.Reporter) (Result, error) {
 	if action.Execution.Completion != rules.CompletionStream {
 		return Result{}, fmt.Errorf("Action %q does not declare stream completion", action.ID)
 	}
@@ -236,7 +282,15 @@ func (c childCaller) Call(ctx context.Context, actionID string, inputs map[strin
 	if actionID == c.parent.ID {
 		return nil, fmt.Errorf("child Action %q cannot call itself", actionID)
 	}
-	child, err := c.executor.rules.ResolveAction(actionID)
+	// A revoked parent cannot continue dispatching children, even when the
+	// child is still eligible in the current publication.
+	for _, binding := range c.executor.bindings {
+		if _, err := binding.ResolveAction(c.executor.rules); err != nil {
+			return nil, fmt.Errorf("revalidate parent Action %q: %w", binding.Capability, err)
+		}
+	}
+	inv := scriptlaunch.Invocation{Capability: actionID, Inputs: inputs, Snapshot: c.executor.snapshot}
+	child, err := inv.ResolveAction(c.executor.rules)
 	if err != nil {
 		return nil, fmt.Errorf("resolve child Action %q: %w", actionID, err)
 	}
@@ -255,10 +309,10 @@ func (c childCaller) Call(ctx context.Context, actionID string, inputs map[strin
 			return nil, fmt.Errorf("create streaming child execution ID: %w", err)
 		}
 		reporter := nestedChildReporter{parent: c.reporter, actionID: child.ID, childExecutionID: childExecutionID}
-		if err := reporter.emit(ctx, "action.child.started", nil); err != nil {
+		if err := reporter.emit(ctx, "action.child.started", map[string]any{"ruleVersion": child.Version, "runtime": child.Runtime}); err != nil {
 			return nil, err
 		}
-		result, err := c.executor.RunStreaming(ctx, scriptlaunch.Invocation{Capability: actionID, Inputs: inputs}, reporter)
+		result, err := c.executor.RunStreaming(ctx, inv, reporter)
 		if err != nil {
 			if emitErr := reporter.emit(context.WithoutCancel(ctx), "action.child.failed", map[string]any{"error": err.Error()}); emitErr != nil {
 				return nil, errors.Join(err, emitErr)
@@ -273,7 +327,7 @@ func (c childCaller) Call(ctx context.Context, actionID string, inputs map[strin
 	if child.Execution.Completion != rules.CompletionReturn {
 		return nil, fmt.Errorf("child Action %q declares unsupported completion %q", child.ID, child.Execution.Completion)
 	}
-	result, err := c.executor.RunAction(ctx, scriptlaunch.Invocation{Capability: actionID, Inputs: inputs})
+	result, err := c.executor.RunAction(ctx, inv)
 	if err != nil {
 		return nil, err
 	}
@@ -423,7 +477,7 @@ func (e *Executor) runOCR(ctx context.Context, action rules.Action, inputs map[s
 	capturedAt := region.Foreground.ObservedAt.UTC()
 	identity := capturedAt.Format("20060102T150405.000000000Z")
 	result, err := e.ocr.Recognize(ctx, action.RuleID, action.RuntimeProfile, ocrworker.Request{
-		RequestID:  "ocr-action-" + identity,
+		Snapshot: e.snapshot, RequestID: "ocr-action-" + identity,
 		ArtifactID: "screen-region-" + identity,
 		CapturedAt: capturedAt,
 		Width:      image.Width, Height: image.Height, RGB: rgb,
@@ -515,7 +569,7 @@ func (e *Executor) runOCRCascade(
 			return cascadeAttempt{}, fmt.Errorf("prepare OCR cascade route %s: %w", route.ID, cropErr)
 		}
 		result, recognizeErr := e.ocr.Recognize(ctx, action.RuleID, action.RuntimeProfile, ocrworker.Request{
-			RequestID:  "ocr-action-" + identity + "-" + strings.ToLower(route.ID),
+			Snapshot: e.snapshot, RequestID: "ocr-action-" + identity + "-" + strings.ToLower(route.ID),
 			ArtifactID: "screen-region-" + identity + "-" + strings.ToLower(route.ID),
 			CapturedAt: capturedAt, Width: image.Width, Height: image.Height, RGB: image.RGB,
 			CharacterConstraint: ocrworker.CharacterConstraint(config.CharacterConstraint),
@@ -720,7 +774,7 @@ func (e *Executor) runOCRTextRegions(ctx context.Context, action rules.Action, i
 		return nil, err
 	}
 	if config.LineRefinement != nil {
-		if _, err := e.ValidateAction(scriptlaunch.Invocation{Capability: action.ID, Inputs: inputs}); err != nil {
+		if _, err := e.ValidateAction(scriptlaunch.Invocation{Snapshot: e.snapshot, Capability: action.ID, Inputs: inputs}); err != nil {
 			return nil, err
 		}
 	} else if len(inputs) != 0 {
@@ -754,7 +808,7 @@ func (e *Executor) runOCRTextRegions(ctx context.Context, action rules.Action, i
 	capturedAt := region.Foreground.ObservedAt.UTC()
 	identity := capturedAt.Format("20060102T150405.000000000Z")
 	result, err := e.ocr.DetectTextRegions(ctx, action.RuleID, action.RuntimeProfile, ocrworker.Request{
-		RequestID: "ocr-regions-action-" + identity, ArtifactID: "screen-region-" + identity,
+		Snapshot: e.snapshot, RequestID: "ocr-regions-action-" + identity, ArtifactID: "screen-region-" + identity,
 		CapturedAt: capturedAt, Width: image.Width, Height: image.Height, RGB: image.RGB,
 	})
 	if err != nil {

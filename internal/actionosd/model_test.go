@@ -33,11 +33,15 @@ func TestModelShowsCurrentActionAndLatestThreeDistinctActivities(t *testing.T) {
 	}
 }
 
-func TestModelAcceptsDeclaredEphemeralStartProvenance(t *testing.T) {
+func TestModelAcceptsDeclaredStartProvenance(t *testing.T) {
 	tests := []struct {
 		actionID string
 		payload  string
 	}{
+		{
+			actionID: "game/leave",
+			payload:  `{"state":"RUNNING","actionId":"game/leave","lifecycle":"linear","interruptible":true,"ruleVersion":{"generation":"a","packageSha256":"b","profileSha256":"c"}}`,
+		},
 		{
 			actionID: actionrun.EphemeralStarlarkActionID,
 			payload:  `{"state":"RUNNING","actionId":"windows/ephemeral-starlark","lifecycle":"linear","interruptible":true,"packageDigest":"abc123","packageVersion":1}`,

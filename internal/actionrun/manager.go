@@ -52,7 +52,7 @@ type Executor interface {
 	RunAction(context.Context, scriptlaunch.Invocation) (actionlaunch.Result, error)
 	RunStreaming(context.Context, scriptlaunch.Invocation, streamaction.Reporter) (actionlaunch.Result, error)
 	ValidateAction(scriptlaunch.Invocation) (rules.Action, error)
-	Contract(string) (actionlaunch.Contract, error)
+	ContractFor(scriptlaunch.Invocation) (actionlaunch.Contract, error)
 	RunDirectKey(context.Context, inputaction.DirectPressRequest) (inputaction.DirectPressResult, error)
 	RunDirectPointer(context.Context, pointeraction.DirectClickRequest) (pointeraction.DirectClickResult, error)
 }
@@ -70,8 +70,7 @@ type Manager struct {
 	reactions  reactionaction.Source
 	foreground func() (foreground.Info, error)
 	now        func() time.Time
-
-	logger *slog.Logger
+	logger     *slog.Logger
 }
 
 func NewManager(ruleStore *rules.Store, executor Executor, automation AutomationExecutor, execution windowsexec.Executor, journal Journal, foregroundSnapshot func() (foreground.Info, error), logger *slog.Logger) (*Manager, error) {
@@ -105,4 +104,26 @@ func (m *Manager) Stop(id string) (Invocation, error) { return m.lifecycle.Stop(
 func (m *Manager) Get(id string) (Invocation, error)  { return m.lifecycle.Get(id) }
 func (m *Manager) Stream(ctx context.Context, id string, after uint64, visit func(eventstream.Event) error) error {
 	return m.lifecycle.Stream(ctx, id, after, visit)
+}
+
+// The caller owns its preflight reference. A successful start transfers a
+// separate reference to the operation, including reaction target handoffs.
+func (m *Manager) startPinned(snap *rules.Snapshot, spec lifecycle.Spec, op lifecycle.Operation) (Invocation, error) {
+	if err := snap.Retain(); err != nil {
+		return Invocation{}, err
+	}
+	v, err := m.lifecycle.Start(spec, func(ctx context.Context, r lifecycle.Reporter) (out json.RawMessage, err error) {
+		defer func() { err = errors.Join(err, snap.Close()) }()
+		return op(ctx, r)
+	})
+	if err != nil {
+		return Invocation{}, errors.Join(err, snap.Close())
+	}
+	return v, nil
+}
+
+func (m *Manager) releaseSnapshot(snap *rules.Snapshot) {
+	if err := snap.Close(); err != nil {
+		m.logger.Error("rule_snapshot_cleanup_failed", "error", err)
+	}
 }

@@ -18,6 +18,7 @@ import (
 )
 
 type reactionRun struct {
+	snapshot   *rules.Snapshot
 	manager    *Manager
 	action     rules.Action
 	foreground foreground.Info
@@ -46,8 +47,13 @@ func (m *Manager) RegisterReaction(ctx context.Context, request reactionaction.R
 		return Invocation{}, err
 	}
 	request.OnMatch.Inputs = targetInputs
-	detector := scriptlaunch.Invocation{Capability: request.Detector, Inputs: request.Region.Inputs()}
-	target := scriptlaunch.Invocation{Capability: request.OnMatch.ActionID, Inputs: request.OnMatch.Inputs}
+	snap, err := m.rules.Pin(ctx, observed.ExecutableName)
+	if err != nil {
+		return Invocation{}, err
+	}
+	defer m.releaseSnapshot(snap)
+	detector := scriptlaunch.Invocation{Snapshot: snap, PublicRuleID: observed.ExecutableName, Capability: request.Detector, Inputs: request.Region.Inputs()}
+	target := scriptlaunch.Invocation{Snapshot: snap, PublicRuleID: observed.ExecutableName, Capability: request.OnMatch.ActionID, Inputs: request.OnMatch.Inputs}
 	if err := m.validateReactionAction(detector, observed.ExecutableName, rules.CompletionReturn); err != nil {
 		return Invocation{}, fmt.Errorf("preflight reaction detector: %w", err)
 	}
@@ -79,11 +85,11 @@ func (m *Manager) RegisterReaction(ctx context.Context, request reactionaction.R
 	acceptedAt := m.now()
 	expiresAt := acceptedAt.Add(time.Duration(request.DurationSeconds) * time.Second)
 	action := rules.Action{
-		ID: reactionaction.ActionID, RuleID: observed.ExecutableName, Runtime: reactionaction.RuntimeID,
+		Version: snap.Version(), ID: reactionaction.ActionID, RuleID: observed.ExecutableName, Runtime: reactionaction.RuntimeID,
 		Execution: rules.ActionExecution{Completion: rules.CompletionStream, Lifecycle: rules.LifecycleLinear, Interruptible: true},
 	}
-	watch := &reactionRun{manager: m, action: action, foreground: observed, request: request, source: session, acceptedAt: acceptedAt, expiresAt: expiresAt}
-	response, err := m.lifecycle.Start(lifecycle.Spec{Action: action, Foreground: observed, ExpiresAt: expiresAt,
+	watch := &reactionRun{snapshot: snap, manager: m, action: action, foreground: observed, request: request, source: session, acceptedAt: acceptedAt, expiresAt: expiresAt}
+	response, err := m.startPinned(snap, lifecycle.Spec{Action: action, Foreground: observed, ExpiresAt: expiresAt,
 		Metadata: map[string]any{"region": request.Region, "detector": request.Detector, "targetActionId": request.OnMatch.ActionID, "source": session.Identity()}},
 		func(ctx context.Context, reporter lifecycle.Reporter) (json.RawMessage, error) {
 			result, err := watch.executeReaction(ctx, reporter)
@@ -98,7 +104,7 @@ func (m *Manager) RegisterReaction(ctx context.Context, request reactionaction.R
 }
 
 func (m *Manager) validateReactionAction(invocation scriptlaunch.Invocation, ruleID, completion string) error {
-	action, err := m.rules.ResolvePublicAction(invocation.Capability)
+	action, err := invocation.ResolveAction(m.rules)
 	if err != nil {
 		return err
 	}
@@ -109,7 +115,7 @@ func (m *Manager) validateReactionAction(invocation scriptlaunch.Invocation, rul
 	if err != nil || completion != rules.CompletionReturn {
 		return err
 	}
-	contract, err := m.executor.Contract(action.ID)
+	contract, err := m.executor.ContractFor(invocation)
 	if err != nil {
 		return err
 	}
@@ -132,7 +138,7 @@ func (r *reactionRun) executeReaction(parent context.Context, reporter lifecycle
 	ctx, cancel := context.WithDeadline(parent, r.expiresAt)
 	defer cancel()
 	request := r.request
-	detector := scriptlaunch.Invocation{Capability: request.Detector, Inputs: request.Region.Inputs()}
+	detector := scriptlaunch.Invocation{Snapshot: r.snapshot, Capability: request.Detector, Inputs: request.Region.Inputs()}
 	expected := foreground.IdentityOf(r.foreground)
 	after := r.acceptedAt
 	for {
@@ -193,7 +199,7 @@ func (r *reactionRun) executeReaction(parent context.Context, reporter lifecycle
 			return r.reactionFailure(ctx, "REACTION_DISPATCH_FAILED", "claiming-handoff", err)
 		}
 		targetInvocation, err := r.manager.invoke(parent, scriptlaunch.Invocation{
-			Capability: request.OnMatch.ActionID, Inputs: request.OnMatch.Inputs,
+			Snapshot: r.snapshot, Capability: request.OnMatch.ActionID, Inputs: request.OnMatch.Inputs,
 		}, &expected, match.EventID)
 		if err != nil {
 			return actionlaunch.Result{}, &reactionaction.Error{Code: "REACTION_DISPATCH_FAILED", Stage: "starting-target", Cause: err}

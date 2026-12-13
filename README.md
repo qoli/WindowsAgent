@@ -125,6 +125,17 @@ WindowsAgent separates capability ownership into six layers:
    Visual Log, SFTP, and Watchdog retain their own process and
    lifecycle boundaries.
 
+A Rule invocation pins one content-addressed generation across preflight,
+nested calls, sequence steps, Reaction handoff and Observation Jobs. The host
+checks the Rule tree twice at admission (up to 16,384 entries and 256 MiB,
+without symlinks), then stages only selected packages in private temporary
+storage until the last caller releases them. A changed tree during admission
+fails the request. Live ownership, exposure, execution contract and sequence
+eligibility are checked again at dispatch. Revocation stops subsequent calls.
+The optional `ruleVersion` in invocation responses and start events identifies
+the generation and, when applicable, the package and runtime profile digests.
+Update the Agent, Observation Job and OSD together.
+
 The Capture Agent may manage a resident inference worker while its owning Rule
 is active, but worker residency is lifecycle configuration rather than an
 Action, Monitor, or registration. The Watchdog is an external one-way lifecycle

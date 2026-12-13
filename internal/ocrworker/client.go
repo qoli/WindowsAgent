@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
@@ -31,6 +32,8 @@ const legacyRecognitionArtifactID = "ppocrv6-small-rec-onnx-official-w480"
 var recognitionArtifactIDPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 type Request struct {
+	// Used only for host-side worker selection. Never sent over the worker protocol.
+	Snapshot            *rules.Snapshot `json:"-"`
 	RequestID           string
 	ArtifactID          string
 	CapturedAt          time.Time

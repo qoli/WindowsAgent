@@ -187,7 +187,8 @@ func (f *fakeExecutor) ValidateAction(invocation scriptlaunch.Invocation) (rules
 	}
 }
 
-func (f *fakeExecutor) Contract(actionID string) (actionlaunch.Contract, error) {
+func (f *fakeExecutor) ContractFor(inv scriptlaunch.Invocation) (actionlaunch.Contract, error) {
+	actionID := inv.Capability
 	action, err := f.ValidateAction(scriptlaunch.Invocation{Capability: actionID, Inputs: map[string]any{}})
 	if err != nil {
 		return actionlaunch.Contract{}, err
@@ -1038,5 +1039,85 @@ func TestSequenceStopsBeforeRevokedStep(t *testing.T) {
 	status, err := manager.Get(inv.InvocationID)
 	if err != nil || status.State != StateFailed || !strings.Contains(status.Error, "not allowed") || events[len(events)-1].Type != "action.failed" {
 		t.Fatalf("status=%+v err=%v", status, err)
+	}
+}
+
+type packageReader struct {
+	*fakeExecutor
+	store *rules.Store
+}
+
+func (p packageReader) RunAction(_ context.Context, inv scriptlaunch.Invocation) (actionlaunch.Result, error) {
+	a, err := inv.ResolveAction(p.store)
+	if err != nil {
+		return actionlaunch.Result{}, err
+	}
+	data, err := os.ReadFile(filepath.Join(a.Root, "content.json"))
+	return actionlaunch.Result{ActionID: a.ID, RuleID: a.RuleID, Runtime: a.Runtime, Output: data}, err
+}
+
+func TestSequencePinsPackageAndRecordsGenerationAcrossReplacement(t *testing.T) {
+	exec := &fakeExecutor{started: make(chan struct{}), release: make(chan struct{}), output: json.RawMessage(`{}`)}
+	m, _ := newTestManager(t, exec)
+	m.executor = packageReader{exec, m.rules}
+	file := filepath.Join(m.rules.Root(), "Game.exe", "Actions", "finite", "content.json")
+	write := func(v string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(v), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"value":1}`)
+	inv, err := m.InvokeSequence(context.Background(), actionsequence.Request{RuleID: "Game.exe", Steps: []actionsequence.Step{
+		{Action: "game/linear", Inputs: map[string]any{}},
+		{Action: "game/finite", Inputs: map[string]any{}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-exec.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("first step did not start")
+	}
+	write(`{"value":2}`)
+	close(exec.release)
+	events := collectUntilTerminal(t, m, inv.InvocationID, inv.Watch.AfterCursor)
+	status, err := m.Get(inv.InvocationID)
+	if err != nil || status.State != StateCompleted || inv.RuleVersion == nil || status.RuleVersion == nil || *status.RuleVersion != *inv.RuleVersion {
+		t.Fatalf("status %+v, err %v", status, err)
+	}
+	var childDigest string
+	var got string
+	for _, event := range events {
+		switch event.Type {
+		case "action.started", actionsequence.EventStepStarted:
+			var start struct {
+				RuleVersion *rules.Version `json:"ruleVersion"`
+				Step        int            `json:"step"`
+				Runtime     string         `json:"runtime"`
+			}
+			if err := json.Unmarshal(event.Payload, &start); err != nil || start.RuleVersion == nil || start.RuleVersion.Generation != inv.RuleVersion.Generation {
+				t.Fatalf("missing start version: %s (%v)", event.Payload, err)
+			}
+			if start.Step == 2 && start.Runtime == rules.WindowsKeyActionRuntimeV1 {
+				childDigest = start.RuleVersion.PackageSHA256
+			}
+		case actionsequence.EventChildOutput:
+			var child actionsequence.ChildOutputEvent
+			if err := json.Unmarshal(event.Payload, &child); err != nil {
+				t.Fatal(err)
+			}
+			if child.Step == 2 {
+				got = string(child.Output)
+			}
+		}
+	}
+	if len(childDigest) != 64 || got != `{"value":1}` {
+		t.Fatalf("preflighted step returned %s (%s)", got, childDigest)
+	}
+	next, err := m.Invoke(context.Background(), scriptlaunch.Invocation{Capability: "game/finite", Inputs: map[string]any{}})
+	if err != nil || next.RuleVersion == nil || next.RuleVersion.Generation == inv.RuleVersion.Generation || next.RuleVersion.PackageSHA256 == childDigest || string(next.Output) != `{"value":2}` {
+		t.Fatalf("next generation %+v, err %v", next, err)
 	}
 }

@@ -79,6 +79,7 @@ func (m *Model) Apply(event eventstream.Event) error {
 	switch event.Type {
 	case "action.started":
 		var payload struct {
+			RuleVersion         *rules.Version                  `json:"ruleVersion,omitempty"`
 			State               string                          `json:"state"`
 			ActionID            string                          `json:"actionId"`
 			Lifecycle           string                          `json:"lifecycle"`

@@ -201,6 +201,9 @@ func (e *LocalExecutor) runAttempt(
 		"--process-id", strconv.FormatUint(uint64(foregroundInfo.ProcessID), 10),
 		"--process-path", foregroundInfo.ExecutablePath,
 	)
+	if invocation.Snapshot != nil {
+		command.Args = append(command.Args, "--snapshot-rules-dir", invocation.Snapshot.Root())
+	}
 	if invocation.PublicRuleID != "" {
 		command.Args = append(command.Args, "--public-rule-id", invocation.PublicRuleID)
 	}

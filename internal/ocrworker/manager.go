@@ -21,6 +21,7 @@ type Manager struct {
 	runtimeRoot        string
 	logger             *slog.Logger
 	activeRule         string
+	profiles           map[string]rules.RuntimeProfile
 	recognitionClients map[string]*Client
 	textRegionClients  map[string]*TextRegionsClient
 	failed             map[string]error
@@ -39,7 +40,7 @@ func NewManager(ruleStore *rules.Store, runtimeRoot string, logger *slog.Logger)
 	return &Manager{
 		rules: ruleStore, runtimeRoot: runtimeRoot, logger: logger,
 		recognitionClients: map[string]*Client{}, textRegionClients: map[string]*TextRegionsClient{},
-		failed: map[string]error{},
+		failed: map[string]error{}, profiles: map[string]rules.RuntimeProfile{},
 	}, nil
 }
 
@@ -65,7 +66,19 @@ func (m *Manager) Reconcile(ctx context.Context, executableName string) error {
 	if err != nil {
 		return err
 	}
+	current := make(map[string]rules.RuntimeProfile, len(profiles))
 	for _, profile := range profiles {
+		current[profile.ID] = profile
+	}
+	for id, old := range m.profiles {
+		if current[id] != old {
+			if err := m.retireLocked(id); err != nil {
+				return err
+			}
+		}
+	}
+	for _, profile := range profiles {
+		m.profiles[profile.ID] = profile
 		if _, failed := m.failed[profile.ID]; failed {
 			continue
 		}
@@ -94,18 +107,18 @@ func (m *Manager) Recognize(ctx context.Context, ruleID, profileID string, reque
 			return Result{}, err
 		}
 	}
+	profile, err := m.selectLocked(ruleID, profileID, request.Snapshot)
+	if err != nil {
+		return Result{}, err
+	}
+	if profile.Runtime != rules.PpOcrWorkerRuntimeV1 {
+		return Result{}, fmt.Errorf("OCR runtime profile %s has incompatible runtime %s", profileID, profile.Runtime)
+	}
 	if failure := m.failed[profileID]; failure != nil {
 		return Result{}, fmt.Errorf("OCR runtime profile %s failed during this Rule activation: %w", profileID, failure)
 	}
 	client := m.recognitionClients[profileID]
 	if client == nil {
-		profile, err := m.findProfileLocked(ruleID, profileID)
-		if err != nil {
-			return Result{}, err
-		}
-		if profile.Runtime != rules.PpOcrWorkerRuntimeV1 {
-			return Result{}, fmt.Errorf("OCR runtime profile %s does not provide recognition-only calls", profileID)
-		}
 		if err := m.startLocked(ctx, profile); err != nil {
 			m.failed[profileID] = err
 			return Result{}, err
@@ -133,18 +146,18 @@ func (m *Manager) DetectTextRegions(ctx context.Context, ruleID, profileID strin
 			return TextRegionsResult{}, err
 		}
 	}
+	profile, err := m.selectLocked(ruleID, profileID, request.Snapshot)
+	if err != nil {
+		return TextRegionsResult{}, err
+	}
+	if profile.Runtime != rules.PpOcrTextRegionsWorkerRuntimeV1 {
+		return TextRegionsResult{}, fmt.Errorf("OCR runtime profile %s has incompatible runtime %s", profileID, profile.Runtime)
+	}
 	if failure := m.failed[profileID]; failure != nil {
 		return TextRegionsResult{}, fmt.Errorf("OCR runtime profile %s failed during this Rule activation: %w", profileID, failure)
 	}
 	client := m.textRegionClients[profileID]
 	if client == nil {
-		profile, err := m.findProfileLocked(ruleID, profileID)
-		if err != nil {
-			return TextRegionsResult{}, err
-		}
-		if profile.Runtime != rules.PpOcrTextRegionsWorkerRuntimeV1 {
-			return TextRegionsResult{}, fmt.Errorf("OCR runtime profile %s does not provide text region calls", profileID)
-		}
 		if err := m.startLocked(ctx, profile); err != nil {
 			m.failed[profileID] = err
 			return TextRegionsResult{}, err
@@ -159,6 +172,50 @@ func (m *Manager) DetectTextRegions(ctx context.Context, ruleID, profileID strin
 		return TextRegionsResult{}, err
 	}
 	return result, nil
+}
+
+// A profile ID can be reused by a new publication. Reuse a resident worker
+// or a recorded initialization failure only for the exact same declaration.
+func (m *Manager) selectLocked(ruleID, profileID string, snapshot *rules.Snapshot) (rules.RuntimeProfile, error) {
+	live, err := m.findProfileLocked(ruleID, profileID)
+	if err != nil {
+		return rules.RuntimeProfile{}, err
+	}
+	selected := live
+	if snapshot != nil {
+		selected, err = snapshot.Profile(profileID)
+		if err != nil {
+			return rules.RuntimeProfile{}, err
+		}
+		if selected.RuleID != live.RuleID || selected.Runtime != live.Runtime || selected.Residency != live.Residency {
+			return rules.RuntimeProfile{}, fmt.Errorf("OCR profile %s contract changed after admission", profileID)
+		}
+	}
+	if previous, ok := m.profiles[profileID]; ok && previous != selected {
+		if err := m.retireLocked(profileID); err != nil {
+			return rules.RuntimeProfile{}, err
+		}
+	}
+	m.profiles[profileID] = selected
+	return selected, nil
+}
+
+func (m *Manager) retireLocked(id string) error {
+	var err error
+	if client := m.recognitionClients[id]; client != nil {
+		err = client.Close()
+	}
+	if client := m.textRegionClients[id]; client != nil {
+		err = errors.Join(err, client.Close())
+	}
+	delete(m.recognitionClients, id)
+	delete(m.textRegionClients, id)
+	delete(m.failed, id)
+	delete(m.profiles, id)
+	if err != nil {
+		return fmt.Errorf("retire changed OCR profile %s: %w", id, err)
+	}
+	return nil
 }
 
 func (m *Manager) findProfileLocked(ruleID, profileID string) (rules.RuntimeProfile, error) {
@@ -223,6 +280,7 @@ func (m *Manager) switchRuleLocked(ruleID string) error {
 	m.recognitionClients = map[string]*Client{}
 	m.textRegionClients = map[string]*TextRegionsClient{}
 	m.failed = map[string]error{}
+	m.profiles = map[string]rules.RuntimeProfile{}
 	m.activeRule = ruleID
 	return result
 }

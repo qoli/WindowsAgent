@@ -59,6 +59,7 @@ type StopTarget struct {
 }
 
 type Invocation struct {
+	RuleVersion  *rules.Version        `json:"ruleVersion,omitempty"`
 	InvocationID string                `json:"invocationId"`
 	ActionID     string                `json:"actionId"`
 	RuleID       string                `json:"ruleId,omitempty"`
@@ -210,7 +211,7 @@ func (m *Manager) Finite(ctx context.Context, action rules.Action, execute func(
 	if err != nil {
 		return Invocation{}, err
 	}
-	return Invocation{InvocationID: id, ActionID: action.ID, RuleID: action.RuleID, Runtime: action.Runtime,
+	return Invocation{RuleVersion: action.Version, InvocationID: id, ActionID: action.ID, RuleID: action.RuleID, Runtime: action.Runtime,
 		State: StateCompleted, Execution: action.Execution, Output: append(json.RawMessage(nil), out...)}, nil
 }
 
@@ -249,6 +250,9 @@ func (m *Manager) Start(spec Spec, op Operation) (Invocation, error) {
 	}
 	payload["state"], payload["actionId"] = StateRunning, spec.Action.ID
 	payload["lifecycle"], payload["interruptible"] = spec.Action.Execution.Lifecycle, spec.Action.Execution.Interruptible
+	if spec.Action.Version != nil {
+		payload["ruleVersion"] = spec.Action.Version
+	}
 	if !spec.ExpiresAt.IsZero() {
 		payload["expiresAt"] = spec.ExpiresAt.UTC()
 	}
@@ -363,7 +367,7 @@ func (m *Manager) lookup(identity string) (*run, error) {
 
 func (r *run) snapshotLocked() Invocation {
 	response := Invocation{
-		InvocationID: r.identity, ActionID: r.action.ID, RuleID: r.action.RuleID,
+		RuleVersion: r.action.Version, InvocationID: r.identity, ActionID: r.action.ID, RuleID: r.action.RuleID,
 		Runtime: r.action.Runtime, State: r.state, Execution: r.action.Execution,
 		Error: r.errorText, ErrorCode: r.errorCode, ErrorStage: r.errorStage,
 	}

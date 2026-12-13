@@ -167,6 +167,7 @@ type Descriptor struct {
 }
 
 type Action struct {
+	Version          *Version        `json:"-"`
 	ID               string          `json:"id"`
 	RuleID           string          `json:"ruleId"`
 	Runtime          string          `json:"runtime"`

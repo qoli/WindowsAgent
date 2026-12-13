@@ -203,6 +203,35 @@ func writeStreamingFixturePackage(t *testing.T, root, script, inputSchema, outpu
 	}
 }
 
+type replacementObserver struct {
+	store      *rules.Store
+	path       string
+	got        []string
+	afterFirst func()
+}
+
+func (o *replacementObserver) Run(ctx context.Context, inv scriptlaunch.Invocation) (json.RawMessage, error) {
+	if inv.Snapshot == nil {
+		return nil, errors.New("missing parent snapshot")
+	}
+	if err := os.WriteFile(o.path, []byte("new"), 0600); err != nil {
+		return nil, err
+	}
+	a, err := inv.ResolveAction(o.store)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(filepath.Join(a.Root, "main.star"))
+	if err != nil {
+		return nil, err
+	}
+	o.got = append(o.got, string(data))
+	if len(o.got) == 1 && o.afterFirst != nil {
+		o.afterFirst()
+	}
+	return (fakeObservationExecutor{}).Run(ctx, inv)
+}
+
 func TestStreamingActionCallsSameRuleFiniteChild(t *testing.T) {
 	rulesRoot := t.TempDir()
 	ruleRoot := filepath.Join(rulesRoot, "game.exe")
@@ -231,8 +260,10 @@ func TestStreamingActionCallsSameRuleFiniteChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	observer := &replacementObserver{store: ruleStore, path: filepath.Join(childRoot, "main.star")}
+	writeTestFile(t, observer.path, "old")
 	executor, err := New(
-		ruleStore, fakeObservationExecutor{}, fakeRegionCapturer{}, &fakeOCRRecognizer{}, fakeInputExecutor{}, fakePointerExecutor{},
+		ruleStore, observer, fakeRegionCapturer{}, &fakeOCRRecognizer{}, fakeInputExecutor{}, fakePointerExecutor{},
 		func() (foreground.Info, error) { return foreground.Info{ExecutableName: "game.exe"}, nil },
 	)
 	if err != nil {
@@ -257,6 +288,30 @@ func TestStreamingActionCallsSameRuleFiniteChild(t *testing.T) {
 	}
 	if string(result.Output) != `{"done":true}` || len(reporter.types) != 1 || reporter.types[0] != "action.child.ready" {
 		t.Fatalf("result=%s events=%v", result.Output, reporter.types)
+	}
+
+	if len(observer.got) != 1 || observer.got[0] != "old" {
+		t.Fatalf("child package changed: %v", observer.got)
+	}
+	// The next parent receives the updated bytes. Revoke the parent from
+	// inside its first child, then verify the second child never runs.
+	observer.got = nil
+	writeTestFile(t, filepath.Join(workflowRoot, "main.star"), `def main(ctx):
+    action.call(id="game/status", inputs={})
+    action.call(id="game/status", inputs={})
+    return {"done": True}
+`)
+	path := filepath.Join(ruleRoot, rules.RuleFilename)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observer.afterFirst = func() {
+		writeTestFile(t, path, strings.Replace(string(raw), `"game/workflow":{`, `"game/workflow":{"exposure":"internal",`, 1))
+	}
+	_, err = executor.RunStreaming(context.Background(), scriptlaunch.Invocation{Capability: "game/workflow", PublicRuleID: "game.exe", Inputs: map[string]any{"enabled": true}}, reporter)
+	if err == nil || !strings.Contains(err.Error(), "revalidate parent") || len(observer.got) != 1 || observer.got[0] != "new" {
+		t.Fatalf("revoked parent calls %v err %v", observer.got, err)
 	}
 }
 

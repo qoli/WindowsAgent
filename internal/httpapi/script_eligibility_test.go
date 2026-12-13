@@ -80,6 +80,15 @@ func TestScriptCatalogAndInvocationAgree(t *testing.T) {
 	}
 	// A hot publication between selection and the observation process must fail closed.
 	bound := exec.invocation
+	// The public call has released its immutable package. Verify live
+	// eligibility independently of that package lifetime.
+	if bound.Snapshot == nil {
+		t.Fatal("observation not pinned")
+	}
+	if _, err := os.Stat(bound.Snapshot.Root()); !os.IsNotExist(err) {
+		t.Fatal("snapshot not released")
+	}
+	bound.Snapshot = nil
 	if _, err := bound.ResolveScript(server.rules); err != nil {
 		t.Fatal(err)
 	}
