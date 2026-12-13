@@ -13,14 +13,19 @@ dumps, or host information.
 
 ## Deployment warning
 
-Read the [authorization model](docs/authorization.md) before granting a person,
-application, or AI agent access to the Windows session.
+WindowsAgent is designed for a **trusted LAN**. The Capture Agent listens on
+`0.0.0.0:8787` by default, with no authentication or TLS. This address binds
+to all IPv4 interfaces. The Agent does not limit connections to your LAN.
 
-The HTTP API has no authentication or TLS and listens on `0.0.0.0:8787` by
-default. Restrict reachability to a trusted LAN or private overlay network. Do
-not expose it directly to the public Internet. Capture metadata includes the
-foreground process ID, executable name and path, and window title; these values
-can disclose installed software, usernames, file locations, or document names.
+Before starting the Agent, verify that only clients you trust with the
+Windows session can reach it. Check every network path, including guest
+Wi-Fi and any private overlay. If you enable the optional SFTP service,
+restrict its default port `2022` separately. Never expose either service
+directly to the public Internet. See the [authorization model](docs/authorization.md).
+
+Capture metadata includes the foreground process ID, executable name and
+path, and window title. These values can disclose installed software,
+usernames, file locations, or document names.
 
 The HTTP Script catalog is read-only and may disclose installed capability
 IDs, titles, schemas, and runtime names. `POST /v1/scripts/run` is also

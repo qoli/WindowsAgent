@@ -2,8 +2,9 @@
 
 **[Website](https://qoli.github.io/WindowsAgent/)** · [Design registry](docs/design/README.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
-WindowsAgent is a Go runtime for capabilities that must execute inside a
-signed-in Windows user's interactive desktop session. It provides
+WindowsAgent is a Go runtime designed for **trusted LANs**. It lets a client
+on another machine work inside a signed-in Windows user's interactive desktop
+session. It provides
 foreground-aware screen capture, bounded observation and decision runtimes,
 Rule-owned finite and streaming Actions, durable Action lifecycles, and
 independent companion processes for events, evidence, inference, and file
@@ -25,9 +26,9 @@ Read the [authorization model](docs/authorization.md) · [繁體中文](docs/aut
 > default. Any client that can reach it can capture the desktop and invoke
 > enabled Script, Action, process-execution, and input surfaces with the
 > Agent's installed Windows token. The optional SFTP runtime similarly defaults
-> to `0.0.0.0:2022` with SSH `none` authentication. Keep both listeners on a
-> trusted LAN or private overlay network, and never expose them directly to the
-> public Internet. See [Security boundaries](#security-boundaries).
+> to `0.0.0.0:2022` with SSH `none` authentication. Restrict each listener to
+> trusted clients on your LAN or private overlay network. Never expose either
+> directly to the public Internet. See [Security boundaries](#security-boundaries).
 
 ## Contents
 

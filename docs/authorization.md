@@ -2,6 +2,13 @@
 
 [繁體中文](#授權設計與運行安全)
 
+**WindowsAgent is designed for a trusted local area network (LAN).**
+Only clients you trust with the Windows session should be able to connect.
+For example, allow your laptop's AI assistant to operate your Windows desktop
+while blocking guest devices from both HTTP and SFTP. A private IP address
+alone does not enforce this boundary. Apply the same restrictions on a
+private overlay such as Tailscale.
+
 WindowsAgent follows the [Pi coding agent](https://pi.dev/) approach to
 permissions. It assumes you understand what your tools can read, change,
 and execute before you grant access. The Capture Agent runs in a
@@ -50,6 +57,11 @@ and the [observation package contract](script-development-contract.md).
 ## 授權設計與運行安全
 
 [English](#authorization-and-runtime-safety)
+
+**WindowsAgent 專為可信任的區域網路（LAN）設計。**
+只有你願意授權操作 Windows 桌面的客戶端，才應該能連上 Agent。
+例如，你可以讓筆電上的 AI 助手操作 Windows 桌機，同時阻止訪客裝置連上 HTTP 和 SFTP 服務。
+使用內網 IP 位址本身無法阻止訪客連線。即使透過 Tailscale 等虛擬私人網路連線，也要限制存取範圍。
 
 WindowsAgent 採用 [Pi coding agent](https://pi.dev/) 的授權思路，面向清楚知道自己在做什麼的使用者。
 Capture Agent 在已登入的 Windows 桌面工作階段中運行，收到請求時不會逐次彈窗徵求同意。
