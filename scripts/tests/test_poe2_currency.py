@@ -1,6 +1,9 @@
 """Local, synthetic PNGs only. No Windows or account access."""
 
 import hashlib
+import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -9,10 +12,11 @@ from unittest.mock import Mock
 
 from PIL import Image
 
-sys.path.insert(
-    0,
-    str(Path(__file__).resolve().parents[2] / ".agents/skills/use-windows-pc/scripts"),
-)
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [
+    str(ROOT / "tools/poe2"),
+    str(ROOT / ".agents/skills/use-windows-pc/scripts"),
+]
 import poe2_currency as currency  # noqa: E402
 
 
@@ -77,6 +81,27 @@ class CurrencyPage(unittest.TestCase):
         self.assertEqual(sheet.getpixel((62, 70)), (255, 0, 0))
         self.assertEqual(sheet.getpixel((422, 480)), (0, 0, 0))
         self.assertNotIn("quantity", data["slots"][0])
+
+    def test_currency_cli_checks_foreground_before_connecting(self):
+        folder = self.path.parent
+        config = folder / "pc.env"
+        config.write_text("WINDOWS_AGENT_HOST=127.0.0.1\n")
+        result = subprocess.run(
+            [str(ROOT / "tools/poe2/harness.sh"), "currency"],
+            cwd=folder,
+            env={
+                **os.environ,
+                "WINDOWS_AGENT_PC_ENV": str(config),
+                "XDG_STATE_HOME": str(folder),
+            },
+            text=True,
+            capture_output=True,
+            input='{"foreground":{"executable_name":"Other.exe"}}',
+            timeout=10,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stderr), {"code": "CURRENCY_CAPTURE"})
+        self.assertFalse((folder / "windowsagent").exists())
 
     def test_wrong_image(self):
         self.frame(False)

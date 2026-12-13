@@ -10,10 +10,17 @@ import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import urlopen
 
 from client import Client
-from companion_client import REVIEWED_CATALOG, run, validate_catalog
+from companion_client import (
+    REVIEWED_CATALOG,
+    run,
+    selection,
+    validate_authorization,
+    validate_catalog,
+)
 
 LINKS = "poe2.skill-links@1.0.0"
 
@@ -111,6 +118,47 @@ class CompanionTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "certificate mismatch"):
             client.discover()
 
+    def test_release_authorization_pin_matches_provider(self):
+        # Begin only creates a challenge in this isolated process. No browser,
+        # real account, token exchange or request to the provider is involved.
+        self.start()
+        client = Client(self.origin, self.state)
+        _, _, skill = client.select(account=True)
+        owner = selection(skill)
+        config = {"clientId": "test", "contact": "test@example.org", "port": 8888}
+        url = client.operation("/v1/account/begin", config, owner)["result"]["url"]
+        endpoint, _, query = url.partition("?")
+        params = parse_qs(query)
+        self.assertEqual(owner, "poe2.profile@1.0.0")
+        self.assertEqual(endpoint, "https://www.pathofexile.com/oauth/authorize")
+        self.assertEqual(params["scope"], ["account:characters"])
+        self.assertEqual(validate_authorization(url, config, owner), params["state"][0])
+        for field, values in {
+            "client_id": ["other"],
+            "scope": ["account:characters account:other"],
+            "redirect_uri": ["http://127.0.0.1:8889/callback"],
+            "response_type": ["token"],
+            "code_challenge_method": ["plain"],
+            "code_challenge": ["bad"],
+            "state": [""],
+            "extra": ["1"],
+        }.items():
+            with self.subTest(field=field), self.assertRaisesRegex(SystemExit, "OAuth"):
+                changed = urlencode(params | {field: values}, doseq=True)
+                validate_authorization(endpoint + "?" + changed, config, owner)
+        for bad in (
+            url.replace(urlsplit(url).netloc, "other.invalid"),
+            url.replace("https://", "http://"),
+            url + "&state=other",
+            url + "&scope=extra",
+            url + "#fragment",
+            url + "\n",
+        ):
+            with self.assertRaisesRegex(SystemExit, "OAuth"):
+                validate_authorization(bad, config, owner)
+        with self.assertRaisesRegex(SystemExit, "OAuth"):
+            validate_authorization(url, config, LINKS)
+
     def test_select_matching_skill_and_pin_before_dispatch(self):
         self.start()
         client = Client(self.origin, self.state)
@@ -176,11 +224,10 @@ class CompanionTests(unittest.TestCase):
             client, "_catalog", return_value=doc | {"skills": list(reversed(entries))}
         ):
             self.assertEqual(client.load()[1]["id"], "poe2.profile")
-        with patch.object(
-            client, "_catalog", return_value=doc | {"accountSkill": "poe2.skill-links"}
-        ):
+        with patch.object(client, "_fetch") as fetch:
             with self.assertRaisesRegex(SystemExit, "Account Skill mismatch"):
-                run(client, self.root, "status")
+                client.select(LINKS, account=True)
+            fetch.assert_not_called()
         _, skill = client.load(LINKS)
         with (
             patch.object(client, "_catalog", return_value=doc),

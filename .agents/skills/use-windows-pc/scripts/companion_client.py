@@ -21,7 +21,6 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-PROFILE = "poe2.profile@1.0.0"
 IDENTITY = re.compile(r"[a-z0-9]+(?:[.-][a-z0-9]+)*")
 OPERATION = re.compile(r"[a-z][a-z0-9-]+")
 PIN = re.compile(r"[0-9a-f]{64}")
@@ -30,6 +29,11 @@ METADATA = {"id", "version", "description", "effects", "requiresForeground"}
 
 def selection(meta):
     return meta["id"] + "@" + meta["version"]
+
+
+def state_directory():
+    root = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    return root / "windowsagent" / "companion"
 
 
 def validate_catalog(doc):
@@ -81,9 +85,20 @@ def validate_catalog(doc):
     return doc
 
 
-# SHA-256 of the exact catalog from the reviewed build. The remote server
-# cannot add guides, change a version or supply a replacement trust policy.
-REVIEWED_CATALOG = "3c9cd80b9a8289b4eaae4e0bcc3e0ef1ad39379c723acdb80a22669612513fef"
+def release_pins():
+    # The dynamic consent URL is outside the catalog. Both pins must come
+    # from the local release, never from the peer or a selected guide.
+    try:
+        data = json.loads(Path(__file__).with_name("companion_trust.json").read_bytes())
+        pins = data["catalogSha256"], data["authorizationSha256"]
+        if all(PIN.fullmatch(pin) for pin in pins):
+            return pins
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    raise SystemExit("Invalid Companion release pins")
+
+
+REVIEWED_CATALOG, REVIEWED_AUTHORIZATION = release_pins()
 PROTOCOL = "windowsagent-companion/1"
 SERVER_NAME = "companion.windowsagent.invalid"
 PRIVATE = tuple(
@@ -267,17 +282,20 @@ class Client:
                 raise SystemExit("Invalid Skill operation")
         return base, skill
 
-    def select(self, selector=PROFILE, *, account=False):
+    def select(self, selector=None, *, account=False):
         doc = self._catalog()
         for meta in doc["skills"]:
-            if selection(meta) == selector:
-                if account and doc.get("accountSkill", meta["id"]) != meta["id"]:
-                    raise SystemExit("Account Skill mismatch")
-                base, skill = self._fetch(meta)
-                return doc, base, skill
+            owner = meta["id"] == doc["accountSkill"]
+            match = owner if selector is None else selection(meta) == selector
+            if not match:
+                continue
+            if account and not owner:
+                raise SystemExit("Account Skill mismatch")
+            base, skill = self._fetch(meta)
+            return doc, base, skill
         raise SystemExit("SKILL_VERSION_OR_OPERATION_UNAVAILABLE")
 
-    def load(self, selector=PROFILE):
+    def load(self, selector=None):
         _, base, skill = self.select(selector)
         return base, skill
 
@@ -296,14 +314,46 @@ class Client:
             raise SystemExit("Skill identity changed or invalid operation response")
         return reply
 
-    def invoke(self, operation, payload, selector=PROFILE):
+    def invoke(self, operation, payload, selector=None):
         base, skill = self.load(selector)
         if operation not in skill["operations"]:
             raise SystemExit("Undeclared operation")
-        return self.operation(base + "/operations/" + operation, payload, selector)
+        return self.operation(
+            base + "/operations/" + operation, payload, selection(skill)
+        )
 
 
-def login(client, config):
+def authorization_digest(owner, endpoint, scope):
+    return digest(json.dumps([owner, endpoint, scope], separators=(",", ":")).encode())
+
+
+def validate_authorization(url, config, owner):
+    if not isinstance(url, str) or not re.fullmatch(r"[!-~]+", url) or "#" in url:
+        raise SystemExit("Unexpected OAuth request")
+    target = urlsplit(url)
+    params = parse_qs(target.query, keep_blank_values=True)
+    expected = {
+        "client_id": [config["clientId"]],
+        "response_type": ["code"],
+        "redirect_uri": [f"http://127.0.0.1:{config['port']}/callback"],
+        "code_challenge_method": ["S256"],
+    }
+    if (
+        target.scheme != "https"
+        or set(params) != set(expected) | {"scope", "state", "code_challenge"}
+        or any(len(v) != 1 or not v[0] for v in params.values())
+        or any(params[k] != v for k, v in expected.items())
+        or not re.fullmatch(r"[\w-]{43}", params["code_challenge"][0], re.ASCII)
+        or not hmac.compare_digest(
+            authorization_digest(owner, url.partition("?")[0], params["scope"][0]),
+            REVIEWED_AUTHORIZATION,
+        )
+    ):
+        raise SystemExit("Unexpected OAuth request")
+    return params["state"][0]
+
+
+def login(client, config, owner):
     class Callback(http.server.BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass  # A callback request contains a one-time code.
@@ -331,47 +381,35 @@ def login(client, config):
     with http.server.HTTPServer(("127.0.0.1", config["port"]), Callback) as server:
         server.code = None
         server.denied = False
-        url = client.operation("/v1/account/begin", config, PROFILE)["result"]["url"]
-        target = urlsplit(url)
-        params = parse_qs(target.query)
-        if (
-            target.netloc != "www.pathofexile.com"
-            or target.scheme != "https"
-            or target.path != "/oauth/authorize"
-            or params["scope"] != ["account:characters"]
-            or params["client_id"] != [config["clientId"]]
-            or params["code_challenge_method"] != ["S256"]
-            or params["redirect_uri"] != [f"http://127.0.0.1:{config['port']}/callback"]
-        ):
-            raise SystemExit("Unexpected OAuth request")
-        (state,) = params["state"]
+        url = client.operation("/v1/account/begin", config, owner)["result"]["url"]
+        state = validate_authorization(url, config, owner)
         print(url, file=sys.stderr, flush=True)
         deadline = time.monotonic() + 290
         while not server.code and time.monotonic() < deadline:
             server.timeout = 2
             server.handle_request()
             if server.denied:
-                raise SystemExit("GGG authorization denied")
+                raise SystemExit("Account authorization denied")
         if not server.code:
             raise SystemExit("Callback timeout")
         return client.operation(
-            "/v1/account/finish", {"code": server.code, "state": state}, PROFILE
+            "/v1/account/finish", {"code": server.code, "state": state}, owner
         )
 
 
-def run(client, directory, command, operation=None, payload=None, selector=PROFILE):
-    if selector != PROFILE and command not in ("guide", "invoke"):
+def run(client, directory, command, operation=None, payload=None, selector=None):
+    if selector is not None and command not in ("guide", "invoke"):
         raise SystemExit("Explicit Skill selection requires guide or invoke")
     if command == "catalog":
         return client.discover()
     if command == "guide":
         return client.load(selector)[1]
-    if command == "status":
-        client.select(PROFILE, account=True)
-        return client.operation("/v1/account/status", {}, PROFILE)
-    if command == "login":
-        client.select(PROFILE, account=True)
-        return login(client, json.loads((directory / "app.json").read_text()))
+    if command in ("status", "login"):
+        _, _, skill = client.select(account=True)
+        owner = selection(skill)
+        if command == "status":
+            return client.operation("/v1/account/status", {}, owner)
+        return login(client, json.loads((directory / "app.json").read_text()), owner)
     if command == "invoke":
         return client.invoke(operation, payload, selector)
     raise SystemExit("Expected catalog, guide, status, login, invoke")

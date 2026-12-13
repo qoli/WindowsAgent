@@ -20,7 +20,7 @@ FORBIDDEN_SKILLS = (
     "publish-windowsagent-release",
     "use-windows-starlark",
 )
-IGNORED_NAMES = {".DS_Store", "__pycache__"}
+IGNORED_NAMES = {".DS_Store", "__pycache__", ".ruff_cache", ".pytest_cache"}
 
 
 def parse_args():
@@ -43,9 +43,14 @@ def collect(skills_dir: pathlib.Path):
         for path in sorted(root.rglob("*")):
             if path.is_symlink():
                 raise SystemExit(f"error: Skill bundle does not accept symlinks: {path}")
-            if not path.is_file() or any(part in IGNORED_NAMES for part in path.parts):
+            relative = path.relative_to(root)
+            if (
+                not path.is_file()
+                or path.suffix in {".pyc", ".pyo"}
+                or any(part in IGNORED_NAMES for part in relative.parts)
+            ):
                 continue
-            entries.append((path, pathlib.PurePosixPath(name) / path.relative_to(root)))
+            entries.append((path, pathlib.PurePosixPath(name) / relative))
     return entries
 
 

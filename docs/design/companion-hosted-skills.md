@@ -40,12 +40,11 @@ identity. Account discovery does not depend on the matched Rule.
 - The PoE2 Rule owns all foreground-bound scanning and input. Its live
   catalog and Action contracts determine eligibility, side effects and
   completion. The Companion gets no desktop-control channel.
-- The Harness combines evidence for the user's selected character and Build.
-  Build preferences and ranking belong to the current task. The bundled
-  [player-state composition](../../.agents/skills/use-windows-pc/references/poe2-player-state.md)
-  preserves observation identity, scope and timestamps. Discovery advertises
-  it separately under `harnessCompositions` when the profile Skill is selected.
-  Profile and skill-link operations execute on the Companion.
+- The [local PoE2 Harness tools](../../tools/poe2/README.md) combine evidence
+  for the selected character and Build, preserving observation identity,
+  scope and timestamps. They depend on the portable PC client. The client
+  has no dependency on game modules, layouts or builds. Discovery reports
+  only capabilities served by the Companion.
 
 ## Resident lifecycle
 
@@ -108,9 +107,11 @@ Discovery rejects redirects and unsupported protocol versions.
    owner. A peer-provided digest by itself establishes no trust.
 
    The reviewed client rejects duplicate IDs, changed metadata, unknown
-   effects and mismatched versions. Omitting
-   the selector always requests `poe2.profile@1.0.0`. Account endpoints
-   stay bound to that identity. No lookup chooses the first result.
+   effects and mismatched versions. Omitting the selector resolves the
+   exact version of the verified catalog's `accountSkill`. Account endpoints
+   stay bound to that identity. No lookup chooses the first result. The
+   client separately checks the account owner, consent endpoint and scope
+   against the reviewed release pin before displaying a login URL.
 
 3. `POST /v1/skills/poe2.profile/versions/1.0.0/operations/get-profile`
    accepts a schema-checked request. The Companion checks caller permission,

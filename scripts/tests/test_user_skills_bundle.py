@@ -2,6 +2,8 @@ import importlib.util
 from pathlib import Path
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -15,6 +17,34 @@ SPEC.loader.exec_module(MODULE)
 
 
 class UserSkillsBundleTests(unittest.TestCase):
+    def test_portable_pc_skill_has_no_game_workflows(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            package = folder / "skills.zip"
+            MODULE.build(ROOT / ".agents" / "skills", package)
+            with zipfile.ZipFile(package) as archive:
+                for name in archive.namelist():
+                    if not name.startswith("use-windows-pc/"):
+                        continue
+                    content = name.encode() + b"\n" + archive.read(name)
+                    self.assertNotRegex(
+                        content.lower(),
+                        rb"poe-?2|pathofexile|account:characters|\bggg\b|player-state|"
+                        rb"ice[-_ ]shot|currency-scan|get-profile|list-characters|"
+                        rb"get-skill-links|harnesscompositions",
+                        name,
+                    )
+                    archive.extract(name, folder)
+            scripts = folder / "use-windows-pc/scripts"
+            command = [sys.executable, "-E", "-S", str(scripts / "companion_resident.py"), "--help"]
+            help_text = subprocess.check_output(command, cwd=folder, text=True)
+            self.assertIn("discover", help_text)
+            self.assertIn("invoke", help_text)
+            (scripts / "companion_trust.json").unlink()
+            failed = subprocess.run(command, cwd=folder, capture_output=True, text=True)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("Invalid Companion release pins", failed.stderr)
+
     def test_tailscale_skill_uses_a_portable_browser_contract(self):
         contents = (ROOT / ".agents" / "skills" / "tailscale-one-off-auth-key" / "SKILL.md").read_text(encoding="utf-8")
         self.assertNotIn("$arc-cdp-browser", contents)
@@ -68,6 +98,12 @@ class UserSkillsBundleTests(unittest.TestCase):
             root = Path(temporary)
             sources = root / "skills"
             shutil.copytree(ROOT / ".agents" / "skills", sources)
+            # Local development caches can still contain removed modules.
+            scripts = sources / "use-windows-pc/scripts"
+            for cache in (".ruff_cache", ".pytest_cache", "__pycache__"):
+                (scripts / cache).mkdir(exist_ok=True)
+                (scripts / cache / "fixture").write_bytes(b"local cache")
+            (scripts / "orphan.pyc").write_bytes(b"stale bytecode")
             for skill in MODULE.STABLE_SKILLS:
                 for path in (sources / skill).rglob("*"):
                     if path.is_file() and path.suffix in {".md", ".sh", ".py", ".ps1", ".yaml", ".yml", ".json"}:

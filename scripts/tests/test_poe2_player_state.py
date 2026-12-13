@@ -2,14 +2,16 @@
 
 import copy
 import io
+import json
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(
-    0,
-    str(Path(__file__).resolve().parents[2] / ".agents/skills/use-windows-pc/scripts"),
-)
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/poe2"))
 import poe2_player_state as player  # noqa: E402
 
 START = "2026-01-01T00:00:01.1234567Z"
@@ -61,10 +63,12 @@ class FakeClient:
         self.calls = []
         self.binding = "binding"
 
-    def load(self):
+    def load(self, selector):
+        assert selector == "poe2.profile@1.0.0"
         return "/test", {"id": "poe2.profile", "version": "1.0.0"}
 
-    def invoke(self, op, payload):
+    def invoke(self, op, payload, selector):
+        assert selector == "poe2.profile@1.0.0"
         self.calls.append(op)
         if op == "list-characters":
             data = {
@@ -130,6 +134,29 @@ def report(kind="stash", layout="GEMS_FIRST_ROW", mode="COPY"):
 
 
 class PlayerStateTests(unittest.TestCase):
+    def test_harness_requires_an_explicit_character_before_connecting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "pc.env"
+            config.write_text("WINDOWS_AGENT_HOST=127.0.0.1\n")
+            result = subprocess.run(
+                [str(ROOT / "tools/poe2/harness.sh"), "player-state"],
+                cwd=tmp,
+                env={
+                    **os.environ,
+                    "WINDOWS_AGENT_PC_ENV": str(config),
+                    "XDG_STATE_HOME": tmp,
+                },
+                text=True,
+                capture_output=True,
+                input='{"selector":{}}',
+                timeout=10,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(
+                json.loads(result.stderr), {"error": {"code": "INVALID_SELECTOR"}}
+            )
+            self.assertFalse((Path(tmp) / "windowsagent").exists())
+
     def setUp(self):
         self.client = FakeClient()
         self.scan = report()

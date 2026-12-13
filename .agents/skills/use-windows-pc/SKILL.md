@@ -1,6 +1,6 @@
 ---
 name: use-windows-pc
-description: "Operate one user-configured Windows PC through stable WindowsAgent capture, file transfer, structured process execution, bounded key and pointer input, installed Rule Actions, or trusted LAN Remote Skills for game character, equipment and skill questions. Use for normal end-user Windows inspection and operation. Read only PC identity from the private user env file and derive normal endpoints from that host; report product defects instead of requiring repository-maintainer workflows."
+description: "Operate one user-configured Windows PC through stable WindowsAgent capture, file transfer, structured process execution, bounded key and pointer input, installed Rule Actions, or trusted LAN Remote Skills. Use for normal end-user Windows inspection and operation. Read only PC identity from the private user env file and derive normal endpoints from that host; report product defects instead of requiring repository-maintainer workflows."
 ---
 
 # Use Windows PC
@@ -37,17 +37,15 @@ in this skill.
 
 ## Select the owning capability
 
+Keep application knowledge in the matched Rule or verified Remote Skill.
+This Skill handles PC access, discovery, verification and invocation.
 Use only the capability needed for the requested outcome:
 
-- **Game account, equipment, skills or Build questions:** run `scripts/companion.sh discover` first. Use
-  its verified guide for matching tasks, including PoE2 profile reads. See
-  [resident Skill operations](references/companion.md) and the
-  [PoE2 player-state workflow](references/poe2-player-state.md). Discovery and account
-  reads need no foreground game, capture or input. Keep local Rule observations
-  separate from account data.
-- **PoE2 Currency tab:** with the page already open, use the
-  [fixed currency handoff](references/poe2-player-state.md#read-the-currency-tab).
-  The Rule identifies the 37 dedicated slots. Read their quantities visually.
+- **Companion capabilities:** use `scripts/companion.sh catalog` for tasks
+  that can be served independently of the desktop. Select a matching ID
+  and version, then read its verified guide and schemas. See
+  [Companion operations](references/companion.md). Discovery needs no
+  capture or foreground application and does not establish desktop state.
 - **Current desktop and foreground:** use the bundled `scripts/capture.sh`. A
   fresh capture is the authority for current visible state and Rule matching.
 - **Filesystem:** use `windows-sftp-v1` for listing, stat, upload, download,
@@ -64,7 +62,7 @@ Use only the capability needed for the requested outcome:
   a fallback input provider.
 - **One literal key press:** after a fresh capture, use `windows-key press`
   with the exact captured process ID, executable name, and executable path.
-  This is the game-neutral `windows-key-action-v1` adapter for an explicit
+  This is the `windows-key-action-v1` adapter for an explicit
   operator-selected key; it is not a substitute for domain behavior owned by
   a Rule Action.
 - **One pointer operation:** after a fresh native-density capture, use the
@@ -73,9 +71,10 @@ Use only the capability needed for the requested outcome:
   `click`, `right-click`, `drag` or `scroll` with native primary-screen pixels.
   `pointer click-current-position` clicks without moving the cursor. A matched
   Rule is not required. See [arguments and limits](references/operations.md#direct-foreground-pinned-pointer-input).
-- **Game- or application-owned behavior:** start from a fresh matched capture,
+- **Foreground application behavior:** start from a fresh matched capture,
   read the live Rule guidance and Action catalog, and invoke the highest-level
-  Action whose postcondition owns the goal.
+  Action whose postcondition owns the goal. Follow its live task document
+  for inputs, evidence and interpretation.
 
 SSH is not a fallback execution or file plane.
 
@@ -99,9 +98,9 @@ Before a state-dependent operation:
 4. Read the returned foreground identity and Rule status; do not infer either
    from a process list, window title alone, or an older screenshot.
 
-A fresh capture is not required for a filesystem-only operation because SFTP
-does not depend on the interactive desktop. It is required before visible UI,
-foreground-bound automation, or Rule Action work.
+SFTP and independent Companion operations do not require a desktop
+capture. A fresh capture is required before visible UI, foreground-bound
+automation, or Rule Action work.
 
 ## Preserve structured boundaries
 

@@ -50,7 +50,12 @@ jobs:
           python3 -m unittest
           scripts/tests/test_use_windows_pc_skill.py
           scripts/tests/test_user_skills_bundle.py
-          scripts/tests/test_poe2_player_state.py
+      - name: Test local PoE2 Harness
+        run: |
+          python3 -m venv "$RUNNER_TEMP/poe2-harness"
+          export PATH="$RUNNER_TEMP/poe2-harness/bin:$PATH"
+          python3 -m pip install --only-binary=:all: 'Pillow==11.3.0'
+          python3 -m unittest scripts/tests/test_poe2_player_state.py scripts/tests/test_poe2_currency.py
       - name: Check paired Companion discovery and TLS selection
         run: |
           go build -trimpath -o "$RUNNER_TEMP/companion" ./cmd/windows-companion

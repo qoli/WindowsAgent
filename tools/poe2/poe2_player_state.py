@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 
 CAPABILITY = "poe2.player-state"
 PROFILE = "poe2.profile"
+PROFILE_VERSION = "1.0.0"
+PROFILE_SELECTOR = f"{PROFILE}@{PROFILE_VERSION}"
 # A planning window, never permission to consume an item.
 MAX_AGE = 600
 LAYOUTS = {
@@ -279,11 +281,12 @@ def _compose(client, request):
         "INVALID_SELECTOR",
     )
     require(request.get("build") in (None, "ice-shot-act1"), "UNSUPPORTED_BUILD")
-    _, skill = client.load()
+    _, skill = client.load(PROFILE_SELECTOR)
     require(
-        skill["id"] == PROFILE and skill["version"] == "1.0.0", "UNSUPPORTED_PROFILE"
+        skill["id"] == PROFILE and skill["version"] == PROFILE_VERSION,
+        "UNSUPPORTED_PROFILE",
     )
-    roster = client.invoke("list-characters", {})
+    roster = client.invoke("list-characters", {}, PROFILE_SELECTOR)
     data = roster["result"]
     require(
         data["realm"] == "poe2" and data["source"] == "ggg.characters",
@@ -332,6 +335,7 @@ def _compose(client, request):
     profile = client.invoke(
         "get-profile",
         {"characterRef": chosen["characterRef"], "sections": ["equipment", "skills"]},
+        PROFILE_SELECTOR,
     )
     result = profile["result"]
     require(
@@ -415,3 +419,28 @@ def _compose(client, request):
 
         state["build"] = compare(state)
     return state
+
+
+if __name__ == "__main__":
+    import http.client
+    import os
+    import sys
+
+    from companion_client import Client, state_directory
+
+    try:
+        client = Client(os.environ["WINDOWS_AGENT_HTTP_ORIGIN"], state_directory())
+        result = compose(client, read_input(sys.stdin.buffer))
+        print(json.dumps(result, ensure_ascii=False))
+    except StateError as error:
+        raise SystemExit(json.dumps({"error": error.detail})) from None
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        http.client.HTTPException,
+    ) as error:
+        raise SystemExit(
+            f"Companion configuration or transport failure ({type(error).__name__})"
+        ) from None

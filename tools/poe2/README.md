@@ -1,11 +1,21 @@
-# PoE2 player state
+# PoE2 Harness tools
 
-Use this Harness composition when `scripts/companion.sh discover` advertises
-`poe2.player-state` under `harnessCompositions`. Read the verified Remote
-Skill guide first. The resident provides roster and detail reads. The local
-Harness owns selection, evidence matching and Build advice. No clipboard
-content, scan reports or screenshots are sent to GGG. No game input is
-performed by this command.
+Run these optional local tools from the WindowsAgent source checkout.
+They use the [configured PC](../../.agents/skills/use-windows-pc/references/pc-env.md).
+The portable PC Skill ships separately. Its catalog lists only Remote Skills
+served by the Companion. The Currency tab command needs no Companion.
+
+## Read player state
+
+Check the verified Remote Skill guide first. The Companion provides roster
+and detail reads. The local Harness owns character selection, evidence
+matching and Build advice. Only the roster and selected profile requests go
+to the Companion. Screenshots, clipboard data, scan reports and Build
+preferences stay on the Harness host. Neither command sends game input.
+
+```sh
+.agents/skills/use-windows-pc/scripts/companion.sh discover --skill poe2.profile@1.0.0
+```
 
 For a character selected by the user, supply one or more exact fields from
 `name`, `league`, `class` and `characterRef`. A class alone is appropriate
@@ -14,7 +24,7 @@ chooses the highest-level or last-played character automatically.
 
 ```sh
 echo '{"selector":{"class":"Ranger"},"build":"ice-shot-act1"}' |
-  scripts/companion.sh player-state
+  tools/poe2/harness.sh player-state
 ```
 
 Omit `build` for a profile and materials report alone. Include
@@ -30,18 +40,19 @@ Review the guide again after a balance change. A new stage needs new rules.
 Use this independent visual handoff for a current stash currency question.
 Require the matched Steam Rule, `poe2/currency-scan` in its live catalog,
 Python with Pillow, and a clear, unfiltered Currency tab at 2560×1440.
-Keep the same page open throughout. From this Skill's root run
+Keep the same page open throughout. Use the workspace's required screenshot
+helper when one is specified. Otherwise, from the repository root run
 
 ```sh
-source scripts/resolve-pc.sh
 work=$(mktemp -d)
-scripts/capture.sh --no-cursor --profile native-png --output-dir "$work" > "$work/frame.json" &&
-  TMPDIR="$work" python3 scripts/poe2_currency.py < "$work/frame.json"
+.agents/skills/use-windows-pc/scripts/capture.sh --no-cursor --profile native-png \
+  --output-dir "$work" > "$work/frame.json" &&
+  TMPDIR="$work" tools/poe2/harness.sh currency < "$work/frame.json"
 ```
 
-Where a workspace mandates its own screenshot helper, use that helper
-for the native PNG and pipe its JSON to the same reader. The reader invokes
-the finite Action with `{}` and pairs the native image with the checked
+The reader accepts capture metadata JSON on stdin, invokes the
+[finite Action](../../Rules/PathOfExileSteam.exe/Actions/currency-scan/TASK.md)
+with `{}` and pairs the native image with the checked
 layout within ten seconds on the same PID. No game input or clipboard access.
 
 View the returned `image_path` at native size. Each `slots` entry names a

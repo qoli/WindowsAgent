@@ -7,18 +7,15 @@ import os
 import sys
 from pathlib import Path
 
-import poe2_player_state as player_state
-from companion_client import PROFILE, Client, run
+from companion_client import Client, run, state_directory
 
 
 def execute(
-    directory, origin, state, command, operation=None, payload=None, selector=PROFILE
+    directory, origin, state, command, operation=None, payload=None, selector=None
 ):
-    if selector != PROFILE and command not in ("invoke", "guide", "discover"):
+    if selector is not None and command not in ("invoke", "guide", "discover"):
         raise SystemExit("Unsupported command for Skill selection")
     client = Client(origin, state)
-    if command == "player-state":
-        return player_state.compose(client, payload)
     if command == "discover":
         catalog, _, skill = client.select(selector)
         return {
@@ -27,9 +24,6 @@ def execute(
             "version": skill["version"],
             "description": skill["description"],
             "operations": sorted(skill["operations"]),
-            "harnessCompositions": [player_state.CAPABILITY]
-            if skill["id"] == player_state.PROFILE and skill["version"] == "1.0.0"
-            else [],
             "guide": skill["SKILL.md"],
         }
     return run(client, directory, command, operation, payload, selector)
@@ -42,7 +36,6 @@ def main():
         nargs="?",
         default="discover",
         choices=[
-            "player-state",
             "catalog",
             "discover",
             "guide",
@@ -65,17 +58,14 @@ def main():
         or Path.home() / ".config/windowsagent/pc.env"
     )
     payload = json.load(sys.stdin) if args.command == "invoke" else None
-    if args.command == "player-state":
-        payload = player_state.read_input(sys.stdin.buffer)
-    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
     result = execute(
         env.parent / "companion",
         os.environ["WINDOWS_AGENT_HTTP_ORIGIN"],
-        state / "windowsagent" / "companion",
+        state_directory(),
         args.command,
         args.operation,
         payload,
-        args.skill or PROFILE,
+        args.skill,
     )
     print(json.dumps(result, ensure_ascii=False))
 
@@ -83,8 +73,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except player_state.StateError as error:
-        raise SystemExit(json.dumps({"error": error.detail})) from None
     except (
         OSError,
         ValueError,

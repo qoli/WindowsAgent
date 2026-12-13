@@ -121,8 +121,8 @@ python3 "$skill_root/scripts/windowsagent_client.py" \
   --key Key_Home \
   --hold-ms 180 \
   --expected-process-id 1234 \
-  --expected-executable-name Game.exe \
-  --expected-executable-path 'C:\Games\Game.exe'
+  --expected-executable-name Example.exe \
+  --expected-executable-path 'C:\Apps\Example.exe'
 ```
 
 Use only canonical `Key_*` names accepted by the runtime. The client follows
@@ -141,8 +141,8 @@ python3 "$skill_root/scripts/windowsagent_client.py" \
   --url "$WINDOWS_AGENT_HTTP_ORIGIN" \
   pointer click --x 800 --y 400 --hold-ms 40 \
   --expected-process-id 1234 \
-  --expected-executable-name Game.exe \
-  --expected-executable-path 'C:\Games\Game.exe'
+  --expected-executable-name Example.exe \
+  --expected-executable-path 'C:\Apps\Example.exe'
 ```
 
 Replace example coordinates with native primary-screen pixels from the

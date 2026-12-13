@@ -408,11 +408,12 @@ same authorized account.** GGG sign-in is separate and held in memory.
 Select `poe2.profile@1.0.0` or `poe2.skill-links@1.0.0` without a foreground
 game. The reviewed client checks the exact version, catalog and guide.
 
-The bundled Harness exposes [PoE2 player state](.agents/skills/use-windows-pc/references/poe2-player-state.md)
-when the reviewed profile Skill is available. It can combine live equipment
-and skill links with supplied backpack and stash scan results, supervised
-screen readings and a limited Act 1 Ice Shot checklist. The report performs
-no desktop input.
+The optional [PoE2 Harness tools](tools/poe2/README.md) live in the source
+checkout, outside the portable PC Skill. They combine the reviewed profile
+with supplied backpack and stash scans, screen readings and an Act 1 Ice
+Shot checklist. A separate command pairs a native PNG with the foreground
+Rule's Currency tab layout for visual quantity reading. Neither command
+performs desktop input.
 
 Install the Action OSD after Event Stream is healthy:
 

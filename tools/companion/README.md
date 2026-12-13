@@ -70,6 +70,9 @@ echo '{"characterRef":"<selected-ref>"}' |
 ```
 
 Missing versions, undeclared operations and mismatched pins stop the request.
+The catalog's `accountSkill` identifies the default selection and account
+owner. For local composition with foreground evidence see the separate
+[PoE2 Harness tools](../poe2/README.md).
 
 ## Authorize and inspect
 
@@ -114,8 +117,16 @@ python3 -m unittest discover -s tools/companion
 go test ./internal/companion ./internal/companionlink ./internal/poe2profile
 ```
 
-A reviewed catalog update must also update `REVIEWED_CATALOG` in the client.
-Compare `.build/companion --digest` with the reviewed source build. Never
-obtain a new trust digest from an unverified peer. On an interactive Windows
-desktop run `scripts/tests/verify-watchdog-startup.ps1 -BinaryDir .build -Companion`
+Check the [release pins](../../.agents/skills/use-windows-pc/scripts/companion_trust.json)
+against the reviewed source build. Its `--digest` must match `catalogSha256`.
+The provider's dynamic login URL is outside the catalog. For
+`authorizationSha256` hash the compact UTF-8 JSON array of the exact
+account selector, HTTPS consent endpoint and scope with no trailing newline.
+The integration test checks the actual provider response against this pin
+without signing in. The current reviewed input is
+`["poe2.profile@1.0.0","https://www.pathofexile.com/oauth/authorize","account:characters"]`.
+Never obtain a new trust digest from an unverified peer.
+
+On an interactive Windows desktop run
+`scripts/tests/verify-watchdog-startup.ps1 -BinaryDir .build -Companion`
 to verify task recovery, identity reuse and deliberate disablement.
