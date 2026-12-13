@@ -141,37 +141,6 @@ func (c *Client) Append(ctx context.Context, request eventstream.AppendRequest) 
 	return event, nil
 }
 
-func (c *Client) LastSequence(ctx context.Context) (uint64, error) {
-	if c == nil || ctx == nil {
-		return 0, errors.New("event client and context are required")
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v1/events?after=0&limit=1", nil)
-	if err != nil {
-		return 0, err
-	}
-	request.Header.Set("Authorization", "Bearer "+c.token)
-	response, err := c.http.Do(request)
-	if err != nil {
-		return 0, fmt.Errorf("read event sequence: %w", err)
-	}
-	defer response.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(response.Body, eventstream.MaxEventBytes+1))
-	if err != nil {
-		return 0, fmt.Errorf("read event sequence response: %w", err)
-	}
-	if len(data) > eventstream.MaxEventBytes {
-		return 0, errors.New("event sequence response exceeds bound")
-	}
-	if response.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("event sequence returned HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(data)))
-	}
-	var replay replayResponse
-	if err := decodeStrict(data, &replay); err != nil {
-		return 0, fmt.Errorf("decode event sequence response: %w", err)
-	}
-	return replay.LastSequence, nil
-}
-
 func (c *Client) Replay(ctx context.Context, after uint64, limit int) ([]eventstream.Event, uint64, uint64, error) {
 	return c.replay(ctx, after, limit, "")
 }
@@ -207,7 +176,7 @@ func (c *Client) replay(ctx context.Context, after uint64, limit int, stream str
 		return nil, 0, 0, fmt.Errorf("replay events: %w", err)
 	}
 	defer response.Body.Close()
-	maxResponseBytes := int64(eventstream.MaxEventBytes)*int64(limit) + 1
+	maxResponseBytes := int64(eventstream.MaxEventBytes)*int64(limit) + 1024
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
 	if err != nil {
 		return nil, 0, 0, fmt.Errorf("read event replay response: %w", err)
@@ -216,7 +185,7 @@ func (c *Client) replay(ctx context.Context, after uint64, limit int, stream str
 		return nil, 0, 0, errors.New("event replay response exceeds bound")
 	}
 	if response.StatusCode != http.StatusOK {
-		return nil, 0, 0, fmt.Errorf("event replay returned HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(data)))
+		return nil, 0, 0, cursorStatus(response.StatusCode, data)
 	}
 	var replay replayResponse
 	if err := decodeStrict(data, &replay); err != nil {
@@ -254,7 +223,7 @@ func (c *Client) TimeRange(ctx context.Context, from, to time.Time, stream strin
 		return TimeRangeResponse{}, fmt.Errorf("read event time range: %w", err)
 	}
 	defer response.Body.Close()
-	maxResponseBytes := int64(eventstream.MaxEventBytes)*int64(limit) + 1
+	maxResponseBytes := int64(eventstream.MaxEventBytes)*int64(limit) + 1024
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
 	if err != nil {
 		return TimeRangeResponse{}, fmt.Errorf("read event time range response: %w", err)
@@ -263,7 +232,7 @@ func (c *Client) TimeRange(ctx context.Context, from, to time.Time, stream strin
 		return TimeRangeResponse{}, errors.New("event time range response exceeds bound")
 	}
 	if response.StatusCode != http.StatusOK {
-		return TimeRangeResponse{}, fmt.Errorf("event time range returned HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(data)))
+		return TimeRangeResponse{}, cursorStatus(response.StatusCode, data)
 	}
 	var result TimeRangeResponse
 	if err := decodeStrict(data, &result); err != nil {
@@ -299,7 +268,7 @@ func (c *Client) Stream(ctx context.Context, after uint64, visit func(eventstrea
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		data, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
-		return fmt.Errorf("event stream returned HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(data)))
+		return cursorStatus(response.StatusCode, data)
 	}
 	if mediaType := strings.Split(response.Header.Get("Content-Type"), ";")[0]; mediaType != "application/x-ndjson" {
 		return fmt.Errorf("event stream Content-Type is %q", response.Header.Get("Content-Type"))

@@ -64,7 +64,7 @@ func (r *run) finish(kind string, payload map[string]any, oversizedCode string) 
 	if err != nil {
 		r.manager.logger.Warn("action_terminal_append_unconfirmed", "invocation_id", r.identity, "after", r.lastSequence, "error", err)
 		event, err = r.readTerminal()
-		// Only retry the journal write after a successful replay to the tail.
+		// Only retry the journal write after a successful lookup of the latest event.
 		// Both attempts compare the previous sequence, so a late first write
 		// and a recovery writer cannot both win.
 		if errors.Is(err, ErrTerminalUnconfirmed) {
@@ -82,28 +82,25 @@ func (r *run) finish(kind string, payload map[string]any, oversizedCode string) 
 func (r *run) readTerminal() (eventstream.Event, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), journalTimeout)
 	defer cancel()
-	cursor := r.lastSequence
-	for {
-		batch, next, last, err := r.manager.journal.ReplayStream(ctx, cursor, 64, StreamName)
-		if err != nil {
-			return eventstream.Event{}, err
-		}
-		for _, event := range batch {
-			if event.Stream != StreamName || event.CorrelationID != r.identity || event.SessionID != r.identity {
-				continue
-			}
-			// A progress event may also have lost its acknowledgement.
-			switch event.Type {
-			case "action.completed", "action.failed", "action.cancelled":
-				return event, nil
-			default:
-				r.lastSequence, r.lastEventID = event.Sequence, event.EventID
-			}
-		}
-		if next >= last || next <= cursor {
-			return eventstream.Event{}, ErrTerminalUnconfirmed
-		}
-		cursor = next
+	events, err := r.manager.journal.LookupAction(ctx, r.identity)
+	if err != nil {
+		return eventstream.Event{}, err
+	}
+	if events == nil {
+		return eventstream.Event{}, errors.New("missing Action start while confirming terminal")
+	}
+	event := events.Last
+	if event.Stream != StreamName || event.SessionID != r.identity || event.CorrelationID != r.identity || event.Sequence < r.lastSequence ||
+		event.Source.ModuleID != r.action.ID || event.Source.Runtime != r.action.Runtime || event.Source.InstanceID != r.identity {
+		return eventstream.Event{}, errors.New("mismatched Action during terminal reconciliation")
+	}
+	switch event.Type {
+	case "action.completed", "action.failed", "action.cancelled":
+		return event, nil
+	default:
+		// A progress event may also have lost its acknowledgement.
+		r.lastSequence, r.lastEventID = event.Sequence, event.EventID
+		return eventstream.Event{}, ErrTerminalUnconfirmed
 	}
 }
 

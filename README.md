@@ -750,6 +750,11 @@ listener:
 | SFTP health | `127.0.0.1:8793` | none | health only |
 | SFTP | `0.0.0.0:2022` | SSH `none`; persistent host identity | filesystem operations only |
 
+[Event Stream](docs/design/event-stream-runtime.md) keeps segmented JSONL
+and a rebuildable bbolt index. Upgrade Event Stream with the Agent, OSD and
+Event Web. Preserve the entire journal directory. Replay is unlimited by
+default. Old Action statuses remain available after eviction and restart.
+
 Event and Evidence token files, journals, captures, video, OCR results, model
 keys, and logs are private operator state. Do not commit
 or publish them.

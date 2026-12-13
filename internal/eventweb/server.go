@@ -236,6 +236,19 @@ func (s *Server) handleOSD(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
+// Preserve cursor errors without exposing upstream messages or credentials.
+func writeCursorError(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, eventstream.ErrCursorExpired):
+		writeError(w, http.StatusGone, "event_cursor_expired", "event cursor has expired")
+	case errors.Is(err, eventstream.ErrCursorAhead):
+		writeError(w, http.StatusConflict, "event_cursor_ahead", "event cursor is ahead of the journal")
+	default:
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
 	if unknown := unknownQuery(r, "after", "limit", "stream"); unknown != "" {
 		writeError(w, http.StatusBadRequest, "invalid_replay_request", "unknown query parameter: "+unknown)
@@ -279,6 +292,9 @@ func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
 		events, next, last, err = s.source.ReplayStream(r.Context(), after, limit, stream)
 	}
 	if err != nil {
+		if writeCursorError(w, err) {
+			return
+		}
 		writeError(w, http.StatusBadGateway, "event_replay_failed", "upstream event replay failed")
 		return
 	}
@@ -298,6 +314,9 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, _, _, err := s.source.Replay(r.Context(), after, 1); err != nil {
+		if writeCursorError(w, err) {
+			return
+		}
 		writeError(w, http.StatusBadGateway, "event_stream_failed", "upstream event stream is unavailable")
 		return
 	}

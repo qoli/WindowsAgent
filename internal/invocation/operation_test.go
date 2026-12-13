@@ -16,14 +16,6 @@ import (
 type testJournal struct{ *eventstream.Store }
 
 func (j testJournal) JournalID() string { return j.Root() }
-func (j testJournal) ReplayStream(ctx context.Context, after uint64, limit int, stream string) ([]eventstream.Event, uint64, uint64, error) {
-	events, next, err := j.ReadStreamAfter(ctx, after, stream, limit)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	last, err := j.LastSequence()
-	return events, next, last, err
-}
 func (j testJournal) Stream(ctx context.Context, after uint64, visit func(eventstream.Event) error) error {
 	for {
 		events, err := j.WaitAfter(ctx, after, 64)

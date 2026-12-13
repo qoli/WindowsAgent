@@ -3,7 +3,9 @@ package invocation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/eventstream"
@@ -11,111 +13,96 @@ import (
 	"github.com/qoli/WindowsAgent/internal/rules"
 )
 
-type interruptedRun struct {
-	instance *run
-	started  eventstream.Event
-	last     eventstream.Event
-}
-
+// Recovery visits only open correlations. The cursor is a stable ID even
+// when our own conditional failure append removes an entry from the page.
 func (m *Manager) recoverInterrupted(ctx context.Context) error {
-	pending := map[string]interruptedRun{}
-	restartTerminated := map[string]*run{}
-	var cursor uint64
+	cursor := ""
 	for {
-		events, next, last, err := m.journal.ReplayStream(ctx, cursor, eventstream.MaxReplayLimit, StreamName)
+		ids, err := m.journal.PendingActions(ctx, cursor)
 		if err != nil {
 			return err
 		}
-		for _, event := range events {
-			if event.Stream != StreamName || event.CorrelationID == "" {
+		for _, id := range ids {
+			if id <= cursor {
+				return errors.New("pending Action page did not advance")
+			}
+			cursor = id
+			events, err := m.journal.LookupAction(ctx, id)
+			if err != nil {
+				return err
+			}
+			r, err := m.restore(id, events)
+			if err != nil {
+				return fmt.Errorf("restore interrupted invocation %s: %w", id, err)
+			}
+			if r.sealed {
 				continue
 			}
-			switch event.Type {
-			case "action.started":
-				var payload struct {
-					RuleVersion   *rules.Version `json:"ruleVersion"`
-					Lifecycle     string         `json:"lifecycle"`
-					Interruptible bool           `json:"interruptible"`
-					ExpiresAt     time.Time      `json:"expiresAt"`
-				}
-				if err := json.Unmarshal(event.Payload, &payload); err != nil {
-					return fmt.Errorf("decode start event %s: %w", event.EventID, err)
-				}
-				action := rules.Action{
-					Version: payload.RuleVersion, ID: event.Source.ModuleID, Runtime: event.Source.Runtime,
-					Execution: rules.ActionExecution{Completion: rules.CompletionStream, Lifecycle: payload.Lifecycle, Interruptible: payload.Interruptible},
-				}
-				if !m.hostOwned(event.Source.ModuleID) {
-					action.RuleID = event.Foreground.ExecutableName
-				}
-				instance := &run{
-					manager: m, action: action, identity: event.CorrelationID, state: StateFailed,
-					ctx: context.Background(), cancel: func() {},
-					foreground:            foreground.Info{ExecutableName: event.Foreground.ExecutableName},
-					foregroundUnavailable: event.Foreground.Available != nil && !*event.Foreground.Available,
-					afterCursor:           event.Sequence - 1, lastEventID: event.EventID, lastSequence: event.Sequence,
-					expiresAt: payload.ExpiresAt,
-				}
-				pending[event.CorrelationID] = interruptedRun{instance: instance, started: event, last: event}
-			case "action.completed", "action.failed", "action.cancelled":
-				if event.Type == "action.failed" {
-					var payload struct {
-						Error     string `json:"error"`
-						ErrorCode string `json:"errorCode"`
-					}
-					if err := json.Unmarshal(event.Payload, &payload); err != nil {
-						return fmt.Errorf("decode terminal event %s: %w", event.EventID, err)
-					}
-					if payload.ErrorCode == "ABORTED_BY_AGENT_RESTART" {
-						if recovered, ok := pending[event.CorrelationID]; ok {
-							recovered.instance.errorCode = payload.ErrorCode
-							recovered.instance.errorText = payload.Error
-							recovered.instance.lastEventID = event.EventID
-							recovered.instance.lastSequence = event.Sequence
-							restartTerminated[event.CorrelationID] = recovered.instance
-						}
-					}
-				}
-				delete(pending, event.CorrelationID)
-			default:
-				if recovered, ok := pending[event.CorrelationID]; ok {
-					recovered.last = event
-					recovered.instance.lastSequence = event.Sequence
-					recovered.instance.lastEventID = event.EventID
-					pending[event.CorrelationID] = recovered
+			last := events.Last
+			_, err = r.appendEvent(ctx, "action.failed", map[string]any{
+				"state": StateFailed, "error": "streaming Action was interrupted because the Windows Agent process exited",
+				"errorCode": "ABORTED_BY_AGENT_RESTART", "previousEventId": last.EventID,
+			})
+			if err != nil {
+				// A lost reply or racing completion must not create a
+				// second terminal. Accept only a confirmed receipt.
+				receipt, replayErr := r.readTerminal()
+				r.publishTerminal(receipt, replayErr)
+				if r.commitErr != nil {
+					return fmt.Errorf("terminalize interrupted invocation %s: %w", id, errors.Join(err, r.commitErr))
 				}
 			}
+			m.logger.Warn("streaming_action_interrupted_by_restart", "invocation_id", id, "action_id", r.action.ID,
+				"started_at", events.Started.ObservedAt, "last_event_id", last.EventID)
 		}
-		cursor = next
-		if cursor >= last {
-			break
-		}
-		if len(events) == 0 {
-			return fmt.Errorf("event replay made no progress at cursor %d of %d", cursor, last)
+		if len(ids) < eventstream.DefaultReplayLimit {
+			return nil
 		}
 	}
-	for identity, instance := range restartTerminated {
-		m.runs[identity] = instance
+}
+
+func (m *Manager) restore(id string, evt *eventstream.ActionEvents) (*run, error) {
+	if evt == nil {
+		return nil, ErrInvocationNotFound
 	}
-	for identity, recovered := range pending {
-		errorText := "streaming Action was interrupted because the Windows Agent process exited"
-		recovered.instance.errorCode = "ABORTED_BY_AGENT_RESTART"
-		recovered.instance.errorText = errorText
-		terminal, err := recovered.instance.appendEvent(ctx, "action.failed", map[string]any{
-			"state": StateFailed, "error": errorText, "errorCode": "ABORTED_BY_AGENT_RESTART",
-			"previousEventId": recovered.last.EventID,
-		})
-		if err != nil {
-			return fmt.Errorf("terminalize interrupted invocation %s: %w", identity, err)
+	start, last := evt.Started, evt.Last
+	if start.Type != "action.started" || start.Sequence == 0 || last.Sequence < start.Sequence ||
+		start.Stream != StreamName || last.Stream != StreamName || start.SessionID != id || last.SessionID != id ||
+		start.CorrelationID != id || last.CorrelationID != id || start.Source != last.Source {
+		return nil, errors.New("invalid indexed Action lifecycle")
+	}
+	var payload struct {
+		RuleID        string         `json:"ruleId"`
+		RuleVersion   *rules.Version `json:"ruleVersion"`
+		Lifecycle     string         `json:"lifecycle"`
+		Interruptible bool           `json:"interruptible"`
+		ExpiresAt     time.Time      `json:"expiresAt"`
+	}
+	if err := json.Unmarshal(start.Payload, &payload); err != nil {
+		return nil, fmt.Errorf("decode start event %s: %w", start.EventID, err)
+	}
+	action := rules.Action{Version: payload.RuleVersion, ID: start.Source.ModuleID, Runtime: start.Source.Runtime,
+		Execution: rules.ActionExecution{Completion: rules.CompletionStream, Lifecycle: payload.Lifecycle, Interruptible: payload.Interruptible}}
+	if !m.hostOwned(action.ID) {
+		action.RuleID = start.Foreground.ExecutableName
+		if payload.RuleID != "" {
+			if !strings.EqualFold(action.RuleID, payload.RuleID) {
+				return nil, errors.New("indexed Action ownership mismatch")
+			}
+			action.RuleID = payload.RuleID
 		}
-		recovered.instance.lastEventID = terminal.EventID
-		m.runs[identity] = recovered.instance
-		m.logger.Warn("streaming_action_interrupted_by_restart",
-			"invocation_id", identity,
-			"action_id", recovered.instance.action.ID,
-			"started_at", recovered.started.ObservedAt,
-			"last_event_id", recovered.last.EventID,
-		)
 	}
-	return nil
+	r := &run{manager: m, action: action, identity: id, ctx: context.Background(), cancel: func() {},
+		foreground:            foreground.Info{ExecutableName: start.Foreground.ExecutableName},
+		foregroundUnavailable: start.Foreground.Available != nil && !*start.Foreground.Available,
+		afterCursor:           start.Sequence - 1, lastEventID: last.EventID, lastSequence: last.Sequence, expiresAt: payload.ExpiresAt}
+	switch last.Type {
+	case "action.completed", "action.failed", "action.cancelled":
+		r.sealed = true
+		r.publishTerminal(last, nil)
+		if r.commitErr != nil {
+			return nil, r.commitErr
+		}
+	}
+	return r, nil
 }

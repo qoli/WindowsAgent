@@ -55,6 +55,7 @@ type fakeScriptExecutor struct {
 }
 
 type fakeActionService struct {
+	cursorErr       error
 	invokeResult    actionrun.Invocation
 	invokeErr       error
 	getResult       actionrun.Invocation
@@ -144,6 +145,7 @@ func (f *fakeActionService) Stop(string) (actionrun.Invocation, error) {
 	return f.stopResult, f.stopErr
 }
 
+func (f *fakeActionService) CheckCursor(context.Context, uint64) error { return f.cursorErr }
 func (f *fakeActionService) Stream(_ context.Context, _ string, after uint64, visit func(eventstream.Event) error) error {
 	f.after = after
 	for _, event := range f.events {
@@ -1273,4 +1275,15 @@ func writeTestScriptPackage(t *testing.T, root string) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestWatchRejectsExpiredCursorBeforeWritingHeaders(t *testing.T) {
+	service := &fakeActionService{cursorErr: eventstream.ErrCursorExpired}
+	server, _ := newTestServerWithActionService(t, service)
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/action-invocations/act_history/events?after=1", nil))
+	if recorder.Code != http.StatusGone || service.after != 0 {
+		t.Fatalf("status=%d stream after=%d", recorder.Code, service.after)
+	}
+	assertErrorCode(t, recorder.Body.Bytes(), "event_cursor_expired")
 }

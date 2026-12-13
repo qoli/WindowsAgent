@@ -61,8 +61,13 @@ func TestAppendReplayAndReopen(t *testing.T) {
 	if last != 2 {
 		t.Fatalf("last sequence = %d", last)
 	}
-	if len(reopened.offsets) != 2 || reopened.offsets[0] != 0 || reopened.offsets[1] <= reopened.offsets[0] {
-		t.Fatalf("reopened offsets = %v", reopened.offsets)
+	var next int64
+	for seq := uint64(1); seq <= 2; seq++ {
+		point, err := reopened.index.point(seq)
+		if err != nil || point.offset != next || point.length == 0 {
+			t.Fatalf("sequence %d offset %d, expected %d: %v", seq, point.offset, next, err)
+		}
+		next += int64(point.length)
 	}
 }
 
@@ -80,8 +85,13 @@ func TestReadAfterUsesIndexedRecordOffset(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(store.offsets) != 3 || store.offsets[0] != 0 || store.offsets[1] <= store.offsets[0] || store.offsets[2] <= store.offsets[1] {
-		t.Fatalf("offsets = %v", store.offsets)
+	var next int64
+	for seq := uint64(1); seq <= 3; seq++ {
+		point, err := store.index.point(seq)
+		if err != nil || point.offset != next || point.length == 0 {
+			t.Fatalf("sequence %d offset %d, expected %d: %v", seq, point.offset, next, err)
+		}
+		next += int64(point.length)
 	}
 	events, err := store.ReadAfter(context.Background(), 1, 1)
 	if err != nil {
@@ -226,6 +236,7 @@ func TestWriteFailurePoisonsStoreAndWakesWaiter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer store.Close() // the injected file failure leaves the index open
 	waitError := make(chan error, 1)
 	go func() {
 		_, err := store.WaitAfter(context.Background(), 0, 10)

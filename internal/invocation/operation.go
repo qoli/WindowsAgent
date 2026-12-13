@@ -64,6 +64,7 @@ func (r *run) execute(spec Spec, op Operation) {
 	r.mu.Unlock()
 	kind, payload := terminal(r.action.Execution.Lifecycle, output, err, cancelled)
 	r.finish(kind, payload, spec.OversizedCode)
+	r.manager.retire(r)
 }
 
 func (r *run) call(spec Spec, op Operation) (output json.RawMessage, err error) {

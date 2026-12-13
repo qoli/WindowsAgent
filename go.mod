@@ -9,6 +9,7 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2
 	github.com/whiteboxsolutions/go-ole v1.0.7
 	github.com/whiteboxsolutions/winapi v1.0.24
+	go.etcd.io/bbolt v1.4.3
 	go.starlark.net v0.0.0-20231101134539-556fd59b42f6
 	golang.org/x/crypto v0.41.0
 	golang.org/x/image v0.18.0

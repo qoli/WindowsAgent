@@ -3,18 +3,14 @@
 package eventstream
 
 import (
-	"bufio"
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +27,7 @@ const (
 )
 
 var ErrCorrelationConflict = errors.New("event correlation has advanced")
+var ErrCursorExpired = errors.New("event cursor has expired")
 var ErrCursorAhead = errors.New("event cursor is ahead of the journal")
 var ErrEventTooLarge = errors.New("event exceeds maximum encoded size")
 
@@ -91,76 +88,47 @@ type TimeRangeResult struct {
 	Complete     bool
 }
 
-type correlationKey struct{ stream, id string }
-
 type Store struct {
-	latest        map[correlationKey]uint64
-	mu            sync.Mutex
-	root          string
-	path          string
-	file          *os.File
-	lastSequence  uint64
-	offsets       []int64
-	streamOffsets map[string][]streamOffset
-	fatalErr      error
-	closed        bool
-	notify        chan struct{}
-	now           func() time.Time
-	random        io.Reader
+	mu                  sync.Mutex
+	root                string
+	file                *os.File
+	options             Options
+	index               *journalIndex
+	first, lastSequence uint64
+	size                int64
+	replayed            uint64
+	fatalErr            error
+	closed              bool
+	notify              chan struct{}
+	now                 func() time.Time
+	random              io.Reader
 }
 
-type streamOffset struct {
-	sequence uint64
-	offset   int64
+// CheckCursor lets a streaming transport report expiration before it commits
+// a successful HTTP status. Old records remain available through LookupAction.
+func (s *Store) CheckCursor(ctx context.Context, after uint64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.available(); err != nil {
+		return err
+	}
+	return s.cursorLocked(after)
+}
+func (s *Store) cursorLocked(after uint64) error {
+	if after > s.lastSequence {
+		return fmt.Errorf("%w: cursor=%d lastSequence=%d", ErrCursorAhead, after, s.lastSequence)
+	}
+	if w := s.options.ReplayWindow; w > 0 && s.lastSequence-after > w {
+		return fmt.Errorf("%w: cursor=%d earliestAfter=%d", ErrCursorExpired, after, s.lastSequence-w)
+	}
+	return nil
 }
 
 func ValidateStreamName(stream string) error {
 	return validateIdentifier("stream", stream, true)
-}
-
-func Open(root string) (*Store, error) {
-	if root == "" || !filepath.IsAbs(root) {
-		return nil, errors.New("event journal root must be an absolute path")
-	}
-	if err := os.MkdirAll(root, 0o700); err != nil {
-		return nil, fmt.Errorf("create event journal root: %w", err)
-	}
-	canonicalRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return nil, fmt.Errorf("resolve event journal root: %w", err)
-	}
-	path := filepath.Join(canonicalRoot, JournalFilename)
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("open event journal: %w", err)
-	}
-	latest := make(map[correlationKey]uint64)
-	var offsets []int64
-	streamOffsets := map[string][]streamOffset{}
-	last, err := scanJournal(file, func(event Event, offset int64) error {
-		if event.CorrelationID != "" {
-			latest[correlationKey{event.Stream, event.CorrelationID}] = event.Sequence
-		}
-		offsets = append(offsets, offset)
-		streamOffsets[event.Stream] = append(streamOffsets[event.Stream], streamOffset{sequence: event.Sequence, offset: offset})
-		return nil
-	})
-	if err != nil {
-		file.Close()
-		return nil, fmt.Errorf("validate event journal: %w", err)
-	}
-	return &Store{
-		latest:        latest,
-		root:          canonicalRoot,
-		path:          path,
-		file:          file,
-		lastSequence:  last,
-		offsets:       offsets,
-		streamOffsets: streamOffsets,
-		notify:        make(chan struct{}),
-		now:           time.Now,
-		random:        rand.Reader,
-	}, nil
 }
 
 func (s *Store) Root() string {
@@ -169,6 +137,9 @@ func (s *Store) Root() string {
 	}
 	return s.root
 }
+
+// ReplayedOnOpen counts records rebuilt from JSONL during initialization.
+func (s *Store) ReplayedOnOpen() uint64 { return s.replayed }
 
 func (s *Store) LastSequence() (uint64, error) {
 	if s == nil {
@@ -204,9 +175,14 @@ func (s *Store) Append(ctx context.Context, request AppendRequest) (Event, error
 	if err := ctx.Err(); err != nil {
 		return Event{}, err
 	}
-	key := correlationKey{request.Stream, request.CorrelationID}
-	if expected := request.ExpectedPreviousSequence; expected != nil && s.latest[key] != *expected {
-		return Event{}, fmt.Errorf("%w: expected sequence %d, got %d", ErrCorrelationConflict, *expected, s.latest[key])
+	if expected := request.ExpectedPreviousSequence; expected != nil {
+		latest, err := s.index.latest(request.Stream, request.CorrelationID)
+		if err != nil {
+			return Event{}, s.poison(err)
+		}
+		if latest != *expected {
+			return Event{}, fmt.Errorf("%w: expected sequence %d, got %d", ErrCorrelationConflict, *expected, latest)
+		}
 	}
 	eventID, err := newEventID(s.random)
 	if err != nil {
@@ -239,9 +215,10 @@ func (s *Store) Append(ctx context.Context, request AppendRequest) (Event, error
 		return Event{}, fmt.Errorf("%w: event requires %d bytes, limit is %d", ErrEventTooLarge, len(encoded)+1, MaxEventBytes)
 	}
 	encoded = append(encoded, '\n')
-	offset, err := s.file.Seek(0, io.SeekEnd)
-	if err != nil {
-		return Event{}, s.poison(fmt.Errorf("seek event journal end: %w", err))
+	if s.lastSequence+1-s.first >= s.options.SegmentEvents || s.size+int64(len(encoded)) > segmentBytes {
+		if err := s.rotate(); err != nil {
+			return Event{}, s.poison(fmt.Errorf("rotate journal: %w", err))
+		}
 	}
 	if _, err := s.file.Write(encoded); err != nil {
 		return Event{}, s.poison(fmt.Errorf("append event record: %w", err))
@@ -249,12 +226,9 @@ func (s *Store) Append(ctx context.Context, request AppendRequest) (Event, error
 	if err := s.file.Sync(); err != nil {
 		return Event{}, s.poison(fmt.Errorf("sync event record: %w", err))
 	}
-	if event.CorrelationID != "" {
-		s.latest[key] = event.Sequence
+	if err := s.indexRecord(event, encoded); err != nil {
+		return Event{}, s.poison(fmt.Errorf("index durable record: %w", err))
 	}
-	s.lastSequence = event.Sequence
-	s.offsets = append(s.offsets, offset)
-	s.streamOffsets[event.Stream] = append(s.streamOffsets[event.Stream], streamOffset{sequence: event.Sequence, offset: offset})
 	close(s.notify)
 	s.notify = make(chan struct{})
 	return event, nil
@@ -274,9 +248,9 @@ func (s *Store) WaitAfter(ctx context.Context, after uint64, limit int) ([]Event
 			return nil, err
 		}
 		last := s.lastSequence
-		if after > last {
+		if err := s.cursorLocked(after); err != nil {
 			s.mu.Unlock()
-			return nil, fmt.Errorf("%w: cursor=%d lastSequence=%d", ErrCursorAhead, after, last)
+			return nil, err
 		}
 		if after < last {
 			s.mu.Unlock()
@@ -307,38 +281,15 @@ func (s *Store) ReadAfter(ctx context.Context, after uint64, limit int) ([]Event
 	if err := s.available(); err != nil {
 		return nil, err
 	}
-	if after > s.lastSequence {
-		return nil, fmt.Errorf("%w: cursor=%d lastSequence=%d", ErrCursorAhead, after, s.lastSequence)
+	if err := s.cursorLocked(after); err != nil {
+		return nil, err
 	}
-	if after == s.lastSequence {
-		return []Event{}, nil
+	count := min(uint64(limit), s.lastSequence-after)
+	seqs := make([]uint64, count)
+	for n := range seqs {
+		seqs[n] = after + uint64(n) + 1
 	}
-	if after >= uint64(len(s.offsets)) {
-		return nil, fmt.Errorf("event journal index is missing sequence %d", after+1)
-	}
-	if _, err := s.file.Seek(s.offsets[after], io.SeekStart); err != nil {
-		return nil, fmt.Errorf("seek event sequence %d: %w", after+1, err)
-	}
-	events := make([]Event, 0, limit)
-	reader := bufio.NewReaderSize(s.file, 64<<10)
-	for expected := after + 1; len(events) < limit; expected++ {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		line, err := reader.ReadBytes('\n')
-		if errors.Is(err, io.EOF) && len(line) == 0 {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read event sequence %d: %w", expected, err)
-		}
-		event, err := decodeJournalRecord(line, expected)
-		if err != nil {
-			return nil, fmt.Errorf("replay event journal: %w", err)
-		}
-		events = append(events, event)
-	}
-	return events, nil
+	return s.readLocked(ctx, seqs, "")
 }
 
 // ReadStreamAfter replays only events from stream while keeping the returned
@@ -362,48 +313,21 @@ func (s *Store) ReadStreamAfter(ctx context.Context, after uint64, stream string
 	if err := s.available(); err != nil {
 		return nil, 0, err
 	}
-	if after > s.lastSequence {
-		return nil, 0, fmt.Errorf("%w: cursor=%d lastSequence=%d", ErrCursorAhead, after, s.lastSequence)
+	if err := s.cursorLocked(after); err != nil {
+		return nil, 0, err
 	}
 	if after == s.lastSequence {
 		return []Event{}, after, nil
 	}
-	indexed := s.streamOffsets[stream]
-	start := sort.Search(len(indexed), func(index int) bool { return indexed[index].sequence > after })
-	if start == len(indexed) {
-		return []Event{}, s.lastSequence, nil
+	seqs, next, err := s.index.streamPage(after, s.lastSequence, stream, limit)
+	if err != nil {
+		return nil, 0, err
 	}
-	end := start + limit
-	if end > len(indexed) {
-		end = len(indexed)
+	events, err := s.readLocked(ctx, seqs, stream)
+	if err != nil {
+		return nil, 0, err
 	}
-	events := make([]Event, 0, end-start)
-	for _, entry := range indexed[start:end] {
-		if err := ctx.Err(); err != nil {
-			return nil, 0, err
-		}
-		if _, err := s.file.Seek(entry.offset, io.SeekStart); err != nil {
-			return nil, 0, fmt.Errorf("seek event sequence %d: %w", entry.sequence, err)
-		}
-		reader := bufio.NewReaderSize(s.file, 64<<10)
-		line, err := reader.ReadBytes('\n')
-		if err != nil {
-			return nil, 0, fmt.Errorf("read event sequence %d: %w", entry.sequence, err)
-		}
-		event, err := decodeJournalRecord(line, entry.sequence)
-		if err != nil {
-			return nil, 0, fmt.Errorf("replay event journal: %w", err)
-		}
-		if event.Stream != stream {
-			return nil, 0, fmt.Errorf("event journal stream index mismatch at sequence %d", event.Sequence)
-		}
-		events = append(events, event)
-	}
-	cursor := events[len(events)-1].Sequence
-	if end == len(indexed) {
-		cursor = s.lastSequence
-	}
-	return events, cursor, nil
+	return events, next, nil
 }
 
 // ReadTimeRange returns events whose producer observation time is in [from, to).
@@ -434,20 +358,19 @@ func (s *Store) ReadTimeRange(ctx context.Context, after uint64, from, to time.T
 	result := TimeRangeResult{Events: make([]Event, 0, limit), NextCursor: after, LastSequence: last, Complete: true}
 	cursor := after
 	for cursor < last {
-		batchLimit := DefaultReplayLimit
-		if remaining := int(last - cursor); remaining < batchLimit {
-			batchLimit = remaining
-		}
-		batch, err := s.ReadAfter(ctx, cursor, batchLimit)
+		batch, next, err := s.ReadStreamAfter(ctx, cursor, stream, DefaultReplayLimit)
 		if err != nil {
 			return TimeRangeResult{}, err
 		}
-		if len(batch) == 0 {
-			break
+		if next <= cursor {
+			return TimeRangeResult{}, errors.New("event time range cursor did not advance")
 		}
+		cursor = next
 		for _, event := range batch {
-			cursor = event.Sequence
-			if event.Stream != stream || event.ObservedAt.Before(from) || !event.ObservedAt.Before(to) {
+			if event.Sequence > last {
+				break
+			}
+			if event.ObservedAt.Before(from) || !event.ObservedAt.Before(to) {
 				continue
 			}
 			if len(result.Events) == limit {
@@ -478,10 +401,14 @@ func (s *Store) Close() error {
 		close(s.notify)
 		s.notify = nil
 	}
-	if err := s.file.Close(); err != nil {
-		return fmt.Errorf("close event journal: %w", err)
+	var err error
+	if s.fatalErr == nil {
+		err = s.checkpoint()
 	}
-	return nil
+	if s.file != nil {
+		err = errors.Join(err, s.file.Close())
+	}
+	return errors.Join(err, s.index.close())
 }
 
 func (s *Store) available() error {
@@ -503,43 +430,6 @@ func (s *Store) poison(err error) error {
 		}
 	}
 	return err
-}
-
-func scanJournal(file *os.File, visit func(Event, int64) error) (uint64, error) {
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return 0, err
-	}
-	reader := bufio.NewReaderSize(file, 64<<10)
-	var last uint64
-	var offset int64
-	for recordNumber := uint64(1); ; recordNumber++ {
-		recordOffset := offset
-		line, err := reader.ReadBytes('\n')
-		if errors.Is(err, io.EOF) {
-			if len(line) != 0 {
-				return 0, fmt.Errorf("event record %d is not newline terminated", recordNumber)
-			}
-			break
-		}
-		if err != nil {
-			return 0, fmt.Errorf("read event record %d: %w", recordNumber, err)
-		}
-		event, err := decodeJournalRecord(line, last+1)
-		if err != nil {
-			return 0, fmt.Errorf("event record %d: %w", recordNumber, err)
-		}
-		last = event.Sequence
-		if visit != nil {
-			if err := visit(event, recordOffset); err != nil {
-				return 0, err
-			}
-		}
-		offset += int64(len(line))
-	}
-	if _, err := file.Seek(0, io.SeekEnd); err != nil {
-		return 0, err
-	}
-	return last, nil
 }
 
 func decodeJournalRecord(line []byte, expectedSequence uint64) (Event, error) {

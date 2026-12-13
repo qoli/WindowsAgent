@@ -43,7 +43,9 @@ var ErrJournalOwned = errors.New("another Action manager owns this event journal
 type Journal interface {
 	JournalID() string
 	Append(context.Context, eventstream.AppendRequest) (eventstream.Event, error)
-	ReplayStream(context.Context, uint64, int, string) ([]eventstream.Event, uint64, uint64, error)
+	LookupAction(context.Context, string) (*eventstream.ActionEvents, error)
+	PendingActions(context.Context, string) ([]string, error)
+	CheckCursor(context.Context, uint64) error
 	Stream(context.Context, uint64, func(eventstream.Event) error) error
 }
 
@@ -84,6 +86,7 @@ type Manager struct {
 	shutdown     context.CancelFunc
 	mu           sync.Mutex
 	runs         map[string]*run
+	recent       recentRuns
 	active       map[string]int
 	exclusive    map[string]string
 	releaseOwner func() error
@@ -250,6 +253,9 @@ func (m *Manager) Start(spec Spec, op Operation) (Invocation, error) {
 	}
 	payload["state"], payload["actionId"] = StateRunning, spec.Action.ID
 	payload["lifecycle"], payload["interruptible"] = spec.Action.Execution.Lifecycle, spec.Action.Execution.Interruptible
+	if spec.Action.RuleID != "" {
+		payload["ruleId"] = spec.Action.RuleID
+	}
 	if spec.Action.Version != nil {
 		payload["ruleVersion"] = spec.Action.Version
 	}
@@ -352,24 +358,15 @@ func (m *Manager) Close() error {
 	return m.closeErr
 }
 
-func (m *Manager) lookup(identity string) (*run, error) {
-	if identity == "" || strings.TrimSpace(identity) != identity {
-		return nil, errors.New("canonical invocation ID is required")
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	instance := m.runs[identity]
-	if instance == nil {
-		return nil, ErrInvocationNotFound
-	}
-	return instance, nil
-}
-
 func (r *run) snapshotLocked() Invocation {
 	response := Invocation{
-		RuleVersion: r.action.Version, InvocationID: r.identity, ActionID: r.action.ID, RuleID: r.action.RuleID,
+		InvocationID: r.identity, ActionID: r.action.ID, RuleID: r.action.RuleID,
 		Runtime: r.action.Runtime, State: r.state, Execution: r.action.Execution,
 		Error: r.errorText, ErrorCode: r.errorCode, ErrorStage: r.errorStage,
+	}
+	if r.action.Version != nil {
+		v := *r.action.Version
+		response.RuleVersion = &v
 	}
 	if len(r.output) != 0 {
 		response.Output = append(json.RawMessage(nil), r.output...)

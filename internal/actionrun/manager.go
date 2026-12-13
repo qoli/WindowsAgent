@@ -102,6 +102,9 @@ func (m *Manager) Close() error {
 
 func (m *Manager) Stop(id string) (Invocation, error) { return m.lifecycle.Stop(id) }
 func (m *Manager) Get(id string) (Invocation, error)  { return m.lifecycle.Get(id) }
+func (m *Manager) CheckCursor(ctx context.Context, after uint64) error {
+	return m.lifecycle.CheckCursor(ctx, after)
+}
 func (m *Manager) Stream(ctx context.Context, id string, after uint64, visit func(eventstream.Event) error) error {
 	return m.lifecycle.Stream(ctx, id, after, visit)
 }

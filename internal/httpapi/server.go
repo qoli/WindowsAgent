@@ -74,6 +74,7 @@ type ActionService interface {
 	SequenceToolSchema(string) (actionsequence.ToolSchema, error)
 	Get(string) (actionrun.Invocation, error)
 	Stop(string) (actionrun.Invocation, error)
+	CheckCursor(context.Context, uint64) error
 	Stream(context.Context, string, uint64, func(eventstream.Event) error) error
 }
 
@@ -712,6 +713,10 @@ func (s *Server) handleActionEvents(w http.ResponseWriter, r *http.Request, requ
 		s.writeActionError(w, requestID, err)
 		return
 	}
+	if err := s.actions.CheckCursor(r.Context(), after); err != nil {
+		s.writeActionError(w, requestID, err)
+		return
+	}
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -747,6 +752,10 @@ func (s *Server) writeActionError(w http.ResponseWriter, requestID string, err e
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		writeError(w, requestID, http.StatusNotFound, "action_not_found", "Action not found")
+	case errors.Is(err, eventstream.ErrCursorExpired):
+		writeError(w, requestID, http.StatusGone, "event_cursor_expired", err.Error())
+	case errors.Is(err, eventstream.ErrCursorAhead):
+		writeError(w, requestID, http.StatusConflict, "event_cursor_ahead", err.Error())
 	case errors.Is(err, actionrun.ErrTerminalUnconfirmed):
 		writeError(w, requestID, http.StatusServiceUnavailable, "action_terminal_unconfirmed", err.Error())
 	case errors.Is(err, actionrun.ErrInvocationNotFound):

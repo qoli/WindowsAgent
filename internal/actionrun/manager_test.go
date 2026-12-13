@@ -37,16 +37,14 @@ func (j storeJournal) Append(ctx context.Context, request eventstream.AppendRequ
 	return j.store.Append(ctx, request)
 }
 
-func (j storeJournal) ReplayStream(ctx context.Context, after uint64, limit int, stream string) ([]eventstream.Event, uint64, uint64, error) {
-	events, next, err := j.store.ReadStreamAfter(ctx, after, stream, limit)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	last, err := j.store.LastSequence()
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	return events, next, last, nil
+func (j storeJournal) LookupAction(ctx context.Context, id string) (*eventstream.ActionEvents, error) {
+	return j.store.LookupAction(ctx, id)
+}
+func (j storeJournal) PendingActions(ctx context.Context, after string) ([]string, error) {
+	return j.store.PendingActions(ctx, after)
+}
+func (j storeJournal) CheckCursor(ctx context.Context, after uint64) error {
+	return j.store.CheckCursor(ctx, after)
 }
 
 func (j storeJournal) Stream(ctx context.Context, after uint64, visit func(eventstream.Event) error) error {

@@ -260,3 +260,23 @@ func testRequest() eventstream.AppendRequest {
 		Payload:    json.RawMessage(`{"elements":[]}`),
 	}
 }
+
+func TestJournalIndexAuthorizationAndSelectors(t *testing.T) {
+	server := testServer(t)
+	for _, path := range []string{"/v1/events/cursor", "/v1/events/actions?pendingAfter=", "/v1/events/actions?id=act_1"} {
+		rec := httptest.NewRecorder()
+		server.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s without bearer: %d", path, rec.Code)
+		}
+	}
+	for _, path := range []string{"/v1/events/actions", "/v1/events/actions?id=act_1&id=act_2", "/v1/events/actions?id=a&pendingAfter=", "/v1/events/cursor?unknown=1", "/v1/events/cursor?after=-1"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", "Bearer "+testToken)
+		rec := httptest.NewRecorder()
+		server.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s accepted: %d", path, rec.Code)
+		}
+	}
+}

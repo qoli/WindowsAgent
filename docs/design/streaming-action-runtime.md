@@ -145,7 +145,8 @@ limits fail explicitly, with no inferred state or alternate execution path.
 
 ## Restart termination
 
-At startup, the invocation manager replays the durable `action.runs` journal.
+At startup the invocation manager pages through the journal's pending Action
+index and fetches each open correlation's first and latest events.
 Any invocation with `action.started` but no terminal event is restored as a
 queryable failed invocation and receives `action.failed` with
 `errorCode=ABORTED_BY_AGENT_RESTART`. It is never resumed automatically because
@@ -156,7 +157,16 @@ Failure compensations may declare `critical=True` and an individual bounded
 receives an independent timeout, so a blocked UI cleanup cannot consume the
 throttle-zero or input-hold STOP budget.
 
+Active invocations reside in memory until completion. The receipt cache
+keeps at most 128 terminal invocations with a combined output and error budget
+of 8 MiB. Status, watch and idempotent stop queries for older invocations
+resolve the original records through the disk index, including after restart.
+Unconfirmed commits cannot populate this cache.
+
+Run `go test ./internal/invocation -run '^TestJournalRetention$' -count=1 -v -args -journal-soak`
+to exercise 24-hour and 72-hour checkpoints at one synthetic invocation
+per minute, using real durable writes and accelerated producer timestamps.
+
 ## Deferred
 
-- retention or external indexing of the in-memory invocation status map;
 - timer scheduling and event dispatch for Rule v6 registration declarations.

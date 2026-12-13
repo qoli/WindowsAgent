@@ -34,6 +34,9 @@ func run() error {
 	flags := flag.NewFlagSet("windows-event-stream", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var listen, dataDir, tokenFile, logFile string
+	var options eventstream.Options
+	flags.Uint64Var(&options.SegmentEvents, "segment-events", eventstream.DefaultSegmentEvents, "maximum events per segment")
+	flags.Uint64Var(&options.ReplayWindow, "replay-window-events", 0, "maximum event replay age in records; zero retains all cursors")
 	flags.StringVar(&listen, "listen", "127.0.0.1:8788", "loopback HTTP listen address")
 	flags.StringVar(&dataDir, "data-dir", "", "absolute event journal data directory")
 	flags.StringVar(&tokenFile, "token-file", "", "absolute file containing the local event API bearer token")
@@ -71,7 +74,7 @@ func run() error {
 	}
 	initializationStarted := time.Now()
 	logger.Info("event_stream_initializing", "stage", "journal-open", "pid", os.Getpid())
-	store, err := eventstream.Open(dataDir)
+	store, err := eventstream.OpenWithOptions(dataDir, options)
 	if err != nil {
 		logger.Error("event_stream_initialization_failed", "stage", "journal-open", "pid", os.Getpid(),
 			"duration_ms", time.Since(initializationStarted).Milliseconds(), "error", err)
@@ -101,7 +104,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	logger.Info("event_stream_started", "listen", listener.Addr().String(), "root", store.Root(), "last_sequence", last,
+	logger.Info("event_stream_started", "listen", listener.Addr().String(), "root", store.Root(), "last_sequence", last, "replayed_records", store.ReplayedOnOpen(),
 		"pid", os.Getpid(), "startup_duration_ms", time.Since(initializationStarted).Milliseconds())
 
 	signalContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

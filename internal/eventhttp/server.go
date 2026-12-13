@@ -69,6 +69,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	case "/v1/events/actions", "/v1/events/cursor":
+		s.handleIndex(w, r)
 	case "/v1/events":
 		if !s.authorized(r) {
 			w.Header().Set("WWW-Authenticate", "Bearer")
@@ -150,8 +152,7 @@ func (s *Server) handleTimeRange(w http.ResponseWriter, r *http.Request) {
 		limit = int(limitValue)
 	}
 	result, err := s.store.ReadTimeRange(r.Context(), after, from, to, streamValues[0], limit)
-	if errors.Is(err, eventstream.ErrCursorAhead) {
-		writeError(w, http.StatusConflict, "event_cursor_ahead", err.Error())
+	if cursorError(w, err) {
 		return
 	}
 	if err != nil {
@@ -174,13 +175,10 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_stream_request", err.Error())
 		return
 	}
-	last, err := s.store.LastSequence()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "event_stream_failed", err.Error())
-		return
-	}
-	if after > last {
-		writeError(w, http.StatusConflict, "event_cursor_ahead", fmt.Sprintf("%v: cursor=%d lastSequence=%d", eventstream.ErrCursorAhead, after, last))
+	if err := s.store.CheckCursor(r.Context(), after); err != nil {
+		if !cursorError(w, err) {
+			writeError(w, http.StatusInternalServerError, "event_stream_failed", err.Error())
+		}
 		return
 	}
 	flusher, ok := w.(http.Flusher)
@@ -278,8 +276,7 @@ func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
 	} else {
 		events, next, err = s.store.ReadStreamAfter(r.Context(), after, stream, limit)
 	}
-	if errors.Is(err, eventstream.ErrCursorAhead) {
-		writeError(w, http.StatusConflict, "event_cursor_ahead", err.Error())
+	if cursorError(w, err) {
 		return
 	}
 	if err != nil {

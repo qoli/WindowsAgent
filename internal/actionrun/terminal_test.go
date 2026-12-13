@@ -36,11 +36,11 @@ func (j *interruptedJournal) Append(ctx context.Context, req eventstream.AppendR
 	return j.storeJournal.Append(ctx, req)
 }
 
-func (j *interruptedJournal) ReplayStream(ctx context.Context, after uint64, limit int, stream string) ([]eventstream.Event, uint64, uint64, error) {
+func (j *interruptedJournal) LookupAction(ctx context.Context, id string) (*eventstream.ActionEvents, error) {
 	if j.offline {
-		return nil, 0, 0, io.ErrUnexpectedEOF
+		return nil, io.ErrUnexpectedEOF
 	}
-	return j.storeJournal.ReplayStream(ctx, after, limit, stream)
+	return j.storeJournal.LookupAction(ctx, id)
 }
 
 func TestTerminalCommitAgreement(t *testing.T) {

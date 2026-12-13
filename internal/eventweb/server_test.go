@@ -374,3 +374,16 @@ func TestProjectionReplaysDirectPointerStart(t *testing.T) {
 		}
 	}
 }
+
+func TestExpiredJournalCursorIsPublicWithoutUpstreamDetails(t *testing.T) {
+	source := &fakeSource{replayErr: errors.Join(eventstream.ErrCursorExpired, errors.New("private detail"))}
+	server := newTestServer(t, source, &Projection{}, fakeIndicators{})
+	for _, path := range []string{"/api/v1/events?after=0", "/api/v1/events/stream?after=0"} {
+		rec := httptest.NewRecorder()
+		server.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		body := rec.Body.String()
+		if rec.Code != http.StatusGone || !strings.Contains(body, "event_cursor_expired") || strings.Contains(body, "private detail") {
+			t.Fatalf("status %d body %s", rec.Code, body)
+		}
+	}
+}
