@@ -4,7 +4,8 @@
 
 **Landed.** The optional release artifact runs under an interactive Scheduled
 Task managed by Watchdog. A client configured for the same trusted Windows PC
-can discover and select `poe2.profile@1.0.0` and `poe2.skill-links@1.0.0`.
+can discover and select `poe2.profile@1.0.0`, `poe2.skill-links@1.0.0`
+and `poe2.market@1.0.0`.
 GGG authorization, roster references and refresh state live in memory.
 Cross-login credential storage and background synchronization remain deferred.
 See the [operator guide](../../tools/companion/README.md).
@@ -95,8 +96,9 @@ Discovery rejects redirects and unsupported protocol versions.
    array for multi-Skill builds. Each entry carries `id`, `version`,
    `description`, `requiresForeground`, `effects` and `bundleSha256`. The
    host registers up to 16 unique IDs with one version per ID. No entry
-   can add another account route. These integrations support only
-   `account.read` and require no foreground process.
+   can add another account route. Each Skill declares exactly one effect,
+   `account.read` or `public.read`, and requires no foreground process.
+   Only an `account.read` Skill may own the session account endpoints.
 
 2. The Harness checks the catalog's exact bytes against the SHA-256
    produced by its own reviewed build. It then selects an exact ID and
@@ -173,6 +175,17 @@ The two operations share roster identity, authorization, refresh and
 cooldown across Skills. Each character read fetches upstream once.
 An identity mismatch invalidates the reference in both Skills. The example above lacks link evidence. It cannot establish that
 Lightning Rod has an empty socket. Profile-only questions require no foreground game. The Agent supplies the fixed transport upgrade.
+
+The [market guide](../../internal/poe2market/SKILL.md) covers public
+catalogs and one bounded search on the PoE2 trade site. This provider owns
+an independent HTTP client, fixed host, operation lock and rate-limit
+windows. It receives no account session, credentials or browser state.
+One search makes a single query and fetches up to ten top listings in one
+batch when hits exist. The projection retains rank, price, gold fee, item
+properties and modifiers. Missing rows are explicit. Seller identity,
+interaction tokens, arbitrary request payloads and trading actions are
+outside this contract. A Harness chooses the league and compares evidence
+to separately authorized character or stash observations.
 
 ## Trust and failure boundaries
 

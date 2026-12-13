@@ -34,11 +34,13 @@ func object(fields obj, required ...string) obj {
 }
 func array(item obj) obj { return obj{"type": "array", "items": item} }
 
-func New() (*c.Server, error) {
+// New supplies the primary account routes. Additional Skills receive no
+// reference to the profile provider, its HTTP client or its grant.
+func New(additional ...c.Skill) (*c.Server, error) {
 	p := &provider{client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	return p.server()
+	return p.server(additional...)
 }
-func (p *provider) server() (*c.Server, error) {
+func (p *provider) server(additional ...c.Skill) (*c.Server, error) {
 	str := obj{"type": "string"}
 	text := obj{"type": "string", "minLength": 1, "maxLength": 512}
 	character := object(obj{"characterRef": text, "name": text, "league": text, "class": text, "level": obj{"type": "integer", "minimum": 1}}, "characterRef", "name", "league", "class", "level")
@@ -82,5 +84,5 @@ func (p *provider) server() (*c.Server, error) {
 		"finish": {Input: object(obj{"code": obj{"type": "string", "minLength": 1, "maxLength": 4096}, "state": text}, "code", "state"), Output: object(obj{"scope": text}, "scope"), Run: p.finish},
 	}
 	links := p.linkSkill(profile.Operations["list-characters"], text, character, result)
-	return c.New(profile, account, links)
+	return c.New(profile, account, append([]c.Skill{links}, additional...)...)
 }

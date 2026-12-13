@@ -7,6 +7,9 @@ user's requested scope before a read.
 
 From this Skill's root, list metadata before choosing the smallest matching
 capability. Listing the catalog does not sign in or read account data.
+Use `public.read` for public sources without signing in. Use `account.read`
+only within the authorized account scope. The account owner always declares
+`account.read`.
 
 ```sh
 scripts/companion.sh catalog

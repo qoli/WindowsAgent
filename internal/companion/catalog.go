@@ -35,7 +35,7 @@ func validateSkill(skill Skill) error {
 	if len(skill.ID) > 64 || len(skill.Version) > 64 || !identifier.MatchString(skill.ID) || !identifier.MatchString(skill.Version) {
 		return fmt.Errorf("invalid Skill identity %q at %q", skill.ID, skill.Version)
 	}
-	if skill.RequiresForeground || len(skill.Effects) != 1 || skill.Effects[0] != "account.read" {
+	if skill.RequiresForeground || len(skill.Effects) != 1 || (skill.Effects[0] != "account.read" && skill.Effects[0] != "public.read") {
 		return fmt.Errorf("unsupported effects for Skill %q", skill.ID)
 	}
 	if strings.TrimSpace(skill.Description) == "" || len(skill.Description) > 1024 || strings.TrimSpace(skill.Guide) == "" || len(skill.Operations) < 1 || len(skill.Operations) > 64 {
@@ -58,6 +58,9 @@ func New(primary Skill, account map[string]Operation, additional ...Skill) (*Ser
 	for i, skill := range skills {
 		if err := validateSkill(skill); err != nil {
 			return nil, err
+		}
+		if skill.ID == primary.ID && skill.Effects[0] != "account.read" {
+			return nil, fmt.Errorf("account owner %q must declare account.read", skill.ID)
 		}
 		if i > 0 && skills[i-1].ID == skill.ID {
 			return nil, fmt.Errorf("duplicate Skill ID %q", skill.ID)

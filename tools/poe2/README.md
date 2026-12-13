@@ -5,6 +5,16 @@ They use the [configured PC](../../.agents/skills/use-windows-pc/references/pc-e
 The portable PC Skill ships separately. Its catalog lists only Remote Skills
 served by the Companion. The snapshot and Currency commands need no Companion.
 
+## Check a market upgrade
+
+Use the [market Remote Skill](../companion/README.md#search-the-poe2-market)
+for a live shortlist. Carry over the confirmed league, character level and
+attributes, then bound the price by the available currency and the fee by
+gold. Compare requirements and modifiers against the selected equipment
+slot and Build. The trade site's DPS can include quality adjustments.
+Keep each source's observation time and distinguish asking prices from
+completed trades. No foreground Action or sign-in is needed for this search.
+
 ## Take a snapshot
 
 Run the [snapshot Action](../../Rules/PathOfExileSteam.exe/Actions/snapshot/TASK.md)

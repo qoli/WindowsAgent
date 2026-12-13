@@ -23,6 +23,7 @@ from companion_client import (
 )
 
 LINKS = "poe2.skill-links@1.0.0"
+MARKET = "poe2.market@1.0.0"
 
 
 class CompanionTests(unittest.TestCase):
@@ -164,7 +165,8 @@ class CompanionTests(unittest.TestCase):
         client = Client(self.origin, self.state)
         catalog = client.discover()
         self.assertEqual(
-            [s["id"] for s in catalog["skills"]], ["poe2.profile", "poe2.skill-links"]
+            [s["id"] for s in catalog["skills"]],
+            ["poe2.market", "poe2.profile", "poe2.skill-links"],
         )
         self.assertEqual(catalog["accountSkill"], "poe2.profile")
         with patch.object(client, "request", wraps=client.request) as fetch:
@@ -176,7 +178,11 @@ class CompanionTests(unittest.TestCase):
             self.assertEqual(fetch.call_args_list[0].kwargs["expected"], client.bundle)
             self.assertEqual(
                 fetch.call_args_list[1].kwargs["expected"],
-                catalog["skills"][1]["bundleSha256"],
+                next(
+                    s["bundleSha256"]
+                    for s in catalog["skills"]
+                    if selection(s) == LINKS
+                ),
             )
             self.assertIn("get-skill-links", bundle["operations"])
             self.assertNotIn("get-profile", bundle["operations"])
@@ -196,6 +202,25 @@ class CompanionTests(unittest.TestCase):
         self.assertEqual(reply["skillId"], "poe2.profile")
         self.assertFalse(reply["result"]["accessValid"])
 
+    def test_public_read_without_account(self):
+        self.start()
+        client = Client(self.origin, self.state)
+        _, bundle = client.load(MARKET)
+        self.assertEqual(bundle["effects"], ["public.read"])
+        self.assertFalse(bundle["requiresForeground"])
+        self.assertEqual(
+            set(bundle["operations"]),
+            {"list-leagues", "get-filters", "find-items", "find-stats", "search"},
+        )
+        self.assertIn("search", bundle["SKILL.md"])
+        with self.assertRaisesRegex(SystemExit, "Account Skill mismatch"):
+            client.select(MARKET, account=True)
+        with self.assertRaisesRegex(SystemExit, "Undeclared"):
+            client.invoke("list-characters", {}, MARKET)
+        with self.assertRaisesRegex(SystemExit, "INVALID_INPUT"):
+            client.invoke("search", {"league": "fixture", "url": "invalid"}, MARKET)
+        self.assertFalse(run(client, self.root, "status")["result"]["accessValid"])
+
     def test_catalog_cannot_redirect_or_downgrade(self):
         self.start()
         client = Client(self.origin, self.state)
@@ -204,9 +229,17 @@ class CompanionTests(unittest.TestCase):
         for invalid in [
             doc | {"protocol": True},
             doc | {"accountSkill": "unknown"},
+            doc | {"accountSkill": "poe2.market"},
+            doc
+            | {
+                "skills": [
+                    entries[0] | {"effects": ["public.read", "account.read"]},
+                    entries[1],
+                ]
+            },
             doc | {"skills": [entries[0]]},
             doc | {"skills": entries * 10},
-            doc | {"skills": [entries[0], entries[0] | {"version": "2.0.0"}]},
+            doc | {"skills": [entries[1], entries[1] | {"version": "2.0.0"}]},
             *[
                 doc | {"skills": [entries[0], entries[1] | overrides]}
                 for overrides in [

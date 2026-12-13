@@ -407,8 +407,12 @@ opens a TLS session through a fixed HTTP Upgrade at `GET /v1/companion` on
 the configured Agent. No separate inbound LAN port or client pairing is
 required. **All clients with network access on the trusted LAN share the
 same authorized account.** GGG sign-in is separate and held in memory.
-Select `poe2.profile@1.0.0` or `poe2.skill-links@1.0.0` without a foreground
-game. The reviewed client checks the exact version, catalog and guide.
+Select `poe2.profile@1.0.0` or `poe2.skill-links@1.0.0` for account reads.
+Select [`poe2.market@1.0.0`](internal/poe2market/SKILL.md) for anonymous
+PoE2 trade searches, including item and stat lookup, prices and gold fees.
+All three work with the game closed. The reviewed client checks the exact
+version, catalog and guide. To update only the enabled Companion, use the
+[scoped update procedure](tools/companion/README.md#update-only-companion).
 
 The optional [PoE2 Harness tools](tools/poe2/README.md) live in the source
 checkout, outside the portable PC Skill. They combine the reviewed profile
@@ -799,7 +803,7 @@ transport upgrade. All other service listeners below are independent.
 
 | Process | Default listener | Authentication | Surface |
 | --- | --- | --- | --- |
-| Companion | Agent `GET /v1/companion` with Upgrade | trusted LAN, TLS server identity, separate account consent | reviewed read-only Skills |
+| Companion | Agent `GET /v1/companion` with Upgrade | trusted LAN, TLS server identity, separate account consent | reviewed public and account reads |
 | Companion readiness | `127.0.0.1:8796` | loopback only | `GET /healthz` checks the local TLS catalog |
 | Event Stream | `127.0.0.1:8788` | Bearer token except health | append, replay, time range, NDJSON stream |
 | Event Web | `127.0.0.1:8790` | none; trusted-network reachability | read-only browser timeline and exact OSD projection |

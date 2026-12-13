@@ -29,6 +29,32 @@ executable and TLS identity remain available for re-enablement. Uninstall
 removes managed executables and tasks. Retained operator state includes the
 identity directory under `companion`.
 
+## Update only Companion
+
+Use this path for an enabled, healthy service in the signed-in session.
+Verify the Windows GUI binary and its SHA-256 against a trusted build.
+Review the catalog pin from that build and use the matching client after
+the update. Preview before applying. Substitute the verified SHA-256.
+
+```powershell
+$update = @{
+    Action = 'Update'
+    CandidatePath = '.\release\windows-companion.exe'
+    ExpectedSha256 = '<reviewed SHA-256>'
+}
+.\scripts\install-windows-companion.ps1 @update
+.\scripts\install-windows-companion.ps1 @update -Apply
+```
+
+A matching installed hash leaves the process running. A change restarts only
+Companion and clears its in-memory grant. The installer checks the task,
+session, executable, certificate, Watchdog PID, configuration and fresh
+health observation. It retains the previous executable in
+`companion\update-<backupId>\windows-companion.exe` under the data directory
+and attempts a verified rollback on failure. Keep the previous matching
+client pin for a deliberate rollback. Verify the catalog and a relevant
+operation from the Harness after updating.
+
 ## Connect from the Harness
 
 Set up [one Windows PC](../../.agents/skills/use-windows-pc/SKILL.md).
@@ -56,8 +82,9 @@ The right to read a character still depends on GGG authorization.
 | --- | --- | --- |
 | `poe2.profile@1.0.0` | `list-characters`, `get-profile` | Selected equipment and skills sections with item details |
 | `poe2.skill-links@1.0.0` | `list-characters`, `get-skill-links` | Skill names, observed children and explicit support markers |
+| `poe2.market@1.0.0` | `list-leagues`, `get-filters`, `find-items`, `find-stats`, `search` | Anonymous trade listings and public lookup tables |
 
-Both use the same authorized roster. A link-only read fetches the character
+The two account Skills use the same authorized roster. A link-only read fetches the character
 once and omits equipment and modifiers from the result. An absent skills
 section has unknown coverage. A null child list and an observed empty list
 remain distinct.
@@ -73,6 +100,32 @@ Missing versions, undeclared operations and mismatched pins stop the request.
 The catalog's `accountSkill` identifies the default selection and account
 owner. For local composition with foreground evidence see the separate
 [PoE2 Harness tools](../poe2/README.md).
+
+## Search the PoE2 market
+
+Select the [market guide](../../internal/poe2market/SKILL.md) without an
+account login. Use the exact league id returned for the chosen market.
+Replace the example league and constraints with the player's intent.
+
+```sh
+invoke_poe2_market() { python3 tools/companion/client.py invoke "$1" --skill poe2.market@1.0.0; }
+python3 tools/companion/client.py guide --skill poe2.market@1.0.0
+echo '{}' | invoke_poe2_market list-leagues
+echo '{}' | invoke_poe2_market get-filters
+echo '{"text":"Cooldown Recovery","group":"gem"}' | invoke_poe2_market find-items
+echo '{"text":"total to Cold Resistance","group":"pseudo"}' | invoke_poe2_market find-stats
+echo '{"league":"Standard","type":"Cooldown Recovery I","limit":3}' | invoke_poe2_market search
+echo '{"league":"Standard","category":"weapon.bow","equipment":{"dps":{"min":32}},"requirements":{"lvl":{"max":18}},"price":{"currency":"exalted","max":2},"fee":{"max":4000}}' | invoke_poe2_market search
+```
+
+The [trade website](https://www.pathofexile.com/trade2/search/poe2)
+provides public website endpoints independent of the character OAuth API.
+Their format and availability may change. Each invocation makes a bounded
+live read. Follow `retryAfterSeconds` on rate limits. Never supply a cookie,
+user credentials or an alternate endpoint. `searchUrl` reopens the search.
+The result contains at most ten offers in site order. `missingIds` identifies
+holes in this sample. Inspect `price` and the separate gold `fee` before
+comparing costs. The Skill cannot contact a seller or execute a trade.
 
 ## Authorize and inspect
 
@@ -114,7 +167,7 @@ root. These tests require no game or account.
 ```sh
 go build -o .build/companion ./cmd/windows-companion
 python3 -m unittest discover -s tools/companion
-go test ./internal/companion ./internal/companionlink ./internal/poe2profile
+go test ./internal/companion ./internal/companionlink ./internal/poe2profile ./internal/poe2market
 ```
 
 Check the [release pins](../../.agents/skills/use-windows-pc/scripts/companion_trust.json)

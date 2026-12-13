@@ -88,6 +88,23 @@ func TestCatalogBindsEachBundleVersionAndOperation(t *testing.T) {
 	}
 }
 
+func TestPublicReadCannotOwnAccount(t *testing.T) {
+	account := fixtureSkill("profile")
+	public := fixtureSkill("market")
+	public.Effects = []string{"public.read"}
+	if _, err := New(public, nil, account); err == nil {
+		t.Fatal("public skill accepted as account owner")
+	}
+	s, err := New(account, map[string]Operation{"status": account.Operations["read"]}, public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(call(t, s, "POST", "/v1/account/status", 200)), `"source":"profile"`) {
+		t.Fatal("public skill acquired account route")
+	}
+	call(t, s, "POST", "/v1/skills/market/versions/1.0.0/operations/read", 200)
+}
+
 func TestCatalogRejectsAmbiguousOrUnsafeRegistrations(t *testing.T) {
 	primary := fixtureSkill("fixture")
 	for name, mutate := range map[string]func(*Skill){
@@ -98,6 +115,7 @@ func TestCatalogRejectsAmbiguousOrUnsafeRegistrations(t *testing.T) {
 		"empty":                             func(s *Skill) { s.Guide = "" },
 		"foreground":                        func(s *Skill) { s.RequiresForeground = true },
 		"unknown effect":                    func(s *Skill) { s.Effects = []string{"other"} },
+		"mixed effects":                     func(s *Skill) { s.Effects = []string{"public.read", "account.read"} },
 		"operation":                         func(s *Skill) { s.Operations["read/more"] = s.Operations["read"] },
 		"missing implementation":            func(s *Skill) { s.Operations["read"] = Operation{} },
 		"oversize":                          func(s *Skill) { s.Guide = strings.Repeat("x", maxBundleBytes) },

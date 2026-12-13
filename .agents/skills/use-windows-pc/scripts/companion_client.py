@@ -72,7 +72,11 @@ def validate_catalog(doc):
         ):
             raise SystemExit("Invalid Skill description")
         if (
-            meta["effects"] != ["account.read"]
+            meta["effects"] not in (["account.read"], ["public.read"])
+            or (
+                meta["id"] == doc["accountSkill"]
+                and meta["effects"] != ["account.read"]
+            )
             or meta["requiresForeground"] is not False
         ):
             raise SystemExit("Unsupported effects")

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/qoli/WindowsAgent/internal/companionlink"
+	"github.com/qoli/WindowsAgent/internal/poe2market"
 	"github.com/qoli/WindowsAgent/internal/poe2profile"
 )
 
@@ -28,7 +29,7 @@ func main() {
 		}
 		return
 	}
-	s, err := poe2profile.New()
+	s, err := poe2profile.New(poe2market.Skill())
 	if err != nil {
 		log.Fatal(err)
 	}

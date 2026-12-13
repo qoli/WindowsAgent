@@ -126,6 +126,22 @@ try {
         $cert = Join-Path $data 'companion\identity\server.crt'
         $pin = (Get-FileHash -LiteralPath $cert).Hash
         $pidBefore = @(Get-Process -Name windows-companion | Where-Object {$_.Path -eq $service})[0].Id
+        $candidate = Join-Path $BinaryDir 'windows-companion.exe'
+        $hash = (Get-FileHash -LiteralPath $candidate).Hash
+        $rejected = $false
+        try {
+            & $setup @params -Action Update -CandidatePath $candidate -ExpectedSha256 ('0' * 64) | Out-Null
+        } catch {
+            if ($_.Exception.Message -notlike 'Unexpected Companion candidate*') { throw }
+            $rejected = $true
+        }
+        if (!$rejected) { throw 'Companion update accepted the wrong hash' }
+        $check = & $setup @params -Action Update -CandidatePath $candidate -ExpectedSha256 $hash | ConvertFrom-Json
+        $same = & $setup @params -Action Update -CandidatePath $candidate -ExpectedSha256 $hash -Apply | ConvertFrom-Json
+        if (!$check.preview -or $check.changed -or $same.preview -or $same.changed -or $check.currentPid -ne $pidBefore -or
+            $same.currentPid -ne $pidBefore -or $check.watchdogPid -ne $same.watchdogPid -or (Get-FileHash $cert).Hash -ne $pin) {
+            throw 'Companion update preview or identical build disturbed the running installation'
+        }
         Stop-ScheduledTask -TaskName $taskName -TaskPath '\'
         $deadline = [DateTime]::UtcNow.AddSeconds(20)
         do {
@@ -142,7 +158,7 @@ try {
         Start-Sleep -Seconds 2
         $final = Wait-Healthy
         if ($final.targets.Count -ne 2 -or (Get-FileHash $cert).Hash -ne $pin) { throw 'Disabled target restored or identity changed' }
-        $result.companion = @{preview=$true; restart=$true; stableCertificate=$true; disabled=$true; idempotent=$true}
+        $result.companion = @{preview=$true; restart=$true; stableCertificate=$true; disabled=$true; idempotent=$true; updatePreflight=$true}
     }
     $result | ConvertTo-Json -Compress
 } finally {
