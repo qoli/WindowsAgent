@@ -94,14 +94,19 @@ function Get-TaskSnapshot {
         [Parameter(Mandatory = $true)][string]$ExpectedDescription,
         [string]$OwnershipLabel = "Scheduled Task"
     )
-    $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+    if ($TaskName -match '[\\/*?\[\]]') { throw "Expected exact root Scheduled Task name: $TaskName" }
+    $task = Get-ScheduledTask -TaskName $TaskName -TaskPath '\' -ErrorAction Stop
     if ([string]$task.Description -cne $ExpectedDescription -or @($task.Actions).Count -ne 1) {
         if ($OwnershipLabel -ceq "target Scheduled Task") {
             throw "target Scheduled Task ownership mismatch: $TaskName"
         }
         throw "$OwnershipLabel ownership mismatch: $TaskName"
     }
-    $info = Get-ScheduledTaskInfo -TaskName $TaskName -ErrorAction Stop
+    if ([int]$task.Settings.RestartCount -ne 0 -or
+        ($TaskName -ine $watchdogTaskName -and @($task.Triggers | Where-Object { $null -ne $_ }).Count -ne 0)) {
+        throw "Competing startup owner for $TaskName. Review repair-windows-watchdog-startup.ps1 before deployment."
+    }
+    $info = Get-ScheduledTaskInfo -TaskName $TaskName -TaskPath '\' -ErrorAction Stop
     return [ordered]@{
         name = $TaskName
         description = [string]$task.Description

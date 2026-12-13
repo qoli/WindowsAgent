@@ -268,6 +268,20 @@ available. A developer who deliberately needs independent startup behavior for
 Capture/Event/OSD/Web/SFTP must pass `-StartupMode Standalone`; it is never
 selected automatically.
 
+Older installations may retain redundant target logon triggers. Run
+`scripts/repair-windows-watchdog-startup.ps1` for a read-only plan and add
+`-Apply` to migrate. Only one same-user logon trigger per exact owned task
+is eligible. Any other trigger, task-level restart, ownership mismatch or
+configuration drift stops the migration. The tool saves the original XML
+under the local Watchdog directory, verifies each change and rolls back a
+partial update. Use `-Restore <backupId>` against the unchanged target
+configuration to restore the triggers. Neither action changes the Watchdog
+sign-in setting or requests a process stop or start.
+
+The opt-in `scripts/tests/verify-watchdog-startup.ps1 -BinaryDir .build`
+uses disposable interactive tasks to test both sign-in settings, trigger
+migration and rollback, target identity and dependency order without signing out.
+
 ## Acceptance
 
 - Removing or stopping the watchdog leaves every monitored process running.

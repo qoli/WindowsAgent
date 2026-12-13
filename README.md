@@ -486,6 +486,12 @@ The Watchdog owns process availability and dependency order only. Its own
 Scheduled Task has no automatic restart. A Watchdog crash leaves other modules
 running and requires explicit diagnosis.
 
+On an existing installation, run `scripts/repair-windows-watchdog-startup.ps1`
+to preview competing sign-in triggers. `-Apply` removes only verified targets'
+redundant logon triggers. Save the returned backup ID for `-Restore <id>`.
+The Watchdog's own sign-in preference is preserved. Install and binary update
+reject competing startup owners before replacing the runtime.
+
 Each recovery checks its declared dependencies and probes readiness within a
 per-target startup budget before applying normal failure thresholds. See the
 [Watchdog contract and interactive acceptance](docs/design/windows-watchdog.md).

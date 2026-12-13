@@ -79,6 +79,20 @@ if ($sourceValidation.ExitCode -ne 0) {
     throw "watchdog rejected the supplied configuration"
 }
 
+# Reject competing startup owners before interrupting the existing service.
+$validatedConfig = Get-Content -LiteralPath $sourceConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+foreach ($target in $validatedConfig.targets) {
+    $name = [string]$target.recovery.scheduledTaskName
+    if ($name -ieq $TaskName -or $name -match '[\\/*?\[\]]') { throw "Invalid managed task name: $name" }
+    $owned = Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction Stop
+    if ($owned.Description -cne $target.recovery.expectedTaskDescription -or @($owned.Actions).Count -ne 1) {
+        throw "Target Scheduled Task ownership mismatch: $name"
+    }
+    if (@($owned.Triggers | Where-Object { $null -ne $_ }).Count -ne 0 -or [int]$owned.Settings.RestartCount -ne 0) {
+        throw "Competing startup owner for $name. Review repair-windows-watchdog-startup.ps1 before installation."
+    }
+}
+
 $existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 if ($existing) {
     if ($existing.Description -ne $taskDescription) {
