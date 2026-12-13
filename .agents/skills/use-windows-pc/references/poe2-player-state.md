@@ -25,6 +25,33 @@ the first [Frost Bomb](https://poe2db.tw/us/Frost_Bomb), and basic currency
 checks on the two equipped hand slots. It does not parse a live guide.
 Review the guide again after a balance change. A new stage needs new rules.
 
+## Read the Currency tab
+
+Use this independent visual handoff for a current stash currency question.
+Require the matched Steam Rule, `poe2/currency-scan` in its live catalog,
+Python with Pillow, and a clear, unfiltered Currency tab at 2560×1440.
+Keep the same page open throughout. From this Skill's root run
+
+```sh
+source scripts/resolve-pc.sh
+work=$(mktemp -d)
+scripts/capture.sh --no-cursor --profile native-png --output-dir "$work" > "$work/frame.json" &&
+  TMPDIR="$work" python3 scripts/poe2_currency.py < "$work/frame.json"
+```
+
+Where a workspace mandates its own screenshot helper, use that helper
+for the native PNG and pipe its JSON to the same reader. The reader invokes
+the finite Action with `{}` and pairs the native image with the checked
+layout within ten seconds on the same PID. No game input or clipboard access.
+
+View the returned `image_path` at native size. Each `slots` entry names a
+fixed 72×72 tile centred at `x,y` in this image. Read only the upper-left
+stack numerals. Use zero for a visibly empty slot and UNKNOWN for an
+obscured or unclear one. Do not count the Roman tier marker. Keep shards
+separate. The crafting well and flexible slots are excluded. Cite the capture
+time and preserve the invocation ID. Never submit the layout as a COPY
+scan. Remove the private working directory after reading the sheet.
+
 ## Bind optional evidence
 
 1. Use the response's `subject` unchanged. Verify the visible name, league,

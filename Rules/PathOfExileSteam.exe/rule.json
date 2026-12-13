@@ -103,6 +103,14 @@
         "completion": "return"
       },
       "registrableAs": []
+    },
+    "poe2/currency-scan": {
+      "path": "Actions/currency-scan",
+      "runtime": "windows-observation-v1",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
     }
   },
   "ephemeralActionSequence": {

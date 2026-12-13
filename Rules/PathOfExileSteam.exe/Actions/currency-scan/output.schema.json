@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "processId", "capturedAt", "source", "hud", "crop", "slots"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+    "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+    "source": {"const": "resident-wgc"},
+    "hud": {"enum": ["KEYBOARD", "CONTROLLER"]},
+    "crop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["left", "top", "width", "height"],
+      "properties": {
+        "left": {"enum": [22, 320]},
+        "top": {"enum": [169, 224]},
+        "width": {"const": 840},
+        "height": {"const": 648}
+      }
+    },
+    "slots": {
+      "type": "array", "minItems": 37, "maxItems": 37,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["row", "column", "x", "y", "name", "nameZh"],
+        "properties": {
+          "row": {"type": "integer", "minimum": 1, "maximum": 9},
+          "column": {"type": "integer", "minimum": 1, "maximum": 9},
+          "x": {"type": "integer", "minimum": 36, "maximum": 804},
+          "y": {"type": "integer", "minimum": 36, "maximum": 612},
+          "name": {"type": "string", "minLength": 1, "maxLength": 48},
+          "nameZh": {"type": "string", "minLength": 1, "maxLength": 20}
+        }
+      }
+    }
+  }
+}

@@ -46,6 +46,9 @@ Use only the capability needed for the requested outcome:
   [PoE2 player-state workflow](references/poe2-player-state.md). Discovery and account
   reads need no foreground game, capture or input. Keep local Rule observations
   separate from account data.
+- **PoE2 Currency tab:** with the page already open, use the
+  [fixed currency handoff](references/poe2-player-state.md#read-the-currency-tab).
+  The Rule identifies the 37 dedicated slots. Read their quantities visually.
 - **Current desktop and foreground:** use the bundled `scripts/capture.sh`. A
   fresh capture is the authority for current visible state and Rule matching.
 - **Filesystem:** use `windows-sftp-v1` for listing, stat, upload, download,

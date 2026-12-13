@@ -1,0 +1,118 @@
+"""Hand the fixed POE2 currency slots to the visual Harness. Never infer counts."""
+
+import hashlib
+import io
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+from PIL import Image
+
+import windowsagent_client as agent
+from poe2_player_state import StateError, read_input, require, utc
+
+RULE = "PathOfExileSteam.exe"
+ACTION = "poe2/currency-scan"
+
+
+def read_page(capture, invoke):
+    require(
+        capture["foreground"]["executable_name"] == RULE
+        and capture["rule"]["status"] == "matched"
+        and capture["rule"]["id"] == RULE
+        and capture["profile"] == "native-png"
+        and capture["include_cursor"] is False
+        and (capture["width"], capture["height"]) == (2560, 1440),
+        "CURRENCY_CAPTURE",
+    )
+    raw = Path(capture.get("png_path") or capture["image_path"]).read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == capture["sha256"], "CURRENCY_DIGEST")
+    report = invoke()
+    ref = report["invocationId"]
+    require(
+        report["actionId"] == ACTION
+        and report["ruleId"] == RULE
+        and report["runtime"] == "windows-observation-v1"
+        and report["state"] == "COMPLETED"
+        and not report.get("errorCode"),
+        "CURRENCY_INVOCATION",
+        ref,
+    )
+    out = report["output"]
+    require(
+        out["schemaVersion"] == 1
+        and out["source"] == "resident-wgc"
+        and out["processId"] == capture["foreground"]["process_id"]
+        and 0
+        <= (utc(out["capturedAt"]) - utc(capture["created_at"])).total_seconds()
+        <= 10,
+        "CURRENCY_EVIDENCE_MISMATCH",
+        ref,
+    )
+    slots, crop = out["slots"], out["crop"]
+    left, top = crop["left"], crop["top"]
+    require(
+        (crop["width"], crop["height"]) == (840, 648)
+        and (out["hud"], left, top) in (("CONTROLLER", 320, 224), ("KEYBOARD", 22, 169))
+        and len(slots) == len({s["name"] for s in slots}) == 37,
+        "CURRENCY_MAP",
+        ref,
+    )
+    with Image.open(io.BytesIO(raw), formats=["PNG"]) as im:
+        require(im.size == (2560, 1440), "CURRENCY_DIMENSIONS", ref)
+        page = im.crop((left, top, left + 840, top + 648)).convert("RGB")
+    # The action and PNG come from distinct WGC frames. Recheck the four
+    # shard rails on the actual decision image before exposing any slots.
+    for shard in slots[-4:]:
+        x, y = shard["x"], shard["y"] - 37
+        require(
+            page.getpixel((x, y))[0] >= 145 and page.getpixel((x, y + 2))[0] <= 35,
+            "CURRENCY_PAGE_CHANGED",
+            ref,
+        )
+    sheet = Image.new("RGB", page.size)
+    for slot in slots:
+        x, y = slot["x"], slot["y"]
+        require(36 <= x <= 804 and 36 <= y <= 612, "CURRENCY_BOUNDS", ref)
+        sheet.paste(page.crop((x - 36, y - 36, x + 36, y + 36)), (x - 36, y - 36))
+    return sheet, {
+        "actionId": ACTION,
+        "invocationId": ref,
+        "captureId": capture["id"],
+        "capturedAt": capture["created_at"],
+        "layoutCheckedAt": out["capturedAt"],
+        "processId": out["processId"],
+        "hud": out["hud"],
+        "slots": slots,
+    }
+
+
+def invoke():
+    url = agent.normalize_base_url(os.environ["WINDOWS_AGENT_HTTP_ORIGIN"])
+    with agent.request(
+        agent.opener(),
+        "POST",
+        url + "/v1/actions/invoke",
+        10,
+        ACTION,
+        {"actionId": ACTION, "inputs": {}},
+    ) as response:
+        require(response.status == 200, "CURRENCY_HTTP")
+        return agent.read_json(response, ACTION)
+
+
+if __name__ == "__main__":
+    try:
+        image, result = read_page(read_input(sys.stdin.buffer), invoke)
+        with tempfile.NamedTemporaryFile(
+            prefix="poe2-currency-", suffix=".png", delete=False
+        ) as f:
+            image.save(f, format="PNG")
+            result["image_path"] = f.name
+        print(json.dumps(result, ensure_ascii=False))
+    except StateError as error:
+        sys.exit(json.dumps(error.detail))
+    except (agent.ClientError, OSError, ValueError, KeyError, TypeError) as error:
+        sys.exit(f"Currency handoff failed: {error}")
