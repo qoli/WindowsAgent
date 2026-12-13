@@ -43,9 +43,21 @@ capabilities remain explicitly on demand.
 The Event Web projection is also a watchdog-managed resident process. It starts
 only after Event Stream is healthy, preventing an interactive-logon race where
 its required event source is unavailable and startup exits terminally. A
-private-LAN-only Event Web listener uses an exact process probe because watchdog
-HTTP probes are deliberately restricted to loopback; live acceptance separately
-verifies the configured `/healthz` endpoint.
+private-LAN Event Web listener has a separate loopback-only readiness endpoint.
+Pair the exact process probe with `GET /healthz` on `127.0.0.1:8795` for
+Event Web and `127.0.0.1:8794` for Action OSD. Both commands support an explicit
+`--health-listen`. Use `--migrate-projection-health` with the binary deployer
+to add these probes for installed targets. Preview with `--validate-only`.
+Preflight and rollback retain the original probes.
+
+Readiness requires an accepted event subscription, even when the journal is
+idle. The OSD also checks progress on the window thread. Disconnection or
+a window stall over three seconds returns HTTP 503 with `status=degraded`.
+An unprojectable event during replay or live streaming stops that subscription
+at the last accepted cursor. HTTP 503 with `status=blocked` and a stable
+`reason` marks the target `REPAIR_REQUIRED`. The consumer stays available
+for diagnosis, the failed sequence is recorded, and no automatic restart is
+attempted. Correct the consumer and explicitly restart it to resume replay.
 
 The watchdog understands only two generic probe types:
 

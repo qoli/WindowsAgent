@@ -19,10 +19,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/qoli/WindowsAgent/internal/actionosd"
+	"github.com/qoli/WindowsAgent/internal/actionprojection"
 	"github.com/qoli/WindowsAgent/internal/captureindicator"
 	"github.com/qoli/WindowsAgent/internal/eventclient"
-	"github.com/qoli/WindowsAgent/internal/eventstream"
 	"github.com/qoli/WindowsAgent/internal/eventweb"
 	"github.com/qoli/WindowsAgent/internal/recordingindicator"
 )
@@ -30,6 +29,7 @@ import (
 const streamRetryDelay = time.Second
 
 type config struct {
+	HealthListen       string
 	Listen             string
 	EventAPIURL        string
 	EventTokenFile     string
@@ -76,11 +76,16 @@ func run(cfg config, logger *slog.Logger) error {
 	projection := &eventweb.Projection{}
 	startupContext, startupCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer startupCancel()
-	after, err := reconstruct(startupContext, source, projection, cfg.MinimumEventCursor)
-	if err != nil {
+	consumer := actionprojection.New(source, projection.Apply, projection.SetConnection, logger, "event_web")
+	if err := consumer.Reconstruct(startupContext, cfg.MinimumEventCursor); err != nil {
 		return err
 	}
-	projection.SetConnection(true, after)
+	startupCancel()
+	closeHealth, err := consumer.Listen(cfg.HealthListen)
+	if err != nil {
+		return fmt.Errorf("serve Web health: %w", err)
+	}
+	defer closeHealth()
 	web, err := eventweb.New(source, projection, localIndicators{})
 	if err != nil {
 		return fmt.Errorf("initialize event Web interface: %w", err)
@@ -101,12 +106,11 @@ func run(cfg config, logger *slog.Logger) error {
 
 	runContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	streamFatal := make(chan error, 1)
-	go followProjection(runContext, source, projection, after, logger, streamFatal)
+	go consumer.Follow(runContext, streamRetryDelay, nil)
 	serveError := make(chan error, 1)
 	go func() { serveError <- server.Serve(listener) }()
 	logger.Info("event_web_started", "listen", listener.Addr().String(), "event_api_url", cfg.EventAPIURL,
-		"after_cursor", after, "minimum_event_cursor", cfg.MinimumEventCursor)
+		"after_cursor", consumer.State().Cursor, "minimum_event_cursor", cfg.MinimumEventCursor)
 
 	var terminal error
 	serveCompleted := false
@@ -116,8 +120,6 @@ func run(cfg config, logger *slog.Logger) error {
 		if !errors.Is(err, http.ErrServerClosed) {
 			terminal = fmt.Errorf("serve event Web interface: %w", err)
 		}
-	case err := <-streamFatal:
-		terminal = err
 	case <-runContext.Done():
 	}
 	stop()
@@ -145,90 +147,11 @@ func run(cfg config, logger *slog.Logger) error {
 	return nil
 }
 
-func reconstruct(ctx context.Context, source *eventclient.Client, projection *eventweb.Projection, minimum uint64) (uint64, error) {
-	if err := source.Health(ctx); err != nil {
-		return 0, fmt.Errorf("require event service: %w", err)
-	}
-	last, err := source.LastSequence(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("resolve current event cursor: %w", err)
-	}
-	after, err := actionosd.StartupCursor(last, minimum, eventstream.DefaultReplayLimit)
-	if err != nil {
-		return 0, err
-	}
-	for after < last {
-		events, next, currentLast, err := source.Replay(ctx, after, eventstream.DefaultReplayLimit)
-		if err != nil {
-			return 0, fmt.Errorf("reconstruct Web OSD state: %w", err)
-		}
-		for _, event := range events {
-			if err := projection.Apply(event); err != nil {
-				return 0, fmt.Errorf("reconstruct Web OSD event %d: %w", event.Sequence, err)
-			}
-		}
-		if next <= after {
-			return 0, errors.New("event replay did not advance its cursor")
-		}
-		after, last = next, currentLast
-	}
-	projection.SetConnection(true, after)
-	return after, nil
-}
-
-func followProjection(ctx context.Context, source *eventclient.Client, projection *eventweb.Projection, after uint64, logger *slog.Logger, fatal chan<- error) {
-	retryCount := 0
-	for ctx.Err() == nil {
-		healthContext, cancel := context.WithTimeout(ctx, 5*time.Second)
-		healthErr := source.Health(healthContext)
-		cancel()
-		if healthErr != nil {
-			projection.SetConnection(false, after)
-		} else {
-			projection.SetConnection(true, after)
-			var applyErr error
-			streamErr := source.Stream(ctx, after, func(event eventstream.Event) error {
-				if err := projection.Apply(event); err != nil {
-					applyErr = fmt.Errorf("project event %d: %w", event.Sequence, err)
-					return applyErr
-				}
-				after = event.Sequence
-				if retryCount > 0 {
-					logger.Info("event_web_stream_reconnected", "sequence", event.Sequence, "retry_count", retryCount)
-				}
-				retryCount = 0
-				return nil
-			})
-			projection.SetConnection(false, after)
-			if applyErr != nil {
-				select {
-				case fatal <- applyErr:
-				default:
-				}
-				return
-			}
-			if ctx.Err() != nil {
-				return
-			}
-			healthErr = streamErr
-		}
-		retryCount++
-		logger.Warn("event_web_stream_disconnected", "error", healthErr, "after_cursor", after,
-			"retry_count", retryCount, "retry_in_ms", streamRetryDelay.Milliseconds())
-		timer := time.NewTimer(streamRetryDelay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-	}
-}
-
 func parseConfig(arguments []string) (config, error) {
 	flags := flag.NewFlagSet("windows-event-web", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var cfg config
+	flags.StringVar(&cfg.HealthListen, "health-listen", "127.0.0.1:8795", "loopback projection health address")
 	flags.StringVar(&cfg.Listen, "listen", "127.0.0.1:8790", "loopback Web HTTP listen address")
 	flags.StringVar(&cfg.EventAPIURL, "event-api-url", "http://127.0.0.1:8788", "loopback windows-event-stream origin")
 	flags.StringVar(&cfg.EventTokenFile, "event-token-file", "", "absolute event-stream bearer token file")

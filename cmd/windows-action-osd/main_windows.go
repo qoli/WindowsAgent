@@ -21,6 +21,7 @@ import (
 
 	"github.com/lxn/win"
 	"github.com/qoli/WindowsAgent/internal/actionosd"
+	"github.com/qoli/WindowsAgent/internal/actionprojection"
 	"github.com/qoli/WindowsAgent/internal/actionrun"
 	"github.com/qoli/WindowsAgent/internal/captureindicator"
 	"github.com/qoli/WindowsAgent/internal/eventclient"
@@ -67,6 +68,7 @@ var (
 )
 
 type config struct {
+	HealthListen       string
 	EventAPIURL        string
 	EventTokenFile     string
 	LogFile            string
@@ -75,6 +77,7 @@ type config struct {
 }
 
 type overlayWindow struct {
+	projection       *actionprojection.Consumer
 	hwnd             win.HWND
 	dotHWND          win.HWND
 	recordingDotHWND win.HWND
@@ -125,87 +128,36 @@ func run(cfg config, logger *slog.Logger) error {
 	}
 	startupContext, startupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer startupCancel()
-	if err := client.Health(startupContext); err != nil {
-		return fmt.Errorf("require event service: %w", err)
-	}
-	last, err := client.LastSequence(startupContext)
-	if err != nil {
-		return fmt.Errorf("resolve current event cursor: %w", err)
-	}
-	after, err := actionosd.StartupCursor(last, cfg.MinimumEventCursor, eventstream.DefaultReplayLimit)
-	if err != nil {
+	model := &actionosd.Model{}
+	consumer := actionprojection.New(client, model.Apply, nil, logger, "action_osd")
+	if err := consumer.Reconstruct(startupContext, cfg.MinimumEventCursor); err != nil {
 		return err
 	}
-	model := &actionosd.Model{}
-	for after < last {
-		events, next, currentLast, err := client.Replay(startupContext, after, eventstream.DefaultReplayLimit)
-		if err != nil {
-			return fmt.Errorf("reconstruct current Action OSD state: %w", err)
-		}
-		for _, event := range events {
-			if err := model.Apply(event); err != nil {
-				return fmt.Errorf("reconstruct Action OSD event %d: %w", event.Sequence, err)
-			}
-		}
-		if next <= after {
-			return errors.New("event replay did not advance its cursor")
-		}
-		after = next
-		last = currentLast
-	}
-
+	startupCancel()
 	window, err := newOverlayWindow(model, cfg.AllowCapture)
 	if err != nil {
 		return err
 	}
 	defer window.destroy()
-	logger.Info("action_osd_started", "event_api_url", cfg.EventAPIURL, "after_cursor", after,
-		"minimum_event_cursor", cfg.MinimumEventCursor, "capture_excluded", !cfg.AllowCapture)
+	window.projection = consumer
 	if err := window.refresh(); err != nil {
 		return err
 	}
-
+	consumer.WindowTick()
+	closeHealth, err := consumer.Listen(cfg.HealthListen)
+	if err != nil {
+		return fmt.Errorf("serve OSD health: %w", err)
+	}
+	defer closeHealth()
+	logger.Info("action_osd_started", "event_api_url", cfg.EventAPIURL, "after_cursor", consumer.State().Cursor, "minimum_event_cursor", cfg.MinimumEventCursor, "capture_excluded", !cfg.AllowCapture)
 	streamContext, streamCancel := context.WithCancel(context.Background())
 	defer streamCancel()
-	go func() {
-		retryCount := 0
-		for streamContext.Err() == nil {
-			err := client.Stream(streamContext, after, func(event eventstream.Event) error {
-				if err := window.model.Apply(event); err != nil {
-					return err
-				}
-				if retryCount > 0 {
-					logger.Info("action_osd_stream_reconnected",
-						"sequence", event.Sequence,
-						"retry_count", retryCount,
-					)
-				}
-				after = event.Sequence
-				retryCount = 0
-				if event.Stream == actionrun.StreamName {
-					win.PostMessage(window.hwnd, wmModelChanged, 0, 0)
-				}
-				return nil
-			})
-			if streamContext.Err() != nil {
-				return
-			}
-			retryCount++
-			logger.Warn("action_osd_stream_disconnected",
-				"error", err,
-				"after_cursor", after,
-				"retry_count", retryCount,
-				"retry_in_ms", streamRetryDelay.Milliseconds(),
-			)
-			timer := time.NewTimer(streamRetryDelay)
-			select {
-			case <-streamContext.Done():
-				timer.Stop()
-				return
-			case <-timer.C:
-			}
+	hwnd := window.hwnd
+	go consumer.Follow(streamContext, streamRetryDelay, func(event eventstream.Event) {
+		if event.Stream == actionrun.StreamName {
+			win.PostMessage(hwnd, wmModelChanged, 0, 0)
 		}
-	}()
+	})
 
 	var message win.MSG
 	for {
@@ -233,6 +185,7 @@ func parseConfig(args []string, localAppData string) (config, error) {
 	flags := flag.NewFlagSet("windows-action-osd", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var cfg config
+	flags.StringVar(&cfg.HealthListen, "health-listen", "127.0.0.1:8794", "loopback projection health address")
 	flags.StringVar(&cfg.EventAPIURL, "event-api-url", "http://127.0.0.1:8788", "loopback windows-event-stream HTTP origin")
 	flags.StringVar(&cfg.EventTokenFile, "event-token-file", filepath.Join(dataDir, "event-api.token"), "absolute event API token file")
 	flags.StringVar(&cfg.LogFile, "log-file", filepath.Join(dataDir, "logs", "action-osd.jsonl"), "absolute JSON log file")
@@ -414,6 +367,8 @@ func windowProc(hwnd win.HWND, message uint32, wParam, lParam uintptr) uintptr {
 			}
 			if err := activeWindow.refresh(); err != nil {
 				activeWindow.fail(err)
+			} else if activeWindow.projection != nil {
+				activeWindow.projection.WindowTick()
 			}
 		}
 		return 0
@@ -466,6 +421,9 @@ func (w *overlayWindow) refresh() error {
 	}
 	w.capturing = capturing
 	snapshot := w.model.Snapshot(time.Now().UTC())
+	if w.projection != nil && w.projection.Rejected() {
+		snapshot.Visible = false
+	}
 	if !snapshot.Visible {
 		win.ShowWindow(w.hwnd, win.SW_HIDE)
 		win.ShowWindow(w.dotHWND, win.SW_HIDE)

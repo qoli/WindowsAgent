@@ -5,6 +5,7 @@ param(
     [string]$ExecutablePath,
 
     [string]$DataDir = (Join-Path $env:LOCALAPPDATA "gameGuide\windows-capture-agent"),
+    [string]$HealthListen = "127.0.0.1:8795",
     [string]$EventListen = "127.0.0.1:8788",
     [string]$WebListen = "127.0.0.1:8790",
     [string]$TaskName = "gameGuide Windows Event Web",
@@ -91,6 +92,9 @@ if ($EventListen -eq $WebListen) {
     throw "EventListen and WebListen must use different ports"
 }
 
+if ($HealthListen -notmatch '^127\.0\.0\.1:([1-9][0-9]{0,4})$' -or [int]$Matches[1] -gt 65535) {
+    throw "HealthListen requires a valid 127.0.0.1 port"
+}
 $sourceExecutable = [IO.Path]::GetFullPath($ExecutablePath)
 if (-not (Test-Path -LiteralPath $sourceExecutable -PathType Leaf)) {
     throw "Event Web executable does not exist: $sourceExecutable"
@@ -147,6 +151,7 @@ if ((Get-FileHash -Algorithm SHA256 -LiteralPath $sourceExecutable).Hash -ne `
 }
 
 $arguments = @(
+    "--health-listen", (ConvertTo-NativeQuotedArgument $HealthListen),
     "--listen", (ConvertTo-NativeQuotedArgument $WebListen),
     "--event-api-url", (ConvertTo-NativeQuotedArgument ("http://" + $EventListen)),
     "--event-token-file", (ConvertTo-NativeQuotedArgument $eventTokenFile),
@@ -194,8 +199,10 @@ do {
     if ($process) {
         try {
             $health = Invoke-RestMethod -Method Get -Uri ("http://" + $WebListen + "/healthz") -TimeoutSec 2
-            if ($health -and $health.status -eq "ok") { break }
+            $localHealth = Invoke-RestMethod -Method Get -Uri ("http://" + $HealthListen + "/healthz") -TimeoutSec 2
+            if ($health.status -ceq "ok" -and $localHealth.status -ceq "ok" -and $localHealth.pid -eq $process.Id) { break }
         } catch {}
+        $health = $null
     }
     Start-Sleep -Milliseconds 250
 } while ([DateTime]::UtcNow -lt $startDeadline)
@@ -224,5 +231,6 @@ if ($process.MainWindowHandle -ne 0) {
     web_url = "http://$WebListen/"
     event_api = "http://$EventListen"
     cursor = [string]$health.cursor
+    health_url = "http://$HealthListen/healthz"
     log_file = $logFile
 } | ConvertTo-Json

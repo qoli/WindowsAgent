@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-f]{64}$')][string]$PayloadSha256,
     [string]$DataDir = (Join-Path $env:LOCALAPPDATA "gameGuide\windows-capture-agent"),
     [switch]$MigrateStartupGrace,
+    [switch]$MigrateProjectionHealth,
     [bool]$ValidateOnly = $false,
     [ValidateRange(5, 300)][int]$TimeoutSeconds = 45
 )
@@ -243,6 +244,30 @@ function Get-RuntimeState {
     }
 }
 
+function Add-ProjectionHealthProbes {
+    param($Config, [hashtable]$Tasks)
+    $ports = @{"windows-action-osd.exe" = 8794; "windows-event-web.exe" = 8795}
+    foreach ($target in $Config.targets) {
+        $task = $Tasks[$target.recovery.scheduledTaskName]
+        $name = [IO.Path]::GetFileName($task.execute)
+        if (-not $ports.ContainsKey($name)) { continue }
+        $address = "127.0.0.1:" + $ports[$name]
+        if ($task.arguments -match '(?:^|\s)--health-listen') {
+            if ($task.arguments -notmatch '(?:^|\s)--health-listen(?:\s+|=)"?(127\.0\.0\.1:[0-9]{1,5})"?(?:\s|$)') {
+                throw "unrecognized projection health argument: $name"
+            }
+            $address = $Matches[1]
+        }
+        $url = "http://$address/healthz"
+        $probes = @($target.probes | Where-Object { $_.type -ceq "http-json" })
+        if (@($probes | Where-Object { $_.url -ceq $url }).Count) { continue }
+        $target.probes = @($target.probes) + @([pscustomobject]@{
+            type="http-json"; url=$url; timeoutMs=1500; expectedStatusCode=200; expectedJsonStatus="ok"
+        })
+        [pscustomobject]@{id=$target.id; url=$url}
+    }
+}
+
 function Get-StartupPlan {
     param($Config, [hashtable]$Tasks, [int]$MinimumSeconds)
     # Allow one full cold start. Task operations are serial; independent
@@ -450,6 +475,7 @@ $receipt = [ordered]@{
     previous_plan = $null
     startup = New-StartupEvidence
     rollback_startup = New-StartupEvidence
+    projection_probes = @()
     config_migrated = $false
     config_restored = $false
     final_state = $null
@@ -541,11 +567,19 @@ try {
     $receipt.startup_plan = $receipt.previous_plan
     $changes = $receipt.previous_plan.recommended_changes
     $migrate = $MigrateStartupGrace -and $changes.Count -gt 0
+    $previousTargets = $targets
+    if ($MigrateProjectionHealth) {
+        # Keep preflight and rollback bound to the original endpoints.
+        $previousTargets = @((Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json).targets)
+        $receipt.projection_probes = @(Add-ProjectionHealthProbes $config $targetTaskSnapshots)
+        $migrate = $migrate -or $receipt.projection_probes.Count -gt 0
+    }
     if ($migrate) {
         if (((Get-Item -LiteralPath $configPath).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
             throw "cannot migrate a linked Watchdog configuration"
         }
         foreach ($change in $changes) {
+            if (-not $MigrateStartupGrace) { break }
             $target = $targets | Where-Object { $_.id -ceq $change.id }
             $target.recovery.startupGraceMs = $change.recommended_ms
         }
@@ -579,7 +613,7 @@ try {
     }
     $receipt.binaries = @($binaryReceipt)
     $receipt.phase = "preflight"
-    $preflight = Get-RuntimeState -Targets $targets -WatchdogPath $watchdogPath -TargetTaskNames $targetTaskNames
+    $preflight = Get-RuntimeState -Targets $previousTargets -WatchdogPath $watchdogPath -TargetTaskNames $targetTaskNames
     [void](Assert-TaskActionsPreserved -Before $targetTaskSnapshots -State $preflight)
     $receipt.preflight = $preflight
     $receipt.task_actions_preserved = $true
@@ -707,6 +741,7 @@ try {
                 $receipt.config_restored = $true
             }
             $runtimeStopped = $false
+            $targets = $previousTargets
             $rollbackState = Start-VerifiedRuntime $receipt.previous_plan $receipt.rollback_startup
             $receipt.final_state = $rollbackState
             if (-not $rollbackState.healthy) { throw "previous runtime did not recover before rollback deadline" }
@@ -728,6 +763,7 @@ try {
     } elseif ($runtimeStopped -and $watchdogPath) {
         try {
             $runtimeStopped = $false
+            $targets = $previousTargets
             $receipt.final_state = Start-VerifiedRuntime $receipt.previous_plan $receipt.rollback_startup
             if (-not $receipt.final_state.healthy) { throw "independent runtime verification failed" }
         } catch {

@@ -786,6 +786,8 @@ listener:
 | --- | --- | --- | --- |
 | Event Stream | `127.0.0.1:8788` | Bearer token except health | append, replay, time range, NDJSON stream |
 | Event Web | `127.0.0.1:8790` | none; trusted-network reachability | read-only browser timeline and exact OSD projection |
+| Action OSD readiness | `127.0.0.1:8794` | loopback only | `GET /healthz` for stream, projection and window progress |
+| Event Web readiness | `127.0.0.1:8795` | loopback only | `GET /healthz` for stream and projection health |
 | Visual Log | `127.0.0.1:8789` | bearer token except health | read-only status |
 | Evidence Recorder | `127.0.0.1:8792` | bearer token except health | finite runs, status, UTC range ZIP, contact sheet |
 | SFTP health | `127.0.0.1:8793` | none | health only |

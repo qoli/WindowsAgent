@@ -11,9 +11,10 @@ import (
 )
 
 type Observation struct {
-	Healthy bool
-	Detail  string
-	Data    map[string]any
+	Healthy        bool
+	RepairRequired bool
+	Detail         string
+	Data           map[string]any
 }
 
 type Observer interface {
@@ -138,6 +139,17 @@ func (e *Engine) observeTarget(ctx context.Context, target Target, cycleStarted 
 		return nil
 	}
 	runtime.status.Observation = observation.Data
+	if observation.RepairRequired {
+		// A deterministic data error survives a restart. Leave the consumer
+		// available for investigation and keep observing it without mutation.
+		if runtime.status.State != StateRepairRequired || runtime.status.Detail != observation.Detail {
+			e.logger.Error("watchdog_target_repair_required", "target_id", target.ID, "detail", observation.Detail, "observation", observation.Data)
+		}
+		runtime.status.State = StateRepairRequired
+		runtime.status.Detail = observation.Detail
+		runtime.status.ConsecutiveFailures = 0
+		return nil
+	}
 	if observation.Healthy {
 		if runtime.status.State != StateHealthy {
 			e.logger.Info("watchdog_target_healthy", "target_id", target.ID, "detail", observation.Detail,

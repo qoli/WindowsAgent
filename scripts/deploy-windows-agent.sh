@@ -6,7 +6,7 @@ usage() {
   cat <<'EOF'
 Usage: deploy-windows-agent.sh [--host <ssh-host>] [--allow-dirty]
                                [--validate-only] [--timeout-seconds <5-300>]
-                               [--migrate-startup-grace]
+                               [--migrate-startup-grace] [--migrate-projection-health]
 
 Builds every deployed WindowsAgent binary on macOS, stops the installed
 Watchdog and its current configured targets, replaces only their binaries,
@@ -24,6 +24,7 @@ allow_dirty=0
 validate_only=0
 timeout_seconds=45
 migrate_literal='$false'
+projection_literal='$false'
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --host)
@@ -37,6 +38,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --validate-only)
       validate_only=1
+      shift
+      ;;
+    --migrate-projection-health)
+      projection_literal='$true'
       shift
       ;;
     --migrate-startup-grace)
@@ -166,6 +171,7 @@ ssh -o BatchMode=yes "$ssh_host" \
       -DeploymentId '${deployment_id}' \
       -PayloadSha256 '${payload_sha256}' \
       -ValidateOnly:${validate_literal} \
+      -MigrateProjectionHealth:${projection_literal} \
       -MigrateStartupGrace:${migrate_literal} \
       -TimeoutSeconds ${timeout_seconds}\"" >"$remote_output"
 remote_status=$?

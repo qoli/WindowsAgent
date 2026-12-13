@@ -22,6 +22,7 @@ const (
 	StateHealthy           = "HEALTHY"
 	StateUnhealthy         = "UNHEALTHY"
 	StateObservationFailed = "OBSERVATION_FAILED"
+	StateRepairRequired    = "REPAIR_REQUIRED"
 	StateRecovering        = "RECOVERING"
 	StateRecoveryFailed    = "RECOVERY_FAILED"
 	StateBackoff           = "BACKOFF"

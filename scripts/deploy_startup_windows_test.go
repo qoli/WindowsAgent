@@ -64,6 +64,7 @@ function Get-TaskSnapshot {
     param($TaskName,$ExpectedDescription,$OwnershipLabel)
     $exe = switch ($TaskName) {
         "stream" {"windows-event-stream.exe"}
+        "web" {"windows-event-web.exe"}
         "agent" {"windows-capture-agent.exe"}
         default {"windows-watchdog.exe"}
     }
@@ -72,6 +73,10 @@ function Get-TaskSnapshot {
 function Get-RuntimeState {
     param($Targets,$WatchdogPath,$TargetTaskNames)
     if ($script:generation -gt 0 -and $script:tick -lt 6) { throw "premature verification" }
+    if ($case -like "projection*") {
+        $has = @($Targets | Where-Object { $_.id -eq "web" } | ForEach-Object { $_.probes } | Where-Object { $_.type -eq "http-json" }).Count
+        if ($has -ne [int]($script:generation -eq 1)) { throw "wrong health contract during generation $script:generation" }
+    }
     return @{healthy=$true; watchdog=@{process_id=$script:generation}}
 }
 function Assert-TaskActionsPreserved { param($Before,$State) }
@@ -91,12 +96,15 @@ function Read-WatchdogStatus {
                 switch ($case) {
                     "rollback" { $agent.state = "OBSERVATION_FAILED" }
                     "missing" { $agent.id = "unexpected" }
+                    "projectionRollback" { $agent.state = "REPAIR_REQUIRED" }
                     "late" { $agent.state = "CIRCUIT_OPEN" }
                 }
             }
         }
     }
-    return [pscustomobject]@{schemaVersion=1; watchdog=$owner; targets=@([pscustomobject]$agent,[pscustomobject]@{id="stream"; state="HEALTHY"})}
+    $all = @([pscustomobject]$agent,[pscustomobject]@{id="stream"; state="HEALTHY"})
+    if ($case -like "projection*") { $all += [pscustomobject]@{id="web"; state="HEALTHY"} }
+    return [pscustomobject]@{schemaVersion=1; watchdog=$owner; targets=$all}
 }
 $script:generation=0
 `
@@ -115,7 +123,7 @@ foreach ($name in $names) {
     [IO.File]::WriteAllText($path, "candidate")
     Add-Content $sum ((Get-FileHash $path).Hash.ToLowerInvariant()+"  "+$file) -Encoding ASCII
 }
-foreach ($case in @("preview","rollback","missing","late","preserve")) {
+foreach ($case in @("preview","rollback","missing","late","preserve","projection","projectionRollback")) {
     foreach ($name in $names) { [IO.File]::WriteAllText((Join-Path $root ("windows-"+$name+".exe")), "original") }
     $targets = foreach ($id in @("agent","stream")) {
         $deps = @()
@@ -123,10 +131,21 @@ foreach ($case in @("preview","rollback","missing","late","preserve")) {
         @{id=$id; startAfterHealthy=$deps; probes=@(@{type="http-json"; timeoutMs=1000})
           recovery=@{scheduledTaskName=$id;expectedTaskDescription="fixture";startupGraceMs=5000;actionTimeoutMs=20000}}
     }
+    if ($case -like "projection*") {
+        $targets += @{id="web"; startAfterHealthy=@("stream"); probes=@(@{type="process"})
+           recovery=@{scheduledTaskName="web"; expectedTaskDescription="fixture"; startupGraceMs=5000;actionTimeoutMs=20000}}
+    }
     [IO.File]::WriteAllText($configPath, (@{targets=$targets; checkIntervalMs=1000} | ConvertTo-Json -Depth 10))
     $original = (Get-FileHash $configPath).Hash
-    $json = & (Join-Path $PSScriptRoot "deploy.ps1") -PayloadRoot $payload -DataDir $root -PayloadSha256 (Get-FileHash $sum).Hash.ToLowerInvariant() -DeploymentId ([guid]::NewGuid().ToString("N")) -MigrateStartupGrace:($case -ne "preserve") -ValidateOnly:($case -eq "preview")
+    $json = & (Join-Path $PSScriptRoot "deploy.ps1") -PayloadRoot $payload -DataDir $root -PayloadSha256 (Get-FileHash $sum).Hash.ToLowerInvariant() -DeploymentId ([guid]::NewGuid().ToString("N")) -MigrateProjectionHealth:($case -like "projection*") -MigrateStartupGrace:($case -ne "preserve" -and $case -notlike "projection*") -ValidateOnly:($case -eq "preview")
     $r = $json | ConvertFrom-Json
+    if ($case -like "projection*") {
+        if ($r.projection_probes.Count -ne 1 -or $r.projection_probes[0].url -ne "http://127.0.0.1:8795/healthz") { throw $json }
+        if ($case -eq "projection") {
+            if ($r.status -ne "SUCCEEDED" -or !$r.config_migrated -or $r.startup_plan.recommended_changes.Count -ne 2) { throw $json }
+        } elseif ($r.status -ne "ROLLED_BACK" -or !$r.config_restored -or !$r.rollback_verified -or (Get-FileHash $configPath).Hash -ne $original) { throw $json }
+        continue
+    }
     if ($r.previous_plan.wait_seconds -ne 59 -or $r.previous_plan.recommended_changes.Count -ne 2) { throw "plan: $json" }
     if ($case -ne "preserve" -and $r.startup_plan.wait_seconds -ne 204) { throw "critical path: $json" }
     if ($case -ne "late" -and (Get-FileHash $configPath).Hash -ne $original) { throw "configuration changed: $case" }

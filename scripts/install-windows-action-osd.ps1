@@ -5,6 +5,7 @@ param(
     [string]$ExecutablePath,
 
     [string]$DataDir = (Join-Path $env:LOCALAPPDATA "gameGuide\windows-capture-agent"),
+    [string]$HealthListen = "127.0.0.1:8794",
     [string]$EventListen = "127.0.0.1:8788",
     [string]$TaskName = "gameGuide Windows Action OSD",
     [timespan]$Timeout = ([timespan]::FromSeconds(20)),
@@ -58,6 +59,9 @@ if ($eventPort -lt 1 -or $eventPort -gt 65535) {
     throw "EventListen port must be between 1 and 65535"
 }
 
+if ($HealthListen -notmatch '^127\.0\.0\.1:([1-9][0-9]{0,4})$' -or [int]$Matches[1] -gt 65535) {
+    throw "HealthListen requires a valid 127.0.0.1 port"
+}
 $sourceExecutable = [IO.Path]::GetFullPath($ExecutablePath)
 if (-not (Test-Path -LiteralPath $sourceExecutable -PathType Leaf)) {
     throw "Action OSD executable does not exist: $sourceExecutable"
@@ -114,6 +118,7 @@ if ((Get-FileHash -Algorithm SHA256 -LiteralPath $sourceExecutable).Hash -ne `
 }
 
 $arguments = @(
+    "--health-listen", (ConvertTo-NativeQuotedArgument $HealthListen),
     "--event-api-url", (ConvertTo-NativeQuotedArgument ("http://" + $EventListen)),
     "--event-token-file", (ConvertTo-NativeQuotedArgument $tokenFile),
     "--log-file", (ConvertTo-NativeQuotedArgument $logFile)
@@ -159,13 +164,18 @@ do {
     $process = Get-Process -Name "windows-action-osd" -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -eq $installedExecutable } |
         Select-Object -First 1
-    if ($process) { break }
+    if ($process) {
+        try {
+            $health = Invoke-RestMethod -Method Get -Uri ("http://" + $HealthListen + "/healthz") -TimeoutSec 2
+            if ($health.status -ceq "ok" -and $health.pid -eq $process.Id) { break }
+        } catch {}
+    }
+    $process = $null
     Start-Sleep -Milliseconds 250
 } while ([DateTime]::UtcNow -lt $startDeadline)
 if (-not $process) {
-    throw "scheduled Action OSD did not start; inspect $logFile"
+    throw "scheduled Action OSD did not become healthy; inspect $logFile"
 }
-Start-Sleep -Seconds 2
 $process = Get-Process -Id $process.Id -ErrorAction Stop
 if ($process.Path -ne $installedExecutable -or $process.SessionId -eq 0 -or -not $process.Responding) {
     throw "Action OSD is not a responding interactive-session process"
@@ -184,5 +194,6 @@ if ($process.Path -ne $installedExecutable -or $process.SessionId -eq 0 -or -not
     responding = $process.Responding
     capture_excluded = (-not $AllowCapture.IsPresent)
     event_api = "http://$EventListen"
+    health_url = "http://$HealthListen/healthz"
     log_file = $logFile
 } | ConvertTo-Json

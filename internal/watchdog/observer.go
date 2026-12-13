@@ -55,7 +55,8 @@ func (o *TargetObserver) Observe(ctx context.Context, target Target) (Observatio
 		observation.Data["durationMs"] = time.Since(started).Milliseconds()
 		data[fmt.Sprintf("probe%d", index)] = observation.Data
 		if !observation.Healthy {
-			return Observation{Healthy: false, Detail: observation.Detail, Data: data}, nil
+			observation.Data = data
+			return observation, nil
 		}
 	}
 	return Observation{Healthy: true, Detail: "all configured probes are healthy", Data: data}, nil
@@ -103,6 +104,21 @@ func (o *TargetObserver) observeHTTP(ctx context.Context, probe ProbeConfig) (Ob
 	if len(body) > maxHealthResponseBytes {
 		return Observation{Healthy: false, Detail: "configured HTTP health response exceeds bound",
 			Data: map[string]any{"url": probe.URL, "statusCode": response.StatusCode}}, nil
+	}
+	if response.StatusCode == http.StatusServiceUnavailable && strictjson.Validate(body) == nil {
+		var diagnostic struct {
+			Status         string `json:"status"`
+			Reason         string `json:"reason"`
+			Cursor         uint64 `json:"cursor"`
+			FailedSequence uint64 `json:"failedSequence"`
+		}
+		if json.Unmarshal(body, &diagnostic) == nil && identifierPattern.MatchString(diagnostic.Reason) && len(diagnostic.Reason) <= 80 {
+			if diagnostic.Status == "blocked" || diagnostic.Status == "degraded" {
+				return Observation{RepairRequired: diagnostic.Status == "blocked", Detail: "health check: " + diagnostic.Reason, Data: map[string]any{
+					"url": probe.URL, "statusCode": response.StatusCode, "status": diagnostic.Status, "reason": diagnostic.Reason, "cursor": diagnostic.Cursor, "failedSequence": diagnostic.FailedSequence,
+				}}, nil
+			}
+		}
 	}
 	if response.StatusCode != probe.ExpectedStatusCode {
 		return Observation{Healthy: false, Detail: "configured HTTP health status code does not match",

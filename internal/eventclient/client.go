@@ -252,6 +252,12 @@ func (c *Client) TimeRange(ctx context.Context, from, to time.Time, stream strin
 }
 
 func (c *Client) Stream(ctx context.Context, after uint64, visit func(eventstream.Event) error) error {
+	return c.Subscribe(ctx, after, nil, visit)
+}
+
+// Subscribe calls connected only after the authenticated streaming response
+// has been accepted, even when the journal has no new events.
+func (c *Client) Subscribe(ctx context.Context, after uint64, connected func(), visit func(eventstream.Event) error) error {
 	if c == nil || ctx == nil || visit == nil {
 		return errors.New("event client, context, and visitor are required")
 	}
@@ -272,6 +278,9 @@ func (c *Client) Stream(ctx context.Context, after uint64, visit func(eventstrea
 	}
 	if mediaType := strings.Split(response.Header.Get("Content-Type"), ";")[0]; mediaType != "application/x-ndjson" {
 		return fmt.Errorf("event stream Content-Type is %q", response.Header.Get("Content-Type"))
+	}
+	if connected != nil {
+		connected()
 	}
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 64<<10), eventstream.MaxEventBytes)
