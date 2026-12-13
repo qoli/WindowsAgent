@@ -313,6 +313,55 @@ func TestPoE2TintedQuadGrid(t *testing.T) {
 	}
 }
 
+func TestPoE2DenseQuadRightRail(t *testing.T) {
+	for _, variant := range []string{"rim", "three-lines", "two-lines", "gap", "wrong-colour", "no-rail", "too-few", "false-pitch"} {
+		t.Run(variant, func(t *testing.T) {
+			b := &stashBroker{layout: "QUAD_TOP", pixel: func(x, y int) int {
+				if y == 88 {
+					return 0xffdf80
+				}
+				switch x {
+				case 862:
+					if variant == "no-rail" {
+						return 0
+					}
+					return 0x564a30
+				case 863:
+					if variant == "gap" {
+						return 0x101010
+					}
+					return 0
+				case 864:
+					if variant == "wrong-colour" {
+						return 0x808000
+					}
+					if variant == "two-lines" && y%4 < 2 || variant == "three-lines" && y%4 == 0 {
+						return 0
+					}
+					return 0x803b00
+				}
+				// Nine wide items obscure alternate internal rails on one row.
+				if (x-57)%70 == 0 && (variant == "false-pitch" || y >= 324 && y < 328) &&
+					(x < 650 || variant == "too-few" && x == 687) {
+					return 0x02023e
+				}
+				if (x-22)%35 == 0 {
+					return 0x564a30
+				}
+				return 0x02023e
+			}}
+			slots, err := readStash(t, b)
+			if variant == "rim" || variant == "three-lines" {
+				if err != nil || len(slots) != 288 || b.calls != 13 {
+					t.Fatal(len(slots), b.calls, err)
+				}
+			} else if err == nil {
+				t.Fatal("accepted insufficient quad evidence")
+			}
+		})
+	}
+}
+
 func TestPoE2SnapshotGroupCounters(t *testing.T) {
 	for _, pattern := range []string{"zero", "eight", "suffix", "blank", "pid"} {
 		t.Run(pattern, func(t *testing.T) {

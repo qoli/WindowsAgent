@@ -47,15 +47,23 @@ def edges(pixels, start, pitch, count):
             hits += 1
     return hits
 
-def grid_edges(pixels, start, count):
+def grid_edges(pixels, start, count, rim=False):
     # Both item tints preserve the green step between the rail and its shadow.
     found = 0
     for x in range(start-20, start-20+70*count, 70):
         hits = 0
         for i in range(x, WIDTH*4, WIDTH):
             g = pixels[i]//256%256
-            if g >= 43 and pixels[i]//65536 > g+4 and g-pixels[i-1]//256%256 > 32:
-                hits += 1
+            if g < 43 or pixels[i]//65536 <= g+4 or g-pixels[i-1]//256%256 <= 32:
+                continue
+            if rim:
+                # Final edge at x=862, followed by a black gap and orange frame.
+                gap, frame = pixels[i+1], pixels[i+2]
+                if max(gap//65536, gap//256%256, gap%256) > 12:
+                    continue
+                if frame//65536 < 96 or frame//256%256 < 38 or frame//65536 < 2*(frame//256%256) or frame%256 > 16:
+                    continue
+            hits += 1
         if hits >= 3:
             found += 1
     return found
@@ -144,7 +152,8 @@ def main(ctx):
             # A two-wide item may hide either parity of divider. Require the
             # full pitch signature within each half and 15 rails in every row.
             shared_peak, extra_peak = max(shared_peak, shared), max(extra_peak, extra)
-            if (shared+extra < 15 if quad else shared < 7 or extra > 5):
+            outer = grid_edges(pixels, 862, 1, rim=True) if quad else 0
+            if (shared+extra+outer < 15 if quad else shared < 7 or extra > 5):
                 return job.fail(code="STASH_GRID", message="Grid spacing not verified")
         for col, x in enumerate(xs):
             state = currency_slot(pixels, x) if fixed else slot(pixels, x, 14 if quad else 28)

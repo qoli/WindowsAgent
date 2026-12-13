@@ -19,7 +19,10 @@ atomic. This does not establish tab name, item identity or quantities.
 For normal and quad grids, require a green step beside the shadow on at
 least three scanlines per divider. A two-cell-wide item can obscure either
 set of alternating rails. Require at least 15 visible dividers on every
-quad row. In each half, confirm seven shared dividers and eight intermediate
+quad row. Count the final right rail only when the same three scanlines
+also show the black separator and orange tab rim at the native grid
+boundary. This outer edge contributes to the row total only. In each
+half, confirm seven internal shared dividers and eight intermediate
 dividers, which may be on different rows. Normal rows require at least seven
 shared dividers and at most five intermediate dividers. Reject an unverified
 grid before any hover.
