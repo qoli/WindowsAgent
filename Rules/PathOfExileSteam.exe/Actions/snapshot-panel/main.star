@@ -66,9 +66,9 @@ def index_rows(pixels):
             return selected, i+1
     return 0, 0
 
-def dividers(row, start, pitch, count):
+def gem_dividers(row):
     found = 0
-    for x in range(start-20, start-20+pitch*count, pitch):
+    for x in range(103-20, 103-20+64*11, 64):
         n = 0
         for i in range(x, 848*4, 848):
             if row[i]//65536 > 60 and row[i]//65536 - row[i-1]//65536 > 32:
@@ -76,6 +76,20 @@ def dividers(row, start, pitch, count):
         if n >= 3:
             found += 1
     return found
+
+def grid_lines(edge, first):
+    # A four-pixel column just inside the outer rim crosses all rows. Red
+    # and blue slot overlays both preserve the green step at each rail.
+    count = 0
+    for y in range(first, 840, 70):
+        hits = 0
+        for i in range(y*4, y*4+4):
+            g = edge[i]//256%256
+            if g >= 43 and edge[i]//65536 > g+4 and g-edge[i-4]//256%256 > 32:
+                hits += 1
+        if hits >= 3:
+            count += 1
+    return count
 
 def selected_section(row, centers):
     matches = []
@@ -88,32 +102,40 @@ def selected_section(row, centers):
             matches.append(i+1)
     return matches[0] if len(matches) == 1 else 0
 
-def layout(pid):
-    _, _, row = read(20, 832, 848, 4, pid)
-    if all([row[x-20]//65536 >= 145 and row[1696+x-20]//65536 <= 35 for x in range(201, 688, 81)]):
-        return "CURRENCY", 0
-    _, _, row = read(20, 320, 848, 4, pid)
-    if dividers(row, 103, 64, 11) >= 9:
-        return "GEMS_VISIBLE", 0
-    _, _, row = read(20, 196, 848, 4, pid)
-    if dividers(row, 92, 70, 11) >= 7:
-        small = dividers(row, 57, 70, 12)
-        if small >= 8:
-            return "QUAD", 0
-        if small <= 5:
-            return "NORMAL", 0
-    _, _, row = read(20, 192, 848, 4, pid)
-    active = selected_section(row, [218, 445, 670])
-    if active:
-        return "FRAGMENTS", active
-    _, _, row = read(20, 176, 848, 4, pid)
-    active = selected_section(row, [279, 362, 445, 528, 610])
-    if active:
-        return "SOCKETABLES", active
-    _, _, row = read(20, 204, 848, 4, pid)
-    if all([row[848+x-20]//65536 < 45 and row[1696+x-20]//65536 >= 140
-            for x in [116, 210, 303, 397, 491, 584, 678, 771]]):
-        return "WAYSTONES", 1
+def layout(pid, verify):
+    if not verify:
+        _, _, edge = read(856, 168, 4, 840, pid)
+        if grid_lines(edge, 70) >= 7:
+            extra = grid_lines(edge, 35)
+            if extra >= 8:
+                return "QUAD", 0
+            if extra <= 5:
+                return "NORMAL", 0
+    if not verify or verify == "CURRENCY":
+        _, _, row = read(20, 832, 848, 4, pid)
+        if all([row[x-20]//65536 >= 145 and row[1696+x-20]//65536 <= 35 for x in range(201, 688, 81)]):
+            return "CURRENCY", 0
+    if not verify or verify == "GEMS_VISIBLE":
+        _, _, row = read(20, 320, 848, 4, pid)
+        if gem_dividers(row) >= 9:
+            return "GEMS_VISIBLE", 0
+    if not verify or verify == "FRAGMENTS":
+        _, _, row = read(20, 192, 848, 4, pid)
+        active = selected_section(row, [218, 445, 670])
+        if active:
+            return "FRAGMENTS", active
+    if not verify or verify == "SOCKETABLES":
+        _, _, row = read(20, 176, 848, 4, pid)
+        active = selected_section(row, [279, 362, 445, 528, 610])
+        if active:
+            return "SOCKETABLES", active
+    if not verify or verify == "WAYSTONES":
+        _, _, row = read(20, 204, 848, 4, pid)
+        if all([row[848+x-20]//65536 < 45 and row[1696+x-20]//65536 >= 140
+                for x in [116, 210, 303, 397, 491, 584, 678, 771]]):
+            return "WAYSTONES", 1
+    if verify:
+        return job.fail(code="SNAPSHOT_LAYOUT_CHANGED", message="Missing page signature during verification")
     return "UNSUPPORTED", 0
 
 def main(ctx):
@@ -125,7 +147,7 @@ def main(ctx):
         red = len([v for v in orb if v//65536 > max(v//256%256, v%256)+28])
         panel = "HUD" if red >= 520 else "UNKNOWN"
     if panel == "STASH":
-        kind, section = layout(pid)
+        kind, section = layout(pid, ctx.inputs.get("verifyLayout"))
         _, stamp, sidebar = read(884, 116, 32, 776, pid)
         selected, count = index_rows(sidebar)
         if not selected:

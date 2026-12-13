@@ -1,5 +1,8 @@
-# Select one section header
-Only use with the matching pinned stash title, page and active strip on the
-same PID immediately before the click. The coordinates cover the header
-buttons of the fragment and socketable layouts. Verify the newly selected
-button after the click. Do not click items or a count, or retry.
+# Select one section header or pinned index row
+Require the matching title, page, pinned list and PID immediately before
+the click. For a fragment or socketable section, verify the active strip.
+For a multi-row jump, require the destination within the measured list
+and click inside the coloured label at native x=1008. The selection
+marker to its left is outside the clickable area.
+Park off the list and verify the new selection before proceeding.
+Do not click items or a count, or retry.

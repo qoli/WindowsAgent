@@ -14,8 +14,8 @@ label in the central search region after closing C. No pathfinding.
 Supply {"modifier":"CTRL"} or explicitly select WIN_AS_CTRL when the Windows
 key is mapped to Ctrl. Item copying overwrites the clipboard. Never read or
 restore prior clipboard contents. Only click the verified personal stash
-label or verified fixed section buttons. No item clicks, transfers, crafting,
-purchases or combat.
+label, verified pinned list rows or fixed section buttons. No item clicks,
+transfers, crafting, purchases or combat.
 
 1. Check the live Steam PID and HUD. Use the keyboard character sheet if open,
    otherwise press C once and require its title. Park away from the fields.
@@ -29,11 +29,17 @@ purchases or combat.
    a unique, isolated two-character 倉庫 glyph pair on a fresh native region,
    independently of the recognized string. Revalidate immediately before one
    click. Never match a substring of the guild label. Require the stash title,
-   index frame, selected row and page geometry after the click.
+   index frame, selected row and page geometry after the click. Park the
+   pointer off-grid before the first baseline. Every hover must end parked.
 3. Start at the nearer end of the index and visit all pages with the arrow keys.
-   Preserve original list order in the output. Check the selected
-   row before and after each transition. Use resident WGC grid sweeps, hover
-   extent and fresh foreground-bound item copies. Keep distinct adjacent
+   Preserve original list order in the output. Check the selected row before
+   and after each transition. To reach the initial end or return to Currency
+   across two or more rows, revalidate the pinned list, click the target row
+   once and require the expected selection. Never skip a page in the scan.
+   Discover the layout after each tab change. On a known currency, gem or
+   special page, verify its signature directly when checking the same tab.
+   Use resident WGC grid sweeps, hover extent and fresh foreground-bound
+   item copies. Keep distinct adjacent
    identical items. Verify occupancy again after parking. A skipped or
    unsupported layout, unreadable cell, unverified extent or incomplete view
    makes coverage PARTIAL. No inferred contents or totals.

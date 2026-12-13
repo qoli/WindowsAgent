@@ -47,6 +47,19 @@ def edges(pixels, start, pitch, count):
             hits += 1
     return hits
 
+def grid_edges(pixels, start, count):
+    # Both item tints preserve the green step between the rail and its shadow.
+    found = 0
+    for x in range(start-20, start-20+70*count, 70):
+        hits = 0
+        for i in range(x, WIDTH*4, WIDTH):
+            g = pixels[i]//256%256
+            if g >= 43 and pixels[i]//65536 > g+4 and g-pixels[i-1]//256%256 > 32:
+                hits += 1
+        if hits >= 3:
+            found += 1
+    return found
+
 def currency_frame(pixels):
     # Seven separate flexible-slot top borders, each followed by a shadow.
     for x in range(201, 688, 81):
@@ -114,6 +127,7 @@ def main(ctx):
         rows = [(186+35*r, range(40, 880, 35)) for r in range(start, start+12)]
     else:
         rows = [(203+70*r, range(58, 898, 70)) for r in range(12)]
+    shared_peak, extra_peak = 0, 0
     for row, pair in enumerate(rows):
         y, xs = pair
         fixed = currency and row < 9
@@ -125,10 +139,16 @@ def main(ctx):
                 break
             return job.fail(code="STASH_GEMS", message="First gem row not visible")
         if not gems and not currency:
-            small = edges(pixels, 57, 70, 12)
-            if edges(pixels, 92, 70, 11) < 7 or (small < 8 if quad else small > 5):
+            shared = grid_edges(pixels, 92, 11)
+            extra = grid_edges(pixels, 57, 12)
+            # A two-wide item may hide either parity of divider. Require the
+            # full pitch signature within each half and 15 rails in every row.
+            shared_peak, extra_peak = max(shared_peak, shared), max(extra_peak, extra)
+            if (shared+extra < 15 if quad else shared < 7 or extra > 5):
                 return job.fail(code="STASH_GRID", message="Grid spacing not verified")
         for col, x in enumerate(xs):
             state = currency_slot(pixels, x) if fixed else slot(pixels, x, 14 if quad else 28)
             cells.append({"row": start+row+1, "column": col+1, "x": x, "y": y, "state": state})
+    if quad and (shared_peak < 7 or extra_peak < 8):
+        return job.fail(code="STASH_GRID", message="Quad pitch not verified")
     return {"processId": pid, "times": times, "source": "resident-wgc", "cells": cells}

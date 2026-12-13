@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "version": 1,
-  "title": "Select a verified special stash section",
+  "version": 2,
+  "title": "Select a verified pinned stash row or special section",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
   "taskDocument": "TASK.md",

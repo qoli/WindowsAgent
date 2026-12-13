@@ -156,7 +156,7 @@ func TestPoE2SnapshotLabel(t *testing.T) {
 }
 
 func TestPoE2SnapshotPanel(t *testing.T) {
-	for _, kind := range []string{"HUD", "CHARACTER", "STASH", "hidden-list", "duplicate", "pid", "UNKNOWN"} {
+	for _, kind := range []string{"HUD", "CHARACTER", "STASH", "dense", "unclear", "hidden-list", "duplicate", "pid", "UNKNOWN"} {
 		t.Run(kind, func(t *testing.T) {
 			b := &snapshotFrame{bad: kind, pixel: func(x, y int) int {
 				if kind == "HUD" && y >= 1300 {
@@ -183,8 +183,17 @@ func TestPoE2SnapshotPanel(t *testing.T) {
 						return 0xcd6240
 					}
 				}
-				if y >= 196 && y < 200 && (x-92)%70 == 0 {
+				if x >= 856 && x < 860 && (y-168)%35 == 0 {
+					if kind == "dense" || kind == "unclear" && y < 600 {
+						return 0x3c3145
+					}
+					if (y-168)%70 != 0 {
+						return 0
+					}
 					return 0xc07a50
+				}
+				if x >= 856 && x < 860 {
+					return 0x02023e
 				}
 				return 0x191919
 			}}
@@ -195,11 +204,110 @@ func TestPoE2SnapshotPanel(t *testing.T) {
 				}
 				return
 			}
+			if kind == "dense" || kind == "unclear" {
+				want := map[string]string{"dense": "QUAD", "unclear": "UNSUPPORTED"}[kind]
+				if err != nil || out["panel"] != "STASH" || out["layout"] != want {
+					t.Fatal(out, err)
+				}
+				if kind == "dense" && b.calls != 3 {
+					t.Fatal("grid page should need only title, edge and index")
+				}
+				return
+			}
 			if err != nil || out["panel"] != kind {
 				t.Fatal(out, err)
 			}
 			if kind == "STASH" && (out["layout"] != "NORMAL" || out["selected"] != 2. || out["tabCount"] != 2.) {
 				t.Fatal(out)
+			}
+		})
+	}
+}
+
+func TestPoE2SnapshotVerifyLayout(t *testing.T) {
+	for _, layout := range []string{"CURRENCY", "GEMS_VISIBLE", "FRAGMENTS", "SOCKETABLES", "WAYSTONES"} {
+		t.Run(layout, func(t *testing.T) {
+			b := &snapshotFrame{pixel: func(x, y int) int {
+				switch {
+				case y >= 76 && y < 112:
+					if y == 93 || y == 94 || y == 105 {
+						return 0
+					}
+					return 0xffdf80
+				case x >= 884:
+					if y == 120 || y == 157 || x == 887 {
+						return 0x866942
+					}
+					if x >= 895 && x < 911 && y >= 135 && y <= 143 {
+						return 0xcd6240
+					}
+				case layout == "CURRENCY" && y == 832:
+					return 0xbb8541
+				case layout == "GEMS_VISIBLE" && y >= 320 && y < 324 && (x-103)%64 == 0:
+					return 0xbb8541
+				case layout == "WAYSTONES" && y == 206:
+					return 0xbb8541
+				case layout == "FRAGMENTS" && y == 194, layout == "SOCKETABLES" && y == 178:
+					if x < 310 {
+						return 0xffdf80
+					}
+					return 0xbb8541
+				}
+				return 0
+			}}
+			discovered, err := readSnapshotFrame(t, "snapshot-panel", b, map[string]any{})
+			if err != nil || discovered["layout"] != layout || b.calls < 4 {
+				t.Fatal(discovered, b.calls, err)
+			}
+			b.calls, b.total = 0, 0
+			verified, err := readSnapshotFrame(t, "snapshot-panel", b, map[string]any{"verifyLayout": layout})
+			if err != nil || verified["layout"] != layout || verified["selected"] != 1. || verified["section"] != discovered["section"] || b.calls != 3 {
+				t.Fatal(verified, b.calls, err)
+			}
+			b.calls, b.total = 0, 0
+			wrong := "CURRENCY"
+			if layout == wrong {
+				wrong = "GEMS_VISIBLE"
+			}
+			if _, err := readSnapshotFrame(t, "snapshot-panel", b, map[string]any{"verifyLayout": wrong}); err == nil || b.calls != 2 {
+				t.Fatal("failed to stop on missing layout signature", b.calls, err)
+			}
+		})
+	}
+}
+
+func TestPoE2TintedQuadGrid(t *testing.T) {
+	for _, test := range []string{"tinted", "missing-row", "false-pitch", "wrong-layout"} {
+		t.Run(test, func(t *testing.T) {
+			b := &stashBroker{layout: "QUAD_TOP", pixel: func(x, y int) int {
+				if y == 88 {
+					return 0xffdf80
+				}
+				if (x-22)%35 != 0 || test == "missing-row" && y >= 252 && y < 256 {
+					return 0x02023e
+				}
+				// Wide items can hide alternating sets of the vertical dividers.
+				if (x-57)%70 == 0 && x < 540 && (test == "false-pitch" || y < 300) {
+					return 0x02023e
+				}
+				if (x-92)%70 == 0 && x < 440 && y > 300 && test != "false-pitch" {
+					return 0x02023e
+				}
+				if x > 550 {
+					return 0x67311e
+				}
+				return 0x3c3145
+			}}
+			if test == "wrong-layout" {
+				b.layout = "NORMAL"
+			}
+			slots, err := readStash(t, b)
+			if test == "tinted" {
+				if err != nil || len(slots) != 288 || b.calls != 13 {
+					t.Fatal(len(slots), err)
+				}
+			} else if err == nil {
+				t.Fatal("accepted ambiguous grid")
 			}
 		})
 	}

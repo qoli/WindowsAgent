@@ -5,11 +5,12 @@
   "required": ["expectedProcessId", "x", "y"],
   "properties": {
     "expectedProcessId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
-    "x": {"type": "integer", "minimum": 164, "maximum": 503},
-    "y": {"enum": [158, 163]}
+    "x": {"type": "integer"},
+    "y": {"type": "integer"}
   },
   "oneOf": [
     {"properties": {"x": {"enum": [164, 333, 503]}, "y": {"const": 163}}},
-    {"properties": {"x": {"enum": [209, 271, 334, 396, 457]}, "y": {"const": 158}}}
+    {"properties": {"x": {"enum": [209, 271, 334, 396, 457]}, "y": {"const": 158}}},
+    {"properties": {"x": {"const": 756}, "y": {"enum": [104, 128, 152, 175, 199, 222, 246, 269, 293, 317, 341, 364, 388, 411, 435, 458, 482, 506, 530, 553, 577, 600, 624, 647]}}}
   ]
 }

@@ -75,14 +75,15 @@ def main(ctx):
     pid = first["processId"]
     if mode == "ITEMS" and pid != ctx.inputs["expectedProcessId"]:
         fail("Unexpected stash PID")
-    # A completely empty ITEMS page has no hover or clipboard work. Preserve
-    # the independent final sweep while skipping the unnecessary park/baseline.
+    # ITEMS starts with a clear view and an off-grid pointer. Its initial
+    # sweep is already the baseline. COPY accepts an arbitrary starting hover.
     moving = mode == "COPY" or (mode == "ITEMS" and any([s["state"] != "EMPTY" for s in first["cells"]]))
     if moving:
         footer = {"expectedProcessId": pid, "x": 440, "y": 1136}
         action.on_failure(id="poe2/stash-move", inputs=footer)
-        park(footer)
-        first = sweep(layout, first)
+        if mode == "COPY":
+            park(footer)
+            first = sweep(layout, first)
     cells = []
     occupied, unknown, copied = 0, 0, 0
     covered, probes = {}, 0
@@ -104,7 +105,7 @@ def main(ctx):
             progress("HOVER", i+1, copied)
             point = {"expectedProcessId": pid, "x": slot["x"], "y": slot["y"]}
             action.call(id="poe2/stash-move", inputs=point)
-            task.sleep(milliseconds=140)
+            task.sleep(milliseconds=90 if mode == "ITEMS" else 140)
             if mode == "ITEMS" and not measure(layout, pid, entry, slots, covered):
                 entry["unresolved"] = True
                 partial = True

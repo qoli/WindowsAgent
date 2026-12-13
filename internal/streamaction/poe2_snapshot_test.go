@@ -18,7 +18,7 @@ import (
 type snapshotUI struct {
 	fault, panel                                      string
 	tab, section, clock, clicks, checks, scans, moves int
-	measurements                                      int
+	measurements, jumps                               int
 	scanned                                           []int
 	cancel                                            context.CancelFunc
 	key                                               *inputaction.Package
@@ -148,6 +148,16 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		if err := u.sectionClick.ValidateInput(in); err != nil {
 			return nil, err
 		}
+		if fmt.Sprint(in["x"]) == "756" {
+			if u.tab != 1 || u.panel != "STASH" || fmt.Sprint(in["y"]) != "152" || u.scans != 2 {
+				return nil, errors.New("wrong index target")
+			}
+			u.jumps++
+			if u.fault != "missed-tab" {
+				u.tab = 3
+			}
+			break
+		}
 		if u.tab != 2 || u.panel != "STASH" {
 			return nil, errors.New("invalid section page")
 		}
@@ -202,12 +212,24 @@ func TestPoE2Snapshot(t *testing.T) {
 		return p
 	}
 	normal, section, move := pointer("snapshot-click"), pointer("stash-section-click"), pointer("stash-move")
+	for row := 0; row < 24; row++ {
+		y := ((139+row*63/2)*3 + 2) / 4
+		if err := section.ValidateInput(snapshotObject{"expectedProcessId": 7, "x": 756, "y": y}); err != nil {
+			t.Fatal(err)
+		}
+		if section.ValidateInput(snapshotObject{"expectedProcessId": 7, "x": 678, "y": y}) == nil {
+			t.Fatal("accepted a click on the selection indicator outside the tab")
+		}
+		if section.ValidateInput(snapshotObject{"expectedProcessId": 7, "x": 756, "y": y + 1}) == nil {
+			t.Fatal("accepted a click away from the row centre")
+		}
+	}
 	failures := map[string]string{
 		"guild": "NOT_UNIQUE", "ambiguous": "NOT_UNIQUE", "ignored": "PANEL_MISMATCH", "moved": "LABEL_CHANGED", "lost": "PID_CHANGED", "stale": "STALE_FRAME",
 		"provider": "OCR_SOURCE", "cancel": "cancel", "stuck": "TAB_CHANGED", "section": "WRONG_SECTION", "not-opened": "PANEL_MISMATCH", "broken": "broken scan", "invalid": "schema",
-		"content-changed": "SECTION_CONTENT_CHANGED", "selection-changed": "SECTION_SELECTION_CHANGED",
+		"content-changed": "SECTION_CONTENT_CHANGED", "selection-changed": "SECTION_SELECTION_CHANGED", "missed-tab": "TAB_CHANGED",
 	}
-	for _, test := range []string{"success", "forward", "open", "missing-gem", "unsupported", "counter", "invalid", "guild", "ambiguous", "ignored", "moved", "lost", "stale", "provider", "cancel", "stuck", "section", "not-opened", "broken", "content-changed", "selection-changed"} {
+	for _, test := range []string{"success", "forward", "open", "missing-gem", "unsupported", "counter", "invalid", "guild", "ambiguous", "ignored", "moved", "lost", "stale", "provider", "cancel", "stuck", "section", "not-opened", "broken", "content-changed", "selection-changed", "missed-tab"} {
 		t.Run(test, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -227,6 +249,10 @@ func TestPoE2Snapshot(t *testing.T) {
 				}
 				switch test {
 				case "broken", "section", "stuck", "not-opened":
+				case "missed-tab":
+					if u.jumps != 1 || u.tab != 1 {
+						t.Fatal("repeated unconfirmed click")
+					}
 				case "content-changed", "selection-changed":
 					if u.measurements != 2 || u.tab != 2 {
 						t.Fatal("continued after changed section")
@@ -269,6 +295,9 @@ func TestPoE2Snapshot(t *testing.T) {
 			}
 			if test == "forward" && u.scanned[0] != 1 || test != "forward" && u.scanned[0] != 4 {
 				t.Fatal("did not start at nearest end")
+			}
+			if test == "forward" && u.jumps != 0 || test != "forward" && u.jumps != 1 {
+				t.Fatal("unexpected index jump count")
 			}
 			frames := 0
 			for i, typ := range rep.types {
@@ -386,7 +415,7 @@ func TestPoE2SnapshotItems(t *testing.T) {
 			}
 			switch scenario {
 			case "identical":
-				if result.Result != "COMPLETE" || result.Copied != 2 || c.footprint != 2 || result.Cells[0].Name != result.Cells[2].Name || result.Cells[0].Width != 2 || result.Cells[2].Height != 2 {
+				if result.Result != "COMPLETE" || result.Copied != 2 || c.footprint != 2 || c.sweeps != 2 || result.Cells[0].Name != result.Cells[2].Name || result.Cells[0].Width != 2 || result.Cells[2].Height != 2 {
 					t.Fatal("two identical adjacent items must remain distinct")
 				}
 			case "empty":

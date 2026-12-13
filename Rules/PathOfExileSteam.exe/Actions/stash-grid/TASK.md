@@ -15,3 +15,11 @@ In fixed currency slots, sample the bright count glyph against the dim
 empty illustration. In free slots use the dark neutral empty texture versus
 coloured backgrounds and lit icons. Ambiguity is UNKNOWN. A sweep is not
 atomic. This does not establish tab name, item identity or quantities.
+
+For normal and quad grids, require a green step beside the shadow on at
+least three scanlines per divider. A two-cell-wide item can obscure either
+set of alternating rails. Require at least 15 visible dividers on every
+quad row. In each half, confirm seven shared dividers and eight intermediate
+dividers, which may be on different rows. Normal rows require at least seven
+shared dividers and at most five intermediate dividers. Reject an unverified
+grid before any hover.

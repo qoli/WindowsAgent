@@ -1,1 +1,10 @@
-{"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "additionalProperties": false}
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "verifyLayout": {
+      "enum": ["CURRENCY", "GEMS_VISIBLE", "FRAGMENTS", "SOCKETABLES", "WAYSTONES"]
+    }
+  }
+}

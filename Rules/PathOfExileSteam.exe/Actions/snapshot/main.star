@@ -15,8 +15,9 @@ def fresh(pid, obs, after=""):
         fail("SNAPSHOT_STALE_FRAME")
     return obs
 
-def panel(pid=0, expected="", after=""):
-    p = fresh(pid, action.call(id="poe2/snapshot-panel", inputs={}), after)
+def panel(pid=0, expected="", after="", verify=""):
+    inputs = {"verifyLayout": verify} if verify else {}
+    p = fresh(pid, action.call(id="poe2/snapshot-panel", inputs=inputs), after)
     if p["panel"] == "UNKNOWN" or (expected and p["panel"] != expected):
         fail("SNAPSHOT_PANEL_MISMATCH: expected %s, observed %s" % (expected, p["panel"]))
     return p
@@ -44,12 +45,13 @@ def sheet(start):
     if start["panel"] != "CHARACTER":
         event("CHARACTER", start["panel"], command="C")
         action.call(id="poe2/snapshot-key", inputs={"key": "C"})
-        task.sleep(milliseconds=350)
-    panel(pid, "CHARACTER", start["capturedAt"])
+        # The first keyboard command can also switch the controller HUD.
+        task.sleep(milliseconds=750 if start["panel"] == "HUD" else 350)
+    ready = panel(pid, "CHARACTER", start["capturedAt"])
     # Move away from the player name and stats so tooltips cannot cover them.
     action.call(id="poe2/stash-move", inputs={"expectedProcessId": pid, "x": 440, "y": 1136})
     task.sleep(milliseconds=180)
-    first = panel(pid, "CHARACTER", start["capturedAt"])
+    first = panel(pid, "CHARACTER", ready["capturedAt"])
     frame = {"processId": pid, "source": "resident-wgc", "openedAt": first["capturedAt"],
              "crop": {"left": 0, "top": 0, "width": 888, "height": 1148}}
     # The live watcher captures once here. Do not put a desktop image into the journal.
@@ -99,6 +101,10 @@ def acquire(pid):
     })
     task.sleep(milliseconds=500)
     opened = panel(pid, "STASH", last["capturedAt"])
+    # Establish one clear baseline for the traversal. Subsequent scans park
+    # after any hover and keyboard steps never move the pointer.
+    action.call(id="poe2/stash-move", inputs={"expectedProcessId": pid, "x": 440, "y": 1136})
+    task.sleep(milliseconds=180)
     event("OPEN", opened["layout"], opened["selected"], opened["tabCount"])
     label = dict(point, method="PPOCR_AND_ISOLATED_GLYPHS", capturedAt=stamp, verifiedAt=last["capturedAt"],
                  text=r["text"], recognitionConfidence=r["recognitionConfidence"],
@@ -106,22 +112,39 @@ def acquire(pid):
     return opened, label
 
 def verify_page(before, selected):
-    p = panel(before["processId"], "STASH", before["capturedAt"])
+    kind = before["layout"]
+    same = selected == before["selected"]
+    verify = kind if same and (kind in SECTIONS or kind in ["CURRENCY", "GEMS_VISIBLE"]) else ""
+    p = panel(before["processId"], "STASH", before["capturedAt"], verify)
     if p["tabCount"] != before["tabCount"] or p["selected"] != selected:
         fail("SNAPSHOT_TAB_CHANGED")
-    if selected == before["selected"] and p["layout"] != before["layout"]:
+    if same and p["layout"] != kind:
         fail("SNAPSHOT_LAYOUT_CHANGED")
     return p
 
 def navigate(p, index):
-    for i in range(abs(index-p["selected"])):
-        step = 1 if index > p["selected"] else -1
-        key = "RIGHT" if step == 1 else "LEFT"
-        event("NAVIGATE", "ROW_VERIFIED", p["selected"], p["tabCount"], key)
-        action.call(id="poe2/snapshot-key", inputs={"key": key})
-        task.sleep(milliseconds=190)
-        p = verify_page(p, p["selected"]+step)
-    return p
+    if index < 1 or index > p["tabCount"]:
+        fail("SNAPSHOT_TAB_RANGE")
+    if p["selected"] == index:
+        return p
+    if abs(index-p["selected"]) > 1:
+        # Only positioning at the first end or returning to Currency can
+        # span multiple rows. The whole index must still be visible.
+        p = verify_page(p, p["selected"])
+        event("NAVIGATE", "PINNED_INDEX", p["selected"], index, "TAB")
+        center = 139+(index-1)*63//2
+        action.call(id="poe2/stash-section-click", inputs={
+            "expectedProcessId": p["processId"], "x": 756, "y": (center*3+2)//4,
+        })
+        task.sleep(milliseconds=140)
+        action.call(id="poe2/stash-move", inputs={"expectedProcessId": p["processId"], "x": 440, "y": 1136})
+        task.sleep(milliseconds=150)
+        return verify_page(p, index)
+    key = "RIGHT" if index > p["selected"] else "LEFT"
+    event("NAVIGATE", "ROW_VERIFIED", p["selected"], p["tabCount"], key)
+    action.call(id="poe2/snapshot-key", inputs={"key": key})
+    task.sleep(milliseconds=190)
+    return verify_page(p, index)
 
 def gem_count(pid):
     data = action.call(id="poe2/gem-count", inputs={})
@@ -256,7 +279,9 @@ def scan(p, inputs, budget):
             row["reportedCount"] = gem_count(pid)
             if row["reportedCount"] != len(items):
                 row["result"] = "PARTIAL"
-    after = verify_page(p, index)
+    # scan_sections already checks the final selection after its last
+    # measurement and again after any restoration of the original section.
+    after = p if kind in SECTIONS else verify_page(p, index)
     row["verifiedAt"] = after["capturedAt"]
     event("VERIFY", row["result"], index, probes)
     return after, row, probes
@@ -285,6 +310,8 @@ def main(ctx):
     descriptor = None
     if currency:
         current = navigate(current, currency)
+        if current["layout"] != "CURRENCY":
+            fail("SNAPSHOT_CURRENCY_CHANGED")
         descriptor = fresh(pid, action.call(id="poe2/currency-scan", inputs={}), current["capturedAt"])
         if descriptor["hud"] != "KEYBOARD" or len(descriptor["slots"]) != 37:
             fail("SNAPSHOT_CURRENCY_PROFILE")
