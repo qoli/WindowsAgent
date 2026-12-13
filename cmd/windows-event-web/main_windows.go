@@ -21,6 +21,7 @@ import (
 
 	"github.com/qoli/WindowsAgent/internal/actionprojection"
 	"github.com/qoli/WindowsAgent/internal/captureindicator"
+	"github.com/qoli/WindowsAgent/internal/diagnosticlog"
 	"github.com/qoli/WindowsAgent/internal/eventclient"
 	"github.com/qoli/WindowsAgent/internal/eventweb"
 	"github.com/qoli/WindowsAgent/internal/recordingindicator"
@@ -90,8 +91,13 @@ func run(cfg config, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("initialize event Web interface: %w", err)
 	}
-	listener, err := net.Listen("tcp", cfg.Listen)
+	runContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	listener, err := listenWeb(runContext, cfg.Listen, consumer, logger, net.Listen, 2*time.Second)
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return nil
+		}
 		return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
 	}
 	defer listener.Close()
@@ -104,8 +110,6 @@ func run(cfg config, logger *slog.Logger) error {
 		ErrorLog:          log.New(&slogWriter{logger: logger}, "", 0),
 	}
 
-	runContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	go consumer.Follow(runContext, streamRetryDelay, nil)
 	serveError := make(chan error, 1)
 	go func() { serveError <- server.Serve(listener) }()
@@ -177,10 +181,7 @@ func parseConfig(arguments []string) (config, error) {
 }
 
 func newLogger(name string) (*slog.Logger, func(), error) {
-	if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
-		return nil, nil, fmt.Errorf("create Web log directory: %w", err)
-	}
-	output, err := os.OpenFile(name, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	output, err := diagnosticlog.Open(name)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open Web log: %w", err)
 	}

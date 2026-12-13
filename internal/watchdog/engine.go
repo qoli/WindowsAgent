@@ -47,6 +47,8 @@ type Engine struct {
 	startedAt     time.Time
 	cycleStarted  time.Time
 	lastCompleted time.Time
+	lastProgress  time.Time
+	cycleObserver Observer
 	ordered       []Target
 	targets       map[string]*targetRuntime
 }
@@ -58,6 +60,7 @@ type targetRuntime struct {
 	bootstrapped      bool
 	circuitOpenLogged bool
 	pending           *pendingRecovery
+	failures          failureSeries
 }
 
 func NewEngine(config Config, observer Observer, recoverer Recoverer, sink StatusSink, logger *slog.Logger) (*Engine, error) {
@@ -91,6 +94,7 @@ func (e *Engine) Run(ctx context.Context) (result error) {
 		interrupted := false
 		for _, target := range e.ordered {
 			rt := e.targets[target.ID]
+			rt.failures.finish(e.logger, target.ID)
 			if rt.pending == nil {
 				continue
 			}
@@ -128,19 +132,30 @@ func (e *Engine) Cycle(ctx context.Context) error {
 func (e *Engine) cycle(ctx context.Context, once bool) error {
 	cycleStarted := e.clock.Now()
 	e.cycleStarted = cycleStarted
-	status := e.snapshot(StateObserving, cycleStarted, e.lastCompleted)
-	if err := e.sink.Write(status); err != nil {
-		return fmt.Errorf("write watchdog observing state: %w", err)
+	e.lastProgress = cycleStarted
+	e.cycleObserver = nil
+	if e.lastCompleted.IsZero() {
+		if err := e.progress(); err != nil {
+			return err
+		}
 	}
 	for _, target := range e.ordered {
 		if err := ctx.Err(); err != nil {
 			return nil
 		}
-		if err := e.observeTarget(ctx, target, cycleStarted, once); err != nil {
+		rt := e.targets[target.ID]
+		before := rt.status
+		if err := e.observeTarget(ctx, target, once); err != nil {
 			return err
 		}
-		if err := e.sink.Write(e.snapshot(StateObserving, cycleStarted, e.lastCompleted)); err != nil {
-			return fmt.Errorf("write watchdog target state: %w", err)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if before.State != rt.status.State || before.Detail != rt.status.Detail ||
+			observedPID(before) != observedPID(rt.status) || e.clock.Now().Sub(e.lastProgress) >= progressInterval {
+			if err := e.progress(); err != nil {
+				return err
+			}
 		}
 	}
 	completed := e.clock.Now()
@@ -151,28 +166,40 @@ func (e *Engine) cycle(ctx context.Context, once bool) error {
 	return nil
 }
 
-func (e *Engine) observeTarget(ctx context.Context, target Target, cycleStarted time.Time, once bool) error {
+func (e *Engine) observeTarget(ctx context.Context, target Target, once bool) error {
 	runtime := e.targets[target.ID]
-	if runtime.pending != nil && !e.pollRecovery(target) {
-		return nil
+	if runtime.pending != nil {
+		e.cycleObserver = nil
+		if !e.pollRecovery(target) {
+			return nil
+		}
 	}
 	now := e.clock.Now()
 	if !runtime.bootstrapped && runtime.startupDeadline.IsZero() && e.blockOnDependencies(target) {
 		return nil
 	}
-	observation, err := e.observer.Observe(ctx, target)
+	observation, err, publishErr := e.probe(ctx, target)
+	if publishErr != nil {
+		return publishErr
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
 	runtime.status.LastObservedAt = timePointer(now)
 	runtime.status.LastObservationDurationMS = e.clock.Now().Sub(now).Milliseconds()
 	if err != nil {
 		runtime.status.State = StateObservationFailed
 		runtime.status.Detail = err.Error()
 		runtime.status.Observation = nil
-		e.logger.Error("watchdog_observation_failed", "target_id", target.ID, "error", err,
-			"duration_ms", runtime.status.LastObservationDurationMS)
+		if runtime.failures.record(e.logger, target.ID, "observation", err.Error(), now) {
+			e.logger.Error("watchdog_observation_failed", "target_id", target.ID, "error", err,
+				"duration_ms", runtime.status.LastObservationDurationMS)
+		}
 		return nil
 	}
 	runtime.status.Observation = observation.Data
 	if observation.RepairRequired {
+		runtime.failures.finish(e.logger, target.ID)
 		// A deterministic data error survives a restart. Leave the consumer
 		// available for investigation and keep observing it without mutation.
 		if runtime.status.State != StateRepairRequired || runtime.status.Detail != observation.Detail {
@@ -184,6 +211,7 @@ func (e *Engine) observeTarget(ctx context.Context, target Target, cycleStarted 
 		return nil
 	}
 	if observation.Healthy {
+		runtime.failures.finish(e.logger, target.ID)
 		if runtime.status.State != StateHealthy {
 			e.logger.Info("watchdog_target_healthy", "target_id", target.ID, "detail", observation.Detail,
 				"duration_ms", runtime.status.LastObservationDurationMS, "observation", observation.Data)
@@ -215,10 +243,12 @@ func (e *Engine) observeTarget(ctx context.Context, target Target, cycleStarted 
 	if !runtime.bootstrapped {
 		threshold = 1
 	}
-	e.logger.Warn("watchdog_target_unhealthy", "target_id", target.ID, "detail", observation.Detail,
-		"consecutive_failures", runtime.status.ConsecutiveFailures, "failure_threshold", threshold,
-		"bootstrap", !runtime.bootstrapped, "duration_ms", runtime.status.LastObservationDurationMS,
-		"observation", observation.Data)
+	if runtime.failures.record(e.logger, target.ID, "unhealthy", failureCause(observation), now) {
+		e.logger.Warn("watchdog_target_unhealthy", "target_id", target.ID, "detail", observation.Detail,
+			"consecutive_failures", runtime.status.ConsecutiveFailures, "failure_threshold", threshold,
+			"bootstrap", !runtime.bootstrapped, "duration_ms", runtime.status.LastObservationDurationMS,
+			"observation", observation.Data)
+	}
 	if runtime.status.ConsecutiveFailures < threshold {
 		return nil
 	}
@@ -256,9 +286,10 @@ func (e *Engine) observeTarget(ctx context.Context, target Target, cycleStarted 
 
 	runtime.status.State = StateRecovering
 	runtime.status.Detail = "restarting exact configured Scheduled Task"
-	if err := e.sink.Write(e.snapshot(StateObserving, cycleStarted, e.lastCompleted)); err != nil {
+	if err := e.progress(); err != nil {
 		return fmt.Errorf("write watchdog recovery state: %w", err)
 	}
+	e.cycleObserver = nil
 	recoveryStarted := e.clock.Now()
 	e.logger.Warn("watchdog_recovery_started", "target_id", target.ID,
 		"scheduled_task", target.Recovery.ScheduledTaskName, "attempt", runtime.status.RestartAttempts+1, "bootstrap", !runtime.bootstrapped,

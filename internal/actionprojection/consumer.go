@@ -28,11 +28,12 @@ type Consumer struct {
 	logger     *slog.Logger
 	name       string
 
-	mu        sync.Mutex
-	connected bool
-	cursor    uint64
-	rejected  uint64
-	lastPaint time.Time
+	mu                 sync.Mutex
+	connected          bool
+	cursor             uint64
+	rejected           uint64
+	addressUnavailable bool
+	lastPaint          time.Time
 }
 
 func New(source Source, apply func(eventstream.Event) error, connection func(bool, uint64), logger *slog.Logger, name string) *Consumer {

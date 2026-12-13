@@ -59,6 +59,13 @@ at the last accepted cursor. HTTP 503 with `status=blocked` and a stable
 for diagnosis, the failed sequence is recorded, and no automatic restart is
 attempted. Correct the consumer and explicitly restart it to resume replay.
 
+If Windows has not assigned the configured Event Web address
+(`WSAEADDRNOTAVAIL`), readiness returns `blocked` with
+`reason=listen_address_unavailable`. The process retries only that address
+every two seconds and resumes automatically once it can listen. A port
+conflict or another bind error is terminal. The Web log records the first
+failure and periodic counts with the first and last occurrence times.
+
 The watchdog understands only two generic probe types:
 
 - `process`: require exactly one process at an exact absolute executable path,
@@ -233,8 +240,15 @@ restores the original bytes and uses the previous startup plan.
 
 ## Local evidence
 
-The status file is atomically replaced before a cycle, after every target, and
-after the cycle completes. It records the watchdog PID and start time, cycle
+Each steady healthy cycle publishes one atomic `IDLE` snapshot. Startup,
+target state, detail or PID changes, recovery decisions and a probe taking
+the cycle past one second publish intermediate `OBSERVING` snapshots.
+Windows process probes share one list of executable names and candidate PIDs
+per healthy cycle. Each probe still resolves the current full path and
+session. A reused list is refreshed on absence or ambiguity and discarded
+across task mutations and cycle boundaries.
+
+The status file records the watchdog PID and start time, cycle
 timestamps, target state, observation evidence, failure count, and recovery
 count. A stale `lastCycleCompletedAt` plus an absent PID distinguishes a dead
 watchdog from a currently idle one. File absence alone is not proof of a
@@ -257,8 +271,15 @@ restarting the Watchdog. The interactive test
 `scripts/tests/verify-watchdog-progress.ps1 -BinaryDir <build>` exercises a
 real file lock and an isolated target.
 
-The JSONL log records target transitions and recovery decisions. Unhealthy
-observations preserve the exact probe evidence, including process PID/session,
+The JSONL log records target transitions and recovery decisions. Repeated
+failures with the same cause are grouped per target. The first event has
+complete evidence. Summaries include the count and first and last times
+each minute and when the series ends. Restart budgets and probe counters
+are unaffected. Watchdog and Event Web each roll local JSON logs at 8 MiB,
+retaining two prior files (`.1` and `.2`). An existing oversized log is
+preserved separately as `.pre-rotation` on first upgrade. If a reader blocks
+rotation, the writer appends the record and retries on the next write.
+Unhealthy observations preserve the exact probe evidence, including process PID/session,
 per-probe duration, and the configured HTTP timeout and transport error when
 the request fails. Status also exposes the latest total observation and
 recovery durations. Recovery logs identify the attempt, duration, and startup

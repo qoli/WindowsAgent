@@ -28,6 +28,14 @@ type TargetObserver struct {
 	processInspector ProcessInspector
 }
 
+func (o *TargetObserver) newCycle() Observer {
+	next := *o
+	if factory, ok := o.processInspector.(interface{ newProcessCycle() ProcessInspector }); ok {
+		next.processInspector = factory.newProcessCycle()
+	}
+	return &next
+}
+
 func NewTargetObserver(httpClient *http.Client, processInspector ProcessInspector) (*TargetObserver, error) {
 	if httpClient == nil || processInspector == nil {
 		return nil, fmt.Errorf("watchdog HTTP client and process inspector are required")

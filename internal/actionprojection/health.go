@@ -28,6 +28,14 @@ func (c *Consumer) WindowTick() {
 	c.mu.Unlock()
 }
 
+// SetAddressUnavailable reports an unassigned Web listener address without
+// changing the configured interface or treating it as a stream failure.
+func (c *Consumer) SetAddressUnavailable(unavailable bool) {
+	c.mu.Lock()
+	c.addressUnavailable = unavailable
+	c.mu.Unlock()
+}
+
 func (c *Consumer) State() Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -42,6 +50,9 @@ func (c *Consumer) State() Status {
 	case c.rejected != 0:
 		s.Status = "blocked"
 		s.Reason = "event_rejected"
+	case c.addressUnavailable:
+		s.Status = "blocked"
+		s.Reason = "listen_address_unavailable"
 	case age > 3*time.Second:
 		s.Status = "degraded"
 		s.Reason = "window_unresponsive"

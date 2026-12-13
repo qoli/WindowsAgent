@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/qoli/WindowsAgent/internal/diagnosticlog"
 	"github.com/qoli/WindowsAgent/internal/watchdog"
 )
 
@@ -48,10 +49,7 @@ func run(args []string, localAppData string) error {
 	if cfg.ValidateOnly {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(cfg.LogFile), 0o700); err != nil {
-		return fmt.Errorf("create watchdog log directory: %w", err)
-	}
-	logFile, err := os.OpenFile(cfg.LogFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	logFile, err := diagnosticlog.Open(cfg.LogFile)
 	if err != nil {
 		return fmt.Errorf("open watchdog log: %w", err)
 	}
