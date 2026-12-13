@@ -752,6 +752,10 @@ func (s *Server) writeActionError(w http.ResponseWriter, requestID string, err e
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		writeError(w, requestID, http.StatusNotFound, "action_not_found", "Action not found")
+	case errors.Is(err, rules.ErrExternalRuntime):
+		writeError(w, requestID, http.StatusUnprocessableEntity, "action_runtime_external", err.Error())
+	case errors.Is(err, rules.ErrUnsupportedRuntime):
+		writeError(w, requestID, http.StatusUnprocessableEntity, "action_runtime_unsupported", err.Error())
 	case errors.Is(err, eventstream.ErrCursorExpired):
 		writeError(w, requestID, http.StatusGone, "event_cursor_expired", err.Error())
 	case errors.Is(err, eventstream.ErrCursorAhead):

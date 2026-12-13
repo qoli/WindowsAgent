@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -146,4 +147,43 @@ func (a *agent) verify(t *testing.T, v invocation.Invocation, state string) (inv
 	}
 	t.Logf("%s %s %s cursor=%d, single terminal agrees with watch, status and disk", id, v.Runtime, state, last.Sequence)
 	return status, disk
+}
+
+func (a *agent) verifyRuntimeCatalog(t *testing.T, rule string) {
+	t.Helper()
+	var catalog struct {
+		Actions []struct {
+			ID         string
+			Invocation struct {
+				Mode      string
+				ActionAPI bool
+				ScriptAPI bool
+			}
+		}
+	}
+	requireOK(t, json.Unmarshal(a.request(t, "/v3/rules/"+url.PathEscape(rule)+"/actions", "", http.StatusOK), &catalog))
+	var result struct{ Error struct{ Code string } }
+	requireOK(t, json.Unmarshal(a.request(t, invokePath, `{"actionId":"test/external","inputs":{}}`, http.StatusUnprocessableEntity), &result))
+	if result.Error.Code != "action_runtime_external" {
+		t.Errorf("external invocation error=%q", result.Error.Code)
+	}
+	requireOK(t, json.Unmarshal(a.request(t, invokePath, `{"actionId":"test/unknown","inputs":{}}`, http.StatusUnprocessableEntity), &result))
+	if result.Error.Code != "action_runtime_unsupported" {
+		t.Errorf("unknown runtime invocation error=%q", result.Error.Code)
+	}
+	if len(catalog.Actions) != 4 {
+		t.Fatalf("expected four catalog entries, got %d", len(catalog.Actions))
+	}
+	for _, action := range catalog.Actions {
+		mode := "agent"
+		if action.ID == "test/external" {
+			mode = "external"
+		} else if action.ID == "test/unknown" {
+			mode = "unsupported"
+		}
+		if action.Invocation.Mode != mode || action.Invocation.ActionAPI != (mode == "agent") || action.Invocation.ScriptAPI != (action.ID == "test/status") {
+			t.Errorf("unexpected catalog entry: %s %+v", action.ID, action.Invocation)
+		}
+	}
+	t.Log("catalog and HTTP 422 reject external and unregistered runtimes")
 }

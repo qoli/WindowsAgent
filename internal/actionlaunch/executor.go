@@ -22,10 +22,8 @@ import (
 	"github.com/qoli/WindowsAgent/internal/ocrregionsaction"
 	"github.com/qoli/WindowsAgent/internal/ocrworker"
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
-	"github.com/qoli/WindowsAgent/internal/puredecision"
 	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/scriptlaunch"
-	"github.com/qoli/WindowsAgent/internal/scriptpackage"
 	"github.com/qoli/WindowsAgent/internal/streamaction"
 )
 
@@ -168,104 +166,19 @@ func (e *Executor) dispatch(ctx context.Context, inv scriptlaunch.Invocation, re
 	if err != nil {
 		return Result{}, fmt.Errorf("resolve Action %q: %w", inv.Capability, err)
 	}
+	if err := action.CheckRuntime(); err != nil {
+		return Result{}, err
+	}
+	completion := rules.CompletionReturn
+	if reporter != nil {
+		completion = rules.CompletionStream
+	}
+	if action.Execution.Completion != completion {
+		return Result{}, fmt.Errorf("Action %q does not declare %s completion", action.ID, completion)
+	}
 	bound := *e
 	bound.snapshot = inv.Snapshot
-	if reporter != nil || action.Runtime == rules.CompositeActionRuntimeV1 {
-		binding := inv
-		binding.Inputs = nil
-		bound.bindings = append(e.bindings[:len(e.bindings):len(e.bindings)], binding)
-	}
-	if reporter != nil {
-		return bound.runStreaming(ctx, action, inv, reporter)
-	}
-	return bound.runFinite(ctx, action, inv)
-}
-
-func (e *Executor) runFinite(ctx context.Context, action rules.Action, invocation scriptlaunch.Invocation) (Result, error) {
-	var err error
-	if action.Execution.Completion != rules.CompletionReturn {
-		return Result{}, fmt.Errorf("Action %q does not declare return completion", action.ID)
-	}
-	var output json.RawMessage
-	switch action.Runtime {
-	case rules.ObservationRuntimeV1:
-		output, err = e.observe(ctx, invocation)
-		if err != nil {
-			return Result{}, err
-		}
-	case rules.PureDecisionRuntimeV1:
-		pkg, err := scriptpackage.Load(action.Root, action.ID)
-		if err != nil {
-			return Result{}, fmt.Errorf("load pure decision Action %q: %w", action.ID, err)
-		}
-		output, err = puredecision.Run(ctx, pkg, invocation.Inputs)
-		if err != nil {
-			return Result{}, err
-		}
-	case rules.PpOcrActionRuntimeV1:
-		output, err = e.runOCR(ctx, action, invocation.Inputs)
-		if err != nil {
-			return Result{}, err
-		}
-	case rules.PpOcrTextRegionsActionRuntimeV1:
-		output, err = e.runOCRTextRegions(ctx, action, invocation.Inputs)
-		if err != nil {
-			return Result{}, err
-		}
-	case rules.WindowsKeyActionRuntimeV1:
-		pkg, err := inputaction.Load(action.Root)
-		if err != nil {
-			return Result{}, fmt.Errorf("load Windows key Action %q: %w", action.ID, err)
-		}
-		if err := pkg.ValidateExposure(action.Exposure == rules.ActionExposureInternal); err != nil {
-			return Result{}, err
-		}
-		output, err = e.input.Run(ctx, pkg, invocation.Inputs, action.RuleID)
-		if err != nil {
-			return Result{}, err
-		}
-	case rules.WindowsPointerActionRuntimeV1:
-		pkg, err := pointeraction.Load(action.Root)
-		if err != nil {
-			return Result{}, fmt.Errorf("load Windows pointer Action %q: %w", action.ID, err)
-		}
-		output, err = e.pointer.Run(ctx, pkg, invocation.Inputs, action.RuleID)
-		if err != nil {
-			return Result{}, err
-		}
-	case rules.CompositeActionRuntimeV1:
-		pkg, err := streamaction.Load(action.Root)
-		if err != nil {
-			return Result{}, fmt.Errorf("load composite Action %q: %w", action.ID, err)
-		}
-		output, err = (streamaction.Runner{}).Run(
-			ctx,
-			pkg,
-			invocation.Inputs,
-			childCaller{executor: e, parent: action},
-			denyCompositeEvents{},
-		)
-		if err != nil {
-			return Result{}, err
-		}
-	default:
-		return Result{}, fmt.Errorf("Action %q declares unsupported runtime %q", action.ID, action.Runtime)
-	}
-	return Result{ActionID: action.ID, RuleID: action.RuleID, Runtime: action.Runtime, Output: output}, nil
-}
-
-func (e *Executor) runStreaming(ctx context.Context, action rules.Action, invocation scriptlaunch.Invocation, reporter streamaction.Reporter) (Result, error) {
-	if action.Execution.Completion != rules.CompletionStream {
-		return Result{}, fmt.Errorf("Action %q does not declare stream completion", action.ID)
-	}
-	if action.Runtime != rules.StreamingActionRuntimeV1 {
-		return Result{}, fmt.Errorf("streaming Action %q declares unsupported runtime %q", action.ID, action.Runtime)
-	}
-	pkg, err := streamaction.Load(action.Root)
-	if err != nil {
-		return Result{}, fmt.Errorf("load streaming Action %q: %w", action.ID, err)
-	}
-	output, err := (streamaction.Runner{}).Run(ctx, pkg, invocation.Inputs, childCaller{executor: e, parent: action, reporter: reporter}, reporter)
+	output, err := runtimes[action.Runtime].execute(ctx, runtimeCall{executor: &bound, action: action, inv: inv, reporter: reporter})
 	if err != nil {
 		return Result{}, err
 	}
@@ -296,6 +209,9 @@ func (c childCaller) Call(ctx context.Context, actionID string, inputs map[strin
 	}
 	if !strings.EqualFold(child.RuleID, c.parent.RuleID) {
 		return nil, fmt.Errorf("child Action %q belongs to Rule %q, expected %q", child.ID, child.RuleID, c.parent.RuleID)
+	}
+	if err := child.CheckRuntime(); err != nil {
+		return nil, err
 	}
 	if child.Execution.Completion == rules.CompletionStream {
 		if c.parent.Execution.Completion != rules.CompletionStream || c.reporter == nil {
@@ -386,7 +302,7 @@ func (denyCompositeEvents) Emit(context.Context, string, json.RawMessage) (event
 	return eventstream.Event{}, errors.New("composite Actions cannot emit streaming events")
 }
 
-func (e *Executor) runOCR(ctx context.Context, action rules.Action, inputs map[string]any) (json.RawMessage, error) {
+func (e *Executor) runOCR(ctx context.Context, action rules.Action, inputs map[string]any, config ocraction.Config) (json.RawMessage, error) {
 	if inputs == nil {
 		return nil, errors.New("OCR Action inputs object is required")
 	}
@@ -399,10 +315,6 @@ func (e *Executor) runOCR(ctx context.Context, action rules.Action, inputs map[s
 	}
 	if !strings.EqualFold(before.ExecutableName, action.RuleID) {
 		return nil, fmt.Errorf("foreground executable is %q, expected owning Rule %q", before.ExecutableName, action.RuleID)
-	}
-	config, err := ocraction.Load(action.Root)
-	if err != nil {
-		return nil, err
 	}
 	started := time.Now()
 	sampling := config.Sampling
@@ -765,13 +677,9 @@ func dottedObjectValue(document map[string]any, path string) (any, error) {
 	return current, nil
 }
 
-func (e *Executor) runOCRTextRegions(ctx context.Context, action rules.Action, inputs map[string]any) (json.RawMessage, error) {
+func (e *Executor) runOCRTextRegions(ctx context.Context, action rules.Action, inputs map[string]any, config ocrregionsaction.Config) (json.RawMessage, error) {
 	if inputs == nil {
 		return nil, errors.New("OCR text regions Action inputs object is required")
-	}
-	config, err := ocrregionsaction.Load(action.Root)
-	if err != nil {
-		return nil, err
 	}
 	if config.LineRefinement != nil {
 		if _, err := e.ValidateAction(scriptlaunch.Invocation{Snapshot: e.snapshot, Capability: action.ID, Inputs: inputs}); err != nil {

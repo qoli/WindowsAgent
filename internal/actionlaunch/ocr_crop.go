@@ -11,10 +11,8 @@ import (
 	"github.com/qoli/WindowsAgent/internal/ocraction"
 	"github.com/qoli/WindowsAgent/internal/ocrregionsaction"
 	"github.com/qoli/WindowsAgent/internal/ocrworker"
-	"github.com/qoli/WindowsAgent/internal/puredecision"
 	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/scriptlaunch"
-	"github.com/qoli/WindowsAgent/internal/scriptpackage"
 )
 
 type ocrCropChoice struct {
@@ -24,7 +22,8 @@ type ocrCropChoice struct {
 }
 
 func (e *Executor) runOCRDecision(ctx context.Context, parent rules.Action, id string, inputs map[string]any) (json.RawMessage, error) {
-	action, err := (scriptlaunch.Invocation{Capability: id, Snapshot: e.snapshot}).ResolveAction(e.rules)
+	inv := scriptlaunch.Invocation{Capability: id, Snapshot: e.snapshot, Inputs: inputs}
+	action, err := inv.ResolveAction(e.rules)
 	if err != nil {
 		return nil, fmt.Errorf("resolve OCR decision Action %q: %w", id, err)
 	}
@@ -32,15 +31,11 @@ func (e *Executor) runOCRDecision(ctx context.Context, parent rules.Action, id s
 		action.Exposure != rules.ActionExposureInternal || action.Execution.Completion != rules.CompletionReturn {
 		return nil, errors.New("OCR decision Action must be an internal same-Rule finite pure decision Action")
 	}
-	pkg, err := scriptpackage.Load(action.Root, action.ID)
-	if err != nil {
-		return nil, fmt.Errorf("load OCR decision Action %q: %w", id, err)
-	}
-	output, err := puredecision.Run(ctx, pkg, inputs)
+	result, err := e.RunAction(ctx, inv)
 	if err != nil {
 		return nil, fmt.Errorf("run OCR decision Action %q: %w", id, err)
 	}
-	return output, nil
+	return result.Output, nil
 }
 
 func (e *Executor) chooseOCRCrop(ctx context.Context, parent rules.Action, id string, inputs map[string]any) (ocrCropChoice, error) {

@@ -922,8 +922,8 @@ func newTestManagerWithJournal(t *testing.T, executor *fakeExecutor, automation 
     "game/finite":{"path":"Actions/finite","runtime":"windows-key-action-v1","execution":{"completion":"return"},"registrableAs":[]},
     "game/detect":{"path":"Actions/detect","runtime":"windows-composite-action-v1","execution":{"completion":"return"},"registrableAs":[]},
     "game/linear":{"path":"Actions/linear","runtime":"windows-streaming-action-v1","execution":{"completion":"stream","lifecycle":"linear","interruptible":true},"registrableAs":[]},
-    "game/fixed-linear":{"path":"Actions/fixed-linear","runtime":"fixture-v1","execution":{"completion":"stream","lifecycle":"linear","interruptible":false},"registrableAs":[]},
-    "game/loop":{"path":"Actions/loop","runtime":"fixture-v1","execution":{"completion":"stream","lifecycle":"loop","interruptible":true},"registrableAs":[]}
+    "game/fixed-linear":{"path":"Actions/fixed-linear","runtime":"windows-streaming-action-v1","execution":{"completion":"stream","lifecycle":"linear","interruptible":false},"registrableAs":[]},
+    "game/loop":{"path":"Actions/loop","runtime":"windows-streaming-action-v1","execution":{"completion":"stream","lifecycle":"loop","interruptible":true},"registrableAs":[]}
   },
   "ephemeralActionSequence":{"allowedActions":["game/finite","game/linear"]},
   "registrations":{}

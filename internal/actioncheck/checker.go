@@ -8,13 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/qoli/WindowsAgent/internal/inputaction"
-	"github.com/qoli/WindowsAgent/internal/ocraction"
-	"github.com/qoli/WindowsAgent/internal/ocrregionsaction"
-	"github.com/qoli/WindowsAgent/internal/pointeraction"
+	"github.com/qoli/WindowsAgent/internal/actionlaunch"
 	"github.com/qoli/WindowsAgent/internal/rules"
-	"github.com/qoli/WindowsAgent/internal/scriptpackage"
-	"github.com/qoli/WindowsAgent/internal/streamaction"
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 )
@@ -32,6 +27,7 @@ const (
 	CodeStreamingChild        = "STREAMING_CHILD_ACTION"
 	CodeSelfDependency        = "SELF_DEPENDENCY"
 	CodeDependencyCycle       = "DEPENDENCY_CYCLE"
+	CodeUnsupportedRuntime    = "UNSUPPORTED_CHILD_RUNTIME"
 	CodeInvalidDecisionAction = "INVALID_DECISION_ACTION"
 )
 
@@ -60,9 +56,8 @@ type Issue struct {
 }
 
 type loadedAction struct {
-	action     rules.Action
-	entrypoint string
-	script     []byte
+	action rules.Action
+	info   actionlaunch.Inspection
 }
 
 type reference struct {
@@ -74,6 +69,7 @@ type reference struct {
 	column     int
 	dynamic    bool
 	indirect   bool
+	decision   bool
 }
 
 // Check validates every Rule and Action below rulesRoot. The returned error is
@@ -93,6 +89,7 @@ func Check(rulesRoot string) (Result, error) {
 
 	allActions := make(map[string]rules.Action)
 	loaded := make([]loadedAction, 0)
+	failed := make(map[string]error)
 	for _, ruleID := range ruleIDs {
 		actions, _, readErr := store.ReadAllActions(ruleID)
 		if readErr != nil {
@@ -105,67 +102,49 @@ func Check(rulesRoot string) (Result, error) {
 		result.ActionCount += len(actions)
 		for _, action := range actions {
 			allActions[action.ID] = action
-			entrypoint, script, loadErr := loadPackage(action)
+			info, loadErr := actionlaunch.Inspect(action)
 			if loadErr != nil {
+				failed[action.ID] = loadErr
 				result.Issues = append(result.Issues, Issue{
 					Code: CodePackageLoadFailed, RuleID: action.RuleID, ActionID: action.ID,
 					Path: relativePath(rulesRoot, action.Root), Message: loadErr.Error(),
 				})
 				continue
 			}
-			loaded = append(loaded, loadedAction{action: action, entrypoint: entrypoint, script: script})
+			loaded = append(loaded, loadedAction{action: action, info: info})
 		}
 	}
 
 	refs := make([]reference, 0)
 	for _, item := range loaded {
 		path := relativePath(rulesRoot, filepath.Join(item.action.Root, "manifest.json"))
-		switch item.action.Runtime {
-		case rules.PpOcrActionRuntimeV1:
-			config, loadErr := ocraction.Load(item.action.Root)
-			if loadErr == nil && config.Cascade != nil {
-				refs = append(refs, reference{
-					caller: item.action, primitive: "ocr.cascade.decisionAction",
-					dependency: config.Cascade.DecisionActionID, path: path,
-				})
-			}
-			if loadErr == nil && config.CropDecisionActionID != "" {
-				refs = append(refs, reference{
-					caller: item.action, primitive: "ocr.cropDecisionAction",
-					dependency: config.CropDecisionActionID, path: path,
-				})
-			}
-		case rules.PpOcrTextRegionsActionRuntimeV1:
-			config, loadErr := ocrregionsaction.Load(item.action.Root)
-			if loadErr == nil && config.LineRefinement != nil {
-				refs = append(refs, reference{
-					caller: item.action, primitive: "ocr.lineRefinement.decisionAction",
-					dependency: config.LineRefinement.DecisionActionID, path: path,
-				})
-				profiles, _, err := store.ReadRuntimeProfiles(item.action.RuleID)
-				valid := false
-				for _, profile := range profiles {
-					if profile.ID == config.LineRefinement.RuntimeProfile && profile.Runtime == rules.PpOcrWorkerRuntimeV1 {
-						valid = true
-						break
-					}
+		for _, dep := range item.info.Decisions {
+			refs = append(refs, reference{caller: item.action, primitive: dep.Primitive, dependency: dep.ActionID, path: path, decision: true})
+		}
+		for _, dep := range item.info.Profiles {
+			profiles, _, err := store.ReadRuntimeProfiles(item.action.RuleID)
+			valid := false
+			for _, profile := range profiles {
+				if profile.ID == dep.ID && profile.Runtime == dep.Runtime {
+					valid = true
+					break
 				}
-				if err != nil || !valid {
-					result.Issues = append(result.Issues, Issue{
-						Code: CodePackageLoadFailed, RuleID: item.action.RuleID, ActionID: item.action.ID, Path: path,
-						Message: fmt.Sprintf("OCR line refinement profile %q must declare the same-Rule line recognition worker", config.LineRefinement.RuntimeProfile),
-					})
-				}
+			}
+			if err != nil || !valid {
+				result.Issues = append(result.Issues, Issue{
+					Code: CodePackageLoadFailed, RuleID: item.action.RuleID, ActionID: item.action.ID, Path: path,
+					Message: fmt.Sprintf("profile %q must declare the same-Rule %s worker", dep.ID, dep.Runtime),
+				})
 			}
 		}
-		if len(item.script) == 0 {
+		if len(item.info.Script) == 0 {
 			continue
 		}
-		reportPath := relativePath(rulesRoot, filepath.Join(item.action.Root, filepath.FromSlash(item.entrypoint)))
+		reportPath := relativePath(rulesRoot, filepath.Join(item.action.Root, filepath.FromSlash(item.info.Entrypoint)))
 		parsed, _, parseErr := starlark.SourceProgramOptions(
 			&syntax.FileOptions{While: true},
 			reportPath,
-			item.script,
+			item.info.Script,
 			func(name string) bool { return name == "action" || name == "stream" || name == "task" },
 		)
 		if parseErr != nil {
@@ -219,26 +198,19 @@ func Check(rulesRoot string) (Result, error) {
 				fmt.Sprintf("Action %q cannot call itself", child.ID)))
 			continue
 		}
-		ocrDecision := strings.HasPrefix(ref.primitive, "ocr.")
-		if ocrDecision &&
+		if ref.decision &&
 			(child.Runtime != rules.PureDecisionRuntimeV1 || child.Exposure != rules.ActionExposureInternal || child.Execution.Completion != rules.CompletionReturn) {
 			result.Issues = append(result.Issues, issueForReference(ref, CodeInvalidDecisionAction,
 				fmt.Sprintf("OCR decision Action %q must be an internal finite pure decision Action", child.ID)))
 			continue
 		}
-		if ocrDecision {
-			pkg, loadErr := scriptpackage.Load(child.Root, child.ID)
-			if loadErr != nil {
-				result.Issues = append(result.Issues, issueForReference(ref, CodeInvalidDecisionAction,
-					fmt.Sprintf("load OCR decision Action %q: %v", child.ID, loadErr)))
-				continue
-			}
-			permissions := pkg.Manifest.Permissions
-			if permissions.Memory != nil || permissions.File != nil || permissions.Screen != nil || len(pkg.Manifest.NativeLibraries) != 0 {
-				result.Issues = append(result.Issues, issueForReference(ref, CodeInvalidDecisionAction,
-					fmt.Sprintf("OCR decision Action %q must not declare permissions or native libraries", child.ID)))
-				continue
-			}
+		if ref.decision && failed[child.ID] != nil {
+			result.Issues = append(result.Issues, issueForReference(ref, CodeInvalidDecisionAction, failed[child.ID].Error()))
+			continue
+		}
+		if err := child.CheckRuntime(); err != nil {
+			result.Issues = append(result.Issues, issueForReference(ref, CodeUnsupportedRuntime, err.Error()))
+			continue
 		}
 		graph[ref.caller.ID] = append(graph[ref.caller.ID], ref)
 	}
@@ -246,42 +218,6 @@ func Check(rulesRoot string) (Result, error) {
 	sortIssues(result.Issues)
 	result.Valid = len(result.Issues) == 0
 	return result, nil
-}
-
-func loadPackage(action rules.Action) (entrypoint string, script []byte, err error) {
-	switch action.Runtime {
-	case rules.ObservationRuntimeV1:
-		_, err = scriptpackage.Load(action.Root, action.ID)
-	case rules.PureDecisionRuntimeV1:
-		_, err = scriptpackage.Load(action.Root, action.ID)
-	case rules.PpOcrActionRuntimeV1:
-		_, err = ocraction.Load(action.Root)
-	case rules.PpOcrTextRegionsActionRuntimeV1:
-		_, err = ocrregionsaction.Load(action.Root)
-	case rules.WindowsKeyActionRuntimeV1:
-		var pkg *inputaction.Package
-		pkg, err = inputaction.Load(action.Root)
-		if err == nil {
-			err = pkg.ValidateExposure(action.Exposure == rules.ActionExposureInternal)
-		}
-	case rules.WindowsPointerActionRuntimeV1:
-		_, err = pointeraction.Load(action.Root)
-	case rules.CompositeActionRuntimeV1, rules.StreamingActionRuntimeV1:
-		var pkg *streamaction.Package
-		pkg, err = streamaction.Load(action.Root)
-		if err == nil {
-			entrypoint, script = pkg.Manifest.Entrypoint, pkg.Script
-		}
-	default:
-		// Runtimes external to Core own their package contract. They cannot use
-		// Core's Starlark action.* primitives and therefore add no dependency
-		// edges for this checker.
-		return "", nil, nil
-	}
-	if err != nil {
-		return "", nil, fmt.Errorf("load Action package: %w", err)
-	}
-	return entrypoint, script, nil
 }
 
 func extractReferences(action rules.Action, path string, file *syntax.File) []reference {

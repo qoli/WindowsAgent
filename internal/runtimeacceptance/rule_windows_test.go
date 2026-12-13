@@ -3,6 +3,7 @@
 package runtimeacceptance
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -12,6 +13,8 @@ import (
 const descriptor = `{
   "schemaVersion":6,"description":"Runtime acceptance","runtimeProfiles":{},
   "actions":{
+    "test/unknown":{"path":"Actions/unknown","runtime":"unregistered-v1","execution":{"completion":"return"},"registrableAs":[]},
+    "test/external":{"path":"Actions/external","runtime":"screenparser-onnx-dml-v1","execution":{"completion":"return"},"registrableAs":[]},
     "test/status":{"path":"Actions/status","runtime":"windows-observation-v1","execution":{"completion":"return"},"registrableAs":[]},
     "test/wait":{"path":"Actions/wait","runtime":"windows-streaming-action-v1","execution":{"completion":"stream","lifecycle":"linear","interruptible":true},"registrableAs":[]}
   },
@@ -28,6 +31,9 @@ func (f *fixture) seedRule(t *testing.T, rule string) (string, string) {
 	root := filepath.Join(f.root, "Rules", rule)
 	write(t, filepath.Join(root, "rule.json"), descriptor)
 	write(t, filepath.Join(root, "AGENTS.md"), "# Synthetic acceptance fixture")
+	// These entries must be discoverable and rejected before package loading.
+	requireOK(t, os.MkdirAll(filepath.Join(root, "Actions", "unknown"), 0700))
+	requireOK(t, os.MkdirAll(filepath.Join(root, "Actions", "external"), 0700))
 	status := filepath.Join(root, "Actions", "status")
 	wait := filepath.Join(root, "Actions", "wait")
 	for _, dir := range []string{status, wait} {

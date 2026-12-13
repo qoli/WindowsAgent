@@ -246,6 +246,7 @@ func CheckBinding(live, pinned Action) (Action, error) {
 	if live.ID != pinned.ID || live.RuleID != pinned.RuleID || live.Execution != pinned.Execution || live.Runtime != pinned.Runtime || live.RuntimeProfile != pinned.RuntimeProfile || live.Exposure != pinned.Exposure {
 		return Action{}, fmt.Errorf("Action %q execution contract changed after admission", live.ID)
 	}
+	pinned.Invocation = pinned.support()
 	pinned.SequenceEligible = pinned.SequenceEligible && live.SequenceEligible
 	return pinned, nil
 }

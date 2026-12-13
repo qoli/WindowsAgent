@@ -1,7 +1,9 @@
 package actionlaunch
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -99,5 +101,52 @@ func TestRepositoryEphemeralSequenceContractsBuildOneStrictToolSchema(t *testing
 	encoded, err := json.Marshal(schema)
 	if err != nil || !json.Valid(encoded) || schema.Name != "run_action_sequence" || !schema.Strict {
 		t.Fatalf("schema = %+v, err = %v", schema, err)
+	}
+}
+
+func TestRepositoryRuntimeContractsMatchInspection(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", "..", "Rules"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := rules.New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ruleIDs, err := store.RuleIDs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &Executor{rules: store}
+	seen := map[string]bool{}
+	for _, rule := range ruleIDs {
+		actions, _, err := store.ReadAllActions(rule)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range actions {
+			seen[a.Runtime] = true
+			info, err := Inspect(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			contract, err := e.Contract(a.ID)
+			if a.Invocation.Mode == "external" {
+				if !errors.Is(err, rules.ErrExternalRuntime) || a.SequenceEligible || a.Invocation.ActionAPI || a.Invocation.ScriptAPI {
+					t.Errorf("%s exposed externally owned runtime, err=%v", a.ID, err)
+				}
+				continue
+			}
+			if err != nil {
+				t.Errorf("%s: %v", a.ID, err)
+				continue
+			}
+			if contract.Title == "" || len(info.InputSchema) == 0 || len(info.OutputSchema) == 0 || !bytes.Equal(contract.InputSchema, info.InputSchema) || !bytes.Equal(contract.OutputSchema, info.OutputSchema) {
+				t.Errorf("%s incomplete or inconsistent contract", a.ID)
+			}
+		}
+	}
+	if !seen[rules.ScreenParserRuntimeV1] || !seen[rules.ObservationRuntimeV1] || !seen[rules.PureDecisionRuntimeV1] {
+		t.Fatal("expected external, hosted and internal fixtures")
 	}
 }

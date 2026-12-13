@@ -47,6 +47,7 @@ func TestInteractiveRuntime(t *testing.T) {
 	proxy := f.proxy(t)
 	a := f.startAgent(t, proxy, "first")
 
+	a.verifyRuntimeCatalog(t, start.ExecutableName)
 	original := a.invoke(t, invokePath, waitRequest, http.StatusAccepted)
 	initial, _ := a.verify(t, original, invocation.StateCompleted)
 	if proxy.completions.Load() != 1 || string(initial.Output) != `{"ok":true}` {

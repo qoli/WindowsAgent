@@ -498,7 +498,10 @@ Install the finite ScreenParser runtime and pinned model for the owning Rule:
   -RuntimeBundlePath C:\absolute\path\to\screenparser-directml
 ```
 
-Each invocation processes one caller-supplied, hash-pinned RGB24 frame and
+The Action catalog marks `screenparser-onnx-dml-v1` as external. The offline
+checker verifies the declared Action, target, model digest format, FP16 and
+DirectML device. The separate process validates the full manifest, model
+bytes and caller-supplied, hash-pinned RGB24 frame on each invocation and
 exits. The installer removes owned legacy ScreenParser and scene reducer tasks
 during an upgrade.
 
@@ -637,8 +640,20 @@ Only one capture may run at a time. A concurrent request receives
 
 ### Invoke Actions
 
-Discover the current Action catalog from the matched Rule, then invoke one
-schema-valid Action:
+Each entry in `GET /v3/rules/{rule-id}/actions` has an `invocation` object.
+Select entries with `actionApi: true` for `/v1/actions/invoke`. Only public
+finite observations also have `scriptApi: true`. The `sequenceEligible` flag
+separately reflects the Rule's allowlist. These flags describe supported
+routes and do not establish runtime health or model availability.
+
+The static runtime registry matches each package inspector to its execution
+handler and supported completion. A mode of `agent` indicates a hosted
+runtime. Calling an `external` or `unsupported` entry returns HTTP 422 with
+`action_runtime_external` or `action_runtime_unsupported` before admission.
+The offline checker rejects unknown runtimes, incompatible completions and
+calls to external children. Internal Actions remain hidden from public routes.
+
+Discover the current catalog and invoke one schema-valid Action:
 
 ```powershell
 curl.exe http://127.0.0.1:8787/v3/rules/CrimsonDesert.exe/actions

@@ -167,16 +167,17 @@ type Descriptor struct {
 }
 
 type Action struct {
-	Version          *Version        `json:"-"`
-	ID               string          `json:"id"`
-	RuleID           string          `json:"ruleId"`
-	Runtime          string          `json:"runtime"`
-	RuntimeProfile   string          `json:"runtimeProfile,omitempty"`
-	Execution        ActionExecution `json:"execution"`
-	RegistrableAs    []string        `json:"registrableAs"`
-	SequenceEligible bool            `json:"sequenceEligible"`
-	Exposure         string          `json:"-"`
-	Root             string          `json:"-"`
+	Version          *Version          `json:"-"`
+	ID               string            `json:"id"`
+	RuleID           string            `json:"ruleId"`
+	Runtime          string            `json:"runtime"`
+	RuntimeProfile   string            `json:"runtimeProfile,omitempty"`
+	Execution        ActionExecution   `json:"execution"`
+	RegistrableAs    []string          `json:"registrableAs"`
+	SequenceEligible bool              `json:"sequenceEligible"`
+	Invocation       InvocationSupport `json:"invocation"`
+	Exposure         string            `json:"-"`
+	Root             string            `json:"-"`
 }
 
 type RuntimeProfile struct {
@@ -327,14 +328,15 @@ func (s *Store) ResolveScript(capabilityID string) (Script, error) {
 }
 
 func (a Action) Observation() (Script, error) {
-	if a.Runtime != ObservationRuntimeV1 || a.Execution.Completion != CompletionReturn {
+	if spec := actionRuntimes[a.Runtime]; !spec.Script || spec.Completion != a.Execution.Completion {
 		return Script{}, fmt.Errorf("action %q is not a finite v1 observation", a.ID)
 	}
 	return Script{ID: a.ID, RuleID: a.RuleID, Runtime: a.Runtime, Root: a.Root}, nil
 }
 
 func publicScript(runtime, exposure, completion string) bool {
-	return runtime == ObservationRuntimeV1 && resolvedActionExposure(exposure) == ActionExposurePublic && completion == CompletionReturn
+	spec := actionRuntimes[runtime]
+	return spec.Script && resolvedActionExposure(exposure) == ActionExposurePublic && completion == spec.Completion
 }
 
 func (s *Store) ResolvePublicScript(id string) (Script, error) {
@@ -391,6 +393,7 @@ func (s *Store) ResolveAction(actionID string) (Action, error) {
 	if matched == nil {
 		return Action{}, fs.ErrNotExist
 	}
+	matched.Invocation = matched.support()
 	return *matched, nil
 }
 
@@ -404,6 +407,9 @@ func (s *Store) ResolvePublicAction(actionID string) (Action, error) {
 	}
 	if action.Exposure != ActionExposurePublic {
 		return Action{}, fs.ErrNotExist
+	}
+	if err := action.CheckRuntime(); err != nil {
+		return Action{}, err
 	}
 	return action, nil
 }
@@ -721,23 +727,20 @@ func validateDescriptor(descriptor Descriptor) error {
 		if resolvedActionExposure(declaration.Exposure) == ActionExposureInternal && len(declaration.RegistrableAs) != 0 {
 			return fmt.Errorf("internal action %s cannot declare registration eligibility", id)
 		}
-		if declaration.Runtime == PureDecisionRuntimeV1 && resolvedActionExposure(declaration.Exposure) != ActionExposureInternal {
+		spec := actionRuntimes[declaration.Runtime]
+		if spec.InternalOnly && resolvedActionExposure(declaration.Exposure) != ActionExposureInternal {
 			return fmt.Errorf("pure decision action %s must be internal", id)
 		}
 		if err := validateActionExecution(declaration.Execution); err != nil {
 			return fmt.Errorf("action %s execution: %w", id, err)
 		}
-		if declaration.Runtime == PpOcrActionRuntimeV1 || declaration.Runtime == PpOcrTextRegionsActionRuntimeV1 {
+		if spec.Worker != "" {
 			profile, exists := descriptor.RuntimeProfiles[declaration.RuntimeProfile]
 			if declaration.RuntimeProfile == "" || !exists {
 				return fmt.Errorf("action %s requires a declared runtimeProfile", id)
 			}
-			expectedRuntime := PpOcrWorkerRuntimeV1
-			if declaration.Runtime == PpOcrTextRegionsActionRuntimeV1 {
-				expectedRuntime = PpOcrTextRegionsWorkerRuntimeV1
-			}
-			if profile.Runtime != expectedRuntime {
-				return fmt.Errorf("action %s runtimeProfile must use %s", id, expectedRuntime)
+			if profile.Runtime != spec.Worker {
+				return fmt.Errorf("action %s runtimeProfile must use %s", id, spec.Worker)
 			}
 		} else if declaration.RuntimeProfile != "" {
 			return fmt.Errorf("action %s runtimeProfile is only supported by OCR Action runtimes", id)
@@ -769,7 +772,7 @@ func validateDescriptor(descriptor Descriptor) error {
 			return fmt.Errorf("ephemeralActionSequence contains duplicate action %q", actionID)
 		}
 		sequenceSeen[actionID] = struct{}{}
-		if !coreSequenceRuntime(declaration.Runtime) {
+		if spec := actionRuntimes[declaration.Runtime]; !spec.Sequence || spec.Completion != declaration.Execution.Completion {
 			return fmt.Errorf("ephemeralActionSequence action %q uses unsupported runtime %q", actionID, declaration.Runtime)
 		}
 		if declaration.Execution.Completion == CompletionStream &&
@@ -806,16 +809,6 @@ func resolvedActionExposure(exposure string) string {
 		return ActionExposurePublic
 	}
 	return exposure
-}
-
-func coreSequenceRuntime(runtime string) bool {
-	switch runtime {
-	case ObservationRuntimeV1, PpOcrActionRuntimeV1, PpOcrTextRegionsActionRuntimeV1,
-		CompositeActionRuntimeV1, StreamingActionRuntimeV1, WindowsKeyActionRuntimeV1, WindowsPointerActionRuntimeV1:
-		return true
-	default:
-		return false
-	}
 }
 
 func validateActionExecution(execution *ActionExecutionDeclaration) error {

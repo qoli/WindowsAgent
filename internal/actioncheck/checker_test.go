@@ -312,3 +312,51 @@ func writeFixtureFile(t *testing.T, name, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestRejectUnregisteredRuntime(t *testing.T) {
+	root := t.TempDir()
+	writeFixtureRule(t, root, "Game.exe", []fixtureAction{{id: "game/typo", path: "Actions/typo", runtime: "unregistered-v1", completion: rules.CompletionReturn}})
+	result, err := Check(root)
+	if err != nil || result.Valid || len(result.Issues) != 1 || !strings.Contains(result.Issues[0].Message, "unregistered-v1") {
+		t.Fatalf("unregistered runtime result=%+v err=%v", result, err)
+	}
+}
+
+func TestCheckExternalBindingAndDependency(t *testing.T) {
+	const manifest = `{"schemaVersion":1,"moduleId":"game/vision","kind":"action","runtime":"screenparser-onnx-dml-v1","targetExecutable":"Game.exe","model":{"artifactId":"fixture","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","precision":"fp16"},"inference":{"device":"directml:0"}}`
+	for _, tc := range []struct{ name, old, replacement string }{
+		{"discovery", "", ""}, {"module", "game/vision", "game/other"}, {"owner", "Game.exe", "Other.exe"}, {"runtime", rules.ScreenParserRuntimeV1, "other-v1"},
+		{"digest", "0123456789abcdef", "nonhex"}, {"precision", "fp16", "fp32"}, {"CPU", "directml:0", "cpu"}, {"duplicate", `"schemaVersion":1`, `"schemaVersion":1,"schemaVersion":1`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			vision := fixtureAction{id: "game/vision", path: "Actions/vision", runtime: rules.ScreenParserRuntimeV1, completion: rules.CompletionReturn}
+			writeFixtureRule(t, root, "Game.exe", []fixtureAction{vision})
+			file := filepath.Join(root, "Game.exe", "Actions", "vision", "manifest.json")
+			data := strings.Replace(manifest, tc.old, tc.replacement, 1)
+			writeFixtureFile(t, file, data)
+			result, err := Check(root)
+			if err != nil || result.Valid != (tc.old == "") || !result.Valid && !hasIssueCode(result.Issues, CodePackageLoadFailed) {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+			if tc.old != "" {
+				return
+			}
+			writeFixtureRule(t, root, "Game.exe", []fixtureAction{vision, {id: "game/parent", path: "Actions/parent", runtime: rules.CompositeActionRuntimeV1, completion: rules.CompletionReturn, script: callScript(`"game/vision"`)}})
+			writeFixtureFile(t, file, manifest)
+			result, err = Check(root)
+			if err != nil || result.Valid || !hasIssueCode(result.Issues, CodeUnsupportedRuntime) {
+				t.Fatalf("external child result=%+v err=%v", result, err)
+			}
+		})
+	}
+}
+
+func TestCheckRejectsIncompatibleRuntimeCompletion(t *testing.T) {
+	root := t.TempDir()
+	writeFixtureRule(t, root, "Game.exe", []fixtureAction{{id: "game/stream", path: "Actions/stream", runtime: rules.StreamingActionRuntimeV1, completion: rules.CompletionReturn}})
+	result, err := Check(root)
+	if err != nil || result.Valid || !hasIssueCode(result.Issues, CodePackageLoadFailed) {
+		t.Fatalf("incompatible completion result=%+v err=%v", result, err)
+	}
+}

@@ -26,13 +26,21 @@ func (deniedBroker) RecordNative(context.Context, scriptrunner.NativeRecord) err
 	return errors.New("pure decision Actions cannot call native libraries")
 }
 
-func Run(ctx context.Context, pkg *scriptpackage.Package, inputs map[string]any) (json.RawMessage, error) {
+// Validate is shared by offline inspection and the in-process runner.
+func Validate(pkg *scriptpackage.Package) error {
 	if pkg == nil {
-		return nil, errors.New("pure decision package is required")
+		return errors.New("pure decision package is required")
 	}
 	permissions := pkg.Manifest.Permissions
 	if permissions.Memory != nil || permissions.File != nil || permissions.Screen != nil || len(pkg.Manifest.NativeLibraries) != 0 {
-		return nil, errors.New("pure decision package must not declare permissions or native libraries")
+		return errors.New("pure decision package must not declare permissions or native libraries")
+	}
+	return nil
+}
+
+func Run(ctx context.Context, pkg *scriptpackage.Package, inputs map[string]any) (json.RawMessage, error) {
+	if err := Validate(pkg); err != nil {
+		return nil, err
 	}
 	runner, err := scriptrunner.New(deniedBroker{})
 	if err != nil {
