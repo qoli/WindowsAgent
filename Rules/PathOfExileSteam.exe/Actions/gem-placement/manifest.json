@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 2,
+  "version": 3,
+  "title": "Measure a single inventory placement highlight",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "permissions": {
+    "memory": null,
+    "file": null,
+    "screen": {"operations": ["readRegion"], "captureMode": "resident-wgc", "maxCalls": 2, "maxPixels": 5472}
+  },
+  "limits": {"wallTimeMs": 3000, "maxSteps": 200000, "maxResultBytes": 2048, "maxLogBytes": 512},
+  "entrypoint": "main.star",
+  "files": ["main.star", "TASK.md", "input.schema.json", "output.schema.json"]
+}

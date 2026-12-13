@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "payload"],
+  "properties": {
+    "type": {"const": "action.poe2.placement"},
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["phase", "column", "capturedAt", "green", "quadrants", "lit", "elapsedMs", "row"],
+      "properties": {
+        "phase": {"enum": ["WAIT_PREVIEW", "HELD", "EMPTY", "PLACE", "CHECK_BAG", "VERIFIED"]},
+        "column": {"type": "integer", "minimum": 1, "maximum": 12},
+        "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+        "green": {"type": "integer", "minimum": 0, "maximum": 400},
+        "quadrants": {"type": "integer", "minimum": 0, "maximum": 4},
+        "lit": {"type": "integer", "minimum": 0, "maximum": 400},
+        "elapsedMs": {"type": "integer", "minimum": 0, "maximum": 20000},
+        "row": {"type": "integer", "minimum": 1, "maximum": 5}
+      }
+    }
+  }
+}

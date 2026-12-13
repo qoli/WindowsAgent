@@ -150,3 +150,15 @@ func TestRepositoryRuntimeContractsMatchInspection(t *testing.T) {
 		t.Fatal("expected external, hosted and internal fixtures")
 	}
 }
+
+func TestCtrlClickMustBeInternalAtLoad(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/gem-quick-click")
+	a := rules.Action{ID: "test/modified-click", Root: root, Runtime: rules.WindowsPointerActionRuntimeV1, Exposure: rules.ActionExposurePublic, Execution: rules.ActionExecution{Completion: "return"}}
+	if _, err := Inspect(a); err == nil {
+		t.Fatal("public modified click passed preflight")
+	}
+	a.Exposure = rules.ActionExposureInternal
+	if _, err := Inspect(a); err != nil {
+		t.Fatal(err)
+	}
+}

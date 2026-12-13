@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/qoli/WindowsAgent/internal/controlgesture"
 	"github.com/qoli/WindowsAgent/internal/windowsinput"
 )
 
@@ -17,8 +18,7 @@ const Gesture = "copy-fields"
 
 type Driver interface {
 	windowsinput.Driver
-	CopyModifier(ctx context.Context, mapped, down bool) error
-	CheckCopyState(ctx context.Context, x, y int, ctrl bool) error
+	controlgesture.Driver
 }
 
 type source interface {
@@ -62,40 +62,13 @@ func run(ctx context.Context, driver Driver, req Request, clip source, sleep fun
 	if req.PID == 0 || req.Pattern == nil || req.CheckForeground == nil || req.X < 0 || req.Y < 0 {
 		return nil, errors.New("incomplete copy request")
 	}
-	check := func(ctrl bool) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := req.CheckForeground(); err != nil {
-			return err
-		}
-		return driver.CheckCopyState(ctx, req.X, req.Y, ctrl)
-	}
-	if err := check(false); err != nil {
-		return nil, err
-	}
+	guard := controlgesture.Guard{Driver: driver, X: req.X, Y: req.Y, Mapped: req.Mapped, CheckForeground: req.CheckForeground}
 	var before uint32
-	err := func() (err error) {
-		if err = driver.CopyModifier(ctx, req.Mapped, true); err != nil {
-			return err
-		}
-		defer func() {
-			if release := driver.CopyModifier(context.WithoutCancel(ctx), req.Mapped, false); release != nil {
-				err = errors.Join(err, &windowsinput.ReleaseError{Cause: release})
-			}
-		}()
-		for range 3 {
-			if err = sleep(ctx, 12*time.Millisecond); err != nil {
-				return err
-			}
-			if err = check(true); err != nil {
-				return err
-			}
-		}
+	err := guard.Hold(ctx, sleep, func() error {
 		before = clip.sequence()
-		_, err = driver.Press(ctx, windowsinput.PressRequest{Key: "Key_C", Hold: 35 * time.Millisecond})
+		_, err := driver.Press(ctx, windowsinput.PressRequest{Key: "Key_C", Hold: 35 * time.Millisecond})
 		return err
-	}()
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +76,7 @@ func run(ctx context.Context, driver Driver, req Request, clip source, sleep fun
 		if err := sleep(ctx, 15*time.Millisecond); err != nil {
 			return nil, err
 		}
-		if err := check(false); err != nil {
+		if err := guard.Check(ctx, false); err != nil {
 			return nil, err
 		}
 		seq := clip.sequence()
@@ -114,7 +87,7 @@ func run(ctx context.Context, driver Driver, req Request, clip source, sleep fun
 		if err != nil {
 			return nil, err
 		}
-		if err := check(false); err != nil {
+		if err := guard.Check(ctx, false); err != nil {
 			return nil, err
 		}
 		if clip.sequence() != seq {

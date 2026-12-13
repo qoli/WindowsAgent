@@ -23,6 +23,7 @@ type Manifest struct {
 
 const (
 	OperationMoveScreen           = "move-screen"
+	OperationCtrlClickCurrent     = "ctrl-click-current"
 	OperationClickReference       = "click-reference"
 	OperationClickCurrentPosition = "click-current-position"
 )
@@ -62,7 +63,7 @@ func Load(root string) (*Package, error) {
 		}
 		manifest.Operation = OperationClickReference
 	case 2:
-		if manifest.Operation != OperationClickReference && manifest.Operation != OperationClickCurrentPosition && manifest.Operation != OperationMoveScreen {
+		if manifest.Operation != OperationClickReference && manifest.Operation != OperationClickCurrentPosition && manifest.Operation != OperationMoveScreen && manifest.Operation != OperationCtrlClickCurrent {
 			return nil, errors.New("pointer Action manifest schemaVersion 2 has unsupported operation")
 		}
 	default:
@@ -115,4 +116,12 @@ func (p *Package) ValidateOutput(v any) error {
 		return errors.New("pointer Action package is required")
 	}
 	return p.output.Validate(v)
+}
+
+// ValidateExposure keeps Ctrl-modified clicks private to installed Rule workflows.
+func (p *Package) ValidateExposure(internal bool) error {
+	if p.Manifest.Operation == OperationCtrlClickCurrent && !internal {
+		return errors.New("ctrl-click-current requires internal exposure")
+	}
+	return nil
 }

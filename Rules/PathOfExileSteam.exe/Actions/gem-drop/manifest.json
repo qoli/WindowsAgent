@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 2,
+  "version": 1,
+  "title": "Place a verified held gem at a keyboard inventory centre",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "operation": "click-reference"
+}

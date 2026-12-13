@@ -58,6 +58,8 @@ type PointerClickRequest struct {
 
 type CurrentPointerClickRequest struct {
 	Hold time.Duration
+	// BeforeButtonDown revalidates a prepositioned gesture immediately before input.
+	BeforeButtonDown func() error
 }
 
 // ScreenPointerClickRequest uses native pixels of the primary monitor.

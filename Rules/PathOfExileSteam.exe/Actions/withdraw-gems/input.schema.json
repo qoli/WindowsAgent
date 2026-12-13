@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mode", "tabIndex", "expectedCount", "expectedProcessId", "modifier", "gems"],
+  "properties": {
+    "mode": {"enum": ["PREVIEW", "APPLY"]},
+    "tabIndex": {"type": "integer", "minimum": 1, "maximum": 24},
+    "expectedCount": {"type": "integer", "minimum": 2, "maximum": 84},
+    "expectedProcessId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+    "modifier": {"enum": ["CTRL", "WIN_AS_CTRL"]},
+    "gems": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "level"],
+        "properties": {
+          "kind": {"enum": ["SKILL", "SPIRIT", "SUPPORT"]},
+          "level": {"type": "integer", "minimum": 1, "maximum": 20},
+          "inventoryRow": {"type": "integer", "minimum": 1, "maximum": 5},
+          "inventoryColumn": {"type": "integer", "minimum": 1, "maximum": 12}
+        },
+        "if": {"properties": {"kind": {"const": "SUPPORT"}}},
+        "then": {"properties": {"level": {"maximum": 5}}}
+      }
+    },
+    "method": {"enum": ["QUICK", "POSITIONED"]}
+  },
+  "if": {"required": ["method"], "properties": {"method": {"const": "POSITIONED"}}},
+  "then": {"properties": {"gems": {"items": {"required": ["inventoryRow", "inventoryColumn"]}}}},
+  "else": {
+    "properties": {"gems": {"items": {"not": {"anyOf": [{"required": ["inventoryRow"]}, {"required": ["inventoryColumn"]}]}}}}
+  }
+}

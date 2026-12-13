@@ -151,7 +151,7 @@ func run() (runErr error) {
 			logger.Error("input_controller_shutdown_failed", "error", err)
 		}
 	}()
-	pointerController, err := pointeraction.NewController(windowsinput.WindowsDriver{}, foreground.Snapshot)
+	pointerController, err := pointeraction.NewControllerWithKeyboard(windowsinput.WindowsDriver{}, foreground.Snapshot, inputController)
 	if err != nil {
 		return fmt.Errorf("initialize pointer Action controller: %w", err)
 	}

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "payload"],
+  "properties": {
+    "type": {"const": "action.poe2.withdraw"},
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "verified",
+        "sourceRow",
+        "sourceColumn",
+        "inventoryColumn",
+        "capturedAt",
+        "elapsedMs",
+        "method",
+        "inventoryRow"
+      ],
+      "properties": {
+        "phase": {
+          "enum": [
+            "SCAN",
+            "PLANNED",
+            "CHECK_SOURCE",
+            "PICK",
+            "CARRY",
+            "CHECK_BAG",
+            "ITEM_VERIFIED",
+            "VERIFIED",
+            "QUICK_CLICK",
+            "FIND_DESTINATION"
+          ]
+        },
+        "verified": {"type": "integer", "minimum": 0, "maximum": 12},
+        "sourceRow": {"type": "integer", "minimum": 0, "maximum": 7},
+        "sourceColumn": {"type": "integer", "minimum": 0, "maximum": 12},
+        "inventoryColumn": {"type": "integer", "minimum": 0, "maximum": 12},
+        "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+        "elapsedMs": {"type": "integer", "minimum": 0, "maximum": 180000},
+        "method": {"enum": ["QUICK", "POSITIONED"]},
+        "inventoryRow": {"type": "integer", "minimum": 0, "maximum": 5}
+      }
+    }
+  }
+}

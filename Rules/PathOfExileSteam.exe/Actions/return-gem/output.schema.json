@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "tabIndex",
+    "inventoryColumn",
+    "kind",
+    "level",
+    "result",
+    "verifiedAt",
+    "source",
+    "elapsedMs",
+    "inventoryRow",
+    "initialCount",
+    "finalCount",
+    "mode"
+  ],
+  "properties": {
+    "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+    "tabIndex": {"type": "integer", "minimum": 1, "maximum": 24},
+    "inventoryColumn": {"type": "integer", "minimum": 1, "maximum": 12},
+    "kind": {"enum": ["SKILL", "SPIRIT", "SUPPORT"]},
+    "level": {"type": "integer", "minimum": 1, "maximum": 20},
+    "result": {"enum": ["PLANNED", "VERIFIED"]},
+    "verifiedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+    "source": {"const": "resident-wgc"},
+    "elapsedMs": {"type": "integer", "minimum": 0, "maximum": 120000},
+    "inventoryRow": {"type": "integer", "minimum": 1, "maximum": 5},
+    "initialCount": {"type": "integer", "minimum": 1, "maximum": 83},
+    "finalCount": {"type": "integer", "minimum": 1, "maximum": 84},
+    "mode": {"enum": ["PREVIEW", "APPLY"]}
+  },
+  "oneOf": [
+    {"properties": {"mode": {"const": "PREVIEW"}, "result": {"const": "PLANNED"}}},
+    {"properties": {"mode": {"const": "APPLY"}, "result": {"const": "VERIFIED"}}}
+  ]
+}

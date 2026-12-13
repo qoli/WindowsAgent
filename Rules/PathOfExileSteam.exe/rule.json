@@ -1,6 +1,6 @@
 {
   "schemaVersion": 6,
-  "description": "Path of Exile 2 Steam character and stash snapshots, inventory scans and bounded bottom-row compaction.",
+  "description": "Path of Exile 2 Steam character and stash snapshots, inventory scans, verified uncut gem transfers and bounded bottom-row compaction.",
   "runtimeProfiles": {
     "ocr/text-regions": {
       "runtime": "ppocr-onnx-dml-text-regions-worker-v1",
@@ -80,6 +80,72 @@
         "completion": "stream",
         "lifecycle": "linear",
         "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/withdraw-gems": {
+      "path": "Actions/withdraw-gems",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/return-gem": {
+      "path": "Actions/return-gem",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/place-held-gem": {
+      "path": "Actions/place-held-gem",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/gem-pick": {
+      "path": "Actions/gem-pick",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/gem-quick-click": {
+      "path": "Actions/gem-quick-click",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/gem-drop": {
+      "path": "Actions/gem-drop",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/gem-placement": {
+      "path": "Actions/gem-placement",
+      "runtime": "windows-observation-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
       },
       "registrableAs": []
     },

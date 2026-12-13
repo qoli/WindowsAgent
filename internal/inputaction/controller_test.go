@@ -952,3 +952,23 @@ func TestControllerRejectsPhysicalAliasOfHeldKey(t *testing.T) {
 		t.Fatalf("release did not retain original key: %v %v", driver.ups, err)
 	}
 }
+
+func TestWithIdleKeyboardBlocksLeasesAndSerializes(t *testing.T) {
+	c := &Controller{activeLease: &keyLease{}}
+	if err := c.WithIdleKeyboard(func() error { t.Fatal("received keyboard during active lease"); return nil }); err == nil {
+		t.Fatal("lease ignored")
+	}
+	c.activeLease = nil
+	called := false
+	if err := c.WithIdleKeyboard(func() error {
+		called = true
+		if c.mu.TryLock() {
+			c.mu.Unlock()
+			t.Fatal("keyboard unlocked during click")
+		}
+		return nil
+	}); err != nil || !called || !c.mu.TryLock() {
+		t.Fatal("keyboard lock not released")
+	}
+	c.mu.Unlock()
+}

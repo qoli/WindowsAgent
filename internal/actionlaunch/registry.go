@@ -91,7 +91,7 @@ func init() {
 		},
 		rules.PureDecisionRuntimeV1:           bind(loadScript, inspectDecision, runDecision),
 		rules.WindowsKeyActionRuntimeV1:       bind(loadKey, inspectKey, runKey),
-		rules.WindowsPointerActionRuntimeV1:   bind(byRoot(pointeraction.Load), inspectPointer, runPointer),
+		rules.WindowsPointerActionRuntimeV1:   bind(loadPointer, inspectPointer, runPointer),
 		rules.PpOcrActionRuntimeV1:            bind(byRoot(ocraction.Load), inspectOCR, runOCR),
 		rules.PpOcrTextRegionsActionRuntimeV1: bind(byRoot(ocrregionsaction.Load), inspectRegions, runRegions),
 		rules.CompositeActionRuntimeV1:        starlark,
@@ -163,6 +163,17 @@ func inspectKey(_ rules.Action, p *inputaction.Package) (Inspection, error) {
 
 func runKey(ctx context.Context, c runtimeCall, p *inputaction.Package) (json.RawMessage, error) {
 	return c.executor.input.Run(ctx, p, c.inv.Inputs, c.action.RuleID)
+}
+
+func loadPointer(a rules.Action) (*pointeraction.Package, error) {
+	p, err := pointeraction.Load(a.Root)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.ValidateExposure(a.Exposure == rules.ActionExposureInternal); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 func inspectPointer(_ rules.Action, p *pointeraction.Package) (Inspection, error) {

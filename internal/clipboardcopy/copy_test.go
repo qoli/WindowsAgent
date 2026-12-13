@@ -19,14 +19,14 @@ type device struct {
 	issue                            string
 }
 
-func (d *device) CheckCopyState(_ context.Context, x, y int, ctrl bool) error {
+func (d *device) CheckControlState(_ context.Context, x, y int, ctrl bool) error {
 	d.checks++
 	if d.down != ctrl || x != 30 || y != 40 || d.issue == "mapping" && ctrl {
 		return errors.New("key mismatch")
 	}
 	return nil
 }
-func (d *device) CopyModifier(ctx context.Context, mapped, down bool) error {
+func (d *device) ControlModifier(ctx context.Context, mapped, down bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

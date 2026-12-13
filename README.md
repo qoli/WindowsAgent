@@ -838,7 +838,7 @@ The repository currently ships Rules for:
 | `Cyberpunk2077.exe` | foreground-bound pointer operations |
 | `EliteDangerous64.exe` | finite observations, resident OCR, binding-resolved input, and supervised streaming workflows |
 | `Palworld-Win64-Shipping.exe` | finite ScreenParser UI-element inference |
-| `PathOfExileSteam.exe` | [PoE2 60-cell inventory scan and optional item header copy](Rules/PathOfExileSteam.exe/Actions/inventory-scan/TASK.md), [bottom-row inspection and compaction](Rules/PathOfExileSteam.exe/Actions/compact-bottom-row/TASK.md) with optional [Dexter visual targets](tools/dexter/README.md) |
+| `PathOfExileSteam.exe` | [PoE2 inventory scan](Rules/PathOfExileSteam.exe/Actions/inventory-scan/TASK.md), [quick or positioned uncut gem withdrawals](Rules/PathOfExileSteam.exe/Actions/withdraw-gems/TASK.md), [verified returns](Rules/PathOfExileSteam.exe/Actions/return-gem/TASK.md), [bottom-row inspection and compaction](Rules/PathOfExileSteam.exe/Actions/compact-bottom-row/TASK.md) with optional [Dexter visual targets](tools/dexter/README.md) |
 
 Do not treat this table as an Action catalog. Read the files on disk during
 development or the live Rule endpoints while operating an installed Agent.

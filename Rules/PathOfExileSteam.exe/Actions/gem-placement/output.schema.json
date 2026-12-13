@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["processId", "source", "capturedAt", "column", "green", "quadrants", "lit", "highlight", "row"],
+  "properties": {
+    "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+    "source": {"const": "resident-wgc"},
+    "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+    "column": {"type": "integer", "minimum": 1, "maximum": 12},
+    "green": {"type": "integer", "minimum": 0, "maximum": 400},
+    "quadrants": {"type": "integer", "minimum": 0, "maximum": 4},
+    "lit": {"type": "integer", "minimum": 0, "maximum": 400},
+    "highlight": {"type": "boolean"},
+    "row": {"type": "integer", "minimum": 1, "maximum": 5}
+  }
+}

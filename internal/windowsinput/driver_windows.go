@@ -110,6 +110,14 @@ func (WindowsDriver) ClickCurrent(ctx context.Context, request CurrentPointerCli
 	if point.X < 0 || point.Y < 0 || point.X >= int32(width) || point.Y >= int32(height) {
 		return PointerEvidence{}, fmt.Errorf("current pointer position (%d,%d) is outside the primary display %dx%d", point.X, point.Y, width, height)
 	}
+	if request.BeforeButtonDown != nil {
+		if err := request.BeforeButtonDown(); err != nil {
+			return PointerEvidence{}, err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return PointerEvidence{}, err
+	}
 	if err := clickLeft(ctx, request.Hold); err != nil {
 		return PointerEvidence{}, err
 	}

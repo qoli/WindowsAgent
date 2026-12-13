@@ -566,3 +566,14 @@ func sameForeground(left, right foreground.Info) bool {
 	return left.ProcessID == right.ProcessID && strings.EqualFold(left.ExecutableName, right.ExecutableName) &&
 		strings.EqualFold(filepath.Clean(left.ExecutablePath), filepath.Clean(right.ExecutablePath))
 }
+
+// WithIdleKeyboard prevents a Ctrl-modified pointer operation from racing a
+// key press, clipboard copy or lease. The caller already holds the pointer lock.
+func (c *Controller) WithIdleKeyboard(run func() error) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.activeLease != nil {
+		return errors.New("Ctrl click conflicts with active key lease")
+	}
+	return run()
+}

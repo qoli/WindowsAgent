@@ -20,17 +20,26 @@ type Driver interface {
 	ClickScreen(context.Context, windowsinput.ScreenPointerClickRequest) (windowsinput.PointerEvidence, error)
 }
 
+type KeyboardGuard interface {
+	WithIdleKeyboard(func() error) error
+}
+
 type Controller struct {
+	keyboard   KeyboardGuard
 	mu         sync.Mutex
 	driver     Driver
 	foreground func() (foreground.Info, error)
 }
 
 func NewController(driver Driver, snapshot func() (foreground.Info, error)) (*Controller, error) {
+	return NewControllerWithKeyboard(driver, snapshot, nil)
+}
+
+func NewControllerWithKeyboard(driver Driver, snapshot func() (foreground.Info, error), keyboard KeyboardGuard) (*Controller, error) {
 	if driver == nil || snapshot == nil {
 		return nil, errors.New("pointer driver and foreground resolver are required")
 	}
-	return &Controller{driver: driver, foreground: snapshot}, nil
+	return &Controller{driver: driver, foreground: snapshot, keyboard: keyboard}, nil
 }
 
 func (c *Controller) Run(ctx context.Context, pkg *Package, inputs map[string]any, ruleID string) (json.RawMessage, error) {
@@ -73,6 +82,8 @@ func (c *Controller) Run(ctx context.Context, pkg *Package, inputs map[string]an
 	var evidence windowsinput.PointerEvidence
 	result := map[string]any{"schemaVersion": 1, "button": "LEFT"}
 	switch pkg.Manifest.Operation {
+	case OperationCtrlClickCurrent:
+		return c.ctrlClick(ctx, pkg, inputs, foreground.IdentityOf(before))
 	case OperationClickReference:
 		x, coordinateErr := integer(inputs["x"])
 		if coordinateErr != nil {

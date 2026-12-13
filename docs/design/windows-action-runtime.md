@@ -62,8 +62,8 @@ WIN_AS_CTRL with a Rule-owned anchored fieldPattern. This gesture has no
 direct HTTP or generic clipboard-read adapter. It runs under the key lock,
 rejects an active lease, pins foreground PID, checks cursor and released
 buttons, and samples logical left Ctrl three times before pressing C.
-An explicit Windows-key remap applies only to this gesture. All exits
-after modifier down attempt release, including cancellation.
+Only private copy and Ctrl-click gestures can use an explicit Windows-key
+remap. All exits after modifier down attempt release, including cancellation.
 
 The system clipboard is shared. Callers must exclude concurrent writers.
 One copy overwrites it. Never read a pre-existing value. Poll a changed
@@ -175,6 +175,24 @@ the requested and observed coordinates. No click or hold is implied.
 A Rule pointer package may require `expectedProcessId` to bind an operation
 to its preceding observation. The process must match the current foreground
 and the owning executable. This value never selects a background process.
+
+### Internal Ctrl-click at the observed cursor
+
+A schema v2 pointer manifest may select `ctrl-click-current` with internal
+exposure only. Inputs are `expectedProcessId`, asserted native cursor `x`
+and `y`, and an explicit `modifier` of `CTRL` or `WIN_AS_CTRL`. The latter
+is for a physical left Windows key already mapped to left Ctrl. This operation
+does not change system mappings, move the cursor, or expand direct input.
+
+The controller holds the pointer lock and then the keyboard lock. It
+rejects an active key lease and requires released controls and unchanged
+foreground identity. The shared Ctrl guard samples logical left Ctrl three
+times 12 ms apart. The driver checks the guard again just before left down.
+A single 40 ms click is followed by modifier release and a released-state
+check. Cancellation still attempts both required releases. Missing mapping,
+changed cursor or foreground, and release errors are terminal. A successful
+result reports the sampled position, button, backend, modifier and verified
+control states. The owning Rule must independently observe the effect.
 
 ## Direct pointer and ephemeral composition
 

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "expectedProcessId",
+    "tabIndex",
+    "inventoryColumn",
+    "kind",
+    "level",
+    "modifier",
+    "inventoryRow",
+    "expectedCount",
+    "mode"
+  ],
+  "properties": {
+    "expectedProcessId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+    "tabIndex": {"type": "integer", "minimum": 1, "maximum": 24},
+    "inventoryColumn": {"type": "integer", "minimum": 1, "maximum": 12},
+    "kind": {"enum": ["SKILL", "SPIRIT", "SUPPORT"]},
+    "level": {"type": "integer", "minimum": 1, "maximum": 20},
+    "modifier": {"enum": ["CTRL", "WIN_AS_CTRL"]},
+    "inventoryRow": {"type": "integer", "minimum": 1, "maximum": 5},
+    "expectedCount": {"type": "integer", "minimum": 1, "maximum": 83},
+    "mode": {"enum": ["PREVIEW", "APPLY"]}
+  },
+  "if": {"properties": {"kind": {"const": "SUPPORT"}}},
+  "then": {"properties": {"level": {"maximum": 5}}}
+}
