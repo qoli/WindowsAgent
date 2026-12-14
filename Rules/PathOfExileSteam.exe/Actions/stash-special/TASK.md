@@ -1,7 +1,7 @@
 # Measure a special stash section or its group counters
 
 The parent verifies the keyboard stash title, tab, active section and PID
-on either side. For waystones, tablets and trials only positive evidence
+on either side. For waystones and tablets only positive evidence
 of the zero digit clears a category. Return other counters as unresolved,
 never as an item. For the fragment and socketable pages verify each frame
 edge and sample the fixed slot for bright count marks or item backgrounds.
@@ -13,3 +13,13 @@ Read the entire fixed section in one resident WGC frame. Counters use up
 to two 848 × 24 strips. Item slots use up to eight 848 × 8 strips. Reject
 an incomplete or mismapped batch before returning any candidates. All
 positions share the same timestamp. Verification requires a new invocation.
+
+For FRAGMENTS section 3 observe the two Trials totals, selected category,
+selected page and its 12 × 8 grid together. Use one 24-row strip and ten
+4-row strips at native density. Require one orange category rail, one raised
+page among six, and intact grid dividers. Reject uncertain geometry.
+Read only white decimal strokes on the dark badges. Require centred,
+uniquely matched 12-pixel digits, at most 576 per category, and independent
+closed-zero evidence to clear a category. Use null for an unreadable total.
+Classify each slot separately from the total. Return coloured item centres
+and uncertain slots, never a badge or page button as an item.

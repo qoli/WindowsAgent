@@ -77,17 +77,22 @@
         "itemClass": {"type": "string", "minLength": 1, "maxLength": 80},
         "stackSize": {"type": "integer", "minimum": 1, "maximum": 9999999},
         "stackLimit": {"type": "integer", "minimum": 1, "maximum": 9999999},
+        "trialGroup": {"type": "integer", "minimum": 1, "maximum": 2},
+        "trialPage": {"type": "integer", "minimum": 1, "maximum": 6},
         "section": {"type": "integer", "minimum": 1, "maximum": 5}
       },
-      "dependentRequired": {"stackSize": ["stackLimit"], "stackLimit": ["stackSize"]}
+      "dependentRequired": {"stackSize": ["stackLimit"], "stackLimit": ["stackSize"], "trialGroup": ["trialPage", "section"], "trialPage": ["trialGroup"]}
     },
     "unresolved": {
       "type": "object",
       "additionalProperties": false,
       "required": ["row", "column", "reason"],
+      "dependentRequired": {"trialGroup": ["trialPage", "section"], "trialPage": ["trialGroup"]},
       "properties": {
         "row": {"type": "integer", "minimum": 1, "maximum": 64},
         "column": {"type": "integer", "minimum": 1, "maximum": 24},
+        "trialGroup": {"type": "integer", "minimum": 1, "maximum": 2},
+        "trialPage": {"type": "integer", "minimum": 1, "maximum": 6},
         "reason": {"enum": ["EXTENT", "NO_UPDATE", "UNKNOWN", "COUNTER"]},
         "section": {"type": "integer", "minimum": 1, "maximum": 5}
       }
@@ -132,9 +137,9 @@
         "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
         "verifiedAt": {"type": "string", "minLength": 1, "maxLength": 48},
         "items": {
-          "anyOf": [{"type": "array", "minItems": 0, "maxItems": 576, "items": {"$ref": "#/$defs/item"}}, {"type": "null"}]
+          "anyOf": [{"type": "array", "minItems": 0, "maxItems": 1024, "items": {"$ref": "#/$defs/item"}}, {"type": "null"}]
         },
-        "unresolved": {"type": "array", "minItems": 0, "maxItems": 576, "items": {"$ref": "#/$defs/unresolved"}},
+        "unresolved": {"type": "array", "minItems": 0, "maxItems": 1183, "items": {"$ref": "#/$defs/unresolved"}},
         "landingPlan": {"$ref": "#/$defs/landingPlan"},
         "slotsChecked": {"type": "integer", "minimum": 1, "maximum": 768},
         "reportedCount": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 99999}, {"type": "null"}]},
@@ -163,10 +168,21 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["section", "measurement", "checked", "capturedAt", "verifiedAt"],
+            "if": {"properties": {"measurement": {"const": "TRIAL_GRID"}}},
+            "then": {
+              "required": ["trialCounts", "trialPages"],
+              "properties": {"section": {"const": 3}, "checked": {"multipleOf": 96}}
+            },
+            "else": {"properties": {"trialCounts": false, "trialPages": false, "checked": {"maximum": 72}}},
             "properties": {
               "section": {"type": "integer", "minimum": 1, "maximum": 5},
-              "measurement": {"enum": ["COUNTERS", "FIXED_SLOTS"]},
-              "checked": {"type": "integer", "minimum": 1, "maximum": 72},
+              "measurement": {"enum": ["COUNTERS", "FIXED_SLOTS", "TRIAL_GRID"]},
+              "trialCounts": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": ["integer", "null"], "minimum": 0, "maximum": 576}},
+              "trialPages": {
+                "type": "array", "minItems": 2, "maxItems": 2,
+                "items": {"type": "array", "uniqueItems": true, "maxItems": 6, "items": {"type": "integer", "minimum": 1, "maximum": 6}}
+              },
+              "checked": {"type": "integer", "minimum": 1, "maximum": 1152},
               "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
               "verifiedAt": {"type": "string", "minLength": 1, "maxLength": 48}
             }
@@ -174,6 +190,33 @@
         }
       },
       "allOf": [{
+        "if": {"properties": {"layout": {"const": "FRAGMENTS"}}},
+        "then": {
+          "properties": {
+            "sections": {"items": {
+              "if": {"properties": {"section": {"const": 3}}},
+              "then": {"properties": {"measurement": {"const": "TRIAL_GRID"}}}
+            }},
+            "unresolved": {"items": {
+              "if": {"required": ["section"], "properties": {"section": {"const": 3}, "reason": {"enum": ["NO_UPDATE", "UNKNOWN"]}}},
+              "then": {"required": ["trialGroup", "trialPage"], "properties": {"row": {"maximum": 8}, "column": {"maximum": 12}}},
+              "else": {"properties": {"trialGroup": false, "trialPage": false}}
+            }},
+            "items": {"items": {
+              "if": {"required": ["section"], "properties": {"section": {"const": 3}}},
+              "then": {"required": ["trialGroup", "trialPage"], "properties": {"row": {"maximum": 8}, "column": {"maximum": 12}, "width": {"const": 1}, "height": {"const": 1}}},
+              "else": {"properties": {"trialGroup": false, "trialPage": false}}
+            }}
+          }
+        },
+        "else": {
+          "properties": {
+            "items": {"maxItems": 576, "items": {"properties": {"trialGroup": false, "trialPage": false}}},
+            "unresolved": {"maxItems": 576, "items": {"properties": {"trialGroup": false, "trialPage": false}}},
+            "sections": {"items": {"properties": {"measurement": {"enum": ["COUNTERS", "FIXED_SLOTS"]}}}}
+          }
+        }
+      }, {
         "if": {"properties": {"layout": {"const": "GEMS_VISIBLE"}}},
         "then": {
           "required": ["reportedCount"],

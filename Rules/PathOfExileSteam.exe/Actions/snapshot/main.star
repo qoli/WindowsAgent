@@ -204,13 +204,15 @@ def select_section(p, section):
         fail("SNAPSHOT_WRONG_SECTION")
     return after
 
-def special_items(pid, section, candidates, modifier, budget, items, unresolved):
+def special_items(pid, section, candidates, modifier, budget, items, unresolved, trial=None):
     footer = {"expectedProcessId": pid, "x": 440, "y": 1136}
     probes = 0
     for c in candidates:
         loc = {"row": c["row"], "column": c["column"]}
         if section:
             loc["section"] = section
+        if trial:
+            loc.update(trialGroup=trial["trialGroup"], trialPage=trial["trialPage"])
         if c["state"] != "OCCUPIED":
             unresolved.append(dict(loc, reason=c["state"]))
             continue
@@ -244,13 +246,89 @@ def special_items(pid, section, candidates, modifier, budget, items, unresolved)
 
 def section_evidence(index, section, stage, obs):
     sample = obs["candidates"][:4]
-    stream.emit(type="action.poe2.section-evidence", payload={
+    payload = {
         "index": index, "section": section, "stage": stage, "capturedAt": obs["capturedAt"],
         "measurement": obs["measurement"], "checked": obs["checked"],
         "candidates": len(obs["candidates"]),
         "sample": [[v["row"], v["column"], v["state"]] for v in sample],
         "elapsedMs": task.elapsed_milliseconds(),
-    })
+    }
+    if obs["measurement"] == "TRIAL_GRID":
+        payload.update(trialGroup=obs["trialGroup"], trialPage=obs["trialPage"], trialCounts=obs["trialCounts"])
+    stream.emit(type="action.poe2.section-evidence", payload=payload)
+
+def verify_section(p, section, after):
+    current = verify_page(dict(p, capturedAt=after), p["selected"])
+    if current["section"] != section:
+        fail("SNAPSHOT_SECTION_SELECTION_CHANGED")
+    return current
+
+def trial_view(p, after, counts, group, page, stage):
+    obs = action.call(id="poe2/stash-special", inputs={"layout": "FRAGMENTS", "section": 3})
+    fresh(p["processId"], obs, after)
+    section_evidence(p["selected"], 3, stage, obs)
+    if obs["measurement"] != "TRIAL_GRID" or obs["trialGroup"] != group or (page and obs["trialPage"] != page):
+        fail("SNAPSHOT_TRIAL_SELECTION")
+    if obs["trialCounts"] != counts:
+        fail("SNAPSHOT_TRIAL_COUNTS_CHANGED")
+    return obs
+
+def select_trial(p, view, group, page=0):
+    # A category change can expose any page. Read its selection before
+    # targeting a numbered page. Never use a count badge as a click point.
+    if view["trialGroup"] != group:
+        reason, target, x, y = "TRIAL_GROUP", group, [302, 364][group-1], 239
+    elif view["trialPage"] != page:
+        reason, target, x, y = "TRIAL_PAGE", page, 185+60*(page-1), 302
+    else:
+        return view
+    before = verify_section(p, 3, view["capturedAt"])
+    event("SECTION", reason, p["selected"], target, "SECTION")
+    click_and_park(p["processId"], x, y)
+    ready = verify_section(p, 3, before["capturedAt"])
+    return trial_view(p, ready["capturedAt"], view["trialCounts"], group, page, "BASELINE")
+
+def restore_trial(p, view, entry):
+    group = entry["trialGroup"]
+    if view["trialGroup"] != group:
+        view = select_trial(p, view, group)
+    view = select_trial(p, view, group, entry["trialPage"])
+    if view["candidates"] != entry["candidates"]:
+        fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
+    return view
+
+def scan_trials(p, first, modifier, budget, items, unresolved):
+    if first["measurement"] != "TRIAL_GRID":
+        fail("SNAPSHOT_TRIAL_SELECTION")
+    view, used, pages = first, 0, [[], []]
+    for group in [first["trialGroup"], 3-first["trialGroup"]]:
+        total = first["trialCounts"][group-1]
+        gap = dict(section=3, row=1, column=group, reason="COUNTER")
+        if view["trialGroup"] != group:
+            if not total:
+                if total == None:
+                    unresolved.append(gap)
+                continue
+            view = select_trial(p, view, group)
+        entry, seen = view, 0
+        start = entry["trialPage"]
+        for page in [start]+[i for i in range(1, 7) if i != start]:
+            view = select_trial(p, view, group, page)
+            pages[group-1].append(page)
+            cells = view["candidates"]
+            seen += len([c for c in cells if c["state"] == "OCCUPIED"])
+            if total != None and total > 0 and seen <= total:
+                used += special_items(p["processId"], 3, cells, modifier, budget-used, items, unresolved, view)
+            last = trial_view(p, view["capturedAt"], first["trialCounts"], group, page, "VERIFY")
+            if last["candidates"] != cells:
+                fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
+            view = last
+            if total == None or seen >= total:
+                break
+        if seen != total or (not total and view["candidates"]):
+            unresolved.append(gap)
+        view = restore_trial(p, view, entry)
+    return restore_trial(p, view, first), used, pages
 
 def scan_sections(p, row, modifier, budget):
     pid, initial = p["processId"], p["section"]
@@ -260,16 +338,19 @@ def scan_sections(p, row, modifier, budget):
         inputs = {"layout": p["layout"], "section": section}
         first = fresh(pid, action.call(id="poe2/stash-special", inputs=inputs), p["capturedAt"])
         section_evidence(p["selected"], section, "BASELINE", first)
-        probes += special_items(pid, section, first["candidates"], modifier, budget-probes, items, unresolved)
-        last = fresh(pid, action.call(id="poe2/stash-special", inputs=inputs), first["capturedAt"])
-        section_evidence(p["selected"], section, "VERIFY", last)
-        if last["candidates"] != first["candidates"] or last["checked"] != first["checked"]:
-            fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
-        p = fresh(pid, verify_page(p, p["selected"]), last["capturedAt"])
-        if p["section"] != section:
-            fail("SNAPSHOT_SECTION_SELECTION_CHANGED")
-        sections.append(dict(section=section, measurement=first["measurement"], checked=first["checked"],
-                             capturedAt=first["capturedAt"], verifiedAt=last["capturedAt"]))
+        report = dict(section=section, measurement=first["measurement"], checked=first["checked"], capturedAt=first["capturedAt"])
+        if p["layout"] == "FRAGMENTS" and section == 3:
+            last, used, pages = scan_trials(p, first, modifier, budget-probes, items, unresolved)
+            probes += used
+            report.update(trialCounts=first["trialCounts"], trialPages=pages, checked=96*(len(pages[0])+len(pages[1])))
+        else:
+            probes += special_items(pid, section, first["candidates"], modifier, budget-probes, items, unresolved)
+            last = fresh(pid, action.call(id="poe2/stash-special", inputs=inputs), first["capturedAt"])
+            section_evidence(p["selected"], section, "VERIFY", last)
+            if last["candidates"] != first["candidates"] or last["checked"] != first["checked"]:
+                fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
+        p = verify_section(p, section, last["capturedAt"])
+        sections.append(dict(report, verifiedAt=last["capturedAt"]))
     p = select_section(p, initial)
     row.update(sections=sections, items=items, unresolved=unresolved, result="PARTIAL" if unresolved else "COMPLETE")
     return p, probes

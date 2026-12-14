@@ -3,22 +3,40 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["processId", "capturedAt", "measurement", "checked", "candidates"],
+  "if": {"properties": {"measurement": {"const": "TRIAL_GRID"}}},
+  "then": {
+    "required": ["trialGroup", "trialPage", "trialCounts"],
+    "properties": {
+      "checked": {"const": 96},
+      "candidates": {"items": {"properties": {"state": {"enum": ["OCCUPIED", "UNKNOWN"]}}}}
+    }
+  },
+  "else": {
+    "properties": {
+      "trialGroup": false, "trialPage": false, "trialCounts": false,
+      "checked": {"maximum": 72},
+      "candidates": {"maxItems": 72, "items": {"properties": {"column": {"maximum": 9}}}}
+    }
+  },
   "properties": {
+    "trialGroup": {"type": "integer", "minimum": 1, "maximum": 2},
+    "trialPage": {"type": "integer", "minimum": 1, "maximum": 6},
+    "trialCounts": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": ["integer", "null"], "minimum": 0, "maximum": 576}},
     "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
     "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
-    "measurement": {"enum": ["COUNTERS", "FIXED_SLOTS"]},
-    "checked": {"type": "integer", "minimum": 1, "maximum": 72},
+    "measurement": {"enum": ["COUNTERS", "FIXED_SLOTS", "TRIAL_GRID"]},
+    "checked": {"type": "integer", "minimum": 1, "maximum": 96},
     "candidates": {
       "type": "array",
       "minItems": 0,
-      "maxItems": 72,
+      "maxItems": 96,
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["row", "column", "x", "y", "state"],
         "properties": {
           "row": {"type": "integer", "minimum": 1, "maximum": 8},
-          "column": {"type": "integer", "minimum": 1, "maximum": 9},
+          "column": {"type": "integer", "minimum": 1, "maximum": 12},
           "x": {"type": "integer", "minimum": 0, "maximum": 864},
           "y": {"type": "integer", "minimum": 0, "maximum": 1000},
           "state": {"enum": ["OCCUPIED", "UNKNOWN", "COUNTER"]}

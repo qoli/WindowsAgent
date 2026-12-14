@@ -7,6 +7,7 @@ releases keys on cancellation, and rejects sequence races and foreign owners.
 The default gem bindings remain fixed. Only the snapshot may set
 gemViewport for a freshly measured centre on one of the twelve gem
 columns with y=284..964. Never set it for a pickup, transfer or park.
+Only the snapshot uses the 12 × 8 Trials centres on a verified group and page.
 A missing clipboard owner is possible. Exclude other clipboard writers.
 
 Return NO_UPDATE when no new text arrives. Otherwise require a fresh English

@@ -258,6 +258,10 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 	case "poe2/stash-special":
 		u.measurements++
 		out["checked"], out["measurement"], out["candidates"] = 2, "COUNTERS", []any{}
+		if u.section == 3 {
+			out["checked"], out["measurement"] = 96, "TRIAL_GRID"
+			out["trialGroup"], out["trialPage"], out["trialCounts"] = 1, 1, []int{0, 0}
+		}
 		if u.fault == "fixed-slot" && u.section == 1 {
 			out["measurement"] = "FIXED_SLOTS"
 			out["candidates"] = []snapshotObject{{"row": 1, "column": 1, "x": 364, "y": 348, "state": "OCCUPIED"}}
@@ -465,6 +469,190 @@ func TestPoE2Snapshot(t *testing.T) {
 			}
 			if frames != 1 || result.CharacterImage["openedAt"] == nil || result.CharacterImage["crop"] == nil {
 				t.Fatal("missing image opportunity")
+			}
+		})
+	}
+}
+
+// Trial pages share coordinates but not contents. Selection, badge counts
+// and fresh clipboard replies are independent observations.
+type trialUI struct {
+	*snapshotUI
+	copyPkg                      *inputaction.Package
+	group, views, clicks, copies int
+	pages                        [2]int
+}
+
+func (u *trialUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	if u.tab != 2 || u.section != 3 {
+		return u.snapshotUI.Call(ctx, id, in)
+	}
+	page := u.pages[u.group-1]
+	switch id {
+	case "poe2/stash-section-click":
+		if in["y"] == int64(163) {
+			break
+		}
+		if err := u.sectionClick.ValidateInput(in); err != nil {
+			return nil, err
+		}
+		u.clicks++
+		if u.fault == "cancel-page" {
+			u.cancel()
+			return nil, ctx.Err()
+		}
+		if u.fault != "missed-page" {
+			x := int(in["x"].(int64))
+			switch in["y"] {
+			case int64(239):
+				u.group = map[int]int{302: 1, 364: 2}[x]
+			case int64(302):
+				u.pages[u.group-1] = 1 + (x-185)/60
+			default:
+				return nil, errors.New("unexpected trial click")
+			}
+		}
+		return json.Marshal(snapshotObject{})
+	case "poe2/stash-special":
+		u.views++
+		counts := []any{1, 0}
+		var cells []snapshotObject
+		if u.group == 1 && page == 1 || u.group == 2 && page == 2 {
+			cells = append(cells, snapshotObject{"row": 8, "column": 12, "x": 803, "y": 915, "state": "OCCUPIED"})
+		}
+		switch u.fault {
+		case "groups":
+			counts[1] = 1
+		case "unreadable":
+			counts[0] = nil
+		case "short":
+			counts[0] = 2
+		case "extra":
+			counts[0] = 0
+		case "changed-total":
+			if u.views == 2 {
+				counts[0] = 2
+			}
+		case "changed-items":
+			if u.views == 2 {
+				cells = nil
+			}
+		case "uncertain":
+			if len(cells) > 0 {
+				cells[0]["state"] = "UNKNOWN"
+			}
+		}
+		if cells == nil {
+			cells = []snapshotObject{}
+		}
+		stamp := u.stamp()
+		if u.fault == "stale-view" && u.views == 2 {
+			stamp = "1970-01-01T00:00:01Z"
+		}
+		return json.Marshal(snapshotObject{"processId": 7, "capturedAt": stamp, "measurement": "TRIAL_GRID", "checked": 96,
+			"trialCounts": counts, "trialGroup": u.group, "trialPage": page, "candidates": cells})
+	case "poe2/stash-copy":
+		if err := u.copyPkg.ValidateInput(in); err != nil {
+			return nil, err
+		}
+		if in["x"] != int64(803) || in["y"] != int64(915) || in["modifier"] != "CTRL" || page != u.group {
+			return nil, errors.New("copy outside measured page")
+		}
+		u.copies++
+		if u.fault == "no-update" {
+			return json.Marshal(snapshotObject{"status": "NO_UPDATE"})
+		}
+		return json.Marshal(snapshotObject{"status": "FRESH", "fields": []string{"Trial", "Normal", "Distinct", "-"}})
+	}
+	return u.snapshotUI.Call(ctx, id, in)
+}
+
+func TestPoE2TrialPages(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg, err := Load(filepath.Join(root, "snapshot"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := func(name string) *inputaction.Package {
+		p, err := inputaction.Load(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	point := func(name string) *pointeraction.Package {
+		p, err := pointeraction.Load(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	base := snapshotUI{panel: "HUD", section: 2, key: key("snapshot-key"), click: point("snapshot-click"), sectionClick: point("stash-section-click"), move: point("stash-move")}
+	copyPkg := key("stash-copy")
+	for _, p := range [][2]int{{302, 238}, {364, 240}, {185, 303}, {545, 302}, {284, 221}, {68, 346}} {
+		if base.sectionClick.ValidateInput(snapshotObject{"expectedProcessId": 7, "x": p[0], "y": p[1]}) == nil {
+			t.Fatal("unsafe trial click", p)
+		}
+	}
+	for _, tc := range []struct {
+		fault                       string
+		group, page, clicks, copies int
+		want                        string
+	}{
+		{"current", 1, 1, 0, 1, "COMPLETE"}, {"other-page", 1, 6, 2, 1, "COMPLETE"}, {"other-group", 2, 1, 2, 1, "COMPLETE"},
+		{"groups", 1, 1, 4, 2, "COMPLETE"}, {"no-update", 1, 1, 0, 1, "PARTIAL"}, {"unreadable", 1, 1, 0, 0, "PARTIAL"},
+		{"short", 1, 1, 6, 1, "PARTIAL"}, {"extra", 1, 1, 0, 0, "PARTIAL"}, {"uncertain", 1, 1, 6, 0, "PARTIAL"},
+		{"missed-page", 1, 6, 1, 0, "TRIAL_SELECTION"}, {"cancel-page", 1, 6, 1, 0, "cancel"},
+		{"changed-total", 1, 1, 0, 1, "TRIAL_COUNTS_CHANGED"}, {"changed-items", 1, 1, 0, 1, "CONTENT_CHANGED"},
+		{"stale-view", 1, 1, 0, 1, "STALE_FRAME"},
+	} {
+		t.Run(tc.fault, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			s := base
+			s.cancel, s.fault = cancel, tc.fault
+			start := [2]int{tc.page, 1}
+			u := &trialUI{snapshotUI: &s, copyPkg: copyPkg, group: tc.group, pages: start}
+			raw, err := (Runner{Sleep: immediateSleep}).Run(ctx, pkg, snapshotObject{"modifier": "CTRL"}, u, &fixtureReporter{})
+			if u.clicks != tc.clicks || u.copies != tc.copies {
+				t.Fatalf("clicks=%d copies=%d err=%v", u.clicks, u.copies, err)
+			}
+			if tc.want != "COMPLETE" && tc.want != "PARTIAL" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) || u.tab != 2 {
+					t.Fatal(tc.want, err, u.tab)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out struct {
+				Stash struct {
+					Result string
+					Tabs   []struct {
+						Result                      string
+						Items, Unresolved, Sections []snapshotObject
+					}
+				}
+			}
+			if err = json.Unmarshal(raw, &out); err != nil {
+				t.Fatal(err)
+			}
+			tab := out.Stash.Tabs[1]
+			section := tab.Sections[2]
+			if u.pages != start || u.group != tc.group || u.tab != 3 || out.Stash.Result != tc.want || tab.Result != tc.want || (len(tab.Unresolved) == 0) != (tc.want == "COMPLETE") {
+				t.Fatal("bad coverage or restoration", tab, u.pages, u.group)
+			}
+			if tc.want == "COMPLETE" && len(tab.Items) != tc.copies || tc.fault == "no-update" && (len(tab.Items) != 0 || tab.Unresolved[0]["reason"] != "NO_UPDATE") {
+				t.Fatal("unverified items", tab)
+			}
+			for i, item := range tab.Items {
+				if item["trialGroup"] != float64(i+1) || item["trialPage"] != float64(i+1) || item["row"] != 8. || item["column"] != 12. || item["section"] != 3. {
+					t.Fatal("lost physical address", item)
+				}
+			}
+			if tc.fault == "groups" && (section["checked"] != 288. || fmt.Sprint(section["trialPages"]) != "[[1] [1 2]]") {
+				t.Fatal(section)
 			}
 		})
 	}

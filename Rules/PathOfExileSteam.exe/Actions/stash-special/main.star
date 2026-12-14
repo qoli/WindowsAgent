@@ -33,12 +33,12 @@ def slots(layout, section):
 def groups(layout, section):
     if layout == "WAYSTONES" and section == 1:
         return [(y, [84,178,271,365,459,552,646,739]) for y in [209,296]]
-    if layout == "FRAGMENTS" and section in [2,3]:
-        return [(294, [89,172,255,338,421,503,586,669,752] if section == 2 else [379,462])]
+    if layout == "FRAGMENTS" and section == 2:
+        return [(294, [89,172,255,338,421,503,586,669,752])]
     return []
 
-def read_rows(tops, height):
-    boxes = [{"x": 15, "y": top*3//4, "w": 636, "h": height*3//4} for top in tops]
+def read_rows(tops, heights):
+    boxes = [{"x": 15, "y": top*3//4, "w": 636, "h": h*3//4} for top, h in zip(tops, heights)]
     s = observer.screen.read_regions(regions=boxes, sampling="native")
     f, regions = s["frame"], s["regions"]
     fg = f["foreground"]
@@ -49,7 +49,7 @@ def read_rows(tops, height):
     if len(regions) != len(tops):
         return job.fail(code="SPECIAL_REGION", message="Incomplete row batch")
     strips = []
-    for top, region in zip(tops, regions):
+    for top, height, region in zip(tops, heights, regions):
         box, im = region["physicalRegion"], region["image"]
         if (box["left"], box["top"], box["width"], box["height"]) != (20, top, 848, height):
             return job.fail(code="SPECIAL_REGION", message="Unexpected native strip")
@@ -98,12 +98,129 @@ def fixed(pixels, x):
         return "EMPTY"
     return "UNKNOWN"
 
+# Native decimal font. Each digit is a 4 x 6 histogram of white stroke
+# area in 3 x 3 blocks. Never infer a total from the visible grid.
+DIGITS = [
+    "155054446036603663451771", "144015600360036003604664",
+    "388120450045018117104664", "388110360482026520263873",
+    "008305932763847533752342", "399533003983002620264871",
+    "069444016763641854181783", "699700530170035006300420",
+    "188253362873546561183783", "387161366236166610453860",
+]
+
+def trial_count(pixels, x):
+    # Require the dark badge above the numeral and inspect the whole
+    # possible number, including the margins on both sides.
+    for dx in [-10, 0, 10]:
+        p = pixels[x-20+dx]
+        r, g, b = p//65536, p//256%256, p%256
+        if r < 43 or r > 68 or g < 34 or g > 60 or b < 30 or b > 56:
+            return None
+    marks = []
+    for y in range(18):
+        offset = (y+1)*848+x-20
+        for dx in range(-24, 24):
+            p = pixels[offset+dx]
+            rgb = [p//65536, p//256%256, p%256]
+            if min(rgb) >= 154 and max(rgb)-min(rgb) < 17:
+                marks.append((dx, y))
+    if not marks:
+        return None
+    left, right = min(marks)[0], max(marks)[0]
+    n = (right-left+6)//12
+    if n < 1 or n > 3 or left not in [-6*n, 1-6*n] or right not in [6*n-1, 6*n-2]:
+        return None
+    blocks = [0]*(24*n)
+    for dx, y in marks:
+        col = dx+6*n
+        blocks[(col//12)*24+(y//3)*4+col%12//3] += 1
+    value = 0
+    for i in range(n):
+        mark = blocks[24*i:24*(i+1)]
+        scores = []
+        for digit, shape in enumerate(DIGITS):
+            distance = 0
+            for j in range(24):
+                distance += abs(mark[j]-int(shape[j]))
+            scores.append((distance, digit))
+        best, second = sorted(scores)[:2]
+        if best[0] > 18 or second[0]-best[0] < 10:
+            return None
+        if not i and not best[1]:
+            return 0 if n == 1 and zero(pixels, x, 10, False) else None
+        value = value*10+best[1]
+    return value if value <= 576 else None
+
+def trial_selection(strip, centers, group):
+    chosen = []
+    for i, x in enumerate(centers):
+        hits = 0
+        for dx in [-15, 0, 15]:
+            p = strip[(848 if group else 0)+x-20+dx]
+            r, g, b = p//65536, p//256%256, p%256
+            if group:
+                active = r >= 220 and r-g > 70
+                idle = r >= 120 and r <= 180 and r-g > 0 and r-g < 40
+            else:
+                active = g >= 145 and g-r >= 20 and b <= 10
+                idle = g >= 85 and g <= 125 and g-r >= 12 and b <= 10
+            if not active and not idle:
+                return 0
+            if active:
+                hits += 1
+        if hits == 3:
+            chosen.append(i+1)
+        elif hits:
+            return 0
+    return chosen[0] if len(chosen) == 1 else 0
+
+def trial_slot(strip, x):
+    coloured, lit, mid = 0, 0, 0
+    for y in range(4):
+        start = y*848+x-20
+        for p in strip[start-24:start+24:2]:
+            r, g, b = p//65536, p//256%256, p%256
+            if max(r,g,b)-min(r,g,b) > 22:
+                coloured += 1
+            if r+g+b > 150:
+                lit += 1
+            elif r+g+b > 50:
+                mid += 1
+    if coloured >= 24 or (coloured >= 4 and lit >= 24):
+        return "OCCUPIED"
+    return "EMPTY" if not lit and not coloured and mid >= 60 and mid <= 90 else "UNKNOWN"
+
+def trials():
+    ys = [461,526,591,656,720,785,850,915]
+    xs = [90,155,220,285,350,414,479,544,609,674,738,803]
+    pid, stamp, strips = read_rows([284,344,416]+[y//4*4 for y in ys], [24]+[4]*10)
+    group = trial_selection(strips[1], [402,485], True)
+    page = trial_selection(strips[2], range(246, 647, 80), False)
+    if not group or not page:
+        return job.fail(code="SPECIAL_TRIAL_SELECTION", message="Expected one trial category and page")
+    counts = [trial_count(strips[0], x) for x in [379,462]]
+    candidates = []
+    for row, strip in enumerate(strips[3:]):
+        for edge in [122,187,252,317,382,446,511,576,641,706,770]:
+            for i in range(edge-20, 848*4, 848):
+                red = strip[i]//65536
+                if red < 55 or red-strip[i-1]//65536 < 32:
+                    return job.fail(code="SPECIAL_TRIAL_GRID", message="Missing trial grid divider")
+        for col, x in enumerate(xs):
+            state = trial_slot(strip, x)
+            if state != "EMPTY":
+                candidates.append(dict(row=row+1, column=col+1, x=x, y=ys[row], state=state))
+    return dict(processId=pid, capturedAt=stamp, measurement="TRIAL_GRID", checked=96,
+                trialCounts=counts, trialGroup=group, trialPage=page, candidates=candidates)
+
 def main(ctx):
     layout, section = ctx.inputs["layout"], ctx.inputs["section"]
+    if layout == "FRAGMENTS" and section == 3:
+        return trials()
     counters = groups(layout, section)
     measurements = counters or slots(layout, section)
     tops = [(pair[0]-(10 if counters else 18))//4*4 for pair in measurements]
-    pid, stamp, strips = read_rows(tops, 24 if counters else 8)
+    pid, stamp, strips = read_rows(tops, [24 if counters else 8]*len(tops))
     checked, candidates = 0, []
     for row, pair in enumerate(measurements):
         y, xs = pair

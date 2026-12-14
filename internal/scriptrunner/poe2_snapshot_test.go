@@ -968,6 +968,109 @@ func TestPoE2SnapshotGroupCounters(t *testing.T) {
 	}
 }
 
+func TestPoE2SnapshotTrials(t *testing.T) {
+	// Simple strokes exercise the badge geometry independently of slot occupancy.
+	one := func(x, y int) bool {
+		return x >= -5 && x <= 4 && y >= -8 && y <= 7 &&
+			(x >= -1 && x <= 1 || y >= 6 || y >= -7 && y <= -6 && x >= -4 && x <= -1)
+	}
+	zero := func(x, y int) bool {
+		if x < -5 || x > 4 || y < -8 || y > 8 {
+			return false
+		}
+		if y <= -7 || y >= 7 {
+			return x >= -3 && x <= 2
+		}
+		if y <= -5 || y >= 5 {
+			return x >= -4 && x <= -2 || x >= 1 && x <= 3
+		}
+		return x <= -4 || x >= 2
+	}
+	for _, tc := range []struct {
+		fault, counts string
+	}{
+		{"single", "[1 0]"}, {"ten", "[10 0]"}, {"blank", "[<nil> 0]"}, {"clipped", "[<nil> 0]"},
+		{"full", "[1 0]"}, {"unknown", "[1 0]"}, {"no-page", ""}, {"two-groups", ""},
+		{"shifted", ""}, {"short", ""}, {"reordered", ""}, {"pixels", ""}, {"pid", ""},
+	} {
+		t.Run(tc.fault, func(t *testing.T) {
+			f := &snapshotFrame{bad: tc.fault, pixel: func(x, y int) int {
+				switch {
+				case y < 308:
+					dx, dy := x-379, y-294
+					mark := one(dx, dy)
+					switch tc.fault {
+					case "ten":
+						mark = one(dx+6, dy) || zero(dx-6, dy)
+					case "blank":
+						mark = false
+					case "clipped":
+						mark = mark || dx == -14 && dy == 1
+					}
+					if mark || zero(x-462, dy) {
+						return 0xffffff
+					}
+					return 0x37302b
+				case y < 348:
+					if x < 440 || tc.fault == "two-groups" {
+						return 0xf59330
+					}
+					return 0x998246
+				case y < 420:
+					if x > 610 && tc.fault != "no-page" {
+						return 0x82a901
+					}
+					return 0x506700
+				}
+				for _, edge := range []int{122, 187, 252, 317, 382, 446, 511, 576, 641, 706, 770} {
+					if x == edge && !(tc.fault == "shifted" && edge == 317 && y > 910) {
+						return 0x836727
+					}
+					if x == edge-1 {
+						return 0
+					}
+				}
+				if tc.fault == "full" || x > 775 && y >= 910 {
+					if tc.fault == "unknown" {
+						return 0
+					}
+					return 0x284ca5
+				}
+				if x%10 < 2 {
+					return 0x080808
+				}
+				return 0x191919
+			}}
+			out, err := readSnapshotFrame(t, "stash-special", f, map[string]any{"layout": "FRAGMENTS", "section": 3})
+			if tc.counts == "" {
+				if err == nil {
+					t.Fatal("invalid Trials frame accepted", out)
+				}
+				return
+			}
+			if err != nil || f.calls != 1 || f.total != 54272 || fmt.Sprint(out["trialCounts"]) != tc.counts ||
+				out["checked"] != 96. || out["trialPage"] != 6. || out["trialGroup"] != 1. {
+				t.Fatal(out, err)
+			}
+			cells := out["candidates"].([]any)
+			size, state := 1, "OCCUPIED"
+			if tc.fault == "full" {
+				size = 96
+			}
+			if tc.fault == "unknown" {
+				state = "UNKNOWN"
+			}
+			if len(cells) != size {
+				t.Fatal(len(cells))
+			}
+			last := cells[size-1].(map[string]any)
+			if last["row"] != 8. || last["column"] != 12. || last["x"] != 803. || last["y"] != 915. || last["state"] != state {
+				t.Fatal(last)
+			}
+		})
+	}
+}
+
 func TestPoE2SnapshotSpecialSlots(t *testing.T) {
 	for _, pattern := range []string{"empty", "stack", "obscured"} {
 		t.Run(pattern, func(t *testing.T) {

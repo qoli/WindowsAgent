@@ -55,15 +55,21 @@
         "payload": {
           "type": "object",
           "additionalProperties": false,
+          "if": {"properties": {"measurement": {"const": "TRIAL_GRID"}}},
+          "then": {"required": ["trialGroup", "trialPage", "trialCounts"], "properties": {"section": {"const": 3}, "checked": {"const": 96}}},
+          "else": {"properties": {"trialGroup": false, "trialPage": false, "trialCounts": false, "checked": {"maximum": 72}, "candidates": {"maximum": 72}}},
           "required": ["index", "section", "stage", "capturedAt", "measurement", "checked", "candidates", "sample", "elapsedMs"],
           "properties": {
             "index": {"type": "integer", "minimum": 1, "maximum": 24},
             "section": {"type": "integer", "minimum": 1, "maximum": 5},
             "stage": {"enum": ["BASELINE", "VERIFY"]},
             "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
-            "measurement": {"enum": ["FIXED_SLOTS", "COUNTERS"]},
-            "checked": {"type": "integer", "minimum": 1, "maximum": 72},
-            "candidates": {"type": "integer", "minimum": 0, "maximum": 72},
+            "measurement": {"enum": ["FIXED_SLOTS", "COUNTERS", "TRIAL_GRID"]},
+            "trialGroup": {"type": "integer", "minimum": 1, "maximum": 2},
+            "trialPage": {"type": "integer", "minimum": 1, "maximum": 6},
+            "trialCounts": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": ["integer", "null"], "minimum": 0, "maximum": 576}},
+            "checked": {"type": "integer", "minimum": 1, "maximum": 96},
+            "candidates": {"type": "integer", "minimum": 0, "maximum": 96},
             "sample": {
               "type": "array",
               "minItems": 0,
@@ -72,7 +78,7 @@
                 "type": "array",
                 "prefixItems": [
                   {"type": "integer", "minimum": 1, "maximum": 8},
-                  {"type": "integer", "minimum": 1, "maximum": 9},
+                  {"type": "integer", "minimum": 1, "maximum": 12},
                   {"enum": ["OCCUPIED", "UNKNOWN", "COUNTER"]}
                 ],
                 "minItems": 3,

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 5,
+  "version": 6,
   "title": "Move to a verified stash position or park off grid",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

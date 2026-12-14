@@ -105,11 +105,24 @@ transfers, crafting, purchases or combat.
    500 gems. A changed or stale view stops traversal. Cancellation or
    failure never sends a corrective wheel event.
    On special tabs, select and verify each section independently, then
-   return to the original section. Counted categories are complete only
-   when every counter is a verified zero. A nonzero or unreadable category
-   is unresolved. Inspect fixed slots by their rails, count marks and
+   return to the original section. Waystone and tablet categories require
+   verified zeroes. Inspect fixed slots by their rails, count marks and
    background. Measure again after any copying and reject changes. Require
    the final section selection frame to be newer than both measurements.
+
+   For Trials (FRAGMENTS section 3), each counter covers six pages. Start
+   with the selected group and page. Visit each other page at most once
+   for discovery, only while short of a positive total. Select a group or
+   numbered page only from a verified view. Park and independently verify
+   tab, section, group, page and unchanged totals after input. Copy occupied
+   centres once. Verify the same positions on a newer frame. Record
+   trialGroup and trialPage alongside section, row and column. Emit the
+   measured totals and selection with section evidence. Restore each
+   visited group's original page and the initial group on normal completion.
+   Never click items, badges or an inferred selection. A selection change,
+   stale frame, changed total or changed page contents stops the scan.
+   Unreadable totals, unreconciled counts, uncertain slots and missing
+   copies remain PARTIAL. A counter alone never supplies an item.
 4. Leave the verified currency page open. Include its current 37-slot image
    descriptor and evidence under stash. The POE2 Harness consumes the same
    invocation and a fresh cursor-free native capture to attach the masked PNG.
