@@ -567,13 +567,13 @@ func sameForeground(left, right foreground.Info) bool {
 		strings.EqualFold(filepath.Clean(left.ExecutablePath), filepath.Clean(right.ExecutablePath))
 }
 
-// WithIdleKeyboard prevents a Ctrl-modified pointer operation from racing a
+// WithIdleKeyboard prevents a guarded pointer operation from racing a
 // key press, clipboard copy or lease. The caller already holds the pointer lock.
 func (c *Controller) WithIdleKeyboard(run func() error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.activeLease != nil {
-		return errors.New("Ctrl click conflicts with active key lease")
+		return errors.New("guarded pointer input conflicts with active key lease")
 	}
 	return run()
 }

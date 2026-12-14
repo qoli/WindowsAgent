@@ -23,6 +23,9 @@ type PointerGesture struct {
 	Duration        time.Duration
 	Notches         int
 	CheckForeground func() error
+	// BeforeScroll optionally verifies gesture-specific preconditions after
+	// the native move and immediately before injection.
+	BeforeScroll func() error
 }
 
 // PointerState records native readback, independent of the requested destination.
@@ -145,6 +148,14 @@ func runGesture(ctx context.Context, dev pointerDevice, width, height int, g Poi
 					return err
 				}
 				if g.Operation == PointerScrollOperation {
+					if g.BeforeScroll != nil {
+						if err := g.BeforeScroll(); err != nil {
+							return err
+						}
+						if err := ctx.Err(); err != nil {
+							return err
+						}
+					}
 					return dev.scroll(g.Notches)
 				}
 				return heldGesture(ctx, dev, g, check)

@@ -40,6 +40,22 @@ func (d *readbackDriver) Gesture(_ context.Context, g windowsinput.PointerGestur
 	return windowsinput.PointerEvidence{Backend: "setcursorpos", ScreenWidth: 800, ScreenHeight: 600, BeforeMove: &before, Observed: &d.state}, nil
 }
 
+func TestWheelPackageRequiresInternalExposure(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "manifest.json"), `{"schemaVersion":2,"version":1,"title":"Fixture","operation":"scroll-screen","taskDocument":"TASK.md","inputSchema":"input.schema.json","outputSchema":"output.schema.json"}`)
+	writeTestFile(t, filepath.Join(dir, "input.schema.json"), `{"type":"object"}`)
+	writeTestFile(t, filepath.Join(dir, "output.schema.json"), `{"type":"object"}`)
+	writeTestFile(t, filepath.Join(dir, "TASK.md"), "# Fixture\n")
+	action := rules.Action{Root: dir, Exposure: rules.ActionExposurePublic}
+	if _, err := loadPointer(action); err == nil || !strings.Contains(err.Error(), "requires internal exposure") {
+		t.Fatalf("unexpected public wheel result: %v", err)
+	}
+	action.Exposure = rules.ActionExposureInternal
+	if _, err := loadPointer(action); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestNestedMoveReadbackSurvivesCompensation(t *testing.T) {
 	dir := t.TempDir()
 	root := filepath.Join(dir, "game.exe")

@@ -217,6 +217,22 @@ usual terminal state. Driver and foreground errors keep their original
 cause and stage. Successful Rule outputs and the direct pointer API keep
 their existing contracts.
 
+### Internal wheel input at a native point
+
+A schema v2 `scroll-screen` package requires internal exposure and exactly
+four integers. A positive `expectedProcessId` pins the foreground Rule.
+`x` and `y` select primary-screen pixels. Signed `notches` selects 1–12
+vertical detents up (positive) or down (negative). The package can restrict
+the gesture further. It cannot alter the public direct pointer API.
+
+With the pointer and idle keyboard guards held, the driver moves once,
+checks foreground, exact position, released buttons and modifiers before
+one wheel input, then verifies the cursor and buttons. A failed check
+stops the operation without repeating the wheel input. The result records
+commanded notches and observed pointer coordinates. A Rule needs a separate
+observation to prove the application scrolled. Post-input readback failures
+use the same reasons as movement with stage `verifying-scroll-screen`.
+
 ### Internal Ctrl-click at the observed cursor
 
 A schema v2 pointer manifest may select `ctrl-click-current` with internal

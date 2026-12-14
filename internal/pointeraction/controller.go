@@ -79,6 +79,9 @@ func (c *Controller) Run(ctx context.Context, pkg *Package, inputs map[string]an
 	if pkg.Manifest.Operation == OperationMoveScreen {
 		return c.moveScreen(ctx, pkg, inputs, foreground.IdentityOf(before))
 	}
+	if pkg.Manifest.Operation == OperationScrollScreen {
+		return c.scrollScreen(ctx, pkg, inputs, foreground.IdentityOf(before))
+	}
 	var evidence windowsinput.PointerEvidence
 	result := map[string]any{"schemaVersion": 1, "button": "LEFT"}
 	switch pkg.Manifest.Operation {
@@ -171,14 +174,21 @@ func (c *Controller) moveScreen(ctx context.Context, pkg *Package, inputs map[st
 	if err != nil {
 		return nil, err
 	}
-	if err := verifyMoveReadback(x, y, evidence); err != nil {
+	return screenResult(pkg, x, y, 0, evidence)
+}
+
+func screenResult(pkg *Package, x, y, notches int, evidence windowsinput.PointerEvidence) (json.RawMessage, error) {
+	if err := verifyScreenReadback(pkg.Manifest.Operation, x, y, evidence); err != nil {
 		return nil, err
 	}
 	state := evidence.Observed
 	result := map[string]any{
-		"schemaVersion": 1, "operation": OperationMoveScreen, "backend": evidence.Backend,
+		"schemaVersion": 1, "operation": pkg.Manifest.Operation, "backend": evidence.Backend,
 		"screenWidth": evidence.ScreenWidth, "screenHeight": evidence.ScreenHeight,
 		"x": x, "y": y, "observedX": state.X, "observedY": state.Y,
+	}
+	if pkg.Manifest.Operation == OperationScrollScreen {
+		result["notches"] = notches
 	}
 	if err := pkg.ValidateOutput(result); err != nil {
 		return nil, err
@@ -188,7 +198,7 @@ func (c *Controller) moveScreen(ctx context.Context, pkg *Package, inputs map[st
 
 // Use only the samples from the original gesture. Compensation may already
 // have moved the cursor by the time a caller inspects the terminal failure.
-func verifyMoveReadback(x, y int, evidence windowsinput.PointerEvidence) error {
+func verifyScreenReadback(operation string, x, y int, evidence windowsinput.PointerEvidence) error {
 	state := evidence.Observed
 	code, reason := "INPUT_POINTER_STATE_UNAVAILABLE", "missing"
 	if state != nil {
@@ -207,7 +217,7 @@ func verifyMoveReadback(x, y int, evidence windowsinput.PointerEvidence) error {
 	}
 	// Keep the established prefix for callers that only receive the
 	// nested error string. Never substitute a requested point for a sample.
-	message := fmt.Sprintf("move-screen cursor or button readback mismatch reason=%s requested=(%d,%d)", reason, x, y)
+	message := fmt.Sprintf("%s cursor or button readback mismatch reason=%s requested=(%d,%d)", operation, reason, x, y)
 	if before := evidence.BeforeMove; before != nil {
 		message += fmt.Sprintf(" before=(%d,%d)", before.X, before.Y)
 		if !before.SampledAt.IsZero() {
@@ -223,5 +233,5 @@ func verifyMoveReadback(x, y int, evidence windowsinput.PointerEvidence) error {
 			message += " sampledAt=" + state.SampledAt.UTC().Format(time.RFC3339Nano)
 		}
 	}
-	return &windowsinput.Error{Code: code, Stage: "verifying-move-screen", Cause: errors.New(message)}
+	return &windowsinput.Error{Code: code, Stage: "verifying-" + operation, Cause: errors.New(message)}
 }

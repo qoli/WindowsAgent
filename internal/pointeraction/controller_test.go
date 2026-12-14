@@ -242,7 +242,7 @@ func TestMoveScreenReadbackDiagnostics(t *testing.T) {
 			if e.Observed != nil {
 				e.Observed.SampledAt = start.Add(350 * time.Microsecond)
 			}
-			err := verifyMoveReadback(17, 34, e)
+			err := verifyScreenReadback(OperationMoveScreen, 17, 34, e)
 			var cause *windowsinput.Error
 			if !errors.As(err, &cause) || cause.Code != tc.code || cause.Stage != "verifying-move-screen" {
 				t.Fatalf("failure=%+v", cause)
@@ -256,7 +256,7 @@ func TestMoveScreenReadbackDiagnostics(t *testing.T) {
 			}
 		})
 	}
-	empty := verifyMoveReadback(0, 0, windowsinput.PointerEvidence{})
+	empty := verifyScreenReadback(OperationMoveScreen, 0, 0, windowsinput.PointerEvidence{})
 	if empty == nil || strings.Contains(empty.Error(), "before=") || strings.Contains(empty.Error(), "sampledAt=") || strings.Contains(empty.Error(), "observed=(") {
 		t.Fatalf("fabricated evidence %v", empty)
 	}

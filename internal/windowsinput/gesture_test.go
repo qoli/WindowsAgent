@@ -136,6 +136,40 @@ func TestMoveKeepsPreflightSampleWithoutResampling(t *testing.T) {
 	}
 }
 
+func TestScrollGuardAfterMoveBeforeInjection(t *testing.T) {
+	for _, mode := range []string{"ok", "clipped", "rejected", "cancelled"} {
+		t.Run(mode, func(t *testing.T) {
+			d := &fakePointer{clipped: mode == "clipped"}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			checks := 0
+			g := PointerGesture{Operation: PointerScrollOperation, Notches: -2, X: 27, Y: 36,
+				CheckForeground: func() error { return nil },
+				BeforeScroll: func() error {
+					checks++
+					if d.state.X != 27 || d.state.Y != 36 || d.notches != 0 {
+						t.Fatalf("wrong wheel injection order: %+v", d)
+					}
+					if mode == "rejected" {
+						return errors.New("modifier")
+					}
+					if mode == "cancelled" {
+						cancel()
+					}
+					return nil
+				}}
+			_, err := runGesture(ctx, d, 100, 100, g)
+			if (err == nil) != (mode == "ok") || len(d.buttons) != 0 || len(d.moves) != 1 {
+				t.Fatalf("unexpected gesture %+v error=%v", d, err)
+			}
+			if mode == "clipped" && checks != 0 || mode != "clipped" && checks != 1 ||
+				mode == "ok" && d.notches != -2 || mode != "ok" && d.notches != 0 {
+				t.Fatalf("guards=%d notches=%d", checks, d.notches)
+			}
+		})
+	}
+}
+
 func TestStateMoveScrollAndRightClick(t *testing.T) {
 	for _, op := range []string{PointerStateOperation, PointerMoveOperation, PointerScrollOperation, PointerRightClickOperation} {
 		t.Run(op, func(t *testing.T) {
