@@ -31,7 +31,7 @@ with Web Crypto and checkVisibility. No packages or Windows input are needed.
 3. Require explicit travel authorization for that exact listing and quote.
    A purchase question, recommendation or generic approval of a search is
    insufficient. Confirm the intended character is online and ready to leave
-   the current area. Follow the [live gates](../../AGENTS.md#live-operations)
+   the current area. Follow the [Live operations](../../AGENTS.md)
    with fresh matched capture and installed catalog before travel. Stop on a
    mismatch, unsafe scene or unknown readiness. No Windows Action implements
    the browser click.

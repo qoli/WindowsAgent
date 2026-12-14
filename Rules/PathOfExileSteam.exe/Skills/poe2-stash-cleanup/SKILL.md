@@ -10,7 +10,7 @@ not sell, salvage, disenchant, drop or consume items. A request to clean
 up alone permits no movement. A supplied review can be discussed offline.
 A snapshot contains headers only and cannot replace a review.
 
-Before live work follow the [workspace gates](../../AGENTS.md#live-operations).
+Before live work follow the [Live operations](../../AGENTS.md).
 Use [harness.sh](../../Tools/harness.sh) from the repository root with
 Python 3.10+ and the configured PC. The [review helper](scripts/poe2_cleanup.py)
 uses the shared HTTP client and standard library. Both modes of

@@ -10,7 +10,7 @@ times and limits. Never describe them as a live refresh. For an offline
 account export use [player profile](../poe2-player-profile/SKILL.md).
 For detailed equipment modifiers use [stash review](../poe2-stash-cleanup/SKILL.md).
 
-Before any live request follow the [workspace gates](../../AGENTS.md#live-operations).
+Before any live request follow the [Live operations](../../AGENTS.md).
 Run [harness.sh](../../Tools/harness.sh) from the repository root using
 Python 3.10+, Pillow and the configured PC. Use the required native PNG
 capture helper. A capture, digest, Rule generation, time or PID mismatch
