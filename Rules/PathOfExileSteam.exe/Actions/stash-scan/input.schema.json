@@ -7,6 +7,8 @@
     "layout"
   ],
   "properties": {
+    "extentPolicy": {"enum": ["CLASS_GRID", "ML_GRID"]},
+    "maxInteriorProbes": {"type": "integer", "minimum": 1, "maximum": 4},
     "expectedTab": {
       "type": "object", "additionalProperties": false,
       "required": ["index", "count"],
@@ -48,6 +50,7 @@
       "maximum": 1024
     }
   },
+  "dependentRequired": {"maxInteriorProbes": ["extentPolicy", "expectedTab"]},
   "if": {"required": ["expectedTab"]},
   "then": {"properties": {"mode": {"const": "ITEMS"}, "layout": {"enum": ["NORMAL", "QUAD"]}}},
   "oneOf": [
@@ -65,6 +68,7 @@
           ]
         },
         "maxProbes": false,
+        "extentPolicy": false,
         "expectedProcessId": false
       },
       "required": [
@@ -85,9 +89,12 @@
           ]
         },
         "modifier": false,
+        "extentPolicy": {"const": "ML_GRID"},
         "maxProbes": false,
         "expectedProcessId": false
-      }
+      },
+      "if": {"required": ["extentPolicy"]},
+      "then": {"properties": {"layout": {"enum": ["NORMAL", "QUAD"]}}}
     },
     {
       "properties": {
@@ -102,6 +109,7 @@
           ]
         }
       },
+      "dependentRequired": {"extentPolicy": ["expectedTab"]},
       "required": [
         "modifier",
         "expectedProcessId",

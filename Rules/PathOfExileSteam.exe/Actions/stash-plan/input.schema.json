@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["layout", "profiles"],
+  "properties": {
+    "layout": {"enum": ["NORMAL", "QUAD"]},
+    "details": {
+      "type": "array", "minItems": 144, "maxItems": 144,
+      "items": {
+        "type": "array", "maxItems": 2,
+        "not": {"minItems": 1, "maxItems": 1},
+        "items": {"type": "integer", "minimum": 0, "maximum": 281474976710655}
+      }
+    },
+    "profiles": {
+      "type": "array", "minItems": 144, "maxItems": 576,
+      "items": {"type": "integer", "minimum": -2, "maximum": 1125899906842623}
+    }
+  },
+  "if": {"properties": {"layout": {"const": "NORMAL"}}},
+  "then": {"properties": {"profiles": {"maxItems": 144}}},
+  "else": {"properties": {"profiles": {"minItems": 576}, "details": false}}
+}

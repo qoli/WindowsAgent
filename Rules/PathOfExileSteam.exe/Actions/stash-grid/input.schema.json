@@ -6,6 +6,7 @@
     "layout"
   ],
   "properties": {
+    "profiles": {"const": true},
     "layout": {
       "enum": [
         "NORMAL",
@@ -16,5 +17,7 @@
         "GEMS_VISIBLE"
       ]
     }
-  }
+  },
+  "if": {"required": ["profiles"]},
+  "then": {"properties": {"layout": {"enum": ["NORMAL", "QUAD_TOP", "QUAD_BOTTOM"]}}}
 }

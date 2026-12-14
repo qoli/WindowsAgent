@@ -61,6 +61,9 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			}
 		}
 		out["panel"], out["selected"], out["tabCount"], out["layout"], out["section"] = u.panel, tab, 4, kind, section
+		if u.fault == "stale-section" && u.measurements == 2 {
+			out["capturedAt"] = time.Unix(999+int64(u.clock), 0).UTC().Format(time.RFC3339)
+		}
 		if tab == 3 && (u.scans == 1 || u.fault == "late-open") {
 			u.currencyReads++
 			switch u.currencyReads {
@@ -185,9 +188,13 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		out = snapshotObject{"processId": 7, "mode": "ITEMS", "layout": in["layout"], "cells": []snapshotObject{cell}, "result": "COMPLETE"}
 		if u.tab == 1 {
 			want, ok := in["expectedTab"].(snapshotObject)
-			if !ok || fmt.Sprint(want["index"]) != "1" || fmt.Sprint(want["count"]) != "4" {
+			if !ok || fmt.Sprint(want["index"]) != "1" || fmt.Sprint(want["count"]) != "4" || in["extentPolicy"] != "ML_GRID" || fmt.Sprint(in["maxInteriorProbes"]) != "4" {
 				return nil, errors.New("missing grid selection precondition")
 			}
+			out["extentPolicy"] = "ML_GRID"
+			cell["mlExtent"], cell["itemClass"] = true, "戒指"
+			out["landingPlan"] = snapshotObject{"model": "poe2-cross-knn-v3", "sampling": "CROSS", "profileTimes": []string{u.stamp()}, "inferenceMs": 2, "readyMs": 8,
+				"points": []snapshotObject{{"row": 1, "column": 1, "x": 58, "y": 203, "width": 1, "height": 1, "predictedClass": "戒指", "similarity": 960, "classGap": 100, "sizeGap": 1000}}}
 			out["source"], out["times"], out["verifiedTimes"] = "resident-wgc", []string{stamp}, []string{u.stamp()}
 			grid := snapshotObject{"selected": u.tab, "tabCount": 4, "capturedAt": u.stamp()}
 			switch u.fault {
@@ -199,9 +206,13 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 				grid["capturedAt"] = stamp
 			case "grid-source":
 				out["source"] = "other"
+			case "grid-policy":
+				delete(out, "extentPolicy")
+			case "grid-plan":
+				delete(out, "landingPlan")
 			}
 			out["verifiedGrid"] = grid
-		} else if _, ok := in["expectedTab"]; ok {
+		} else if _, ok := in["expectedTab"]; ok || in["extentPolicy"] != nil || in["maxInteriorProbes"] != nil {
 			return nil, errors.New("grid precondition on a special tab")
 		}
 	case "poe2/stash-section-click":
@@ -227,6 +238,10 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 	case "poe2/stash-special":
 		u.measurements++
 		out["checked"], out["measurement"], out["candidates"] = 2, "COUNTERS", []any{}
+		if u.fault == "fixed-slot" && u.section == 1 {
+			out["measurement"] = "FIXED_SLOTS"
+			out["candidates"] = []snapshotObject{{"row": 1, "column": 1, "x": 364, "y": 348, "state": "OCCUPIED"}}
+		}
 		if u.fault == "counter" && u.section == 2 {
 			out["candidates"] = []snapshotObject{{"row": 1, "column": 1, "x": 100, "y": 100, "state": "COUNTER"}}
 		}
@@ -238,6 +253,11 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 				u.section = 2
 			}
 		}
+	case "poe2/stash-copy":
+		if u.fault != "fixed-slot" || u.measurements != 1 || u.section != 1 || fmt.Sprint(in["x"]) != "364" || fmt.Sprint(in["y"]) != "348" || in["modifier"] != "CTRL" {
+			return nil, errors.New("unexpected special copy")
+		}
+		out = snapshotObject{"status": "FRESH", "fields": []string{"Sample", "Normal", "Example", "3 / 10"}}
 	case "poe2/currency-scan":
 		if u.tab != 3 || u.panel != "STASH" {
 			return nil, errors.New("wrong final tab")
@@ -291,14 +311,15 @@ func TestPoE2Snapshot(t *testing.T) {
 		"guild":         "NOT_UNIQUE", "ambiguous": "NOT_UNIQUE", "ignored": "PANEL_MISMATCH", "moved": "LABEL_CHANGED", "lost": "PID_CHANGED", "stale": "STALE_FRAME",
 		"provider": "OCR_SOURCE", "cancel": "cancel", "stuck": "TAB_CHANGED", "section": "WRONG_SECTION", "not-opened": "PANEL_MISMATCH", "broken": "broken scan", "invalid": "schema",
 		"content-changed": "SECTION_CONTENT_CHANGED", "selection-changed": "SECTION_SELECTION_CHANGED", "missed-tab": "TAB_CHANGED",
-		"grid-stale": "STALE_FRAME", "grid-selection": "TAB_CHANGED", "grid-count": "TAB_CHANGED", "grid-source": "SCAN_SOURCE",
+		"stale-section": "STALE_FRAME",
+		"grid-stale":    "STALE_FRAME", "grid-selection": "TAB_CHANGED", "grid-count": "TAB_CHANGED", "grid-source": "SCAN_SOURCE", "grid-policy": "SCAN_SOURCE", "grid-plan": "SCAN_SOURCE",
 	}
 	for _, test := range []string{
-		"success", "forward", "open", "open-stash", "blocked-close", "missing-gem", "unsupported", "counter",
+		"success", "forward", "open", "open-stash", "blocked-close", "missing-gem", "unsupported", "counter", "fixed-slot",
 		"invalid", "guild", "ambiguous", "ignored", "moved", "lost", "stale", "provider", "cancel", "stuck",
-		"section", "not-opened", "broken", "content-changed", "selection-changed", "missed-tab",
+		"section", "not-opened", "broken", "content-changed", "selection-changed", "missed-tab", "stale-section",
 		"late-open", "late-tab", "late-pid", "late-selection", "late-count", "late-stale", "late-child", "changed-known",
-		"grid-stale", "grid-selection", "grid-count", "grid-source",
+		"grid-stale", "grid-selection", "grid-count", "grid-source", "grid-policy", "grid-plan",
 	} {
 		t.Run(test, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -315,7 +336,16 @@ func TestPoE2Snapshot(t *testing.T) {
 			if test == "invalid" {
 				in["x"] = 123
 			}
-			data, err := (Runner{Sleep: immediateSleep}).Run(ctx, pkg, in, u, rep)
+			delays := map[time.Duration]int{}
+			data, err := (Runner{Sleep: func(ctx context.Context, d time.Duration) error {
+				delays[d]++
+				return immediateSleep(ctx, d)
+			}}).Run(ctx, pkg, in, u, rep)
+			if test == "success" && (delays[80*time.Millisecond] != u.tabKeys || delays[100*time.Millisecond] != u.jumps+4 ||
+				delays[140*time.Millisecond] != 0 || delays[150*time.Millisecond] != 0 || delays[190*time.Millisecond] != 0 ||
+				delays[4*time.Second] != 1) {
+				t.Fatalf("navigation waits or character hold changed: %v", delays)
+			}
 			settles := 0
 			for _, payload := range rep.payloads {
 				if strings.Contains(string(payload), `"SETTLE"`) {
@@ -338,7 +368,7 @@ func TestPoE2Snapshot(t *testing.T) {
 				}
 				switch test {
 				case "broken", "section", "stuck", "not-opened":
-				case "grid-stale", "grid-selection", "grid-count", "grid-source":
+				case "grid-stale", "grid-selection", "grid-count", "grid-source", "grid-policy", "grid-plan":
 					if u.jumps != 0 || u.tab != 1 || u.scans != 2 {
 						t.Fatal("navigated after invalid grid verification")
 					}
@@ -350,7 +380,7 @@ func TestPoE2Snapshot(t *testing.T) {
 					if u.jumps != 1 || u.tab != 1 {
 						t.Fatal("repeated unconfirmed click")
 					}
-				case "content-changed", "selection-changed":
+				case "content-changed", "selection-changed", "stale-section":
 					if u.measurements != 2 || u.tab != 2 {
 						t.Fatal("continued after changed section")
 					}
@@ -385,6 +415,10 @@ func TestPoE2Snapshot(t *testing.T) {
 			if result.Stash.Result != want || len(result.Stash.Tabs) != 4 || u.scans != 2 || u.clicks != 1 || u.section != 2 || u.tab != 3 {
 				t.Fatalf("wrong coverage %+v", result.Stash)
 			}
+			if test == "fixed-slot" && (delays[140*time.Millisecond] != 1 || delays[180*time.Millisecond] != 3 || u.measurements != 6 ||
+				len(result.Stash.Tabs[1].Items) != 1 || fmt.Sprint(result.Stash.Tabs[1].Items[0]["stackSize"]) != "3") {
+				t.Fatalf("fixed slot copy or verification changed: %v", delays)
+			}
 			for i, tab := range result.Stash.Tabs {
 				if tab.Index != i+1 {
 					t.Fatal("report order depends on scan direction")
@@ -416,11 +450,43 @@ type itemScan struct {
 	*stashCaller
 	scenario  string
 	footprint int
+	x, y      string
 }
 
 func (c *itemScan) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	if id == "poe2/stash-move" {
+		c.x, c.y = fmt.Sprint(in["x"]), fmt.Sprint(in["y"])
+	}
 	if id == "poe2/stash-footprint" {
 		c.footprint++
+		if in["checkOrigin"] == true {
+			wantCol, wantX := "3", "268"
+			if c.scenario == "class-interior-cap" {
+				wantCol, wantX = "1", "128"
+			}
+			if !strings.HasPrefix(c.scenario, "class-interior-") || fmt.Sprint(in["row"]) != "1" || fmt.Sprint(in["column"]) != wantCol ||
+				in["scanRows"] != nil || c.x != wantX || c.y != "273" {
+				return nil, errors.New("must measure original rectangle from the interior position")
+			}
+			w, h := 2, 2
+			stamp := fmt.Sprintf("2026-01-01T00:00:03.%03dZ", c.footprint)
+			switch c.scenario {
+			case "class-interior-changed":
+				w = 1
+			case "class-interior-dark":
+				w, h = 0, 0
+			case "class-interior-stale":
+				stamp = "2026-01-01T00:00:03.002Z"
+			}
+			return json.Marshal(snapshotObject{"width": w, "height": h, "processId": 7, "capturedAt": stamp})
+		}
+		if c.scenario == "class-quad" {
+			if c.copies != c.footprint-1 || fmt.Sprint(in["scanRows"]) != "2" {
+				return nil, errors.New("quad neighbour was copied before measuring its own highlight")
+			}
+			return json.Marshal(snapshotObject{"width": 1, "height": 1, "processId": 7,
+				"capturedAt": fmt.Sprintf("2026-01-01T00:00:05.%03dZ", c.footprint)})
+		}
 		wantRows := map[string]string{"1": "3", "2": "2"}[fmt.Sprint(in["row"])]
 		if fmt.Sprint(in["scanRows"]) != wantRows {
 			return nil, errors.New("must retain UNKNOWN and include the first EMPTY guard")
@@ -429,19 +495,61 @@ func (c *itemScan) Call(ctx context.Context, id string, in snapshotObject) (json
 		if c.scenario == "bad-pid" {
 			pid = 99
 		}
-		if c.scenario == "obscured" || (c.scenario == "late" || c.scenario == "stale-hover") && c.footprint == 1 {
+		if c.scenario == "obscured" || c.scenario == "class-obscured" || (c.scenario == "late" || c.scenario == "stale-hover" || c.scenario == "class-late") && c.footprint == 1 {
 			width, height = 0, 0
 		}
 		if c.scenario == "invalid-shape" {
 			height = 3
 		}
-		stamp := 10 + c.footprint
-		if c.scenario == "stale-hover" {
-			stamp = 10
+		stamp := fmt.Sprintf("2026-01-01T00:00:03.%03dZ", c.footprint)
+		switch c.scenario {
+		case "stale-hover", "reused-hover":
+			stamp = "2026-01-01T00:00:03Z"
+		case "stale-initial":
+			stamp = "2026-01-01T00:00:02Z"
+		case "stale-final":
+			stamp = fmt.Sprintf("2026-01-01T00:00:04.%03dZ", c.footprint)
 		}
-		return json.Marshal(snapshotObject{"width": width, "height": height, "processId": pid, "capturedAt": fmt.Sprintf("2026-01-01T00:00:%02dZ", stamp)})
+		return json.Marshal(snapshotObject{"width": width, "height": height, "processId": pid, "capturedAt": stamp})
 	}
 	raw, err := c.stashCaller.Call(ctx, id, in)
+	if id == "poe2/stash-move" && c.scenario == "class-drift" && c.moves == 2 {
+		return nil, errors.New("move-screen cursor or button readback mismatch")
+	}
+	if id == "poe2/stash-copy" && err == nil && strings.HasPrefix(c.scenario, "class-") {
+		if fmt.Sprint(in["x"]) != c.x || fmt.Sprint(in["y"]) != c.y || in["modifier"] != "CTRL" {
+			return nil, errors.New("different cursor or binding")
+		}
+		if strings.HasPrefix(c.scenario, "class-interior-") {
+			if c.scenario == "class-interior-cap" {
+				if c.copies != 2 {
+					return json.RawMessage(`{"status":"NO_UPDATE"}`), nil
+				}
+			} else if c.copies == 2 || c.copies == 3 && c.scenario == "class-interior-missing" {
+				return json.RawMessage(`{"status":"NO_UPDATE"}`), nil
+			} else if c.copies == 3 && c.scenario == "class-interior-error" {
+				return nil, errors.New("foreign clipboard")
+			}
+		}
+		kind := "頭部"
+		switch c.scenario {
+		case "class-quad":
+			kind = "戒指"
+		case "class-conflict":
+			kind = "胸甲"
+		case "class-unknown-kind":
+			kind = "法杖"
+		case "class-different":
+			if c.copies == 2 {
+				kind = "手套"
+			}
+		case "class-missing":
+			if c.copies == 2 {
+				return json.RawMessage(`{"status":"NO_UPDATE"}`), nil
+			}
+		}
+		return json.Marshal(snapshotObject{"status": "FRESH", "fields": []string{kind, "普通", "Sample", "-"}})
+	}
 	if err != nil || id != "poe2/stash-grid" {
 		return raw, err
 	}
@@ -451,11 +559,24 @@ func (c *itemScan) Call(ctx context.Context, id string, in snapshotObject) (json
 	}
 	for i, slot := range response["cells"].([]any) {
 		s := slot.(snapshotObject)
+		if c.scenario == "class-quad" {
+			s["state"] = "EMPTY"
+			if in["layout"] == "QUAD_TOP" && (i == 0 || i == 1 || i == 3) {
+				s["state"], s["x"], s["y"] = "OCCUPIED", 40+35*i, 186
+			}
+			continue
+		}
 		s["row"], s["column"], s["state"] = i/12+1, i%12+1, "EMPTY"
-		if i/12 < 2 && i%12 < 4 && c.scenario != "empty" {
+		if c.scenario == "class-changed" && c.sweeps == 2 && i == 90 {
 			s["state"] = "OCCUPIED"
-			if i == 12 {
+		}
+		if i/12 < 2 && i%12 < 4 && c.scenario != "empty" && c.scenario != "class-empty" && c.scenario != "class-empty-stale" {
+			s["state"] = "OCCUPIED"
+			if i == 12 && c.scenario != "class-interior-cap" || i == 15 && (c.scenario == "class-uncertain" || c.scenario == "class-interior-unknown") {
 				s["state"] = "UNKNOWN"
+			}
+			if i == 15 && c.scenario == "class-gap" {
+				s["state"] = "EMPTY"
 			}
 		}
 	}
@@ -476,7 +597,16 @@ func TestPoE2SnapshotItems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, scenario := range []string{"identical", "late", "stale-hover", "empty", "cancel", "budget", "invalid-shape", "bad-pid", "obscured", "no-update", "invalid-input", "wrong-selection", "wrong-count", "wrong-layout"} {
+	for _, scenario := range []string{
+		"identical", "late", "stale-hover", "reused-hover", "stale-initial", "stale-final", "empty",
+		"cancel", "budget", "invalid-shape", "bad-pid", "obscured", "no-update", "invalid-input",
+		"wrong-selection", "wrong-count", "wrong-layout",
+		"class-repeated", "class-uncertain", "class-unknown-kind", "class-different", "class-missing",
+		"class-obscured", "class-late", "class-drift", "class-budget", "class-quad",
+		"class-conflict", "class-gap", "class-no-tab", "class-empty", "class-empty-stale", "class-changed",
+		"class-interior-ok", "class-interior-dark", "class-interior-changed", "class-interior-stale", "class-interior-error",
+		"class-interior-budget", "class-interior-missing", "class-interior-unknown", "class-interior-cap", "class-interior-invalid",
+	} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -484,8 +614,19 @@ func TestPoE2SnapshotItems(t *testing.T) {
 			if scenario == "cancel" {
 				c.cancel = cancel
 			}
+			if scenario == "class-empty-stale" {
+				c.fault = "stale"
+			}
 			in := snapshotObject{"layout": "NORMAL", "mode": "ITEMS", "maxProbes": 8, "modifier": "CTRL", "expectedProcessId": 7}
+			if strings.HasPrefix(scenario, "class-") {
+				in["extentPolicy"] = "CLASS_GRID"
+				if scenario != "class-no-tab" {
+					in["expectedTab"] = snapshotObject{"index": 1, "count": 4}
+				}
+			}
 			switch scenario {
+			case "class-quad":
+				in["layout"] = "QUAD"
 			case "identical":
 				in["expectedTab"] = snapshotObject{"index": 1, "count": 4}
 			case "wrong-selection":
@@ -496,26 +637,60 @@ func TestPoE2SnapshotItems(t *testing.T) {
 				in["expectedTab"] = snapshotObject{"index": 1, "count": 4}
 				in["layout"] = "GEMS_VISIBLE"
 			}
-			if scenario == "budget" {
+			if strings.HasPrefix(scenario, "class-interior-") {
+				in["maxInteriorProbes"] = 1
+				if scenario == "class-interior-budget" {
+					in["maxProbes"] = 2
+				}
+				if scenario == "class-interior-invalid" {
+					in["maxInteriorProbes"] = 5
+				}
+			}
+			if scenario == "budget" || scenario == "class-budget" {
 				in["maxProbes"] = 1
 			}
 			if scenario == "invalid-input" {
 				in["layout"] = "CURRENCY"
 			}
-			out, err := (Runner{Sleep: immediateSleep}).Run(ctx, pkg, in, c, &fixtureReporter{})
+			var sleeps []time.Duration
+			rep := &fixtureReporter{}
+			out, err := (Runner{Sleep: func(ctx context.Context, d time.Duration) error {
+				sleeps = append(sleeps, d)
+				return ctx.Err()
+			}}).Run(ctx, pkg, in, c, rep)
+			if scenario == "identical" && fmt.Sprint(sleeps) != "[180ms]" || scenario == "late" && fmt.Sprint(sleeps) != "[120ms 180ms]" {
+				t.Fatal("unexpected hover delays", sleeps)
+			}
 			if c.moves > 0 && !c.parked {
 				t.Fatal("failed to park")
 			}
 			if fail := map[string]string{"invalid-input": "schema", "budget": "budget", "bad-pid": "PID", "invalid-shape": "conflicts", "cancel": "cancel", "stale-hover": "Stale",
+				"class-conflict": "class extent mismatch", "class-gap": "conflicts", "class-no-tab": "schema",
+				"class-interior-changed": "interior footprint changed", "class-interior-stale": "Stale stash hover", "class-interior-error": "foreign clipboard", "class-interior-invalid": "schema",
+				"class-drift": "readback mismatch", "class-budget": "budget",
+				"class-empty-stale": "Stale stash sweep", "class-changed": "occupancy changed",
+				"stale-initial": "Stale stash hover", "reused-hover": "Stale stash hover", "stale-final": "Stale stash verification",
 				"wrong-selection": "Unexpected stash selection", "wrong-count": "Unexpected stash selection", "wrong-layout": "schema"}[scenario]; fail != "" {
 				if err == nil || !strings.Contains(err.Error(), fail) {
 					t.Fatalf("want %s, got %v", fail, err)
+				}
+				if strings.HasPrefix(scenario, "class-interior-") {
+					want := map[string]int{"class-interior-changed": 2, "class-interior-stale": 2, "class-interior-error": 3, "class-interior-invalid": 0}[scenario]
+					if c.copies != want {
+						t.Fatal("unexpected copy after interior failure", c.copies)
+					}
 				}
 				if scenario == "budget" && c.copies != 1 || scenario == "invalid-input" && c.sweeps != 0 {
 					t.Fatal("guard failed")
 				}
 				if strings.HasPrefix(scenario, "wrong-") && (c.sweeps != 0 || c.moves != 0 || c.copies != 0) {
 					t.Fatal("started scanning before verifying page")
+				}
+				if scenario == "stale-initial" && c.copies != 0 || scenario == "reused-hover" && c.copies != 1 {
+					t.Fatal("copied from stale highlight")
+				}
+				if scenario == "class-drift" && (c.moves != 3 || c.copies != 1 || !c.parked) || scenario == "class-budget" && (c.copies != 1 || c.moves != 2) {
+					t.Fatal("replayed input or skipped compensation")
 				}
 				return
 			}
@@ -524,6 +699,7 @@ func TestPoE2SnapshotItems(t *testing.T) {
 			}
 			var result struct {
 				Result       string
+				ExtentPolicy string
 				Copied       int
 				VerifiedGrid struct {
 					Selected, TabCount int
@@ -532,24 +708,100 @@ func TestPoE2SnapshotItems(t *testing.T) {
 				Cells []struct {
 					Row, Column, Width, Height int
 					Name, Copy                 string
+					ClassWitness               int
+					InteriorProbe              *struct {
+						Index                                    int
+						OriginCopy, Status, OriginAt, CapturedAt string
+					}
 				}
 			}
 			if err = json.Unmarshal(out, &result); err != nil {
 				t.Fatal(err)
 			}
-			if g := result.VerifiedGrid; g.Selected != 1 || g.TabCount != 4 || g.CapturedAt != "2026-01-01T00:00:06Z" {
+			wantTime := "2026-01-01T00:00:06Z"
+			if scenario == "class-quad" {
+				wantTime = "2026-01-01T00:00:10Z"
+			}
+			if g := result.VerifiedGrid; g.Selected != 1 || g.TabCount != 4 || g.CapturedAt != wantTime {
 				t.Fatal("missing final grid evidence", g)
 			}
 			switch scenario {
+			case "class-interior-ok", "class-interior-dark", "class-interior-missing", "class-interior-budget", "class-interior-unknown", "class-interior-cap":
+				want, additional, copies := "PARTIAL", 1, 3
+				origin, position, status := 2, 16, "FRESH"
+				switch scenario {
+				case "class-interior-ok":
+					want = "COMPLETE"
+				case "class-interior-budget", "class-interior-unknown":
+					additional, copies = 0, 2
+				case "class-interior-dark":
+					status, copies = "UNRESOLVED", 2
+				case "class-interior-missing":
+					status = "NO_UPDATE"
+				case "class-interior-cap":
+					origin, position = 0, 14
+				}
+				if result.Result != want || c.moves != 3+additional || c.copies != copies || c.sweeps != 2 {
+					t.Fatalf("wrong interior handling %s moves=%d copies=%d sweeps=%d", result.Result, c.moves, c.copies, c.sweeps)
+				}
+				nh, nc := 0, 0
+				for _, e := range rep.payloads {
+					if strings.Contains(string(e), "INTERIOR_HOVER") {
+						nh++
+					}
+					if strings.Contains(string(e), "INTERIOR_COPY") {
+						nc++
+					}
+				}
+				p := result.Cells[origin].InteriorProbe
+				if nh != additional || nc != copies-2 || additional == 0 && p != nil || additional == 1 &&
+					(p == nil || p.Index != position || p.OriginCopy != "NO_UPDATE" || p.Status != status || p.CapturedAt <= p.OriginAt) {
+					t.Fatal("missing or inconsistent evidence", p, nh, nc)
+				}
+			case "class-quad":
+				if result.Result != "COMPLETE" || c.sweeps != 4 || c.footprint != 2 || c.copies != 3 ||
+					result.Cells[1].ClassWitness != 0 || result.Cells[3].ClassWitness != 2 || fmt.Sprint(sleeps) != "[60ms 180ms]" {
+					t.Fatal("quad adjacent and spaced items did not follow their declared verification order", sleeps)
+				}
+			case "class-repeated", "class-uncertain", "class-unknown-kind", "class-different", "class-missing":
+				wantWitness, wantResult := 0, "COMPLETE"
+				if scenario == "class-repeated" {
+					wantWitness = 1
+				}
+				if scenario == "class-missing" {
+					wantResult = "PARTIAL"
+				}
+				if result.ExtentPolicy != "CLASS_GRID" || result.Result != wantResult || c.copies != 2 || c.sweeps != 2 || c.footprint != 2-wantWitness ||
+					result.Cells[0].ClassWitness != 0 || result.Cells[2].ClassWitness != wantWitness || result.Cells[2].Width != 2 || result.Cells[2].Height != 2 {
+					t.Fatalf("invalid class evidence %+v, measurements %d, copies %d", result.Cells[2], c.footprint, c.copies)
+				}
+				wantDelays := "[60ms 180ms]"
+				if scenario == "class-unknown-kind" {
+					wantDelays = "[180ms]"
+				}
+				if fmt.Sprint(sleeps) != wantDelays {
+					t.Fatal("unexpected class delays", sleeps)
+				}
 			case "late":
 				if result.Result != "COMPLETE" || c.footprint != 3 || c.copies != 2 || c.moves != 3 {
 					t.Fatal("settling a late highlight must not repeat input")
+				}
+			case "class-late":
+				if result.Result != "COMPLETE" || c.footprint != 2 || c.copies != 2 || c.moves != 3 || result.Cells[2].ClassWitness != 1 {
+					t.Fatal("settling a witness must not repeat the copy")
+				}
+			case "class-obscured":
+				if result.Result != "PARTIAL" || c.footprint != 16 || c.copies != 0 || result.Copied != 0 || result.Cells[0].Name != "" {
+					t.Fatal("unverified copy was used as class evidence")
 				}
 			case "identical":
 				if result.Result != "COMPLETE" || result.Copied != 2 || c.footprint != 2 || c.sweeps != 2 || result.Cells[0].Name != result.Cells[2].Name || result.Cells[0].Width != 2 || result.Cells[2].Height != 2 {
 					t.Fatal("two identical adjacent items must remain distinct")
 				}
-			case "empty":
+			case "empty", "class-empty":
+				if fmt.Sprint(sleeps) != "[100ms]" {
+					t.Fatal("unexpected empty-page delay", sleeps)
+				}
 				if c.moves != 0 || c.sweeps != 2 || result.Copied != 0 {
 					t.Fatal("empty page should be read-only and verified")
 				}

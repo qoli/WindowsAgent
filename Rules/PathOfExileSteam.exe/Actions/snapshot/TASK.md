@@ -38,8 +38,16 @@ transfers, crafting, purchases or combat.
    Preserve original list order in the output. Check the selected row before
    and after each transition. To reach the initial end or return to Currency
    across two or more rows, revalidate the pinned list, click the target row
-   once and require the expected selection. Never skip a page in the scan.
-   Discover the layout after opening the stash or changing tabs. The
+   once and require the expected selection. After a list or section click
+   completes, park immediately, then wait 100 ms before reading back the
+   panel. After an arrow key release wait 80 ms. These delays do not
+   establish a transition. Require a fresh selection and the layout before
+   any item operation. Never skip a page in the scan.
+   Discover the layout after opening the stash or changing tabs. After
+   learning the tab count, restrict the index sample to that list and the
+   intended row's type icon. Check all selectors, bounds and layout evidence
+   in the same new frame. For HUD and sheet checks only their title and orb
+   regions are needed. The
    selected row can appear before its contents. Only if that first frame
    has a verified selection but an UNSUPPORTED layout, emit SETTLE with
    UNCLASSIFIED_TAB and take one more observation after 160 ms. Require a
@@ -54,8 +62,17 @@ transfers, crafting, purchases or combat.
    sweeps as the navigation postcondition only when newer than the final
    sweep, with the same PID, layout, selection and count. No extra frame
    intervenes between that check and the next navigation decision.
-   Use resident WGC grid sweeps, hover extent and fresh foreground-bound
-   item copies. Keep distinct adjacent
+   For NORMAL and QUAD require ML_GRID and preserve the scanner's
+   pre-copy landingPlan separately from the items. Its proposed points,
+   sizes and classes describe the first sweep. Only a fresh foreground-bound
+   fixed class matching a predicted size and fully occupied rectangle can
+   confirm an extent. A predicted class must agree or remain UNKNOWN.
+   Other rectangles require individual hover
+   measurement. Require two resident WGC grid sweeps. Allow up to four distinct interior probes
+   per page on measured multi-cell items with NO_UPDATE. Count them in the
+   overall probe budget. The child report retains the original status,
+   new position, frame evidence and confirmed ML extents.
+   Keep distinct adjacent
    identical items. Verify occupancy again after parking. A skipped or
    unsupported layout, unreadable cell, unverified extent or incomplete view
    makes coverage PARTIAL. No inferred contents or totals.
@@ -63,7 +80,8 @@ transfers, crafting, purchases or combat.
    return to the original section. Counted categories are complete only
    when every counter is a verified zero. A nonzero or unreadable category
    is unresolved. Inspect fixed slots by their rails, count marks and
-   background. Measure again after any copying and reject changes.
+   background. Measure again after any copying and reject changes. Require
+   the final section selection frame to be newer than both measurements.
 4. Leave the verified currency page open. Include its current 37-slot image
    descriptor and evidence under stash. The POE2 Harness consumes the same
    invocation and a fresh cursor-free native capture to attach the masked PNG.

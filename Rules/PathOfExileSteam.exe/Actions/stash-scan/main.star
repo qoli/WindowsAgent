@@ -6,9 +6,12 @@ def progress(phase, index, copied):
         "phase": phase, "index": index, "copied": copied, "elapsedMs": elapsed,
     })
 
-def check_grid(layout, pid, after, previous=None):
+def check_grid(layout, pid, after, expected, previous=None):
     # One owner for tab geometry, shared with the all-tabs navigator.
-    panel = action.call(id="poe2/snapshot-panel", inputs={"verifyLayout": layout})
+    inputs = {"verifyLayout": layout}
+    if expected:
+        inputs["expectedTab"] = expected
+    panel = action.call(id="poe2/snapshot-panel", inputs=inputs)
     if panel["panel"] != "STASH" or panel["layout"] != layout:
         fail("Stash grid layout not verified")
     if pid and pid != panel["processId"]:
@@ -20,13 +23,17 @@ def check_grid(layout, pid, after, previous=None):
         fail("Stash selection changed")
     return panel
 
-def sweep(layout, previous=None, panel=None):
+def sweep(layout, previous=None, panel=None, profiles=False):
     parts = ["QUAD_TOP", "QUAD_BOTTOM"] if layout == "QUAD" else [layout]
     pid = previous["processId"] if previous else panel["processId"] if panel else None
-    last = previous["times"][-1] if previous else panel["capturedAt"] if panel else None
-    cells, times = [], []
+    last = previous["latest"] if previous else panel["capturedAt"] if panel else None
+    cells, times, codes, extra = [], [], [], []
+    details = None
     for part in parts:
-        obs = action.call(id="poe2/stash-grid", inputs={"layout": part})
+        request = {"layout": part}
+        if profiles:
+            request["profiles"] = True
+        obs = action.call(id="poe2/stash-grid", inputs=request)
         if pid and obs["processId"] != pid:
             fail("Stash PID changed")
         pid = obs["processId"]
@@ -36,6 +43,25 @@ def sweep(layout, previous=None, panel=None):
         last = stamps[0]
         cells.extend(obs["cells"])
         times.extend(stamps)
+        if profiles:
+            batches = (2 if layout == "QUAD" else 1) if any([s["state"] == "OCCUPIED" for s in obs["cells"]]) else 0
+            if "details" in obs:
+                details = obs["details"]
+                columns = {s["column"]: True for s in obs["cells"] if s["state"] != "EMPTY"}
+                if not batches or layout != "NORMAL" or len(details) != 144 or len(columns) > 8:
+                    fail("Invalid stash column samples")
+                batches = (len(columns)+3)//4
+            if len(obs["profiles"]) != len(obs["cells"]) or len(obs["profileTimes"]) != batches:
+                fail("Incomplete stash profiles")
+            for stamp in obs["profileTimes"]:
+                if not stamp.endswith("Z") or stamp[:-1] <= last[:-1]:
+                    fail("Stale stash profiles")
+                last = stamp
+                extra.append(stamp)
+            for slot, code in zip(obs["cells"], obs["profiles"]):
+                if (code == -1) != (slot["state"] == "EMPTY") or (code == -2) != (not batches and slot["state"] == "UNKNOWN"):
+                    fail("Stash profile disagrees with occupancy")
+            codes.extend(obs["profiles"])
     expected = {"NORMAL": 144, "QUAD": 576, "CURRENCY": 51, "GEMS_FIRST_ROW": 12}
     if layout == "GEMS_VISIBLE":
         if not cells or len(cells) > 84 or len(cells)%12:
@@ -47,14 +73,56 @@ def sweep(layout, previous=None, panel=None):
         for i, slot in enumerate(cells):
             if (slot["row"], slot["column"]) != (1+i//size, 1+i%size):
                 fail("Stash grid positions out of order")
-    result = {"processId": pid, "times": times, "cells": cells}
+    result = {"processId": pid, "times": times, "cells": cells, "latest": last}
+    if profiles:
+        result.update(profiles=codes, profileTimes=extra)
+        if details:
+            result["details"] = details
     if layout == "GEMS_VISIBLE" and "gemContinuationRow" in obs:
         result["gemContinuationRow"] = obs["gemContinuationRow"]
     return result
 
-def park(footer):
+def landing_plan(layout, first):
+    progress("PLAN", 0, 0)
+    start = task.elapsed_milliseconds()
+    request = {"layout": layout, "profiles": first["profiles"]}
+    if "details" in first:
+        request["details"] = first["details"]
+    result = action.call(id="poe2/stash-plan", inputs=request)
+    elapsed = task.elapsed_milliseconds()-start
+    if result["sampling"] != ("CROSS_AND_COLUMNS" if "details" in first else "CROSS"):
+        fail("Stash model sampling mismatch")
+    size = 24 if layout == "QUAD" else 12
+    points, planned, claimed = [], {}, {}
+    previous = 0
+    for pred in result["origins"]:
+        index = pred["index"]
+        if index <= previous or index > len(first["cells"]):
+            fail("Invalid landing plan order")
+        previous = index
+        slot = first["cells"][index-1]
+        width, height = max(1, pred["width"]), max(1, pred["height"])
+        if slot["column"]+width-1 > size or slot["row"]+height-1 > size:
+            fail("Landing outside stash grid")
+        for y in range(height):
+            for x in range(width):
+                target = index+y*size+x
+                if target in claimed or first["cells"][target-1]["state"] == "EMPTY":
+                    fail("Landing conflicts with stash grid")
+                claimed[target] = True
+        # Native coordinates come exclusively from the measured grid.
+        point = {k: slot[k] for k in ["row", "column", "x", "y"]}
+        point.update({k: v for k, v in pred.items() if k != "index"})
+        points.append(point)
+        planned[index] = point
+    if len(claimed) != len([s for s in first["cells"] if s["state"] != "EMPTY"]):
+        fail("Incomplete stash plan")
+    return planned, {"model": result["model"], "sampling": result["sampling"], "points": points, "profileTimes": first["profileTimes"],
+                     "inferenceMs": elapsed, "readyMs": task.elapsed_milliseconds()}
+
+def park(footer, planned=False):
     action.call(id="poe2/stash-move", inputs=footer)
-    task.sleep(milliseconds=180)
+    task.sleep(milliseconds=100 if planned else 180)
 
 def project(entry, result):
     entry["copy"] = result["status"]
@@ -71,7 +139,58 @@ def project(entry, result):
     entry.update(stackSize=size, stackLimit=limit)
     return True
 
-def measure(layout, pid, entry, slots, covered, index, copied):
+# Only classes with a single base size. Require a fresh header plus
+# either a physical page witness or an independent matching ML proposal.
+FIXED_EXTENTS = {
+    "頭部": (2, 2), "胸甲": (2, 3), "鞋子": (2, 2), "手套": (2, 2),
+    "雙手劍": (2, 4), "弓": (2, 4), "戒指": (1, 1), "生命藥劑": (1, 2),
+    "珠寶": (1, 1), "匕首": (1, 3), "陷阱": (2, 2), "魔力藥劑": (1, 2),
+    "雙手錘": (2, 4), "項鍊": (1, 1), "護符": (1, 1), "輕盾": (2, 2),
+    "單手劍": (2, 3), "十字弓": (2, 4), "單手錘": (2, 3), "箭袋": (2, 3),
+    "腰帶": (2, 1), "長杖": (1, 4), "權杖": (2, 3), "長矛": (1, 4), "法器": (2, 3),
+    "爪": (2, 2), "紋章盾": (2, 3), "鏈錘": (2, 3), "單手斧": (2, 3),
+    "細杖": (2, 4), "魔符": (2, 2), "圓盾": (2, 3), "雙手斧": (2, 4),
+}
+
+def claim(entry, slots, covered, width, height, witness=None, predicted=False):
+    row, col = entry["row"], entry["column"]
+    for y in range(row, row+height):
+        for x in range(col, col+width):
+            cell = (y, x)
+            if cell in covered or slots.get(cell, "EMPTY") == "EMPTY":
+                fail("Stash footprint conflicts with grid")
+            if (witness or predicted) and slots[cell] != "OCCUPIED":
+                return False
+    for y in range(row, row+height):
+        for x in range(col, col+width):
+            covered[(y, x)] = True
+    entry.update(width=width, height=height)
+    if witness:
+        entry["classWitness"] = witness
+    if predicted:
+        entry["mlExtent"] = True
+    return True
+
+def eligible_prediction(point, slots, covered):
+    if not point or not point["width"] or not point["height"]:
+        return False
+    if point["predictedClass"] != "UNKNOWN" and FIXED_EXTENTS.get(point["predictedClass"]) != (point["width"], point["height"]):
+        return False
+    for y in range(point["row"], point["row"]+point["height"]):
+        for x in range(point["column"], point["column"]+point["width"]):
+            if (y, x) in covered or slots.get((y, x)) != "OCCUPIED":
+                return False
+    return True
+
+def hover_time(box, pid, previous):
+    if box["processId"] != pid:
+        fail("Stash PID changed during hover")
+    stamp = box["capturedAt"]
+    if not stamp.endswith("Z") or stamp[:-1] <= previous[:-1]:
+        fail("Stale stash hover")
+    return stamp
+
+def measure(layout, pid, entry, slots, covered, index, copied, previous):
     row, col = entry["row"], entry["column"]
     width, height = 1, 1
     if layout != "GEMS_VISIBLE":
@@ -82,7 +201,6 @@ def measure(layout, pid, entry, slots, covered, index, copied):
             if slots[(row+dy, col)] == "EMPTY":
                 scan_rows = dy+1
                 break
-        previous = ""
         for attempt in range(2):
             if attempt:
                 progress("SETTLE", index, copied)
@@ -90,38 +208,67 @@ def measure(layout, pid, entry, slots, covered, index, copied):
             box = action.call(id="poe2/stash-footprint", inputs={
                 "layout": layout, "row": row, "column": col, "scanRows": scan_rows,
             })
-            if box["processId"] != pid:
-                fail("Stash PID changed during hover")
-            stamp = box["capturedAt"]
-            if not stamp.endswith("Z") or (previous and stamp[:-1] <= previous[:-1]):
-                fail("Stale stash hover")
-            previous = stamp
+            previous = hover_time(box, pid, previous)
             width, height = box["width"], box["height"]
             if width and height:
                 break
         if not width or not height:
-            return False
-    for y in range(row, row+height):
-        for x in range(col, col+width):
-            cell = (y, x)
-            if cell in covered or slots.get(cell, "EMPTY") == "EMPTY":
-                fail("Stash footprint conflicts with grid")
-            covered[cell] = True
-    entry.update(width=width, height=height)
-    return True
+            return False, previous
+    return claim(entry, slots, covered, width, height), previous
+
+def copy_slot(point, modifier, index, copied, phase="COPY"):
+    progress(phase, index, copied)
+    return action.call(id="poe2/stash-copy", inputs=dict(point, modifier=modifier))
+
+def interior_index(layout, entry, slots):
+    # Only a physical measurement with no fresh header is eligible.
+    row, col = entry["row"], entry["column"]
+    bottom, right = row+entry["height"]-1, col+entry["width"]-1
+    if (row, col) == (bottom, right) or "classWitness" in entry or "mlExtent" in entry:
+        return 0
+    for y in range(row, bottom+1):
+        for x in range(col, right+1):
+            if slots[(y, x)] != "OCCUPIED":
+                return 0
+    return (bottom-1)*(24 if layout == "QUAD" else 12)+right
+
+def read_interior(layout, pid, entry, dest, index, copied, modifier, previous):
+    progress("INTERIOR_HOVER", index, copied)
+    point = {"expectedProcessId": pid, "x": dest["x"], "y": dest["y"]}
+    action.call(id="poe2/stash-move", inputs=point)
+    # Even with the pointer inside the item, measure from the original
+    # top-left. Both the boundaries and the highlight must still agree.
+    box = action.call(id="poe2/stash-footprint", inputs={
+        "layout": layout, "row": entry["row"], "column": entry["column"], "checkOrigin": True,
+    })
+    stamp = hover_time(box, pid, previous)
+    proof = {"originCopy": "NO_UPDATE", "originAt": previous, "index": index,
+             "capturedAt": stamp, "status": "UNRESOLVED"}
+    entry["interiorProbe"] = proof
+    if not box["width"] or not box["height"]:
+        return {"status": "NO_UPDATE"}, stamp
+    if (box["width"], box["height"]) != (entry["width"], entry["height"]):
+        fail("Stash interior footprint changed")
+    result = copy_slot(point, modifier, index, copied, "INTERIOR_COPY")
+    proof["status"] = result["status"]
+    return result, stamp
 
 def main(ctx):
     mode, layout = ctx.inputs["mode"], ctx.inputs["layout"]
     progress("INITIAL", 0, 0)
     grid = layout in ["NORMAL", "QUAD"]
-    panel = check_grid(layout, ctx.inputs.get("expectedProcessId"), "") if grid else None
     expected = ctx.inputs.get("expectedTab")
+    panel = check_grid(layout, ctx.inputs.get("expectedProcessId"), "", expected) if grid else None
     if expected and (panel["selected"] != expected["index"] or panel["tabCount"] != expected["count"]):
         fail("Unexpected stash selection")
-    first = sweep(layout, panel=panel)
+    policy = ctx.inputs.get("extentPolicy")
+    ml = policy == "ML_GRID"
+    first = sweep(layout, panel=panel, profiles=ml)
     pid = first["processId"]
     if mode == "ITEMS" and pid != ctx.inputs["expectedProcessId"]:
         fail("Unexpected stash PID")
+    if ml:
+        planned, plan = landing_plan(layout, first)
     # ITEMS starts with a clear view and an off-grid pointer. Its initial
     # sweep is already the baseline. COPY accepts an arbitrary starting hover.
     moving = mode == "COPY" or (mode == "ITEMS" and any([s["state"] != "EMPTY" for s in first["cells"]]))
@@ -134,6 +281,9 @@ def main(ctx):
     cells = []
     occupied, unknown, copied = 0, 0, 0
     covered, probes = {}, 0
+    witnesses, last_origin = {}, None
+    interior_left = ctx.inputs.get("maxInteriorProbes", 0)
+    latest = first["latest"]
     slots = {(s["row"], s["column"]): s["state"] for s in first["cells"]} if mode == "ITEMS" else {}
     partial = False
     for i, slot in enumerate(first["cells"]):
@@ -150,31 +300,76 @@ def main(ctx):
         if inspect:
             probes += 1
             progress("HOVER", i+1, copied)
-            point = {"expectedProcessId": pid, "x": slot["x"], "y": slot["y"]}
+            proposal = planned.get(i+1) if ml else None
+            # If a tentative rectangle was too large, the verified walk
+            # still probes every uncovered origin at its measured centre.
+            landing = proposal if proposal else slot
+            point = {"expectedProcessId": pid, "x": landing["x"], "y": landing["y"]}
             action.call(id="poe2/stash-move", inputs=point)
-            task.sleep(milliseconds=140 if mode == "COPY" else 60 if layout == "GEMS_VISIBLE" else 45)
-            if mode == "ITEMS" and not measure(layout, pid, entry, slots, covered, i+1, copied):
+            result = None
+            resolved = mode != "ITEMS"
+            if policy:
+                # Always confirm the new hover before a short quad step.
+                adjacent = layout == "QUAD" and last_origin == (slot["row"], slot["column"]-1)
+                last_origin = (slot["row"], slot["column"])
+                can_copy_first = eligible_prediction(proposal, slots, covered) if ml else bool(witnesses)
+                if can_copy_first and not adjacent:
+                    task.sleep(milliseconds=60)
+                    result = copy_slot(point, ctx.inputs["modifier"], i+1, copied)
+                    if result["status"] == "FRESH":
+                        kind = result["fields"][0]
+                        if ml and proposal["predictedClass"] in [kind, "UNKNOWN"] and FIXED_EXTENTS.get(kind) == (proposal["width"], proposal["height"]):
+                            resolved = claim(entry, slots, covered, proposal["width"], proposal["height"], predicted=True)
+                        elif not ml and kind in witnesses:
+                            width, height = FIXED_EXTENTS[kind]
+                            resolved = claim(entry, slots, covered, width, height, witnesses[kind])
+                phase = policy if resolved else "MEASURE"
+                if ml and resolved and proposal["predictedClass"] == "UNKNOWN":
+                    phase = "ML_SIZE"
+                progress(phase, i+1, copied)
+            elif mode == "COPY" or layout == "GEMS_VISIBLE":
+                task.sleep(milliseconds=140 if mode == "COPY" else 60)
+            if not resolved:
+                resolved, latest = measure(layout, pid, entry, slots, covered, i+1, copied, latest)
+            if not resolved:
                 entry["unresolved"] = True
                 partial = True
             else:
-                progress("COPY", i+1, copied)
-                result = action.call(id="poe2/stash-copy", inputs=dict(point, modifier=ctx.inputs["modifier"]))
+                if result == None:
+                    result = copy_slot(point, ctx.inputs["modifier"], i+1, copied)
+                if interior_left and result["status"] == "NO_UPDATE" and probes < ctx.inputs["maxProbes"]:
+                    index = interior_index(layout, entry, slots)
+                    if index:
+                        dest = first["cells"][index-1]
+                        probes += 1
+                        interior_left -= 1
+                        result, latest = read_interior(layout, pid, entry, dest, index, copied, ctx.inputs["modifier"], latest)
+                        last_origin = (dest["row"], dest["column"])
                 if not project(entry, result):
                     partial = True
                 if result["status"] == "FRESH":
+                    if policy and "classWitness" not in entry and "mlExtent" not in entry:
+                        kind = entry["itemClass"]
+                        if kind in FIXED_EXTENTS:
+                            if (entry["width"], entry["height"]) != FIXED_EXTENTS[kind]:
+                                fail("Stash class extent mismatch")
+                            if not ml:
+                                witnesses[kind] = i+1
                     copied += 1
         cells.append(entry)
     if moving:
-        park(footer)
+        park(footer, planned=ml)
         action.clear_on_failure()
-    else:
+    elif not ml:
         task.sleep(milliseconds=100)
     progress("VERIFY", len(cells), copied)
     last = sweep(layout, first)
+    if last["times"][0][:-1] <= latest[:-1]:
+        fail("Stale stash verification after hover")
     if last["cells"] != first["cells"] or last.get("gemContinuationRow") != first.get("gemContinuationRow"):
         fail("Stash occupancy changed")
     if grid:
-        verified = check_grid(layout, pid, last["times"][-1], panel)
+        verified = check_grid(layout, pid, last["times"][-1], expected, panel)
     result = "PARTIAL" if partial or (unknown and mode != "ITEMS") else "COMPLETE"
     progress(result, len(cells), copied)
     report = {"schemaVersion": 2, "mode": mode, "layout": layout, "processId": pid,
@@ -182,6 +377,10 @@ def main(ctx):
               "verifiedTimes": last["times"], "cells": cells, "occupied": occupied,
               "empty": len(cells)-occupied-unknown, "unknown": unknown, "copied": copied,
               "elapsedMs": task.elapsed_milliseconds()}
+    if policy:
+        report["extentPolicy"] = policy
+    if ml:
+        report["landingPlan"] = plan
     if "gemContinuationRow" in first:
         report["gemContinuationRow"] = first["gemContinuationRow"]
     if grid:

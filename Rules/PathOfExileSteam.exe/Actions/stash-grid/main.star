@@ -14,8 +14,7 @@ CURRENCY = [
 ]
 WIDTH = 848
 
-def read_rows(tops, height, width):
-    boxes = [{"x": 15, "y": top*3//4, "w": width*3//4, "h": height*3//4} for top in tops]
+def read_strips(boxes, expected):
     s = observer.screen.read_regions(regions=boxes, sampling="native")
     f, regions = s["frame"], s["regions"]
     fg = f["foreground"]
@@ -23,17 +22,121 @@ def read_rows(tops, height, width):
         return job.fail(code="STASH_PROCESS", message="Expected Steam foreground")
     if (f["width"], f["height"]) != (2560, 1440) or s["sampling"] != "native":
         return job.fail(code="STASH_PROFILE", message="Expected native 2560x1440")
-    if len(regions) != len(tops):
-        return job.fail(code="STASH_REGION", message="Incomplete row batch")
+    if len(regions) != len(expected):
+        return job.fail(code="STASH_REGION", message="Incomplete strip batch")
     strips = []
-    for top, region in zip(tops, regions):
+    for (left, top, width, height), region in zip(expected, regions):
         box, im = region["physicalRegion"], region["image"]
-        if (box["left"], box["top"], box["width"], box["height"]) != (20, top, width, height):
+        if (box["left"], box["top"], box["width"], box["height"]) != (left, top, width, height):
             return job.fail(code="STASH_REGION", message="Unexpected native strip")
         if im["encoding"] != "rgb24-packed" or im["width"] != width or im["height"] != height or len(im["pixels"]) != width*height:
             return job.fail(code="STASH_PIXELS", message="Invalid strip pixels")
         strips.append(im["pixels"])
     return fg["processId"], f["capturedAt"], strips
+
+def read_rows(tops, height, width):
+    boxes = [{"x": 15, "y": top*3//4, "w": width*3//4, "h": height*3//4} for top in tops]
+    return read_strips(boxes, [(20, top, width, height) for top in tops])
+
+def cross_code(horizontal, vertical, ix, iy, taps):
+    # Same bit order as the offline prototype builder. Ignore blue and
+    # red slot backgrounds. Keep colour only at ten representative taps.
+    mask, colour = 0, 0
+    for i in range(30):
+        pixel = horizontal[ix+taps[i]] if i < 15 else vertical[iy+2*taps[i-15]]
+        r, g, b = pixel//65536, pixel//256%256, pixel%256
+        if g >= 25 or max(r, b) > 102 or min(r, b) > 28 or max(r, b) < 48:
+            mask |= 1 << i
+            if i%3 == 1:
+                code = 1 if r > b+15 else 2 if b > r+15 else 3 if r+2*g+b >= 320 else 0
+                colour |= code << (2*(i//3))
+    return mask | (colour << 30)
+
+# A 12-cell full-height centre line is two pixels wide. Spend the
+# same area on four cropped lines when the nonempty spans fit.
+def column_spans(cells, size):
+    spans = {}
+    for slot in cells:
+        if slot["state"] != "EMPTY":
+            col, row = slot["column"]-1, slot["row"]-1
+            spans[col] = (spans[col][0] if col in spans else row, row+1)
+    extent = 0
+    for first, end in spans.values():
+        extent += end-first
+    if size == 12 and len(spans) <= 8 and extent <= 36:
+        return spans
+    return {}
+
+def column_batch(lines, pid, previous):
+    boxes, expected = [], []
+    for x, top, height in lines:
+        # Each one-unit reference column maps to two native pixels.
+        xref = x*3//4
+        boxes.append({"x": xref, "w": 1, "y": top*3//4, "h": height*3//4})
+        expected.append((xref*4//3, top, 2, height))
+    next_pid, stamp, pixels = read_strips(boxes, expected)
+    if next_pid != pid:
+        return job.fail(code="STASH_PROCESS", message="Profile PID changed")
+    if not stamp.endswith("Z") or stamp[:-1] <= previous[:-1]:
+        return job.fail(code="STASH_STALE", message="Stale profile batch")
+    columns = [(lines[i][0]-expected[i][0], strip) for i, strip in enumerate(pixels)]
+    return stamp, columns
+
+def detail_code(lines, offset):
+    shape, bright = 0, 0
+    bit = 1
+    for dx, pixels in lines:
+        for dy in [7, 12, 17, 23, 28, 33, 38, 43, 48, 54, 59, 64]:
+            p = pixels[2*(offset+dy)+dx]
+            r, g, b = p//65536, p//256%256, p%256
+            if g >= 25 or max(r, b) > 102 or min(r, b) > 28 or max(r, b) < 48:
+                shape |= bit
+                if r+2*g+b > 480:
+                    bright |= bit
+            bit <<= 1
+    return [shape, bright]
+
+def profiles(cells, horizontal, tops, xs, start, pid, stamp):
+    size = len(xs)
+    pitch = 840//size
+    taps = range(4, 33, 2) if size == 24 else [7, 11, 15, 19, 23, 27, 31, 36, 40, 44, 48, 52, 56, 60, 64]
+    codes = [-1 if slot["state"] == "EMPTY" else -2 for slot in cells]
+    if not any([slot["state"] == "OCCUPIED" for slot in cells]):
+        return codes, [], []
+    spans = column_spans(cells, size)
+    details = [[] for _ in cells] if spans else []
+    lines, columns, times = [], [], []
+    if spans:
+        for col, (first, end) in spans.items():
+            # Round inwards by at most two pixels. First and last taps
+            # are at least six pixels inside each cell.
+            top = (168+first*pitch+3)//4*4
+            bottom = (168+end*pitch)//4*4
+            for x in [13, 24, 36, 52]:
+                lines.append((22+col*pitch+x, top, bottom-top))
+    else:
+        lines = [(x, 168+start*pitch, 12*pitch) for x in xs]
+    step = 16 if spans else 12
+    for first in range(0, len(lines), step):
+        stamp, batch = column_batch(lines[first:first+step], pid, stamp)
+        times.append(stamp)
+        columns.extend(batch)
+    for j, col in enumerate(spans.keys() if spans else range(size)):
+        center = 4*j+2 if spans else j
+        dx, column = columns[center]
+        for row in range(12):
+            i = row*size+col
+            # Low-chroma art can hide the slot background. Keep shape
+            # information independent from the UNKNOWN occupancy state.
+            if cells[i]["state"] == "EMPTY":
+                continue
+            top = 168+(start+row)*pitch
+            dy = min(top+pitch//2+1-tops[row], 3)
+            ix, offset = dy*WIDTH+2+col*pitch, top-lines[center][1]
+            codes[i] = cross_code(horizontal[row], column, ix, 2*offset+dx, taps)
+            if spans:
+                details[i] = detail_code(columns[4*j:4*j+4], offset)
+    return codes, times, details
 
 def heading(pixels):
     hits = 0
@@ -174,6 +277,11 @@ def main(ctx):
             state = currency_slot(pixels, x) if fixed else slot(pixels, x, 14 if quad else 28)
             cells.append({"row": start+row+1, "column": col+1, "x": x, "y": y, "state": state})
     result = {"processId": pid, "times": [stamp], "source": "resident-wgc", "cells": cells}
+    if ctx.inputs.get("profiles"):
+        codes, times, details = profiles(cells, strips[offset:], tops[offset:], rows[0][1], start, pid, stamp)
+        result.update(profiles=codes, profileTimes=times)
+        if details:
+            result["details"] = details
     if continuation:
         result["gemContinuationRow"] = continuation
     return result

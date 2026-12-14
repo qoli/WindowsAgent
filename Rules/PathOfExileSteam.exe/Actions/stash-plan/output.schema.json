@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["model", "sampling", "origins"],
+  "properties": {
+    "model": {"const": "poe2-cross-knn-v3"},
+    "sampling": {"enum": ["CROSS", "CROSS_AND_COLUMNS"]},
+    "origins": {
+      "type": "array", "maxItems": 576,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["index", "width", "height", "predictedClass", "similarity", "classGap", "sizeGap"],
+        "properties": {
+          "index": {"type": "integer", "minimum": 1, "maximum": 576},
+          "width": {"type": "integer", "minimum": 0, "maximum": 2},
+          "height": {"type": "integer", "minimum": 0, "maximum": 4},
+          "predictedClass": {"type": "string", "minLength": 1, "maxLength": 32},
+          "similarity": {"type": "integer", "minimum": 0, "maximum": 1000},
+          "classGap": {"type": "integer", "minimum": 0, "maximum": 1000},
+          "sizeGap": {"type": "integer", "minimum": 0, "maximum": 1000}
+        },
+        "if": {"properties": {"width": {"const": 0}}},
+        "then": {"properties": {"height": {"const": 0}, "predictedClass": {"const": "UNKNOWN"}}},
+        "else": {"properties": {"height": {"minimum": 1}}}
+      }
+    }
+  }
+}

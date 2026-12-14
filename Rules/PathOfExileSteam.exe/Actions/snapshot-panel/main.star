@@ -18,7 +18,12 @@ SPECIAL = {
     "WAYSTONES": (116, 205, 656, 2),
 }
 
-def read_panel(verify):
+def tab_center(index):
+    return 139+(index-1)*63//2
+
+def regions(verify, panel_only, tab):
+    if panel_only:
+        return {k: BASE[k] for k in ["TITLE", "ORB"]}
     boxes = dict(BASE)
     if not verify or verify in ["NORMAL", "QUAD"]:
         boxes.update(GRID)
@@ -27,6 +32,16 @@ def read_panel(verify):
     elif verify in SPECIAL:
         boxes["INDEX"] = (884, 116, 32, 776)
         boxes[verify] = SPECIAL[verify]
+    if tab:
+        # Read both possible bottom-rail scanlines and all selectors.
+        bottom = tab_center(tab["count"])+19
+        boxes["INDEX"] = (884, 116, 32, (bottom-116+4)//4*4)
+        if "RIGHT" in boxes:
+            center = tab_center(tab["index"])
+            boxes["ICON"] = (916, (center-7)//4*4, 20, 20)
+    return boxes
+
+def read_panel(boxes):
     refs = [{"x": x*3//4, "y": (y*3+3)//4, "w": w*3//4, "h": h*3//4} for x, y, w, h in boxes.values()]
     s = observer.screen.read_regions(regions=refs, sampling="native")
     f, regions = s["frame"], s["regions"]
@@ -73,20 +88,18 @@ def brass(p):
     r, g, b = p//65536, p//256%256, p%256
     return r >= 85 and r <= 185 and r-g >= 10 and r-g <= 42 and g-b >= 12 and g-b <= 66
 
-def rail(pixels, y):
-    stride = len(pixels)//776
+def rail(pixels, stride, y):
     for dx in range(8, 32, 4):
         if not brass(pixels[(y-116)*stride+dx]):
             return False
     return True
 
-def index_rows(pixels):
-    stride = len(pixels)//776
-    if not rail(pixels, 120):
+def index_rows(pixels, stride, limit):
+    if not rail(pixels, stride, 120):
         return 0, 0
     selected = 0
-    for i in range(24):
-        center = 139+i*63//2
+    for i in range(limit):
+        center = tab_center(i+1)
         if not brass(pixels[(center-116)*stride+3]):
             return 0, 0
         lit = 0
@@ -99,7 +112,7 @@ def index_rows(pixels):
             if selected:
                 return 0, 0
             selected = i+1
-        if rail(pixels, center+18) or rail(pixels, center+19):
+        if rail(pixels, stride, center+18) or rail(pixels, stride, center+19):
             return selected, i+1
     return 0, 0
 
@@ -114,16 +127,20 @@ def gem_dividers(row):
             found += 1
     return found
 
-def quad_mark(sidebar, selected):
-    # All icon columns share the index frame. Only inspect the chosen row.
-    center = 139+(selected-1)*63//2
-    icon = (center-116)*52 + (916-884)
+def quad_mark(samples, selected):
+    center = tab_center(selected)
+    if "ICON" in samples:
+        sidebar, stride = samples["ICON"], 20
+        icon = (center-(center-7)//4*4)*stride
+    else:
+        sidebar, stride = samples["INDEX"], 52
+        icon = (center-116)*stride + (916-884)
     for dy in [-5, 4]:
         for dx in [8, 17]:
             gold = 0
             for y in range(dy-2, dy+3):
                 for x in range(dx-2, dx+3):
-                    p = sidebar[icon+y*52+x]
+                    p = sidebar[icon+y*stride+x]
                     r, g, b = p//65536, p//256%256, p%256
                     if min(r, g) >= 115 and abs(r-g) < 40 and min(r, g)-b > 55:
                         gold += 1
@@ -132,10 +149,10 @@ def quad_mark(sidebar, selected):
     # Four squares have a narrow cross through their centre. A solid
     # yellow tab or the premium diamond is not a Quad tab.
     for x in [8, 17]:
-        if min([sidebar[icon+dy*52+x]//256%256 for dy in [-1, 0, 1]]) > 112:
+        if min([sidebar[icon+dy*stride+x]//256%256 for dy in [-1, 0, 1]]) > 112:
             return False
     for y in [-5, 4]:
-        if sidebar[icon+y*52+13]//256%256 > 112:
+        if sidebar[icon+y*stride+13]//256%256 > 112:
             return False
     return True
 
@@ -168,7 +185,7 @@ def grid_type(samples, selected):
             anchored += 1
     if anchored < 20:
         return ""
-    if selected and quad_mark(samples["INDEX"], selected):
+    if selected and quad_mark(samples, selected):
         return "QUAD"
     # Corroborate pitch across perpendicular edges for ordinary tabs
     # and standalone scans with the tab list closed. A wide or tall item
@@ -224,16 +241,26 @@ def layout(samples, selected, verify):
 
 def main(ctx):
     verify = ctx.inputs.get("verifyLayout")
-    pid, stamp, samples = read_panel(verify)
+    panel_only = ctx.inputs.get("verifyPanel")
+    tab = ctx.inputs.get("expectedTab")
+    if tab and tab["index"] > tab["count"]:
+        return job.fail(code="SNAPSHOT_TAB_RANGE", message="Selected row outside pinned list")
+    boxes = regions(verify, panel_only, tab)
+    pid, stamp, samples = read_panel(boxes)
     panel = title(samples["TITLE"])
     selected, count, kind, section = 0, 0, "NONE", 0
     if panel == "NONE":
         red = len([v for v in samples["ORB"] if v//65536 > max(v//256%256, v%256)+28])
         panel = "HUD" if red >= 520 else "UNKNOWN"
+    if (panel_only and panel != panel_only) or (tab and panel != "STASH"):
+        return job.fail(code="SNAPSHOT_PANEL_MISMATCH", message="Unexpected panel")
     if panel == "STASH":
         sidebar = samples["INDEX"]
-        selected, count = index_rows(sidebar)
-        if not selected and (verify not in ["NORMAL", "QUAD"] or rail(sidebar, 120)):
+        stride = boxes["INDEX"][2]
+        selected, count = index_rows(sidebar, stride, tab["count"] if tab else 24)
+        if tab and (selected != tab["index"] or count != tab["count"]):
+            return job.fail(code="SNAPSHOT_TAB_CHANGED", message="Pinned list or selection changed")
+        if not selected and (verify not in ["NORMAL", "QUAD"] or rail(sidebar, stride, 120)):
             return job.fail(code="SNAPSHOT_TABS", message="Require a visible pinned stash list and one selected row")
         kind, section = layout(samples, selected, verify)
     return {"processId": pid, "capturedAt": stamp, "panel": panel,

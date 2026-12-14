@@ -3,8 +3,19 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "verifyPanel": {"enum": ["CHARACTER", "HUD"]},
+    "expectedTab": {
+      "type": "object", "additionalProperties": false,
+      "required": ["index", "count"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 1, "maximum": 24},
+        "count": {"type": "integer", "minimum": 1, "maximum": 24}
+      }
+    },
     "verifyLayout": {
       "enum": ["NORMAL", "QUAD", "CURRENCY", "GEMS_VISIBLE", "FRAGMENTS", "SOCKETABLES", "WAYSTONES"]
     }
-  }
+  },
+  "if": {"required": ["verifyPanel"]},
+  "then": {"maxProperties": 1}
 }

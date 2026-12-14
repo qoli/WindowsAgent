@@ -15,8 +15,12 @@ def fresh(pid, obs, after=""):
         fail("SNAPSHOT_STALE_FRAME")
     return obs
 
-def panel(pid=0, expected="", after="", verify=""):
+def panel(pid=0, expected="", after="", verify="", tab=None):
     inputs = {"verifyLayout": verify} if verify else {}
+    if tab:
+        inputs["expectedTab"] = tab
+    if expected in ["CHARACTER", "HUD"]:
+        inputs["verifyPanel"] = expected
     p = fresh(pid, action.call(id="poe2/snapshot-panel", inputs=inputs), after)
     if p["panel"] == "UNKNOWN" or (expected and p["panel"] != expected):
         fail("SNAPSHOT_PANEL_MISMATCH: expected %s, observed %s" % (expected, p["panel"]))
@@ -113,7 +117,8 @@ def acquire(pid):
     return opened, label
 
 def read_selected(before, selected, verify=""):
-    p = panel(before["processId"], "STASH", before["capturedAt"], verify)
+    tab = {"index": selected, "count": before["tabCount"]}
+    p = panel(before["processId"], "STASH", before["capturedAt"], verify, tab)
     if p["tabCount"] != before["tabCount"] or p["selected"] != selected:
         fail("SNAPSHOT_TAB_CHANGED")
     return p
@@ -137,6 +142,13 @@ def verify_page(before, selected):
         fail("SNAPSHOT_LAYOUT_CHANGED")
     return p
 
+def click_and_park(pid, x, y):
+    # The click Action finishes mouse-up before returning. Settle only
+    # off the control so its hover cannot mask the selection.
+    action.call(id="poe2/stash-section-click", inputs={"expectedProcessId": pid, "x": x, "y": y})
+    action.call(id="poe2/stash-move", inputs={"expectedProcessId": pid, "x": 440, "y": 1136})
+    task.sleep(milliseconds=100)
+
 def navigate(p, index):
     if index < 1 or index > p["tabCount"]:
         fail("SNAPSHOT_TAB_RANGE")
@@ -148,17 +160,12 @@ def navigate(p, index):
         p = verify_page(p, p["selected"])
         event("NAVIGATE", "PINNED_INDEX", p["selected"], index, "TAB")
         center = 139+(index-1)*63//2
-        action.call(id="poe2/stash-section-click", inputs={
-            "expectedProcessId": p["processId"], "x": 756, "y": (center*3+2)//4,
-        })
-        task.sleep(milliseconds=140)
-        action.call(id="poe2/stash-move", inputs={"expectedProcessId": p["processId"], "x": 440, "y": 1136})
-        task.sleep(milliseconds=150)
+        click_and_park(p["processId"], 756, (center*3+2)//4)
         return verify_page(p, index)
     key = "RIGHT" if index > p["selected"] else "LEFT"
     event("NAVIGATE", "ROW_VERIFIED", p["selected"], p["tabCount"], key)
     action.call(id="poe2/snapshot-key", inputs={"key": key})
-    task.sleep(milliseconds=190)
+    task.sleep(milliseconds=80)
     return verify_page(p, index)
 
 def gem_count(pid):
@@ -187,10 +194,7 @@ def select_section(p, section):
         return p
     x, y = SECTIONS[p["layout"]][section-1]
     event("SECTION", p["layout"], p["selected"], section, "SECTION")
-    action.call(id="poe2/stash-section-click", inputs={"expectedProcessId": p["processId"], "x": x, "y": y})
-    task.sleep(milliseconds=140)
-    action.call(id="poe2/stash-move", inputs={"expectedProcessId": p["processId"], "x": 440, "y": 1136})
-    task.sleep(milliseconds=100)
+    click_and_park(p["processId"], x, y)
     after = verify_page(p, p["selected"])
     if after["section"] != section:
         fail("SNAPSHOT_WRONG_SECTION")
@@ -253,7 +257,7 @@ def scan_sections(p, row, modifier, budget):
         section_evidence(p["selected"], section, "VERIFY", last)
         if last["candidates"] != first["candidates"] or last["checked"] != first["checked"]:
             fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
-        p = verify_page(p, p["selected"])
+        p = fresh(pid, verify_page(p, p["selected"]), last["capturedAt"])
         if p["section"] != section:
             fail("SNAPSHOT_SECTION_SELECTION_CHANGED")
         sections.append(dict(section=section, measurement=first["measurement"], checked=first["checked"],
@@ -283,23 +287,32 @@ def scan(p, inputs, budget):
         }
         if kind in ["NORMAL", "QUAD"]:
             request["expectedTab"] = {"index": index, "count": p["tabCount"]}
+            request["extentPolicy"] = "ML_GRID"
+            request["maxInteriorProbes"] = 4
         report = action.call(id="poe2/stash-scan", inputs=request)
         if report["processId"] != pid or report["layout"] != kind or report["mode"] != "ITEMS":
             fail("SNAPSHOT_SCAN_SOURCE")
         if "expectedTab" in request:
+            if report.get("extentPolicy") != request["extentPolicy"] or "landingPlan" not in report:
+                fail("SNAPSHOT_SCAN_SOURCE")
+            row["landingPlan"] = report["landingPlan"]
             grid = report["verifiedGrid"]
             if grid["selected"] != index or grid["tabCount"] != p["tabCount"]:
                 fail("SNAPSHOT_TAB_CHANGED")
             if report["source"] != "resident-wgc" or report["times"][0][:-1] <= p["capturedAt"][:-1]:
                 fail("SNAPSHOT_SCAN_SOURCE")
             after = fresh(pid, dict(p, capturedAt=grid["capturedAt"]), report["verifiedTimes"][-1])
-        items, unresolved = [], []
+        items, unresolved, interior = [], [], 0
         for cell in report["cells"]:
+            if "interiorProbe" in cell:
+                interior += 1
             if cell.get("copy") == "FRESH":
-                items.append({k: v for k, v in cell.items() if k not in ["copy", "state"]})
+                items.append({k: v for k, v in cell.items() if k not in ["copy", "state", "classWitness", "mlExtent", "interiorProbe"]})
             elif cell.get("unresolved") or cell.get("copy") == "NO_UPDATE":
                 unresolved.append({"row": cell["row"], "column": cell["column"], "reason": cell.get("copy", "EXTENT")})
-        probes = len(items)+len(unresolved)
+        probes = len(items)+len(unresolved)+interior
+        if interior > request.get("maxInteriorProbes", 0) or probes > budget:
+            fail("SNAPSHOT_ITEM_LIMIT")
         row.update(result=report["result"], items=items, unresolved=unresolved, slotsChecked=len(report["cells"]))
         if kind == "GEMS_VISIBLE":
             row["reportedCount"] = gem_count(pid)

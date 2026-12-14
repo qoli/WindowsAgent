@@ -5,6 +5,39 @@
   "required": ["characterImage", "stash"],
   "properties": {"characterImage": {"$ref": "#/$defs/characterImage"}, "stash": {"$ref": "#/$defs/stash"}},
   "$defs": {
+    "landingPlan": {
+      "type": "object", "additionalProperties": false,
+      "required": ["model", "sampling", "points", "profileTimes", "inferenceMs", "readyMs"],
+      "properties": {
+        "model": {"const": "poe2-cross-knn-v3"},
+        "sampling": {"enum": ["CROSS", "CROSS_AND_COLUMNS"]},
+        "profileTimes": {"type": "array", "maxItems": 4, "items": {"type": "string", "minLength": 1, "maxLength": 48}},
+        "inferenceMs": {"type": "integer", "minimum": 0, "maximum": 210000},
+        "readyMs": {"type": "integer", "minimum": 0, "maximum": 210000},
+        "points": {
+          "type": "array", "maxItems": 576,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["row", "column", "x", "y", "width", "height", "predictedClass", "similarity", "classGap", "sizeGap"],
+            "properties": {
+              "row": {"type": "integer", "minimum": 1, "maximum": 24},
+              "column": {"type": "integer", "minimum": 1, "maximum": 24},
+              "x": {"type": "integer", "minimum": 40, "maximum": 845},
+              "y": {"type": "integer", "minimum": 186, "maximum": 991},
+              "width": {"type": "integer", "minimum": 0, "maximum": 2},
+              "height": {"type": "integer", "minimum": 0, "maximum": 4},
+              "predictedClass": {"type": "string", "minLength": 1, "maxLength": 32},
+              "similarity": {"type": "integer", "minimum": 0, "maximum": 1000},
+              "classGap": {"type": "integer", "minimum": 0, "maximum": 1000},
+              "sizeGap": {"type": "integer", "minimum": 0, "maximum": 1000}
+            },
+            "if": {"properties": {"width": {"const": 0}}},
+            "then": {"properties": {"height": {"const": 0}, "predictedClass": {"const": "UNKNOWN"}}},
+            "else": {"properties": {"height": {"minimum": 1}}}
+          }
+        }
+      }
+    },
     "label": {
       "type": "object",
       "additionalProperties": false,
@@ -63,6 +96,9 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["index", "layout", "result", "capturedAt", "verifiedAt", "items"],
+      "if": {"properties": {"layout": {"enum": ["NORMAL", "QUAD"]}}},
+      "then": {"required": ["landingPlan"]},
+      "else": {"properties": {"landingPlan": false}},
       "properties": {
         "index": {"type": "integer", "minimum": 1, "maximum": 24},
         "layout": {"enum": ["NORMAL", "QUAD", "CURRENCY", "GEMS_VISIBLE", "WAYSTONES", "FRAGMENTS", "SOCKETABLES", "UNSUPPORTED"]},
@@ -73,6 +109,7 @@
           "anyOf": [{"type": "array", "minItems": 0, "maxItems": 576, "items": {"$ref": "#/$defs/item"}}, {"type": "null"}]
         },
         "unresolved": {"type": "array", "minItems": 0, "maxItems": 576, "items": {"$ref": "#/$defs/unresolved"}},
+        "landingPlan": {"$ref": "#/$defs/landingPlan"},
         "slotsChecked": {"type": "integer", "minimum": 1, "maximum": 576},
         "reportedCount": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 99999}, {"type": "null"}]},
         "sections": {

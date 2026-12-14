@@ -9,6 +9,22 @@
     "cells"
   ],
   "properties": {
+    "details": {
+      "type": "array", "minItems": 144, "maxItems": 144,
+      "items": {
+        "type": "array", "maxItems": 2,
+        "not": {"minItems": 1, "maxItems": 1},
+        "items": {"type": "integer", "minimum": 0, "maximum": 281474976710655}
+      }
+    },
+    "profiles": {
+      "type": "array", "minItems": 144, "maxItems": 288,
+      "items": {"type": "integer", "minimum": -2, "maximum": 1125899906842623}
+    },
+    "profileTimes": {
+      "type": "array", "maxItems": 2,
+      "items": {"type": "string", "minLength": 1, "maxLength": 48}
+    },
     "gemContinuationRow": {"type": "integer", "minimum": 2, "maximum": 7},
     "processId": {
       "type": "integer",
@@ -73,5 +89,6 @@
         ]
       }
     }
-  }
+  },
+  "dependentRequired": {"details": ["profiles"], "profiles": ["profileTimes"], "profileTimes": ["profiles"]}
 }

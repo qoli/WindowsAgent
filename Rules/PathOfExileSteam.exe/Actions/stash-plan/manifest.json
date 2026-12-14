@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 2,
+  "version": 3,
+  "title": "Plan ordinary stash landings from labelled icon profiles",
+  "entrypoint": "main.star",
+  "taskDocument": "TASK.md",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "permissions": {"memory": null, "file": null},
+  "limits": {
+    "wallTimeMs": 9000,
+    "maxSteps": 42000000,
+    "maxResultBytes": 98304,
+    "maxLogBytes": 512
+  },
+  "files": ["main.star", "TASK.md", "input.schema.json", "output.schema.json"]
+}

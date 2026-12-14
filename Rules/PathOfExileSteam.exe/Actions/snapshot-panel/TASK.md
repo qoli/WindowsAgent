@@ -22,12 +22,23 @@ on the three- and five-section layouts.
 The waystone tier overview counts as one section. Unsupported layouts have no
 implied item count. UNKNOWN never authorizes input.
 
-Use {} for discovery and after any page transition. Only for a known
+Use {} for unrestricted discovery. For an expected HUD or character sheet
+use verifyPanel, reading only the title and life orb. Require the requested
+panel. An unexpected stash cannot be classified using this smaller sample.
+
+On a pinned page the navigator may supply expectedTab with index and count.
+Read every selector through the expected bottom border, with the full title,
+HUD and required layout signatures. Reject a missing or premature bottom
+border, wrong selection or duplicate selector. When checking grid type, read
+the selected row's complete icon separately in the same batch. The coordinates
+are sampling hints only. Never accept tab identity from the request.
+
+Only for a known
 currency, gem or special page that has stayed selected, verifyLayout checks
 the specific signature again without probing unrelated layouts. These
 checks read only the first 32 pixels of the index strip, which contain
-the complete selection and frame tests. Discovery and normal/quad checks
-retain the full 52 pixels, including the quad mark. A missing
+the complete selection and frame tests. Without expectedTab, discovery
+and normal/quad checks retain the full 52 pixels, including the quad mark. A missing
 signature fails. Still read the title, fresh signature and pinned list,
 then require the caller to compare the PID, row and tab count.
 

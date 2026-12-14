@@ -23,7 +23,14 @@
         "phase": {
           "enum": [
             "INITIAL",
+            "PLAN",
+            "ML_GRID",
+            "ML_SIZE",
             "HOVER",
+            "MEASURE",
+            "CLASS_GRID",
+            "INTERIOR_HOVER",
+            "INTERIOR_COPY",
             "SETTLE",
             "COPY",
             "VERIFY",

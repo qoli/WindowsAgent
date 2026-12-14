@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 6,
+  "version": 13,
   "title": "Scan one stash page, optionally measuring and copying individual items",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

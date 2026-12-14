@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/qoli/WindowsAgent/internal/inputaction"
@@ -72,8 +73,21 @@ func nativeBatch(args map[string]any, bad string, pixel func(x, y, top int) int)
 func (b *snapshotFrame) Call(_ context.Context, ns, op string, args map[string]any) (any, error) {
 	if ns == "screen" && op == "readRegions" {
 		b.calls++
-		result, total, err := nativeBatch(args, b.bad, func(x, y, top int) int { return b.pixel(x, y) })
+		fault := b.bad
+		if b.calls > 1 {
+			fault = strings.TrimPrefix(fault, "profile-")
+		}
+		result, total, err := nativeBatch(args, fault, func(x, y, top int) int { return b.pixel(x, y) })
 		b.total += total
+		if err == nil && b.calls > 1 {
+			frame := result.(map[string]any)["frame"].(map[string]any)
+			if fault != "stale" {
+				frame["capturedAt"] = fmt.Sprintf("2026-01-01T00:00:%02dZ", b.calls)
+			}
+			if fault == "changed" {
+				frame["foreground"].(map[string]any)["processId"] = 8
+			}
+		}
 		return result, err
 	}
 	if ns != "screen" || op != "readRegion" || args["sampling"] != "native" {
@@ -132,6 +146,124 @@ func readSnapshotFrame(t *testing.T, name string, f *snapshotFrame, input map[st
 	var obj map[string]any
 	err = json.Unmarshal(out, &obj)
 	return obj, err
+}
+
+func TestPoE2StashProfiles(t *testing.T) {
+	for _, layout := range []string{"NORMAL", "QUAD_TOP", "QUAD_BOTTOM"} {
+		for _, bad := range []string{"", "empty", "unknown", "profile-changed", "profile-stale", "profile-box", "profile-reordered", "profile-width", "profile-pixels", "profile-short"} {
+			t.Run(layout+"/"+bad, func(t *testing.T) {
+				f := &snapshotFrame{bad: bad, pixel: func(x, y int) int {
+					switch {
+					case y < 100:
+						return 0xffdf80
+					case x == 862:
+						return 0x806050
+					case x == 863 || bad == "unknown" || bad == "empty" && x%5 == 0:
+						return 0
+					case bad == "empty":
+						return 0x141414
+					default:
+						return 0xffbaff
+					}
+				}}
+				out, err := readSnapshotFrame(t, "stash-grid", f, map[string]any{"layout": layout, "profiles": true})
+				want, wantCalls, wantPixels := float64(1<<50-1), 3, 64256
+				if layout == "NORMAL" {
+					wantCalls = 2
+				}
+				switch bad {
+				case "empty", "unknown":
+					want, wantCalls, wantPixels = -1, 1, 44096
+					if bad == "unknown" {
+						want = -2
+					}
+				case "":
+				default:
+					if err == nil || f.calls < 2 {
+						t.Fatalf("accepted invalid column evidence or failed too early, calls=%d err=%v", f.calls, err)
+					}
+					return
+				}
+				if err != nil || f.calls != wantCalls || f.total != wantPixels || out["details"] != nil {
+					t.Fatalf("calls=%d pixels=%d err=%v", f.calls, f.total, err)
+				}
+				profiles := out["profiles"].([]any)
+				if len(out["profileTimes"].([]any)) != f.calls-1 || len(profiles) != len(out["cells"].([]any)) {
+					t.Fatal("incomplete feature evidence")
+				}
+				for _, code := range profiles {
+					if code != want {
+						t.Fatalf("profile %v, want %v", code, want)
+					}
+				}
+			})
+		}
+	}
+	for _, layout := range []string{"CURRENCY", "GEMS_VISIBLE", "GEMS_FIRST_ROW"} {
+		f := &snapshotFrame{}
+		if _, err := readSnapshotFrame(t, "stash-grid", f, map[string]any{"layout": layout, "profiles": true}); err == nil || f.calls > 0 {
+			t.Fatal("profile request accepted on", layout)
+		}
+	}
+}
+
+func TestPoE2StashColumnProfiles(t *testing.T) {
+	for _, tc := range []struct {
+		cols, first, end, batches int
+		details                   bool
+	}{
+		{1, 1, 2, 1, true}, {3, 0, 12, 1, true},
+		{5, 3, 10, 2, true}, {8, 7, 11, 2, true},
+		{9, 1, 2, 1, false}, {4, 2, 12, 1, false},
+	} {
+		t.Run(fmt.Sprintf("%d-%d-%d", tc.cols, tc.first, tc.end), func(t *testing.T) {
+			// Occupy the top and bottom only. Internal holes still count
+			// towards the crop budget. Include the rightmost column.
+			occupied := func(row, col int) bool {
+				return col >= 12-tc.cols && col < 12 && (row == tc.first || row == tc.end-1)
+			}
+			f := &snapshotFrame{pixel: func(x, y int) int {
+				switch {
+				case y < 100:
+					return 0xffdf80
+				case x == 862:
+					return 0x806050
+				case x == 863:
+					return 0
+				case occupied((y-168)/70, (x-22)/70):
+					return 0xffbaff
+				case x%5 == 0:
+					return 0
+				default:
+					return 0x141414
+				}
+			}}
+			out, err := readSnapshotFrame(t, "stash-grid", f, map[string]any{"layout": "NORMAL", "profiles": true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			details, ok := out["details"].([]any)
+			if ok != tc.details || f.calls != tc.batches+1 || len(out["profileTimes"].([]any)) != tc.batches || f.total > 64256 {
+				t.Fatalf("details=%v calls=%d pixels=%d", ok, f.calls, f.total)
+			}
+			if !ok {
+				return
+			}
+			if len(details) != 144 {
+				t.Fatal("short detail vector")
+			}
+			for i, d := range details {
+				pair := d.([]any)
+				if !occupied(i/12, i%12) {
+					if len(pair) != 0 {
+						t.Fatal("sampled empty", i)
+					}
+				} else if len(pair) != 2 || pair[0] != float64(1<<48-1) || pair[1] != pair[0] || out["profiles"].([]any)[i] != float64(1<<50-1) {
+					t.Fatal("misaligned feature vector", i, pair)
+				}
+			}
+		})
+	}
 }
 
 func TestPoE2SnapshotFootprint(t *testing.T) {
@@ -318,6 +450,70 @@ func TestPoE2SnapshotPanel(t *testing.T) {
 			}
 			if kind == "STASH" && (out["layout"] != "NORMAL" || out["selected"] != 2. || out["tabCount"] != 2.) {
 				t.Fatal(out)
+			}
+			for _, expected := range []string{"HUD", "CHARACTER"} {
+				b.calls, b.total = 0, 0
+				got, err := readSnapshotFrame(t, "snapshot-panel", b, map[string]any{"verifyPanel": expected})
+				if (err == nil) != (kind == expected) || err == nil && got["panel"] != expected || b.calls != 1 || b.total != 4288 {
+					t.Fatalf("title-only check %s: got %v, %v, %d pixels", expected, got, err, b.total)
+				}
+			}
+		})
+	}
+}
+
+func TestPoE2BoundedIndex(t *testing.T) {
+	for _, count := range []int{1, 2, 3, 4, 18, 24} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			center := 139 + (count-1)*63/2
+			b := &snapshotFrame{pixel: func(x, y int) int {
+				switch {
+				case y >= 76 && y < 108:
+					if y == 93 || y == 94 || y == 105 {
+						return 0
+					}
+					return 0xffdf80
+				case x >= 884:
+					if y == 120 || y == center+19 || x == 887 {
+						return 0x866942
+					}
+					if x >= 895 && x < 911 && y >= center-4 && y <= center+4 {
+						return 0xcd6240
+					}
+					if x >= 922 && x <= 935 && x != 929 && y >= center-7 && y <= center+6 && y != center {
+						return 0xbcb531
+					}
+				case x == 862:
+					return 0x54462d
+				}
+				return 0
+			}}
+			tab := map[string]any{"index": count, "count": count}
+			input := map[string]any{"expectedTab": tab}
+			for _, verify := range []bool{false, true} {
+				if verify {
+					input["verifyLayout"] = "QUAD"
+				}
+				b.calls, b.total = 0, 0
+				got, err := readSnapshotFrame(t, "snapshot-panel", b, input)
+				if err != nil || got["layout"] != "QUAD" || got["selected"] != float64(count) || got["tabCount"] != float64(count) || b.total > 50000 || b.calls != 1 {
+					t.Fatal(got, err, b.total, b.calls)
+				}
+			}
+			for _, pair := range [][2]int{{1, count - 1}, {1, count + 1}, {count + 1, count}, {1, count}} {
+				if pair == [2]int{count, count} {
+					continue
+				}
+				tab["index"], tab["count"] = pair[0], pair[1]
+				b.calls, b.total = 0, 0
+				if _, err := readSnapshotFrame(t, "snapshot-panel", b, input); err == nil {
+					t.Fatal("accepted a wrong pinned page", pair)
+				}
+			}
+			b.calls, b.total = 0, 0
+			input["verifyPanel"] = "HUD"
+			if _, err := readSnapshotFrame(t, "snapshot-panel", b, input); err == nil || b.calls != 0 {
+				t.Fatal("mixed title and layout requests reached the observer")
 			}
 		})
 	}

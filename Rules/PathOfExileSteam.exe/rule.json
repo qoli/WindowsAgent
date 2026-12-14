@@ -177,6 +177,15 @@
       },
       "registrableAs": []
     },
+    "poe2/stash-plan": {
+      "path": "Actions/stash-plan",
+      "runtime": "windows-pure-decision-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/stash-grid": {
       "path": "Actions/stash-grid",
       "runtime": "windows-observation-v1",

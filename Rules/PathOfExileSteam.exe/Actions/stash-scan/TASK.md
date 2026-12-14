@@ -16,7 +16,7 @@ evidence, or deadline. Record phase, position, copy progress and elapsed
 time without item text in progress events.
 
 Require a second matching sweep on the same PID after the baseline and
-after any copying. This compares visual occupancy, not identity. Each sweep uses one fresh frame, or two for a quad page. Adjacent equipment cells might be the same
+after any copying. This compares visual occupancy, not identity. Each occupancy sweep uses one fresh frame, or two for a quad page. Adjacent equipment cells might be the same
 item. Report only explicit stack counts, never count equipment cells as
 items or infer missing quantities. UNKNOWN, NO_UPDATE or an unreadable
 stack for stackable currency makes the result PARTIAL. Never reuse old text.
@@ -38,9 +38,12 @@ across pages. Confirm material availability with a fresh scan before use.
 
 ITEMS additionally requires expectedProcessId, a probe budget and a cursor
 already parked outside the grid, with no hover tooltip. Use the first
-complete sweep as the baseline. Wait 45 ms before the first independent
-hover measurement, or 60 ms on the fixed gem grid before the guarded
-copy. For ordinary items include both columns through the first confirmed
+complete sweep as the baseline. By default after pointer readback request a
+fresh native hover frame immediately. Require strictly increasing capture
+times from the baseline through every measurement and the final sweep.
+Only a missing highlight permits the bounded SETTLE below. On the fixed
+gem grid wait 60 ms before the guarded copy instead of measuring a
+rectangle. For ordinary items include both columns through the first confirmed
 empty cell in the origin column. UNKNOWN never shortens this region.
 Keep the same explicit binding, clipboard checks, failure compensation,
 final parking and full independent verification as COPY. For NORMAL
@@ -58,6 +61,44 @@ alone. Still require an identical second sweep.
 ITEMS excludes all currency slots. It never claims coverage beyond the
 verified portion of this one page.
 
+An explicit extentPolicy of CLASS_GRID is available only for pinned
+NORMAL/QUAD ITEMS with expectedTab. Measure the highlight before copying
+until this page has a measured witness. Also measure first when moving
+just one column to the right on a quad page (35 pixels). These probes
+require a positive highlight before sending the single guarded copy.
+For other probes, after verified movement wait 60 ms before copying.
+The host also checks the cursor and logical
+Ctrl three times before C. For each new class on this page measure the
+highlight (MEASURE). A measured size that contradicts the
+fixed table fails the scan. Only a fresh exact class with a single size
+in the table and a matching measurement on this page can use CLASS_GRID.
+Require every cell in that rectangle to be OCCUPIED, in bounds and
+uncovered. Record classWitness as the one-based row-major index of the
+measured item and echo the policy on the page report. An overlap, missing
+cell or EMPTY in a fixed rectangle fails the scan. UNKNOWN cells and
+missing headers require MEASURE. An unresolved measurement or missing
+final copy stays PARTIAL. Never reuse a witness across
+pages, infer a header, or skip the final independent sweep and panel check.
+
+CLASS_GRID and ML_GRID may explicitly set maxInteriorProbes (1–4 per page).
+For a successful NO_UPDATE response at a physically measured multi-cell
+item, require the entire rectangle OCCUPIED. If budget remains, hover
+its distinct bottom-right cell once (INTERIOR_HOVER). Require a newer
+native frame on the same PID showing the same complete rectangle from
+the original origin with the above and left guards. Only then copy once
+at that different position (INTERIOR_COPY), with the original binding.
+Record the original NO_UPDATE, both frame times, second row-major index
+and outcome in interiorProbe. The extra hover counts against maxProbes.
+Never revisit a copied position, use a class-based rectangle for this,
+or issue another probe for a child failure, cancellation or lost focus.
+A missing second highlight or second NO_UPDATE stays PARTIAL. Changed
+nonzero dimensions, stale evidence or a failed child stop the stream.
+
+Fixed sizes use the inventory_width and inventory_height pairs from
+[ExileData base items](https://data.exiledata.dev/poe2/1.0.0.3.3/base_items.min.json)
+for exact Traditional Chinese classes with a single pair across all bases.
+Mixed-size classes and unrecognized labels always require measurement.
+
 For NORMAL and QUAD use the same tab classifier as the snapshot navigator
 before the first sweep and after the final sweep. Require matching type,
 PID, selected row and tab count, strictly increasing sample times and
@@ -65,7 +106,8 @@ exact row-major coverage. A standalone page with the list closed must
 stay unpinned throughout. The calibrated page type fixes the centre of
 every cell independently of how its neighbours are filled.
 For a pinned grid an optional expectedTab with index and count binds the
-initial check to its caller. Return verifiedGrid with the current selection,
+initial check to its caller. Use the same expectedTab for both panel samples
+to bound the index strip and isolate the icon. Return verifiedGrid with the current selection,
 count and final panel time after the second sweep. Never accept a caller's
 tab identity without comparing it to a fresh observation.
 
@@ -78,3 +120,36 @@ Result schema 2 records actual frame times in times and verifiedTimes.
 Each array has one timestamp for a normal, gem or currency view and two
 ordered timestamps for the upper and lower quad halves. Never duplicate a
 time per strip or reuse the initial frame for verification.
+
+ML_GRID is opt-in for NORMAL or QUAD only. For a read-only landing plan
+use {"mode":"GRID","layout":"QUAD","extentPolicy":"ML_GRID"} on a
+clear page with the pointer parked. For ITEMS require expectedTab as
+with CLASS_GRID. Request profiles only in the first sweep. Require
+ordered, same-PID frames across both halves and every profile batch.
+Before any pointer or clipboard operation call stash-plan once. Join
+its indices to the observed row, column and native x/y. Return the
+original landingPlan with model ID, sampling mode, extra frame times, inference time,
+time until the plan was ready, and points. A zero extent or UNKNOWN
+prediction is a request for inspection. GRID never copies. Its COMPLETE
+status concerns observed occupancy and verification, not item identity.
+
+For ML_GRID ITEMS always visit the first actually uncovered nonempty
+slot. A model proposal cannot skip a copy or change a pointer coordinate.
+For a supported prediction, wait 60 ms after guarded movement before
+the single copy. A contrary fresh header or NO_UPDATE requires a physical
+measurement at this position. Never replay the copy at that origin.
+Only a positive size matching a fresh Ctrl+C class's unique fixed
+dimensions and an entirely OCCUPIED in-bounds uncovered rectangle can
+set mlExtent. An explicit type prediction must also match (ML_GRID).
+For an UNKNOWN type with a resolved size, only a fresh exact class in
+the fixed table can confirm the dimensions (ML_SIZE). Preserve UNKNOWN
+in the plan. Independently measure all other rectangles (MEASURE),
+including disagreements, ambiguous extents, unknown occupancy, unplanned
+origins, missing copies and adjacent quad steps.
+Never treat predictions as physical witnesses. Keep the same interior
+probe budget and failure rules on measured items. Reject a physical
+measurement contradicting the fixed class table. Final occupancy and
+panel checks remain independent and mandatory even for an empty page.
+After movement allow 100 ms for the footer hover to settle. On a
+read-only plan or empty ML_GRID page start verification immediately.
+Every verification must be newer than the last evidence frame.

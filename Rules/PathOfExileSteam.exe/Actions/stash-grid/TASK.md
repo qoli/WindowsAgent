@@ -31,3 +31,29 @@ may be entirely covered by wide equipment. At each strip require the
 fixed right edge at x=862 and dark gutter at x=863 together on at least
 three scanlines, regardless of the player's tab colour. An absent
 boundary identifies the part and row in STASH_GRID. The parent rejects stale frames. Keep ambiguous centres for independent item inspection.
+
+Only an explicit profiles request on NORMAL, QUAD_TOP or QUAD_BOTTOM
+adds feature extraction for stash-plan. Reuse the row strips. On a part
+with occupied cells, sample native centre columns in batches of at most
+16 strips of width 2 and height at most 840 (normal) or 420 (quad). Check the
+same foreground, PID, resolution, native mapping, encoding and strictly
+newer UTC time for each batch. Bound the entire observation to three
+calls and 64,256 pixels. Report extra batch timestamps in profileTimes.
+Empty or entirely ambiguous parts need no column frames. Emit one
+feature code per slot in profiles, leaving the occupancy cells unchanged.
+Pack the 15 horizontal and 15 vertical foreground tests into the low
+30 bits in reading order, then ten two-bit colour samples in the high
+20 bits. EMPTY is -1. An entirely ambiguous part without OCCUPIED cells
+uses -2 for unresolved slots. On mixed parts retain the visual features of
+UNKNOWN slots for tentative grouping. Never promote their occupancy for
+coverage. The parent must independently measure rectangles touching them.
+
+On a NORMAL page, count the span from first to last nonempty slot of
+each column, including UNKNOWN and internal holes. When the spans fit
+in 36 cells across at most eight columns, restrict vertical reads to those
+spans and also sample three off-centre lines. Four lines per column,
+each two pixels wide, use at most 36 × 70 × 4 × 2 pixels, the same
+20,160-pixel allowance as twelve full-height centre columns. Report
+details as a row-major list of 48-bit silhouette and brightness pairs,
+with empty lists at EMPTY slots. Other pages retain the centre profile
+only. A failed batch is terminal. Never change sampling on a failure.
