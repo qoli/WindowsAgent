@@ -308,6 +308,72 @@ class TradeTests(unittest.TestCase):
         self.assertEqual(raised.exception.detail["reason"], "COOKIE_INVALID")
         self.connect.assert_not_called()
 
+    def test_missing_account_quota_refreshes_stale_cookie_and_retries(self):
+        self.responses.extend(
+            [
+                Reply(
+                    b"unexpected",
+                    status=200,
+                    **{"X-Rate-Limit-Rules": "ip"},
+                ),
+                Reply({"result": [listing()]}),
+            ]
+        )
+        with patch(
+            "poe2_cookie_cdp.refresh",
+            side_effect=self.refresh_to("sensitive_session_2"),
+        ) as refresh:
+            report = market.run(LOOKUP)
+        refresh.assert_called_once()
+        self.assertEqual(report["listings"][0]["id"], ID)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("sensitive_session", self.calls[0][1]["headers"]["Cookie"])
+        self.assertIn("sensitive_session_2", self.calls[1][1]["headers"]["Cookie"])
+        self.assertIn("sensitive_session_2", self.env_file.read_text())
+
+    def test_missing_account_quota_after_refresh_is_unconfirmed(self):
+        self.responses.extend(
+            [
+                Reply(
+                    b"unexpected",
+                    status=200,
+                    **{"X-Rate-Limit-Rules": "ip"},
+                ),
+                Reply(
+                    b"unexpected",
+                    status=200,
+                    **{"X-Rate-Limit-Rules": "ip"},
+                ),
+            ]
+        )
+        with patch(
+            "poe2_cookie_cdp.refresh",
+            side_effect=self.refresh_to("sensitive_session_2"),
+        ) as refresh:
+            with self.assertRaisesRegex(
+                StateError, "TRADE_ACCOUNT_QUOTA_UNCONFIRMED"
+            ):
+                market.run(QUERY)
+        refresh.assert_called_once()
+        self.assertEqual(len(self.calls), 2)
+
+    def test_missing_account_quota_with_unchanged_cookie_requires_relogin(self):
+        self.responses.append(
+            Reply(
+                b"unexpected",
+                status=200,
+                **{"X-Rate-Limit-Rules": "ip"},
+            )
+        )
+        with patch(
+            "poe2_cookie_cdp.refresh", side_effect=self.refresh_to()
+        ) as refresh:
+            with self.assertRaisesRegex(StateError, "TRADE_LOGIN_REQUIRED") as raised:
+                market.run(QUERY)
+        refresh.assert_called_once()
+        self.assertEqual(raised.exception.detail["reason"], "COOKIE_UNCHANGED")
+        self.assertEqual(len(self.calls), 1)
+
     def test_server_set_cookie_is_ignored_and_file_is_not_rewritten(self):
         response = Reply({"result": [listing()]})
         response.headers.add_header(
@@ -336,9 +402,23 @@ class TradeTests(unittest.TestCase):
             (403, {}, "MARKET_ACCESS_DENIED"),
             (302, {"Location": "https://example.invalid"}, "MARKET_HTTP_ERROR"),
             (200, {"Content-Type": "text/html"}, "MARKET_NOT_JSON"),
-            (200, {"X-Rate-Limit-Rules": "ip"}, "TRADE_ACCOUNT_QUOTA_UNCONFIRMED"),
+            (200, {"X-Rate-Limit-Rules": "ip"}, "TRADE_LOGIN_REQUIRED"),
             (200, {}, "MARKET_INVALID_RESPONSE"),
         ]:
+            if code == "TRADE_LOGIN_REQUIRED":
+                with self.subTest(code=code), patch(
+                    "poe2_cookie_cdp.refresh", side_effect=self.refresh_to()
+                ):
+                    self.responses.append(Reply({"result": [listing()]}, **headers))
+                    prev = len(self.calls)
+                    with self.assertRaisesRegex(StateError, code):
+                        market.run(QUERY)
+                    self.assertEqual(len(self.calls), prev + 1)
+                    self.assertEqual(
+                        market.run({"mode": "STATUS"})["session"],
+                        "PRESENT_UNVERIFIED",
+                    )
+                continue
             self.responses.append(
                 Reply(b"sensitive_unexpected", status=status, **headers)
             )

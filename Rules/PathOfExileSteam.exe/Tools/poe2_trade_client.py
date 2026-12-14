@@ -275,9 +275,15 @@ class TradeClient:
                     r.strip().lower()
                     for r in response.getheader("X-Rate-Limit-Rules", "").split(",")
                 }
-                self.quotas[bucket] = "account" if "account" in rules else "unconfirmed"
+                account = "account" in rules
+                self.quotas[bucket] = "account" if account else "unconfirmed"
                 if bucket != "travel":
-                    require("account" in rules, "TRADE_ACCOUNT_QUOTA_UNCONFIRMED")
+                    if not account and not refreshed:
+                        session = _refresh_session(self.session)
+                        self._adopt(session)
+                        refreshed = True
+                        continue
+                    require(account, "TRADE_ACCOUNT_QUOTA_UNCONFIRMED")
                 try:
                     result = read_input(io.BytesIO(response.read(2**21 + 1)))
                 except StateError as error:

@@ -47,15 +47,16 @@ trade request. Process environment `POE_COOKIE` or `POESESSID` /
 `http://localhost:9222` CDP endpoint.
 
 `market` and `travel` call the same refresh automatically when the env cookie
-is missing or invalid, when the ledger has blocked its cookie revision, or
-when the site returns 401. If Arc still has a logged-in `POESESSID`, the
-command updates `.env` and retries that request at most once. If the browser
-login is also missing or expired, it stops with `TRADE_LOGIN_REQUIRED` and the
-player must log in again in Arc. If CDP itself is unavailable, it stops with
-`TRADE_COOKIE_REFRESH_FAILED`. A 403, Cloudflare challenge or 429 never
-triggers a cookie refresh. The commands keep no cookie jar and never open a
-sign-in page. Never commit `.env` or copy credentials into requests, shell
-history or reports.
+is missing or invalid, when the ledger has blocked its cookie revision, when
+the site returns 401, or when a read response lacks the `Account` rate-limit
+rule (a stale cookie is treated as anonymous with `Ip`-only limits). If Arc
+still has a logged-in `POESESSID`, the command updates `.env` and retries that
+request at most once. If the browser login is also missing or expired, it
+stops with `TRADE_LOGIN_REQUIRED` and the player must log in again in Arc. If
+CDP itself is unavailable, it stops with `TRADE_COOKIE_REFRESH_FAILED`. A 403,
+Cloudflare challenge or 429 never triggers a cookie refresh. The commands
+keep no cookie jar and never open a sign-in page. Never commit `.env` or copy
+credentials into requests, shell history or reports.
 
 The trade commands use an existing owner-only directory outside the checkout
 for cooldowns and one-shot travel approvals. The default is
@@ -68,11 +69,12 @@ printf '%s\n' '{"mode":"STATUS"}' | Rules/PathOfExileSteam.exe/Tools/harness.sh 
 
 Status is local except for the automatic local-CDP refresh when needed. It
 creates the private lock and database if absent. `PRESENT_UNVERIFIED` only
-means the local cookie header passed validation. A missing account quota rule
-on a read stops the operation before any follow-up request. A 401 blocks that
-cookie value and triggers one refresh from Arc. A 403 or challenge never
-discards a valid cookie. Do not try another identity, open a browser or retry
-beyond the single automatic refresh.
+means the local cookie header passed validation. A read response without an
+`Account` quota rule triggers one refresh from Arc and retry; if it remains
+unconfirmed the command stops with `TRADE_ACCOUNT_QUOTA_UNCONFIRMED` before
+any follow-up request. A 401 blocks that cookie value and triggers one
+refresh. A 403 or challenge never discards a valid cookie. Do not try another
+identity, open a browser or retry beyond the single automatic refresh.
 
 - [poe2_cookie_cdp.py](poe2_cookie_cdp.py) reads the Arc CDP cookie and
   updates `Tools/.env`. It is a cookie reader only.
