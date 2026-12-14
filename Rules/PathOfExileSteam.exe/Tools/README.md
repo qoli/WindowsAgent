@@ -13,6 +13,13 @@ on the Harness host.
 An explicit build also selects [build progress](../Skills/poe2-build-progress/SKILL.md),
 which uses [skill links](../Skills/poe2-skill-links/SKILL.md).
 
+## Find a Build
+
+`harness.sh build-search` belongs to [build search](../Skills/poe2-build-search/SKILL.md).
+The Harness reads public sources. The command plans searches, compares
+supplied evidence and manages an explicitly configured private collection.
+It uses the standard library and needs no PC or account.
+
 ## Take a snapshot
 
 `harness.sh snapshot` and `harness.sh currency` belong to the

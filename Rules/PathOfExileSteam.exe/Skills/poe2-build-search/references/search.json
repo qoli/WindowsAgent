@@ -1,0 +1,62 @@
+{
+  "op": "search",
+  "query": {
+    "mode": "discover",
+    "patch": "1.0",
+    "stage": "campaign",
+    "skill": "範例箭",
+    "level": 18,
+    "owned": ["Example Bow"],
+    "goals": ["low-input"]
+  },
+  "entries": [
+    {
+      "url": "https://mobalytics.gg/poe-2/builds/example-leveling",
+      "title": "Synthetic bow guide",
+      "author": "Example",
+      "variant": "lvl 15-27",
+      "minLevel": 15,
+      "maxLevel": 27,
+      "stage": "campaign",
+      "skill": "Example Arrow",
+      "class": "Ranger",
+      "patch": "1.0",
+      "status": "maintained",
+      "required": ["Example Bow"],
+      "goals": ["low-input"],
+      "observedAt": "2026-01-01T00:00:00Z"
+    },
+    {
+      "url": "https://poe.ninja/poe2/builds/example/character/example/example",
+      "title": "Synthetic character",
+      "league": "Example",
+      "level": 22,
+      "ascendancy": "Deadeye",
+      "skill": "Example Arrow",
+      "observedAt": "2026-01-01T00:03:00Z"
+    },
+    {
+      "url": "https://www.poe-vault.com/poe2/ranger/deadeye/example",
+      "title": "Retired example",
+      "status": "withdrawn",
+      "observedAt": "2026-01-01T00:05:00Z"
+    }
+  ],
+  "checks": [
+    {
+      "url": "https://pathofexile2.com/community/post/000",
+      "game": "poe2",
+      "patch": "1.0.0",
+      "affected": ["Example Arrow"],
+      "observedAt": "2026-01-01T00:06:00Z"
+    },
+    {
+      "url": "https://poe2db.tw/tw/Example_Arrow",
+      "skill": "Example Arrow",
+      "localized": "範例箭",
+      "minLevel": 1,
+      "observedAt": "2026-01-01T00:07:00Z"
+    }
+  ],
+  "gaps": [{"source": "top", "reason": "no visible rows in this example"}]
+}
