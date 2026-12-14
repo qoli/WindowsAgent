@@ -119,7 +119,7 @@ $payload = Join-Path $PSScriptRoot "payload"
 $root = Join-Path $PSScriptRoot "installed"
 New-Item -ItemType Directory $payload,(Join-Path $root "watchdog") -Force | Out-Null
 $configPath = Join-Path $root "watchdog\config.json"
-$names = @("capture-agent","wgc-worker","event-stream","action-osd","watchdog","observer","observation-script-runner","observation-job","evidence-recorder","visual-log","event-web","sftp")
+$names = @("capture-agent","wgc-worker","event-stream","action-osd","watchdog","observer","observation-script-runner","observation-job","evidence-recorder","visual-log","event-web","sftp","rule-install")
 $sum = Join-Path $payload "SHA256SUMS"
 foreach ($name in $names) {
     $file = "windows-"+$name+".exe"

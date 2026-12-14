@@ -1,0 +1,4 @@
+interface:
+  display_name: "Deploy WindowsAgent Rule"
+  short_description: "Plan and verify a single Rule hot update"
+  default_prompt: "Use $deploy-windowsagent-rule to compare a local Rule with its installed generation and verify any authorized deployment."

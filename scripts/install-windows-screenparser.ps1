@@ -182,7 +182,7 @@ $installedRuntime = Join-Path $runtimeDir $runtimeArtifact.filename
 $installedRuntimeManifest = Join-Path $runtimeDir "runtime-artifact.json"
 $installedModel = Join-Path $modelDir $manifest.model.filename
 $installedRulesDir = Join-Path $resolvedAgentDataDir "Rules"
-$installedManifest = Join-Path $installedRulesDir ($targetExecutable + "\Actions\screenparser\manifest.json")
+$installedManifest = $null
 New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
 New-Item -ItemType Directory -Path $modelDir -Force | Out-Null
 New-Item -ItemType Directory -Path $installedRulesDir -Force | Out-Null
@@ -212,9 +212,19 @@ if (Test-Path -LiteralPath $installedModel -PathType Leaf) {
     Copy-Item -LiteralPath $sourceModel -Destination $installedModel
 }
 
-& (Join-Path $PSScriptRoot "sync-windows-agent-rule.ps1") `
-    -SourceRulePath $sourceRule `
-    -DestinationRulesDir $installedRulesDir | Out-Null
+# Provision external artifacts only. Report an already selected manifest
+# when its identity matches the reviewed version.
+$activeFile = Join-Path $installedRulesDir "active.json"
+if (Test-Path -LiteralPath $activeFile -PathType Leaf) {
+    $index = Get-Content -LiteralPath $activeFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $entry = $index.rules.PSObject.Properties[$targetExecutable]
+    if ($entry) {
+        $generation = $entry.Value.generation
+        if ($generation -cnotmatch '^[0-9a-f]{64}$') { throw "Invalid generation" }
+        $selected = Join-Path $installedRulesDir "$targetExecutable\versions\$generation\Actions\screenparser\manifest.json"
+        if ((Test-Path $selected -PathType Leaf) -and (Get-FileHash $selected).Hash -eq (Get-FileHash $sourceManifest).Hash) { $installedManifest = $selected }
+    }
+}
 
 [ordered]@{
     mode = "on-demand"

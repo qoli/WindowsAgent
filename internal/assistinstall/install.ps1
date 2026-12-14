@@ -52,6 +52,11 @@ foreach ($entry in $taskContracts.GetEnumerator()) {
 
 $binDir = Join-Path $dataDir "bin"
 $rulesDir = Join-Path $dataDir "Rules"
+if ((Test-Path -LiteralPath $rulesDir) -and
+    -not (Test-Path -LiteralPath (Join-Path $rulesDir "active.json") -PathType Leaf) -and
+    @(Get-ChildItem -LiteralPath $rulesDir -Force).Count) {
+    throw "Prepare a coordinated Rule store and binary upgrade before running setup"
+}
 $installedAgent = Join-Path $binDir "windows-capture-agent.exe"
 $adapterArtifact = @($selected | Where-Object { $_.name -ceq "windows-tailscale-adapter.exe" })
 $adapterPath = Join-Path $binDir "windows-tailscale-adapter.exe"
@@ -182,7 +187,7 @@ try {
             "windows-action-osd.exe", "windows-watchdog.exe", "windows-observer.exe",
             "windows-observation-script-runner.exe", "windows-observation-job.exe",
             "windows-evidence-recorder.exe", "windows-visual-log.exe", "windows-event-web.exe",
-            "windows-sftp.exe"
+            "windows-sftp.exe", "windows-rule-install.exe"
         )
         foreach ($file in $files | Where-Object { $_.Name -cnotin $deployedNames -and $_.Name -ne "watchdog-config.json" }) {
             New-Item -ItemType Directory -Path (Split-Path -Parent $file.Destination) -Force | Out-Null
@@ -209,7 +214,7 @@ try {
         }
     } else {
         & (Join-Path $PSScriptRoot "install-windows-capture-agent.ps1") -ExecutablePath (Join-Path $stage "windows-capture-agent.exe") -RulesPath $bootstrapRules -AllowEmptyRules -DataDir $dataDir -Listen "0.0.0.0:8787" -EventListen "127.0.0.1:8788" -StartupMode WatchdogManaged -AgentRunLevel Highest | Out-Null
-        $installerOwnedNames = @("windows-capture-agent.exe", "windows-wgc-worker.exe", "windows-event-stream.exe", "windows-observation-job.exe", "windows-observation-script-runner.exe", "windows-observer.exe", "windows-watchdog.exe", "watchdog-config.json")
+        $installerOwnedNames = @("windows-rule-install.exe", "windows-capture-agent.exe", "windows-wgc-worker.exe", "windows-event-stream.exe", "windows-observation-job.exe", "windows-observation-script-runner.exe", "windows-observer.exe", "windows-watchdog.exe", "watchdog-config.json")
         foreach ($file in $files | Where-Object { $_.Name -cnotin $installerOwnedNames }) {
             New-Item -ItemType Directory -Path (Split-Path -Parent $file.Destination) -Force | Out-Null
             Copy-ChangedFile -Source $file.Source -Destination $file.Destination

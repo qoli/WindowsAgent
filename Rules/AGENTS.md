@@ -328,6 +328,11 @@ Failure must remain visible at the layer that owns it.
 
 ## Validation and Deployment
 
+Use [deploy-windowsagent-rule](../.agents/skills/deploy-windowsagent-rule/SKILL.md)
+to compare and publish one reviewed runtime payload. Local-only edits need
+no PC write. Preserve installed Rules outside the deployment scope. Keep
+binary and external runtime changes separate from ordinary hot updates.
+
 Inspect the worktree first and preserve unrelated Rule and Core changes. Validate
 the exact runtime and package type instead of assuming one universal Action
 format.
@@ -350,7 +355,7 @@ own contract tests and publisher checks for external inference packages.
 Runtime behavior must be validated inside the signed-in interactive Windows
 session. Deployment proof requires more than copying files:
 
-1. synchronize or install the exact authorized Rule/runtime;
+1. verify the authorized generation and deployment receipt or runtime hashes;
 2. verify the transactional replacement completed without an unintended task
    restart;
 3. request a fresh capture and confirm the expected matched Rule;

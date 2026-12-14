@@ -56,6 +56,7 @@ func Specs() []Spec {
 		{Name: "windows-event-stream.exe", Role: "event-stream", Class: ClassRuntimeRequired, Subsystem: SubsystemGUI},
 		{Name: "windows-observation-job.exe", Role: "observation-job", Class: ClassRuntimeRequired, Subsystem: SubsystemConsole},
 		{Name: "windows-observation-script-runner.exe", Role: "observation-script-runner", Class: ClassRuntimeRequired, Subsystem: SubsystemConsole},
+		{Name: "windows-rule-install.exe", Role: "rule-installer", Class: ClassRuntimeRequired, Subsystem: SubsystemConsole},
 		{Name: "windows-observer.exe", Role: "observer", Class: ClassRuntimeRequired, Subsystem: SubsystemConsole},
 		{Name: "windows-action-osd.exe", Role: "action-osd", Class: ClassRuntimeOptional, Subsystem: SubsystemGUI},
 		{Name: "windows-watchdog.exe", Role: "watchdog", Class: ClassRuntimeOptional, Subsystem: SubsystemGUI},

@@ -86,6 +86,10 @@ fi
     ./cmd/windows-action-check
   GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
     go build -trimpath \
+    -o "${output_dir}/windows-rule-install.exe" \
+    ./cmd/windows-rule-install
+  GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
+    go build -trimpath \
     -o "${output_dir}/windows-starlark-check.exe" \
     ./cmd/windows-starlark-check
   GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
@@ -174,6 +178,8 @@ python3 "${script_dir}/verify-windows-pe-subsystem.py" \
   "${output_dir}/windows-wgc-worker.exe" --expect console
 python3 "${script_dir}/verify-windows-pe-subsystem.py" \
   "${output_dir}/windows-action-check.exe" --expect console
+python3 "${script_dir}/verify-windows-pe-subsystem.py" \
+  "${output_dir}/windows-rule-install.exe" --expect console
 python3 "${script_dir}/verify-windows-pe-subsystem.py" \
   "${output_dir}/windows-starlark-check.exe" --expect console
 python3 "${script_dir}/verify-windows-pe-subsystem.py" \

@@ -23,10 +23,11 @@ import (
 	"github.com/qoli/WindowsAgent/internal/frametap"
 	"github.com/qoli/WindowsAgent/internal/mfvideo"
 	"github.com/qoli/WindowsAgent/internal/recordingindicator"
+	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/wgc"
 )
 
-type options struct{ config, dataDir, listen, tokenFile, startupReport string }
+type options struct{ RuleID, config, dataDir, listen, tokenFile, startupReport string }
 
 func main() {
 	if err := run(); err != nil {
@@ -46,7 +47,23 @@ func run() error {
 			report.advance("failed")
 		}
 	}()
-	config, err := evidence.LoadConfig(opts.config)
+	var configName string
+	if opts.RuleID != "" {
+		if filepath.Base(opts.config) != rules.ActiveFile {
+			return fmt.Errorf("--rule-id requires the active index")
+		}
+		store, openErr := rules.OpenInstalled(filepath.Dir(opts.config))
+		if openErr != nil {
+			return openErr
+		}
+		configName, err = store.ConfigPath(opts.RuleID, "Evidence")
+	} else {
+		configName, err = rules.ResolveConfig(opts.config, "Evidence")
+	}
+	if err != nil {
+		return err
+	}
+	config, err := evidence.LoadConfig(configName)
 	if err != nil {
 		return err
 	}
@@ -121,6 +138,7 @@ func parseFlags(args []string) (options, error) {
 	flags := flag.NewFlagSet("windows-evidence-recorder", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var o options
+	flags.StringVar(&o.RuleID, "rule-id", "", "Rule ID for an active index")
 	flags.StringVar(&o.config, "config", "", "absolute evidence config")
 	flags.StringVar(&o.dataDir, "data-dir", "", "absolute evidence data directory")
 	flags.StringVar(&o.listen, "listen", "127.0.0.1:8792", "loopback evidence API listen address")

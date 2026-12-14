@@ -180,10 +180,11 @@ sampling to claim absence of a shorter-lived state.
 
 Run the checks required by `Rules/AGENTS.md`, including focused loader, schema,
 dependency, behavior, event, cancellation, compensation, and negative-path
-coverage. Synchronize only the changed Rule unless the user separately
-authorizes runtime deployment.
+coverage. Use [deploy-windowsagent-rule](../deploy-windowsagent-rule/SKILL.md)
+for authorized activation of the reviewed runtime payload. Local guidance,
+Skills and Tools remain in Git.
 
-After Rule synchronization:
+After a Rule update, check the following.
 
 1. verify the installed manifest or package revision;
 2. request a fresh capture and reconfirm the foreground matched Rule;

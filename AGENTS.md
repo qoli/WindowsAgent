@@ -80,6 +80,8 @@ inventories:
   designing, invoking, troubleshooting, and validating Rule-owned Actions;
 - `.agents/skills/develop-windowsagent-rule-skill/SKILL.md` owns authoring,
   routing and validating executable-scoped local Skills;
+- `.agents/skills/deploy-windowsagent-rule/SKILL.md` owns reviewed per-executable
+  runtime payloads, activation, receipts, verification and rollback.
 - `.agents/skills/maintain-windowsagent-runtime/SKILL.md` owns the workflow for
   generic runtime diagnosis, development, deployment, and acceptance without
   taking ownership of Rule semantics;
@@ -119,7 +121,8 @@ Place code according to ownership:
   backlog.
 
 Use `develop-windowsagent-rule-skill` for a local Skill and its guide route,
-`develop-windowsagent-rule` for Windows Actions and
+`develop-windowsagent-rule` for Windows Actions,
+`deploy-windowsagent-rule` for Rule installation and hot updates, and
 `maintain-windowsagent-runtime` for shared loaders and services. Follow the
 [workspace design](docs/design/repository-first-rule-workspaces.md) and
 check its migration status before deployment.
@@ -203,6 +206,7 @@ gofmt -w <touched-go-files>
 git diff --check
 go test ./...
 go run ./cmd/windows-action-check --rules-dir Rules
+go run ./cmd/windows-rule check --all --json
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
 mkdir -p .build
 ./scripts/build-windows-capture-agent.sh --skip-assist-gui --skip-catalog
@@ -210,7 +214,7 @@ mkdir -p .build
 
 That portable invocation produces and verifies the Go executable set, including
 the Assist backend, canonical GUI capture Agent, console diagnostic build,
-Action checker, OSD, and optional watchdog. The framework-dependent WinUI
+Action checker, one-shot Rule installer, OSD, and optional watchdog. The framework-dependent WinUI
 frontend is built on Windows with `scripts/build-windows-assist-gui.ps1` into
 its own payload directory; pass that payload's EXE back through
 `--assist-gui-exe` when validating the complete release catalog. When building

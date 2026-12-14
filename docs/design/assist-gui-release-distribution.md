@@ -235,10 +235,11 @@ separate concrete results.
 The elevated setup mutation is restricted to the current user's fixed WindowsAgent
 data directory and the repository-owned Capture Agent, Event Stream, and
 Watchdog Scheduled Tasks. AssistGUI embeds and invokes the existing
-`install-windows-capture-agent.ps1`, `sync-windows-agent-rule.ps1`, and
+`install-windows-capture-agent.ps1` and
 `install-windows-watchdog.ps1` sources. It generates only the concrete glue
 inputs those installers require for an unfamiliar machine: a canonical data
-directory, an initially empty Rules directory, and a two-target Watchdog
+directory, an empty versioned Rules store initialized by the bundled
+`windows-rule-install.exe`, and a two-target Watchdog
 configuration for Event Stream then Capture Agent. Existing Rules and user
 data are preserved. An existing task with the same name but a different
 ownership description is a terminal error. Rollback restores task XML,

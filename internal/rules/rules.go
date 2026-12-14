@@ -220,8 +220,10 @@ type Script struct {
 }
 
 type Store struct {
-	root     string
-	selected map[string]string
+	root      string
+	selected  map[string]string
+	installed bool
+	active    map[string]Activation
 }
 
 func New(root string) (*Store, error) {
@@ -239,7 +241,11 @@ func New(root string) (*Store, error) {
 	if !info.IsDir() {
 		return nil, errors.New("rules directory must be a directory")
 	}
-	return &Store{root: canonicalRoot}, nil
+	_, err = os.Lstat(filepath.Join(canonicalRoot, ActiveFile))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return &Store{root: canonicalRoot, installed: err == nil}, nil
 }
 
 // Selected holds an immutable selection for candidate validation. Each path
@@ -305,8 +311,9 @@ func (s *Store) RuleIDs() ([]string, error) {
 }
 
 func (s *Store) Resolve(executableName string) (Resolution, error) {
-	if s == nil {
-		return Resolution{}, errors.New("rule store is required")
+	s, err := s.View()
+	if err != nil {
+		return Resolution{}, err
 	}
 	if executableName == "" {
 		return Resolution{}, errors.New("foreground executable name is required for rule resolution")
@@ -361,8 +368,9 @@ func (s *Store) ResolvePublicScript(id string) (Script, error) {
 }
 
 func (s *Store) ResolveAction(actionID string) (Action, error) {
-	if s == nil {
-		return Action{}, errors.New("rule store is required")
+	s, err := s.View()
+	if err != nil {
+		return Action{}, err
 	}
 	if err := validateRegistryID(actionID, "action"); err != nil {
 		return Action{}, err
@@ -425,8 +433,9 @@ func (s *Store) ResolvePublicAction(actionID string) (Action, error) {
 }
 
 func (s *Store) ReadScripts(id string) ([]Script, Resolution, error) {
-	if s == nil {
-		return nil, Resolution{}, errors.New("rule store is required")
+	s, err := s.View()
+	if err != nil {
+		return nil, Resolution{}, err
 	}
 	canonicalID, found, err := s.findRule(id, true)
 	if err != nil {
@@ -477,8 +486,9 @@ func (s *Store) ReadAllActions(id string) ([]Action, Resolution, error) {
 }
 
 func (s *Store) readActions(id string, publicOnly bool) ([]Action, Resolution, error) {
-	if s == nil {
-		return nil, Resolution{}, errors.New("rule store is required")
+	s, err := s.View()
+	if err != nil {
+		return nil, Resolution{}, err
 	}
 	canonicalID, found, err := s.findRule(id, true)
 	if err != nil {
@@ -514,8 +524,9 @@ func (s *Store) readActions(id string, publicOnly bool) ([]Action, Resolution, e
 }
 
 func (s *Store) ReadRegistrations(id string) ([]Registration, Resolution, error) {
-	if s == nil {
-		return nil, Resolution{}, errors.New("rule store is required")
+	s, err := s.View()
+	if err != nil {
+		return nil, Resolution{}, err
 	}
 	canonicalID, found, err := s.findRule(id, true)
 	if err != nil {
@@ -545,8 +556,9 @@ func (s *Store) ReadRegistrations(id string) ([]Registration, Resolution, error)
 }
 
 func (s *Store) ReadRuntimeProfiles(id string) ([]RuntimeProfile, Resolution, error) {
-	if s == nil {
-		return nil, Resolution{}, errors.New("rule store is required")
+	s, err := s.View()
+	if err != nil {
+		return nil, Resolution{}, err
 	}
 	canonicalID, found, err := s.findRule(id, true)
 	if err != nil {
@@ -594,8 +606,9 @@ func (s *Store) findRule(executableName string, requireCanonical bool) (string, 
 }
 
 func (s *Store) ruleDirectories() ([]string, error) {
-	if s == nil {
-		return nil, errors.New("rule store is required")
+	s, err := s.View()
+	if err != nil {
+		return nil, err
 	}
 	if s.selected != nil {
 		ids := make([]string, 0, len(s.selected))

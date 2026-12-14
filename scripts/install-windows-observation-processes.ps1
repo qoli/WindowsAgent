@@ -226,8 +226,15 @@ foreach ($source in @($sourceEvidence, $sourceVisualLog)) {
 $resolvedDataDir = [IO.Path]::GetFullPath($DataDir)
 $installedEvidence = Join-Path $resolvedDataDir "windows-evidence-recorder.exe"
 $installedVisualLog = Join-Path $resolvedDataDir "windows-visual-log.exe"
-$evidenceConfig = Join-Path $resolvedDataDir "Rules\EliteDangerous64.exe\Evidence\config.json"
-$visualLogConfig = Join-Path $resolvedDataDir "Rules\EliteDangerous64.exe\VisualLog\config.json"
+$ruleId = "EliteDangerous64.exe"
+$rulesRoot = Join-Path $resolvedDataDir "Rules"
+$ruleIndex = Join-Path $rulesRoot "active.json"
+$index = Get-Content -LiteralPath $ruleIndex -Raw -Encoding UTF8 | ConvertFrom-Json
+$generation = $index.rules.PSObject.Properties[$ruleId].Value.generation
+if ($index.schemaVersion -ne 1 -or $generation -cnotmatch '^[a-f0-9]{64}$') { throw "Missing or invalid active Rule" }
+$selected = Join-Path $rulesRoot "$ruleId\versions\$generation"
+$evidenceConfig = Join-Path $selected "Evidence\config.json"
+$visualLogConfig = Join-Path $selected "VisualLog\config.json"
 $evidenceToken = Join-Path $resolvedDataDir "evidence.token"
 $visualLogToken = Join-Path $resolvedDataDir "visual-log-control.token"
 $eventToken = Join-Path $resolvedDataDir "event-api.token"
@@ -292,7 +299,7 @@ $settingsArguments = @{
 $settings = New-ScheduledTaskSettingsSet @settingsArguments
 
 $evidenceArguments = @(
-    "--config", (ConvertTo-NativeQuotedArgument $evidenceConfig),
+    "--config", (ConvertTo-NativeQuotedArgument $ruleIndex), "--rule-id", $ruleId,
     "--listen", $EvidenceListen,
     "--data-dir", (ConvertTo-NativeQuotedArgument (Join-Path $resolvedDataDir "evidence-data")),
     "--token-file", (ConvertTo-NativeQuotedArgument $evidenceToken)
@@ -305,7 +312,7 @@ $evidenceTask = New-ScheduledTask `
 Register-ScheduledTask -TaskName $EvidenceTaskName -InputObject $evidenceTask -Force | Out-Null
 
 $visualLogArguments = @(
-    "--config", (ConvertTo-NativeQuotedArgument $visualLogConfig),
+    "--config", (ConvertTo-NativeQuotedArgument $ruleIndex), "--rule-id", $ruleId,
     "--model-base-url", $resolvedModelBaseURL.AbsoluteUri.TrimEnd('/'),
     "--model-api-key-file", (ConvertTo-NativeQuotedArgument $modelToken),
     "--event-base-url", "http://127.0.0.1:8788",

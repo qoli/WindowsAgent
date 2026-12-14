@@ -9,19 +9,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/qoli/WindowsAgent/internal/ruleinventory"
 	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
-type Source struct {
-	GitRevision string `json:"gitRevision"`
-	Dirty       bool   `json:"dirty"`
-}
+type Source = rules.Source
 
 type Manifest struct {
 	Version       int                   `json:"inventoryVersion"`
@@ -32,13 +27,11 @@ type Manifest struct {
 	Files         []ruleinventory.Entry `json:"files"`
 }
 
-var revision = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
-
 func (m Manifest) Validate() error {
 	if m.Version != ruleinventory.Version || m.SchemaVersion != rules.SchemaVersion || len(m.Files) == 0 {
 		return errors.New("unsupported or empty Rule manifest")
 	}
-	if !ValidID(m.RuleID) || !revision.MatchString(m.Source.GitRevision) {
+	if !ValidID(m.RuleID) || !m.Source.Valid() {
 		return errors.New("invalid Rule ID or source revision")
 	}
 	if err := ruleinventory.Validate(m.Files); err != nil {
@@ -53,9 +46,7 @@ func (m Manifest) Validate() error {
 	return nil
 }
 
-func ValidID(id string) bool {
-	return len(id) > 4 && strings.HasSuffix(strings.ToLower(id), ".exe") && !strings.Contains(id, "/") && ruleinventory.ValidatePath(id) == nil
-}
+func ValidID(id string) bool { return rules.ValidID(id) }
 
 func ReadManifest(dir string) (Manifest, error) {
 	data, err := ruleinventory.Read(dir, "manifest.json", 8<<20)

@@ -43,8 +43,8 @@ jobs:
           --configuration Release
       - name: Check ScreenParser build tools
         run: python3 -m py_compile tools/screenparser-model/export_onnx.py tools/screenparser-model/convert_fp16.py tools/screenparser-runtime/publish.py
-      - name: Test Rule deployment packager
-        run: python3 -m unittest scripts/tests/test_deploy_windows_rules.py
+      - name: Race-test Rule activation, reader leases and recovery
+        run: go test -race -count=1 ./internal/rulefs ./internal/ruledeploy ./internal/rules ./cmd/windows-rule
       - name: Test binary deployment contract
         run: python3 -m unittest scripts/tests/test_deploy_windows_binaries.py
       - name: Test WindowsAgent end-user Skills
@@ -73,7 +73,7 @@ jobs:
       - name: Run native journal and invocation tests
         run: go test -count=1 ./internal/eventstream ./internal/eventhttp ./internal/eventclient ./internal/invocation ./internal/actionrun
       - name: Test workspace routing, catalogs and historical captures
-        run: go test -count=1 ./internal/ruleworkspace ./internal/ruleinventory ./internal/rulepackage ./internal/rules ./internal/artifact ./internal/httpapi ./internal/actioncheck
+        run: go test -count=1 ./internal/ruleworkspace ./internal/rulefs ./internal/ruledeploy ./internal/ruleinventory ./internal/rulepackage ./internal/rules ./internal/artifact ./internal/httpapi ./internal/actioncheck
       - name: Build the isolated Event Stream candidate
         shell: pwsh
         run: |
@@ -137,6 +137,11 @@ jobs:
           go build -trimpath
           -o .build/windows-action-check.exe
           ./cmd/windows-action-check
+      - name: Build and verify one-shot Rule installer
+        run: |
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
+            -o .build/windows-rule-install.exe ./cmd/windows-rule-install
+          python3 scripts/verify-windows-pe-subsystem.py .build/windows-rule-install.exe --expect console
       - name: Build Starlark automation clients
         run: |
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \

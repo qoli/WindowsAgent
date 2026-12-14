@@ -22,11 +22,13 @@ import (
 	"github.com/qoli/WindowsAgent/internal/eventclient"
 	"github.com/qoli/WindowsAgent/internal/eventstream"
 	"github.com/qoli/WindowsAgent/internal/frametap"
+	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/visuallog"
 	"github.com/qoli/WindowsAgent/internal/visualloghttp"
 )
 
 type commandConfig struct {
+	RuleID          string
 	ConfigFile      string
 	ModelBaseURL    string
 	ModelKeyFile    string
@@ -52,7 +54,23 @@ func run() (runErr error) {
 	if err != nil {
 		return err
 	}
-	manifest, err := visuallog.LoadConfig(cfg.ConfigFile)
+	var configName string
+	if cfg.RuleID != "" {
+		if filepath.Base(cfg.ConfigFile) != rules.ActiveFile {
+			return fmt.Errorf("--rule-id requires the active index")
+		}
+		store, openErr := rules.OpenInstalled(filepath.Dir(cfg.ConfigFile))
+		if openErr != nil {
+			return openErr
+		}
+		configName, err = store.ConfigPath(cfg.RuleID, "VisualLog")
+	} else {
+		configName, err = rules.ResolveConfig(cfg.ConfigFile, "VisualLog")
+	}
+	if err != nil {
+		return err
+	}
+	manifest, err := visuallog.LoadConfig(configName)
 	if err != nil {
 		return err
 	}
@@ -191,6 +209,7 @@ func parseFlags(args []string) (commandConfig, error) {
 	flags := flag.NewFlagSet("windows-visual-log", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var cfg commandConfig
+	flags.StringVar(&cfg.RuleID, "rule-id", "", "Rule ID for an active index")
 	flags.StringVar(&cfg.ConfigFile, "config", "", "absolute per-Game visual log config path")
 	flags.StringVar(&cfg.ModelBaseURL, "model-base-url", "", "oMLX OpenAI-compatible LAN base URL")
 	flags.StringVar(&cfg.ModelKeyFile, "model-api-key-file", "", "absolute model API key file")

@@ -22,24 +22,26 @@ func (a *agent) verifyBindingScope(t *testing.T, foreground string) {
 	if strings.EqualFold(foreground, name) {
 		name = "OtherBindingFixture.exe"
 	}
-	root := filepath.Join(a.root, "Rules", name)
+	root := filepath.Join(a.root, "source", name)
 	requireOK(t, os.Mkdir(root, 0700))
 	defer func() { requireOK(t, os.RemoveAll(root)) }()
-	write(t, filepath.Join(root, "AGENTS.md"), "# Negative fixture")
+
 	write(t, filepath.Join(root, "rule.json"), `{
         "schemaVersion":7,"description":"Negative binding test","runtimeProfiles":{},
         "actions":{"negative/select":{"path":"Actions/select","runtime":"windows-key-action-v1","execution":{"completion":"return"},"registrableAs":[]}},
         "ephemeralActionSequence":{"allowedActions":[]},"registrations":{}
     }`)
 	dir := filepath.Join(root, "Actions", "select")
-	write(t, filepath.Join(dir, "TASK.md"), "# Must fail package inspection")
+
 	write(t, filepath.Join(dir, "in.json"), `{"type":"object","additionalProperties":false}`)
 	write(t, filepath.Join(dir, "out.json"), `{"type":"object"}`)
 	write(t, filepath.Join(dir, "manifest.json"), fmt.Sprintf(`{
-        "schemaVersion":1,"version":1,"title":"Negative","inputSchema":"in.json","outputSchema":"out.json","taskDocument":"TASK.md",
+        "schemaVersion":1,"version":1,"title":"Negative","inputSchema":"in.json","outputSchema":"out.json","runtimePackageVersion":1,
         "bindingSource":{"type":%q},"gesture":{"type":"press","holdMs":10},"selector":{"constant":"select"},
-        "bindings":{"select":{"control":"FixtureOnlyControl"}},"files":["TASK.md","in.json","out.json"]
+        "bindings":{"select":{"control":"FixtureOnlyControl"}},"files":["in.json","out.json"]
     }`, frontier.Source))
+	a.publishRule(t, name)
+	defer a.removeRule(t, name)
 	data := a.request(t, invokePath, `{"actionId":"negative/select","inputs":{}}`, http.StatusUnprocessableEntity)
 	var response struct {
 		Error struct{ Code, Message string }

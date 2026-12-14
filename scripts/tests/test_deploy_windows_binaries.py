@@ -58,6 +58,20 @@ class DeployWindowsBinariesContractTests(unittest.TestCase):
             self.bash.index("Remove-Item -LiteralPath \\$stage -Recurse -Force"),
         )
 
+    def test_legacy_store_cannot_be_partially_upgraded(self):
+        for script in ("scripts/update-windows-capture-agent.ps1", "internal/assistinstall/install.ps1"):
+            source = (REPO / script).read_text(encoding="utf-8")
+            self.assertLess(source.index("active.json"), source.index("Stop-ScheduledTask"))
+            self.assertIn("windows-rule-install.exe", source)
+        validate = self.powershell.index("--operation check-migration")
+        stop = self.powershell.index("Stop-ScheduledTask -TaskName $watchdogTaskName")
+        switch = self.powershell.index("[IO.Directory]::Move($preparedRules, $rulesDir)")
+        verify = self.powershell.index("--operation verify-migration")
+        self.assertLess(validate, stop)
+        self.assertLess(stop, switch)
+        self.assertLess(switch, verify)
+        self.assertIn("[IO.Directory]::Move($legacyRules, $rulesDir)", self.powershell)
+
     def test_preflight_precedes_any_process_or_binary_mutation(self):
         validate_branch = self.powershell.index("if ($ValidateOnly)")
         transaction = self.powershell.index('$transactionRoot = Join-Path $root')
@@ -131,7 +145,9 @@ class DeployWindowsBinariesContractTests(unittest.TestCase):
         self.assertIn('"windows-sftp.exe"', self.powershell)
         self.assertNotIn("windows-companion.exe", self.bash)
         self.assertNotIn('"windows-companion.exe"', self.powershell)
-        self.assertIn("exactly the twelve deployed binaries", self.powershell)
+        self.assertIn("exactly the thirteen deployed binaries", self.powershell)
+        self.assertIn("windows-rule-install.exe", self.bash)
+        self.assertIn("windows-rule-install.exe", self.powershell)
 
 
 if __name__ == "__main__":

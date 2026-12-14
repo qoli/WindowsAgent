@@ -88,6 +88,10 @@ Assert-ConsoleExecutable -Path $sourceWorker
 $sourceWorkerHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $sourceWorker).Hash.ToLowerInvariant()
 
 $resolvedDataDir = [IO.Path]::GetFullPath($DataDir)
+if (-not (Test-Path -LiteralPath (Join-Path $resolvedDataDir "Rules\active.json") -PathType Leaf) -or
+    -not (Test-Path -LiteralPath (Join-Path $resolvedDataDir "bin\windows-rule-install.exe") -PathType Leaf)) {
+    throw "Prepare a coordinated Rule store and binary upgrade before updating this host"
+}
 $installedExecutable = Join-Path $resolvedDataDir "bin\windows-capture-agent.exe"
 $installedWorker = Join-Path $resolvedDataDir "bin\windows-wgc-worker.exe"
 if (-not (Test-Path -LiteralPath $installedExecutable -PathType Leaf)) {
@@ -114,37 +118,39 @@ $installedWorkerHash = if ($installedWorkerExists) {
 } else {
     $null
 }
-# An existing observation installation must negotiate the same protocol as
-# the Agent. Keep legacy capture-only installations scoped to their two EXEs.
+# The Rule installer and any installed observation binaries share the
+# Capture Agent protocols and participate in the same transaction.
 $binDir = Split-Path -Parent $installedExecutable
 $transactionID = [Guid]::NewGuid().ToString("N")
 $observationNames = @("windows-observation-job.exe", "windows-observation-script-runner.exe", "windows-observer.exe")
 $observation = @()
 $observationHashes = [ordered]@{}
+$protocolBinaries = @("windows-rule-install.exe")
 if (@($observationNames | Where-Object { Test-Path -LiteralPath (Join-Path $binDir $_) }).Count -gt 0) {
-    foreach ($name in $observationNames) {
-        $source = Join-Path (Split-Path -Parent $sourceExecutable) $name
-        $installed = Join-Path $binDir $name
-        foreach ($path in @($source, $installed)) {
-            $file = Get-Item -LiteralPath $path -Force
-            if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-                throw "expected a regular observation binary: $path"
-            }
-            Assert-ConsoleExecutable -Path $path
+    $protocolBinaries += $observationNames
+}
+foreach ($name in $protocolBinaries) {
+    $source = Join-Path (Split-Path -Parent $sourceExecutable) $name
+    $installed = Join-Path $binDir $name
+    foreach ($path in @($source, $installed)) {
+        $file = Get-Item -LiteralPath $path -Force
+        if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "expected a regular protocol binary: $path"
         }
-        $hash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
-        $previous = (Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash.ToLowerInvariant()
-        $observationHashes[$name] = $hash
-        if ($hash -ne $previous) {
-            $observation += [pscustomobject]@{
-                Source = $source
-                Installed = $installed
-                Expected = $hash
-                Previous = $previous
-                Incoming = Join-Path $binDir (".$name.$transactionID.incoming.exe")
-                Backup = Join-Path $binDir ("$name.pre-update-$transactionID.exe")
-                Replaced = $false
-            }
+        Assert-ConsoleExecutable -Path $path
+    }
+    $hash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
+    $previous = (Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash.ToLowerInvariant()
+    $observationHashes[$name] = $hash
+    if ($hash -ne $previous) {
+        $observation += [pscustomobject]@{
+            Source = $source
+            Installed = $installed
+            Expected = $hash
+            Previous = $previous
+            Incoming = Join-Path $binDir (".$name.$transactionID.incoming.exe")
+            Backup = Join-Path $binDir ("$name.pre-update-$transactionID.exe")
+            Replaced = $false
         }
     }
 }

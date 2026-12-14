@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/qoli/WindowsAgent/internal/rulefs"
 	"github.com/qoli/WindowsAgent/internal/ruleinventory"
 )
 
@@ -31,12 +32,17 @@ type Snapshot struct {
 	root, rule, generation string
 	descriptor             Descriptor
 	files                  ruleinventory.Tree
+	lease                  *os.File
 	packages               map[string]string
 }
 
 func (s *Store) Pin(ctx context.Context, id string) (*Snapshot, error) {
 	if ctx == nil {
 		return nil, errors.New("Rule snapshot context is required")
+	}
+	s, err := s.View()
+	if err != nil {
+		return nil, err
 	}
 	canonical, found, err := s.findRule(id, false)
 	if err != nil {
@@ -46,12 +52,33 @@ func (s *Store) Pin(ctx context.Context, id string) (*Snapshot, error) {
 		return nil, fs.ErrNotExist
 	}
 	dir := s.directory(canonical)
-	first, err := ruleinventory.Scan(ctx, dir, true, workspaceOnly)
+	var lease *os.File
+	exclude := workspaceOnly
+	if s.installed {
+		exclude = nil
+		lockDir, err := rulefs.EnsureDir(filepath.Dir(s.root), "RuleDeployments", "leases")
+		if err != nil {
+			return nil, err
+		}
+		lease, err = rulefs.Lock(lockDir, s.active[canonical].Generation, false, true)
+		if err != nil {
+			return nil, err
+		}
+		defer func() {
+			if lease != nil {
+				lease.Close()
+			}
+		}()
+	}
+	first, err := ruleinventory.Scan(ctx, dir, true, exclude)
 	if err != nil {
 		return nil, fmt.Errorf("snapshot Rule %s: %w", canonical, err)
 	}
 	hash := ruleinventory.Digest(first.Entries)
-	second, err := ruleinventory.Scan(ctx, dir, false, workspaceOnly)
+	if s.installed && hash != s.active[canonical].Generation {
+		return nil, errors.New("pinned bytes differ from selected generation")
+	}
+	second, err := ruleinventory.Scan(ctx, dir, false, exclude)
 	if err != nil {
 		return nil, fmt.Errorf("verify Rule %s: %w", canonical, err)
 	}
@@ -80,7 +107,9 @@ func (s *Store) Pin(ctx context.Context, id string) (*Snapshot, error) {
 	if err != nil {
 		return nil, errors.Join(err, os.RemoveAll(root))
 	}
-	return &Snapshot{refs: 1, root: root, rule: canonical, generation: hash, descriptor: desc, files: first, packages: map[string]string{}}, nil
+	snap := &Snapshot{refs: 1, root: root, rule: canonical, generation: hash, descriptor: desc, files: first, packages: map[string]string{}, lease: lease}
+	lease = nil
+	return snap, nil
 }
 
 func workspaceOnly(name string) bool {
@@ -115,7 +144,11 @@ func (s *Snapshot) Close() error {
 		return nil
 	}
 	s.files = ruleinventory.Tree{}
-	return os.RemoveAll(s.root)
+	var release error
+	if s.lease != nil {
+		release = s.lease.Close()
+	}
+	return errors.Join(release, os.RemoveAll(s.root))
 }
 
 func (s *Snapshot) Profile(id string) (RuntimeProfile, error) {

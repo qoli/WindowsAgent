@@ -87,6 +87,10 @@ func Check(rulesRoot string) (Result, error) {
 // CheckStore validates exactly the selected set, including in staged directories.
 func CheckStore(store *rules.Store) (Result, error) {
 	result := Result{SchemaVersion: SchemaVersion, Issues: []Issue{}}
+	store, err := store.View()
+	if err != nil {
+		return result, err
+	}
 	rulesRoot := store.Root()
 	ruleIDs, err := store.RuleIDs()
 	if err != nil {

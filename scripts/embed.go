@@ -8,9 +8,6 @@ import _ "embed"
 //go:embed install-windows-capture-agent.ps1
 var InstallWindowsCaptureAgent string
 
-//go:embed sync-windows-agent-rule.ps1
-var SyncWindowsAgentRule string
-
 //go:embed install-windows-watchdog.ps1
 var InstallWindowsWatchdog string
 

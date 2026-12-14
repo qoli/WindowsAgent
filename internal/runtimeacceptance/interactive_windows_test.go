@@ -84,6 +84,7 @@ func TestInteractiveRuntime(t *testing.T) {
 	const sequencePath = "/v1/action-sequences/invoke"
 	seq, gate := a.startPaused(t, proxy, actionsequence.EventStepStarted, sequencePath, sequence)
 	write(t, source, strings.Replace(constant, "True", "False", 1))
+	f.publishRule(t, start.ExecutableName)
 	gate.release()
 	_, events := a.verify(t, seq, invocation.StateCompleted)
 	found := false
@@ -102,6 +103,7 @@ func TestInteractiveRuntime(t *testing.T) {
 	}
 	seq, gate = a.startPaused(t, proxy, actionsequence.EventStepStarted, sequencePath, sequence)
 	write(t, rule, strings.Replace(descriptor, `["test/wait","test/status"]`, `["test/wait"]`, 1))
+	f.publishRule(t, start.ExecutableName)
 	gate.release()
 	failed, events := a.verify(t, seq, invocation.StateFailed)
 	if !strings.Contains(failed.Error, "not allowed") {

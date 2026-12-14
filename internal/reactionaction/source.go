@@ -16,6 +16,7 @@ import (
 
 	"github.com/qoli/WindowsAgent/internal/evidence"
 	"github.com/qoli/WindowsAgent/internal/frametap"
+	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/visuallog"
 )
 
@@ -79,11 +80,23 @@ func (s *LocalSource) Open(ctx context.Context, ruleID string) (Session, error) 
 	if strings.ContainsAny(ruleID, `/\:`) || !strings.HasSuffix(strings.ToLower(ruleID), ".exe") {
 		return nil, errors.New("reaction source requires a canonical foreground Rule ID")
 	}
-	recording, err := evidence.LoadConfig(filepath.Join(s.rulesDir, ruleID, "Evidence", "config.json"))
+	store, err := rules.New(s.rulesDir)
+	if err != nil {
+		return nil, err
+	}
+	view, err := store.View()
+	if err != nil {
+		return nil, err
+	}
+	dir, err := view.Directory(ruleID)
+	if err != nil {
+		return nil, err
+	}
+	recording, err := evidence.LoadConfig(filepath.Join(dir, "Evidence", "config.json"))
 	if err != nil {
 		return nil, fmt.Errorf("load installed Evidence config: %w", err)
 	}
-	visual, err := visuallog.LoadConfig(filepath.Join(s.rulesDir, ruleID, "VisualLog", "config.json"))
+	visual, err := visuallog.LoadConfig(filepath.Join(dir, "VisualLog", "config.json"))
 	if err != nil {
 		return nil, fmt.Errorf("load installed Visual Log config: %w", err)
 	}

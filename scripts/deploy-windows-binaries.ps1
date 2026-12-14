@@ -5,6 +5,9 @@ param(
     [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-f]{32}$')][string]$DeploymentId,
     [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-f]{64}$')][string]$PayloadSha256,
     [string]$DataDir = (Join-Path $env:LOCALAPPDATA "gameGuide\windows-capture-agent"),
+    [string]$RuleMigrationId,
+    [string]$RulePlanSha256,
+    [string]$RuleIndexSha256,
     [switch]$MigrateStartupGrace,
     [switch]$MigrateProjectionHealth,
     [bool]$ValidateOnly = $false,
@@ -22,7 +25,7 @@ $expectedNames = @(
     "windows-action-osd.exe", "windows-watchdog.exe", "windows-observer.exe",
     "windows-observation-script-runner.exe", "windows-observation-job.exe",
     "windows-evidence-recorder.exe", "windows-visual-log.exe", "windows-event-web.exe",
-    "windows-sftp.exe"
+    "windows-sftp.exe", "windows-rule-install.exe"
 )
 
 function Complete-InstalledBinaryMapping {
@@ -33,7 +36,7 @@ function Complete-InstalledBinaryMapping {
         }
     }
     $binDir = Split-Path -Parent $Destinations["windows-capture-agent.exe"]
-    foreach ($name in @("windows-wgc-worker.exe", "windows-observer.exe", "windows-observation-script-runner.exe", "windows-observation-job.exe")) {
+    foreach ($name in @("windows-wgc-worker.exe", "windows-observer.exe", "windows-observation-script-runner.exe", "windows-observation-job.exe", "windows-rule-install.exe")) {
         if ($Destinations.ContainsKey($name)) { throw "Watchdog target unexpectedly owns internal binary: $name" }
         $Destinations[$name] = Join-Path $binDir $name
     }
@@ -468,6 +471,8 @@ $receipt = [ordered]@{
     completed_at = $null
     status = "FAILED"
     phase = "initialize"
+    rule_migration_id = $RuleMigrationId
+    rules_verified = $false
     failed_phase = $null
     validated_only = $ValidateOnly
     published = $false
@@ -507,6 +512,8 @@ $backupRoot = $null
 $failedRoot = $null
 $mutationStarted = $false
 $runtimeStopped = $false
+$legacyMoved = $false
+$rulesSwitched = $false
 $exitCode = 0
 
 try {
@@ -530,12 +537,31 @@ try {
         $hashes[$Matches[2]] = $Matches[1]
     }
     if ((($hashes.Keys | Sort-Object) -join "`n") -cne (($expectedNames | Sort-Object) -join "`n")) {
-        throw "payload must contain exactly the twelve deployed binaries"
+        throw "payload must contain exactly the thirteen deployed binaries"
     }
     foreach ($name in $expectedNames) {
         $source = Join-Path $payload $name
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "payload binary is missing: $name" }
         if ((Get-Sha256 -Path $source) -cne $hashes[$name]) { throw "payload hash mismatch: $name" }
+    }
+
+    $rulesDir = Join-Path $root "Rules"
+    $activeRules = Join-Path $rulesDir "active.json"
+    if ($RuleMigrationId -or $RulePlanSha256 -or $RuleIndexSha256) {
+        if ($RuleMigrationId -cnotmatch '^[a-f0-9]{32}$' -or $RulePlanSha256 -cnotmatch '^[a-f0-9]{64}$' -or $RuleIndexSha256 -cnotmatch '^[a-f0-9]{64}$') {
+            throw "Rule migration requires an ID and both reviewed digests"
+        }
+        $migrationDir = Join-Path $root ("RuleDeployments\migrations\" + $RuleMigrationId)
+        $legacyRules = Join-Path $migrationDir "previous"
+        $preparedRules = Join-Path $migrationDir "next"
+        $migrationInstaller = Join-Path $root ("RuleDeployments\staging\" + $RuleMigrationId + "\windows-rule-install.exe")
+        if ((Test-Path $activeRules) -or (Test-Path $legacyRules)) { throw "Rule migration already started" }
+        if ((Get-Sha256 $migrationInstaller) -cne $hashes["windows-rule-install.exe"]) { throw "migration installer differs from binary payload" }
+        $checkMigration = & $migrationInstaller --operation check-migration --transaction $RuleMigrationId --sha256 $RulePlanSha256
+        if ($LASTEXITCODE -ne 0) { throw "Rule migration preflight failed: $checkMigration" }
+        if (($checkMigration | ConvertFrom-Json).indexSha256 -cne $RuleIndexSha256) { throw "prepared Rule index changed" }
+    } elseif ((Test-Path -LiteralPath $rulesDir -PathType Container) -and !(Test-Path -LiteralPath $activeRules -PathType Leaf) -and @(Get-ChildItem -LiteralPath $rulesDir -Force).Count) {
+        throw "prepare the v7 Rule migration before updating this installation"
     }
 
     $receipt.phase = "installed_mapping"
@@ -607,11 +633,16 @@ try {
         if (-not $destination.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
             throw "installed binary escaped the bounded data directory: $destination"
         }
-        if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) { throw "installed binary is missing: $destination" }
-        if (((Get-Item -LiteralPath $destination).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-            throw "installed binary must not be a reparse point: $destination"
+        if (Test-Path -LiteralPath $destination -PathType Leaf) {
+            if (((Get-Item -LiteralPath $destination).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                throw "installed binary must not be a reparse point: $destination"
+            }
+            $previousHashes[$name] = Get-Sha256 -Path $destination
+        } elseif ($name -ceq "windows-rule-install.exe" -and !(Test-Path -LiteralPath $destination)) {
+            $previousHashes[$name] = $null
+        } else {
+            throw "installed binary is missing: $destination"
         }
-        $previousHashes[$name] = Get-Sha256 -Path $destination
         $binaryReceipt += [pscustomobject][ordered]@{
             name = $name
             path = $destination
@@ -691,6 +722,18 @@ try {
                 -ExpectedSha256 $hashes[$name] -Operation "install $name"
         }
 
+        if ($RuleMigrationId) {
+            $receipt.phase = "switch_rules"
+            # All old readers are stopped. Retain the old tree for whole-host rollback.
+            if ((Get-Sha256 (Join-Path $preparedRules "active.json")) -cne $RuleIndexSha256) { throw "Rule index changed before activation" }
+            [IO.Directory]::Move($rulesDir, $legacyRules)
+            $legacyMoved = $true
+            [IO.Directory]::Move($preparedRules, $rulesDir)
+            $rulesSwitched = $true
+        } elseif ((Test-Path $rulesDir -PathType Container) -and !(Test-Path $activeRules)) {
+            & $destinations["windows-rule-install.exe"] --operation init | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "empty Rule bootstrap failed" }
+        }
         $receipt.phase = "configure_crash_dumps"
         $dumpDir = Join-Path $root "dumps"
         New-Item -ItemType Directory -Path $dumpDir -Force | Out-Null
@@ -711,6 +754,12 @@ try {
             $binary.final_sha256 = Get-Sha256 -Path $binary.path
             if ($binary.final_sha256 -cne $binary.payload_sha256) { throw "final hash mismatch: $($binary.name)" }
         }
+        if ($RuleMigrationId) {
+            $receipt.phase = "verify_rules"
+            $migrationResult = & $destinations["windows-rule-install.exe"] --operation verify-migration --transaction $RuleMigrationId --sha256 $RuleIndexSha256
+            if ($LASTEXITCODE -ne 0) { throw "Rule migration verification failed: $migrationResult" }
+            $receipt.rules_verified = $true
+        }
         $receipt.status = "SUCCEEDED"
         $receipt.published = $true
         $receipt.phase = "complete"
@@ -728,6 +777,13 @@ try {
             if ($watchdogPath) { Wait-PathStopped -ExecutablePath $watchdogPath }
             foreach ($taskName in $targetTaskNames.Values) { Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue }
             foreach ($name in $expectedNames) { Wait-PathStopped -ExecutablePath $destinations[$name] }
+            if ($legacyMoved) {
+                if ($rulesSwitched) {
+                    if ((Get-Sha256 $activeRules) -cne $RuleIndexSha256) { throw "active index changed during rollback" }
+                    [IO.Directory]::Move($rulesDir, $preparedRules)
+                }
+                [IO.Directory]::Move($legacyRules, $rulesDir)
+            }
             $canSnapshotFailed = $true
             try {
                 New-Item -ItemType Directory -Path $failedRoot -Force | Out-Null

@@ -48,7 +48,11 @@ func (m *Manager) Reconcile(ctx context.Context, executableName string) error {
 	if m == nil {
 		return errors.New("OCR runtime manager is required")
 	}
-	resolution, err := m.rules.Resolve(executableName)
+	store, err := m.rules.View()
+	if err != nil {
+		return err
+	}
+	resolution, err := store.Resolve(executableName)
 	if err != nil {
 		return err
 	}
@@ -62,7 +66,7 @@ func (m *Manager) Reconcile(ctx context.Context, executableName string) error {
 			return err
 		}
 	}
-	profiles, _, err := m.rules.ReadRuntimeProfiles(resolution.ID)
+	profiles, _, err := store.ReadRuntimeProfiles(resolution.ID)
 	if err != nil {
 		return err
 	}

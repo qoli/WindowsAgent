@@ -11,20 +11,22 @@ import (
 	"path/filepath"
 
 	"github.com/qoli/WindowsAgent/internal/actioncheck"
+	"github.com/qoli/WindowsAgent/internal/ruledeploy"
 	"github.com/qoli/WindowsAgent/internal/ruleinventory"
 	"github.com/qoli/WindowsAgent/internal/rulepackage"
+	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/ruleworkspace"
 )
 
 type options struct {
-	command, id, root, out, base, candidate string
-	all, json                               bool
+	command, id, root, out, base, candidate, installer, plan, to, tx string
+	all, json                                                        bool
 }
 
 func parse(args []string) (options, error) {
 	var o options
 	if len(args) == 0 {
-		return o, errors.New("usage: windows-rule skills|check|build|diff|verify <exe> [options]")
+		return o, errors.New("usage: windows-rule skills|check|build|diff|deploy|verify|history|rollback|reconcile|migrate <exe> [options]")
 	}
 	o.command = args[0]
 	args = args[1:]
@@ -42,21 +44,36 @@ func parse(args []string) (options, error) {
 	case "build":
 		fs.StringVar(&o.out, "out", "", "new candidate directory")
 	case "diff":
+		fs.StringVar(&o.candidate, "candidate", "", "review a frozen candidate")
+		fs.StringVar(&o.plan, "plan", "", "write new deployment plan")
 		fs.StringVar(&o.base, "base", "", "compare against an existing build")
 	case "verify":
 		fs.StringVar(&o.candidate, "candidate", "", "verify a frozen build locally")
-	case "skills":
+	case "deploy":
+		fs.StringVar(&o.candidate, "candidate", "", "frozen candidate directory")
+		fs.StringVar(&o.plan, "plan", "", "reviewed plan from diff")
+	case "migrate":
+		fs.StringVar(&o.installer, "installer", "", "prepare a coordinated upgrade")
+	case "rollback":
+		fs.StringVar(&o.to, "to", "", "retained deployment ID")
+	case "reconcile":
+		fs.StringVar(&o.tx, "transaction", "", "submitted deployment ID")
+	case "skills", "history":
 	default:
 		return o, fmt.Errorf("unknown windows-rule command %q", o.command)
 	}
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
-	if fs.NArg() != 0 || o.all == (o.id != "") {
+	noID := o.all || o.command == "migrate" || o.command == "reconcile"
+	if fs.NArg() != 0 || noID == (o.id != "") {
 		return o, errors.New("select exactly one executable or check --all")
 	}
-	if !o.all && !rulepackage.ValidID(o.id) {
+	if !noID && !rulepackage.ValidID(o.id) {
 		return o, errors.New("expected a single executable name")
+	}
+	if o.command == "reconcile" && !rules.ValidDeploymentID(o.tx) {
+		return o, errors.New("reconcile requires --transaction DEPLOYMENT_ID")
 	}
 	var err error
 	o.root, err = filepath.Abs(o.root)
@@ -129,6 +146,27 @@ func frozen(dir, id string) (rulepackage.Manifest, report, error) {
 }
 
 func run(o options) (any, error) {
+	switch o.command {
+	case "migrate":
+		return prepare(o)
+	case "deploy", "rollback":
+		return deploy(o)
+	case "diff":
+		if o.base == "" {
+			return remoteDiff(o)
+		}
+		if o.candidate != "" || o.plan != "" {
+			return nil, errors.New("local --base excludes remote planning flags")
+		}
+	case "history", "verify", "reconcile":
+		if o.candidate == "" {
+			r, err := connect(false)
+			if err != nil {
+				return nil, err
+			}
+			return invoke(r, o.command, o.id, o.tx, "")
+		}
+	}
 	if o.command == "skills" {
 		return ruleworkspace.Open(o.root, o.id)
 	}
@@ -162,9 +200,6 @@ func run(o options) (any, error) {
 		return result, nil
 	}
 	if o.command == "verify" {
-		if o.candidate == "" {
-			return nil, errors.New("verify requires --candidate DIR")
-		}
 		_, r, err := frozen(o.candidate, o.id)
 		return r, err
 	}
@@ -187,9 +222,6 @@ func run(o options) (any, error) {
 		r.Candidate = o.out
 		r.ManifestSHA256 = ruleinventory.Hash(data)
 	case "diff":
-		if o.base == "" {
-			return nil, errors.New("diff requires --base DIR")
-		}
 		previous, _, err := frozen(o.base, c.Manifest.RuleID)
 		if err != nil {
 			return nil, err
@@ -210,7 +242,14 @@ func main() {
 		result, err = run(o)
 	}
 	if err != nil {
-		json.NewEncoder(os.Stdout).Encode(map[string]any{"error": map[string]string{"code": "windows_rule_failed", "message": err.Error()}})
+		code := "windows_rule_failed"
+		if errors.Is(err, ruledeploy.ErrConflict) {
+			code = "rule_deployment_conflict"
+		}
+		if errors.Is(err, ruledeploy.ErrPrerequisite) {
+			code = "rule_prerequisite_failed"
+		}
+		json.NewEncoder(os.Stdout).Encode(map[string]any{"error": map[string]string{"code": code, "message": err.Error()}, "result": result})
 		os.Exit(1)
 	}
 	enc := json.NewEncoder(os.Stdout)

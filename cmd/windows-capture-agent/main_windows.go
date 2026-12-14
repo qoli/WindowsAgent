@@ -124,7 +124,7 @@ func run() (runErr error) {
 			logger.Error("wgc_worker_shutdown_failed", "error", err)
 		}
 	}()
-	ruleStore, err := rules.New(cfg.RulesDir)
+	ruleStore, err := rules.OpenInstalled(cfg.RulesDir)
 	if err != nil {
 		return fmt.Errorf("initialize rule store: %w", err)
 	}

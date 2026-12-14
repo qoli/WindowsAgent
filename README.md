@@ -354,12 +354,12 @@ artifacts and disable CPU execution-provider fallback. See the
 
 ### Capture Agent
 
-Install the persistent GUI build and external Rules tree:
+Install the persistent GUI build and prerequisite runtime assets.
 
 ```powershell
 .\scripts\install-windows-capture-agent.ps1 `
   -ExecutablePath .\.build\windows-capture-agent.exe `
-  -RulesPath .\.build\Rules `
+  -RulesPath .\Rules `
   -OCRRuntimeBundlePath .\.build\ppocr-w480-bundle `
   -AgentRunLevel Limited
 ```
@@ -368,6 +368,9 @@ The installer creates interactive-user Scheduled Tasks, copies required
 observation processes and Rule-declared runtime assets, verifies GUI PE
 subsystems, and checks the Capture Agent and Event Stream health endpoints. It
 does not create an SCM service or change Windows Firewall.
+`-RulesPath` supplies source descriptors for OCR dependencies. Fresh installs
+initialize an empty `Rules/active.json`. Use [Rule deployment](#deploy-one-rule)
+for executable payloads. Existing versioned installations keep their selection.
 
 Use `-AgentRunLevel Highest` only when the installation intentionally requires
 the installing user's elevated token. Packages cannot elevate themselves. For
@@ -535,7 +538,7 @@ during an upgrade.
 
 ### Deploy binaries
 
-`scripts/deploy-windows-agent.sh` builds and hashes the 12 executables in
+`scripts/deploy-windows-agent.sh` builds and hashes the 13 executables in
 the [Windows deployment manifest](scripts/deploy-windows-binaries.ps1),
 reads the installed Scheduled Tasks and Watchdog configuration as the deployment
 map, preserves their exact actions, replaces only mapped binaries, and restores
@@ -595,8 +598,49 @@ Build requires a new output directory. Keep its `manifest.json` beside
 flag. The generation covers the emitted files. A local guide, Skill or
 `TASK.md` edit alone transfers zero runtime bytes. See the
 [projection and version contract](docs/design/repository-first-rule-workspaces.md#build-the-windows-payload).
-Keep existing v6 installations together until the versioned host migration.
-Never send a v7 workspace through the older full-tree sync scripts.
+
+### Deploy one Rule
+
+Use the configured [PC environment](.agents/skills/use-windows-pc/SKILL.md)
+and the [Rule deployment workflow](.agents/skills/deploy-windowsagent-rule/SKILL.md).
+Compare the frozen candidate with the installed generation. A no-op transfers
+no payload and writes no plan. Review the source revision, scoped dirty flag,
+changed paths, transfer bytes and both base identities before publishing.
+
+```bash
+go run ./cmd/windows-rule diff PathOfExileSteam.exe --candidate .build/poe2-v7 --plan .build/poe2-plan.json --json
+go run ./cmd/windows-rule deploy PathOfExileSteam.exe --candidate .build/poe2-v7 --plan .build/poe2-plan.json --json
+go run ./cmd/windows-rule verify PathOfExileSteam.exe --json
+go run ./cmd/windows-rule history PathOfExileSteam.exe --json
+```
+
+SFTP transfers the plan, inventory and changed files. Windows Execution runs
+`windows-rule-install.exe` once. The installer verifies the full candidate,
+checks the latest generation and deployment ID under a lock, then atomically
+replaces `Rules/active.json`. Capture and Watchdog stay running. A stale
+plan requires a new diff. A lost response requires `windows-rule reconcile
+--transaction <deployment-id>`. Verify a retained rollback with
+`windows-rule rollback <exe> --to <deployment-id>` followed by `verify`.
+Rollback creates a new deployment ID. Check the live foreground and observe
+the requested outcome independently.
+
+### Upgrade a legacy Rule store
+
+Coordinate a v6 upgrade with a binary maintenance window. From the matching
+checkout run `go run ./cmd/windows-rule migrate --installer
+.build/windows-rule-install.exe --json`. This prepares a sibling tree from
+the installed dependencies. It refuses descriptor, dependency or Rule-set
+drift. It leaves the running installation unchanged.
+
+Supply the reviewed `migration.deploymentId`, `planSha256` and
+`migration.result.indexSha256` as `-RuleMigrationId`, `-RulePlanSha256` and
+`-RuleIndexSha256` to [the binary coordinator](scripts/deploy-windows-binaries.ps1)
+alongside its normal payload root, deployment ID and checksum manifest digest.
+Include that exact installer binary. The coordinator rechecks the preparation,
+stops readers, switches both trees and verifies all live catalogs. It restores
+the previous installation on failure. Retain the migration backup under
+`RuleDeployments/migrations/<migration-id>/previous`. Fresh installations
+and ordinary hot updates skip this migration.
 
 ## HTTP API
 

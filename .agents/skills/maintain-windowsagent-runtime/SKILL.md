@@ -186,7 +186,12 @@ A code change does not authorize installation, restart, Scheduled Task changes,
 watchdog reconfiguration, event-token changes, Rule synchronization, or live
 game operation.
 
-After authorized runtime deployment:
+For an ordinary Rule change use [deploy-windowsagent-rule](../deploy-windowsagent-rule/SKILL.md).
+The [v6 upgrade](../../../README.md#upgrade-a-legacy-rule-store) coordinates a
+binary update and a prepared Rule store while readers are stopped. Preserve
+the previous tree until the new installation verifies.
+
+After authorized runtime deployment, perform these checks.
 
 1. build and verify the exact owning binary and PE subsystem;
 2. install through the documented installer or updater;

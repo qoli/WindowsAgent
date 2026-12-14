@@ -119,6 +119,10 @@ func project(dir, id string, source bool) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return projectDescriptor(dir, id, source, b)
+}
+
+func projectDescriptor(dir, id string, source bool, b []byte) (map[string][]byte, error) {
 	d, err := rules.ParseDescriptor(b)
 	if err != nil {
 		return nil, err

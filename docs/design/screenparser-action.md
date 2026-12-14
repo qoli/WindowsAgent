@@ -71,8 +71,8 @@ FP32, CPU substitution, and precision fallback are rejected.
 
 ## Installation migration
 
-The installer copies content-addressed runtime and model artifacts and syncs the
-Rule. It creates no Scheduled Task and starts no process. When present, it
+The installer copies content-addressed runtime and model artifacts. Publish
+the owning Rule separately with `windows-rule` after installing these prerequisites. It creates no Scheduled Task and starts no process. When present, it
 removes only the exact owned legacy ScreenParser loop and scene-reducer tasks;
 name collisions with different task descriptions fail without removal. Existing
 event journals and historical artifacts are preserved.

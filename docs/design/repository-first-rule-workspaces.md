@@ -1,7 +1,8 @@
 # Repository-first Rule workspaces
 
 **Partially landed.** Local routing, PoE2 tools, Companion retirement and v7
-packaging are complete. Versioned installation and admission remain pending.
+packaging are complete. Versioned installation and rollback are available.
+Version-aware admission remains pending.
 See the [design registry](README.md) and [Capture contract](capture-json-rule-navigation.md).
 
 ## Decision
@@ -305,7 +306,7 @@ digest and all staged files on Windows. Hashes detect drift and corruption.
 They do not authenticate a publisher. Keep the existing trusted-network
 boundary and restrict deployment to authorized, reviewed source.
 
-### Proposed code ownership
+### Code ownership
 
 | Package or command | Responsibility |
 | --- | --- |
@@ -444,9 +445,8 @@ by in-flight work and pending transactions from garbage collection.
 4. **Versioned installation.** Migrate existing installations into verified
    generations, preserve rollback material and switch all readers together.
    Implement SFTP transfer, one-shot installation, conflict checks, receipts
-   and rollback. Retire the old [full-tree deployer](../../scripts/deploy-windows-rules.py)
-   and [single-Rule sync](../../scripts/sync-windows-agent-rule.ps1) after
-   their callers migrate.
+   and rollback. The old full-tree and direct single-Rule sync scripts
+   have been removed. See the [upgrade procedure](../../README.md#upgrade-a-legacy-rule-store).
 5. **Version-aware operations.** Deliver status, Capture generation and
    admission preconditions. Move version-sensitive clients to the new
    contract. Complete concurrency, recovery and black-box acceptance.

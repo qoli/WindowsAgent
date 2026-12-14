@@ -88,6 +88,7 @@ if (-not (Test-Path -LiteralPath $sourceExecutable -PathType Leaf)) {
 Assert-GUIExecutable -Path $sourceExecutable -Label "capture agent executable"
 $sourceBinDir = Split-Path -Parent $sourceExecutable
 $runtimeSources = [ordered]@{
+    "windows-rule-install.exe" = Join-Path $sourceBinDir "windows-rule-install.exe"
     "windows-wgc-worker.exe" = Join-Path $sourceBinDir "windows-wgc-worker.exe"
     "windows-observation-job.exe" = Join-Path $sourceBinDir "windows-observation-job.exe"
     "windows-observation-script-runner.exe" = Join-Path $sourceBinDir "windows-observation-script-runner.exe"
@@ -255,6 +256,9 @@ $binDir = Join-Path $resolvedDataDir "bin"
 $logDir = Join-Path $resolvedDataDir "logs"
 $installedExecutable = Join-Path $binDir "windows-capture-agent.exe"
 $installedRules = Join-Path $resolvedDataDir "Rules"
+if ((Test-Path -LiteralPath $installedRules) -and !(Test-Path (Join-Path $installedRules "active.json")) -and @(Get-ChildItem -LiteralPath $installedRules -Force).Count) {
+    throw "Prepare the versioned migration before replacing a legacy Rule installation"
+}
 $logFile = Join-Path $logDir "agent.jsonl"
 $runtimeLogFile = Join-Path $logDir "runtime-stderr.log"
 $eventLogFile = Join-Path $logDir "event-stream.jsonl"
@@ -390,11 +394,10 @@ if (Test-Path -LiteralPath $eventTokenFile) {
 }
 New-Item -ItemType Directory -Path $eventDataDir -Force | Out-Null
 New-Item -ItemType Directory -Path $installedRules -Force | Out-Null
-foreach ($sourceRuleDirectory in $sourceRuleDirectories) {
-    & (Join-Path $PSScriptRoot "sync-windows-agent-rule.ps1") `
-        -SourceRulePath $sourceRuleDirectory.FullName `
-        -DestinationRulesDir $installedRules | Out-Null
-}
+# Source descriptors above identify required OCR bundles only. A separate
+# reviewed windows-rule transaction publishes each executable.
+& (Join-Path $binDir "windows-rule-install.exe") --operation init | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Rule index bootstrap failed" }
 
 function ConvertTo-NativeQuotedArgument {
     param([Parameter(Mandatory = $true)][string]$Value)
