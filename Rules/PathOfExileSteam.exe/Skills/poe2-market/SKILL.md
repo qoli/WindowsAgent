@@ -13,7 +13,7 @@ Do not make a live request for an explicitly offline review.
 
 The [market command](scripts/poe2_market.py) uses the
 [shared trade client](../../Tools/README.md#trade-session) on the Harness
-host. It requires Python 3.10+ and the standard library on POSIX. No game,
+host. It requires Python 3.10+ and `cryptography` on POSIX. No game,
 profile authorization or device input is involved. The shared cookie header
 is maintained in the gitignored `Tools/.env` with
 [poe2_cookie_cdp.py](../../Tools/poe2_cookie_cdp.py) from Arc. If the cookie is
@@ -41,8 +41,10 @@ Rules/PathOfExileSteam.exe/Tools/harness.sh market < request.json
 2. The command submits one search and fetches the selected IDs in one
    batch if nonempty. Read `searchedAt`, `fetchedAt`, `total`, `returned`,
    `missingIds`, `coverage` and `quota` where present. Preserve the search
-   ID and each selected listing's full ID and `travelRef` in the private
-   report. No action ticket or session material belongs in a report.
+   ID, full listing IDs and any `travelRef` objects in the private report.
+   A reference exists only when the site supplied a hideout ticket and the
+   seller and quote are known. The ticket stays encrypted in the local
+   ledger. Keep the full reference ready for immediate travel.
 3. For a known listing, pass exactly `league`, `searchId` and `id` from that
    report. The ID must be the full 64 lowercase hex digits. This costs
    one detail lookup and no search. An unavailable result does not prove
@@ -64,6 +66,6 @@ zero matches applies only to the selected filters. Compare requirements,
 modifiers and quality with the current character. Item DPS alone cannot
 establish combat DPS or equipability.
 
-Stop at advice. Only an explicit request to travel for the selected quote
-moves to [Travel to Hideout](../poe2-travel-to-hideout/SKILL.md). Never
-contact a seller, buy or spend currency.
+A lookup ends at advice. When the player asks to go, pass the selected
+`travelRef` directly to [Travel to Hideout](../poe2-travel-to-hideout/SKILL.md)
+without confirmation or another lookup. Never buy or spend currency.

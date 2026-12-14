@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 import poe2_player_state as profile
-from poe2_evidence import StateError, fields, read_input, require, utc
+from poe2_evidence import StateError, fields, number, read_input, require, utc
 
 
 def private_dir(path, *, create=True):
@@ -69,6 +69,41 @@ def save_json(path, data):
             tmp.unlink(missing_ok=True)
 
 
+def gem_coverage(stash):
+    """Footer counts and positively identified items answer different questions."""
+    pages = []
+    for tab in stash["tabs"]:
+        if tab["layout"] != "GEMS_VISIBLE":
+            continue
+        total, items = tab["reportedCount"], tab["items"]
+        require(
+            (total is None or number(total, 0, 99999))
+            and isinstance(items, list)
+            and len({(i["row"], i["column"]) for i in items}) == len(items)
+            and (
+                tab["result"] == "PARTIAL"
+                or (
+                    tab["result"] == "COMPLETE"
+                    and total == len(items)
+                    and not tab["unresolved"]
+                )
+            ),
+            "SNAPSHOT_GEM_COUNTS",
+        )
+        pages.append(
+            {
+                "index": tab["index"],
+                "reportedCount": total,
+                "identified": len(items),
+                "unidentified": total - len(items)
+                if total is not None and total >= len(items)
+                else None,
+                "result": tab["result"],
+            }
+        )
+    return pages
+
+
 def save_snapshot(name, panel):
     """Archive only the verified watcher crops, after the Harness reads the name."""
     fields(
@@ -96,6 +131,7 @@ def save_snapshot(name, panel):
         and utc(panel["capturedAt"]) <= utc(stash["verifiedAt"]),
         "SNAPSHOT_MISMATCH",
     )
+    gems = gem_coverage(stash)
     images = {"character.png": panel}
     if stash["currencyImage"] is not None:
         images["currency.png"] = stash["currencyImage"]
@@ -133,6 +169,7 @@ def save_snapshot(name, panel):
         "characterImage": dict(panel, image_path=str(dest / "character.png")),
         "stash": {
             "json_path": str(dest / "stash.json"),
+            "gemCoverage": gems,
             **{
                 k: stash[k]
                 for k in ("result", "tabCount", "verifiedAt", "currencyImage")

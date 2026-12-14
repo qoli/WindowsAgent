@@ -13,27 +13,29 @@ local trade cookie lives only in the gitignored `Tools/.env`.
 
 | Player intent | Open this Skill |
 | --- | --- |
-| Match a roster, review a character export, equipment or supplied materials | [poe2-player-profile](Skills/poe2-player-profile/SKILL.md) |
+| Read a saved character or refresh equipment, passives and skills from GGG | [poe2-player-profile](Skills/poe2-player-profile/SKILL.md) |
 | Identify socketed supports and missing link evidence | [poe2-skill-links](Skills/poe2-skill-links/SKILL.md) |
 | Find, compare, bookmark or follow a Build, a variant or a similar player's setup | [poe2-build-search](Skills/poe2-build-search/SKILL.md) |
 | Save a structured Build with a character snapshot or review the next upgrade | [poe2-build-progress](Skills/poe2-build-progress/SKILL.md) |
 | Read a character panel, personal stash index or fixed currency amounts | [poe2-snapshot](Skills/poe2-snapshot/SKILL.md) |
 | Classify stash review entries for sale to an NPC, salvage or keeping, or confirm a cleanup batch | [poe2-stash-cleanup](Skills/poe2-stash-cleanup/SKILL.md) |
 | Search for Instant Buyout items, recheck a listing, compare asking prices and gold fees | [poe2-market](Skills/poe2-market/SKILL.md) |
-| Preview or request Travel to Hideout for one Instant Buyout listing (前往賣家藏身處) | [poe2-travel-to-hideout](Skills/poe2-travel-to-hideout/SKILL.md) |
+| Go directly to one Instant Buyout seller via Travel to Hideout (前往賣家藏身處) | [poe2-travel-to-hideout](Skills/poe2-travel-to-hideout/SKILL.md) |
 
-A full snapshot supplies the character name and private folder. Use build
-search for discovery and build progress for the selected guide in that folder.
+A full snapshot supplies the character name and private folder. Use the
+player profile Skill to read the saved export or refresh it directly with
+the existing GGG authorization. Use build search for discovery and build
+progress for the selected guide in that folder.
 
 For "what can I sell?" start with the supplied evidence. A stash review
 belongs to cleanup. A trade listing belongs to market analysis. If the
 destination is ambiguous, clarify it before proposing a sale or transfer.
 
-Market advice never authorizes travel. Use the local market and travel
-commands. They refresh an invalid cookie from Arc CDP automatically once; if
-Arc login is also expired, ask the player to log in again in Arc. Never open
-a sign-in page or switch providers on a trade failure. Travel ends before
-purchase. Apply the live gates below for Windows evidence.
+Use the local market and travel commands. A market lookup alone never
+triggers travel. On a direct travel request use the selected travelRef
+immediately, with no confirmation or Windows preflight. Travel ends before
+purchase. Only market reads can refresh a cookie from Arc. The live gates
+below apply to Windows evidence and input.
 
 Skill names are local only. Never turn a Skill name into a Windows capability
 ID. If an entry cannot be opened, stop and report the missing guidance.

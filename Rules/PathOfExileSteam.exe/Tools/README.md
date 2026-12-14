@@ -13,6 +13,23 @@ on the Harness host.
 An explicit build also selects [build progress](../Skills/poe2-build-progress/SKILL.md),
 which uses [skill links](../Skills/poe2-skill-links/SKILL.md).
 
+For current data, `harness.sh profile` reads the GGG roster and selected
+character from the Harness. Pass the saved snapshot or its `character`
+object. The command also accepts `{"mode":"STATUS"}` for local diagnostics
+and `{"mode":"AUTHORIZE"}` for initial authorization. Only authorization can
+open Arc through local CDP on port 9222. The loopback PKCE callback runs
+for up to ten minutes on the registered port at `/callback`.
+
+Use macOS Python 3.10+ with `keyring` (tested with 25.7.0) and `certifi`.
+Keep the registered public application in the existing private
+`${XDG_CONFIG_HOME:-$HOME/.config}/windowsagent/companion/app.json`.
+Set only `clientId`, `contact` and the integer `port` for the registered
+loopback address. Use directory mode 0700 and file mode 0600.
+The Harness stores only the grant in macOS Keychain, keyed by application
+and scope. GGG controls its [lifetime and renewal](https://www.pathofexile.com/developer/docs/authorization).
+Only the selected character's sanitized export goes to the working profile.
+Do not send it to Windows or include it in the checkout.
+
 ## Find a Build
 
 `harness.sh build-search` belongs to [build search](../Skills/poe2-build-search/SKILL.md).
@@ -24,8 +41,8 @@ It uses the standard library and needs no PC or account.
 
 `harness.sh market` belongs to [market](../Skills/poe2-market/SKILL.md).
 `harness.sh travel` belongs to [Travel to Hideout](../Skills/poe2-travel-to-hideout/SKILL.md).
-Both use the same local cookie header and the trade website's JSON service,
-which is outside GGG's
+Both use Python 3.10+, `cryptography`, the same local cookie header and the
+trade website's JSON service, which is outside GGG's
 [documented OAuth scopes](https://www.pathofexile.com/developer/docs/authorization).
 The character grant cannot authorize a market operation. Changes in the
 website contract can stop these commands.
@@ -46,7 +63,7 @@ trade request. Process environment `POE_COOKIE` or `POESESSID` /
 `POE_CF_CLEARANCE` overrides that file. `POE2_CDP_BASE` overrides the default
 `http://localhost:9222` CDP endpoint.
 
-`market` and `travel` call the same refresh automatically when the env cookie
+`market` calls the refresh automatically when the env cookie
 is missing or invalid, when the ledger has blocked its cookie revision, when
 the site returns 401, or when a read response lacks the `Account` rate-limit
 rule (a stale cookie is treated as anonymous with `Ip`-only limits). If Arc
@@ -59,7 +76,7 @@ keep no cookie jar and never open a sign-in page. Never commit `.env` or copy
 credentials into requests, shell history or reports.
 
 The trade commands use an existing owner-only directory outside the checkout
-for cooldowns and one-shot travel approvals. The default is
+for cooldowns and short-lived hideout tickets. The default is
 `~/.config/windowsagent/poe2-trade`; the operator can set `POE2_TRADE_HOME`
 to an absolute private directory for a different profile.
 
@@ -72,17 +89,23 @@ creates the private lock and database if absent. `PRESENT_UNVERIFIED` only
 means the local cookie header passed validation. A read response without an
 `Account` quota rule triggers one refresh from Arc and retry; if it remains
 unconfirmed the command stops with `TRADE_ACCOUNT_QUOTA_UNCONFIRMED` before
-any follow-up request. A 401 blocks that cookie value and triggers one
+any follow-up request. A market 401 blocks that cookie value and triggers one
 refresh. A 403 or challenge never discards a valid cookie. Do not try another
 identity, open a browser or retry beyond the single automatic refresh.
 
+Pass the selected market row's `travelRef` directly to `harness.sh travel`.
+Market stores the site's hideout ticket encrypted with AES-GCM under a key
+derived from the current cookie. A reference is usable until the earlier
+of the ticket expiry and five minutes. The ledger deletes it before POST
+and clears stale entries on subsequent market reads. Travel makes no
+preflight, browser, lookup or retry request, even on HTTP 401.
+
 - [poe2_cookie_cdp.py](poe2_cookie_cdp.py) reads the Arc CDP cookie and
   updates `Tools/.env`. It is a cookie reader only.
-- [poe2_trade_client.py](poe2_trade_client.py) owns HTTPS, cookie header
-  loading and the single-use in-memory hideout action. It never follows
-  redirects.
+- [poe2_trade_client.py](poe2_trade_client.py) owns HTTPS, cookie loading
+  and ticket encryption. It never follows redirects.
 - [poe2_trade_limits.py](poe2_trade_limits.py) serializes operations,
-  persists server policy cooldowns and consumes approval IDs in a private
+  persists server policy cooldowns and consumes tickets in a private
   ledger. A busy profile fails immediately.
 - [poe2_trade.py](poe2_trade.py) matches league and ID, projects the item,
   and binds the quote without exporting seller details or action tokens.

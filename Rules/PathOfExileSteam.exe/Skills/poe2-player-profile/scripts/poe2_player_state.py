@@ -320,6 +320,17 @@ def _compose(request):
         "screens": [],
         "maxObservationAgeSeconds": MAX_AGE,
     }
+    for key in (
+        "experience",
+        "classId",
+        "ascendancyClass",
+        "passives",
+        "passiveSkills",
+        "jewels",
+        "stats",
+    ):
+        if key in result:
+            state[key] = result[key]
     if observation is not None:
         scans, screens = observation.get("scans", []), observation.get("screens", [])
         require(

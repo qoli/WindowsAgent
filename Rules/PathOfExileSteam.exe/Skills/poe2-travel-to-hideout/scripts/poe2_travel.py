@@ -1,13 +1,12 @@
-"""One quote, one fresh check, at most one approved hideout request."""
+"""Consume a market travelRef and send a single hideout request."""
 
 import json
-import re
 import sqlite3
 import sys
 from urllib.parse import quote as quote_url
 
 from poe2_evidence import StateError, fields, number, read_input, require
-from poe2_trade import fetch, listing_id, positive, search_id, valid_league, valid_text
+from poe2_trade import digest, listing_id, positive, search_id, valid_league, valid_text
 from poe2_trade_client import HOST, trade_client
 
 
@@ -29,7 +28,7 @@ def validate(quote):
     )
 
 
-def dispatch(client, quote, approval):
+def dispatch(client, quote):
     selected = quote["id"]
     referer = (
         "https://"
@@ -39,13 +38,11 @@ def dispatch(client, quote, approval):
         + "/"
         + quote["searchId"]
     )
-    outcome = {"id": selected, "approvalId": approval, "arrival": "UNVERIFIED"}
+    outcome = {"id": selected, "arrival": "UNVERIFIED"}
+    ticket = client.take_hideout(digest([client.profile, quote]))
     try:
-        response = client.travel(selected, approval, referer)
+        response = client.travel(ticket, referer)
     except StateError as exc:
-        # If no attempt was claimed, no bytes could have been sent.
-        if not client.ledger.consumed(approval):
-            raise
         status = exc.detail.get("httpStatus")
         rejected = status in (400, 401, 403, 404, 409, 410, 422, 429)
         return {
@@ -66,41 +63,10 @@ def dispatch(client, quote, approval):
     return {**outcome, "status": "DELIVERY_UNKNOWN"}
 
 
-def run(data):
-    fields(data, ["mode", "quote"], ["approvalId"])
-    quote = data["quote"]
+def run(quote):
     validate(quote)
-    apply = data["mode"] == "APPLY"
-    approval = data.get("approvalId")
-    if apply:
-        require(
-            isinstance(approval, str) and re.fullmatch("[0-9a-f]{32}", approval),
-            "APPROVAL_REQUIRED",
-        )
-    else:
-        require(data["mode"] == "PREVIEW" and "approvalId" not in data)
-    with trade_client() as client:
-        if apply:
-            require(not client.ledger.consumed(approval), "APPROVAL_CONSUMED")
-            client.ledger.check("travel")
-        report = fetch(
-            client, quote["league"], quote["searchId"], [quote["id"]], for_travel=True
-        )
-        require(report["returned"] == 1, "LISTING_UNAVAILABLE")
-        current = report["listings"][0]
-        require(current.get("travelRef") == quote, "QUOTE_CHANGED")
-        available = client.can_travel(quote["id"])
-        if not apply:
-            return {
-                "status": "PREVIEW",
-                "fetchedAt": report["fetchedAt"],
-                "listing": current,
-                "quota": client.quotas,
-                "travelOffered": available,
-                "dispatched": False,
-            }
-        require(available, "TRAVEL_UNAVAILABLE")
-        return dispatch(client, quote, approval)
+    with trade_client(travel=True) as client:
+        return dispatch(client, quote)
 
 
 if __name__ == "__main__":

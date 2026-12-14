@@ -30,7 +30,6 @@ from poe2_trade_limits import locked_ledger  # noqa: E402
 LEAGUE = "Example League"
 ID = "a" * 64
 OTHER = "b" * 64
-APPROVAL = "c" * 32
 LOOKUP = {"league": LEAGUE, "id": ID, "searchId": "sample"}
 QUERY = {
     "league": LEAGUE,
@@ -386,7 +385,16 @@ class TradeTests(unittest.TestCase):
         before = self.env_file.read_text(encoding="utf-8")
         first = market.run(LOOKUP)
         second = market.run(LOOKUP)
+        # Every successful fetch issues a distinct reference. The quote and
+        # the outgoing cookie must remain identical across these requests.
+        self.assertNotEqual(
+            first["listings"][0]["travelRef"].pop("fingerprint"),
+            second["listings"][0]["travelRef"].pop("fingerprint"),
+        )
         self.assertEqual(first["listings"], second["listings"])
+        self.assertEqual(
+            self.calls[0][1]["headers"]["Cookie"], self.calls[1][1]["headers"]["Cookie"]
+        )
         self.assertEqual(self.env_file.read_text(encoding="utf-8"), before)
         self.assertIn("sensitive_session", self.calls[1][1]["headers"]["Cookie"])
         self.assertNotIn("sensitive_new", self.calls[1][1]["headers"]["Cookie"])
@@ -523,142 +531,137 @@ class TradeTests(unittest.TestCase):
             self.assertEqual(json.loads(busy.stderr)["error"]["code"], "TRADE_BUSY")
         self.assertEqual(self.command("market", {"mode": "STATUS"}).returncode, 0)
 
-    def test_exact_selection_preview_apply_and_restart(self):
+    def test_travel_consumes_private_ticket_with_one_post_and_no_lookup(self):
         quote = self.quote()
-        self.responses.extend(
-            [
-                Reply({"result": [listing()]}),
-                Reply({"result": [listing()]}),
-                Reply({"success": True}),
-            ]
-        )
-        preview = travel.run({"mode": "PREVIEW", "quote": quote})
-        self.assertTrue(preview["travelOffered"])
-        self.assertFalse(preview["dispatched"])
-        self.assertNotIn("sensitive_", json.dumps(preview))
-        command = {"mode": "APPLY", "quote": quote, "approvalId": APPROVAL}
-        result = travel.run(command)
-        self.assertEqual(result["status"], "ACKNOWLEDGED")
-        self.assertEqual(result["arrival"], "UNVERIFIED")
-        self.assertNotIn("sensitive_", json.dumps(result))
-        self.assertEqual([c[0][0] for c in self.calls], ["GET", "GET", "GET", "POST"])
+        self.assertNotIn(b"sensitive_", (self.home / "trade.sqlite3").read_bytes())
+        self.calls.clear()
+        self.responses.append(Reply({"success": True}))
+        with patch("poe2_cookie_cdp.refresh") as refresh:
+            result = travel.run(quote)
+        refresh.assert_not_called()
         self.assertEqual(
-            json.loads(self.calls[-1][1]["body"]), {"token": "sensitive_action"}
+            result, {"id": ID, "status": "ACKNOWLEDGED", "arrival": "UNVERIFIED"}
         )
-        post_headers = {k.lower(): v for k, v in self.calls[-1][1]["headers"].items()}
-        self.assertEqual(post_headers["x-requested-with"], "XMLHttpRequest")
+        self.assertEqual([c[0] for c in self.calls], [("POST", "/api/trade2/whisper")])
         self.assertEqual(
-            post_headers["referer"],
+            json.loads(self.calls[0][1]["body"]), {"token": "sensitive_action"}
+        )
+        headers = {k.lower(): v for k, v in self.calls[0][1]["headers"].items()}
+        self.assertEqual(headers["x-requested-with"], "XMLHttpRequest")
+        self.assertEqual(
+            headers["referer"],
             "https://www.pathofexile.com/trade2/search/poe2/Example%20League/sample",
         )
-        replay = self.command("travel", command)
+        replay = self.command("travel", quote)
         self.assertEqual(
-            json.loads(replay.stderr)["error"]["code"], "APPROVAL_CONSUMED"
+            json.loads(replay.stderr)["error"]["code"], "TRAVEL_UNAVAILABLE"
         )
 
-    def test_uncertain_delivery_never_retries(self):
-        quote = self.quote()
-        for n, (reply, status) in enumerate(
-            [
-                (TimeoutError("sensitive_body"), "DELIVERY_UNKNOWN"),
-                (Reply(b"unexpected"), "DELIVERY_UNKNOWN"),
-                (Reply({}), "DELIVERY_UNKNOWN"),
-                (Reply({"error": {"message": "sensitive_error"}}), "REJECTED"),
-                (Reply({"success": False}), "REJECTED"),
-                (Reply(status=403, **{"cf-mitigated": "challenge"}), "REJECTED"),
-            ]
-        ):
-            command = {"mode": "APPLY", "quote": quote, "approvalId": f"{n:032x}"}
-            self.responses.extend([Reply({"result": [listing()]}), reply])
-            before = len(self.calls)
-            outcome = travel.run(command)
-            self.assertEqual(outcome["status"], status)
-            self.assertNotIn("sensitive_", json.dumps(outcome))
-            with self.assertRaisesRegex(StateError, "APPROVAL_CONSUMED"):
-                travel.run(command)
-            self.assertEqual(len(self.calls), before + 2)
+    def test_an_identical_lookup_cannot_restore_a_consumed_reference(self):
+        first = self.quote()
+        self.responses.append(Reply({"success": True}))
+        self.assertEqual(travel.run(first)["status"], "ACKNOWLEDGED")
+        second = self.quote()
+        self.assertNotEqual(first["fingerprint"], second["fingerprint"])
+        self.calls.clear()
+        with self.assertRaisesRegex(StateError, "TRAVEL_UNAVAILABLE"):
+            travel.run(first)
+        self.assertFalse(self.calls)
+        self.responses.append(Reply({"success": True}))
+        self.assertEqual(travel.run(second)["status"], "ACKNOWLEDGED")
+        self.assertEqual(len(self.calls), 1)
 
-    def test_travel_preview_auto_refreshes_missing_env_with_same_cookie(self):
-        quote = self.quote()
-        self.env_file.unlink()
-        self.responses.append(Reply({"result": [listing()]}))
-        with patch(
-            "poe2_cookie_cdp.refresh", side_effect=self.refresh_to()
-        ) as refresh:
-            preview = travel.run({"mode": "PREVIEW", "quote": quote})
-        refresh.assert_called_once()
-        self.assertTrue(preview["travelOffered"])
-        self.assertFalse(preview["dispatched"])
-
-    def test_travel_apply_auto_refreshes_401_and_keeps_single_approval(self):
-        quote = self.quote()
+    def test_travel_batch_selects_issued_hideout_only(self):
+        other = listing(OTHER)
+        del other["listing"]["hideout_token"]
         self.responses.extend(
             [
-                Reply({"result": [listing()]}),
-                Reply(status=401),
+                Reply({"id": "sample", "total": 2, "result": [ID, OTHER]}),
+                Reply({"result": [other, listing()]}),
                 Reply({"success": True}),
             ]
         )
-        command = {"mode": "APPLY", "quote": quote, "approvalId": APPROVAL}
-        with patch(
-            "poe2_cookie_cdp.refresh",
-            side_effect=self.refresh_to("sensitive_session_2"),
-        ) as refresh:
-            result = travel.run(command)
-        refresh.assert_called_once()
-        self.assertEqual(result["status"], "ACKNOWLEDGED")
-        self.assertEqual([call[0][0] for call in self.calls], ["GET", "GET", "POST", "POST"])
+        first, second = market.run(QUERY)["listings"]
+        self.assertNotIn("travelRef", second)
+        self.calls.clear()
+        self.assertEqual(travel.run(first["travelRef"])["status"], "ACKNOWLEDGED")
+        self.assertEqual(len(self.calls), 1)
         self.assertEqual(
-            json.loads(self.calls[-1][1]["body"]), {"token": "sensitive_action"}
-        )
-        self.assertIn("sensitive_session_2", self.calls[-1][1]["headers"]["Cookie"])
-        replay = self.command("travel", command)
-        self.assertEqual(
-            json.loads(replay.stderr)["error"]["code"], "APPROVAL_CONSUMED"
+            json.loads(self.calls[0][1]["body"]), {"token": "sensitive_action"}
         )
 
-    def test_missing_approval_injected_fields_changed_identity_and_price(self):
+    def test_uncertain_delivery_and_rejection_never_retry(self):
+        for reply, status in [
+            (TimeoutError("sensitive_body"), "DELIVERY_UNKNOWN"),
+            (Reply(b"unexpected"), "DELIVERY_UNKNOWN"),
+            (Reply({}), "DELIVERY_UNKNOWN"),
+            (Reply({"error": {"message": "sensitive_error"}}), "REJECTED"),
+            (Reply({"success": False}), "REJECTED"),
+            (Reply(status=403, **{"cf-mitigated": "challenge"}), "REJECTED"),
+        ]:
+            quote = self.quote()
+            self.responses.append(reply)
+            before = len(self.calls)
+            outcome = travel.run(quote)
+            self.assertEqual(outcome["status"], status)
+            self.assertNotIn("sensitive_", json.dumps(outcome))
+            with self.assertRaisesRegex(StateError, "TRAVEL_UNAVAILABLE"):
+                travel.run(quote)
+            self.assertEqual(len(self.calls), before + 1)
+
+    def test_travel_never_refreshes_or_reposts_on_401(self):
         quote = self.quote()
-        command = {"mode": "APPLY", "quote": quote, "approvalId": APPROVAL}
+        self.responses.append(Reply(status=401))
+        self.calls.clear()
+        with patch("poe2_cookie_cdp.refresh") as refresh:
+            result = travel.run(quote)
+            with self.assertRaisesRegex(StateError, "MARKET_AUTH_REQUIRED"):
+                travel.run(quote)
+            refresh.assert_not_called()
+        self.assertEqual(result["status"], "REJECTED")
+        self.assertEqual(result["error"]["httpStatus"], 401)
+        self.assertEqual([c[0][0] for c in self.calls], ["POST"])
+
+    def test_travel_cannot_inject_rebind_or_revive_a_ticket(self):
+        quote = self.quote()
+        self.calls.clear()
         for invalid in [
+            {"mode": "PREVIEW", "quote": quote},
             {"mode": "APPLY", "quote": quote},
-            {**command, "token": "override"},
-            {**command, "approvalId": "../bad"},
-            {**command, "mode": "PREVIEW"},
-            {**command, "quote": {**quote, "fee": True}},
+            {**quote, "token": "override"},
+            {**quote, "id": OTHER},
+            {**quote, "searchId": "other"},
+            {**quote, "fee": True},
+            {**quote, "fee": 0},
+            {**quote, "price": {**quote["price"], "amount": 2}},
         ]:
             with self.assertRaises(StateError):
                 travel.run(invalid)
-        for keys, new in [
-            (("item", "name"), "Different"),
-            (("item", "explicitMods"), ["Changed"]),
-            (("listing", "account", "name"), "Changed"),
-            (("listing", "price", "amount"), 2),
-            (("listing", "price", "currency"), "different"),
-            (("listing", "fee"), 0),
-        ]:
-            row = listing()
-            parent = row
-            for k in keys[:-1]:
-                parent = parent[k]
-            parent[keys[-1]] = new
-            self.responses.append(Reply({"result": [row]}))
-            with self.assertRaisesRegex(StateError, "QUOTE_CHANGED"):
-                travel.run(command)
-        no_action = listing()
-        del no_action["listing"]["hideout_token"]
-        self.responses.extend(
-            [Reply({"result": [no_action]}), Reply({"result": [None]})]
-        )
-        with self.assertRaisesRegex(StateError, "TRAVEL_UNAVAILABLE"):
-            travel.run(command)
-        with self.assertRaisesRegex(StateError, "LISTING_UNAVAILABLE"):
-            travel.run(command)
         self.env_file.unlink()
+        with patch("poe2_cookie_cdp.refresh") as refresh:
+            with self.assertRaisesRegex(StateError, "TRADE_SESSION_MISSING"):
+                travel.run(quote)
+            refresh.assert_not_called()
         self.issue("sensitive_session_2")
-        self.responses.append(Reply({"result": [listing()]}))
-        with self.assertRaisesRegex(StateError, "QUOTE_CHANGED"):
-            travel.run(command)
+        with self.assertRaisesRegex(StateError, "TRAVEL_UNAVAILABLE"):
+            travel.run(quote)
+        self.assertFalse(self.calls)
+
+    def test_expiry_tampering_and_cooldown_end_locally(self):
+        quote = self.quote()
+        with patch("poe2_trade_limits.time.time", return_value=10**10):
+            with self.assertRaisesRegex(StateError, "TRAVEL_EXPIRED"):
+                travel.run(quote)
+        quote = self.quote()
+        with locked_ledger(self.home) as ledger:
+            ledger.db.execute("UPDATE hideouts SET ticket = zeroblob(64)")
+        with self.assertRaisesRegex(StateError, "TRAVEL_UNAVAILABLE"):
+            travel.run(quote)
+        quote = self.quote()
+        with locked_ledger(self.home) as ledger:
+            ledger.observe("travel", 429, {"Retry-After": "11"})
+        with self.assertRaisesRegex(StateError, "TRADE_COOLDOWN"):
+            travel.run(quote)
         self.assertTrue(all(call[0][0] == "GET" for call in self.calls))
 
 

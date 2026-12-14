@@ -6,8 +6,8 @@ description: Collect a Path of Exile 2 snapshot, read the character name from th
 # Read the character panel and personal stash
 
 For existing evidence, read only the supplied artifacts and report their
-times and limits. Never describe them as a live refresh. For an offline
-account export use [player profile](../poe2-player-profile/SKILL.md).
+times and limits. Never describe them as a live refresh. For a saved or refreshed
+GGG character use [player profile](../poe2-player-profile/SKILL.md).
 For detailed equipment modifiers use [stash review](../poe2-stash-cleanup/SKILL.md).
 
 Before any live request follow the [Live operations](../../AGENTS.md).
@@ -102,6 +102,14 @@ Preserve errors and never import previous runs.
   the whole index and each tab. Preserve unresolved positions and special
   section counts. A nonzero or unreadable category counter cannot identify
   its contents. Do not derive full modifiers or count cells as items.
+- For each gem tab report `stash.gemCoverage` separately. Give the footer
+  `reportedCount`, the number `identified` by fresh copies, and the
+  remaining `unidentified` count. For older snapshots read each
+  `GEMS_VISIBLE` tab in the saved stash. Compare `reportedCount` with the
+  length of `items`. If the footer is missing or below the identified count,
+  report the discrepancy and leave the difference unknown. An empty
+  `unresolved` list describes only the checked slots. For PARTIAL coverage,
+  never claim a gem type or level is absent, or assign one to the gap.
 - `stash.currencyImage.image_path`, when present, uses the Currency rules
   above. The tab has result IMAGE and no item list.
 

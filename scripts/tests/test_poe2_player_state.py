@@ -20,6 +20,7 @@ sys.path[:0] = [
     str(WORKSPACE / "Skills/poe2-build-progress/scripts"),
     str(WORKSPACE / "Skills/poe2-skill-links/scripts"),
 ]
+import poe2_ggg as ggg  # noqa: E402
 import poe2_offline as offline  # noqa: E402
 import poe2_player_state as player  # noqa: E402
 from poe2_evidence import read_input  # noqa: E402
@@ -78,6 +79,49 @@ def campaign_fixture():
     os.environ.get("POE2_TEST_PROFILE"), "requires a private saved snapshot and guide"
 )
 class SavedGuideTests(unittest.TestCase):
+    def test_real_gem_coverage_keeps_the_footer_separate(self):
+        folder = Path(os.environ["POE2_TEST_PROFILE"]).resolve()
+        self.assertFalse(folder.is_relative_to(ROOT))
+        stash = offline.read_json(folder / "data/poe_stash.json")
+        tabs = [tab for tab in stash["tabs"] if tab["layout"] == "GEMS_VISIBLE"]
+        if not tabs:
+            self.skipTest("no gem tab in this snapshot")
+        pages = offline.gem_coverage(stash)
+        self.assertEqual(len(pages), len(tabs))
+        for page, tab in zip(pages, tabs):
+            total = tab["reportedCount"]
+            self.assertEqual(page["reportedCount"], total)
+            self.assertEqual(page["identified"], len(tab["items"]))
+            if total is None or total < page["identified"]:
+                self.assertIsNone(page["unidentified"])
+            else:
+                self.assertEqual(page["identified"] + page["unidentified"], total)
+            if total != page["identified"]:
+                self.assertEqual(page["result"], "PARTIAL")
+                with self.assertRaisesRegex(offline.StateError, "SNAPSHOT_GEM_COUNTS"):
+                    offline.gem_coverage({"tabs": [dict(tab, result="COMPLETE")]})
+
+    def test_saved_ggg_export_is_reusable_without_a_login(self):
+        folder = Path(os.environ["POE2_TEST_PROFILE"]).resolve()
+        self.assertFalse(folder.is_relative_to(ROOT))
+        path = folder / "data/poe_profile.json"
+        if not path.exists():
+            self.skipTest("no saved GGG export")
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        export = offline.read_json(path)
+        self.assertTrue(ggg.scrub(export) == export)
+        with (
+            patch.object(ggg, "request", side_effect=AssertionError),
+            patch.object(ggg, "consent", side_effect=AssertionError),
+        ):
+            state = offline.compose(export)
+        self.assertTrue(state["character"]["name"] == folder.name)
+        self.assertEqual(state["profile"]["source"], "ggg.character")
+        for key in ("skills", "equipment"):
+            self.assertTrue(state[key] == export["profile"]["sections"][key])
+        if "passives" in export["profile"]:
+            self.assertTrue(state["passives"] == export["profile"]["passives"])
+
     def test_reimport_real_guide_and_resume_offline(self):
         folder = Path(os.environ["POE2_TEST_PROFILE"]).resolve()
         self.assertFalse(folder.is_relative_to(ROOT))
@@ -223,6 +267,35 @@ def report(kind="stash", layout="GEMS_FIRST_ROW", mode="COPY"):
         "state": "COMPLETED",
         "output": output,
     }
+
+
+class GGGAccessTests(unittest.TestCase):
+    def test_read_without_a_grant_cannot_launch_consent(self):
+        from unittest.mock import Mock
+
+        store = Mock()
+        store.get_password.return_value = None
+        with (
+            patch.object(ggg, "consent", side_effect=AssertionError),
+            patch.object(ggg, "request", side_effect=AssertionError),
+        ):
+            session = ggg.Session({"clientId": "unconfigured"}, store)
+            self.assertFalse(session.status()["accessValid"])
+            self.assertFalse(session.status()["refreshAvailable"])
+            with self.assertRaisesRegex(offline.StateError, "GGG_AUTH_REQUIRED"):
+                session.read(ggg.ROSTER)
+            store.set_password.assert_not_called()
+
+    def test_invalid_profile_input_never_touches_a_grant(self):
+        with patch.object(ggg, "registration", side_effect=AssertionError):
+            for data in (
+                {},
+                {"mode": "AUTHORIZE", "name": ""},
+                {"name": ".."},
+                {"mode": "REFRESH"},
+            ):
+                with self.assertRaises(offline.StateError):
+                    ggg.run(data)
 
 
 class PlayerStateTests(unittest.TestCase):

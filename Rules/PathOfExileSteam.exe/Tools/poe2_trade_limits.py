@@ -90,14 +90,17 @@ def windows(headers):
 
 
 class Ledger:
-    """A lock spans the command. Each response and travel claim commits immediately."""
+    """Hold the process lock through each request. Consume tickets before sending."""
 
     def __init__(self, db):
         self.db = db
         db.executescript("""
             CREATE TABLE IF NOT EXISTS policies (bucket TEXT PRIMARY KEY, policy TEXT);
             CREATE TABLE IF NOT EXISTS cooldown (policy TEXT PRIMARY KEY, deadline REAL);
-            CREATE TABLE IF NOT EXISTS attempts (approval TEXT PRIMARY KEY, created REAL);
+            PRAGMA secure_delete=ON;
+            CREATE TABLE IF NOT EXISTS hideouts (
+                ref TEXT PRIMARY KEY, ticket BLOB NOT NULL, expires REAL NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS profile (id INTEGER PRIMARY KEY, revision TEXT, binding TEXT);
             CREATE TABLE IF NOT EXISTS rejected (id INTEGER PRIMARY KEY, revision TEXT);
         """)
@@ -109,6 +112,7 @@ class Ledger:
         ).fetchone()
         if row and row[0] == revision:
             return row[1]
+        self.db.execute("DELETE FROM hideouts")
         self.db.execute(
             "INSERT OR REPLACE INTO profile VALUES (1,?,?)", (revision, binding)
         )
@@ -171,21 +175,29 @@ class Ledger:
             )
         return duration
 
-    def consumed(self, approval):
-        return (
-            self.db.execute(
-                "SELECT 1 FROM attempts WHERE approval=?", (approval,)
-            ).fetchone()
-            is not None
-        )
-
-    def consume(self, approval):
-        try:
-            self.db.execute(
-                "INSERT INTO attempts VALUES (?,?)", (approval, time.time())
+    def remember_hideouts(self, tickets):
+        # A market batch is at most ten rows. Keep action tokens only in the
+        # owner-only ledger, encrypted separately from the report.
+        now = time.time()
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            self.db.execute("DELETE FROM hideouts WHERE expires <= ?", (now,))
+            self.db.executemany(
+                "INSERT INTO hideouts VALUES (?,?,?)",
+                tickets,
             )
-        except sqlite3.IntegrityError as error:
-            raise StateError("APPROVAL_CONSUMED") from error
+
+    def take_hideout(self, ref):
+        self.check("travel")
+        row = self.db.execute(
+            "SELECT ticket,expires FROM hideouts WHERE ref=?", (ref,)
+        ).fetchone()
+        require(row is not None, "TRAVEL_UNAVAILABLE")
+        # The process lock covers the lookup and delete. The delete is
+        # committed before POST, even if the connection subsequently fails.
+        self.db.execute("DELETE FROM hideouts WHERE ref=?", (ref,))
+        require(row[1] > time.time(), "TRAVEL_EXPIRED")
+        return row[0]
 
 
 @contextlib.contextmanager

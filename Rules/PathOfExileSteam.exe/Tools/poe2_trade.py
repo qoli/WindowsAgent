@@ -1,9 +1,10 @@
-"""Read PoE2 market JSON. No browser, game input, redirects or retries."""
+"""Project market rows and bind their one-use hideout tickets privately."""
 
 import hashlib
 import json
 import math
 import re
+import secrets
 from datetime import datetime, timezone
 from urllib.parse import quote
 
@@ -130,7 +131,7 @@ def project_item(item):
     return out
 
 
-def project(row, league, query, profile):
+def project(row, league, query):
     item, listing = row.get("item"), row.get("listing")
     require(isinstance(item, dict) and isinstance(listing, dict), INVALID)
     require(
@@ -165,23 +166,27 @@ def project(row, league, query, profile):
     }
     account = listing.get("account")
     seller = account.get("name") if isinstance(account, dict) else None
-    # A quote identifies the reviewed seller/item combination. Only a
-    # signed-in client can establish current eligibility to travel.
-    if price and fee is not None and valid_text(seller, 128):
+    ticket = listing.get("hideout_token")
+    if (
+        price
+        and fee is not None
+        and valid_text(seller, 128)
+        and valid_text(ticket, 16384)
+    ):
         result["travelRef"] = {
             "league": league,
             "searchId": query,
             "id": row["id"],
             "price": price,
             "fee": fee,
-            "fingerprint": digest(
-                [profile, league, query, row["id"], seller, result["item"], price, fee]
-            ),
+            # An identical refetch must never revive a consumed reference.
+            # The ledger binds this entire quote to its issuing profile.
+            "fingerprint": secrets.token_hex(32),
         }
     return result
 
 
-def fetch(client, league, query, ids, *, for_travel=False):
+def fetch(client, league, query, ids):
     require(valid_league(league) and search_id(query))
     require(
         isinstance(ids, list)
@@ -190,10 +195,9 @@ def fetch(client, league, query, ids, *, for_travel=False):
         and len(ids) == len(set(ids))
     )
     path = "fetch/" + ",".join(ids) + "?query=" + quote(query, safe="") + "&realm=poe2"
-    require(not for_travel or len(ids) == 1)
-    rows = client.listings(path, ids[0] if for_travel else None).get("result")
+    rows = client.listings(path).get("result")
     require(isinstance(rows, list) and len(rows) <= len(ids), INVALID)
-    found = {}
+    found, tickets = {}, []
     for row in rows:
         if row is None:
             continue
@@ -201,7 +205,13 @@ def fetch(client, league, query, ids, *, for_travel=False):
             isinstance(row, dict) and row.get("id") in ids and row["id"] not in found,
             INVALID,
         )
-        found[row["id"]] = project(row, league, query, client.profile)
+        projected = project(row, league, query)
+        found[row["id"]] = projected
+        if "travelRef" in projected:
+            key = digest([client.profile, projected["travelRef"]])
+            tickets.append((key, row["listing"]["hideout_token"]))
+    # Do not publish any ticket from a malformed or duplicate batch.
+    client.remember_hideouts(tickets)
     missing = [x for x in ids if x not in found]
     report = {
         "source": "poe2.trade2.fetch",

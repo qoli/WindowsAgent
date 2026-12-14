@@ -1,5 +1,6 @@
-"""One first-party HTTPS session for the market and authorized hideout travel."""
+"""First-party HTTPS for market reads and a single hideout POST."""
 
+import base64
 import contextlib
 import hashlib
 import http.client
@@ -9,8 +10,12 @@ import os
 import re
 import secrets
 import ssl
+import time
 from pathlib import Path
 from urllib.request import Request
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 import poe2_cookie_cdp
 from poe2_evidence import StateError, read_input, require
@@ -117,6 +122,13 @@ class TradeSession:
         # Stable opaque identity for this exact cookie value; never store it.
         self.revision = hashlib.sha256(self.header.encode("utf-8")).hexdigest()
 
+    def ticket_cipher(self):
+        # Domain separation from the stored revision. The cookie never
+        # enters the ledger and the reference authenticates the market row.
+        return AESGCM(
+            hashlib.sha256(b"poe2-hideout-v1\0" + self.header.encode()).digest()
+        )
+
     def authorize(self, request):
         require(
             request.type == "https"
@@ -205,12 +217,25 @@ def response_error(response):
     return None
 
 
+def ticket_expiry(token):
+    # An unsigned reading can only shorten local retention. The site is
+    # authoritative for token validity. Opaque tickets use the same cap.
+    bound = time.time() + 300
+    try:
+        _, body, _ = token.split(".")
+        payload = json.loads(base64.urlsafe_b64decode(body + "==="))
+        if isinstance(payload, dict) and type(payload.get("exp")) is int:
+            return min(bound, payload["exp"])
+    except (ValueError, RecursionError):
+        pass
+    return bound
+
+
 class TradeClient:
     def __init__(self, session, ledger):
         self.session = session
         self.ledger = ledger
         self.quotas = {}
-        self._pending = None
         self.revision = session.revision
         self.ledger.require_active(self.revision)
         self.profile = ledger.bind(self.revision, secrets.token_hex(16))
@@ -221,8 +246,7 @@ class TradeClient:
         self.revision = session.revision
         self.profile = self.ledger.bind(self.revision, secrets.token_hex(16))
 
-    def _request(self, bucket, path, payload=None, approval=None, referer=None):
-        claimed = False
+    def _request(self, bucket, path, payload=None, referer=None):
         refreshed = False
         while True:
             self.ledger.check(bucket)
@@ -242,9 +266,6 @@ class TradeClient:
             self.session.authorize(req)
             conn = http.client.HTTPSConnection(HOST, timeout=5)
             try:
-                if approval and not claimed:
-                    self.ledger.consume(approval)
-                    claimed = True
                 conn.request(
                     req.get_method(),
                     req.selector,
@@ -256,7 +277,7 @@ class TradeClient:
                 code = response_error(response)
                 if code == "MARKET_AUTH_REQUIRED":
                     self.ledger.reject(self.revision)
-                    if not refreshed:
+                    if bucket != "travel" and not refreshed:
                         try:
                             session = _refresh_session(self.session)
                             self._adopt(session)
@@ -303,47 +324,42 @@ class TradeClient:
         self.ledger.check("fetch")
         return self._request("search", path, payload)
 
-    def listings(self, path, selected=None):
-        self._pending = None
-        response = self._request("fetch", path)
-        rows = response.get("result")
-        if (
-            selected
-            and isinstance(rows, list)
-            and len(rows) == 1
-            and isinstance(rows[0], dict)
-        ):
-            row = rows[0]
-            if row.get("id") == selected and isinstance(row.get("listing"), dict):
-                ticket = row["listing"].get("hideout_token")
-                if (
-                    isinstance(ticket, str)
-                    and 0 < len(ticket) <= 16384
-                    and ticket.strip() == ticket
-                ):
-                    self._pending = selected, ticket
-        return response
+    def listings(self, path):
+        return self._request("fetch", path)
 
-    def can_travel(self, selected):
-        return self._pending is not None and self._pending[0] == selected
+    def remember_hideouts(self, tickets):
+        cipher = self.session.ticket_cipher()
+        sealed = []
+        for key, token in tickets:
+            nonce = secrets.token_bytes(12)
+            blob = cipher.encrypt(nonce, token.encode(), key.encode())
+            sealed.append((key, nonce + blob, ticket_expiry(token)))
+        self.ledger.remember_hideouts(sealed)
 
-    def travel(self, selected, approval, referer=None):
-        # This is the site's shared action route. Only a newly issued
-        # hideout action from the exact signed-in fetch is eligible.
-        require(self.can_travel(selected), "TRAVEL_UNAVAILABLE")
-        _, ticket = self._pending
-        self._pending = None
-        return self._request(
-            "travel", "whisper", {"token": ticket}, approval, referer
-        )
+    def take_hideout(self, key):
+        blob = self.ledger.take_hideout(key)
+        require(isinstance(blob, bytes) and len(blob) > 28, "TRAVEL_UNAVAILABLE")
+        try:
+            return (
+                self.session.ticket_cipher()
+                .decrypt(blob[:12], blob[12:], key.encode())
+                .decode()
+            )
+        except InvalidTag as exc:
+            raise StateError("TRAVEL_UNAVAILABLE") from exc
+
+    def travel(self, ticket, referer):
+        return self._request("travel", "whisper", {"token": ticket}, referer=referer)
 
 
 @contextlib.contextmanager
-def trade_client():
+def trade_client(*, travel=False):
     try:
         home = private_home()
         with locked_ledger(home) as ledger:
-            yield TradeClient(_active_session(ledger), ledger)
+            # Travel cannot change the issuing session or open a browser.
+            session = TradeSession() if travel else _active_session(ledger)
+            yield TradeClient(session, ledger)
     except OSError as exc:
         raise StateError("TRADE_STORE_UNAVAILABLE") from exc
 
