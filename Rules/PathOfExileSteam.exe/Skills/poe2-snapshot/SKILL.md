@@ -1,6 +1,6 @@
 ---
 name: poe2-snapshot
-description: Collect or interpret a Path of Exile 2 character panel image, personal stash index and fixed Currency slots. Use for a full snapshot or a currency count from a visible tab. Report coverage and uncertain quantities.
+description: Collect a Path of Exile 2 snapshot, read the character name from the panel and store the panel, personal stash index and Currency image together. Interpret existing snapshots or count currency from a visible tab.
 ---
 
 # Read the character panel and personal stash
@@ -69,10 +69,34 @@ Currency after completion if present. It cannot recover images by replay.
 The Action leaves Currency open if found. Never reconstruct a partial
 scan with manual input or another invocation.
 
-Read the returned private files under TMPDIR and keep them out of Git.
+## Finish a new snapshot
+
+The watcher stages files in TMPDIR. Complete the handoff in the Harness
+before reporting success. Open `characterImage.image_path` and read the
+name on this panel. If it is unclear, report the gap and leave the
+profile untouched. Never guess a name from earlier data.
+
+Pass two fields to the offline command below using the same TMPDIR.
+Use the name you read as `name` and the watcher's original `characterImage`
+object as `characterImage`. The player need not type a name. No second
+capture or account request is needed.
+
+```sh
+Rules/PathOfExileSteam.exe/Tools/harness.sh player-state < panel.json
+```
+
+Return `character.name` and the saved paths. The private directory is
+`$XDG_STATE_HOME/windowsagent/poe2/userProfile/<name>/` with
+`~/.local/state` as the default state home. Each new snapshot updates
+`snapshot.json` after saving the matching files. The latest panel reference
+and stash are in `data/poe_character.json` and `data/poe_stash.json`.
+Each dated `stash_scans/` folder holds its own index, stash, panel and any
+Currency image. A missing image stays absent. Keep the chosen
+[build.json](../poe2-build-progress/SKILL.md) in the same character folder.
+Preserve errors and never import previous runs.
 
 - `characterImage.image_path` contains the panel PNG. Read visible stats
-  directly and flag anything unclear. No character-stat OCR is implied.
+  directly and flag anything unclear.
 - `stash.json_path` contains tabs in list order with positions, footprints,
   class, rarity, names and explicit stack fractions. Check `result` for
   the whole index and each tab. Preserve unresolved positions and special

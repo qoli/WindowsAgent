@@ -16,14 +16,14 @@ local trade cookie lives only in the gitignored `Tools/.env`.
 | Match a roster, review a character export, equipment or supplied materials | [poe2-player-profile](Skills/poe2-player-profile/SKILL.md) |
 | Identify socketed supports and missing link evidence | [poe2-skill-links](Skills/poe2-skill-links/SKILL.md) |
 | Find, compare, bookmark or follow a Build, a variant or a similar player's setup | [poe2-build-search](Skills/poe2-build-search/SKILL.md) |
-| Choose the next upgrade for a specified guide and stage | [poe2-build-progress](Skills/poe2-build-progress/SKILL.md) |
+| Save a structured Build with a character snapshot or review the next upgrade | [poe2-build-progress](Skills/poe2-build-progress/SKILL.md) |
 | Read a character panel, personal stash index or fixed currency amounts | [poe2-snapshot](Skills/poe2-snapshot/SKILL.md) |
 | Classify stash review entries for sale to an NPC, salvage or keeping, or confirm a cleanup batch | [poe2-stash-cleanup](Skills/poe2-stash-cleanup/SKILL.md) |
 | Search for Instant Buyout items, recheck a listing, compare asking prices and gold fees | [poe2-market](Skills/poe2-market/SKILL.md) |
 | Preview or request Travel to Hideout for one Instant Buyout listing (前往賣家藏身處) | [poe2-travel-to-hideout](Skills/poe2-travel-to-hideout/SKILL.md) |
 
-Use build search to choose a guide. Once the player has chosen it, use
-build progress for upgrades. Neither workflow needs a PC for supplied data.
+A full snapshot supplies the character name and private folder. Use build
+search for discovery and build progress for the selected guide in that folder.
 
 For "what can I sell?" start with the supplied evidence. A stash review
 belongs to cleanup. A trade listing belongs to market analysis. If the

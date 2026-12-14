@@ -1,6 +1,7 @@
-"""Synthetic evidence only. No network, user pairing or UI input required."""
+"""Offline checks. The saved guide check only reads a profile explicitly supplied for testing."""
 
 import copy
+import hashlib
 import io
 import json
 import os
@@ -9,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKSPACE = ROOT / "Rules/PathOfExileSteam.exe"
@@ -42,6 +44,97 @@ def skill(name, *supports):
             for i, s in enumerate(supports)
         ],
     }
+
+
+def campaign_fixture():
+    """The old one-off campaign checklist is regression data only."""
+    arrow, rod, support = "Lightning Arrow", "Lightning Rod", "Elemental Armament I"
+    return {
+        "observedAt": START,
+        "maxLevel": 13,
+        "gearSlots": ["Weapon", "Offhand"],
+        "skills": [
+            dict(skill=arrow, support="Innervate", gemLevel=1),
+            dict(skill=arrow, support=support, gemLevel=1, capacity="strength"),
+            dict(skill=rod, support="Concentrated Area", gemLevel=1),
+            dict(
+                skill=rod,
+                support=support,
+                gemLevel=1,
+                capacity="strength",
+                swapFrom=arrow,
+            ),
+            dict(
+                skill="Frost Bomb",
+                gemLevel=1,
+                minAttributes={"intelligence": 4},
+                requiresSkills=[arrow, rod],
+            ),
+        ],
+    }
+
+
+@unittest.skipUnless(
+    os.environ.get("POE2_TEST_PROFILE"), "requires a private saved snapshot and guide"
+)
+class SavedGuideTests(unittest.TestCase):
+    def test_reimport_real_guide_and_resume_offline(self):
+        folder = Path(os.environ["POE2_TEST_PROFILE"]).resolve()
+        self.assertFalse(folder.is_relative_to(ROOT))
+        snapshot = offline.read_json(folder / "snapshot.json")
+        guide = offline.read_json(folder / "build.json")
+        origin = (folder / guide["metadata"]["source_file"]).resolve()
+        self.assertTrue(origin.is_relative_to(folder / "GuideReport"))
+        source = offline.read_json(origin)
+        self.assertEqual(snapshot["character"]["name"], folder.name)
+        stash = offline.read_json(folder / "data/poe_stash.json")
+        self.assertTrue(
+            stash == offline.read_json(Path(snapshot["stash"]["json_path"]))
+        )
+        for image in (snapshot["characterImage"], stash["currencyImage"]):
+            if image:
+                self.assertEqual(image["invocationId"], stash["invocationId"])
+                digest = hashlib.sha256(Path(image["image_path"]).read_bytes())
+                self.assertEqual(digest.hexdigest(), image["sha256"])
+
+        with tempfile.TemporaryDirectory() as temp:
+            env = {**os.environ, "XDG_STATE_HOME": temp}
+            dest = Path(temp) / "windowsagent/poe2/userProfile" / folder.name
+            dest.parent.mkdir(parents=True, mode=0o700)
+            dest.mkdir(mode=0o700)
+            offline.save_json(dest / "snapshot.json", snapshot)
+
+            def invoke(data):
+                output = subprocess.check_output(
+                    [str(WORKSPACE / "Tools/harness.sh"), "build-progress"],
+                    input=json.dumps(data),
+                    text=True,
+                    env=env,
+                )
+                return json.loads(output)["build"]["guide"]
+
+            imported = invoke(
+                {**snapshot, "guideSource": source, "notes": guide["notes"]}
+            )
+            self.assertTrue(imported == invoke(snapshot) == guide)
+            tree = imported["passive_tree"]
+            self.assertEqual(tree["active_spec"]["id"], source["activeId"])
+            specs = {v["id"]: v for v in [tree["active_spec"], *tree["other_specs"]]}
+            for variant in source["values"]:
+                spec = specs[variant["id"]]
+                nodes = []
+                for branch, key in (
+                    ("mainTree", "main"),
+                    ("set1Tree", "weapon_set_1"),
+                    ("set2Tree", "weapon_set_2"),
+                    ("ascendancyTree", "ascendancy"),
+                ):
+                    slugs = variant["passiveTree"][branch]["selectedSlugs"] or []
+                    ids = spec["node_groups"][key]
+                    self.assertEqual(slugs, [f"node-{i}" for i in ids])
+                    nodes.extend(ids)
+                self.assertEqual(spec["allocated_node_ids"], list(dict.fromkeys(nodes)))
+                self.assertEqual(spec["allocated_node_count"], len(set(nodes)))
 
 
 class Exports:
@@ -183,12 +276,36 @@ class PlayerStateTests(unittest.TestCase):
         }
         self.request = {
             "selector": {"class": "Ranger"},
-            "build": "ice-shot-act1",
+            "build": "working-profile",
             "observation": self.obs,
         }
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        env = patch.dict(os.environ, {"XDG_STATE_HOME": home.name})
+        env.start()
+        self.addCleanup(env.stop)
+        offline.compose(
+            {
+                **self.exports.evidence(),
+                "selector": self.request["selector"],
+                "build": campaign_fixture(),
+            },
+            "build-progress",
+        )
 
     def state(self):
         return offline.compose({**self.request, **self.exports.evidence()})
+
+    def test_profile_identity_comes_from_evidence(self):
+        for name in ("", "../escape", "a/b", "a\\b"):
+            with self.assertRaisesRegex(player.StateError, "INVALID_CHARACTER_NAME"):
+                offline.compose({"name": name}, "build-progress")
+        self.request.pop("observation")
+        self.request["selector"] = {"characterRef": "example"}
+        self.exports.char.update({"class": "Monk", "level": 42, "name": "Second"})
+        self.assertIsNone(self.state()["build"]["guide"])
+        self.exports.char["name"] = "Example"
+        self.assertEqual(self.state()["build"]["guide"], campaign_fixture())
 
     def test_profile_has_no_guide_or_implicit_recommendations(self):
         request = {**self.request, **self.exports.evidence()}
@@ -197,14 +314,15 @@ class PlayerStateTests(unittest.TestCase):
             player.compose(request)
         combined = offline.compose(request)
         self.assertEqual(request, original)
-        self.assertEqual(combined.pop("build")["id"], request.pop("build"))
+        self.assertEqual(combined.pop("build")["guide"], campaign_fixture())
+        request.pop("build")
         self.assertEqual(player.compose(request), combined)
         self.assertEqual(offline.compose(request), combined)
         self.assertNotIn("build", combined)
 
-    def test_legacy_build_request_uses_only_the_selected_checklist(self):
+    def test_only_an_explicit_working_profile_enables_progress(self):
         request = {**self.request, **self.exports.evidence()}
-        for build in ("ice-shot-act1", "another-guide"):
+        for build in ("working-profile", "ice-shot-act1", "another-guide"):
             with self.subTest(build=build):
                 run = subprocess.run(
                     [str(WORKSPACE / "Tools/harness.sh"), "player-state"],
@@ -215,7 +333,7 @@ class PlayerStateTests(unittest.TestCase):
                     capture_output=True,
                     timeout=10,
                 )
-                if build == "ice-shot-act1":
+                if build == "working-profile":
                     self.assertEqual(run.returncode, 0, run.stderr)
                     self.assertEqual(json.loads(run.stdout), self.state())
                 else:

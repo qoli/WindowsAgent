@@ -1,41 +1,69 @@
 ---
 name: poe2-build-progress
-description: Compare a confirmed Path of Exile 2 character and observed materials with the player's chosen guide and stage. Use to prioritize the next support, skill or gear check. The bundled checklist covers Ice Shot Act 1 only.
+description: Save the player's chosen Path of Exile 2 Build as structured JSON alongside a character snapshot. Resume that Build and recommend the next upgrade from the saved guide and available character evidence.
 ---
 
-# Decide the next upgrade
+# Use the character's working profile
 
-Confirm the selected guide, variant, stage and goal (clearing or boss).
-Keep guide targets separate from facts about the character. Never infer a
-guide from the character class or the cleanup policy.
+Read `character.name` from the [snapshot](../poe2-snapshot/SKILL.md) or
+[matched character export](../poe2-player-profile/SKILL.md). Use the
+evidence already available to the Harness. Do not ask the player to repeat
+a visible name or infer one from a class, level or previous conversation.
 
-1. Start with [profile evidence](../poe2-player-profile/SKILL.md). Use
-   [skill links](../poe2-skill-links/SKILL.md) for actual supports. Require
-   matching identity and current, scoped evidence for materials. Unknown
-   equipment, slots or stacks remain unknown.
-2. Use the [reviewed checklist](scripts/poe2_build_progress.py) only for
-   the chosen [Ice Shot guide](https://mobalytics.gg/poe-2/builds/ice-shot-deadeye-leveling-guide)
-   at Ranger levels 1–13. It covers the first four support links, Frost
-   Bomb at level one and basic currency checks on the two equipped hand
-   slots. It does not parse a live guide. Check the source again after
-   balance changes. A different variant or stage needs its own evidence.
-3. Add `"build": "ice-shot-act1"` to the profile request and run the
-   existing offline CLI from the repository root with Python 3.10+.
-   It uses the standard library and makes no PC, account or market call.
+Use Bash and Python 3.10+ from the checkout. For a saved character look in
+`${XDG_STATE_HOME:-$HOME/.local/state}/windowsagent/poe2/userProfile/`.
+Set `profile` to the folder matching `character.name` in the saved snapshot.
+With multiple characters use the matching panel or export. Never use the
+newest folder as a character selector. Pass `snapshot.json` directly on
+stdin. The panel handoff returns the same object. The command also accepts
+its `character` object. No PC, login or web request is needed.
 
-   ```sh
-   Rules/PathOfExileSteam.exe/Tools/harness.sh player-state < request.json
-   ```
+```sh
+Rules/PathOfExileSteam.exe/Tools/harness.sh build-progress < "$profile/snapshot.json"
+```
 
-4. Read `build` in the JSON result. Report `next` first when present.
-   Explain the target skill, current link, resource, outstanding checks
-   and any temporary boss option separately. Check for an existing cut
-   gem before recommending a new one. A missing equipped gem is weak
-   evidence about storage. Preserve higher-level gems outside this plan.
-5. If `next` is null, distinguish blocked requirements from missing evidence.
-   For `outside-stage`, `skills-unknown` or `UNSUPPORTED_BUILD`, state the
-   gap. Never substitute this checklist for another guide. If the player
-   supplies a different stage, identify any manual comparison as such.
+Read `build.guide` on stdout. For `unbound` report that this character has
+no saved Build. Never borrow another character's guide or collection selection.
 
-Stop at advice. A recommendation grants no permission to fetch, cut,
-equip or consume anything in game.
+## Save a chosen guide
+
+When the player chooses or changes a Mobalytics [Build](../poe2-build-search/SKILL.md),
+review the rendered guide and its selected stage. Keep the browser reader's
+JSON in a private file named by `reviewed`. Pass its complete `guideSource`
+along with the snapshot. Stop on a reader error or missing tree. A bookmark,
+list of notable names or written ascendancy order cannot supply node IDs.
+
+```sh
+python3 - "$profile/snapshot.json" "$reviewed" <<'PY' | Rules/PathOfExileSteam.exe/Tools/harness.sh build-progress
+import json, sys
+snapshot, page = [json.load(open(path, encoding="utf-8")) for path in sys.argv[1:]]
+print(json.dumps({**snapshot, "guideSource": page["guideSource"]}))
+PY
+```
+
+Optional `notes` on the request can record reviewed stage bounds, gameplay
+goals, gear priorities and rotation. Keep these separate from source data.
+For a manually authored plan use `build` with structured skill targets
+or equipment priorities. Never use this route to save a Mobalytics summary.
+
+The active report is `build.json` in the character folder. Each imported
+guide has a dated `GuideReport/` directory with the source projection and
+the normalized report. `metadata.source_file` is relative to the profile.
+New snapshots leave the chosen Build intact.
+
+- Read `passive_tree.active_spec.allocated_node_ids` and `node_groups`
+  for main, weapon sets and ascendancy. Keep author priorities separate.
+  These IDs describe guide targets. Player allocations require independent
+  evidence. Do not interpret the combined count as the number of points spent.
+- Read `skills.active_skill_groups`, `skill_targets` and
+  `items.active_item_interpreted_details` for the active setup. Match other
+  stages by ID across `loadout_sets.variants`, `passive_tree.other_specs`,
+  `skills.other_sets` and `items.other_sets`.
+
+Use the snapshot's dated panel, stash and optional currency image for advice.
+For an automated [link comparison](scripts/poe2_build_progress.py), pass the
+full matching player-state request instead of the panel name. Use one skill
+target per link. Optional `minLevel`, `maxLevel`, `gearSlots`, gem requirements
+and priorities come from the saved guide. Check [links](../poe2-skill-links/SKILL.md),
+missing evidence and `next` before advising. Treat saved files as historical
+evidence. Report stderr error codes on failure. No item operations are authorized.

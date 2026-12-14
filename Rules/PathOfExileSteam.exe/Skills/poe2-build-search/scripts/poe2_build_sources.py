@@ -72,12 +72,183 @@ def source(url):
             provider == "mobalytics"
             and len(params) == 1
             and re.fullmatch(r"ws-[\w-]+", params[0][0])
-            and re.fullmatch("activeVariantId," + UUID, params[0][1]),
+            and re.fullmatch(
+                r"activeVariantId,(?:" + UUID + r"|[0-9]{1,6}|default-variant)",
+                params[0][1],
+            ),
             "INVALID_VARIANT_URL",
         )
         key += "?" + urlencode(params)
     require(re.fullmatch(r"[\w-]*", parts.fragment), "INVALID_SOURCE_URL")
     return provider, key.removeprefix("www.")
+
+
+def passive_spec(variant, title):
+    """Normalize the selected nodes, independently of the author's priority order."""
+    tree = variant.get("passiveTree")
+    branches = {
+        "mainTree": "main",
+        "set1Tree": "weapon_set_1",
+        "set2Tree": "weapon_set_2",
+        "ascendancyTree": "ascendancy",
+    }
+    require(
+        isinstance(tree, dict)
+        and {k for k in tree if k.endswith("Tree")} == branches.keys(),
+        "INCOMPLETE_PASSIVE_TREE",
+    )
+
+    def node_id(slug):
+        match = re.fullmatch(r"node-([0-9]+)", slug)
+        require(match, "INVALID_PASSIVE_NODE")
+        return int(match[1])
+
+    groups, priorities = {}, {}
+    for key, group in branches.items():
+        branch = tree[key]
+        require(
+            isinstance(branch, dict) and "selectedSlugs" in branch,
+            "INCOMPLETE_PASSIVE_TREE",
+        )
+        slugs = branch["selectedSlugs"]
+        require(slugs is None or isinstance(slugs, list), "INVALID_PASSIVE_TREE")
+        groups[group] = [node_id(s) for s in slugs or []]
+        if branch.get("priorityList"):
+            priorities[group] = [
+                dict(node, node_id=node_id(node["slug"]))
+                for node in branch["priorityList"]
+            ]
+    nodes = list(dict.fromkeys(n for ids in groups.values() for n in ids))
+    require(nodes, "EMPTY_PASSIVE_TREE")
+    return {
+        "id": variant["id"],
+        "title": title,
+        "tree_version": tree.get("treeVersion"),
+        "allocated_node_count": len(nodes),
+        "allocated_node_ids": nodes,
+        "node_groups": groups,
+        "priority_lists": priorities,
+        "attribute_nodes": tree.get("attributeNodes"),
+        "choice_nodes": tree.get("choiceNodes"),
+        "coins": tree.get("coins"),
+        "socketed_items": tree.get("jewels"),
+    }
+
+
+def skill_targets(gems):
+    """Each priority must resolve to its own socket group, even for repeated supports."""
+    links = {
+        (g["activeSkill"]["gemSlug"], sub["gemSlug"]): g
+        for g in gems["gems"]
+        for sub in g["subSkills"] or []
+    }
+    require(
+        len(links) == sum(len(g["subSkills"] or []) for g in gems["gems"]),
+        "AMBIGUOUS_GUIDE_LINK",
+    )
+    targets = []
+    for rank, gem in enumerate(gems["priorityGems"] or [], 1):
+        key = (gem["parentActiveSkillGemSlug"], gem["gemSlug"])
+        require(key in links and gem["gemType"] == "SUPPORT", "INVALID_GUIDE_LINK")
+        group = links.pop(key)
+        step = dict(
+            skill=group["activeSkill"]["name"], support=gem["name"], priority=rank
+        )
+        if group["weaponSet"]:
+            step["weaponSet"] = int(group["weaponSet"].removeprefix("set"))
+        targets.append(step)
+    require(not links, "INCOMPLETE_GUIDE_LINKS")
+    return targets
+
+
+def guide_items(slots):
+    equipped, unarmed = [], []
+    for slot, value in slots.items():
+        if not value or slot in ("priorityList", "chakras"):
+            continue
+        entries = value.items() if slot in ("mainHand", "offHand") else [(None, value)]
+        for weapon, item in entries:
+            if item and item.get("commonItem"):
+                equipped.append({"slot": slot, "weapon_set": weapon, **item})
+            elif item and item.get("providedSkill"):
+                unarmed.append({"slot": slot, "weapon_set": weapon, **item})
+    return equipped, unarmed
+
+
+def guide_report(doc, notes):
+    """Project the reviewed public document into a character-independent guide."""
+    require(isinstance(notes, dict), "INVALID_GUIDE_NOTES")
+    url, active = doc["url"], doc["activeId"]
+    require(source(url)[0] == "mobalytics", "UNSUPPORTED_GUIDE")
+    utc(doc["observedAt"])
+    utc(doc["updatedAt"])
+    query = parse_qsl(urlsplit(url).query)
+    labels = {v["id"]: label(v["title"]) for v in doc["labels"]}
+    values = {v["id"]: v for v in doc["values"]}
+    require(
+        len(labels) == len(doc["labels"]) == len(doc["values"]) == len(values)
+        and labels.keys() == values.keys()
+        and active in labels
+        and (
+            not query
+            or (
+                query[0][0].endswith(doc["variantKey"])
+                and query[0][1] == "activeVariantId," + active
+            )
+        ),
+        "GUIDE_VARIANT_MISMATCH",
+    )
+    specs = {i: passive_spec(values[i], title) for i, title in labels.items()}
+    chosen = specs.pop(active)
+    current = values[active]
+    gems, slots = current["skillGems"], current["equipment"]
+    equipped, unarmed = guide_items(slots)
+    tags = {t["groupSlug"]: t["name"] for t in doc["tags"]}
+    identity = {k: tags.get(k) for k in ("class", "ascendancy", "patch")}
+    return {
+        "schema_version": "poe2.guide_report.v1",
+        "report_type": "mobalytics_guide",
+        "title": label(doc["title"], 220),
+        "author": doc["author"],
+        "url": url,
+        "observedAt": doc["observedAt"],
+        "variant": labels[active],
+        "metadata": {k: doc[k] for k in ("id", "version", "updatedAt", "activeId")},
+        "build_identity": identity,
+        "loadout_sets": {
+            "tree_specs": len(labels),
+            "skill_sets": len(values),
+            "item_sets": len(values),
+            "variants": doc["labels"],
+        },
+        "passive_tree": {
+            "active_spec": chosen,
+            "other_specs": list(specs.values()),
+        },
+        "skills": {
+            "active_skill_groups": gems["gems"],
+            "active_gem_details": gems["priorityGems"],
+            "requirements": gems["gemRequirements"],
+            "other_sets": {i: v["skillGems"] for i, v in values.items() if i != active},
+        },
+        "items": {
+            "active_item_slots": [
+                {
+                    "slot": r["slot"],
+                    "weapon_set": r["weapon_set"],
+                    "name": r["commonItem"]["name"],
+                }
+                for r in equipped
+            ],
+            "active_item_interpreted_details": equipped,
+            "unarmed_skills": unarmed,
+            "priority_list": slots.get("priorityList"),
+            "chakras": slots.get("chakras"),
+            "other_sets": {i: v["equipment"] for i, v in values.items() if i != active},
+        },
+        "skill_targets": skill_targets(gems),
+        "notes": notes,
+    }
 
 
 def identity(entry):
@@ -167,7 +338,10 @@ def inspect_page(request):
         variants = []
         for line in dict.fromkeys(lines):
             m = re.fullmatch(
-                r"(?:lvl?\.?|levels?)\s*(\d{1,3})\s*(?:[-–]\s*(\d{1,3})|\+)", line, re.I
+                r"(?:(?:lvl?\.?|levels?)\s*)?(\d{1,3})\s*(?:[-–]\s*(\d{1,3})|\+)"
+                r"(?:\s*/\s*act\s*\d+)?",
+                line,
+                re.I,
             )
             if m and 1 <= int(m[1]) <= int(m[2] or "100") <= 100:
                 variants.append(

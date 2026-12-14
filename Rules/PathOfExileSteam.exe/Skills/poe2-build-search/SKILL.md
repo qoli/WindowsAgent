@@ -30,11 +30,14 @@ Windows connection, game input, account login or deployment.
    changes and exclusions. Keep guides and public characters separate. Never
    combine different variants into a fictional Build. List unanswered questions
    before recommending a transition. Only the player chooses which Build to follow.
-5. Pass the selected entry, checks and gaps to build progress. Preserve the
-   variant URL. The existing automated planner covers only its documented
-   Ice Shot checklist. Compare other guides manually and identify that scope.
-   Never pass an arbitrary URL as a planner ID. No search grants permission
-   to transfer items, change equipment or spend currency.
+5. For the player's chosen Mobalytics guide, use the browser function
+   below on the selected tab. Review `guideSource` against the displayed
+   author, stage and URL. Pass it to [build progress](../poe2-build-progress/SKILL.md)
+   to retain the guide's trees, skill links and gear in the character folder.
+   On `guideError` stop the import and report the missing evidence. The
+   `entry` and `inspect` outputs are only for discovery and review. For
+   other providers record only verified targets in a manual plan.
+   No search grants permission to transfer items, equip or spend currency.
 
 ## Four pools
 
@@ -68,7 +71,7 @@ Rules/PathOfExileSteam.exe/Tools/harness.sh build-search < request.json
 
 The [search helper](scripts/poe2_build_search.py) makes no network requests.
 The [source parser](scripts/poe2_build_sources.py) recognizes approved pages.
-For a rendered index or a selected Mobalytics variant, optionally evaluate
+For a rendered index or a selected Mobalytics variant, evaluate
 the [read-only browser function](scripts/read_build_page.js) on that tab
 through the Harness. The [private collection](scripts/poe2_build_collection.py)
 uses a Harness-provided directory outside the checkout.
