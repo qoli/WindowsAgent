@@ -195,6 +195,15 @@
       "registrableAs": [],
       "exposure": "internal"
     },
+    "poe2/gem-scroll": {
+      "path": "Actions/gem-scroll",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/stash-move": {
       "path": "Actions/stash-move",
       "runtime": "windows-pointer-action-v1",

@@ -9,13 +9,21 @@ row, allow one continuation at +64 pixels on the page. Require its own
 divider signature, reject competing rails, and report the one-based
 gemContinuationRow when present. Subsequent groups start 107 pixels
 below the preceding visual row. Stop at a missing row. The caller checks
-the footer for coverage. Scrolling and more wraps are outside this scope.
+the footer for coverage. The default scan never scrolls.
 GEMS_FIRST_ROW retains its single-row contract. Reject a missing first row.
 Read the title and all candidate rows in one resident WGC frame. Use at
 most 14 strips of 784 × 4 native pixels for visible gems or 13 strips of
 848 × 4 for other layouts. Validate the ordered batch and reject a missing, malformed
 or reordered strip. Return the single shared UTC timestamp in times and
 the native slot centres. Do not return any pixels.
+
+Only on GEMS_VISIBLE, an explicit gemViewport also samples the scrollbar
+at x=832..835 in a 4×704 strip in the same frame. Classify the measured
+thumb independently as TOP, BOTTOM or OTHER. TOP requests the usual
+row geometry. BOTTOM requires all seven divider strips for logical rows
+2–8 after a 70 px content shift, including a 64 px continuation at y=958.
+The caller must compare the observed stop, six overlapping rows, selection
+and footer. No row is extrapolated below the clipping region.
 
 In fixed currency slots, sample the bright count glyph against the dim
 empty illustration. In free slots use the dark neutral empty texture versus

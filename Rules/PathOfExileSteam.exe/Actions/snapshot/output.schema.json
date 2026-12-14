@@ -99,6 +99,16 @@
       "if": {"properties": {"layout": {"enum": ["NORMAL", "QUAD"]}}},
       "then": {"required": ["landingPlan"]},
       "else": {"properties": {"landingPlan": false}},
+      "dependentSchemas": {
+        "gemOverflow": {
+          "required": ["reportedCount", "slotsChecked"],
+          "properties": {
+            "layout": {"const": "GEMS_VISIBLE"},
+            "slotsChecked": {"const": 96},
+            "reportedCount": {"type": "integer", "minimum": 13, "maximum": 96}
+          }
+        }
+      },
       "properties": {
         "index": {"type": "integer", "minimum": 1, "maximum": 24},
         "layout": {"enum": ["NORMAL", "QUAD", "CURRENCY", "GEMS_VISIBLE", "WAYSTONES", "FRAGMENTS", "SOCKETABLES", "UNSUPPORTED"]},
@@ -112,6 +122,21 @@
         "landingPlan": {"$ref": "#/$defs/landingPlan"},
         "slotsChecked": {"type": "integer", "minimum": 1, "maximum": 576},
         "reportedCount": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 99999}, {"type": "null"}]},
+        "gemOverflow": {
+          "type": "object", "additionalProperties": false,
+          "required": ["overlapRows", "addedSlots", "occupied", "countedAt", "topAt", "bottomAt", "bottomVerifiedAt", "restoredAt", "recountedAt"],
+          "properties": {
+            "overlapRows": {"const": 6},
+            "addedSlots": {"const": 12},
+            "occupied": {"type": "integer", "minimum": 1, "maximum": 12},
+            "countedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+            "topAt": {"type": "string", "minLength": 1, "maxLength": 48},
+            "bottomAt": {"type": "string", "minLength": 1, "maxLength": 48},
+            "bottomVerifiedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+            "restoredAt": {"type": "string", "minLength": 1, "maxLength": 48},
+            "recountedAt": {"type": "string", "minLength": 1, "maxLength": 48}
+          }
+        },
         "sections": {
           "type": "array",
           "minItems": 1,

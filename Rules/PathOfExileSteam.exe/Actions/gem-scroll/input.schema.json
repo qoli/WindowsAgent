@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["expectedProcessId", "x", "y", "notches"],
+  "properties": {
+    "expectedProcessId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+    "x": {"const": 820},
+    "y": {"const": 480},
+    "notches": {"enum": [-2, 2]}
+  }
+}

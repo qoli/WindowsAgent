@@ -6,6 +6,7 @@
     "layout"
   ],
   "properties": {
+    "gemViewport": {"enum": ["TOP", "BOTTOM"]},
     "profiles": {"const": true},
     "layout": {
       "enum": [
@@ -17,6 +18,9 @@
         "GEMS_VISIBLE"
       ]
     }
+  },
+  "dependentSchemas": {
+    "gemViewport": {"properties": {"layout": {"const": "GEMS_VISIBLE"}}}
   },
   "if": {"required": ["profiles"]},
   "then": {"properties": {"layout": {"enum": ["NORMAL", "QUAD_TOP", "QUAD_BOTTOM"]}}}

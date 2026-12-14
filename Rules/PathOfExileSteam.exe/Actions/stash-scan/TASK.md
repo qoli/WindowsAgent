@@ -42,7 +42,7 @@ complete sweep as the baseline. By default after pointer readback request a
 fresh native hover frame immediately. Require strictly increasing capture
 times from the baseline through every measurement and the final sweep.
 Only a missing highlight permits the bounded SETTLE below. On the fixed
-gem grid wait 60 ms before the guarded copy instead of measuring a
+gem grid wait 140 ms before the guarded copy instead of measuring a
 rectangle. For ordinary items include both columns through the first confirmed
 empty cell in the origin column. UNKNOWN never shortens this region.
 Keep the same explicit binding, clipboard checks, failure compensation,
@@ -135,8 +135,9 @@ status concerns observed occupancy and verification, not item identity.
 
 For ML_GRID ITEMS always visit the first actually uncovered nonempty
 slot. A model proposal cannot skip a copy or change a pointer coordinate.
-For a supported prediction, wait 60 ms after guarded movement before
-the single copy. A contrary fresh header or NO_UPDATE requires a physical
+For a supported prediction, wait 140 ms for a single-cell item with no
+interior probe or 60 ms for a larger item before the single copy.
+A contrary fresh header or NO_UPDATE requires a physical
 measurement at this position. Never replay the copy at that origin.
 Only a positive size matching a fresh Ctrl+C class's unique fixed
 dimensions and an entirely OCCUPIED in-bounds uncovered rectangle can

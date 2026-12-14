@@ -42,6 +42,10 @@ and normal/quad checks retain the full 52 pixels, including the quad mark. A mis
 signature fails. Still read the title, fresh signature and pinned list,
 then require the caller to compare the PID, row and tab count.
 
+Only a pinned GEMS_VISIBLE verification may set gemBottom. In that
+case sample the first fully visible row at y=356 after the scroll.
+The caller also checks the scrollbar and overlapping rows via stash-grid.
+
 The single-page scanner can explicitly verify NORMAL or QUAD, including
 when the index is closed. A closed index returns zero for both selected
 and tabCount and requires independent pitch evidence. A visible but

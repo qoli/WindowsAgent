@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "operation", "backend", "screenWidth", "screenHeight", "x", "y", "observedX", "observedY", "notches"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "operation": {"const": "scroll-screen"},
+    "backend": {"const": "sendinput-pointer"},
+    "screenWidth": {"const": 2560},
+    "screenHeight": {"const": 1440},
+    "x": {"const": 820},
+    "y": {"const": 480},
+    "observedX": {"const": 820},
+    "observedY": {"const": 480},
+    "notches": {"enum": [-2, 2]}
+  }
+}

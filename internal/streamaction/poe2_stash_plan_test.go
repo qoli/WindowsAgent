@@ -349,7 +349,14 @@ func TestPoE2StashPlannedScan(t *testing.T) {
 				}
 			}
 			rep := &fixtureReporter{}
-			out, err := (Runner{Sleep: func(ctx context.Context, d time.Duration) error { return ctx.Err() }}).Run(context.Background(), pkg, inputs, c, rep)
+			waits := map[time.Duration]int{}
+			out, err := (Runner{Sleep: func(ctx context.Context, d time.Duration) error {
+				waits[d]++
+				return ctx.Err()
+			}}).Run(context.Background(), pkg, inputs, c, rep)
+			if test == "success" && (waits[140*time.Millisecond] != 2 || waits[60*time.Millisecond] != 0) {
+				t.Fatal("single-cell copies did not receive their full hover interval", waits)
+			}
 			if failure := faults[test]; failure != "" {
 				if err == nil || !strings.Contains(err.Error(), failure) {
 					t.Fatalf("want %s, got %v", failure, err)

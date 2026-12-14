@@ -186,6 +186,9 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		}
 		cell := snapshotObject{"copy": "FRESH", "state": "OCCUPIED", "width": 1, "height": 1, "row": 1, "column": 1, "itemClass": "Sample", "name": "Distinct", "rarity": "Normal"}
 		out = snapshotObject{"processId": 7, "mode": "ITEMS", "layout": in["layout"], "cells": []snapshotObject{cell}, "result": "COMPLETE"}
+		if u.tab == 4 {
+			out["source"], out["times"], out["verifiedTimes"] = "resident-wgc", []string{stamp}, []string{u.stamp()}
+		}
 		if u.tab == 1 {
 			want, ok := in["expectedTab"].(snapshotObject)
 			if !ok || fmt.Sprint(want["index"]) != "1" || fmt.Sprint(want["count"]) != "4" || in["extentPolicy"] != "ML_GRID" || fmt.Sprint(in["maxInteriorProbes"]) != "4" {

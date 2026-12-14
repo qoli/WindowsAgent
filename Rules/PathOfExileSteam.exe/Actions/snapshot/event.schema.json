@@ -12,9 +12,9 @@
           "additionalProperties": false,
           "required": ["phase", "reason", "command", "index", "count", "elapsedMs"],
           "properties": {
-            "phase": {"enum": ["CHARACTER", "LOCATE", "OPEN", "NAVIGATE", "SETTLE", "SCAN", "SECTION", "VERIFY", "END"]},
+            "phase": {"enum": ["CHARACTER", "LOCATE", "OPEN", "NAVIGATE", "SETTLE", "SCAN", "SECTION", "SCROLL", "VERIFY", "END"]},
             "reason": {"type": "string", "minLength": 1, "maxLength": 48},
-            "command": {"enum": ["NONE", "ESCAPE", "C", "LEFT", "RIGHT", "CLICK", "SECTION", "TAB"]},
+            "command": {"enum": ["NONE", "ESCAPE", "C", "LEFT", "RIGHT", "CLICK", "SECTION", "TAB", "WHEEL_DOWN", "WHEEL_UP"]},
             "index": {"type": "integer", "minimum": 0, "maximum": 24},
             "count": {"type": "integer", "minimum": 0, "maximum": 1024},
             "elapsedMs": {"type": "integer", "minimum": 0, "maximum": 900000}

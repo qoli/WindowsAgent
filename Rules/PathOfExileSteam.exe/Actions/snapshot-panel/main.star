@@ -246,6 +246,9 @@ def main(ctx):
     if tab and tab["index"] > tab["count"]:
         return job.fail(code="SNAPSHOT_TAB_RANGE", message="Selected row outside pinned list")
     boxes = regions(verify, panel_only, tab)
+    if ctx.inputs.get("gemBottom"):
+        # The first complete group at the calibrated lower stop is row 2.
+        boxes["GEMS_VISIBLE"] = (100, 356, 644, 4)
     pid, stamp, samples = read_panel(boxes)
     panel = title(samples["TITLE"])
     selected, count, kind, section = 0, 0, "NONE", 0

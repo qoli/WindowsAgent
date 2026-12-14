@@ -522,6 +522,7 @@ func TestPoE2BoundedIndex(t *testing.T) {
 func TestPoE2SnapshotVerifyLayout(t *testing.T) {
 	for _, layout := range []string{"CURRENCY", "GEMS_VISIBLE", "FRAGMENTS", "SOCKETABLES", "WAYSTONES"} {
 		t.Run(layout, func(t *testing.T) {
+			gemY := 320
 			b := &snapshotFrame{pixel: func(x, y int) int {
 				switch {
 				case y >= 76 && y < 112:
@@ -538,7 +539,7 @@ func TestPoE2SnapshotVerifyLayout(t *testing.T) {
 					}
 				case layout == "CURRENCY" && y == 832:
 					return 0xbb8541
-				case layout == "GEMS_VISIBLE" && y >= 320 && y < 324 && (x-103)%64 == 0:
+				case layout == "GEMS_VISIBLE" && y >= gemY && y < gemY+4 && (x-103)%64 == 0:
 					return 0xbb8541
 				case layout == "WAYSTONES" && y == 206:
 					return 0xbb8541
@@ -566,6 +567,108 @@ func TestPoE2SnapshotVerifyLayout(t *testing.T) {
 			}
 			if _, err := readSnapshotFrame(t, "snapshot-panel", b, map[string]any{"verifyLayout": wrong}); err == nil || b.calls != 1 {
 				t.Fatal("failed to stop on missing layout signature", b.calls, err)
+			}
+			b.calls, b.total = 0, 0
+			lower := map[string]any{"verifyLayout": layout, "gemBottom": true}
+			if _, err := readSnapshotFrame(t, "snapshot-panel", b, lower); err == nil || b.calls != 0 {
+				t.Fatal("unbound lower view reached the observer")
+			}
+			lower["expectedTab"] = map[string]any{"index": 1, "count": 1}
+			if _, err := readSnapshotFrame(t, "snapshot-panel", b, lower); err == nil || layout != "GEMS_VISIBLE" && b.calls != 0 {
+				t.Fatal("accepted upper or unrelated layout as the lower gem view")
+			}
+			if layout == "GEMS_VISIBLE" {
+				gemY = 356
+				b.calls, b.total = 0, 0
+				out, err := readSnapshotFrame(t, "snapshot-panel", b, lower)
+				if err != nil || out["layout"] != layout || b.calls != 1 {
+					t.Fatal(out, b.calls, err)
+				}
+			}
+		})
+	}
+}
+
+func TestPoE2GemViewports(t *testing.T) {
+	for _, test := range []string{"top", "bottom", "wrong-stop", "no-thumb", "broken-thumb", "no-divider", "reordered", "non-gem", "profiles"} {
+		t.Run(test, func(t *testing.T) {
+			viewport, first, observed := "BOTTOM", 2, "BOTTOM"
+			ys := []int{359, 466, 573, 680, 787, 894, 958}
+			if test == "top" {
+				viewport, first, observed = "TOP", 1, "TOP"
+				ys = []int{322, 429, 536, 643, 750, 857, 964}
+			}
+			if test == "wrong-stop" {
+				observed = "TOP"
+			}
+			if test == "no-thumb" || test == "broken-thumb" {
+				observed = "OTHER"
+			}
+			bands := map[int]int{}
+			for i, y := range ys {
+				bands[(y-2)/4] = []int{0, 4, 2, 5, 1, 3, 1, 12, 7}[first+i]
+			}
+			f := &snapshotFrame{pixel: func(x, y int) int {
+				if y == 88 {
+					return 0xffdf80
+				}
+				if x == 835 {
+					if test == "no-thumb" || test == "broken-thumb" && y == 325 {
+						return 0
+					}
+					if observed == "TOP" && y < 932 || observed != "TOP" && y >= 321 {
+						return 0x534b38
+					}
+					return 0x222222
+				}
+				if n := bands[y/4]; n != 0 {
+					if (x-39)%64 == 0 && !(test == "no-divider" && y >= 956) {
+						return 0x806050
+					}
+					if x >= 42 && x < 40+n*64 {
+						return 0x050560
+					}
+				}
+				if x%5 == 0 {
+					return 0x080808
+				}
+				return 0x141414
+			}}
+			input := map[string]any{"layout": "GEMS_VISIBLE", "gemViewport": viewport}
+			switch test {
+			case "non-gem":
+				input["layout"] = "NORMAL"
+			case "profiles":
+				input["profiles"] = true
+			case "reordered":
+				f.bad = "box"
+			}
+			out, err := readSnapshotFrame(t, "stash-grid", f, input)
+			switch test {
+			case "non-gem", "profiles":
+				if err == nil || f.calls != 0 {
+					t.Fatal("invalid mode reached observer")
+				}
+				return
+			case "no-divider", "reordered":
+				if err == nil || f.calls != 1 {
+					t.Fatal("accepted incomplete lower geometry")
+				}
+				return
+			}
+			if err != nil || f.calls != 1 || out["gemScroll"] != observed || len(out["cells"].([]any)) != 84 {
+				t.Fatal(err, f.calls, out["gemScroll"])
+			}
+			for i, raw := range out["cells"].([]any) {
+				c := raw.(map[string]any)
+				y := ys[i/12]
+				want := "EMPTY"
+				if i%12 < bands[(y-2)/4] {
+					want = "OCCUPIED"
+				}
+				if c["row"] != float64(first+i/12) || c["column"] != float64(i%12+1) || c["y"] != float64(y) || c["x"] != float64(72+64*(i%12)) || c["state"] != want {
+					t.Fatalf("wrong slot %d %+v", i, c)
+				}
 			}
 		})
 	}

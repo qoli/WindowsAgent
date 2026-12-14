@@ -4,7 +4,7 @@
   "outputSchema": "output.schema.json",
   "taskDocument": "TASK.md",
   "schemaVersion": 1,
-  "version": 3,
+  "version": 4,
   "bindingSource": {
     "type": "literal-key-v1"
   },

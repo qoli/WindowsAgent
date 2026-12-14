@@ -15,8 +15,10 @@ def fresh(pid, obs, after=""):
         fail("SNAPSHOT_STALE_FRAME")
     return obs
 
-def panel(pid=0, expected="", after="", verify="", tab=None):
+def panel(pid=0, expected="", after="", verify="", tab=None, gem_bottom=False):
     inputs = {"verifyLayout": verify} if verify else {}
+    if gem_bottom:
+        inputs["gemBottom"] = True
     if tab:
         inputs["expectedTab"] = tab
     if expected in ["CHARACTER", "HUD"]:
@@ -168,9 +170,11 @@ def navigate(p, index):
     task.sleep(milliseconds=80)
     return verify_page(p, index)
 
-def gem_count(pid):
+def gem_count(pid, after):
     data = action.call(id="poe2/gem-count", inputs={})
-    ocr(pid, data, 300, 64)
+    stamp = ocr(pid, data, 300, 64)
+    if not stamp.endswith("Z") or stamp[:-1] <= after[:-1]:
+        fail("SNAPSHOT_STALE_FRAME")
     totals = []
     for r in data["regions"]:
         x, y, _, _ = box(r)
@@ -179,7 +183,7 @@ def gem_count(pid):
         parts = r["text"].replace(" ", "").split("/")
         if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit() and int(parts[0]) <= int(parts[1]):
             totals.append(int(parts[0]))
-    return totals[0] if len(totals) == 1 else None
+    return (totals[0] if len(totals) == 1 else None), stamp
 
 SECTIONS = {
     "WAYSTONES": [(0, 0)],
@@ -204,7 +208,9 @@ def special_items(pid, section, candidates, modifier, budget, items, unresolved)
     footer = {"expectedProcessId": pid, "x": 440, "y": 1136}
     probes = 0
     for c in candidates:
-        loc = {"section": section, "row": c["row"], "column": c["column"]}
+        loc = {"row": c["row"], "column": c["column"]}
+        if section:
+            loc["section"] = section
         if c["state"] != "OCCUPIED":
             unresolved.append(dict(loc, reason=c["state"]))
             continue
@@ -266,6 +272,87 @@ def scan_sections(p, row, modifier, budget):
     row.update(sections=sections, items=items, unresolved=unresolved, result="PARTIAL" if unresolved else "COMPLETE")
     return p, probes
 
+def gem_view(p, stop, after):
+    pid = p["processId"]
+    tab = {"index": p["selected"], "count": p["tabCount"]}
+    selected = panel(pid, "STASH", after, "GEMS_VISIBLE", tab, gem_bottom=stop == "BOTTOM")
+    if selected["layout"] != "GEMS_VISIBLE" or selected["selected"] != tab["index"] or selected["tabCount"] != tab["count"]:
+        fail("SNAPSHOT_GEM_SELECTION")
+    obs = action.call(id="poe2/stash-grid", inputs={"layout": "GEMS_VISIBLE", "gemViewport": stop})
+    stamp = obs["times"][0]
+    fresh(pid, {"processId": obs["processId"], "capturedAt": stamp}, selected["capturedAt"])
+    if obs["source"] != "resident-wgc" or len(obs["cells"]) != 84 or "gemContinuationRow" in obs:
+        fail("SNAPSHOT_GEM_GEOMETRY")
+    first = 2 if stop == "BOTTOM" else 1
+    for i, c in enumerate(obs["cells"]):
+        if (c["row"], c["column"]) != (first+i//12, 1+i%12):
+            fail("SNAPSHOT_GEM_GEOMETRY")
+    return obs["cells"], obs["gemScroll"], stamp
+
+def gem_scroll(p, down):
+    pid = p["processId"]
+    footer = {"expectedProcessId": pid, "x": 440, "y": 1136}
+    event("SCROLL", "GEMS_VISIBLE", p["selected"], 2, "WHEEL_DOWN" if down else "WHEEL_UP")
+    action.on_failure(id="poe2/stash-move", inputs=footer)
+    notches = -2 if down else 2
+    receipt = action.call(id="poe2/gem-scroll", inputs={"expectedProcessId": pid, "x": 820, "y": 480, "notches": notches})
+    if receipt["notches"] != notches:
+        fail("SNAPSHOT_GEM_SCROLL")
+    action.call(id="poe2/stash-move", inputs=footer)
+    task.sleep(milliseconds=180)
+    action.clear_on_failure()
+
+def gem_states(cells):
+    return [(c["row"], c["column"], c["state"]) for c in cells]
+
+def gem_overflow(p, row, report, modifier, budget):
+    pid = p["processId"]
+    if report["source"] != "resident-wgc" or report["times"][0][:-1] <= p["capturedAt"][:-1]:
+        fail("SNAPSHOT_SCAN_SOURCE")
+    count, counted = gem_count(pid, report["verifiedTimes"][-1])
+    row["reportedCount"] = count
+    cells = report["cells"]
+    # Only the measured seven unwrapped groups plus one continuation
+    # qualify. A missing copy on a visible slot never justifies a scroll.
+    if count == None or len(cells) != 84 or "gemContinuationRow" in report or report["unknown"]:
+        return 0, counted
+    extra = count-report["occupied"]
+    if extra < 1 or extra > 12 or not all([c["state"] == "OCCUPIED" for c in cells[-12:]]):
+        return 0, counted
+    if extra > budget:
+        fail("SNAPSHOT_ITEM_LIMIT")
+    top, stop, upper = gem_view(p, "TOP", counted)
+    if gem_states(top) != gem_states(cells):
+        fail("SNAPSHOT_GEM_CHANGED")
+    if stop != "TOP":
+        return 0, upper
+    gem_scroll(p, True)
+    lower, stop, bottom = gem_view(p, "BOTTOM", upper)
+    if stop != "BOTTOM" or gem_states(lower[:72]) != gem_states(top[12:]):
+        fail("SNAPSHOT_GEM_OVERLAP")
+    tail = lower[72:]
+    for i, c in enumerate(tail):
+        if c["state"] != ("OCCUPIED" if i < extra else "EMPTY"):
+            fail("SNAPSHOT_GEM_COUNT")
+    used = special_items(pid, None, tail[:extra], modifier, budget, row["items"], row["unresolved"])
+    checked, stop, verified = gem_view(p, "BOTTOM", bottom)
+    if stop != "BOTTOM" or checked != lower:
+        fail("SNAPSHOT_GEM_CHANGED")
+    gem_scroll(p, False)
+    restored, stop, returned = gem_view(p, "TOP", verified)
+    if stop != "TOP" or restored != top:
+        fail("SNAPSHOT_GEM_RESTORE")
+    final, recounted = gem_count(pid, returned)
+    if final != count:
+        fail("SNAPSHOT_GEM_COUNT")
+    row["slotsChecked"] += len(tail)
+    row["gemOverflow"] = {
+        "overlapRows": 6, "addedSlots": 12, "occupied": extra,
+        "countedAt": counted, "topAt": upper, "bottomAt": bottom,
+        "bottomVerifiedAt": verified, "restoredAt": returned, "recountedAt": recounted,
+    }
+    return used, recounted
+
 def scan(p, inputs, budget):
     index, kind, pid = p["selected"], p["layout"], p["processId"]
     event("SCAN", kind, index)
@@ -315,8 +402,10 @@ def scan(p, inputs, budget):
             fail("SNAPSHOT_ITEM_LIMIT")
         row.update(result=report["result"], items=items, unresolved=unresolved, slotsChecked=len(report["cells"]))
         if kind == "GEMS_VISIBLE":
-            row["reportedCount"] = gem_count(pid)
-            if row["reportedCount"] != len(items):
+            added, stamp = gem_overflow(p, row, report, inputs["modifier"], budget-probes)
+            probes += added
+            after = verify_page(dict(p, capturedAt=stamp), index)
+            if row["reportedCount"] != len(items) or unresolved:
                 row["result"] = "PARTIAL"
     # scan_sections already checks the final selection after its last
     # measurement and again after any restoration of the original section.

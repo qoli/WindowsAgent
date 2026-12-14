@@ -34,9 +34,32 @@ def read_strips(boxes, expected):
         strips.append(im["pixels"])
     return fg["processId"], f["capturedAt"], strips
 
-def read_rows(tops, height, width):
+def read_rows(tops, height, width, gem_rail=False):
     boxes = [{"x": 15, "y": top*3//4, "w": width*3//4, "h": height*3//4} for top in tops]
-    return read_strips(boxes, [(20, top, width, height) for top in tops])
+    expected = [(20, top, width, height) for top in tops]
+    if gem_rail:
+        boxes.append({"x": 624, "y": 201, "w": 3, "h": 528})
+        expected.append((832, 268, 4, 704))
+    return read_strips(boxes, expected)
+
+def gem_scroll(rail):
+    # Bracket both ends of the measured thumb. Its central decoration
+    # can pulse, so use only fixed bands near the stops.
+    bands = []
+    for y in [270, 312, 324, 924, 936, 966]:
+        lit = 0
+        for dy in range(4):
+            p = rail[(y+dy-268)*4+3]
+            if p//65536 >= 60 and p//256%256 >= 50:
+                lit += 1
+        if lit != 0 and lit != 4:
+            return "OTHER"
+        bands.append(lit)
+    if bands == [4, 4, 4, 4, 0, 0]:
+        return "TOP"
+    if bands == [0, 0, 4, 4, 4, 4]:
+        return "BOTTOM"
+    return "OTHER"
 
 def cross_code(horizontal, vertical, ix, iy, taps):
     # Same bit order as the offline prototype builder. Ignore blue and
@@ -224,10 +247,17 @@ def main(ctx):
     layout = ctx.inputs["layout"]
     currency = layout == "CURRENCY"
     gems = layout in ["GEMS_FIRST_ROW", "GEMS_VISIBLE"]
+    viewport = ctx.inputs.get("gemViewport")
+    bottom = viewport == "BOTTOM"
     quad = layout in ["QUAD_TOP", "QUAD_BOTTOM"]
     start = 12 if layout == "QUAD_BOTTOM" else 0
     if currency:
         rows = CURRENCY
+    elif bottom:
+        # Rows 2..7 overlap the upper viewport after a 70 px shift.
+        # Row 8 continues the last group at a 64 px pitch.
+        start = 1
+        rows = [(y, range(72, 840, 64)) for y in [359, 466, 573, 680, 787, 894, 958]]
     elif gems:
         rows = [(322+107*r, range(72, 840, 64)) for r in range(7 if layout == "GEMS_VISIBLE" else 1)]
     else:
@@ -241,9 +271,9 @@ def main(ctx):
     # One wrap replaces a 107 px group step with a 64 px row step. Read
     # both paths in the same frame. The last gem sample is at x=802.
     visible = layout == "GEMS_VISIBLE"
-    if visible:
+    if visible and not bottom:
         tops.extend([(y-43-2)//4*4 for y, _ in rows[1:]])
-    pid, stamp, strips = read_rows(tops, 4, 784 if visible else WIDTH)
+    pid, stamp, strips = read_rows(tops, 4, 784 if visible else WIDTH, bool(viewport))
     if not stamp.endswith("Z"):
         return job.fail(code="STASH_STALE", message="Invalid batch time")
     if not heading(strips[0]):
@@ -255,7 +285,10 @@ def main(ctx):
         y, xs = pair
         fixed = currency and row < 9
         pixels = strips[row+offset]
-        if gems:
+        if bottom:
+            if edges(pixels, 103, 64, 11) < 9:
+                return job.fail(code="STASH_GEMS", message="Missing lower gem row divider")
+        elif gems:
             normal = edges(pixels, 103, 64, 11) >= 9
             if row == 0 and not normal:
                 return job.fail(code="STASH_GEMS", message="First gem row not visible")
@@ -277,6 +310,8 @@ def main(ctx):
             state = currency_slot(pixels, x) if fixed else slot(pixels, x, 14 if quad else 28)
             cells.append({"row": start+row+1, "column": col+1, "x": x, "y": y, "state": state})
     result = {"processId": pid, "times": [stamp], "source": "resident-wgc", "cells": cells}
+    if viewport:
+        result["gemScroll"] = gem_scroll(strips[-1])
     if ctx.inputs.get("profiles"):
         codes, times, details = profiles(cells, strips[offset:], tops[offset:], rows[0][1], start, pid, stamp)
         result.update(profiles=codes, profileTimes=times)

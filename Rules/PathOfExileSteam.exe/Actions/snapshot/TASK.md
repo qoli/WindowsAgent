@@ -76,6 +76,21 @@ transfers, crafting, purchases or combat.
    identical items. Verify occupancy again after parking. A skipped or
    unsupported layout, unreadable cell, unverified extent or incomplete view
    makes coverage PARTIAL. No inferred contents or totals.
+   On GEMS_VISIBLE read the footer after the verified upper sweep. A
+   fresh, unambiguous count exceeding occupied slots by 1–12 may justify
+   one lower view only for seven unwrapped rows without UNKNOWN and a
+   full last row. Require the same occupancy, pinned tab and calibrated
+   top thumb. Otherwise retain the visible result and report a count
+   mismatch as PARTIAL. Missing clipboard updates never justify a scroll.
+   Emit SCROLL before each signed two-notch gutter input. Park, wait
+   180 ms and verify the pinned selection, lower thumb, 70 px shift and
+   all 72 overlapping cells on rows 2–7. Check all 12 slots on row 8.
+   Require an occupied prefix matching the footer gap. Copy only that
+   prefix once into row 8 within the probe budget. Verify the unchanged
+   lower view before scrolling back. Require the original upper geometry,
+   thumb, occupancy, count and a fresh selection. Record the ordered
+   timestamps in gemOverflow. A changed or stale view stops traversal.
+   Cancellation or failure never sends a corrective wheel event.
    On special tabs, select and verify each section independently, then
    return to the original section. Counted categories are complete only
    when every counter is a verified zero. A nonzero or unreadable category

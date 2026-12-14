@@ -314,7 +314,9 @@ def main(ctx):
                 last_origin = (slot["row"], slot["column"])
                 can_copy_first = eligible_prediction(proposal, slots, covered) if ml else bool(witnesses)
                 if can_copy_first and not adjacent:
-                    task.sleep(milliseconds=60)
+                    # A single-cell item has no independent interior probe.
+                    singleton = ml and proposal["width"] == 1 and proposal["height"] == 1
+                    task.sleep(milliseconds=140 if singleton else 60)
                     result = copy_slot(point, ctx.inputs["modifier"], i+1, copied)
                     if result["status"] == "FRESH":
                         kind = result["fields"][0]
@@ -328,7 +330,7 @@ def main(ctx):
                     phase = "ML_SIZE"
                 progress(phase, i+1, copied)
             elif mode == "COPY" or layout == "GEMS_VISIBLE":
-                task.sleep(milliseconds=140 if mode == "COPY" else 60)
+                task.sleep(milliseconds=140)
             if not resolved:
                 resolved, latest = measure(layout, pid, entry, slots, covered, i+1, copied, latest)
             if not resolved:
