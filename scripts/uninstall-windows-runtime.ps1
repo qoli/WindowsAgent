@@ -1,10 +1,12 @@
+[CmdletBinding(SupportsShouldProcess, ConfirmImpact="High")]
+param()
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 if (-not $env:LOCALAPPDATA) { throw "LOCALAPPDATA is required" }
-$dataDir = [IO.Path]::GetFullPath($env:WINDOWSAGENT_INSTALL_DATA_DIR)
-$expectedRoot = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA "gameGuide\windows-capture-agent"))
-if ($dataDir -cne $expectedRoot) { throw "uninstall data directory must equal the current user's WindowsAgent directory" }
+$dataDir = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA "gameGuide\windows-capture-agent"))
+if (-not $PSCmdlet.ShouldProcess($dataDir, "Remove the installed WindowsAgent runtime and its tasks")) { return }
 $binDir = Join-Path $dataDir "bin"
 $catalogPath = Join-Path $binDir "windowsagent-release.json"
 if (-not (Test-Path -LiteralPath $catalogPath -PathType Leaf)) {

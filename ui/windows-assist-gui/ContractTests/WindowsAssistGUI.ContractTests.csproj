@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\HarnessSetupPrompt.cs" Link="HarnessSetupPrompt.cs" />
+    <Compile Include="..\Backend\*.cs" Link="Backend\%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

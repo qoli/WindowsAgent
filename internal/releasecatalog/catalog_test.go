@@ -65,12 +65,7 @@ func TestLoadRejectsUnknownAndMultipleJSON(t *testing.T) {
 
 func TestLoadInstalledAcceptsCatalogFromDifferentExecutableSet(t *testing.T) {
 	catalog := testCatalog()
-	for index, artifact := range catalog.Artifacts {
-		if artifact.Name == "windows-assist-backend.exe" {
-			catalog.Artifacts = append(catalog.Artifacts[:index], catalog.Artifacts[index+1:]...)
-			break
-		}
-	}
+	catalog.Artifacts = catalog.Artifacts[1:]
 	encoded, err := json.Marshal(catalog)
 	if err != nil {
 		t.Fatal(err)
@@ -135,20 +130,10 @@ func TestInstallArtifactSelectsOnlyInstalledRuntimeExecutables(t *testing.T) {
 	}
 }
 
-func TestBootstrapArtifactsAreWinUIAndBackendPair(t *testing.T) {
-	var names []string
+func TestInventoryContainsRuntimeOnly(t *testing.T) {
 	for _, spec := range Specs() {
-		if spec.Class == ClassBootstrap {
-			names = append(names, spec.Name)
-		}
-	}
-	want := []string{"windows-assist-backend.exe", "windows-assist-gui.exe"}
-	if len(names) != len(want) {
-		t.Fatalf("bootstrap artifacts = %v, want %v", names, want)
-	}
-	for index := range want {
-		if names[index] != want[index] {
-			t.Fatalf("bootstrap artifacts = %v, want %v", names, want)
+		if spec.Class != ClassRuntimeRequired && spec.Class != ClassRuntimeOptional {
+			t.Errorf("non-runtime artifact: %v", spec)
 		}
 	}
 }

@@ -17,7 +17,8 @@ public sealed partial class MainWindow : Window
     private readonly ObservableCollection<string> _setupHosts = [];
     private AgentSnapshot? _snapshot;
     private bool _operationActive;
-    private bool _updatingStartupCheckBox;
+    private PairingClient? _pairing;
+    private string? _invitation;
     private bool _loaded;
     private bool _allowClose;
 
@@ -30,7 +31,11 @@ public sealed partial class MainWindow : Window
         ResizeToEffectivePixels(InitialWidth, InitialHeight);
         AppWindow.Closing += (_, args) =>
         {
-            if (_operationActive && !_allowClose)
+            if (_pairing?.Cancellable == true)
+            {
+                _pairing.Cancel();
+            }
+            else if (_operationActive && !_allowClose)
             {
                 args.Cancel = true;
                 _log.Warning("window-close-blocked", new { reason = "operation-active" });
@@ -69,36 +74,109 @@ public sealed partial class MainWindow : Window
         await RunCommandAsync(BackendCommands.Inspect, null, "Checking WindowsAgent status");
     }
 
-    private async void InstallButton_Click(object sender, RoutedEventArgs e) =>
-        await RunConfiguredCommandAsync(BackendCommands.Install, "Installing WindowsAgent");
-
-    private async void UpdateMenuItem_Click(object sender, RoutedEventArgs e) =>
-        await RunConfiguredCommandAsync(BackendCommands.Update, "Updating WindowsAgent");
-
-    private async void ReinstallMenuItem_Click(object sender, RoutedEventArgs e) =>
-        await RunConfiguredCommandAsync(BackendCommands.Repair, "Reinstalling WindowsAgent");
-
-    private async void UninstallMenuItem_Click(object sender, RoutedEventArgs e)
+    private async void PairButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!await ConfirmAsync(
-                "Uninstall WindowsAgent?",
-                "This removes the installed WindowsAgent runtime and its owned Scheduled Tasks. User data is preserved.",
-                "Uninstall"))
+        if (_operationActive || PairHost.SelectedItem is not string host) return;
+        var pairing = new PairingClient(host);
+        _pairing = pairing;
+        _operationActive = true;
+        NoticeBar.IsOpen = false;
+        PairStatus.Text = "Opening one setup connection…";
+        RefreshControls();
+        try
         {
-            _log.Info("command-cancelled", new { command = BackendCommands.Uninstall });
+            await pairing.RunAsync(HandlePairingEvent);
+        }
+        catch (Exception exception)
+        {
+            // Never echo pins, comparison codes or peer-controlled data to the session log.
+            _log.Warning("setup-ended", new { exceptionType = exception.GetType().Name });
+            ShowNotice(InfoBarSeverity.Error, $"Setup ended. {exception.Message} Check status before trying again.");
             return;
         }
+        finally
+        {
+            _pairing = null;
+            _invitation = null;
+            ApprovalCode.Text = string.Empty;
+            PairStatus.Text = string.Empty;
+            _operationActive = false;
+            RefreshControls();
+        }
+        if (pairing.Cancelled)
+        {
+            ShowNotice(InfoBarSeverity.Informational, "Setup closed.");
+            return;
+        }
+        await RunCommandAsync(BackendCommands.Inspect, null, "Checking WindowsAgent status");
+        if (!NoticeBar.IsOpen)
+            ShowNotice(InfoBarSeverity.Success, "Setup completed. Verify the connection in your Harness.");
+    }
 
-        await RunCommandAsync(BackendCommands.Uninstall, null, "Uninstalling WindowsAgent");
+    private void HandlePairingEvent(PairingEvent change)
+    {
+        _log.Info("setup-progress", new { phase = change.Event, bonjour = change.Bonjour });
+        switch (change.Event)
+        {
+            case "listening":
+                var ticket = change.Ticket!;
+                _invitation = HarnessSetupPrompt.Pair(ticket, change.Bonjour == true, _snapshot?.Installed == true);
+                var discovery = change.Bonjour == true
+                    ? $"Bonjour · WindowsAgent-{ticket.Pin[..12]}"
+                    : "Bonjour unavailable · Use the direct address";
+                var expiry = DateTimeOffset.FromUnixTimeSeconds(ticket.Expires).ToLocalTime();
+                PairStatus.Text = $"{discovery}\n{ticket.Address} · Expires at {expiry:T}\nPaste the pairing prompt into your trusted Harness.";
+                break;
+            case "approval":
+                _invitation = null;
+                PairStatus.Text = $"{Capitalize(change.Operation!)} requested · {change.Version}";
+                ApprovalWarning.Text = "Confirm the build and enter the code from your Harness within 3 minutes. " +
+                    "This runs the supplied programs as administrator and exposes unauthenticated HTTP control on port 8787. " +
+                    "Use a trusted network only. " +
+                    (change.Operation == "repair" ? "Repair interrupts active work. " : "WindowsAgent starts at sign-in. ") +
+                    (change.EnableSftp == true ? "This also enables unauthenticated SFTP file access on port 2022." : "No new SFTP service requested.");
+                break;
+            case "applying":
+                PairStatus.Text = "Build verified. Confirm the Windows elevation prompt to continue.";
+                break;
+        }
+        RefreshControls();
+    }
+
+    private void CancelPairButton_Click(object sender, RoutedEventArgs e)
+    {
+        _pairing?.Cancel();
+        _invitation = null;
+        PairStatus.Text = "Closing setup…";
+        RefreshControls();
+    }
+
+    private void ApprovalCode_TextChanged(object sender, TextChangedEventArgs e) => RefreshControls();
+
+    private void ApproveButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pairing?.AwaitingCode != true) return;
+        try
+        {
+            _pairing.Approve(ApprovalCode.Text.Trim());
+            PairStatus.Text = "Checking code and receiving the build…";
+        }
+        catch (Exception)
+        {
+            ShowNotice(InfoBarSeverity.Error, "Unable to confirm setup. Check the session status.");
+        }
+        ApprovalCode.Text = string.Empty;
+        RefreshControls();
+    }
+
+    private void CopyPairButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_invitation is not null) CopyPrompt(_invitation);
     }
 
     private async void StartRuntimeMenuItem_Click(object sender, RoutedEventArgs e)
     {
-        var authKey = EmptyToNull(AuthKeyBox.Password);
-        await RunCommandAsync(
-            BackendCommands.Start,
-            authKey is null ? null : new BackendSettings(TailscaleAuthKey: authKey),
-            "Starting WindowsAgent");
+        await RunCommandAsync(BackendCommands.Start, null, "Starting WindowsAgent");
     }
 
     private async void StopRuntimeMenuItem_Click(object sender, RoutedEventArgs e)
@@ -113,24 +191,6 @@ public sealed partial class MainWindow : Window
         }
 
         await RunCommandAsync(BackendCommands.Stop, null, "Stopping WindowsAgent");
-    }
-
-    private async void StartAtSignInCheckBox_Click(object sender, RoutedEventArgs e)
-    {
-        if (_updatingStartupCheckBox || _operationActive || _snapshot is null || !_snapshot.Installed)
-        {
-            return;
-        }
-
-        await RunCommandAsync(
-            BackendCommands.ConfigureWatchdog,
-            new BackendSettings(WatchdogStartAtSignIn: StartAtSignInCheckBox.IsChecked == true),
-            "Updating startup setting");
-
-        if (_snapshot is not null)
-        {
-            SetStartAtSignIn(_snapshot.Watchdog.StartAtSignIn);
-        }
     }
 
     private async void ConnectTailscaleButton_Click(object sender, RoutedEventArgs e)
@@ -165,18 +225,24 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        var package = new DataPackage();
-        package.SetText(HarnessSetupPrompt.Build(host));
-        Clipboard.SetContent(package);
-        Clipboard.Flush();
-        ShowNotice(InfoBarSeverity.Success, "WindowsAgent setup prompt copied. Paste it into your Harness to finish initialization.");
+        CopyPrompt(HarnessSetupPrompt.Build(host));
     }
 
-    private Task RunConfiguredCommandAsync(string command, string title) =>
-        RunCommandAsync(
-            command,
-            new BackendSettings(WatchdogStartAtSignIn: StartAtSignInCheckBox.IsChecked == true),
-            title);
+    private void CopyPrompt(string prompt)
+    {
+        try
+        {
+            var package = new DataPackage();
+            package.SetText(prompt);
+            Clipboard.SetContent(package);
+            Clipboard.Flush();
+            ShowNotice(InfoBarSeverity.Success, "Prompt copied. Paste it into your Harness.");
+        }
+        catch (Exception)
+        {
+            ShowNotice(InfoBarSeverity.Error, "Could not copy the prompt. Check clipboard access and try again.");
+        }
+    }
 
     private async Task RunCommandAsync(string command, BackendSettings? settings, string title)
     {
@@ -201,7 +267,6 @@ public sealed partial class MainWindow : Window
             {
                 requestId = request.RequestId,
                 command,
-                watchdogStartAtSignIn = settings?.WatchdogStartAtSignIn,
                 authKeyProvided = !string.IsNullOrWhiteSpace(settings?.TailscaleAuthKey),
             });
             var execution = _backend.ExecuteAsync(request, HandleBackendEvent);
@@ -306,10 +371,18 @@ public sealed partial class MainWindow : Window
         var selectedHost = SetupHostComboBox.SelectedItem as string;
         _snapshot = snapshot;
         VersionValue.Text = snapshot.Version ?? "—";
-        if (snapshot.Installed)
-        {
-            SetStartAtSignIn(snapshot.Watchdog.StartAtSignIn);
-        }
+        var selectedLan = PairHost.SelectedItem as string;
+        PairHost.ItemsSource = snapshot.PairingHosts;
+        PairHost.SelectedItem = selectedLan is not null && snapshot.PairingHosts.Contains(selectedLan)
+            ? selectedLan
+            : snapshot.PairingHosts.Count == 1 ? snapshot.PairingHosts[0] : null;
+        SetupHint.Text = snapshot.PairingHosts.Count == 0
+            ? "No private IPv4 address found. Connect to a trusted LAN and refresh."
+            : "For installation or recovery, allow one connection on a trusted LAN. Bonjour advertises setup for up to 10 minutes.";
+        WatchdogValue.Text = snapshot.Watchdog.Progress == "UNAVAILABLE"
+            ? "Unavailable"
+            : !snapshot.Watchdog.Installed ? "Not installed"
+            : $"{snapshot.Watchdog.Progress} · {(snapshot.Watchdog.StartAtSignIn ? "Starts at sign-in" : "Manual start")}";
         LanEndpointsValue.Text = snapshot.LanEndpoints.Count == 0
             ? "None detected"
             : string.Join(Environment.NewLine, snapshot.LanEndpoints);
@@ -339,44 +412,32 @@ public sealed partial class MainWindow : Window
         var watchdogRunning = _snapshot?.Watchdog.Running == true;
         var captureRunning = _snapshot?.Capture.Running == true;
         var tailscaleRunning = _snapshot is not null && _snapshot.Tailscale.Status is "starting" or "online" or "stopping";
-        var anyRuntimeRunning = watchdogRunning || captureRunning || tailscaleRunning;
         var enabled = !_operationActive;
+        var pairing = _pairing is not null;
+        PairHost.IsEnabled = enabled && _snapshot?.PairingHosts.Count > 0;
+        PairButton.Visibility = pairing ? Visibility.Collapsed : Visibility.Visible;
+        PairButton.IsEnabled = enabled && PairHost.SelectedItem is string;
+        PairStatus.Visibility = pairing ? Visibility.Visible : Visibility.Collapsed;
+        CancelPairButton.Visibility = _pairing?.Cancellable == true ? Visibility.Visible : Visibility.Collapsed;
+        CopyPairButton.Visibility = _invitation is not null ? Visibility.Visible : Visibility.Collapsed;
+        ApprovalPanel.Visibility = _pairing?.AwaitingCode == true ? Visibility.Visible : Visibility.Collapsed;
+        ApproveButton.IsEnabled = _pairing?.AwaitingCode == true && PairingClient.ValidCode(ApprovalCode.Text.Trim());
 
-        InstallButton.IsEnabled = enabled && _snapshot is not null && !installed;
-        InstallButton.Visibility = _snapshot is not null && !installed ? Visibility.Visible : Visibility.Collapsed;
-        MaintenanceButton.IsEnabled = enabled && installed;
-        MaintenanceButton.Visibility = installed ? Visibility.Visible : Visibility.Collapsed;
-        UpdateMenuItem.IsEnabled = enabled && installed;
-        ReinstallMenuItem.IsEnabled = enabled && installed;
-        UninstallMenuItem.IsEnabled = enabled && installed;
-
-        RuntimeStatusValue.Text = _snapshot is null
-            ? "Checking…"
-            : !installed
-                ? "Not installed"
-                : anyRuntimeRunning ? "Running" : "Stopped";
+        RuntimeStatusValue.Text = _snapshot is null ? "Checking…" : captureRunning
+            ? "Online" : installed ? "Offline" : "Not installed";
         RuntimeMenuButton.IsEnabled = enabled && installed;
-        StartRuntimeMenuItem.IsEnabled = enabled && installed && !anyRuntimeRunning;
-        StartRuntimeMenuItem.Visibility = installed && !anyRuntimeRunning ? Visibility.Visible : Visibility.Collapsed;
-        StopRuntimeMenuItem.IsEnabled = enabled && installed && anyRuntimeRunning;
-        StopRuntimeMenuItem.Visibility = installed && anyRuntimeRunning ? Visibility.Visible : Visibility.Collapsed;
-
-        StartAtSignInCheckBox.IsEnabled = enabled && _snapshot is not null;
+        StartRuntimeMenuItem.IsEnabled = enabled && installed && !watchdogRunning;
+        StartRuntimeMenuItem.Visibility = installed && !watchdogRunning ? Visibility.Visible : Visibility.Collapsed;
+        StopRuntimeMenuItem.IsEnabled = enabled && installed;
+        StopRuntimeMenuItem.Visibility = installed ? Visibility.Visible : Visibility.Collapsed;
         AuthKeyBox.IsEnabled = enabled && installed;
         ConnectTailscaleButton.IsEnabled = enabled && installed && !string.IsNullOrWhiteSpace(AuthKeyBox.Password);
         DisconnectTailscaleButton.IsEnabled = enabled && installed && tailscaleRunning;
         TailscaleDisconnectedPanel.Visibility = installed && !tailscaleRunning ? Visibility.Visible : Visibility.Collapsed;
         TailscaleConnectedPanel.Visibility = installed && tailscaleRunning ? Visibility.Visible : Visibility.Collapsed;
         SetupHostComboBox.IsEnabled = enabled && installed && _setupHosts.Count > 0;
-        CopySetupPromptButton.IsEnabled = enabled && installed && SetupHostComboBox.SelectedItem is string;
+        CopySetupPromptButton.IsEnabled = enabled && installed && captureRunning && SetupHostComboBox.SelectedItem is string;
         RefreshButton.IsEnabled = enabled;
-    }
-
-    private void SetStartAtSignIn(bool value)
-    {
-        _updatingStartupCheckBox = true;
-        StartAtSignInCheckBox.IsChecked = value;
-        _updatingStartupCheckBox = false;
     }
 
     private async Task<bool> ConfirmAsync(string title, string content, string primaryText)

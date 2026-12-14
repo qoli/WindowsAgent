@@ -85,7 +85,10 @@ inventories:
 - `.agents/skills/maintain-windowsagent-runtime/SKILL.md` owns the workflow for
   generic runtime diagnosis, development, deployment, and acceptance without
   taking ownership of Rule semantics;
-- `.agents/skills/publish-windowsagent-release/SKILL.md` owns validation,
+- `.agents/skills/deploy-windowsagent-runtime/SKILL.md` owns Harness builds,
+  Bonjour pairing, local authorization, runtime deployment and read-back.
+  For an existing Capture origin use `use-windows-pc` directly.
+- `.agents/skills/publish-windowsagent-release/SKILL.md` owns AssistGUI validation,
   tag-driven GitHub Release publication, and public asset read-back without
   implying live Windows installation or acceptance;
 - `.agents/skills/use-visual-log/SKILL.md` owns the supervising-model workflow
@@ -129,7 +132,8 @@ Place code according to ownership:
 Use `develop-windowsagent-rule-skill` for a local Skill and its guide route,
 `develop-windowsagent-rule` for Windows Actions,
 `deploy-windowsagent-rule` for Rule installation and hot updates, and
-`maintain-windowsagent-runtime` for shared loaders and services. Follow the
+`maintain-windowsagent-runtime` for shared loaders and services. For an AssistGUI pairing prompt or an
+authorized runtime update use `deploy-windowsagent-runtime`. Follow the
 [workspace design](docs/design/repository-first-rule-workspaces.md) and
 check its migration status before deployment.
 
@@ -222,8 +226,10 @@ That portable invocation produces and verifies the Go executable set, including
 the Assist backend, canonical GUI capture Agent, console diagnostic build,
 Action checker, one-shot Rule installer, OSD, and optional watchdog. The framework-dependent WinUI
 frontend is built on Windows with `scripts/build-windows-assist-gui.ps1` into
-its own payload directory; pass that payload's EXE back through
-`--assist-gui-exe` when validating the complete release catalog. When building
+its own payload directory. Use `scripts/package-assist-gui.py` to package the
+complete publish directory with its sibling backend. Only the ZIP and its
+SHA256SUMS are GitHub assets. The Harness builds private runtime inventories
+with `go run ./cmd/windows-runtime build --out <new-private-directory>`. When building
 another Windows command directly, use the
 intended GUI/console subsystem and verify it with
 `scripts/verify-windows-pe-subsystem.py` where the artifact contract requires

@@ -1,4 +1,4 @@
-// Package releasecatalog defines the public multi-process WindowsAgent release.
+// Package releasecatalog validates private WindowsAgent runtime inventories.
 package releasecatalog
 
 import (
@@ -21,11 +21,8 @@ const (
 	SchemaVersion      = 1
 	TargetWindowsAMD64 = "windows-amd64"
 
-	ClassBootstrap       = "bootstrap"
 	ClassRuntimeRequired = "runtime-required"
 	ClassRuntimeOptional = "runtime-optional"
-	ClassOperatorTool    = "operator-tool"
-	ClassDiagnostic      = "diagnostic"
 
 	SubsystemGUI     = "gui"
 	SubsystemConsole = "console"
@@ -45,12 +42,10 @@ type Spec struct {
 	Subsystem string
 }
 
-// Specs is the authoritative set of executable assets in one public release.
-// The build and release workflows must not maintain a second executable list.
+// Specs is the installation contract. Operator tools and AssistGUI have
+// independent build and distribution lifecycles.
 func Specs() []Spec {
 	return []Spec{
-		{Name: "windows-assist-backend.exe", Role: "assist-backend", Class: ClassBootstrap, Subsystem: SubsystemGUI},
-		{Name: "windows-assist-gui.exe", Role: "assist-gui", Class: ClassBootstrap, Subsystem: SubsystemGUI},
 		{Name: "windows-capture-agent.exe", Role: "capture-agent", Class: ClassRuntimeRequired, Subsystem: SubsystemGUI},
 		{Name: "windows-wgc-worker.exe", Role: "capture-worker", Class: ClassRuntimeRequired, Subsystem: SubsystemConsole},
 		{Name: "windows-event-stream.exe", Role: "event-stream", Class: ClassRuntimeRequired, Subsystem: SubsystemGUI},
@@ -65,12 +60,6 @@ func Specs() []Spec {
 		{Name: "windows-event-web.exe", Role: "event-web", Class: ClassRuntimeOptional, Subsystem: SubsystemGUI},
 		{Name: "windows-sftp.exe", Role: "sftp", Class: ClassRuntimeOptional, Subsystem: SubsystemGUI},
 		{Name: "windows-tailscale-adapter.exe", Role: "tailscale-adapter", Class: ClassRuntimeOptional, Subsystem: SubsystemGUI},
-		{Name: "windows-action-check.exe", Role: "action-check", Class: ClassOperatorTool, Subsystem: SubsystemConsole},
-		{Name: "windows-starlark-check.exe", Role: "starlark-check", Class: ClassOperatorTool, Subsystem: SubsystemConsole},
-		{Name: "windows-starlark-invoke.exe", Role: "starlark-invoke", Class: ClassOperatorTool, Subsystem: SubsystemConsole},
-		{Name: "windows-exec.exe", Role: "structured-exec-client", Class: ClassOperatorTool, Subsystem: SubsystemConsole},
-		{Name: "windows-key.exe", Role: "direct-key-client", Class: ClassOperatorTool, Subsystem: SubsystemConsole},
-		{Name: "windows-capture-agent-console.exe", Role: "capture-agent-diagnostic", Class: ClassDiagnostic, Subsystem: SubsystemConsole},
 	}
 }
 
@@ -90,13 +79,6 @@ type Artifact struct {
 	SHA256    string `json:"sha256"`
 }
 
-func BaseInstallArtifact(artifact Artifact) bool {
-	return artifact.Class == ClassBootstrap || artifact.Class == ClassRuntimeRequired || artifact.Role == "tailscale-adapter"
-}
-
-// InstallArtifact selects every executable deployed by AssistGUI. Operator
-// tools and the console diagnostic remain release assets but are not installed
-// into the Windows runtime.
 func InstallArtifact(artifact Artifact) bool {
 	return artifact.Class == ClassRuntimeRequired || artifact.Class == ClassRuntimeOptional
 }
@@ -261,7 +243,7 @@ func Generate(directory, version string) (Catalog, error) {
 	artifacts := make([]Artifact, 0, len(expected))
 	for _, spec := range Specs() {
 		path := filepath.Join(directory, spec.Name)
-		info, err := os.Stat(path)
+		info, err := os.Lstat(path)
 		if err != nil {
 			return Catalog{}, fmt.Errorf("stat required release artifact %s: %w", spec.Name, err)
 		}
@@ -405,7 +387,7 @@ func VerifyInstalledArtifact(directory string, catalog Catalog, name string) err
 
 func verifyArtifact(directory string, artifact Artifact) error {
 	path := filepath.Join(directory, artifact.Name)
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	if err != nil {
 		return fmt.Errorf("stat release artifact %s: %w", artifact.Name, err)
 	}

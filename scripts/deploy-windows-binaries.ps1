@@ -11,12 +11,15 @@ param(
     [switch]$MigrateStartupGrace,
     [switch]$MigrateProjectionHealth,
     [bool]$ValidateOnly = $false,
+    [switch]$PreflightOnly,
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$RuntimeCatalogSha256,
     [ValidateRange(5, 300)][int]$TimeoutSeconds = 45
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
+if ($PreflightOnly) { $ValidateOnly = $true }
 
 $watchdogTaskName = "gameGuide Windows Watchdog"
 $watchdogDescription = "gameGuide external process watchdog; no automatic self-recovery"
@@ -467,6 +470,7 @@ $receipt = [ordered]@{
     schema_version = 1
     deployment_id = $DeploymentId
     payload_sha256 = $PayloadSha256
+    runtime_catalog_sha256 = $RuntimeCatalogSha256
     started_at = [DateTime]::UtcNow.ToString("o")
     completed_at = $null
     status = "FAILED"
@@ -536,10 +540,31 @@ try {
         if ($hashes.ContainsKey($Matches[2])) { throw "duplicate SHA256SUMS binary: $($Matches[2])" }
         $hashes[$Matches[2]] = $Matches[1]
     }
-    if ((($hashes.Keys | Sort-Object) -join "`n") -cne (($expectedNames | Sort-Object) -join "`n")) {
-        throw "payload must contain exactly the thirteen deployed binaries"
+    # Existing coordinated migrations supply the thirteen managed programs.
+    # The Harness also binds the independent adapter and installed metadata.
+    $adapterName = "windows-tailscale-adapter.exe"
+    $catalogName = "windowsagent-release.json"
+    $extra = @()
+    $payloadNames = $expectedNames
+    if ($RuntimeCatalogSha256) {
+        $payloadNames += $adapterName
+        $catalogPath = Join-Path $payload $catalogName
+        if ((Get-Sha256 $catalogPath) -cne $RuntimeCatalogSha256) { throw "runtime catalog digest mismatch" }
+        $catalog = Get-Content -LiteralPath $catalogPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($catalog.schemaVersion -ne 1 -or $catalog.target -cne "windows-amd64" -or
+            $catalog.version -cnotmatch '^git-[0-9a-f]{40}(-dirty)?$' -or
+            ((@($catalog.artifacts.name) | Sort-Object) -join "`n") -cne (($payloadNames | Sort-Object) -join "`n")) {
+            throw "invalid runtime catalog"
+        }
+        foreach ($member in $catalog.artifacts) {
+            if ($hashes[$member.name] -cne $member.sha256) { throw "catalog and SHA256SUMS disagree" }
+        }
+        $extra = @($adapterName, $catalogName, "SHA256SUMS")
     }
-    foreach ($name in $expectedNames) {
+    if ((($hashes.Keys | Sort-Object) -join "`n") -cne (($payloadNames | Sort-Object) -join "`n")) {
+        throw "payload must contain exactly the thirteen deployed binaries plus the adapter for a full Harness build"
+    }
+    foreach ($name in $payloadNames) {
         $source = Join-Path $payload $name
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "payload binary is missing: $name" }
         if ((Get-Sha256 -Path $source) -cne $hashes[$name]) { throw "payload hash mismatch: $name" }
@@ -598,6 +623,12 @@ try {
     }
 
     Complete-InstalledBinaryMapping -Destinations $destinations
+    if ($RuntimeCatalogSha256) {
+        $binDir = Split-Path -Parent $destinations["windows-capture-agent.exe"]
+        foreach ($name in $extra) { $destinations[$name] = Join-Path $binDir $name }
+        $hashes[$catalogName] = $RuntimeCatalogSha256
+        $hashes["SHA256SUMS"] = $PayloadSha256
+    }
 
     $receipt.previous_plan = Get-StartupPlan $config $targetTaskSnapshots $TimeoutSeconds
     $receipt.startup_plan = $receipt.previous_plan
@@ -628,7 +659,7 @@ try {
 
     $binaryReceipt = @()
     $rootPrefix = $root.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
-    foreach ($name in $expectedNames) {
+    foreach ($name in ($expectedNames + $extra)) {
         $destination = [IO.Path]::GetFullPath([string]$destinations[$name])
         if (-not $destination.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
             throw "installed binary escaped the bounded data directory: $destination"
@@ -638,7 +669,7 @@ try {
                 throw "installed binary must not be a reparse point: $destination"
             }
             $previousHashes[$name] = Get-Sha256 -Path $destination
-        } elseif ($name -ceq "windows-rule-install.exe" -and !(Test-Path -LiteralPath $destination)) {
+        } elseif (($name -ceq "windows-rule-install.exe" -or $name -cin $extra) -and !(Test-Path -LiteralPath $destination)) {
             $previousHashes[$name] = $null
         } else {
             throw "installed binary is missing: $destination"
@@ -651,6 +682,17 @@ try {
             final_sha256 = $previousHashes[$name]
             restored = $false
         }
+    }
+    if ($RuntimeCatalogSha256) {
+        # Keep a live, unchanged Tailscale session. Disconnect is a separate
+        # operator decision, never an implicit part of deployment or rollback.
+        if ($previousHashes[$adapterName] -ceq $hashes[$adapterName]) {
+            $extra = @($extra | Where-Object { $_ -cne $adapterName })
+        } elseif (@(Get-Process -Name windows-tailscale-adapter -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -ieq $destinations[$adapterName] }).Count) {
+            throw "Disconnect Tailscale explicitly before changing its adapter"
+        }
+        $expectedNames += $extra
     }
     $receipt.binaries = @($binaryReceipt)
     $receipt.phase = "preflight"
@@ -691,6 +733,12 @@ try {
         }
 
         if ((Get-Sha256 $configPath) -cne $configHash) { throw "Watchdog configuration changed during preflight" }
+        if ($RuntimeCatalogSha256) {
+            $selection = Invoke-RestMethod -Uri "http://127.0.0.1:8787/v1/rules" -TimeoutSec 5
+            foreach ($rule in $selection.rules) {
+                if (@($rule.activeInvocations).Count -gt 0) { throw "Rule invocation active before runtime update" }
+            }
+        }
         $receipt.phase = "stop_runtime"
         Stop-ScheduledTask -TaskName $watchdogTaskName -ErrorAction SilentlyContinue
         $runtimeStopped = $true
@@ -750,6 +798,10 @@ try {
         $finalState = Start-VerifiedRuntime $receipt.startup_plan $receipt.startup
         $receipt.final_state = $finalState
         if (-not $finalState.healthy) { throw "independent runtime verification failed; inspect startup.verification" }
+        if ($RuntimeCatalogSha256) {
+            $activeBuild = Invoke-RestMethod -Uri "http://127.0.0.1:8787/healthz" -TimeoutSec 5
+            if ($activeBuild.status -cne "ok" -or $activeBuild.version -cne $catalog.version) { throw "unexpected active runtime version" }
+        }
         foreach ($binary in $receipt.binaries) {
             $binary.final_sha256 = Get-Sha256 -Path $binary.path
             if ($binary.final_sha256 -cne $binary.payload_sha256) { throw "final hash mismatch: $($binary.name)" }

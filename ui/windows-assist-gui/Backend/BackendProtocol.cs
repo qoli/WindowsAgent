@@ -5,7 +5,7 @@ namespace WindowsAgent.AssistGui.Backend;
 
 internal static class BackendProtocol
 {
-    public const string Version = "windows-assist-v1";
+    public const string Version = "windows-assist-v2";
 
     public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -18,26 +18,16 @@ internal static class BackendProtocol
 internal static class BackendCommands
 {
     public const string Inspect = "inspect";
-    public const string Install = "install";
-    public const string Update = "update";
-    public const string Repair = "repair";
-    public const string Uninstall = "uninstall";
     public const string Start = "start";
     public const string Stop = "stop";
-    public const string ConfigureWatchdog = "configure-watchdog";
     public const string StartTailscale = "start-tailscale";
     public const string StopTailscale = "stop-tailscale";
 
     private static readonly HashSet<string> Known =
     [
         Inspect,
-        Install,
-        Update,
-        Repair,
-        Uninstall,
         Start,
         Stop,
-        ConfigureWatchdog,
         StartTailscale,
         StopTailscale,
     ];
@@ -69,7 +59,6 @@ internal sealed record BackendRequest(
 }
 
 internal sealed record BackendSettings(
-    [property: JsonPropertyName("watchdogStartAtSignIn")] bool? WatchdogStartAtSignIn = null,
     [property: JsonPropertyName("tailscaleAuthKey")] string? TailscaleAuthKey = null);
 
 internal abstract record BackendEvent(string RequestId, long Sequence);
@@ -110,6 +99,10 @@ internal sealed class AgentSnapshot
     public WatchdogSnapshot Watchdog { get; init; } = null!;
 
     [JsonRequired]
+    [JsonPropertyName("pairingHosts")]
+    public IReadOnlyList<string> PairingHosts { get; init; } = null!;
+
+    [JsonRequired]
     [JsonPropertyName("lanEndpoints")]
     public IReadOnlyList<string> LanEndpoints { get; init; } = null!;
 
@@ -134,6 +127,10 @@ internal sealed class WatchdogSnapshot
     [JsonRequired]
     [JsonPropertyName("running")]
     public bool Running { get; init; }
+
+    [JsonRequired]
+    [JsonPropertyName("progress")]
+    public string Progress { get; init; } = null!;
 
     [JsonRequired]
     [JsonPropertyName("startAtSignIn")]

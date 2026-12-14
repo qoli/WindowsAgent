@@ -59,60 +59,43 @@
                  IsOpen="False"
                  IsClosable="True" />
 
-        <TextBlock Text="Maintenance"
-                   AutomationProperties.HeadingLevel="Level1"
+        <TextBlock Text="Pair a Harness" AutomationProperties.HeadingLevel="Level1"
                    Style="{StaticResource SectionHeaderTextBlockStyle}" />
-
-        <Border Style="{StaticResource GroupedCardStyle}">
-          <StackPanel>
-            <Grid Style="{StaticResource SettingsRowStyle}">
+        <Border Style="{StaticResource GroupedCardStyle}" Padding="16">
+          <StackPanel Spacing="10">
+            <TextBlock x:Name="SetupHint" TextWrapping="Wrap"
+                       Text="Checking private network addresses…" />
+            <Grid ColumnSpacing="12">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <TextBlock Text="Maintenance" Style="{StaticResource RowLabelTextBlockStyle}" />
-              <Button x:Name="InstallButton"
-                      Grid.Column="1"
-                      Content="Install"
-                      Style="{StaticResource AccentButtonStyle}"
-                      Click="InstallButton_Click"
-                      Visibility="Collapsed" />
-              <Button x:Name="MaintenanceButton"
-                      Grid.Column="1"
-                      AutomationProperties.Name="Maintenance actions"
-                      Visibility="Collapsed">
-                <FontIcon Glyph="&#xE70D;" />
-                <Button.Flyout>
-                  <MenuFlyout>
-                    <MenuFlyoutItem x:Name="UpdateMenuItem"
-                                    Text="Update"
-                                    Click="UpdateMenuItem_Click" />
-                    <MenuFlyoutItem x:Name="ReinstallMenuItem"
-                                    Text="Reinstall"
-                                    Click="ReinstallMenuItem_Click" />
-                    <MenuFlyoutSeparator />
-                    <MenuFlyoutItem x:Name="UninstallMenuItem"
-                                    Text="Uninstall"
-                                    Click="UninstallMenuItem_Click" />
-                  </MenuFlyout>
-                </Button.Flyout>
-              </Button>
+              <ComboBox x:Name="PairHost" HorizontalAlignment="Stretch" PlaceholderText="Choose a LAN address"
+                        AutomationProperties.Name="Private IPv4 address for setup"
+                        SelectionChanged="SetupHostComboBox_SelectionChanged" />
+              <Button x:Name="PairButton" Grid.Column="1" Content="Open setup"
+                      Style="{StaticResource AccentButtonStyle}" Click="PairButton_Click" />
+              <Button x:Name="CancelPairButton" Grid.Column="1" Content="Cancel setup"
+                      Visibility="Collapsed" Click="CancelPairButton_Click" />
             </Grid>
-
-            <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" />
-
-            <Grid Style="{StaticResource SettingsRowStyle}">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <TextBlock Text="Version" Style="{StaticResource RowLabelTextBlockStyle}" />
-              <TextBlock x:Name="VersionValue"
-                         Grid.Column="1"
-                         VerticalAlignment="Center"
-                         Text="—"
-                         IsTextSelectionEnabled="True" />
-            </Grid>
+            <TextBlock x:Name="PairStatus" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                       AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" />
+            <Button x:Name="CopyPairButton" Content="Copy pairing prompt" Visibility="Collapsed"
+                    Click="CopyPairButton_Click" />
+            <StackPanel x:Name="ApprovalPanel" Visibility="Collapsed" Spacing="10">
+              <TextBlock x:Name="ApprovalWarning" TextWrapping="Wrap" />
+              <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="ApprovalCode" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                         PlaceholderText="12-character code from the Harness" AutomationProperties.Name="Comparison code"
+                         TextChanged="ApprovalCode_TextChanged" />
+                <Button x:Name="ApproveButton" Grid.Column="1" Content="Approve once"
+                        Style="{StaticResource AccentButtonStyle}" Click="ApproveButton_Click" />
+              </Grid>
+            </StackPanel>
           </StackPanel>
         </Border>
 
@@ -147,7 +130,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <TextBlock Text="WindowsAgent" Style="{StaticResource RowLabelTextBlockStyle}" />
+              <TextBlock Text="Capture" Style="{StaticResource RowLabelTextBlockStyle}" />
               <Button x:Name="RuntimeMenuButton"
                       Grid.Column="1"
                       IsEnabled="False">
@@ -179,14 +162,18 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <TextBlock Text="Starts at sign-in" Style="{StaticResource RowLabelTextBlockStyle}" />
-              <CheckBox x:Name="StartAtSignInCheckBox"
-                        Grid.Column="1"
-                        MinWidth="0"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Center"
-                        IsChecked="True"
-                        Click="StartAtSignInCheckBox_Click" />
+              <TextBlock Text="Runtime build" Style="{StaticResource RowLabelTextBlockStyle}" />
+              <TextBlock x:Name="VersionValue" Grid.Column="1" VerticalAlignment="Center" Text="—"
+                         MaxWidth="400" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+            </Grid>
+            <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" />
+            <Grid Style="{StaticResource SettingsRowStyle}">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <TextBlock Text="Watchdog" Style="{StaticResource RowLabelTextBlockStyle}" />
+              <TextBlock x:Name="WatchdogValue" Grid.Column="1" VerticalAlignment="Center" Text="—" />
             </Grid>
           </StackPanel>
         </Border>
@@ -202,7 +189,7 @@
                 <ColumnDefinition Width="160" />
                 <ColumnDefinition Width="*" />
               </Grid.ColumnDefinitions>
-              <TextBlock Text="LAN" Style="{StaticResource RowLabelTextBlockStyle}" />
+              <TextBlock Text="Capture on LAN" Style="{StaticResource RowLabelTextBlockStyle}" />
               <TextBlock x:Name="LanEndpointsValue"
                          Grid.Column="1"
                          HorizontalAlignment="Right"
@@ -221,7 +208,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <TextBlock Text="Harness setup" Style="{StaticResource RowLabelTextBlockStyle}" />
+              <TextBlock Text="Connect Harness" Style="{StaticResource RowLabelTextBlockStyle}" />
               <ComboBox x:Name="SetupHostComboBox"
                         Grid.Column="1"
                         MinWidth="180"
@@ -231,7 +218,7 @@
                         SelectionChanged="SetupHostComboBox_SelectionChanged" />
               <Button x:Name="CopySetupPromptButton"
                       Grid.Column="2"
-                      Content="Copy setup prompt"
+                      Content="Copy prompt"
                       AutomationProperties.Name="Copy WindowsAgent setup prompt"
                       Click="CopySetupPromptButton_Click" />
             </Grid>

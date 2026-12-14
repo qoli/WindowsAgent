@@ -1,0 +1,4 @@
+interface:
+  display_name: "Deploy WindowsAgent Runtime"
+  short_description: "Build, pair and verify a private Windows runtime"
+  default_prompt: "Use $deploy-windowsagent-runtime to build the reviewed checkout, connect to AssistGUI and verify deployment."

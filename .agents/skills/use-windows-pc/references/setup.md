@@ -1,33 +1,29 @@
 # Initialize a Harness from AssistGUI
 
-Use this flow when the user pastes the prompt copied by AssistGUI and it names
-one WindowsAgent host.
+Start from a trusted checkout of `https://github.com/qoli/WindowsAgent`.
+Read its `AGENTS.md` and use the local `.agents/skills/use-windows-pc`
+directory. Application Skills remain in the checkout under `Rules/<exe>/Skills`.
 
-1. Locate the installed `use-windows-pc` Skill. If it is unavailable, download
-   the official stable bundle from:
+For an invitation with a temporary endpoint and TLS pin, follow
+[deploy-windowsagent-runtime](../../deploy-windowsagent-runtime/SKILL.md)
+first. Never configure a temporary setup port as the Capture endpoint.
 
-   ```text
-   https://github.com/qoli/WindowsAgent/releases/latest/download/windowsagent-user-skills.zip
-   ```
+For an installed PC, accept one explicit hostname or IP, or the exact
+`http://<host>:8787` origin from the operator. Reject credentials, paths,
+queries, fragments, alternative ports and multiple targets. Strip only
+the validated URL scheme, fixed port and IPv6 brackets.
 
-   Extract its three Skill directories into the Harness's normal user Skill
-   location. Install only the stable Skills included in that bundle.
-2. Validate that the supplied value is one hostname or IP address without a
-   scheme, credential, port, path, query, or fragment.
-3. Create `${WINDOWS_AGENT_PC_ENV:-$HOME/.config/windowsagent/pc.env}` with only:
+1. Check [the private environment](pc-env.md). Preserve an existing matching
+   configuration. Do not overwrite an unrelated PC identity. For a first
+   connection, atomically create the file at the resolver's path with mode
+   `0600` and only `WINDOWS_AGENT_HOST=<validated host>`. Keep host details
+   outside the checkout and do not print the file.
+2. Source `scripts/resolve-pc.sh`. Require health status `ok`. Request a fresh
+   desktop capture with `scripts/capture.sh` or the capture helper required by
+   the active workspace. Record the foreground identity and Rule status.
+3. Follow [operations](operations.md) to run `C:\Windows\System32\whoami.exe`
+   through structured execution. Require completion and exit code zero. Do
+   not include account identifiers in reports. Only check SFTP when enabled.
 
-   ```text
-   WINDOWS_AGENT_HOST=<supplied host>
-   ```
-
-   Create the parent directory if needed, write the file atomically, and set
-   mode `0600`. Do not copy private connection data into chat or tracked files.
-4. Source `scripts/resolve-pc.sh`, require `/healthz` to report `status: ok`, and
-   request a fresh capture with `scripts/capture.sh`.
-5. Verify the normal read-only control path with the bundled portable client by
-   running `C:\Windows\System32\whoami.exe`. Preserve its invocation identity
-   and terminal result. This proves structured execution, not any later desktop
-   or application goal.
-
-Report installation/configuration, transport, health, fresh capture identity,
-and structured execution separately. Do not stop after describing these steps.
+Report health, capture and read-only execution separately. Connecting alone
+does not authorize installation, update, restart or Rule synchronization.

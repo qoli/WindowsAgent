@@ -4,19 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/qoli/WindowsAgent/internal/assistgui"
 	"github.com/qoli/WindowsAgent/internal/assistlifecycle"
 	"github.com/qoli/WindowsAgent/internal/assisttailscale"
-	"github.com/qoli/WindowsAgent/internal/releasecatalog"
-	"github.com/qoli/WindowsAgent/internal/releasedownload"
+	"github.com/qoli/WindowsAgent/internal/bootstrap"
 )
-
-const latestCatalogURL = "https://github.com/qoli/WindowsAgent/releases/latest/download/windowsagent-release.json"
 
 type codedError struct {
 	code string
@@ -47,58 +42,12 @@ func Execute(ctx context.Context, request Request, emitter *Emitter) error {
 			return err
 		}
 		return emitter.Emit(successEvent("Inspection completed", false))
-	case CommandInstall, CommandUpdate, CommandRepair:
-		if err := progress("download", "Downloading and verifying the WindowsAgent release"); err != nil {
-			return err
-		}
-		stage, catalogPath, err := stageRelease(ctx, dataDir, progress)
-		if err != nil {
-			return fail("RELEASE_STAGE_FAILED", err)
-		}
-		startAtSignIn, err := requestedWatchdogSetting(ctx, request, dataDir)
-		if err != nil {
-			return fail("INSPECTION_FAILED", err)
-		}
-		if err := progress("handoff", "Starting the elevated setup transaction"); err != nil {
-			return err
-		}
-		if err := startApplyHandoff(string(request.Command), stage, catalogPath, dataDir, startAtSignIn, request.ClientProcessID, os.Getpid()); err != nil {
-			return fail("ELEVATED_HANDOFF_FAILED", err)
-		}
-		return emitter.Emit(successEvent("Elevated setup handoff started", true))
-	case CommandUninstall:
-		if err := progress("handoff", "Starting the elevated uninstall transaction"); err != nil {
-			return err
-		}
-		if err := startUninstallHandoff(dataDir, request.ClientProcessID, os.Getpid()); err != nil {
-			return fail("ELEVATED_HANDOFF_FAILED", err)
-		}
-		return emitter.Emit(successEvent("Elevated uninstall handoff started", true))
-	case CommandConfigureWatchdog:
-		if err := progress("configure-watchdog", "Starting the elevated Watchdog configuration update"); err != nil {
-			return err
-		}
-		if err := startConfigureWatchdogHandoff(dataDir, *request.Settings.WatchdogStartAtSignIn); err != nil {
-			return fail("ELEVATED_HANDOFF_FAILED", err)
-		}
-		return emitter.Emit(successEvent("Elevated Watchdog configuration handoff started", false))
 	case CommandStart:
 		if err := progress("start", "Starting WindowsAgent through Watchdog"); err != nil {
 			return err
 		}
 		if _, err := assistlifecycle.Start(ctx, dataDir); err != nil {
 			return fail("WINDOWS_AGENT_START_FAILED", err)
-		}
-		if request.Settings != nil && request.Settings.TailscaleAuthKey != "" {
-			secret := []byte(request.Settings.TailscaleAuthKey)
-			request.Settings.TailscaleAuthKey = ""
-			if err := progress("start-tailscale", "Starting TailscaleAdapter"); err != nil {
-				zero(secret)
-				return err
-			}
-			if _, err := assisttailscale.Start(ctx, dataDir, secret); err != nil {
-				return fail("TAILSCALE_START_FAILED", err)
-			}
 		}
 	case CommandStop:
 		if err := progress("stop", "Stopping Watchdog and verified WindowsAgent processes"); err != nil {
@@ -176,93 +125,36 @@ func inspect(ctx context.Context, dataDir string, progress func(string, string) 
 		}
 	}
 	version := agent.InstalledVersion
+	if agent.AgentHealthy && agent.AgentVersion != "" {
+		version = agent.AgentVersion
+	}
 	if version == "" {
 		version = lifecycle.Version
 	}
 	var versionPointer *string
-	if version != "" {
+	if agent.Installed && version != "" {
 		versionPointer = &version
 	}
 	result := Snapshot{
 		Installed:    agent.Installed,
 		Version:      versionPointer,
 		Capture:      CaptureSnapshot{Running: agent.AgentHealthy},
-		Watchdog:     WatchdogSnapshot{Installed: lifecycle.WatchdogInstalled, Running: lifecycle.WatchdogRunning, StartAtSignIn: lifecycle.WatchdogStartAtLogon},
+		Watchdog:     WatchdogSnapshot{Progress: lifecycle.WatchdogProgress, Installed: lifecycle.WatchdogInstalled, Running: lifecycle.WatchdogRunning, StartAtSignIn: lifecycle.WatchdogStartAtLogon},
 		LANEndpoints: []string{},
 		Tailscale:    tailscaleSnapshot(agent.Tailscale),
+	}
+	interfaces, err := bootstrap.Interfaces()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	result.PairingHosts = []string{}
+	for _, lan := range interfaces {
+		result.PairingHosts = append(result.PairingHosts, lan.IP.String())
 	}
 	for _, endpoint := range agent.LANEndpoints {
 		result.LANEndpoints = append(result.LANEndpoints, endpoint.URL)
 	}
 	return result, nil
-}
-
-func requestedWatchdogSetting(ctx context.Context, request Request, dataDir string) (bool, error) {
-	if request.Settings != nil && request.Settings.WatchdogStartAtSignIn != nil {
-		return *request.Settings.WatchdogStartAtSignIn, nil
-	}
-	if request.Command == CommandInstall {
-		return true, nil
-	}
-	facts, err := assistlifecycle.Inspect(ctx, dataDir)
-	if err != nil {
-		return false, err
-	}
-	return facts.WatchdogStartAtLogon, nil
-}
-
-func stageRelease(ctx context.Context, dataDir string, progress func(string, string) error) (string, string, error) {
-	downloader := releasedownload.Client{HTTP: releasedownload.NewHTTP1Client()}
-	catalog, base, err := downloader.FetchCatalog(ctx, latestCatalogURL)
-	if err != nil {
-		return "", "", err
-	}
-	stage := filepath.Join(dataDir, "release-staging", catalog.Version+"-"+fmt.Sprint(time.Now().UTC().UnixNano()))
-	if err := progress("verify-cache", "Checking previously downloaded assets against the current release catalog"); err != nil {
-		return "", "", err
-	}
-	reused, err := stageVerifiedCachedRelease(ctx, dataDir, stage, catalog)
-	if err != nil {
-		return "", "", err
-	}
-	if reused {
-		if err := progress("verified-cache", "Reusing locally verified release assets"); err != nil {
-			return "", "", err
-		}
-	} else {
-		if err := progress("download", "Downloading and verifying release assets"); err != nil {
-			return "", "", err
-		}
-		if err := downloader.Stage(ctx, base, catalog, stage, releasecatalog.InstallArtifact); err != nil {
-			return "", "", err
-		}
-	}
-	catalogPath := filepath.Join(stage, "windowsagent-release.json")
-	if err := writeMetadata(catalogPath, filepath.Join(stage, "SHA256SUMS"), catalog); err != nil {
-		return "", "", err
-	}
-	return stage, catalogPath, nil
-}
-
-func writeMetadata(catalogPath, sumsPath string, catalog releasecatalog.Catalog) error {
-	for path, write := range map[string]func(io.Writer) error{
-		catalogPath: func(writer io.Writer) error { return releasecatalog.WriteJSON(writer, catalog) },
-		sumsPath:    func(writer io.Writer) error { return releasecatalog.WriteSHA256Sums(writer, catalog) },
-	} {
-		file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err != nil {
-			return err
-		}
-		writeErr := write(file)
-		closeErr := file.Close()
-		if writeErr != nil {
-			return writeErr
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-	}
-	return nil
 }
 
 func zero(value []byte) {

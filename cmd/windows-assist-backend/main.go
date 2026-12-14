@@ -10,11 +10,20 @@ import (
 )
 
 func main() {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
-	if helper, err := assistbackend.RunElevatedHelper(ctx, os.Args[1:]); helper {
-		assistbackend.ShowHelperCompletion(os.Args[1:], err)
+	if len(os.Args) == 2 && os.Args[1] == "--pair" {
+		if err := assistbackend.Pair(ctx, os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	helperCtx, helperCancel := context.WithTimeout(ctx, 12*time.Minute)
+	defer helperCancel()
+	if helper, err := assistbackend.RunElevatedHelper(helperCtx, os.Args[1:]); helper {
 		if err != nil {
+			assistbackend.ShowInstallFailure(err)
 			_, _ = fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

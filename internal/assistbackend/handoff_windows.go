@@ -6,109 +6,85 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
-	"strconv"
+	"os"
 	"strings"
-	"syscall"
-	"time"
+	"unsafe"
 
 	"github.com/lxn/win"
+	"github.com/qoli/WindowsAgent/internal/bootstrap"
 	"golang.org/x/sys/windows"
 )
 
-func startApplyHandoff(operation, stage, catalogPath, dataDir string, startAtSignIn bool, clientPID, backendPID int) error {
-	helper, arguments, err := prepareApplyHandoff(operation, stage, catalogPath, dataDir, startAtSignIn, clientPID, backendPID)
+// SHELLEXECUTEINFOW. SEE_MASK_NOCLOSEPROCESS provides a handle to the
+// locally elevated copy, so a UAC launch is never reported as success.
+type shellExecuteInfo struct {
+	Size, Mask                        uint32
+	Window                            uintptr
+	Verb, File, Parameters, Directory *uint16
+	Show                              int32
+	Instance, IDList                  uintptr
+	Class                             *uint16
+	ClassKey                          uintptr
+	HotKey                            uint32
+	Icon                              uintptr
+	Process                           windows.Handle
+}
+
+func elevate(ctx context.Context, id string, o bootstrap.Offer) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	args, err := handoff(id, o)
 	if err != nil {
 		return err
 	}
-	return shellExecuteElevated(helper, stage, arguments)
-}
-
-func startUninstallHandoff(dataDir string, clientPID, backendPID int) error {
-	helper, err := stageUninstallHelper(dataDir)
+	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	arguments := []string{"--assist-uninstall", dataDir, strconv.Itoa(clientPID), strconv.Itoa(backendPID)}
-	return shellExecuteElevated(helper, filepath.Dir(helper), arguments)
-}
-
-func startConfigureWatchdogHandoff(dataDir string, startAtSignIn bool) error {
-	helper, err := stageCurrentHelper(dataDir, "configure-watchdog")
+	var info shellExecuteInfo
+	info.Size = uint32(unsafe.Sizeof(info))
+	info.Mask = 0x40 | 0x100 // NOCLOSEPROCESS | NOASYNC
+	info.Verb, _ = windows.UTF16PtrFromString("runas")
+	info.File, err = windows.UTF16PtrFromString(exe)
 	if err != nil {
 		return err
 	}
-	arguments := []string{"--assist-configure-watchdog", dataDir, strconv.FormatBool(startAtSignIn)}
-	return shellExecuteElevated(helper, filepath.Dir(helper), arguments)
-}
-
-func shellExecuteElevated(executable, directory string, arguments []string) error {
-	escaped := make([]string, len(arguments))
-	for index, argument := range arguments {
-		escaped[index] = syscall.EscapeArg(argument)
+	info.Parameters, err = windows.UTF16PtrFromString(strings.Join(args, " "))
+	if err != nil {
+		return err
 	}
-	verb, _ := windows.UTF16PtrFromString("runas")
-	file, _ := windows.UTF16PtrFromString(executable)
-	parameters, _ := windows.UTF16PtrFromString(strings.Join(escaped, " "))
-	cwd, _ := windows.UTF16PtrFromString(directory)
-	if err := windows.ShellExecute(0, verb, file, parameters, cwd, win.SW_HIDE); err != nil {
-		return fmt.Errorf("start elevated Assist backend: %w", err)
+	proc := windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW")
+	result, _, callErr := proc.Call(uintptr(unsafe.Pointer(&info)))
+	if result == 0 || info.Process == 0 {
+		return fmt.Errorf("local installation approval: %w", callErr)
+	}
+	defer windows.CloseHandle(info.Process)
+	// The installer has its own execution deadline and owns rollback. A
+	// network timeout cannot safely remove a stage while this process reads it.
+	for {
+		n, err := windows.WaitForSingleObject(info.Process, windows.INFINITE)
+		if err != nil {
+			return err
+		}
+		if n == windows.WAIT_OBJECT_0 {
+			break
+		}
+		return errors.New("local setup completion unknown, inspect installation before retrying")
+	}
+	var code uint32
+	if err := windows.GetExitCodeProcess(info.Process, &code); err != nil {
+		return err
+	}
+	if code != 0 {
+		return fmt.Errorf("local setup failed with exit code %d", code)
 	}
 	return nil
 }
 
-func waitForProcessExit(ctx context.Context, pid int, timeout time.Duration) error {
-	handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
-	if err != nil {
-		if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
-			return nil
-		}
-		return fmt.Errorf("open process %d: %w", pid, err)
-	}
-	defer windows.CloseHandle(handle)
-	deadline := time.NewTimer(timeout)
-	defer deadline.Stop()
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		result, err := windows.WaitForSingleObject(handle, 0)
-		if err != nil {
-			return fmt.Errorf("wait for process %d: %w", pid, err)
-		}
-		if result == windows.WAIT_OBJECT_0 {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-deadline.C:
-			return fmt.Errorf("process %d did not exit within %s", pid, timeout)
-		case <-ticker.C:
-		}
-	}
-}
-
-func ShowHelperCompletion(args []string, helperErr error) {
-	operation := "WindowsAgent operation"
-	if len(args) > 0 {
-		switch args[0] {
-		case "--assist-apply":
-			if len(args) > 1 {
-				operation = "WindowsAgent " + args[1]
-			}
-		case "--assist-uninstall":
-			operation = "WindowsAgent uninstall"
-		case "--assist-configure-watchdog":
-			operation = "Watchdog configuration"
-		}
-	}
-	title, _ := windows.UTF16PtrFromString("WindowsAgent Assist")
-	message := operation + " completed successfully."
-	flags := uint32(win.MB_OK | win.MB_ICONINFORMATION)
-	if helperErr != nil {
-		message = operation + " failed:\r\n\r\n" + helperErr.Error()
-		flags = win.MB_OK | win.MB_ICONERROR
-	}
-	text, _ := windows.UTF16PtrFromString(message)
-	win.MessageBox(0, text, title, flags)
+// Keep sensitive installer diagnostics on the PC.
+func ShowInstallFailure(err error) {
+	title, _ := windows.UTF16PtrFromString("WindowsAgent setup failed")
+	message, _ := windows.UTF16PtrFromString(err.Error())
+	win.MessageBox(0, message, title, win.MB_OK|win.MB_ICONERROR)
 }

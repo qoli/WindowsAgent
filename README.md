@@ -62,7 +62,7 @@ prose drifts.
 | Resident PP-OCR DirectML profiles | Available | Rule-declared residency while the Rule is active |
 | Event Web and Action OSD | Available, optional | Independent read-only event projections |
 | SFTP filesystem runtime | Available, optional | Separate SFTP-only process and Windows token |
-| Assist GUI and executable release catalog | Partially available | Native access status, strict multi-EXE catalog, and optional ephemeral TailscaleAdapter |
+| AssistGUI and Harness deployment | Partially available | One-time LAN pairing, Bonjour discovery, local consent, private runtime builds and optional Tailscale access |
 | General Starlark automation | Partially available | Ephemeral process, filesystem, literal input, and cancellable waiting |
 | Direct process execution | Partially available | Structured `windows-exec-v1` operations |
 | Direct and Rule-owned input | Partially available | Foreground-bound key and pointer runtimes |
@@ -212,77 +212,28 @@ payload directory:
 .\scripts\build-windows-assist-gui.ps1 -OutputDir .build\assist-gui -Version dev
 ```
 
-To generate a complete local release catalog after both builds, pass the
-prebuilt frontend back to the executable-set builder from a Bash environment:
+The tag workflow publishes only `windows-assist-gui.zip` and its
+`SHA256SUMS`. The ZIP contains the WinUI apphost, managed files, resources
+and sibling Go backend. Extract it as a unit. For a local packaging check,
+use `scripts/package-assist-gui.py` with the full GUI directory and backend.
+See [Contributing](CONTRIBUTING.md).
 
-```bash
-./scripts/build-windows-capture-agent.sh \
-  --output-dir .build \
-  --version dev \
-  --assist-gui-exe .build/assist-gui/windows-assist-gui.exe
-```
+The Harness builds a separate private runtime inventory from a trusted
+checkout with `windows-runtime build`. Its 14 programs cover Capture, WGC,
+observation, the Rule installer, event services, display, recording,
+Watchdog, SFTP and the optional Tailscale adapter. The local
+`windowsagent-release.json` and `SHA256SUMS` identify that exact build.
+The diagnostic console, development clients, guides and Skills stay on the
+Harness. Never replace the installed GUI-subsystem Capture executable with
+`windows-capture-agent-console.exe`.
 
-The build script emits and verifies the expected Windows PE subsystem for:
-
-- the GUI Capture Agent and console diagnostic build;
-- the persistent WGC worker;
-- Action checker and local Starlark, exec, and key clients;
-- observation Job, Script Runner, and Observer;
-- Event Stream, Event Web, Action OSD, Watchdog, Evidence Recorder, Visual Log,
-  and SFTP;
-- the Go Assist backend, WinUI AssistGUI, and independent TailscaleAdapter.
-
-The build also emits `windowsagent-release.json` and `SHA256SUMS`. The catalog
-classifies every published executable as bootstrap, required runtime, optional
-runtime, operator tool, or diagnostic and rejects missing or unexpected EXEs.
-Tagged releases upload each EXE and both metadata files as separate GitHub
-Release assets. They also provide `windows-assist-gui.zip`, containing the
-complete framework-dependent WinUI publish payload plus its sibling
-`windows-assist-backend.exe`. The ZIP is the runnable AssistGUI distribution;
-the individually published GUI EXE remains an executable catalog artifact but
-cannot run without the adjacent managed payload files and machine-installed
-frameworks. There is no traditional Setup package or archive of the complete
-multi-process system.
-
-Tagged releases also provide `windowsagent-user-skills.zip`, containing only
-the stable end-user Harness Skills `use-windows-pc`, `use-visual-log`, and
-`tailscale-one-off-auth-key` with their required files. It excludes repository
-developer Skills and experimental Starlark workflows. After installation,
-AssistGUI can copy a self-contained Harness initialization prompt using a
-selected visible LAN or Tailscale host; the Harness acquires this bundle,
-creates the private single-host configuration, and completes initial health,
-fresh-capture, and read-only execution acceptance without cloning this
-repository.
-
-The optional [experimental use-windows-starlark Skill](.agents/skills/use-windows-starlark/SKILL.md)
-covers caller-authored bounded process/filesystem packages. Its authoring
-stability remains under evaluation; it is excluded from the stable bundle and
-is not a prerequisite for ordinary PC onboarding.
-
-`windows-capture-agent.exe` is the installable GUI artifact.
-`windows-capture-agent-console.exe` is for interactive diagnostics and must not
-replace the installed GUI build. Local clients such as `windows-exec.exe`,
-`windows-key.exe`, `windows-starlark-check.exe`, and
-`windows-starlark-invoke.exe` are not installed Agent payloads.
-`windows-assist-gui.exe` is the public C# WinUI 3 setup and
-access-information interface. Its sibling `windows-assist-backend.exe` is the
-Go implementation behind one strict JSON-lines process interface. The backend
-provides Install, Update, Repair, Uninstall, Start, and Stop; deploys the
-complete repository-defined WindowsAgent runtime executable set; and wraps the
-existing Capture Agent and Watchdog installers rather than defining a second
-Scheduled Task contract. Start launches the existing Watchdog as the sole
-lifecycle owner. Stop halts the Watchdog before its verified owned targets and
-performs Tailscale logout without removing the installation. Setup also
-controls whether Watchdog starts at sign-in. The GUI reports Installed/Not
-installed, Capture Agent and Watchdog Running/Stopped, version, LAN endpoints,
-and Tailscale status/IP. TailscaleAdapter is installed with the runtime but
-starts only after a non-empty auth key is supplied. Clean-Windows installation,
-interactive-session startup, health, fresh capture, and reboot/login recovery
-were accepted with the published v0.1.10 bootstrap. Tailscale enrollment and
-the remaining lifecycle cases retain separate acceptance boundaries; consult
-the
-[Assist GUI design](docs/design/assist-gui-release-distribution.md) for the
-current boundary.
+AssistGUI can show addresses before installation, open one temporary
+pairing connection, copy a prompt and report installed health. It retains
+local start, stop and Tailscale controls. The Harness selects the revision,
+builds and transfers the verified inventory. Windows asks for local consent
+and UAC before running the installer. See the
+[setup design](docs/design/assist-gui-release-distribution.md) and
+[Harness deployment workflow](.agents/skills/deploy-windowsagent-runtime/SKILL.md).
 
 ### Validate Action dependencies
 
@@ -378,12 +329,12 @@ the installing user's elevated token. Packages cannot elevate themselves. For
 an explicit development installation without Watchdog ownership, pass
 `-StartupMode Standalone`.
 
-AssistGUI installs the Capture Agent with `Highest` after setup's UAC approval,
-so Agent execution can perform administrator operations in the signed-in session.
-Update migrates earlier Assist installations and Reinstall retains this setting.
-Setup verifies the API listener's executable, elevated token, user and interactive
-session before reporting success; a failed readiness check rolls back setup.
-The Watchdog and Event Stream keep their separate limited-user principals.
+A paired installation uses an elevated interactive Capture task after
+operator approval. Its execution surface can run administrator operations.
+The local installer checks process identity, elevation, user and session
+and attempts rollback on failure. SFTP requires a separate opt-in. Recovery
+retains the existing Rule store and Watchdog configuration. See
+[the authorization model](docs/authorization.md).
 
 Update only the installed Capture Agent binary set with the transactional
 updater:
@@ -539,23 +490,30 @@ during an upgrade.
 
 ### Deploy binaries
 
-`scripts/deploy-windows-agent.sh` builds and hashes the 13 executables in
-the [Windows deployment manifest](scripts/deploy-windows-binaries.ps1),
-reads the installed Scheduled Tasks and Watchdog configuration as the deployment
-map, preserves their exact actions, replaces only mapped binaries, and restores
-the previous verified set if replacement or health validation fails.
-Always provide the intended SSH host explicitly in public or shared commands:
+Use [the configured PC](.agents/skills/use-windows-pc/references/pc-env.md)
+with Windows Execution and SFTP enabled. Build a private candidate on the
+Harness, then preview it without stopping the runtime.
 
 ```bash
-./scripts/deploy-windows-agent.sh --host <ssh-host>
-./scripts/deploy-windows-agent.sh --host <ssh-host> --validate-only
+work=$(mktemp -d)
+go run ./cmd/windows-runtime build --out "$work/runtime"
+go run ./cmd/windows-runtime verify --dir "$work/runtime"
+./scripts/deploy-windows-agent.sh --dir "$work/runtime" --validate-only
 ```
 
-`--validate-only` builds and transfers the candidate, verifies hashes, resolves
-the installed map, and checks task, process, session, and HTTP health without
-stopping or replacing the runtime. Both validation and publication write a JSON
-receipt under `.build/binary-deployments/`. A dirty worktree is rejected unless
-`--allow-dirty` is explicitly supplied.
+Review the result and arrange an authorized restart window before applying
+the same verified candidate.
+
+```bash
+./scripts/deploy-windows-agent.sh --dir "$work/runtime" --apply
+```
+
+The [Windows coordinator](scripts/deploy-windows-binaries.ps1) maps installed
+tasks, verifies hashes and health, preserves task actions and attempts a
+verified restore on failure. The Harness checks the transaction ID,
+inventory, live version and Rule generations. Private receipts are under
+`.build/binary-deployments/`. A lost connection requires checking the same
+receipt before any new submission. Keep failed staging data private.
 
 Preflight reports the installed startup budgets and suggested increases in
 `previous_plan.recommended_changes`. `--migrate-startup-grace` raises short
@@ -565,8 +523,8 @@ probes to configured Action OSD and Event Web targets. Either option can be
 used independently. Preview both changes before applying them.
 
 ```bash
-./scripts/deploy-windows-agent.sh --host <ssh-host> --migrate-startup-grace --migrate-projection-health --validate-only
-./scripts/deploy-windows-agent.sh --host <ssh-host> --migrate-startup-grace --migrate-projection-health
+./scripts/deploy-windows-agent.sh --dir "$work/runtime" --migrate-startup-grace --migrate-projection-health --validate-only
+./scripts/deploy-windows-agent.sh --dir "$work/runtime" --migrate-startup-grace --migrate-projection-health --apply
 ```
 
 Migration backs up the original bytes and restores them if publication fails.
@@ -952,6 +910,11 @@ the [OpenCode black-box acceptance contract](docs/testing/opencode-black-box-acc
 
 ## Security boundaries
 
+- Bonjour only advertises an open setup session on the selected LAN.
+  Treat discovery results as untrusted hints. Verify the PC certificate
+  fingerprint from the operator and approve the matching Harness code locally.
+  Setup encryption ends with that connection.
+
 - Network reachability is the trust boundary for port `8787`. Structured
   requests and foreground validation improve correctness; they do not provide
   authentication or authorization.
@@ -1004,7 +967,9 @@ internal/sftpruntime/         SFTP-only server, host identity, and health
 internal/watchdog/            external process probes and bounded recovery
 internal/windowsautomation/   ephemeral general Windows Starlark runtime
 internal/windowsexec/         structured process and PowerShell-file runtime
-internal/release*/            executable catalog and HTTP/1.1 verified downloads
+cmd/windows-runtime/          Harness build, verify, discovery and pairing
+internal/bootstrap/           DNS-SD, one-time TLS setup and closed inventory transfer
+internal/releasecatalog/      private runtime catalog and PE verification
 internal/assistgui/           AssistGUI access-information model
 internal/assistlifecycle/     verified installed Watchdog start/stop lifecycle
 ui/windows-assist-gui/        unpackaged framework-dependent C# WinUI 3 frontend

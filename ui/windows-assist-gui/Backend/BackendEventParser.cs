@@ -110,7 +110,7 @@ internal static class BackendEventParser
 
     private static void ValidateSnapshot(AgentSnapshot snapshot)
     {
-        if (snapshot.Capture is null || snapshot.Watchdog is null || snapshot.LanEndpoints is null || snapshot.Tailscale is null)
+        if (snapshot.Capture is null || snapshot.Watchdog is null || snapshot.PairingHosts is null || snapshot.LanEndpoints is null || snapshot.Tailscale is null)
         {
             throw new BackendProtocolException("Backend snapshot is incomplete.");
         }
@@ -120,7 +120,7 @@ internal static class BackendEventParser
             throw new BackendProtocolException("A not-installed snapshot cannot report a version.");
         }
 
-        if (snapshot.LanEndpoints.Any(string.IsNullOrWhiteSpace))
+        if (snapshot.LanEndpoints.Any(string.IsNullOrWhiteSpace) || snapshot.PairingHosts.Any(host => !PairingTicket.IsPrivate(host)))
         {
             throw new BackendProtocolException("Backend snapshot contains an empty LAN endpoint.");
         }

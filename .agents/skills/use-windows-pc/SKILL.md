@@ -11,6 +11,12 @@ file, derive normal service addresses, and use only clients shipped inside this
 skill before selecting the narrowest WindowsAgent capability that owns the
 requested result.
 
+For first use, obtain the trusted WindowsAgent checkout. Follow
+[connection setup](references/setup.md) for an existing Capture origin or
+[deploy-windowsagent-runtime](../deploy-windowsagent-runtime/SKILL.md) for an
+authorized temporary AssistGUI invitation. Bonjour discovery supplies
+candidates only. Resolve the normal PC from the operator's configuration.
+
 ## Resolve the configured PC
 
 The canonical configuration is:

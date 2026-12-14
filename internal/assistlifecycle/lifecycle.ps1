@@ -217,7 +217,7 @@ if ($null -eq $watchdogTask) {
     if ([string]$watchdogTask.Description -cne $watchdogDescription -or @($watchdogTask.Actions).Count -ne 1) { throw "Watchdog Scheduled Task ownership mismatch" }
     $watchdogAction = [IO.Path]::GetFullPath([string]$watchdogTask.Actions[0].Execute)
     if (-not $watchdogAction.Equals([IO.Path]::GetFullPath($watchdogExecutable), [StringComparison]::OrdinalIgnoreCase)) { throw "Watchdog Scheduled Task executable mismatch" }
-    $startAtSignIn = @($watchdogTask.Triggers | Where-Object { $_.CimClass.CimClassName -ceq "MSFT_TaskLogonTrigger" }).Count -gt 0
+    $startAtSignIn = @($watchdogTask.Triggers | Where-Object { $_ -and $_.CimClass.CimClassName -ceq "MSFT_TaskLogonTrigger" }).Count -gt 0
 }
 
 if ($action -ceq "start") {

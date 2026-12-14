@@ -14,23 +14,18 @@ import (
 )
 
 const (
-	Protocol        = "windows-assist-v1"
+	Protocol        = "windows-assist-v2"
 	maxRequestBytes = 1 << 20
 )
 
 type Command string
 
 const (
-	CommandInspect           Command = "inspect"
-	CommandInstall           Command = "install"
-	CommandUpdate            Command = "update"
-	CommandRepair            Command = "repair"
-	CommandUninstall         Command = "uninstall"
-	CommandStart             Command = "start"
-	CommandStop              Command = "stop"
-	CommandConfigureWatchdog Command = "configure-watchdog"
-	CommandStartTailscale    Command = "start-tailscale"
-	CommandStopTailscale     Command = "stop-tailscale"
+	CommandInspect        Command = "inspect"
+	CommandStart          Command = "start"
+	CommandStop           Command = "stop"
+	CommandStartTailscale Command = "start-tailscale"
+	CommandStopTailscale  Command = "stop-tailscale"
 )
 
 type Request struct {
@@ -42,8 +37,7 @@ type Request struct {
 }
 
 type Settings struct {
-	WatchdogStartAtSignIn *bool  `json:"watchdogStartAtSignIn,omitempty"`
-	TailscaleAuthKey      string `json:"tailscaleAuthKey,omitempty"`
+	TailscaleAuthKey string `json:"tailscaleAuthKey,omitempty"`
 }
 
 type Event struct {
@@ -65,6 +59,7 @@ type Snapshot struct {
 	Version      *string           `json:"version"`
 	Capture      CaptureSnapshot   `json:"capture"`
 	Watchdog     WatchdogSnapshot  `json:"watchdog"`
+	PairingHosts []string          `json:"pairingHosts"`
 	LANEndpoints []string          `json:"lanEndpoints"`
 	Tailscale    TailscaleSnapshot `json:"tailscale"`
 }
@@ -74,9 +69,10 @@ type CaptureSnapshot struct {
 }
 
 type WatchdogSnapshot struct {
-	Installed     bool `json:"installed"`
-	Running       bool `json:"running"`
-	StartAtSignIn bool `json:"startAtSignIn"`
+	Installed     bool   `json:"installed"`
+	Running       bool   `json:"running"`
+	Progress      string `json:"progress"`
+	StartAtSignIn bool   `json:"startAtSignIn"`
 }
 
 type TailscaleSnapshot struct {
@@ -132,14 +128,13 @@ func (r Request) Validate() error {
 		return errors.New("clientProcessId must be a positive integer")
 	}
 	switch r.Command {
-	case CommandInspect, CommandInstall, CommandUpdate, CommandRepair, CommandUninstall,
-		CommandStart, CommandStop, CommandConfigureWatchdog, CommandStartTailscale, CommandStopTailscale:
+	case CommandInspect, CommandStart, CommandStop, CommandStartTailscale, CommandStopTailscale:
 	default:
 		return fmt.Errorf("unsupported command %q", r.Command)
 	}
 	if r.Settings != nil && r.Settings.TailscaleAuthKey != "" {
-		if r.Command != CommandStart && r.Command != CommandStartTailscale {
-			return errors.New("tailscaleAuthKey is allowed only for start or start-tailscale")
+		if r.Command != CommandStartTailscale {
+			return errors.New("tailscaleAuthKey is allowed only for start-tailscale")
 		}
 		for _, value := range []byte(r.Settings.TailscaleAuthKey) {
 			if value > 0x7f || value == ' ' || value == '\t' || value == '\r' || value == '\n' {
@@ -147,18 +142,8 @@ func (r Request) Validate() error {
 			}
 		}
 	}
-	if r.Settings != nil && r.Settings.WatchdogStartAtSignIn != nil {
-		switch r.Command {
-		case CommandInstall, CommandUpdate, CommandRepair, CommandConfigureWatchdog:
-		default:
-			return errors.New("watchdogStartAtSignIn is allowed only for install, update, repair, or configure-watchdog")
-		}
-	}
 	if r.Command == CommandStartTailscale && (r.Settings == nil || r.Settings.TailscaleAuthKey == "") {
 		return errors.New("start-tailscale requires tailscaleAuthKey")
-	}
-	if r.Command == CommandConfigureWatchdog && (r.Settings == nil || r.Settings.WatchdogStartAtSignIn == nil) {
-		return errors.New("configure-watchdog requires watchdogStartAtSignIn")
 	}
 	return nil
 }

@@ -1,4 +1,6 @@
 import subprocess
+import importlib.util
+from unittest.mock import patch
 from pathlib import Path
 import unittest
 
@@ -6,6 +8,11 @@ import unittest
 REPO = Path(__file__).resolve().parents[2]
 BASH_SCRIPT = REPO / "scripts" / "deploy-windows-agent.sh"
 POWERSHELL_SCRIPT = REPO / "scripts" / "deploy-windows-binaries.ps1"
+
+
+spec = importlib.util.spec_from_file_location("deploy_runtime", REPO / "scripts" / "deploy-windows-runtime.py")
+runtime = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runtime)
 
 
 class DeployWindowsBinariesContractTests(unittest.TestCase):
@@ -26,7 +33,7 @@ class DeployWindowsBinariesContractTests(unittest.TestCase):
         self.assertEqual(syntax.returncode, 0, syntax.stderr)
 
         invalid = subprocess.run(
-            ["bash", str(BASH_SCRIPT), "--timeout-seconds", "4"],
+            ["bash", str(BASH_SCRIPT), "--dir", "candidate", "--validate-only", "--timeout-seconds", "4"],
             cwd=REPO,
             text=True,
             stdout=subprocess.PIPE,
@@ -37,7 +44,7 @@ class DeployWindowsBinariesContractTests(unittest.TestCase):
         self.assertIn("integer from 5 through 300", invalid.stderr)
 
         invalid_host = subprocess.run(
-            ["bash", str(BASH_SCRIPT), "--host", "-oProxyCommand=bad"],
+            ["bash", str(BASH_SCRIPT), "--dir", "candidate", "--apply", "--host=other"],
             cwd=REPO,
             text=True,
             stdout=subprocess.PIPE,
@@ -45,18 +52,55 @@ class DeployWindowsBinariesContractTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(invalid_host.returncode, 2)
-        self.assertIn("plain SSH host name", invalid_host.stderr)
+        self.assertIn("unrecognized arguments", invalid_host.stderr)
 
-    def test_validate_only_is_forwarded_and_success_controls_staging_cleanup(self):
-        self.assertIn("--validate-only", self.bash)
-        self.assertIn("-ValidateOnly:${validate_literal}", self.bash)
-        self.assertEqual(self.bash.count("-ValidateOnly:${validate_literal}"), 1)
-        self.assertIn('if [[ "$remote_status" -ne 0 ]]', self.bash)
-        self.assertIn("staging retained at ${remote_stage}", self.bash)
-        self.assertLess(
-            self.bash.index('if [[ "$remote_status" -ne 0 ]]'),
-            self.bash.index("Remove-Item -LiteralPath \\$stage -Recurse -Force"),
-        )
+    def test_preflight_and_apply_are_distinct(self):
+        hashes = {runtime.CATALOG: "1"*64, "SHA256SUMS": "2"*64}
+        for mode in ("--validate-only", "--apply"):
+            args = runtime.arguments(["--dir", "candidate", mode])
+            argv = runtime.preflight_args(Path("stage"), "a"*32, hashes, args)
+            self.assertEqual("-PreflightOnly" in argv, mode == "--validate-only")
+            self.assertIn(hashes[runtime.CATALOG], argv)
+            self.assertIn(hashes["SHA256SUMS"], argv)
+            self.assertNotIn("-MigrateStartupGrace", argv)
+            self.assertNotIn("-MigrateProjectionHealth", argv)
+        self.assertIn("if ($PreflightOnly) { $ValidateOnly = $true }", self.powershell)
+        self.assertNotIn("ssh ", self.bash)
+        self.assertNotIn("scp ", self.bash)
+
+    def test_temp_is_a_single_bounded_windows_path(self):
+        def stage(value):
+            return runtime.remote_stage({"exitCode": 0, "stdout": {"text": "TEMP=" + value}}, "b"*32)
+        self.assertEqual(stage(r"C:\Path with spaces\Temp").as_posix(),
+                         "C:/Path with spaces/Temp/windowsagent-runtime-" + "b"*32)
+        for path in ("relative", "C:\\", r"C:\x\..\y", r"C:\glob*", "C:\\x\nTEMP=other", r"\\host\file", 'C:\\x"'):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                stage(path)
+
+    def test_receipt_binds_action_inventory_and_health(self):
+        hashes = {runtime.CATALOG: "a"*64, "SHA256SUMS": "b"*64, "agent.exe": "c"*64}
+        tx = "e"*32
+        result = {"schema_version": 1, "deployment_id": tx, "runtime_catalog_sha256": hashes[runtime.CATALOG],
+                  "payload_sha256": hashes["SHA256SUMS"], "validated_only": False, "published": True,
+                  "status": "SUCCEEDED", "phase": "complete", "task_actions_preserved": True,
+                  "final_state": {"healthy": True}, "binaries": [
+                      {"name": key, "payload_sha256": value, "final_sha256": value} for key, value in hashes.items()
+                  ]}
+        runtime.check_receipt(result, tx, hashes, False)
+        for change in ({"deployment_id": "a"*32}, {"validated_only": True}, {"published": False},
+                       {"task_actions_preserved": False}, {"status": "ROLLED_BACK"}, {"binaries": []},
+                       {"final_state": {"healthy": False}}, {"runtime_catalog_sha256": "c"*64}):
+            with self.subTest(change=change), self.assertRaises((RuntimeError, ValueError)):
+                runtime.check_receipt({**result, **change}, tx, hashes, False)
+        result["binaries"][0]["final_sha256"] = "0"*64
+        self.assertRaises(ValueError, runtime.check_receipt, result, tx, hashes, False)
+
+    def test_refuses_live_rule_reader(self):
+        rule = {"ruleId": "Example.exe", "generation": "a"*64, "activeInvocations": [{}]}
+        with patch.object(runtime, "read_pc", return_value={"rules": [rule]}):
+            self.assertRaises(RuntimeError, runtime.rule_state, "configured")
+            rule["activeInvocations"] = []
+            self.assertEqual(runtime.rule_state("configured"), {"Example.exe": "a"*64})
 
     def test_legacy_store_cannot_be_partially_upgraded(self):
         for script in ("scripts/update-windows-capture-agent.ps1", "internal/assistinstall/install.ps1"):
@@ -123,9 +167,8 @@ class DeployWindowsBinariesContractTests(unittest.TestCase):
             self.assertIn(field, self.powershell)
 
     def test_executor_preserves_tasks_and_requires_explicit_grace_migration(self):
-        self.assertIn("migrate_literal='$false'", self.bash)
-        self.assertIn("--migrate-startup-grace)", self.bash)
-        self.assertIn("-MigrateStartupGrace:${migrate_literal}", self.bash)
+        args = runtime.arguments(["--dir", "candidate", "--validate-only", "--migrate-startup-grace"])
+        self.assertTrue(args.migrate_startup_grace)
         self.assertIn("$migrate = $MigrateStartupGrace -and $changes.Count -gt 0", self.powershell)
         self.assertIn("[IO.File]::Replace($nextConfig, $configPath, $originalConfig)", self.powershell)
         self.assertIn("[IO.File]::Replace($restoreConfig, $configPath,", self.powershell)
@@ -139,14 +182,10 @@ class DeployWindowsBinariesContractTests(unittest.TestCase):
             self.assertNotIn(forbidden, self.powershell)
 
     def test_resident_modules_are_part_of_the_complete_transactional_binary_set(self):
-        self.assertIn("windows-event-web.exe", self.bash)
         self.assertIn('"windows-event-web.exe"', self.powershell)
-        self.assertIn("windows-sftp.exe", self.bash)
         self.assertIn('"windows-sftp.exe"', self.powershell)
-        self.assertNotIn("windows-companion.exe", self.bash)
         self.assertNotIn('"windows-companion.exe"', self.powershell)
         self.assertIn("exactly the thirteen deployed binaries", self.powershell)
-        self.assertIn("windows-rule-install.exe", self.bash)
         self.assertIn("windows-rule-install.exe", self.powershell)
 
 

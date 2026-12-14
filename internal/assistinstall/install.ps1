@@ -6,9 +6,10 @@ $catalogPath = [IO.Path]::GetFullPath($env:WINDOWSAGENT_RELEASE_CATALOG)
 $dataDir = [IO.Path]::GetFullPath($env:WINDOWSAGENT_INSTALL_DATA_DIR)
 $operation = [string]$env:WINDOWSAGENT_SETUP_OPERATION
 $watchdogStartAtLogonText = [string]$env:WINDOWSAGENT_WATCHDOG_START_AT_LOGON
-if ($operation -cnotin @("install", "update", "repair")) { throw "setup operation must be install, update, or repair" }
+if ($operation -cnotin @("install", "repair")) { throw "setup operation must be install or repair" }
 if ($watchdogStartAtLogonText -cnotin @("true", "false")) { throw "Watchdog start-at-logon setting must be true or false" }
 $watchdogStartAtLogon = $watchdogStartAtLogonText -ceq "true"
+$enableSFTP = $env:WINDOWSAGENT_ENABLE_SFTP -ceq "true"
 if (-not (Test-Path -LiteralPath $stage -PathType Container)) { throw "release stage directory does not exist" }
 if (-not (Test-Path -LiteralPath $catalogPath -PathType Leaf)) { throw "release catalog does not exist" }
 if (-not $env:LOCALAPPDATA) { throw "LOCALAPPDATA is required" }
@@ -40,12 +41,18 @@ $agentDescription = "gameGuide Go WGC screenshot agent; interactive-user session
 $eventDescription = "gameGuide durable local event stream; interactive-user session required"
 $watchdogDescription = "gameGuide external process watchdog; no automatic self-recovery"
 $taskContracts = [ordered]@{$agentTask=$agentDescription; $eventTask=$eventDescription; $watchdogTask=$watchdogDescription}
+$sftpTask = "gameGuide Windows SFTP"
+$sftpDescription = "gameGuide WindowsAgent SFTP filesystem data plane; elevated current-user token"
+if ($enableSFTP) { $taskContracts[$sftpTask] = $sftpDescription }
 $previousTaskXML = @{}
 $previousTaskRunning = @{}
 foreach ($entry in $taskContracts.GetEnumerator()) {
     $task = Get-ScheduledTask -TaskName $entry.Key -ErrorAction SilentlyContinue
     if ($null -eq $task) { continue }
     if ([string]$task.Description -cne [string]$entry.Value) { throw "scheduled task '$($entry.Key)' is not owned by WindowsAgent" }
+    if ($entry.Key -eq $watchdogTask -and $operation -ne "install") {
+        $watchdogStartAtLogon = @($task.Triggers | Where-Object { $_ -and $_.CimClass.CimClassName -ceq "MSFT_TaskLogonTrigger" }).Count -gt 0
+    }
     $previousTaskXML[$entry.Key] = Export-ScheduledTask -TaskName $entry.Key
     $previousTaskRunning[$entry.Key] = $task.State -ceq "Running"
 }
@@ -66,9 +73,7 @@ if ($adapterArtifact.Count -eq 1 -and (Test-Path -LiteralPath $adapterPath -Path
         throw "TailscaleAdapter update requires Disconnect and a new auth key to reconnect; the active session has been preserved"
     }
 }
-if ($operation -ceq "install" -and ((Test-Path -LiteralPath $installedAgent -PathType Leaf) -or $previousTaskXML.Count -ne 0)) { throw "WindowsAgent is already present; use Update or Repair" }
-if ($operation -ceq "update" -and -not (Test-Path -LiteralPath $installedAgent -PathType Leaf)) { throw "WindowsAgent installation is incomplete; use Repair" }
-if ($operation -ceq "update" -and (-not $previousTaskXML.ContainsKey($agentTask) -or -not $previousTaskXML.ContainsKey($eventTask) -or -not $previousTaskXML.ContainsKey($watchdogTask))) { throw "WindowsAgent installation is incomplete; use Repair" }
+if ($operation -ceq "install" -and ((Test-Path -LiteralPath $installedAgent -PathType Leaf) -or $previousTaskXML.Count -ne 0)) { throw "WindowsAgent is already present; request repair from the Harness" }
 if ($operation -ceq "repair" -and -not (Test-Path -LiteralPath $installedAgent -PathType Leaf) -and $previousTaskXML.Count -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $binDir "windowsagent-release.json") -PathType Leaf)) { throw "WindowsAgent is not installed; use Install" }
 foreach ($directory in @($dataDir, $binDir, $rulesDir)) { New-Item -ItemType Directory -Path $directory -Force | Out-Null }
 $bootstrapRules = Join-Path $stage "bootstrap-rules"
@@ -92,7 +97,7 @@ $watchdogConfig = [ordered]@{
 }
 [IO.File]::WriteAllText($watchdogConfigSource, ($watchdogConfig | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false))
 $watchdogConfigForSetup = $watchdogConfigSource
-if ($operation -in @("update", "repair") -and (Test-Path -LiteralPath $watchdogConfigInstalled -PathType Leaf)) {
+if ($operation -ceq "repair" -and (Test-Path -LiteralPath $watchdogConfigInstalled -PathType Leaf)) {
     $watchdogConfigForSetup = $watchdogConfigInstalled
 }
 
@@ -103,7 +108,11 @@ if ($operation -ceq "repair" -and (Test-Path -LiteralPath $watchdogConfigInstall
     foreach ($target in @($installedWatchdogConfig.targets)) {
         $taskName = [string]$target.recovery.scheduledTaskName
         $description = [string]$target.recovery.expectedTaskDescription
-        $task = Get-ScheduledTask -TaskName $taskName -ErrorAction Stop
+        $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+        if (-not $task) {
+            if ($taskName -in @($agentTask, $eventTask) -or ($enableSFTP -and $taskName -eq $sftpTask)) { continue }
+            throw "Missing configured Watchdog task requires explicit recovery: $taskName"
+        }
         if ([string]$task.Description -cne $description -or @($task.Actions).Count -ne 1) { throw "Watchdog target Scheduled Task ownership mismatch: $taskName" }
         $execute = [IO.Path]::GetFullPath([string]$task.Actions[0].Execute)
         $dataPrefix = $dataDir.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
@@ -175,56 +184,36 @@ try {
         foreach ($task in $repairTasks) { Stop-ScheduledTask -TaskName $task.Name -ErrorAction SilentlyContinue }
         foreach ($task in $repairTasks) { Wait-ExecutableExit $task.Executable }
     }
-    if ($operation -ceq "update") {
-        # Migrate existing Assist installations without changing task identity,
-        # arguments or triggers. The original XML above remains the rollback source.
-        $captureTask = Get-ScheduledTask -TaskName $agentTask -ErrorAction Stop
-        $captureTask.Principal.RunLevel = "Highest"
-        Set-ScheduledTask -TaskName $agentTask -Principal $captureTask.Principal | Out-Null
-        & (Join-Path $PSScriptRoot "install-windows-watchdog.ps1") -ExecutablePath (Join-Path $binDir "windows-watchdog.exe") -ConfigPath $watchdogConfigInstalled -DataDir $dataDir -StartAtLogon:$watchdogStartAtLogon | Out-Null
-        $deployedNames = @(
-            "windows-capture-agent.exe", "windows-wgc-worker.exe", "windows-event-stream.exe",
-            "windows-action-osd.exe", "windows-watchdog.exe", "windows-observer.exe",
-            "windows-observation-script-runner.exe", "windows-observation-job.exe",
-            "windows-evidence-recorder.exe", "windows-visual-log.exe", "windows-event-web.exe",
-            "windows-sftp.exe", "windows-rule-install.exe"
-        )
-        foreach ($file in $files | Where-Object { $_.Name -cnotin $deployedNames -and $_.Name -ne "watchdog-config.json" }) {
-            New-Item -ItemType Directory -Path (Split-Path -Parent $file.Destination) -Force | Out-Null
-            Copy-ChangedFile -Source $file.Source -Destination $file.Destination
-            if ($null -ne $file.Sha256 -and (Get-FileHash -LiteralPath $file.Destination -Algorithm SHA256).Hash.ToLowerInvariant() -cne $file.Sha256) { throw "installed release artifact SHA-256 mismatch: $($file.Name)" }
+    & (Join-Path $PSScriptRoot "install-windows-capture-agent.ps1") -ExecutablePath (Join-Path $stage "windows-capture-agent.exe") -RulesPath $bootstrapRules -AllowEmptyRules -DataDir $dataDir -Listen "0.0.0.0:8787" -EventListen "127.0.0.1:8788" -StartupMode WatchdogManaged -AgentRunLevel Highest | Out-Null
+    $installerOwnedNames = @("windows-rule-install.exe", "windows-capture-agent.exe", "windows-wgc-worker.exe", "windows-event-stream.exe", "windows-observation-job.exe", "windows-observation-script-runner.exe", "windows-observer.exe", "windows-watchdog.exe", "watchdog-config.json")
+    foreach ($file in $files | Where-Object { $_.Name -cnotin $installerOwnedNames }) {
+        New-Item -ItemType Directory -Path (Split-Path -Parent $file.Destination) -Force | Out-Null
+        Copy-ChangedFile -Source $file.Source -Destination $file.Destination
+        if ($null -ne $file.Sha256 -and (Get-FileHash -LiteralPath $file.Destination -Algorithm SHA256).Hash.ToLowerInvariant() -cne $file.Sha256) { throw "installed release artifact SHA-256 mismatch: $($file.Name)" }
+    }
+    if ($enableSFTP) {
+        $config = Get-Content -LiteralPath $watchdogConfigForSetup -Raw -Encoding UTF8 | ConvertFrom-Json
+        $sftpTargets = @($config.targets | Where-Object { $_.id -ceq "sftp" -or $_.recovery.scheduledTaskName -eq $sftpTask })
+        if ($sftpTargets.Count -gt 1) { throw "Ambiguous SFTP targets" }
+        if ($sftpTargets.Count -and ($sftpTargets[0].id -cne "sftp" -or $sftpTargets[0].recovery.scheduledTaskName -cne $sftpTask -or $sftpTargets[0].recovery.expectedTaskDescription -cne $sftpDescription)) {
+            throw "SFTP target ownership mismatch"
         }
-        $deployPayload = Join-Path $stage "deploy-payload"
-        New-Item -ItemType Directory -Path $deployPayload -Force | Out-Null
-        $sumLines = @()
-        foreach ($name in $deployedNames) {
-            $source = Join-Path $stage $name
-            Copy-Item -LiteralPath $source -Destination (Join-Path $deployPayload $name) -Force
-            $sumLines += ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant() + "  " + $name)
+        if (-not $previousTaskXML.ContainsKey($sftpTask)) {
+            $setup = & (Join-Path $PSScriptRoot "install-windows-sftp.ps1") -ExecutablePath (Join-Path $binDir "windows-sftp.exe") -DataDir $dataDir -StartupMode WatchdogManaged | ConvertFrom-Json
+            if ($setup.task_name -cne $sftpTask -or $setup.watchdog_target.id -cne "sftp") { throw "SFTP task read-back failed" }
+            if (-not $sftpTargets.Count) {
+                $config.targets = @($config.targets) + @($setup.watchdog_target)
+                $watchdogConfigForSetup = Join-Path $stage "configured-watchdog.json"
+                [IO.File]::WriteAllText($watchdogConfigForSetup, ($config | ConvertTo-Json -Depth 16), [Text.UTF8Encoding]::new($false))
+            }
+        } elseif (-not $sftpTargets.Count) {
+            throw "Refusing to adopt an unmanaged SFTP task"
         }
-        $deploySums = Join-Path $deployPayload "SHA256SUMS"
-        [IO.File]::WriteAllText($deploySums, (($sumLines -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
-        $deployPayloadSHA256 = (Get-FileHash -LiteralPath $deploySums -Algorithm SHA256).Hash.ToLowerInvariant()
-        # The deployer derives startup readiness from the installed graph.
-        $deployOutput = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "deploy-windows-binaries.ps1") -PayloadRoot $deployPayload -DeploymentId $transaction -PayloadSha256 $deployPayloadSHA256 -DataDir $dataDir 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "repository binary deployment failed: $($deployOutput -join [Environment]::NewLine)" }
-        $deployReceipt = @($deployOutput)[-1] | ConvertFrom-Json -ErrorAction Stop
-        if ([string]$deployReceipt.status -cne "SUCCEEDED" -or -not [bool]$deployReceipt.published -or -not [bool]$deployReceipt.task_actions_preserved) {
-            throw "repository binary deployment did not report a preserved successful publication"
-        }
-    } else {
-        & (Join-Path $PSScriptRoot "install-windows-capture-agent.ps1") -ExecutablePath (Join-Path $stage "windows-capture-agent.exe") -RulesPath $bootstrapRules -AllowEmptyRules -DataDir $dataDir -Listen "0.0.0.0:8787" -EventListen "127.0.0.1:8788" -StartupMode WatchdogManaged -AgentRunLevel Highest | Out-Null
-        $installerOwnedNames = @("windows-rule-install.exe", "windows-capture-agent.exe", "windows-wgc-worker.exe", "windows-event-stream.exe", "windows-observation-job.exe", "windows-observation-script-runner.exe", "windows-observer.exe", "windows-watchdog.exe", "watchdog-config.json")
-        foreach ($file in $files | Where-Object { $_.Name -cnotin $installerOwnedNames }) {
-            New-Item -ItemType Directory -Path (Split-Path -Parent $file.Destination) -Force | Out-Null
-            Copy-ChangedFile -Source $file.Source -Destination $file.Destination
-            if ($null -ne $file.Sha256 -and (Get-FileHash -LiteralPath $file.Destination -Algorithm SHA256).Hash.ToLowerInvariant() -cne $file.Sha256) { throw "installed release artifact SHA-256 mismatch: $($file.Name)" }
-        }
-        & (Join-Path $PSScriptRoot "install-windows-watchdog.ps1") -ExecutablePath (Join-Path $stage "windows-watchdog.exe") -ConfigPath $watchdogConfigForSetup -DataDir $dataDir -StartAtLogon:$watchdogStartAtLogon | Out-Null
-        foreach ($artifact in $selected) {
-            $installed = Join-Path $binDir ([string]$artifact.name)
-            if ((Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash.ToLowerInvariant() -cne [string]$artifact.sha256) { throw "installed release artifact SHA-256 mismatch: $($artifact.name)" }
-        }
+    }
+    & (Join-Path $PSScriptRoot "install-windows-watchdog.ps1") -ExecutablePath (Join-Path $stage "windows-watchdog.exe") -ConfigPath $watchdogConfigForSetup -DataDir $dataDir -StartAtLogon:$watchdogStartAtLogon | Out-Null
+    foreach ($artifact in $selected) {
+        $installed = Join-Path $binDir ([string]$artifact.name)
+        if ((Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash.ToLowerInvariant() -cne [string]$artifact.sha256) { throw "installed release artifact SHA-256 mismatch: $($artifact.name)" }
     }
     $installedTask = Get-ScheduledTask -TaskName $agentTask -ErrorAction Stop
     if ([string]$installedTask.Principal.RunLevel -cne "Highest" -or [string]$installedTask.Principal.LogonType -cne "Interactive") {
@@ -234,6 +223,18 @@ try {
     if (-not $health -or [string]$health.status -cne "ok") { throw "Capture Agent health verification failed after setup" }
     . (Join-Path $PSScriptRoot "verify-runtime.ps1")
     $runtimeReadiness = Assert-AssistRuntimeReady -ExecutablePath $agentExecutable
+    if ($health.version -cne $catalog.version) { throw "Capture Agent build version differs from the staged catalog" }
+    if ($enableSFTP) {
+        $deadline = [DateTime]::UtcNow.AddSeconds(60)
+        do {
+            try {
+                $sftpHealth = Invoke-RestMethod -Method Get -Uri "http://127.0.0.1:8793/healthz" -TimeoutSec 2
+                if ($sftpHealth.status -ceq "ok") { break }
+            } catch {}
+            if ([DateTime]::UtcNow -ge $deadline) { throw "SFTP readiness check failed" }
+            Start-Sleep -Milliseconds 500
+        } while ($true)
+    }
     Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue
     [ordered]@{status=$operation.ToUpperInvariant(); version=[string]$catalog.version; watchdogStartAtLogon=$watchdogStartAtLogon; dataDir=$dataDir; runtimeReadiness=$runtimeReadiness} | ConvertTo-Json -Compress
 } catch {
@@ -248,7 +249,12 @@ try {
         $agentTask = $agentExecutable
         $eventTask = $eventExecutable
     }
-    foreach ($taskName in @($watchdogTask, $agentTask, $eventTask)) {
+    $restoreTasks = @($watchdogTask, $agentTask, $eventTask)
+    if ($enableSFTP) {
+        $restoreTasks += $sftpTask
+        $taskExecutables[$sftpTask] = Join-Path $binDir "windows-sftp.exe"
+    }
+    foreach ($taskName in $restoreTasks) {
         try {
             $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
             if ($task) {
@@ -277,7 +283,7 @@ try {
         try { Start-ScheduledTask -TaskName $taskName -ErrorAction Stop } catch { $rollbackErrors.Add("restart task ${taskName}: $($_.Exception.Message)") }
     }
     foreach ($task in $repairTasks) {
-        if (-not $task.WasRunning -or $task.Name -in @($agentTask, $eventTask, $watchdogTask)) { continue }
+        if (-not $task.WasRunning -or $task.Name -in $restoreTasks) { continue }
         try { Start-ScheduledTask -TaskName $task.Name -ErrorAction Stop } catch { $rollbackErrors.Add("restart repair target $($task.Name): $($_.Exception.Message)") }
     }
     if ($rollbackErrors.Count -ne 0) { throw "setup failed: $($failure.Exception.Message); rollback also failed: $($rollbackErrors -join '; ')" }

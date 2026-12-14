@@ -35,9 +35,18 @@ AssistGUI changes must additionally publish the WinUI frontend on Windows:
 .\scripts\build-windows-assist-gui.ps1 -OutputDir .build\assist-gui -Version dev
 ```
 
-Then run the Go builder with
-`--assist-gui-exe .build/assist-gui/windows-assist-gui.exe` to validate the complete
-release catalog.
+Package that entire publish directory with the Go backend. Use an empty
+destination so a previous runtime build cannot leak into the archive.
+
+```powershell
+python scripts/package-assist-gui.py --gui .build/assist-gui --backend .build/windows-assist-backend.exe --output .build/public
+```
+
+Run the [setup contracts](ui/windows-assist-gui/ContractTests) and
+`go test -race ./internal/bootstrap ./internal/assistbackend ./cmd/windows-runtime`.
+Use [the release Skill](.agents/skills/publish-windowsagent-release/SKILL.md)
+for tag publication. The [deployment Skill](.agents/skills/deploy-windowsagent-runtime/SKILL.md)
+owns private runtime builds and PC acceptance.
 
 The canonical `windows-capture-agent.exe` is the persistent GUI-subsystem
 artifact. Do not deploy `windows-capture-agent-console.exe`; the installer and

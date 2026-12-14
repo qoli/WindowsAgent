@@ -167,8 +167,9 @@ mkdir -p .build
 ```
 
 That invocation validates the portable Go artifact set. AssistGUI changes also
-require `scripts/build-windows-assist-gui.ps1` on Windows and a complete catalog
-build with `--assist-gui-exe` before release or live acceptance.
+require `scripts/build-windows-assist-gui.ps1` on Windows. Verify the complete
+publish directory plus sibling backend with `scripts/package-assist-gui.py`.
+For public assets use [publish-windowsagent-release](../publish-windowsagent-release/SKILL.md).
 
 The AssistGUI publish output is a framework-dependent multi-file payload. Do
 not copy or test only its apphost EXE as if it were self-contained, and do not
@@ -186,6 +187,8 @@ A code change does not authorize installation, restart, Scheduled Task changes,
 watchdog reconfiguration, event-token changes, Rule synchronization, or live
 game operation.
 
+For a runtime install, repair or update follow
+[deploy-windowsagent-runtime](../deploy-windowsagent-runtime/SKILL.md).
 For an ordinary Rule change use [deploy-windowsagent-rule](../deploy-windowsagent-rule/SKILL.md).
 The [v6 upgrade](../../../README.md#upgrade-a-legacy-rule-store) coordinates a
 binary update and a prepared Rule store while readers are stopped. Preserve

@@ -41,12 +41,16 @@ func TestAssistGUIIsFrameworkDependentAndUsesOfficialPrerequisiteUX(t *testing.T
 
 	workflow := readContractFile(t, filepath.Join("..", ".github", "workflows", "release.yml"))
 	for _, required := range []string{
-		"-OutputDir .release/assist-gui",
-		"Copy-Item -Path .release/assist-gui/* -Destination $bootstrap -Recurse",
-		"Copy-Item .release/windows-assist-backend.exe $bootstrap",
+		"-OutputDir .release/assist-gui", "scripts/package-assist-gui.py", "sha256sum --check --strict SHA256SUMS",
+		"gh release create \"$GITHUB_REF_NAME\" windows-assist-gui.zip SHA256SUMS",
 	} {
 		if !strings.Contains(workflow, required) {
-			t.Fatalf("release workflow is missing framework-dependent payload contract %q", required)
+			t.Fatalf("release workflow is missing %q", required)
+		}
+	}
+	for _, retired := range []string{"*.exe", "windowsagent-release.json", "windowsagent-user-skills", "build-windows-capture-agent.sh"} {
+		if strings.Contains(workflow, retired) {
+			t.Fatalf("runtime or Skill publication returned: %s", retired)
 		}
 	}
 
@@ -141,14 +145,10 @@ func TestAssistGUIUsesTheCompactGroupedSettingsVisualContract(t *testing.T) {
 		`<Style x:Key="SettingsRowStyle" TargetType="Grid">`,
 		`BasedOn="{StaticResource BodyStrongTextBlockStyle}"`,
 		`AutomationProperties.HeadingLevel="Level1"`,
-		`x:Name="MaintenanceButton"`,
-		`x:Name="UpdateMenuItem"`,
-		`Text="Reinstall"`,
-		`x:Name="UninstallMenuItem"`,
+		`x:Name="PairHost"`, `x:Name="ApprovalCode"`, `x:Name="ApproveButton"`, `x:Name="CancelPairButton"`,
 		`x:Name="RuntimeMenuButton"`,
 		`x:Name="StartRuntimeMenuItem"`,
 		`x:Name="StopRuntimeMenuItem"`,
-		`<CheckBox x:Name="StartAtSignInCheckBox"`,
 		`MinWidth="0"`,
 		`HorizontalAlignment="Right"`,
 		`x:Name="TailscaleDisconnectedPanel"`,
@@ -172,6 +172,7 @@ func TestAssistGUIUsesTheCompactGroupedSettingsVisualContract(t *testing.T) {
 		"xmlns:toolkit=",
 		"ApplicationPageBackgroundThemeBrush",
 		"StartAtSignInToggle",
+		"InstallButton", "MaintenanceButton", "UpdateMenuItem", "UninstallMenuItem", "StartAtSignInCheckBox",
 		"Apply startup setting",
 		"Set up WindowsAgent",
 		"Capture Agent",
@@ -198,13 +199,10 @@ func TestAssistGUIUsesTheCompactGroupedSettingsVisualContract(t *testing.T) {
 		`OperationOverlay.Visibility = Visibility.Collapsed`,
 		`TailscaleDisconnectedPanel.Visibility = installed && !tailscaleRunning`,
 		`TailscaleConnectedPanel.Visibility = installed && tailscaleRunning`,
-		`StartAtSignInCheckBox.IsChecked == true`,
 		`uri.Host.Trim('[', ']')`,
 		`Clipboard.SetContent(package)`,
 		`Clipboard.Flush()`,
-		`windowsagent-user-skills.zip`,
-		`use-windows-pc Skill`,
-		`Do not stop after describing setup steps`,
+		`deploy-windowsagent-runtime`, `use-windows-pc`, `Bonjour`,
 	} {
 		if !strings.Contains(codeBehind, required) {
 			t.Fatalf("AssistGUI code-behind is missing compact interaction contract %q", required)
@@ -214,6 +212,7 @@ func TestAssistGUIUsesTheCompactGroupedSettingsVisualContract(t *testing.T) {
 		`_snapshot.Tailscale.Status != "disabled"`,
 		"OperationPanel.Visibility",
 		"StartAtSignInToggle",
+		"InstallButton", "MaintenanceButton", "UpdateMenuItem", "UninstallMenuItem", "StartAtSignInCheckBox",
 	} {
 		if strings.Contains(codeBehind, forbidden) {
 			t.Fatalf("AssistGUI code-behind retains retired interaction %q", forbidden)

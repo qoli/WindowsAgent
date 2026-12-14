@@ -34,10 +34,10 @@ func TestApplyRejectsUnknownOperation(t *testing.T) {
 	}
 }
 
-func TestConfigureWatchdogRejectsRelativeDataDirectory(t *testing.T) {
-	err := ConfigureWatchdog(context.Background(), "relative", true)
-	if err == nil || !strings.Contains(err.Error(), "must be absolute") {
-		t.Fatalf("ConfigureWatchdog() error = %v", err)
+func TestSetupCannotRunGeneralUpdates(t *testing.T) {
+	err := Apply(context.Background(), Request{Operation: "update"})
+	if err == nil || !strings.Contains(err.Error(), "unsupported setup operation") || strings.Contains(installerScript, "deploy-windows-binaries") {
+		t.Fatal("update must remain Harness-owned")
 	}
 }
 
@@ -53,9 +53,6 @@ func TestEmbeddedInstallerWrapsRepositoryInstallersAndRollback(t *testing.T) {
 		`-StartupMode WatchdogManaged`,
 		`install-windows-watchdog.ps1`,
 		`-StartAtLogon:$watchdogStartAtLogon`,
-		`deploy-windows-binaries.ps1`,
-		`task_actions_preserved`,
-		`WindowsAgent installation is incomplete; use Repair`,
 		"windowsagent-release.json",
 		"SHA256SUMS",
 	} {
@@ -65,18 +62,16 @@ func TestEmbeddedInstallerWrapsRepositoryInstallersAndRollback(t *testing.T) {
 	}
 }
 
-func TestAssistElevationMigrationIsTransactional(t *testing.T) {
+func TestAssistSetupIsTransactional(t *testing.T) {
 	backup := strings.Index(installerScript, "$previousTaskXML[$entry.Key] = Export-ScheduledTask")
-	migrate := strings.Index(installerScript, `Set-ScheduledTask -TaskName $agentTask -Principal $captureTask.Principal`)
-	deploy := strings.Index(installerScript, `$deployOutput = & powershell.exe`)
+	deploy := strings.Index(installerScript, `install-windows-capture-agent.ps1`)
 	verify := strings.Index(installerScript, `[string]$installedTask.Principal.RunLevel -cne "Highest"`)
 	commit := strings.Index(installerScript, `Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue`)
 	readiness := strings.Index(installerScript, `$runtimeReadiness = Assert-AssistRuntimeReady`)
-	if backup < 0 || migrate <= backup || deploy <= migrate || verify <= deploy || readiness <= verify || commit <= readiness {
-		t.Fatal("elevation migration must retain rollback XML, precede restart, and verify before commit")
+	if backup < 0 || deploy <= backup || verify <= deploy || readiness <= verify || commit <= readiness {
+		t.Fatal("setup must retain rollback XML, precede restart, and verify before commit")
 	}
 	for _, required := range []string{
-		`$captureTask.Principal.RunLevel = "Highest"`,
 		`-StartupMode WatchdogManaged -AgentRunLevel Highest`,
 		`[string]$installedTask.Principal.LogonType -cne "Interactive"`,
 		`Register-ScheduledTask -TaskName $taskName -Xml $previousTaskXML[$taskName] -Force`,

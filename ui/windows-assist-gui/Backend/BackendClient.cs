@@ -16,21 +16,7 @@ internal sealed class BackendClient
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(onEvent);
 
-        var backendPath = ResolveSiblingBackendPath();
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = backendPath,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-        };
-
-        using var process = new Process { StartInfo = startInfo };
+        using var process = new Process { StartInfo = StartInfo() };
         try
         {
             if (!process.Start())
@@ -40,7 +26,7 @@ internal sealed class BackendClient
         }
         catch (Exception exception) when (exception is not BackendProtocolException)
         {
-            throw new BackendProtocolException($"Could not start WindowsAgent setup backend at '{backendPath}'.", exception);
+            throw new BackendProtocolException($"Could not start WindowsAgent setup backend at '{process.StartInfo.FileName}'.", exception);
         }
 
         try
@@ -113,6 +99,19 @@ internal sealed class BackendClient
             throw;
         }
     }
+
+    internal static ProcessStartInfo StartInfo() => new()
+    {
+        FileName = ResolveSiblingBackendPath(),
+        UseShellExecute = false,
+        CreateNoWindow = true,
+        RedirectStandardInput = true,
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+        StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+        StandardOutputEncoding = Encoding.UTF8,
+        StandardErrorEncoding = Encoding.UTF8,
+    };
 
     private static string ResolveSiblingBackendPath()
     {

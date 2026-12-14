@@ -1,12 +1,14 @@
 // Package installerscripts exposes the repository-owned Windows installers to
-// AssistGUI. The PowerShell files remain the single source of installation
-// semantics; AssistGUI only supplies their inputs and orchestration.
+// local installation and recovery. Harness and GUI share the same scripts.
 package installerscripts
 
 import _ "embed"
 
 //go:embed install-windows-capture-agent.ps1
 var InstallWindowsCaptureAgent string
+
+//go:embed install-windows-sftp.ps1
+var InstallWindowsSFTP string
 
 //go:embed install-windows-watchdog.ps1
 var InstallWindowsWatchdog string
