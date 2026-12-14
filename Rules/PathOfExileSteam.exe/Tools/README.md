@@ -84,6 +84,12 @@ overwrite the system clipboard. Do not run during combat.
 printf '%s\n' '{"mode":"REVIEW","expectedProcessId":7,"layout":"QUAD","tabIndex":2,"modifier":"CTRL"}' | Rules/PathOfExileSteam.exe/Tools/harness.sh cleanup
 ```
 
+The live helpers require a v7 host with `supportsExpectedRule`. The currency
+helper binds the Action to the supplied capture. The cleanup helper reloads
+the completed REVIEW and sends its generation on WITHDRAW. A stale review
+or an unsupported host stops before submission. A conflict during admission
+requires a new review and approval. The helper never retries a transfer.
+
 The read pass never clicks. It returns a private `review.json` and a
 self-contained `review.html` under a new temporary directory. Use
 `json_path` and `html_path` from the response. Each entry has a position,

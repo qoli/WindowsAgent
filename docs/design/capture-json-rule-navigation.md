@@ -24,6 +24,8 @@ An abbreviated matched capture includes:
     "status": "matched",
     "description": "The executing agent must read the Rule navigation documents before taking any rule-specific action.",
     "id": "CrimsonDesert.exe",
+    "schemaVersion": 7,
+    "generation": "<sha256>",
     "scripts": {
       "url": "/v1/rules/CrimsonDesert.exe/scripts",
       "content_type": "application/json; charset=utf-8"
@@ -34,6 +36,10 @@ An abbreviated matched capture includes:
     },
     "registrations": {
       "url": "/v3/rules/CrimsonDesert.exe/registrations",
+      "content_type": "application/json; charset=utf-8"
+    },
+    "runtimes": {
+      "url": "/v4/rules/CrimsonDesert.exe/runtimes",
       "content_type": "application/json; charset=utf-8"
     }
   }
@@ -57,13 +63,23 @@ not prevent the screenshot from being committed.
 ### Navigation API
 
 ```text
+GET /v1/rules
+GET /v1/rules/{canonical-rule-id}/status
 GET /v1/rules/{canonical-rule-id}/scripts
 GET /v3/rules/{canonical-rule-id}/actions
 GET /v3/rules/{canonical-rule-id}/registrations
 GET /v4/rules/{canonical-rule-id}/runtimes
 ```
 
-All endpoints return current external content with `Cache-Control: no-store`.
+All responses use `Cache-Control: no-store`. The installed list and status
+work without a matching foreground. See the [status fields](repository-first-rule-workspaces.md#discovery-and-invocation).
+Each catalog names its own `generation`. Compare it with the matching
+capture and supply `expectedRule` on dependent requests. The Agent returns
+HTTP 409 with `rule_generation_conflict` and both identities before accepting
+a mismatched request. A corrupted selection produces `rule_resolution_failed`.
+Historical captures can lack both version fields. Never infer a generation
+for old evidence by looking up the current installation.
+
 The Action catalog exposes capability ID, runtime, and declared registration
 eligibility. The registration catalog exposes the Monitor and event-driven
 Reaction declarations in `rule.json`. The Script compatibility catalog loads and

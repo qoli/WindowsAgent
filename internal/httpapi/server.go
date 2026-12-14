@@ -22,6 +22,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/capture"
 	"github.com/qoli/WindowsAgent/internal/eventstream"
 	"github.com/qoli/WindowsAgent/internal/inputaction"
+	lifecycle "github.com/qoli/WindowsAgent/internal/invocation"
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
 	"github.com/qoli/WindowsAgent/internal/processinventory"
 	"github.com/qoli/WindowsAgent/internal/reactionaction"
@@ -44,23 +45,24 @@ const (
 )
 
 type Server struct {
-	capturer   capture.Capturer
-	store      *artifact.Store
-	rules      *rules.Store
-	scripts    PublicScriptExecutor
-	actions    ActionService
-	processes  processinventory.Collector
-	timeout    time.Duration
-	version    string
-	listen     string
-	logger     *slog.Logger
-	gate       chan struct{}
-	scriptGate chan struct{}
-	sequence   atomic.Uint64
+	capturer      capture.Capturer
+	store         *artifact.Store
+	rules         *rules.Store
+	scripts       PublicScriptExecutor
+	actions       ActionService
+	processes     processinventory.Collector
+	timeout       time.Duration
+	version       string
+	listen        string
+	logger        *slog.Logger
+	gate          chan struct{}
+	scriptGate    chan struct{}
+	currentScript atomic.Pointer[activeScript]
+	sequence      atomic.Uint64
 }
 
 type PublicScriptExecutor interface {
-	RunPublicScript(context.Context, rules.Script, map[string]any) (json.RawMessage, error)
+	RunPublicScript(context.Context, scriptlaunch.Invocation) (json.RawMessage, error)
 }
 
 type ActionService interface {
@@ -71,7 +73,8 @@ type ActionService interface {
 	InvokeExecution(context.Context, windowsexec.Request) (actionrun.Invocation, error)
 	InvokeDirectKey(context.Context, inputaction.DirectPressRequest) (actionrun.Invocation, error)
 	InvokeDirectPointer(context.Context, pointeraction.DirectClickRequest) (actionrun.Invocation, error)
-	SequenceToolSchema(string) (actionsequence.ToolSchema, error)
+	Active(string) []rules.InvocationRef
+	SequenceToolSchema(context.Context, string) (actionsequence.ToolSchema, error)
 	Get(string) (actionrun.Invocation, error)
 	Stop(string) (actionrun.Invocation, error)
 	CheckCursor(context.Context, uint64) error
@@ -83,9 +86,11 @@ type ErrorEnvelope struct {
 }
 
 type ErrorBody struct {
-	Code      string `json:"code"`
-	Message   string `json:"message"`
-	RequestID string `json:"request_id"`
+	Expected  *rules.Identity `json:"expected,omitempty"`
+	Actual    *rules.Identity `json:"actual,omitempty"`
+	Code      string          `json:"code"`
+	Message   string          `json:"message"`
+	RequestID string          `json:"request_id"`
 }
 
 type captureRequest struct {
@@ -103,23 +108,27 @@ type statusResponse struct {
 }
 
 type scriptCatalogResponse struct {
-	RuleID  string                     `json:"ruleId"`
-	Scripts []scriptCapabilityResponse `json:"scripts"`
+	Generation string                     `json:"generation,omitempty"`
+	RuleID     string                     `json:"ruleId"`
+	Scripts    []scriptCapabilityResponse `json:"scripts"`
 }
 
 type actionCatalogResponse struct {
-	RuleID  string         `json:"ruleId"`
-	Actions []rules.Action `json:"actions"`
+	Generation string         `json:"generation,omitempty"`
+	RuleID     string         `json:"ruleId"`
+	Actions    []rules.Action `json:"actions"`
 }
 
 type registrationCatalogResponse struct {
+	Generation    string               `json:"generation,omitempty"`
 	RuleID        string               `json:"ruleId"`
 	Registrations []rules.Registration `json:"registrations"`
 }
 
 type runtimeCatalogResponse struct {
-	RuleID   string                 `json:"ruleId"`
-	Runtimes []rules.RuntimeProfile `json:"runtimes"`
+	Generation string                 `json:"generation,omitempty"`
+	RuleID     string                 `json:"ruleId"`
+	Runtimes   []rules.RuntimeProfile `json:"runtimes"`
 }
 
 type scriptCapabilityResponse struct {
@@ -230,6 +239,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.requireMethod(recorder, r, requestID, http.MethodGet, s.handleLatestContent)
 	case strings.HasPrefix(r.URL.Path, "/v1/captures/"):
 		s.handleCaptureResource(recorder, r, requestID)
+	case r.URL.Path == "/v1/rules":
+		s.requireMethod(recorder, r, requestID, http.MethodGet, s.handleRuleList)
 	case strings.HasPrefix(r.URL.Path, "/v1/rules/"):
 		s.handleRuleResource(recorder, r, requestID)
 	case strings.HasPrefix(r.URL.Path, "/v3/rules/"):
@@ -297,7 +308,11 @@ func (s *Server) handleRuntimeResource(w http.ResponseWriter, r *http.Request, r
 		writeError(w, requestID, http.StatusNotFound, "route_not_found", "route not found")
 		return
 	}
-	profiles, resolution, err := s.rules.ReadRuntimeProfiles(parts[0])
+	view := s.catalog(w, r, requestID, parts[0])
+	if view == nil {
+		return
+	}
+	profiles, resolution, err := view.ReadRuntimeProfiles(parts[0])
 	if errors.Is(err, fs.ErrNotExist) {
 		writeError(w, requestID, http.StatusNotFound, "rule_not_found", "rule not found")
 		return
@@ -307,7 +322,7 @@ func (s *Server) handleRuntimeResource(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, runtimeCatalogResponse{RuleID: resolution.ID, Runtimes: profiles})
+	writeJSON(w, http.StatusOK, runtimeCatalogResponse{RuleID: resolution.ID, Generation: resolution.Generation, Runtimes: profiles})
 }
 
 func (s *Server) handleActionResource(w http.ResponseWriter, r *http.Request, requestID string) {
@@ -324,7 +339,11 @@ func (s *Server) handleActionResource(w http.ResponseWriter, r *http.Request, re
 		return
 	}
 	if parts[1] == "actions" {
-		actions, resolution, err := s.rules.ReadActions(parts[0])
+		view := s.catalog(w, r, requestID, parts[0])
+		if view == nil {
+			return
+		}
+		actions, resolution, err := view.ReadActions(parts[0])
 		if errors.Is(err, fs.ErrNotExist) {
 			writeError(w, requestID, http.StatusNotFound, "rule_not_found", "rule not found")
 			return
@@ -334,11 +353,11 @@ func (s *Server) handleActionResource(w http.ResponseWriter, r *http.Request, re
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, actionCatalogResponse{RuleID: resolution.ID, Actions: actions})
+		writeJSON(w, http.StatusOK, actionCatalogResponse{RuleID: resolution.ID, Generation: resolution.Generation, Actions: actions})
 		return
 	}
 	if parts[1] == "action-sequence-tool" {
-		schema, err := s.actions.SequenceToolSchema(parts[0])
+		schema, err := s.actions.SequenceToolSchema(r.Context(), parts[0])
 		if errors.Is(err, fs.ErrNotExist) {
 			writeError(w, requestID, http.StatusNotFound, "rule_not_found", "rule not found")
 			return
@@ -352,10 +371,17 @@ func (s *Server) handleActionResource(w http.ResponseWriter, r *http.Request, re
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
+		if schema.Generation != "" {
+			w.Header().Set("X-Rule-Generation", schema.Generation)
+		}
 		writeJSON(w, http.StatusOK, schema)
 		return
 	}
-	registrations, resolution, err := s.rules.ReadRegistrations(parts[0])
+	view := s.catalog(w, r, requestID, parts[0])
+	if view == nil {
+		return
+	}
+	registrations, resolution, err := view.ReadRegistrations(parts[0])
 	if errors.Is(err, fs.ErrNotExist) {
 		writeError(w, requestID, http.StatusNotFound, "rule_not_found", "rule not found")
 		return
@@ -365,7 +391,7 @@ func (s *Server) handleActionResource(w http.ResponseWriter, r *http.Request, re
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, registrationCatalogResponse{RuleID: resolution.ID, Registrations: registrations})
+	writeJSON(w, http.StatusOK, registrationCatalogResponse{RuleID: resolution.ID, Generation: resolution.Generation, Registrations: registrations})
 }
 
 func (s *Server) handleScriptRun(w http.ResponseWriter, r *http.Request, requestID string) {
@@ -392,8 +418,31 @@ func (s *Server) handleScriptRun(w http.ResponseWriter, r *http.Request, request
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), scriptRequestTimeout)
 	defer cancel()
-	result, err := s.scripts.RunPublicScript(ctx, script, invocation.Inputs)
+	snap, err := s.rules.Pin(ctx, script.RuleID)
 	if err != nil {
+		s.writeMappedError(w, requestID, err)
+		return
+	}
+	defer snap.Close()
+	if err = snap.CheckExpected(invocation.ExpectedRule); err != nil {
+		s.writeActionError(w, requestID, err)
+		return
+	}
+	invocation.Snapshot = snap
+	invocation.PublicRuleID = script.RuleID
+	id, err := lifecycle.NewID()
+	if err != nil {
+		s.writeMappedError(w, requestID, err)
+		return
+	}
+	s.currentScript.Store(&activeScript{script.RuleID, rules.InvocationRef{InvocationID: id, Generation: snap.Version().Generation}})
+	defer s.currentScript.Store(nil)
+	w.Header().Set("X-Invocation-ID", id)
+	result, err := s.scripts.RunPublicScript(ctx, invocation)
+	if err != nil {
+		if writeGenerationConflict(w, requestID, err) {
+			return
+		}
 		if errors.Is(err, context.DeadlineExceeded) {
 			writeError(w, requestID, http.StatusGatewayTimeout, "script_timeout", "Script launch timed out")
 			return
@@ -449,8 +498,9 @@ func decodeActionInvocation(w http.ResponseWriter, r *http.Request) (scriptlaunc
 		return scriptlaunch.Invocation{}, fmt.Errorf("validate JSON body: %w", err)
 	}
 	var request struct {
-		ActionID string         `json:"actionId"`
-		Inputs   map[string]any `json:"inputs"`
+		ActionID     string          `json:"actionId"`
+		ExpectedRule *rules.Identity `json:"expectedRule,omitempty"`
+		Inputs       map[string]any  `json:"inputs"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -464,7 +514,10 @@ func decodeActionInvocation(w http.ResponseWriter, r *http.Request) (scriptlaunc
 	if request.Inputs == nil {
 		return scriptlaunch.Invocation{}, errors.New("inputs object is required")
 	}
-	return scriptlaunch.Invocation{Capability: request.ActionID, Inputs: request.Inputs}, nil
+	if err := validateExpectation(data, request.ExpectedRule); err != nil {
+		return scriptlaunch.Invocation{}, err
+	}
+	return scriptlaunch.Invocation{Capability: request.ActionID, Inputs: request.Inputs, ExpectedRule: request.ExpectedRule}, nil
 }
 
 func (s *Server) handleStarlarkActionInvoke(w http.ResponseWriter, r *http.Request, requestID string) {
@@ -659,6 +712,9 @@ func decodeActionSequenceRequest(w http.ResponseWriter, r *http.Request) (action
 	if err := decoder.Decode(&request); err != nil {
 		return actionsequence.Request{}, fmt.Errorf("decode JSON body: %w", err)
 	}
+	if err := validateExpectation(data, request.ExpectedRule); err != nil {
+		return actionsequence.Request{}, err
+	}
 	if err := request.Validate(); err != nil {
 		return actionsequence.Request{}, err
 	}
@@ -749,6 +805,9 @@ func (s *Server) handleActionEvents(w http.ResponseWriter, r *http.Request, requ
 }
 
 func (s *Server) writeActionError(w http.ResponseWriter, requestID string, err error) {
+	if writeGenerationConflict(w, requestID, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		writeError(w, requestID, http.StatusNotFound, "action_not_found", "Action not found")
@@ -850,7 +909,7 @@ func (s *Server) handleCapture(w http.ResponseWriter, r *http.Request, requestID
 		return
 	}
 	captureDuration := time.Since(captureStarted)
-	result.Rule, err = s.rules.Resolve(result.Foreground.ExecutableName)
+	result.Rule, err = s.rules.ResolveCapture(ctx, result.Foreground.ExecutableName)
 	if err != nil {
 		s.writeMappedError(w, requestID, err)
 		return
@@ -898,14 +957,20 @@ func (s *Server) handleRuleResource(w http.ResponseWriter, r *http.Request, requ
 	}
 	switch parts[1] {
 	case "scripts":
-		s.handleRuleScripts(w, requestID, parts[0])
+		s.handleRuleScripts(w, r, requestID, parts[0])
+	case "status":
+		s.handleRuleStatus(w, r, requestID, parts[0])
 	default:
 		writeError(w, requestID, http.StatusNotFound, "route_not_found", "route not found")
 	}
 }
 
-func (s *Server) handleRuleScripts(w http.ResponseWriter, requestID, ruleID string) {
-	scripts, resolution, err := s.rules.ReadScripts(ruleID)
+func (s *Server) handleRuleScripts(w http.ResponseWriter, r *http.Request, requestID, ruleID string) {
+	view := s.catalog(w, r, requestID, ruleID)
+	if view == nil {
+		return
+	}
+	scripts, resolution, err := view.ReadScripts(ruleID)
 	if errors.Is(err, fs.ErrNotExist) {
 		writeError(w, requestID, http.StatusNotFound, "rule_not_found", "rule not found")
 		return
@@ -915,7 +980,7 @@ func (s *Server) handleRuleScripts(w http.ResponseWriter, requestID, ruleID stri
 		return
 	}
 	response := scriptCatalogResponse{
-		RuleID:  resolution.ID,
+		RuleID: resolution.ID, Generation: resolution.Generation,
 		Scripts: make([]scriptCapabilityResponse, 0, len(scripts)),
 	}
 	for _, script := range scripts {
@@ -1016,6 +1081,10 @@ func (s *Server) serveContent(w http.ResponseWriter, r *http.Request, requestID,
 }
 
 func (s *Server) writeMappedError(w http.ResponseWriter, requestID string, err error) {
+	if errors.Is(err, rules.ErrInvalidSelection) {
+		writeInvalidSelection(w, requestID)
+		return
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		writeError(w, requestID, http.StatusGatewayTimeout, "capture_timeout", "capture timed out")
 		return
@@ -1082,6 +1151,9 @@ func decodeScriptInvocation(w http.ResponseWriter, r *http.Request) (scriptlaunc
 	var invocation scriptlaunch.Invocation
 	if err := decoder.Decode(&invocation); err != nil {
 		return scriptlaunch.Invocation{}, fmt.Errorf("decode JSON body: %w", err)
+	}
+	if err := validateExpectation(data, invocation.ExpectedRule); err != nil {
+		return scriptlaunch.Invocation{}, err
 	}
 	if invocation.Capability == "" ||
 		strings.TrimSpace(invocation.Capability) != invocation.Capability {

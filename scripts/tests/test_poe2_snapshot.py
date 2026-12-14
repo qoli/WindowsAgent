@@ -97,7 +97,12 @@ class Snapshot(unittest.TestCase):
                 "executable_name": snapshot.RULE,
                 "process_id": 8 if self.bad == "pid" else 7,
             },
-            "rule": {"status": "matched", "id": snapshot.RULE},
+            "rule": {
+                "status": "matched",
+                "id": snapshot.RULE,
+                "generation": "a" * 64,
+                "schemaVersion": 7,
+            },
             "profile": "native-png",
             "include_cursor": False,
             "width": 2560,
@@ -117,7 +122,7 @@ class Snapshot(unittest.TestCase):
             on_character(self.frame, self.ref)
         return {
             "invocationId": self.ref,
-            "ruleVersion": {"generation": "sample"},
+            "ruleVersion": {"generation": "a" * 64},
             "output": {
                 "characterImage": {**self.frame, "verifiedAt": stamp(5)},
                 "stash": self.stash,
@@ -183,6 +188,7 @@ class Snapshot(unittest.TestCase):
                     "invocationId": self.ref,
                     "actionId": snapshot.ACTION,
                     "ruleId": snapshot.RULE,
+                    "ruleVersion": {"generation": "a" * 64},
                     "runtime": snapshot.RUNTIME,
                     "watch": {"afterCursor": 0, "url": path + "/events?after=0"},
                     "stop": {"method": "POST", "url": path + "/stop"},
@@ -199,6 +205,16 @@ class Snapshot(unittest.TestCase):
                 snapshot.agent,
                 "request",
                 side_effect=[
+                    io.BytesIO(
+                        json.dumps(
+                            dict(
+                                ruleId=snapshot.RULE,
+                                schemaVersion=7,
+                                generation="a" * 64,
+                                supportsExpectedRule=True,
+                            )
+                        ).encode()
+                    ),
                     accepted,
                     io.BytesIO(),
                     snapshot.agent.ClientError("connection lost"),
@@ -212,6 +228,7 @@ class Snapshot(unittest.TestCase):
         self.assertEqual(
             [c.args[1:3] for c in request.call_args_list],
             [
+                ("GET", origin + "/v1/rules/" + snapshot.RULE + "/status"),
                 ("POST", origin + "/v1/actions/invoke"),
                 ("GET", origin + path + "/events?after=0"),
                 ("POST", origin + path + "/stop"),

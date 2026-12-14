@@ -96,6 +96,12 @@ inventories:
   including its secret-handling boundary. Key generation does not authorize
   AssistGUI consumption, remote-device enrollment, or enrollment validation.
 
+Use `windows-rule list` or `status <exe>` to compare installed and local
+generations. Only a fresh matched capture establishes foreground identity.
+For dependent Action, Script, Sequence or Reaction requests carry the prior
+evidence's Rule ID and generation in `expectedRule`. A version conflict
+requires fresh evidence and any required approval before another operation.
+
 Do not copy a complete Action catalog into this file. Read the current Rule and
 package on disk, or the live catalog when operating the installed Agent.
 Use Git history for historical context on the retired module registry, scene

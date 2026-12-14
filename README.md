@@ -55,6 +55,7 @@ prose drifts.
 | WGC capture and foreground Rule resolution | Available | Capture Agent on `:8787` |
 | Finite `windows-observation-v1` packages | Available | Isolated Job, Script Runner, and read-only Observer |
 | `windows-pure-decision-v1` | Available | Permission-free in-process Starlark JSON mapping |
+| Versioned Rule workspaces | Available | Local Skill routing, runtime-only hot updates, status and generation preconditions |
 | Finite and streaming Rule Actions | Available | Rule v7 packages and durable invocation lifecycle |
 | Ephemeral Action Sequences | Available | One preflighted sequence of 1–20 allowlisted Actions |
 | Process and service inventory | Available | Parameter-free `GET /v1/processes` snapshot |
@@ -599,6 +600,20 @@ flag. The generation covers the emitted files. A local guide, Skill or
 `TASK.md` edit alone transfers zero runtime bytes. See the
 [projection and version contract](docs/design/repository-first-rule-workspaces.md#build-the-windows-payload).
 
+### Compare local and installed Rules
+
+```bash
+go run ./cmd/windows-rule list --json
+go run ./cmd/windows-rule status PathOfExileSteam.exe --json
+```
+
+These commands only read Capture HTTP and the local checkout. `list` shows
+the union of workspaces and installations. `status` reports `matched`,
+`different`, `local_only`, `remote_only` or `absent`. A generation match
+compares runtime bytes, independent of Git revision and deployment time.
+A guide-only update can change local provenance while the installed
+generation stays current.
+
 ### Deploy one Rule
 
 Use the configured [PC environment](.agents/skills/use-windows-pc/SKILL.md)
@@ -656,6 +671,8 @@ GET  /v1/captures/latest/content
 GET  /v1/captures/{id}
 GET  /v1/captures/{id}/content
 
+GET  /v1/rules
+GET  /v1/rules/{rule-id}/status
 GET  /v1/rules/{rule-id}/scripts
 GET  /v3/rules/{rule-id}/actions
 GET  /v3/rules/{rule-id}/registrations
@@ -706,14 +723,43 @@ curl.exe `
 ```
 
 Every capture samples foreground identity after WGC produces the frame and
-resolves the current executable against `Rules/`. A matched response links to
-the Script catalog, Action catalog, registrations, sequence
-schema and runtime profiles. Resolve the guide and Skills locally.
-An unmatched executable remains explicitly unmatched. Missing foreground process identity fails the request; the Agent
-does not guess it or commit a partial artifact.
+resolves the executable against one selection in `Rules/active.json`. A
+matched response supplies `rule.id`, `rule.schemaVersion`, `rule.generation`
+and links to the Script, Action, registration and runtime catalogs. Read the
+corresponding `AGENTS.md` and Skills in the local checkout. An unmatched
+foreground remains valid. Missing foreground identity and an invalid active
+Rule fail explicitly. Previously committed captures retain their original
+metadata and can lack version information.
 
 Only one capture may run at a time. A concurrent request receives
 `409 capture_busy`.
+
+### Check a Rule version before acting
+
+`GET /v1/rules` returns `{"rules":[...]}` and `GET /v1/rules/{rule-id}/status`
+returns a single installation. They report schema, generation, deployment ID,
+installation time, source provenance, total and public Action counts,
+`supportsExpectedRule` and active invocation references. Each reference
+records the invocation ID and its pinned generation, which can predate a
+hot update. These endpoints work with the application closed. Only a fresh
+capture establishes foreground identity.
+
+Compare the capture with the top-level `generation` on each catalog.
+The Sequence tool uses `X-Rule-Generation` and binds the same generation in
+its strict argument schema. On an Action, Script, Sequence or Reaction that
+depends on earlier evidence, include the following field alongside the normal
+request fields. Substitute the exact identity from that evidence.
+
+```json
+{"expectedRule":{"id":"Example.exe","generation":"<64 lowercase hex digits>"}}
+```
+
+Require `supportsExpectedRule: true` for version-sensitive work. The host
+checks the pinned snapshot before admission. HTTP 409
+`rule_generation_conflict` includes `error.expected`, `error.actual` and
+`error.request_id`. Stop, refresh the evidence and repeat any required review
+and approval. Never automatically replay input. Independent requests may
+omit the field. Keep foreground, freshness and domain checks in either case.
 
 ### Invoke Actions
 

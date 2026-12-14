@@ -5,8 +5,8 @@ Implementation and tests remain the source of truth when a document drifts.
 
 | Design | Status | Responsibility |
 | --- | --- | --- |
-| [Repository-first Rule workspaces](repository-first-rule-workspaces.md) | Partially landed | Local guidance, executable Skill routing, PoE2 tools and Companion retirement. Rule v7 projection and portable inventories are available. Versioned installation, hot activation and rollback are available. Admission changes are pending. |
-| [Capture JSON rule navigation](capture-json-rule-navigation.md) | Landed | Resolve a foreground executable and link to its installed catalogs. |
+| [Repository-first Rule workspaces](repository-first-rule-workspaces.md) | Landed | Local executable workspaces, v7 runtime projection, atomic hot updates, rollback, installed status and version-checked admission. |
+| [Capture JSON rule navigation](capture-json-rule-navigation.md) | Landed | Bind a foreground capture to the installed Rule generation and its catalogs. |
 | [Companion Skill file distribution](companion-hosted-skills.md) | Retired | The Harness reads Skills directly from its checkout. |
 | [Persistent WGC worker runtime](persistent-wgc-worker-runtime.md) | Landed | Reuse one borderless WGC/D3D11 session across Agent captures while isolating native capture faults in an Agent-owned worker generation. |
 | [Scripted observation job model](observation-job-model.md) | Landed | Resolve any registered windows-observation-v1 capability and bind one package, runner, observer, owning Rule process, Host resources, and terminal result. |

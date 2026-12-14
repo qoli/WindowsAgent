@@ -49,6 +49,10 @@ func TestInteractiveRuntime(t *testing.T) {
 
 	a.verifyRuntimeCatalog(t, start.ExecutableName)
 	a.verifyBindingScope(t, start.ExecutableName)
+	firstStatus := a.ruleStatus(t, start.ExecutableName)
+	if len(firstStatus.ActiveInvocations) != 0 {
+		t.Fatal("unexpected work before admission")
+	}
 	original := a.invoke(t, invokePath, waitRequest, http.StatusAccepted)
 	initial, _ := a.verify(t, original, invocation.StateCompleted)
 	if proxy.completions.Load() != 1 || string(initial.Output) != `{"ok":true}` {
@@ -85,6 +89,11 @@ func TestInteractiveRuntime(t *testing.T) {
 	seq, gate := a.startPaused(t, proxy, actionsequence.EventStepStarted, sequencePath, sequence)
 	write(t, source, strings.Replace(constant, "True", "False", 1))
 	f.publishRule(t, start.ExecutableName)
+	nextStatus := a.ruleStatus(t, start.ExecutableName)
+	if nextStatus.Generation == firstStatus.Generation || seq.RuleVersion.Generation != firstStatus.Generation ||
+		len(nextStatus.ActiveInvocations) != 1 || nextStatus.ActiveInvocations[0] != (rules.InvocationRef{InvocationID: seq.InvocationID, Generation: firstStatus.Generation}) {
+		t.Fatal("status did not distinguish the current installation and the pinned sequence")
+	}
 	gate.release()
 	_, events := a.verify(t, seq, invocation.StateCompleted)
 	found := false
@@ -101,6 +110,7 @@ func TestInteractiveRuntime(t *testing.T) {
 	if !found || string(updated.Output) != `{"ok":false}` || updated.RuleVersion.Generation == seq.RuleVersion.Generation {
 		t.Fatal("sequence mixed package generations")
 	}
+	a.checkAdmission(t, firstStatus, nextStatus, sequence)
 	seq, gate = a.startPaused(t, proxy, actionsequence.EventStepStarted, sequencePath, sequence)
 	write(t, rule, strings.Replace(descriptor, `["test/wait","test/status"]`, `["test/wait"]`, 1))
 	f.publishRule(t, start.ExecutableName)

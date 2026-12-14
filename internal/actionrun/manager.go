@@ -100,8 +100,9 @@ func (m *Manager) Close() error {
 	return m.lifecycle.Close()
 }
 
-func (m *Manager) Stop(id string) (Invocation, error) { return m.lifecycle.Stop(id) }
-func (m *Manager) Get(id string) (Invocation, error)  { return m.lifecycle.Get(id) }
+func (m *Manager) Active(ruleID string) []rules.InvocationRef { return m.lifecycle.Active(ruleID) }
+func (m *Manager) Stop(id string) (Invocation, error)         { return m.lifecycle.Stop(id) }
+func (m *Manager) Get(id string) (Invocation, error)          { return m.lifecycle.Get(id) }
 func (m *Manager) CheckCursor(ctx context.Context, after uint64) error {
 	return m.lifecycle.CheckCursor(ctx, after)
 }

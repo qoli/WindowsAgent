@@ -12,8 +12,8 @@ from PIL import Image
 
 import windowsagent_client as agent
 from poe2_player_state import StateError, read_input, require, utc
+from poe2_rule import RULE, generation, precondition
 
-RULE = "PathOfExileSteam.exe"
 ACTION = "poe2/currency-scan"
 
 
@@ -34,11 +34,15 @@ def capture_bytes(capture, label="CURRENCY"):
 
 def read_page(capture, invoke):
     raw = capture_bytes(capture)
-    report = invoke()
+    reviewed = capture["rule"]
+    require(reviewed.get("schemaVersion") == 7, "CURRENCY_RULE_SCHEMA")
+    expected = generation(reviewed)
+    report = invoke(reviewed)
     ref = report["invocationId"]
     require(
         report["actionId"] == ACTION
         and report["ruleId"] == RULE
+        and generation(report.get("ruleVersion")) == expected
         and report["runtime"] == "windows-observation-v1"
         and report["state"] == "COMPLETED"
         and not report.get("errorCode"),
@@ -98,15 +102,17 @@ def fixed_slots(capture, raw, out, ref, action_id, *, capture_after=False):
     }
 
 
-def invoke():
+def invoke(reviewed):
     url = agent.normalize_base_url(os.environ["WINDOWS_AGENT_HTTP_ORIGIN"])
+    client = agent.opener()
+    expected = precondition(client, url, reviewed)
     with agent.request(
-        agent.opener(),
+        client,
         "POST",
         url + "/v1/actions/invoke",
         10,
         ACTION,
-        {"actionId": ACTION, "inputs": {}},
+        {"actionId": ACTION, "inputs": {}, "expectedRule": expected},
     ) as response:
         require(response.status == 200, "CURRENCY_HTTP")
         return agent.read_json(response, ACTION)

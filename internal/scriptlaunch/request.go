@@ -24,6 +24,7 @@ type Request struct {
 }
 
 type Invocation struct {
+	ExpectedRule *rules.Identity `json:"expectedRule,omitempty"`
 	// Host-only constraints must survive every live Rule lookup. A same-Rule
 	// implementation child may use internal Actions and has no public binding.
 	Snapshot     *rules.Snapshot `json:"-"`

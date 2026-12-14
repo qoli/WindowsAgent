@@ -60,8 +60,9 @@ type StepCompletedEvent struct {
 
 // Request is one immutable sequence submitted for immediate execution.
 type Request struct {
-	RuleID string `json:"ruleId"`
-	Steps  []Step `json:"steps"`
+	ExpectedRule *rules.Identity `json:"expectedRule,omitempty"`
+	RuleID       string          `json:"ruleId"`
+	Steps        []Step          `json:"steps"`
 }
 
 // Step invokes exactly one existing Action with literal JSON inputs.

@@ -74,7 +74,9 @@ Use only the capability needed for the requested outcome:
   Rule is not required. See [arguments and limits](references/operations.md#direct-foreground-pinned-pointer-input).
 - **Foreground application behavior:** start from a fresh matched capture,
   read the local application guide and live Action catalog, and invoke the highest-level
-  Action whose postcondition owns the goal. Follow the local task document
+  Action whose postcondition owns the goal. Match the catalog generation to
+  `rule.generation`. Preserve the reviewed identity with [expectedRule](references/operations.md#rule-actions)
+  for dependent requests. Follow the local task document
   for inputs, evidence and interpretation.
 
 SSH is not a fallback execution or file plane.

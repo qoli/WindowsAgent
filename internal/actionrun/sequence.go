@@ -16,17 +16,26 @@ import (
 )
 
 // SequenceToolSchema returns the model-facing strict function schema for one Rule.
-func (m *Manager) SequenceToolSchema(ruleID string) (actionsequence.ToolSchema, error) {
-	actions, _, err := m.rules.ReadActions(ruleID)
+func (m *Manager) SequenceToolSchema(ctx context.Context, ruleID string) (actionsequence.ToolSchema, error) {
+	view, err := m.rules.View()
 	if err != nil {
 		return actionsequence.ToolSchema{}, err
 	}
+	actions, resolution, err := view.ReadActions(ruleID)
+	if err != nil {
+		return actionsequence.ToolSchema{}, err
+	}
+	snap, err := view.Pin(ctx, ruleID)
+	if err != nil {
+		return actionsequence.ToolSchema{}, err
+	}
+	defer m.releaseSnapshot(snap)
 	candidates := make([]actionsequence.Candidate, 0)
 	for _, action := range actions {
 		if !action.SequenceEligible {
 			continue
 		}
-		contract, err := m.executor.ContractFor(scriptlaunch.Invocation{Capability: action.ID})
+		contract, err := m.executor.ContractFor(scriptlaunch.Invocation{Capability: action.ID, Snapshot: snap, Sequence: true, PublicRuleID: ruleID})
 		if err != nil {
 			return actionsequence.ToolSchema{}, err
 		}
@@ -34,7 +43,7 @@ func (m *Manager) SequenceToolSchema(ruleID string) (actionsequence.ToolSchema, 
 			ID: action.ID, Description: contract.Title, InputSchema: contract.InputSchema,
 		})
 	}
-	return actionsequence.BuildToolSchema(ruleID, candidates)
+	return actionsequence.BuildBoundToolSchema(ruleID, resolution.Generation, candidates)
 }
 
 // InvokeSequence validates the complete immutable sequence before starting it.
@@ -67,6 +76,9 @@ func (m *Manager) InvokeSequence(ctx context.Context, request actionsequence.Req
 		return Invocation{}, err
 	}
 	defer m.releaseSnapshot(snap)
+	if err = snap.CheckExpected(cloned.ExpectedRule); err != nil {
+		return Invocation{}, err
+	}
 	for index := range cloned.Steps {
 		step := &cloned.Steps[index]
 		inv := scriptlaunch.Invocation{Capability: step.Action, Snapshot: snap, PublicRuleID: cloned.RuleID, Sequence: true}

@@ -52,6 +52,9 @@ func (m *Manager) RegisterReaction(ctx context.Context, request reactionaction.R
 		return Invocation{}, err
 	}
 	defer m.releaseSnapshot(snap)
+	if err = snap.CheckExpected(request.ExpectedRule); err != nil {
+		return Invocation{}, err
+	}
 	detector := scriptlaunch.Invocation{Snapshot: snap, PublicRuleID: observed.ExecutableName, Capability: request.Detector, Inputs: request.Region.Inputs()}
 	target := scriptlaunch.Invocation{Snapshot: snap, PublicRuleID: observed.ExecutableName, Capability: request.OnMatch.ActionID, Inputs: request.OnMatch.Inputs}
 	if err := m.validateReactionAction(detector, observed.ExecutableName, rules.CompletionReturn); err != nil {

@@ -173,8 +173,19 @@ Use a new capture to verify the application's response.
 ## Rule Actions
 
 After a fresh capture reports a matched Rule, open the local workspace
-guide and follow the returned catalog URLs. Invoke the highest-level existing Action rather than guessing
-an ID from repository history:
+guide and follow the returned catalog URLs. Use `GET /v1/rules` or
+`GET /v1/rules/<exe>/status` for installation information when the game is
+closed. These endpoints do not establish the current foreground.
+
+Compare the matched Rule and catalog generations. For a call that depends
+on earlier evidence, include `"expectedRule":{"id":"<exe>","generation":"<sha256>"}`
+at the top level next to `actionId`, `capability`, `ruleId` or the Reaction
+fields. Use the generation from the actual evidence. Require status
+`supportsExpectedRule: true` for version-sensitive operations. Stop on
+HTTP 409 `rule_generation_conflict`. Preserve the error, take new evidence
+and repeat any necessary approval. Do not automatically resend input.
+
+Invoke the highest-level authorized Action with its reviewed JSON body.
 
 ```bash
 curl --fail --silent --show-error \

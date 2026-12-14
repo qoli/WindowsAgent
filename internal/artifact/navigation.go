@@ -33,7 +33,7 @@ func (r historicalResolution) validateLegacy() error {
 		return nil
 	}
 	id := url.PathEscape(r.ID)
-	if r.Status != rules.StatusMatched || r.Agents == nil || r.Agents.URL != "/v1/rules/"+id+"/AGENTS.md" || r.Agents.ContentType != "text/markdown; charset=utf-8" || len(r.Skills) > 32 {
+	if r.Generation != "" || r.SchemaVersion != 0 || r.Status != rules.StatusMatched || r.Agents == nil || r.Agents.URL != "/v1/rules/"+id+"/AGENTS.md" || r.Agents.ContentType != "text/markdown; charset=utf-8" || len(r.Skills) > 32 {
 		return errors.New("invalid historical guide")
 	}
 	seen := map[string]bool{}

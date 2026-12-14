@@ -40,6 +40,9 @@ func (m *Manager) invoke(ctx context.Context, invocation scriptlaunch.Invocation
 		}
 		defer m.releaseSnapshot(invocation.Snapshot)
 	}
+	if err = invocation.Snapshot.CheckExpected(invocation.ExpectedRule); err != nil {
+		return Invocation{}, err
+	}
 	action, err = invocation.ResolveAction(m.rules)
 	if err != nil {
 		return Invocation{}, err

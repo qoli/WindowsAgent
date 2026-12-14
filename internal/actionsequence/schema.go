@@ -18,11 +18,32 @@ type Candidate struct {
 
 // ToolSchema is a strict function-tool declaration for run_action_sequence.
 type ToolSchema struct {
+	Generation  string         `json:"-"`
 	Type        string         `json:"type"`
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
 	Strict      bool           `json:"strict"`
 	Parameters  map[string]any `json:"parameters"`
+}
+
+// BuildBoundToolSchema keeps a strict function-tool envelope while requiring the
+// exact reviewed version in the arguments produced from this tool.
+func BuildBoundToolSchema(id, generation string, candidates []Candidate) (ToolSchema, error) {
+	s, err := BuildToolSchema(id, candidates)
+	if err != nil || generation == "" {
+		return s, err
+	}
+	s.Generation = generation
+	properties := s.Parameters["properties"].(map[string]any)
+	properties["expectedRule"] = map[string]any{
+		"type": "object", "additionalProperties": false, "required": []any{"id", "generation"},
+		"properties": map[string]any{
+			"id":         map[string]any{"type": "string", "enum": []any{id}},
+			"generation": map[string]any{"type": "string", "enum": []any{generation}},
+		},
+	}
+	s.Parameters["required"] = []any{"ruleId", "expectedRule", "steps"}
+	return s, nil
 }
 
 func BuildToolSchema(ruleID string, candidates []Candidate) (ToolSchema, error) {

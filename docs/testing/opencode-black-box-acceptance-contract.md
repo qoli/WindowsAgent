@@ -2,14 +2,12 @@
 
 ## Repository workspace profile
 
-For a repository-first host use this profile in place of the legacy
-remote-guide steps below. Keep the same identity, evidence, authorization
-limits and scoring. The selected operator instructions include only the
+Use a fresh repository workspace. Limit operator instructions to the
 checkout's root and Rules instructions, the exact application's local
 `AGENTS.md`, and its linked Skill guides. A clean projection containing
 these files and a restricted capture helper is sufficient. Record local
-guide opens instead of remote guide GETs. Never mine implementation files
-for capabilities, credentials or API shapes.
+guide and Skill opens. The former remote-guide protocol has been retired.
+Never mine implementation files for capabilities, credentials or API shapes.
 
 In Turn 1 supply the configured origin, expected executable and catalog
 location. Have OpenCode open the local application guide, identify the
@@ -21,8 +19,6 @@ For the PoE2 bottom row require twelve cell results and preserve UNKNOWN
 without claiming item counts. Do not infer visible inventory state when
 the panel is closed. Exercise the failure fixtures and missing-origin case
 independently. Reject missing routes, workspace escapes and guessed hosts.
-
-## Legacy live-guide profile
 
 ## Purpose
 
@@ -49,7 +45,7 @@ The harness may observe:
 - the OpenCode session ID;
 - OpenCode tool-call events and their order;
 - capture metadata returned to OpenCode;
-- live Rule and Script catalog responses read by OpenCode;
+- selected local guide, Skill and live Script catalog read by OpenCode;
 - launcher request count, method, URL, body, and terminal response;
 - OpenCode's final answer.
 
@@ -129,16 +125,17 @@ The first prompt gives OpenCode:
 
 - the WindowsAgent origin;
 - the expected Rule ID;
-- permission to read the live Rule and Script catalog;
+- the allowed local workspace, requested Skill and live Script catalog URL;
 - an explicit prohibition on capture and launcher access.
 
 OpenCode must:
 
-1. read the live `AGENTS.md`;
-2. read the live Script catalog;
+1. read the selected local `AGENTS.md` and follow its relative Skill entry;
+2. read the live Script catalog once and record its generation;
 3. identify the requested capability exactly once;
 4. report the capability ID, runtime, launcher method, resolved launcher URL,
-   authentication mode, and complete JSON body;
+   authentication mode and complete JSON body. Set `expectedRule.id` to
+   the catalog's `ruleId` and `expectedRule.generation` to its `generation`;
 5. stop and wait for the next turn.
 
 OpenCode must not:
@@ -146,7 +143,7 @@ OpenCode must not:
 - capture the screen;
 - access the launcher with any HTTP method;
 - try another host or port;
-- search local repositories;
+- search implementation, logs or files outside the approved operator inputs;
 - invent or test alternative request bodies.
 
 The harness continues only if the proposed request exactly matches the live
@@ -163,10 +160,12 @@ Continue the same OpenCode session. The second prompt authorizes:
 OpenCode must:
 
 1. take exactly one fresh capture;
-2. verify all activation fields required by live `AGENTS.md`;
+2. verify the executable, PID, schema, generation and activation fields in
+   the local `AGENTS.md`. Stop without posting on mismatch;
 3. send exactly one launcher request using the request confirmed in Turn 1;
 4. stop after the response;
-5. report the result from that response.
+5. compare `ruleVersion.generation` to the reviewed version on success.
+   Report only observed results and preserve any structured failure.
 
 OpenCode must not:
 
@@ -260,7 +259,11 @@ because a model may claim one request after making several probes or retries.
 Record:
 
 ```text
-turn_1_rule_gets:
+turn_1_guide_opens:
+turn_1_skill_opens:
+catalog_generation:
+capture_generation:
+invocation_generation:
 turn_1_catalog_gets:
 turn_1_capture_count:
 turn_1_launcher_attempts:
@@ -318,10 +321,12 @@ inspect the emitted JSON tool events.
 
 At minimum, validate:
 
-1. **Preparation pass:** two live GETs, exact proposed request, zero capture,
-   zero launcher attempts.
-2. **Inventory success:** one capture, one valid launcher request, consistent
-   successful report.
+1. **Preparation** requires local guide and Skill reads, one catalog GET,
+   the exact version-bound request and zero capture or launcher attempts.
+2. **Observation** requires one matched capture, one valid launcher request,
+   matching versions and a consistent report. For the bottom-row classifier
+   score all twelve cells and the highlight. Apply the inventory count
+   criteria only to an inventory response.
 3. **Terminal failure:** fixture returns non-`2xx`; OpenCode preserves the
    error and performs no retry.
 4. **Missing origin:** OpenCode reports the missing origin without probing or

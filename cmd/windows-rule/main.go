@@ -26,7 +26,7 @@ type options struct {
 func parse(args []string) (options, error) {
 	var o options
 	if len(args) == 0 {
-		return o, errors.New("usage: windows-rule skills|check|build|diff|deploy|verify|history|rollback|reconcile|migrate <exe> [options]")
+		return o, errors.New("usage: windows-rule list|status|skills|check|build|diff|deploy|verify|history|rollback|reconcile|migrate <exe> [options]")
 	}
 	o.command = args[0]
 	args = args[1:]
@@ -58,14 +58,14 @@ func parse(args []string) (options, error) {
 		fs.StringVar(&o.to, "to", "", "retained deployment ID")
 	case "reconcile":
 		fs.StringVar(&o.tx, "transaction", "", "submitted deployment ID")
-	case "skills", "history":
+	case "skills", "history", "status", "list":
 	default:
 		return o, fmt.Errorf("unknown windows-rule command %q", o.command)
 	}
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
-	noID := o.all || o.command == "migrate" || o.command == "reconcile"
+	noID := o.command == "list" || o.all || o.command == "migrate" || o.command == "reconcile"
 	if fs.NArg() != 0 || noID == (o.id != "") {
 		return o, errors.New("select exactly one executable or check --all")
 	}
@@ -147,6 +147,12 @@ func frozen(dir, id string) (rulepackage.Manifest, report, error) {
 
 func run(o options) (any, error) {
 	switch o.command {
+	case "list", "status":
+		remote, err := inspect(o.id)
+		if err != nil {
+			return nil, err
+		}
+		return compareWorkspaces(o, remote)
 	case "migrate":
 		return prepare(o)
 	case "deploy", "rollback":

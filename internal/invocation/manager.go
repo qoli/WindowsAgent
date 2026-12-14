@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -87,7 +88,7 @@ type Manager struct {
 	mu           sync.Mutex
 	runs         map[string]*run
 	recent       recentRuns
-	active       map[string]int
+	active       map[string]map[string]rules.InvocationRef
 	exclusive    map[string]string
 	releaseOwner func() error
 	closeOnce    sync.Once
@@ -132,7 +133,7 @@ func New(journal Journal, logger *slog.Logger, hostOwned func(string) bool) (*Ma
 	life, stop := context.WithCancel(context.Background())
 	m := &Manager{journal: journal, logger: logger, now: time.Now, hostOwned: hostOwned,
 		lifetime: life, shutdown: stop, releaseOwner: release, runs: make(map[string]*run),
-		active: make(map[string]int), exclusive: make(map[string]string)}
+		active: make(map[string]map[string]rules.InvocationRef), exclusive: make(map[string]string)}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := m.recoverInterrupted(ctx); err != nil {
@@ -144,12 +145,13 @@ func New(journal Journal, logger *slog.Logger, hostOwned func(string) bool) (*Ma
 
 // Admission and WaitGroup.Add are atomic with respect to shutdown. A
 // sequence owns its Rule exclusively even while committing its start event.
-func (m *Manager) admit(rule, id string, exclusive bool, instance *run) error {
+func (m *Manager) admit(action rules.Action, id string, exclusive bool, instance *run) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.lifetime.Err() != nil {
 		return errors.New("Action invocation manager is closed")
 	}
+	rule := action.RuleID
 	key := strings.ToLower(rule)
 	if owner := m.exclusive[key]; owner != "" {
 		return fmt.Errorf("%w: Rule %s is owned by %s", ErrRuleSequenceActive, rule, owner)
@@ -158,13 +160,20 @@ func (m *Manager) admit(rule, id string, exclusive bool, instance *run) error {
 		if key == "" {
 			return errors.New("exclusive invocation requires a Rule")
 		}
-		if m.active[key] > 0 {
+		if len(m.active[key]) > 0 {
 			return fmt.Errorf("%w: cannot start Action Sequence for Rule %s", ErrRuleActionActive, rule)
 		}
 		m.exclusive[key] = id
 	}
 	if key != "" {
-		m.active[key]++
+		if m.active[key] == nil {
+			m.active[key] = map[string]rules.InvocationRef{}
+		}
+		ref := rules.InvocationRef{InvocationID: id}
+		if action.Version != nil {
+			ref.Generation = action.Version.Generation
+		}
+		m.active[key][id] = ref
 	}
 	if instance != nil {
 		m.runs[id] = instance
@@ -181,11 +190,26 @@ func (m *Manager) release(rule, id string) {
 		delete(m.exclusive, key)
 	}
 	if key != "" {
-		m.active[key]--
-		if m.active[key] == 0 {
+		delete(m.active[key], id)
+		if len(m.active[key]) == 0 {
 			delete(m.active, key)
 		}
 	}
+}
+
+// Active returns only identity and generation, including finite invocations.
+// Host-owned operations have no pinned Rule and are never exposed here.
+func (m *Manager) Active(ruleID string) []rules.InvocationRef {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	refs := []rules.InvocationRef{}
+	for _, ref := range m.active[strings.ToLower(ruleID)] {
+		if ref.Generation != "" {
+			refs = append(refs, ref)
+		}
+	}
+	sort.Slice(refs, func(i, j int) bool { return refs[i].InvocationID < refs[j].InvocationID })
+	return refs
 }
 
 // Finite preserves caller cancellation, and joins shutdown without creating a
@@ -195,7 +219,7 @@ func (m *Manager) Finite(ctx context.Context, action rules.Action, execute func(
 	if err != nil {
 		return Invocation{}, err
 	}
-	if err = m.admit(action.RuleID, id, false, nil); err != nil {
+	if err = m.admit(action, id, false, nil); err != nil {
 		return Invocation{}, err
 	}
 	defer m.wg.Done()
@@ -243,7 +267,7 @@ func (m *Manager) Start(spec Spec, op Operation) (Invocation, error) {
 	ctx, cancel := context.WithCancel(m.lifetime)
 	instance := &run{manager: m, action: spec.Action, identity: id, foreground: spec.Foreground, foregroundUnavailable: spec.ForegroundUnavailable,
 		ctx: ctx, cancel: cancel, state: StateRunning, lastEventID: spec.Cause, expiresAt: spec.ExpiresAt}
-	if err = m.admit(spec.Action.RuleID, id, spec.Exclusive, instance); err != nil {
+	if err = m.admit(spec.Action, id, spec.Exclusive, instance); err != nil {
 		cancel()
 		return Invocation{}, err
 	}

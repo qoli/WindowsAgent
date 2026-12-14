@@ -33,7 +33,12 @@ class CurrencyPage(unittest.TestCase):
             "height": 1440,
             "image_path": str(self.path),
             "created_at": "2026-01-01T00:00:01Z",
-            "rule": {"id": currency.RULE, "status": "matched"},
+            "rule": {
+                "id": currency.RULE,
+                "status": "matched",
+                "schemaVersion": 7,
+                "generation": "a" * 64,
+            },
             "foreground": {"executable_name": currency.RULE, "process_id": 7},
         }
         slots = [
@@ -56,6 +61,7 @@ class CurrencyPage(unittest.TestCase):
             "invocationId": "act_sample",
             "runtime": "windows-observation-v1",
             "ruleId": currency.RULE,
+            "ruleVersion": {"generation": "a" * 64},
             "actionId": currency.ACTION,
             "state": "COMPLETED",
             "output": self.out,
@@ -74,7 +80,7 @@ class CurrencyPage(unittest.TestCase):
     def test_handoff(self):
         self.frame()
         sheet, data = currency.read_page(self.capture, self.invoke)
-        self.invoke.assert_called_once()
+        self.invoke.assert_called_once_with(self.capture["rule"])
         self.assertEqual(data["captureId"], "cap_sample")
         self.assertEqual(len(data["slots"]), 37)
         self.assertEqual(sheet.size, (840, 648))
@@ -116,6 +122,8 @@ class CurrencyPage(unittest.TestCase):
             (self.capture["rule"], "status", "unmatched"),
             (self.out, "processId", 8),
             (self.report, "state", "FAILED"),
+            (self.report["ruleVersion"], "generation", "b" * 64),
+            (self.capture["rule"], "generation", None),
             (self.out, "capturedAt", "2026-01-01T00:00:12Z"),
             (self.out, "slots", self.out["slots"][:-1]),
             (self.out["crop"], "top", 169),

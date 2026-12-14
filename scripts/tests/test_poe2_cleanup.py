@@ -530,13 +530,82 @@ class Cleanup(unittest.TestCase):
             )
         if problem == "truncated":
             rows.pop()
-        replies = [self.response(self.record), self.response(accepted, path)]
+        replies = [
+            self.response(self.record),
+            self.response(self.status()),
+            self.response(accepted, path),
+        ]
         if problem != "version":
             replies.append(io.BytesIO(("\n".join(rows) + "\n").encode()))
         if problem == "mismatch":
             report["output"]["verified"] = 1
         replies.append(self.response(report))
         return replies
+
+    @staticmethod
+    def status():
+        return dict(
+            ruleId=stream.RULE,
+            generation=VERSION["generation"],
+            schemaVersion=7,
+            supportsExpectedRule=True,
+        )
+
+    def test_stale_or_unsupported_review_stops_before_submission(self):
+        for change in (
+            {"generation": "0" * 64},
+            {"supportsExpectedRule": False},
+            {"schemaVersion": 6},
+            {"ruleId": "Other.exe"},
+            {"generation": None},
+        ):
+            with (
+                self.subTest(change=change),
+                patch.object(
+                    stream, "connection", return_value=(None, "http://localhost")
+                ),
+                patch.object(
+                    stream.agent,
+                    "request",
+                    return_value=self.response({**self.status(), **change}),
+                ) as request,
+                self.assertRaises(c.StateError),
+            ):
+                try:
+                    stream.invoke(
+                        c.ACTION, {"mode": "WITHDRAW"}, expected_version=VERSION
+                    )
+                finally:
+                    self.assertEqual(
+                        [v.args[1] for v in request.call_args_list], ["GET"]
+                    )
+
+    def test_conflict_during_admission_has_no_stop_or_replay(self):
+        with (
+            patch.object(stream, "connection", return_value=(None, "http://localhost")),
+            patch.object(
+                stream.agent,
+                "request",
+                side_effect=[
+                    self.response(self.status()),
+                    stream.agent.ClientError("HTTP 409 rule_generation_conflict"),
+                ],
+            ) as request,
+        ):
+            with self.assertRaises(c.StateError):
+                stream.invoke(c.ACTION, {"mode": "WITHDRAW"})
+            request.assert_not_called()
+            with self.assertRaisesRegex(
+                stream.agent.ClientError, "rule_generation_conflict"
+            ):
+                stream.invoke(c.ACTION, {"mode": "WITHDRAW"}, expected_version=VERSION)
+            self.assertEqual(
+                [v.args[1] for v in request.call_args_list], ["GET", "POST"]
+            )
+            self.assertEqual(
+                request.call_args.args[-1]["expectedRule"],
+                {"id": stream.RULE, "generation": VERSION["generation"]},
+            )
 
     def test_live_protocol_mock_stops_instead_of_replaying(self):
         for problem in ("ok", "source", "truncated", "version", "mismatch"):
@@ -561,6 +630,16 @@ class Cleanup(unittest.TestCase):
                     len(sent), 2 if problem in ("source", "truncated", "version") else 1
                 )
                 self.assertTrue(sent[0][2].endswith("/v1/actions/invoke"))
-                self.assertEqual(sent[0][-1], {"actionId": c.ACTION, "inputs": inputs})
+                self.assertEqual(
+                    sent[0][-1],
+                    {
+                        "actionId": c.ACTION,
+                        "inputs": inputs,
+                        "expectedRule": {
+                            "id": stream.RULE,
+                            "generation": VERSION["generation"],
+                        },
+                    },
+                )
                 if len(sent) == 2:
                     self.assertTrue(sent[1][2].endswith("/act_withdraw/stop"))

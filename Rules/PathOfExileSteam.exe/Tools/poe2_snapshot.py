@@ -15,6 +15,7 @@ from PIL import Image
 import windowsagent_client as agent
 import poe2_stream as stream
 from poe2_currency import capture_bytes, fixed_slots
+from poe2_rule import generation
 from poe2_player_state import StateError, fields, read_input, require, utc
 
 ACTION = "poe2/snapshot"
@@ -110,6 +111,7 @@ def snapshot(inputs, *, run=invoke, capture=capture_native):
             picture = character_image(meta, opened, ref)
         frame = opened
         evidence = {
+            "generation": generation(meta["rule"]),
             "captureId": meta["id"],
             "capturedAt": meta["created_at"],
             "invocationId": ref,
@@ -123,6 +125,7 @@ def snapshot(inputs, *, run=invoke, capture=capture_native):
     require(
         frame is not None
         and evidence["invocationId"] == ref
+        and evidence["generation"] == generation(report["ruleVersion"])
         and char == {**frame, "verifiedAt": char["verifiedAt"]}
         and utc(evidence["capturedAt"]) <= utc(char["verifiedAt"]),
         "SNAPSHOT_CHARACTER_WINDOW",
@@ -165,7 +168,8 @@ def snapshot(inputs, *, run=invoke, capture=capture_native):
             meta = capture(folder)
             raw = capture_bytes(meta)
             require(
-                utc(stash["verifiedAt"]) <= utc(meta["created_at"]),
+                generation(meta["rule"]) == evidence["generation"]
+                and utc(stash["verifiedAt"]) <= utc(meta["created_at"]),
                 "SNAPSHOT_FRAME_ORDER",
                 ref,
             )

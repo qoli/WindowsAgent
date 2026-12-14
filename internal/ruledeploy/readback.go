@@ -1,6 +1,7 @@
 package ruledeploy
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,8 +9,11 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"strings"
 	"time"
 
+	"github.com/qoli/WindowsAgent/internal/actionlaunch"
+	"github.com/qoli/WindowsAgent/internal/actionsequence"
 	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/scriptpackage"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
@@ -29,6 +33,9 @@ func (e *Engine) checkAPI(client *http.Client, origin, id string, entry rules.Ac
 			return nil, 0, err
 		}
 		defer res.Body.Close()
+		if res.StatusCode == 200 && strings.HasSuffix(path, "/action-sequence-tool") && res.Header.Get("X-Rule-Generation") != entry.Generation {
+			return nil, res.StatusCode, errors.New("sequence tool belongs to another generation")
+		}
 		b, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
 		if err != nil {
 			return nil, 0, err
@@ -47,8 +54,19 @@ func (e *Engine) checkAPI(client *http.Client, origin, id string, entry rules.Ac
 	if code != 200 || health["status"] != "ok" || health["service"] != "windows-capture-agent" {
 		return errors.New("unexpected Capture health")
 	}
-	catalogs := map[string]string{"actions": "v3", "scripts": "v1", "registrations": "v3", "runtimes": "v4"}
+	catalogs := map[string]string{"actions": "v3", "scripts": "v1", "registrations": "v3", "runtimes": "v4", "action-sequence-tool": "v3"}
 	expected := map[string]any{}
+	statusPath := "/v1/rules/" + url.PathEscape(id) + "/status"
+	live, code, err := read(statusPath)
+	if err != nil {
+		return err
+	}
+	if entry.Generation == "" {
+		failure, _ := live["error"].(map[string]any)
+		if code != 404 || failure["code"] != "rule_not_found" {
+			return errors.New("status did not confirm Rule removal")
+		}
+	}
 	if entry.Generation != "" {
 		view, err := rules.OpenInstalled(e.root)
 		if err != nil {
@@ -61,6 +79,26 @@ func (e *Engine) checkAPI(client *http.Client, origin, id string, entry rules.Ac
 		actual, err := view.Activation(id)
 		if err != nil || Identity(actual) != Identity(entry) {
 			return ErrConflict
+		}
+		record, err := view.Status(context.Background(), id)
+		if err != nil {
+			return err
+		}
+		// Active work changes independently while an installation is verified.
+		if _, ok := live["activeInvocations"].([]any); !ok {
+			return errors.New("missing active invocation references")
+		}
+		live["activeInvocations"] = []any{}
+		want, err := json.Marshal(record)
+		if err != nil {
+			return err
+		}
+		var normalized map[string]any
+		if err = json.Unmarshal(want, &normalized); err != nil {
+			return err
+		}
+		if code != 200 || !reflect.DeepEqual(live, normalized) {
+			return errors.New("live installation status differs from the active index")
 		}
 		actions, _, err := view.ReadActions(id)
 		if err != nil {
@@ -89,6 +127,24 @@ func (e *Engine) checkAPI(client *http.Client, origin, id string, entry rules.Ac
 				"launcher": map[string]string{"method": "POST", "url": "/v1/scripts/run", "authentication": "none"}})
 		}
 		expected = map[string]any{"actions": actions, "scripts": items, "registrations": regs, "runtimes": profiles}
+		var candidates []actionsequence.Candidate
+		for _, action := range actions {
+			if !action.SequenceEligible {
+				continue
+			}
+			info, err := actionlaunch.Inspect(action)
+			if err != nil {
+				return err
+			}
+			candidates = append(candidates, actionsequence.Candidate{ID: action.ID, Description: info.Title, InputSchema: info.InputSchema})
+		}
+		if len(candidates) > 0 {
+			tool, err := actionsequence.BuildBoundToolSchema(id, entry.Generation, candidates)
+			if err != nil {
+				return err
+			}
+			expected["action-sequence-tool"] = tool
+		}
 	}
 	for kind, api := range catalogs {
 		result, status, err := read("/" + api + "/rules/" + url.PathEscape(id) + "/" + kind)
@@ -102,6 +158,30 @@ func (e *Engine) checkAPI(client *http.Client, origin, id string, entry rules.Ac
 			}
 			continue
 		}
+		if kind == "action-sequence-tool" {
+			if expected[kind] == nil {
+				failure, _ := result["error"].(map[string]any)
+				if status != 404 || failure["code"] != "action_sequence_unavailable" {
+					return errors.New("unexpected sequence tool availability")
+				}
+				continue
+			}
+			if status != 200 {
+				return errors.New("missing live sequence tool")
+			}
+			raw, err := json.Marshal(expected[kind])
+			if err != nil {
+				return err
+			}
+			var schema map[string]any
+			if err = json.Unmarshal(raw, &schema); err != nil {
+				return err
+			}
+			if !reflect.DeepEqual(schema, result) {
+				return errors.New("sequence tool differs from the selected Rule")
+			}
+			continue
+		}
 		raw, err := json.Marshal(expected[kind])
 		if err != nil {
 			return err
@@ -110,7 +190,7 @@ func (e *Engine) checkAPI(client *http.Client, origin, id string, entry rules.Ac
 		if err = json.Unmarshal(raw, &normalized); err != nil {
 			return err
 		}
-		if status != 200 || result["ruleId"] != id || !reflect.DeepEqual(normalized, result[kind]) {
+		if status != 200 || result["ruleId"] != id || result["generation"] != entry.Generation || !reflect.DeepEqual(normalized, result[kind]) {
 			return fmt.Errorf("live %s catalog does not match the selected Rule", kind)
 		}
 	}

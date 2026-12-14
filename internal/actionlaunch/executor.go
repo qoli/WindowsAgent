@@ -64,10 +64,11 @@ type PointerExecutor interface {
 }
 
 type Result struct {
-	ActionID string          `json:"actionId"`
-	RuleID   string          `json:"ruleId"`
-	Runtime  string          `json:"runtime"`
-	Output   json.RawMessage `json:"output"`
+	RuleVersion *rules.Version  `json:"ruleVersion,omitempty"`
+	ActionID    string          `json:"actionId"`
+	RuleID      string          `json:"ruleId"`
+	Runtime     string          `json:"runtime"`
+	Output      json.RawMessage `json:"output"`
 }
 
 func New(
@@ -90,24 +91,25 @@ func New(
 
 // RunPublicScript deliberately has no generic Action dispatch. Keep the v1
 // response envelope while the observation launcher rechecks the public Rule.
-func (e *Executor) RunPublicScript(ctx context.Context, script rules.Script, inputs map[string]any) (json.RawMessage, error) {
-	if e == nil || script.RuleID == "" || script.Runtime != rules.ObservationRuntimeV1 {
-		return nil, errors.New("public observation and owning Rule required")
+func (e *Executor) RunPublicScript(ctx context.Context, invocation scriptlaunch.Invocation) (json.RawMessage, error) {
+	if e == nil || invocation.PublicRuleID == "" || invocation.Snapshot == nil {
+		return nil, errors.New("public observation and pinned owning Rule required")
 	}
-	snap, err := e.rules.Pin(ctx, script.RuleID)
+	if err := invocation.Snapshot.CheckExpected(invocation.ExpectedRule); err != nil {
+		return nil, err
+	}
+	action, err := invocation.ResolveAction(e.rules)
 	if err != nil {
 		return nil, err
 	}
-	defer snap.Close()
-	invocation := scriptlaunch.Invocation{Snapshot: snap, Capability: script.ID, Inputs: inputs, PublicRuleID: script.RuleID}
-	if _, err = invocation.ResolveScript(e.rules); err != nil {
+	if _, err = action.Observation(); err != nil {
 		return nil, err
 	}
 	output, err := e.observe(ctx, invocation)
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(Result{ActionID: script.ID, RuleID: script.RuleID, Runtime: script.Runtime, Output: output})
+	return json.Marshal(Result{ActionID: action.ID, RuleID: action.RuleID, Runtime: action.Runtime, RuleVersion: action.Version, Output: output})
 }
 
 func (e *Executor) observe(ctx context.Context, invocation scriptlaunch.Invocation) (json.RawMessage, error) {

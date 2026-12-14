@@ -52,5 +52,8 @@ func decodeReactionRegistration(w http.ResponseWriter, r *http.Request) (reactio
 	if err := decoder.Decode(&request); err != nil {
 		return reactionaction.Request{}, err
 	}
+	if err := validateExpectation(data, request.ExpectedRule); err != nil {
+		return reactionaction.Request{}, err
+	}
 	return request, request.Validate()
 }

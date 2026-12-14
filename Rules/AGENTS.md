@@ -303,6 +303,21 @@ Missing Windows capabilities require an authorized deployment. Never
 infer compatibility from filenames or deploy as a side effect of normal
 use. Recheck the foreground, installed version and catalogs after an update.
 
+Run `go run ./cmd/windows-rule status <exe> --json` from the repository root
+to compare local and installed generations. `list` covers the union of both
+sets. Keep local-only analysis offline. For a remote-only installation,
+obtain the corresponding checkout before using its application guidance.
+If generations differ, verify compatibility before relying on a contract.
+Stop state changes when compatibility is uncertain.
+
+A matched capture names `rule.schemaVersion` and `rule.generation`. Require
+a matching catalog generation. For dependent operations send the reviewed
+identity in the top-level `expectedRule` object, with `id` and `generation`.
+The host must advertise `supportsExpectedRule` in its installed status. On
+`409 rule_generation_conflict` preserve the expected and actual identities.
+Discard stale decisions, refresh evidence and obtain any required approval
+again. Never replay the rejected operation automatically.
+
 Use `develop-windowsagent-rule` for Actions, `develop-windowsagent-rule-skill`
 for Skill authoring and `maintain-windowsagent-runtime` for the platform.
 

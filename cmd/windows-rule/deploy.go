@@ -120,13 +120,27 @@ func remoteDiff(o options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, err := connect(false)
+	statuses, err := inspect(m.RuleID)
 	if err != nil {
 		return nil, err
 	}
-	base, previous, err := r.base(m.RuleID)
-	if err != nil {
-		return nil, err
+	base := ruledeploy.Identity(statuses[m.RuleID].Activation)
+	var previous *rulepackage.Manifest
+	if base.Generation == m.Generation {
+		previous = &m
+	} else if base.Generation != "" {
+		r, err := connect(false)
+		if err != nil {
+			return nil, err
+		}
+		observed, manifest, err := r.base(m.RuleID)
+		if err != nil {
+			return nil, err
+		}
+		if base != observed {
+			return nil, ruledeploy.ErrConflict
+		}
+		previous = manifest
 	}
 	diff, err := rulepackage.Compare(previous, m)
 	if err != nil {

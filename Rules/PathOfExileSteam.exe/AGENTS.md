@@ -24,6 +24,16 @@ catalog links on the configured Agent. For Actions check `rule.actions.url`
 for the public ID and invocation mode. Stop on a missing capability,
 uncertain inputs or changed foreground.
 
+Require schema 7 and the same `generation` on the matched Rule and its live
+catalog. Bind calls that depend on discovery, review or preview to that
+generation. Add `"expectedRule":{"id":"PathOfExileSteam.exe","generation":"<sha256>"}`
+beside `actionId` or `capability` in the request body. Use the exact digest
+from the evidence, never a replacement from a later status check. For
+version-sensitive input require `supportsExpectedRule: true` from
+`GET /v1/rules/PathOfExileSteam.exe/status`. Stop on a mismatch or
+`409 rule_generation_conflict`. Repeat the review and required approvals
+before a new attempt.
+
 ## Choose the smallest view that answers the question
 
 Use the settled 2560×1440 default-scale UI. Keep the requested panel
@@ -78,7 +88,8 @@ the clipboard. Confirm these effects are allowed. For copying supply
   Use the cleanup Harness (`Tools/harness.sh cleanup` from this workspace).
   Block withdrawals on PARTIAL. Only after a COMPLETE review and explicit
   approval of 1–8 exact entries may it submit `WITHDRAW` bound to the same
-  review, PID, tab, footprints and fingerprints. Review again if the Rule
+  review, PID, tab, footprints and fingerprints. Bind `expectedRule.generation`
+  to the REVIEW invocation's `ruleVersion.generation`. Review again if the Rule
   version changes or the review is over ten minutes old. Require `VERIFIED`
   for the entire selection. SELL and SALVAGE both stop in the backpack.
 - **Uncut gems** — pin the personal gem tab sorted by level at the top.

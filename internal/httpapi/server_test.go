@@ -133,7 +133,8 @@ func (f *fakeActionService) InvokeDirectKey(_ context.Context, request inputacti
 	return f.directKeyResult, f.directKeyErr
 }
 
-func (f *fakeActionService) SequenceToolSchema(string) (actionsequence.ToolSchema, error) {
+func (f *fakeActionService) Active(string) []rules.InvocationRef { return nil }
+func (f *fakeActionService) SequenceToolSchema(context.Context, string) (actionsequence.ToolSchema, error) {
 	return f.toolSchema, f.toolSchemaErr
 }
 
@@ -156,8 +157,8 @@ func (f *fakeActionService) Stream(_ context.Context, _ string, after uint64, vi
 	return nil
 }
 
-func (f *fakeScriptExecutor) RunPublicScript(ctx context.Context, script rules.Script, inputs map[string]any) (json.RawMessage, error) {
-	return f.Run(ctx, scriptlaunch.Invocation{Capability: script.ID, Inputs: inputs, PublicRuleID: script.RuleID})
+func (f *fakeScriptExecutor) RunPublicScript(ctx context.Context, invocation scriptlaunch.Invocation) (json.RawMessage, error) {
+	return f.Run(ctx, invocation)
 }
 
 func (f *fakeScriptExecutor) Run(_ context.Context, invocation scriptlaunch.Invocation) (json.RawMessage, error) {

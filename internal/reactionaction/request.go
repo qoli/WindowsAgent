@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/frametap"
+	"github.com/qoli/WindowsAgent/internal/rules"
 )
 
 const (
@@ -54,10 +55,11 @@ type Target struct {
 }
 
 type Request struct {
-	DurationSeconds uint64 `json:"durationSeconds"`
-	Region          Region `json:"region"`
-	Detector        string `json:"detector"`
-	OnMatch         Target `json:"onMatch"`
+	ExpectedRule    *rules.Identity `json:"expectedRule,omitempty"`
+	DurationSeconds uint64          `json:"durationSeconds"`
+	Region          Region          `json:"region"`
+	Detector        string          `json:"detector"`
+	OnMatch         Target          `json:"onMatch"`
 }
 
 func (r Request) Validate() error {

@@ -13,6 +13,11 @@ develop or use an Action alone does not grant it.
 
 ## Separate local changes from runtime changes
 
+Use `go run ./cmd/windows-rule list --json` to compare workspaces and
+installations or `status <exe> --json` for one executable. Both use only
+the configured Capture HTTP origin. Active references can retain an older
+generation after a hot update. Check them before a lifecycle change.
+
 Guides, Skills, Tools, tests and `TASK.md` are Harness inputs. For changes
 limited to these files, check the workspace locally and stop. To prove the
 generation is unchanged offline, compare against a previously built candidate

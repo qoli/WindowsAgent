@@ -50,7 +50,12 @@ package input schema and returns the strict function declaration
 `run_action_sequence`. Its `steps` array has `minItems: 1`, `maxItems: 20`, and
 one discriminated branch per allowed Action. This makes the accepted Action
 IDs and their exact inputs visible to the model before generation.
-Rule-internal Actions are never candidates.
+Rule-internal Actions are never candidates. The installed tool pins one
+generation for all package schemas. It returns `X-Rule-Generation` and
+requires `expectedRule.id` and `expectedRule.generation` as single-value
+enums in the generated arguments. A direct request may omit the precondition
+for independent work. A mismatch is rejected before acquiring sequence
+ownership or starting any child.
 For a Rule whose allowlist is empty, the tool endpoint returns the explicit
 `action_sequence_unavailable` response instead of treating the undeclared
 capability as an internal server failure.

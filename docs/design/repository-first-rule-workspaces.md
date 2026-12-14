@@ -1,17 +1,16 @@
 # Repository-first Rule workspaces
 
-**Partially landed.** Local routing, PoE2 tools, Companion retirement and v7
-packaging are complete. Versioned installation and rollback are available.
-Version-aware admission remains pending.
+**Landed.** The Harness reads executable workspaces from Git. Windows
+runs verified v7 generations and checks optional version preconditions
+before admission. Companion has been retired.
 See the [design registry](README.md) and [Capture contract](capture-json-rule-navigation.md).
 
 ## Decision
 
 Start a new Harness by checking out the repository. Each
 `Rules/<Executable.exe>/` directory is the complete workspace for one
-application. Deploy only the files its Windows runtimes need. Remove
-Companion and keep the application knowledge available locally, including
-when the game and PC are offline.
+application. Deploy only the files its Windows runtimes need. The Harness
+can use application knowledge while the game and PC are offline.
 
 ```text
 Git repository
@@ -193,7 +192,7 @@ verify it again before activation. Do not sweep later edits into the plan.
 
 Capture continues to bind foreground identity and Rule navigation to one
 observation. Resolve a matched Rule from one active version. The following
-is an abbreviated target response with illustrative identifiers.
+is an abbreviated response with illustrative identifiers.
 
 ```json
 {
@@ -218,8 +217,9 @@ can detect a deployment between discovery and invocation. An unmatched
 foreground remains a valid capture. An invalid active version is an
 explicit resolution error.
 
-Add read-only `GET /v1/rules` and `GET /v1/rules/{rule-id}/status` for
-inspection with the game closed. Return installed identity, schema,
+Use read-only `GET /v1/rules` and `GET /v1/rules/{rule-id}/status` for
+inspection with the game closed. The list wraps the sorted records in
+`{"rules":[...]}`. Both endpoints return installed identity, schema,
 generation, deployment ID, installation time, source revision and dirty
 flag, total and public Action counts, and active invocation references.
 Exclude host paths, inputs and private state. Status cannot establish
@@ -237,6 +237,7 @@ An example status response for a synthetic Rule follows.
   "source": {"gitRevision": "<commit>", "dirty": false},
   "actionCount": 2,
   "publicActionCount": 1,
+  "supportsExpectedRule": true,
   "activeInvocations": []
 }
 ```
@@ -271,6 +272,12 @@ Apply the same check to dependent Script, Sequence and Reaction admissions.
 If the host lacks this check, stop version-sensitive operations. Checking
 the response after acceptance is too late.
 
+The conflict includes `error.expected` and `error.actual`, both with
+`id` and `generation`, as well as `error.request_id`. Each active reference
+reports `invocationId` and the pinned `generation`. The strict Sequence tool
+binds its arguments to the selected generation and returns that value in
+`X-Rule-Generation`. Other catalogs return a top-level `generation`.
+
 On conflict, refresh the state and repeat the review and approval steps
 required by the workflow. Never replay input automatically. Matching
 versions do not replace process identity, freshness, item checks or consent.
@@ -281,15 +288,16 @@ Provide a repository CLI, `windows-rule`, with structured `--json` results
 for every command. Commands that change the PC require explicit deployment
 scope. A no-op plan transfers no payload and creates no new activation.
 
-| Proposed command | Result |
+| Command | Result |
 | --- | --- |
 | `windows-rule list` | Compare local workspaces and installed Rules. |
 | `windows-rule check <exe>` | Validate guidance routes, Skills, source contracts and dependencies locally. |
-| `windows-rule build <exe>` | Produce a complete runtime payload and inventory locally. |
+| `windows-rule build <exe> --out DIR` | Produce a complete runtime payload and inventory locally. |
 | `windows-rule status <exe>` | Compare expected and installed identities and show active work. |
-| `windows-rule diff <exe>` | Separate workspace edits from added, changed and removed runtime files. Show both generations and transfer size. |
-| `windows-rule deploy <exe>` | Publish the reviewed candidate against the observed base and verify activation. |
+| `windows-rule diff <exe> [--candidate DIR --plan FILE]` | Separate workspace edits from added, changed and removed runtime files. Show both generations and transfer size. |
+| `windows-rule deploy <exe> --candidate DIR --plan FILE` | Publish the reviewed candidate against the observed base and verify activation. |
 | `windows-rule verify <exe>` | Check installed hashes, resolved generation, health and catalog contracts. |
+| `windows-rule reconcile --transaction ID` | Resolve submission uncertainty using durable receipts and the active index. |
 | `windows-rule history <exe>` | Inspect deployment receipts and retained rollback targets. |
 | `windows-rule rollback <exe> --to <deployment-id>` | Revalidate a retained generation and activate it under a new deployment ID. |
 
@@ -343,7 +351,12 @@ RuleDeployments/
 {
   "schemaVersion": 1,
   "rules": {
-    "Example.exe": {"generation": "<generation-b>", "deploymentId": "<deployment-id>"}
+    "Example.exe": {
+      "generation": "<generation-b>",
+      "deploymentId": "<deployment-id>",
+      "installedAt": "2026-12-14T00:00:00Z",
+      "source": {"gitRevision": "<commit>", "dirty": false}
+    }
   }
 }
 ```
@@ -425,8 +438,7 @@ by in-flight work and pending transactions from garbage collection.
    Rule Skill authoring. Preserve the three existing PoE2 Skills, migrate
    game helpers and validate local routing with the current host. Prepare
    a workspace variant of the [OpenCode black-box contract](../testing/opencode-black-box-acceptance-contract.md).
-   The current test requires a remote guide and prohibits repository
-   discovery. Give the new test an explicit checkout and allow the selected
+   Give the test an explicit checkout and allow the selected
    local instructions and Skills as operator inputs. Retain the live
    catalog, separate preparation and execution turns, invocation limits
    and prohibition on inferring API contracts from source or logs.

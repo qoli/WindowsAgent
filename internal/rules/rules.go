@@ -1,5 +1,5 @@
 // Package rules resolves foreground executables and registered scripts from
-// live, externally distributed Rule plugin folders.
+// executable workspaces and versioned installations.
 package rules
 
 import (
@@ -60,6 +60,8 @@ type Document struct {
 }
 
 type Resolution struct {
+	SchemaVersion int       `json:"schemaVersion,omitempty"`
+	Generation    string    `json:"generation,omitempty"`
 	Status        string    `json:"status"`
 	Description   string    `json:"description"`
 	ID            string    `json:"id,omitempty"`
@@ -75,11 +77,15 @@ func (r Resolution) Validate() error {
 		if r.Description != UnmatchedDescription {
 			return errors.New("unmatched rule description is invalid")
 		}
-		if r.ID != "" || r.Scripts != nil || r.Actions != nil || r.Registrations != nil || r.Runtimes != nil {
+		if r.SchemaVersion != 0 || r.Generation != "" || r.ID != "" || r.Scripts != nil || r.Actions != nil || r.Registrations != nil || r.Runtimes != nil {
 			return errors.New("unmatched rule must not contain an ID or Rule documents")
 		}
 		return nil
 	case StatusMatched:
+		// Older committed captures and source-only tests have neither field.
+		if (r.SchemaVersion != 0 || r.Generation != "") && (r.SchemaVersion != SchemaVersion || !ruleinventory.ValidHash(r.Generation)) {
+			return errors.New("invalid Rule version metadata")
+		}
 		if strings.TrimSpace(r.Description) == "" || strings.TrimSpace(r.Description) != r.Description {
 			return errors.New("matched rule description must be non-empty and canonical")
 		}
@@ -332,7 +338,7 @@ func (s *Store) Resolve(executableName string) (Resolution, error) {
 	if err != nil {
 		return Resolution{}, err
 	}
-	return matchedResolution(id, descriptor.Description), nil
+	return s.matchedResolution(id, descriptor.Description), nil
 }
 
 // ResolveScript includes internal children. Remote callers must use ResolvePublicScript.
@@ -472,7 +478,7 @@ func (s *Store) ReadScripts(id string) ([]Script, Resolution, error) {
 		}
 		scripts = append(scripts, script)
 	}
-	return scripts, matchedResolution(canonicalID, descriptor.Description), nil
+	return scripts, s.matchedResolution(canonicalID, descriptor.Description), nil
 }
 
 func (s *Store) ReadActions(id string) ([]Action, Resolution, error) {
@@ -520,7 +526,7 @@ func (s *Store) readActions(id string, publicOnly bool) ([]Action, Resolution, e
 		}
 		actions = append(actions, action)
 	}
-	return actions, matchedResolution(canonicalID, descriptor.Description), nil
+	return actions, s.matchedResolution(canonicalID, descriptor.Description), nil
 }
 
 func (s *Store) ReadRegistrations(id string) ([]Registration, Resolution, error) {
@@ -552,7 +558,7 @@ func (s *Store) ReadRegistrations(id string) ([]Registration, Resolution, error)
 			Input: append(json.RawMessage(nil), declaration.Input...), Monitor: declaration.Monitor, Reaction: declaration.Reaction,
 		})
 	}
-	return registrations, matchedResolution(canonicalID, descriptor.Description), nil
+	return registrations, s.matchedResolution(canonicalID, descriptor.Description), nil
 }
 
 func (s *Store) ReadRuntimeProfiles(id string) ([]RuntimeProfile, Resolution, error) {
@@ -584,7 +590,7 @@ func (s *Store) ReadRuntimeProfiles(id string) ([]RuntimeProfile, Resolution, er
 			Residency: declaration.Residency, ArtifactID: declaration.ArtifactID,
 		})
 	}
-	return profiles, matchedResolution(canonicalID, descriptor.Description), nil
+	return profiles, s.matchedResolution(canonicalID, descriptor.Description), nil
 }
 
 func (s *Store) findRule(executableName string, requireCanonical bool) (string, bool, error) {
