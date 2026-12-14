@@ -16,7 +16,7 @@ import windowsagent_client as agent
 import poe2_stream as stream
 from poe2_currency import capture_bytes, fixed_slots
 from poe2_rule import generation
-from poe2_player_state import StateError, fields, read_input, require, utc
+from poe2_evidence import StateError, fields, read_input, require, utc
 
 ACTION = "poe2/snapshot"
 RULE, RUNTIME = stream.RULE, stream.RUNTIME

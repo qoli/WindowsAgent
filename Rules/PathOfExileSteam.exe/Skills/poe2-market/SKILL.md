@@ -5,7 +5,10 @@ description: Compare supplied Path of Exile 2 trade listings by league, requirem
 
 # Compare a market sample
 
-Use the listings supplied by the player or an authorized source available
+For NPC sale or salvage candidates from a personal stash review, use
+[stash cleanup](../poe2-stash-cleanup/SKILL.md).
+
+Use the trade listings supplied by the player or an authorized source available
 to the executing Harness. This guide has no account client or market feed.
 If the request requires current prices and no current source is available,
 identify that gap. Never silently substitute an earlier search.
@@ -16,8 +19,9 @@ identify that gap. Never silently substitute an earlier search.
 2. Keep each amount with its currency. Compare like currencies together.
    Account for the gold fee separately. Unknown prices and fees stay unknown.
 3. For upgrades, compare the requested modifiers, requirements and quality
-   against the selected character's equipment. Report any missing character
-   evidence. Item DPS alone cannot establish combat DPS or equipability.
+   against the selected [profile](../poe2-player-profile/SKILL.md).
+   Report missing character evidence. Item DPS alone cannot establish
+   combat DPS or equipability.
 4. Present the observed range and explain why particular rows match. Distinguish
    asking prices from completed trades. A partial sample cannot establish a
    market floor. Zero matches applies only to the selected filters.

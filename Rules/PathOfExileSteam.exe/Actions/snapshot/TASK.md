@@ -1,9 +1,10 @@
 # Collect a character and personal stash snapshot
 
-Use `Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot` to follow one interruptible invocation
-live and deliver a character PNG, stash JSON and masked currency PNG. The
-terminal `characterImage` object describes the verified capture interval
-and crop. Only `stash` contains structured game data. No character OCR.
+One interruptible invocation controls the panels, verifies the character
+capture window and indexes the stash. The caller must watch live to attach
+the character PNG and the optional masked currency PNG. The terminal
+`characterImage` object describes the verified capture interval and crop.
+Only `stash` contains structured game data. No character OCR.
 Run from a safe town or hideout, standing next to the labelled personal stash,
 with the Traditional Chinese Steam client at 2560×1440, default scale and
 bindings. Require an empty cursor, released controls, no chat, overlays, search

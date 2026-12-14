@@ -22,8 +22,6 @@ the red channel must be at least 145 at (x, y-37) and at most 35 at
 (x, y-35). Discard the pair if the page changed or the frames do not
 match. Keep only the 72x72 square centred on each named slot.
 
-Only the image establishes quantities. Read the upper-left numerals, report
-zero only for a clearly empty slot and UNKNOWN for covered or ambiguous
-quantities. Ignore Roman tier markers and keep shards separate. Discard
-after input, tab or character changes. No account-wide total or spending
-authority.
+The Action establishes only the layout. The caller reads quantities from
+the paired image. Discard the pair after input, tab or character changes.
+No account-wide total or spending authority.

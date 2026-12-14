@@ -57,7 +57,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/poe2-harness"
           export PATH="$RUNNER_TEMP/poe2-harness/bin:$PATH"
           python3 -m pip install --only-binary=:all: 'Pillow==11.3.0'
-          python3 -m unittest scripts/tests/test_poe2_player_state.py scripts/tests/test_poe2_currency.py
+          python3 -m unittest discover -s scripts/tests -p 'test_poe2_*.py'
 
   windows-native-runtime:
     runs-on: windows-latest

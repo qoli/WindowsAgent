@@ -11,7 +11,7 @@ from pathlib import Path
 from PIL import Image
 
 import windowsagent_client as agent
-from poe2_player_state import StateError, read_input, require, utc
+from poe2_evidence import StateError, read_input, require, utc
 from poe2_rule import RULE, generation, precondition
 
 ACTION = "poe2/currency-scan"

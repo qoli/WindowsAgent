@@ -1,9 +1,9 @@
 """Read-only Harness composition over Harness-supplied character exports, Rule results and UI evidence."""
 
-import json
 import re
 import unicodedata
-from datetime import datetime, timezone
+
+from poe2_evidence import StateError, age, fields, number, require, utc
 
 CAPABILITY = "poe2.player-state"
 # A planning window, never permission to consume an item.
@@ -17,66 +17,6 @@ LAYOUTS = {
         "GEMS_FIRST_ROW": ([12], 2),
     },
 }
-
-
-class StateError(Exception):
-    def __init__(self, code, invocation=None):
-        self.detail = {"code": code}
-        if invocation:
-            self.detail["invocationId"] = invocation
-        super().__init__(code)
-
-
-def require(condition, code="INVALID_STATE_INPUT", invocation=None):
-    if not condition:
-        raise StateError(code, invocation)
-
-
-def fields(data, required, optional=()):
-    require(
-        isinstance(data, dict)
-        and set(required) <= data.keys() <= set(required) | set(optional)
-    )
-
-
-def number(x, minimum=1, maximum=2**32 - 1):
-    return type(x) is int and minimum <= x <= maximum
-
-
-def read_input(stream):
-    def unique(pairs):
-        data = dict(pairs)
-        require(len(data) == len(pairs), "DUPLICATE_FIELD")
-        return data
-
-    raw = stream.read(2**21 + 1)
-    require(len(raw) <= 2**21, "STATE_INPUT_TOO_LARGE")
-    try:
-        return json.loads(raw, object_pairs_hook=unique)
-    except (ValueError, RecursionError) as exc:
-        raise StateError("INVALID_STATE_INPUT") from exc
-
-
-def utc(value):
-    require(
-        isinstance(value, str)
-        and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z", value),
-        "INVALID_TIMESTAMP",
-    )
-    # Python 3.10 accepts exactly three or six fractional digits.
-    try:
-        return datetime.fromisoformat(
-            value[:19] + "." + (value[20:-1] + "000000")[:6]
-        ).replace(tzinfo=timezone.utc)
-    except ValueError as exc:
-        raise StateError("INVALID_TIMESTAMP") from exc
-
-
-def age(start, end, now):
-    require(
-        start <= end and (now - end).total_seconds() >= -2, "EVIDENCE_TIME_MISMATCH"
-    )
-    return "recent" if (now - start).total_seconds() <= MAX_AGE else "stale"
 
 
 def gem(item):
@@ -149,7 +89,7 @@ def scan(report, pid, now):
     if out["schemaVersion"] == 2 and n == 2:
         require(a[0] < a[1] and b[0] < b[1], "INVALID_SWEEP", ref)
     require(max(a) < min(b), "INVALID_SWEEP", ref)
-    freshness = age(min(a), max(b), now)
+    freshness = age(min(a), max(b), now, MAX_AGE)
     positions = [
         (row, col) for row, width in enumerate(widths, 1) for col in range(1, width + 1)
     ]
@@ -262,7 +202,7 @@ def screen_evidence(evidence, pid, now):
     return {
         **evidence,
         "source": "harness-screen-reading",
-        "freshness": age(at, at, now),
+        "freshness": age(at, at, now, MAX_AGE),
     }
 
 
@@ -274,7 +214,7 @@ def compose(request):
 
 
 def _compose(request):
-    fields(request, ["selector"], ["build", "observation", "roster", "profile"])
+    fields(request, ["selector"], ["observation", "roster", "profile"])
     selector = request["selector"]
     require(
         isinstance(selector, dict)
@@ -283,7 +223,6 @@ def _compose(request):
         and all(isinstance(x, str) and x.strip() for x in selector.values()),
         "INVALID_SELECTOR",
     )
-    require(request.get("build") in (None, "ice-shot-act1"), "UNSUPPORTED_BUILD")
     require("roster" in request and "profile" in request, "CHARACTER_EXPORT_REQUIRED")
     data, result = request["roster"], request["profile"]
     for record in (data, result):
@@ -401,7 +340,7 @@ def _compose(request):
             "captureId": identity["captureId"],
             "capturedAt": identity["capturedAt"],
             "processId": pid,
-            "freshness": age(at, at, now),
+            "freshness": age(at, at, now, MAX_AGE),
         }
         seen = set()
         for report in scans:
@@ -427,18 +366,4 @@ def _compose(request):
             for block in [state["inventory"], *state["stash"], *state["screens"]]:
                 if block:
                     block["freshness"] = "stale"
-    if request.get("build"):
-        from poe2_ice_shot import compare
-
-        state["build"] = compare(state)
     return state
-
-
-if __name__ == "__main__":
-    import sys
-
-    try:
-        result = compose(read_input(sys.stdin.buffer))
-        print(json.dumps(result, ensure_ascii=False))
-    except StateError as error:
-        raise SystemExit(json.dumps({"error": error.detail})) from None

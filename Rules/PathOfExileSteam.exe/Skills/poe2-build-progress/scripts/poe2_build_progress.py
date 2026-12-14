@@ -1,5 +1,9 @@
 """Bounded Act 1 planning rules. No instructions or code from guide pages."""
 
+from poe2_evidence import require
+from poe2_skill_links import link
+
+BUILD = "ice-shot-act1"
 GUIDE = "https://mobalytics.gg/poe-2/builds/ice-shot-deadeye-leveling-guide"
 ARROW, ROD = "Lightning Arrow", "Lightning Rod"
 ARMAMENT = "Elemental Armament I"
@@ -42,26 +46,6 @@ def gem_evidence(state, kind):
         "evidence": matches,
         "availability": "observed" if matches else "unconfirmed",
     }
-
-
-def link(skills, main, support):
-    hits = [x for x in skills if x["typeLine"] == main]
-    if len(hits) != 1:
-        return "skill-not-listed" if not hits else "ambiguous-skill"
-    children = hits[0]["socketedItems"]
-    if children is None:
-        return "links-unknown"
-    if any(c["typeLine"] == support and c.get("support") is True for c in children):
-        return "linked"
-    if any(c.get("support") is not True for c in children):
-        return "links-unknown"
-    sockets = hits[0].get("sockets")
-    if not sockets or any(s.get("type") != "gem" for s in sockets):
-        return "socket-evidence-needed"
-    indices = {c.get("socket") for c in children}
-    if len(indices) != len(children) or not indices <= set(range(len(sockets))):
-        return "socket-evidence-needed"
-    return "not-linked" if len(children) < len(sockets) else "slots-filled"
 
 
 def currency(state, names):
@@ -112,9 +96,10 @@ def gear_check(state):
     return {"status": "observed", "checks": checks}
 
 
-def compare(state):
+def compare(state, build):
+    require(build == BUILD, "UNSUPPORTED_BUILD")
     plan = {
-        "id": "ice-shot-act1",
+        "id": BUILD,
         "source": GUIDE,
         "stage": "Act 1, levels 1–13",
         "next": None,

@@ -11,8 +11,17 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "Rules/PathOfExileSteam.exe/Tools"))
+WORKSPACE = ROOT / "Rules/PathOfExileSteam.exe"
+sys.path[:0] = [
+    str(WORKSPACE / "Tools"),
+    str(WORKSPACE / "Skills/poe2-player-profile/scripts"),
+    str(WORKSPACE / "Skills/poe2-build-progress/scripts"),
+    str(WORKSPACE / "Skills/poe2-skill-links/scripts"),
+]
+import poe2_offline as offline  # noqa: E402
 import poe2_player_state as player  # noqa: E402
+from poe2_evidence import read_input  # noqa: E402
+from poe2_skill_links import link  # noqa: E402
 
 START = "2026-01-01T00:00:01.1234567Z"
 END = "2026-01-01T00:00:02Z"
@@ -129,7 +138,7 @@ class PlayerStateTests(unittest.TestCase):
             config = Path(tmp) / "pc.env"
             config.write_text("WINDOWS_AGENT_HOST=127.0.0.1\n")
             result = subprocess.run(
-                [str(ROOT / "Rules/PathOfExileSteam.exe/Tools/harness.sh"), "player-state"],
+                [str(WORKSPACE / "Tools/harness.sh"), "player-state"],
                 cwd=tmp,
                 env={
                     **os.environ,
@@ -179,11 +188,57 @@ class PlayerStateTests(unittest.TestCase):
         }
 
     def state(self):
-        return player.compose({**self.request, **self.exports.evidence()})
+        return offline.compose({**self.request, **self.exports.evidence()})
+
+    def test_profile_has_no_guide_or_implicit_recommendations(self):
+        request = {**self.request, **self.exports.evidence()}
+        original = copy.deepcopy(request)
+        with self.assertRaisesRegex(player.StateError, "INVALID_STATE_INPUT"):
+            player.compose(request)
+        combined = offline.compose(request)
+        self.assertEqual(request, original)
+        self.assertEqual(combined.pop("build")["id"], request.pop("build"))
+        self.assertEqual(player.compose(request), combined)
+        self.assertEqual(offline.compose(request), combined)
+        self.assertNotIn("build", combined)
+
+    def test_legacy_build_request_uses_only_the_selected_checklist(self):
+        request = {**self.request, **self.exports.evidence()}
+        for build in ("ice-shot-act1", "another-guide"):
+            with self.subTest(build=build):
+                run = subprocess.run(
+                    [str(WORKSPACE / "Tools/harness.sh"), "player-state"],
+                    cwd=ROOT.parent,
+                    input=json.dumps({**request, "build": build}),
+                    env={**os.environ, "WINDOWS_AGENT_PC_ENV": "/nonexistent"},
+                    text=True,
+                    capture_output=True,
+                    timeout=10,
+                )
+                if build == "ice-shot-act1":
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertEqual(json.loads(run.stdout), self.state())
+                else:
+                    self.assertNotEqual(run.returncode, 0)
+                    self.assertEqual(
+                        json.loads(run.stderr)["error"]["code"], "UNSUPPORTED_BUILD"
+                    )
+                    self.assertFalse(run.stdout)
+
+    def test_link_evidence_does_not_require_a_guide(self):
+        main = skill("Example", "A")
+        self.assertEqual(link([main], "Example", "A"), "linked")
+        self.assertEqual(link([main], "Example", "B"), "not-linked")
+        self.assertEqual(link([main, main], "Example", "A"), "ambiguous-skill")
+        for index in (True, 0.0, None, -1, 2):
+            main["socketedItems"][0]["socket"] = index
+            self.assertEqual(link([main], "Example", "B"), "socket-evidence-needed")
+        del main["socketedItems"]
+        self.assertEqual(link([main], "Example", "A"), "links-unknown")
 
     def test_exports_required_and_no_pc_configuration_needed(self):
         with self.assertRaisesRegex(player.StateError, "CHARACTER_EXPORT_REQUIRED"):
-            player.compose(self.request)
+            offline.compose(self.request)
         example = (
             ROOT
             / "Rules/PathOfExileSteam.exe/Skills/poe2-player-profile/references/evidence.json"
@@ -361,4 +416,4 @@ class PlayerStateTests(unittest.TestCase):
     def test_strict_input(self):
         for data in [b'{"build":1,"build":2}', b"x" * (2**21 + 1), b"not json"]:
             with self.assertRaises(player.StateError):
-                player.read_input(io.BytesIO(data))
+                read_input(io.BytesIO(data))

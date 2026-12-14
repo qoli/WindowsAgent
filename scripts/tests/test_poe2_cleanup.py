@@ -14,10 +14,12 @@ from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [
+    str(ROOT / "Rules/PathOfExileSteam.exe/Skills/poe2-stash-cleanup/scripts"),
     str(ROOT / "Rules/PathOfExileSteam.exe/Tools"),
     str(ROOT / ".agents/skills/use-windows-pc/scripts"),
 ]
 import poe2_cleanup as c  # noqa: E402
+import poe2_cleanup_policy as policy  # noqa: E402
 import poe2_stream as stream  # noqa: E402
 
 
@@ -283,7 +285,9 @@ class Cleanup(unittest.TestCase):
             {"lines": ["+5 護甲", "腐化"]},
         ]:
             with self.subTest(opts=opts):
-                self.assertEqual(c.classify(gear(1, 1, **opts))["decision"], "KEEP")
+                self.assertEqual(
+                    policy.classify(gear(1, 1, **opts))["decision"], "KEEP"
+                )
         for props in (["Quality: +5% (augmented)"], ["Sockets: S S"]):
             item = gear(
                 1,
@@ -293,12 +297,12 @@ class Cleanup(unittest.TestCase):
                 properties=props,
                 lines=["+9 to Armour"],
             )
-            self.assertEqual(c.classify(item)["decision"], "SALVAGE")
+            self.assertEqual(policy.classify(item)["decision"], "SALVAGE")
         item = gear(1, 1)
         item["sections"][-1] = ["物品等級: 31"]
-        self.assertEqual(c.classify(item)["decision"], "KEEP")
+        self.assertEqual(policy.classify(item)["decision"], "KEEP")
         item["sections"][-1] = ["物品等級: 10", "物品等級: 13"]
-        self.assertEqual(c.classify(item)["decision"], "KEEP")
+        self.assertEqual(policy.classify(item)["decision"], "KEEP")
 
     def test_exact_subset_reloaded_and_verified(self):
         self.ask["items"] = self.ask["items"][1:]

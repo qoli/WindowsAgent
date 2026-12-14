@@ -14,6 +14,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [
+    str(ROOT / "Rules/PathOfExileSteam.exe/Skills/poe2-snapshot/scripts"),
     str(ROOT / "Rules/PathOfExileSteam.exe/Tools"),
     str(ROOT / ".agents/skills/use-windows-pc/scripts"),
 ]

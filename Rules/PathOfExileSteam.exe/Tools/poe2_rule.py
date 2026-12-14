@@ -3,7 +3,7 @@
 import re
 
 import windowsagent_client as agent
-from poe2_player_state import require
+from poe2_evidence import require
 
 RULE = "PathOfExileSteam.exe"
 

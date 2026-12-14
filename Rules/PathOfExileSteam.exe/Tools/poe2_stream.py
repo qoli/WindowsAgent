@@ -8,7 +8,7 @@ import sys
 from http.client import HTTPException
 
 import windowsagent_client as agent
-from poe2_player_state import StateError, require
+from poe2_evidence import StateError, require
 from poe2_rule import RULE, generation, precondition
 
 RUNTIME = "windows-streaming-action-v1"

@@ -2,15 +2,19 @@
 set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+skills="$root/../Skills"
 client="$root/../../../.agents/skills/use-windows-pc/scripts"
 case "$#:${1:-}" in
-  1:player-state) exec python3 "$root/poe2_player_state.py" ;;
-  1:currency) script=poe2_currency.py ;;
-  1:snapshot) script=poe2_snapshot.py ;;
-  1:cleanup) script=poe2_cleanup.py ;;
+  1:player-state)
+    # Local composition must work without a configured PC, Pillow or network.
+    PYTHONPATH="$skills/poe2-player-profile/scripts:$skills/poe2-skill-links/scripts:$skills/poe2-build-progress/scripts" \
+      exec python3 -B "$root/poe2_offline.py" ;;
+  1:currency) script="$skills/poe2-snapshot/scripts/poe2_currency.py" ;;
+  1:snapshot) script="$skills/poe2-snapshot/scripts/poe2_snapshot.py" ;;
+  1:cleanup) script="$skills/poe2-stash-cleanup/scripts/poe2_cleanup.py" ;;
   *) echo 'Usage: harness.sh {player-state|currency|snapshot|cleanup} < request.json' >&2; exit 2 ;;
 esac
 
 # Use the same configured host as the PC Skill.
 source "$client/resolve-pc.sh"
-PYTHONPATH="$client" exec python3 "$root/$script"
+PYTHONPATH="$root:$client" exec python3 -B "$script"
