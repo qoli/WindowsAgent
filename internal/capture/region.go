@@ -35,19 +35,24 @@ type PixelRegion struct {
 }
 
 type RegionRequest struct {
-	Region    ReferenceRegion
+	Region ReferenceRegion
+	// Regions, when set, replaces Region. A batch samples one native frame.
+	Regions   []ReferenceRegion `json:",omitempty"`
 	Sampling  Sampling
 	MaxPixels uint64
 }
 
 type RegionResult struct {
-	Pixels             []uint32
-	ImageWidth         int
-	ImageHeight        int
-	FrameWidth         int
-	FrameHeight        int
-	Viewport           PixelRegion
-	PhysicalRegion     PixelRegion
+	Pixels         []uint32
+	ImageWidth     int
+	ImageHeight    int
+	FrameWidth     int
+	FrameHeight    int
+	Viewport       PixelRegion
+	PhysicalRegion PixelRegion
+	// PhysicalRegions describes successive row-major blocks in Pixels.
+	// A batch never sets the single-image fields.
+	PhysicalRegions    []PixelRegion `json:",omitempty"`
 	Monitor            Monitor
 	Foreground         foreground.Info
 	CapturePixelFormat string
@@ -62,7 +67,7 @@ func (r ReferenceRegion) Validate() error {
 	if r.X < 0 || r.Y < 0 || r.Width <= 0 || r.Height <= 0 {
 		return errors.New("reference region coordinates must be non-negative and dimensions must be positive")
 	}
-	if r.X+r.Width > ReferenceWidth || r.Y+r.Height > ReferenceHeight {
+	if r.Width > ReferenceWidth-r.X || r.Height > ReferenceHeight-r.Y {
 		return fmt.Errorf("reference region must be within %dx%d", ReferenceWidth, ReferenceHeight)
 	}
 	return nil

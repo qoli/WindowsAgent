@@ -6,10 +6,24 @@ def progress(phase, index, copied):
         "phase": phase, "index": index, "copied": copied, "elapsedMs": elapsed,
     })
 
-def sweep(layout, previous=None):
+def check_grid(layout, pid, after, previous=None):
+    # One owner for tab geometry, shared with the all-tabs navigator.
+    panel = action.call(id="poe2/snapshot-panel", inputs={"verifyLayout": layout})
+    if panel["panel"] != "STASH" or panel["layout"] != layout:
+        fail("Stash grid layout not verified")
+    if pid and pid != panel["processId"]:
+        fail("Stash grid PID changed")
+    stamp = panel["capturedAt"]
+    if not stamp.endswith("Z") or (after and stamp[:-1] <= after[:-1]):
+        fail("Stale stash panel")
+    if previous and (previous["selected"], previous["tabCount"]) != (panel["selected"], panel["tabCount"]):
+        fail("Stash selection changed")
+    return panel
+
+def sweep(layout, previous=None, panel=None):
     parts = ["QUAD_TOP", "QUAD_BOTTOM"] if layout == "QUAD" else [layout]
-    pid = previous["processId"] if previous else None
-    last = previous["times"][-1] if previous else None
+    pid = previous["processId"] if previous else panel["processId"] if panel else None
+    last = previous["times"][-1] if previous else panel["capturedAt"] if panel else None
     cells, times = [], []
     for part in parts:
         obs = action.call(id="poe2/stash-grid", inputs={"layout": part})
@@ -17,9 +31,9 @@ def sweep(layout, previous=None):
             fail("Stash PID changed")
         pid = obs["processId"]
         stamps = obs["times"]
-        if last and (not last.endswith("Z") or not stamps[0].endswith("Z") or last[:-1] >= stamps[0][:-1]):
+        if len(stamps) != 1 or not stamps[0].endswith("Z") or (last and last[:-1] >= stamps[0][:-1]):
             fail("Stale stash sweep")
-        last = stamps[-1]
+        last = stamps[0]
         cells.extend(obs["cells"])
         times.extend(stamps)
     expected = {"NORMAL": 144, "QUAD": 576, "CURRENCY": 51, "GEMS_FIRST_ROW": 12}
@@ -28,6 +42,11 @@ def sweep(layout, previous=None):
             fail("Incomplete gem row")
     elif len(cells) != expected[layout]:
         fail("Incomplete stash layout")
+    if layout in ["NORMAL", "QUAD"]:
+        size = 24 if layout == "QUAD" else 12
+        for i, slot in enumerate(cells):
+            if (slot["row"], slot["column"]) != (1+i//size, 1+i%size):
+                fail("Stash grid positions out of order")
     return {"processId": pid, "times": times, "cells": cells}
 
 def park(footer):
@@ -49,14 +68,25 @@ def project(entry, result):
     entry.update(stackSize=size, stackLimit=limit)
     return True
 
-def measure(layout, pid, entry, slots, covered):
+def measure(layout, pid, entry, slots, covered, index, copied):
     row, col = entry["row"], entry["column"]
     width, height = 1, 1
     if layout != "GEMS_VISIBLE":
-        box = action.call(id="poe2/stash-footprint", inputs={"layout": layout, "row": row, "column": col})
-        if box["processId"] != pid:
-            fail("Stash PID changed during hover")
-        width, height = box["width"], box["height"]
+        previous = ""
+        for attempt in range(2):
+            if attempt:
+                progress("SETTLE", index, copied)
+                task.sleep(milliseconds=120)
+            box = action.call(id="poe2/stash-footprint", inputs={"layout": layout, "row": row, "column": col})
+            if box["processId"] != pid:
+                fail("Stash PID changed during hover")
+            stamp = box["capturedAt"]
+            if not stamp.endswith("Z") or (previous and stamp[:-1] <= previous[:-1]):
+                fail("Stale stash hover")
+            previous = stamp
+            width, height = box["width"], box["height"]
+            if width and height:
+                break
         if not width or not height:
             return False
     for y in range(row, row+height):
@@ -71,7 +101,9 @@ def measure(layout, pid, entry, slots, covered):
 def main(ctx):
     mode, layout = ctx.inputs["mode"], ctx.inputs["layout"]
     progress("INITIAL", 0, 0)
-    first = sweep(layout)
+    grid = layout in ["NORMAL", "QUAD"]
+    panel = check_grid(layout, ctx.inputs.get("expectedProcessId"), "") if grid else None
+    first = sweep(layout, panel=panel)
     pid = first["processId"]
     if mode == "ITEMS" and pid != ctx.inputs["expectedProcessId"]:
         fail("Unexpected stash PID")
@@ -106,7 +138,7 @@ def main(ctx):
             point = {"expectedProcessId": pid, "x": slot["x"], "y": slot["y"]}
             action.call(id="poe2/stash-move", inputs=point)
             task.sleep(milliseconds=90 if mode == "ITEMS" else 140)
-            if mode == "ITEMS" and not measure(layout, pid, entry, slots, covered):
+            if mode == "ITEMS" and not measure(layout, pid, entry, slots, covered, i+1, copied):
                 entry["unresolved"] = True
                 partial = True
             else:
@@ -126,9 +158,11 @@ def main(ctx):
     last = sweep(layout, first)
     if last["cells"] != first["cells"]:
         fail("Stash occupancy changed")
+    if grid:
+        check_grid(layout, pid, last["times"][-1], panel)
     result = "PARTIAL" if partial or (unknown and mode != "ITEMS") else "COMPLETE"
     progress(result, len(cells), copied)
-    return {"schemaVersion": 1, "mode": mode, "layout": layout, "processId": pid,
+    return {"schemaVersion": 2, "mode": mode, "layout": layout, "processId": pid,
             "result": result, "source": "resident-wgc", "times": first["times"],
             "verifiedTimes": last["times"], "cells": cells, "occupied": occupied,
             "empty": len(cells)-occupied-unknown, "unknown": unknown, "copied": copied,

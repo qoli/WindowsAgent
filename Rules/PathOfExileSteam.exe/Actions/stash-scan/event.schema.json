@@ -24,6 +24,7 @@
           "enum": [
             "INITIAL",
             "HOVER",
+            "SETTLE",
             "COPY",
             "VERIFY",
             "COMPLETE",

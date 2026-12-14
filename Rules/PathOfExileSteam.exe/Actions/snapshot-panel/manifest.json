@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 2,
+  "version": 4,
   "title": "Verify keyboard panel, stash selection and layout",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
@@ -10,11 +10,11 @@
     "file": null,
     "screen": {
       "operations": [
-        "readRegion"
+        "readRegions"
       ],
       "captureMode": "resident-wgc",
-      "maxCalls": 8,
-      "maxPixels": 50000
+      "maxCalls": 1,
+      "maxPixels": 65360
     }
   },
   "limits": {

@@ -4,7 +4,6 @@ import hashlib
 import io
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -14,12 +13,12 @@ from pathlib import Path
 from PIL import Image
 
 import windowsagent_client as agent
-from poe2_currency import RULE, capture_bytes, fixed_slots
+import poe2_stream as stream
+from poe2_currency import capture_bytes, fixed_slots
 from poe2_player_state import StateError, fields, read_input, require, utc
 
 ACTION = "poe2/snapshot"
-RUNTIME = "windows-streaming-action-v1"
-TERMINAL = {"action.completed", "action.cancelled", "action.failed"}
+RULE, RUNTIME = stream.RULE, stream.RUNTIME
 
 
 def capture_native(folder):
@@ -37,113 +36,22 @@ def capture_native(folder):
     return json.loads(result.stdout)
 
 
-def watch(lines, ref, after, on_character):
-    terminal = None
-    previous = None
-    for raw in lines:
-        require(len(raw) <= 1 << 20, "SNAPSHOT_EVENT_SIZE", ref)
-        event = json.loads(raw)
-        source = event["source"]
-        require(
-            terminal is None
-            and event["sessionId"]
-            == event["correlationId"]
-            == source["instanceId"]
-            == ref
-            and source["moduleId"] == ACTION
-            and source["runtime"] == RUNTIME
-            and event["sequence"] > after
-            and (
-                event.get("causationId") == previous
-                if previous
-                else event["type"] == "action.started"
-            ),
-            "SNAPSHOT_WATCH_CHAIN",
-            ref,
-        )
-        previous, after = event["eventId"], event["sequence"]
+def character_callback(on_character):
+    def receive(event, ref):
         if event["type"] == "action.poe2.character-frame":
             on_character(event["payload"], ref)
-        if event["type"] in TERMINAL:
-            terminal = event
-    require(terminal is not None, "SNAPSHOT_MISSING_TERMINAL", ref)
-    return terminal
+
+    return receive
+
+
+def watch(lines, ref, after, on_character):
+    return stream.watch(ACTION, lines, ref, after, character_callback(on_character))
 
 
 def invoke(inputs, on_character):
     fields(inputs, ["modifier"])
     require(inputs["modifier"] in ("CTRL", "WIN_AS_CTRL"), "SNAPSHOT_BINDING")
-    origin = agent.normalize_base_url(os.environ["WINDOWS_AGENT_HTTP_ORIGIN"])
-    client = agent.opener()
-    agent.health(client, origin, 10)
-    payload = {"actionId": ACTION, "inputs": inputs}
-    with agent.request(
-        client, "POST", origin + "/v1/actions/invoke", 20, ACTION, payload
-    ) as response:
-        require(response.status == 202, "SNAPSHOT_HTTP")
-        accepted = agent.read_json(response, ACTION)
-        location = response.headers.get("Location")
-    ref = accepted["invocationId"]
-    require(re.fullmatch(r"act_[a-zA-Z0-9_-]{1,80}", ref), "SNAPSHOT_ID")
-    path = "/v1/action-invocations/" + ref
-    cursor = accepted["watch"]["afterCursor"]
-    events = path + "/events?after=" + str(cursor)
-    require(
-        accepted["actionId"] == ACTION
-        and accepted["ruleId"] == RULE
-        and accepted["runtime"] == RUNTIME
-        and location == path
-        and accepted["watch"]["url"] == events
-        and accepted["stop"] == {"method": "POST", "url": path + "/stop"},
-        "SNAPSHOT_ACCEPTANCE",
-        ref,
-    )
-    try:
-        with agent.request(
-            client, "GET", origin + events, 90, "snapshot watch"
-        ) as response:
-            terminal = watch(response, ref, cursor, on_character)
-    except (
-        KeyboardInterrupt,
-        subprocess.TimeoutExpired,
-        HTTPException,
-        OSError,
-        ValueError,
-        KeyError,
-        TypeError,
-        agent.ClientError,
-        StateError,
-    ):
-        # Never re-invoke a navigation operation to recover a broken watch.
-        try:
-            with agent.request(
-                client, "POST", origin + path + "/stop", 10, "stop snapshot"
-            ):
-                pass
-        except (HTTPException, OSError, agent.ClientError) as stop_error:
-            print(
-                f"Could not confirm cancellation of {ref}: {stop_error}",
-                file=sys.stderr,
-            )
-        raise
-    with agent.request(client, "GET", origin + path, 10, "snapshot result") as response:
-        report = agent.read_json(response, ACTION)
-    require(
-        report["invocationId"] == ref
-        and report["ruleId"] == RULE
-        and report["actionId"] == ACTION
-        and report["runtime"] == RUNTIME
-        and report["state"] == terminal["payload"]["state"]
-        and report["ruleVersion"] == accepted["ruleVersion"]
-        and report.get("output") == terminal["payload"].get("output"),
-        "SNAPSHOT_TERMINAL_MISMATCH",
-        ref,
-    )
-    if terminal["type"] != "action.completed" or report["state"] != "COMPLETED":
-        raise agent.ClientError(
-            f"{ref} {report['state']}: {report.get('error', 'no result')}"
-        )
-    return report
+    return stream.invoke(ACTION, inputs, on_event=character_callback(on_character))
 
 
 def character_image(meta, frame, ref):

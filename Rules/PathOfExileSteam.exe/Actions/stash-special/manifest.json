@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 1,
+  "version": 2,
   "title": "Measure a special stash section or its group counters",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
@@ -10,11 +10,11 @@
     "file": null,
     "screen": {
       "operations": [
-        "readRegion"
+        "readRegions"
       ],
       "captureMode": "resident-wgc",
-      "maxCalls": 8,
-      "maxPixels": 55000
+      "maxCalls": 1,
+      "maxPixels": 54272
     }
   },
   "limits": {

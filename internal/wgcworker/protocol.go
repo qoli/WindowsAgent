@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	ProtocolVersion           = "2026-08-12-persistent-wgc-borderless-v2"
+	ProtocolVersion           = "2026-12-13-persistent-wgc-regions-v3"
 	MaxFrameBytes             = 128 << 20
 	MaxCallDuration           = 60 * time.Second
 	MaxInitializationDuration = 2 * time.Minute

@@ -103,8 +103,8 @@ input-to-output Action: it may validate and interpret another Action's complete
 result without declaring fake screen, memory, or file access. The runtime does
 not synthesize capabilities for omitted permissions.
 
-Screen permission authorizes exactly one bounded primary-display observation.
-The call supplies `x`, `y`, `w`, and `h` in the fixed 1920x1080 reference
+Screen permission authorizes 1–16 bounded primary-display observations.
+A single-region call supplies `x`, `y`, `w`, and `h` in the fixed 1920x1080 reference
 coordinate space plus required `sampling` equal to `reference` or `native`.
 Core maps the rectangle through a centered 16:9 viewport. `reference` returns
 exactly `w` by `h` pixels; `native` returns the mapped physical dimensions.
@@ -144,6 +144,9 @@ path, and runtime:
   sampling="reference|native")` returns one centered-16:9-mapped region as
   packed RGB24 pixels. Reference resizing is generic; the operation never
   locates application UI.
+- `observer.screen.read_regions(regions=..., sampling="native")` requires
+  `readRegions`. It returns an ordered list of 1–16 mapped rectangles from
+  one frame. See the [batch contract](../script-development-contract.md).
 - `native.load_library(alias)` loads only a declared package artifact.
 - `native.blob_path(blob=...)` resolves only a blob issued in the current job.
 - `library.bind(...)` and `function.call(...)` implement generic Windows FFI.

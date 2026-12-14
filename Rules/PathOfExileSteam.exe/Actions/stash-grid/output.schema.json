@@ -19,8 +19,8 @@
     },
     "times": {
       "type": "array",
-      "minItems": 2,
-      "maxItems": 13,
+      "minItems": 1,
+      "maxItems": 1,
       "items": {
         "type": "string",
         "minLength": 1,

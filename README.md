@@ -96,6 +96,10 @@ one-shot visual watch with `POST /v1/reaction-actions/register`.
 - Observation packages are finite, schema-validated, permission-bounded, and
   isolated under one Windows Job Object.
 - `windows-observer.exe` remains read-only and game-neutral.
+- A declared `screen.readRegions` operation reads up to 16 native rectangles
+  from one fresh frame. The existing cumulative 65,536-pixel limit applies.
+  [Screen permissions and results](docs/script-development-contract.md) describe
+  the ordered batch and its failure conditions.
 - Pure decisions cannot access Observer, filesystem, native libraries, input,
   pointer, Action, or stream APIs.
 - Finite Actions return one terminal result. Streaming Actions own their
@@ -385,7 +389,11 @@ updater:
   -ExecutablePath .\.build\windows-capture-agent.exe
 ```
 
-The updater verifies subsystem and hashes before replacement, retains the
+Keep the WGC worker, observation job, script runner and Observer from the
+same build beside the Agent. The updater includes all three observation
+executables when the installed Agent has observation support. It leaves
+Companion and installed Rules unchanged.
+The updater verifies subsystems and hashes before replacement, retains the
 previous binaries, probes the interactive listener, and restores the previous
 set if the new runtime does not become healthy.
 
@@ -418,8 +426,12 @@ The optional [PoE2 Harness tools](tools/poe2/README.md) live in the source
 checkout, outside the portable PC Skill. They combine the reviewed profile
 with supplied backpack and stash scans, screen readings and an Act 1 Ice
 Shot checklist. A separate command pairs a native PNG with the foreground
-Rule's Currency tab layout for visual quantity reading. Neither command
-performs desktop input.
+Rule's Currency tab layout for visual quantity reading. These reads need
+no desktop input. The [snapshot](tools/poe2/README.md#take-a-snapshot) and
+[cleanup](tools/poe2/README.md#review-a-stash-page) commands use bounded
+foreground input and overwrite the shared clipboard. Cleanup presents item
+modifiers in a private local report. Only a separately approved subset can
+move to the backpack. Sale and salvage remain manual.
 
 Install the Action OSD after Event Stream is healthy:
 
@@ -838,7 +850,7 @@ The repository currently ships Rules for:
 | `Cyberpunk2077.exe` | foreground-bound pointer operations |
 | `EliteDangerous64.exe` | finite observations, resident OCR, binding-resolved input, and supervised streaming workflows |
 | `Palworld-Win64-Shipping.exe` | finite ScreenParser UI-element inference |
-| `PathOfExileSteam.exe` | [PoE2 inventory scan](Rules/PathOfExileSteam.exe/Actions/inventory-scan/TASK.md), [quick or positioned uncut gem withdrawals](Rules/PathOfExileSteam.exe/Actions/withdraw-gems/TASK.md), [verified returns](Rules/PathOfExileSteam.exe/Actions/return-gem/TASK.md), [bottom-row inspection and compaction](Rules/PathOfExileSteam.exe/Actions/compact-bottom-row/TASK.md) with optional [Dexter visual targets](tools/dexter/README.md) |
+| `PathOfExileSteam.exe` | [PoE2 inventory scan](Rules/PathOfExileSteam.exe/Actions/inventory-scan/TASK.md), [equipment review and confirmed withdrawals](Rules/PathOfExileSteam.exe/Actions/stash-cleanup/TASK.md), [quick or positioned uncut gem withdrawals](Rules/PathOfExileSteam.exe/Actions/withdraw-gems/TASK.md), [verified returns](Rules/PathOfExileSteam.exe/Actions/return-gem/TASK.md), [bottom-row inspection and compaction](Rules/PathOfExileSteam.exe/Actions/compact-bottom-row/TASK.md) with optional [Dexter visual targets](tools/dexter/README.md) |
 
 Do not treat this table as an Action catalog. Read the files on disk during
 development or the live Rule endpoints while operating an installed Agent.

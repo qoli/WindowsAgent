@@ -3,5 +3,5 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["key"],
-  "properties": {"key": {"enum": ["C", "LEFT", "RIGHT"]}}
+  "properties": {"key": {"enum": ["ESCAPE", "C", "LEFT", "RIGHT"]}}
 }

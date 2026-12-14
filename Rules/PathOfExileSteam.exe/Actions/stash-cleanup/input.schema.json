@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "layout", "tabIndex", "expectedProcessId", "modifier"],
+      "properties": {
+        "mode": {"const": "REVIEW"},
+        "layout": {"enum": ["NORMAL", "QUAD"]},
+        "tabIndex": {"type": "integer", "minimum": 1, "maximum": 24},
+        "expectedProcessId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "modifier": {"enum": ["CTRL", "WIN_AS_CTRL"]}
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "layout",
+        "tabIndex",
+        "expectedProcessId",
+        "modifier",
+        "tabCount",
+        "reviewInvocationId",
+        "reviewedAt",
+        "confirmation",
+        "items"
+      ],
+      "properties": {
+        "mode": {"const": "WITHDRAW"},
+        "layout": {"enum": ["NORMAL", "QUAD"]},
+        "tabIndex": {"type": "integer", "minimum": 1, "maximum": 24},
+        "expectedProcessId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "modifier": {"enum": ["CTRL", "WIN_AS_CTRL"]},
+        "tabCount": {"type": "integer", "minimum": 1, "maximum": 24},
+        "reviewInvocationId": {"type": "string", "pattern": "^act_[A-Za-z0-9_-]{1,80}$"},
+        "reviewedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+        },
+        "confirmation": {"const": "WITHDRAW_TO_BACKPACK_ONLY"},
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["row", "column", "width", "height", "fingerprint", "decision"],
+            "properties": {
+              "row": {"type": "integer", "minimum": 1, "maximum": 24},
+              "column": {"type": "integer", "minimum": 1, "maximum": 24},
+              "width": {"type": "integer", "minimum": 1, "maximum": 2},
+              "height": {"type": "integer", "minimum": 1, "maximum": 4},
+              "fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "decision": {"enum": ["SELL", "SALVAGE"]}
+            }
+          }
+        }
+      }
+    }
+  ]
+}

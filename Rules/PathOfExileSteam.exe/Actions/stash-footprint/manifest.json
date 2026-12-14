@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 1,
+  "version": 2,
   "title": "Measure a hovered stash item in grid cells",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
@@ -10,7 +10,7 @@
     "file": null,
     "screen": {
       "operations": [
-        "readRegion"
+        "readRegions"
       ],
       "captureMode": "resident-wgc",
       "maxCalls": 1,

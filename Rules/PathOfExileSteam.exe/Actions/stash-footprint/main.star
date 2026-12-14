@@ -10,6 +10,10 @@ def highlighted(pixels, stride, start, pitch):
                 hits += 1
     return hits*80 >= pitch*pitch
 
+def region(x, y, w, h):
+    left, top = x//4*4, y//4*4
+    return (left, top, (x-left+w+3)//4*4, (y-top+h+3)//4*4)
+
 def main(ctx):
     n = 24 if ctx.inputs["layout"] == "QUAD" else 12
     x, y = ctx.inputs["column"]-1, ctx.inputs["row"]-1
@@ -17,26 +21,45 @@ def main(ctx):
         return job.fail(code="STASH_COORDINATE", message="Cell outside page")
     pitch = 840//n
     x0, y0 = 22+x*pitch, 168+y*pitch
-    left, top = x0//4*4, y0//4*4
     cols, rows = min(2, n-x), min(4, n-y)
-    w = (x0-left+pitch*cols+3)//4*4
-    h = (y0-top+pitch*rows+3)//4*4
-    s = observer.screen.read_region(x=left*3//4, y=top*3//4, w=w*3//4, h=h*3//4, sampling="native")
-    f, b, im = s["frame"], s["physicalRegion"], s["image"]
+    boxes = [region(x0, y0, pitch*cols, pitch*rows)]
+    guards = []
+    if ctx.inputs.get("checkOrigin"):
+        if x:
+            guards.append((x0-pitch, y0))
+        if y:
+            guards.append((x0, y0-pitch))
+    for gx, gy in guards:
+        boxes.append(region(gx, gy, pitch, pitch))
+    refs = [{"x": l*3//4, "y": t*3//4, "w": w*3//4, "h": h*3//4} for l, t, w, h in boxes]
+    s = observer.screen.read_regions(regions=refs, sampling="native")
+    f, parts = s["frame"], s["regions"]
     fg = f["foreground"]
-    if fg["executableName"].lower() != "pathofexilesteam.exe" or (f["width"], f["height"]) != (2560, 1440):
+    if not fg["processId"] or fg["executableName"].lower() != "pathofexilesteam.exe" or (f["width"], f["height"]) != (2560, 1440):
         return job.fail(code="STASH_FOOTPRINT_PROFILE", message="Unexpected Steam foreground or dimensions")
-    if s["sampling"] != "native" or (b["left"], b["top"], b["width"], b["height"]) != (left, top, w, h):
-        return job.fail(code="STASH_FOOTPRINT_BOX", message="Unexpected hover region")
-    if im["encoding"] != "rgb24-packed" or im["width"] != w or im["height"] != h or len(im["pixels"]) != w*h:
-        return job.fail(code="STASH_FOOTPRINT_PIXELS", message="Invalid hover pixels")
+    if s["sampling"] != "native" or len(parts) != len(boxes):
+        return job.fail(code="STASH_FOOTPRINT_BOX", message="Incomplete hover batch")
+    origin = True
+    for i, part in enumerate(parts):
+        b, im = part["physicalRegion"], part["image"]
+        left, top, w, h = boxes[i]
+        if (b["left"], b["top"], b["width"], b["height"]) != boxes[i]:
+            return job.fail(code="STASH_FOOTPRINT_BOX", message="Unexpected hover region")
+        if im["encoding"] != "rgb24-packed" or im["width"] != w or im["height"] != h or len(im["pixels"]) != w*h:
+            return job.fail(code="STASH_FOOTPRINT_PIXELS", message="Invalid hover pixels")
+        if i:
+            gx, gy = guards[i-1]
+            if highlighted(im["pixels"], w, (gy-top)*w+gx-left, pitch):
+                origin = False
+    left, top, w, h = boxes[0]
+    pixels = parts[0]["image"]["pixels"]
     width, height, count = 0, 0, 0
     for row in range(rows):
         for col in range(cols):
             offset = (y0-top+row*pitch)*w + x0-left+col*pitch
-            if highlighted(im["pixels"], w, offset, pitch):
+            if highlighted(pixels, w, offset, pitch):
                 width, height = max(width, col+1), max(height, row+1)
                 count += 1
-    if width*height != count:
+    if not origin or width*height != count:
         width, height = 0, 0
     return {"processId": fg["processId"], "capturedAt": f["capturedAt"], "width": width, "height": height}

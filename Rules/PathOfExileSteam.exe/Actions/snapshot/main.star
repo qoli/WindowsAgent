@@ -105,20 +105,35 @@ def acquire(pid):
     # after any hover and keyboard steps never move the pointer.
     action.call(id="poe2/stash-move", inputs={"expectedProcessId": pid, "x": 440, "y": 1136})
     task.sleep(milliseconds=180)
+    opened = settle_entry(opened)
     event("OPEN", opened["layout"], opened["selected"], opened["tabCount"])
     label = dict(point, method="PPOCR_AND_ISOLATED_GLYPHS", capturedAt=stamp, verifiedAt=last["capturedAt"],
                  text=r["text"], recognitionConfidence=r["recognitionConfidence"],
                  detectionConfidence=r["detectionConfidence"], models=data["models"])
     return opened, label
 
-def verify_page(before, selected):
-    kind = before["layout"]
-    same = selected == before["selected"]
-    verify = kind if same and (kind in SECTIONS or kind in ["CURRENCY", "GEMS_VISIBLE"]) else ""
+def read_selected(before, selected, verify=""):
     p = panel(before["processId"], "STASH", before["capturedAt"], verify)
     if p["tabCount"] != before["tabCount"] or p["selected"] != selected:
         fail("SNAPSHOT_TAB_CHANGED")
-    if same and p["layout"] != kind:
+    return p
+
+def settle_entry(p):
+    # The selected row can update before its contents finish drawing.
+    # Only an unclassified first frame may be replaced, before any scan.
+    if p["layout"] != "UNSUPPORTED":
+        return p
+    event("SETTLE", "UNCLASSIFIED_TAB", p["selected"], p["tabCount"])
+    task.sleep(milliseconds=160)
+    return read_selected(p, p["selected"])
+
+def verify_page(before, selected):
+    if selected != before["selected"]:
+        return settle_entry(read_selected(before, selected))
+    kind = before["layout"]
+    verify = kind if kind in SECTIONS or kind in ["CURRENCY", "GEMS_VISIBLE"] else ""
+    p = read_selected(before, selected, verify)
+    if p["layout"] != kind:
         fail("SNAPSHOT_LAYOUT_CHANGED")
     return p
 
@@ -289,6 +304,13 @@ def scan(p, inputs, budget):
 def main(ctx):
     start = panel()
     pid = start["processId"]
+    if start["panel"] == "STASH":
+        # A previous scan leaves Currency open. Only close a positively
+        # identified personal stash, then require the same foreground HUD.
+        event("CHARACTER", "CLOSE_STASH", start["selected"], start["tabCount"], "ESCAPE")
+        action.call(id="poe2/snapshot-key", inputs={"key": "ESCAPE"})
+        task.sleep(milliseconds=350)
+        start = panel(pid, "HUD", start["capturedAt"])
     character = sheet(start)
     current, label = acquire(pid)
     # Start at the nearer end. Always report in the user's list order.

@@ -58,6 +58,23 @@ func (c *stashCaller) Call(ctx context.Context, id string, in map[string]any) (j
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	if id == "poe2/snapshot-panel" {
+		selection, stamp, layout := 1, 1, in["verifyLayout"].(string)
+		if c.fault == "wrong-type" {
+			layout = "NORMAL"
+		}
+		if c.sweeps > 0 {
+			stamp = 2*c.sweeps + 2
+			if c.fault == "new-tab" {
+				selection++
+			}
+			if c.fault == "stale-panel" {
+				stamp = 1
+			}
+		}
+		return json.Marshal(map[string]any{"panel": "STASH", "layout": layout, "processId": 7, "selected": selection, "tabCount": 4,
+			"capturedAt": fmt.Sprintf("2026-01-01T00:00:%02dZ", stamp)})
+	}
 	if id == "poe2/stash-grid" {
 		c.sweeps++
 		n := c.sweeps
@@ -89,12 +106,19 @@ func (c *stashCaller) Call(ctx context.Context, id string, in map[string]any) (j
 			if layout == "CURRENCY" && i == count-1 {
 				x, y = 687, 948
 			}
-			slots[i] = map[string]any{"state": state, "row": 1 + i/24, "column": 1 + i%24, "x": x, "y": y}
+			row, col := 1+i/24, 1+i%24
+			if layout == "NORMAL" {
+				row, col = 1+i/12, 1+i%12
+			}
+			if layout == "QUAD_BOTTOM" && c.fault != "duplicated-half" {
+				row += 12
+			}
+			slots[i] = map[string]any{"state": state, "row": row, "column": col, "x": x, "y": y}
 		}
 		if c.fault == "truncated" {
 			slots = slots[:count-1]
 		}
-		return json.Marshal(map[string]any{"source": "resident-wgc", "processId": pid, "times": []string{fmt.Sprintf("2026-01-01T00:00:%02dZ", n*2), fmt.Sprintf("2026-01-01T00:00:%02dZ", n*2+1)}, "cells": slots})
+		return json.Marshal(map[string]any{"source": "resident-wgc", "processId": pid, "times": []string{fmt.Sprintf("2026-01-01T00:00:%02dZ", n*2)}, "cells": slots})
 	}
 	if fmt.Sprint(in["expectedProcessId"]) != "7" {
 		return nil, errors.New("wrong foreground")
@@ -150,14 +174,14 @@ func TestPoE2StashScan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, fault := range []string{"grid", "normal", "gems", "copy", "no-update", "missing", "unknown", "stale", "pid", "fraction", "changed", "cancel", "foreign", "invalid", "truncated"} {
+	for _, fault := range []string{"grid", "wrong-type", "duplicated-half", "new-tab", "stale-panel", "normal", "gems", "copy", "no-update", "missing", "unknown", "stale", "pid", "fraction", "changed", "cancel", "foreign", "invalid", "truncated"} {
 		t.Run(fault, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			c := &stashCaller{fault: fault, move: move, copyPkg: cp}
 			in := map[string]any{"layout": "CURRENCY", "mode": "COPY", "modifier": "WIN_AS_CTRL"}
 			switch fault {
-			case "grid":
+			case "grid", "wrong-type", "duplicated-half", "new-tab", "stale-panel":
 				in = map[string]any{"layout": "QUAD", "mode": "GRID"}
 			case "normal":
 				in["layout"] = "NORMAL"
@@ -173,7 +197,7 @@ func TestPoE2StashScan(t *testing.T) {
 			if c.moves > 0 && !c.parked {
 				t.Fatal("pointer not parked")
 			}
-			if bad := map[string]string{"invalid": "schema", "cancel": "cancel", "pid": "PID", "stale": "Stale", "fraction": "fraction", "foreign": "foreign", "changed": "occupancy", "truncated": "Incomplete"}[fault]; bad != "" {
+			if bad := map[string]string{"invalid": "schema", "cancel": "cancel", "pid": "PID", "stale": "Stale", "fraction": "fraction", "foreign": "foreign", "changed": "occupancy", "truncated": "Incomplete", "wrong-type": "layout", "new-tab": "selection", "stale-panel": "Stale", "duplicated-half": "order"}[fault]; bad != "" {
 				if err == nil || !strings.Contains(err.Error(), bad) {
 					t.Fatalf("want %s got %v", bad, err)
 				}

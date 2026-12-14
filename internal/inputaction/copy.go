@@ -38,6 +38,10 @@ func (c *Controller) runCopy(ctx context.Context, pkg *Package, inputs map[strin
 	if err != nil {
 		return nil, err
 	}
+	sections, err := clipboardcopy.CompileSections(pkg.Manifest.Gesture.LinePattern, pkg.Manifest.Gesture.SectionDelimiter)
+	if err != nil {
+		return nil, err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.activeLease != nil {
@@ -60,7 +64,10 @@ func (c *Controller) runCopy(ctx context.Context, pkg *Package, inputs map[strin
 		}
 		return nil
 	}
-	result, err := clipboardcopy.Run(ctx, driver, clipboardcopy.Request{PID: point.PID, X: *point.X, Y: *point.Y, Mapped: selection == "WIN_AS_CTRL", Pattern: re, CheckForeground: check})
+	result, err := clipboardcopy.Run(ctx, driver, clipboardcopy.Request{
+		PID: point.PID, X: *point.X, Y: *point.Y, Mapped: selection == "WIN_AS_CTRL",
+		Pattern: re, Sections: sections, CheckForeground: check,
+	})
 	if err != nil {
 		return nil, err
 	}

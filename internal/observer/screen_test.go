@@ -3,6 +3,8 @@ package observer
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -26,7 +28,7 @@ func (c *screenFixtureCapturer) CaptureRegion(_ context.Context, request capture
 
 func screenFixture(t *testing.T) (*ScreenBackend, *screenFixtureCapturer, ProcessIdentity) {
 	t.Helper()
-	imagePath := "/games/EliteDangerous64.exe"
+	imagePath := filepath.Join(t.TempDir(), "EliteDangerous64.exe")
 	process := ProcessIdentity{
 		PID: 7, CreationTimeWindows: 42, ImagePath: imagePath,
 		ImageSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -65,7 +67,7 @@ func TestScreenBackendReadsReferenceRegion(t *testing.T) {
 		Region:   capture.ReferenceRegion{X: 10, Y: 20, Width: 2, Height: 2},
 		Sampling: capture.SamplingReference, MaxPixels: 4,
 	}
-	if capturer.request != wantRequest {
+	if !reflect.DeepEqual(capturer.request, wantRequest) {
 		t.Fatalf("request = %#v, want %#v", capturer.request, wantRequest)
 	}
 	if result.ScreenPixelsRead != 4 {
@@ -174,5 +176,99 @@ func TestScreenBackendRejectsForegroundIdentityDrift(t *testing.T) {
 	var typed *observationapi.Error
 	if !errors.As(err, &typed) || typed.Kind != "FOREGROUND_CHANGED" {
 		t.Fatalf("error = %#v", err)
+	}
+}
+
+func sampleRegionArgs() map[string]any {
+	return map[string]any{"sampling": "native", "regions": []any{
+		map[string]any{"x": 8, "y": 71, "w": 2, "h": 1},
+		map[string]any{"x": 12, "y": 5, "w": 1, "h": 2},
+	}}
+}
+
+func TestScreenBatchOneFrameAndOneIdentity(t *testing.T) {
+	_, c, process := screenFixture(t)
+	c.result.FrameWidth, c.result.FrameHeight = 1920, 1080
+	c.result.ImageWidth, c.result.ImageHeight = 0, 0
+	c.result.Viewport = capture.PixelRegion{Width: 1920, Height: 1080}
+	c.result.PhysicalRegion = capture.PixelRegion{}
+	c.result.PhysicalRegions = []capture.PixelRegion{{Left: 8, Top: 71, Width: 2, Height: 1}, {Left: 12, Top: 5, Width: 1, Height: 2}}
+	verified := 0
+	drift := false
+	backend, err := newScreenBackend(c, process, 4, func(uint32, string) (ProcessIdentity, error) {
+		verified++
+		p := process
+		if drift {
+			p.CreationTimeWindows++
+		}
+		return p, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() (BackendResult, error) {
+		return backend.Call(context.Background(), "screen", "readRegions", sampleRegionArgs())
+	}
+	r, err := read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verified != 1 || c.calls != 1 || r.ScreenPixelsRead != 4 || len(c.request.Regions) != 2 || c.request.Regions[1].Y != 5 {
+		t.Fatalf("identity=%d captured=%d result=%+v", verified, c.calls, r)
+	}
+	v := r.Value.(map[string]any)
+	parts := v["regions"].([]map[string]any)
+	if v["image"] != nil || v["frame"].(map[string]any)["capturedAt"] != c.result.Foreground.ObservedAt || len(parts) != 2 {
+		t.Fatalf("bad frame: %+v", v)
+	}
+	for i, p := range parts {
+		im := p["image"].(map[string]any)
+		expected := c.result.PhysicalRegions[i]
+		if im["width"] != expected.Width || im["height"] != expected.Height || p["physicalRegion"].(map[string]any)["top"] != expected.Top || !reflect.DeepEqual(im["pixels"], c.result.Pixels[i*2:i*2+2]) {
+			t.Fatalf("region %d: %+v", i, p)
+		}
+	}
+	assertErr := func(kind string) {
+		t.Helper()
+		r, err := read()
+		var typed *observationapi.Error
+		if !errors.As(err, &typed) || typed.Kind != kind || r.Value != nil {
+			t.Fatalf("expected %s, got %+v, %v", kind, r, err)
+		}
+	}
+	drift = true
+	assertErr("FOREGROUND_CHANGED")
+	drift = false
+	c.result.PhysicalRegions[1].Top++
+	assertErr("SCREEN_CAPTURE_INVALID")
+	c.result.PhysicalRegions[1].Top--
+	c.result.Pixels = c.result.Pixels[:3]
+	assertErr("SCREEN_CAPTURE_INVALID")
+	c.err = capture.Failure("screen_pixel_limit_exceeded", "too many native pixels", nil)
+	assertErr("LIMIT_EXCEEDED")
+}
+
+func TestScreenBatchStrictInputsBeforeCapture(t *testing.T) {
+	b, c, _ := screenFixture(t)
+	for _, args := range []map[string]any{
+		{"sampling": "native", "regions": []any{}},
+		{"sampling": "native", "regions": make([]any, 17)},
+		{"sampling": "native", "regions": []any{nil}},
+		{"sampling": "reference", "regions": sampleRegionArgs()["regions"]},
+		{"sampling": "native", "regions": sampleRegionArgs()["regions"], "step": 1},
+		{"sampling": "native", "regions": []any{map[string]any{"x": 3, "y": 1, "w": 1, "h": 2, "ignored": 9}}},
+		{"sampling": "native", "regions": []any{map[string]any{"x": 3, "y": 1, "w": 1, "bad": 2}}},
+		{"sampling": "native", "regions": []any{map[string]any{"x": 3, "y": 1079, "w": 1, "h": 2}}},
+		{"sampling": "native", "regions": []any{map[string]any{"x": 3, "y": 1, "w": 2.5, "h": 2}}},
+		{"sampling": "native", "regions": []any{map[string]any{"x": 3, "y": 1, "w": int64(1 << 62), "h": 2}}},
+	} {
+		_, err := b.Call(context.Background(), "screen", "readRegions", args)
+		var typed *observationapi.Error
+		if !errors.As(err, &typed) || typed.Kind != "OBSERVER_PROTOCOL_INVALID" {
+			t.Fatalf("arguments=%v failure=%v", args, err)
+		}
+	}
+	if c.calls != 0 {
+		t.Fatalf("invalid calls captured %d frames", c.calls)
 	}
 }

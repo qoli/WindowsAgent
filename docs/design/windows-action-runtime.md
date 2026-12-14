@@ -70,10 +70,28 @@ One copy overwrites it. Never read a pre-existing value. Poll a changed
 nonzero sequence up to 20 times, 15 ms apart. Reject foreign owners,
 changed sequences, invalid Unicode allocations and unexpected headers.
 Ownerless copies are possible, so field matching limits disclosure but
-cannot prove provenance against a concurrent matching writer. Return only
-1–6 bounded captures or NO_UPDATE, never the raw clipboard. Selected fields
-can appear in terminal results. Treat the local network and installed Rule
-as trusted. Live signed-in Windows acceptance is pending.
+cannot prove provenance against a concurrent matching writer. The default
+projection returns 1–6 bounded single-line captures or NO_UPDATE. No gesture
+returns the raw clipboard. Selected fields can appear in child events and
+terminal results. Treat the local network and installed Rule as trusted.
+
+An internal copy manifest can additionally declare both `linePattern` and
+`sectionDelimiter`. These are static gesture properties. An input cannot
+select a pattern or separator. After a fresh header ending at LF, normalize
+CRLF and consume the rest of that same copy. A nonempty literal delimiter
+of at most 32 bytes splits groups. Preserve empty groups and skip blank
+layout lines. Every other line must match the complete anchored expression
+with exactly one nonempty capture. Require at least one delimiter. The
+limits are 16 groups, 48 lines total, 128 Unicode characters per field
+and 4,096 bytes for the canonical projection. Reject any violation without
+truncation or another copy. NO_UPDATE never carries fields or a digest.
+
+For this opt-in form, FRESH includes `fields`, `sections` and `fingerprint`.
+The fingerprint is lowercase SHA-256 of the UTF-8 header group followed by
+all projected groups. Join fields within each group with NUL and groups
+with LF. Neither separator is allowed inside a field. The digest detects
+changes in projected content. It conveys no authority or object identity.
+Signed-in acceptance with real foreground input is pending for this form.
 
 The direct request schema is deliberately narrow and all fields are required:
 

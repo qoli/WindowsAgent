@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 4,
+  "version": 6,
   "title": "Verify the stash panel and measure visible slots",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
@@ -10,10 +10,10 @@
     "file": null,
     "screen": {
       "operations": [
-        "readRegion"
+        "readRegions"
       ],
       "captureMode": "resident-wgc",
-      "maxCalls": 13,
+      "maxCalls": 1,
       "maxPixels": 44096
     }
   },

@@ -31,6 +31,7 @@ type Request struct {
 	X, Y            int
 	Mapped          bool
 	Pattern         *regexp.Regexp
+	Sections        *Projection
 	CheckForeground func() error
 }
 
@@ -104,7 +105,18 @@ func run(ctx context.Context, driver Driver, req Request, clip source, sleep fun
 			}
 			fields[i] = v
 		}
-		return map[string]any{"status": "FRESH", "fields": fields}, nil
+		result := map[string]any{"status": "FRESH", "fields": fields}
+		if req.Sections != nil {
+			if !strings.HasSuffix(match[0], "\n") {
+				return nil, errors.New("copy header ends inside a line")
+			}
+			sections, digest, err := req.Sections.project(match[1:], text[len(match[0]):])
+			if err != nil {
+				return nil, err
+			}
+			result["sections"], result["fingerprint"] = sections, digest
+		}
+		return result, nil
 	}
 	return map[string]any{"status": "NO_UPDATE"}, nil
 }

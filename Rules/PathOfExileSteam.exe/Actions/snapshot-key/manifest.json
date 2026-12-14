@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": 1,
-  "title": "Toggle the character sheet or step one stash tab",
+  "version": 2,
+  "title": "Close a verified stash, toggle the character sheet or step one tab",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
   "taskDocument": "TASK.md",
@@ -16,6 +16,9 @@
     "inputField": "key"
   },
   "bindings": {
+    "ESCAPE": {
+      "key": "Key_Escape"
+    },
     "C": {
       "key": "Key_C"
     },

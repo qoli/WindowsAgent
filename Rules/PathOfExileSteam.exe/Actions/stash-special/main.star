@@ -37,19 +37,26 @@ def groups(layout, section):
         return [(294, [89,172,255,338,421,503,586,669,752] if section == 2 else [379,462])]
     return []
 
-def strip(top, height, pid):
-    s = observer.screen.read_region(x=15, y=top*3//4, w=636, h=height*3//4, sampling="native")
-    f, b, im = s["frame"], s["physicalRegion"], s["image"]
+def read_rows(tops, height):
+    boxes = [{"x": 15, "y": top*3//4, "w": 636, "h": height*3//4} for top in tops]
+    s = observer.screen.read_regions(regions=boxes, sampling="native")
+    f, regions = s["frame"], s["regions"]
     fg = f["foreground"]
-    if fg["executableName"].lower() != "pathofexilesteam.exe" or (pid and pid != fg["processId"]):
-        return job.fail(code="SPECIAL_PROCESS", message="Steam foreground changed")
+    if fg["executableName"].lower() != "pathofexilesteam.exe" or not fg["processId"]:
+        return job.fail(code="SPECIAL_PROCESS", message="Expected Steam foreground")
     if (f["width"], f["height"]) != (2560, 1440) or s["sampling"] != "native":
         return job.fail(code="SPECIAL_PROFILE", message="Expected native 2560x1440")
-    if (b["left"], b["top"], b["width"], b["height"]) != (20, top, 848, height):
-        return job.fail(code="SPECIAL_REGION", message="Unexpected row bounds")
-    if im["encoding"] != "rgb24-packed" or im["width"] != 848 or im["height"] != height or len(im["pixels"]) != 848*height:
-        return job.fail(code="SPECIAL_PIXELS", message="Bad strip pixels")
-    return fg["processId"], f["capturedAt"], im["pixels"]
+    if len(regions) != len(tops):
+        return job.fail(code="SPECIAL_REGION", message="Incomplete row batch")
+    strips = []
+    for top, region in zip(tops, regions):
+        box, im = region["physicalRegion"], region["image"]
+        if (box["left"], box["top"], box["width"], box["height"]) != (20, top, 848, height):
+            return job.fail(code="SPECIAL_REGION", message="Unexpected native strip")
+        if im["encoding"] != "rgb24-packed" or im["width"] != 848 or im["height"] != height or len(im["pixels"]) != 848*height:
+            return job.fail(code="SPECIAL_PIXELS", message="Invalid strip pixels")
+        strips.append(im["pixels"])
+    return fg["processId"], f["capturedAt"], strips
 
 def zero(pixels, x, y, small):
     # Accept only one closed zero, not a zero suffix or a missing number.
@@ -95,11 +102,12 @@ def main(ctx):
     layout, section = ctx.inputs["layout"], ctx.inputs["section"]
     counters = groups(layout, section)
     measurements = counters or slots(layout, section)
-    checked, candidates, pid, stamp = 0, [], 0, ""
+    tops = [(pair[0]-(10 if counters else 18))//4*4 for pair in measurements]
+    pid, stamp, strips = read_rows(tops, 24 if counters else 8)
+    checked, candidates = 0, []
     for row, pair in enumerate(measurements):
         y, xs = pair
-        top = (y-(10 if counters else 18))//4*4
-        pid, stamp, pixels = strip(top, 24 if counters else 8, pid)
+        top, pixels = tops[row], strips[row]
         for col, x in enumerate(xs):
             checked += 1
             if counters:

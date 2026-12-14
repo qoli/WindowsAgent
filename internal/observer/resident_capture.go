@@ -34,28 +34,28 @@ func (c ResidentRegionClient) CaptureRegion(ctx context.Context, request capture
 	}
 	captureRequest := observationprotocol.Message{ID: ResidentRegionID, Method: ResidentRegionMethod}
 	if err := c.Conn.Write(captureRequest); err != nil {
-		return capture.RegionResult{}, residentProtocolError(err)
+		return capture.RegionResult{}, residentProtocolError(request, err)
 	}
 	response, err := c.Conn.Read()
 	if err != nil {
-		return capture.RegionResult{}, residentProtocolError(err)
+		return capture.RegionResult{}, residentProtocolError(request, err)
 	}
 	if response.ID != ResidentRegionID || response.Method != "" {
-		return capture.RegionResult{}, residentProtocolError(errors.New("response does not match the pending resident capture"))
+		return capture.RegionResult{}, residentProtocolError(request, errors.New("response does not match the pending resident capture"))
 	}
 	if response.Error != nil {
 		var code string
 		if err := json.Unmarshal(response.Error.Data, &code); err != nil {
-			return capture.RegionResult{}, residentProtocolError(err)
+			return capture.RegionResult{}, residentProtocolError(request, err)
 		}
 		return capture.RegionResult{}, capture.Failure(code, response.Error.Message, nil)
 	}
 	var result residentRegionResult
 	if err := json.Unmarshal(response.Result, &result); err != nil {
-		return capture.RegionResult{}, residentProtocolError(err)
+		return capture.RegionResult{}, residentProtocolError(request, err)
 	}
 	if len(result.Region.Pixels) != 0 || len(result.Pixels)%4 != 0 || uint64(len(result.Pixels)/4) > request.MaxPixels {
-		return capture.RegionResult{}, residentProtocolError(errors.New("resident capture pixels exceed the authorized shape"))
+		return capture.RegionResult{}, residentProtocolError(request, errors.New("resident capture pixels exceed the authorized shape"))
 	}
 	result.Region.Pixels = make([]uint32, len(result.Pixels)/4)
 	for i := range result.Region.Pixels {
@@ -92,7 +92,11 @@ func WriteResidentRegion(ctx context.Context, conn *observationprotocol.Conn, ca
 	return conn.Write(response)
 }
 
-func residentProtocolError(cause error) error {
+func residentProtocolError(request capture.RegionRequest, cause error) error {
+	op := "readRegion"
+	if request.Regions != nil {
+		op = "readRegions"
+	}
 	return observationapi.NewError("OBSERVER_PROTOCOL_INVALID", "reading-resident-capture",
-		observationapi.NamespaceScreen, "readRegion", cause)
+		observationapi.NamespaceScreen, op, cause)
 }

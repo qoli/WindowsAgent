@@ -263,6 +263,31 @@ class PlayerStateTests(unittest.TestCase):
         with self.assertRaisesRegex(player.StateError, "INVALID_STACK"):
             self.state()
 
+    def test_stash_frame_batches_keep_their_real_capture_order(self):
+        for layout in player.LAYOUTS["stash"]:
+            with self.subTest(layout=layout):
+                r = report("stash", layout)
+                self.obs["scans"] = [r]
+                self.state()  # Archived per-strip result.
+                out = r["output"]
+                out["schemaVersion"] = 2
+                with self.assertRaisesRegex(player.StateError, "INVALID_SWEEP"):
+                    self.state()
+                out["times"] = [START]
+                out["verifiedTimes"] = [END]
+                if layout == "QUAD":
+                    out["times"].append("2026-01-01T00:00:01.5Z")
+                    out["verifiedTimes"].insert(0, "2026-01-01T00:00:01.8Z")
+                    self.state()
+                    out["times"].reverse()
+                    with self.assertRaisesRegex(player.StateError, "INVALID_SWEEP"):
+                        self.state()
+                    out["times"].reverse()
+                self.state()
+                out["verifiedTimes"][0] = START
+                with self.assertRaisesRegex(player.StateError, "INVALID_SWEEP"):
+                    self.state()
+
     def test_two_cells_do_not_prove_two_items(self):
         r = report("inventory", "KEYBOARD")
         self.obs["scans"] = [r]

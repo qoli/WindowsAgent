@@ -128,7 +128,7 @@ def scan(report, pid, now):
         ref,
     )
     require(
-        number(out["schemaVersion"], 1, 1)
+        number(out["schemaVersion"], 1, 2 if kind == "stash" else 1)
         and out["source"] == "resident-wgc"
         and layout in LAYOUTS[kind]
         and out["mode"] in ("COPY", "GRID"),
@@ -136,6 +136,10 @@ def scan(report, pid, now):
         ref,
     )
     widths, n = LAYOUTS[kind][layout]
+    # Version 1 recorded one timestamp per strip. Version 2 records one
+    # per frame, in top/bottom order for a quad.
+    if out["schemaVersion"] == 2:
+        n = 2 if layout == "QUAD" else 1
     first, last = out["times"], out["verifiedTimes"]
     require(
         isinstance(first, list)
@@ -145,6 +149,8 @@ def scan(report, pid, now):
         ref,
     )
     a, b = [utc(x) for x in first], [utc(x) for x in last]
+    if out["schemaVersion"] == 2 and n == 2:
+        require(a[0] < a[1] and b[0] < b[1], "INVALID_SWEEP", ref)
     require(max(a) < min(b), "INVALID_SWEEP", ref)
     freshness = age(min(a), max(b), now)
     positions = [

@@ -318,7 +318,7 @@ func validateManifest(manifest Manifest) error {
 		if screen.MaxCalls == 0 || screen.MaxCalls > 16 || screen.MaxPixels == 0 || screen.MaxPixels > 65_536 {
 			return errors.New("screen maxCalls and maxPixels must be from 1 through 16 and 1 through 65536 respectively")
 		}
-		if err := validateOperations("screen", screen.Operations, []string{"readRegion"}); err != nil {
+		if err := validateOperations("screen", screen.Operations, []string{"readRegion", "readRegions"}); err != nil {
 			return err
 		}
 	}

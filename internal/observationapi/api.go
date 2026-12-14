@@ -23,7 +23,7 @@ func ValidateBlobHandle(value string) error {
 	return nil
 }
 
-const ProtocolVersion = "2026-08-07-reference-region"
+const ProtocolVersion = "2026-12-13-screen-regions"
 
 const (
 	NamespaceMemory = "memory"
@@ -34,7 +34,7 @@ const (
 var operations = map[string][]string{
 	NamespaceMemory: {"modules", "regions", "scan", "resolveRip", "readBatch", "readStrided"},
 	NamespaceFile:   {"list", "stat", "read", "readJson", "readJsonLines", "hash", "openBlob"},
-	NamespaceScreen: {"readRegion"},
+	NamespaceScreen: {"readRegion", "readRegions"},
 }
 
 func OperationAllowed(namespace, operation string) bool {

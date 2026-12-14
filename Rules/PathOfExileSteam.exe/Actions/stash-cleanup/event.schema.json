@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "payload"],
+  "properties": {
+    "type": {"const": "action.poe2.cleanup"},
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "mode",
+        "tabIndex",
+        "row",
+        "column",
+        "inventoryRow",
+        "inventoryColumn",
+        "processed",
+        "capturedAt",
+        "elapsedMs"
+      ],
+      "properties": {
+        "phase": {
+          "enum": ["BASELINE", "READ", "SETTLE", "COMPLETE", "PARTIAL", "PREFLIGHT", "READY", "CHECK_SOURCE", "QUICK_CLICK", "CHECK_DESTINATION", "ITEM_VERIFIED", "VERIFIED"]
+        },
+        "mode": {"enum": ["REVIEW", "WITHDRAW"]},
+        "tabIndex": {"type": "integer", "minimum": 1, "maximum": 24},
+        "row": {"type": "integer", "minimum": 0, "maximum": 24},
+        "column": {"type": "integer", "minimum": 0, "maximum": 24},
+        "inventoryRow": {"type": "integer", "minimum": 0, "maximum": 5},
+        "inventoryColumn": {"type": "integer", "minimum": 0, "maximum": 12},
+        "processed": {"type": "integer", "minimum": 0, "maximum": 576},
+        "capturedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+        },
+        "elapsedMs": {"type": "integer", "minimum": 0, "maximum": 300000}
+      }
+    }
+  }
+}

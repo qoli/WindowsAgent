@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -540,7 +541,7 @@ func captureResidentRegion(ctx context.Context, conn *observationprotocol.Conn, 
 	message observationprotocol.Message, permission *scriptpackage.ScreenPermissions, capturer capture.RegionCapturer, callsUsed uint32,
 ) error {
 	if capturer == nil || permission == nil || permission.CaptureMode != scriptpackage.ScreenCaptureResidentWGC ||
-		callsUsed >= permission.MaxCalls || call.Namespace != observationapi.NamespaceScreen || call.Operation != "readRegion" ||
+		callsUsed >= permission.MaxCalls || call.Namespace != observationapi.NamespaceScreen || !slices.Contains(permission.Operations, call.Operation) ||
 		message.ID != observer.ResidentRegionID || len(message.Params) != 0 {
 		return errors.New("resident capture does not match an authorized screen call")
 	}
@@ -548,7 +549,7 @@ func captureResidentRegion(ctx context.Context, conn *observationprotocol.Conn, 
 	if err := decodeStrict(call.Arguments, &arguments); err != nil {
 		return fmt.Errorf("decode resident capture arguments: %w", err)
 	}
-	request, err := observer.ParseScreenRegion(arguments, permission.MaxPixels)
+	request, err := observer.ParseScreenRequest(call.Operation, arguments, permission.MaxPixels)
 	if err != nil {
 		return fmt.Errorf("authorize resident capture arguments: %w", err)
 	}

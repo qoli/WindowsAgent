@@ -6,6 +6,7 @@
   "properties": {
     "layout": {"enum": ["NORMAL", "QUAD"]},
     "row": {"type": "integer", "minimum": 1, "maximum": 24},
-    "column": {"type": "integer", "minimum": 1, "maximum": 24}
+    "column": {"type": "integer", "minimum": 1, "maximum": 24},
+    "checkOrigin": {"const": true}
   }
 }

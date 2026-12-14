@@ -21,8 +21,8 @@ func TestFileJSONLinesIsAnObserverOperation(t *testing.T) {
 }
 
 func TestScreenSurfaceIsOnlyBoundedRegionRead(t *testing.T) {
-	if !OperationAllowed(NamespaceScreen, "readRegion") {
-		t.Fatal("generic screen.readRegion is unavailable")
+	if !OperationAllowed(NamespaceScreen, "readRegion") || !OperationAllowed(NamespaceScreen, "readRegions") {
+		t.Fatal("bounded screen reads are unavailable")
 	}
 	for _, operation := range []string{"capture", "findCompass", "readScreen"} {
 		if OperationAllowed(NamespaceScreen, operation) {

@@ -141,14 +141,8 @@ func (c *PersistentCapturer) Capture(ctx context.Context, request capture.Reques
 }
 
 func (c *PersistentCapturer) CaptureRegion(ctx context.Context, request capture.RegionRequest) (capture.RegionResult, error) {
-	if err := request.Region.Validate(); err != nil {
+	if err := validateRegionRequest(request); err != nil {
 		return capture.RegionResult{}, err
-	}
-	if request.Sampling != capture.SamplingReference && request.Sampling != capture.SamplingNative {
-		return capture.RegionResult{}, errors.New("region sampling must equal reference or native")
-	}
-	if request.MaxPixels == 0 || request.MaxPixels > 262_144 {
-		return capture.RegionResult{}, errors.New("region maxPixels must be from 1 through 262144")
 	}
 	response, err := c.request(ctx, persistentRequest{ctx: ctx, kind: persistentRegion, region: request})
 	if err != nil {
@@ -460,7 +454,7 @@ func captureFreshRequest(request persistentRequest, logger *slog.Logger, winRTDe
 	case persistentFull:
 		response.full, response.err = captureFullFrame(captured, request.full)
 	case persistentRegion:
-		response.region, response.err = captureRegionFrame(captured, request.region, shader)
+		response.region, response.err = captureRegionFrame(request.ctx, captured, request.region, shader)
 	default:
 		response.err = errors.New("unknown persistent WGC request kind")
 	}

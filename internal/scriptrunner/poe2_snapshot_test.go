@@ -8,7 +8,9 @@ import (
 	"testing"
 
 	"github.com/qoli/WindowsAgent/internal/inputaction"
+	"github.com/qoli/WindowsAgent/internal/observer"
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
+	"github.com/qoli/WindowsAgent/internal/regionbatch"
 	"github.com/qoli/WindowsAgent/internal/scriptpackage"
 )
 
@@ -20,7 +22,60 @@ type snapshotFrame struct {
 	total int
 }
 
+// Match the native viewport rounding of the real Observer, including
+// two-pixel strips projected from a single reference row.
+func nativeBatch(args map[string]any, bad string, pixel func(x, y, top int) int) (any, int, error) {
+	req, err := observer.ParseScreenRequest("readRegions", args, 65536)
+	if err != nil {
+		return nil, 0, err
+	}
+	plan, err := regionbatch.Map(req, 2560, 1440)
+	if err != nil {
+		return nil, 0, err
+	}
+	parts := make([]any, len(plan.Regions))
+	for n, box := range plan.Regions {
+		pix := make([]any, box.Width*box.Height)
+		for i := range pix {
+			pix[i] = int64(pixel(box.Left+i%box.Width, box.Top+i/box.Width, box.Top))
+		}
+		if bad == "pixels" && n == len(parts)-1 {
+			pix = pix[1:]
+		}
+		if bad == "box" && n == len(parts)-1 {
+			box.Top++
+		}
+		parts[n] = map[string]any{
+			"physicalRegion": map[string]any{"left": box.Left, "top": box.Top, "width": box.Width, "height": box.Height},
+			"image":          map[string]any{"width": box.Width, "height": box.Height, "encoding": "rgb24-packed", "pixels": pix},
+		}
+	}
+	pid, width, exe := 7, 2560, "PathOfExileSteam.exe"
+	switch bad {
+	case "exe":
+		exe = "outside.exe"
+	case "pid":
+		pid = 0
+	case "width":
+		width = 1920
+	case "short":
+		parts = parts[:len(parts)-1]
+	case "reordered":
+		parts[0], parts[1] = parts[1], parts[0]
+	}
+	return map[string]any{
+		"sampling": "native", "regions": parts,
+		"frame": map[string]any{"width": width, "height": 1440, "capturedAt": "2026-01-01T00:00:01Z", "foreground": map[string]any{"processId": pid, "executableName": exe}},
+	}, plan.Pixels, nil
+}
+
 func (b *snapshotFrame) Call(_ context.Context, ns, op string, args map[string]any) (any, error) {
+	if ns == "screen" && op == "readRegions" {
+		b.calls++
+		result, total, err := nativeBatch(args, b.bad, func(x, y, top int) int { return b.pixel(x, y) })
+		b.total += total
+		return result, err
+	}
 	if ns != "screen" || op != "readRegion" || args["sampling"] != "native" {
 		return nil, fmt.Errorf("unexpected operation %s.%s %v", ns, op, args)
 	}
@@ -183,6 +238,15 @@ func TestPoE2SnapshotPanel(t *testing.T) {
 						return 0xcd6240
 					}
 				}
+				if x == 862 {
+					return 0x53452d
+				}
+				if x == 863 {
+					return 0
+				}
+				if y >= 172 && y < 176 && (x-22)%70 == 0 {
+					return 0x806050
+				}
 				if x >= 856 && x < 860 && (y-168)%35 == 0 {
 					if kind == "dense" || kind == "unclear" && y < 600 {
 						return 0x3c3145
@@ -209,8 +273,8 @@ func TestPoE2SnapshotPanel(t *testing.T) {
 				if err != nil || out["panel"] != "STASH" || out["layout"] != want {
 					t.Fatal(out, err)
 				}
-				if kind == "dense" && b.calls != 3 {
-					t.Fatal("grid page should need only title, edge and index")
+				if kind == "dense" && (b.calls != 1 || b.total != 65360) {
+					t.Fatal("expected a bounded survey of the perimeter and active tab")
 				}
 				return
 			}
@@ -256,12 +320,12 @@ func TestPoE2SnapshotVerifyLayout(t *testing.T) {
 				return 0
 			}}
 			discovered, err := readSnapshotFrame(t, "snapshot-panel", b, map[string]any{})
-			if err != nil || discovered["layout"] != layout || b.calls < 4 {
+			if err != nil || discovered["layout"] != layout || b.calls != 1 {
 				t.Fatal(discovered, b.calls, err)
 			}
 			b.calls, b.total = 0, 0
 			verified, err := readSnapshotFrame(t, "snapshot-panel", b, map[string]any{"verifyLayout": layout})
-			if err != nil || verified["layout"] != layout || verified["selected"] != 1. || verified["section"] != discovered["section"] || b.calls != 3 {
+			if err != nil || verified["layout"] != layout || verified["selected"] != 1. || verified["section"] != discovered["section"] || b.calls != 1 {
 				t.Fatal(verified, b.calls, err)
 			}
 			b.calls, b.total = 0, 0
@@ -269,7 +333,7 @@ func TestPoE2SnapshotVerifyLayout(t *testing.T) {
 			if layout == wrong {
 				wrong = "GEMS_VISIBLE"
 			}
-			if _, err := readSnapshotFrame(t, "snapshot-panel", b, map[string]any{"verifyLayout": wrong}); err == nil || b.calls != 2 {
+			if _, err := readSnapshotFrame(t, "snapshot-panel", b, map[string]any{"verifyLayout": wrong}); err == nil || b.calls != 1 {
 				t.Fatal("failed to stop on missing layout signature", b.calls, err)
 			}
 		})
@@ -277,20 +341,23 @@ func TestPoE2SnapshotVerifyLayout(t *testing.T) {
 }
 
 func TestPoE2TintedQuadGrid(t *testing.T) {
-	for _, test := range []string{"tinted", "missing-row", "false-pitch", "wrong-layout"} {
+	for _, test := range []string{"tinted", "missing-row", "alternating"} {
 		t.Run(test, func(t *testing.T) {
 			b := &stashBroker{layout: "QUAD_TOP", pixel: func(x, y int) int {
 				if y == 88 {
 					return 0xffdf80
 				}
+				if x == 863 {
+					return 0
+				}
 				if (x-22)%35 != 0 || test == "missing-row" && y >= 252 && y < 256 {
 					return 0x02023e
 				}
 				// Wide items can hide alternating sets of the vertical dividers.
-				if (x-57)%70 == 0 && x < 540 && (test == "false-pitch" || y < 300) {
+				if (x-57)%70 == 0 && x < 540 && (test == "alternating" || y < 300) {
 					return 0x02023e
 				}
-				if (x-92)%70 == 0 && x < 440 && y > 300 && test != "false-pitch" {
+				if (x-92)%70 == 0 && x < 440 && y > 300 && test != "alternating" {
 					return 0x02023e
 				}
 				if x > 550 {
@@ -298,12 +365,9 @@ func TestPoE2TintedQuadGrid(t *testing.T) {
 				}
 				return 0x3c3145
 			}}
-			if test == "wrong-layout" {
-				b.layout = "NORMAL"
-			}
 			slots, err := readStash(t, b)
-			if test == "tinted" {
-				if err != nil || len(slots) != 288 || b.calls != 13 {
+			if test != "missing-row" {
+				if err != nil || len(slots) != 288 || b.calls != 1 {
 					t.Fatal(len(slots), err)
 				}
 			} else if err == nil {
@@ -313,16 +377,87 @@ func TestPoE2TintedQuadGrid(t *testing.T) {
 	}
 }
 
+func TestPoE2StashLayoutAuthority(t *testing.T) {
+	for _, test := range []struct {
+		name, layout string
+		ok           bool
+	}{
+		{"packed", "QUAD", true}, {"packed", "NORMAL", false},
+		{"ordinary", "NORMAL", true}, {"ordinary", "QUAD", false},
+		{"false-pitch", "NORMAL", false}, {"false-pitch", "QUAD", false},
+		{"no-rim", "QUAD", false}, {"solid-icon", "QUAD", false},
+		{"unselected-icon", "QUAD", false}, {"trimmed-icon", "QUAD", false},
+		{"standalone", "NORMAL", true}, {"standalone", "QUAD", false},
+	} {
+		t.Run(test.name+"/"+test.layout, func(t *testing.T) {
+			b := &snapshotFrame{pixel: func(x, y int) int {
+				if y >= 76 && y < 112 {
+					if y == 93 || y == 94 || y == 105 {
+						return 0
+					}
+					return 0xffdf80
+				}
+				if x >= 884 && test.name != "standalone" {
+					if y == 120 || y == 188 || x == 887 {
+						return 0x866942
+					}
+					if x >= 895 && x < 911 && y >= 135 && y <= 143 {
+						return 0xcd6240
+					}
+					if x >= 921 && x <= 937 && y >= 131 && y <= 147 {
+						if test.name == "solid-icon" {
+							return 0xbcb531
+						}
+						if test.name == "unselected-icon" || test.name == "trimmed-icon" && x > 929 && y > 139 {
+							return 0
+						}
+						if test.name != "ordinary" && test.name != "false-pitch" && x != 929 && y != 139 {
+							return 0xbcb531
+						}
+					}
+					if test.name == "unselected-icon" && x >= 921 && x <= 937 && x != 929 && y >= 162 && y <= 178 && y != 170 {
+						return 0xbcb531
+					}
+					return 0
+				}
+				if x == 862 && test.name != "no-rim" {
+					return 0x54462d
+				}
+				if x == 863 {
+					return 0
+				}
+				if test.name == "ordinary" || test.name == "standalone" {
+					// Every slot occupied by a 2 x 4 item.
+					if (x-22)%140 == 0 || (y-168)%280 == 0 {
+						return 0x806050
+					}
+				}
+				if test.name == "false-pitch" && (x-22)%60 == 0 {
+					return 0x806050
+				}
+				return 0x02023e
+			}}
+			got, err := readSnapshotFrame(t, "snapshot-panel", b, map[string]any{"verifyLayout": test.layout})
+			if (err == nil) != test.ok || test.ok && got["layout"] != test.layout {
+				t.Fatalf("%s %v %v", test.name, got, err)
+			}
+			if test.ok && test.name == "packed" && b.calls != 1 {
+				t.Fatal("type icon should not require interior grid samples")
+			}
+		})
+	}
+}
+
 func TestPoE2DenseQuadRightRail(t *testing.T) {
-	for _, variant := range []string{"rim", "three-lines", "two-lines", "gap", "wrong-colour", "no-rail", "too-few", "false-pitch"} {
+	for _, variant := range []string{"rim", "three-lines", "two-lines", "gap", "recoloured", "no-rail", "fourteen", "packed"} {
 		t.Run(variant, func(t *testing.T) {
-			b := &stashBroker{layout: "QUAD_TOP", pixel: func(x, y int) int {
+			b := &stashBroker{layout: "QUAD_BOTTOM", pixel: func(x, y int) int {
 				if y == 88 {
 					return 0xffdf80
 				}
 				switch x {
 				case 862:
-					if variant == "no-rail" {
+					if variant == "no-rail" || variant == "two-lines" && y%4 < 2 || variant == "three-lines" && y%4 == 0 {
 						return 0
 					}
 					return 0x564a30
@@ -332,17 +467,14 @@ func TestPoE2DenseQuadRightRail(t *testing.T) {
 					}
 					return 0
 				case 864:
-					if variant == "wrong-colour" {
+					if variant == "recoloured" {
 						return 0x808000
-					}
-					if variant == "two-lines" && y%4 < 2 || variant == "three-lines" && y%4 == 0 {
-						return 0
 					}
 					return 0x803b00
 				}
-				// Nine wide items obscure alternate internal rails on one row.
-				if (x-57)%70 == 0 && (variant == "false-pitch" || y >= 324 && y < 328) &&
-					(x < 650 || variant == "too-few" && x == 687) {
+				// Row 23 under ten two-cell items, or every row under twelve.
+				if (x-57)%70 == 0 && (variant == "packed" || y >= 952 && y < 956 &&
+					(x < 650 || variant == "fourteen" && x == 687)) {
 					return 0x02023e
 				}
 				if (x-22)%35 == 0 {
@@ -351,9 +483,14 @@ func TestPoE2DenseQuadRightRail(t *testing.T) {
 				return 0x02023e
 			}}
 			slots, err := readStash(t, b)
-			if variant == "rim" || variant == "three-lines" {
-				if err != nil || len(slots) != 288 || b.calls != 13 {
+			if variant != "two-lines" && variant != "gap" && variant != "no-rail" {
+				if err != nil || len(slots) != 288 || b.calls != 1 {
 					t.Fatal(len(slots), b.calls, err)
+				}
+				for i, slot := range slots {
+					if slot.Row != 13+i/24 || slot.Column != 1+i%24 || slot.X != 40+i%24*35 || slot.Y != 606+i/24*35 {
+						t.Fatal("shifted grid", i, slot)
+					}
 				}
 			} else if err == nil {
 				t.Fatal("accepted insufficient quad evidence")
@@ -390,7 +527,7 @@ func TestPoE2SnapshotGroupCounters(t *testing.T) {
 			out, err := readSnapshotFrame(t, "stash-special", b, map[string]any{"layout": "WAYSTONES", "section": 1})
 			if pattern == "pid" {
 				if err == nil {
-					t.Fatal("changed PID")
+					t.Fatal("invalid batch PID")
 				}
 				return
 			}
@@ -504,6 +641,46 @@ func TestPoE2SnapshotSlotBindings(t *testing.T) {
 				}
 				check(int(s["x"].(float64)), int(s["y"].(float64)))
 			}
+		}
+	}
+}
+
+func TestPoE2CleanupRejectsInteriorHover(t *testing.T) {
+	for _, layout := range []string{"NORMAL", "QUAD"} {
+		pitch := 70
+		if layout == "QUAD" {
+			pitch = 35
+		}
+		for _, neighbor := range []string{"none", "left", "above", "bad-region"} {
+			t.Run(layout+"/"+neighbor, func(t *testing.T) {
+				f := &snapshotFrame{pixel: func(x, y int) int {
+					col, row := (x-22)/pitch, (y-168)/pitch
+					if col >= 3 && col < 5 && row >= 5 && row < 9 || neighbor == "left" && col == 2 && row == 5 || neighbor == "above" && col == 3 && row == 4 {
+						return 0x094209
+					}
+					return 0x101020
+				}}
+				if neighbor == "bad-region" {
+					f.bad = "reordered"
+				}
+				got, err := readSnapshotFrame(t, "stash-footprint", f, map[string]any{"row": 6, "column": 4, "layout": layout, "checkOrigin": true})
+				if f.calls != 1 {
+					t.Fatal("expected a single native frame")
+				}
+				if neighbor == "bad-region" {
+					if err == nil {
+						t.Fatal("accepted reordered batch")
+					}
+					return
+				}
+				w, h := 0., 0.
+				if neighbor == "none" {
+					w, h = 2, 4
+				}
+				if err != nil || got["width"] != w || got["height"] != h {
+					t.Fatal(got, err)
+				}
+			})
 		}
 	}
 }

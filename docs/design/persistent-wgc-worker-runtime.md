@@ -92,6 +92,15 @@ runtime logs remain private operator data.
 
 ## Protocol and lifecycle
 
+Protocol `2026-12-13-persistent-wgc-regions-v3` adds ordered, native
+multi-region requests to `capture/region`. A request uses either the single
+rectangle or an array of up to 16 rectangles. The worker maps and budgets
+the whole array before reading pixels. It stacks adjacent equal-width source
+boxes in a D3D11 texture and reads the group at native density. A width change
+or a texture-height limit starts another group on the same captured frame.
+The response supplies ordered physical rectangles and one contiguous pixel
+buffer. Cancellation or a failed group discards the entire batch.
+
 The first message must negotiate the exact protocol version and return the
 worker PID, WGC backend, persistence flag, verified border state, and current
 monitor support. Initialization and every later call carry distinct bounded

@@ -19,6 +19,8 @@ type snapshotUI struct {
 	fault, panel                                      string
 	tab, section, clock, clicks, checks, scans, moves int
 	measurements, jumps                               int
+	tabKeys, currencyReads                            int
+	firstCurrency                                     string
 	scanned                                           []int
 	cancel                                            context.CancelFunc
 	key                                               *inputaction.Package
@@ -59,20 +61,57 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			}
 		}
 		out["panel"], out["selected"], out["tabCount"], out["layout"], out["section"] = u.panel, tab, 4, kind, section
+		if tab == 3 && (u.scans == 1 || u.fault == "late-open") {
+			u.currencyReads++
+			switch u.currencyReads {
+			case 1:
+				if strings.HasPrefix(u.fault, "late-") {
+					u.firstCurrency = stamp
+					out["layout"] = "UNSUPPORTED"
+				}
+			case 2:
+				switch u.fault {
+				case "late-pid":
+					out["processId"] = 8
+				case "late-selection":
+					out["selected"] = 2
+				case "late-count":
+					out["tabCount"] = 5
+				case "late-stale":
+					out["capturedAt"] = u.firstCurrency
+				case "late-child":
+					return nil, errors.New("entry observation failed")
+				case "changed-known":
+					out["layout"] = "UNSUPPORTED"
+				}
+			}
+		}
 	case "poe2/snapshot-key":
 		if err := u.key.ValidateInput(in); err != nil {
 			return nil, err
 		}
 		switch in["key"] {
+		case "ESCAPE":
+			if u.panel != "STASH" {
+				return nil, errors.New("unexpected Escape")
+			}
+			if u.fault != "blocked-close" {
+				u.panel = "HUD"
+			}
 		case "C":
+			if u.panel == "STASH" {
+				return nil, errors.New("still in stash")
+			}
 			if u.panel == "CHARACTER" {
 				u.panel = "HUD"
 			} else if u.fault != "ignored" {
 				u.panel = "CHARACTER"
 			}
 		case "LEFT":
+			u.tabKeys++
 			u.tab--
 		case "RIGHT":
+			u.tabKeys++
 			if u.fault != "stuck" {
 				u.tab++
 			}
@@ -225,11 +264,19 @@ func TestPoE2Snapshot(t *testing.T) {
 		}
 	}
 	failures := map[string]string{
-		"guild": "NOT_UNIQUE", "ambiguous": "NOT_UNIQUE", "ignored": "PANEL_MISMATCH", "moved": "LABEL_CHANGED", "lost": "PID_CHANGED", "stale": "STALE_FRAME",
+		"late-pid": "PID_CHANGED", "late-selection": "TAB_CHANGED", "late-count": "TAB_CHANGED",
+		"late-stale": "STALE_FRAME", "late-child": "entry observation failed", "changed-known": "LAYOUT_CHANGED",
+		"blocked-close": "PANEL_MISMATCH",
+		"guild":         "NOT_UNIQUE", "ambiguous": "NOT_UNIQUE", "ignored": "PANEL_MISMATCH", "moved": "LABEL_CHANGED", "lost": "PID_CHANGED", "stale": "STALE_FRAME",
 		"provider": "OCR_SOURCE", "cancel": "cancel", "stuck": "TAB_CHANGED", "section": "WRONG_SECTION", "not-opened": "PANEL_MISMATCH", "broken": "broken scan", "invalid": "schema",
 		"content-changed": "SECTION_CONTENT_CHANGED", "selection-changed": "SECTION_SELECTION_CHANGED", "missed-tab": "TAB_CHANGED",
 	}
-	for _, test := range []string{"success", "forward", "open", "missing-gem", "unsupported", "counter", "invalid", "guild", "ambiguous", "ignored", "moved", "lost", "stale", "provider", "cancel", "stuck", "section", "not-opened", "broken", "content-changed", "selection-changed", "missed-tab"} {
+	for _, test := range []string{
+		"success", "forward", "open", "open-stash", "blocked-close", "missing-gem", "unsupported", "counter",
+		"invalid", "guild", "ambiguous", "ignored", "moved", "lost", "stale", "provider", "cancel", "stuck",
+		"section", "not-opened", "broken", "content-changed", "selection-changed", "missed-tab",
+		"late-open", "late-tab", "late-pid", "late-selection", "late-count", "late-stale", "late-child", "changed-known",
+	} {
 		t.Run(test, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -237,18 +284,41 @@ func TestPoE2Snapshot(t *testing.T) {
 			if test == "open" {
 				u.panel = "CHARACTER"
 			}
+			if test == "open-stash" || test == "blocked-close" {
+				u.panel, u.tab = "STASH", 3
+			}
 			rep := &fixtureReporter{}
 			in := snapshotObject{"modifier": "CTRL"}
 			if test == "invalid" {
 				in["x"] = 123
 			}
 			data, err := (Runner{Sleep: immediateSleep}).Run(ctx, pkg, in, u, rep)
+			settles := 0
+			for _, payload := range rep.payloads {
+				if strings.Contains(string(payload), `"SETTLE"`) {
+					settles++
+				}
+			}
+			wantSettle := 0
+			if strings.HasPrefix(test, "late-") || test == "unsupported" {
+				wantSettle = 1
+			}
+			if settles != wantSettle {
+				t.Fatalf("settles=%d, want %d", settles, wantSettle)
+			}
+			if test == "late-tab" && (u.tabKeys != 4 || u.currencyReads != 3) {
+				t.Fatalf("expected one observation without extra navigation, keys=%d reads=%d", u.tabKeys, u.currencyReads)
+			}
 			if want := failures[test]; want != "" {
 				if err == nil || !strings.Contains(err.Error(), want) {
 					t.Fatalf("want %s, got %v", want, err)
 				}
 				switch test {
 				case "broken", "section", "stuck", "not-opened":
+				case "late-pid", "late-selection", "late-count", "late-stale", "late-child", "changed-known":
+					if u.tab != 3 || u.tabKeys != 2 || u.currencyReads != 2 || u.scans != 1 || u.jumps != 0 {
+						t.Fatal("continued after unverified currency selection")
+					}
 				case "missed-tab":
 					if u.jumps != 1 || u.tab != 1 {
 						t.Fatal("repeated unconfirmed click")
@@ -328,13 +398,17 @@ func (c *itemScan) Call(ctx context.Context, id string, in snapshotObject) (json
 		if c.scenario == "bad-pid" {
 			pid = 99
 		}
-		if c.scenario == "obscured" {
+		if c.scenario == "obscured" || (c.scenario == "late" || c.scenario == "stale-hover") && c.footprint == 1 {
 			width, height = 0, 0
 		}
 		if c.scenario == "invalid-shape" {
 			height = 3
 		}
-		return json.Marshal(snapshotObject{"width": width, "height": height, "processId": pid, "capturedAt": "2026-01-01T00:00:10Z"})
+		stamp := 10 + c.footprint
+		if c.scenario == "stale-hover" {
+			stamp = 10
+		}
+		return json.Marshal(snapshotObject{"width": width, "height": height, "processId": pid, "capturedAt": fmt.Sprintf("2026-01-01T00:00:%02dZ", stamp)})
 	}
 	raw, err := c.stashCaller.Call(ctx, id, in)
 	if err != nil || id != "poe2/stash-grid" {
@@ -371,7 +445,7 @@ func TestPoE2SnapshotItems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, scenario := range []string{"identical", "empty", "cancel", "budget", "invalid-shape", "bad-pid", "obscured", "no-update", "invalid-input"} {
+	for _, scenario := range []string{"identical", "late", "stale-hover", "empty", "cancel", "budget", "invalid-shape", "bad-pid", "obscured", "no-update", "invalid-input"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -390,7 +464,7 @@ func TestPoE2SnapshotItems(t *testing.T) {
 			if c.moves > 0 && !c.parked {
 				t.Fatal("failed to park")
 			}
-			if fail := map[string]string{"invalid-input": "schema", "budget": "budget", "bad-pid": "PID", "invalid-shape": "conflicts", "cancel": "cancel"}[scenario]; fail != "" {
+			if fail := map[string]string{"invalid-input": "schema", "budget": "budget", "bad-pid": "PID", "invalid-shape": "conflicts", "cancel": "cancel", "stale-hover": "Stale"}[scenario]; fail != "" {
 				if err == nil || !strings.Contains(err.Error(), fail) {
 					t.Fatalf("want %s, got %v", fail, err)
 				}
@@ -414,6 +488,10 @@ func TestPoE2SnapshotItems(t *testing.T) {
 				t.Fatal(err)
 			}
 			switch scenario {
+			case "late":
+				if result.Result != "COMPLETE" || c.footprint != 3 || c.copies != 2 || c.moves != 3 {
+					t.Fatal("settling a late highlight must not repeat input")
+				}
 			case "identical":
 				if result.Result != "COMPLETE" || result.Copied != 2 || c.footprint != 2 || c.sweeps != 2 || result.Cells[0].Name != result.Cells[2].Name || result.Cells[0].Width != 2 || result.Cells[2].Height != 2 {
 					t.Fatal("two identical adjacent items must remain distinct")

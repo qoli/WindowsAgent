@@ -80,6 +80,10 @@ func TestValidateManifestAcceptsScreenOnlyPermission(t *testing.T) {
 	if err := validateManifest(manifest); err != nil {
 		t.Fatalf("screen-only manifest: %v", err)
 	}
+	manifest.Permissions.Screen.Operations = []string{"readRegions"}
+	if err := validateManifest(manifest); err != nil {
+		t.Fatalf("batch-only manifest: %v", err)
+	}
 	manifest.Permissions.Screen.MaxPixels = 65537
 	if err := validateManifest(manifest); err == nil {
 		t.Fatal("manifest accepted more than 65536 screen pixels")

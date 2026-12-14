@@ -172,8 +172,8 @@ func classifyWGCObservationRetry(err error) (wgcObservationRetryKind, bool) {
 	}
 	if typed.Code == "JOB_BROKER_FAILED" && typed.Stage == "brokering-observer-calls" {
 		message := typed.Error()
-		if strings.Contains(message, "read observer response for screen.readRegion") &&
-			strings.Contains(message, "read frame header: EOF") {
+		if strings.Contains(message, "read observer response for screen.readRegion: read frame header: EOF") ||
+			strings.Contains(message, "read observer response for screen.readRegions: read frame header: EOF") {
 			return wgcObservationRetryObserverEOF, true
 		}
 	}

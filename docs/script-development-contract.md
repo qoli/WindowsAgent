@@ -144,7 +144,7 @@ The current allowed permission operations are:
 ```text
 memory: modules, regions, scan, resolveRip, readBatch, readStrided
 file:   list, stat, read, readJson, hash, openBlob
-screen: readRegion
+screen: readRegion, readRegions
 ```
 
 Manifest operations use the camel-case names above. Starlark receives only
@@ -157,8 +157,9 @@ declarations use a supported portable resolver, currently
 a canonical relative path. They must
 not encode a private machine identity or absolute path.
 
-Screen permissions require `maxCalls: 1` and positive `maxPixels` no greater
-than 65,536. Every `readRegion` call must provide `x`, `y`, `w`, and `h` inside
+Screen permissions require `maxCalls` from 1 to 16 and positive cumulative
+`maxPixels` no greater than 65,536. Each call captures a fresh frame.
+Every `readRegion` call must provide `x`, `y`, `w`, and `h` inside
 the fixed 1920x1080 reference coordinate space and an explicit `sampling`
 value of `reference` or `native`. Core maps through a centered 16:9 viewport.
 Reference sampling returns exactly `w` by `h` pixels; native sampling preserves
@@ -169,6 +170,15 @@ screen-capture failure may cause Core to replay the complete read-only package;
 exhausted replay remains terminal. UI
 location, sampling choice, color rules, and evidence thresholds belong to the
 package, not Core.
+
+For a fixed layout, declare `readRegions` separately and call
+`observer.screen.read_regions(regions=[{"x": 20, "y": 40, "w": 60, "h": 3}, ...], sampling="native")`.
+Supply 1–16 rectangles in the same reference space. This costs one call.
+Every mapped pixel counts, including overlaps. The response shares one
+`frame`, `viewport`, `sampling` and `coordinateSpace`. Each entry in
+`regions` has the single-read `region`, `physicalRegion` and `image` fields
+in request order. Check the mapped shape before indexing pixels. Any failed
+rectangle invalidates the entire batch. A later postcondition needs a new call.
 
 The implemented memory target is exactly `rule/current-process`. The launcher
 derives its executable from the owning `Rules/<Executable.exe>/` folder.

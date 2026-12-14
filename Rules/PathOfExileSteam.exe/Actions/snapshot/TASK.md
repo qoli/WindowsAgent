@@ -17,7 +17,9 @@ restore prior clipboard contents. Only click the verified personal stash
 label, verified pinned list rows or fixed section buttons. No item clicks,
 transfers, crafting, purchases or combat.
 
-1. Check the live Steam PID and HUD. Use the keyboard character sheet if open,
+1. Check the live Steam PID. If the verified personal stash is already open,
+   press Escape once and require the same PID and HUD. Never dismiss other
+   dialogs. Use the keyboard character sheet if open,
    otherwise press C once and require its title. Park away from the fields.
    On `action.poe2.character-frame`, the live watcher takes one cursor-free
    native PNG during a four-second hold. Check the title again before closing.
@@ -36,8 +38,17 @@ transfers, crafting, purchases or combat.
    and after each transition. To reach the initial end or return to Currency
    across two or more rows, revalidate the pinned list, click the target row
    once and require the expected selection. Never skip a page in the scan.
-   Discover the layout after each tab change. On a known currency, gem or
+   Discover the layout after opening the stash or changing tabs. The
+   selected row can appear before its contents. Only if that first frame
+   has a verified selection but an UNSUPPORTED layout, emit SETTLE with
+   UNCLASSIFIED_TAB and take one more observation after 160 ms. Require a
+   newer frame with the same PID, selection and tab count. Send no input.
+   A still unsupported page remains unsupported. Do not settle a failed
+   observation, a changed known layout or a post-scan verification.
+   On a known currency, gem or
    special page, verify its signature directly when checking the same tab.
+   For ordinary and quad tabs, establish the tab type before computing
+   cell centres. Keep the active tab and PID fixed across the two sweeps.
    Use resident WGC grid sweeps, hover extent and fresh foreground-bound
    item copies. Keep distinct adjacent
    identical items. Verify occupancy again after parking. A skipped or

@@ -46,6 +46,8 @@ type BindingSource struct {
 
 type Gesture struct {
 	FieldPattern     string `json:"fieldPattern,omitempty"`
+	LinePattern      string `json:"linePattern,omitempty"`
+	SectionDelimiter string `json:"sectionDelimiter,omitempty"`
 	Type             string `json:"type"`
 	HoldMS           uint32 `json:"holdMs"`
 	HoldMSInputField string `json:"holdMsInputField,omitempty"`
@@ -168,15 +170,22 @@ func validateManifest(manifest Manifest) error {
 	if len(manifest.Bindings) == 0 {
 		return errors.New("input Action bindings must not be empty")
 	}
-	if manifest.Gesture.Type != clipboardcopy.Gesture && manifest.Gesture.FieldPattern != "" {
-		return errors.New("fieldPattern requires copy-fields")
+	gesture := manifest.Gesture
+	if gesture.Type != clipboardcopy.Gesture && (gesture.FieldPattern != "" || gesture.LinePattern != "" || gesture.SectionDelimiter != "") {
+		return errors.New("field projection requires copy-fields")
 	}
 	switch manifest.Gesture.Type {
 	case clipboardcopy.Gesture:
-		if manifest.BindingSource.Type != BindingSourceLiteral || manifest.Selector.InputField != "modifier" || manifest.Gesture != (Gesture{Type: clipboardcopy.Gesture, FieldPattern: manifest.Gesture.FieldPattern}) {
+		if manifest.BindingSource.Type != BindingSourceLiteral || manifest.Selector.InputField != "modifier" || gesture != (Gesture{
+			Type: clipboardcopy.Gesture, FieldPattern: gesture.FieldPattern,
+			LinePattern: gesture.LinePattern, SectionDelimiter: gesture.SectionDelimiter,
+		}) {
 			return errors.New("invalid copy-fields gesture")
 		}
 		if _, err := clipboardcopy.Compile(manifest.Gesture.FieldPattern); err != nil {
+			return err
+		}
+		if _, err := clipboardcopy.CompileSections(gesture.LinePattern, gesture.SectionDelimiter); err != nil {
 			return err
 		}
 		for name, b := range manifest.Bindings {

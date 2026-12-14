@@ -127,6 +127,15 @@ func TestRetryableWGCObservationFailureIsNarrow(t *testing.T) {
 	if kind, ok := classifyWGCObservationRetry(retryable); !ok || kind != wgcObservationRetryObserverEOF {
 		t.Fatal("exact screen.readRegion observer EOF must be retryable")
 	}
+	batch := *retryable
+	batch.Cause = errors.New("read observer response for screen.readRegions: read frame header: EOF")
+	if kind, ok := classifyWGCObservationRetry(&batch); !ok || kind != wgcObservationRetryObserverEOF {
+		t.Fatal("batch response EOF was not classified")
+	}
+	batch.Cause = errors.New("read observer response for screen.readRegionsExtra: read frame header: EOF")
+	if _, ok := classifyWGCObservationRetry(&batch); ok {
+		t.Fatal("unrecognized screen operation became retryable")
+	}
 	captureFailure := &Error{
 		Code:  "SCREEN_CAPTURE_FAILED",
 		Stage: "brokering-observer-call",

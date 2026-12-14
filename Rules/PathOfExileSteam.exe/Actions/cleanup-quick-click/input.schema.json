@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["expectedProcessId", "x", "y", "modifier"],
+  "properties": {
+    "expectedProcessId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+    "x": {"type": "integer", "minimum": 0, "maximum": 2559},
+    "y": {"type": "integer", "minimum": 0, "maximum": 1439},
+    "modifier": {"enum": ["CTRL", "WIN_AS_CTRL"]}
+  },
+  "anyOf": [
+    {
+      "properties": {
+        "x": {"enum": [58, 128, 198, 268, 338, 408, 478, 548, 618, 688, 758, 828]},
+        "y": {"enum": [203, 273, 343, 413, 483, 553, 623, 693, 763, 833, 903, 973]}
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "enum": [
+            40,
+            75,
+            110,
+            145,
+            180,
+            215,
+            250,
+            285,
+            320,
+            355,
+            390,
+            425,
+            460,
+            495,
+            530,
+            565,
+            600,
+            635,
+            670,
+            705,
+            740,
+            775,
+            810,
+            845
+          ]
+        },
+        "y": {
+          "enum": [
+            186,
+            221,
+            256,
+            291,
+            326,
+            361,
+            396,
+            431,
+            466,
+            501,
+            536,
+            571,
+            606,
+            641,
+            676,
+            711,
+            746,
+            781,
+            816,
+            851,
+            886,
+            921,
+            956,
+            991
+          ]
+        }
+      }
+    }
+  ]
+}

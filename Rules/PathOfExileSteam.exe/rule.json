@@ -1,6 +1,6 @@
 {
   "schemaVersion": 6,
-  "description": "Path of Exile 2 Steam character and stash snapshots, inventory scans, verified uncut gem transfers and bounded bottom-row compaction.",
+  "description": "Path of Exile 2 Steam character and stash snapshots, gear review, confirmed equipment withdrawals, inventory scans, verified uncut gem transfers and bounded bottom-row compaction.",
   "runtimeProfiles": {
     "ocr/text-regions": {
       "runtime": "ppocr-onnx-dml-text-regions-worker-v1",
@@ -80,6 +80,34 @@
         "completion": "stream",
         "lifecycle": "linear",
         "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/stash-cleanup": {
+      "path": "Actions/stash-cleanup",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/gear-copy": {
+      "path": "Actions/gear-copy",
+      "runtime": "windows-key-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/cleanup-quick-click": {
+      "path": "Actions/cleanup-quick-click",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
       },
       "registrableAs": []
     },

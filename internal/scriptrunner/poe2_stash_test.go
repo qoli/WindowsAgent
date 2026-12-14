@@ -19,18 +19,11 @@ type stashBroker struct {
 }
 
 func (b *stashBroker) Call(_ context.Context, ns, op string, args map[string]any) (any, error) {
-	if ns != "screen" || op != "readRegion" || args["x"] != int64(15) || args["w"] != int64(636) || args["h"] != int64(3) || args["sampling"] != "native" || b.calls >= 13 {
-		return nil, fmt.Errorf("bad request %v", args)
-	}
-	top := int(args["y"].(int64)) * 4 / 3
 	b.calls++
-	pid := 7
-	if b.bad == "pid" && b.calls > 1 {
-		pid++
+	if ns != "screen" || op != "readRegions" || b.calls != 1 {
+		return nil, fmt.Errorf("expected one batch, got %s.%s call %d", ns, op, b.calls)
 	}
-	pixels := make([]any, 848*4)
-	for n := range pixels {
-		x, y := 20+n%848, top+n/848
+	result, _, err := nativeBatch(args, b.bad, func(x, y, top int) int {
 		v := 0x141414
 		switch {
 		case b.pixel != nil:
@@ -42,6 +35,8 @@ func (b *stashBroker) Call(_ context.Context, ns, op string, args map[string]any
 		case b.bad == "dark" && top == 224:
 			v = 0
 		case b.bad == "geometry":
+			v = 0
+		case x == 863:
 			v = 0
 		case b.layout == "CURRENCY":
 			if y == 832 {
@@ -66,15 +61,9 @@ func (b *stashBroker) Call(_ context.Context, ns, op string, args map[string]any
 		case x%5 == 0:
 			v = 0x080808
 		}
-		pixels[n] = int64(v)
-	}
-	if b.bad == "pixels" {
-		pixels = pixels[1:]
-	}
-	return map[string]any{
-		"frame":    map[string]any{"width": 2560, "height": 1440, "capturedAt": fmt.Sprintf("2026-01-01T00:00:%02dZ", b.calls), "foreground": map[string]any{"processId": pid, "executableName": "PathOfExileSteam.exe"}},
-		"sampling": "native", "physicalRegion": map[string]any{"left": 20, "top": top, "width": 848, "height": 4},
-		"image": map[string]any{"width": 848, "height": 4, "encoding": "rgb24-packed", "pixels": pixels}}, nil
+		return v
+	})
+	return result, err
 }
 
 type stashSlot struct {
@@ -97,8 +86,14 @@ func readStash(t *testing.T, b *stashBroker) ([]stashSlot, error) {
 	if err != nil {
 		return nil, err
 	}
-	var result struct{ Cells []stashSlot }
+	var result struct {
+		Cells []stashSlot
+		Times []string
+	}
 	err = json.Unmarshal(out, &result)
+	if err == nil && (len(result.Times) != 1 || b.calls != 1) {
+		t.Fatal("expected exactly one source frame", result.Times, b.calls)
+	}
 	return result.Cells, err
 }
 
@@ -138,7 +133,7 @@ func TestPoE2StashGrid(t *testing.T) {
 					t.Fatalf("slot %d: %+v", i, c)
 				}
 			}
-			for _, bad := range []string{"header", "geometry", "flat", "pid", "pixels"} {
+			for _, bad := range []string{"header", "geometry", "flat", "pid", "pixels", "width", "exe", "box", "short", "reordered"} {
 				if _, err := readStash(t, &stashBroker{layout: layout, bad: bad}); err == nil {
 					t.Fatal("accepted", bad)
 				}

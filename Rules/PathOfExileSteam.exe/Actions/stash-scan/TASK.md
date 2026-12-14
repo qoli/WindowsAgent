@@ -11,13 +11,12 @@ binding. Validate the panel before input, then park away from items, read the
 baseline, hover occupied positions in order and copy once per position.
 Only accept fresh, foreground-bound item fields. COPY overwrites the clipboard.
 Park after copying or attempt to park on failure/cancellation with the original
-PID. No retry. Stop on a child failure, stale capture, changed PID or page
+PID. Never replay a copy. Stop on a child failure, stale capture, changed PID or page
 evidence, or deadline. Record phase, position, copy progress and elapsed
 time without item text in progress events.
 
 Require a second matching sweep on the same PID after the baseline and
-after any copying. This compares visual occupancy, not identity. Each slot
-is a separate observation. Adjacent equipment cells might be the same
+after any copying. This compares visual occupancy, not identity. Each sweep uses one fresh frame, or two for a quad page. Adjacent equipment cells might be the same
 item. Report only explicit stack counts, never count equipment cells as
 items or infer missing quantities. UNKNOWN, NO_UPDATE or an unreadable
 stack for stackable currency makes the result PARTIAL. Never reuse old text.
@@ -25,7 +24,7 @@ stack for stackable currency makes the result PARTIAL. Never reuse old text.
 Use {"mode":"GRID","layout":"NORMAL"} or e.g.
 {"mode":"COPY","layout":"CURRENCY","modifier":"CTRL"} on the keyboard UI.
 Choose WIN_AS_CTRL only on hosts with that mapping. NORMAL covers 12x12,
-QUAD covers 24x24 in two 12-row sweeps, CURRENCY covers 37 dedicated
+QUAD covers 24x24 in two 12-row batches, CURRENCY covers 37 dedicated
 positions and 14 flexible slots (not the crafting well), GEMS_FIRST_ROW
 covers only the first visible 12 slots of the top group with the list
 scrolled to the start. Rows and columns are one-based in visual order,
@@ -53,3 +52,20 @@ If every position on the initial ITEMS sweep is EMPTY, leave the pointer
 alone. Still require an identical second sweep.
 ITEMS excludes all currency slots. It never claims coverage beyond the
 verified portion of this one page.
+
+For NORMAL and QUAD use the same tab classifier as the snapshot navigator
+before the first sweep and after the final sweep. Require matching type,
+PID, selected row and tab count, strictly increasing sample times and
+exact row-major coverage. A standalone page with the list closed must
+stay unpinned throughout. The calibrated page type fixes the centre of
+every cell independently of how its neighbours are filled.
+
+In ITEMS, only a zero hover extent permits one extra observation after
+120 ms at the same position. Emit SETTLE and require a newer native frame
+on the same PID. No second movement or key press. A second uncertain
+extent stays unresolved. A failed child remains terminal.
+
+Result schema 2 records actual frame times in times and verifiedTimes.
+Each array has one timestamp for a normal, gem or currency view and two
+ordered timestamps for the upper and lower quad halves. Never duplicate a
+time per strip or reuse the initial frame for verification.

@@ -33,6 +33,7 @@ Supported capability surface:
 - `file.readJson`
 - `file.openBlob`
 - `screen.readRegion`
+- `screen.readRegions`
 
 The generic file backend also retains its explicitly declared raw read/hash
 implementation where permitted. `readJson` performs one size-bounded,
@@ -47,6 +48,14 @@ centered 16:9 viewport. Reference sampling returns exactly the requested
 reference dimensions; native sampling preserves the mapped physical pixel
 density.
 
+The `2026-12-13-screen-regions` protocol adds an independently authorized
+`screen.readRegions` operation. The caller supplies only `sampling: "native"`
+and an ordered `regions` array of 1–16 reference rectangles. The Observer
+and broker validate the same pending call. The result shares one capture
+time, viewport and foreground identity across all images. The Observer
+remaps every rectangle, checks the ordered geometry, and splits the packed
+RGB24 data only after confirming the exact aggregate length.
+
 The WGC backend copies only the mapped physical region into a small GPU
 texture. A compute shader performs bilinear reference resizing when requested,
 HDR tone mapping, and RGB24 packing before the bounded output texture is read
@@ -59,7 +68,7 @@ there is no full-frame CPU fallback.
 
 An observation can declare `screen.captureMode: "resident-wgc"` to reuse the
 Capture Agent's existing WGC worker. The Script Runner and Observer still run
-under the job object. After the Observer authorizes a pending `screen.readRegion`,
+under the job object. After the Observer authorizes a pending screen operation,
 it signals the job broker over the inherited pipe. The broker derives the
 rectangle and pixel cap from the original call and gets a fresh frame from the
 resident worker. It sends the region back to that Observer for the usual
@@ -75,8 +84,8 @@ selection and interpretation. There is no legacy `file.decode`.
 
 The manifest supplies operation, call, byte, and screen-pixel budgets. Each
 response records cumulative process bytes read, file bytes read, and returned
-screen pixels. A screen permission authorizes exactly one capture; a future
-multi-region operation must be an atomic protocol addition. Permission denial,
+screen pixels. Each batch uses one call and counts all returned pixels
+including overlaps. A failed batch returns no partial results. Permission denial,
 malformed reference coordinates, unknown sampling, mapped pixel-budget
 exhaustion, shader or capture failure, deadline expiry, process identity drift,
 and file-root escape fail explicitly. Application-level source read failures may be marked

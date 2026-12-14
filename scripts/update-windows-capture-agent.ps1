@@ -48,8 +48,23 @@ function Assert-ConsoleExecutable {
     param([Parameter(Mandatory = $true)][string]$Path)
     $subsystem = Get-WindowsPESubsystem -Path $Path
     if ($subsystem -ne 3) {
-        throw "WGC worker executable must use PE console subsystem 3; found subsystem ${subsystem}: $Path"
+        throw "worker executable must use PE console subsystem 3; found subsystem ${subsystem}: $Path"
     }
+}
+
+# A listener can disappear between the TCP query and Get-Process. Treat a
+# missing owner as startup in progress, but never accept a different executable.
+function Get-AgentListener {
+    $owners = @(Get-NetTCPConnection -State Listen -LocalPort $HealthURI.Port -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty OwningProcess -Unique)
+    if (!$owners.Count) { return }
+    if ($owners.Count -ne 1) { throw "ambiguous agent listener ownership" }
+    $owner = Get-Process -Id $owners[0] -ErrorAction SilentlyContinue
+    if (!$owner) { return }
+    if ($owner.Path -ne $installedExecutable -or $owner.SessionId -eq 0) {
+        throw "health listener is not the installed interactive-session agent"
+    }
+    return $owner
 }
 
 if ($Timeout -le [timespan]::Zero) {
@@ -99,7 +114,41 @@ $installedWorkerHash = if ($installedWorkerExists) {
 } else {
     $null
 }
-if ($installedHash -eq $sourceHash -and $installedWorkerExists -and $installedWorkerHash -eq $sourceWorkerHash) {
+# An existing observation installation must negotiate the same protocol as
+# the Agent. Keep legacy capture-only installations scoped to their two EXEs.
+$binDir = Split-Path -Parent $installedExecutable
+$transactionID = [Guid]::NewGuid().ToString("N")
+$observationNames = @("windows-observation-job.exe", "windows-observation-script-runner.exe", "windows-observer.exe")
+$observation = @()
+$observationHashes = [ordered]@{}
+if (@($observationNames | Where-Object { Test-Path -LiteralPath (Join-Path $binDir $_) }).Count -gt 0) {
+    foreach ($name in $observationNames) {
+        $source = Join-Path (Split-Path -Parent $sourceExecutable) $name
+        $installed = Join-Path $binDir $name
+        foreach ($path in @($source, $installed)) {
+            $file = Get-Item -LiteralPath $path -Force
+            if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "expected a regular observation binary: $path"
+            }
+            Assert-ConsoleExecutable -Path $path
+        }
+        $hash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
+        $previous = (Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash.ToLowerInvariant()
+        $observationHashes[$name] = $hash
+        if ($hash -ne $previous) {
+            $observation += [pscustomobject]@{
+                Source = $source
+                Installed = $installed
+                Expected = $hash
+                Previous = $previous
+                Incoming = Join-Path $binDir (".$name.$transactionID.incoming.exe")
+                Backup = Join-Path $binDir ("$name.pre-update-$transactionID.exe")
+                Replaced = $false
+            }
+        }
+    }
+}
+if ($installedHash -eq $sourceHash -and $installedWorkerExists -and $installedWorkerHash -eq $sourceWorkerHash -and $observation.Count -eq 0) {
     Assert-GUIExecutable -Path $installedExecutable
     $health = Invoke-RestMethod -Method Get -Uri $HealthURI -TimeoutSec 2
     if (-not $health -or $health.status -ne "ok") {
@@ -111,6 +160,7 @@ if ($installedHash -eq $sourceHash -and $installedWorkerExists -and $installedWo
         sha256 = $installedHash
         wgc_worker = $installedWorker
         wgc_worker_sha256 = $installedWorkerHash
+        observation_sha256 = $observationHashes
         pe_subsystem = 2
         task_state = $task.State.ToString()
         health = $health.status
@@ -119,8 +169,6 @@ if ($installedHash -eq $sourceHash -and $installedWorkerExists -and $installedWo
     return
 }
 
-$binDir = Split-Path -Parent $installedExecutable
-$transactionID = [Guid]::NewGuid().ToString("N")
 $incomingExecutable = Join-Path $binDir (".windows-capture-agent." + $transactionID + ".incoming.exe")
 $incomingWorker = Join-Path $binDir (".windows-wgc-worker." + $transactionID + ".incoming.exe")
 $backupExecutable = Join-Path $binDir (
@@ -150,6 +198,15 @@ try {
         Copy-Item -LiteralPath $installedWorker -Destination $backupWorker
     }
 
+    foreach ($item in $observation) {
+        Copy-Item -LiteralPath $item.Source -Destination $item.Incoming
+        Copy-Item -LiteralPath $item.Installed -Destination $item.Backup
+        if ((Get-FileHash -LiteralPath $item.Incoming -Algorithm SHA256).Hash -ne $item.Expected -or
+            (Get-FileHash -LiteralPath $item.Backup -Algorithm SHA256).Hash -ne $item.Previous) {
+            throw "observation binary changed during staging: $($item.Installed)"
+        }
+    }
+
     Stop-ScheduledTask -TaskName $TaskName
     $taskStopped = $true
     $stopDeadline = [DateTime]::UtcNow.Add($Timeout)
@@ -166,29 +223,35 @@ try {
     $agentReplaced = $true
     Move-Item -LiteralPath $incomingWorker -Destination $installedWorker -Force
     $workerReplaced = $true
+    foreach ($item in $observation) {
+        Move-Item -LiteralPath $item.Incoming -Destination $item.Installed -Force
+        $item.Replaced = $true
+    }
     Start-ScheduledTask -TaskName $TaskName
     $taskStopped = $false
 
-    $health = $null
+    $process = $null
     $healthDeadline = [DateTime]::UtcNow.Add($Timeout)
     do {
-        try {
-            $health = Invoke-RestMethod -Method Get -Uri $HealthURI -TimeoutSec 2
-        } catch {
-            $health = $null
+        $candidate = Get-AgentListener
+        if ($candidate) {
+            try {
+                $health = Invoke-RestMethod -Method Get -Uri $HealthURI -TimeoutSec 2
+            } catch {
+                $health = $null
+            }
+            if ($health -and $health.status -eq "ok") {
+                $confirmed = Get-AgentListener
+                if ($confirmed -and $confirmed.Id -eq $candidate.Id -and $confirmed.SessionId -eq $candidate.SessionId) {
+                    $process = $confirmed
+                    break
+                }
+            }
         }
-        if ($health -and $health.status -eq "ok") { break }
         Start-Sleep -Milliseconds 250
     } while ([DateTime]::UtcNow -lt $healthDeadline)
-    if (-not $health -or $health.status -ne "ok") {
-        throw "updated agent did not become healthy at $HealthURI"
-    }
-
-    $listener = Get-NetTCPConnection -State Listen -LocalPort $HealthURI.Port -ErrorAction Stop |
-        Select-Object -First 1
-    $process = Get-Process -Id $listener.OwningProcess -ErrorAction Stop
-    if ($process.Path -ne $installedExecutable -or $process.SessionId -eq 0) {
-        throw "health listener is not the installed interactive-session agent"
+    if (!$process) {
+        throw "updated agent did not establish a stable healthy listener at $HealthURI"
     }
     $deployedHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installedExecutable).Hash.ToLowerInvariant()
     if ($deployedHash -ne $sourceHash) {
@@ -199,8 +262,16 @@ try {
         throw "installed WGC worker hash differs from source"
     }
 
+    foreach ($name in $observationHashes.Keys) {
+        if ((Get-FileHash -LiteralPath (Join-Path $binDir $name) -Algorithm SHA256).Hash -ne $observationHashes[$name]) {
+            throw "installed observation binary hash differs from source: $name"
+        }
+    }
+
     [ordered]@{
         changed = $true
+        observation_sha256 = $observationHashes
+        observation_backups = @($observation | ForEach-Object { $_.Backup })
         executable = $installedExecutable
         sha256 = $deployedHash
         wgc_worker = $installedWorker
@@ -224,6 +295,14 @@ try {
             if ($listener.Count -eq 0) { break }
             Start-Sleep -Milliseconds 200
         } while ([DateTime]::UtcNow -lt $rollbackDeadline)
+        foreach ($item in $observation) {
+            if ($item.Replaced) {
+                Copy-Item -LiteralPath $item.Backup -Destination $item.Installed -Force
+                if ((Get-FileHash -LiteralPath $item.Installed -Algorithm SHA256).Hash -ne $item.Previous) {
+                    throw "observation rollback hash mismatch: $($item.Installed)"
+                }
+            }
+        }
         if ($agentReplaced) {
             Copy-Item -LiteralPath $backupExecutable -Destination $installedExecutable -Force
         }
@@ -251,6 +330,11 @@ try {
     $rollbackState = if ($rollbackHealth -and $rollbackHealth.status -eq "ok") { "rollback healthy" } else { "rollback not verified" }
     throw "agent update failed: $($updateError.Exception.Message); $rollbackState"
 } finally {
+    foreach ($item in $observation) {
+        if (Test-Path -LiteralPath $item.Incoming -PathType Leaf) {
+            Remove-Item -LiteralPath $item.Incoming -Force
+        }
+    }
     if (Test-Path -LiteralPath $incomingExecutable -PathType Leaf) {
         Remove-Item -LiteralPath $incomingExecutable -Force
     }

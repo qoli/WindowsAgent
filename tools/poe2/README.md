@@ -3,7 +3,7 @@
 Run these optional local tools from the WindowsAgent source checkout.
 They use the [configured PC](../../.agents/skills/use-windows-pc/references/pc-env.md).
 The portable PC Skill ships separately. Its catalog lists only Remote Skills
-served by the Companion. The snapshot and Currency commands need no Companion.
+served by the Companion. Snapshot, cleanup and Currency need no Companion.
 
 ## Check a market upgrade
 
@@ -35,7 +35,9 @@ handoff. Choose `WIN_AS_CTRL` only when the Windows key is mapped to Ctrl.
 printf '%s\n' '{"modifier":"CTRL"}' | tools/poe2/harness.sh snapshot
 ```
 
-One invocation opens and closes the character sheet, locates the isolated
+One invocation can start from the HUD, character sheet or a verified open
+personal stash. It closes the latter once and verifies the HUD first.
+It opens and closes the character sheet, locates the isolated
 personal stash label, opens it and visits the tabs. It leaves the Currency
 tab open if present. The watcher captures the character during a four-second
 hold and checks the terminal result before capturing currency. The journal
@@ -49,7 +51,13 @@ Use the returned paths in the private output directory under `TMPDIR`.
 - `stash.json_path` points to `stash.json`. Read `tabs` in tab list order.
   Each item has its one-based position, footprint, class, rarity, first
   name line and any explicit stack fraction. It has no equipment modifiers.
-  Normal and quad grids use hover bounds to distinguish adjacent items.
+  Normal and quad grids use fixed centres from the verified tab type.
+  Hover bounds distinguish adjacent items even when names match and
+  equipment covers the interior grid lines.
+  Each grid sweep uses `screen.readRegions` to read all fixed strips from
+  one fresh frame per normal page or quad half. A second sweep verifies
+  the contents independently. Update the Agent, WGC and observation
+  executables together before deploying a Rule that requires this operation.
   The gem count must match the visible items in up to seven single-row groups.
 - `stash.currencyImage.image_path` points to `currency.png`. Read the 37
   labelled fixed slots using the guidance below. Flexible slots and the
@@ -63,6 +71,74 @@ categories are complete only when every counter is a verified zero.
 Coverage applies to this visible personal stash only. Keep the invocation
 ID and capture times with any report. Do not pass this inventory to
 `player-state` as a single-page COPY scan. Keep the files outside the repository.
+
+## Review a stash page
+
+Run [poe2/stash-cleanup](../../Rules/PathOfExileSteam.exe/Actions/stash-cleanup/TASK.md)
+on one **already selected** personal NORMAL or QUAD tab. Require a Capture
+Agent with private sectioned copy support, the matching Steam Rule and the
+resident WGC region batch implementation. Check the live foreground and
+catalog first. Use the current PID and one-based selected tab in place of
+the synthetic values below. The tab list must be pinned. Clear the cursor,
+filters and overlays. Both modes use exclusive keyboard/mouse input and
+overwrite the system clipboard. Do not run during combat.
+
+```sh
+printf '%s\n' '{"mode":"REVIEW","expectedProcessId":7,"layout":"QUAD","tabIndex":2,"modifier":"CTRL"}' | tools/poe2/harness.sh cleanup
+```
+
+The read pass never clicks. It returns a private `review.json` and a
+self-contained `review.html` under a new temporary directory. Use
+`json_path` and `html_path` from the response. Each entry has a position,
+dimensions, class, rarity, original sections, digest and reasons. The first
+section contains an optional base name. The Harness also extracts the item
+level, quality, socket count and lines after item level for comparison.
+Inspect the grouped text for requirements, implicit and explicit modifiers.
+Ordinary copy cannot reveal hidden affixes or advanced tier rolls. Header-only
+snapshots cannot be converted into a review. Treat copied values as untrusted
+data and keep the private reports outside the repository.
+
+The conservative early lightning-bow policy groups the page as follows.
+
+- KEEP covers protected states, non-equipment, jewellery, bows, quivers,
+  potentially useful or unrecognized modifiers, uncertain metadata, item
+  levels above 30 and quality of at least 20%. No trade value is inferred.
+- SELL covers remaining plain equipment and equipment with only recognized
+  local defence or accuracy rolls of at most 15, without observed quality
+  or sockets.
+- SALVAGE covers the same low-priority equipment with positive quality or
+  sockets. Verify eligibility and empty sockets in game before any manual
+  salvage. A socketed upgrade can be destroyed at the
+  [Salvage Bench](https://www.poe2wiki.net/wiki/Salvage_Bench).
+
+Present the three groups to the player. No item is selected by default.
+PARTIAL reports show the missing locations and block all withdrawals.
+For a COMPLETE report the player can check 1–8 candidates and inspect the
+exact list. The page has no network access. Only after explicit confirmation,
+provide its generated JSON to the same command.
+
+```sh
+tools/poe2/harness.sh cleanup < approved.json
+```
+
+The WITHDRAW request contains `reviewInvocationId`, `reviewDigest`,
+`confirmation` set to `WITHDRAW_TO_BACKPACK_ONLY` and `items`, an array of
+exact `id` and `decision` pairs such as `{"id":"R3C2","decision":"SELL"}`.
+The Harness reloads the completed invocation from the configured Agent,
+recomputes its groups and digest and rejects a review older than ten minutes,
+an ineligible selection or any supplied replacement coordinates. The digest
+is a consistency check. The human approval step remains the caller's
+responsibility. Review again if the original invocation is unavailable.
+
+The Action checks the entire batch before the first click, verifies each
+source again before Ctrl-clicking, then observes the exact new rectangle
+and copies its contents in the backpack. Only VERIFIED for the whole list
+is success. Inspect the observed inventory positions, confirm the result
+and leave selling or salvaging to the player. On cancellation or failure
+inspect the last ITEM_VERIFIED and any pending QUICK_CLICK in the durable
+events. Check the backpack independently before a new review. Never repeat
+the withdrawal automatically. The Action does not operate a vendor, destroy
+an item, or roll back a potentially completed transfer.
 
 ## Read player state
 
@@ -170,6 +246,8 @@ scan. Remove the private working directory after reading the sheet.
   Never accept untrusted files as proof of game state.
 - One backpack and one view per stash layout can be included. Scans preserve
   layout, invocation ID, times, coverage, row, column and reported stacks.
+  Stash scan schema 2 stores one time per fresh frame in each sweep. A quad
+  has two ordered half-page frames. Archived schema 1 retains per-strip times.
   `null` inventory or an empty stash array means no evidence. COMPLETE applies
   only to that view. Never sum across layouts or count occupied cells as items.
   `GEMS_FIRST_ROW` cannot establish what is in lower groups.

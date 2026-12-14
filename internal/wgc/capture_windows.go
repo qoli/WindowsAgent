@@ -20,6 +20,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/capture"
 	"github.com/qoli/WindowsAgent/internal/foreground"
 	"github.com/qoli/WindowsAgent/internal/pixels"
+	"github.com/qoli/WindowsAgent/internal/regionbatch"
 	"github.com/qoli/WindowsAgent/internal/videocapture"
 	"github.com/whiteboxsolutions/go-ole"
 	winapirt "github.com/whiteboxsolutions/winapi/winrt"
@@ -571,35 +572,68 @@ func fitInside(width, height, maxWidth, maxHeight int) (int, int) {
 	return max(1, int(math.Round(float64(width)*scale))), max(1, int(math.Round(float64(height)*scale)))
 }
 
-func (c *Capturer) CaptureRegion(ctx context.Context, request capture.RegionRequest) (capture.RegionResult, error) {
+func validateRegionRequest(request capture.RegionRequest) error {
+	if request.Regions != nil {
+		return regionbatch.Validate(request)
+	}
 	if err := request.Region.Validate(); err != nil {
-		return capture.RegionResult{}, err
+		return err
 	}
 	if request.Sampling != capture.SamplingReference && request.Sampling != capture.SamplingNative {
-		return capture.RegionResult{}, errors.New("region sampling must equal reference or native")
+		return errors.New("region sampling must equal reference or native")
 	}
 	if request.MaxPixels == 0 || request.MaxPixels > 262_144 {
-		return capture.RegionResult{}, errors.New("region maxPixels must be from 1 through 262144")
+		return errors.New("region maxPixels must be from 1 through 262144")
+	}
+	return nil
+}
+
+func (c *Capturer) CaptureRegion(ctx context.Context, request capture.RegionRequest) (capture.RegionResult, error) {
+	if err := validateRegionRequest(request); err != nil {
+		return capture.RegionResult{}, err
 	}
 
 	var result capture.RegionResult
 	err := c.withCapturedFrame(ctx, "region", false, func(frame capturedFrame) error {
 		var processErr error
-		result, processErr = captureRegionFrame(frame, request, nil)
+		result, processErr = captureRegionFrame(ctx, frame, request, nil)
 		return processErr
 	})
 	return result, err
 }
 
-func captureRegionFrame(frame capturedFrame, request capture.RegionRequest, shader unsafe.Pointer) (capture.RegionResult, error) {
-	if err := request.Region.Validate(); err != nil {
+func captureRegionFrame(ctx context.Context, frame capturedFrame, request capture.RegionRequest, shader unsafe.Pointer) (capture.RegionResult, error) {
+	if err := validateRegionRequest(request); err != nil {
 		return capture.RegionResult{}, err
 	}
-	if request.Sampling != capture.SamplingReference && request.Sampling != capture.SamplingNative {
-		return capture.RegionResult{}, errors.New("region sampling must equal reference or native")
-	}
-	if request.MaxPixels == 0 || request.MaxPixels > 262_144 {
-		return capture.RegionResult{}, errors.New("region maxPixels must be from 1 through 262144")
+	if request.Regions != nil {
+		plan, err := regionbatch.Map(request, frame.width, frame.height)
+		if err != nil {
+			return capture.RegionResult{}, err
+		}
+		if shader == nil {
+			shader, err = createRegionComputeShader(frame.device)
+			if err != nil {
+				return capture.RegionResult{}, capture.Failure("capture_region_shader_failed", "failed to create the region sampling shader", err)
+			}
+			defer release(shader)
+		}
+		source, err := openRegionSource(frame)
+		if err != nil {
+			return capture.RegionResult{}, err
+		}
+		defer release(source)
+		pixels, err := plan.Read(ctx, func(rects []capture.PixelRegion, w, h int) ([]uint32, error) {
+			return readStackedPixels(frame, source, rects, w, h, w, h, shader)
+		})
+		if err != nil {
+			return capture.RegionResult{}, err
+		}
+		return capture.RegionResult{
+			Pixels: pixels, PhysicalRegions: plan.Regions, Viewport: plan.Viewport,
+			FrameWidth: frame.width, FrameHeight: frame.height, Monitor: frame.monitor, Foreground: frame.foreground,
+			CapturePixelFormat: frame.pixelFormatName, ToneMapped: frame.monitor.HDR,
+		}, nil
 	}
 	viewport, physical, err := capture.MapReferenceRegion(frame.width, frame.height, request.Region)
 	if err != nil {
@@ -1164,24 +1198,39 @@ func readRegionPixels(frame capturedFrame, physical capture.PixelRegion, outputW
 }
 
 func readRegionPixelsWithShader(frame capturedFrame, physical capture.PixelRegion, outputWidth, outputHeight int, shader unsafe.Pointer) ([]uint32, error) {
-	if shader == nil {
-		return nil, capture.Failure("capture_region_shader_failed", "region sampling shader is required", nil)
+	source, err := openRegionSource(frame)
+	if err != nil {
+		return nil, err
 	}
+	defer release(source)
+	return readStackedPixels(frame, source, []capture.PixelRegion{physical}, physical.Width, physical.Height, outputWidth, outputHeight, shader)
+}
+
+// Hold the same frame texture for every group, including mixed-width batches.
+func openRegionSource(frame capturedFrame) (unsafe.Pointer, error) {
 	sourceTexture, sourceDesc, err := openFrameTexture(frame.frame, frame.pixelFormat)
 	if err != nil {
 		return nil, err
 	}
-	defer release(sourceTexture)
 	if int(sourceDesc.Width) != frame.width || int(sourceDesc.Height) != frame.height {
+		release(sourceTexture)
 		return nil, capture.Failure(
 			"capture_size_mismatch",
 			fmt.Sprintf("captured texture is %dx%d but WGC item is %dx%d", sourceDesc.Width, sourceDesc.Height, frame.width, frame.height),
 			nil,
 		)
 	}
+	return sourceTexture, nil
+}
 
+// Copy only the requested source boxes. Multiple rectangles are packed
+// vertically at native density, so neighboring rows never get interpolated.
+func readStackedPixels(frame capturedFrame, sourceTexture unsafe.Pointer, rects []capture.PixelRegion, sourceWidth, sourceHeight, outputWidth, outputHeight int, shader unsafe.Pointer) ([]uint32, error) {
+	if shader == nil {
+		return nil, capture.Failure("capture_region_shader_failed", "region sampling shader is required", nil)
+	}
 	inputDesc := texture2DDesc{
-		Width: uint32(physical.Width), Height: uint32(physical.Height),
+		Width: uint32(sourceWidth), Height: uint32(sourceHeight),
 		MipLevels: 1, ArraySize: 1, Format: frame.pixelFormat,
 		SampleDesc: sampleDesc{Count: 1}, Usage: d3d11UsageDefault,
 		BindFlags: d3d11BindShaderResource,
@@ -1194,16 +1243,20 @@ func readRegionPixelsWithShader(frame capturedFrame, physical capture.PixelRegio
 		return nil, capture.Failure("capture_readback_failed", "failed to create the region source texture", err)
 	}
 	defer release(inputTexture)
-	sourceBox := d3d11Box{
-		Left: uint32(physical.Left), Top: uint32(physical.Top), Front: 0,
-		Right: uint32(physical.Left + physical.Width), Bottom: uint32(physical.Top + physical.Height), Back: 1,
-	}
-	syscall.SyscallN(
-		comMethod(frame.context3D, 46), uintptr(frame.context3D),
-		uintptr(inputTexture), 0, 0, 0, 0,
-		uintptr(sourceTexture), 0, uintptr(unsafe.Pointer(&sourceBox)),
-	)
+	dstY := 0
+	for _, physical := range rects {
+		sourceBox := d3d11Box{
+			Left: uint32(physical.Left), Top: uint32(physical.Top), Front: 0,
+			Right: uint32(physical.Left + physical.Width), Bottom: uint32(physical.Top + physical.Height), Back: 1,
+		}
+		syscall.SyscallN(
+			comMethod(frame.context3D, 46), uintptr(frame.context3D),
+			uintptr(inputTexture), 0, 0, uintptr(dstY), 0,
+			uintptr(sourceTexture), 0, uintptr(unsafe.Pointer(&sourceBox)),
+		)
 
+		dstY += physical.Height
+	}
 	outputDesc := texture2DDesc{
 		Width: uint32(outputWidth), Height: uint32(outputHeight),
 		MipLevels: 1, ArraySize: 1, Format: dxgiFormatR32Uint,
@@ -1244,7 +1297,7 @@ func readRegionPixelsWithShader(frame capturedFrame, physical capture.PixelRegio
 		hdr = 1
 	}
 	constants := regionShaderConstants{
-		SourceWidth: uint32(physical.Width), SourceHeight: uint32(physical.Height),
+		SourceWidth: uint32(sourceWidth), SourceHeight: uint32(sourceHeight),
 		OutputWidth: uint32(outputWidth), OutputHeight: uint32(outputHeight),
 		WhiteSquared: white, HDR: hdr,
 	}
@@ -1300,7 +1353,9 @@ func readRegionPixelsWithShader(frame capturedFrame, physical capture.PixelRegio
 	defer syscall.SyscallN(comMethod(frame.context3D, 15), uintptr(frame.context3D), uintptr(staging), 0)
 	rowBytes := outputWidth * 4
 	if mapped.Data == nil || int(mapped.RowPitch) < rowBytes {
-		return nil, capture.Failure("capture_readback_failed", "mapped region texture has an invalid row pitch", nil)
+		return nil, capture.Failure("capture_readback_failed", fmt.Sprintf(
+			"mapped region texture has an invalid row pitch (width=%d height=%d pitch=%d missingData=%t)",
+			outputWidth, outputHeight, mapped.RowPitch, mapped.Data == nil), nil)
 	}
 	bufferSize := uint64(mapped.RowPitch) * uint64(outputHeight)
 	if bufferSize > uint64(math.MaxInt) {
@@ -1565,6 +1620,11 @@ func callHRESULT(object unsafe.Pointer, index int) error {
 	return callHRESULTWith(object, index)
 }
 
+// Callers convert Go buffers and COM out parameters to uintptr at this
+// boundary. Keep those objects alive at stable addresses while building
+// the argument slice and entering SyscallN, even if the stack moves.
+//
+//go:uintptrescapes
 func callHRESULTWith(object unsafe.Pointer, index int, args ...uintptr) error {
 	if object == nil {
 		return errors.New("COM object is nil")

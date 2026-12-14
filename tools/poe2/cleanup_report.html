@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>倉庫整理 · POE 2</title>
+<style>
+:root{color-scheme:dark;--ink:#f2ead8;--muted:#b5b3ad;--line:#373a38;--panel:#1c201f;--gold:#edc684;
+  --KEEP:#a1bcdd;--SELL:#f1bb73;--SALVAGE:#80d2b5;--gap:#fb928e}
+*{box-sizing:border-box}
+body{margin:0;background:#131615;color:var(--ink);font:15px/1.6 system-ui,sans-serif}
+main,footer>div{width:min(1200px,93%);margin:auto}
+main{padding:34px 0 112px}
+h1,h2,h3,p{margin:0}
+h1{font:600 32px/1.5 "Songti TC",serif;letter-spacing:.06em}
+h2{font-size:18px}
+h3{font-size:16px}
+small,.small{font-size:13px;color:var(--muted)}
+.eyebrow{font:600 11px/1.8 system-ui;letter-spacing:.18em;color:var(--gold)}
+.line,header,nav,.actions,footer>div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding-bottom:20px;border-bottom:1px solid var(--line);align-items:flex-end}
+#status{text-align:right}
+#badge{font-size:14px;color:var(--SALVAGE)}
+#badge.warn,#warnings{color:var(--gap)}
+#warnings:not(:empty){margin-top:16px;background:#321d1f;padding:12px 16px;border-radius:6px}
+.columns{display:grid;grid-template-columns:minmax(320px, .88fr) minmax(420px,1.25fr);gap:28px;align-items:start;margin-top:24px}
+.surface{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:18px}
+.columns>*{min-width:0}
+aside{position:sticky;top:16px}
+#zoom{padding:4px 8px;font-size:13px}
+#viewport{margin:12px -4px;padding:4px;overflow:auto;max-height:min(64dvh,530px)}
+#board{display:grid;aspect-ratio:1;gap:1px;background:#393e3a;border:1px solid #464940;position:relative;isolation:isolate;container-type:inline-size}
+#viewport.enlarged #board{width:max(100%,815px)}
+.empty{background:#141716;z-index:-1}
+button,input,textarea{font:inherit;color:inherit}
+button{background:transparent;border:1px solid var(--line);padding:7px 12px;border-radius:6px;cursor:pointer}
+button:not(:disabled):hover,button:focus-visible,input:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+button:disabled{cursor:default;opacity:.48}
+.slot{display:grid;place-items:center;padding:0;border-radius:2px;z-index:1;font:600 clamp(10px,1.11vw,14px)/1 ui-monospace,monospace;color:var(--tone);background:color-mix(in srgb,var(--tone) 17%,#121614);border:1px solid color-mix(in srgb,var(--tone) 64%,#121614)}
+.slot{min-width:0;min-height:0;overflow:hidden}
+.slot.tiny{font-size:min(9px,1.8cqw);border:0;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tone) 55%,transparent)}
+#viewport.enlarged .slot.tiny{font-size:12px}
+.slot.active,.entry.active{outline:2px solid var(--gold);outline-offset:1px;z-index:2}
+.slot.muted{opacity:.28}
+.slot.chosen{box-shadow:inset 0 0 0 2px #fff;background:color-mix(in srgb,var(--tone) 35%,#121614)}
+#filters{display:flex;gap:6px;flex-wrap:wrap}
+#filters button{color:var(--tone);font-size:14px;white-space:nowrap}
+#filters [aria-pressed=true]{background:#343832;border-color:currentColor}
+#search{width:100%;border-radius:6px;border:1px solid var(--line);background:#191d1b;padding:9px 12px;margin:14px 0}
+#list{display:grid;gap:8px}
+.entry{border-radius:8px;background:var(--panel);display:grid;grid-template-columns:1fr auto;align-items:center;border:1px solid var(--line);scroll-margin:18px 0 100px;min-width:0}
+.entry>button{padding:12px 15px;text-align:left;min-width:0;overflow-wrap:anywhere;border:0}
+.entry h3{color:var(--ink)}
+.entry p{font-size:13px;color:var(--muted)}
+.tag{font-size:13px;font-weight:600;color:var(--tone)}
+.location{font:12px/1.5 ui-monospace,monospace;color:var(--muted);margin-left:10px}
+label{display:flex;gap:6px;align-items:center;padding:14px;cursor:pointer;font-size:13px;white-space:nowrap}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--gold)}
+details{grid-column:1/-1;padding:8px 15px 12px;border-top:1px solid var(--line)}
+summary{cursor:pointer;color:#dfd6be;font-size:13px}
+.details{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:12px;margin-top:10px}
+.group{border-left:2px solid #585a53;padding-left:10px;font-size:14px;overflow-wrap:anywhere;white-space:pre-wrap}
+#focus{color:var(--gold);font-weight:600;overflow-wrap:anywhere}
+#reason{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
+footer{position:fixed;bottom:0;left:0;right:0;padding:14px 0;border-top:1px solid var(--line);z-index:5;background:#171a19}
+.primary{background:var(--gold);color:#201f19;font-weight:650;border-color:transparent}
+dialog{background:var(--panel);color:var(--ink);width:min(92%,600px);max-height:90dvh;padding:22px;border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
+dialog::backdrop{background:#080a09d6}
+dialog label{padding:14px 0;white-space:normal}
+textarea{background:#141715;font:12px/1.45 monospace;width:100%;padding:10px;border-radius:6px;resize:vertical}
+@media(max-width:860px){
+  main{padding:22px 0 145px}
+  .columns{grid-template-columns:1fr;gap:18px;margin-top:15px}
+  aside{position:relative;top:auto;max-width:510px;width:100%;margin:auto}
+  header{align-items:start;flex-direction:column;gap:6px}
+  #status{text-align:left}
+  footer>div{flex-wrap:wrap;gap:6px}
+  .actions{margin-left:auto;gap:6px}
+  .surface{padding:12px}
+  button{padding:7px 9px}
+  #filters{gap:5px}
+  #filters button{font-size:13px}
+  #viewport{max-height:none}
+  #viewport.enlarged{max-height:55dvh}
+  .entry>button{padding:11px}
+  label{padding:8px}
+}
+</style>
+<main>
+  <header>
+    <div><div class="eyebrow">POE 2　 /　 劇情閃電弓</div><h1>倉庫整理</h1><p id="page"></p></div>
+    <div id="status"><p id="badge"></p><p class="small" id="when"></p></div>
+  </header>
+  <p id="warnings" role="status"></p>
+  <div class="columns">
+    <aside class="surface">
+      <div class="line"><h2>分頁位置</h2><small id="size"></small><button id="zoom" aria-pressed="false">放大格位</button></div>
+      <div id="viewport"><div id="board" aria-label="倉庫格位"></div></div>
+      <p id="focus" aria-live="polite"></p><p id="reason"></p>
+      <small>點格子看完整內容。格位從左上角起算。</small>
+    </aside>
+    <section>
+      <nav id="filters" aria-label="清倉分類"></nav>
+      <input id="search" type="search" aria-label="搜尋物品與詞綴" placeholder="搜尋名稱、詞綴或格位">
+      <div id="list"></div>
+    </section>
+  </div>
+</main>
+<footer><div>
+  <div aria-live="polite"><strong id="count"></strong><p class="small" id="cells"></p></div>
+  <div class="actions"><button id="reset">清除選取</button><button class="primary" id="show">核對取物清單</button></div>
+</div></footer>
+<dialog id="confirm" aria-labelledby="heading">
+  <div class="line"><h2 id="heading">核對取物清單</h2><button id="close">關閉</button></div>
+  <ol id="picked"></ol><p id="notice"></p>
+  <label><input type="checkbox" id="agree">我已逐件核對，只將上述物品取到背包。</label>
+  <div id="handoff" hidden>
+    <p class="small">把下方內容交給 Harness。此頁不會送出指令。</p>
+    <textarea id="request" aria-label="取物確認內容" readonly rows="7"></textarea>
+  </div>
+</dialog>
+<script type="application/json" id="data">__REVIEW_DATA__</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), data=JSON.parse($('data').textContent);
+const n=data.layout==='QUAD'?24:12, demo=data.example===true, complete=data.result==='COMPLETE';
+const labels={ALL:'全部',KEEP:'保留',SELL:'賣店候選',SALVAGE:'分解候選'};
+const entries=Object.values(data.groups).flat().sort((a,b)=>a.row-b.row||a.column-b.column);
+const chosen=new Set(), records=new Map(), filters=new Map();
+const expired=()=>!demo && Date.now()>Date.parse(data.verifiedAt)+600000;
+const allowed=()=>complete&&!expired();
+let filter='ALL',active='';
+function add(parent,type,text,css){
+  const e=document.createElement(type);
+  if(text!==undefined)e.textContent=text;
+  if(css)e.className=css;
+  parent.append(e);
+  return e;
+}
+function tone(e,k){e.style.setProperty('--tone','var(--'+k+', var(--ink))')}
+function place(e,v){
+  e.style.gridArea=[v.row,v.column,v.row+(v.height||1),v.column+(v.width||1)].join('/');
+}
+function describe(v){return [v.id,v.name,labels[v.decision]].join(' · ')}
+function centerSlot(){
+  const frame=$('viewport');
+  if(!active||!frame.classList.contains('enlarged'))return;
+  const box=frame.getBoundingClientRect(), cell=records.get(active).slot.getBoundingClientRect();
+  frame.scrollBy(cell.left+cell.width/2-box.left-box.width/2,cell.top+cell.height/2-box.top-box.height/2);
+}
+function matches(v,query){
+  return (filter==='ALL'||filter===v.decision) &&
+    [v.id,v.name,v.itemClass,v.rarity,...v.sections.flat()].join(' ').toLowerCase().includes(query);
+}
+function focusItem(v,open){
+  if(active)for(const e of records.get(active).tied)e.classList.remove('active');
+  active=v.id;
+  const {tied,detail,row}=records.get(v.id);
+  for(const e of tied)e.classList.add('active');
+  $('focus').textContent=describe(v);
+  $('reason').textContent=v.reasons.join(' · ');
+  centerSlot();
+  if(open){
+    detail.open=true;
+    row.scrollIntoView({block:'nearest'});
+  }
+}
+function refresh(){
+  const query=$('search').value.trim().toLowerCase();
+  let found=0;
+  for(const [key,b] of filters)b.setAttribute('aria-pressed',String(filter===key));
+  for(const v of entries){
+    const {slot,row}=records.get(v.id), visible=matches(v,query);
+    row.hidden=!visible;
+    row.style.display=visible?'grid':'none';
+    slot.classList.toggle('muted',!visible);
+    if(visible)found++;
+  }
+  $('empty').hidden=found>0;
+}
+function selected(){return entries.filter(v=>chosen.has(v.id))}
+function update(){
+  const picked=selected(), free=8-picked.length;
+  $('count').textContent='已選 '+picked.length+' / 8 件　·　'+picked.reduce((sum,v)=>sum+v.width*v.height,0)+' 格';
+  $('cells').textContent='只取到背包，賣店與分解由你操作。';
+  for(const v of entries){
+    const {slot,check}=records.get(v.id), on=chosen.has(v.id);
+    slot.classList.toggle('chosen',on);
+    if(check){check.checked=on;check.disabled=!allowed()||(!on&&!free)}
+  }
+  $('reset').disabled=!picked.length;
+  $('show').disabled=!picked.length||!allowed();
+  $('badge').textContent=!complete?'資料不完整，禁止取物':demo?'示範資料 · 無法送出':expired()?'預覽已過期，請重新掃描':'已核對整頁 · 10 分鐘內有效';
+  $('badge').classList.toggle('warn',!allowed());
+  if(!allowed()){
+    $('handoff').hidden=true;
+    $('request').value='';
+    $('agree').disabled=true;
+  }
+}
+$('page').textContent='第 '+data.tabIndex+' 頁　/　'+(n===24?'四倍倉庫':'一般倉庫')+'　·　'+entries.length+' 件';
+$('size').textContent=n+' × '+n;
+$('when').textContent=demo?'下列物品皆為範例，與你的帳號無關。':new Date(data.verifiedAt).toLocaleString('zh-TW',{hour12:false});
+$('board').style.gridTemplate='repeat('+n+',minmax(0,1fr)) / repeat('+n+',minmax(0,1fr))';
+$('zoom').onclick=()=>{
+  const big=$('viewport').classList.toggle('enlarged');
+  $('zoom').textContent=big?'顯示整頁':'放大格位';
+  $('zoom').setAttribute('aria-pressed',String(big));
+  if(big)centerSlot();else $('viewport').scrollTo(0,0);
+};
+for(let i=0;i<n*n;i++)place(add($('board'),'span','','empty'),{row:1+Math.floor(i/n),column:i%n+1});
+if(!complete){
+  $('warnings').textContent='未讀取的位置　'+data.unresolved.map(v=>'R'+v.row+'C'+v.column).join('、');
+  for(const v of data.unresolved){const mark=add($('board'),'span','?','slot');place(mark,v);tone(mark,'gap')}
+}
+for(const [k,title] of Object.entries(labels)){
+  const b=add($('filters'),'button',title+' '+(k==='ALL'?entries.length:data.groups[k].length));
+  filters.set(k,b);tone(b,k);b.onclick=()=>{filter=k;refresh()};
+}
+for(const [i,v] of entries.entries()){
+  const slot=add($('board'),'button',i+1,'slot');
+  if(n===24&&v.width===1)slot.classList.add('tiny');
+  tone(slot,v.decision);place(slot,v);
+  slot.title=describe(v);slot.setAttribute('aria-label',slot.title);
+  const row=add($('list'),'article',undefined,'entry'), title=add(row,'button');
+  tone(row,v.decision);
+  add(title,'span',labels[v.decision],'tag');
+  add(title,'span','#'+(i+1)+' · '+v.id+' · '+v.width+'×'+v.height,'location');
+  add(title,'h3',v.name);
+  add(title,'p',v.reasons.join(' · '));
+  let check;
+  if(v.decision!=='KEEP'){
+    const label=add(row,'label');check=add(label,'input');check.type='checkbox';
+    check.setAttribute('aria-label','選取 '+v.id+' '+v.name);
+    add(label,'span','取出');
+    check.onchange=()=>{
+      if(check.checked&&chosen.size<8&&allowed())chosen.add(v.id);else chosen.delete(v.id);
+      focusItem(v,false);update();
+    };
+  }
+  const detail=add(row,'details');
+  add(detail,'summary',[v.rarity==='中'?'普通':v.rarity,v.itemClass,v.itemLevel?'物等 '+v.itemLevel:'','完整內容'].filter(Boolean).join('　'));
+  const content=add(detail,'div',undefined,'details');
+  for(const group of v.sections)if(group.length)add(content,'div',group.join('\n'),'group');
+  records.set(v.id,{slot,row,detail,check,tied:[slot,row]});
+  title.onclick=()=>{detail.open=!detail.open;focusItem(v,false)};
+  detail.ontoggle=()=>{if(detail.open)focusItem(v,false)};
+  slot.onclick=()=>{
+    if(row.hidden){filter='ALL';$('search').value='';refresh()}
+    focusItem(v,true);
+  };
+}
+add($('list'),'p','沒有符合的物品','small').id='empty';
+$('search').oninput=refresh;
+$('reset').onclick=()=>{chosen.clear();update()};
+$('show').onclick=()=>{
+  update();if(!allowed()||!chosen.size)return;
+  $('picked').replaceChildren();
+  for(const v of selected())add($('picked'),'li',describe(v));
+  $('notice').textContent=demo?'這是操作範例，沒有實際取物指令。':'取物前會再讀物品和背包。有任何差異就停止。';
+  $('agree').checked=false;$('agree').disabled=demo;
+  $('handoff').hidden=true;$('request').value='';
+  $('confirm').showModal();
+};
+$('agree').onchange=()=>{
+  const show=$('agree').checked&&!demo&&allowed();
+  $('handoff').hidden=!show;
+  $('request').value=show?JSON.stringify({mode:'WITHDRAW',reviewInvocationId:data.reviewInvocationId,
+    reviewDigest:data.reviewDigest,items:selected().map(({id,decision})=>({id,decision})),
+    confirmation:'WITHDRAW_TO_BACKPACK_ONLY'},null,2):'';
+};
+$('request').onclick=()=>$('request').select();
+$('close').onclick=()=>$('confirm').close();
+if(entries.length)focusItem(entries[0],false);
+refresh();update();
+if(!demo&&complete)setTimeout(update,Math.max(1,Date.parse(data.verifiedAt)+600050-Date.now()));
+</script>
+</html>
