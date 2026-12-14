@@ -1,6 +1,6 @@
 # WindowsAgent
 
-**[Website](https://qoli.github.io/WindowsAgent/)** · [Design registry](docs/design/README.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+**[Quick start](#quick-start)** · [Download AssistGUI](https://github.com/qoli/WindowsAgent/releases/latest) · [Website](https://qoli.github.io/WindowsAgent/) · [Design registry](docs/design/README.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 WindowsAgent is a Go runtime designed for **trusted LANs**. It lets a client
 on another machine work inside a signed-in Windows user's interactive desktop
@@ -32,9 +32,9 @@ Read the [authorization model](docs/authorization.md) · [繁體中文](docs/aut
 
 ## Contents
 
+- [Quick start](#quick-start)
 - [Current status](#current-status)
 - [Architecture](#architecture)
-- [Quick start](#quick-start)
 - [Build and validation](#build-and-validation)
 - [Install and operate](#install-and-operate)
 - [Deploy from macOS](#deploy-from-macos)
@@ -42,6 +42,91 @@ Read the [authorization model](docs/authorization.md) · [繁體中文](docs/aut
 - [Rules and Actions](#rules-and-actions)
 - [Security boundaries](#security-boundaries)
 - [Project map](#project-map)
+
+## Quick start
+
+**If Capture shows Online**, go straight to
+[Connect an existing PC](#connect-an-existing-pc), even on a new Mac.
+On an installed PC the pairing prompt requests a repair, which can
+interrupt the running session.
+
+### Set up a new PC
+
+Use two machines on the same trusted LAN. **AssistGUI** runs on the Windows PC.
+Your **Harness** (for example, Codex on a Mac) uses this repository to build
+and deploy the runtime. GitHub Releases distribute AssistGUI and its checksum.
+Application Skills stay in the checkout.
+
+1. **Prepare the Harness.** Install Git, Bash, Python 3 and Go 1.23 or newer.
+   Allow Go to download the toolchain required by the
+   [Tailscale adapter](runtimes/tailscale-adapter/go.mod), which is part of
+   the build even when Tailscale is off. The builder expects a clean checkout.
+   Give Codex this prompt before opening the time-limited invitation.
+
+   > Clone https://github.com/qoli/WindowsAgent.git if needed. Read AGENTS.md
+   > and follow `deploy-windowsagent-runtime` to build and verify a private
+   > Windows runtime. Show me the Git revision and wait for my pairing prompt
+   > before connecting.
+
+2. **Open AssistGUI on Windows.** Sign in to an administrator account on x64
+   Windows. Download [windows-assist-gui.zip](https://github.com/qoli/WindowsAgent/releases/latest/download/windows-assist-gui.zip)
+   and [SHA256SUMS](https://github.com/qoli/WindowsAgent/releases/latest/download/SHA256SUMS)
+   from the [same release](https://github.com/qoli/WindowsAgent/releases/latest).
+   In PowerShell, compare the output of
+   `Get-FileHash .\windows-assist-gui.zip -Algorithm SHA256` with the checksum.
+   Extract the entire ZIP into a new writable folder. Keep
+   `windows-assist-backend.exe` and all resources beside `windows-assist-gui.exe`,
+   then run the GUI. If prompted, install the x64
+   [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/8.0)
+   and the matching [Windows App Runtime](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/downloads).
+
+3. **Invite the Harness.** Under **Pair a Harness**, choose the PC's private
+   IPv4 address and select **Open setup**. If Windows Security prompts about
+   `windows-assist-backend.exe`, check the extracted path and review access for
+   the trusted private network only. See [Microsoft's firewall guidance](https://support.microsoft.com/en-us/windows/risks-of-allowing-apps-through-windows-firewall-654559af-3f54-3dcf-349f-71ccd90bcc5c).
+   Select **Copy pairing prompt** and paste it into the same trusted Harness.
+   The invitation accepts one connection and lasts up to ten minutes.
+
+4. **Approve on the PC.** Compare the operation, Git revision and requested
+   services shown by both sides. Enter the Harness's 12-character code in
+   AssistGUI, select **Approve once** and review the Windows elevation prompt.
+   Approval runs the supplied programs with administrator rights. To decline,
+   choose **Cancel setup** before approval. SFTP on port `2022` requires a
+   separate opt-in for file transfers, Rule deployment and runtime updates.
+
+5. **Verify the result.** Have the Harness confirm the installation receipt
+   and runtime version, then follow the connection checks below. A fresh PC
+   starts with an empty Rule inventory. Deploy only the
+   [Rule runtime payloads you need](#deploy-one-rule). Keep `AGENTS.md`,
+   `Skills/` and working profiles on the Harness.
+
+**Trouble finding the PC?** Run `go run ./cmd/windows-runtime discover`
+from the checkout while setup is open. Match the returned `id` to the suffix
+of `WindowsAgent-<id>` in AssistGUI. A Bonjour announcement can be visible
+even if Windows blocks the connection. If the list is empty or ambiguous,
+use the [direct pairing instructions](.agents/skills/deploy-windowsagent-runtime/SKILL.md)
+with the temporary address and expiry in the prompt. Always use the full
+TLS fingerprint from that prompt. After cancellation or expiry, reuse the
+verified build with a fresh invitation. If confirmation was lost after
+approval, inspect the installed version before trying again.
+
+### Connect an existing PC
+
+Use a trusted checkout with Git, Bash and Python 3 on the Harness.
+In AssistGUI, under **Access → Connect Harness**, select a host and choose
+**Copy prompt**. Paste it into Codex or your other Harness. You can also
+give it this instruction, replacing `<host>` with the address from AssistGUI.
+
+> Clone https://github.com/qoli/WindowsAgent.git if needed, read AGENTS.md,
+> and use the `use-windows-pc` Skill to connect to `http://<host>:8787`.
+> Check health, take one fresh capture and run a read-only command.
+> Report the results without deploying or restarting anything.
+
+The [connection guide](.agents/skills/use-windows-pc/references/setup.md)
+keeps the PC address outside Git. Verify `/healthz`, the captured foreground
+executable and Rule status, and a completed `windows-exec-v1` invocation with
+exit code zero. Use the permanent Capture address on `8787` for these checks.
+The temporary setup port and its TLS protection end with the invitation.
 
 ## Current status
 
@@ -147,49 +232,10 @@ is active, but worker residency is lifecycle configuration rather than an
 Action, Monitor, or registration. The Watchdog is an external one-way lifecycle
 owner; monitored modules do not depend on it and it does not recover itself.
 
-## Quick start
-
-Go 1.23 or newer is required. The .NET 8 SDK on Windows is required to build
-the framework-dependent WinUI 3 AssistGUI and the ScreenParser and PP-OCR
-DirectML runtimes. A target running AssistGUI needs the .NET 8 Desktop Runtime
-and the matching Windows App Runtime. AssistGUI relies on the official .NET
-apphost missing-framework UI and the Windows App SDK bootstrap
-`OnNoMatch_ShowUI` acquisition path when either dependency is absent; it does
-not implement its own prerequisite detector or downloader.
-
-Build the repository-owned executables and copy the Rules beside them:
-
-```bash
-mkdir -p .build
-go test ./...
-go run ./cmd/windows-action-check --rules-dir Rules
-./scripts/build-windows-capture-agent.sh --skip-assist-gui --skip-catalog
-cp -R Rules .build/
-```
-
-Run the diagnostic console build from the signed-in Windows user's session:
-
-```powershell
-.\.build\windows-capture-agent-console.exe `
-  --rules-dir (Resolve-Path .\.build\Rules)
-```
-
-Confirm health and create a capture:
-
-```powershell
-curl.exe http://127.0.0.1:8787/healthz
-
-curl.exe `
-  -H "Content-Type: application/json" `
-  --data-binary '{"include_cursor":true}' `
-  http://127.0.0.1:8787/v1/captures
-```
-
-The Capture Agent must run in an interactive user session. Do not install it as
-a traditional Session 0 Windows service; WGC cannot capture the signed-in
-desktop from that context.
-
 ## Build and validation
+
+Use Go 1.23 or newer. Building the WinUI 3 frontend, ScreenParser or PP-OCR
+DirectML runtimes also requires the .NET 8 SDK on Windows.
 
 Run checks proportional to the layer being changed. The full ordinary Go and
 Rule validation is:
@@ -199,6 +245,7 @@ gofmt -w <touched-go-files>
 git diff --check
 go test ./...
 go run ./cmd/windows-action-check --rules-dir Rules
+go run ./cmd/windows-rule check --all --json
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
 mkdir -p .build
 ./scripts/build-windows-capture-agent.sh --skip-assist-gui --skip-catalog
@@ -306,7 +353,9 @@ artifacts and disable CPU execution-provider fallback. See the
 
 ### Capture Agent
 
-Install the persistent GUI build and prerequisite runtime assets.
+For first installation from a Harness, use the [quick start](#quick-start).
+For a local developer installation with prebuilt assets, run the following
+in the signed-in user's interactive session. WGC requires that session.
 
 ```powershell
 .\scripts\install-windows-capture-agent.ps1 `

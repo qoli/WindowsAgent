@@ -143,6 +143,13 @@ button:focus-visible {
 }
 .assist-heading .section-sub { margin-bottom: 0; }
 .assist-heading .btn { flex: 0 0 auto; }
+.assist-first { font-size: 1.15rem; margin-bottom: 1rem; }
+.assist-links {
+  display: flex; flex-wrap: wrap; gap: 0.6rem 1.5rem;
+  margin-top: 1.1rem; font-size: 0.9rem;
+}
+.assist-links a { color: var(--cyan); text-underline-offset: 0.2em; }
+.assist-links a:hover { color: var(--text); }
 .assist-grid {
   display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem;
   list-style: none; counter-reset: none;
@@ -155,7 +162,8 @@ button:focus-visible {
   display: block; margin-bottom: 0.7rem;
   color: var(--orange); font-family: var(--mono); font-size: 0.75rem;
 }
-.assist-grid h3 { font-size: 1rem; margin-bottom: 0.55rem; }
+.assist-grid h4 { font-size: 1rem; margin-bottom: 0.55rem; }
+.assist-grid p, .assist-note { overflow-wrap: anywhere; }
 .assist-grid p { color: var(--muted); font-size: 0.88rem; }
 .assist-note {
   margin-top: 1.2rem; padding: 1rem 1.2rem;
@@ -486,6 +494,7 @@ button:focus-visible {
   flex: 1;
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
   padding: 1rem 1.1rem; overflow-x: auto;
+  white-space: pre-wrap; overflow-wrap: anywhere;
   font-family: var(--mono); font-size: 0.78rem; color: #a9c1d6; line-height: 1.7;
 }
 .warning {
@@ -556,6 +565,8 @@ button:focus-visible {
 @media (max-width: 560px) {
   .loop-grid, .assist-grid, .capability-grid { grid-template-columns: 1fr; }
   .hero { padding-top: 3.5rem; }
+  .ds-problem { flex-direction: column; gap: 0.4rem; }
+  .rule-card header, .footer nav { flex-wrap: wrap; row-gap: 0.5rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
