@@ -68,7 +68,7 @@
       "additionalProperties": false,
       "required": ["row", "column", "width", "height", "name", "rarity", "itemClass"],
       "properties": {
-        "row": {"type": "integer", "minimum": 1, "maximum": 24},
+        "row": {"type": "integer", "minimum": 1, "maximum": 64},
         "column": {"type": "integer", "minimum": 1, "maximum": 24},
         "width": {"type": "integer", "minimum": 1, "maximum": 2},
         "height": {"type": "integer", "minimum": 1, "maximum": 4},
@@ -86,10 +86,26 @@
       "additionalProperties": false,
       "required": ["row", "column", "reason"],
       "properties": {
-        "row": {"type": "integer", "minimum": 1, "maximum": 24},
+        "row": {"type": "integer", "minimum": 1, "maximum": 64},
         "column": {"type": "integer", "minimum": 1, "maximum": 24},
         "reason": {"enum": ["EXTENT", "NO_UPDATE", "UNKNOWN", "COUNTER"]},
         "section": {"type": "integer", "minimum": 1, "maximum": 5}
+      }
+    },
+    "gemStep": {
+      "type": "object", "additionalProperties": false,
+      "required": ["overlapRows", "shift", "addedRows", "occupied", "thumb", "capturedAt", "verifiedAt"],
+      "properties": {
+        "overlapRows": {"type": "integer", "minimum": 2, "maximum": 11},
+        "shift": {"type": "integer", "minimum": 1, "maximum": 680},
+        "addedRows": {"type": "integer", "minimum": 0, "maximum": 9},
+        "occupied": {"type": "integer", "minimum": 0, "maximum": 108},
+        "thumb": {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": {"type": "integer", "minimum": 257, "maximum": 995}
+        },
+        "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+        "verifiedAt": {"type": "string", "minLength": 1, "maxLength": 48}
       }
     },
     "page": {
@@ -104,8 +120,8 @@
           "required": ["reportedCount", "slotsChecked"],
           "properties": {
             "layout": {"const": "GEMS_VISIBLE"},
-            "slotsChecked": {"const": 96},
-            "reportedCount": {"type": "integer", "minimum": 13, "maximum": 96}
+            "slotsChecked": {"multipleOf": 12, "minimum": 36},
+            "reportedCount": {"type": "integer", "minimum": 1, "maximum": 500}
           }
         }
       },
@@ -120,15 +136,17 @@
         },
         "unresolved": {"type": "array", "minItems": 0, "maxItems": 576, "items": {"$ref": "#/$defs/unresolved"}},
         "landingPlan": {"$ref": "#/$defs/landingPlan"},
-        "slotsChecked": {"type": "integer", "minimum": 1, "maximum": 576},
+        "slotsChecked": {"type": "integer", "minimum": 1, "maximum": 768},
         "reportedCount": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 99999}, {"type": "null"}]},
         "gemOverflow": {
           "type": "object", "additionalProperties": false,
-          "required": ["overlapRows", "addedSlots", "occupied", "countedAt", "topAt", "bottomAt", "bottomVerifiedAt", "restoredAt", "recountedAt"],
+          "required": ["overlapRows", "addedSlots", "occupied", "steps", "returnSteps", "countedAt", "topAt", "bottomAt", "bottomVerifiedAt", "restoredAt", "recountedAt"],
           "properties": {
-            "overlapRows": {"const": 6},
-            "addedSlots": {"const": 12},
-            "occupied": {"type": "integer", "minimum": 1, "maximum": 12},
+            "overlapRows": {"type": "integer", "minimum": 2, "maximum": 11},
+            "addedSlots": {"type": "integer", "minimum": 12, "maximum": 744, "multipleOf": 12},
+            "occupied": {"type": "integer", "minimum": 1, "maximum": 500},
+            "steps": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/gemStep"}},
+            "returnSteps": {"type": "integer", "minimum": 1, "maximum": 64},
             "countedAt": {"type": "string", "minLength": 1, "maxLength": 48},
             "topAt": {"type": "string", "minLength": 1, "maxLength": 48},
             "bottomAt": {"type": "string", "minLength": 1, "maxLength": 48},
@@ -155,6 +173,24 @@
           }
         }
       },
+      "allOf": [{
+        "if": {"properties": {"layout": {"const": "GEMS_VISIBLE"}}},
+        "then": {
+          "required": ["reportedCount"],
+          "properties": {
+            "slotsChecked": {"multipleOf": 12},
+            "items": {"maxItems": 500, "items": {"properties": {"column": {"maximum": 12}, "width": {"const": 1}, "height": {"const": 1}}}},
+            "unresolved": {"items": {"properties": {"column": {"maximum": 12}}}}
+          }
+        },
+        "else": {
+          "properties": {
+            "slotsChecked": {"maximum": 576},
+            "items": {"items": {"properties": {"row": {"maximum": 24}}}},
+            "unresolved": {"items": {"properties": {"row": {"maximum": 24}}}}
+          }
+        }
+      }],
       "oneOf": [
         {
           "properties": {

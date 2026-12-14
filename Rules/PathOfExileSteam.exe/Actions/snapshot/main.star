@@ -15,10 +15,10 @@ def fresh(pid, obs, after=""):
         fail("SNAPSHOT_STALE_FRAME")
     return obs
 
-def panel(pid=0, expected="", after="", verify="", tab=None, gem_bottom=False):
+def panel(pid=0, expected="", after="", verify="", tab=None, gem_viewport=False):
     inputs = {"verifyLayout": verify} if verify else {}
-    if gem_bottom:
-        inputs["gemBottom"] = True
+    if gem_viewport:
+        inputs["gemViewport"] = True
     if tab:
         inputs["expectedTab"] = tab
     if expected in ["CHARACTER", "HUD"]:
@@ -220,6 +220,8 @@ def special_items(pid, section, candidates, modifier, budget, items, unresolved)
             action.on_failure(id="poe2/stash-move", inputs=footer)
         probes += 1
         point = {"expectedProcessId": pid, "x": c["x"], "y": c["y"]}
+        if section == None:
+            point["gemViewport"] = True
         action.call(id="poe2/stash-move", inputs=point)
         task.sleep(milliseconds=140)
         copy = action.call(id="poe2/stash-copy", inputs=dict(point, modifier=modifier))
@@ -272,22 +274,62 @@ def scan_sections(p, row, modifier, budget):
     row.update(sections=sections, items=items, unresolved=unresolved, result="PARTIAL" if unresolved else "COMPLETE")
     return p, probes
 
-def gem_view(p, stop, after):
+def gem_view(p, after):
     pid = p["processId"]
     tab = {"index": p["selected"], "count": p["tabCount"]}
-    selected = panel(pid, "STASH", after, "GEMS_VISIBLE", tab, gem_bottom=stop == "BOTTOM")
+    selected = panel(pid, "STASH", after, "GEMS_VISIBLE", tab, gem_viewport=True)
     if selected["layout"] != "GEMS_VISIBLE" or selected["selected"] != tab["index"] or selected["tabCount"] != tab["count"]:
         fail("SNAPSHOT_GEM_SELECTION")
-    obs = action.call(id="poe2/stash-grid", inputs={"layout": "GEMS_VISIBLE", "gemViewport": stop})
-    stamp = obs["times"][0]
+    rows = selected["gemRows"]
+    obs = action.call(id="poe2/stash-grid", inputs={"layout": "GEMS_VISIBLE", "gemViewport": rows})
+    stamp, cells = obs["times"][0], obs["cells"]
     fresh(pid, {"processId": obs["processId"], "capturedAt": stamp}, selected["capturedAt"])
-    if obs["source"] != "resident-wgc" or len(obs["cells"]) != 84 or "gemContinuationRow" in obs:
+    if obs["source"] != "resident-wgc" or len(cells) != 12*len(rows):
         fail("SNAPSHOT_GEM_GEOMETRY")
-    first = 2 if stop == "BOTTOM" else 1
-    for i, c in enumerate(obs["cells"]):
-        if (c["row"], c["column"]) != (first+i//12, 1+i%12):
+    states, occupied, unknown = [], 0, False
+    for r, y in enumerate(rows):
+        line = []
+        for col, c in enumerate(cells[12*r:12*(r+1)]):
+            if (c["row"], c["column"], c["x"], c["y"]) != (r+1, col+1, 72+64*col, y):
+                fail("SNAPSHOT_GEM_GEOMETRY")
+            if c["state"] == "OCCUPIED":
+                if "EMPTY" in line:
+                    fail("SNAPSHOT_GEM_COUNT")
+                occupied += 1
+            elif c["state"] == "UNKNOWN":
+                unknown = True
+            line.append(c["state"])
+        if r and y-rows[r-1] < 106 and "EMPTY" in states[-1]:
             fail("SNAPSHOT_GEM_GEOMETRY")
-    return obs["cells"], obs["gemScroll"], stamp
+        states.append(line)
+    return dict(rows=rows, cells=cells, states=states, occupied=occupied, unknown=unknown,
+                stop=obs["gemScroll"], thumb=obs["gemThumb"], at=stamp)
+
+def same_view(a, b):
+    return a["thumb"] == b["thumb"] and a["stop"] == b["stop"] and a["cells"] == b["cells"]
+
+def gem_overlap(upper, lower):
+    # Relate the translation of complete rows to independent thumb travel.
+    # A suffix and prefix must agree at every column, even for identical gems.
+    if upper["stop"] not in ["TOP", "MIDDLE"] or lower["stop"] not in ["MIDDLE", "BOTTOM"]:
+        fail("SNAPSHOT_GEM_OVERLAP")
+    top, bottom = upper["thumb"], lower["thumb"]
+    height = top[1]-top[0]+1
+    travel = bottom[0]-top[0]
+    if travel <= 0 or bottom[1] <= top[1] or abs(bottom[1]-bottom[0]+1-height) > 1:
+        fail("SNAPSHOT_GEM_SCROLL")
+    a, b = upper["rows"], lower["rows"]
+    matches = []
+    for i in range(len(a)-1):
+        n, shift = len(a)-i, a[i]-b[0]
+        # Allow integer rounding at each end of the 739 px track.
+        if n > len(b) or shift <= 0 or abs(shift*height-travel*739) > 4*height+2*739:
+            continue
+        if upper["states"][i:] == lower["states"][:n] and all([abs(a[i+j]-b[j]-shift) <= 1 for j in range(n)]):
+            matches.append((n, shift))
+    if len(matches) != 1:
+        fail("SNAPSHOT_GEM_OVERLAP")
+    return matches[0]
 
 def gem_scroll(p, down):
     pid = p["processId"]
@@ -302,56 +344,95 @@ def gem_scroll(p, down):
     task.sleep(milliseconds=180)
     action.clear_on_failure()
 
-def gem_states(cells):
-    return [(c["row"], c["column"], c["state"]) for c in cells]
+def copy_gem_rows(p, row, view, overlap, modifier, budget):
+    start = row["slotsChecked"]//12
+    tail = view["cells"][12*overlap:]
+    candidates = [dict(c, row=start+c["row"]-overlap) for c in tail if c["state"] != "EMPTY"]
+    used = special_items(p["processId"], None, candidates, modifier, budget, row["items"], row["unresolved"])
+    checked = gem_view(p, view["at"])
+    if not same_view(checked, view):
+        fail("SNAPSHOT_GEM_CHANGED")
+    row["slotsChecked"] += len(tail)
+    event("GEM_VIEW", view["stop"], p["selected"], len(row["items"]))
+    return checked, used
 
-def gem_overflow(p, row, report, modifier, budget):
-    pid = p["processId"]
-    if report["source"] != "resident-wgc" or report["times"][0][:-1] <= p["capturedAt"][:-1]:
-        fail("SNAPSHOT_SCAN_SOURCE")
-    count, counted = gem_count(pid, report["verifiedTimes"][-1])
-    row["reportedCount"] = count
-    cells = report["cells"]
-    # Only the measured seven unwrapped groups plus one continuation
-    # qualify. A missing copy on a visible slot never justifies a scroll.
-    if count == None or len(cells) != 84 or "gemContinuationRow" in report or report["unknown"]:
-        return 0, counted
-    extra = count-report["occupied"]
-    if extra < 1 or extra > 12 or not all([c["state"] == "OCCUPIED" for c in cells[-12:]]):
-        return 0, counted
-    if extra > budget:
+def gem_overflow(p, row, top, counted, modifier, budget):
+    pid, count = p["processId"], row["reportedCount"]
+    if count-top["occupied"] > budget:
         fail("SNAPSHOT_ITEM_LIMIT")
-    top, stop, upper = gem_view(p, "TOP", counted)
-    if gem_states(top) != gem_states(cells):
+    upper = gem_view(p, counted)
+    if not same_view(top, upper):
         fail("SNAPSHOT_GEM_CHANGED")
-    if stop != "TOP":
-        return 0, upper
-    gem_scroll(p, True)
-    lower, stop, bottom = gem_view(p, "BOTTOM", upper)
-    if stop != "BOTTOM" or gem_states(lower[:72]) != gem_states(top[12:]):
-        fail("SNAPSHOT_GEM_OVERLAP")
-    tail = lower[72:]
-    for i, c in enumerate(tail):
-        if c["state"] != ("OCCUPIED" if i < extra else "EMPTY"):
+    initial = upper["at"]
+    known, steps, used = list(top["states"]), [], 0
+    for _ in range(64):
+        gem_scroll(p, True)
+        lower = gem_view(p, upper["at"])
+        overlap, shift = gem_overlap(upper, lower)
+        tail = lower["states"][overlap:]
+        if lower["unknown"] or len(known)+len(tail) > 64:
+            fail("SNAPSHOT_GEM_GEOMETRY")
+        added = len([c for c in lower["cells"][overlap*12:] if c["state"] == "OCCUPIED"])
+        total = top["occupied"]+used+added
+        if total > count or (lower["stop"] == "BOTTOM" and total != count):
             fail("SNAPSHOT_GEM_COUNT")
-    used = special_items(pid, None, tail[:extra], modifier, budget, row["items"], row["unresolved"])
-    checked, stop, verified = gem_view(p, "BOTTOM", bottom)
-    if stop != "BOTTOM" or checked != lower:
-        fail("SNAPSHOT_GEM_CHANGED")
-    gem_scroll(p, False)
-    restored, stop, returned = gem_view(p, "TOP", verified)
-    if stop != "TOP" or restored != top:
+        checked, probes = copy_gem_rows(p, row, lower, overlap, modifier, budget-used)
+        known.extend(tail)
+        used += probes
+        steps.append(dict(overlapRows=overlap, shift=shift, addedRows=len(tail), occupied=added,
+                          thumb=lower["thumb"], capturedAt=lower["at"], verifiedAt=checked["at"]))
+        upper = checked
+        if lower["stop"] == "BOTTOM":
+            break
+    if upper["stop"] != "BOTTOM":
+        fail("SNAPSHOT_GEM_SCROLL_LIMIT")
+    # The last downward step can be clipped. The return need not visit
+    # the same intermediate positions, but it must rediscover the same rows.
+    current = upper
+    first = len(known)-len(current["rows"])
+    for i in range(len(steps)):
+        gem_scroll(p, False)
+        previous = gem_view(p, current["at"])
+        if previous["stop"] == "TOP" and not same_view(top, previous):
+            fail("SNAPSHOT_GEM_RESTORE")
+        overlap, _ = gem_overlap(previous, current)
+        first -= len(previous["rows"])-overlap
+        if first < 0 or known[first:first+len(previous["rows"])] != previous["states"]:
+            fail("SNAPSHOT_GEM_RESTORE")
+        current = previous
+        if current["stop"] == "TOP":
+            break
+    if first != 0 or current["stop"] != "TOP":
         fail("SNAPSHOT_GEM_RESTORE")
-    final, recounted = gem_count(pid, returned)
+    final, recounted = gem_count(pid, current["at"])
     if final != count:
         fail("SNAPSHOT_GEM_COUNT")
-    row["slotsChecked"] += len(tail)
     row["gemOverflow"] = {
-        "overlapRows": 6, "addedSlots": 12, "occupied": extra,
-        "countedAt": counted, "topAt": upper, "bottomAt": bottom,
-        "bottomVerifiedAt": verified, "restoredAt": returned, "recountedAt": recounted,
+        "overlapRows": min([s["overlapRows"] for s in steps]),
+        "addedSlots": row["slotsChecked"]-len(top["cells"]), "occupied": used,
+        "steps": steps, "returnSteps": i+1, "countedAt": counted, "topAt": initial,
+        "bottomAt": steps[-1]["capturedAt"], "bottomVerifiedAt": upper["at"],
+        "restoredAt": current["at"], "recountedAt": recounted,
     }
+    event("GEM_VIEW", "RESTORED", p["selected"], len(row["items"]))
     return used, recounted
+
+def scan_gems(p, row, modifier, budget):
+    top = gem_view(p, p["capturedAt"])
+    if top["rows"][0] != 322 or top["stop"] not in ["TOP", "OTHER"]:
+        fail("SNAPSHOT_GEM_TOP")
+    row.update(items=[], unresolved=[], slotsChecked=0)
+    checked, used = copy_gem_rows(p, row, top, 0, modifier, budget)
+    count, stamp = gem_count(p["processId"], checked["at"])
+    row["reportedCount"] = count
+    # Only the gap to measured occupancy can justify scrolling. A missing
+    # clipboard update must never cause another attempt on the same slot.
+    if count != None and top["occupied"] < count and count <= 500 and top["stop"] == "TOP" and not top["unknown"]:
+        added, stamp = gem_overflow(p, row, checked, stamp, modifier, budget-used)
+        used += added
+    complete = count == len(row["items"]) and not row["unresolved"]
+    row["result"] = "COMPLETE" if complete else "PARTIAL"
+    return verify_page(dict(p, capturedAt=stamp), p["selected"]), used
 
 def scan(p, inputs, budget):
     index, kind, pid = p["selected"], p["layout"], p["processId"]
@@ -363,6 +444,8 @@ def scan(p, inputs, budget):
         row["result"] = "IMAGE"
     elif kind == "UNSUPPORTED":
         row["result"] = "UNSUPPORTED"
+    elif kind == "GEMS_VISIBLE":
+        after, probes = scan_gems(p, row, inputs["modifier"], budget)
     elif kind in SECTIONS:
         p, probes = scan_sections(p, row, inputs["modifier"], budget)
     else:
@@ -401,12 +484,6 @@ def scan(p, inputs, budget):
         if interior > request.get("maxInteriorProbes", 0) or probes > budget:
             fail("SNAPSHOT_ITEM_LIMIT")
         row.update(result=report["result"], items=items, unresolved=unresolved, slotsChecked=len(report["cells"]))
-        if kind == "GEMS_VISIBLE":
-            added, stamp = gem_overflow(p, row, report, inputs["modifier"], budget-probes)
-            probes += added
-            after = verify_page(dict(p, capturedAt=stamp), index)
-            if row["reportedCount"] != len(items) or unresolved:
-                row["result"] = "PARTIAL"
     # scan_sections already checks the final selection after its last
     # measurement and again after any restoration of the original section.
     if not after:

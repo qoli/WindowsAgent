@@ -6,7 +6,10 @@
     "layout"
   ],
   "properties": {
-    "gemViewport": {"enum": ["TOP", "BOTTOM"]},
+    "gemViewport": {
+      "type": "array", "minItems": 1, "maxItems": 11,
+      "items": {"type": "integer", "minimum": 284, "maximum": 964}
+    },
     "profiles": {"const": true},
     "layout": {
       "enum": [

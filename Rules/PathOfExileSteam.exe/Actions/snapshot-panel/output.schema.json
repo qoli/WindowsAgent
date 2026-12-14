@@ -4,6 +4,10 @@
   "additionalProperties": false,
   "required": ["processId", "capturedAt", "panel", "selected", "tabCount", "layout", "section"],
   "properties": {
+    "gemRows": {
+      "type": "array", "minItems": 1, "maxItems": 11,
+      "items": {"type": "integer", "minimum": 284, "maximum": 964}
+    },
     "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
     "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
     "panel": {"enum": ["CHARACTER", "STASH", "HUD", "UNKNOWN"]},
@@ -13,5 +17,8 @@
       "enum": ["NONE", "NORMAL", "QUAD", "CURRENCY", "GEMS_VISIBLE", "WAYSTONES", "FRAGMENTS", "SOCKETABLES", "UNSUPPORTED"]
     },
     "section": {"type": "integer", "minimum": 0, "maximum": 5}
+  },
+  "dependentSchemas": {
+    "gemRows": {"properties": {"panel": {"const": "STASH"}, "layout": {"const": "GEMS_VISIBLE"}}}
   }
 }

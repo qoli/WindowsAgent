@@ -42,9 +42,15 @@ and normal/quad checks retain the full 52 pixels, including the quad mark. A mis
 signature fails. Still read the title, fresh signature and pinned list,
 then require the caller to compare the PID, row and tab count.
 
-Only a pinned GEMS_VISIBLE verification may set gemBottom. In that
-case sample the first fully visible row at y=356 after the scroll.
-The caller also checks the scrollbar and overlapping rows via stash-grid.
+Only a pinned GEMS_VISIBLE verification may request gemViewport. Replace
+the fixed row signature with eleven vertical divider samples in that
+same frame. Require at least nine matching dividers for each scanline
+of a complete 61-pixel row. Rasterization can shorten an interior band to
+60 pixels, with one pixel of pitch rounding. At a clipping boundary
+require all 61 pixels. Reject interior gaps and pitches outside 64 or
+107 pixels with that tolerance. Return the measured
+native centres in gemRows. The grid must independently verify them before
+any hover or wheel input. This mode stays within the discovery pixel limit.
 
 The single-page scanner can explicitly verify NORMAL or QUAD, including
 when the index is closed. A closed index returns zero for both selected

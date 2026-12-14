@@ -61,6 +61,9 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			}
 		}
 		out["panel"], out["selected"], out["tabCount"], out["layout"], out["section"] = u.panel, tab, 4, kind, section
+		if tab == 4 && in["gemViewport"] == true {
+			out["gemRows"] = []int{322}
+		}
 		if u.fault == "stale-section" && u.measurements == 2 {
 			out["capturedAt"] = time.Unix(999+int64(u.clock), 0).UTC().Format(time.RFC3339)
 		}
@@ -175,6 +178,20 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 				u.tab = 1
 			}
 		}
+	case "poe2/stash-grid":
+		if u.tab != 4 || in["layout"] != "GEMS_VISIBLE" || fmt.Sprint(in["gemViewport"]) != "[322]" {
+			return nil, errors.New("unexpected viewport")
+		}
+		if len(u.scanned) == 0 || u.scanned[len(u.scanned)-1] != 4 {
+			u.scans++
+			u.scanned = append(u.scanned, u.tab)
+		}
+		cells := make([]snapshotObject, 12)
+		for i := range cells {
+			cells[i] = snapshotObject{"row": 1, "column": i + 1, "x": 72 + 64*i, "y": 322, "state": "EMPTY"}
+		}
+		cells[0]["state"] = "OCCUPIED"
+		out = snapshotObject{"processId": 7, "times": []string{stamp}, "source": "resident-wgc", "cells": cells, "gemScroll": "OTHER", "gemThumb": []int{}}
 	case "poe2/stash-scan":
 		u.scans++
 		u.scanned = append(u.scanned, u.tab)
@@ -187,7 +204,7 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		cell := snapshotObject{"copy": "FRESH", "state": "OCCUPIED", "width": 1, "height": 1, "row": 1, "column": 1, "itemClass": "Sample", "name": "Distinct", "rarity": "Normal"}
 		out = snapshotObject{"processId": 7, "mode": "ITEMS", "layout": in["layout"], "cells": []snapshotObject{cell}, "result": "COMPLETE"}
 		if u.tab == 4 {
-			out["source"], out["times"], out["verifiedTimes"] = "resident-wgc", []string{stamp}, []string{u.stamp()}
+			return nil, errors.New("used the single-page reader for a scrolling tab")
 		}
 		if u.tab == 1 {
 			want, ok := in["expectedTab"].(snapshotObject)
@@ -257,6 +274,10 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			}
 		}
 	case "poe2/stash-copy":
+		if u.tab == 4 && in["x"] == int64(72) && in["y"] == int64(322) && in["modifier"] == "CTRL" {
+			out = snapshotObject{"status": "FRESH", "fields": []string{"Sample", "Normal", "Gem", "-"}}
+			break
+		}
 		if u.fault != "fixed-slot" || u.measurements != 1 || u.section != 1 || fmt.Sprint(in["x"]) != "364" || fmt.Sprint(in["y"]) != "348" || in["modifier"] != "CTRL" {
 			return nil, errors.New("unexpected special copy")
 		}
@@ -345,7 +366,7 @@ func TestPoE2Snapshot(t *testing.T) {
 				return immediateSleep(ctx, d)
 			}}).Run(ctx, pkg, in, u, rep)
 			if test == "success" && (delays[80*time.Millisecond] != u.tabKeys || delays[100*time.Millisecond] != u.jumps+4 ||
-				delays[140*time.Millisecond] != 0 || delays[150*time.Millisecond] != 0 || delays[190*time.Millisecond] != 0 ||
+				delays[140*time.Millisecond] != 1 || delays[150*time.Millisecond] != 0 || delays[190*time.Millisecond] != 0 ||
 				delays[4*time.Second] != 1) {
 				t.Fatalf("navigation waits or character hold changed: %v", delays)
 			}
@@ -418,7 +439,7 @@ func TestPoE2Snapshot(t *testing.T) {
 			if result.Stash.Result != want || len(result.Stash.Tabs) != 4 || u.scans != 2 || u.clicks != 1 || u.section != 2 || u.tab != 3 {
 				t.Fatalf("wrong coverage %+v", result.Stash)
 			}
-			if test == "fixed-slot" && (delays[140*time.Millisecond] != 1 || delays[180*time.Millisecond] != 3 || u.measurements != 6 ||
+			if test == "fixed-slot" && (delays[140*time.Millisecond] != 2 || delays[180*time.Millisecond] != 4 || u.measurements != 6 ||
 				len(result.Stash.Tabs[1].Items) != 1 || fmt.Sprint(result.Stash.Tabs[1].Items[0]["stackSize"]) != "3") {
 				t.Fatalf("fixed slot copy or verification changed: %v", delays)
 			}

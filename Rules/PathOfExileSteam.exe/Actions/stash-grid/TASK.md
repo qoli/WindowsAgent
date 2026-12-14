@@ -17,13 +17,19 @@ most 14 strips of 784 × 4 native pixels for visible gems or 13 strips of
 or reordered strip. Return the single shared UTC timestamp in times and
 the native slot centres. Do not return any pixels.
 
-Only on GEMS_VISIBLE, an explicit gemViewport also samples the scrollbar
-at x=832..835 in a 4×704 strip in the same frame. Classify the measured
-thumb independently as TOP, BOTTOM or OTHER. TOP requests the usual
-row geometry. BOTTOM requires all seven divider strips for logical rows
-2–8 after a 70 px content shift, including a 64 px continuation at y=958.
-The caller must compare the observed stop, six overlapping rows, selection
-and footer. No row is extrapolated below the clipping region.
+Only on GEMS_VISIBLE, the snapshot can supply the pinned panel's measured
+gemViewport as one to eleven row centres. Require 64 or 107 px steps
+within one pixel, a matching 60–61 px vertical divider band (all 61
+pixels at a clipping boundary) and at least nine
+horizontal divider hits per row. Read the heading, rows, vertical witness
+and x=832..835 scrollbar in one frame. Measure the thumb across its two
+rightmost columns together to account for the bevel. Return viewport-local positions,
+gemScroll (TOP, MIDDLE, BOTTOM or OTHER) and the observed thumb bounds
+when known. An absent or inconsistent thumb never authorizes scrolling.
+The caller must verify the selection and reconcile the overlap and thumb
+travel before assigning logical positions. No row is extrapolated below
+the clipping region. Standalone scans and transfers retain the default
+visible-row contract above.
 
 In fixed currency slots, sample the bright count glyph against the dim
 empty illustration. In free slots use the dark neutral empty texture versus

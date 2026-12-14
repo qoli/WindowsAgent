@@ -4,7 +4,9 @@ Internal only. Require a preflighted stash slot, expected foreground PID,
 released buttons and modifiers, and exact pointer readback. Use the selected
 CTRL or WIN_AS_CTRL binding once. The host verifies logical Ctrl before C,
 releases keys on cancellation, and rejects sequence races and foreign owners.
-Gem centres at y=958 belong only to the verified lower snapshot viewport.
+The default gem bindings remain fixed. Only the snapshot may set
+gemViewport for a freshly measured centre on one of the twelve gem
+columns with y=284..964. Never set it for a pickup, transfer or park.
 A missing clipboard owner is possible. Exclude other clipboard writers.
 
 Return NO_UPDATE when no new text arrives. Otherwise require a fresh English

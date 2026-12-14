@@ -38,28 +38,42 @@ def read_rows(tops, height, width, gem_rail=False):
     boxes = [{"x": 15, "y": top*3//4, "w": width*3//4, "h": height*3//4} for top in tops]
     expected = [(20, top, width, height) for top in tops]
     if gem_rail:
-        boxes.append({"x": 624, "y": 201, "w": 3, "h": 528})
-        expected.append((832, 268, 4, 704))
+        for left in [420, 832]:
+            boxes.append({"x": left*3//4, "y": 189, "w": 3, "h": 558})
+            expected.append((left, 252, 4, 744))
     return read_strips(boxes, expected)
 
+def gem_extent(strip, center):
+    # The central divider must begin and end at the independently
+    # measured boundaries, even if a small shift would still hit the art.
+    for y in range(max(255, center-30), min(996, center+33)):
+        k = (y-252)*4+3
+        red = strip[k]//65536
+        lit = red > 60 and red-strip[k-1]//65536 > 36
+        if y == center+31 and center > 284 and y < 995:
+            continue
+        if lit != (center-29 <= y and y <= center+31):
+            return False
+    return True
+
 def gem_scroll(rail):
-    # Bracket both ends of the measured thumb. Its central decoration
-    # can pulse, so use only fixed bands near the stops.
-    bands = []
-    for y in [270, 312, 324, 924, 936, 966]:
-        lit = 0
-        for dy in range(4):
-            p = rail[(y+dy-268)*4+3]
-            if p//65536 >= 60 and p//256%256 >= 50:
-                lit += 1
-        if lit != 0 and lit != 4:
-            return "OTHER"
-        bands.append(lit)
-    if bands == [4, 4, 4, 4, 0, 0]:
-        return "TOP"
-    if bands == [0, 0, 4, 4, 4, 4]:
-        return "BOTTOM"
-    return "OTHER"
+    # The thumb's height depends on the entire list. Both ends must be
+    # solid. Allow only a small interruption inside its decorated body.
+    first, last, lit, gap = 0, 0, 0, 0
+    for y in range(257, 996):
+        i = (y-252)*4+2
+        a, b = rail[i], rail[i+1]
+        if (a//65536 >= 60 and a//256%256 >= 50) or (b//65536 >= 60 and b//256%256 >= 50):
+            if last and y != last+1:
+                if last-first < 7 or y-last > 17:
+                    return "OTHER", []
+                gap = y
+            first, last, lit = first or y, y, lit+1
+    height = last-first+1
+    if height < 60 or height >= 739 or height-lit > 20 or last-gap < 7:
+        return "OTHER", []
+    stop = "TOP" if first == 257 else "BOTTOM" if last == 995 else "MIDDLE"
+    return stop, [first, last]
 
 def cross_code(horizontal, vertical, ix, iy, taps):
     # Same bit order as the offline prototype builder. Ignore blue and
@@ -248,16 +262,15 @@ def main(ctx):
     currency = layout == "CURRENCY"
     gems = layout in ["GEMS_FIRST_ROW", "GEMS_VISIBLE"]
     viewport = ctx.inputs.get("gemViewport")
-    bottom = viewport == "BOTTOM"
     quad = layout in ["QUAD_TOP", "QUAD_BOTTOM"]
     start = 12 if layout == "QUAD_BOTTOM" else 0
     if currency:
         rows = CURRENCY
-    elif bottom:
-        # Rows 2..7 overlap the upper viewport after a 70 px shift.
-        # Row 8 continues the last group at a 64 px pitch.
-        start = 1
-        rows = [(y, range(72, 840, 64)) for y in [359, 466, 573, 680, 787, 894, 958]]
+    elif viewport:
+        for i in range(1, len(viewport)):
+            if viewport[i]-viewport[i-1] not in [63, 64, 65, 106, 107, 108]:
+                return job.fail(code="STASH_GEMS", message="Invalid viewport pitch")
+        rows = [(y, range(72, 840, 64)) for y in viewport]
     elif gems:
         rows = [(322+107*r, range(72, 840, 64)) for r in range(7 if layout == "GEMS_VISIBLE" else 1)]
     else:
@@ -271,7 +284,7 @@ def main(ctx):
     # One wrap replaces a 107 px group step with a 64 px row step. Read
     # both paths in the same frame. The last gem sample is at x=802.
     visible = layout == "GEMS_VISIBLE"
-    if visible and not bottom:
+    if visible and not viewport:
         tops.extend([(y-43-2)//4*4 for y, _ in rows[1:]])
     pid, stamp, strips = read_rows(tops, 4, 784 if visible else WIDTH, bool(viewport))
     if not stamp.endswith("Z"):
@@ -285,9 +298,9 @@ def main(ctx):
         y, xs = pair
         fixed = currency and row < 9
         pixels = strips[row+offset]
-        if bottom:
-            if edges(pixels, 103, 64, 11) < 9:
-                return job.fail(code="STASH_GEMS", message="Missing lower gem row divider")
+        if viewport:
+            if edges(pixels, 103, 64, 11) < 9 or not gem_extent(strips[-2], y):
+                return job.fail(code="STASH_GEMS", message="Gem row moved or missing")
         elif gems:
             normal = edges(pixels, 103, 64, 11) >= 9
             if row == 0 and not normal:
@@ -311,7 +324,7 @@ def main(ctx):
             cells.append({"row": start+row+1, "column": col+1, "x": x, "y": y, "state": state})
     result = {"processId": pid, "times": [stamp], "source": "resident-wgc", "cells": cells}
     if viewport:
-        result["gemScroll"] = gem_scroll(strips[-1])
+        result["gemScroll"], result["gemThumb"] = gem_scroll(strips[-1])
     if ctx.inputs.get("profiles"):
         codes, times, details = profiles(cells, strips[offset:], tops[offset:], rows[0][1], start, pid, stamp)
         result.update(profiles=codes, profileTimes=times)

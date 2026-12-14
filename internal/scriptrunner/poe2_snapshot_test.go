@@ -522,7 +522,7 @@ func TestPoE2BoundedIndex(t *testing.T) {
 func TestPoE2SnapshotVerifyLayout(t *testing.T) {
 	for _, layout := range []string{"CURRENCY", "GEMS_VISIBLE", "FRAGMENTS", "SOCKETABLES", "WAYSTONES"} {
 		t.Run(layout, func(t *testing.T) {
-			gemY := 320
+			gemY, gemHeight := 320, 4
 			b := &snapshotFrame{pixel: func(x, y int) int {
 				switch {
 				case y >= 76 && y < 112:
@@ -539,7 +539,7 @@ func TestPoE2SnapshotVerifyLayout(t *testing.T) {
 					}
 				case layout == "CURRENCY" && y == 832:
 					return 0xbb8541
-				case layout == "GEMS_VISIBLE" && y >= gemY && y < gemY+4 && (x-103)%64 == 0:
+				case layout == "GEMS_VISIBLE" && y >= gemY && y < gemY+gemHeight && (x-103)%64 == 0:
 					return 0xbb8541
 				case layout == "WAYSTONES" && y == 206:
 					return 0xbb8541
@@ -569,19 +569,19 @@ func TestPoE2SnapshotVerifyLayout(t *testing.T) {
 				t.Fatal("failed to stop on missing layout signature", b.calls, err)
 			}
 			b.calls, b.total = 0, 0
-			lower := map[string]any{"verifyLayout": layout, "gemBottom": true}
+			lower := map[string]any{"verifyLayout": layout, "gemViewport": true}
 			if _, err := readSnapshotFrame(t, "snapshot-panel", b, lower); err == nil || b.calls != 0 {
 				t.Fatal("unbound lower view reached the observer")
 			}
 			lower["expectedTab"] = map[string]any{"index": 1, "count": 1}
 			if _, err := readSnapshotFrame(t, "snapshot-panel", b, lower); err == nil || layout != "GEMS_VISIBLE" && b.calls != 0 {
-				t.Fatal("accepted upper or unrelated layout as the lower gem view")
+				t.Fatal("accepted a partial divider or unrelated layout as a gem viewport")
 			}
 			if layout == "GEMS_VISIBLE" {
-				gemY = 356
+				gemY, gemHeight = 330, 61
 				b.calls, b.total = 0, 0
 				out, err := readSnapshotFrame(t, "snapshot-panel", b, lower)
-				if err != nil || out["layout"] != layout || b.calls != 1 {
+				if err != nil || out["layout"] != layout || b.calls != 1 || fmt.Sprint(out["gemRows"]) != "[359]" {
 					t.Fatal(out, b.calls, err)
 				}
 			}
@@ -589,14 +589,75 @@ func TestPoE2SnapshotVerifyLayout(t *testing.T) {
 	}
 }
 
+func TestPoE2GemPanelClipping(t *testing.T) {
+	const count = 24
+	const last = 139 + (count-1)*63/2
+	input := map[string]any{"expectedTab": map[string]any{"index": count, "count": count}, "verifyLayout": "GEMS_VISIBLE", "gemViewport": true}
+	for _, test := range []struct {
+		name    string
+		centers []int
+		want    string
+	}{
+		{"clipped-ends", []int{258, 365, 472, 579, 686, 793, 900, 1007}, "[365 472 579 686 793 900]"},
+		{"dense", []int{322, 386, 450, 514, 578, 642, 706, 770, 834, 898, 962}, "[322 386 450 514 578 642 706 770 834 898 962]"},
+		{"mixed", []int{322, 429, 493, 557, 664, 771, 835, 942}, "[322 429 493 557 664 771 835 942]"},
+		{"rounding", []int{297, 405, 512, 619, 726, 833, 940}, "[297 405 512 619 726 833 940]"},
+		{"one-pixel-clipped", []int{366, 473, 580, 687, 794, 901, 965}, "[366 473 580 687 794 901]"},
+		{"missing-row", []int{322, 429, 643}, ""},
+		{"broken-divider", []int{322, 429, 536}, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := &snapshotFrame{pixel: func(x, y int) int {
+				switch {
+				case y >= 76 && y < 108:
+					if y == 93 || y == 94 || y == 105 {
+						return 0
+					}
+					return 0xffdf80
+				case x >= 884:
+					if y == 120 || y == last+19 || x == 887 {
+						return 0x866942
+					}
+					if x >= 895 && x < 911 && y >= last-4 && y <= last+4 {
+						return 0xcd6240
+					}
+				case (x-103)%64 == 0 && x >= 167 && x < 743:
+					if test.name == "broken-divider" && y == 430 || test.name == "rounding" && y == 436 {
+						return 0
+					}
+					for _, center := range test.centers {
+						if y >= center-29 && y <= center+31 {
+							return 0xbb8541
+						}
+					}
+				}
+				return 0
+			}}
+			v, err := readSnapshotFrame(t, "snapshot-panel", f, input)
+			if test.want == "" {
+				if err == nil || !strings.Contains(err.Error(), "SNAPSHOT_GEM_ROWS") {
+					t.Fatal("invalid divider accepted", err)
+				}
+				return
+			}
+			if err != nil || fmt.Sprint(v["gemRows"]) != test.want || f.calls != 1 {
+				t.Fatal(err, v, f.calls)
+			}
+		})
+	}
+}
+
 func TestPoE2GemViewports(t *testing.T) {
-	for _, test := range []string{"top", "bottom", "wrong-stop", "no-thumb", "broken-thumb", "no-divider", "reordered", "non-gem", "profiles"} {
+	for _, test := range []string{"top", "bottom", "middle", "bevel", "wrong-stop", "no-thumb", "broken-thumb", "no-divider", "moved", "clipped", "pitch", "reordered", "non-gem", "profiles"} {
 		t.Run(test, func(t *testing.T) {
-			viewport, first, observed := "BOTTOM", 2, "BOTTOM"
+			first, observed := 2, "BOTTOM"
 			ys := []int{359, 466, 573, 680, 787, 894, 958}
 			if test == "top" {
-				viewport, first, observed = "TOP", 1, "TOP"
+				first, observed = 1, "TOP"
 				ys = []int{322, 429, 536, 643, 750, 857, 964}
+			}
+			if test == "middle" {
+				observed = "MIDDLE"
 			}
 			if test == "wrong-stop" {
 				observed = "TOP"
@@ -612,14 +673,28 @@ func TestPoE2GemViewports(t *testing.T) {
 				if y == 88 {
 					return 0xffdf80
 				}
+				if test == "bevel" && y == 322 && x == 834 {
+					return 0x534b38
+				}
 				if x == 835 {
+					if test == "bevel" && y == 322 {
+						return 0
+					}
 					if test == "no-thumb" || test == "broken-thumb" && y == 325 {
 						return 0
 					}
-					if observed == "TOP" && y < 932 || observed != "TOP" && y >= 321 {
+					if observed == "TOP" && y < 932 || observed == "MIDDLE" && y >= 290 && y <= 964 || observed != "TOP" && observed != "MIDDLE" && y >= 321 {
 						return 0x534b38
 					}
 					return 0x222222
+				}
+				if x == 423 || x == 422 {
+					for _, center := range ys {
+						if x == 423 && y >= center-29 && y <= center+31 && !(test == "moved" && y == 330) {
+							return 0x806050
+						}
+					}
+					return 0
 				}
 				if n := bands[y/4]; n != 0 {
 					if (x-39)%64 == 0 && !(test == "no-divider" && y >= 956) {
@@ -634,6 +709,16 @@ func TestPoE2GemViewports(t *testing.T) {
 				}
 				return 0x141414
 			}}
+			viewport := make([]any, len(ys))
+			for i, y := range ys {
+				viewport[i] = y
+			}
+			if test == "clipped" {
+				viewport[0] = 283
+			}
+			if test == "pitch" {
+				viewport[1] = ys[1] + 2
+			}
 			input := map[string]any{"layout": "GEMS_VISIBLE", "gemViewport": viewport}
 			switch test {
 			case "non-gem":
@@ -645,12 +730,12 @@ func TestPoE2GemViewports(t *testing.T) {
 			}
 			out, err := readSnapshotFrame(t, "stash-grid", f, input)
 			switch test {
-			case "non-gem", "profiles":
+			case "non-gem", "profiles", "clipped", "pitch":
 				if err == nil || f.calls != 0 {
 					t.Fatal("invalid mode reached observer")
 				}
 				return
-			case "no-divider", "reordered":
+			case "no-divider", "moved", "reordered":
 				if err == nil || f.calls != 1 {
 					t.Fatal("accepted incomplete lower geometry")
 				}
@@ -659,6 +744,10 @@ func TestPoE2GemViewports(t *testing.T) {
 			if err != nil || f.calls != 1 || out["gemScroll"] != observed || len(out["cells"].([]any)) != 84 {
 				t.Fatal(err, f.calls, out["gemScroll"])
 			}
+			thumb := map[string]string{"TOP": "[257 931]", "BOTTOM": "[321 995]", "MIDDLE": "[290 964]", "OTHER": "[]"}
+			if fmt.Sprint(out["gemThumb"]) != thumb[observed] {
+				t.Fatal(out["gemThumb"])
+			}
 			for i, raw := range out["cells"].([]any) {
 				c := raw.(map[string]any)
 				y := ys[i/12]
@@ -666,7 +755,7 @@ func TestPoE2GemViewports(t *testing.T) {
 				if i%12 < bands[(y-2)/4] {
 					want = "OCCUPIED"
 				}
-				if c["row"] != float64(first+i/12) || c["column"] != float64(i%12+1) || c["y"] != float64(y) || c["x"] != float64(72+64*(i%12)) || c["state"] != want {
+				if c["row"] != float64(1+i/12) || c["column"] != float64(i%12+1) || c["y"] != float64(y) || c["x"] != float64(72+64*(i%12)) || c["state"] != want {
 					t.Fatalf("wrong slot %d %+v", i, c)
 				}
 			}

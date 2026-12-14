@@ -76,21 +76,34 @@ transfers, crafting, purchases or combat.
    identical items. Verify occupancy again after parking. A skipped or
    unsupported layout, unreadable cell, unverified extent or incomplete view
    makes coverage PARTIAL. No inferred contents or totals.
-   On GEMS_VISIBLE read the footer after the verified upper sweep. A
-   fresh, unambiguous count exceeding occupied slots by 1–12 may justify
-   one lower view only for seven unwrapped rows without UNKNOWN and a
-   full last row. Require the same occupancy, pinned tab and calibrated
-   top thumb. Otherwise retain the visible result and report a count
-   mismatch as PARTIAL. Missing clipboard updates never justify a scroll.
-   Emit SCROLL before each signed two-notch gutter input. Park, wait
-   180 ms and verify the pinned selection, lower thumb, 70 px shift and
-   all 72 overlapping cells on rows 2–7. Check all 12 slots on row 8.
-   Require an occupied prefix matching the footer gap. Copy only that
-   prefix once into row 8 within the probe budget. Verify the unchanged
-   lower view before scrolling back. Require the original upper geometry,
-   thumb, occupancy, count and a fresh selection. Record the ordered
-   timestamps in gemOverflow. A changed or stale view stops traversal.
-   Cancellation or failure never sends a corrective wheel event.
+   On GEMS_VISIBLE require a level-sorted, unfiltered list at the top.
+   Use the pinned panel's complete rows and the grid's independent checks
+   for every view, including the first. A full row can continue at 64 px.
+   The next level starts at 107 px even after a sparse row. Allow one
+   pixel of raster rounding in pitch and translation. Exclude clipped
+   rows. Never use a partially visible slot or the footer as a landing.
+   Copy occupied slots once with the same fixed-slot reader as other special
+   pages. Park and check the unchanged view on a newer frame. Read the footer
+   via PP-OCR. Missing copies stay unresolved. Only an unambiguous count
+   exceeding the occupied slots, a verified TOP thumb and unambiguous rows
+   authorize traversal. Require a fresh unchanged view after OCR. Without
+   that evidence retain the visible result and mark missing coverage PARTIAL.
+   Emit SCROLL for each signed two-notch gutter input. Park, wait 180 ms
+   and remeasure the selected tab, row centres, occupancy and thumb. Require
+   monotonic thumb travel consistent with one positive translation of at
+   least two overlapping complete rows including all empty slots. Number the
+   new rows consecutively, independent of names and screen coordinates.
+   Require occupied prefixes and copy only previously unseen occupied slots
+   within the footer count and remaining budget. Verify each view after
+   copying. Continue to the measured BOTTOM, including steps that expose
+   no new complete row. Require agreement with the footer. Return towards
+   TOP with fresh reverse overlap checks, at most as many steps as on the
+   way down. Require the exact original view, the same count and a fresh
+   selection. Record the minimum overlap, per-step motion, added slots,
+   observed occupancy, ordered timestamps and return count in gemOverflow.
+   Limit each direction to 64 steps and the page to 64 logical rows and
+   500 gems. A changed or stale view stops traversal. Cancellation or
+   failure never sends a corrective wheel event.
    On special tabs, select and verify each section independently, then
    return to the original section. Counted categories are complete only
    when every counter is a verified zero. A nonzero or unreadable category

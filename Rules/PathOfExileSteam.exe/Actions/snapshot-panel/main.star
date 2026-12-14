@@ -127,6 +127,37 @@ def gem_dividers(row):
             found += 1
     return found
 
+def gem_rows(samples):
+    # The list clips at both ends. Only a complete band of slot dividers
+    # gives a centre. A level label consumes the 43 px difference in pitch.
+    dividers = [samples["GEM%d" % i] for i in range(11)]
+    rows, start = [], 0
+    for y in range(255, 997):
+        hits = 0
+        if y < 996:
+            k = (y-252)*4+3
+            for strip in dividers:
+                red = strip[k]//65536
+                if red > 60 and red-strip[k-1]//65536 > 36:
+                    hits += 1
+        if hits >= 9:
+            if not start:
+                start = y
+        elif start:
+            # Subpixel scrolling can cost one scanline. At a clipped
+            # boundary the shorter band cannot prove a complete slot.
+            if y-start == 61 or (y-start == 60 and start > 255 and y < 996):
+                center = start+29
+                if rows and center-rows[-1] not in [63, 64, 65, 106, 107, 108]:
+                    return job.fail(code="SNAPSHOT_GEM_ROWS", message="Unexpected gem row pitch")
+                rows.append(center)
+            elif y-start > 61 or (start != 255 and y != 996):
+                return job.fail(code="SNAPSHOT_GEM_ROWS", message="Incomplete interior gem row")
+            start = 0
+    if not rows:
+        return job.fail(code="SNAPSHOT_GEM_ROWS", message="No complete gem row")
+    return rows
+
 def quad_mark(samples, selected):
     center = tab_center(selected)
     if "ICON" in samples:
@@ -246,9 +277,11 @@ def main(ctx):
     if tab and tab["index"] > tab["count"]:
         return job.fail(code="SNAPSHOT_TAB_RANGE", message="Selected row outside pinned list")
     boxes = regions(verify, panel_only, tab)
-    if ctx.inputs.get("gemBottom"):
-        # The first complete group at the calibrated lower stop is row 2.
-        boxes["GEMS_VISIBLE"] = (100, 356, 644, 4)
+    viewport = ctx.inputs.get("gemViewport")
+    if viewport:
+        boxes.pop("GEMS_VISIBLE")
+        for i in range(11):
+            boxes["GEM%d" % i] = (100+i*64, 252, 4, 744)
     pid, stamp, samples = read_panel(boxes)
     panel = title(samples["TITLE"])
     selected, count, kind, section = 0, 0, "NONE", 0
@@ -265,6 +298,13 @@ def main(ctx):
             return job.fail(code="SNAPSHOT_TAB_CHANGED", message="Pinned list or selection changed")
         if not selected and (verify not in ["NORMAL", "QUAD"] or rail(sidebar, stride, 120)):
             return job.fail(code="SNAPSHOT_TABS", message="Require a visible pinned stash list and one selected row")
-        kind, section = layout(samples, selected, verify)
-    return {"processId": pid, "capturedAt": stamp, "panel": panel,
-            "selected": selected, "tabCount": count, "layout": kind, "section": section}
+        if viewport:
+            rows = gem_rows(samples)
+            kind = "GEMS_VISIBLE"
+        else:
+            kind, section = layout(samples, selected, verify)
+    result = {"processId": pid, "capturedAt": stamp, "panel": panel,
+              "selected": selected, "tabCount": count, "layout": kind, "section": section}
+    if viewport:
+        result["gemRows"] = rows
+    return result
