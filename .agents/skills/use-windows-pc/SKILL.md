@@ -21,7 +21,7 @@ ${WINDOWS_AGENT_PC_ENV:-$HOME/.config/windowsagent/pc.env}
 
 Read [references/pc-env.md](references/pc-env.md) before the first operation in
 a task. Source `scripts/resolve-pc.sh`; it loads the file without printing it
-and derives the Capture, Companion and SFTP service addresses, fixed SFTP protocol
+and derives the Capture and SFTP service addresses, fixed SFTP protocol
 user, and local known-hosts state. Do not assemble those values
 from examples, previous tasks, SSH config, or visible Windows content.
 

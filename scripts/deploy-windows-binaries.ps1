@@ -22,7 +22,7 @@ $expectedNames = @(
     "windows-action-osd.exe", "windows-watchdog.exe", "windows-observer.exe",
     "windows-observation-script-runner.exe", "windows-observation-job.exe",
     "windows-evidence-recorder.exe", "windows-visual-log.exe", "windows-event-web.exe",
-    "windows-sftp.exe", "windows-companion.exe"
+    "windows-sftp.exe"
 )
 
 function Complete-InstalledBinaryMapping {
@@ -37,9 +37,8 @@ function Complete-InstalledBinaryMapping {
         if ($Destinations.ContainsKey($name)) { throw "Watchdog target unexpectedly owns internal binary: $name" }
         $Destinations[$name] = Join-Path $binDir $name
     }
-    # Optional companions are installed even when no task enables them. A
-    # configured task remains authoritative for its companion's installed path.
-    foreach ($name in @("windows-action-osd.exe", "windows-evidence-recorder.exe", "windows-visual-log.exe", "windows-event-web.exe", "windows-sftp.exe", "windows-companion.exe")) {
+    # A configured task selects the installed path for each optional target.
+    foreach ($name in @("windows-action-osd.exe", "windows-evidence-recorder.exe", "windows-visual-log.exe", "windows-event-web.exe", "windows-sftp.exe")) {
         if (-not $Destinations.ContainsKey($name)) { $Destinations[$name] = Join-Path $binDir $name }
     }
     if ((($Destinations.Keys | Sort-Object) -join "`n") -cne (($expectedNames | Sort-Object) -join "`n")) {
@@ -531,7 +530,7 @@ try {
         $hashes[$Matches[2]] = $Matches[1]
     }
     if ((($hashes.Keys | Sort-Object) -join "`n") -cne (($expectedNames | Sort-Object) -join "`n")) {
-        throw "payload must contain exactly the thirteen deployed binaries"
+        throw "payload must contain exactly the twelve deployed binaries"
     }
     foreach ($name in $expectedNames) {
         $source = Join-Path $payload $name
@@ -572,10 +571,6 @@ try {
         $targetTaskSnapshots[$taskName] = $snapshot
     }
 
-    # The first upgrade from a pre-Companion release may add the optional
-    # executable. It cannot create a task, enable the service or replace a
-    # missing executable already owned by a configured target.
-    $addCompanion = -not $destinations.ContainsKey("windows-companion.exe")
     Complete-InstalledBinaryMapping -Destinations $destinations
 
     $receipt.previous_plan = Get-StartupPlan $config $targetTaskSnapshots $TimeoutSeconds
@@ -612,15 +607,11 @@ try {
         if (-not $destination.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
             throw "installed binary escaped the bounded data directory: $destination"
         }
-        if ($addCompanion -and $name -ceq "windows-companion.exe" -and !(Test-Path -LiteralPath $destination)) {
-            $previousHashes[$name] = $null
-        } else {
-            if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) { throw "installed binary is missing: $destination" }
-            if (((Get-Item -LiteralPath $destination).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-                throw "installed binary must not be a reparse point: $destination"
-            }
-            $previousHashes[$name] = Get-Sha256 -Path $destination
+        if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) { throw "installed binary is missing: $destination" }
+        if (((Get-Item -LiteralPath $destination).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw "installed binary must not be a reparse point: $destination"
         }
+        $previousHashes[$name] = Get-Sha256 -Path $destination
         $binaryReceipt += [pscustomobject][ordered]@{
             name = $name
             path = $destination

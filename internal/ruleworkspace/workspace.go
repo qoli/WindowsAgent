@@ -5,7 +5,7 @@ package ruleworkspace
 import (
 	"errors"
 	"fmt"
-	"github.com/qoli/WindowsAgent/internal/skillpackage"
+
 	"os"
 	"path/filepath"
 	"regexp"
@@ -74,7 +74,7 @@ func Open(root, id string) (Workspace, error) {
 		if name == ".DS_Store" {
 			continue
 		}
-		if !e.IsDir() || !skillpackage.ValidName(name) {
+		if !e.IsDir() || !ValidName(name) {
 			return w, fmt.Errorf("invalid Skill folder %q", name)
 		}
 		path := "Skills/" + name + "/SKILL.md"
@@ -82,7 +82,7 @@ func Open(root, id string) (Workspace, error) {
 		if err != nil {
 			return w, err
 		}
-		desc, err := skillpackage.Description(data, name)
+		desc, err := Description(data, name)
 		if err != nil {
 			return w, fmt.Errorf("Skill %q: %w", name, err)
 		}

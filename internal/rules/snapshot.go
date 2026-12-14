@@ -127,7 +127,10 @@ func captureTree(ctx context.Context, dir string, keep bool) ([]snapshotFile, st
 			return fmt.Errorf("symlink in Rule snapshot: %s", rel)
 		}
 		// Skill files belong to the Harness. They never enter an Action snapshot.
-		if rel == "Skills" && entry.IsDir() {
+		if rel == AgentsFilename {
+			return nil
+		}
+		if (rel == "Skills" || rel == "Tools" || rel == "Tests" || rel == "Docs") && entry.IsDir() {
 			return filepath.SkipDir
 		}
 		if entry.IsDir() {

@@ -22,7 +22,7 @@ WINDOWS_AGENT_HOST
 
 The value is one reachable trusted-LAN or private-overlay hostname, IPv4
 address, or IPv6 address. Do not include a URL scheme, port, path, or SSH user.
-The resolver derives the Capture Agent, independent Companion HTTP and
+The resolver derives the Capture Agent and
 SFTP endpoints, fixed SFTP protocol username, and local host-key state.
 Keep these derived values out of this file.
 

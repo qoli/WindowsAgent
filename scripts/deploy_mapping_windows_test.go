@@ -43,7 +43,7 @@ foreach ($name in $expectedNames) {
     if (-not $minimal.ContainsKey($name)) { throw "missing payload destination: $name" }
 }
 $configured = New-BaseMapping
-foreach ($name in @("windows-action-osd.exe", "windows-evidence-recorder.exe", "windows-visual-log.exe", "windows-event-web.exe", "windows-sftp.exe", "windows-companion.exe")) {
+foreach ($name in @("windows-action-osd.exe", "windows-evidence-recorder.exe", "windows-visual-log.exe", "windows-event-web.exe", "windows-sftp.exe")) {
     $configured[$name] = "C:\Agent\custom\$name"
 }
 $before = $configured.Clone()

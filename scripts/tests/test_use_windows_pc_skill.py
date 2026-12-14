@@ -181,7 +181,6 @@ import json, os
 print(json.dumps({{
     "host": os.environ["WINDOWS_AGENT_HOST"],
     "http": os.environ["WINDOWS_AGENT_HTTP_ORIGIN"],
-    "companion": os.environ["WINDOWS_AGENT_COMPANION_ORIGIN"],
     "sftpHost": os.environ["WINDOWS_AGENT_SFTP_HOST"],
     "sftpPort": os.environ["WINDOWS_AGENT_SFTP_PORT"],
     "sftpUser": os.environ["WINDOWS_AGENT_SFTP_USER"],
@@ -203,7 +202,6 @@ PY
         resolved, root = self.resolve("pc.example.test")
         self.assertEqual(resolved["host"], "pc.example.test")
         self.assertEqual(resolved["http"], "http://pc.example.test:8787")
-        self.assertEqual(resolved["companion"], "http://pc.example.test:8797")
         self.assertEqual(resolved["sftpHost"], "pc.example.test")
         self.assertEqual(resolved["sftpPort"], "2022")
         self.assertEqual(resolved["sftpUser"], "windowsagent")
@@ -212,7 +210,6 @@ PY
     def test_ipv6_host_is_bracketed_only_for_http(self):
         resolved, _ = self.resolve("fd00::1234")
         self.assertEqual(resolved["http"], "http://[fd00::1234]:8787")
-        self.assertEqual(resolved["companion"], "http://[fd00::1234]:8797")
         self.assertEqual(resolved["sftpHost"], "[fd00::1234]")
 
     def test_host_must_not_include_a_port(self):

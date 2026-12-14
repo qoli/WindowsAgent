@@ -1,10 +1,8 @@
 # Repository-first Rule workspaces
 
-**Partially landed.** The architecture was approved on 2026-12-14. Local routing and PoE2 tools have moved into the workspace.
-The host migration and versioned deployment remain pending. The [design registry](README.md) tracks delivery.
-The [Capture navigation](capture-json-rule-navigation.md) and
-[Companion distribution](companion-hosted-skills.md) contracts describe the
-current system. The interfaces below are targets for the refactor.
+**Partially landed.** Local routing, PoE2 tools and Companion retirement
+are complete. Versioned payloads, deployment and admission remain pending.
+See the [design registry](README.md) and [Capture contract](capture-json-rule-navigation.md).
 
 ## Decision
 
@@ -454,11 +452,10 @@ by in-flight work and pending transactions from garbage collection.
 These are implementation stages. Coordinate incompatible host, descriptor,
 storage and client changes in a maintenance window. Preserve the previous
 compatible installation until the new combination verifies. Refuse mixed
-formats explicitly. The current [Companion installer](../../scripts/install-windows-companion.ps1)
-restarts Watchdog when disabling its owned target. Provide the one-time
-removal path before retiring that installer. Verify task ownership, back up
-the configuration, remove only Companion's target, task and owned binary,
-then verify the remaining graph and listeners. This migration requires
+formats explicitly. The [one-time removal tool](../../scripts/retire-windows-companion.ps1)
+checks task ownership, backs up configuration and removes only the owned
+Companion target, task and executable. It restarts Watchdog when needed
+and checks the remaining graph and listeners. This migration requires
 separate deployment authorization.
 
 ## Acceptance

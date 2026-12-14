@@ -63,7 +63,6 @@ func Specs() []Spec {
 		{Name: "windows-evidence-recorder.exe", Role: "evidence-recorder", Class: ClassRuntimeOptional, Subsystem: SubsystemGUI},
 		{Name: "windows-event-web.exe", Role: "event-web", Class: ClassRuntimeOptional, Subsystem: SubsystemGUI},
 		{Name: "windows-sftp.exe", Role: "sftp", Class: ClassRuntimeOptional, Subsystem: SubsystemGUI},
-		{Name: "windows-companion.exe", Role: "companion", Class: ClassRuntimeOptional, Subsystem: SubsystemGUI},
 		{Name: "windows-tailscale-adapter.exe", Role: "tailscale-adapter", Class: ClassRuntimeOptional, Subsystem: SubsystemGUI},
 		{Name: "windows-action-check.exe", Role: "action-check", Class: ClassOperatorTool, Subsystem: SubsystemConsole},
 		{Name: "windows-starlark-check.exe", Role: "starlark-check", Class: ClassOperatorTool, Subsystem: SubsystemConsole},

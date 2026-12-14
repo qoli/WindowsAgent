@@ -312,23 +312,11 @@ func TestCaptureAndDownload(t *testing.T) {
 	if metadata.Foreground.ExecutableName != "game.exe" || metadata.Foreground.ProcessID != 42 {
 		t.Fatalf("foreground process metadata = %+v", metadata.Foreground)
 	}
-	if metadata.Rule.Status != rules.StatusMatched || metadata.Rule.ID != "game.exe" || metadata.Rule.Agents == nil {
+	if metadata.Rule.Status != rules.StatusMatched || metadata.Rule.ID != "game.exe" {
 		t.Fatalf("rule navigation = %+v", metadata.Rule)
 	}
 	if metadata.Rule.Description != "Read the live Rule before acting." {
 		t.Fatalf("rule description = %q", metadata.Rule.Description)
-	}
-
-	agentsRequest := httptest.NewRequest(http.MethodGet, metadata.Rule.Agents.URL, nil)
-	agentsResponse := httptest.NewRecorder()
-	server.Handler().ServeHTTP(agentsResponse, agentsRequest)
-	if agentsResponse.Code != http.StatusOK {
-		t.Fatalf("AGENTS status = %d, body = %s", agentsResponse.Code, agentsResponse.Body.String())
-	}
-	if agentsResponse.Header().Get("Content-Type") != "text/markdown; charset=utf-8" ||
-		agentsResponse.Header().Get("ETag") != "" ||
-		agentsResponse.Body.String() != "# Game guidance\n" {
-		t.Fatal("AGENTS response does not match capture navigation")
 	}
 
 	contentRequest := httptest.NewRequest(http.MethodGet, metadata.ContentURL, nil)
@@ -377,7 +365,7 @@ func TestCaptureRejectsUnknownProfile(t *testing.T) {
 	assertErrorCode(t, response.Body.Bytes(), "invalid_request")
 }
 
-func TestRuleDescriptionAndDocumentUpdateWithoutReload(t *testing.T) {
+func TestRuleDescriptionUpdatesWithoutLocalDocuments(t *testing.T) {
 	server, _, ruleRoot := newTestServerAndRuleRoot(t, &fakeCapturer{status: testStatus(), result: testResult()}, time.Second)
 	if err := os.WriteFile(
 		filepath.Join(ruleRoot, rules.RuleFilename),
@@ -386,7 +374,7 @@ func TestRuleDescriptionAndDocumentUpdateWithoutReload(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(ruleRoot, rules.AgentsFilename), []byte("# Updated live\n"), 0o600); err != nil {
+	if err := os.Remove(filepath.Join(ruleRoot, rules.AgentsFilename)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -406,13 +394,16 @@ func TestRuleDescriptionAndDocumentUpdateWithoutReload(t *testing.T) {
 		t.Fatalf("rule description = %q", metadata.Rule.Description)
 	}
 
-	agentsResponse := httptest.NewRecorder()
-	server.Handler().ServeHTTP(
-		agentsResponse,
-		httptest.NewRequest(http.MethodGet, metadata.Rule.Agents.URL, nil),
-	)
-	if agentsResponse.Code != http.StatusOK || agentsResponse.Body.String() != "# Updated live\n" {
-		t.Fatalf("AGENTS status = %d, body = %q", agentsResponse.Code, agentsResponse.Body.String())
+}
+
+func TestRetiredDocumentIsUnavailable(t *testing.T) {
+	server, _ := newTestServer(t, &fakeCapturer{status: testStatus(), result: testResult()})
+	for _, path := range []string{"/v1/rules/game.exe/AGENTS.md", "/v1/skills/game.exe"} {
+		resp := httptest.NewRecorder()
+		server.Handler().ServeHTTP(resp, httptest.NewRequest(http.MethodGet, path, nil))
+		if resp.Code != http.StatusNotFound {
+			t.Fatalf("%s: %d", path, resp.Code)
+		}
 	}
 }
 
@@ -433,7 +424,6 @@ func TestCaptureReportsUnmatchedRuleExplicitly(t *testing.T) {
 	if metadata.Rule.Status != rules.StatusUnmatched ||
 		metadata.Rule.Description != rules.UnmatchedDescription ||
 		metadata.Rule.ID != "" ||
-		metadata.Rule.Agents != nil ||
 		metadata.Rule.Scripts != nil ||
 		metadata.Rule.Actions != nil ||
 		metadata.Rule.Registrations != nil {
@@ -927,8 +917,8 @@ func TestActionInvocationErrorsAreExplicit(t *testing.T) {
 func TestRuleDocumentRejectsUnknownAndNonCanonicalIDs(t *testing.T) {
 	server, _ := newTestServer(t, &fakeCapturer{status: testStatus(), result: testResult()})
 	for _, path := range []string{
-		"/v1/rules/unknown.exe/AGENTS.md",
-		"/v1/rules/GAME.EXE/AGENTS.md",
+		"/v1/rules/unknown.exe/scripts",
+		"/v1/rules/GAME.EXE/scripts",
 	} {
 		response := httptest.NewRecorder()
 		server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
@@ -1286,64 +1276,4 @@ func TestWatchRejectsExpiredCursorBeforeWritingHeaders(t *testing.T) {
 		t.Fatalf("status=%d stream after=%d", recorder.Code, service.after)
 	}
 	assertErrorCode(t, recorder.Body.Bytes(), "event_cursor_expired")
-}
-
-func TestCaptureAdvertisesLiveSkillsWithoutCompanion(t *testing.T) {
-	server, _, rule := newTestServerAndRuleRoot(t, &fakeCapturer{status: testStatus(), result: testResult()}, 3*time.Second)
-	captureOnce := func() rules.Resolution {
-		w := httptest.NewRecorder()
-		server.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/captures", strings.NewReader(`{"include_cursor":false}`)))
-		var m artifact.Metadata
-		if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &m) != nil || m.Rule.Validate() != nil {
-			t.Fatalf("capture %d %s", w.Code, w.Body)
-		}
-		return m.Rule
-	}
-	if r := captureOnce(); r.Skills != nil {
-		t.Fatal("advertised undeclared Skills")
-	}
-	dir := filepath.Join(rule, "Skills", "example")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	write := func(file, data string) {
-		t.Helper()
-		if err := os.WriteFile(file, []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(filepath.Join(rule, "rule.json"), `{"schemaVersion":6,"description":"Game","skills":["Skills/example"],"runtimeProfiles":{},"actions":{},"ephemeralActionSequence":{"allowedActions":[]},"registrations":{}}`)
-	write(filepath.Join(dir, "SKILL.md"), "---\nname: example\ndescription: Test guide.\n---\nInstructions\n")
-	first := captureOnce()
-	if len(first.Skills) != 1 || first.Skills[0].Entry != "/v1/skills/game.exe/example/SKILL.md" || first.Skills[0].Description != "Test guide." {
-		t.Fatal(first)
-	}
-	write(filepath.Join(dir, "read.py"), "print('test')\n")
-	second := captureOnce()
-	if len(second.Skills) != 1 || first.Skills[0].SHA256 == second.Skills[0].SHA256 {
-		t.Fatal("new helper did not change digest")
-	}
-	second.Skills[0].Download = "https://invalid.example/download"
-	if second.Validate() == nil {
-		t.Fatal("accepted external Skill URL")
-	}
-	write(filepath.Join(dir, "SKILL.md"), "incomplete")
-	invalid := httptest.NewRecorder()
-	server.Handler().ServeHTTP(invalid, httptest.NewRequest(http.MethodPost, "/v1/captures", strings.NewReader(`{"include_cursor":false}`)))
-	if invalid.Code != http.StatusServiceUnavailable || strings.Contains(invalid.Body.String(), filepath.Base(rule)+"/Skills") {
-		t.Fatalf("invalid Skill publication: %d %s", invalid.Code, invalid.Body)
-	}
-	assertErrorCode(t, invalid.Body.Bytes(), "skill_publication_invalid")
-	write(filepath.Join(dir, "SKILL.md"), "---\nname: example\ndescription: Restored guide.\n---\nInstructions\n")
-	if restored := captureOnce(); len(restored.Skills) != 1 || restored.Skills[0].Description != "Restored guide." {
-		t.Fatal("failed to rediscover the repaired guide")
-	}
-	r := httptest.NewRequest(http.MethodGet, "/v1/companion", nil)
-	r.Header.Set("Connection", "Upgrade")
-	r.Header.Set("Upgrade", "windowsagent-companion/1")
-	w := httptest.NewRecorder()
-	server.Handler().ServeHTTP(w, r)
-	if w.Code != 404 {
-		t.Fatalf("legacy endpoint status %d", w.Code)
-	}
 }

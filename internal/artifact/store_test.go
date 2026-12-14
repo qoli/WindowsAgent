@@ -3,6 +3,7 @@ package artifact
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/color"
@@ -174,10 +175,6 @@ func testResult(content string) capture.Result {
 			Status:      rules.StatusMatched,
 			Description: "Read the live Rule before acting.",
 			ID:          "game.exe",
-			Agents: &rules.Document{
-				URL:         "/v1/rules/game.exe/AGENTS.md",
-				ContentType: "text/markdown; charset=utf-8",
-			},
 			Scripts: &rules.Document{
 				URL:         "/v1/rules/game.exe/scripts",
 				ContentType: "application/json; charset=utf-8",
@@ -196,5 +193,53 @@ func testResult(content string) capture.Result {
 			},
 		},
 		CapturePixelFormat: "B8G8R8A8_UNORM",
+	}
+}
+
+func TestHistoricalNavigationOnRestart(t *testing.T) {
+	store := newTestStore(t, 10)
+	m, err := store.Commit(context.Background(), testResult("before"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(store.Root(), m.ID, "metadata.json")
+	orig, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v map[string]any
+	if err = json.Unmarshal(orig, &v); err != nil {
+		t.Fatal(err)
+	}
+	r := v["rule"].(map[string]any)
+	r["agents"] = map[string]string{"url": "/v1/rules/game.exe/AGENTS.md", "content_type": "text/markdown; charset=utf-8"}
+	skill := map[string]string{"name": "old", "description": "Historical", "entry": "/v1/skills/game.exe/old/SKILL.md", "download": "/v1/skills/game.exe/old.zip", "sha256": m.SHA256}
+	r["skills"] = []any{skill}
+	write := func() {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write()
+	reopened, err := New(store.Root(), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := reopened.Latest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(got)
+	if err != nil || bytes.Contains(b, []byte("AGENTS.md")) || bytes.Contains(b, []byte("skills")) || got.ID != m.ID {
+		t.Fatal("historical navigation escaped")
+	}
+	skill["download"] = "https://invalid.example"
+	write()
+	if _, err = New(store.Root(), 10); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("unsafe historical URL: %v", err)
 	}
 }

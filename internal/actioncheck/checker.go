@@ -99,9 +99,6 @@ func Check(rulesRoot string) (Result, error) {
 			})
 			continue
 		}
-		if _, err := store.ReadSkills(ruleID); err != nil {
-			result.Issues = append(result.Issues, Issue{Code: CodeRuleLoadFailed, RuleID: ruleID, Message: fmt.Sprintf("load Rule Skills: %v", err)})
-		}
 		result.ActionCount += len(actions)
 		for _, action := range actions {
 			allActions[action.ID] = action

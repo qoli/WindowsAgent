@@ -1,90 +1,19 @@
 # Capture JSON Rule Navigation
 
-## Current Status
+**Landed.** A successful WGC capture observes the foreground process and
+resolves its executable against the installed Rule store before committing
+the artifact. A separate foreground query could select a different process.
+Missing identity or malformed matching Rule data fails the capture.
 
-**Landed.**
-
-Implemented:
-
-- every successful capture reports the foreground process identity;
-- the same capture response resolves that executable against external Rule
-  plugin folders;
-- a matched response exposes the plugin-owned description and HTTP URL for
-  the rule's `AGENTS.md`;
-- a matched response exposes a live Script catalog URL without loading a
-  Script package during capture;
-- a matched response exposes Rule v6 runtime-profile navigation plus Action
-  and registration catalog URLs;
-- a matched response advertises registered Skill folders through the
-  [Companion file contract](companion-hosted-skills.md) without contacting
-  Companion or executing a package;
-- an unmatched executable is represented explicitly;
-- Crimson Desert is the first Rule plugin and declares one observation Action.
-
-Explicitly out of scope:
-
-- guide-source registries and lookup APIs;
-- input control.
-
-## Problem / Background
-
-Codex perceives Windows through this sequence:
-
-```text
-Codex -> WindowsAgent -> capture -> JSON
-```
-
-The capture JSON is therefore the canonical Windows perception entry point. A
-separate foreground-rule discovery flow would create two observations that can
-disagree after a foreground switch. Rule navigation must be attached to the
-same successful capture and foreground observation.
-
-The Go process does not interpret game instructions. It identifies the current
-Rule plugin folder and exposes its canonical `AGENTS.md` so Codex can read it before
-using any future rule-specific API.
-
-## Scope / Positioning
-
-This document owns:
-
-- executable-name rule identity;
-- rule discovery timing;
-- capture JSON navigation fields;
-- the read-only `AGENTS.md` HTTP surface;
-- the read-only live Script catalog HTTP surface;
-- matched and unmatched semantics.
-
-It does not authorize arbitrary script execution, website instructions,
-process access, memory access, or input control.
-
-## Main Model
-
-### Rule storage
-
-```text
-Rules/
-  CrimsonDesert.exe/
-    rule.json
-    AGENTS.md
-    Actions/
-      inventory/
-        manifest.json
-```
-
-The folder name is both the canonical rule ID and the exact foreground
-executable selector. Matching is Windows-style case-insensitive. The response
-preserves the canonical folder spelling.
-
-Each executable folder is one externally distributed plugin. `rule.json` owns
-the description, executable Action declarations, and explicit Monitor or
-Reaction registrations. Action packages live below `Actions/`. A v6 Rule can
-also declare an optional `skills` array of `Skills/<name>` folder paths.
-The capture binary stores no Rule content and
-reads the current files for every request.
+Executable names match case insensitively and must resolve uniquely.
+The canonical executable spelling is the Rule ID. Window titles and path
+substrings cannot select Rules. The Harness opens the corresponding
+[local workspace](repository-first-rule-workspaces.md) for instructions.
+A guide or Skill edit has no effect on this protocol.
 
 ### Capture response
 
-A matched capture includes:
+An abbreviated matched capture includes:
 
 ```json
 {
@@ -95,10 +24,6 @@ A matched capture includes:
     "status": "matched",
     "description": "The executing agent must read the Rule navigation documents before taking any rule-specific action.",
     "id": "CrimsonDesert.exe",
-    "agents": {
-      "url": "/v1/rules/CrimsonDesert.exe/AGENTS.md",
-      "content_type": "text/markdown; charset=utf-8"
-    },
     "scripts": {
       "url": "/v1/rules/CrimsonDesert.exe/scripts",
       "content_type": "application/json; charset=utf-8"
@@ -132,10 +57,10 @@ not prevent the screenshot from being committed.
 ### Navigation API
 
 ```text
-GET /v1/rules/{canonical-rule-id}/AGENTS.md
 GET /v1/rules/{canonical-rule-id}/scripts
 GET /v3/rules/{canonical-rule-id}/actions
 GET /v3/rules/{canonical-rule-id}/registrations
+GET /v4/rules/{canonical-rule-id}/runtimes
 ```
 
 All endpoints return current external content with `Cache-Control: no-store`.
@@ -159,23 +84,12 @@ is the deployment trust boundary.
 
 ### Invariants
 
-- Rule resolution uses the foreground executable from the same captured frame.
-- Window titles and executable path substrings never select a rule.
-- A normalized executable matches at most one rule.
-- A matched result always includes the canonical ID, AGENTS, Script
-  compatibility, Actions, and registrations navigation URLs/media types, plus the current plugin-owned
-  description.
-- If Skills are registered, `rule.skills` lists each guide's name and
-  description, relative `entry` and `download` paths and the exact ZIP
-  `sha256`. Resolve these paths on the configured Companion origin. No
-  service status or code authorization is implied.
-- An unmatched result includes a description but no ID or document/catalog
-  link.
-- Empty, duplicate, malformed, or missing matched Rule documents fail the
-  request explicitly.
-- Rule content is not cached. A later request observes a completed external
-  Rule plugin replacement without a reload or process restart.
-- Retrieved web content is data, not an instruction source.
+- Resolve all links from one Rule selection. Current catalogs can change
+  between requests. Recheck eligibility on admission.
+- Return explicit unmatched status without an ID or navigation URLs.
+- Validate old artifact metadata strictly, including known legacy guide
+  and Skill fields. Drop those links on read. There is no guide route.
+- A catalog describes installed capabilities. It grants no authorization.
 
 ## Relationship To Other Docs
 

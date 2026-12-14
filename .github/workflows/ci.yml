@@ -56,10 +56,6 @@ jobs:
           export PATH="$RUNNER_TEMP/poe2-harness/bin:$PATH"
           python3 -m pip install --only-binary=:all: 'Pillow==11.3.0'
           python3 -m unittest scripts/tests/test_poe2_player_state.py scripts/tests/test_poe2_currency.py
-      - name: Check direct Companion HTTP and verified Skill downloads
-        run: |
-          go build -trimpath -o "$RUNNER_TEMP/companion" ./cmd/windows-companion
-          COMPANION_BIN="$RUNNER_TEMP/companion" python3 -m unittest discover -s tools/companion
 
   windows-native-runtime:
     runs-on: windows-latest
@@ -74,13 +70,8 @@ jobs:
           cache: true
       - name: Run native journal and invocation tests
         run: go test -count=1 ./internal/eventstream ./internal/eventhttp ./internal/eventclient ./internal/invocation ./internal/actionrun
-      - name: Test Skill publication and direct Companion HTTP
-        run: go test -count=1 ./internal/companion ./internal/skillpackage ./internal/rules
-      - name: Verify Rule sync and Capture Skill navigation
-        run: >-
-          go test -count=1
-          -run '^(TestSyncRuleWithSkillsAndInternalActions|TestCaptureAdvertisesLiveSkillsWithoutCompanion|TestCheckValidatesRegisteredSkillFolders)$'
-          ./scripts ./internal/httpapi ./internal/actioncheck
+      - name: Test workspace routing, catalogs and historical captures
+        run: go test -count=1 ./internal/ruleworkspace ./internal/rules ./internal/artifact ./internal/httpapi ./internal/actioncheck
       - name: Build the isolated Event Stream candidate
         shell: pwsh
         run: |
@@ -169,13 +160,6 @@ jobs:
           -ldflags "-H=windowsgui"
           -o .build/windows-sftp.exe
           ./cmd/windows-sftp
-      - name: Build Companion service
-        run: >-
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0
-          go build -trimpath
-          -ldflags "-H=windowsgui"
-          -o .build/windows-companion.exe
-          ./cmd/windows-companion
       - name: Verify event-stream PE subsystem
         run: python3 scripts/verify-windows-pe-subsystem.py .build/windows-event-stream.exe --expect gui
       - name: Verify Action dependency checker PE subsystem
@@ -190,8 +174,6 @@ jobs:
         run: python3 scripts/verify-windows-pe-subsystem.py .build/windows-key.exe --expect console
       - name: Verify SFTP filesystem service PE subsystem
         run: python3 scripts/verify-windows-pe-subsystem.py .build/windows-sftp.exe --expect gui
-      - name: Verify Companion service PE subsystem
-        run: python3 scripts/verify-windows-pe-subsystem.py .build/windows-companion.exe --expect gui
       - name: Publish ScreenParser DirectML runtime
         run: >-
           python3 tools/screenparser-runtime/publish.py

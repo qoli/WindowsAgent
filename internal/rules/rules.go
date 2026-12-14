@@ -17,7 +17,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/qoli/WindowsAgent/internal/skillpackage"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
@@ -27,7 +26,6 @@ const (
 	UnmatchedDescription            = "No rule guidance is available for this foreground process."
 	RuleFilename                    = "rule.json"
 	AgentsFilename                  = "AGENTS.md"
-	AgentsMediaType                 = "text/markdown; charset=utf-8"
 	ScriptsMediaType                = "application/json; charset=utf-8"
 	ActionsMediaType                = "application/json; charset=utf-8"
 	RegistrationsMediaType          = "application/json; charset=utf-8"
@@ -52,7 +50,6 @@ const (
 	LifecycleLinear                 = "linear"
 	LifecycleLoop                   = "loop"
 	maxRuleJSONBytes                = 64 << 10
-	maxAgentsBytes                  = 1 << 20
 )
 
 type Document struct {
@@ -61,15 +58,13 @@ type Document struct {
 }
 
 type Resolution struct {
-	Skills        []skillpackage.Entry `json:"skills,omitempty"`
-	Status        string               `json:"status"`
-	Description   string               `json:"description"`
-	ID            string               `json:"id,omitempty"`
-	Agents        *Document            `json:"agents,omitempty"`
-	Scripts       *Document            `json:"scripts,omitempty"`
-	Actions       *Document            `json:"actions,omitempty"`
-	Registrations *Document            `json:"registrations,omitempty"`
-	Runtimes      *Document            `json:"runtimes,omitempty"`
+	Status        string    `json:"status"`
+	Description   string    `json:"description"`
+	ID            string    `json:"id,omitempty"`
+	Scripts       *Document `json:"scripts,omitempty"`
+	Actions       *Document `json:"actions,omitempty"`
+	Registrations *Document `json:"registrations,omitempty"`
+	Runtimes      *Document `json:"runtimes,omitempty"`
 }
 
 func (r Resolution) Validate() error {
@@ -78,7 +73,7 @@ func (r Resolution) Validate() error {
 		if r.Description != UnmatchedDescription {
 			return errors.New("unmatched rule description is invalid")
 		}
-		if r.ID != "" || r.Agents != nil || r.Scripts != nil || r.Actions != nil || r.Registrations != nil || r.Runtimes != nil || r.Skills != nil {
+		if r.ID != "" || r.Scripts != nil || r.Actions != nil || r.Registrations != nil || r.Runtimes != nil {
 			return errors.New("unmatched rule must not contain an ID or Rule documents")
 		}
 		return nil
@@ -88,28 +83,6 @@ func (r Resolution) Validate() error {
 		}
 		if err := validateRuleID(r.ID); err != nil {
 			return err
-		}
-		if len(r.Skills) > skillpackage.MaxSkills {
-			return errors.New("too many Skills")
-		}
-		seen := map[string]bool{}
-		for _, e := range r.Skills {
-			if err := e.Validate(r.ID); err != nil {
-				return err
-			}
-			if seen[e.Name] {
-				return errors.New("duplicate Skill")
-			}
-			seen[e.Name] = true
-		}
-		if r.Agents == nil {
-			return errors.New("matched rule requires an AGENTS document")
-		}
-		if r.Agents.URL != agentsURL(r.ID) {
-			return errors.New("matched rule AGENTS URL does not match rule ID")
-		}
-		if r.Agents.ContentType != AgentsMediaType {
-			return errors.New("matched rule AGENTS content type is invalid")
 		}
 		if r.Scripts == nil {
 			return errors.New("matched rule requires a Scripts catalog")
@@ -173,7 +146,7 @@ type RuntimeProfileDeclaration struct {
 }
 
 type Descriptor struct {
-	Skills                  SkillPaths                           `json:"skills,omitempty"`
+	LegacySkills            []string                             `json:"skills,omitempty"`
 	SchemaVersion           uint32                               `json:"schemaVersion"`
 	Description             string                               `json:"description"`
 	RuntimeProfiles         map[string]RuntimeProfileDeclaration `json:"runtimeProfiles"`
@@ -284,17 +257,7 @@ func (s *Store) RuleIDs() ([]string, error) {
 	return s.ruleDirectories()
 }
 
-// Resolve is also used by foreground polling and sequence admission. File
-// distribution must not add package reads to those paths.
 func (s *Store) Resolve(executableName string) (Resolution, error) {
-	return s.resolve(executableName, false)
-}
-
-func (s *Store) ResolveCapture(executableName string) (Resolution, error) {
-	return s.resolve(executableName, true)
-}
-
-func (s *Store) resolve(executableName string, navigation bool) (Resolution, error) {
 	if s == nil {
 		return Resolution{}, errors.New("rule store is required")
 	}
@@ -311,18 +274,6 @@ func (s *Store) resolve(executableName string, navigation bool) (Resolution, err
 			Description: UnmatchedDescription,
 		}, nil
 	}
-	if _, err := s.readAgents(id); err != nil {
-		return Resolution{}, err
-	}
-	if navigation {
-		p, err := s.readPublication(id, "")
-		if err != nil {
-			return Resolution{}, err
-		}
-		r := matchedResolution(id, p.description)
-		r.Skills = p.entries
-		return r, nil
-	}
 	descriptor, err := s.readDescriptor(id)
 	if err != nil {
 		return Resolution{}, err
@@ -330,30 +281,6 @@ func (s *Store) resolve(executableName string, navigation bool) (Resolution, err
 	return matchedResolution(id, descriptor.Description), nil
 }
 
-func (s *Store) ReadAGENTS(id string) ([]byte, Resolution, error) {
-	if s == nil {
-		return nil, Resolution{}, errors.New("rule store is required")
-	}
-	canonicalID, found, err := s.findRule(id, true)
-	if err != nil {
-		return nil, Resolution{}, err
-	}
-	if !found {
-		return nil, Resolution{}, fs.ErrNotExist
-	}
-	descriptor, err := s.readDescriptor(canonicalID)
-	if err != nil {
-		return nil, Resolution{}, err
-	}
-	content, err := s.readAgents(canonicalID)
-	if err != nil {
-		return nil, Resolution{}, err
-	}
-	return content, matchedResolution(canonicalID, descriptor.Description), nil
-}
-
-// ResolveScript also serves Rule-internal children. Remote callers must use
-// ResolvePublicScript, which shares its eligibility check with the catalog.
 func (s *Store) ResolveScript(capabilityID string) (Script, error) {
 	action, err := s.ResolveAction(capabilityID)
 	if err != nil {
@@ -464,9 +391,6 @@ func (s *Store) ReadScripts(id string) ([]Script, Resolution, error) {
 	if err != nil {
 		return nil, Resolution{}, err
 	}
-	if _, err := s.readAgents(canonicalID); err != nil {
-		return nil, Resolution{}, err
-	}
 	capabilityIDs := make([]string, 0, len(descriptor.Actions))
 	for capabilityID, declaration := range descriptor.Actions {
 		if !publicScript(declaration.Runtime, declaration.Exposure, declaration.Execution.Completion) {
@@ -519,9 +443,6 @@ func (s *Store) readActions(id string, publicOnly bool) ([]Action, Resolution, e
 	if err != nil {
 		return nil, Resolution{}, err
 	}
-	if _, err := s.readAgents(canonicalID); err != nil {
-		return nil, Resolution{}, err
-	}
 	actionIDs := make([]string, 0, len(descriptor.Actions))
 	for actionID, declaration := range descriptor.Actions {
 		if publicOnly && resolvedActionExposure(declaration.Exposure) != ActionExposurePublic {
@@ -557,9 +478,6 @@ func (s *Store) ReadRegistrations(id string) ([]Registration, Resolution, error)
 	}
 	descriptor, err := s.readDescriptor(canonicalID)
 	if err != nil {
-		return nil, Resolution{}, err
-	}
-	if _, err := s.readAgents(canonicalID); err != nil {
 		return nil, Resolution{}, err
 	}
 	ids := make([]string, 0, len(descriptor.Registrations))
@@ -671,17 +589,6 @@ func (s *Store) readDescriptor(id string) (Descriptor, error) {
 		return Descriptor{}, fmt.Errorf("validate rule %s %s: %w", id, RuleFilename, err)
 	}
 	return descriptor, nil
-}
-
-func (s *Store) readAgents(id string) ([]byte, error) {
-	data, err := readRuleFile(filepath.Join(s.root, id), AgentsFilename, maxAgentsBytes)
-	if err != nil {
-		return nil, fmt.Errorf("read rule %s %s: %w", id, AgentsFilename, err)
-	}
-	if len(bytes.TrimSpace(data)) == 0 {
-		return nil, fmt.Errorf("rule %s %s is empty", id, AgentsFilename)
-	}
-	return data, nil
 }
 
 func (s *Store) resolveActionRoot(id, name string) (string, error) {
@@ -1036,10 +943,6 @@ func matchedResolution(id, description string) Resolution {
 		Status:      StatusMatched,
 		Description: description,
 		ID:          id,
-		Agents: &Document{
-			URL:         agentsURL(id),
-			ContentType: AgentsMediaType,
-		},
 		Scripts: &Document{
 			URL:         scriptsURL(id),
 			ContentType: ScriptsMediaType,
@@ -1061,10 +964,6 @@ func matchedResolution(id, description string) Resolution {
 
 func normalizeExecutable(name string) string {
 	return strings.ToLower(name)
-}
-
-func agentsURL(id string) string {
-	return "/v1/rules/" + url.PathEscape(id) + "/" + AgentsFilename
 }
 
 func scriptsURL(id string) string {

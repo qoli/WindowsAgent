@@ -392,7 +392,7 @@ updater:
 Keep the WGC worker, observation job, script runner and Observer from the
 same build beside the Agent. The updater includes all three observation
 executables when the installed Agent has observation support. It leaves
-Companion and installed Rules unchanged.
+installed Rules unchanged.
 The updater verifies subsystems and hashes before replacement, retains the
 previous binaries, probes the interactive listener, and restores the previous
 set if the new runtime does not become healthy.
@@ -404,23 +404,21 @@ controller reports to one local consumer or create a temporary Xbox 360
 controller with an existing ViGEmBus installation. Both modes check the
 foreground and bound each press. Build and start the Windows x64 CLI separately.
 
-### Companion processes
+### Local application guidance
 
-[Companion](tools/companion/README.md) serves standard Skill folders
-directly over read-only HTTP on port 8797. The optional process reads
-the same installed Rules as Capture. It works with Capture and the game
-closed. The Harness runs Skills and owns dependencies, accounts and
-working profiles. All reachable LAN clients can read published files.
-Keep private data out of Skill folders and verify the package digest
-against a reviewed source before loading a Skill.
+Work from a trusted checkout. Match the foreground executable to its
+`Rules/<Executable.exe>/` workspace, read `AGENTS.md` there and follow the
+local `Skills/<name>/SKILL.md` routes. The Harness manages dependencies,
+accounts and working profiles. Offline analysis uses this same checkout.
 
-With Watchdog running, preview the optional target using
-`scripts/install-windows-companion.ps1 -Action Enable`. Add `-Apply` to
-register the interactive task. Use `-Action Disable -Apply` to withdraw it.
-For the binary migration, update both programs and the Harness client
-before publishing Rules that declare Skills. Later folder changes need
-no executable update. See the [operator guide](tools/companion/README.md)
-for review, discovery, download and update commands.
+When upgrading an installation with the retired Companion, preview
+`scripts/retire-windows-companion.ps1` in the interactive session. Verify
+the installed hash against the previous build and use
+`-Apply -ExpectedSha256 <hash>` during an authorized maintenance window.
+This backs up the owned artifacts, removes the old task and binary,
+restarts Watchdog if configured and verifies its remaining targets. Do
+this before replacing the binary set. A repeated preview should report
+`previouslyEnabled=false` and no binary hash.
 
 The optional [PoE2 Harness tools](Rules/PathOfExileSteam.exe/Tools/README.md) live in the source
 checkout, outside the portable PC Skill. They combine supplied character exports
@@ -537,14 +535,11 @@ during an upgrade.
 
 ### Deploy binaries
 
-`scripts/deploy-windows-agent.sh` builds and hashes the 13 executables in
+`scripts/deploy-windows-agent.sh` builds and hashes the 12 executables in
 the [Windows deployment manifest](scripts/deploy-windows-binaries.ps1),
 reads the installed Scheduled Tasks and Watchdog configuration as the deployment
 map, preserves their exact actions, replaces only mapped binaries, and restores
 the previous verified set if replacement or health validation fails.
-The first upgrade can add `windows-companion.exe` without enabling the
-service. Enable it separately as described under [Companion processes](#companion-processes).
-
 Always provide the intended SSH host explicitly in public or shared commands:
 
 ```bash
@@ -611,7 +606,6 @@ GET  /v1/captures/latest/content
 GET  /v1/captures/{id}
 GET  /v1/captures/{id}/content
 
-GET  /v1/rules/{rule-id}/AGENTS.md
 GET  /v1/rules/{rule-id}/scripts
 GET  /v3/rules/{rule-id}/actions
 GET  /v3/rules/{rule-id}/registrations
@@ -663,12 +657,9 @@ curl.exe `
 
 Every capture samples foreground identity after WGC produces the frame and
 resolves the current executable against `Rules/`. A matched response links to
-the Rule's guidance, Script catalog, Action catalog, registrations, sequence
-schema, and runtime profiles. For published Skills it also includes
-`rule.skills` with each name, description, entry document, ZIP download
-and SHA-256. Skill paths use the configured Companion HTTP origin.
-Navigation works even while Companion is offline. An unmatched executable
-remains explicitly unmatched. Missing foreground process identity fails the request; the Agent
+the Script catalog, Action catalog, registrations, sequence
+schema and runtime profiles. Resolve the guide and Skills locally.
+An unmatched executable remains explicitly unmatched. Missing foreground process identity fails the request; the Agent
 does not guess it or commit a partial artifact.
 
 Only one capture may run at a time. A concurrent request receives
@@ -812,13 +803,10 @@ Rule Actions continue to own domain bindings, classifiers, and postconditions.
 
 ### Companion APIs
 
-Each service has its own listener. The [Skill file API](tools/companion/README.md#http-api)
-exposes a catalog, exact package files and deterministic ZIP downloads.
+Each service has its own listener.
 
 | Process | Default listener | Authentication | Surface |
 | --- | --- | --- | --- |
-| Companion | `[::]:8797` | trusted LAN, plain HTTP | `GET /v1/skills`, registered files and ZIPs |
-| Companion readiness | `127.0.0.1:8796` | loopback only | `GET /healthz` reports listener readiness |
 | Event Stream | `127.0.0.1:8788` | Bearer token except health | append, replay, time range, NDJSON stream |
 | Event Web | `127.0.0.1:8790` | none; trusted-network reachability | read-only browser timeline and exact OSD projection |
 | Action OSD readiness | `127.0.0.1:8794` | loopback only | `GET /healthz` for stream, projection and window progress |
@@ -840,10 +828,9 @@ or publish them.
 ## Rules and Actions
 
 `Rules/<Executable.exe>/rule.json` is the source of truth for that executable's
-current Actions, runtime profiles, sequence allowlist, registrations and
-optional `skills` paths. Only registered folders under `Skills/` are
-published. The [file distribution contract](docs/design/companion-hosted-skills.md)
-defines validation and hot reload. Each Action package owns its `TASK.md`, schemas, manifest,
+current Actions, runtime profiles, sequence allowlist and registrations.
+The [workspace contract](docs/design/repository-first-rule-workspaces.md)
+defines local guidance and Skill routing. Each Action package owns its `TASK.md`, schemas, manifest,
 implementation, coordinates, binding source, classifier, and postcondition.
 
 The repository currently ships Rules for:
@@ -903,8 +890,7 @@ internal/capture*/            capture contracts, artifacts, and activity signal
 internal/wgc*/                persistent WGC worker and versioned worker protocol
 internal/foreground/          foreground process observation
 internal/rules/               Rule loading and live navigation
-internal/skillpackage/        standard Skill metadata and deterministic archives
-internal/companion/           independent read-only HTTP distribution
+internal/ruleworkspace/       local Skill metadata and workspace validation
 internal/observation*/        finite observation Job, launcher, and protocols
 internal/scriptrunner/        isolated Starlark and generic native-library FFI
 internal/puredecision/        permission-free JSON decision runtime

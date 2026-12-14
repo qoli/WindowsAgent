@@ -41,7 +41,7 @@ try {
 } catch {
     throw "Rule plugin rule.json is invalid JSON: $($_.Exception.Message)"
 }
-$allowedDescriptorFields = @("schemaVersion", "description", "runtimeProfiles", "actions", "ephemeralActionSequence", "registrations", "skills")
+$allowedDescriptorFields = @("schemaVersion", "description", "runtimeProfiles", "actions", "ephemeralActionSequence", "registrations")
 foreach ($property in $descriptor.PSObject.Properties) {
     if ($allowedDescriptorFields -notcontains $property.Name) {
         throw "Rule plugin rule.json contains unknown field: $($property.Name)"
@@ -56,30 +56,6 @@ if ([String]::IsNullOrWhiteSpace([string]$descriptor.description) -or `
 }
 if ($null -eq $descriptor.runtimeProfiles -or $null -eq $descriptor.actions -or $null -eq $descriptor.registrations) {
     throw "Rule plugin runtimeProfiles, actions, and registrations registries are required"
-}
-$skillsProperty = $descriptor.PSObject.Properties["skills"]
-if ($null -ne $skillsProperty) {
-    if ($skillsProperty.Value -isnot [array] -or $skillsProperty.Value.Count -gt 32) {
-        throw "Rule skills must be an array of at most 32 paths"
-    }
-    $seenSkills = @{}
-    foreach ($skill in $skillsProperty.Value) {
-        if ($skill -isnot [string] -or $skill.Length -gt 71 -or
-            $skill -cnotmatch '\ASkills/[a-z0-9]+(-[a-z0-9]+)*\z' -or
-            $skill -cmatch '\ASkills/(con|prn|aux|nul|com[0-9]|lpt[0-9])\z' -or $seenSkills.ContainsKey($skill)) {
-            throw "Invalid or duplicate Skill path"
-        }
-        $seenSkills[$skill] = $true
-        $dir = Join-Path $sourceRule $skill
-        if (!(Test-Path -LiteralPath (Join-Path $dir "SKILL.md") -PathType Leaf)) {
-            throw "Missing registered Skill guide"
-        }
-    }
-    foreach ($item in @(Get-ChildItem -LiteralPath $sourceRule -Force -Recurse)) {
-        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
-            throw "Refusing linked Rule content"
-        }
-    }
 }
 $sequence = $descriptor.ephemeralActionSequence
 if ($null -eq $sequence) {

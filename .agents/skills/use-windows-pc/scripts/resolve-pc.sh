@@ -83,7 +83,6 @@ windows_agent_sftp_host="${windows_agent_normalized_host#*$'\n'}"
 windows_agent_state_root="${XDG_STATE_HOME:-$HOME/.local/state}/windowsagent"
 
 export WINDOWS_AGENT_HTTP_ORIGIN="http://${windows_agent_http_host}:8787"
-export WINDOWS_AGENT_COMPANION_ORIGIN="http://${windows_agent_http_host}:8797"
 export WINDOWS_AGENT_SFTP_HOST="$windows_agent_sftp_host"
 export WINDOWS_AGENT_SFTP_PORT=2022
 export WINDOWS_AGENT_SFTP_USER=windowsagent

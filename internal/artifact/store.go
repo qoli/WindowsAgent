@@ -335,13 +335,21 @@ func (s *Store) readMetadataAndStat(id string) (Metadata, error) {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(metadataBytes))
 	decoder.DisallowUnknownFields()
-	var metadata Metadata
-	if err := decoder.Decode(&metadata); err != nil {
+	var disk struct {
+		Metadata
+		Rule historicalResolution `json:"rule"`
+	}
+	if err := decoder.Decode(&disk); err != nil {
 		return Metadata{}, corrupt(id, "decode metadata.json", err)
 	}
 	if err := ensureEOF(decoder); err != nil {
 		return Metadata{}, corrupt(id, "metadata.json has trailing content", err)
 	}
+	metadata := disk.Metadata
+	if err := disk.Rule.validateLegacy(); err != nil {
+		return Metadata{}, corrupt(id, "invalid historical navigation", err)
+	}
+	metadata.Rule = disk.Rule.Resolution
 	if err := validateMetadata(id, metadata); err != nil {
 		return Metadata{}, corrupt(id, "invalid metadata", err)
 	}

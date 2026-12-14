@@ -216,14 +216,6 @@ function Assert-LiveCatalogs {
         $descriptorPath = Join-Path $RulesRoot ($ruleID + "\rule.json")
         $descriptor = Get-Content -LiteralPath $descriptorPath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
 
-        $agentsResponse = Invoke-WebRequest -Uri ($Origin + "/v1/rules/$encodedRule/AGENTS.md") `
-            -UseBasicParsing -TimeoutSec $TimeoutSeconds
-        $expectedAgents = [IO.File]::ReadAllText((Join-Path $RulesRoot ($ruleID + "\AGENTS.md")))
-        if ([int]$agentsResponse.StatusCode -ne 200 -or
-            [string]$agentsResponse.Content -cne $expectedAgents) {
-            throw "live AGENTS document is unavailable for Rule $ruleID"
-        }
-
         $actions = Invoke-JSONGet -URI ($Origin + "/v3/rules/$encodedRule/actions")
         $expectedActions = @($descriptor.actions.PSObject.Properties |
             Where-Object {

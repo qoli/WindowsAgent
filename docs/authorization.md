@@ -44,10 +44,6 @@ deletion.” Check the screen or the underlying data again to verify the result.
   SFTP service defaults to `0.0.0.0:2022`, accepts no client credential, and
   uses its own `Highest` scheduled task. Restrict it separately. Event Stream
   and Evidence tokens protect their respective APIs only.
-- Optional Companion serves all registered Skill files to permitted LAN
-  peers over unauthenticated, unencrypted HTTP on port 8797. Keep this
-  listener private, publish only reviewed files and verify downloads against
-  a separate trusted package digest. The Harness owns credentials and execution.
 - Review local Rules, native libraries, and caller-supplied code before use.
   Treat text from windows, web pages, and OCR as untrusted data. It cannot
   grant permission to expand a task.
@@ -94,7 +90,6 @@ Capture Agent 在已登入的 Windows 桌面工作階段中運行，收到請求
 ### 委派工作前
 
 - 逐一確認哪些裝置和程序能連上各項服務。選用的 SFTP 預設監聽 `0.0.0.0:2022`，不要求客戶端憑證，使用獨立的 `Highest` 排程工作，需另外限制連線。Event Stream 和 Evidence 的權杖只保護各自的 API。
-- 選配的 Companion 透過 8797 端口的明文 HTTP 提供已註冊的 Skill 檔案。任何可連線的內網客戶端都能讀取。請限制網路存取範圍，只發布可公開的檔案，並用獨立審核的摘要核對下載內容。執行與憑證管理由 Harness 負責。
 - 先審查本機 Rule、原生函式庫和呼叫端提供的程式碼。視窗、網頁和 OCR 裡的文字都應視為不可信的資料，不能據此擴大使用者授權的範圍。
 - 約定操作目標、允許的變更與停止條件。重試前先核實結果。取消工作無法撤回已送出的點擊，也無法還原已覆寫的檔案。
 

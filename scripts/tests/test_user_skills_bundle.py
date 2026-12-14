@@ -36,12 +36,8 @@ class UserSkillsBundleTests(unittest.TestCase):
                     )
                     archive.extract(name, folder)
             scripts = folder / "use-windows-pc/scripts"
-            command = [sys.executable, "-E", "-S", str(scripts / "companion_client.py"), "--help"]
-            help_text = subprocess.check_output(command, cwd=folder, text=True)
-            self.assertIn("catalog", help_text)
-            self.assertIn("download", help_text)
-            self.assertNotIn("invoke", help_text)
-            self.assertFalse((scripts / "companion_trust.json").exists())
+            self.assertFalse((scripts / "companion_client.py").exists())
+            self.assertFalse((scripts / "companion.sh").exists())
 
     def test_tailscale_skill_uses_a_portable_browser_contract(self):
         contents = (ROOT / ".agents" / "skills" / "tailscale-one-off-auth-key" / "SKILL.md").read_text(encoding="utf-8")

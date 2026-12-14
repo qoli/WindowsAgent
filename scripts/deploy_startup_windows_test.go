@@ -119,7 +119,7 @@ $payload = Join-Path $PSScriptRoot "payload"
 $root = Join-Path $PSScriptRoot "installed"
 New-Item -ItemType Directory $payload,(Join-Path $root "watchdog") -Force | Out-Null
 $configPath = Join-Path $root "watchdog\config.json"
-$names = @("capture-agent","wgc-worker","event-stream","action-osd","watchdog","observer","observation-script-runner","observation-job","evidence-recorder","visual-log","event-web","sftp","companion")
+$names = @("capture-agent","wgc-worker","event-stream","action-osd","watchdog","observer","observation-script-runner","observation-job","evidence-recorder","visual-log","event-web","sftp")
 $sum = Join-Path $payload "SHA256SUMS"
 foreach ($name in $names) {
     $file = "windows-"+$name+".exe"
@@ -129,8 +129,6 @@ foreach ($name in $names) {
 }
 foreach ($case in @("preview","rollback","missing","late","preserve","projection","projectionRollback","evidence","evidenceLonger","evidenceRollback")) {
     foreach ($name in $names) { [IO.File]::WriteAllText((Join-Path $root ("windows-"+$name+".exe")), "original") }
-    $optional = Join-Path $root "windows-companion.exe"
-    if ($case -in @("preview","preserve","rollback")) { Remove-Item -LiteralPath $optional }
     $targets = foreach ($id in @("agent","stream")) {
         $deps = @()
         if ($id -eq "agent") { $deps = @("stream") }
@@ -150,8 +148,6 @@ foreach ($case in @("preview","rollback","missing","late","preserve","projection
     $original = (Get-FileHash $configPath).Hash
     $json = & (Join-Path $PSScriptRoot "deploy.ps1") -PayloadRoot $payload -DataDir $root -PayloadSha256 (Get-FileHash $sum).Hash.ToLowerInvariant() -DeploymentId ([guid]::NewGuid().ToString("N")) -MigrateProjectionHealth:($case -like "projection*") -MigrateStartupGrace:($case -ne "preserve" -and $case -notlike "projection*") -ValidateOnly:($case -eq "preview")
     $r = $json | ConvertFrom-Json
-    if ($case -in @("preview","rollback") -and (Test-Path -LiteralPath $optional)) { throw "unexpected optional artifact" }
-    if ($case -eq "preserve" -and [IO.File]::ReadAllText($optional) -cne "candidate") { throw "optional artifact not added" }
     if ($case -like "evidence*") {
         $recommend = @($r.previous_plan.recommended_changes | Where-Object { $_.id -eq "recorder" })
         $installed = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).targets | Where-Object { $_.id -eq "recorder" }

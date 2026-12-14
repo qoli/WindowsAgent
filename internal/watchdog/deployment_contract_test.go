@@ -20,8 +20,7 @@ func TestBinaryDeploymentUsesExactInstalledWatchdogTargets(t *testing.T) {
 		`target Scheduled Task ownership mismatch`,
 		`installed Watchdog tasks do not map the complete binary set`,
 		`"windows-sftp.exe"`,
-		`"windows-companion.exe"`,
-		`payload must contain exactly the thirteen deployed binaries`,
+		`payload must contain exactly the twelve deployed binaries`,
 		`binary deployment changed Scheduled Task configuration`,
 		`task_actions_preserved = $true`,
 	} {

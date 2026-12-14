@@ -850,7 +850,7 @@ func (s *Server) handleCapture(w http.ResponseWriter, r *http.Request, requestID
 		return
 	}
 	captureDuration := time.Since(captureStarted)
-	result.Rule, err = s.rules.ResolveCapture(result.Foreground.ExecutableName)
+	result.Rule, err = s.rules.Resolve(result.Foreground.ExecutableName)
 	if err != nil {
 		s.writeMappedError(w, requestID, err)
 		return
@@ -897,30 +897,11 @@ func (s *Server) handleRuleResource(w http.ResponseWriter, r *http.Request, requ
 		return
 	}
 	switch parts[1] {
-	case rules.AgentsFilename:
-		s.handleRuleAGENTS(w, r, requestID, parts[0])
 	case "scripts":
 		s.handleRuleScripts(w, requestID, parts[0])
 	default:
 		writeError(w, requestID, http.StatusNotFound, "route_not_found", "route not found")
 	}
-}
-
-func (s *Server) handleRuleAGENTS(w http.ResponseWriter, _ *http.Request, requestID, ruleID string) {
-	content, resolution, err := s.rules.ReadAGENTS(ruleID)
-	if errors.Is(err, fs.ErrNotExist) {
-		writeError(w, requestID, http.StatusNotFound, "rule_not_found", "rule not found")
-		return
-	}
-	if err != nil {
-		s.writeMappedError(w, requestID, err)
-		return
-	}
-	w.Header().Set("Content-Type", resolution.Agents.ContentType)
-	w.Header().Set("Content-Length", strconv.Itoa(len(content)))
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(content)
 }
 
 func (s *Server) handleRuleScripts(w http.ResponseWriter, requestID, ruleID string) {
@@ -1041,10 +1022,6 @@ func (s *Server) writeMappedError(w http.ResponseWriter, requestID string, err e
 	}
 	if errors.Is(err, context.Canceled) {
 		writeError(w, requestID, http.StatusRequestTimeout, "request_canceled", "request was canceled")
-		return
-	}
-	if errors.Is(err, rules.ErrSkillPublication) {
-		writeError(w, requestID, http.StatusServiceUnavailable, "skill_publication_invalid", "the foreground Rule has an invalid Skill publication")
 		return
 	}
 	if errors.Is(err, artifact.ErrNotFound) {
