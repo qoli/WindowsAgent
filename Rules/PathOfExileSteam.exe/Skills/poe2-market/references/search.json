@@ -1,0 +1,52 @@
+{
+  "league": "Example League",
+  "query": {
+    "status": {
+      "option": "securable"
+    },
+    "stats": [
+      {
+        "type": "and",
+        "filters": [
+          {
+            "id": "explicit.stat_4220027924",
+            "value": {
+              "min": 12
+            }
+          }
+        ]
+      }
+    ],
+    "filters": {
+      "type_filters": {
+        "filters": {
+          "category": {
+            "option": "armour.helmet"
+          }
+        }
+      },
+      "req_filters": {
+        "filters": {
+          "lvl": {
+            "max": 30
+          }
+        }
+      },
+      "trade_filters": {
+        "filters": {
+          "price": {
+            "option": "exalted",
+            "max": 1
+          },
+          "fee": {
+            "max": 4000
+          }
+        }
+      }
+    }
+  },
+  "sort": {
+    "price": "asc"
+  },
+  "limit": 5
+}

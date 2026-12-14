@@ -20,6 +20,71 @@ The Harness reads public sources. The command plans searches, compares
 supplied evidence and manages an explicitly configured private collection.
 It uses the standard library and needs no PC or account.
 
+## Trade session
+
+`harness.sh market` belongs to [market](../Skills/poe2-market/SKILL.md).
+`harness.sh travel` belongs to [Travel to Hideout](../Skills/poe2-travel-to-hideout/SKILL.md).
+Both use the same local cookie header and the trade website's JSON service,
+which is outside GGG's
+[documented OAuth scopes](https://www.pathofexile.com/developer/docs/authorization).
+The character grant cannot authorize a market operation. Changes in the
+website contract can stop these commands.
+
+Cookie maintenance follows the PoE1 toolkit pattern: with a logged-in
+`www.pathofexile.com` session in Arc and CDP enabled at
+`http://localhost:9222`, run:
+
+```sh
+python3 Rules/PathOfExileSteam.exe/Tools/poe2_cookie_cdp.py
+```
+
+The script reads browser cookies through CDP, picks `POESESSID` and optional
+`cf_clearance` for `pathofexile.com`, and updates the gitignored, owner-only
+file `Rules/PathOfExileSteam.exe/Tools/.env` with `POESESSID`,
+`POE_CF_CLEARANCE` and `POE_COOKIE`. It prints no cookie value and makes no
+trade request. Process environment `POE_COOKIE` or `POESESSID` /
+`POE_CF_CLEARANCE` overrides that file. `POE2_CDP_BASE` overrides the default
+`http://localhost:9222` CDP endpoint.
+
+`market` and `travel` call the same refresh automatically when the env cookie
+is missing or invalid, when the ledger has blocked its cookie revision, or
+when the site returns 401. If Arc still has a logged-in `POESESSID`, the
+command updates `.env` and retries that request at most once. If the browser
+login is also missing or expired, it stops with `TRADE_LOGIN_REQUIRED` and the
+player must log in again in Arc. If CDP itself is unavailable, it stops with
+`TRADE_COOKIE_REFRESH_FAILED`. A 403, Cloudflare challenge or 429 never
+triggers a cookie refresh. The commands keep no cookie jar and never open a
+sign-in page. Never commit `.env` or copy credentials into requests, shell
+history or reports.
+
+The trade commands use an existing owner-only directory outside the checkout
+for cooldowns and one-shot travel approvals. The default is
+`~/.config/windowsagent/poe2-trade`; the operator can set `POE2_TRADE_HOME`
+to an absolute private directory for a different profile.
+
+```sh
+printf '%s\n' '{"mode":"STATUS"}' | Rules/PathOfExileSteam.exe/Tools/harness.sh market
+```
+
+Status is local except for the automatic local-CDP refresh when needed. It
+creates the private lock and database if absent. `PRESENT_UNVERIFIED` only
+means the local cookie header passed validation. A missing account quota rule
+on a read stops the operation before any follow-up request. A 401 blocks that
+cookie value and triggers one refresh from Arc. A 403 or challenge never
+discards a valid cookie. Do not try another identity, open a browser or retry
+beyond the single automatic refresh.
+
+- [poe2_cookie_cdp.py](poe2_cookie_cdp.py) reads the Arc CDP cookie and
+  updates `Tools/.env`. It is a cookie reader only.
+- [poe2_trade_client.py](poe2_trade_client.py) owns HTTPS, cookie header
+  loading and the single-use in-memory hideout action. It never follows
+  redirects.
+- [poe2_trade_limits.py](poe2_trade_limits.py) serializes operations,
+  persists server policy cooldowns and consumes approval IDs in a private
+  ledger. A busy profile fails immediately.
+- [poe2_trade.py](poe2_trade.py) matches league and ID, projects the item,
+  and binds the quote without exporting seller details or action tokens.
+
 ## Take a snapshot
 
 `harness.sh snapshot` and `harness.sh currency` belong to the
@@ -34,7 +99,7 @@ requires a complete review and explicit approval of the exact selection.
 
 ## Shared dependencies
 
-- [harness.sh](harness.sh) chooses fixed entry points. Only live commands
+- [harness.sh](harness.sh) chooses fixed entry points. Only PC commands
   load the [PC configuration](../../../.agents/skills/use-windows-pc/references/pc-env.md).
 - [poe2_offline.py](poe2_offline.py) connects the offline steps behind the
   existing player-state request. A profile alone loads no planner.

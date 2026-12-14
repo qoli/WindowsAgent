@@ -1,0 +1,351 @@
+"""One first-party HTTPS session for the market and authorized hideout travel."""
+
+import contextlib
+import hashlib
+import http.client
+import io
+import json
+import os
+import re
+import secrets
+import ssl
+from pathlib import Path
+from urllib.request import Request
+
+import poe2_cookie_cdp
+from poe2_evidence import StateError, read_input, require
+from poe2_trade_limits import BUCKETS, locked_ledger, private_home
+
+HOST = "www.pathofexile.com"
+API = "/api/trade2/"
+AGENT = "WindowsAgent/1.0 (contact: https://github.com/qoli/WindowsAgent)"
+INVALID = "MARKET_INVALID_RESPONSE"
+ENV_PATH = Path(__file__).resolve().with_name(".env")
+COOKIE_NAMES = ("POESESSID", "cf_clearance")
+COOKIE_VALUE = re.compile(r"[\x21-\x3a\x3c-\x7e]{1,4096}")
+
+
+def _env_path():
+    configured = os.environ.get("POE2_COOKIE_ENV")
+    return Path(configured).expanduser() if configured else ENV_PATH
+
+
+def _dotenv_unquote(value):
+    value = (value or "").strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1]
+    return value.replace("\\\\", "\\").replace('\\"', '"')
+
+
+def read_dotenv(path):
+    if not path.exists():
+        return {}
+    values = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, value = stripped.split("=", 1)
+        key = key.strip()
+        if key:
+            values[key] = _dotenv_unquote(value)
+    return values
+
+
+def resolve_cookie_header(path=None):
+    raw = (os.environ.get("POE_COOKIE") or "").strip()
+    if raw:
+        return raw
+    session = (os.environ.get("POESESSID") or "").strip()
+    if session:
+        clearance = (os.environ.get("POE_CF_CLEARANCE") or "").strip()
+        return "POESESSID=" + session + (
+            f"; cf_clearance={clearance}" if clearance else ""
+        )
+    try:
+        values = read_dotenv(path or _env_path())
+    except (OSError, UnicodeError) as exc:
+        raise StateError("TRADE_SESSION_INVALID") from exc
+    raw = (values.get("POE_COOKIE") or "").strip()
+    if raw:
+        return raw
+    session = (values.get("POESESSID") or "").strip()
+    if not session:
+        return ""
+    clearance = (
+        values.get("POE_CF_CLEARANCE") or values.get("cf_clearance") or ""
+    ).strip()
+    return "POESESSID=" + session + (
+        f"; cf_clearance={clearance}" if clearance else ""
+    )
+
+
+def parse_cookie_header(raw):
+    cookies = {}
+    for part in raw.split(";"):
+        part = part.strip()
+        if not part:
+            continue
+        require("=" in part, "TRADE_SESSION_INVALID")
+        key, value = part.split("=", 1)
+        key, value = key.strip(), value.strip()
+        require(
+            key in COOKIE_NAMES
+            and key not in cookies
+            and COOKIE_VALUE.fullmatch(value or ""),
+            "TRADE_SESSION_INVALID",
+        )
+        cookies[key] = value
+    require("POESESSID" in cookies, "TRADE_SESSION_MISSING")
+    return cookies
+
+
+class TradeSession:
+    """Cookie header read from Tools/.env (or POE_COOKIE in the environment).
+
+    Run poe2_cookie_cdp.py from Arc to refresh the file. There is no separate
+    cookie jar or automatic renewal.
+    """
+
+    def __init__(self, path=None):
+        self.cookies = parse_cookie_header(resolve_cookie_header(path))
+        self.header = "; ".join(
+            f"{name}={self.cookies[name]}"
+            for name in COOKIE_NAMES
+            if name in self.cookies
+        )
+        # Stable opaque identity for this exact cookie value; never store it.
+        self.revision = hashlib.sha256(self.header.encode("utf-8")).hexdigest()
+
+    def authorize(self, request):
+        require(
+            request.type == "https"
+            and request.host == HOST
+            and request.selector.startswith(API),
+            "TRADE_ORIGIN_MISMATCH",
+        )
+        request.add_header("Cookie", self.header)
+
+
+REFRESHABLE_SESSION_ERRORS = (
+    "TRADE_SESSION_MISSING",
+    "TRADE_SESSION_INVALID",
+    "MARKET_AUTH_REQUIRED",
+)
+
+
+def _refresh_session(previous=None):
+    try:
+        poe2_cookie_cdp.refresh(_env_path())
+    except poe2_cookie_cdp.CookieRefreshError as exc:
+        code = (
+            "TRADE_LOGIN_REQUIRED"
+            if exc.code in ("BROWSER_LOGIN_MISSING", "COOKIE_INVALID")
+            else "TRADE_COOKIE_REFRESH_FAILED"
+        )
+        failure = StateError(code)
+        failure.detail["reason"] = exc.code
+        raise failure from exc
+    try:
+        session = TradeSession()
+    except StateError as exc:
+        failure = StateError("TRADE_LOGIN_REQUIRED")
+        failure.detail["reason"] = "COOKIE_INVALID"
+        raise failure from exc
+    if previous is not None and session.revision == previous.revision:
+        failure = StateError("TRADE_LOGIN_REQUIRED")
+        failure.detail["reason"] = "COOKIE_UNCHANGED"
+        raise failure
+    return session
+
+
+def _require_active(ledger, revision):
+    try:
+        ledger.require_active(revision)
+    except StateError as exc:
+        if exc.detail["code"] == "MARKET_AUTH_REQUIRED":
+            failure = StateError("TRADE_LOGIN_REQUIRED")
+            failure.detail["reason"] = "COOKIE_REJECTED"
+            raise failure from exc
+        raise
+
+
+def _active_session(ledger):
+    try:
+        session = TradeSession()
+        ledger.require_active(session.revision)
+        return session
+    except StateError as exc:
+        if exc.detail["code"] not in REFRESHABLE_SESSION_ERRORS:
+            raise
+    session = _refresh_session()
+    _require_active(ledger, session.revision)
+    return session
+
+
+def response_error(response):
+    status = response.status
+    if response.getheader("cf-mitigated", "").lower() == "challenge":
+        return "MARKET_CHALLENGE"
+    if status == 429:
+        return "MARKET_RATE_LIMITED"
+    if status == 401:
+        return "MARKET_AUTH_REQUIRED"
+    if status == 403:
+        return "MARKET_ACCESS_DENIED"
+    if status in (400, 422):
+        return "MARKET_QUERY_REJECTED"
+    if status != 200:
+        return "MARKET_HTTP_ERROR"
+    if (
+        response.getheader("Content-Type", "").split(";")[0].strip().lower()
+        != "application/json"
+    ):
+        return "MARKET_NOT_JSON"
+    return None
+
+
+class TradeClient:
+    def __init__(self, session, ledger):
+        self.session = session
+        self.ledger = ledger
+        self.quotas = {}
+        self._pending = None
+        self.revision = session.revision
+        self.ledger.require_active(self.revision)
+        self.profile = ledger.bind(self.revision, secrets.token_hex(16))
+
+    def _adopt(self, session):
+        _require_active(self.ledger, session.revision)
+        self.session = session
+        self.revision = session.revision
+        self.profile = self.ledger.bind(self.revision, secrets.token_hex(16))
+
+    def _request(self, bucket, path, payload=None, approval=None):
+        claimed = False
+        refreshed = False
+        while True:
+            self.ledger.check(bucket)
+            headers = {"Accept": "application/json", "User-Agent": AGENT}
+            body = None
+            if payload is not None:
+                headers["Content-Type"] = "application/json"
+                body = json.dumps(
+                    payload, allow_nan=False, separators=(",", ":")
+                ).encode()
+            req = Request("https://" + HOST + API + path, data=body, headers=headers)
+            self.session.authorize(req)
+            conn = http.client.HTTPSConnection(HOST, timeout=5)
+            try:
+                if approval and not claimed:
+                    self.ledger.consume(approval)
+                    claimed = True
+                conn.request(
+                    req.get_method(),
+                    req.selector,
+                    body=body,
+                    headers=dict(req.header_items()),
+                )
+                response = conn.getresponse()
+                wait = self.ledger.observe(bucket, response.status, response.headers)
+                code = response_error(response)
+                if code == "MARKET_AUTH_REQUIRED":
+                    self.ledger.reject(self.revision)
+                    if not refreshed:
+                        try:
+                            session = _refresh_session(self.session)
+                            self._adopt(session)
+                        except StateError as error:
+                            error.detail.setdefault("httpStatus", response.status)
+                            raise
+                        refreshed = True
+                        continue
+                if code:
+                    failure = StateError(code)
+                    failure.detail.update(httpStatus=response.status, bucket=bucket)
+                    if wait:
+                        failure.detail["retryAfterSeconds"] = wait
+                    raise failure
+                rules = {
+                    r.strip().lower()
+                    for r in response.getheader("X-Rate-Limit-Rules", "").split(",")
+                }
+                self.quotas[bucket] = "account" if "account" in rules else "unconfirmed"
+                if bucket != "travel":
+                    require("account" in rules, "TRADE_ACCOUNT_QUOTA_UNCONFIRMED")
+                try:
+                    result = read_input(io.BytesIO(response.read(2**21 + 1)))
+                except StateError as error:
+                    raise StateError(INVALID) from error
+                require(isinstance(result, dict), INVALID)
+                return result
+            except TimeoutError as error:
+                raise StateError("MARKET_TIMEOUT") from error
+            except ssl.SSLError as error:
+                raise StateError("MARKET_TLS_ERROR") from error
+            except (OSError, http.client.HTTPException) as error:
+                raise StateError("MARKET_UNAVAILABLE") from error
+            finally:
+                conn.close()
+
+    def search(self, path, payload):
+        self.ledger.check("fetch")
+        return self._request("search", path, payload)
+
+    def listings(self, path, selected=None):
+        self._pending = None
+        response = self._request("fetch", path)
+        rows = response.get("result")
+        if (
+            selected
+            and isinstance(rows, list)
+            and len(rows) == 1
+            and isinstance(rows[0], dict)
+        ):
+            row = rows[0]
+            if row.get("id") == selected and isinstance(row.get("listing"), dict):
+                ticket = row["listing"].get("hideout_token")
+                if (
+                    isinstance(ticket, str)
+                    and 0 < len(ticket) <= 16384
+                    and ticket.strip() == ticket
+                ):
+                    self._pending = selected, ticket
+        return response
+
+    def can_travel(self, selected):
+        return self._pending is not None and self._pending[0] == selected
+
+    def travel(self, selected, approval):
+        # This is the site's shared action route. Only a newly issued
+        # hideout action from the exact signed-in fetch is eligible.
+        require(self.can_travel(selected), "TRAVEL_UNAVAILABLE")
+        _, ticket = self._pending
+        self._pending = None
+        return self._request("travel", "whisper", {"token": ticket}, approval)
+
+
+@contextlib.contextmanager
+def trade_client():
+    try:
+        home = private_home()
+        with locked_ledger(home) as ledger:
+            yield TradeClient(_active_session(ledger), ledger)
+    except OSError as exc:
+        raise StateError("TRADE_STORE_UNAVAILABLE") from exc
+
+
+def status():
+    """Inspect local readiness without validating an account over the network."""
+    home = private_home()
+    with locked_ledger(home) as ledger:
+        try:
+            _active_session(ledger)
+            state = "PRESENT_UNVERIFIED"
+        except StateError as exc:
+            state = exc.detail["code"]
+        return {
+            "session": state,
+            "network": False,
+            "cooldownSeconds": {bucket: ledger.remaining(bucket) for bucket in BUCKETS},
+        }

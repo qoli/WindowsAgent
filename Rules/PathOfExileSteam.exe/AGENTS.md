@@ -8,7 +8,8 @@ Resolve links relative to this guide. From the checkout root open
 Open the entry for the player's intent. The Harness interprets the chosen
 guide, manages authorized data sources and recommends changes. The player
 approves transfers. Use supplied evidence offline when possible. Report
-its source, scope and age. Keep private data outside the checkout.
+its source, scope and age. Keep private reports outside the checkout; the
+local trade cookie lives only in the gitignored `Tools/.env`.
 
 | Player intent | Open this Skill |
 | --- | --- |
@@ -18,7 +19,7 @@ its source, scope and age. Keep private data outside the checkout.
 | Choose the next upgrade for a specified guide and stage | [poe2-build-progress](Skills/poe2-build-progress/SKILL.md) |
 | Read a character panel, personal stash index or fixed currency amounts | [poe2-snapshot](Skills/poe2-snapshot/SKILL.md) |
 | Classify stash review entries for sale to an NPC, salvage or keeping, or confirm a cleanup batch | [poe2-stash-cleanup](Skills/poe2-stash-cleanup/SKILL.md) |
-| Compare other players' trade listings, asking prices and gold fees | [poe2-market](Skills/poe2-market/SKILL.md) |
+| Search for Instant Buyout items, recheck a listing, compare asking prices and gold fees | [poe2-market](Skills/poe2-market/SKILL.md) |
 | Preview or request Travel to Hideout for one Instant Buyout listing (前往賣家藏身處) | [poe2-travel-to-hideout](Skills/poe2-travel-to-hideout/SKILL.md) |
 
 Use build search to choose a guide. Once the player has chosen it, use
@@ -28,8 +29,11 @@ For "what can I sell?" start with the supplied evidence. A stash review
 belongs to cleanup. A trade listing belongs to market analysis. If the
 destination is ambiguous, clarify it before proposing a sale or transfer.
 
-Market advice never authorizes travel. Travel uses the signed-in trade site
-and ends before purchase. Apply the live gates below for Windows evidence.
+Market advice never authorizes travel. Use the local market and travel
+commands. They refresh an invalid cookie from Arc CDP automatically once; if
+Arc login is also expired, ask the player to log in again in Arc. Never open
+a sign-in page or switch providers on a trade failure. Travel ends before
+purchase. Apply the live gates below for Windows evidence.
 
 Skill names are local only. Never turn a Skill name into a Windows capability
 ID. If an entry cannot be opened, stop and report the missing guidance.
