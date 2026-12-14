@@ -81,6 +81,13 @@ func Check(rulesRoot string) (Result, error) {
 	if err != nil {
 		return result, fmt.Errorf("initialize Rule store: %w", err)
 	}
+	return CheckStore(store)
+}
+
+// CheckStore validates exactly the selected set, including in staged directories.
+func CheckStore(store *rules.Store) (Result, error) {
+	result := Result{SchemaVersion: SchemaVersion, Issues: []Issue{}}
+	rulesRoot := store.Root()
 	ruleIDs, err := store.RuleIDs()
 	if err != nil {
 		return result, fmt.Errorf("enumerate Rules: %w", err)
@@ -101,6 +108,10 @@ func Check(rulesRoot string) (Result, error) {
 		}
 		result.ActionCount += len(actions)
 		for _, action := range actions {
+			if other, ok := allActions[action.ID]; ok {
+				result.Issues = append(result.Issues, Issue{Code: CodeRuleLoadFailed, RuleID: ruleID, ActionID: action.ID, Message: fmt.Sprintf("duplicate Action ID also owned by %s", other.RuleID)})
+				continue
+			}
 			allActions[action.ID] = action
 			info, loadErr := actionlaunch.Inspect(action)
 			if loadErr != nil {

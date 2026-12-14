@@ -369,7 +369,7 @@ func TestRuleDescriptionUpdatesWithoutLocalDocuments(t *testing.T) {
 	server, _, ruleRoot := newTestServerAndRuleRoot(t, &fakeCapturer{status: testStatus(), result: testResult()}, time.Second)
 	if err := os.WriteFile(
 		filepath.Join(ruleRoot, rules.RuleFilename),
-		[]byte(`{"schemaVersion":6,"description":"Updated live.","runtimeProfiles":{},"actions":{},"ephemeralActionSequence":{"allowedActions":[]},"registrations":{}}`),
+		[]byte(`{"schemaVersion":7,"description":"Updated live.","runtimeProfiles":{},"actions":{},"ephemeralActionSequence":{"allowedActions":[]},"registrations":{}}`),
 		0o600,
 	); err != nil {
 		t.Fatal(err)
@@ -440,7 +440,7 @@ func TestRuleScriptsCatalogLoadsLivePackageContract(t *testing.T) {
 	scriptRoot := filepath.Join(ruleRoot, "Actions", "status")
 	writeTestScriptPackage(t, scriptRoot)
 	descriptor := `{
-	  "schemaVersion": 6,
+	  "schemaVersion": 7,
 	  "description": "Read the live Rule before acting.",
 	  "runtimeProfiles": {},
 	  "actions": {
@@ -504,7 +504,7 @@ func TestRuleActionAndRegistrationCatalogsReturnExplicitContracts(t *testing.T) 
 		}
 	}
 	descriptor := `{
-	  "schemaVersion": 6,
+	  "schemaVersion": 7,
 	  "description": "Read the live Rule before acting.",
 	  "runtimeProfiles": {},
 	  "actions": {
@@ -1045,7 +1045,7 @@ func newTestServerWithExecutor(
 	}
 	if err := os.WriteFile(
 		filepath.Join(ruleRoot, rules.RuleFilename),
-		[]byte(`{"schemaVersion":6,"description":"Read the live Rule before acting.","runtimeProfiles":{},"actions":{"game/status":{"path":"Actions/status","runtime":"windows-observation-v1","execution":{"completion":"return"},"registrableAs":[]}},"ephemeralActionSequence":{"allowedActions":[]},"registrations":{}}`),
+		[]byte(`{"schemaVersion":7,"description":"Read the live Rule before acting.","runtimeProfiles":{},"actions":{"game/status":{"path":"Actions/status","runtime":"windows-observation-v1","execution":{"completion":"return"},"registrableAs":[]}},"ephemeralActionSequence":{"allowedActions":[]},"registrations":{}}`),
 		0o600,
 	); err != nil {
 		t.Fatal(err)
@@ -1105,7 +1105,7 @@ func newTestServerAndRuleRootWithServices(
 	}
 	if err := os.WriteFile(
 		filepath.Join(ruleRoot, rules.RuleFilename),
-		[]byte(`{"schemaVersion":6,"description":"Read the live Rule before acting.","runtimeProfiles":{},"actions":{},"ephemeralActionSequence":{"allowedActions":[]},"registrations":{}}`),
+		[]byte(`{"schemaVersion":7,"description":"Read the live Rule before acting.","runtimeProfiles":{},"actions":{},"ephemeralActionSequence":{"allowedActions":[]},"registrations":{}}`),
 		0o600,
 	); err != nil {
 		t.Fatal(err)

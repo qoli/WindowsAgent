@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 6,
+  "schemaVersion": 7,
   "description": "Path of Exile 2 Steam character and stash snapshots, gear review, confirmed equipment withdrawals, inventory scans, verified uncut gem transfers and bounded bottom-row compaction.",
   "runtimeProfiles": {
     "ocr/text-regions": {

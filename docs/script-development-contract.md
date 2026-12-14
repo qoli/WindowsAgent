@@ -3,7 +3,7 @@
 ## Status and authority
 
 This document is the authoring and review contract for every observation
-package below `Rules/<Executable.exe>/Actions/` declared by a Rule v6 Action
+package below `Rules/<Executable.exe>/Actions/` declared by a Rule v7 Action
 using `windows-observation-v1`.
 
 An Observation Script Package is trusted local task code, not an untrusted
@@ -14,6 +14,12 @@ and failure must still be explicit and reviewable.
 The implemented package loader, Script Runner, Observer, and Job Host are the
 source of truth if this document drifts. A package must not depend on behavior
 that exists only in documentation or in a private operator environment.
+
+The source loader requires the task document. The
+[Rule builder](design/repository-first-rule-workspaces.md#build-the-windows-payload)
+validates source first and emits `runtimePackageVersion: 1` without
+`taskDocument` or its `files` member. This field belongs only in the
+generated manifest. Keep `TASK.md` and its declaration in source.
 
 ## Package ownership
 

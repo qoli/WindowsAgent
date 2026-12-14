@@ -34,7 +34,7 @@ The maintained capability layers are:
    permission-free Starlark JSON mapping in-process for bounded composition. It
    cannot access Observer, native, input, pointer, Action, or stream APIs and
    does not replace isolated finite observation.
-4. **Actions** — a Rule v6 Action owns reusable game or application semantics.
+4. **Actions** — a Rule v7 Action owns reusable game or application semantics.
    Finite Actions return one terminal result. Streaming Actions own bounded
    asynchronous observe/decide/operate workflows, durable events,
    cancellation, and failure compensation.
@@ -56,7 +56,7 @@ The maintained capability layers are:
    external one-way lifecycle owner; monitored modules must not know about it,
    and it must not recover itself.
 
-Rule schema v6 validates Action eligibility and declarations for Monitors and
+Rule schema v7 validates Action eligibility and declarations for Monitors and
 event-driven Reactions. The registration catalog is read-only. Timer scheduling
 and event dispatch for declarations in `rule.json` remain deferred. Callers can
 register one-shot visual Reaction Actions at `POST /v1/reaction-actions/register`

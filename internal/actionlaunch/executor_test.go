@@ -139,7 +139,7 @@ func TestStreamingActionSupervisesLinearStreamingChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTestFile(t, filepath.Join(ruleRoot, rules.RuleFilename), `{
-  "schemaVersion":6,"description":"Nested streaming fixture.","runtimeProfiles":{},
+  "schemaVersion":7,"description":"Nested streaming fixture.","runtimeProfiles":{},
   "actions":{
     "game/parent":{"path":"Actions/parent","runtime":"windows-streaming-action-v1","execution":{"completion":"stream","lifecycle":"linear","interruptible":true},"registrableAs":[]},
     "game/child":{"path":"Actions/child","runtime":"windows-streaming-action-v1","execution":{"completion":"stream","lifecycle":"linear","interruptible":true},"registrableAs":[]}
@@ -244,7 +244,7 @@ func TestStreamingActionCallsSameRuleFiniteChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTestFile(t, filepath.Join(ruleRoot, rules.RuleFilename), `{
-  "schemaVersion":6,
+  "schemaVersion":7,
   "description":"Streaming fixture.",
   "runtimeProfiles":{},
   "actions":{

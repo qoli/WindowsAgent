@@ -2,7 +2,7 @@
 
 ## Status
 
-**Landed.** Rule schema version 6, unified invocation, durable callbacks,
+**Landed.** Rule schema version 7, unified invocation, durable callbacks,
 natural linear completion, interruptible linear or loop execution, strict
 Starlark orchestration, and the HTTP start/watch/status/stop surface are
 implemented and tested. Elite Dangerous ships the first supervised linear
@@ -169,4 +169,4 @@ per minute, using real durable writes and accelerated producer timestamps.
 
 ## Deferred
 
-- timer scheduling and event dispatch for Rule v6 registration declarations.
+- timer scheduling and event dispatch for Rule v7 registration declarations.

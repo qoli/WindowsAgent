@@ -17,10 +17,12 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/qoli/WindowsAgent/internal/ruleinventory"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
 const (
+	SchemaVersion                   = 7
 	StatusMatched                   = "matched"
 	StatusUnmatched                 = "unmatched"
 	UnmatchedDescription            = "No rule guidance is available for this foreground process."
@@ -146,7 +148,6 @@ type RuntimeProfileDeclaration struct {
 }
 
 type Descriptor struct {
-	LegacySkills            []string                             `json:"skills,omitempty"`
 	SchemaVersion           uint32                               `json:"schemaVersion"`
 	Description             string                               `json:"description"`
 	RuntimeProfiles         map[string]RuntimeProfileDeclaration `json:"runtimeProfiles"`
@@ -219,7 +220,8 @@ type Script struct {
 }
 
 type Store struct {
-	root string
+	root     string
+	selected map[string]string
 }
 
 func New(root string) (*Store, error) {
@@ -238,6 +240,51 @@ func New(root string) (*Store, error) {
 		return nil, errors.New("rules directory must be a directory")
 	}
 	return &Store{root: canonicalRoot}, nil
+}
+
+// Selected holds an immutable selection for candidate validation. Each path
+// is an already chosen Rule directory, which may live below versions/.
+func Selected(root string, dirs map[string]string) (*Store, error) {
+	set := &Store{root: root, selected: map[string]string{}}
+	seen := map[string]bool{}
+	for id, dir := range dirs {
+		if err := validateRuleID(id); err != nil {
+			return nil, err
+		}
+		key := normalizeExecutable(id)
+		if seen[key] || !filepath.IsAbs(dir) {
+			return nil, fmt.Errorf("duplicate or invalid Rule %q", id)
+		}
+		seen[key] = true
+		if err := ruleinventory.Directory(dir); err != nil {
+			return nil, err
+		}
+		canonical, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return nil, err
+		}
+		set.selected[id] = canonical
+	}
+	return set, nil
+}
+
+func (s *Store) directory(id string) string {
+	if s.selected != nil {
+		return s.selected[id]
+	}
+	return filepath.Join(s.root, id)
+}
+
+// ParseDescriptor validates the complete execution contract before projection.
+func ParseDescriptor(data []byte) (Descriptor, error) {
+	var d Descriptor
+	if len(data) > maxRuleJSONBytes {
+		return d, errors.New("oversized Rule descriptor")
+	}
+	if err := decodeStrictJSON(data, &d); err != nil {
+		return d, err
+	}
+	return d, validateDescriptor(d)
 }
 
 func (s *Store) Root() string {
@@ -281,6 +328,7 @@ func (s *Store) Resolve(executableName string) (Resolution, error) {
 	return matchedResolution(id, descriptor.Description), nil
 }
 
+// ResolveScript includes internal children. Remote callers must use ResolvePublicScript.
 func (s *Store) ResolveScript(capabilityID string) (Script, error) {
 	action, err := s.ResolveAction(capabilityID)
 	if err != nil {
@@ -549,6 +597,14 @@ func (s *Store) ruleDirectories() ([]string, error) {
 	if s == nil {
 		return nil, errors.New("rule store is required")
 	}
+	if s.selected != nil {
+		ids := make([]string, 0, len(s.selected))
+		for id := range s.selected {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		return ids, nil
+	}
 	entries, err := os.ReadDir(s.root)
 	if err != nil {
 		return nil, fmt.Errorf("read rules directory: %w", err)
@@ -577,7 +633,7 @@ func (s *Store) ruleDirectories() ([]string, error) {
 }
 
 func (s *Store) readDescriptor(id string) (Descriptor, error) {
-	data, err := readRuleFile(filepath.Join(s.root, id), RuleFilename, maxRuleJSONBytes)
+	data, err := readRuleFile(s.directory(id), RuleFilename, maxRuleJSONBytes)
 	if err != nil {
 		return Descriptor{}, fmt.Errorf("read rule %s %s: %w", id, RuleFilename, err)
 	}
@@ -592,7 +648,7 @@ func (s *Store) readDescriptor(id string) (Descriptor, error) {
 }
 
 func (s *Store) resolveActionRoot(id, name string) (string, error) {
-	ruleRoot := filepath.Join(s.root, id)
+	ruleRoot := s.directory(id)
 	fullPath := filepath.Join(ruleRoot, filepath.FromSlash(name))
 	resolved, err := filepath.EvalSymlinks(fullPath)
 	if err != nil {
@@ -616,8 +672,8 @@ func (s *Store) resolveActionRoot(id, name string) (string, error) {
 }
 
 func validateDescriptor(descriptor Descriptor) error {
-	if descriptor.SchemaVersion != 6 {
-		return fmt.Errorf("schemaVersion must equal 6, got %d", descriptor.SchemaVersion)
+	if descriptor.SchemaVersion != SchemaVersion {
+		return fmt.Errorf("schemaVersion must equal %d, got %d", SchemaVersion, descriptor.SchemaVersion)
 	}
 	if strings.TrimSpace(descriptor.Description) == "" ||
 		strings.TrimSpace(descriptor.Description) != descriptor.Description {
@@ -883,7 +939,7 @@ func slicesContains(values []string, expected string) bool {
 
 func validateRuleID(id string) error {
 	switch {
-	case id == "":
+	case id == "" || len(id) <= 4 || ruleinventory.ValidatePath(id) != nil:
 		return errors.New("rule ID is required")
 	case strings.ContainsAny(id, `/\`):
 		return fmt.Errorf("rule ID must be a single executable name: %q", id)

@@ -21,7 +21,7 @@ func TestContractLoadsAndValidatesStreamingInputWithoutExecuting(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTestFile(t, filepath.Join(ruleRoot, rules.RuleFilename), `{
-  "schemaVersion":6,
+  "schemaVersion":7,
   "description":"Streaming fixture.",
   "runtimeProfiles":{},
   "actions":{

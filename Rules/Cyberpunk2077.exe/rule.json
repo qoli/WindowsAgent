@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 6,
+  "schemaVersion": 7,
   "description": "Cyberpunk 2077 exposes a bounded foreground-validated pointer click for operating in-game overlays.",
   "runtimeProfiles": {},
   "actions": {

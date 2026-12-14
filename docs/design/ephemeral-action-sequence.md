@@ -2,7 +2,7 @@
 
 ## Status
 
-**Landed.** Rule schema version 6, model-facing strict JSON schema generation,
+**Landed.** Rule schema version 7, model-facing strict JSON schema generation,
 complete preflight, sequential finite and inline streaming child execution, a
 single durable parent correlation chain, Rule-scoped exclusion, external
 cancellation, and Action OSD projection are implemented and tested.
@@ -34,7 +34,7 @@ before package validation, preserving the Action's ordinary default behavior.
 
 ## Declaration and model schema
 
-Every Rule schema version 6 descriptor explicitly declares the allowlist:
+Every Rule schema version 7 descriptor explicitly declares the allowlist:
 
 ```json
 {"ephemeralActionSequence":{"allowedActions":["game/action"]}}

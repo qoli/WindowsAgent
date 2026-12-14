@@ -7,18 +7,20 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/qoli/WindowsAgent/internal/actionmanifest"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 type Manifest struct {
-	SchemaVersion uint32 `json:"schemaVersion"`
-	Version       uint32 `json:"version"`
-	Title         string `json:"title"`
-	Operation     string `json:"operation,omitempty"`
-	InputSchema   string `json:"inputSchema"`
-	OutputSchema  string `json:"outputSchema"`
-	TaskDocument  string `json:"taskDocument"`
+	RuntimePackageVersion actionmanifest.Version `json:"runtimePackageVersion,omitempty"`
+	SchemaVersion         uint32                 `json:"schemaVersion"`
+	Version               uint32                 `json:"version"`
+	Title                 string                 `json:"title"`
+	Operation             string                 `json:"operation,omitempty"`
+	InputSchema           string                 `json:"inputSchema"`
+	OutputSchema          string                 `json:"outputSchema"`
+	TaskDocument          string                 `json:"taskDocument,omitempty"`
 }
 
 const (
@@ -53,7 +55,10 @@ func Load(root string) (*Package, error) {
 	if err := dec.Decode(&manifest); err != nil {
 		return nil, err
 	}
-	if manifest.Version == 0 || manifest.Title == "" || manifest.InputSchema != "input.schema.json" || manifest.OutputSchema != "output.schema.json" || manifest.TaskDocument != "TASK.md" {
+	if err := manifest.RuntimePackageVersion.Check(manifestBytes, nil); err != nil {
+		return nil, err
+	}
+	if manifest.Version == 0 || manifest.Title == "" || manifest.InputSchema != "input.schema.json" || manifest.OutputSchema != "output.schema.json" || (manifest.RuntimePackageVersion == 0 && manifest.TaskDocument != "TASK.md") {
 		return nil, errors.New("pointer Action manifest is invalid")
 	}
 	switch manifest.SchemaVersion {

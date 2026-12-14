@@ -55,7 +55,7 @@ prose drifts.
 | WGC capture and foreground Rule resolution | Available | Capture Agent on `:8787` |
 | Finite `windows-observation-v1` packages | Available | Isolated Job, Script Runner, and read-only Observer |
 | `windows-pure-decision-v1` | Available | Permission-free in-process Starlark JSON mapping |
-| Finite and streaming Rule Actions | Available | Rule v6 packages and durable invocation lifecycle |
+| Finite and streaming Rule Actions | Available | Rule v7 packages and durable invocation lifecycle |
 | Ephemeral Action Sequences | Available | One preflighted sequence of 1–20 allowlisted Actions |
 | Process and service inventory | Available | Parameter-free `GET /v1/processes` snapshot |
 | Resident PP-OCR DirectML profiles | Available | Rule-declared residency while the Rule is active |
@@ -68,7 +68,7 @@ prose drifts.
 | Event Stream | Partially available | Authenticated loopback append/replay journal |
 | Evidence Recorder and Visual Log | Partially available | Independent finite recorder and passive inference producer |
 | ScreenParser Action | Partially available | One hash-pinned frame per DirectML invocation |
-| Rule v6 Monitor and event-driven Reaction declarations | Read-only catalog | Timer scheduling and event dispatch for these declarations remain deferred |
+| Rule v7 Monitor and event-driven Reaction declarations | Read-only catalog | Timer scheduling and event dispatch for these declarations remain deferred |
 | [Reaction Action](docs/design/reaction-action.md) | Partially available | Caller-registered, one-shot visual watch with active Visual Log and a shared 1 FPS Evidence recording |
 
 The shipped Rules have empty `registrations` catalogs. Callers create a
@@ -122,7 +122,7 @@ WindowsAgent separates capability ownership into six layers:
    screen-region, and native-library access are package-declared.
 3. **Pure decisions** — `windows-pure-decision-v1` performs bounded internal
    JSON-to-JSON decisions without permissions or external access.
-4. **Actions** — Rule v6 Action packages own executable application semantics.
+4. **Actions** — Rule v7 Action packages own executable application semantics.
    They declare finite return or durable stream completion.
 5. **Ephemeral composition** — an allowlisted Action Sequence runs an immutable
    set of already-correct Actions after complete preflight.
@@ -575,22 +575,28 @@ independently verifying the runtime. The dependency graph determines the
 startup deadline. `--timeout-seconds` sets the minimum startup allowance and
 the per-operation stop and copy timeout. See [startup and rollback evidence](docs/design/windows-watchdog.md#binary-deployment).
 
-### Deploy Rules
+### Build a Rule
 
-Publish the complete repository-owned Rules tree without rebuilding or
-restarting the Agent:
+Use a trusted Git checkout. Validate the local guide, Skills, source
+contracts and projected dependencies before publishing. These commands
+only touch the local machine.
 
 ```bash
-python3 scripts/deploy-windows-rules.py --host <ssh-host>
-python3 scripts/deploy-windows-rules.py --host <ssh-host> --validate-only
+go run ./cmd/windows-rule check --all --json
+go run ./cmd/windows-rule check PathOfExileSteam.exe --json
+mkdir -p .build
+go run ./cmd/windows-rule build PathOfExileSteam.exe --out .build/poe2-v7 --json
+go run ./cmd/windows-rule verify PathOfExileSteam.exe --candidate .build/poe2-v7 --json
+go run ./cmd/windows-rule diff PathOfExileSteam.exe --base .build/poe2-v7 --json
 ```
 
-The deployer rejects symlinks, excludes known platform metadata, runs the
-Action checker locally and on Windows, verifies a per-file hash manifest, and
-publishes the complete tree transactionally. Unknown installed Rule directories
-fail publication unless `--prune-unknown` is explicitly requested. Success
-proves transport, hashes, installed catalogs, and Agent health; it does not
-invoke an Action or prove a game-domain result.
+Build requires a new output directory. Keep its `manifest.json` beside
+`payload/`. The manifest records the source Git revision and scoped dirty
+flag. The generation covers the emitted files. A local guide, Skill or
+`TASK.md` edit alone transfers zero runtime bytes. See the
+[projection and version contract](docs/design/repository-first-rule-workspaces.md#build-the-windows-payload).
+Keep existing v6 installations together until the versioned host migration.
+Never send a v7 workspace through the older full-tree sync scripts.
 
 ## HTTP API
 
@@ -891,6 +897,8 @@ internal/wgc*/                persistent WGC worker and versioned worker protoco
 internal/foreground/          foreground process observation
 internal/rules/               Rule loading and live navigation
 internal/ruleworkspace/       local Skill metadata and workspace validation
+internal/rulepackage/         runtime projection and payload verification
+internal/ruleinventory/       portable generation and package digests
 internal/observation*/        finite observation Job, launcher, and protocols
 internal/scriptrunner/        isolated Starlark and generic native-library FFI
 internal/puredecision/        permission-free JSON decision runtime
@@ -910,7 +918,7 @@ internal/release*/            executable catalog and HTTP/1.1 verified downloads
 internal/assistgui/           AssistGUI access-information model
 internal/assistlifecycle/     verified installed Watchdog start/stop lifecycle
 ui/windows-assist-gui/        unpackaged framework-dependent C# WinUI 3 frontend
-Rules/<Executable.exe>/       distributable Rule v6 packages and guidance
+Rules/<Executable.exe>/       local Rule v7 workspaces and guidance
 runtimes/                     self-contained external inference and Tailscale runtimes
 tools/                        model preparation, publishing, and diagnostics
 scripts/                      install, update, deploy, and operator helpers

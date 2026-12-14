@@ -11,7 +11,7 @@ import (
 // The temporary Rule declares no screen, input, memory or file access.
 // The only Observation runs a constant in the signed-in desktop session.
 const descriptor = `{
-  "schemaVersion":6,"description":"Runtime acceptance","runtimeProfiles":{},
+  "schemaVersion":7,"description":"Runtime acceptance","runtimeProfiles":{},
   "actions":{
     "test/unknown":{"path":"Actions/unknown","runtime":"unregistered-v1","execution":{"completion":"return"},"registrableAs":[]},
     "test/external":{"path":"Actions/external","runtime":"screenparser-onnx-dml-v1","execution":{"completion":"return"},"registrableAs":[]},

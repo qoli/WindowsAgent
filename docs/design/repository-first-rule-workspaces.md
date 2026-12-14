@@ -1,7 +1,7 @@
 # Repository-first Rule workspaces
 
-**Partially landed.** Local routing, PoE2 tools and Companion retirement
-are complete. Versioned payloads, deployment and admission remain pending.
+**Partially landed.** Local routing, PoE2 tools, Companion retirement and v7
+packaging are complete. Versioned installation and admission remain pending.
 See the [design registry](README.md) and [Capture contract](capture-json-rule-navigation.md).
 
 ## Decision
@@ -149,14 +149,14 @@ miss dependencies. Reject unsupported formats, missing members, links,
 reparse points, path traversal, case collisions and undeclared payload files.
 Run the real loaders and static dependency checks on the assembled result.
 
-The current [observation loader](../../internal/scriptpackage/package.go)
-requires a nonempty task document. The
-[streaming loader](../../internal/streamaction/package.go) validates the
-declared member set. Introduce explicit runtime manifest versions for
-affected loaders. Project out document fields and file entries together.
-Keep strict source checks and strict runtime checks separate. Never omit
-a file still required by the selected loader. Refuse deployment to a host
-that cannot consume the candidate format.
+The [observation loader](../../internal/scriptpackage/package.go),
+[streaming loader](../../internal/streamaction/package.go), key and
+pointer loaders distinguish source from `runtimePackageVersion: 1`.
+The [builder](../../internal/rulepackage/project.go) validates the
+source, removes `taskDocument` and the corresponding member together,
+and runs the real loaders again. The fixed layouts for OCR and ScreenParser
+retain their manifest formats. Windows checks the dependency closure
+again, including the frame tap shared by Evidence and Visual Log.
 
 ## Version identities
 
@@ -167,9 +167,12 @@ that cannot consume the candidate format.
 | Action package digest | SHA-256 of one materialized runtime package. Retain the profile digest when applicable. |
 | Deployment ID | Unique identity of an activation, including a rollback to previously used bytes. |
 
-Use a versioned inventory algorithm shared by the local builder and Windows
-verifier. Sort canonical relative paths deterministically and encode each
-path, byte length and file SHA-256 unambiguously. Hash the emitted bytes.
+[Inventory v1](../../internal/ruleinventory/inventory.go) starts the
+SHA-256 input with `windows-rule-inventory-v1` and LF. Append each file
+in UTF-8 path byte order. Encode the decimal path byte length, slash
+path, decimal file byte length and lowercase hexadecimal SHA-256 separated
+by NUL bytes, then LF. Package digests use paths relative to the package.
+Use the same algorithm for local builds, snapshots and Windows verification.
 Exclude timestamps, machine paths, Git metadata, receipts and deployment
 IDs. Keep declared Action contract versions independent of these identities.
 

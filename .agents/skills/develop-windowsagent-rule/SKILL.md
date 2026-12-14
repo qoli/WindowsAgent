@@ -25,7 +25,7 @@ deployment scripts to make one Action pass. When evidence identifies a generic
 runtime defect, preserve the smallest reproduction and hand it to
 `maintain-windowsagent-runtime`.
 
-`registrableAs` declares eligibility for Rule v6 registrations. Timer
+`registrableAs` declares eligibility for Rule v7 registrations. Timer
 scheduling and event dispatch for those declarations remain deferred. For a
 caller-registered visual Reaction Action, use `docs/design/reaction-action.md`
 for the detector, target, and source contracts.

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 6,
+  "schemaVersion": 7,
   "description": "Elite Dangerous exposes finite observation and binding-resolved keyboard Actions plus supervised streaming flight workflows; registrations remain opt-in.",
   "runtimeProfiles": {
     "ocr/hud-english-w480": {

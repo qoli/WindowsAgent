@@ -27,7 +27,7 @@ func (a *agent) verifyBindingScope(t *testing.T, foreground string) {
 	defer func() { requireOK(t, os.RemoveAll(root)) }()
 	write(t, filepath.Join(root, "AGENTS.md"), "# Negative fixture")
 	write(t, filepath.Join(root, "rule.json"), `{
-        "schemaVersion":6,"description":"Negative binding test","runtimeProfiles":{},
+        "schemaVersion":7,"description":"Negative binding test","runtimeProfiles":{},
         "actions":{"negative/select":{"path":"Actions/select","runtime":"windows-key-action-v1","execution":{"completion":"return"},"registrableAs":[]}},
         "ephemeralActionSequence":{"allowedActions":[]},"registrations":{}
     }`)

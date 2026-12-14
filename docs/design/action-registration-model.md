@@ -2,7 +2,7 @@
 
 ## Status
 
-**Partially landed.** Rule schema version 6 validates runtime profiles, Actions,
+**Partially landed.** Rule schema version 7 validates runtime profiles, Actions,
 and Monitor and event-driven Reaction declarations. The read-only catalogs and
 direct Action invocation are implemented. Timer scheduling and event dispatch
 for declarations in `rule.json` remain deferred.
@@ -20,7 +20,7 @@ registration forms:
 
 ```json
 {
-  "schemaVersion": 6,
+  "schemaVersion": 7,
   "description": "Read the live Rule before acting.",
   "runtimeProfiles": {},
   "actions": {

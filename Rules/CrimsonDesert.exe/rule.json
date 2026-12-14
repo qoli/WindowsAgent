@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 6,
+  "schemaVersion": 7,
   "description": "The executing agent must read the live Action and registration catalogs before using this Rule.",
   "runtimeProfiles": {},
   "actions": {

@@ -915,7 +915,7 @@ func newTestManagerWithJournal(t *testing.T, executor *fakeExecutor, automation 
 		}
 	}
 	descriptor := `{
-  "schemaVersion":6,
+  "schemaVersion":7,
   "description":"Fixture.",
   "runtimeProfiles":{},
   "actions":{

@@ -9,9 +9,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/qoli/WindowsAgent/internal/actionmanifest"
 	"github.com/qoli/WindowsAgent/internal/clipboardcopy"
 	"github.com/qoli/WindowsAgent/internal/keybinding"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
@@ -25,17 +27,18 @@ const (
 )
 
 type Manifest struct {
-	SchemaVersion uint32             `json:"schemaVersion"`
-	Version       uint32             `json:"version"`
-	Title         string             `json:"title"`
-	InputSchema   string             `json:"inputSchema"`
-	OutputSchema  string             `json:"outputSchema"`
-	TaskDocument  string             `json:"taskDocument"`
-	BindingSource BindingSource      `json:"bindingSource"`
-	Gesture       Gesture            `json:"gesture"`
-	Selector      Selector           `json:"selector"`
-	Bindings      map[string]Binding `json:"bindings"`
-	Files         []string           `json:"files"`
+	RuntimePackageVersion actionmanifest.Version `json:"runtimePackageVersion,omitempty"`
+	SchemaVersion         uint32                 `json:"schemaVersion"`
+	Version               uint32                 `json:"version"`
+	Title                 string                 `json:"title"`
+	InputSchema           string                 `json:"inputSchema"`
+	OutputSchema          string                 `json:"outputSchema"`
+	TaskDocument          string                 `json:"taskDocument,omitempty"`
+	BindingSource         BindingSource          `json:"bindingSource"`
+	Gesture               Gesture                `json:"gesture"`
+	Selector              Selector               `json:"selector"`
+	Bindings              map[string]Binding     `json:"bindings"`
+	Files                 []string               `json:"files"`
 }
 
 const BindingSourceLiteral = keybinding.Literal
@@ -103,6 +106,9 @@ func LoadForRule(root, ruleID string, registry keybinding.Registry) (*Package, e
 	if err := registry.Check(manifest.BindingSource.Type, ruleID); err != nil {
 		return nil, err
 	}
+	if err := manifest.RuntimePackageVersion.Check(manifestBytes, manifest.Files); err != nil {
+		return nil, err
+	}
 	if err := validateManifest(manifest); err != nil {
 		return nil, err
 	}
@@ -152,9 +158,16 @@ func validateManifest(manifest Manifest) error {
 	if strings.TrimSpace(manifest.Title) == "" || strings.TrimSpace(manifest.Title) != manifest.Title {
 		return errors.New("input Action title must be non-empty and canonical")
 	}
-	for label, name := range map[string]string{
-		"inputSchema": manifest.InputSchema, "outputSchema": manifest.OutputSchema, "taskDocument": manifest.TaskDocument,
-	} {
+	required := map[string]string{
+		"inputSchema": manifest.InputSchema, "outputSchema": manifest.OutputSchema,
+	}
+	if manifest.RuntimePackageVersion == 0 {
+		required["taskDocument"] = manifest.TaskDocument
+	}
+	for label, name := range required {
+		if !slices.Contains(manifest.Files, name) {
+			return fmt.Errorf("files missing %s %q", label, name)
+		}
 		if name == "" || filepath.IsAbs(name) || filepath.ToSlash(filepath.Clean(name)) != name || strings.Contains(name, "..") {
 			return fmt.Errorf("input Action %s must be one canonical relative file", label)
 		}
@@ -272,8 +285,8 @@ func validateManifest(manifest Manifest) error {
 			}
 		}
 	}
-	if manifest.Files == nil || len(manifest.Files) != 3 {
-		return errors.New("input Action files must declare exactly task, input schema, and output schema")
+	if manifest.Files == nil || len(manifest.Files) != len(required) {
+		return errors.New("input Action files must match the required members")
 	}
 	return nil
 }

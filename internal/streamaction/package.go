@@ -8,9 +8,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/qoli/WindowsAgent/internal/actionmanifest"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -22,16 +24,17 @@ const (
 )
 
 type Manifest struct {
-	SchemaVersion uint32   `json:"schemaVersion"`
-	Version       uint32   `json:"version"`
-	Title         string   `json:"title"`
-	Entrypoint    string   `json:"entrypoint"`
-	TaskDocument  string   `json:"taskDocument"`
-	InputSchema   string   `json:"inputSchema"`
-	OutputSchema  string   `json:"outputSchema"`
-	EventSchema   string   `json:"eventSchema"`
-	Files         []string `json:"files"`
-	Limits        Limits   `json:"limits"`
+	RuntimePackageVersion actionmanifest.Version `json:"runtimePackageVersion,omitempty"`
+	SchemaVersion         uint32                 `json:"schemaVersion"`
+	Version               uint32                 `json:"version"`
+	Title                 string                 `json:"title"`
+	Entrypoint            string                 `json:"entrypoint"`
+	TaskDocument          string                 `json:"taskDocument,omitempty"`
+	InputSchema           string                 `json:"inputSchema"`
+	OutputSchema          string                 `json:"outputSchema"`
+	EventSchema           string                 `json:"eventSchema"`
+	Files                 []string               `json:"files"`
+	Limits                Limits                 `json:"limits"`
 }
 
 type Limits struct {
@@ -68,6 +71,9 @@ func Load(root string) (*Package, error) {
 	var manifest Manifest
 	if err := decodeStrict(manifestBytes, &manifest); err != nil {
 		return nil, fmt.Errorf("decode streaming Action manifest: %w", err)
+	}
+	if err := manifest.RuntimePackageVersion.Check(manifestBytes, manifest.Files); err != nil {
+		return nil, err
 	}
 	if err := validateManifest(manifest); err != nil {
 		return nil, err
@@ -138,19 +144,26 @@ func validateManifest(manifest Manifest) error {
 	if strings.TrimSpace(manifest.Title) == "" || strings.TrimSpace(manifest.Title) != manifest.Title {
 		return errors.New("streaming Action title must be non-empty and canonical")
 	}
-	for label, name := range map[string]string{
-		"entrypoint": manifest.Entrypoint, "taskDocument": manifest.TaskDocument,
+	required := map[string]string{
+		"entrypoint":  manifest.Entrypoint,
 		"inputSchema": manifest.InputSchema, "outputSchema": manifest.OutputSchema, "eventSchema": manifest.EventSchema,
-	} {
+	}
+	if manifest.RuntimePackageVersion == 0 {
+		required["taskDocument"] = manifest.TaskDocument
+	}
+	for label, name := range required {
+		if !slices.Contains(manifest.Files, name) {
+			return fmt.Errorf("files missing %s %q", label, name)
+		}
 		if name == "" || filepath.IsAbs(name) || filepath.ToSlash(filepath.Clean(name)) != name || strings.Contains(name, "..") {
 			return fmt.Errorf("streaming Action %s must be one canonical relative file", label)
 		}
 	}
-	if filepath.Ext(manifest.Entrypoint) != ".star" || filepath.Ext(manifest.TaskDocument) != ".md" ||
+	if filepath.Ext(manifest.Entrypoint) != ".star" || (manifest.RuntimePackageVersion == 0 && filepath.Ext(manifest.TaskDocument) != ".md") ||
 		filepath.Ext(manifest.InputSchema) != ".json" || filepath.Ext(manifest.OutputSchema) != ".json" || filepath.Ext(manifest.EventSchema) != ".json" {
 		return errors.New("streaming Action manifest file extensions are invalid")
 	}
-	if manifest.Files == nil || len(manifest.Files) < 5 {
+	if manifest.Files == nil || len(manifest.Files) < len(required) {
 		return errors.New("streaming Action files must declare every package member")
 	}
 	if manifest.Limits.MaxSteps == 0 || manifest.Limits.MaxOutputBytes == 0 || manifest.Limits.MaxEventBytes == 0 || manifest.Limits.MaxSleepMs == 0 {

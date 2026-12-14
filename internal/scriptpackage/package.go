@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/qoli/WindowsAgent/internal/actionmanifest"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.starlark.net/starlark"
@@ -24,17 +25,18 @@ const (
 )
 
 type Manifest struct {
-	SchemaVersion   uint32                   `json:"schemaVersion"`
-	Version         uint32                   `json:"version"`
-	Title           string                   `json:"title"`
-	Entrypoint      string                   `json:"entrypoint"`
-	TaskDocument    string                   `json:"taskDocument"`
-	InputSchema     string                   `json:"inputSchema"`
-	OutputSchema    string                   `json:"outputSchema"`
-	Files           []string                 `json:"files"`
-	Permissions     Permissions              `json:"permissions"`
-	NativeLibraries map[string]NativeLibrary `json:"nativeLibraries,omitempty"`
-	Limits          Limits                   `json:"limits"`
+	RuntimePackageVersion actionmanifest.Version   `json:"runtimePackageVersion,omitempty"`
+	SchemaVersion         uint32                   `json:"schemaVersion"`
+	Version               uint32                   `json:"version"`
+	Title                 string                   `json:"title"`
+	Entrypoint            string                   `json:"entrypoint"`
+	TaskDocument          string                   `json:"taskDocument,omitempty"`
+	InputSchema           string                   `json:"inputSchema"`
+	OutputSchema          string                   `json:"outputSchema"`
+	Files                 []string                 `json:"files"`
+	Permissions           Permissions              `json:"permissions"`
+	NativeLibraries       map[string]NativeLibrary `json:"nativeLibraries,omitempty"`
+	Limits                Limits                   `json:"limits"`
 }
 
 type Permissions struct {
@@ -158,7 +160,7 @@ func Load(root, capabilityID string) (*Package, error) {
 		return nil, errors.New("Starlark load statements are forbidden")
 	}
 	task := contents[manifest.TaskDocument]
-	if len(bytes.TrimSpace(task)) == 0 {
+	if manifest.RuntimePackageVersion == 0 && len(bytes.TrimSpace(task)) == 0 {
 		return nil, errors.New("TASK.md must not be empty")
 	}
 	inputSchemaBytes := contents[manifest.InputSchema]
@@ -195,6 +197,9 @@ func ReadManifest(root string) (Manifest, error) {
 	var manifest Manifest
 	if err := decodeStrictJSON(manifestBytes, &manifest); err != nil {
 		return Manifest{}, fmt.Errorf("decode manifest: %w", err)
+	}
+	if err := manifest.RuntimePackageVersion.Check(manifestBytes, manifest.Files); err != nil {
+		return Manifest{}, err
 	}
 	if err := validateManifest(manifest); err != nil {
 		return Manifest{}, fmt.Errorf("validate manifest: %w", err)
@@ -244,9 +249,11 @@ func validateManifest(manifest Manifest) error {
 	}
 	requiredFiles := []string{
 		manifest.Entrypoint,
-		manifest.TaskDocument,
 		manifest.InputSchema,
 		manifest.OutputSchema,
+	}
+	if manifest.RuntimePackageVersion == 0 {
+		requiredFiles = append(requiredFiles, manifest.TaskDocument)
 	}
 	seen := make(map[string]struct{}, len(requiredFiles))
 	for _, name := range requiredFiles {
@@ -264,7 +271,7 @@ func validateManifest(manifest Manifest) error {
 	if filepath.Ext(manifest.Entrypoint) != ".star" {
 		return errors.New("entrypoint must be a .star file")
 	}
-	if manifest.TaskDocument != "TASK.md" {
+	if manifest.RuntimePackageVersion == 0 && manifest.TaskDocument != "TASK.md" {
 		return errors.New("taskDocument must equal TASK.md in V2")
 	}
 	if filepath.Ext(manifest.InputSchema) != ".json" {

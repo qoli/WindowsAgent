@@ -22,6 +22,8 @@ jobs:
       - run: go test ./...
       - name: Check Action dependencies
         run: go run ./cmd/windows-action-check --rules-dir Rules
+      - name: Validate all source and runtime Rule packages
+        run: go run ./cmd/windows-rule check --all --json
       - name: Check example Starlark automation package
         run: go run ./cmd/windows-starlark-check --package docs/examples/windows-starlark-hello
       - name: Test ScreenParser DirectML contract
@@ -71,7 +73,7 @@ jobs:
       - name: Run native journal and invocation tests
         run: go test -count=1 ./internal/eventstream ./internal/eventhttp ./internal/eventclient ./internal/invocation ./internal/actionrun
       - name: Test workspace routing, catalogs and historical captures
-        run: go test -count=1 ./internal/ruleworkspace ./internal/rules ./internal/artifact ./internal/httpapi ./internal/actioncheck
+        run: go test -count=1 ./internal/ruleworkspace ./internal/ruleinventory ./internal/rulepackage ./internal/rules ./internal/artifact ./internal/httpapi ./internal/actioncheck
       - name: Build the isolated Event Stream candidate
         shell: pwsh
         run: |

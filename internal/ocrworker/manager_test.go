@@ -22,7 +22,7 @@ func TestProfileReplacementInvalidatesFailedGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	publish := func(artifact string) {
-		data := `{"schemaVersion":6,"description":"Profile","runtimeProfiles":{"ocr":{"runtime":"ppocr-onnx-dml-worker-v1","residency":"while-rule-active","artifactId":"` + artifact + `"}},"actions":{},"ephemeralActionSequence":{"allowedActions":[]},"registrations":{}}`
+		data := `{"schemaVersion":7,"description":"Profile","runtimeProfiles":{"ocr":{"runtime":"ppocr-onnx-dml-worker-v1","residency":"while-rule-active","artifactId":"` + artifact + `"}},"actions":{},"ephemeralActionSequence":{"allowedActions":[]},"registrations":{}}`
 		if err := os.WriteFile(filepath.Join(dir, "rule.json"), []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -66,7 +66,7 @@ func TestProfileReplacementInvalidatesFailedGeneration(t *testing.T) {
 			t.Fatalf("expected %s, got %v", test.want, err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "rule.json"), []byte(`{"schemaVersion":6,"description":"Profile","runtimeProfiles":{},"actions":{},"ephemeralActionSequence":{"allowedActions":[]},"registrations":{}}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "rule.json"), []byte(`{"schemaVersion":7,"description":"Profile","runtimeProfiles":{},"actions":{},"ephemeralActionSequence":{"allowedActions":[]},"registrations":{}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Reconcile(context.Background(), "Game.exe"); err != nil {

@@ -3,16 +3,16 @@ package rules
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/qoli/WindowsAgent/internal/ruleinventory"
 )
 
 // Version identifies the bytes selected at admission. Generation covers the
@@ -30,21 +30,9 @@ type Snapshot struct {
 	refs                   int
 	root, rule, generation string
 	descriptor             Descriptor
-	files                  []snapshotFile
+	files                  ruleinventory.Tree
 	packages               map[string]string
 }
-
-type snapshotFile struct {
-	name      string
-	data      []byte
-	digest    string
-	directory bool
-}
-
-const (
-	maxSnapshotBytes   = 256 << 20
-	maxSnapshotEntries = 16384
-)
 
 func (s *Store) Pin(ctx context.Context, id string) (*Snapshot, error) {
 	if ctx == nil {
@@ -57,27 +45,20 @@ func (s *Store) Pin(ctx context.Context, id string) (*Snapshot, error) {
 	if !found {
 		return nil, fs.ErrNotExist
 	}
-	dir := filepath.Join(s.root, canonical)
-	// A deployment swaps the Rules directory. Refuse an unstable selection,
-	// including an in-place package edit with no manifest version change.
-	files, hash, err := captureTree(ctx, dir, true)
+	dir := s.directory(canonical)
+	first, err := ruleinventory.Scan(ctx, dir, true, workspaceOnly)
 	if err != nil {
 		return nil, fmt.Errorf("snapshot Rule %s: %w", canonical, err)
 	}
-	_, check, err := captureTree(ctx, dir, false)
+	hash := ruleinventory.Digest(first.Entries)
+	second, err := ruleinventory.Scan(ctx, dir, false, workspaceOnly)
 	if err != nil {
 		return nil, fmt.Errorf("verify Rule %s: %w", canonical, err)
 	}
-	if check != hash {
+	if ruleinventory.Digest(second.Entries) != hash {
 		return nil, fmt.Errorf("Rule %s changed during snapshot", canonical)
 	}
-	var data []byte
-	for _, file := range files {
-		if file.name == RuleFilename {
-			data = file.data
-			break
-		}
-	}
+	data := first.Data[RuleFilename]
 	if len(data) == 0 || len(data) > maxRuleJSONBytes {
 		return nil, errors.New("missing or oversized Rule descriptor")
 	}
@@ -99,82 +80,15 @@ func (s *Store) Pin(ctx context.Context, id string) (*Snapshot, error) {
 	if err != nil {
 		return nil, errors.Join(err, os.RemoveAll(root))
 	}
-	return &Snapshot{refs: 1, root: root, rule: canonical, generation: hash, descriptor: desc, files: files, packages: map[string]string{}}, nil
+	return &Snapshot{refs: 1, root: root, rule: canonical, generation: hash, descriptor: desc, files: first, packages: map[string]string{}}, nil
 }
 
-func captureTree(ctx context.Context, dir string, keep bool) ([]snapshotFile, string, error) {
-	var files []snapshotFile
-	remaining := int64(maxSnapshotBytes)
-	entries := 0
-	hash := sha256.New()
-	err := filepath.WalkDir(dir, func(name string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if err = ctx.Err(); err != nil {
-			return err
-		}
-		entries++
-		if entries > maxSnapshotEntries {
-			return errors.New("too many Rule snapshot entries")
-		}
-		rel, err := filepath.Rel(dir, name)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if entry.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("symlink in Rule snapshot: %s", rel)
-		}
-		// Skill files belong to the Harness. They never enter an Action snapshot.
-		if rel == AgentsFilename {
-			return nil
-		}
-		if (rel == "Skills" || rel == "Tools" || rel == "Tests" || rel == "Docs") && entry.IsDir() {
-			return filepath.SkipDir
-		}
-		if entry.IsDir() {
-			fmt.Fprintf(hash, "dir\x00%d\x00%s\n", len(rel), rel)
-			if keep {
-				files = append(files, snapshotFile{name: rel, directory: true})
-			}
-			return nil
-		}
-		if !entry.Type().IsRegular() {
-			return fmt.Errorf("non-regular Rule file: %s", rel)
-		}
-		f, err := os.Open(name)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		info, err := f.Stat()
-		if err != nil {
-			return err
-		}
-		expected, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if !os.SameFile(expected, info) || !info.Mode().IsRegular() || info.Size() > remaining {
-			return errors.New("invalid or oversized Rule snapshot")
-		}
-		data, err := io.ReadAll(io.LimitReader(f, info.Size()+1))
-		if err != nil {
-			return err
-		}
-		if int64(len(data)) != info.Size() {
-			return fmt.Errorf("file changed during snapshot: %s", rel)
-		}
-		remaining -= int64(len(data))
-		digest := fmt.Sprintf("%x", sha256.Sum256(data))
-		fmt.Fprintf(hash, "file\x00%d\x00%s\x00%d\x00%s\n", len(rel), rel, len(data), digest)
-		if keep {
-			files = append(files, snapshotFile{name: rel, data: data, digest: digest})
-		}
-		return nil
-	})
-	return files, hex.EncodeToString(hash.Sum(nil)), err
+func workspaceOnly(name string) bool {
+	switch name {
+	case AgentsFilename, "Skills", "Tools", "Tests", "Docs", ".DS_Store":
+		return true
+	}
+	return false
 }
 
 func (s *Snapshot) Root() string      { return s.root }
@@ -200,7 +114,7 @@ func (s *Snapshot) Close() error {
 	if s.refs > 0 {
 		return nil
 	}
-	s.files = nil
+	s.files = ruleinventory.Tree{}
 	return os.RemoveAll(s.root)
 }
 
@@ -267,33 +181,25 @@ func (s *Snapshot) materialize(path, root string) (string, error) {
 	if hash, ok := s.packages[path]; ok {
 		return hash, nil
 	}
-	found := false
-	for _, file := range s.files {
-		if file.directory && file.name == path {
-			found = true
-			break
-		}
-	}
-	if !found {
+	if !s.files.Dirs[path] {
 		return "", fmt.Errorf("package %q missing at Rule admission: %w", path, fs.ErrNotExist)
 	}
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return "", err
 	}
-	hash := sha256.New()
+	var members []ruleinventory.Entry
 	prefix := path + "/"
-	for _, file := range s.files {
-		name, ok := strings.CutPrefix(file.name, prefix)
+	for _, file := range s.files.Entries {
+		name, ok := strings.CutPrefix(file.Path, prefix)
 		if !ok {
 			continue
 		}
+		data := s.files.Data[file.Path]
+		file.Path = name
+		members = append(members, file)
 		dst := filepath.Join(root, filepath.FromSlash(name))
-		if file.directory {
-			if err := os.MkdirAll(dst, 0700); err != nil {
-				return "", err
-			}
-			fmt.Fprintf(hash, "dir\x00%d\x00%s\n", len(name), name)
-			continue
+		if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+			return "", err
 		}
 		// Overlapping package paths can share a staged file. Never truncate
 		// a file that another loader may already have open.
@@ -303,20 +209,19 @@ func (s *Snapshot) materialize(path, root string) (string, error) {
 			if e != nil {
 				return "", e
 			}
-			if fmt.Sprintf("%x", sha256.Sum256(staged)) != file.digest {
+			if fmt.Sprintf("%x", sha256.Sum256(staged)) != file.SHA256 {
 				return "", fmt.Errorf("snapshot file changed: %s", name)
 			}
 		} else if err != nil {
 			return "", err
 		} else {
-			_, err = f.Write(file.data)
+			_, err = f.Write(data)
 			if e := errors.Join(err, f.Close()); e != nil {
 				return "", e
 			}
 		}
-		fmt.Fprintf(hash, "file\x00%d\x00%s\x00%d\x00%s\n", len(name), name, len(file.data), file.digest)
 	}
-	digest := hex.EncodeToString(hash.Sum(nil))
+	digest := ruleinventory.Digest(members)
 	s.packages[path] = digest
 	return digest, nil
 }

@@ -30,7 +30,7 @@ func TestScriptCatalogAndInvocationAgree(t *testing.T) {
 	server.scripts = adapter
 	writeTestScriptPackage(t, filepath.Join(root, "Actions", "status"))
 	const descriptor = `{
- "schemaVersion":6,"description":"Script eligibility","runtimeProfiles":{},
+ "schemaVersion":7,"description":"Script eligibility","runtimeProfiles":{},
  "actions":{
  "game/status":{"path":"Actions/status","runtime":"windows-observation-v1","execution":{"completion":"return"},"registrableAs":[]},
  "game/private":{"path":"Actions/status","runtime":"windows-observation-v1","exposure":"internal","execution":{"completion":"return"},"registrableAs":[]},

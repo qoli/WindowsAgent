@@ -5,7 +5,7 @@ Implementation and tests remain the source of truth when a document drifts.
 
 | Design | Status | Responsibility |
 | --- | --- | --- |
-| [Repository-first Rule workspaces](repository-first-rule-workspaces.md) | Partially landed | Local guidance, executable Skill routing, PoE2 tools and Companion retirement. Runtime packaging and deployment changes are pending. |
+| [Repository-first Rule workspaces](repository-first-rule-workspaces.md) | Partially landed | Local guidance, executable Skill routing, PoE2 tools and Companion retirement. Rule v7 projection and portable inventories are available. Activation and admission changes are pending. |
 | [Capture JSON rule navigation](capture-json-rule-navigation.md) | Landed | Resolve a foreground executable and link to its installed catalogs. |
 | [Companion Skill file distribution](companion-hosted-skills.md) | Retired | The Harness reads Skills directly from its checkout. |
 | [Persistent WGC worker runtime](persistent-wgc-worker-runtime.md) | Landed | Reuse one borderless WGC/D3D11 session across Agent captures while isolating native capture faults in an Agent-owned worker generation. |
@@ -23,7 +23,7 @@ Implementation and tests remain the source of truth when a document drifts.
 | [Event Web runtime](event-web-runtime.md) | Landed | Project the durable event timeline and exact Action OSD state through a read-only, unauthenticated, explicitly bound, windowless Web executable. |
 | [Visual log runtime](visual-log-runtime.md) | Partially landed | Run an optional single-frame Gemma description loop as an untrusted timeline index without controlling evidence recording. |
 | [Evidence recorder runtime](evidence-recorder-runtime.md) | Partially landed | Run independent, authenticated, finite borderless 1 FPS 1080p recordings with a 20-minute default and one-hour hard limit, publish recording presence, export UTC ranges, and build exact-timestamp contact sheets from committed MP4 evidence. |
-| [Action registration model](action-registration-model.md) | Partially landed | Declare executable Actions and expose Rule v6 Monitor and event-driven Reaction declarations through a read-only catalog. |
+| [Action registration model](action-registration-model.md) | Partially landed | Declare executable Actions and expose Rule v7 Monitor and event-driven Reaction declarations through a read-only catalog. |
 | [Streaming Action runtime](streaming-action-runtime.md) | Landed | Invoke one Action through return or durable stream completion; the shipped Elite departure workflow demonstrates supervised linear orchestration. |
 | [Ephemeral Action Sequence](ephemeral-action-sequence.md) | Landed | Preflight and immediately execute an immutable Rule-allowlisted sequence of at most twenty existing Actions without persisting a workflow definition. |
 | [Action OSD](action-osd.md) | Landed | Project recent capture activity, Evidence recording presence, and the current Streaming Action or active Ephemeral Action Sequence child into a non-activating Windows overlay. |
