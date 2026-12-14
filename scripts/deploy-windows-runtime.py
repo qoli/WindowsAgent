@@ -158,6 +158,14 @@ def retrieve(remote, local, timeout=1200):
             time.sleep(3)
 
 
+def cleanup_commands(remote, files, result):
+    names = [*files, RECEIPT]
+    if result["config_proposed"] is True:
+        names.append("proposed-watchdog-config.json")
+    commands = [f"rm {quoted(remote + '/' + name)}" for name in names]
+    return [*commands, f"rmdir {quoted(remote)}"]
+
+
 def deploy(args):
     payload = args.dir.resolve(strict=True)
     catalog = json.loads(run(["go", "run", "./cmd/windows-runtime", "verify", "--dir", payload]))
@@ -199,9 +207,7 @@ def deploy(args):
     if (active["status"] != "ok" or active.get("service") != "windows-capture-agent"
             or active["version"] != expected or rule_state(origin) != before):
         raise RuntimeError("runtime or Rule selection differs after deployment")
-    cleanup = [f"rm {quoted(remote + '/' + name)}" for name in [*files, RECEIPT]]
-    cleanup += [f"-rm {quoted(remote + '/proposed-watchdog-config.json')}", f"rmdir {quoted(remote)}"]
-    sftp(cleanup)
+    sftp(cleanup_commands(remote, files, result))
     print(json.dumps({"deploymentId": transaction, "status": result["status"], "version": expected,
                       "ruleCount": len(before), "receipt": str(local)}))
 

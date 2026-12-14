@@ -495,6 +495,7 @@ $receipt = [ordered]@{
     startup = New-StartupEvidence
     rollback_startup = New-StartupEvidence
     projection_probes = @()
+    config_proposed = $false
     config_migrated = $false
     config_restored = $false
     final_state = $null
@@ -654,6 +655,7 @@ try {
         [IO.File]::WriteAllText($proposal, ($config | ConvertTo-Json -Depth 30), [Text.UTF8Encoding]::new($false))
         Assert-WatchdogConfig $candidateWatchdog $proposal
         $proposalHash = Get-Sha256 $proposal
+        $receipt.config_proposed = $true
         $receipt.startup_plan = Get-StartupPlan $config $targetTaskSnapshots $TimeoutSeconds
     }
 

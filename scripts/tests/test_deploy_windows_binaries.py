@@ -77,6 +77,13 @@ class DeployWindowsBinariesContractTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 stage(path)
 
+    def test_only_remove_configuration_when_proposed(self):
+        for proposed in (True, False):
+            commands = runtime.cleanup_commands("/C:/staging", ["agent.exe"], {"config_proposed": proposed})
+            self.assertEqual(commands[-1], 'rmdir "/C:/staging"')
+            self.assertEqual('rm "/C:/staging/proposed-watchdog-config.json"' in commands, proposed)
+            self.assertFalse(any(command.startswith("-") for command in commands))
+
     def test_receipt_binds_action_inventory_and_health(self):
         hashes = {runtime.CATALOG: "a"*64, "SHA256SUMS": "b"*64, "agent.exe": "c"*64}
         tx = "e"*32

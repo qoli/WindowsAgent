@@ -35,7 +35,7 @@ func TestDeploymentStartupTransaction(t *testing.T) {
 	if err := os.WriteFile(testFile, []byte(deploymentCases), 0600); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	cmd, err := assistpowershell.File(ctx, testFile)
 	if err != nil {
@@ -49,6 +49,19 @@ func TestDeploymentStartupTransaction(t *testing.T) {
 
 const deploymentFixtures = `
 function Stop-ScheduledTask { param($TaskName) }
+function Invoke-RestMethod {
+    param($Uri,$TimeoutSec)
+    if ($Uri -eq "http://127.0.0.1:8787/v1/rules") {
+        $active = @()
+        if ($case -eq "harnessBusy") { $active += "running" }
+        return @{rules=@(@{activeInvocations=$active})}
+    }
+    if ($Uri -eq "http://127.0.0.1:8787/healthz") {
+        $version = if ($case -eq "harnessRollback") { "wrong" } else { $catalog.version }
+        return @{status="ok";version=$version}
+    }
+    throw "unexpected fixture endpoint"
+}
 function Wait-PathStopped { param($ExecutablePath) }
 function Start-ScheduledTask {
     param($TaskName)
@@ -60,6 +73,7 @@ function Start-ScheduledTask {
 function Assert-WatchdogConfig { param($Executable,$ConfigFile) }
 function Get-Process {
     param($Name)
+    if ($Name -eq "windows-tailscale-adapter") { return }
     [pscustomobject]@{Path=$watchdogPath; SessionId=1; Id=$script:generation; StartTime=$script:start; HasExited=$false}
 }
 function Get-TaskSnapshot {
@@ -129,7 +143,28 @@ foreach ($name in $names) {
     [IO.File]::WriteAllText($path, "candidate")
     Add-Content $sum ((Get-FileHash $path).Hash.ToLowerInvariant()+"  "+$file) -Encoding ASCII
 }
-foreach ($case in @("preview","rollback","missing","late","preserve","projection","projectionRollback","evidence","evidenceLonger","evidenceRollback")) {
+foreach ($case in @("preview","rollback","missing","late","preserve","projection","projectionRollback","evidence","evidenceLonger","evidenceRollback","harnessPreview","harnessBusy","harnessRollback","harness")) {
+    $catalogArgs = @{}
+    if ($case -like "harness*") {
+        $adapter = "windows-tailscale-adapter.exe"
+        if ($case -eq "harnessPreview") {
+            $path = Join-Path $payload $adapter
+            [IO.File]::WriteAllText($path, "candidate")
+            Add-Content $sum ((Get-FileHash $path).Hash.ToLowerInvariant()+"  "+$adapter) -Encoding ASCII
+        }
+        $entries = @(Get-Content $sum | ForEach-Object {
+            $parts = $_.Split(" ", [StringSplitOptions]::RemoveEmptyEntries)
+            @{name=$parts[1];sha256=$parts[0]}
+        })
+        $manifest = Join-Path $payload "windowsagent-release.json"
+        $data = @{schemaVersion=1;target="windows-amd64";version=("git-"+("a"*40));artifacts=$entries}
+        [IO.File]::WriteAllText($manifest, ($data | ConvertTo-Json -Depth 4))
+        $catalogArgs.RuntimeCatalogSha256 = (Get-FileHash $manifest).Hash.ToLowerInvariant()
+        $catalogArgs.PreflightOnly = $case -eq "harnessPreview"
+        foreach ($name in @($adapter,"windowsagent-release.json","SHA256SUMS")) {
+            [IO.File]::WriteAllText((Join-Path $root $name), "original")
+        }
+    }
     foreach ($name in $names) { [IO.File]::WriteAllText((Join-Path $root ("windows-"+$name+".exe")), "original") }
     $targets = foreach ($id in @("agent","stream")) {
         $deps = @()
@@ -148,8 +183,24 @@ foreach ($case in @("preview","rollback","missing","late","preserve","projection
     }
     [IO.File]::WriteAllText($configPath, (@{targets=$targets; checkIntervalMs=1000} | ConvertTo-Json -Depth 10))
     $original = (Get-FileHash $configPath).Hash
-    $json = & (Join-Path $PSScriptRoot "deploy.ps1") -PayloadRoot $payload -DataDir $root -PayloadSha256 (Get-FileHash $sum).Hash.ToLowerInvariant() -DeploymentId ([guid]::NewGuid().ToString("N")) -MigrateProjectionHealth:($case -like "projection*") -MigrateStartupGrace:($case -ne "preserve" -and $case -notlike "projection*") -ValidateOnly:($case -eq "preview")
+    $json = & (Join-Path $PSScriptRoot "deploy.ps1") -PayloadRoot $payload -DataDir $root -PayloadSha256 (Get-FileHash $sum).Hash.ToLowerInvariant() -DeploymentId ([guid]::NewGuid().ToString("N")) -MigrateProjectionHealth:($case -like "projection*") -MigrateStartupGrace:($case -ne "preserve" -and $case -notlike "projection*") -ValidateOnly:($case -eq "preview") @catalogArgs
     $r = $json | ConvertFrom-Json
+    if ($case -like "harness*") {
+        if ($r.binaries.Count -ne 16 -or $r.runtime_catalog_sha256 -cne $catalogArgs.RuntimeCatalogSha256) { throw $json }
+        switch ($case) {
+            "harnessPreview" { if ($r.status -ne "VALIDATED" -or $r.published -or !$r.config_proposed) { throw $json } }
+            "harnessBusy" { if ($r.status -ne "FAILED" -or $r.error -notlike "*invocation active*") { throw $json } }
+            "harnessRollback" { if ($r.status -ne "ROLLED_BACK" -or !$r.rollback_verified -or $r.error -notlike "*version*") { throw $json } }
+            "harness" { if ($r.status -ne "SUCCEEDED" -or !$r.published) { throw $json } }
+        }
+        foreach ($name in @($adapter,"windowsagent-release.json","SHA256SUMS")) {
+            $installed = Join-Path $root $name
+            if ($case -eq "harness") {
+                if ((Get-FileHash $installed).Hash -cne (Get-FileHash (Join-Path $payload $name)).Hash) { throw $json }
+            } elseif ([IO.File]::ReadAllText($installed) -cne "original") { throw $json }
+        }
+        continue
+    }
     if ($case -like "evidence*") {
         $recommend = @($r.previous_plan.recommended_changes | Where-Object { $_.id -eq "recorder" })
         $installed = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).targets | Where-Object { $_.id -eq "recorder" }
