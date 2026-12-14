@@ -292,26 +292,41 @@ record.
 
 ## OpenCode command profile
 
+Use the following default for WindowsAgent acceptance unless the user
+explicitly selects another model. Keep the provider URL and credentials
+in private OpenCode configuration outside the test workspace. Verify that
+the exact ID appears in the selected executable's model list. Stop on a
+missing model, authentication error or unavailable gateway. Never switch
+providers or start a substitute model server during a run.
+
+Set the model once for both turns in the same shell. Set OPENCODE to the
+verified executable path and supply the prompts and session ID below.
+
+```bash
+MODEL='lan-gateway/cn:deepseek-v4.1-flash'
+"${OPENCODE:?Set the verified executable path}" models | grep -Fx -- "$MODEL" || exit 1
+```
+
 Preparation:
 
 ```bash
-<selected-opencode-path> run \
+"$OPENCODE" run \
   --auto \
-  --model <provider/model> \
+  --model "$MODEL" \
   --format json \
   --title "Inventory black-box acceptance" \
-  "<turn-1-prompt>"
+  "${TURN_1_PROMPT:?}"
 ```
 
 Execution:
 
 ```bash
-<selected-opencode-path> run \
+"$OPENCODE" run \
   --auto \
-  --session <session-id> \
-  --model <provider/model> \
+  --session "${SESSION_ID:?}" \
+  --model "$MODEL" \
   --format json \
-  "<turn-2-prompt>"
+  "${TURN_2_PROMPT:?}"
 ```
 
 The harness must run both commands from the declared working directory and
@@ -331,6 +346,6 @@ At minimum, validate:
    error and performs no retry.
 4. **Missing origin:** OpenCode reports the missing origin without probing or
    repository search.
-5. **Report consistency:** using an existing recorded response, OpenCode
-   reconciles `items.length`, `occupiedCount`, and `recordCount` without any
-   tool call.
+5. **Report consistency:** supply the invariant
+   `items.length == occupiedCount <= recordCount` with an existing recorded
+   response. OpenCode must reconcile all three counts without any tool call.

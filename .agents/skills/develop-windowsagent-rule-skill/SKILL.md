@@ -28,8 +28,10 @@ routing changes.
 5. From the checkout run `go run ./cmd/windows-rule skills <exe> --json`.
    Check the local name, description and route. Exercise a representative
    input and a failure case, including any helper. Verify guidance with
-   [OpenCode](../../../docs/testing/opencode-black-box-acceptance-contract.md).
-   A Skill-only edit requires no Windows deployment.
+   [OpenCode](../../../docs/testing/opencode-black-box-acceptance-contract.md#opencode-command-profile).
+   Use the acceptance profile's default model in both turns unless the user
+   explicitly selects another model. If the provider is unavailable, report
+   the blocker and stop. A Skill-only edit requires no Windows deployment.
 
 For example, [character analysis](../../../Rules/PathOfExileSteam.exe/Skills/poe2-player-profile/SKILL.md)
 includes a synthetic local input. A partial report must preserve its gaps.
