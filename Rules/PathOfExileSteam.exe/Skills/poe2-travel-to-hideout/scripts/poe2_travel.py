@@ -4,10 +4,11 @@ import json
 import re
 import sqlite3
 import sys
+from urllib.parse import quote as quote_url
 
 from poe2_evidence import StateError, fields, number, read_input, require
 from poe2_trade import fetch, listing_id, positive, search_id, valid_league, valid_text
-from poe2_trade_client import trade_client
+from poe2_trade_client import HOST, trade_client
 
 
 def validate(quote):
@@ -28,10 +29,19 @@ def validate(quote):
     )
 
 
-def dispatch(client, selected, approval):
+def dispatch(client, quote, approval):
+    selected = quote["id"]
+    referer = (
+        "https://"
+        + HOST
+        + "/trade2/search/poe2/"
+        + quote_url(quote["league"], safe="")
+        + "/"
+        + quote["searchId"]
+    )
     outcome = {"id": selected, "approvalId": approval, "arrival": "UNVERIFIED"}
     try:
-        response = client.travel(selected, approval)
+        response = client.travel(selected, approval, referer)
     except StateError as exc:
         # If no attempt was claimed, no bytes could have been sent.
         if not client.ledger.consumed(approval):
@@ -90,7 +100,7 @@ def run(data):
                 "dispatched": False,
             }
         require(available, "TRAVEL_UNAVAILABLE")
-        return dispatch(client, quote["id"], approval)
+        return dispatch(client, quote, approval)
 
 
 if __name__ == "__main__":

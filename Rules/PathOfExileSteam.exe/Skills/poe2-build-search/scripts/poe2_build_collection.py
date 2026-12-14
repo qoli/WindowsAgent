@@ -3,6 +3,7 @@
 import json
 import os
 import tempfile
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -72,6 +73,35 @@ def read_collection(path, validate):
         raise StateError("INVALID_COLLECTION") from exc
 
 
+@contextmanager
+def locked(path):
+    """Serialize edits to the bookmarks and any plans referencing them."""
+    lock = path.with_suffix(".lock")
+    try:
+        lock.mkdir(mode=0o700)
+    except FileExistsError as exc:
+        raise StateError("COLLECTION_BUSY") from exc
+    try:
+        yield
+    finally:
+        lock.rmdir()
+
+
+def publish(path, data, size_error):
+    raw = json.dumps(data, ensure_ascii=False).encode()
+    require(len(raw) <= 2**21, size_error)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            f.write(raw)
+            f.flush()
+            os.fsync(f.fileno())
+            f.close()
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
 def update(request, validate):
     """Serialize writers and publish the full, validated collection atomically."""
     op = request["op"]
@@ -84,12 +114,7 @@ def update(request, validate):
         fields(request, ["op", "id"])
         key = label(request["id"])
     path = location()
-    lock = path.with_suffix(".lock")
-    try:
-        lock.mkdir(mode=0o700)
-    except FileExistsError as exc:
-        raise StateError("COLLECTION_BUSY") from exc
-    try:
+    with locked(path):
         data = read_collection(path, validate)
         rows = data["bookmarks"]
         if op == "save":
@@ -108,18 +133,5 @@ def update(request, validate):
             rows[key]["archived"] = True
             if data["following"] == key:
                 data["following"] = None
-        raw = json.dumps(data, ensure_ascii=False).encode()
-        require(len(raw) <= 2**21, "COLLECTION_FULL")
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-            tmp = Path(f.name)
-            try:
-                f.write(raw)
-                f.flush()
-                os.fsync(f.fileno())
-                f.close()
-                tmp.replace(path)
-            finally:
-                tmp.unlink(missing_ok=True)
+        publish(path, data, "COLLECTION_FULL")
         return {"id": key, "following": data["following"], "op": op}
-    finally:
-        lock.rmdir()

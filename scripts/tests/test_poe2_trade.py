@@ -190,7 +190,11 @@ class TradeTests(unittest.TestCase):
         self.assertEqual(self.calls[1][0][0], "GET")
         for call, (_, kw) in zip(self.connect.call_args_list, self.calls):
             self.assertEqual(call.args, (HOST,))
-            self.assertIn("sensitive_session", kw["headers"]["Cookie"])
+            headers = {k.lower(): v for k, v in kw["headers"].items()}
+            self.assertIn("sensitive_session", headers["cookie"])
+            self.assertEqual(headers["x-requested-with"], "XMLHttpRequest")
+            self.assertEqual(headers["referer"], "https://www.pathofexile.com/trade2")
+            self.assertIn("Chrome/156.0.0.0 Safari/537.36", headers["user-agent"])
 
     def test_empty_results_skip_fetch(self):
         self.responses.append(Reply({"id": "sample", "total": 0, "result": []}))
@@ -460,6 +464,12 @@ class TradeTests(unittest.TestCase):
         self.assertEqual([c[0][0] for c in self.calls], ["GET", "GET", "GET", "POST"])
         self.assertEqual(
             json.loads(self.calls[-1][1]["body"]), {"token": "sensitive_action"}
+        )
+        post_headers = {k.lower(): v for k, v in self.calls[-1][1]["headers"].items()}
+        self.assertEqual(post_headers["x-requested-with"], "XMLHttpRequest")
+        self.assertEqual(
+            post_headers["referer"],
+            "https://www.pathofexile.com/trade2/search/poe2/Example%20League/sample",
         )
         replay = self.command("travel", command)
         self.assertEqual(

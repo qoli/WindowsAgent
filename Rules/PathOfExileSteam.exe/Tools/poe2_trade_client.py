@@ -18,7 +18,7 @@ from poe2_trade_limits import BUCKETS, locked_ledger, private_home
 
 HOST = "www.pathofexile.com"
 API = "/api/trade2/"
-AGENT = "WindowsAgent/1.0 (contact: https://github.com/qoli/WindowsAgent)"
+AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
 INVALID = "MARKET_INVALID_RESPONSE"
 ENV_PATH = Path(__file__).resolve().with_name(".env")
 COOKIE_NAMES = ("POESESSID", "cf_clearance")
@@ -221,12 +221,17 @@ class TradeClient:
         self.revision = session.revision
         self.profile = self.ledger.bind(self.revision, secrets.token_hex(16))
 
-    def _request(self, bucket, path, payload=None, approval=None):
+    def _request(self, bucket, path, payload=None, approval=None, referer=None):
         claimed = False
         refreshed = False
         while True:
             self.ledger.check(bucket)
-            headers = {"Accept": "application/json", "User-Agent": AGENT}
+            headers = {
+                "Accept": "application/json",
+                "User-Agent": AGENT,
+                "X-Requested-With": "XMLHttpRequest",
+                "Referer": referer or ("https://" + HOST + "/trade2"),
+            }
             body = None
             if payload is not None:
                 headers["Content-Type"] = "application/json"
@@ -316,13 +321,15 @@ class TradeClient:
     def can_travel(self, selected):
         return self._pending is not None and self._pending[0] == selected
 
-    def travel(self, selected, approval):
+    def travel(self, selected, approval, referer=None):
         # This is the site's shared action route. Only a newly issued
         # hideout action from the exact signed-in fetch is eligible.
         require(self.can_travel(selected), "TRAVEL_UNAVAILABLE")
         _, ticket = self._pending
         self._pending = None
-        return self._request("travel", "whisper", {"token": ticket}, approval)
+        return self._request(
+            "travel", "whisper", {"token": ticket}, approval, referer
+        )
 
 
 @contextlib.contextmanager

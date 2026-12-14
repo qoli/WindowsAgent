@@ -5,10 +5,10 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 skills="$root/../Skills"
 client="$root/../../../.agents/skills/use-windows-pc/scripts"
 case "$#:${1:-}" in
-  1:player-state)
+  1:player-state|1:build-progress)
     # Local composition must work without a configured PC, Pillow or network.
-    PYTHONPATH="$skills/poe2-player-profile/scripts:$skills/poe2-skill-links/scripts:$skills/poe2-build-progress/scripts" \
-      exec python3 -B "$root/poe2_offline.py" ;;
+    PYTHONPATH="$skills/poe2-player-profile/scripts:$skills/poe2-skill-links/scripts:$skills/poe2-build-progress/scripts:$skills/poe2-build-search/scripts" \
+      exec python3 -B "$root/poe2_offline.py" "$1" ;;
   1:build-search)
     PYTHONPATH="$root" exec python3 -B "$skills/poe2-build-search/scripts/poe2_build_search.py" ;;
   1:market)
@@ -18,7 +18,7 @@ case "$#:${1:-}" in
   1:currency) script="$skills/poe2-snapshot/scripts/poe2_currency.py" ;;
   1:snapshot) script="$skills/poe2-snapshot/scripts/poe2_snapshot.py" ;;
   1:cleanup) script="$skills/poe2-stash-cleanup/scripts/poe2_cleanup.py" ;;
-  *) echo 'Usage: harness.sh {player-state|build-search|market|travel|currency|snapshot|cleanup} < request.json' >&2; exit 2 ;;
+  *) echo 'Usage: harness.sh {player-state|build-progress|build-search|market|travel|currency|snapshot|cleanup} < request.json' >&2; exit 2 ;;
 esac
 
 # Use the same configured host as the PC Skill.
