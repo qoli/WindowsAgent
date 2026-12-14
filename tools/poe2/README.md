@@ -98,12 +98,18 @@ data and keep the private reports outside the repository.
 
 The conservative early lightning-bow policy groups the page as follows.
 
-- KEEP covers protected states, non-equipment, jewellery, bows, quivers,
+- KEEP covers protected states, unsupported classes, jewellery, bows, quivers,
   potentially useful or unrecognized modifiers, uncertain metadata, item
   levels above 30 and quality of at least 20%. No trade value is inferred.
 - SELL covers remaining plain equipment and equipment with only recognized
   local defence or accuracy rolls of at most 15, without observed quality
-  or sockets.
+  or sockets. For belt slots the policy considers only normal Traditional
+  Chinese flasks and charms without quality, up to item level 30. It lists
+  early flask bases (低階, 中型, 良質, 優質) with their recovery amounts.
+  Compare them with the equipped flasks before recommending any sale.
+  A COMPLETE page can also list spare charms. Keep the highest item level
+  for each matching name and complete set of sections other than item level,
+  including charges, effects and trigger. Ties keep the first scanned copy.
 - SALVAGE covers the same low-priority equipment with positive quality or
   sockets. Verify eligibility and empty sockets in game before any manual
   salvage. A socketed upgrade can be destroyed at the
@@ -127,6 +133,8 @@ recomputes its groups and digest and rejects a review older than ten minutes,
 an ineligible selection or any supplied replacement coordinates. The digest
 is a consistency check. The human approval step remains the caller's
 responsibility. Review again if the original invocation is unavailable.
+For another batch from the changed page, run a fresh review and match
+the remaining approved positions, dimensions and fingerprints again.
 
 The Action checks the entire batch before the first click, verifies each
 source again before Ctrl-clicking, then observes the exact new rectangle

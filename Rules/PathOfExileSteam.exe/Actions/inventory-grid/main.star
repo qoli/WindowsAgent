@@ -29,6 +29,17 @@ def rail(pixels):
             return True
     return False
 
+def blue_margins(pixels, x):
+    # Wide glass bodies leave only a few pixels of the slot background.
+    # Check both sides within the cell, outside the grid lines.
+    for y in range(0, 12, 2):
+        for dx in [-32, -30, 28, 30]:
+            p = pixels[y*848 + x + dx]
+            blue = p % 256
+            if blue < 48 or blue - max(p // 65536, (p // 256) % 256) < 32:
+                return False
+    return True
+
 def cell(pixels, x):
     dark, mid, lit, colour = 0, 0, 0, 0
     for y in range(0, 12, 2):
@@ -47,6 +58,8 @@ def cell(pixels, x):
     if 4 <= dark and dark <= 38 and 100 <= mid and mid <= 158 and not lit and not colour:
         return "EMPTY"
     if mid >= 145 and dark <= 15 and (colour >= 60 or (colour >= 18 and lit >= 20)):
+        return "OCCUPIED"
+    if mid == 180 and lit >= 150 and blue_margins(pixels, x):
         return "OCCUPIED"
     return "UNKNOWN"
 

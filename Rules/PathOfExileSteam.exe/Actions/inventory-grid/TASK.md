@@ -6,5 +6,9 @@ The rail must span all twelve columns with a dark edge below. Require the
 selected Steam HUD at 2560x1440 and one foreground PID throughout. Each
 strip has its own time. This is a sweep, not an atomic frame. Use the
 measured dark and mid-tone texture for EMPTY and coloured background or
-icon evidence for OCCUPIED. Ambiguous evidence is UNKNOWN. Fail on bad
+icon evidence for OCCUPIED. A bright, nearly neutral flask body can cover
+the centre. In that case require an uninterrupted blue item background on
+both margins of the same strip, two samples per side on all six sampled
+lines. A bright centre alone or a single blue edge is insufficient.
+Ambiguous evidence is UNKNOWN. Fail on bad
 geometry, lost rail, PID drift or malformed capture. No input or raw output.

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": 1,
-  "title": "Review item modifiers or withdraw confirmed equipment to the backpack",
+  "title": "Review modifiers or withdraw confirmed gear, plain flasks and charms to the backpack",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
   "taskDocument": "TASK.md",

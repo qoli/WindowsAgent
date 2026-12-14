@@ -79,6 +79,12 @@ func cleanupFixture(p *cleanupPackages, layout, fault string, cancel context.Can
 	// One rectangle straddles the quad midpoint. The second occupies
 	// the last corner. Identical names must not merge these two items.
 	u.items = []cleanupPiece{{u.n / 2, 2, 2, 4, 17, false}, {u.n - 1, u.n - 1, 2, 2, 9, false}}
+	if strings.HasPrefix(fault, "belt-") {
+		u.items = []cleanupPiece{{2, 1, 1, 2, 14, false}, {4, 1, 1, 1, 8, false}}
+		if fault == "belt-shape" {
+			u.items[1].h = 2
+		}
+	}
 	if fault == "empty" {
 		u.items = nil
 	}
@@ -115,9 +121,51 @@ func (u *cleanupUI) underCursor() int {
 
 func cleanupHash(index int) string { return fmt.Sprintf("%064x", index) }
 
+func (u *cleanupUI) beltCopy(j int) snapshotObject {
+	fields := []any{"護符", "中", "測試護符"}
+	props := []any{"持續 5 秒", "每次使用會從 30 充能次數中消耗 10 次", "目前有 0 充能次數", "+20%冰冷抗性"}
+	sections := []any{[]any{}, props, []any{"需求: 等級 4"}, []any{"物品等級: 12"},
+		[]any{"{ 固定詞綴 }", "測試觸發"}, []any{"達成特定條件時會自動使用。"}}
+	if j == 1 {
+		resource := "生命"
+		if u.fault == "belt-mana" {
+			resource = "魔力"
+		}
+		fields = []any{resource + "藥劑", "中", "優質" + resource + "藥劑"}
+		props[0] = "3 秒內恢復 80 " + resource
+		sections = []any{[]any{}, props[:3], []any{"物品等級: 3"}, []any{"右鍵點擊以喝下藥劑。"}}
+		if u.fault == "belt-quality" || (u.fault == "belt-recheck" && u.copies == 3) {
+			sections[1] = append([]any{"品質: +14% (augmented)"}, props[:3]...)
+		}
+	} else {
+		switch u.fault {
+		case "belt-magic":
+			fields[1] = "魔法"
+		case "belt-rare":
+			fields[1] = "稀有"
+		case "belt-unknown-quality":
+			props[3] = "品質：?"
+		case "belt-socket":
+			props[3] = "Sockets: S"
+		case "belt-mod":
+			sections = append(sections, []any{"未知詞綴"})
+		case "belt-price":
+			sections = append(sections, []any{"Note: test"})
+		case "belt-truncated":
+			sections = sections[:4]
+		case "belt-class":
+			fields[0] = "腰帶"
+		}
+	}
+	return snapshotObject{"status": "FRESH", "fields": fields, "sections": sections, "fingerprint": cleanupHash(j)}
+}
+
 func (u *cleanupUI) readGear() snapshotObject {
 	u.copies++
 	j := u.underCursor()
+	if strings.HasPrefix(u.fault, "belt-") {
+		return u.beltCopy(j)
+	}
 	if u.fault == "no-update" {
 		return snapshotObject{"status": "NO_UPDATE"}
 	}
@@ -334,7 +382,11 @@ func (u *cleanupUI) inputs(withdraw bool) snapshotObject {
 	in["reviewInvocationId"], in["reviewedAt"] = "act_example", "1970-01-01T00:00:01Z"
 	items := []any{}
 	for i, p := range u.items {
-		items = append(items, snapshotObject{"row": p.row, "column": p.col, "width": p.w, "height": p.h, "fingerprint": cleanupHash(i + 1), "decision": "SALVAGE"})
+		decision := "SALVAGE"
+		if strings.HasPrefix(u.fault, "belt-") && u.fault != "belt-salvage" {
+			decision = "SELL"
+		}
+		items = append(items, snapshotObject{"row": p.row, "column": p.col, "width": p.w, "height": p.h, "fingerprint": cleanupHash(i + 1), "decision": decision})
 	}
 	switch u.fault {
 	case "approval":
@@ -422,6 +474,31 @@ func TestPoE2CleanupReview(t *testing.T) {
 	}
 }
 
+func TestPoE2CleanupBeltReview(t *testing.T) {
+	p := loadCleanup(t)
+	for _, tc := range []struct{ issue, flask, charm string }{
+		{"belt-life", "NONE", "NONE"}, {"belt-mana", "NONE", "NONE"},
+		{"belt-quality", "STATUS", "NONE"}, {"belt-unknown-quality", "NONE", "STATUS"},
+		{"belt-magic", "NONE", "RARITY"}, {"belt-rare", "NONE", "RARITY"},
+		{"belt-socket", "NONE", "STATUS"}, {"belt-price", "NONE", "STATUS"},
+		{"belt-shape", "NONE", "FORMAT"}, {"belt-truncated", "NONE", "FORMAT"},
+		{"belt-mod", "NONE", "FORMAT"}, {"belt-class", "NONE", "CLASS"},
+	} {
+		t.Run(tc.issue, func(t *testing.T) {
+			u := cleanupFixture(p, "NORMAL", tc.issue, nil)
+			out, _, err := u.run(context.Background(), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var report struct{ Items []snapshotObject }
+			if err := json.Unmarshal(out, &report); err != nil || len(report.Items) != 2 ||
+				report.Items[0]["restriction"] != tc.flask || report.Items[1]["restriction"] != tc.charm || u.clicks != 0 {
+				t.Fatal(err, string(out))
+			}
+		})
+	}
+}
+
 func TestPoE2CleanupWithdraw(t *testing.T) {
 	p := loadCleanup(t)
 	for _, tc := range []struct {
@@ -429,6 +506,11 @@ func TestPoE2CleanupWithdraw(t *testing.T) {
 		clicks, verified int
 	}{
 		{"ok", "", 2, 2}, {"quad", "", 2, 2}, {"approval", "schema", 0, 0}, {"unreviewed", "schema", 0, 0},
+		{"belt-life", "", 2, 2}, {"belt-mana", "", 2, 2},
+		{"belt-salvage", "PROTECTED", 0, 0}, {"belt-magic", "PROTECTED", 0, 0},
+		{"belt-quality", "PROTECTED", 0, 0}, {"belt-unknown-quality", "PROTECTED", 0, 0},
+		{"belt-mod", "PROTECTED", 0, 0}, {"belt-recheck", "PROTECTED", 0, 0},
+		{"belt-shape", "PROTECTED", 0, 0}, {"belt-price", "PROTECTED", 0, 0},
 		{"forged-hash", "schema", 0, 0}, {"keep", "schema", 0, 0}, {"empty-list", "schema", 0, 0},
 		{"future-review", "STALE_FRAME", 0, 0}, {"overlap", "FOOTPRINT_CONFLICT", 0, 0},
 		{"duplicate", "FOOTPRINT_CONFLICT", 0, 0}, {"bounds", "OUTSIDE_GRID", 0, 0},

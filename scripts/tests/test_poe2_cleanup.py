@@ -65,6 +65,25 @@ def gear(
     return value
 
 
+def belt_item(column, kind="護符", level=12, *, effect="+20%冰冷抗性", trigger="觸發"):
+    charm = kind == "護符"
+    item = gear(1, column, kind=kind, name="測試護符" if charm else "優質" + kind)
+    properties = [
+        "持續 5 秒" if charm else "3 秒內恢復 80 " + kind[:2],
+        "每次使用會從 30 充能次數中消耗 10 次",
+        "目前有 0 充能次數",
+    ]
+    groups = [[], properties, ["需求: 等級 4"], [f"物品等級: {level}"]]
+    if charm:
+        properties.append(effect)
+        groups.extend([["{ 固定詞綴 }", trigger], ["達成特定條件時會自動使用。"]])
+    else:
+        groups.append(["右鍵點擊以喝下藥劑。"])
+    item.update(width=1, height=1 if charm else 2, sections=groups)
+    item["fingerprint"] = c.fingerprint(item)
+    return item
+
+
 def evidence():
     return {
         "invocationId": REF,
@@ -144,6 +163,88 @@ class Cleanup(unittest.TestCase):
         self.ask = approved(self.record)
         self.run = Mock()
         self.fetch = Mock(return_value=self.record)
+
+    def test_plain_flasks_and_spare_charms_require_exact_approval(self):
+        page = self.record["output"]
+        page["items"] = [
+            belt_item(1, "生命藥劑"),
+            belt_item(2, "魔力藥劑"),
+            belt_item(3, level=4),
+            belt_item(4, level=16),
+            belt_item(5, level=16),
+            belt_item(6, effect="+30%冰冷抗性"),
+            belt_item(7, trigger="不同觸發"),
+            belt_item(8, level=31),
+        ]
+        plan = c.review(self.record, REF)
+        self.assertEqual(
+            [v["id"] for v in plan["groups"]["SELL"]], ["R1C1", "R1C2", "R1C3", "R1C5"]
+        )
+        self.assertEqual(
+            [v["id"] for v in plan["groups"]["KEEP"]], ["R1C4", "R1C6", "R1C7", "R1C8"]
+        )
+        # Same digest, distinct locations. The reserve is not selectable.
+        self.assertEqual(
+            page["items"][3]["fingerprint"], page["items"][4]["fingerprint"]
+        )
+        req = dict(self.ask, reviewDigest=plan["reviewDigest"])
+        for key, label in [("R1C4", "SELL"), ("R1C2", "SALVAGE"), ("R1C7", "SELL")]:
+            with self.assertRaises(c.StateError):
+                c.prepare(
+                    dict(req, items=[dict(id=key, decision=label)]),
+                    fetch=self.fetch,
+                    now=NOW,
+                )
+        req["items"] = [{"id": "R1C5", "decision": "SELL"}]
+        inputs, _ = c.prepare(req, fetch=self.fetch, now=NOW)
+        self.assertEqual([x["column"] for x in inputs["items"]], [5])
+        page["items"].pop(3)
+        with self.assertRaises(c.StateError):
+            c.prepare(req, fetch=self.fetch, now=NOW)
+        page.update(
+            result="PARTIAL", unresolved=[dict(row=3, column=1, reason="NO_UPDATE")]
+        )
+        self.assertFalse(
+            any(
+                v["itemClass"] == "護符"
+                for v in c.review(self.record, REF)["groups"]["SELL"]
+            )
+        )
+
+    def test_protected_or_uncertain_belt_items_never_become_candidates(self):
+        for kind in ("生命藥劑", "魔力藥劑", "護符"):
+            for risk in (
+                "quality",
+                "unparsed",
+                "socket",
+                "magic",
+                "protected",
+                "modified",
+                "size",
+                "high",
+                "special",
+            ):
+                item = belt_item(2, kind, level=31 if risk == "high" else 10)
+                if risk == "quality":
+                    item["sections"][1].insert(0, "品質: +14% (augmented)")
+                elif risk == "unparsed":
+                    item["sections"][1].append("品質：?")
+                elif risk == "socket":
+                    item["sections"][1].append("插槽: S")
+                elif risk == "magic":
+                    item["rarity"] = "魔法"
+                elif risk == "protected":
+                    item["restriction"] = "CLASS"
+                elif risk == "modified":
+                    item["sections"].append(["未知詞綴"])
+                elif risk == "size":
+                    item["width"] = 2
+                elif risk == "special":
+                    item["sections"].append(["已污染"])
+                item["fingerprint"] = c.fingerprint(item)
+                with self.subTest(kind=kind, risk=risk):
+                    self.record["output"]["items"] = [belt_item(1), item]
+                    self.assertEqual(c.review(self.record, REF)["counts"]["KEEP"], 2)
 
     def test_preview_calls_only_review_and_preserves_modifiers(self):
         self.run.return_value = self.record

@@ -130,3 +130,58 @@ func TestPoE2Grid(t *testing.T) {
 		}
 	}
 }
+
+func TestPoE2GridBrightFlaskNeedsBothBlueMargins(t *testing.T) {
+	for _, pad := range []bool{false, true} {
+		for _, tc := range []struct {
+			name, want string
+		}{
+			{"glass", "OCCUPIED"}, {"plain", "UNKNOWN"}, {"one-side", "UNKNOWN"},
+			{"broken-edge", "UNKNOWN"}, {"dim-centre", "UNKNOWN"}, {"grey-edge", "UNKNOWN"},
+		} {
+			t.Run(fmt.Sprintf("%v/%s", pad, tc.name), func(t *testing.T) {
+				b := &gridBroker{pad: pad}
+				b.pixel = func(x, y int) int {
+					if pad {
+						x, y = x+16, y-88
+					}
+					if y == 1138 {
+						return 0x674e33
+					}
+					if y < 888 || y >= 900 {
+						return 0
+					}
+					for _, centre := range []int{1731, 1942, 2503} {
+						dx := x - centre
+						if dx < -32 || dx > 32 {
+							continue
+						}
+						if (dx <= -30 || dx >= 28) && tc.name != "plain" {
+							if tc.name == "one-side" && dx > 0 || tc.name == "broken-edge" && dx == 30 && y == 898 {
+								return 0x656565
+							}
+							if tc.name == "grey-edge" {
+								return 0x303044
+							}
+							return 0x0e0d42
+						}
+						if tc.name == "dim-centre" {
+							return 0x191919
+						}
+						return 0x656565
+					}
+					return 0
+				}
+				slots, err := runGrid(t, b)
+				if err != nil || b.calls != 6 || len(slots) != 60 {
+					t.Fatal(b.calls, err)
+				}
+				for _, index := range []int{12, 15, 23} {
+					if slots[index] != tc.want {
+						t.Fatalf("cell %d: got %s, want %s", index, slots[index], tc.want)
+					}
+				}
+			})
+		}
+	}
+}

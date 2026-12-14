@@ -11,6 +11,8 @@ EQUIPMENT = [
     "One Hand Swords", "Two Hand Swords", "One Hand Axes", "Two Hand Axes",
     "Daggers", "Spears", "Staves", "Wands", "Sceptres", "Quarterstaves",
 ]
+BELT_HEIGHT = {"生命藥劑": 2, "魔力藥劑": 2, "護符": 1}
+NORMAL = ["中", "普通", "一般", "Normal"]
 # Restrictions guard the transfer surface. The Harness owns valuation.
 PROTECTED = [
     "未鑑定", "已汙染", "已污染", "已腐化", "已鏡像", "複製", "堆疊數量", "已綁定", "不可交易",
@@ -19,25 +21,54 @@ PROTECTED = [
     "note:", "(rune)", "(soul core)", "sanctified", "fractured", "split",
 ]
 
-def restriction(fields, sections):
-    if fields[0] not in EQUIPMENT:
+def plain_belt_item(kind, sections, box):
+    # Properties, optional requirement, item level, intrinsic trigger (charms),
+    # then help text. Extra sections could contain an unrecognised modifier.
+    charm = kind == "護符"
+    if box["width"] != 1 or box["height"] != BELT_HEIGHT[kind]:
+        return False
+    level = len(sections) - (3 if charm else 2)
+    if level not in [2, 3] or len(sections[level]) != 1 or len(sections[-1]) != 1:
+        return False
+    if level == 3 and (len(sections[2]) != 1 or not sections[2][0].startswith("需求")):
+        return False
+    if not sections[level][0].replace("：", ":").startswith("物品等級:"):
+        return False
+    props = sections[1]
+    if len(props) != (4 if charm else 3) or "充能次數" not in props[1] or "充能次數" not in props[2]:
+        return False
+    if charm:
+        return (props[0].startswith("持續 ") and len(sections[-2]) == 2 and
+                sections[-2][0].startswith("{ 固定詞綴") and sections[-1][0].startswith("達成特定條件"))
+    return ("秒內恢復" in props[0] and props[0].endswith("生命" if kind == "生命藥劑" else "魔力") and
+            sections[-1][0].startswith("右鍵點擊以喝下藥劑"))
+
+def restriction(fields, sections, box):
+    belt = fields[0] in BELT_HEIGHT
+    if not belt and fields[0] not in EQUIPMENT:
         return "CLASS"
-    if fields[1] not in ["中", "普通", "一般", "魔法", "稀有", "Normal", "Magic", "Rare"]:
+    if fields[1] not in NORMAL and (belt or fields[1] not in ["魔法", "稀有", "Magic", "Rare"]):
         return "RARITY"
     if len(sections[0]) != (1 if fields[1] in ["稀有", "Rare"] else 0):
         return "FORMAT"
+    if belt and fields[2].startswith("精良的"):
+        return "STATUS"
     levels = 0
     for group in sections[1:]:
         for line in group:
             value = line.strip().lower().replace("：", ":")
             if any([flag in value for flag in PROTECTED]):
                 return "STATUS"
+            if belt and any([flag in value for flag in ["品質", "quality", "插槽", "socket", "augmented"]]):
+                return "STATUS"
             if value.startswith("物品等級:") or value.startswith("item level:"):
                 level = value.split(":")[-1].strip()
                 if not level or len(level) > 3 or not level.isdigit() or int(level) < 1 or int(level) > 100:
                     return "FORMAT"
                 levels += 1
-    return "NONE" if levels == 1 else "FORMAT"
+    if levels != 1 or (belt and not plain_belt_item(fields[0], sections, box)):
+        return "FORMAT"
+    return "NONE"
 
 def elapsed():
     ms = task.elapsed_milliseconds()
@@ -148,7 +179,7 @@ def inspect(s, item):
     fields = result["fields"]
     return dict(item, width=box["width"], height=box["height"], fingerprint=result["fingerprint"],
                 itemClass=fields[0], rarity=fields[1], name=fields[2], sections=result["sections"],
-                restriction=restriction(fields, result["sections"]))
+                restriction=restriction(fields, result["sections"], box))
 
 def review(s):
     n = s["size"]
@@ -195,7 +226,7 @@ def check_source(s, req):
     observed = inspect(s, {"row": req["row"], "column": req["column"]})
     if "reason" in observed or any([observed[k] != req[k] for k in ["width", "height", "fingerprint"]]):
         fail("CLEANUP_SOURCE_CHANGED")
-    if observed["restriction"] != "NONE":
+    if observed["restriction"] != "NONE" or (observed["itemClass"] in BELT_HEIGHT and req["decision"] != "SELL"):
         fail("CLEANUP_PROTECTED")
 
 def locate(before, after, req):
