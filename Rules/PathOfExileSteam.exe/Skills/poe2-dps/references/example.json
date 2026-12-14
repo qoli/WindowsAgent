@@ -1,0 +1,87 @@
+{
+  "baseline": {
+    "selector": {"name":"Example","league":"Example"},
+    "roster": {
+      "source": "sample.roster",
+      "realm": "poe2",
+      "accountBinding": "sample",
+      "requestId": "a",
+      "characters": [
+        {
+          "name": "Example",
+          "class": "Ranger",
+          "league": "Example",
+          "characterRef": "sample",
+          "level": 32
+        }
+      ]
+    },
+    "profile": {
+      "source": "sample.character",
+      "realm": "poe2",
+      "accountBinding": "sample",
+      "requestId": "b",
+      "fetchedAt": "2026-01-01T12:00:00Z",
+      "character": {"name":"Example","class":"Ranger","league":"Example","characterRef":"sample","level":32},
+      "sections": {
+        "equipment": {
+          "coverage": "returned",
+          "items": [
+            {
+              "inventoryId": "Weapon",
+              "typeLine": "Example Bow",
+              "properties": [
+                {"name":"[Bow]","values":[]},
+                {"name":"[Physical] Damage","values":[["10-30",1]]},
+                {"name":"[Critical|Critical Hit] Chance","values":[["5.00%",0]]},
+                {"name":"Attacks per Second","values":[["1.50",0]]}
+              ]
+            },
+            {
+              "inventoryId": "Gloves",
+              "typeLine": "Example Gloves",
+              "explicitMods": [
+                {"description":"Adds 2 to 6 [Cold] damage to [Attack|Attacks]"},
+                {"description":"10% increased [Attack] Speed"}
+              ]
+            }
+          ]
+        },
+        "skills": {
+          "coverage": "returned",
+          "items": [
+            {
+              "typeLine": "Ice Shot",
+              "support": false,
+              "properties": [
+                {"name":"Level","values":[["9",0]]},
+                {"name":"Attack Speed","values":[["90% of base",0]]},
+                {"name":"Attack Damage","values":[["178%",0]]}
+              ],
+              "gemTabs": [{"name":"Arrow","pages":[{"skillName":"Arrow"},{"skillName":"Shards"}]}],
+              "sockets": [{"type":"gem"},{"type":"gem"},{"type":"gem"}],
+              "socketedItems": [
+                {"typeLine":"Ice Bite I","support":true,"socket":0},
+                {"typeLine":"Elemental Armament II","support":true,"socket":1}
+              ]
+            }
+          ]
+        }
+      },
+      "passives": {"hashes":[],"specialisations":{},"skill_overrides":{},"jewel_data":{},"quest_stats":[]},
+      "jewels": []
+    }
+  },
+  "skill": {"name":"Ice Shot","part":"Arrow","weaponSet":"set1"},
+  "scenario": {
+    "metric": "direct-hit-dps",
+    "distanceMetres": 8,
+    "hitChance": 1,
+    "activeBuffs": [],
+    "temporaryBuffs": [],
+    "enemyAilments": [],
+    "enemyMitigation": "excluded",
+    "killRate": 0
+  },
+  "compare": {"support":{"socket":2,"name":"Rapid Attacks II"}}
+}

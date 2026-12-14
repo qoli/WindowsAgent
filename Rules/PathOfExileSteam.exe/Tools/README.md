@@ -30,6 +30,14 @@ and scope. GGG controls its [lifetime and renewal](https://www.pathofexile.com/d
 Only the selected character's sanitized export goes to the working profile.
 Do not send it to Windows or include it in the checkout.
 
+## Calculate DPS
+
+`harness.sh dps` runs the offline [DPS comparison](../Skills/poe2-dps/SKILL.md)
+with Python 3.10+ and the standard library. Supply a weapon, a matched player
+export or a named saved profile. The Skill owns the versioned formulas and
+the separate installation of the pinned public passive tree. Calculation
+never refreshes a profile, contacts trade or operates the game.
+
 ## Find a Build
 
 `harness.sh build-search` belongs to [build search](../Skills/poe2-build-search/SKILL.md).

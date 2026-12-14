@@ -15,6 +15,7 @@ local trade cookie lives only in the gitignored `Tools/.env`.
 | --- | --- |
 | Read a saved character or refresh equipment, passives and skills from GGG | [poe2-player-profile](Skills/poe2-player-profile/SKILL.md) |
 | Identify socketed supports and missing link evidence | [poe2-skill-links](Skills/poe2-skill-links/SKILL.md) |
+| Calculate weapon or skill DPS, compare two snapshots, or simulate equipment and support changes | [poe2-dps](Skills/poe2-dps/SKILL.md) |
 | Find, compare, bookmark or follow a Build, a variant or a similar player's setup | [poe2-build-search](Skills/poe2-build-search/SKILL.md) |
 | Save a structured Build with a character snapshot or review the next upgrade | [poe2-build-progress](Skills/poe2-build-progress/SKILL.md) |
 | Read a character panel, personal stash index or fixed currency amounts | [poe2-snapshot](Skills/poe2-snapshot/SKILL.md) |
