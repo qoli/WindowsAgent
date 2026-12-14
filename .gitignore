@@ -3,6 +3,7 @@
 !Rules/
 !Rules/*.exe/
 !Rules/*.exe/**
+.env
 *.log
 *.jsonl
 **/bin/
