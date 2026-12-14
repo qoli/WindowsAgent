@@ -19,6 +19,7 @@ its source, scope and age. Keep private data outside the checkout.
 | Read a character panel, personal stash index or fixed currency amounts | [poe2-snapshot](Skills/poe2-snapshot/SKILL.md) |
 | Classify stash review entries for sale to an NPC, salvage or keeping, or confirm a cleanup batch | [poe2-stash-cleanup](Skills/poe2-stash-cleanup/SKILL.md) |
 | Compare other players' trade listings, asking prices and gold fees | [poe2-market](Skills/poe2-market/SKILL.md) |
+| Preview or request Travel to Hideout for one Instant Buyout listing (前往賣家藏身處) | [poe2-travel-to-hideout](Skills/poe2-travel-to-hideout/SKILL.md) |
 
 Use build search to choose a guide. Once the player has chosen it, use
 build progress for upgrades. Neither workflow needs a PC for supplied data.
@@ -26,6 +27,9 @@ build progress for upgrades. Neither workflow needs a PC for supplied data.
 For "what can I sell?" start with the supplied evidence. A stash review
 belongs to cleanup. A trade listing belongs to market analysis. If the
 destination is ambiguous, clarify it before proposing a sale or transfer.
+
+Market advice never authorizes travel. Travel uses the signed-in trade site
+and ends before purchase. Apply the live gates below for Windows evidence.
 
 Skill names are local only. Never turn a Skill name into a Windows capability
 ID. If an entry cannot be opened, stop and report the missing guidance.
