@@ -15,6 +15,8 @@ STABLE_SKILLS = (
     "use-windows-pc",
 )
 FORBIDDEN_SKILLS = (
+    "develop-windowsagent-rule-skill",
+    "deploy-windowsagent-rule",
     "develop-windowsagent-rule",
     "maintain-windowsagent-runtime",
     "publish-windowsagent-release",

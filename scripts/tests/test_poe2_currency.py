@@ -14,7 +14,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [
-    str(ROOT / "tools/poe2"),
+    str(ROOT / "Rules/PathOfExileSteam.exe/Tools"),
     str(ROOT / ".agents/skills/use-windows-pc/scripts"),
 ]
 import poe2_currency as currency  # noqa: E402
@@ -87,7 +87,7 @@ class CurrencyPage(unittest.TestCase):
         config = folder / "pc.env"
         config.write_text("WINDOWS_AGENT_HOST=127.0.0.1\n")
         result = subprocess.run(
-            [str(ROOT / "tools/poe2/harness.sh"), "currency"],
+            [str(ROOT / "Rules/PathOfExileSteam.exe/Tools/harness.sh"), "currency"],
             cwd=folder,
             env={
                 **os.environ,

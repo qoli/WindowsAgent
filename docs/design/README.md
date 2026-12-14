@@ -5,7 +5,7 @@ Implementation and tests remain the source of truth when a document drifts.
 
 | Design | Status | Responsibility |
 | --- | --- | --- |
-| [Repository-first Rule workspaces](repository-first-rule-workspaces.md) | Draft | Approved target for local guidance and Skill routing, Companion removal, runtime-only Rule packages, version checks and atomic hot updates. |
+| [Repository-first Rule workspaces](repository-first-rule-workspaces.md) | Partially landed | Local guidance, executable Skill routing and PoE2 tools. Runtime packaging and deployment changes are pending. |
 | [Capture JSON rule navigation](capture-json-rule-navigation.md) | Landed | Load an external executable-scoped Rule plugin for each capture and navigate to its current guidance. |
 | [Companion Skill file distribution](companion-hosted-skills.md) | Landed | Capture advertises registered Skill folders. Independent Companion HTTP serves their files. The Harness owns execution and working profiles. |
 | [Persistent WGC worker runtime](persistent-wgc-worker-runtime.md) | Landed | Reuse one borderless WGC/D3D11 session across Agent captures while isolating native capture faults in an Agent-owned worker generation. |

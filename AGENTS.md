@@ -5,9 +5,15 @@ This file adds repository-specific development and validation rules below
 interactive-session, and public-release boundaries from the parent
 `../AGENTS.md`.
 
-Game-specific `Rules/<Executable.exe>/AGENTS.md` files add live operating
-guidance for a matched foreground Rule. They do not redefine this repository's
-architecture or development workflow.
+## Start from the workspace
+
+Check out the repository for application tasks. For live operation use
+`use-windows-pc` and the maintained capture helper to establish foreground
+identity. Explicitly read [the Rule contract](Rules/AGENTS.md) and the
+matching local `Rules/<Executable.exe>/AGENTS.md` before choosing an
+application Skill or Action. For offline work select the named workspace
+from user intent. Stop on ambiguity. Resolve Skill links relative to that
+guide. Check live catalogs before invoking installed capabilities.
 
 ## Product Boundary
 
@@ -19,8 +25,7 @@ The maintained capability layers are:
 
 1. **Capture and foreground identity** — WGC captures the primary monitor,
    records the current foreground executable, resolves an executable-scoped
-   Rule, commits a verified artifact, and exposes navigable Rule metadata
-   including registered Skills.
+   Rule, commits a verified artifact, and exposes navigable Rule metadata.
 2. **Finite observation** — `windows-observation-v1` runs one bounded Starlark
    package through the Script Runner and the read-only Observer inside a
    Windows Job Object. Memory, file, screen-region, and native-library access
@@ -42,10 +47,9 @@ The maintained capability layers are:
 6. **Resident inference runtimes** — Rule-declared runtime profiles may keep a
    pinned OCR worker resident while that Rule is active. Residency is lifecycle
    configuration, not an Action and not a registration.
-7. **Skill distribution** — the optional Companion process serves registered
-   Skill folders over read-only HTTP on port `8797`. Capture discovers them
-   from the same Rules tree independently. The executing Harness owns
-   dependencies, working profiles, credentials, and external API access.
+7. **Local Skills** — executable workspaces provide standard Skill folders.
+   The executing Harness owns dependencies, working profiles, credentials,
+   external data and Skill execution.
 8. **Event and companion processes** — the event stream is a separate
    loopback-only authenticated journal. The Action OSD is display-only,
    click-through, non-activating, and capture-excluded. The watchdog is an
@@ -68,14 +72,14 @@ inventories:
 - `docs/design/README.md` owns design maturity: Landed, Partially landed, Draft,
   or Retired;
 - `Rules/<Executable.exe>/rule.json` owns the live Action, runtime-profile,
-  sequence-allowlist, registration, and Skill declarations for that Rule;
+  sequence-allowlist and registration declarations for that Rule;
 - each Action package owns its `TASK.md`, schemas, manifest, and implementation;
 - `docs/script-development-contract.md` owns authoring and review rules for
   `windows-observation-v1` packages;
 - `.agents/skills/develop-windowsagent-rule/SKILL.md` owns the workflow for
   designing, invoking, troubleshooting, and validating Rule-owned Actions;
-- `.agents/skills/develop-windowsagent-companion-skill/SKILL.md` owns authoring,
-  registering, and validating executable-scoped Companion Skills;
+- `.agents/skills/develop-windowsagent-rule-skill/SKILL.md` owns authoring,
+  routing and validating executable-scoped local Skills;
 - `.agents/skills/maintain-windowsagent-runtime/SKILL.md` owns the workflow for
   generic runtime diagnosis, development, deployment, and acceptance without
   taking ownership of Rule semantics;
@@ -114,12 +118,11 @@ Place code according to ownership:
 - `docs/design/` is the maintained design registry, not an unclassified
   backlog.
 
-Use `develop-windowsagent-companion-skill` to create, update, or review a
-Skill for a particular executable, including its `rule.json` entry and
-Capture discovery metadata. Use `develop-windowsagent-rule` for Windows-side
-Actions and `maintain-windowsagent-runtime` for the shared loader, Capture,
-or Companion HTTP service. See the
-[Skill distribution contract](docs/design/companion-hosted-skills.md).
+Use `develop-windowsagent-rule-skill` for a local Skill and its guide route,
+`develop-windowsagent-rule` for Windows Actions and
+`maintain-windowsagent-runtime` for shared loaders and services. Follow the
+[workspace design](docs/design/repository-first-rule-workspaces.md) and
+check its migration status before deployment.
 
 Keep Core capability-neutral. Do not add a game capability allowlist, game
 offset, UI coordinate, decoder ABI, domain classifier, or private host detail to

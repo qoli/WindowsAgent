@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools/poe2"))
+sys.path.insert(0, str(ROOT / "Rules/PathOfExileSteam.exe/Tools"))
 import poe2_player_state as player  # noqa: E402
 
 START = "2026-01-01T00:00:01.1234567Z"
@@ -129,7 +129,7 @@ class PlayerStateTests(unittest.TestCase):
             config = Path(tmp) / "pc.env"
             config.write_text("WINDOWS_AGENT_HOST=127.0.0.1\n")
             result = subprocess.run(
-                [str(ROOT / "tools/poe2/harness.sh"), "player-state"],
+                [str(ROOT / "Rules/PathOfExileSteam.exe/Tools/harness.sh"), "player-state"],
                 cwd=tmp,
                 env={
                     **os.environ,
@@ -189,7 +189,7 @@ class PlayerStateTests(unittest.TestCase):
             / "Rules/PathOfExileSteam.exe/Skills/poe2-player-profile/references/evidence.json"
         )
         result = subprocess.check_output(
-            [str(ROOT / "tools/poe2/harness.sh"), "player-state"],
+            [str(ROOT / "Rules/PathOfExileSteam.exe/Tools/harness.sh"), "player-state"],
             env={**os.environ, "WINDOWS_AGENT_PC_ENV": "/nonexistent"},
             text=True,
             input=example.read_text(),

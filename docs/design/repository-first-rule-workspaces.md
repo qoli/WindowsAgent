@@ -1,7 +1,7 @@
 # Repository-first Rule workspaces
 
-**Draft.** The architecture was approved on 2026-12-14. Implementation and
-live acceptance are pending. The [design registry](README.md) tracks delivery.
+**Partially landed.** The architecture was approved on 2026-12-14. Local routing and PoE2 tools have moved into the workspace.
+The host migration and versioned deployment remain pending. The [design registry](README.md) tracks delivery.
 The [Capture navigation](capture-json-rule-navigation.md) and
 [Companion distribution](companion-hosted-skills.md) contracts describe the
 current system. The interfaces below are targets for the refactor.
@@ -75,7 +75,7 @@ Rules/
 Each workspace requires `AGENTS.md` and `rule.json`. Add other directories
 as needed. A knowledge-only workspace can have no Actions and require no
 installation. Move game-specific Harness helpers such as
-[`tools/poe2/`](../../tools/poe2/) into the owning Rule's `Tools/` and
+[the PoE2 tools](../../Rules/PathOfExileSteam.exe/Tools/) into the owning Rule's `Tools/` and
 update callers and tests together. Shared tools stay at repository scope.
 
 ### Three levels of instructions

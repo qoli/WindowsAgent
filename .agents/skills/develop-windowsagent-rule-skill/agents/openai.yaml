@@ -1,0 +1,4 @@
+interface:
+  display_name: "Develop WindowsAgent Rule Skill"
+  short_description: "Author and route local Skills for an executable"
+  default_prompt: "Use $develop-windowsagent-rule-skill to write, route and verify a local application Skill."

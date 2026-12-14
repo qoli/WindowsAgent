@@ -1,21 +1,20 @@
 # PoE2 Harness tools
 
 Run these optional local tools from the WindowsAgent source checkout.
-Snapshot, cleanup and Currency use the [configured PC](../../.agents/skills/use-windows-pc/references/pc-env.md).
-Player state works offline on private JSON input. Companion distributes
-[standard Skill folders](../../Rules/PathOfExileSteam.exe/Skills/) for the
-Harness. It has no account, market or execution endpoints.
+Snapshot, cleanup and Currency use the [configured PC](../../../.agents/skills/use-windows-pc/references/pc-env.md).
+Player state works offline on private JSON input. Select a [local Skill](../Skills/) through the [application guide](../AGENTS.md).
+The Harness owns its credentials, dependencies and working profile.
 
 ## Check a market upgrade
 
-Use the [market guide](../../Rules/PathOfExileSteam.exe/Skills/poe2-market/SKILL.md)
+Use the [market guide](../Skills/poe2-market/SKILL.md)
 with listings supplied by the user or an authorized Harness data source.
 Confirm league, requirements, price currency and gold fee. Preserve the
 observation time and separate asking prices from completed trades.
 
 ## Take a snapshot
 
-Run the [snapshot Action](../../Rules/PathOfExileSteam.exe/Actions/snapshot/TASK.md)
+Run the [snapshot Action](../Actions/snapshot/TASK.md)
 through its live watcher. Use Python with Pillow, the matched Steam Rule and
 the pinned PP-OCRv6 DirectML runtime. Stand beside the personal stash in a
 safe town or hideout. Use the Traditional Chinese client at 2560×1440 with
@@ -30,7 +29,7 @@ the watcher uses the PC Skill's `capture.sh`. A failed capture stops the
 handoff. Choose `WIN_AS_CTRL` only when the Windows key is mapped to Ctrl.
 
 ```sh
-printf '%s\n' '{"modifier":"CTRL"}' | tools/poe2/harness.sh snapshot
+printf '%s\n' '{"modifier":"CTRL"}' | Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot
 ```
 
 One invocation can start from the HUD, character sheet or a verified open
@@ -72,7 +71,7 @@ ID and capture times with any report. Do not pass this inventory to
 
 ## Review a stash page
 
-Run [poe2/stash-cleanup](../../Rules/PathOfExileSteam.exe/Actions/stash-cleanup/TASK.md)
+Run [poe2/stash-cleanup](../Actions/stash-cleanup/TASK.md)
 on one **already selected** personal NORMAL or QUAD tab. Require a Capture
 Agent with private sectioned copy support, the matching Steam Rule and the
 resident WGC region batch implementation. Check the live foreground and
@@ -82,7 +81,7 @@ filters and overlays. Both modes use exclusive keyboard/mouse input and
 overwrite the system clipboard. Do not run during combat.
 
 ```sh
-printf '%s\n' '{"mode":"REVIEW","expectedProcessId":7,"layout":"QUAD","tabIndex":2,"modifier":"CTRL"}' | tools/poe2/harness.sh cleanup
+printf '%s\n' '{"mode":"REVIEW","expectedProcessId":7,"layout":"QUAD","tabIndex":2,"modifier":"CTRL"}' | Rules/PathOfExileSteam.exe/Tools/harness.sh cleanup
 ```
 
 The read pass never clicks. It returns a private `review.json` and a
@@ -122,7 +121,7 @@ exact list. The page has no network access. Only after explicit confirmation,
 provide its generated JSON to the same command.
 
 ```sh
-tools/poe2/harness.sh cleanup < approved.json
+Rules/PathOfExileSteam.exe/Tools/harness.sh cleanup < approved.json
 ```
 
 The WITHDRAW request contains `reviewInvocationId`, `reviewDigest`,
@@ -154,13 +153,13 @@ fields and combines optional evidence. It performs no network calls and
 cannot authenticate an export or refresh stale data. Keep credentials out
 of the request. The v2 report records the two sources and request IDs.
 
-Start with the [synthetic input](../../Rules/PathOfExileSteam.exe/Skills/poe2-player-profile/references/evidence.json).
+Start with the [synthetic input](../Skills/poe2-player-profile/references/evidence.json).
 Replace it with current private evidence from the selected source. Supply
 one or more exact selector fields from `name`, `league`, `class` and
 `characterRef`. A class alone must identify one character.
 
 ```sh
-tools/poe2/harness.sh player-state < Rules/PathOfExileSteam.exe/Skills/poe2-player-profile/references/evidence.json
+Rules/PathOfExileSteam.exe/Tools/harness.sh player-state < Rules/PathOfExileSteam.exe/Skills/poe2-player-profile/references/evidence.json
 ```
 
 Omit `build` for a profile and materials report alone. Include
@@ -183,11 +182,11 @@ helper when one is specified. Otherwise, from the repository root run
 work=$(mktemp -d)
 .agents/skills/use-windows-pc/scripts/capture.sh --no-cursor --profile native-png \
   --output-dir "$work" > "$work/frame.json" &&
-  TMPDIR="$work" tools/poe2/harness.sh currency < "$work/frame.json"
+  TMPDIR="$work" Rules/PathOfExileSteam.exe/Tools/harness.sh currency < "$work/frame.json"
 ```
 
 The reader accepts capture metadata JSON on stdin, invokes the
-[finite Action](../../Rules/PathOfExileSteam.exe/Actions/currency-scan/TASK.md)
+[finite Action](../Actions/currency-scan/TASK.md)
 with `{}` and pairs the native image with the checked
 layout within ten seconds on the same PID. No game input or clipboard access.
 

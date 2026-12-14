@@ -12,7 +12,7 @@ The capture already tells you how to continue. Do not search `gameGuide`,
 `WindowsAgent`, or another local repository to discover Crimson Desert
 capabilities. Do not delegate a repository-exploration task.
 
-`rule.agents.url`, `rule.actions.url`, `rule.registrations.url`, `rule.scripts.url`, and catalog launcher
+`rule.actions.url`, `rule.registrations.url`, `rule.scripts.url`, and catalog launcher
 URLs are HTTP paths, not local files. Resolve each relative URL against the same WindowsAgent origin
 used to create the capture:
 

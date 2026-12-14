@@ -1,9 +1,26 @@
 # Path of Exile 2 · Steam
 
+## Local Skills
+
+For supplied data, open the matching local Skill. These tasks can run with
+the game closed. The Harness owns dependencies, credentials and working
+profiles. Report missing or stale evidence.
+
+| Intent | Entry |
+| --- | --- |
+| Roster or character export | [Character analysis](Skills/poe2-player-profile/SKILL.md) |
+| Socketed supports | [Skill links](Skills/poe2-skill-links/SKILL.md) |
+| Trade listings and pricing | [Market analysis](Skills/poe2-market/SKILL.md) |
+
+Run [Harness tools](Tools/README.md) from this workspace or use the
+repository-relative commands documented there.
+
+## Live operations
+
 Start from a fresh capture. Require `foreground.executable_name` and
 `rule.id` both equal to `PathOfExileSteam.exe`, `rule.status` equal to
 `matched`, and a current `foreground.process_id`. Follow the returned
-Rule links on the configured Agent. For Actions check `rule.actions.url`
+catalog links on the configured Agent. For Actions check `rule.actions.url`
 for the public ID and invocation mode. Stop on a missing capability,
 uncertain inputs or changed foreground.
 
@@ -33,7 +50,7 @@ panel instead of opening it. Rows, columns and tab indices start at one.
   Read the stack numerals from the image. Exclude flexible slots and the
   crafting well. Only a visibly empty slot means zero.
 - **Character and personal stash** — use the live watcher for `poe2/snapshot`
-  (`tools/poe2/harness.sh snapshot` in the source checkout).
+  (`Tools/harness.sh snapshot` from this workspace).
   Stand beside the personal stash. Keep the pinned list fully visible
   when open (1–24 tabs, no folders). The watcher operates the UI,
   copies items and visits tabs. Capture the character during the four-second
@@ -55,10 +72,10 @@ the clipboard. Confirm these effects are allowed. For copying supply
 `modifier` as `CTRL` or, only for a confirmed Windows-to-Ctrl mapping,
 `WIN_AS_CTRL`. Omit it for `GRID`.
 
-- **Review gear** — use `poe2/stash-cleanup` in `REVIEW` on one pinned
+- **Review gear, plain flasks and spare charms** — use `poe2/stash-cleanup` in `REVIEW` on one pinned
   NORMAL or QUAD tab. It never clicks. The Harness explains KEEP, SELL
   and SALVAGE. A cleanup request grants no permission to move items.
-  Use the cleanup Harness (`tools/poe2/harness.sh cleanup` in the checkout).
+  Use the cleanup Harness (`Tools/harness.sh cleanup` from this workspace).
   Block withdrawals on PARTIAL. Only after a COMPLETE review and explicit
   approval of 1–8 exact entries may it submit `WITHDRAW` bound to the same
   review, PID, tab, footprints and fingerprints. Review again if the Rule
@@ -91,12 +108,3 @@ On failure, cancellation or lost contact, stop. Preserve the error and
 last confirmed progress. An item may have moved or remain on the cursor.
 Inspect both panels before any further operation. Never replay a click,
 retry a transfer, improvise recovery, sell, salvage, drop or consume items.
-
-## Use Companion Skills for supplied data
-
-Follow `rule.skills` for `poe2-player-profile` (roster and character export),
-`poe2-skill-links` (socketed supports) or `poe2-market` (trade listings).
-Resolve `entry` and `download` against the configured Companion HTTP origin.
-Verify the ZIP against an independently trusted SHA-256 before use.
-The Harness runs the Skill, owns its working profile and supplies authorized
-data. Companion only serves files. Report missing or stale evidence.

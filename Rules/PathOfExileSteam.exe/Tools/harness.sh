@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-client="$root/../../.agents/skills/use-windows-pc/scripts"
+client="$root/../../../.agents/skills/use-windows-pc/scripts"
 case "$#:${1:-}" in
   1:player-state) exec python3 "$root/poe2_player_state.py" ;;
   1:currency) script=poe2_currency.py ;;

@@ -14,7 +14,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [
-    str(ROOT / "tools/poe2"),
+    str(ROOT / "Rules/PathOfExileSteam.exe/Tools"),
     str(ROOT / ".agents/skills/use-windows-pc/scripts"),
 ]
 import poe2_snapshot as snapshot  # noqa: E402

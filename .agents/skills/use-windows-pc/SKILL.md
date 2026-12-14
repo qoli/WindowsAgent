@@ -1,6 +1,6 @@
 ---
 name: use-windows-pc
-description: "Operate one user-configured Windows PC through stable WindowsAgent capture, file transfer, structured process execution, bounded key and pointer input, installed Rule Actions, or trusted LAN Skill downloads. Use for normal end-user Windows inspection and operation. Read only PC identity from the private user env file and derive normal endpoints from that host; report product defects instead of requiring repository-maintainer workflows."
+description: "Operate one user-configured Windows PC through stable WindowsAgent capture, file transfer, structured process execution, bounded key and pointer input, installed Rule Actions, and local application workspaces. Use for normal end-user Windows inspection and operation. Read only PC identity from the private user env file and derive normal endpoints from that host; report product defects instead of requiring repository-maintainer workflows."
 ---
 
 # Use Windows PC
@@ -37,15 +37,16 @@ in this skill.
 
 ## Select the owning capability
 
-Keep application knowledge in the matched Rule or verified Skill folder.
+Keep application knowledge in the selected local Rule workspace.
 This Skill handles PC access, discovery, verification and invocation.
 Use only the capability needed for the requested outcome:
 
-- **Skill downloads** — use `rule.skills` for a matched foreground Rule or
-  `scripts/companion.sh catalog` for independent discovery. Follow
-  [Companion downloads](references/companion.md) to verify and load a
-  selected folder in the Harness. A download does not establish desktop
-  state or authorize script execution.
+- **Application knowledge** — use a trusted WindowsAgent checkout. Read
+  `Rules/AGENTS.md` and the exact executable's local `AGENTS.md`. Follow
+  relative Skill links there. For offline analysis use the requested
+  application. For live tasks match a fresh foreground executable first.
+  A missing workspace requires obtaining the checkout. Generic PC
+  operations remain available independently.
 - **Current desktop and foreground:** use the bundled `scripts/capture.sh`. A
   fresh capture is the authority for current visible state and Rule matching.
 - **Filesystem:** use `windows-sftp-v1` for listing, stat, upload, download,
@@ -72,8 +73,8 @@ Use only the capability needed for the requested outcome:
   `pointer click-current-position` clicks without moving the cursor. A matched
   Rule is not required. See [arguments and limits](references/operations.md#direct-foreground-pinned-pointer-input).
 - **Foreground application behavior:** start from a fresh matched capture,
-  read the live Rule guidance and Action catalog, and invoke the highest-level
-  Action whose postcondition owns the goal. Follow its live task document
+  read the local application guide and live Action catalog, and invoke the highest-level
+  Action whose postcondition owns the goal. Follow the local task document
   for inputs, evidence and interpretation.
 
 SSH is not a fallback execution or file plane.
@@ -98,7 +99,7 @@ Before a state-dependent operation:
 4. Read the returned foreground identity and Rule status; do not infer either
    from a process list, window title alone, or an older screenshot.
 
-SFTP and independent Companion downloads do not require a desktop
+SFTP and offline Skill analysis do not require a desktop
 capture. A fresh capture is required before visible UI, foreground-bound
 automation, or Rule Action work.
 

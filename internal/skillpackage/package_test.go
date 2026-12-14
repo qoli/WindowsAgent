@@ -70,7 +70,7 @@ func TestRejectMalformedMetadata(t *testing.T) {
 		"---\nname: research\ndescription: 123\n---\nx",
 		"---\nname: research\ndescription: [a,b]\n---\nx",
 	} {
-		if _, err := description([]byte(text), "research"); err == nil {
+		if _, err := Description([]byte(text), "research"); err == nil {
 			t.Error("invalid frontmatter accepted")
 		}
 	}

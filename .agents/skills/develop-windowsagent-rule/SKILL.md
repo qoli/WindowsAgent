@@ -37,10 +37,9 @@ for the detector, target, and source contracts.
 3. Read the package `TASK.md`, schemas, manifest, implementation, and tests.
 4. For live work, resolve the authorized Agent origin, check status, and request
    a fresh capture through the maintained environment helper.
-5. Require current foreground identity and `rule.status: matched`; follow the
-   returned `rule.agents.url` and `rule.actions.url` rather than guessing a Rule.
-6. Treat the installed live Rule and catalogs as operational truth because Rule
-   packages may be synchronized independently of the repository checkout.
+5. Match the executable to its local workspace and open its `AGENTS.md`.
+6. Require `rule.status: matched` and the correct ID for live Rule work.
+   Check `rule.actions.url` and installed contracts before invocation.
 
 Use `README.md` for the current public HTTP surface and commands. Use
 `docs/design/README.md` to distinguish Landed, Partially landed, Draft, and
@@ -188,7 +187,7 @@ After Rule synchronization:
 
 1. verify the installed manifest or package revision;
 2. request a fresh capture and reconfirm the foreground matched Rule;
-3. refetch live guidance and catalogs;
+3. reread local guidance and refetch live catalogs;
 4. rerun the exact failed or changed path; and
 5. verify the independent domain and goal postconditions.
 

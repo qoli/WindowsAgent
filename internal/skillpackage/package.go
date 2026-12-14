@@ -63,7 +63,7 @@ func validDescription(s string) bool {
 	return s != "" && strings.TrimSpace(s) == s && utf8.RuneCountInString(s) <= 1024
 }
 
-func description(guide []byte, name string) (string, error) {
+func Description(guide []byte, name string) (string, error) {
 	if len(guide) > maxGuide || !utf8.Valid(guide) {
 		return "", errors.New("invalid or oversized SKILL.md")
 	}
@@ -180,7 +180,7 @@ func load(ruleDir, name string, archive io.Writer) (Entry, error) {
 		}
 		remaining -= n
 		if member == "SKILL.md" {
-			desc, err = description(guide.Bytes(), name)
+			desc, err = Description(guide.Bytes(), name)
 			return err
 		}
 		return nil

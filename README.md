@@ -422,13 +422,13 @@ before publishing Rules that declare Skills. Later folder changes need
 no executable update. See the [operator guide](tools/companion/README.md)
 for review, discovery, download and update commands.
 
-The optional [PoE2 Harness tools](tools/poe2/README.md) live in the source
+The optional [PoE2 Harness tools](Rules/PathOfExileSteam.exe/Tools/README.md) live in the source
 checkout, outside the portable PC Skill. They combine supplied character exports
 with backpack and stash scans, screen readings and an Act 1 Ice
 Shot checklist. A separate command pairs a native PNG with the foreground
 Rule's Currency tab layout for visual quantity reading. These reads need
-no desktop input. The [snapshot](tools/poe2/README.md#take-a-snapshot) and
-[cleanup](tools/poe2/README.md#review-a-stash-page) commands use bounded
+no desktop input. The [snapshot](Rules/PathOfExileSteam.exe/Tools/README.md#take-a-snapshot) and
+[cleanup](Rules/PathOfExileSteam.exe/Tools/README.md#review-a-stash-page) commands use bounded
 foreground input and overwrite the shared clipboard. Cleanup presents item
 modifiers in a private local report. Only a separately approved subset can
 move to the backpack. Sale and salvage remain manual.

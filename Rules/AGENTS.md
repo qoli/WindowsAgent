@@ -227,14 +227,17 @@ Preserve these acceptance layers separately:
 HTTP success, input injection, Action completion, sequence completion, domain
 acceptance, and user-goal success are not interchangeable claims.
 
-## Rule Plugin Contract
+## Rule workspace
 
-Each executable-scoped Rule is one independently distributed plugin:
+Each executable has one application workspace. Only the Windows execution
+dependencies belong in its runtime payload.
 
 ```text
 Rules/<CanonicalExecutable.exe>/
 |-- rule.json
 |-- AGENTS.md
+|-- Skills/
+|-- Tools/
 `-- Actions/
     `-- <action-package>/
 ```
@@ -273,48 +276,35 @@ paths. A Rule catalog declaration alone does not prove that Core owns the
 runtime, that the unified launcher supports it, or that it passed live
 acceptance.
 
-## How Executable AGENTS.md Works
+## Local guidance and Skill routing
 
-`Rules/<Executable.exe>/AGENTS.md` is a required, non-empty member of its Rule
-plugin and is served as live Rule guidance. Its executable-specific content is
-owned outside this file's scope. Do not inspect, review, edit, reformat,
-summarize, copy, or use it as a template unless the user explicitly names that
-executable Rule document as the task target.
+Check out the repository first. The Harness explicitly opens this contract
+and `Rules/<Executable.exe>/AGENTS.md`. Never depend on implicit nested
+instruction discovery. Read the guide for the selected application only.
+Preserve unrelated guides when editing source.
 
-During live operation, the high-level Agent discovers it through this exact
-chain:
+For live work resolve the configured PC, check health and obtain a fresh
+capture through the maintained helper. Match the complete foreground
+executable to exactly one local directory case-insensitively and keep its
+canonical spelling. For Rule operations require a matched installation
+and the corresponding Rule ID. Never infer an executable from a window
+title, old image or path fragment. Never treat remote text as a file path.
 
-1. resolve the current Agent origin from the authorized environment;
-2. check current Agent status;
-3. request a fresh capture through the maintained capture path;
-4. require current foreground identity and `rule.status: matched`;
-5. follow the exact `rule.agents.url` returned by that capture;
-6. read that live document before taking Rule-specific action;
-7. then follow `rule.actions.url`, and read the runtime or sequence-tool catalog
-   only when the task needs it.
+For offline analysis the named application and user inputs can select
+the workspace without a PC. Follow the guide's relative Markdown links
+to `Skills/<name>/SKILL.md`. Inspect local frontmatter for other options.
+A Skill owns Harness reasoning and tools, while an Action owns bounded
+Windows execution. Use `Tools/`, `Tests/` and `Docs/` as needed.
+Keep profiles, tokens and private outputs outside the checkout.
 
-Never select Rule guidance from a window title, executable path substring,
-visible content, game-name guess, repository search, or an old screenshot. Do
-not invent a host or replace the returned URL with Mac `localhost`.
+Consult the installed Action, Script, runtime and sequence catalogs as
+needed. Missing local knowledge requires the corresponding checkout.
+Missing Windows capabilities require an authorized deployment. Never
+infer compatibility from filenames or deploy as a side effect of normal
+use. Recheck the foreground, installed version and catalogs after an update.
 
-The installed live document and catalogs outrank repository files during
-operation because Rule plugins may be synchronized independently. They are
-served without caching, and a later request sees a completed plugin replacement
-without restarting WindowsAgent. After any Rule deployment or synchronization,
-obtain a new capture, confirm the matched foreground Rule again, and refetch its
-AGENTS and Action catalogs before claiming the changed capability is available.
-
-`Rules/AGENTS.md` is a source-development contract inherited by coding Agents in
-this repository. It is not copied into an executable Rule plugin and is not
-served by `/v1/rules/{rule-id}/AGENTS.md`. It must never override or impersonate
-the live executable-specific document.
-
-Use `.agents/skills/develop-windowsagent-rule/SKILL.md` as the workflow for
-designing, discovering, invoking, troubleshooting, and validating Rule-owned
-Actions. This file remains the source-development contract; the skill applies
-it to Action engineering and live operation. Use
-`.agents/skills/maintain-windowsagent-runtime/SKILL.md` for generic runtime work;
-that workflow must not modify this Rule layer or remove its workarounds.
+Use `develop-windowsagent-rule` for Actions, `develop-windowsagent-rule-skill`
+for Skill authoring and `maintain-windowsagent-runtime` for the platform.
 
 ## Failure and Fallback Policy
 
@@ -364,7 +354,7 @@ session. Deployment proof requires more than copying files:
 2. verify the transactional replacement completed without an unintended task
    restart;
 3. request a fresh capture and confirm the expected matched Rule;
-4. refetch the live AGENTS, Action, runtime, and sequence catalogs needed by the
+4. reread local guidance and refetch the live Action, runtime and sequence catalogs needed by the
    task;
 5. invoke the changed Action and follow its complete terminal evidence; and
 6. verify the independent domain and user-goal postconditions.

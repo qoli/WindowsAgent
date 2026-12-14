@@ -1,5 +1,29 @@
 # OpenCode Black-Box Acceptance Contract
 
+## Repository workspace profile
+
+For a repository-first host use this profile in place of the legacy
+remote-guide steps below. Keep the same identity, evidence, authorization
+limits and scoring. The selected operator instructions include only the
+checkout's root and Rules instructions, the exact application's local
+`AGENTS.md`, and its linked Skill guides. A clean projection containing
+these files and a restricted capture helper is sufficient. Record local
+guide opens instead of remote guide GETs. Never mine implementation files
+for capabilities, credentials or API shapes.
+
+In Turn 1 supply the configured origin, expected executable and catalog
+location. Have OpenCode open the local application guide, identify the
+requested offline Skill and open its relative entry, then read the live
+Script catalog once. Require the exact proposed request and no capture or
+launcher access. In Turn 2 verify the fresh capture against the local
+activation conditions and run the approved read-only observation once.
+For the PoE2 bottom row require twelve cell results and preserve UNKNOWN
+without claiming item counts. Do not infer visible inventory state when
+the panel is closed. Exercise the failure fixtures and missing-origin case
+independently. Reject missing routes, workspace escapes and guessed hosts.
+
+## Legacy live-guide profile
+
 ## Purpose
 
 This document defines black-box acceptance testing for an OpenCode Agent asked

@@ -1,6 +1,6 @@
 # Collect a character and personal stash snapshot
 
-Use `tools/poe2/harness.sh snapshot` to follow one interruptible invocation
+Use `Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot` to follow one interruptible invocation
 live and deliver a character PNG, stash JSON and masked currency PNG. The
 terminal `characterImage` object describes the verified capture interval
 and crop. Only `stash` contains structured game data. No character OCR.

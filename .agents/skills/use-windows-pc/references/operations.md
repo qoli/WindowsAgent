@@ -172,8 +172,8 @@ Use a new capture to verify the application's response.
 
 ## Rule Actions
 
-After a fresh capture reports a matched Rule, follow the returned Rule guidance
-and catalog URLs. Invoke the highest-level existing Action rather than guessing
+After a fresh capture reports a matched Rule, open the local workspace
+guide and follow the returned catalog URLs. Invoke the highest-level existing Action rather than guessing
 an ID from repository history:
 
 ```bash

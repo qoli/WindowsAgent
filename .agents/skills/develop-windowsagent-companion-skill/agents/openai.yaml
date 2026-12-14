@@ -1,4 +1,0 @@
-interface:
-  display_name: "Develop WindowsAgent Companion Skill"
-  short_description: "Author and validate executable-scoped Companion Skills"
-  default_prompt: "Use $develop-windowsagent-companion-skill to write, register, and validate a Companion Skill for a Windows executable."
