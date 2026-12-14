@@ -7,6 +7,14 @@
     "layout"
   ],
   "properties": {
+    "expectedTab": {
+      "type": "object", "additionalProperties": false,
+      "required": ["index", "count"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 1, "maximum": 24},
+        "count": {"type": "integer", "minimum": 1, "maximum": 24}
+      }
+    },
     "mode": {
       "enum": [
         "GRID",
@@ -40,6 +48,8 @@
       "maximum": 1024
     }
   },
+  "if": {"required": ["expectedTab"]},
+  "then": {"properties": {"mode": {"const": "ITEMS"}, "layout": {"enum": ["NORMAL", "QUAD"]}}},
   "oneOf": [
     {
       "properties": {

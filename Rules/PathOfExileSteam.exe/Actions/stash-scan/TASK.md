@@ -38,16 +38,21 @@ across pages. Confirm material availability with a fresh scan before use.
 
 ITEMS additionally requires expectedProcessId, a probe budget and a cursor
 already parked outside the grid, with no hover tooltip. Use the first
-complete sweep as the baseline. Wait 90 ms at each target before inspecting
-it. Keep the same explicit binding, clipboard checks, failure compensation,
+complete sweep as the baseline. Wait 45 ms before the first independent
+hover measurement, or 60 ms on the fixed gem grid before the guarded
+copy. For ordinary items include both columns through the first confirmed
+empty cell in the origin column. UNKNOWN never shortens this region.
+Keep the same explicit binding, clipboard checks, failure compensation,
 final parking and full independent verification as COPY. For NORMAL
 and QUAD, hover the first uncovered occupied or uncertain cell, measure the
 green item rectangle in a fresh native frame and copy once per verified
 rectangle. Do not merge by name. An unmeasured rectangle or missing copy is
 PARTIAL. A changed or overlapping footprint is a failure. An UNKNOWN baseline
 cell can be covered by a measured item. Occupancy counters still describe the
-original sweep. GEMS_VISIBLE uses single-cell items in consecutive visible
-one-row level groups. Its caller must check the capacity footer separately.
+original sweep. GEMS_VISIBLE uses single-cell items in consecutive visual
+rows. Preserve the optional gemContinuationRow from the grid on both
+sweeps and reject changed row geometry. The caller must check the capacity
+footer separately.
 If every position on the initial ITEMS sweep is EMPTY, leave the pointer
 alone. Still require an identical second sweep.
 ITEMS excludes all currency slots. It never claims coverage beyond the
@@ -59,6 +64,10 @@ PID, selected row and tab count, strictly increasing sample times and
 exact row-major coverage. A standalone page with the list closed must
 stay unpinned throughout. The calibrated page type fixes the centre of
 every cell independently of how its neighbours are filled.
+For a pinned grid an optional expectedTab with index and count binds the
+initial check to its caller. Return verifiedGrid with the current selection,
+count and final panel time after the second sweep. Never accept a caller's
+tab identity without comparing it to a fresh observation.
 
 In ITEMS, only a zero hover extent permits one extra observation after
 120 ms at the same position. Emit SETTLE and require a newer native frame

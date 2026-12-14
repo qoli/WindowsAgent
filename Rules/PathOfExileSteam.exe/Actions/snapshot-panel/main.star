@@ -25,6 +25,7 @@ def read_panel(verify):
     if not verify:
         boxes.update(SPECIAL)
     elif verify in SPECIAL:
+        boxes["INDEX"] = (884, 116, 32, 776)
         boxes[verify] = SPECIAL[verify]
     refs = [{"x": x*3//4, "y": (y*3+3)//4, "w": w*3//4, "h": h*3//4} for x, y, w, h in boxes.values()]
     s = observer.screen.read_regions(regions=refs, sampling="native")
@@ -73,23 +74,25 @@ def brass(p):
     return r >= 85 and r <= 185 and r-g >= 10 and r-g <= 42 and g-b >= 12 and g-b <= 66
 
 def rail(pixels, y):
+    stride = len(pixels)//776
     for dx in range(8, 32, 4):
-        if not brass(pixels[(y-116)*52+dx]):
+        if not brass(pixels[(y-116)*stride+dx]):
             return False
     return True
 
 def index_rows(pixels):
+    stride = len(pixels)//776
     if not rail(pixels, 120):
         return 0, 0
     selected = 0
     for i in range(24):
         center = 139+i*63//2
-        if not brass(pixels[(center-116)*52+3]):
+        if not brass(pixels[(center-116)*stride+3]):
             return 0, 0
         lit = 0
         for y in range(center-4, center+5, 2):
             for x in range(11, 27):
-                p = pixels[(y-116)*52+x]
+                p = pixels[(y-116)*stride+x]
                 if p//65536 > 95 and p//65536 - p%256 > 18:
                     lit += 1
         if lit >= 35:

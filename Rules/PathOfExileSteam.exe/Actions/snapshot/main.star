@@ -267,6 +267,7 @@ def scan(p, inputs, budget):
     event("SCAN", kind, index)
     row = {"index": index, "layout": kind, "capturedAt": p["capturedAt"], "items": None}
     probes = 0
+    after = None
     if kind == "CURRENCY":
         row["result"] = "IMAGE"
     elif kind == "UNSUPPORTED":
@@ -276,12 +277,22 @@ def scan(p, inputs, budget):
     else:
         if budget < 1:
             fail("SNAPSHOT_ITEM_LIMIT")
-        report = action.call(id="poe2/stash-scan", inputs={
+        request = {
             "mode": "ITEMS", "modifier": inputs["modifier"], "layout": kind,
             "expectedProcessId": pid, "maxProbes": budget,
-        })
+        }
+        if kind in ["NORMAL", "QUAD"]:
+            request["expectedTab"] = {"index": index, "count": p["tabCount"]}
+        report = action.call(id="poe2/stash-scan", inputs=request)
         if report["processId"] != pid or report["layout"] != kind or report["mode"] != "ITEMS":
             fail("SNAPSHOT_SCAN_SOURCE")
+        if "expectedTab" in request:
+            grid = report["verifiedGrid"]
+            if grid["selected"] != index or grid["tabCount"] != p["tabCount"]:
+                fail("SNAPSHOT_TAB_CHANGED")
+            if report["source"] != "resident-wgc" or report["times"][0][:-1] <= p["capturedAt"][:-1]:
+                fail("SNAPSHOT_SCAN_SOURCE")
+            after = fresh(pid, dict(p, capturedAt=grid["capturedAt"]), report["verifiedTimes"][-1])
         items, unresolved = [], []
         for cell in report["cells"]:
             if cell.get("copy") == "FRESH":
@@ -296,7 +307,8 @@ def scan(p, inputs, budget):
                 row["result"] = "PARTIAL"
     # scan_sections already checks the final selection after its last
     # measurement and again after any restoration of the original section.
-    after = p if kind in SECTIONS else verify_page(p, index)
+    if not after:
+        after = p if kind in SECTIONS else verify_page(p, index)
     row["verifiedAt"] = after["capturedAt"]
     event("VERIFY", row["result"], index, probes)
     return after, row, probes

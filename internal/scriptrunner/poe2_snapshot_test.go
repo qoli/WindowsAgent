@@ -169,6 +169,41 @@ func TestPoE2SnapshotFootprint(t *testing.T) {
 	}
 }
 
+func TestPoE2SnapshotShortFootprint(t *testing.T) {
+	for layout, pitch := range map[string]int{"NORMAL": 70, "QUAD": 35} {
+		t.Run(layout, func(t *testing.T) {
+			b := &snapshotFrame{pixel: func(x, y int) int {
+				if x >= 22 && x < 22+pitch && y >= 168 && y < 168+pitch {
+					return 0x094209
+				}
+				return 0x101020
+			}}
+			input := map[string]any{"row": 1, "column": 1, "layout": layout}
+			full, err := readSnapshotFrame(t, "stash-footprint", b, input)
+			if err != nil || full["width"] != 1. || full["height"] != 1. {
+				t.Fatal(full, err)
+			}
+			fullPixels := b.total
+			b.calls, b.total = 0, 0
+			input["scanRows"] = 2
+			short, err := readSnapshotFrame(t, "stash-footprint", b, input)
+			if err != nil || short["width"] != full["width"] || short["height"] != full["height"] || b.calls != 1 || b.total*100 > 52*fullPixels {
+				t.Fatalf("short=%v err=%v pixels=%d full=%d", short, err, b.total, fullPixels)
+			}
+			for _, limit := range []int{0, 5, 2} {
+				b.calls, b.total = 0, 0
+				input["scanRows"] = limit
+				if limit == 2 {
+					input["checkOrigin"] = true
+				}
+				if _, err = readSnapshotFrame(t, "stash-footprint", b, input); err == nil || b.calls != 0 {
+					t.Fatal("invalid footprint request reached observer", input)
+				}
+			}
+		})
+	}
+}
+
 func TestPoE2SnapshotLabel(t *testing.T) {
 	for _, bad := range []string{"", "prefix", "suffix", "missing", "one", "box", "pixels", "exe", "width"} {
 		t.Run(bad, func(t *testing.T) {
@@ -325,8 +360,8 @@ func TestPoE2SnapshotVerifyLayout(t *testing.T) {
 			}
 			b.calls, b.total = 0, 0
 			verified, err := readSnapshotFrame(t, "snapshot-panel", b, map[string]any{"verifyLayout": layout})
-			if err != nil || verified["layout"] != layout || verified["selected"] != 1. || verified["section"] != discovered["section"] || b.calls != 1 {
-				t.Fatal(verified, b.calls, err)
+			if err != nil || verified["layout"] != layout || verified["selected"] != 1. || verified["section"] != discovered["section"] || b.calls != 1 || b.total > 31696 {
+				t.Fatal(verified, b.calls, b.total, err)
 			}
 			b.calls, b.total = 0, 0
 			wrong := "CURRENCY"

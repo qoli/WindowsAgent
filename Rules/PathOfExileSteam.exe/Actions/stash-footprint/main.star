@@ -1,14 +1,16 @@
 # A single item changes every cell of its footprint to the same translucent
 # green. Measure the background around the icon, never the item's name.
 def highlighted(pixels, stride, start, pitch):
-    hits = 0
+    hits, required = 0, (pitch*pitch+79)//80
     for y in range(2, pitch-2, 2):
         for i in range(start+y*stride+2, start+y*stride+pitch-2, 2):
             p = pixels[i]
             g = p//256%256
             if p//65536 < 25 and p%256 < 25 and g >= 42 and g <= 90:
                 hits += 1
-    return hits*80 >= pitch*pitch
+                if hits >= required:
+                    return True
+    return False
 
 def region(x, y, w, h):
     left, top = x//4*4, y//4*4
@@ -21,7 +23,7 @@ def main(ctx):
         return job.fail(code="STASH_COORDINATE", message="Cell outside page")
     pitch = 840//n
     x0, y0 = 22+x*pitch, 168+y*pitch
-    cols, rows = min(2, n-x), min(4, n-y)
+    cols, rows = min(2, n-x), min(ctx.inputs.get("scanRows", 4), n-y)
     boxes = [region(x0, y0, pitch*cols, pitch*rows)]
     guards = []
     if ctx.inputs.get("checkOrigin"):

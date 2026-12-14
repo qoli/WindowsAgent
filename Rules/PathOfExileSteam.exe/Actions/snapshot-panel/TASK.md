@@ -24,7 +24,10 @@ implied item count. UNKNOWN never authorizes input.
 
 Use {} for discovery and after any page transition. Only for a known
 currency, gem or special page that has stayed selected, verifyLayout checks
-the specific signature again without probing unrelated layouts. A missing
+the specific signature again without probing unrelated layouts. These
+checks read only the first 32 pixels of the index strip, which contain
+the complete selection and frame tests. Discovery and normal/quad checks
+retain the full 52 pixels, including the quad mark. A missing
 signature fails. Still read the title, fresh signature and pinned list,
 then require the caller to compare the PID, row and tab count.
 

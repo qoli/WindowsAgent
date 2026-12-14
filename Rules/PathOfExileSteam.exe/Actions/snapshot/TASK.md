@@ -49,7 +49,11 @@ transfers, crafting, purchases or combat.
    On a known currency, gem or
    special page, verify its signature directly when checking the same tab.
    For ordinary and quad tabs, establish the tab type before computing
-   cell centres. Keep the active tab and PID fixed across the two sweeps.
+   cell centres. Bind the first grid check to the selected row and tab
+   count. Use the scanner's verifiedGrid observation after both independent
+   sweeps as the navigation postcondition only when newer than the final
+   sweep, with the same PID, layout, selection and count. No extra frame
+   intervenes between that check and the next navigation decision.
    Use resident WGC grid sweeps, hover extent and fresh foreground-bound
    item copies. Keep distinct adjacent
    identical items. Verify occupancy again after parking. A skipped or

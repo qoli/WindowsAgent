@@ -47,7 +47,10 @@ def sweep(layout, previous=None, panel=None):
         for i, slot in enumerate(cells):
             if (slot["row"], slot["column"]) != (1+i//size, 1+i%size):
                 fail("Stash grid positions out of order")
-    return {"processId": pid, "times": times, "cells": cells}
+    result = {"processId": pid, "times": times, "cells": cells}
+    if layout == "GEMS_VISIBLE" and "gemContinuationRow" in obs:
+        result["gemContinuationRow"] = obs["gemContinuationRow"]
+    return result
 
 def park(footer):
     action.call(id="poe2/stash-move", inputs=footer)
@@ -72,12 +75,21 @@ def measure(layout, pid, entry, slots, covered, index, copied):
     row, col = entry["row"], entry["column"]
     width, height = 1, 1
     if layout != "GEMS_VISIBLE":
+        # Include the first empty row as a guard. A rectangle cannot
+        # extend past it without contradicting the baseline.
+        scan_rows = min(4, (24 if layout == "QUAD" else 12)-row+1)
+        for dy in range(1, scan_rows):
+            if slots[(row+dy, col)] == "EMPTY":
+                scan_rows = dy+1
+                break
         previous = ""
         for attempt in range(2):
             if attempt:
                 progress("SETTLE", index, copied)
                 task.sleep(milliseconds=120)
-            box = action.call(id="poe2/stash-footprint", inputs={"layout": layout, "row": row, "column": col})
+            box = action.call(id="poe2/stash-footprint", inputs={
+                "layout": layout, "row": row, "column": col, "scanRows": scan_rows,
+            })
             if box["processId"] != pid:
                 fail("Stash PID changed during hover")
             stamp = box["capturedAt"]
@@ -103,6 +115,9 @@ def main(ctx):
     progress("INITIAL", 0, 0)
     grid = layout in ["NORMAL", "QUAD"]
     panel = check_grid(layout, ctx.inputs.get("expectedProcessId"), "") if grid else None
+    expected = ctx.inputs.get("expectedTab")
+    if expected and (panel["selected"] != expected["index"] or panel["tabCount"] != expected["count"]):
+        fail("Unexpected stash selection")
     first = sweep(layout, panel=panel)
     pid = first["processId"]
     if mode == "ITEMS" and pid != ctx.inputs["expectedProcessId"]:
@@ -137,7 +152,7 @@ def main(ctx):
             progress("HOVER", i+1, copied)
             point = {"expectedProcessId": pid, "x": slot["x"], "y": slot["y"]}
             action.call(id="poe2/stash-move", inputs=point)
-            task.sleep(milliseconds=90 if mode == "ITEMS" else 140)
+            task.sleep(milliseconds=140 if mode == "COPY" else 60 if layout == "GEMS_VISIBLE" else 45)
             if mode == "ITEMS" and not measure(layout, pid, entry, slots, covered, i+1, copied):
                 entry["unresolved"] = True
                 partial = True
@@ -156,14 +171,19 @@ def main(ctx):
         task.sleep(milliseconds=100)
     progress("VERIFY", len(cells), copied)
     last = sweep(layout, first)
-    if last["cells"] != first["cells"]:
+    if last["cells"] != first["cells"] or last.get("gemContinuationRow") != first.get("gemContinuationRow"):
         fail("Stash occupancy changed")
     if grid:
-        check_grid(layout, pid, last["times"][-1], panel)
+        verified = check_grid(layout, pid, last["times"][-1], panel)
     result = "PARTIAL" if partial or (unknown and mode != "ITEMS") else "COMPLETE"
     progress(result, len(cells), copied)
-    return {"schemaVersion": 2, "mode": mode, "layout": layout, "processId": pid,
-            "result": result, "source": "resident-wgc", "times": first["times"],
-            "verifiedTimes": last["times"], "cells": cells, "occupied": occupied,
-            "empty": len(cells)-occupied-unknown, "unknown": unknown, "copied": copied,
-            "elapsedMs": task.elapsed_milliseconds()}
+    report = {"schemaVersion": 2, "mode": mode, "layout": layout, "processId": pid,
+              "result": result, "source": "resident-wgc", "times": first["times"],
+              "verifiedTimes": last["times"], "cells": cells, "occupied": occupied,
+              "empty": len(cells)-occupied-unknown, "unknown": unknown, "copied": copied,
+              "elapsedMs": task.elapsed_milliseconds()}
+    if "gemContinuationRow" in first:
+        report["gemContinuationRow"] = first["gemContinuationRow"]
+    if grid:
+        report["verifiedGrid"] = {k: verified[k] for k in ["selected", "tabCount", "capturedAt"]}
+    return report

@@ -61,11 +61,21 @@ def occupancy(slots):
     return [s["state"] for s in slots]
 
 def read_slots(state):
-    return sweep(state, action.call(id="poe2/stash-grid", inputs={"layout": "GEMS_VISIBLE"}))
+    obs = action.call(id="poe2/stash-grid", inputs={"layout": "GEMS_VISIBLE"})
+    slots = sweep(state, obs)
+    wrap = obs.get("gemContinuationRow", 0)
+    if wrap and (wrap < 2 or wrap*12 > len(slots)):
+        fail("WITHDRAW_BAD_GROUPS")
+    for i, slot in enumerate(slots):
+        row = i//12+1
+        y = 322+107*(row-1) - (43 if wrap and row >= wrap else 0)
+        if slot["x"] != 72+64*(i%12) or slot["y"] != y:
+            fail("WITHDRAW_SOURCE_GEOMETRY")
+    return slots, wrap
 
 def verify_board(state):
-    slots = read_slots(state)
-    if occupancy(slots) != state["stash"]:
+    slots, wrap = read_slots(state)
+    if occupancy(slots) != state["stash"] or wrap != state["wrap"]:
         fail("WITHDRAW_STASH_CHANGED")
     if bag(state) != state["bag"]:
         fail("WITHDRAW_BAG_CHANGED")
@@ -108,6 +118,7 @@ def reserve(state, requests, count, dests):
     if scan["result"] != "COMPLETE" or scan["source"] != "resident-wgc" or scan["copied"] != count or scan["occupied"] != count:
         fail("WITHDRAW_COUNT_MISMATCH")
     state["stash"] = occupancy(scan["cells"])
+    state["wrap"] = scan.get("gemContinuationRow", 0)
     available = {}
     for i, slot in enumerate(scan["cells"]):
         if slot["state"] == "OCCUPIED":
@@ -131,14 +142,21 @@ def reserve(state, requests, count, dests):
         by_source[src] = item
     return items, by_source
 
-def removed(before, actual, src):
-    # A group can retain a gap, close it, or disappear if its last gem left.
-    end = (src//12+1)*12
+def removed(before, actual, src, wrap, next_wrap):
+    # Closing a gap may shift the continuation, never the following group.
+    row = src//12+1
+    paired = wrap and row in [wrap-1, wrap]
+    end = (wrap if paired else row)*12
     gap = list(before)
     gap[src] = "EMPTY"
-    if actual == gap or actual == before[:src]+before[src+1:end]+["EMPTY"]+before[end:]:
+    closed = before[:src]+before[src+1:end]+["EMPTY"]+before[end:]
+    if next_wrap == wrap and (actual == gap or actual == closed):
         return True
-    return "OCCUPIED" not in gap[end-12:end] and actual == before[:end-12]+before[end:]
+    # An emptied last row can disappear. This removes the wrap itself
+    # (13 -> 12), or moves it up when an earlier level group disappears.
+    expected = 0 if paired else wrap-1 if wrap and row < wrap else wrap
+    return (next_wrap == expected and "OCCUPIED" not in closed[end-12:end] and
+            actual == closed[:end-12]+closed[end:])
 
 def park(state):
     action.call(id="poe2/stash-move", inputs=state["park"])
@@ -187,8 +205,6 @@ def transfer(state, item, src, slot):
     if slot["state"] != "OCCUPIED" or (not shortcut and state["bag"][dest_index(item)] != "EMPTY"):
         fail("WITHDRAW_CONFLICT")
     x, y = slot["x"], slot["y"]
-    if x != 72+64*(src%12) or y != 322+107*(src//12):
-        fail("WITHDRAW_SOURCE_GEOMETRY")
     point = {"expectedProcessId": state["pid"], "x": x, "y": y}
     event("CHECK_SOURCE", state, item)
     action.on_failure(id="poe2/stash-move", inputs=state["park"])
@@ -212,10 +228,11 @@ def transfer(state, item, src, slot):
     expected = list(state["bag"])
     expected[dst] = "OCCUPIED"
     park(state)
-    after = occupancy(read_slots(state))
-    if not removed(state["stash"], after, src):
+    observed, wrap = read_slots(state)
+    after = occupancy(observed)
+    if not removed(state["stash"], after, src, state["wrap"], wrap):
         fail("WITHDRAW_STASH_DELTA")
-    state["bag"], state["stash"] = expected, after
+    state["bag"], state["stash"], state["wrap"] = expected, after, wrap
     slots = verify_board(state)
     state["done"] += 1
     event("ITEM_VERIFIED", state, item)

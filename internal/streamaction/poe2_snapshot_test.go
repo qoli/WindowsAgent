@@ -183,6 +183,27 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		}
 		cell := snapshotObject{"copy": "FRESH", "state": "OCCUPIED", "width": 1, "height": 1, "row": 1, "column": 1, "itemClass": "Sample", "name": "Distinct", "rarity": "Normal"}
 		out = snapshotObject{"processId": 7, "mode": "ITEMS", "layout": in["layout"], "cells": []snapshotObject{cell}, "result": "COMPLETE"}
+		if u.tab == 1 {
+			want, ok := in["expectedTab"].(snapshotObject)
+			if !ok || fmt.Sprint(want["index"]) != "1" || fmt.Sprint(want["count"]) != "4" {
+				return nil, errors.New("missing grid selection precondition")
+			}
+			out["source"], out["times"], out["verifiedTimes"] = "resident-wgc", []string{stamp}, []string{u.stamp()}
+			grid := snapshotObject{"selected": u.tab, "tabCount": 4, "capturedAt": u.stamp()}
+			switch u.fault {
+			case "grid-selection":
+				grid["selected"] = 2
+			case "grid-count":
+				grid["tabCount"] = 5
+			case "grid-stale":
+				grid["capturedAt"] = stamp
+			case "grid-source":
+				out["source"] = "other"
+			}
+			out["verifiedGrid"] = grid
+		} else if _, ok := in["expectedTab"]; ok {
+			return nil, errors.New("grid precondition on a special tab")
+		}
 	case "poe2/stash-section-click":
 		if err := u.sectionClick.ValidateInput(in); err != nil {
 			return nil, err
@@ -270,12 +291,14 @@ func TestPoE2Snapshot(t *testing.T) {
 		"guild":         "NOT_UNIQUE", "ambiguous": "NOT_UNIQUE", "ignored": "PANEL_MISMATCH", "moved": "LABEL_CHANGED", "lost": "PID_CHANGED", "stale": "STALE_FRAME",
 		"provider": "OCR_SOURCE", "cancel": "cancel", "stuck": "TAB_CHANGED", "section": "WRONG_SECTION", "not-opened": "PANEL_MISMATCH", "broken": "broken scan", "invalid": "schema",
 		"content-changed": "SECTION_CONTENT_CHANGED", "selection-changed": "SECTION_SELECTION_CHANGED", "missed-tab": "TAB_CHANGED",
+		"grid-stale": "STALE_FRAME", "grid-selection": "TAB_CHANGED", "grid-count": "TAB_CHANGED", "grid-source": "SCAN_SOURCE",
 	}
 	for _, test := range []string{
 		"success", "forward", "open", "open-stash", "blocked-close", "missing-gem", "unsupported", "counter",
 		"invalid", "guild", "ambiguous", "ignored", "moved", "lost", "stale", "provider", "cancel", "stuck",
 		"section", "not-opened", "broken", "content-changed", "selection-changed", "missed-tab",
 		"late-open", "late-tab", "late-pid", "late-selection", "late-count", "late-stale", "late-child", "changed-known",
+		"grid-stale", "grid-selection", "grid-count", "grid-source",
 	} {
 		t.Run(test, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -315,6 +338,10 @@ func TestPoE2Snapshot(t *testing.T) {
 				}
 				switch test {
 				case "broken", "section", "stuck", "not-opened":
+				case "grid-stale", "grid-selection", "grid-count", "grid-source":
+					if u.jumps != 0 || u.tab != 1 || u.scans != 2 {
+						t.Fatal("navigated after invalid grid verification")
+					}
 				case "late-pid", "late-selection", "late-count", "late-stale", "late-child", "changed-known":
 					if u.tab != 3 || u.tabKeys != 2 || u.currencyReads != 2 || u.scans != 1 || u.jumps != 0 {
 						t.Fatal("continued after unverified currency selection")
@@ -394,6 +421,10 @@ type itemScan struct {
 func (c *itemScan) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
 	if id == "poe2/stash-footprint" {
 		c.footprint++
+		wantRows := map[string]string{"1": "3", "2": "2"}[fmt.Sprint(in["row"])]
+		if fmt.Sprint(in["scanRows"]) != wantRows {
+			return nil, errors.New("must retain UNKNOWN and include the first EMPTY guard")
+		}
 		width, height, pid := 2, 2, 7
 		if c.scenario == "bad-pid" {
 			pid = 99
@@ -445,7 +476,7 @@ func TestPoE2SnapshotItems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, scenario := range []string{"identical", "late", "stale-hover", "empty", "cancel", "budget", "invalid-shape", "bad-pid", "obscured", "no-update", "invalid-input"} {
+	for _, scenario := range []string{"identical", "late", "stale-hover", "empty", "cancel", "budget", "invalid-shape", "bad-pid", "obscured", "no-update", "invalid-input", "wrong-selection", "wrong-count", "wrong-layout"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -454,6 +485,17 @@ func TestPoE2SnapshotItems(t *testing.T) {
 				c.cancel = cancel
 			}
 			in := snapshotObject{"layout": "NORMAL", "mode": "ITEMS", "maxProbes": 8, "modifier": "CTRL", "expectedProcessId": 7}
+			switch scenario {
+			case "identical":
+				in["expectedTab"] = snapshotObject{"index": 1, "count": 4}
+			case "wrong-selection":
+				in["expectedTab"] = snapshotObject{"index": 2, "count": 4}
+			case "wrong-count":
+				in["expectedTab"] = snapshotObject{"index": 1, "count": 3}
+			case "wrong-layout":
+				in["expectedTab"] = snapshotObject{"index": 1, "count": 4}
+				in["layout"] = "GEMS_VISIBLE"
+			}
 			if scenario == "budget" {
 				in["maxProbes"] = 1
 			}
@@ -464,12 +506,16 @@ func TestPoE2SnapshotItems(t *testing.T) {
 			if c.moves > 0 && !c.parked {
 				t.Fatal("failed to park")
 			}
-			if fail := map[string]string{"invalid-input": "schema", "budget": "budget", "bad-pid": "PID", "invalid-shape": "conflicts", "cancel": "cancel", "stale-hover": "Stale"}[scenario]; fail != "" {
+			if fail := map[string]string{"invalid-input": "schema", "budget": "budget", "bad-pid": "PID", "invalid-shape": "conflicts", "cancel": "cancel", "stale-hover": "Stale",
+				"wrong-selection": "Unexpected stash selection", "wrong-count": "Unexpected stash selection", "wrong-layout": "schema"}[scenario]; fail != "" {
 				if err == nil || !strings.Contains(err.Error(), fail) {
 					t.Fatalf("want %s, got %v", fail, err)
 				}
 				if scenario == "budget" && c.copies != 1 || scenario == "invalid-input" && c.sweeps != 0 {
 					t.Fatal("guard failed")
+				}
+				if strings.HasPrefix(scenario, "wrong-") && (c.sweeps != 0 || c.moves != 0 || c.copies != 0) {
+					t.Fatal("started scanning before verifying page")
 				}
 				return
 			}
@@ -477,15 +523,22 @@ func TestPoE2SnapshotItems(t *testing.T) {
 				t.Fatal(err)
 			}
 			var result struct {
-				Result string
-				Copied int
-				Cells  []struct {
+				Result       string
+				Copied       int
+				VerifiedGrid struct {
+					Selected, TabCount int
+					CapturedAt         string
+				}
+				Cells []struct {
 					Row, Column, Width, Height int
 					Name, Copy                 string
 				}
 			}
 			if err = json.Unmarshal(out, &result); err != nil {
 				t.Fatal(err)
+			}
+			if g := result.VerifiedGrid; g.Selected != 1 || g.TabCount != 4 || g.CapturedAt != "2026-01-01T00:00:06Z" {
+				t.Fatal("missing final grid evidence", g)
 			}
 			switch scenario {
 			case "late":

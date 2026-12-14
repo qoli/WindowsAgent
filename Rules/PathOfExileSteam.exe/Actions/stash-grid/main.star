@@ -14,8 +14,8 @@ CURRENCY = [
 ]
 WIDTH = 848
 
-def read_rows(tops, height):
-    boxes = [{"x": 15, "y": top*3//4, "w": 636, "h": height*3//4} for top in tops]
+def read_rows(tops, height, width):
+    boxes = [{"x": 15, "y": top*3//4, "w": width*3//4, "h": height*3//4} for top in tops]
     s = observer.screen.read_regions(regions=boxes, sampling="native")
     f, regions = s["frame"], s["regions"]
     fg = f["foreground"]
@@ -28,9 +28,9 @@ def read_rows(tops, height):
     strips = []
     for top, region in zip(tops, regions):
         box, im = region["physicalRegion"], region["image"]
-        if (box["left"], box["top"], box["width"], box["height"]) != (20, top, 848, height):
+        if (box["left"], box["top"], box["width"], box["height"]) != (20, top, width, height):
             return job.fail(code="STASH_REGION", message="Unexpected native strip")
-        if im["encoding"] != "rgb24-packed" or im["width"] != 848 or im["height"] != height or len(im["pixels"]) != 848*height:
+        if im["encoding"] != "rgb24-packed" or im["width"] != width or im["height"] != height or len(im["pixels"]) != width*height:
             return job.fail(code="STASH_PIXELS", message="Invalid strip pixels")
         strips.append(im["pixels"])
     return fg["processId"], f["capturedAt"], strips
@@ -45,11 +45,12 @@ def heading(pixels):
 
 def edges(pixels, start, pitch, count):
     hits = 0
+    width = len(pixels)//4
     for x in range(start, start+pitch*count, pitch):
         total, shadow = 0, 0
         for i in range(4):
-            total += pixels[i*WIDTH+x-20]//65536
-            shadow += pixels[i*WIDTH+x-21]//65536
+            total += pixels[i*width+x-20]//65536
+            shadow += pixels[i*width+x-21]//65536
         if total >= 4*60 and total-shadow > 4*32:
             hits += 1
     return hits
@@ -98,9 +99,10 @@ def currency_slot(pixels, x):
 
 def slot(pixels, x, half):
     lit, colour, mid = 0, 0, 0
+    width = len(pixels)//4
     for y in range(4):
         for dx in range(-half, half, 2):
-            p = pixels[y*WIDTH+x-20+dx]
+            p = pixels[y*width+x-20+dx]
             r, g, b = p//65536, p//256%256, p%256
             if r+g+b > 150:
                 lit += 1
@@ -108,10 +110,11 @@ def slot(pixels, x, half):
                 mid += 1
             if abs(r-b) > 22 or abs(g-b) > 22:
                 colour += 1
+        # Neither count can decrease. An empty decision still needs all rows.
+        if colour >= half or (colour >= 4 and lit >= half):
+            return "OCCUPIED"
     if not lit and not colour and 2*half <= mid and mid < 4*half:
         return "EMPTY"
-    if colour >= half or (colour >= 4 and lit >= half):
-        return "OCCUPIED"
     return "UNKNOWN"
 
 def main(ctx):
@@ -123,8 +126,6 @@ def main(ctx):
     if currency:
         rows = CURRENCY
     elif gems:
-        # A new level group starts every 107 px when each fits on one row.
-        # The parent checks the item count against the tab's capacity footer.
         rows = [(322+107*r, range(72, 840, 64)) for r in range(7 if layout == "GEMS_VISIBLE" else 1)]
     else:
         rows = grid_rows(24 if quad else 12, start)
@@ -134,25 +135,45 @@ def main(ctx):
     offset = len(tops)
     for i, pair in enumerate(rows):
         tops.append((pair[0]-(16 if currency and i < 9 else 2))//4*4)
-    pid, stamp, strips = read_rows(tops, 4)
+    # One wrap replaces a 107 px group step with a 64 px row step. Read
+    # both paths in the same frame. The last gem sample is at x=802.
+    visible = layout == "GEMS_VISIBLE"
+    if visible:
+        tops.extend([(y-43-2)//4*4 for y, _ in rows[1:]])
+    pid, stamp, strips = read_rows(tops, 4, 784 if visible else WIDTH)
     if not stamp.endswith("Z"):
         return job.fail(code="STASH_STALE", message="Invalid batch time")
     if not heading(strips[0]):
         return job.fail(code="STASH_HEADER", message="Open the keyboard stash and clear overlays")
     if currency and not currency_frame(strips[1]):
         return job.fail(code="STASH_CURRENCY", message="Currency slots not found")
-    cells = []
+    cells, continuation = [], 0
     for row, pair in enumerate(rows):
         y, xs = pair
         fixed = currency and row < 9
         pixels = strips[row+offset]
-        if gems and edges(pixels, 103, 64, 11) < 9:
-            if layout == "GEMS_VISIBLE" and row > 0:
+        if gems:
+            normal = edges(pixels, 103, 64, 11) >= 9
+            if row == 0 and not normal:
+                return job.fail(code="STASH_GEMS", message="First gem row not visible")
+            if row and (continuation or all([s["state"] == "OCCUPIED" for s in cells[-12:]])):
+                shifted = strips[offset+len(rows)+row-1]
+                has_shifted = edges(shifted, 103, 64, 11) >= 9
+                if normal and (continuation or has_shifted):
+                    return job.fail(code="STASH_GEMS_AMBIGUOUS", message="Conflicting gem row dividers")
+                if has_shifted:
+                    continuation = continuation or row+1
+                    pixels, y = shifted, y-43
+                elif not normal:
+                    break
+            elif not normal:
                 break
-            return job.fail(code="STASH_GEMS", message="First gem row not visible")
         if not gems and not currency and not grid_boundary(pixels):
             return job.fail(code="STASH_GRID", message="Missing grid boundary on %s row %d" % (layout, start+row+1))
         for col, x in enumerate(xs):
             state = currency_slot(pixels, x) if fixed else slot(pixels, x, 14 if quad else 28)
             cells.append({"row": start+row+1, "column": col+1, "x": x, "y": y, "state": state})
-    return {"processId": pid, "times": [stamp], "source": "resident-wgc", "cells": cells}
+    result = {"processId": pid, "times": [stamp], "source": "resident-wgc", "cells": cells}
+    if continuation:
+        result["gemContinuationRow"] = continuation
+    return result

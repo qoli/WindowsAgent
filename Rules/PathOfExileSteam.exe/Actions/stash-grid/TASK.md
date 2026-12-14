@@ -4,12 +4,16 @@ Internal resident WGC sweep. Require the 2560x1440 Steam keyboard HUD and
 a clear stash heading. The parent owns the normal or quad tab type. Verify
 the fixed grid boundary on those pages, the seven socket frames on currency
 tabs or the twelve gem slots at the top of a gem tab. GEMS_VISIBLE measures
-up to seven consecutive single-row groups at 107-pixel intervals. Stop at the
-first missing group. This does not establish coverage of wrapped or scrolled
-groups. GEMS_FIRST_ROW retains its single-row contract. Reject a missing
-layout signature. Read the title, layout evidence and all candidate rows in one
-resident WGC frame. Request at most 13 fixed strips of 848 × 4 native
-pixels. Validate the entire ordered batch and reject a missing, malformed
+up to seven visual rows. Level groups start 107 pixels apart. After a full
+row, allow one continuation at +64 pixels on the page. Require its own
+divider signature, reject competing rails, and report the one-based
+gemContinuationRow when present. Subsequent groups start 107 pixels
+below the preceding visual row. Stop at a missing row. The caller checks
+the footer for coverage. Scrolling and more wraps are outside this scope.
+GEMS_FIRST_ROW retains its single-row contract. Reject a missing first row.
+Read the title and all candidate rows in one resident WGC frame. Use at
+most 14 strips of 784 × 4 native pixels for visible gems or 13 strips of
+848 × 4 for other layouts. Validate the ordered batch and reject a missing, malformed
 or reordered strip. Return the single shared UTC timestamp in times and
 the native slot centres. Do not return any pixels.
 

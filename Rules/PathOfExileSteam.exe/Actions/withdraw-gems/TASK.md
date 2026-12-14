@@ -3,8 +3,8 @@
 Use at a safe town or hideout on the Traditional Chinese Steam client with
 the keyboard HUD at 2560×1440, default scale. Require an empty cursor, no
 overlay or pressed controls, and exclusive input and clipboard access. Open
-the personal gem tab sorted by level at the top with no filters, one row
-per group and up to seven groups. Pin the tab list. Leave the pointer on
+the personal gem tab sorted by level at the top with no filters and up to
+seven fully visible rows. One group may occupy two rows. Pin the tab list. Leave the pointer on
 the stash footer. Read the selected tab index, used count and current PID.
 
 Pass mode PREVIEW or APPLY, expectedProcessId, tabIndex (one-based),
@@ -47,10 +47,14 @@ Example gem lists for the two methods follow.
    level names. Reserve distinct sources and check capacity. PREVIEW returns
    PLANNED with unchanged counts.
 2. Process sources bottom right first to tolerate closing gaps or removal of
-   an empty level group. Recheck both grids and tab, then copy the exact
+   an empty level group. Bind the scan's optional gemContinuationRow to each
+   new grid. Verify every native centre, including the 64-pixel continuation
+   and the 107-pixel increments between groups. Recheck both grids and tab, then copy the exact
    source again. Reject stale or changed evidence before the single transfer.
 3. Require exactly one new inventory cell, an identical destination header
-   and one fewer gem in the selected group. Verify the other cells, selected
+   and one fewer gem in the selected group. Allow compaction across that
+   group's row boundary, including collapse from 13 to 12, only when the
+   resulting row geometry and the entire grid agree. Verify the other cells, selected
    tab and final board. Report VERIFIED and observed positions in request
    order only after all checks. The caller independently checks the footer,
    inventory and released controls.

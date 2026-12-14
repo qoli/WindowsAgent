@@ -19,6 +19,16 @@
     "elapsedMs"
   ],
   "properties": {
+    "gemContinuationRow": {"type": "integer", "minimum": 2, "maximum": 7},
+    "verifiedGrid": {
+      "type": "object", "additionalProperties": false,
+      "required": ["selected", "tabCount", "capturedAt"],
+      "properties": {
+        "selected": {"type": "integer", "minimum": 0, "maximum": 24},
+        "tabCount": {"type": "integer", "minimum": 0, "maximum": 24},
+        "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48}
+      }
+    },
     "schemaVersion": {
       "const": 2
     },

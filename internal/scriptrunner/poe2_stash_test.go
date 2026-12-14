@@ -87,12 +87,24 @@ func readStash(t *testing.T, b *stashBroker) ([]stashSlot, error) {
 		return nil, err
 	}
 	var result struct {
-		Cells []stashSlot
-		Times []string
+		Cells              []stashSlot
+		Times              []string
+		GemContinuationRow int
 	}
 	err = json.Unmarshal(out, &result)
 	if err == nil && (len(result.Times) != 1 || b.calls != 1) {
 		t.Fatal("expected exactly one source frame", result.Times, b.calls)
+	}
+	if err == nil && b.layout == "GEMS_VISIBLE" {
+		wrap := 0
+		for i := 12; i < len(result.Cells); i += 12 {
+			if result.Cells[i].Y-result.Cells[i-12].Y == 64 {
+				wrap = i/12 + 1
+			}
+		}
+		if result.GemContinuationRow != wrap {
+			t.Fatalf("reported continuation %d, measured %d", result.GemContinuationRow, wrap)
+		}
 	}
 	return result.Cells, err
 }
@@ -146,5 +158,70 @@ func TestPoE2ObscuredStashCurrency(t *testing.T) {
 	slots, err := readStash(t, &stashBroker{layout: "CURRENCY", bad: "dark"})
 	if err != nil || slots[0].State != "UNKNOWN" {
 		t.Fatalf("dark slots treated as known: %v", err)
+	}
+}
+
+func TestPoE2GemRowsWithContinuation(t *testing.T) {
+	// The second line has no level heading. Exercise every legal position
+	// for it, including the final visible row and a full last column.
+	for wrap := 2; wrap <= 7; wrap++ {
+		t.Run(fmt.Sprint(wrap), func(t *testing.T) {
+			bands := map[int]int{}
+			for row := 1; row <= 7; row++ {
+				y := 322 + (row-1)*107
+				if row >= wrap {
+					y -= 43
+				}
+				count := 2
+				if row == wrap-1 {
+					count = 12
+				} else if row == wrap {
+					count = 5
+				}
+				bands[(y-2)/4*4] = count
+			}
+			b := &stashBroker{layout: "GEMS_VISIBLE", pixel: func(x, y int) int {
+				if y == 88 {
+					return 0xffdf80
+				}
+				if n := bands[y/4*4]; n > 0 {
+					if (x-39)%64 == 0 {
+						return 0x806050
+					}
+					if x >= 42 && x < 40+n*64 {
+						return 0x050560
+					}
+				}
+				if x%5 == 0 {
+					return 0x080808
+				}
+				return 0x141414
+			}}
+			cells, err := readStash(t, b)
+			if err != nil || len(cells) != 84 {
+				t.Fatalf("visible rows: %d, %v", len(cells), err)
+			}
+			for i, c := range cells {
+				want := "EMPTY"
+				if c.Column <= bands[(c.Y-2)/4*4] {
+					want = "OCCUPIED"
+				}
+				pitch := 107
+				if c.Row == wrap {
+					pitch = 64
+				}
+				if c.Row != i/12+1 || c.Column != i%12+1 || c.X != 72+64*(i%12) || c.State != want ||
+					bands[(c.Y-2)/4*4] == 0 || i >= 12 && c.Y-cells[i-12].Y != pitch {
+					t.Fatalf("bad cell %d: %+v want %s", i, c, want)
+				}
+			}
+			// Two sets of dividers for the same row are not a license to
+			// pick whichever one happens to match the expected count.
+			bands[(322+(wrap-1)*107-2)/4*4] = 2
+			b.calls = 0
+			if _, err = readStash(t, b); err == nil {
+				t.Fatal("accepted competing gem rails")
+			}
+		})
 	}
 }

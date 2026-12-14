@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 1,
+  "version": 2,
   "title": "Pick up an identified gem on the verified level grid",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

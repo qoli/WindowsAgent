@@ -9,6 +9,7 @@
     "cells"
   ],
   "properties": {
+    "gemContinuationRow": {"type": "integer", "minimum": 2, "maximum": 7},
     "processId": {
       "type": "integer",
       "minimum": 1,

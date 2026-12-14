@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 2,
+  "version": 3,
   "title": "Measure a hovered stash item in grid cells",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

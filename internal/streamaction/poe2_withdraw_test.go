@@ -17,6 +17,7 @@ import (
 // Model the item's actual location separately from successful input delivery.
 type gemUI struct {
 	placement                                           *Package
+	scan                                                *Package
 	fault                                               string
 	clock                                               int
 	now                                                 time.Time
@@ -39,8 +40,24 @@ func (u *gemUI) cell() int {
 	return ((u.y-823)/70)*12 + (u.x-1731)/70
 }
 
+func (u *gemUI) source() (int, int) {
+	y := 322
+	for i, group := range u.rows {
+		for j := 0; j < len(group); j += 12 {
+			if j > 0 {
+				y += 64
+			}
+			if u.y == y {
+				return i, j + (u.x-72)/64
+			}
+		}
+		y += 107
+	}
+	panic("unexpected gem row")
+}
+
 func (u *gemUI) takeSource() {
-	i, j := (u.y-322)/107, (u.x-72)/64
+	i, j := u.source()
 	u.cursor = u.rows[i][j]
 	if u.fault == "gap" {
 		u.rows[i][j] = ""
@@ -103,11 +120,18 @@ func (u *gemUI) Call(ctx context.Context, id string, in snapshotObject) (json.Ra
 		}
 		out["cells"] = cells
 	case "poe2/stash-scan", "poe2/stash-grid":
+		if id == "poe2/stash-scan" && u.scan != nil {
+			return (Runner{Sleep: immediateSleep, Now: func() time.Time { return u.now }}).Run(ctx, u.scan, in, u, &fixtureReporter{})
+		}
 		slots := []snapshotObject{}
-		count := 0
-		for i, row := range u.rows {
-			for j := 0; j < 12; j++ {
-				slot := snapshotObject{"row": i + 1, "column": j + 1, "state": "EMPTY", "x": 72 + 64*j, "y": 322 + 107*i}
+		count, y := 0, 322
+		for _, row := range u.rows {
+			for j := 0; j < max(1, (len(row)+11)/12)*12; j++ {
+				if j == 12 {
+					y += 64
+					out["gemContinuationRow"] = len(slots)/12 + 1
+				}
+				slot := snapshotObject{"row": len(slots)/12 + 1, "column": j%12 + 1, "state": "EMPTY", "x": 72 + 64*(j%12), "y": y}
 				if j < len(row) && row[j] != "" {
 					h := gemHeader(row[j])
 					slot["state"], slot["itemClass"], slot["rarity"], slot["name"] = "OCCUPIED", h[0], h[1], h[2]
@@ -116,6 +140,7 @@ func (u *gemUI) Call(ctx context.Context, id string, in snapshotObject) (json.Ra
 				}
 				slots = append(slots, slot)
 			}
+			y += 107
 		}
 		if id == "poe2/stash-scan" {
 			if in["layout"] != "GEMS_VISIBLE" || in["mode"] != "ITEMS" || in["modifier"] != "WIN_AS_CTRL" || in["expectedProcessId"] != int64(7) {
@@ -127,6 +152,10 @@ func (u *gemUI) Call(ctx context.Context, id string, in snapshotObject) (json.Ra
 			}
 		} else if u.fault == "grid" {
 			slots[1]["state"] = "UNKNOWN"
+		} else if u.fault == "moved-rail" && u.parks > 0 {
+			delete(out, "gemContinuationRow")
+		} else if u.fault == "bad-center" {
+			slots[len(slots)-1]["y"] = 999
 		}
 		out["cells"] = slots
 	case "poe2/stash-move", "poe2/inventory-move":
@@ -140,7 +169,8 @@ func (u *gemUI) Call(ctx context.Context, id string, in snapshotObject) (json.Ra
 		}
 		out["status"] = "FRESH"
 		if id == "poe2/stash-copy" {
-			v := u.rows[(u.y-322)/107][(u.x-72)/64]
+			i, j := u.source()
+			v := u.rows[i][j]
 			if u.fault == "source" || u.fault == "second" && u.places == 1 {
 				v = "b5"
 			}
@@ -187,7 +217,7 @@ func (u *gemUI) Call(ctx context.Context, id string, in snapshotObject) (json.Ra
 		if u.x < 1000 {
 			u.takeSource()
 			// Deliberately non-linear, non-bottom-row selection.
-			dst := []int{23, 0, 39}[u.shortcuts-1]
+			dst := []int{23, 0, 39, 8, 25}[u.shortcuts-1]
 			if u.bag[dst] != "" {
 				return nil, errors.New("simulated game slot busy")
 			}
@@ -480,6 +510,144 @@ func TestPoE2ExplicitGemMethods(t *testing.T) {
 				dst := (item.InventoryRow-1)*12 + item.InventoryColumn - 1
 				if dst != targets[i] || tc.fault != "preview" && u.bag[dst] != []string{"a5", "b1", "b1"}[i] {
 					t.Fatalf("unverified destination %d in %s", dst, raw)
+				}
+			}
+		})
+	}
+}
+
+func TestPoE2WrappedGemBindings(t *testing.T) {
+	_, _, inputs := gemWorkflow(t, "withdraw-gems")
+	for row := 1; row < 7; row++ {
+		y := 322 + row*107 - 43
+		for col := 0; col < 12; col++ {
+			x := 72 + 64*col
+			for _, name := range []string{"stash-move", "stash-copy", "gem-quick-click", "gem-pick"} {
+				point := snapshotObject{"expectedProcessId": 7, "x": x, "y": y}
+				switch name {
+				case "gem-pick":
+					point["x"], point["y"] = (x*3+2)/4, (y*3+2)/4
+				case "stash-copy", "gem-quick-click":
+					point["modifier"] = "WIN_AS_CTRL"
+				}
+				binding := inputs["poe2/"+name]
+				if err := binding.ValidateInput(point); err != nil {
+					t.Fatal(name, point, err)
+				}
+				point["y"] = point["y"].(int) + 1
+				if binding.ValidateInput(point) == nil {
+					t.Fatal(name, "accepted off-centre", point)
+				}
+			}
+		}
+	}
+}
+
+func TestPoE2WrappedGemTransfer(t *testing.T) {
+	pkg, placement, validators := gemWorkflow(t, "withdraw-gems")
+	scan, _, _ := gemWorkflow(t, "stash-scan")
+	for _, tc := range []struct {
+		name, method, fault, code string
+		supports, clicks          int
+	}{
+		{"full-batch", "QUICK", "", "", 17, 5},
+		{"empty-leading-group", "QUICK", "", "", 17, 5},
+		{"collapse", "QUICK", "", "", 13, 5},
+		{"collapse-positioned", "POSITIONED", "", "", 13, 5},
+		{"preview", "QUICK", "preview", "", 17, 0},
+		{"changed-rails", "QUICK", "moved-rail", "occupancy", 17, 0},
+		{"mismatch", "QUICK", "count", "COUNT_MISMATCH", 17, 0},
+		{"wrong-row", "QUICK", "bad-center", "SOURCE_GEOMETRY", 17, 0},
+		{"cancel", "QUICK", "cancel-hover", "cancel", 17, 0},
+		{"additional-removal", "QUICK", "removed-extra", "STASH_DELTA", 17, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			group := strings.Fields(strings.Repeat("b1 ", 6) + strings.Repeat("b2 ", tc.supports-6))
+			// Six groups, seven rows. The first group can remain in place
+			// after the batch, or disappear and shift the entire grid up.
+			rows := [][]string{
+				{"a6", "a6", "a6", "a6", "a6", "c6"}, {"c5", "a5"},
+				{"a4", "a4", "a4"}, {"a3", "a3", "a3", "a3"}, {"a2"}, group,
+			}
+			wantGroups := 6
+			if tc.name == "empty-leading-group" {
+				rows[0] = []string{"a6", "a6", "c6"}
+				wantGroups--
+			}
+			count := 0
+			for _, row := range rows {
+				count += len(row)
+			}
+			u := &gemUI{placement: placement, scan: scan, fault: tc.fault, cancel: cancel, now: time.Now(), inputs: validators, rows: rows}
+			u.bag[49] = "keep"
+			gems := []any{
+				snapshotObject{"kind": "SKILL", "level": 6}, snapshotObject{"kind": "SKILL", "level": 6},
+				snapshotObject{"kind": "SPIRIT", "level": 6}, snapshotObject{"kind": "SUPPORT", "level": 1},
+				snapshotObject{"kind": "SUPPORT", "level": 2},
+			}
+			if tc.method == "POSITIONED" {
+				for i, g := range gems {
+					g.(snapshotObject)["inventoryRow"] = 2
+					g.(snapshotObject)["inventoryColumn"] = i + 1
+				}
+			}
+			in := snapshotObject{"method": tc.method, "gems": gems, "mode": "APPLY", "tabIndex": 3, "expectedProcessId": 7, "expectedCount": count, "modifier": "WIN_AS_CTRL"}
+			if tc.fault == "count" {
+				in["expectedCount"] = count + 1
+			}
+			if tc.fault == "preview" {
+				in["mode"] = "PREVIEW"
+			}
+			rep := &fixtureReporter{}
+			raw, err := (Runner{Sleep: immediateSleep, Now: func() time.Time { return u.now }}).Run(ctx, pkg, in, u, rep)
+			if tc.code != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.code) {
+					t.Fatalf("want %s got %v", tc.code, err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if u.shortcuts+u.picks != tc.clicks || u.bag[49] != "keep" || u.cursor != "" {
+				t.Fatalf("unexpected clicks or mutation: %d/%d", u.shortcuts, u.picks)
+			}
+			if tc.code != "" {
+				return
+			}
+			var result struct {
+				Result                                 string
+				Verified, InitialCount, RemainingCount int
+				Items                                  []struct{ SourceRow, SourceColumn, InventoryRow, InventoryColumn int }
+			}
+			if json.Unmarshal(raw, &result) != nil || result.Verified != tc.clicks || result.InitialCount != count || result.RemainingCount != count-tc.clicks || len(result.Items) != 5 ||
+				result.Items[4].SourceRow != 7 || result.Items[4].SourceColumn != tc.supports-12 {
+				t.Fatalf("bad result %s", raw)
+			}
+			if tc.clicks == 0 {
+				if result.Result != "PLANNED" {
+					t.Fatal("preview mutated")
+				}
+				return
+			}
+			if result.Result != "VERIFIED" || len(u.rows) != wantGroups || len(u.rows[wantGroups-1]) != tc.supports-2 {
+				t.Fatal("incorrect group compaction")
+			}
+			if tc.name == "full-batch" {
+				want := [][2]int{{1, 5}, {1, 4}, {1, 6}, {6, 6}, {7, 5}}
+				if result.InitialCount != 33 || result.RemainingCount != 28 {
+					t.Fatal("incorrect count across two support rows")
+				}
+				for i, item := range result.Items {
+					if [2]int{item.SourceRow, item.SourceColumn} != want[i] {
+						t.Fatal("unexpected gem reservation", item)
+					}
+				}
+			}
+			for i, want := range []string{"a6", "a6", "c6", "b1", "b2"} {
+				v := result.Items[i]
+				if u.bag[(v.InventoryRow-1)*12+v.InventoryColumn-1] != want {
+					t.Fatal("wrong gem", i)
 				}
 			}
 		})

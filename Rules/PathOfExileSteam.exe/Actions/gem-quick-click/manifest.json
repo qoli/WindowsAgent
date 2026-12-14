@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 1,
+  "version": 2,
   "title": "Ctrl-click a verified gem at the current cursor",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
