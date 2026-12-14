@@ -53,8 +53,11 @@ func TestStoreReportsUnmatchedExplicitly(t *testing.T) {
 	}
 }
 
-func TestStoreAllowsRootAgentsDevelopmentContract(t *testing.T) {
+func TestStoreAllowsRootGuideAndFinderMetadata(t *testing.T) {
 	root := testRulesRoot(t)
+	if err := os.WriteFile(filepath.Join(root, ".DS_Store"), []byte("metadata"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(root, AgentsFilename), []byte("# Rules\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -632,7 +632,7 @@ func (s *Store) ruleDirectories() ([]string, error) {
 	result := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		if !entry.IsDir() {
-			if entry.Name() == AgentsFilename {
+			if entry.Name() == AgentsFilename || (entry.Name() == ".DS_Store" && entry.Type().IsRegular()) {
 				continue
 			}
 			return nil, fmt.Errorf("unexpected file in rules directory: %s", entry.Name())
