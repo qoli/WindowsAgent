@@ -6,11 +6,10 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 
+	"github.com/qoli/WindowsAgent/internal/assistpowershell"
 	installerscripts "github.com/qoli/WindowsAgent/scripts"
 )
 
@@ -33,9 +32,11 @@ func runInstaller(ctx context.Context, request Request, script string) error {
 		}
 	}
 	scriptPath := filepath.Join(scriptDir, "install.ps1")
-	command := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath)
-	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	command.Env = append(os.Environ(),
+	command, err := assistpowershell.File(ctx, scriptPath)
+	if err != nil {
+		return err
+	}
+	command.Env = append(command.Env,
 		"WINDOWSAGENT_SETUP_OPERATION="+string(request.Operation),
 		"WINDOWSAGENT_RELEASE_STAGE="+request.StageDir,
 		"WINDOWSAGENT_RELEASE_CATALOG="+request.CatalogPath,

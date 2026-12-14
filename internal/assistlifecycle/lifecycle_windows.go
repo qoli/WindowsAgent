@@ -11,9 +11,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strings"
-	"syscall"
+
+	"github.com/qoli/WindowsAgent/internal/assistpowershell"
 )
 
 //go:embed lifecycle.ps1
@@ -33,9 +33,11 @@ func run(ctx context.Context, action, dataDir string) (Facts, error) {
 	if err := script.Close(); err != nil {
 		return Facts{}, fmt.Errorf("close WindowsAgent lifecycle script: %w", err)
 	}
-	command := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", name)
-	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	command.Env = append(os.Environ(), "WINDOWSAGENT_LIFECYCLE_ACTION="+action, "WINDOWSAGENT_INSTALL_DATA_DIR="+dataDir)
+	command, err := assistpowershell.File(ctx, name)
+	if err != nil {
+		return Facts{}, err
+	}
+	command.Env = append(command.Env, "WINDOWSAGENT_LIFECYCLE_ACTION="+action, "WINDOWSAGENT_INSTALL_DATA_DIR="+dataDir)
 	output, err := command.CombinedOutput()
 	if err != nil {
 		return Facts{}, fmt.Errorf("%s WindowsAgent: %w: %s", action, err, strings.TrimSpace(string(output)))

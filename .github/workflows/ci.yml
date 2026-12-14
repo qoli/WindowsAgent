@@ -80,7 +80,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python scripts/package-assist-gui.py --gui .release/assist-gui --backend .release/windows-assist-backend.exe --output .release/public
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          go test -count=1 ./internal/bootstrap ./internal/assist... ./cmd/windows-runtime
+          go test -count=1 ./internal/bootstrap ./internal/assist... ./cmd/windows-runtime ./scripts
       - uses: actions/upload-artifact@v4
         with:
           name: assist-gui-candidate

@@ -5,11 +5,12 @@ package installerscripts
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/qoli/WindowsAgent/internal/assistpowershell"
 )
 
 func TestDeploymentMappingSupportsAssistAndConfiguredCompanions(t *testing.T) {
@@ -70,7 +71,11 @@ Assert-Rejected $internalTarget "unexpectedly owns internal binary"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path).CombinedOutput()
+	cmd, err := assistpowershell.File(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("native mapping test: %v\n%s", err, output)
 	}

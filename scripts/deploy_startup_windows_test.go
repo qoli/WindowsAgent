@@ -5,12 +5,12 @@ package installerscripts
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
+
+	"github.com/qoli/WindowsAgent/internal/assistpowershell"
 )
 
 // Exercise the real coordinator and real file transactions in a temporary
@@ -37,8 +37,10 @@ func TestDeploymentStartupTransaction(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", testFile)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	cmd, err := assistpowershell.File(ctx, testFile)
+	if err != nil {
+		t.Fatal(err)
+	}
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "transactions verified") {
 		t.Fatalf("fixture: %v\n%s", err, out)
