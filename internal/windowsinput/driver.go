@@ -71,6 +71,9 @@ type ScreenPointerClickRequest struct {
 }
 
 type PointerEvidence struct {
+	// BeforeMove preserves the existing preflight sample for a button-free
+	// move. It is internal evidence, separate from the commanded endpoint.
+	BeforeMove     *PointerState `json:"-"`
 	Observed       *PointerState
 	Backend        string
 	ReferenceX     int

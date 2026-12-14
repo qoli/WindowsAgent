@@ -4,13 +4,61 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/qoli/WindowsAgent/internal/inputaction"
+	lifecycle "github.com/qoli/WindowsAgent/internal/invocation"
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
+	"github.com/qoli/WindowsAgent/internal/scriptlaunch"
 	"github.com/qoli/WindowsAgent/internal/windowsinput"
 )
+
+func TestRuleMoveReadbackTerminalEvidence(t *testing.T) {
+	const detail = "move-screen cursor or button readback mismatch reason=position requested=(38,40) before=(7,9) observed=(37,40)"
+	move := &windowsinput.Error{Code: "INPUT_POINTER_MOVED", Stage: "verifying-move-screen", Cause: errors.New(detail)}
+	wrapped := fmt.Errorf("child Action game/child failed: %w", fmt.Errorf("child Action game/move failed: %w", move))
+	manager, _ := newTestManager(t, &fakeExecutor{err: wrapped})
+	resp, err := manager.Invoke(context.Background(), scriptlaunch.Invocation{Capability: "game/linear", Inputs: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := collectUntilTerminal(t, manager, resp.InvocationID, resp.Watch.AfterCursor)
+	if names := strings.Join(eventTypes(events), ","); names != "action.started,action.failed" {
+		t.Fatalf("events=%s", names)
+	}
+	var terminal Invocation
+	if err := json.Unmarshal(events[1].Payload, &terminal); err != nil {
+		t.Fatal(err)
+	}
+	status, err := manager.Get(resp.InvocationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, record := range []Invocation{terminal, status} {
+		if record.State != StateFailed || record.Error != wrapped.Error() || record.ErrorCode != move.Code || record.ErrorStage != move.Stage || len(record.Output) != 0 {
+			t.Fatalf("lost terminal diagnostic %+v", record)
+		}
+	}
+}
+
+func TestJoinedMoveFailureKeepsReleasePriority(t *testing.T) {
+	move := &windowsinput.Error{Code: "INPUT_POINTER_BUSY", Stage: "verifying-move-screen", Cause: errors.New("buttons after move")}
+	release := &windowsinput.Error{Code: "INPUT_RELEASE_FAILED", Stage: "releasing-input", Cause: errors.New("release failed")}
+	var failure *lifecycle.Failure
+	other := &windowsinput.Error{Code: "INPUT_FOREGROUND_CHANGED", Stage: "checking-foreground", Cause: errors.New("foreground changed")}
+	for _, err := range []error{move, errors.Join(move, other)} {
+		if !errors.As(inputFailure(err), &failure) || failure.OverridesCancellation || failure.Code != move.Code || failure.Stage != move.Stage {
+			t.Fatalf("ordinary failure changed priority: %v", err)
+		}
+	}
+	err := fmt.Errorf("child Action failed: %w", errors.Join(move, fmt.Errorf("compensation: %w", release)))
+	got := inputFailure(err)
+	if !errors.As(got, &failure) || !failure.OverridesCancellation || failure.Code != release.Code || failure.Stage != release.Stage || !errors.Is(got, move) || !errors.Is(got, release) {
+		t.Fatalf("release failure not preserved: %v", got)
+	}
+}
 
 func TestDirectDragRecordsNativePathWithoutRule(t *testing.T) {
 	manager, _ := newTestManager(t, &fakeExecutor{})

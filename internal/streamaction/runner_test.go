@@ -13,6 +13,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/capture"
 	"github.com/qoli/WindowsAgent/internal/eventstream"
 	"github.com/qoli/WindowsAgent/internal/scriptlaunch"
+	"github.com/qoli/WindowsAgent/internal/windowsinput"
 )
 
 type fixtureCaller struct{ calls int }
@@ -566,6 +567,52 @@ def main(ctx):
 	_, err = (Runner{}).Run(context.Background(), pkg, map[string]any{"enabled": true}, &fixtureCaller{}, &fixtureReporter{})
 	if err == nil || !contains(err.Error(), "event schema") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestCancellationPreservesChildReleaseAfterMoveFailure(t *testing.T) {
+	move := &windowsinput.Error{Code: "INPUT_POINTER_MOVED", Stage: "verifying-move-screen", Cause: errors.New("cursor drift")}
+	release := &windowsinput.Error{Code: "INPUT_RELEASE_FAILED", Stage: "releasing-input", Cause: errors.New("failed to release")}
+	for _, method := range []string{"call", "try_call"} {
+		root := writeFixturePackage(t, `
+def main(ctx):
+    action.`+method+`(id="game/child", inputs={})
+    return {"done": True, "sequence": 0}
+`)
+		pkg, err := Load(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			name string
+			err  error
+		}{
+			{"ordinary", move},
+			{"failed_release", errors.Join(move, release)},
+			{"already_cancelled", errors.Join(context.Canceled, move, release)},
+		} {
+			t.Run(method+"/"+tc.name, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				calls := 0
+				caller := CallerFunc(func(context.Context, string, map[string]any) (json.RawMessage, error) {
+					calls++
+					cancel()
+					return nil, tc.err
+				})
+				output, err := (Runner{}).Run(ctx, pkg, map[string]any{"enabled": true}, caller, &fixtureReporter{})
+				if calls != 1 || len(output) != 0 || !errors.Is(err, context.Canceled) {
+					t.Fatalf("calls=%d output=%s error=%v", calls, output, err)
+				}
+				if errors.Is(tc.err, release) {
+					if !errors.Is(err, move) || !errors.Is(err, release) || strings.Count(err.Error(), context.Canceled.Error()) != 1 {
+						t.Fatalf("lost failure or duplicate cancellation: %v", err)
+					}
+				} else if err != context.Canceled {
+					t.Fatalf("ordinary cancellation changed: %v", err)
+				}
+			})
+		}
 	}
 }
 

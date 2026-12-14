@@ -110,12 +110,17 @@ func runGesture(ctx context.Context, dev pointerDevice, width, height int, g Poi
 		return out, err
 	}
 	x, y := state.X, state.Y
+	var beforeMove *PointerState
 	if g.Operation != PointerStateOperation {
 		if !inBounds(g.X, g.Y) {
 			return out, fmt.Errorf("pointer position (%d,%d) outside %dx%d", g.X, g.Y, width, height)
 		}
 		if err := requireButtonsUp(state); err != nil {
 			return out, err
+		}
+		if g.Operation == PointerMoveOperation {
+			initial := state
+			beforeMove = &initial
 		}
 		if err := check(); err != nil {
 			return out, err
@@ -159,7 +164,7 @@ func runGesture(ctx context.Context, dev pointerDevice, width, height int, g Poi
 	if err := check(); err != nil {
 		return out, err
 	}
-	return PointerEvidence{Backend: backend, ScreenX: x, ScreenY: y, ScreenWidth: width, ScreenHeight: height, Observed: &state}, nil
+	return PointerEvidence{Backend: backend, ScreenX: x, ScreenY: y, ScreenWidth: width, ScreenHeight: height, BeforeMove: beforeMove, Observed: &state}, nil
 }
 
 func requireButtonsUp(s PointerState) error {

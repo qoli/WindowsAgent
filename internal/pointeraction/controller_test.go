@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/qoli/WindowsAgent/internal/foreground"
 	"github.com/qoli/WindowsAgent/internal/windowsinput"
@@ -207,8 +209,9 @@ func TestRuleMoveScreenUsesProcessAndPositionReadback(t *testing.T) {
 		t.Fatalf("driver=%+v", d)
 	}
 	d.drift = 1
-	if _, err := c.Run(context.Background(), pkg, inputs, ruleID); err == nil {
-		t.Fatal("accepted cursor drift")
+	var failure *windowsinput.Error
+	if _, err := c.Run(context.Background(), pkg, inputs, ruleID); !errors.As(err, &failure) || failure.Code != "INPUT_POINTER_MOVED" || !strings.Contains(err.Error(), "observed=(2171,1170)") {
+		t.Fatalf("lost cursor drift: %v", err)
 	}
 	inputs["expectedProcessId"] = 8
 	if _, err := c.Run(context.Background(), pkg, inputs, ruleID); err == nil || d.gestureCalls != 2 {
@@ -217,5 +220,44 @@ func TestRuleMoveScreenUsesProcessAndPositionReadback(t *testing.T) {
 	inputs["y"] = 1103
 	if pkg.ValidateInput(inputs) == nil {
 		t.Fatal("accepted off-grid coordinate pair")
+	}
+}
+
+func TestMoveScreenReadbackDiagnostics(t *testing.T) {
+	start := time.Date(2026, 2, 2, 8, 0, 0, 0, time.FixedZone("fixture", 8*3600))
+	for _, tc := range []struct {
+		reason, code string
+		observed     *windowsinput.PointerState
+		want         string
+	}{
+		{"missing", "INPUT_POINTER_STATE_UNAVAILABLE", nil, "observed=unavailable"},
+		{"position", "INPUT_POINTER_MOVED", &windowsinput.PointerState{X: 1, Y: 0}, "observed=(1,0) leftDown=false rightDown=false middleDown=false"},
+		{"position", "INPUT_POINTER_MOVED", &windowsinput.PointerState{X: 17, Y: 35}, "observed=(17,35) leftDown=false rightDown=false middleDown=false"},
+		{"buttons", "INPUT_POINTER_BUSY", &windowsinput.PointerState{X: 17, Y: 34, LeftDown: true}, "observed=(17,34) leftDown=true rightDown=false middleDown=false"},
+		{"buttons", "INPUT_POINTER_BUSY", &windowsinput.PointerState{X: 17, Y: 34, MiddleDown: true}, "observed=(17,34) leftDown=false rightDown=false middleDown=true"},
+		{"position+buttons", "INPUT_POINTER_BUSY", &windowsinput.PointerState{X: 18, Y: 33, RightDown: true}, "observed=(18,33) leftDown=false rightDown=true middleDown=false"},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			e := windowsinput.PointerEvidence{BeforeMove: &windowsinput.PointerState{X: 1, Y: 0, SampledAt: start}, Observed: tc.observed}
+			if e.Observed != nil {
+				e.Observed.SampledAt = start.Add(350 * time.Microsecond)
+			}
+			err := verifyMoveReadback(17, 34, e)
+			var cause *windowsinput.Error
+			if !errors.As(err, &cause) || cause.Code != tc.code || cause.Stage != "verifying-move-screen" {
+				t.Fatalf("failure=%+v", cause)
+			}
+			want := "move-screen cursor or button readback mismatch reason=" + tc.reason + " requested=(17,34) before=(1,0) beforeAt=2026-02-02T00:00:00Z " + tc.want
+			if tc.observed != nil {
+				want += " sampledAt=2026-02-02T00:00:00.00035Z"
+			}
+			if err.Error() != want {
+				t.Fatalf("got %q want %q", err, want)
+			}
+		})
+	}
+	empty := verifyMoveReadback(0, 0, windowsinput.PointerEvidence{})
+	if empty == nil || strings.Contains(empty.Error(), "before=") || strings.Contains(empty.Error(), "sampledAt=") || strings.Contains(empty.Error(), "observed=(") {
+		t.Fatalf("fabricated evidence %v", empty)
 	}
 }

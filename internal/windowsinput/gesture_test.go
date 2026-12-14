@@ -10,6 +10,7 @@ import (
 
 type fakePointer struct {
 	state      PointerState
+	samples    int
 	moves      [][2]int
 	buttons    [][2]bool
 	notches    int
@@ -20,7 +21,10 @@ type fakePointer struct {
 	clipped    bool
 }
 
-func (d *fakePointer) sample() (PointerState, error) { return d.state, d.readErr }
+func (d *fakePointer) sample() (PointerState, error) {
+	d.samples++
+	return d.state, d.readErr
+}
 func (d *fakePointer) move(x, y int) error {
 	d.moves = append(d.moves, [2]int{x, y})
 	if d.failMove == len(d.moves) {
@@ -113,6 +117,25 @@ func TestDragPreflightAndRelease(t *testing.T) {
 	}
 }
 
+func TestMoveKeepsPreflightSampleWithoutResampling(t *testing.T) {
+	for _, clipped := range []bool{false, true} {
+		start := PointerState{X: 5, Y: 9, SampledAt: time.Unix(1234, 5678).UTC()}
+		dev := &fakePointer{state: start, clipped: clipped}
+		evidence, err := runGesture(context.Background(), dev, 200, 100, PointerGesture{
+			Operation: PointerMoveOperation, X: 103, Y: 94, CheckForeground: func() error { return nil },
+		})
+		if err != nil || dev.samples != 2 || len(dev.moves) != 1 || len(dev.buttons) != 0 {
+			t.Fatalf("gesture effects %+v err=%v", dev, err)
+		}
+		if evidence.BeforeMove == nil || *evidence.BeforeMove != start || evidence.Observed == nil || *evidence.Observed != dev.state || evidence.BeforeMove == evidence.Observed {
+			t.Fatalf("before=%+v observed=%+v", evidence.BeforeMove, evidence.Observed)
+		}
+		if evidence.ScreenX != 103 || evidence.ScreenY != 94 || clipped != (*evidence.Observed == start) {
+			t.Fatal("commanded position replaced measured state")
+		}
+	}
+}
+
 func TestStateMoveScrollAndRightClick(t *testing.T) {
 	for _, op := range []string{PointerStateOperation, PointerMoveOperation, PointerScrollOperation, PointerRightClickOperation} {
 		t.Run(op, func(t *testing.T) {
@@ -138,6 +161,9 @@ func TestStateMoveScrollAndRightClick(t *testing.T) {
 			}
 			if op == PointerStateOperation && (len(d.moves) != 0 || !got.Observed.LeftDown || got.ScreenX != 15) {
 				t.Fatalf("state=%+v, moves=%v", got, d.moves)
+			}
+			if op != PointerMoveOperation && got.BeforeMove != nil {
+				t.Fatal("unexpected pre-movement evidence for", op)
 			}
 			if op == PointerMoveOperation && (got.ScreenX != 97 || got.Observed.X != 15) {
 				t.Fatalf("requested vs observed: %+v", got)

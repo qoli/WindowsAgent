@@ -14,6 +14,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/capture"
 	"github.com/qoli/WindowsAgent/internal/eventstream"
 	"github.com/qoli/WindowsAgent/internal/scriptlaunch"
+	"github.com/qoli/WindowsAgent/internal/windowsinput"
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 	"go.starlark.net/syntax"
@@ -178,7 +179,8 @@ func (h *host) tryCall(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tu
 	decoded, err := h.invokeChild(actionID, inputMap)
 	if err != nil {
 		if h.ctx.Err() != nil {
-			return nil, h.ctx.Err()
+			// Let runtimeError retain any failed release across cancellation.
+			return nil, err
 		}
 		return toStarlark(map[string]any{
 			"ok":        false,
@@ -399,8 +401,14 @@ func sleepContext(ctx context.Context, duration time.Duration) error {
 }
 
 func runtimeError(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if cancelled := ctx.Err(); cancelled != nil {
+		if windowsinput.FindReleaseFailure(err) == nil {
+			return cancelled
+		}
+		if errors.Is(err, cancelled) {
+			return err
+		}
+		return errors.Join(cancelled, err)
 	}
 	if strings.Contains(err.Error(), "too many steps") {
 		return fmt.Errorf("streaming Action step limit exceeded: %w", err)

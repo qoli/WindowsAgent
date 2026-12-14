@@ -14,6 +14,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/windowsautomation"
 	"github.com/qoli/WindowsAgent/internal/windowsexec"
+	"github.com/qoli/WindowsAgent/internal/windowsinput"
 )
 
 const DirectPointerInputActionID = "windows/direct-pointer-input"
@@ -23,11 +24,14 @@ func hostAction(id, runtime string, interruptible bool) rules.Action {
 }
 
 func inputFailure(err error) error {
-	var failure *inputaction.Error
-	if !errors.As(err, &failure) {
+	if release := windowsinput.FindReleaseFailure(err); release != nil {
+		return &lifecycle.Failure{Cause: err, Code: release.Code, Stage: release.Stage, OverridesCancellation: true}
+	}
+	var failure *windowsinput.Error
+	if !errors.As(err, &failure) || failure == nil {
 		return err
 	}
-	return &lifecycle.Failure{Cause: err, Code: failure.Code, Stage: failure.Stage, OverridesCancellation: failure.Code == "INPUT_RELEASE_FAILED"}
+	return &lifecycle.Failure{Cause: err, Code: failure.Code, Stage: failure.Stage}
 }
 
 func inputResult(result any, err error) (json.RawMessage, error) {

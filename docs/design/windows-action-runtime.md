@@ -194,6 +194,29 @@ A Rule pointer package may require `expectedProcessId` to bind an operation
 to its preceding observation. The process must match the current foreground
 and the owning executable. This value never selects a background process.
 
+The Rule adapter checks the first native sample after a single move. A
+failed check stops the Action. It never resamples, moves again or waits
+for a different result. The error preserves the requested coordinates
+and any available preflight and post-move coordinates, UTC sample times
+and post-move button bits. The preflight comes from the driver's existing
+released-button check. A later cleanup gesture cannot replace these samples.
+
+| Readback reason | Input error code |
+| --- | --- |
+| `missing` | `INPUT_POINTER_STATE_UNAVAILABLE` |
+| `position` | `INPUT_POINTER_MOVED` |
+| `buttons` or `position+buttons` | `INPUT_POINTER_BUSY` |
+
+For an unhandled failure in a streaming Rule, the terminal event and
+invocation record include `errorCode` and `errorStage` (`verifying-move-screen`).
+The nested error text retains the sample details. If cancellation coincides
+with a child failure in `action.call` or `action.try_call`, a failed input
+release takes priority, even when joined after the readback error. Both
+causes remain in the terminal failure. Ordinary cancellation keeps its
+usual terminal state. Driver and foreground errors keep their original
+cause and stage. Successful Rule outputs and the direct pointer API keep
+their existing contracts.
+
 ### Internal Ctrl-click at the observed cursor
 
 A schema v2 pointer manifest may select `ctrl-click-current` with internal

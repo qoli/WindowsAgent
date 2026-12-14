@@ -171,10 +171,10 @@ func (c *Controller) moveScreen(ctx context.Context, pkg *Package, inputs map[st
 	if err != nil {
 		return nil, err
 	}
-	state := evidence.Observed
-	if state == nil || state.X != x || state.Y != y || state.LeftDown || state.RightDown || state.MiddleDown {
-		return nil, errors.New("move-screen cursor or button readback mismatch")
+	if err := verifyMoveReadback(x, y, evidence); err != nil {
+		return nil, err
 	}
+	state := evidence.Observed
 	result := map[string]any{
 		"schemaVersion": 1, "operation": OperationMoveScreen, "backend": evidence.Backend,
 		"screenWidth": evidence.ScreenWidth, "screenHeight": evidence.ScreenHeight,
@@ -184,4 +184,44 @@ func (c *Controller) moveScreen(ctx context.Context, pkg *Package, inputs map[st
 		return nil, err
 	}
 	return json.Marshal(result)
+}
+
+// Use only the samples from the original gesture. Compensation may already
+// have moved the cursor by the time a caller inspects the terminal failure.
+func verifyMoveReadback(x, y int, evidence windowsinput.PointerEvidence) error {
+	state := evidence.Observed
+	code, reason := "INPUT_POINTER_STATE_UNAVAILABLE", "missing"
+	if state != nil {
+		position := state.X != x || state.Y != y
+		buttons := state.LeftDown || state.RightDown || state.MiddleDown
+		switch {
+		case buttons && position:
+			code, reason = "INPUT_POINTER_BUSY", "position+buttons"
+		case buttons:
+			code, reason = "INPUT_POINTER_BUSY", "buttons"
+		case position:
+			code, reason = "INPUT_POINTER_MOVED", "position"
+		default:
+			return nil
+		}
+	}
+	// Keep the established prefix for callers that only receive the
+	// nested error string. Never substitute a requested point for a sample.
+	message := fmt.Sprintf("move-screen cursor or button readback mismatch reason=%s requested=(%d,%d)", reason, x, y)
+	if before := evidence.BeforeMove; before != nil {
+		message += fmt.Sprintf(" before=(%d,%d)", before.X, before.Y)
+		if !before.SampledAt.IsZero() {
+			message += " beforeAt=" + before.SampledAt.UTC().Format(time.RFC3339Nano)
+		}
+	}
+	if state == nil {
+		message += " observed=unavailable"
+	} else {
+		message += fmt.Sprintf(" observed=(%d,%d) leftDown=%t rightDown=%t middleDown=%t",
+			state.X, state.Y, state.LeftDown, state.RightDown, state.MiddleDown)
+		if !state.SampledAt.IsZero() {
+			message += " sampledAt=" + state.SampledAt.UTC().Format(time.RFC3339Nano)
+		}
+	}
+	return &windowsinput.Error{Code: code, Stage: "verifying-move-screen", Cause: errors.New(message)}
 }
