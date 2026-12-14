@@ -21,7 +21,6 @@ import (
 	"github.com/qoli/WindowsAgent/internal/actionrun"
 	"github.com/qoli/WindowsAgent/internal/artifact"
 	"github.com/qoli/WindowsAgent/internal/captureindicator"
-	"github.com/qoli/WindowsAgent/internal/companionlink"
 	"github.com/qoli/WindowsAgent/internal/config"
 	"github.com/qoli/WindowsAgent/internal/eventclient"
 	"github.com/qoli/WindowsAgent/internal/foreground"
@@ -215,7 +214,7 @@ func run() (runErr error) {
 	}
 
 	server := &http.Server{
-		Handler:           companionlink.Attach(cfg.DataDir, api.Handler()),
+		Handler:           api.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       5 * time.Second,
 		WriteTimeout:      0,

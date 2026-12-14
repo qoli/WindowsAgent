@@ -1,110 +1,21 @@
-"""Read reviewed Skills over the configured PC connection. No redirects, persistent account data or downloaded code."""
+"""Fetch standard Skill folders. All execution and working state belong to the Harness."""
 
+import argparse
 import hashlib
-import hmac
 import http.client
-import http.server
+import io
 import ipaddress
 import json
 import os
 import re
-import tempfile
 import socket
-import ssl
-import sys
-import time
+import stat
+import tempfile
+import zipfile
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import quote, urlsplit
 
 
-def digest(data):
-    return hashlib.sha256(data).hexdigest()
-
-
-IDENTITY = re.compile(r"[a-z0-9]+(?:[.-][a-z0-9]+)*")
-OPERATION = re.compile(r"[a-z][a-z0-9-]+")
-PIN = re.compile(r"[0-9a-f]{64}")
-METADATA = {"id", "version", "description", "effects", "requiresForeground"}
-
-
-def selection(meta):
-    return meta["id"] + "@" + meta["version"]
-
-
-def state_directory():
-    root = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    return root / "windowsagent" / "companion"
-
-
-def validate_catalog(doc):
-    if (
-        not isinstance(doc, dict)
-        or type(doc.get("protocol")) is not int
-        or doc["protocol"] != 1
-    ):
-        raise SystemExit("Unsupported Skill catalog")
-    fields = {"protocol", "skills", "accountSkill"}
-    if set(doc) != fields:
-        raise SystemExit("Unexpected Skill catalog fields")
-    entries = doc.get("skills")
-    if not isinstance(entries, list) or not (2 <= len(entries) <= 16):
-        raise SystemExit("Unsupported Skill catalog")
-    seen = set()
-    for meta in entries:
-        expected = METADATA | {"bundleSha256"}
-        if not isinstance(meta, dict) or set(meta) != expected:
-            raise SystemExit("Invalid Skill metadata")
-        if (
-            any(
-                not isinstance(meta[k], str)
-                or len(meta[k]) > 64
-                or not IDENTITY.fullmatch(meta[k])
-                for k in ("id", "version")
-            )
-            or meta["id"] in seen
-        ):
-            raise SystemExit("Invalid or duplicate Skill identity")
-        seen.add(meta["id"])
-        if (
-            not isinstance(meta["description"], str)
-            or not meta["description"].strip()
-            or len(meta["description"].encode()) > 1024
-        ):
-            raise SystemExit("Invalid Skill description")
-        if (
-            meta["effects"] not in (["account.read"], ["public.read"])
-            or (
-                meta["id"] == doc["accountSkill"]
-                and meta["effects"] != ["account.read"]
-            )
-            or meta["requiresForeground"] is not False
-        ):
-            raise SystemExit("Unsupported effects")
-        if not isinstance(meta["bundleSha256"], str) or not PIN.fullmatch(
-            meta["bundleSha256"]
-        ):
-            raise SystemExit("Invalid Skill digest")
-    if not isinstance(doc.get("accountSkill"), str) or doc["accountSkill"] not in seen:
-        raise SystemExit("Invalid account Skill")
-    return doc
-
-
-def release_pins():
-    # The dynamic consent URL is outside the catalog. Both pins must come
-    # from the local release, never from the peer or a selected guide.
-    try:
-        data = json.loads(Path(__file__).with_name("companion_trust.json").read_bytes())
-        pins = data["catalogSha256"], data["authorizationSha256"]
-        if all(PIN.fullmatch(pin) for pin in pins):
-            return pins
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    raise SystemExit("Invalid Companion release pins")
-
-
-REVIEWED_CATALOG, REVIEWED_AUTHORIZATION = release_pins()
-PROTOCOL = "windowsagent-companion/1"
-SERVER_NAME = "companion.windowsagent.invalid"
 PRIVATE = tuple(
     ipaddress.ip_network(prefix)
     for prefix in (
@@ -117,303 +28,258 @@ PRIVATE = tuple(
         "fc00::/7",
     )
 )
+NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+RESERVED = re.compile(r"(?i)^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\.|$)")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+MAX_ARCHIVE = 17 << 20
 
 
-def _dial(host, port):
-    # Resolve the selected PC once per connection. Do not attempt a second
-    # host, proxy, redirect, command or unencrypted request on failure.
-    family, kind, proto, _, address = socket.getaddrinfo(
-        host, port, type=socket.SOCK_STREAM
-    )[0]
-    if not any(ipaddress.ip_address(address[0]) in block for block in PRIVATE):
-        raise SystemExit("Companion requires a trusted LAN address")
-    sock = socket.socket(family, kind, proto)
-    try:
-        sock.settimeout(30)
-        sock.connect(address)
-        return sock
-    except BaseException:
-        sock.close()
-        raise
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
 
 
-def _upgrade(sock):
-    sock.sendall(
-        (
-            "GET /v1/companion HTTP/1.1\r\nHost: windowsagent.invalid\r\n"
-            f"Connection: Upgrade\r\nUpgrade: {PROTOCOL}\r\n\r\n"
-        ).encode("ascii")
+def check(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def rule_path(rule):
+    check(
+        isinstance(rule, str)
+        and rule.lower().endswith(".exe")
+        and not RESERVED.match(rule)
+        and not any(c in rule for c in "/\\:\0\r\n"),
+        "Invalid Rule identity",
     )
-    with http.client.HTTPResponse(sock) as response:
-        response.begin()
-        if response.status != 101:
-            if (
-                response.status == 503
-                and response.read(128).strip() == b"COMPANION_IDENTITY_UNAVAILABLE"
-            ):
-                raise SystemExit("COMPANION_IDENTITY_UNAVAILABLE")
-            raise SystemExit(f"COMPANION_UNAVAILABLE (HTTP {response.status})")
-        pin = response.getheader("Companion-Certificate-SHA256", "")
-        if (
-            response.getheader("Upgrade") != PROTOCOL
-            or response.getheader("Connection", "").lower() != "upgrade"
-            or not PIN.fullmatch(pin)
-        ):
-            raise SystemExit("Invalid Companion upgrade")
-        return pin
+    return "/v1/skills/" + quote(rule, safe="$&+:=@-._~")
+
+
+def validate_catalog(groups):
+    check(isinstance(groups, list), "Invalid Skill catalog")
+    seen = set()
+    for group in groups:
+        check(
+            isinstance(group, dict) and set(group) == {"id", "skills"}, "Invalid Rule"
+        )
+        rule = group["id"]
+        base = rule_path(rule)
+        check(rule.lower() not in seen, "Duplicate Rule")
+        seen.add(rule.lower())
+        entries = group["skills"]
+        check(isinstance(entries, list) and len(entries) <= 32, "Invalid Skill list")
+        names = set()
+        for entry in entries:
+            check(
+                isinstance(entry, dict)
+                and set(entry) == {"name", "description", "entry", "download", "sha256"}
+                and all(isinstance(v, str) for v in entry.values()),
+                "Invalid Skill metadata",
+            )
+            name = entry["name"]
+            prefix = base + "/" + name
+            check(
+                NAME.fullmatch(name)
+                and len(name) <= 64
+                and name not in names
+                and entry["description"].strip()
+                and len(entry["description"]) <= 1024
+                and entry["entry"] == prefix + "/SKILL.md"
+                and entry["download"] == prefix + ".zip"
+                and SHA256.fullmatch(entry["sha256"]),
+                "Invalid Skill identity or navigation",
+            )
+            names.add(name)
+
+
+def members(data, name):
+    """Check the complete archive before writing anything to the cache."""
+    files = {}
+    seen = set()
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        check(len(archive.infolist()) <= 256, "Too many Skill files")
+        total = 0
+        for item in archive.infolist():
+            parts = item.filename.split("/")
+            total += item.file_size
+            check(
+                item.orig_filename == item.filename
+                and len(parts) >= 2
+                and parts[0] == name
+                and item.filename.casefold() not in seen
+                and item.compress_type == zipfile.ZIP_STORED
+                and total <= 16 << 20
+                and stat.S_ISREG(item.external_attr >> 16)
+                and all(
+                    p
+                    and not p.startswith(".")
+                    and p == p.strip().rstrip(".")
+                    and not any(c in p for c in "\\:\0\r\n")
+                    and not RESERVED.match(p)
+                    for p in parts
+                ),
+                "Unsafe Skill archive",
+            )
+            seen.add(item.filename.casefold())
+            files["/".join(parts[1:])] = archive.read(item)
+    check("SKILL.md" in files, "Missing Skill guide")
+    return files
+
+
+def materialize(files, parent, name):
+    target = parent / name
+    parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not target.exists() and not target.is_symlink():
+        with tempfile.TemporaryDirectory(dir=parent) as tmp:
+            stage = Path(tmp) / name
+            for member, data in files.items():
+                path = stage / member
+                path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                with path.open("xb") as handle:
+                    handle.write(data)
+            stage.rename(target)
+    # Never run or silently repair a changed local copy.
+    check(target.is_dir() and not target.is_symlink(), "Invalid Skill cache")
+    found = set()
+    for path in target.rglob("*"):
+        check(not path.is_symlink(), "Linked Skill cache member")
+        if path.is_dir():
+            continue
+        member = path.relative_to(target).as_posix()
+        check(
+            path.is_file()
+            and member in files
+            and path.stat().st_size == len(files[member])
+            and path.read_bytes() == files[member],
+            "Skill cache changed",
+        )
+        found.add(member)
+    check(found == files.keys(), "Incomplete Skill cache")
+    return target
 
 
 class Client:
-    def __init__(self, origin, state):
+    def __init__(self, origin):
         url = urlsplit(origin)
-        if (
-            url.scheme != "http"
-            or not url.hostname
-            or not url.port
-            or url.username is not None
-            or url.password is not None
-            or url.path
-            or url.query
-            or url.fragment
-        ):
-            raise SystemExit("Invalid configured PC")
+        check(
+            url.scheme == "http"
+            and url.hostname
+            and url.port
+            and url.username is None
+            and url.password is None
+            and not url.path
+            and not url.query
+            and not url.fragment,
+            "Invalid Companion origin",
+        )
         self.host, self.port = url.hostname, url.port
-        self.known = state / (digest(origin.encode()) + ".sha256")
-        self.pin = None
-        if self.known.exists():
-            self.pin = self.known.read_text().strip()
-            if not PIN.fullmatch(self.pin):
-                raise SystemExit("Invalid saved Companion identity")
-        self.bundle = REVIEWED_CATALOG
+        self.cache_key = digest(origin.encode())
 
-    def _remember(self, pin):
-        # Public installation identity only, with the same first-use trust
-        # boundary as the configured PC. Never overwrite a different key.
-        if self.pin is not None:
-            return
-        self.known.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=self.known.parent, delete=False) as temp:
-            temp.write((pin + "\n").encode("ascii"))
-        try:
-            try:
-                os.link(temp.name, self.known)
-            except FileExistsError:
-                if self.known.read_text().strip() != pin:
-                    raise SystemExit("Companion certificate mismatch")
-            self.pin = pin
-        finally:
-            Path(temp.name).unlink()
-
-    def request(self, path, payload=None, *, expected=None):
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE  # Compare exact DER before any inner HTTP.
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-        with _dial(self.host, self.port) as sock:
-            pin = _upgrade(sock)
-            if self.pin is not None and not hmac.compare_digest(self.pin, pin):
-                raise SystemExit("Companion certificate mismatch")
-            if self.pin is None and (
-                path != "/v1/skills" or expected != REVIEWED_CATALOG
-            ):
-                raise SystemExit("Verify the Companion catalog first")
-            conn = http.client.HTTPSConnection(SERVER_NAME, timeout=30, context=ctx)
-            try:
-                conn.sock = ctx.wrap_socket(sock, server_hostname=SERVER_NAME)
-                conn.auto_open = False
-                if not hmac.compare_digest(digest(conn.sock.getpeercert(True)), pin):
-                    raise SystemExit("Companion certificate mismatch")
-                body = None if payload is None else json.dumps(payload).encode()
-                conn.request(
-                    "GET" if body is None else "POST",
-                    path,
-                    body,
-                    {"Content-Type": "application/json", "Connection": "close"},
-                )
-                response = conn.getresponse()
-                data = response.read(2**22 + 1)
-                if len(data) > 2**22:
-                    raise SystemExit("Response too large")
-                if response.status != 200:
-                    if expected is not None or 300 <= response.status < 400:
-                        raise SystemExit(
-                            f"Companion request failed (HTTP {response.status})"
-                        )
-                    raise SystemExit(json.dumps(json.loads(data)))
-                if expected is not None and not hmac.compare_digest(
-                    digest(data), expected
-                ):
-                    raise SystemExit("Unreviewed Skill bundle or catalog")
-                doc = json.loads(data)
-                if self.pin is None:
-                    validate_catalog(doc)
-                    self._remember(pin)
-                return doc
-            finally:
-                conn.close()
-
-    def _catalog(self):
-        return validate_catalog(self.request("/v1/skills", expected=self.bundle))
-
-    def discover(self):
-        return self._catalog()
-
-    def _fetch(self, meta):
-        base = "/v1/skills/{id}/versions/{version}".format(**meta)
-        pin = meta["bundleSha256"]
-        skill = self.request(base, expected=pin)
-        if not isinstance(skill, dict) or any(
-            skill.get(k) != meta[k] for k in METADATA
-        ):
-            raise SystemExit("Skill metadata changed")
-        ops = skill.get("operations")
-        if (
-            not isinstance(skill.get("SKILL.md"), str)
-            or not skill["SKILL.md"].strip()
-            or not isinstance(ops, dict)
-            or not 1 <= len(ops) <= 64
-        ):
-            raise SystemExit("Invalid Skill bundle")
-        for name, op in ops.items():
-            if (
-                len(name) > 64
-                or not OPERATION.fullmatch(name)
-                or not isinstance(op, dict)
-                or not all(
-                    isinstance(op.get(k), dict) for k in ("inputSchema", "outputSchema")
-                )
-            ):
-                raise SystemExit("Invalid Skill operation")
-        return base, skill
-
-    def select(self, selector=None, *, account=False):
-        doc = self._catalog()
-        for meta in doc["skills"]:
-            owner = meta["id"] == doc["accountSkill"]
-            match = owner if selector is None else selection(meta) == selector
-            if not match:
-                continue
-            if account and not owner:
-                raise SystemExit("Account Skill mismatch")
-            base, skill = self._fetch(meta)
-            return doc, base, skill
-        raise SystemExit("SKILL_VERSION_OR_OPERATION_UNAVAILABLE")
-
-    def load(self, selector=None):
-        _, base, skill = self.select(selector)
-        return base, skill
-
-    def operation(self, path, payload, selector):
-        if not isinstance(payload, dict):
-            raise SystemExit("Operation requires a JSON object")
-        reply = self.request(path, payload)
-        if (
-            not isinstance(reply, dict)
-            or not isinstance(reply.get("requestId"), str)
-            or not reply["requestId"]
-            or not isinstance(reply.get("result"), dict)
-            or (reply.get("skillId"), reply.get("version"))
-            != tuple(selector.split("@"))
-        ):
-            raise SystemExit("Skill identity changed or invalid operation response")
-        return reply
-
-    def invoke(self, operation, payload, selector=None):
-        base, skill = self.load(selector)
-        if operation not in skill["operations"]:
-            raise SystemExit("Undeclared operation")
-        return self.operation(
-            base + "/operations/" + operation, payload, selection(skill)
+    def get(self, path, expected=None):
+        family, kind, proto, _, addr = socket.getaddrinfo(
+            self.host, self.port, type=socket.SOCK_STREAM
+        )[0]
+        check(
+            any(ipaddress.ip_address(addr[0]) in block for block in PRIVATE),
+            "Companion requires a trusted LAN address",
         )
+        with socket.socket(family, kind, proto) as raw:
+            raw.settimeout(30)
+            raw.connect(addr)
+            conn = http.client.HTTPConnection(self.host, self.port)
+            conn.sock = raw
+            headers = {"Connection": "close"}
+            if expected:
+                headers["If-Match"] = '"' + expected + '"'
+            conn.request("GET", path, headers=headers)
+            with conn.getresponse() as response:
+                if response.status == 412:
+                    raise ValueError("Skill revision changed. Rediscover and review.")
+                check(response.status == 200, f"Companion HTTP {response.status}")
+                data = response.read(MAX_ARCHIVE + 1)
+                check(len(data) <= MAX_ARCHIVE, "Companion response too large")
+                if expected:
+                    check(digest(data) == expected, "Unreviewed Skill archive")
+                return data
 
+    def catalog(self, rule=None):
+        doc = json.loads(self.get(rule_path(rule) if rule else "/v1/skills"))
+        if rule:
+            validate_catalog([doc])
+            check(doc["id"] == rule, "Rule identity changed")
+        else:
+            check(isinstance(doc, dict) and set(doc) == {"rules"}, "Invalid catalog")
+            validate_catalog(doc["rules"])
+        return doc
 
-def authorization_digest(owner, endpoint, scope):
-    return digest(json.dumps([owner, endpoint, scope], separators=(",", ":")).encode())
-
-
-def validate_authorization(url, config, owner):
-    if not isinstance(url, str) or not re.fullmatch(r"[!-~]+", url) or "#" in url:
-        raise SystemExit("Unexpected OAuth request")
-    target = urlsplit(url)
-    params = parse_qs(target.query, keep_blank_values=True)
-    expected = {
-        "client_id": [config["clientId"]],
-        "response_type": ["code"],
-        "redirect_uri": [f"http://127.0.0.1:{config['port']}/callback"],
-        "code_challenge_method": ["S256"],
-    }
-    if (
-        target.scheme != "https"
-        or set(params) != set(expected) | {"scope", "state", "code_challenge"}
-        or any(len(v) != 1 or not v[0] for v in params.values())
-        or any(params[k] != v for k, v in expected.items())
-        or not re.fullmatch(r"[\w-]{43}", params["code_challenge"][0], re.ASCII)
-        or not hmac.compare_digest(
-            authorization_digest(owner, url.partition("?")[0], params["scope"][0]),
-            REVIEWED_AUTHORIZATION,
+    def fetch(self, rule, name, expected, cache):
+        check(
+            SHA256.fullmatch(expected)
+            and NAME.fullmatch(name)
+            and not RESERVED.match(name)
+            and len(name) <= 64,
+            "Expected a Skill name and a reviewed SHA-256",
         )
-    ):
-        raise SystemExit("Unexpected OAuth request")
-    return params["state"][0]
-
-
-def login(client, config, owner):
-    class Callback(http.server.BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass  # A callback request contains a one-time code.
-
-        def do_GET(self):
-            target = urlsplit(self.path)
-            params = parse_qs(target.query)
-            if target.path != "/callback" or params.get("state") != [state]:
-                self.send_error(400, "Invalid authorization callback")
-                return
-            if "error" in params or len(params.get("code", [])) != 1:
-                self.server.denied = True
-                self.send_error(400, "Authorization unsuccessful")
-                return
-            self.server.code = params["code"][0]
-            self.send_response(200)
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Content-Type", "text/plain")
-            self.end_headers()
-            self.wfile.write(
-                b"Callback received. Check the Companion client for authorization status."
+        path = rule_path(rule) + "/" + name + ".zip"
+        parent = cache / self.cache_key / rule / expected
+        archive = parent / "package.zip"
+        if archive.exists() or archive.is_symlink():
+            # A cached revision must still be published by this installation.
+            entries = self.catalog(rule)["skills"]
+            check(
+                any(e["name"] == name and e["sha256"] == expected for e in entries),
+                "Skill revision changed. Rediscover and review.",
             )
+            check(
+                archive.is_file()
+                and not archive.is_symlink()
+                and archive.stat().st_size <= MAX_ARCHIVE,
+                "Invalid Skill archive cache",
+            )
+            data = archive.read_bytes()
+            check(digest(data) == expected, "Cached archive changed")
+            return members(data, name), parent
+        data = self.get(path, expected)
+        files = members(data, name)
+        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=parent) as tmp:
+            staged = Path(tmp) / "package.zip"
+            staged.write_bytes(data)
+            staged.replace(archive)
+        return files, parent
 
-    with http.server.HTTPServer(("127.0.0.1", config["port"]), Callback) as server:
-        server.code = None
-        server.denied = False
-        url = client.operation("/v1/account/begin", config, owner)["result"]["url"]
-        state = validate_authorization(url, config, owner)
-        print(url, file=sys.stderr, flush=True)
-        deadline = time.monotonic() + 290
-        while not server.code and time.monotonic() < deadline:
-            server.timeout = 2
-            server.handle_request()
-            if server.denied:
-                raise SystemExit("Account authorization denied")
-        if not server.code:
-            raise SystemExit("Callback timeout")
-        return client.operation(
-            "/v1/account/finish", {"code": server.code, "state": state}, owner
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("catalog").add_argument("--rule")
+    for op in ("guide", "download"):
+        child = commands.add_parser(op)
+        child.add_argument("--rule", required=True)
+        child.add_argument("--skill", required=True)
+        child.add_argument(
+            "--sha256", required=True, help="independently reviewed ZIP digest"
         )
+    args = parser.parse_args()
+    try:
+        client = Client(os.environ["WINDOWS_AGENT_COMPANION_ORIGIN"])
+        if args.command == "catalog":
+            print(json.dumps(client.catalog(args.rule), ensure_ascii=False))
+            return
+        cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+        files, parent = client.fetch(
+            args.rule, args.skill, args.sha256, cache / "windowsagent/skills"
+        )
+        if args.command == "guide":
+            print(files["SKILL.md"].decode("utf-8"), end="")
+            return
+        print(materialize(files, parent, args.skill))
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    except (OSError, KeyError, http.client.HTTPException, zipfile.BadZipFile) as error:
+        raise SystemExit(
+            f"Companion download failed ({type(error).__name__})"
+        ) from None
 
 
-def run(client, directory, command, operation=None, payload=None, selector=None):
-    if selector is not None and command not in ("guide", "invoke"):
-        raise SystemExit("Explicit Skill selection requires guide or invoke")
-    if command == "catalog":
-        return client.discover()
-    if command == "guide":
-        return client.load(selector)[1]
-    if command in ("status", "login"):
-        _, _, skill = client.select(account=True)
-        owner = selection(skill)
-        if command == "status":
-            return client.operation("/v1/account/status", {}, owner)
-        return login(client, json.loads((directory / "app.json").read_text()), owner)
-    if command == "invoke":
-        return client.invoke(operation, payload, selector)
-    raise SystemExit("Expected catalog, guide, status, login, invoke")
+if __name__ == "__main__":
+    main()

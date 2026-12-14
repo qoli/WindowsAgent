@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/qoli/WindowsAgent/internal/skillpackage"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
@@ -60,14 +61,15 @@ type Document struct {
 }
 
 type Resolution struct {
-	Status        string    `json:"status"`
-	Description   string    `json:"description"`
-	ID            string    `json:"id,omitempty"`
-	Agents        *Document `json:"agents,omitempty"`
-	Scripts       *Document `json:"scripts,omitempty"`
-	Actions       *Document `json:"actions,omitempty"`
-	Registrations *Document `json:"registrations,omitempty"`
-	Runtimes      *Document `json:"runtimes,omitempty"`
+	Skills        []skillpackage.Entry `json:"skills,omitempty"`
+	Status        string               `json:"status"`
+	Description   string               `json:"description"`
+	ID            string               `json:"id,omitempty"`
+	Agents        *Document            `json:"agents,omitempty"`
+	Scripts       *Document            `json:"scripts,omitempty"`
+	Actions       *Document            `json:"actions,omitempty"`
+	Registrations *Document            `json:"registrations,omitempty"`
+	Runtimes      *Document            `json:"runtimes,omitempty"`
 }
 
 func (r Resolution) Validate() error {
@@ -76,7 +78,7 @@ func (r Resolution) Validate() error {
 		if r.Description != UnmatchedDescription {
 			return errors.New("unmatched rule description is invalid")
 		}
-		if r.ID != "" || r.Agents != nil || r.Scripts != nil || r.Actions != nil || r.Registrations != nil || r.Runtimes != nil {
+		if r.ID != "" || r.Agents != nil || r.Scripts != nil || r.Actions != nil || r.Registrations != nil || r.Runtimes != nil || r.Skills != nil {
 			return errors.New("unmatched rule must not contain an ID or Rule documents")
 		}
 		return nil
@@ -86,6 +88,19 @@ func (r Resolution) Validate() error {
 		}
 		if err := validateRuleID(r.ID); err != nil {
 			return err
+		}
+		if len(r.Skills) > skillpackage.MaxSkills {
+			return errors.New("too many Skills")
+		}
+		seen := map[string]bool{}
+		for _, e := range r.Skills {
+			if err := e.Validate(r.ID); err != nil {
+				return err
+			}
+			if seen[e.Name] {
+				return errors.New("duplicate Skill")
+			}
+			seen[e.Name] = true
 		}
 		if r.Agents == nil {
 			return errors.New("matched rule requires an AGENTS document")
@@ -158,6 +173,7 @@ type RuntimeProfileDeclaration struct {
 }
 
 type Descriptor struct {
+	Skills                  SkillPaths                           `json:"skills,omitempty"`
 	SchemaVersion           uint32                               `json:"schemaVersion"`
 	Description             string                               `json:"description"`
 	RuntimeProfiles         map[string]RuntimeProfileDeclaration `json:"runtimeProfiles"`
@@ -268,7 +284,17 @@ func (s *Store) RuleIDs() ([]string, error) {
 	return s.ruleDirectories()
 }
 
+// Resolve is also used by foreground polling and sequence admission. File
+// distribution must not add package reads to those paths.
 func (s *Store) Resolve(executableName string) (Resolution, error) {
+	return s.resolve(executableName, false)
+}
+
+func (s *Store) ResolveCapture(executableName string) (Resolution, error) {
+	return s.resolve(executableName, true)
+}
+
+func (s *Store) resolve(executableName string, navigation bool) (Resolution, error) {
 	if s == nil {
 		return Resolution{}, errors.New("rule store is required")
 	}
@@ -285,11 +311,20 @@ func (s *Store) Resolve(executableName string) (Resolution, error) {
 			Description: UnmatchedDescription,
 		}, nil
 	}
-	descriptor, err := s.readDescriptor(id)
-	if err != nil {
+	if _, err := s.readAgents(id); err != nil {
 		return Resolution{}, err
 	}
-	if _, err := s.readAgents(id); err != nil {
+	if navigation {
+		p, err := s.readPublication(id, "")
+		if err != nil {
+			return Resolution{}, err
+		}
+		r := matchedResolution(id, p.description)
+		r.Skills = p.entries
+		return r, nil
+	}
+	descriptor, err := s.readDescriptor(id)
+	if err != nil {
 		return Resolution{}, err
 	}
 	return matchedResolution(id, descriptor.Description), nil

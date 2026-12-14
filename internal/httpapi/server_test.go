@@ -1287,3 +1287,63 @@ func TestWatchRejectsExpiredCursorBeforeWritingHeaders(t *testing.T) {
 	}
 	assertErrorCode(t, recorder.Body.Bytes(), "event_cursor_expired")
 }
+
+func TestCaptureAdvertisesLiveSkillsWithoutCompanion(t *testing.T) {
+	server, _, rule := newTestServerAndRuleRoot(t, &fakeCapturer{status: testStatus(), result: testResult()}, 3*time.Second)
+	captureOnce := func() rules.Resolution {
+		w := httptest.NewRecorder()
+		server.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/captures", strings.NewReader(`{"include_cursor":false}`)))
+		var m artifact.Metadata
+		if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &m) != nil || m.Rule.Validate() != nil {
+			t.Fatalf("capture %d %s", w.Code, w.Body)
+		}
+		return m.Rule
+	}
+	if r := captureOnce(); r.Skills != nil {
+		t.Fatal("advertised undeclared Skills")
+	}
+	dir := filepath.Join(rule, "Skills", "example")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(file, data string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(rule, "rule.json"), `{"schemaVersion":6,"description":"Game","skills":["Skills/example"],"runtimeProfiles":{},"actions":{},"ephemeralActionSequence":{"allowedActions":[]},"registrations":{}}`)
+	write(filepath.Join(dir, "SKILL.md"), "---\nname: example\ndescription: Test guide.\n---\nInstructions\n")
+	first := captureOnce()
+	if len(first.Skills) != 1 || first.Skills[0].Entry != "/v1/skills/game.exe/example/SKILL.md" || first.Skills[0].Description != "Test guide." {
+		t.Fatal(first)
+	}
+	write(filepath.Join(dir, "read.py"), "print('test')\n")
+	second := captureOnce()
+	if len(second.Skills) != 1 || first.Skills[0].SHA256 == second.Skills[0].SHA256 {
+		t.Fatal("new helper did not change digest")
+	}
+	second.Skills[0].Download = "https://invalid.example/download"
+	if second.Validate() == nil {
+		t.Fatal("accepted external Skill URL")
+	}
+	write(filepath.Join(dir, "SKILL.md"), "incomplete")
+	invalid := httptest.NewRecorder()
+	server.Handler().ServeHTTP(invalid, httptest.NewRequest(http.MethodPost, "/v1/captures", strings.NewReader(`{"include_cursor":false}`)))
+	if invalid.Code != http.StatusServiceUnavailable || strings.Contains(invalid.Body.String(), filepath.Base(rule)+"/Skills") {
+		t.Fatalf("invalid Skill publication: %d %s", invalid.Code, invalid.Body)
+	}
+	assertErrorCode(t, invalid.Body.Bytes(), "skill_publication_invalid")
+	write(filepath.Join(dir, "SKILL.md"), "---\nname: example\ndescription: Restored guide.\n---\nInstructions\n")
+	if restored := captureOnce(); len(restored.Skills) != 1 || restored.Skills[0].Description != "Restored guide." {
+		t.Fatal("failed to rediscover the repaired guide")
+	}
+	r := httptest.NewRequest(http.MethodGet, "/v1/companion", nil)
+	r.Header.Set("Connection", "Upgrade")
+	r.Header.Set("Upgrade", "windowsagent-companion/1")
+	w := httptest.NewRecorder()
+	server.Handler().ServeHTTP(w, r)
+	if w.Code != 404 {
+		t.Fatalf("legacy endpoint status %d", w.Code)
+	}
+}

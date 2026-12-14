@@ -116,15 +116,20 @@ try {
         $setup = Join-Path $ScriptDir 'install-windows-companion.ps1'
         $port = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
         $port.Start()
-        $params = @{DataDir=$data;TaskName=$taskName;WatchdogTaskName=$monitor;HealthPort=$port.LocalEndpoint.Port}
+        $skillPort = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+        $skillPort.Start()
+        New-Item -ItemType Directory -Path (Join-Path $data 'Rules') -Force | Out-Null
+        $params = @{DataDir=$data;TaskName=$taskName;WatchdogTaskName=$monitor;HealthPort=$port.LocalEndpoint.Port;LoopbackSkillPort=$skillPort.LocalEndpoint.Port}
         $preview = & $setup @params | ConvertFrom-Json
         if (!$preview.preview -or $preview.changed -or (Test-Path "$data\companion")) { throw 'Companion preview mutated data' }
         $port.Stop()
+        $skillPort.Stop()
         $enabled = & $setup @params -Apply | ConvertFrom-Json
         if (!$enabled.changed -or !$enabled.backupId) { throw 'Enable failed' }
         Assert-Logons 0
-        $cert = Join-Path $data 'companion\identity\server.crt'
-        $pin = (Get-FileHash -LiteralPath $cert).Hash
+        $download = "http://127.0.0.1:$($params.LoopbackSkillPort)/v1/skills"
+        $catalog = Invoke-RestMethod -Method Get -Uri $download -TimeoutSec 3 -MaximumRedirection 0
+        if ($catalog.rules.Count -ne 0) { throw 'Unexpected Skill catalog on empty fixture' }
         $pidBefore = @(Get-Process -Name windows-companion | Where-Object {$_.Path -eq $service})[0].Id
         $candidate = Join-Path $BinaryDir 'windows-companion.exe'
         $hash = (Get-FileHash -LiteralPath $candidate).Hash
@@ -139,7 +144,7 @@ try {
         $check = & $setup @params -Action Update -CandidatePath $candidate -ExpectedSha256 $hash | ConvertFrom-Json
         $same = & $setup @params -Action Update -CandidatePath $candidate -ExpectedSha256 $hash -Apply | ConvertFrom-Json
         if (!$check.preview -or $check.changed -or $same.preview -or $same.changed -or $check.currentPid -ne $pidBefore -or
-            $same.currentPid -ne $pidBefore -or $check.watchdogPid -ne $same.watchdogPid -or (Get-FileHash $cert).Hash -ne $pin) {
+            $same.currentPid -ne $pidBefore -or $check.watchdogPid -ne $same.watchdogPid) {
             throw 'Companion update preview or identical build disturbed the running installation'
         }
         Stop-ScheduledTask -TaskName $taskName -TaskPath '\'
@@ -150,15 +155,17 @@ try {
             $entry = $state.targets | Where-Object {$_.id -eq 'companion'}
             if ([DateTime]::UtcNow -gt $deadline) { throw 'Companion recovery timeout' }
         } until ($entry.state -eq 'HEALTHY' -and $entry.observation.probe0.pid -ne $pidBefore)
-        if ($entry.restartAttempts -ne 2 -or (Get-FileHash $cert).Hash -ne $pin) { throw 'Unexpected restart count or changed identity' }
+        if ($entry.restartAttempts -ne 2) { throw 'Unexpected restart count' }
+        $catalog = Invoke-RestMethod -Method Get -Uri $download -TimeoutSec 3 -MaximumRedirection 0
+        if ($catalog.rules.Count -ne 0) { throw 'Unexpected Skill catalog after restart' }
         $same = & $setup @params -Apply | ConvertFrom-Json
         if ($same.changed) { throw 'Companion enable not idempotent' }
         $disabled = & $setup @params -Apply -Action Disable | ConvertFrom-Json
         if (!$disabled.changed -or (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) { throw 'Disable did not remove task' }
         Start-Sleep -Seconds 2
         $final = Wait-Healthy
-        if ($final.targets.Count -ne 2 -or (Get-FileHash $cert).Hash -ne $pin) { throw 'Disabled target restored or identity changed' }
-        $result.companion = @{preview=$true; restart=$true; stableCertificate=$true; disabled=$true; idempotent=$true; updatePreflight=$true}
+        if ($final.targets.Count -ne 2) { throw 'Disabled target restored' }
+        $result.companion = @{preview=$true; restart=$true; directHTTP=$true; disabled=$true; idempotent=$true; updatePreflight=$true}
     }
     $result | ConvertTo-Json -Compress
 } finally {

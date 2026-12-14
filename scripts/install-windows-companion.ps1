@@ -1,6 +1,5 @@
 # Opt in after installing the WindowsAgent payload. Preview by default.
-# Disable removes just the managed target and its task. Preserve the TLS key
-# across upgrades and disable/enable cycles.
+# Disable removes just the managed target and its task.
 [CmdletBinding()]
 param(
     [ValidateSet("Enable","Disable","Update")][string]$Action = "Enable",
@@ -9,6 +8,7 @@ param(
     [string]$TaskName = "gameGuide Windows Companion",
     [string]$WatchdogTaskName = "gameGuide Windows Watchdog",
     [ValidateRange(1024,65535)][int]$HealthPort = 8796,
+    [ValidateRange(1024,65535)][int]$LoopbackSkillPort,
     [string]$CandidatePath,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedSha256
 )
@@ -20,11 +20,17 @@ $configFile = Join-Path $root "watchdog\config.json"
 $statusFile = Join-Path $root "watchdog\status.json"
 $monitor = Join-Path $root "bin\windows-watchdog.exe"
 $binary = Join-Path $root "bin\windows-companion.exe"
-$identity = Join-Path $root "companion\identity"
+$backupRoot = Join-Path $root "companion"
 $description = "gameGuide Windows Companion; trusted LAN interactive session"
 $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
 $user = [Security.Principal.WindowsIdentity]::GetCurrent()
 $serviceArgs = '--data-dir "' + $root + '" --health-listen 127.0.0.1:' + $HealthPort
+$skillPort = 8797
+if ($LoopbackSkillPort) {
+    $skillPort = $LoopbackSkillPort
+    $serviceArgs += " --listen 127.0.0.1:$skillPort"
+}
+if ($skillPort -eq $HealthPort) { throw 'Skill and health ports must be distinct' }
 $health = "http://127.0.0.1:$HealthPort/healthz"
 $enable = $Action -eq "Enable"
 if ($Action -eq 'Update') {
@@ -65,6 +71,13 @@ function Read-MonitorStatus {
         try { return ($reader.ReadToEnd() | ConvertFrom-Json) } finally { $reader.Dispose() }
     } finally { $file.Dispose() }
 }
+function Assert-SkillListener([int]$ServiceId) {
+    $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $skillPort -ErrorAction SilentlyContinue)
+    if (!$listeners.Count -or @($listeners | Where-Object { $_.OwningProcess -ne $ServiceId -or
+        ($LoopbackSkillPort -and $_.LocalAddress -ne '127.0.0.1') }).Count) {
+        throw 'Unexpected Companion HTTP listener'
+    }
+}
 function Assert-CompanionHealth($Service) {
     $listen = @(Get-NetTCPConnection -State Listen -LocalAddress '127.0.0.1' -LocalPort $HealthPort)
     if ($listen.Count -ne 1 -or $listen[0].OwningProcess -ne $Service.Id) { throw 'Unexpected Companion health owner' }
@@ -94,14 +107,15 @@ function Start-Checked([bool]$ExpectEnabled) {
         if ($entry.state -ceq 'HEALTHY' -and $service.Count -eq 1 -and $service[0].SessionId -eq $session -and
             $entry.observation.probe0.pid -eq $service[0].Id) {
             Assert-CompanionHealth $service[0]
+            Assert-SkillListener $service[0].Id
             return
         }
     } while ([DateTime]::UtcNow -lt $after.AddSeconds(45))
     throw "Watchdog did not confirm the requested Companion state"
 }
-# An in-place update never changes the target set, task definitions, TLS
-# identity or Watchdog process. Wait for a fresh observation of the exact PID.
-function Wait-Companion([int]$MonitorId, [string]$Hash, [string]$CertificateHash) {
+# An in-place update never changes the target set, task definitions or
+# Watchdog process. Wait for a fresh observation of the exact PID.
+function Wait-Companion([int]$MonitorId, [string]$Hash) {
     $after = [DateTimeOffset]::UtcNow
     do {
         Start-Sleep -Milliseconds 250
@@ -116,8 +130,7 @@ function Wait-Companion([int]$MonitorId, [string]$Hash, [string]$CertificateHash
             $services[0].SessionId -ne $session -or $entry[0].observation.probe0.pid -ne $services[0].Id) { continue }
         Assert-CompanionTask (Get-ScheduledTask -TaskPath '\' -TaskName $TaskName)
         Assert-CompanionHealth $services[0]
-        if ((Get-FileHash -LiteralPath $binary).Hash -ine $Hash -or (Get-FileHash -LiteralPath $configFile).Hash -cne $beforeHash -or
-            (Get-FileHash -LiteralPath (Join-Path $identity 'server.crt')).Hash -cne $CertificateHash) { throw 'Companion installation changed' }
+        if ((Get-FileHash -LiteralPath $binary).Hash -ine $Hash -or (Get-FileHash -LiteralPath $configFile).Hash -cne $beforeHash) { throw 'Companion installation changed' }
         return $services[0].Id
     } while ([DateTimeOffset]::UtcNow -lt $after.AddSeconds(30))
     throw 'No fresh healthy Companion observation'
@@ -134,13 +147,12 @@ function Update-Companion {
         throw 'Unexpected Companion candidate or SHA-256'
     }
     $previous = (Get-FileHash -LiteralPath $binary).Hash
-    $cert = (Get-FileHash -LiteralPath (Join-Path $identity 'server.crt')).Hash
-    $previousId = Wait-Companion $ownerId $previous $cert
+    $previousId = Wait-Companion $ownerId $previous
     $result = [ordered]@{preview=!$Apply; changed=$false; previousHash=$previous; expectedHash=$ExpectedSha256;
         previousPid=$previousId; currentPid=$previousId; watchdogPid=$ownerId; session=$session; backupId=$null}
     if (!$Apply -or $previous -ieq $ExpectedSha256) { $result | ConvertTo-Json -Compress; return }
     $id = [guid]::NewGuid().ToString('N')
-    $work = Join-Path (Split-Path -Parent $identity) ('update-' + $id)
+    $work = Join-Path $backupRoot ('update-' + $id)
     New-Item -ItemType Directory -Path $work -ErrorAction Stop | Out-Null
     $pending = Join-Path $work 'candidate.tmp'
     $backup = Join-Path $work 'windows-companion.exe'
@@ -157,7 +169,8 @@ function Update-Companion {
             throw 'Companion binary read-back mismatch'
         }
         Start-ScheduledTask -TaskName $TaskName -TaskPath '\'
-        $result.currentPid = Wait-Companion $ownerId $ExpectedSha256 $cert
+        $result.currentPid = Wait-Companion $ownerId $ExpectedSha256
+        Assert-SkillListener $result.currentPid
         $result.changed = $true
         $result.backupId = $id
         $result | ConvertTo-Json -Compress
@@ -173,7 +186,7 @@ function Update-Companion {
         }
         if ((Get-FileHash -LiteralPath $binary).Hash -ine $previous) { throw 'Previous Companion binary unavailable' }
         Start-ScheduledTask -TaskName $TaskName -TaskPath '\'
-        Wait-Companion $ownerId $previous $cert | Out-Null
+        Wait-Companion $ownerId $previous | Out-Null
         throw $cause
     }
 }
@@ -182,8 +195,8 @@ if ($TaskName -ieq $WatchdogTaskName -or $TaskName -match '[\\/*?\[\]]' -or $Wat
 foreach ($item in @($root,(Join-Path $root 'bin'),(Join-Path $root 'watchdog'),$configFile,$monitor,$binary)) {
     if ((Get-Item -LiteralPath $item).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Refusing a linked installation path" }
 }
-foreach ($item in @((Split-Path -Parent $identity),$identity,(Join-Path $identity 'server.crt'),(Join-Path $identity 'server.key'))) {
-    if ((Test-Path -LiteralPath $item) -and ((Get-Item -LiteralPath $item).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Refusing linked Companion state" }
+if ((Test-Path -LiteralPath $backupRoot) -and ((Get-Item -LiteralPath $backupRoot).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'Refusing linked Companion backup directory'
 }
 $watchdog = Get-ScheduledTask -TaskPath '\' -TaskName $WatchdogTaskName
 Assert-TaskOwner $watchdog $monitor "gameGuide external process watchdog; no automatic self-recovery"
@@ -213,6 +226,8 @@ $owners = @(Get-Exact $monitor)
 if ($owners.Count -ne 1 -or $owners[0].SessionId -ne $session -or $watchdog.State -ne 'Running') { throw 'Expected a running interactive Watchdog' }
 $next = Get-Content -LiteralPath $configFile -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($enable) {
+    if (!(Test-Path -LiteralPath (Join-Path $root 'Rules') -PathType Container)) { throw 'Missing installed Rules directory' }
+    if (@(Get-NetTCPConnection -State Listen -LocalPort $skillPort -ErrorAction SilentlyContinue).Count) { throw 'Companion HTTP port already in use' }
     if (@(Get-Exact $binary).Count -or @(Get-NetTCPConnection -State Listen -LocalPort $HealthPort -ErrorAction SilentlyContinue).Count) { throw "Companion or health port already in use" }
     $next.targets += [pscustomobject]@{
         id="companion";desiredState="running";startAfterHealthy=@();failureThreshold=3
@@ -235,10 +250,6 @@ $original = Join-Path $dir 'original.json'
 $hash = (Get-FileHash -LiteralPath $proposal).Hash
 $check = Start-Process $monitor -ArgumentList ('--validate-only --config "'+$proposal+'"') -PassThru -Wait -WindowStyle Hidden
 if ($check.ExitCode) { throw 'Watchdog rejected updated configuration' }
-if ($enable -and !(Test-Path -LiteralPath $identity -PathType Container)) {
-    $init = Start-Process $binary -ArgumentList ('--data-dir "'+$root+'" --initialize-identity') -PassThru -Wait -WindowStyle Hidden
-    if ($init.ExitCode) { throw 'Companion identity creation failed' }
-}
 if (!$enable) { [IO.File]::WriteAllText((Join-Path $dir 'task.xml'),$previousXML,[Text.Encoding]::Unicode) }
 $replaced = $false
 $taskChanged = $false

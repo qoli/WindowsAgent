@@ -56,7 +56,7 @@ jobs:
           export PATH="$RUNNER_TEMP/poe2-harness/bin:$PATH"
           python3 -m pip install --only-binary=:all: 'Pillow==11.3.0'
           python3 -m unittest scripts/tests/test_poe2_player_state.py scripts/tests/test_poe2_currency.py
-      - name: Check paired Companion discovery and TLS selection
+      - name: Check direct Companion HTTP and verified Skill downloads
         run: |
           go build -trimpath -o "$RUNNER_TEMP/companion" ./cmd/windows-companion
           COMPANION_BIN="$RUNNER_TEMP/companion" python3 -m unittest discover -s tools/companion
@@ -74,8 +74,13 @@ jobs:
           cache: true
       - name: Run native journal and invocation tests
         run: go test -count=1 ./internal/eventstream ./internal/eventhttp ./internal/eventclient ./internal/invocation ./internal/actionrun
-      - name: Test Companion routing and read-only projections
-        run: go test -count=1 ./internal/companion ./internal/companionlink ./internal/poe2profile
+      - name: Test Skill publication and direct Companion HTTP
+        run: go test -count=1 ./internal/companion ./internal/skillpackage ./internal/rules
+      - name: Verify Rule sync and Capture Skill navigation
+        run: >-
+          go test -count=1
+          -run '^(TestSyncRuleWithSkillsAndInternalActions|TestCaptureAdvertisesLiveSkillsWithoutCompanion|TestCheckValidatesRegisteredSkillFolders)$'
+          ./scripts ./internal/httpapi ./internal/actioncheck
       - name: Build the isolated Event Stream candidate
         shell: pwsh
         run: |

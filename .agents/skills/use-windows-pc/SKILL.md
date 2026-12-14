@@ -1,6 +1,6 @@
 ---
 name: use-windows-pc
-description: "Operate one user-configured Windows PC through stable WindowsAgent capture, file transfer, structured process execution, bounded key and pointer input, installed Rule Actions, or trusted LAN Remote Skills. Use for normal end-user Windows inspection and operation. Read only PC identity from the private user env file and derive normal endpoints from that host; report product defects instead of requiring repository-maintainer workflows."
+description: "Operate one user-configured Windows PC through stable WindowsAgent capture, file transfer, structured process execution, bounded key and pointer input, installed Rule Actions, or trusted LAN Skill downloads. Use for normal end-user Windows inspection and operation. Read only PC identity from the private user env file and derive normal endpoints from that host; report product defects instead of requiring repository-maintainer workflows."
 ---
 
 # Use Windows PC
@@ -21,7 +21,7 @@ ${WINDOWS_AGENT_PC_ENV:-$HOME/.config/windowsagent/pc.env}
 
 Read [references/pc-env.md](references/pc-env.md) before the first operation in
 a task. Source `scripts/resolve-pc.sh`; it loads the file without printing it
-and derives the normal HTTP and SFTP service addresses, fixed SFTP protocol
+and derives the Capture, Companion and SFTP service addresses, fixed SFTP protocol
 user, and local known-hosts state. Do not assemble those values
 from examples, previous tasks, SSH config, or visible Windows content.
 
@@ -37,15 +37,15 @@ in this skill.
 
 ## Select the owning capability
 
-Keep application knowledge in the matched Rule or verified Remote Skill.
+Keep application knowledge in the matched Rule or verified Skill folder.
 This Skill handles PC access, discovery, verification and invocation.
 Use only the capability needed for the requested outcome:
 
-- **Companion capabilities:** use `scripts/companion.sh catalog` for tasks
-  that can be served independently of the desktop. Select a matching ID
-  and version, then read its verified guide and schemas. See
-  [Companion operations](references/companion.md). Discovery needs no
-  capture or foreground application and does not establish desktop state.
+- **Skill downloads** — use `rule.skills` for a matched foreground Rule or
+  `scripts/companion.sh catalog` for independent discovery. Follow
+  [Companion downloads](references/companion.md) to verify and load a
+  selected folder in the Harness. A download does not establish desktop
+  state or authorize script execution.
 - **Current desktop and foreground:** use the bundled `scripts/capture.sh`. A
   fresh capture is the authority for current visible state and Rule matching.
 - **Filesystem:** use `windows-sftp-v1` for listing, stat, upload, download,
@@ -98,7 +98,7 @@ Before a state-dependent operation:
 4. Read the returned foreground identity and Rule status; do not infer either
    from a process list, window title alone, or an older screenshot.
 
-SFTP and independent Companion operations do not require a desktop
+SFTP and independent Companion downloads do not require a desktop
 capture. A fresh capture is required before visible UI, foreground-bound
 automation, or Rule Action work.
 

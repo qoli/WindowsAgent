@@ -220,8 +220,9 @@ executables reads or references it. Evidence Recorder and Visual Log remain
 independent executables even when this graph supervises their availability.
 
 Companion uses its own triggerless interactive task, a process check and a
-loopback TLS catalog readiness check. Its account state, the game foreground
-and the availability of the Agent transport are independent of that check.
+loopback readiness check on port 8796. The Skill HTTP listener on port 8797
+is independent of Capture. Readiness covers service startup. Inspect the
+live catalog to verify published content.
 See [enablement and removal](../../tools/companion/README.md).
 
 ## Binary deployment

@@ -36,14 +36,12 @@ class UserSkillsBundleTests(unittest.TestCase):
                     )
                     archive.extract(name, folder)
             scripts = folder / "use-windows-pc/scripts"
-            command = [sys.executable, "-E", "-S", str(scripts / "companion_resident.py"), "--help"]
+            command = [sys.executable, "-E", "-S", str(scripts / "companion_client.py"), "--help"]
             help_text = subprocess.check_output(command, cwd=folder, text=True)
-            self.assertIn("discover", help_text)
-            self.assertIn("invoke", help_text)
-            (scripts / "companion_trust.json").unlink()
-            failed = subprocess.run(command, cwd=folder, capture_output=True, text=True)
-            self.assertNotEqual(failed.returncode, 0)
-            self.assertIn("Invalid Companion release pins", failed.stderr)
+            self.assertIn("catalog", help_text)
+            self.assertIn("download", help_text)
+            self.assertNotIn("invoke", help_text)
+            self.assertFalse((scripts / "companion_trust.json").exists())
 
     def test_tailscale_skill_uses_a_portable_browser_contract(self):
         contents = (ROOT / ".agents" / "skills" / "tailscale-one-off-auth-key" / "SKILL.md").read_text(encoding="utf-8")

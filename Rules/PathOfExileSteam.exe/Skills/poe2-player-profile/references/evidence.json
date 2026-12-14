@@ -1,0 +1,24 @@
+{
+  "selector": {"name": "Example", "league": "Example"},
+  "roster": {
+    "source": "example.roster",
+    "requestId": "example-roster",
+    "accountBinding": "example-binding",
+    "realm": "poe2",
+    "characters": [
+      {"characterRef": "example", "name": "Example", "league": "Example", "class": "Ranger", "level": 8}
+    ]
+  },
+  "profile": {
+    "source": "example.character",
+    "requestId": "example-profile",
+    "accountBinding": "example-binding",
+    "realm": "poe2",
+    "fetchedAt": "2026-01-01T00:01:00Z",
+    "character": {"characterRef": "example", "name": "Example", "league": "Example", "class": "Ranger", "level": 8},
+    "sections": {
+      "equipment": {"coverage": "unknown"},
+      "skills": {"coverage": "returned", "items": [{"typeLine": "Lightning Rod", "socketedItems": null}]}
+    }
+  }
+}

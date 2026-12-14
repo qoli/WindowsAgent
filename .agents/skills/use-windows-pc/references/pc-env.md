@@ -22,10 +22,9 @@ WINDOWS_AGENT_HOST
 
 The value is one reachable trusted-LAN or private-overlay hostname, IPv4
 address, or IPv6 address. Do not include a URL scheme, port, path, or SSH user.
-The resolver derives the normal Capture Agent and SFTP endpoints, fixed SFTP
-protocol username, and persistent local host-key
-state. Those derived values are implementation details, not fields in this
-file.
+The resolver derives the Capture Agent, independent Companion HTTP and
+SFTP endpoints, fixed SFTP protocol username, and local host-key state.
+Keep these derived values out of this file.
 
 For an existing legacy file, run the bundled
 `scripts/migrate-pc-env.sh` once. It accepts only the standard HTTP/SFTP

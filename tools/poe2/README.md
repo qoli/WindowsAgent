@@ -1,19 +1,17 @@
 # PoE2 Harness tools
 
 Run these optional local tools from the WindowsAgent source checkout.
-They use the [configured PC](../../.agents/skills/use-windows-pc/references/pc-env.md).
-The portable PC Skill ships separately. Its catalog lists only Remote Skills
-served by the Companion. Snapshot, cleanup and Currency need no Companion.
+Snapshot, cleanup and Currency use the [configured PC](../../.agents/skills/use-windows-pc/references/pc-env.md).
+Player state works offline on private JSON input. Companion distributes
+[standard Skill folders](../../Rules/PathOfExileSteam.exe/Skills/) for the
+Harness. It has no account, market or execution endpoints.
 
 ## Check a market upgrade
 
-Use the [market Remote Skill](../companion/README.md#search-the-poe2-market)
-for a live shortlist. Carry over the confirmed league, character level and
-attributes, then bound the price by the available currency and the fee by
-gold. Compare requirements and modifiers against the selected equipment
-slot and Build. The trade site's DPS can include quality adjustments.
-Keep each source's observation time and distinguish asking prices from
-completed trades. No foreground Action or sign-in is needed for this search.
+Use the [market guide](../../Rules/PathOfExileSteam.exe/Skills/poe2-market/SKILL.md)
+with listings supplied by the user or an authorized Harness data source.
+Confirm league, requirements, price currency and gold fee. Preserve the
+observation time and separate asking prices from completed trades.
 
 ## Take a snapshot
 
@@ -142,24 +140,19 @@ an item, or roll back a potentially completed transfer.
 
 ## Read player state
 
-Check the verified Remote Skill guide first. The Companion provides roster
-and detail reads. The local Harness owns character selection, evidence
-matching and Build advice. Only the roster and selected profile requests go
-to the Companion. Screenshots, clipboard data, scan reports and Build
-preferences stay on the Harness host. Neither command sends game input.
+The Harness supplies a roster and a character export with matching realm,
+account binding and character identity. The local composer validates those
+fields and combines optional evidence. It performs no network calls and
+cannot authenticate an export or refresh stale data. Keep credentials out
+of the request. The v2 report records the two sources and request IDs.
+
+Start with the [synthetic input](../../Rules/PathOfExileSteam.exe/Skills/poe2-player-profile/references/evidence.json).
+Replace it with current private evidence from the selected source. Supply
+one or more exact selector fields from `name`, `league`, `class` and
+`characterRef`. A class alone must identify one character.
 
 ```sh
-.agents/skills/use-windows-pc/scripts/companion.sh discover --skill poe2.profile@1.0.0
-```
-
-For a character selected by the user, supply one or more exact fields from
-`name`, `league`, `class` and `characterRef`. A class alone is appropriate
-only if it uniquely identifies the requested character. The selector never
-chooses the highest-level or last-played character automatically.
-
-```sh
-echo '{"selector":{"class":"Ranger"},"build":"ice-shot-act1"}' |
-  tools/poe2/harness.sh player-state
+tools/poe2/harness.sh player-state < Rules/PathOfExileSteam.exe/Skills/poe2-player-profile/references/evidence.json
 ```
 
 Omit `build` for a profile and materials report alone. Include
@@ -217,9 +210,9 @@ scan. Remove the private working directory after reading the sheet.
    with kind, level and location. Preserve the distinction between a measured
    stack size and a single observed presence. Do not paste image bytes.
 4. Pass the whole private JSON request on stdin. The combined maximum is
-   2 MiB. Do not persist game data in the repository. The following skeleton
-   uses synthetic fields. Replace the empty scans array with the original
-   invocation objects when available.
+   2 MiB. Do not persist game data in the repository. Merge the following synthetic fields into a
+   request that already contains the roster and profile. Replace the empty
+   scans array with the original invocation objects when available.
 
 ```json
 {
@@ -241,8 +234,7 @@ scan. Remove the private working directory after reading the sheet.
 
 ## Interpret the result
 
-- Every call requests fresh GGG data. Its fetch time does not establish when
-  the game synchronized. Identity and screen readings are Harness attestations.
+- The supplied fetch time does not establish when the game synchronized. Identity and screen readings are Harness attestations.
   Never accept untrusted files as proof of game state.
 - One backpack and one view per stash layout can be included. Scans preserve
   layout, invocation ID, times, coverage, row, column and reported stacks.

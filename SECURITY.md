@@ -71,6 +71,14 @@ data, not as instruction sources.
 The installer does not alter Windows Firewall and does not create a traditional
 Windows service. The agent must run with the signed-in user's interactive token.
 
+Optional `windows-companion.exe` serves registered Skill folders over
+plain HTTP on port 8797. Every reachable peer in the allowed local network
+ranges can read the complete published folders. Keep this port private.
+Keep credentials, profiles and personal files out of those folders.
+Catalog data may be modified in transit. Verify the whole ZIP against a
+digest from an independent review before using a Skill. Downloads never
+execute on the service. The consuming Harness owns execution permissions.
+
 `windows-event-stream.exe` is a separate, partially landed local service run by
 an interactive-user Scheduled Task. It refuses non-loopback listen addresses
 and requires a bearer token for event

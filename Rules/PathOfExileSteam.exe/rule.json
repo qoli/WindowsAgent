@@ -1,6 +1,11 @@
 {
   "schemaVersion": 6,
   "description": "Path of Exile 2 Steam character and stash snapshots, gear review, confirmed equipment withdrawals, inventory scans, verified uncut gem transfers and bounded bottom-row compaction.",
+  "skills": [
+    "Skills/poe2-market",
+    "Skills/poe2-player-profile",
+    "Skills/poe2-skill-links"
+  ],
   "runtimeProfiles": {
     "ocr/text-regions": {
       "runtime": "ppocr-onnx-dml-text-regions-worker-v1",

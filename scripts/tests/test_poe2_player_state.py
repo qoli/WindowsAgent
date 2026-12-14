@@ -35,7 +35,7 @@ def skill(name, *supports):
     }
 
 
-class FakeClient:
+class Exports:
     def __init__(self):
         self.char = {
             "name": "Example",
@@ -60,37 +60,27 @@ class FakeClient:
             ],
         }
         self.time = "2026-01-01T00:01:00Z"
-        self.calls = []
         self.binding = "binding"
 
-    def load(self, selector):
-        assert selector == "poe2.profile@1.0.0"
-        return "/test", {"id": "poe2.profile", "version": "1.0.0"}
-
-    def invoke(self, op, payload, selector):
-        assert selector == "poe2.profile@1.0.0"
-        self.calls.append(op)
-        if op == "list-characters":
-            data = {
-                "source": "ggg.characters",
+    def evidence(self):
+        return {
+            "roster": {
+                "source": "fixture.roster",
                 "characters": self.roster,
                 "accountBinding": "binding",
-            }
-        elif op == "get-profile":
-            assert payload == {
-                "characterRef": "example",
-                "sections": ["equipment", "skills"],
-            }
-            data = {
-                "source": "ggg.character",
+                "realm": "poe2",
+                "requestId": "roster",
+            },
+            "profile": {
+                "source": "fixture.character",
                 "fetchedAt": self.time,
                 "accountBinding": self.binding,
                 "character": self.char,
                 "sections": {"skills": self.skills, "equipment": self.gear},
-            }
-        else:
-            raise AssertionError("unexpected operation")
-        return {"requestId": op, "result": dict(data, realm="poe2")}
+                "realm": "poe2",
+                "requestId": "profile",
+            },
+        }
 
 
 def report(kind="stash", layout="GEMS_FIRST_ROW", mode="COPY"):
@@ -158,7 +148,7 @@ class PlayerStateTests(unittest.TestCase):
             self.assertFalse((Path(tmp) / "windowsagent").exists())
 
     def setUp(self):
-        self.client = FakeClient()
+        self.exports = Exports()
         self.scan = report()
         self.screen = {
             "captureId": "cap_stats",
@@ -189,11 +179,28 @@ class PlayerStateTests(unittest.TestCase):
         }
 
     def state(self):
-        return player.compose(self.client, self.request)
+        return player.compose({**self.request, **self.exports.evidence()})
+
+    def test_exports_required_and_no_pc_configuration_needed(self):
+        with self.assertRaisesRegex(player.StateError, "CHARACTER_EXPORT_REQUIRED"):
+            player.compose(self.request)
+        example = (
+            ROOT
+            / "Rules/PathOfExileSteam.exe/Skills/poe2-player-profile/references/evidence.json"
+        )
+        result = subprocess.check_output(
+            [str(ROOT / "tools/poe2/harness.sh"), "player-state"],
+            env={**os.environ, "WINDOWS_AGENT_PC_ENV": "/nonexistent"},
+            text=True,
+            input=example.read_text(),
+        )
+        self.assertEqual(
+            json.loads(result)["profile"]["profileRequestId"], "example-profile"
+        )
 
     def test_link_priority_and_observed_capacity(self):
         plan = self.state()["build"]
-        self.assertEqual(self.client.calls, ["list-characters", "get-profile"])
+        self.assertEqual(self.state()["profile"]["source"], "fixture.character")
         self.assertEqual(plan["next"]["skill"], "Frost Bomb")
         self.assertEqual(plan["bossOption"]["to"], "Lightning Rod")
         self.assertIn("strength-capacity-full", plan["candidates"][0]["checks"])
@@ -214,7 +221,7 @@ class PlayerStateTests(unittest.TestCase):
         self.assertIsNone(state["inventory"])
         self.assertEqual(state["stash"], [])
         self.assertIsNone(state["build"]["next"])
-        self.client.skills = {"coverage": "unknown"}
+        self.exports.skills = {"coverage": "unknown"}
         self.assertEqual(self.state()["build"]["status"], "skills-unknown")
 
     def test_no_swap_for_unverified_links_or_full_slots(self):
@@ -223,13 +230,13 @@ class PlayerStateTests(unittest.TestCase):
             [{"typeLine": "Example"}],
             skill("X", "A", "B")["socketedItems"],
         ]:
-            self.client.skills["items"][1]["socketedItems"] = children
+            self.exports.skills["items"][1]["socketedItems"] = children
             self.assertNotIn("bossOption", self.state()["build"])
 
     def test_no_recommendation_for_wrong_stage_or_existing_skill(self):
-        self.client.skills["items"].append(skill("Frost Bomb"))
+        self.exports.skills["items"].append(skill("Frost Bomb"))
         self.assertIsNone(self.state()["build"]["next"])
-        self.client.char["level"] = self.obs["identity"]["level"] = 14
+        self.exports.char["level"] = self.obs["identity"]["level"] = 14
         self.assertEqual(self.state()["build"]["status"], "outside-stage")
 
     def test_grid_partial_and_stale(self):
@@ -242,7 +249,7 @@ class PlayerStateTests(unittest.TestCase):
         out["cells"][1]["state"] = "UNKNOWN"
         out.update(unknown=1, empty=10, result="PARTIAL")
         self.assertEqual(self.state()["stash"][0]["coverage"], "PARTIAL")
-        self.client.time = "2026-01-01T00:12:00Z"
+        self.exports.time = "2026-01-01T00:12:00Z"
         self.assertEqual(self.state()["stash"][0]["freshness"], "stale")
         self.assertIsNone(self.state()["build"]["next"])
 
@@ -327,15 +334,15 @@ class PlayerStateTests(unittest.TestCase):
             self.state()
 
     def test_identity_checks(self):
-        self.client.roster.append(self.client.char.copy())
+        self.exports.roster.append(self.exports.char.copy())
         with self.assertRaisesRegex(player.StateError, "AMBIGUOUS_CHARACTER"):
             self.state()
-        self.client.roster.pop()
+        self.exports.roster.pop()
         self.obs["identity"]["name"] = "Different"
         with self.assertRaisesRegex(player.StateError, "SCREEN_CHARACTER_MISMATCH"):
             self.state()
         self.obs["identity"]["name"] = "Example"
-        self.client.binding = "other"
+        self.exports.binding = "other"
         with self.assertRaisesRegex(player.StateError, "SUBJECT_MISMATCH"):
             self.state()
 

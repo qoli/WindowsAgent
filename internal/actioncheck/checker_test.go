@@ -360,3 +360,34 @@ func TestCheckRejectsIncompatibleRuntimeCompletion(t *testing.T) {
 		t.Fatalf("incompatible completion result=%+v err=%v", result, err)
 	}
 }
+
+func TestCheckValidatesRegisteredSkillFolders(t *testing.T) {
+	root := t.TempDir()
+	writeFixtureRule(t, root, "Game.exe", nil)
+	dir := filepath.Join(root, "Game.exe")
+	file := filepath.Join(dir, "rule.json")
+	original, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{`null`, `["Skills/a","Skills/a"]`, `["Skills/../Actions"]`, `["Skills/MixedCase"]`, `["Actions/foo"]`, `["Skills/missing"]`} {
+		data := strings.Replace(string(original), "{", `{"skills":`+value+",", 1)
+		if err = os.WriteFile(file, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		result, err := Check(root)
+		if err != nil || result.Valid || len(result.Issues) == 0 || result.Issues[0].Code != CodeRuleLoadFailed {
+			t.Fatalf("%s: %+v %v", value, result, err)
+		}
+	}
+	skill := filepath.Join(dir, "Skills", "missing")
+	if err = os.MkdirAll(skill, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("---\nname: missing\ndescription: Inspect a report.\n---\nInstructions"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := Check(root); err != nil || !result.Valid {
+		t.Fatalf("valid Skill: %+v %v", result, err)
+	}
+}

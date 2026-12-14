@@ -850,7 +850,7 @@ func (s *Server) handleCapture(w http.ResponseWriter, r *http.Request, requestID
 		return
 	}
 	captureDuration := time.Since(captureStarted)
-	result.Rule, err = s.rules.Resolve(result.Foreground.ExecutableName)
+	result.Rule, err = s.rules.ResolveCapture(result.Foreground.ExecutableName)
 	if err != nil {
 		s.writeMappedError(w, requestID, err)
 		return
@@ -1041,6 +1041,10 @@ func (s *Server) writeMappedError(w http.ResponseWriter, requestID string, err e
 	}
 	if errors.Is(err, context.Canceled) {
 		writeError(w, requestID, http.StatusRequestTimeout, "request_canceled", "request was canceled")
+		return
+	}
+	if errors.Is(err, rules.ErrSkillPublication) {
+		writeError(w, requestID, http.StatusServiceUnavailable, "skill_publication_invalid", "the foreground Rule has an invalid Skill publication")
 		return
 	}
 	if errors.Is(err, artifact.ErrNotFound) {

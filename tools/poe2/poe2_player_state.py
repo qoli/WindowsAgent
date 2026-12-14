@@ -1,4 +1,4 @@
-"""Read-only Harness composition over the pinned profile, Rule results and UI evidence."""
+"""Read-only Harness composition over Harness-supplied character exports, Rule results and UI evidence."""
 
 import json
 import re
@@ -6,9 +6,6 @@ import unicodedata
 from datetime import datetime, timezone
 
 CAPABILITY = "poe2.player-state"
-PROFILE = "poe2.profile"
-PROFILE_VERSION = "1.0.0"
-PROFILE_SELECTOR = f"{PROFILE}@{PROFILE_VERSION}"
 # A planning window, never permission to consume an item.
 MAX_AGE = 600
 LAYOUTS = {
@@ -269,15 +266,15 @@ def screen_evidence(evidence, pid, now):
     }
 
 
-def compose(client, request):
+def compose(request):
     try:
-        return _compose(client, request)
+        return _compose(request)
     except (KeyError, TypeError, IndexError, AttributeError) as exc:
         raise StateError("MALFORMED_EVIDENCE") from exc
 
 
-def _compose(client, request):
-    fields(request, ["selector"], ["build", "observation"])
+def _compose(request):
+    fields(request, ["selector"], ["build", "observation", "roster", "profile"])
     selector = request["selector"]
     require(
         isinstance(selector, dict)
@@ -287,17 +284,18 @@ def _compose(client, request):
         "INVALID_SELECTOR",
     )
     require(request.get("build") in (None, "ice-shot-act1"), "UNSUPPORTED_BUILD")
-    _, skill = client.load(PROFILE_SELECTOR)
-    require(
-        skill["id"] == PROFILE and skill["version"] == PROFILE_VERSION,
-        "UNSUPPORTED_PROFILE",
-    )
-    roster = client.invoke("list-characters", {}, PROFILE_SELECTOR)
-    data = roster["result"]
-    require(
-        data["realm"] == "poe2" and data["source"] == "ggg.characters",
-        "ROSTER_SOURCE_MISMATCH",
-    )
+    require("roster" in request and "profile" in request, "CHARACTER_EXPORT_REQUIRED")
+    data, result = request["roster"], request["profile"]
+    for record in (data, result):
+        require(
+            record["realm"] == "poe2"
+            and all(
+                isinstance(record[k], str) and record[k].strip()
+                for k in ("accountBinding", "source", "requestId")
+            ),
+            "INVALID_CHARACTER_EXPORT",
+        )
+    require(isinstance(data["characters"], list), "INVALID_CHARACTER_EXPORT")
     matches = [
         c for c in data["characters"] if all(c[k] == val for k, val in selector.items())
     ]
@@ -305,6 +303,23 @@ def _compose(client, request):
         len(matches) == 1, "AMBIGUOUS_CHARACTER" if matches else "CHARACTER_NOT_FOUND"
     )
     chosen = matches[0]
+    require(
+        all(
+            isinstance(chosen[k], str) and chosen[k].strip()
+            for k in ("name", "league", "characterRef", "class")
+        )
+        and number(result["character"]["level"]),
+        "INVALID_CHARACTER_EXPORT",
+    )
+    for key in ("skills", "equipment"):
+        section = result["sections"][key]
+        require(
+            section["coverage"] in ("returned", "unknown")
+            and (
+                section["coverage"] == "unknown" or isinstance(section["items"], list)
+            ),
+            "INVALID_CHARACTER_EXPORT",
+        )
     subject = {
         "accountBinding": data["accountBinding"],
         "realm": "poe2",
@@ -338,15 +353,8 @@ def _compose(client, request):
             observation["processId"],
             utc(identity["capturedAt"]),
         )
-    profile = client.invoke(
-        "get-profile",
-        {"characterRef": chosen["characterRef"], "sections": ["equipment", "skills"]},
-        PROFILE_SELECTOR,
-    )
-    result = profile["result"]
     require(
-        result["source"] == "ggg.character"
-        and all(data[k] == result[k] for k in ("accountBinding", "realm"))
+        data["accountBinding"] == result["accountBinding"]
         and all(
             chosen[k] == result["character"][k]
             for k in ("name", "league", "characterRef", "class")
@@ -356,16 +364,15 @@ def _compose(client, request):
     now = utc(result["fetchedAt"])
     state = {
         "id": CAPABILITY,
-        "version": "1.0.0",
+        "version": "2.0.0",
         "subject": subject,
         "character": result["character"],
         "profile": {
             "source": result["source"],
-            "skill": PROFILE,
-            "version": skill["version"],
+            "rosterSource": data["source"],
             "fetchedAt": result["fetchedAt"],
-            "rosterRequestId": roster["requestId"],
-            "profileRequestId": profile["requestId"],
+            "rosterRequestId": data["requestId"],
+            "profileRequestId": result["requestId"],
         },
         "equipment": result["sections"]["equipment"],
         "skills": result["sections"]["skills"],
@@ -428,25 +435,10 @@ def _compose(client, request):
 
 
 if __name__ == "__main__":
-    import http.client
-    import os
     import sys
 
-    from companion_client import Client, state_directory
-
     try:
-        client = Client(os.environ["WINDOWS_AGENT_HTTP_ORIGIN"], state_directory())
-        result = compose(client, read_input(sys.stdin.buffer))
+        result = compose(read_input(sys.stdin.buffer))
         print(json.dumps(result, ensure_ascii=False))
     except StateError as error:
         raise SystemExit(json.dumps({"error": error.detail})) from None
-    except (
-        OSError,
-        ValueError,
-        KeyError,
-        TypeError,
-        http.client.HTTPException,
-    ) as error:
-        raise SystemExit(
-            f"Companion configuration or transport failure ({type(error).__name__})"
-        ) from None

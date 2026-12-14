@@ -11,6 +11,7 @@ require (
 	github.com/whiteboxsolutions/winapi v1.0.24
 	go.etcd.io/bbolt v1.4.3
 	go.starlark.net v0.0.0-20231101134539-556fd59b42f6
+	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.41.0
 	golang.org/x/image v0.18.0
 	golang.org/x/sys v0.35.0

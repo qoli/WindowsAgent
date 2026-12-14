@@ -5,8 +5,56 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestSkillFilesStayOutsideActionSnapshots(t *testing.T) {
+	root := testRulesRoot(t)
+	const id = "CrimsonDesert.exe"
+	file := filepath.Join(root, id, RuleFilename)
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered := strings.Replace(string(data), "{", `{"skills":["Skills/example"],`, 1)
+	if err := os.WriteFile(file, []byte(registered), 0600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Resolve(id); err != nil {
+		t.Fatalf("foreground polling depended on the missing guide: %v", err)
+	}
+	if _, err := store.ResolveCapture(id); !errors.Is(err, ErrSkillPublication) {
+		t.Fatalf("missing guide on capture: %v", err)
+	}
+	before, err := store.Pin(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer before.Close()
+	folder := filepath.Join(root, id, "Skills", "example")
+	if err := os.MkdirAll(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "SKILL.md"), []byte("---\nname: example\ndescription: Check.\n---\nInspect the report."), 0600); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.Pin(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer after.Close()
+	if before.Version().Generation != after.Version().Generation {
+		t.Fatal("publishing a guide changed an Action snapshot")
+	}
+	if r, err := store.ResolveCapture(id); err != nil || len(r.Skills) != 1 {
+		t.Fatalf("new guide unavailable for Capture: %+v %v", r, err)
+	}
+}
 
 func TestSnapshotPinsLazyChildUntilLastRelease(t *testing.T) {
 	root := testRulesRoot(t)

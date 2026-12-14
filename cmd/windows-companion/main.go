@@ -1,45 +1,49 @@
+// Command windows-companion serves registered Skill folders independently of Capture.
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
-	"fmt"
 	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
 
-	"github.com/qoli/WindowsAgent/internal/companionlink"
-	"github.com/qoli/WindowsAgent/internal/poe2market"
-	"github.com/qoli/WindowsAgent/internal/poe2profile"
+	"github.com/qoli/WindowsAgent/internal/companion"
+	"github.com/qoli/WindowsAgent/internal/rules"
 )
 
 func main() {
 	data := flag.String("data-dir", filepath.Join(os.Getenv("LOCALAPPDATA"), "gameGuide", "windows-capture-agent"), "absolute WindowsAgent data directory")
+	root := flag.String("rules-dir", "", "absolute Rule directory (default <data-dir>/Rules)")
+	listen := flag.String("listen", "[::]:8797", "trusted LAN HTTP listener")
 	health := flag.String("health-listen", "127.0.0.1:8796", "loopback-only health endpoint")
-	initIdentity := flag.Bool("initialize-identity", false, "create the installation TLS identity once and exit")
-	digest := flag.Bool("digest", false, "print the reviewed catalog SHA-256 and exit")
+	catalog := flag.Bool("catalog", false, "print the local Skill catalog for review and exit")
 	flag.Parse()
-	if flag.NArg() != 0 || (*initIdentity && *digest) {
+	if flag.NArg() != 0 {
 		log.Fatal("invalid Companion arguments")
 	}
-	if *initIdentity {
-		if err := companionlink.Initialize(*data); err != nil {
+	if *root == "" {
+		*root = filepath.Join(*data, "Rules")
+	}
+	store, err := rules.New(*root)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if *catalog {
+		c, err := companion.Discover(store)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err = json.NewEncoder(os.Stdout).Encode(c); err != nil {
 			log.Fatal(err)
 		}
 		return
 	}
-	s, err := poe2profile.New(poe2market.Skill())
-	if err != nil {
-		log.Fatal(err)
-	}
-	if *digest {
-		fmt.Println(s.Digest)
-		return
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if err = companionlink.Serve(ctx, *data, *health, s, s.Digest); err != nil {
+	if err = companion.Serve(ctx, *listen, *health, companion.New(store)); err != nil {
 		log.Fatal(err)
 	}
 }

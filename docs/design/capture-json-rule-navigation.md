@@ -15,6 +15,9 @@ Implemented:
   Script package during capture;
 - a matched response exposes Rule v6 runtime-profile navigation plus Action
   and registration catalog URLs;
+- a matched response advertises registered Skill folders through the
+  [Companion file contract](companion-hosted-skills.md) without contacting
+  Companion or executing a package;
 - an unmatched executable is represented explicitly;
 - Crimson Desert is the first Rule plugin and declares one observation Action.
 
@@ -74,7 +77,8 @@ preserves the canonical folder spelling.
 
 Each executable folder is one externally distributed plugin. `rule.json` owns
 the description, executable Action declarations, and explicit Monitor or
-Reaction registrations. Every executable package lives below `Actions/`.
+Reaction registrations. Action packages live below `Actions/`. A v6 Rule can
+also declare an optional `skills` array of `Skills/<name>` folder paths.
 The capture binary stores no Rule content and
 reads the current files for every request.
 
@@ -161,6 +165,10 @@ is the deployment trust boundary.
 - A matched result always includes the canonical ID, AGENTS, Script
   compatibility, Actions, and registrations navigation URLs/media types, plus the current plugin-owned
   description.
+- If Skills are registered, `rule.skills` lists each guide's name and
+  description, relative `entry` and `download` paths and the exact ZIP
+  `sha256`. Resolve these paths on the configured Companion origin. No
+  service status or code authorization is implied.
 - An unmatched result includes a description but no ID or document/catalog
   link.
 - Empty, duplicate, malformed, or missing matched Rule documents fail the
