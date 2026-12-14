@@ -823,6 +823,8 @@ class HudWindow::Impl {
                 PauseOutput(*error);
                 return true;
             }
+            if (controls_.mode() == Mode::app && actions.app_shortcut != AppShortcut::none)
+                RunAppShortcut(actions.app_shortcut, now);
             if (trace_coh3 && actions.target)
                 Log("coh3_pointer", "position", std::to_string(cursor.x) + "," + std::to_string(cursor.y));
             if (trace_coh3 && actions.held != traced_keys_) {
@@ -855,6 +857,27 @@ class HudWindow::Impl {
 
     std::wstring PadName() const {
         return options_.test_pad_pid ? L"WindowsAgent / private Xbox" : controller_->ProductName();
+    }
+
+    void RunAppShortcut(AppShortcut shortcut, std::uint64_t now) {
+        // Read on demand so editing the profile never requires restarting the tray process.
+        AppShortcuts config;
+        std::wstring error;
+        const bool switching = shortcut == AppShortcut::task_switcher;
+        if (LoadAppShortcuts(&config, &error)) {
+            const auto& keys = switching ? config.task_switcher : config.start_menu;
+            if (keys.empty() || GetForegroundWindow() != foreground_)
+                return;
+            if (input_.PressShortcut(keys, &error)) {
+                Log("app_shortcut", "action", switching ? "task_switcher" : "start_menu");
+                return;
+            }
+            if (!input_.ReleaseAll())
+                PauseOutput(error);
+        }
+        scene_->status = error;
+        hints_.Error(now);
+        Log("app_shortcut_failed", "reason", NarrowAscii(error));
     }
 
     void SetGameProfile() {
@@ -1092,7 +1115,7 @@ class HudWindow::Impl {
             const bool game_shortcuts =
                 game && controls_.game.keys[11] == space && controls_.game.keys[12] == escape;
             const float x = near_top_left ? beside_badge : 16.F;
-            const float size = std::min(game ? (game_shortcuts ? 340.F : 220.F) : 380.F, width - x - 16);
+            const float size = std::min(game ? (game_shortcuts ? 340.F : 220.F) : 420.F, width - x - 16);
             const float y = near_top_left ? height - 74 : 16;
             PanelBox(x, y, size, 58, 14, panel_brush_, status);
             std::wstring heading = options_.demo ? L"NAVSHIFT    /    DEMO" : L"NAVSHIFT";
@@ -1100,6 +1123,8 @@ class HudWindow::Impl {
                 heading += L"    /    PREVIEW";
             else if (game_shortcuts)
                 heading += L"    RS  Esc    LS  Space";
+            else if (!game)
+                heading += L"    View + RB  Switch    Menu  Start";
             DrawText(heading, D2D1::RectF(x + 16, y + 3, x + size - 8, y + 31), label_format_, target_stroke_brush_,
                      status);
             const bool win_warning = game && GetTickCount64() < win_warning_until_;

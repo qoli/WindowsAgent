@@ -16,6 +16,8 @@ Off 確認提示顯示 0.8 秒，不保留標籤。App 底部指南顯示 2 秒�
 提示消失後，掃描框和游標仍可使用。選單與螢幕鍵盤不會因計時而關閉。
 
 App   /   瀏覽器、桌面
+View + RB     按住 View 再按 RB，開啟視窗切換器。用右搖桿移動游標，按 A 選擇視窗。
+Menu          單按後放開，開啟 Windows 開始功能表。View + Menu 仍是模式選單。
 Y             掃描主螢幕，重新建立目標。初次載入模型較慢。
 十字鍵        跳到方框中心。長按可連續跳轉。
 右搖桿        移動真實游標。A / RT / 右搖桿按下為左鍵，B / LT 為右鍵。
@@ -25,6 +27,15 @@ X             開啟螢幕鍵盤。請先點入輸入框，輸入時以 B 關閉
               按下右搖桿為 Esc，RB 為 Enter，放開後關閉鍵盤。B 關閉且不送出按鍵。
 範例          Y 掃描，十字鍵跳轉，右搖桿微調，B 開啟右鍵選單，再按 Y 掃描選單。
               點擊、捲動和切換視窗會清除舊目標，其他畫面變動請主動再按 Y。
+
+App 快捷鍵    修改 profiles/app.ini，存檔後下次按鍵即生效。只在 App 主畫面觸發。
+              TaskSwitcher=Ctrl+Alt+Tab  放開後保留切換器。Alt+Tab 則直接切換視窗。
+              StartMenu=Win  開啟開始功能表，也可用 Ctrl+Esc。
+              請填入改鍵前實際按下的鍵。例如 Win 映射到 Ctrl、Ctrl 到 Alt、Alt 到 Win 時，
+              請填 TaskSwitcher=Win+Ctrl+Tab 和 StartMenu=Alt。每個設定各佔一行。
+              單鍵或組合鍵皆可。Ctrl、Alt、Shift、Win 用 + 接到最後一個鍵，可用英文字母
+              A–Z、數字、F1–F12、Esc、Space、Tab、Enter、Left、Right、Up、Down。
+              注意大小寫。None 可停用單項，缺項使用預設值。格式錯誤時 HUD 會提示行號。
 
 兩種模式通用
 按住 LB       在游標附近建立螢幕寬高各三分之一的區域，降低移動速度。

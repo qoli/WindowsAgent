@@ -21,8 +21,8 @@ bool WindowsInput::SendText(wchar_t text) {
     return Send(event);
 }
 
-bool WindowsInput::SendKey(int key, bool down) {
-    INPUT event{};
+static bool MakeKeyInput(int key, bool down, INPUT& event) {
+    event = {};
     if (key == mouse_left || key == mouse_right) {
         event.type = INPUT_MOUSE;
         event.mi.dwFlags = key == mouse_left ? (down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP)
@@ -50,7 +50,7 @@ bool WindowsInput::SendKey(int key, bool down) {
                 event.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
         }
     }
-    return Send(event);
+    return true;
 }
 
 WindowsInput::~WindowsInput() {
@@ -58,7 +58,8 @@ WindowsInput::~WindowsInput() {
 }
 
 bool WindowsInput::Change(int key, bool down) {
-    if (!SendKey(key, down))
+    INPUT event;
+    if (!MakeKeyInput(key, down, event) || !Send(event))
         return false;
     if (down)
         held_.push_back(key);
@@ -72,6 +73,38 @@ bool WindowsInput::ReleaseAll() {
     for (auto i = keys.rbegin(); i != keys.rend(); ++i)
         Change(*i, false);
     return held_.empty();
+}
+
+bool WindowsInput::PressShortcut(const std::vector<int>& keys, std::wstring* error) {
+    if (keys.empty())
+        return true;
+    // Don't combine with or release keys held by another input source.
+    for (int key : {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, keys.back()}) {
+        if (state_(key) & 0x8000) {
+            *error = L"Release keyboard keys and retry";
+            return false;
+        }
+    }
+    // Keep all downs and their reverse-order ups together, even when the shell takes focus.
+    std::vector<INPUT> events(keys.size() * 2);
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        if (!MakeKeyInput(keys[i], true, events[i])) {
+            *error = L"Cannot map shortcut key";
+            return false;
+        }
+        auto& up = events[events.size() - 1 - i];
+        up = events[i];
+        up.ki.dwFlags |= KEYEVENTF_KEYUP;
+    }
+    SetLastError(ERROR_SUCCESS);
+    const auto sent = sender_(static_cast<UINT>(events.size()), events.data(), sizeof(INPUT));
+    if (sent == events.size())
+        return true;
+    *error = L"Shortcut failed / " + std::to_wstring(GetLastError());
+    const auto remaining = std::min<std::size_t>(sent, events.size() - sent);
+    held_.insert(held_.end(), keys.begin(), keys.begin() + remaining);
+    ReleaseAll();
+    return false;
 }
 
 bool WindowsInput::Apply(const Actions& actions, std::wstring* error, std::optional<PixelPoint> cursor) {
@@ -109,6 +142,21 @@ bool WindowsInput::Apply(const Actions& actions, std::wstring* error, std::optio
             return fail();
     }
     return true;
+}
+
+bool LoadAppShortcuts(AppShortcuts* shortcuts, std::wstring* error) {
+    const auto path = AppDirectory() / L"profiles" / L"app.ini";
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec) && !ec) {
+        *shortcuts = {};
+        return true;
+    }
+    std::ifstream input(path);
+    if (!input) {
+        *error = L"Cannot open profiles/app.ini";
+        return false;
+    }
+    return ReadAppShortcuts(input, shortcuts, error);
 }
 
 bool LoadGameProfile(HWND foreground, GameProfile* profile, std::wstring* name, std::wstring* error) {

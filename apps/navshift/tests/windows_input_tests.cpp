@@ -7,6 +7,18 @@ std::vector<INPUT> events;
 std::vector<std::size_t> moves;
 bool reject_mouse = false;
 bool reject_move = true;
+int down_key = 0;
+UINT batch_limit = 0;
+SHORT WINAPI KeyState(int key) {
+    return key == down_key ? -32768 : 0;
+}
+UINT WINAPI RecordBatch(UINT count, LPINPUT input, int size) {
+    if (size != sizeof(INPUT))
+        return 0;
+    const UINT sent = count == 1 || count <= batch_limit ? count : batch_limit;
+    events.insert(events.end(), input, input + sent);
+    return sent;
+}
 BOOL WINAPI Move(int, int) {
     if (reject_move) {
         SetLastError(ERROR_ACCESS_DENIED);
@@ -74,6 +86,41 @@ int main() {
     // Use the real Windows scan-code translation, but never send to the foreground.
     WindowsInput input(Record, Move);
     std::wstring error;
+    {
+        WindowsInput keyboard(RecordBatch, Move, KeyState);
+        AppShortcuts defaults;
+        const std::vector<int> remapped{win_key, control, tab};
+        batch_limit = 6;
+        CHECK(keyboard.PressShortcut({}, &error) && events.empty());
+        for (int key : {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_TAB}) {
+            down_key = key;
+            CHECK(!keyboard.PressShortcut(remapped, &error) && events.empty());
+        }
+        down_key = 0;
+        CHECK(keyboard.PressShortcut(defaults.task_switcher, &error) && events.size() == 6);
+        CHECK(events[0].ki.wScan == 0x1d && events[1].ki.wScan == 0x38 && events[2].ki.wScan == 0x0f);
+        events.clear();
+        CHECK(keyboard.PressShortcut({alt}, &error) && events.size() == 2);
+        CHECK(events[0].ki.wScan == 0x38 && events[1].ki.dwFlags == (KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP));
+        for (batch_limit = 0; batch_limit <= 6; ++batch_limit) {
+            events.clear();
+            CHECK(keyboard.PressShortcut(remapped, &error) == (batch_limit == 6));
+            // Even a partial send releases exactly the keys whose down event was accepted.
+            const auto pressed = batch_limit < 3 ? batch_limit : 3;
+            CHECK(events.size() == 2 * pressed);
+            constexpr int scans[]{0x5b, 0x1d, 0x0f};
+            for (UINT i = 0; i < pressed; ++i) {
+                const auto& down = events[i].ki;
+                const auto& up = events[events.size() - i - 1].ki;
+                CHECK(down.wScan == scans[i] && up.wScan == down.wScan);
+                CHECK(down.dwFlags == (KEYEVENTF_SCANCODE | (i ? 0 : KEYEVENTF_EXTENDEDKEY)));
+                CHECK(up.dwFlags == (down.dwFlags | KEYEVENTF_KEYUP));
+                CHECK(!down.dwExtraInfo && !up.dwExtraInfo);
+            }
+            CHECK(keyboard.ReleaseAll() && events.size() == 2 * pressed);
+        }
+        events.clear();
+    }
     Actions action;
     action.held = {control, '1', mouse_left};
     CHECK(input.Apply(action, &error));

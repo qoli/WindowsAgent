@@ -6,10 +6,12 @@
 #include <array>
 #include <istream>
 #include <optional>
+#include <vector>
 
 namespace navshift {
 enum class Mode { app, game, off };
 enum class Panel { none, modes, keyboard };
+enum class AppShortcut { none, task_switcher, start_menu };
 enum class Coh3Focus { battlefield, commands, minimap };
 enum Key : int {
     mouse_left = 1,
@@ -32,6 +34,7 @@ enum Key : int {
     arrow_down,
     insert_key = 45,
     delete_key,
+    win_key = 91,
     browser_back = 166,
     browser_forward = 167,
     game_control = 0x10000 // Logical Ctrl. Keep distinct through release, even after focus changes.
@@ -54,10 +57,17 @@ struct GameProfile {
 };
 bool ReadProfile(std::istream& input, GameProfile* profile, std::wstring* error);
 
+struct AppShortcuts {
+    std::vector<int> task_switcher{control, alt, tab};
+    std::vector<int> start_menu{win_key};
+};
+bool ReadAppShortcuts(std::istream& input, AppShortcuts* shortcuts, std::wstring* error);
+
 struct Actions {
     std::vector<int> held;
     std::optional<Direction> direction;
     std::optional<PixelPoint> target;
+    AppShortcut app_shortcut = AppShortcut::none;
     bool scan = false, quit = false, center = false, invalidate = false, view_help = false;
     int wheel = 0;
     int tap = 0;
@@ -82,6 +92,7 @@ class Controls {
     void Rearm() {
         blocked_ = true;
         view_pending_ = false;
+        menu_pending_ = false;
         coh3_ = {};
         last_ = 0;
     }
@@ -110,7 +121,7 @@ class Controls {
     Mode mode_ = Mode::app;
     Panel panel_ = Panel::none;
     int choice_ = 0;
-    bool blocked_ = true, upper_ = false, view_pending_ = false;
+    bool blocked_ = true, upper_ = false, view_pending_ = false, menu_pending_ = false;
     std::uint32_t last_ = 0;
     std::uint64_t last_tick_ = 0, next_move_ = 0, lb_start_ = 0, last_tap_ = 0, next_scroll_ = 0;
     double x_ = 0, y_ = 0;

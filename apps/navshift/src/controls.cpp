@@ -6,6 +6,7 @@
 #include <map>
 #include <set>
 #include <string_view>
+#include <utility>
 
 namespace navshift {
 namespace {
@@ -48,6 +49,36 @@ int KeyCode(const std::string& value) {
     return -1;
 }
 
+std::string_view Trim(std::string_view text) {
+    const auto begin = text.find_first_not_of(" \t\r");
+    if (begin == text.npos)
+        return {};
+    return text.substr(begin, text.find_last_not_of(" \t\r") - begin + 1);
+}
+
+bool ParseChord(std::string_view value, std::vector<int>& keys) {
+    keys.clear();
+    if (value == "None")
+        return true;
+    for (;;) {
+        const auto plus = value.find('+');
+        const auto token = Trim(value.substr(0, plus));
+        const int key = token == "Alt" ? alt : token == "Win" ? win_key : KeyCode(std::string(token));
+        const bool modifier = key == control || key == shift || key == alt || key == win_key;
+        if (key <= mouse_right || std::find(keys.begin(), keys.end(), key) != keys.end())
+            return false;
+        // A modifier can be a standalone shortcut, e.g. Win, or precede one ordinary key.
+        if (plus == value.npos && modifier && !keys.empty())
+            return false;
+        if (plus != value.npos && !modifier)
+            return false;
+        keys.push_back(key);
+        if (plus == value.npos)
+            return true;
+        value.remove_prefix(plus + 1);
+    }
+}
+
 PixelRect PrecisionArea(PixelPoint cursor, PixelRect screen) {
     const long w = std::max(1L, (screen.right - screen.left) / 3);
     const long h = std::max(1L, (screen.bottom - screen.top) / 3);
@@ -56,6 +87,35 @@ PixelRect PrecisionArea(PixelPoint cursor, PixelRect screen) {
     return {left, top, left + w, top + h};
 }
 } // namespace
+
+bool ReadAppShortcuts(std::istream& input, AppShortcuts* shortcuts, std::wstring* error) {
+    AppShortcuts next;
+    std::set<std::string> used;
+    int number = 0;
+    for (std::string line; std::getline(input, line);) {
+        ++number;
+        if (number == 1 && line.starts_with("\xef\xbb\xbf"))
+            line.erase(0, 3);
+        const auto text = Trim(line);
+        if (text.empty() || text.front() == '#' || text.front() == ';')
+            continue;
+        const auto split = text.find('=');
+        const std::string key(Trim(text.substr(0, split)));
+        auto* keys = key == "TaskSwitcher" ? &next.task_switcher : key == "StartMenu" ? &next.start_menu : nullptr;
+        if (split == text.npos || !keys || !used.insert(key).second ||
+            !ParseChord(Trim(text.substr(split + 1)), *keys)) {
+            *error = L"Invalid app.ini, line " + std::to_wstring(number);
+            return false;
+        }
+    }
+    if (input.bad()) {
+        *error = L"Cannot read app.ini";
+        return false;
+    }
+    *shortcuts = std::move(next);
+    error->clear();
+    return true;
+}
 
 bool ReadProfile(std::istream& input, GameProfile* profile, std::wstring* error) {
     static const std::array<std::string, 17> names{"Up", "Right",   "Down",     "Left",  "A",      "B",
@@ -269,6 +329,25 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
     if (released & view) {
         out.view_help = view_pending_;
         view_pending_ = false;
+    }
+    if (mode_ == Mode::app) {
+        // Wait for Menu release so either order of View + Menu still opens the mode panel.
+        if (pressed & menu)
+            menu_pending_ = previous == 0;
+        if ((buttons & ~menu) || pad.left_x || pad.left_y || pad.right_x || pad.right_y)
+            menu_pending_ = false;
+        if ((released & menu) && menu_pending_) {
+            menu_pending_ = false;
+            out.app_shortcut = AppShortcut::start_menu;
+            out.invalidate = true;
+            return out;
+        }
+        if (buttons == (view | rb) && (pressed & rb)) {
+            Reset(); // Consume both buttons through release, including RB's browser Back.
+            out.app_shortcut = AppShortcut::task_switcher;
+            out.invalidate = true;
+            return out;
+        }
     }
     if ((pressed & lb) && focus() == Coh3Focus::battlefield) {
         lb_start_ = now;

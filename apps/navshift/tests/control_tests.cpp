@@ -82,6 +82,37 @@ int main() {
     CHECK(!tick(view).view_help);
     CHECK(tick().view_help);
     CHECK(!tick().view_help);
+    CHECK(tick(menu).app_shortcut == AppShortcut::none);
+    CHECK(tick(menu, 600).app_shortcut == AppShortcut::none);
+    const auto start = tick();
+    CHECK(start.app_shortcut == AppShortcut::start_menu && start.invalidate && !start.view_help);
+    CHECK(tick().app_shortcut == AppShortcut::none);
+    tick(menu);
+    tick(menu | view);
+    CHECK(c.panel() == Panel::modes && tick(menu).app_shortcut == AppShortcut::none);
+    CHECK(tick().app_shortcut == AppShortcut::none);
+    tick(controller_b);
+    tick();
+    tick(menu);
+    tick(menu | controller_a);
+    tick(menu);
+    CHECK(tick().app_shortcut == AppShortcut::none);
+    tick(menu);
+    c.Reset(); // A focus change must not deliver a shortcut to the new window.
+    CHECK(tick().app_shortcut == AppShortcut::none);
+    tick(view);
+    const auto picker = tick(view | rb);
+    CHECK(picker.app_shortcut == AppShortcut::task_switcher && picker.invalidate &&
+          !picker.view_help && !picker.tap && picker.held.empty());
+    CHECK(tick(view | rb, 700).app_shortcut == AppShortcut::none);
+    CHECK(!tick(rb).tap);
+    CHECK(!tick().view_help);
+    CHECK(tick(view | rb).app_shortcut == AppShortcut::task_switcher);
+    CHECK(!tick(view).view_help);
+    CHECK(!tick().view_help);
+    CHECK(tick(rb).tap == browser_back);
+    CHECK(tick(rb | view).app_shortcut == AppShortcut::none);
+    CHECK(!tick().view_help);
     tick(view);
     CHECK(!tick(view | menu).view_help && c.panel() == Panel::modes);
     CHECK(!tick().view_help);
@@ -109,6 +140,14 @@ int main() {
     tick(controller_x);
     tick();
     CHECK(c.panel() == Panel::keyboard && c.KeyboardKey(c.selection()).label == L"1");
+    tick(menu);
+    CHECK(tick().app_shortcut == AppShortcut::none);
+    const auto keyboard_rb = tick(view | rb);
+    CHECK(keyboard_rb.app_shortcut == AppShortcut::none && keyboard_rb.held == std::vector<int>{enter});
+    tick();
+    tick();
+    tick(controller_x);
+    tick();
     for (int i = 0; i < Controls::keyboard_columns * Controls::keyboard_rows; ++i) {
         const auto key = c.KeyboardKey(i);
         CHECK(!key.label.empty() && key.code > mouse_right);
@@ -131,6 +170,10 @@ int main() {
     tick(controller_dpad_down);
     CHECK(tick(controller_a).held.empty() && c.mode() == Mode::game);
     CHECK(tick(controller_a).held.empty());
+    tick();
+    tick(menu);
+    CHECK(tick().app_shortcut == AppShortcut::none);
+    CHECK(tick(view | rb).app_shortcut == AppShortcut::none);
     tick();
     CHECK(tick(rs).held == std::vector<int>{escape});
     CHECK(tick(ls).held == std::vector<int>{space});
@@ -181,6 +224,10 @@ int main() {
     tick(controller_a);
     tick();
     CHECK(c.mode() == Mode::off && !c.WantsGamepad());
+    tick(menu);
+    CHECK(tick().app_shortcut == AppShortcut::none);
+    CHECK(tick(view | rb).app_shortcut == AppShortcut::none);
+    tick();
     CHECK(!tick(view).view_help);
     CHECK(!tick().view_help);
     auto off = tick(controller_a | controller_y | lb, 50, 1, 1);
@@ -207,5 +254,26 @@ int main() {
         std::istringstream bad(invalid);
         CHECK(!ReadProfile(bad, &c.game, &error) && c.game.keys[4] == 113);
     }
+    AppShortcuts shortcuts;
+    CHECK(shortcuts.task_switcher == (std::vector<int>{control, alt, tab}));
+    CHECK(shortcuts.start_menu == std::vector<int>{win_key});
+    std::istringstream remap("\xef\xbb\xbf# Physical keys\r\nTaskSwitcher = Win + Ctrl + Tab\r\nStartMenu=Alt\n");
+    CHECK(ReadAppShortcuts(remap, &shortcuts, &error));
+    CHECK(shortcuts.task_switcher == (std::vector<int>{win_key, control, tab}));
+    CHECK(shortcuts.start_menu == std::vector<int>{alt});
+    for (auto invalid : {"TaskSwitcher=Ctrl+Tab\nTaskSwitcher=Alt+Tab", "Unknown=Tab", "StartMenu",
+                         "StartMenu=Win+", "StartMenu=Ctrl+Ctrl+Esc", "StartMenu=Ctrl++Tab", "StartMenu=LeftMouse",
+                         "StartMenu=Ctrl+None", "StartMenu=Alt+Shift", "StartMenu=A+B", "StartMenu=", "StartMenu=Fn"}) {
+        std::istringstream bad(invalid);
+        CHECK(!ReadAppShortcuts(bad, &shortcuts, &error) && !error.empty());
+        CHECK(shortcuts.start_menu == std::vector<int>{alt});
+        CHECK(shortcuts.task_switcher == (std::vector<int>{win_key, control, tab}));
+    }
+    std::istringstream disabled("TaskSwitcher=None\nStartMenu=Ctrl+Esc");
+    CHECK(ReadAppShortcuts(disabled, &shortcuts, &error) && shortcuts.task_switcher.empty());
+    CHECK(shortcuts.start_menu == (std::vector<int>{control, escape}));
+    std::istringstream edited("TaskSwitcher=Alt+Tab");
+    CHECK(ReadAppShortcuts(edited, &shortcuts, &error) && shortcuts.start_menu == std::vector<int>{win_key});
+    CHECK(shortcuts.task_switcher == (std::vector<int>{alt, tab}));
     std::cout << "control_tests passed\n";
 }

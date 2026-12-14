@@ -34,6 +34,8 @@ leave menus, the keyboard, the pointer and navigation targets intact.
 | X | Show keyboard | Hold Ctrl to assign a group |
 | Y | Scan or rescan | Keyboard A |
 | RB | Browser back | Hold Shift |
+| View + RB | Open the Windows task switcher | — |
+| Menu alone | Open Start on release | — |
 | LS / RS click | Browser forward / left mouse | Space / Esc |
 
 In App, press Y on a browser page, jump with the D-pad, fine-tune with the
@@ -49,6 +51,30 @@ Game opens the keyboard on Esc. Hold A to hold the selected key. Game uses
 scan codes with US key positions, including for letters and digits. Both
 modes include F1–F12, arrows and editing keys. With the keyboard closed,
 the default Game profile maps RS to Esc and LS to Space for skipping intros.
+
+### App shortcuts
+
+Hold View and tap RB to open the window picker. Use the right stick and A
+to click a window. Tap Menu by itself for Start. View + Menu still opens
+Navshift's mode selector in either press order. The two shortcuts are inactive
+in Game, Off, the mode selector and the on-screen keyboard.
+
+Edit [profiles/app.ini](profiles/app.ini) beside the installed executable.
+Navshift reads it each time you use a shortcut. The defaults are
+`TaskSwitcher=Ctrl+Alt+Tab` (the picker stays open after release) and
+`StartMenu=Win`. Use `Alt+Tab` for an immediate switch or `Ctrl+Esc` for
+another way to open Start. Enter the physical keys you would press **before**
+keyboard remapping. For example, if Win sends Ctrl, Ctrl sends Alt and
+Alt sends Win, set `TaskSwitcher=Win+Ctrl+Tab` and `StartMenu=Alt`.
+
+Use one key or join distinct modifiers (Ctrl, Alt, Shift, Win) and a final
+key with `+`. Keys include A–Z, 0–9, F1–F12, Esc, Space, Tab, Enter and
+Left, Right, Up, Down. Names are case-sensitive. Set either entry to `None`
+to disable it. Missing entries use the defaults. A malformed file blocks both
+shortcuts and shows the line number on the HUD. Release any keyboard modifiers
+before using a shortcut.
+
+### Game profiles
 
 Game reads [profiles/default.ini](profiles/default.ini), then an optional
 `profiles/<foreground executable>.ini` (e.g. `strategy.exe.ini`). Copy only the
