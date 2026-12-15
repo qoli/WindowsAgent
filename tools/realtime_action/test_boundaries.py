@@ -1,0 +1,330 @@
+"""Transport, desktop, artifact and cancellation boundaries, without live input."""
+
+import hashlib
+import io
+import json
+import os
+from contextlib import ExitStack
+from datetime import datetime, timezone
+from pathlib import Path
+import tempfile
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+from PIL import Image, ImageDraw, ImageFont
+
+from . import models
+from .loop import Controller
+from .ppocr import PPOCR
+from .runtime import Run, Stop
+from .windows import Frame, Windows, api
+
+
+class Reply(io.BytesIO):
+    def __init__(self, payload, status=200, location=None):
+        super().__init__(json.dumps(payload).encode())
+        self.status = status
+        self.headers = {"Location": location}
+
+
+class Boundary(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        with patch.object(Path, "home", return_value=Path(scratch.name)):
+            self.run = Run(30)
+        self.run.event = Mock()
+        self.client = Windows.__new__(Windows)
+        self.client.exe = "Demo.exe"
+        self.client.generation = "f" * 64
+        self.client.identity = {
+            "processId": 123,
+            "executableName": "Demo.exe",
+            "executablePath": r"C:\Demo.exe",
+        }
+        self.client.size = (320, 180)
+        self.client.run = self.run
+        self.client.seen = set()
+        self.client.origin = "http://unit.invalid"
+        self.client.client = Mock()
+        self.fp = self.run.path / "test.jpeg"
+        Image.new("RGB", self.client.size).save(self.fp)
+        self.d = dict(
+            id="a",
+            created_at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            foreground=dict(
+                process_id=123,
+                executable_name="Demo.exe",
+                executable_path=r"C:\Demo.exe",
+            ),
+            rule=dict(
+                status="matched",
+                schemaVersion=7,
+                id="Demo.exe",
+                generation=self.client.generation,
+            ),
+            width=320,
+            height=180,
+            image_path=str(self.fp),
+            profile="native-jpeg",
+            sha256=hashlib.sha256(self.fp.read_bytes()).hexdigest(),
+        )
+        self.location = "/v1/action-invocations/act_1"
+        self.accepted = dict(
+            invocationId="act_1", stop=dict(method="POST", url=self.location + "/stop")
+        )
+
+    def test_capture_identity_and_freshness(self):
+        for changes, code in [
+            (
+                dict(foreground=dict(self.d["foreground"], process_id=124)),
+                "FOREGROUND_CHANGED",
+            ),
+            (dict(rule=dict(self.d["rule"], generation="e" * 64)), "RULE_CHANGED"),
+            (dict(created_at="2000-01-01T00:00:00Z"), "STALE_CAPTURE"),
+            (dict(sha256="0" * 64), "CAPTURE_INTEGRITY"),
+            (dict(width=640), "DISPLAY_CHANGED"),
+        ]:
+            with self.subTest(code), self.assertRaisesRegex(Stop, code):
+                self.client.accept(dict(self.d, **changes, id=code), time.monotonic())
+        self.client.accept(self.d, time.monotonic())
+        with self.assertRaisesRegex(Stop, "INVALID_CAPTURE"):
+            self.client.accept(self.d, time.monotonic())
+
+    def test_stop_sentinel(self):
+        (self.run.path / "STOP").touch()
+        with self.assertRaisesRegex(Stop, "STOP_REQUESTED") as error:
+            self.client.submit("pointer", {})
+        self.assertEqual(error.exception.state, "CANCELLED")
+        self.client.client.open.assert_not_called()
+
+    @patch.object(api, "request")
+    def test_status_not_input_replayed(self, request):
+        request.side_effect = [
+            Reply(self.accepted, 202, self.location),
+            Reply(dict(invocationId="act_1", state="RUNNING")),
+            Reply(dict(invocationId="act_1", state="COMPLETED")),
+        ]
+        result = self.client.submit("pointer", {})
+        self.assertEqual(result["invocationId"], "act_1")
+        self.assertEqual(
+            [c.args[1] for c in request.call_args_list], ["POST", "GET", "GET"]
+        )
+
+    @patch.object(api, "request")
+    def test_cancel_after_accepted(self, request):
+        request.side_effect = [
+            Reply(self.accepted, 202, self.location),
+            Reply(dict(invocationId="act_1", state="RUNNING")),
+            Reply({}, 202),
+        ]
+        self.run.pause = Mock(side_effect=Stop("STOP_REQUESTED", "CANCELLED"))
+        with self.assertRaisesRegex(Stop, "STOP_REQUESTED"):
+            self.client.submit("pointer", {})
+        self.assertEqual(
+            request.call_args.args[1:3],
+            ("POST", self.client.origin + self.location + "/stop"),
+        )
+        self.assertEqual(request.call_count, 3)
+
+    @patch.object(api, "request")
+    def test_no_untrusted_status_location(self, request):
+        request.return_value = Reply(self.accepted, 202, "/v1/something-else")
+        with self.assertRaisesRegex(Stop, "INPUT_LOCATION"):
+            self.client.submit("key", {})
+        request.assert_called_once()
+
+    def test_pointer_readback_checks_units(self):
+        self.client.submit = Mock(
+            return_value=dict(
+                invocationId="act_2",
+                state="COMPLETED",
+                actionId="windows/direct-pointer-input",
+                runtime="windows-pointer-action-v1",
+                output=dict(
+                    backend="sendinput-pointer",
+                    schemaVersion=1,
+                    operation="click",
+                    foreground=self.client.identity,
+                    coordinateSpace="native-primary-screen",
+                    screenX=165,
+                    screenY=42,
+                    screenWidth=320,
+                    screenHeight=180,
+                ),
+            )
+        )
+        self.client.invoke("click", (165, 42))
+        sent = self.client.submit.call_args.args[1]
+        self.assertEqual((sent["x"], sent["y"]), (165, 42))
+        self.assertEqual(sent["expectedForeground"], self.client.identity)
+        self.client.submit.return_value["output"]["screenWidth"] = 640
+        with self.assertRaisesRegex(Stop, "INPUT_DISPLAY"):
+            self.client.invoke("click", (165, 42))
+
+    def test_stale_scene_blocks_input(self):
+        self.client.installation = Mock()
+        self.client.idle = Mock()
+        self.client.invoke = Mock()
+        self.client.capture = Mock(
+            return_value=Frame(
+                Image.new("RGB", (320, 180), "white"), "fresh", time.monotonic()
+            )
+        )
+        with self.assertRaisesRegex(Stop, "STALE_PROPOSAL"):
+            self.client.dispatch(
+                Frame(Image.new("RGB", (320, 180)), "old", 0), "click", (180, 40), None
+            )
+        self.client.invoke.assert_not_called()
+
+
+@unittest.skipUnless(
+    os.environ.get("PPOCR_BUNDLE"), "set PPOCR_BUNDLE for real pinned CPU inference"
+)
+class Inference(unittest.TestCase):
+    def test_detector_and_recognizer_on_odd_width(self):
+        run = Mock()
+        reader = PPOCR(run, Path(os.environ["PPOCR_BUNDLE"]))
+        image = Image.new("RGB", (1366, 768), "#161923")
+        draw = ImageDraw.Draw(image)
+        font = ImageFont.load_default(size=22)
+        draw.text((750, 610), "Continue", fill="white", font=font)
+        draw.text((890, 554), "Cancel", fill="white", font=font)
+        c = dict(text="Continue", poi=[7, 9, 9, 11])
+        frame = Frame(image, "fixture", 0)
+        result = reader.resolve(frame, c, 1, "offline")
+        x, y = result.center
+        self.assertTrue(780 < x < 820 and 615 < y < 632)
+        with self.assertRaisesRegex(Stop, "TEXT_NOT_FOUND"):
+            reader.resolve(frame, dict(c, text="Cont"), 1, "offline")
+        draw.text((750, 554), "Continue", fill="white", font=font)
+        with self.assertRaisesRegex(Stop, "TEXT_AMBIGUOUS"):
+            reader.resolve(frame, c, 1, "offline")
+
+    def test_rejects_unknown_artifact(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "ppocrv6-small-det.onnx").write_bytes(b"not a model")
+            with self.assertRaisesRegex(Stop, "PPOCR_ARTIFACT_MISMATCH"):
+                PPOCR(Mock(), root).load()
+
+    def test_full_loop_with_synthetic_transport(self):
+        initial = Image.new("RGB", (1366, 768), "#161923")
+        ImageDraw.Draw(initial).text(
+            (750, 610), "Continue", fill="white", font=ImageFont.load_default(size=22)
+        )
+        finished = Image.new("RGB", initial.size, "#175321")
+        ImageDraw.Draw(finished).text(
+            (220, 200),
+            "Destination",
+            fill="white",
+            font=ImageFont.load_default(size=36),
+        )
+
+        def response(turn, options):
+            args = dict(view=turn, observation="fixture", candidates=options)
+            call = dict(
+                name="propose",
+                type="function_call",
+                call_id=f"call_{turn}",
+                status="completed",
+                arguments=json.dumps(args),
+            )
+            return json.dumps(
+                dict(
+                    type="response.done",
+                    response=dict(
+                        status="completed", usage=dict(total_tokens=10), output=[call]
+                    ),
+                )
+            )
+
+        def decision(*answers):
+            r = Mock(status_code=200)
+            r.json.return_value = dict(usage=dict(total_tokens=5), answers=answers)
+            return r
+
+        with ExitStack() as stack:
+            run = Mock()
+            run.path = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+            run.check.return_value = 30
+            ws = stack.enter_context(
+                patch.object(models, "connect")
+            ).return_value.__enter__.return_value
+            http = stack.enter_context(
+                patch.object(models.httpx, "Client")
+            ).return_value.__enter__.return_value
+            ws.recv.side_effect = [
+                json.dumps(
+                    dict(type="session.created", session=dict(model=models.REALTIME))
+                ),
+                json.dumps(dict(type="session.updated")),
+                response(
+                    1,
+                    [
+                        dict(tool="inspect", target="inspect", poi=[6, 8, 10, 12]),
+                        dict(
+                            tool="click_text",
+                            target="advance",
+                            text="Continue",
+                            poi=[7, 9, 9, 11],
+                        ),
+                    ],
+                ),
+                response(2, [dict(tool="finish", target="destination visible")]),
+            ]
+            http.post.side_effect = [
+                decision(dict(type="choice", name="next", choice="C1")),
+                decision(dict(type="choice", name="next", choice="C0")),
+                decision(
+                    dict(type="predicate", name="evidence", probability=0.97),
+                    dict(type="predicate", name="scope", probability=0.99),
+                ),
+            ]
+            model = models.Models(
+                run, stack, "synthetic", "Go to destination", [], 500, True
+            )
+            host = Windows.__new__(Windows)
+            host.run = run
+            host.installation = Mock()
+            host.idle = Mock()
+            host.invoke = Mock()
+            output_frames = iter(
+                [(initial, "preflight"), (finished, "after"), (finished, "proof")]
+            )
+            host.capture = lambda: Frame(*next(output_frames), time.monotonic())
+            controller = Controller(
+                run,
+                host,
+                model,
+                "apply",
+                4,
+                1,
+                ocr=PPOCR(run, Path(os.environ["PPOCR_BUNDLE"])),
+            )
+            controller.execute(Frame(initial, "first", time.monotonic()))
+            host.invoke.assert_called_once()
+            op, point, key = host.invoke.call_args.args
+            self.assertEqual((op, key), ("click", None))
+            self.assertTrue(780 < point[0] < 820 and 615 < point[1] < 632)
+            self.assertEqual(http.post.call_count, 3)
+            evidence = [
+                c.kwargs["capture"]
+                for c in run.event.call_args_list
+                if c.args[0] == "ocr.matched"
+            ]
+            self.assertEqual(evidence, ["first", "preflight"])
+            run.event.assert_called_with(
+                "verified", capture="proof", claim="destination visible"
+            )
+            sent = [json.loads(c.args[0]) for c in ws.send.call_args_list]
+            self.assertEqual(sent[0]["session"]["output_modalities"], ["text"])
+            self.assertEqual(
+                [
+                    m["item"]["call_id"]
+                    for m in sent
+                    if m.get("item", {}).get("type") == "function_call_output"
+                ],
+                ["call_1"],
+            )

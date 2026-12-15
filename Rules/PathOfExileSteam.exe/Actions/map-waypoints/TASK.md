@@ -1,6 +1,11 @@
 # Enumerate visible campaign waypoints
 
-Invoke `poe2/map-waypoints` once per visible chapter in the Traditional Chinese
+For discovery, read the [Harness cache](../../Tools/README.md#campaign-map-discovery)
+first. Do not scan for an ordinary lookup, cache miss, or old observation.
+The stream below is the live refresh primitive. Use it only for an explicit
+user update or an explicit Realtime refresh proposal selected by Decisions.
+
+Invoke `poe2/map-waypoints` once per requested visible chapter in the Traditional Chinese
 keyboard travel UI (chapters 1–4, default layout, native 2560×1440). Pass the
 fresh foreground PID as `inputs.expectedProcessId` and pin the observed Rule
 ID and generation in `expectedRule`. Ensure exclusive input and released
@@ -35,4 +40,5 @@ Watch through the terminal event. On completion, `availableSlots` holds
 one-based IDs into `waypoints`. `walkSlots` lists areas requiring an approach
 from a neighboring area. Each record includes its native center, blueCore, blueRing, name,
 footer, availability, evidence time and reason. `summary` covers all candidates.
-The snapshot expires when the UI changes. It does not authorize travel.
+The Harness preserves these observations for planning. After a UI change
+they no longer prove current visibility. They never authorize travel.

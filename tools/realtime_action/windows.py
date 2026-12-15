@@ -1,0 +1,326 @@
+"""Only native captures and the existing host-owned, pinned literal input adapters."""
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
+import importlib.util
+import json
+import os
+import re
+from pathlib import Path, PureWindowsPath
+from types import SimpleNamespace
+import subprocess
+import sys
+import time
+from urllib.parse import quote
+
+from PIL import Image
+
+from .runtime import Stop
+from .view import difference
+
+CLIENT = (
+    Path(__file__).resolve().parents[2]
+    / ".agents/skills/use-windows-pc/scripts/windowsagent_client.py"
+)
+_spec = importlib.util.spec_from_file_location("windowsagent_client", CLIENT)
+api = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(api)
+
+
+@dataclass
+class Frame:
+    image: Image.Image
+    id: str
+    acquired: float
+
+
+class Windows:
+    def __init__(self, run, exe, generation, helper):
+        self.run = run
+        self.exe, self.generation = exe, generation
+        self.origin = api.normalize_base_url(os.environ["WINDOWS_AGENT_HTTP_ORIGIN"])
+        self.client = api.opener()
+        self.helper = helper
+        self.identity = self.size = self.cursor = None
+        self.seen = set()
+
+    def get(self, path):
+        with api.request(
+            self.client,
+            "GET",
+            self.origin + path,
+            min(4, self.run.check()),
+            "discovery",
+        ) as response:
+            return api.read_json(response, "discovery")
+
+    def installation(self):
+        d = self.get("/v1/rules/" + quote(self.exe, safe="") + "/status")
+        if (
+            d["ruleId"] != self.exe
+            or d["generation"] != self.generation
+            or d["schemaVersion"] != 7
+            or d["supportsExpectedRule"] is not True
+        ):
+            raise Stop("RULE_CHANGED")
+        if d["activeInvocations"]:
+            raise Stop("RULE_BUSY")
+
+    def capture(self):
+        t = time.monotonic()
+        timeout = min(8, self.run.check())
+        cmd = [
+            sys.executable,
+            str(self.helper),
+            "--json",
+            "--no-auto-restart",
+            "--agent-url",
+            self.origin,
+            "--output-dir",
+            str(self.run.path),
+            "--profile",
+            "native-jpeg",
+        ]
+        env = dict(os.environ)
+        env.pop("OPENAI_API_KEY", None)
+        p = subprocess.run(cmd, capture_output=True, env=env, timeout=timeout)
+        if p.returncode:
+            print(p.stderr.decode(errors="replace"), file=sys.stderr)
+            raise Stop("CAPTURE_HELPER_FAILED")
+        return self.accept(json.loads(p.stdout), t)
+
+    def accept(self, d, t):
+        self.run.check()
+        fg, r = d["foreground"], d["rule"]
+        identity = dict(
+            processId=fg["process_id"],
+            executableName=fg["executable_name"],
+            executablePath=fg["executable_path"],
+        )
+        path = PureWindowsPath(identity["executablePath"])
+        if (
+            fg["executable_name"] != self.exe
+            or not path.is_absolute()
+            or path.name != self.exe
+            or type(identity["processId"]) is not int
+            or identity["processId"] <= 0
+            or (self.identity is not None and self.identity != identity)
+        ):
+            raise Stop("FOREGROUND_CHANGED")
+        if (
+            r["status"] != "matched"
+            or r["schemaVersion"] != 7
+            or r["id"] != self.exe
+            or r["generation"] != self.generation
+        ):
+            raise Stop("RULE_CHANGED")
+        if d["profile"] != "native-jpeg" or not d["id"] or d["id"] in self.seen:
+            raise Stop("INVALID_CAPTURE")
+        self.seen.add(d["id"])
+        raw = d["created_at"]
+        if not raw.endswith("Z"):
+            raise Stop("INVALID_CAPTURE_TIME")
+        base, _, fraction = raw[:-1].partition(".")
+        when = datetime.fromisoformat(base + "." + (fraction + "000000")[:6] + "+00:00")
+        age = (datetime.now(timezone.utc) - when).total_seconds()
+        if not -2 <= age <= 5:
+            raise Stop("STALE_CAPTURE")
+        source = Path(d["image_path"]).resolve()
+        if (
+            source.parent != self.run.path
+            or hashlib.sha256(source.read_bytes()).hexdigest() != d["sha256"]
+        ):
+            raise Stop("CAPTURE_INTEGRITY")
+        with Image.open(source) as im:
+            if im.size != (d["width"], d["height"]) or (
+                self.size and self.size != im.size
+            ):
+                raise Stop("DISPLAY_CHANGED")
+            image = im.convert("RGB")
+        if not self.identity:
+            self.installation()
+            url = r["actions"]["url"]
+            if url != "/v3/rules/" + quote(self.exe, safe="") + "/actions":
+                raise Stop("CATALOG_ROUTE")
+            cat = self.get(url)
+            if cat["ruleId"] != self.exe or cat["generation"] != self.generation:
+                raise Stop("CATALOG_CHANGED")
+            self.run.event(
+                "bound",
+                exe=self.exe,
+                generation=self.generation,
+                dimensions=image.size,
+                actions=len(cat["actions"]),
+            )
+            self.identity, self.size = identity, image.size
+        self.run.event(
+            "capture",
+            capture=d["id"],
+            created=d["created_at"],
+            file=source.name,
+            sha256=d["sha256"],
+        )
+        self.last_capture = d
+        return Frame(image, d["id"], t)
+
+    def submit(self, kind, payload):
+        # Submit once. An uncertain write never authorizes another input.
+        path = f"/v1/{kind}-inputs/invoke"
+        with api.request(
+            self.client,
+            "POST",
+            self.origin + path,
+            min(4, self.run.check(1)),
+            "invoke",
+            payload,
+        ) as response:
+            if response.status != 202:
+                raise Stop("INPUT_NOT_ACCEPTED")
+            accepted = api.read_json(response, "invoke")
+            ident = accepted["invocationId"]
+            location = f"/v1/action-invocations/{ident}"
+            if (
+                not re.fullmatch(r"act_[A-Za-z0-9_-]+", ident)
+                or response.headers.get("Location") != location
+            ):
+                raise Stop("INPUT_LOCATION")
+        self.run.event("input.accepted", invocation=ident, kindName=kind)
+        deadline = time.monotonic() + 6
+        try:
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise Stop("INPUT_TIMEOUT")
+                with api.request(
+                    self.client,
+                    "GET",
+                    self.origin + location,
+                    min(remaining, self.run.check()),
+                    "input status",
+                ) as response:
+                    status = api.read_json(response, "input status")
+                if status["invocationId"] != ident:
+                    raise Stop("INPUT_IDENTITY")
+                state = status["state"]
+                if state in api.TERMINAL_STATES:
+                    break
+                if state not in ("RUNNING", "CANCELLING"):
+                    raise Stop("INPUT_STATE")
+                self.run.pause(0.05)
+        except Exception:
+            if accepted.get("stop") == dict(method="POST", url=location + "/stop"):
+                try:
+                    with api.request(
+                        self.client,
+                        "POST",
+                        self.origin + location + "/stop",
+                        2,
+                        "input stop",
+                    ) as response:
+                        self.run.event(
+                            "input.stop_requested",
+                            invocation=ident,
+                            status=response.status,
+                        )
+                except Exception as exc:
+                    self.run.event(
+                        "input.stop_failed", invocation=ident, reason=type(exc).__name__
+                    )
+            raise
+        if state != "COMPLETED":
+            self.run.event(
+                "input.rejected",
+                invocation=ident,
+                state=state,
+                code=status.get("errorCode"),
+                stage=status.get("errorStage"),
+            )
+            raise Stop("INPUT_" + state)
+        return status
+
+    def invoke(self, op, point=None, key=None):
+        args = dict(
+            expected_process_id=self.identity["processId"],
+            expected_executable_name=self.exe,
+            expected_executable_path=self.identity["executablePath"],
+            hold_ms=60,
+        )
+        if op == "press":
+            kind = "key"
+            payload = api.direct_key_payload(SimpleNamespace(**args, key="Key_" + key))
+        else:
+            kind = "pointer"
+            x, y = point or (None, None)
+            payload = api.direct_pointer_payload(
+                SimpleNamespace(**args, pointer_operation=op, x=x, y=y)
+            )
+        self.run.check(1)
+        result = self.submit(kind, payload)
+        self.run.event(
+            "input.result",
+            operation=op,
+            invocation=result["invocationId"],
+            action=result["actionId"],
+            runtime=result["runtime"],
+            state=result["state"],
+            backend=result["output"]["backend"],
+        )
+        o = result["output"]
+        if (
+            result["actionId"] != "windows/direct-" + kind + "-input"
+            or result["runtime"] != "windows-" + kind + "-action-v1"
+            or result["state"] != "COMPLETED"
+            or o["schemaVersion"] != 1
+            or o["operation"] != op
+            or o["foreground"] != self.identity
+        ):
+            raise Stop("INPUT_IDENTITY")
+        if key and o["key"] != "Key_" + key:
+            raise Stop("INPUT_KEY")
+        if kind == "pointer" and (
+            o["coordinateSpace"] != "native-primary-screen"
+            or (o["screenWidth"], o["screenHeight"]) != self.size
+        ):
+            raise Stop("INPUT_DISPLAY")
+        if point and (o["screenX"], o["screenY"]) != point:
+            raise Stop("INPUT_POINT")
+        return o
+
+    def idle(self):
+        obs = self.invoke("state")["observed"]
+        if any(obs[k] is not False for k in ("leftDown", "rightDown", "middleDown")):
+            raise Stop("BUTTON_DOWN", "ESCALATED")
+        pos = obs["x"], obs["y"]
+        if self.cursor is not None and pos != self.cursor:
+            raise Stop("CURSOR_MOVED", "ESCALATED")
+        self.cursor = pos
+
+    def dispatch(self, frame, tool, point, key, check_text=None):
+        self.installation()
+        self.idle()
+        fresh = self.capture()
+        scene = difference(frame.image, fresh.image)
+        local = difference(frame.image, fresh.image, point) if point else 0
+        self.run.event(
+            "revalidate",
+            before=frame.id,
+            current=fresh.id,
+            scene=scene,
+            local=local,
+            targetCheck="ppocr-alignment" if check_text else "pixel-difference",
+        )
+        if (
+            scene > 10
+            or (check_text is None and local > 18)
+            or time.monotonic() - fresh.acquired > 2
+        ):
+            raise Stop("STALE_PROPOSAL", "ESCALATED")
+        if check_text:
+            check_text(fresh)
+            if time.monotonic() - fresh.acquired > 2:
+                raise Stop("STALE_PROPOSAL", "ESCALATED")
+        self.run.check(1)
+        self.invoke("move" if tool == "hover" else tool, point, key)
+        if point:
+            self.cursor = point

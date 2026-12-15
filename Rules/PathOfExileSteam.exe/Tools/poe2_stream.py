@@ -3,12 +3,11 @@
 import json
 import os
 import re
-import subprocess
 import sys
 from http.client import HTTPException
 
 import windowsagent_client as agent
-from poe2_evidence import StateError, require
+from poe2_evidence import require
 from poe2_rule import RULE, generation, precondition
 
 RUNTIME = "windows-streaming-action-v1"
@@ -88,8 +87,19 @@ def result(action, ref, *, connected=None):
     return report
 
 
-def invoke(action, inputs, *, on_event=None, expected_version=None, reviewed_rule=None):
+def invoke(
+    action,
+    inputs,
+    *,
+    on_event=None,
+    expected_version=None,
+    reviewed_rule=None,
+    map_refresh=False,
+):
     label = LABELS[action]
+    if action == "poe2/map-waypoints":
+        require(map_refresh is True, "MAP_EXPLICIT_REFRESH_REQUIRED")
+        generation(reviewed_rule)
     if action == "poe2/stash-cleanup" and inputs.get("mode") == "WITHDRAW":
         generation(expected_version)
     client, origin = connection()
@@ -132,17 +142,8 @@ def invoke(action, inputs, *, on_event=None, expected_version=None, reviewed_rul
             client, "GET", origin + events, 90, action + " watch"
         ) as response:
             terminal = watch(action, response, ref, cursor, on_event)
-    except (
-        KeyboardInterrupt,
-        subprocess.TimeoutExpired,
-        HTTPException,
-        OSError,
-        ValueError,
-        KeyError,
-        TypeError,
-        agent.ClientError,
-        StateError,
-    ):
+    except (KeyboardInterrupt, Exception):
+        # A supervising callback can also cancel or time out while watching.
         # Never replay an input operation when the watch is interrupted.
         try:
             with agent.request(

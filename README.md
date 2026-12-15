@@ -424,6 +424,12 @@ restarts Watchdog if configured and verifies its remaining targets. Do
 this before replacing the binary set. A repeated preview should report
 `previouslyEnabled=false` and no binary hash.
 
+[Realtime Action](tools/realtime_action/README.md) is an experimental Harness
+loop for foreground-bound UI tasks. Realtime proposes alternatives for one
+goal, Decisions chooses a tool or returns control, and local PP-OCR resolves
+selected text targets inside a 12×12 screen grid. The default preview sends
+screen images to OpenAI and stops before desktop input.
+
 The optional [PoE2 Harness tools](Rules/PathOfExileSteam.exe/Tools/README.md) live in the source
 checkout, outside the portable PC Skill. They combine supplied character exports
 with backpack and stash scans, screen readings and an Act 1 Ice
