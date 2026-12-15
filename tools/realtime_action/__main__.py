@@ -37,6 +37,10 @@ def credential(path):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--goal", required=True)
+    p.add_argument(
+        "--completion-check",
+        help="Independent visible condition for finish verification. Without it, finish returns to the Harness.",
+    )
     p.add_argument("--exe", help="Optional expected initial foreground executable")
     p.add_argument(
         "--generation",
@@ -163,6 +167,7 @@ def main():
                 a.goal,
                 a.tokens,
                 text_enabled=ocr is not None,
+                completion_check=(a.completion_check or "").strip(),
             )
             Controller(
                 run,

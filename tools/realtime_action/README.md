@@ -6,36 +6,24 @@ adapters. A fresh capture with a valid foreground and `rule.status=unmatched`
 can use the common tools. A matching Rule v7 can add application tools.
 Live game navigation with this revision still needs acceptance.
 
-## One goal, one selection per turn
+## One goal, one intent per turn
 
-1. The Harness supplies the task, allowed scope and an observable completion
-   condition in `--goal`. The first message carries this goal once.
-2. A single `gpt-realtime-2.1` WebSocket session sees the latest
-   unmarked screen capture. It calls `propose` with the view ID, an
-   observation and up to five candidates from `press_key`, `click_text`, `click_element`,
-   `map_select`, `wait` and `finish`. Realtime keeps only useful alternatives.
-   An empty list returns control immediately. No audio is sent.
-3. A single candidate proceeds to the normal checks without a selection
-   request. For multiple candidates, `POST /v1/decisions` with
-   `gpt-6-luna` receives the goal, recent steps,
-   observation, current unmarked image and the candidate list. It can return
-   one candidate ID or `ESCALATE`. It cannot change arguments or invent a
-   point. Escalation returns control to the Harness without executing a tool.
-4. A selected `click_text` starts local PP-OCR on the specified part of the
-   unmarked native frame. The Harness scores complete labels and requires a clear winner. It
-   checks the same area on a fresh capture before dispatch. The originally
-   resolved point must still be near the new center. Box overlap must be
-   at least 0.75 IoU and luminance correlation within the original label
-   must be at least 0.90. Global scene changes still veto input. On `TEXT_CLIPPED`, PP-OCR expands each touched edge by one virtual cell
-   and reads the same image again, at most twice per stage. The full match
-   must contain the original center. Preflight starts with the resolved crop.
-   Expansion never triggers another proposal or repeats an input.
-   A selected `map_select` resolves a unique area name using the current
-   chapter's cache. The Harness owns pointer placement.
-5. After input, the Harness takes a new full capture and returns the observed
-   change and the frame to the same session. Completion requires a selected
-   `finish` and a separate visual check of a fresh full frame. A completed
-   input invocation alone proves only that the host executed the input.
+The Harness supplies scope and completion evidence once. A single
+`gpt-realtime-2.1` session sees unmarked frames and returns one intent via
+`propose` (an empty list hands off). No audio is sent. Realtime can request
+`activate(target, poi)`, `press_key`, `wait`, `finish` and the scoped `map_select`.
+
+[Resolver](resolver.py) matches a unique confident label within the POI search region of the original
+capture. Otherwise it combines OCR labels and ScreenParser detections from
+that same frame. Only Decisions sees indexed screenshots, candidate crops
+and immutable IDs. The API chooses an element or ESCALATE. The candidate
+count is independent of how many intents the model produced.
+
+After review and fresh checks, dispatch at most one input and feed the new
+screen to the same session. The Harness owns scope. Decisions sees the target, images and choices for
+resolution. For `finish`, it receives only a fresh image and the visible condition
+from `--completion-check`. Without that condition, finish hands off to the Harness.
+Neither call receives `--goal` or history. See the [design](../../docs/design/realtime-action.md).
 
 ## Foreground changes
 
@@ -81,37 +69,26 @@ For example, a proposal for a label in the lower part of a screen might be
   "view": 4,
   "observation": "The travel label is visible near a second label.",
   "candidates": [
-    {"tool":"click_text","target":"Open travel options","text":"傳送點","poi":[8,10]}
+    {"tool":"activate","target":"傳送點","poi":[6,7]}
   ]
 }
 ```
 
-### Screen coordinates
+### Target resolution
 
-- A POI is **one cell [column, row]** on a virtual 12×12 grid covering the full primary screen. Both
-  indices run from 1 to 12, starting at the top left. `click_text` and `click_element`
-  accept a POI. The model estimates the cell containing the target center.
-  Four-number rectangles are rejected.
-- For example, `{"tool":"click_element","type":"Image","poi":[6,7],"target":"Select thumbnail"}`
-  requests the unique Image centered in that cell. Only the selected proposal triggers
-  ScreenParser. Confidence below 0.5, multiple matches, no match or a changed
-  box region on the fresh capture stops input. The type describes appearance.
-  It does not establish interactivity or the outcome of a click.
-- PP-OCR includes one ring of neighboring cells in the OCR crop to keep
-  text crossing grid lines intact. The crop stops at the screen edges.
-  On a native W×H capture, column c gives the horizontal pixel interval
-  `[floor(max(0,c-2)×W/12), floor(min(12,c+1)×W/12))`. Rows follow the same
-  formula. At 2560×1440, the example spans x=1280…1919 and y=960…1319.
-  The text detector and recognizer see this native crop without annotations.
-  The Harness adds the crop offset once. Resizing the model view keeps the
-  aspect ratio and adds no padding.
-- On `TEXT_NOT_FOUND`, PP-OCR adds two rings of cells on the same capture,
-  then searches the full screen if needed. Stop at the first confident unique
-  match. Ambiguity and low confidence still block input. Clipping repairs have
-  a separate budget. Preflight starts with the successful search region.
-- Only local review images mark text search regions. The Harness marks a resolved
-  native target for review after selection. The proposal schema rejects
-  pointer coordinates, key sequences and view manipulation.
+- For plain labels copy the full text. For an icon or duplicate label give
+  visual details, grouping and relative order. Only `activate` takes a required `poi`.
+  Estimate a single `[column, row]` from [1,1] to [12,12] on an invisible
+  full-screen grid. The model never chooses a pixel or a rectangle.
+- PP-OCR searches 3×3 cells, then adds two rings on a miss. Clipping repairs
+  remain local. A fresh check verifies the resolved label before input.
+  ScreenParser still processes the full capture, but the Resolver offers
+  only boxes centered in the search region. Never click the POI itself.
+- For ambiguous descriptions, selectable visual boxes require a detection
+  score of at least 0.5. Similar peers at or above 0.3 may contribute only
+  to relative order. Decisions sees at most 40 IDs and can decline. A reported
+  choice confidence below 0.6 causes handoff. Treat these as experimental
+  thresholds. Verify the actual selected box again before dispatch.
 - The CPU detector preserves aspect ratio, limits small crops to 2×
   enlargement and caps the input at 1280×1536. Recognition uses the
   pinned w480 graph. This path is designed for horizontal UI labels.
@@ -122,7 +99,7 @@ For example, a proposal for a label in the lower part of a screen might be
 - Require similarity ≥ 0.87, recognition ≥ 0.85 and detection ≥ 0.55.
   The heuristic score weights these signals at 60%, 30% and 10% respectively.
   Require a score ≥ 0.88 and a lead ≥ 0.05 over the next eligible text match.
-  Duplicate winners, ambiguous results and unresolved clipping stop the click.
+  Duplicate winners require disambiguation. Unresolved clipping stops the click.
   The fresh capture must reproduce the selected OCR string exactly and pass
   the existing geometry and pixel checks. Scores are uncalibrated.
 
@@ -141,8 +118,8 @@ Set `--ppocr-bundle` to that folder. The default is
 `~/.cache/windowsagent/realtime`. All three hashes are pinned in
 [ppocr.py](ppocr.py). This is a dedicated CPU-only ONNX Runtime session on
 the Harness, with provider fallback disabled. Windows DirectML profiles are
-unchanged. The models load only after selection of a text action. To omit
-the text capability explicitly, install `requirements.txt` and supply
+unchanged. The models load only on first activation. To omit
+local text recognition explicitly, install `requirements.txt` and supply
 `--no-ppocr`.
 
 Use the maintained capture helper to confirm foreground identity. For a
@@ -159,6 +136,7 @@ source .agents/skills/use-windows-pc/scripts/resolve-pc.sh
 python3 -m tools.realtime_action \
   --capture-helper "$CAPTURE_HELPER" --ppocr-bundle "$PPOCR_BUNDLE" \
   --goal "Show the system display settings. Finish when the current resolution is visible. Leave all settings unchanged." \
+  --completion-check "The current resolution is visible in Display settings." \
   --mode preview
 ```
 

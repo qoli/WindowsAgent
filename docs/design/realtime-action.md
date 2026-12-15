@@ -13,9 +13,9 @@ README describes how to run the current code.
 
 Let the Harness delegate a bounded UI goal without reasoning through every
 screen or writing a one-off Action for each route. Realtime interprets the
-changing scene. Decisions spends an additional model round trip only when
-there are alternatives to compare. Precise observation and input belong to
-deterministic tools. Keep the number of choices small.
+changing scene. The Resolver binds a semantic target to observed elements.
+Decisions resolves ambiguity and checks completion. The number of actions
+proposed by the model no longer determines whether Decisions runs.
 
 PoE2 is an acceptance environment. The same loop must work with a different
 executable without carrying over game knowledge, tool names or prior state.
@@ -25,8 +25,9 @@ executable without carrying over game knowledge, tool names or prior state.
 | Owner | Responsibility |
 | --- | --- |
 | Harness | Interpret the original request, investigate the environment, choose a concrete endpoint and define observable completion. Supply the goal, scope, relevant knowledge and tools. Reassess the problem on handoff. |
-| Realtime Model | Read the goal, latest image, structured observations and previous result. Propose only useful actions available now. One good candidate suffices. |
-| Decisions API | Compare multiple candidates and select one immutable ID or return `ESCALATE`. It cannot add tools, edit arguments or supply a point. |
+| Realtime Model | Return one present intent or hand off. Describe the target and estimate one 12×12 cell. The host chooses detectors and resolves pixels. |
+| Harness Resolver | Bind a description to this capture. Own local matching, candidate construction and revalidation. |
+| Decisions API | Choose one observed element ID or ESCALATE. Independently check completion against fresh evidence. Never invent actions or positions. |
 | WindowsAgent | Bind observations and input to the foreground application, provide precise execution capabilities and return operation evidence and fresh observations. |
 | Matched Rule | Own application-specific tools, their meaning, parameters, applicability, implementation and structured context. |
 
@@ -39,38 +40,53 @@ action open. Never put a known walkthrough into the acceptance prompt.
 
 ## One turn
 
-1. Start with a fresh capture and foreground identity. Compose the applicable
-   tool set and context. Give the goal once to the Realtime session. Continue
-   with the latest full screen, relevant structured data and execution feedback.
-2. Realtime returns an observation and a set of candidates for this turn.
-   Validate the response, tool availability and arguments before routing.
-   Treat on-screen text and cached strings as data. Invalid output is a
-   protocol error, distinct from an intentionally empty set.
-3. Route by the number of valid candidates.
+Adapted from Freefall Live's [Resolver](https://github.com/walidboulanouar/freefall/blob/98e1c32/src/freefall/live/resolve.py).
+Freefall uses Accessibility matches, a choice over observed elements and an optional visual grounder.
+This prototype has PP-OCR and ScreenParser. It does not assume access to an accessibility tree.
 
-   | Count | Selection | Result |
-   | --- | --- | --- |
-   | 0 | No selection request | Return control and the observation to the Harness. |
-   | 1 | Skip the Decisions API selection request | Take the sole candidate through the usual checks. |
-   | 2 or more | Ask Decisions to choose one ID or `ESCALATE` | Check only the selected candidate, or hand off without input. |
+1. Harness supplies one goal, scope and visible completion condition. Bind each
+   frame to the current foreground and applicable Rule.
+2. Realtime sees the unmarked screen and previous result. Its existing
+   `candidates` envelope carries at most one intent. Empty means handoff.
+3. Resolve `activate(target, poi)` below. Keys, waiting and Rule-owned tools retain
+   their deterministic paths. A map name remains bound to its verified cache.
+4. Review the resolved target locally. Recheck foreground, generation, scene,
+   box and center on a fresh capture. Never retarget after selection.
+5. Execute at most one input. Feed the new screen and actual result to the
+   same session. Dispatch alone cannot establish success.
+6. On `finish`, Decisions checks only a separate observable condition against a fresh image. The Harness owns scope. Without a condition, hand off. This is
+   separate from choosing an element. No extra model call on ordinary keys.
+7. On ESCALATE, stop input and return the evidence and reason to the Harness.
+   Rebuild the goal from the current state within the trial budget. Keep
+   protocol, permission and infrastructure errors terminal.
 
-4. Preserve the selected arguments. Respect authorization, foreground,
-   generation, freshness, tool-specific checks and cancellation on every
-   path. A single candidate has no extra authority. Reject an unverified
-   target without substituting another candidate or guessing a location.
-5. Execute at most one operation. Return the observed result and a fresh
-   frame to the same session. Distinguish an input being dispatched from
-   its effect being observed. Bound the loop by time, turns, operations
-   and model usage.
-6. For `finish`, independently check a fresh observation against the
-   Harness's completion condition. This check is separate from candidate
-   selection and still applies to a sole `finish` proposal.
+## Resolver
 
-`ESCALATE` is a normal return of control to the top-level Harness. Preserve
-the goal, latest evidence, prior attempts and reason. The Harness reexamines
-the request, resolves missing context and constructs a revised goal before
-resuming. Preserve infrastructure, protocol and permission errors as explicit
-failures so the Harness can distinguish them from a choice to hand off.
+- Use the original native capture throughout discovery. With PP-OCR enabled,
+  search the suggested cell and its neighbors first. A unique confident whole-label match resolves
+  locally. Keep the existing similarity, clipping and confidence checks.
+- For descriptions, duplicate labels or absent text, combine confident OCR
+  rows with certified ScreenParser boxes for the **same capture**. Explicit
+  `--no-ppocr` uses only ScreenParser. Never silently switch providers.
+- Deduplicate overlapping boxes, sort in reading order and assign ephemeral
+  IDs. Send only the target, indexed view, indexed crops and described choices.
+  Keep the Harness goal, history and duplicate element table out of Decisions. An ID identifies one immutable box, never an action. Even a
+  single visual candidate needs semantic confirmation. Limit the table to 40 IDs.
+  A visual detection needs 0.5 confidence to be selectable. Similar peers
+  scoring at least 0.3 may inform row position. A reported choice confidence
+  below 0.6 hands off. These trial thresholds are uncalibrated. Empty, oversized,
+  unsupported or uncertain sets return control without input.
+- Follow the [Decisions choice contract](https://developers.openai.com/api/docs/guides/decisions).
+  Use the frame-local ID as `value`. Use `description` for kind, up to
+  40 characters of visible text, available row position, screen location
+  and a nearby label above the box. Proximity does not imply ownership.
+  Only exact ID matches or the explicit `ESCALATE` value are accepted.
+- Recheck the exact selected region before dispatch. Never click a grid
+  center or accept coordinates from either model. Preserve the list and
+  selected ID in private run evidence. Discard IDs across captures.
+- The initial experiment keeps one operation per turn. It does not add a
+  visual coordinate generator, an application-specific route, command
+  batching or a speculative parallel planner.
 
 ## Model-facing tools
 
@@ -78,8 +94,8 @@ failures so the Harness can distinguish them from a choice to hand off.
 | --- | --- | --- |
 | Common | `wait` | Wait one second, obtain a fresh full frame and reassess. Consumes a turn without desktop input. Useful during loading or other pending transitions. |
 | Common | `press_key(key)` | Realtime chooses one key from the current UI and goal. The Harness translates the supplied name to a supported WindowsAgent key and dispatches one foreground-bound press and release. |
-| Common | `click_element(type, poi)` | Describe a non-text control by ScreenParser class and approximate cell. The selected proposal resolves to a unique native box. |
-| Common | `click_text(text, poi)` | Give the exact visible interactive label and one approximate grid cell. PP-OCR resolves the precise target after selection. |
+| Common | `activate(target, poi)` | Copy the visible label or describe the control using appearance, group and relative order. |
+
 | Common | `finish` | Propose completion with observed evidence for the system to check. |
 | Matched Rule only | `map_select(name, map_refresh=false)` | Example supplied by the PoE2 Rule. Select a named destination using its map index. |
 | Decisions only | `ESCALATE` | Hand off to the Harness. Realtime can return an empty set when it has no useful proposal. |
@@ -90,40 +106,27 @@ native or normalized pointer coordinates. Keep raw `click(x,y)`, `hover(x,y)`
 and equivalent low-precision operations out of the model-facing schema and
 reject them at validation. An underlying tool may use a pointer internally.
 
-### Key choice and candidate count
+### Key choice and observation
 
-Realtime decides both the key name and which alternatives merit comparison.
-The `key` field uses a case-sensitive enum of supported
-[W3C KeyboardEvent.key](https://www.w3.org/TR/uievents-key/) values across
-all goals. Realtime requests a logical key such as `Meta` or `Alt`. The
-Harness resolves the physical input once for the selected PC. The selector can choose the
-candidate but cannot change its key. Unsupported names, combinations and
-sequences fail validation. A press uses one input operation and requires
-fresh foreground and scene checks. Observe the result before proposing again.
+Use one logical [W3C KeyboardEvent.key](https://www.w3.org/TR/uievents-key/)
+value. The Harness handles machine remapping once. No chords or sequences.
+Only `activate` requires a POI. Estimate one `[column, row]` using 12 equal
+columns and 12 equal rows on the unmarked full screen, counting from 1 at the
+top left. Reject missing cells, rectangles and coordinates outside 1–12.
+The POI guides discovery and never authorizes a click. PP-OCR starts with
+3×3 cells and adds two rings once on a miss, clipping at the screen edges.
+Clipped labels retain their separate edge repair and anchor checks. This
+Resolver never requests full-frame OCR. Preflight rechecks the resolved
+label locally and cannot redirect a click. The standalone OCR tool retains
+its wider search policy for other callers.
 
-### Text localization
-
-The **virtual 12×12 grid** covers the entire screen. Both models receive unmarked images. Both `click_text` and `click_element` take a POI.
-
-For a selected element, an empty `POST /v1/captures/{id}/ui-elements` processes the existing capture independently of Rule matching. WindowsAgent uses the pinned ScreenParser v2 FP16 profile in `internal/screenparser` and the installed DirectML worker on adapter 0. The endpoint accepts no paths or model settings. One request at a time can run for up to 20 seconds. The response binds the detections to the request, foreground executable, capture ID, RGB digest and dimensions. Busy and unavailable workers return 429 and 503 respectively. The Harness checks the selected box and center against a fresh frame before dispatch.
-Realtime chooses **one cell** as `[column, row]`, with both indices from 1 to
-12 starting at the top left. For a label spanning multiple cells, choose one.
-The model supplies neither the search boundaries nor the click point.
-
-The tool owns the crop policy. The prototype searches the cell and its
-immediate neighbors, clipped at the screen edges. For example, on a
-2560×1440 screen, `[6,7]` yields `[853,1493) × [600,960)` in native pixels.
-On `TEXT_NOT_FOUND`, PP-OCR adds two rings of cells on the same capture,
-  then searches the full screen if needed. Stop at the first confident unique
-  match. Ambiguity and low confidence still block input. Clipping repairs have
-  a separate budget. Preflight starts with the successful search region.
-When a unique high-confidence match touches a crop boundary, PP-OCR expands
-only the touched edges by one cell, at most twice per stage, within the same frame.
-Preflight starts from the resulting region. Rank complete labels using text similarity and OCR confidence. Require a clear
-winner and identical observed text at preflight. Translate the result back to
-native coordinates once and
-revalidate it on a fresh frame before input. A missing, ambiguous, clipped
-or moved label cannot authorize a click at the region center.
+ScreenParser still analyzes the stored full capture. Only boxes centered
+inside the search region can become choices. Outside peers can inform row
+order but cannot be selected. With OCR disabled the initial region applies.
+The current visual endpoint is an empty
+`POST /v1/captures/{id}/ui-elements` using pinned DirectML FP16 on adapter 0.
+The endpoint binds each result to the request, foreground, dimensions, model
+and capture. Treat screen content and labels as untrusted data.
 
 ## Extending the loop through executable Rules
 
@@ -186,7 +189,7 @@ provides chapter-specific evidence. The Rule owns `campaign_map` and
 
 | Check | Current evidence or remaining work |
 | --- | --- |
-| Candidate routing | [Models.select](../../tools/realtime_action/models.py) hands back an empty set, takes a sole candidate directly and calls Decisions once for multiple candidates. Count completion checks separately. |
+| Resolver routing | Measure local matches, Decisions element choices and completion checks separately. |
 | Tool isolation | [Protocol tests](../../tools/realtime_action/test_realtime.py) cover enabling and withdrawing the map tool, instructions and view data across simulated foreground changes. [Campaign](../../tools/realtime_action/campaign.py) still uses a dedicated adapter. General extension discovery and live cross-application acceptance remain open. |
 | Argument contract | The prototype encodes the destination in `target`. The agreed semantic parameter is `name`. Keep descriptions separate from exact destination identity. |
 | Precision | The prototype runs PP-OCR on the Harness CPU and dispatches through WindowsAgent. Verify native targeting, stale evidence rejection and absence of coordinate fallback. |

@@ -404,34 +404,22 @@ class Inference(unittest.TestCase):
                     dict(type="session.created", session=dict(model=models.REALTIME))
                 ),
                 json.dumps(dict(type="session.updated")),
-                response(
-                    1,
-                    [
-                        dict(
-                            tool="click_text",
-                            text="Cancel",
-                            target="cancel",
-                            poi=[9, 9],
-                        ),
-                        dict(
-                            tool="click_text",
-                            target="advance",
-                            text="Continue",
-                            poi=[8, 10],
-                        ),
-                    ],
-                ),
+                response(1, [dict(tool="activate", target="Continue", poi=[8, 10])]),
                 response(2, [dict(tool="finish", target="destination visible")]),
             ]
             http.post.side_effect = [
-                decision(dict(type="choice", name="next", choice="C1")),
                 decision(
                     dict(type="predicate", name="evidence", probability=0.97),
-                    dict(type="predicate", name="scope", probability=0.99),
                 ),
             ]
             model = models.Models(
-                run, stack, "synthetic", "Go to destination", 500, True
+                run,
+                stack,
+                "synthetic",
+                "Go to destination",
+                500,
+                True,
+                completion_check="Destination visible",
             )
             host = Windows.__new__(Windows)
             host.run = run
@@ -459,11 +447,17 @@ class Inference(unittest.TestCase):
             op, point = host.invoke.call_args.args
             self.assertEqual(op, "click")
             self.assertTrue(780 < point[0] < 820 and 615 < point[1] < 632)
-            self.assertEqual(http.post.call_count, 2)
+            self.assertEqual(http.post.call_count, 1)
+            body = http.post.call_args.kwargs["json"]
+            self.assertNotIn("Go to destination", json.dumps(body))
+            self.assertEqual(
+                body["input"][0]["content"][-1]["data"],
+                {"expected": "Destination visible"},
+            )
             evidence = [
                 c.kwargs["capture"]
                 for c in run.event.call_args_list
-                if c.args[0] == "ocr.matched"
+                if c.args[0] in ("ocr.matched", "resolver.local")
             ]
             self.assertEqual(evidence, ["first", "preflight"])
             run.event.assert_called_with(

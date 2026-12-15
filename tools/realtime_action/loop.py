@@ -1,10 +1,10 @@
 """Bounded, one selected tool per turn. The Harness owns goals and escalation."""
 
-from . import elements
+from . import elements, resolver
 from .campaign import for_executable
 from .models import ESCAPE
 from .runtime import Stop
-from .view import View, difference, mark_point, label_similarity
+from .view import CELLS, View, difference, mark_point, label_similarity
 
 
 class Controller:
@@ -28,10 +28,10 @@ class Controller:
         self.mode, self.turns, self.operations = mode, turns, operations
         self.review, self.handoff, self.ocr = review, handoff, ocr
 
-    def text_target(self, frame, candidate, turn):
+    def text_target(self, frame, candidate, turn, *, match=None):
         if self.ocr is None:
             raise Stop("PPOCR_NOT_ENABLED")
-        match = self.ocr.resolve(frame, candidate, turn, "selected")
+        match = match or self.ocr.resolve(frame, candidate, turn, "selected")
         roi = match.region or View.ocr_region(frame.image.size, candidate["poi"])
         detail = roi.render(frame.image)
         mark_point(detail, roi.project(match.center, detail.size), "X")
@@ -195,6 +195,33 @@ class Controller:
                     if campaign.context(fresh, binding.generation) != expected:
                         raise Stop("MAP_CHANGED", "ESCALATED")
 
+            elif tool == "activate":
+                item = resolver.resolve(self, frame, c, turn, image)
+                point = item.center
+                if item.line:
+                    tool = "click_text"
+                    poi = [
+                        v * CELLS // size + 1
+                        for v, size in zip(point, frame.image.size)
+                    ]
+                    label = dict(text=item.line.text, poi=poi)
+                    point, preflight = self.text_target(
+                        frame, label, turn, match=item.line
+                    )
+                else:
+                    tool = "click_element"
+                    preflight = elements.guard(frame, point, item.box.bounds())
+                    marked = image.copy()
+                    mark_point(marked, full.project(point, marked.size), "X")
+                    marked.save(self.run.path / f"target-{turn}.png")
+                self.run.event(
+                    "resolver.bound",
+                    view=turn,
+                    capture=frame.id,
+                    nativePoint=point,
+                    kindName=item.kind,
+                    score=item.score,
+                )
             elif tool == "click_element":
                 report = self.windows.elements(frame)
                 point, box, confidence, preflight = elements.resolve(frame, c, report)

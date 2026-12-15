@@ -1,11 +1,11 @@
-"""Bind one ScreenParser box to a virtual cell of the proposed frame."""
+"""Validate ScreenParser evidence and protect the selected box."""
 
 import json
 import math
 from pathlib import Path
 
 from .runtime import Stop
-from .view import CELLS, check_poi, difference
+from .view import View, CELLS, check_poi, difference
 
 MODEL = json.loads(
     (
@@ -15,10 +15,8 @@ MODEL = json.loads(
 LABELS = MODEL["labels"]
 
 
-def resolve(frame, candidate, report):
+def detections(frame, report):
     w, h = frame.image.size
-    col, row = check_poi(candidate["poi"])
-    hits = []
     try:
         source = report["frame"]
         if (
@@ -32,8 +30,8 @@ def resolve(frame, candidate, report):
         ):
             raise Stop("ELEMENT_SOURCE_MISMATCH")
         for detection in report["detections"]:
-            if detection["label"] != candidate["type"]:
-                continue
+            if detection["label"] not in LABELS:
+                raise Stop("INVALID_ELEMENT_REPORT")
             score = detection["confidence"]
             left, top, right, bottom = (
                 detection["bboxPixels"][key]
@@ -43,17 +41,26 @@ def resolve(frame, candidate, report):
                 0 <= left < right <= w and 0 <= top < bottom <= h and 0 <= score <= 1
             ):
                 raise Stop("INVALID_ELEMENT_BOX")
-            x, y = (left + right) / 2, (top + bottom) / 2
-            if (int(x * CELLS / w) + 1, int(y * CELLS / h) + 1) == (col, row):
-                hits.append(
-                    (
-                        (int(x), int(y)),
-                        (int(left), int(top), math.ceil(right), math.ceil(bottom)),
-                        score,
-                    )
-                )
+            yield (
+                detection["label"],
+                View(int(left), int(top), math.ceil(right), math.ceil(bottom)),
+                score,
+            )
     except (KeyError, TypeError, ValueError) as error:
         raise Stop("INVALID_ELEMENT_REPORT") from error
+
+
+def resolve(frame, candidate, report):
+    w, h = frame.image.size
+    cell = check_poi(candidate["poi"])
+    hits = []
+    for kind, b, score in detections(frame, report):
+        x, y = (b.left + b.right) // 2, (b.top + b.bottom) // 2
+        if (
+            kind == candidate["type"]
+            and (x * CELLS // w + 1, y * CELLS // h + 1) == cell
+        ):
+            hits.append(((x, y), b.bounds(), score))
     if not hits:
         raise Stop("ELEMENT_NOT_FOUND", "ESCALATED")
     if len(hits) != 1:
@@ -62,6 +69,10 @@ def resolve(frame, candidate, report):
     if score < 0.5 or min(box[2] - box[0], box[3] - box[1]) < 4:
         raise Stop("ELEMENT_UNCERTAIN", "ESCALATED")
 
+    return point, box, score, guard(frame, point, box)
+
+
+def guard(frame, point, box):
     def preflight(fresh):
         if (
             fresh.binding is not frame.binding
@@ -71,4 +82,4 @@ def resolve(frame, candidate, report):
         ):
             raise Stop("ELEMENT_CHANGED", "ESCALATED")
 
-    return point, box, score, preflight
+    return preflight

@@ -280,6 +280,11 @@ class PPOCR:
         return lines
 
     def resolve(self, frame, candidate, turn, stage, *, region=None):
+        hit, _, _ = self.search(frame, candidate, turn, stage, region=region)
+        return hit
+
+    def search(self, frame, candidate, turn, stage, *, region=None, local=False):
+        """Return the hit and last crop evidence. Local misses feed the Resolver."""
         start = time.monotonic()
         w, h = frame.image.size
         region = region or View.ocr_region(frame.image.size, candidate["poi"])
@@ -309,7 +314,12 @@ class PPOCR:
                 expanded = region
                 # Two miss expansions and two independent clipping repairs.
                 # Never discard an anchor established by a partially visible hit.
-                if reason.code == "TEXT_NOT_FOUND" and region != full:
+                if (
+                    reason.code == "TEXT_NOT_FOUND"
+                    and region != full
+                    and stage != "preflight"
+                    and (not local or misses == 0)
+                ):
                     misses += 1
                     expanded = expand_search(region, w, h) if misses == 1 else full
                 elif reason.code == "TEXT_CLIPPED" and clips < 2:
@@ -325,6 +335,13 @@ class PPOCR:
                     )
                     region = expanded
                     continue
+                if (
+                    local
+                    and anchor is None
+                    and reason.code in {"TEXT_NOT_FOUND", "TEXT_AMBIGUOUS"}
+                ):
+                    self.run.event("resolver.lookup", **meta, code=reason.code)
+                    return None, lines, region
                 self.run.event("ocr.rejected", **meta, code=reason.code)
                 raise
             if anchor and not (
@@ -339,7 +356,7 @@ class PPOCR:
                 box=hit.box.bounds(),
                 nativePoint=hit.center,
             )
-            return replace(hit, region=region)
+            return replace(hit, region=region), lines, region
 
 
 def expand_search(region, width, height):

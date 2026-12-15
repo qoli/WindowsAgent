@@ -77,7 +77,7 @@ class Geometry(unittest.TestCase):
             "67",
         ]:
             with self.subTest(poi=poi), self.assertRaisesRegex(Stop, "INVALID_POI"):
-                validate(proposal(dict(LABEL, poi=poi)), 1, text_enabled=True)
+                View.ocr_region((1200, 1200), poi)
 
     def test_wire_overlay_never_mutates_ocr_source(self):
         for w, h in ((1280, 720), (1536, 865)):
@@ -107,47 +107,26 @@ class Proposals(unittest.TestCase):
         with self.assertRaisesRegex(Stop, "INVALID_PROPOSAL_VIEW"):
             validate(proposal(LABEL), 2, text_enabled=True)
 
-    def test_text_and_element_accept_full_screen_grid_poi(self):
-        fields = tool_spec(True, True)["parameters"]["properties"]["candidates"][
-            "items"
-        ]["properties"]
+    def test_only_one_semantic_intent_without_model_coordinates(self):
+        fields = tool_spec(True, True)["parameters"]["properties"]["candidates"]
+        self.assertEqual(fields["maxItems"], 1)
         self.assertEqual(
-            fields["tool"]["enum"],
-            [
-                "press_key",
-                "click_element",
-                "click_text",
-                "map_select",
-                "wait",
-                "finish",
-            ],
+            set(fields["items"]["properties"]),
+            {"tool", "key", "target", "map_refresh", "poi"},
         )
-        self.assertEqual(
-            set(fields), {"tool", "key", "type", "text", "target", "poi", "map_refresh"}
-        )
-        poi = fields["poi"]
-        self.assertIn("virtual 12x12", poi["description"])
-        self.assertEqual((poi["minItems"], poi["maxItems"]), (2, 2))
-        self.assertEqual(poi["items"], dict(type="integer", minimum=1, maximum=12))
-        disabled = tool_spec()["parameters"]["properties"]["candidates"]["items"][
-            "properties"
-        ]
-        self.assertEqual(set(disabled), {"tool", "key", "target", "type", "poi"})
-        self.assertEqual(disabled["key"], fields["key"])
-        with self.assertRaisesRegex(Stop, "INVALID_TEXT_TARGET"):
-            validate(proposal(LABEL), 1)
-        for cells in [[1, 1], [12, 12], [6, 7]]:
-            label = dict(LABEL, poi=cells)
-            self.assertEqual(
-                validate(proposal(label), 1, text_enabled=True), {"C0": label}
-            )
-        for c in [
-            dict(FINISH, poi=LABEL["poi"]),
-            dict(LABEL, map_refresh=True),
-            dict(tool="map_select", target="Area", poi=LABEL["poi"]),
-        ]:
-            with self.assertRaisesRegex(Stop, "INVALID_ARGUMENTS"):
-                validate(proposal(c), 1, text_enabled=True, map_enabled=True)
+        c = dict(tool="activate", target="second blue icon", poi=[6, 7])
+        self.assertEqual(validate(proposal(c), 1), {"C0": c})
+        for data in (
+            proposal(c, c),
+            proposal(LABEL),
+            proposal(dict(tool="activate", target="icon")),
+            proposal(dict(c, poi=[6, 7, 8, 9])),
+            proposal(dict(c, poi=[0, 1])),
+            proposal(dict(c, type="Image")),
+            proposal(dict(c, x=12)),
+        ):
+            with self.assertRaises(Stop):
+                validate(data, 1)
 
     def test_each_letter_and_digit_is_a_single_key(self):
         for key in string.ascii_letters + string.digits:
@@ -242,7 +221,12 @@ class Proposals(unittest.TestCase):
                     text_enabled=True,
                     map_enabled=True,
                 )
-        for c in [LABEL, FINISH, WAIT, dict(tool="map_select", target="A")]:
+        for c in [
+            dict(tool="activate", target="Continue", poi=[8, 10]),
+            FINISH,
+            WAIT,
+            dict(tool="map_select", target="A"),
+        ]:
             with self.assertRaisesRegex(Stop, "INVALID_ARGUMENTS"):
                 validate(
                     proposal(dict(c, x=5, y=10)), 1, text_enabled=True, map_enabled=True
@@ -317,6 +301,27 @@ class Expansion(unittest.TestCase):
 
     def resolve(self):
         return self.reader.resolve(self.frame, self.c, 1, "selected")
+
+    def test_resolver_miss_keeps_last_local_evidence_without_full_screen(self):
+        self.reader.read.side_effect = [[], []]
+        hit, lines, region = self.reader.search(
+            self.frame, self.c, 1, "selected", local=True
+        )
+        self.assertIsNone(hit)
+        self.assertEqual(lines, [])
+        self.assertEqual(region, View(200, 200, 900, 900))
+        self.assertEqual(
+            self.reader.read.call_args_list,
+            [call(self.frame.image, self.original), call(self.frame.image, region)],
+        )
+
+    def test_preflight_miss_cannot_widen_to_another_control(self):
+        self.reader.read.return_value = []
+        with self.assertRaisesRegex(Stop, "TEXT_NOT_FOUND"):
+            self.reader.resolve(
+                self.frame, self.c, 1, "preflight", region=self.original
+            )
+        self.reader.read.assert_called_once_with(self.frame.image, self.original)
 
     def test_miss_widens_same_frame_then_stops_on_full_screen(self):
         self.reader.read.return_value = []
@@ -509,31 +514,69 @@ class Loop(unittest.TestCase):
         )
         self.windows.dispatch.assert_not_called()
 
-    def test_only_selected_text_is_resolved_after_decision(self):
-        order = Mock()
-        order.attach_mock(self.models, "model")
-        order.attach_mock(self.ocr, "ocr")
-        self.ctrl.mode = "preview"
-        self.models.propose.return_value = (
-            {"C0": dict(LABEL, text="Cancel"), "C1": LABEL},
-            "obs",
+    def test_local_activation_skips_screenparser_and_decisions(self):
+        self.ocr.search.return_value = (
+            HIT,
+            [HIT],
+            View.ocr_region(self.frame.image.size, [8, 10]),
         )
-        self.models.select.return_value = "C1"
-        with self.assertRaisesRegex(Stop, "NO_INPUT"):
-            self.ctrl.execute(self.frame)
-        self.assertEqual(
-            [m[0] for m in order.mock_calls],
-            ["model.propose", "model.select", "ocr.resolve"],
-        )
+        self.steps(dict(tool="activate", target="Continue", poi=[8, 10]), FINISH)
+        self.ctrl.execute(self.frame)
         self.windows.elements.assert_not_called()
-        self.ocr.resolve.assert_called_once_with(self.frame, LABEL, 1, "selected")
-        self.assertTrue((self.run.path / "target-1.png").is_file())
+        self.models.choose_element.assert_not_called()
+        self.assertEqual(self.windows.dispatch.call_args.args[2], HIT.center)
+
+    def test_semantic_resolver_preserves_order_without_authorizing_weak_peer(self):
+        self.ocr.search.return_value = (
+            None,
+            [],
+            View.ocr_region(self.frame.image.size, [6, 7]),
+        )
+        report = self.element_report()
+        hit = report["detections"][0]
+        report["detections"] += [
+            dict(
+                hit,
+                confidence=0.49,
+                bboxPixels=dict(left=1000, top=740, right=1080, bottom=800),
+            ),
+            hit,
+        ]
+        self.windows.elements.return_value = report
+        self.models.choose_element.return_value = "E1"
+        self.steps(dict(tool="activate", target="second icon", poi=[6, 7]), FINISH)
+        self.ctrl.execute(self.frame)
+        table = self.models.choose_element.call_args.args[3]
+        self.assertEqual(list(table), ["E1"])
+        self.assertEqual(table["E1"]["row_position"], 2)
+        self.assertEqual(self.windows.dispatch.call_args.args[2], (1140, 770))
+
+    def test_visual_candidate_outside_poi_cannot_be_selected(self):
+        self.ctrl.ocr = None
+        self.windows.elements.return_value = self.element_report()
+        self.steps(dict(tool="activate", target="icon", poi=[1, 1]))
+        with self.assertRaisesRegex(Stop, "ELEMENT_NOT_FOUND"):
+            self.ctrl.execute(self.frame)
+        self.models.choose_element.assert_not_called()
         self.windows.dispatch.assert_not_called()
-        self.windows.idle.assert_not_called()
+
+    def test_target_handoff_never_clicks(self):
+        self.ocr.search.return_value = (
+            None,
+            [],
+            View.ocr_region(self.frame.image.size, [6, 7]),
+        )
+        self.windows.elements.return_value = self.element_report()
+        self.models.choose_element.return_value = ESCAPE
+        self.steps(dict(tool="activate", target="second icon", poi=[6, 7]))
+        with self.assertRaisesRegex(Stop, "ELEMENT_UNRESOLVED"):
+            self.ctrl.execute(self.frame)
+        self.windows.dispatch.assert_not_called()
 
     def test_selected_element_uses_original_box_and_checks_fresh_content(self):
         c = dict(tool="click_element", type="Image", poi=[6, 7], target="thumbnail")
-        validate(proposal(c), 1)
+        with self.assertRaises(Stop):
+            validate(proposal(c), 1)
         for invalid in [dict(c, type="x"), dict(c, x=12), dict(c, poi=[1, 2, 3, 4])]:
             with self.assertRaises(Stop):
                 validate(proposal(invalid), 1)
@@ -768,10 +811,18 @@ class Protocol(unittest.TestCase):
             self.assertTrue(all(not v["last_steps"] for v in views))
             self.assertEqual(model.frames, ["frame_3"])
 
-    def test_generic_verification_uses_the_goal_without_travel_assumptions(self):
+    def test_verification_uses_only_independent_visible_condition(self):
         model = Models.__new__(Models)
         model.decide = Mock()
-        model.verify(Mock(), FINISH, {})
+        model.completion_check = None
+        with self.assertRaisesRegex(Stop, "MISSING_COMPLETION_CHECK"):
+            model.verify(Mock(), FINISH, {})
+        model.decide.assert_not_called()
+        model.completion_check = "A green badge is visible"
+        model.verify(Mock(), FINISH, {"history": "private"})
+        self.assertEqual(
+            model.decide.call_args.args[1], dict(expected=model.completion_check)
+        )
         evidence = model.decide.call_args.args[2][0]["instructions"]
         self.assertNotIn("arrival", evidence)
         self.assertNotIn("map", evidence)
@@ -797,7 +848,11 @@ class Protocol(unittest.TestCase):
                 status="completed",
                 name="propose",
                 call_id="fn" + str(turn),
-                arguments=json.dumps(proposal(LABEL, turn=turn)),
+                arguments=json.dumps(
+                    proposal(
+                        dict(tool="activate", target="Continue", poi=[8, 10]), turn=turn
+                    )
+                ),
             )
             return dict(
                 response=dict(
@@ -854,6 +909,73 @@ class Protocol(unittest.TestCase):
             self.assertTrue((m.run.path / "candidates-1.png").is_file())
         m.decide.assert_not_called()
 
+    def test_semantic_choices_roundtrip_duplicate_labels_and_row_order(self):
+        m = Models.__new__(Models)
+        table = {
+            "E4": dict(kind="label", label="Settings"),
+            "E20": dict(kind="label", label="Settings"),
+            "E21": dict(kind="Image", label="", row_position=2, row_count=5),
+            "E22": dict(kind="label", label='設定 "A"'),
+        }
+        for key in [*table, ESCAPE]:
+            m.decide = Mock(return_value={"element": key})
+            self.assertEqual(
+                m.choose_element(None, None, "Settings", table, (1, 1)), key
+            )
+            choices = m.decide.call_args.args[2][0]["choices"]
+            self.assertEqual([c["value"] for c in choices], [*table, ESCAPE])
+            self.assertEqual(
+                [c["description"] for c in choices[:-1]],
+                [
+                    'label "Settings"',
+                    'label "Settings"',
+                    "Image, position 2 of 5 in row",
+                    r'label "設定 \"A\""',
+                ],
+            )
+            self.assertTrue(choices[-1]["description"])
+
+    def test_geometry_distinguishes_duplicate_labels_without_inventing_groups(self):
+        from .models import element_choices
+
+        table = {
+            "E1": dict(kind="label", label="Recent", box=[10, 10, 60, 30]),
+            "E2": dict(kind="label", label="Settings", box=[15, 40, 70, 60]),
+            "E3": dict(kind="label", label="Settings", box=[300, 300, 360, 320]),
+        }
+        options = element_choices(table, (400, 400))
+        self.assertIn('below "Recent"', options[1]["description"])
+        self.assertNotIn("Recent", options[2]["description"])
+        self.assertEqual(options[1]["value"], "E2")
+
+    def test_low_confidence_handoff_preserves_decision_before_threshold(self):
+        model = Models.__new__(Models)
+        model.run = Mock()
+        model.run.check.return_value = 30
+        model.http = Mock()
+        model.goal, model.tokens, model.limit = "goal", 0, 100
+        response = model.http.post.return_value
+        response.status_code = 200
+        response.json.return_value = dict(
+            usage=dict(total_tokens=5),
+            answers=[dict(type="choice", name="element", choice="E1", confidence=0.31)],
+        )
+        image = Image.new("RGB", (120, 90))
+        self.assertEqual(
+            model.choose_element(
+                image, image, "entry", {"E1": dict(kind="Button", label="")}, image.size
+            ),
+            ESCAPE,
+        )
+        request = model.http.post.call_args.kwargs["json"]
+        self.assertEqual(
+            request["input"][0]["content"][-1]["data"], {"target": "entry"}
+        )
+        self.assertNotIn("goal", json.dumps(request))
+        self.assertEqual(
+            model.run.event.call_args.kwargs["raw_choices"], {"element": "E1"}
+        )
+
     def test_decisions_cannot_invent_a_choice(self):
         m = Models.__new__(Models)
         m.run = Mock()
@@ -866,20 +988,32 @@ class Protocol(unittest.TestCase):
         m.http.post.return_value.status_code = 200
         m.http.post.return_value.json.return_value = dict(
             usage=dict(total_tokens=8),
-            answers=[dict(type="choice", name="next", choice="C8")],
+            answers=[dict(type="choice", name="element", choice="E1. Image")],
         )
         with tempfile.TemporaryDirectory() as path:
             m.run.path = Path(path)
             with self.assertRaisesRegex(Stop, "UNKNOWN_CHOICE"):
-                m.select(
-                    Image.new("RGB", (240, 144)),
-                    1,
-                    {"C0": LABEL, "C1": KEY},
-                    {},
+                im = Image.new("RGB", (240, 144))
+                m.choose_element(
+                    im,
+                    im,
+                    "target",
+                    {
+                        "E1": dict(kind="Button", label=""),
+                        "E2": dict(kind="Image", label=""),
+                    },
+                    im.size,
                 )
         self.assertEqual(
             m.http.post.call_args.kwargs["json"]["questions"][0]["choices"],
-            [dict(value="C0"), dict(value="C1"), dict(value=ESCAPE)],
+            [
+                dict(value="E1", description="Button"),
+                dict(value="E2", description="Image"),
+                dict(
+                    value=ESCAPE,
+                    description="No unique match.",
+                ),
+            ],
         )
 
 
