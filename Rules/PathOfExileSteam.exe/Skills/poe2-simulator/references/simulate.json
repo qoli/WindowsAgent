@@ -1,0 +1,170 @@
+{
+  "baseline": {
+    "selector": {
+      "name": "Example",
+      "league": "Example"
+    },
+    "roster": {
+      "source": "sample.roster",
+      "realm": "poe2",
+      "accountBinding": "sample",
+      "requestId": "a",
+      "characters": [
+        {
+          "name": "Example",
+          "class": "Ranger",
+          "league": "Example",
+          "characterRef": "sample",
+          "level": 32
+        }
+      ]
+    },
+    "profile": {
+      "source": "sample.character",
+      "realm": "poe2",
+      "accountBinding": "sample",
+      "requestId": "b",
+      "fetchedAt": "2026-01-01T12:00:00Z",
+      "character": {
+        "name": "Example",
+        "class": "Ranger",
+        "league": "Example",
+        "characterRef": "sample",
+        "level": 32
+      },
+      "sections": {
+        "equipment": {
+          "coverage": "returned",
+          "items": [
+            {
+              "inventoryId": "Weapon",
+              "name": "",
+              "typeLine": "Shortbow",
+              "frameType": 0,
+              "ilvl": 10,
+              "properties": [
+                {
+                  "name": "[Bow]",
+                  "values": []
+                }
+              ]
+            },
+            {
+              "inventoryId": "Ring2",
+              "name": "Trial Band",
+              "typeLine": "Ruby Ring",
+              "frameType": 2,
+              "ilvl": 30,
+              "implicitMods": [
+                {
+                  "description": "+21% to Fire Resistance"
+                }
+              ],
+              "explicitMods": [
+                {
+                  "description": "+18 to Dexterity"
+                }
+              ]
+            }
+          ]
+        },
+        "skills": {
+          "coverage": "returned",
+          "items": [
+            {
+              "typeLine": "Ice Shot",
+              "support": false,
+              "properties": [
+                {
+                  "name": "Level",
+                  "values": [
+                    [
+                      "2",
+                      0
+                    ]
+                  ]
+                },
+                {
+                  "name": "Cost",
+                  "values": [
+                    [
+                      "6 Mana",
+                      0
+                    ]
+                  ]
+                }
+              ],
+              "socketedItems": [
+                {
+                  "typeLine": "Rapid Attacks I",
+                  "socket": 0,
+                  "support": true,
+                  "properties": []
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "passives": {
+        "hashes": [],
+        "specialisations": {},
+        "skill_overrides": {},
+        "jewel_data": {},
+        "quest_stats": []
+      },
+      "jewels": []
+    }
+  },
+  "skill": {
+    "name": "Ice Shot",
+    "part": "Arrow"
+  },
+  "config": {
+    "enemyIsBoss": "None",
+    "enemyDistance": 30,
+    "resistancePenalty": 0
+  },
+  "variants": [
+    {
+      "label": "ring",
+      "items": {
+        "Ring2": {
+          "name": "Testing Band",
+          "typeLine": "Ruby Ring",
+          "rarity": "Rare",
+          "ilvl": 30,
+          "properties": [
+            {
+              "name": "Ring",
+              "values": []
+            }
+          ],
+          "implicitMods": [
+            {
+              "description": "+21% to Fire Resistance"
+            }
+          ],
+          "explicitMods": [
+            {
+              "description": "+18 to Dexterity"
+            },
+            {
+              "description": "Adds 4 to 8 Cold damage to Attacks"
+            },
+            {
+              "description": "+40 to maximum Life"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "label": "support",
+      "support": {
+        "socket": 0,
+        "name": "Rapid Attacks II"
+      }
+    }
+  ]
+}

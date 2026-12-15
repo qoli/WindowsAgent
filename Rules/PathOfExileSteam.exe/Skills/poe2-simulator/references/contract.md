@@ -147,7 +147,7 @@ and installs it after checking the exact SHA-256 in the [tree reader](../scripts
 ```sh
 set -o pipefail
 curl --fail --silent --show-error --location https://raw.githubusercontent.com/grindinggear/poe2-skilltree-export/1.0.0/data.json |
-  python3 -B Rules/PathOfExileSteam.exe/Skills/poe2-dps/scripts/dps_tree.py
+  python3 -B Rules/PathOfExileSteam.exe/Skills/poe2-simulator/scripts/dps_tree.py
 ```
 
 The installer writes atomically under

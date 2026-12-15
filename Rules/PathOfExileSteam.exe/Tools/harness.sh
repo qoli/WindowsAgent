@@ -13,9 +13,13 @@ case "$#:${1:-}" in
       exec python3 -B "$root/poe2_offline.py" "$1" ;;
   1:build-search)
     PYTHONPATH="$root" exec python3 -B "$skills/poe2-build-search/scripts/poe2_build_search.py" ;;
-  1:dps)
+  1:simulate-setup)
+    PYTHONPATH="$root" exec python3 -B "$skills/poe2-simulator/scripts/pob_runtime.py" ;;
+  1:dps|1:simulate)
+    script=poe2_dps.py
+    if [[ "$1" == simulate ]]; then script=poe2_simulator.py; fi
     PYTHONPATH="$root:$skills/poe2-player-profile/scripts" \
-      exec python3 -B "$skills/poe2-dps/scripts/poe2_dps.py" ;;
+      exec python3 -B "$skills/poe2-simulator/scripts/$script" ;;
   1:market)
     PYTHONPATH="$root" exec python3 -B "$skills/poe2-market/scripts/poe2_market.py" ;;
   1:travel)
@@ -23,7 +27,7 @@ case "$#:${1:-}" in
   1:currency) script="$skills/poe2-snapshot/scripts/poe2_currency.py" ;;
   1:snapshot) script="$skills/poe2-snapshot/scripts/poe2_snapshot.py" ;;
   1:cleanup) script="$skills/poe2-stash-cleanup/scripts/poe2_cleanup.py" ;;
-  *) echo 'Usage: harness.sh {profile|player-state|build-progress|build-search|dps|market|travel|currency|snapshot|cleanup} < request.json' >&2; exit 2 ;;
+  *) echo 'Usage: harness.sh {profile|player-state|build-progress|build-search|simulate-setup|simulate|dps|market|travel|currency|snapshot|cleanup} < request.json' >&2; exit 2 ;;
 esac
 
 # Use the same configured host as the PC Skill.

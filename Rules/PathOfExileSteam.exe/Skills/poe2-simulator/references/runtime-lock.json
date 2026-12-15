@@ -1,0 +1,96 @@
+{
+  "release": "v0.26.0",
+  "revision": "3d6df1a6600976d50131baa5698e606f31e51db5",
+  "portableSize": 421640197,
+  "portableSha256": "4dfb354faa4be433d7de7b48478b406c591117d24daab57d10a6db9d0ff96358",
+  "ranges": [
+    [
+      530815,
+      25408,
+      "605764c106519c7211ec885a4440cb7c9bea8ed24bd94329af20df072e4087f0"
+    ],
+    [
+      2687818,
+      1512,
+      "4ea1e54f442cd5bb9117e5218deca1e8ba28762d3d693d81513670e1e7bee8de"
+    ],
+    [
+      2759970,
+      13277,
+      "f9e66ba9dc63a78d1eff5226d842b3537f797f1f3972e5186503a41db4250b52"
+    ],
+    [
+      5471414,
+      16000,
+      "adc273bd1a371a6ea127cad255e5b37d27ca45cc9848443fea133f4a37738015"
+    ],
+    [
+      5888518,
+      63163,
+      "227e833c87b7b0602cf0e50173b6c03acde50f76c16083cb0b64706da7fa63f0"
+    ],
+    [
+      8584552,
+      4747,
+      "3998f20cb104a65011fb4c7555f59c8c03bc4c9542b653030a1a1189faa04de8"
+    ],
+    [
+      10831701,
+      2295191,
+      "60befc957d748611fd105f5f2a394494b8066d9197043388dd24dcb76d6b1a67"
+    ],
+    [
+      40505992,
+      2397008,
+      "c55a408bed2b84c7585df45e85288b7103082e6b19d59b093e2cb74bb8eab0a5"
+    ],
+    [
+      100228862,
+      201282,
+      "c8b6f5e050214fcb36bca4246a03dffa597afa1b7c1b75ec65569e652b7e6e0f"
+    ],
+    [
+      161555090,
+      225052,
+      "f6470920f25ee7f54a9bcfdf953e387b1079a2ca9b7469b4faa70a8cdfe14c7b"
+    ],
+    [
+      224806139,
+      276079,
+      "232f335c207c4178a4d516e6d085aed5de6f8a1c5818230b924980ff4af91ef4"
+    ],
+    [
+      307986061,
+      378662,
+      "b913ee84eba77663d09b50b7cabf4430ef238d6e7b61910946f0851b65cf4040"
+    ],
+    [
+      395319742,
+      401922,
+      "c4e8da632d444574f002843ec786cc1f7d4ab2c0cf2c4dd282982f1ca2d0bf69"
+    ],
+    [
+      420701431,
+      414478,
+      "1aa3774f7f8b26f257d4113a10e43047fcc7863a10b4be067ecaea8fd01a8f13"
+    ],
+    [
+      421115909,
+      524288,
+      "7cd9c88c8468e03865d16c38da5d11e8e1b18104c2384a949143ec644f4c3157"
+    ]
+  ],
+  "scripts": {
+    "HeadlessWrapper.lua": "c23402983ee99e683108f3da7182a67837fd76bf3594ae5cb91906ce691e16ad",
+    "_SimpleGraphic.def.lua": "2466cf30b4ebd7633a499374aacba812dc8093c679c6158e47fa8e023e5957fe"
+  },
+  "treeSha256": "f3bd11ba67f68829ea9fec6b403b0102680ba053aae476a5ffc17f808c2d9574",
+  "luaJIT": {
+    "revision": "b82d612fe6d4d9901e63cb9fb9d7ddd201b03180",
+    "sha256": "f3d3ac2702e8fac5e7db30d8ac8092e5180113f769d6f5ae0ac88d1f79c2ae9e"
+  },
+  "utf8": {
+    "revision": "a845c5b7f89995b7e1f10e34608fd2fa37ea9d87",
+    "sha256": "16f2ccc142c44d569d8bef6f2b22f745e9cbc3f3cd3a4d6a0460e459530462ff"
+  }
+}

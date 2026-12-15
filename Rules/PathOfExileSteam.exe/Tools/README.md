@@ -30,13 +30,20 @@ and scope. GGG controls its [lifetime and renewal](https://www.pathofexile.com/d
 Only the selected character's sanitized export goes to the working profile.
 Do not send it to Windows or include it in the checkout.
 
-## Calculate DPS
+## Simulate a build on macOS
 
-`harness.sh dps` runs the offline [DPS comparison](../Skills/poe2-dps/SKILL.md)
-with Python 3.10+ and the standard library. Supply a weapon, a matched player
-export or a named saved profile. The Skill owns the versioned formulas and
-the separate installation of the pinned public passive tree. Calculation
-never refreshes a profile, contacts trade or operates the game.
+[PoE2 simulator](../Skills/poe2-simulator/SKILL.md) runs the pinned Path of
+Building 2 Lua engine headlessly on the Harness host. Install once with
+`harness.sh simulate-setup` (no stdin, GitHub downloads, Xcode command
+line tools). Run `harness.sh simulate` with one JSON request. Both commands
+work without Windows. Simulation uses the verified local engine, a supplied
+build or saved character, and optional comparison cases. It never refreshes
+profiles or contacts trade.
+
+The explicit `harness.sh dps` command retains the old
+[direct-hit contract](../Skills/poe2-simulator/references/legacy.md) for
+reproducing earlier reports and standalone weapon properties. Its results
+use a different model. No simulator failure can invoke that command.
 
 ## Find a Build
 

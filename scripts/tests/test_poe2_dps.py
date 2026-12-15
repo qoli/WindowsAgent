@@ -14,7 +14,7 @@ from decimal import Decimal as D
 from unittest.mock import patch
 
 RULE = Path(__file__).resolve().parents[2] / "Rules/PathOfExileSteam.exe"
-SKILL = RULE / "Skills/poe2-dps"
+SKILL = RULE / "Skills/poe2-simulator"
 CLI = RULE / "Tools/harness.sh"
 sys.path[:0] = [
     str(RULE / "Tools"),
