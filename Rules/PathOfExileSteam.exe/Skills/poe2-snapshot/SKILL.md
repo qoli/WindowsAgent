@@ -9,7 +9,9 @@ For a requested live snapshot follow [Live operations](../../AGENTS.md#live-oper
 Check the fresh cursor-free native PNG for a safe town or hideout beside
 the personal 倉庫 or an open personal stash. A controller HUD is fine.
 Once verified, run [poe2/snapshot](../../Actions/snapshot/TASK.md) immediately.
-No confirmation, time-slot question, key selection or manual UI steps.
+The request covers the stream and its clipboard use. Do not ask about
+readiness, key mapping or UI setup. Leave the current HUD and panels
+untouched for the stream.
 
 Pass the capture helper's JSON as `frame.json`. Use Bash, Python 3.10+
 and Pillow from the checkout root. Set `WINDOWS_AGENT_CAPTURE_HELPER`
@@ -23,8 +25,10 @@ The [watcher](scripts/poe2_snapshot.py) uses the [PC binding](../../Tools/README
 pins the captured PID and Rule generation, and attaches the panel and
 Currency images. The single stream switches to keyboard, opens the
 personal stash and scans all tabs. It overwrites the clipboard and leaves
-Currency open if found. No item moves. On a blocker report the observed
-reason and invocation ID. Never replay a failed stream or try another key.
+Currency open if found. No item moves. On a blocker report the last
+verified step, observed reason and invocation ID if available. End there
+without asking to retry or suggesting a new position from a failed match.
+Never replay a failed stream or try another key.
 
 Read the character name from `characterImage.image_path`. If unclear,
 leave the profile untouched. Otherwise pass `name` and the unchanged

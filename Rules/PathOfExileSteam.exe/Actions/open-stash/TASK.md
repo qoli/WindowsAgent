@@ -10,7 +10,14 @@ returns its observed panel and a null label without another click.
 On the keyboard HUD locate at most twelve candidate boxes in the native
 640×408 region at (960,280) with the pinned PP-OCRv6 DirectML models.
 Require one isolated 倉庫 glyph pair. Ignore recognized spelling for
-selection. Recheck the HUD and both glyphs with newer same-PID evidence
+selection. Report the observation number and counts of detected regions,
+eligible boxes and verified labels. If zero labels pass while the camera
+settles, wait 300 ms and verify a newer keyboard HUD before a new detection.
+Allow at most three observations. Discard all prior candidates. Stop on
+multiple matches, a stale frame, changed foreground, mode or panel, or any
+child failure. An empty final observation reports no verified label.
+
+Recheck the HUD and both glyphs with newer same-PID evidence
 immediately before a single PID-bound click. Never accept the suffix of
 公會倉庫, a caller-supplied point or a prior frame.
 
@@ -19,4 +26,4 @@ row and layout on a fresh resident WGC frame. An unsupported page can
 prove the panel is open but cannot prove contents. Report the panel and
 label evidence. A click alone proves nothing. Stop on mismatch, cancellation
 or failure. The host releases the button. No pathfinding, item clicks,
-clipboard access, retries or compensating clicks.
+clipboard access, repeated input or compensating clicks.

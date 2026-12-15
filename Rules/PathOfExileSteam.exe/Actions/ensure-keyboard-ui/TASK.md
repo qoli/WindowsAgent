@@ -13,7 +13,16 @@ establish keyboard mode. With `openCharacter: true` finish on the verified
 keyboard sheet for a snapshot. In that mode only, Escape may dismiss
 one verified personal stash before checking the HUD and opening C.
 
-Publish commands and the observed result. Require a newer resident WGC
-frame from the same PID after each command. Stop on cancellation, stale
-evidence or mismatch. The host releases each bounded press. Never repeat a
-failed transition or close an unknown window. No clipboard or item input.
+When C switches a controller HUD to keyboard, the client can temporarily
+hide all UI. After that one press, observe at 750 ms and then at 500 ms
+intervals, at most 30 samples within 15 seconds. Only HUD or an unclassified
+frame can be transient here. Publish the observed panel, mode, timestamp
+and elapsed time while waiting. Send no further input until the keyboard
+character title is verified. A stash or wrong mode on the sheet fails.
+Keyboard-only transitions keep their direct panel check.
+
+Publish commands and the observed result. Every observation must be a newer
+resident WGC frame on the same PID. Cancellation, stale evidence, an
+observation failure or an expired wait stops the Action. The host releases
+each bounded press. Never repeat a key or close an unknown window.
+No clipboard or item input.

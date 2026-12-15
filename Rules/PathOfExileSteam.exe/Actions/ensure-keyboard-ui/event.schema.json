@@ -6,10 +6,12 @@
     "type": {"const": "action.poe2.keyboard-ui"},
     "payload": {
       "type": "object", "additionalProperties": false,
-      "required": ["panel", "inputMode", "command", "capturedAt"],
+      "required": ["panel", "inputMode", "command", "capturedAt", "waitingForCharacter", "elapsedMs"],
       "properties": {
-        "panel": {"enum": ["HUD", "CHARACTER", "STASH"]},
-        "inputMode": {"enum": ["KEYBOARD", "CONTROLLER"]},
+        "panel": {"enum": ["HUD", "CHARACTER", "STASH", "UNKNOWN"]},
+        "inputMode": {"enum": ["KEYBOARD", "CONTROLLER", "UNKNOWN"]},
+        "waitingForCharacter": {"type": "boolean"},
+        "elapsedMs": {"type": "integer", "minimum": 0},
         "command": {"enum": ["C", "ESCAPE", "NONE"]},
         "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48}
       }

@@ -31,6 +31,40 @@ def check_label(pid, point, after):
     result = action.call(id="poe2/stash-label-check", inputs=point)
     return fresh(pid, result, after)
 
+def keyboard_hud(pid, after):
+    hud = fresh(pid, action.call(id="poe2/snapshot-panel", inputs={"verifyPanel": "HUD"}), after)
+    if hud["panel"] != "HUD" or hud["inputMode"] != "KEYBOARD":
+        fail("SNAPSHOT_PANEL_MISMATCH: expected keyboard HUD")
+    return hud
+
+def locate(pid, after, attempt):
+    data = action.call(id="poe2/stash-label", inputs={})
+    stamp = ocr(pid, data, 640, 408)
+    if not stamp.endswith("Z") or stamp[:-1] <= after[:-1]:
+        fail("SNAPSHOT_STALE_FRAME")
+    matches, candidates, checked = [], 0, stamp
+    for r in data["regions"]:
+        x, y, w, h = box(r)
+        if r["detectionConfidence"] < 0.75 or w < 47 or w > 65 or h < 24 or h > 38:
+            continue
+        if x < 28 or x > 612 or y < 20 or y > 388:
+            continue
+        candidates += 1
+        if candidates > 12:
+            fail("SNAPSHOT_TOO_MANY_LABELS")
+        point = {"x": x+960, "y": y+280}
+        check = check_label(pid, point, checked)
+        checked = check["capturedAt"]
+        if check["matched"]:
+            matches.append((r, point))
+    stream.emit(type="action.poe2.open-stash", payload={
+        "phase": "CHECK", "attempt": attempt, "regions": len(data["regions"]),
+        "candidates": candidates, "matches": len(matches), "capturedAt": stamp,
+    })
+    if len(matches) > 1:
+        fail("SNAPSHOT_PERSONAL_STASH_NOT_UNIQUE")
+    return matches, checked, stamp, data["models"]
+
 def main(ctx):
     pid = ctx.inputs["expectedProcessId"]
     start = fresh(pid, action.call(id="poe2/snapshot-panel", inputs={}))
@@ -44,31 +78,16 @@ def main(ctx):
     if start["panel"] != "HUD" or start["inputMode"] != "KEYBOARD":
         fail("KEYBOARD_UI_UNVERIFIED")
     event("LOCATE")
-    data = action.call(id="poe2/stash-label", inputs={})
-    stamp = ocr(pid, data, 640, 408)
-    if not stamp.endswith("Z") or stamp[:-1] <= start["capturedAt"][:-1]:
-        fail("SNAPSHOT_STALE_FRAME")
-    matches, candidates = [], 0
-    for r in data["regions"]:
-        x, y, w, h = box(r)
-        if r["detectionConfidence"] < 0.75 or w < 47 or w > 65 or h < 24 or h > 38:
-            continue
-        if x < 28 or x > 612 or y < 20 or y > 388:
-            continue
-        candidates += 1
-        if candidates > 12:
-            fail("SNAPSHOT_TOO_MANY_LABELS")
-        point = {"x": x+960, "y": y+280}
-        check = check_label(pid, point, stamp)
-        if check["matched"]:
-            matches.append((r, point, check["capturedAt"]))
-    event("CHECK", len(matches))
-    if len(matches) != 1:
-        fail("SNAPSHOT_PERSONAL_STASH_NOT_UNIQUE")
-    r, point, checked = matches[0]
-    hud = fresh(pid, action.call(id="poe2/snapshot-panel", inputs={"verifyPanel": "HUD"}), checked)
-    if hud["panel"] != "HUD" or hud["inputMode"] != "KEYBOARD":
-        fail("SNAPSHOT_PANEL_MISMATCH: expected keyboard HUD")
+    for attempt in range(1, 4):
+        matches, checked, stamp, models = locate(pid, start["capturedAt"], attempt)
+        if matches:
+            break
+        if attempt == 3:
+            fail("SNAPSHOT_PERSONAL_STASH_NOT_FOUND: no verified label in three observations")
+        task.sleep(milliseconds=300)
+        start = keyboard_hud(pid, checked)
+    r, point = matches[0]
+    hud = keyboard_hud(pid, checked)
     now = task.elapsed_milliseconds()
     last = check_label(pid, point, hud["capturedAt"])
     if not last["matched"] or task.elapsed_milliseconds()-now > 1200:
@@ -89,5 +108,5 @@ def main(ctx):
     event("OPEN", 1)
     label = dict(point, method="PPOCR_AND_ISOLATED_GLYPHS", capturedAt=stamp, verifiedAt=last["capturedAt"],
                  text=r["text"], recognitionConfidence=r["recognitionConfidence"],
-                 detectionConfidence=r["detectionConfidence"], models=data["models"])
+                 detectionConfidence=r["detectionConfidence"], models=models)
     return {"opened": opened, "label": label}
