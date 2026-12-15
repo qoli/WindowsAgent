@@ -51,7 +51,12 @@ type Status struct {
 	Monitor   Monitor `json:"primary_monitor"`
 }
 
+// StageTimes is private worker telemetry in microseconds.
+type StageTimes struct {
+	Session, Wait, Foreground, Readback, Convert, Encode, Worker, Payload int64
+}
 type Result struct {
+	Stages             StageTimes
 	Content            []byte
 	Profile            Profile
 	Format             string

@@ -738,8 +738,8 @@ foreground remains valid. Missing foreground identity and an invalid active
 Rule fail explicitly. Previously committed captures retain their original
 metadata and can lack version information.
 
-Only one capture may run at a time. A concurrent request receives
-`409 capture_busy`.
+One full capture runs at a time. Up to two additional requests wait within
+their original capture deadlines. Further requests receive `409 capture_busy`.
 
 ### Check a Rule version before acting
 

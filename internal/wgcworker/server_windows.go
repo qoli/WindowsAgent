@@ -124,7 +124,9 @@ func Serve(reader io.Reader, writer io.Writer, logger *slog.Logger) error {
 				}
 				continue
 			}
+			started := time.Now()
 			result, callErr := capturer.Capture(ctx, request.Request)
+			result.Stages.Worker = time.Since(started).Microseconds()
 			cancel()
 			if callErr != nil {
 				if writeErr := writeCaptureError(conn, message.ID, "persistent full capture failed", callErr); writeErr != nil {
@@ -132,7 +134,15 @@ func Serve(reader io.Reader, writer io.Writer, logger *slog.Logger) error {
 				}
 				continue
 			}
-			if err := writeResult(conn, message.ID, captureResult{Result: result}); err != nil {
+			content := result.Content
+			if len(content) == 0 || len(content) > MaxFrameBytes {
+				return errors.New("invalid full capture payload size")
+			}
+			result.Content = nil
+			if err := writeResult(conn, message.ID, captureResult{Size: len(content), Result: result}); err != nil {
+				return err
+			}
+			if err := conn.WritePayload(content); err != nil {
 				return err
 			}
 		case methodCaptureRegion:

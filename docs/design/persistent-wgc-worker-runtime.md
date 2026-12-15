@@ -92,7 +92,15 @@ runtime logs remain private operator data.
 
 ## Protocol and lifecycle
 
-Protocol `2026-12-13-persistent-wgc-regions-v3` adds ordered, native
+Protocol `2026-12-15-persistent-wgc-binary-v4` carries a successful full
+capture as a JSON result with a positive size and null inline content,
+immediately followed by exactly that many binary bytes (maximum 128 MiB).
+Both peers must negotiate v4. Region and error replies remain JSON only.
+The Agent logs full capture stage timings in microseconds. Worker time
+includes session setup, frame wait, foreground, readback, conversion,
+encoding and cleanup. Payload read and HTTP queue time are separate.
+
+The previous v3 protocol added ordered, native
 multi-region requests to `capture/region`. A request uses either the single
 rectangle or an array of up to 16 rectangles. The worker maps and budgets
 the whole array before reading pixels. It stacks adjacent equal-width source

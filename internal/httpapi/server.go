@@ -56,6 +56,7 @@ type Server struct {
 	listen        string
 	logger        *slog.Logger
 	gate          chan struct{}
+	admission     chan struct{}
 	scriptGate    chan struct{}
 	currentScript atomic.Pointer[activeScript]
 	sequence      atomic.Uint64
@@ -190,17 +191,17 @@ func New(
 		return nil, errors.New("logger is required")
 	}
 	return &Server{
-		capturer:   capturer,
-		store:      store,
-		rules:      ruleStore,
-		scripts:    scriptExecutor,
-		actions:    actionService,
-		processes:  processCollector,
-		timeout:    timeout,
-		version:    version,
-		listen:     listen,
-		logger:     logger,
-		gate:       make(chan struct{}, 1),
+		capturer:  capturer,
+		store:     store,
+		rules:     ruleStore,
+		scripts:   scriptExecutor,
+		actions:   actionService,
+		processes: processCollector,
+		timeout:   timeout,
+		version:   version,
+		listen:    listen,
+		logger:    logger,
+		gate:      make(chan struct{}, 1), admission: make(chan struct{}, 3),
 		scriptGate: make(chan struct{}, 1),
 	}, nil
 }
@@ -891,15 +892,27 @@ func (s *Server) handleCapture(w http.ResponseWriter, r *http.Request, requestID
 		return
 	}
 	select {
-	case s.gate <- struct{}{}:
-		defer func() { <-s.gate }()
+	case s.admission <- struct{}{}:
+		defer func() { <-s.admission }()
 	default:
-		writeError(w, requestID, http.StatusConflict, "capture_busy", "another capture is already in progress")
+		writeError(w, requestID, http.StatusConflict, "capture_busy", "capture queue is full")
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), s.timeout)
 	defer cancel()
+	queued := time.Now()
+	select {
+	case s.gate <- struct{}{}:
+		defer func() { <-s.gate }()
+	case <-ctx.Done():
+		s.writeMappedError(w, requestID, ctx.Err())
+		return
+	}
+	if err := ctx.Err(); err != nil {
+		s.writeMappedError(w, requestID, err)
+		return
+	}
 	captureStarted := time.Now()
 	result, err := s.capturer.Capture(ctx, capture.Request{
 		Profile: profile, IncludeCursor: *request.IncludeCursor,
@@ -931,6 +944,8 @@ func (s *Server) handleCapture(w http.ResponseWriter, r *http.Request, requestID
 		"quality", metadata.Quality,
 		"chroma_subsampling", metadata.ChromaSubsampling,
 		"capture_duration_ms", captureDuration.Milliseconds(),
+		"queue_us", captureStarted.Sub(queued).Microseconds(), "stages_us", result.Stages,
+		"rule_us", commitStarted.Sub(captureStarted).Microseconds()-captureDuration.Microseconds(),
 		"commit_duration_ms", time.Since(commitStarted).Milliseconds(),
 		"hdr", metadata.Monitor.HDR,
 		"tone_mapped", metadata.ToneMapped,

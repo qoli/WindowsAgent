@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	ProtocolVersion           = "2026-12-13-persistent-wgc-regions-v3"
+	ProtocolVersion           = "2026-12-15-persistent-wgc-binary-v4"
 	MaxFrameBytes             = 128 << 20
 	MaxCallDuration           = 60 * time.Second
 	MaxInitializationDuration = 2 * time.Minute
@@ -55,6 +55,7 @@ type captureParams struct {
 }
 
 type captureResult struct {
+	Size   int            `json:"size"`
 	Result capture.Result `json:"result"`
 }
 

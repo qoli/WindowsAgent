@@ -947,7 +947,7 @@ func TestCaptureRequestIsStrict(t *testing.T) {
 	}
 }
 
-func TestConcurrentCaptureReturnsBusy(t *testing.T) {
+func TestFullCaptureQueueReturnsBusy(t *testing.T) {
 	fake := &fakeCapturer{
 		status:  testStatus(),
 		result:  testResult(),
@@ -962,7 +962,9 @@ func TestConcurrentCaptureReturnsBusy(t *testing.T) {
 		firstDone <- response
 	}()
 	<-fake.started
-
+	// Reserve both waiting slots.
+	server.admission <- struct{}{}
+	server.admission <- struct{}{}
 	second := httptest.NewRecorder()
 	server.Handler().ServeHTTP(second, httptest.NewRequest(http.MethodPost, "/v1/captures", bytes.NewBufferString(`{"include_cursor":true}`)))
 	if second.Code != http.StatusConflict {
@@ -1277,4 +1279,45 @@ func TestWatchRejectsExpiredCursorBeforeWritingHeaders(t *testing.T) {
 		t.Fatalf("status=%d stream after=%d", recorder.Code, service.after)
 	}
 	assertErrorCode(t, recorder.Body.Bytes(), "event_cursor_expired")
+}
+
+func TestCaptureQueue(t *testing.T) {
+	for _, mode := range []string{"release", "cancel", "timeout"} {
+		t.Run(mode, func(t *testing.T) {
+			f := &fakeCapturer{status: testStatus(), result: testResult()}
+			s, _ := newTestServerWithTimeout(t, f, time.Second)
+			s.gate <- struct{}{}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if mode == "timeout" {
+				s.timeout = 50 * time.Millisecond
+			}
+			w := httptest.NewRecorder()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/captures", strings.NewReader(`{"include_cursor":true}`)).WithContext(ctx))
+			}()
+			deadline := time.Now().Add(time.Second)
+			for len(s.admission) == 0 && time.Now().Before(deadline) {
+				time.Sleep(time.Millisecond)
+			}
+			want := 504
+			switch mode {
+			case "release":
+				<-s.gate
+				want = 201
+			case "cancel":
+				cancel()
+				want = 408
+			}
+			<-done
+			if w.Code != want || len(s.admission) != 0 {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+			}
+			if mode != "release" && f.request.IncludeCursor {
+				t.Fatal("expired request reached capturer")
+			}
+		})
+	}
 }

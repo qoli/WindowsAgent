@@ -92,3 +92,34 @@ func TestConnRejectsDuplicateJSONKey(t *testing.T) {
 		t.Fatal("Read accepted duplicate JSON key")
 	}
 }
+
+func TestBinaryAttachmentBoundaries(t *testing.T) {
+	var wire bytes.Buffer
+	c, err := NewConn(&wire, &wire, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"1", "2"} {
+		if err := c.Write(Message{ID: id, Result: []byte("{}")}); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.WritePayload([]byte{0, 255, 10}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"1", "2"} {
+		m, err := c.Read()
+		if err != nil || m.ID != id {
+			t.Fatal(m, err)
+		}
+		b, err := c.ReadPayload(3)
+		if err != nil || !bytes.Equal(b, []byte{0, 255, 10}) {
+			t.Fatal(b, err)
+		}
+	}
+	for _, n := range []int{-1, 0, 1025, 3} {
+		if _, err := c.ReadPayload(n); err == nil {
+			t.Fatalf("accepted %d", n)
+		}
+	}
+}

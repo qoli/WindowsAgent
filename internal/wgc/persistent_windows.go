@@ -418,6 +418,7 @@ func captureFreshRequest(request persistentRequest, logger *slog.Logger, winRTDe
 		response.err = capture.Failure("capture_session_failed", "failed to start request WGC capture", err)
 		return
 	}
+	waitStart := time.Now()
 	stage = "wait_for_frame"
 	if request.trace {
 		logger.Info("persistent_wgc_frame_wait_started", "operation_id", request.operationID,
@@ -438,6 +439,7 @@ func captureFreshRequest(request persistentRequest, logger *slog.Logger, winRTDe
 		logger.Info("persistent_wgc_frame_acquired", "operation_id", request.operationID,
 			"elapsed_ms", time.Since(started).Milliseconds())
 	}
+	fgStart := time.Now()
 	stage = "foreground"
 	foregroundInfo, err := foreground.Snapshot()
 	if err != nil {
@@ -452,7 +454,12 @@ func captureFreshRequest(request persistentRequest, logger *slog.Logger, winRTDe
 	stage = "process_frame"
 	switch request.kind {
 	case persistentFull:
+		processing := time.Now()
 		response.full, response.err = captureFullFrame(captured, request.full)
+		stages := &response.full.Stages
+		stages.Session = waitStart.Sub(started).Microseconds()
+		stages.Wait = fgStart.Sub(waitStart).Microseconds()
+		stages.Foreground = processing.Sub(fgStart).Microseconds()
 	case persistentRegion:
 		response.region, response.err = captureRegionFrame(request.ctx, captured, request.region, shader)
 	default:

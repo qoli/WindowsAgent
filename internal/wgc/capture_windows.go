@@ -3,12 +3,11 @@
 package wgc
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"image"
-	"image/png"
+
 	"log/slog"
 	"math"
 	"runtime"
@@ -283,7 +282,8 @@ func captureFullFrame(frame capturedFrame, request capture.Request) (capture.Res
 	if err != nil {
 		return capture.Result{}, err
 	}
-	frameImage, readWidth, readHeight, err := readFrame(frame.frame, frame.device, frame.context3D, frame.pixelFormat, frame.display)
+	var stages capture.StageTimes
+	frameImage, readWidth, readHeight, err := readFrame(frame.frame, frame.device, frame.context3D, frame.pixelFormat, frame.display, &stages)
 	if err != nil {
 		return capture.Result{}, err
 	}
@@ -294,6 +294,7 @@ func captureFullFrame(frame capturedFrame, request capture.Request) (capture.Res
 			nil,
 		)
 	}
+	encodeStart := time.Now()
 	var content []byte
 	width, height := frame.width, frame.height
 	format, contentType, extension := "jpeg", "image/jpeg", ".jpg"
@@ -312,22 +313,22 @@ func captureFullFrame(frame capturedFrame, request capture.Request) (capture.Res
 			return capture.Result{}, capture.Failure("capture_encode_failed", "failed to encode captured frame as JPEG Q90 4:4:4", err)
 		}
 	case capture.ProfileNativePNG:
-		var encoded bytes.Buffer
-		encoder := png.Encoder{CompressionLevel: png.BestSpeed}
-		if err := encoder.Encode(&encoded, frameImage); err != nil {
+		content, err = pixels.EncodePNG(frameImage)
+		if err != nil {
 			return capture.Result{}, capture.Failure("capture_encode_failed", "failed to encode captured frame as PNG", err)
 		}
-		content = encoded.Bytes()
+
 		format, contentType, extension = "png", "image/png", ".png"
 		quality, chroma = 0, ""
 	default:
 		return capture.Result{}, fmt.Errorf("unsupported capture profile %q", profile)
 	}
+	stages.Encode = time.Since(encodeStart).Microseconds()
 	monitor := frame.monitor
 	monitor.Width = frame.width
 	monitor.Height = frame.height
 	return capture.Result{
-		Content: content, Profile: profile, Format: format, ContentType: contentType,
+		Stages: stages, Content: content, Profile: profile, Format: format, ContentType: contentType,
 		FileExtension: extension, Quality: quality, ChromaSubsampling: chroma,
 		Width: width, Height: height,
 		IncludeCursor: request.IncludeCursor, Monitor: monitor, Foreground: frame.foreground,
@@ -1447,7 +1448,8 @@ func openFrameTexture(frame unsafe.Pointer, pixelFormat uint32) (unsafe.Pointer,
 	return sourceTexture, sourceDesc, nil
 }
 
-func readFrame(frame, device, context3D unsafe.Pointer, pixelFormat uint32, desc outputDesc1) (*image.NRGBA, int, int, error) {
+func readFrame(frame, device, context3D unsafe.Pointer, pixelFormat uint32, desc outputDesc1, stages *capture.StageTimes) (*image.NRGBA, int, int, error) {
+	start := time.Now()
 	var surface unsafe.Pointer
 	if err := callHRESULTWith(frame, 6, uintptr(unsafe.Pointer(&surface))); err != nil {
 		return nil, 0, 0, capture.Failure("capture_frame_failed", "failed to access the WGC frame surface", err)
@@ -1523,17 +1525,26 @@ func readFrame(frame, device, context3D unsafe.Pointer, pixelFormat uint32, desc
 	); err != nil {
 		return nil, 0, 0, capture.Failure("capture_readback_failed", "failed to map the D3D11 staging texture", err)
 	}
-	defer syscall.SyscallN(comMethod(context3D, 15), uintptr(context3D), uintptr(staging), 0)
-	if mapped.Data == nil || mapped.RowPitch == 0 {
-		return nil, 0, 0, capture.Failure("capture_readback_failed", "mapped D3D11 texture returned an empty buffer", nil)
-	}
+	raw, err := func() ([]byte, error) {
+		defer syscall.SyscallN(comMethod(context3D, 15), uintptr(context3D), uintptr(staging), 0)
+		if mapped.Data == nil || mapped.RowPitch == 0 {
+			return nil, capture.Failure("capture_readback_failed", "mapped D3D11 texture returned an empty buffer", nil)
+		}
 
-	bufferSize := uint64(mapped.RowPitch) * uint64(sourceDesc.Height)
-	if bufferSize > uint64(math.MaxInt) {
-		return nil, 0, 0, capture.Failure("capture_readback_failed", "mapped D3D11 texture is too large", nil)
+		bufferSize := uint64(mapped.RowPitch) * uint64(sourceDesc.Height)
+		if bufferSize > uint64(math.MaxInt) {
+			return nil, capture.Failure("capture_readback_failed", "mapped D3D11 texture is too large", nil)
+		}
+		raw := make([]byte, int(bufferSize))
+		copy(raw, unsafe.Slice((*byte)(mapped.Data), int(bufferSize)))
+		return raw, nil
+	}()
+	if err != nil {
+		return nil, 0, 0, err
 	}
-	raw := make([]byte, int(bufferSize))
-	copy(raw, unsafe.Slice((*byte)(mapped.Data), int(bufferSize)))
+	convertedAt := time.Now()
+	stages.Readback = convertedAt.Sub(start).Microseconds()
+	defer func() { stages.Convert = time.Since(convertedAt).Microseconds() }()
 	width := int(sourceDesc.Width)
 	height := int(sourceDesc.Height)
 

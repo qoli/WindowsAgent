@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"runtime"
+	"sync"
 )
 
 var (
@@ -62,10 +64,22 @@ func RGBA16FToToneMappedNRGBA(src []byte, width, height, rowPitch int, maxLumina
 	white := maxLuminanceNits / 80
 	whiteSquared := white * white
 	dst := image.NewNRGBA(image.Rect(0, 0, width, height))
-	for y := 0; y < height; y++ {
+	workers := min(4, runtime.GOMAXPROCS(0), height, 1+width*height/(512*1024))
+	var wg sync.WaitGroup
+	for i := 1; i < workers; i++ {
+		wg.Add(1)
+		go func(lo, hi int) { defer wg.Done(); toneRows(dst, src, rowPitch, whiteSquared, lo, hi) }(height*i/workers, height*(i+1)/workers)
+	}
+	toneRows(dst, src, rowPitch, whiteSquared, 0, height/workers)
+	wg.Wait()
+	return dst, nil
+}
+
+func toneRows(dst *image.NRGBA, src []byte, rowPitch int, whiteSquared float64, lo, hi int) {
+	for y := lo; y < hi; y++ {
 		srcRow := src[y*rowPitch:]
 		dstRow := dst.Pix[y*dst.Stride:]
-		for x := 0; x < width; x++ {
+		for x := 0; x < dst.Rect.Dx(); x++ {
 			s := x * 8
 			r := clampNonNegative(float64(HalfToFloat(binary.LittleEndian.Uint16(srcRow[s:]))))
 			g := clampNonNegative(float64(HalfToFloat(binary.LittleEndian.Uint16(srcRow[s+2:]))))
@@ -87,7 +101,26 @@ func RGBA16FToToneMappedNRGBA(src []byte, width, height, rowPitch int, maxLumina
 			dstRow[d+3] = 255
 		}
 	}
-	return dst, nil
+}
+
+// A monotone transfer curve has the same quantized value throughout a
+// bucket when both endpoints agree. Evaluate boundary buckets exactly.
+var srgbBuckets [65537]byte
+
+func init() {
+	for i := range srgbBuckets {
+		srgbBuckets[i] = exactSRGB8(float64(i) / 65536)
+	}
+}
+func linearToSRGB8(x float64) byte {
+	if !(x > 0) || x >= 1 {
+		return exactSRGB8(x)
+	}
+	i := int(x * 65536)
+	if srgbBuckets[i] != srgbBuckets[i+1] {
+		return exactSRGB8(x)
+	}
+	return srgbBuckets[i]
 }
 
 func HalfToFloat(value uint16) float32 {
@@ -131,7 +164,7 @@ func clampNonNegative(value float64) float64 {
 	return value
 }
 
-func linearToSRGB8(value float64) uint8 {
+func exactSRGB8(value float64) uint8 {
 	value = math.Max(0, math.Min(1, value))
 	var encoded float64
 	if value <= 0.0031308 {

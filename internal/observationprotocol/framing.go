@@ -186,3 +186,28 @@ func validateShape(message Message) error {
 	}
 	return nil
 }
+
+// ReadPayload consumes an explicitly negotiated binary attachment following
+// a message, including any bytes already buffered by Read.
+func (c *Conn) ReadPayload(n int) ([]byte, error) {
+	if n <= 0 || n > c.maxFrame {
+		return nil, errors.New("invalid attachment size")
+	}
+	b := make([]byte, n)
+	if _, err := io.ReadFull(c.reader, b); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// WritePayload writes the exact attachment length declared by the caller.
+func (c *Conn) WritePayload(b []byte) error {
+	if len(b) == 0 || len(b) > c.maxFrame {
+		return errors.New("invalid attachment size")
+	}
+	n, err := c.writer.Write(b)
+	if err == nil && n != len(b) {
+		return io.ErrShortWrite
+	}
+	return err
+}

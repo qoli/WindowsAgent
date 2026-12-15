@@ -173,6 +173,20 @@ func (c *processClient) call(ctx context.Context, method string, params, target 
 			result <- fmt.Errorf("decode WGC worker result: %w", err)
 			return
 		}
+		if full, ok := target.(*captureResult); ok {
+			if full.Result.Content != nil {
+				result <- errors.New("unexpected inline capture content")
+				return
+			}
+			started := time.Now()
+			payload, readErr := c.conn.ReadPayload(full.Size)
+			if readErr != nil {
+				result <- fmt.Errorf("read capture payload: %w", readErr)
+				return
+			}
+			full.Result.Content = payload
+			full.Result.Stages.Payload = time.Since(started).Microseconds()
+		}
 		result <- nil
 	}()
 	select {
