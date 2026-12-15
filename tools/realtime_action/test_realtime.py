@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import string
 import tempfile
 import time
 import unittest
@@ -9,18 +10,20 @@ from unittest.mock import Mock
 
 from PIL import Image, ImageDraw
 
+from .keys import literal_key
 from .loop import Controller
 from .models import ESCAPE, Models, tool_spec, validate
 from .ppocr import Match, unique
 from .runtime import Stop
-from .view import SCREEN, View, check_poi, grid, markers
+from .view import View, grid, markers
 from .windows import Frame, Windows
 
 
-LABEL = dict(tool="click_text", text="Continue", poi=[7, 9, 9, 11], target="advance")
+LABEL = dict(tool="click_text", text="Continue", poi=[8, 10], target="advance")
 HIT = Match("Continue", View(1506, 1152, 1589, 1184), 0.94, 0.98)
 FINISH = dict(tool="finish", target="visible proof")
 WAIT = dict(tool="wait", target="loading in progress")
+KEY = dict(tool="press_key", key="esc", target="dismiss")
 
 
 def proposal(*options, turn=1):
@@ -28,44 +31,52 @@ def proposal(*options, turn=1):
 
 
 class Geometry(unittest.TestCase):
-    def test_odd_display_partitions_exactly(self):
+    def test_search_covers_one_ring_for_every_cell(self):
         for w, h in [(2560, 1440), (1365, 767), (3440, 1440), (1080, 1920)]:
-            self.assertEqual(View.region((w, h), SCREEN).bounds(), (0, 0, w, h))
-            area = 0
+            self.assertEqual(View.full((w, h)).bounds(), (0, 0, w, h))
             for r in range(1, 13):
                 for c in range(1, 13):
-                    part = View.region((w, h), [c, r, c, r])
-                    self.assertEqual(part.left, (c - 1) * w // 12)
-                    self.assertEqual(part.top, (r - 1) * h // 12)
-                    self.assertEqual(part.right, c * w // 12)
-                    self.assertEqual(part.bottom, r * h // 12)
-                    area += part.width * part.height
-            self.assertEqual(area, w * h)
+                    region = View.ocr_region((w, h), [c, r])
+                    self.assertEqual(region.left, max(0, (c - 2) * w // 12))
+                    self.assertEqual(region.right, min(w, (c + 1) * w // 12))
+                    self.assertEqual(region.top, max(0, (r - 2) * h // 12))
+                    self.assertEqual(region.bottom, min(h, (r + 1) * h // 12))
+
+    def test_label_across_four_cells_is_resolved_from_any_one(self):
+        hit = Match("Continue", View(1226, 714, 1332, 744), 0.97, 0.99)
+        for poi in ([6, 6], [6, 7], [7, 6], [7, 7]):
+            region = View.ocr_region((2560, 1440), poi)
+            self.assertEqual(unique([hit], hit.text, region).center, (1279, 729))
+        self.assertEqual(
+            View.ocr_region((2560, 1440), [6, 7]).bounds(), (853, 600, 1493, 960)
+        )
 
     def test_native_grid_and_projection(self):
         size = (2560, 1440)
-        area = View.region(size, [7, 9, 9, 11])
+        area = View.ocr_region(size, [8, 10])
         self.assertEqual(area.bounds(), (1280, 960, 1920, 1320))
         self.assertEqual(area.project((1919, 1319), (1536, 864)), (1535, 863))
         with self.assertRaisesRegex(Stop, "OUTSIDE_VIEW"):
             area.project((1920, 1320), (1536, 864))
 
-    def test_no_clamping_or_out_of_view(self):
+    def test_invalid_cell_and_old_rectangles_are_rejected(self):
         for poi in [
-            [0, 1, 2, 3],
-            [13, 2, 13, 3],
-            [2, 1, 1, 5],
-            [1, 9, 4, 5],
-            [True, 1, 2, 2],
-            [1, 1.5, 2, 2],
+            [0, 1],
+            [13, 2],
+            [2, 0],
+            [1, 13],
+            [True, 1],
+            [1, 1.5],
+            [],
+            [1],
             [1, 2, 3],
+            [1, 1, 1, 1],
+            [7, 9, 9, 11],
             None,
-            "abcd",
+            "67",
         ]:
             with self.subTest(poi=poi), self.assertRaisesRegex(Stop, "INVALID_POI"):
-                check_poi(poi)
-        with self.assertRaisesRegex(Stop, "INVALID_POI"):
-            check_poi([1, 1, 4, 4], [2, 2, 6, 6])
+                validate(proposal(dict(LABEL, poi=poi)), 1, text_enabled=True)
 
     def test_wire_overlay_never_mutates_ocr_source(self):
         for w, h in ((1280, 720), (1536, 865)):
@@ -84,7 +95,7 @@ class Proposals(unittest.TestCase):
             dict(tool="click", x=True, y=2),
             dict(tool="wait", x=50),
             dict(tool="shell"),
-            dict(tool="inspect", poi=SCREEN),
+            dict(tool="inspect", poi=[1, 1]),
             dict(LABEL, text=""),
             dict(LABEL, poi=None),
             dict(LABEL, x=10, y=50),
@@ -101,19 +112,23 @@ class Proposals(unittest.TestCase):
             "items"
         ]["properties"]
         self.assertEqual(
-            fields["tool"]["enum"], ["click_text", "map_select", "wait", "finish"]
+            fields["tool"]["enum"],
+            ["press_key", "click_text", "map_select", "wait", "finish"],
         )
-        self.assertEqual(set(fields), {"tool", "text", "target", "poi", "map_refresh"})
+        self.assertEqual(
+            set(fields), {"tool", "key", "text", "target", "poi", "map_refresh"}
+        )
         poi = fields["poi"]
-        self.assertEqual((poi["minItems"], poi["maxItems"]), (4, 4))
+        self.assertEqual((poi["minItems"], poi["maxItems"]), (2, 2))
         self.assertEqual(poi["items"], dict(type="integer", minimum=1, maximum=12))
         disabled = tool_spec()["parameters"]["properties"]["candidates"]["items"][
             "properties"
         ]
-        self.assertEqual(set(disabled), {"tool", "target"})
+        self.assertEqual(set(disabled), {"tool", "key", "target"})
+        self.assertNotIn("enum", disabled["key"])
         with self.assertRaisesRegex(Stop, "INVALID_TEXT_TARGET"):
             validate(proposal(LABEL), 1)
-        for cells in [[1, 1, 12, 12], [12, 12, 12, 12], [1, 1, 1, 1]]:
+        for cells in [[1, 1], [12, 12], [6, 7]]:
             label = dict(LABEL, poi=cells)
             self.assertEqual(
                 validate(proposal(label), 1, text_enabled=True), {"C0": label}
@@ -125,6 +140,48 @@ class Proposals(unittest.TestCase):
         ]:
             with self.assertRaisesRegex(Stop, "INVALID_ARGUMENTS"):
                 validate(proposal(c), 1, text_enabled=True, map_enabled=True)
+
+    def test_each_letter_and_digit_is_a_single_key(self):
+        for key in string.ascii_letters + string.digits:
+            candidate = dict(KEY, key=key)
+            self.assertEqual(validate(proposal(candidate), 1), {"C0": candidate})
+            self.assertEqual(literal_key(key), "Key_" + key.upper())
+
+    def test_key_names_are_task_independent(self):
+        for key, name in [
+            ("esc", "Escape"),
+            ("Key_Escape", "Escape"),
+            ("enter", "Enter"),
+            ("Q", "Q"),
+            ("0", "0"),
+            ("f24", "F24"),
+            ("ArrowDown", "Down"),
+            ("PageUp", "PageUp"),
+        ]:
+            candidate = dict(KEY, key=key)
+            self.assertEqual(validate(proposal(candidate), 1), {"C0": candidate})
+            self.assertEqual(literal_key(key), "Key_" + name)
+        for key in [
+            None,
+            True,
+            "",
+            "F25",
+            "Key_",
+            "ctrl+c",
+            "a b",
+            "x\n",
+            "esc,enter",
+            ["esc"],
+        ]:
+            with self.subTest(key=key), self.assertRaisesRegex(Stop, "INVALID_KEY"):
+                validate(proposal(dict(KEY, key=key)), 1)
+        for c in (
+            dict(KEY, poi=LABEL["poi"]),
+            dict(KEY, holdMs=500),
+            dict(WAIT, key="enter"),
+        ):
+            with self.assertRaisesRegex(Stop, "INVALID_ARGUMENTS"):
+                validate(proposal(c), 1)
 
     def test_legacy_tools_and_coordinates_fail_closed(self):
         for tool in (
@@ -164,7 +221,7 @@ class Proposals(unittest.TestCase):
                 )
 
     def test_only_unique_exact_and_confident_match(self):
-        roi = View.region((2560, 1440), LABEL["poi"])
+        roi = View.ocr_region((2560, 1440), LABEL["poi"])
         self.assertEqual(unique([HIT], HIT.text, roi).center, (1547, 1168))
         for lines, code in [
             ([], "TEXT_NOT_FOUND"),
@@ -181,6 +238,7 @@ class Proposals(unittest.TestCase):
 class Loop(unittest.TestCase):
     def setUp(self):
         self.run, self.windows, self.models, self.ocr = Mock(), Mock(), Mock(), Mock()
+        self.windows._revalidate = Windows._revalidate.__get__(self.windows)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.run.path = Path(directory.name)
@@ -197,6 +255,21 @@ class Loop(unittest.TestCase):
     def steps(self, *cs):
         self.models.propose.side_effect = [({"C0": c}, "obs") for c in cs]
         self.models.select.return_value = "C0"
+
+    def test_key_respects_review_and_receives_new_frame(self):
+        self.steps(KEY, FINISH)
+        self.ctrl.execute(self.frame)
+        self.windows.press_key.assert_called_once_with(self.frame, "esc")
+        self.windows.dispatch.assert_not_called()
+        self.ocr.resolve.assert_not_called()
+        self.assertEqual(self.windows.capture.call_count, 2)
+        self.models.verify.assert_called_once()
+        self.ctrl.mode = "review"
+        self.ctrl.review = Mock(return_value=False)
+        self.steps(KEY)
+        with self.assertRaisesRegex(Stop, "REVIEW_DECLINED"):
+            self.ctrl.execute(self.frame)
+        self.windows.press_key.assert_called_once()
 
     def test_wait_after_last_input_replaces_loading_frame_before_finish(self):
         self.ctrl.operations = 1
@@ -287,7 +360,10 @@ class Loop(unittest.TestCase):
         args[3](self.after)
         self.ocr.resolve.assert_called_with(self.after, LABEL, 1, "preflight")
         self.models.verify.assert_called_once()
-        self.assertEqual(self.models.propose.call_args.args[2]["visible_cells"], SCREEN)
+        self.assertEqual(
+            self.models.propose.call_args.args[2]["grid_size"],
+            {"columns": 12, "rows": 12},
+        )
 
     def test_moved_text_does_not_retarget(self):
         self.steps(LABEL)
@@ -387,7 +463,10 @@ class Protocol(unittest.TestCase):
         m.receive = answer
         for turn in range(1, 5):
             m.propose(
-                Image.new("RGB", (240, 144)), turn, dict(visible_cells=SCREEN), {}
+                Image.new("RGB", (240, 144)),
+                turn,
+                dict(grid_size={"columns": 12, "rows": 12}),
+                {},
             )
         messages = [
             call.kwargs["item"]
@@ -407,6 +486,25 @@ class Protocol(unittest.TestCase):
         m.run = Mock()
         m.decide = Mock()
         self.assertEqual(m.select(None, 1, validate(proposal(), 1), {}), ESCAPE)
+        m.decide.assert_not_called()
+
+    def test_single_candidate_bypasses_selection_for_every_tool(self):
+        m = Models.__new__(Models)
+        m.run = Mock()
+        m.decide = Mock()
+        with tempfile.TemporaryDirectory() as path:
+            m.run.path = Path(path)
+            for c in (KEY, LABEL, WAIT, FINISH, dict(tool="map_select", target="Area")):
+                self.assertEqual(
+                    m.select(
+                        Image.new("RGB", (240, 144)),
+                        1,
+                        {"C0": c},
+                        dict(grid_size={"columns": 12, "rows": 12}),
+                    ),
+                    "C0",
+                )
+            self.assertTrue((m.run.path / "candidates-1.png").is_file())
         m.decide.assert_not_called()
 
     def test_decisions_cannot_invent_a_choice(self):
@@ -429,12 +527,12 @@ class Protocol(unittest.TestCase):
                 m.select(
                     Image.new("RGB", (240, 144)),
                     1,
-                    {"C0": LABEL},
-                    dict(visible_cells=SCREEN),
+                    {"C0": LABEL, "C1": KEY},
+                    dict(grid_size={"columns": 12, "rows": 12}),
                 )
         self.assertEqual(
             m.http.post.call_args.kwargs["json"]["questions"][0]["choices"],
-            [dict(value="C0"), dict(value=ESCAPE)],
+            [dict(value="C0"), dict(value="C1"), dict(value=ESCAPE)],
         )
 
 

@@ -4,9 +4,9 @@
 
 **Partially landed.** The [Harness prototype](../../tools/realtime_action/README.md)
 can run a goal across successive screen captures. It supports text selection,
-waiting, completion checks, handoff and one PoE2 map integration. The
-single-candidate shortcut and general Rule extension mechanism remain open
-implementation work. This document records the agreed design. The prototype
+single-key presses, waiting, completion checks, handoff and one PoE2 map
+integration. The general Rule extension mechanism remains open implementation
+work. This document records the agreed design. The prototype
 README describes how to run the current code.
 
 ## Purpose
@@ -77,7 +77,8 @@ failures so the Harness can distinguish them from a choice to hand off.
 | Scope | Decision | Meaning |
 | --- | --- | --- |
 | Common | `wait` | Wait one second, obtain a fresh full frame and reassess. Consumes a turn without desktop input. Useful during loading or other pending transitions. |
-| Common | `click_text(text, poi)` | Give the exact visible interactive label and a full-screen grid rectangle. PP-OCR resolves the precise target after selection. |
+| Common | `press_key(key)` | Realtime chooses one key from the current UI and goal. The Harness translates the supplied name to a supported WindowsAgent key and dispatches one foreground-bound press and release. |
+| Common | `click_text(text, poi)` | Give the exact visible interactive label and one approximate grid cell. PP-OCR resolves the precise target after selection. |
 | Common | `finish` | Propose completion with observed evidence for the system to check. |
 | Matched Rule only | `map_select(name, map_refresh=false)` | Example supplied by the PoE2 Rule. Select a named destination using its map index. |
 | Decisions only | `ESCALATE` | Hand off to the Harness. Realtime can return an empty set when it has no useful proposal. |
@@ -88,15 +89,26 @@ native or normalized pointer coordinates. Keep raw `click(x,y)`, `hover(x,y)`
 and equivalent low-precision operations out of the model-facing schema and
 reject them at validation. An underlying tool may use a pointer internally.
 
+### Key choice and candidate count
+
+Realtime decides both the key name and which alternatives merit comparison.
+The Harness supplies no per-goal key list. The `key` field is a string, so
+each proposal represents a concrete action. The selector can choose the
+candidate but cannot change its key. Unsupported names, combinations and
+sequences fail validation. A press uses one input operation and requires
+fresh foreground and scene checks. Observe the result before proposing again.
+
 ### Text localization
 
-The POI partitions the **entire screen into 12 columns and 12 rows**.
-`[left, top, right, bottom]` uses inclusive cell indices from 1 to 12, with
-the origin at the top left. The POI limits OCR work. It never determines
-the click point. Only `click_text` takes a POI.
+The **12×12 grid** covers the entire screen. Only `click_text` takes a POI.
+Realtime chooses **one cell** as `[column, row]`, with both indices from 1 to
+12 starting at the top left. For a label spanning multiple cells, choose one.
+The model supplies neither the search boundaries nor the click point.
 
-For example, on a 2560×1440 screen, `[7,9,9,11]` limits PP-OCR to the native
-rectangle `[1280,1920) × [960,1320)`. Locate one complete exact label on the
+The tool owns the crop policy. The prototype searches the cell and its
+immediate neighbors, clipped at the screen edges. For example, on a
+2560×1440 screen, `[6,7]` yields `[853,1493) × [600,960)` in native pixels.
+Locate one complete exact label on the
 unmarked crop, translate the result back to native coordinates once and
 revalidate it on a fresh frame before input. A missing, ambiguous, clipped
 or moved label cannot authorize a click at the region center.
@@ -155,7 +167,7 @@ provides chapter-specific evidence. The Rule owns `campaign_map` and
 
 | Check | Current evidence or remaining work |
 | --- | --- |
-| Candidate routing | [Models.select](../../tools/realtime_action/models.py) hands back an empty set but still calls Decisions for every nonempty set. Verify zero selection calls for one candidate and one for multiple candidates. Count completion checks separately. |
+| Candidate routing | [Models.select](../../tools/realtime_action/models.py) hands back an empty set, takes a sole candidate directly and calls Decisions once for multiple candidates. Count completion checks separately. |
 | Tool isolation | [Campaign](../../tools/realtime_action/campaign.py), the [controller](../../tools/realtime_action/loop.py) and model prompts still contain PoE2 knowledge. Demonstrate a second executable receives no map tool, prompt or state through the general extension mechanism. |
 | Argument contract | The prototype encodes the destination in `target`. The agreed semantic parameter is `name`. Keep descriptions separate from exact destination identity. |
 | Precision | The prototype runs PP-OCR on the Harness CPU and dispatches through WindowsAgent. Verify native targeting, stale evidence rejection and absence of coordinate fallback. |

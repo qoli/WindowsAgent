@@ -2,7 +2,7 @@
 
 This experimental Python tool runs on the supervising Harness. It uses an
 existing WindowsAgent installation, a matched Rule v7 and the host's native
-pointer adapter. It adds no HTTP routes, Rule packages or background
+pointer and key adapters. It adds no HTTP routes, Rule packages or background
 services. Live game navigation with this revision still needs acceptance.
 
 ## One goal, one selection per turn
@@ -11,9 +11,12 @@ services. Live game navigation with this revision still needs acceptance.
    condition in `--goal`. The first message carries this goal once.
 2. A single text-only `gpt-realtime-2.1` WebSocket session sees the latest
    capture with a numbered grid. It calls `propose` with the view ID, an
-   observation and up to five candidates from `click_text`, `map_select`,
-   `wait` and `finish`. An empty list returns control immediately. No audio is sent.
-3. `POST /v1/decisions` with `gpt-6-luna` receives the goal, recent steps,
+   observation and up to five candidates from `press_key`, `click_text`,
+   `map_select`, `wait` and `finish`. Realtime keeps only useful alternatives.
+   An empty list returns control immediately. No audio is sent.
+3. A single candidate proceeds to the normal checks without a selection
+   request. For multiple candidates, `POST /v1/decisions` with
+   `gpt-6-luna` receives the goal, recent steps,
    observation, current marked image and the candidate list. It can return
    one candidate ID or `ESCALATE`. It cannot change arguments or invent a
    point. Escalation returns control to the Harness without executing a tool.
@@ -31,6 +34,15 @@ services. Live game navigation with this revision still needs acceptance.
    `finish` and a separate visual check of a fresh full frame. A completed
    input invocation alone proves only that the host executed the input.
 
+For `press_key`, Realtime supplies one key name and describes its purpose
+in `target`. There is no per-task key list. Names such as `esc` and `enter`
+map to `Key_Escape` and `Key_Enter`. A single letter or digit also works.
+Both `a` and `A` press `Key_A`. The active keyboard layout, input method
+and modifier state determine the resulting text. The Harness rejects unsupported keys,
+chords, sequences and custom durations. After rechecking foreground identity
+and scene freshness it requests one 60 ms press through the WindowsAgent
+key adapter, checks the returned key and captures the result.
+
 During a transition, `{"tool":"wait","target":"Loading in progress"}` pauses
 for one second and takes a fresh full capture for the same session. It uses
 one turn and no input operations. The deadline and turn limit still apply.
@@ -46,26 +58,28 @@ For example, a proposal for a label in the lower part of a screen might be
   "view": 4,
   "observation": "The travel label is visible near a second label.",
   "candidates": [
-    {"tool":"click_text","target":"Open travel options","text":"傳送點","poi":[7,9,9,11]}
+    {"tool":"click_text","target":"Open travel options","text":"傳送點","poi":[8,10]}
   ]
 }
 ```
 
 ### Screen coordinates
 
-- A POI uses **[left column, top row, right column, bottom row]**. Cells
-  run from 1 to 12 on both axes. Both ends are inclusive. The smallest
-  region is one cell. Only `click_text` accepts a POI. The 12×12 grid
-  covers the entire primary screen on every turn.
-- On a native W×H capture the horizontal pixel interval is
-  `[floor((left-1)×W/12), floor(right×W/12))`. Rows follow the same
+- A POI is **one cell [column, row]** on the full primary screen. Both
+  indices run from 1 to 12, starting at the top left. Only `click_text`
+  accepts a POI. The model chooses one approximate cell near the label.
+  Four-number rectangles are rejected.
+- The tool includes one ring of neighboring cells in the OCR crop to keep
+  text crossing grid lines intact. The crop stops at the screen edges.
+  On a native W×H capture, column c gives the horizontal pixel interval
+  `[floor(max(0,c-2)×W/12), floor(min(12,c+1)×W/12))`. Rows follow the same
   formula. At 2560×1440, the example spans x=1280…1919 and y=960…1319.
   The text detector and recognizer see this native crop without annotations.
   The Harness adds the crop offset once. Resizing the model view keeps the
   aspect ratio and adds no padding.
 - Gold rectangles mark text search regions. The Harness marks a resolved
   native target for review after selection. The proposal schema rejects
-  pointer coordinates, keyboard commands and view manipulation.
+  pointer coordinates, key sequences and view manipulation.
 - The CPU detector preserves aspect ratio, limits small crops to 2×
   enlargement and caps the input at 1280×1536. Recognition uses the
   pinned w480 graph. The exact string, punctuation, case and script must

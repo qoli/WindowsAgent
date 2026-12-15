@@ -2,7 +2,7 @@
 
 from .models import ESCAPE
 from .runtime import Stop
-from .view import SCREEN, View, difference, mark_point, label_similarity
+from .view import CELLS, View, difference, mark_point, label_similarity
 
 
 class Controller:
@@ -30,7 +30,7 @@ class Controller:
         if self.ocr is None:
             raise Stop("PPOCR_NOT_ENABLED")
         match = self.ocr.resolve(frame, candidate, turn, "selected")
-        roi = View.region(frame.image.size, candidate["poi"])
+        roi = View.ocr_region(frame.image.size, candidate["poi"])
         detail = roi.render(frame.image)
         mark_point(detail, roi.project(match.center, detail.size), "X")
         detail.save(self.run.path / f"target-{turn}.png")
@@ -62,7 +62,7 @@ class Controller:
         return match.center, still_visible
 
     def execute(self, frame):
-        full = View.region(frame.image.size, SCREEN)
+        full = View.full(frame.image.size)
         feedback = None
         history = []
         n = 0
@@ -76,7 +76,7 @@ class Controller:
             image = full.render(frame.image)
             context = dict(
                 guidance=guidance,
-                visible_cells=SCREEN,
+                grid_size=dict(columns=CELLS, rows=CELLS),
                 last_steps=history[-4:],
             )
             if self.campaign:
@@ -104,7 +104,7 @@ class Controller:
                 "view",
                 view=turn,
                 capture=frame.id,
-                cells=SCREEN,
+                grid_size=context["grid_size"],
                 native=full.bounds(),
                 sent=image.size,
             )
@@ -147,7 +147,9 @@ class Controller:
                 return
             if n >= self.operations:
                 raise Stop("OPERATION_LIMIT", "ESCALATED")
-            if tool == "map_select":
+            if tool == "press_key":
+                key = c["key"]
+            elif tool == "map_select":
                 if not self.campaign or "campaign_map" not in context:
                     raise Stop("MAP_NOT_VISIBLE", "ESCALATED")
                 index = context["campaign_map"]
@@ -195,7 +197,7 @@ class Controller:
                     text_misses.add(attempt)
                     missed_poi = c["poi"]
                     feedback.update(
-                        result="No input. PP-OCR did not confirm the complete label in the gold rectangle. Reassess its grid region.",
+                        result="No input. PP-OCR did not confirm the label in the gold search area. Recheck the exact text and choose one nearby cell.",
                         code=exc.code,
                     )
                     self.run.event(
@@ -207,7 +209,10 @@ class Controller:
                 raise Stop("INVALID_CANDIDATE")
             self.authorize(turn)
             n += 1
-            self.windows.dispatch(frame, tool, point, preflight)
+            if tool == "press_key":
+                self.windows.press_key(frame, key)
+            else:
+                self.windows.dispatch(frame, tool, point, preflight)
             self.run.pause(0.9)
             after = self.windows.capture()
             feedback["result"] = (

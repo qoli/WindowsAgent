@@ -5,16 +5,13 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageStat
 from .runtime import Stop
 
 CELLS = 12
-SCREEN = (1, 1, CELLS, CELLS)
 
 
-def check_poi(poi, visible=SCREEN):
+def check_poi(poi):
     if (
         not isinstance(poi, (tuple, list))
-        or len(poi) != 4
-        or not all(type(i) is int for i in poi)
-        or not visible[0] <= poi[0] <= poi[2] <= visible[2]
-        or not visible[1] <= poi[1] <= poi[3] <= visible[3]
+        or len(poi) != 2
+        or not all(type(i) is int and 1 <= i <= CELLS for i in poi)
     ):
         raise Stop("INVALID_POI")
     return tuple(poi)
@@ -29,16 +26,22 @@ class View:
     bottom: int
 
     @classmethod
-    def region(cls, size, poi):
+    def full(cls, size):
         w, h = size
         if min(w, h) < CELLS:
             raise Stop("DISPLAY_TOO_SMALL")
-        left, top, right, bottom = check_poi(poi)
+        return cls(0, 0, w, h)
+
+    @classmethod
+    def ocr_region(cls, size, poi):
+        """Search one cell and its immediate neighbors, clipped to the screen."""
+        col, row = check_poi(poi)
+        screen = cls.full(size)
         return cls(
-            (left - 1) * w // CELLS,
-            (top - 1) * h // CELLS,
-            right * w // CELLS,
-            bottom * h // CELLS,
+            max(0, col - 2) * screen.width // CELLS,
+            max(0, row - 2) * screen.height // CELLS,
+            min(CELLS, col + 1) * screen.width // CELLS,
+            min(CELLS, row + 1) * screen.height // CELLS,
         )
 
     @property
@@ -70,18 +73,17 @@ class View:
         )
 
 
-def grid(image, visible=SCREEN):
+def grid(image):
     """Label by absolute screen cells. Do not add pixels."""
     canvas = image.copy()
     d = ImageDraw.Draw(canvas, "RGBA")
     w, h = canvas.size
-    left, top, right, bottom = visible
     font = ImageFont.load_default(size=18)
-    for a, z, length, horizontal in ((left, right, w, True), (top, bottom, h, False)):
-        for i in range(a, z + 1):
-            x0 = (i - a) * length // (z - a + 1)
-            x1 = (i - a + 1) * length // (z - a + 1)
-            if i > a:
+    for length, horizontal in ((w, True), (h, False)):
+        for i in range(1, CELLS + 1):
+            x0 = (i - 1) * length // CELLS
+            x1 = i * length // CELLS
+            if i > 1:
                 line = (x0, 0, x0, h) if horizontal else (0, x0, w, x0)
                 d.line(line, (65, 230, 255, 125), width=2)
             center = (x0 + x1) // 2
@@ -102,11 +104,11 @@ def grid(image, visible=SCREEN):
                 )
     # Keep a local cell address near every target, independent of image size.
     cell_font = ImageFont.load_default(size=14)
-    for row in range(top, bottom + 1):
-        for col in range(left, right + 1):
-            x = (col - left) * w // (right - left + 1)
-            y = (row - top) * h // (bottom - top + 1)
-            if w // (right - left + 1) >= 52 and h // (bottom - top + 1) >= 34:
+    if w // CELLS >= 52 and h // CELLS >= 34:
+        for row in range(1, CELLS + 1):
+            for col in range(1, CELLS + 1):
+                x = (col - 1) * w // CELLS
+                y = (row - 1) * h // CELLS
                 d.text(
                     (x + 4, y + 3),
                     f"{col},{row}",
@@ -133,19 +135,13 @@ def mark_point(canvas, point, name):
     )
 
 
-def markers(image, candidates, visible=SCREEN):
+def markers(image, candidates):
     canvas = image.copy()
     d = ImageDraw.Draw(canvas)
-    left, top, right, bottom = visible
     for name, c in candidates.items():
         if "poi" in c:
-            x, y, x2, y2 = check_poi(c["poi"], visible)
-            box = (
-                (x - left) * canvas.width // (right - left + 1),
-                (y - top) * canvas.height // (bottom - top + 1),
-                (x2 - left + 1) * canvas.width // (right - left + 1) - 1,
-                (y2 - top + 1) * canvas.height // (bottom - top + 1) - 1,
-            )
+            x, y, right, bottom = View.ocr_region(canvas.size, c["poi"]).bounds()
+            box = (x, y, right - 1, bottom - 1)
             d.rectangle(box, outline="gold", width=3)
             d.text(
                 (x + 4, y + 4),

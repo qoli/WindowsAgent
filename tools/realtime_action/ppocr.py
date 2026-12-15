@@ -34,7 +34,7 @@ class Match:
 
 
 def unique(lines, text, region):
-    # Never change the requested label, silently expand the POI, or pick by proximity.
+    # Never change the label, widen the tool's search area, or pick by proximity.
     hits = [m for m in lines if m.text == text]
     if not hits:
         raise Stop("TEXT_NOT_FOUND", "ESCALATED")
@@ -195,7 +195,7 @@ class PPOCR:
 
     def resolve(self, frame, candidate, turn, stage):
         start = time.monotonic()
-        region = View.region(frame.image.size, candidate["poi"])
+        region = View.ocr_region(frame.image.size, candidate["poi"])
         lines = self.read(frame.image, region)
         self.run.check()
         meta = dict(

@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 from PIL import Image
 
+from .keys import literal_key
 from .runtime import Stop
 from .view import difference
 
@@ -239,20 +240,26 @@ class Windows:
             raise Stop("INPUT_" + state)
         return status
 
-    def invoke(self, op, point=None):
+    def invoke(self, op, point=None, *, key=None):
         args = dict(
             expected_process_id=self.identity["processId"],
             expected_executable_name=self.exe,
             expected_executable_path=self.identity["executablePath"],
             hold_ms=60,
         )
-        if op not in ("state", "click"):
-            raise Stop("INVALID_POINTER_OPERATION")
-        kind = "pointer"
-        x, y = point or (None, None)
-        payload = api.direct_pointer_payload(
-            SimpleNamespace(**args, pointer_operation=op, x=x, y=y)
-        )
+        if op == "press" and point is None:
+            kind = "key"
+            payload = api.direct_key_payload(
+                SimpleNamespace(**args, key=literal_key(key))
+            )
+        elif op in ("state", "click") and key is None:
+            kind = "pointer"
+            x, y = point or (None, None)
+            payload = api.direct_pointer_payload(
+                SimpleNamespace(**args, pointer_operation=op, x=x, y=y)
+            )
+        else:
+            raise Stop("INVALID_INPUT_OPERATION")
         self.run.check(1)
         result = self.submit(kind, payload)
         self.run.event(
@@ -274,6 +281,10 @@ class Windows:
             or o["foreground"] != self.identity
         ):
             raise Stop("INPUT_IDENTITY")
+        if kind == "key":
+            if o["key"] != payload["key"] or o["holdMs"] != payload["holdMs"]:
+                raise Stop("INPUT_KEY")
+            return o
         if (
             o["coordinateSpace"] != "native-primary-screen"
             or (o["screenWidth"], o["screenHeight"]) != self.size
@@ -292,21 +303,25 @@ class Windows:
             raise Stop("CURSOR_MOVED", "ESCALATED")
         self.cursor = pos
 
-    def dispatch(self, frame, tool, point, preflight):
-        if tool not in ("click_text", "map_select") or not callable(preflight):
-            raise Stop("INVALID_INPUT_TOOL")
+    def _revalidate(self, frame, tool, point=None):
         self.installation()
         self.idle()
         fresh = self.capture()
         scene = difference(frame.image, fresh.image)
-        local = difference(frame.image, fresh.image, point)
+        local = (
+            difference(frame.image, fresh.image, point) if point is not None else None
+        )
         self.run.event(
             "revalidate",
             before=frame.id,
             current=fresh.id,
             scene=scene,
             local=local,
-            targetCheck="ppocr-alignment" if tool == "click_text" else "map-alignment",
+            targetCheck={
+                "click_text": "ppocr-alignment",
+                "map_select": "map-alignment",
+                "press_key": "scene",
+            }[tool],
         )
         if (
             scene > 10
@@ -314,6 +329,16 @@ class Windows:
             or time.monotonic() - fresh.acquired > 2
         ):
             raise Stop("STALE_PROPOSAL", "ESCALATED")
+        return fresh
+
+    def press_key(self, frame, key):
+        self._revalidate(frame, "press_key")
+        self.invoke("press", key=key)
+
+    def dispatch(self, frame, tool, point, preflight):
+        if tool not in ("click_text", "map_select") or not callable(preflight):
+            raise Stop("INVALID_INPUT_TOOL")
+        fresh = self._revalidate(frame, tool, point)
         preflight(fresh)
         if time.monotonic() - fresh.acquired > 2:
             raise Stop("STALE_PROPOSAL", "ESCALATED")

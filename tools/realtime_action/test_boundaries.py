@@ -163,6 +163,31 @@ class Boundary(unittest.TestCase):
         with self.assertRaisesRegex(Stop, "INPUT_DISPLAY"):
             self.client.invoke("click", (165, 42))
 
+    def test_key_press_is_foreground_bound_and_read_back(self):
+        self.client.submit = Mock(
+            return_value=dict(
+                invocationId="act_k",
+                state="COMPLETED",
+                actionId="windows/direct-key-input",
+                runtime="windows-key-action-v1",
+                output=dict(
+                    backend="sendinput",
+                    schemaVersion=1,
+                    operation="press",
+                    foreground=self.client.identity,
+                    key="Key_Enter",
+                    holdMs=60,
+                ),
+            )
+        )
+        self.client.invoke("press", key="enter")
+        kind, payload = self.client.submit.call_args.args
+        self.assertEqual(kind, "key")
+        self.assertEqual(payload["key"], "Key_Enter")
+        self.assertEqual(payload["expectedForeground"], self.client.identity)
+        with self.assertRaisesRegex(Stop, "INPUT_KEY"):
+            self.client.invoke("press", key="tab")
+
     def test_stale_scene_blocks_input(self):
         self.client.installation = Mock()
         self.client.idle = Mock()
@@ -179,6 +204,8 @@ class Boundary(unittest.TestCase):
                 (180, 40),
                 Mock(),
             )
+        with self.assertRaisesRegex(Stop, "STALE_PROPOSAL"):
+            self.client.press_key(Frame(Image.new("RGB", (320, 180)), "old", 0), "esc")
         self.client.invoke.assert_not_called()
 
 
@@ -194,7 +221,7 @@ class Inference(unittest.TestCase):
         font = ImageFont.load_default(size=22)
         draw.text((750, 610), "Continue", fill="white", font=font)
         draw.text((890, 554), "Cancel", fill="white", font=font)
-        c = dict(text="Continue", poi=[7, 9, 9, 11])
+        c = dict(text="Continue", poi=[8, 10])
         frame = Frame(image, "fixture", 0)
         result = reader.resolve(frame, c, 1, "offline")
         x, y = result.center
@@ -270,13 +297,13 @@ class Inference(unittest.TestCase):
                             tool="click_text",
                             text="Cancel",
                             target="cancel",
-                            poi=[6, 8, 10, 12],
+                            poi=[9, 9],
                         ),
                         dict(
                             tool="click_text",
                             target="advance",
                             text="Continue",
-                            poi=[7, 9, 9, 11],
+                            poi=[8, 10],
                         ),
                     ],
                 ),
@@ -284,7 +311,6 @@ class Inference(unittest.TestCase):
             ]
             http.post.side_effect = [
                 decision(dict(type="choice", name="next", choice="C1")),
-                decision(dict(type="choice", name="next", choice="C0")),
                 decision(
                     dict(type="predicate", name="evidence", probability=0.97),
                     dict(type="predicate", name="scope", probability=0.99),
@@ -316,7 +342,7 @@ class Inference(unittest.TestCase):
             op, point = host.invoke.call_args.args
             self.assertEqual(op, "click")
             self.assertTrue(780 < point[0] < 820 and 615 < point[1] < 632)
-            self.assertEqual(http.post.call_count, 3)
+            self.assertEqual(http.post.call_count, 2)
             evidence = [
                 c.kwargs["capture"]
                 for c in run.event.call_args_list
