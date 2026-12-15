@@ -342,6 +342,184 @@
         "completion": "return"
       },
       "registrableAs": []
+    },
+    "poe2/map-move": {
+      "path": "Actions/map-move",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/map-observe": {
+      "path": "Actions/map-observe",
+      "runtime": "windows-observation-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/map-waypoints": {
+      "path": "Actions/map-waypoints",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/map-text-00": {
+      "path": "Actions/map-text-00",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/map-text-01": {
+      "path": "Actions/map-text-01",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/map-text-02": {
+      "path": "Actions/map-text-02",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/map-text-03": {
+      "path": "Actions/map-text-03",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/map-text-04": {
+      "path": "Actions/map-text-04",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/map-text-10": {
+      "path": "Actions/map-text-10",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/map-text-11": {
+      "path": "Actions/map-text-11",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/map-text-12": {
+      "path": "Actions/map-text-12",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/map-text-13": {
+      "path": "Actions/map-text-13",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/map-text-14": {
+      "path": "Actions/map-text-14",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/map-text-20": {
+      "path": "Actions/map-text-20",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/map-text-21": {
+      "path": "Actions/map-text-21",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/map-text-22": {
+      "path": "Actions/map-text-22",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/map-text-23": {
+      "path": "Actions/map-text-23",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/map-text-24": {
+      "path": "Actions/map-text-24",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
     }
   },
   "ephemeralActionSequence": {

@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 2,
+  "version": 1,
+  "title": "Verify travel UI and measure a node or panel",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "permissions": {
+    "memory": null,
+    "file": null,
+    "screen": {
+      "operations": [
+        "readRegions"
+      ],
+      "captureMode": "resident-wgc",
+      "maxCalls": 1,
+      "maxPixels": 20000
+    }
+  },
+  "limits": {
+    "wallTimeMs": 6000,
+    "maxSteps": 1800000,
+    "maxResultBytes": 8192,
+    "maxLogBytes": 512
+  },
+  "entrypoint": "main.star",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json"
+  ]
+}

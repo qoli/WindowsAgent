@@ -13,7 +13,11 @@ from poe2_rule import RULE, generation, precondition
 
 RUNTIME = "windows-streaming-action-v1"
 TERMINAL = {"action.completed", "action.cancelled", "action.failed"}
-LABELS = {"poe2/snapshot": "SNAPSHOT", "poe2/stash-cleanup": "CLEANUP"}
+LABELS = {
+    "poe2/snapshot": "SNAPSHOT",
+    "poe2/stash-cleanup": "CLEANUP",
+    "poe2/map-waypoints": "MAP_WAYPOINTS",
+}
 
 
 def invocation_path(ref, label):

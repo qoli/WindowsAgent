@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "chapter",
+    "processId",
+    "capturedAt",
+    "resolution",
+    "provider",
+    "walkSlots",
+    "availableSlots",
+    "waypoints",
+    "summary"
+  ],
+  "properties": {
+    "chapter": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4
+    },
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "capturedAt": {
+      "type": "string",
+      "maxLength": 48
+    },
+    "resolution": {
+      "const": [
+        2560,
+        1440
+      ]
+    },
+    "provider": {
+      "const": "DirectML"
+    },
+    "walkSlots": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 24
+      },
+      "maxItems": 24
+    },
+    "availableSlots": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 24
+      },
+      "maxItems": 24
+    },
+    "waypoints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "slot",
+          "x",
+          "y",
+          "icon",
+          "blueCore",
+          "blueRing",
+          "name",
+          "availability",
+          "reason",
+          "footer",
+          "capturedAt",
+          "tile",
+          "panel"
+        ],
+        "properties": {
+          "slot": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24
+          },
+          "x": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2560
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1439
+          },
+          "icon": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "blueCore": {
+            "type": "boolean"
+          },
+          "blueRing": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "WALK_FROM_NEIGHBOR",
+              "UNSUPPORTED",
+              "UNKNOWN"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "footer": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "capturedAt": {
+            "type": "string",
+            "maxLength": 48
+          },
+          "tile": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "panel": {
+            "type": "string",
+            "maxLength": 128
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 24
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "AVAILABLE",
+        "WALK_FROM_NEIGHBOR",
+        "UNSUPPORTED",
+        "UNKNOWN"
+      ],
+      "properties": {
+        "AVAILABLE": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 24
+        },
+        "WALK_FROM_NEIGHBOR": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 24
+        },
+        "UNSUPPORTED": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 24
+        },
+        "UNKNOWN": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 24
+        }
+      }
+    }
+  }
+}

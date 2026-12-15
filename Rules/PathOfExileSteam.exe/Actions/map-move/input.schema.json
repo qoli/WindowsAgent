@@ -1,0 +1,629 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "expectedProcessId",
+    "x",
+    "y"
+  ],
+  "properties": {
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "x": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2559
+    },
+    "y": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1439
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "x": {
+          "const": 150
+        },
+        "y": {
+          "const": 118
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 245
+        },
+        "y": {
+          "const": 471
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 354
+        },
+        "y": {
+          "const": 384
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 396
+        },
+        "y": {
+          "const": 580
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 474
+        },
+        "y": {
+          "const": 375
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 480
+        },
+        "y": {
+          "const": 441
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 555
+        },
+        "y": {
+          "const": 1025
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 559
+        },
+        "y": {
+          "const": 506
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 582
+        },
+        "y": {
+          "const": 900
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 597
+        },
+        "y": {
+          "const": 360
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 615
+        },
+        "y": {
+          "const": 600
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 675
+        },
+        "y": {
+          "const": 843
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 689
+        },
+        "y": {
+          "const": 645
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 707
+        },
+        "y": {
+          "const": 1126
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 721
+        },
+        "y": {
+          "const": 544
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 839
+        },
+        "y": {
+          "const": 871
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 841
+        },
+        "y": {
+          "const": 764
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 909
+        },
+        "y": {
+          "const": 1052
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 936
+        },
+        "y": {
+          "const": 291
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 970
+        },
+        "y": {
+          "const": 959
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1075
+        },
+        "y": {
+          "const": 214
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1108
+        },
+        "y": {
+          "const": 513
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1116
+        },
+        "y": {
+          "const": 615
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1117
+        },
+        "y": {
+          "const": 855
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1121
+        },
+        "y": {
+          "const": 653
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1169
+        },
+        "y": {
+          "const": 1083
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1178
+        },
+        "y": {
+          "const": 857
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1215
+        },
+        "y": {
+          "const": 576
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1287
+        },
+        "y": {
+          "const": 484
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1296
+        },
+        "y": {
+          "const": 442
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1325
+        },
+        "y": {
+          "const": 468
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1330
+        },
+        "y": {
+          "const": 1070
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1332
+        },
+        "y": {
+          "const": 416
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1342
+        },
+        "y": {
+          "const": 323
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1346
+        },
+        "y": {
+          "const": 582
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1377
+        },
+        "y": {
+          "const": 539
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1403
+        },
+        "y": {
+          "const": 1120
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1420
+        },
+        "y": {
+          "const": 230
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1488
+        },
+        "y": {
+          "const": 1112
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1518
+        },
+        "y": {
+          "const": 855
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1550
+        },
+        "y": {
+          "const": 732
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1597
+        },
+        "y": {
+          "const": 1043
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1666
+        },
+        "y": {
+          "const": 884
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1713
+        },
+        "y": {
+          "const": 862
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1724
+        },
+        "y": {
+          "const": 221
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1789
+        },
+        "y": {
+          "const": 1110
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1802
+        },
+        "y": {
+          "const": 769
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1893
+        },
+        "y": {
+          "const": 450
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1949
+        },
+        "y": {
+          "const": 1050
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1972
+        },
+        "y": {
+          "const": 378
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1988
+        },
+        "y": {
+          "const": 591
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 2078
+        },
+        "y": {
+          "const": 821
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 2106
+        },
+        "y": {
+          "const": 649
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 2116
+        },
+        "y": {
+          "const": 725
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 2221
+        },
+        "y": {
+          "const": 589
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 2224
+        },
+        "y": {
+          "const": 1069
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 2238
+        },
+        "y": {
+          "const": 641
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 2251
+        },
+        "y": {
+          "const": 718
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 2265
+        },
+        "y": {
+          "const": 575
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 2269
+        },
+        "y": {
+          "const": 820
+        }
+      }
+    }
+  ]
+}

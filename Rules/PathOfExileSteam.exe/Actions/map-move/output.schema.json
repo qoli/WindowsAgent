@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "operation",
+    "backend",
+    "screenWidth",
+    "screenHeight",
+    "x",
+    "y",
+    "observedX",
+    "observedY"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "operation": {
+      "const": "move-screen"
+    },
+    "backend": {
+      "const": "setcursorpos"
+    },
+    "screenWidth": {
+      "const": 2560
+    },
+    "screenHeight": {
+      "const": 1440
+    },
+    "x": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2559
+    },
+    "y": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1439
+    },
+    "observedX": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2559
+    },
+    "observedY": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1439
+    }
+  }
+}

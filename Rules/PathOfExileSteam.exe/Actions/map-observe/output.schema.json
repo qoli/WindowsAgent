@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "capturedAt",
+    "chapter",
+    "count",
+    "x",
+    "y",
+    "icon",
+    "side",
+    "contrast",
+    "blueCore",
+    "blueRing"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "capturedAt": {
+      "type": "string",
+      "maxLength": 48
+    },
+    "chapter": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "x": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2560
+    },
+    "y": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1439
+    },
+    "icon": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "side": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "contrast": {
+      "type": "integer",
+      "minimum": -255,
+      "maximum": 255
+    },
+    "blueCore": {
+      "type": "boolean"
+    },
+    "blueRing": {
+      "type": "boolean"
+    }
+  }
+}

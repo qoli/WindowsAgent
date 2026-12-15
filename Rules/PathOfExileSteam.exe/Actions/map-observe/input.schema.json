@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "chapter",
+    "slot",
+    "popup"
+  ],
+  "properties": {
+    "chapter": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4
+    },
+    "slot": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 24
+    },
+    "popup": {
+      "type": "boolean"
+    }
+  }
+}
