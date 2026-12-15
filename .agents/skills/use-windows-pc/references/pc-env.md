@@ -14,6 +14,18 @@ skill_root="$HOME/.agents/skills/use-windows-pc"
 source "$skill_root/scripts/resolve-pc.sh"
 ```
 
+## Private PC knowledge
+
+Read `pc-spec.md` beside the selected env file after resolving the host
+and before the first PC operation in each task. The default path is
+`$HOME/.config/windowsagent/pc-spec.md`. A `WINDOWS_AGENT_PC_ENV` override
+selects the directory containing that env file, even if its filename differs.
+
+Keep one PC per configuration directory. When changing targets, review
+the spec before reuse. Store machine-specific facts such as keyboard
+remapping in this private Markdown file outside the checkout. Keep it
+owner-readable and writable only (mode `0600`). Omit credentials and tokens.
+
 ## Required PC identity
 
 ```text

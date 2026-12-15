@@ -18,7 +18,9 @@ the validated URL scheme, fixed port and IPv6 brackets.
    connection, atomically create the file at the resolver's path with mode
    `0600` and only `WINDOWS_AGENT_HOST=<validated host>`. Keep host details
    outside the checkout and do not print the file.
-2. Source `scripts/resolve-pc.sh`. Require health status `ok`. Request a fresh
+2. Source `scripts/resolve-pc.sh` and follow the
+   [PC-specific reading step](../SKILL.md#read-pc-specific-knowledge).
+   Require health status `ok`. Request a fresh
    desktop capture with `scripts/capture.sh` or the capture helper required by
    the active workspace. Record the foreground identity and Rule status.
 3. Follow [operations](operations.md) to run `C:\Windows\System32\whoami.exe`

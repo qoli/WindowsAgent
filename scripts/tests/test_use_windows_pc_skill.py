@@ -300,6 +300,35 @@ PY
             self.assertNotEqual(completed.returncode, 0)
             self.assertIn("WINDOWS_AGENT_HOST is required", completed.stderr)
 
+    def test_skill_reads_spec_beside_selected_env_before_capability_selection(self):
+        guide = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        resolve = guide.index("## Resolve the configured PC")
+        read = guide.index("## Read PC-specific knowledge")
+        select = guide.index("## Select the owning capability")
+        self.assertLess(resolve, read)
+        command = 'cat "$(dirname "$windows_agent_pc_env")/pc-spec.md"'
+        self.assertIn(command, guide[read:select])
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary)
+            env = {**os.environ, "HOME": temporary}
+            env.pop("WINDOWS_AGENT_PC_ENV", None)
+            default = home / ".config/windowsagent/pc.env"
+            custom = home / "second PC/custom.env"
+            for config in (default, custom):
+                config.parent.mkdir(parents=True)
+                config.write_text("WINDOWS_AGENT_HOST=pc.example.test\n", encoding="utf-8")
+                if config == custom:
+                    env["WINDOWS_AGENT_PC_ENV"] = str(custom)
+                args = ["bash", "-c", f"source {shlex.quote(str(RESOLVER))} && {command}"]
+                missing = subprocess.run(args, env=env, capture_output=True, text=True)
+                self.assertNotEqual(missing.returncode, 0)
+                self.assertEqual(missing.stdout, "")
+                spec = f"# {config.name}\n$(echo literal)\n"
+                config.with_name("pc-spec.md").write_text(spec, encoding="utf-8")
+                result = subprocess.run(args, env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, spec)
+
     def test_public_pc_contract_contains_no_legacy_required_fields(self):
         contract = (SKILL / "references" / "pc-env.md").read_text(encoding="utf-8")
         for name in (

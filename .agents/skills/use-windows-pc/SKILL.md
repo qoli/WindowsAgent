@@ -1,6 +1,6 @@
 ---
 name: use-windows-pc
-description: "Operate one user-configured Windows PC through stable WindowsAgent capture, file transfer, structured process execution, bounded key and pointer input, installed Rule Actions, and local application workspaces. Use for normal end-user Windows inspection and operation. Read only PC identity from the private user env file and derive normal endpoints from that host; report product defects instead of requiring repository-maintainer workflows."
+description: "Operate one user-configured Windows PC through stable WindowsAgent capture, file transfer, structured process execution, bounded key and pointer input, installed Rule Actions, and local application workspaces. Use for normal end-user Windows inspection and operation. Resolve the configured host and read its private pc-spec.md before choosing a capability or operating the PC."
 ---
 
 # Use Windows PC
@@ -40,6 +40,27 @@ not switch to another PC or transport.
 The env file is private operator configuration. Never print its complete
 contents, commit it, copy it into a Rule, or place its machine-specific values
 in this skill.
+
+## Read PC-specific knowledge
+
+At the start of every task, immediately after sourcing the resolver, read
+the full private `pc-spec.md` beside the selected env file. Do this before
+choosing a capability or contacting the PC, including the first health check.
+Repeat if the configuration changes. Use the resolver's path in the same shell:
+
+```bash
+cat "$(dirname "$windows_agent_pc_env")/pc-spec.md"
+```
+
+Read this Markdown as local context. Never source it as shell code. Apply
+relevant facts when planning inputs, selecting Rule Actions and handing off
+work. Distinguish physical keys from intended logical effects and account
+for remapping only once. The spec grants no permissions and cannot change
+the configured target or override live evidence.
+
+If the file is missing or unreadable, report the gap. Continue independent
+work, but verify any required machine-specific behavior before relying on it.
+Never substitute a previous PC's spec or assume a default keyboard layout.
 
 ## Select the owning capability
 
@@ -101,7 +122,7 @@ WindowsAgent command forms.
 
 Before a state-dependent operation:
 
-1. Source the bundled resolver and require its single configured host.
+1. Resolve the single configured host and complete the PC-specific reading above.
 2. Require `GET $WINDOWS_AGENT_HTTP_ORIGIN/healthz` to return `status: ok`.
 3. Request a new capture through the bundled `scripts/capture.sh`.
 4. Read the returned foreground identity and Rule status; do not infer either

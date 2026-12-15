@@ -7,6 +7,8 @@ skill_root="$HOME/.agents/skills/use-windows-pc"
 source "$skill_root/scripts/resolve-pc.sh"
 ```
 
+Before contacting the PC, complete the
+[PC-specific reading step](../SKILL.md#read-pc-specific-knowledge).
 The resolver requires only `WINDOWS_AGENT_HOST` from PC identity. It derives
 the normal HTTP origin, SFTP host/port/fixed user, and local known-hosts state.
 
