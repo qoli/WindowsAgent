@@ -16,7 +16,7 @@ from .campaign import for_executable
 from .loop import Controller
 from .models import ESCAPE, tool_spec, validate
 from .runtime import Stop
-from .windows import Frame
+from .windows import Binding, Frame
 
 GEN = "a" * 64
 REQUEST = {
@@ -104,7 +104,10 @@ class CampaignTests(unittest.TestCase):
         draw = ImageDraw.Draw(self.image)
         draw.rectangle((1100, 32, 1420, 48), fill=(244, 220, 140))
         draw.rectangle((1404, 80, 1484, 108), fill=(136, 95, 60))
-        self.frame = Frame(self.image, "cap_test", 0)
+        self.binding = Binding(
+            self.maps.RULE, 7, r"C:\PathOfExileSteam.exe", self.maps.RULE, GEN
+        )
+        self.frame = Frame(self.image, "cap_test", 0, self.binding)
 
     def test_cache_and_miss_never_invoke_even_if_generation_changed(self):
         with patch.object(self.stream, "connection", side_effect=AssertionError):
@@ -122,7 +125,8 @@ class CampaignTests(unittest.TestCase):
             self.assertEqual(context["areas"][-1]["access"], "UNSUPPORTED")
             self.assertIsNone(
                 self.campaign.context(
-                    Frame(Image.new("RGB", self.image.size), "other", 0), GEN
+                    Frame(Image.new("RGB", self.image.size), "other", 0, self.binding),
+                    GEN,
                 )
             )
             with self.assertRaisesRegex(self.maps.StateError, "EXPLICIT_REFRESH"):
@@ -261,7 +265,6 @@ class CampaignTests(unittest.TestCase):
         )
         self.maps.publish(report, 4)
         models, windows, run = Mock(), Mock(), Mock()
-        windows.generation = GEN
         run.path = self.root
         models.propose.return_value = (
             {"C0": dict(tool="map_select", target="Destination")},
@@ -269,7 +272,15 @@ class CampaignTests(unittest.TestCase):
         )
         models.select.return_value = "C0"
         windows.capture.return_value = self.frame
-        ctrl = Controller(run, windows, models, "apply", 1, 1, campaign=self.campaign)
+        ctrl = Controller(
+            run,
+            windows,
+            models,
+            "apply",
+            1,
+            1,
+            campaign_factory=lambda _: self.campaign,
+        )
         with (
             patch.object(self.maps, "refresh", side_effect=AssertionError),
             self.assertRaisesRegex(Stop, "TURN_LIMIT"),
@@ -279,7 +290,7 @@ class CampaignTests(unittest.TestCase):
         self.assertEqual(args[:3], (self.frame, "map_select", (1332, 416)))
         args[3](self.frame)
         with self.assertRaisesRegex(Stop, "MAP_CHANGED"):
-            args[3](Frame(Image.new("RGB", self.image.size), "other", 0))
+            args[3](Frame(Image.new("RGB", self.image.size), "other", 0, self.binding))
         models.verify.assert_not_called()
 
     def test_travel_status_only_on_first_map_frame_after_dispatch(self):
@@ -296,7 +307,9 @@ class CampaignTests(unittest.TestCase):
         ]
         models.select.side_effect = ["C0", "C0", ESCAPE]
         windows.capture.return_value = self.frame
-        ctrl = Controller(run, windows, models, "apply", 3, 1, campaign=campaign)
+        ctrl = Controller(
+            run, windows, models, "apply", 3, 1, campaign_factory=lambda _: campaign
+        )
         with self.assertRaisesRegex(Stop, "MODEL_HANDOFF"):
             ctrl.execute(self.frame)
         first, second, third = [call.args[2] for call in models.propose.call_args_list]
@@ -353,7 +366,7 @@ class CampaignTests(unittest.TestCase):
                 1,
                 1,
                 review=(lambda _: False) if mode == "review" else None,
-                campaign=campaign,
+                campaign_factory=lambda _: campaign,
             )
             with self.assertRaises(Stop):
                 c.execute(self.frame)

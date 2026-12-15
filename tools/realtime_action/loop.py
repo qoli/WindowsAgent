@@ -1,8 +1,9 @@
 """Bounded, one selected tool per turn. The Harness owns goals and escalation."""
 
+from .campaign import for_executable
 from .models import ESCAPE
 from .runtime import Stop
-from .view import CELLS, View, difference, mark_point, label_similarity
+from .view import View, difference, mark_point, label_similarity
 
 
 class Controller:
@@ -18,11 +19,11 @@ class Controller:
         handoff=None,
         ocr=None,
         text_replans=0,
-        campaign=None,
+        campaign_factory=for_executable,
     ):
         self.run, self.windows, self.models = run, windows, models
         self.text_replans = text_replans
-        self.campaign = campaign
+        self.campaign_factory = campaign_factory
         self.mode, self.turns, self.operations = mode, turns, operations
         self.review, self.handoff, self.ocr = review, handoff, ocr
 
@@ -67,20 +68,36 @@ class Controller:
         history = []
         n = 0
         text_misses = set()
-        missed_poi = None
         guidance = ""
+        binding = None
+        campaign = None
         if self.mode != "preview":
             self.windows.idle()
         for turn in range(1, self.turns + 1):
             self.run.check()
+            changed = binding is not None and frame.binding is not binding
+            if frame.binding is not binding:
+                binding = frame.binding
+                campaign = (
+                    self.campaign_factory(binding.rule_id) if binding.rule_id else None
+                )
+            if changed:
+                history.clear()
+                text_misses.clear()
+                feedback = dict(
+                    result=feedback["result"],
+                    foreground_changed=True,
+                )
             image = full.render(frame.image)
             context = dict(
                 guidance=guidance,
-                grid_size=dict(columns=CELLS, rows=CELLS),
                 last_steps=history[-4:],
             )
-            if self.campaign:
-                saved = self.campaign.context(frame, self.windows.generation)
+            context["foreground"] = dict(
+                executable=binding.exe, changed=changed, rule=binding.rule_id
+            )
+            if campaign:
+                saved = campaign.context(frame, binding.generation)
                 if saved is not None:
                     context["campaign_map"] = saved
                     if feedback and feedback.get("travel_dispatched"):
@@ -97,14 +114,10 @@ class Controller:
                         source=saved["source"],
                         capturedAt=saved.get("capturedAt"),
                     )
-            if missed_poi:
-                context["missed_poi"] = missed_poi
-                missed_poi = None
             self.run.event(
                 "view",
                 view=turn,
                 capture=frame.id,
-                grid_size=context["grid_size"],
                 native=full.bounds(),
                 sent=image.size,
             )
@@ -121,7 +134,7 @@ class Controller:
                     guidance=guidance,
                 )
                 history.append(feedback)
-                frame = self.windows.capture()
+                frame = self.windows.capture(next_turn=True)
                 continue
             if choice not in options:
                 raise Stop("UNKNOWN_CHOICE")
@@ -131,7 +144,7 @@ class Controller:
             self.run.event("selected", view=turn, choice=choice, candidate=c)
             if tool == "wait":
                 self.run.pause(1)
-                frame = self.windows.capture()
+                frame = self.windows.capture(next_turn=True)
                 feedback["result"] = "Waited one second. Fresh full screen. No input."
                 history.append(feedback)
                 continue
@@ -150,19 +163,19 @@ class Controller:
             if tool == "press_key":
                 key = c["key"]
             elif tool == "map_select":
-                if not self.campaign or "campaign_map" not in context:
+                if not campaign or "campaign_map" not in context:
                     raise Stop("MAP_NOT_VISIBLE", "ESCALATED")
                 index = context["campaign_map"]
                 if c.get("map_refresh", False):
                     self.authorize(turn)
                     n += 1
-                    frame = self.campaign.refresh(self.windows, index["chapter"])
+                    frame = campaign.refresh(self.windows, index["chapter"])
                     feedback["result"] = (
                         "Updated this chapter's map evidence. No travel."
                     )
                     history.append(feedback)
                     continue
-                point = self.campaign.resolve(index, c["target"])
+                point = campaign.resolve(index, c["target"])
                 self.run.event(
                     "map.resolved",
                     view=turn,
@@ -176,10 +189,7 @@ class Controller:
                 marked.save(self.run.path / f"target-{turn}.png")
 
                 def preflight(fresh, expected=index):
-                    if (
-                        self.campaign.context(fresh, self.windows.generation)
-                        != expected
-                    ):
+                    if campaign.context(fresh, binding.generation) != expected:
                         raise Stop("MAP_CHANGED", "ESCALATED")
 
             elif tool == "click_text":
@@ -195,9 +205,8 @@ class Controller:
                     ):
                         raise
                     text_misses.add(attempt)
-                    missed_poi = c["poi"]
                     feedback.update(
-                        result="No input. PP-OCR did not confirm the label in the gold search area. Recheck the exact text and choose one nearby cell.",
+                        result="No input. PP-OCR did not confirm the label near the supplied POI. Recheck the exact text and choose one nearby cell.",
                         code=exc.code,
                     )
                     self.run.event(
@@ -214,7 +223,7 @@ class Controller:
             else:
                 self.windows.dispatch(frame, tool, point, preflight)
             self.run.pause(0.9)
-            after = self.windows.capture()
+            after = self.windows.capture(next_turn=True)
             feedback["result"] = (
                 "Input dispatched only. Verify effect on new full frame."
             )

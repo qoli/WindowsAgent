@@ -1,23 +1,24 @@
 # Realtime Action
 
 This experimental Python tool runs on the supervising Harness. It uses an
-existing WindowsAgent installation, a matched Rule v7 and the host's native
-pointer and key adapters. It adds no HTTP routes, Rule packages or background
-services. Live game navigation with this revision still needs acceptance.
+existing WindowsAgent installation and the host's native pointer and key
+adapters. A fresh capture with a valid foreground and `rule.status=unmatched`
+can use the common tools. A matching Rule v7 can add application tools.
+Live game navigation with this revision still needs acceptance.
 
 ## One goal, one selection per turn
 
 1. The Harness supplies the task, allowed scope and an observable completion
    condition in `--goal`. The first message carries this goal once.
-2. A single text-only `gpt-realtime-2.1` WebSocket session sees the latest
-   capture with a numbered grid. It calls `propose` with the view ID, an
+2. A single `gpt-realtime-2.1` WebSocket session sees the latest
+   unmarked screen capture. It calls `propose` with the view ID, an
    observation and up to five candidates from `press_key`, `click_text`,
    `map_select`, `wait` and `finish`. Realtime keeps only useful alternatives.
    An empty list returns control immediately. No audio is sent.
 3. A single candidate proceeds to the normal checks without a selection
    request. For multiple candidates, `POST /v1/decisions` with
    `gpt-6-luna` receives the goal, recent steps,
-   observation, current marked image and the candidate list. It can return
+   observation, current unmarked image and the candidate list. It can return
    one candidate ID or `ESCALATE`. It cannot change arguments or invent a
    point. Escalation returns control to the Harness without executing a tool.
 4. A selected `click_text` starts local PP-OCR on the specified part of the
@@ -34,10 +35,30 @@ services. Live game navigation with this revision still needs acceptance.
    `finish` and a separate visual check of a fresh full frame. A completed
    input invocation alone proves only that the host executed the input.
 
-For `press_key`, Realtime supplies one key name and describes its purpose
-in `target`. There is no per-task key list. Names such as `esc` and `enter`
-map to `Key_Escape` and `Key_Enter`. A single letter or digit also works.
-Both `a` and `A` press `Key_A`. The active keyboard layout, input method
+## Foreground changes
+
+The goal stays in its own message. After an input, a wait or new Harness
+guidance, a fresh capture may identify a different foreground process. The
+Harness removes the old screen messages, clears recent steps and OCR misses,
+and derives the offered tools from the new foreground and view. It keeps
+the same session, goal and remaining budgets. Only a matching Rule and a
+recognized campaign map enable `map_select`.
+
+During input preflight, map refresh and completion verification, the foreground
+must still match the captured PID, executable name and path. A change stops
+the operation. Returning to an earlier application requires a new proposal.
+For each matched executable, the Harness checks the installed Rule and live
+catalog when binding. A change in Rule status or generation for a previously
+seen executable ends the run.
+
+For `press_key`, choose one logical key from the supported subset of
+[W3C KeyboardEvent.key](https://www.w3.org/TR/uievents-key/). The schema
+publishes the case-sensitive values from [keys.py](keys.py). Use `Meta` for
+Windows, `Control` for Ctrl, `Alt`, `Shift`, `Escape`, `ArrowDown` and a literal
+space (`" "`). Physical codes such as `AltLeft`, WindowsAgent names such as
+`Key_Win` and legacy aliases such as `esc` fail validation. The Harness owns
+any PC-specific remapping. A letter requests a single press. Both `a` and
+`A` press `Key_A` without adding Shift. The active keyboard layout, input method
 and modifier state determine the resulting text. The Harness rejects unsupported keys,
 chords, sequences and custom durations. After rechecking foreground identity
 and scene freshness it requests one 60 ms press through the WindowsAgent
@@ -65,7 +86,7 @@ For example, a proposal for a label in the lower part of a screen might be
 
 ### Screen coordinates
 
-- A POI is **one cell [column, row]** on the full primary screen. Both
+- A POI is **one cell [column, row]** on a virtual 12×12 grid covering the full primary screen. Both
   indices run from 1 to 12, starting at the top left. Only `click_text`
   accepts a POI. The model chooses one approximate cell near the label.
   Four-number rectangles are rejected.
@@ -77,7 +98,7 @@ For example, a proposal for a label in the lower part of a screen might be
   The text detector and recognizer see this native crop without annotations.
   The Harness adds the crop offset once. Resizing the model view keeps the
   aspect ratio and adds no padding.
-- Gold rectangles mark text search regions. The Harness marks a resolved
+- Only local review images mark text search regions. The Harness marks a resolved
   native target for review after selection. The proposal schema rejects
   pointer coordinates, key sequences and view manipulation.
 - The CPU detector preserves aspect ratio, limits small crops to 2×
@@ -106,9 +127,10 @@ unchanged. The models load only after selection of a text action. To omit
 the text capability explicitly, install `requirements.txt` and supply
 `--no-ppocr`.
 
-Use the maintained capture helper to confirm foreground identity. Read the
-matched workspace guidance and check the live catalog. Set `EXE` and
-`GENERATION` from that evidence. Set `CAPTURE_HELPER` to the trusted
+Use the maintained capture helper to confirm foreground identity. For a
+matched Rule, read the workspace guidance and check the live catalog.
+Optionally pass `--exe "$EXE"` and, for a matched Rule, `--generation "$GENERATION"`
+to check the initial capture only. Set `CAPTURE_HELPER` to the trusted
 `capture_go_agent.py` path and `PPOCR_BUNDLE` to the prepared folder.
 Set `OPENAI_API_KEY` in the private Harness environment, or use
 `--key-file` with an external file containing a single `OPENAI_API_KEY=`
@@ -117,15 +139,14 @@ entry. Never put credentials or private endpoints in this repository.
 ```bash
 source .agents/skills/use-windows-pc/scripts/resolve-pc.sh
 python3 -m tools.realtime_action \
-  --exe "$EXE" --generation "$GENERATION" \
   --capture-helper "$CAPTURE_HELPER" --ppocr-bundle "$PPOCR_BUNDLE" \
-  --goal "Open the travel panel. Finish when its map is visible. Avoid other controls." \
+  --goal "Show the system display settings. Finish when the current resolution is visible. Leave all settings unchanged." \
   --mode preview
 ```
 
 **Preview still sends images and text to OpenAI and incurs API usage.**
-Use only with authorized content. The primary monitor may include other
-windows. Provide exclusive control for live input. Permission and game
+Use only with authorized content. Captures include the primary monitor,
+including newly focused applications. Provide exclusive control for live input. Permission and game
 rules for the task still apply. The tool checks foreground identity, Rule
 generation, pointer state, capture integrity, display dimensions and scene
 changes. These checks cannot eliminate races with the user or another

@@ -1,40 +1,55 @@
-"""Translate a model-selected single key to the WindowsAgent literal format."""
+"""Supported W3C KeyboardEvent.key values (https://www.w3.org/TR/uievents-key/)."""
 
-import re
+import string
 
 from .runtime import Stop
 
-
-# Match internal/windowsinput/keys.go. These are transport spellings, independent
-# of the goal, the active executable, and any application-specific bindings.
-_NAMES = {
-    name.lower(): name
-    for name in (
-        "Backspace Tab Enter LeftShift RightShift LeftControl RightControl "
-        "LeftAlt RightAlt Escape Space Minus PageUp PageDown End Home "
-        "Left Up Right Down Insert Delete"
-    ).split()
-}
-_NAMES.update(
-    {
-        "esc": "Escape",
-        "return": "Enter",
-        "del": "Delete",
-        "spacebar": "Space",
-        "-": "Minus",
-    }
+KEY_STANDARD = "W3C KeyboardEvent.key"
+KEY_DESCRIPTION = (
+    f"press_key uses one case-sensitive {KEY_STANDARD} value from the enum. "
+    'Use Meta for Windows, Control for Ctrl, and a literal space (" ") for Space. '
+    "Examples include Alt, Shift, Escape and ArrowDown. Select a logical key "
+    "without location or remapping. Letter case does not add Shift."
 )
-for _direction in ("Left", "Up", "Right", "Down"):
-    _NAMES["arrow" + _direction.lower()] = _direction
-    _NAMES[_direction.lower() + "arrow"] = _direction
+
+# This table defines the model vocabulary and the default WindowsAgent binding.
+# Machine-specific physical key remapping belongs to the calling Harness.
+_BINDINGS = {
+    "Meta": "Key_Win",
+    "Alt": "Key_LeftAlt",
+    "Control": "Key_LeftControl",
+    "Shift": "Key_LeftShift",
+    " ": "Key_Space",
+    "-": "Key_Minus",
+    **{
+        f"Arrow{direction}": f"Key_{direction}"
+        for direction in ("Up", "Down", "Left", "Right")
+    },
+    **{
+        key: f"Key_{key}"
+        for key in (
+            "Backspace",
+            "Tab",
+            "Enter",
+            "Escape",
+            "PageUp",
+            "PageDown",
+            "End",
+            "Home",
+            "Insert",
+            "Delete",
+        )
+    },
+    **{f"F{i}": f"Key_F{i}" for i in range(1, 25)},
+    **{char: f"Key_{char.upper()}" for char in string.ascii_letters + string.digits},
+}
+
+
+def key_schema():
+    return {"type": "string", "enum": list(_BINDINGS), "description": KEY_DESCRIPTION}
 
 
 def literal_key(key):
-    if not isinstance(key, str) or not key.isascii():
+    if not isinstance(key, str) or key not in _BINDINGS:
         raise Stop("INVALID_KEY")
-    name = key.lower().removeprefix("key_")
-    if re.fullmatch(r"[a-z0-9]|f(?:[1-9]|1[0-9]|2[0-4])", name):
-        return "Key_" + name.upper()
-    if name not in _NAMES:
-        raise Stop("INVALID_KEY")
-    return "Key_" + _NAMES[name]
+    return _BINDINGS[key]

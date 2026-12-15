@@ -3,7 +3,7 @@
 ## Status
 
 **Partially landed.** The [Harness prototype](../../tools/realtime_action/README.md)
-can run a goal across successive screen captures. It supports text selection,
+can keep a goal across foreground processes. It supports text selection,
 single-key presses, waiting, completion checks, handoff and one PoE2 map
 integration. The general Rule extension mechanism remains open implementation
 work. This document records the agreed design. The prototype
@@ -92,15 +92,17 @@ reject them at validation. An underlying tool may use a pointer internally.
 ### Key choice and candidate count
 
 Realtime decides both the key name and which alternatives merit comparison.
-The Harness supplies no per-goal key list. The `key` field is a string, so
-each proposal represents a concrete action. The selector can choose the
+The `key` field uses a case-sensitive enum of supported
+[W3C KeyboardEvent.key](https://www.w3.org/TR/uievents-key/) values across
+all goals. Realtime requests a logical key such as `Meta` or `Alt`. The
+Harness resolves the physical input once for the selected PC. The selector can choose the
 candidate but cannot change its key. Unsupported names, combinations and
 sequences fail validation. A press uses one input operation and requires
 fresh foreground and scene checks. Observe the result before proposing again.
 
 ### Text localization
 
-The **12×12 grid** covers the entire screen. Only `click_text` takes a POI.
+The **virtual 12×12 grid** covers the entire screen. Both models receive unmarked images. Only `click_text` takes a POI.
 Realtime chooses **one cell** as `[column, row]`, with both indices from 1 to
 12 starting at the top left. For a label spanning multiple cells, choose one.
 The model supplies neither the search boundaries nor the click point.
@@ -121,6 +123,13 @@ from [capture metadata](capture-json-rule-navigation.md). Check the matching
 live catalog before invoking installed capabilities. Use the observed Rule
 ID and generation for dependent Rule requests. A title or screenshot string
 cannot select a Rule.
+
+A verified foreground with `rule.status=unmatched` receives common tools.
+The goal belongs to the session. Each input proposal belongs to one captured
+foreground and view. A fresh turn after dispatch, waiting or Harness guidance
+can switch processes and rebuild the tool set. During preflight a changed
+foreground invalidates the proposal and stops the operation. The prototype
+also stops if the same executable changes Rule status or generation.
 
 The [executable workspace](repository-first-rule-workspaces.md) owns the
 following parts of each extension.
@@ -168,7 +177,7 @@ provides chapter-specific evidence. The Rule owns `campaign_map` and
 | Check | Current evidence or remaining work |
 | --- | --- |
 | Candidate routing | [Models.select](../../tools/realtime_action/models.py) hands back an empty set, takes a sole candidate directly and calls Decisions once for multiple candidates. Count completion checks separately. |
-| Tool isolation | [Campaign](../../tools/realtime_action/campaign.py), the [controller](../../tools/realtime_action/loop.py) and model prompts still contain PoE2 knowledge. Demonstrate a second executable receives no map tool, prompt or state through the general extension mechanism. |
+| Tool isolation | [Protocol tests](../../tools/realtime_action/test_realtime.py) cover enabling and withdrawing the map tool, instructions and view data across simulated foreground changes. [Campaign](../../tools/realtime_action/campaign.py) still uses a dedicated adapter. General extension discovery and live cross-application acceptance remain open. |
 | Argument contract | The prototype encodes the destination in `target`. The agreed semantic parameter is `name`. Keep descriptions separate from exact destination identity. |
 | Precision | The prototype runs PP-OCR on the Harness CPU and dispatches through WindowsAgent. Verify native targeting, stale evidence rejection and absence of coordinate fallback. |
 | Handoff | Verify a handoff dispatches no input. The prototype can stop or accept review guidance. The Harness owns reformulating the goal. |

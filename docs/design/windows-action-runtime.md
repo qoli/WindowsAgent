@@ -145,6 +145,8 @@ provider, virtual-key injection path, or window-message path.
 Canonical keys currently include `Key_A` through `Key_Z`, `Key_0` through
 `Key_9`, `Key_F1` through `Key_F24`, navigation keys, Space, Enter, Escape,
 Tab, Backspace, Insert/Delete, and explicit left/right Shift, Control, and Alt.
+`Key_Win` uses the extended right Windows key (`VK_RWIN`). This leaves the
+physical left Windows key available for the private `WIN_AS_CTRL` gestures.
 Frontier's `Key_LeftArrow`, `Key_UpArrow`, `Key_RightArrow`, and
 `Key_DownArrow` names resolve to the same directional Windows virtual keys as
 the canonical navigation names.

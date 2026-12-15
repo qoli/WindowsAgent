@@ -32,6 +32,7 @@ func VirtualKey(key string) (uint16, error) {
 		"Key_RightControl": 0xA3,
 		"Key_LeftAlt":      0xA4,
 		"Key_RightAlt":     0xA5,
+		"Key_Win":          0x5C, // VK_RWIN. Left Windows may be remapped to Ctrl.
 		"Key_Escape":       0x1B,
 		"Key_Space":        0x20,
 		"Key_Minus":        0xBD,
@@ -61,7 +62,7 @@ func RequiresExtendedScanCode(key string) bool {
 	case "Key_PageUp", "Key_PageDown", "Key_End", "Key_Home",
 		"Key_Left", "Key_LeftArrow", "Key_Up", "Key_UpArrow",
 		"Key_Right", "Key_RightArrow", "Key_Down", "Key_DownArrow",
-		"Key_Insert", "Key_Delete", "Key_RightControl", "Key_RightAlt":
+		"Key_Insert", "Key_Delete", "Key_RightControl", "Key_RightAlt", "Key_Win":
 		return true
 	default:
 		return false

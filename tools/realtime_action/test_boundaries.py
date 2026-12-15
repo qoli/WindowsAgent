@@ -18,7 +18,7 @@ from . import models
 from .loop import Controller
 from .ppocr import PPOCR
 from .runtime import Run, Stop
-from .windows import Frame, Windows, api
+from .windows import Binding, Frame, Windows, api
 
 
 class Reply(io.BytesIO):
@@ -36,13 +36,11 @@ class Boundary(unittest.TestCase):
             self.run = Run(30)
         self.run.event = Mock()
         self.client = Windows.__new__(Windows)
-        self.client.exe = "Demo.exe"
-        self.client.generation = "f" * 64
-        self.client.identity = {
-            "processId": 123,
-            "executableName": "Demo.exe",
-            "executablePath": r"C:\Demo.exe",
-        }
+        self.client.binding = Binding(
+            "Demo.exe", 123, r"C:\Demo.exe", "Demo.exe", "f" * 64
+        )
+        self.client.initial_exe = self.client.initial_generation = None
+        self.client.rules_seen = {"demo.exe": ("Demo.exe", "f" * 64)}
         self.client.size = (320, 180)
         self.client.run = self.run
         self.client.seen = set()
@@ -62,7 +60,7 @@ class Boundary(unittest.TestCase):
                 status="matched",
                 schemaVersion=7,
                 id="Demo.exe",
-                generation=self.client.generation,
+                generation=self.client.binding.generation,
             ),
             width=320,
             height=180,
@@ -91,6 +89,103 @@ class Boundary(unittest.TestCase):
         self.client.accept(self.d, time.monotonic())
         with self.assertRaisesRegex(Stop, "INVALID_CAPTURE"):
             self.client.accept(self.d, time.monotonic())
+
+    def test_unmatched_start_has_no_rule_dependencies(self):
+        self.client.binding = None
+        self.client.rules_seen.clear()
+        self.client.get = Mock(side_effect=AssertionError)
+        data = dict(self.d, rule=dict(status="unmatched"))
+        self.client.initial_exe = "Other.exe"
+        with self.assertRaisesRegex(Stop, "FOREGROUND_CHANGED"):
+            self.client.accept(data, time.monotonic())
+        self.client.initial_exe = "Demo.exe"
+        self.client.initial_generation = "f" * 64
+        with self.assertRaisesRegex(Stop, "RULE_CHANGED"):
+            self.client.accept(data, time.monotonic())
+        self.client.initial_exe = self.client.initial_generation = None
+        frame = self.client.accept(data, time.monotonic())
+        self.client.installation()
+        self.assertIsNone(frame.binding.rule_id)
+        self.assertEqual(frame.binding.pid, 123)
+        self.client.get.assert_not_called()
+
+    def test_unknown_or_inconsistent_metadata_cannot_enable_generic_input(self):
+        for rule in (
+            {},
+            dict(status="error"),
+            dict(status="unmatched", id="Demo.exe"),
+            dict(self.d["rule"], id="Other.exe"),
+        ):
+            with self.subTest(rule=rule), self.assertRaisesRegex(Stop, "RULE_CHANGED"):
+                Binding.from_capture(self.d["foreground"], rule)
+        for fg in (dict(process_id=True), dict(executable_path=r"C:\Other.exe")):
+            with self.assertRaisesRegex(Stop, "FOREGROUND_CHANGED"):
+                Binding.from_capture(
+                    dict(self.d["foreground"], **fg), dict(status="unmatched")
+                )
+
+    def test_switch_only_between_turns_and_recheck_on_return(self):
+        start = self.client.accept(self.d, time.monotonic())
+        other = dict(
+            self.d,
+            id="b",
+            rule=dict(status="unmatched"),
+            foreground=dict(
+                process_id=234,
+                executable_name="Other.exe",
+                executable_path=r"C:\Other.exe",
+            ),
+        )
+        self.client.idle = Mock()
+        self.client.invoke = Mock()
+        status = dict(
+            ruleId="Demo.exe",
+            generation="f" * 64,
+            schemaVersion=7,
+            supportsExpectedRule=True,
+            activeInvocations=[],
+        )
+        catalog = dict(ruleId="Demo.exe", generation="f" * 64, actions=[])
+        self.client.get = Mock(
+            side_effect=[
+                status,
+                status,
+                dict(catalog, generation="e" * 64),
+                status,
+                catalog,
+            ]
+        )
+        with patch.object(
+            self.client,
+            "capture",
+            side_effect=lambda: self.client.accept(other, time.monotonic()),
+        ):
+            with self.assertRaisesRegex(Stop, "FOREGROUND_CHANGED"):
+                self.client.press_key(start, "a")
+        self.client.invoke.assert_not_called()
+        self.assertIs(self.client.binding, start.binding)
+        second = self.client.accept(other, time.monotonic(), next_turn=True)
+        self.assertIsNone(second.binding.rule_id)
+        for invalid in [
+            dict(status="unmatched"),
+            dict(self.d["rule"], generation="e" * 64),
+        ]:
+            with self.assertRaisesRegex(Stop, "RULE_CHANGED"):
+                self.client.accept(
+                    dict(self.d, rule=invalid), time.monotonic(), next_turn=True
+                )
+        back = dict(
+            self.d,
+            rule=dict(self.d["rule"], actions=dict(url="/v3/rules/Demo.exe/actions")),
+        )
+        with self.assertRaisesRegex(Stop, "CATALOG_CHANGED"):
+            self.client.accept(dict(back, id="c"), time.monotonic(), next_turn=True)
+        self.assertIs(self.client.binding, second.binding)
+        third = self.client.accept(dict(back, id="d"), time.monotonic(), next_turn=True)
+        self.assertEqual(start.binding, third.binding)
+        with self.assertRaisesRegex(Stop, "FOREGROUND_CHANGED"):
+            self.client.press_key(start, "a")
+        self.client.invoke.assert_not_called()
 
     def test_stop_sentinel(self):
         (self.run.path / "STOP").touch()
@@ -146,7 +241,7 @@ class Boundary(unittest.TestCase):
                     backend="sendinput-pointer",
                     schemaVersion=1,
                     operation="click",
-                    foreground=self.client.identity,
+                    foreground=self.client.binding.identity,
                     coordinateSpace="native-primary-screen",
                     screenX=165,
                     screenY=42,
@@ -158,7 +253,7 @@ class Boundary(unittest.TestCase):
         self.client.invoke("click", (165, 42))
         sent = self.client.submit.call_args.args[1]
         self.assertEqual((sent["x"], sent["y"]), (165, 42))
-        self.assertEqual(sent["expectedForeground"], self.client.identity)
+        self.assertEqual(sent["expectedForeground"], self.client.binding.identity)
         self.client.submit.return_value["output"]["screenWidth"] = 640
         with self.assertRaisesRegex(Stop, "INPUT_DISPLAY"):
             self.client.invoke("click", (165, 42))
@@ -174,19 +269,26 @@ class Boundary(unittest.TestCase):
                     backend="sendinput",
                     schemaVersion=1,
                     operation="press",
-                    foreground=self.client.identity,
+                    foreground=self.client.binding.identity,
                     key="Key_Enter",
                     holdMs=60,
                 ),
             )
         )
-        self.client.invoke("press", key="enter")
+        self.client.invoke("press", key="Enter")
         kind, payload = self.client.submit.call_args.args
         self.assertEqual(kind, "key")
         self.assertEqual(payload["key"], "Key_Enter")
-        self.assertEqual(payload["expectedForeground"], self.client.identity)
+        self.assertEqual(payload["expectedForeground"], self.client.binding.identity)
+        self.client.submit.return_value["output"]["key"] = "Key_Win"
+        self.client.invoke("press", key="Meta")
+        kind, payload = self.client.submit.call_args.args
+        self.assertEqual(kind, "key")
+        self.assertEqual(payload["key"], "Key_Win")
+        self.assertEqual(payload["holdMs"], 60)
+        self.assertEqual(payload["expectedForeground"], self.client.binding.identity)
         with self.assertRaisesRegex(Stop, "INPUT_KEY"):
-            self.client.invoke("press", key="tab")
+            self.client.invoke("press", key="Tab")
 
     def test_stale_scene_blocks_input(self):
         self.client.installation = Mock()
@@ -194,18 +296,24 @@ class Boundary(unittest.TestCase):
         self.client.invoke = Mock()
         self.client.capture = Mock(
             return_value=Frame(
-                Image.new("RGB", (320, 180), "white"), "fresh", time.monotonic()
+                Image.new("RGB", (320, 180), "white"),
+                "fresh",
+                time.monotonic(),
+                self.client.binding,
             )
         )
         with self.assertRaisesRegex(Stop, "STALE_PROPOSAL"):
             self.client.dispatch(
-                Frame(Image.new("RGB", (320, 180)), "old", 0),
+                Frame(Image.new("RGB", (320, 180)), "old", 0, self.client.binding),
                 "map_select",
                 (180, 40),
                 Mock(),
             )
         with self.assertRaisesRegex(Stop, "STALE_PROPOSAL"):
-            self.client.press_key(Frame(Image.new("RGB", (320, 180)), "old", 0), "esc")
+            self.client.press_key(
+                Frame(Image.new("RGB", (320, 180)), "old", 0, self.client.binding),
+                "Escape",
+            )
         self.client.invoke.assert_not_called()
 
 
@@ -213,6 +321,8 @@ class Boundary(unittest.TestCase):
     os.environ.get("PPOCR_BUNDLE"), "set PPOCR_BUNDLE for real pinned CPU inference"
 )
 class Inference(unittest.TestCase):
+    binding = Binding("Demo.exe", 123, r"C:\Demo.exe")
+
     def test_detector_and_recognizer_on_odd_width(self):
         run = Mock()
         reader = PPOCR(run, Path(os.environ["PPOCR_BUNDLE"]))
@@ -222,7 +332,7 @@ class Inference(unittest.TestCase):
         draw.text((750, 610), "Continue", fill="white", font=font)
         draw.text((890, 554), "Cancel", fill="white", font=font)
         c = dict(text="Continue", poi=[8, 10])
-        frame = Frame(image, "fixture", 0)
+        frame = Frame(image, "fixture", 0, self.binding)
         result = reader.resolve(frame, c, 1, "offline")
         x, y = result.center
         self.assertTrue(780 < x < 820 and 615 < y < 632)
@@ -321,13 +431,16 @@ class Inference(unittest.TestCase):
             )
             host = Windows.__new__(Windows)
             host.run = run
+            host.binding = self.binding
             host.installation = Mock()
             host.idle = Mock()
             host.invoke = Mock()
             output_frames = iter(
                 [(initial, "preflight"), (finished, "after"), (finished, "proof")]
             )
-            host.capture = lambda: Frame(*next(output_frames), time.monotonic())
+            host.capture = lambda **kwargs: Frame(
+                *next(output_frames), time.monotonic(), self.binding
+            )
             controller = Controller(
                 run,
                 host,
@@ -337,7 +450,7 @@ class Inference(unittest.TestCase):
                 1,
                 ocr=PPOCR(run, Path(os.environ["PPOCR_BUNDLE"])),
             )
-            controller.execute(Frame(initial, "first", time.monotonic()))
+            controller.execute(Frame(initial, "first", time.monotonic(), self.binding))
             host.invoke.assert_called_once()
             op, point = host.invoke.call_args.args
             self.assertEqual(op, "click")

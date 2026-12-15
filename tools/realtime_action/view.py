@@ -73,53 +73,6 @@ class View:
         )
 
 
-def grid(image):
-    """Label by absolute screen cells. Do not add pixels."""
-    canvas = image.copy()
-    d = ImageDraw.Draw(canvas, "RGBA")
-    w, h = canvas.size
-    font = ImageFont.load_default(size=18)
-    for length, horizontal in ((w, True), (h, False)):
-        for i in range(1, CELLS + 1):
-            x0 = (i - 1) * length // CELLS
-            x1 = i * length // CELLS
-            if i > 1:
-                line = (x0, 0, x0, h) if horizontal else (0, x0, w, x0)
-                d.line(line, (65, 230, 255, 125), width=2)
-            center = (x0 + x1) // 2
-            positions = (
-                ((center, 14), (center, h - 14))
-                if horizontal
-                else ((16, center), (w - 16, center))
-            )
-            for pos in positions:
-                d.text(
-                    pos,
-                    str(i),
-                    fill="cyan",
-                    font=font,
-                    anchor="mm",
-                    stroke_width=2,
-                    stroke_fill="black",
-                )
-    # Keep a local cell address near every target, independent of image size.
-    cell_font = ImageFont.load_default(size=14)
-    if w // CELLS >= 52 and h // CELLS >= 34:
-        for row in range(1, CELLS + 1):
-            for col in range(1, CELLS + 1):
-                x = (col - 1) * w // CELLS
-                y = (row - 1) * h // CELLS
-                d.text(
-                    (x + 4, y + 3),
-                    f"{col},{row}",
-                    fill=(114, 244, 255, 225),
-                    font=cell_font,
-                    stroke_width=1,
-                    stroke_fill=(0, 0, 0, 210),
-                )
-    return canvas
-
-
 def mark_point(canvas, point, name):
     d = ImageDraw.Draw(canvas)
     x, y = point

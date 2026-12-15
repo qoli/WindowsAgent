@@ -29,21 +29,88 @@ api = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(api)
 
 
+@dataclass(frozen=True)
+class Binding:
+    """A capture's exact input target, with optional Rule evidence."""
+
+    exe: str
+    pid: int
+    path: str
+    rule_id: str | None = None
+    generation: str | None = None
+
+    @property
+    def identity(self):
+        return dict(
+            processId=self.pid, executableName=self.exe, executablePath=self.path
+        )
+
+    @classmethod
+    def from_capture(cls, fg, rule):
+        if not isinstance(fg, dict):
+            raise Stop("FOREGROUND_CHANGED")
+        exe, pid, path = (
+            fg.get("executable_name"),
+            fg.get("process_id"),
+            fg.get("executable_path"),
+        )
+        if (
+            type(pid) is not int
+            or pid <= 0
+            or not isinstance(exe, str)
+            or not exe.lower().endswith(".exe")
+            or not isinstance(path, str)
+            or not PureWindowsPath(path).is_absolute()
+            or PureWindowsPath(path).name.casefold() != exe.casefold()
+        ):
+            raise Stop("FOREGROUND_CHANGED")
+        if not isinstance(rule, dict):
+            raise Stop("RULE_CHANGED")
+        if rule.get("status") == "unmatched":
+            if any(
+                k in rule
+                for k in (
+                    "id",
+                    "generation",
+                    "schemaVersion",
+                    "actions",
+                    "scripts",
+                    "registrations",
+                    "runtimes",
+                )
+            ):
+                raise Stop("RULE_CHANGED")
+            return cls(exe, pid, path)
+        rid, generation = rule.get("id"), rule.get("generation")
+        if (
+            rule.get("status") != "matched"
+            or rule.get("schemaVersion") != 7
+            or not isinstance(rid, str)
+            or rid.casefold() != exe.casefold()
+            or not isinstance(generation, str)
+            or not re.fullmatch(r"[a-f0-9]{64}", generation)
+        ):
+            raise Stop("RULE_CHANGED")
+        return cls(exe, pid, path, rid, generation)
+
+
 @dataclass
 class Frame:
     image: Image.Image
     id: str
     acquired: float
+    binding: Binding
 
 
 class Windows:
     def __init__(self, run, exe, generation, helper):
         self.run = run
-        self.exe, self.generation = exe, generation
+        self.initial_exe, self.initial_generation = exe, generation
         self.origin = api.normalize_base_url(os.environ["WINDOWS_AGENT_HTTP_ORIGIN"])
         self.client = api.opener()
         self.helper = helper
-        self.identity = self.size = self.cursor = None
+        self.binding = self.size = self.cursor = None
+        self.rules_seen = {}
         self.seen = set()
 
     def get(self, path):
@@ -56,11 +123,14 @@ class Windows:
         ) as response:
             return api.read_json(response, "discovery")
 
-    def installation(self):
-        d = self.get("/v1/rules/" + quote(self.exe, safe="") + "/status")
+    def installation(self, binding=None):
+        binding = binding or self.binding
+        if binding.rule_id is None:
+            return
+        d = self.get("/v1/rules/" + quote(binding.rule_id, safe="") + "/status")
         if (
-            d["ruleId"] != self.exe
-            or d["generation"] != self.generation
+            d["ruleId"] != binding.rule_id
+            or d["generation"] != binding.generation
             or d["schemaVersion"] != 7
             or d["supportsExpectedRule"] is not True
         ):
@@ -68,7 +138,7 @@ class Windows:
         if d["activeInvocations"]:
             raise Stop("RULE_BUSY")
 
-    def capture(self):
+    def capture(self, *, next_turn=False):
         t = time.monotonic()
         timeout = min(8, self.run.check())
         cmd = [
@@ -89,32 +159,22 @@ class Windows:
         if p.returncode:
             print(p.stderr.decode(errors="replace"), file=sys.stderr)
             raise Stop("CAPTURE_HELPER_FAILED")
-        return self.accept(json.loads(p.stdout), t)
+        return self.accept(json.loads(p.stdout), t, next_turn=next_turn)
 
-    def accept(self, d, t):
+    def accept(self, d, t, *, next_turn=False):
         self.run.check()
-        fg, r = d["foreground"], d["rule"]
-        identity = dict(
-            processId=fg["process_id"],
-            executableName=fg["executable_name"],
-            executablePath=fg["executable_path"],
-        )
-        path = PureWindowsPath(identity["executablePath"])
-        if (
-            fg["executable_name"] != self.exe
-            or not path.is_absolute()
-            or path.name != self.exe
-            or type(identity["processId"]) is not int
-            or identity["processId"] <= 0
-            or (self.identity is not None and self.identity != identity)
-        ):
+        r = d.get("rule")
+        target = Binding.from_capture(d.get("foreground"), r)
+        name = target.exe.casefold()
+        rule_version = (target.rule_id, target.generation)
+        if self.binding is None:
+            if self.initial_exe and name != self.initial_exe.casefold():
+                raise Stop("FOREGROUND_CHANGED")
+            if self.initial_generation and target.generation != self.initial_generation:
+                raise Stop("RULE_CHANGED")
+        elif not next_turn and target.identity != self.binding.identity:
             raise Stop("FOREGROUND_CHANGED")
-        if (
-            r["status"] != "matched"
-            or r["schemaVersion"] != 7
-            or r["id"] != self.exe
-            or r["generation"] != self.generation
-        ):
+        if name in self.rules_seen and self.rules_seen[name] != rule_version:
             raise Stop("RULE_CHANGED")
         if d["profile"] != "native-jpeg" or not d["id"] or d["id"] in self.seen:
             raise Stop("INVALID_CAPTURE")
@@ -139,22 +199,32 @@ class Windows:
             ):
                 raise Stop("DISPLAY_CHANGED")
             image = im.convert("RGB")
-        if not self.identity:
-            self.installation()
-            url = r["actions"]["url"]
-            if url != "/v3/rules/" + quote(self.exe, safe="") + "/actions":
-                raise Stop("CATALOG_ROUTE")
-            cat = self.get(url)
-            if cat["ruleId"] != self.exe or cat["generation"] != self.generation:
-                raise Stop("CATALOG_CHANGED")
+        if target != self.binding:
+            count = 0
+            if target.rule_id:
+                self.installation(target)
+                actions = r.get("actions")
+                url = actions.get("url") if isinstance(actions, dict) else None
+                if url != "/v3/rules/" + quote(target.rule_id, safe="") + "/actions":
+                    raise Stop("CATALOG_ROUTE")
+                cat = self.get(url)
+                if (
+                    cat["ruleId"] != target.rule_id
+                    or cat["generation"] != target.generation
+                ):
+                    raise Stop("CATALOG_CHANGED")
+                count = len(cat["actions"])
             self.run.event(
                 "bound",
-                exe=self.exe,
-                generation=self.generation,
+                exe=target.exe,
+                rule=r["status"],
+                generation=target.generation,
                 dimensions=image.size,
-                actions=len(cat["actions"]),
+                actions=count,
             )
-            self.identity, self.size = identity, image.size
+            self.rules_seen[name] = rule_version
+            # Keep one object per uninterrupted foreground, even on A → B → A.
+            self.binding, self.size = target, image.size
         self.run.event(
             "capture",
             capture=d["id"],
@@ -163,7 +233,7 @@ class Windows:
             sha256=d["sha256"],
         )
         self.last_capture = d
-        return Frame(image, d["id"], t)
+        return Frame(image, d["id"], t, self.binding)
 
     def submit(self, kind, payload):
         # Submit once. An uncertain write never authorizes another input.
@@ -242,9 +312,9 @@ class Windows:
 
     def invoke(self, op, point=None, *, key=None):
         args = dict(
-            expected_process_id=self.identity["processId"],
-            expected_executable_name=self.exe,
-            expected_executable_path=self.identity["executablePath"],
+            expected_process_id=self.binding.pid,
+            expected_executable_name=self.binding.exe,
+            expected_executable_path=self.binding.path,
             hold_ms=60,
         )
         if op == "press" and point is None:
@@ -278,7 +348,7 @@ class Windows:
             or result["state"] != "COMPLETED"
             or o["schemaVersion"] != 1
             or o["operation"] != op
-            or o["foreground"] != self.identity
+            or o["foreground"] != self.binding.identity
         ):
             raise Stop("INPUT_IDENTITY")
         if kind == "key":
@@ -304,6 +374,8 @@ class Windows:
         self.cursor = pos
 
     def _revalidate(self, frame, tool, point=None):
+        if frame.binding is not self.binding:
+            raise Stop("FOREGROUND_CHANGED")
         self.installation()
         self.idle()
         fresh = self.capture()

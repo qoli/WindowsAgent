@@ -12,7 +12,6 @@ import time
 
 from .runtime import Run, Stop
 from .windows import Windows
-from .campaign import for_executable
 from .loop import Controller
 from .models import Models
 from .ppocr import PPOCR
@@ -38,8 +37,11 @@ def credential(path):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--goal", required=True)
-    p.add_argument("--exe", required=True)
-    p.add_argument("--generation", required=True)
+    p.add_argument("--exe", help="Optional expected initial foreground executable")
+    p.add_argument(
+        "--generation",
+        help="Optional expected initial Rule generation (requires --exe)",
+    )
     p.add_argument("--key-file", type=Path)
     p.add_argument(
         "--capture-helper",
@@ -82,14 +84,20 @@ def main():
     if not (
         a.goal.strip()
         and len(a.goal) <= 3000
-        and re.fullmatch(r"[a-f0-9]{64}", a.generation)
-        and re.fullmatch(r"[\w .-]+\.exe", a.exe)
+        and (
+            a.generation is None
+            or (a.exe and re.fullmatch(r"[a-f0-9]{64}", a.generation))
+        )
+        and (
+            a.exe is None
+            or re.fullmatch(r"[^/\\\x00-\x1f]+\.exe", a.exe, re.IGNORECASE)
+        )
         and 1 <= a.seconds <= 900
         and 1 <= a.turns <= 40
         and 1 <= a.operations <= 20
         and 1 <= a.tokens <= 400000
     ):
-        p.error("invalid run bounds, target or keys")
+        p.error("invalid run bounds or initial foreground constraints")
     if a.mode == "review" and not sys.stdin.isatty():
         p.error("review requires a terminal")
     run = Run(a.seconds)
@@ -148,7 +156,6 @@ def main():
             windows = Windows(run, a.exe, a.generation, a.capture_helper)
             frame = windows.capture()
             ocr = PPOCR(run, a.ppocr_bundle) if a.ppocr_bundle else None
-            campaign = for_executable(a.exe)
             models = Models(
                 run,
                 stack,
@@ -156,7 +163,6 @@ def main():
                 a.goal,
                 a.tokens,
                 text_enabled=ocr is not None,
-                map_enabled=campaign is not None,
             )
             Controller(
                 run,
@@ -168,7 +174,6 @@ def main():
                 review if a.mode == "review" else None,
                 handoff if a.mode == "review" and not a.unguided else None,
                 ocr=ocr,
-                campaign=campaign,
                 text_replans=a.text_replans,
             ).execute(frame)
         state, code = "COMPLETED", "VERIFIED"

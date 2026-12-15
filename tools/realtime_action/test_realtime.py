@@ -6,24 +6,24 @@ import string
 import tempfile
 import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 from PIL import Image, ImageDraw
 
 from .keys import literal_key
 from .loop import Controller
-from .models import ESCAPE, Models, tool_spec, validate
+from .models import ESCAPE, Models, part, tool_spec, validate
 from .ppocr import Match, unique
 from .runtime import Stop
-from .view import View, grid, markers
-from .windows import Frame, Windows
+from .view import View, markers
+from .windows import Binding, Frame, Windows
 
 
 LABEL = dict(tool="click_text", text="Continue", poi=[8, 10], target="advance")
 HIT = Match("Continue", View(1506, 1152, 1589, 1184), 0.94, 0.98)
 FINISH = dict(tool="finish", target="visible proof")
 WAIT = dict(tool="wait", target="loading in progress")
-KEY = dict(tool="press_key", key="esc", target="dismiss")
+KEY = dict(tool="press_key", key="Escape", target="dismiss")
 
 
 def proposal(*options, turn=1):
@@ -83,7 +83,6 @@ class Geometry(unittest.TestCase):
             im = Image.new("RGB", (w, h))
             marked = markers(im, {"C0": LABEL})
             self.assertEqual(marked.getpixel((6 * w // 12, 8 * h // 12)), (255, 215, 0))
-            self.assertEqual(grid(im).size, (w, h))
             self.assertIsNone(im.getbbox())
 
 
@@ -119,13 +118,14 @@ class Proposals(unittest.TestCase):
             set(fields), {"tool", "key", "text", "target", "poi", "map_refresh"}
         )
         poi = fields["poi"]
+        self.assertIn("virtual 12x12", poi["description"])
         self.assertEqual((poi["minItems"], poi["maxItems"]), (2, 2))
         self.assertEqual(poi["items"], dict(type="integer", minimum=1, maximum=12))
         disabled = tool_spec()["parameters"]["properties"]["candidates"]["items"][
             "properties"
         ]
         self.assertEqual(set(disabled), {"tool", "key", "target"})
-        self.assertNotIn("enum", disabled["key"])
+        self.assertEqual(disabled["key"], fields["key"])
         with self.assertRaisesRegex(Stop, "INVALID_TEXT_TARGET"):
             validate(proposal(LABEL), 1)
         for cells in [[1, 1], [12, 12], [6, 7]]:
@@ -147,17 +147,35 @@ class Proposals(unittest.TestCase):
             self.assertEqual(validate(proposal(candidate), 1), {"C0": candidate})
             self.assertEqual(literal_key(key), "Key_" + key.upper())
 
-    def test_key_names_are_task_independent(self):
+    def test_keyboard_event_key_contract(self):
+        spec = tool_spec()
+        field = spec["parameters"]["properties"]["candidates"]["items"]["properties"][
+            "key"
+        ]
+        for description in (field["description"], spec["description"]):
+            self.assertIn("W3C KeyboardEvent.key", description)
+        names = field["enum"]
+        self.assertEqual(len(names), len(set(names)))
+        for value in names:
+            candidate = dict(KEY, key=value)
+            self.assertEqual(validate(proposal(candidate), 1), {"C0": candidate})
+            self.assertTrue(literal_key(value).startswith("Key_"))
         for key, name in [
-            ("esc", "Escape"),
-            ("Key_Escape", "Escape"),
-            ("enter", "Enter"),
+            ("Meta", "Win"),
+            ("Alt", "LeftAlt"),
+            ("Control", "LeftControl"),
+            ("Shift", "LeftShift"),
+            (" ", "Space"),
+            ("-", "Minus"),
+            ("Escape", "Escape"),
+            ("Enter", "Enter"),
             ("Q", "Q"),
             ("0", "0"),
-            ("f24", "F24"),
+            ("F24", "F24"),
             ("ArrowDown", "Down"),
             ("PageUp", "PageUp"),
         ]:
+            self.assertIn(key, names)
             candidate = dict(KEY, key=key)
             self.assertEqual(validate(proposal(candidate), 1), {"C0": candidate})
             self.assertEqual(literal_key(key), "Key_" + name)
@@ -166,8 +184,21 @@ class Proposals(unittest.TestCase):
             True,
             "",
             "F25",
+            "Win",
+            "Windows",
+            "Ctrl",
+            "LeftAlt",
+            "AltLeft",
+            "Key_Win",
+            "KeyA",
+            "esc",
+            "enter",
+            "Space",
+            "f1",
+            "Meta+i",
             "Key_",
             "ctrl+c",
+            "Win+I",
             "a b",
             "x\n",
             "esc,enter",
@@ -238,13 +269,21 @@ class Proposals(unittest.TestCase):
 class Loop(unittest.TestCase):
     def setUp(self):
         self.run, self.windows, self.models, self.ocr = Mock(), Mock(), Mock(), Mock()
+        self.windows.binding = Binding("Demo.exe", 111, r"C:\Demo.exe")
         self.windows._revalidate = Windows._revalidate.__get__(self.windows)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.run.path = Path(directory.name)
-        self.frame = Frame(Image.new("RGB", (2560, 1440)), "start", time.monotonic())
+        self.frame = Frame(
+            Image.new("RGB", (2560, 1440)),
+            "start",
+            time.monotonic(),
+            self.windows.binding,
+        )
         ImageDraw.Draw(self.frame.image).text((1508, 1156), "Continue", fill="white")
-        self.after = Frame(self.frame.image, "after", time.monotonic())
+        self.after = Frame(
+            self.frame.image, "after", time.monotonic(), self.windows.binding
+        )
         self.windows.capture.return_value = self.after
         self.models.verify.return_value = dict(scope=1, evidence=1)
         self.ocr.resolve.return_value = HIT
@@ -259,7 +298,7 @@ class Loop(unittest.TestCase):
     def test_key_respects_review_and_receives_new_frame(self):
         self.steps(KEY, FINISH)
         self.ctrl.execute(self.frame)
-        self.windows.press_key.assert_called_once_with(self.frame, "esc")
+        self.windows.press_key.assert_called_once_with(self.frame, "Escape")
         self.windows.dispatch.assert_not_called()
         self.ocr.resolve.assert_not_called()
         self.assertEqual(self.windows.capture.call_count, 2)
@@ -274,8 +313,18 @@ class Loop(unittest.TestCase):
     def test_wait_after_last_input_replaces_loading_frame_before_finish(self):
         self.ctrl.operations = 1
         self.steps(LABEL, WAIT, FINISH)
-        loading = Frame(Image.new("RGB", self.frame.image.size, "gray"), "loading", 0)
-        arrived = Frame(Image.new("RGB", self.frame.image.size, "white"), "arrived", 0)
+        loading = Frame(
+            Image.new("RGB", self.frame.image.size, "gray"),
+            "loading",
+            0,
+            self.windows.binding,
+        )
+        arrived = Frame(
+            Image.new("RGB", self.frame.image.size, "white"),
+            "arrived",
+            0,
+            self.windows.binding,
+        )
         self.windows.capture.side_effect = [loading, arrived, self.after]
         self.ctrl.execute(self.frame)
         self.assertEqual([c.args[0] for c in self.run.pause.call_args_list], [0.9, 1])
@@ -360,10 +409,7 @@ class Loop(unittest.TestCase):
         args[3](self.after)
         self.ocr.resolve.assert_called_with(self.after, LABEL, 1, "preflight")
         self.models.verify.assert_called_once()
-        self.assertEqual(
-            self.models.propose.call_args.args[2]["grid_size"],
-            {"columns": 12, "rows": 12},
-        )
+        self.assertNotIn("grid_size", self.models.propose.call_args.args[2])
 
     def test_moved_text_does_not_retarget(self):
         self.steps(LABEL)
@@ -381,17 +427,19 @@ class Loop(unittest.TestCase):
         brighter = self.frame.image.copy()
         ImageDraw.Draw(brighter).rectangle((1490, 1140, 1610, 1190), fill=(40, 40, 90))
         ImageDraw.Draw(brighter).text((1508, 1156), "Continue", fill="white")
-        verify(Frame(brighter, "lighting", time.monotonic()))
+        verify(Frame(brighter, "lighting", time.monotonic(), self.windows.binding))
         # A stale OCR result by itself cannot approve a different visible label.
         ImageDraw.Draw(brighter).rectangle((1490, 1140, 1610, 1190), fill=(40, 40, 90))
         ImageDraw.Draw(brighter).text((1508, 1156), "Delete", fill="white")
         with self.assertRaisesRegex(Stop, "TEXT_CHANGED"):
-            verify(Frame(brighter, "different", time.monotonic()))
+            verify(Frame(brighter, "different", time.monotonic(), self.windows.binding))
 
     def test_icon_still_uses_local_pixel_veto(self):
         fresh = self.frame.image.copy()
         ImageDraw.Draw(fresh).rectangle((1490, 1140, 1610, 1190), fill=(40, 40, 90))
-        self.windows.capture.return_value = Frame(fresh, "different", time.monotonic())
+        self.windows.capture.return_value = Frame(
+            fresh, "different", time.monotonic(), self.windows.binding
+        )
         self.windows.run = self.run
         with self.assertRaisesRegex(Stop, "STALE_PROPOSAL"):
             Windows.dispatch(self.windows, self.frame, "map_select", HIT.center, Mock())
@@ -433,9 +481,101 @@ class Loop(unittest.TestCase):
 
 
 class Protocol(unittest.TestCase):
+    def test_single_session_tracks_the_foreground_and_active_tools(self):
+        run, windows, campaign = Mock(), Mock(), Mock()
+        with tempfile.TemporaryDirectory() as tmp:
+            run.path = Path(tmp)
+            image = Image.new("RGB", (320, 180))
+            first = Frame(image, "a", 0, Binding("A.exe", 1, r"C:\A.exe"))
+            matched = Binding("B.exe", 2, r"C:\B.exe", "B.exe", "a" * 64)
+            windows.capture.side_effect = [
+                Frame(image, "b", 0, matched),
+                Frame(image, "c", 0, Binding("C.exe", 3, r"C:\C.exe")),
+            ]
+            campaign.context.return_value = dict(chapter=2, source="CACHE")
+            factory = Mock(return_value=campaign)
+            model = Models.__new__(Models)
+            model.run = run
+            model.goal = "go"
+            model.map_enabled = model.call = None
+            model.text_enabled = True
+            model.frames = []
+            model.tokens, model.limit = 0, 1000
+            model.send, model.receive, model.decide = Mock(), Mock(), Mock()
+            events = []
+            for turn, options in enumerate([[KEY], [WAIT], []], 1):
+                if turn > 1:
+                    events.append(dict(item_id=f"frame_{turn - 1}"))
+                events.append({})
+                result = dict(
+                    type="function_call",
+                    status="completed",
+                    name="propose",
+                    call_id=f"fn{turn}",
+                    arguments=json.dumps(proposal(*options, turn=turn)),
+                )
+                events.append(
+                    dict(
+                        response=dict(
+                            status="completed",
+                            output=[result],
+                            usage=dict(total_tokens=10),
+                        )
+                    )
+                )
+            model.receive.side_effect = events
+            controller = Controller(
+                run, windows, model, "apply", 3, 1, campaign_factory=factory
+            )
+            with self.assertRaisesRegex(Stop, "MODEL_HANDOFF"):
+                controller.execute(first)
+            factory.assert_called_once_with("B.exe")
+            windows.press_key.assert_called_once_with(first, "Escape")
+            self.assertEqual(windows.capture.call_args_list, [call(next_turn=True)] * 2)
+            model.decide.assert_not_called()
+            sent = model.send.call_args_list
+            configs = [
+                c.kwargs["session"] for c in sent if c.args[0] == "session.update"
+            ]
+            self.assertEqual(
+                ["map_select" in json.dumps(x["tools"]) for x in configs],
+                [False, True, False],
+            )
+            self.assertEqual(
+                ["campaign_map" in x["instructions"] for x in configs],
+                [False, True, False],
+            )
+            messages = [
+                c.kwargs["item"]
+                for c in sent
+                if c.args[0] == "conversation.item.create"
+                and c.kwargs["item"]["type"] == "message"
+            ]
+            self.assertEqual(
+                [x["id"] for x in messages], ["goal", "frame_1", "frame_2", "frame_3"]
+            )
+            views = [json.loads(x["content"][0]["text"]) for x in messages[1:]]
+            self.assertEqual(
+                [v["foreground"]["executable"] for v in views],
+                ["A.exe", "B.exe", "C.exe"],
+            )
+            self.assertEqual(["campaign_map" in v for v in views], [False, True, False])
+            self.assertTrue(all(not v["last_steps"] for v in views))
+            self.assertEqual(model.frames, ["frame_3"])
+
+    def test_generic_verification_uses_the_goal_without_travel_assumptions(self):
+        model = Models.__new__(Models)
+        model.decide = Mock()
+        model.verify(Mock(), FINISH, {})
+        evidence = model.decide.call_args.args[2][0]["instructions"]
+        self.assertNotIn("arrival", evidence)
+        self.assertNotIn("map", evidence)
+        self.assertNotIn("travel", json.dumps(tool_spec(True)))
+
     def test_send_goal_once_and_keep_bounded_frames(self):
         m = Models.__new__(Models)
         m.goal = "go"
+        m.map_enabled = False
         m.frames = []
         m.call = None
         m.text_enabled = True
@@ -446,7 +586,7 @@ class Protocol(unittest.TestCase):
 
         def answer(kind):
             if kind == "conversation.item.deleted":
-                return dict(item_id="frame_2")
+                return dict(item_id=f"frame_{turn - 2}")
             call = dict(
                 type="function_call",
                 status="completed",
@@ -465,7 +605,7 @@ class Protocol(unittest.TestCase):
             m.propose(
                 Image.new("RGB", (240, 144)),
                 turn,
-                dict(grid_size={"columns": 12, "rows": 12}),
+                {},
                 {},
             )
         messages = [
@@ -476,9 +616,11 @@ class Protocol(unittest.TestCase):
         ]
         self.assertEqual(
             [json.loads(x["content"][0]["text"]).get("goal") for x in messages],
-            ["go", None, None, None],
+            ["go", None, None, None, None],
         )
-        self.assertEqual(m.frames, ["frame_1", "frame_3", "frame_4"])
+        for message in messages[1:]:
+            self.assertEqual(message["content"][1], part(Image.new("RGB", (240, 144))))
+        self.assertEqual(m.frames, ["frame_3", "frame_4"])
         self.assertEqual(m.tokens, 400)
 
     def test_empty_candidates_hand_control_back(self):
@@ -500,7 +642,7 @@ class Protocol(unittest.TestCase):
                         Image.new("RGB", (240, 144)),
                         1,
                         {"C0": c},
-                        dict(grid_size={"columns": 12, "rows": 12}),
+                        {},
                     ),
                     "C0",
                 )
@@ -528,7 +670,7 @@ class Protocol(unittest.TestCase):
                     Image.new("RGB", (240, 144)),
                     1,
                     {"C0": LABEL, "C1": KEY},
-                    dict(grid_size={"columns": 12, "rows": 12}),
+                    {},
                 )
         self.assertEqual(
             m.http.post.call_args.kwargs["json"]["questions"][0]["choices"],
