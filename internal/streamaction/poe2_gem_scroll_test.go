@@ -371,7 +371,7 @@ func TestPoE2GemScroll(t *testing.T) {
 			rep := &fixtureReporter{}
 			hovers := 0
 			raw, err := (Runner{Sleep: func(ctx context.Context, d time.Duration) error {
-				if d == 140*time.Millisecond {
+				if d == 90*time.Millisecond {
 					hovers++
 				}
 				return immediateSleep(ctx, d)

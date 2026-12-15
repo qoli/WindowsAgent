@@ -53,7 +53,8 @@ Omit `gemTab` for a full snapshot.
    across two or more rows, revalidate the pinned list, click the target row
    once and require the expected selection. After a list or section click
    completes, park immediately, then wait 100 ms before reading back the
-   panel. After an arrow key release wait 80 ms. These delays do not
+   panel. After an arrow key release wait 260 ms before the first panel
+   sample to avoid reading the blank loading area. These delays do not
    establish a transition. Require a fresh selection and the layout before
    any item operation. Never skip a page in the scan.
    Discover the layout after opening the stash or changing tabs. After
@@ -95,8 +96,9 @@ Omit `gemTab` for a full snapshot.
    The next level starts at 107 px even after a sparse row. Allow one
    pixel of raster rounding in pitch and translation. Exclude clipped
    rows. Never use a partially visible slot or the footer as a landing.
-   Copy occupied slots once with the same fixed-slot reader as other special
-   pages. Park and check the unchanged view on a newer frame. Read the footer
+   After verified pointer movement to an occupied centre, wait 90 ms
+   for gems or 140 ms for a slot in a special section. Copy once.
+   Park and check the unchanged view on a newer frame. Read the gem footer
    via PP-OCR. Missing copies stay unresolved. Only an unambiguous count
    exceeding the occupied slots, a verified TOP thumb and unambiguous rows
    authorize traversal. Require a fresh unchanged view after OCR. Without

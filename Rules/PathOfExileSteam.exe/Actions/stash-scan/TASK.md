@@ -135,8 +135,8 @@ status concerns observed occupancy and verification, not item identity.
 
 For ML_GRID ITEMS always visit the first actually uncovered nonempty
 slot. A model proposal cannot skip a copy or change a pointer coordinate.
-For a supported prediction, wait 140 ms for a single-cell item with no
-interior probe or 60 ms for a larger item before the single copy.
+For a supported prediction, wait 90 ms for a single-cell item on NORMAL
+or 140 ms on QUAD. Larger items wait 60 ms before the single copy.
 A contrary fresh header or NO_UPDATE requires a physical
 measurement at this position. Never replay the copy at that origin.
 Only a positive size matching a fresh Ctrl+C class's unique fixed
@@ -144,9 +144,17 @@ dimensions and an entirely OCCUPIED in-bounds uncovered rectangle can
 set mlExtent. An explicit type prediction must also match (ML_GRID).
 For an UNKNOWN type with a resolved size, only a fresh exact class in
 the fixed table can confirm the dimensions (ML_SIZE). Preserve UNKNOWN
-in the plan. Independently measure all other rectangles (MEASURE),
-including disagreements, ambiguous extents, unknown occupancy, unplanned
-origins, missing copies and adjacent quad steps.
+in the plan.
+
+An oversized ML rectangle can leave later uncovered cells without a
+proposal. Only on NORMAL, if such a cell is OCCUPIED and this page already
+has a physically measured OCCUPIED item of a fixed 1x1 class, wait 140 ms
+and copy once. A fresh header of a witnessed 1x1 class may resolve this
+cell alone. Emit CLASS_GRID and record its classWitness. Keep the original
+plan. Never mark this as mlExtent or claim a neighbouring cell.
+Independently measure all remaining rectangles (MEASURE), including
+disagreements, ambiguous extents, unknown occupancy, missing copies,
+unwitnessed classes and adjacent quad steps.
 Never treat predictions as physical witnesses. Keep the same interior
 probe budget and failure rules on measured items. Reject a physical
 measurement contradicting the fixed class table. Final occupancy and

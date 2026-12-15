@@ -249,6 +249,12 @@ func (c *planCaller) Call(ctx context.Context, id string, in snapshotObject) (js
 		if c.fault == "no-update" && c.copies == 2 {
 			return raw, nil
 		}
+		if c.fault == "merged-no-update" && c.copies == 2 {
+			return json.RawMessage(`{"status":"NO_UPDATE"}`), nil
+		}
+		if c.fault == "merged-different" && c.copies == 2 {
+			return json.Marshal(snapshotObject{"status": "FRESH", "fields": []string{"項鍊", "普通", "Sample", "-"}})
+		}
 		return json.Marshal(snapshotObject{"status": "FRESH", "fields": []string{"戒指", "普通", "Sample", "-"}})
 	}
 	if id != "poe2/stash-grid" {
@@ -268,7 +274,7 @@ func (c *planCaller) Call(ctx context.Context, id string, in snapshotObject) (js
 			codes[i] = -1
 		}
 		codes[0], codes[1] = int64(0x807fffbfff), int64(0x807fffbfff)
-		if c.fault == "merged" {
+		if strings.HasPrefix(c.fault, "merged") {
 			// The model sees a belt. Live copies reveal two distinct rings.
 			codes[0], codes[1] = 0x1ff5ffc, 0x1fff9fff
 		}
@@ -305,7 +311,7 @@ func (c *planCaller) Call(ctx context.Context, id string, in snapshotObject) (js
 		if i < 2 && c.fault != "empty" {
 			state = "OCCUPIED"
 		}
-		if i == 1 && c.fault == "uncertain" {
+		if (i == 1 && (c.fault == "uncertain" || c.fault == "merged-unknown")) || (i == 0 && c.fault == "merged-unknown-source") {
 			state = "UNKNOWN"
 		}
 		slot.(snapshotObject)["state"] = state
@@ -331,7 +337,8 @@ func TestPoE2StashPlannedScan(t *testing.T) {
 	faults := map[string]string{"service": "model invocation failed", "missing": "Incomplete stash profiles", "contradiction": "disagrees", "stale-profile": "Stale stash profiles", "late-profile": "Stale stash sweep", "incomplete": "Incomplete stash plan", "unbound": "schema", "gems": "schema", "currency": "schema", "copy": "schema", "foreign": "foreign clipboard"}
 	faults["sampling"] = "Stash model sampling mismatch"
 	faults["bad-details"] = "Invalid stash column samples"
-	for _, test := range []string{"success", "grid", "empty", "uncertain", "merged", "service", "missing", "contradiction", "stale-profile", "late-profile", "incomplete", "unbound", "currency", "gems", "copy", "foreign", "no-update", "details", "wrong-class", "bad-details", "sampling", "shape-only"} {
+	for _, test := range []string{"success", "grid", "empty", "uncertain", "merged", "merged-different", "merged-no-update", "merged-unknown", "merged-unknown-source",
+		"service", "missing", "contradiction", "stale-profile", "late-profile", "incomplete", "unbound", "currency", "gems", "copy", "foreign", "no-update", "details", "wrong-class", "bad-details", "sampling", "shape-only"} {
 		t.Run(test, func(t *testing.T) {
 			c := &planCaller{stashCaller: &stashCaller{move: move, copyPkg: copyPkg, fault: test}, model: model}
 			inputs := snapshotObject{"layout": "NORMAL", "mode": "ITEMS", "modifier": "CTRL", "expectedProcessId": 7, "maxProbes": 8, "expectedTab": snapshotObject{"index": 1, "count": 4}, "extentPolicy": "ML_GRID"}
@@ -354,8 +361,8 @@ func TestPoE2StashPlannedScan(t *testing.T) {
 				waits[d]++
 				return ctx.Err()
 			}}).Run(context.Background(), pkg, inputs, c, rep)
-			if test == "success" && (waits[140*time.Millisecond] != 2 || waits[60*time.Millisecond] != 0) {
-				t.Fatal("single-cell copies did not receive their full hover interval", waits)
+			if test == "success" && (waits[90*time.Millisecond] != 2 || waits[60*time.Millisecond] != 0 || waits[140*time.Millisecond] != 0) {
+				t.Fatal("normal single-cell copies did not receive their hover interval", waits)
 			}
 			if failure := faults[test]; failure != "" {
 				if err == nil || !strings.Contains(err.Error(), failure) {
@@ -376,8 +383,9 @@ func TestPoE2StashPlannedScan(t *testing.T) {
 				ExtentPolicy, Result string
 				Copied               int
 				Cells                []struct {
-					MLExtent  bool
-					ItemClass string
+					MLExtent     bool
+					ItemClass    string
+					ClassWitness int
 				}
 				LandingPlan struct {
 					Sampling string
@@ -413,13 +421,44 @@ func TestPoE2StashPlannedScan(t *testing.T) {
 				}
 				return
 			}
-			if result.Result != "COMPLETE" || result.Copied != 2 || result.Cells[0].ItemClass != "戒指" || result.Cells[1].ItemClass != "戒指" {
-				t.Fatal("lost copied results")
-			}
-			if test == "merged" {
-				if c.measured != 2 || len(points) != 1 || points[0].PredictedClass != "腰帶" || points[0].Width != 2 || result.Cells[0].MLExtent || result.Cells[1].MLExtent {
+			if strings.HasPrefix(test, "merged") {
+				if len(points) != 1 || points[0].PredictedClass != "腰帶" || points[0].Width != 2 || result.Cells[0].MLExtent || result.Cells[1].MLExtent || result.Cells[0].ClassWitness != 0 {
 					t.Fatal("prediction overrode independent observations", points)
 				}
+				witness, classEvents := 0, 0
+				for _, payload := range rep.payloads {
+					if strings.Contains(string(payload), `"CLASS_GRID"`) {
+						classEvents++
+					}
+				}
+				if test == "merged" {
+					witness = 1
+				}
+				if c.measured != 2-witness || result.Cells[1].ClassWitness != witness || classEvents != witness {
+					t.Fatal("incorrect singleton proof", c.measured, result.Cells[1], classEvents)
+				}
+				wantWaits := 1
+				if strings.HasPrefix(test, "merged-unknown") {
+					wantWaits = 0
+				}
+				if waits[140*time.Millisecond] != wantWaits {
+					t.Fatal("unexpected wait for uncovered cell", waits)
+				}
+				if test == "merged-no-update" {
+					if result.Result != "PARTIAL" || result.Copied != 1 || result.Cells[1].ItemClass != "" {
+						t.Fatal("missing second header was trusted")
+					}
+					return
+				}
+			}
+			wantClass := "戒指"
+			if test == "merged-different" {
+				wantClass = "項鍊"
+			}
+			if result.Result != "COMPLETE" || result.Copied != 2 || result.Cells[0].ItemClass != "戒指" || result.Cells[1].ItemClass != wantClass {
+				t.Fatal("lost copied results")
+			}
+			if strings.HasPrefix(test, "merged") {
 				return
 			}
 			wantMeasure := test == "uncertain" || test == "wrong-class"

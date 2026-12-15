@@ -118,7 +118,9 @@ def navigate(p, index):
     key = "RIGHT" if index > p["selected"] else "LEFT"
     event("NAVIGATE", "ROW_VERIFIED", p["selected"], p["tabCount"], key)
     action.call(id="poe2/snapshot-key", inputs={"key": key})
-    task.sleep(milliseconds=80)
+    # The pinned selector appears before the page. Sampling the grey
+    # placeholder first usually costs an entire extra panel observation.
+    task.sleep(milliseconds=260)
     return verify_page(p, index)
 
 def gem_count(pid, after):
@@ -176,7 +178,8 @@ def special_items(pid, section, candidates, modifier, budget, items, unresolved,
         if section == None:
             point["gemViewport"] = True
         action.call(id="poe2/stash-move", inputs=point)
-        task.sleep(milliseconds=140)
+        # Socketable and fragment slots need more time than the gem list.
+        task.sleep(milliseconds=90 if section == None else 140)
         copy = action.call(id="poe2/stash-copy", inputs=dict(point, modifier=modifier))
         if copy["status"] != "FRESH":
             unresolved.append(dict(loc, reason="NO_UPDATE"))

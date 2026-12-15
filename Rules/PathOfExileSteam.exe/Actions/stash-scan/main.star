@@ -312,21 +312,29 @@ def main(ctx):
                 # Always confirm the new hover before a short quad step.
                 adjacent = layout == "QUAD" and last_origin == (slot["row"], slot["column"]-1)
                 last_origin = (slot["row"], slot["column"])
-                can_copy_first = eligible_prediction(proposal, slots, covered) if ml else bool(witnesses)
+                # An oversized prediction can leave later origins without a
+                # proposal. Only a measured singleton can witness these cells.
+                use_class = not ml or (not proposal and layout == "NORMAL" and slot["state"] == "OCCUPIED")
+                can_copy_first = bool(witnesses) if use_class else eligible_prediction(proposal, slots, covered)
                 if can_copy_first and not adjacent:
-                    # A single-cell item has no independent interior probe.
-                    singleton = ml and proposal["width"] == 1 and proposal["height"] == 1
-                    task.sleep(milliseconds=140 if singleton else 60)
+                    if ml and use_class:
+                        task.sleep(milliseconds=140)
+                    elif ml and proposal["width"] == 1 and proposal["height"] == 1:
+                        task.sleep(milliseconds=140 if layout == "QUAD" else 90)
+                    else:
+                        task.sleep(milliseconds=60)
                     result = copy_slot(point, ctx.inputs["modifier"], i+1, copied)
                     if result["status"] == "FRESH":
                         kind = result["fields"][0]
-                        if ml and proposal["predictedClass"] in [kind, "UNKNOWN"] and FIXED_EXTENTS.get(kind) == (proposal["width"], proposal["height"]):
-                            resolved = claim(entry, slots, covered, proposal["width"], proposal["height"], predicted=True)
-                        elif not ml and kind in witnesses:
+                        if use_class and kind in witnesses:
                             width, height = FIXED_EXTENTS[kind]
                             resolved = claim(entry, slots, covered, width, height, witnesses[kind])
+                        elif not use_class and proposal["predictedClass"] in [kind, "UNKNOWN"] and FIXED_EXTENTS.get(kind) == (proposal["width"], proposal["height"]):
+                            resolved = claim(entry, slots, covered, proposal["width"], proposal["height"], predicted=True)
                 phase = policy if resolved else "MEASURE"
-                if ml and resolved and proposal["predictedClass"] == "UNKNOWN":
+                if resolved and use_class:
+                    phase = "CLASS_GRID"
+                elif resolved and proposal["predictedClass"] == "UNKNOWN":
                     phase = "ML_SIZE"
                 progress(phase, i+1, copied)
             elif mode == "COPY" or layout == "GEMS_VISIBLE":
@@ -355,7 +363,7 @@ def main(ctx):
                         if kind in FIXED_EXTENTS:
                             if (entry["width"], entry["height"]) != FIXED_EXTENTS[kind]:
                                 fail("Stash class extent mismatch")
-                            if not ml:
+                            if not ml or (slot["state"] == "OCCUPIED" and FIXED_EXTENTS[kind] == (1, 1)):
                                 witnesses[kind] = i+1
                     copied += 1
         cells.append(entry)

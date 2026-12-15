@@ -21,7 +21,7 @@ type snapshotUI struct {
 	commands, children                                []string
 	sleep                                             func(context.Context, time.Duration) error
 	tab, section, clock, clicks, checks, scans, moves int
-	measurements, jumps                               int
+	measurements, jumps, fixedCopies                  int
 	switchReads, detections                           int
 	tabKeys, currencyReads                            int
 	firstCurrency                                     string
@@ -335,7 +335,7 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			out["checked"], out["measurement"] = 96, "TRIAL_GRID"
 			out["trialGroup"], out["trialPage"], out["trialCounts"] = 1, 1, []int{0, 0}
 		}
-		if u.fault == "fixed-slot" && u.section == 1 {
+		if (u.fault == "fixed-slot" || u.fault == "fixed-no-update") && u.section == 1 {
 			out["measurement"] = "FIXED_SLOTS"
 			out["candidates"] = []snapshotObject{{"row": 1, "column": 1, "x": 364, "y": 348, "state": "OCCUPIED"}}
 		}
@@ -355,8 +355,13 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			out = snapshotObject{"status": "FRESH", "fields": []string{"Sample", "Normal", "Gem", "-"}}
 			break
 		}
-		if u.fault != "fixed-slot" || u.measurements != 1 || u.section != 1 || fmt.Sprint(in["x"]) != "364" || fmt.Sprint(in["y"]) != "348" || in["modifier"] != "CTRL" {
+		u.fixedCopies++
+		if (u.fault != "fixed-slot" && u.fault != "fixed-no-update") || u.fixedCopies != 1 || u.measurements != 1 || u.section != 1 || fmt.Sprint(in["x"]) != "364" || fmt.Sprint(in["y"]) != "348" || in["modifier"] != "CTRL" {
 			return nil, errors.New("unexpected special copy")
+		}
+		if u.fault == "fixed-no-update" {
+			out = snapshotObject{"status": "NO_UPDATE"}
+			break
 		}
 		out = snapshotObject{"status": "FRESH", "fields": []string{"Sample", "Normal", "Example", "3 / 10"}}
 	case "poe2/currency-scan":
@@ -554,7 +559,7 @@ func TestPoE2Snapshot(t *testing.T) {
 		"grid-stale":    "STALE_FRAME", "grid-selection": "TAB_CHANGED", "grid-count": "TAB_CHANGED", "grid-source": "SCAN_SOURCE", "grid-policy": "SCAN_SOURCE", "grid-plan": "SCAN_SOURCE",
 	}
 	for _, test := range []string{
-		"success", "controller", "transition-delay", "settling-label", "forward", "open", "open-stash", "blocked-close", "missing-gem", "unsupported", "counter", "fixed-slot",
+		"success", "controller", "transition-delay", "settling-label", "forward", "open", "open-stash", "blocked-close", "missing-gem", "unsupported", "counter", "fixed-slot", "fixed-no-update",
 		"invalid", "guild", "ambiguous", "ignored", "moved", "lost", "stale", "provider", "cancel", "stuck",
 		"section", "not-opened", "broken", "content-changed", "selection-changed", "missed-tab", "stale-section",
 		"late-open", "late-tab", "late-pid", "late-selection", "late-count", "late-stale", "late-child", "changed-known",
@@ -592,8 +597,8 @@ func TestPoE2Snapshot(t *testing.T) {
 			if (test == "ambiguous" || test == "moved" || test == "provider") && u.detections != 1 {
 				t.Fatalf("repeated detection after a terminal failure: %d", u.detections)
 			}
-			if test == "success" && (delays[80*time.Millisecond] != u.tabKeys || delays[100*time.Millisecond] != u.jumps+4 ||
-				delays[140*time.Millisecond] != 1 || delays[150*time.Millisecond] != 0 || delays[190*time.Millisecond] != 0 ||
+			if test == "success" && (delays[260*time.Millisecond] != u.tabKeys || delays[100*time.Millisecond] != u.jumps+4 ||
+				delays[90*time.Millisecond] != 1 || delays[150*time.Millisecond] != 0 || delays[190*time.Millisecond] != 0 ||
 				delays[4*time.Second] != 1) {
 				t.Fatalf("navigation waits or character hold changed: %v", delays)
 			}
@@ -610,7 +615,7 @@ func TestPoE2Snapshot(t *testing.T) {
 			if settles != wantSettle {
 				t.Fatalf("settles=%d, want %d", settles, wantSettle)
 			}
-			if test == "late-tab" && (u.tabKeys != 4 || u.currencyReads != 3) {
+			if test == "late-tab" && (u.tabKeys != 4 || u.currencyReads != 3 || delays[260*time.Millisecond] != u.tabKeys || delays[160*time.Millisecond] != 1) {
 				t.Fatalf("expected one observation without extra navigation, keys=%d reads=%d", u.tabKeys, u.currencyReads)
 			}
 			if want := failures[test]; want != "" {
@@ -659,6 +664,7 @@ func TestPoE2Snapshot(t *testing.T) {
 						Index          int
 						Layout, Result string
 						Items          []snapshotObject
+						Unresolved     []snapshotObject
 					}
 				}
 			}
@@ -666,15 +672,24 @@ func TestPoE2Snapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := "COMPLETE"
-			if test == "missing-gem" || test == "unsupported" || test == "counter" {
+			if test == "missing-gem" || test == "unsupported" || test == "counter" || test == "fixed-no-update" {
 				want = "PARTIAL"
 			}
 			if result.Stash.Result != want || len(result.Stash.Tabs) != 4 || u.scans != 2 || u.clicks != 1 || u.section != 2 || u.tab != 3 {
 				t.Fatalf("wrong coverage %+v", result.Stash)
 			}
-			if test == "fixed-slot" && (delays[140*time.Millisecond] != 2 || delays[180*time.Millisecond] != 4 || u.measurements != 6 ||
-				len(result.Stash.Tabs[1].Items) != 1 || fmt.Sprint(result.Stash.Tabs[1].Items[0]["stackSize"]) != "3") {
-				t.Fatalf("fixed slot copy or verification changed: %v", delays)
+			if test == "fixed-slot" || test == "fixed-no-update" {
+				if delays[90*time.Millisecond] != 1 || delays[140*time.Millisecond] != 1 || delays[180*time.Millisecond] != 4 || u.measurements != 6 || u.fixedCopies != 1 {
+					t.Fatalf("fixed slot copy or verification changed: %v", delays)
+				}
+				page := result.Stash.Tabs[1]
+				if test == "fixed-no-update" {
+					if page.Result != "PARTIAL" || len(page.Items) != 0 || len(page.Unresolved) != 1 || page.Unresolved[0]["reason"] != "NO_UPDATE" {
+						t.Fatalf("missing fixed slot header not reported: %+v", page)
+					}
+				} else if len(page.Items) != 1 || fmt.Sprint(page.Items[0]["stackSize"]) != "3" {
+					t.Fatalf("wrong fixed slot contents: %+v", page)
+				}
 			}
 			for i, tab := range result.Stash.Tabs {
 				if tab.Index != i+1 {
