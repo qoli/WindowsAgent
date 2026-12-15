@@ -110,8 +110,11 @@ The model supplies neither the search boundaries nor the click point.
 The tool owns the crop policy. The prototype searches the cell and its
 immediate neighbors, clipped at the screen edges. For example, on a
 2560×1440 screen, `[6,7]` yields `[853,1493) × [600,960)` in native pixels.
-Locate one complete exact label on the
-unmarked crop, translate the result back to native coordinates once and
+When a unique high-confidence match touches a crop boundary, PP-OCR expands
+only the touched edges by one cell, at most twice per stage, within the same frame.
+Preflight starts from the resulting region. Rank complete labels using text similarity and OCR confidence. Require a clear
+winner and identical observed text at preflight. Translate the result back to
+native coordinates once and
 revalidate it on a fresh frame before input. A missing, ambiguous, clipped
 or moved label cannot authorize a click at the region center.
 

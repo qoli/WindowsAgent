@@ -22,12 +22,14 @@ Live game navigation with this revision still needs acceptance.
    one candidate ID or `ESCALATE`. It cannot change arguments or invent a
    point. Escalation returns control to the Harness without executing a tool.
 4. A selected `click_text` starts local PP-OCR on the specified part of the
-   unmarked native frame. The Harness requires a unique exact label. It
+   unmarked native frame. The Harness scores complete labels and requires a clear winner. It
    checks the same area on a fresh capture before dispatch. The originally
    resolved point must still be near the new center. Box overlap must be
    at least 0.75 IoU and luminance correlation within the original label
-   must be at least 0.90. Global scene changes still veto input. No automatic search
-   expansion, fuzzy matches, guessed clicks or retries occur.
+   must be at least 0.90. Global scene changes still veto input. On `TEXT_CLIPPED`, PP-OCR expands each touched edge by one virtual cell
+   and reads the same image again, at most twice per stage. The full match
+   must contain the original center. Preflight starts with the resolved crop.
+   Expansion never triggers another proposal or repeats an input.
    A selected `map_select` resolves a unique area name using the current
    chapter's cache. The Harness owns both forms of pointer placement.
 5. After input, the Harness takes a new full capture and returns the observed
@@ -103,10 +105,17 @@ For example, a proposal for a label in the lower part of a screen might be
   pointer coordinates, key sequences and view manipulation.
 - The CPU detector preserves aspect ratio, limits small crops to 2×
   enlargement and caps the input at 1280×1536. Recognition uses the
-  pinned w480 graph. The exact string, punctuation, case and script must
-  match. Clipped, duplicate and low confidence labels cause escalation.
-  This path is designed for horizontal UI labels. Confidence thresholds
-  are heuristics and visual ambiguity remains possible.
+  pinned w480 graph. This path is designed for horizontal UI labels.
+- Normalize Unicode NFC, case and spacing. Compare whole labels by normalized
+  Levenshtein similarity. Allow minor separators before spaces and one edit
+  per alphabetic word of at least eight characters (longer spelling), keeping
+  the first character. Preserve numeric tokens and short words.
+- Require similarity ≥ 0.87, recognition ≥ 0.85 and detection ≥ 0.55.
+  The heuristic score weights these signals at 60%, 30% and 10% respectively.
+  Require a score ≥ 0.88 and a lead ≥ 0.05 over the next eligible text match.
+  Duplicate winners, ambiguous results and unresolved clipping stop the click.
+  The fresh capture must reproduce the selected OCR string exactly and pass
+  the existing geometry and pixel checks. Scores are uncalibrated.
 
 ## Run from the checkout root
 

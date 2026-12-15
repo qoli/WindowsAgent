@@ -74,7 +74,7 @@ def main():
         type=int,
         choices=range(4),
         default=0,
-        help="New proposal budget after missing or clipped text, per input",
+        help="New proposal budget after missing text, per input",
     )
     p.add_argument("--seconds", type=int, default=180)
     p.add_argument("--turns", type=int, default=12)

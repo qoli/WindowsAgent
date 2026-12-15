@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw
 from .keys import literal_key
 from .loop import Controller
 from .models import ESCAPE, Models, part, tool_spec, validate
-from .ppocr import Match, unique
+from .ppocr import Match, PPOCR, unique
 from .runtime import Stop
 from .view import View, markers
 from .windows import Binding, Frame, Windows
@@ -251,7 +251,7 @@ class Proposals(unittest.TestCase):
                     map_enabled=True,
                 )
 
-    def test_only_unique_exact_and_confident_match(self):
+    def test_only_unique_and_confident_match(self):
         roi = View.ocr_region((2560, 1440), LABEL["poi"])
         self.assertEqual(unique([HIT], HIT.text, roi).center, (1547, 1168))
         for lines, code in [
@@ -264,6 +264,94 @@ class Proposals(unittest.TestCase):
             with self.subTest(code=code), self.assertRaisesRegex(Stop, code) as failure:
                 unique(lines, HIT.text, roi)
             self.assertEqual(failure.exception.state, "ESCALATED")
+
+    def test_fuzzy_matching_and_guardrails(self):
+        roi = View.full((2560, 1440))
+        for observed, request in [
+            ("Apps, settings, and documents", "Apps, settings and documents"),
+            ("Settings", "Setings"),
+            ("Continue", " CONTINUE "),
+        ]:
+            result = Match(observed, HIT.box, 0.95, 0.98)
+            self.assertEqual(unique([result], request, roi), result)
+        for observed, request in [
+            ("Take 12 items", "Take 11 items"),
+            ("Delete all documents", "Delete documents"),
+            ("Turn on notifications", "Turn off notifications"),
+            ("Open", "Oven"),
+            ("Deactivate account", "Activate account"),
+        ]:
+            with self.assertRaisesRegex(Stop, "TEXT_NOT_FOUND"):
+                unique([Match(observed, HIT.box, 1, 1)], request, roi)
+
+    def test_fuzzy_score_and_margin(self):
+        roi = View.full((2560, 1440))
+        with self.assertRaisesRegex(Stop, "TEXT_LOW_CONFIDENCE"):
+            unique([Match("Settings", HIT.box, 0.6, 0.86)], "Setings", roi)
+        labels = [
+            Match(s, HIT.box, 0.96, 0.98)
+            for s in ("Open settings, and documents", "Open settings and documents")
+        ]
+        for order in (labels, labels[::-1]):
+            with self.assertRaisesRegex(Stop, "TEXT_AMBIGUOUS"):
+                unique(order, "Open settings and documents", roi)
+
+
+class Expansion(unittest.TestCase):
+    def setUp(self):
+        self.reader = PPOCR(Mock(), None)
+        self.reader.read = Mock()
+        self.frame = Mock()
+        self.frame.image.size = (1200, 1200)
+        self.c = dict(LABEL, poi=[6, 6])
+        self.original = View(400, 400, 700, 700)
+        self.cut = Match(LABEL["text"], View(400, 450, 700, 470), 1, 1)
+
+    def resolve(self):
+        return self.reader.resolve(self.frame, self.c, 1, "selected")
+
+    def test_fuzzy_hit_can_expand(self):
+        self.c["text"] = "Contnue"
+        self.reader.read.side_effect = [
+            [self.cut],
+            [Match("Continue", View(390, 450, 710, 470), 1, 1)],
+        ]
+        self.assertEqual(self.resolve().region, View(300, 400, 800, 700))
+
+    def test_grow_only_touched_edges(self):
+        hit = Match(self.cut.text, View(390, 450, 710, 470), 1, 1)
+        self.reader.read.side_effect = [[self.cut], [hit]]
+        self.assertEqual(self.resolve().region, View(300, 400, 800, 700))
+        self.assertEqual(
+            self.reader.read.call_args_list,
+            [
+                call(self.frame.image, self.original),
+                call(self.frame.image, View(300, 400, 800, 700)),
+            ],
+        )
+
+    def test_expansion_cannot_retarget_or_accept_duplicates(self):
+        shifted = Match(self.cut.text, View(320, 450, 380, 470), 1, 1)
+        for lines, code in [
+            ([shifted], "TEXT_MOVED"),
+            ([self.cut, shifted], "TEXT_AMBIGUOUS"),
+            ([], "TEXT_NOT_FOUND"),
+        ]:
+            self.reader.read.side_effect = [[self.cut], lines]
+            with self.assertRaisesRegex(Stop, code):
+                self.resolve()
+
+    def test_limit_and_screen_edge(self):
+        self.reader.read.side_effect = lambda im, r: [Match(self.cut.text, r, 1, 1)]
+        with self.assertRaisesRegex(Stop, "TEXT_CLIPPED"):
+            self.resolve()
+        self.assertEqual(self.reader.read.call_count, 3)
+        self.c["poi"] = [1, 1]
+        self.reader.read.side_effect = [
+            [Match(self.cut.text, View(0, 20, 30, 50), 1, 1)]
+        ]
+        with self.assertRaisesRegex(Stop, "TEXT_CLIPPED"):
+            self.resolve()
 
 
 class Loop(unittest.TestCase):
@@ -407,9 +495,21 @@ class Loop(unittest.TestCase):
         args = self.windows.dispatch.call_args.args
         self.assertEqual(args[:3], (self.frame, "click_text", (1547, 1168)))
         args[3](self.after)
-        self.ocr.resolve.assert_called_with(self.after, LABEL, 1, "preflight")
+        self.ocr.resolve.assert_called_with(
+            self.after,
+            LABEL,
+            1,
+            "preflight",
+            region=View.ocr_region(self.frame.image.size, LABEL["poi"]),
+        )
         self.models.verify.assert_called_once()
         self.assertNotIn("grid_size", self.models.propose.call_args.args[2])
+
+    def test_preflight_rejects_changed_ocr_text(self):
+        _, verify = self.ctrl.text_target(self.frame, LABEL, 1)
+        self.ocr.resolve.return_value = Match("Contnue", HIT.box, 1, 1)
+        with self.assertRaisesRegex(Stop, "TEXT_CHANGED"):
+            verify(self.after)
 
     def test_moved_text_does_not_retarget(self):
         self.steps(LABEL)

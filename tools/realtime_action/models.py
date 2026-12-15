@@ -43,7 +43,7 @@ TEXT_PROMPT = """
 
 click_text: Copy the complete visible interactive label into text. Describe its purpose in target.
 Estimate poi as described in the tool schema.
-PP-OCR locates the exact label after selection."""
+PP-OCR checks similarity and confidence and locates the label after selection."""
 
 MAP_PROMPT = """
 
@@ -421,7 +421,7 @@ class Models:
         )
         if self.text_enabled:
             q["instructions"] += (
-                " For click_text require the exact interactive label near poi on the virtual 12x12 grid [column, row] counting from [1, 1] at top left."
+                " For click_text require a matching complete interactive label near poi on the virtual 12x12 grid [column, row] counting from [1, 1] at top left."
             )
         if "campaign_map" in context:
             q["instructions"] += (

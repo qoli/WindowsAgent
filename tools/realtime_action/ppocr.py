@@ -1,13 +1,15 @@
 """Explicit Harness CPU path. Only a selected click_text may start recognition."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import math
+import re
 import time
+import unicodedata
 
 from .runtime import Stop
-from .view import View
+from .view import CELLS, View
 
 # tools/ppocr-model/prepare.py, PP-OCRv6 small, recognition width 480.
 HASHES = {
@@ -25,6 +27,7 @@ class Match:
     box: View
     detection: float
     recognition: float
+    region: View | None = None
 
     @property
     def center(self):
@@ -33,16 +36,99 @@ class Match:
         ) // 2
 
 
-def unique(lines, text, region):
-    # Never change the label, widen the tool's search area, or pick by proximity.
-    hits = [m for m in lines if m.text == text]
-    if not hits:
+MIN_SIMILARITY = 0.87
+MIN_SCORE = 0.88
+MIN_MARGIN = 0.05
+
+
+def normalized(text):
+    return " ".join(unicodedata.normalize("NFC", text).casefold().split())
+
+
+def edit_distance(a, b):
+    """Full-string Levenshtein distance."""
+    row = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        prev, row = row, [i]
+        for j, cb in enumerate(b, 1):
+            row.append(min(prev[j] + 1, row[-1] + 1, prev[j - 1] + (ca != cb)))
+    return row[-1]
+
+
+def similarity(a, b):
+    if not a or not b:
+        return 0.0
+    if a == b:
+        return 1.0
+    length = max(len(a), len(b))
+    if min(len(a), len(b)) < MIN_SIMILARITY * length:
+        return 0.0
+
+    # Permit separator variation between words. Keep numbers, signs and
+    # short words intact, even when they occur in a much longer label.
+    def words(label):
+        return re.sub(r"(?<=[^\W\d_])[,，;；:：、](?= )", "", label).split()
+
+    left, right = words(a), words(b)
+    if len(left) != len(right):
+        return 0.0
+    for x, y in zip(left, right):
+        if x == y:
+            continue
+        if (
+            max(len(x), len(y)) < 8
+            or not x.isalpha()
+            or not y.isalpha()
+            or x[0] != y[0]
+            or edit_distance(x, y) > 1
+        ):
+            return 0.0
+    return 1 - edit_distance(a, b) / length
+
+
+def best_match(lines, text, evidence):
+    target = normalized(text)
+    ranked = []
+    for line in lines:
+        value = normalized(line.text)
+        sim = similarity(target, value)
+        if sim < MIN_SIMILARITY:
+            continue
+        if not (0 <= line.detection <= 1 and 0 <= line.recognition <= 1):
+            raise Stop("TEXT_LOW_CONFIDENCE", "ESCALATED")
+        score = 0.6 * sim + 0.3 * line.recognition + 0.1 * line.detection
+        ranked.append((score, sim, line))
+    if not ranked:
         raise Stop("TEXT_NOT_FOUND", "ESCALATED")
-    if len(hits) != 1:
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    score, sim, hit = ranked[0]
+    margin = score - ranked[1][0] if len(ranked) > 1 else None
+    if evidence is not None:
+        evidence.update(
+            similarity=round(sim, 5),
+            score=round(score, 5),
+            margin=None if margin is None else round(margin, 5),
+            detection=round(hit.detection, 5),
+            recognition=round(hit.recognition, 5),
+        )
+    if margin is not None and (
+        margin < MIN_MARGIN
+        or any(
+            normalized(m.text) in (target, normalized(hit.text))
+            for _, _, m in ranked[1:]
+        )
+    ):
         raise Stop("TEXT_AMBIGUOUS", "ESCALATED")
-    hit = hits[0]
-    if not (0.55 <= hit.detection <= 1 and 0.85 <= hit.recognition <= 1):
+    if hit.detection < 0.55 or hit.recognition < 0.85 or score < MIN_SCORE:
         raise Stop("TEXT_LOW_CONFIDENCE", "ESCALATED")
+    return hit
+
+
+def unique(lines, text, region):
+    return check_bounds(best_match(lines, text, None), region)
+
+
+def check_bounds(hit, region):
     if not (
         region.left < hit.box.left < hit.box.right < region.right
         and region.top < hit.box.top < hit.box.bottom < region.bottom
@@ -193,32 +279,67 @@ class PPOCR:
             lines.append(Match(text, native, score, confidence))
         return lines
 
-    def resolve(self, frame, candidate, turn, stage):
+    def resolve(self, frame, candidate, turn, stage, *, region=None):
         start = time.monotonic()
-        region = View.ocr_region(frame.image.size, candidate["poi"])
-        lines = self.read(frame.image, region)
-        self.run.check()
-        meta = dict(
-            view=turn,
-            stage=stage,
-            capture=frame.id,
-            poi=candidate["poi"],
-            native=region.bounds(),
-            label=candidate["text"],
-            count=len(lines),
-            ms=round((time.monotonic() - start) * 1000),
-        )
-        try:
-            hit = unique(lines, candidate["text"], region)
-        except Stop as reason:
-            self.run.event("ocr.rejected", **meta, code=reason.code)
-            raise
-        self.run.event(
-            "ocr.matched",
-            **meta,
-            box=hit.box.bounds(),
-            nativePoint=hit.center,
-            detection=round(hit.detection, 5),
-            recognition=round(hit.recognition, 5),
-        )
-        return hit
+        w, h = frame.image.size
+        region = region or View.ocr_region(frame.image.size, candidate["poi"])
+        anchor = None
+        for attempt in range(3):
+            self.run.check()
+            lines = self.read(frame.image, region)
+            self.run.check()
+            meta = dict(
+                view=turn,
+                stage=stage,
+                capture=frame.id,
+                poi=candidate["poi"],
+                native=region.bounds(),
+                label=candidate["text"],
+                count=len(lines),
+                attempt=attempt + 1,
+                ms=round((time.monotonic() - start) * 1000),
+            )
+            try:
+                hit = best_match(lines, candidate["text"], meta)
+                check_bounds(hit, region)
+            except Stop as reason:
+                if reason.code == "TEXT_CLIPPED" and attempt < 2:
+                    expanded = expand(region, hit.box, w, h)
+                    if expanded != region:
+                        anchor = anchor or hit.center
+                        self.run.event(
+                            "ocr.expanded",
+                            **meta,
+                            code=reason.code,
+                            expanded=expanded.bounds(),
+                        )
+                        region = expanded
+                        continue
+                self.run.event("ocr.rejected", **meta, code=reason.code)
+                raise
+            if anchor and not (
+                hit.box.left <= anchor[0] < hit.box.right
+                and hit.box.top <= anchor[1] < hit.box.bottom
+            ):
+                self.run.event("ocr.rejected", **meta, code="TEXT_MOVED")
+                raise Stop("TEXT_MOVED", "ESCALATED")
+            self.run.event(
+                "ocr.matched",
+                **meta,
+                box=hit.box.bounds(),
+                nativePoint=hit.center,
+            )
+            return replace(hit, region=region)
+
+
+def expand(region, box, width, height):
+    """Grow only touched edges by one virtual cell, within the same capture."""
+    dx, dy = math.ceil(width / CELLS), math.ceil(height / CELLS)
+    return View(
+        max(0, region.left - dx) if box.left <= region.left else region.left,
+        max(0, region.top - dy) if box.top <= region.top else region.top,
+        min(width, region.right + dx) if box.right >= region.right else region.right,
+        min(height, region.bottom + dy)
+        if box.bottom >= region.bottom
+        else region.bottom,
+    )

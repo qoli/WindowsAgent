@@ -31,13 +31,15 @@ class Controller:
         if self.ocr is None:
             raise Stop("PPOCR_NOT_ENABLED")
         match = self.ocr.resolve(frame, candidate, turn, "selected")
-        roi = View.ocr_region(frame.image.size, candidate["poi"])
+        roi = match.region or View.ocr_region(frame.image.size, candidate["poi"])
         detail = roi.render(frame.image)
         mark_point(detail, roi.project(match.center, detail.size), "X")
         detail.save(self.run.path / f"target-{turn}.png")
 
         def still_visible(fresh):
-            live = self.ocr.resolve(fresh, candidate, turn, "preflight")
+            live = self.ocr.resolve(fresh, candidate, turn, "preflight", region=roi)
+            if live.text != match.text:
+                raise Stop("TEXT_CHANGED", "ESCALATED")
             # Never retarget on a newer frame. The already selected point must
             # remain close to the center of the very same visible text.
             x, y = match.center
@@ -200,7 +202,7 @@ class Controller:
                     point, preflight = self.text_target(frame, c, turn)
                 except Stop as exc:
                     if (
-                        exc.code not in ("TEXT_NOT_FOUND", "TEXT_CLIPPED")
+                        exc.code != "TEXT_NOT_FOUND"
                         or len(text_misses) >= self.text_replans
                     ):
                         raise
