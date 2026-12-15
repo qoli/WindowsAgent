@@ -377,6 +377,34 @@ func TestPoE2SnapshotLabel(t *testing.T) {
 	}
 }
 
+func TestPoE2SnapshotInputMode(t *testing.T) {
+	for _, tc := range []struct {
+		name, panel, mode string
+		left, right       int
+	}{
+		{"red", "HUD", "KEYBOARD", 0xd43d41, 0xd83b41},
+		{"split", "HUD", "CONTROLLER", 0xce3840, 0x307ce4},
+		{"obscured", "UNKNOWN", "UNKNOWN", 0xce3840, 0x454545},
+		{"no-life", "UNKNOWN", "UNKNOWN", 0x111111, 0x307ce4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			frame := &snapshotFrame{pixel: func(x, y int) int {
+				if y < 1300 {
+					return 0
+				}
+				if x < 160 {
+					return tc.left
+				}
+				return tc.right
+			}}
+			got, err := readSnapshotFrame(t, "snapshot-panel", frame, map[string]any{})
+			if err != nil || got["inputMode"] != tc.mode || got["panel"] != tc.panel || frame.calls != 1 || frame.total != 65360 {
+				t.Fatal(got, err, frame.calls, frame.total)
+			}
+		})
+	}
+}
+
 func TestPoE2SnapshotPanel(t *testing.T) {
 	for _, kind := range []string{"HUD", "CHARACTER", "STASH", "dense", "unclear", "hidden-list", "duplicate", "pid", "UNKNOWN"} {
 		t.Run(kind, func(t *testing.T) {

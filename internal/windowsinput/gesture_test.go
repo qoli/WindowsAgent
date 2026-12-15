@@ -136,6 +136,98 @@ func TestMoveKeepsPreflightSampleWithoutResampling(t *testing.T) {
 	}
 }
 
+type sampledPointer struct {
+	fakePointer
+	readings []PointerState
+}
+
+func (d *sampledPointer) sample() (PointerState, error) {
+	d.samples++
+	if d.samples > len(d.readings) {
+		return PointerState{}, errors.New("readback failed")
+	}
+	return d.readings[d.samples-1], nil
+}
+
+func TestUnchangedMoveRechecksOnlyTheReleasedOrigin(t *testing.T) {
+	origin := PointerState{X: 5, Y: 7, SampledAt: time.Unix(10, 0)}
+	old := PointerState{X: 5, Y: 7, SampledAt: origin.SampledAt.Add(2 * time.Millisecond)}
+	target := PointerState{X: 30, Y: 7, SampledAt: old.SampledAt.Add(moveReadbackDelay)}
+	for _, name := range []string{"delayed", "stuck", "drift", "immediate", "same-target", "left", "middle", "right", "late-button", "late-drift", "stale", "read-error", "outside", "cancel", "focus", "focus-after"} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			d := &sampledPointer{readings: []PointerState{origin, old, target}}
+			checks := 0
+			lost := errors.New("changed foreground")
+			g := PointerGesture{Operation: PointerMoveOperation, X: target.X, Y: target.Y, RecheckUnchangedMove: true, CheckForeground: func() error {
+				checks++
+				if name == "cancel" && checks == 3 {
+					cancel()
+				}
+				if name == "focus" && checks == 4 || name == "focus-after" && checks == 5 {
+					return lost
+				}
+				return nil
+			}}
+			want := 3
+			switch name {
+			case "immediate":
+				d.readings[1], want = target, 2
+			case "same-target":
+				g.X, want = origin.X, 2
+			case "drift":
+				d.readings[1].Y, want = 8, 2
+			case "left", "right", "middle":
+				d.readings[1].LeftDown = name == "left"
+				d.readings[1].RightDown = name == "right"
+				d.readings[1].MiddleDown = name == "middle"
+				want = 2
+			case "stuck":
+				d.readings[2].X = origin.X
+			case "late-button":
+				d.readings[2].LeftDown = true
+			case "late-drift":
+				d.readings[2].X++
+			case "stale":
+				d.readings[2].SampledAt = old.SampledAt
+			case "outside":
+				d.readings[2].X = 200
+			case "read-error":
+				d.readings = d.readings[:2]
+			case "cancel", "focus":
+				want = 2
+			}
+			got, err := runGesture(ctx, d, 100, 100, g)
+			if d.samples != want || len(d.moves) != 1 || len(d.buttons) != 0 || d.notches != 0 {
+				t.Fatalf("unexpected readback or input: %+v, %v", d, err)
+			}
+			switch name {
+			case "cancel":
+				if !errors.Is(err, context.Canceled) {
+					t.Fatal(err)
+				}
+			case "focus", "focus-after":
+				if !errors.Is(err, lost) {
+					t.Fatal(err)
+				}
+			case "read-error", "stale", "outside":
+				var e *Error
+				if !errors.As(err, &e) || e.Stage != "sampling-pointer" {
+					t.Fatal(err)
+				}
+			default:
+				if err != nil || got.Observed == nil || *got.Observed != d.readings[want-1] || got.BeforeMove == nil || *got.BeforeMove != origin {
+					t.Fatalf("unexpected observation: %+v %v", got, err)
+				}
+				if want == 3 && (got.FirstReadback == nil || *got.FirstReadback != old) || want == 2 && got.FirstReadback != nil {
+					t.Fatalf("first observation=%v", got.FirstReadback)
+				}
+			}
+		})
+	}
+}
+
 func TestScrollGuardAfterMoveBeforeInjection(t *testing.T) {
 	for _, mode := range []string{"ok", "clipped", "rejected", "cancelled"} {
 		t.Run(mode, func(t *testing.T) {

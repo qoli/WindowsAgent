@@ -169,7 +169,8 @@ func (c *Controller) moveScreen(ctx context.Context, pkg *Package, inputs map[st
 	}
 	evidence, err := c.driver.Gesture(ctx, windowsinput.PointerGesture{
 		Operation: windowsinput.PointerMoveOperation, X: x, Y: y,
-		CheckForeground: func() error { return c.validateBeforeButtonDown(expected) },
+		RecheckUnchangedMove: true,
+		CheckForeground:      func() error { return c.validateBeforeButtonDown(expected) },
 	})
 	if err != nil {
 		return nil, err
@@ -223,6 +224,9 @@ func verifyScreenReadback(operation string, x, y int, evidence windowsinput.Poin
 		if !before.SampledAt.IsZero() {
 			message += " beforeAt=" + before.SampledAt.UTC().Format(time.RFC3339Nano)
 		}
+	}
+	if first := evidence.FirstReadback; first != nil {
+		message += fmt.Sprintf(" first=(%d,%d) firstAt=%s", first.X, first.Y, first.SampledAt.UTC().Format(time.RFC3339Nano))
 	}
 	if state == nil {
 		message += " observed=unavailable"

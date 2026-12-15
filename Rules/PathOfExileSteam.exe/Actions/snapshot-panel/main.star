@@ -270,6 +270,25 @@ def layout(samples, selected, verify):
         return job.fail(code="SNAPSHOT_LAYOUT_CHANGED", message="Missing page signature during verification")
     return "UNSUPPORTED", 0
 
+def hud_mode(orb):
+    # Both layouts have red life on the left. Only the controller has
+    # mana on the right of this same orb. Ignore the divider and rim.
+    life, red, blue = 0, 0, 0
+    for i, v in enumerate(orb):
+        r, g, b = v//65536, v//256%256, v%256
+        if r > max(g, b)+28:
+            life += 1
+            if i%152 >= 108:
+                red += 1
+        elif i%152 >= 108 and b > max(r, g)+25:
+            blue += 1
+    if life >= 520:
+        if red >= 280:
+            return "KEYBOARD"
+        if blue >= 280:
+            return "CONTROLLER"
+    return "UNKNOWN"
+
 def main(ctx):
     verify = ctx.inputs.get("verifyLayout")
     panel_only = ctx.inputs.get("verifyPanel")
@@ -285,9 +304,10 @@ def main(ctx):
     pid, stamp, samples = read_panel(boxes)
     panel = title(samples["TITLE"])
     selected, count, kind, section = 0, 0, "NONE", 0
+    mode = "KEYBOARD" if panel in ["CHARACTER", "STASH"] else "UNKNOWN"
     if panel == "NONE":
-        red = len([v for v in samples["ORB"] if v//65536 > max(v//256%256, v%256)+28])
-        panel = "HUD" if red >= 520 else "UNKNOWN"
+        mode = hud_mode(samples["ORB"])
+        panel = "HUD" if mode != "UNKNOWN" else "UNKNOWN"
     if (panel_only and panel != panel_only) or (tab and panel != "STASH"):
         return job.fail(code="SNAPSHOT_PANEL_MISMATCH", message="Unexpected panel")
     if panel == "STASH":
@@ -303,7 +323,7 @@ def main(ctx):
             kind = "GEMS_VISIBLE"
         else:
             kind, section = layout(samples, selected, verify)
-    result = {"processId": pid, "capturedAt": stamp, "panel": panel,
+    result = {"processId": pid, "capturedAt": stamp, "panel": panel, "inputMode": mode,
               "selected": selected, "tabCount": count, "layout": kind, "section": section}
     if viewport:
         result["gemRows"] = rows

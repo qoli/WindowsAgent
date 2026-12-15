@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["source", "processId", "capturedAt", "initialMode", "inputMode", "panel"],
+  "properties": {
+    "source": {"const": "resident-wgc"},
+    "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+    "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+    "initialMode": {"enum": ["KEYBOARD", "CONTROLLER"]},
+    "inputMode": {"const": "KEYBOARD"},
+    "panel": {"enum": ["HUD", "CHARACTER", "STASH"]}
+  }
+}

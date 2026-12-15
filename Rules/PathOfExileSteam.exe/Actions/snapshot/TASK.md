@@ -12,22 +12,24 @@ filter or concurrent input/clipboard writers. Keep the stash index pinned open
 and all tabs visible (1–24, no folders or scrolling). The camera must show the
 label in the central search region after closing C. No pathfinding.
 
-Supply {"modifier":"CTRL"} or explicitly select WIN_AS_CTRL when the Windows
-key is mapped to Ctrl. Item copying overwrites the clipboard. Never read or
+Supply the observed foreground `expectedProcessId` and the configured PC's
+copy `modifier` (CTRL or WIN_AS_CTRL). The Harness resolves that setting
+before the single invocation. Item copying overwrites the clipboard. Never read or
 restore prior clipboard contents. Only click the verified personal stash
 label, verified pinned list rows or fixed section buttons. No item clicks,
 transfers, crafting, purchases or combat.
 
-1. Check the live Steam PID. If the verified personal stash is already open,
-   press Escape once and require the same PID and HUD. Never dismiss other
-   dialogs. Use the keyboard character sheet if open,
-   otherwise press C once and require its title. Park away from the fields.
+1. Call `poe2/ensure-keyboard-ui` with the PID and `openCharacter: true`.
+   It owns the transition from a controller or keyboard HUD, a verified
+   keyboard stash or the existing sheet. Require the keyboard character
+   title on the same PID. Park away from the fields.
    On `action.poe2.character-frame`, the live watcher takes one cursor-free
    native PNG during a four-second hold. Check the title again before closing.
    The Harness requires the same PID, capture within the interval, a verified
    digest and the character title in the actual PNG before keeping the
    888×1148 crop. A replayed terminal record cannot recover this image.
-2. Close C and check the HUD. Detect text boxes with the pinned PP-OCRv6
+2. Close C and check the keyboard HUD. Call `poe2/open-stash` once on
+   the same PID. It detects text boxes with the pinned PP-OCRv6
    detector and recognizer. Short Chinese strings can be misrecognized. Require
    a unique, isolated two-character 倉庫 glyph pair on a fresh native region,
    independently of the recognized string. Revalidate immediately before one

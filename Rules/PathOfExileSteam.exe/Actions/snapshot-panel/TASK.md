@@ -1,7 +1,10 @@
 # Verify keyboard panel, stash selection and layout
 
-Check the 2560×1440 Steam foreground and native HUD. Distinguish the
-keyboard sheet and stash by their title strokes. Discovery requires the
+Check the 2560×1440 Steam foreground and native HUD. Report inputMode
+from the keyboard sheet or stash title, or the life orb on an unobstructed
+HUD. The right side of the orb is red for keyboard and blue for controller.
+An ambiguous orb gives UNKNOWN and cannot authorize a key or click.
+Distinguish the keyboard sheet and stash by their title strokes. Discovery requires the
 full pinned list with one selector. Require the fixed 840-pixel edge and
 black gutter at the grid boundary before classifying a regular grid.
 The selected four-square gold icon with its central cross identifies a quad

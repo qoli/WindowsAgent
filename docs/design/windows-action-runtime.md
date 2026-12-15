@@ -194,12 +194,20 @@ A Rule pointer package may require `expectedProcessId` to bind an operation
 to its preceding observation. The process must match the current foreground
 and the owning executable. This value never selects a background process.
 
-The Rule adapter checks the first native sample after a single move. A
-failed check stops the Action. It never resamples, moves again or waits
-for a different result. The error preserves the requested coordinates
-and any available preflight and post-move coordinates, UTC sample times
-and post-move button bits. The preflight comes from the driver's existing
-released-button check. A later cleanup gesture cannot replace these samples.
+The Rule adapter sends one move. If the requested destination differs from
+the start but the first native sample still shows exactly the starting
+position with all three buttons up, the driver waits 20 ms and samples once
+more under the same lock. It checks cancellation and foreground around the
+wait and after sampling. The second sample must have a later timestamp and
+show the exact target with all buttons up. No input is sent again. Drift,
+button activity and sampling errors stop the operation without a wait.
+Direct pointer requests, clicks, drag and wheel input retain their existing
+sampling behavior.
+
+On a position or button mismatch the error preserves the requested point,
+preflight and observed coordinates, UTC sample times, final button bits and
+the first observation if a second sample was taken. A later cleanup gesture
+cannot replace these samples.
 
 | Readback reason | Input error code |
 | --- | --- |

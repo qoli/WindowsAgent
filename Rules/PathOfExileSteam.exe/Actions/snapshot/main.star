@@ -46,14 +46,12 @@ def box(region):
     ys = [v["y"] for v in region["points"]]
     return int((max(xs)+min(xs)+1)/2), int((max(ys)+min(ys)+1)/2), max(xs)-min(xs), max(ys)-min(ys)
 
-def sheet(start):
-    pid = start["processId"]
-    if start["panel"] != "CHARACTER":
-        event("CHARACTER", start["panel"], command="C")
-        action.call(id="poe2/snapshot-key", inputs={"key": "C"})
-        # The first keyboard command can also switch the controller HUD.
-        task.sleep(milliseconds=750 if start["panel"] == "HUD" else 350)
-    ready = panel(pid, "CHARACTER", start["capturedAt"])
+def sheet(pid):
+    ready = fresh(pid, action.call(id="poe2/ensure-keyboard-ui", inputs={
+        "expectedProcessId": pid, "openCharacter": True,
+    }))
+    if ready["panel"] != "CHARACTER" or ready["inputMode"] != "KEYBOARD":
+        fail("SNAPSHOT_PANEL_MISMATCH: expected keyboard character sheet")
     # Move away from the player name and stats so tooltips cannot cover them.
     action.call(id="poe2/stash-move", inputs={"expectedProcessId": pid, "x": 440, "y": 1136})
     task.sleep(milliseconds=180)
@@ -67,56 +65,10 @@ def sheet(start):
     event("CHARACTER", "TITLE_VERIFIED", command="C")
     action.call(id="poe2/snapshot-key", inputs={"key": "C"})
     task.sleep(milliseconds=350)
-    panel(pid, "HUD", verified["capturedAt"])
-    return dict(frame, verifiedAt=verified["capturedAt"])
-
-def check_label(pid, point, after):
-    result = action.call(id="poe2/stash-label-check", inputs=point)
-    return fresh(pid, result, after)
-
-def acquire(pid):
-    event("LOCATE", "HUD_VERIFIED")
-    data = action.call(id="poe2/stash-label", inputs={})
-    stamp = ocr(pid, data, 640, 408)
-    matches, candidates = [], 0
-    for r in data["regions"]:
-        x, y, w, h = box(r)
-        if r["detectionConfidence"] < 0.75 or w < 47 or w > 65 or h < 24 or h > 38:
-            continue
-        if x < 28 or x > 612 or y < 20 or y > 388:
-            continue
-        candidates += 1
-        if candidates > 12:
-            fail("SNAPSHOT_TOO_MANY_LABELS")
-        point = {"x": x+960, "y": y+280}
-        check = check_label(pid, point, stamp)
-        if check["matched"]:
-            matches.append((r, point, check["capturedAt"]))
-    event("LOCATE", "GLYPH_MATCHES", count=len(matches))
-    if len(matches) != 1:
-        fail("SNAPSHOT_PERSONAL_STASH_NOT_UNIQUE")
-    r, point, checked = matches[0]
-    panel(pid, "HUD", checked)
-    event("OPEN", "ISOLATED_PERSONAL_LABEL", command="CLICK")
-    now = task.elapsed_milliseconds()
-    last = check_label(pid, point, checked)
-    if not last["matched"] or task.elapsed_milliseconds()-now > 1200:
-        fail("SNAPSHOT_LABEL_CHANGED")
-    action.call(id="poe2/snapshot-click", inputs={
-        "expectedProcessId": pid, "x": (point["x"]*3+2)//4, "y": (point["y"]*3+2)//4,
-    })
-    task.sleep(milliseconds=500)
-    opened = panel(pid, "STASH", last["capturedAt"])
-    # Establish one clear baseline for the traversal. Subsequent scans park
-    # after any hover and keyboard steps never move the pointer.
-    action.call(id="poe2/stash-move", inputs={"expectedProcessId": pid, "x": 440, "y": 1136})
-    task.sleep(milliseconds=180)
-    opened = settle_entry(opened)
-    event("OPEN", opened["layout"], opened["selected"], opened["tabCount"])
-    label = dict(point, method="PPOCR_AND_ISOLATED_GLYPHS", capturedAt=stamp, verifiedAt=last["capturedAt"],
-                 text=r["text"], recognitionConfidence=r["recognitionConfidence"],
-                 detectionConfidence=r["detectionConfidence"], models=data["models"])
-    return opened, label
+    hud = panel(pid, "HUD", verified["capturedAt"])
+    if hud["inputMode"] != "KEYBOARD":
+        fail("KEYBOARD_UI_UNVERIFIED")
+    return dict(frame, verifiedAt=verified["capturedAt"]), hud
 
 def read_selected(before, selected, verify=""):
     tab = {"index": selected, "count": before["tabCount"]}
@@ -574,17 +526,15 @@ def scan(p, inputs, budget):
     return after, row, probes
 
 def main(ctx):
-    start = panel()
-    pid = start["processId"]
-    if start["panel"] == "STASH":
-        # A previous scan leaves Currency open. Only close a positively
-        # identified personal stash, then require the same foreground HUD.
-        event("CHARACTER", "CLOSE_STASH", start["selected"], start["tabCount"], "ESCAPE")
-        action.call(id="poe2/snapshot-key", inputs={"key": "ESCAPE"})
-        task.sleep(milliseconds=350)
-        start = panel(pid, "HUD", start["capturedAt"])
-    character = sheet(start)
-    current, label = acquire(pid)
+    pid = ctx.inputs["expectedProcessId"]
+    character, hud = sheet(pid)
+    event("LOCATE", "HUD_VERIFIED")
+    result = action.call(id="poe2/open-stash", inputs={"expectedProcessId": pid})
+    label = result["label"]
+    if not label or label["capturedAt"][:-1] <= hud["capturedAt"][:-1]:
+        fail("SNAPSHOT_STALE_FRAME")
+    current = settle_entry(fresh(pid, result["opened"], label["verifiedAt"]))
+    event("OPEN", current["layout"], current["selected"], current["tabCount"])
     # Start at the nearer end. Always report in the user's list order.
     n = current["tabCount"]
     reverse = current["selected"]-1 > n-current["selected"]

@@ -295,6 +295,26 @@
       },
       "registrableAs": []
     },
+    "poe2/ensure-keyboard-ui": {
+      "path": "Actions/ensure-keyboard-ui",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/open-stash": {
+      "path": "Actions/open-stash",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
     "poe2/snapshot": {
       "path": "Actions/snapshot",
       "runtime": "windows-streaming-action-v1",

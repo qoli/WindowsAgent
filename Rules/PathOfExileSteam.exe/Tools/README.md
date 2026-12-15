@@ -123,6 +123,13 @@ preflight, browser, lookup or retry request, even on HTTP 401.
 `harness.sh snapshot` and `harness.sh currency` belong to the
 [snapshot Skill](../Skills/poe2-snapshot/SKILL.md). Both use Pillow and
 the configured PC. Only the full snapshot uses input and the clipboard.
+Both accept fresh native capture metadata on stdin. For a full snapshot
+the watcher binds the capture PID and Rule generation to one stream.
+The optional private file `$XDG_CONFIG_HOME/windowsagent/poe2/controls.json`
+(`~/.config` by default) maps each configured PC's normalized hostname or
+IP to `CTRL` or `WIN_AS_CTRL`. Use mode 0600. A PC without an entry uses
+standard Ctrl. A malformed setting stops the request. Never probe keys or
+change bindings on a failed scan. The file contains no input permissions.
 
 ## Review a stash page
 

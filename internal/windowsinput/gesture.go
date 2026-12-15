@@ -23,10 +23,15 @@ type PointerGesture struct {
 	Duration        time.Duration
 	Notches         int
 	CheckForeground func() error
+	// RecheckUnchangedMove allows a single extra sample for a button-free
+	// move whose first readback still shows the released starting point.
+	RecheckUnchangedMove bool
 	// BeforeScroll optionally verifies gesture-specific preconditions after
 	// the native move and immediately before injection.
 	BeforeScroll func() error
 }
+
+const moveReadbackDelay = 20 * time.Millisecond
 
 // PointerState records native readback, independent of the requested destination.
 // Button bits are physical GetAsyncKeyState high bits, not application state.
@@ -113,7 +118,7 @@ func runGesture(ctx context.Context, dev pointerDevice, width, height int, g Poi
 		return out, err
 	}
 	x, y := state.X, state.Y
-	var beforeMove *PointerState
+	var beforeMove, firstReadback *PointerState
 	if g.Operation != PointerStateOperation {
 		if !inBounds(g.X, g.Y) {
 			return out, fmt.Errorf("pointer position (%d,%d) outside %dx%d", g.X, g.Y, width, height)
@@ -171,11 +176,36 @@ func runGesture(ctx context.Context, dev pointerDevice, width, height int, g Poi
 		if err != nil {
 			return out, err
 		}
+		// Keep the same pointer lock and native coordinate context. Never
+		// send another move or wait through drift or a pressed button.
+		if g.RecheckUnchangedMove && beforeMove != nil &&
+			(state.X != x || state.Y != y) && state.X == beforeMove.X && state.Y == beforeMove.Y &&
+			!state.LeftDown && !state.RightDown && !state.MiddleDown {
+			first := state
+			firstReadback = &first
+			if err := check(); err != nil {
+				return out, err
+			}
+			if err := waitPointer(ctx, moveReadbackDelay); err != nil {
+				return out, err
+			}
+			if err := check(); err != nil {
+				return out, err
+			}
+			state, err = sample()
+			if err != nil {
+				return out, err
+			}
+			if !state.SampledAt.After(first.SampledAt) {
+				return out, &Error{Code: "INPUT_POINTER_STATE_UNAVAILABLE", Stage: "sampling-pointer", Cause: errors.New("move readback did not advance")}
+			}
+		}
 	}
 	if err := check(); err != nil {
 		return out, err
 	}
-	return PointerEvidence{Backend: backend, ScreenX: x, ScreenY: y, ScreenWidth: width, ScreenHeight: height, BeforeMove: beforeMove, Observed: &state}, nil
+	return PointerEvidence{Backend: backend, ScreenX: x, ScreenY: y, ScreenWidth: width, ScreenHeight: height,
+		BeforeMove: beforeMove, FirstReadback: firstReadback, Observed: &state}, nil
 }
 
 func requireButtonsUp(s PointerState) error {

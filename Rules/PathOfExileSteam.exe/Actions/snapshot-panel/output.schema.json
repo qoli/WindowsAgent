@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["processId", "capturedAt", "panel", "selected", "tabCount", "layout", "section"],
+  "required": ["processId", "capturedAt", "panel", "inputMode", "selected", "tabCount", "layout", "section"],
   "properties": {
     "gemRows": {
       "type": "array", "minItems": 1, "maxItems": 11,
@@ -11,6 +11,7 @@
     "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
     "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
     "panel": {"enum": ["CHARACTER", "STASH", "HUD", "UNKNOWN"]},
+    "inputMode": {"enum": ["KEYBOARD", "CONTROLLER", "UNKNOWN"]},
     "selected": {"type": "integer", "minimum": 0, "maximum": 24},
     "tabCount": {"type": "integer", "minimum": 0, "maximum": 24},
     "layout": {

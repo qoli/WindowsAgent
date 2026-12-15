@@ -270,6 +270,7 @@ func (u *cleanupUI) Call(ctx context.Context, id string, in snapshotObject) (jso
 	out := snapshotObject{"processId": 7, "capturedAt": stamp}
 	switch id {
 	case "poe2/snapshot-panel":
+		out["inputMode"] = "KEYBOARD"
 		out["panel"], out["selected"], out["tabCount"], out["section"], out["layout"] = "STASH", 2, 5, 0, u.layout
 		if u.fault == "tab" {
 			out["selected"] = 1

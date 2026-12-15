@@ -1,0 +1,93 @@
+def event(phase, matches=0):
+    stream.emit(type="action.poe2.open-stash", payload={"phase": phase, "matches": matches})
+
+def fresh(pid, obs, after=""):
+    t = obs["capturedAt"]
+    if pid and obs["processId"] != pid:
+        fail("SNAPSHOT_PID_CHANGED")
+    if not t.endswith("Z") or (after and after[:-1] >= t[:-1]):
+        fail("SNAPSHOT_STALE_FRAME")
+    return obs
+
+def ocr(pid, data, width, height):
+    e, models = data["evidence"], data["models"]
+    frame = e["frame"]
+    if frame["foreground"]["executableName"].lower() != "pathofexilesteam.exe" or frame["foreground"]["processId"] != pid:
+        fail("SNAPSHOT_OCR_FOREGROUND")
+    if (frame["width"], frame["height"]) != (2560, 1440) or (e["image"]["width"], e["image"]["height"]) != (width, height):
+        fail("SNAPSHOT_OCR_BOUNDS")
+    if (models["provider"] != "DirectML" or models["adapterIndex"] != 0 or
+        models["detectionArtifactId"] != "ppocrv6-small-det-onnx-official" or
+        models["recognitionArtifactId"] != "ppocrv6-small-rec-onnx-official-w480"):
+        fail("SNAPSHOT_OCR_SOURCE")
+    return e["capturedAt"]
+
+def box(region):
+    xs = [v["x"] for v in region["points"]]
+    ys = [v["y"] for v in region["points"]]
+    return int((max(xs)+min(xs)+1)/2), int((max(ys)+min(ys)+1)/2), max(xs)-min(xs), max(ys)-min(ys)
+
+def check_label(pid, point, after):
+    result = action.call(id="poe2/stash-label-check", inputs=point)
+    return fresh(pid, result, after)
+
+def main(ctx):
+    pid = ctx.inputs["expectedProcessId"]
+    start = fresh(pid, action.call(id="poe2/snapshot-panel", inputs={}))
+    if start["panel"] == "STASH" and start["inputMode"] == "KEYBOARD":
+        event("ALREADY_OPEN")
+        return {"opened": start, "label": None}
+    if start["panel"] != "HUD":
+        fail("SNAPSHOT_PANEL_MISMATCH: expected HUD or STASH")
+    if start["inputMode"] == "CONTROLLER":
+        start = fresh(pid, action.call(id="poe2/ensure-keyboard-ui", inputs={"expectedProcessId": pid}), start["capturedAt"])
+    if start["panel"] != "HUD" or start["inputMode"] != "KEYBOARD":
+        fail("KEYBOARD_UI_UNVERIFIED")
+    event("LOCATE")
+    data = action.call(id="poe2/stash-label", inputs={})
+    stamp = ocr(pid, data, 640, 408)
+    if not stamp.endswith("Z") or stamp[:-1] <= start["capturedAt"][:-1]:
+        fail("SNAPSHOT_STALE_FRAME")
+    matches, candidates = [], 0
+    for r in data["regions"]:
+        x, y, w, h = box(r)
+        if r["detectionConfidence"] < 0.75 or w < 47 or w > 65 or h < 24 or h > 38:
+            continue
+        if x < 28 or x > 612 or y < 20 or y > 388:
+            continue
+        candidates += 1
+        if candidates > 12:
+            fail("SNAPSHOT_TOO_MANY_LABELS")
+        point = {"x": x+960, "y": y+280}
+        check = check_label(pid, point, stamp)
+        if check["matched"]:
+            matches.append((r, point, check["capturedAt"]))
+    event("CHECK", len(matches))
+    if len(matches) != 1:
+        fail("SNAPSHOT_PERSONAL_STASH_NOT_UNIQUE")
+    r, point, checked = matches[0]
+    hud = fresh(pid, action.call(id="poe2/snapshot-panel", inputs={"verifyPanel": "HUD"}), checked)
+    if hud["panel"] != "HUD" or hud["inputMode"] != "KEYBOARD":
+        fail("SNAPSHOT_PANEL_MISMATCH: expected keyboard HUD")
+    now = task.elapsed_milliseconds()
+    last = check_label(pid, point, hud["capturedAt"])
+    if not last["matched"] or task.elapsed_milliseconds()-now > 1200:
+        fail("SNAPSHOT_LABEL_CHANGED")
+    event("CLICK", 1)
+    action.call(id="poe2/snapshot-click", inputs={
+        "expectedProcessId": pid, "x": (point["x"]*3+2)//4, "y": (point["y"]*3+2)//4,
+    })
+    task.sleep(milliseconds=500)
+    # Read the actual layout after moving off the panel.
+    action.call(id="poe2/stash-move", inputs={"expectedProcessId": pid, "x": 440, "y": 1136})
+    task.sleep(milliseconds=180)
+    opened = fresh(pid, action.call(id="poe2/snapshot-panel", inputs={}), last["capturedAt"])
+    if opened["panel"] != "STASH" or opened["inputMode"] != "KEYBOARD":
+        fail("SNAPSHOT_PANEL_MISMATCH: expected keyboard stash")
+    if opened["selected"] < 1 or opened["selected"] > opened["tabCount"]:
+        fail("SNAPSHOT_TABS")
+    event("OPEN", 1)
+    label = dict(point, method="PPOCR_AND_ISOLATED_GLYPHS", capturedAt=stamp, verifiedAt=last["capturedAt"],
+                 text=r["text"], recognitionConfidence=r["recognitionConfidence"],
+                 detectionConfidence=r["detectionConfidence"], models=data["models"])
+    return {"opened": opened, "label": label}

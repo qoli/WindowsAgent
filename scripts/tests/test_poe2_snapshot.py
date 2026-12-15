@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -181,6 +182,91 @@ class Snapshot(unittest.TestCase):
         self.assertEqual(self.count, 1)
         self.assertFalse(list(self.folder.iterdir()))
 
+    def fresh_capture(self):
+        frame = self.capture(self.folder)
+        frame["created_at"] = (
+            datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        )
+        return frame
+
+    def test_capture_pins_the_pid_generation_and_pc_binding_in_one_stream(self):
+        frame = self.fresh_capture()
+        config = self.folder / "windowsagent" / "poe2" / "controls.json"
+        config.parent.mkdir(parents=True)
+        config.write_text('{"pc-one":"WIN_AS_CTRL","pc-two":"CTRL"}')
+        for host, binding in [
+            ("pc-one", "WIN_AS_CTRL"),
+            ("pc-two", "CTRL"),
+            ("pc-new", "CTRL"),
+        ]:
+            with (
+                self.subTest(host=host),
+                patch.dict(
+                    os.environ,
+                    XDG_CONFIG_HOME=str(self.folder),
+                    WINDOWS_AGENT_HTTP_ORIGIN=f"http://{host}:8787",
+                ),
+                patch.object(snapshot.stream, "invoke") as run,
+            ):
+                snapshot.invoke(frame, Mock())
+                run.assert_called_once()
+                self.assertEqual(
+                    run.call_args.args,
+                    (snapshot.ACTION, {"expectedProcessId": 7, "modifier": binding}),
+                )
+                self.assertEqual(run.call_args.kwargs["reviewed_rule"], frame["rule"])
+        config.write_text('{"pc-one":"UNVERIFIED"}')
+        with (
+            patch.dict(
+                os.environ,
+                XDG_CONFIG_HOME=str(self.folder),
+                WINDOWS_AGENT_HTTP_ORIGIN="http://pc-one:8787",
+            ),
+            patch.object(snapshot.stream, "invoke") as run,
+            self.assertRaisesRegex(snapshot.StateError, "SNAPSHOT_BINDING"),
+        ):
+            snapshot.invoke(frame, Mock())
+        run.assert_not_called()
+
+    def test_bad_or_old_capture_never_starts_input(self):
+        frame = self.fresh_capture()
+        with patch.object(snapshot.stream, "invoke") as run:
+            for bad in [
+                dict(frame, created_at="2000-01-01T00:00:00Z"),
+                dict(frame, foreground=dict(frame["foreground"], process_id=0)),
+                dict(frame, rule=dict(frame["rule"], status="unmatched")),
+                dict(frame, sha256="wrong"),
+            ]:
+                with self.assertRaises(snapshot.StateError):
+                    snapshot.invoke(bad, Mock())
+            run.assert_not_called()
+
+    def test_changed_generation_never_submits(self):
+        frame = self.fresh_capture()
+        status = dict(
+            ruleId=snapshot.RULE,
+            schemaVersion=7,
+            generation="b" * 64,
+            supportsExpectedRule=True,
+        )
+        with (
+            patch.dict(
+                os.environ,
+                XDG_CONFIG_HOME=str(self.folder),
+                WINDOWS_AGENT_HTTP_ORIGIN="http://localhost",
+            ),
+            patch.object(snapshot.agent, "health"),
+            patch.object(
+                snapshot.agent,
+                "request",
+                return_value=io.BytesIO(json.dumps(status).encode()),
+            ) as request,
+            self.assertRaisesRegex(snapshot.StateError, "RULE_GENERATION_CONFLICT"),
+        ):
+            snapshot.invoke(frame, Mock())
+        request.assert_called_once()
+        self.assertEqual(request.call_args.args[1], "GET")
+
     def test_watch_failure_stops_once_and_keeps_the_original_error(self):
         path = "/v1/action-invocations/" + self.ref
         accepted = io.BytesIO(
@@ -200,7 +286,11 @@ class Snapshot(unittest.TestCase):
         accepted.status = 202
         origin = "http://localhost"
         with (
-            patch.dict(os.environ, WINDOWS_AGENT_HTTP_ORIGIN=origin),
+            patch.dict(
+                os.environ,
+                WINDOWS_AGENT_HTTP_ORIGIN=origin,
+                XDG_CONFIG_HOME=str(self.folder),
+            ),
             patch.object(snapshot.agent, "health"),
             patch.object(
                 snapshot.agent,
@@ -224,7 +314,14 @@ class Snapshot(unittest.TestCase):
             patch("sys.stderr", new_callable=io.StringIO) as error,
             self.assertRaisesRegex(snapshot.StateError, "SNAPSHOT_MISSING_TERMINAL"),
         ):
-            snapshot.invoke(self.inputs, Mock())
+            snapshot.invoke(self.fresh_capture(), Mock())
+        payload = request.call_args_list[1].args[-1]
+        self.assertEqual(
+            payload["inputs"], {"expectedProcessId": 7, "modifier": "CTRL"}
+        )
+        self.assertEqual(
+            payload["expectedRule"], {"id": snapshot.RULE, "generation": "a" * 64}
+        )
         self.assertIn(self.ref, error.getvalue())
         self.assertEqual(
             [c.args[1:3] for c in request.call_args_list],
@@ -288,9 +385,14 @@ class Snapshot(unittest.TestCase):
             with self.assertRaises(snapshot.StateError):
                 snapshot.watch(rows, self.ref, 0, fn)
 
-    def test_no_implicit_binding_or_invocation(self):
+    def test_no_invocation_from_a_bare_key_choice(self):
         with patch.object(snapshot.agent, "request") as request:
-            for v in [{}, {"modifier": "other"}, {"modifier": "CTRL", "click": True}]:
+            for v in [
+                {},
+                {"modifier": "CTRL"},
+                {"modifier": "other"},
+                {"modifier": "CTRL", "click": True},
+            ]:
                 with self.assertRaises(snapshot.StateError):
                     snapshot.invoke(v, Mock())
             request.assert_not_called()

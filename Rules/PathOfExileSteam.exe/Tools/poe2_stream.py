@@ -84,12 +84,16 @@ def result(action, ref, *, connected=None):
     return report
 
 
-def invoke(action, inputs, *, on_event=None, expected_version=None):
+def invoke(action, inputs, *, on_event=None, expected_version=None, reviewed_rule=None):
     label = LABELS[action]
     if action == "poe2/stash-cleanup" and inputs.get("mode") == "WITHDRAW":
         generation(expected_version)
     client, origin = connection()
-    expected = precondition(client, origin, expected_version)
+    expected = precondition(
+        client,
+        origin,
+        expected_version if expected_version is not None else reviewed_rule,
+    )
     payload = {"actionId": action, "inputs": inputs, "expectedRule": expected}
     with agent.request(
         client, "POST", origin + "/v1/actions/invoke", 20, action, payload

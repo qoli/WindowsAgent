@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["opened", "label"],
+  "properties": {
+    "opened": {
+      "type": "object", "additionalProperties": false,
+      "required": ["processId", "capturedAt", "panel", "inputMode", "selected", "tabCount", "layout", "section"],
+      "properties": {
+        "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+        "panel": {"const": "STASH"},
+        "inputMode": {"const": "KEYBOARD"},
+        "selected": {"type": "integer", "minimum": 1, "maximum": 24},
+        "tabCount": {"type": "integer", "minimum": 1, "maximum": 24},
+        "layout": {"enum": ["NORMAL", "QUAD", "CURRENCY", "GEMS_VISIBLE", "WAYSTONES", "FRAGMENTS", "SOCKETABLES", "UNSUPPORTED"]},
+        "section": {"type": "integer", "minimum": 0, "maximum": 5}
+      }
+    },
+    "label": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/label"}]}
+  },
+  "$defs": {
+    "label": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "method", "capturedAt", "verifiedAt", "text", "recognitionConfidence", "detectionConfidence", "models"],
+      "properties": {
+        "x": {"type": "integer", "minimum": 988, "maximum": 1572},
+        "y": {"type": "integer", "minimum": 300, "maximum": 668},
+        "method": {"const": "PPOCR_AND_ISOLATED_GLYPHS"},
+        "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+        "verifiedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+        "text": {"type": "string", "maxLength": 256},
+        "recognitionConfidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "detectionConfidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "models": {
+          "type": "object",
+          "properties": {
+            "provider": {"const": "DirectML"},
+            "adapterIndex": {"const": 0},
+            "detectionArtifactId": {"const": "ppocrv6-small-det-onnx-official"},
+            "recognitionArtifactId": {"const": "ppocrv6-small-rec-onnx-official-w480"}
+          },
+          "required": ["provider", "adapterIndex", "detectionArtifactId", "recognitionArtifactId"]
+        }
+      }
+    }
+  }
+}

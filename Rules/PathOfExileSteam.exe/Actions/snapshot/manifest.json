@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 15,
+  "version": 16,
   "title": "Collect the character image, personal stash item list and currency image",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

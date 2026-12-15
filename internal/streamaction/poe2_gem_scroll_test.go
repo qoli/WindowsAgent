@@ -121,7 +121,7 @@ func (u *gemScrollUI) Call(ctx context.Context, id string, in snapshotObject) (j
 		if u.offset != 0 && u.fault == "selection" {
 			return nil, errors.New("lost selection")
 		}
-		return json.Marshal(snapshotObject{"processId": 7, "panel": "STASH", "selected": 4, "tabCount": 4, "layout": "GEMS_VISIBLE", "section": 0, "capturedAt": u.stamp(), "gemRows": rows})
+		return json.Marshal(snapshotObject{"processId": 7, "panel": "STASH", "inputMode": "KEYBOARD", "selected": 4, "tabCount": 4, "layout": "GEMS_VISIBLE", "section": 0, "capturedAt": u.stamp(), "gemRows": rows})
 	case "poe2/gem-scroll":
 		if err := u.wheel.ValidateInput(in); err != nil {
 			return nil, err
@@ -308,7 +308,7 @@ func TestPoE2GemScroll(t *testing.T) {
 					hovers++
 				}
 				return immediateSleep(ctx, d)
-			}}).Run(ctx, snapshot, snapshotObject{"modifier": "CTRL"}, u, rep)
+			}}).Run(ctx, snapshot, snapshotObject{"modifier": "CTRL", "expectedProcessId": 7}, u, rep)
 			if hovers != u.copies || u.scrolls != tc.scrolls || u.copies != tc.copies {
 				t.Fatalf("unexpected scroll, hover or copy count %d/%d/%d: %v", u.scrolls, hovers, u.copies, err)
 			}

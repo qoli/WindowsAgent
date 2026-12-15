@@ -7,8 +7,10 @@ import os
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timezone
 from http.client import HTTPException
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from PIL import Image
 
@@ -16,7 +18,7 @@ import windowsagent_client as agent
 import poe2_stream as stream
 from poe2_currency import capture_bytes, fixed_slots
 from poe2_rule import generation
-from poe2_evidence import StateError, fields, read_input, require, utc
+from poe2_evidence import StateError, age, fields, number, read_input, require, utc
 
 ACTION = "poe2/snapshot"
 RULE, RUNTIME = stream.RULE, stream.RUNTIME
@@ -49,10 +51,42 @@ def watch(lines, ref, after, on_character):
     return stream.watch(ACTION, lines, ref, after, character_callback(on_character))
 
 
-def invoke(inputs, on_character):
-    fields(inputs, ["modifier"])
-    require(inputs["modifier"] in ("CTRL", "WIN_AS_CTRL"), "SNAPSHOT_BINDING")
-    return stream.invoke(ACTION, inputs, on_event=character_callback(on_character))
+def copy_modifier():
+    """The copy binding belongs to the configured PC, across characters."""
+    host = urlsplit(
+        agent.normalize_base_url(os.environ["WINDOWS_AGENT_HTTP_ORIGIN"])
+    ).hostname
+    root = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    path = root / "windowsagent" / "poe2" / "controls.json"
+    try:
+        with path.open("rb") as config:
+            bindings = read_input(config)
+    except FileNotFoundError:
+        return "CTRL"
+    require(isinstance(bindings, dict), "SNAPSHOT_BINDING")
+    modifier = bindings.get(host, "CTRL")
+    require(modifier in ("CTRL", "WIN_AS_CTRL"), "SNAPSHOT_BINDING")
+    return modifier
+
+
+def invoke(capture, on_character):
+    # Only forward the PID and copy binding. No capture, path or PC identity
+    # belongs in the public Action inputs.
+    require(isinstance(capture, dict) and "foreground" in capture and "rule" in capture)
+    capture_bytes(capture, "SNAPSHOT")
+    pid, rule = capture["foreground"]["process_id"], capture["rule"]
+    require(number(pid) and rule.get("schemaVersion") == 7, "SNAPSHOT_FOREGROUND")
+    observed = utc(capture["created_at"])
+    require(
+        age(observed, observed, datetime.now(timezone.utc), 60) == "recent",
+        "SNAPSHOT_STALE_CAPTURE",
+    )
+    return stream.invoke(
+        ACTION,
+        {"expectedProcessId": pid, "modifier": copy_modifier()},
+        reviewed_rule=rule,
+        on_event=character_callback(on_character),
+    )
 
 
 def character_image(meta, frame, ref):

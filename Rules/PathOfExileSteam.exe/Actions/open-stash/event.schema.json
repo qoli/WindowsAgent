@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["type", "payload"],
+  "properties": {
+    "type": {"const": "action.poe2.open-stash"},
+    "payload": {
+      "type": "object", "additionalProperties": false,
+      "required": ["phase", "matches"],
+      "properties": {
+        "phase": {"enum": ["LOCATE", "CHECK", "CLICK", "OPEN", "ALREADY_OPEN"]},
+        "matches": {"type": "integer", "minimum": 0, "maximum": 12}
+      }
+    }
+  }
+}

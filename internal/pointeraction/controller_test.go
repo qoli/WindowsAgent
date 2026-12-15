@@ -205,7 +205,7 @@ func TestRuleMoveScreenUsesProcessAndPositionReadback(t *testing.T) {
 	if _, err := c.Run(context.Background(), pkg, inputs, ruleID); err != nil {
 		t.Fatal(err)
 	}
-	if d.gestureCalls != 1 || d.gesture.Operation != "move" || d.buttonDowns != 0 {
+	if d.gestureCalls != 1 || d.gesture.Operation != "move" || !d.gesture.RecheckUnchangedMove || d.buttonDowns != 0 {
 		t.Fatalf("driver=%+v", d)
 	}
 	d.drift = 1
@@ -220,6 +220,32 @@ func TestRuleMoveScreenUsesProcessAndPositionReadback(t *testing.T) {
 	inputs["y"] = 1103
 	if pkg.ValidateInput(inputs) == nil {
 		t.Fatal("accepted off-grid coordinate pair")
+	}
+}
+
+func TestRuleMovePreservesBothReadbacksOnFailure(t *testing.T) {
+	start := time.Unix(100, 0).UTC()
+	e := windowsinput.PointerEvidence{
+		BeforeMove:    &windowsinput.PointerState{X: 1, Y: 2, SampledAt: start},
+		FirstReadback: &windowsinput.PointerState{X: 1, Y: 2, SampledAt: start.Add(2 * time.Millisecond)},
+		Observed:      &windowsinput.PointerState{X: 5, Y: 6, SampledAt: start.Add(22 * time.Millisecond)},
+	}
+	if err := verifyScreenReadback(OperationMoveScreen, 5, 6, e); err != nil {
+		t.Fatal(err)
+	}
+	e.Observed.X = 1
+	for _, busy := range []bool{false, true} {
+		e.Observed.LeftDown = busy
+		err := verifyScreenReadback(OperationMoveScreen, 5, 6, e)
+		var cause *windowsinput.Error
+		code := "INPUT_POINTER_MOVED"
+		if busy {
+			code = "INPUT_POINTER_BUSY"
+		}
+		if !errors.As(err, &cause) || cause.Code != code || cause.Stage != "verifying-move-screen" ||
+			!strings.Contains(err.Error(), "first=(1,2) firstAt=1970-01-01T00:01:40.002Z observed=(1,6)") {
+			t.Fatal(err)
+		}
 	}
 }
 
