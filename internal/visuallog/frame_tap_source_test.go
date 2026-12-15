@@ -29,7 +29,7 @@ func TestFrameTapSourceEncodesCurrentFrameWithoutHTTP(t *testing.T) {
 		pixels[offset], pixels[offset+1], pixels[offset+2], pixels[offset+3] = 30, 20, 10, 255
 	}
 	reader := fakeTapReader{frame: videocapture.Frame{Sequence: 7, ScheduledAt: at, ObservedAt: at, ForegroundExecutable: "Game.exe", Width: 1920, Height: 1080, PixelFormat: videocapture.PixelFormatBGRX32BottomUp, Pixels: pixels}}
-	source, err := NewFrameTapSource(reader, "Game.exe", 3*time.Second)
+	source, err := NewFrameTapSource(reader, 3*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,8 +45,26 @@ func TestFrameTapSourceEncodesCurrentFrameWithoutHTTP(t *testing.T) {
 }
 
 func TestFrameTapSourcePreservesNoNewFrame(t *testing.T) {
-	source, _ := NewFrameTapSource(fakeTapReader{err: frametap.ErrNoNewFrame}, "Game.exe", 3*time.Second)
+	source, _ := NewFrameTapSource(fakeTapReader{err: frametap.ErrNoNewFrame}, 3*time.Second)
 	if _, err := source.Latest(context.Background(), time.Time{}); !errors.Is(err, ErrNoNewEvidenceFrame) {
 		t.Fatalf("error=%v", err)
+	}
+}
+
+func TestVisualLogRetainsFrameWhenForegroundLookupFailed(t *testing.T) {
+	at := time.Now().UTC().Truncate(time.Second)
+	reader := fakeTapReader{frame: videocapture.Frame{Sequence: 1, ScheduledAt: at, ObservedAt: at, ForegroundError: "no window", Width: 1920, Height: 1080, PixelFormat: videocapture.PixelFormatBGRX32BottomUp, Pixels: make([]byte, frametap.PixelBytes)}}
+	source, err := NewFrameTapSource(reader, 3*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.now = func() time.Time { return at }
+	frame, err := source.Latest(context.Background(), time.Time{})
+	if err != nil || len(frame.Content) == 0 {
+		t.Fatalf("JPEG missing: %v", err)
+	}
+	fg := (Runner{}).request(frame, "observation", nil).Foreground
+	if fg.Available == nil || *fg.Available || fg.Revision != 0 || fg.ExecutableName != "" {
+		t.Fatalf("foreground=%+v", fg)
 	}
 }

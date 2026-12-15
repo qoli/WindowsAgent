@@ -40,7 +40,7 @@ the installed Rule's current Visual Log configuration from the configured PC:
 skill_root="${CODEX_HOME:-$HOME/.codex}/skills"
 "$skill_root/use-windows-pc/scripts/ps1.sh" \
   "$skill_root/use-visual-log/scripts/read-config.ps1" \
-  --arg -RuleId \
+  --arg=-RuleId \
   --arg "$rule_id"
 ```
 
@@ -48,6 +48,12 @@ Obtain the stream name, target executable, interval, frame-tap name,
 max-frame age, prompt, model ID, and output event types from that live result;
 do not assume one game's values for another game. Do not read a repository
 checkout as a substitute for installed configuration.
+
+A configured Rule owns the prompt and frame tap throughout a run. The primary
+monitor may show a different executable, a crash dialog, or the desktop, and
+these images can reach the model endpoint. Keep the actual foreground metadata
+or `foregroundError` with the frame. A foreground lookup failure no longer
+implies a gap. Preserve historical gaps when reading older recordings.
 
 For operation-only work, do not edit the prompt, sampling, model, interval, or
 Evidence max-frame age. Those are game configuration and development decisions.

@@ -42,6 +42,19 @@ A missing installer, incompatible host, recording configuration change or
 external model prerequisite needs [runtime maintenance](../maintain-windowsagent-runtime/SKILL.md)
 under its own scope. See the [one-time upgrade](../../../README.md#upgrade-a-legacy-rule-store).
 
+## First-time observation setup
+
+During authorized runtime maintenance, when the installed Rule has neither
+configuration and the reviewed diff adds exactly `Evidence/config.json` and
+`VisualLog/config.json`, append `--observation-installer "$work/payload/windows-rule-install.exe"`
+to the deploy command below. Use a verified Windows runtime build containing
+the setup operation. The CLI verifies the staged installer digest and the
+installer independently checks the exact diff before activation. This leaves
+the staged executable with the plan. Verify the receipt, then configure the
+two observation tasks with the same Rule ID as documented in the README.
+Existing configuration replacements and removals still require separate
+maintenance. Ordinary hot updates retain their compatibility checks.
+
 ## Publish and verify
 
 ```bash

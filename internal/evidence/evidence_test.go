@@ -231,3 +231,57 @@ func TestRecorderFailsBeforeSamplesWhenLifecycleCannotStart(t *testing.T) {
 		t.Fatalf("lifecycle=%d/%d available=%s", lifecycle.started, lifecycle.stopped, store.AvailableThrough())
 	}
 }
+
+func TestRecordingAcrossLauncherCrashAndUnavailableForeground(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	config := testConfig()
+	store, err := OpenStore(root, config, fakeEncoderFactory{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 8, 11, 12, 0, 0, 0, time.UTC)
+	names := []string{"Launcher.exe", "GAME.EXE", "CrashReporter.exe", "", "explorer.exe"}
+	var samples []videocapture.Sample
+	for i, name := range names {
+		sample := testFrame(at.Add(time.Duration(i)*time.Second), uint64(i+1))
+		sample.Frame.ForegroundExecutable = name
+		if name == "" {
+			sample.Frame.ForegroundError = "no foreground window"
+		}
+		samples = append(samples, sample)
+	}
+	samples = append(samples, videocapture.Sample{ScheduledAt: at.Add(5 * time.Second), Stage: "wgc_readback", Err: errors.New("read failed")})
+	tap := &fakeTap{}
+	recorder := Recorder{Config: config, Stream: fakeStream{samples}, Lifecycle: &fakeLifecycle{}, Sink: store, FrameTap: tap}
+	if err := recorder.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if tap.frames != len(names) {
+		t.Fatalf("published %d frames", tap.frames)
+	}
+	store, err = OpenStore(root, config, fakeEncoderFactory{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	segments, err := store.listSegments(ctx, at, at.Add(6*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var records []Record
+	for _, segment := range segments {
+		records = append(records, segment.Records...)
+	}
+	if len(records) != 6 {
+		t.Fatalf("got %d records", len(records))
+	}
+	for i, name := range names {
+		r := records[i]
+		if r.Kind != "frame" || r.ForegroundExecutable != name || r.ForegroundError != samples[i].Frame.ForegroundError {
+			t.Fatalf("slot %d: %+v", i, r)
+		}
+	}
+	if r := records[5]; r.Kind != "gap" || r.Gap.Stage != "wgc_readback" {
+		t.Fatalf("lost gap: %+v", r)
+	}
+}

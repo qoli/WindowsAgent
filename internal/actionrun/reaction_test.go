@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,7 +79,7 @@ func TestReactionStartsOneCorrelatedStreamingAction(t *testing.T) {
 	first := reaction.ExpiresAt.Add(-29 * time.Second).Truncate(time.Second).Add(time.Second)
 	for index := 0; index < 3; index++ {
 		when := first.Add(time.Duration(index) * time.Second)
-		slots <- frametap.Slot{Sequence: uint64(index + 1), ScheduledAt: when, ObservedAt: when, ForegroundExecutable: "Game.exe"}
+		slots <- frametap.Slot{Sequence: uint64(index + 1), ScheduledAt: when, ObservedAt: when, ForegroundExecutable: "GAME.EXE"}
 	}
 	events := collectUntilTerminal(t, manager, reaction.InvocationID, reaction.Watch.AfterCursor)
 	if got := eventTypes(events); !reflect.DeepEqual(got, []string{"action.started", "action.reaction.matched", "action.completed"}) {
@@ -156,5 +157,26 @@ func TestReactionRejectsDetectorsWithoutBooleanContract(t *testing.T) {
 	}
 	if last, _ := store.LastSequence(); last != 0 {
 		t.Fatalf("journal has %d events", last)
+	}
+}
+
+func TestReactionRejectsUnrelatedOrUnavailableForeground(t *testing.T) {
+	for _, name := range []string{"CrashReporter.exe", ""} {
+		manager, store := newTestManager(t, &fakeExecutor{})
+		slots := make(chan frametap.Slot, 1)
+		manager.reactions = reactionTestSource{session: &reactionTestSession{slots: slots}}
+		reaction, err := manager.RegisterReaction(context.Background(), testReactionRequest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		when := reaction.ExpiresAt.Add(-25 * time.Second)
+		slots <- frametap.Slot{Sequence: 1, ScheduledAt: when, ObservedAt: when, ForegroundExecutable: name}
+		events := collectUntilTerminal(t, manager, reaction.InvocationID, reaction.Watch.AfterCursor)
+		if len(events) != 2 || events[1].Type != "action.failed" || !strings.Contains(string(events[1].Payload), "REACTION_FOREGROUND_CHANGED") {
+			t.Fatalf("events=%+v", events)
+		}
+		if last, _ := store.LastSequence(); last != 2 {
+			t.Fatalf("journal has %d events", last)
+		}
 	}
 }

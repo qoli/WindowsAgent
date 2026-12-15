@@ -47,25 +47,17 @@ func run() error {
 			report.advance("failed")
 		}
 	}()
-	var configName string
-	if opts.RuleID != "" {
-		if filepath.Base(opts.config) != rules.ActiveFile {
-			return fmt.Errorf("--rule-id requires the active index")
-		}
-		store, openErr := rules.OpenInstalled(filepath.Dir(opts.config))
-		if openErr != nil {
-			return openErr
-		}
-		configName, err = store.ConfigPath(opts.RuleID, "Evidence")
-	} else {
-		configName, err = rules.ResolveConfig(opts.config, "Evidence")
-	}
+	dir, owner, err := rules.ResolveConfig(opts.config, opts.RuleID, "Evidence")
 	if err != nil {
 		return err
 	}
+	configName := filepath.Join(dir, "Evidence", "config.json")
 	config, err := evidence.LoadConfig(configName)
 	if err != nil {
 		return err
+	}
+	if strings.ToLower(config.TargetExecutable) != strings.ToLower(owner) {
+		return fmt.Errorf("Evidence configuration does not belong to Rule %q", owner)
 	}
 	token, err := readToken(opts.tokenFile)
 	if err != nil {

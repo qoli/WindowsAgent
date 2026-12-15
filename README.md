@@ -479,14 +479,22 @@ permissions come from the dedicated Scheduled Task's Windows token. Shell,
 exec, PTY, and forwarding requests are rejected.
 
 Install the Evidence Recorder and Visual Log as independent resident control
-processes:
+processes. Select an installed Rule with both `Evidence/config.json` and
+`VisualLog/config.json`. Both must name the same frame tap and identify the
+owning executable. Replace the example Rule ID with that installed name.
 
 ```powershell
 .\scripts\install-windows-observation-processes.ps1 `
+  -RuleId "Example.exe" `
   -EvidenceExecutablePath .\.build\windows-evidence-recorder.exe `
   -VisualLogExecutablePath .\.build\windows-visual-log.exe `
   -VisualLogModelBaseURL http://<model-host>:8001/v1
 ```
+
+The Rule selects settings at process startup. During a run the entire primary
+monitor is recorded, including launchers, crash reports, the desktop and other
+applications. Visual Log may send these frames to the configured model endpoint.
+Foreground changes do not switch Rules or authorize input.
 
 Evidence remains idle until an authenticated finite run is requested. A run
 records 1080p H.264 at 1 FPS, defaults to 20 minutes, and accepts an explicit

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -191,34 +190,43 @@ func (s *Store) VerifySelection(ctx context.Context, id string) error {
 	return nil
 }
 
-// ResolveConfig treats legacy task paths below Rules as logical selectors.
-// Standalone diagnostic configurations remain ordinary files.
-func ResolveConfig(name, kind string) (string, error) {
-	parent := filepath.Dir(name)
-	exe := filepath.Dir(parent)
-	root := filepath.Dir(exe)
-	if !strings.EqualFold(filepath.Base(root), "Rules") {
-		return name, nil
+// ResolveConfig selects the installed Rule once at process startup. Legacy
+// task paths are selectors only, never standalone configuration files.
+func ResolveConfig(name, id, kind string) (dir, owner string, err error) {
+	if kind != "Evidence" && kind != "VisualLog" {
+		return "", "", errors.New("invalid observation configuration kind")
 	}
-	if filepath.Base(parent) != kind || filepath.Base(name) != "config.json" {
-		return "", errors.New("invalid Rule configuration selector")
+	root := filepath.Dir(name)
+	if id == "" {
+		parent := root
+		exe := filepath.Dir(parent)
+		root = filepath.Dir(exe)
+		if !strings.EqualFold(filepath.Base(root), "Rules") || filepath.Base(parent) != kind || filepath.Base(name) != "config.json" {
+			return "", "", errors.New("observation requires an installed Rule configuration")
+		}
+		id = filepath.Base(exe)
+	} else if filepath.Base(name) != ActiveFile {
+		return "", "", errors.New("--rule-id requires the active index")
 	}
 	store, err := OpenInstalled(root)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return store.ConfigPath(filepath.Base(exe), kind)
+	return store.ObservationDirectory(id)
 }
 
-func (s *Store) ConfigPath(id, kind string) (string, error) {
-	if kind != "Evidence" && kind != "VisualLog" {
-		return "", errors.New("invalid configuration kind")
-	}
-	dir, err := s.Directory(id)
+// ObservationDirectory resolves an executable spelling to its canonical Rule.
+func (s *Store) ObservationDirectory(id string) (dir, owner string, err error) {
+	view, err := s.View()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	name := filepath.Join(dir, kind, "config.json")
-	_, err = os.Stat(name)
-	return name, err
+	owner, found, err := view.findRule(id, false)
+	if err != nil {
+		return "", "", err
+	}
+	if !found {
+		return "", "", fs.ErrNotExist
+	}
+	return view.directory(owner), owner, nil
 }

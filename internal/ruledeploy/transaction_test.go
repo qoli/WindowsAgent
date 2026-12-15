@@ -310,3 +310,15 @@ func TestActiveReaderRejectsCorruption(t *testing.T) {
 		t.Fatal("enumerated after index loss")
 	}
 }
+
+func TestObservationSetupOnlyAddsBothConfigs(t *testing.T) {
+	pair := []string{rulepackage.EvidenceConfig, rulepackage.VisualLogConfig}
+	if !IsObservationSetup(rulepackage.Diff{Base: "installed", Added: pair}) {
+		t.Fatal("expected first-time setup")
+	}
+	for _, d := range []rulepackage.Diff{{Added: pair}, {Base: "installed", Added: pair[:1]}, {Base: "installed", Added: pair, Changed: []string{"rule.json"}}, {Base: "installed", Added: pair, Removed: []string{"action"}}, {Base: "installed", Added: append(pair, "other")}} {
+		if IsObservationSetup(d) {
+			t.Fatalf("accepted %+v", d)
+		}
+	}
+}

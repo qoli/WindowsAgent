@@ -242,7 +242,7 @@ func (r remote) upload(tx string, files map[string][]byte, bootstrap bool) error
 
 func (r remote) invoke(op, id, tx, digest string, out any) (string, error) {
 	exe := r.Root + "/bin/" + installer
-	if op == "prepare-migration" {
+	if op == "prepare-migration" || op == "setup-observation" {
 		exe = r.Root + "/" + metadata + "staging/" + tx + "/" + installer
 	}
 	args := []string{"-c", `set -eu; source .agents/skills/use-windows-pc/scripts/resolve-pc.sh

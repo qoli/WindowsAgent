@@ -102,7 +102,11 @@ func (c *RunController) Start(request RunRequest) (RunStatus, error) {
 	}
 	requestedAt := c.now().UTC()
 	endsAt := requestedAt.Add(time.Duration(durationSeconds) * time.Second)
-	runContext, cancel := context.WithDeadline(c.root, endsAt)
+	// Stop acquisition at endsAt, but allow already sampled slots to finish
+	// writing under a bounded deadline. Explicit shutdown still cancels both.
+	commitContext, stopWrites := context.WithDeadline(c.root, endsAt.Add(30*time.Second))
+	runContext, stopCapture := context.WithDeadline(commitContext, endsAt)
+	cancel := func() { stopCapture(); stopWrites() }
 	done := make(chan struct{})
 	status := baseRunStatus(RunStarting, requestedAt)
 	status.RunID = runID
@@ -153,7 +157,7 @@ func (c *RunController) Start(request RunRequest) (RunStatus, error) {
 
 	go func() {
 		defer close(done)
-		runErr := recorder.Run(runContext)
+		runErr := recorder.run(runContext, commitContext)
 		cancel()
 		c.update(runID, func(current *RunStatus) {
 			current.CompletedAt = timePointer(c.now().UTC())

@@ -50,6 +50,7 @@ func parse(args []string) (options, error) {
 	case "verify":
 		fs.StringVar(&o.candidate, "candidate", "", "verify a frozen build locally")
 	case "deploy":
+		fs.StringVar(&o.installer, "observation-installer", "", "stage a reviewed installer only for first-time observation setup")
 		fs.StringVar(&o.candidate, "candidate", "", "frozen candidate directory")
 		fs.StringVar(&o.plan, "plan", "", "reviewed plan from diff")
 	case "migrate":

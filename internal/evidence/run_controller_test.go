@@ -129,3 +129,22 @@ func waitForRunState(t *testing.T, controller *RunController, state string, time
 	t.Fatalf("state never became %q; latest=%+v", state, controller.Status())
 	return RunStatus{}
 }
+
+func TestFiniteRunDrainsLastSampleWithoutAddingAnotherSlot(t *testing.T) {
+	at := time.Now().UTC().Truncate(time.Second).Add(-time.Second)
+	capture, cancel := context.WithDeadline(context.Background(), at.Add(time.Second))
+	defer cancel()
+	<-capture.Done()
+	store, err := OpenStore(t.TempDir(), testConfig(), fakeEncoderFactory{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tap := &fakeTap{}
+	r := Recorder{Config: testConfig(), Stream: fakeStream{samples: []videocapture.Sample{testFrame(at, 1), testFrame(at.Add(time.Second), 2)}}, Lifecycle: &fakeLifecycle{}, Sink: store, FrameTap: tap}
+	if err := r.run(capture, context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if tap.frames != 1 || !store.AvailableThrough().Equal(at.Add(time.Second)) {
+		t.Fatalf("frames=%d end=%v", tap.frames, store.AvailableThrough())
+	}
+}

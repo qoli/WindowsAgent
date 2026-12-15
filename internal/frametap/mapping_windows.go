@@ -4,7 +4,6 @@ package frametap
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"reflect"
@@ -20,10 +19,7 @@ const (
 	fileMapRead   = 0x0004
 	fileMapWrite  = 0x0002
 	pageReadWrite = 0x04
-	foregroundMax = 512
 )
-
-var mappingMagic = [8]byte{'W', 'A', 'F', 'R', 'M', 'T', '0', '1'}
 
 var procOpenFileMappingW = windows.NewLazySystemDLL("kernel32.dll").NewProc("OpenFileMappingW")
 
@@ -126,8 +122,7 @@ func (m *mapping) Publish(ctx context.Context, frame videocapture.Frame) error {
 	if err := frame.Validate(); err != nil {
 		return err
 	}
-	foreground := []byte(frame.ForegroundExecutable)
-	if len(foreground) == 0 || len(foreground) > foregroundMax {
+	if len(frame.ForegroundExecutable) > foregroundMax {
 		return errors.New("frame tap foreground executable is invalid")
 	}
 	generation := (*uint64)(unsafe.Pointer(&m.bytes[16]))
@@ -135,19 +130,7 @@ func (m *mapping) Publish(ctx context.Context, frame videocapture.Frame) error {
 	if start%2 == 0 {
 		start = atomic.AddUint64(generation, 1)
 	}
-	copy(m.bytes[0:8], mappingMagic[:])
-	binary.LittleEndian.PutUint32(m.bytes[8:12], 1)
-	binary.LittleEndian.PutUint32(m.bytes[12:16], HeaderBytes)
-	binary.LittleEndian.PutUint64(m.bytes[24:32], uint64(frame.ScheduledAt.UnixNano()))
-	binary.LittleEndian.PutUint64(m.bytes[32:40], uint64(frame.ObservedAt.UnixNano()))
-	binary.LittleEndian.PutUint64(m.bytes[40:48], frame.Sequence)
-	binary.LittleEndian.PutUint32(m.bytes[48:52], Width)
-	binary.LittleEndian.PutUint32(m.bytes[52:56], Height)
-	binary.LittleEndian.PutUint32(m.bytes[56:60], 1)
-	binary.LittleEndian.PutUint32(m.bytes[60:64], uint32(len(foreground)))
-	binary.LittleEndian.PutUint32(m.bytes[64:68], PixelBytes)
-	clear(m.bytes[128 : 128+foregroundMax])
-	copy(m.bytes[128:128+foregroundMax], foreground)
+	encodeHeader(m.bytes[:HeaderBytes], frame)
 	copy(m.bytes[HeaderBytes:], frame.Pixels)
 	atomic.StoreUint64(generation, start+1)
 	return nil
@@ -160,7 +143,7 @@ func (m *mapping) Latest(ctx context.Context, after time.Time) (videocapture.Fra
 	}
 	return videocapture.Frame{
 		Sequence: slot.Sequence, ScheduledAt: slot.ScheduledAt, ObservedAt: slot.ObservedAt,
-		ForegroundExecutable: slot.ForegroundExecutable, Width: Width, Height: Height,
+		ForegroundExecutable: slot.ForegroundExecutable, ForegroundError: slot.ForegroundError, Width: Width, Height: Height,
 		PixelFormat: videocapture.PixelFormatBGRX32BottomUp, Pixels: pixels,
 	}, nil
 }
@@ -204,26 +187,6 @@ func (m *mapping) readLatest(ctx context.Context, after time.Time, includePixels
 		return slot, pixels, nil
 	}
 	return Slot{}, nil, errors.New("frame tap changed during every read attempt")
-}
-
-func decodeSlot(header []byte) (Slot, error) {
-	if len(header) != HeaderBytes || string(header[:8]) != string(mappingMagic[:]) || binary.LittleEndian.Uint32(header[8:12]) != 1 || binary.LittleEndian.Uint32(header[12:16]) != HeaderBytes || binary.LittleEndian.Uint32(header[48:52]) != Width || binary.LittleEndian.Uint32(header[52:56]) != Height || binary.LittleEndian.Uint32(header[56:60]) != 1 || binary.LittleEndian.Uint32(header[64:68]) != PixelBytes {
-		return Slot{}, errors.New("frame tap header identity is invalid")
-	}
-	length := int(binary.LittleEndian.Uint32(header[60:64]))
-	if length < 1 || length > foregroundMax {
-		return Slot{}, errors.New("frame tap foreground length is invalid")
-	}
-	slot := Slot{
-		Sequence:             binary.LittleEndian.Uint64(header[40:48]),
-		ScheduledAt:          time.Unix(0, int64(binary.LittleEndian.Uint64(header[24:32]))).UTC(),
-		ObservedAt:           time.Unix(0, int64(binary.LittleEndian.Uint64(header[32:40]))).UTC(),
-		ForegroundExecutable: string(header[128 : 128+length]),
-	}
-	if slot.Sequence == 0 || slot.ScheduledAt.IsZero() || slot.ScheduledAt.Nanosecond() != 0 || slot.ObservedAt.IsZero() {
-		return Slot{}, errors.New("frame tap slot identity or timestamps are invalid")
-	}
-	return slot, nil
 }
 
 func (m *mapping) Close() error {

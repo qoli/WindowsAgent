@@ -49,7 +49,7 @@ func (s *Store) readManifest(path string) (SegmentManifest, error) {
 	if err = json.Unmarshal(data, &segment); err != nil {
 		return SegmentManifest{}, fmt.Errorf("decode evidence video segment %s: %w", name, err)
 	}
-	if err = validateSegment(segment, name, s.config.TargetExecutable); err != nil {
+	if err = validateSegment(segment, name); err != nil {
 		return SegmentManifest{}, err
 	}
 	return segment, nil

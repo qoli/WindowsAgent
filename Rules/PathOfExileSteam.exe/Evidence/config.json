@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 3,
+  "moduleId": "poe2/evidence",
+  "kind": "evidence-recorder",
+  "runtime": "wgc-evidence-video-v1",
+  "targetExecutable": "PathOfExileSteam.exe",
+  "recording": {
+    "width": 1920,
+    "height": 1080,
+    "framesPerSecond": 1,
+    "segmentSeconds": 10,
+    "codec": "h264",
+    "container": "mp4",
+    "bitrate": 4000000,
+    "includeCursor": false
+  },
+  "frameTap": {
+    "name": "Local\\WindowsAgent.Evidence.PoE2.v1"
+  },
+  "maxRangeSeconds": 3600
+}

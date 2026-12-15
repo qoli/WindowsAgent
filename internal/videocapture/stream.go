@@ -15,17 +15,25 @@ type Frame struct {
 	ScheduledAt          time.Time
 	ObservedAt           time.Time
 	ForegroundExecutable string
+	ForegroundError      string
 	Width                int
 	Height               int
 	PixelFormat          string
 	Pixels               []byte
 }
 
+// A failed identity lookup must not erase a captured image.
+const MaxForegroundError = 2048
+
+func ValidForeground(executable, failure string) bool {
+	return (executable == "") != (failure == "") && len(failure) <= MaxForegroundError
+}
+
 func (f Frame) Validate() error {
 	if f.Sequence == 0 || f.ScheduledAt.IsZero() || f.ScheduledAt.Location() != time.UTC || f.ScheduledAt.Nanosecond() != 0 {
 		return errors.New("video frame identity or UTC slot is invalid")
 	}
-	if f.ObservedAt.IsZero() || f.ForegroundExecutable == "" {
+	if f.ObservedAt.IsZero() || !ValidForeground(f.ForegroundExecutable, f.ForegroundError) {
 		return errors.New("video frame observation provenance is required")
 	}
 	if f.Width != 1920 || f.Height != 1080 || f.PixelFormat != PixelFormatBGRX32BottomUp {

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
-	"strings"
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/frametap"
@@ -33,23 +32,19 @@ type FrameSource interface {
 }
 
 type FrameTapSource struct {
-	reader           frametap.Reader
-	targetExecutable string
-	maxFrameAge      time.Duration
-	now              func() time.Time
+	reader      frametap.Reader
+	maxFrameAge time.Duration
+	now         func() time.Time
 }
 
-func NewFrameTapSource(reader frametap.Reader, targetExecutable string, maxFrameAge time.Duration) (*FrameTapSource, error) {
+func NewFrameTapSource(reader frametap.Reader, maxFrameAge time.Duration) (*FrameTapSource, error) {
 	if reader == nil {
 		return nil, errors.New("visual log frame tap reader is required")
-	}
-	if strings.TrimSpace(targetExecutable) != targetExecutable || strings.ContainsAny(targetExecutable, `/\`) || !strings.HasSuffix(strings.ToLower(targetExecutable), ".exe") {
-		return nil, errors.New("visual log target executable is invalid")
 	}
 	if maxFrameAge <= 0 || maxFrameAge > time.Minute {
 		return nil, errors.New("visual log max frame age must be greater than zero and at most one minute")
 	}
-	return &FrameTapSource{reader: reader, targetExecutable: targetExecutable, maxFrameAge: maxFrameAge, now: time.Now}, nil
+	return &FrameTapSource{reader: reader, maxFrameAge: maxFrameAge, now: time.Now}, nil
 }
 
 func (s *FrameTapSource) Latest(ctx context.Context, after time.Time) (Frame, error) {
@@ -62,9 +57,6 @@ func (s *FrameTapSource) Latest(ctx context.Context, after time.Time) (Frame, er
 	}
 	if err != nil {
 		return Frame{}, fmt.Errorf("read local evidence frame tap: %w", err)
-	}
-	if source.ForegroundExecutable != s.targetExecutable {
-		return Frame{}, fmt.Errorf("frame tap foreground is %q, expected %q", source.ForegroundExecutable, s.targetExecutable)
 	}
 	age := s.now().UTC().Sub(source.ObservedAt.UTC())
 	if age < 0 || age > s.maxFrameAge {

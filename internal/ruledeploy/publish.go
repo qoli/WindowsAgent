@@ -98,7 +98,7 @@ func requireCompatible(base *rulepackage.Manifest, m rulepackage.Manifest) error
 
 // assemble verifies every transmitted byte and fills only verified unchanged
 // files from the base. Removed paths never enter the complete candidate.
-func (e *Engine) assemble(p Plan, dir string, base *rulepackage.Manifest) (rulepackage.Manifest, string, error) {
+func (e *Engine) assemble(p Plan, dir string, base *rulepackage.Manifest, setup bool) (rulepackage.Manifest, string, error) {
 	var m rulepackage.Manifest
 	stage, err := e.Stage(p.DeploymentID)
 	if err != nil {
@@ -125,11 +125,18 @@ func (e *Engine) assemble(p Plan, dir string, base *rulepackage.Manifest) (rulep
 	if p.RuleID != m.RuleID || p.ManifestSHA256 != ManifestHash(m) {
 		return m, "", errors.New("candidate differs from the reviewed manifest")
 	}
-	if err = requireCompatible(base, m); err != nil {
+	diff, err := rulepackage.Compare(base, m)
+	if err != nil {
 		return m, "", err
 	}
-	diff, err := rulepackage.Compare(base, m)
-	if err != nil || diff.NoOp || p.RollbackOf != "" {
+	if setup {
+		if p.RollbackOf != "" || !IsObservationSetup(diff) {
+			return m, "", fmt.Errorf("%w: expected only first-time Evidence and Visual Log additions", ErrPrerequisite)
+		}
+	} else if err = requireCompatible(base, m); err != nil {
+		return m, "", err
+	}
+	if diff.NoOp || p.RollbackOf != "" {
 		return m, "", err
 	}
 	changed := map[string]bool{}
@@ -235,6 +242,21 @@ func (e *Engine) commit(r *Receipt) error {
 // Apply is idempotent by transaction ID. A retry inspects the receipt instead
 // of replaying the operation. The lock serializes only this transaction.
 func (e *Engine) Apply(p Plan) (Receipt, error) {
+	return e.apply(p, false)
+}
+
+// IsObservationSetup excludes replacements, removals and all Action changes.
+// No existing observer can be bound to a Rule missing both configurations.
+func IsObservationSetup(d rulepackage.Diff) bool {
+	return d.Base != "" && len(d.Removed) == 0 && len(d.Changed) == 0 && slices.Equal(d.Added, []string{rulepackage.EvidenceConfig, rulepackage.VisualLogConfig})
+}
+
+// SetupObservation provisions an unconfigured Rule during runtime maintenance.
+func (e *Engine) SetupObservation(p Plan) (Receipt, error) {
+	return e.apply(p, true)
+}
+
+func (e *Engine) apply(p Plan, setup bool) (Receipt, error) {
 	r := Receipt{Plan: p, InstalledAt: time.Now().UTC()}
 	if err := p.Validate(); err != nil {
 		return r, err
@@ -265,7 +287,7 @@ func (e *Engine) Apply(p Plan) (Receipt, error) {
 		return fail(err)
 	}
 	defer os.RemoveAll(filepath.Join(e.meta, "work", p.DeploymentID))
-	m, temp, err := e.assemble(p, dir, base)
+	m, temp, err := e.assemble(p, dir, base, setup)
 	if err != nil {
 		return fail(err)
 	}

@@ -187,7 +187,7 @@ func addConfig(dir, id string, files map[string][]byte) error {
 			if err != nil {
 				return err
 			}
-			if cfg.TargetExecutable != id {
+			if strings.ToLower(cfg.TargetExecutable) != strings.ToLower(id) {
 				return errors.New("Evidence executable mismatch")
 			}
 			tap = cfg.FrameTap.Name
@@ -196,7 +196,7 @@ func addConfig(dir, id string, files map[string][]byte) error {
 			if err != nil {
 				return err
 			}
-			if cfg.TargetExecutable != id || cfg.Evidence.FrameTapName != tap {
+			if strings.ToLower(cfg.TargetExecutable) != strings.ToLower(id) || cfg.Evidence.FrameTapName != tap {
 				return errors.New("Visual Log executable or Evidence frame tap mismatch")
 			}
 		}

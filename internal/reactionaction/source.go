@@ -84,11 +84,7 @@ func (s *LocalSource) Open(ctx context.Context, ruleID string) (Session, error) 
 	if err != nil {
 		return nil, err
 	}
-	view, err := store.View()
-	if err != nil {
-		return nil, err
-	}
-	dir, err := view.Directory(ruleID)
+	dir, ruleID, err := store.ObservationDirectory(ruleID)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +96,7 @@ func (s *LocalSource) Open(ctx context.Context, ruleID string) (Session, error) 
 	if err != nil {
 		return nil, fmt.Errorf("load installed Visual Log config: %w", err)
 	}
-	if !strings.EqualFold(visual.TargetExecutable, ruleID) || !strings.EqualFold(recording.TargetExecutable, ruleID) ||
+	if strings.ToLower(visual.TargetExecutable) != strings.ToLower(ruleID) || strings.ToLower(recording.TargetExecutable) != strings.ToLower(ruleID) ||
 		visual.Evidence.FrameTapName != recording.FrameTap.Name {
 		return nil, errors.New("Evidence and Visual Log must target the foreground Rule and the same frame tap")
 	}
@@ -128,7 +124,7 @@ func (s *LocalSource) Open(ctx context.Context, ruleID string) (Session, error) 
 		return nil, fmt.Errorf("open shared Evidence frame tap: %w", err)
 	}
 	slot, err := reader.LatestSlot(ctx, *status.StartedAt)
-	if err == nil && (!slot.ObservedAt.After(*status.StartedAt) || !strings.EqualFold(slot.ForegroundExecutable, ruleID)) {
+	if err == nil && (!slot.ObservedAt.After(*status.StartedAt) || strings.ToLower(slot.ForegroundExecutable) != strings.ToLower(ruleID)) {
 		err = errors.New("frame tap slot does not belong to the active foreground Evidence run")
 	}
 	if err != nil {

@@ -36,6 +36,7 @@ type Reader interface {
 }
 
 type Slot struct {
+	ForegroundError      string    `json:"foregroundError,omitempty"`
 	Sequence             uint64    `json:"sequence"`
 	ScheduledAt          time.Time `json:"scheduledAt"`
 	ObservedAt           time.Time `json:"observedAt"`

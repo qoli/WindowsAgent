@@ -461,23 +461,26 @@ func (c *Capturer) Run(ctx context.Context, interval time.Duration, lifecycle vi
 						return struct{}{}, err
 					}
 				} else {
+					observedAt := time.Now().UTC()
 					foregroundInfo, foregroundErr := foreground.Snapshot()
-					if foregroundErr != nil {
-						if err = consume(ctx, videocapture.Sample{ScheduledAt: next, Stage: "foreground", Err: foregroundErr}); err != nil {
+					bgrx, convertErr := pixels.RGB24WordsToBGRXBottomUp(videoPixels, 1920, 1080)
+					if convertErr != nil {
+						if err = consume(ctx, videocapture.Sample{ScheduledAt: next, Stage: "pixel_conversion", Err: convertErr}); err != nil {
 							return struct{}{}, err
 						}
 					} else {
-						bgrx, convertErr := pixels.RGB24WordsToBGRXBottomUp(videoPixels, 1920, 1080)
-						if convertErr != nil {
-							if err = consume(ctx, videocapture.Sample{ScheduledAt: next, Stage: "pixel_conversion", Err: convertErr}); err != nil {
-								return struct{}{}, err
-							}
+						sequence++
+						videoFrame := videocapture.Frame{Sequence: sequence, ScheduledAt: next, Width: 1920, Height: 1080, PixelFormat: videocapture.PixelFormatBGRX32BottomUp, Pixels: bgrx}
+						if foregroundErr != nil {
+							videoFrame.ObservedAt = observedAt
+							message := foregroundErr.Error()
+							videoFrame.ForegroundError = message[:min(len(message), videocapture.MaxForegroundError)]
 						} else {
-							sequence++
-							videoFrame := videocapture.Frame{Sequence: sequence, ScheduledAt: next, ObservedAt: foregroundInfo.ObservedAt.UTC(), ForegroundExecutable: foregroundInfo.ExecutableName, Width: 1920, Height: 1080, PixelFormat: videocapture.PixelFormatBGRX32BottomUp, Pixels: bgrx}
-							if err = consume(ctx, videocapture.Sample{ScheduledAt: next, Frame: &videoFrame}); err != nil {
-								return struct{}{}, err
-							}
+							videoFrame.ObservedAt = foregroundInfo.ObservedAt
+							videoFrame.ForegroundExecutable = foregroundInfo.ExecutableName
+						}
+						if err = consume(ctx, videocapture.Sample{ScheduledAt: next, Frame: &videoFrame}); err != nil {
+							return struct{}{}, err
 						}
 					}
 				}

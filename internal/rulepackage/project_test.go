@@ -211,3 +211,38 @@ func TestRejectMixedLayoutsAndUntrustedManifest(t *testing.T) {
 		t.Fatal("trailing JSON accepted")
 	}
 }
+
+func TestObservationConfigurationBelongsToSelectedExecutable(t *testing.T) {
+	dir, id := fixture(t)
+	write := func(name, content string) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recording := `{"schemaVersion":3,"kind":"evidence-recorder","moduleId":"test/evidence","runtime":"wgc-evidence-video-v1","targetExecutable":"OWNER","recording":{"width":1920,"height":1080,"framesPerSecond":1,"segmentSeconds":10,"codec":"h264","container":"mp4","bitrate":4000000,"includeCursor":false},"frameTap":{"name":"Local\\WindowsAgent.Evidence.Test.v1"},"maxRangeSeconds":3600}`
+	visual := `{"schemaVersion":2,"kind":"visual-log","moduleId":"test/visual-log","runtime":"omlx-visual-log-v2","targetExecutable":"OWNER","intervalMs":2000,"warmupCalls":1,"evidence":{"frameTapName":"Local\\WindowsAgent.Evidence.Test.v1","maxFrameAgeMs":3000,"warmupFrameTimeoutMs":5000},"prompt":"Describe this scene.","model":{"id":"test","maxTokens":64,"temperature":1,"topP":0.95,"topK":64},"output":{"stream":"visual-log","observationType":"visual-log.observation","failureType":"visual-log.failure","descriptionMinWords":8,"descriptionMaxWords":16}}`
+	visual = strings.ReplaceAll(visual, "OWNER", strings.ToUpper(id))
+	write(VisualLogConfig, visual)
+	if err := addConfig(dir, id, map[string][]byte{}); err == nil {
+		t.Fatal("accepted Visual Log without Evidence")
+	}
+	write(EvidenceConfig, strings.ReplaceAll(recording, "OWNER", strings.ToLower(id)))
+	c, _, err := Build(dir, id, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Files[EvidenceConfig]) == 0 || len(c.Files[VisualLogConfig]) == 0 {
+		t.Fatal("missing packaged observation configurations")
+	}
+	for _, invalid := range []string{strings.ReplaceAll(visual, "Test.v1", "Bad.v1"), strings.ReplaceAll(visual, strings.ToUpper(id), "Other.exe")} {
+		write(VisualLogConfig, invalid)
+		if err := addConfig(dir, id, map[string][]byte{}); err == nil {
+			t.Fatal("accepted mismatched Visual Log configuration")
+		}
+	}
+}

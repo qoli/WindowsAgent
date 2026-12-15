@@ -258,6 +258,11 @@ func boundedError(cause error) string {
 }
 
 func (r Runner) request(frame Frame, eventType string, payload json.RawMessage) eventstream.AppendRequest {
+	foreground := eventstream.Foreground{ExecutableName: frame.ForegroundExecutable, Revision: frame.ForegroundRevision}
+	if frame.ForegroundExecutable == "" {
+		available := false
+		foreground = eventstream.Foreground{Available: &available}
+	}
 	return eventstream.AppendRequest{
 		SessionID:  r.SessionID,
 		Stream:     r.Config.Output.Stream,
@@ -266,10 +271,8 @@ func (r Runner) request(frame Frame, eventType string, payload json.RawMessage) 
 		Source: eventstream.Source{
 			ModuleID: r.Config.ModuleID, InstanceID: r.InstanceID, Runtime: r.Config.Runtime,
 		},
-		Foreground: eventstream.Foreground{
-			ExecutableName: frame.ForegroundExecutable, Revision: frame.ForegroundRevision,
-		},
-		Payload:   payload,
-		Artifacts: []eventstream.Artifact{{ID: frame.CaptureID, MediaType: frame.ContentType}},
+		Foreground: foreground,
+		Payload:    payload,
+		Artifacts:  []eventstream.Artifact{{ID: frame.CaptureID, MediaType: frame.ContentType}},
 	}
 }

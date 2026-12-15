@@ -12,7 +12,12 @@ func TestObservationProcessInstallerCreatesWatchdogOwnedResidentTasks(t *testing
 		t.Fatal(err)
 	}
 	script := string(data)
+	if strings.Contains(script, "EliteDangerous64.exe") || strings.Count(script, `"--rule-id", (ConvertTo-NativeQuotedArgument $RuleId)`) != 2 {
+		t.Fatal("both observation tasks must use the selected Rule")
+	}
 	for _, required := range []string{
+		`[string]$RuleId,`,
+		`$recording.frameTap.name -cne $visual.evidence.frameTapName`,
 		`$EvidenceTaskName = "gameGuide Windows Evidence Recorder"`,
 		`$VisualLogTaskName = "gameGuide Windows Visual Log"`,
 		`$evidenceDescription = "gameGuide independent resident Evidence control service; interactive-user session required"`,

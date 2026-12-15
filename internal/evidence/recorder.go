@@ -39,6 +39,10 @@ func (r Recorder) Validate() error {
 }
 
 func (r Recorder) Run(ctx context.Context) error {
+	return r.run(ctx, nil)
+}
+
+func (r Recorder) run(ctx, commitContext context.Context) error {
 	if ctx == nil {
 		return errors.New("evidence video recorder context is required")
 	}
@@ -46,6 +50,12 @@ func (r Recorder) Run(ctx context.Context) error {
 		return err
 	}
 	streamErr := r.Stream.Run(ctx, time.Second, r.Lifecycle, func(sampleContext context.Context, sample videocapture.Sample) error {
+		if commitContext != nil {
+			if end, ok := ctx.Deadline(); ok && !sample.ScheduledAt.Before(end) {
+				return nil
+			}
+			sampleContext = commitContext
+		}
 		record, err := r.Sink.Append(sampleContext, sample)
 		if err != nil {
 			return fmt.Errorf("commit evidence video sample: %w", err)

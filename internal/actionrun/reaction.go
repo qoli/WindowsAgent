@@ -111,7 +111,7 @@ func (m *Manager) validateReactionAction(invocation scriptlaunch.Invocation, rul
 	if err != nil {
 		return err
 	}
-	if !strings.EqualFold(action.RuleID, ruleID) || action.Execution.Completion != completion {
+	if strings.ToLower(action.RuleID) != strings.ToLower(ruleID) || action.Execution.Completion != completion {
 		return fmt.Errorf("Action %q must belong to the foreground Rule and declare %q completion", action.ID, completion)
 	}
 	_, err = m.executor.ValidateAction(invocation)
@@ -159,7 +159,7 @@ func (r *reactionRun) executeReaction(parent context.Context, reporter lifecycle
 		if !slot.ObservedAt.After(r.acceptedAt) {
 			continue
 		}
-		if !strings.EqualFold(slot.ForegroundExecutable, expected.ExecutableName) {
+		if strings.ToLower(slot.ForegroundExecutable) != strings.ToLower(expected.ExecutableName) {
 			return r.reactionFailure(ctx, "REACTION_FOREGROUND_CHANGED", "validating-foreground", errors.New("frame tap foreground changed"))
 		}
 		if err := r.checkReactionForeground(expected); err != nil {

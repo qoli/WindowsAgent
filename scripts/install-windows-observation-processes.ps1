@@ -2,6 +2,10 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
+    [ValidateNotNullOrEmpty()]
+    [string]$RuleId,
+
+    [Parameter(Mandatory = $true)]
     [string]$EvidenceExecutablePath,
 
     [Parameter(Mandatory = $true)]
@@ -226,13 +230,15 @@ foreach ($source in @($sourceEvidence, $sourceVisualLog)) {
 $resolvedDataDir = [IO.Path]::GetFullPath($DataDir)
 $installedEvidence = Join-Path $resolvedDataDir "windows-evidence-recorder.exe"
 $installedVisualLog = Join-Path $resolvedDataDir "windows-visual-log.exe"
-$ruleId = "EliteDangerous64.exe"
 $rulesRoot = Join-Path $resolvedDataDir "Rules"
 $ruleIndex = Join-Path $rulesRoot "active.json"
 $index = Get-Content -LiteralPath $ruleIndex -Raw -Encoding UTF8 | ConvertFrom-Json
-$generation = $index.rules.PSObject.Properties[$ruleId].Value.generation
+$matchesById = @($index.rules.PSObject.Properties | Where-Object { $_.Name.ToLowerInvariant() -ceq $RuleId.ToLowerInvariant() })
+if ($matchesById.Count -ne 1 -or $RuleId -notmatch '^[^\\/:"<>|?*\x00-\x1f]+\.exe$') { throw "Expected one installed executable Rule" }
+$RuleId = $matchesById[0].Name
+$generation = $matchesById[0].Value.generation
 if ($index.schemaVersion -ne 1 -or $generation -cnotmatch '^[a-f0-9]{64}$') { throw "Missing or invalid active Rule" }
-$selected = Join-Path $rulesRoot "$ruleId\versions\$generation"
+$selected = Join-Path $rulesRoot "$RuleId\versions\$generation"
 $evidenceConfig = Join-Path $selected "Evidence\config.json"
 $visualLogConfig = Join-Path $selected "VisualLog\config.json"
 $evidenceToken = Join-Path $resolvedDataDir "evidence.token"
@@ -243,6 +249,14 @@ foreach ($config in @($evidenceConfig, $visualLogConfig)) {
     if (-not (Test-Path -LiteralPath $config -PathType Leaf)) {
         throw "installed Rule configuration does not exist: $config"
     }
+}
+$recording = Get-Content -LiteralPath $evidenceConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+$visual = Get-Content -LiteralPath $visualLogConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($recording.targetExecutable.ToLowerInvariant() -cne $RuleId.ToLowerInvariant() -or
+    $visual.targetExecutable.ToLowerInvariant() -cne $RuleId.ToLowerInvariant() -or
+    [string]::IsNullOrWhiteSpace($recording.frameTap.name) -or
+    $recording.frameTap.name -cne $visual.evidence.frameTapName) {
+    throw "Observation configuration must belong to the selected Rule and share one frame tap"
 }
 Assert-RegularTokenFile -Path $evidenceToken -Label "Evidence token"
 Assert-RegularTokenFile -Path $visualLogToken -Label "Visual Log status token"
@@ -299,7 +313,7 @@ $settingsArguments = @{
 $settings = New-ScheduledTaskSettingsSet @settingsArguments
 
 $evidenceArguments = @(
-    "--config", (ConvertTo-NativeQuotedArgument $ruleIndex), "--rule-id", $ruleId,
+    "--config", (ConvertTo-NativeQuotedArgument $ruleIndex), "--rule-id", (ConvertTo-NativeQuotedArgument $RuleId),
     "--listen", $EvidenceListen,
     "--data-dir", (ConvertTo-NativeQuotedArgument (Join-Path $resolvedDataDir "evidence-data")),
     "--token-file", (ConvertTo-NativeQuotedArgument $evidenceToken)
@@ -312,7 +326,7 @@ $evidenceTask = New-ScheduledTask `
 Register-ScheduledTask -TaskName $EvidenceTaskName -InputObject $evidenceTask -Force | Out-Null
 
 $visualLogArguments = @(
-    "--config", (ConvertTo-NativeQuotedArgument $ruleIndex), "--rule-id", $ruleId,
+    "--config", (ConvertTo-NativeQuotedArgument $ruleIndex), "--rule-id", (ConvertTo-NativeQuotedArgument $RuleId),
     "--model-base-url", $resolvedModelBaseURL.AbsoluteUri.TrimEnd('/'),
     "--model-api-key-file", (ConvertTo-NativeQuotedArgument $modelToken),
     "--event-base-url", "http://127.0.0.1:8788",

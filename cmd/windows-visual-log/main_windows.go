@@ -21,6 +21,7 @@ import (
 
 	"github.com/qoli/WindowsAgent/internal/eventclient"
 	"github.com/qoli/WindowsAgent/internal/eventstream"
+	"github.com/qoli/WindowsAgent/internal/evidence"
 	"github.com/qoli/WindowsAgent/internal/frametap"
 	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/visuallog"
@@ -54,25 +55,24 @@ func run() (runErr error) {
 	if err != nil {
 		return err
 	}
-	var configName string
-	if cfg.RuleID != "" {
-		if filepath.Base(cfg.ConfigFile) != rules.ActiveFile {
-			return fmt.Errorf("--rule-id requires the active index")
-		}
-		store, openErr := rules.OpenInstalled(filepath.Dir(cfg.ConfigFile))
-		if openErr != nil {
-			return openErr
-		}
-		configName, err = store.ConfigPath(cfg.RuleID, "VisualLog")
-	} else {
-		configName, err = rules.ResolveConfig(cfg.ConfigFile, "VisualLog")
-	}
+	dir, owner, err := rules.ResolveConfig(cfg.ConfigFile, cfg.RuleID, "VisualLog")
 	if err != nil {
 		return err
 	}
+	configName := filepath.Join(dir, "VisualLog", "config.json")
 	manifest, err := visuallog.LoadConfig(configName)
 	if err != nil {
 		return err
+	}
+	if strings.ToLower(manifest.TargetExecutable) != strings.ToLower(owner) {
+		return fmt.Errorf("VisualLog configuration does not belong to Rule %q", owner)
+	}
+	recording, err := evidence.LoadConfig(filepath.Join(dir, "Evidence", "config.json"))
+	if err != nil {
+		return err
+	}
+	if strings.ToLower(recording.TargetExecutable) != strings.ToLower(owner) || recording.FrameTap.Name != manifest.Evidence.FrameTapName {
+		return fmt.Errorf("Visual Log requires the same Rule and frame tap as Evidence")
 	}
 	modelKey, err := readSecret(cfg.ModelKeyFile, 1)
 	if err != nil {
@@ -98,7 +98,7 @@ func run() (runErr error) {
 		return err
 	}
 	defer tap.Close()
-	frameSource, err := visuallog.NewFrameTapSource(tap, manifest.TargetExecutable, manifest.MaxFrameAge())
+	frameSource, err := visuallog.NewFrameTapSource(tap, manifest.MaxFrameAge())
 	if err != nil {
 		return err
 	}

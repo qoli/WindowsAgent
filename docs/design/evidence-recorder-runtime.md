@@ -26,6 +26,10 @@ delete operation. When the deadline expires, the recorder releases WGC, finalize
 open segment, publishes terminal status, and returns to an idle process ready
 to accept a new run.
 
+The finite deadline stops acquisition. A slot sampled before the deadline
+can finish its write and tap publication for up to 30 seconds after the
+deadline. Shutdown cancels both contexts. Failed writes remain terminal.
+
 The independent executable is installed as an interactive-user Scheduled Task
 without its own trigger or restart policy. The external Watchdog keeps that
 control process available. Process start or recovery is not recording activity:
@@ -62,7 +66,18 @@ Each assigned second is exactly one of:
 - an explicit gap containing the failed stage and bounded error.
 
 It never reuses an old frame, changes capture backend, or synthesizes a frame
-for a gap. A frame-capture or foreground mismatch affects only that slot.
+for a gap. A frame-capture failure affects only that slot.
+
+The installed Rule owns the configuration. Its `targetExecutable` is matched
+case-insensitively at startup. Each valid primary-monitor frame survives
+foreground changes, including launcher handoffs and process crashes. The
+manifest records the actual spelling in `foregroundExecutable` or a bounded
+`foregroundError` if the lookup failed. In that case `observedAt` is the UTC
+time just after pixel readback. Historical foreground gaps remain gaps.
+The v1 tap retains its pixel layout and generation protocol. When the executable
+length is zero, bytes 68–71 give the little-endian error length (1–2048 bytes)
+and the error begins at byte 640. Update the producer and consumers together.
+
 Failure to encode or durably commit the authoritative segment is terminal.
 
 The recorder is independent of Gemma, Visual Log, the event journal, and

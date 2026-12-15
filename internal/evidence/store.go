@@ -19,6 +19,7 @@ import (
 )
 
 type Record struct {
+	ForegroundError      string       `json:"foregroundError,omitempty"`
 	SchemaVersion        uint32       `json:"schemaVersion"`
 	Kind                 string       `json:"kind"`
 	ScheduledAt          time.Time    `json:"scheduledAt"`
@@ -176,31 +177,27 @@ func (s *Store) Append(ctx context.Context, sample videocapture.Sample) (Record,
 		record.Kind = "gap"
 		record.Gap = &GapEvidence{Stage: sample.Stage, Error: boundedError(sample.Err)}
 	} else {
-		if sample.Frame.ForegroundExecutable != s.config.TargetExecutable {
-			record.Kind = "gap"
-			record.Gap = &GapEvidence{Stage: "foreground", Error: fmt.Sprintf("video frame foreground is %q, expected %q", sample.Frame.ForegroundExecutable, s.config.TargetExecutable)}
-		} else {
-			if s.current.encoder == nil {
-				partial, err := s.newPartialPath(s.current.start)
-				if err != nil {
-					return Record{}, err
-				}
-				format := VideoFormat{Width: int(s.config.Recording.Width), Height: int(s.config.Recording.Height), FramesPerSecond: int(s.config.Recording.FramesPerSecond), Bitrate: s.config.Recording.Bitrate}
-				encoder, err := s.factory.Open(partial, format)
-				if err != nil {
-					return Record{}, fmt.Errorf("open Media Foundation evidence segment: %w", err)
-				}
-				s.current.partialPath, s.current.encoder = partial, encoder
+		if s.current.encoder == nil {
+			partial, err := s.newPartialPath(s.current.start)
+			if err != nil {
+				return Record{}, err
 			}
-			frameIndex := uint64(sample.ScheduledAt.Sub(s.current.start)/time.Second) + 1
-			if err := s.current.encoder.WriteFrame(ctx, frameIndex, sample.Frame.Pixels); err != nil {
-				return Record{}, fmt.Errorf("encode evidence video frame: %w", err)
+			format := VideoFormat{Width: int(s.config.Recording.Width), Height: int(s.config.Recording.Height), FramesPerSecond: int(s.config.Recording.FramesPerSecond), Bitrate: s.config.Recording.Bitrate}
+			encoder, err := s.factory.Open(partial, format)
+			if err != nil {
+				return Record{}, fmt.Errorf("open Media Foundation evidence segment: %w", err)
 			}
-			record.Kind = "frame"
-			record.ObservedAt = sample.Frame.ObservedAt
-			record.Sequence = sample.Frame.Sequence
-			record.ForegroundExecutable = sample.Frame.ForegroundExecutable
+			s.current.partialPath, s.current.encoder = partial, encoder
 		}
+		frameIndex := uint64(sample.ScheduledAt.Sub(s.current.start)/time.Second) + 1
+		if err := s.current.encoder.WriteFrame(ctx, frameIndex, sample.Frame.Pixels); err != nil {
+			return Record{}, fmt.Errorf("encode evidence video frame: %w", err)
+		}
+		record.Kind = "frame"
+		record.ObservedAt = sample.Frame.ObservedAt
+		record.Sequence = sample.Frame.Sequence
+		record.ForegroundExecutable = sample.Frame.ForegroundExecutable
+		record.ForegroundError = sample.Frame.ForegroundError
 	}
 	s.current.records = append(s.current.records, record)
 	s.current.last = sample.ScheduledAt
@@ -388,7 +385,7 @@ func (s *Store) listSegments(ctx context.Context, from, to time.Time) ([]Segment
 	return segments, nil
 }
 
-func validateSegment(segment SegmentManifest, name, targetExecutable string) error {
+func validateSegment(segment SegmentManifest, name string) error {
 	if segment.SchemaVersion != SchemaVersion || segment.Start.IsZero() || !segment.Start.Before(segment.End) || segment.CommittedAt.IsZero() || segment.Codec != "h264" || segment.Container != "mp4" || segment.Width != 1920 || segment.Height != 1080 || segment.FramesPerSecond != 1 {
 		return fmt.Errorf("evidence video segment %s identity is invalid", name)
 	}
@@ -403,11 +400,11 @@ func validateSegment(segment SegmentManifest, name, targetExecutable string) err
 		}
 		switch record.Kind {
 		case "frame":
-			if record.Gap != nil || record.ObservedAt.IsZero() || record.Sequence == 0 || record.ForegroundExecutable != targetExecutable {
+			if record.Gap != nil || record.ObservedAt.IsZero() || record.Sequence == 0 || !videocapture.ValidForeground(record.ForegroundExecutable, record.ForegroundError) {
 				return fmt.Errorf("evidence video segment %s contains an invalid frame record", name)
 			}
 		case "gap":
-			if record.Gap == nil || record.Gap.Stage == "" || record.Gap.Error == "" || !record.ObservedAt.IsZero() || record.Sequence != 0 || record.ForegroundExecutable != "" {
+			if record.Gap == nil || record.Gap.Stage == "" || record.Gap.Error == "" || !record.ObservedAt.IsZero() || record.Sequence != 0 || record.ForegroundExecutable != "" || record.ForegroundError != "" {
 				return fmt.Errorf("evidence video segment %s contains an invalid gap record", name)
 			}
 		default:

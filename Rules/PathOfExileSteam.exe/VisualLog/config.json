@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 2,
+  "moduleId": "poe2/visual-log",
+  "kind": "visual-log",
+  "runtime": "omlx-visual-log-v2",
+  "targetExecutable": "PathOfExileSteam.exe",
+  "intervalMs": 2000,
+  "warmupCalls": 1,
+  "evidence": {
+    "frameTapName": "Local\\WindowsAgent.Evidence.PoE2.v1",
+    "maxFrameAgeMs": 3000,
+    "warmupFrameTimeoutMs": 5000
+  },
+  "prompt": "Describe the visible scene in this single Path of Exile 2 screenshot in 8-16 English words. Mention the environment, prominent objects, or visible windows and dialogs. Ignore HUD text and do not infer actions, events, or causes.",
+  "model": {
+    "id": "gemma-4-e4b-it-8bit",
+    "maxTokens": 64,
+    "temperature": 1.0,
+    "topP": 0.95,
+    "topK": 64
+  },
+  "output": {
+    "stream": "visual-log",
+    "observationType": "visual-log.observation",
+    "failureType": "visual-log.failure",
+    "descriptionMinWords": 8,
+    "descriptionMaxWords": 16
+  }
+}
