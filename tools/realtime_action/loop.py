@@ -1,6 +1,6 @@
 """Bounded, one selected tool per turn. The Harness owns goals and escalation."""
 
-from .models import ESCAPE, POINTS
+from .models import ESCAPE
 from .runtime import Stop
 from .view import SCREEN, View, difference, mark_point, label_similarity
 
@@ -63,11 +63,9 @@ class Controller:
 
     def execute(self, frame):
         full = View.region(frame.image.size, SCREEN)
-        cells = SCREEN
         feedback = None
         history = []
         n = 0
-        misses = 0
         text_misses = set()
         missed_poi = None
         guidance = ""
@@ -75,17 +73,23 @@ class Controller:
             self.windows.idle()
         for turn in range(1, self.turns + 1):
             self.run.check()
-            view = View.region(frame.image.size, cells)
-            image = view.render(frame.image)
+            image = full.render(frame.image)
             context = dict(
                 guidance=guidance,
-                visible_cells=cells,
+                visible_cells=SCREEN,
                 last_steps=history[-4:],
             )
-            if self.campaign and view == full:
+            if self.campaign:
                 saved = self.campaign.context(frame, self.windows.generation)
                 if saved is not None:
                     context["campaign_map"] = saved
+                    if feedback and feedback.get("travel_dispatched"):
+                        context["travel_status"] = {
+                            "destination": feedback["selected"]["target"],
+                            "input_dispatched": True,
+                            "map_still_visible": True,
+                            "arrival_confirmed": False,
+                        }
                     self.run.event(
                         "map.lookup",
                         view=turn,
@@ -100,8 +104,8 @@ class Controller:
                 "view",
                 view=turn,
                 capture=frame.id,
-                cells=cells,
-                native=view.bounds(),
+                cells=SCREEN,
+                native=full.bounds(),
                 sent=image.size,
             )
             options, observation = self.models.propose(image, turn, context, feedback)
@@ -118,46 +122,21 @@ class Controller:
                 )
                 history.append(feedback)
                 frame = self.windows.capture()
-                cells = SCREEN
                 continue
             if choice not in options:
                 raise Stop("UNKNOWN_CHOICE")
             c = options[choice]
             tool = c["tool"]
-            point = view.point(c["x"], c["y"]) if tool in POINTS else None
             feedback = dict(selected=c, observation=observation)
-            self.run.event(
-                "selected", view=turn, choice=choice, nativePoint=point, candidate=c
-            )
-            if tool == "inspect":
-                cells = tuple(c["poi"])
-                feedback["result"] = (
-                    "Read-only detail. Absolute cell IDs retained. No input."
-                )
-            elif tool == "overview":
-                cells = SCREEN
-                feedback["result"] = "Full view. No input."
-            elif tool == "wait":
+            self.run.event("selected", view=turn, choice=choice, candidate=c)
+            if tool == "wait":
                 self.run.pause(1)
                 frame = self.windows.capture()
-                feedback["result"] = "Waited for a new frame."
-            elif tool == "map_refresh":
-                if not self.campaign or "campaign_map" not in context:
-                    raise Stop("MAP_NOT_VISIBLE", "ESCALATED")
-                if self.mode == "preview":
-                    raise Stop("NO_INPUT", "PREVIEW")
-                if n >= self.operations:
-                    raise Stop("OPERATION_LIMIT", "ESCALATED")
-                if self.review and not self.review(turn):
-                    raise Stop("REVIEW_DECLINED", "ESCALATED")
-                self.run.check()
-                n += 1
-                frame = self.campaign.refresh(
-                    self.windows, context["campaign_map"]["chapter"]
-                )
-                feedback["result"] = "Updated this chapter's map evidence. No travel."
-            elif tool == "finish":
-                if n == 0 or view != full:
+                feedback["result"] = "Waited one second. Fresh full screen. No input."
+                history.append(feedback)
+                continue
+            if tool == "finish":
+                if n == 0:
                     raise Stop("MISSING_PROOF", "ESCALATED")
                 fresh = self.windows.capture()
                 scores = self.models.verify(full.render(fresh.image), c, context)
@@ -166,65 +145,85 @@ class Controller:
                     raise Stop("UNVERIFIED_GOAL", "ESCALATED")
                 self.run.event("verified", capture=fresh.id, claim=c["target"])
                 return
-            else:
-                if n >= self.operations:
-                    raise Stop("OPERATION_LIMIT", "ESCALATED")
-                check_text = None
-                if tool == "click_text":
-                    attempt = (c["text"], tuple(c["poi"]))
-                    if attempt in text_misses:
-                        raise Stop("REPEATED_TEXT_MISS", "ESCALATED")
-                    try:
-                        point, check_text = self.text_target(frame, c, turn)
-                    except Stop as exc:
-                        if (
-                            exc.code not in ("TEXT_NOT_FOUND", "TEXT_CLIPPED")
-                            or len(text_misses) >= self.text_replans
-                        ):
-                            raise
-                        text_misses.add(attempt)
-                        missed_poi = c["poi"]
-                        feedback.update(
-                            result="No input. PP-OCR did not confirm the whole exact label in the marked gold rectangle. Reassess from the image using cell addresses. No coordinate bypass.",
-                            code=exc.code,
-                        )
-                        self.run.event(
-                            "replan",
-                            view=turn,
-                            reason=exc.code,
-                            attempt=len(text_misses),
-                        )
-                        history.append(feedback)
-                        continue
-                    tool = "click"
-                else:
-                    if text_misses and tool == "click":
-                        raise Stop("UNRESOLVED_TEXT", "ESCALATED")
-                    scores = self.models.verify(image, c, context, point)
-                    self.run.check()
-                    if min(scores.values()) < 0.85:
-                        misses += 1
-                        if misses >= 3:
-                            raise Stop("UNVERIFIED_INPUT", "ESCALATED")
-                        feedback["result"] = (
-                            "Vetoed: unverified target or scope. No input. Inspect before another attempt."
-                        )
-                        history.append(feedback)
-                        continue
-                if self.mode == "preview":
-                    raise Stop("NO_INPUT", "PREVIEW")
-                if self.review and not self.review(turn):
-                    raise Stop("REVIEW_DECLINED", "ESCALATED")
-                self.run.check()
-                n += 1
-                self.windows.dispatch(frame, tool, point, c.get("key"), check_text)
-                self.run.pause(0.9 if tool == "click" else 0.45)
-                after = self.windows.capture()
-                feedback["result"] = (
-                    "Input dispatched only. Verify effect on new full frame."
+            if n >= self.operations:
+                raise Stop("OPERATION_LIMIT", "ESCALATED")
+            if tool == "map_select":
+                if not self.campaign or "campaign_map" not in context:
+                    raise Stop("MAP_NOT_VISIBLE", "ESCALATED")
+                index = context["campaign_map"]
+                if c.get("map_refresh", False):
+                    self.authorize(turn)
+                    n += 1
+                    frame = self.campaign.refresh(self.windows, index["chapter"])
+                    feedback["result"] = (
+                        "Updated this chapter's map evidence. No travel."
+                    )
+                    history.append(feedback)
+                    continue
+                point = self.campaign.resolve(index, c["target"])
+                self.run.event(
+                    "map.resolved",
+                    view=turn,
+                    chapter=index["chapter"],
+                    name=c["target"],
+                    nativePoint=point,
+                    capturedAt=index["capturedAt"],
                 )
-                feedback["sceneChange"] = difference(frame.image, after.image)
-                cells, frame = SCREEN, after
-                text_misses.clear()
+                marked = image.copy()
+                mark_point(marked, full.project(point, marked.size), "X")
+                marked.save(self.run.path / f"target-{turn}.png")
+
+                def preflight(fresh, expected=index):
+                    if (
+                        self.campaign.context(fresh, self.windows.generation)
+                        != expected
+                    ):
+                        raise Stop("MAP_CHANGED", "ESCALATED")
+
+            elif tool == "click_text":
+                attempt = (c["text"], tuple(c["poi"]))
+                if attempt in text_misses:
+                    raise Stop("REPEATED_TEXT_MISS", "ESCALATED")
+                try:
+                    point, preflight = self.text_target(frame, c, turn)
+                except Stop as exc:
+                    if (
+                        exc.code not in ("TEXT_NOT_FOUND", "TEXT_CLIPPED")
+                        or len(text_misses) >= self.text_replans
+                    ):
+                        raise
+                    text_misses.add(attempt)
+                    missed_poi = c["poi"]
+                    feedback.update(
+                        result="No input. PP-OCR did not confirm the complete label in the gold rectangle. Reassess its grid region.",
+                        code=exc.code,
+                    )
+                    self.run.event(
+                        "replan", view=turn, reason=exc.code, attempt=len(text_misses)
+                    )
+                    history.append(feedback)
+                    continue
+            else:
+                raise Stop("INVALID_CANDIDATE")
+            self.authorize(turn)
+            n += 1
+            self.windows.dispatch(frame, tool, point, preflight)
+            self.run.pause(0.9)
+            after = self.windows.capture()
+            feedback["result"] = (
+                "Input dispatched only. Verify effect on new full frame."
+            )
+            if tool == "map_select":
+                feedback["travel_dispatched"] = True
+            feedback["sceneChange"] = difference(frame.image, after.image)
+            frame = after
+            text_misses.clear()
             history.append(feedback)
         raise Stop("TURN_LIMIT", "ESCALATED")
+
+    def authorize(self, turn):
+        if self.mode == "preview":
+            raise Stop("NO_INPUT", "PREVIEW")
+        if self.review and not self.review(turn):
+            raise Stop("REVIEW_DECLINED", "ESCALATED")
+        self.run.check()

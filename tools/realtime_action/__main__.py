@@ -41,7 +41,6 @@ def main():
     p.add_argument("--exe", required=True)
     p.add_argument("--generation", required=True)
     p.add_argument("--key-file", type=Path)
-    p.add_argument("--keys", nargs="*", default=[])
     p.add_argument(
         "--capture-helper",
         required=True,
@@ -89,7 +88,6 @@ def main():
         and 1 <= a.turns <= 40
         and 1 <= a.operations <= 20
         and 1 <= a.tokens <= 400000
-        and all(re.fullmatch(r"[A-Z]|Escape|Tab|Up|Down|Left|Right", k) for k in a.keys)
     ):
         p.error("invalid run bounds, target or keys")
     if a.mode == "review" and not sys.stdin.isatty():
@@ -143,7 +141,6 @@ def main():
         turns=a.turns,
         operations=a.operations,
         tokens=a.tokens,
-        keys=a.keys,
         textTool="pp-ocr" if a.ppocr_bundle else None,
     )
     try:
@@ -157,7 +154,6 @@ def main():
                 stack,
                 credential(a.key_file),
                 a.goal,
-                a.keys,
                 a.tokens,
                 text_enabled=ocr is not None,
                 map_enabled=campaign is not None,

@@ -19,7 +19,11 @@ from .runtime import Stop
 from .windows import Frame
 
 GEN = "a" * 64
-REQUEST = {"tool": "map_refresh", "target": "Check newly unlocked areas"}
+REQUEST = {
+    "tool": "map_select",
+    "map_refresh": True,
+    "target": "Check newly unlocked areas",
+}
 
 
 def example(chapter=4, time="2020-01-01T00:00:00Z"):
@@ -114,7 +118,7 @@ class CampaignTests(unittest.TestCase):
             context = self.campaign.context(self.frame, "b" * 64)
             self.assertFalse(context["sameGeneration"])
             self.assertEqual(context["areas"][0]["access"], "WALK_FROM_NEIGHBOR")
-            self.assertEqual(context["areas"][0]["x"], 39)
+            self.assertEqual(context["areas"][0]["x"], 100)
             self.assertEqual(context["areas"][-1]["access"], "UNSUPPORTED")
             self.assertIsNone(
                 self.campaign.context(
@@ -125,6 +129,23 @@ class CampaignTests(unittest.TestCase):
                 self.stream.invoke(self.maps.ACTION, {"expectedProcessId": 7})
             with patch.dict(os.environ, POE2_MAP_PROFILE="another"):
                 self.assertEqual(self.maps.discover(4)["source"], "CACHE_MISS")
+
+    def test_only_direct_travel_is_interactable(self):
+        report = example()
+        data = report["output"]
+        data["waypoints"][1].update(icon="town", blueCore=False)
+        data["waypoints"][2].update(
+            availability="UNKNOWN", footer="", reason="NO_FOOTER"
+        )
+        data["summary"]["AVAILABLE"] -= 1
+        data["summary"]["UNKNOWN"] += 1
+        data["availableSlots"].remove(3)
+        self.maps.publish(report, 4)
+        context = self.campaign.context(self.frame, GEN)
+        areas = json.loads(json.dumps(context))["areas"]
+        for slot, area in enumerate(areas, 1):
+            with self.subTest(slot=slot, access=area["access"]):
+                self.assertIs(area["interactable"], slot in data["availableSlots"])
 
     def test_bad_update_never_replaces_cache(self):
         self.maps.publish(example(), 4)
@@ -215,19 +236,102 @@ class CampaignTests(unittest.TestCase):
     def test_tool_scope(self):
         self.assertIsNone(for_executable("Other.exe"))
 
-        def names(flag):
-            return tool_spec([], map_enabled=flag)["parameters"]["properties"][
+        for enabled in (False, True):
+            fields = tool_spec(map_enabled=enabled)["parameters"]["properties"][
                 "candidates"
-            ]["items"]["properties"]["tool"]["enum"]
-
-        self.assertNotIn("map_refresh", names(False))
-        self.assertIn("map_refresh", names(True))
+            ]["items"]["properties"]
+            self.assertEqual("map_select" in fields["tool"]["enum"], enabled)
+            self.assertEqual("map_refresh" in fields, enabled)
         data = dict(view=1, observation="map", candidates=[REQUEST])
         with self.assertRaises(Stop):
-            validate(data, 1, [])
-        with self.assertRaises(Stop):
-            validate(data, 1, [], (2, 2, 4, 4), map_enabled=True)
-        self.assertEqual(validate(data, 1, [], map_enabled=True), {"C0": REQUEST})
+            validate(data, 1)
+        self.assertEqual(validate(data, 1, map_enabled=True), {"C0": REQUEST})
+        for flag in [1, 0, "false", None]:
+            with self.assertRaisesRegex(Stop, "INVALID_MAP_TARGET"):
+                validate(
+                    dict(data, candidates=[dict(REQUEST, map_refresh=flag)]),
+                    1,
+                    map_enabled=True,
+                )
+
+    def test_name_resolves_exact_native_cache_point_and_rechecks_map(self):
+        report = example()
+        report["output"]["waypoints"][1].update(
+            name="Destination", footer="點擊以移動至Destination", x=1332, y=416
+        )
+        self.maps.publish(report, 4)
+        models, windows, run = Mock(), Mock(), Mock()
+        windows.generation = GEN
+        run.path = self.root
+        models.propose.return_value = (
+            {"C0": dict(tool="map_select", target="Destination")},
+            "map",
+        )
+        models.select.return_value = "C0"
+        windows.capture.return_value = self.frame
+        ctrl = Controller(run, windows, models, "apply", 1, 1, campaign=self.campaign)
+        with (
+            patch.object(self.maps, "refresh", side_effect=AssertionError),
+            self.assertRaisesRegex(Stop, "TURN_LIMIT"),
+        ):
+            ctrl.execute(self.frame)
+        args = windows.dispatch.call_args.args
+        self.assertEqual(args[:3], (self.frame, "map_select", (1332, 416)))
+        args[3](self.frame)
+        with self.assertRaisesRegex(Stop, "MAP_CHANGED"):
+            args[3](Frame(Image.new("RGB", self.image.size), "other", 0))
+        models.verify.assert_not_called()
+
+    def test_travel_status_only_on_first_map_frame_after_dispatch(self):
+        models, windows, campaign, run = Mock(), Mock(), Mock(), Mock()
+        run.path = self.root
+        campaign.context.return_value = dict(chapter=4, source="CACHE", capturedAt="t")
+        campaign.resolve.return_value = (100, 720)
+        travel = dict(tool="map_select", target="Destination")
+        wait = dict(tool="wait", target="Loading")
+        models.propose.side_effect = [
+            ({"C0": travel}, "map"),
+            ({"C0": wait}, "loading"),
+            ({}, "blocked"),
+        ]
+        models.select.side_effect = ["C0", "C0", ESCAPE]
+        windows.capture.return_value = self.frame
+        ctrl = Controller(run, windows, models, "apply", 3, 1, campaign=campaign)
+        with self.assertRaisesRegex(Stop, "MODEL_HANDOFF"):
+            ctrl.execute(self.frame)
+        first, second, third = [call.args[2] for call in models.propose.call_args_list]
+        self.assertNotIn("travel_status", first)
+        self.assertEqual(
+            second["travel_status"],
+            dict(
+                destination="Destination",
+                input_dispatched=True,
+                map_still_visible=True,
+                arrival_confirmed=False,
+            ),
+        )
+        self.assertNotIn("travel_status", third)
+        windows.dispatch.assert_called_once()
+        self.assertEqual(windows.capture.call_count, 2)
+
+    def test_no_unavailable_or_ambiguous_travel(self):
+        resolve = self.campaign.resolve
+        with self.assertRaisesRegex(Stop, "MAP_CACHE_MISS"):
+            resolve(self.campaign.context(self.frame, GEN), "Area")
+        report = example()
+        report["output"]["waypoints"][0]["name"] = "Walk"
+        self.maps.publish(report, 4)
+        index = self.campaign.context(self.frame, GEN)
+        for name, code in [
+            ("Walk", "MAP_NOT_INTERACTABLE"),
+            ("Area", "MAP_NAME_NOT_UNIQUE"),
+            ("Unknown", "MAP_NAME_NOT_UNIQUE"),
+            ("", "MAP_NAME_NOT_UNIQUE"),
+        ]:
+            with self.subTest(name=name), self.assertRaisesRegex(Stop, code):
+                resolve(index, name)
+        with self.assertRaisesRegex(Stop, "MAP_GENERATION_CHANGED"):
+            resolve(self.campaign.context(self.frame, "b" * 64), "Area")
 
     def test_only_selected_authorized_refresh_can_scan(self):
         for mode, choice, expected in [

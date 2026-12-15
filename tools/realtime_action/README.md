@@ -2,7 +2,7 @@
 
 This experimental Python tool runs on the supervising Harness. It uses an
 existing WindowsAgent installation, a matched Rule v7 and the host's native
-pointer and key adapters. It adds no HTTP routes, Rule packages or background
+pointer adapter. It adds no HTTP routes, Rule packages or background
 services. Live game navigation with this revision still needs acceptance.
 
 ## One goal, one selection per turn
@@ -11,7 +11,8 @@ services. Live game navigation with this revision still needs acceptance.
    condition in `--goal`. The first message carries this goal once.
 2. A single text-only `gpt-realtime-2.1` WebSocket session sees the latest
    capture with a numbered grid. It calls `propose` with the view ID, an
-   observation and up to five candidate tools. No audio is sent.
+   observation and up to five candidates from `click_text`, `map_select`,
+   `wait` and `finish`. An empty list returns control immediately. No audio is sent.
 3. `POST /v1/decisions` with `gpt-6-luna` receives the goal, recent steps,
    observation, current marked image and the candidate list. It can return
    one candidate ID or `ESCALATE`. It cannot change arguments or invent a
@@ -23,10 +24,20 @@ services. Live game navigation with this revision still needs acceptance.
    at least 0.75 IoU and luminance correlation within the original label
    must be at least 0.90. Global scene changes still veto input. No automatic search
    expansion, fuzzy matches, guessed clicks or retries occur.
+   A selected `map_select` resolves a unique area name using the current
+   chapter's cache. The Harness owns both forms of pointer placement.
 5. After input, the Harness takes a new full capture and returns the observed
    change and the frame to the same session. Completion requires a selected
    `finish` and a separate visual check of a fresh full frame. A completed
    input invocation alone proves only that the host executed the input.
+
+During a transition, `{"tool":"wait","target":"Loading in progress"}` pauses
+for one second and takes a fresh full capture for the same session. It uses
+one turn and no input operations. The deadline and turn limit still apply.
+Waiting alone cannot establish completion.
+If the first frame after a travel input still shows the map, `travel_status`
+reports the requested destination and the pending arrival check to both
+models. It does not force a selection.
 
 For example, a proposal for a label in the lower part of a screen might be
 
@@ -35,8 +46,7 @@ For example, a proposal for a label in the lower part of a screen might be
   "view": 4,
   "observation": "The travel label is visible near a second label.",
   "candidates": [
-    {"tool":"click_text","target":"Open travel options","text":"傳送點","poi":[7,9,9,11]},
-    {"tool":"inspect","target":"Read nearby labels","poi":[7,8,10,11]}
+    {"tool":"click_text","target":"Open travel options","text":"傳送點","poi":[7,9,9,11]}
   ]
 }
 ```
@@ -45,22 +55,17 @@ For example, a proposal for a label in the lower part of a screen might be
 
 - A POI uses **[left column, top row, right column, bottom row]**. Cells
   run from 1 to 12 on both axes. Both ends are inclusive. The smallest
-  region is one cell. Cell IDs remain tied to the primary screen even
-  after an `inspect`. A region outside the current view is invalid.
+  region is one cell. Only `click_text` accepts a POI. The 12×12 grid
+  covers the entire primary screen on every turn.
 - On a native W×H capture the horizontal pixel interval is
   `[floor((left-1)×W/12), floor(right×W/12))`. Rows follow the same
   formula. At 2560×1440, the example spans x=1280…1919 and y=960…1319.
   The text detector and recognizer see this native crop without annotations.
   The Harness adds the crop offset once. Resizing the model view keeps the
   aspect ratio and adds no padding.
-- `inspect` and `overview` change the visible region without Windows input.
-  Gold rectangles mark text search areas. Cyan rectangles show proposed
-  inspections. Magenta rings show exact proposed pointer points.
-- For icons, `click` and `hover` take x and y in 0…1000 relative to the
-  **current view**. Endpoints map to the first and last native pixels.
-  A separate Decisions predicate checks these points and any allowed key
-  presses. Only explicitly enabled keys are available. `wait` obtains a
-  fresh frame after one second.
+- Gold rectangles mark text search regions. The Harness marks a resolved
+  native target for review after selection. The proposal schema rejects
+  pointer coordinates, keyboard commands and view manipulation.
 - The CPU detector preserves aspect ratio, limits small crops to 2×
   enlargement and caps the input at 1280×1536. Recognition uses the
   pinned w480 graph. The exact string, punctuation, case and script must
@@ -115,7 +120,7 @@ do not hold an exclusive lease across the entire session.
 
 | Mode | Behavior |
 | --- | --- |
-| `preview` | Default. Stops before the first desktop input. Read-only inspections can precede it. |
+| `preview` | Default. Stops before the first desktop input or map refresh. |
 | `review` | Requires a terminal. Inspect the named evidence file. Type `allow N` for that one selected input on view N. At a Decisions handoff use `guide <context>` to continue with a fresh full view, or Return to end. |
 | `apply` | Executes selected, checked inputs within the supplied limits. Escalation ends the run. |
 
@@ -140,15 +145,23 @@ goal.
 For PathOfExileSteam.exe the Harness recognizes the visible chapter on
 the existing full frame. Both Realtime and Decisions receive that chapter's
 [local planning data](../../Rules/PathOfExileSteam.exe/Tools/README.md#campaign-map-discovery)
-in `campaign_map`, including the original capture time. Coordinates in this
-context are full-screen fractions from 0 through 1000. The local JSON retains
-native pixels. Other applications and zoomed views do not get the context.
+in `campaign_map`, including the original capture time. Each area has an
+`interactable` boolean. Only `AVAILABLE` destinations have `true`, meaning
+the last scan confirmed direct travel. Names normally appear only in
+tooltips. The map index provides identity even when the name is hidden.
 
-No lookup starts a scan, even for `CACHE_MISS`. Only a proposed and selected
-`map_refresh` can start one within this loop. It consumes an operation,
-requires approval in review, and is blocked in preview. It moves the pointer
-without travelling. After the scan the next full view reads the updated
-chapter. Cached data and refresh completion cannot establish arrival.
+A travel candidate has the form
+`{"tool":"map_select","target":"<exact area name>","map_refresh":false}`.
+The default for `map_refresh` is false. The Harness uses the original native
+pixels from that snapshot. Missing, ambiguous, unavailable or stale-generation
+targets return control. A fresh capture must still show the same chapter,
+the same cache must be in effect and scene and local pixel checks must pass.
+
+No lookup starts a scan, even for `CACHE_MISS`. A selected `map_select` with
+`map_refresh=true` uses `target` for the explicit reason to rescan. It consumes
+one operation, requires approval in review and is blocked in preview. The scan
+moves the pointer without travelling. The next turn receives the updated
+chapter for a new selection. Neither cached data nor refresh proves arrival.
 
 ## Offline checks
 

@@ -1,4 +1,4 @@
-"""One screen grid for text and inspection. Icons use the visible view's fractions."""
+"""Full-screen PP-OCR search regions and native target evidence."""
 
 from dataclasses import dataclass
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageStat
@@ -6,13 +6,6 @@ from .runtime import Stop
 
 CELLS = 12
 SCREEN = (1, 1, CELLS, CELLS)
-GRID = 1000
-
-
-def scale(v, length):
-    if type(v) is not int or not 0 <= v <= GRID or length < 1:
-        raise ValueError("invalid normalized point")
-    return (v * (length - 1) + GRID // 2) // GRID
 
 
 def check_poi(poi, visible=SCREEN):
@@ -56,9 +49,6 @@ class View:
     def height(self):
         return self.bottom - self.top
 
-    def point(self, x, y):
-        return self.left + scale(x, self.width), self.top + scale(y, self.height)
-
     def project(self, point, size):
         x, y = point
         if not (self.left <= x < self.right and self.top <= y < self.bottom):
@@ -81,7 +71,7 @@ class View:
 
 
 def grid(image, visible=SCREEN):
-    """Label by absolute screen cells, even when zoomed. Do not add pixels."""
+    """Label by absolute screen cells. Do not add pixels."""
     canvas = image.copy()
     d = ImageDraw.Draw(canvas, "RGBA")
     w, h = canvas.size
@@ -156,21 +146,14 @@ def markers(image, candidates, visible=SCREEN):
                 (x2 - left + 1) * canvas.width // (right - left + 1) - 1,
                 (y2 - top + 1) * canvas.height // (bottom - top + 1) - 1,
             )
-            color = "gold" if c["tool"] == "click_text" else "cyan"
-            d.rectangle(box, outline=color, width=3)
+            d.rectangle(box, outline="gold", width=3)
             d.text(
-                (box[0] + 4, box[1] + 4),
+                (x + 4, y + 4),
                 name,
-                fill=color,
+                fill="gold",
                 font=ImageFont.load_default(size=19),
                 stroke_width=2,
                 stroke_fill="black",
-            )
-        elif c["tool"] in ("click", "hover"):
-            mark_point(
-                canvas,
-                (scale(c["x"], canvas.width), scale(c["y"], canvas.height)),
-                name,
             )
     return canvas
 

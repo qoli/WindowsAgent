@@ -28,7 +28,9 @@ class Match:
 
     @property
     def center(self):
-        return self.box.point(500, 500)
+        return (self.box.left + self.box.right) // 2, (
+            self.box.top + self.box.bottom
+        ) // 2
 
 
 def unique(lines, text, region):

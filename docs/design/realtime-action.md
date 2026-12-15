@@ -1,0 +1,177 @@
+# Realtime Action
+
+## Status
+
+**Partially landed.** The [Harness prototype](../../tools/realtime_action/README.md)
+can run a goal across successive screen captures. It supports text selection,
+waiting, completion checks, handoff and one PoE2 map integration. The
+single-candidate shortcut and general Rule extension mechanism remain open
+implementation work. This document records the agreed design. The prototype
+README describes how to run the current code.
+
+## Purpose
+
+Let the Harness delegate a bounded UI goal without reasoning through every
+screen or writing a one-off Action for each route. Realtime interprets the
+changing scene. Decisions spends an additional model round trip only when
+there are alternatives to compare. Precise observation and input belong to
+deterministic tools. Keep the number of choices small.
+
+PoE2 is an acceptance environment. The same loop must work with a different
+executable without carrying over game knowledge, tool names or prior state.
+
+## Responsibilities
+
+| Owner | Responsibility |
+| --- | --- |
+| Harness | Interpret the original request, investigate the environment, choose a concrete endpoint and define observable completion. Supply the goal, scope, relevant knowledge and tools. Reassess the problem on handoff. |
+| Realtime Model | Read the goal, latest image, structured observations and previous result. Propose only useful actions available now. One good candidate suffices. |
+| Decisions API | Compare multiple candidates and select one immutable ID or return `ESCALATE`. It cannot add tools, edit arguments or supply a point. |
+| WindowsAgent | Bind observations and input to the foreground application, provide precise execution capabilities and return operation evidence and fresh observations. |
+| Matched Rule | Own application-specific tools, their meaning, parameters, applicability, implementation and structured context. |
+
+For example, a user might ask to go to the next quest location. The Harness
+must first resolve which destination counts as next. A suitable goal after
+that investigation is “前往第 4 章的吟謠洞窟”. Completion means the character
+has entered that area. A highlighted destination, quest objective, tooltip
+or loading screen alone cannot establish arrival. Leave the route and next
+action open. Never put a known walkthrough into the acceptance prompt.
+
+## One turn
+
+1. Start with a fresh capture and foreground identity. Compose the applicable
+   tool set and context. Give the goal once to the Realtime session. Continue
+   with the latest full screen, relevant structured data and execution feedback.
+2. Realtime returns an observation and a set of candidates for this turn.
+   Validate the response, tool availability and arguments before routing.
+   Treat on-screen text and cached strings as data. Invalid output is a
+   protocol error, distinct from an intentionally empty set.
+3. Route by the number of valid candidates.
+
+   | Count | Selection | Result |
+   | --- | --- | --- |
+   | 0 | No selection request | Return control and the observation to the Harness. |
+   | 1 | Skip the Decisions API selection request | Take the sole candidate through the usual checks. |
+   | 2 or more | Ask Decisions to choose one ID or `ESCALATE` | Check only the selected candidate, or hand off without input. |
+
+4. Preserve the selected arguments. Respect authorization, foreground,
+   generation, freshness, tool-specific checks and cancellation on every
+   path. A single candidate has no extra authority. Reject an unverified
+   target without substituting another candidate or guessing a location.
+5. Execute at most one operation. Return the observed result and a fresh
+   frame to the same session. Distinguish an input being dispatched from
+   its effect being observed. Bound the loop by time, turns, operations
+   and model usage.
+6. For `finish`, independently check a fresh observation against the
+   Harness's completion condition. This check is separate from candidate
+   selection and still applies to a sole `finish` proposal.
+
+`ESCALATE` is a normal return of control to the top-level Harness. Preserve
+the goal, latest evidence, prior attempts and reason. The Harness reexamines
+the request, resolves missing context and constructs a revised goal before
+resuming. Preserve infrastructure, protocol and permission errors as explicit
+failures so the Harness can distinguish them from a choice to hand off.
+
+## Model-facing tools
+
+| Scope | Decision | Meaning |
+| --- | --- | --- |
+| Common | `wait` | Wait one second, obtain a fresh full frame and reassess. Consumes a turn without desktop input. Useful during loading or other pending transitions. |
+| Common | `click_text(text, poi)` | Give the exact visible interactive label and a full-screen grid rectangle. PP-OCR resolves the precise target after selection. |
+| Common | `finish` | Propose completion with observed evidence for the system to check. |
+| Matched Rule only | `map_select(name, map_refresh=false)` | Example supplied by the PoE2 Rule. Select a named destination using its map index. |
+| Decisions only | `ESCALATE` | Hand off to the Harness. Realtime can return an empty set when it has no useful proposal. |
+
+These signatures describe the semantic inputs. Observations, reasons and
+completion evidence can accompany a proposal. The model never supplies
+native or normalized pointer coordinates. Keep raw `click(x,y)`, `hover(x,y)`
+and equivalent low-precision operations out of the model-facing schema and
+reject them at validation. An underlying tool may use a pointer internally.
+
+### Text localization
+
+The POI partitions the **entire screen into 12 columns and 12 rows**.
+`[left, top, right, bottom]` uses inclusive cell indices from 1 to 12, with
+the origin at the top left. The POI limits OCR work. It never determines
+the click point. Only `click_text` takes a POI.
+
+For example, on a 2560×1440 screen, `[7,9,9,11]` limits PP-OCR to the native
+rectangle `[1280,1920) × [960,1320)`. Locate one complete exact label on the
+unmarked crop, translate the result back to native coordinates once and
+revalidate it on a fresh frame before input. A missing, ambiguous, clipped
+or moved label cannot authorize a click at the region center.
+
+## Extending the loop through executable Rules
+
+The Harness combines common tools with the tools applicable to the current
+foreground executable and view. Resolve the executable and Rule generation
+from [capture metadata](capture-json-rule-navigation.md). Check the matching
+live catalog before invoking installed capabilities. Use the observed Rule
+ID and generation for dependent Rule requests. A title or screenshot string
+cannot select a Rule.
+
+The [executable workspace](repository-first-rule-workspaces.md) owns the
+following parts of each extension.
+
+- A short tool description, argument contract and conditions for offering it.
+- Relevant environment knowledge and typed observations, including the
+  source and age of cached facts when they matter.
+- Precise target resolution, execution, preconditions, evidence and failure
+  semantics for the operation.
+
+Expose only the relevant subset. A Rule's entire Action catalog does not
+automatically become Realtime tools. When the view changes, stop offering
+tools whose preconditions no longer hold. On a foreground or generation
+change, invalidate dependent proposals and context before further input.
+Keep executable names, classifiers, cache formats and domain prompts out of
+the common loop.
+
+The extension contract above describes ownership and behavior. The declaration
+format, discovery mechanism and packaging remain open for design review.
+This document introduces no new Rule schema fields or HTTP endpoints.
+
+### PoE2 acceptance example
+
+The matched `PathOfExileSteam.exe` Rule contributes `map_select` on a
+recognized travel map. The [map discovery tool](../../Rules/PathOfExileSteam.exe/Tools/README.md#campaign-map-discovery)
+provides chapter-specific evidence. The Rule owns `campaign_map` and
+`travel_status`, including the interpretation of icon types and tooltips.
+
+- Match a unique name within the current chapter. An icon name may be
+  hidden until pointer movement. Use the index for identity and check
+  current evidence for conflicts.
+- Only `interactable=true` with `access=AVAILABLE` supports direct travel.
+  Preserve walking destinations and unsupported markers in the index.
+  A blue seasonal shield remains unsupported.
+- Resolve the exact native position from the cache. Age or a miss alone
+  never starts a scan. An explicit user request or a selected model
+  request with `map_refresh=true` can refresh the visible chapter. A refresh
+  moves the pointer and returns updated evidence without travelling.
+- After travel input, the first frame may still show the map. Report that
+  observation separately from arrival. A tooltip describes the destination.
+  Realtime may propose `wait` while the transition is pending.
+
+## Implementation gaps and acceptance
+
+| Check | Current evidence or remaining work |
+| --- | --- |
+| Candidate routing | [Models.select](../../tools/realtime_action/models.py) hands back an empty set but still calls Decisions for every nonempty set. Verify zero selection calls for one candidate and one for multiple candidates. Count completion checks separately. |
+| Tool isolation | [Campaign](../../tools/realtime_action/campaign.py), the [controller](../../tools/realtime_action/loop.py) and model prompts still contain PoE2 knowledge. Demonstrate a second executable receives no map tool, prompt or state through the general extension mechanism. |
+| Argument contract | The prototype encodes the destination in `target`. The agreed semantic parameter is `name`. Keep descriptions separate from exact destination identity. |
+| Precision | The prototype runs PP-OCR on the Harness CPU and dispatches through WindowsAgent. Verify native targeting, stale evidence rejection and absence of coordinate fallback. |
+| Handoff | Verify a handoff dispatches no input. The prototype can stop or accept review guidance. The Harness owns reformulating the goal. |
+| Transition and completion | A live test reached the destination but handed off during loading. An archived replay later selected `wait` and proposed `finish`. A fresh independent completion check in a live run remains outstanding. |
+
+Measure proposal latency, selection calls and latency, tool execution,
+fresh capture and completion checks separately. Record the observed outcome
+alongside the terminal state. Keep private screenshots, credentials and
+session traces outside the public design record.
+
+## Human-in-the-loop design review
+
+When a missing capability would change the abstraction, stop before changing
+the architecture. Present the smallest relevant evidence, identify the layer
+that lacks information or capability, and discuss the reusable options with
+the user. Wait for a decision before adding a tool, state, policy or
+application-specific workflow. A failed acceptance run is evidence for that
+discussion, never permission to encode the route.

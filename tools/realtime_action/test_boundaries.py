@@ -174,7 +174,10 @@ class Boundary(unittest.TestCase):
         )
         with self.assertRaisesRegex(Stop, "STALE_PROPOSAL"):
             self.client.dispatch(
-                Frame(Image.new("RGB", (320, 180)), "old", 0), "click", (180, 40), None
+                Frame(Image.new("RGB", (320, 180)), "old", 0),
+                "map_select",
+                (180, 40),
+                Mock(),
             )
         self.client.invoke.assert_not_called()
 
@@ -263,7 +266,12 @@ class Inference(unittest.TestCase):
                 response(
                     1,
                     [
-                        dict(tool="inspect", target="inspect", poi=[6, 8, 10, 12]),
+                        dict(
+                            tool="click_text",
+                            text="Cancel",
+                            target="cancel",
+                            poi=[6, 8, 10, 12],
+                        ),
                         dict(
                             tool="click_text",
                             target="advance",
@@ -283,7 +291,7 @@ class Inference(unittest.TestCase):
                 ),
             ]
             model = models.Models(
-                run, stack, "synthetic", "Go to destination", [], 500, True
+                run, stack, "synthetic", "Go to destination", 500, True
             )
             host = Windows.__new__(Windows)
             host.run = run
@@ -305,8 +313,8 @@ class Inference(unittest.TestCase):
             )
             controller.execute(Frame(initial, "first", time.monotonic()))
             host.invoke.assert_called_once()
-            op, point, key = host.invoke.call_args.args
-            self.assertEqual((op, key), ("click", None))
+            op, point = host.invoke.call_args.args
+            self.assertEqual(op, "click")
             self.assertTrue(780 < point[0] < 820 and 615 < point[1] < 632)
             self.assertEqual(http.post.call_count, 3)
             evidence = [

@@ -33,7 +33,7 @@ Only on an explicit user request to update the map, run `harness.sh map-refresh`
 with an object containing `chapter` and `capture`. Use the full fresh native
 capture helper JSON for `capture`. Require the requested chapter to be open
 with released controls and exclusive input. The live scan moves the pointer.
-A selected Realtime `map_refresh` request follows the same path. Both validate
+A selected Realtime `map_select` with `map_refresh=true` follows the same path. Both validate
 the current chapter and Rule before invoking the stream. Only a complete
 matching report can replace that chapter. A failed refresh reports an error
 and leaves the previous file intact.

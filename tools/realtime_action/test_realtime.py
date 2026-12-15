@@ -13,13 +13,14 @@ from .loop import Controller
 from .models import ESCAPE, Models, tool_spec, validate
 from .ppocr import Match, unique
 from .runtime import Stop
-from .view import SCREEN, View, check_poi, grid, markers, scale
+from .view import SCREEN, View, check_poi, grid, markers
 from .windows import Frame, Windows
 
 
 LABEL = dict(tool="click_text", text="Continue", poi=[7, 9, 9, 11], target="advance")
 HIT = Match("Continue", View(1506, 1152, 1589, 1184), 0.94, 0.98)
 FINISH = dict(tool="finish", target="visible proof")
+WAIT = dict(tool="wait", target="loading in progress")
 
 
 def proposal(*options, turn=1):
@@ -41,15 +42,11 @@ class Geometry(unittest.TestCase):
                     area += part.width * part.height
             self.assertEqual(area, w * h)
 
-    def test_native_grid_and_icon_are_different_units(self):
+    def test_native_grid_and_projection(self):
         size = (2560, 1440)
-        full = View.region(size, SCREEN)
         area = View.region(size, [7, 9, 9, 11])
         self.assertEqual(area.bounds(), (1280, 960, 1920, 1320))
-        self.assertEqual(area.point(0, 0), (1280, 960))
-        self.assertEqual(area.point(1000, 1000), (1919, 1319))
         self.assertEqual(area.project((1919, 1319), (1536, 864)), (1535, 863))
-        self.assertNotEqual(full.point(500, 500), area.point(500, 500))
         with self.assertRaisesRegex(Stop, "OUTSIDE_VIEW"):
             area.project((1920, 1320), (1536, 864))
 
@@ -73,16 +70,10 @@ class Geometry(unittest.TestCase):
     def test_wire_overlay_never_mutates_ocr_source(self):
         for w, h in ((1280, 720), (1536, 865)):
             im = Image.new("RGB", (w, h))
-            marked = markers(im, {"C0": dict(tool="click", x=500, y=653), "C1": LABEL})
-            self.assertEqual(
-                marked.getpixel((scale(500, w), scale(653, h))), (255, 0, 255)
-            )
+            marked = markers(im, {"C0": LABEL})
             self.assertEqual(marked.getpixel((6 * w // 12, 8 * h // 12)), (255, 215, 0))
             self.assertEqual(grid(im).size, (w, h))
             self.assertIsNone(im.getbbox())
-        for x in [-1, 1001, True, 0.1, "0"]:
-            with self.assertRaises(ValueError):
-                scale(x, 2560)
 
 
 class Proposals(unittest.TestCase):
@@ -101,27 +92,76 @@ class Proposals(unittest.TestCase):
             dict(LABEL, text="wrong\nline"),
         ]:
             with self.subTest(c=c), self.assertRaises(Stop):
-                validate(
-                    proposal(dict(c, target="test")), 1, ["Escape"], text_enabled=True
-                )
+                validate(proposal(dict(c, target="test")), 1, text_enabled=True)
         with self.assertRaisesRegex(Stop, "INVALID_PROPOSAL_VIEW"):
-            validate(proposal(LABEL), 2, [], text_enabled=True)
+            validate(proposal(LABEL), 2, text_enabled=True)
 
-    def test_text_capability_and_crop(self):
-        def allowed(flag):
-            return tool_spec([], flag)["parameters"]["properties"]["candidates"][
-                "items"
-            ]["properties"]["tool"]["enum"]
-
-        self.assertIn("click_text", allowed(True))
-        self.assertNotIn("click_text", allowed(False))
-        with self.assertRaisesRegex(Stop, "INVALID_TEXT_TARGET"):
-            validate(proposal(LABEL), 1, [])
-        with self.assertRaisesRegex(Stop, "INVALID_POI"):
-            validate(proposal(LABEL), 1, [], [8, 9, 10, 11], True)
+    def test_only_text_accepts_full_screen_grid_poi(self):
+        fields = tool_spec(True, True)["parameters"]["properties"]["candidates"][
+            "items"
+        ]["properties"]
         self.assertEqual(
-            validate(proposal(LABEL), 1, [], [6, 8, 11, 12], True), {"C0": LABEL}
+            fields["tool"]["enum"], ["click_text", "map_select", "wait", "finish"]
         )
+        self.assertEqual(set(fields), {"tool", "text", "target", "poi", "map_refresh"})
+        poi = fields["poi"]
+        self.assertEqual((poi["minItems"], poi["maxItems"]), (4, 4))
+        self.assertEqual(poi["items"], dict(type="integer", minimum=1, maximum=12))
+        disabled = tool_spec()["parameters"]["properties"]["candidates"]["items"][
+            "properties"
+        ]
+        self.assertEqual(set(disabled), {"tool", "target"})
+        with self.assertRaisesRegex(Stop, "INVALID_TEXT_TARGET"):
+            validate(proposal(LABEL), 1)
+        for cells in [[1, 1, 12, 12], [12, 12, 12, 12], [1, 1, 1, 1]]:
+            label = dict(LABEL, poi=cells)
+            self.assertEqual(
+                validate(proposal(label), 1, text_enabled=True), {"C0": label}
+            )
+        for c in [
+            dict(FINISH, poi=LABEL["poi"]),
+            dict(LABEL, map_refresh=True),
+            dict(tool="map_select", target="Area", poi=LABEL["poi"]),
+        ]:
+            with self.assertRaisesRegex(Stop, "INVALID_ARGUMENTS"):
+                validate(proposal(c), 1, text_enabled=True, map_enabled=True)
+
+    def test_legacy_tools_and_coordinates_fail_closed(self):
+        for tool in (
+            "click",
+            "hover",
+            "inspect",
+            "press",
+            "overview",
+            "map_refresh",
+            "ESCALATE",
+        ):
+            with (
+                self.subTest(tool=tool),
+                self.assertRaisesRegex(Stop, "INVALID_CANDIDATE"),
+            ):
+                validate(
+                    proposal(dict(tool=tool, target="example")),
+                    1,
+                    text_enabled=True,
+                    map_enabled=True,
+                )
+        for c in [LABEL, FINISH, WAIT, dict(tool="map_select", target="A")]:
+            with self.assertRaisesRegex(Stop, "INVALID_ARGUMENTS"):
+                validate(
+                    proposal(dict(c, x=5, y=10)), 1, text_enabled=True, map_enabled=True
+                )
+
+    def test_wait_is_always_available_without_extra_arguments(self):
+        self.assertEqual(validate(proposal(WAIT), 1), {"C0": WAIT})
+        for extra in (dict(seconds=30), dict(poi=LABEL["poi"]), dict(map_refresh=True)):
+            with self.assertRaisesRegex(Stop, "INVALID_ARGUMENTS"):
+                validate(
+                    proposal(dict(WAIT, **extra)),
+                    1,
+                    text_enabled=True,
+                    map_enabled=True,
+                )
 
     def test_only_unique_exact_and_confident_match(self):
         roi = View.region((2560, 1440), LABEL["poi"])
@@ -157,6 +197,39 @@ class Loop(unittest.TestCase):
     def steps(self, *cs):
         self.models.propose.side_effect = [({"C0": c}, "obs") for c in cs]
         self.models.select.return_value = "C0"
+
+    def test_wait_after_last_input_replaces_loading_frame_before_finish(self):
+        self.ctrl.operations = 1
+        self.steps(LABEL, WAIT, FINISH)
+        loading = Frame(Image.new("RGB", self.frame.image.size, "gray"), "loading", 0)
+        arrived = Frame(Image.new("RGB", self.frame.image.size, "white"), "arrived", 0)
+        self.windows.capture.side_effect = [loading, arrived, self.after]
+        self.ctrl.execute(self.frame)
+        self.assertEqual([c.args[0] for c in self.run.pause.call_args_list], [0.9, 1])
+        self.windows.dispatch.assert_called_once()
+        self.assertEqual(self.windows.capture.call_count, 3)
+        _, second, third = self.models.propose.call_args_list
+        self.assertEqual(second.args[0].getpixel((0, 0)), (128, 128, 128))
+        self.assertEqual(third.args[0].getpixel((0, 0)), (255, 255, 255))
+        self.assertEqual(third.args[3]["selected"], WAIT)
+        self.models.verify.assert_called_once()
+
+    def test_wait_is_read_only_and_bounded(self):
+        self.ctrl.mode = "preview"
+        self.ctrl.turns = 2
+        self.steps(WAIT, WAIT)
+        with self.assertRaisesRegex(Stop, "TURN_LIMIT"):
+            self.ctrl.execute(self.frame)
+        self.assertEqual(self.windows.capture.call_count, 2)
+        self.windows.dispatch.assert_not_called()
+        self.ocr.resolve.assert_not_called()
+
+    def test_wait_does_not_count_as_input_for_finish(self):
+        self.steps(WAIT, FINISH)
+        with self.assertRaisesRegex(Stop, "MISSING_PROOF"):
+            self.ctrl.execute(self.frame)
+        self.windows.dispatch.assert_not_called()
+        self.models.verify.assert_not_called()
 
     def test_handoff_no_input_no_ocr(self):
         self.steps(LABEL)
@@ -200,29 +273,19 @@ class Loop(unittest.TestCase):
         self.windows.dispatch.assert_not_called()
         self.windows.idle.assert_not_called()
 
-    def test_an_icon_after_zoom_is_relative_to_view(self):
-        self.steps(
-            dict(tool="inspect", poi=LABEL["poi"], target="zoom"),
-            dict(tool="click", x=500, y=500, target="icon"),
-            FINISH,
-        )
-        self.ctrl.execute(self.frame)
-        self.windows.dispatch.assert_called_once_with(
-            self.frame, "click", (1600, 1140), None, None
-        )
-        self.assertEqual(self.windows.capture.call_count, 2)
-        self.assertEqual(self.models.verify.call_count, 2)
-        self.ocr.resolve.assert_not_called()
+    def test_unexpected_tool_never_reaches_host(self):
+        self.steps(dict(tool="hover", x=500, y=500, target="icon"))
+        with self.assertRaisesRegex(Stop, "INVALID_CANDIDATE"):
+            self.ctrl.execute(self.frame)
+        self.windows.dispatch.assert_not_called()
 
-    def test_text_after_zoom_is_still_absolute(self):
-        self.steps(
-            dict(tool="inspect", poi=[6, 8, 11, 12], target="zoom"), LABEL, FINISH
-        )
+    def test_text_uses_native_ocr_point(self):
+        self.steps(LABEL, FINISH)
         self.ctrl.execute(self.frame)
         args = self.windows.dispatch.call_args.args
-        self.assertEqual(args[:4], (self.frame, "click", (1547, 1168), None))
-        args[4](self.after)
-        self.ocr.resolve.assert_called_with(self.after, LABEL, 2, "preflight")
+        self.assertEqual(args[:3], (self.frame, "click_text", (1547, 1168)))
+        args[3](self.after)
+        self.ocr.resolve.assert_called_with(self.after, LABEL, 1, "preflight")
         self.models.verify.assert_called_once()
         self.assertEqual(self.models.propose.call_args.args[2]["visible_cells"], SCREEN)
 
@@ -255,7 +318,7 @@ class Loop(unittest.TestCase):
         self.windows.capture.return_value = Frame(fresh, "different", time.monotonic())
         self.windows.run = self.run
         with self.assertRaisesRegex(Stop, "STALE_PROPOSAL"):
-            Windows.dispatch(self.windows, self.frame, "click", HIT.center, None)
+            Windows.dispatch(self.windows, self.frame, "map_select", HIT.center, Mock())
         self.windows.invoke.assert_not_called()
 
     def test_no_coordinate_fallback_on_ocr_error(self):
@@ -289,7 +352,7 @@ class Loop(unittest.TestCase):
         self.windows.run = self.run
         veto = Mock(side_effect=Stop("TEXT_MOVED", "ESCALATED"))
         with self.assertRaisesRegex(Stop, "TEXT_MOVED"):
-            Windows.dispatch(self.windows, self.frame, "click", HIT.center, None, veto)
+            Windows.dispatch(self.windows, self.frame, "click_text", HIT.center, veto)
         self.windows.invoke.assert_not_called()
 
 
@@ -297,7 +360,6 @@ class Protocol(unittest.TestCase):
     def test_send_goal_once_and_keep_bounded_frames(self):
         m = Models.__new__(Models)
         m.goal = "go"
-        m.keys = []
         m.frames = []
         m.call = None
         m.text_enabled = True
@@ -339,6 +401,13 @@ class Protocol(unittest.TestCase):
         )
         self.assertEqual(m.frames, ["frame_1", "frame_3", "frame_4"])
         self.assertEqual(m.tokens, 400)
+
+    def test_empty_candidates_hand_control_back(self):
+        m = Models.__new__(Models)
+        m.run = Mock()
+        m.decide = Mock()
+        self.assertEqual(m.select(None, 1, validate(proposal(), 1), {}), ESCAPE)
+        m.decide.assert_not_called()
 
     def test_decisions_cannot_invent_a_choice(self):
         m = Models.__new__(Models)

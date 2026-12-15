@@ -36,24 +36,38 @@ class Campaign:
             raise Stop(str(exc), "ESCALATED") from exc
         if cached["source"] == "CACHE_MISS":
             return cached
-        w, h = cached["resolution"]
         return dict(
             chapter=chapter,
             source="CACHE",
             capturedAt=cached["capturedAt"],
             sameGeneration=cached["generation"] == generation,
-            coordinates="full-screen 0..1000, historical only",
+            coordinates="native screen pixels, historical only",
             areas=[
                 dict(
                     name=p["name"],
                     access=p["availability"],
+                    interactable=p["availability"] == "AVAILABLE",
                     icon=p["icon"],
-                    x=round(p["x"] * 1000 / (w - 1)),
-                    y=round(p["y"] * 1000 / (h - 1)),
+                    x=p["x"],
+                    y=p["y"],
                 )
                 for p in cached["waypoints"]
             ],
         )
+
+    def resolve(self, index, target):
+        """Resolve one name in the exact local snapshot offered to the selector."""
+        if index["source"] != "CACHE":
+            raise Stop("MAP_CACHE_MISS", "ESCALATED")
+        if not index["sameGeneration"]:
+            raise Stop("MAP_GENERATION_CHANGED", "ESCALATED")
+        matches = [area for area in index["areas"] if area["name"] == target]
+        if not target.strip() or len(matches) != 1:
+            raise Stop("MAP_NAME_NOT_UNIQUE", "ESCALATED")
+        area = matches[0]
+        if not area["interactable"] or area["access"] != "AVAILABLE":
+            raise Stop("MAP_NOT_INTERACTABLE", "ESCALATED")
+        return area["x"], area["y"]
 
     def refresh(self, windows, chapter):
         windows.installation()
