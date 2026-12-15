@@ -187,6 +187,17 @@ observability-first rule. Bound transport, process, runtime, execution, domain,
 and goal failure separately before changing behavior. Add targeted reversible
 instrumentation when the existing evidence cannot locate the failing layer.
 
+## Project scratch space
+
+Use `.scratch/` at the WindowsAgent repository root for intermediate files,
+temporary reports and diagnostic output. Create a directory per task, such
+as `.scratch/poe2/20261215-1331-BD/`. Git ignores this directory. Tasks can
+reuse their files across sessions and remove the directory when finished.
+
+Keep persistent profiles and snapshots in their designated private locations.
+Save deliverables and evidence needed later in a durable location so the
+task directory remains safe to delete.
+
 ## Security and Public Repository Boundary
 
 Port `8787` is unauthenticated and has no TLS by default. Network reachability is
@@ -194,11 +205,12 @@ the trust boundary for capture, foreground metadata, Script execution, and
 Actions, including input Actions. Do not expose it directly to the public
 Internet, alter Windows Firewall, or create a traditional Session 0 service.
 
-Keep the public checkout free of credentials, tokens, private endpoints, host
-names, screenshots, save files, memory dumps, OCR regions/results, event
-journals, runtime logs, local paths, account identifiers, and private operator
-configuration. Use privacy-minimized metadata and synthetic or bounded test
-fixtures.
+Keep credentials, tokens, private endpoints, host names, save files, memory
+dumps, event journals, account identifiers and private operator configuration
+outside the entire checkout, including `.scratch/`. Use the task directory under
+`.scratch/` for disposable screenshots, OCR regions/results, runtime logs
+and files containing local paths. Use privacy-minimized metadata and
+synthetic or bounded test fixtures.
 
 Do not add memory writes, privilege escalation, arbitrary process selection,
 arbitrary filesystem roots, Rule upload/rewrite, or broader remote-control
