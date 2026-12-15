@@ -1,9 +1,27 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "additionalProperties": false,
-  "required": ["characterImage", "stash"],
-  "properties": {"characterImage": {"$ref": "#/$defs/characterImage"}, "stash": {"$ref": "#/$defs/stash"}},
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "required": ["characterImage", "stash"],
+      "properties": {"characterImage": {"$ref": "#/$defs/characterImage"}, "stash": {"$ref": "#/$defs/stash"}}
+    },
+    {
+      "additionalProperties": false,
+      "required": ["gemPage", "processId", "source", "elapsedMs"],
+      "properties": {
+        "gemPage": {
+          "$ref": "#/$defs/page",
+          "required": ["reportedCount", "slotsChecked", "unresolved"],
+          "properties": {"layout": {"const": "GEMS_VISIBLE"}, "items": {"type": "array"}, "result": {"enum": ["COMPLETE", "PARTIAL"]}}
+        },
+        "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "source": {"const": "resident-wgc"},
+        "elapsedMs": {"type": "integer", "minimum": 0, "maximum": 900000}
+      }
+    }
+  ],
   "$defs": {
     "landingPlan": {
       "type": "object", "additionalProperties": false,

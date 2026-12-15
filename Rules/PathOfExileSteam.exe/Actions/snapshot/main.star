@@ -109,8 +109,7 @@ def navigate(p, index):
     if p["selected"] == index:
         return p
     if abs(index-p["selected"]) > 1:
-        # Only positioning at the first end or returning to Currency can
-        # span multiple rows. The whole index must still be visible.
+        # A direct jump requires the whole pinned index to be visible.
         p = verify_page(p, p["selected"])
         event("NAVIGATE", "PINNED_INDEX", p["selected"], index, "TAB")
         center = 139+(index-1)*63//2
@@ -367,9 +366,11 @@ def gem_overlap(upper, lower):
 def gem_scroll(p, down):
     pid = p["processId"]
     footer = {"expectedProcessId": pid, "x": 440, "y": 1136}
-    event("SCROLL", "GEMS_VISIBLE", p["selected"], 2, "WHEEL_DOWN" if down else "WHEEL_UP")
+    # At the measured pitch this leaves over three full row pitches in
+    # common. Only gem_overlap can establish the actual movement.
+    notches = -8 if down else 8
+    event("SCROLL", "GEMS_VISIBLE", p["selected"], abs(notches), "WHEEL_DOWN" if down else "WHEEL_UP")
     action.on_failure(id="poe2/stash-move", inputs=footer)
-    notches = -2 if down else 2
     receipt = action.call(id="poe2/gem-scroll", inputs={"expectedProcessId": pid, "x": 820, "y": 480, "notches": notches})
     if receipt["notches"] != notches:
         fail("SNAPSHOT_GEM_SCROLL")
@@ -527,6 +528,19 @@ def scan(p, inputs, budget):
 
 def main(ctx):
     pid = ctx.inputs["expectedProcessId"]
+    if "gemTab" in ctx.inputs:
+        entry = panel(pid, "STASH")
+        if entry["inputMode"] != "KEYBOARD" or not entry["selected"] or entry["layout"] == "UNSUPPORTED":
+            fail("SNAPSHOT_GEM_SELECTION")
+        current = navigate(entry, ctx.inputs["gemTab"])
+        if current["layout"] != "GEMS_VISIBLE":
+            fail("SNAPSHOT_GEM_SELECTION")
+        current, page, used = scan(current, ctx.inputs, 500)
+        restored = navigate(current, entry["selected"])
+        if restored["layout"] != entry["layout"]:
+            fail("SNAPSHOT_LAYOUT_CHANGED")
+        event("END", page["result"], restored["selected"], used)
+        return {"gemPage": page, "processId": pid, "source": "resident-wgc", "elapsedMs": task.elapsed_milliseconds()}
     character, hud = sheet(pid)
     event("LOCATE", "HUD_VERIFIED")
     result = action.call(id="poe2/open-stash", inputs={"expectedProcessId": pid})

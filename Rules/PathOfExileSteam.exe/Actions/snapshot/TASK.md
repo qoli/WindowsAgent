@@ -19,6 +19,17 @@ restore prior clipboard contents. Only click the verified personal stash
 label, verified pinned list rows or fixed section buttons. No item clicks,
 transfers, crafting, purchases or combat.
 
+For a single gem page, supply the one-based `gemTab` of a known pinned
+tab. Start on a recognized keyboard personal stash page. Verify the
+selection, navigate to that index, require GEMS_VISIBLE and run the
+same scan described below with a 500-probe limit. After a complete or
+partial scan, verify the original tab and layout on return. On failure
+send no recovery clicks or wheel inputs. The result contains `gemPage`,
+`processId`, `source` and `elapsedMs`. It emits no character frame
+and leaves the saved full snapshot unchanged.
+
+Omit `gemTab` for a full snapshot.
+
 1. Call `poe2/ensure-keyboard-ui` with the PID and `openCharacter: true`.
    It owns the transition from a controller or keyboard HUD, a verified
    keyboard stash or the existing sheet. Require the keyboard character
@@ -90,8 +101,11 @@ transfers, crafting, purchases or combat.
    exceeding the occupied slots, a verified TOP thumb and unambiguous rows
    authorize traversal. Require a fresh unchanged view after OCR. Without
    that evidence retain the visible result and mark missing coverage PARTIAL.
-   Emit SCROLL for each signed two-notch gutter input. Park, wait 180 ms
-   and remeasure the selected tab, row centres, occupancy and thumb. Require
+   Emit SCROLL with count 8 for each signed eight-notch gutter input.
+   One such input typically moves 288 px across the 680 px row-centre
+   range. Never infer the displacement or row count from the command.
+   Park, wait 180 ms and remeasure the selected tab, row centres,
+   occupancy and thumb. Require
    monotonic thumb travel consistent with one positive translation of at
    least two overlapping complete rows including all empty slots. Number the
    new rows consecutively, independent of names and screen coordinates.

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "version": 1,
-  "title": "Scroll the verified gem viewport by two wheel notches",
+  "version": 2,
+  "title": "Scroll the verified gem viewport by eight wheel notches",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
   "taskDocument": "TASK.md",

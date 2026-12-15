@@ -8,6 +8,7 @@
   ],
   "properties": {
     "expectedProcessId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+    "gemTab": {"type": "integer", "minimum": 1, "maximum": 24},
     "modifier": {
       "enum": [
         "CTRL",

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": 16,
-  "title": "Collect the character image, personal stash item list and currency image",
+  "version": 18,
+  "title": "Collect a character and stash snapshot or inspect one pinned gem page",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
   "taskDocument": "TASK.md",

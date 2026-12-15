@@ -87,6 +87,22 @@ func (u *gemScrollUI) thumb() (string, []int) {
 }
 
 func (u *gemScrollUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	// A focused scan can jump directly from the first pinned tab to Gems.
+	if id == "poe2/stash-section-click" && in["x"] == int64(756) && u.panel == "STASH" &&
+		(u.tab == 1 && in["y"] == int64(175) || u.tab == 4 && in["y"] == int64(104)) {
+		if err := u.sectionClick.ValidateInput(in); err != nil {
+			return nil, err
+		}
+		u.jumps++
+		if u.fault == "panel-lost" {
+			u.panel = "UNKNOWN"
+		} else if u.tab == 1 {
+			u.tab = 4
+		} else {
+			u.tab = 1
+		}
+		return json.Marshal(snapshotObject{})
+	}
 	if u.tab != 4 {
 		return u.snapshotUI.Call(ctx, id, in)
 	}
@@ -138,7 +154,7 @@ func (u *gemScrollUI) Call(ctx context.Context, id string, in snapshotObject) (j
 			return nil, ctx.Err()
 		}
 		if u.fault != "frozen" {
-			if in["notches"] == int64(-2) {
+			if in["notches"] == int64(-8) {
 				u.offset = min(u.end, u.offset+u.step)
 			} else {
 				u.offset = max(0, u.offset-u.step)
@@ -237,7 +253,7 @@ func TestPoE2GemScroll(t *testing.T) {
 	if wheel.ValidateExposure(false) == nil || wheel.ValidateExposure(true) != nil {
 		t.Fatal("wheel exposure")
 	}
-	for _, p := range [][3]int{{819, 480, -2}, {820, 481, 2}, {820, 480, -1}, {820, 480, 0}, {820, 480, 3}} {
+	for _, p := range [][3]int{{819, 480, -8}, {820, 481, 8}, {820, 480, -2}, {820, 480, 0}, {820, 480, 9}} {
 		if wheel.ValidateInput(snapshotObject{"expectedProcessId": 7, "x": p[0], "y": p[1], "notches": p[2]}) == nil {
 			t.Fatal("unbounded wheel", p)
 		}
@@ -264,6 +280,54 @@ func TestPoE2GemScroll(t *testing.T) {
 	}
 	single := func(n int) []int { return []int{2, 2, 2, 2, 2, 2, 12, n} }
 	sparse := []int{1, 5, 4, 2, 5, 8, 2, 12, 12, 2}
+	// Sparse levels followed by three rows of the same level. The last
+	// movement is clipped, so the return passes a different middle view.
+	wrapped := []int{4, 1, 3, 1, 5, 4, 2, 5, 8, 2, 12, 12, 2}
+	t.Run("focused", func(t *testing.T) {
+		input := snapshotObject{"modifier": "CTRL", "expectedProcessId": 7, "gemTab": 4}
+		for _, tab := range []any{0, 25, 1.2, "4", nil} {
+			if snapshot.ValidateInput(snapshotObject{"modifier": "CTRL", "expectedProcessId": 7, "gemTab": tab}) == nil {
+				t.Fatalf("invalid gem tab %v", tab)
+			}
+		}
+		for _, tc := range []struct {
+			panel, mode, fault string
+			start, keys, jumps int
+			want               string
+		}{
+			{"STASH", "KEYBOARD", "", 1, 0, 2, "COMPLETE"},
+			{"STASH", "KEYBOARD", "panel-lost", 1, 0, 1, "PANEL_MISMATCH"},
+			{"STASH", "KEYBOARD", "", 3, 2, 0, "COMPLETE"},
+			{"STASH", "KEYBOARD", "", 4, 0, 0, "COMPLETE"},
+			{"STASH", "KEYBOARD", "missing-count", 4, 0, 0, "PARTIAL"},
+			{"STASH", "CONTROLLER", "", 3, 0, 0, "GEM_SELECTION"},
+			{"HUD", "KEYBOARD", "", 3, 0, 0, "PANEL_MISMATCH"},
+			{"STASH", "KEYBOARD", "stuck", 3, 1, 0, "TAB_CHANGED"},
+		} {
+			ui := base
+			ui.panel, ui.mode, ui.tab, ui.fault = tc.panel, tc.mode, tc.start, tc.fault
+			u := &gemScrollUI{snapshotUI: &ui, wheel: wheel, copyPkg: cp, sizes: wrapped, step: 288}
+			u.init()
+			raw, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), snapshot, input, u, &fixtureReporter{})
+			if u.tab != tc.start || u.tabKeys != tc.keys || u.jumps != tc.jumps || u.offset != 0 || len(u.children) != 0 || u.clicks != 0 {
+				t.Fatalf("unexpected navigation for %+v: %v, %v", tc, u.commands, err)
+			}
+			if tc.want != "COMPLETE" && tc.want != "PARTIAL" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) || u.scrolls != 0 || u.copies != 0 || u.scans != 0 {
+					t.Fatalf("unsafe entry for %+v: %v", tc, err)
+				}
+				continue
+			}
+			var out snapshotObject
+			if err != nil || u.scans != 1 || json.Unmarshal(raw, &out) != nil || len(out) != 4 || out["stash"] != nil || out["characterImage"] != nil {
+				t.Fatalf("unexpected focused result for %+v: %v", tc, err)
+			}
+			page := out["gemPage"].(snapshotObject)
+			if page["result"] != tc.want || page["index"] != float64(4) || len(page["items"].([]any)) != u.copies || (tc.want == "COMPLETE" && (u.copies != u.total || u.counts != 2)) {
+				t.Fatalf("wrong coverage for %+v", tc)
+			}
+		}
+	})
 	full := make([]int, 42)
 	for i := range full {
 		full[i] = 12
@@ -277,6 +341,9 @@ func TestPoE2GemScroll(t *testing.T) {
 	}{
 		{"one", single(1), 160, 2, 25, "COMPLETE"}, {"seven", single(7), 160, 2, 31, "COMPLETE"}, {"full", single(12), 160, 2, 36, "COMPLETE"},
 		{"sparse-multistep", sparse, 160, 4, 53, "COMPLETE"},
+		{"wrapped-level", wrapped, 288, 4, 61, "COMPLETE"},
+		{"dense-large-step", full, 288, 14, 500, "COMPLETE"},
+		{"insufficient-overlap", full, 630, 1, 132, "GEM_OVERLAP"},
 		{"capacity", full, 160, 26, 500, "COMPLETE"},
 		{"sparse-one-step", sparse, 300, 2, 53, "COMPLETE"},
 		{"clipped-steps", sparse, 61, 8, 53, "COMPLETE"},
@@ -348,6 +415,10 @@ func TestPoE2GemScroll(t *testing.T) {
 			wheels, restored := 0, 0
 			for _, raw := range rep.payloads {
 				if strings.Contains(string(raw), `"SCROLL"`) {
+					var event struct{ Count int }
+					if err := json.Unmarshal(raw, &event); err != nil || event.Count != 8 {
+						t.Fatal("missing wheel magnitude", string(raw))
+					}
 					wheels++
 				}
 				if strings.Contains(string(raw), `"RESTORED"`) {

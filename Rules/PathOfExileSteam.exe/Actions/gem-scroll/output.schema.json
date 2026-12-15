@@ -13,6 +13,6 @@
     "y": {"const": 480},
     "observedX": {"const": 820},
     "observedY": {"const": 480},
-    "notches": {"enum": [-2, 2]}
+    "notches": {"enum": [-8, 8]}
   }
 }
