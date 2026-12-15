@@ -44,10 +44,13 @@ skill_root="${CODEX_HOME:-$HOME/.codex}/skills"
   --arg "$rule_id"
 ```
 
-Obtain the stream name, target executable, interval, frame-tap name,
-max-frame age, prompt, model ID, and output event types from that live result;
-do not assume one game's values for another game. Do not read a repository
-checkout as a substitute for installed configuration.
+Read the installed stream name, target executable, interval, frame-tap name,
+max-frame age, prompt, model ID and output event types from that result.
+A Rule hot update changes what this lookup returns. Each running process
+keeps its previous configuration until its next launch. Starting a recording
+does not reload either process. Use the observed session and event provenance
+when interpreting a timeline across an update. Do not infer adoption from a
+deployment receipt or use a checkout as a substitute for installed values.
 
 A configured Rule owns the prompt and frame tap throughout a run. The primary
 monitor may show a different executable, a crash dialog, or the desktop, and
@@ -146,8 +149,7 @@ Apply these rules:
 
 - Encode `from` and `to` as RFC3339 UTC timestamps ending in `Z`.
 - Interpret the interval as half-open: `[from,to)`.
-- Use the stream from the current game config; for the present Elite Dangerous
-  config it is `visual-log`.
+- Use the stream configured for the producer session covering the interval.
 - Start with cursor `0` or omit `after`. Use a bounded `limit` from 1 through
   4096.
 - Preserve global sequence order. If `complete` is `false`, request the same

@@ -38,22 +38,23 @@ go run ./cmd/windows-rule diff "$exe" --candidate "$work/candidate" --plan "$wor
 Review scoped dirty files, provenance, added, changed and removed runtime
 paths, transfer bytes, base generation and deployment ID. A no-op creates
 no plan. Stop there. Keep the plan and candidate together until verification.
-A missing installer, incompatible host, recording configuration change or
-external model prerequisite needs [runtime maintenance](../maintain-windowsagent-runtime/SKILL.md)
-under its own scope. See the [one-time upgrade](../../../README.md#upgrade-a-legacy-rule-store).
+A missing installer, incompatible host or external model prerequisite needs
+[runtime maintenance](../maintain-windowsagent-runtime/SKILL.md) under its
+own scope. See the [one-time upgrade](../../../README.md#upgrade-a-legacy-rule-store).
 
-## First-time observation setup
+## Observation configurations
 
-During authorized runtime maintenance, when the installed Rule has neither
-configuration and the reviewed diff adds exactly `Evidence/config.json` and
-`VisualLog/config.json`, append `--observation-installer "$work/payload/windows-rule-install.exe"`
-to the deploy command below. Use a verified Windows runtime build containing
-the setup operation. The CLI verifies the staged installer digest and the
-installer independently checks the exact diff before activation. This leaves
-the staged executable with the plan. Verify the receipt, then configure the
-two observation tasks with the same Rule ID as documented in the README.
-Existing configuration replacements and removals still require separate
-maintenance. Ordinary hot updates retain their compatibility checks.
+Use the ordinary diff, deploy, verify and rollback commands for additions,
+changes and removals of `Evidence/config.json` and `VisualLog/config.json`.
+Review the complete candidate. Evidence can stand alone. Visual Log requires
+Evidence with the same owner and frame tap. Remove Visual Log too if removing
+its Evidence configuration.
+
+The next Rule match sees the published generation. Each resident observation
+process keeps its startup configuration until its next launch, including
+across finite recordings. Do not restart tasks as part of a Rule update.
+A verified receipt confirms publication. Report adoption by the resident
+processes separately when an authorized lifecycle operation occurs.
 
 ## Publish and verify
 

@@ -396,9 +396,14 @@ active store and a private pinned snapshot.
    is closed, report foreground and domain acceptance as pending.
 
 Ordinary Rule activation leaves Capture, Watchdog and Scheduled Tasks
-running. If an external worker or configuration requires a separate
-lifecycle change, expose the prerequisite before activation. Keep it
-outside the hot update.
+running. Evidence and Visual Log configuration files participate in the
+same validated delta and rollback as other Rule files. New matches resolve
+the published generation. For each resident observation process, the
+selection boundary is process startup. It retains the parsed configuration
+across runs. A subsequent launch resolves the active generation and fails
+if a required file is missing. Publishing a Rule never starts, restarts or
+reconfigures these processes. External worker and model prerequisites
+remain separate runtime checks.
 
 ### In-flight work
 

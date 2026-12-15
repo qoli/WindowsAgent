@@ -14,6 +14,8 @@ import (
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
+var ErrPrerequisite = errors.New("separate runtime maintenance required")
+
 type artifact struct {
 	ArtifactID string `json:"artifactId"`
 	Filename   string `json:"filename"`

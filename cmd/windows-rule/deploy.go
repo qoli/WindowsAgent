@@ -236,36 +236,12 @@ func deploy(o options) (any, error) {
 			files["delta/"+name] = data
 		}
 	}
-	operation := "apply"
-	if o.installer != "" {
-		if !ruledeploy.IsObservationSetup(diff) {
-			return nil, errors.New("observation setup requires adding only Evidence and Visual Log to an installed Rule")
-		}
-		exe, err := ruleinventory.Read(filepath.Dir(o.installer), filepath.Base(o.installer), 64<<20)
-		if err != nil {
-			return nil, err
-		}
-		if len(exe) < 2 || string(exe[:2]) != "MZ" {
-			return nil, errors.New("invalid installer binary")
-		}
-		files[installer] = exe
-		operation = "setup-observation"
-	}
 	if err = r.upload(p.DeploymentID, files, false); err != nil {
 		return nil, err
 	}
-	if o.installer != "" {
-		staged, err := r.get(metadata + "staging/" + p.DeploymentID + "/" + installer)
-		if err != nil {
-			return nil, err
-		}
-		if ruleinventory.Hash(staged) != ruleinventory.Hash(files[installer]) {
-			return nil, errors.New("staged installer identity mismatch")
-		}
-	}
 	result := outcome{DeploymentID: p.DeploymentID}
 	var receipt ruledeploy.Receipt
-	result.InvocationID, err = r.invoke(operation, p.RuleID, p.DeploymentID, ruleinventory.Hash(plan), &receipt)
+	result.InvocationID, err = r.invoke("apply", p.RuleID, p.DeploymentID, ruleinventory.Hash(plan), &receipt)
 	if err != nil {
 		var failure *installerError
 		if errors.As(err, &failure) {

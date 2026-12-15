@@ -246,3 +246,22 @@ func TestObservationConfigurationBelongsToSelectedExecutable(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyObservationDirectoryIsNotAConfiguration(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"Evidence", "VisualLog"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string][]byte{}
+	if err := addConfig(dir, "Game.exe", files); err != nil || len(files) != 0 {
+		t.Fatalf("empty observation directories: %v, %v", files, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Evidence", "config.jsn"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := addConfig(dir, "Game.exe", files); err == nil {
+		t.Fatal("interpreted a misspelled configuration as removal")
+	}
+}

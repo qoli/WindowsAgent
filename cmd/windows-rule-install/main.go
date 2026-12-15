@@ -22,7 +22,7 @@ func installation(exe, op, tx string) (string, error) {
 	if !strings.EqualFold(filepath.Base(exe), "windows-rule-install.exe") {
 		return "", errors.New("invalid installer name")
 	}
-	if op == "prepare-migration" || op == "check-migration" || op == "setup-observation" {
+	if op == "prepare-migration" || op == "check-migration" {
 		staging := filepath.Dir(dir)
 		meta := filepath.Dir(staging)
 		if !rules.ValidDeploymentID(tx) || filepath.Base(dir) != tx || filepath.Base(staging) != "staging" || filepath.Base(meta) != "RuleDeployments" {
@@ -91,7 +91,7 @@ func execute(exe, op, id, tx, digest string) (any, error) {
 			return nil, errors.New("Rule is not installed")
 		}
 		return actual, e.Verify(id, ruledeploy.Identity(actual))
-	case "apply", "setup-observation":
+	case "apply":
 		stage, err := e.Stage(tx)
 		if err != nil {
 			return nil, err
@@ -109,10 +109,6 @@ func execute(exe, op, id, tx, digest string) (any, error) {
 		}
 		if p.DeploymentID != tx || p.RuleID != id {
 			return nil, errors.New("staging identity mismatch")
-		}
-		if op == "setup-observation" {
-			// The staged installer is executing from this directory. Retain it with the plan.
-			return e.SetupObservation(p)
 		}
 		receipt, err := e.Apply(p)
 		if err != nil {

@@ -172,12 +172,24 @@ func projectDescriptor(dir, id string, source bool, b []byte) (map[string][]byte
 func addConfig(dir, id string, files map[string][]byte) error {
 	var tap string
 	for _, name := range []string{EvidenceConfig, VisualLogConfig} {
-		if _, err := os.Lstat(filepath.Join(dir, path.Dir(name))); errors.Is(err, os.ErrNotExist) {
+		configDir := filepath.Join(dir, path.Dir(name))
+		if err := ruleinventory.Directory(configDir); errors.Is(err, os.ErrNotExist) {
 			continue
 		} else if err != nil {
 			return err
 		}
 		b, err := ruleinventory.Read(dir, name, 64<<10)
+		if errors.Is(err, os.ErrNotExist) {
+			// Removing config.json can leave an empty workspace directory.
+			// A nonempty directory with a misspelled config must still fail.
+			entries, readErr := os.ReadDir(configDir)
+			if readErr != nil {
+				return readErr
+			}
+			if len(entries) == 0 {
+				continue
+			}
+		}
 		if err != nil {
 			return err
 		}

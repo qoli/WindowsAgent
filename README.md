@@ -654,6 +654,14 @@ plan requires a new diff. A lost response requires `windows-rule reconcile
 Rollback creates a new deployment ID. Check the live foreground and observe
 the requested outcome independently.
 
+Use this same workflow to add, edit, remove or roll back Evidence and Visual
+Log configurations. Visual Log requires Evidence for the same executable
+and frame tap. The next Rule match sees the new generation. Each running
+observation process keeps the configuration it loaded at startup, even
+when a new recording starts. At its next launch it reads the selected Rule
+again and fails explicitly if its required configuration has been removed.
+Rule publication leaves Scheduled Tasks and resident processes alone.
+
 ### Upgrade a legacy Rule store
 
 Coordinate a v6 upgrade with a binary maintenance window. From the matching
