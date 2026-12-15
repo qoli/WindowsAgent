@@ -284,7 +284,10 @@ class PPOCR:
         w, h = frame.image.size
         region = region or View.ocr_region(frame.image.size, candidate["poi"])
         anchor = None
-        for attempt in range(3):
+        full = View.full((w, h))
+        misses = clips = attempt = 0
+        while True:
+            attempt += 1
             self.run.check()
             lines = self.read(frame.image, region)
             self.run.check()
@@ -296,25 +299,32 @@ class PPOCR:
                 native=region.bounds(),
                 label=candidate["text"],
                 count=len(lines),
-                attempt=attempt + 1,
+                attempt=attempt,
                 ms=round((time.monotonic() - start) * 1000),
             )
             try:
                 hit = best_match(lines, candidate["text"], meta)
                 check_bounds(hit, region)
             except Stop as reason:
-                if reason.code == "TEXT_CLIPPED" and attempt < 2:
+                expanded = region
+                # Two miss expansions and two independent clipping repairs.
+                # Never discard an anchor established by a partially visible hit.
+                if reason.code == "TEXT_NOT_FOUND" and region != full:
+                    misses += 1
+                    expanded = expand_search(region, w, h) if misses == 1 else full
+                elif reason.code == "TEXT_CLIPPED" and clips < 2:
+                    clips += 1
                     expanded = expand(region, hit.box, w, h)
-                    if expanded != region:
-                        anchor = anchor or hit.center
-                        self.run.event(
-                            "ocr.expanded",
-                            **meta,
-                            code=reason.code,
-                            expanded=expanded.bounds(),
-                        )
-                        region = expanded
-                        continue
+                    anchor = anchor or hit.center
+                if expanded != region:
+                    self.run.event(
+                        "ocr.expanded",
+                        **meta,
+                        code=reason.code,
+                        expanded=expanded.bounds(),
+                    )
+                    region = expanded
+                    continue
                 self.run.event("ocr.rejected", **meta, code=reason.code)
                 raise
             if anchor and not (
@@ -330,6 +340,17 @@ class PPOCR:
                 nativePoint=hit.center,
             )
             return replace(hit, region=region)
+
+
+def expand_search(region, width, height):
+    """Add two rings on a miss before searching the entire native capture."""
+    dx, dy = math.ceil(2 * width / CELLS), math.ceil(2 * height / CELLS)
+    return View(
+        max(0, region.left - dx),
+        max(0, region.top - dy),
+        min(width, region.right + dx),
+        min(height, region.bottom + dy),
+    )
 
 
 def expand(region, box, width, height):

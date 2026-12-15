@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from . import models
 from .loop import Controller
+from .view import View
 from .ppocr import PPOCR
 from .runtime import Run, Stop
 from .windows import Binding, Frame, Windows, api
@@ -334,6 +335,9 @@ class Inference(unittest.TestCase):
         c = dict(text="Continue", poi=[8, 10])
         frame = Frame(image, "fixture", 0, self.binding)
         result = reader.resolve(frame, c, 1, "offline")
+        far = reader.resolve(frame, dict(c, poi=[1, 1]), 1, "offline")
+        self.assertEqual(far.region, View.full(image.size))
+        self.assertLess(abs(far.center[0] - result.center[0]), 5)
         x, y = result.center
         self.assertTrue(780 < x < 820 and 615 < y < 632)
         with self.assertRaisesRegex(Stop, "TEXT_NOT_FOUND"):

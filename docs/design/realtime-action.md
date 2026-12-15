@@ -78,6 +78,7 @@ failures so the Harness can distinguish them from a choice to hand off.
 | --- | --- | --- |
 | Common | `wait` | Wait one second, obtain a fresh full frame and reassess. Consumes a turn without desktop input. Useful during loading or other pending transitions. |
 | Common | `press_key(key)` | Realtime chooses one key from the current UI and goal. The Harness translates the supplied name to a supported WindowsAgent key and dispatches one foreground-bound press and release. |
+| Common | `click_element(type, poi)` | Describe a non-text control by ScreenParser class and approximate cell. The selected proposal resolves to a unique native box. |
 | Common | `click_text(text, poi)` | Give the exact visible interactive label and one approximate grid cell. PP-OCR resolves the precise target after selection. |
 | Common | `finish` | Propose completion with observed evidence for the system to check. |
 | Matched Rule only | `map_select(name, map_refresh=false)` | Example supplied by the PoE2 Rule. Select a named destination using its map index. |
@@ -102,7 +103,9 @@ fresh foreground and scene checks. Observe the result before proposing again.
 
 ### Text localization
 
-The **virtual 12×12 grid** covers the entire screen. Both models receive unmarked images. Only `click_text` takes a POI.
+The **virtual 12×12 grid** covers the entire screen. Both models receive unmarked images. Both `click_text` and `click_element` take a POI.
+
+For a selected element, an empty `POST /v1/captures/{id}/ui-elements` processes the existing capture independently of Rule matching. WindowsAgent uses the pinned ScreenParser v2 FP16 profile in `internal/screenparser` and the installed DirectML worker on adapter 0. The endpoint accepts no paths or model settings. One request at a time can run for up to 20 seconds. The response binds the detections to the request, foreground executable, capture ID, RGB digest and dimensions. Busy and unavailable workers return 429 and 503 respectively. The Harness checks the selected box and center against a fresh frame before dispatch.
 Realtime chooses **one cell** as `[column, row]`, with both indices from 1 to
 12 starting at the top left. For a label spanning multiple cells, choose one.
 The model supplies neither the search boundaries nor the click point.
@@ -110,6 +113,10 @@ The model supplies neither the search boundaries nor the click point.
 The tool owns the crop policy. The prototype searches the cell and its
 immediate neighbors, clipped at the screen edges. For example, on a
 2560×1440 screen, `[6,7]` yields `[853,1493) × [600,960)` in native pixels.
+On `TEXT_NOT_FOUND`, PP-OCR adds two rings of cells on the same capture,
+  then searches the full screen if needed. Stop at the first confident unique
+  match. Ambiguity and low confidence still block input. Clipping repairs have
+  a separate budget. Preflight starts with the successful search region.
 When a unique high-confidence match touches a crop boundary, PP-OCR expands
 only the touched edges by one cell, at most twice per stage, within the same frame.
 Preflight starts from the resulting region. Rank complete labels using text similarity and OCR confidence. Require a clear

@@ -12,7 +12,7 @@ Live game navigation with this revision still needs acceptance.
    condition in `--goal`. The first message carries this goal once.
 2. A single `gpt-realtime-2.1` WebSocket session sees the latest
    unmarked screen capture. It calls `propose` with the view ID, an
-   observation and up to five candidates from `press_key`, `click_text`,
+   observation and up to five candidates from `press_key`, `click_text`, `click_element`,
    `map_select`, `wait` and `finish`. Realtime keeps only useful alternatives.
    An empty list returns control immediately. No audio is sent.
 3. A single candidate proceeds to the normal checks without a selection
@@ -31,7 +31,7 @@ Live game navigation with this revision still needs acceptance.
    must contain the original center. Preflight starts with the resolved crop.
    Expansion never triggers another proposal or repeats an input.
    A selected `map_select` resolves a unique area name using the current
-   chapter's cache. The Harness owns both forms of pointer placement.
+   chapter's cache. The Harness owns pointer placement.
 5. After input, the Harness takes a new full capture and returns the observed
    change and the frame to the same session. Completion requires a selected
    `finish` and a separate visual check of a fresh full frame. A completed
@@ -89,10 +89,15 @@ For example, a proposal for a label in the lower part of a screen might be
 ### Screen coordinates
 
 - A POI is **one cell [column, row]** on a virtual 12×12 grid covering the full primary screen. Both
-  indices run from 1 to 12, starting at the top left. Only `click_text`
-  accepts a POI. The model chooses one approximate cell near the label.
+  indices run from 1 to 12, starting at the top left. `click_text` and `click_element`
+  accept a POI. The model estimates the cell containing the target center.
   Four-number rectangles are rejected.
-- The tool includes one ring of neighboring cells in the OCR crop to keep
+- For example, `{"tool":"click_element","type":"Image","poi":[6,7],"target":"Select thumbnail"}`
+  requests the unique Image centered in that cell. Only the selected proposal triggers
+  ScreenParser. Confidence below 0.5, multiple matches, no match or a changed
+  box region on the fresh capture stops input. The type describes appearance.
+  It does not establish interactivity or the outcome of a click.
+- PP-OCR includes one ring of neighboring cells in the OCR crop to keep
   text crossing grid lines intact. The crop stops at the screen edges.
   On a native W×H capture, column c gives the horizontal pixel interval
   `[floor(max(0,c-2)×W/12), floor(min(12,c+1)×W/12))`. Rows follow the same
@@ -100,6 +105,10 @@ For example, a proposal for a label in the lower part of a screen might be
   The text detector and recognizer see this native crop without annotations.
   The Harness adds the crop offset once. Resizing the model view keeps the
   aspect ratio and adds no padding.
+- On `TEXT_NOT_FOUND`, PP-OCR adds two rings of cells on the same capture,
+  then searches the full screen if needed. Stop at the first confident unique
+  match. Ambiguity and low confidence still block input. Clipping repairs have
+  a separate budget. Preflight starts with the successful search region.
 - Only local review images mark text search regions. The Harness marks a resolved
   native target for review after selection. The proposal schema rejects
   pointer coordinates, key sequences and view manipulation.

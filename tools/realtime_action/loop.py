@@ -1,5 +1,6 @@
 """Bounded, one selected tool per turn. The Harness owns goals and escalation."""
 
+from . import elements
 from .campaign import for_executable
 from .models import ESCAPE
 from .runtime import Stop
@@ -194,6 +195,21 @@ class Controller:
                     if campaign.context(fresh, binding.generation) != expected:
                         raise Stop("MAP_CHANGED", "ESCALATED")
 
+            elif tool == "click_element":
+                report = self.windows.elements(frame)
+                point, box, confidence, preflight = elements.resolve(frame, c, report)
+                self.run.event(
+                    "element.selected",
+                    view=turn,
+                    capture=frame.id,
+                    request=report["requestId"],
+                    box=box,
+                    confidence=confidence,
+                    nativePoint=point,
+                )
+                marked = image.copy()
+                mark_point(marked, full.project(point, marked.size), "X")
+                marked.save(self.run.path / f"target-{turn}.png")
             elif tool == "click_text":
                 attempt = (c["text"], tuple(c["poi"]))
                 if attempt in text_misses:
@@ -208,7 +224,7 @@ class Controller:
                         raise
                     text_misses.add(attempt)
                     feedback.update(
-                        result="No input. PP-OCR did not confirm the label near the supplied POI. Recheck the exact text and choose one nearby cell.",
+                        result="No input. PP-OCR did not find the label even on the full screen. Recheck the visible label.",
                         code=exc.code,
                     )
                     self.run.event(

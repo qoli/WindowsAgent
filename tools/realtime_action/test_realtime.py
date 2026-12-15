@@ -10,6 +10,7 @@ from unittest.mock import Mock, call
 
 from PIL import Image, ImageDraw
 
+from .elements import MODEL
 from .keys import literal_key
 from .loop import Controller
 from .models import ESCAPE, Models, part, tool_spec, validate
@@ -106,16 +107,23 @@ class Proposals(unittest.TestCase):
         with self.assertRaisesRegex(Stop, "INVALID_PROPOSAL_VIEW"):
             validate(proposal(LABEL), 2, text_enabled=True)
 
-    def test_only_text_accepts_full_screen_grid_poi(self):
+    def test_text_and_element_accept_full_screen_grid_poi(self):
         fields = tool_spec(True, True)["parameters"]["properties"]["candidates"][
             "items"
         ]["properties"]
         self.assertEqual(
             fields["tool"]["enum"],
-            ["press_key", "click_text", "map_select", "wait", "finish"],
+            [
+                "press_key",
+                "click_element",
+                "click_text",
+                "map_select",
+                "wait",
+                "finish",
+            ],
         )
         self.assertEqual(
-            set(fields), {"tool", "key", "text", "target", "poi", "map_refresh"}
+            set(fields), {"tool", "key", "type", "text", "target", "poi", "map_refresh"}
         )
         poi = fields["poi"]
         self.assertIn("virtual 12x12", poi["description"])
@@ -124,7 +132,7 @@ class Proposals(unittest.TestCase):
         disabled = tool_spec()["parameters"]["properties"]["candidates"]["items"][
             "properties"
         ]
-        self.assertEqual(set(disabled), {"tool", "key", "target"})
+        self.assertEqual(set(disabled), {"tool", "key", "target", "type", "poi"})
         self.assertEqual(disabled["key"], fields["key"])
         with self.assertRaisesRegex(Stop, "INVALID_TEXT_TARGET"):
             validate(proposal(LABEL), 1)
@@ -310,6 +318,45 @@ class Expansion(unittest.TestCase):
     def resolve(self):
         return self.reader.resolve(self.frame, self.c, 1, "selected")
 
+    def test_miss_widens_same_frame_then_stops_on_full_screen(self):
+        self.reader.read.return_value = []
+        with self.assertRaisesRegex(Stop, "TEXT_NOT_FOUND"):
+            self.resolve()
+        self.assertEqual(
+            self.reader.read.call_args_list,
+            [
+                call(self.frame.image, self.original),
+                call(self.frame.image, View(200, 200, 900, 900)),
+                call(self.frame.image, View(0, 0, 1200, 1200)),
+            ],
+        )
+
+    def test_corner_miss_and_preflight_reuse(self):
+        self.c["poi"] = [1, 1]
+        hit = Match("Continue", View(1050, 1080, 1150, 1110), 1, 1)
+        self.reader.read.side_effect = [[], [], [hit], []]
+        match = self.resolve()
+        self.assertEqual(match.region, View.full(self.frame.image.size))
+        self.assertEqual(match.center, hit.center)
+        with self.assertRaisesRegex(Stop, "TEXT_NOT_FOUND"):
+            self.reader.resolve(self.frame, self.c, 1, "preflight", region=match.region)
+        self.assertEqual(self.reader.read.call_count, 4)
+
+    def test_miss_then_clip_keeps_anchor_and_separate_budget(self):
+        cut = Match("Continue", View(200, 420, 300, 450), 1, 1)
+        shifted = Match("Continue", View(1040, 420, 1100, 450), 1, 1)
+        self.reader.read.side_effect = [[], [cut], [], [shifted]]
+        with self.assertRaisesRegex(Stop, "TEXT_MOVED"):
+            self.resolve()
+
+    def test_stop_at_first_unique_match_or_ambiguity(self):
+        hit = Match("Continue", View(250, 420, 300, 450), 1, 1)
+        self.reader.read.side_effect = [[], [hit]]
+        self.assertEqual(self.resolve().region, View(200, 200, 900, 900))
+        self.reader.read.side_effect = [[], [hit, hit]]
+        with self.assertRaisesRegex(Stop, "TEXT_AMBIGUOUS"):
+            self.resolve()
+
     def test_fuzzy_hit_can_expand(self):
         self.c["text"] = "Contnue"
         self.reader.read.side_effect = [
@@ -337,7 +384,7 @@ class Expansion(unittest.TestCase):
             ([self.cut, shifted], "TEXT_AMBIGUOUS"),
             ([], "TEXT_NOT_FOUND"),
         ]:
-            self.reader.read.side_effect = [[self.cut], lines]
+            self.reader.read.side_effect = [[self.cut], lines, [], []]
             with self.assertRaisesRegex(Stop, code):
                 self.resolve()
 
@@ -478,10 +525,68 @@ class Loop(unittest.TestCase):
             [m[0] for m in order.mock_calls],
             ["model.propose", "model.select", "ocr.resolve"],
         )
+        self.windows.elements.assert_not_called()
         self.ocr.resolve.assert_called_once_with(self.frame, LABEL, 1, "selected")
         self.assertTrue((self.run.path / "target-1.png").is_file())
         self.windows.dispatch.assert_not_called()
         self.windows.idle.assert_not_called()
+
+    def test_selected_element_uses_original_box_and_checks_fresh_content(self):
+        c = dict(tool="click_element", type="Image", poi=[6, 7], target="thumbnail")
+        validate(proposal(c), 1)
+        for invalid in [dict(c, type="x"), dict(c, x=12), dict(c, poi=[1, 2, 3, 4])]:
+            with self.assertRaises(Stop):
+                validate(proposal(invalid), 1)
+        report = self.element_report()
+        self.windows.elements.return_value = report
+        self.steps(c, FINISH)
+        self.ctrl.execute(self.frame)
+        self.windows.elements.assert_called_once_with(self.frame)
+        self.ocr.resolve.assert_not_called()
+        args = self.windows.dispatch.call_args.args
+        self.assertEqual(args[:3], (self.frame, "click_element", (1140, 770)))
+        args[3](self.after)
+        self.after.image = self.frame.image.copy()
+        self.after.image.paste("white", (1100, 740, 1180, 800))
+        with self.assertRaisesRegex(Stop, "ELEMENT_CHANGED"):
+            args[3](self.after)
+
+    def element_report(self):
+        return dict(
+            requestId="1",
+            provider="DirectML",
+            runtime="screenparser-onnx-dml-v1",
+            status="ok",
+            targetExecutable="Demo.exe",
+            model=MODEL,
+            frame=dict(artifactId="start", width=2560, height=1440),
+            detections=[
+                dict(
+                    label="Image",
+                    confidence=0.82,
+                    bboxPixels=dict(left=1100, top=740, right=1180, bottom=800),
+                )
+            ],
+        )
+
+    def test_element_rejects_missing_weak_ambiguous_and_stale(self):
+        c = dict(tool="click_element", type="Image", poi=[6, 7], target="thumbnail")
+        report = self.element_report()
+        hit = report["detections"][0]
+        for changes, code in [
+            (dict(detections=[]), "ELEMENT_NOT_FOUND"),
+            (dict(detections=[dict(hit, confidence=0.32)]), "ELEMENT_UNCERTAIN"),
+            (dict(detections=[hit, hit]), "ELEMENT_AMBIGUOUS"),
+            (
+                dict(frame=dict(report["frame"], artifactId="other")),
+                "ELEMENT_SOURCE_MISMATCH",
+            ),
+        ]:
+            self.windows.elements.return_value = dict(report, **changes)
+            self.steps(c)
+            with self.assertRaisesRegex(Stop, code):
+                self.ctrl.execute(self.frame)
+            self.windows.dispatch.assert_not_called()
 
     def test_unexpected_tool_never_reaches_host(self):
         self.steps(dict(tool="hover", x=500, y=500, target="icon"))

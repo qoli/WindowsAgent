@@ -27,6 +27,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/processinventory"
 	"github.com/qoli/WindowsAgent/internal/reactionaction"
 	"github.com/qoli/WindowsAgent/internal/rules"
+	"github.com/qoli/WindowsAgent/internal/screenparser"
 	"github.com/qoli/WindowsAgent/internal/scriptlaunch"
 	"github.com/qoli/WindowsAgent/internal/scriptpackage"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
@@ -1049,14 +1050,53 @@ func (s *Server) handleLatestContent(w http.ResponseWriter, r *http.Request, req
 	s.serveContent(w, r, requestID, metadata.ID, false)
 }
 
+var detectorSlot = make(chan struct{}, 1)
+
+func (s *Server) handleElements(w http.ResponseWriter, r *http.Request, requestID, id string) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeError(w, requestID, 405, "method_not_allowed", "POST required")
+		return
+	}
+	if r.ContentLength != 0 || r.URL.RawQuery != "" {
+		writeError(w, requestID, 400, "invalid_request", "no parameters accepted")
+		return
+	}
+	select {
+	case detectorSlot <- struct{}{}:
+		defer func() { <-detectorSlot }()
+	default:
+		writeError(w, requestID, 429, "screenparser_busy", "detector busy")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	m, data, err := s.store.ReadContent(ctx, id)
+	if err != nil {
+		s.writeMappedError(w, requestID, err)
+		return
+	}
+	result, err := screenparser.Detect(ctx, requestID, m, data)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "screenparser_failed", "request_id", requestID, "capture", id, "error", err)
+		writeError(w, requestID, 503, "screenparser_failed", "pinned ScreenParser DirectML inference failed")
+		return
+	}
+	writeJSON(w, 200, result)
+}
+
 func (s *Server) handleCaptureResource(w http.ResponseWriter, r *http.Request, requestID string) {
+	remainder := strings.TrimPrefix(r.URL.Path, "/v1/captures/")
+	parts := strings.Split(remainder, "/")
+	if len(parts) == 2 && parts[0] != "" && parts[1] == "ui-elements" {
+		s.handleElements(w, r, requestID, parts[0])
+		return
+	}
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
 		writeError(w, requestID, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	remainder := strings.TrimPrefix(r.URL.Path, "/v1/captures/")
-	parts := strings.Split(remainder, "/")
 	switch {
 	case len(parts) == 1 && parts[0] != "":
 		metadata, err := s.store.Get(r.Context(), parts[0])

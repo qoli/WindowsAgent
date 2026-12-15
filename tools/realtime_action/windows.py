@@ -235,6 +235,16 @@ class Windows:
         self.last_capture = d
         return Frame(image, d["id"], t, self.binding)
 
+    def elements(self, frame):
+        with api.request(
+            self.client,
+            "POST",
+            self.origin + "/v1/captures/" + quote(frame.id, safe="") + "/ui-elements",
+            min(22, self.run.check()),
+            "screenparser",
+        ) as response:
+            return api.read_json(response, "screenparser")
+
     def submit(self, kind, payload):
         # Submit once. An uncertain write never authorizes another input.
         path = f"/v1/{kind}-inputs/invoke"
@@ -390,6 +400,7 @@ class Windows:
             scene=scene,
             local=local,
             targetCheck={
+                "click_element": "screenparser-box",
                 "click_text": "ppocr-alignment",
                 "map_select": "map-alignment",
                 "press_key": "scene",
@@ -408,7 +419,9 @@ class Windows:
         self.invoke("press", key=key)
 
     def dispatch(self, frame, tool, point, preflight):
-        if tool not in ("click_text", "map_select") or not callable(preflight):
+        if tool not in ("click_element", "click_text", "map_select") or not callable(
+            preflight
+        ):
             raise Stop("INVALID_INPUT_TOOL")
         fresh = self._revalidate(frame, tool, point)
         preflight(fresh)

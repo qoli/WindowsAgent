@@ -531,6 +531,20 @@ Each recovery checks its declared dependencies and probes readiness within a
 per-target startup budget before applying normal failure thresholds. See the
 [Watchdog contract and interactive acceptance](docs/design/windows-watchdog.md).
 
+### ScreenParser capture analysis
+
+Send an empty `POST /v1/captures/{id}/ui-elements` for one stored capture.
+This endpoint works without a matching Rule. It requires the model in
+[`profile.json`](internal/screenparser/profile.json) and the exact win-x64
+console worker pinned by `runtimeHash` in [the launcher](internal/screenparser/parser.go).
+The launcher resolves the worker under
+`screenparser/runtimes/screenparser-onnx-dml-v1/<sha256>/` in the agent data
+directory next to `bin`. Stage a new build side by side, verify its digest
+and run one complete inference with `kind=action` before changing the pin.
+Earlier builds shared the runtime ID. Some reject `--request` and others
+require `kind=preprocessor`. The launcher never retries with a different
+worker or CPU provider.
+
 ### ScreenParser Action
 
 Install the finite ScreenParser runtime and pinned model for the owning Rule:
@@ -699,6 +713,7 @@ GET  /v1/captures/latest
 GET  /v1/captures/latest/content
 GET  /v1/captures/{id}
 GET  /v1/captures/{id}/content
+POST /v1/captures/{id}/ui-elements
 
 GET  /v1/rules
 GET  /v1/rules/{rule-id}/status

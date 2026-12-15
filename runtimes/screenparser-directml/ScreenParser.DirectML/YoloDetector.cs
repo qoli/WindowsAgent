@@ -26,6 +26,7 @@ public sealed class YoloDetector : IDisposable
             ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
             EnableMemoryPattern = false,
         };
+        options.AddSessionConfigEntry("session.disable_cpu_ep_fallback", "1");
         options.AppendExecutionProvider_DML(0);
         try
         {
