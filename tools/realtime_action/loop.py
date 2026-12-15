@@ -2,9 +2,31 @@
 
 from . import elements, resolver
 from .campaign import for_executable
+from .keys import literal_key
 from .models import ESCAPE
 from .runtime import Stop
-from .view import CELLS, View, difference, mark_point, label_similarity
+from .view import CELLS, View, difference, mark_point, label_similarity, check_poi
+
+
+MAX_INTERVENTIONS = 3
+
+
+def validate_step(step, offered):
+    """Private Harness grammar. Reject extra fields and stale element IDs."""
+    if isinstance(step, dict):
+        tool = step.get("tool")
+        if tool == "press_key" and set(step) == {"tool", "key"}:
+            literal_key(step["key"])
+            return
+        if tool == "element" and set(step) == {"tool", "id"}:
+            if isinstance(step["id"], str) and step["id"] in offered:
+                return
+        if tool == "click_text" and set(step) == {"tool", "text", "poi"}:
+            check_poi(step["poi"])
+            text = step["text"]
+            if isinstance(text, str) and text.strip() and len(text) <= 200:
+                return
+    raise Stop("INVALID_INTERVENTION")
 
 
 class Controller:
@@ -65,13 +87,40 @@ class Controller:
 
         return match.center, still_visible
 
+    def intervene(self, turn, frame, reason, offered, attempt, used):
+        self.run.check()
+        if self.mode != "review" or not self.handoff or not self.review:
+            raise Stop(reason, "ESCALATED")
+        if attempt > MAX_INTERVENTIONS:
+            raise Stop("INTERVENTION_LIMIT", "ESCALATED")
+        if used >= self.operations:
+            raise Stop("OPERATION_LIMIT", "ESCALATED")
+        evidence = f"intervention-{turn}.png"
+        frame.image.save(self.run.path / evidence)
+        self.run.event(
+            "intervention.request",
+            view=turn,
+            capture=frame.id,
+            file=evidence,
+            reason=reason,
+            attempt=attempt,
+            elements=list(offered),
+        )
+        step = self.handoff(turn)
+        self.run.check()
+        if step is None:
+            raise Stop("INTERVENTION_DECLINED", "ESCALATED")
+        validate_step(step, offered)
+        self.run.event("intervention.selected", view=turn, candidate=step)
+        return step
+
     def execute(self, frame):
         full = View.full(frame.image.size)
         feedback = None
         history = []
         n = 0
         text_misses = set()
-        guidance = ""
+        interventions = 0
         binding = None
         campaign = None
         if self.mode != "preview":
@@ -87,15 +136,17 @@ class Controller:
             if changed:
                 history.clear()
                 text_misses.clear()
-                feedback = dict(
-                    result=feedback["result"],
-                    foreground_changed=True,
-                )
+                if feedback.get("actor") == "Harness":
+                    feedback = dict(
+                        actor="Harness",
+                        result=feedback["result"],
+                        operation=feedback["selected"]["tool"],
+                        foreground_changed=True,
+                    )
+                else:
+                    feedback = dict(result=feedback["result"], foreground_changed=True)
             image = full.render(frame.image)
-            context = dict(
-                guidance=guidance,
-                last_steps=history[-4:],
-            )
+            context = dict(last_steps=history[-4:])
             context["foreground"] = dict(
                 executable=binding.exe, changed=changed, rule=binding.rule_id
             )
@@ -129,22 +180,39 @@ class Controller:
                 image, turn, options, dict(context, observation=observation)
             )
             self.run.check()
+            reason = None
+            item = None
+            offered = {}
             if choice == ESCAPE:
-                if not self.handoff or not (guidance := self.handoff(turn)):
-                    raise Stop("MODEL_HANDOFF", "ESCALATED")
-                feedback = dict(
-                    result="Returned to Harness. New full view. No input.",
-                    guidance=guidance,
-                )
-                history.append(feedback)
-                frame = self.windows.capture(next_turn=True)
-                continue
-            if choice not in options:
-                raise Stop("UNKNOWN_CHOICE")
-            c = options[choice]
+                reason = "MODEL_HANDOFF"
+            else:
+                if choice not in options:
+                    raise Stop("UNKNOWN_CHOICE")
+                c = options[choice]
+                self.run.event("selected", view=turn, choice=choice, candidate=c)
+                if c["tool"] == "activate":
+                    if n >= self.operations:
+                        raise Stop("OPERATION_LIMIT", "ESCALATED")
+                    item, offered = resolver.resolve(self, frame, c, turn, image)
+                    if item is None:
+                        reason = "ELEMENT_UNRESOLVED"
+            if reason:
+                interventions += 1
+                c = self.intervene(turn, frame, reason, offered, interventions, n)
+                if c["tool"] == "element":
+                    item = offered[c["id"]]
             tool = c["tool"]
             feedback = dict(selected=c, observation=observation)
-            self.run.event("selected", view=turn, choice=choice, candidate=c)
+            if reason:
+                feedback["actor"] = "Harness"
+                if tool == "click_text":
+                    feedback["selected"] = dict(tool="activate", target=c["text"])
+                elif tool == "element":
+                    feedback["selected"] = dict(
+                        tool="activate",
+                        kind=item.kind,
+                        label=item.line.text if item.line else "",
+                    )
             if tool == "wait":
                 self.run.pause(1)
                 frame = self.windows.capture(next_turn=True)
@@ -195,8 +263,9 @@ class Controller:
                     if campaign.context(fresh, binding.generation) != expected:
                         raise Stop("MAP_CHANGED", "ESCALATED")
 
-            elif tool == "activate":
-                item = resolver.resolve(self, frame, c, turn, image)
+            elif tool in ("activate", "element"):
+                if item is None:
+                    raise Stop("INVALID_CANDIDATE")
                 point = item.center
                 if item.line:
                     tool = "click_text"
@@ -245,7 +314,8 @@ class Controller:
                     point, preflight = self.text_target(frame, c, turn)
                 except Stop as exc:
                     if (
-                        exc.code != "TEXT_NOT_FOUND"
+                        reason
+                        or exc.code != "TEXT_NOT_FOUND"
                         or len(text_misses) >= self.text_replans
                     ):
                         raise
@@ -272,6 +342,18 @@ class Controller:
             feedback["result"] = (
                 "Input dispatched only. Verify effect on new full frame."
             )
+            if reason:
+                feedback["result"] = (
+                    "Harness dispatched one input. Check the new screen against the original goal."
+                )
+                self.run.event(
+                    "intervention.result",
+                    view=turn,
+                    before=frame.id,
+                    current=after.id,
+                    operation=tool,
+                    result="dispatched",
+                )
             if tool == "map_select":
                 feedback["travel_dispatched"] = True
             feedback["sceneChange"] = difference(frame.image, after.image)

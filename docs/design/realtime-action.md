@@ -24,7 +24,7 @@ executable without carrying over game knowledge, tool names or prior state.
 
 | Owner | Responsibility |
 | --- | --- |
-| Harness | Interpret the original request, investigate the environment, choose a concrete endpoint and define observable completion. Supply the goal, scope, relevant knowledge and tools. Reassess the problem on handoff. |
+| Harness | Interpret the original request, investigate the environment, choose a concrete endpoint and define observable completion. Supply the goal, scope, relevant knowledge and tools. On handoff, resolve one blocked step and return control to Realtime. |
 | Realtime Model | Return one present intent or hand off. Describe the target and estimate one 12×12 cell. The host chooses detectors and resolves pixels. |
 | Harness Resolver | Bind a description to this capture. Own local matching, candidate construction and revalidation. |
 | Decisions API | Choose one observed element ID or ESCALATE. Independently check completion against fresh evidence. Never invent actions or positions. |
@@ -56,9 +56,32 @@ This prototype has PP-OCR and ScreenParser. It does not assume access to an acce
    same session. Dispatch alone cannot establish success.
 6. On `finish`, Decisions checks only a separate observable condition against a fresh image. The Harness owns scope. Without a condition, hand off. This is
    separate from choosing an element. No extra model call on ordinary keys.
-7. On ESCALATE, stop input and return the evidence and reason to the Harness.
-   Rebuild the goal from the current state within the trial budget. Keep
-   protocol, permission and infrastructure errors terminal.
+7. On ESCALATE, suspend the proposed input and offer one Harness intervention.
+   Resume with fresh evidence in the same session.
+
+## Harness intervention
+
+The Harness owns one step when Decisions returns ESCALATE, including a
+low-confidence choice converted to ESCALATE. An empty Realtime proposal
+uses the same boundary. The blocked proposal has no authority to execute.
+
+1. Show the Harness the view, capture identity, reason and any frame-local
+   element IDs. Keep the goal and completion condition unchanged.
+2. The Harness may stop or select exactly one input. It can select a validated
+   element from that frame, locate a label with PP-OCR, or press a single
+   logical key. These choices are private to the Harness. Never expose raw
+   coordinates or element IDs as Realtime tools.
+3. Apply the usual review, foreground, freshness and target checks. Count
+   the input against the operation budget. No recursive resolution by Decisions.
+4. Send the actual intervention result and a new frame to the pending
+   Realtime call. Recompute foreground tools. Continue with the same session,
+   history policy, deadline, token and turn budgets. Verify completion separately.
+
+Allow at most three interventions per goal. A fourth request, a declined
+step or an unavailable Harness ends the run without further input. Protocol,
+permission, infrastructure and preflight failures never trigger intervention.
+Only reconsider the goal outside the loop if the original endpoint or scope
+is wrong.
 
 ## Resolver
 
@@ -139,7 +162,7 @@ cannot select a Rule.
 
 A verified foreground with `rule.status=unmatched` receives common tools.
 The goal belongs to the session. Each input proposal belongs to one captured
-foreground and view. A fresh turn after dispatch, waiting or Harness guidance
+foreground and view. A fresh turn after dispatch, waiting or Harness intervention
 can switch processes and rebuild the tool set. During preflight a changed
 foreground invalidates the proposal and stops the operation. The prototype
 also stops if the same executable changes Rule status or generation.
@@ -193,7 +216,7 @@ provides chapter-specific evidence. The Rule owns `campaign_map` and
 | Tool isolation | [Protocol tests](../../tools/realtime_action/test_realtime.py) cover enabling and withdrawing the map tool, instructions and view data across simulated foreground changes. [Campaign](../../tools/realtime_action/campaign.py) still uses a dedicated adapter. General extension discovery and live cross-application acceptance remain open. |
 | Argument contract | The prototype encodes the destination in `target`. The agreed semantic parameter is `name`. Keep descriptions separate from exact destination identity. |
 | Precision | The prototype runs PP-OCR on the Harness CPU and dispatches through WindowsAgent. Verify native targeting, stale evidence rejection and absence of coordinate fallback. |
-| Handoff | Verify a handoff dispatches no input. The prototype can stop or accept review guidance. The Harness owns reformulating the goal. |
+| Handoff | Verify a blocked proposal never runs, one reviewed intervention resumes the session, and a fourth request stops. Live acceptance remains open. |
 | Transition and completion | A live test reached the destination but handed off during loading. An archived replay later selected `wait` and proposed `finish`. A fresh independent completion check in a live run remains outstanding. |
 
 Measure proposal latency, selection calls and latency, tool execution,

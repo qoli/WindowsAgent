@@ -10,6 +10,7 @@ from unittest.mock import Mock, call
 
 from PIL import Image, ImageDraw
 
+from .__main__ import parse_step
 from .elements import MODEL
 from .keys import literal_key
 from .loop import Controller
@@ -501,18 +502,118 @@ class Loop(unittest.TestCase):
         self.windows.dispatch.assert_not_called()
         self.ocr.resolve.assert_not_called()
 
-    def test_harness_guidance_gets_fresh_view(self):
-        self.steps(LABEL, LABEL)
-        self.models.select.side_effect = [ESCAPE, "C0"]
-        self.ctrl.handoff = Mock(return_value="check current screen")
-        self.ctrl.mode = "preview"
-        with self.assertRaisesRegex(Stop, "NO_INPUT"):
-            self.ctrl.execute(self.frame)
-        self.ocr.resolve.assert_called_once_with(self.after, LABEL, 2, "selected")
-        self.assertEqual(
-            self.models.propose.call_args.args[2]["guidance"], "check current screen"
-        )
+    def harness(self, step):
+        self.ctrl.mode = "review"
+        self.ctrl.review = Mock(return_value=True)
+        self.ctrl.handoff = Mock(return_value=step)
+
+    def deferred(self, step):
+        self.harness(step)
+        self.ctrl.ocr = None
+        self.windows.elements.return_value = self.element_report()
+        self.models.choose_element.return_value = ESCAPE
+        self.steps(dict(tool="activate", target="icon", poi=[6, 7]), FINISH)
+
+    def test_decisions_handoff_one_key_then_same_session_verifies(self):
+        step = dict(tool="press_key", key="Tab")
+        self.deferred(step)
+        self.after.image = Image.new("RGB", self.frame.image.size, "white")
+        self.ctrl.execute(self.frame)
+        self.ctrl.handoff.assert_called_once_with(1)
+        self.ctrl.review.assert_called_once_with(1)
+        self.windows.press_key.assert_called_once_with(self.frame, "Tab")
         self.windows.dispatch.assert_not_called()
+        self.models.choose_element.assert_called_once()
+        image, turn, context, feedback = self.models.propose.call_args.args
+        self.assertEqual(turn, 2)
+        self.assertEqual(image.getpixel((0, 0)), (255, 255, 255))
+        self.assertNotIn("guidance", context)
+        self.assertEqual(feedback["actor"], "Harness")
+        self.assertEqual(feedback["selected"], step)
+        self.models.verify.assert_called_once()
+
+    def test_harness_element_keeps_original_box_and_guard(self):
+        self.deferred(dict(tool="element", id="E1"))
+        self.ctrl.execute(self.frame)
+        self.windows.dispatch.assert_called_once()
+        args = self.windows.dispatch.call_args.args
+        self.assertEqual(args[:3], (self.frame, "click_element", (1140, 770)))
+        self.after.image = Image.new("RGB", self.frame.image.size, "white")
+        with self.assertRaisesRegex(Stop, "ELEMENT_CHANGED"):
+            args[3](self.after)
+        self.models.choose_element.assert_called_once()
+        self.assertNotIn("E1", str(self.models.propose.call_args.args[3]))
+
+    def test_empty_proposal_accepts_one_local_text_step(self):
+        self.harness(dict(tool="click_text", text="Continue", poi=[8, 10]))
+        self.steps(LABEL, FINISH)
+        self.models.select.side_effect = [ESCAPE, "C0"]
+        self.ctrl.execute(self.frame)
+        self.windows.dispatch.assert_called_once()
+        self.assertEqual(self.windows.dispatch.call_args.args[2], HIT.center)
+        self.models.choose_element.assert_not_called()
+
+        self.assertEqual(
+            self.models.propose.call_args.args[3]["selected"],
+            dict(tool="activate", target="Continue"),
+        )
+
+    def test_intervention_foreground_change_clears_old_labels(self):
+        self.deferred(dict(tool="element", id="E1"))
+        self.after.binding = Binding("Other.exe", 222, r"C:\Other.exe")
+        self.ctrl.execute(self.frame)
+        _, _, context, feedback = self.models.propose.call_args.args
+        self.assertEqual(context["last_steps"], [])
+        self.assertEqual(context["foreground"]["executable"], "Other.exe")
+        self.assertTrue(feedback["foreground_changed"])
+        self.assertEqual(feedback["actor"], "Harness")
+        self.assertEqual(feedback["operation"], "activate")
+        self.assertNotIn("selected", feedback)
+
+    def test_intervention_limit_and_operation_budget(self):
+        self.harness(dict(tool="press_key", key="Tab"))
+        self.models.select.return_value = ESCAPE
+        self.models.propose.return_value = ({}, "blocked")
+        for operations, expected, count in [
+            (5, "INTERVENTION_LIMIT", 3),
+            (1, "OPERATION_LIMIT", 1),
+        ]:
+            self.ctrl.operations = operations
+            self.ctrl.handoff.reset_mock()
+            self.windows.press_key.reset_mock()
+            with self.assertRaisesRegex(Stop, expected):
+                self.ctrl.execute(self.frame)
+            self.assertEqual(self.ctrl.handoff.call_count, count)
+            self.assertEqual(self.windows.press_key.call_count, count)
+
+    def test_intervention_rejects_stale_id_arbitrary_input_and_veto(self):
+        for step, code in [
+            (None, "INTERVENTION_DECLINED"),
+            (dict(tool="element", id="E9"), "INVALID_INTERVENTION"),
+            (dict(tool="click", x=1, y=2), "INVALID_INTERVENTION"),
+            (dict(tool="press_key", key="Tab", goal="new"), "INVALID_INTERVENTION"),
+            (dict(tool="press_key", key="Tab"), "REVIEW_DECLINED"),
+        ]:
+            self.deferred(step)
+            self.ctrl.review.return_value = False
+            with self.assertRaisesRegex(Stop, code):
+                self.ctrl.execute(self.frame)
+        self.windows.press_key.assert_not_called()
+        self.windows.dispatch.assert_not_called()
+
+    def test_intervention_cli_is_one_view_bound_object(self):
+        step = dict(tool="press_key", key="Tab")
+        self.assertEqual(parse_step("step 3 " + json.dumps(step), 3), step)
+        self.assertIsNone(parse_step("", 3))
+        for line in [
+            "guide hint",
+            "step 2 {}",
+            "step 3 []",
+            "step 3 {} {}",
+            "step 3 {",
+        ]:
+            with self.assertRaisesRegex(Stop, "INVALID_INTERVENTION"):
+                parse_step(line, 3)
 
     def test_local_activation_skips_screenparser_and_decisions(self):
         self.ocr.search.return_value = (

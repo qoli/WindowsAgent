@@ -27,8 +27,8 @@ Neither call receives `--goal` or history. See the [design](../../docs/design/re
 
 ## Foreground changes
 
-The goal stays in its own message. After an input, a wait or new Harness
-guidance, a fresh capture may identify a different foreground process. The
+The goal stays in its own message. After an input, a wait or a Harness
+intervention, a fresh capture may identify a different foreground process. The
 Harness removes the old screen messages, clears recent steps and OCR misses,
 and derives the offered tools from the new foreground and view. It keeps
 the same session, goal and remaining budgets. Only a matching Rule and a
@@ -152,8 +152,32 @@ do not hold an exclusive lease across the entire session.
 | Mode | Behavior |
 | --- | --- |
 | `preview` | Default. Stops before the first desktop input or map refresh. |
-| `review` | Requires a terminal. Inspect the named evidence file. Type `allow N` for that one selected input on view N. At a Decisions handoff use `guide <context>` to continue with a fresh full view, or Return to end. |
+| `review` | Requires a terminal. Inspect the named evidence file. Type `allow N` for that one selected input on view N. A handoff offers one Harness step unless `--unguided` is set. |
 | `apply` | Executes selected, checked inputs within the supplied limits. Escalation ends the run. |
+
+### One Harness step
+
+In interactive review, Decisions ESCALATE (including low confidence) and
+an empty Realtime proposal suspend input. Inspect `intervention.request`,
+the private screenshot and, when present, `indexed-N.png` and
+`elements-N.png`. Return stops the run. To intervene, submit one line for
+the current view. These are alternative examples for view 4.
+
+```text
+step 4 {"tool":"press_key","key":"Tab"}
+step 4 {"tool":"element","id":"E2"}
+step 4 {"tool":"click_text","text":"Continue","poi":[6,7]}
+```
+
+Only the IDs listed in this request are valid. The text option requires
+PP-OCR and uses the standalone label search policy. Inspect the resulting
+review evidence and enter `allow 4` only for the intended input. The same
+preflight checks apply. A failed check stops the run. After dispatch the
+same session receives feedback and a fresh screen. No new goal or hints
+are sent. The intervention consumes one operation and the current turn.
+A fourth request ends with `INTERVENTION_LIMIT`. The limit applies across
+foreground changes. A resolver failure before Decisions, a failed finish
+check or a transport error does not authorize a step.
 
 Control the budget with `--turns`, `--operations`, `--seconds` and
 `--tokens`. Token usage is checked after each model response. Send SIGINT

@@ -146,6 +146,7 @@ def gallery(image, options):
 
 
 def resolve(controller, frame, intent, turn, image):
+    """Return a bound element or the exact options deferred to the Harness."""
     run = controller.run
     target, poi = intent["target"], intent["poi"]
     region = View.ocr_region(frame.image.size, poi)
@@ -155,7 +156,7 @@ def resolve(controller, frame, intent, turn, image):
             frame, dict(text=target, poi=poi), turn, "selected", local=True
         )
         if hit is not None:
-            return Element("label", hit.box, hit.recognition, hit)
+            return Element("label", hit.box, hit.recognition, hit), {}
     report = controller.windows.elements(frame)
     options, table = candidates(frame, lines, report, region)
     image = indexed(image, options, View.full(frame.image.size))
@@ -176,7 +177,7 @@ def resolve(controller, frame, intent, turn, image):
     )
     run.event("resolver.choice", view=turn, capture=frame.id, choice=choice)
     if choice == "ESCALATE":
-        raise Stop("ELEMENT_UNRESOLVED", "ESCALATED")
+        return None, options
     if choice not in options:
         raise Stop("UNKNOWN_CHOICE")
-    return options[choice]
+    return options[choice], {}

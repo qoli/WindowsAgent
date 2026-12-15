@@ -1,6 +1,7 @@
 """Run with python3 -m tools.realtime_action from the repository root."""
 
 import argparse
+import json
 from contextlib import ExitStack
 import os
 from pathlib import Path
@@ -32,6 +33,20 @@ def credential(path):
     if not key or not key.isascii() or any(c.isspace() for c in key):
         raise Stop("INVALID_KEY")
     return key
+
+
+def parse_step(line, turn):
+    if not line:
+        return None
+    prefix = f"step {turn} "
+    if line.startswith(prefix) and len(line) <= 1024:
+        try:
+            value = json.loads(line[len(prefix) :])
+        except (ValueError, RecursionError) as exc:
+            raise Stop("INVALID_INTERVENTION") from exc
+        if isinstance(value, dict):
+            return value
+    raise Stop("INVALID_INTERVENTION")
 
 
 def main():
@@ -71,7 +86,7 @@ def main():
     p.add_argument(
         "--unguided",
         action="store_true",
-        help="End on handoff, without supervisor hints. Review may only permit or veto the selected input.",
+        help="End on handoff, without a Harness step. Review may only permit or veto the selected input.",
     )
     p.add_argument(
         "--text-replans",
@@ -126,19 +141,19 @@ def main():
         run.event(
             "handoff",
             view=turn,
-            prompt="Provide context with guide <text> or press Return to stop",
+            prompt=f"Type step {turn} <JSON> for one Harness input or Return to stop",
         )
-        text = line()
-        if text.startswith("guide ") and len(text) <= 520:
-            run.event("guidance", text=text[6:])
-            return text[6:]
+        return parse_step(line(), turn)
 
     def review(turn):
+        evidence = next(
+            name
+            for kind in ("target", "intervention", "candidates")
+            if (run.path / (name := f"{kind}-{turn}.png")).is_file()
+        )
         run.event(
             "review",
-            file=f"target-{turn}.png"
-            if (run.path / f"target-{turn}.png").exists()
-            else f"candidates-{turn}.png",
+            file=evidence,
             prompt=f"Type allow {turn} to permit this selected input",
         )
         return line() == f"allow {turn}"
