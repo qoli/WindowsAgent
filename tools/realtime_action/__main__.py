@@ -80,20 +80,13 @@ def main():
         action="store_const",
         const=None,
         dest="ppocr_bundle",
-        help="Do not offer click_text",
+        help="Disable PP-OCR for the Resolver and Harness text steps",
     )
     p.add_argument("--mode", choices=["preview", "review", "apply"], default="preview")
     p.add_argument(
         "--unguided",
         action="store_true",
         help="End on handoff, without a Harness step. Review may only permit or veto the selected input.",
-    )
-    p.add_argument(
-        "--text-replans",
-        type=int,
-        choices=range(4),
-        default=0,
-        help="New proposal budget after missing text, per input",
     )
     p.add_argument("--seconds", type=int, default=180)
     p.add_argument("--turns", type=int, default=12)
@@ -148,13 +141,13 @@ def main():
     def review(turn):
         evidence = next(
             name
-            for kind in ("target", "intervention", "candidates")
+            for kind in ("target", "intervention", "step")
             if (run.path / (name := f"{kind}-{turn}.png")).is_file()
         )
         run.event(
             "review",
             file=evidence,
-            prompt=f"Type allow {turn} to permit this selected input",
+            prompt=f"Type allow {turn} to permit this input",
         )
         return line() == f"allow {turn}"
 
@@ -162,13 +155,12 @@ def main():
         "started",
         mode=a.mode,
         unguided=a.unguided,
-        textReplans=a.text_replans,
         goal=a.goal,
         seconds=a.seconds,
         turns=a.turns,
         operations=a.operations,
         tokens=a.tokens,
-        textTool="pp-ocr" if a.ppocr_bundle else None,
+        ocrProvider="pp-ocr" if a.ppocr_bundle else None,
     )
     try:
         with ExitStack() as stack:
@@ -181,7 +173,6 @@ def main():
                 credential(a.key_file),
                 a.goal,
                 a.tokens,
-                text_enabled=ocr is not None,
                 completion_check=(a.completion_check or "").strip(),
             )
             Controller(
@@ -194,7 +185,6 @@ def main():
                 review if a.mode == "review" else None,
                 handoff if a.mode == "review" and not a.unguided else None,
                 ocr=ocr,
-                text_replans=a.text_replans,
             ).execute(frame)
         state, code = "COMPLETED", "VERIFIED"
     except Stop as exc:

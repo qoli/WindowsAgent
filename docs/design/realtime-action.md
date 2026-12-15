@@ -25,7 +25,7 @@ executable without carrying over game knowledge, tool names or prior state.
 | Owner | Responsibility |
 | --- | --- |
 | Harness | Interpret the original request, investigate the environment, choose a concrete endpoint and define observable completion. Supply the goal, scope, relevant knowledge and tools. On handoff, resolve one blocked step and return control to Realtime. |
-| Realtime Model | Return one present intent or hand off. Describe the target and estimate one 12×12 cell. The host chooses detectors and resolves pixels. |
+| Realtime Model | Plan ordered steps from current evidence or hand off. Describe the target and estimate one 12×12 cell. The host chooses detectors and resolves pixels. |
 | Harness Resolver | Bind a description to this capture. Own local matching, candidate construction and revalidation. |
 | Decisions API | Choose one observed element ID or ESCALATE. Independently check completion against fresh evidence. Never invent actions or positions. |
 | WindowsAgent | Bind observations and input to the foreground application, provide precise execution capabilities and return operation evidence and fresh observations. |
@@ -46,17 +46,20 @@ This prototype has PP-OCR and ScreenParser. It does not assume access to an acce
 
 1. Harness supplies one goal, scope and visible completion condition. Bind each
    frame to the current foreground and applicable Rule.
-2. Realtime sees the unmarked screen and previous result. Its existing
-   `candidates` envelope carries at most one intent. Empty means handoff.
+2. Realtime sees the unmarked screen, recent results and remaining operation
+   budget. It returns ordered `steps` up to the next observation dependency.
+   Empty means handoff. Validate the entire list and budget before input.
 3. Resolve `activate(target, poi)` below. Keys, waiting and Rule-owned tools retain
    their deterministic paths. A map name remains bound to its verified cache.
 4. Review the resolved target locally. Recheck foreground, generation, scene,
    box and center on a fresh capture. Never retarget after selection.
-5. Execute at most one input. Feed the new screen and actual result to the
-   same session. Dispatch alone cannot establish success.
+5. Execute one step and capture the result. Repeat resolution and review
+   on the fresh frame for each remaining step. Return the latest frame and
+   dispatch progress to the same session at the end or on a scene change.
+   Dispatch alone cannot establish success.
 6. On `finish`, Decisions checks only a separate observable condition against a fresh image. The Harness owns scope. Without a condition, hand off. This is
    separate from choosing an element. No extra model call on ordinary keys.
-7. On ESCALATE, suspend the proposed input and offer one Harness intervention.
+7. On ESCALATE, discard the blocked step and all remaining steps and offer one Harness intervention.
    Resume with fresh evidence in the same session.
 
 ## Harness intervention
@@ -107,9 +110,23 @@ is wrong.
 - Recheck the exact selected region before dispatch. Never click a grid
   center or accept coordinates from either model. Preserve the list and
   selected ID in private run evidence. Discard IDs across captures.
-- The initial experiment keeps one operation per turn. It does not add a
-  visual coordinate generator, an application-specific route, command
-  batching or a speculative parallel planner.
+- Realtime chooses the order. Decisions may resolve an individual target
+  and never selects between steps. Each view gets a distinct review ID.
+
+## Sequence boundaries
+
+Each Realtime reply consumes one turn. Each dispatched input or map refresh
+consumes one operation. The Harness executes this list locally with fresh
+evidence per step. This does not invoke the Rule Action Sequence endpoint.
+A single key step still contains exactly one logical key.
+
+Only include steps that do not depend on interpreting an intermediate result.
+Use `wait` or `finish` alone. Map travel or refresh ends a list and requires
+the same map context at execution. A foreground switch or a scene difference
+above the existing preflight threshold relative to the initial frame drops
+the remainder and returns to Realtime. Small UI changes can evade that
+heuristic. A failed check, denial or error stops execution. Never replay the
+remainder after Harness intervention.
 
 ## Model-facing tools
 

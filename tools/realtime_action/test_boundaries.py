@@ -367,7 +367,7 @@ class Inference(unittest.TestCase):
         )
 
         def response(turn, options):
-            args = dict(view=turn, observation="fixture", candidates=options)
+            args = dict(view=turn, observation="fixture", steps=options)
             call = dict(
                 name="propose",
                 type="function_call",
@@ -404,8 +404,14 @@ class Inference(unittest.TestCase):
                     dict(type="session.created", session=dict(model=models.REALTIME))
                 ),
                 json.dumps(dict(type="session.updated")),
-                response(1, [dict(tool="activate", target="Continue", poi=[8, 10])]),
-                response(2, [dict(tool="finish", target="destination visible")]),
+                response(
+                    1,
+                    [
+                        dict(tool="press_key", key="Tab", target="focus"),
+                        dict(tool="activate", target="Continue", poi=[8, 10]),
+                    ],
+                ),
+                response(3, [dict(tool="finish", target="destination visible")]),
             ]
             http.post.side_effect = [
                 decision(
@@ -418,7 +424,6 @@ class Inference(unittest.TestCase):
                 "synthetic",
                 "Go to destination",
                 500,
-                True,
                 completion_check="Destination visible",
             )
             host = Windows.__new__(Windows)
@@ -428,7 +433,13 @@ class Inference(unittest.TestCase):
             host.idle = Mock()
             host.invoke = Mock()
             output_frames = iter(
-                [(initial, "preflight"), (finished, "after"), (finished, "proof")]
+                [
+                    (initial, "key-check"),
+                    (initial, "focused"),
+                    (initial, "preflight"),
+                    (finished, "after"),
+                    (finished, "proof"),
+                ]
             )
             host.capture = lambda **kwargs: Frame(
                 *next(output_frames), time.monotonic(), self.binding
@@ -438,12 +449,13 @@ class Inference(unittest.TestCase):
                 host,
                 model,
                 "apply",
-                4,
-                1,
+                2,
+                2,
                 ocr=PPOCR(run, Path(os.environ["PPOCR_BUNDLE"])),
             )
             controller.execute(Frame(initial, "first", time.monotonic(), self.binding))
-            host.invoke.assert_called_once()
+            self.assertEqual(host.invoke.call_count, 2)
+            self.assertEqual(host.invoke.call_args_list[0].args, ("press",))
             op, point = host.invoke.call_args.args
             self.assertEqual(op, "click")
             self.assertTrue(780 < point[0] < 820 and 615 < point[1] < 632)
@@ -459,7 +471,7 @@ class Inference(unittest.TestCase):
                 for c in run.event.call_args_list
                 if c.args[0] in ("ocr.matched", "resolver.local")
             ]
-            self.assertEqual(evidence, ["first", "preflight"])
+            self.assertEqual(evidence, ["focused", "preflight"])
             run.event.assert_called_with(
                 "verified", capture="proof", claim="destination visible"
             )

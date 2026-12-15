@@ -1,4 +1,4 @@
-"""Explicit Harness CPU path. Only a selected click_text may start recognition."""
+"""Explicit Harness CPU path. Resolve activation labels and Harness text steps."""
 
 from dataclasses import dataclass, replace
 import hashlib

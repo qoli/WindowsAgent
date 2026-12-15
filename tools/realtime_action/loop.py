@@ -1,11 +1,18 @@
-"""Bounded, one selected tool per turn. The Harness owns goals and escalation."""
+"""Bounded, ordered steps with fresh evidence per input. The Harness owns goals and escalation."""
 
 from . import elements, resolver
 from .campaign import for_executable
 from .keys import literal_key
-from .models import ESCAPE
 from .runtime import Stop
-from .view import CELLS, View, difference, mark_point, label_similarity, check_poi
+from .view import (
+    CELLS,
+    View,
+    difference,
+    mark_point,
+    label_similarity,
+    check_poi,
+    markers,
+)
 
 
 MAX_INTERVENTIONS = 3
@@ -41,11 +48,9 @@ class Controller:
         review=None,
         handoff=None,
         ocr=None,
-        text_replans=0,
         campaign_factory=for_executable,
     ):
         self.run, self.windows, self.models = run, windows, models
-        self.text_replans = text_replans
         self.campaign_factory = campaign_factory
         self.mode, self.turns, self.operations = mode, turns, operations
         self.review, self.handoff, self.ocr = review, handoff, ocr
@@ -119,13 +124,15 @@ class Controller:
         feedback = None
         history = []
         n = 0
-        text_misses = set()
         interventions = 0
         binding = None
         campaign = None
         if self.mode != "preview":
             self.windows.idle()
-        for turn in range(1, self.turns + 1):
+        pending = []
+        turn = replies = 0
+        while pending or replies < self.turns:
+            turn += 1  # Unique view and review ID, including intermediate steps.
             self.run.check()
             changed = binding is not None and frame.binding is not binding
             if frame.binding is not binding:
@@ -134,17 +141,19 @@ class Controller:
                     self.campaign_factory(binding.rule_id) if binding.rule_id else None
                 )
             if changed:
+                progress = feedback.get("plan")
                 history.clear()
-                text_misses.clear()
                 if feedback.get("actor") == "Harness":
                     feedback = dict(
                         actor="Harness",
                         result=feedback["result"],
-                        operation=feedback["selected"]["tool"],
+                        operation=feedback["step"]["tool"],
                         foreground_changed=True,
                     )
                 else:
                     feedback = dict(result=feedback["result"], foreground_changed=True)
+                if progress:
+                    feedback["plan"] = progress
             image = full.render(frame.image)
             context = dict(last_steps=history[-4:])
             context["foreground"] = dict(
@@ -156,7 +165,7 @@ class Controller:
                     context["campaign_map"] = saved
                     if feedback and feedback.get("travel_dispatched"):
                         context["travel_status"] = {
-                            "destination": feedback["selected"]["target"],
+                            "destination": feedback["step"]["target"],
                             "input_dispatched": True,
                             "map_still_visible": True,
                             "arrival_confirmed": False,
@@ -175,40 +184,55 @@ class Controller:
                 native=full.bounds(),
                 sent=image.size,
             )
-            options, observation = self.models.propose(image, turn, context, feedback)
-            choice = self.models.select(
-                image, turn, options, dict(context, observation=observation)
-            )
-            self.run.check()
+            if not pending:
+                replies += 1
+                context["remaining_operations"] = self.operations - n
+                steps = self.models.propose(image, turn, context, feedback)
+                self.run.check()
+                cost = sum(step["tool"] not in ("wait", "finish") for step in steps)
+                if cost > self.operations - n:
+                    raise Stop("OPERATION_LIMIT", "ESCALATED")
+                pending = list(steps)
+                origin = frame
+                plan_map = context.get("campaign_map")
+                plan_view = turn
+                completed = 0
             reason = None
             item = None
             offered = {}
-            if choice == ESCAPE:
+            if not pending:
                 reason = "MODEL_HANDOFF"
             else:
-                if choice not in options:
-                    raise Stop("UNKNOWN_CHOICE")
-                c = options[choice]
-                self.run.event("selected", view=turn, choice=choice, candidate=c)
+                c = pending.pop(0)
+                self.run.event(
+                    "step", view=turn, plan=plan_view, index=completed + 1, step=c
+                )
+                if self.mode == "review":
+                    markers(image, {str(completed + 1): c}).save(
+                        self.run.path / f"step-{turn}.png"
+                    )
                 if c["tool"] == "activate":
-                    if n >= self.operations:
-                        raise Stop("OPERATION_LIMIT", "ESCALATED")
                     item, offered = resolver.resolve(self, frame, c, turn, image)
                     if item is None:
                         reason = "ELEMENT_UNRESOLVED"
             if reason:
+                if pending:
+                    self.run.event(
+                        "plan.discard", view=turn, reason=reason, remaining=len(pending)
+                    )
+                    pending.clear()
                 interventions += 1
                 c = self.intervene(turn, frame, reason, offered, interventions, n)
                 if c["tool"] == "element":
                     item = offered[c["id"]]
             tool = c["tool"]
-            feedback = dict(selected=c, observation=observation)
+            feedback = dict(step=c)
             if reason:
                 feedback["actor"] = "Harness"
                 if tool == "click_text":
-                    feedback["selected"] = dict(tool="activate", target=c["text"])
+                    feedback["step"] = dict(tool="activate", target=c["text"])
                 elif tool == "element":
-                    feedback["selected"] = dict(
+                    feedback["step"] = dict(
                         tool="activate",
                         kind=item.kind,
                         label=item.line.text if item.line else "",
@@ -223,7 +247,7 @@ class Controller:
                 if n == 0:
                     raise Stop("MISSING_PROOF", "ESCALATED")
                 fresh = self.windows.capture()
-                scores = self.models.verify(full.render(fresh.image), c, context)
+                scores = self.models.verify(full.render(fresh.image))
                 self.run.check()
                 if min(scores.values()) < 0.9:
                     raise Stop("UNVERIFIED_GOAL", "ESCALATED")
@@ -237,6 +261,8 @@ class Controller:
                 if not campaign or "campaign_map" not in context:
                     raise Stop("MAP_NOT_VISIBLE", "ESCALATED")
                 index = context["campaign_map"]
+                if index != plan_map:
+                    raise Stop("MAP_CHANGED", "ESCALATED")
                 if c.get("map_refresh", False):
                     self.authorize(turn)
                     n += 1
@@ -244,6 +270,7 @@ class Controller:
                     feedback["result"] = (
                         "Updated this chapter's map evidence. No travel."
                     )
+                    feedback["plan"] = dict(dispatched=completed + 1, total=len(steps))
                     history.append(feedback)
                     continue
                 point = campaign.resolve(index, c["target"])
@@ -263,7 +290,7 @@ class Controller:
                     if campaign.context(fresh, binding.generation) != expected:
                         raise Stop("MAP_CHANGED", "ESCALATED")
 
-            elif tool in ("activate", "element"):
+            elif tool == "activate" or (reason and tool == "element"):
                 if item is None:
                     raise Stop("INVALID_CANDIDATE")
                 point = item.center
@@ -291,44 +318,8 @@ class Controller:
                     kindName=item.kind,
                     score=item.score,
                 )
-            elif tool == "click_element":
-                report = self.windows.elements(frame)
-                point, box, confidence, preflight = elements.resolve(frame, c, report)
-                self.run.event(
-                    "element.selected",
-                    view=turn,
-                    capture=frame.id,
-                    request=report["requestId"],
-                    box=box,
-                    confidence=confidence,
-                    nativePoint=point,
-                )
-                marked = image.copy()
-                mark_point(marked, full.project(point, marked.size), "X")
-                marked.save(self.run.path / f"target-{turn}.png")
-            elif tool == "click_text":
-                attempt = (c["text"], tuple(c["poi"]))
-                if attempt in text_misses:
-                    raise Stop("REPEATED_TEXT_MISS", "ESCALATED")
-                try:
-                    point, preflight = self.text_target(frame, c, turn)
-                except Stop as exc:
-                    if (
-                        reason
-                        or exc.code != "TEXT_NOT_FOUND"
-                        or len(text_misses) >= self.text_replans
-                    ):
-                        raise
-                    text_misses.add(attempt)
-                    feedback.update(
-                        result="No input. PP-OCR did not find the label even on the full screen. Recheck the visible label.",
-                        code=exc.code,
-                    )
-                    self.run.event(
-                        "replan", view=turn, reason=exc.code, attempt=len(text_misses)
-                    )
-                    history.append(feedback)
-                    continue
+            elif reason and tool == "click_text":
+                point, preflight = self.text_target(frame, c, turn)
             else:
                 raise Stop("INVALID_CANDIDATE")
             self.authorize(turn)
@@ -357,8 +348,25 @@ class Controller:
             if tool == "map_select":
                 feedback["travel_dispatched"] = True
             feedback["sceneChange"] = difference(frame.image, after.image)
+            if not reason:
+                completed += 1
+            if pending:
+                discard = None
+                if after.binding is not binding:
+                    discard = "FOREGROUND_CHANGED"
+                elif difference(origin.image, after.image) > 10:
+                    discard = "SCENE_CHANGED"
+                if discard:
+                    self.run.event(
+                        "plan.discard",
+                        view=turn,
+                        reason=discard,
+                        remaining=len(pending),
+                    )
+                    pending.clear()
+            if len(steps) > 1:
+                feedback["plan"] = dict(dispatched=completed, total=len(steps))
             frame = after
-            text_misses.clear()
             history.append(feedback)
         raise Stop("TURN_LIMIT", "ESCALATED")
 

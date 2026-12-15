@@ -6,10 +6,10 @@ adapters. A fresh capture with a valid foreground and `rule.status=unmatched`
 can use the common tools. A matching Rule v7 can add application tools.
 Live game navigation with this revision still needs acceptance.
 
-## One goal, one intent per turn
+## One goal, ordered steps
 
 The Harness supplies scope and completion evidence once. A single
-`gpt-realtime-2.1` session sees unmarked frames and returns one intent via
+`gpt-realtime-2.1` session sees unmarked frames and returns ordered steps via
 `propose` (an empty list hands off). No audio is sent. Realtime can request
 `activate(target, poi)`, `press_key`, `wait`, `finish` and the scoped `map_select`.
 
@@ -19,8 +19,13 @@ that same frame. Only Decisions sees indexed screenshots, candidate crops
 and immutable IDs. The API chooses an element or ESCALATE. The candidate
 count is independent of how many intents the model produced.
 
-After review and fresh checks, dispatch at most one input and feed the new
-screen to the same session. The Harness owns scope. Decisions sees the target, images and choices for
+Validate all steps against the remaining operation budget before dispatch.
+Resolve, review and recheck each step on its own view. Capture after each
+input. If the foreground or overall scene changes, discard the remainder
+and return the new screen and progress to the same session. An intervention
+also discards the remainder. Errors and vetoes stop execution.
+Use `wait` or `finish` alone. Map travel or refresh must come last.
+Each reply consumes one turn, even when it contains multiple operations. The Harness owns scope. Decisions sees the target, images and choices for
 resolution. For `finish`, it receives only a fresh image and the visible condition
 from `--completion-check`. Without that condition, finish hands off to the Harness.
 Neither call receives `--goal` or history. See the [design](../../docs/design/realtime-action.md).
@@ -29,7 +34,7 @@ Neither call receives `--goal` or history. See the [design](../../docs/design/re
 
 The goal stays in its own message. After an input, a wait or a Harness
 intervention, a fresh capture may identify a different foreground process. The
-Harness removes the old screen messages, clears recent steps and OCR misses,
+Harness removes the old screen messages, clears recent steps,
 and derives the offered tools from the new foreground and view. It keeps
 the same session, goal and remaining budgets. Only a matching Rule and a
 recognized campaign map enable `map_select`.
@@ -50,7 +55,7 @@ space (`" "`). Physical codes such as `AltLeft`, WindowsAgent names such as
 any PC-specific remapping. A letter requests a single press. Both `a` and
 `A` press `Key_A` without adding Shift. The active keyboard layout, input method
 and modifier state determine the resulting text. The Harness rejects unsupported keys,
-chords, sequences and custom durations. After rechecking foreground identity
+chords, multiple keys in one field and custom durations. After rechecking foreground identity
 and scene freshness it requests one 60 ms press through the WindowsAgent
 key adapter, checks the returned key and captures the result.
 
@@ -59,8 +64,7 @@ for one second and takes a fresh full capture for the same session. It uses
 one turn and no input operations. The deadline and turn limit still apply.
 Waiting alone cannot establish completion.
 If the first frame after a travel input still shows the map, `travel_status`
-reports the requested destination and the pending arrival check to both
-models. It does not force a selection.
+reports the requested destination and the pending arrival check to Realtime.
 
 For example, a proposal for a label in the lower part of a screen might be
 
@@ -68,7 +72,7 @@ For example, a proposal for a label in the lower part of a screen might be
 {
   "view": 4,
   "observation": "The travel label is visible near a second label.",
-  "candidates": [
+  "steps": [
     {"tool":"activate","target":"傳送點","poi":[6,7]}
   ]
 }
@@ -178,6 +182,10 @@ are sent. The intervention consumes one operation and the current turn.
 A fourth request ends with `INTERVENTION_LIMIT`. The limit applies across
 foreground changes. A resolver failure before Decisions, a failed finish
 check or a transport error does not authorize a step.
+
+Older callers must replace `candidates` with ordered `steps` and remove
+`--text-replans`. The Resolver handles label misses within its bounded search.
+Review uses a unique view ID per step, so consecutive model calls may skip IDs.
 
 Control the budget with `--turns`, `--operations`, `--seconds` and
 `--tokens`. Token usage is checked after each model response. Send SIGINT

@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw
 
 from .campaign import for_executable
 from .loop import Controller
-from .models import ESCAPE, tool_spec, validate
+from .models import tool_spec, validate
 from .runtime import Stop
 from .windows import Binding, Frame
 
@@ -242,18 +242,18 @@ class CampaignTests(unittest.TestCase):
 
         for enabled in (False, True):
             fields = tool_spec(map_enabled=enabled)["parameters"]["properties"][
-                "candidates"
+                "steps"
             ]["items"]["properties"]
             self.assertEqual("map_select" in fields["tool"]["enum"], enabled)
             self.assertEqual("map_refresh" in fields, enabled)
-        data = dict(view=1, observation="map", candidates=[REQUEST])
+        data = dict(view=1, observation="map", steps=[REQUEST])
         with self.assertRaises(Stop):
             validate(data, 1)
-        self.assertEqual(validate(data, 1, map_enabled=True), {"C0": REQUEST})
+        self.assertEqual(validate(data, 1, map_enabled=True), [REQUEST])
         for flag in [1, 0, "false", None]:
             with self.assertRaisesRegex(Stop, "INVALID_MAP_TARGET"):
                 validate(
-                    dict(data, candidates=[dict(REQUEST, map_refresh=flag)]),
+                    dict(data, steps=[dict(REQUEST, map_refresh=flag)]),
                     1,
                     map_enabled=True,
                 )
@@ -266,11 +266,7 @@ class CampaignTests(unittest.TestCase):
         self.maps.publish(report, 4)
         models, windows, run = Mock(), Mock(), Mock()
         run.path = self.root
-        models.propose.return_value = (
-            {"C0": dict(tool="map_select", target="Destination")},
-            "map",
-        )
-        models.select.return_value = "C0"
+        models.propose.return_value = [dict(tool="map_select", target="Destination")]
         windows.capture.return_value = self.frame
         ctrl = Controller(
             run,
@@ -300,12 +296,7 @@ class CampaignTests(unittest.TestCase):
         campaign.resolve.return_value = (100, 720)
         travel = dict(tool="map_select", target="Destination")
         wait = dict(tool="wait", target="Loading")
-        models.propose.side_effect = [
-            ({"C0": travel}, "map"),
-            ({"C0": wait}, "loading"),
-            ({}, "blocked"),
-        ]
-        models.select.side_effect = ["C0", "C0", ESCAPE]
+        models.propose.side_effect = [[travel], [wait], []]
         windows.capture.return_value = self.frame
         ctrl = Controller(
             run, windows, models, "apply", 3, 1, campaign_factory=lambda _: campaign
@@ -348,16 +339,16 @@ class CampaignTests(unittest.TestCase):
 
     def test_only_selected_authorized_refresh_can_scan(self):
         for mode, choice, expected in [
-            ("preview", "C0", 0),
-            ("review", "C0", 0),
-            ("apply", ESCAPE, 0),
-            ("apply", "C0", 1),
+            ("preview", [REQUEST], 0),
+            ("review", [REQUEST], 0),
+            ("apply", [], 0),
+            ("apply", [REQUEST], 1),
         ]:
             models, windows, campaign, run = Mock(), Mock(), Mock(), Mock()
+            run.path = self.root
             campaign.context.return_value = {"chapter": 4, "source": "CACHE"}
             campaign.refresh.return_value = self.frame
-            models.propose.return_value = ({"C0": REQUEST}, "map")
-            models.select.return_value = choice
+            models.propose.return_value = choice
             c = Controller(
                 run,
                 windows,

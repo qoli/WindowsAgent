@@ -56,7 +56,7 @@ class Campaign:
         )
 
     def resolve(self, index, target):
-        """Resolve one name in the exact local snapshot offered to the selector."""
+        """Resolve one name in the exact local snapshot offered to Realtime."""
         if index["source"] != "CACHE":
             raise Stop("MAP_CACHE_MISS", "ESCALATED")
         if not index["sameGeneration"]:

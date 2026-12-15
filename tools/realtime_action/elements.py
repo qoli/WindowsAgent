@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 
 from .runtime import Stop
-from .view import View, CELLS, check_poi, difference
+from .view import View, difference
 
 MODEL = json.loads(
     (
@@ -48,28 +48,6 @@ def detections(frame, report):
             )
     except (KeyError, TypeError, ValueError) as error:
         raise Stop("INVALID_ELEMENT_REPORT") from error
-
-
-def resolve(frame, candidate, report):
-    w, h = frame.image.size
-    cell = check_poi(candidate["poi"])
-    hits = []
-    for kind, b, score in detections(frame, report):
-        x, y = (b.left + b.right) // 2, (b.top + b.bottom) // 2
-        if (
-            kind == candidate["type"]
-            and (x * CELLS // w + 1, y * CELLS // h + 1) == cell
-        ):
-            hits.append(((x, y), b.bounds(), score))
-    if not hits:
-        raise Stop("ELEMENT_NOT_FOUND", "ESCALATED")
-    if len(hits) != 1:
-        raise Stop("ELEMENT_AMBIGUOUS", "ESCALATED")
-    point, box, score = hits[0]
-    if score < 0.5 or min(box[2] - box[0], box[3] - box[1]) < 4:
-        raise Stop("ELEMENT_UNCERTAIN", "ESCALATED")
-
-    return point, box, score, guard(frame, point, box)
 
 
 def guard(frame, point, box):
