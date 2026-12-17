@@ -197,8 +197,93 @@ class TradeTests(unittest.TestCase):
 
     def test_empty_results_skip_fetch(self):
         self.responses.append(Reply({"id": "sample", "total": 0, "result": []}))
-        self.assertEqual(market.run(QUERY)["listings"], [])
+        report = market.run(QUERY)
+        self.assertEqual(report["listings"], [])
+        self.assertEqual(report["goneIds"], [])
         self.assertEqual(len(self.calls), 1)
+
+    def test_gone_detail_revokes_all_previous_searches_without_post(self):
+        first = self.quote()
+        self.responses.append(Reply({"result": [listing()]}))
+        second = market.run({**LOOKUP, "searchId": "different"})["listings"][0][
+            "travelRef"
+        ]
+        self.calls.clear()
+        self.responses.append(Reply({"result": [dict(listing(), gone=True)]}))
+        report = market.run(LOOKUP)
+        self.assertEqual(report["goneIds"], [ID])
+        self.assertEqual(report["missingIds"], [])
+        self.assertEqual(report["coverage"], "complete")
+        self.assertEqual(report["returned"], 0)
+        self.assertEqual(report["listings"], [])
+        self.assertNotIn("sensitive_", json.dumps(report))
+        for quote in (first, second):
+            with self.assertRaisesRegex(StateError, "TRAVEL_UNAVAILABLE"):
+                travel.run(quote)
+        self.assertEqual([args[0] for args, _ in self.calls], ["GET"])
+        with locked_ledger(self.home) as ledger:
+            self.assertEqual(
+                ledger.db.execute("SELECT count(*) FROM hideouts").fetchone(), (0,)
+            )
+
+    def test_gone_missing_and_available_are_distinct_in_a_batch(self):
+        old = self.quote()
+        missing = "d" * 64
+        self.responses.extend(
+            [
+                Reply({"id": "sample", "total": 3, "result": [ID, OTHER, missing]}),
+                Reply(
+                    {
+                        "result": [
+                            {"id": OTHER, "gone": True},
+                            None,
+                            dict(listing(), gone=False),
+                        ]
+                    }
+                ),
+                Reply({"success": True}),
+            ]
+        )
+        report = market.run(QUERY)
+        self.assertEqual(report["goneIds"], [OTHER])
+        self.assertEqual(report["missingIds"], [missing])
+        self.assertEqual(report["coverage"], "partial")
+        self.assertEqual(report["returned"], 1)
+        self.assertIn("travelRef", report["listings"][0])
+        self.assertEqual(travel.run(old)["status"], "ACKNOWLEDGED")
+
+    def test_malformed_batch_cannot_revoke_an_existing_ticket(self):
+        old = self.quote()
+        for bad in [
+            listing(),
+            dict(listing(OTHER), gone="true"),
+            dict(listing(OTHER), gone=1),
+        ]:
+            self.responses.extend(
+                [
+                    Reply({"id": "sample", "total": 2, "result": [ID, OTHER]}),
+                    Reply({"result": [dict(listing(), gone=True), bad]}),
+                ]
+            )
+            with self.assertRaisesRegex(StateError, "MARKET_INVALID_RESPONSE"):
+                market.run(QUERY)
+        self.responses.append(Reply({"success": True}))
+        self.assertEqual(travel.run(old)["status"], "ACKNOWLEDGED")
+
+    def test_gone_clears_unbound_legacy_tickets_after_migration(self):
+        with locked_ledger(self.home) as ledger:
+            ledger.db.executescript("""
+                DROP TABLE hideouts;
+                CREATE TABLE hideouts (ref TEXT PRIMARY KEY, ticket BLOB, expires REAL);
+                INSERT INTO hideouts VALUES ('old',zeroblob(64),9999999999);
+            """)
+        with locked_ledger(self.home) as ledger:
+            ledger.remember_hideouts([], [])
+            self.assertEqual(
+                ledger.db.execute("SELECT ref FROM hideouts").fetchone(), ("old",)
+            )
+            ledger.remember_hideouts([], ["gone-key"])
+            self.assertIsNone(ledger.db.execute("SELECT ref FROM hideouts").fetchone())
 
     def test_query_validation_before_network(self):
         query = QUERY["query"]
@@ -609,12 +694,82 @@ class TradeTests(unittest.TestCase):
                 travel.run(quote)
             self.assertEqual(len(self.calls), before + 1)
 
+    def test_hot_listing_uses_same_token_and_one_signed_continuation(self):
+        challenge = -1234567890123
+        quote = self.quote()
+        self.calls.clear()
+        self.responses.extend(
+            [Reply({"success": False, "continue": challenge}), Reply({"success": True})]
+        )
+        with patch("poe2_cookie_cdp.refresh") as refresh:
+            outcome = travel.run(quote)
+        refresh.assert_not_called()
+        self.assertEqual(outcome["status"], "ACKNOWLEDGED")
+        self.assertEqual(
+            [c[0] for c in self.calls], [("POST", "/api/trade2/whisper")] * 2
+        )
+        self.assertEqual(
+            [json.loads(c[1]["body"]) for c in self.calls],
+            [
+                {"token": "sensitive_action"},
+                {"token": "sensitive_action", "continue": challenge},
+            ],
+        )
+        self.assertEqual(self.calls[0][1]["headers"], self.calls[1][1]["headers"])
+        self.assertNotIn(str(challenge), json.dumps(outcome))
+        with self.assertRaisesRegex(StateError, "TRAVEL_UNAVAILABLE"):
+            travel.run(quote)
+
+    def test_ambiguous_prompt_never_dispatches_second_post(self):
+        for body in [
+            *[
+                {"success": False, "continue": x}
+                for x in (True, None, 0, 1.25, "7", 2**53, -(2**53))
+            ],
+            {"success": False, "continue": -7, "error": {}},
+            {"success": True, "continue": -7},
+            {"continue": -7},
+        ]:
+            quote = self.quote()
+            self.calls.clear()
+            self.responses.append(Reply(body))
+            self.assertNotEqual(travel.run(quote)["status"], "ACKNOWLEDGED")
+            self.assertEqual(len(self.calls), 1)
+
+    def test_continuation_cannot_loop_or_retry_on_failure(self):
+        for end, status, code in [
+            (Reply({"success": False, "continue": 13}), "REJECTED", "TRAVEL_IN_DEMAND"),
+            (TimeoutError(), "DELIVERY_UNKNOWN", "MARKET_TIMEOUT"),
+            (Reply(status=404), "REJECTED", "MARKET_HTTP_ERROR"),
+        ]:
+            quote = self.quote()
+            self.calls.clear()
+            self.responses.extend([Reply({"success": False, "continue": 7}), end])
+            result = travel.run(quote)
+            self.assertEqual(result["status"], status)
+            self.assertEqual(result["error"]["code"], code)
+            self.assertEqual(len(self.calls), 2)
+
+    def test_code_one_invalidates_all_references_for_one_listing(self):
+        first, second = self.quote(), self.quote()
+        self.calls.clear()
+        self.responses.append(Reply({"error": {"code": 1}}, status=404))
+        self.assertTrue(travel.run(first)["error"]["listingInvalidated"])
+        with self.assertRaisesRegex(StateError, "TRAVEL_UNAVAILABLE"):
+            travel.run(second)
+        self.assertEqual(len(self.calls), 1)
+
     def test_travel_404_preserves_only_bounded_diagnostics_without_retry(self):
         for data, mime, expected in [
             (
                 {"error": {"code": 1, "message": "Token expired."}},
                 "application/json",
-                {"responseKind": "apiError", "apiCode": 1, "reason": "TOKEN_EXPIRED"},
+                {
+                    "responseKind": "apiError",
+                    "apiCode": 1,
+                    "reason": "TOKEN_EXPIRED",
+                    "listingInvalidated": True,
+                },
             ),
             (
                 {"error": {"code": 2, "message": "sensitive_action"}},

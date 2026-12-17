@@ -40,11 +40,17 @@ Rules/PathOfExileSteam.exe/Tools/harness.sh market < request.json
    Default sort is ascending price. Request 1–10 rows with `limit`.
 2. The command submits one search and fetches the selected IDs in one
    batch if nonempty. Read `searchedAt`, `fetchedAt`, `total`, `returned`,
-   `missingIds`, `coverage` and `quota` where present. Preserve the search
+   `goneIds`, `missingIds`, `coverage` and `quota` where present. Preserve the search
    ID, full listing IDs and any `travelRef` objects in the private report.
    A reference exists only when the site supplied a hideout ticket and the
    seller and quote are known. The ticket stays encrypted in the local
    ledger. Keep the full reference ready for immediate travel.
+   A row marked `gone: true` is unavailable even if it contains a price and
+   a hideout ticket. The reader excludes it from `listings` and `returned`,
+   records its ID in `goneIds` and revokes earlier references for that listing.
+   Never recommend it or use an older reference. An ID in `missingIds` has
+   no result, so its status is unknown. Complete coverage can include gone
+   results. Neither outcome proves a sale.
 3. For a known listing, pass exactly `league`, `searchId` and `id` from that
    report. The ID must be the full 64 lowercase hex digits. This costs
    one detail lookup and no search. An unavailable result does not prove

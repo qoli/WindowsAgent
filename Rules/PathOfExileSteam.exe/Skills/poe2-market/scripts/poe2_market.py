@@ -150,6 +150,7 @@ def search(client, league, query, sort, limit):
             "returned": 0,
             "coverage": "complete",
             "missingIds": [],
+            "goneIds": [],
             "listings": [],
         }
     )

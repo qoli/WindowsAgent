@@ -54,6 +54,11 @@ def digest(data):
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
+def listing_key(profile, league, item_id):
+    """Independent of the search, price and one-use fingerprint."""
+    return digest([profile, league, item_id])
+
+
 def project_item(item):
     """Only game data. Exclude account, stash, note, chat and opaque fields."""
     out = {}
@@ -197,22 +202,40 @@ def fetch(client, league, query, ids):
     path = "fetch/" + ",".join(ids) + "?query=" + quote(query, safe="") + "&realm=poe2"
     rows = client.listings(path).get("result")
     require(isinstance(rows, list) and len(rows) <= len(ids), INVALID)
-    found, tickets = {}, []
+
+    found, tickets, gone = {}, [], set()
     for row in rows:
         if row is None:
             continue
         require(
-            isinstance(row, dict) and row.get("id") in ids and row["id"] not in found,
+            isinstance(row, dict)
+            and row.get("id") in ids
+            and row["id"] not in found
+            and row["id"] not in gone
+            and type(row.get("gone", False)) is bool,
             INVALID,
         )
+        # The detail endpoint can still return a full item and a fresh
+        # hideout_token for a row the official UI marks unavailable.
+        if row.get("gone"):
+            gone.add(row["id"])
+            continue
         projected = project(row, league, query)
         found[row["id"]] = projected
         if "travelRef" in projected:
             key = digest([client.profile, projected["travelRef"]])
-            tickets.append((key, row["listing"]["hideout_token"]))
+            tickets.append(
+                (
+                    key,
+                    row["listing"]["hideout_token"],
+                    listing_key(client.profile, league, row["id"]),
+                )
+            )
     # Do not publish any ticket from a malformed or duplicate batch.
-    client.remember_hideouts(tickets)
-    missing = [x for x in ids if x not in found]
+    client.remember_hideouts(
+        tickets, [listing_key(client.profile, league, x) for x in gone]
+    )
+    missing = [x for x in ids if x not in found and x not in gone]
     report = {
         "source": "poe2.trade2.fetch",
         "fetchedAt": stamp(),
@@ -222,6 +245,7 @@ def fetch(client, league, query, ids):
         "returned": len(found),
         "coverage": "partial" if missing else "complete",
         "missingIds": missing,
+        "goneIds": [x for x in ids if x in gone],
         "listings": [found[x] for x in ids if x in found],
     }
     return report

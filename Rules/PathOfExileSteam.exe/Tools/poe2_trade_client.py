@@ -1,4 +1,4 @@
-"""First-party HTTPS for market reads and a single hideout POST."""
+"""First-party HTTPS for market reads and one hideout operation."""
 
 import base64
 import contextlib
@@ -371,14 +371,14 @@ class TradeClient:
     def listings(self, path):
         return self._request("fetch", path)
 
-    def remember_hideouts(self, tickets):
+    def remember_hideouts(self, tickets, gone_keys):
         cipher = self.session.ticket_cipher()
         sealed = []
-        for key, token in tickets:
+        for key, token, listing_key in tickets:
             nonce = secrets.token_bytes(12)
             blob = cipher.encrypt(nonce, token.encode(), key.encode())
-            sealed.append((key, nonce + blob, ticket_expiry(token)))
-        self.ledger.remember_hideouts(sealed)
+            sealed.append((key, nonce + blob, ticket_expiry(token), listing_key))
+        self.ledger.remember_hideouts(sealed, gone_keys)
 
     def take_hideout(self, key):
         blob = self.ledger.take_hideout(key)
@@ -395,11 +395,35 @@ class TradeClient:
     def travel(self, ticket, referer):
         expiry = _declared_expiry(ticket)
         sent = int(time.time())
+        continuing = False
         try:
-            return self._request(
+            result = self._request(
                 "travel", "whisper", {"token": ticket}, referer=referer
             )
+            # The official in-demand prompt returns a signed JS integer,
+            # sometimes below INT32_MIN. Only this exact reply permits step 2.
+            continuation = result.get("continue")
+            if not (
+                result.keys() == {"success", "continue"}
+                and result["success"] is False
+                and type(continuation) is int
+                and 0 < abs(continuation) < 2**53
+            ):
+                return result
+            continuing = True
+            sent = int(time.time())
+            require(expiry is None or expiry > sent, "TRAVEL_EXPIRED")
+            result = self._request(
+                "travel",
+                "whisper",
+                {"token": ticket, "continue": continuation},
+                referer=referer,
+            )
+            # Never follow a second challenge or export either token.
+            return result
         except StateError as exc:
+            if continuing:
+                exc.detail["phase"] = "continuation"
             if "responseKind" in exc.detail:
                 # Unsigned hint only. Never infer server acceptance from it.
                 exc.detail["declaredTtlSeconds"] = (

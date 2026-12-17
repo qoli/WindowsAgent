@@ -142,10 +142,16 @@ identity, open a browser or retry beyond the single automatic refresh.
 
 Pass the selected market row's `travelRef` directly to `harness.sh travel`.
 Market stores the site's hideout ticket encrypted with AES-GCM under a key
-derived from the current cookie. A reference is usable until the earlier
-of the ticket expiry and five minutes. The ledger deletes it before POST
+derived from the current cookie. A reference lasts at most five minutes
+or until ticket expiry. A confirmed `gone` result revokes all tickets for
+that listing, including those issued by other searches. Legacy tickets
+without a listing binding are discarded on the first such revocation.
+The ledger deletes the selected ticket before POST
 and clears stale entries on subsequent market reads. Travel makes no
-preflight, browser, lookup or retry request, even on HTTP 401.
+preflight, browser, lookup or retry request, even on HTTP 401. Only a
+successful HTTP response containing exactly `success: false` and a nonzero
+safe integer `continue` permits one follow-up POST to the same endpoint
+with the same ticket and that value. A second prompt stops the operation.
 
 - [poe2_cookie_cdp.py](poe2_cookie_cdp.py) reads the Arc CDP cookie and
   updates `Tools/.env`. It is a cookie reader only.

@@ -99,11 +99,15 @@ class Ledger:
             CREATE TABLE IF NOT EXISTS cooldown (policy TEXT PRIMARY KEY, deadline REAL);
             PRAGMA secure_delete=ON;
             CREATE TABLE IF NOT EXISTS hideouts (
-                ref TEXT PRIMARY KEY, ticket BLOB NOT NULL, expires REAL NOT NULL
+                ref TEXT PRIMARY KEY, ticket BLOB NOT NULL, expires REAL NOT NULL,
+                listing_key TEXT
             );
             CREATE TABLE IF NOT EXISTS profile (id INTEGER PRIMARY KEY, revision TEXT, binding TEXT);
             CREATE TABLE IF NOT EXISTS rejected (id INTEGER PRIMARY KEY, revision TEXT);
         """)
+        columns = {row[1] for row in db.execute("PRAGMA table_info(hideouts)")}
+        if "listing_key" not in columns:
+            db.execute("ALTER TABLE hideouts ADD COLUMN listing_key TEXT")
 
     def bind(self, revision, binding):
         # Opaque identity for one authorized session. No account or cookie in the ledger.
@@ -175,15 +179,21 @@ class Ledger:
             )
         return duration
 
-    def remember_hideouts(self, tickets):
+    def remember_hideouts(self, tickets, gone_keys):
         # A market batch is at most ten rows. Keep action tokens only in the
         # owner-only ledger, encrypted separately from the report.
         now = time.time()
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             self.db.execute("DELETE FROM hideouts WHERE expires <= ?", (now,))
+            # Older ledgers cannot identify which listing owns a ticket.
+            # On revocation, discard unbound tickets rather than risk reuse.
             self.db.executemany(
-                "INSERT INTO hideouts VALUES (?,?,?)",
+                "DELETE FROM hideouts WHERE listing_key = ? OR listing_key IS NULL",
+                ((key,) for key in gone_keys),
+            )
+            self.db.executemany(
+                "INSERT INTO hideouts (ref,ticket,expires,listing_key) VALUES (?,?,?,?)",
                 tickets,
             )
 
