@@ -3,7 +3,7 @@
 Use the pinned Traditional Chinese keyboard NORMAL or QUAD personal stash,
 empty cursor, exclusive input, live PID, page and configured Ctrl binding.
 REVIEW copies the descriptions and fingerprints and reports unresolved cells.
-WITHDRAW accepts one to eight whole objects by name and quantity or by
+WITHDRAW accepts one to twelve whole objects by name and quantity or by
 row, column, width, height and fingerprint. Names must match exactly.
 A duplicate requires a fingerprint or exact origin unless taking every match.
 Partial identification cannot prove a unique name. Exact entries do not scan

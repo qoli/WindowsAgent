@@ -69,10 +69,17 @@ and unresolved cells. Mode WITHDRAW takes inputs like these:
 {"layout":"NORMAL","tabIndex":2,"tabCount":18,"modifier":"WIN_AS_CTRL","confirmation":"WITHDRAW_TO_BACKPACK_ONLY","items":[{"itemName":"宿敵 利眼","quantity":1}]}
 ```
 
-Use one to eight whole objects. Add a fingerprint to resolve duplicate names
+Use one to twelve whole objects. Add a fingerprint to resolve duplicate names
 or use the exact row, column, width, height and fingerprint instead of name
 and quantity. Exact origins bypass full-page review. No partial stack splitting.
 For a single [CHECK](../../Actions/check-item/TASK.md) provide side STASH or
 BACKPACK, tabIndex, tabCount, layout, modifier, row, column and fingerprint.
 On interruption preserve ITEM_VERIFIED, QUICK_CLICK and uncertain cell events.
 Inspect both panels before further input. Never treat UNKNOWN as free space.
+
+For one full backpack set requireFullBag to true. Supply up to 12 items
+from one tab, each with quantity 1, fingerprint and an origin object with
+row, column, width and height. Use reviewed origins and pack in input
+order. Require 60 selected cells before withdrawal and a complete audit
+matching every target and covering all 60 cells before FULL_BAG and SELL.
+A failure can leave items in the backpack. Never replay the stream.

@@ -8,14 +8,23 @@ def main(ctx):
     if a["confirmation"] != "SELL_SELECTED_FOR_GOLD":
         fail("SALE_AUTHORIZATION")
     pages = {}
-    count = 0
+    count,slots = 0,0
+    full = a.get("requireFullBag",False)
     for entry in a["items"]:
         index = entry["tabIndex"]
         count += entry["quantity"]
-        if count > 8 or not entry["itemName"].strip():
+        if count > 12 or not entry["itemName"].strip():
             fail("SALE_SELECTION")
+        if "origin" in entry:
+            if entry["quantity"] != 1 or "fingerprint" not in entry:
+                fail("SALE_ORIGIN")
+            slots += entry["origin"]["width"]*entry["origin"]["height"]
+        elif full:
+            fail("SALE_ORIGIN")
         pages.setdefault(index,[]).append({k:v for k,v in entry.items() if k != "tabIndex"})
 
+    if full and (slots != 60 or len(pages) != 1):
+        fail("SALE_CAPACITY")
     stage("OPEN_STASH",0)
     panel = open_stash_main(dict(expectedProcessId=pid))["opened"]
     tabs = panel["tabCount"]
@@ -30,8 +39,9 @@ def main(ctx):
                 tabCount=tabs,tabIndex=index,after=stamp))
         if panel["selected"] != index or panel["layout"] not in ["NORMAL","QUAD"]:
             fail("SALE_TAB")
+        sources = [dict(e["origin"],fingerprint=e["fingerprint"]) if "origin" in e else e for e in entries]
         moved = stash_withdraw_main(dict(expectedProcessId=pid,mode="WITHDRAW",modifier=modifier,
-            layout=panel["layout"],tabIndex=index,tabCount=tabs,items=entries,
+            layout=panel["layout"],tabIndex=index,tabCount=tabs,items=sources,
             confirmation="WITHDRAW_TO_BACKPACK_ONLY"))
         if moved["result"] != "VERIFIED" or moved["verifiedAt"][:-1] <= stamp[:-1]:
             fail("SALE_WITHDRAW")
@@ -71,6 +81,11 @@ def main(ctx):
                 i = origin + y*12 + x
                 if audit["cells"][i] == "UNKNOWN":
                     covered.append(i)
+    if full:
+        if audit["result"] != "COMPLETE" or len(audit["items"]) != count or "EMPTY" in audit["cells"]:
+            fail("SALE_NOT_FULL")
+        # Each audited footprint is in bounds and non-overlapping.
+        stage("FULL_BAG",0)
     sold = []
     for name,target in zip(names,targets):
         stage("SELL",len(sold))

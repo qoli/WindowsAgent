@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 4,
+  "version": 5,
   "title": "Inspect stash contents or withdraw selected items into the backpack",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

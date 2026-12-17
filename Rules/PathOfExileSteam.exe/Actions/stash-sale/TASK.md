@@ -3,7 +3,7 @@
 Exclusive Traditional Chinese keyboard HUD near the personal stash in the
 hideout. Empty pointer, pinned tabs, clipboard overwrite and explicit sale
 scope. Bind the Steam PID, Ctrl mapping, numbered NORMAL or QUAD tabs and
-1–8 whole objects by name and quantity. Supply fingerprints to disambiguate.
+1–12 whole objects by name and quantity. Supply fingerprints to disambiguate.
 This sells immediately at the NPC price without reading amounts. Never run for advice.
 
 One foreground-bound invocation owns opening, tab selection and withdrawal,
@@ -22,3 +22,10 @@ invocation replaces separate receipt IDs. The audit clock starts at audit.
 Verify uncertain destination cells by origin, hover extent and fresh fingerprint, never by icon appearance alone.
 
 Read-only settling is bounded by each linked stage. No retry of commands. Only unchanged UNKNOWN cells inside successfully audited rectangles can be preserved alongside the sale target. An unresolved cell outside these rectangles still blocks sale.
+
+For one full backpack set requireFullBag to true. Supply up to 12 items
+from one tab, each with quantity 1, fingerprint and an origin object with
+row, column, width and height. Use reviewed origins and pack in input
+order. Require 60 selected cells before withdrawal and a complete audit
+matching every target and covering all 60 cells before FULL_BAG and SELL.
+A failure can leave items in the backpack. Never replay the stream.

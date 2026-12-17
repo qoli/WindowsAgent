@@ -127,6 +127,9 @@ func TestPoE2StashSale(t *testing.T) {
 		{"covered-other", 1, 1, ""},
 		{"unresolved-other", 1, 0, "VENDOR_GRID_UNCERTAIN"},
 		{"changed-other", 1, 1, "VENDOR_BAG_DELTA"},
+		{"exact", 1, 1, ""},
+		{"short", 0, 0, "SALE_CAPACITY"},
+		{"missing-origin", 0, 0, "SALE_ORIGIN"},
 		{"approval", 0, 0, "schema"},
 		{"swap", 1, 0, "SALE_TARGET_CHANGED"},
 		{"lost", 1, 1, "lost contact"},
@@ -140,6 +143,12 @@ func TestPoE2StashSale(t *testing.T) {
 			v := &vendorUI{state: "UNKNOWN", fault: tc.fault, clicker: ptr("vendor-click"), quick: ptr("vendor-quick-click")}
 			w := &saleWorld{stash: stash, shop: v}
 			args := snapshotObject{"expectedProcessId": 7, "confirmation": "SELL_SELECTED_FOR_GOLD", "modifier": "WIN_AS_CTRL", "items": []any{snapshotObject{"tabIndex": 2, "itemName": "同名測試", "quantity": 1, "fingerprint": cleanupHash(1)}}}
+			if tc.fault == "short" || tc.fault == "missing-origin" {
+				args["requireFullBag"] = true
+			}
+			if tc.fault == "exact" || tc.fault == "short" {
+				args["items"].([]any)[0].(snapshotObject)["origin"] = snapshotObject{"row": 2, "column": 2, "width": 1, "height": 1}
+			}
 			if tc.fault == "approval" {
 				delete(args, "confirmation")
 			}

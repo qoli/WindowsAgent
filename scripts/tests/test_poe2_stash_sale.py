@@ -94,3 +94,14 @@ class StashSale(TestCase):
             [sys.executable, str(RULE / "Tools/stash_sale/build.py"), "--check"],
             check=True,
         )
+
+    def test_full_bag_limits(self):
+        self.req.update(requireFullBag=True, items=[
+            dict(tabIndex=1, itemName=str(i), quantity=1, fingerprint="a"*64,
+                 origin=dict(row=1 if i<6 else 4, column=1+2*(i%6), width=2, height=3 if i<6 else 2))
+            for i in range(12)
+        ])
+        self.assertEqual(len(flow.batches(self.req)[1]), 12)
+        self.req["items"].pop()
+        with self.assertRaises(flow.StateError):
+            flow.batches(self.req)

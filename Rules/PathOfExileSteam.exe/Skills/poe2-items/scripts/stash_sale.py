@@ -13,15 +13,16 @@ ACTION = "poe2/stash-sale"
 
 
 def batches(request):
-    fields(request, ["capture", "items", "modifier", "confirmation"])
+    fields(request, ["capture", "items", "modifier", "confirmation"], ["requireFullBag"])
+    require(isinstance(request.get("requireFullBag", False), bool))
     require(request["confirmation"] == "SELL_SELECTED_FOR_GOLD", "SALE_AUTHORIZATION")
     require(request["modifier"] in ("CTRL", "WIN_AS_CTRL"))
-    require(isinstance(request["items"], list) and 1 <= len(request["items"]) <= 8)
+    require(isinstance(request["items"], list) and 1 <= len(request["items"]) <= 12)
     groups = {}
-    count = 0
+    count = slots = 0
     for entry in request["items"]:
-        fields(entry, ["tabIndex", "itemName", "quantity"], ["fingerprint"])
-        require(number(entry["tabIndex"], 1, 24) and number(entry["quantity"], 1, 8))
+        fields(entry, ["tabIndex", "itemName", "quantity"], ["fingerprint", "origin"])
+        require(number(entry["tabIndex"], 1, 24) and number(entry["quantity"], 1, 12))
         require(
             isinstance(entry["itemName"], str)
             and entry["itemName"].strip()
@@ -32,11 +33,22 @@ def batches(request):
                 isinstance(entry["fingerprint"], str)
                 and re.fullmatch("[a-f0-9]{64}", entry["fingerprint"])
             )
+        if "origin" in entry:
+            origin = entry["origin"]
+            fields(origin, ["row", "column", "width", "height"])
+            require(entry["quantity"] == 1 and "fingerprint" in entry, "SALE_ORIGIN")
+            for key, limit in (("row", 24), ("column", 24), ("width", 2), ("height", 4)):
+                require(number(origin[key], 1, limit), "SALE_ORIGIN")
+            slots += origin["width"] * origin["height"]
+        else:
+            require(not request.get("requireFullBag"), "SALE_ORIGIN")
         count += entry["quantity"]
-        require(count <= 8, "SALE_BATCH_SIZE")
+        require(count <= 12, "SALE_BATCH_SIZE")
         groups.setdefault(entry["tabIndex"], []).append(
             {k: v for k, v in entry.items() if k != "tabIndex"}
         )
+    if request.get("requireFullBag"):
+        require(slots == 60 and len(groups) == 1, "SALE_CAPACITY")
     return groups
 
 

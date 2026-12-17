@@ -271,7 +271,7 @@ def withdraw(s, args):
     total = 0
     for entry in args["items"]:
         total += entry.get("quantity", 1)
-    if total > 8:
+    if total > 12:
         fail("WITHDRAW_BATCH_SIZE")
     requests = resolve(s, args["items"])
     event(s, "PREFLIGHT")

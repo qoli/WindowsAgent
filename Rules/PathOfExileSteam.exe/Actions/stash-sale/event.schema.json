@@ -468,6 +468,7 @@
                 "CLOSE_STASH",
                 "OPEN_SHOP",
                 "AUDIT",
+                "FULL_BAG",
                 "SELL",
                 "CLOSE_SHOP",
                 "VERIFIED"
@@ -476,7 +477,7 @@
             "completed": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 8
+              "maximum": 12
             }
           }
         }

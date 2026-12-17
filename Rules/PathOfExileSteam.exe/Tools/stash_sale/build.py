@@ -84,9 +84,9 @@ def build():
             type=dict(const="action.poe2.stash-sale"),
             payload=obj(
                 stage=dict(
-                    enum="OPEN_STASH WITHDRAW CLOSE_STASH OPEN_SHOP AUDIT SELL CLOSE_SHOP VERIFIED".split()
+                    enum="OPEN_STASH WITHDRAW CLOSE_STASH OPEN_SHOP AUDIT FULL_BAG SELL CLOSE_SHOP VERIFIED".split()
                 ),
-                completed=dict(type="integer", minimum=0, maximum=8),
+                completed=dict(type="integer", minimum=0, maximum=12),
             ),
         )
     )
@@ -95,12 +95,15 @@ def build():
     wanted = entry["items"]["items"]["oneOf"][1]
     wanted["properties"]["tabIndex"] = entry["tabIndex"]
     wanted["required"].append("tabIndex")
+    exact = entry["items"]["items"]["oneOf"][0]["properties"]
+    wanted["properties"]["origin"] = obj(**{k: exact[k] for k in ("row", "column", "width", "height")})
     inputs = obj(
         expectedProcessId=entry["expectedProcessId"],
         modifier=entry["modifier"],
         confirmation=dict(const="SELL_SELECTED_FOR_GOLD"),
-        items=dict(type="array", minItems=1, maxItems=8, items=wanted),
+        items=dict(type="array", minItems=1, maxItems=12, items=wanted),
     )
+    inputs["properties"]["requireFullBag"] = dict(type="boolean")
     sale = load("vendor-sale", "output.schema.json")["oneOf"][1]
     for key in ["openInvocationId", "auditInvocationId"]:
         sale["properties"].pop(key)
@@ -111,7 +114,7 @@ def build():
         result=dict(const="VERIFIED"),
         state=dict(const="HUD"),
         verifiedAt=sale["properties"]["verifiedAt"],
-        sold=dict(type="array", minItems=1, maxItems=8, items=sale),
+        sold=dict(type="array", minItems=1, maxItems=12, items=sale),
     )
     files = {"main.star": source}
     for key, val in [("event", dict(oneOf=events)), ("input", inputs), ("output", out)]:
