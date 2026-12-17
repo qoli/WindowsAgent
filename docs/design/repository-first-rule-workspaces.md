@@ -258,7 +258,7 @@ evidence. The following fragment illustrates the binding.
 
 ```json
 {
-  "actionId": "poe2/stash-cleanup",
+  "actionId": "poe2/stash-withdraw",
   "expectedRule": {"id": "PathOfExileSteam.exe", "generation": "<review-generation>"},
   "inputs": {"mode": "WITHDRAW"}
 }

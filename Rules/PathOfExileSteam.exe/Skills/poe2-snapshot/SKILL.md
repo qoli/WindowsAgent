@@ -47,7 +47,7 @@ Rules/PathOfExileSteam.exe/Tools/harness.sh player-state < panel.json
 Report the saved paths, times, coverage and gaps. Compare each gem tab's
 footer with fresh identified copies. A gap cannot prove a gem is absent.
 The [player profile](../poe2-player-profile/SKILL.md) owns GGG data and
-[stash review](../poe2-stash-cleanup/SKILL.md) owns detailed modifiers.
+[stash review](../poe2-items/SKILL.md) owns detailed modifiers.
 
 ## Read existing evidence or Currency alone
 

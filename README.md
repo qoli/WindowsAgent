@@ -436,10 +436,11 @@ with backpack and stash scans, screen readings and an Act 1 Ice
 Shot checklist. A separate command pairs a native PNG with the foreground
 Rule's Currency tab layout for visual quantity reading. These reads need
 no desktop input. The [snapshot](Rules/PathOfExileSteam.exe/Tools/README.md#take-a-snapshot) and
-[cleanup](Rules/PathOfExileSteam.exe/Tools/README.md#review-a-stash-page) commands use bounded
-foreground input and overwrite the shared clipboard. Cleanup presents item
-modifiers in a private local report. Only a separately approved subset can
-move to the backpack. Sale and salvage remain manual.
+[item](Rules/PathOfExileSteam.exe/Skills/poe2-items/SKILL.md) commands use bounded
+foreground input and overwrite the shared clipboard. The supervising model
+selects items. A withdrawal ends in the backpack. The authorized
+[merchant workflow](Rules/PathOfExileSteam.exe/Tools/README.md#doryani-and-a-single-approved-gold-sale)
+opens Doryani, audits the backpack and verifies each sale against its quote.
 
 Install the Action OSD after Event Stream is healthy:
 
@@ -983,7 +984,7 @@ The repository currently ships Rules for:
 | `Cyberpunk2077.exe` | foreground-bound pointer operations |
 | `EliteDangerous64.exe` | finite observations, resident OCR, binding-resolved input, and supervised streaming workflows |
 | `Palworld-Win64-Shipping.exe` | finite ScreenParser UI-element inference |
-| `PathOfExileSteam.exe` | [PoE2 inventory scan](Rules/PathOfExileSteam.exe/Actions/inventory-scan/TASK.md), [equipment review and confirmed withdrawals](Rules/PathOfExileSteam.exe/Actions/stash-cleanup/TASK.md), [quick or positioned uncut gem withdrawals](Rules/PathOfExileSteam.exe/Actions/withdraw-gems/TASK.md), [verified returns](Rules/PathOfExileSteam.exe/Actions/return-gem/TASK.md), [bottom-row inspection and compaction](Rules/PathOfExileSteam.exe/Actions/compact-bottom-row/TASK.md) with optional [Dexter visual targets](tools/dexter/README.md) |
+| `PathOfExileSteam.exe` | [PoE2 inventory scan](Rules/PathOfExileSteam.exe/Actions/inventory-scan/TASK.md), [backpack audit](Rules/PathOfExileSteam.exe/Actions/backpack-audit/TASK.md), [stash withdrawals](Rules/PathOfExileSteam.exe/Actions/stash-withdraw/TASK.md), [quick or positioned uncut gem withdrawals](Rules/PathOfExileSteam.exe/Actions/withdraw-gems/TASK.md), [verified returns](Rules/PathOfExileSteam.exe/Actions/return-gem/TASK.md), [bottom-row inspection and compaction](Rules/PathOfExileSteam.exe/Actions/compact-bottom-row/TASK.md) with optional [Dexter visual targets](tools/dexter/README.md) |
 
 Do not treat this table as an Action catalog. Read the files on disk during
 development or the live Rule endpoints while operating an installed Agent.

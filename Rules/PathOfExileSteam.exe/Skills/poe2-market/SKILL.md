@@ -5,7 +5,7 @@ description: Search PoE2 Instant Buyout listings, fetch an exact listing ID and 
 
 # Search or review the market
 
-Use [stash cleanup](../poe2-stash-cleanup/SKILL.md) for NPC sale or salvage.
+Use [item operations](../poe2-items/SKILL.md) for NPC sale.
 For supplied data, report the source, age, filters and known coverage.
 Do not make a live request for an explicitly offline review.
 

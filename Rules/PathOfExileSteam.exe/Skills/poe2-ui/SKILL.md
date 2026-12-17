@@ -19,7 +19,7 @@ Use [harness.sh ui](../../Tools/README.md#operate-one-panel-or-stash-control)
 with Bash, Python 3.10+, the shared PC client and JSON on stdin. Supply
 the full fresh capture helper object as capture, the exact actionId below
 and only the indicated inputs. The Harness binds PID and generation.
-Use one invocation per requested operation. Do not start snapshot, cleanup,
+Use one invocation per requested operation. Do not start snapshot, withdrawal,
 a scan or a transfer to get a UI side effect.
 
 | Intent | actionId | inputs and conditions |

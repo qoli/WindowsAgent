@@ -61,13 +61,10 @@ class SkillBoundaryTests(unittest.TestCase):
             if src.name not in {
                 "poe2_snapshot.py",
                 "poe2_currency.py",
-                "poe2_cleanup.py",
             }:
                 self.assertFalse(
                     names & {"windowsagent_client", "poe2_rule", "poe2_stream"}, src
                 )
-        policy = SKILLS / "poe2-stash-cleanup/scripts/poe2_cleanup_policy.py"
-        self.assertFalse(imports(policy) & owners)
         profile = SKILLS / "poe2-player-profile/scripts/poe2_player_state.py"
         self.assertNotIn("poe2_build_progress", imports(profile))
 
@@ -101,7 +98,7 @@ class SkillBoundaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp) / "pc.env"
             config.write_text("WINDOWS_AGENT_HOST=127.0.0.1\n")
-            for command in ("snapshot", "cleanup"):
+            for command in ("snapshot", "items", "vendor"):
                 with self.subTest(command=command):
                     result = subprocess.run(
                         [str(TOOLS / "harness.sh"), command],
@@ -114,6 +111,6 @@ class SkillBoundaryTests(unittest.TestCase):
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(
-                        json.loads(result.stderr)["code"], "INVALID_STATE_INPUT"
+                        json.loads(result.stderr).get("error", json.loads(result.stderr))["code"], "INVALID_STATE_INPUT"
                     )
                     self.assertFalse(result.stdout)

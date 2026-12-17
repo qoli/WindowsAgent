@@ -6,64 +6,30 @@ from datetime import timedelta
 from unittest import TestCase
 from unittest.mock import patch
 
-if __package__:
-    from .test_poe2_cleanup import AT, NOW, REF, VERSION, c, evidence, moved
-else:
-    from test_poe2_cleanup import AT, NOW, REF, VERSION, c, evidence, moved
-sys.path.insert(
-    0,
-    str(
-        Path(__file__).resolve().parents[2]
-        / "Rules/PathOfExileSteam.exe/Skills/poe2-items/scripts"
-    ),
-)
-from poe2_items import backpack  # noqa: E402
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [
+    str(ROOT / "Rules/PathOfExileSteam.exe/Tools"),
+    str(ROOT / ".agents/skills/use-windows-pc/scripts"),
+]
 import poe2_transfer as t  # noqa: E402
+
+AT = "2026-01-01T00:02:01.2001234Z"
+REF = "act_review"
+NOW = t.utc(AT) + timedelta(seconds=30)
+VERSION = {"generation": "b" * 64, "packageSha256": "a" * 64}
+
+
+def evidence():
+    return dict(
+        invocationId=REF,
+        ruleVersion=VERSION,
+        runtime=t.stream.RUNTIME,
+        ruleId=t.stream.RULE,
+        state="COMPLETED",
+    )
 
 
 class Transfer(TestCase):
-    def test_backpack(self):
-        report = evidence()
-        plan = c.review(report, REF)
-        row = next(x for x in plan["groups"]["KEEP"] if x["id"] == "R5C1")
-        pick = dict(id=row["id"], fingerprint=row["fingerprint"])
-        ask = dict(
-            items=[pick],
-            reviewDigest=plan["reviewDigest"],
-            reviewInvocationId=REF,
-            tabIndex=2,
-            confirmation=c.CONFIRMATION,
-        )
-        inputs = backpack(ask, report, NOW)
-        self.assertEqual(inputs["items"][0]["decision"], "BACKPACK")
-        c.confirm_result(moved(inputs), inputs, VERSION)
-        for change in [
-            dict(tabIndex=1),
-            dict(reviewDigest="invalid"),
-            dict(confirmation="SELL"),
-            dict(items=[pick, pick]),
-            dict(items=[dict(pick, fingerprint="a" * 64)]),
-        ]:
-            with self.assertRaises(t.StateError):
-                backpack({**ask, **change}, report, NOW)
-        for x in report["output"]["items"][-2:]:
-            with self.assertRaises(t.StateError):
-                backpack(
-                    dict(
-                        ask,
-                        items=[
-                            dict(
-                                id=f"R{x['row']}C{x['column']}",
-                                fingerprint=x["fingerprint"],
-                            )
-                        ],
-                    ),
-                    report,
-                    NOW,
-                )
-        with self.assertRaises(t.StateError):
-            backpack(ask, report, NOW + timedelta(minutes=10))
-
     def test_gem_rebind(self):
         gem = dict(kind="SUPPORT", level=2, inventoryRow=1, inventoryColumn=4)
         ask = dict(
@@ -178,7 +144,7 @@ class Transfer(TestCase):
         for phase in ("QUICK_CLICK", "ITEM_VERIFIED", "QUICK_CLICK", "BAG_PENDING"):
             p(
                 dict(
-                    type="action.poe2.cleanup",
+                    type="action.poe2.stash-withdraw",
                     payload=dict(phase=phase, row=4, column=1),
                 ),
                 REF,
