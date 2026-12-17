@@ -712,6 +712,16 @@
       },
       "registrableAs": []
     },
+    "poe2/vendor-dialogue": {
+      "path": "Actions/vendor-dialogue",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/vendor-price-bottom": {
       "path": "Actions/vendor-price-bottom",
       "runtime": "ppocr-text-regions-v1",

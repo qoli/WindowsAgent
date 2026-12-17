@@ -34,6 +34,13 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 		o["inputMode"] = "KEYBOARD"
 	case "poe2/observe-vendor":
 		o["state"] = v.state
+		if in["mode"] == "ANCHOR" {
+			o["x"] = 1462
+			o["y"] = 864
+			if v.fault == "misplaced" {
+				o["x"] = 1300
+			}
+		}
 		if in["mode"] == "LABEL" && v.state == "UNKNOWN" {
 			o["state"] = "LABEL"
 			o["x"] = 1200
@@ -54,9 +61,9 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 			switch in["x"] {
 			case int64(900), int64(951):
 				v.state = "DIALOGUE"
-			case int64(1122):
+			case int64(1122), int64(1096):
 				v.state = "SHOP"
-			case int64(1162):
+			case int64(1162), int64(1137):
 				v.state = "UNKNOWN"
 			default:
 				return nil, fmt.Errorf("wrong click %v", in)
@@ -85,7 +92,13 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 		}
 		o["cells"] = cells
 		o["times"] = []string{v.stamp(), v.stamp(), v.stamp(), v.stamp(), v.stamp(), v.stamp()}
+	case "poe2/stash-footprint":
+		o["width"], o["height"] = 1, 1
+		if v.fault == "shape" {
+			o["width"] = 0
+		}
 	case "poe2/gear-copy":
+		o["sections"] = [][]string{{"物品等級: 15"}}
 		o["status"] = "FRESH"
 		o["fields"] = []string{"護符", "中", "解凍護符"}
 		o["fingerprint"] = vendorDigest
@@ -103,7 +116,7 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 		if v.fault == "lost" {
 			return nil, fmt.Errorf("lost contact")
 		}
-	case "poe2/vendor-gold", "poe2/vendor-price-top":
+	case "poe2/vendor-dialogue", "poe2/vendor-gold", "poe2/vendor-price-top":
 		w, h := 108, 52
 		text := "81,445"
 		if v.sales == 1 && v.fault != "gold" {
@@ -119,6 +132,23 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 		}
 		o = snapshotObject{"models": snapshotObject{"provider": "DirectML", "adapterIndex": 0, "detectionArtifactId": "ppocrv6-small-det-onnx-official", "recognitionArtifactId": "ppocrv6-small-rec-onnx-official-w480"},
 			"evidence": snapshotObject{"capturedAt": t, "image": snapshotObject{"width": w, "height": h}, "frame": snapshotObject{"width": 2560, "height": 1440, "foreground": snapshotObject{"processId": 7, "executableName": "PathOfExileSteam.exe"}}}, "regions": []snapshotObject{box}}
+		if id == "poe2/vendor-dialogue" {
+			o["evidence"].(snapshotObject)["image"] = snapshotObject{"width": 544, "height": 480}
+			boxes := []snapshotObject{}
+			if v.state == "DIALOGUE" {
+				boxes = []snapshotObject{textBox(54, 86, 100, "多里亞尼"), textBox(302, 369, 160, "購買或販賣物品"), textBox(414, 433, 44, "再會")}
+				if v.fault == "duplicate" {
+					boxes = append(boxes, boxes[0])
+				}
+				if v.fault == "weak" {
+					boxes[0]["recognitionConfidence"] = .4
+				}
+				if v.fault == "misplaced" {
+					boxes[1] = textBox(50, 100, 160, "購買或販賣物品")
+				}
+			}
+			o["regions"] = boxes
+		}
 		if v.fault == "ambiguous" {
 			o["regions"] = []snapshotObject{box, box}
 		}
@@ -130,7 +160,7 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 
 func TestVendorActions(t *testing.T) {
 	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
-	for _, name := range []string{"vendor-gold", "vendor-price-top", "vendor-price-bottom"} {
+	for _, name := range []string{"vendor-dialogue", "vendor-gold", "vendor-price-top", "vendor-price-bottom"} {
 		if _, err := ocrregionsaction.Load(filepath.Join(root, name)); err != nil {
 			t.Fatal(err)
 		}
@@ -155,9 +185,9 @@ func TestVendorActions(t *testing.T) {
 		mode, state, fault, want string
 		count                    int
 	}{
-		{"OPEN", "UNKNOWN", "", "SHOP", 2}, {"CLOSE", "BUYBACK", "", "HUD", 2}, {"OPEN", "UNKNOWN", "stalled", "", 1}, {"OPEN", "UNKNOWN", "pid", "", 0},
+		{"CHECK", "DIALOGUE", "", "DIALOGUE", 0}, {"OPEN", "UNKNOWN", "weak", "", 1}, {"OPEN", "UNKNOWN", "duplicate", "", 1}, {"OPEN", "UNKNOWN", "misplaced", "", 1}, {"OPEN", "UNKNOWN", "", "SHOP", 2}, {"CLOSE", "BUYBACK", "", "HUD", 2}, {"OPEN", "UNKNOWN", "stalled", "", 1}, {"OPEN", "UNKNOWN", "pid", "", 0},
 		{"PREVIEW", "SHOP", "", "QUOTED", 0}, {"APPLY", "SHOP", "", "SOLD", 1}, {"APPLY", "BUYBACK", "tab", "", 0},
-		{"APPLY", "SHOP", "cancel", "", 0}, {"APPLY", "SHOP", "unknown", "", 0}, {"APPLY", "SHOP", "swap", "", 0}, {"APPLY", "SHOP", "price", "", 0}, {"APPLY", "SHOP", "coin", "", 0}, {"APPLY", "SHOP", "ambiguous", "", 0}, {"APPLY", "SHOP", "lost", "", 1}, {"APPLY", "SHOP", "gold", "", 1}, {"APPLY", "SHOP", "bag", "", 1}, {"APPLY", "SHOP", "extra", "", 1},
+		{"APPLY", "SHOP", "cancel", "", 0}, {"APPLY", "SHOP", "shape", "", 0}, {"APPLY", "SHOP", "unknown", "", 0}, {"APPLY", "SHOP", "swap", "", 0}, {"APPLY", "SHOP", "price", "", 0}, {"APPLY", "SHOP", "coin", "", 0}, {"APPLY", "SHOP", "ambiguous", "", 0}, {"APPLY", "SHOP", "lost", "", 1}, {"APPLY", "SHOP", "gold", "", 1}, {"APPLY", "SHOP", "bag", "", 1}, {"APPLY", "SHOP", "extra", "", 1},
 	} {
 		t.Run(tc.mode+tc.fault, func(t *testing.T) {
 			v := &vendorUI{state: tc.state, fault: tc.fault, clicker: click, quick: quick}
@@ -165,8 +195,8 @@ func TestVendorActions(t *testing.T) {
 			in := snapshotObject{"expectedProcessId": 7, "mode": tc.mode}
 			if tc.mode == "APPLY" || tc.mode == "PREVIEW" {
 				p = sale
-				in["item"] = snapshotObject{"inventoryRow": 1, "inventoryColumn": 1, "width": 1, "height": 1, "fingerprint": vendorDigest, "decision": "SELL"}
-				in["withdrawInvocationId"] = "act_bag"
+				in["item"] = snapshotObject{"inventoryRow": 1, "inventoryColumn": 1, "width": 1, "height": 1, "fingerprint": vendorDigest}
+				in["auditInvocationId"] = "act_audit"
 				in["openInvocationId"] = "act_open"
 				in["modifier"] = "WIN_AS_CTRL"
 				if tc.mode == "APPLY" {
@@ -203,6 +233,90 @@ func TestVendorActions(t *testing.T) {
 			}
 			if (err == nil) != (tc.want != "") || v.clicks+v.sales != tc.count || !strings.Contains(string(result), tc.want) {
 				t.Fatalf("clicks=%d sales=%d err=%v out=%s", v.clicks, v.sales, err, result)
+			}
+		})
+	}
+}
+
+type auditUI struct {
+	vendorUI
+	grids  int
+	copies int
+}
+
+func (a *auditUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	switch id {
+	case "poe2/inventory-grid":
+		a.grids++
+		cells := make([]string, 60)
+		for i := range cells {
+			cells[i] = "EMPTY"
+		}
+		for _, i := range []int{0, 1, 2, 12, 13} {
+			cells[i] = "OCCUPIED"
+		}
+		if a.fault == "unknown" {
+			cells[59] = "UNKNOWN"
+		}
+		if a.fault == "changed" && a.grids == 3 {
+			cells[0] = "EMPTY"
+		}
+		return json.Marshal(snapshotObject{"processId": 7, "source": "resident-wgc", "cells": cells, "times": []string{a.stamp(), a.stamp(), a.stamp(), a.stamp(), a.stamp(), a.stamp()}})
+	case "poe2/stash-footprint":
+		if in["layout"] != "BACKPACK" || in["checkOrigin"] != true {
+			return nil, fmt.Errorf("unguarded footprint")
+		}
+		n := 1
+		if in["column"] == int64(1) {
+			n = 2
+		}
+		if a.fault == "shape" {
+			n = 0
+		}
+		return json.Marshal(snapshotObject{"processId": 7, "capturedAt": a.stamp(), "width": n, "height": n})
+	case "poe2/gear-copy":
+		a.copies++
+		if a.fault == "missing" {
+			return json.Marshal(snapshotObject{"status": "NO_UPDATE"})
+		}
+		return json.Marshal(snapshotObject{"status": "FRESH", "fields": []string{"手套", "稀有", "同名"}, "fingerprint": vendorDigest, "sections": [][]string{{"基底"}, {"物品等級: 15"}}})
+	case "poe2/inventory-move":
+		return json.Marshal(snapshotObject{})
+	default:
+		return nil, fmt.Errorf("unexpected %s", id)
+	}
+}
+func TestBackpackAudit(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/backpack-audit")
+	p, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		fault, want string
+		items       int
+	}{
+		{"", "COMPLETE", 2}, {"unknown", "PARTIAL", 2}, {"missing", "PARTIAL", 0}, {"shape", "PARTIAL", 0}, {"changed", "", 0},
+	} {
+		t.Run(tc.fault, func(t *testing.T) {
+			a := &auditUI{}
+			a.fault = tc.fault
+			out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), p, snapshotObject{"expectedProcessId": 7, "modifier": "WIN_AS_CTRL"}, a, &fixtureReporter{})
+			if tc.want == "" {
+				if err == nil || !strings.Contains(err.Error(), "AUDIT_CHANGED") {
+					t.Fatal(err)
+				}
+				return
+			}
+			var got struct {
+				Result string
+				Items  []snapshotObject
+			}
+			if err != nil || json.Unmarshal(out, &got) != nil || got.Result != tc.want || len(got.Items) != tc.items {
+				t.Fatal(err, string(out))
+			}
+			if tc.items == 2 && (a.copies != 2 || got.Items[1]["inventoryColumn"] != float64(3)) {
+				t.Fatal(string(out))
 			}
 		})
 	}

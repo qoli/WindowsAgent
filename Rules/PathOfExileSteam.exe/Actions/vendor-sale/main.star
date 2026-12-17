@@ -86,7 +86,7 @@ def main(ctx):
     apply = a["mode"] == "APPLY"
     s = {"pid":pid, "at":a.get("reviewedAt",""), "park":dict(expectedProcessId=pid,x=2170,y=1170)}
     row,col = item["inventoryRow"]-1,item["inventoryColumn"]-1
-    if row+item["height"]>5 or col+item["width"]>12 or item["decision"] != "SELL":
+    if row+item["height"]>5 or col+item["width"]>12:
         fail("VENDOR_RECTANGLE")
     dest = dict(expectedProcessId=pid,x=X[col],y=Y[row])
     park(s)
@@ -105,6 +105,10 @@ def main(ctx):
     action.on_failure(id="poe2/inventory-move", inputs=s["park"])
     action.call(id="poe2/inventory-move", inputs=dest)
     task.sleep(milliseconds=220)
+    box = action.call(id="poe2/stash-footprint",inputs=dict(layout="BACKPACK",row=row+1,column=col+1,checkOrigin=True))
+    fresh(s,box["processId"],box["capturedAt"])
+    if (box["width"],box["height"]) != (item["width"],item["height"]):
+        fail("VENDOR_FOOTPRINT_CHANGED")
     quote = offer(s, dest)
     price = quote[0]
     if apply and a["expectedPrice"] != price:
@@ -135,5 +139,5 @@ def main(ctx):
     return dict(processId=pid, source="resident-wgc", mode=a["mode"], item=item,
                 result="SOLD" if apply else "QUOTED", name=copy["fields"][2],
                 modifier=a["modifier"], openInvocationId=a["openInvocationId"],
-                withdrawInvocationId=a["withdrawInvocationId"], price=price,
+                auditInvocationId=a["auditInvocationId"],price=price,
                 goldBefore=before, goldAfter=after, verifiedAt=s["at"])

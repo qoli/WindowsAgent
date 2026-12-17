@@ -42,10 +42,14 @@
     {
       "properties": {
         "x": {
-          "const": 1122
+          "type": "integer",
+          "minimum": 1068,
+          "maximum": 1200
         },
         "y": {
-          "const": 606
+          "type": "integer",
+          "minimum": 551,
+          "maximum": 709
         }
       }
     },
@@ -56,16 +60,6 @@
         },
         "y": {
           "const": 202
-        }
-      }
-    },
-    {
-      "properties": {
-        "x": {
-          "const": 1162
-        },
-        "y": {
-          "const": 654
         }
       }
     }

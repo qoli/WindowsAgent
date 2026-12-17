@@ -16,7 +16,8 @@
       "enum": [
         "PANEL",
         "LABEL",
-        "QUOTE"
+        "QUOTE",
+        "ANCHOR"
       ]
     },
     "textX": {
@@ -28,19 +29,48 @@
       "type": "integer",
       "minimum": 730,
       "maximum": 1050
+    },
+    "anchorX": {
+      "type": "integer",
+      "minimum": 1140,
+      "maximum": 1260
+    },
+    "anchorY": {
+      "type": "integer",
+      "minimum": 480,
+      "maximum": 600
     }
   },
-  "if": {
-    "properties": {
-      "mode": {
-        "const": "QUOTE"
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "QUOTE"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "textX",
+          "textY"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "ANCHOR"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "anchorX",
+          "anchorY"
+        ]
       }
     }
-  },
-  "then": {
-    "required": [
-      "textX",
-      "textY"
-    ]
-  }
+  ]
 }

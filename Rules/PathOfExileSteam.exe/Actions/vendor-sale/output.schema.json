@@ -5,7 +5,6 @@
   "required": [
     "processId",
     "source",
-    "withdrawInvocationId",
     "openInvocationId",
     "item",
     "modifier",
@@ -15,7 +14,8 @@
     "goldBefore",
     "goldAfter",
     "price",
-    "verifiedAt"
+    "verifiedAt",
+    "auditInvocationId"
   ],
   "properties": {
     "processId": {
@@ -25,10 +25,6 @@
     },
     "source": {
       "const": "resident-wgc"
-    },
-    "withdrawInvocationId": {
-      "type": "string",
-      "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
     },
     "openInvocationId": {
       "type": "string",
@@ -42,8 +38,7 @@
         "inventoryColumn",
         "width",
         "height",
-        "fingerprint",
-        "decision"
+        "fingerprint"
       ],
       "properties": {
         "inventoryRow": {
@@ -69,9 +64,6 @@
         "fingerprint": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
-        },
-        "decision": {
-          "const": "SELL"
         }
       }
     },
@@ -118,6 +110,10 @@
       "minLength": 20,
       "maxLength": 48,
       "pattern": "Z$"
+    },
+    "auditInvocationId": {
+      "type": "string",
+      "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
     }
   }
 }

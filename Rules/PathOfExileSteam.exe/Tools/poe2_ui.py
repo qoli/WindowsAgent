@@ -36,7 +36,7 @@ def prepare(request):
     if action == VENDOR:
         require(args["mode"] in ("LABEL", "PANEL"), "UI_VENDOR_VIEW")
     if action == "poe2/vendor-trade":
-        require(args["mode"] in ("OPEN", "CLOSE"), "UI_VENDOR_MODE")
+        require(args["mode"] in ("OPEN", "CLOSE", "CHECK"), "UI_VENDOR_MODE")
     if "panel" in args:
         require(args["panel"] in ("STASH", "CHARACTER", "INVENTORY"), "UI_PANEL")
     if "tabCount" in args:

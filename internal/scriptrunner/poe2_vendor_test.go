@@ -48,6 +48,14 @@ func TestVendorScreen(t *testing.T) {
 			t.Fatal(err)
 		}
 		args := map[string]any{"mode": mode, "expectedProcessId": 7}
+		if mode == "ANCHOR" {
+			args["anchorX"] = 1218
+			args["anchorY"] = 526
+			if os.Getenv("POE2_VENDOR_SHIFTED") != "" {
+				args["anchorX"] = 1184
+				args["anchorY"] = 582
+			}
+		}
 		if mode == "QUOTE" {
 			args["textX"] = 1743
 			args["textY"] = 753
@@ -72,6 +80,19 @@ func TestVendorScreen(t *testing.T) {
 	check(black, "PANEL", "UNKNOWN", 7)
 	check(black, "QUOTE", "UNKNOWN", 7)
 	check(black, "PANEL", "", 8)
+	check(black, "ANCHOR", "UNKNOWN", 7)
+	if path := os.Getenv("POE2_VENDOR_SHIFTED"); path != "" {
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		im, _, err := image.Decode(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(im, "ANCHOR", "DIALOGUE", 7)
+	}
 	if dir := os.Getenv("POE2_VENDOR_FIXTURES"); dir != "" {
 		for _, tc := range []struct{ name, mode, want string }{
 			{"hud", "LABEL", "LABEL"}, {"near", "LABEL", "LABEL"}, {"dialog", "PANEL", "DIALOGUE"}, {"stash", "PANEL", "UNKNOWN"}, {"stock", "PANEL", "SHOP"}, {"offer", "QUOTE", "QUOTE"}, {"stock", "QUOTE", "UNKNOWN"}, {"sold", "PANEL", "SHOP"}, {"buyback", "PANEL", "BUYBACK"}, {"covered", "PANEL", "UNKNOWN"},

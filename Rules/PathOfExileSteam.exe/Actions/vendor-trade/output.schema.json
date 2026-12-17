@@ -21,13 +21,15 @@
     "mode": {
       "enum": [
         "OPEN",
-        "CLOSE"
+        "CLOSE",
+        "CHECK"
       ]
     },
     "state": {
       "enum": [
         "SHOP",
-        "HUD"
+        "HUD",
+        "DIALOGUE"
       ]
     },
     "verifiedAt": {

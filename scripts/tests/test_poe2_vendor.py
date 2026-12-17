@@ -25,19 +25,15 @@ class Vendor(unittest.TestCase):
             width=2,
             height=3,
             fingerprint="b" * 64,
-            decision="SELL",
         )
-        self.refs = dict(withdrawInvocationId="act_bag", openInvocationId="act_open")
+        self.refs = dict(openInvocationId="act_open", auditInvocationId="act_audit")
         base = dict(source="resident-wgc", processId=7)
         self.rows = {
-            "act_bag": dict(
+            "act_audit": dict(
                 **base,
-                verifiedAt="2026-01-01T00:01:00Z",
-                mode="WITHDRAW",
-                result="VERIFIED",
-                verified=1,
-                items=[dict(self.item, row=5, column=10)],
+                verifiedAt="2026-01-01T00:02:30Z",
                 modifier="WIN_AS_CTRL",
+                items=[dict(self.item, name="Test")],
             ),
             "act_open": dict(
                 **base, verifiedAt="2026-01-01T00:02:00Z", mode="OPEN", state="SHOP"
@@ -84,7 +80,7 @@ class Vendor(unittest.TestCase):
             dict(
                 capture=self.capture,
                 mode="PREVIEW",
-                inputs=dict(**self.refs, inventoryRow=2, inventoryColumn=4),
+                inputs=dict(**self.refs, item=self.item),
             ),
             self.now,
         )
@@ -104,14 +100,16 @@ class Vendor(unittest.TestCase):
             with self.assertRaises(v.StateError):
                 self.prepare(**change)
 
-    def test_stale_wrong_slot_and_wrong_decision(self):
+    def test_stale_wrong_slot_and_invalid_item(self):
         for ref, key, bad in [
             ("act_plan", "verifiedAt", "2026-01-01T00:01:59Z"),
             ("act_open", "processId", 8),
-            ("act_bag", "verified", 0),
-            ("act_bag", "items", [dict(self.item, inventoryColumn=5)]),
-            ("act_bag", "items", [dict(self.item, decision="BACKPACK")]),
-            ("act_bag", "items", [dict(self.item, fingerprint="e" * 64)]),
+            ("act_audit", "verifiedAt", "2026-01-01T00:01:00Z"),
+            ("act_audit", "items", [dict(self.item, inventoryRow=3)]),
+            ("act_audit", "items", [self.item, self.item]),
+            ("act_plan", "item", dict(self.item, inventoryColumn=13)),
+            ("act_plan", "item", dict(self.item, decision="SELL")),
+            ("act_plan", "item", dict(self.item, fingerprint="e" * 64)),
         ]:
             with (
                 patch.dict(self.rows[ref], {key: bad}),

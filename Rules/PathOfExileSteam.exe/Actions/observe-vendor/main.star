@@ -69,9 +69,38 @@ def coin(p):
                 hits += 1
     return 110 <= hits and hits <= 560
 
+def anchored(parts, bounds, cx, cy):
+    found = None
+    for dy in range(cy-526-8,cy-526+9):
+        for dx in range(cx-1218-8,cx-1218+9):
+            ok = True
+            for i,sig in enumerate([NAME,TRADE,BYE]):
+                x,y,w,h = STRIPS[i]
+                left,top,stride,_ = bounds[i]
+                start = (y+dy-top)*stride+x+dx-left
+                threshold,bright,dark = sig
+                misses = 0
+                for a,b in zip(bright,dark):
+                    if parts[i][start+a//w*stride+a%w]//65536 < threshold or parts[i][start+b//w*stride+b%w]//65536 >= threshold:
+                        misses += 1
+                        if misses > 2:
+                            ok = False
+                            break
+                if not ok:
+                    break
+            if ok:
+                if found:
+                    return None
+                found = (1496+dx,808+dy)
+    return found
+
 def main(ctx):
     label = ctx.inputs["mode"] == "LABEL"
     bounds = [(1024,136,384,128)] if label else STRIPS
+    anchor = ctx.inputs["mode"] == "ANCHOR"
+    if anchor:
+        cx,cy = ctx.inputs["anchorX"],ctx.inputs["anchorY"]
+        bounds = [((x+cx-1218-8)//4*4,(y+cy-526-8)//4*4,w+20,h+20) for x,y,w,h in STRIPS[:3]]
     quote = ctx.inputs["mode"] == "QUOTE"
     if quote:
         bounds = STRIPS + [((ctx.inputs["textX"]-48)//4*4, (ctx.inputs["textY"]-20)//4*4, 48, 40)]
@@ -90,7 +119,11 @@ def main(ctx):
             return job.fail(code="VENDOR_GEOMETRY", message="Invalid native crop")
         parts.append(im["pixels"])
     point = locate(parts[0]) if label else None
-    state = ("LABEL" if point else "UNKNOWN") if label else panel(parts[:len(STRIPS)])
+    if anchor:
+        point = anchored(parts,bounds,cx,cy)
+        state = "DIALOGUE" if point else "UNKNOWN"
+    else:
+        state = ("LABEL" if point else "UNKNOWN") if label else panel(parts[:len(STRIPS)])
     if quote:
         state = "QUOTE" if state == "SHOP" and coin(parts[-1]) else "UNKNOWN"
     x,y = point or (0,0)

@@ -15,7 +15,8 @@
     "mode": {
       "enum": [
         "OPEN",
-        "CLOSE"
+        "CLOSE",
+        "CHECK"
       ]
     }
   }

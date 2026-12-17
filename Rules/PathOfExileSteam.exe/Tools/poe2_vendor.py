@@ -1,4 +1,4 @@
-"""Bind one merchant quote or sale to durable withdrawal and shop evidence."""
+"""Bind one merchant quote or sale to verified shop and backpack evidence."""
 
 from datetime import datetime, timezone
 from http.client import HTTPException
@@ -12,9 +12,9 @@ from poe2_rule import generation
 from poe2_ui import bind_capture, check_catalog
 
 SALE = "poe2/vendor-sale"
+AUDIT = "poe2/backpack-audit"
 TRADE = "poe2/vendor-trade"
-WITHDRAW = "poe2/stash-cleanup"
-ITEM = ("inventoryRow", "inventoryColumn", "width", "height", "fingerprint", "decision")
+ITEM = ("inventoryRow", "inventoryColumn", "width", "height", "fingerprint")
 
 
 def receipt(action, ref, capture, now, limit):
@@ -55,49 +55,50 @@ def prepare(request, now):
         )
         source = plan
     else:
-        fields(
-            args,
-            [
-                "withdrawInvocationId",
-                "openInvocationId",
-                "inventoryRow",
-                "inventoryColumn",
-            ],
-        )
+        fields(args, ["openInvocationId", "auditInvocationId", "item"])
         source = args
-    withdrawal, opening = source["withdrawInvocationId"], source["openInvocationId"]
-    bag, _ = receipt(WITHDRAW, withdrawal, capture, now, 600)
+    opening = source["openInvocationId"]
     shop, _ = receipt(TRADE, opening, capture, now, 600)
-    require(
-        bag["mode"] == "WITHDRAW"
-        and bag["result"] == "VERIFIED"
-        and bag["verified"] == len(bag["items"])
-        and shop["mode"] == "OPEN"
-        and shop["state"] == "SHOP"
-        and utc(bag["verifiedAt"]) < utc(shop["verifiedAt"]),
-        "VENDOR_HANDOFF",
-    )
-    pos = args if mode == "PREVIEW" else plan["item"]
+    require(shop["mode"] == "OPEN" and shop["state"] == "SHOP", "VENDOR_HANDOFF")
+    audit_id = source["auditInvocationId"]
+    audit, _ = receipt(AUDIT, audit_id, capture, now, 600)
+    require(utc(shop["verifiedAt"]) < utc(audit["verifiedAt"]), "VENDOR_AUDIT_ORDER")
+    item = source["item"]
+    fields(item, list(ITEM))
     matches = [
-        i
-        for i in bag["items"]
-        if i["inventoryRow"] == pos["inventoryRow"]
-        and i["inventoryColumn"] == pos["inventoryColumn"]
+        v
+        for v in audit["items"]
+        if v["inventoryRow"] == item["inventoryRow"]
+        and v["inventoryColumn"] == item["inventoryColumn"]
     ]
-    require(len(matches) == 1 and matches[0]["decision"] == "SELL", "VENDOR_SELECTION")
-    item = {k: matches[0][k] for k in ITEM}
+    require(
+        len(matches) == 1 and all(matches[0][key] == item[key] for key in ITEM),
+        "VENDOR_AUDIT_MISMATCH",
+    )
+    require(
+        audit["modifier"] in ("CTRL", "WIN_AS_CTRL")
+        and number(item["inventoryRow"], 1, 5)
+        and number(item["inventoryColumn"], 1, 12)
+        and number(item["width"], 1, 2)
+        and number(item["height"], 1, 4)
+        and item["inventoryRow"] + item["height"] <= 6
+        and item["inventoryColumn"] + item["width"] <= 13
+        and isinstance(item["fingerprint"], str)
+        and len(item["fingerprint"]) == 64
+        and all(c in "0123456789abcdef" for c in item["fingerprint"]),
+        "VENDOR_SELECTION",
+    )
     inputs = dict(
         mode=mode,
-        withdrawInvocationId=withdrawal,
         openInvocationId=opening,
         item=item,
-        modifier=bag["modifier"],
+        modifier=audit["modifier"],
+        auditInvocationId=audit_id,
     )
     if mode == "APPLY":
         require(
-            plan["item"] == item
-            and bag["modifier"] == plan["modifier"]
-            and utc(shop["verifiedAt"]) < utc(plan["verifiedAt"]),
+            audit["modifier"] == plan["modifier"]
+            and utc(audit["verifiedAt"]) < utc(plan["verifiedAt"]),
             "VENDOR_BINDING",
         )
         inputs.update(
@@ -110,11 +111,13 @@ def prepare(request, now):
     return inputs, version
 
 
-def run(request):
+def run(request, *, on_event=None):
     inputs, version = prepare(request, datetime.now(timezone.utc))
     _, inputs, rule, created = bind_capture(SALE, inputs, request["capture"])
     check_catalog(SALE, rule, created)
-    report = stream.invoke(SALE, inputs, expected_version=version, reviewed_rule=rule)
+    report = stream.invoke(
+        SALE, inputs, expected_version=version, reviewed_rule=rule, on_event=on_event
+    )
     out = report["output"]
     apply = inputs["mode"] == "APPLY"
     require(
@@ -126,8 +129,8 @@ def run(request):
                 "mode",
                 "modifier",
                 "item",
-                "withdrawInvocationId",
                 "openInvocationId",
+                "auditInvocationId",
             )
         )
         and out["goldAfter"] - out["goldBefore"] == (out["price"] if apply else 0)
