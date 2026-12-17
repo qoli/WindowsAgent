@@ -107,6 +107,17 @@ def select_section(p, section):
         "layout": p["layout"], "section": section, "after": p["capturedAt"],
     }), p["capturedAt"])
 
+# Only the first property immediately after the header can declare a stack.
+def stack_fraction(sections):
+    if sections[1]:
+        for prefix in ["堆疊數量: ", "Stack Size: "]:
+            line = sections[1][0]
+            if line.startswith(prefix):
+                parts = line[len(prefix):].split("/")
+                if len(parts) == 2 and all([v.strip().isdigit() and len(v.strip()) <= 7 for v in parts]):
+                    return line[len(prefix):]
+    return "-"
+
 def special_items(pid, section, candidates, modifier, budget, items, unresolved, trial=None):
     footer = {"expectedProcessId": pid, "x": 440, "y": 1136}
     probes = 0
@@ -130,12 +141,14 @@ def special_items(pid, section, candidates, modifier, budget, items, unresolved,
         action.call(id="poe2/stash-move", inputs=point)
         # Socketable and fragment slots need more time than the gem list.
         task.sleep(milliseconds=90 if section == None else 140)
-        copy = action.call(id="poe2/stash-copy", inputs=dict(point, modifier=modifier))
+        copy = action.call(id="poe2/snapshot-copy", inputs=dict(point, modifier=modifier))
         if copy["status"] != "FRESH":
             unresolved.append(dict(loc, reason="NO_UPDATE"))
             continue
-        category, rarity, name, fraction = copy["fields"]
-        item = dict(loc, itemClass=category, rarity=rarity, name=name, width=1, height=1)
+        category, rarity, name = copy["fields"]
+        fraction = stack_fraction(copy["sections"])
+        item = dict(loc, itemClass=category, rarity=rarity, name=name, width=1, height=1,
+                    sections=copy["sections"], fingerprint=copy["fingerprint"])
         if fraction != "-":
             size, limit = [int(v.strip()) for v in fraction.split("/")]
             if size < 1 or size > limit:
@@ -383,6 +396,7 @@ def scan(p, inputs, budget):
         }
         if kind in ["NORMAL", "QUAD"]:
             request["expectedTab"] = {"index": index, "count": p["tabCount"]}
+            request["itemDetails"] = True
             request["extentPolicy"] = "ML_GRID"
             request["maxInteriorProbes"] = 4
         report = action.call(id="poe2/stash-scan", inputs=request)
@@ -402,7 +416,13 @@ def scan(p, inputs, budget):
         for cell in report["cells"]:
             if "interiorProbe" in cell:
                 interior += 1
-            if cell.get("copy") == "FRESH":
+            if "extentConflict" in cell:
+                if report["result"] != "PARTIAL" or not cell.get("unresolved") or cell.get("copy") != "FRESH":
+                    fail("SNAPSHOT_SCAN_SOURCE")
+                evidence = {k: cell[k] for k in ["itemClass", "rarity", "name", "sections", "fingerprint", "stackSize", "stackLimit"] if k in cell}
+                unresolved.append(dict(row=cell["row"], column=cell["column"], reason="CLASS_EXTENT_MISMATCH",
+                                       state=cell["state"], extentConflict=cell["extentConflict"], evidence=evidence))
+            elif cell.get("copy") == "FRESH":
                 items.append({k: v for k, v in cell.items() if k not in ["copy", "state", "classWitness", "mlExtent", "interiorProbe"]})
             elif cell.get("unresolved") or cell.get("copy") == "NO_UPDATE":
                 unresolved.append({"row": cell["row"], "column": cell["column"], "reason": cell.get("copy", "EXTENT")})

@@ -14,6 +14,18 @@ import (
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
 )
 
+func snapshotDetail(kind, rarity, name, property string) snapshotObject {
+	return snapshotObject{"status": "FRESH", "fields": []string{kind, rarity, name},
+		"sections": [][]string{{"基底"}, {property}, {}, {"+12 to Strength"}}, "fingerprint": strings.Repeat("b", 64)}
+}
+
+func checkSnapshotDetails(t *testing.T, item snapshotObject) {
+	t.Helper()
+	if item["fingerprint"] != strings.Repeat("b", 64) || !strings.Contains(fmt.Sprint(item["sections"]), "] [] [+12 to Strength]]") {
+		t.Fatal("lost copy data", item)
+	}
+}
+
 // The simulated UI changes independently of the result of a key or click.
 type snapshotUI struct {
 	nested                                            Caller
@@ -296,13 +308,15 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 	case "poe2/stash-scan":
 		u.scans++
 		u.scanned = append(u.scanned, u.tab)
-		if in["mode"] != "ITEMS" || in["modifier"] != "CTRL" || fmt.Sprint(in["expectedProcessId"]) != "7" {
+		if in["itemDetails"] != true || in["mode"] != "ITEMS" || in["modifier"] != "CTRL" || fmt.Sprint(in["expectedProcessId"]) != "7" {
 			return nil, errors.New("invalid scan inputs")
 		}
 		if u.fault == "broken" {
 			return nil, errors.New("broken scan")
 		}
 		cell := snapshotObject{"copy": "FRESH", "state": "OCCUPIED", "width": 1, "height": 1, "row": 1, "column": 1, "itemClass": "Sample", "name": "Distinct", "rarity": "Normal"}
+		detail := snapshotDetail("Sample", "Normal", "Distinct", "Sockets: S")
+		cell["sections"], cell["fingerprint"] = detail["sections"], detail["fingerprint"]
 		out = snapshotObject{"processId": 7, "mode": "ITEMS", "layout": in["layout"], "cells": []snapshotObject{cell}, "result": "COMPLETE"}
 		if u.tab == 4 {
 			return nil, errors.New("used the single-page reader for a scrolling tab")
@@ -319,6 +333,11 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			out["source"], out["times"], out["verifiedTimes"] = "resident-wgc", []string{stamp}, []string{u.stamp()}
 			grid := snapshotObject{"selected": u.tab, "tabCount": 4, "capturedAt": u.stamp()}
 			switch u.fault {
+			case "grid-conflict":
+				delete(cell, "mlExtent")
+				cell["width"], cell["state"], cell["unresolved"] = 2, "UNKNOWN", true
+				cell["extentConflict"] = snapshotObject{"source": "MEASURE", "measuredRow": 1, "measuredColumn": 1, "measuredAt": stamp, "measuredWidth": 2, "measuredHeight": 1, "expectedWidth": 1, "expectedHeight": 1}
+				out["result"] = "PARTIAL"
 			case "grid-selection":
 				grid["selected"] = 2
 			case "grid-count":
@@ -378,9 +397,9 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 				u.section = 2
 			}
 		}
-	case "poe2/stash-copy":
+	case "poe2/snapshot-copy":
 		if u.tab == 4 && in["x"] == int64(72) && in["y"] == int64(322) && in["modifier"] == "CTRL" {
-			out = snapshotObject{"status": "FRESH", "fields": []string{"Sample", "Normal", "Gem", "-"}}
+			out = snapshotDetail("Sample", "Normal", "Gem", "Level: 4")
 			break
 		}
 		u.fixedCopies++
@@ -391,7 +410,7 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			out = snapshotObject{"status": "NO_UPDATE"}
 			break
 		}
-		out = snapshotObject{"status": "FRESH", "fields": []string{"Sample", "Normal", "Example", "3 / 10"}}
+		out = snapshotDetail("Sample", "Normal", "Example", "堆疊數量: 3 / 10")
 	case "poe2/currency-scan":
 		if u.tab != 3 || u.panel != "STASH" {
 			return nil, errors.New("wrong final tab")
@@ -588,7 +607,7 @@ func TestPoE2Snapshot(t *testing.T) {
 		"grid-stale":    "STALE_FRAME", "grid-selection": "TAB_CHANGED", "grid-count": "TAB_CHANGED", "grid-source": "SCAN_SOURCE", "grid-policy": "SCAN_SOURCE", "grid-plan": "SCAN_SOURCE",
 	}
 	for _, test := range []string{
-		"success", "controller", "transition-delay", "settling-label", "forward", "open", "open-stash", "blocked-close", "missing-gem", "unsupported", "counter", "fixed-slot", "fixed-no-update",
+		"success", "grid-conflict", "controller", "transition-delay", "settling-label", "forward", "open", "open-stash", "blocked-close", "missing-gem", "unsupported", "counter", "fixed-slot", "fixed-no-update",
 		"invalid", "guild", "ambiguous", "ignored", "moved", "lost", "stale", "provider", "cancel", "stuck",
 		"section", "not-opened", "broken", "content-changed", "selection-changed", "missed-tab", "stale-section",
 		"late-open", "late-tab", "late-pid", "late-selection", "late-count", "late-stale", "late-child", "changed-known",
@@ -701,8 +720,30 @@ func TestPoE2Snapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := "COMPLETE"
+			if test == "grid-conflict" {
+				want = "PARTIAL"
+				tab := result.Stash.Tabs[0]
+				if tab.Result != "PARTIAL" || len(tab.Items) != 0 || len(tab.Unresolved) != 1 || len(result.Stash.Tabs[3].Items) != 1 {
+					t.Fatal("lost other tabs or promoted conflicting evidence", tab)
+				}
+				gap := tab.Unresolved[0]
+				if gap["state"] != "UNKNOWN" || gap["reason"] != "CLASS_EXTENT_MISMATCH" || gap["width"] != nil || gap["extentConflict"] == nil {
+					t.Fatal(gap)
+				}
+				checkSnapshotDetails(t, gap["evidence"].(snapshotObject))
+			}
 			if test == "missing-gem" || test == "unsupported" || test == "counter" || test == "fixed-no-update" {
 				want = "PARTIAL"
+			}
+			for _, page := range result.Stash.Tabs {
+				for _, item := range page.Items {
+					checkSnapshotDetails(t, item)
+				}
+			}
+			for _, payload := range rep.payloads {
+				if strings.Contains(string(payload), "Strength") {
+					t.Fatal("copy leaked to event")
+				}
 			}
 			if result.Stash.Result != want || len(result.Stash.Tabs) != 4 || u.scans != 2 || u.clicks != 1 || u.section != 2 || u.tab != 3 {
 				t.Fatalf("wrong coverage %+v", result.Stash)
@@ -824,7 +865,7 @@ func (u *trialUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 		}
 		return json.Marshal(snapshotObject{"processId": 7, "capturedAt": stamp, "measurement": "TRIAL_GRID", "checked": 96,
 			"trialCounts": counts, "trialGroup": u.group, "trialPage": page, "candidates": cells})
-	case "poe2/stash-copy":
+	case "poe2/snapshot-copy":
 		if err := u.copyPkg.ValidateInput(in); err != nil {
 			return nil, err
 		}
@@ -835,7 +876,7 @@ func (u *trialUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 		if u.fault == "no-update" {
 			return json.Marshal(snapshotObject{"status": "NO_UPDATE"})
 		}
-		return json.Marshal(snapshotObject{"status": "FRESH", "fields": []string{"Trial", "Normal", "Distinct", "-"}})
+		return json.Marshal(snapshotDetail("Trial", "Normal", "Distinct", "Item Level: 23"))
 	}
 	return u.snapshotUI.Call(ctx, id, in)
 }
@@ -861,7 +902,7 @@ func TestPoE2TrialPages(t *testing.T) {
 		return p
 	}
 	base := snapshotUI{panel: "HUD", section: 2, key: key("snapshot-key"), click: point("snapshot-click"), sectionClick: point("stash-section-click"), move: point("stash-move")}
-	copyPkg := key("stash-copy")
+	copyPkg := key("snapshot-copy")
 	for _, p := range [][2]int{{302, 238}, {364, 240}, {185, 303}, {545, 302}, {284, 221}, {68, 346}} {
 		if base.sectionClick.ValidateInput(snapshotObject{"expectedProcessId": 7, "x": p[0], "y": p[1]}) == nil {
 			t.Fatal("unsafe trial click", p)
@@ -920,6 +961,7 @@ func TestPoE2TrialPages(t *testing.T) {
 				t.Fatal("unverified items", tab)
 			}
 			for i, item := range tab.Items {
+				checkSnapshotDetails(t, item)
 				if item["trialGroup"] != float64(i+1) || item["trialPage"] != float64(i+1) || item["row"] != 8. || item["column"] != 12. || item["section"] != 3. {
 					t.Fatal("lost physical address", item)
 				}
@@ -997,6 +1039,10 @@ func (c *itemScan) Call(ctx context.Context, id string, in snapshotObject) (json
 		}
 		return json.Marshal(snapshotObject{"width": width, "height": height, "processId": pid, "capturedAt": stamp})
 	}
+	detail := id == "poe2/snapshot-copy"
+	if detail {
+		id = "poe2/stash-copy"
+	} // reuse the pointer, ownership and invocation counters
 	raw, err := c.stashCaller.Call(ctx, id, in)
 	if id == "poe2/stash-move" && c.scenario == "class-drift" && c.moves == 2 {
 		return nil, errors.New("move-screen cursor or button readback mismatch")
@@ -1032,6 +1078,9 @@ func (c *itemScan) Call(ctx context.Context, id string, in snapshotObject) (json
 			if c.copies == 2 {
 				return json.RawMessage(`{"status":"NO_UPDATE"}`), nil
 			}
+		}
+		if detail {
+			return json.Marshal(snapshotDetail(kind, "普通", "Sample", "Stack Size: 4 / 40"))
 		}
 		return json.Marshal(snapshotObject{"status": "FRESH", "fields": []string{kind, "普通", "Sample", "-"}})
 	}
@@ -1108,6 +1157,9 @@ func TestPoE2SnapshotItems(t *testing.T) {
 				if scenario != "class-no-tab" {
 					in["expectedTab"] = snapshotObject{"index": 1, "count": 4}
 				}
+			}
+			if scenario == "class-quad" || scenario == "class-interior-ok" || scenario == "class-repeated" {
+				in["itemDetails"] = true
 			}
 			switch scenario {
 			case "class-quad":
@@ -1202,6 +1254,25 @@ func TestPoE2SnapshotItems(t *testing.T) {
 			}
 			if err = json.Unmarshal(out, &result); err != nil {
 				t.Fatal(err)
+			}
+			if in["itemDetails"] == true {
+				var report struct{ Cells []snapshotObject }
+				if err := json.Unmarshal(out, &report); err != nil {
+					t.Fatal(err)
+				}
+				checked := 0
+				for _, cell := range report.Cells {
+					if cell["copy"] == "FRESH" {
+						checkSnapshotDetails(t, cell)
+						if cell["stackSize"] != 4. || cell["stackLimit"] != 40. {
+							t.Fatal("stack lost", cell)
+						}
+						checked++
+					}
+				}
+				if checked == 0 {
+					t.Fatal("no fresh detailed cells")
+				}
 			}
 			wantTime := "2026-01-01T00:00:06Z"
 			if scenario == "class-quad" {
@@ -1347,5 +1418,163 @@ func TestPoE2IndependentUI(t *testing.T) {
 				t.Fatal(err, string(out))
 			}
 		})
+	}
+}
+
+func TestPoE2SnapshotCopyContract(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	loadKey := func(name string) *inputaction.Package {
+		p, err := inputaction.Load(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	cp := loadKey("snapshot-copy")
+	if cp.ValidateExposure(false) == nil || cp.ValidateExposure(true) != nil || cp.Manifest.Gesture != loadKey("gear-copy").Manifest.Gesture {
+		t.Fatal("require internal REVIEW-compatible projection")
+	}
+	for _, point := range [][2]int{{58, 203}, {40, 186}, {364, 348}, {803, 915}, {72, 322}} {
+		in := snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "x": point[0], "y": point[1]}
+		if point[0] == 72 {
+			in["gemViewport"] = true
+		}
+		if err := cp.ValidateInput(in); err != nil {
+			t.Fatal(point, err)
+		}
+	}
+	if cp.ValidateInput(snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "x": 440, "y": 1136}) == nil {
+		t.Fatal("copy on footer")
+	}
+	fresh := snapshotObject{"status": "FRESH", "fields": []any{"手套", "稀有", "測試"}, "sections": []any{[]any{"基底"}, []any{"需求: 35"}, []any{}, []any{"+12 to Strength"}}, "fingerprint": strings.Repeat("a", 64)}
+	if err := cp.ValidateOutput(fresh); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"fingerprint", "sections"} {
+		v := fresh[key]
+		delete(fresh, key)
+		if cp.ValidateOutput(fresh) == nil {
+			t.Fatal("accepted missing", key)
+		}
+		fresh[key] = v
+	}
+	fresh["sections"] = []any{[]any{}, []any{strings.Repeat("字", 129)}}
+	if cp.ValidateOutput(fresh) == nil || cp.ValidateOutput(snapshotObject{"status": "NO_UPDATE", "fingerprint": fresh["fingerprint"]}) == nil {
+		t.Fatal("oversized or stale details accepted")
+	}
+	scan, err := Load(filepath.Join(root, "stash-scan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scan.ValidateInput(snapshotObject{"mode": "ITEMS", "layout": "NORMAL", "modifier": "CTRL", "expectedProcessId": 7, "maxProbes": 1, "itemDetails": true}) == nil {
+		t.Fatal("accepted unpinned detailed scan")
+	}
+}
+
+// The second adjacent QUAD hover spans two columns despite a fresh ring
+// header. The last ring has an independent measurement after the conflict.
+type conflictQuad struct {
+	*stashCaller
+	measured int
+}
+
+func (c *conflictQuad) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	switch id {
+	case "poe2/stash-plan":
+		var origins []snapshotObject
+		for _, i := range []int{1, 2, 3, 5} {
+			origins = append(origins, snapshotObject{"index": i, "width": 1, "height": 1, "predictedClass": "戒指", "similarity": 960, "classGap": 100, "sizeGap": 1000})
+		}
+		return json.Marshal(snapshotObject{"model": "poe2-cross-knn-v3", "sampling": "CROSS", "origins": origins})
+	case "poe2/stash-footprint":
+		c.measured++
+		width := 1
+		if in["column"] == int64(2) {
+			width = 2
+		}
+		return json.Marshal(snapshotObject{"width": width, "height": 1, "processId": 7, "capturedAt": fmt.Sprintf("2026-01-01T00:00:05.%03dZ", c.measured)})
+	case "poe2/snapshot-copy":
+		if _, err := c.stashCaller.Call(ctx, "poe2/stash-copy", in); err != nil {
+			return nil, err
+		}
+		return json.Marshal(snapshotDetail("戒指", "普通", "Sample", "Level: 4"))
+	case "poe2/stash-grid":
+		data, err := c.stashCaller.Call(ctx, id, in)
+		if err != nil {
+			return nil, err
+		}
+		var grid snapshotObject
+		if err = json.Unmarshal(data, &grid); err != nil {
+			return nil, err
+		}
+		top := in["layout"] == "QUAD_TOP"
+		codes := make([]int, 288)
+		for i, v := range grid["cells"].([]any) {
+			cell := v.(snapshotObject)
+			cell["state"], codes[i] = "EMPTY", -1
+			if top && (i < 3 || i == 4) {
+				cell["state"], cell["x"], cell["y"], codes[i] = "OCCUPIED", 40+35*i, 186, 1
+			}
+		}
+		if in["profiles"] == true {
+			grid["profiles"], grid["profileTimes"] = codes, []string{}
+			if top {
+				grid["profileTimes"] = []string{"2026-01-01T00:00:02.1Z", "2026-01-01T00:00:02.2Z"}
+			}
+		}
+		return json.Marshal(grid)
+	}
+	return c.stashCaller.Call(ctx, id, in)
+}
+
+func TestPoE2SnapshotQuadConflict(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg, err := Load(filepath.Join(root, "stash-scan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	move, err := pointeraction.Load(filepath.Join(root, "stash-move"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp, err := inputaction.Load(filepath.Join(root, "snapshot-copy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fault := range []string{"", "new-tab"} {
+		c := &conflictQuad{stashCaller: &stashCaller{move: move, copyPkg: cp, fault: fault}}
+		in := snapshotObject{"mode": "ITEMS", "layout": "QUAD", "expectedProcessId": 7, "modifier": "CTRL", "maxProbes": 3, "extentPolicy": "ML_GRID", "itemDetails": true, "expectedTab": snapshotObject{"index": 1, "count": 4}}
+		raw, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, c, &fixtureReporter{})
+		if c.sweeps != 4 || c.copies != 3 || c.measured != 2 || !c.parked || c.moves != 4 {
+			t.Fatal("unexpected input or verification", c.sweeps, c.copies, c.measured, c.moves, err)
+		}
+		if fault == "new-tab" {
+			if err == nil || !strings.Contains(err.Error(), "selection changed") {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		var report struct {
+			Result string
+			Copied int
+			Cells  []snapshotObject
+		}
+		if err = json.Unmarshal(raw, &report); err != nil {
+			t.Fatal(err)
+		}
+		if report.Result != "PARTIAL" || report.Copied != 3 || report.Cells[2]["copy"] != nil || report.Cells[4]["unresolved"] != nil || report.Cells[4]["mlExtent"] != nil || report.Cells[4]["width"] != 1. {
+			t.Fatal("bad coverage", report.Cells[:5])
+		}
+		for i, source := range []string{"ML_GRID", "MEASURE"} {
+			cell := report.Cells[i]
+			checkSnapshotDetails(t, cell)
+			x, ok := cell["extentConflict"].(snapshotObject)
+			if !ok || cell["unresolved"] != true || x["source"] != source || x["measuredColumn"] != 2. || x["measuredWidth"] != 2. || x["expectedWidth"] != 1. {
+				t.Fatal("missing contradiction", cell)
+			}
+		}
 	}
 }

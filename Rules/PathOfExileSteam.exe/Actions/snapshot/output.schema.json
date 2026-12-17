@@ -23,6 +23,20 @@
     }
   ],
   "$defs": {
+    "extentConflict": {
+      "type": "object", "additionalProperties": false,
+      "required": ["source", "measuredRow", "measuredColumn", "measuredAt", "measuredWidth", "measuredHeight", "expectedWidth", "expectedHeight"],
+      "properties": {
+        "source": {"enum": ["MEASURE", "CLASS_GRID", "ML_GRID"]},
+        "measuredRow": {"type": "integer", "minimum": 1, "maximum": 24},
+        "measuredColumn": {"type": "integer", "minimum": 1, "maximum": 24},
+        "measuredAt": {"type": "string", "minLength": 1, "maxLength": 48},
+        "measuredWidth": {"type": "integer", "minimum": 1, "maximum": 2},
+        "measuredHeight": {"type": "integer", "minimum": 1, "maximum": 4},
+        "expectedWidth": {"type": "integer", "minimum": 1, "maximum": 2},
+        "expectedHeight": {"type": "integer", "minimum": 1, "maximum": 4}
+      }
+    },
     "landingPlan": {
       "type": "object", "additionalProperties": false,
       "required": ["model", "sampling", "points", "profileTimes", "inferenceMs", "readyMs"],
@@ -84,7 +98,7 @@
     "item": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["row", "column", "width", "height", "name", "rarity", "itemClass"],
+      "required": ["row", "column", "width", "height", "name", "rarity", "itemClass", "sections", "fingerprint"],
       "properties": {
         "row": {"type": "integer", "minimum": 1, "maximum": 64},
         "column": {"type": "integer", "minimum": 1, "maximum": 24},
@@ -92,6 +106,14 @@
         "height": {"type": "integer", "minimum": 1, "maximum": 4},
         "name": {"type": "string", "minLength": 1, "maxLength": 80},
         "rarity": {"type": "string", "minLength": 1, "maxLength": 80},
+        "fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "sections": {
+          "type": "array", "minItems": 2, "maxItems": 16,
+          "items": {
+            "type": "array", "maxItems": 48,
+            "items": {"type": "string", "minLength": 1, "maxLength": 128}
+          }
+        },
         "itemClass": {"type": "string", "minLength": 1, "maxLength": 80},
         "stackSize": {"type": "integer", "minimum": 1, "maximum": 9999999},
         "stackLimit": {"type": "integer", "minimum": 1, "maximum": 9999999},
@@ -105,13 +127,32 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["row", "column", "reason"],
+      "if": {"properties": {"reason": {"const": "CLASS_EXTENT_MISMATCH"}}},
+      "then": {"required": ["state", "extentConflict", "evidence"], "properties": {"section": false}},
+      "else": {"properties": {"state": false, "extentConflict": false, "evidence": false}},
       "dependentRequired": {"trialGroup": ["trialPage", "section"], "trialPage": ["trialGroup"]},
       "properties": {
         "row": {"type": "integer", "minimum": 1, "maximum": 64},
         "column": {"type": "integer", "minimum": 1, "maximum": 24},
         "trialGroup": {"type": "integer", "minimum": 1, "maximum": 2},
         "trialPage": {"type": "integer", "minimum": 1, "maximum": 6},
-        "reason": {"enum": ["EXTENT", "NO_UPDATE", "UNKNOWN", "COUNTER"]},
+        "reason": {"enum": ["EXTENT", "NO_UPDATE", "UNKNOWN", "COUNTER", "CLASS_EXTENT_MISMATCH"]},
+        "state": {"enum": ["UNKNOWN", "OCCUPIED"]},
+        "extentConflict": {"$ref": "#/$defs/extentConflict"},
+        "evidence": {
+          "type": "object", "additionalProperties": false,
+          "required": ["itemClass", "rarity", "name", "sections", "fingerprint"],
+          "dependentRequired": {"stackSize": ["stackLimit"], "stackLimit": ["stackSize"]},
+          "properties": {
+            "itemClass": {"$ref": "#/$defs/item/properties/itemClass"},
+            "rarity": {"$ref": "#/$defs/item/properties/rarity"},
+            "name": {"$ref": "#/$defs/item/properties/name"},
+            "sections": {"$ref": "#/$defs/item/properties/sections"},
+            "fingerprint": {"$ref": "#/$defs/item/properties/fingerprint"},
+            "stackSize": {"$ref": "#/$defs/item/properties/stackSize"},
+            "stackLimit": {"$ref": "#/$defs/item/properties/stackLimit"}
+          }
+        },
         "section": {"type": "integer", "minimum": 1, "maximum": 5}
       }
     },

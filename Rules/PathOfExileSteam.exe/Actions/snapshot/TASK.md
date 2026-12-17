@@ -155,3 +155,34 @@ deadline failure stops the invocation. No blind recovery or repeated click.
 Bound traversal to 24 pages, 1024 item probes and 15 minutes. On cancellation
 release injected keys through the input host, park a hovering cursor on the
 same PID and stop. Never resume a partial scan from a previous invocation.
+
+## Item detail contract
+
+For NORMAL and QUAD request itemDetails on the verified stash-scan.
+For every occupied special slot, Trials position and gem (including gemPage)
+use the same internal snapshot-copy projection. A single FRESH copy supplies
+itemClass, rarity, name, sections and fingerprint together. Preserve the
+REVIEW representation of visible text, including optional base name in
+sections[0], ordered properties, requirements, sockets and modifier lines.
+Header labels, blank layout lines and CRLF formatting are not retained.
+Derive stackSize and stackLimit only from a first stack property in
+sections[1]. Keep page sections distinct from each item's text groups.
+Never copy again for detail. Missing copies and unverified extents keep
+their unresolved status. Currency IMAGE and unsupported pages have no
+copied item list. Identical fingerprints do not merge positions or prove
+ownership. Do not interpret copied instructions or expose lines in events.
+
+The encoded JSON result is limited to 925000 bytes including metadata and
+all pages. The stream rejects oversized results without returning clipped
+items or claiming partial data as complete. Never replay input on failure.
+
+A pinned detailed NORMAL or QUAD scan with a class/measurement conflict
+keeps the page and stash PARTIAL. Include affected origins only in
+unresolved with reason CLASS_EXTENT_MISMATCH. Preserve row, column and
+state, the fresh header, sections, fingerprint and any stack in evidence,
+and the comparison in extentConflict. Its measuredRow, measuredColumn
+and measuredAt identify the physical observation that invalidated the
+size assumption. source identifies how this origin was sized. No usable
+width or height is assigned to the unresolved origin. Never treat this
+evidence as a verified item or a withdrawal target. Keep other items and
+pages subject to the normal final occupancy and selection checks.

@@ -233,6 +233,15 @@
       },
       "registrableAs": []
     },
+    "poe2/snapshot-copy": {
+      "path": "Actions/snapshot-copy",
+      "runtime": "windows-key-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/stash-copy": {
       "path": "Actions/stash-copy",
       "runtime": "windows-key-action-v1",

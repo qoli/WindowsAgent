@@ -225,7 +225,7 @@ func (u *gemScrollUI) Call(ctx context.Context, id string, in snapshotObject) (j
 			cells[77]["state"] = "UNKNOWN"
 		}
 		return json.Marshal(snapshotObject{"processId": pid, "times": []string{stamp}, "source": "resident-wgc", "gemScroll": stop, "gemThumb": thumb, "cells": cells})
-	case "poe2/stash-copy":
+	case "poe2/snapshot-copy":
 		if err := u.copyPkg.ValidateInput(in); err != nil {
 			return nil, err
 		}
@@ -248,7 +248,15 @@ func (u *gemScrollUI) Call(ctx context.Context, id string, in snapshotObject) (j
 		if u.fault == "no-update" && r == 7 && c == 1 || u.fault == "upper-copy" && u.copies == 1 {
 			return json.Marshal(snapshotObject{"status": "NO_UPDATE"})
 		}
-		return json.Marshal(snapshotObject{"status": "FRESH", "fields": []string{"Sample", "Normal", "Gem", "-"}})
+		detail := snapshotDetail("Sample", "Normal", "Gem", "Level: 4")
+		if u.fault == "oversized" {
+			lines := make([]string, 16)
+			for i := range lines {
+				lines[i] = strings.Repeat("X", 110)
+			}
+			detail["sections"] = [][]string{{}, lines}
+		}
+		return json.Marshal(detail)
 	}
 	return u.snapshotUI.Call(ctx, id, in)
 }
@@ -274,7 +282,7 @@ func TestPoE2GemScroll(t *testing.T) {
 		return pkg
 	}
 	base := snapshotUI{panel: "HUD", section: 2, key: key("snapshot-key"), click: point("snapshot-click"), sectionClick: point("stash-section-click"), move: point("stash-move")}
-	wheel, cp := point("gem-scroll"), key("stash-copy")
+	wheel, cp := point("gem-scroll"), key("snapshot-copy")
 	if wheel.ValidateExposure(false) == nil || wheel.ValidateExposure(true) != nil {
 		t.Fatal("wheel exposure")
 	}
@@ -368,6 +376,7 @@ func TestPoE2GemScroll(t *testing.T) {
 		{"sparse-multistep", sparse, 160, 4, 53, "COMPLETE"},
 		{"wrapped-level", wrapped, 288, 4, 61, "COMPLETE"},
 		{"dense-large-step", full, 288, 14, 500, "COMPLETE"},
+		{"oversized", full, 288, 14, 500, "limit is 925000"},
 		{"insufficient-overlap", full, 630, 1, 132, "GEM_OVERLAP"},
 		{"capacity", full, 160, 26, 500, "COMPLETE"},
 		{"sparse-one-step", sparse, 300, 2, 53, "COMPLETE"},
@@ -413,6 +422,12 @@ func TestPoE2GemScroll(t *testing.T) {
 			if hovers != u.copies || u.scrolls != tc.scrolls || u.copies != tc.copies {
 				t.Fatalf("unexpected scroll, hover or copy count %d/%d/%d: %v", u.scrolls, hovers, u.copies, err)
 			}
+			if tc.fault == "oversized" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) || len(raw) != 0 || u.tab != 3 {
+					t.Fatal("oversize not rejected", err, u.tab)
+				}
+				return
+			}
 			if tc.want != "COMPLETE" && tc.want != "PARTIAL" {
 				if err == nil || !strings.Contains(err.Error(), tc.want) || u.tab != 4 {
 					t.Fatal(tc.want, err, u.tab)
@@ -436,6 +451,12 @@ func TestPoE2GemScroll(t *testing.T) {
 				t.Fatal(err)
 			}
 			g := result.Stash.Tabs[3]
+			for _, item := range g.Items {
+				checkSnapshotDetails(t, item)
+			}
+			if tc.fault == "dense-large-step" {
+				t.Logf("500 synthetic gems in snapshot: %d bytes", len(raw))
+			}
 			if result.Stash.Result != tc.want || u.offset != 0 || u.tab != 3 {
 				t.Fatal("coverage", result.Stash.Result, u.offset, len(g.Items), len(g.Unresolved))
 			}

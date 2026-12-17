@@ -19,6 +19,20 @@
     "elapsedMs"
   ],
   "$defs": {
+    "extentConflict": {
+      "type": "object", "additionalProperties": false,
+      "required": ["source", "measuredRow", "measuredColumn", "measuredAt", "measuredWidth", "measuredHeight", "expectedWidth", "expectedHeight"],
+      "properties": {
+        "source": {"enum": ["MEASURE", "CLASS_GRID", "ML_GRID"]},
+        "measuredRow": {"type": "integer", "minimum": 1, "maximum": 24},
+        "measuredColumn": {"type": "integer", "minimum": 1, "maximum": 24},
+        "measuredAt": {"type": "string", "minLength": 1, "maxLength": 48},
+        "measuredWidth": {"type": "integer", "minimum": 1, "maximum": 2},
+        "measuredHeight": {"type": "integer", "minimum": 1, "maximum": 4},
+        "expectedWidth": {"type": "integer", "minimum": 1, "maximum": 2},
+        "expectedHeight": {"type": "integer", "minimum": 1, "maximum": 4}
+      }
+    },
     "landingPlan": {
       "type": "object", "additionalProperties": false,
       "required": ["model", "sampling", "points", "profileTimes", "inferenceMs", "readyMs"],
@@ -138,6 +152,7 @@
           "state"
         ],
         "properties": {
+          "extentConflict": {"$ref": "#/$defs/extentConflict"},
           "mlExtent": {"const": true},
           "classWitness": {"type": "integer", "minimum": 1, "maximum": 575},
           "interiorProbe": {
@@ -173,6 +188,14 @@
               "FRESH",
               "NO_UPDATE"
             ]
+          },
+          "fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "sections": {
+            "type": "array", "minItems": 2, "maxItems": 16,
+            "items": {
+              "type": "array", "maxItems": 48,
+              "items": {"type": "string", "minLength": 1, "maxLength": 128}
+            }
           },
           "itemClass": {
             "type": "string",
@@ -220,7 +243,18 @@
         ]},
         "if": {"required": ["mlExtent"]},
         "then": {"required": ["itemClass", "width", "height", "copy"], "properties": {"copy": {"const": "FRESH"}, "state": {"const": "OCCUPIED"}}},
+        "dependentSchemas": {
+          "extentConflict": {
+            "required": ["unresolved", "sections", "width", "height"],
+            "properties": {"state": {"enum": ["UNKNOWN", "OCCUPIED"]}}
+          },
+          "sections": {
+            "required": ["fingerprint", "copy", "name", "rarity", "itemClass"],
+            "properties": {"copy": {"const": "FRESH"}}
+          }
+        },
         "dependentRequired": {
+          "fingerprint": ["sections"],
           "interiorProbe": ["width", "height", "copy"],
           "classWitness": ["itemClass", "width", "height", "copy"],
           "stackSize": [

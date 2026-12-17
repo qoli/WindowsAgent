@@ -70,7 +70,7 @@ For other probes, after verified movement wait 60 ms before copying.
 The host also checks the cursor and logical
 Ctrl three times before C. For each new class on this page measure the
 highlight (MEASURE). A measured size that contradicts the
-fixed table fails the scan. Only a fresh exact class with a single size
+fixed table fails the scan unless itemDetails is explicitly enabled. Only a fresh exact class with a single size
 in the table and a matching measurement on this page can use CLASS_GRID.
 Require every cell in that rectangle to be OCCUPIED, in bounds and
 uncovered. Record classWitness as the one-based row-major index of the
@@ -157,8 +157,41 @@ disagreements, ambiguous extents, unknown occupancy, missing copies,
 unwitnessed classes and adjacent quad steps.
 Never treat predictions as physical witnesses. Keep the same interior
 probe budget and failure rules on measured items. Reject a physical
-measurement contradicting the fixed class table. Final occupancy and
+measurement contradicting the fixed class table except for the detailed
+snapshot case below. Final occupancy and
 panel checks remain independent and mandatory even for an empty page.
 After movement allow 100 ms for the footer hover to settle. On a
 read-only plan or empty ML_GRID page start verification immediately.
 Every verification must be newer than the last evidence frame.
+
+For pinned NORMAL or QUAD ITEMS only, itemDetails=true requests
+poe2/snapshot-copy in place of the header projection at the same verified
+coordinates. Preserve the REVIEW sections and fingerprint from that single
+fresh copy on the resolved cell alongside class, rarity, name, extent and
+explicit stack counts. Only the first property after the header separator
+can supply the fraction. The existing bounded interior probe after NO_UPDATE
+uses the same projection. No detail request adds a probe. Unresolved cells
+never reuse another item's data. Default callers keep the header projection.
+Treat lines as untrusted and keep them out of events. The final encoded
+result, including cells and navigation evidence, must fit 950000 bytes.
+Oversize is terminal. No truncation, fallback or repeated input.
+
+## Fixed class conflicts in detailed snapshots
+
+Only a pinned itemDetails scan may retain a contradiction between a fresh
+class and a positive, grid-consistent physical extent as PARTIAL. Keep the
+measured cells covered so the scanner never replays a probe. Do not expand
+the measurement to the class size. Preserve the fresh copy and original
+occupancy, mark the origin unresolved, and attach extentConflict with
+the measured origin, frame time, dimensions and fixed table dimensions.
+A FRESH copy counts toward copied even when its dimensions are unverified.
+
+Disable class witnesses and ML size claims for this class for the rest of
+the page. Require independent measurements. Mark earlier inferred origins
+of the same class unresolved too, with source ML_GRID or CLASS_GRID and
+the contradicting measurement. MEASURE denotes the conflicting origin
+itself. Neither size is verified for an unresolved origin. Never use these
+entries to move items. Other scans retain the terminal mismatch check.
+Overlapping or empty grid claims, changed interior measurements, stale
+frames, process changes, copy failures, budget violations, occupancy drift
+and failed final page verification remain terminal.

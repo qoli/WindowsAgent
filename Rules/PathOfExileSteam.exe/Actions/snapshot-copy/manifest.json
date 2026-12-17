@@ -1,0 +1,18 @@
+{
+  "title": "Copy bounded item sections at a verified snapshot stash slot",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "schemaVersion": 1,
+  "version": 1,
+  "bindingSource": {"type": "literal-key-v1"},
+  "selector": {"inputField": "modifier"},
+  "gesture": {
+    "type": "copy-fields",
+    "fieldPattern": "\\A(?:物品種類|Item Class): ([^\\x00-\\x1F\\x7F]{1,80})\\r?\\n(?:稀有度|Rarity): ([^\\x00-\\x1F\\x7F]{1,80})\\r?\\n([^\\x00-\\x1F\\x7F]{1,80})\\r?\\n",
+    "sectionDelimiter": "--------",
+    "linePattern": "\\A([^\\x00-\\x1F\\x7F]{1,128})\\z"
+  },
+  "bindings": {"CTRL": {"key": "Key_C"}, "WIN_AS_CTRL": {"key": "Key_C"}},
+  "files": ["input.schema.json", "output.schema.json", "TASK.md"]
+}

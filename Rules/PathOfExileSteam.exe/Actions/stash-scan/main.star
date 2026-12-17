@@ -124,11 +124,27 @@ def park(footer, planned=False):
     action.call(id="poe2/stash-move", inputs=footer)
     task.sleep(milliseconds=100 if planned else 180)
 
+# Only the first property immediately after the header can declare a stack.
+def stack_fraction(sections):
+    if sections[1]:
+        for prefix in ["堆疊數量: ", "Stack Size: "]:
+            line = sections[1][0]
+            if line.startswith(prefix):
+                parts = line[len(prefix):].split("/")
+                if len(parts) == 2 and all([v.strip().isdigit() and len(v.strip()) <= 7 for v in parts]):
+                    return line[len(prefix):]
+    return "-"
+
 def project(entry, result):
     entry["copy"] = result["status"]
     if result["status"] != "FRESH":
         return False
-    item_class, rarity, name, fraction = result["fields"]
+    if "sections" in result:
+        item_class, rarity, name = result["fields"]
+        fraction = stack_fraction(result["sections"])
+        entry.update(sections=result["sections"], fingerprint=result["fingerprint"])
+    else:
+        item_class, rarity, name, fraction = result["fields"]
     entry.update(itemClass=item_class, rarity=rarity, name=name)
     if fraction == "-":
         return item_class not in ["可堆疊通貨", "Stackable Currency"]
@@ -216,9 +232,12 @@ def measure(layout, pid, entry, slots, covered, index, copied, previous):
             return False, previous
     return claim(entry, slots, covered, width, height), previous
 
-def copy_slot(point, modifier, index, copied, phase="COPY"):
+def copy_slot(point, inputs, index, copied, phase="COPY"):
     progress(phase, index, copied)
-    return action.call(id="poe2/stash-copy", inputs=dict(point, modifier=modifier))
+    request = dict(point, modifier=inputs["modifier"])
+    if inputs.get("itemDetails"):
+        return action.call(id="poe2/snapshot-copy", inputs=request)
+    return action.call(id="poe2/stash-copy", inputs=request)
 
 def interior_index(layout, entry, slots):
     # Only a physical measurement with no fresh header is eligible.
@@ -232,7 +251,7 @@ def interior_index(layout, entry, slots):
                 return 0
     return (bottom-1)*(24 if layout == "QUAD" else 12)+right
 
-def read_interior(layout, pid, entry, dest, index, copied, modifier, previous):
+def read_interior(layout, pid, entry, dest, index, copied, inputs, previous):
     progress("INTERIOR_HOVER", index, copied)
     point = {"expectedProcessId": pid, "x": dest["x"], "y": dest["y"]}
     action.call(id="poe2/stash-move", inputs=point)
@@ -249,7 +268,7 @@ def read_interior(layout, pid, entry, dest, index, copied, modifier, previous):
         return {"status": "NO_UPDATE"}, stamp
     if (box["width"], box["height"]) != (entry["width"], entry["height"]):
         fail("Stash interior footprint changed")
-    result = copy_slot(point, modifier, index, copied, "INTERIOR_COPY")
+    result = copy_slot(point, inputs, index, copied, "INTERIOR_COPY")
     proof["status"] = result["status"]
     return result, stamp
 
@@ -281,7 +300,7 @@ def main(ctx):
     cells = []
     occupied, unknown, copied = 0, 0, 0
     covered, probes = {}, 0
-    witnesses, last_origin = {}, None
+    witnesses, conflicts, last_origin = {}, {}, None
     interior_left = ctx.inputs.get("maxInteriorProbes", 0)
     latest = first["latest"]
     slots = {(s["row"], s["column"]): s["state"] for s in first["cells"]} if mode == "ITEMS" else {}
@@ -323,10 +342,13 @@ def main(ctx):
                         task.sleep(milliseconds=140 if layout == "QUAD" else 90)
                     else:
                         task.sleep(milliseconds=60)
-                    result = copy_slot(point, ctx.inputs["modifier"], i+1, copied)
+                    result = copy_slot(point, ctx.inputs, i+1, copied)
                     if result["status"] == "FRESH":
                         kind = result["fields"][0]
-                        if use_class and kind in witnesses:
+                        if kind in conflicts:
+                            # This page no longer supports fixed-size inference for this class.
+                            resolved = False
+                        elif use_class and kind in witnesses:
                             width, height = FIXED_EXTENTS[kind]
                             resolved = claim(entry, slots, covered, width, height, witnesses[kind])
                         elif not use_class and proposal["predictedClass"] in [kind, "UNKNOWN"] and FIXED_EXTENTS.get(kind) == (proposal["width"], proposal["height"]):
@@ -346,14 +368,14 @@ def main(ctx):
                 partial = True
             else:
                 if result == None:
-                    result = copy_slot(point, ctx.inputs["modifier"], i+1, copied)
+                    result = copy_slot(point, ctx.inputs, i+1, copied)
                 if interior_left and result["status"] == "NO_UPDATE" and probes < ctx.inputs["maxProbes"]:
                     index = interior_index(layout, entry, slots)
                     if index:
                         dest = first["cells"][index-1]
                         probes += 1
                         interior_left -= 1
-                        result, latest = read_interior(layout, pid, entry, dest, index, copied, ctx.inputs["modifier"], latest)
+                        result, latest = read_interior(layout, pid, entry, dest, index, copied, ctx.inputs, latest)
                         last_origin = (dest["row"], dest["column"])
                 if not project(entry, result):
                     partial = True
@@ -362,8 +384,19 @@ def main(ctx):
                         kind = entry["itemClass"]
                         if kind in FIXED_EXTENTS:
                             if (entry["width"], entry["height"]) != FIXED_EXTENTS[kind]:
-                                fail("Stash class extent mismatch")
-                            if not ml or (slot["state"] == "OCCUPIED" and FIXED_EXTENTS[kind] == (1, 1)):
+                                if not ctx.inputs.get("itemDetails"):
+                                    fail("Stash class extent mismatch")
+                                # Keep the measured region covered to avoid probing it again.
+                                # Neither dimension pair establishes an actionable item.
+                                expected_w, expected_h = FIXED_EXTENTS[kind]
+                                conflict = dict(measuredRow=entry["row"], measuredColumn=entry["column"],
+                                                measuredWidth=entry["width"], measuredHeight=entry["height"],
+                                                expectedWidth=expected_w, expectedHeight=expected_h, measuredAt=latest)
+                                entry.update(unresolved=True, extentConflict=dict(conflict, source="MEASURE"))
+                                conflicts[kind] = conflict
+                                witnesses.pop(kind, None)
+                                partial = True
+                            elif kind not in conflicts and (not ml or (slot["state"] == "OCCUPIED" and FIXED_EXTENTS[kind] == (1, 1))):
                                 witnesses[kind] = i+1
                     copied += 1
         cells.append(entry)
@@ -380,6 +413,13 @@ def main(ctx):
         fail("Stash occupancy changed")
     if grid:
         verified = check_grid(layout, pid, last["times"][-1], expected, panel)
+    if conflicts:
+        # Earlier predictions relying on a contradicted class are uncertain too.
+        for cell in cells:
+            conflict = conflicts.get(cell.get("itemClass"))
+            if conflict and ("mlExtent" in cell or "classWitness" in cell):
+                source = "ML_GRID" if "mlExtent" in cell else "CLASS_GRID"
+                cell.update(unresolved=True, extentConflict=dict(conflict, source=source))
     result = "PARTIAL" if partial or (unknown and mode != "ITEMS") else "COMPLETE"
     progress(result, len(cells), copied)
     report = {"schemaVersion": 2, "mode": mode, "layout": layout, "processId": pid,
