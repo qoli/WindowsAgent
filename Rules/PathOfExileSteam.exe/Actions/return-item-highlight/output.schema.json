@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "capturedAt",
+    "source",
+    "matches"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "capturedAt": {
+      "type": "string",
+      "pattern": "Z$",
+      "minLength": 1,
+      "maxLength": 48
+    },
+    "source": {
+      "const": "resident-wgc"
+    },
+    "matches": {
+      "type": "boolean"
+    }
+  }
+}

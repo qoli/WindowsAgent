@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "action.poe2.return-item"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "capturedAt",
+        "tabIndex",
+        "tabCount",
+        "layout",
+        "row",
+        "column",
+        "width",
+        "height",
+        "inventoryRow",
+        "inventoryColumn",
+        "fingerprint"
+      ],
+      "properties": {
+        "phase": {
+          "enum": [
+            "CHECK",
+            "PLANNED",
+            "PICK_PENDING",
+            "HELD",
+            "PLACE_PENDING",
+            "VERIFIED"
+          ]
+        },
+        "capturedAt": {
+          "type": "string",
+          "pattern": "Z$",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "tabIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "tabCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "layout": {
+          "enum": [
+            "QUAD",
+            "NORMAL"
+          ]
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "inventoryRow": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "inventoryColumn": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    }
+  }
+}

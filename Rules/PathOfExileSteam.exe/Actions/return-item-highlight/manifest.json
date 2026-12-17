@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 2,
+  "version": 1,
+  "title": "Measure one exact backpack hover or stash placement footprint and its boundaries",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "permissions": {
+    "memory": null,
+    "file": null,
+    "screen": {
+      "operations": [
+        "readRegions"
+      ],
+      "captureMode": "resident-wgc",
+      "maxCalls": 1,
+      "maxPixels": 49152
+    }
+  },
+  "limits": {
+    "wallTimeMs": 6000,
+    "maxSteps": 2600000,
+    "maxResultBytes": 8192,
+    "maxLogBytes": 512
+  },
+  "entrypoint": "main.star",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json"
+  ]
+}
