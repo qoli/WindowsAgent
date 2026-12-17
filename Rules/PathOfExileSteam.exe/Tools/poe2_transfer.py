@@ -45,10 +45,12 @@ def from_preview(request, report, now):
     )
     when = utc(plan["verifiedAt"])
     require(age(when, when, now, 600) == "recent", "GEM_PREVIEW_EXPIRED", ref)
-    keys = ["kind", "level"]
-    if plan["method"] == "POSITIONED":
-        keys += ["inventoryRow", "inventoryColumn"]
-    gems = [{k: v[k] for k in keys} for v in plan["items"]]
+    gems = []
+    for item in plan["items"]:
+        keys = ["kind", "name" if item["kind"] == "CUT_SUPPORT" else "level"]
+        if plan["method"] == "POSITIONED":
+            keys += ["inventoryRow", "inventoryColumn"]
+        gems.append({k: item[k] for k in keys})
     require(
         json.dumps(gems, sort_keys=True) == json.dumps(request["gems"], sort_keys=True),
         "GEM_SELECTION",

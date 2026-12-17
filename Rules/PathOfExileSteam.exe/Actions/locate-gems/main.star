@@ -1,6 +1,8 @@
 CLASSES = {"SKILL": "未切割的技能寶石", "SUPPORT": "未切割的輔助寶石", "SPIRIT": "未切割的精魂寶石"}
 
 def header(gem):
+    if gem["kind"] == "CUT_SUPPORT":
+        return ["輔助寶石", "寶石", gem["name"]]
     kind = CLASSES[gem["kind"]]
     return [kind, "通貨", "%s（等級 %d）" % (kind, gem["level"])]
 

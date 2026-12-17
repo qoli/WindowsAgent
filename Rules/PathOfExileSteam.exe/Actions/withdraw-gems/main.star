@@ -4,6 +4,8 @@ Y = [823, 893, 963, 1033, 1103]
 CLASSES = {"SKILL": "未切割的技能寶石", "SUPPORT": "未切割的輔助寶石", "SPIRIT": "未切割的精魂寶石"}
 
 def header(gem):
+    if gem["kind"] == "CUT_SUPPORT":
+        return ["輔助寶石", "寶石", gem["name"]]
     kind = CLASSES[gem["kind"]]
     return [kind, "通貨", "%s（等級 %d）" % (kind, gem["level"])]
 
@@ -191,6 +193,11 @@ def quick(state, item, point):
         fail("WITHDRAW_DESTINATION_MISMATCH")
     action.clear_on_failure()
 
+def identity(gem):
+    if gem["kind"] == "CUT_SUPPORT":
+        return dict(kind=gem["kind"], name=gem["name"])
+    return dict(kind=gem["kind"], level=gem["level"])
+
 def positioned(state, item, x, y):
     pid = state["pid"]
     pick = {"expectedProcessId": pid, "x": (x*3+2)//4, "y": (y*3+2)//4}
@@ -202,14 +209,16 @@ def positioned(state, item, x, y):
     placement = {
         "expectedProcessId": pid, "tabIndex": state["index"],
         "inventoryRow": item["inventoryRow"], "inventoryColumn": item["inventoryColumn"],
-        "kind": item["kind"], "level": item["level"], "modifier": state["modifier"],
+        "modifier": state["modifier"],
     }
+    placement.update(identity(item))
     if state.get("paged"):
         placement["tabCount"] = state["tabs"]
     placed = action.call(id="poe2/place-held-gem", inputs=placement)
     fresh(state, placed, placed["verifiedAt"])
     if (placed["result"] != "VERIFIED" or placed["tabIndex"] != state["index"] or
-        any([placed[k] != item[k] for k in ["kind", "level", "inventoryRow", "inventoryColumn"]])):
+        identity(placed) != identity(item) or
+        any([placed[k] != item[k] for k in ["inventoryRow", "inventoryColumn"]])):
         fail("WITHDRAW_PLACEMENT_MISMATCH")
 
 def move_one(state, item, slot):
@@ -288,7 +297,7 @@ def locate(state, mode, count, requests):
     args = dict(mode=mode, expectedProcessId=state["pid"], tabIndex=state["index"],
                 tabCount=state["tabs"], expectedCount=count, after=state["stamp"])
     if requests:
-        args.update(modifier=state["modifier"], gems=[dict(kind=g["kind"], level=g["level"]) for g in requests])
+        args.update(modifier=state["modifier"], gems=[identity(g) for g in requests])
     out = action.call(id="poe2/locate-gems", inputs=args)
     fresh(state, out, out["verifiedAt"])
     if (out["tabIndex"] != state["index"] or out["tabCount"] != state["tabs"] or

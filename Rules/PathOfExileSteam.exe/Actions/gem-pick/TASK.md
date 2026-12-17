@@ -1,4 +1,4 @@
-# Pick up one verified uncut gem
+# Pick up one verified uncut or named support gem
 
 Internal left click only on one of the 12 × 7 visible gem cell centres
 including the shifted centres after a verified continuation row

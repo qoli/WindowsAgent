@@ -94,14 +94,21 @@ def main(ctx):
     panel(state)
     move(target)
     copied = action.call(id="poe2/inventory-copy", inputs=dict(target, modifier=args["modifier"]))
-    kind = CLASSES[args["kind"]]
-    if copied["status"] != "FRESH" or copied["fields"] != [kind, "通貨", "%s（等級 %d）" % (kind, args["level"])]:
+    if args["kind"] == "CUT_SUPPORT":
+        expected_header = ["輔助寶石", "寶石", args["name"]]
+    else:
+        kind = CLASSES[args["kind"]]
+        expected_header = [kind, "通貨", "%s（等級 %d）" % (kind, args["level"])]
+    if copied["status"] != "FRESH" or copied["fields"] != expected_header:
         fail("WITHDRAW_DESTINATION_MISMATCH")
     move(footer)
     if bag(state) != expected:
         fail("PLACEMENT_BAG_CHANGED")
     panel(state)
     event(state, "VERIFIED")
-    return {"processId": pid, "tabIndex": args["tabIndex"], "inventoryRow": row, "inventoryColumn": col,
-            "kind": args["kind"], "level": args["level"], "result": "VERIFIED",
+    result = {"processId": pid, "tabIndex": args["tabIndex"], "inventoryRow": row, "inventoryColumn": col,
+            "kind": args["kind"], "result": "VERIFIED",
             "verifiedAt": state["stamp"], "source": "resident-wgc", "elapsedMs": elapsed()}
+    key = "name" if args["kind"] == "CUT_SUPPORT" else "level"
+    result[key] = args[key]
+    return result

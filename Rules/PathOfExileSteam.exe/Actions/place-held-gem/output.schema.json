@@ -7,7 +7,6 @@
     "tabIndex",
     "inventoryColumn",
     "kind",
-    "level",
     "result",
     "verifiedAt",
     "source",
@@ -15,15 +14,97 @@
     "inventoryRow"
   ],
   "properties": {
-    "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
-    "tabIndex": {"type": "integer", "minimum": 1, "maximum": 24},
-    "inventoryColumn": {"type": "integer", "minimum": 1, "maximum": 12},
-    "kind": {"enum": ["SKILL", "SPIRIT", "SUPPORT"]},
-    "level": {"type": "integer", "minimum": 1, "maximum": 20},
-    "result": {"const": "VERIFIED"},
-    "verifiedAt": {"type": "string", "minLength": 1, "maxLength": 48},
-    "source": {"const": "resident-wgc"},
-    "elapsedMs": {"type": "integer", "minimum": 0, "maximum": 20000},
-    "inventoryRow": {"type": "integer", "minimum": 1, "maximum": 5}
-  }
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "tabIndex": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "inventoryColumn": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 12
+    },
+    "kind": {
+      "enum": [
+        "SKILL",
+        "SPIRIT",
+        "SUPPORT",
+        "CUT_SUPPORT"
+      ]
+    },
+    "level": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20
+    },
+    "result": {
+      "const": "VERIFIED"
+    },
+    "verifiedAt": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48
+    },
+    "source": {
+      "const": "resident-wgc"
+    },
+    "elapsedMs": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20000
+    },
+    "inventoryRow": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 80,
+      "pattern": "^[一-鿿]+ (I|II|III)$"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "const": "CUT_SUPPORT"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "not": {
+        "required": [
+          "level"
+        ]
+      }
+    },
+    {
+      "not": {
+        "anyOf": [
+          {
+            "properties": {
+              "kind": {
+                "const": "CUT_SUPPORT"
+              }
+            }
+          },
+          {
+            "required": [
+              "name"
+            ]
+          }
+        ]
+      },
+      "required": [
+        "level"
+      ]
+    }
+  ]
 }

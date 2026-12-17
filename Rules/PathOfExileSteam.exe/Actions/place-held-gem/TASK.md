@@ -1,4 +1,4 @@
-# Place one uncut gem already held for a verified empty cell
+# Place one uncut or named support gem already held for a verified empty cell
 
 This is the placement phase of withdraw-gems. It may also be used independently
 for a confirmed pending pickup that stopped before issuing any placement click.
@@ -12,7 +12,7 @@ identify an arbitrary held item by its appearance.
 Use the open keyboard inventory with the pinned personal gem page at
 2560×1440 on the Traditional Chinese Steam client. Pass the expected PID,
 tabIndex, inventoryRow (1–5, default 5), inventoryColumn (1–12), kind,
-level and explicit CTRL or
+level (or name including Roman tier for CUT_SUPPORT) and explicit CTRL or
 WIN_AS_CTRL copy modifier. Never invoke on an unverified held item.
 
 1. Verify the same tab, move without pressing to the reserved cell and
@@ -26,7 +26,7 @@ WIN_AS_CTRL copy modifier. Never invoke on an unverified held item.
    the vacancy check. Never click to diagnose a failed check.
 3. Place once, park over the inventory footer and require the exact single-cell
    EMPTY to OCCUPIED delta. Copy the destination once and compare its fresh
-   class, rarity and full localised level name. Recheck grid and selected tab.
+   class, rarity and full localised name including the requested level or tier. Recheck grid and selected tab.
    Return VERIFIED with timestamps. Only the caller verifies the stash delta.
 
 Use resident WGC and foreground copy only. Copy overwrites the clipboard.

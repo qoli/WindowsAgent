@@ -3,7 +3,7 @@ name: poe2-snapshot
 description: Take or refresh the character, stash and Currency snapshot in one stream, read a saved snapshot, or count fixed Currency slots.
 ---
 
-For targeted uncut gem lookup use [poe2-gems](../poe2-gems/SKILL.md).
+For targeted cut support or uncut gem lookup use [poe2-gems](../poe2-gems/SKILL.md).
 No full snapshot is required.
 
 # Take a snapshot

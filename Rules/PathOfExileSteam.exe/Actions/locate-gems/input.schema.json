@@ -52,21 +52,26 @@
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "kind",
-              "level"
+              "kind"
             ],
             "properties": {
               "kind": {
                 "enum": [
                   "SKILL",
                   "SPIRIT",
-                  "SUPPORT"
+                  "SUPPORT",
+                  "CUT_SUPPORT"
                 ]
               },
               "level": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 20
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[一-鿿]+ (I|II|III)$"
               }
             },
             "if": {
@@ -82,7 +87,45 @@
                   "maximum": 5
                 }
               }
-            }
+            },
+            "oneOf": [
+              {
+                "properties": {
+                  "kind": {
+                    "const": "CUT_SUPPORT"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "not": {
+                  "required": [
+                    "level"
+                  ]
+                }
+              },
+              {
+                "not": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "kind": {
+                          "const": "CUT_SUPPORT"
+                        }
+                      }
+                    },
+                    {
+                      "required": [
+                        "name"
+                      ]
+                    }
+                  ]
+                },
+                "required": [
+                  "level"
+                ]
+              }
+            ]
           },
           "minItems": 1,
           "maxItems": 12

@@ -21,7 +21,7 @@ local trade cookie lives only in the gitignored `Tools/.env`.
 | Install all supplied native `.build` files in the Windows Build Planner | [poe2-buildplanner-install](Skills/poe2-buildplanner-install/SKILL.md) |
 | Observe UI state, switch mode, open or close a panel, select a stash tab or section | [poe2-ui](Skills/poe2-ui/SKILL.md) |
 | Read a character panel, personal stash index or fixed currency amounts | [poe2-snapshot](Skills/poe2-snapshot/SKILL.md) |
-| Locate or withdraw uncut gems across scrolling rows, or audit gem groups | [poe2-gems](Skills/poe2-gems/SKILL.md) |
+| Locate or withdraw cut support gems by full name and tier or uncut gems across scrolling rows, or audit gem groups | [poe2-gems](Skills/poe2-gems/SKILL.md) |
 | Check gear by fingerprint or move approved entries to the backpack for Anna preparation | [poe2-items](Skills/poe2-items/SKILL.md) |
 | Classify stash review entries for sale to an NPC, salvage or keeping, or confirm a cleanup batch | [poe2-stash-cleanup](Skills/poe2-stash-cleanup/SKILL.md) |
 | Search for Instant Buyout items, recheck a listing, compare asking prices and gold fees | [poe2-market](Skills/poe2-market/SKILL.md) |
@@ -112,7 +112,7 @@ Chinese keyboard UI. For copying reuse the configured PC's binding in
   Use only the requested capability. A full snapshot owns its transitions.
 - For independent gear checks and backpack-only movement use [poe2-items](Skills/poe2-items/SKILL.md).
 - For scrolling gem lookup and confirmed transfers use [poe2-gems](Skills/poe2-gems/SKILL.md).
-- For uncut gems pin the personal gem tab sorted by level at the top.
+- For cut supports and uncut gems pin the personal gem tab sorted by level at the top.
   Bind the current PID, tab index and footer count. Use `poe2/withdraw-gems`
   with QUICK or reserved POSITIONED cells, or `poe2/return-gem` for one
   identified backpack cell. PREVIEW never clicks. APPLY requires explicit

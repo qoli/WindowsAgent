@@ -18,6 +18,8 @@ type pagedUI struct {
 	binding, pick *pointeraction.Package
 	held          []string
 	moved         [][]string
+	cut           []string
+	probes        int
 }
 
 func (u *pagedUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
@@ -37,6 +39,9 @@ func (u *pagedUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 	case "poe2/inventory-move":
 		return json.RawMessage("{}"), nil
 	case "poe2/inventory-copy":
+		if u.fault == "cut-bag" {
+			return json.Marshal(snapshotObject{"status": "FRESH", "fields": []string{"輔助寶石", "寶石", "元素武裝 I"}})
+		}
 		return json.Marshal(snapshotObject{"status": "FRESH", "fields": u.moved[len(u.moved)-1]})
 	case "poe2/gem-placement":
 		return json.Marshal(snapshotObject{"row": in["row"], "column": in["column"], "highlight": u.held != nil, "green": 170, "quadrants": 4, "lit": 300, "source": "resident-wgc", "capturedAt": u.stamp(), "processId": 7})
@@ -71,6 +76,21 @@ func (u *pagedUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 		if r == len(u.sizes)-1 && c == 1 {
 			fields = []string{"未切割的輔助寶石", "通貨", "未切割的輔助寶石（等級 2）", "-"}
 		}
+		if u.cut != nil && r == 13 && c < len(u.cut) {
+			fields = []string{"輔助寶石", "寶石", u.cut[c], "-"}
+			if u.fault == "cut-class" {
+				fields[0] = "技能寶石"
+			}
+			if u.fault == "cut-rarity" {
+				fields[1] = "通貨"
+			}
+			if id == "poe2/stash-copy" && c == 2 {
+				u.probes++
+				if u.fault == "cut-changed" && u.probes > 1 {
+					fields[2] = "元素武裝 I"
+				}
+			}
+		}
 		if id == "poe2/stash-copy" {
 			if err := u.copyPkg.ValidateInput(in); err != nil {
 				return nil, err
@@ -98,6 +118,14 @@ func (u *pagedUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 		if u.fault == "partial" && len(u.moved) == 2 {
 			return nil, errors.New("uncertain click")
 		}
+		if u.cut != nil {
+			if r != 13 || c != 2 {
+				return nil, errors.New("wrong support")
+			}
+			u.cut = append(u.cut[:c], u.cut[c+1:]...)
+			// Compact the rest of this multi-row group.
+			r = len(u.sizes) - 1
+		}
 		u.sizes[r]--
 		if u.sizes[r] == 0 {
 			u.sizes = append(u.sizes[:r], u.sizes[r+1:]...)
@@ -124,26 +152,60 @@ func TestPoE2PagedWithdrawal(t *testing.T) {
 		fault, want string
 		clicks      int
 	}{
+		{"cut-preview", "PLANNED", 0},
+		{"cut-quick", "VERIFIED", 1},
+		{"cut-positioned", "VERIFIED", 1},
+		{"cut-changed", "WITHDRAW_SOURCE", 0},
+		{"cut-bag", "DESTINATION_MISMATCH", 1},
+		{"cut-tier", "LOCATE_MISSING", 0},
+		{"cut-class", "LOCATE_MISSING", 0},
+		{"cut-rarity", "LOCATE_MISSING", 0},
+		{"cut-prefix", "schema", 0},
+		{"cut-level", "schema", 0},
+		{"cut-legacy", "schema", 0},
 		{"positioned", "VERIFIED", 2}, {"preview", "PLANNED", 0}, {"ok", "VERIFIED", 2}, {"unread", "VERIFIED", 2}, {"partial", "uncertain click", 2}, {"wrong-count", "LOCATE_FOOTER", 0}, {"stale", "STALE", 0}, {"bad-thumb", "GEM_SCROLL", 0}, {"reordered", "GROUPS_CHANGED", 0}, {"unapproved", "schema", 0},
 	} {
 		t.Run(tc.fault, func(t *testing.T) {
 			ui := &snapshotUI{panel: "STASH", tab: 4, mode: "KEYBOARD", move: point("stash-move"), fault: tc.fault}
 			g := &gemScrollUI{snapshotUI: ui, paged: true, step: 288, wheel: point("gem-scroll"), sizes: []int{1, 4, 4, 7, 1, 3, 1, 5, 4, 2, 5, 8, 2, 12, 12, 12, 2}}
+			cut := strings.HasPrefix(tc.fault, "cut-")
+			count := 85
+			if cut {
+				count = 88
+				g.sizes[len(g.sizes)-1] = 5
+			}
 			g.copyPkg, _ = inputaction.Load(filepath.Join(root, "stash-copy"))
 			g.init()
 			u := &pagedUI{gemScrollUI: g, binding: point("gem-window-click"), pick: point("gem-pick")}
-			if u.total != 85 {
+			if u.total != count {
 				t.Fatal(u.total)
 			}
-			in := snapshotObject{"mode": "PREVIEW", "scope": "PAGED", "expectedProcessId": 7, "tabIndex": 4, "tabCount": 4, "method": "QUICK", "expectedCount": 85, "modifier": "CTRL", "gems": []any{snapshotObject{"kind": "SKILL", "level": 14}, snapshotObject{"kind": "SUPPORT", "level": 2}}}
-			if tc.fault != "preview" {
+			in := snapshotObject{"mode": "PREVIEW", "scope": "PAGED", "expectedProcessId": 7, "tabIndex": 4, "tabCount": 4, "method": "QUICK", "expectedCount": count, "modifier": "CTRL", "gems": []any{snapshotObject{"kind": "SKILL", "level": 14}, snapshotObject{"kind": "SUPPORT", "level": 2}}}
+			if cut {
+				u.cut = []string{"元素武裝 I", "元素武裝 I", "元素武裝 II", "元素武裝 II", "延長持續時間 I"}
+				named := snapshotObject{"kind": "CUT_SUPPORT", "name": "元素武裝 II"}
+				in["gems"] = []any{named}
+				switch tc.fault {
+				case "cut-tier":
+					named["name"] = "元素武裝 III"
+				case "cut-prefix":
+					named["name"] = "元素武裝"
+				case "cut-level":
+					named["level"] = 2
+				case "cut-legacy":
+					delete(in, "scope")
+					delete(in, "tabCount")
+					in["expectedCount"] = 70
+				}
+			}
+			if tc.fault != "preview" && tc.fault != "cut-preview" && tc.fault != "cut-legacy" {
 				in["mode"] = "APPLY"
 				in["reviewedAt"] = "1970-01-01T00:16:39Z"
-				in["expectedGroups"] = []any{1, 4, 4, 7, 1, 3, 1, 5, 4, 2, 5, 8, 2, 38}
+				in["expectedGroups"] = []any{1, 4, 4, 7, 1, 3, 1, 5, 4, 2, 5, 8, 2, count - 47}
 				in["confirmation"] = "WITHDRAW_GEMS_ONLY"
 			}
 			switch tc.fault {
-			case "positioned":
+			case "positioned", "cut-positioned":
 				in["method"] = "POSITIONED"
 				for i, g := range in["gems"].([]any) {
 					g.(snapshotObject)["inventoryRow"] = 1
@@ -161,10 +223,22 @@ func TestPoE2PagedWithdrawal(t *testing.T) {
 			if len(u.moved) != tc.clicks || !strings.Contains(fmt.Sprint(string(out), err), tc.want) {
 				t.Fatalf("clicks=%d output=%s err=%v", len(u.moved), out, err)
 			}
+			if cut && err == nil {
+				var result struct {
+					Items []struct {
+						Name                    string
+						SourceRow, SourceColumn int
+					}
+					Verified int
+				}
+				if json.Unmarshal(out, &result) != nil || len(result.Items) != 1 || result.Items[0].Name != "元素武裝 II" || result.Items[0].SourceRow != 14 || result.Items[0].SourceColumn != 3 || result.Verified != tc.clicks || strings.Count(strings.Join(u.cut, ","), "元素武裝 II") != 2-tc.clicks {
+					t.Fatal(string(out), u.cut)
+				}
+			}
 			if tc.fault == "partial" && !strings.Contains(fmt.Sprintf("%s", rep.payloads), "ITEM_VERIFIED") {
 				t.Fatal("lost verified progress")
 			}
-			if err == nil && (u.offset != 0 || u.total != 85-tc.clicks || !strings.Contains(string(out), fmt.Sprintf(`"remainingCount":%d`, u.total))) {
+			if err == nil && (u.offset != 0 || u.total != count-tc.clicks || !strings.Contains(string(out), fmt.Sprintf(`"remainingCount":%d`, u.total))) {
 				t.Fatal(string(out))
 			}
 		})

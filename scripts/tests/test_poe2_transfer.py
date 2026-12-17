@@ -137,6 +137,42 @@ class Transfer(TestCase):
                 t.run("gems", req, t.Progress())
             invoke.assert_called_once()
 
+    def test_cut_support_exact_approval(self):
+        gem = dict(kind="CUT_SUPPORT", name="元素武裝 II")
+        ask = dict(
+            previewInvocationId=REF, confirmation="WITHDRAW_GEMS_ONLY", gems=[gem]
+        )
+        report = evidence()
+        report.update(
+            actionId=t.GEMS,
+            output=dict(
+                scope="PAGED",
+                mode="PREVIEW",
+                method="QUICK",
+                source="resident-wgc",
+                result="PLANNED",
+                verified=0,
+                verifiedAt=AT,
+                tabIndex=8,
+                tabCount=10,
+                initialCount=88,
+                remainingCount=88,
+                modifier="CTRL",
+                processId=7,
+                groups=[40, 48],
+                items=[dict(gem, sourceRow=14, sourceColumn=3)],
+            ),
+        )
+        self.assertEqual(t.from_preview(ask, report, NOW)["gems"], [gem])
+        for gems in (
+            [gem, gem],
+            [dict(gem, name="元素武裝 I")],
+            [dict(gem, name="延長持續時間 II")],
+            [dict(kind="SUPPORT", level=2)],
+        ):
+            with self.assertRaises(t.StateError):
+                t.from_preview(dict(ask, gems=gems), report, NOW)
+
     def test_progress(self):
         p = t.Progress()
         for phase in ("QUICK_CLICK", "ITEM_VERIFIED", "QUICK_CLICK", "BAG_PENDING"):

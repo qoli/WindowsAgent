@@ -1,4 +1,4 @@
-# Withdraw uncut gems from the selected personal gem tab
+# Withdraw uncut or named support gems from the selected personal gem tab
 
 Use at a safe town or hideout on the Traditional Chinese Steam client with
 the keyboard HUD at 2560×1440, default scale. Require an empty cursor, no
@@ -11,7 +11,7 @@ the stash footer. Read the selected tab index, used count and current PID.
 
 Pass mode PREVIEW or APPLY, expectedProcessId, tabIndex (one-based),
 expectedCount (used count), modifier (CTRL or the explicit WIN_AS_CTRL
-mapping), method and a list of gems. Each entry identifies one SKILL,
+mapping), method and a list of gems. Each uncut entry identifies one SKILL,
 SUPPORT or SPIRIT gem by kind and level. Repeat entries for duplicates.
 Request 1–12 gems, leaving at least one gem on the tab. PREVIEW scans and
 copies without clicking. APPLY requires explicit permission and repeats all
@@ -77,6 +77,13 @@ For any 2–500 occupied gems across up to 64 measured rows set scope to
 PAGED and include tabCount and an explicit method. This path requires
 a readable footer and starts at the top. The original single-view contract
 and its 180 second limit remain available when scope is absent.
+
+A PAGED request can include `{"kind":"CUT_SUPPORT","name":"元素武裝 II"}`
+without level. Use a Traditional Chinese name followed by one space and
+I, II or III. Each entry reserves one interchangeable copy by full header.
+QUICK and POSITIONED must both verify the exact class 輔助寶石, rarity 寶石
+and name including tier at the source and destination. Never infer quality
+or select by a stored coordinate.
 
 PREVIEW reserves capacity and calls locate-gems SEARCH without item clicks.
 APPLY requires WITHDRAW_GEMS_ONLY, the exact preview groups as expectedGroups

@@ -1,4 +1,4 @@
-# Locate uncut gems across a pinned level-sorted tab
+# Locate uncut or named support gems across a pinned level-sorted tab
 
 Require a safe town or hideout, Traditional Chinese default 2560×1440
 keyboard stash, unfiltered level sorting, visible footer, released controls,
@@ -11,7 +11,9 @@ Require complete contiguous occupancy with 64-pixel continuations following
 full rows and 107-pixel group boundaries, verified two-row or larger
 overlaps and consistent footer before and after. At most 64 rows and 500
 items. Match each request to a distinct freshly copied localized kind and
-level. NO_UPDATE cannot establish identity. Report skipped copies. Fail
+level for uncut gems. CUT_SUPPORT uses the full name including tier
+instead of level. Require exactly 輔助寶石, 寶石, the supplied name and the
+non-stack dash. Match each request once in traversal order. NO_UPDATE cannot establish identity. Report skipped copies. Fail
 if any request lacks proof. Stop copying when all targets are located.
 Recheck the viewport after copying. Reconfirm every traversed row on return.
 A location is evidence only and must never directly authorize a click.

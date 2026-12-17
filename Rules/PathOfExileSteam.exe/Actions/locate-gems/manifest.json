@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": 1,
-  "title": "Locate uncut gems across a pinned level-sorted tab",
+  "version": 2,
+  "title": "Locate uncut or named support gems across a pinned level-sorted tab",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
   "taskDocument": "TASK.md",
