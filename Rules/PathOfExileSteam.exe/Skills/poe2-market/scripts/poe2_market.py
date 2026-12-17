@@ -114,10 +114,20 @@ def run(data):
         with trade_client() as client:
             report = fetch(client, league, data["searchId"], [data["id"]])
             return {**report, "quota": client.quotas}
-    fields(data, ["league", "query"], ["sort", "limit"])
+    fields(data, ["league", "query"], ["sort", "limit", "mode"])
     validate(data["query"])
     sort, limit = data.get("sort", {"price": "asc"}), data.get("limit", 10)
     require(sort in ({"price": "asc"}, {"price": "desc"}) and number(limit, 1, 10))
+    if "mode" in data:
+        require(data["mode"] == "SEARCH_URL")
+        payload = json.dumps(
+            {"query": data["query"], "sort": sort}, separators=(",", ":"), allow_nan=False
+        )
+        return {
+            "mode": "SEARCH_URL",
+            "searchUrl": f"https://{HOST}/trade2/search/poe2/{quote(league, safe='')}?q="
+            + quote(payload, safe=""),
+        }
     with trade_client() as client:
         report = search(client, league, data["query"], sort, limit)
         return {**report, "quota": client.quotas}

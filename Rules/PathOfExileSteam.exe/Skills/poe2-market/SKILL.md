@@ -70,6 +70,25 @@ OTHER means no supported TLS category was available. Never infer an HTTP
 status or login failure from TLS. A fetch HTTP 403 marked as a challenge
 is MARKET_CHALLENGE. Do not refresh credentials or retry either error.
 
+## Official search in Arc
+
+When the player requests Arc, including after a blocked API search, preserve
+the API error and use the original search request to generate an official link:
+
+```sh
+jq '.mode = "SEARCH_URL"' request.json | Rules/PathOfExileSteam.exe/Tools/harness.sh market
+```
+
+This offline mode validates the league, query and sort without a session or
+network request. The website controls pagination. The API fetch limit stays
+local. Exact listing lookups and travel do not use this mode.
+
+Check Arc CDP availability and open the returned `searchUrl` in a background
+tab. Read the official page's filters, result count, availability and quotes.
+Report Arc as the source and how many results were inspected. If challenged,
+stop for the player. Never replay the API request, automate a challenge,
+or infer API recovery from website success. A link supplies no travel ticket.
+
 ## Compare
 
 Compare amounts within each currency and account for gold separately.

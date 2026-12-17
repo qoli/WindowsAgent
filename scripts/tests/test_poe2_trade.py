@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from email.message import Message
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -167,6 +168,28 @@ class TradeTests(unittest.TestCase):
         report = market.run(LOOKUP)
         self.assertNotIn("sensitive_", json.dumps(report))
         return report["listings"][0]["travelRef"]
+
+    def test_official_search_url_is_offline_and_preserves_filters(self):
+        request = json.loads(
+            (RULE / "Skills/poe2-market/references/search.json").read_text()
+        )
+        request.update(mode="SEARCH_URL", sort={"price": "desc"})
+        with patch.object(market, "trade_client") as client:
+            url = urlsplit(market.run(request)["searchUrl"])
+            self.assertEqual(url.scheme, "https")
+            self.assertEqual(url.netloc, HOST)
+            self.assertEqual(url.path, "/trade2/search/poe2/Example%20League")
+            self.assertEqual(
+                json.loads(parse_qs(url.query)["q"][0]),
+                {"query": request["query"], "sort": request["sort"]},
+            )
+            for bad in [dict(request, mode="BAD"), dict(LOOKUP, mode="SEARCH_URL")]:
+                with self.assertRaises(StateError):
+                    market.run(bad)
+            request["query"]["filters"]["trade_filters"]["filters"]["fee"] = {"max": 1}
+            with self.assertRaises(StateError):
+                market.run(request)
+            client.assert_not_called()
 
     def test_gold_fee_is_output_only(self):
         sample = RULE / "Skills/poe2-market/references/search.json"
