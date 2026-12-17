@@ -7,6 +7,7 @@ import http.client
 import io
 import json
 import os
+import platform
 import re
 import secrets
 import ssl
@@ -23,7 +24,7 @@ from poe2_trade_limits import BUCKETS, locked_ledger, private_home
 
 HOST = "www.pathofexile.com"
 API = "/api/trade2/"
-AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
+AGENT = f"WindowsAgent-PoE2-Trade Python/{platform.python_version()}"
 INVALID = "MARKET_INVALID_RESPONSE"
 ENV_PATH = Path(__file__).resolve().with_name(".env")
 COOKIE_NAMES = ("POESESSID", "cf_clearance")

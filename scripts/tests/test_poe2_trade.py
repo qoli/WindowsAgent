@@ -213,7 +213,10 @@ class TradeTests(unittest.TestCase):
             self.assertIn("sensitive_session", headers["cookie"])
             self.assertEqual(headers["x-requested-with"], "XMLHttpRequest")
             self.assertEqual(headers["referer"], "https://www.pathofexile.com/trade2")
-            self.assertIn("Chrome/156.0.0.0 Safari/537.36", headers["user-agent"])
+            self.assertEqual(
+                headers["user-agent"],
+                f"WindowsAgent-PoE2-Trade Python/{sys.version.split()[0]}",
+            )
 
     def test_empty_results_skip_fetch(self):
         self.responses.append(Reply({"id": "sample", "total": 0, "result": []}))
