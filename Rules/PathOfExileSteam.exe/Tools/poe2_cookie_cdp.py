@@ -20,7 +20,8 @@ import urllib.request
 from pathlib import Path
 
 from poe2_evidence import StateError
-from poe2_trade_limits import private_file, private_home
+from poe2_paths import config_dir
+from poe2_trade_limits import private_directory, private_file
 
 SITE = "pathofexile.com"
 POESESSID_PATTERN = re.compile(r"[A-Za-z0-9._~-]{1,4096}")
@@ -34,13 +35,8 @@ class CookieRefreshError(Exception):
         super().__init__(message)
 
 
-def cookie_env_path(value=None):
-    if value:
-        return Path(value).expanduser().resolve()
-    configured = os.environ.get("POE2_COOKIE_ENV")
-    if configured:
-        return Path(configured).expanduser().resolve()
-    path = private_home() / "market.env"
+def cookie_env_path():
+    path = private_directory(config_dir()) / "market.env"
     private_file(path)
     return path
 
@@ -345,11 +341,10 @@ def main():
         description="Read the logged-in pathofexile.com cookie from Arc CDP into .env"
     )
     parser.add_argument("--cdp-base", default="")
-    parser.add_argument("--env-file", default="")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
     try:
-        target = cookie_env_path(args.env_file)
+        target = cookie_env_path()
     except StateError as exc:
         print(f"[ERROR] {exc.detail['code']}", file=sys.stderr)
         return 2

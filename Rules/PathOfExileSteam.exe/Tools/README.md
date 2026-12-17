@@ -97,6 +97,24 @@ The Harness reads public sources. The command plans searches, compares
 supplied evidence and manages an explicitly configured private collection.
 It uses the standard library and needs no PC or account.
 
+## Private PoE2 state
+
+[poe2_paths.py](poe2_paths.py) owns the shared PoE2 storage root. It defaults
+to `~/.local/state/windowsagent/poe2`. Set `XDG_STATE_HOME` to an absolute
+state directory to relocate the whole tree together. Before first use run
+
+```sh
+root="${XDG_STATE_HOME:-$HOME/.local/state}/windowsagent/poe2"
+(umask 077 && mkdir -p "$root/config" "$root/trade")
+```
+
+Keep both subdirectories owner-only (0700) and files private (0600).
+With all clients stopped, move the current controls and credentials into
+`config/controls.json` and `config/market.env`. Move the intact trade ledger
+and lock to `trade/` together. Confirm the database and settings before
+retiring old copies. Character snapshots and map data stay under
+`userProfile/` and `map-waypoints/`. No command searches legacy directories.
+
 ## Trade session
 
 `harness.sh market` belongs to [market](../Skills/poe2-market/SKILL.md).
@@ -117,11 +135,9 @@ python3 Rules/PathOfExileSteam.exe/Tools/poe2_cookie_cdp.py
 
 The script reads browser cookies through CDP, picks `POESESSID` and optional
 `cf_clearance` for `pathofexile.com`, and updates the owner-only
-file `market.env` in the private trade directory with `POESESSID`,
+file `config/market.env` under the [shared root](#private-poe2-state) with `POESESSID`,
 `POE_CF_CLEARANCE` and `POE_COOKIE`. It prints no cookie value and makes no
-trade request. Create the private directory below before first use.
-The reader, market and travel commands all accept `POE2_COOKIE_ENV` to select
-a specific file. The former checkout-local file is no longer read by default.
+trade request. The reader, market and travel commands share this file.
 Process environment `POE_COOKIE` or `POESESSID` /
 `POE_CF_CLEARANCE` overrides that file. `POE2_CDP_BASE` overrides the default
 `http://localhost:9222` CDP endpoint.
@@ -138,10 +154,8 @@ Cloudflare challenge or 429 never triggers a cookie refresh. The commands
 keep no cookie jar and never open a sign-in page. Never commit `market.env` or copy
 credentials into requests, shell history or reports.
 
-The trade commands use an existing owner-only directory outside the checkout
-for cooldowns and short-lived hideout tickets. The default is
-`~/.config/windowsagent/poe2-trade`; the operator can set `POE2_TRADE_HOME`
-to an absolute private directory for a different profile.
+The trade commands use `trade/trade.sqlite3` and `trade/trade.lock` under
+the same root for cooldowns and short-lived hideout tickets.
 
 ```sh
 printf '%s\n' '{"mode":"STATUS"}' | Rules/PathOfExileSteam.exe/Tools/harness.sh market
@@ -186,8 +200,7 @@ with the same ticket and that value. A second prompt stops the operation.
 the configured PC. Only the full snapshot uses input and the clipboard.
 Both accept fresh native capture metadata on stdin. For a full snapshot
 the watcher binds the capture PID and Rule generation to one stream.
-The optional private file `$XDG_CONFIG_HOME/windowsagent/poe2/controls.json`
-(`~/.config` by default) maps each configured PC's normalized hostname or
+The optional file `config/controls.json` under the [shared root](#private-poe2-state) maps each configured PC's normalized hostname or
 IP to `CTRL` or `WIN_AS_CTRL`. Use mode 0600. A PC without an entry uses
 standard Ctrl. A malformed setting stops the request. Never probe keys or
 change bindings on a failed scan. The file contains no input permissions.

@@ -97,13 +97,15 @@ class TradeTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.home = Path(temp.name)
-        self.env_file = self.home / ".env"
+        root = Path(temp.name).resolve() / "windowsagent/poe2"
+        self.home = root / "trade"
+        self.env_file = root / "config/market.env"
+        for folder in (self.home, self.env_file.parent):
+            folder.mkdir(parents=True, mode=0o700)
         self.env = patch.dict(
             os.environ,
             {
-                "POE2_TRADE_HOME": temp.name,
-                "POE2_COOKIE_ENV": str(self.env_file),
+                "XDG_STATE_HOME": temp.name,
                 "POE_COOKIE": "",
                 "POESESSID": "",
                 "POE_CF_CLEARANCE": "",
@@ -138,6 +140,8 @@ class TradeTests(unittest.TestCase):
             encoding="utf-8",
         )
 
+        target.chmod(0o600)
+
     def issue(self, value="sensitive_session", clearance="sensitive_cf"):
         self.write_env(value, clearance)
 
@@ -169,8 +173,8 @@ class TradeTests(unittest.TestCase):
         return report["listings"][0]["travelRef"]
 
     def test_private_cookie_path_is_shared_across_processes(self):
-        del os.environ["POE2_COOKIE_ENV"]
-        target = self.home.resolve() / "market.env"
+        target = self.env_file
+        self.assertNotEqual(target.parent, self.home)
         self.assertEqual(cookie_cdp.cookie_env_path(), target)
         self.write_env("private_session", "private_cf", target)
         target.chmod(0o600)

@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 import poe2_player_state as profile
+from poe2_paths import state_root
 from poe2_evidence import StateError, fields, number, read_input, require, utc
 
 
@@ -34,13 +35,8 @@ def user_profile(name, *, create=False):
         and not any(c in name for c in "/\\:"),
         "INVALID_CHARACTER_NAME",
     )
-    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    root = state / "windowsagent/poe2/userProfile"
-    require(
-        root.is_absolute()
-        and not root.resolve().is_relative_to(Path(__file__).resolve().parents[3]),
-        "PRIVATE_PROFILE_REQUIRED",
-    )
+    root = state_root() / "userProfile"
+    require(not root.is_symlink(), "PRIVATE_PROFILE_REQUIRED")
     private_dir(root, create=create)
     return private_dir(root / name, create=create)
 

@@ -9,6 +9,7 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 
+from poe2_paths import state_root
 from poe2_evidence import StateError, fields, number, read_input, require, utc
 
 ACTION = "poe2/map-waypoints"
@@ -22,7 +23,7 @@ def cache_file(chapter):
     require(number(chapter, 1, 4), "MAP_CHAPTER")
     profile = os.environ.get("POE2_MAP_PROFILE", "default")
     require(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", profile), "MAP_PROFILE")
-    root = Path.home() / ".local/state/windowsagent/poe2/map-waypoints/v1"
+    root = state_root() / "map-waypoints/v1"
     return root / profile / f"chapter-{chapter}.json"
 
 

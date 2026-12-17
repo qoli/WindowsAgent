@@ -19,7 +19,7 @@ The [market command](scripts/poe2_market.py) uses the
 [shared trade client](../../Tools/README.md#trade-session) on the Harness
 host. It requires Python 3.10+ and `cryptography` on POSIX. No game,
 profile authorization or device input is involved. The shared cookie header
-is maintained in the private trade profile’s `market.env` with
+is maintained in `config/market.env` under the [shared root](../../Tools/README.md#private-poe2-state) with
 [poe2_cookie_cdp.py](../../Tools/poe2_cookie_cdp.py) from Arc. If the cookie is
 missing or invalid, the site returns 401, or a read response lacks the
 `Account` quota rule, the command automatically calls that refresh once and
@@ -74,7 +74,7 @@ Rules/PathOfExileSteam.exe/Tools/harness.sh market < request.json
 
 For MARKET_TLS_ERROR report bucket (search or fetch) and tlsCategory.
 OTHER means no supported TLS category was available. Never infer an HTTP
-status or login failure from TLS. A fetch HTTP 403 marked as a challenge
+status or login failure from TLS. A search or fetch HTTP 403 marked as a challenge
 is MARKET_CHALLENGE. Do not refresh credentials or retry either error.
 
 ## Compare

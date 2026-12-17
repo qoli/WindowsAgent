@@ -18,6 +18,7 @@ import windowsagent_client as agent
 import poe2_stream as stream
 from poe2_currency import capture_bytes, fixed_slots
 from poe2_rule import generation
+from poe2_paths import config_dir
 from poe2_evidence import StateError, age, fields, number, read_input, require, utc
 
 ACTION = "poe2/snapshot"
@@ -56,8 +57,7 @@ def copy_modifier():
     host = urlsplit(
         agent.normalize_base_url(os.environ["WINDOWS_AGENT_HTTP_ORIGIN"])
     ).hostname
-    root = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    path = root / "windowsagent" / "poe2" / "controls.json"
+    path = config_dir() / "controls.json"
     try:
         with path.open("rb") as config:
             bindings = read_input(config)

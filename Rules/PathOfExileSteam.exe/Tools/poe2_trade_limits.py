@@ -9,6 +9,7 @@ import time
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
+from poe2_paths import state_root
 from poe2_evidence import StateError, require
 
 CHECKOUT = Path(__file__).resolve().parents[3]
@@ -17,12 +18,10 @@ TRIPLE = re.compile(r"^([0-9]{1,10}):([0-9]{1,10}):([0-9]{1,10})$")
 
 
 def private_home():
-    configured = os.getenv("POE2_TRADE_HOME")
-    folder = (
-        Path(configured)
-        if configured
-        else Path.home() / ".config/windowsagent/poe2-trade"
-    )
+    return private_directory(state_root() / "trade")
+
+
+def private_directory(folder):
     require(folder.exists(), "TRADE_HOME_NOT_CONFIGURED")
     require(
         os.name == "posix"

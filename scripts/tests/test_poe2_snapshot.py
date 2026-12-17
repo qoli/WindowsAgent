@@ -191,7 +191,7 @@ class Snapshot(unittest.TestCase):
 
     def test_capture_pins_the_pid_generation_and_pc_binding_in_one_stream(self):
         frame = self.fresh_capture()
-        config = self.folder / "windowsagent" / "poe2" / "controls.json"
+        config = self.folder / "windowsagent" / "poe2" / "config" / "controls.json"
         config.parent.mkdir(parents=True)
         config.write_text('{"pc-one":"WIN_AS_CTRL","pc-two":"CTRL"}')
         for host, binding in [
@@ -203,7 +203,7 @@ class Snapshot(unittest.TestCase):
                 self.subTest(host=host),
                 patch.dict(
                     os.environ,
-                    XDG_CONFIG_HOME=str(self.folder),
+                    XDG_STATE_HOME=str(self.folder),
                     WINDOWS_AGENT_HTTP_ORIGIN=f"http://{host}:8787",
                 ),
                 patch.object(snapshot.stream, "invoke") as run,
@@ -219,7 +219,7 @@ class Snapshot(unittest.TestCase):
         with (
             patch.dict(
                 os.environ,
-                XDG_CONFIG_HOME=str(self.folder),
+                XDG_STATE_HOME=str(self.folder),
                 WINDOWS_AGENT_HTTP_ORIGIN="http://pc-one:8787",
             ),
             patch.object(snapshot.stream, "invoke") as run,
@@ -252,7 +252,7 @@ class Snapshot(unittest.TestCase):
         with (
             patch.dict(
                 os.environ,
-                XDG_CONFIG_HOME=str(self.folder),
+                XDG_STATE_HOME=str(self.folder),
                 WINDOWS_AGENT_HTTP_ORIGIN="http://localhost",
             ),
             patch.object(snapshot.agent, "health"),
@@ -289,7 +289,7 @@ class Snapshot(unittest.TestCase):
             patch.dict(
                 os.environ,
                 WINDOWS_AGENT_HTTP_ORIGIN=origin,
-                XDG_CONFIG_HOME=str(self.folder),
+                XDG_STATE_HOME=str(self.folder),
             ),
             patch.object(snapshot.agent, "health"),
             patch.object(
