@@ -15,6 +15,7 @@ import (
 )
 
 type gemScrollUI struct {
+	paged bool
 	*snapshotUI
 	wheel                          *pointeraction.Package
 	copyPkg                        *inputaction.Package
@@ -143,7 +144,7 @@ func (u *gemScrollUI) Call(ctx context.Context, id string, in snapshotObject) (j
 		if err := u.wheel.ValidateInput(in); err != nil {
 			return nil, err
 		}
-		if u.views < 3 || u.counts != 1 {
+		if !u.paged && (u.views < 3 || u.counts != 1) {
 			return nil, errors.New("unverified scroll")
 		}
 		u.scrolls++
@@ -310,7 +311,7 @@ func TestPoE2GemScroll(t *testing.T) {
 			u := &gemScrollUI{snapshotUI: &ui, wheel: wheel, copyPkg: cp, sizes: wrapped, step: 288}
 			u.init()
 			raw, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), snapshot, input, u, &fixtureReporter{})
-			if u.tab != tc.start || u.tabKeys != tc.keys || u.jumps != tc.jumps || u.offset != 0 || strings.Count(strings.Join(u.children, " "), "poe2/select-stash-tab") != len(u.children) || u.clicks != 0 {
+			if u.tab != tc.start || u.tabKeys != tc.keys || u.jumps != tc.jumps || u.offset != 0 || strings.Count(strings.Join(u.children, " "), "poe2/select-stash-tab")+strings.Count(strings.Join(u.children, " "), "poe2/gem-window") != len(u.children) || u.clicks != 0 {
 				t.Fatalf("unexpected navigation for %+v: %v, %v", tc, u.commands, err)
 			}
 			if tc.want != "COMPLETE" && tc.want != "PARTIAL" {

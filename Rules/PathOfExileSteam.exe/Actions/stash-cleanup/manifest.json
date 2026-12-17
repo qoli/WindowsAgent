@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 1,
+  "version": 2,
   "title": "Review modifiers or withdraw confirmed gear, plain flasks and charms to the backpack",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

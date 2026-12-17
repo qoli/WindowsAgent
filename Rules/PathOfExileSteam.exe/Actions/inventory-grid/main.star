@@ -43,7 +43,17 @@ def blue_margins(pixels, x):
                 return False
     return True
 
-def cell(pixels, x):
+def shaded_icon(pixels, x):
+    # A dark helmet opening can mask the inner edge of a two-cell icon.
+    # Require the outer blue background across all six scanlines.
+    for y in range(0, 12, 2):
+        for dx in [-32, -30, -28, -26]:
+            v = pixels[y*848+x+dx]
+            if v%256 < 48 or v%256-max(v//65536, v//256%256) < 32:
+                return False
+    return True
+
+def cell(pixels, x, right_occupied=False):
     dark, mid, lit, colour = 0, 0, 0, 0
     for y in range(0, 12, 2):
         for dx in range(-30, 30, 2):
@@ -61,6 +71,9 @@ def cell(pixels, x):
     if 4 <= dark and dark <= 38 and 100 <= mid and mid <= 158 and not lit and not colour:
         return "EMPTY"
     if mid >= 145 and dark <= 15 and (colour >= 60 or (colour >= 18 and lit >= 20)):
+        return "OCCUPIED"
+    if (right_occupied and dark > 15 and dark <= 22 and mid >= 150 and
+        colour >= 80 and lit >= 36 and shaded_icon(pixels, x)):
         return "OCCUPIED"
     if mid == 180 and lit >= 150 and blue_margins(pixels, x):
         return "OCCUPIED"
@@ -94,6 +107,10 @@ def main(ctx):
         if current != pid:
             return job.fail(code="INVENTORY_PROCESS", message="Foreground changed during inventory sweep")
         stamps.append(stamp)
-        for x in CENTERS:
-            cells.append(cell(row, x))
+        line = [cell(row, x) for x in CENTERS]
+        # Only independent, first-pass neighbours can corroborate a cell.
+        for i, v in enumerate(line):
+            if v == "UNKNOWN" and i < 11 and line[i+1] == "OCCUPIED":
+                v = cell(row, CENTERS[i], right_occupied=True)
+            cells.append(v)
     return {"processId": pid, "source": "resident-wgc", "times": stamps, "cells": cells}

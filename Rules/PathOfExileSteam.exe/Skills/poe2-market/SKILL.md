@@ -63,6 +63,11 @@ Rules/PathOfExileSteam.exe/Tools/harness.sh market < request.json
    relax filters, change identity, retry beyond the single automatic refresh
    or report a cached quote as live.
 
+For MARKET_TLS_ERROR report bucket (search or fetch) and tlsCategory.
+OTHER means no supported TLS category was available. Never infer an HTTP
+status or login failure from TLS. A fetch HTTP 403 marked as a challenge
+is MARKET_CHALLENGE. Do not refresh credentials or retry either error.
+
 ## Compare
 
 Compare amounts within each currency and account for gold separately.

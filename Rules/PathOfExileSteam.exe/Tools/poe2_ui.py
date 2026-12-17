@@ -41,7 +41,10 @@ def prepare(request):
         else:
             limit = {"FRAGMENTS": 3, "SOCKETABLES": 5}.get(args["layout"], 0)
             require(number(args["section"], 1, limit), "UI_SECTION")
-    capture = request["capture"]
+    return bind_capture(action, args, request["capture"])
+
+
+def bind_capture(action, args, capture):
     rule, fg = capture["rule"], capture["foreground"]
     pid = fg["process_id"]
     generation(rule)
@@ -58,8 +61,7 @@ def prepare(request):
     return action, dict(args, expectedProcessId=pid), rule, utc(capture["created_at"])
 
 
-def run(request):
-    action, inputs, rule, created = prepare(request)
+def check_catalog(action, rule, created):
     client, origin = stream.connection()
     route = rule["actions"]["url"]
     with agent.request(client, "GET", origin + route, 5, "UI catalog") as response:
@@ -81,7 +83,13 @@ def run(request):
         -2 <= (datetime.now(timezone.utc) - created).total_seconds() <= 30,
         "UI_STALE_CAPTURE",
     )
-    if finite:
+    return client, origin, runtime
+
+
+def run(request):
+    action, inputs, rule, created = prepare(request)
+    client, origin, runtime = check_catalog(action, rule, created)
+    if action == OBSERVE:
         expected = precondition(client, origin, rule)
         payload = {"actionId": action, "inputs": inputs, "expectedRule": expected}
         with agent.request(

@@ -22,7 +22,7 @@
       ],
       "properties": {
         "phase": {
-          "enum": ["BASELINE", "READ", "SETTLE", "COMPLETE", "PARTIAL", "PREFLIGHT", "READY", "CHECK_SOURCE", "QUICK_CLICK", "CHECK_DESTINATION", "ITEM_VERIFIED", "VERIFIED"]
+          "enum": ["BAG_PRECLICK", "BAG_PENDING", "BASELINE", "READ", "SETTLE", "COMPLETE", "PARTIAL", "PREFLIGHT", "READY", "CHECK_SOURCE", "QUICK_CLICK", "CHECK_DESTINATION", "ITEM_VERIFIED", "VERIFIED"]
         },
         "mode": {"enum": ["REVIEW", "WITHDRAW"]},
         "tabIndex": {"type": "integer", "minimum": 1, "maximum": 24},

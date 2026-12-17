@@ -55,7 +55,7 @@
               "width": {"type": "integer", "minimum": 1, "maximum": 2},
               "height": {"type": "integer", "minimum": 1, "maximum": 4},
               "fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-              "decision": {"enum": ["SELL", "SALVAGE"]}
+              "decision": {"enum": ["SELL", "SALVAGE", "BACKPACK"]}
             }
           }
         }

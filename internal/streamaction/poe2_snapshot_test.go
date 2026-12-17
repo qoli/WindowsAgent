@@ -62,7 +62,7 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		if u.rail != "" {
 			out["rail"] = u.rail
 		}
-	case "poe2/ensure-keyboard-ui", "poe2/open-stash", "poe2/open-character", "poe2/close-panel", "poe2/open-inventory", "poe2/observe-ui", "poe2/select-stash-tab", "poe2/select-stash-section":
+	case "poe2/place-held-gem", "poe2/gem-window", "poe2/locate-gems", "poe2/ensure-keyboard-ui", "poe2/open-stash", "poe2/open-character", "poe2/close-panel", "poe2/open-inventory", "poe2/observe-ui", "poe2/select-stash-tab", "poe2/select-stash-section":
 		u.children = append(u.children, id)
 		path, err := filepath.Abs(filepath.Join("../../Rules/PathOfExileSteam.exe/Actions", strings.TrimPrefix(id, "poe2/")))
 		if err != nil {

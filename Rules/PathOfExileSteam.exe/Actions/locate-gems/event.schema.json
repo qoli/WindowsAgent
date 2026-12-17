@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "action.poe2.locate-gems"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "matched",
+        "capturedAt"
+      ],
+      "properties": {
+        "phase": {
+          "enum": [
+            "READ",
+            "UP",
+            "DOWN",
+            "MATCH",
+            "RESTORED",
+            "FOCUS"
+          ]
+        },
+        "matched": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12
+        },
+        "capturedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "Z$"
+        }
+      }
+    }
+  }
+}

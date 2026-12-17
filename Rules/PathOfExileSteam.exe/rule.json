@@ -578,6 +578,46 @@
         "interruptible": true
       },
       "registrableAs": []
+    },
+    "poe2/gem-window": {
+      "path": "Actions/gem-window",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": [],
+      "exposure": "internal"
+    },
+    "poe2/locate-gems": {
+      "path": "Actions/locate-gems",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/gem-window-click": {
+      "path": "Actions/gem-window-click",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/check-item": {
+      "path": "Actions/check-item",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
     }
   },
   "ephemeralActionSequence": {

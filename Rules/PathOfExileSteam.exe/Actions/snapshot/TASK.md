@@ -19,6 +19,7 @@ restore prior clipboard contents. Only click the verified personal stash
 label, verified pinned list rows or fixed section buttons. No item clicks,
 transfers, crafting, purchases or combat.
 
+Use the internal gem-window Action for measured views, footer OCR and verified scroll steps.
 For a single gem page, supply the one-based `gemTab` of a known pinned
 tab. Start on a recognized keyboard personal stash page. Verify the
 selection, navigate to that index, require GEMS_VISIBLE and run the

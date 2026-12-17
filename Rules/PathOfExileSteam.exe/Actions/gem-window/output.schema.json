@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "count",
+        "at"
+      ],
+      "properties": {
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 500
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "Z$"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rows",
+        "states",
+        "stop",
+        "thumb",
+        "at",
+        "occupied",
+        "unknown",
+        "overlap",
+        "shift"
+      ],
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 284,
+            "maximum": 964
+          },
+          "minItems": 1,
+          "maxItems": 11
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "EMPTY",
+                "OCCUPIED",
+                "UNKNOWN"
+              ]
+            },
+            "minItems": 12,
+            "maxItems": 12
+          },
+          "minItems": 1,
+          "maxItems": 11
+        },
+        "stop": {
+          "enum": [
+            "TOP",
+            "MIDDLE",
+            "BOTTOM",
+            "OTHER"
+          ]
+        },
+        "thumb": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 257,
+            "maximum": 995
+          },
+          "minItems": 0,
+          "maxItems": 2
+        },
+        "at": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "Z$"
+        },
+        "occupied": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 132
+        },
+        "unknown": {
+          "type": "boolean"
+        },
+        "overlap": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 11
+        },
+        "shift": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 740
+        }
+      }
+    }
+  ]
+}

@@ -208,3 +208,42 @@ func TestPoE2InventoryRailProbe(t *testing.T) {
 		})
 	}
 }
+
+func TestPoE2ShadedHelmet(t *testing.T) {
+	for _, tc := range []struct{ fault, want string }{{"ok", "OCCUPIED"}, {"isolated", "UNKNOWN"}, {"broken-margin", "UNKNOWN"}, {"too-dark", "UNKNOWN"}} {
+		t.Run(tc.fault, func(t *testing.T) {
+			b := &gridBroker{pixel: func(x, y int) int {
+				if y == 1138 {
+					return 0x674e33
+				}
+				if y < 1028 || y >= 1040 {
+					return 0
+				}
+				if x >= 1770 && x < 1832 && tc.fault != "isolated" {
+					return 0x121263
+				}
+				dx := x - 1731
+				if dx < -32 || dx >= 30 {
+					return 0
+				}
+				if tc.fault == "broken-margin" && dx == -28 && y == 1030 {
+					return 0x444444
+				}
+				if dx < -2 {
+					return 0x090940
+				}
+				if dx < 12 {
+					return 0x787878
+				}
+				if dx < 24 && tc.fault != "too-dark" {
+					return 0x161616
+				}
+				return 0
+			}}
+			cells, err := runGrid(t, b)
+			if err != nil || cells[36] != tc.want {
+				t.Fatalf("got %v %v", cells, err)
+			}
+		})
+	}
+}

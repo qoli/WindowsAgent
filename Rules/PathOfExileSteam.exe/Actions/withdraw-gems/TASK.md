@@ -3,8 +3,10 @@
 Use at a safe town or hideout on the Traditional Chinese Steam client with
 the keyboard HUD at 2560×1440, default scale. Require an empty cursor, no
 overlay or pressed controls, and exclusive input and clipboard access. Open
-the personal gem tab sorted by level at the top with no filters and up to
-seven fully visible rows. One group may occupy two rows. Pin the tab list. Leave the pointer on
+the personal gem tab sorted by level at the top with no filters.
+Use [paged withdrawals](#paged-withdrawals) for scrolling or continuation
+rows. Without scope the single-view path permits up to seven fully visible
+rows with one group spanning two rows. Pin the tab list. Leave the pointer on
 the stash footer. Read the selected tab index, used count and current PID.
 
 Pass mode PREVIEW or APPLY, expectedProcessId, tabIndex (one-based),
@@ -40,7 +42,7 @@ Example gem lists for the two methods follow.
 {"method":"POSITIONED","gems":[{"kind":"SUPPORT","level":1,"inventoryRow":2,"inventoryColumn":8}]}
 ```
 
-## Verification and interruption
+## Single-view verification and interruption
 
 1. Verify the selected page and inventory. Run a fresh ITEMS scan. Require
    complete occupancy and matching count, class, rarity and full localised
@@ -68,3 +70,25 @@ can leave an item on the cursor. Completed transfers remain in place.
 Inspect the last event, cursor and both panels before any further action.
 Never replay ambiguous clicks. No deposits, cutting, trading, currency,
 tab changes, scrolling or filtering.
+
+## Paged withdrawals
+
+For any 2–500 occupied gems across up to 64 measured rows set scope to
+PAGED and include tabCount and an explicit method. This path requires
+a readable footer and starts at the top. The original single-view contract
+and its 180 second limit remain available when scope is absent.
+
+PREVIEW reserves capacity and calls locate-gems SEARCH without item clicks.
+APPLY requires WITHDRAW_GEMS_ONLY, the exact preview groups as expectedGroups
+and verifiedAt as reviewedAt. The Harness re-fetches the completed preview,
+binds the exact requests, method, modifier, PID, pinned page and Rule
+generation and rejects previews older than ten minutes. Require newer frames.
+Re-locate all remaining requests before every pickup, then check the
+backpack, tab, visible centre and header again. Only use the measured
+window click for QUICK or measured gem-pick and place-held-gem for POSITIONED.
+After one click sequence require destination identity, the exact backpack
+delta, a one-count footer decrement and a complete AUDIT matching every
+group count after compaction or group removal. Return to top before
+ITEM_VERIFIED. Stop at the first failure, cancellation or 30 minute bound.
+Use durable ITEM_VERIFIED events for partial successes. PICK or QUICK_CLICK
+without ITEM_VERIFIED is pending inspection. Never replay a click or batch.

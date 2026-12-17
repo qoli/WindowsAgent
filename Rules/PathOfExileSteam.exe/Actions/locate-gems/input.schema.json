@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "expectedProcessId",
+        "tabIndex",
+        "tabCount",
+        "expectedCount",
+        "mode",
+        "modifier",
+        "gems"
+      ],
+      "properties": {
+        "expectedProcessId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "tabIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "tabCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "expectedCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "mode": {
+          "enum": [
+            "SEARCH",
+            "FOCUS"
+          ]
+        },
+        "modifier": {
+          "enum": [
+            "CTRL",
+            "WIN_AS_CTRL"
+          ]
+        },
+        "gems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "level"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "SKILL",
+                  "SPIRIT",
+                  "SUPPORT"
+                ]
+              },
+              "level": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              }
+            },
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "SUPPORT"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "level": {
+                  "maximum": 5
+                }
+              }
+            }
+          },
+          "minItems": 1,
+          "maxItems": 12
+        },
+        "after": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "Z$"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "expectedProcessId",
+        "tabIndex",
+        "tabCount",
+        "expectedCount",
+        "mode"
+      ],
+      "properties": {
+        "expectedProcessId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "tabIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "tabCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "expectedCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "mode": {
+          "const": "AUDIT"
+        },
+        "after": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "Z$"
+        }
+      }
+    }
+  ]
+}

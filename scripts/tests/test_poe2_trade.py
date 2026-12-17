@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -488,6 +489,32 @@ class TradeTests(unittest.TestCase):
         result = self.command("market", {"mode": "STATUS"})
         self.assertEqual(json.loads(result.stdout)["session"], "PRESENT_UNVERIFIED")
         self.assertNotIn("sensitive_", result.stderr + result.stdout)
+
+    def test_market_tls_stage_and_category_only(self):
+        for request, bucket, error, category in [
+            (QUERY, "search", ssl.SSLCertVerificationError, "CERTIFICATE_VERIFICATION"),
+            (LOOKUP, "fetch", ssl.SSLEOFError, "CONNECTION_CLOSED"),
+            (LOOKUP, "fetch", ssl.SSLError, "OTHER"),
+        ]:
+            self.responses.append(error("sensitive_host"))
+            before = len(self.calls)
+            with (
+                patch("poe2_trade_client._refresh_session") as refresh,
+                self.assertRaises(StateError) as caught,
+            ):
+                market.run(request)
+            self.assertEqual(
+                caught.exception.detail,
+                dict(code="MARKET_TLS_ERROR", bucket=bucket, tlsCategory=category),
+            )
+            self.assertEqual(len(self.calls), before + 1)
+            refresh.assert_not_called()
+        self.responses.append(Reply(status=403, **{"cf-mitigated": "challenge"}))
+        with self.assertRaises(StateError) as caught:
+            market.run(LOOKUP)
+        self.assertEqual(caught.exception.detail["code"], "MARKET_CHALLENGE")
+        self.assertEqual(caught.exception.detail["bucket"], "fetch")
+        self.assertNotIn("tlsCategory", caught.exception.detail)
 
     def test_challenge_is_terminal_and_does_not_invalidate_login(self):
         for status, headers, code in [

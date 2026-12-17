@@ -273,6 +273,22 @@ def _travel_error_details(response):
     return details
 
 
+def tls_category(error):
+    # Never serialize a provider message, certificate, request URL or host.
+    if isinstance(error, ssl.SSLCertVerificationError):
+        return "CERTIFICATE_VERIFICATION"
+    if isinstance(error, (ssl.SSLEOFError, ssl.SSLZeroReturnError)):
+        return "CONNECTION_CLOSED"
+    return {
+        "CERTIFICATE_VERIFY_FAILED": "CERTIFICATE_VERIFICATION",
+        "UNEXPECTED_EOF_WHILE_READING": "CONNECTION_CLOSED",
+        "WRONG_VERSION_NUMBER": "PROTOCOL_VERSION",
+        "TLSV1_ALERT_PROTOCOL_VERSION": "PROTOCOL_VERSION",
+        "SSLV3_ALERT_HANDSHAKE_FAILURE": "HANDSHAKE_FAILURE",
+        "NO_SHARED_CIPHER": "CIPHER_NEGOTIATION",
+    }.get(getattr(error, "reason", None), "OTHER")
+
+
 class TradeClient:
     def __init__(self, session, ledger):
         self.session = session
@@ -358,7 +374,9 @@ class TradeClient:
             except TimeoutError as error:
                 raise StateError("MARKET_TIMEOUT") from error
             except ssl.SSLError as error:
-                raise StateError("MARKET_TLS_ERROR") from error
+                failure = StateError("MARKET_TLS_ERROR")
+                failure.detail.update(bucket=bucket, tlsCategory=tls_category(error))
+                raise failure from None
             except (OSError, http.client.HTTPException) as error:
                 raise StateError("MARKET_UNAVAILABLE") from error
             finally:

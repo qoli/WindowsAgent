@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "source",
+    "side",
+    "tabIndex",
+    "tabCount",
+    "row",
+    "column",
+    "occupancy",
+    "result",
+    "verifiedAt"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "source": {
+      "const": "resident-wgc"
+    },
+    "side": {
+      "enum": [
+        "STASH",
+        "BACKPACK"
+      ]
+    },
+    "tabIndex": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "tabCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "row": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "column": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "occupancy": {
+      "enum": [
+        "UNKNOWN",
+        "OCCUPIED",
+        "EMPTY"
+      ]
+    },
+    "result": {
+      "enum": [
+        "MATCH",
+        "DIFFERENT",
+        "EMPTY",
+        "UNRESOLVED"
+      ]
+    },
+    "verifiedAt": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48,
+      "pattern": "Z$"
+    }
+  }
+}

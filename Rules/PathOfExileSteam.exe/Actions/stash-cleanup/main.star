@@ -133,8 +133,14 @@ def board(s):
     bag = []
     if s["mode"] == "WITHDRAW":
         bag = sweep(s, action.call(id="poe2/inventory-grid", inputs={"layout": "KEYBOARD"}), 6)
-        if len(bag) != 60 or "UNKNOWN" in bag:
-            fail("CLEANUP_BAG_UNCERTAIN")
+        if len(bag) != 60:
+            fail("CLEANUP_INCOMPLETE_BAG")
+        if "UNKNOWN" in bag:
+            i = bag.index("UNKNOWN")
+            phase = "BAG_PENDING" if s.get("pending") else "BAG_PRECLICK"
+            cell = dict(s.get("pending", {}), inventoryRow=i//12+1, inventoryColumn=i%12+1)
+            event(s, phase, cell)
+            fail("CLEANUP_BAG_UNCERTAIN: %s R%dC%d" % (phase, i//12+1, i%12+1))
     panel(s)
     return slots, bag
 
@@ -244,11 +250,12 @@ def transfer(s, req, area):
     action.on_failure(id="poe2/stash-move", inputs=s["footer"])
     start = elapsed()
     check_source(s, req)
-    event(s, "QUICK_CLICK", req)
     if elapsed()-start > 1500:
         fail("CLEANUP_SOURCE_EXPIRED")
     # No retry or compensating input while the click outcome is uncertain.
     action.clear_on_failure()
+    s["pending"] = req
+    event(s, "QUICK_CLICK", req)
     action.call(id="poe2/cleanup-quick-click", inputs=dict(source(s, req), modifier=s["modifier"]))
     park(s)
     panel(s)
@@ -272,6 +279,7 @@ def transfer(s, req, area):
     s["stash"], s["bag"] = stash, bag
     unchanged(s)
     s["done"] += 1
+    s.pop("pending")
     event(s, "ITEM_VERIFIED", moved)
     return moved
 

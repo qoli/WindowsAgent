@@ -15,3 +15,8 @@ geometry, lost rail, PID drift or malformed capture. No input or raw output.
 
 PROBE reads only the two bottom rails in one native WGC batch. Return the
 unique matching layout, NONE or AMBIGUOUS. Never inspect cells in this mode.
+
+For a shaded multi-cell icon require an independently occupied right
+neighbour, 16–22 dark, at least 150 mid, 80 coloured and 36 lit samples,
+and an unbroken four-sample blue left band on all six lines. Never cascade
+neighbour deductions. Do not change EMPTY thresholds or infer identity.

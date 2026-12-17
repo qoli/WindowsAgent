@@ -1,0 +1,131 @@
+def fresh(pid, obs, after=""):
+    t = obs["capturedAt"]
+    if pid and obs["processId"] != pid:
+        fail("SNAPSHOT_PID_CHANGED")
+    if not t.endswith("Z") or (after and after[:-1] >= t[:-1]):
+        fail("SNAPSHOT_STALE_FRAME")
+    return obs
+
+def ocr(pid, data, width, height):
+    e, models = data["evidence"], data["models"]
+    frame = e["frame"]
+    if frame["foreground"]["executableName"].lower() != "pathofexilesteam.exe" or frame["foreground"]["processId"] != pid:
+        fail("SNAPSHOT_OCR_FOREGROUND")
+    if (frame["width"], frame["height"]) != (2560, 1440) or (e["image"]["width"], e["image"]["height"]) != (width, height):
+        fail("SNAPSHOT_OCR_BOUNDS")
+    if (models["provider"] != "DirectML" or models["adapterIndex"] != 0 or
+        models["detectionArtifactId"] != "ppocrv6-small-det-onnx-official" or
+        models["recognitionArtifactId"] != "ppocrv6-small-rec-onnx-official-w480"):
+        fail("SNAPSHOT_OCR_SOURCE")
+    return e["capturedAt"]
+
+def box(region):
+    xs = [v["x"] for v in region["points"]]
+    ys = [v["y"] for v in region["points"]]
+    return int((max(xs)+min(xs)+1)/2), int((max(ys)+min(ys)+1)/2), max(xs)-min(xs), max(ys)-min(ys)
+
+def gem_count(pid, after):
+    data = action.call(id="poe2/gem-count", inputs={})
+    stamp = ocr(pid, data, 300, 64)
+    if not stamp.endswith("Z") or stamp[:-1] <= after[:-1]:
+        fail("SNAPSHOT_STALE_FRAME")
+    totals = []
+    for r in data["regions"]:
+        x, y, _, _ = box(r)
+        if abs(x-144) > 18 or abs(y-27) > 12 or r["recognitionConfidence"] < 0.90 or r["detectionConfidence"] < 0.7:
+            continue
+        parts = r["text"].replace(" ", "").split("/")
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit() and int(parts[0]) <= int(parts[1]):
+            totals.append(int(parts[0]))
+    return (totals[0] if len(totals) == 1 else None), stamp
+
+def gem_view(p, after):
+    pid = p["processId"]
+    tab = {"index": p["selected"], "count": p["tabCount"]}
+    selected = fresh(pid, action.call(id="poe2/snapshot-panel", inputs=dict(
+        verifyLayout="GEMS_VISIBLE", expectedTab=tab, gemViewport=True)), after)
+    if selected["panel"] != "STASH" or selected["inputMode"] != "KEYBOARD":
+        fail("SNAPSHOT_GEM_PANEL")
+    if selected["layout"] != "GEMS_VISIBLE" or selected["selected"] != tab["index"] or selected["tabCount"] != tab["count"]:
+        fail("SNAPSHOT_GEM_SELECTION")
+    rows = selected["gemRows"]
+    obs = action.call(id="poe2/stash-grid", inputs={"layout": "GEMS_VISIBLE", "gemViewport": rows})
+    stamp, cells = obs["times"][0], obs["cells"]
+    fresh(pid, {"processId": obs["processId"], "capturedAt": stamp}, selected["capturedAt"])
+    if obs["source"] != "resident-wgc" or len(cells) != 12*len(rows):
+        fail("SNAPSHOT_GEM_GEOMETRY")
+    states, occupied, unknown = [], 0, False
+    for r, y in enumerate(rows):
+        line = []
+        for col, c in enumerate(cells[12*r:12*(r+1)]):
+            if (c["row"], c["column"], c["x"], c["y"]) != (r+1, col+1, 72+64*col, y):
+                fail("SNAPSHOT_GEM_GEOMETRY")
+            if c["state"] == "OCCUPIED":
+                if "EMPTY" in line:
+                    fail("SNAPSHOT_GEM_COUNT")
+                occupied += 1
+            elif c["state"] == "UNKNOWN":
+                unknown = True
+            line.append(c["state"])
+        if r and y-rows[r-1] < 106 and "EMPTY" in states[-1]:
+            fail("SNAPSHOT_GEM_GEOMETRY")
+        states.append(line)
+    return dict(rows=rows, states=states, occupied=occupied, unknown=unknown,
+                stop=obs["gemScroll"], thumb=obs["gemThumb"], at=stamp)
+
+def gem_overlap(upper, lower):
+    # Relate the translation of complete rows to independent thumb travel.
+    # A suffix and prefix must agree at every column, even for identical gems.
+    if upper["stop"] not in ["TOP", "MIDDLE"] or lower["stop"] not in ["MIDDLE", "BOTTOM"]:
+        fail("SNAPSHOT_GEM_OVERLAP")
+    top, bottom = upper["thumb"], lower["thumb"]
+    height = top[1]-top[0]+1
+    travel = bottom[0]-top[0]
+    if travel <= 0 or bottom[1] <= top[1] or abs(bottom[1]-bottom[0]+1-height) > 1:
+        fail("SNAPSHOT_GEM_SCROLL")
+    a, b = upper["rows"], lower["rows"]
+    matches = []
+    for i in range(len(a)-1):
+        n, shift = len(a)-i, a[i]-b[0]
+        # Allow integer rounding at each end of the 739 px track.
+        if n > len(b) or shift <= 0 or abs(shift*height-travel*739) > 4*height+2*739:
+            continue
+        if upper["states"][i:] == lower["states"][:n] and all([abs(a[i+j]-b[j]-shift) <= 1 for j in range(n)]):
+            matches.append((n, shift))
+    if len(matches) != 1:
+        fail("SNAPSHOT_GEM_OVERLAP")
+    return matches[0]
+
+def gem_scroll(p, down):
+    pid = p["processId"]
+    footer = {"expectedProcessId": pid, "x": 440, "y": 1136}
+    # At the measured pitch this leaves over three full row pitches in
+    # common. Only gem_overlap can establish the actual movement.
+    notches = -8 if down else 8
+
+    action.on_failure(id="poe2/stash-move", inputs=footer)
+    receipt = action.call(id="poe2/gem-scroll", inputs={"expectedProcessId": pid, "x": 820, "y": 480, "notches": notches})
+    if receipt["notches"] != notches:
+        fail("SNAPSHOT_GEM_SCROLL")
+    action.call(id="poe2/stash-move", inputs=footer)
+    task.sleep(milliseconds=180)
+    action.clear_on_failure()
+
+
+def main(ctx):
+    args = ctx.inputs
+    mode, pid, after = args["mode"], args["expectedProcessId"], args["after"]
+    if mode == "COUNT":
+        count, at = gem_count(pid, after)
+        return dict(count=count, at=at)
+    p = dict(processId=pid, selected=args["tabIndex"], tabCount=args["tabCount"])
+    if mode != "READ":
+        stream.emit(type="action.poe2.gem-window", payload=dict(direction=mode, after=after))
+        gem_scroll(p, mode == "DOWN")
+    view = gem_view(p, after)
+    overlap, shift = 0, 0
+    if mode == "DOWN":
+        overlap, shift = gem_overlap(args["previous"], view)
+    elif mode == "UP":
+        overlap, shift = gem_overlap(view, args["previous"])
+    return dict(view, overlap=overlap, shift=shift)

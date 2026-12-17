@@ -7,15 +7,15 @@ def header(gem):
     kind = CLASSES[gem["kind"]]
     return [kind, "通貨", "%s（等級 %d）" % (kind, gem["level"])]
 
-def elapsed():
+def elapsed(state):
     ms = task.elapsed_milliseconds()
-    if ms >= 180000:
+    if ms >= (1800000 if state.get("paged") else 180000):
         fail("WITHDRAW_DEADLINE")
     return ms
 
 def event(phase, state, item={}):
     stream.emit(type="action.poe2.withdraw", payload={
-        "phase": phase, "method": state["method"], "verified": state["done"], "elapsedMs": elapsed(),
+        "phase": phase, "method": state["method"], "verified": state["done"], "elapsedMs": elapsed(state),
         "sourceRow": item.get("sourceRow", 0), "sourceColumn": item.get("sourceColumn", 0),
         "inventoryRow": item.get("inventoryRow", 0),
         "inventoryColumn": item.get("inventoryColumn", 0),
@@ -23,7 +23,7 @@ def event(phase, state, item={}):
     })
 
 def fresh(state, obs, stamp):
-    elapsed()
+    elapsed(state)
     if obs["processId"] != state["pid"]:
         fail("WITHDRAW_PID_CHANGED")
     if not stamp.endswith("Z") or stamp[:-1] <= state["stamp"][:-1]:
@@ -31,7 +31,10 @@ def fresh(state, obs, stamp):
     state["stamp"] = stamp
 
 def panel(state):
-    p = action.call(id="poe2/snapshot-panel", inputs={"verifyLayout": "GEMS_VISIBLE"})
+    inputs = {"verifyLayout": "GEMS_VISIBLE"}
+    if state.get("paged"):
+        inputs.update(gemViewport=True, expectedTab=dict(index=state["index"], count=state["tabs"]))
+    p = action.call(id="poe2/snapshot-panel", inputs=inputs)
     fresh(state, p, p["capturedAt"])
     if p["panel"] != "STASH" or p["layout"] != "GEMS_VISIBLE" or p["selected"] != state["index"]:
         fail("WITHDRAW_WRONG_TAB")
@@ -166,7 +169,10 @@ def target(state, item):
     return {"expectedProcessId": state["pid"], "x": X[item["inventoryColumn"]-1], "y": Y[item["inventoryRow"]-1]}
 
 def quick(state, item, point):
-    action.call(id="poe2/gem-quick-click", inputs=dict(point, modifier=state["modifier"]))
+    if state.get("paged"):
+        action.call(id="poe2/gem-window-click", inputs=dict(point, modifier=state["modifier"]))
+    else:
+        action.call(id="poe2/gem-quick-click", inputs=dict(point, modifier=state["modifier"]))
     park(state)
     event("FIND_DESTINATION", state, item)
     panel(state)
@@ -187,20 +193,26 @@ def quick(state, item, point):
 
 def positioned(state, item, x, y):
     pid = state["pid"]
-    action.call(id="poe2/gem-pick", inputs={"expectedProcessId": pid, "x": (x*3+2)//4, "y": (y*3+2)//4})
+    pick = {"expectedProcessId": pid, "x": (x*3+2)//4, "y": (y*3+2)//4}
+    if state.get("paged"):
+        pick["gemViewport"] = True
+    action.call(id="poe2/gem-pick", inputs=pick)
     event("CARRY", state, item)
     action.call(id="poe2/inventory-move", inputs=target(state, item))
-    placed = action.call(id="poe2/place-held-gem", inputs={
+    placement = {
         "expectedProcessId": pid, "tabIndex": state["index"],
         "inventoryRow": item["inventoryRow"], "inventoryColumn": item["inventoryColumn"],
         "kind": item["kind"], "level": item["level"], "modifier": state["modifier"],
-    })
+    }
+    if state.get("paged"):
+        placement["tabCount"] = state["tabs"]
+    placed = action.call(id="poe2/place-held-gem", inputs=placement)
     fresh(state, placed, placed["verifiedAt"])
     if (placed["result"] != "VERIFIED" or placed["tabIndex"] != state["index"] or
         any([placed[k] != item[k] for k in ["kind", "level", "inventoryRow", "inventoryColumn"]])):
         fail("WITHDRAW_PLACEMENT_MISMATCH")
 
-def transfer(state, item, src, slot):
+def move_one(state, item, slot):
     shortcut = state["method"] == "QUICK"
     if slot["state"] != "OCCUPIED" or (not shortcut and state["bag"][dest_index(item)] != "EMPTY"):
         fail("WITHDRAW_CONFLICT")
@@ -208,17 +220,18 @@ def transfer(state, item, src, slot):
     point = {"expectedProcessId": state["pid"], "x": x, "y": y}
     event("CHECK_SOURCE", state, item)
     action.on_failure(id="poe2/stash-move", inputs=state["park"])
-    start = elapsed()
-    action.call(id="poe2/stash-move", inputs=point)
+    start = elapsed(state)
+    hover = dict(point, gemViewport=True) if state.get("paged") else point
+    action.call(id="poe2/stash-move", inputs=hover)
     task.sleep(milliseconds=140)
-    copied = action.call(id="poe2/stash-copy", inputs=dict(point, modifier=state["modifier"]))
+    copied = action.call(id="poe2/stash-copy", inputs=dict(hover, modifier=state["modifier"]))
     if copied["status"] != "FRESH" or copied["fields"] != header(item)+["-"]:
         fail("WITHDRAW_SOURCE_CHANGED")
-    event("QUICK_CLICK" if shortcut else "PICK", state, item)
-    if elapsed()-start > 1500:
+    if elapsed(state)-start > 1500:
         fail("WITHDRAW_SOURCE_EXPIRED")
     # While an item might be held, never compensate by clicking or parking.
     action.clear_on_failure()
+    event("QUICK_CLICK" if shortcut else "PICK", state, item)
     if shortcut:
         quick(state, item, point)
     else:
@@ -228,6 +241,10 @@ def transfer(state, item, src, slot):
     expected = list(state["bag"])
     expected[dst] = "OCCUPIED"
     park(state)
+    return expected
+
+def transfer(state, item, src, slot):
+    expected = move_one(state, item, slot)
     observed, wrap = read_slots(state)
     after = occupancy(observed)
     if not removed(state["stash"], after, src, state["wrap"], wrap):
@@ -246,6 +263,8 @@ def main(ctx):
     state = {"pid": pid, "index": args["tabIndex"], "stamp": "", "modifier": args["modifier"],
              "method": args.get("method", "POSITIONED"), "done": 0,
              "park": {"expectedProcessId": pid, "x": 440, "y": 1136}}
+    if "scope" in args:
+        return paged(state, args)
     panel(state)
     state["bag"] = bag(state)
     dests = destinations(state, args)
@@ -262,4 +281,77 @@ def main(ctx):
     return {"schemaVersion": 1, "source": "resident-wgc", "processId": pid, "tabIndex": state["index"],
             "mode": args["mode"], "method": state["method"], "result": "VERIFIED" if apply else "PLANNED",
             "initialCount": count, "remainingCount": len([s for s in state["stash"] if s == "OCCUPIED"]),
-            "verified": state["done"], "items": items, "verifiedAt": state["stamp"], "elapsedMs": elapsed()}
+            "verified": state["done"], "items": items, "verifiedAt": state["stamp"], "elapsedMs": elapsed(state)}
+
+def locate(state, mode, count, requests):
+    event("AUDIT" if mode == "AUDIT" else "LOCATE", state)
+    args = dict(mode=mode, expectedProcessId=state["pid"], tabIndex=state["index"],
+                tabCount=state["tabs"], expectedCount=count, after=state["stamp"])
+    if requests:
+        args.update(modifier=state["modifier"], gems=[dict(kind=g["kind"], level=g["level"]) for g in requests])
+    out = action.call(id="poe2/locate-gems", inputs=args)
+    fresh(state, out, out["verifiedAt"])
+    if (out["tabIndex"] != state["index"] or out["tabCount"] != state["tabs"] or
+        out["count"] != count or out["mode"] != mode or len(out["items"]) != len(requests)):
+        fail("WITHDRAW_LOCATION_CHANGED")
+    return out
+
+def paged(state, args):
+    apply = args["mode"] == "APPLY"
+    state.update(paged=True, tabs=args["tabCount"], stamp=args.get("reviewedAt", ""))
+    panel(state)
+    state["bag"] = bag(state)
+    dests = destinations(state, args)
+    requests, count = args["gems"], args["expectedCount"]
+    items = []
+    groups = args.get("expectedGroups")
+    for i in range(len(requests)):
+        location = locate(state, "FOCUS" if apply else "SEARCH", count-i, requests[i:])
+        if groups != None and groups != location["groups"]:
+            fail("WITHDRAW_GROUPS_CHANGED")
+        if i == 0:
+            initial = location["groups"]
+            event("PLANNED", state)
+        for j, found in enumerate(location["items"]):
+            if header(found) != header(requests[i+j]):
+                fail("WITHDRAW_SOURCE_CHANGED")
+            if j == 0 or not apply:
+                item = dict(requests[i+j], sourceRow=found["sourceRow"], sourceColumn=found["sourceColumn"])
+                if dests:
+                    assign(item, dests[i+j])
+                items.append(item)
+        if bag(state) != state["bag"]:
+            fail("WITHDRAW_BAG_CHANGED")
+        panel(state)
+        if not apply:
+            break
+        item = items[i]
+        point = location["focus"]
+        view = action.call(id="poe2/gem-window", inputs=dict(mode="READ", expectedProcessId=state["pid"],
+            tabIndex=state["index"], tabCount=state["tabs"], after=state["stamp"]))
+        if (view["unknown"] or point["y"] not in view["rows"] or point["x"] != 72+64*(item["sourceColumn"]-1) or
+            view["states"][view["rows"].index(point["y"])][item["sourceColumn"]-1] != "OCCUPIED"):
+            fail("WITHDRAW_SOURCE_GEOMETRY")
+        state["stamp"] = view["at"]
+        expected = move_one(state, item, dict(point, state="OCCUPIED"))
+        groups = list(location["groups"])
+        group = location["items"][0]["group"]-1
+        groups[group] -= 1
+        if not groups[group]:
+            groups.pop(group)
+        audit = locate(state, "AUDIT", count-i-1, [])
+        if audit["groups"] != groups:
+            fail("WITHDRAW_STASH_DELTA")
+        if bag(state) != expected:
+            fail("WITHDRAW_BAG_CHANGED")
+        panel(state)
+        state["bag"] = expected
+        state["done"] += 1
+        event("ITEM_VERIFIED", state, item)
+    if apply:
+        event("VERIFIED", state)
+    return dict(schemaVersion=1, source="resident-wgc", processId=state["pid"], tabIndex=state["index"],
+                mode=args["mode"], method=state["method"], result="VERIFIED" if apply else "PLANNED",
+                scope="PAGED", groups=initial, tabCount=state["tabs"], modifier=state["modifier"],
+                initialCount=count, remainingCount=count-state["done"], verified=state["done"],
+                items=items, verifiedAt=state["stamp"], elapsedMs=elapsed(state))

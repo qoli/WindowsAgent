@@ -34,3 +34,5 @@ No pickup, alternate cell, retry click, raw content or recovery movement on
 failure. Stop at 20 seconds, on stale or uncertain evidence, unexpected UI,
 input error or cancellation. The host releases the mouse button. Inspect
 both panels and the cursor before any further action.
+
+Supply tabCount for a scrolled page to verify its complete rows and exact pinned list on every check.

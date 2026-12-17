@@ -5,6 +5,11 @@ description: Classify Path of Exile 2 stash review entries for NPC sale, salvage
 
 # Review and confirm a stash batch
 
+Use [poe2-items](../poe2-items/SKILL.md) for independent cell checks or
+backpack-only transfers. KEEP advice does not override hard restrictions
+or authorize NPC disposal. Stop after an unverified click and reconcile
+both sides without replay.
+
 For an authorized change of page before REVIEW use [poe2-ui](../poe2-ui/SKILL.md).
 Verify the new row and layout independently before starting a fresh review.
 Never navigate during REVIEW or WITHDRAW or reuse approval after a page change.
@@ -49,7 +54,7 @@ disenchant value. The classifier cannot establish disenchant or market value.
 
 - KEEP includes protected states, bows, quivers, jewellery, unknown or useful
   modifiers, uncertain metadata, item levels above 30 and quality of at least
-  20%. Never override a restriction or promote a KEEP entry.
+  20%. Never override a restriction or promote KEEP to SELL or SALVAGE.
 - SELL candidates include plain early gear or minor local defence or accuracy
   rolls up to 15 with no observed quality or sockets. For normal unmodified
   flasks without quality, compare the recovery of 低階, 中型, 良質 and 優質

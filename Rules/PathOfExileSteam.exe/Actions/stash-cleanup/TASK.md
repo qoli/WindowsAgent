@@ -51,8 +51,8 @@ request to clean up, gives no permission to move or destroy anything.
 WITHDRAW requires the same PID, layout, tab index, tab count and modifier,
 reviewInvocationId, reviewedAt (the review's verifiedAt), the literal
 confirmation WITHDRAW_TO_BACKPACK_ONLY, and 1–8 items. Each includes row,
-column, width, height, fingerprint and decision SELL or SALVAGE. These are
-destination labels for the player. Both stop in the backpack. The trusted
+column, width, height, fingerprint and decision SELL, SALVAGE or BACKPACK. These are
+destination labels for the player. All three stop in the backpack. The trusted
 caller asserts approval and binds the review. The Rule checks current
 evidence and cannot authenticate a person's consent.
 
@@ -78,3 +78,12 @@ may have transferred items. Inspect the durable processed count and last
 phase, verify the live backpack independently and review again before any
 new operation. A QUICK_CLICK event records intent only. The sole success
 postcondition for WITHDRAW is VERIFIED for every requested rectangle.
+
+BACKPACK is a neutral equipment transfer independent of valuation. No
+belt-slot exception, protected status, unverified footprint or empty
+source occupancy is allowed. Retain the same exact approval, capacity,
+header and delta gates. BAG_PRECLICK identifies an uncertain inventory
+cell before a click. BAG_PENDING after QUICK_CLICK means the source and
+destination need inspection. Its inventory coordinates identify the first
+uncertain cell, not a proven landing. Only ITEM_VERIFIED advances processed.
+Use check-item for independent evidence. Never replay an uncertain click.

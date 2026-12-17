@@ -189,6 +189,20 @@ IP to `CTRL` or `WIN_AS_CTRL`. Use mode 0600. A PC without an entry uses
 standard Ctrl. A malformed setting stops the request. Never probe keys or
 change bindings on a failed scan. The file contains no input permissions.
 
+## Verify or transfer items
+
+Use [gems](../Skills/poe2-gems/SKILL.md) or [items](../Skills/poe2-items/SKILL.md)
+for mode-specific inputs. Both use [poe2_transfer.py](poe2_transfer.py). Wrap a fresh native capture (within 30 seconds)
+with one mode and its inputs. For example, to locate without item clicks
+
+```sh
+jq '{capture: ., mode:"SEARCH", inputs:{tabIndex:8,tabCount:10,expectedCount:85,modifier:"WIN_AS_CTRL",gems:[{kind:"SUPPORT",level:2}]}}' frame.json | Rules/PathOfExileSteam.exe/Tools/harness.sh gems
+```
+
+Use the actual pinned page, count and configured modifier. The Harness binds
+the foreground PID and generation. Keep the invocation ID and progress on
+failure. A pending click requires inspection and must never be replayed.
+
 ## Review a stash page
 
 `harness.sh cleanup` belongs to the [cleanup Skill](../Skills/poe2-stash-cleanup/SKILL.md).

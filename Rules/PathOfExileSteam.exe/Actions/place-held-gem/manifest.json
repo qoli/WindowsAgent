@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 3,
+  "version": 4,
   "title": "Place one already held uncut gem in its verified inventory cell",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

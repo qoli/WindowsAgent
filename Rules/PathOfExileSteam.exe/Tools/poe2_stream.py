@@ -13,6 +13,9 @@ from poe2_rule import RULE, generation, precondition
 RUNTIME = "windows-streaming-action-v1"
 TERMINAL = {"action.completed", "action.cancelled", "action.failed"}
 LABELS = {
+    "poe2/locate-gems": "LOCATE_GEMS",
+    "poe2/withdraw-gems": "WITHDRAW_GEMS",
+    "poe2/check-item": "CHECK_ITEM",
     "poe2/ensure-keyboard-ui": "KEYBOARD_UI",
     "poe2/open-character": "OPEN_CHARACTER",
     "poe2/open-inventory": "OPEN_INVENTORY",
@@ -104,6 +107,8 @@ def invoke(
     map_refresh=False,
 ):
     label = LABELS[action]
+    if action == "poe2/withdraw-gems" and inputs.get("mode") == "APPLY":
+        generation(expected_version)
     if action == "poe2/map-waypoints":
         require(map_refresh is True, "MAP_EXPLICIT_REFRESH_REQUIRED")
         generation(reviewed_rule)

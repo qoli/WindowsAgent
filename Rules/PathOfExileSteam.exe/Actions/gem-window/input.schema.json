@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "expectedProcessId",
+        "after"
+      ],
+      "properties": {
+        "mode": {
+          "const": "COUNT"
+        },
+        "expectedProcessId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "after": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "Z$"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "expectedProcessId",
+        "after",
+        "tabIndex",
+        "tabCount"
+      ],
+      "properties": {
+        "mode": {
+          "const": "READ"
+        },
+        "expectedProcessId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "after": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "Z$"
+        },
+        "tabIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "tabCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "previous",
+        "expectedProcessId",
+        "after",
+        "tabIndex",
+        "tabCount"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "UP",
+            "DOWN"
+          ]
+        },
+        "previous": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rows",
+            "states",
+            "stop",
+            "thumb"
+          ],
+          "properties": {
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 284,
+                "maximum": 964
+              },
+              "minItems": 1,
+              "maxItems": 11
+            },
+            "states": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "EMPTY",
+                    "OCCUPIED",
+                    "UNKNOWN"
+                  ]
+                },
+                "minItems": 12,
+                "maxItems": 12
+              },
+              "minItems": 1,
+              "maxItems": 11
+            },
+            "stop": {
+              "enum": [
+                "TOP",
+                "MIDDLE",
+                "BOTTOM",
+                "OTHER"
+              ]
+            },
+            "thumb": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 257,
+                "maximum": 995
+              },
+              "minItems": 0,
+              "maxItems": 2
+            }
+          }
+        },
+        "expectedProcessId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "after": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "Z$"
+        },
+        "tabIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "tabCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        }
+      }
+    }
+  ]
+}

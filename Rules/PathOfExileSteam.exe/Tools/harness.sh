@@ -29,11 +29,15 @@ case "$#:${1:-}" in
     PYTHONPATH="$root" exec python3 -B "$skills/poe2-market/scripts/poe2_market.py" ;;
   1:travel)
     PYTHONPATH="$root" exec python3 -B "$skills/poe2-travel-to-hideout/scripts/poe2_travel.py" ;;
+  1:gems) script="$root/poe2_transfer.py" ;;
+  1:items)
+    source "$client/resolve-pc.sh"
+    PYTHONPATH="$root:$client:$skills/poe2-stash-cleanup/scripts" exec python3 -B "$skills/poe2-items/scripts/poe2_items.py" ;;
   1:ui) script="$root/poe2_ui.py" ;;
   1:currency) script="$skills/poe2-snapshot/scripts/poe2_currency.py" ;;
   1:snapshot) script="$skills/poe2-snapshot/scripts/poe2_snapshot.py" ;;
   1:cleanup) script="$skills/poe2-stash-cleanup/scripts/poe2_cleanup.py" ;;
-  *) echo 'Usage: harness.sh {map|map-refresh|profile|player-state|build-progress|build-search|simulate-setup|simulate|dps|market|travel|ui|currency|snapshot|cleanup} < request.json' >&2; exit 2 ;;
+  *) echo 'Usage: harness.sh {map|map-refresh|profile|player-state|build-progress|build-search|simulate-setup|simulate|dps|market|travel|ui|gems|items|currency|snapshot|cleanup} < request.json' >&2; exit 2 ;;
 esac
 
 # Use the same configured host as the PC Skill.

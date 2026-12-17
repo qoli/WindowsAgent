@@ -24,7 +24,10 @@ def fresh(state, obs, stamp):
     state["stamp"] = stamp
 
 def panel(state):
-    p = action.call(id="poe2/snapshot-panel", inputs={"verifyLayout": "GEMS_VISIBLE"})
+    inputs = {"verifyLayout": "GEMS_VISIBLE"}
+    if state.get("paged"):
+        inputs.update(gemViewport=True, expectedTab={"index": state["index"], "count": state["tabs"]})
+    p = action.call(id="poe2/snapshot-panel", inputs=inputs)
     fresh(state, p, p["capturedAt"])
     if p["panel"] != "STASH" or p["layout"] != "GEMS_VISIBLE" or p["selected"] != state["index"] or p["tabCount"] != state.get("tabs", p["tabCount"]):
         fail("PLACEMENT_WRONG_TAB")
@@ -62,6 +65,8 @@ def main(ctx):
     target = {"expectedProcessId": pid, "x": X[col-1], "y": Y[row-1]}
     footer = {"expectedProcessId": pid, "x": 2170, "y": 1170}
     dst = (row-1)*12+col-1
+    if "tabCount" in args:
+        state.update(paged=True, tabs=args["tabCount"])
     panel(state)
     move(target)
     held = preview(state)

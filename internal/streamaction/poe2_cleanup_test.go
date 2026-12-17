@@ -305,7 +305,7 @@ func (u *cleanupUI) Call(ctx context.Context, id string, in snapshotObject) (jso
 				cells[i] = "OCCUPIED"
 			}
 		}
-		if u.fault == "uncertain" {
+		if u.fault == "uncertain" || (u.fault == "pending" && u.clicks > 0) {
 			cells[58] = "UNKNOWN"
 		}
 		if u.fault == "bag-changed" && u.bagReads >= 4 {
@@ -591,6 +591,56 @@ func TestPoE2CleanupNarrowPoints(t *testing.T) {
 		in := snapshotObject{"x": v.x, "y": v.y, "expectedProcessId": 7, "modifier": "CTRL"}
 		if (p.copy.ValidateInput(in) == nil) != v.copy || (p.move["poe2/cleanup-quick-click"].ValidateInput(in) == nil) != v.click {
 			t.Fatal(v)
+		}
+	}
+}
+
+func TestPoE2CheckItem(t *testing.T) {
+	p := loadCleanup(t)
+	path, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/check-item")
+	pkg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		side, fault, want string
+		row, col          int
+	}{
+		{"STASH", "", "MATCH", 6, 2}, {"STASH", "", "EMPTY", 1, 1}, {"STASH", "tab", "CHECK_ITEM_PAGE", 6, 2},
+		{"BACKPACK", "", "MATCH", 1, 2}, {"BACKPACK", "different", "DIFFERENT", 1, 2}, {"BACKPACK", "no-update", "UNRESOLVED", 1, 2},
+	} {
+		u := cleanupFixture(p, "NORMAL", tc.fault, nil)
+		u.bag[1] = 1
+		fp := cleanupHash(1)
+		if tc.fault == "different" {
+			fp = cleanupHash(2)
+		}
+		in := snapshotObject{"expectedProcessId": 7, "tabCount": 5, "tabIndex": 2, "layout": "NORMAL", "side": tc.side, "row": tc.row, "column": tc.col, "fingerprint": fp, "modifier": "WIN_AS_CTRL"}
+		out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, u, &fixtureReporter{})
+		if u.clicks != 0 || !strings.Contains(fmt.Sprint(string(out), err), tc.want) {
+			t.Fatal(tc, string(out), err)
+		}
+	}
+}
+
+func TestPoE2CleanupProgress(t *testing.T) {
+	p := loadCleanup(t)
+	for _, tc := range []struct {
+		name, phase string
+		clicks      int
+	}{{"uncertain", "BAG_PRECLICK", 0}, {"pending", "BAG_PENDING", 1}, {"ok", "ITEM_VERIFIED", 2}, {"protected", "CLEANUP_PROTECTED", 0}} {
+		u := cleanupFixture(p, "NORMAL", tc.name, nil)
+		in := u.inputs(true)
+		for _, item := range in["items"].([]any) {
+			item.(snapshotObject)["decision"] = "BACKPACK"
+		}
+		rep := &fixtureReporter{}
+		out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), u.main, in, u, rep)
+		if !strings.Contains(fmt.Sprintf("%s %v", rep.payloads, err), tc.phase) || u.clicks != tc.clicks || (tc.name == "ok") != (err == nil) {
+			t.Fatal(tc, err, string(out))
+		}
+		if strings.HasPrefix(tc.phase, "BAG_") && !strings.Contains(err.Error(), "R5C11") {
+			t.Fatal(err)
 		}
 	}
 }

@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "source",
+    "tabIndex",
+    "tabCount",
+    "count",
+    "groups",
+    "items",
+    "unread",
+    "verifiedAt",
+    "mode"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "source": {
+      "const": "resident-wgc"
+    },
+    "tabIndex": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "tabCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 500
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+      },
+      "minItems": 1,
+      "maxItems": 64
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "level",
+          "sourceRow",
+          "sourceColumn",
+          "group"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "SKILL",
+              "SPIRIT",
+              "SUPPORT"
+            ]
+          },
+          "level": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "sourceRow": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64
+          },
+          "sourceColumn": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "group": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64
+          }
+        }
+      },
+      "minItems": 0,
+      "maxItems": 12
+    },
+    "unread": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 500
+    },
+    "verifiedAt": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48,
+      "pattern": "Z$"
+    },
+    "mode": {
+      "enum": [
+        "SEARCH",
+        "FOCUS",
+        "AUDIT"
+      ]
+    },
+    "focus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y"
+      ],
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": 72,
+          "maximum": 776
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 284,
+          "maximum": 964
+        }
+      }
+    }
+  }
+}
