@@ -102,13 +102,25 @@ def index_rows(pixels, stride, limit):
         center = tab_center(i+1)
         if not brass(pixels[(center-116)*stride+3]):
             return 0, 0
-        lit = 0
+        # Fire can show through the index gutter. Both halves of the
+        # opaque selector have bright strokes even over a dark background.
+        lit, upper, lower = 0, 0, 0
         for y in range(center-4, center+5, 2):
             for x in range(11, 27):
                 p = pixels[(y-116)*stride+x]
                 if p//65536 > 95 and p//65536 - p%256 > 18:
                     lit += 1
-        if lit >= 35:
+                    if p//65536 >= 165:
+                        if y < center:
+                            upper += 1
+                        elif y > center:
+                            lower += 1
+        # The dark channel between the two strokes excludes solid bright flames.
+        dark = 0
+        for x in range(15, 21):
+            if pixels[(center-116)*stride+x]//65536 < 75:
+                dark += 1
+        if lit >= 35 and upper >= 3 and lower >= 3 and dark >= 5:
             if selected:
                 return 0, 0
             selected = i+1

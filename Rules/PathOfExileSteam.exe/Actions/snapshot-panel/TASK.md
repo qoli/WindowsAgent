@@ -5,7 +5,10 @@ from the keyboard sheet or stash title, or the life orb on an unobstructed
 HUD. The right side of the orb is red for keyboard and blue for controller.
 An ambiguous orb gives UNKNOWN and cannot authorize a key or click.
 Distinguish the keyboard sheet and stash by their title strokes. Discovery requires the
-full pinned list with one selector. Require the fixed 840-pixel edge and
+full pinned list with one selector. Require at least 35 warm samples
+and three bright stroke samples in each half of the selector. At least five
+of six centre samples must be dark. Background
+fire through the translucent gutter can satisfy the warm count alone. Require the fixed 840-pixel edge and
 black gutter at the grid boundary before classifying a regular grid.
 The selected four-square gold icon with its central cross identifies a quad
 page even when all intermediate dividers are underneath equipment.

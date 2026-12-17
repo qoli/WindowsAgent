@@ -411,7 +411,7 @@ func TestPoE2SnapshotInputMode(t *testing.T) {
 }
 
 func TestPoE2SnapshotPanel(t *testing.T) {
-	for _, kind := range []string{"HUD", "CHARACTER", "STASH", "dense", "unclear", "hidden-list", "duplicate", "pid", "UNKNOWN"} {
+	for _, kind := range []string{"HUD", "CHARACTER", "STASH", "dense", "unclear", "hidden-list", "duplicate", "fire", "pid", "UNKNOWN"} {
 		t.Run(kind, func(t *testing.T) {
 			b := &snapshotFrame{bad: kind, pixel: func(x, y int) int {
 				if kind == "HUD" && y >= 1300 {
@@ -434,7 +434,13 @@ func TestPoE2SnapshotPanel(t *testing.T) {
 					if y == 120 || y == 188 || x == 887 {
 						return 0x866942
 					}
+					if kind == "fire" && x >= 895 && x < 911 && y >= 135 && y <= 143 {
+						return 0xe68a42
+					}
 					if x >= 895 && x < 911 && (y >= 166 && y <= 174 || kind == "duplicate" && y >= 135 && y <= 143) {
+						if x >= 899 && x <= 904 && (y == 170 || y == 139) {
+							return 0x221511
+						}
 						return 0xcd6240
 					}
 				}
@@ -478,6 +484,12 @@ func TestPoE2SnapshotPanel(t *testing.T) {
 				}
 				return
 			}
+			if kind == "fire" {
+				if err != nil || out["panel"] != "STASH" || out["selected"] != 2. || out["tabCount"] != 2. {
+					t.Fatal(out, err)
+				}
+				return
+			}
 			if err != nil || out["panel"] != kind {
 				t.Fatal(out, err)
 			}
@@ -511,6 +523,9 @@ func TestPoE2BoundedIndex(t *testing.T) {
 						return 0x866942
 					}
 					if x >= 895 && x < 911 && y >= center-4 && y <= center+4 {
+						if x >= 899 && x <= 904 && y == center {
+							return 0x221511
+						}
 						return 0xcd6240
 					}
 					if x >= 922 && x <= 935 && x != 929 && y >= center-7 && y <= center+6 && y != center {
@@ -568,6 +583,9 @@ func TestPoE2SnapshotVerifyLayout(t *testing.T) {
 						return 0x866942
 					}
 					if x >= 895 && x < 911 && y >= 135 && y <= 143 {
+						if x >= 899 && x <= 904 && y == 139 {
+							return 0x221511
+						}
 						return 0xcd6240
 					}
 				case layout == "CURRENCY" && y == 832:
@@ -652,6 +670,9 @@ func TestPoE2GemPanelClipping(t *testing.T) {
 						return 0x866942
 					}
 					if x >= 895 && x < 911 && y >= last-4 && y <= last+4 {
+						if x >= 899 && x <= 904 && y == last {
+							return 0x221511
+						}
 						return 0xcd6240
 					}
 				case (x-103)%64 == 0 && x >= 167 && x < 743:
@@ -858,6 +879,9 @@ func TestPoE2StashLayoutAuthority(t *testing.T) {
 						return 0x866942
 					}
 					if x >= 895 && x < 911 && y >= 135 && y <= 143 {
+						if x >= 899 && x <= 904 && y == 139 {
+							return 0x221511
+						}
 						return 0xcd6240
 					}
 					if x >= 921 && x <= 937 && y >= 131 && y <= 147 {
