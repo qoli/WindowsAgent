@@ -25,7 +25,7 @@ import poe2_cookie_cdp as cookie_cdp  # noqa: E402
 import poe2_market as market  # noqa: E402
 import poe2_travel as travel  # noqa: E402
 from poe2_evidence import StateError  # noqa: E402
-from poe2_trade_client import HOST, TradeSession  # noqa: E402
+from poe2_trade_client import AGENT, HOST, TradeSession  # noqa: E402
 from poe2_trade_limits import locked_ledger  # noqa: E402
 
 LEAGUE = "Example League"
@@ -71,6 +71,11 @@ def listing(key=ID):
 
 
 class Reply:
+    will_close = False
+
+    def isclosed(self):
+        return self.body.tell() == len(self.body.getvalue())
+
     def __init__(self, data=None, status=200, **headers):
         self.status = status
         self.headers = Message()
@@ -146,7 +151,7 @@ class TradeTests(unittest.TestCase):
         self.write_env(value, clearance)
 
     def refresh_to(self, value="sensitive_session", clearance="sensitive_cf"):
-        def refresh(env_path=None, cdp_base=None):
+        def refresh(env_path=None, cdp_base=None, recover_challenge=False):
             self.write_env(value, clearance, env_path)
             return {
                 "envPath": str(env_path or self.env_file),
@@ -225,16 +230,15 @@ class TradeTests(unittest.TestCase):
             self.calls[0][0], ("POST", "/api/trade2/search/poe2/Example%20League")
         )
         self.assertEqual(self.calls[1][0][0], "GET")
-        for call, (_, kw) in zip(self.connect.call_args_list, self.calls):
-            self.assertEqual(call.args, (HOST,))
+        self.connect.assert_called_once_with(HOST, timeout=5)
+        self.connect.return_value.close.assert_called_once()
+        for _, kw in self.calls:
             headers = {k.lower(): v for k, v in kw["headers"].items()}
             self.assertIn("sensitive_session", headers["cookie"])
             self.assertEqual(headers["x-requested-with"], "XMLHttpRequest")
             self.assertEqual(headers["referer"], "https://www.pathofexile.com/trade2")
-            self.assertEqual(
-                headers["user-agent"],
-                f"WindowsAgent-PoE2-Trade Python/{sys.version.split()[0]}",
-            )
+            self.assertEqual(headers["user-agent"], AGENT)
+            self.assertIn("Chrome/156.0.0.0 Safari/537.36", headers["user-agent"])
 
     def test_empty_results_skip_fetch(self):
         self.responses.append(Reply({"id": "sample", "total": 0, "result": []}))
@@ -242,6 +246,26 @@ class TradeTests(unittest.TestCase):
         self.assertEqual(report["listings"], [])
         self.assertEqual(report["goneIds"], [])
         self.assertEqual(len(self.calls), 1)
+        self.connect.return_value.close.assert_called_once()
+
+    def test_server_close_requires_new_connection_for_details(self):
+        search = Reply({"id": "sample", "total": 1, "result": [ID]})
+        search.will_close = True
+        self.responses.extend([search, Reply({"result": [listing()]})])
+        self.assertEqual(market.run(QUERY)["returned"], 1)
+        self.assertEqual(self.connect.call_count, 2)
+        self.assertEqual(self.connect.return_value.close.call_count, 2)
+
+    def test_dropped_keepalive_does_not_replay_fetch(self):
+        self.responses.extend([
+            Reply({"id": "sample", "total": 1, "result": [ID]}),
+            ConnectionResetError(),
+        ])
+        with self.assertRaisesRegex(StateError, "MARKET_UNAVAILABLE"):
+            market.run(QUERY)
+        self.assertEqual(len(self.calls), 2)
+        self.connect.assert_called_once()
+        self.connect.return_value.close.assert_called_once()
 
     def test_gone_detail_revokes_all_previous_searches_without_post(self):
         first = self.quote()
@@ -549,31 +573,87 @@ class TradeTests(unittest.TestCase):
             )
             self.assertEqual(len(self.calls), before + 1)
             refresh.assert_not_called()
-        self.responses.append(Reply(status=403, **{"cf-mitigated": "challenge"}))
-        with self.assertRaises(StateError) as caught:
-            market.run(LOOKUP)
-        self.assertEqual(caught.exception.detail["code"], "MARKET_CHALLENGE")
-        self.assertEqual(caught.exception.detail["bucket"], "fetch")
-        self.assertNotIn("tlsCategory", caught.exception.detail)
+    def test_challenge_retry_failure_omits_malformed_cf_ray(self):
+        self.responses.extend(
+            [
+                Reply(status=403, **{"cf-mitigated": "challenge"}),
+                Reply(
+                    status=403,
+                    **{"cf-mitigated": "challenge", "CF-Ray": "malformed"},
+                ),
+            ]
+        )
+        with patch(
+            "poe2_cookie_cdp.refresh", side_effect=self.refresh_to()
+        ) as refresh:
+            with self.assertRaises(StateError) as caught:
+                market.run(LOOKUP)
+        detail = caught.exception.detail
+        self.assertEqual(detail["code"], "MARKET_CHALLENGE")
+        self.assertEqual(detail["bucket"], "fetch")
+        self.assertNotIn("tlsCategory", detail)
+        self.assertNotIn("cfRay", detail)
+        self.assertFalse(detail["reusedSearchConnection"])
+        refresh.assert_called_once()
+        self.assertTrue(refresh.call_args.kwargs["recover_challenge"])
+        self.assertEqual(len(self.calls), 2)
 
-    def test_fetch_challenge_reports_search_only_without_retry(self):
-        self.responses.extend([
-            Reply({"id": "sample", "total": 7, "result": [ID, OTHER]}),
-            Reply(status=403, **{"cf-mitigated": "challenge"}),
-        ])
-        with self.assertRaisesRegex(StateError, "MARKET_CHALLENGE") as caught:
-            market.run(dict(QUERY, limit=1))
+    def test_fetch_challenge_recovers_via_arc_clearance_and_retries(self):
+        self.responses.extend(
+            [
+                Reply({"id": "sample", "total": 7, "result": [ID, OTHER]}),
+                Reply(
+                    status=403,
+                    **{"cf-mitigated": "challenge", "CF-Ray": "0123456789abcdef-ABC"},
+                ),
+                Reply({"result": [listing()]}),
+            ]
+        )
+        with patch(
+            "poe2_cookie_cdp.refresh",
+            side_effect=self.refresh_to("sensitive_session_2", "sensitive_cf_2"),
+        ) as refresh:
+            report = market.run(dict(QUERY, limit=1))
+        refresh.assert_called_once()
+        self.assertTrue(refresh.call_args.kwargs["recover_challenge"])
+        self.assertEqual(report["returned"], 1)
+        self.assertEqual([c[0][0] for c in self.calls], ["POST", "GET", "GET"])
+        self.assertIn("sensitive_session", self.calls[1][1]["headers"]["Cookie"])
+        self.assertIn("sensitive_session_2", self.calls[2][1]["headers"]["Cookie"])
+        self.assertEqual(self.connect.call_count, 2)
+
+    def test_fetch_challenge_retry_failure_preserves_completed_search(self):
+        self.responses.extend(
+            [
+                Reply({"id": "sample", "total": 7, "result": [ID, OTHER]}),
+                Reply(
+                    status=403,
+                    **{"cf-mitigated": "challenge", "CF-Ray": "0123456789abcdef-ABC"},
+                ),
+                Reply(
+                    status=403,
+                    **{"cf-mitigated": "challenge", "CF-Ray": "fedcba9876543210-ABC"},
+                ),
+            ]
+        )
+        with patch(
+            "poe2_cookie_cdp.refresh", side_effect=self.refresh_to()
+        ) as refresh:
+            with self.assertRaisesRegex(StateError, "MARKET_CHALLENGE") as caught:
+                market.run(dict(QUERY, limit=1))
         detail = caught.exception.detail
         self.assertEqual((detail["bucket"], detail["httpStatus"]), ("fetch", 403))
+        self.assertFalse(detail["reusedSearchConnection"])
+        self.assertEqual(detail["cfRay"], "fedcba9876543210-ABC")
         summary = detail["completedSearch"]
         self.assertTrue(summary.pop("searchedAt"))
         self.assertEqual(summary, {"total": 7, "requested": 1, "quota": "account"})
         self.assertNotIn(ID, json.dumps(detail))
-        self.assertEqual(len(self.calls), 2)
+        refresh.assert_called_once()
+        self.assertEqual(len(self.calls), 3)
 
-    def test_challenge_is_terminal_and_does_not_invalidate_login(self):
+    def test_other_failures_are_terminal_and_do_not_invalidate_login(self):
         for status, headers, code in [
-            (403, {"cf-mitigated": "challenge"}, "MARKET_CHALLENGE"),
             (403, {}, "MARKET_ACCESS_DENIED"),
             (302, {"Location": "https://example.invalid"}, "MARKET_HTTP_ERROR"),
             (200, {"Content-Type": "text/html"}, "MARKET_NOT_JSON"),

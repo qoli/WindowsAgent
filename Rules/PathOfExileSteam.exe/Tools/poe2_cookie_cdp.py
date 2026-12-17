@@ -15,6 +15,7 @@ import socket
 import struct
 import sys
 import tempfile
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -210,9 +211,98 @@ class _WebSocket:
             return message.get("result") or {}
 
 
-def _request_json(url, timeout=5.0):
-    with urllib.request.urlopen(url, timeout=timeout) as response:
+def _request_json(url, method="GET", timeout=5.0):
+    request = urllib.request.Request(url, method=method)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read(2**20).decode("utf-8"))
+
+
+def _pathofexile_page(cdp_base):
+    pages = _request_json(cdp_base + "/json/list")
+    if not isinstance(pages, list):
+        raise RuntimeError("CDP did not return page targets")
+    candidates = [
+        page
+        for page in pages
+        if isinstance(page, dict)
+        and page.get("type") == "page"
+        and isinstance(page.get("webSocketDebuggerUrl"), str)
+        and page.get("webSocketDebuggerUrl")
+        and "pathofexile.com" in str(page.get("url") or "")
+        and "127.0.0.1" not in str(page.get("url") or "")
+    ]
+    if candidates:
+        candidates.sort(key=lambda page: "trade2" not in str(page.get("url") or ""))
+        return candidates[0], None
+    new_url = (
+        cdp_base
+        + "/json/new?"
+        + urllib.parse.quote("https://www.pathofexile.com/trade2", safe="")
+    )
+    try:
+        created = _request_json(new_url, method="PUT")
+    except Exception:
+        created = _request_json(new_url)
+    if not isinstance(created, dict) or not created.get("webSocketDebuggerUrl"):
+        raise RuntimeError("Could not open an Arc pathofexile.com page")
+    created["type"] = "page"
+    return created, created.get("id")
+
+
+def _reload_pathofexile_page(cdp_base):
+    """Reload one Arc pathofexile.com page so Cloudflare can renew clearance."""
+    page, created_id = _pathofexile_page(cdp_base)
+    client = _WebSocket(page["webSocketDebuggerUrl"], timeout=15.0)
+    try:
+        before = client.call(
+            "Runtime.evaluate",
+            {"expression": "performance.timeOrigin", "returnByValue": True},
+        )
+        before_origin = (before.get("result") or {}).get("value")
+        client.call("Page.reload", {"ignoreCache": True})
+        expression = r"""(() => {
+          const title = String(document.title || '');
+          const text = String(document.body ? document.body.innerText : '').slice(0, 800);
+          const challenge = /Just a moment|Verify you are human|Checking your browser|Attention Required/i.test(title + ' ' + text)
+            || !!document.querySelector('iframe[src*="challenges.cloudflare.com"], iframe[src*="turnstile"]');
+          return {
+            ready: document.readyState === 'complete',
+            hasTitle: title.length > 0,
+            challenge,
+            timeOrigin: performance.timeOrigin
+          };
+        })()"""
+        deadline = time.time() + 20.0
+        while time.time() < deadline:
+            try:
+                result = client.call(
+                    "Runtime.evaluate",
+                    {"expression": expression, "returnByValue": True},
+                )
+                value = (result.get("result") or {}).get("value")
+                if (
+                    isinstance(value, dict)
+                    and value.get("ready")
+                    and value.get("hasTitle")
+                    and value.get("challenge") is False
+                    and value.get("timeOrigin") != before_origin
+                ):
+                    time.sleep(0.25)
+                    return
+            except Exception:
+                pass
+            time.sleep(0.25)
+        raise CookieRefreshError(
+            "CHALLENGE_NOT_CLEARED",
+            "Arc pathofexile.com page did not clear the Cloudflare challenge.",
+        )
+    finally:
+        client.close()
+        if created_id:
+            try:
+                _request_json(cdp_base + "/json/close/" + urllib.parse.quote(str(created_id), safe=""))
+            except Exception:
+                pass
 
 
 def fetch_cookies(cdp_base):
@@ -258,10 +348,19 @@ def pick_cookie(cookies, name):
     return str(max(matches, key=score).get("value") or "")
 
 
-def refresh(env_path=None, cdp_base=None):
+def refresh(env_path=None, cdp_base=None, recover_challenge=False):
     """Read cookies from Arc CDP and update the env file. No secrets in result."""
     env_path = Path(env_path) if env_path else cookie_env_path()
     cdp_base = _cdp_base(cdp_base)
+    if recover_challenge:
+        try:
+            _reload_pathofexile_page(cdp_base)
+        except CookieRefreshError:
+            raise
+        except Exception as exc:
+            raise CookieRefreshError(
+                "CDP_UNAVAILABLE", f"CDP page reload failed at {cdp_base}: {exc}"
+            ) from exc
     try:
         cookies = fetch_cookies(cdp_base)
     except Exception as exc:
@@ -308,9 +407,9 @@ def refresh(env_path=None, cdp_base=None):
     }
 
 
-def run(cdp_base, env_path, verbose=False):
+def run(cdp_base, env_path, verbose=False, recover_challenge=False):
     try:
-        result = refresh(env_path, cdp_base)
+        result = refresh(env_path, cdp_base, recover_challenge=recover_challenge)
     except CookieRefreshError as exc:
         print(f"[ERROR] {exc.message}", file=sys.stderr)
         if exc.code == "BROWSER_LOGIN_MISSING":
@@ -342,13 +441,19 @@ def main():
     )
     parser.add_argument("--cdp-base", default="")
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--recover-challenge", action="store_true")
     args = parser.parse_args()
     try:
         target = cookie_env_path()
     except StateError as exc:
         print(f"[ERROR] {exc.detail['code']}", file=sys.stderr)
         return 2
-    return run(args.cdp_base, target, verbose=bool(args.verbose))
+    return run(
+        args.cdp_base,
+        target,
+        verbose=bool(args.verbose),
+        recover_challenge=bool(args.recover_challenge),
+    )
 
 
 if __name__ == "__main__":

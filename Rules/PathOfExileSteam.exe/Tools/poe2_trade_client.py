@@ -7,7 +7,6 @@ import http.client
 import io
 import json
 import os
-import platform
 import re
 import secrets
 import ssl
@@ -23,7 +22,7 @@ from poe2_trade_limits import BUCKETS, locked_ledger, private_home
 
 HOST = "www.pathofexile.com"
 API = "/api/trade2/"
-AGENT = f"WindowsAgent-PoE2-Trade Python/{platform.python_version()}"
+AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
 INVALID = "MARKET_INVALID_RESPONSE"
 COOKIE_NAMES = ("POESESSID", "cf_clearance")
 COOKIE_VALUE = re.compile(r"[\x21-\x3a\x3c-\x7e]{1,4096}")
@@ -140,9 +139,12 @@ REFRESHABLE_SESSION_ERRORS = (
 )
 
 
-def _refresh_session(previous=None):
+def _refresh_session(previous=None, recover_challenge=False):
     try:
-        poe2_cookie_cdp.refresh(poe2_cookie_cdp.cookie_env_path())
+        poe2_cookie_cdp.refresh(
+            poe2_cookie_cdp.cookie_env_path(),
+            recover_challenge=recover_challenge,
+        )
     except poe2_cookie_cdp.CookieRefreshError as exc:
         code = (
             "TRADE_LOGIN_REQUIRED"
@@ -158,7 +160,11 @@ def _refresh_session(previous=None):
         failure = StateError("TRADE_LOGIN_REQUIRED")
         failure.detail["reason"] = "COOKIE_INVALID"
         raise failure from exc
-    if previous is not None and session.revision == previous.revision:
+    if (
+        not recover_challenge
+        and previous is not None
+        and session.revision == previous.revision
+    ):
         failure = StateError("TRADE_LOGIN_REQUIRED")
         failure.detail["reason"] = "COOKIE_UNCHANGED"
         raise failure
@@ -288,9 +294,15 @@ class TradeClient:
         self.session = session
         self.ledger = ledger
         self.quotas = {}
+        self._search_connection = None
         self.revision = session.revision
         self.ledger.require_active(self.revision)
         self.profile = ledger.bind(self.revision, secrets.token_hex(16))
+
+    def close(self):
+        if self._search_connection is not None:
+            self._search_connection.close()
+            self._search_connection = None
 
     def _adopt(self, session):
         _require_active(self.ledger, session.revision)
@@ -316,7 +328,13 @@ class TradeClient:
                 ).encode()
             req = Request("https://" + HOST + API + path, data=body, headers=headers)
             self.session.authorize(req)
-            conn = http.client.HTTPSConnection(HOST, timeout=5)
+            # Only the immediately following listing read may reuse a search.
+            reused = bucket == "fetch" and self._search_connection is not None
+            if reused:
+                conn, self._search_connection = self._search_connection, None
+            else:
+                self.close()
+                conn = http.client.HTTPSConnection(HOST, timeout=5)
             try:
                 conn.request(
                     req.get_method(),
@@ -338,9 +356,39 @@ class TradeClient:
                             raise
                         refreshed = True
                         continue
+                challenge_refresh_error = None
+                if (
+                    code == "MARKET_CHALLENGE"
+                    and bucket != "travel"
+                    and not refreshed
+                ):
+                    try:
+                        session = _refresh_session(
+                            self.session, recover_challenge=True
+                        )
+                        self._adopt(session)
+                    except StateError as error:
+                        if (
+                            error.detail["code"] == "TRADE_COOKIE_REFRESH_FAILED"
+                            and error.detail.get("reason") == "CHALLENGE_NOT_CLEARED"
+                        ):
+                            challenge_refresh_error = error.detail["reason"]
+                        else:
+                            error.detail.setdefault("httpStatus", response.status)
+                            raise
+                    else:
+                        refreshed = True
+                        continue
                 if code:
                     failure = StateError(code)
                     failure.detail.update(httpStatus=response.status, bucket=bucket)
+                    if challenge_refresh_error is not None:
+                        failure.detail["refreshError"] = challenge_refresh_error
+                    if response.status == 403 and bucket != "travel":
+                        failure.detail["reusedSearchConnection"] = reused
+                        ray = response.getheader("CF-Ray", "")
+                        if re.fullmatch(r"[a-fA-F0-9]{16,32}(?:-[A-Z]{3})?", ray):
+                            failure.detail["cfRay"] = ray
                     if bucket == "travel" and response.status in (400, 404, 410, 422):
                         failure.detail.update(_travel_error_details(response))
                     if wait:
@@ -364,6 +412,8 @@ class TradeClient:
                 except StateError as error:
                     raise StateError(INVALID) from error
                 require(isinstance(result, dict), INVALID)
+                if bucket == "search" and not response.will_close and response.isclosed():
+                    self._search_connection = conn
                 return result
             except TimeoutError as error:
                 raise StateError("MARKET_TIMEOUT") from error
@@ -374,7 +424,8 @@ class TradeClient:
             except (OSError, http.client.HTTPException) as error:
                 raise StateError("MARKET_UNAVAILABLE") from error
             finally:
-                conn.close()
+                if conn is not self._search_connection:
+                    conn.close()
 
     def search(self, path, payload):
         self.ledger.check("fetch")
@@ -453,7 +504,8 @@ def trade_client(*, travel=False):
         with locked_ledger(home) as ledger:
             # Travel cannot change the issuing session or open a browser.
             session = TradeSession() if travel else _active_session(ledger)
-            yield TradeClient(session, ledger)
+            with contextlib.closing(TradeClient(session, ledger)) as client:
+                yield client
     except OSError as exc:
         raise StateError("TRADE_STORE_UNAVAILABLE") from exc
 

@@ -144,15 +144,20 @@ Process environment `POE_COOKIE` or `POESESSID` /
 
 `market` calls the refresh automatically when the env cookie
 is missing or invalid, when the ledger has blocked its cookie revision, when
-the site returns 401, or when a read response lacks the `Account` rate-limit
-rule (a stale cookie is treated as anonymous with `Ip`-only limits). If Arc
-still has a logged-in `POESESSID`, the command updates `market.env` and retries that
-request at most once. If the browser login is also missing or expired, it
-stops with `TRADE_LOGIN_REQUIRED` and the player must log in again in Arc. If
-CDP itself is unavailable, it stops with `TRADE_COOKIE_REFRESH_FAILED`. A 403,
-Cloudflare challenge or 429 never triggers a cookie refresh. The commands
-keep no cookie jar and never open a sign-in page. Never commit `market.env` or copy
-credentials into requests, shell history or reports.
+the site returns 401, when a read response lacks the `Account` rate-limit
+rule (a stale cookie is treated as anonymous with `Ip`-only limits), or when
+a market read receives an HTTP 403 with `cf-mitigated: challenge`. For a
+challenge, the refresh reloads a `pathofexile.com` Arc page so Cloudflare can
+renew `cf_clearance`, updates `market.env`, and retries the read once with the
+same or updated cookie. If Arc still has a logged-in `POESESSID`, the command
+updates `market.env` and retries that request at most once. If the browser
+login is also missing or expired, it stops with `TRADE_LOGIN_REQUIRED` and the
+player must log in again in Arc. If CDP itself is unavailable, it stops with
+`TRADE_COOKIE_REFRESH_FAILED`; if the Arc challenge cannot be cleared, the
+market error is `MARKET_CHALLENGE` with `refreshError`. A plain 403, 429, or a
+travel challenge never triggers a refresh. The commands keep no cookie jar
+and never open a sign-in page or perform browser searches. Never commit
+`market.env` or copy credentials into requests, shell history or reports.
 
 The trade commands use `trade/trade.sqlite3` and `trade/trade.lock` under
 the same root for cooldowns and short-lived hideout tickets.
@@ -168,7 +173,8 @@ means the local cookie header passed validation. A read response without an
 unconfirmed the command stops with `TRADE_ACCOUNT_QUOTA_UNCONFIRMED` before
 any follow-up request. A market 401 blocks that cookie value and triggers one
 refresh. A 403 or challenge never discards a valid cookie. Do not try another
-identity, open a browser or retry beyond the single automatic refresh.
+identity, open a browser for searching or retry beyond the single automatic
+refresh.
 
 Pass the selected market row's `travelRef` directly to `harness.sh travel`.
 Market stores the site's hideout ticket encrypted with AES-GCM under a key
