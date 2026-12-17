@@ -1,6 +1,6 @@
 ---
 name: poe2-simulator
-description: Run the real Path of Building 2 Lua engine offline on macOS. Compare a saved GGG character, PoB XML or share code with equipment, support gem or snapshot changes across offence, defence and resource requirements.
+description: Run the pinned Path of Building 2 Lua engine offline on macOS. Compare GGG snapshots, PoB XML, share codes, gear and gems. Check upstream PoB2 releases, issues and pull requests for import gaps and calculation discrepancies.
 ---
 
 # Simulate a PoE2 build
@@ -10,6 +10,39 @@ Skill needs no game input, Windows, browser, credentials or live trade
 access. Never send private builds to a website. Keep inputs and outputs
 outside the checkout. For a requested refresh use [player profile](../poe2-player-profile/SKILL.md)
 first. Preserve the old export before refreshing for a snapshot comparison.
+
+## Check upstream
+
+Check the public [PoB2 repository](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
+when asked about updates or known bugs, and when investigating unexplained
+import gaps or differences from the game. Routine simulations stay offline.
+Use only public version numbers, mechanics, field names and symptoms in
+queries. Keep character data, exports and logs local.
+
+1. Read `release` and `revision` from the [lock](references/runtime-lock.json).
+   For an existing result also check `engine.release` and `engine.revision`.
+   Compare with the [latest stable release](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/latest)
+   and [dev](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/commits/dev/).
+   Record the check date, tag, commit IDs and relevant changes since the pin.
+2. Search both open and closed [issues](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/issues)
+   and [pull requests](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/pulls).
+   For missing passives, quest rewards or ascendancy effects, revisit
+   [#2835](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/issues/2835),
+   [#2836](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/issues/2836),
+   [#2866](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/pull/2866)
+   and [#2825](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/pull/2825).
+   Follow linked fixes and check the actual diff for the affected mechanic.
+3. Link relevant reports and give their current status. Distinguish closed
+   without merge, merged into dev, released and present in the local engine.
+   Verify inclusion against the target revision before claiming a fix.
+   Separate upstream reports from locally reproduced results. If GitHub is
+   unavailable, mark upstream status unverified and retain offline results.
+
+Keep the pinned runtime, lock and cache unchanged during a review. If asked
+to test a candidate, isolate its source, lock and cache from production.
+Compare identical requests with the same LuaJIT, CLI, skill parts and
+encounter settings. Report changes in stats, coverage and warnings.
+Only change the production pin on an explicit upgrade request.
 
 ## Run
 
