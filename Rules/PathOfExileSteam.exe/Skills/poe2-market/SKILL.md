@@ -11,6 +11,10 @@ Do not make a live request for an explicitly offline review.
 
 ## Live lookup
 
+Use the local API client for every search and listing lookup. Arc is only
+for credential synchronization. Never switch to browser searches or read
+listings from a browser tab, including after a 403 or challenge.
+
 The [market command](scripts/poe2_market.py) uses the
 [shared trade client](../../Tools/README.md#trade-session) on the Harness
 host. It requires Python 3.10+ and `cryptography` on POSIX. No game,
@@ -57,7 +61,10 @@ Rules/PathOfExileSteam.exe/Tools/harness.sh market < request.json
    report. The ID must be the full 64 lowercase hex digits. This costs
    one detail lookup and no search. An unavailable result does not prove
    that an item sold. An exact lookup cannot establish a market floor.
-4. On failure preserve the JSON error on stderr. `TRADE_LOGIN_REQUIRED`
+4. On failure preserve the JSON error on stderr. If `completedSearch` is
+   present, report the match count separately. Listing availability and
+   prices remain unverified until the detail request succeeds.
+   `TRADE_LOGIN_REQUIRED`
    means Arc login is also expired; ask the player to log in again in Arc.
    `TRADE_COOKIE_REFRESH_FAILED` means the local CDP refresh failed. A
    challenge or 403 does not establish that credentials expired. Respect
@@ -69,25 +76,6 @@ For MARKET_TLS_ERROR report bucket (search or fetch) and tlsCategory.
 OTHER means no supported TLS category was available. Never infer an HTTP
 status or login failure from TLS. A fetch HTTP 403 marked as a challenge
 is MARKET_CHALLENGE. Do not refresh credentials or retry either error.
-
-## Official search in Arc
-
-When the player requests Arc, including after a blocked API search, preserve
-the API error and use the original search request to generate an official link:
-
-```sh
-jq '.mode = "SEARCH_URL"' request.json | Rules/PathOfExileSteam.exe/Tools/harness.sh market
-```
-
-This offline mode validates the league, query and sort without a session or
-network request. The website controls pagination. The API fetch limit stays
-local. Exact listing lookups and travel do not use this mode.
-
-Check Arc CDP availability and open the returned `searchUrl` in a background
-tab. Read the official page's filters, result count, availability and quotes.
-Report Arc as the source and how many results were inspected. If challenged,
-stop for the player. Never replay the API request, automate a challenge,
-or infer API recovery from website success. A link supplies no travel ticket.
 
 ## Compare
 

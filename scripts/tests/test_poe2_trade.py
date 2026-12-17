@@ -10,7 +10,6 @@ import tempfile
 import unittest
 from email.message import Message
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -168,28 +167,6 @@ class TradeTests(unittest.TestCase):
         report = market.run(LOOKUP)
         self.assertNotIn("sensitive_", json.dumps(report))
         return report["listings"][0]["travelRef"]
-
-    def test_official_search_url_is_offline_and_preserves_filters(self):
-        request = json.loads(
-            (RULE / "Skills/poe2-market/references/search.json").read_text()
-        )
-        request.update(mode="SEARCH_URL", sort={"price": "desc"})
-        with patch.object(market, "trade_client") as client:
-            url = urlsplit(market.run(request)["searchUrl"])
-            self.assertEqual(url.scheme, "https")
-            self.assertEqual(url.netloc, HOST)
-            self.assertEqual(url.path, "/trade2/search/poe2/Example%20League")
-            self.assertEqual(
-                json.loads(parse_qs(url.query)["q"][0]),
-                {"query": request["query"], "sort": request["sort"]},
-            )
-            for bad in [dict(request, mode="BAD"), dict(LOOKUP, mode="SEARCH_URL")]:
-                with self.assertRaises(StateError):
-                    market.run(bad)
-            request["query"]["filters"]["trade_filters"]["filters"]["fee"] = {"max": 1}
-            with self.assertRaises(StateError):
-                market.run(request)
-            client.assert_not_called()
 
     def test_gold_fee_is_output_only(self):
         sample = RULE / "Skills/poe2-market/references/search.json"
@@ -560,6 +537,21 @@ class TradeTests(unittest.TestCase):
         self.assertEqual(caught.exception.detail["code"], "MARKET_CHALLENGE")
         self.assertEqual(caught.exception.detail["bucket"], "fetch")
         self.assertNotIn("tlsCategory", caught.exception.detail)
+
+    def test_fetch_challenge_reports_search_only_without_retry(self):
+        self.responses.extend([
+            Reply({"id": "sample", "total": 7, "result": [ID, OTHER]}),
+            Reply(status=403, **{"cf-mitigated": "challenge"}),
+        ])
+        with self.assertRaisesRegex(StateError, "MARKET_CHALLENGE") as caught:
+            market.run(dict(QUERY, limit=1))
+        detail = caught.exception.detail
+        self.assertEqual((detail["bucket"], detail["httpStatus"]), ("fetch", 403))
+        summary = detail["completedSearch"]
+        self.assertTrue(summary.pop("searchedAt"))
+        self.assertEqual(summary, {"total": 7, "requested": 1, "quota": "account"})
+        self.assertNotIn(ID, json.dumps(detail))
+        self.assertEqual(len(self.calls), 2)
 
     def test_challenge_is_terminal_and_does_not_invalidate_login(self):
         for status, headers, code in [
