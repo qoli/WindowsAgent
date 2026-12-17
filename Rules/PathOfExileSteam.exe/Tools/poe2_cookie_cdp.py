@@ -2,7 +2,9 @@
 
 The script is only a cookie reader. It makes no trade request and prints no
 cookie value. Run it while Arc is open with remote debugging enabled and the
-pathofexile.com login is present in the browser.
+pathofexile.com login is present in the browser. With --recover-challenge it
+first reloads a pathofexile.com Arc page and waits for Cloudflare to settle
+before syncing the cookie file.
 """
 
 import argparse
@@ -249,16 +251,38 @@ def _pathofexile_page(cdp_base):
     return created, created.get("id")
 
 
+def _site_cookies(client):
+    result = client.call(
+        "Network.getCookies", {"urls": ["https://www.pathofexile.com/"]}
+    )
+    cookies = result.get("cookies")
+    if not isinstance(cookies, list):
+        raise RuntimeError("CDP Network.getCookies returned no cookie list")
+    return cookies
+
+
+def _cookie_pair(cookies):
+    return (
+        pick_cookie(cookies, "POESESSID"),
+        pick_cookie(cookies, "cf_clearance"),
+    )
+
+
 def _reload_pathofexile_page(cdp_base):
-    """Reload one Arc pathofexile.com page so Cloudflare can renew clearance."""
+    """Reload one Arc pathofexile.com page and wait for Cloudflare to settle."""
     page, created_id = _pathofexile_page(cdp_base)
     client = _WebSocket(page["webSocketDebuggerUrl"], timeout=15.0)
     try:
+        try:
+            client.call("Page.bringToFront")
+        except Exception:
+            pass
         before = client.call(
             "Runtime.evaluate",
             {"expression": "performance.timeOrigin", "returnByValue": True},
         )
         before_origin = (before.get("result") or {}).get("value")
+        old_pair = _cookie_pair(_site_cookies(client))
         client.call("Page.reload", {"ignoreCache": True})
         expression = r"""(() => {
           const title = String(document.title || '');
@@ -272,25 +296,55 @@ def _reload_pathofexile_page(cdp_base):
             timeOrigin: performance.timeOrigin
           };
         })()"""
-        deadline = time.time() + 20.0
+        deadline = time.time() + 30.0
+        saw_challenge = False
+        normal_since = None
+        stable_since = None
+        last_pair = None
         while time.time() < deadline:
+            now = time.time()
             try:
                 result = client.call(
                     "Runtime.evaluate",
                     {"expression": expression, "returnByValue": True},
                 )
                 value = (result.get("result") or {}).get("value")
-                if (
-                    isinstance(value, dict)
-                    and value.get("ready")
-                    and value.get("hasTitle")
-                    and value.get("challenge") is False
-                    and value.get("timeOrigin") != before_origin
-                ):
-                    time.sleep(0.25)
-                    return
             except Exception:
-                pass
+                value = None
+            if isinstance(value, dict) and value.get("timeOrigin") != before_origin:
+                if value.get("challenge") is True:
+                    saw_challenge = True
+                    normal_since = None
+                    stable_since = None
+                    last_pair = None
+                elif value.get("ready") and value.get("hasTitle") and value.get("challenge") is False:
+                    if normal_since is None:
+                        normal_since = now
+                    try:
+                        cookies = _site_cookies(client)
+                        pair = _cookie_pair(cookies)
+                    except Exception:
+                        cookies = None
+                        pair = None
+                    if (
+                        isinstance(pair, tuple)
+                        and pair[0]
+                        and pair[1]
+                        and pair == last_pair
+                    ):
+                        if stable_since is None:
+                            stable_since = now
+                        quiet = 1.0
+                        required = quiet
+                        if saw_challenge and pair[1] == old_pair[1]:
+                            # Give Cloudflare's clearance refresh a bounded grace period
+                            # even if it reuses the old cookie value.
+                            required = max(quiet, 3.0)
+                        if stable_since + required <= now and normal_since + required <= now:
+                            return cookies
+                    else:
+                        last_pair = pair
+                        stable_since = now if pair else None
             time.sleep(0.25)
         raise CookieRefreshError(
             "CHALLENGE_NOT_CLEARED",
@@ -352,21 +406,23 @@ def refresh(env_path=None, cdp_base=None, recover_challenge=False):
     """Read cookies from Arc CDP and update the env file. No secrets in result."""
     env_path = Path(env_path) if env_path else cookie_env_path()
     cdp_base = _cdp_base(cdp_base)
+    cookies = None
     if recover_challenge:
         try:
-            _reload_pathofexile_page(cdp_base)
+            cookies = _reload_pathofexile_page(cdp_base)
         except CookieRefreshError:
             raise
         except Exception as exc:
             raise CookieRefreshError(
                 "CDP_UNAVAILABLE", f"CDP page reload failed at {cdp_base}: {exc}"
             ) from exc
-    try:
-        cookies = fetch_cookies(cdp_base)
-    except Exception as exc:
-        raise CookieRefreshError(
-            "CDP_UNAVAILABLE", f"CDP cookie read failed at {cdp_base}: {exc}"
-        ) from exc
+    if cookies is None:
+        try:
+            cookies = fetch_cookies(cdp_base)
+        except Exception as exc:
+            raise CookieRefreshError(
+                "CDP_UNAVAILABLE", f"CDP cookie read failed at {cdp_base}: {exc}"
+            ) from exc
 
     poesessid = pick_cookie(cookies, "POESESSID")
     cf_clearance = pick_cookie(cookies, "cf_clearance")
