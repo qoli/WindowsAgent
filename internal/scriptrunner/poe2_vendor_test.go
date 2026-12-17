@@ -1,0 +1,111 @@
+package scriptrunner
+
+import (
+	"context"
+	"encoding/json"
+	"image"
+	_ "image/png"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/qoli/WindowsAgent/internal/scriptpackage"
+)
+
+// Replay through the actual native batch interface. Empty synthetic pixels
+// exercise abstention without requiring any private game images in CI.
+type vendorFrame struct {
+	inventoryStrip
+	frame image.Image
+	pid   int
+}
+
+func (v vendorFrame) Call(_ context.Context, ns, op string, args map[string]any) (any, error) {
+	var parts []any
+	for _, raw := range args["regions"].([]any) {
+		r := raw.(map[string]any)
+		dim := func(k string) int { return int(r[k].(int64)) * 4 / 3 }
+		x, y, w, h := dim("x"), dim("y"), dim("w"), dim("h")
+		pixels := make([]any, w*h)
+		for i := range pixels {
+			red, green, blue, _ := v.frame.At(x+i%w, y+i/w).RGBA()
+			pixels[i] = int64((red>>8)<<16 | (green>>8)<<8 | blue>>8)
+		}
+		parts = append(parts, map[string]any{"physicalRegion": map[string]any{"left": x, "top": y, "width": w, "height": h}, "image": map[string]any{"width": w, "height": h, "encoding": "rgb24-packed", "pixels": pixels}})
+	}
+	return map[string]any{"sampling": "native", "regions": parts, "frame": map[string]any{"width": 2560, "height": 1440, "capturedAt": "2026-01-01T00:00:00Z", "foreground": map[string]any{"processId": v.pid, "executableName": "PathOfExileSteam.exe"}}}, nil
+}
+func TestVendorScreen(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/observe-vendor")
+	pkg, err := scriptpackage.Load(root, "poe2/observe-vendor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(frame image.Image, mode, want string, pid int) {
+		t.Helper()
+		r, err := New(&vendorFrame{frame: frame, pid: pid})
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := map[string]any{"mode": mode, "expectedProcessId": 7}
+		if mode == "QUOTE" {
+			args["textX"] = 1743
+			args["textY"] = 753
+		}
+		data, err := r.Run(context.Background(), pkg, args)
+		if pid != 7 {
+			if err == nil {
+				t.Fatal("accepted wrong PID")
+			}
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out struct{ State string }
+		if json.Unmarshal(data, &out) != nil || out.State != want {
+			t.Fatalf("%s want %s got %s", mode, want, data)
+		}
+	}
+	black := image.NewUniform(image.Black)
+	check(black, "LABEL", "UNKNOWN", 7)
+	check(black, "PANEL", "UNKNOWN", 7)
+	check(black, "QUOTE", "UNKNOWN", 7)
+	check(black, "PANEL", "", 8)
+	if dir := os.Getenv("POE2_VENDOR_FIXTURES"); dir != "" {
+		for _, tc := range []struct{ name, mode, want string }{
+			{"hud", "LABEL", "LABEL"}, {"near", "LABEL", "LABEL"}, {"dialog", "PANEL", "DIALOGUE"}, {"stash", "PANEL", "UNKNOWN"}, {"stock", "PANEL", "SHOP"}, {"offer", "QUOTE", "QUOTE"}, {"stock", "QUOTE", "UNKNOWN"}, {"sold", "PANEL", "SHOP"}, {"buyback", "PANEL", "BUYBACK"}, {"covered", "PANEL", "UNKNOWN"},
+		} {
+			t.Run(tc.name+tc.mode, func(t *testing.T) {
+				f, err := os.Open(filepath.Join(dir, tc.name+".png"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
+				im, _, err := image.Decode(f)
+				if err != nil {
+					t.Fatal(err)
+				}
+				check(im, tc.mode, tc.want, 7)
+				if tc.name == "stock" || tc.name == "sold" {
+					cells, err := runGrid(t, &gridBroker{pixel: func(x, y int) int {
+						r, g, b, _ := im.At(x, y).RGBA()
+						return int((r>>8)<<16 | (g>>8)<<8 | b>>8)
+					}})
+					if err != nil {
+						t.Fatal(err)
+					}
+					for i, state := range cells {
+						want := "EMPTY"
+						if i == 0 && tc.name == "stock" {
+							want = "OCCUPIED"
+						}
+						if state != want {
+							t.Errorf("cell %d got %s expected %s", i, state, want)
+						}
+					}
+				}
+			})
+		}
+	}
+}

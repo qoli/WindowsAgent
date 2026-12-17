@@ -618,6 +618,82 @@
         "interruptible": true
       },
       "registrableAs": []
+    },
+    "poe2/observe-vendor": {
+      "path": "Actions/observe-vendor",
+      "runtime": "windows-observation-v1",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/vendor-click": {
+      "path": "Actions/vendor-click",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/vendor-quick-click": {
+      "path": "Actions/vendor-quick-click",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/vendor-gold": {
+      "path": "Actions/vendor-gold",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/vendor-price-top": {
+      "path": "Actions/vendor-price-top",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/vendor-price-bottom": {
+      "path": "Actions/vendor-price-bottom",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/vendor-trade": {
+      "path": "Actions/vendor-trade",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/vendor-sale": {
+      "path": "Actions/vendor-sale",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
     }
   },
   "ephemeralActionSequence": {

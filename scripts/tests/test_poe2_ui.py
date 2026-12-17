@@ -37,10 +37,12 @@ class UI(unittest.TestCase):
 
     def test_params(self):
         for action in ui.PARAMETERS:
-            if action != ui.OBSERVE:
+            if action not in (ui.OBSERVE, ui.VENDOR):
                 self.assertIn(action, ui.stream.LABELS)
         for bad in [
             self.call("poe2/snapshot"),
+            self.call(ui.VENDOR, mode="APPLY"),
+            self.call("poe2/vendor-trade", mode="SELL"),
             self.call("poe2/snapshot-key", key="I"),
             self.call(ui.OBSERVE, expectedProcessId=9),
             self.call("poe2/close-panel", panel="UNKNOWN"),
@@ -65,10 +67,14 @@ class UI(unittest.TestCase):
     def test_dispatch(self):
         for action, args in [
             (ui.OBSERVE, {}),
+            (ui.VENDOR, dict(mode="PANEL")),
+            ("poe2/vendor-trade", dict(mode="OPEN")),
             ("poe2/select-stash-tab", dict(expectedTab=7, tabCount=18, tabIndex=2)),
         ]:
-            finite = action == ui.OBSERVE
+            finite = action in (ui.OBSERVE, ui.VENDOR)
             runtime = ui.FINITE if finite else ui.stream.RUNTIME
+            if action == ui.VENDOR:
+                runtime = "windows-observation-v1"
             entry = dict(
                 id=action,
                 ruleId=ui.RULE,
@@ -118,7 +124,7 @@ class UI(unittest.TestCase):
                         dict(
                             actionId=action,
                             expectedRule=version,
-                            inputs={"expectedProcessId": 7},
+                            inputs=dict(args, expectedProcessId=7),
                         ),
                     )
                 else:

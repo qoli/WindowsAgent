@@ -230,3 +230,39 @@ excluded from Rule deployment.
 
 Keep workflow-specific scripts, policy, examples and templates beside
 their owning SKILL.md. Use the public Action contract for Windows execution.
+
+## Doryani and a single approved gold sale
+
+Use [the panel client](poe2_ui.py) with a fresh native capture for each
+operation. At the Traditional Chinese keyboard HUD near the hideout stash,
+`poe2/observe-vendor` with mode `LABEL` locates the nameplate. Mode
+`PANEL` distinguishes DIALOGUE, SHOP and BUYBACK. UNKNOWN is inconclusive.
+Use `poe2/vendor-trade` with mode `OPEN` from HUD, or `CLOSE` from
+unobstructed stock or buyback. Neither action buys or sells. Example:
+
+```sh
+jq '{capture:., actionId:"poe2/vendor-trade", inputs:{mode:"OPEN"}}' frame.json |
+  Rules/PathOfExileSteam.exe/Tools/harness.sh ui
+```
+
+[The sale client](poe2_vendor.py) requires a verified, individually
+approved SELL withdrawal from stash-cleanup, then a verified opening on
+the same process and generation within ten minutes. The caller owns
+valuation. Require exclusive input, empty cursor, no overlays and permission
+to overwrite the clipboard. Use the actual inventory top left from the
+withdrawal. Run `harness.sh vendor` with a fresh capture and this envelope:
+
+```json
+{"capture": {}, "mode":"PREVIEW","inputs":{"withdrawInvocationId":"act_withdraw","openInvocationId":"act_open","inventoryRow":1,"inventoryColumn":1}}
+```
+
+Replace the empty capture object with the complete native helper output.
+Show the quoted name, location, price, balance and preview ID. Only after
+explicit approval of this exact sale use a new capture and mode APPLY
+with inputs containing only `previewInvocationId`, `fingerprint`, `price`
+and `confirmation` equal to `SELL_ONE_FOR_GOLD`. The client reloads the
+two original receipts and the quote (120 seconds). It submits one
+[merchant sale](../Actions/vendor-sale/TASK.md). Never replay an uncertain
+click. On failure retain the invocation and last SALE_PENDING event, check
+both sides and the wallet. Only SOLD with matching delta and independent
+inspection proves success. Do not buy back or submit another item on error.

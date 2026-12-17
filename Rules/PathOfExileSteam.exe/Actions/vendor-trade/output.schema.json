@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "source",
+    "mode",
+    "state",
+    "verifiedAt"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "source": {
+      "const": "resident-wgc"
+    },
+    "mode": {
+      "enum": [
+        "OPEN",
+        "CLOSE"
+      ]
+    },
+    "state": {
+      "enum": [
+        "SHOP",
+        "HUD"
+      ]
+    },
+    "verifiedAt": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 48,
+      "pattern": "Z$"
+    }
+  }
+}

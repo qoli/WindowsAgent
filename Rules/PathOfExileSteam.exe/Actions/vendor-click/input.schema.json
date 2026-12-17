@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "expectedProcessId",
+    "x",
+    "y"
+  ],
+  "properties": {
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "x": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1919
+    },
+    "y": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1079
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": 804,
+          "maximum": 1020
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 110,
+          "maximum": 190
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1122
+        },
+        "y": {
+          "const": 606
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 951
+        },
+        "y": {
+          "const": 202
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "const": 1162
+        },
+        "y": {
+          "const": 654
+        }
+      }
+    }
+  ]
+}

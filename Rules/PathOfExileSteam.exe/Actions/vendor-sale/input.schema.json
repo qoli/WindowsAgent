@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "expectedProcessId",
+        "withdrawInvocationId",
+        "openInvocationId",
+        "item",
+        "modifier",
+        "mode"
+      ],
+      "properties": {
+        "expectedProcessId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "withdrawInvocationId": {
+          "type": "string",
+          "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+        },
+        "openInvocationId": {
+          "type": "string",
+          "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+        },
+        "item": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "inventoryRow",
+            "inventoryColumn",
+            "width",
+            "height",
+            "fingerprint",
+            "decision"
+          ],
+          "properties": {
+            "inventoryRow": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "inventoryColumn": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            },
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "decision": {
+              "const": "SELL"
+            }
+          }
+        },
+        "modifier": {
+          "enum": [
+            "CTRL",
+            "WIN_AS_CTRL"
+          ]
+        },
+        "mode": {
+          "const": "PREVIEW"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "expectedProcessId",
+        "withdrawInvocationId",
+        "openInvocationId",
+        "item",
+        "modifier",
+        "mode",
+        "previewInvocationId",
+        "reviewedAt",
+        "confirmation",
+        "expectedGold",
+        "expectedPrice"
+      ],
+      "properties": {
+        "expectedProcessId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "withdrawInvocationId": {
+          "type": "string",
+          "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+        },
+        "openInvocationId": {
+          "type": "string",
+          "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+        },
+        "item": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "inventoryRow",
+            "inventoryColumn",
+            "width",
+            "height",
+            "fingerprint",
+            "decision"
+          ],
+          "properties": {
+            "inventoryRow": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "inventoryColumn": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            },
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "decision": {
+              "const": "SELL"
+            }
+          }
+        },
+        "modifier": {
+          "enum": [
+            "CTRL",
+            "WIN_AS_CTRL"
+          ]
+        },
+        "mode": {
+          "const": "APPLY"
+        },
+        "previewInvocationId": {
+          "type": "string",
+          "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+        },
+        "reviewedAt": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 48,
+          "pattern": "Z$"
+        },
+        "confirmation": {
+          "const": "SELL_ONE_FOR_GOLD"
+        },
+        "expectedGold": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999999
+        },
+        "expectedPrice": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9999999
+        }
+      }
+    }
+  ]
+}

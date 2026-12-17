@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "source",
+    "withdrawInvocationId",
+    "openInvocationId",
+    "item",
+    "modifier",
+    "mode",
+    "result",
+    "name",
+    "goldBefore",
+    "goldAfter",
+    "price",
+    "verifiedAt"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "source": {
+      "const": "resident-wgc"
+    },
+    "withdrawInvocationId": {
+      "type": "string",
+      "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+    },
+    "openInvocationId": {
+      "type": "string",
+      "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inventoryRow",
+        "inventoryColumn",
+        "width",
+        "height",
+        "fingerprint",
+        "decision"
+      ],
+      "properties": {
+        "inventoryRow": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "inventoryColumn": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "decision": {
+          "const": "SELL"
+        }
+      }
+    },
+    "modifier": {
+      "enum": [
+        "CTRL",
+        "WIN_AS_CTRL"
+      ]
+    },
+    "mode": {
+      "enum": [
+        "PREVIEW",
+        "APPLY"
+      ]
+    },
+    "result": {
+      "enum": [
+        "QUOTED",
+        "SOLD"
+      ]
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "goldBefore": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999999999
+    },
+    "goldAfter": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999999999
+    },
+    "price": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9999999
+    },
+    "verifiedAt": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 48,
+      "pattern": "Z$"
+    }
+  }
+}

@@ -1,0 +1,209 @@
+package streamaction
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/qoli/WindowsAgent/internal/ocrregionsaction"
+	"github.com/qoli/WindowsAgent/internal/pointeraction"
+)
+
+const vendorDigest = "aaaaaaaabbbbbbbbccccccccddddddddeeeeeeeeffffffff0000000011111111"
+
+type vendorUI struct {
+	snapshotUI
+	state, fault   string
+	sales, parks   int
+	cancel         context.CancelFunc
+	clicker, quick *pointeraction.Package
+}
+
+func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	t := v.stamp()
+	o := snapshotObject{"capturedAt": t, "processId": 7, "source": "resident-wgc"}
+	switch id {
+	case "poe2/observe-ui":
+		o["panel"] = "HUD"
+		if v.state == "SHOP" || v.state == "BUYBACK" {
+			o["panel"] = "INVENTORY"
+		}
+		o["inputMode"] = "KEYBOARD"
+	case "poe2/observe-vendor":
+		o["state"] = v.state
+		if in["mode"] == "LABEL" && v.state == "UNKNOWN" {
+			o["state"] = "LABEL"
+			o["x"] = 1200
+			o["y"] = 199
+		}
+		if in["mode"] == "QUOTE" && v.state == "SHOP" && v.fault != "coin" {
+			o["state"] = "QUOTE"
+		}
+		if v.fault == "pid" {
+			o["processId"] = 8
+		}
+	case "poe2/vendor-click":
+		if err := v.clicker.ValidateInput(in); err != nil {
+			return nil, err
+		}
+		v.clicks++
+		if v.fault != "stalled" {
+			switch in["x"] {
+			case int64(900), int64(951):
+				v.state = "DIALOGUE"
+			case int64(1122):
+				v.state = "SHOP"
+			case int64(1162):
+				v.state = "UNKNOWN"
+			default:
+				return nil, fmt.Errorf("wrong click %v", in)
+			}
+		}
+	case "poe2/inventory-move":
+		if in["x"] == int64(2170) {
+			v.parks++
+		}
+		if v.fault == "cancel" && in["x"] == int64(1731) {
+			v.cancel()
+		}
+	case "poe2/inventory-grid":
+		cells := make([]string, 60)
+		for i := range cells {
+			cells[i] = "EMPTY"
+		}
+		if v.sales == 0 || v.fault == "bag" {
+			cells[0] = "OCCUPIED"
+		}
+		if v.fault == "unknown" {
+			cells[3] = "UNKNOWN"
+		}
+		if v.sales == 1 && v.fault == "extra" {
+			cells[4] = "OCCUPIED"
+		}
+		o["cells"] = cells
+		o["times"] = []string{v.stamp(), v.stamp(), v.stamp(), v.stamp(), v.stamp(), v.stamp()}
+	case "poe2/gear-copy":
+		o["status"] = "FRESH"
+		o["fields"] = []string{"護符", "中", "解凍護符"}
+		o["fingerprint"] = vendorDigest
+		if v.fault == "swap" {
+			o["fingerprint"] = strings.Repeat("b", 64)
+		}
+	case "poe2/vendor-quick-click":
+		if err := v.quick.ValidateInput(in); err != nil {
+			return nil, err
+		}
+		if in["x"] != int64(1731) || in["y"] != int64(823) || in["modifier"] != "WIN_AS_CTRL" {
+			return nil, fmt.Errorf("wrong sale %v", in)
+		}
+		v.sales++
+		if v.fault == "lost" {
+			return nil, fmt.Errorf("lost contact")
+		}
+	case "poe2/vendor-gold", "poe2/vendor-price-top":
+		w, h := 108, 52
+		text := "81,445"
+		if v.sales == 1 && v.fault != "gold" {
+			text = "81,527"
+		}
+		box := textBox(27, 11, 60, text)
+		if id == "poe2/vendor-price-top" {
+			w, h = 1152, 224
+			box = textBox(335, 34, 28, "82")
+			if v.fault == "price" {
+				box["text"] = "83"
+			}
+		}
+		o = snapshotObject{"models": snapshotObject{"provider": "DirectML", "adapterIndex": 0, "detectionArtifactId": "ppocrv6-small-det-onnx-official", "recognitionArtifactId": "ppocrv6-small-rec-onnx-official-w480"},
+			"evidence": snapshotObject{"capturedAt": t, "image": snapshotObject{"width": w, "height": h}, "frame": snapshotObject{"width": 2560, "height": 1440, "foreground": snapshotObject{"processId": 7, "executableName": "PathOfExileSteam.exe"}}}, "regions": []snapshotObject{box}}
+		if v.fault == "ambiguous" {
+			o["regions"] = []snapshotObject{box, box}
+		}
+	default:
+		return nil, fmt.Errorf("unexpected %s", id)
+	}
+	return json.Marshal(o)
+}
+
+func TestVendorActions(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	for _, name := range []string{"vendor-gold", "vendor-price-top", "vendor-price-bottom"} {
+		if _, err := ocrregionsaction.Load(filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load := func(n string) *Package {
+		p, e := Load(filepath.Join(root, n))
+		if e != nil {
+			t.Fatal(e)
+		}
+		return p
+	}
+	trade, sale := load("vendor-trade"), load("vendor-sale")
+	ptr := func(n string) *pointeraction.Package {
+		p, e := pointeraction.Load(filepath.Join(root, n))
+		if e != nil {
+			t.Fatal(e)
+		}
+		return p
+	}
+	click, quick := ptr("vendor-click"), ptr("vendor-quick-click")
+	for _, tc := range []struct {
+		mode, state, fault, want string
+		count                    int
+	}{
+		{"OPEN", "UNKNOWN", "", "SHOP", 2}, {"CLOSE", "BUYBACK", "", "HUD", 2}, {"OPEN", "UNKNOWN", "stalled", "", 1}, {"OPEN", "UNKNOWN", "pid", "", 0},
+		{"PREVIEW", "SHOP", "", "QUOTED", 0}, {"APPLY", "SHOP", "", "SOLD", 1}, {"APPLY", "BUYBACK", "tab", "", 0},
+		{"APPLY", "SHOP", "cancel", "", 0}, {"APPLY", "SHOP", "unknown", "", 0}, {"APPLY", "SHOP", "swap", "", 0}, {"APPLY", "SHOP", "price", "", 0}, {"APPLY", "SHOP", "coin", "", 0}, {"APPLY", "SHOP", "ambiguous", "", 0}, {"APPLY", "SHOP", "lost", "", 1}, {"APPLY", "SHOP", "gold", "", 1}, {"APPLY", "SHOP", "bag", "", 1}, {"APPLY", "SHOP", "extra", "", 1},
+	} {
+		t.Run(tc.mode+tc.fault, func(t *testing.T) {
+			v := &vendorUI{state: tc.state, fault: tc.fault, clicker: click, quick: quick}
+			p := trade
+			in := snapshotObject{"expectedProcessId": 7, "mode": tc.mode}
+			if tc.mode == "APPLY" || tc.mode == "PREVIEW" {
+				p = sale
+				in["item"] = snapshotObject{"inventoryRow": 1, "inventoryColumn": 1, "width": 1, "height": 1, "fingerprint": vendorDigest, "decision": "SELL"}
+				in["withdrawInvocationId"] = "act_bag"
+				in["openInvocationId"] = "act_open"
+				in["modifier"] = "WIN_AS_CTRL"
+				if tc.mode == "APPLY" {
+					in["expectedPrice"] = 82
+					in["expectedGold"] = 81445
+					in["confirmation"] = "SELL_ONE_FOR_GOLD"
+					in["previewInvocationId"] = "act_preview"
+					in["reviewedAt"] = "1970-01-01T00:00:00Z"
+				}
+			}
+			rep := &fixtureReporter{}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			v.cancel = cancel
+			result, err := (Runner{Sleep: immediateSleep}).Run(ctx, p, in, v, rep)
+			if (v.fault == "swap" || v.fault == "cancel") && v.parks != 2 {
+				t.Fatalf("expected parking after failure, got %d", v.parks)
+			}
+			pending, sold := 0, 0
+			for _, raw := range rep.payloads {
+				var e struct{ Phase string }
+				if err := json.Unmarshal(raw, &e); err != nil {
+					t.Fatal(err)
+				}
+				if e.Phase == "SALE_PENDING" {
+					pending++
+				}
+				if e.Phase == "SOLD" {
+					sold++
+				}
+			}
+			if pending != v.sales || (sold == 1) != (tc.want == "SOLD") {
+				t.Fatalf("pending %d sold %d", pending, sold)
+			}
+			if (err == nil) != (tc.want != "") || v.clicks+v.sales != tc.count || !strings.Contains(string(result), tc.want) {
+				t.Fatalf("clicks=%d sales=%d err=%v out=%s", v.clicks, v.sales, err, result)
+			}
+		})
+	}
+}

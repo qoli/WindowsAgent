@@ -11,9 +11,13 @@ from poe2_evidence import StateError, fields, number, read_input, require, utc
 from poe2_rule import RULE, generation, precondition
 
 OBSERVE = "poe2/observe-ui"
+VENDOR = "poe2/observe-vendor"
 FINITE = "windows-composite-action-v1"
+READERS = {OBSERVE: FINITE, VENDOR: "windows-observation-v1"}
 PARAMETERS = {
     OBSERVE: (),
+    VENDOR: ("mode",),
+    "poe2/vendor-trade": ("mode",),
     "poe2/ensure-keyboard-ui": (),
     "poe2/open-stash": (),
     "poe2/open-character": (),
@@ -29,6 +33,10 @@ def prepare(request):
     action, args = request["actionId"], request["inputs"]
     require(action in PARAMETERS, "UI_ACTION")
     fields(args, PARAMETERS[action])
+    if action == VENDOR:
+        require(args["mode"] in ("LABEL", "PANEL"), "UI_VENDOR_VIEW")
+    if action == "poe2/vendor-trade":
+        require(args["mode"] in ("OPEN", "CLOSE"), "UI_VENDOR_MODE")
     if "panel" in args:
         require(args["panel"] in ("STASH", "CHARACTER", "INVENTORY"), "UI_PANEL")
     if "tabCount" in args:
@@ -67,8 +75,8 @@ def check_catalog(action, rule, created):
     with agent.request(client, "GET", origin + route, 5, "UI catalog") as response:
         catalog = agent.read_json(response, "UI catalog")
     entries = [e for e in catalog["actions"] if e["id"] == action]
-    finite = action == OBSERVE
-    runtime = FINITE if finite else stream.RUNTIME
+    finite = action in READERS
+    runtime = READERS.get(action, stream.RUNTIME)
     require(
         catalog["ruleId"] == RULE
         and catalog["generation"] == rule["generation"]
@@ -89,7 +97,7 @@ def check_catalog(action, rule, created):
 def run(request):
     action, inputs, rule, created = prepare(request)
     client, origin, runtime = check_catalog(action, rule, created)
-    if action == OBSERVE:
+    if action in READERS:
         expected = precondition(client, origin, rule)
         payload = {"actionId": action, "inputs": inputs, "expectedRule": expected}
         with agent.request(

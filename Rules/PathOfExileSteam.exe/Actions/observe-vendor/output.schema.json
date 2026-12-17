@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "source",
+    "capturedAt",
+    "state",
+    "x",
+    "y"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "source": {
+      "const": "resident-wgc"
+    },
+    "capturedAt": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 48,
+      "pattern": "Z$"
+    },
+    "state": {
+      "enum": [
+        "UNKNOWN",
+        "LABEL",
+        "DIALOGUE",
+        "SHOP",
+        "BUYBACK",
+        "QUOTE"
+      ]
+    },
+    "x": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2559
+    },
+    "y": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1439
+    }
+  }
+}

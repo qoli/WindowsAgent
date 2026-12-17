@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "title": "Read merchant price-top text",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {
+    "x": 1056,
+    "y": 528,
+    "w": 864,
+    "h": 168
+  },
+  "sampling": "native",
+  "maxPixels": 258048,
+  "leftContextWidth": 1,
+  "verticalPadding": 0
+}

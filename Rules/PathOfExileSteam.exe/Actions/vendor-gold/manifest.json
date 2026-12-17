@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "title": "Read merchant gold text",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {
+    "x": 1302,
+    "y": 861,
+    "w": 81,
+    "h": 39
+  },
+  "sampling": "native",
+  "maxPixels": 5616,
+  "leftContextWidth": 1,
+  "verticalPadding": 0
+}
