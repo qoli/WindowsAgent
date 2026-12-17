@@ -182,6 +182,13 @@ change bindings on a failed scan. The file contains no input permissions.
 Both modes move the pointer and overwrite the clipboard. Withdrawal also
 requires a complete review and explicit approval of the exact selection.
 
+## Minimap navigation research
+
+[V8 navigation](navigation/README.md) contains a standalone read-only
+minimap overlay, offline replay, synthetic mazes and a review tool for
+endgame full-map openings. It runs separately from the Harness and is
+excluded from Rule deployment.
+
 ## Shared dependencies
 
 - [harness.sh](harness.sh) chooses fixed entry points. Only PC commands
