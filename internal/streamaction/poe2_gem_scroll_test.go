@@ -15,7 +15,8 @@ import (
 )
 
 type gemScrollUI struct {
-	paged bool
+	paged     bool
+	railStamp string
 	*snapshotUI
 	wheel                          *pointeraction.Package
 	copyPkg                        *inputaction.Package
@@ -135,6 +136,28 @@ func (u *gemScrollUI) Call(ctx context.Context, id string, in snapshotObject) (j
 		tab, ok := in["expectedTab"].(snapshotObject)
 		if !ok || tab["index"] != int64(4) || tab["count"] != int64(4) || in["verifyLayout"] != "GEMS_VISIBLE" {
 			return nil, errors.New("unpinned viewport")
+		}
+		beforeScroll := u.fault == "rail-read" && u.counts == 1 && u.views == 2 && u.scrolls == 0
+		afterScroll := u.offset != 0 && u.scrolls == 1 && u.views == 3 && u.fault != "rail-read"
+		if strings.HasPrefix(u.fault, "rail-") && (beforeScroll || afterScroll) {
+			if u.railStamp == "" {
+				if in["probeSideRail"] != true {
+					return nil, errors.New("missing probe")
+				}
+				u.railStamp = u.stamp()
+				return json.Marshal(snapshotObject{"processId": 7, "capturedAt": u.railStamp, "panel": "UNKNOWN", "inputMode": "UNKNOWN", "layout": "NONE", "section": 0, "selected": 0, "tabCount": 0, "obstructedRow": 2})
+			}
+			if in["probeSideRail"] != nil {
+				return nil, errors.New("repeated probe")
+			}
+			switch u.fault {
+			case "rail-blocked", "rail-read":
+				return nil, errors.New("SNAPSHOT_TAB_CHANGED reason=SIDE_RAIL")
+			case "rail-stale":
+				return json.Marshal(snapshotObject{"processId": 7, "capturedAt": u.railStamp})
+			case "rail-wrong":
+				return json.Marshal(snapshotObject{"processId": 7, "capturedAt": u.stamp(), "panel": "STASH", "inputMode": "KEYBOARD", "layout": "GEMS_VISIBLE", "selected": 3, "tabCount": 4})
+			}
 		}
 		if u.offset != 0 && u.fault == "selection" {
 			return nil, errors.New("lost selection")
@@ -355,6 +378,11 @@ func TestPoE2GemScroll(t *testing.T) {
 		{"no-rail", single(7), 160, 0, 24, "PARTIAL"}, {"missing-count", sparse, 160, 0, 27, "PARTIAL"},
 		{"unknown", single(7), 160, 0, 24, "PARTIAL"},
 		{"no-update", single(7), 160, 2, 31, "PARTIAL"}, {"driver", single(7), 160, 1, 24, "wheel failed"}, {"cancel-scroll", single(7), 160, 1, 24, "cancel"},
+		{"rail-read", single(7), 160, 0, 24, "reason=SIDE_RAIL"},
+		{"rail-clear", single(7), 160, 2, 31, "COMPLETE"},
+		{"rail-blocked", single(7), 160, 1, 24, "reason=SIDE_RAIL"},
+		{"rail-stale", single(7), 160, 1, 24, "STALE_FRAME"},
+		{"rail-wrong", single(7), 160, 1, 24, "expected=4/4 selected=3 count=4"},
 		{"old-frame", single(7), 160, 1, 24, "STALE_FRAME"}, {"pid", single(7), 160, 1, 24, "PID_CHANGED"}, {"selection", single(7), 160, 1, 24, "lost selection"},
 		{"top-moved", single(7), 160, 0, 24, "GEM_CHANGED"}, {"frozen", single(7), 160, 1, 24, "GEM_OVERLAP"},
 		{"bad-thumb", single(7), 160, 1, 24, "GEM_SCROLL"}, {"drift", single(7), 160, 1, 24, "GEM_OVERLAP"},
@@ -378,6 +406,10 @@ func TestPoE2GemScroll(t *testing.T) {
 				}
 				return immediateSleep(ctx, d)
 			}}).Run(ctx, snapshot, snapshotObject{"modifier": "CTRL", "expectedProcessId": 7}, u, rep)
+			events, _ := json.Marshal(u.navigation.payloads)
+			if strings.HasPrefix(tc.fault, "rail-") && strings.Count(string(events), "SIDE_RAIL") != 1 {
+				t.Fatal("missing rail diagnostic", err, u.views)
+			}
 			if hovers != u.copies || u.scrolls != tc.scrolls || u.copies != tc.copies {
 				t.Fatalf("unexpected scroll, hover or copy count %d/%d/%d: %v", u.scrolls, hovers, u.copies, err)
 			}

@@ -96,12 +96,13 @@ def rail(pixels, stride, y):
 
 def index_rows(pixels, stride, limit):
     if not rail(pixels, stride, 120):
-        return 0, 0
-    selected = 0
+        return 0, 0, "TOP_RAIL", 0
+    selected, gap = 0, 0
     for i in range(limit):
         center = tab_center(i+1)
-        if not brass(pixels[(center-116)*stride+3]):
-            return 0, 0
+        if not gap and not brass(pixels[(center-116)*stride+3]):
+            # Continue for diagnostics only. A broken rail cannot authorize a page.
+            gap = i+1
         # Fire can show through the index gutter. Both halves of the
         # opaque selector have bright strokes even over a dark background.
         lit, upper, lower = 0, 0, 0
@@ -122,11 +123,11 @@ def index_rows(pixels, stride, limit):
                 dark += 1
         if lit >= 35 and upper >= 3 and lower >= 3 and dark >= 5:
             if selected:
-                return 0, 0
+                return selected, 0, "DUPLICATE_SELECTOR", i+1
             selected = i+1
         if rail(pixels, stride, center+18) or rail(pixels, stride, center+19):
-            return selected, i+1
-    return 0, 0
+            return selected, i+1, "SIDE_RAIL" if gap else ("OK" if selected else "NO_SELECTOR"), gap
+    return selected, 0, "SIDE_RAIL" if gap else "BOTTOM_RAIL", gap
 
 def gem_dividers(row):
     found = 0
@@ -325,11 +326,22 @@ def main(ctx):
     if panel == "STASH":
         sidebar = samples["INDEX"]
         stride = boxes["INDEX"][2]
-        selected, count = index_rows(sidebar, stride, tab["count"] if tab else 24)
-        if tab and (selected != tab["index"] or count != tab["count"]):
-            return job.fail(code="SNAPSHOT_TAB_CHANGED", message="Pinned list or selection changed")
-        if not selected and (verify not in ["NORMAL", "QUAD"] or rail(sidebar, stride, 120)):
-            return job.fail(code="SNAPSHOT_TABS", message="Require a visible pinned stash list and one selected row")
+        selected, count, reason, row = index_rows(sidebar, stride, tab["count"] if tab else 24)
+        if tab:
+            if ctx.inputs.get("probeSideRail") and reason == "SIDE_RAIL" and selected == tab["index"] and not count:
+                return dict(processId=pid, capturedAt=stamp, panel="UNKNOWN", inputMode="UNKNOWN",
+                            layout="NONE", section=0, selected=0, tabCount=0, obstructedRow=row)
+            if reason == "OK":
+                if count != tab["count"]:
+                    reason = "TAB_COUNT"
+                elif selected != tab["index"]:
+                    reason = "WRONG_SELECTOR"
+            if reason != "OK":
+                detail = "reason=%s expected=%d/%d selected=%d count=%d row=%d at=%s" % (
+                    reason, tab["index"], tab["count"], selected, count, row, stamp)
+                return job.fail(code="SNAPSHOT_TAB_CHANGED", message=detail)
+        elif reason != "OK" and not (reason == "TOP_RAIL" and verify in ["NORMAL", "QUAD"]):
+            return job.fail(code="SNAPSHOT_TABS", message="reason=%s selected=%d count=%d row=%d" % (reason, selected, count, row))
         if viewport:
             rows = gem_rows(samples)
             kind = "GEMS_VISIBLE"

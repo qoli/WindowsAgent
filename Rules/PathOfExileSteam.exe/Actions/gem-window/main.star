@@ -39,15 +39,24 @@ def gem_count(pid, after):
             totals.append(int(parts[0]))
     return (totals[0] if len(totals) == 1 else None), stamp
 
-def gem_view(p, after):
+def gem_view(p, after, mode):
     pid = p["processId"]
     tab = {"index": p["selected"], "count": p["tabCount"]}
-    selected = fresh(pid, action.call(id="poe2/snapshot-panel", inputs=dict(
-        verifyLayout="GEMS_VISIBLE", expectedTab=tab, gemViewport=True)), after)
+    request = dict(verifyLayout="GEMS_VISIBLE", expectedTab=tab, gemViewport=True)
+    selected = fresh(pid, action.call(id="poe2/snapshot-panel", inputs=dict(request, probeSideRail=True)), after)
+    if "obstructedRow" in selected:
+        # No input here. Only a new, independently verified frame may supply rows.
+        after = selected["capturedAt"]
+        stream.emit(type="action.poe2.gem-window", payload=dict(direction=mode, after=after,
+                    reason="SIDE_RAIL", row=selected["obstructedRow"], selected=tab["index"],
+                    count=0, expectedCount=tab["count"]))
+        task.sleep(milliseconds=120)
+        selected = fresh(pid, action.call(id="poe2/snapshot-panel", inputs=request), after)
     if selected["panel"] != "STASH" or selected["inputMode"] != "KEYBOARD":
         fail("SNAPSHOT_GEM_PANEL")
     if selected["layout"] != "GEMS_VISIBLE" or selected["selected"] != tab["index"] or selected["tabCount"] != tab["count"]:
-        fail("SNAPSHOT_GEM_SELECTION")
+        fail("SNAPSHOT_GEM_SELECTION mode=%s expected=%d/%d selected=%d count=%d layout=%s" % (
+            mode, tab["index"], tab["count"], selected["selected"], selected["tabCount"], selected["layout"]))
     rows = selected["gemRows"]
     obs = action.call(id="poe2/stash-grid", inputs={"layout": "GEMS_VISIBLE", "gemViewport": rows})
     stamp, cells = obs["times"][0], obs["cells"]
@@ -122,7 +131,7 @@ def main(ctx):
     if mode != "READ":
         stream.emit(type="action.poe2.gem-window", payload=dict(direction=mode, after=after))
         gem_scroll(p, mode == "DOWN")
-    view = gem_view(p, after)
+    view = gem_view(p, after, mode)
     overlap, shift = 0, 0
     if mode == "DOWN":
         overlap, shift = gem_overlap(args["previous"], view)

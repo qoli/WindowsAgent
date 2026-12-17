@@ -62,3 +62,18 @@ The single-page scanner can explicitly verify NORMAL or QUAD, including
 when the index is closed. A closed index returns zero for both selected
 and tabCount and requires independent pitch evidence. A visible but
 ambiguous index is an error. A different type fails before any hover.
+
+Pinned failures retain SNAPSHOT_TAB_CHANGED. The message records the frame
+time, expected index/count, observed selector and count, reason and row.
+TOP_RAIL, SIDE_RAIL and BOTTOM_RAIL identify missing rail evidence. The
+first side gap or second selector is reported in row. Zero means unavailable.
+DUPLICATE_SELECTOR reports the first candidate in selected. NO_SELECTOR,
+WRONG_SELECTOR and TAB_COUNT distinguish a missing marker, a different
+marker and an early bottom. A missing bottom within the bounded crop cannot
+establish how many more tabs exist. Partial measurements never verify a tab.
+
+Only gemViewport may opt into probeSideRail. With a visible top rail,
+a broken side rail, no bottom and exactly one matching selector candidate,
+return UNKNOWN with obstructedRow, zero selected and tabCount, and no gemRows.
+This result cannot authorize input or supply grid geometry. All other pinned
+checks remain strict. Each invocation reads one resident WGC frame.

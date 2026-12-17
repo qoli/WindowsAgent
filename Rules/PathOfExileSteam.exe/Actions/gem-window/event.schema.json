@@ -17,9 +17,18 @@
         "direction",
         "after"
       ],
+      "if": {"required": ["reason"]},
+      "then": {"required": ["row", "selected", "count", "expectedCount"]},
+      "else": {"maxProperties": 2, "properties": {"direction": {"enum": ["UP", "DOWN"]}}},
       "properties": {
+        "reason": {"const": "SIDE_RAIL"},
+        "row": {"type": "integer", "minimum": 1, "maximum": 24},
+        "selected": {"type": "integer", "minimum": 1, "maximum": 24},
+        "count": {"const": 0},
+        "expectedCount": {"type": "integer", "minimum": 1, "maximum": 24},
         "direction": {
           "enum": [
+            "READ",
             "UP",
             "DOWN"
           ]

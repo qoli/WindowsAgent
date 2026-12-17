@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 1,
+  "version": 2,
   "title": "Measure a gem viewport, one scroll step or the footer",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

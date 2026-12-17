@@ -1267,3 +1267,72 @@ func TestPoE2CleanupRejectsInteriorHover(t *testing.T) {
 		}
 	}
 }
+
+func TestPoE2GemTabDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		selector, bottom int
+		want             string
+	}{
+		{"top", 8, 18, "TOP_RAIL expected=8/18 selected=0 count=0 row=0"},
+		{"side", 8, 18, "SIDE_RAIL expected=8/18 selected=8 count=18 row=2"},
+		{"strict", 8, 0, "SIDE_RAIL expected=8/18 selected=8 count=0 row=2"},
+		{"probe", 8, 0, ""},
+		{"obscured-wrong", 7, 0, "SIDE_RAIL expected=8/18 selected=7 count=0 row=2"},
+		{"duplicate", 8, 0, "DUPLICATE_SELECTOR expected=8/18 selected=8 count=0 row=9"},
+		{"missing", 0, 18, "NO_SELECTOR expected=8/18 selected=0 count=18"},
+		{"wrong", 9, 18, "WRONG_SELECTOR expected=8/18 selected=9 count=18"},
+		{"short", 8, 17, "TAB_COUNT expected=8/18 selected=8 count=17"},
+		{"long", 8, 19, "BOTTOM_RAIL expected=8/18 selected=8 count=0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := map[string]any{"expectedTab": map[string]any{"index": 8, "count": 18}, "verifyLayout": "GEMS_VISIBLE", "gemViewport": true}
+			if tc.name != "strict" {
+				in["probeSideRail"] = true
+			}
+			center := func(i int) int { return 139 + (i-1)*63/2 }
+			gap := tc.name == "side" || tc.bottom == 0
+			selectors := []int{tc.selector}
+			if tc.name == "duplicate" {
+				selectors = append(selectors, 9)
+			}
+			f := &snapshotFrame{pixel: func(x, y int) int {
+				if y >= 76 && y < 108 && y != 93 && y != 94 && y != 105 {
+					return 0xffdf80
+				}
+				if x < 884 {
+					return 0
+				}
+				if y == 120 && tc.name != "top" || tc.bottom > 0 && y == center(tc.bottom)+19 || x == 887 && (!gap || y < center(2)) {
+					return 0x866942
+				}
+				if x >= 895 && x < 911 {
+					for _, i := range selectors {
+						if i > 0 && y >= center(i)-4 && y <= center(i)+4 && y != center(i) {
+							return 0xcd6240
+						}
+					}
+				}
+				return 0
+			}}
+			v, err := readSnapshotFrame(t, "snapshot-panel", f, in)
+			if f.calls != 1 {
+				t.Fatal(f.calls, err)
+			}
+			if tc.want != "" {
+				if err == nil || !strings.Contains(err.Error(), "SNAPSHOT_TAB_CHANGED") || !strings.Contains(err.Error(), "reason="+tc.want) {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err != nil || v["panel"] != "UNKNOWN" || v["obstructedRow"] != 2. || v["gemRows"] != nil || v["selected"] != 0. || v["tabCount"] != 0. {
+				t.Fatal(v, err)
+			}
+			delete(in, "gemViewport")
+			f.calls, f.total = 0, 0
+			if _, err := readSnapshotFrame(t, "snapshot-panel", f, in); err == nil || f.calls != 0 {
+				t.Fatal("unbound probe", err)
+			}
+		})
+	}
+}
