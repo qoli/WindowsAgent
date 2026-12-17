@@ -217,18 +217,60 @@ def response_error(response):
     return None
 
 
-def ticket_expiry(token):
-    # An unsigned reading can only shorten local retention. The site is
-    # authoritative for token validity. Opaque tickets use the same cap.
-    bound = time.time() + 300
+def _declared_expiry(token):
     try:
         _, body, _ = token.split(".")
         payload = json.loads(base64.urlsafe_b64decode(body + "==="))
         if isinstance(payload, dict) and type(payload.get("exp")) is int:
-            return min(bound, payload["exp"])
+            return payload["exp"]
     except (ValueError, RecursionError):
         pass
-    return bound
+    return None
+
+
+def ticket_expiry(token):
+    # An unsigned reading can only shorten local retention. The site is
+    # authoritative for token validity. Opaque tickets use the same cap.
+    bound = time.time() + 300
+    expiry = _declared_expiry(token)
+    return bound if expiry is None else min(bound, expiry)
+
+
+def _travel_error_details(response):
+    # Never echo arbitrary server text, identifiers or the one-use token.
+    mime = response.getheader("Content-Type", "").split(";")[0].strip().lower()
+    if mime != "application/json":
+        return {"responseKind": "html" if mime == "text/html" else "other"}
+    try:
+        raw = response.read(16385)
+        if len(raw) > 16384:
+            return {"responseKind": "oversized"}
+        data = read_input(io.BytesIO(raw))
+    except (StateError, OSError, http.client.HTTPException):
+        # The HTTP rejection is already known, even on a truncated body.
+        return {"responseKind": "unreadable"}
+    error = data.get("error") if isinstance(data, dict) else None
+    if not isinstance(error, dict):
+        return {"responseKind": "json"}
+    details = {"responseKind": "apiError"}
+    code = error.get("code")
+    if type(code) is int and -32768 <= code <= 32767:
+        details["apiCode"] = code
+    message = error.get("message")
+    if isinstance(message, str):
+        reason = {
+            "token expired": "TOKEN_EXPIRED",
+            "expired token": "TOKEN_EXPIRED",
+            "invalid token": "INVALID_TOKEN",
+            "item not found": "ITEM_NOT_FOUND",
+            "listing not found": "LISTING_NOT_FOUND",
+            "resource not found": "RESOURCE_NOT_FOUND",
+            "player not found": "PLAYER_NOT_FOUND",
+            "player is offline": "PLAYER_OFFLINE",
+        }.get(message.strip().rstrip(".").casefold())
+        if reason:
+            details["reason"] = reason
+    return details
 
 
 class TradeClient:
@@ -289,6 +331,8 @@ class TradeClient:
                 if code:
                     failure = StateError(code)
                     failure.detail.update(httpStatus=response.status, bucket=bucket)
+                    if bucket == "travel" and response.status in (400, 404, 410, 422):
+                        failure.detail.update(_travel_error_details(response))
                     if wait:
                         failure.detail["retryAfterSeconds"] = wait
                     raise failure
@@ -349,7 +393,21 @@ class TradeClient:
             raise StateError("TRAVEL_UNAVAILABLE") from exc
 
     def travel(self, ticket, referer):
-        return self._request("travel", "whisper", {"token": ticket}, referer=referer)
+        expiry = _declared_expiry(ticket)
+        sent = int(time.time())
+        try:
+            return self._request(
+                "travel", "whisper", {"token": ticket}, referer=referer
+            )
+        except StateError as exc:
+            if "responseKind" in exc.detail:
+                # Unsigned hint only. Never infer server acceptance from it.
+                exc.detail["declaredTtlSeconds"] = (
+                    expiry - sent
+                    if expiry is not None and 0 <= expiry < 2**32
+                    else None
+                )
+            raise
 
 
 @contextlib.contextmanager

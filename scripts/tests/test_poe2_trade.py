@@ -609,6 +609,54 @@ class TradeTests(unittest.TestCase):
                 travel.run(quote)
             self.assertEqual(len(self.calls), before + 1)
 
+    def test_travel_404_preserves_only_bounded_diagnostics_without_retry(self):
+        for data, mime, expected in [
+            (
+                {"error": {"code": 1, "message": "Token expired."}},
+                "application/json",
+                {"responseKind": "apiError", "apiCode": 1, "reason": "TOKEN_EXPIRED"},
+            ),
+            (
+                {"error": {"code": 2, "message": "sensitive_action"}},
+                "application/json",
+                {"responseKind": "apiError", "apiCode": 2},
+            ),
+            (b"sensitive_body", "text/html", {"responseKind": "html"}),
+            (b"{", "application/json", {"responseKind": "unreadable"}),
+            (b"x" * 16385, "application/json", {"responseKind": "oversized"}),
+        ]:
+            quote = self.quote()
+            self.responses.append(Reply(data, status=404, **{"Content-Type": mime}))
+            self.calls.clear()
+            result = travel.run(quote)
+            self.assertEqual(result["status"], "REJECTED")
+            self.assertEqual(
+                result["error"],
+                {
+                    "code": "MARKET_HTTP_ERROR",
+                    "httpStatus": 404,
+                    "bucket": "travel",
+                    "declaredTtlSeconds": None,
+                    **expected,
+                },
+            )
+            self.assertEqual(len(self.calls), 1)
+            self.assertNotIn("sensitive_", json.dumps(result))
+
+    def test_travel_404_reports_declared_ttl_at_dispatch(self):
+        import base64
+        import time
+
+        row = listing()
+        body = json.dumps({"exp": int(time.time()) + 60}).encode()
+        token = base64.urlsafe_b64encode(body).decode().rstrip("=")
+        row["listing"]["hideout_token"] = f"header.{token}.signature"
+        self.responses.extend([Reply({"result": [row]}), Reply(status=404)])
+        quote = market.run(LOOKUP)["listings"][0]["travelRef"]
+        result = travel.run(quote)
+        self.assertIn(result["error"]["declaredTtlSeconds"], range(55, 61))
+        self.assertNotIn(token, json.dumps(result))
+
     def test_travel_never_refreshes_or_reposts_on_401(self):
         quote = self.quote()
         self.responses.append(Reply(status=401))
