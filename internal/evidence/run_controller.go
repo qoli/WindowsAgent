@@ -20,11 +20,13 @@ const (
 	RunIdle      = "idle"
 	RunStarting  = "starting"
 	RunRecording = "recording"
+	RunStopping  = "stopping"
 	RunCompleted = "completed"
 	RunFailed    = "failed"
 )
 
 var (
+	ErrRunEnded        = errors.New("evidence run is no longer acquiring")
 	ErrRunActive       = errors.New("evidence recording run is already active")
 	ErrRunNotFound     = errors.New("evidence recording run was not found")
 	ErrDurationInvalid = errors.New("evidence recording durationSeconds must be an integer between 1 and 3600")
@@ -44,6 +46,7 @@ type RunStatus struct {
 	RequestedAt            *time.Time `json:"requestedAt,omitempty"`
 	StartedAt              *time.Time `json:"startedAt,omitempty"`
 	EndsAt                 *time.Time `json:"endsAt,omitempty"`
+	StopRequestedAt        *time.Time `json:"stopRequestedAt,omitempty"`
 	CompletedAt            *time.Time `json:"completedAt,omitempty"`
 	UpdatedAt              time.Time  `json:"updatedAt"`
 	LastScheduledAt        *time.Time `json:"lastScheduledAt,omitempty"`
@@ -55,17 +58,18 @@ type RunStatus struct {
 }
 
 type RunController struct {
-	mu       sync.Mutex
-	root     context.Context
-	recorder Recorder
-	now      func() time.Time
-	newID    func() (string, error)
-	current  string
-	latest   RunStatus
-	runs     map[string]RunStatus
-	order    []string
-	cancel   context.CancelFunc
-	done     chan struct{}
+	mu          sync.Mutex
+	root        context.Context
+	recorder    Recorder
+	now         func() time.Time
+	newID       func() (string, error)
+	current     string
+	latest      RunStatus
+	runs        map[string]RunStatus
+	order       []string
+	stopCapture context.CancelCauseFunc
+	cancel      context.CancelFunc
+	done        chan struct{}
 }
 
 func NewRunController(root context.Context, recorder Recorder) (*RunController, error) {
@@ -93,7 +97,7 @@ func (c *RunController) Start(request RunRequest) (RunStatus, error) {
 	if c.root.Err() != nil {
 		return c.latest, errors.New("evidence run controller is closed")
 	}
-	if c.latest.State == RunStarting || c.latest.State == RunRecording {
+	if c.latest.State == RunStarting || c.latest.State == RunRecording || c.latest.State == RunStopping {
 		return c.latest, ErrRunActive
 	}
 	runID, err := c.newID()
@@ -105,8 +109,15 @@ func (c *RunController) Start(request RunRequest) (RunStatus, error) {
 	// Stop acquisition at endsAt, but allow already sampled slots to finish
 	// writing under a bounded deadline. Explicit shutdown still cancels both.
 	commitContext, stopWrites := context.WithDeadline(c.root, endsAt.Add(30*time.Second))
-	runContext, stopCapture := context.WithDeadline(commitContext, endsAt)
-	cancel := func() { stopCapture(); stopWrites() }
+	deadlineContext, stopDeadline := context.WithDeadline(commitContext, endsAt)
+	runContext, stopCapture := context.WithCancelCause(deadlineContext)
+	c.stopCapture = func(cause error) {
+		stopCapture(cause)
+		// Bound the drain relative to this stop, even on an hour-long run.
+		timer := time.AfterFunc(30*time.Second, stopWrites)
+		context.AfterFunc(commitContext, func() { timer.Stop() })
+	}
+	cancel := func() { stopDeadline(); stopWrites() }
 	done := make(chan struct{})
 	status := baseRunStatus(RunStarting, requestedAt)
 	status.RunID = runID
@@ -122,7 +133,9 @@ func (c *RunController) Start(request RunRequest) (RunStatus, error) {
 		delegate: baseLifecycle,
 		started: func() {
 			c.update(runID, func(current *RunStatus) {
-				current.State = RunRecording
+				if current.State == RunStarting {
+					current.State = RunRecording
+				}
 				current.StartedAt = timePointer(c.now().UTC())
 			})
 		},
@@ -169,6 +182,36 @@ func (c *RunController) Start(request RunRequest) (RunStatus, error) {
 			current.State = RunCompleted
 		})
 	}()
+	return status, nil
+}
+
+// earlyStop cuts off new slots without canceling the independent commit context.
+type earlyStop struct{ at time.Time }
+
+func (*earlyStop) Error() string { return "evidence acquisition stopped by request" }
+
+// Stop targets one exact run. A repeated request is a read of that same
+// stop, even when a later run has since started.
+func (c *RunController) Stop(runID string) (RunStatus, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	status, ok := c.runs[runID]
+	if !ok {
+		return RunStatus{}, ErrRunNotFound
+	}
+	if status.StopRequestedAt != nil {
+		return status, nil
+	}
+	now := c.now().UTC()
+	if c.current != runID || (status.State != RunStarting && status.State != RunRecording) ||
+		c.root.Err() != nil || !now.Before(*status.EndsAt) {
+		return status, ErrRunEnded
+	}
+	status.State = RunStopping
+	status.StopRequestedAt = timePointer(now)
+	status.UpdatedAt = now
+	c.runs[runID], c.latest = status, status
+	c.stopCapture(&earlyStop{at: now})
 	return status, nil
 }
 

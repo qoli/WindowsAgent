@@ -21,7 +21,7 @@ Every run is finite. `durationSeconds` is optional; omission selects 1200
 seconds, and an explicit value must be an integer from 1 through 3600. The
 default is 20 minutes and the hard maximum is one hour. The deadline begins
 when the start request is accepted, so the interface can return the immutable
-`endsAt` immediately. There is no renewal, extension, pause, manual-stop, or
+`endsAt` immediately. There is no renewal, extension, pause or
 delete operation. When the deadline expires, the recorder releases WGC, finalizes the
 open segment, publishes terminal status, and returns to an idle process ready
 to accept a new run.
@@ -117,6 +117,7 @@ GET /healthz
 GET /v1/evidence/status
 POST /v1/evidence/runs
 GET /v1/evidence/runs/{runId}
+POST /v1/evidence/runs/{runId}/stop
 GET /v1/evidence/range?from=<UTC>&to=<UTC>
 POST /v1/evidence/contact-sheet
 ```
@@ -152,7 +153,7 @@ finite contract instead of requiring callers to infer it from documentation:
 
 State changes to `recording` and adds `startedAt` only after the WGC session
 and recording-presence signal have started. The terminal state is `completed`
-after deadline cancellation and segment finalization, or `failed` with
+after automatic or requested stop and segment finalization, or `failed` with
 `lastError`. `GET /v1/evidence/runs/{runId}` exposes retained in-process status
 for recent runs. `GET /v1/evidence/status` returns the latest run status plus
 `availableThrough` when committed evidence exists. An idle status still
@@ -160,9 +161,27 @@ returns `finite:true`, `defaultDurationSeconds`, and `maxDurationSeconds` so a
 caller can discover the finite constraint before starting.
 
 Zero, negative, fractional, null, unknown-field, and over-3600 duration inputs
-return HTTP 400. A second start while state is `starting` or `recording`
+return HTTP 400. A second start while state is `starting`, `recording` or `stopping`
 returns HTTP 409 `EVIDENCE_RUN_ACTIVE` and includes `activeRun` with its
 `runId` and `endsAt`; it never extends or replaces that run.
+
+An authenticated, bodyless `POST /v1/evidence/runs/{runId}/stop` targets
+one retained run. Query parameters and payloads return 400. Before its
+deadline, an active run enters `stopping` under the controller lock and
+returns 202 with its original Location, immutable `endsAt` and new
+`stopRequestedAt`. The latter cuts off acquisition. Previously sampled
+slots may drain for up to 30 seconds and the open segment has its own
+30-second close budget. WGC teardown and finalization precede terminal
+publication. A startup callback cannot restore `recording` during a stop.
+
+Read the same run until `completed` with `completedAt` and `stopRequestedAt`,
+or report `failed` and its error. Repeated stops of that run return the
+same pending (202) or terminal (200) status without touching later runs.
+Unknown or evicted IDs return 404. An expired or terminal run without a
+prior stop returns 409 `EVIDENCE_RUN_ENDED`. Never infer covered slots from
+the scheduled deadline. Check committed manifests. No segments are deleted.
+The passive Visual Log process stays available. A pending Reaction bound to
+this recording loses its shared input when the run leaves `recording`.
 
 Every route except health requires the Evidence Bearer token. Ranges are
 half-open `[from,to)`, use RFC3339 UTC timestamps ending in `Z`, and cannot

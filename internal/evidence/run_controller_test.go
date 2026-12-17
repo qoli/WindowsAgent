@@ -3,15 +3,14 @@ package evidence
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/videocapture"
 )
 
-type blockingStream struct {
-	started chan struct{}
-}
+type blockingStream struct{}
 
 func (s blockingStream) Run(ctx context.Context, interval time.Duration, lifecycle videocapture.Lifecycle, _ videocapture.Consumer) error {
 	if interval != time.Second {
@@ -21,7 +20,6 @@ func (s blockingStream) Run(ctx context.Context, interval time.Duration, lifecyc
 		return err
 	}
 	defer lifecycle.Stop()
-	close(s.started)
 	<-ctx.Done()
 	return nil
 }
@@ -34,7 +32,7 @@ func newBlockingController(t *testing.T) (*RunController, *fakeLifecycle) {
 	}
 	lifecycle := &fakeLifecycle{}
 	controller, err := NewRunController(context.Background(), Recorder{
-		Config: testConfig(), Stream: blockingStream{started: make(chan struct{})},
+		Config: testConfig(), Stream: blockingStream{},
 		Lifecycle: lifecycle, Sink: store, FrameTap: &fakeTap{},
 	})
 	if err != nil {
@@ -83,6 +81,9 @@ func TestRunControllerUsesExplicitDurationAndCompletesAtDeadline(t *testing.T) {
 	completed := waitForRunState(t, controller, RunCompleted, 3*time.Second)
 	if completed.CompletedAt == nil || lifecycle.started != 1 || lifecycle.stopped != 1 {
 		t.Fatalf("completed=%+v lifecycle=%d/%d", completed, lifecycle.started, lifecycle.stopped)
+	}
+	if _, err := controller.Stop(status.RunID); !errors.Is(err, ErrRunEnded) || controller.Status().StopRequestedAt != nil {
+		t.Fatalf("natural completion was reclassified: %v", err)
 	}
 	retained, err := controller.RunStatus(status.RunID)
 	if err != nil || retained.State != RunCompleted {
@@ -146,5 +147,109 @@ func TestFiniteRunDrainsLastSampleWithoutAddingAnotherSlot(t *testing.T) {
 	}
 	if tap.frames != 1 || !store.AvailableThrough().Equal(at.Add(time.Second)) {
 		t.Fatalf("frames=%d end=%v", tap.frames, store.AvailableThrough())
+	}
+}
+
+type drainStream struct {
+	at      time.Time
+	release chan struct{}
+}
+
+func (s drainStream) Run(ctx context.Context, _ time.Duration, l videocapture.Lifecycle, consume videocapture.Consumer) error {
+	<-ctx.Done()
+	if err := l.Start(); err != nil {
+		return err
+	}
+	defer l.Stop()
+	<-s.release
+	if err := consume(ctx, testFrame(s.at, 1)); err != nil {
+		return err
+	}
+	return consume(ctx, testFrame(s.at.Add(2*time.Second), 2))
+}
+
+func TestStopStartingPreservesLastSegment(t *testing.T) {
+	c, l := newBlockingController(t)
+	release := make(chan struct{})
+	at := time.Now().UTC().Truncate(time.Second).Add(-time.Second)
+	c.recorder.Stream = drainStream{at: at, release: release}
+	c.now = func() time.Time { return at.Add(time.Second) }
+	defer c.Close()
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	start, err := c.Start(RunRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop, err := c.Stop(start.RunID)
+	if err != nil || stop.State != RunStopping || stop.StopRequestedAt == nil || !start.EndsAt.Equal(*stop.EndsAt) {
+		t.Fatal(stop, err)
+	}
+	if _, err := c.Start(RunRequest{}); !errors.Is(err, ErrRunActive) {
+		t.Fatal(err)
+	}
+	close(release)
+	end := waitForRunState(t, c, RunCompleted, time.Second)
+	if end.Frames != 1 || end.CompletedAt == nil || l.stopped != 1 || c.recorder.FrameTap.(*fakeTap).frames != 1 {
+		t.Fatal(end)
+	}
+	store := c.recorder.Sink.(*Store)
+	if !store.AvailableThrough().Equal(at.Add(time.Second)) {
+		t.Fatal(store.AvailableThrough())
+	}
+	archive, err := store.CreateArchive(context.Background(), at, at.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(archive.Path)
+}
+
+func TestStopOnlyNamedRecording(t *testing.T) {
+	c, _ := newBlockingController(t)
+	defer c.Close()
+	first, _ := c.Start(RunRequest{})
+	waitForRunState(t, c, RunRecording, time.Second)
+	if _, err := c.Stop("different"); !errors.Is(err, ErrRunNotFound) {
+		t.Fatal(err)
+	}
+	if c.Status().State != RunRecording {
+		t.Fatal(c.Status())
+	}
+	requested, err := c.Stop(first.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForRunState(t, c, RunCompleted, time.Second)
+	second, err := c.Start(RunRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForRunState(t, c, RunRecording, time.Second)
+	prior, err := c.Stop(first.RunID)
+	if err != nil || prior.State != RunCompleted || !prior.StopRequestedAt.Equal(*requested.StopRequestedAt) || c.Status().RunID != second.RunID || c.Status().State != RunRecording {
+		t.Fatal(prior, err, c.Status())
+	}
+}
+
+type failedClose struct{ SampleSink }
+
+func (s failedClose) Close(context.Context) error { return errors.New("finalization failed") }
+func TestStopReportsFinalizationFailure(t *testing.T) {
+	c, _ := newBlockingController(t)
+	defer c.Close()
+	c.recorder.Sink = failedClose{c.recorder.Sink}
+	first, _ := c.Start(RunRequest{})
+	waitForRunState(t, c, RunRecording, time.Second)
+	if _, err := c.Stop(first.RunID); err != nil {
+		t.Fatal(err)
+	}
+	end := waitForRunState(t, c, RunFailed, time.Second)
+	if end.LastError != "finalization failed" || end.StopRequestedAt == nil {
+		t.Fatal(end)
 	}
 }

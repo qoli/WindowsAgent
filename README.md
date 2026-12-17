@@ -504,8 +504,10 @@ Foreground changes do not switch Rules or authorize input.
 
 Evidence remains idle until an authenticated finite run is requested. A run
 records 1080p H.264 at 1 FPS, defaults to 20 minutes, and accepts an explicit
-duration from 1 through 3600 seconds. It has no extend, pause, manual stop, or
-delete route. Visual Log passively consumes fresh PC-local Evidence frames and
+duration from 1 through 3600 seconds. To end one run early, send an authenticated,
+bodyless `POST /v1/evidence/runs/{runId}/stop` to Evidence and follow that
+run until finalization. See the [recording contract](docs/design/evidence-recorder-runtime.md).
+There is no extend, pause or delete route. Visual Log passively consumes fresh PC-local Evidence frames and
 appends untrusted descriptions; it cannot start, extend, or stop Evidence.
 
 After installing all managed components, install an operator-authored Watchdog

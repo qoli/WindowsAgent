@@ -54,6 +54,9 @@ func (r Recorder) run(ctx, commitContext context.Context) error {
 			if end, ok := ctx.Deadline(); ok && !sample.ScheduledAt.Before(end) {
 				return nil
 			}
+			if stop, ok := context.Cause(ctx).(*earlyStop); ok && !sample.ScheduledAt.Before(stop.at) {
+				return nil
+			}
 			sampleContext = commitContext
 		}
 		record, err := r.Sink.Append(sampleContext, sample)
@@ -70,6 +73,11 @@ func (r Recorder) run(ctx, commitContext context.Context) error {
 		}
 		return nil
 	})
+	// WGC can return bare cancellation before it enters its startup thread.
+	// Never mask a wrapped source failure, append failure or finalization error.
+	if _, ok := context.Cause(ctx).(*earlyStop); ok && streamErr == context.Canceled {
+		streamErr = nil
+	}
 	closeContext, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	closeErr := r.Sink.Close(closeContext)

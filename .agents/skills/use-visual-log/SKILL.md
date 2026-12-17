@@ -1,6 +1,6 @@
 ---
 name: use-visual-log
-description: Operate WindowsAgent's independent finite Evidence recordings and passive visual-log process, and interpret Gemma output only as an untrusted timeline index. Use when a supervising model needs to request a bounded Evidence run, confirm passive Gemma indexing health, correlate Action timestamps with recorded motion, retrieve or page visual-log events for a UTC range, locate a likely interval with a contact sheet, verify an Evidence ZIP and its MP4 manifest, or decide which recorded range still needs authoritative review.
+description: Operate WindowsAgent's independent finite Evidence recordings and passive visual-log process, and interpret Gemma output only as an untrusted timeline index. Use when a supervising model needs to request or explicitly stop a specific bounded Evidence run, confirm passive Gemma indexing health, correlate Action timestamps with recorded motion, retrieve or page visual-log events for a UTC range, locate a likely interval with a contact sheet, verify an Evidence ZIP and its MP4 manifest, or decide which recorded range still needs authoritative review.
 ---
 
 # Use Visual Log
@@ -16,7 +16,7 @@ against the independent evidence layer before making a game-state claim.
   lifecycle.
 - Request Evidence explicitly through its own finite-run interface. Visual Log
   has no lifecycle operation and can never start, extend, pause, or stop Evidence.
-- Evidence has no extension, pause, manual-stop, or delete operation. A new run
+- Evidence owns early stop. It has no extension, pause or delete operation. A new run
   may be requested only after the previous run reaches a terminal state.
 - Do not synchronize the visual-log interval with the evidence recorder's 1 FPS
   cadence. Each visual-log tick reads the newest PC-local shared-memory frame
@@ -82,7 +82,7 @@ minutes; the hard maximum is one hour.
 1. Check `GET /healthz` on the Evidence process.
 2. Send authenticated `GET /v1/evidence/status` and read `state`, `finite`,
    `defaultDurationSeconds`, and `maxDurationSeconds`.
-3. If state is `starting` or `recording`, do not submit another start. Record
+3. If state is `starting`, `recording` or `stopping`, do not submit another start. Record
    the existing `runId` and `endsAt` and decide whether its remaining window is
    sufficient.
 4. Otherwise, send authenticated `POST /v1/evidence/runs` with
@@ -104,7 +104,7 @@ immutable `endsAt`. If the remaining window is insufficient, state the coverage
 limit before proceeding. Do not treat a later Visual Log observation, Action
 event, or fresh screenshot as Evidence coverage beyond that deadline.
 
-The run stops automatically at `endsAt` and finalizes its open MP4 segment.
+Unless explicitly stopped, the run stops automatically at `endsAt` and finalizes its open MP4 segment.
 State `completed` means finalization returned successfully; it does not prove
 that every slot was a frame, so inspect `frames`, `gaps`, and the range
 manifest. State `failed` is terminal for that run. Request a new run explicitly
@@ -114,6 +114,37 @@ HTTP 409 `EVIDENCE_RUN_ACTIVE` includes `activeRun`. Use that run's `runId` and
 deadline; do not retry in a loop or treat the conflict as an extension. Invalid
 or over-3600 duration input is a caller error and must be corrected rather than
 clamped.
+
+## Stop a specified Evidence recording early
+
+Only act on an explicit request to stop recording. If “turn off Visual Log”
+could mean passive indexing alone, clarify the intended target first.
+The passive index has no stop control. Never kill either process, stop a
+Scheduled Task, modify Watchdog, delete video or start a replacement run.
+Task completion and a desire to export sooner do not authorize stopping.
+A shared recording can supply other tasks and pending Reactions. Identify
+the authorized run from the task receipt or an unambiguous user selection.
+
+1. Use the Evidence loopback service and its Bearer token. Read
+   `GET /v1/evidence/runs/{runId}` and `GET /v1/evidence/status`. Verify the
+   exact ID and requested time. Never substitute the latest ID or derive
+   ownership from the foreground. For a terminal run report its existing
+   outcome. For `stopping` proceed directly to read-back.
+2. Only for that matching `starting` or `recording` run send one
+   `POST /v1/evidence/runs/{runId}/stop` without body or query. Require
+   the same run ID, original deadline and `stopRequestedAt`. A 202 with
+   `stopping` acknowledges the request. A duplicate may return terminal 200.
+3. Poll the exact run once per second for up to 75 seconds. On a lost
+   response or 409 read the same run without replay. Report a missing route,
+   unknown run, authentication error or timeout as unverified. Older
+   installations may only support automatic expiry. Never bypass them.
+4. Confirm early completion only with `completed`, `stopRequestedAt` and
+   `completedAt`. Preserve `frames`, `gaps`, `lastScheduledAt`, `tapFailures`
+   and the original `endsAt`. Report `failed` with `lastError` separately.
+   Check overall status for a different active run and leave it untouched.
+   Verify actual coverage through the committed range manifest when needed.
+   A stop during startup can leave zero frames. The last indexed event or
+   disappearance of the recording dot cannot prove finalization.
 
 ## Confirm the passive Visual Log producer
 

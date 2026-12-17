@@ -2,11 +2,13 @@ package evidencehttp
 
 import (
 	"context"
+	"encoding/json"
 	"image"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -273,4 +275,112 @@ func TestContactSheetReturnsConflictForActiveSegment(t *testing.T) {
 	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "EVIDENCE_RANGE_NOT_COMMITTED") {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}
+}
+
+func (c *fakeRunControl) Stop(id string) (evidence.RunStatus, error) {
+	if c.err != nil {
+		return evidence.RunStatus{}, c.err
+	}
+	return c.RunStatus(id)
+}
+
+func TestStopRunHTTP(t *testing.T) {
+	const path = "/v1/evidence/runs/evr_test/stop"
+	control := newFakeRunControl()
+	server, err := New(openStore(t), fakeDecoder{}, testToken, time.Minute, control)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		url, body, state string
+		auth             bool
+		err              error
+		code             int
+	}{
+		{path, "", "", false, nil, 401},
+		{path + "?id=another", "", "", true, nil, 400},
+		{path, "{}", "", true, nil, 400},
+		{"/v1/evidence/runs/missing/stop", "", "", true, nil, 404},
+		{path, "", "", true, evidence.ErrRunEnded, 409},
+		{path, "", evidence.RunStopping, true, nil, 202},
+		{path, "", evidence.RunCompleted, true, nil, 200},
+	} {
+		control.err = tc.err
+		control.runs["evr_test"] = evidence.RunStatus{RunID: "evr_test", State: tc.state}
+		req := httptest.NewRequest(http.MethodPost, tc.url, strings.NewReader(tc.body))
+		if tc.auth {
+			req.Header.Set("Authorization", "Bearer "+testToken)
+		}
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, req)
+		if response.Code != tc.code || (tc.code < 300 && (response.Header().Get("Location") != "/v1/evidence/runs/evr_test" || !strings.Contains(response.Body.String(), tc.state))) {
+			t.Fatalf("%+v: %d %s", tc, response.Code, response.Body.String())
+		}
+	}
+}
+
+// A held stream lets HTTP read-back distinguish acceptance from finalization.
+type heldStream struct{ release chan struct{} }
+
+func (heldStream) Start() error                                      { return nil }
+func (heldStream) Stop()                                             {}
+func (heldStream) Publish(context.Context, videocapture.Frame) error { return nil }
+func (s heldStream) Run(ctx context.Context, _ time.Duration, l videocapture.Lifecycle, _ videocapture.Consumer) error {
+	if err := l.Start(); err != nil {
+		return err
+	}
+	defer l.Stop()
+	<-ctx.Done()
+	<-s.release
+	return nil
+}
+
+func TestStopReadback(t *testing.T) {
+	store := openStore(t)
+	stream := heldStream{make(chan struct{})}
+	controller, err := evidence.NewRunController(context.Background(), evidence.Recorder{Config: testConfig(), Stream: stream, Lifecycle: stream, Sink: store, FrameTap: stream})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	release := sync.OnceFunc(func() { close(stream.release) })
+	defer release()
+	server, err := New(store, fakeDecoder{}, testToken, time.Minute, controller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(method, path, body string, want int) evidence.RunStatus {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+testToken)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		server.Handler().ServeHTTP(w, req)
+		var status evidence.RunStatus
+		if w.Code != want || json.Unmarshal(w.Body.Bytes(), &status) != nil {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return status
+	}
+	start := call("POST", "/v1/evidence/runs", "{}", 202)
+	path := "/v1/evidence/runs/" + start.RunID
+	pending := call("POST", path+"/stop", "", 202)
+	again := call("POST", path+"/stop", "", 202)
+	if pending.StopRequestedAt == nil || !pending.StopRequestedAt.Equal(*again.StopRequestedAt) || call("GET", path, "", 200).State != evidence.RunStopping {
+		t.Fatal(pending, again)
+	}
+	call("POST", "/v1/evidence/runs", "{}", 409)
+	release()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		current := call("GET", path, "", 200)
+		if current.State == evidence.RunCompleted && current.CompletedAt != nil && current.RunID == start.RunID && current.StopRequestedAt != nil && current.EndsAt.Equal(*start.EndsAt) {
+			if got := call("POST", path+"/stop", "", 200); got.State != evidence.RunCompleted {
+				t.Fatal(got)
+			}
+			return
+		}
+		time.Sleep(time.Millisecond * 5)
+	}
+	t.Fatal(controller.Status())
 }

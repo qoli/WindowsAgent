@@ -32,6 +32,7 @@ type RunControl interface {
 	Start(evidence.RunRequest) (evidence.RunStatus, error)
 	Status() evidence.RunStatus
 	RunStatus(string) (evidence.RunStatus, error)
+	Stop(string) (evidence.RunStatus, error)
 }
 
 type Server struct {
@@ -52,6 +53,7 @@ func New(store *evidence.Store, decoder evidence.VideoFrameDecoder, token string
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /v1/evidence/status", s.auth(s.getStatus))
 	mux.HandleFunc("POST /v1/evidence/runs", s.auth(s.postRun))
+	mux.HandleFunc("POST /v1/evidence/runs/{runId}/stop", s.auth(s.stopRun))
 	mux.HandleFunc("GET /v1/evidence/runs/{runId}", s.auth(s.getRun))
 	mux.HandleFunc("GET /v1/evidence/range", s.auth(s.getRange))
 	mux.HandleFunc("POST /v1/evidence/contact-sheet", s.auth(s.postContactSheet))
@@ -171,6 +173,29 @@ func (s *Server) postRun(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Location", "/v1/evidence/runs/"+url.PathEscape(status.RunID))
 	writeJSON(w, http.StatusAccepted, status)
+}
+
+func (s *Server) stopRun(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" || r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+		writeError(w, http.StatusBadRequest, "EVIDENCE_RUN_REQUEST_INVALID", errors.New("stop accepts no body or query parameters"))
+		return
+	}
+	status, err := s.controller.Stop(r.PathValue("runId"))
+	switch {
+	case errors.Is(err, evidence.ErrRunNotFound):
+		writeError(w, http.StatusNotFound, "EVIDENCE_RUN_NOT_FOUND", err)
+	case errors.Is(err, evidence.ErrRunEnded):
+		writeError(w, http.StatusConflict, "EVIDENCE_RUN_ENDED", err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "EVIDENCE_RUN_STOP_FAILED", err)
+	default:
+		w.Header().Set("Location", "/v1/evidence/runs/"+url.PathEscape(status.RunID))
+		code := http.StatusOK
+		if status.State == evidence.RunStopping {
+			code = http.StatusAccepted
+		}
+		writeJSON(w, code, status)
+	}
 }
 
 func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
