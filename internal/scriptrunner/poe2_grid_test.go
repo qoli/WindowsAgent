@@ -185,3 +185,26 @@ func TestPoE2GridBrightFlaskNeedsBothBlueMargins(t *testing.T) {
 		}
 	}
 }
+
+func TestPoE2InventoryRailProbe(t *testing.T) {
+	for _, want := range []string{"NONE", "AMBIGUOUS", "KEYBOARD", "CONTROLLER", "pixels", "box"} {
+		t.Run(want, func(t *testing.T) {
+			b := &snapshotFrame{bad: want, pixel: func(x, y int) int {
+				if y == 1138 && (want == "KEYBOARD" || want == "AMBIGUOUS") || y == 1226 && (want == "CONTROLLER" || want == "AMBIGUOUS") {
+					return 0x674e33
+				}
+				return 0
+			}}
+			got, err := readSnapshotFrame(t, "inventory-grid", b, map[string]any{"layout": "PROBE"})
+			if want == "pixels" || want == "box" {
+				if err == nil {
+					t.Fatal("accepted malformed rail")
+				}
+				return
+			}
+			if err != nil || got["rail"] != want || b.calls != 1 || b.total != 2*848*16 {
+				t.Fatal(got, err, b.calls, b.total)
+			}
+		})
+	}
+}

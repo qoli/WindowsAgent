@@ -3,11 +3,14 @@ CENTERS = [39, 109, 179, 250, 320, 390, 460, 530, 601, 671, 741, 811]
 
 def strip(left, top, height):
     s = observer.screen.read_region(x=left*3//4, y=top*3//4, w=636, h=height*3//4, sampling="native")
-    f, im, box = s["frame"], s["image"], s["physicalRegion"]
+    return validate(s["frame"], s["sampling"], s, left, top, height)
+
+def validate(f, sampling, part, left, top, height):
+    im, box = part["image"], part["physicalRegion"]
     fg = f["foreground"]
     if fg["executableName"].lower() != "pathofexilesteam.exe" or f["width"] != 2560 or f["height"] != 1440:
         return job.fail(code="INVENTORY_PROFILE", message="Expected 2560x1440 Steam foreground")
-    if s["sampling"] != "native" or box["left"] != left or box["top"] != top or box["width"] != 848 or box["height"] != height:
+    if sampling != "native" or box["left"] != left or box["top"] != top or box["width"] != 848 or box["height"] != height:
         return job.fail(code="INVENTORY_REGION", message="Unexpected native strip")
     if im["encoding"] != "rgb24-packed" or im["width"] != 848 or im["height"] != height or len(im["pixels"]) != 848*height:
         return job.fail(code="INVENTORY_PIXELS", message="Invalid strip pixels")
@@ -63,7 +66,23 @@ def cell(pixels, x):
         return "OCCUPIED"
     return "UNKNOWN"
 
+def probe():
+    bounds = [("KEYBOARD", 1692, 1132), ("CONTROLLER", 1676, 1220)]
+    refs = [{"x": x*3//4, "y": y*3//4, "w": 636, "h": 12} for _, x, y in bounds]
+    batch = observer.screen.read_regions(regions=refs, sampling="native")
+    if len(batch["regions"]) != 2:
+        return job.fail(code="INVENTORY_REGION", message="Missing inventory rails")
+    matches = []
+    for (layout, x, y), part in zip(bounds, batch["regions"]):
+        pid, stamp, pixels = validate(batch["frame"], batch["sampling"], part, x, y, 16)
+        if rail(pixels):
+            matches.append(layout)
+    return {"processId": pid, "source": "resident-wgc", "capturedAt": stamp,
+            "rail": matches[0] if len(matches) == 1 else ("AMBIGUOUS" if matches else "NONE")}
+
 def main(ctx):
+    if ctx.inputs["layout"] == "PROBE":
+        return probe()
     pad = ctx.inputs["layout"] == "CONTROLLER"
     left, delta = (1676, 88) if pad else (1692, 0)
     pid, first, pixels = strip(left, 1132 + delta, 16)

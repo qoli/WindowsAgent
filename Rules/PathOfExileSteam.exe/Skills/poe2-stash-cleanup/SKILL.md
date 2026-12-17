@@ -5,6 +5,10 @@ description: Classify Path of Exile 2 stash review entries for NPC sale, salvage
 
 # Review and confirm a stash batch
 
+For an authorized change of page before REVIEW use [poe2-ui](../poe2-ui/SKILL.md).
+Verify the new row and layout independently before starting a fresh review.
+Never navigate during REVIEW or WITHDRAW or reuse approval after a page change.
+
 A review, a recommendation and a withdrawal are separate decisions. Do
 not sell, salvage, disenchant, drop or consume items. A request to clean
 up alone permits no movement. A supplied review can be discussed offline.

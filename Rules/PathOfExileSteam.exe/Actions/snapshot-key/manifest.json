@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": 2,
-  "title": "Close a verified stash, toggle the character sheet or step one tab",
+  "version": 3,
+  "title": "Operate verified panels or step one stash tab",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
   "taskDocument": "TASK.md",
@@ -19,6 +19,7 @@
     "ESCAPE": {
       "key": "Key_Escape"
     },
+    "I": {"key": "Key_I"},
     "C": {
       "key": "Key_C"
     },

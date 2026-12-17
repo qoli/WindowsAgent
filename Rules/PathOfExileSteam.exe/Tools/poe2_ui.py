@@ -1,0 +1,125 @@
+"""Run exactly one public UI capability against reviewed capture metadata."""
+
+import json
+import sys
+from datetime import datetime, timezone
+from http.client import HTTPException
+
+import windowsagent_client as agent
+import poe2_stream as stream
+from poe2_evidence import StateError, fields, number, read_input, require, utc
+from poe2_rule import RULE, generation, precondition
+
+OBSERVE = "poe2/observe-ui"
+FINITE = "windows-composite-action-v1"
+PARAMETERS = {
+    OBSERVE: (),
+    "poe2/ensure-keyboard-ui": (),
+    "poe2/open-stash": (),
+    "poe2/open-character": (),
+    "poe2/open-inventory": (),
+    "poe2/close-panel": ("panel",),
+    "poe2/select-stash-tab": ("expectedTab", "tabCount", "tabIndex"),
+    "poe2/select-stash-section": ("expectedTab", "tabCount", "layout", "section"),
+}
+
+
+def prepare(request):
+    fields(request, ["capture", "actionId", "inputs"])
+    action, args = request["actionId"], request["inputs"]
+    require(action in PARAMETERS, "UI_ACTION")
+    fields(args, PARAMETERS[action])
+    if "panel" in args:
+        require(args["panel"] in ("STASH", "CHARACTER", "INVENTORY"), "UI_PANEL")
+    if "tabCount" in args:
+        count = args["tabCount"]
+        require(
+            number(count, 1, 24) and number(args["expectedTab"], 1, count), "UI_TAB"
+        )
+        if "tabIndex" in args:
+            require(number(args["tabIndex"], 1, count), "UI_TAB")
+        else:
+            limit = {"FRAGMENTS": 3, "SOCKETABLES": 5}.get(args["layout"], 0)
+            require(number(args["section"], 1, limit), "UI_SECTION")
+    capture = request["capture"]
+    rule, fg = capture["rule"], capture["foreground"]
+    pid = fg["process_id"]
+    generation(rule)
+    require(
+        rule["id"] == fg["executable_name"] == RULE
+        and number(pid)
+        and rule["status"] == "matched"
+        and rule["schemaVersion"] == 7
+        and rule["actions"]["url"] == f"/v3/rules/{RULE}/actions"
+        and capture["profile"] in ("native-jpeg", "native-png")
+        and (capture["width"], capture["height"]) == (2560, 1440),
+        "UI_CAPTURE",
+    )
+    return action, dict(args, expectedProcessId=pid), rule, utc(capture["created_at"])
+
+
+def run(request):
+    action, inputs, rule, created = prepare(request)
+    client, origin = stream.connection()
+    route = rule["actions"]["url"]
+    with agent.request(client, "GET", origin + route, 5, "UI catalog") as response:
+        catalog = agent.read_json(response, "UI catalog")
+    entries = [e for e in catalog["actions"] if e["id"] == action]
+    finite = action == OBSERVE
+    runtime = FINITE if finite else stream.RUNTIME
+    require(
+        catalog["ruleId"] == RULE
+        and catalog["generation"] == rule["generation"]
+        and len(entries) == 1
+        and entries[0]["ruleId"] == RULE
+        and entries[0]["runtime"] == runtime
+        and entries[0]["execution"]["completion"] == ("return" if finite else "stream")
+        and entries[0]["invocation"]["actionApi"] is True,
+        "UI_CATALOG",
+    )
+    require(
+        -2 <= (datetime.now(timezone.utc) - created).total_seconds() <= 30,
+        "UI_STALE_CAPTURE",
+    )
+    if finite:
+        expected = precondition(client, origin, rule)
+        payload = {"actionId": action, "inputs": inputs, "expectedRule": expected}
+        with agent.request(
+            client, "POST", origin + "/v1/actions/invoke", 20, action, payload
+        ) as response:
+            require(response.status == 200, "UI_HTTP")
+            report = agent.read_json(response, action)
+    else:
+        report = stream.invoke(action, inputs, reviewed_rule=rule)
+    ref = report["invocationId"]
+    output = report["output"]
+    panel = output["opened"] if action == "poe2/open-stash" else output
+    require(
+        report["actionId"] == action
+        and report["ruleId"] == RULE
+        and generation(report["ruleVersion"]) == rule["generation"]
+        and report["runtime"] == runtime
+        and report["state"] == "COMPLETED"
+        and not report.get("errorCode")
+        and bool(ref)
+        and panel["processId"] == inputs["expectedProcessId"],
+        "UI_RESULT",
+        ref,
+    )
+    return report
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(run(read_input(sys.stdin.buffer)), ensure_ascii=False))
+    except StateError as error:
+        sys.exit(json.dumps(error.detail))
+    except (
+        agent.ClientError,
+        HTTPException,
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+    ) as error:
+        sys.exit(f"UI request failed: {error}")

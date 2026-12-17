@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "action.poe2.open-character"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command",
+        "capturedAt",
+        "panel"
+      ],
+      "properties": {
+        "command": {
+          "enum": [
+            "NONE"
+          ]
+        },
+        "capturedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "panel": {
+          "enum": [
+            "CHARACTER",
+            "STASH",
+            "HUD",
+            "UNKNOWN",
+            "INVENTORY"
+          ]
+        }
+      }
+    }
+  }
+}

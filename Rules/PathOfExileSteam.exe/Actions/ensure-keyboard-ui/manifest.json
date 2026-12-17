@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 2,
+  "version": 3,
   "title": "Ensure mouse and keyboard UI and optionally open the character sheet",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

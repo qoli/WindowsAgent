@@ -6,6 +6,19 @@ and read stdout only on success. Preserve errors on stderr. Keep credentials,
 captures and reports outside the checkout. The launcher and helpers stay
 on the Harness host.
 
+## Operate one panel or stash control
+
+Use [poe2-ui](../Skills/poe2-ui/SKILL.md) for the complete input table.
+[poe2_ui.py](poe2_ui.py) accepts the native helper JSON captured within
+30 seconds, checks the public Action catalog and pins the observed PID and
+Rule generation. It returns one verified invocation report. Use the standard
+library and the configured PC client. The following Bash example uses jq
+to wrap frame.json for a read-only observation from the checkout root.
+
+```sh
+jq '{capture: ., actionId: "poe2/observe-ui", inputs: {}}' frame.json | Rules/PathOfExileSteam.exe/Tools/harness.sh ui
+```
+
 ## Campaign map discovery
 
 [poe2_map.py](poe2_map.py) owns the private chapter cache for the

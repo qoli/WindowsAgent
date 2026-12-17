@@ -4,7 +4,8 @@ Use the fresh foreground Steam `expectedProcessId` in a safe town or
 hideout with the Traditional Chinese 2560×1440 default UI and bindings,
 released controls, empty cursor and no dialogs, overlays or chat.
 Start on the unobstructed HUD, keyboard character sheet or verified
-keyboard personal stash. No input on an unknown panel or input mode.
+keyboard personal stash. Use observe-ui at entry to reject a visible
+backpack and close-panel for the optional stash dismissal. No input on an unknown panel or input mode.
 
 By default leave a verified keyboard UI alone. From a controller HUD
 press C once, verify the keyboard character title, then press C once

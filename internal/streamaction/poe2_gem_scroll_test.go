@@ -87,6 +87,7 @@ func (u *gemScrollUI) thumb() (string, []int) {
 }
 
 func (u *gemScrollUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	u.nested = u
 	// A focused scan can jump directly from the first pinned tab to Gems.
 	if id == "poe2/stash-section-click" && in["x"] == int64(756) && u.panel == "STASH" &&
 		(u.tab == 1 && in["y"] == int64(175) || u.tab == 4 && in["y"] == int64(104)) {
@@ -309,7 +310,7 @@ func TestPoE2GemScroll(t *testing.T) {
 			u := &gemScrollUI{snapshotUI: &ui, wheel: wheel, copyPkg: cp, sizes: wrapped, step: 288}
 			u.init()
 			raw, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), snapshot, input, u, &fixtureReporter{})
-			if u.tab != tc.start || u.tabKeys != tc.keys || u.jumps != tc.jumps || u.offset != 0 || len(u.children) != 0 || u.clicks != 0 {
+			if u.tab != tc.start || u.tabKeys != tc.keys || u.jumps != tc.jumps || u.offset != 0 || strings.Count(strings.Join(u.children, " "), "poe2/select-stash-tab") != len(u.children) || u.clicks != 0 {
 				t.Fatalf("unexpected navigation for %+v: %v, %v", tc, u.commands, err)
 			}
 			if tc.want != "COMPLETE" && tc.want != "PARTIAL" {

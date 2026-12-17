@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "expectedProcessId",
+    "tabCount",
+    "expectedTab",
+    "layout",
+    "section"
+  ],
+  "properties": {
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "tabCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "expectedTab": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "layout": {
+      "enum": [
+        "FRAGMENTS",
+        "SOCKETABLES"
+      ]
+    },
+    "section": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5
+    },
+    "after": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 48,
+      "pattern": "Z$"
+    }
+  }
+}

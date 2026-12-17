@@ -1,0 +1,144 @@
+"""No live client or actual game inputs."""
+
+import sys
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [
+    str(ROOT / "Rules/PathOfExileSteam.exe/Tools"),
+    str(ROOT / ".agents/skills/use-windows-pc/scripts"),
+]
+import poe2_ui as ui  # noqa: E402
+
+
+class UI(unittest.TestCase):
+    def setUp(self):
+        self.rule = dict(
+            id=ui.RULE,
+            generation="a" * 64,
+            schemaVersion=7,
+            status="matched",
+            actions={"url": f"/v3/rules/{ui.RULE}/actions"},
+        )
+        self.capture = dict(
+            rule=self.rule,
+            foreground=dict(executable_name=ui.RULE, process_id=7),
+            profile="native-png",
+            width=2560,
+            height=1440,
+            created_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        )
+
+    def call(self, action, **args):
+        return dict(actionId=action, capture=self.capture, inputs=args)
+
+    def test_params(self):
+        for action in ui.PARAMETERS:
+            if action != ui.OBSERVE:
+                self.assertIn(action, ui.stream.LABELS)
+        for bad in [
+            self.call("poe2/snapshot"),
+            self.call("poe2/snapshot-key", key="I"),
+            self.call(ui.OBSERVE, expectedProcessId=9),
+            self.call("poe2/close-panel", panel="UNKNOWN"),
+            self.call(
+                "poe2/select-stash-tab", expectedTab=True, tabCount=2, tabIndex=1
+            ),
+            self.call("poe2/select-stash-tab", expectedTab=1, tabCount=2, tabIndex=3),
+            self.call(
+                "poe2/select-stash-section",
+                expectedTab=1,
+                tabCount=2,
+                layout="FRAGMENTS",
+                section=4,
+            ),
+        ]:
+            with self.assertRaises(ui.StateError):
+                ui.prepare(bad)
+        self.capture["foreground"]["executable_name"] = "Other.exe"
+        with self.assertRaisesRegex(ui.StateError, "UI_CAPTURE"):
+            ui.prepare(self.call(ui.OBSERVE))
+
+    def test_dispatch(self):
+        for action, args in [
+            (ui.OBSERVE, {}),
+            ("poe2/select-stash-tab", dict(expectedTab=7, tabCount=18, tabIndex=2)),
+        ]:
+            finite = action == ui.OBSERVE
+            runtime = ui.FINITE if finite else ui.stream.RUNTIME
+            entry = dict(
+                id=action,
+                ruleId=ui.RULE,
+                runtime=runtime,
+                execution=dict(completion="return" if finite else "stream"),
+                invocation=dict(actionApi=True),
+            )
+            version = dict(id=ui.RULE, generation=self.rule["generation"])
+            catalog = dict(
+                ruleId=ui.RULE, generation=version["generation"], actions=[entry]
+            )
+            report = dict(
+                invocationId="act_demo",
+                ruleId=ui.RULE,
+                actionId=action,
+                runtime=runtime,
+                state="COMPLETED",
+                ruleVersion=version,
+                output=dict(
+                    processId=7,
+                    panel="STASH",
+                    inputMode="KEYBOARD",
+                    selected=2,
+                    tabCount=18,
+                    layout="NORMAL",
+                    section=0,
+                ),
+            )
+            with (
+                patch.object(ui.stream, "connection", return_value=(None, "fixture")),
+                patch.object(ui.agent, "request") as http,
+                patch.object(
+                    ui.agent,
+                    "read_json",
+                    side_effect=[catalog, report] if finite else [catalog],
+                ),
+                patch.object(ui, "precondition", return_value=version),
+                patch.object(ui.stream, "invoke", return_value=report) as invoke,
+            ):
+                http.return_value.__enter__.return_value.status = 200
+                self.assertEqual(ui.run(self.call(action, **args)), report)
+                if finite:
+                    invoke.assert_not_called()
+                    self.assertEqual(http.call_count, 2)
+                    self.assertEqual(
+                        http.call_args.args[-1],
+                        dict(
+                            actionId=action,
+                            expectedRule=version,
+                            inputs={"expectedProcessId": 7},
+                        ),
+                    )
+                else:
+                    invoke.assert_called_once_with(
+                        action, dict(args, expectedProcessId=7), reviewed_rule=self.rule
+                    )
+                    self.assertEqual(http.call_count, 1)
+
+    def test_changed_catalog(self):
+        with (
+            patch.object(ui.stream, "connection", return_value=(None, "fixture")),
+            patch.object(ui.agent, "request") as http,
+            patch.object(
+                ui.agent,
+                "read_json",
+                return_value=dict(ruleId=ui.RULE, generation="b" * 64, actions=[]),
+            ),
+            patch.object(ui.stream, "invoke") as invoke,
+        ):
+            with self.assertRaisesRegex(ui.StateError, "UI_CATALOG"):
+                ui.run(self.call("poe2/open-stash"))
+            self.assertEqual(http.call_count, 1)
+            invoke.assert_not_called()

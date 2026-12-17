@@ -16,6 +16,9 @@ import (
 
 // The simulated UI changes independently of the result of a key or click.
 type snapshotUI struct {
+	nested                                            Caller
+	navigation                                        fixtureReporter
+	rail                                              string
 	fault, panel                                      string
 	mode                                              string
 	commands, children                                []string
@@ -51,7 +54,15 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 	stamp := u.stamp()
 	out := snapshotObject{"processId": 7, "capturedAt": stamp}
 	switch id {
-	case "poe2/ensure-keyboard-ui", "poe2/open-stash":
+	case "poe2/inventory-grid":
+		if in["layout"] != "PROBE" {
+			return nil, errors.New("unexpected cell scan")
+		}
+		out["source"], out["rail"] = "resident-wgc", "NONE"
+		if u.rail != "" {
+			out["rail"] = u.rail
+		}
+	case "poe2/ensure-keyboard-ui", "poe2/open-stash", "poe2/open-character", "poe2/close-panel", "poe2/open-inventory", "poe2/observe-ui", "poe2/select-stash-tab", "poe2/select-stash-section":
 		u.children = append(u.children, id)
 		path, err := filepath.Abs(filepath.Join("../../Rules/PathOfExileSteam.exe/Actions", strings.TrimPrefix(id, "poe2/")))
 		if err != nil {
@@ -65,7 +76,11 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		if sleep == nil {
 			sleep = immediateSleep
 		}
-		return (Runner{Sleep: sleep}).Run(ctx, pkg, in, u, &fixtureReporter{})
+		caller := u.nested
+		if caller == nil {
+			caller = u
+		}
+		return (Runner{Sleep: sleep}).Run(ctx, pkg, in, caller, &u.navigation)
 	case "poe2/snapshot-panel":
 		out["inputMode"] = "KEYBOARD"
 		if u.mode != "" {
@@ -157,7 +172,16 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		}
 		u.commands = append(u.commands, in["key"].(string))
 		switch in["key"] {
+		case "I":
+			if u.fault != "ignored" {
+				u.rail = "KEYBOARD"
+			}
 		case "ESCAPE":
+			if u.rail != "" {
+				u.rail = ""
+				u.panel = "HUD"
+				break
+			}
 			if u.panel != "STASH" {
 				return nil, errors.New("unexpected Escape")
 			}
@@ -603,7 +627,7 @@ func TestPoE2Snapshot(t *testing.T) {
 				t.Fatalf("navigation waits or character hold changed: %v", delays)
 			}
 			settles := 0
-			for _, payload := range rep.payloads {
+			for _, payload := range append(rep.payloads, u.navigation.payloads...) {
 				if strings.Contains(string(payload), `"SETTLE"`) {
 					settles++
 				}
@@ -615,7 +639,7 @@ func TestPoE2Snapshot(t *testing.T) {
 			if settles != wantSettle {
 				t.Fatalf("settles=%d, want %d", settles, wantSettle)
 			}
-			if test == "late-tab" && (u.tabKeys != 4 || u.currencyReads != 3 || delays[260*time.Millisecond] != u.tabKeys || delays[160*time.Millisecond] != 1) {
+			if test == "late-tab" && (u.tabKeys != 4 || u.currencyReads != 4 || delays[260*time.Millisecond] != u.tabKeys || delays[160*time.Millisecond] != 1) {
 				t.Fatalf("expected one observation without extra navigation, keys=%d reads=%d", u.tabKeys, u.currencyReads)
 			}
 			if want := failures[test]; want != "" {
@@ -650,8 +674,8 @@ func TestPoE2Snapshot(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if strings.Join(u.children, " ") != "poe2/ensure-keyboard-ui poe2/open-stash" {
-				t.Fatal("expected exactly two entry Actions", u.children)
+			if calls := strings.Join(u.children, " "); !strings.HasPrefix(calls, "poe2/open-character poe2/ensure-keyboard-ui") || strings.Count(calls, "poe2/open-stash") != 1 || !strings.Contains(calls, "poe2/close-panel") || !strings.Contains(calls, "poe2/select-stash-tab") {
+				t.Fatal("missing shared UI Actions", u.children)
 			}
 			if (test == "controller" || test == "transition-delay") && (strings.Count(strings.Join(u.commands, " "), "C") != 2 || delays[750*time.Millisecond] != 1) {
 				t.Fatal("controller switch did not reuse the character sheet", u.commands, delays)
@@ -1265,6 +1289,57 @@ func TestPoE2SnapshotItems(t *testing.T) {
 				if result.Result != "PARTIAL" {
 					t.Fatal("lost incomplete evidence")
 				}
+			}
+		})
+	}
+}
+
+func TestPoE2IndependentUI(t *testing.T) {
+	dir, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	key, err := inputaction.Load(filepath.Join(dir, "snapshot-key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, id, panel, mode, rail string
+		args                        snapshotObject
+		keys, result, failure       string
+	}{
+		{"controller-bag", "observe-ui", "UNKNOWN", "UNKNOWN", "CONTROLLER", nil, "", "INVENTORY", ""},
+		{"conflict", "observe-ui", "HUD", "KEYBOARD", "CONTROLLER", nil, "", "UNKNOWN", ""},
+		{"close-controller", "close-panel", "HUD", "CONTROLLER", "CONTROLLER", snapshotObject{"panel": "INVENTORY"}, "ESCAPE", "HUD", ""},
+		{"wrong-panel", "close-panel", "HUD", "KEYBOARD", "", snapshotObject{"panel": "INVENTORY"}, "", "", "MISMATCH"},
+		{"ambiguous", "close-panel", "HUD", "KEYBOARD", "AMBIGUOUS", snapshotObject{"panel": "INVENTORY"}, "", "", "MISMATCH"},
+		{"open", "open-inventory", "HUD", "KEYBOARD", "", nil, "I", "INVENTORY", ""},
+		{"ignored", "open-inventory", "HUD", "KEYBOARD", "", nil, "I", "", "NOT_VERIFIED"},
+		{"already", "open-inventory", "HUD", "KEYBOARD", "KEYBOARD", nil, "", "INVENTORY", ""},
+		{"blocked", "open-character", "HUD", "KEYBOARD", "KEYBOARD", nil, "", "", "MISMATCH"},
+		{"tab", "select-stash-tab", "STASH", "KEYBOARD", "", snapshotObject{"tabCount": 4, "expectedTab": 1, "tabIndex": 2}, "RIGHT", "STASH", ""},
+		{"same", "select-stash-tab", "STASH", "KEYBOARD", "", snapshotObject{"tabCount": 4, "expectedTab": 1, "tabIndex": 1}, "", "STASH", ""},
+		{"wrong-tab", "select-stash-tab", "STASH", "KEYBOARD", "", snapshotObject{"tabCount": 4, "expectedTab": 2, "tabIndex": 3}, "", "", "TAB_CHANGED"},
+		{"wrong-count", "select-stash-tab", "STASH", "KEYBOARD", "", snapshotObject{"tabCount": 3, "expectedTab": 1, "tabIndex": 2}, "", "", "TAB_CHANGED"},
+		{"bad-section", "select-stash-section", "STASH", "KEYBOARD", "", snapshotObject{"tabCount": 4, "expectedTab": 1, "section": 4, "layout": "FRAGMENTS"}, "", "", "SECTION_RANGE"},
+		{"bad-layout", "select-stash-section", "STASH", "KEYBOARD", "", snapshotObject{"tabCount": 4, "expectedTab": 1, "section": 1, "layout": "FRAGMENTS"}, "", "", "MISSING_SECTION"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := &snapshotUI{fault: tc.name, panel: tc.panel, mode: tc.mode, rail: tc.rail, key: key, tab: 1, section: 1}
+			in := snapshotObject{"expectedProcessId": 7}
+			for k, v := range tc.args {
+				in[k] = v
+			}
+			out, err := u.Call(context.Background(), "poe2/"+tc.id, in)
+			if strings.Join(u.commands, " ") != tc.keys || u.scans != 0 {
+				t.Fatal(u.commands, u.scans)
+			}
+			if tc.failure != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.failure) {
+					t.Fatal(err)
+				}
+				return
+			}
+			var got snapshotObject
+			if err != nil || json.Unmarshal(out, &got) != nil || got["panel"] != tc.result {
+				t.Fatal(err, string(out))
 			}
 		})
 	}

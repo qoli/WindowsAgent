@@ -5,6 +5,9 @@ description: Take or refresh the character, stash and Currency snapshot in one s
 
 # Take a snapshot
 
+For a standalone UI change or panel observation use [poe2-ui](../poe2-ui/SKILL.md).
+Never start a snapshot for navigation alone.
+
 For a requested live snapshot follow [Live operations](../../AGENTS.md#live-operations).
 Check the fresh cursor-free native PNG for a safe town or hideout beside
 the personal 倉庫 or an open personal stash. A controller HUD is fine.

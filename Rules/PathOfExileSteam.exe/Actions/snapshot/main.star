@@ -47,8 +47,8 @@ def box(region):
     return int((max(xs)+min(xs)+1)/2), int((max(ys)+min(ys)+1)/2), max(xs)-min(xs), max(ys)-min(ys)
 
 def sheet(pid):
-    ready = fresh(pid, action.call(id="poe2/ensure-keyboard-ui", inputs={
-        "expectedProcessId": pid, "openCharacter": True,
+    ready = fresh(pid, action.call(id="poe2/open-character", inputs={
+        "expectedProcessId": pid,
     }))
     if ready["panel"] != "CHARACTER" or ready["inputMode"] != "KEYBOARD":
         fail("SNAPSHOT_PANEL_MISMATCH: expected keyboard character sheet")
@@ -63,9 +63,9 @@ def sheet(pid):
     task.sleep(milliseconds=4000)
     verified = panel(pid, "CHARACTER", first["capturedAt"])
     event("CHARACTER", "TITLE_VERIFIED", command="C")
-    action.call(id="poe2/snapshot-key", inputs={"key": "C"})
-    task.sleep(milliseconds=350)
-    hud = panel(pid, "HUD", verified["capturedAt"])
+    hud = fresh(pid, action.call(id="poe2/close-panel", inputs={
+        "expectedProcessId": pid, "panel": "CHARACTER", "after": verified["capturedAt"],
+    }), verified["capturedAt"])
     if hud["inputMode"] != "KEYBOARD":
         fail("KEYBOARD_UI_UNVERIFIED")
     return dict(frame, verifiedAt=verified["capturedAt"]), hud
@@ -87,8 +87,6 @@ def settle_entry(p):
     return read_selected(p, p["selected"])
 
 def verify_page(before, selected):
-    if selected != before["selected"]:
-        return settle_entry(read_selected(before, selected))
     kind = before["layout"]
     verify = kind if kind in SECTIONS or kind in ["CURRENCY", "GEMS_VISIBLE"] else ""
     p = read_selected(before, selected, verify)
@@ -104,24 +102,13 @@ def click_and_park(pid, x, y):
     task.sleep(milliseconds=100)
 
 def navigate(p, index):
-    if index < 1 or index > p["tabCount"]:
-        fail("SNAPSHOT_TAB_RANGE")
     if p["selected"] == index:
         return p
-    if abs(index-p["selected"]) > 1:
-        # A direct jump requires the whole pinned index to be visible.
-        p = verify_page(p, p["selected"])
-        event("NAVIGATE", "PINNED_INDEX", p["selected"], index, "TAB")
-        center = 139+(index-1)*63//2
-        click_and_park(p["processId"], 756, (center*3+2)//4)
-        return verify_page(p, index)
-    key = "RIGHT" if index > p["selected"] else "LEFT"
-    event("NAVIGATE", "ROW_VERIFIED", p["selected"], p["tabCount"], key)
-    action.call(id="poe2/snapshot-key", inputs={"key": key})
-    # The pinned selector appears before the page. Sampling the grey
-    # placeholder first usually costs an entire extra panel observation.
-    task.sleep(milliseconds=260)
-    return verify_page(p, index)
+    event("NAVIGATE", "PINNED_INDEX", p["selected"], index)
+    return fresh(p["processId"], action.call(id="poe2/select-stash-tab", inputs={
+        "expectedProcessId": p["processId"], "expectedTab": p["selected"], "tabCount": p["tabCount"],
+        "tabIndex": index, "after": p["capturedAt"], "expectedLayout": p["layout"],
+    }), p["capturedAt"])
 
 def gem_count(pid, after):
     data = action.call(id="poe2/gem-count", inputs={})
@@ -138,24 +125,18 @@ def gem_count(pid, after):
             totals.append(int(parts[0]))
     return (totals[0] if len(totals) == 1 else None), stamp
 
-SECTIONS = {
-    "WAYSTONES": [(0, 0)],
-    "FRAGMENTS": [(164, 163), (333, 163), (503, 163)],
-    "SOCKETABLES": [(209, 158), (271, 158), (334, 158), (396, 158), (457, 158)],
-}
+SECTIONS = {"WAYSTONES": 1, "FRAGMENTS": 3, "SOCKETABLES": 5}
 
 def select_section(p, section):
     if not p["section"] or not section:
         fail("SNAPSHOT_MISSING_SECTION")
     if p["section"] == section:
         return p
-    x, y = SECTIONS[p["layout"]][section-1]
     event("SECTION", p["layout"], p["selected"], section, "SECTION")
-    click_and_park(p["processId"], x, y)
-    after = verify_page(p, p["selected"])
-    if after["section"] != section:
-        fail("SNAPSHOT_WRONG_SECTION")
-    return after
+    return fresh(p["processId"], action.call(id="poe2/select-stash-section", inputs={
+        "expectedProcessId": p["processId"], "expectedTab": p["selected"], "tabCount": p["tabCount"],
+        "layout": p["layout"], "section": section, "after": p["capturedAt"],
+    }), p["capturedAt"])
 
 def special_items(pid, section, candidates, modifier, budget, items, unresolved, trial=None):
     footer = {"expectedProcessId": pid, "x": 440, "y": 1136}
@@ -287,7 +268,7 @@ def scan_trials(p, first, modifier, budget, items, unresolved):
 def scan_sections(p, row, modifier, budget):
     pid, initial = p["processId"], p["section"]
     items, unresolved, sections, probes = [], [], [], 0
-    for section in range(1, len(SECTIONS[p["layout"]])+1):
+    for section in range(1, SECTIONS[p["layout"]]+1):
         p = select_section(p, section)
         inputs = {"layout": p["layout"], "section": section}
         first = fresh(pid, action.call(id="poe2/stash-special", inputs=inputs), p["capturedAt"])

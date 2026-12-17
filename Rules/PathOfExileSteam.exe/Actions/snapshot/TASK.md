@@ -30,7 +30,7 @@ and leaves the saved full snapshot unchanged.
 
 Omit `gemTab` for a full snapshot.
 
-1. Call `poe2/ensure-keyboard-ui` with the PID and `openCharacter: true`.
+1. Call `poe2/open-character` with the PID.
    It owns the transition from a controller or keyboard HUD, a verified
    keyboard stash or the existing sheet. Require the keyboard character
    title on the same PID. Park away from the fields.
@@ -39,7 +39,7 @@ Omit `gemTab` for a full snapshot.
    The Harness requires the same PID, capture within the interval, a verified
    digest and the character title in the actual PNG before keeping the
    888×1148 crop. A replayed terminal record cannot recover this image.
-2. Close C and check the keyboard HUD. Call `poe2/open-stash` once on
+2. Use `poe2/close-panel` for CHARACTER and check the keyboard HUD. Call `poe2/open-stash` once on
    the same PID. It detects text boxes with the pinned PP-OCRv6
    detector and recognizer. Short Chinese strings can be misrecognized. Require
    a unique, isolated two-character 倉庫 glyph pair on a fresh native region,
@@ -47,7 +47,9 @@ Omit `gemTab` for a full snapshot.
    click. Never match a substring of the guild label. Require the stash title,
    index frame, selected row and page geometry after the click. Park the
    pointer off-grid before the first baseline. Every hover must end parked.
-3. Start at the nearer end of the index and visit all pages with the arrow keys.
+3. Delegate page changes to `poe2/select-stash-tab` and special headers to
+   `poe2/select-stash-section`. Trials subpages stay inside this scan.
+   Start at the nearer end of the index and visit all pages with the arrow keys.
    Preserve original list order in the output. Check the selected row before
    and after each transition. To reach the initial end or return to Currency
    across two or more rows, revalidate the pinned list, click the target row
@@ -63,8 +65,8 @@ Omit `gemTab` for a full snapshot.
    in the same new frame. For HUD and sheet checks only their title and orb
    regions are needed. The
    selected row can appear before its contents. Only if that first frame
-   has a verified selection but an UNSUPPORTED layout, emit SETTLE with
-   UNCLASSIFIED_TAB and take one more observation after 160 ms. Require a
+   has a verified selection but an UNSUPPORTED layout, emit SETTLE in
+   the owning Action and take one more observation after 160 ms. Require a
    newer frame with the same PID, selection and tab count. Send no input.
    A still unsupported page remains unsupported. Do not settle a failed
    observation, a changed known layout or a post-scan verification.

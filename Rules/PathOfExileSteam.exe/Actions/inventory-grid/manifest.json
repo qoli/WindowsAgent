@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 1,
+  "version": 2,
   "title": "Inspect five inventory rows and validate the HUD",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
@@ -10,7 +10,7 @@
     "file": null,
     "screen": {
       "operations": [
-        "readRegion"
+        "readRegion", "readRegions"
       ],
       "captureMode": "resident-wgc",
       "maxCalls": 6,

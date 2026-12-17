@@ -12,3 +12,6 @@ both margins of the same strip, two samples per side on all six sampled
 lines. A bright centre alone or a single blue edge is insufficient.
 Ambiguous evidence is UNKNOWN. Fail on bad
 geometry, lost rail, PID drift or malformed capture. No input or raw output.
+
+PROBE reads only the two bottom rails in one native WGC batch. Return the
+unique matching layout, NONE or AMBIGUOUS. Never inspect cells in this mode.

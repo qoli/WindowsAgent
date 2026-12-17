@@ -5,7 +5,7 @@ def fresh(pid, obs, after=""):
     t = obs["capturedAt"]
     if pid and obs["processId"] != pid:
         fail("SNAPSHOT_PID_CHANGED")
-    if not t.endswith("Z") or (after and after[:-1] >= t[:-1]):
+    if not t.endswith("Z") or (after and after[:-1] >= obs.get("titleAt", t)[:-1]):
         fail("SNAPSHOT_STALE_FRAME")
     return obs
 
@@ -32,7 +32,7 @@ def check_label(pid, point, after):
     return fresh(pid, result, after)
 
 def keyboard_hud(pid, after):
-    hud = fresh(pid, action.call(id="poe2/snapshot-panel", inputs={"verifyPanel": "HUD"}), after)
+    hud = fresh(pid, action.call(id="poe2/observe-ui", inputs={"expectedProcessId": pid}), after)
     if hud["panel"] != "HUD" or hud["inputMode"] != "KEYBOARD":
         fail("SNAPSHOT_PANEL_MISMATCH: expected keyboard HUD")
     return hud
@@ -67,9 +67,10 @@ def locate(pid, after, attempt):
 
 def main(ctx):
     pid = ctx.inputs["expectedProcessId"]
-    start = fresh(pid, action.call(id="poe2/snapshot-panel", inputs={}))
+    start = fresh(pid, action.call(id="poe2/observe-ui", inputs={"expectedProcessId": pid}))
     if start["panel"] == "STASH" and start["inputMode"] == "KEYBOARD":
         event("ALREADY_OPEN")
+        start = {k: v for k, v in start.items() if k != "source"}
         return {"opened": start, "label": None}
     if start["panel"] != "HUD":
         fail("SNAPSHOT_PANEL_MISMATCH: expected HUD or STASH")

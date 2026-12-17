@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "capturedAt",
+    "panel",
+    "inputMode",
+    "selected",
+    "tabCount",
+    "layout",
+    "section",
+    "source",
+    "titleAt"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "capturedAt": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48
+    },
+    "panel": {
+      "const": "INVENTORY"
+    },
+    "inputMode": {
+      "const": "KEYBOARD"
+    },
+    "selected": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 24
+    },
+    "tabCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 24
+    },
+    "layout": {
+      "const": "NONE"
+    },
+    "section": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5
+    },
+    "source": {
+      "const": "resident-wgc"
+    },
+    "titleAt": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48
+    }
+  }
+}

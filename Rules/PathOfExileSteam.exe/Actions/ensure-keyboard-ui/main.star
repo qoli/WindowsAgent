@@ -1,13 +1,16 @@
 def observe(pid, expected="", after="", switching=False):
     inputs = {"verifyPanel": expected} if expected and not switching else {}
-    p = action.call(id="poe2/snapshot-panel", inputs=inputs)
+    if switching or expected == "CHARACTER":
+        p = action.call(id="poe2/snapshot-panel", inputs=inputs)
+    else:
+        p = action.call(id="poe2/observe-ui", inputs={"expectedProcessId": pid})
     if p["processId"] != pid:
         fail("SNAPSHOT_PID_CHANGED")
-    if not p["capturedAt"].endswith("Z") or (after and p["capturedAt"][:-1] <= after[:-1]):
+    if not p["capturedAt"].endswith("Z") or (after and p.get("titleAt", p["capturedAt"])[:-1] <= after[:-1]):
         fail("SNAPSHOT_STALE_FRAME")
     if switching and p["panel"] in ["HUD", "UNKNOWN"]:
         return p
-    if p["panel"] == "UNKNOWN" or (expected and p["panel"] != expected):
+    if p["panel"] in ["UNKNOWN", "INVENTORY"] or (expected and p["panel"] != expected):
         fail("SNAPSHOT_PANEL_MISMATCH: expected %s, observed %s" % (expected, p["panel"]))
     if p["inputMode"] != "KEYBOARD" and (expected or p["panel"] != "HUD" or p["inputMode"] != "CONTROLLER"):
         fail("KEYBOARD_UI_UNVERIFIED")
@@ -47,7 +50,10 @@ def main(ctx):
     p = observe(pid)
     initial = p["inputMode"]
     if sheet and p["panel"] == "STASH":
-        p = change(p, "ESCAPE", "HUD")
+        report(p, "ESCAPE")
+        p = action.call(id="poe2/close-panel", inputs={"expectedProcessId": pid, "panel": "STASH", "after": p["capturedAt"]})
+        if p["inputMode"] != "KEYBOARD":
+            fail("KEYBOARD_UI_UNVERIFIED")
     if p["panel"] == "HUD" and (sheet or initial == "CONTROLLER"):
         # The same key switches input mode and opens the sheet for capture.
         p = change(p, "C", "CHARACTER")

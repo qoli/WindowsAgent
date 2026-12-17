@@ -3,7 +3,8 @@
 Use the current Steam `expectedProcessId` only beside a visible personal
 stash in a safe town or hideout. Require the default Traditional Chinese
 2560×1440 UI, pinned tab list, empty cursor, released controls and no
-overlays or concurrent input. From a controller HUD delegate the switch
+overlays or concurrent input. Use observe-ui to reject a backpack at entry
+and before the label click. From a controller HUD delegate the switch
 to `poe2/ensure-keyboard-ui`. An already verified keyboard personal stash
 returns its observed panel and a null label without another click.
 

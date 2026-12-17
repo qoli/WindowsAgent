@@ -520,6 +520,64 @@
         "completion": "return"
       },
       "registrableAs": []
+    },
+    "poe2/observe-ui": {
+      "path": "Actions/observe-ui",
+      "runtime": "windows-composite-action-v1",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/open-character": {
+      "path": "Actions/open-character",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/open-inventory": {
+      "path": "Actions/open-inventory",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/close-panel": {
+      "path": "Actions/close-panel",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/select-stash-tab": {
+      "path": "Actions/select-stash-tab",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/select-stash-section": {
+      "path": "Actions/select-stash-section",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
     }
   },
   "ephemeralActionSequence": {

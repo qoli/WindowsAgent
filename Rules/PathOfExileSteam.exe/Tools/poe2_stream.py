@@ -13,6 +13,13 @@ from poe2_rule import RULE, generation, precondition
 RUNTIME = "windows-streaming-action-v1"
 TERMINAL = {"action.completed", "action.cancelled", "action.failed"}
 LABELS = {
+    "poe2/ensure-keyboard-ui": "KEYBOARD_UI",
+    "poe2/open-character": "OPEN_CHARACTER",
+    "poe2/open-inventory": "OPEN_INVENTORY",
+    "poe2/open-stash": "OPEN_STASH",
+    "poe2/close-panel": "CLOSE_PANEL",
+    "poe2/select-stash-tab": "SELECT_STASH_TAB",
+    "poe2/select-stash-section": "SELECT_STASH_SECTION",
     "poe2/snapshot": "SNAPSHOT",
     "poe2/stash-cleanup": "CLEANUP",
     "poe2/map-waypoints": "MAP_WAYPOINTS",
