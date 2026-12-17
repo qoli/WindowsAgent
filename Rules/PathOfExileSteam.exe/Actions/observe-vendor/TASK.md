@@ -14,3 +14,8 @@ can remain visible during dialogue. Never treat it alone as proof of HUD.
 QUOTE additionally verifies the gold stack to the left of a detected price in the same SHOP frame. It never reads or clicks the item.
 
 Allow one pixel of independent vertical rounding for each option, with unique matches.
+
+At y=362 require one continuous active edge in x=384..1287. Stock is
+66–69 pixels wide and shifts left about 46 pixels per buyback tab.
+Buyback is 77–81 pixels wide. Require grid alignment, both titles and the
+close control. Reject fragmented, multiple or unsupported edges.

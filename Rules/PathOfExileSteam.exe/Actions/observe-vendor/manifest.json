@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 4,
+  "version": 5,
   "title": "Identify Doryani dialogue, nameplate or trade tab",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

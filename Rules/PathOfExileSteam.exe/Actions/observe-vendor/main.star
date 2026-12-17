@@ -16,7 +16,7 @@ BAG = (110, [1839, 1332, 316, 1551, 2238, 1596, 2291, 2121, 2405, 1430, 1014, 12
 # Native red-channel stroke and background probes. All offsets are local
 # to their strip, apart from LABEL which slides at the full strip stride.
 STRIPS = [(1164,512,108,28), (1416,796,164,24), (1528,860,52,28),
-          (764,264,144,28), (1256,256,24,28), (2076,76,76,36), (752,360,168,4)]
+          (764,264,144,28), (1256,256,24,28), (2076,76,76,36), (384,360,904,4)]
 
 def matches(p, sig, start=0):
     threshold, bright, dark = sig
@@ -49,13 +49,24 @@ def panel(parts):
     if dialog and not shop:
         return "DIALOGUE"
     if shop and not dialog:
-        # The active tab has a bright continuous lower edge. Stock moves
-        # left when the buyback tab appears after a sale.
-        left, middle, right = [all([tabs[336+x-752]//65536 > 120 for x in range(start, start+24, 4)]) for start in [768, 824, 864]]
-        if right and not left and not middle:
-            return "BUYBACK"
-        if not right and left != middle:
-            return "SHOP"
+        # Read the continuous bottom edge, not three fixed samples.
+        # Each additional buyback tab shifts stock left by ~46 pixels.
+        runs = []
+        start = -1
+        for x in range(904):
+            if tabs[2*904+x]//65536 > 120:
+                if start < 0:
+                    start = x
+            elif start >= 0:
+                if x-start >= 24:
+                    runs.append((384+start,x-start))
+                start = -1
+        if start < 0 and len(runs) == 1:
+            left,width = runs[0]
+            if width >= 66 and width <= 69 and any([abs(left-(803-46*n)) <= 2 for n in range(9)]):
+                return "SHOP"
+            if width >= 77 and width <= 81 and any([abs(left-(838+46*n)) <= 3 for n in range(-7,8)]):
+                return "BUYBACK"
     return "UNKNOWN"
 
 def coin(p):

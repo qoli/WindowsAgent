@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"image"
+	"image/draw"
 	_ "image/png"
 	"os"
 	"path/filepath"
@@ -109,6 +110,18 @@ func TestVendorScreen(t *testing.T) {
 		}
 		check(im, "ANCHOR", "DIALOGUE", 7)
 	}
+	if path := os.Getenv("POE2_VENDOR_TWO_BUYBACK_TABS"); path != "" {
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		im, _, err := image.Decode(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(im, "PANEL", "SHOP", 7)
+	}
 	if dir := os.Getenv("POE2_VENDOR_FIXTURES"); dir != "" {
 		for _, tc := range []struct{ name, mode, want string }{
 			{"hud", "LABEL", "LABEL"}, {"near", "LABEL", "LABEL"}, {"dialog", "PANEL", "DIALOGUE"}, {"stash", "PANEL", "UNKNOWN"}, {"stock", "PANEL", "SHOP"}, {"offer", "QUOTE", "QUOTE"}, {"stock", "QUOTE", "UNKNOWN"}, {"sold", "PANEL", "SHOP"}, {"buyback", "PANEL", "BUYBACK"}, {"covered", "PANEL", "UNKNOWN"},
@@ -124,6 +137,20 @@ func TestVendorScreen(t *testing.T) {
 					t.Fatal(err)
 				}
 				check(im, tc.mode, tc.want, 7)
+				if tc.name == "sold" {
+					for _, edge := range []struct {
+						x, w int
+						want string
+					}{{712, 67, "SHOP"}, {792, 79, "BUYBACK"}, {712, 49, "UNKNOWN"}, {724, 67, "UNKNOWN"}} {
+						frame := image.NewRGBA(im.Bounds())
+						draw.Draw(frame, frame.Bounds(), im, image.Point{}, draw.Src)
+						draw.Draw(frame, image.Rect(384, 360, 1288, 364), image.Black, image.Point{}, draw.Src)
+						draw.Draw(frame, image.Rect(edge.x, 360, edge.x+edge.w, 364), image.White, image.Point{}, draw.Src)
+						check(frame, "PANEL", edge.want, 7)
+						draw.Draw(frame, image.Rect(930, 360, 1008, 364), image.White, image.Point{}, draw.Src)
+						check(frame, "PANEL", "UNKNOWN", 7)
+					}
+				}
 				if tc.name == "stock" || tc.name == "sold" {
 					cells, err := runGrid(t, &gridBroker{pixel: func(x, y int) int {
 						r, g, b, _ := im.At(x, y).RGBA()
