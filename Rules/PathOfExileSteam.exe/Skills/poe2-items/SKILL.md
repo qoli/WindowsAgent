@@ -1,52 +1,72 @@
 ---
 name: poe2-items
-description: Check one Path of Exile 2 stash or backpack cell by fingerprint or move exact approved gear into the backpack for later use or Anna listing preparation.
+description: Inspect a PoE2 stash tab, withdraw named items, audit backpack contents, or sell selected backpack items for gold at Doryani.
 ---
 
-# Verify gear or move it to the backpack
+# Item operations
 
-Follow [live operations](../../AGENTS.md#live-operations) and the
-[Harness envelope](../../Tools/README.md#verify-or-transfer-items).
-Require exclusive input and clipboard permission, a safe town or hideout,
-empty cursor, released controls and default Traditional Chinese keyboard UI.
-Keep the reviewed NORMAL or QUAD personal tab open. Stop on interference.
+The supervising model chooses items and evaluates their worth. Use supplied
+evidence offline for advice. For live operations use the Python 3
+[Harness](../../Tools/README.md#verify-or-transfer-items) and follow
+[foreground and input checks](../../AGENTS.md#live-operations). Use a fresh
+capture per call. Require exclusive control, empty cursor, keyboard UI,
+and permission for pointer and clipboard use. Never repeat a pending click.
 
-Run `harness.sh items` once per authorized operation.
+## Stash to Doryani
 
-- [CHECK](../../Actions/check-item/TASK.md) takes side STASH or BACKPACK,
-  tabIndex, tabCount, layout, configured modifier, one-based row and column
-  and the exact reviewed fingerprint. Check each side independently.
-  MATCH proves the content at that point. EMPTY applies only to that cell.
-  DIFFERENT and UNRESOLVED cannot confirm transfer. UNKNOWN occupancy never
-  provides capacity. Compare the complete source footprint and changed
-  backpack region before concluding that a transfer succeeded.
-- For BACKPACK get a fresh COMPLETE [REVIEW](../poe2-stash-cleanup/SKILL.md)
-  first. Show the source page, IDs, fingerprints, restrictions and intended
-  destination. Require explicit approval for 1–8 exact entries on one page.
-  Use the review invocation ID and digest with inputs of this form,
-  replacing all placeholders with reviewed values.
+1. Open the personal stash with [poe2-ui](../poe2-ui/SKILL.md) using
+   `poe2/open-stash`. Resolve requested tab names against the pinned list.
+2. Use `poe2/select-stash-tab` as needed. Submit one batch per active page
+   to [stash-withdraw](../../Actions/stash-withdraw/TASK.md). Record each
+   VERIFIED destination, dimensions and fingerprint. Never sell from a
+   partial or interrupted withdrawal.
+3. Use `poe2/close-panel` with panel STASH. Verify HUD.
+4. Open [Doryani](../../Actions/vendor-trade/TASK.md) with `poe2/vendor-trade`
+   OPEN. Require SHOP. Store the opening invocation ID.
+5. Run [backpack-audit](../../Actions/backpack-audit/TASK.md) with
+   `harness.sh items`, mode AUDIT and inputs `{"modifier":"WIN_AS_CTRL"}`
+   or the configured CTRL binding. Match the five fields from step 2 to
+   the fresh audit. Ignore unrelated items. Never infer identity from a name
+   or from adjacent occupied cells. Stop on a mismatch.
+6. Use [vendor-sale](../../Tools/README.md#doryani-and-a-single-approved-gold-sale)
+   PREVIEW then APPLY per authorized item. Verify price, fingerprint and
+   balance before the single mapped Ctrl+left-click. Require SOLD, disappearance
+   of the exact footprint and the quoted gold increase. No retry or buyback.
+
+For backpack-only sales start at step 4. For withdrawal alone stop after
+step 2. A request to inspect or transfer does not authorize sale.
+
+## Authorized batch
+
+For an explicit instruction to sell the selected items at the offered gold
+price, [stash-sale](scripts/stash_sale.py) runs these six steps. Set
+`WINDOWS_AGENT_CAPTURE_HELPER` to the maintained Windows capture helper.
+Use `harness.sh stash-sale` with a fresh capture and verified pinned tab
+indices. For example, after resolving Any 1 to tab 2:
 
 ```json
-{"reviewInvocationId":"act_review","reviewDigest":"<digest>","tabIndex":2,"confirmation":"WITHDRAW_TO_BACKPACK_ONLY","items":[{"id":"R5C1","fingerprint":"<fingerprint>"}]}
+{"capture":{},"modifier":"WIN_AS_CTRL","confirmation":"SELL_SELECTED_FOR_GOLD","items":[{"itemName":"宿敵 利眼","tabIndex":2,"quantity":1}]}
 ```
 
-The [items helper](scripts/poe2_items.py) and cleanup share reviewed evidence.
-Use exactly these keys in each selected item. Extra keys fail validation.
+Replace the capture placeholder. Supply fingerprint for ambiguous names.
+The command sells immediately after verification. For a price inquiry or
+conditional authorization use the separate calls instead. Completed sales
+remain committed on later failure. Never rerun a partially completed batch.
 
-| Command and mode | Exact item example | Omit |
-| --- | --- | --- |
-| items BACKPACK for Anna | `{"id":"R5C1","fingerprint":"<fingerprint>"}` | decision |
-| cleanup WITHDRAW for NPC candidates | `{"id":"R1C3","decision":"SELL"}` | fingerprint |
+## Item calls
 
-NPC decisions must be SELL or SALVAGE. Never submit a decision for Anna.
+Use the [item client](scripts/poe2_items.py). For an open NORMAL or QUAD tab use `harness.sh items` with a fresh capture.
+Mode REVIEW takes layout, tabIndex and modifier and returns copied descriptions
+and unresolved cells. Mode WITHDRAW takes inputs like these:
 
-The Harness re-fetches the review, checks age (ten minutes), PID, generation
-and identity and invokes [WITHDRAW](../../Actions/stash-cleanup/TASK.md).
-KEEP is advice for NPC cleanup. Protected, ambiguous or unsupported items
-remain blocked. Require VERIFIED for the whole batch. This only moves gear
-into the backpack. Never infer permission to price, list, sell or salvage.
+```json
+{"layout":"NORMAL","tabIndex":2,"tabCount":18,"modifier":"WIN_AS_CTRL","confirmation":"WITHDRAW_TO_BACKPACK_ONLY","items":[{"itemName":"宿敵 利眼","quantity":1}]}
+```
 
-Report ITEM_VERIFIED individually. BAG_PRECLICK blocks the next click.
-QUICK_CLICK without ITEM_VERIFIED is pending, including BAG_PENDING.
-Record the uncertain row and column. Stop and use CHECK with fresh evidence
-when authorized. Never replay the click or the batch.
+Use one to eight whole objects. Add a fingerprint to resolve duplicate names
+or use the exact row, column, width, height and fingerprint instead of name
+and quantity. Exact origins bypass full-page review. No partial stack splitting.
+For a single [CHECK](../../Actions/check-item/TASK.md) provide side STASH or
+BACKPACK, tabIndex, tabCount, layout, modifier, row, column and fingerprint.
+On interruption preserve ITEM_VERIFIED, QUICK_CLICK and uncertain cell events.
+Inspect both panels before further input. Never treat UNKNOWN as free space.

@@ -203,11 +203,9 @@ Use the actual pinned page, count and configured modifier. The Harness binds
 the foreground PID and generation. Keep the invocation ID and progress on
 failure. A pending click requires inspection and must never be replayed.
 
-## Review a stash page
-
-`harness.sh cleanup` belongs to the [cleanup Skill](../Skills/poe2-stash-cleanup/SKILL.md).
-Both modes move the pointer and overwrite the clipboard. Withdrawal also
-requires a complete review and explicit approval of the exact selection.
+Use [poe2-items](../Skills/poe2-items/SKILL.md) for REVIEW, WITHDRAW and
+AUDIT. These move the pointer and overwrite the clipboard. WITHDRAW alone
+moves selected items into the backpack.
 
 ## Minimap navigation research
 
@@ -245,20 +243,20 @@ jq '{capture:., actionId:"poe2/vendor-trade", inputs:{mode:"OPEN"}}' frame.json 
   Rules/PathOfExileSteam.exe/Tools/harness.sh ui
 ```
 
-[The sale client](poe2_vendor.py) requires a verified, individually
-approved SELL withdrawal from stash-cleanup, then a verified opening on
-the same process and generation within ten minutes. The caller owns
-valuation. Require exclusive input, empty cursor, no overlays and permission
-to overwrite the clipboard. Use the actual inventory top left from the
-withdrawal. Run `harness.sh vendor` with a fresh capture and this envelope:
+[The sale client](poe2_vendor.py) loads the verified opening and a later
+backpack audit on the same generation and PID within ten minutes. The
+supervising model selects the intended item. Match all five identity fields
+to the audit. A prior stash receipt is unnecessary. For a stash sale retain
+the withdrawal destination and digest and compare both to the audit.
+Use a fresh capture and the actual evidence in this request shape.
 
 ```json
-{"capture": {}, "mode":"PREVIEW","inputs":{"withdrawInvocationId":"act_withdraw","openInvocationId":"act_open","inventoryRow":1,"inventoryColumn":1}}
+{"capture": {}, "mode":"PREVIEW","inputs":{"openInvocationId":"act_open","auditInvocationId":"act_audit","item":{"inventoryRow":1,"inventoryColumn":1,"width":2,"height":4,"fingerprint":"<64 lowercase hex characters>"}}}
 ```
 
 Replace the empty capture object with the complete native helper output.
-Show the quoted name, location, price, balance and preview ID. Only after
-explicit approval of this exact sale use a new capture and mode APPLY
+Show the quoted name, location, price, balance and preview ID. Within the user’s
+authorized sale scope use a new capture and mode APPLY
 with inputs containing only `previewInvocationId`, `fingerprint`, `price`
 and `confirmation` equal to `SELL_ONE_FOR_GOLD`. The client reloads the
 two original receipts and the quote (120 seconds). It submits one
