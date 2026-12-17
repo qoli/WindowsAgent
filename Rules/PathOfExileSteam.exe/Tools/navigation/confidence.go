@@ -12,6 +12,8 @@ func (s *Navigator) confidence(t int, d Decision) (string, string) {
 	switch {
 	case !d.Show() || d.Aim.Norm() < 10:
 		return hidden, "NO_DIRECTION"
+	case d.Shared >= 24:
+		return hollow, "RETRACE"
 	case d.Enclosed:
 		return hollow, "INNER_FRONTIER"
 	case d.Junction > 0:
@@ -28,7 +30,7 @@ func (s *Navigator) confidence(t int, d Decision) (string, string) {
 		return hollow, "FIRST_SAMPLE"
 	case d.Aim.Unit().Dot(s.dir) < .82:
 		return hollow, "TURN"
-	case d.Goal == "" && !d.Trail && (d.Lead < 6 || d.NearBest >= 5):
+	case !d.Trail && (d.Lead < 6 || d.NearBest >= 5):
 		return hollow, "ALTERNATIVES"
 	case d.Aim.Norm() < 17:
 		return hollow, "TIGHT_CORNER"
@@ -46,13 +48,6 @@ func (s *Navigator) confidence(t int, d Decision) (string, string) {
 			return solid, "MEASURED_ROUTE"
 		}
 		return hollow, "REMEMBERED_ROUTE"
-	}
-	if d.Goal != "" {
-		p := s.lookup(d.Marker)
-		if p != nil && p.seen >= 3 && p.last == t && d.Cost <= 44 {
-			return solid, "MARKER"
-		}
-		return hollow, "MARKER"
 	}
 	if !d.Local || d.Cost > 50 {
 		return hollow, "DISTANT_EDGE"

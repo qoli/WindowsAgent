@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"math/rand"
 	"testing"
 )
@@ -57,6 +58,7 @@ func (m *labWorld) stream(condition string) []observation {
 }
 
 type stressStat struct {
+	PosePairs, BadPose                                                                                                                           int
 	Frames, Stops, HiddenInput, Stale, Resets, Regain, Opportunities, Blocked, New, Old, Miss, Silent, Strong, StrongNew, Weak, WeakNew, Reverse int
 	Digest                                                                                                                                       string
 }
@@ -68,7 +70,8 @@ func (m *labWorld) calculateStress(name string) stressStat {
 	seen := map[int]bool{}
 	s := stressStat{Frames: len(seq)}
 	digest := sha256.New()
-	var old Decision
+	var old, lastVisible Decision
+	var lastPose Pt
 	for j, x := range seq {
 		tick := 1000 + j
 		f := m.frame(x.pos, tick)
@@ -84,7 +87,20 @@ func (m *labWorld) calculateStress(name string) stressStat {
 			buf[i*3], buf[i*3+1], buf[i*3+2] = v.r, v.g, v.b
 		}
 		digest.Write(buf[:])
-		next := nav.step(tick, inspect(f))
+		img := inspect(f)
+		next := nav.step(tick, img)
+		if img.visible() {
+			// Compare even across a temporarily hidden map. A reset appears
+			// separately, never as a correct or an incorrect displacement.
+			pose := Pt{math.Round(x.pos.X), math.Round(x.pos.Y)}
+			if lastVisible.T > 0 && lastVisible.Segment == next.Segment {
+				s.PosePairs++
+				if next.P.Sub(lastVisible.P).Sub(pose.Sub(lastPose)).Norm() > 2.5 {
+					s.BadPose++
+				}
+			}
+			lastVisible, lastPose = next, pose
+		}
 		if j > 0 && next.Mode == "LOCK" {
 			s.Resets++
 		}

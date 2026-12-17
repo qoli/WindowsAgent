@@ -24,11 +24,13 @@ type cell struct {
 	Pass, Near           int
 }
 type Decision struct {
-	Enclosed                bool `json:",omitempty"`
-	Junction                int  `json:",omitempty"`
-	Available               int  `json:",omitempty"`
-	Tentative               bool `json:",omitempty"`
-	Wide                    bool `json:",omitempty"`
+	Linked                  bool
+	Shared                  float64 `json:",omitempty"`
+	Enclosed                bool    `json:",omitempty"`
+	Junction                int     `json:",omitempty"`
+	Available               int     `json:",omitempty"`
+	Tentative               bool    `json:",omitempty"`
+	Wide                    bool    `json:",omitempty"`
 	NearBest                int
 	Lead                    float64
 	Shape, Basis            string
@@ -62,7 +64,6 @@ type Navigator struct {
 	lastMap, mapStart int
 	trail             []stepSample
 	hub               int
-	focus             Pt
 	anchors           []keyframe
 	pins              []pin
 	cells             map[Tile]cell
@@ -87,7 +88,6 @@ func (s *Navigator) reset() {
 	s.trail = nil
 	s.districtView = townView{}
 	s.hub = -1
-	s.focus = Pt{}
 	s.pins = nil
 	s.cells = make(map[Tile]cell)
 	s.p = Pt{}
@@ -111,20 +111,7 @@ func (s *Navigator) step(t int, f *Image) Decision {
 		}
 		return d
 	}
-	// Only an uninterrupted full-map interval permits an extended search.
-	// Require at least two independent keyframes after a long interval.
-	longMap := s.lastMap == t-1 && s.mapStart == s.when+1 && t-s.when > 55 && t-s.when <= 120
-	if s.prev != nil && t > s.when && (t-s.when <= 55 || longMap) && len(s.cells) < 320000 {
-		d.R = displacement(s.prev, f)
-		if !longMap && d.R.good() {
-			s.p = s.p.Add(d.R.Delta)
-		} else if p, key, ok := s.relock(f, t); ok {
-			d.Relock = key
-			s.p = p
-		} else {
-			s.reset()
-		}
-	} else {
+	if !s.locate(t, f, &d) {
 		s.reset()
 	}
 	s.lastMap = 0
@@ -135,14 +122,14 @@ func (s *Navigator) step(t int, f *Image) Decision {
 	s.when = t
 	s.cache(t, f)
 	s.observe(t, f)
-	if d.R.good() && len(s.history) > 0 && d.R.Delta.Norm() <= 68 && len(s.anchors) > 1 && s.anchors[len(s.anchors)-2].t == t-1 {
+	d.Linked = s.addStep(t, d)
+	if d.Linked {
 		s.trace(t, d.R.Delta)
 	}
 	s.history = append(s.history, s.p)
 	if len(s.history) > 600 {
 		s.history = s.history[1:]
 	}
-	s.addStep(t, d.R)
 	s.markers(f, t)
 	d.Doors = s.doors(t)
 	if s.hub >= t {
@@ -412,6 +399,13 @@ func (s *Navigator) route(t int, d *Decision) {
 	best, idx := -infinity, 0
 	var choices [24]approach
 	coverage := s.coverage()
+	walked := s.walkedBefore(t)
+	heading, progress := s.arrival(), s.progressVector()
+	clearSpurs := s.recentReversal()
+	progressWeight, headingWeight := 11., 8.
+	if clearSpurs {
+		progressWeight, headingWeight = 4, 3
+	}
 	var exits options
 	var sweep spread
 	weakBest, weakIdx, weakSupport := -infinity, 0, 0
@@ -443,39 +437,31 @@ func (s *Navigator) route(t int, d *Decision) {
 		if outer && !weak && t == c.Time {
 			gatherChoice(&choices, offset, arc, g.dist[i])
 		}
-		var heading Pt
-		if count := len(s.history); count >= 3 {
-			heading = s.p.Sub(s.history[max(0, count-5)])
-			if heading.Norm() < 32 {
-				heading = Pt{}
-			}
+		dir := offset.Unit()
+		evidence := float64(min(80, arc))*.31 - g.dist[i]*.68 + min(nearest, 95)*.18
+		if c.Time < t {
+			evidence -= 6 + .1*float64(t-c.Time)
 		}
-		extent := 0.
-		for j := 0; j < min(24, len(s.history)-1); j++ {
-			i := len(s.history) - 2 - j
-			v := s.p.Sub(s.history[i])
-			extent += offset.Unit().Dot(v.Unit()) * min(v.Norm()/100., 1.)
+		overlap := g.overlap(i)
+		score := evidence + progressWeight*progress.Dot(dir) + headingWeight*heading.Dot(dir)
+		// Clear an adjacent spur while passing its entrance. A distant,
+		// poorly supported or already travelled path gets no turn bonus.
+		first := firstStep(g, i)
+		if clearSpurs && c.Time == t && !weak && overlap <= 2 && g.dist[i] <= 44 && first.Dot(dir) >= .78 {
+			score += sidePriority(heading, dir)
 		}
-		extent /= float64(min(24, len(s.history)-1))
-		score := float64(min(80, arc))*.31 - g.dist[i]*.68 + min(nearest, 95)*.18 + 11*extent + 8*heading.Unit().Dot(offset.Unit())
-
-		// The shape of the visited footprint affects confidence only.
-		// A real route may exist inside a ring of previous observations.
-		score -= g.overlap(i)
+		score -= overlap + 1.8*walked.shared(g, i)
 		if t-s.chosen <= 3 {
 			score += max(0., 12-s.target.Sub(target).Norm()*.18)
-			score += 5 * offset.Unit().Dot(s.dir)
-		}
-		if t-c.Time > 0 {
-			score -= 6 + .1*float64(t-c.Time)
+			score += 5 * dir.Dot(s.dir)
+			if t-s.chosen == 1 {
+				// Prefer a similar first turn only among current candidates.
+				score += 5 * first.Dot(s.dir)
+			}
 		}
 		if !weak {
 			// Do not use heading inertia or the previous chosen direction
 			// to determine whether the geometry itself is ambiguous.
-			evidence := float64(min(80, arc))*.31 - g.dist[i]*.68 + min(nearest, 95)*.18
-			if t > c.Time {
-				evidence -= 6 + .1*float64(t-c.Time)
-			}
 			exits.push(g, i, evidence)
 			sweep.add(g, i)
 		}
@@ -503,17 +489,14 @@ func (s *Navigator) route(t int, d *Decision) {
 	}
 	d.NearBest, d.Lead = exits.ambiguity(g, idx)
 	d.Wide = sweep.wide(g, idx)
-	if m, kind, q := s.landmark(g, anchor, t); m != 0 {
-		idx = m
-		d.Goal = kind
-		d.Marker = q
-	}
-	if d.Goal == "" && (idx == 0 || g.data[idx].Time < t || g.dist[idx] > 44) && s.approaching(t, g, d) {
+	if (idx == 0 || g.data[idx].Time < t || g.dist[idx] > 44) && s.approaching(t, g, d) {
 		s.finish(t, d, "EXPLORE")
 		return
 	}
 	if idx == 0 {
-		if s.revisit(t, g, d) {
+		// Even with no visible edge, an earlier fork may still be reachable.
+		// Do not displace a corroborated short edge with a speculative return.
+		if s.revisit(t, g, d) || (weakIdx == 0 && s.backToJunction(t, g, d, coverage)) {
 			s.finish(t, d, "RETURN")
 			return
 		}
@@ -527,7 +510,7 @@ func (s *Navigator) route(t int, d *Decision) {
 		d.Arc = weakSupport
 		d.ShortEdge = true
 	}
-	if d.Goal == "" && !coverage.outer(at(idx)) {
+	if !coverage.outer(at(idx)) {
 		if g.overlap(idx) >= 6 && s.backToJunction(t, g, d, coverage) {
 			s.finish(t, d, "RETURN")
 			return
@@ -535,6 +518,7 @@ func (s *Navigator) route(t int, d *Decision) {
 		d.Enclosed = true
 	}
 	d.Local = g.data[idx].Time == t
+	d.Shared = grid * walked.shared(g, idx)
 	d.Target = anchor.Add(at(idx))
 	d.Cost = g.dist[idx]
 	var aim Pt
@@ -560,34 +544,19 @@ func (s *Navigator) route(t int, d *Decision) {
 		i = parent
 	}
 	d.Aim = aim
-	delta := d.Marker.Sub(s.p)
-	if d.Goal != "" && (math.Abs(delta.X) > 154 || math.Abs(delta.Y) > 114) {
-		path, v, length := s.returnTrail(g, s.lookup(d.Marker))
-		if len(path) > 0 {
-			d.Trail = true
-			d.Path = path
-			d.Aim = v
-			d.Target = path[0].Add(s.p)
-			d.Cost = length / grid
-			aim = v
-		}
-	}
 	if aim.Norm() < 12 {
 		d.Path = nil
 		return
 	}
 
 	d.Mode = "EXPLORE"
-	if g.data[idx].Time < t || d.Cost > 44 {
+	if g.data[idx].Time < t || d.Cost > 44 || d.Shared >= 24 {
 		d.Mode = "RETURN"
 	}
-	if d.Goal == "" && d.Cost > 46 && d.Aim.Unit().Dot(d.Target.Sub(s.p).Unit()) < .1 {
+	if d.Cost > 46 && d.Aim.Unit().Dot(d.Target.Sub(s.p).Unit()) < .1 {
 		d.Mode = "NO_ROUTE"
 		d.Path = nil
 		return
-	}
-	if d.Goal != "" {
-		d.Mode = "LANDMARK"
 	}
 	s.finish(t, d, d.Mode)
 }
@@ -600,8 +569,19 @@ func (s *Navigator) finish(t int, d *Decision, mode string) {
 		return
 	}
 
+	// Expose what the arrow is actually trying to reach. A doorway can
+	// appear in Via but an icon can never replace the exploration target.
+	switch {
+	case d.Probe:
+		d.Goal = "passage_probe"
+	case d.Tentative:
+		d.Goal = "occlusion"
+	case d.Trail:
+		d.Goal = "frontier_viewpoint"
+	default:
+		d.Goal = "frontier"
+	}
 	d.Shape, d.Basis = s.confidence(t, *d)
-	s.focus = d.Marker
 	s.target = d.Target
 	s.dir = d.Aim.Unit()
 	s.chosen = t

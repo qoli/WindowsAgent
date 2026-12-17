@@ -109,6 +109,11 @@ func fft2(a []complex128) {
 		}
 	}
 }
+func (f *Image) contrastAt(i int) int {
+	g := f.luma[:]
+	return max(0, min(95, g[i]-(g[i-3]+g[i+3]+g[i-3*width]+g[i+3*width])/4-4))
+}
+
 func (f *Image) spectrumOf() []complex128 {
 	if f.spectrum != nil {
 		return f.spectrum
@@ -120,8 +125,7 @@ func (f *Image) spectrumOf() []complex128 {
 				continue
 			}
 			i := (y+cy-n/2)*width + x + cx - n/2
-			g := f.luma[:]
-			v := max(0, min(95, g[i]-(g[i-3]+g[i+3]+g[i-3*width]+g[i+3*width])/4-4))
+			v := f.contrastAt(i)
 			w := float64(min(32, x, y, n-1-y, n-1-x)) / 32
 			a[y*n+x] = complex(w*float64(v), 0)
 		}
@@ -138,7 +142,10 @@ type registration struct {
 
 func (r registration) good() bool { return r.Peak > .072 && r.Ratio > 1.55 && r.Delta.Norm() < 113 }
 func displacement(old, now *Image) registration {
-	a, b := old.spectrumOf(), now.spectrumOf()
+	return correlate(old.spectrumOf(), now.spectrumOf())
+}
+
+func correlate(a, b []complex128) registration {
 	corr := make([]complex128, n*n)
 	for k := range corr {
 		z := cmplx.Conj(a[k]) * b[k]

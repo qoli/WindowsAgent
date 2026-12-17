@@ -136,7 +136,7 @@ func (s *Navigator) backToJunction(t int, g *field, d *Decision, c *footprint) b
 		if direct+price >= best || direct < 52 {
 			continue
 		}
-		path, aim, length := s.returnTrail(g, &pin{hasView: true, viewpoint: b.view, viewTime: b.viewTime})
+		path, aim, length := s.returnTrail(g, b.view, b.viewTime)
 		if len(path) < 2 || aim.Norm() < 14 || length > max(2.5*direct, 140.) || length > direct+160 || length > 510 || length+price >= best {
 			continue
 		}

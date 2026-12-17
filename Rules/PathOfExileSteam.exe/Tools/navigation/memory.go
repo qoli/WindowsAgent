@@ -1,18 +1,13 @@
 package main
 
-import "math"
-
 type keyframe struct {
-	t        int
-	pos      Pt
-	spectrum []complex128
+	t     int
+	pos   Pt
+	image *Image
 }
 type pin struct {
 	previous, sample Pt
 	pos              Pt
-	viewpoint        Pt
-	viewTime         int
-	hasView          bool
 	last, seen       int
 	reached          bool
 	kind             string
@@ -40,8 +35,13 @@ func (s *Navigator) relock(f *Image, t int) (Pt, int, bool) {
 		if a.t == s.when || s.when-a.t > 48 {
 			continue
 		}
-		r := displacement(&Image{spectrum: a.spectrum}, f)
+		r := displacement(a.image, f)
 		if !r.good() || r.Peak < .12 || r.Ratio < 3 {
+			continue
+		}
+		// Two old FFTs can agree on the same wrapped displacement. Require
+		// evidence from real overlapping pixels before voting on the pose.
+		if !agrees(a.image, f, r.Delta) {
 			continue
 		}
 		p := a.pos.Add(r.Delta)
@@ -65,7 +65,7 @@ func (s *Navigator) relock(f *Image, t int) (Pt, int, bool) {
 }
 
 func (s *Navigator) cache(t int, f *Image) {
-	s.anchors = append(s.anchors, keyframe{t, s.p, f.spectrumOf()})
+	s.anchors = append(s.anchors, keyframe{t, s.p, f})
 	if len(s.anchors) > 12 {
 		s.anchors[0] = keyframe{}
 		s.anchors = s.anchors[1:]
@@ -115,7 +115,6 @@ func (s *Navigator) markers(f *Image, t int) {
 			}
 			continue
 		}
-		label := "door"
 		if kind == 1 {
 			if w < 3 || w > 25 || h < 4 || h > 24 || len(todo) < 23 || len(todo) > 302 {
 				continue
@@ -126,22 +125,14 @@ func (s *Navigator) markers(f *Image, t int) {
 				red += int(c.r) - int(c.g)
 				contrast += int(c.g) - int(c.b)
 			}
-			if red > len(todo)*80 {
-				if w > 11 || h < 7 || h > 15 || h < w-1 || len(todo) > 115 {
-					continue
-				}
-				label = "transition"
-			} else if red < len(todo)*32 || contrast < len(todo)*65 || h < 7 && w < 12 || w*h < 36 {
+			// Orange transitions are irrelevant to area coverage. Keep the
+			// bounded set of remembered symbols available for yellow doors.
+			if red > len(todo)*80 || red < len(todo)*32 || contrast < len(todo)*65 || h < 7 && w < 12 || w*h < 36 {
 				continue
 			}
 		}
 		offset := Pt{float64(x1+x2)/2 - cx, float64(y1+y2)/2 - cy}
-		// At the edge of the HUD transition icons stick to the frame. Their
-		// screen coordinates are bearings, not positions on the moving map.
-		margin := 24
-		if label == "door" {
-			margin = 10
-		}
+		const margin = 10
 		if offset.Norm() < 11 || x1 < margin || x2 >= width-margin || y1 < margin || y2 >= height-margin {
 			continue
 		}
@@ -149,11 +140,7 @@ func (s *Navigator) markers(f *Image, t int) {
 		found := false
 		for k := range s.pins {
 			a := &s.pins[k]
-			merge := 10.
-			if label == "door" {
-				merge = 16
-			}
-			if a.kind == label && pos.Sub(a.pos).Norm() < merge {
+			if a.kind == "door" && pos.Sub(a.pos).Norm() < 16 {
 				a.baseline = max(a.baseline, s.p.Sub(a.first).Norm())
 				a.maxWidth = max(a.maxWidth, w, h)
 				// Weight a multi-part symbol once per timestamp.
@@ -168,11 +155,6 @@ func (s *Navigator) markers(f *Image, t int) {
 					fraction = 1
 				}
 				a.pos = a.previous.Scale(1 - fraction).Add(a.sample.Scale(fraction))
-				if offset.Norm() < 116 && (!a.hasView || offset.Norm() < a.pos.Sub(a.viewpoint).Norm()-2) {
-					a.viewpoint = s.p
-					a.viewTime = t
-					a.hasView = true
-				}
 				if a.last != t {
 					a.seen++
 				}
@@ -182,8 +164,7 @@ func (s *Navigator) markers(f *Image, t int) {
 			}
 		}
 		if !found && len(s.pins) < 96 {
-			entry := label == "transition" && len(s.history) <= 5
-			s.pins = append(s.pins, pin{previous: pos, sample: pos, first: s.p, maxWidth: max(w, h), pos: pos, last: t, seen: 1, reached: entry, kind: label, viewpoint: s.p, viewTime: t, hasView: offset.Norm() < 116})
+			s.pins = append(s.pins, pin{previous: pos, sample: pos, first: s.p, maxWidth: max(w, h), pos: pos, last: t, seen: 1, kind: "door"})
 		}
 	}
 	s.district(t, stone, npcs)
@@ -210,53 +191,4 @@ func (s *Navigator) markers(f *Image, t int) {
 			}
 		}
 	}
-}
-
-func (s *Navigator) lookup(v Pt) *pin {
-	for i := range s.pins {
-		if s.pins[i].pos == v {
-			return &s.pins[i]
-		}
-	}
-	return nil
-}
-func (s *Navigator) landmark(g *field, h Pt, t int) (int, string, Pt) {
-	best, idx, label, goal := infinity, 0, "", Pt{}
-	for _, a := range s.pins {
-		if a.kind != "transition" || a.reached || !a.confirmed() || t-a.last > 150 {
-			continue
-		}
-		v := a.pos.Sub(h)
-		q := tile(v)
-		if abs(q.X) >= radius-7 || abs(q.Y) >= radius-7 {
-			continue
-		}
-		if t-a.last > 2 && abs(q.X) < 39 && abs(q.Y) < 29 {
-			continue
-		}
-		for y := -5; y <= 5; y++ {
-			for x := -5; x <= 5; x++ {
-				i := origin + q.X + x + (q.Y+y)*side
-				if g.dist[i] > 226 || g.step[i] <= 0 {
-					continue
-				}
-				gap := math.Hypot(float64(x), float64(y))
-				if gap > 4.7 {
-					continue
-				}
-				price := g.dist[i] + gap*2.3 + float64(t-a.last)*.24
-
-				if s.focus.Sub(a.pos).Norm() < 10 && t-s.chosen <= 3 && s.focus != (Pt{}) {
-					price -= 17
-				}
-				if price < best {
-					best = price
-					idx = i
-					label = a.kind
-					goal = a.pos
-				}
-			}
-		}
-	}
-	return idx, label, goal
 }

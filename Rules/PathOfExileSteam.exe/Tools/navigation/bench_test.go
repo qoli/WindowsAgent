@@ -109,6 +109,10 @@ func (m *labWorld) local(cur, prev int, counts map[edgeID]int) int {
 }
 
 func (m *labWorld) walk(mode string) walk {
+	return m.walkAtSpeed(mode, false)
+}
+
+func (m *labWorld) walkAtSpeed(mode string, variable bool) walk {
 	clear(m.explored)
 	var nav Navigator
 	var out walk
@@ -121,6 +125,7 @@ func (m *labWorld) walk(mode string) walk {
 	plan := m.reference()
 	digest := sha256.New()
 	tick := 1000
+	cadence := rand.New(rand.NewSource(int64(10109 + m.seed*2143)))
 	feed := func(p Pt) {
 		if mode == "plain" {
 			return
@@ -196,8 +201,22 @@ func (m *labWorld) walk(mode string) walk {
 		}
 		counts[e]++
 		from, to := m.at[cur], m.at[next]
-		for j := 1; j <= 3; j++ {
-			feed(from.Add(to.Sub(from).Scale(float64(j) / 3)))
+		ticks, pause := 3, 0
+		if variable {
+			// The same cadence is used at the same step in either arm.
+			ticks = 2 + cadence.Intn(4)
+			if cadence.Intn(5) == 0 {
+				pause = 1 + cadence.Intn(5)
+			}
+		}
+		for j := 1; j <= ticks; j++ {
+			pos := from.Add(to.Sub(from).Scale(float64(j) / float64(ticks)))
+			feed(pos)
+			if j == ticks/2 {
+				for k := 0; k < pause; k++ {
+					feed(pos)
+				}
+			}
 		}
 		out.Steps++
 		last, cur = cur, next

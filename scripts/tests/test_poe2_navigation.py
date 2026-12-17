@@ -11,7 +11,7 @@ NAV = (
 )
 sys.path.insert(0, str(NAV))
 try:
-    from review_sessions import assignment, make_index, compare, review
+    from review_sessions import assignment, make_index, compare, review, travel
 finally:
     sys.path.pop(0)
 
@@ -160,6 +160,69 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(a, assignment(20, 991))
         self.assertTrue(all(sorted(z["order"]) == ["hidden", "visible"] for z in a))
         self.assertEqual(len(set(z["pair"] for z in a)), 20)
+
+
+class TravelTest(unittest.TestCase):
+    @staticmethod
+    def log(*samples):
+        return b"\n".join(
+            json.dumps(
+                dict(T=t, Segment=g, Mode=mode, P=dict(X=x, Y=y), Linked=link)
+            ).encode()
+            for t, g, mode, x, y, link in samples
+        )
+
+    def test_reverse_and_partial_overlap(self):
+        r = travel(
+            self.log(
+                (1, 1, "LOCK", -40, 0, False),
+                (2, 1, "EXPLORE", 0, 0, True),
+                (3, 1, "RETURN", -20, 0, True),
+                (4, 1, "EXPLORE", 20, 0, True),
+            )
+        )
+        self.assertEqual((r["measuredPx"], r["repeatedPx"]), (100, 40))
+        self.assertEqual(r["repeatedShare"], 0.4)
+
+    def test_crossing_gap_map_and_respawn(self):
+        r = travel(
+            self.log(
+                (1, 1, "LOCK", 0, 0, False),
+                (2, 1, "EXPLORE", 40, 0, True),
+                (3, 1, "MAP", 0, 0, False),
+                (4, 1, "RETURN", 20, -20, False),
+                (5, 1, "EXPLORE", 20, 20, True),
+                (7, 2, "LOCK", 40, 0, False),
+                (8, 2, "EXPLORE", 0, 0, True),
+                (9, 2, "STILL", 1, 0, True),
+            )
+        )
+        self.assertEqual((r["missing"], r["segments"]), ([[6, 6]], 2))
+        self.assertEqual((r["measuredPx"], r["repeatedPx"]), (120, 0))
+        self.assertEqual(r["subThresholdSteps"], 1)
+
+    def test_same_segment_remembers_without_bridging(self):
+        raw = self.log(
+            (5, 1, "LOCK", 0, 0, False),
+            (6, 1, "EXPLORE", 40, 0, True),
+            (7, 1, "NO_ROUTE", 40, 8, False),
+            (8, 1, "RETURN", 0, 8, True),
+        )
+        r = travel(raw)
+        self.assertEqual((r["measuredPx"], r["repeatedPx"]), (80, 40))
+        self.assertIsNone(travel(raw, 6, 7)["repeatedShare"])
+        self.assertEqual(travel(raw, 7, 8)["repeatedPx"], 0)
+
+    def test_reject_invalid_links(self):
+        self.assertRaises(ValueError, travel, stream())
+        for x in (71, float("nan"), True):
+            with self.assertRaises(ValueError):
+                travel(
+                    self.log(
+                        (1, 1, "LOCK", 0, 0, False),
+                        (2, 1, "EXPLORE", x, 0, True),
+                    )
+                )
 
 
 if __name__ == "__main__":

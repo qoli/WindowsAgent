@@ -47,7 +47,7 @@ func TestConfidenceShapeAndSeparation(t *testing.T) {
 	}
 }
 func TestHollowCenterAndPlayerClear(t *testing.T) {
-	for _, m := range []string{"EXPLORE", "RETURN", "LANDMARK"} {
+	for _, m := range []string{"EXPLORE", "RETURN"} {
 		for _, rad := range []float64{0, math.Pi / 2, math.Pi, math.Pi * 1.25, 5.5} {
 			v := Pt{math.Cos(rad), math.Sin(rad)}
 			for _, shape := range []string{solid, hollow} {
@@ -72,7 +72,7 @@ func TestHollowCenterAndPlayerClear(t *testing.T) {
 	}
 }
 func TestUncertainModesDoNotPaint(t *testing.T) {
-	for _, mode := range []string{"MAP", "LOCK", "RECHECK", "NO_ROUTE", "HUB", "HIDE", "STILL", ""} {
+	for _, mode := range []string{"MAP", "LOCK", "LANDMARK", "RECHECK", "NO_ROUTE", "HUB", "HIDE", "STILL", ""} {
 		for _, b := range glyph(Decision{Mode: mode, Aim: Pt{40, 0}, Shape: solid}, 138).Pix {
 			if b != 0 {
 				t.Fatal(mode)
@@ -107,13 +107,10 @@ func TestDoorGroupingAndNoLandmark(t *testing.T) {
 	if s.pins[0].kind != "door" {
 		t.Fatal(s.pins)
 	}
-	g := new(field)
-	for i := range g.step {
-		g.step[i] = 1
-		g.dist[i] = 1
-	}
-	if k, _, _ := s.landmark(g, s.p, 3); k != 0 {
-		t.Fatal("door was a destination")
+	var d Decision
+	s.route(3, &d)
+	if d.Show() || d.Goal != "" {
+		t.Fatal("door was a destination", d)
 	}
 }
 func TestTransitionIsNotDoor(t *testing.T) {
@@ -124,7 +121,7 @@ func TestTransitionIsNotDoor(t *testing.T) {
 	rectangle(p, 102, 2, 8, 10, rgb{241, 137, 55})
 	rectangle(p, 178, 132, 5, 6, rgb{240, 155, 50})
 	s.markers(inspect(p), 4)
-	if len(s.pins) != 1 || s.pins[0].kind != "transition" || !s.pins[0].reached {
+	if len(s.pins) != 0 {
 		t.Fatal(s.pins)
 	}
 }
@@ -251,7 +248,7 @@ func TestNoShapeNoGlyph(t *testing.T) {
 	}
 }
 func TestSingleAnchorCannotRelock(t *testing.T) {
-	n := Navigator{when: 5, anchors: []keyframe{{1, Pt{}, shifted(0, 0).spectrumOf()}}}
+	n := Navigator{when: 5, anchors: []keyframe{{1, Pt{}, shifted(0, 0)}}}
 	if _, _, ok := n.relock(shifted(-14, 0), 6); ok {
 		t.Fatal("accepted a single correlation")
 	}

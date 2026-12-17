@@ -24,8 +24,8 @@ func TestRemoteReacquisitionNeedsAnUnbrokenMapAndDistinctViews(t *testing.T) {
 				n.lastMap = last + tc.elapsed - 1
 			}
 			n.anchors = []keyframe{
-				{12, Pt{0, 0}, shifted(0, 0).spectrumOf()},
-				{16, Pt{float64(tc.separation), 0}, shifted(-tc.separation, 0).spectrumOf()},
+				{12, Pt{0, 0}, shifted(0, 0)},
+				{16, Pt{float64(tc.separation), 0}, shifted(-tc.separation, 0)},
 			}
 			p, _, ok := n.relock(shifted(0, 0), last+tc.elapsed)
 			if ok != tc.want || (ok && p.Norm() > 1) {

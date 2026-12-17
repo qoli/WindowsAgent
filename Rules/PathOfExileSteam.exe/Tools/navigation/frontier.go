@@ -8,7 +8,7 @@ type branch struct {
 }
 
 func (s *Navigator) remember(t int, d *Decision) {
-	if !d.Show() || !d.Local || d.Arc < 32 || d.Goal != "" {
+	if !d.Show() || !d.Local || d.Arc < 32 || d.Probe || d.Tentative {
 		return
 	}
 	id := 0
@@ -76,7 +76,7 @@ func (s *Navigator) revisit(t int, g *field, d *Decision) bool {
 		if support < 27 {
 			continue
 		}
-		path, aim, length := s.returnTrail(g, &pin{hasView: true, viewpoint: b.viewpoint, viewTime: b.last})
+		path, aim, length := s.returnTrail(g, b.viewpoint, b.last)
 		if len(path) < 2 || aim.Norm() < 12 || length > max(2.5*v.Norm(), 190.) {
 			continue
 		}

@@ -4,6 +4,7 @@ import argparse
 import collections
 import hashlib
 import json
+import math
 from pathlib import Path
 import random
 import statistics
@@ -56,7 +57,7 @@ def make_index(log, first=None, last=None):
             and isinstance(row.get("Mode"), str)
             and row["Mode"] in MODES
             and "decision" not in row,
-            "expected the V8 offline decision stream",
+            "expected an offline navigation decision stream",
         )
         require(previous is None or t > previous, "non-increasing slot")
         previous = t
@@ -84,6 +85,93 @@ def make_index(log, first=None, last=None):
         events=[dict(first=a, last=b, purpose="unreviewed") for a, b in candidates],
         finished=None,
         verified=False,
+    )
+
+
+def travel(log, first=None, last=None):
+    """Estimate repeated centreline distance only on measured V9 steps."""
+    index = make_index(log, first, last)
+    # Index observed segments by their bounding boxes. A perpendicular
+    # crossing doesn't count. A return in the opposite direction does.
+    bins = collections.defaultdict(list)
+    tolerance = 12
+    direction_limit = math.sqrt(0.5)
+
+    def cells(a, b):
+        return range(
+            math.floor((min(a, b) - tolerance) / 32),
+            math.floor((max(a, b) + tolerance) / 32) + 1,
+        )
+
+    prior = None
+    segment = None
+    segments = steps = unlinked = stationary = 0
+    length = repeated = 0.0
+    for line in log.splitlines():
+        row = json.loads(line)
+        t = row["T"]
+        if t < index["start"] or t > index["stop"]:
+            continue
+        require(
+            type(row.get("Linked")) is bool and number(row.get("Segment")),
+            "expected a V9 replay with explicit step links",
+        )
+        if segment != row["Segment"]:
+            bins.clear()
+            prior = None
+            segment = row["Segment"]
+            segments += 1
+        if row["Mode"] in {"HIDE", "HUB", "MAP"}:
+            prior = None
+            continue
+        x, y = row["P"]["X"], row["P"]["Y"]
+        require(
+            all(type(n) in (int, float) and math.isfinite(n) for n in (x, y)),
+            "invalid position",
+        )
+        before, prior = prior, (t, x, y)
+        if before is None or not row["Linked"] or before[0] + 1 != t:
+            unlinked += 1
+            continue
+        _, x0, y0 = before
+        dx, dy = x - x0, y - y0
+        distance = math.hypot(dx, dy)
+        require(distance <= 67.001 and row["Mode"] != "LOCK", "invalid step link")
+        if distance < 8:
+            stationary += 1
+            continue
+        steps += 1
+        length += distance
+        ux, uy = dx / distance, dy / distance
+        samples = math.ceil(distance / 4)
+        for j in range(samples):
+            px = x0 + (j + 0.5) * dx / samples
+            py = y0 + (j + 0.5) * dy / samples
+            for a, b, u, v, size in bins.get((px // 32, py // 32), ()):
+                if abs(ux * u + uy * v) < direction_limit:
+                    continue
+                along = (px - a) * u + (py - b) * v
+                across = (px - a) * v - (py - b) * u
+                if 0 <= along <= size and abs(across) <= tolerance:
+                    repeated += distance / samples
+                    break
+
+        for i in cells(x0, x):
+            for j in cells(y0, y):
+                bins[i, j].append((x0, y0, ux, uy, distance))
+
+    return dict(
+        start=index["start"],
+        stop=index["stop"],
+        sha256=index["sha256"],
+        missing=index["missing"],
+        segments=segments,
+        measuredSteps=steps,
+        unlinkedPositions=unlinked,
+        subThresholdSteps=stationary,
+        measuredPx=round(length, 2),
+        repeatedPx=round(repeated, 2),
+        repeatedShare=round(repeated / length, 5) if length else None,
     )
 
 
@@ -211,10 +299,11 @@ def assignment(pairs, seed):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     sp = ap.add_subparsers(dest="cmd", required=True)
-    p = sp.add_parser("index")
-    p.add_argument("log", type=Path)
-    p.add_argument("--first", type=int)
-    p.add_argument("--last", type=int)
+    for command in ("index", "travel"):
+        p = sp.add_parser(command)
+        p.add_argument("log", type=Path)
+        p.add_argument("--first", type=int)
+        p.add_argument("--last", type=int)
     p = sp.add_parser(
         "score", help="report one reviewed map without estimating an effect"
     )
@@ -228,6 +317,8 @@ def main():
     try:
         if args.cmd == "index":
             res = make_index(args.log.read_bytes(), args.first, args.last)
+        elif args.cmd == "travel":
+            res = travel(args.log.read_bytes(), args.first, args.last)
         elif args.cmd == "score":
             res = review(json.loads(args.form.read_text(encoding="utf8")))
         elif args.cmd == "compare":

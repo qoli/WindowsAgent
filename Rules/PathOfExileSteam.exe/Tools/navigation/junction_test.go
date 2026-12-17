@@ -149,18 +149,33 @@ func TestEnclosedOrInferredRouteNeverSolid(t *testing.T) {
 		t.Fatal(shape, why)
 	}
 }
-func TestEndgameExcludesQuestDoorAndEntranceAsGoals(t *testing.T) {
-	n := Navigator{}
-	g := new(field)
-	for i := range g.step {
-		g.step[i] = 1
+
+func TestEndgameExcludesQuestDoorAndTransitionsAsGoals(t *testing.T) {
+	var n Navigator
+	n.reset()
+	n.history = []Pt{{-15, 0}, {}}
+	n.pins = []pin{
+		{kind: "quest", seen: 4, pos: Pt{0, -80}, last: 12},
+		{kind: "door", seen: 5, pos: Pt{0, 80}, last: 12},
+		{kind: "transition", seen: 3, pos: Pt{-80, 0}, last: 12},
+		{kind: "transition", seen: 3, pos: Pt{0, -60}, last: 12, reached: true},
 	}
-	n.pins = []pin{{kind: "quest", seen: 4, pos: Pt{80, 0}, last: 12}, {kind: "door", seen: 5, pos: Pt{0, 80}, last: 12}, {kind: "transition", seen: 3, pos: Pt{-80, 0}, last: 12, reached: true}}
-	if k, _, _ := n.landmark(g, n.p, 12); k != 0 {
-		t.Fatal("decoy")
+	for y := -24; y <= 24; y++ {
+		for x := -24; x <= 24; x++ {
+			n.cells[Tile{x, y}] = cell{Near: 1, Time: 12}
+		}
 	}
-	n.pins[2].reached = false
-	if k, kind, p := n.landmark(g, n.p, 12); k == 0 || kind != "transition" || p != n.pins[2].pos {
-		t.Fatal(k, kind, p)
+	var d Decision
+	n.route(12, &d)
+	if d.Mode != "NO_ROUTE" || d.Goal != "" || d.Show() {
+		t.Fatal("routed to a marker", d)
+	}
+	for y := -6; y <= 6; y++ {
+		n.cells[Tile{18, y}] = cell{Near: 1, Time: 13, Front: 6}
+	}
+	d = Decision{}
+	n.route(13, &d)
+	if d.Mode != "EXPLORE" || d.Goal != "frontier" || d.Aim.X < 20 || d.Target.X != 72 {
+		t.Fatal("marker displaced an unexplored branch", d)
 	}
 }

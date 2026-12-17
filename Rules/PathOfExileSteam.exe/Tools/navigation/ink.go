@@ -10,7 +10,7 @@ import (
 const patch = 104
 
 func (d Decision) Show() bool {
-	return d.Mode == "EXPLORE" || d.Mode == "RETURN" || d.Mode == "LANDMARK"
+	return d.Mode == "EXPLORE" || d.Mode == "RETURN"
 }
 func (d Decision) Paintable() bool {
 	return d.Show() && (d.Shape == solid || d.Shape == hollow) && d.Aim.Norm() >= 10
@@ -29,9 +29,6 @@ func glyph(d Decision, size int) *image.RGBA {
 	v := color.RGBA{0, 176, 180, 255}
 	if d.Mode == "RETURN" {
 		u, v = color.RGBA{255, 218, 84, 255}, color.RGBA{255, 142, 35, 255}
-	}
-	if d.Mode == "LANDMARK" {
-		u, v = color.RGBA{190, 255, 116, 255}, color.RGBA{69, 220, 64, 255}
 	}
 	for y := 0; y < size; y++ {
 		for x := 0; x < size; x++ {

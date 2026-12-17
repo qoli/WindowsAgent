@@ -8,13 +8,15 @@ type stepSample struct {
 	linked bool
 }
 
-func (s *Navigator) addStep(t int, r registration) {
+func (s *Navigator) addStep(t int, d Decision) bool {
+	r := d.R
 	last := len(s.trail) - 1
-	ok := last >= 0 && s.trail[last].t == t-1 && r.good() && r.Peak >= .11 && r.Ratio >= 2 && r.Delta.Norm() <= 67
+	ok := d.Relock == 0 && last >= 0 && s.trail[last].t == t-1 && r.good() && r.Peak >= .11 && r.Ratio >= 2 && r.Delta.Norm() <= 67
 	s.trail = append(s.trail, stepSample{t, s.p, ok})
 	for len(s.trail) > 0 && s.trail[0].t < t-510 {
 		s.trail = s.trail[1:]
 	}
+	return ok
 }
 
 // Cross-links are only allowed where the two positions overlap and the
@@ -35,12 +37,12 @@ func (g *field) bridge(a, b, originPoint Pt) bool {
 	return true
 }
 
-// Route to an actual viewpoint from which a remembered marker was seen.
+// Route to an actual viewpoint from which a frontier was seen.
 // The path stops at that viewpoint. The last few metres are recomputed from
 // the present map once they come back into view.
-func (s *Navigator) returnTrail(g *field, a *pin) ([]Pt, Pt, float64) {
+func (s *Navigator) returnTrail(g *field, viewpoint Pt, viewTime int) ([]Pt, Pt, float64) {
 	end := len(s.trail) - 1
-	if a == nil || !a.hasView || end < 2 || s.p.Sub(a.viewpoint).Norm() < 48 {
+	if end < 2 || s.p.Sub(viewpoint).Norm() < 48 {
 		return nil, Pt{}, 0
 	}
 	head := s.p
@@ -65,7 +67,7 @@ func (s *Navigator) returnTrail(g *field, a *pin) ([]Pt, Pt, float64) {
 		}
 		done[j] = true
 		pos := s.trail[j].p
-		if s.trail[j].t == a.viewTime {
+		if s.trail[j].t == viewTime {
 			first = j
 			break
 		}
