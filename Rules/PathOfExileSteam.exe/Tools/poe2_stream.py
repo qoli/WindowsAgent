@@ -26,7 +26,8 @@ LABELS = {
     "poe2/select-stash-tab": "SELECT_STASH_TAB",
     "poe2/select-stash-section": "SELECT_STASH_SECTION",
     "poe2/snapshot": "SNAPSHOT",
-    "poe2/stash-cleanup": "CLEANUP",
+    "poe2/backpack-audit": "BACKPACK_AUDIT",
+    "poe2/stash-withdraw": "STASH_WITHDRAW",
     "poe2/map-waypoints": "MAP_WAYPOINTS",
 }
 
@@ -114,8 +115,8 @@ def invoke(
     if action == "poe2/map-waypoints":
         require(map_refresh is True, "MAP_EXPLICIT_REFRESH_REQUIRED")
         generation(reviewed_rule)
-    if action == "poe2/stash-cleanup" and inputs.get("mode") == "WITHDRAW":
-        generation(expected_version)
+    if action == "poe2/stash-withdraw" and inputs.get("mode") == "WITHDRAW":
+        generation(reviewed_rule)
     client, origin = connection()
     expected = precondition(
         client,

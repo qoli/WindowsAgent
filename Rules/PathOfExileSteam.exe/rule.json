@@ -64,6 +64,16 @@
       },
       "registrableAs": []
     },
+    "poe2/backpack-audit": {
+      "path": "Actions/backpack-audit",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
     "poe2/inventory-copy": {
       "path": "Actions/inventory-copy",
       "runtime": "windows-key-action-v1",
@@ -83,8 +93,8 @@
       },
       "registrableAs": []
     },
-    "poe2/stash-cleanup": {
-      "path": "Actions/stash-cleanup",
+    "poe2/stash-withdraw": {
+      "path": "Actions/stash-withdraw",
       "runtime": "windows-streaming-action-v1",
       "execution": {
         "completion": "stream",
@@ -102,8 +112,8 @@
       },
       "registrableAs": []
     },
-    "poe2/cleanup-quick-click": {
-      "path": "Actions/cleanup-quick-click",
+    "poe2/withdraw-item": {
+      "path": "Actions/withdraw-item",
       "runtime": "windows-pointer-action-v1",
       "exposure": "internal",
       "execution": {

@@ -19,11 +19,15 @@ def region(x, y, w, h):
 def main(ctx):
     n = 24 if ctx.inputs["layout"] == "QUAD" else 12
     x, y = ctx.inputs["column"]-1, ctx.inputs["row"]-1
-    if x >= n or y >= n:
+    bag = ctx.inputs["layout"] == "BACKPACK"
+    height_limit = 5 if bag else n
+    if x >= n or y >= height_limit:
         return job.fail(code="STASH_COORDINATE", message="Cell outside page")
     pitch = 840//n
     x0, y0 = 22+x*pitch, 168+y*pitch
-    cols, rows = min(2, n-x), min(ctx.inputs.get("scanRows", 4), n-y)
+    if bag:
+        x0, y0 = 1696+x*pitch, 788+y*pitch
+    cols, rows = min(2, n-x), min(ctx.inputs.get("scanRows", 4), height_limit-y)
     boxes = [region(x0, y0, pitch*cols, pitch*rows)]
     guards = []
     if ctx.inputs.get("checkOrigin"):

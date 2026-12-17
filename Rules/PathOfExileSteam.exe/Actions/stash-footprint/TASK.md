@@ -15,3 +15,6 @@ counting a cell as soon as its original positive threshold is met. With
 checkOrigin true, inspect the cells immediately above and left when present
 in that frame. If either shares the highlight, return zero extents. This
 prevents a position supplied for withdrawal from naming an interior cell.
+
+BACKPACK measures the 12 by 5 keyboard inventory from native (1696,788)
+at pitch 70. Use the same origin guards with independent occupancy evidence.

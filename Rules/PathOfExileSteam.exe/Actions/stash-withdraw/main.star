@@ -1,0 +1,280 @@
+# One pinned, already open personal stash page. No tab selection, merchant,
+# salvage, pickup, drop or recovery clicks.
+BAG_X = [1731, 1801, 1871, 1942, 2012, 2082, 2152, 2222, 2293, 2363, 2433, 2503]
+BAG_Y = [823, 893, 963, 1033, 1103]
+def elapsed():
+    ms = task.elapsed_milliseconds()
+    if ms >= 300000:
+        fail("WITHDRAW_DEADLINE")
+    return ms
+
+def event(s, phase, item={}):
+    stream.emit(type="action.poe2.stash-withdraw", payload={
+        "mode": s["mode"], "phase": phase, "tabIndex": s["index"],
+        "processed": s["done"], "row": item.get("row", 0), "column": item.get("column", 0),
+        "inventoryRow": item.get("inventoryRow", 0), "inventoryColumn": item.get("inventoryColumn", 0),
+        "capturedAt": s["stamp"], "elapsedMs": elapsed(),
+    })
+
+def fresh(s, obs, stamp):
+    elapsed()
+    if obs["processId"] != s["pid"]:
+        fail("WITHDRAW_PID_CHANGED")
+    if not stamp.endswith("Z") or stamp[:-1] <= s["stamp"][:-1]:
+        fail("WITHDRAW_STALE_FRAME")
+    s["stamp"] = stamp
+
+def panel(s):
+    obs = action.call(id="poe2/snapshot-panel", inputs={"verifyLayout": s["layout"]})
+    fresh(s, obs, obs["capturedAt"])
+    if obs["panel"] != "STASH" or obs["layout"] != s["layout"] or obs["selected"] != s["index"]:
+        fail("WITHDRAW_WRONG_TAB")
+    if obs["tabCount"] < s["index"] or obs["tabCount"] != s.get("tabs", obs["tabCount"]):
+        fail("WITHDRAW_TABS_CHANGED")
+    s["tabs"] = obs["tabCount"]
+
+def park(s):
+    action.call(id="poe2/stash-move", inputs=s["footer"])
+    task.sleep(milliseconds=180)
+
+def sweep(s, obs, frames):
+    if obs["source"] != "resident-wgc" or len(obs["times"]) != frames:
+        fail("WITHDRAW_BAD_SWEEP")
+    for stamp in obs["times"]:
+        fresh(s, obs, stamp)
+    return obs["cells"]
+
+def source(s, item):
+    pitch = 840//s["size"]
+    return {"expectedProcessId": s["pid"], "x": 23+pitch//2+(item["column"]-1)*pitch,
+            "y": 168+(pitch+1)//2+(item["row"]-1)*pitch}
+
+def board(s):
+    n = s["size"]
+    slots = []
+    for part in (["QUAD_TOP", "QUAD_BOTTOM"] if n == 24 else ["NORMAL"]):
+        cells = sweep(s, action.call(id="poe2/stash-grid", inputs={"layout": part}), 1)
+        if len(cells) != 12*n:
+            fail("WITHDRAW_INCOMPLETE_GRID")
+        for slot in cells:
+            i = len(slots)
+            p = source(s, slot)
+            if (slot["row"], slot["column"], slot["x"], slot["y"]) != (1+i//n, 1+i%n, p["x"], p["y"]):
+                fail("WITHDRAW_GRID_GEOMETRY")
+            slots.append(slot["state"])
+    bag = []
+    if s["mode"] == "WITHDRAW":
+        bag = sweep(s, action.call(id="poe2/inventory-grid", inputs={"layout": "KEYBOARD"}), 6)
+        if len(bag) != 60:
+            fail("WITHDRAW_INCOMPLETE_BAG")
+        if "UNKNOWN" in bag:
+            i = bag.index("UNKNOWN")
+            phase = "BAG_PENDING" if s.get("pending") else "BAG_PRECLICK"
+            cell = dict(s.get("pending", {}), inventoryRow=i//12+1, inventoryColumn=i%12+1)
+            event(s, phase, cell)
+            fail("WITHDRAW_BAG_UNCERTAIN: %s R%dC%d" % (phase, i//12+1, i%12+1))
+    panel(s)
+    return slots, bag
+
+def unchanged(s):
+    if board(s) != (s["stash"], s["bag"]):
+        fail("WITHDRAW_BOARD_CHANGED")
+
+def rectangle(start, cols, w, h):
+    return [start+y*cols+x for y in range(h) for x in range(w)]
+
+def claim(s, used, item):
+    r, c = item["row"]-1, item["column"]-1
+    n, w, h = s["size"], item["width"], item["height"]
+    if r+h > n or c+w > n:
+        fail("WITHDRAW_OUTSIDE_GRID")
+    area = rectangle(r*n+c, n, w, h)
+    for i in area:
+        if i in used or s["stash"][i] == "EMPTY":
+            fail("WITHDRAW_FOOTPRINT_CONFLICT")
+        used[i] = True
+    return area
+
+def inspect(s, item):
+    point = source(s, item)
+    action.call(id="poe2/stash-move", inputs=point)
+    task.sleep(milliseconds=120)
+    for attempt in range(2):
+        if attempt:
+            event(s, "SETTLE", item)
+            task.sleep(milliseconds=120)
+        box = action.call(id="poe2/stash-footprint", inputs={
+            "layout": s["layout"], "row": item["row"], "column": item["column"], "checkOrigin": True,
+        })
+        fresh(s, box, box["capturedAt"])
+        if box["width"] and box["height"]:
+            break
+    if not box["width"] or not box["height"]:
+        return dict(item, reason="FOOTPRINT")
+    result = action.call(id="poe2/gear-copy", inputs=dict(point, modifier=s["modifier"]))
+    if result["status"] != "FRESH":
+        return dict(item, reason="NO_UPDATE")
+    fields = result["fields"]
+    return dict(item, width=box["width"], height=box["height"], fingerprint=result["fingerprint"],
+                itemClass=fields[0], rarity=fields[1], name=fields[2], sections=result["sections"])
+
+def review(s, report=True):
+    n = s["size"]
+    items, unresolved, used = [], [], {}
+    action.on_failure(id="poe2/stash-move", inputs=s["footer"])
+    for i, occupancy in enumerate(s["stash"]):
+        if occupancy == "EMPTY" or i in used:
+            continue
+        origin = {"row": 1+i//n, "column": 1+i%n}
+        event(s, "READ", origin)
+        item = inspect(s, origin)
+        if "reason" in item:
+            unresolved.append(item)
+        else:
+            claim(s, used, item)
+            items.append(item)
+            if report:
+                s["done"] += 1
+    park(s)
+    action.clear_on_failure()
+    unchanged(s)
+    result = "PARTIAL" if unresolved else "COMPLETE"
+    if report:
+        event(s, result)
+    return {"result": result, "items": items, "unresolved": unresolved}
+
+def room(bag, pending):
+    # Conservative packing check only. The game chooses the real positions.
+    available = list(bag)
+    for item in pending:
+        w, h = item["width"], item["height"]
+        fit = False
+        for i in range(60):
+            if i%12+w > 12 or i//12+h > 5 or available[i] != "EMPTY":
+                continue
+            area = rectangle(i, 12, w, h)
+            if all([available[j] == "EMPTY" for j in area]):
+                for j in area:
+                    available[j] = "OCCUPIED"
+                fit = True
+                break
+        if not fit:
+            fail("WITHDRAW_NO_SPACE")
+
+def check_source(s, req):
+    observed = inspect(s, {"row": req["row"], "column": req["column"]})
+    if "reason" in observed or any([observed[k] != req[k] for k in ["width", "height", "fingerprint"]]):
+        fail("WITHDRAW_SOURCE_CHANGED")
+
+def locate(before, after, req):
+    changed = [i for i in range(60) if before[i] != after[i]]
+    w, h = req["width"], req["height"]
+    if len(changed) != w*h or any([before[i] != "EMPTY" or after[i] != "OCCUPIED" for i in changed]):
+        fail("WITHDRAW_BAG_DELTA")
+    dst = changed[0]
+    if dst%12+w > 12 or dst//12+h > 5 or changed != rectangle(dst, 12, w, h):
+        fail("WITHDRAW_BAG_SHAPE")
+    return dict(req, inventoryRow=dst//12+1, inventoryColumn=dst%12+1)
+
+def transfer(s, req, area):
+    event(s, "CHECK_SOURCE", req)
+    action.on_failure(id="poe2/stash-move", inputs=s["footer"])
+    start = elapsed()
+    check_source(s, req)
+    if elapsed()-start > 1500:
+        fail("WITHDRAW_SOURCE_EXPIRED")
+    # No retry or compensating input while the click outcome is uncertain.
+    action.clear_on_failure()
+    s["pending"] = req
+    event(s, "QUICK_CLICK", req)
+    action.call(id="poe2/withdraw-item", inputs=dict(source(s, req), modifier=s["modifier"]))
+    park(s)
+    panel(s)
+    stash, bag = board(s)
+    expected = list(s["stash"])
+    for i in area:
+        expected[i] = "EMPTY"
+    if stash != expected:
+        fail("WITHDRAW_STASH_DELTA")
+    moved = locate(s["bag"], bag, req)
+    event(s, "CHECK_DESTINATION", moved)
+    dest = {"expectedProcessId": s["pid"], "x": BAG_X[moved["inventoryColumn"]-1], "y": BAG_Y[moved["inventoryRow"]-1]}
+    action.on_failure(id="poe2/stash-move", inputs=s["footer"])
+    action.call(id="poe2/inventory-move", inputs=dest)
+    task.sleep(milliseconds=160)
+    copied = action.call(id="poe2/gear-copy", inputs=dict(dest, modifier=s["modifier"]))
+    if copied["status"] != "FRESH" or copied["fingerprint"] != req["fingerprint"]:
+        fail("WITHDRAW_DESTINATION_MISMATCH")
+    park(s)
+    action.clear_on_failure()
+    s["stash"], s["bag"] = stash, bag
+    unchanged(s)
+    s["done"] += 1
+    s.pop("pending")
+    event(s, "ITEM_VERIFIED", moved)
+    return moved
+
+def resolve(s, entries):
+    # Exact coordinates never require reading unrelated item descriptions.
+    if not any(["itemName" in e for e in entries]):
+        return entries
+    page = review(s, False)
+    requests = []
+    for e in entries:
+        if "itemName" not in e:
+            requests.append(e)
+            continue
+        matches = [v for v in page["items"] if v["name"] == e["itemName"] and
+                   ("fingerprint" not in e or v["fingerprint"] == e["fingerprint"])]
+        if len(matches) < e["quantity"]:
+            fail("WITHDRAW_NOT_FOUND")
+        if len(matches) > e["quantity"] or (page["unresolved"] and "fingerprint" not in e):
+            fail("WITHDRAW_AMBIGUOUS")
+        for v in matches:
+            requests.append({k:v[k] for k in ["row","column","width","height","fingerprint"]})
+    return requests
+
+def withdraw(s, args):
+    total = 0
+    for entry in args["items"]:
+        total += entry.get("quantity", 1)
+    if total > 8:
+        fail("WITHDRAW_BATCH_SIZE")
+    requests = resolve(s, args["items"])
+    event(s, "PREFLIGHT")
+    used = {}
+    areas = [claim(s, used, req) for req in requests]
+    room(s["bag"], requests)
+    # A stale later request must block the first click as well.
+    action.on_failure(id="poe2/stash-move", inputs=s["footer"])
+    for req in requests:
+        check_source(s, req)
+    park(s)
+    action.clear_on_failure()
+    unchanged(s)
+    event(s, "READY")
+    moved = []
+    for i, req in enumerate(requests):
+        room(s["bag"], requests[i:])
+        moved.append(transfer(s, req, areas[i]))
+    event(s, "VERIFIED")
+    return {"result": "VERIFIED", "items": moved, "verified": s["done"]}
+
+def main(ctx):
+    args = ctx.inputs
+    pid = args["expectedProcessId"]
+    s = {"pid": pid, "mode": args["mode"], "layout": args["layout"], "index": args["tabIndex"],
+         "size": 24 if args["layout"] == "QUAD" else 12, "modifier": args["modifier"],
+         "footer": {"expectedProcessId": pid, "x": 440, "y": 1136}, "stamp": "", "done": 0}
+    if s["mode"] == "WITHDRAW":
+        if args["confirmation"] != "WITHDRAW_TO_BACKPACK_ONLY":
+            fail("WITHDRAW_CONFIRMATION_REQUIRED")
+        s["tabs"] = args["tabCount"]
+    panel(s)
+    event(s, "BASELINE")
+    park(s)
+    s["stash"], s["bag"] = board(s)
+    result = review(s) if s["mode"] == "REVIEW" else withdraw(s, args)
+    return dict(result, schemaVersion=1, source="resident-wgc", processId=pid, layout=s["layout"],
+                tabIndex=s["index"], tabCount=s["tabs"], mode=s["mode"], modifier=s["modifier"],
+                verifiedAt=s["stamp"], elapsedMs=elapsed())

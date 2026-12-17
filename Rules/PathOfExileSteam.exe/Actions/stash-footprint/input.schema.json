@@ -4,7 +4,7 @@
   "additionalProperties": false,
   "required": ["layout", "row", "column"],
   "properties": {
-    "layout": {"enum": ["NORMAL", "QUAD"]},
+    "layout": {"enum": ["NORMAL", "QUAD", "BACKPACK"]},
     "row": {"type": "integer", "minimum": 1, "maximum": 24},
     "column": {"type": "integer", "minimum": 1, "maximum": 24},
     "scanRows": {"type": "integer", "minimum": 1, "maximum": 4},

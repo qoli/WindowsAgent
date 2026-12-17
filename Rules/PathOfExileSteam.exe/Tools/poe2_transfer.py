@@ -13,8 +13,9 @@ from poe2_ui import bind_capture, check_catalog
 
 GEMS = "poe2/withdraw-gems"
 LOCATE = "poe2/locate-gems"
-GEAR = "poe2/stash-cleanup"
+GEAR = "poe2/stash-withdraw"
 CHECK = "poe2/check-item"
+BAG = "poe2/backpack-audit"
 
 
 def from_preview(request, report, now):
@@ -78,13 +79,17 @@ class Progress:
 
     def __call__(self, event, ref):
         self.ref = ref
-        if event["type"] not in ("action.poe2.withdraw", "action.poe2.cleanup"):
+        if event["type"] not in (
+            "action.poe2.withdraw",
+            "action.poe2.stash-withdraw",
+            "action.poe2.vendor-sale",
+        ):
             return
         data = event["payload"]
         phase = data["phase"]
-        if phase in ("QUICK_CLICK", "PICK"):
+        if phase in ("QUICK_CLICK", "PICK", "SALE_PENDING"):
             self.pending = data
-        elif phase == "ITEM_VERIFIED":
+        elif phase in ("ITEM_VERIFIED", "SOLD"):
             self.verified.append(data)
             self.pending = None
         elif phase in ("BAG_PENDING", "BAG_PRECLICK"):
@@ -99,7 +104,7 @@ class Progress:
         )
 
 
-def run(command, request, progress, backpack=None, confirm_result=None):
+def run(command, request, progress):
     fields(request, ["capture", "mode", "inputs"])
     mode, args = request["mode"], request["inputs"]
     require(
@@ -111,21 +116,20 @@ def run(command, request, progress, backpack=None, confirm_result=None):
         args = dict(args, mode=mode)
         if action == GEMS:
             args["scope"] = "PAGED"
+    elif command == "items" and mode == "AUDIT":
+        action = BAG
+    elif command == "items" and mode in ("REVIEW", "WITHDRAW"):
+        action = GEAR
+        args = dict(args, mode=mode)
     elif command == "items" and mode == "CHECK":
         action = CHECK
     else:
-        require(
-            (command, mode) in (("gems", "APPLY"), ("items", "BACKPACK")),
-            "TRANSFER_MODE",
-        )
-        gem = command == "gems"
-        action = GEMS if gem else GEAR
-        ref = args["previewInvocationId" if gem else "reviewInvocationId"]
+        require(command == "gems" and mode == "APPLY", "TRANSFER_MODE")
+        action = GEMS
+        ref = args["previewInvocationId"]
         report = stream.result(action, ref)
         version = report["ruleVersion"]
-        args = (from_preview if gem else backpack)(
-            args, report, datetime.now(timezone.utc)
-        )
+        args = from_preview(args, report, datetime.now(timezone.utc))
         require(
             args["expectedProcessId"] == request["capture"]["foreground"]["process_id"]
             and generation(version) == generation(request["capture"]["rule"]),
@@ -137,18 +141,55 @@ def run(command, request, progress, backpack=None, confirm_result=None):
     out = stream.invoke(
         action, inputs, expected_version=version, reviewed_rule=rule, on_event=progress
     )
-    if action == GEAR:
-        return confirm_result(out, inputs, version)
     data = out["output"]
     require(
         data["processId"] == inputs["expectedProcessId"]
         and data["source"] == "resident-wgc"
-        and data["tabIndex"] == inputs["tabIndex"]
-        and data["tabCount"] == inputs["tabCount"],
+        and (
+            action == BAG
+            or (
+                data["tabIndex"] == inputs["tabIndex"]
+                and data["tabCount"] == inputs.get("tabCount", data["tabCount"])
+            )
+        ),
         "TRANSFER_RESULT",
         out["invocationId"],
     )
-    if action == CHECK:
+    if action == BAG:
+        require(
+            data["result"] == ("PARTIAL" if data["unresolved"] else "COMPLETE")
+            and len(data["cells"]) == 60,
+            "BACKPACK_RESULT",
+        )
+    elif action == GEAR:
+        require(
+            data["layout"] == inputs["layout"]
+            and data["mode"] == mode
+            and data["modifier"] == inputs["modifier"],
+            "WITHDRAW_CONTEXT",
+        )
+        if mode == "WITHDRAW":
+            wanted = [e for e in inputs["items"] for _ in range(e.get("quantity", 1))]
+            require(
+                data["result"] == "VERIFIED"
+                and data["verified"] == len(data["items"]) == len(wanted)
+                and all(
+                    all(
+                        actual[k] == v
+                        for k, v in entry.items()
+                        if k not in ("itemName", "quantity")
+                    )
+                    for actual, entry in zip(data["items"], wanted)
+                ),
+                "WITHDRAW_RESULT",
+                out["invocationId"],
+            )
+        else:
+            require(
+                data["result"] == ("PARTIAL" if data["unresolved"] else "COMPLETE"),
+                "REVIEW_RESULT",
+            )
+    elif action == CHECK:
         require(
             all(data[k] == inputs[k] for k in ("row", "column", "side"))
             and (data["result"] == "EMPTY") == (data["occupancy"] == "EMPTY"),
@@ -190,7 +231,7 @@ def run(command, request, progress, backpack=None, confirm_result=None):
     return out
 
 
-def cli(command, backpack=None, confirm_result=None):
+def cli(command):
     progress = Progress()
     try:
         print(
@@ -199,8 +240,6 @@ def cli(command, backpack=None, confirm_result=None):
                     command,
                     read_input(sys.stdin.buffer),
                     progress,
-                    backpack,
-                    confirm_result,
                 ),
                 ensure_ascii=False,
             )

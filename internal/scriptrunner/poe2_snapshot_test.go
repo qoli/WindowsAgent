@@ -267,7 +267,7 @@ func TestPoE2StashColumnProfiles(t *testing.T) {
 }
 
 func TestPoE2SnapshotFootprint(t *testing.T) {
-	for _, layout := range []string{"NORMAL", "QUAD"} {
+	for _, layout := range []string{"NORMAL", "QUAD", "BACKPACK"} {
 		for _, bad := range []string{"", "exe", "box", "width", "pixels", "hole", "dim"} {
 			t.Run(layout+"/"+bad, func(t *testing.T) {
 				pitch := 70
@@ -275,8 +275,13 @@ func TestPoE2SnapshotFootprint(t *testing.T) {
 					pitch = 35
 				}
 				b := &snapshotFrame{bad: bad, pixel: func(x, y int) int {
-					x -= 22
-					y -= 168
+					if layout == "BACKPACK" {
+						x -= 1696
+						y -= 788
+					} else {
+						x -= 22
+						y -= 168
+					}
 					if x < 0 || y < 0 || x >= pitch*2 || y >= pitch*3 || bad == "dim" || bad == "hole" && x >= pitch && y < pitch {
 						return 0x101020
 					}
