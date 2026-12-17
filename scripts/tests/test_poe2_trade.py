@@ -168,6 +168,25 @@ class TradeTests(unittest.TestCase):
         self.assertNotIn("sensitive_", json.dumps(report))
         return report["listings"][0]["travelRef"]
 
+    def test_gold_fee_is_output_only(self):
+        sample = RULE / "Skills/poe2-market/references/search.json"
+        request = json.loads(sample.read_text(encoding="utf-8"))
+        filters = request["query"]["filters"]["trade_filters"]["filters"]
+        self.assertNotIn("fee", filters)
+        filters["fee"] = {"max": 30000}
+        with self.assertRaises(StateError):
+            market.run(request)
+        self.assertFalse(self.calls)
+        del filters["fee"]
+        self.responses.extend([
+            Reply({"id": "sample", "total": 1, "result": [ID]}),
+            Reply({"result": [listing()]}),
+        ])
+        report = market.run(request)
+        sent = json.loads(self.calls[0][1]["body"])
+        self.assertEqual(sent["query"]["filters"]["trade_filters"]["filters"], filters)
+        self.assertEqual(report["listings"][0]["fee"], 1200)
+
     def test_search_and_fetch_session_projection_order_and_partial(self):
         self.responses.extend(
             [

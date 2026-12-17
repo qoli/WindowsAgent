@@ -35,7 +35,9 @@ Rules/PathOfExileSteam.exe/Tools/harness.sh market < request.json
    [search request](references/search.json) with `league` and a PoE2
    `query`. Select Instant Buyout with `status.option=securable`.
    Supported filters include category, equipment, requirements, misc,
-   price and fee. Use full stat IDs. A modifier displayed among explicit
+   price and listing age. Gold fees are output only. Omit `fee` from every
+   search, including reused queries. Never require a gold budget or balance
+   to search. Use full stat IDs. A modifier displayed among explicit
    lines can have a different domain. Use `and` or `count` groups.
    Default sort is ascending price. Request 1–10 rows with `limit`.
 2. The command submits one search and fetches the selected IDs in one

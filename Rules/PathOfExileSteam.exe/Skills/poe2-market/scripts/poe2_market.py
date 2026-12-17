@@ -21,7 +21,7 @@ GROUPS = {
     "equipment_filters": "damage aps crit dps pdps edps reload_time ar ev es ward block spirit rune_sockets total_augment_sockets",
     "req_filters": "lvl str dex int",
     "misc_filters": "gem_level gem_sockets area_level stack_size corrupted identified",
-    "trade_filters": "price fee indexed",
+    "trade_filters": "price indexed",
 }
 
 

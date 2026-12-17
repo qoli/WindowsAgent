@@ -37,9 +37,6 @@
           "price": {
             "option": "exalted",
             "max": 1
-          },
-          "fee": {
-            "max": 4000
           }
         }
       }
