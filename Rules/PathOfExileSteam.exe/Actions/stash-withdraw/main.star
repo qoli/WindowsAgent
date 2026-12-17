@@ -2,8 +2,8 @@
 # salvage, pickup, drop or recovery clicks.
 BAG_X = [1731, 1801, 1871, 1942, 2012, 2082, 2152, 2222, 2293, 2363, 2433, 2503]
 BAG_Y = [823, 893, 963, 1033, 1103]
-def elapsed():
-    ms = task.elapsed_milliseconds()
+def elapsed(s):
+    ms = task.elapsed_milliseconds() - s["started"]
     if ms >= 300000:
         fail("WITHDRAW_DEADLINE")
     return ms
@@ -13,11 +13,11 @@ def event(s, phase, item={}):
         "mode": s["mode"], "phase": phase, "tabIndex": s["index"],
         "processed": s["done"], "row": item.get("row", 0), "column": item.get("column", 0),
         "inventoryRow": item.get("inventoryRow", 0), "inventoryColumn": item.get("inventoryColumn", 0),
-        "capturedAt": s["stamp"], "elapsedMs": elapsed(),
+        "capturedAt": s["stamp"], "elapsedMs": elapsed(s),
     })
 
 def fresh(s, obs, stamp):
-    elapsed()
+    elapsed(s)
     if obs["processId"] != s["pid"]:
         fail("WITHDRAW_PID_CHANGED")
     if not stamp.endswith("Z") or stamp[:-1] <= s["stamp"][:-1]:
@@ -67,8 +67,19 @@ def board(s):
         bag = sweep(s, action.call(id="poe2/inventory-grid", inputs={"layout": "KEYBOARD"}), 6)
         if len(bag) != 60:
             fail("WITHDRAW_INCOMPLETE_BAG")
-        if "UNKNOWN" in bag:
-            i = bag.index("UNKNOWN")
+        # Retain raw UNKNOWN for stable comparisons. Only a complete, newly
+        # changed rectangle can proceed to the destination hover and copy.
+        before = s.get("bag", [])
+        changed = [i for i in range(60) if before and before[i] != bag[i]]
+        pending = s.get("pending")
+        candidate = []
+        if pending and changed:
+            w,h = pending["width"],pending["height"]
+            if changed[0]%12+w <= 12 and changed[0]//12+h <= 5 and changed == rectangle(changed[0],12,w,h):
+                candidate = changed
+        for i,v in enumerate(bag):
+            if v != "UNKNOWN" or (before and before[i] == v) or i in candidate:
+                continue
             phase = "BAG_PENDING" if s.get("pending") else "BAG_PRECLICK"
             cell = dict(s.get("pending", {}), inventoryRow=i//12+1, inventoryColumn=i%12+1)
             event(s, phase, cell)
@@ -169,7 +180,7 @@ def check_source(s, req):
 def locate(before, after, req):
     changed = [i for i in range(60) if before[i] != after[i]]
     w, h = req["width"], req["height"]
-    if len(changed) != w*h or any([before[i] != "EMPTY" or after[i] != "OCCUPIED" for i in changed]):
+    if len(changed) != w*h or any([before[i] != "EMPTY" or after[i] not in ["OCCUPIED","UNKNOWN"] for i in changed]):
         fail("WITHDRAW_BAG_DELTA")
     dst = changed[0]
     if dst%12+w > 12 or dst//12+h > 5 or changed != rectangle(dst, 12, w, h):
@@ -179,9 +190,9 @@ def locate(before, after, req):
 def transfer(s, req, area):
     event(s, "CHECK_SOURCE", req)
     action.on_failure(id="poe2/stash-move", inputs=s["footer"])
-    start = elapsed()
+    start = elapsed(s)
     check_source(s, req)
-    if elapsed()-start > 1500:
+    if elapsed(s)-start > 1500:
         fail("WITHDRAW_SOURCE_EXPIRED")
     # No retry or compensating input while the click outcome is uncertain.
     action.clear_on_failure()
@@ -190,18 +201,40 @@ def transfer(s, req, area):
     action.call(id="poe2/withdraw-item", inputs=dict(source(s, req), modifier=s["modifier"]))
     park(s)
     panel(s)
-    stash, bag = board(s)
     expected = list(s["stash"])
     for i in area:
         expected[i] = "EMPTY"
+    last_delivery = None
+    removed = False
+    for attempt in range(3):
+        if attempt:
+            task.sleep(milliseconds=200)
+        stash, bag = board(s)
+        if stash != expected and (removed or stash != s["stash"]):
+            fail("WITHDRAW_STASH_DELTA")
+        removed = stash == expected
+        if last_delivery != None and last_delivery != bag:
+            fail("WITHDRAW_BAG_DELTA")
+        if bag != s["bag"]:
+            last_delivery = bag
+            moved = locate(s["bag"], bag, req)
+            if stash == expected:
+                break
     if stash != expected:
         fail("WITHDRAW_STASH_DELTA")
-    moved = locate(s["bag"], bag, req)
+    if bag == s["bag"]:
+        fail("WITHDRAW_BAG_DELTA")
     event(s, "CHECK_DESTINATION", moved)
     dest = {"expectedProcessId": s["pid"], "x": BAG_X[moved["inventoryColumn"]-1], "y": BAG_Y[moved["inventoryRow"]-1]}
     action.on_failure(id="poe2/stash-move", inputs=s["footer"])
     action.call(id="poe2/inventory-move", inputs=dest)
     task.sleep(milliseconds=160)
+    if any([bag[i] == "UNKNOWN" for i in range(60) if s["bag"][i] != bag[i]]):
+        box = action.call(id="poe2/stash-footprint", inputs=dict(layout="BACKPACK",
+            row=moved["inventoryRow"], column=moved["inventoryColumn"], checkOrigin=True))
+        fresh(s,box,box["capturedAt"])
+        if (box["width"],box["height"]) != (req["width"],req["height"]):
+            fail("WITHDRAW_DESTINATION_SHAPE")
     copied = action.call(id="poe2/gear-copy", inputs=dict(dest, modifier=s["modifier"]))
     if copied["status"] != "FRESH" or copied["fingerprint"] != req["fingerprint"]:
         fail("WITHDRAW_DESTINATION_MISMATCH")
@@ -263,7 +296,7 @@ def withdraw(s, args):
 def main(ctx):
     args = ctx.inputs
     pid = args["expectedProcessId"]
-    s = {"pid": pid, "mode": args["mode"], "layout": args["layout"], "index": args["tabIndex"],
+    s = {"started": task.elapsed_milliseconds(), "pid": pid, "mode": args["mode"], "layout": args["layout"], "index": args["tabIndex"],
          "size": 24 if args["layout"] == "QUAD" else 12, "modifier": args["modifier"],
          "footer": {"expectedProcessId": pid, "x": 440, "y": 1136}, "stamp": "", "done": 0}
     if s["mode"] == "WITHDRAW":
@@ -277,4 +310,4 @@ def main(ctx):
     result = review(s) if s["mode"] == "REVIEW" else withdraw(s, args)
     return dict(result, schemaVersion=1, source="resident-wgc", processId=pid, layout=s["layout"],
                 tabIndex=s["index"], tabCount=s["tabs"], mode=s["mode"], modifier=s["modifier"],
-                verifiedAt=s["stamp"], elapsedMs=elapsed())
+                verifiedAt=s["stamp"], elapsedMs=elapsed(s))

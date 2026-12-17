@@ -54,6 +54,10 @@ func TestVendorScreen(t *testing.T) {
 			if os.Getenv("POE2_VENDOR_SHIFTED") != "" {
 				args["anchorX"] = 1184
 				args["anchorY"] = 582
+				if os.Getenv("POE2_VENDOR_ROUNDED") != "" {
+					args["anchorX"] = 1147
+					args["anchorY"] = 564
+				}
 			}
 		}
 		if mode == "QUOTE" {
@@ -77,6 +81,18 @@ func TestVendorScreen(t *testing.T) {
 	}
 	black := image.NewUniform(image.Black)
 	check(black, "LABEL", "UNKNOWN", 7)
+	if path := os.Getenv("POE2_VENDOR_AFTER_CLOSE"); path != "" {
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		im, _, err := image.Decode(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(im, "LABEL", "LABEL", 7)
+	}
 	check(black, "PANEL", "UNKNOWN", 7)
 	check(black, "QUOTE", "UNKNOWN", 7)
 	check(black, "PANEL", "", 8)

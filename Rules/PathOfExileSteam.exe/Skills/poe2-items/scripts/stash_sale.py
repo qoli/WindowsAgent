@@ -1,35 +1,15 @@
-"""Compose independently verified item operations. No valuation or retry."""
+"""Run a single PC-owned PoE2 stash sale stream and expose progress."""
 
 import json
-import os
 import re
-import subprocess
 import sys
-import tempfile
 from http.client import HTTPException
 
 import poe2_ui as ui
-import poe2_vendor as vendor
 import poe2_transfer as transfer
 from poe2_evidence import StateError, fields, number, read_input, require
 
-
-def capture(folder):
-    helper = os.environ["WINDOWS_AGENT_CAPTURE_HELPER"]
-    command = [
-        sys.executable,
-        helper,
-        "--json",
-        "--no-auto-restart",
-        "--profile",
-        "native-png",
-        "--output-dir",
-        folder,
-    ]
-    result = subprocess.run(command, capture_output=True, timeout=30)
-    if result.returncode:
-        raise OSError((result.stderr or result.stdout).decode(errors="replace"))
-    return json.loads(result.stdout)
+ACTION = "poe2/stash-sale"
 
 
 def batches(request):
@@ -60,154 +40,74 @@ def batches(request):
     return groups
 
 
-def run(request, next_frame, log, progress):
-    pages = batches(request)
-    start = request["capture"]
-    modifier = request["modifier"]
+class Progress(transfer.Progress):
+    def __init__(self):
+        super().__init__()
+        self.stage = None
 
-    def frame():
-        fresh = next_frame()
-        require(
-            fresh["foreground"]["process_id"] == start["foreground"]["process_id"]
-            and fresh["rule"]["generation"] == start["rule"]["generation"],
-            "SALE_SESSION_CHANGED",
-        )
-        return fresh
-
-    def record(report):
-        log.append(
-            dict(actionId=report["actionId"], invocationId=report["invocationId"])
-        )
-        return report["output"]
-
-    def panel(action, **inputs):
-        return record(
-            ui.run(dict(actionId="poe2/" + action, inputs=inputs, capture=frame()))
+    def __call__(self, event, ref):
+        super().__call__(event, ref)
+        payload = event["payload"]
+        if event["type"] == "action.poe2.stash-sale":
+            self.stage = payload["stage"]
+        elif payload.get("phase") not in (
+            "QUICK_CLICK",
+            "ITEM_VERIFIED",
+            "SALE_PENDING",
+            "SOLD",
+        ):
+            return
+        print(
+            json.dumps(dict(invocationId=ref, stage=self.stage, progress=payload)),
+            file=sys.stderr,
+            flush=True,
         )
 
-    opened = record(ui.run(dict(actionId="poe2/open-stash", inputs={}, capture=start)))[
-        "opened"
+
+def run(request, progress):
+    groups = batches(request)
+    expected = [
+        entry
+        for group in groups.values()
+        for entry in group
+        for _ in range(entry["quantity"])
     ]
-    count = opened["tabCount"]
-    require(max(pages) <= count, "SALE_TAB_MISSING")
-    targets = []
-    names = []
-    for tab, entries in pages.items():
-        if opened["selected"] != tab:
-            opened = panel(
-                "select-stash-tab",
-                expectedTab=opened["selected"],
-                tabCount=count,
-                tabIndex=tab,
-            )
-        require(
-            opened["selected"] == tab
-            and opened["tabCount"] == count
-            and opened["layout"] in ("NORMAL", "QUAD"),
-            "SALE_TAB",
-        )
-        args = dict(
-            tabIndex=tab,
-            tabCount=count,
-            layout=opened["layout"],
-            modifier=modifier,
-            confirmation="WITHDRAW_TO_BACKPACK_ONLY",
-            items=entries,
-        )
-        result = record(
-            transfer.run(
-                "items", dict(capture=frame(), mode="WITHDRAW", inputs=args), progress
-            )
-        )
-        require(
-            result["result"] == "VERIFIED"
-            and len(result["items"]) == sum(e["quantity"] for e in entries),
-            "SALE_WITHDRAW",
-        )
-        names.extend(e["itemName"] for e in entries for _ in range(e["quantity"]))
-        targets.extend({k: v[k] for k in vendor.ITEM} for v in result["items"])
-    require(panel("close-panel", panel="STASH")["panel"] == "HUD", "SALE_CLOSE")
-    require(panel("vendor-trade", mode="OPEN")["state"] == "SHOP", "SALE_SHOP")
-    opening = log[-1]["invocationId"]
-    bag = record(
-        transfer.run(
-            "items",
-            dict(capture=frame(), mode="AUDIT", inputs=dict(modifier=modifier)),
-            progress,
-        )
+    _, args, rule, created = ui.bind_capture(
+        ACTION, {k: v for k, v in request.items() if k != "capture"}, request["capture"]
     )
-    audit = log[-1]["invocationId"]
-    origins = set()
-    for name, target in zip(names, targets):
-        pos = (target["inventoryRow"], target["inventoryColumn"])
-        matches = [
-            i for i in bag["items"] if (i["inventoryRow"], i["inventoryColumn"]) == pos
-        ]
+    ui.check_catalog(ACTION, rule, created)
+    report = transfer.stream.invoke(ACTION, args, reviewed_rule=rule, on_event=progress)
+    out = report["output"]
+    require(
+        out["processId"] == args["expectedProcessId"]
+        and out["source"] == "resident-wgc"
+        and out["result"] == "VERIFIED"
+        and out["state"] == "HUD"
+        and len(out["sold"]) == len(expected),
+        "SALE_RESULT",
+        report["invocationId"],
+    )
+    for target, sale in zip(expected, out["sold"]):
         require(
-            pos not in origins
-            and len(matches) == 1
-            and matches[0]["name"] == name
-            and all(matches[0][k] == v for k, v in target.items()),
-            "SALE_TARGET_CHANGED",
+            sale["name"] == target["itemName"]
+            and sale["result"] == "SOLD"
+            and sale["mode"] == "DIRECT"
+            and (
+                "fingerprint" not in target
+                or sale["item"]["fingerprint"] == target["fingerprint"]
+            ),
+            "SALE_RECEIPT",
+            report["invocationId"],
         )
-        origins.add(pos)
-    sold = []
-    for name, target in zip(names, targets):
-        selection = dict(openInvocationId=opening, auditInvocationId=audit, item=target)
-        quote = record(
-            vendor.run(dict(capture=frame(), mode="PREVIEW", inputs=selection))
-        )
-        require(
-            quote["result"] == "QUOTED"
-            and quote["item"] == target
-            and quote["name"] == name
-            and number(quote["price"]),
-            "SALE_QUOTE",
-        )
-        apply = dict(
-            previewInvocationId=log[-1]["invocationId"],
-            confirmation="SELL_ONE_FOR_GOLD",
-            fingerprint=target["fingerprint"],
-            price=quote["price"],
-        )
-        sale = record(
-            vendor.run(
-                dict(capture=frame(), mode="APPLY", inputs=apply), on_event=progress
-            )
-        )
-        require(
-            sale["result"] == "SOLD"
-            and sale["item"] == target
-            and sale["goldAfter"] - sale["goldBefore"] == quote["price"],
-            "SALE_DELTA",
-        )
-        log[-1].update(result="SOLD", price=sale["price"])
-        sold.append(sale)
-    return dict(sold=sold, steps=log)
+    return report
 
 
 if __name__ == "__main__":
-    history = []
-    progress = transfer.Progress()
+    progress = Progress()
     try:
-        request = read_input(sys.stdin.buffer)
-        batches(request)
-        require(
-            os.path.isfile(os.environ.get("WINDOWS_AGENT_CAPTURE_HELPER", "")),
-            "SALE_CAPTURE_HELPER",
+        print(
+            json.dumps(run(read_input(sys.stdin.buffer), progress), ensure_ascii=False)
         )
-        with tempfile.TemporaryDirectory(prefix="poe2-sale-") as folder:
-            print(
-                json.dumps(
-                    run(
-                        request,
-                        lambda: capture(folder),
-                        history,
-                        progress,
-                    ),
-                    ensure_ascii=False,
-                )
-            )
     except (
         StateError,
         transfer.agent.ClientError,
@@ -216,14 +116,13 @@ if __name__ == "__main__":
         ValueError,
         KeyError,
         TypeError,
-        subprocess.TimeoutExpired,
         KeyboardInterrupt,
     ) as exc:
         sys.exit(
             json.dumps(
                 dict(
                     error=exc.detail if isinstance(exc, StateError) else str(exc),
-                    steps=history,
+                    stage=progress.stage,
                     progress=progress.summary(),
                 ),
                 ensure_ascii=False,

@@ -10,3 +10,5 @@ a settled, unobscured view. Require exclusive input, empty cursor, default bindi
 released controls and a safe town or hideout. Stop on cancellation, stale
 evidence, PID drift, unexpected state or child failure. Never retry input,
 transfer items or use the clipboard. The host releases bounded inputs.
+
+After the single key, allow two more observations 200 ms apart while the original panel remains in the original mode. Reject stale frames and other transitions.

@@ -174,6 +174,83 @@
           "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
         }
       }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "expectedProcessId",
+        "openInvocationId",
+        "item",
+        "modifier",
+        "mode",
+        "auditInvocationId",
+        "confirmation"
+      ],
+      "properties": {
+        "expectedProcessId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "openInvocationId": {
+          "type": "string",
+          "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+        },
+        "item": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "inventoryRow",
+            "inventoryColumn",
+            "width",
+            "height",
+            "fingerprint"
+          ],
+          "properties": {
+            "inventoryRow": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "inventoryColumn": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            },
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        "modifier": {
+          "enum": [
+            "CTRL",
+            "WIN_AS_CTRL"
+          ]
+        },
+        "mode": {
+          "const": "DIRECT"
+        },
+        "auditInvocationId": {
+          "type": "string",
+          "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+        },
+        "confirmation": {
+          "const": "SELL_ONE_FOR_GOLD"
+        }
+      }
     }
   ]
 }

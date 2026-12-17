@@ -185,7 +185,7 @@ func TestVendorActions(t *testing.T) {
 		mode, state, fault, want string
 		count                    int
 	}{
-		{"CHECK", "DIALOGUE", "", "DIALOGUE", 0}, {"OPEN", "UNKNOWN", "weak", "", 1}, {"OPEN", "UNKNOWN", "duplicate", "", 1}, {"OPEN", "UNKNOWN", "misplaced", "", 1}, {"OPEN", "UNKNOWN", "", "SHOP", 2}, {"CLOSE", "BUYBACK", "", "HUD", 2}, {"OPEN", "UNKNOWN", "stalled", "", 1}, {"OPEN", "UNKNOWN", "pid", "", 0},
+		{"OPEN", "DIALOGUE", "", "SHOP", 1}, {"CHECK", "DIALOGUE", "", "DIALOGUE", 0}, {"OPEN", "UNKNOWN", "weak", "", 1}, {"OPEN", "UNKNOWN", "duplicate", "", 1}, {"OPEN", "UNKNOWN", "misplaced", "", 1}, {"OPEN", "UNKNOWN", "", "SHOP", 2}, {"DISMISS", "SHOP", "", "HUD", 2}, {"DISMISS", "BUYBACK", "", "HUD", 2}, {"DISMISS", "UNKNOWN", "", "", 0}, {"DISMISS", "SHOP", "weak", "", 1}, {"CLOSE", "BUYBACK", "", "HUD", 2}, {"OPEN", "UNKNOWN", "stalled", "", 1}, {"OPEN", "UNKNOWN", "pid", "", 0},
 		{"PREVIEW", "SHOP", "", "QUOTED", 0}, {"APPLY", "SHOP", "", "SOLD", 1}, {"APPLY", "BUYBACK", "tab", "", 0},
 		{"APPLY", "SHOP", "cancel", "", 0}, {"APPLY", "SHOP", "shape", "", 0}, {"APPLY", "SHOP", "unknown", "", 0}, {"APPLY", "SHOP", "swap", "", 0}, {"APPLY", "SHOP", "price", "", 0}, {"APPLY", "SHOP", "coin", "", 0}, {"APPLY", "SHOP", "ambiguous", "", 0}, {"APPLY", "SHOP", "lost", "", 1}, {"APPLY", "SHOP", "gold", "", 1}, {"APPLY", "SHOP", "bag", "", 1}, {"APPLY", "SHOP", "extra", "", 1},
 	} {
@@ -193,6 +193,10 @@ func TestVendorActions(t *testing.T) {
 			v := &vendorUI{state: tc.state, fault: tc.fault, clicker: click, quick: quick}
 			p := trade
 			in := snapshotObject{"expectedProcessId": 7, "mode": tc.mode}
+			if tc.mode == "DISMISS" {
+				p = load("close-vendor")
+				delete(in, "mode")
+			}
 			if tc.mode == "APPLY" || tc.mode == "PREVIEW" {
 				p = sale
 				in["item"] = snapshotObject{"inventoryRow": 1, "inventoryColumn": 1, "width": 1, "height": 1, "fingerprint": vendorDigest}
@@ -255,6 +259,10 @@ func (a *auditUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 		for _, i := range []int{0, 1, 2, 12, 13} {
 			cells[i] = "OCCUPIED"
 		}
+		if a.fault == "covered" {
+			cells[0] = "UNKNOWN"
+			cells[13] = "UNKNOWN"
+		}
 		if a.fault == "unknown" {
 			cells[59] = "UNKNOWN"
 		}
@@ -270,7 +278,7 @@ func (a *auditUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 		if in["column"] == int64(1) {
 			n = 2
 		}
-		if a.fault == "shape" {
+		if a.fault == "shape" || a.fault == "unknown" && in["column"] == int64(12) {
 			n = 0
 		}
 		return json.Marshal(snapshotObject{"processId": 7, "capturedAt": a.stamp(), "width": n, "height": n})
@@ -296,7 +304,7 @@ func TestBackpackAudit(t *testing.T) {
 		fault, want string
 		items       int
 	}{
-		{"", "COMPLETE", 2}, {"unknown", "PARTIAL", 2}, {"missing", "PARTIAL", 0}, {"shape", "PARTIAL", 0}, {"changed", "", 0},
+		{"", "COMPLETE", 2}, {"covered", "COMPLETE", 2}, {"unknown", "PARTIAL", 2}, {"missing", "PARTIAL", 0}, {"shape", "PARTIAL", 0}, {"changed", "", 0},
 	} {
 		t.Run(tc.fault, func(t *testing.T) {
 			a := &auditUI{}

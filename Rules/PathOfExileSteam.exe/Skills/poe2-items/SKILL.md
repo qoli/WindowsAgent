@@ -29,9 +29,12 @@ and permission for pointer and clipboard use. Never repeat a pending click.
    the fresh audit. Ignore unrelated items. Never infer identity from a name
    or from adjacent occupied cells. Stop on a mismatch.
 6. Use [vendor-sale](../../Tools/README.md#doryani-and-a-single-approved-gold-sale)
-   PREVIEW then APPLY per authorized item. Verify price, fingerprint and
-   balance before the single mapped Ctrl+left-click. Require SOLD, disappearance
-   of the exact footprint and the quoted gold increase. No retry or buyback.
+   DIRECT for an authorized sale at the NPC price. Verify the fresh item
+   fingerprint and stock panel before a single mapped Ctrl+left-click.
+   Require SOLD and exact footprint removal with other cells unchanged.
+   Never retry. Only use PREVIEW for a quote or price-dependent decision.
+7. After the last verified sale run [close-vendor](../../Actions/close-vendor/TASK.md)
+   with empty inputs. Verify HUD. A failed close never justifies another sale.
 
 For backpack-only sales start at step 4. For withdrawal alone stop after
 step 2. A request to inspect or transfer does not authorize sale.
@@ -39,8 +42,11 @@ step 2. A request to inspect or transfer does not authorize sale.
 ## Authorized batch
 
 For an explicit instruction to sell the selected items at the offered gold
-price, [stash-sale](scripts/stash_sale.py) runs these six steps. Set
-`WINDOWS_AGENT_CAPTURE_HELPER` to the maintained Windows capture helper.
+price, the [client](scripts/stash_sale.py) submits one
+[poe2/stash-sale](../../Actions/stash-sale/TASK.md) Streaming Action.
+All seven steps execute on the PC under one PID, Rule generation and
+invocation ID. Follow JSON stage events on stderr and the terminal receipt on
+stdout. On interruption inspect the last durable event before acting.
 Use `harness.sh stash-sale` with a fresh capture and verified pinned tab
 indices. For example, after resolving Any 1 to tab 2:
 

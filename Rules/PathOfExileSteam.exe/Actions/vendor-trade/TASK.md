@@ -15,3 +15,5 @@ PP-OCRv6 DirectML matches for 多里亞尼. Each title centre anchors a newer
 WGC verification of all three glyph patterns including 購買或販賣物品 and 再會.
 Require stable positions and a unique translation. Use only verified centres.
 Partial OCR on the options does not authorize input.
+
+OPEN also accepts an already verified Doryani dialogue and skips the nameplate click.

@@ -13,6 +13,7 @@ from poe2_rule import RULE, generation, precondition
 RUNTIME = "windows-streaming-action-v1"
 TERMINAL = {"action.completed", "action.cancelled", "action.failed"}
 LABELS = {
+    "poe2/close-vendor": "CLOSE_VENDOR",
     "poe2/vendor-trade": "VENDOR_TRADE",
     "poe2/vendor-sale": "VENDOR_SALE",
     "poe2/locate-gems": "LOCATE_GEMS",
@@ -27,6 +28,7 @@ LABELS = {
     "poe2/select-stash-section": "SELECT_STASH_SECTION",
     "poe2/snapshot": "SNAPSHOT",
     "poe2/backpack-audit": "BACKPACK_AUDIT",
+    "poe2/stash-sale": "STASH_SALE",
     "poe2/stash-withdraw": "STASH_WITHDRAW",
     "poe2/map-waypoints": "MAP_WAYPOINTS",
 }
@@ -115,7 +117,7 @@ def invoke(
     if action == "poe2/map-waypoints":
         require(map_refresh is True, "MAP_EXPLICIT_REFRESH_REQUIRED")
         generation(reviewed_rule)
-    if action == "poe2/stash-withdraw" and inputs.get("mode") == "WITHDRAW":
+    if action == "poe2/stash-sale" or (action == "poe2/stash-withdraw" and inputs.get("mode") == "WITHDRAW"):
         generation(reviewed_rule)
     client, origin = connection()
     expected = precondition(

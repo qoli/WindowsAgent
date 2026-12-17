@@ -135,6 +135,10 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			}
 		}
 		out["panel"], out["selected"], out["tabCount"], out["layout"], out["section"] = u.panel, tab, 4, kind, section
+		if u.fault == "slow-open" && u.clicks == 1 && u.switchReads == 0 {
+			u.switchReads++
+			out["panel"], out["selected"], out["layout"] = "HUD", 0, "NONE"
+		}
 		if tab == 4 && in["gemViewport"] == true {
 			out["gemRows"] = []int{322}
 		}
@@ -441,6 +445,7 @@ func TestPoE2SnapshotEntryActions(t *testing.T) {
 		{"character", open, "CHARACTER", "KEYBOARD", "", "", "PANEL_MISMATCH", 0},
 		{"mode-changed", open, "HUD", "KEYBOARD", "", "", "PANEL_MISMATCH", 0},
 		{"guild", open, "HUD", "KEYBOARD", "", "", "NOT_FOUND", 0},
+		{"slow-open", open, "HUD", "KEYBOARD", "", "STASH", "", 1},
 		{"not-opened", open, "HUD", "KEYBOARD", "", "", "PANEL_MISMATCH", 1},
 		{"point", open, "HUD", "KEYBOARD", "", "", "schema", 0},
 	} {

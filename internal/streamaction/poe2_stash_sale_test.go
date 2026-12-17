@@ -1,0 +1,190 @@
+package streamaction
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/qoli/WindowsAgent/internal/pointeraction"
+)
+
+type saleWorld struct {
+	stash                                           *cleanupUI
+	shop                                            *vendorUI
+	closed                                          bool
+	gridLag, hudLag, labelLag, stashLag, staleStash bool
+	escapes                                         int
+}
+
+func (w *saleWorld) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	if !w.closed {
+		switch id {
+		case "poe2/observe-ui":
+			return json.Marshal(snapshotObject{"panel": "STASH", "selected": 2, "tabCount": 5, "layout": "NORMAL", "processId": 7, "capturedAt": w.stash.stamp(), "inputMode": "KEYBOARD"})
+		case "poe2/snapshot-key":
+			if in["key"] != "ESCAPE" {
+				panic("unexpected key")
+			}
+			w.escapes++
+			w.closed = true
+			return json.Marshal(snapshotObject{})
+		default:
+			if w.shop.fault == "slow-withdraw" && w.stash.clicks == 1 {
+				if id == "poe2/stash-grid" && !w.stashLag {
+					w.stashLag = true
+					w.stash.items[0].gone = false
+					defer func() { w.stash.items[0].gone = true }()
+				}
+				if id == "poe2/inventory-grid" && !w.staleStash {
+					w.staleStash = true
+					w.stash.bag[0] = 0
+					defer func() { w.stash.bag[0] = 1 }()
+				}
+			}
+			return w.stash.Call(ctx, id, in)
+		}
+	}
+	if id == "poe2/vendor-gold" || strings.HasPrefix(id, "poe2/vendor-price") {
+		panic("unexpected amount OCR")
+	}
+	if id == "poe2/gear-copy" {
+		hash := cleanupHash(1)
+		if w.shop.fault == "swap" {
+			hash = cleanupHash(2)
+		}
+		return json.Marshal(snapshotObject{"status": "FRESH", "fingerprint": hash, "fields": []string{"手套", "稀有", "同名測試"}, "sections": [][]string{{},
+			{"物品等級: 15"}}})
+	}
+	if id == "poe2/observe-ui" && w.shop.fault == "slow-hud" && !w.hudLag {
+		w.hudLag = true
+		return json.Marshal(snapshotObject{"panel": "STASH", "processId": 7, "inputMode": "KEYBOARD", "capturedAt": w.stash.stamp()})
+	}
+	if id == "poe2/stash-footprint" && in["column"] == int64(4) && w.shop.fault == "unresolved-other" {
+		return json.Marshal(snapshotObject{"processId": 7, "capturedAt": w.shop.stamp(), "width": 0, "height": 0})
+	}
+	r, err := w.shop.Call(ctx, id, in)
+	if err == nil && (id == "poe2/inventory-grid" || id == "poe2/observe-vendor") {
+		var out snapshotObject
+		if err := json.Unmarshal(r, &out); err != nil {
+			return nil, err
+		}
+		if id == "poe2/inventory-grid" {
+			cells := out["cells"].([]any)
+			if w.shop.fault == "covered-other" || w.shop.fault == "unresolved-other" || (w.shop.fault == "changed-other" && w.shop.sales == 0) {
+				cells[3] = "UNKNOWN"
+			}
+			if w.shop.sales == 1 && !w.gridLag && w.shop.fault == "slow-sale" {
+				cells[0] = "OCCUPIED"
+				w.gridLag = true
+			}
+		} else if in["mode"] == "LABEL" && w.shop.sales == 1 && (w.shop.fault == "no-label" || (w.shop.fault == "late-label" && !w.labelLag)) {
+			w.labelLag = true
+			out["state"] = "UNKNOWN"
+		}
+		return json.Marshal(out)
+	}
+	if id == "poe2/observe-ui" && err == nil {
+		var out snapshotObject
+		if err := json.Unmarshal(r, &out); err != nil {
+			return nil, err
+		}
+		out["titleAt"] = out["capturedAt"]
+		return json.Marshal(out)
+	}
+	return r, err
+}
+
+func TestPoE2StashSale(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg, err := Load(filepath.Join(root, "stash-sale"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ptr := func(n string) *pointeraction.Package {
+		p, e := pointeraction.Load(filepath.Join(root, n))
+		if e != nil {
+			t.Fatal(e)
+		}
+		return p
+	}
+	parts := loadCleanup(t)
+	for _, tc := range []struct {
+		fault           string
+		withdraw, sales int
+		want            string
+	}{
+		{"", 1, 1, ""},
+		{"later-page", 1, 1, ""},
+		{"expired-page", 0, 0, "WITHDRAW_DEADLINE"},
+		{"slow-withdraw", 1, 1, ""},
+		{"slow-hud", 1, 1, ""},
+		{"slow-sale", 1, 1, ""},
+		{"late-label", 1, 1, ""},
+		{"no-label", 1, 1, "VENDOR_HUD_LABEL_MISSING"},
+		{"covered-other", 1, 1, ""},
+		{"unresolved-other", 1, 0, "VENDOR_GRID_UNCERTAIN"},
+		{"changed-other", 1, 1, "VENDOR_BAG_DELTA"},
+		{"approval", 0, 0, "schema"},
+		{"swap", 1, 0, "SALE_TARGET_CHANGED"},
+		{"lost", 1, 1, "lost contact"},
+		{"bag", 1, 1, "VENDOR_BAG_DELTA"},
+		{"extra", 1, 1, "VENDOR_BAG_DELTA"},
+	} {
+		t.Run(tc.fault, func(t *testing.T) {
+			stash := cleanupFixture(parts, "NORMAL", "ok", nil)
+			stash.bag[0] = 0
+			stash.items = []cleanupPiece{{2, 2, 1, 1, 0, false}}
+			v := &vendorUI{state: "UNKNOWN", fault: tc.fault, clicker: ptr("vendor-click"), quick: ptr("vendor-quick-click")}
+			w := &saleWorld{stash: stash, shop: v}
+			args := snapshotObject{"expectedProcessId": 7, "confirmation": "SELL_SELECTED_FOR_GOLD", "modifier": "WIN_AS_CTRL", "items": []any{snapshotObject{"tabIndex": 2, "itemName": "同名測試", "quantity": 1, "fingerprint": cleanupHash(1)}}}
+			if tc.fault == "approval" {
+				delete(args, "confirmation")
+			}
+			rep := &fixtureReporter{}
+			runner := Runner{Sleep: immediateSleep}
+			if tc.fault == "later-page" || tc.fault == "expired-page" {
+				calls := 0
+				runner.Now = func() time.Time {
+					calls++
+					if calls == 1 || (tc.fault == "expired-page" && calls == 2) {
+						return time.Unix(0, 0)
+					}
+					return time.Unix(301, 0)
+				}
+			}
+			out, err := runner.Run(context.Background(), pkg, args, w, rep)
+			if tc.want == "" {
+				if err != nil || !strings.Contains(string(out), "\"HUD\"") || v.state != "UNKNOWN" {
+					t.Fatal(err, string(out))
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatal(tc.want, err)
+			}
+			pending, sold := 0, 0
+			for _, raw := range rep.payloads {
+				var event struct{ Phase string }
+				if err := json.Unmarshal(raw, &event); err != nil {
+					t.Fatal(err)
+				}
+				switch event.Phase {
+				case "SALE_PENDING":
+					pending++
+				case "SOLD":
+					sold++
+				}
+			}
+			if pending != v.sales || (sold == 1) != (tc.want == "" || tc.fault == "no-label") || sold > 1 {
+				t.Fatalf("pending=%d sold=%d clicks=%d", pending, sold, v.sales)
+			}
+			if w.escapes > 1 {
+				t.Fatal("replayed close")
+			}
+			if stash.clicks != tc.withdraw || v.sales != tc.sales {
+				t.Fatal(stash.clicks, v.sales)
+			}
+		})
+	}
+}

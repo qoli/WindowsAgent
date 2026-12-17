@@ -31,7 +31,7 @@ def matches(p, sig, start=0):
 def locate(p):
     found = None
     a, b = LABEL[1][0], LABEL[2][0]
-    for y in range(106):
+    for y in range(len(p)//384-23):
         for x in range(288):
             i = y*384+x
             if p[i+a]//65536 < 152 or p[i+b]//65536 >= 152:
@@ -69,38 +69,40 @@ def coin(p):
                 hits += 1
     return 110 <= hits and hits <= 560
 
+def glyph(pixels, bounds, index, dx, dy):
+    x,y,w,h = STRIPS[index]
+    left,top,stride,_ = bounds
+    start = (y+dy-top)*stride+x+dx-left
+    threshold,bright,dark = [NAME,TRADE,BYE][index]
+    misses = 0
+    for a,b in zip(bright,dark):
+        if pixels[start+a//w*stride+a%w]//65536 < threshold or pixels[start+b//w*stride+b%w]//65536 >= threshold:
+            misses += 1
+            if misses > 2:
+                return False
+    return True
+
 def anchored(parts, bounds, cx, cy):
     found = None
     for dy in range(cy-526-8,cy-526+9):
         for dx in range(cx-1218-8,cx-1218+9):
-            ok = True
-            for i,sig in enumerate([NAME,TRADE,BYE]):
-                x,y,w,h = STRIPS[i]
-                left,top,stride,_ = bounds[i]
-                start = (y+dy-top)*stride+x+dx-left
-                threshold,bright,dark = sig
-                misses = 0
-                for a,b in zip(bright,dark):
-                    if parts[i][start+a//w*stride+a%w]//65536 < threshold or parts[i][start+b//w*stride+b%w]//65536 >= threshold:
-                        misses += 1
-                        if misses > 2:
-                            ok = False
-                            break
-                if not ok:
-                    break
-            if ok:
+            if not glyph(parts[0],bounds[0],0,dx,dy):
+                continue
+            # The renderer rounds each baseline independently.
+            offsets = [[v for v in [-1,0,1] if glyph(parts[i],bounds[i],i,dx,dy+v)] for i in [1,2]]
+            if len(offsets[0]) == 1 and len(offsets[1]) == 1:
                 if found:
                     return None
-                found = (1496+dx,808+dy)
+                found = (1496+dx,808+dy+offsets[0][0])
     return found
 
 def main(ctx):
     label = ctx.inputs["mode"] == "LABEL"
-    bounds = [(1024,136,384,128)] if label else STRIPS
+    bounds = [(1024,136,384,160)] if label else STRIPS
     anchor = ctx.inputs["mode"] == "ANCHOR"
     if anchor:
         cx,cy = ctx.inputs["anchorX"],ctx.inputs["anchorY"]
-        bounds = [((x+cx-1218-8)//4*4,(y+cy-526-8)//4*4,w+20,h+20) for x,y,w,h in STRIPS[:3]]
+        bounds = [((x+cx-1218-8)//4*4,(y+cy-526-9)//4*4,w+20,h+24) for x,y,w,h in STRIPS[:3]]
     quote = ctx.inputs["mode"] == "QUOTE"
     if quote:
         bounds = STRIPS + [((ctx.inputs["textX"]-48)//4*4, (ctx.inputs["textY"]-20)//4*4, 48, 40)]

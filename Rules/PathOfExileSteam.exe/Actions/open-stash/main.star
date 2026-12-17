@@ -101,7 +101,14 @@ def main(ctx):
     # Read the actual layout after moving off the panel.
     action.call(id="poe2/stash-move", inputs={"expectedProcessId": pid, "x": 440, "y": 1136})
     task.sleep(milliseconds=180)
-    opened = fresh(pid, action.call(id="poe2/snapshot-panel", inputs={}), last["capturedAt"])
+    stamp = last["capturedAt"]
+    for attempt in range(3):
+        if attempt:
+            task.sleep(milliseconds=200)
+        opened = fresh(pid, action.call(id="poe2/snapshot-panel", inputs={}), stamp)
+        if opened["panel"] != "HUD" or opened["inputMode"] != "KEYBOARD":
+            break
+        stamp = opened["capturedAt"]
     if opened["panel"] != "STASH" or opened["inputMode"] != "KEYBOARD":
         fail("SNAPSHOT_PANEL_MISMATCH: expected keyboard stash")
     if opened["selected"] < 1 or opened["selected"] > opened["tabCount"]:

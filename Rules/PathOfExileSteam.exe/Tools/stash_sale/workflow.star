@@ -1,0 +1,91 @@
+# Parent owns the only invocation. Every stage uses the pinned PID and Rule.
+def stage(name, count):
+    stream.emit(type="action.poe2.stash-sale", payload=dict(stage=name,completed=count))
+
+def main(ctx):
+    a = ctx.inputs
+    pid,modifier = a["expectedProcessId"],a["modifier"]
+    if a["confirmation"] != "SELL_SELECTED_FOR_GOLD":
+        fail("SALE_AUTHORIZATION")
+    pages = {}
+    count = 0
+    for entry in a["items"]:
+        index = entry["tabIndex"]
+        count += entry["quantity"]
+        if count > 8 or not entry["itemName"].strip():
+            fail("SALE_SELECTION")
+        pages.setdefault(index,[]).append({k:v for k,v in entry.items() if k != "tabIndex"})
+
+    stage("OPEN_STASH",0)
+    panel = open_stash_main(dict(expectedProcessId=pid))["opened"]
+    tabs = panel["tabCount"]
+    if panel["processId"] != pid or max(pages.keys()) > tabs:
+        fail("SALE_TAB_MISSING")
+    targets,names = [],[]
+    stamp = panel["capturedAt"]
+    stage("WITHDRAW",0)
+    for index,entries in pages.items():
+        if panel["selected"] != index:
+            panel = select_stash_tab_main(dict(expectedProcessId=pid,expectedTab=panel["selected"],
+                tabCount=tabs,tabIndex=index,after=stamp))
+        if panel["selected"] != index or panel["layout"] not in ["NORMAL","QUAD"]:
+            fail("SALE_TAB")
+        moved = stash_withdraw_main(dict(expectedProcessId=pid,mode="WITHDRAW",modifier=modifier,
+            layout=panel["layout"],tabIndex=index,tabCount=tabs,items=entries,
+            confirmation="WITHDRAW_TO_BACKPACK_ONLY"))
+        if moved["result"] != "VERIFIED" or moved["verifiedAt"][:-1] <= stamp[:-1]:
+            fail("SALE_WITHDRAW")
+        stamp = moved["verifiedAt"]
+        for entry in entries:
+            for _ in range(entry["quantity"]):
+                names.append(entry["itemName"])
+        for v in moved["items"]:
+            targets.append({k:v[k] for k in ["inventoryRow","inventoryColumn","width","height","fingerprint"]})
+    if len(targets) != count:
+        fail("SALE_COUNT")
+    stage("CLOSE_STASH",0)
+    hud = close_panel_main(dict(expectedProcessId=pid,panel="STASH",after=stamp))
+    if hud["processId"] != pid or hud["inputMode"] != "KEYBOARD":
+        fail("SALE_HUD")
+    stage("OPEN_SHOP",0)
+    shop = vendor_trade_main(dict(expectedProcessId=pid, mode="OPEN"))
+    if shop["state"] != "SHOP" or shop["verifiedAt"][:-1] <= hud["capturedAt"][:-1]:
+        fail("SALE_SHOP")
+    stage("AUDIT",0)
+    audit = backpack_audit_main(dict(expectedProcessId=pid,modifier=modifier))
+    if audit["verifiedAt"][:-1] <= shop["verifiedAt"][:-1]:
+        fail("SALE_STALE_AUDIT")
+    seen = {}
+    for name,target in zip(names,targets):
+        pos = (target["inventoryRow"],target["inventoryColumn"])
+        matches = [v for v in audit["items"] if (v["inventoryRow"],v["inventoryColumn"]) == pos]
+        if pos in seen or len(matches) != 1 or matches[0]["name"] != name or any([matches[0][k] != v for k,v in target.items()]):
+            fail("SALE_TARGET_CHANGED")
+        seen[pos] = True
+    # Retain only uncertain cells actually covered by a verified hover/copy.
+    covered = []
+    for item in audit["items"]:
+        origin = (item["inventoryRow"]-1)*12 + item["inventoryColumn"]-1
+        for y in range(item["height"]):
+            for x in range(item["width"]):
+                i = origin + y*12 + x
+                if audit["cells"][i] == "UNKNOWN":
+                    covered.append(i)
+    sold = []
+    for name,target in zip(names,targets):
+        stage("SELL",len(sold))
+        result = vendor_sale_main(dict(expectedProcessId=pid,modifier=modifier,item=target,
+            mode="DIRECT",auditedUnknown=covered,confirmation="SELL_ONE_FOR_GOLD",reviewedAt=audit["verifiedAt"]))
+        if result["result"] != "SOLD" or result["name"] != name:
+            fail("SALE_RECEIPT")
+        sold.append(result)
+        origin = (target["inventoryRow"]-1)*12 + target["inventoryColumn"]-1
+        cleared = [origin+y*12+x for y in range(target["height"]) for x in range(target["width"])]
+        covered = [i for i in covered if i not in cleared]
+    stage("CLOSE_SHOP",len(sold))
+    closed = close_vendor_main(dict(expectedProcessId=pid))
+    if closed["state"] != "HUD" or closed["verifiedAt"][:-1] <= sold[-1]["verifiedAt"][:-1]:
+        fail("SALE_CLOSE")
+    stage("VERIFIED",len(sold))
+    return dict(processId=pid, source="resident-wgc", result="VERIFIED",state="HUD",
+                verifiedAt=closed["verifiedAt"],sold=sold)

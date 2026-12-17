@@ -36,7 +36,7 @@ def inspect(s, i, cell):
     if not w or not h or col+w>12 or row+h>5:
         return "SHAPE"
     area = [i+12*y+x for y in range(h) for x in range(w)]
-    if any([j in s["used"] or s["cells"][j] != "OCCUPIED" for j in area]):
+    if any([j in s["used"] or s["cells"][j] == "EMPTY" for j in area]):
         return "SHAPE"
     event(s,"COPY",i+1)
     result = action.call(id="poe2/gear-copy",inputs=dict(point,modifier=s["modifier"]))
@@ -64,7 +64,7 @@ def main(ctx):
         if i in s["used"] or state == "EMPTY":
             continue
         cell = dict(inventoryRow=i//12+1, inventoryColumn=i%12+1)
-        reason = "UNKNOWN" if state=="UNKNOWN" else inspect(s,i,cell)
+        reason = inspect(s,i,cell)
         if reason:
             gaps.append(dict(cell,reason=reason))
     event(s,"VERIFY",60)

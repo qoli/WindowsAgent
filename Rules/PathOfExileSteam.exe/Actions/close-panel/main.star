@@ -11,7 +11,16 @@ def main(ctx):
     })
     action.call(id="poe2/snapshot-key", inputs={"key": key})
     task.sleep(milliseconds=750 if p["inputMode"] == "CONTROLLER" else 350)
-    after = action.call(id="poe2/observe-ui", inputs=inputs)
-    if after["panel"] != "HUD" or after["inputMode"] == "UNKNOWN" or after["titleAt"][:-1] <= p["capturedAt"][:-1]:
-        fail("SNAPSHOT_PANEL_MISMATCH: expected fresh HUD")
-    return after
+    stamp = p["capturedAt"]
+    for attempt in range(3):
+        if attempt:
+            task.sleep(milliseconds=200)
+        after = action.call(id="poe2/observe-ui", inputs=inputs)
+        if after["processId"] != inputs["expectedProcessId"] or after.get("titleAt", after["capturedAt"])[:-1] <= stamp[:-1]:
+            fail("SNAPSHOT_STALE_FRAME")
+        if after["panel"] == "HUD" and after["inputMode"] != "UNKNOWN":
+            return after
+        if after["panel"] != p["panel"] or after["inputMode"] != p["inputMode"]:
+            break
+        stamp = after["capturedAt"]
+    fail("SNAPSHOT_PANEL_MISMATCH: expected fresh HUD")

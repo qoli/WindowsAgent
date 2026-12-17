@@ -28,3 +28,5 @@ prove the panel is open but cannot prove contents. Report the panel and
 label evidence. A click alone proves nothing. Stop on mismatch, cancellation
 or failure. The host releases the button. No pathfinding, item clicks,
 clipboard access, repeated input or compensating clicks.
+
+After the one click, only a still visible keyboard HUD allows two additional panel reads, 200 ms apart. Never reissue input.

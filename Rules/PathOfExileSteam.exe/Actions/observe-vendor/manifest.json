@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 2,
+  "version": 4,
   "title": "Identify Doryani dialogue, nameplate or trade tab",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
@@ -14,7 +14,7 @@
       ],
       "captureMode": "resident-wgc",
       "maxCalls": 1,
-      "maxPixels": 49152
+      "maxPixels": 61440
     }
   },
   "limits": {

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 2,
+  "version": 3,
   "title": "Click a verified vendor control",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

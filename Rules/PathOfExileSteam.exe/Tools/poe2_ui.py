@@ -17,6 +17,7 @@ READERS = {OBSERVE: FINITE, VENDOR: "windows-observation-v1"}
 PARAMETERS = {
     OBSERVE: (),
     VENDOR: ("mode",),
+    "poe2/close-vendor": (),
     "poe2/vendor-trade": ("mode",),
     "poe2/ensure-keyboard-ui": (),
     "poe2/open-stash": (),

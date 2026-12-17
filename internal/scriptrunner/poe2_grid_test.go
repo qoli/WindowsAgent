@@ -136,7 +136,7 @@ func TestPoE2GridBrightFlaskNeedsBothBlueMargins(t *testing.T) {
 		for _, tc := range []struct {
 			name, want string
 		}{
-			{"glass", "OCCUPIED"}, {"plain", "UNKNOWN"}, {"one-side", "UNKNOWN"},
+			{"wide", "OCCUPIED"}, {"wide-broken", "UNKNOWN"}, {"wide-dim", "UNKNOWN"}, {"glass", "OCCUPIED"}, {"plain", "UNKNOWN"}, {"one-side", "UNKNOWN"},
 			{"broken-edge", "UNKNOWN"}, {"dim-centre", "UNKNOWN"}, {"grey-edge", "UNKNOWN"},
 		} {
 			t.Run(fmt.Sprintf("%v/%s", pad, tc.name), func(t *testing.T) {
@@ -153,6 +153,18 @@ func TestPoE2GridBrightFlaskNeedsBothBlueMargins(t *testing.T) {
 					}
 					for _, centre := range []int{1731, 1942, 2503} {
 						dx := x - centre
+						if dx >= -34 && dx <= 32 && (tc.name == "wide" || tc.name == "wide-broken" || tc.name == "wide-dim") {
+							if tc.name == "wide-broken" && dx == -33 && y == 898 {
+								return 0x656565
+							}
+							if tc.name == "wide-dim" && dx == 0 {
+								return 0x191919
+							}
+							if dx <= -33 || dx >= 31 {
+								return 0x0e0d42
+							}
+							return 0x656565
+						}
 						if dx < -32 || dx > 32 {
 							continue
 						}

@@ -231,12 +231,20 @@ their owning SKILL.md. Use the public Action contract for Windows execution.
 
 ## Doryani and a single approved gold sale
 
+For a user-authorized end-to-end sale use [stash-sale](../Skills/poe2-items/SKILL.md#authorized-batch).
+Its [build script](stash_sale/build.py) links the standalone stages into one
+PC streaming package. Run it after a stage change and use `--check` in tests.
+The stream uses DIRECT without price or balance OCR. To sell an approved
+backpack item independently use mode DIRECT with the PREVIEW inputs below
+plus confirmation SELL_ONE_FOR_GOLD. Require SOLD and the exact bag change.
+For independent steps or a quote without a sale use the following calls.
+
 Use [the panel client](poe2_ui.py) with a fresh native capture for each
 operation. At the Traditional Chinese keyboard HUD near the hideout stash,
 `poe2/observe-vendor` with mode `LABEL` locates the nameplate. Mode
 `PANEL` distinguishes DIALOGUE, SHOP and BUYBACK. UNKNOWN is inconclusive.
-Use `poe2/vendor-trade` with mode `OPEN` from HUD, or `CLOSE` from
-unobstructed stock or buyback. Neither action buys or sells. Example:
+Use `poe2/vendor-trade` with mode `OPEN` from HUD, or `poe2/close-vendor` with empty
+inputs from unobstructed stock or buyback. Neither action buys or sells. Example:
 
 ```sh
 jq '{capture:., actionId:"poe2/vendor-trade", inputs:{mode:"OPEN"}}' frame.json |

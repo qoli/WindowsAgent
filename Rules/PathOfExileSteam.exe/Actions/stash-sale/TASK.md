@@ -1,0 +1,24 @@
+# Sell an authorized selection to Doryani in one stream
+
+Exclusive Traditional Chinese keyboard HUD near the personal stash in the
+hideout. Empty pointer, pinned tabs, clipboard overwrite and explicit sale
+scope. Bind the Steam PID, Ctrl mapping, numbered NORMAL or QUAD tabs and
+1–8 whole objects by name and quantity. Supply fingerprints to disambiguate.
+This sells immediately at the NPC price without reading amounts. Never run for advice.
+
+One foreground-bound invocation owns opening, tab selection and withdrawal,
+closing the stash, opening Doryani, auditing the backpack, selling each verified
+item via DIRECT and checking exact backpack changes, closing and checking HUD. The model chooses items.
+Only matched withdrawal destinations can be sold. Preserve stage events
+and QUICK_CLICK, ITEM_VERIFIED, SALE_PENDING and SOLD. A lost or cancelled
+stream may have transferred or sold some items. Inspect current evidence,
+never replay a click or batch. Close failure cannot undo prior sales.
+
+The linked package contains only finite child calls. Rebuild with
+python3 Tools/stash_sale/build.py from this Rule workspace after stage changes.
+The generator namespaces stage functions and composes schemas. The parent
+invocation replaces separate receipt IDs. The audit clock starts at audit.
+
+Verify uncertain destination cells by origin, hover extent and fresh fingerprint, never by icon appearance alone.
+
+Read-only settling is bounded by each linked stage. No retry of commands. Only unchanged UNKNOWN cells inside successfully audited rectangles can be preserved alongside the sale target. An unresolved cell outside these rectangles still blocks sale.

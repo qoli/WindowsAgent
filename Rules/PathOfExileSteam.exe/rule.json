@@ -93,6 +93,16 @@
       },
       "registrableAs": []
     },
+    "poe2/stash-sale": {
+      "path": "Actions/stash-sale",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
     "poe2/stash-withdraw": {
       "path": "Actions/stash-withdraw",
       "runtime": "windows-streaming-action-v1",
@@ -734,6 +744,16 @@
     },
     "poe2/vendor-trade": {
       "path": "Actions/vendor-trade",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/close-vendor": {
+      "path": "Actions/close-vendor",
       "runtime": "windows-streaming-action-v1",
       "execution": {
         "completion": "stream",

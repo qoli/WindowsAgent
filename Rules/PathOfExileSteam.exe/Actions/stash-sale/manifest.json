@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "version": 4,
+  "title": "Sell selected stash items to Doryani and return to HUD",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "eventSchema": "event.schema.json",
+  "limits": {
+    "maxSteps": 12000000,
+    "maxOutputBytes": 16384,
+    "maxEventBytes": 4096,
+    "maxSleepMs": 750
+  },
+  "entrypoint": "main.star",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json",
+    "event.schema.json"
+  ]
+}

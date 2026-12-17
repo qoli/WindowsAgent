@@ -5,6 +5,12 @@ vendor-trade OPEN, no overlay, default Traditional Chinese 2560×1440, a
 fresh backpack-audit entry and clipboard permission.
 The trusted Harness binds actual inventory origin, dimensions and full
 fingerprint, never a stash coordinate. Check the highlighted footprint before quoting.
+DIRECT requires SELL_ONE_FOR_GOLD and accepts the NPC price. Check the
+stock panel, footprint and fresh copied fingerprint immediately before the
+mapped Ctrl-click. Verify stock remains open and only the intended cells
+became empty. No price or balance OCR. Emit SALE_PENDING and SOLD without
+amounts. Never retry. The following quote path is optional.
+
 PREVIEW parks, reads the backpack, balance, fresh hover copy and gold
 offer. No clicks. APPLY requires authorization covering the quoted
 item and amount. Repeat all checks including the starting balance. Read
@@ -15,4 +21,8 @@ This is the immediate sale boundary. No retry, alternate gesture, buyback
 or rollback. SALE_PENDING is intent only. On interruption inspect both
 panels and gold. SOLD requires exact footprint removal, unchanged remaining
 occupancy, stock page and balance increase equal to the quoted price.
-This is one item per invocation. A supervisor may stop between sales.
+For all modes this is one item per invocation. A supervisor may stop between sales.
+
+Inside the selected rectangle only, UNKNOWN requires the same guarded footprint and fresh fingerprint as occupied cells. Require exact EMPTY after sale.
+
+After one click, allow two more stock and grid observations 200 ms apart for unchanged or partially cleared target cells. Other changes fail immediately. Within stash-sale only, unrelated UNKNOWN cells are allowed solely when covered by the same audit and unchanged across the sale.

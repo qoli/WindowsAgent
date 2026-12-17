@@ -32,11 +32,11 @@ def rail(pixels):
             return True
     return False
 
-def blue_margins(pixels, x):
+def blue_margins(pixels, x, offsets):
     # Wide glass bodies leave only a few pixels of the slot background.
     # Check both sides within the cell, outside the grid lines.
     for y in range(0, 12, 2):
-        for dx in [-32, -30, 28, 30]:
+        for dx in offsets:
             p = pixels[y*848 + x + dx]
             blue = p % 256
             if blue < 48 or blue - max(p // 65536, (p // 256) % 256) < 32:
@@ -75,7 +75,10 @@ def cell(pixels, x, right_occupied=False):
     if (right_occupied and dark > 15 and dark <= 22 and mid >= 150 and
         colour >= 80 and lit >= 36 and shaded_icon(pixels, x)):
         return "OCCUPIED"
-    if mid == 180 and lit >= 150 and blue_margins(pixels, x):
+    if mid == 180 and lit >= 150 and blue_margins(pixels, x, [-32, -30, 28, 30]):
+        return "OCCUPIED"
+    # Wide flask glass fills the inner margins. Require a fully lit strip.
+    if lit == 180 and blue_margins(pixels, x, [-34, -33, 31, 32]):
         return "OCCUPIED"
     return "UNKNOWN"
 

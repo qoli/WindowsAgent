@@ -15,13 +15,13 @@ def shop(s, quote=None):
     if r["state"] != ("QUOTE" if quote else "SHOP"):
         fail("VENDOR_NOT_STOCK_OR_NO_COIN")
 
-def board(s):
+def board(s, target=[]):
     r = action.call(id="poe2/inventory-grid", inputs={"layout":"KEYBOARD"})
     if len(r["times"]) != 6 or r["source"] != "resident-wgc" or len(r["cells"]) != 60:
         fail("VENDOR_GRID")
     for stamp in r["times"]:
         fresh(s, r["processId"], stamp)
-    if any([v not in ["EMPTY", "OCCUPIED"] for v in r["cells"]]):
+    if any([v not in ["EMPTY", "OCCUPIED"] and i not in target for i,v in enumerate(r["cells"])]):
         fail("VENDOR_GRID_UNCERTAIN")
     return r["cells"]
 
@@ -77,13 +77,19 @@ def offer(s, dest):
     return result
 
 def emit(s, phase, gold, price):
-    stream.emit(type="action.poe2.vendor-sale", payload=dict(phase=phase, capturedAt=s["at"], gold=gold, price=price))
+    payload = dict(phase=phase, capturedAt=s["at"])
+    if gold != None:
+        payload.update(gold=gold,price=price)
+    stream.emit(type="action.poe2.vendor-sale", payload=payload)
 
 def main(ctx):
     a = ctx.inputs
     item = a["item"]
     pid = a["expectedProcessId"]
-    apply = a["mode"] == "APPLY"
+    direct = a["mode"] == "DIRECT"
+    apply = direct or a["mode"] == "APPLY"
+    if direct and a["confirmation"] != "SELL_ONE_FOR_GOLD":
+        fail("VENDOR_AUTHORIZATION")
     s = {"pid":pid, "at":a.get("reviewedAt",""), "park":dict(expectedProcessId=pid,x=2170,y=1170)}
     row,col = item["inventoryRow"]-1,item["inventoryColumn"]-1
     if row+item["height"]>5 or col+item["width"]>12:
@@ -91,15 +97,19 @@ def main(ctx):
     dest = dict(expectedProcessId=pid,x=X[col],y=Y[row])
     park(s)
     shop(s)
-    expected = list(board(s))
+    area = [(row+y)*12+col+x for y in range(item["height"]) for x in range(item["width"])]
+    # Only the linked workflow can supply evidence from its own audit.
+    covered = a.get("auditedUnknown", [])
+    initial = board(s, area + covered)
+    expected = list(initial)
     for dy in range(item["height"]):
         for dx in range(item["width"]):
             i = (row+dy)*12+col+dx
-            if expected[i] != "OCCUPIED":
+            if expected[i] not in ["OCCUPIED","UNKNOWN"]:
                 fail("VENDOR_ITEM_MISSING")
             expected[i] = "EMPTY"
-    before = balance(s)
-    if apply and (a["confirmation"] != "SELL_ONE_FOR_GOLD" or a["expectedGold"] != before):
+    before = None if direct else balance(s)
+    if apply and not direct and (a["confirmation"] != "SELL_ONE_FOR_GOLD" or a["expectedGold"] != before):
         fail("VENDOR_BALANCE_CHANGED")
     shop(s)
     action.on_failure(id="poe2/inventory-move", inputs=s["park"])
@@ -109,9 +119,9 @@ def main(ctx):
     fresh(s,box["processId"],box["capturedAt"])
     if (box["width"],box["height"]) != (item["width"],item["height"]):
         fail("VENDOR_FOOTPRINT_CHANGED")
-    quote = offer(s, dest)
-    price = quote[0]
-    if apply and a["expectedPrice"] != price:
+    quote = None if direct else offer(s, dest)
+    price = None if direct else quote[0]
+    if apply and not direct and a["expectedPrice"] != price:
         fail("VENDOR_PRICE_CHANGED")
     start = task.elapsed_milliseconds()
     copy = action.call(id="poe2/gear-copy", inputs=dict(dest,modifier=a["modifier"]))
@@ -120,7 +130,8 @@ def main(ctx):
     shop(s, quote)
     if task.elapsed_milliseconds()-start > 1500:
         fail("VENDOR_EXPIRED")
-    emit(s,"QUOTE",before,price)
+    if not direct:
+        emit(s,"QUOTE",before,price)
     action.clear_on_failure()
     if apply:
         emit(s,"SALE_PENDING",before,price)
@@ -128,16 +139,32 @@ def main(ctx):
         task.sleep(milliseconds=450)
     park(s)
     shop(s)
-    after = balance(s)
-    if after != before+(price if apply else 0):
+    after = None if direct else balance(s)
+    if not direct and after != before+(price if apply else 0):
         fail("VENDOR_GOLD_DELTA")
-    if apply and board(s) != expected:
-        fail("VENDOR_BAG_DELTA")
+    if apply:
+        previous = initial
+        for attempt in range(3):
+            if attempt:
+                task.sleep(milliseconds=200)
+                shop(s)
+            current = board(s, area + covered)
+            if current == expected:
+                break
+            # Never mask unrelated changes or the return of a cleared cell.
+            for i,v in enumerate(current):
+                if v != previous[i] and (i not in area or v != "EMPTY"):
+                    fail("VENDOR_BAG_DELTA")
+            previous = current
+        if current != expected:
+            fail("VENDOR_BAG_DELTA")
     shop(s)
     if apply:
         emit(s,"SOLD",after,price)
-    return dict(processId=pid, source="resident-wgc", mode=a["mode"], item=item,
+    receipt = dict(processId=pid, source="resident-wgc", mode=a["mode"], item=item,
                 result="SOLD" if apply else "QUOTED", name=copy["fields"][2],
                 modifier=a["modifier"], openInvocationId=a["openInvocationId"],
-                auditInvocationId=a["auditInvocationId"],price=price,
-                goldBefore=before, goldAfter=after, verifiedAt=s["at"])
+                auditInvocationId=a["auditInvocationId"],verifiedAt=s["at"])
+    if not direct:
+        receipt.update(price=price,goldBefore=before,goldAfter=after)
+    return receipt

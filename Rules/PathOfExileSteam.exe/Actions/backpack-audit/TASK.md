@@ -8,3 +8,5 @@ and after inspection. Measure each highlighted rectangle with origin guards.
 Copy one full description per resolved item. Adjacent identical items stay
 separate. PARTIAL preserves uncertain cells. Stop on grid change or timeout.
 The fingerprint describes visible content. A later move or sale must recheck it.
+
+Skip only empty or already covered slots. Resolve an uncertain origin or interior by guarded hover and fresh copy. Preserve raw cell states for comparison.

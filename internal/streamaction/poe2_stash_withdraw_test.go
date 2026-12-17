@@ -305,6 +305,9 @@ func (u *cleanupUI) Call(ctx context.Context, id string, in snapshotObject) (jso
 				cells[i] = "OCCUPIED"
 			}
 		}
+		if (u.fault == "glass" || u.fault == "wrong-glass") && u.clicks > 0 {
+			cells[29] = "UNKNOWN"
+		}
 		if u.fault == "uncertain" || (u.fault == "pending" && u.clicks > 0) {
 			cells[58] = "UNKNOWN"
 		}
@@ -315,6 +318,13 @@ func (u *cleanupUI) Call(ctx context.Context, id string, in snapshotObject) (jso
 	case "poe2/stash-move", "poe2/inventory-move":
 		u.x, u.y = int(in["x"].(int64)), int(in["y"].(int64))
 	case "poe2/stash-footprint":
+		if in["layout"] == "BACKPACK" && in["checkOrigin"] == true && in["row"] == int64(2) && in["column"] == int64(6) {
+			out["width"], out["height"] = 2, 4
+			if u.fault == "wrong-glass" {
+				out["height"] = 3
+			}
+			break
+		}
 		if in["checkOrigin"] != true || in["layout"] != u.layout {
 			return nil, errors.New("origin must be checked")
 		}
@@ -594,12 +604,12 @@ func TestPoE2StashProgress(t *testing.T) {
 	for _, tc := range []struct {
 		name, phase string
 		clicks      int
-	}{{"uncertain", "BAG_PRECLICK", 0}, {"pending", "BAG_PENDING", 1}, {"ok", "ITEM_VERIFIED", 2}, {"no-update", "WITHDRAW_SOURCE_CHANGED", 0}} {
+	}{{"uncertain", "BAG_PRECLICK", 0}, {"pending", "BAG_PENDING", 1}, {"ok", "ITEM_VERIFIED", 2}, {"glass", "ITEM_VERIFIED", 2}, {"wrong-glass", "WITHDRAW_DESTINATION_SHAPE", 1}, {"no-update", "WITHDRAW_SOURCE_CHANGED", 0}} {
 		u := cleanupFixture(p, "NORMAL", tc.name, nil)
 		in := u.inputs(true)
 		rep := &fixtureReporter{}
 		out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), u.main, in, u, rep)
-		if !strings.Contains(fmt.Sprintf("%s %v", rep.payloads, err), tc.phase) || u.clicks != tc.clicks || (tc.name == "ok") != (err == nil) {
+		if !strings.Contains(fmt.Sprintf("%s %v", rep.payloads, err), tc.phase) || u.clicks != tc.clicks || (tc.name == "ok" || tc.name == "glass") != (err == nil) {
 			t.Fatal(tc, err, string(out))
 		}
 		if strings.HasPrefix(tc.phase, "BAG_") && !strings.Contains(err.Error(), "R5C11") {

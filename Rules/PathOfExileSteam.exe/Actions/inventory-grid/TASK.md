@@ -20,3 +20,7 @@ For a shaded multi-cell icon require an independently occupied right
 neighbour, 16–22 dark, at least 150 mid, 80 coloured and 36 lit samples,
 and an unbroken four-sample blue left band on all six lines. Never cascade
 neighbour deductions. Do not change EMPTY thresholds or infer identity.
+
+For a wide flask with all 180 samples lit, the same six-line blue test
+may instead match the outer in-cell pairs at offsets -34,-33 and +31,+32.
+Require all four samples on every line. This only establishes occupancy.

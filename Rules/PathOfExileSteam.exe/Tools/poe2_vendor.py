@@ -36,7 +36,7 @@ def receipt(action, ref, capture, now, limit):
 def prepare(request, now):
     fields(request, ["capture", "mode", "inputs"])
     capture, mode, args = request["capture"], request["mode"], request["inputs"]
-    require(mode in ("PREVIEW", "APPLY"), "VENDOR_MODE")
+    require(mode in ("PREVIEW", "APPLY", "DIRECT"), "VENDOR_MODE")
     version = None
     if mode == "APPLY":
         fields(args, ["previewInvocationId", "confirmation", "fingerprint", "price"])
@@ -55,7 +55,9 @@ def prepare(request, now):
         )
         source = plan
     else:
-        fields(args, ["openInvocationId", "auditInvocationId", "item"])
+        fields(args, ["openInvocationId", "auditInvocationId", "item"] + (["confirmation"] if mode == "DIRECT" else []))
+        if mode == "DIRECT":
+            require(args["confirmation"] == "SELL_ONE_FOR_GOLD", "VENDOR_APPROVAL")
         source = args
     opening = source["openInvocationId"]
     shop, _ = receipt(TRADE, opening, capture, now, 600)
@@ -108,6 +110,8 @@ def prepare(request, now):
             expectedGold=plan["goldBefore"],
             confirmation=args["confirmation"],
         )
+    if mode == "DIRECT":
+        inputs["confirmation"] = args["confirmation"]
     return inputs, version
 
 
@@ -119,9 +123,10 @@ def run(request, *, on_event=None):
         SALE, inputs, expected_version=version, reviewed_rule=rule, on_event=on_event
     )
     out = report["output"]
+    direct = inputs["mode"] == "DIRECT"
     apply = inputs["mode"] == "APPLY"
     require(
-        out["result"] == ("SOLD" if apply else "QUOTED")
+        out["result"] == ("SOLD" if apply or direct else "QUOTED")
         and out["processId"] == inputs["expectedProcessId"]
         and all(
             out[k] == inputs[k]
@@ -133,7 +138,7 @@ def run(request, *, on_event=None):
                 "auditInvocationId",
             )
         )
-        and out["goldAfter"] - out["goldBefore"] == (out["price"] if apply else 0)
+        and (direct or out["goldAfter"] - out["goldBefore"] == (out["price"] if apply else 0))
         and (
             not apply
             or (out["goldBefore"], out["price"])

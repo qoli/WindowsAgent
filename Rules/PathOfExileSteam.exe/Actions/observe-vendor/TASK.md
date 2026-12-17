@@ -5,10 +5,12 @@ Require the current process and a clear default keyboard view. PANEL checks
 fixed stroke samples for the Doryani dialogue and its trade and goodbye
 options, or the shop and inventory titles plus active stock or buyback tab.
 SHOP identifies a layout shared by vendors, not a name. DIALOGUE identifies
-Doryani. LABEL searches the central hideout strip (1024,136,384,128) for one
+Doryani. LABEL searches the central hideout strip (1024,136,384,160) for one
 isolated 多里亞尼 nameplate near the stash. ANCHOR checks all three glyph signatures at the same unique translation
 within eight pixels of a PP-OCR title centre. It returns the verified trade
 centre. LABEL returns the nameplate centre.
 UNKNOWN covers missing, covered, moved or ambiguous visual evidence. A label
 can remain visible during dialogue. Never treat it alone as proof of HUD.
 QUOTE additionally verifies the gold stack to the left of a detected price in the same SHOP frame. It never reads or clicks the item.
+
+Allow one pixel of independent vertical rounding for each option, with unique matches.

@@ -66,7 +66,7 @@ def dialogue(s):
     if r["state"] != "DIALOGUE":
         return None
     x,y = r["x"],r["y"]
-    if abs(x-cx-278)>8 or abs(y-cy-282)>8 or x<1424 or y<736:
+    if abs(x-cx-278)>8 or abs(y-cy-282)>9 or x<1424 or y<736:
         fail("VENDOR_DIALOGUE_LAYOUT")
     return {"購買或販賣物品":(x,y),"再會":(x+54,y+64)}
 
@@ -95,13 +95,14 @@ def main(ctx):
         state = "DIALOGUE"
     elif mode == "OPEN":
         require_ui(s, "HUD")
-        if observe(s)["state"] != "UNKNOWN" or dialogue(s):
+        if observe(s)["state"] in ["SHOP","BUYBACK"]:
             fail("VENDOR_ALREADY_OPEN")
-        point = observe(s, "LABEL")
-        if point["state"] != "LABEL":
-            fail("VENDOR_NO_LABEL")
-        require_ui(s, "HUD")
-        click(s, "LABEL", point["x"], point["y"], "LABEL")
+        if not dialogue(s):
+            point = observe(s, "LABEL")
+            if point["state"] != "LABEL":
+                fail("VENDOR_NO_LABEL")
+            require_ui(s, "HUD")
+            click(s, "LABEL", point["x"], point["y"], "LABEL")
         verify_dialogue(s, "TRADE")
         wait_for(s, ["SHOP"])
         require_ui(s, "INVENTORY")
