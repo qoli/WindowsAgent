@@ -25,6 +25,23 @@ Rules/PathOfExileSteam.exe/Tools/harness.sh build-progress < "$profile/snapshot.
 Read `build.guide` on stdout. For `unbound` report that this character has
 no saved Build. Never borrow another character's guide or collection selection.
 
+## Compare owned gear before shopping
+
+Read the [decision record](../poe2-items/references/decisions.md) for
+reserved items, crafting goals and changes since the last snapshot.
+
+For equipment advice, read the matching snapshot's `stash.json_path`
+and [item coverage](../poe2-snapshot/references/evidence.md) first. Check
+the actual descriptions for compatible upgrades, including items on sale
+and combinations that preserve attribute and resistance requirements.
+Compare against equipped gear and the selected stage. Report tab index,
+row and column for useful candidates. Use [PoB2](../poe2-simulator/SKILL.md)
+for supported comparisons with complete inputs. Never invent missing stats
+or pass clipboard text as a GGG item. State the snapshot age and gaps,
+including legacy headers. Missing evidence cannot rule out owned upgrades.
+Recommend purchases only after considering available owned alternatives.
+Do not withdraw, delist or sell items as part of a recommendation.
+
 ## Save a chosen guide
 
 When the player chooses or changes a Mobalytics [Build](../poe2-build-search/SKILL.md),

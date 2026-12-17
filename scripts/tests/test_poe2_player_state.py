@@ -76,6 +76,21 @@ def campaign_fixture():
     }
 
 
+class ItemCoverageTests(unittest.TestCase):
+    def test_detailed_legacy_and_unresolved_are_distinct(self):
+        item = dict(name="Example", sections=[[], ["品質: +10%"]], fingerprint="a" * 64)
+        tabs = [
+            dict(index=1, result="PARTIAL", unresolved=[{"row": 4}],
+                 items=[dict(item, row=1), dict(item, row=2), {"name": "Legacy"}]),
+            dict(index=2, result="IMAGE", items=None),
+            dict(index=3, result="COMPLETE", items=[{"name": "Legacy"}]),
+        ]
+        self.assertEqual(offline.item_coverage({"tabs": tabs}), [
+            dict(index=1, result="PARTIAL", identified=3, detailed=2, headerOnly=1),
+            dict(index=3, result="COMPLETE", identified=1, detailed=0, headerOnly=1),
+        ])
+
+
 @unittest.skipUnless(
     os.environ.get("POE2_TEST_PROFILE"), "requires a private saved snapshot and guide"
 )

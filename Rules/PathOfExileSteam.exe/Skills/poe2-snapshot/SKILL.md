@@ -1,6 +1,6 @@
 ---
 name: poe2-snapshot
-description: Take or refresh the character, stash and Currency snapshot in one stream, read a saved snapshot, or count fixed Currency slots.
+description: Take or refresh the character, stash item descriptions and Currency snapshot in one stream, read saved item details for offline review, or count fixed Currency slots.
 ---
 
 For targeted cut support or uncut gem lookup use [poe2-gems](../poe2-gems/SKILL.md).
@@ -44,10 +44,16 @@ leave the profile untouched. Otherwise pass `name` and the unchanged
 Rules/PathOfExileSteam.exe/Tools/harness.sh player-state < panel.json
 ```
 
-Report the saved paths, times, coverage and gaps. Compare each gem tab's
+For advice, read the [decision record](../poe2-items/references/decisions.md)
+alongside the snapshot. Preserve it across refreshes.
+Report the saved paths, times, coverage and gaps. Read the saved
+[item descriptions and coverage](references/evidence.md) before recommending
+vendor sales, salvage, market listings or disenchantment. Use each fresh
+copy's sections for visible stats. Do not repeat a page review to collect
+details already in the snapshot. Compare each gem tab's
 footer with fresh identified copies. A gap cannot prove a gem is absent.
 The [player profile](../poe2-player-profile/SKILL.md) owns GGG data and
-[stash review](../poe2-items/SKILL.md) owns detailed modifiers.
+[item operations](../poe2-items/SKILL.md) owns separate live verification and transfers.
 
 ## Read existing evidence or Currency alone
 

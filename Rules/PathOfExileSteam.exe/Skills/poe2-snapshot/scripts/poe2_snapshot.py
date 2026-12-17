@@ -216,7 +216,8 @@ def snapshot(inputs, *, run=invoke, capture=capture_native):
         stash["currencyImage"] = save_image(folder, "currency.png", image, info)
     path = folder / "stash.json"
     path.write_text(
-        json.dumps(stash, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        json.dumps(stash, ensure_ascii=False, separators=(",", ":")) + "\n",
+        encoding="utf-8",
     )
     return {"characterImage": character, "stash": {**stash, "json_path": str(path)}}
 

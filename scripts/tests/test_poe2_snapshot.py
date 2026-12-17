@@ -138,6 +138,10 @@ class Snapshot(unittest.TestCase):
             )
 
     def test_two_crops_and_only_stash_json(self):
+        self.stash["tabs"][0]["items"][0].update(
+            sections=[["皮革手套"], ["品質: +10%"], ["+50 最大生命"]],
+            fingerprint="a" * 64,
+        )
         result = self.run_snapshot()
         self.assertEqual(self.count, 2)
         char, stash = result["characterImage"], result["stash"]

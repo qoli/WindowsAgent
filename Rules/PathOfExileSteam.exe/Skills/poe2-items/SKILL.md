@@ -5,8 +5,13 @@ description: Inspect a PoE2 stash tab, withdraw named items, audit backpack cont
 
 # Item operations
 
+Read the [decision record](references/decisions.md) before choosing items
+or starting a transfer. Reconcile interrupted batches against fresh evidence.
+Record verified outcomes and any pending clicks before ending the task.
+
 The supervising model chooses items and evaluates their worth. Use supplied
-evidence offline for advice. For live operations use the Python 3
+evidence offline for advice. For saved item descriptions and coverage
+follow [snapshot](../poe2-snapshot/SKILL.md). For live operations use the Python 3
 [Harness](../../Tools/README.md#verify-or-transfer-items) and follow
 [foreground and input checks](../../AGENTS.md#live-operations). Use a fresh
 capture per call. Require exclusive control, empty cursor, keyboard UI,

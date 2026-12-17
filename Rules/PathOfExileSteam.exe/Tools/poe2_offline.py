@@ -65,6 +65,28 @@ def save_json(path, data):
             tmp.unlink(missing_ok=True)
 
 
+def item_coverage(stash):
+    """Count copied descriptions separately from page and footprint coverage."""
+    pages = []
+    for tab in stash["tabs"]:
+        if tab.get("items") is None:
+            continue
+        items = tab["items"]
+        detailed = sum(
+            isinstance(item.get("sections"), list)
+            and bool(item.get("fingerprint"))
+            for item in items
+        )
+        pages.append({
+            "index": tab["index"],
+            "identified": len(items),
+            "detailed": detailed,
+            "headerOnly": len(items) - detailed,
+            "result": tab["result"],
+        })
+    return pages
+
+
 def gem_coverage(stash):
     """Footer counts and positively identified items answer different questions."""
     pages = []
@@ -165,6 +187,7 @@ def save_snapshot(name, panel):
         "characterImage": dict(panel, image_path=str(dest / "character.png")),
         "stash": {
             "json_path": str(dest / "stash.json"),
+            "itemCoverage": item_coverage(stash),
             "gemCoverage": gems,
             **{
                 k: stash[k]
