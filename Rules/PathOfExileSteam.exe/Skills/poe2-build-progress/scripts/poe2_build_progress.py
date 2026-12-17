@@ -86,6 +86,14 @@ def gear_check(state, slots):
 
 
 def status(skills, step):
+    if "socketedActive" in step:
+        parents = [s for s in skills if s["typeLine"] == step["skill"]]
+        if len(parents) != 1:
+            return "ambiguous-skill" if parents else "skill-not-listed"
+        for child in parents[0].get("socketedItems") or []:
+            if child.get("support") is False and child.get("typeLine") == step["socketedActive"]:
+                return "linked"
+        return "links-unknown"
     if "support" in step:
         return link(skills, step["skill"], step["support"])
     hits = sum(s["typeLine"] == step["skill"] for s in skills)
@@ -165,7 +173,8 @@ def validate_build(build):
         groups = tree["node_groups"]
         nodes = [
             n
-            for key in ("main", "weapon_set_1", "weapon_set_2", "ascendancy")
+            for key in ("main", "weapon_set_1", "weapon_set_2", "ascendancy", "weapon_set_3")
+            if key != "weapon_set_3" or key in groups
             for n in groups[key]
         ]
         require(

@@ -19,7 +19,7 @@ CLI = [str(RULE / "Tools/harness.sh"), "build-search"]
 sys.path[:0] = [str(RULE / "Tools"), str(SCRIPTS)]
 
 from poe2_build_search import run  # noqa: E402
-from poe2_build_sources import identity, source  # noqa: E402
+from poe2_build_sources import identity, passive_spec, skill_targets, source  # noqa: E402
 from poe2_evidence import StateError  # noqa: E402
 
 EXAMPLE = json.loads((SKILL / "references/search.json").read_text())
@@ -72,6 +72,31 @@ def invoke(raw):
 
 
 class BuildSearchTests(unittest.TestCase):
+    def test_optional_third_set_preserves_selected_nodes(self):
+        tree = {k: {"selectedSlugs": None} for k in (
+            "mainTree", "set1Tree", "set2Tree", "ascendancyTree", "set3Tree"
+        )}
+        tree["mainTree"]["selectedSlugs"] = ["node-1"]
+        variant = {"id": "a", "passiveTree": tree}
+        self.assertEqual(passive_spec(variant, "A")["node_groups"]["weapon_set_3"], [])
+        tree["set3Tree"]["selectedSlugs"] = ["node-2"]
+        self.assertEqual(passive_spec(variant, "A")["allocated_node_ids"], [1, 2])
+        del tree["set1Tree"]
+        with self.assertRaisesRegex(StateError, "INCOMPLETE_PASSIVE_TREE"):
+            passive_spec(variant, "A")
+
+    def test_nested_active_gem_is_not_a_support(self):
+        child = {"gemSlug": "shot", "gemType": "ACTIVE", "parentActiveSkillGemSlug": "archer"}
+        group = {"activeSkill": {"name": "Archer", "gemSlug": "archer"},
+                 "weaponSet": None, "subSkills": [child]}
+        gems = {"gems": [group], "priorityGems": [dict(child, name="Shot")]}
+        self.assertEqual(skill_targets(gems), [
+            {"skill": "Archer", "socketedActive": "Shot", "priority": 1}
+        ])
+        child["gemType"] = "SUPPORT"
+        with self.assertRaisesRegex(StateError, "INVALID_GUIDE_LINK"):
+            skill_targets(gems)
+
     def test_example_offline_cli(self):
         result = invoke(json.dumps(EXAMPLE))
         self.assertEqual(result.returncode, 0, result.stderr)

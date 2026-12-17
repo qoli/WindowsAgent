@@ -92,6 +92,8 @@ def passive_spec(variant, title):
         "set2Tree": "weapon_set_2",
         "ascendancyTree": "ascendancy",
     }
+    if isinstance(tree, dict) and "set3Tree" in tree:
+        branches["set3Tree"] = "weapon_set_3"
     require(
         isinstance(tree, dict)
         and {k for k in tree if k.endswith("Tree")} == branches.keys(),
@@ -138,7 +140,7 @@ def passive_spec(variant, title):
 def skill_targets(gems):
     """Each priority must resolve to its own socket group, even for repeated supports."""
     links = {
-        (g["activeSkill"]["gemSlug"], sub["gemSlug"]): g
+        (g["activeSkill"]["gemSlug"], sub["gemSlug"]): (g, sub)
         for g in gems["gems"]
         for sub in g["subSkills"] or []
     }
@@ -149,11 +151,15 @@ def skill_targets(gems):
     targets = []
     for rank, gem in enumerate(gems["priorityGems"] or [], 1):
         key = (gem["parentActiveSkillGemSlug"], gem["gemSlug"])
-        require(key in links and gem["gemType"] == "SUPPORT", "INVALID_GUIDE_LINK")
-        group = links.pop(key)
-        step = dict(
-            skill=group["activeSkill"]["name"], support=gem["name"], priority=rank
+        require(key in links, "INVALID_GUIDE_LINK")
+        group, sub = links.pop(key)
+        kind = gem["gemType"]
+        require(
+            kind in ("ACTIVE", "SUPPORT") and sub.get("gemType", "SUPPORT") == kind,
+            "INVALID_GUIDE_LINK",
         )
+        step = dict(skill=group["activeSkill"]["name"], priority=rank)
+        step["socketedActive" if kind == "ACTIVE" else "support"] = gem["name"]
         if group["weaponSet"]:
             step["weaponSet"] = int(group["weaponSet"].removeprefix("set"))
         targets.append(step)

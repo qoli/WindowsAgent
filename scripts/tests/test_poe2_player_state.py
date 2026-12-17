@@ -21,6 +21,7 @@ sys.path[:0] = [
     str(WORKSPACE / "Skills/poe2-skill-links/scripts"),
 ]
 import poe2_ggg as ggg  # noqa: E402
+import poe2_build_progress as progress  # noqa: E402
 import poe2_offline as offline  # noqa: E402
 import poe2_player_state as player  # noqa: E402
 from poe2_evidence import read_input  # noqa: E402
@@ -299,6 +300,15 @@ class GGGAccessTests(unittest.TestCase):
 
 
 class PlayerStateTests(unittest.TestCase):
+    def test_nested_skill_needs_evidence_under_the_right_parent(self):
+        step = {"skill": "Archer", "socketedActive": "Shot"}
+        child = {"typeLine": "Shot", "support": True}
+        parent = {"typeLine": "Archer", "socketedItems": [child]}
+        self.assertEqual(progress.status([child], step), "skill-not-listed")
+        self.assertEqual(progress.status([parent], step), "links-unknown")
+        child["support"] = False
+        self.assertEqual(progress.status([parent], step), "linked")
+
     def test_harness_requires_an_explicit_character_before_connecting(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp) / "pc.env"
