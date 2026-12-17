@@ -116,10 +116,13 @@ python3 Rules/PathOfExileSteam.exe/Tools/poe2_cookie_cdp.py
 ```
 
 The script reads browser cookies through CDP, picks `POESESSID` and optional
-`cf_clearance` for `pathofexile.com`, and updates the gitignored, owner-only
-file `Rules/PathOfExileSteam.exe/Tools/.env` with `POESESSID`,
+`cf_clearance` for `pathofexile.com`, and updates the owner-only
+file `market.env` in the private trade directory with `POESESSID`,
 `POE_CF_CLEARANCE` and `POE_COOKIE`. It prints no cookie value and makes no
-trade request. Process environment `POE_COOKIE` or `POESESSID` /
+trade request. Create the private directory below before first use.
+The reader, market and travel commands all accept `POE2_COOKIE_ENV` to select
+a specific file. The former checkout-local file is no longer read by default.
+Process environment `POE_COOKIE` or `POESESSID` /
 `POE_CF_CLEARANCE` overrides that file. `POE2_CDP_BASE` overrides the default
 `http://localhost:9222` CDP endpoint.
 
@@ -127,12 +130,12 @@ trade request. Process environment `POE_COOKIE` or `POESESSID` /
 is missing or invalid, when the ledger has blocked its cookie revision, when
 the site returns 401, or when a read response lacks the `Account` rate-limit
 rule (a stale cookie is treated as anonymous with `Ip`-only limits). If Arc
-still has a logged-in `POESESSID`, the command updates `.env` and retries that
+still has a logged-in `POESESSID`, the command updates `market.env` and retries that
 request at most once. If the browser login is also missing or expired, it
 stops with `TRADE_LOGIN_REQUIRED` and the player must log in again in Arc. If
 CDP itself is unavailable, it stops with `TRADE_COOKIE_REFRESH_FAILED`. A 403,
 Cloudflare challenge or 429 never triggers a cookie refresh. The commands
-keep no cookie jar and never open a sign-in page. Never commit `.env` or copy
+keep no cookie jar and never open a sign-in page. Never commit `market.env` or copy
 credentials into requests, shell history or reports.
 
 The trade commands use an existing owner-only directory outside the checkout
@@ -167,7 +170,7 @@ safe integer `continue` permits one follow-up POST to the same endpoint
 with the same ticket and that value. A second prompt stops the operation.
 
 - [poe2_cookie_cdp.py](poe2_cookie_cdp.py) reads the Arc CDP cookie and
-  updates `Tools/.env`. It is a cookie reader only.
+  updates the private trade profile. It is a cookie reader only.
 - [poe2_trade_client.py](poe2_trade_client.py) owns HTTPS, cookie loading
   and ticket encryption. It never follows redirects.
 - [poe2_trade_limits.py](poe2_trade_limits.py) serializes operations,

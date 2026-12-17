@@ -168,6 +168,20 @@ class TradeTests(unittest.TestCase):
         self.assertNotIn("sensitive_", json.dumps(report))
         return report["listings"][0]["travelRef"]
 
+    def test_private_cookie_path_is_shared_across_processes(self):
+        del os.environ["POE2_COOKIE_ENV"]
+        target = self.home.resolve() / "market.env"
+        self.assertEqual(cookie_cdp.cookie_env_path(), target)
+        self.write_env("private_session", "private_cf", target)
+        target.chmod(0o600)
+        self.assertEqual(TradeSession().revision, TradeSession(target).revision)
+        result = self.command("market", {"mode": "STATUS"})
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout)["session"], "PRESENT_UNVERIFIED")
+        target.chmod(0o644)
+        with self.assertRaisesRegex(StateError, "PRIVATE_TRADE_FILE_REQUIRED"):
+            TradeSession()
+
     def test_gold_fee_is_output_only(self):
         sample = RULE / "Skills/poe2-market/references/search.json"
         request = json.loads(sample.read_text(encoding="utf-8"))

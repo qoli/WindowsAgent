@@ -1,4 +1,4 @@
-"""Read the logged-in pathofexile.com cookie from Arc CDP into Tools/.env.
+"""Read the logged-in pathofexile.com cookie from Arc CDP into the private trade profile.
 
 The script is only a cookie reader. It makes no trade request and prints no
 cookie value. Run it while Arc is open with remote debugging enabled and the
@@ -19,7 +19,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-ENV_PATH = Path(__file__).resolve().with_name(".env")
+from poe2_evidence import StateError
+from poe2_trade_limits import private_file, private_home
+
 SITE = "pathofexile.com"
 POESESSID_PATTERN = re.compile(r"[A-Za-z0-9._~-]{1,4096}")
 COOKIE_VALUE_PATTERN = re.compile(r"[\x21-\x3a\x3c-\x7e]{1,4096}")
@@ -32,11 +34,15 @@ class CookieRefreshError(Exception):
         super().__init__(message)
 
 
-def _env_path(value):
+def cookie_env_path(value=None):
     if value:
         return Path(value).expanduser().resolve()
     configured = os.environ.get("POE2_COOKIE_ENV")
-    return Path(configured).expanduser().resolve() if configured else ENV_PATH
+    if configured:
+        return Path(configured).expanduser().resolve()
+    path = private_home() / "market.env"
+    private_file(path)
+    return path
 
 
 def _cdp_base(value=None):
@@ -258,7 +264,7 @@ def pick_cookie(cookies, name):
 
 def refresh(env_path=None, cdp_base=None):
     """Read cookies from Arc CDP and update the env file. No secrets in result."""
-    env_path = Path(env_path) if env_path else _env_path(None)
+    env_path = Path(env_path) if env_path else cookie_env_path()
     cdp_base = _cdp_base(cdp_base)
     try:
         cookies = fetch_cookies(cdp_base)
@@ -342,7 +348,12 @@ def main():
     parser.add_argument("--env-file", default="")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
-    return run(args.cdp_base, _env_path(args.env_file), verbose=bool(args.verbose))
+    try:
+        target = cookie_env_path(args.env_file)
+    except StateError as exc:
+        print(f"[ERROR] {exc.detail['code']}", file=sys.stderr)
+        return 2
+    return run(args.cdp_base, target, verbose=bool(args.verbose))
 
 
 if __name__ == "__main__":

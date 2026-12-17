@@ -9,7 +9,7 @@ Open the entry for the player's intent. The Harness interprets the chosen
 guide, manages authorized data sources and recommends changes. The player
 approves transfers. Use supplied evidence offline when possible. Report
 its source, scope and age. Keep private reports outside the checkout; the
-local trade cookie lives only in the gitignored `Tools/.env`.
+local trade cookie lives in the [private trade profile](Tools/README.md#trade-session).
 
 | Player intent | Open this Skill |
 | --- | --- |

@@ -19,7 +19,7 @@ The [market command](scripts/poe2_market.py) uses the
 [shared trade client](../../Tools/README.md#trade-session) on the Harness
 host. It requires Python 3.10+ and `cryptography` on POSIX. No game,
 profile authorization or device input is involved. The shared cookie header
-is maintained in the gitignored `Tools/.env` with
+is maintained in the private trade profile’s `market.env` with
 [poe2_cookie_cdp.py](../../Tools/poe2_cookie_cdp.py) from Arc. If the cookie is
 missing or invalid, the site returns 401, or a read response lacks the
 `Account` quota rule, the command automatically calls that refresh once and

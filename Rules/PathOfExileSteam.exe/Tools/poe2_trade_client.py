@@ -12,7 +12,6 @@ import re
 import secrets
 import ssl
 import time
-from pathlib import Path
 from urllib.request import Request
 
 from cryptography.exceptions import InvalidTag
@@ -26,14 +25,8 @@ HOST = "www.pathofexile.com"
 API = "/api/trade2/"
 AGENT = f"WindowsAgent-PoE2-Trade Python/{platform.python_version()}"
 INVALID = "MARKET_INVALID_RESPONSE"
-ENV_PATH = Path(__file__).resolve().with_name(".env")
 COOKIE_NAMES = ("POESESSID", "cf_clearance")
 COOKIE_VALUE = re.compile(r"[\x21-\x3a\x3c-\x7e]{1,4096}")
-
-
-def _env_path():
-    configured = os.environ.get("POE2_COOKIE_ENV")
-    return Path(configured).expanduser() if configured else ENV_PATH
 
 
 def _dotenv_unquote(value):
@@ -69,7 +62,7 @@ def resolve_cookie_header(path=None):
             f"; cf_clearance={clearance}" if clearance else ""
         )
     try:
-        values = read_dotenv(path or _env_path())
+        values = read_dotenv(path or poe2_cookie_cdp.cookie_env_path())
     except (OSError, UnicodeError) as exc:
         raise StateError("TRADE_SESSION_INVALID") from exc
     raw = (values.get("POE_COOKIE") or "").strip()
@@ -107,7 +100,7 @@ def parse_cookie_header(raw):
 
 
 class TradeSession:
-    """Cookie header read from Tools/.env (or POE_COOKIE in the environment).
+    """Cookie header read from the private trade profile (or POE_COOKIE in the environment).
 
     Run poe2_cookie_cdp.py from Arc to refresh the file. There is no separate
     cookie jar or automatic renewal.
@@ -149,7 +142,7 @@ REFRESHABLE_SESSION_ERRORS = (
 
 def _refresh_session(previous=None):
     try:
-        poe2_cookie_cdp.refresh(_env_path())
+        poe2_cookie_cdp.refresh(poe2_cookie_cdp.cookie_env_path())
     except poe2_cookie_cdp.CookieRefreshError as exc:
         code = (
             "TRADE_LOGIN_REQUIRED"
