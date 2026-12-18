@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "action.poe2.close-merchant"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "capturedAt"
+      ],
+      "properties": {
+        "phase": {
+          "enum": [
+            "CLOSE_PENDING",
+            "INVENTORY_PENDING",
+            "VERIFIED"
+          ]
+        },
+        "capturedAt": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 48,
+          "pattern": "Z$"
+        }
+      }
+    }
+  }
+}

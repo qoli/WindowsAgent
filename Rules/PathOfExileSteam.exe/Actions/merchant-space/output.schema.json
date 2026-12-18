@@ -1,0 +1,59 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "verifiedAt",
+    "source",
+    "target",
+    "height"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "verifiedAt": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 48,
+      "pattern": "Z$"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "resident-wgc"
+      ]
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tab",
+        "row",
+        "column"
+      ],
+      "properties": {
+        "tab": {
+          "const": "6"
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        }
+      }
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3
+    }
+  }
+}

@@ -1,0 +1,240 @@
+"""Offline sequence preflight, immutable reservation and receipt checks."""
+
+import copy
+import json
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [
+    str(ROOT / "Rules/PathOfExileSteam.exe/Tools"),
+    str(ROOT / ".agents/skills/use-windows-pc/scripts"),
+]
+import poe2_merchant_sell as m
+import poe2_merchant as merchant
+
+
+class Sell(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.rule = dict(
+            id=m.RULE,
+            generation="a" * 64,
+            schemaVersion=7,
+            status="matched",
+            actions=dict(url=f"/v3/rules/{m.RULE}/actions"),
+        )
+        self.req = dict(
+            capture=dict(
+                id="cap_a",
+                rule=self.rule,
+                profile="native-png",
+                width=2560,
+                height=1440,
+                foreground=dict(executable_name=m.RULE, process_id=7),
+                created_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            ),
+            modifier="WIN_AS_CTRL",
+            confirmation="LIST_EXACT_STASH_ITEM",
+            listings=[
+                dict(
+                    item=dict(
+                        tabIndex=4,
+                        tabCount=18,
+                        layout="NORMAL",
+                        width=1,
+                        height=1,
+                        row=1,
+                        column=i,
+                        fingerprint=str(i) * 64,
+                    ),
+                    price=dict(currency="exalted", amount=3),
+                )
+                for i in [1, 2]
+            ],
+        )
+        for target, key, value in [
+            (merchant, "state_root", self.root),
+            (m, "state_root", self.root),
+            (m, "check_catalog", (None, None, None)),
+        ]:
+            p = patch.object(target, key, return_value=value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_prices(self):
+        first, second = self.req["listings"]
+        first["price"] = dict(currency="chaos", amount=1)
+        second["price"] = dict(currency="divine", amount=150)
+        steps, _, _ = m.prepare(self.req)
+        self.assertEqual([step["inputs"]["price"] for step in steps], [first["price"], second["price"]])
+        for amount in [0, True, 1.5, 10000]:
+            second["price"]["amount"] = amount
+            with self.assertRaises(m.StateError):
+                m.prepare(self.req)
+        second["price"] = dict(currency="unknown", amount=1)
+        with self.assertRaises(m.StateError):
+            m.prepare(self.req)
+
+    def test_preflight(self):
+        for changes in [
+            dict(tabIndex=19),
+            dict(width=2),
+            dict(column=1),
+            dict(fingerprint="1" * 64),
+            dict(layout="QUAD"),
+            dict(tabCount=17),
+        ]:
+            request = copy.deepcopy(self.req)
+            request["listings"][1]["item"].update(changes)
+            with self.assertRaises(m.StateError):
+                m.prepare(request)
+        with self.assertRaises(m.StateError):
+            m.prepare(dict(self.req, confirmation="NO"))
+
+    def test_lost_response_and_new_capture(self):
+        with (
+            patch.object(m, "sequence_catalog"),
+            patch.object(m.stream, "invoke", side_effect=OSError()) as post,
+        ):
+            with self.assertRaises(OSError):
+                m.run(self.req)
+            with self.assertRaisesRegex(m.StateError, "LIST_ALREADY_RESERVED"):
+                m.run(self.req)
+            self.assertEqual(post.call_count, 1)
+            self.req["capture"]["id"] = "cap_b"
+            with self.assertRaises(OSError):
+                m.run(self.req)
+            self.assertEqual(post.call_count, 2)
+
+    def invoke(self, action, inputs, *, reviewed_rule, on_event, on_accepted):
+        ref = "act_test"
+        on_accepted(ref, 10, reviewed_rule)
+        steps = (
+            inputs["steps"] if action == m.stream.SEQUENCE else [dict(inputs=inputs)]
+        )
+        for index, step in enumerate(steps, 1):
+            args = step["inputs"]
+            out = dict(
+                processId=7,
+                source="resident-wgc",
+                item=args["item"],
+                price=args["price"],
+                result="LISTED",
+                bag="EMPTY",
+                panel="HUD",
+                target=dict(tab="6", row=1, column=index),
+            )
+            if len(steps) > 1:
+                on_event(
+                    dict(
+                        type="action.sequence.child.output",
+                        payload=dict(actionId=m.SELL, output=out, step=index),
+                    ),
+                    ref,
+                )
+                if getattr(self, "fail_after_first", False) is True:
+                    on_event(dict(type="action.failed", payload={}), ref)
+                    raise m.agent.ClientError("step failed")
+        if len(steps) > 1:
+            out = dict(completedSteps=len(steps), totalSteps=len(steps))
+        on_event(dict(type="action.completed", payload=dict(output=out)), ref)
+        return dict(output=out)
+
+    def test_one(self):
+        self.req["listings"].pop()
+        with patch.object(m.stream, "invoke", side_effect=self.invoke) as post:
+            self.assertEqual(len(m.run(self.req)["listings"]), 1)
+            self.assertEqual(post.call_args.args[0], m.SELL)
+
+    def test_batch(self):
+        with (
+            patch.object(m, "sequence_catalog"),
+            patch.object(m.stream, "invoke", side_effect=self.invoke) as post,
+        ):
+            self.assertEqual(len(m.run(self.req)["listings"]), 2)
+            self.assertEqual(post.call_args.args[0], m.stream.SEQUENCE)
+
+    def test_partial(self):
+        self.fail_after_first = True
+        with (
+            patch.object(m, "sequence_catalog"),
+            patch.object(m.stream, "invoke", side_effect=self.invoke),
+        ):
+            with self.assertRaises(m.agent.ClientError):
+                m.run(self.req)
+        lines = (
+            (self.root / "merchant-reservations/act_test.jsonl")
+            .read_text()
+            .splitlines()
+        )
+        self.assertEqual(json.loads(lines[1])["step"], 1)
+        self.assertEqual(
+            json.loads(lines[-1]), dict(terminal="action.failed", completed=1)
+        )
+
+    def test_sequence_transport(self):
+        steps, rule, _ = m.prepare(self.req)
+        expected = dict(id=m.RULE, generation=rule["generation"])
+        ref = "act_order"
+        path = "/v1/action-invocations/" + ref
+        runtime = m.stream.SEQUENCE_RUNTIME
+        accepted = dict(
+            actionId=m.stream.SEQUENCE,
+            ruleId=m.RULE,
+            invocationId=ref,
+            runtime=runtime,
+            ruleVersion=expected,
+            watch=dict(afterCursor=10, url=path + "/events?after=10"),
+            stop=dict(method="POST", url=path + "/stop"),
+        )
+        output = dict(schemaVersion=1, completedSteps=2, totalSteps=2)
+        report = dict(accepted, state="COMPLETED", output=output)
+        base = dict(
+            sessionId=ref,
+            correlationId=ref,
+            source=dict(moduleId=m.stream.SEQUENCE, instanceId=ref, runtime=runtime),
+        )
+        events = [
+            dict(base, sequence=11, eventId="a", type="action.started", payload={}),
+            dict(
+                base,
+                sequence=12,
+                eventId="b",
+                causationId="a",
+                type="action.completed",
+                payload=dict(state="COMPLETED", output=output),
+            ),
+        ]
+        with (
+            patch.object(m.stream, "connection", return_value=(None, "fixture")),
+            patch.object(m.stream, "precondition", return_value=expected),
+            patch.object(m.agent, "request") as http,
+            patch.object(m.agent, "read_json", side_effect=[accepted, report]),
+        ):
+            response = http.return_value.__enter__.return_value
+            response.status = 202
+            response.headers = {"Location": path}
+            response.__iter__.return_value = [json.dumps(e) for e in events]
+            self.assertEqual(
+                m.stream.invoke(
+                    m.stream.SEQUENCE, dict(steps=steps), reviewed_rule=rule
+                ),
+                report,
+            )
+            self.assertEqual(
+                http.call_args_list[0].args[2], "fixture/v1/action-sequences/invoke"
+            )
+            self.assertEqual(
+                http.call_args_list[0].args[-1],
+                dict(steps=steps, ruleId=m.RULE, expectedRule=expected),
+            )
+            self.assertEqual(
+                [c.args[1] for c in http.call_args_list], ["POST", "GET", "GET"]
+            )

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "expectedProcessId",
+    "x",
+    "y"
+  ],
+  "properties": {
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "x": {
+      "const": 629
+    },
+    "y": {
+      "const": 68
+    }
+  }
+}

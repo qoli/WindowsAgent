@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 2,
+  "version": 2,
+  "title": "Interact with a verified merchant route label",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "operation": "click-reference"
+}

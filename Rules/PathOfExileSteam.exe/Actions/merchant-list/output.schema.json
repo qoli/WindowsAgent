@@ -2,7 +2,6 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "auditInvocationId",
     "modifier",
     "item",
     "target",
@@ -46,10 +45,14 @@
           "maximum": 12
         },
         "width": {
-          "const": 2
+          "enum": [
+            1,
+            2
+          ]
         },
         "height": {
           "enum": [
+            1,
             2,
             3
           ]
@@ -58,7 +61,32 @@
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         }
-      }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "width": {
+              "const": 1
+            },
+            "height": {
+              "const": 1
+            }
+          }
+        },
+        {
+          "properties": {
+            "width": {
+              "const": 2
+            },
+            "height": {
+              "enum": [
+                2,
+                3
+              ]
+            }
+          }
+        }
+      ]
     },
     "target": {
       "type": "object",
@@ -75,12 +103,12 @@
         "row": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 11
+          "maximum": 12
         },
         "column": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 11
+          "maximum": 12
         }
       }
     },
@@ -93,13 +121,16 @@
       ],
       "properties": {
         "currency": {
-          "const": "exalted"
+          "enum": [
+            "exalted",
+            "chaos",
+            "divine"
+          ]
         },
         "amount": {
-          "enum": [
-            1,
-            2
-          ]
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9999
         }
       }
     },
@@ -129,6 +160,24 @@
       "pattern": "Z$",
       "minLength": 20,
       "maxLength": 48
+    },
+    "inlineAuditAt": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 48,
+      "pattern": "Z$"
     }
-  }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "auditInvocationId"
+      ]
+    },
+    {
+      "required": [
+        "inlineAuditAt"
+      ]
+    }
+  ]
 }

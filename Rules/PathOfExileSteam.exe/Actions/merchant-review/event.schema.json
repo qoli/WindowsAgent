@@ -1,167 +1,61 @@
 {
-  "oneOf": [
-    {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "type",
-        "payload"
-      ],
-      "properties": {
-        "type": {
-          "const": "action.poe2.merchant-ocr"
-        },
-        "payload": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "region",
-            "capturedAt",
-            "regions"
-          ],
-          "properties": {
-            "region": {
-              "enum": [
-                "SHOP",
-                "EDITOR",
-                "TIP00",
-                "TIP01",
-                "TIP02",
-                "TIP10",
-                "TIP11",
-                "TIP12",
-                "TIP20",
-                "TIP21"
-              ]
-            },
-            "capturedAt": {
-              "type": "string",
-              "minLength": 20,
-              "maxLength": 48,
-              "pattern": "Z$"
-            },
-            "regions": {
-              "type": "array",
-              "minItems": 0,
-              "maxItems": 64,
-              "items": {
-                "type": "object",
-                "required": [
-                  "points",
-                  "text",
-                  "detectionConfidence",
-                  "recognitionConfidence"
-                ],
-                "properties": {
-                  "points": {
-                    "type": "array",
-                    "minItems": 4,
-                    "maxItems": 4,
-                    "items": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "x",
-                        "y"
-                      ],
-                      "properties": {
-                        "x": {
-                          "type": "number"
-                        },
-                        "y": {
-                          "type": "number"
-                        }
-                      }
-                    }
-                  },
-                  "text": {
-                    "type": "string",
-                    "maxLength": 256
-                  },
-                  "detectionConfidence": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1
-                  },
-                  "recognitionConfidence": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "action.poe2.merchant-note"
     },
-    {
+    "payload": {
       "type": "object",
-      "required": [
-        "type",
-        "payload"
-      ],
       "additionalProperties": false,
+      "required": [
+        "price",
+        "sourceChecked",
+        "note"
+      ],
       "properties": {
-        "type": {
-          "const": "action.poe2.merchant-amount"
-        },
-        "payload": {
+        "price": {
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "processId",
-            "capturedAt",
-            "source",
-            "state",
-            "reason",
-            "headingX",
-            "headingY"
+            "currency",
+            "amount"
           ],
           "properties": {
-            "processId": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 4294967295
-            },
-            "capturedAt": {
+            "currency": {
               "type": "string",
-              "pattern": "Z$",
-              "minLength": 20,
-              "maxLength": 48
+              "pattern": "^[a-z0-9]([a-z0-9_-]*[a-z0-9])?$",
+              "maxLength": 128
             },
-            "source": {
-              "const": "resident-wgc"
-            },
-            "state": {
-              "enum": [
-                "ONE",
-                "TWO",
-                "UNKNOWN"
+            "amount": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "string",
+                  "pattern": "^([1-9][0-9]*|[1-9][0-9]*/[1-9][0-9]*|([1-9][0-9]*|0)[.][0-9]+)$",
+                  "maxLength": 128
+                }
               ]
-            },
-            "reason": {
-              "enum": [
-                "MATCH",
-                "HEADING",
-                "CURRENCY",
-                "MARGIN",
-                "GLYPH"
-              ]
-            },
-            "headingX": {
-              "type": "integer",
-              "minimum": 320,
-              "maximum": 1376
-            },
-            "headingY": {
-              "type": "integer",
-              "minimum": 160,
-              "maximum": 1370
             }
           }
+        },
+        "sourceChecked": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
         }
       }
     }
-  ]
+  }
 }

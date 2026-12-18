@@ -1,0 +1,70 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "expectedProcessId",
+    "x",
+    "y"
+  ],
+  "properties": {
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "x": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1919
+    },
+    "y": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1079
+    }
+  },
+  "anyOf": [
+    {
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": 543,
+          "maximum": 1065
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 119,
+          "maximum": 525
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": 1017,
+          "maximum": 1539
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 410,
+          "maximum": 816
+        }
+      }
+    },
+    {
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": 1279,
+          "maximum": 1420
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 714,
+          "maximum": 848
+        }
+      }
+    }
+  ]
+}

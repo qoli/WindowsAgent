@@ -828,3 +828,21 @@ func TestPoE2JewelryGuard(t *testing.T) {
 		})
 	}
 }
+
+func TestPoE2StashWithdrawRequireEmpty(t *testing.T) {
+	p := loadCleanup(t)
+	for _, tc := range []struct{ name, after, want string }{{"clear", "1970-01-01T00:00:00Z", "VERIFIED"}, {"occupied", "1970-01-01T00:00:00Z", "WITHDRAW_BAG_NOT_EMPTY"}, {"stale", "2999-01-01T00:00:00Z", "WITHDRAW_STALE_FRAME"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := cleanupFixture(p, "NORMAL", "ok", nil)
+			if tc.name != "occupied" {
+				u.bag[0] = 0
+			}
+			in := u.inputs(true)
+			in["requireEmptyAfter"] = tc.after
+			out, err := (Runner{Sleep: immediateSleep, Now: func() time.Time { return u.now }}).Run(context.Background(), u.main, in, u, &fixtureReporter{})
+			if !strings.Contains(string(out)+fmt.Sprint(err), tc.want) || (err == nil) != (tc.name == "clear") || err != nil && (u.clicks != 0 || u.copies != 0) {
+				t.Fatal(string(out), err, u.clicks, u.copies)
+			}
+		})
+	}
+}

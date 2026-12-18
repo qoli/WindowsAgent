@@ -404,6 +404,10 @@ def begin_withdrawal(args, after=""):
     event(s, "BASELINE")
     park(s)
     s["stash"], s["bag"] = board(s)
+    if "requireEmptyAfter" in args:
+        if s["bag"]!=["EMPTY"]*60:
+            fail("WITHDRAW_BAG_NOT_EMPTY")
+        event(s,"EMPTY_VERIFIED")
     return s
 
 def withdraw_page(args, after="", units=[]):
@@ -414,4 +418,4 @@ def withdraw_page(args, after="", units=[]):
                 verifiedAt=s["stamp"], elapsedMs=elapsed(s))
 
 def main(ctx):
-    return withdraw_page(ctx.inputs)
+    return withdraw_page(ctx.inputs,ctx.inputs.get("requireEmptyAfter",""))

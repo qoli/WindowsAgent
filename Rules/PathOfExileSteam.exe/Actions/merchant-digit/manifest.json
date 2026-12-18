@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 1,
+  "version": 3,
   "title": "Enter one listing digit",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
@@ -16,11 +16,35 @@
     "inputField": "key"
   },
   "bindings": {
+    "ZERO": {
+      "key": "Key_0"
+    },
     "ONE": {
       "key": "Key_1"
     },
     "TWO": {
       "key": "Key_2"
+    },
+    "THREE": {
+      "key": "Key_3"
+    },
+    "FOUR": {
+      "key": "Key_4"
+    },
+    "FIVE": {
+      "key": "Key_5"
+    },
+    "SIX": {
+      "key": "Key_6"
+    },
+    "SEVEN": {
+      "key": "Key_7"
+    },
+    "EIGHT": {
+      "key": "Key_8"
+    },
+    "NINE": {
+      "key": "Key_9"
     }
   },
   "files": [

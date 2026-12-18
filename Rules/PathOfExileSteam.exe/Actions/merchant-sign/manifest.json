@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 2,
+  "version": 3,
+  "title": "Observe isolated stash or Ange labels and shop dialogue",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "permissions": {
+    "memory": null,
+    "file": null,
+    "screen": {
+      "operations": [
+        "readRegions"
+      ],
+      "captureMode": "resident-wgc",
+      "maxCalls": 2,
+      "maxPixels": 64512
+    }
+  },
+  "limits": {
+    "wallTimeMs": 6000,
+    "maxSteps": 8000000,
+    "maxResultBytes": 8192,
+    "maxLogBytes": 512
+  },
+  "entrypoint": "main.star",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json"
+  ]
+}

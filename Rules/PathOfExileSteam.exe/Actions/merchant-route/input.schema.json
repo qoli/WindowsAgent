@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "expectedProcessId",
+    "mode"
+  ],
+  "properties": {
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "STASH",
+        "SHOP",
+        "MANAGE"
+      ]
+    }
+  }
+}

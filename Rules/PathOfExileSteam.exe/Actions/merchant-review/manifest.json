@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 1,
+  "version": 4,
   "title": "Read one existing merchant listing",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

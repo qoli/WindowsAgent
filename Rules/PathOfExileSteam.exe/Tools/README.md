@@ -322,14 +322,107 @@ click. On failure retain the invocation and last SALE_PENDING event, check
 both sides and the wallet. Only SOLD with matching delta and independent
 inspection proves success. Do not buy back or submit another item on error.
 
+### List from the stash
+
+Use the [Ange Skill](../Skills/poe2-merchant/SKILL.md) and Python 3.10+.
+Begin on a clear keyboard hideout HUD at 2560×1440 with an empty hand,
+empty backpack and personal stash label visible. This operation moves
+the character, moves items, changes the clipboard and posts real listings.
+Require prior approval for every exact item, price and automatic destination.
+Use a fresh native foreground capture, reviewed personal NORMAL or QUAD
+snapshot and actual copy modifier. Supply the source tab count and the
+one-based top-left position. Sample orders.json with synthetic identity
+
+```json
+[
+  {
+    "item": {
+      "layout":"NORMAL", "tabIndex":4, "tabCount":18,
+      "row":2, "column":3, "width":1, "height":1,
+      "fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "price":{"currency":"exalted","amount":3}
+  }
+]
+```
+
+Use an integer amount 1–9999 and currency `chaos`, `exalted` or `divine`.
+Each quote is literal. For example 1C uses `{"currency":"chaos","amount":1}`.
+The editor checks each typed prefix and may switch once to a uniquely
+located visible option. Read MENU_PENDING and CURRENCY_PENDING as possible
+effects. Never retry. Only 1–3 exalted has live acceptance so far.
+
+Run once from the executable workspace after review
+
+```sh
+jq --slurpfile orders orders.json   '{capture:.,modifier:"WIN_AS_CTRL",confirmation:"LIST_EXACT_STASH_ITEM",listings:$orders[0]}' capture.json |
+  Tools/harness.sh merchant-sell
+```
+
+One entry starts the streaming [merchant-sell Action](../Actions/merchant-sell/TASK.md).
+Two through twenty use one immutable foreground-checked, generation-bound
+Action Sequence with only merchant-sell steps. The Harness preflights shapes,
+prices, overlaps and duplicates. It checks the installed catalog and the
+generation-bound sequence tool before POST. All entries use one copy modifier.
+Each step checks its own freshly observed HUD, tab, exact source and blank bag.
+No data-dependent work runs between steps in the Harness.
+In this stream, merchant-route owns the initial HUD checks. Inspect
+CANDIDATES for the full bands scanned. stash-withdraw proves the empty
+bag at EMPTY_VERIFIED. The approved inline audit and vacancy allow one
+APPLY with fresh source verification. No separate PREVIEW is required.
+Parent elapsedMs is cumulative within a single step. The standalone
+merchant-list entry below still requires a preview.
+
+A reservation consumes the capture ID, generation and ordered plan together
+before POST. It never permanently reserves an item. Read private
+`merchant-reservations/<invocationId>.jsonl` under the Harness state root
+and the full remote event chain. Steps start at 1. Inspect the most recent
+phase even when a child failed before producing its final output. Never
+retry on lost transport. Reconcile the actual stash, held cursor, bag and
+shop, then obtain approval and a fresh capture for any independent plan.
+On success verify each returned listing, EMPTY bag and HUD. Do not report
+a sale from a listing.
+
+Independent UI calls use `Tools/harness.sh ui` with `poe2/merchant-route`
+and mode STASH or SHOP from HUD, or `poe2/merchant-space` with height 1,
+2 or 3 in the open shop. The first interacts with a verified label and
+the second only observes. Neither is needed before merchant-sell.
+
+### Enter an open Ange dialogue
+
+Only with Ange’s dialogue already open, empty hand, exclusive input and
+a fresh matched keyboard capture, enter Manage Shop once.
+
+```sh
+jq '{capture:., actionId:"poe2/merchant-route", inputs:{mode:"MANAGE"}}' capture.json | Tools/harness.sh ui
+```
+
+Require mode MANAGE and selected 6. Inspect DIALOGUE_SCAN for native
+bounds, candidate count and reason. On failure stop. This action never
+withdraws, places or lists anything. Audit the current bag separately.
+
+### Close the merchant shop
+
+Use Python 3 with Pillow, a fresh cursor-inclusive native capture with
+its image file, exclusive input, nothing held and no modal. The pink
+cursor must already be parked at the backpack footer after review.
+Do not move it to bypass a failed check. Run within five seconds.
+
+```sh
+jq '{capture: ., actionId:"poe2/close-merchant",inputs:{}}' capture.json | Tools/harness.sh ui
+```
+
+One shop close click, then at most one close-panel INVENTORY only for a
+stable independent backpack. Require HUD. Stop on any failure, no replay.
+
 ### One merchant listing
 
 Use `Tools/harness.sh merchant-list < request.json` in the already-open
 Traditional Chinese keyboard merchant shop, 2560×1440, tab labelled `6`.
 Clear the filter and cursor and keep exclusive input. Start with a recent
-`poe2/backpack-audit` from this process and Rule generation. Choose one rare
-2×2 or 2×3 item and an empty 12×12 shop rectangle. Both origins are one-based
-top left. Only 1 or 2 exalted orbs per whole item are supported. No valuation.
+`poe2/backpack-audit` from this process and Rule generation. Require COMPLETE, exactly one item, no unresolved cells and all other cells empty. For 1×1 require 戒指, 項鍊 or 珠寶. Use the sole rare
+1×1, 2×2 or 2×3 item and an empty 12×12 shop rectangle. Both origins are one-based
+top left. Use 1–9999 whole units of exalted, chaos or divine. No valuation.
 
 Send `capture` (fresh native capture metadata), `mode` (`PREVIEW`) and
 `inputs` as below, replacing the example identity and coordinates.
@@ -349,7 +442,7 @@ Send `capture` (fresh native capture metadata), `mode` (`PREVIEW`) and
 Preview overwrites the clipboard and moves the pointer. Review the completed
 `PLANNED` receipt. With explicit approval, supply a fresh capture, set
 `mode` to `APPLY`, repeat all four inputs unchanged and add
-`previewInvocationId` and `confirmation` equal to `LIST_ONE_FOR_EXALTED`
+`previewInvocationId` and `confirmation` equal to `LIST_ONE_AT_PRICE`
 inside inputs. The audit expires after 600 seconds and the preview after
 120 seconds. Keep using the same Harness state directory. It reserves the
 preview under private `merchant-reservations` before POST, even if transport
@@ -364,16 +457,20 @@ Do not automatically cancel, relist or issue any further input.
 
 Open the keyboard merchant shop on tab 6 with nothing held and exclusive
 input. Use a fresh native capture per item. Specify the top-left cell and
-height for a two-column item. Choose the actual copy modifier. This moves
+height 1 for one cell or 2 or 3 for a two-column item. Choose the actual copy modifier. This moves
 the pointer and replaces the clipboard once. It cannot click or enter prices.
 
 ```sh
 jq '{capture: ., actionId: "poe2/merchant-review", inputs: {target: {tab:"6",row:7,column:5},height:3,modifier:"CTRL"}}' capture.json |
-  Tools/harness.sh ui | jq '.output | {result,target,fields,fingerprint,price,verifiedAt}'
+  Tools/harness.sh ui | jq '.output | {result,target,fields,fingerprint,price,note,verifiedAt}'
 ```
 
 Only accept OBSERVED with the intended identity and target. Supported
-prices are 1 and 2 exalted orbs. A missing or ambiguous price stops the
+prices come exclusively from the final Note or 備註. Read `note` for the
+original ~b/o or ~price line. Currency tokens are preserved. Safe integers
+are JSON numbers. Larger integers, decimals and fractions are strings.
+Never evaluate them as floating point. Readback does not grant authority
+to enter the same format. A missing or ambiguous price stops the
 read. Never replay a listing to obtain a price. Keep copied evidence private.
 
 ### Read merchant OCR without input
@@ -386,21 +483,24 @@ jq '{capture: ., actionId: "poe2/merchant-ocr", inputs: {region: "SHOP"}}' captu
   Tools/harness.sh ui | jq '.output | {region, capturedAt, nativeX, nativeY, scaleNumerator, scaleDenominator, regions}'
 ```
 
-Use `EDITOR` for either price dialog. For a two-cell-wide item's tooltip,
+Use `EDITOR` for the price dialog and `MENU` for the open currency list. For a right-side tooltip,
 use `TIP00`, `TIP01`, `TIP02` from top to bottom for origin columns 1–6,
-or `TIP10`, `TIP11`, `TIP12` for columns 7–11. For above-item prices use TIP20–21 at x=128 or TIP00–01 further right. The native crop starts at
+or `TIP10`, `TIP11`, `TIP12` for columns 7–11. For left-side prices use TIP20–21. For above-item prices use TIP20–21 at x=128 or TIP00–01 further right. The native crop starts at
 y=184, 540 or 896 respectively. Each result preserves raw text, confidence
 and four crop-relative points. Multiply each coordinate by the scale ratio
 and add the native origin. Keep reports private. A failed merchant-list also
-records the editor and tooltip readings it used in `action.poe2.merchant-ocr`
+records the editor readings it used in `action.poe2.merchant-ocr`
 events before text checks. Inspect these events instead of replaying inputs.
 
-#### Existing price editor after a proven pre-key timeout
+#### Existing price editor after a proven pre-key failure
 
 Only for an unchanged, still-open editor after the terminal
 `LIST_EXPIRED_DIGIT_PENDING` guard stopped APPLY **before** pressing a key,
 or after `LIST_EDITOR_EXPECTED_FOCUSED_GOT_UNKNOWN` with the last listing
-phase exactly `PLACE_PENDING` and no digit pending.
+phase exactly `PLACE_PENDING` and no digit pending. For `LIST_OCR_ITEM`,
+require that same complete phase history plus exactly one later EDITOR
+observation before the fresh capture. The same error after typing is
+ineligible. The live editor requires an empty bag, matching icons, currency, button and price. Item identity comes from clipboard fingerprints, never name OCR.
 Keep exclusive input. No cursor movement, re-opening or compensation.
 Review the original plan and authorize one editor confirmation. Supply a
 fresh capture after any Rule change, plus the original completed preview
@@ -421,11 +521,5 @@ reserves the failed invocation once and binds live control to the current
 capture generation. It never sends a pickup or placement. Missing receipts,
 a changed editor, or any uncertainty after the key require manual inspection.
 
-For an already visible listing, `poe2/merchant-amount` through
-`Tools/harness.sh ui` accepts `headingX` and `headingY` at the native
-centre of the uniquely detected 詢求價格 heading. Use fresh capture metadata.
-It reads a single native frame and never moves the pointer. Inspect
-`state` and `reason`. Only ONE or TWO with MATCH establishes the local
-quantity. This diagnostic alone does not identify the item. Merchant-list
-requires the independent item and OCR checks and emits the native measurement
-as `action.poe2.merchant-amount`. Never relist after a failed postcondition.
+The tooltip OCR regions and merchant-amount are standalone diagnostics.
+Neither can verify a listing or substitute for a missing note.

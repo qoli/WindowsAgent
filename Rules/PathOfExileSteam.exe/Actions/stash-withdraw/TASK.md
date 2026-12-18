@@ -66,3 +66,9 @@ probe-item-footprint for up to two same-cell offsets. Require a fresh
 guarded rectangle with diagonal support. Return to the centre before
 copying. On exhaustion keep the original rejection. Never bypass a guard,
 extend a deadline, retry a copy or change a click position.
+
+Optional WITHDRAW requireEmptyAfter binds the first observation to a
+newer frame than the supplied tab evidence. Require all 60 cells EMPTY
+on the normal initial sweep and emit EMPTY_VERIFIED before preflight.
+Keep the full unchanged-board check before transferring. Missing or
+uncertain evidence never authorizes a click.

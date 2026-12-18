@@ -1,6 +1,8 @@
 def read(region):
     if region=="SHOP":
         return action.call(id="poe2/merchant-shop",inputs={}), (208,56,464,128,1,1)
+    if region=="MENU":
+        return action.call(id="poe2/merchant-menu",inputs={}), (1056,200,240,864,4,3)
     if region=="EDITOR":
         return action.call(id="poe2/merchant-editor",inputs={}), (968,448,468,372,4,3)
     if region=="TIP00":

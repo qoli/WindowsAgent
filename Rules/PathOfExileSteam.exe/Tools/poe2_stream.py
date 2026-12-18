@@ -16,7 +16,20 @@ TERMINAL = {
     "action.cancelled": "CANCELLED",
     "action.failed": "FAILED",
 }
+SEQUENCE = "system/ephemeral-action-sequence"
+SEQUENCE_RUNTIME = "windows-ephemeral-action-sequence-v1"
+
+
+def runtime(action):
+    return SEQUENCE_RUNTIME if action == SEQUENCE else RUNTIME
+
+
 LABELS = {
+    SEQUENCE: "MERCHANT_SEQUENCE",
+    "poe2/merchant-route": "MERCHANT_ROUTE",
+    "poe2/merchant-space": "MERCHANT_SPACE",
+    "poe2/merchant-sell": "MERCHANT_SELL",
+    "poe2/close-merchant": "CLOSE_MERCHANT",
     "poe2/close-vendor": "CLOSE_VENDOR",
     "poe2/vendor-trade": "VENDOR_TRADE",
     "poe2/merchant-review": "MERCHANT_REVIEW",
@@ -62,7 +75,7 @@ def watch(action, lines, ref, after, on_event=None):
             == source["instanceId"]
             == ref
             and source["moduleId"] == action
-            and source["runtime"] == RUNTIME
+            and source["runtime"] == runtime(action)
             and event["sequence"] > after
             and event["eventId"]
             and (
@@ -101,7 +114,7 @@ def result(action, ref, *, connected=None):
         report["invocationId"] == ref
         and report["ruleId"] == RULE
         and report["actionId"] == action
-        and report["runtime"] == RUNTIME,
+        and report["runtime"] == runtime(action),
         label + "_TERMINAL_MISMATCH",
         ref,
     )
@@ -155,7 +168,7 @@ def invoke(
     if action == "poe2/map-waypoints":
         require(map_refresh is True, "MAP_EXPLICIT_REFRESH_REQUIRED")
         generation(reviewed_rule)
-    if action == "poe2/stash-sale" or (action == "poe2/stash-withdraw" and inputs.get("mode") == "WITHDRAW"):
+    if action in ("poe2/merchant-sell", SEQUENCE, "poe2/stash-sale") or (action == "poe2/stash-withdraw" and inputs.get("mode") == "WITHDRAW"):
         generation(reviewed_rule)
     client, origin = connection()
     expected = precondition(
@@ -164,8 +177,14 @@ def invoke(
         expected_version if expected_version is not None else reviewed_rule,
     )
     payload = {"actionId": action, "inputs": inputs, "expectedRule": expected}
+    route = "/v1/actions/invoke"
+    if action == SEQUENCE:
+        steps = inputs["steps"]
+        require(1 <= len(steps) <= 20 and all(step["action"] == "poe2/merchant-sell" for step in steps), "MERCHANT_STEPS")
+        route = "/v1/action-sequences/invoke"
+        payload = dict(ruleId=RULE, expectedRule=expected, steps=steps)
     with agent.request(
-        client, "POST", origin + "/v1/actions/invoke", 20, action, payload
+        client, "POST", origin + route, 20, action, payload
     ) as response:
         require(response.status == 202, label + "_HTTP")
         accepted = agent.read_json(response, action)
@@ -177,7 +196,7 @@ def invoke(
     require(
         accepted["actionId"] == action
         and accepted["ruleId"] == RULE
-        and accepted["runtime"] == RUNTIME
+        and accepted["runtime"] == runtime(action)
         and type(cursor) is int and cursor >= 0
         and location == path
         and accepted["watch"]["url"] == events

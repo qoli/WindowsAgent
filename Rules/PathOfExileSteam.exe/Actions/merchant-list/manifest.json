@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": 6,
-  "title": "Preview or list one verified item for exalted orbs",
+  "version": 13,
+  "title": "Preview or list one verified item at an approved price",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
   "taskDocument": "TASK.md",

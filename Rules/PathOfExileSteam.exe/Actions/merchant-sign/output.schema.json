@@ -1,0 +1,79 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "capturedAt",
+    "source",
+    "matched",
+    "x",
+    "y"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "capturedAt": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 48,
+      "pattern": "Z$"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "resident-wgc"
+      ]
+    },
+    "matched": {
+      "type": "boolean"
+    },
+    "x": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2559
+    },
+    "y": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1439
+    },
+    "bands": {
+      "type": "array",
+      "maxItems": 9,
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 8
+      }
+    },
+    "reason": {
+      "enum": [
+        "MATCH",
+        "AMBIGUOUS",
+        "PORTRAIT", "NO_MANAGE_ANCHOR",
+        "NAME",
+        "EXCHANGE",
+        "MANAGE",
+        "EDGE"
+      ]
+    },
+    "bounds": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2560
+      }
+    },
+    "candidates": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 7200
+    }
+  }
+}

@@ -15,6 +15,8 @@ VENDOR = "poe2/observe-vendor"
 FINITE = "windows-composite-action-v1"
 READERS = {"poe2/merchant-amount": "windows-observation-v1", "poe2/merchant-ocr": FINITE, "poe2/locate-text": FINITE, OBSERVE: FINITE, VENDOR: "windows-observation-v1"}
 PARAMETERS = {
+    "poe2/merchant-route": ("mode",),
+    "poe2/merchant-space": ("height",),
     "poe2/merchant-review": ("target", "height", "modifier"),
     "poe2/merchant-amount": ("headingX", "headingY"),
     "poe2/merchant-ocr": ("region",),
@@ -22,6 +24,7 @@ PARAMETERS = {
     OBSERVE: (),
     VENDOR: ("mode",),
     "poe2/close-vendor": (),
+    "poe2/close-merchant": (),
     "poe2/vendor-trade": ("mode",),
     "poe2/ensure-keyboard-ui": (),
     "poe2/open-stash": (),
@@ -33,6 +36,32 @@ PARAMETERS = {
 }
 
 
+def merchant_cursor(capture):
+    import hashlib
+    import io
+    from pathlib import Path
+    from PIL import Image
+
+    require(capture.get("include_cursor") is True, "UI_MERCHANT_CURSOR")
+    raw = Path(capture.get("png_path") or capture["image_path"]).read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == capture["sha256"], "UI_CAPTURE_DIGEST")
+    with Image.open(io.BytesIO(raw)) as image:
+        require(image.size == (2560, 1440), "UI_MERCHANT_CURSOR")
+        footer = image.crop((2136, 1136, 2200, 1200)).convert("RGB")
+    # A pink cursor at the known footer anchor, with the exposed trim
+    # unobstructed. Live native observations check the trim independently.
+    counts = [0, 0, 0]
+    for y in range(64):
+        for x in range(64):
+            r, g, b = footer.getpixel((x, y))
+            if x >= 34 and y >= 34:
+                if min(r, b) > 150 and g < 120:
+                    counts[(x - 34) // 10] += 1
+            elif x < 30 or y < 30:
+                require(max(r, g, b) - min(r, g, b) < 100, "UI_MERCHANT_HELD")
+    require(min(counts) >= 75 and sum(counts) >= 330, "UI_MERCHANT_CURSOR")
+
+
 def prepare(request):
     fields(request, ["capture", "actionId", "inputs"])
     action, args = request["actionId"], request["inputs"]
@@ -42,8 +71,8 @@ def prepare(request):
         t, height = args["target"], args["height"]
         fields(t, ["tab", "row", "column"])
         require(
-            t["tab"] == "6" and number(height, 2, 3)
-            and number(t["row"], 1, 13 - height) and number(t["column"], 1, 11)
+            t["tab"] == "6" and number(height, 1, 3)
+            and number(t["row"], 1, 13 - height) and number(t["column"], 1, 12 if height == 1 else 11)
             and args["modifier"] in ("CTRL", "WIN_AS_CTRL"),
             "UI_MERCHANT_TARGET",
         )
@@ -63,6 +92,13 @@ def prepare(request):
         else:
             limit = {"FRAGMENTS": 3, "SOCKETABLES": 5}.get(args["layout"], 0)
             require(number(args["section"], 1, limit), "UI_SECTION")
+    if action == "poe2/merchant-route":
+        require(args["mode"] in ("STASH", "SHOP", "MANAGE"), "UI_MERCHANT_ROUTE")
+    if action == "poe2/merchant-space":
+        require(number(args["height"], 1, 3), "UI_MERCHANT_SIZE")
+    if action == "poe2/close-merchant":
+        merchant_cursor(request["capture"])
+        args = dict(after=request["capture"]["created_at"], cursor="CLEAR_FOOTER")
     return bind_capture(action, args, request["capture"])
 
 
@@ -102,7 +138,7 @@ def check_catalog(action, rule, created):
         "UI_CATALOG",
     )
     require(
-        -2 <= (datetime.now(timezone.utc) - created).total_seconds() <= 30,
+        -2 <= (datetime.now(timezone.utc) - created).total_seconds() <= (5 if action == "poe2/close-merchant" else 30),
         "UI_STALE_CAPTURE",
     )
     return client, origin, runtime

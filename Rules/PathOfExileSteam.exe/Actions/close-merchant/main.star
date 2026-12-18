@@ -1,0 +1,69 @@
+def event(s,phase):
+    stream.emit(type="action.poe2.close-merchant",payload=dict(phase=phase,capturedAt=s["at"]))
+
+def instant(t):
+    if not t.endswith("Z") or t[10]!="T":
+        fail("MERCHANT_CLOSE_TIME")
+    return t[:19]+"."+((t[20:-1] if t[19]=="." else "")+"000000000")[:9]
+
+def observe(s):
+    p=action.call(id="poe2/observe-ui",inputs=dict(expectedProcessId=s["pid"]))
+    s["nativeStart"]=task.elapsed_milliseconds()
+    r=action.call(id="poe2/merchant-state",inputs=dict(mode="CLOSE"))
+    if (p["processId"]!=s["pid"] or r["processId"]!=s["pid"] or p["source"]!="resident-wgc" or
+        r["source"]!="resident-wgc" or p["inputMode"]!="KEYBOARD" or
+        instant(p.get("titleAt",p["capturedAt"]))<=instant(s["at"]) or instant(r["capturedAt"])<=instant(p["capturedAt"])):
+        fail("MERCHANT_CLOSE_EVIDENCE")
+    state=r["state"]
+    if state not in ["SHOP","HUD","INVENTORY"] or p["panel"]!=("INVENTORY" if state=="SHOP" else state):
+        fail("MERCHANT_CLOSE_UNSAFE_"+state)
+    s["at"]=r["capturedAt"]
+    return state,p
+
+def pair(s):
+    state,_=observe(s)
+    task.sleep(milliseconds=250)
+    other,p=observe(s)
+    if state!=other:
+        fail("MERCHANT_CLOSE_UNSTABLE")
+    return state,p
+
+def nanos(t):
+    u=instant(t)
+    seconds=int(u[11:13],10)*3600+int(u[14:16],10)*60+int(u[17:19],10)
+    return seconds*1000000000+int(u[20:],10)
+
+def check_age(s,after):
+    # Bound frame age conservatively from the last native capture request.
+    elapsed=task.elapsed_milliseconds()
+    lag=elapsed-s["nativeStart"]
+    t=s["at"]
+    if (lag>2000 or t[:10]!=after[:10] or nanos(t)-nanos(after)+lag*1000000>6000000000):
+        fail("MERCHANT_CLOSE_EXPIRED")
+
+def main(ctx):
+    a=ctx.inputs
+    s=dict(pid=a["expectedProcessId"],at=a["after"])
+    state,_=pair(s)
+    if state!="SHOP" or a["cursor"]!="CLEAR_FOOTER":
+        fail("MERCHANT_CLOSE_SHOP_REQUIRED")
+    check_age(s,a["after"])
+    event(s,"CLOSE_PENDING")
+    check_age(s,a["after"])
+    click=action.call(id="poe2/merchant-dismiss",inputs=dict(expectedProcessId=s["pid"],x=629,y=68))
+    if (click["screenWidth"],click["screenHeight"])!=(2560,1440) or abs(click["screenX"]-838)>2 or abs(click["screenY"]-90)>2:
+        fail("MERCHANT_CLOSE_RECEIPT")
+    task.sleep(milliseconds=600)
+    state,p=pair(s)
+    if state=="INVENTORY":
+        event(s,"INVENTORY_PENDING")
+        result=action.call(id="poe2/close-panel",inputs=dict(expectedProcessId=s["pid"],panel="INVENTORY",after=s["at"]))
+        if result["panel"]!="HUD" or result["processId"]!=s["pid"] or instant(result["capturedAt"])<=instant(s["at"]):
+            fail("MERCHANT_CLOSE_PANEL_RESULT")
+        s["at"]=result["capturedAt"]
+        task.sleep(milliseconds=150)
+        state,p=pair(s)
+    if state!="HUD":
+        fail("MERCHANT_CLOSE_NO_HUD")
+    event(s,"VERIFIED")
+    return p

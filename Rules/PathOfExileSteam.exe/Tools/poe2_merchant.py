@@ -42,9 +42,10 @@ def editor_history(args, cap, now):
     failed = stream.result(ACTION, ref)
     error = failed.get("error", "")
     expected = ["CHECK", "PICK_PENDING", "PLACE_PENDING"]
+    item_error = error in ("LIST_OCR_ITEM", "fail: LIST_OCR_ITEM")
     if error.endswith("LIST_EXPIRED_DIGIT_PENDING"):
         expected.append("DIGIT_PENDING")
-    elif not error.endswith("LIST_EDITOR_EXPECTED_FOCUSED_GOT_UNKNOWN"):
+    elif not item_error and not error.endswith("LIST_EDITOR_EXPECTED_FOCUSED_GOT_UNKNOWN"):
         raise StateError("LIST_NOT_PRE_KEY", ref)
     require(failed["state"] == "FAILED", "LIST_NOT_PRE_KEY", ref)
     old = failed["ruleVersion"]
@@ -61,6 +62,23 @@ def editor_history(args, cap, now):
         "LIST_EDITOR_HISTORY",
         ref,
     )
+    if item_error:
+        # The same text check runs again after typing. Only the first
+        # editor observation after placement can authorize this handoff.
+        evidence = [
+            e for e in events
+            if e["type"] in ("action.poe2.merchant-list", "action.poe2.merchant-ocr")
+        ]
+        require(
+            len(evidence) == 4
+            and evidence[-1]["type"] == "action.poe2.merchant-ocr"
+            and evidence[-1]["payload"]["region"] == "EDITOR"
+            and utc(phases[-1]["capturedAt"])
+            < utc(evidence[-1]["payload"]["capturedAt"])
+            < utc(cap["created_at"]),
+            "LIST_EDITOR_HISTORY",
+            ref,
+        )
     # Historical receipts identify content. Only a fresh current-generation
     # capture and current editor evidence can authorize further input.
     historical = dict(cap, rule=old)
@@ -103,58 +121,51 @@ def prepare(request, now):
     fields(target, ["row", "column", "tab"])
     fields(price, ["amount", "currency"])
     require(
-        price["currency"] == "exalted" and number(price["amount"], 1, 2),
+        price["currency"] in ("exalted", "chaos", "divine") and number(price["amount"], 1, 9999),
         "LIST_PRICE",
     )
     require(
-        number(item["width"], 2, 2)
-        and number(item["height"], 2, 3)
-        and number(item["inventoryColumn"], 1, 11)
+        number(item["width"], 1, 2)
+        and number(item["height"], 1, 3)
+        and (item["width"], item["height"]) in ((1, 1), (2, 2), (2, 3))
+        and number(item["inventoryColumn"], 1, 13 - item["width"])
         and number(item["inventoryRow"], 1, 6 - item["height"])
         and isinstance(item["fingerprint"], str)
         and re.fullmatch("[a-f0-9]{64}", item["fingerprint"])
         and target["tab"] == "6"
         and number(target["row"], 1, 13 - item["height"])
-        and number(target["column"], 1, 11),
+        and number(target["column"], 1, 13 - item["width"]),
         "LIST_RECTANGLE",
     )
     if resume:
         audit = editor_history(args, cap, now)
     else:
         audit, _ = receipt(AUDIT, args["auditInvocationId"], cap, now, 600)
-    matches = [
-        entry
-        for entry in audit["items"]
-        if all(entry[k] == item[k] for k in ("inventoryRow", "inventoryColumn"))
-    ]
+    expected = ["EMPTY"] * 60
+    for y in range(item["height"]):
+        for x in range(item["width"]):
+            expected[12 * (item["inventoryRow"] - 1 + y) + item["inventoryColumn"] - 1 + x] = "OCCUPIED"
     require(
-        len(matches) == 1
-        and all(matches[0][k] == item[k] for k in ITEM)
-        and matches[0]["rarity"] == "稀有"
+        audit["result"] == "COMPLETE"
+        and audit["unresolved"] == []
+        and len(audit["items"]) == 1
+        and audit["cells"] == expected,
+        "LIST_BAG_NOT_SINGLE",
+    )
+    entry = audit["items"][0]
+    require(
+        all(entry[k] == item[k] for k in ITEM)
+        and entry["rarity"] == "稀有"
+        and (item["height"] > 1 or entry["itemClass"] in ("戒指", "項鍊", "珠寶"))
         and audit["modifier"] in ("CTRL", "WIN_AS_CTRL"),
         "LIST_AUDIT_MISMATCH",
     )
     inputs = dict(args, modifier=audit["modifier"], mode=mode)
     version = None
     if resume:
-        entry = matches[0]
-        after = list(audit["cells"])
-        require(
-            len(after) == 60 and set(after) <= {"EMPTY", "OCCUPIED"}, "LIST_EDITOR_BAG"
-        )
-        for y in range(item["height"]):
-            for x in range(2):
-                idx = (
-                    12 * (item["inventoryRow"] - 1 + y)
-                    + item["inventoryColumn"]
-                    - 1
-                    + x
-                )
-                require(after[idx] == "OCCUPIED", "LIST_EDITOR_BAG")
-                after[idx] = "EMPTY"
         inputs.update(
             reviewedAt=cap["created_at"],
-            bagAfter=after,
+            bagAfter=["EMPTY"] * 60,
             sourceItem=dict(
                 fields=[entry[k] for k in ("itemClass", "rarity", "name")],
                 sections=entry["sections"],
@@ -165,7 +176,8 @@ def prepare(request, now):
         ref = args["previewInvocationId"]
         preview, version = receipt(ACTION, ref, cap, now, 120)
         require(
-            args["confirmation"] == "LIST_ONE_FOR_EXALTED"
+            (args["confirmation"] == "LIST_ONE_AT_PRICE" or
+             (args["confirmation"] == "LIST_ONE_FOR_EXALTED" and price["currency"] == "exalted"))
             and preview["mode"] == "PREVIEW"
             and preview["result"] == "PLANNED"
             and utc(audit["verifiedAt"]) < utc(preview["verifiedAt"])

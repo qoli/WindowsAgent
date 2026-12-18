@@ -40,13 +40,16 @@ def classify(p,cx,cy):
     if any([ink(p[j*208+i]) for j in [y+33,y+34,y+56,y+57] for i in range(x,x+24)]):
         return "UNKNOWN","MARGIN"
     # One has a tall central stem. Two has an open descending diagonal.
-    # Both require a full baseline and a distinct crossed suffix.
+    # Three has two open bowls. Require a separate crossed suffix.
     one=[[],[(2,6)],[(1,6)],[(1,6)]]+[[(4,6)]]*13+[[(0,9)]]*2
     two=[[(3,7)],[(1,8)],[(0,3),(5,9)],[(0,1),(8,10)]]+[[(8,10)]]*4+[[(8,9)],[(7,9)],[(7,9)],[(6,8)],[(5,7)],[(4,6)],[(3,5)],[(2,5)],[(1,4)]]+[[(0,11)]]*2
+    three=[[(3,7)],[(1,9)],[(0,4),(6,9)],[(1,2),(8,10)]]+[[(8,10)]]*3+[
+        [(7,9)],[(4,8)],[(3,7)],[(4,9)],[(8,10)],[(9,10)]]+[[(9,11)]]*3+[
+        [(0,2),(8,10)],[(0,9)],[(2,8)]]
     cross=[[(1,2),(9,11)],[(1,3),(9,10)],[(2,4),(8,10)],[(2,4),(7,9)],[(3,5),(7,8)],[(4,8)],[(4,7)]]
     cross=cross+cross[::-1]
     found=[]
-    for name,shape,shift in [("ONE",one,12),("TWO",two,13)]:
+    for name,shape,shift in [("ONE",one,12),("TWO",two,13),("THREE",three,13)]:
         if (strokes(p,x,y+36,shape)<=12 and strokes(p,x+shift,y+41,cross)<=12 and
             not any([ink(p[j*208+i]) for i in range(x+shift,x+shift+12) for j in range(y+35,y+40)])):
             found.append(name)

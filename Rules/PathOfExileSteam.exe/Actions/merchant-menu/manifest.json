@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "title": "Read merchant currency options",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {
+    "x": 792,
+    "y": 150,
+    "w": 240,
+    "h": 864
+  },
+  "sampling": "reference",
+  "maxPixels": 207360,
+  "leftContextWidth": 1,
+  "verticalPadding": 0
+}

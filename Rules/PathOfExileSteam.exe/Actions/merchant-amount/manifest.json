@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 1,
+  "version": 2,
   "title": "Read one native asking-price quantity",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

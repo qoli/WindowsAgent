@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 1,
+  "version": 3,
   "title": "Place or confirm one listing",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

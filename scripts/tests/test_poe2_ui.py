@@ -48,6 +48,7 @@ class UI(unittest.TestCase):
                 self.assertIn(action, ui.stream.LABELS)
                 self.assertEqual(spec["runtime"], ui.stream.RUNTIME)
         for bad in [
+            self.call("poe2/merchant-route", mode="RETRY"),
             self.call("poe2/merchant-review", target=dict(tab="6", row=11, column=5), height=3, modifier="CTRL"),
             self.call("poe2/merchant-review", target=dict(tab="5", row=1, column=5), height=2, modifier="CTRL"),
             self.call("poe2/snapshot"),
@@ -76,6 +77,7 @@ class UI(unittest.TestCase):
 
     def test_dispatch(self):
         for action, args in [
+            ("poe2/merchant-route", dict(mode="MANAGE")),
             ("poe2/merchant-review", dict(target=dict(tab="6", row=7, column=5), height=3, modifier="CTRL")),
             (ui.OBSERVE, {}),
             ("poe2/locate-text", dict(region="DIALOGUE", targets=["多里亞尼"])),
@@ -162,3 +164,27 @@ class UI(unittest.TestCase):
                 ui.run(self.call("poe2/open-stash"))
             self.assertEqual(http.call_count, 1)
             invoke.assert_not_called()
+
+class MerchantClose(unittest.TestCase):
+    def test_evidence(self):
+        import hashlib
+        import tempfile
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "capture.png"
+            image = Image.new("RGB", (2560, 1440), "#303030")
+            cap = dict(include_cursor=True, image_path=str(p))
+
+            def check():
+                image.save(p)
+                cap["sha256"] = hashlib.sha256(p.read_bytes()).hexdigest()
+                ui.merchant_cursor(cap)
+
+            with self.assertRaisesRegex(ui.StateError, "UI_MERCHANT_CURSOR"):
+                check()
+            image.paste((250, 40, 240), (2170, 1170, 2200, 1190))
+            check()
+            image.paste((240, 120, 20), (2140, 1150, 2160, 1160))
+            with self.assertRaisesRegex(ui.StateError, "UI_MERCHANT_HELD"):
+                check()

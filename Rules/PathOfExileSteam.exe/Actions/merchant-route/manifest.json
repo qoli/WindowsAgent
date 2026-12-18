@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "version": 3,
+  "title": "Open the personal stash or Ange shop from keyboard HUD",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "eventSchema": "event.schema.json",
+  "limits": {
+    "maxSteps": 2000000,
+    "maxOutputBytes": 4096,
+    "maxEventBytes": 4096,
+    "maxSleepMs": 1200
+  },
+  "entrypoint": "main.star",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json",
+    "event.schema.json"
+  ]
+}

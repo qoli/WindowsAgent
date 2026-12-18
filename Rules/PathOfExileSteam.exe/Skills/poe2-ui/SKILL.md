@@ -27,6 +27,10 @@ a scan or a transfer to get a UI side effect.
 | Observe only | poe2/observe-ui | {}. No input. Report panel, inputMode, selected, tabCount, layout and section. |
 | Switch to keyboard | poe2/ensure-keyboard-ui | {}. Start on HUD or recognized keyboard sheet or stash. |
 | Open character | poe2/open-character | {}. From HUD, sheet or keyboard stash. Can close the stash and switch mode. |
+| Enter Manage Shop from an already visible Ange dialogue | poe2/merchant-route | {"mode":"MANAGE"}. Empty hand and exclusive input. Only click a uniquely verified menu row once. Require shop 6. |
+| Open personal stash or Ange shop from hideout HUD | poe2/merchant-route | {"mode":"STASH"} or {"mode":"SHOP"}. Visible labels, empty hand and exclusive input. May approach the label and interact. |
+| Find one empty shop rectangle | poe2/merchant-space | {"height":1}, 2 or 3. Shop 6 only. Read-only, no reservation. |
+| Close Ange’s idle shop | poe2/close-merchant | {}. See [merchant prerequisites](../poe2-merchant/SKILL.md). Require an empty hand and verified parked cursor. |
 | Close Doryani and return to HUD | poe2/vendor-trade | {"mode":"CLOSE"}. Verified stock or buyback only. |
 | Open backpack | poe2/open-inventory | {}. Keyboard HUD or keyboard backpack only. |
 | Open personal stash | poe2/open-stash | {}. Stand beside a visible personal stash on HUD or start on that stash. Can switch mode. |

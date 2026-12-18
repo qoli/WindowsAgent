@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 2,
+  "version": 3,
   "title": "Inspect merchant OCR without input",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

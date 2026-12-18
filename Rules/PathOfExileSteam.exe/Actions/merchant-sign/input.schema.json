@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "band"
+  ],
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "STASH",
+        "ANGE",
+        "DIALOGUE",
+        "STASH_SCAN",
+        "ANGE_SCAN",
+        "DIALOGUE_NEAR"
+      ]
+    },
+    "band": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 8
+    }
+  }
+}

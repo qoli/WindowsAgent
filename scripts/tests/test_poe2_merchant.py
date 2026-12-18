@@ -35,6 +35,8 @@ class Merchant(unittest.TestCase):
                 **base,
                 verifiedAt=self.stamp(90),
                 items=[dict(self.item, rarity="稀有")],
+                result="COMPLETE", unresolved=[],
+                cells=["OCCUPIED" if i // 12 in (1, 2, 3) and i % 12 in (1, 2) else "EMPTY" for i in range(60)],
             ),
             "act_preview": dict(
                 **base,
@@ -78,6 +80,18 @@ class Merchant(unittest.TestCase):
         self.assertEqual(ver, self.version)
         self.assertEqual(args["reviewedAt"], self.stamp(30))
 
+    def test_general_price_approval(self):
+        for currency, amount in [("chaos", 1), ("divine", 150), ("exalted", 9999)]:
+            self.plan["price"].update(currency=currency, amount=amount)
+            args, _ = m.prepare(self.request(confirmation="LIST_ONE_AT_PRICE"), self.now)
+            self.assertEqual(args["price"], self.plan["price"])
+            if currency != "exalted":
+                with self.assertRaises(m.StateError):
+                    m.prepare(self.request(), self.now)
+            with self.assertRaises(m.StateError):
+                m.prepare(self.request(confirmation="LIST_ONE_AT_PRICE",
+                                       price=dict(currency=currency, amount=2)), self.now)
+
     def test_refuse_substitutions(self):
         for change in [
             dict(confirmation="YES"),
@@ -88,11 +102,32 @@ class Merchant(unittest.TestCase):
             dict(price=dict(currency="divine", amount=2)),
             *[
                 dict(price=dict(currency="exalted", amount=v))
-                for v in [True, 1, 2.0, 3, 0]
+                for v in [True, 1, 2.0, 4, 0]
             ],
         ]:
             with self.subTest(change=change), self.assertRaises(m.StateError):
                 m.prepare(self.request(**change), self.now)
+
+    def test_small_listing(self):
+        self.item.update(width=1, height=1, inventoryColumn=12, inventoryRow=5)
+        self.plan["target"].update(row=12, column=12)
+        self.plan["price"]["amount"] = 3
+        audit = self.rows["act_audit"]
+        audit["cells"] = ["EMPTY"] * 59 + ["OCCUPIED"]
+        for kind in ("戒指", "項鍊", "珠寶"):
+            audit["items"] = [dict(self.item, itemClass=kind, rarity="稀有")]
+            self.assertEqual(m.prepare(self.request(), self.now)[0]["price"]["amount"], 3)
+        audit["items"][0]["itemClass"] = "通貨"
+        with self.assertRaisesRegex(m.StateError, "LIST_AUDIT_MISMATCH"):
+            m.prepare(self.request(), self.now)
+
+    def test_single_item_only(self):
+        audit = self.rows["act_audit"]
+        for change in (dict(result="PARTIAL"), dict(unresolved=[{}]),
+                       dict(items=audit["items"] * 2), dict(cells=audit["cells"][:-1] + ["UNKNOWN"]),
+                       dict(cells=audit["cells"][:-1] + ["OCCUPIED"])):
+            with patch.dict(audit, change), self.assertRaisesRegex(m.StateError, "LIST_BAG_NOT_SINGLE"):
+                m.prepare(self.request(), self.now)
 
     def test_stale(self):
         self.rows["act_preview"]["verifiedAt"] = self.stamp(121)
@@ -182,6 +217,22 @@ class Merchant(unittest.TestCase):
                 m.prepare(req, self.now)
             del events[-2]
             self.assertEqual(m.prepare(req, self.now)[0]["bagAfter"], ["EMPTY"]*60)
+            failure["error"] = "fail: LIST_OCR_ITEM"
+            events[-1]["payload"]["error"] = failure["error"]
+            with self.assertRaisesRegex(m.StateError, "LIST_EDITOR_HISTORY"):
+                m.prepare(req, self.now)
+            events.insert(-1, dict(type="action.poe2.merchant-ocr",
+                                   payload=dict(region="EDITOR", capturedAt=self.stamp(15))))
+            self.assertEqual(m.prepare(req, self.now)[0]["bagAfter"], ["EMPTY"] * 60)
+            for phase in ("DIGIT_PENDING", "CONFIRM_PENDING"):
+                events.insert(-1, dict(type="action.poe2.merchant-list",
+                                       payload=dict(events[2]["payload"], phase=phase)))
+                with self.assertRaisesRegex(m.StateError, "LIST_EDITOR_HISTORY"):
+                    m.prepare(req, self.now)
+                del events[-2]
+            events[-2]["payload"]["region"] = "SHOP"
+            with self.assertRaisesRegex(m.StateError, "LIST_EDITOR_HISTORY"):
+                m.prepare(req, self.now)
             failure["error"] = "fail: LIST_EXPIRED_CONFIRM_PENDING"
             with self.assertRaisesRegex(m.StateError, "LIST_NOT_PRE_KEY"):
                 m.prepare(req, self.now)

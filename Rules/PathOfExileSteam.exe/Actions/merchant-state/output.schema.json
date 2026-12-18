@@ -26,13 +26,34 @@
       "enum": [
         "EMPTY",
         "OCCUPIED",
+        "THREE",
         "FOCUSED",
         "ONE",
         "TWO",
         "UNKNOWN",
         "BLANK",
-        "CARET"
+        "CARET",
+        "SHOP",
+        "INVENTORY",
+        "HUD",
+        "LEN1",
+        "LEN2",
+        "LEN3",
+        "LEN4"
       ]
+    },
+    "cells": {
+      "type": "array",
+      "minItems": 12,
+      "maxItems": 12,
+      "items": {
+        "type": "string",
+        "enum": [
+          "EMPTY",
+          "OCCUPIED",
+          "UNKNOWN"
+        ]
+      }
     }
   }
 }

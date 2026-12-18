@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "version": 2,
+  "title": "Close an idle merchant shop and verify HUD",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "eventSchema": "event.schema.json",
+  "limits": {
+    "maxSteps": 450000,
+    "maxOutputBytes": 4096,
+    "maxEventBytes": 1024,
+    "maxSleepMs": 750
+  },
+  "entrypoint": "main.star",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json",
+    "event.schema.json"
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "expectedProcessId",
+    "modifier",
+    "item",
+    "price",
+    "confirmation"
+  ],
+  "properties": {
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "modifier": {
+      "type": "string",
+      "enum": [
+        "CTRL",
+        "WIN_AS_CTRL"
+      ]
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "row",
+        "column",
+        "width",
+        "height",
+        "fingerprint",
+        "layout",
+        "tabIndex",
+        "tabCount"
+      ],
+      "properties": {
+        "row": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "layout": {
+          "type": "string",
+          "enum": [
+            "QUAD",
+            "NORMAL"
+          ]
+        },
+        "tabIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "tabCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        }
+      }
+    },
+    "price": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "currency",
+        "amount"
+      ],
+      "properties": {
+        "currency": {
+          "enum": [
+            "exalted",
+            "chaos",
+            "divine"
+          ]
+        },
+        "amount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9999
+        }
+      }
+    },
+    "confirmation": {
+      "type": "string",
+      "enum": [
+        "LIST_EXACT_STASH_ITEM"
+      ]
+    }
+  }
+}

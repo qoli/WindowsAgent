@@ -1,35 +1,77 @@
 {
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "mode",
-    "row",
-    "column",
-    "height"
-  ],
-  "properties": {
-    "mode": {
-      "enum": [
-        "SHOP",
-        "FIELD",
-        "EDITOR"
-      ]
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "row",
+        "column",
+        "height"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "SHOP",
+            "FIELD",
+            "EDITOR",
+            "NUMBER"
+          ]
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "height": {
+          "enum": [
+            1,
+            2,
+            3
+          ]
+        }
+      }
     },
-    "row": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 11
+    {
+      "type": "object",
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "CLOSE",
+            "EDITOR_BAG"
+          ]
+        }
+      },
+      "additionalProperties": false
     },
-    "column": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 11
-    },
-    "height": {
-      "enum": [
-        2,
-        3
-      ]
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "row"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "ROW"
+          ]
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        }
+      }
     }
-  }
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 6,
+  "version": 12,
   "title": "Measure shop or price field",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
@@ -19,7 +19,7 @@
   },
   "limits": {
     "wallTimeMs": 6000,
-    "maxSteps": 2600000,
+    "maxSteps": 4400000,
     "maxResultBytes": 8192,
     "maxLogBytes": 512
   },

@@ -17,13 +17,15 @@ def read(boxes):
     return dict(processId=fg["processId"],capturedAt=f["capturedAt"],source="resident-wgc"), data
 
 def cell(pixels):
-    dark,mid,bright,color,blue = 0,0,0,0,0
+    dark,mid,bright,color,blue,red = 0,0,0,0,0,0
     for y in range(0,56,2):
         for x in range(0,56,2):
             v = pixels[y*56+x]
             r,g,b = v//65536,v//256%256,v%256
             if b>max(r,g)+28:
                 blue += 1
+            elif r>max(g,b)+28:
+                red += 1
             total = r+g+b
             if total < 24:
                 dark += 1
@@ -37,7 +39,7 @@ def cell(pixels):
         return "EMPTY"
     if color > 350 and dark < 130:
         return "OCCUPIED"
-    if blue>=40 and color>200 and bright>200 and dark<100:
+    if max(blue,red)>=40 and color>200 and bright>200 and dark<100:
         return "ICON"
     return "UNKNOWN"
 
@@ -51,7 +53,7 @@ def signature(pixels, width, strip, threshold, expected, tolerance):
             counts[x] += 1
     return all([abs(n-expected[i])<=tolerance for i,n in enumerate(counts)])
 
-def shop(data):
+def header(data):
     if not signature(data[2],72,10,120,[21,64,62,22,44,42,2],12):
         return "UNKNOWN"
     if not signature(data[3],184,8,135,[29,55,68,35,72,80,3,0,8,28,50,39,28,42,69,25,78,70,42,67,57,29,9],15):
@@ -67,6 +69,11 @@ def shop(data):
     for l,t,r,b in [(442,185,446,187),(438,189,441,192),(442,193,445,194),(446,195,448,199),(438,195,440,198),(442,201,445,203)]:
         if not any([l<=x and x<=r and t<=y and y<=b for x,y in lit]):
             return "UNKNOWN"
+    return "SHOP"
+
+def shop(data):
+    if header(data)!="SHOP":
+        return "UNKNOWN"
     cells = [cell(p) for p in data[4:]]
     if all([c=="EMPTY" for c in cells]):
         return "EMPTY"
@@ -77,7 +84,35 @@ def shop(data):
             return "UNKNOWN"
     return "OCCUPIED"
 
+def number_length(p,button):
+    # One 13px advance per digit, followed by a possible blinking caret.
+    if len([v for v in button if v//65536>193 and v//256%256>173 and v%256<160])<380:
+        return "UNKNOWN"
+    if any([v//65536>170 and v//256%256>90 and v//65536>v//256%256+40 for v in p]):
+        return "UNKNOWN"
+    lit=[(i%60,i//60) for i,v in enumerate(p) if v//256%256>140]
+    for n in range(1,5):
+        end=5+13*n
+        if any([x<5 or x>end or (x!=end and (y<4 or y>26)) for x,y in lit]):
+            continue
+        if len([1 for x,y in lit if x==end]) not in [0,30,31,32]:
+            continue
+        valid=True
+        for k in range(n):
+            cells=[y for x,y in lit if x>=5+13*k and x<18+13*k]
+            if len(cells)<42 or len(cells)>155 or min(cells)>8 or max(cells)<21:
+                valid=False
+        if valid:
+            return "LEN"+str(n)
+    return "UNKNOWN"
+
 def field(p,button):
+    for n in range(2,5):
+        end=5+13*n
+        if (all([len([1 for y in range(2,30) if p[y*60+x]//65536>170 and p[y*60+x]//256%256>90 and
+                       p[y*60+x]//65536>p[y*60+x]//256%256+40])>=9 for x in range(5,end)]) and
+            not any([v//256%256>90 for i,v in enumerate(p) if i%60<5 or i%60>=end])):
+            return "FOCUSED"
     selected,caret,extra = 0,0,0
     for y in range(2,30):
         for x in range(60):
@@ -97,6 +132,16 @@ def field(p,button):
         return "UNKNOWN"
     # White caret at x=998 can blink. Only accept one complete glyph.
     ink = [(x,y) for y in range(32) for x in range(5,18) if p[y*60+x]//256%256>140]
+    # Three has two open bowls with a short central bar. Include the
+    # curved baseline below the flat baseline of one and two.
+    three=[(10,11),(7,14),(6,15),(6,15),(13,15),(13,15),(13,15),(12,15),
+           (9,14),(9,14),(10,15),(13,15),(14,16),(14,16),(14,16),(13,16),
+           (6,15),(7,14),(9,12)]
+    expected=[(x,j+6) for j,(l,r) in enumerate(three) for x in range(l,r+1)
+              if not ((j==3 and 9<=x and x<=12) or (j in [14,15] and 8<=x and x<=12))]
+    if len(ink)>=76 and len(ink)<=106 and not any([y<6 or y>24 for x,y in ink]):
+        if len([v for v in expected if v not in ink])+len([v for v in ink if v not in expected])<=10:
+            return "THREE"
     if not ink or any([y<6 or y>23 for x,y in ink]) or len([1 for x,y in ink if y>=22])<16:
         return "UNKNOWN"
     if (all([10<=x and x<=12 for x,y in ink if 12<=y and y<22]) and
@@ -127,14 +172,21 @@ def patch(p,x,y):
             total+=3*(v//65536)+6*(v//256%256)+v%256
     return total//160
 
-def matching_icons(target,modal,dx,dy,tall):
+def matching_icons(target,modal,dx,dy,h):
+    tall=h==3
     # Compare local means at the shop and dialog scales. Skip the cursor.
     n,sx,sy,xx,yy,xy=0,0,0,0,0,0
     # Three-row items can have two socket rims covering the middle.
     # Always measure both outer bands for this geometry, never retry a score.
     rows=range(-80,81,8) if tall else range(-56,56,8)
+    # One cell has a 70px slot and 64px preview. Sample a denser
+    # inset square so unrelated neighbours never enter the comparison.
+    cols=range(-48,48,8)
+    if h==1:
+        rows=range(-24,25,4)
+        cols=rows
     for j in rows:
-        for i in range(-48,48,8):
+        for i in cols:
             if tall and abs(j)<40:
                 continue
             if i>=-8 and j>=-8 and (not tall or j<48):
@@ -146,23 +198,99 @@ def matching_icons(target,modal,dx,dy,tall):
     vx,vy,cov=n*xx-sx*sx,n*yy-sy*sy,n*xy-sx*sy
     return min(vx,vy)>n*n*100 and cov>0 and 100*cov*cov>=64*vx*vy
 
+def clear_footer(p):
+    # Luminance of the exposed stone trim around the parked pointer.
+    # Ignore its lower-right quadrant in cursor-inclusive offline captures.
+    bands=[[43,42,41,42,43,44,45,42],[38,40,39,39,39,40,41,41],
+           [51,54,58,54,60,58,56,55],[53,56,48,50,55,62,57,54],
+           [63,57,56,57],[50,49,52,51],[42,36,41,45],[60,51,46,41]]
+    for j,row in enumerate(bands):
+        for i,expected in enumerate(row):
+            total=0
+            for y in range(j*8,j*8+8):
+                for x in range(i*8,i*8+8):
+                    v=p[y*64+x]
+                    total+=v//65536+v//256%256+v%256
+            if abs(total//192-expected)>8:
+                return False
+    return True
+
+def close_state(data):
+    inv=signature(data[4],64,8,120,[0,11,70,45,38,49,56,40],12)
+    life=[0]*12
+    for i,v in enumerate(data[5]):
+        if min(v//65536,v//256%256,v%256)>155:
+            life[(i%48)//4]+=1
+    visible=all([abs(life[i]-n)<=9 for i,n in enumerate([0,21,31,52,24,22,4,34,37,38,26,27])])
+    if header(data)=="SHOP":
+        cross=[0]*5
+        for i,v in enumerate(data[6]):
+            if v//65536>190 and v//256%256>155 and v%256>75:
+                cross[(i%20)//4]+=1
+        if inv and not visible and clear_footer(data[7]) and all([abs(cross[i]-n)<=7 for i,n in enumerate([0,26,20,24,0])]):
+            return "SHOP"
+    elif visible:
+        return "INVENTORY" if inv else "HUD"
+    return "UNKNOWN"
+
+def empty_editor_bag(rows):
+    # Each dimmed slot needs both the dark grooves and the brighter texture.
+    for row in rows:
+        for x in [39,109,179,250,320,390,460,530,601,671,741,811]:
+            dark,mid,total=0,0,0
+            for y in range(0,8,2):
+                for dx in range(-30,30,2):
+                    v=row[y*848+x+dx]
+                    r,g,b=v//65536,v//256%256,v%256
+                    value=r+g+b
+                    if value>72 or max(r,g,b)-min(r,g,b)>14:
+                        return False
+                    total+=value
+                    if value<10:
+                        dark+=1
+                    if value>24:
+                        mid+=1
+            if dark<4 or dark>32 or mid<25 or mid>90 or total<18*120 or total>27*120:
+                return False
+    return True
+
 def main(ctx):
     a = ctx.inputs
+    boxes = [(292,132,72,32),(420,180,48,28),(408,80,72,28),(396,140,184,24)]
+    if a["mode"]=="ROW":
+        y=250+(a["row"]-1)*70
+        for i in range(12):
+            boxes.append((((60+70*i)//4)*4-28,(y+2)//4*4-28,56,56))
+        r,data=read(boxes)
+        if header(data)!="SHOP":
+            return dict(r,state="UNKNOWN")
+        cells=[cell(p) for p in data[4:]]
+        return dict(r,state="SHOP",cells=["UNKNOWN" if c=="ICON" else c for c in cells])
+    if a["mode"]=="EDITOR_BAG":
+        r,data=read([(1692,y,848,8) for y in [816,888,956,1028,1096]])
+        return dict(r,state="EMPTY" if empty_editor_bag(data) else "UNKNOWN")
+    if a["mode"]=="CLOSE":
+        r,data=read(boxes+[(2076,80,64,28),(64,1088,48,24),(828,80,20,20),(2136,1136,64,64)])
+        return dict(r,state=close_state(data))
     h = a["height"]
-    if a["mode"]=="EDITOR":
+    if h>1 and a["column"]>11:
+        return job.fail(code="MERCHANT_BOUNDS",message="Item exceeds grid")
+    if a["mode"] in ["EDITOR","NUMBER"]:
         if a["row"]+h>13:
             return job.fail(code="MERCHANT_BOUNDS",message="Editor target exceeds grid")
-        y=872 if h==2 else 904
-        cx,cy=23+70*a["column"],215+70*(a["row"]-1)+35*h
+        y=[864,872,904][h-1]
+        cx,cy=23+70*a["column"]-(35 if h==1 else 0),215+70*(a["row"]-1)+35*h
         extent=176 if h==3 else 124
         left,top=cx//4*4-56,cy//4*4-(88 if h==3 else 60)
         r,data=read([(980,y-16,60,32),(1408,y-20,164,36),(420,180,48,28),
                      (left,top,112,extent),(1224,664 if h==3 else 692,112,extent)])
-        if not dimmed_tab(data[2]) or not matching_icons(data[3],data[4],cx-left,cy-top,h==3):
+        if not dimmed_tab(data[2]) or not matching_icons(data[3],data[4],cx-left,cy-top,h):
             return dict(r,state="UNKNOWN")
         # Only a dark, empty field with the disabled grey button may
         # be sampled again. It is not proof of keyboard focus.
         p,button=data[0],data[1]
+        if a["mode"]=="NUMBER":
+            return dict(r,state=number_length(p,button))
         grey=len([v for v in button if min(v//65536,v//256%256,v%256)>175 and abs(v//65536-v%256)<24])
         if grey>=650 and not any([v//256%256>60 for i,v in enumerate(p) if i%60!=5]):
             if all([v//256%256<=60 for v in p]):
@@ -170,14 +298,13 @@ def main(ctx):
             return dict(r,state="CARET" if field(p,button)=="FOCUSED" else "UNKNOWN")
         return dict(r,state=field(p,button))
     if a["mode"]=="FIELD":
-        y = 872 if h==2 else 904
+        y = [864,872,904][h-1]
         r,data = read([(980,y-16,60,32),(1408,y-20,164,36)])
         return dict(r,state=field(data[0],data[1]))
     if a["row"]+h>13:
         return job.fail(code="MERCHANT_BOUNDS",message="Shop rectangle exceeds grid")
-    boxes = [(292,132,72,32),(420,180,48,28),(408,80,72,28),(396,140,184,24)]
     for j in range(h):
-        for i in range(2):
+        for i in range(1 if h==1 else 2):
             x,y = 58+(a["column"]-1+i)*70,250+(a["row"]-1+j)*70
             boxes.append(((x+2)//4*4-28,(y+2)//4*4-28,56,56))
     r,data = read(boxes)

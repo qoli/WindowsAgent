@@ -18,8 +18,16 @@
     },
     "selection": {
       "enum": [
+        "ZERO",
         "ONE",
-        "TWO"
+        "TWO",
+        "THREE",
+        "FOUR",
+        "FIVE",
+        "SIX",
+        "SEVEN",
+        "EIGHT",
+        "NINE"
       ]
     },
     "key": {

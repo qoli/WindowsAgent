@@ -7,8 +7,16 @@
   "properties": {
     "key": {
       "enum": [
+        "ZERO",
         "ONE",
-        "TWO"
+        "TWO",
+        "THREE",
+        "FOUR",
+        "FIVE",
+        "SIX",
+        "SEVEN",
+        "EIGHT",
+        "NINE"
       ]
     }
   }

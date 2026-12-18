@@ -1,0 +1,89 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "action.poe2.merchant-route"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "capturedAt"
+      ],
+      "properties": {
+        "phase": {
+          "type": "string",
+          "enum": [
+            "LOCATED",
+            "INTERACT_PENDING",
+            "MANAGE_PENDING",
+            "OPEN",
+            "CANDIDATES",
+            "DIALOGUE_SCAN"
+          ]
+        },
+        "capturedAt": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 48,
+          "pattern": "Z$"
+        },
+        "x": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2559
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1439
+        },
+        "bands": {
+          "type": "array",
+          "maxItems": 9,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8
+          }
+        },
+        "elapsedMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "enum": [
+            "MATCH",
+            "AMBIGUOUS",
+            "PORTRAIT", "NO_MANAGE_ANCHOR",
+            "NAME",
+            "EXCHANGE",
+            "MANAGE",
+            "EDGE"
+          ]
+        },
+        "bounds": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2560
+          }
+        },
+        "candidates": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7200
+        }
+      }
+    }
+  }
+}

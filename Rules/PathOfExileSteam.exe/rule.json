@@ -740,6 +740,24 @@
       },
       "registrableAs": []
     },
+    "poe2/merchant-interact": {
+      "path": "Actions/merchant-interact",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-dismiss": {
+      "path": "Actions/merchant-dismiss",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/merchant-click": {
       "path": "Actions/merchant-click",
       "runtime": "windows-pointer-action-v1",
@@ -751,6 +769,15 @@
     },
     "poe2/return-item-highlight": {
       "path": "Actions/return-item-highlight",
+      "runtime": "windows-observation-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-sign": {
+      "path": "Actions/merchant-sign",
       "runtime": "windows-observation-v1",
       "exposure": "internal",
       "execution": {
@@ -853,6 +880,46 @@
     },
     "poe2/vendor-trade": {
       "path": "Actions/vendor-trade",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-route": {
+      "path": "Actions/merchant-route",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-space": {
+      "path": "Actions/merchant-space",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-sell": {
+      "path": "Actions/merchant-sell",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/close-merchant": {
+      "path": "Actions/close-merchant",
       "runtime": "windows-streaming-action-v1",
       "execution": {
         "completion": "stream",
@@ -987,6 +1054,16 @@
       },
       "registrableAs": []
     },
+    "poe2/merchant-menu": {
+      "path": "Actions/merchant-menu",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/merchant-editor": {
       "path": "Actions/merchant-editor",
       "runtime": "ppocr-text-regions-v1",
@@ -1028,7 +1105,7 @@
     }
   },
   "ephemeralActionSequence": {
-    "allowedActions": []
+    "allowedActions": ["poe2/merchant-sell"]
   },
   "registrations": {}
 }

@@ -17,7 +17,6 @@
           "required": [
             "phase",
             "capturedAt",
-            "auditInvocationId",
             "modifier",
             "item",
             "target",
@@ -33,7 +32,9 @@
                 "DIGIT_PENDING",
                 "CONFIRM_PENDING",
                 "VERIFY",
-                "LISTED"
+                "LISTED",
+                "MENU_PENDING",
+                "CURRENCY_PENDING"
               ]
             },
             "capturedAt": {
@@ -74,10 +75,14 @@
                   "maximum": 12
                 },
                 "width": {
-                  "const": 2
+                  "enum": [
+                    1,
+                    2
+                  ]
                 },
                 "height": {
                   "enum": [
+                    1,
                     2,
                     3
                   ]
@@ -86,7 +91,32 @@
                   "type": "string",
                   "pattern": "^[0-9a-f]{64}$"
                 }
-              }
+              },
+              "oneOf": [
+                {
+                  "properties": {
+                    "width": {
+                      "const": 1
+                    },
+                    "height": {
+                      "const": 1
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "width": {
+                      "const": 2
+                    },
+                    "height": {
+                      "enum": [
+                        2,
+                        3
+                      ]
+                    }
+                  }
+                }
+              ]
             },
             "target": {
               "type": "object",
@@ -103,12 +133,12 @@
                 "row": {
                   "type": "integer",
                   "minimum": 1,
-                  "maximum": 11
+                  "maximum": 12
                 },
                 "column": {
                   "type": "integer",
                   "minimum": 1,
-                  "maximum": 11
+                  "maximum": 12
                 }
               }
             },
@@ -121,17 +151,38 @@
               ],
               "properties": {
                 "currency": {
-                  "const": "exalted"
+                  "enum": [
+                    "exalted",
+                    "chaos",
+                    "divine"
+                  ]
                 },
                 "amount": {
-                  "enum": [
-                    1,
-                    2
-                  ]
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9999
                 }
               }
+            },
+            "inlineAuditAt": {
+              "type": "string",
+              "minLength": 20,
+              "maxLength": 48,
+              "pattern": "Z$"
             }
-          }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "auditInvocationId"
+              ]
+            },
+            {
+              "required": [
+                "inlineAuditAt"
+              ]
+            }
+          ]
         }
       }
     },
@@ -157,14 +208,8 @@
           "properties": {
             "region": {
               "enum": [
-                "SHOP",
                 "EDITOR",
-                "TIP00",
-                "TIP01",
-                "TIP02",
-                "TIP10",
-                "TIP11",
-                "TIP12"
+                "MENU"
               ]
             },
             "capturedAt": {

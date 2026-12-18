@@ -1,0 +1,213 @@
+def read(boxes):
+    refs = [dict(x=x*3//4,y=y*3//4,w=w*3//4,h=h*3//4) for x,y,w,h in boxes]
+    r = observer.screen.read_regions(regions=refs,sampling="native")
+    f,parts = r["frame"],r["regions"]
+    fg = f["foreground"]
+    if (not fg["processId"] or fg["executableName"].lower() != "pathofexilesteam.exe" or
+        (f["width"],f["height"]) != (2560,1440) or r["sampling"] != "native" or len(parts) != len(boxes)):
+        return job.fail(code="MERCHANT_FRAME",message="Unexpected shop frame")
+    data = []
+    for i,p in enumerate(parts):
+        b,m = p["physicalRegion"],p["image"]
+        if ((b["left"],b["top"],b["width"],b["height"]) != boxes[i] or
+            (m["width"],m["height"]) != boxes[i][2:] or m["encoding"] != "rgb24-packed" or
+            len(m["pixels"]) != b["width"]*b["height"]):
+            return job.fail(code="MERCHANT_REGION",message="Invalid shop pixels")
+        data.append(m["pixels"])
+    return dict(processId=fg["processId"],capturedAt=f["capturedAt"],source="resident-wgc"), data
+
+def caption(p,w,expected,gold):
+    counts=[0]*len(expected)
+    for i,v in enumerate(p):
+        if v//65536>175 and v//256%256>165 and v%256>(105 if gold else 145):
+            counts[(i%w)//4]+=1
+    return all([abs(c-counts[i])<=9 for i,c in enumerate(expected)])
+
+def dialogue(near):
+    # Find the long horizontal stroke across Manage Shop. Its right
+    # edge fixes x independently of the NPC's position in the world.
+    l,t,w,h=(1696,1060,140,60) if near else (1656,980,280,148)
+    first,parts=read([(l,t,w,h)])
+    hits=[]
+    for y in range(h):
+        row="".join(["1" if v//65536>175 and v//256%256>165 and v%256>105 else "0" for v in parts[0][y*w:(y+1)*w]])
+        if row.count("1")<72:
+            continue
+        start=95
+        for _ in range(40):
+            end=row.find("10000",start)
+            if end<0:
+                break
+            start=end+5
+            if ("1" not in row[end-95:end-91] and row[end-95:end+1].count("1")>=72 and
+                row[end-18:end+1].count("1")>=16):
+                hits.append((l+end-95,t+y-6))
+    report=dict(first,matched=False,x=0,y=0,candidates=len(hits),bounds=[l,t,w,h])
+    if not hits:
+        return dict(report,reason="NO_MANAGE_ANCHOR")
+    if len(hits)>2:
+        return dict(report,reason="AMBIGUOUS")
+    boxes=[]
+    for x,y in hits:
+        if x<=l or y<=t or x+100>=l+w or y+28>=t+h:
+            return dict(report,reason="EDGE")
+        left,top=x//4*4,y//4*4-4
+        boxes.extend([(left-296,top-120,64,40),(left,top-36,108,36),(left,top,108,36),(left-40,top-204,32,32)])
+    # All candidates share one verification frame. Two complete triples
+    # plus the large search crop fit within the 64512-pixel budget.
+    r,raw=read(boxes)
+    if r["processId"]!=first["processId"] or r["capturedAt"][:-1]<first["capturedAt"][:-1]:
+        return job.fail(code="MERCHANT_DIALOGUE_FRAME",message="Dialogue frame changed process or regressed")
+    report["capturedAt"]=r["capturedAt"]
+    valid=[]
+    for i,point in enumerate(hits):
+        reason=triple(raw[4*i:4*i+4],point[0],point[1])
+        if reason=="MATCH":
+            valid.append(point)
+    if len(valid)!=1:
+        return dict(report,reason="AMBIGUOUS" if valid else reason)
+    x,y=valid[0]
+    return dict(report,matched=True,x=x+50,y=y+14,reason="MATCH")
+
+def portrait(p):
+    # Relative to the detected menu, compare coarse colour and contrast
+    # in 8px blocks of the portrait. No bitmap or absolute face position.
+    totals=[0]*16
+    red,blue=0,0
+    for i,v in enumerate(p):
+        totals[(i//256)*4+i%32//8]+=v//256%256
+        red+=v//65536
+        blue+=v%256
+    if not (155<=red//1024 and red//1024<=196 and 102<=blue//1024 and blue//1024<=146):
+        return False
+    expected=[114,72,89,116,132,142,127,166,166,183,181,179,135,150,174,168]
+    errors=[abs(totals[i]//64-v) for i,v in enumerate(expected)]
+    total=0
+    for e in errors:
+        total+=e
+    return max(errors)<=36 and total<=235
+
+def triple(raw,x,y):
+    if not portrait(raw[3]):
+        return "PORTRAIT"
+    left,top=x//4*4,y//4*4-4
+    d=[None]
+    for i,w,h,stride in [(1,100,28,108),(2,100,28,108)]:
+        offset=(y-top)*stride+x-left
+        d.append([raw[i][offset+j*stride+k] for j in range(h) for k in range(w)])
+    # Require the NPC name, currency exchange and Manage Shop in order.
+    name=False
+    for dx in [0,-1,1]:
+        offset=(y-top)*64+x-left+4+dx
+        pixels=[raw[0][offset+j*64+k] for j in range(32) for k in range(56)]
+        if caption(pixels,56,[2,29,38,43,35,30,21,5,22,22,51,30,28,25],False):
+            name=True
+            break
+    exchange=caption(d[1],100,[0,18,53,49,61,58,38,11,64,43,54,63,9,27,41,39,41,33,6,39,52,52,53,34,0],True)
+    manage=caption(d[2],100,[0,8,59,54,55,59,20,18,48,46,63,52,30,49,46,42,52,55,6,51,40,54,40,37,0],True)
+    reason="NAME" if not name else ("EXCHANGE" if not exchange else ("MANAGE" if not manage else "MATCH"))
+    return reason
+
+def match(rows,x,y,horizontal,vertical):
+    if x<12 or x+60>768 or y<0 or y+23>84:
+        return False
+    errors=0
+    for j,n in enumerate(horizontal):
+        line=rows[y+j]
+        # The last two glyphs of the guild stash cannot pass isolation.
+        if "1" in line[x-11:x] or "1" in line[x+48:x+59]:
+            return False
+        errors+=abs(line[x:x+48].count("1")-n)
+        if errors>55:
+            return False
+    for i,n in enumerate(vertical):
+        left=x+4*i
+        total=0
+        for j in range(23):
+            total+=rows[y+j][left:left+4].count("1")
+        if abs(total-n)>12:
+            return False
+    return True
+
+def possible_ink(p):
+    # Isolated 48px windows have 11 dark columns on either side.
+    # Enumerate every possible first lit column after such a margin.
+    rows=["".join(["1" if min(v//65536,v//256%256,v%256)>160 else "0" for v in p[j*768:(j+1)*768]]) for j in range(4)]
+    union="".join(["1" if rows[0][i]=="1" or rows[1][i]=="1" or rows[2][i]=="1" or rows[3][i]=="1" else "0" for i in range(768)])
+    largest,start=0,0
+    for _ in range(65):
+        i=union.find("000000000001",start)
+        if i<0:
+            break
+        start=i+12
+        for x in range(min(708,i+11),max(11,i-37),-1):
+            if "1" in union[x-11:x]:
+                break
+            if "1" in union[x+48:x+59]:
+                continue
+            count=0
+            for row in rows:
+                count+=row[x:x+48].count("1")
+            largest=max(largest,count)
+            if largest>=65:
+                return largest
+    return largest
+
+def scan(left,top,part,horizontal):
+    # Every 23-row origin y=0..541 contains one full 4-row strip.
+    if part not in [0,1]:
+        return job.fail(code="MERCHANT_SCAN_PART",message="Invalid scan half")
+    indices=range(13) if part==0 else range(13,28)
+    boxes=[(left,top+4+20*i,768,4) for i in indices]
+    r,parts=read(boxes)
+    bounds=[horizontal[i]+horizontal[i+1]+horizontal[i+2]+horizontal[i+3]-55 for i in range(20)]
+    candidates={}
+    for j,i in enumerate(indices):
+        upper=possible_ink(parts[j])
+        for offset,minimum in enumerate(bounds):
+            y=4+20*i-offset
+            if upper>=minimum and 0<=y and y<=541:
+                candidates[min(8,y//60)]=True
+                if y>=60 and y%60<=1:
+                    candidates[y//60-1]=True
+    return dict(r,matched=False,x=0,y=0,bands=sorted(candidates.keys()))
+
+def main(ctx):
+    a=ctx.inputs
+    if a["kind"] in ["DIALOGUE","DIALOGUE_NEAR"]:
+        return dialogue(a["kind"]=="DIALOGUE_NEAR")
+    stash=a["kind"] in ["STASH","STASH_SCAN"]
+    left,top=(688,148) if stash else (1320,536)
+    if stash:
+        horizontal=[4,6,27,28,12,21,38,28,22,32,25,24,22,33,25,21,34,22,30,29,21,22,19]
+        vertical=[23,63,58,59,54,7,32,39,49,77,46,38]
+        anchor,offset=6,1
+    else:
+        horizontal=[6,16,38,33,31,17,15,23,25,18,30,29,15,17,15,25,27,15,18,21,26,25,10]
+        vertical=[31,45,55,42,42,21,25,28,63,59,46,38]
+        anchor,offset=2,2
+    if a["kind"].endswith("_SCAN"):
+        return scan(left,top,a["band"],horizontal)
+    top+=60*a["band"]
+    r,parts=read([(left,top,768,84)])
+    rows=[]
+    for j in range(84):
+        rows.append("".join(["1" if min(v//65536,v//256%256,v%256)>160 else "0" for v in parts[0][j*768:(j+1)*768]]))
+    hits=[]
+    for y in range(62):
+        row=rows[y+anchor]
+        start=0
+        for _ in range(72):
+            pos=row.find("00000000001",start)
+            if pos<0:
+                break
+            start=pos+11
+            x=pos+10-offset
+            if x<12 or row[x:x+48].count("1")<28:
+                continue
+            if match(rows,x,y,horizontal,vertical):
+                hits.append((left+x+24,top+y+11))
+    if len(hits)>1:
+        return job.fail(code="MERCHANT_SIGN_AMBIGUOUS",message="Multiple isolated signs")
+    x,y=hits[0] if hits else (0,0)
+    return dict(r,matched=bool(hits),x=x,y=y)

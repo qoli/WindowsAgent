@@ -1,0 +1,92 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "action.poe2.merchant-sell"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "elapsedMs",
+        "capturedAt"
+      ],
+      "properties": {
+        "elapsedMs": {"type":"integer","minimum":0},
+        "phase": {
+          "type": "string",
+          "enum": [
+            "STASH",
+            "WITHDRAW_PENDING",
+            "WITHDRAWN",
+            "SHOP",
+            "AUDITED",
+            "AVAILABLE",
+            "APPLY_PENDING",
+            "LISTED",
+            "CLOSING",
+            "VERIFIED"
+          ]
+        },
+        "capturedAt": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 48,
+          "pattern": "Z$"
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tab",
+            "row",
+            "column"
+          ],
+          "properties": {
+            "tab": {
+              "const": "6"
+            },
+            "row": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "column": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            }
+          }
+        },
+        "price": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "currency",
+            "amount"
+          ],
+          "properties": {
+            "currency": {
+              "enum": [
+                "exalted",
+                "chaos",
+                "divine"
+              ]
+            },
+            "amount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9999
+            }
+          }
+        }
+      }
+    }
+  }
+}
