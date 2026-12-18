@@ -95,9 +95,9 @@ Use this decisive rule:
 
 When operation alone was requested, identifying a gap does not authorize source
 changes or deployment. Report the missing Action contract. When maintenance is
-authorized, implement the smallest Action that owns the semantics, validate it,
-deploy the exact changed Rule or runtime, refresh the live Rule catalogs, and
-repeat the failed acceptance path.
+authorized, implement the smallest Action that owns the semantics and validate
+it locally. Deployment and live acceptance require corresponding task scope.
+Report pending live checks when they are outside that scope.
 
 ## How to Split Actions
 
@@ -137,11 +137,96 @@ should have:
 
 - one stable capability identity;
 - explicit inputs chosen by the caller;
-- one owned domain postcondition;
+- one owned postcondition at the declared evidence layer;
 - bounded resources and time;
 - explicit cancellation and cleanup when it can remain active;
 - structured failure modes; and
 - evidence sufficient to diagnose and improve that capability independently.
+
+## Action authoring principles
+
+Apply these rules to new and existing Actions. Start with one sentence naming
+the authorized target, permitted effects, evidence of completion and what
+remains knowable after interruption. Example limits belong to their packages.
+
+### Resolve conflicts in order
+
+1. **Authorization and safety.** Check target, foreground, Rule generation,
+   scope and control ownership at the required boundaries. On loss of authority,
+   stop new task operations. Only perform authorized cleanup or compensation.
+2. **Evidence and effects.** Freeze potentially duplicate commands when
+   evidence conflicts or a command may have taken effect. Continue observation
+   only under an explicit bounded policy. On exhaustion report the uncertainty.
+3. **Failure scope.** Isolate a fault only if other results remain valid.
+   Stop all work that depends on a lost shared precondition.
+4. **Ownership and cost.** Among designs passing the first three checks,
+   reuse the smallest complete capability and remove unnecessary dependencies.
+   Optimize latency and coverage only within those constraints.
+
+Stopping input, ending observation and declaring failure are separate decisions.
+A lower priority cannot waive a higher one.
+
+### Ten principles for design and review
+
+1. **Atomicity.** Own one independently testable result through a safe handoff.
+   Selecting a stash tab can succeed with a verified selection and unsupported
+   layout. Requiring a full snapshot or returning after an unverified arrow
+   press both miss the boundary. Split where the caller can safely pause.
+   Keep timing-critical steps under one streaming owner. Atomicity does not
+   guarantee rollback of external effects.
+2. **Decision ownership.** The supervisor selects targets and acceptable cost.
+   The Action checks identity and acts within that choice at local speed.
+   Reject a swapped item. Never add nearby items to an approved sale. Return
+   decisions that change scope or price authority to the caller.
+3. **Composition.** Reuse same-Rule children with matching postconditions.
+   Expose standalone navigation when callers can establish its preconditions.
+   Keep a measured scroll step internal when it needs the parent's prior
+   viewport. Do not publish every helper or duplicate navigation in each flow.
+   Decide reuse by contract and exposure by safe independent invocation.
+4. **Minimum dependencies.** Every blocking check must prevent a specific
+   unauthorized effect, wrong operation or false claim. A direct NPC sale can
+   omit price OCR. A quoted sale must verify the agreed amount. Do not block
+   the former on optional reporting or silently weaken the latter. Separate
+   modes when removing a dependency changes what can be promised.
+5. **Fault tolerance.** Maintain the same success threshold while allowing
+   bounded settling. After a docking denial notification, suspend submission
+   while checking for stable active or rejected state. Do not resubmit on a
+   single conflicting frame. Specify evidence precedence, allowed observations,
+   prohibited inputs, deadline and exhaustion outcome before waiting.
+6. **Safe retries.** Budget observations and commands separately. An already
+   open backpack needs no toggle. A pending sale may permit more observations
+   but no second click. Replay only when explicitly permitted, within budget
+   and proven safe with fresh evidence. A missing response leaves the
+   effect unresolved. Never infer permission to launch again from an internal retry.
+7. **Fault isolation.** A snapshot may mark an item unresolved and coverage
+   partial while retaining verified entries. Do not use unresolved geometry
+   for withdrawal or claim complete totals. If the process or page identity
+   changes, stop dependent work. Preserve partial results only where the
+   schema supports them and declare their remaining valid uses.
+8. **Evidence validity.** Bind transient identity and geometry to the same
+   frame. Recheck volatile conditions after slow work or meaningful transitions.
+   A declared save-file result can describe the last save. It cannot authorize
+   a current transfer. If a different source cannot prove the required claim,
+   reject it even if it is available. Apply the source policy below.
+9. **Safe termination.** Assign one controller per resource and phase.
+   Define transfer, release, expiry, cancellation and failure compensation.
+   During verified stellar escape a child may need to retain outward thrust
+   while overheating persists. An unconditional parent throttle reset would
+   defeat it. Release held inputs and apply only the current phase's authorized
+   safety policy. Preserve both the original error and any cleanup failure.
+10. **Verifiability.** Match claims to evidence. A click primitive may prove
+    injection. Opening a backpack requires a visible backpack. Never infer a
+    sale from an intent event or HTTP success. Keep optional diagnostics
+    independent, but withhold success if required evidence is missing. Name
+    who verifies any remaining application or user goal.
+
+On loss of contact, retain the invocation ID and cursor. Recover the original
+event history where supported before considering further operations. Silence
+does not prove termination. If item one was verified sold and item two has
+only an intent event, preserve the first result and mark the second unresolved.
+Do not claim item three was untouched without evidence that execution stopped
+before it. Reconcile effects after control returns. Never replay the batch.
+Uncertainty describes evidence and does not add a runtime terminal state.
 
 ## Designing a New Action
 
@@ -177,7 +262,8 @@ Design the contract before choosing implementation details.
 9. **Test negative paths first-class.** Validate contract loading, schemas,
    dependencies, state transitions, timeouts, cancellation, cleanup,
    compensation, and evidence contradictions, not only successful output.
-10. **Validate live behavior.** Build, deploy the exact package/runtime, obtain
+10. **Validate live behavior within scope.** For authorized live acceptance,
+    verify the exact installed package/runtime, obtain
     a fresh matched capture and live catalogs, invoke the Action, follow its
     events, and independently verify the domain and user-goal postconditions.
 
@@ -329,14 +415,20 @@ Failure must remain visible at the layer that owns it.
   precision, provider, runtime, binding, decoder, coordinate strategy, or
   algorithm.
 - Infrastructure, protocol, permission, schema, deadline, artifact, process,
-  and dependency failures are terminal unless an explicit owning contract
-  narrowly classifies a bounded recovery.
+  and dependency failures are terminal. A narrowly declared workaround may
+  skip a specific transient sample within an authorized phase while preserving
+  the underlying error. Record each skip, bound total attempts and time, and
+  fail on exhaustion or any unlisted error. A skipped sample proves nothing.
+  This never permits retrying a failed invocation or bypassing permissions,
+  protocol, schema, process identity or deadline checks.
 - Domain `UNKNOWN` represents an owning classifier's valid insufficient or
   ambiguous evidence. It must not absorb infrastructure failure or be replaced
   with cached, commanded, guessed, or previous state.
 - Multiple observation sources are allowed only when their order and transition
   rules are explicit in the package task, implementation, schemas, tests, and
-  output attempts.
+  output attempts. A domain-level source miss may enable the next declared
+  source. Infrastructure failure cannot. A same-source runtime workaround
+  grants no authority to switch sources.
 - A failed Action must be repaired at its owning layer. Do not complete the goal
   through improvised high-level UI control while leaving the known defect in
   place.
@@ -366,6 +458,13 @@ mkdir -p .build
 Add targeted loader, schema, dependency, behavior, event, cancellation,
 compensation, and negative-path tests for the changed Action. Run the runtime's
 own contract tests and publisher checks for external inference packages.
+
+Test contrasting starting states, including an already satisfied target when
+applicable. Assert command counts as well as results. Cover the last permitted
+sample, budget exhaustion, stale identity, interruption before and after an
+effect, isolated versus shared failure, and parent/child cleanup as applicable.
+For Agent-facing Rule guidance changes follow the
+[OpenCode black-box contract](../docs/testing/opencode-black-box-acceptance-contract.md).
 
 Runtime behavior must be validated inside the signed-in interactive Windows
 session. Deployment proof requires more than copying files:
