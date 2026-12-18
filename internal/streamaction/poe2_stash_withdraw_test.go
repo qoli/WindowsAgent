@@ -17,6 +17,7 @@ import (
 
 type cleanupPackages struct {
 	main    *Package
+	probe   *Package
 	copy    *inputaction.Package
 	move    map[string]*pointeraction.Package
 	observe map[string]*scriptpackage.Package
@@ -28,6 +29,10 @@ func loadCleanup(t *testing.T) *cleanupPackages {
 	p := &cleanupPackages{move: map[string]*pointeraction.Package{}, observe: map[string]*scriptpackage.Package{}}
 	var err error
 	p.main, err = Load(filepath.Join(dir, "stash-withdraw"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.probe, err = Load(filepath.Join(dir, "probe-item-footprint"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,6 +250,9 @@ func (u *cleanupUI) Call(ctx context.Context, id string, in snapshotObject) (jso
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if id == "poe2/probe-item-footprint" {
+		return (Runner{Sleep: immediateSleep}).Run(ctx, u.probe, in, u, &fixtureReporter{})
+	}
 	if pkg := u.observe[id]; pkg != nil {
 		if err := pkg.ValidateInputs(in); err != nil {
 			return nil, err
@@ -321,6 +329,7 @@ func (u *cleanupUI) Call(ctx context.Context, id string, in snapshotObject) (jso
 		out = snapshotObject{"processId": 7, "source": "resident-wgc", "times": times, "cells": cells}
 	case "poe2/stash-move", "poe2/inventory-move":
 		u.x, u.y = int(in["x"].(int64)), int(in["y"].(int64))
+		out["observedX"], out["observedY"] = u.x, u.y
 	case "poe2/stash-footprint":
 		if in["layout"] == "BACKPACK" && in["checkOrigin"] == true && in["row"] == int64(2) && in["column"] == int64(6) {
 			out["width"], out["height"] = 2, 4
@@ -677,7 +686,11 @@ func TestPoE2CheckItemFootprint(t *testing.T) {
 				return
 			}
 			want := map[string]string{"ok": "MATCH", "extent": "MATCH", "no-update": "UNRESOLVED", "different": "DIFFERENT"}[fault]
-			if result.Result != want || u.copies != 1 || u.probes != 1 || result.Footprint["capturedAt"] == nil {
+			wantProbes := 1
+			if fault == "extent" {
+				wantProbes = 3
+			}
+			if result.Result != want || u.copies != 1 || u.probes != wantProbes || result.Footprint["capturedAt"] == nil {
 				t.Fatal(result, u.copies, u.probes)
 			}
 			if fault == "extent" {

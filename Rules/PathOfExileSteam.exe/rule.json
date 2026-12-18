@@ -310,6 +310,17 @@
       },
       "registrableAs": []
     },
+    "poe2/probe-item-footprint": {
+      "path": "Actions/probe-item-footprint",
+      "runtime": "windows-streaming-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
     "poe2/stash-footprint": {
       "path": "Actions/stash-footprint",
       "runtime": "windows-observation-v1",

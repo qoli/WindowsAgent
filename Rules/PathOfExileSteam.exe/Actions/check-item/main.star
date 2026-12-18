@@ -65,6 +65,13 @@ def main(ctx):
             box = action.call(id="poe2/stash-footprint", inputs=dict(
                 layout=a["layout"], row=a["row"], column=a["column"], checkOrigin=True))
             advance(s, box, box["capturedAt"])
+            if box.get("issue") in ["NO_HIGHLIGHT", "NON_RECTANGULAR"]:
+                recovery = action.call(id="poe2/probe-item-footprint", inputs=dict(
+                    layout=a["layout"], row=a["row"], column=a["column"],
+                    expectedProcessId=s["pid"], after=s["at"], maxAttempts=2))
+                advance(s, recovery, recovery["capturedAt"])
+                if recovery["result"] == "VERIFIED":
+                    box = recovery
             extra["footprint"] = {k: box[k] for k in ["width", "height", "capturedAt", "issue", "singletonHighlight"] if k in box}
         copied = action.call(id="poe2/gear-copy", inputs=dict(point, modifier=a["modifier"]))
         result = "UNRESOLVED"

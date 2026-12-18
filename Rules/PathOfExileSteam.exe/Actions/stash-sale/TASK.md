@@ -77,3 +77,10 @@ unresolved. Keep prior verified items on any later failure. Only a complete,
 causally linked history with a matching failed or cancelled terminal can
 prove a later step was never attempted. Loss of contact alone leaves that
 step unknown. No history read authorizes another input.
+
+For NORMAL and QUAD stash origins only, after both centre measurements
+report insufficient highlight (NO_HIGHLIGHT or NON_RECTANGULAR), call
+probe-item-footprint for up to two same-cell offsets. Require a fresh
+guarded rectangle with diagonal support. Return to the centre before
+copying. On exhaustion keep the original rejection. Never bypass a guard,
+extend a deadline, retry a copy or change a click position.

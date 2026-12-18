@@ -163,6 +163,14 @@ def inspect(s, item, expected=None, proof=None):
         event(s, "SETTLE", item)
         task.sleep(milliseconds=120)
         box = footprint(s, item)
+        if (first.get("issue") in ["NO_HIGHLIGHT", "NON_RECTANGULAR"] and
+            box.get("issue") in ["NO_HIGHLIGHT", "NON_RECTANGULAR"]):
+            recovery = action.call(id="poe2/probe-item-footprint", inputs=dict(
+                layout=s["layout"], row=item["row"], column=item["column"],
+                expectedProcessId=s["pid"], after=s["stamp"], maxAttempts=2))
+            fresh(s, recovery, recovery["capturedAt"])
+            if recovery["result"] == "VERIFIED":
+                box = recovery
     result = None
     width, height = box["width"], box["height"]
     if not width or not height:

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 7,
+  "version": 8,
   "title": "Measure a hovered stash or backpack item in grid cells",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
@@ -14,7 +14,7 @@
       ],
       "captureMode": "resident-wgc",
       "maxCalls": 1,
-      "maxPixels": 63000
+      "maxPixels": 65536
     }
   },
   "limits": {

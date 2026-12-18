@@ -113,8 +113,10 @@ tab identity without comparing it to a fresh observation.
 
 In ITEMS, a zero hover extent permits one extra observation after
 120 ms at the same position. Emit SETTLE and require a newer native frame
-on the same PID. No second movement or key press. A second uncertain
-extent stays unresolved. A failed child remains terminal.
+on the same PID. After two NO_HIGHLIGHT or NON_RECTANGULAR results, use probe-item-footprint
+within the remaining maxProbes budget. Charge one per offset. No extra copy.
+A guard, middleGap or EMPTY conflict cannot authorize this recovery.
+Unresolved measurements stay partial. A failed child remains terminal.
 
 For pinned NORMAL and QUAD itemDetails scans, the same two-frame budget
 also applies when the first measured rectangle crosses an EMPTY cell.

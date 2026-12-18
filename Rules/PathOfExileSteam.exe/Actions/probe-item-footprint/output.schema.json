@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "capturedAt",
+    "width",
+    "height",
+    "attempts",
+    "result"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "capturedAt": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48,
+      "pattern": "Z$"
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4
+    },
+    "attempts": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2
+    },
+    "result": {
+      "enum": [
+        "VERIFIED",
+        "UNRESOLVED"
+      ]
+    }
+  },
+  "if": {
+    "properties": {
+      "result": {
+        "const": "VERIFIED"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "width": {
+        "minimum": 1
+      },
+      "height": {
+        "minimum": 1
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "width": {
+        "const": 0
+      },
+      "height": {
+        "const": 0
+      }
+    }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "action.poe2.probe-item-footprint"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "landing",
+        "row",
+        "column",
+        "capturedAt",
+        "issue"
+      ],
+      "properties": {
+        "landing": {
+          "enum": [
+            "LOWER_LEFT",
+            "UPPER_RIGHT"
+          ]
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "capturedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "Z$"
+        },
+        "issue": {
+          "type": "string",
+          "maxLength": 32
+        }
+      }
+    }
+  }
+}

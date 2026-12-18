@@ -235,7 +235,7 @@ def armour_candidate(entry, slots, covered):
             return False
     return sorted([slots[(row+1, col)], slots[(row+1, col+1)]]) == ["OCCUPIED", "UNKNOWN"]
 
-def measure(layout, pid, entry, slots, covered, index, copied, previous, detailed_tab, probe_middle):
+def measure(layout, pid, entry, slots, covered, index, copied, previous, detailed_tab, probe_middle, budget):
     row, col = entry["row"], entry["column"]
     width, height = 1, 1
     if layout != "GEMS_VISIBLE":
@@ -250,6 +250,7 @@ def measure(layout, pid, entry, slots, covered, index, copied, previous, detaile
         if probe_middle:
             request = dict(layout=layout, row=row, column=col, checkOrigin=True, probeMiddle=True)
         first_gap = None
+        reposition = False
         for attempt in range(2):
             if attempt:
                 progress("SETTLE", index, copied, first_gap)
@@ -259,6 +260,17 @@ def measure(layout, pid, entry, slots, covered, index, copied, previous, detaile
             width, height = box["width"], box["height"]
             if probe_middle and not first_gap and box.get("middleGap"):
                 return False, previous, box["middleGap"]
+            insufficient = box.get("issue") in ["NO_HIGHLIGHT", "NON_RECTANGULAR"]
+            if not attempt:
+                reposition = insufficient
+            elif reposition and insufficient and budget["left"]:
+                recovery = action.call(id="poe2/probe-item-footprint", inputs=dict(
+                    layout=layout, row=row, column=col, expectedProcessId=pid,
+                    after=previous, maxAttempts=min(2, budget["left"])))
+                previous = hover_time(recovery, pid, previous)
+                budget["left"] -= recovery["attempts"]
+                if recovery["result"] == "VERIFIED":
+                    width, height = recovery["width"], recovery["height"]
             if first_gap:
                 # A zero, growing or still contradictory rectangle cannot clear the conflict.
                 if not width or not height or width > first_gap["width"] or height > first_gap["height"]:
@@ -411,7 +423,9 @@ def main(ctx):
             if not resolved:
                 probe_middle = (ml and detailed_tab and layout == "NORMAL" and "胸甲" not in conflicts and
                                 armour_candidate(entry, slots, covered))
-                resolved, latest, gap = measure(layout, pid, entry, slots, covered, i+1, copied, latest, detailed_tab, probe_middle)
+                budget = {"left": ctx.inputs["maxProbes"]-probes}
+                resolved, latest, gap = measure(layout, pid, entry, slots, covered, i+1, copied, latest, detailed_tab, probe_middle, budget)
+                probes = ctx.inputs["maxProbes"]-budget["left"]
                 if gap and slots[(slot["row"]+1, slot["column"]+gap-1)] == "OCCUPIED":
                     # Occupancy and hover may be obscured on opposite sides.
                     # Never replay an earlier copy made for a smaller proposal.

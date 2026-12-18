@@ -59,3 +59,10 @@ its own 300 second clock. Preflight never authorizes a later click alone.
 When embedded in stash-sale, QUICK_CLICK carries the requested unit and
 verified origin. ITEM_VERIFIED adds its observed backpack destination.
 The standalone entry accepts no batch identity and emits no such extension.
+
+For NORMAL and QUAD stash origins only, after both centre measurements
+report insufficient highlight (NO_HIGHLIGHT or NON_RECTANGULAR), call
+probe-item-footprint for up to two same-cell offsets. Require a fresh
+guarded rectangle with diagonal support. Return to the centre before
+copying. On exhaustion keep the original rejection. Never bypass a guard,
+extend a deadline, retry a copy or change a click position.

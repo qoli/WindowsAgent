@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "expectedProcessId",
+    "layout",
+    "row",
+    "column",
+    "after",
+    "maxAttempts"
+  ],
+  "properties": {
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "layout": {
+      "enum": [
+        "NORMAL",
+        "QUAD"
+      ]
+    },
+    "row": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "column": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "after": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48,
+      "pattern": "Z$"
+    },
+    "maxAttempts": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2
+    }
+  }
+}

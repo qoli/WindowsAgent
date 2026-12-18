@@ -37,3 +37,14 @@ origin with exactly one positive guard (left or above). It is absent for
 no target, larger or irregular highlights, two guards or other layouts.
 Dimensions remain zero. A genuine interior cell can have this signal too.
 It cannot establish the origin or authorize movement by itself.
+
+With cornerCheck and checkOrigin on NORMAL or QUAD, use the top-left
+interior L patch and require exactly one bottom-right corner among legal
+intersections within 2 × 4 cells. Interior cells obscured by art may lack
+background highlights. Positive cells outside the candidate contradict it.
+Each patch skips two grid pixels and spans 40 percent of a cell with a
+4 px NORMAL or 2 px QUAD band. Require at least 25 percent green inside
+and below 10 percent in each on-grid exterior quadrant at the bottom right.
+Use the same native frame, including up to 40 percent of a cell beyond
+the right and bottom. Reject insufficient support as NON_RECTANGULAR.
+No corner result can clear an origin guard. Default measurement still requires a filled rectangle.
