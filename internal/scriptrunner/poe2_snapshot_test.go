@@ -1234,11 +1234,11 @@ func TestPoE2CleanupRejectsInteriorHover(t *testing.T) {
 		if layout == "QUAD" {
 			pitch = 35
 		}
-		for _, neighbor := range []string{"none", "left", "above", "bad-region"} {
+		for _, neighbor := range []string{"none", "left", "above", "both", "bad-region"} {
 			t.Run(layout+"/"+neighbor, func(t *testing.T) {
 				f := &snapshotFrame{pixel: func(x, y int) int {
 					col, row := (x-22)/pitch, (y-168)/pitch
-					if col >= 3 && col < 5 && row >= 5 && row < 9 || neighbor == "left" && col == 2 && row == 5 || neighbor == "above" && col == 3 && row == 4 {
+					if col >= 3 && col < 5 && row >= 5 && row < 9 || (neighbor == "left" || neighbor == "both") && col == 2 && row == 5 || (neighbor == "above" || neighbor == "both") && col == 3 && row == 4 {
 						return 0x094209
 					}
 					return 0x101020
@@ -1259,6 +1259,8 @@ func TestPoE2CleanupRejectsInteriorHover(t *testing.T) {
 				w, h := 0., 0.
 				if neighbor == "none" {
 					w, h = 2, 4
+				} else if got["issue"] != map[string]string{"left": "LEFT_GUARD", "above": "ABOVE_GUARD", "both": "BOTH_GUARDS"}[neighbor] {
+					t.Fatal(got)
 				}
 				if err != nil || got["width"] != w || got["height"] != h {
 					t.Fatal(got, err)
@@ -1377,6 +1379,31 @@ func TestPoE2ArmourMiddleGap(t *testing.T) {
 			}
 			if err != nil || v["width"] != 0. || v["height"] != 0. || (v["middleGap"] == 1.) != (mode == "gap") {
 				t.Fatal(v, err)
+			}
+		})
+	}
+}
+
+func TestPoE2GuardedSingleHighlight(t *testing.T) {
+	for _, mode := range []string{"above", "left", "both", "wide", "dark", "quad"} {
+		t.Run(mode, func(t *testing.T) {
+			pitch, layout := 70, "NORMAL"
+			if mode == "quad" {
+				pitch, layout = 35, "QUAD"
+			}
+			f := &snapshotFrame{pixel: func(x, y int) int {
+				r, c := (y-168)/pitch+1, (x-22)/pitch+1
+				target := r == 8 && c == 3 && mode != "dark"
+				above := r == 7 && c == 3 && mode != "left"
+				left := r == 8 && c == 2 && (mode == "left" || mode == "both")
+				if target || above || left || mode == "wide" && r == 8 && c == 4 {
+					return 0x094209
+				}
+				return 0
+			}}
+			got, err := readSnapshotFrame(t, "stash-footprint", f, map[string]any{"layout": layout, "row": 8, "column": 3, "checkOrigin": true})
+			if err != nil || got["width"] != 0. || got["height"] != 0. || (got["singletonHighlight"] == true) != (mode == "above" || mode == "left") {
+				t.Fatal(got, err)
 			}
 		})
 	}

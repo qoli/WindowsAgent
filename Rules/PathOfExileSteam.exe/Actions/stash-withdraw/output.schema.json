@@ -170,6 +170,7 @@
                 "minimum": 1,
                 "maximum": 24
               },
+              "footprintIssue": {"enum": ["NO_HIGHLIGHT", "LEFT_GUARD", "ABOVE_GUARD", "BOTH_GUARDS", "NON_RECTANGULAR"]},
               "reason": {
                 "enum": [
                   "FOOTPRINT",

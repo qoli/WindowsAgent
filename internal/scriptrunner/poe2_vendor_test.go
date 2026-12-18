@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"image"
+	"image/color"
 	"image/draw"
 	_ "image/png"
 	"os"
@@ -171,5 +172,55 @@ func TestVendorScreen(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Synthetic bright strokes on black exercise the actual native anchor path.
+func TestVendorDialogueRounding(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/observe-vendor")
+	pkg, err := scriptpackage.Load(root, "poe2/observe-vendor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name                 string
+		tradeX, tradeY, byeX int
+		want                 string
+	}{
+		{"aligned", 0, 0, 0, "DIALOGUE"}, {"left", -1, 0, 0, "DIALOGUE"}, {"rounded", 1, -1, -1, "DIALOGUE"},
+		{"outside", -2, 0, 0, "UNKNOWN"}, {"missing-bye", 0, 0, 4, "UNKNOWN"}, {"ambiguous", 0, 0, 0, "UNKNOWN"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			im := image.NewRGBA(image.Rect(1100, 450, 1650, 980))
+			drawRun := func(x, y, w int, indices []int) {
+				for _, i := range indices {
+					im.Set(x+i%w, y+i/w, color.White)
+				}
+			}
+			name := []int{416, 961, 2798, 403, 905, 653, 422, 1452, 912, 389, 277, 1199, 1246, 2137, 1048, 1042, 2281, 1789, 2554, 967, 1274, 2661, 1138, 288}
+			trade := []int{3226, 1930, 1395, 2417, 1725, 949, 2888, 2502, 1578, 3354, 940, 1696, 429, 1787, 769, 2058, 2093, 2874, 1788, 3195, 1019, 1037, 3596, 2668}
+			bye := []int{295, 773, 506, 1164, 711, 276, 606, 920, 685, 408, 437, 869, 500, 895, 900, 1125, 742, 659, 891, 635, 889, 405, 767, 894}
+			drawRun(1165, 526, 108, name)
+			drawRun(1417+tc.tradeX, 810+tc.tradeY, 164, trade)
+			drawRun(1529+tc.byeX, 874, 52, bye)
+			if tc.name == "ambiguous" {
+				drawRun(1416, 810, 164, trade)
+			}
+			r, err := New(&vendorFrame{frame: im, pid: 7})
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := r.Run(context.Background(), pkg, map[string]any{"mode": "ANCHOR", "expectedProcessId": 7, "anchorX": 1219, "anchorY": 540})
+			var out struct {
+				State string
+				X, Y  int
+			}
+			if err != nil || json.Unmarshal(data, &out) != nil || out.State != tc.want {
+				t.Fatal(err, string(data))
+			}
+			if out.State == "DIALOGUE" && (out.X != 1497+tc.tradeX || out.Y != 822+tc.tradeY) {
+				t.Fatal(out)
+			}
+		})
 	}
 }

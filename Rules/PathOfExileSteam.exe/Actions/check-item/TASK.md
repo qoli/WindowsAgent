@@ -11,3 +11,13 @@ separately. A matching copy proves identity only at the specified point.
 NO_UPDATE is UNRESOLVED. Never infer a whole transfer, uniqueness or
 approval. No clicks, retries, sales or compaction. Stop on cancellation,
 drift or failure. Only compensate hover by parking.
+
+Optional STASH-only probeFootprint=true records a single origin-guarded
+measurement during the existing hover, before the one independent copy.
+The footprint object contains capturedAt, width, height and, for zero
+dimensions, issue. EMPTY skips both operations. A failed or stale observer
+stops before copying. MATCH concerns the fingerprint only and can coexist
+with a zero footprint. Never use this result to bypass withdrawal checks.
+
+singletonHighlight in footprint describes only the sampled origin and
+does not clear a guard. MATCH and that flag alone cannot prove separation.

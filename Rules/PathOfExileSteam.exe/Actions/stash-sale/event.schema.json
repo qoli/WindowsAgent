@@ -158,6 +158,7 @@
                 "PARTIAL",
                 "PREFLIGHT",
                 "READY",
+                "CHECK_NEIGHBOR",
                 "CHECK_SOURCE",
                 "QUICK_CLICK",
                 "CHECK_DESTINATION",

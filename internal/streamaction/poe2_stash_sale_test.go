@@ -128,6 +128,7 @@ func TestPoE2StashSale(t *testing.T) {
 		{"unresolved-other", 1, 0, "VENDOR_GRID_UNCERTAIN"},
 		{"changed-other", 1, 1, "VENDOR_BAG_DELTA"},
 		{"exact", 1, 1, ""},
+		{"extent", 0, 0, "WITHDRAW_SOURCE_CHANGED phase=PREFLIGHT tab=2 origin=R2C2 reason=FOOTPRINT issue=NO_HIGHLIGHT"},
 		{"short", 0, 0, "SALE_CAPACITY"},
 		{"missing-origin", 0, 0, "SALE_ORIGIN"},
 		{"approval", 0, 0, "schema"},
@@ -146,7 +147,10 @@ func TestPoE2StashSale(t *testing.T) {
 			if tc.fault == "short" || tc.fault == "missing-origin" {
 				args["requireFullBag"] = true
 			}
-			if tc.fault == "exact" || tc.fault == "short" {
+			if tc.fault == "extent" {
+				stash.fault = "extent"
+			}
+			if tc.fault == "exact" || tc.fault == "short" || tc.fault == "extent" {
 				args["items"].([]any)[0].(snapshotObject)["origin"] = snapshotObject{"row": 2, "column": 2, "width": 1, "height": 1}
 			}
 			if tc.fault == "approval" {

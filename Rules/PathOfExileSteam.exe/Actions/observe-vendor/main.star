@@ -99,12 +99,14 @@ def anchored(parts, bounds, cx, cy):
         for dx in range(cx-1218-8,cx-1218+9):
             if not glyph(parts[0],bounds[0],0,dx,dy):
                 continue
-            # The renderer rounds each baseline independently.
-            offsets = [[v for v in [-1,0,1] if glyph(parts[i],bounds[i],i,dx,dy+v)] for i in [1,2]]
-            if len(offsets[0]) == 1 and len(offsets[1]) == 1:
-                if found:
+            # Each text run can round independently on both native axes.
+            offsets = [[(u,v) for u in [-1,0,1] for v in [-1,0,1]
+                        if glyph(parts[i],bounds[i],i,dx+u,dy+v)] for i in [1,2]]
+            if offsets[0] and offsets[1]:
+                if found or len(offsets[0]) != 1 or len(offsets[1]) != 1:
                     return None
-                found = (1496+dx,808+dy+offsets[0][0])
+                u,v = offsets[0][0]
+                found = (1496+dx+u,808+dy+v)
     return found
 
 def main(ctx):

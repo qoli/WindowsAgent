@@ -14,7 +14,27 @@
     "result",
     "verifiedAt"
   ],
+  "dependentSchemas": {
+    "footprint": {"properties": {"side": {"const": "STASH"}, "occupancy": {"enum": ["OCCUPIED", "UNKNOWN"]}}}
+  },
   "properties": {
+    "footprint": {
+      "type": "object", "additionalProperties": false,
+      "required": ["width", "height", "capturedAt"],
+      "properties": {
+        "width": {"type": "integer", "minimum": 0, "maximum": 2},
+        "height": {"type": "integer", "minimum": 0, "maximum": 4},
+        "capturedAt": {"type": "string", "maxLength": 48, "pattern": "Z$"},
+        "singletonHighlight": {"const": true},
+        "issue": {"enum": ["NO_HIGHLIGHT", "LEFT_GUARD", "ABOVE_GUARD", "BOTH_GUARDS", "NON_RECTANGULAR"]}
+      },
+      "dependentSchemas": {
+        "singletonHighlight": {"required": ["issue"], "properties": {"issue": {"enum": ["LEFT_GUARD", "ABOVE_GUARD"]}}}
+      },
+      "if": {"required": ["issue"]},
+      "then": {"properties": {"width": {"const": 0}, "height": {"const": 0}}},
+      "else": {"properties": {"width": {"minimum": 1}, "height": {"minimum": 1}}}
+    },
     "processId": {
       "type": "integer",
       "minimum": 1,

@@ -336,7 +336,7 @@ func (u *cleanupUI) Call(ctx context.Context, id string, in snapshotObject) (jso
 		q := u.items[j-1]
 		out["width"], out["height"] = q.w, q.h
 		if u.fault == "extent" || u.fault == "settle" && u.probes == 1 || int64(q.row) != in["row"] || int64(q.col) != in["column"] {
-			out["width"], out["height"] = 0, 0
+			out["width"], out["height"], out["issue"] = 0, 0, "NO_HIGHLIGHT"
 		}
 	case "poe2/gear-copy":
 		if u.fault == "cancel-hover" {
@@ -454,6 +454,9 @@ func TestPoE2StashReview(t *testing.T) {
 				if result.Result != tc.result || u.copies != tc.copies || u.clicks != 0 || u.bagReads != 0 || u.grids != 2 || u.x != 440 {
 					t.Fatal(string(out), u)
 				}
+				if tc.issue == "extent" && result.Unresolved[0]["footprintIssue"] != "NO_HIGHLIGHT" {
+					t.Fatal(result.Unresolved)
+				}
 				if tc.issue == "settle" && u.probes != 3 {
 					t.Fatal("wrong probe count")
 				}
@@ -494,8 +497,8 @@ func TestPoE2StashWithdraw(t *testing.T) {
 		{"tab", "WRONG_TAB", 0, 0}, {"tab-count", "TABS_CHANGED", 0, 0}, {"layout", "WRONG_TAB", 0, 0},
 		{"pid", "PID_CHANGED", 0, 0}, {"stale", "STALE_FRAME", 0, 0}, {"stale-row", "STALE_FRAME", 0, 0},
 		{"geometry", "GRID_GEOMETRY", 0, 0}, {"fragmented", "NO_SPACE", 0, 0}, {"uncertain", "BAG_UNCERTAIN", 0, 0},
-		{"no-update", "SOURCE_CHANGED", 0, 0}, {"extent", "SOURCE_CHANGED", 0, 0}, {"later-stale", "SOURCE_CHANGED", 0, 0},
-		{"source-changed", "SOURCE_CHANGED", 0, 0}, {"slow", "SOURCE_EXPIRED", 0, 0},
+		{"no-update", "reason=NO_UPDATE", 0, 0}, {"extent", "reason=FOOTPRINT issue=NO_HIGHLIGHT", 0, 0}, {"later-stale", "SOURCE_CHANGED", 0, 0},
+		{"source-changed", "phase=CHECK_SOURCE", 0, 0}, {"slow", "SOURCE_EXPIRED", 0, 0},
 		{"protected", "", 2, 2}, {"unidentified", "", 2, 2}, {"material", "", 2, 2},
 		{"price", "", 2, 2}, {"missing-level", "", 2, 2}, {"socketed", "", 2, 2},
 		{"board", "BOARD_CHANGED", 0, 0}, {"cancel-hover", "cancel", 0, 0}, {"cancel-click", "cancel", 1, 0},
@@ -634,5 +637,177 @@ func TestStashNameSelection(t *testing.T) {
 		if u.clicks != tc.clicks || (tc.want == "") != (err == nil) || !strings.Contains(fmt.Sprint(err), tc.want) {
 			t.Fatal(tc, err, u.clicks)
 		}
+	}
+}
+
+func TestPoE2CheckItemFootprint(t *testing.T) {
+	p := loadCleanup(t)
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/check-item")
+	pkg, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fault := range []string{"ok", "extent", "no-update", "different", "empty"} {
+		t.Run(fault, func(t *testing.T) {
+			u := cleanupFixture(p, "NORMAL", fault, nil)
+			if fault != "empty" {
+				u.items = []cleanupPiece{{8, 3, 1, 1, 0, false}}
+			}
+			fp := cleanupHash(1)
+			if fault == "different" {
+				fp = cleanupHash(2)
+			}
+			in := snapshotObject{"expectedProcessId": 7, "tabCount": 5, "tabIndex": 2, "layout": "NORMAL", "side": "STASH", "row": 8, "column": 3, "fingerprint": fp, "modifier": "WIN_AS_CTRL", "probeFootprint": true}
+			raw, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, u, &fixtureReporter{})
+			var result struct {
+				Result    string
+				Footprint snapshotObject
+			}
+			if err != nil || json.Unmarshal(raw, &result) != nil || u.clicks != 0 || u.grids != 2 || u.x != 440 {
+				t.Fatal(err, string(raw))
+			}
+			if fault == "empty" {
+				if result.Result != "EMPTY" || result.Footprint != nil || u.copies != 0 || u.probes != 0 {
+					t.Fatal(result)
+				}
+				return
+			}
+			want := map[string]string{"ok": "MATCH", "extent": "MATCH", "no-update": "UNRESOLVED", "different": "DIFFERENT"}[fault]
+			if result.Result != want || u.copies != 1 || u.probes != 1 || result.Footprint["capturedAt"] == nil {
+				t.Fatal(result, u.copies, u.probes)
+			}
+			if fault == "extent" {
+				if result.Footprint["issue"] != "NO_HIGHLIGHT" || result.Footprint["width"] != 0. {
+					t.Fatal(result)
+				}
+			} else if result.Footprint["width"] != 1. || result.Footprint["height"] != 1. {
+				t.Fatal(result)
+			}
+		})
+	}
+}
+
+type jewelryGuardUI struct {
+	*cleanupUI
+	neighborCopies, targetCopies int
+}
+
+func (u *jewelryGuardUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	raw, err := u.cleanupUI.Call(ctx, id, in)
+	if err != nil || u.x >= 1700 {
+		return raw, err
+	}
+	if id != "poe2/stash-footprint" && id != "poe2/gear-copy" && id != "poe2/stash-grid" {
+		return raw, nil
+	}
+	var o snapshotObject
+	if err = json.Unmarshal(raw, &o); err != nil {
+		return nil, err
+	}
+	j := u.underCursor()
+	switch id {
+	case "poe2/stash-grid":
+		if u.fault == "uncertain-neighbor" {
+			o["cells"].([]any)[6*12+2].(snapshotObject)["state"] = "UNKNOWN"
+		}
+	case "poe2/stash-footprint":
+		if j == 1 {
+			if u.fault == "appeared" && u.probes == 1 || u.fault == "disappeared" && u.probes > 4 {
+				return raw, nil
+			}
+			o["width"], o["height"], o["issue"], o["singletonHighlight"] = 0, 0, "ABOVE_GUARD", true
+			if u.fault == "left" {
+				o["issue"] = "LEFT_GUARD"
+			}
+			if u.fault == "double" {
+				o["issue"] = "BOTH_GUARDS"
+				delete(o, "singletonHighlight")
+			}
+			if u.fault == "wide" {
+				delete(o, "singletonHighlight")
+			}
+			if u.fault == "changed-guard" && u.probes == 4 {
+				o["issue"] = "LEFT_GUARD"
+			}
+		} else if u.fault == "multi" {
+			o["height"] = 2
+		}
+	case "poe2/gear-copy":
+		if j == 2 {
+			u.neighborCopies++
+			if u.neighborCopies == 2 {
+				switch u.fault {
+				case "slow-neighbor":
+					u.now = u.now.Add(2 * time.Second)
+				case "total-deadline":
+					u.now = u.now.Add(300 * time.Second)
+				}
+			}
+			o["fields"].([]any)[0] = "戒指"
+			if u.fault == "same" {
+				o["fingerprint"] = cleanupHash(1)
+			}
+			if u.fault == "neighbor-drift" && u.neighborCopies == 2 {
+				o["fingerprint"] = cleanupHash(3)
+			}
+			if u.fault == "neighbor-stale" {
+				return json.RawMessage(`{"status":"NO_UPDATE"}`), nil
+			}
+		} else {
+			u.targetCopies++
+			if u.fault != "not-jewelry" {
+				o["fields"].([]any)[0] = "項鍊"
+			}
+			if u.fault == "wrong-item" {
+				o["fingerprint"] = cleanupHash(3)
+			}
+			if u.fault == "target-stale" {
+				return json.RawMessage(`{"status":"NO_UPDATE"}`), nil
+			}
+			if u.fault == "expired" {
+				u.now = u.now.Add(2 * time.Second)
+			}
+		}
+	}
+	return json.Marshal(o)
+}
+func TestPoE2JewelryGuard(t *testing.T) {
+	p := loadCleanup(t)
+	for _, fault := range []string{"ok", "review", "left", "same", "double", "wide", "multi", "uncertain-neighbor", "not-jewelry", "neighbor-stale", "target-stale", "wrong-item", "neighbor-drift", "changed-guard", "expired", "slow-neighbor", "total-deadline", "appeared", "disappeared"} {
+		t.Run(fault, func(t *testing.T) {
+			u := &jewelryGuardUI{cleanupUI: cleanupFixture(p, "NORMAL", fault, nil)}
+			u.items = []cleanupPiece{{8, 3, 1, 1, 17, false}, {7, 3, 1, 1, 9, false}}
+			if fault == "left" {
+				u.items[1].row, u.items[1].col = 8, 2
+			}
+			args := u.inputs(fault != "review")
+			if fault != "review" {
+				args["items"] = args["items"].([]any)[:1]
+			}
+			rep := &fixtureReporter{}
+			raw, err := (Runner{Sleep: immediateSleep, Now: func() time.Time { return u.now }}).Run(context.Background(), u.main, args, u, rep)
+			if fault == "review" {
+				if err != nil || u.clicks != 0 || !strings.Contains(string(raw), `"result":"COMPLETE"`) {
+					t.Fatal(err, string(raw))
+				}
+				return
+			}
+			if fault == "ok" || fault == "left" || fault == "slow-neighbor" {
+				if err != nil || u.clicks != 1 || u.neighborCopies != 2 || u.targetCopies != 2 || u.items[1].gone || !u.items[0].gone || !strings.Contains(string(raw), `"result":"VERIFIED"`) {
+					t.Fatal(err, string(raw), u.clicks, u.neighborCopies, u.targetCopies)
+				}
+				return
+			}
+			want := "WITHDRAW_SOURCE_CHANGED"
+			if fault == "total-deadline" {
+				want = "WITHDRAW_DEADLINE"
+			}
+			if fault == "expired" {
+				want = "WITHDRAW_SOURCE_EXPIRED"
+			}
+			if err == nil || !strings.Contains(err.Error(), want) || u.clicks != 0 || u.items[0].gone || u.items[1].gone {
+				t.Fatal("unsafe guard decision", err, u.clicks)
+			}
+		})
 	}
 }

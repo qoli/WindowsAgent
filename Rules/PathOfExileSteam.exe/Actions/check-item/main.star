@@ -51,7 +51,7 @@ def main(ctx):
     panel(s, "BASELINE")
     park(footer)
     state, point = observe(s)
-    result = "EMPTY"
+    result, extra = "EMPTY", {}
     if state != "EMPTY":
         panel(s, "HOVER")
         action.on_failure(id="poe2/stash-move", inputs=footer)
@@ -60,6 +60,11 @@ def main(ctx):
         else:
             action.call(id="poe2/stash-move", inputs=point)
         task.sleep(milliseconds=160)
+        if a.get("probeFootprint"):
+            box = action.call(id="poe2/stash-footprint", inputs=dict(
+                layout=a["layout"], row=a["row"], column=a["column"], checkOrigin=True))
+            advance(s, box, box["capturedAt"])
+            extra["footprint"] = {k: box[k] for k in ["width", "height", "capturedAt", "issue", "singletonHighlight"] if k in box}
         copied = action.call(id="poe2/gear-copy", inputs=dict(point, modifier=a["modifier"]))
         result = "UNRESOLVED"
         if copied["status"] == "FRESH":
@@ -69,6 +74,6 @@ def main(ctx):
     if observe(s) != (state, point):
         fail("CHECK_ITEM_CHANGED")
     panel(s, "VERIFY")
-    return dict(processId=s["pid"], source="resident-wgc", side=a["side"], tabIndex=a["tabIndex"],
+    return dict(extra, processId=s["pid"], source="resident-wgc", side=a["side"], tabIndex=a["tabIndex"],
                 tabCount=a["tabCount"], row=a["row"], column=a["column"], occupancy=state,
                 result=result, verifiedAt=s["at"])

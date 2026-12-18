@@ -6,8 +6,8 @@ REVIEW copies the descriptions and fingerprints and reports unresolved cells.
 WITHDRAW accepts one to twelve whole objects by name and quantity or by
 row, column, width, height and fingerprint. Names must match exactly.
 A duplicate requires a fingerprint or exact origin unless taking every match.
-Partial identification cannot prove a unique name. Exact entries do not scan
-unrelated descriptions. No price, rarity, destination policy or vendor intent.
+Partial identification cannot prove a unique name. Exact entries skip full-page review. A guarded origin may require
+reading its immediate neighbor. No price, rarity, destination policy or vendor intent.
 Check both grids, capacity and all requested sources before the first click.
 Recheck each before one internal withdraw-item click. Verify exact source
 removal, backpack delta and copied destination fingerprint. Preserve per-item
@@ -17,3 +17,33 @@ For a newly changed backpack rectangle only, UNKNOWN may be resolved by a guarde
 
 After the single click, read both grids up to three times, 200 ms apart, only while the source and destination still show the old state or one side has completed. Reject any unrelated delta immediately.
 The 300 second withdrawal deadline starts at page entry, including when linked. Reject reversal of a completed side.
+
+REVIEW keeps reason FOOTPRINT and supplies footprintIssue from the last
+guarded observation when available. WITHDRAW_SOURCE_CHANGED includes
+phase PREFLIGHT or CHECK_SOURCE, tab, origin, frame time and a reason
+(FOOTPRINT, NO_UPDATE, SIZE or FINGERPRINT). Observed 0x0 indicates no
+verified copy with dimensions. Never publish copied text or fingerprints
+in failure messages. Use check-item with probeFootprint for independent
+read-only diagnosis. Its result cannot replace a source check.
+
+For NORMAL only, a repeated identical single guard plus a positive
+singletonHighlight on both frames may trigger CHECK_NEIGHBOR. Both slots
+must be OCCUPIED. Only a 1x1 request or a review is eligible. At the
+immediate guarded neighbor require a strict origin-checked 1x1 rectangle
+and fresh ring or amulet copy. Return to the target, require the same
+guard and singleton highlight on a newer frame, then copy once. Both
+copies must be fresh rings or amulets with distinct fingerprints. This
+does not use saved descriptions as proof. Ambiguity stays unresolved.
+
+Each guarded preflight and pre-click source check obtains its own evidence.
+A previously observed neighbor identity is used only to reject drift.
+The target must still match the request, the 1500 ms check remains in
+force and both post-transfer checks remain mandatory. Never click a
+neighbor. Other layouts and ordinary multi-cell checks are unchanged.
+
+For a guarded transfer require the same guard direction and fresh neighbor
+fingerprint at preflight and immediately before transfer. Reject a guard
+that appears or disappears between checks. The 1500 ms source window
+starts before moving back to the final target and includes hover settling,
+measurement and copying. All observations still count toward the original
+300 second page deadline. No extension or replay after expiry.

@@ -26,3 +26,14 @@ cell highlighted at the original threshold, with no highlight below.
 Both returned dimensions stay zero for this nonrectangular observation.
 The gap alone never establishes an item, a socket, or permission to move.
 Default and withdrawal measurements retain the filled rectangle rule.
+
+A rejected rectangle reports zero dimensions and issue. LEFT_GUARD,
+ABOVE_GUARD and BOTH_GUARDS take precedence over NO_HIGHLIGHT or
+NON_RECTANGULAR. A separate middleGap remains diagnostic only. No issue
+alters sampling, thresholds, or the requirement for a verified origin.
+
+For NORMAL only, singletonHighlight=true records a single highlighted
+origin with exactly one positive guard (left or above). It is absent for
+no target, larger or irregular highlights, two guards or other layouts.
+Dimensions remain zero. A genuine interior cell can have this signal too.
+It cannot establish the origin or authorize movement by itself.

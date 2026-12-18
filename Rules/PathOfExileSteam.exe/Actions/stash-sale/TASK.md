@@ -29,3 +29,19 @@ row, column, width and height. Use reviewed origins and pack in input
 order. Require 60 selected cells before withdrawal and a complete audit
 matching every target and covering all 60 cells before FULL_BAG and SELL.
 A failure can leave items in the backpack. Never replay the stream.
+
+The linked withdrawal stage reports WITHDRAW_SOURCE_CHANGED with the
+failing tab, origin, phase and evidence type. A PREFLIGHT failure blocks
+all clicks for that stage. Preserve earlier ITEM_VERIFIED receipts from
+other pages. Never repeat an earlier transfer to diagnose a later failure.
+
+The linked normal-tab jewelry check can emit CHECK_NEIGHBOR during
+source verification. This is a hover and fresh copy only. It never adds
+that neighbor to the requested items or authorizes a sale on its own.
+
+For a guarded transfer require the same guard direction and fresh neighbor
+fingerprint at preflight and immediately before transfer. Reject a guard
+that appears or disappears between checks. The 1500 ms source window
+starts before moving back to the final target and includes hover settling,
+measurement and copying. All observations still count toward the original
+300 second page deadline. No extension or replay after expiry.

@@ -281,27 +281,80 @@ def stash_withdraw_claim(s, used, item):
         used[i] = True
     return area
 
-def stash_withdraw_inspect(s, item):
-    point = stash_withdraw_source(s, item)
+def stash_withdraw_hover(s, item, point):
     action.call(id="poe2/stash-move", inputs=point)
     task.sleep(milliseconds=120)
-    for attempt in range(2):
-        if attempt:
-            stash_withdraw_event(s, "SETTLE", item)
-            task.sleep(milliseconds=120)
-        box = action.call(id="poe2/stash-footprint", inputs={
-            "layout": s["layout"], "row": item["row"], "column": item["column"], "checkOrigin": True,
-        })
-        stash_withdraw_fresh(s, box, box["capturedAt"])
-        if box["width"] and box["height"]:
-            break
+    return stash_withdraw_footprint(s, item)
+
+def stash_withdraw_footprint(s, item):
+    box = action.call(id="poe2/stash-footprint", inputs={
+        "layout": s["layout"], "row": item["row"], "column": item["column"], "checkOrigin": True,
+    })
+    stash_withdraw_fresh(s, box, box["capturedAt"])
+    return box
+
+def stash_withdraw_separate_jewellery(s, item, point, issue, expected, proof):
+    # A guard is not an extent. Re-establish both identities, target last.
+    row, col = item["row"], item["column"]
+    other = dict(row=row-int(issue == "ABOVE_GUARD"), column=col-int(issue == "LEFT_GUARD"))
+    if min(other.values()) < 1:
+        return None
+    for cell in [item, other]:
+        if s["stash"][(cell["row"]-1)*s["size"]+cell["column"]-1] != "OCCUPIED":
+            return None
+    stash_withdraw_event(s, "CHECK_NEIGHBOR", other)
+    adjacent = stash_withdraw_source(s, other)
+    box = stash_withdraw_hover(s, other, adjacent)
+    if (box["width"], box["height"]) != (1, 1):
+        return None
+    neighbor = action.call(id="poe2/gear-copy", inputs=dict(adjacent, modifier=s["modifier"]))
+    if neighbor["status"] != "FRESH" or neighbor["fields"][0] not in ["戒指", "項鍊"]:
+        return None
+    if expected:
+        identity = (issue, neighbor["fingerprint"])
+        if neighbor["fingerprint"] == expected["fingerprint"] or proof.get("required", identity) != identity:
+            return None
+        proof["neighbor"] = identity
+        # The final move, settle, guarded measurement and copy share one window.
+        proof["start"] = stash_withdraw_elapsed(s)
+    box = stash_withdraw_hover(s, item, point)
+    if box.get("issue") != issue or not box.get("singletonHighlight"):
+        return None
+    target = action.call(id="poe2/gear-copy", inputs=dict(point, modifier=s["modifier"]))
+    if (target["status"] != "FRESH" or target["fields"][0] not in ["戒指", "項鍊"] or
+        target["fingerprint"] == neighbor["fingerprint"]):
+        return None
+    return target
+
+def stash_withdraw_inspect(s, item, expected=None, proof=None):
+    point = stash_withdraw_source(s, item)
+    first = stash_withdraw_hover(s, item, point)
+    box = first
     if not box["width"] or not box["height"]:
-        return dict(item, reason="FOOTPRINT")
-    result = action.call(id="poe2/gear-copy", inputs=dict(point, modifier=s["modifier"]))
+        stash_withdraw_event(s, "SETTLE", item)
+        task.sleep(milliseconds=120)
+        box = stash_withdraw_footprint(s, item)
+    result = None
+    width, height = box["width"], box["height"]
+    if not width or not height:
+        issue = box.get("issue")
+        if (s["layout"] == "NORMAL" and issue in ["ABOVE_GUARD", "LEFT_GUARD"] and
+            first.get("issue") == issue and first.get("singletonHighlight") and box.get("singletonHighlight") and
+            (not expected or (expected["width"], expected["height"]) == (1, 1))):
+            result = stash_withdraw_separate_jewellery(s, item, point, issue, expected, proof)
+            if result:
+                width, height = 1, 1
+    if not width or not height:
+        gap = dict(item, reason="FOOTPRINT")
+        if "issue" in box:
+            gap["footprintIssue"] = box["issue"]
+        return gap
+    if result == None:
+        result = action.call(id="poe2/gear-copy", inputs=dict(point, modifier=s["modifier"]))
     if result["status"] != "FRESH":
         return dict(item, reason="NO_UPDATE")
     fields = result["fields"]
-    return dict(item, width=box["width"], height=box["height"], fingerprint=result["fingerprint"],
+    return dict(item, width=width, height=height, fingerprint=result["fingerprint"],
                 itemClass=fields[0], rarity=fields[1], name=fields[2], sections=result["sections"])
 
 def stash_withdraw_review(s, report=True):
@@ -347,10 +400,29 @@ def stash_withdraw_room(bag, pending):
         if not fit:
             fail("WITHDRAW_NO_SPACE")
 
-def stash_withdraw_check_source(s, req):
-    observed = stash_withdraw_inspect(s, {"row": req["row"], "column": req["column"]})
-    if "reason" in observed or any([observed[k] != req[k] for k in ["width", "height", "fingerprint"]]):
-        fail("WITHDRAW_SOURCE_CHANGED")
+def stash_withdraw_check_source(s, req, phase):
+    key = (req["row"], req["column"])
+    proof = {}
+    if phase == "CHECK_SOURCE":
+        proof["required"] = s["neighbors"].get(key)
+    proof["start"] = stash_withdraw_elapsed(s)
+    observed = stash_withdraw_inspect(s, {"row": req["row"], "column": req["column"]}, req, proof)
+    reason = observed.get("reason")
+    if not reason and phase == "CHECK_SOURCE" and proof.get("neighbor") != proof["required"]:
+        reason = "NEIGHBOR_CHANGED"
+    if not reason:
+        if (observed["width"], observed["height"]) != (req["width"], req["height"]):
+            reason = "SIZE"
+        elif observed["fingerprint"] != req["fingerprint"]:
+            reason = "FINGERPRINT"
+    if reason:
+        fail("WITHDRAW_SOURCE_CHANGED phase=%s tab=%d origin=R%dC%d reason=%s issue=%s expected=%dx%d observed=%dx%d at=%s" % (
+            phase, s["index"], req["row"], req["column"], reason, observed.get("footprintIssue", "NONE"),
+            req["width"], req["height"], observed.get("width", 0), observed.get("height", 0), s["stamp"]))
+
+    if phase == "PREFLIGHT" and "neighbor" in proof:
+        s["neighbors"][key] = proof["neighbor"]
+    return proof["start"]
 
 def stash_withdraw_locate(before, after, req):
     changed = [i for i in range(60) if before[i] != after[i]]
@@ -365,8 +437,7 @@ def stash_withdraw_locate(before, after, req):
 def stash_withdraw_transfer(s, req, area):
     stash_withdraw_event(s, "CHECK_SOURCE", req)
     action.on_failure(id="poe2/stash-move", inputs=s["footer"])
-    start = stash_withdraw_elapsed(s)
-    stash_withdraw_check_source(s, req)
+    start = stash_withdraw_check_source(s, req, "CHECK_SOURCE")
     if stash_withdraw_elapsed(s)-start > 1500:
         fail("WITHDRAW_SOURCE_EXPIRED")
     # No retry or compensating input while the click outcome is uncertain.
@@ -423,7 +494,7 @@ def stash_withdraw_transfer(s, req, area):
     return moved
 
 def stash_withdraw_resolve(s, entries):
-    # Exact coordinates never require reading unrelated item descriptions.
+    # Exact coordinates skip page review. A single guard may require its immediate neighbor.
     if not any(["itemName" in e for e in entries]):
         return entries
     page = stash_withdraw_review(s, False)
@@ -456,7 +527,7 @@ def stash_withdraw_withdraw(s, args):
     # A stale later request must block the first click as well.
     action.on_failure(id="poe2/stash-move", inputs=s["footer"])
     for req in requests:
-        stash_withdraw_check_source(s, req)
+        stash_withdraw_check_source(s, req, "PREFLIGHT")
     stash_withdraw_park(s)
     action.clear_on_failure()
     stash_withdraw_unchanged(s)
@@ -471,7 +542,7 @@ def stash_withdraw_withdraw(s, args):
 def stash_withdraw_main(stage_args):
     args = stage_args
     pid = args["expectedProcessId"]
-    s = {"started": task.elapsed_milliseconds(), "pid": pid, "mode": args["mode"], "layout": args["layout"], "index": args["tabIndex"],
+    s = {"neighbors": {}, "started": task.elapsed_milliseconds(), "pid": pid, "mode": args["mode"], "layout": args["layout"], "index": args["tabIndex"],
          "size": 24 if args["layout"] == "QUAD" else 12, "modifier": args["modifier"],
          "footer": {"expectedProcessId": pid, "x": 440, "y": 1136}, "stamp": "", "done": 0}
     if s["mode"] == "WITHDRAW":

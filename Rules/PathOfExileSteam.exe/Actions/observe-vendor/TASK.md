@@ -13,7 +13,10 @@ UNKNOWN covers missing, covered, moved or ambiguous visual evidence. A label
 can remain visible during dialogue. Never treat it alone as proof of HUD.
 QUOTE additionally verifies the gold stack to the left of a detected price in the same SHOP frame. It never reads or clicks the item.
 
-Allow one pixel of independent vertical rounding for each option, with unique matches.
+Allow each option to round by at most one native pixel per axis relative
+to the title. Reject multiple matching offsets for either option or more
+than one valid title translation. Return the measured trade centre including
+both offsets. Keep all stroke thresholds and the OCR title search unchanged.
 
 At y=362 require one continuous active edge in x=384..1287. Stock is
 66–69 pixels wide and shifts left about 46 pixels per buyback tab.

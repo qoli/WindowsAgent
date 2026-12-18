@@ -45,7 +45,7 @@ def main(ctx):
         return job.fail(code="STASH_FOOTPRINT_PROFILE", message="Unexpected Steam foreground or dimensions")
     if s["sampling"] != "native" or len(parts) != len(boxes):
         return job.fail(code="STASH_FOOTPRINT_BOX", message="Incomplete hover batch")
-    origin = True
+    guard = ""
     for i, part in enumerate(parts):
         b, im = part["physicalRegion"], part["image"]
         left, top, w, h = boxes[i]
@@ -56,7 +56,7 @@ def main(ctx):
         if i:
             gx, gy = guards[i-1]
             if highlighted(im["pixels"], w, (gy-top)*w+gx-left, pitch):
-                origin = False
+                guard = "BOTH_GUARDS" if guard else ("LEFT_GUARD" if gx < x0 else "ABOVE_GUARD")
     left, top, w, h = boxes[0]
     pixels = parts[0]["image"]["pixels"]
     width, height, count = 0, 0, 0
@@ -71,8 +71,12 @@ def main(ctx):
                     middle += col+1
     # One missing middle cell, all four corners present, no extension below.
     # This is evidence only. The ordinary rectangle remains unverified.
-    if ctx.inputs.get("probeMiddle") and origin and (width, height, count) == (2, 3, 5) and middle in [1, 2]:
+    if ctx.inputs.get("probeMiddle") and not guard and (width, height, count) == (2, 3, 5) and middle in [1, 2]:
         return dict(processId=fg["processId"], capturedAt=f["capturedAt"], width=0, height=0, middleGap=3-middle)
-    if not origin or width*height != count:
-        width, height = 0, 0
+    if guard or width*height != count or not count:
+        issue = guard or ("NON_RECTANGULAR" if count else "NO_HIGHLIGHT")
+        rejected = dict(processId=fg["processId"], capturedAt=f["capturedAt"], width=0, height=0, issue=issue)
+        if ctx.inputs["layout"] == "NORMAL" and guard in ["LEFT_GUARD", "ABOVE_GUARD"] and (width, height, count) == (1, 1, 1):
+            rejected["singletonHighlight"] = True
+        return rejected
     return {"processId": fg["processId"], "capturedAt": f["capturedAt"], "width": width, "height": height}
