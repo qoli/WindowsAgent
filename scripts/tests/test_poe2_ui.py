@@ -79,6 +79,7 @@ class UI(unittest.TestCase):
         for action, args in [
             ("poe2/merchant-route", dict(mode="MANAGE")),
             ("poe2/merchant-review", dict(target=dict(tab="6", row=7, column=5), height=3, modifier="CTRL")),
+            ("poe2/merchant-review", dict(target=dict(tab="6", row=12, column=12), modifier="CTRL")),
             (ui.OBSERVE, {}),
             ("poe2/locate-text", dict(region="DIALOGUE", targets=["多里亞尼"])),
             (ui.VENDOR, dict(mode="PANEL")),

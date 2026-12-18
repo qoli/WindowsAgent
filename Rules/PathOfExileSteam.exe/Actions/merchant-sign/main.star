@@ -109,7 +109,7 @@ def triple(raw,x,y):
     return reason
 
 def match(rows,x,y,horizontal,vertical):
-    if x<12 or x+60>768 or y<0 or y+23>84:
+    if x<12 or x+60>len(rows[0]) or y<0 or y+23>len(rows):
         return False
     errors=0
     for j,n in enumerate(horizontal):
@@ -129,18 +129,18 @@ def match(rows,x,y,horizontal,vertical):
             return False
     return True
 
-def possible_ink(p):
+def possible_ink(p,width):
     # Isolated 48px windows have 11 dark columns on either side.
     # Enumerate every possible first lit column after such a margin.
-    rows=["".join(["1" if min(v//65536,v//256%256,v%256)>160 else "0" for v in p[j*768:(j+1)*768]]) for j in range(4)]
-    union="".join(["1" if rows[0][i]=="1" or rows[1][i]=="1" or rows[2][i]=="1" or rows[3][i]=="1" else "0" for i in range(768)])
+    rows=["".join(["1" if min(v//65536,v//256%256,v%256)>160 else "0" for v in p[j*width:(j+1)*width]]) for j in range(4)]
+    union="".join(["1" if rows[0][i]=="1" or rows[1][i]=="1" or rows[2][i]=="1" or rows[3][i]=="1" else "0" for i in range(width)])
     largest,start=0,0
-    for _ in range(65):
+    for _ in range(width//12+1):
         i=union.find("000000000001",start)
         if i<0:
             break
         start=i+12
-        for x in range(min(708,i+11),max(11,i-37),-1):
+        for x in range(min(width-60,i+11),max(11,i-37),-1):
             if "1" in union[x-11:x]:
                 break
             if "1" in union[x+48:x+59]:
@@ -153,23 +153,23 @@ def possible_ink(p):
                 return largest
     return largest
 
-def scan(left,top,part,horizontal):
+def scan(left,top,part,horizontal,width,stride,last):
     # Every 23-row origin y=0..541 contains one full 4-row strip.
     if part not in [0,1]:
         return job.fail(code="MERCHANT_SCAN_PART",message="Invalid scan half")
     indices=range(13) if part==0 else range(13,28)
-    boxes=[(left,top+4+20*i,768,4) for i in indices]
+    boxes=[(left,top+4+20*i,width,4) for i in indices]
     r,parts=read(boxes)
     bounds=[horizontal[i]+horizontal[i+1]+horizontal[i+2]+horizontal[i+3]-55 for i in range(20)]
     candidates={}
     for j,i in enumerate(indices):
-        upper=possible_ink(parts[j])
+        upper=possible_ink(parts[j],width)
         for offset,minimum in enumerate(bounds):
             y=4+20*i-offset
             if upper>=minimum and 0<=y and y<=541:
-                candidates[min(8,y//60)]=True
-                if y>=60 and y%60<=1:
-                    candidates[y//60-1]=True
+                candidates[min(last,y//stride)]=True
+                if y>=stride and y%stride<=1:
+                    candidates[y//stride-1]=True
     return dict(r,matched=False,x=0,y=0,bands=sorted(candidates.keys()))
 
 def main(ctx):
@@ -186,18 +186,23 @@ def main(ctx):
         horizontal=[6,16,38,33,31,17,15,23,25,18,30,29,15,17,15,25,27,15,18,21,26,25,10]
         vertical=[31,45,55,42,42,21,25,28,63,59,46,38]
         anchor,offset=2,2
+    # Keep the full-band pixel budget while widening the Ange search.
+    width,stride,last=(768,60,8) if stash else (1008,40,13)
     if a["kind"].endswith("_SCAN"):
-        return scan(left,top,a["band"],horizontal)
-    top+=60*a["band"]
-    r,parts=read([(left,top,768,84)])
+        return scan(left,top,a["band"],horizontal,width,stride,last)
+    if a["band"]>last:
+        return job.fail(code="MERCHANT_SIGN_BAND",message="Band outside label search")
+    height=min(stride+24,564-stride*a["band"])
+    top+=stride*a["band"]
+    r,parts=read([(left,top,width,height)])
     rows=[]
-    for j in range(84):
-        rows.append("".join(["1" if min(v//65536,v//256%256,v%256)>160 else "0" for v in parts[0][j*768:(j+1)*768]]))
+    for j in range(height):
+        rows.append("".join(["1" if min(v//65536,v//256%256,v%256)>160 else "0" for v in parts[0][j*width:(j+1)*width]]))
     hits=[]
-    for y in range(62):
+    for y in range(height-22):
         row=rows[y+anchor]
         start=0
-        for _ in range(72):
+        for _ in range(width//11+1):
             pos=row.find("00000000001",start)
             if pos<0:
                 break

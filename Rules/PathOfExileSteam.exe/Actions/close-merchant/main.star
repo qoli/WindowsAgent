@@ -33,23 +33,37 @@ def nanos(t):
     seconds=int(u[11:13],10)*3600+int(u[14:16],10)*60+int(u[17:19],10)
     return seconds*1000000000+int(u[20:],10)
 
-def check_age(s,after):
-    # Bound frame age conservatively from the last native capture request.
+def current(s,after):
     elapsed=task.elapsed_milliseconds()
     lag=elapsed-s["nativeStart"]
     t=s["at"]
-    if (lag>2000 or t[:10]!=after[:10] or nanos(t)-nanos(after)+lag*1000000>6000000000):
+    if elapsed>12000 or t[:10]!=after[:10] or nanos(t)-nanos(after)+lag*1000000>12000000000:
         fail("MERCHANT_CLOSE_EXPIRED")
+    return lag<=2000 and nanos(t)-nanos(s["previous"])+lag*1000000<=6000000000
 
 def main(ctx):
     a=ctx.inputs
     s=dict(pid=a["expectedProcessId"],at=a["after"])
-    state,_=pair(s)
+    state,_=observe(s)
     if state!="SHOP" or a["cursor"]!="CLEAR_FOOTER":
         fail("MERCHANT_CLOSE_SHOP_REQUIRED")
-    check_age(s,a["after"])
+    if s["at"][:10]!=a["after"][:10] or nanos(s["at"])-nanos(a["after"])>6000000000:
+        fail("MERCHANT_CLOSE_EXPIRED")
+    # Roll forward only on positive, consecutive shop and clear-footer
+    # observations. Never issue another pending event or replay input.
+    for attempt in range(3):
+        s["previous"]=s["at"]
+        task.sleep(milliseconds=250)
+        state,_=observe(s)
+        if state!="SHOP":
+            fail("MERCHANT_CLOSE_UNSTABLE")
+        if current(s,a["after"]):
+            break
+    if not current(s,a["after"]):
+        fail("MERCHANT_CLOSE_EXPIRED")
     event(s,"CLOSE_PENDING")
-    check_age(s,a["after"])
+    if not current(s,a["after"]):
+        fail("MERCHANT_CLOSE_EXPIRED")
     click=action.call(id="poe2/merchant-dismiss",inputs=dict(expectedProcessId=s["pid"],x=629,y=68))
     if (click["screenWidth"],click["screenHeight"])!=(2560,1440) or abs(click["screenX"]-838)>2 or abs(click["screenY"]-90)>2:
         fail("MERCHANT_CLOSE_RECEIPT")

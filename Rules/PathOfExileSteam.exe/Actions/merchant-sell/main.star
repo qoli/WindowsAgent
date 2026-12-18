@@ -11,16 +11,7 @@ def verify(s,r):
 
 def event(s,phase):
     payload=dict(phase=phase,elapsedMs=task.elapsed_milliseconds(),capturedAt=s["at"],price=s["price"])
-    if "target" in s:
-        payload["target"]=s["target"]
     stream.emit(type="action.poe2.merchant-sell",payload=payload)
-
-def empty(s):
-    b=action.call(id="poe2/inventory-grid",inputs=dict(layout="KEYBOARD",expectedProcessId=s["pid"],after=s["at"]))
-    if len(b["times"])!=6 or b["cells"]!=["EMPTY"]*60:
-        fail("MERCHANT_SELL_BAG_NOT_EMPTY")
-    for t in b["times"]:
-        stamp(s,b,t)
 
 def route(s,mode):
     r=verify(s,action.call(id="poe2/merchant-route",inputs=dict(mode=mode,expectedProcessId=s["pid"])))
@@ -77,36 +68,24 @@ def main(ctx):
         fail("MERCHANT_SELL_SINGLE")
     entry=audit["items"][0]
     bag={k:moved["items"][0][k] for k in ["inventoryRow","inventoryColumn","width","height","fingerprint"]}
-    if (any([entry[k]!=v for k,v in bag.items()]) or entry["rarity"]!="稀有" or
+    if (any([entry[k]!=v for k,v in bag.items()]) or entry["rarity"] not in ["稀有","傳奇"] or
         (h==1 and entry["itemClass"] not in ["戒指","項鍊","珠寶"])):
         fail("MERCHANT_SELL_AUDIT")
-    expected=["EMPTY"]*60
-    for j in range(h):
-        for i in range(w):
-            expected[(bag["inventoryRow"]-1+j)*12+bag["inventoryColumn"]-1+i]="OCCUPIED"
-    if audit["cells"]!=expected:
+    if not audit["soleItem"]:
         fail("MERCHANT_SELL_AUDIT_GRID")
     event(s,"AUDITED")
-    space=verify(s,action.call(id="poe2/merchant-space",inputs=dict(expectedProcessId=pid,height=h)))
-    if space["height"]!=h or space["target"]["tab"]!="6":
-        fail("MERCHANT_SELL_SPACE")
-    s["target"]=space["target"]
-    event(s,"AVAILABLE")
-    plan=dict(item=bag,target=s["target"],price=price,modifier=a["modifier"],inlineAuditAt=audit["verifiedAt"])
+    plan=dict(item=bag,price=price,modifier=a["modifier"],inlineAuditAt=audit["verifiedAt"])
     event(s,"APPLY_PENDING")
-    listed=verify(s,action.call(id="poe2/merchant-list",inputs=dict(plan,mode="APPLY",expectedProcessId=pid,
-        reviewedAt=space["verifiedAt"],confirmation="LIST_ONE_AT_PRICE")))
-    if listed["result"]!="LISTED" or listed["mode"]!="APPLY" or any([listed[k]!=v for k,v in plan.items()]):
+    submitted=verify(s,action.call(id="poe2/merchant-list",inputs=dict(plan,mode="QUICK",expectedProcessId=pid,
+        confirmation="QUICK_LIST_AT_PRICE")))
+    if submitted["result"]!="SUBMITTED" or submitted["mode"]!="QUICK" or any([submitted[k]!=v for k,v in plan.items()]):
         fail("MERCHANT_SELL_UNVERIFIED")
-    event(s,"LISTED")
-    empty(s)
-    # The successful review parked the pointer after a fresh copy.
-    # No intervening input, only the final empty-grid observation.
+    event(s,"SUBMITTED")
     event(s,"CLOSING")
-    done=action.call(id="poe2/close-merchant",inputs=dict(expectedProcessId=pid,after=listed["verifiedAt"],cursor="CLEAR_FOOTER"))
+    done=action.call(id="poe2/close-merchant",inputs=dict(expectedProcessId=pid,after=submitted["verifiedAt"],cursor="CLEAR_FOOTER"))
     stamp(s,done,done["capturedAt"])
     if done["panel"]!="HUD" or done["inputMode"]!="KEYBOARD":
         fail("MERCHANT_SELL_END_HUD")
     event(s,"VERIFIED")
-    return dict(processId=pid,source="resident-wgc",verifiedAt=s["at"],item=item,price=price,target=s["target"],
-                panel="HUD",bag="EMPTY",result="LISTED")
+    return dict(processId=pid,source="resident-wgc",verifiedAt=s["at"],item=item,price=price,
+                panel="HUD",bag="EMPTY",result="SUBMITTED")

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 6,
+  "version": 7,
   "title": "Inspect five inventory rows and validate the HUD",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

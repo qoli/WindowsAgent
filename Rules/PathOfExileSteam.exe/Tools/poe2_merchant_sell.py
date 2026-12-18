@@ -112,12 +112,11 @@ def sequence_catalog(client, origin, rule):
 def validate_output(out, step):
     args = step["inputs"]
     require(
-        out["result"] == "LISTED"
+        out["result"] == "SUBMITTED"
         and out["bag"] == "EMPTY"
         and out["panel"] == "HUD"
         and out["processId"] == args["expectedProcessId"]
         and out["source"] == "resident-wgc"
-        and out["target"]["tab"] == "6"
         and out["item"] == args["item"]
         and out["price"] == args["price"],
         "MERCHANT_POSTCONDITION",

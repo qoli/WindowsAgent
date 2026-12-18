@@ -29,6 +29,25 @@ def audit_board(s):
     task.sleep(milliseconds=180)
     return audit_grid(s)
 
+# Shared backpack evidence. A compatible candidate is not proof until
+# the guarded footprint and fresh clipboard identity have both passed.
+def bag_area(cells,row,col,w,h):
+    if len(cells)!=60 or row<0 or col<0 or w<1 or h<1 or col+w>12 or row+h>5:
+        return []
+    area=[(row+y)*12+col+x for y in range(h) for x in range(w)]
+    if any([cells[i] not in ["OCCUPIED","UNKNOWN"] for i in area]):
+        return []
+    return area
+
+def bag_single_issue(cells,area):
+    if not area:
+        return "SOURCE_EMPTY"
+    if any([v=="UNKNOWN" and i not in area for i,v in enumerate(cells)]):
+        return "BAG_UNCERTAIN"
+    if any([v!="EMPTY" and i not in area for i,v in enumerate(cells)]):
+        return "BAG_NOT_SINGLE"
+    return ""
+
 def audit_inspect(s, i, cell):
     row,col = i//12,i%12
     point = dict(expectedProcessId=s["pid"], x=AUDIT_X[col], y=AUDIT_Y[row])
@@ -39,10 +58,8 @@ def audit_inspect(s, i, cell):
         layout="BACKPACK", row=row+1, column=col+1, checkOrigin=True))
     audit_fresh(s,r,r["capturedAt"])
     w,h = r["width"],r["height"]
-    if not w or not h or col+w>12 or row+h>5:
-        return "SHAPE"
-    area = [i+12*y+x for y in range(h) for x in range(w)]
-    if any([j in s["used"] or s["cells"][j] == "EMPTY" for j in area]):
+    area = bag_area(s["cells"],row,col,w,h)
+    if not area or any([j in s["used"] for j in area]):
         return "SHAPE"
     audit_event(s,"COPY",i+1)
     result = action.call(id="poe2/gear-copy",inputs=dict(point,modifier=s["modifier"]))
@@ -77,9 +94,11 @@ def audit_backpack(args, after=""):
         fail("AUDIT_CHANGED")
     action.clear_on_failure()
     status = "PARTIAL" if gaps else "COMPLETE"
+    occupancy=["OCCUPIED" if i in s["used"] else v for i,v in enumerate(s["cells"])]
+    sole=status=="COMPLETE" and len(s["items"])==1 and not bag_single_issue(s["cells"],s["used"])
     audit_event(s,status,60)
     return dict(modifier=s["modifier"],result=status,processId=pid,verifiedAt=s["at"],source="resident-wgc",
-                items=s["items"],cells=s["cells"],unresolved=gaps)
+                items=s["items"],cells=s["cells"],occupancy=occupancy,soleItem=sole,unresolved=gaps)
 
 def main(ctx):
     return audit_backpack(ctx.inputs)

@@ -35,7 +35,7 @@ class Merchant(unittest.TestCase):
                 **base,
                 verifiedAt=self.stamp(90),
                 items=[dict(self.item, rarity="稀有")],
-                result="COMPLETE", unresolved=[],
+                result="COMPLETE", unresolved=[], soleItem=True,
                 cells=["OCCUPIED" if i // 12 in (1, 2, 3) and i % 12 in (1, 2) else "EMPTY" for i in range(60)],
             ),
             "act_preview": dict(
@@ -108,6 +108,14 @@ class Merchant(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(m.StateError):
                 m.prepare(self.request(**change), self.now)
 
+    def test_unique_rarity(self):
+        item = self.rows["act_audit"]["items"][0]
+        item["rarity"] = "傳奇"
+        m.prepare(self.request(), self.now)
+        item["rarity"] = "魔法"
+        with self.assertRaisesRegex(m.StateError, "LIST_AUDIT_MISMATCH"):
+            m.prepare(self.request(), self.now)
+
     def test_small_listing(self):
         self.item.update(width=1, height=1, inventoryColumn=12, inventoryRow=5)
         self.plan["target"].update(row=12, column=12)
@@ -115,17 +123,30 @@ class Merchant(unittest.TestCase):
         audit = self.rows["act_audit"]
         audit["cells"] = ["EMPTY"] * 59 + ["OCCUPIED"]
         for kind in ("戒指", "項鍊", "珠寶"):
-            audit["items"] = [dict(self.item, itemClass=kind, rarity="稀有")]
+            audit["items"] = [dict(self.item, itemClass=kind, rarity="傳奇")]
             self.assertEqual(m.prepare(self.request(), self.now)[0]["price"]["amount"], 3)
         audit["items"][0]["itemClass"] = "通貨"
+        with self.assertRaisesRegex(m.StateError, "LIST_AUDIT_MISMATCH"):
+            m.prepare(self.request(), self.now)
+
+    def test_verified_rectangle(self):
+        audit = self.rows["act_audit"]
+        self.item.update(inventoryRow=1, inventoryColumn=1)
+        audit["items"] = [dict(self.item, rarity="傳奇", name="幽暗之衣")]
+        audit["cells"] = ["OCCUPIED" if i in (0, 1, 12, 13, 24) else "EMPTY" for i in range(60)]
+        audit["cells"][25] = "UNKNOWN"
+        m.prepare(self.request(), self.now)
+        with patch.dict(audit, soleItem=False), self.assertRaisesRegex(m.StateError, "LIST_BAG_NOT_SINGLE"):
+            m.prepare(self.request(), self.now)
+        audit["items"][0]["fingerprint"] = "e" * 64
         with self.assertRaisesRegex(m.StateError, "LIST_AUDIT_MISMATCH"):
             m.prepare(self.request(), self.now)
 
     def test_single_item_only(self):
         audit = self.rows["act_audit"]
         for change in (dict(result="PARTIAL"), dict(unresolved=[{}]),
-                       dict(items=audit["items"] * 2), dict(cells=audit["cells"][:-1] + ["UNKNOWN"]),
-                       dict(cells=audit["cells"][:-1] + ["OCCUPIED"])):
+                       dict(items=audit["items"] * 2), dict(soleItem=False, cells=audit["cells"][:-1] + ["UNKNOWN"]),
+                       dict(soleItem=False, cells=audit["cells"][:-1] + ["OCCUPIED"])):
             with patch.dict(audit, change), self.assertRaisesRegex(m.StateError, "LIST_BAG_NOT_SINGLE"):
                 m.prepare(self.request(), self.now)
 

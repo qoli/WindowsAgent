@@ -126,10 +126,9 @@ class Sell(unittest.TestCase):
                 source="resident-wgc",
                 item=args["item"],
                 price=args["price"],
-                result="LISTED",
+                result="SUBMITTED",
                 bag="EMPTY",
                 panel="HUD",
-                target=dict(tab="6", row=1, column=index),
             )
             if len(steps) > 1:
                 on_event(

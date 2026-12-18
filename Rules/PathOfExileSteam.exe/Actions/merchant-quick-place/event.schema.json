@@ -1,0 +1,72 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "action.poe2.merchant-quick-place"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "item",
+        "processId"
+      ],
+      "properties": {
+        "phase": {
+          "enum": [
+            "QUICK_CLICK_PENDING",
+            "INPUT_RELEASED"
+          ]
+        },
+        "item": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "inventoryRow",
+            "inventoryColumn",
+            "width",
+            "height",
+            "fingerprint"
+          ],
+          "properties": {
+            "inventoryRow": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "inventoryColumn": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            },
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        "processId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      }
+    }
+  }
+}

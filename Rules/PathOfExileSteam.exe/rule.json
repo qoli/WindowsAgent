@@ -79,6 +79,16 @@
       },
       "registrableAs": []
     },
+    "poe2/merchant-quick-place": {
+      "path": "Actions/merchant-quick-place",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
     "poe2/merchant-review": {
       "path": "Actions/merchant-review",
       "runtime": "windows-streaming-action-v1",
@@ -295,6 +305,16 @@
     },
     "poe2/stash-label": {
       "path": "Actions/stash-label",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/stash-label-wide": {
+      "path": "Actions/stash-label-wide",
       "runtime": "ppocr-text-regions-v1",
       "runtimeProfile": "ocr/text-regions",
       "exposure": "internal",
@@ -822,6 +842,15 @@
     },
     "poe2/vendor-click": {
       "path": "Actions/vendor-click",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-quick-click": {
+      "path": "Actions/merchant-quick-click",
       "runtime": "windows-pointer-action-v1",
       "exposure": "internal",
       "execution": {

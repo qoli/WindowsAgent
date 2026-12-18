@@ -46,11 +46,11 @@
         },
         "bands": {
           "type": "array",
-          "maxItems": 9,
+          "maxItems": 14,
           "items": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 8
+            "maximum": 13
           }
         },
         "elapsedMs": {

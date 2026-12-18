@@ -17,7 +17,7 @@ READERS = {"poe2/merchant-amount": "windows-observation-v1", "poe2/merchant-ocr"
 PARAMETERS = {
     "poe2/merchant-route": ("mode",),
     "poe2/merchant-space": ("height",),
-    "poe2/merchant-review": ("target", "height", "modifier"),
+    "poe2/merchant-review": ("target", "modifier"),
     "poe2/merchant-amount": ("headingX", "headingY"),
     "poe2/merchant-ocr": ("region",),
     "poe2/locate-text": ("region", "targets"),
@@ -66,16 +66,22 @@ def prepare(request):
     fields(request, ["capture", "actionId", "inputs"])
     action, args = request["actionId"], request["inputs"]
     require(action in PARAMETERS, "UI_ACTION")
-    fields(args, PARAMETERS[action])
+    fields(args, PARAMETERS[action], ("height",) if action == "poe2/merchant-review" else ())
     if action == "poe2/merchant-review":
-        t, height = args["target"], args["height"]
+        t = args["target"]
         fields(t, ["tab", "row", "column"])
         require(
-            t["tab"] == "6" and number(height, 1, 3)
-            and number(t["row"], 1, 13 - height) and number(t["column"], 1, 12 if height == 1 else 11)
+            t["tab"] == "6" and number(t["row"], 1, 12) and number(t["column"], 1, 12)
             and args["modifier"] in ("CTRL", "WIN_AS_CTRL"),
             "UI_MERCHANT_TARGET",
         )
+        if "height" in args:
+            height = args["height"]
+            require(
+                number(height, 1, 3) and t["row"] + height <= 13
+                and (height == 1 or t["column"] <= 11),
+                "UI_MERCHANT_TARGET",
+            )
     if action == VENDOR:
         require(args["mode"] in ("LABEL", "PANEL"), "UI_VENDOR_VIEW")
     if action == "poe2/vendor-trade":

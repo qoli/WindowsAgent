@@ -1,7 +1,7 @@
 # Locate text in one keyboard UI crop
 
 Read only. A finite composite captures exactly one declared PP-OCRv6 DirectML
-region on the expected Steam PID, 2560×1440. NAMEPLATES covers the upper HUD,
+region on the expected Steam PID, 2560×1440. NAMEPLATES covers the upper HUD (768,96,832,240),
 LOWER_NAMEPLATES the lower right HUD (1920,912,640,240),
 DIALOGUE the central dialogue, STASH_LABELS the central hideout labels.
 Input targets are distinct nonempty labels. Compare whole labels after removing

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 5,
+  "version": 6,
   "title": "Locate UI text in one PP-OCRv6 frame",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

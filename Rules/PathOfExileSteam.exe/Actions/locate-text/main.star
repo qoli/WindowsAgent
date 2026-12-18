@@ -10,7 +10,7 @@ def read(region):
     if region == "LOWER_NAMEPLATES":
         return action.call(id="poe2/lower-nameplate-text", inputs={}), (1920,912,640,240)
     if region == "NAMEPLATES":
-        return action.call(id="poe2/nameplate-text", inputs={}), (960,96,640,240)
+        return action.call(id="poe2/nameplate-text", inputs={}), (768,96,832,240)
     if region == "STASH_LABELS":
         return action.call(id="poe2/stash-label", inputs={}), (960,280,640,408)
     fail("TEXT_REGION")

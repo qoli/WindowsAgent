@@ -77,6 +77,10 @@ def shop(data):
     cells = [cell(p) for p in data[4:]]
     if all([c=="EMPTY" for c in cells]):
         return "EMPTY"
+    # One non-origin quadrant can be mostly neutral glove/armour art.
+    # Require positive icon evidence there and full colour on the other three.
+    if len(cells)==4 and cells[0]=="OCCUPIED" and len([v for v in cells if v=="OCCUPIED"])==3 and "ICON" in cells:
+        return "OCCUPIED"
     # Socket rims can mask the middle row only. Both outer rows must
     # independently pass the full threshold, with positive icon evidence inside.
     for i,c in enumerate(cells):
@@ -106,6 +110,41 @@ def number_length(p,button):
             return "LEN"+str(n)
     return "UNKNOWN"
 
+# 13 x 19 native editor glyph, partitioned into 3 x 3 blocks with
+# partial blocks on the right and bottom edges. Compare all ten profiles
+# independently of the requested quote. Keep the 1–3 stroke checks.
+DIGIT_PROFILES = [
+    ("ZERO","05610441606109060090530701773000000"),
+    ("ONE","15400156000360003600036002786000000"),
+    ("TWO","37710314600036000720064005966000000"),
+    ("THREE","37730213600265003750100905676002200"),
+    ("FOUR","00520049301773066750668700063000000"),
+    ("FIVE","26640340003761011180000805673001100"),
+    ("SIX","05750460206562065280530901766000200"),
+    ("SEVEN","46660004500080002600044000630000000"),
+    ("EIGHT","16630341712745036750600903656001200"),
+    ("NINE","16610622606119037690001704672002100"),
+]
+
+def native_digit(ink):
+    if not ink or min([y for x,y in ink])<6 or max([y for x,y in ink])>24:
+        return "UNKNOWN"
+    if not any([y<=7 for x,y in ink]) or not any([y>=23 for x,y in ink]):
+        return "UNKNOWN"
+    blocks=[0]*35
+    for x,y in ink:
+        blocks[(y-6)//3*5+(x-5)//3]+=1
+    scores=[]
+    for key,shape in DIGIT_PROFILES:
+        error=0
+        for i,n in enumerate(blocks):
+            error+=abs(n-int(shape[i]))
+        scores.append((error,key))
+    best,second=sorted(scores)[:2]
+    if best[0]>14 or second[0]-best[0]<12:
+        return "UNKNOWN"
+    return best[1]
+
 def field(p,button):
     for n in range(2,5):
         end=5+13*n
@@ -132,6 +171,12 @@ def field(p,button):
         return "UNKNOWN"
     # White caret at x=998 can blink. Only accept one complete glyph.
     ink = [(x,y) for y in range(32) for x in range(5,18) if p[y*60+x]//256%256>140]
+    # Reject a partial second glyph in the terminal caret column.
+    if len([y for y in range(32) if p[y*60+18]//256%256>140]) not in [0,30,31,32]:
+        return "UNKNOWN"
+    digit=native_digit(ink)
+    if digit in ["ZERO","FOUR","FIVE","SIX","SEVEN","EIGHT","NINE"]:
+        return digit
     # Three has two open bowls with a short central bar. Include the
     # curved baseline below the flat baseline of one and two.
     three=[(10,11),(7,14),(6,15),(6,15),(13,15),(13,15),(13,15),(12,15),
@@ -172,7 +217,27 @@ def patch(p,x,y):
             total+=3*(v//65536)+6*(v//256%256)+v%256
     return total//160
 
+def centre_socket(target,dx,dy):
+    # A single socket obscures the middle of some 2x2 shop icons.
+    # Require a dark core and a contrasting rim before excluding it.
+    dark,core,bright,rim=0,0,0,0
+    for j in range(-28,29,4):
+        for i in range(-28,29,4):
+            d=i*i+j*j
+            v=target[(dy+j)*112+dx+i]
+            peak=max(v//65536,v//256%256,v%256)
+            if d<=14*14:
+                core+=1
+                if peak<32:
+                    dark+=1
+            elif 24*24<=d and d<=30*30:
+                rim+=1
+                if peak>=48:
+                    bright+=1
+    return dark*5>=core*4 and bright*5>=rim*3
+
 def matching_icons(target,modal,dx,dy,h):
+    socket=h==2 and centre_socket(target,dx,dy)
     tall=h==3
     # Compare local means at the shop and dialog scales. Skip the cursor.
     n,sx,sy,xx,yy,xy=0,0,0,0,0,0
@@ -187,7 +252,7 @@ def matching_icons(target,modal,dx,dy,h):
         cols=rows
     for j in rows:
         for i in cols:
-            if tall and abs(j)<40:
+            if (tall and abs(j)<40) or (socket and i*i+j*j<32*32):
                 continue
             if i>=-8 and j>=-8 and (not tall or j<48):
                 continue
@@ -196,7 +261,7 @@ def matching_icons(target,modal,dx,dy,h):
             n,sx,sy=n+1,sx+x,sy+y
             xx,yy,xy=xx+x*x,yy+y*y,xy+x*y
     vx,vy,cov=n*xx-sx*sx,n*yy-sy*sy,n*xy-sx*sy
-    return min(vx,vy)>n*n*100 and cov>0 and 100*cov*cov>=64*vx*vy
+    return min(vx,vy)>n*n*100 and cov>0 and 100*cov*cov>=(81 if socket else 64)*vx*vy
 
 def clear_footer(p):
     # Luminance of the exposed stone trim around the parked pointer.
@@ -254,9 +319,24 @@ def empty_editor_bag(rows):
                 return False
     return True
 
+def editor_result(r,p,button,number):
+    # Only a dark, empty field with the disabled grey button may
+    # be sampled again. It is not proof of keyboard focus.
+    if number:
+        return dict(r,state=number_length(p,button))
+    grey=len([v for v in button if min(v//65536,v//256%256,v%256)>175 and abs(v//65536-v%256)<24])
+    if grey>=650 and not any([v//256%256>60 for i,v in enumerate(p) if i%60!=5]):
+        if all([v//256%256<=60 for v in p]):
+            return dict(r,state="BLANK")
+        return dict(r,state="CARET" if field(p,button)=="FOCUSED" else "UNKNOWN")
+    return dict(r,state=field(p,button))
+
 def main(ctx):
     a = ctx.inputs
     boxes = [(292,132,72,32),(420,180,48,28),(408,80,72,28),(396,140,184,24)]
+    if a["mode"]=="PAGE":
+        r,data=read(boxes)
+        return dict(r,state=header(data))
     if a["mode"]=="ROW":
         y=250+(a["row"]-1)*70
         for i in range(12):
@@ -273,6 +353,12 @@ def main(ctx):
         r,data=read(boxes+[(2076,80,64,28),(64,1088,48,24),(828,80,20,20),(2136,1136,64,64)])
         return dict(r,state=close_state(data))
     h = a["height"]
+    if a["mode"] in ["QUICK_EDITOR","QUICK_NUMBER"]:
+        y=[864,872,904][h-1]
+        r,data=read([(980,y-16,60,32),(1408,y-20,164,36),(420,180,48,28)])
+        if not dimmed_tab(data[2]):
+            return dict(r,state="UNKNOWN")
+        return editor_result(r,data[0],data[1],a["mode"]=="QUICK_NUMBER")
     if h>1 and a["column"]>11:
         return job.fail(code="MERCHANT_BOUNDS",message="Item exceeds grid")
     if a["mode"] in ["EDITOR","NUMBER"]:
@@ -286,17 +372,7 @@ def main(ctx):
                      (left,top,112,extent),(1224,664 if h==3 else 692,112,extent)])
         if not dimmed_tab(data[2]) or not matching_icons(data[3],data[4],cx-left,cy-top,h):
             return dict(r,state="UNKNOWN")
-        # Only a dark, empty field with the disabled grey button may
-        # be sampled again. It is not proof of keyboard focus.
-        p,button=data[0],data[1]
-        if a["mode"]=="NUMBER":
-            return dict(r,state=number_length(p,button))
-        grey=len([v for v in button if min(v//65536,v//256%256,v%256)>175 and abs(v//65536-v%256)<24])
-        if grey>=650 and not any([v//256%256>60 for i,v in enumerate(p) if i%60!=5]):
-            if all([v//256%256<=60 for v in p]):
-                return dict(r,state="BLANK")
-            return dict(r,state="CARET" if field(p,button)=="FOCUSED" else "UNKNOWN")
-        return dict(r,state=field(p,button))
+        return editor_result(r,data[0],data[1],a["mode"]=="NUMBER")
     if a["mode"]=="FIELD":
         y = [864,872,904][h-1]
         r,data = read([(980,y-16,60,32),(1408,y-20,164,36)])

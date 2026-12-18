@@ -3,5 +3,5 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["x", "y"],
-  "properties": {"x": {"type": "integer", "minimum": 988, "maximum": 1572}, "y": {"type": "integer", "minimum": 300, "maximum": 668}}
+  "properties": {"x": {"type": "integer", "minimum": 788, "maximum": 1612}, "y": {"type": "integer", "minimum": 208, "maximum": 696}}
 }

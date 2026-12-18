@@ -29,7 +29,7 @@
       "properties": {
         "x": {
           "type": "integer",
-          "minimum": 804,
+          "minimum": 636,
           "maximum": 1020
         },
         "y": {

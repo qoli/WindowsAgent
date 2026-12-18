@@ -1,5 +1,9 @@
 # Sell an authorized selection to Doryani in one stream
 
+Withdrawal reads the keyboard rail and all 60 backpack cells in one
+fresh KEYBOARD_FRAME per board check. Require a newer independent board
+after the destination copy. Preserve exact deltas and never replay clicks.
+
 Exclusive Traditional Chinese keyboard HUD near the personal stash in the
 hideout. Empty pointer, pinned tabs, clipboard overwrite and explicit sale
 scope. Bind the Steam PID, Ctrl mapping, numbered NORMAL or QUAD tabs and
@@ -31,7 +35,7 @@ builder copies the shared definitions verbatim and rejects collisions.
 
 Verify uncertain destination cells by origin, hover extent and fresh fingerprint, never by icon appearance alone.
 
-Read-only settling is bounded by each linked stage. No retry of commands. Only unchanged UNKNOWN cells inside successfully audited rectangles can be preserved alongside the sale target. An unresolved cell outside these rectangles still blocks sale.
+Read-only settling is bounded by each linked stage. No retry of commands. Use the difference between backpack-audit cells and occupancy to identify resolved samples. Only unchanged UNKNOWN cells inside successfully audited rectangles can be preserved alongside the sale target. An unresolved cell outside these rectangles still blocks sale.
 
 For one full backpack set requireFullBag to true. Supply up to 12 items
 from one tab, each with quantity 1, fingerprint and an origin object with

@@ -19,7 +19,6 @@
             "capturedAt",
             "modifier",
             "item",
-            "target",
             "price"
           ],
           "properties": {
@@ -34,7 +33,9 @@
                 "VERIFY",
                 "LISTED",
                 "MENU_PENDING",
-                "CURRENCY_PENDING"
+                "CURRENCY_PENDING",
+                "QUICK_CLICK_PENDING",
+                "SUBMITTED"
               ]
             },
             "capturedAt": {
@@ -169,6 +170,9 @@
               "minLength": 20,
               "maxLength": 48,
               "pattern": "Z$"
+            },
+            "quick": {
+              "const": true
             }
           },
           "oneOf": [
@@ -182,7 +186,27 @@
                 "inlineAuditAt"
               ]
             }
-          ]
+          ],
+          "if": {
+            "required": [
+              "quick"
+            ]
+          },
+          "then": {
+            "required": [
+              "inlineAuditAt"
+            ],
+            "not": {
+              "required": [
+                "target"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "target"
+            ]
+          }
         }
       }
     },

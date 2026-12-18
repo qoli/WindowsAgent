@@ -322,3 +322,82 @@ func TestPoE2InventorySweepPins(t *testing.T) {
 		})
 	}
 }
+
+type keyboardFrameBroker struct {
+	gridBroker
+	batches int
+}
+
+func (b *keyboardFrameBroker) Call(ctx context.Context, ns, op string, args map[string]any) (any, error) {
+	b.batches++
+	if ns != "screen" || op != "readRegions" || args["sampling"] != "native" || b.batches != 1 {
+		return nil, errors.New("expected one native batch")
+	}
+	var parts []any
+	var frame any
+	for _, raw := range args["regions"].([]any) {
+		region := raw.(map[string]any)
+		region["sampling"] = "native"
+		result, err := b.gridBroker.Call(ctx, ns, "readRegion", region)
+		if err != nil {
+			return nil, err
+		}
+		strip := result.(map[string]any)
+		if frame == nil {
+			frame = strip["frame"]
+		}
+		parts = append(parts, map[string]any{"physicalRegion": strip["physicalRegion"], "image": strip["image"]})
+	}
+	if b.bad == "missing" {
+		parts = parts[:5]
+	}
+	if b.bad == "swapped" {
+		parts[2], parts[3] = parts[3], parts[2]
+	}
+	return map[string]any{"frame": frame, "regions": parts, "sampling": "native"}, nil
+}
+
+func TestKeyboardFrame(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/inventory-grid")
+	pkg, err := scriptpackage.Load(root, "poe2/inventory-grid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sweep := &gridBroker{}
+	want, err := runGrid(t, sweep)
+	if err != nil || sweep.calls != 6 {
+		t.Fatal(err, sweep.calls)
+	}
+	for _, bad := range []string{"", "missing", "swapped", "region", "pixels", "rail", "stale", "wrong-pid"} {
+		t.Run(bad, func(t *testing.T) {
+			b := &keyboardFrameBroker{gridBroker: gridBroker{bad: bad}}
+			r, err := New(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in := map[string]any{"layout": "KEYBOARD_FRAME", "expectedProcessId": 7, "after": "2025-12-31T23:59:59Z"}
+			if bad == "stale" {
+				in["after"] = "2026-01-01T00:00:00Z"
+			}
+			if bad == "wrong-pid" {
+				in["expectedProcessId"] = 8
+			}
+			out, err := r.Run(context.Background(), pkg, in)
+			if (err != nil) != (bad != "") || b.batches != 1 || b.calls != 6 {
+				t.Fatalf("batches=%d strips=%d err=%v", b.batches, b.calls, err)
+			}
+			if err != nil {
+				return
+			}
+			var got struct{ Cells, Times []string }
+			if json.Unmarshal(out, &got) != nil || len(got.Times) != 1 || len(got.Cells) != 60 {
+				t.Fatal(string(out))
+			}
+			for i, v := range got.Cells {
+				if v != want[i] {
+					t.Fatalf("cell %d got %s want %s", i, v, want[i])
+				}
+			}
+		})
+	}
+}

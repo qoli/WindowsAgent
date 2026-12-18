@@ -10,7 +10,7 @@ with the Traditional Chinese Steam client at 2560×1440, default scale and
 bindings. Require an empty cursor, released controls, no chat, overlays, search
 filter or concurrent input/clipboard writers. Keep the stash index pinned open
 and all tabs visible (1–24, no folders or scrolling). The camera must show the
-label in the central search region after closing C. No pathfinding.
+label inside the open-stash search area after closing C. No pathfinding.
 
 Supply the observed foreground `expectedProcessId` and the configured PC's
 copy `modifier` (CTRL or WIN_AS_CTRL). The Harness resolves that setting
@@ -42,7 +42,9 @@ Omit `gemTab` for a full snapshot.
    888×1148 crop. A replayed terminal record cannot recover this image.
 2. Use `poe2/close-panel` for CHARACTER and check the keyboard HUD. Call `poe2/open-stash` once on
    the same PID. It detects text boxes with the pinned PP-OCRv6
-   detector and recognizer. Short Chinese strings can be misrecognized. Require
+   detector and recognizer. A miss in the central native crop permits
+   a wider reference crop on a new HUD frame. Both return native label
+   coordinates and require the same isolated glyph check. Short Chinese strings can be misrecognized. Require
    a unique, isolated two-character 倉庫 glyph pair on a fresh native region,
    independently of the recognized string. Revalidate immediately before one
    click. Never match a substring of the guild label. Require the stash title,

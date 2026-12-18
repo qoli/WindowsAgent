@@ -1,14 +1,17 @@
 # Review one existing listing
 
 Use an already open Traditional Chinese keyboard merchant shop on tab 6,
-2560×1440, with exclusive input and nothing held. Supply its top-left row
-and column, height 1 (width 1) or 2 or 3 (width 2), foreground PID and copy modifier.
-The rectangle is caller supplied. OBSERVED identifies the item under the
-origin, without inferring the boundaries of adjacent items or a sale.
+2560×1440, with exclusive input and nothing held. Supply a known cell,
+foreground PID and copy modifier. Optional height is a bounds-checked
+caller hint echoed for compatibility, never measured or inferred.
 
-Park, verify the shop and occupied rectangle, hover the origin and make
-one structured copy (replaces clipboard). Optional reviewedAt bounds
-the first sample. No clicks, typing, navigation, retries or recovery.
+Park and verify PAGE, hover the exact cell centre and make one fresh
+structured copy (replaces clipboard). Optional reviewedAt bounds the
+first sample. Before and after the copy, only UNKNOWN permits up to two
+more PAGE observations 120 ms apart. Verify the shop title, earnings
+caption, active shop, selected 6, PID and fresh timestamps every time.
+Do not sample cell colours, probe a footprint or reposition inside the
+cell. Never retry input, copy or hover. No clicks or price entry.
 
 Require exactly one final one-line section with label `備註:` or `Note:`,
 marker `~b/o` or `~price`, a positive amount and a lowercase currency token
@@ -24,5 +27,5 @@ or native digit diagnostics. When sourceItem is supplied, require exact
 fields and every original section in order before that one additional
 section, with a changed fingerprint. Otherwise report the observed
 identity only. Emit action.poe2.merchant-note with price and sourceChecked.
-Park and verify occupancy again before returning OBSERVED. Stop on
+Park and verify PAGE again before returning OBSERVED. Stop on
 uncertainty. Never repeat placement to resolve a failed read.

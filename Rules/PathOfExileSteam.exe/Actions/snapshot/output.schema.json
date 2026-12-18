@@ -75,8 +75,8 @@
       "additionalProperties": false,
       "required": ["x", "y", "method", "capturedAt", "verifiedAt", "text", "recognitionConfidence", "detectionConfidence", "models"],
       "properties": {
-        "x": {"type": "integer", "minimum": 988, "maximum": 1572},
-        "y": {"type": "integer", "minimum": 300, "maximum": 668},
+        "x": {"type": "integer", "minimum": 788, "maximum": 1612},
+        "y": {"type": "integer", "minimum": 208, "maximum": 696},
         "method": {"const": "PPOCR_AND_ISOLATED_GLYPHS"},
         "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
         "verifiedAt": {"type": "string", "minLength": 1, "maxLength": 48},

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "title": "Locate text around the central personal stash search",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {
+    "x": 570,
+    "y": 141,
+    "w": 660,
+    "h": 396
+  },
+  "sampling": "reference",
+  "maxPixels": 261360,
+  "leftContextWidth": 1,
+  "verticalPadding": 0
+}

@@ -59,7 +59,7 @@ def label(s):
     if not p:
         return None
     x,y = p[0]
-    if not (1072 <= x and x <= 1360 and 147 <= y and y <= 283):
+    if not (848 <= x and x <= 1360 and 147 <= y and y <= 283):
         fail("VENDOR_LABEL_LAYOUT")
     return p
 

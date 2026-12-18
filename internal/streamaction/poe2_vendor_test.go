@@ -16,10 +16,10 @@ const vendorDigest = "aaaaaaaabbbbbbbbccccccccddddddddeeeeeeeeffffffff0000000011
 
 type vendorUI struct {
 	snapshotUI
-	state, fault                string
-	sales, parks, dialogueReads int
-	cancel                      context.CancelFunc
-	clicker, quick              *pointeraction.Package
+	state, fault                            string
+	sales, parks, dialogueReads, labelReads int
+	cancel                                  context.CancelFunc
+	clicker, quick                          *pointeraction.Package
 }
 
 func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
@@ -63,7 +63,7 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 		v.clicks++
 		if v.fault != "stalled" {
 			switch in["x"] {
-			case int64(900), int64(951):
+			case int64(657), int64(900), int64(951):
 				v.state = "DIALOGUE"
 			case int64(1096), int64(1131):
 				v.state = "SHOP"
@@ -146,10 +146,24 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 		o = snapshotObject{"models": snapshotObject{"provider": "DirectML", "adapterIndex": 0, "detectionArtifactId": "ppocrv6-small-det-onnx-official", "recognitionArtifactId": "ppocrv6-small-rec-onnx-official-w480"},
 			"evidence": snapshotObject{"capturedAt": t, "image": snapshotObject{"width": w, "height": h}, "frame": snapshotObject{"width": 2560, "height": 1440, "foreground": snapshotObject{"processId": 7, "executableName": "PathOfExileSteam.exe"}}}, "regions": []snapshotObject{box}}
 		if id == "poe2/nameplate-text" {
-			o["evidence"].(snapshotObject)["image"] = snapshotObject{"width": 640, "height": 240}
+			o["evidence"].(snapshotObject)["image"] = snapshotObject{"width": 832, "height": 240}
 			boxes := []snapshotObject{}
 			if v.state == "UNKNOWN" {
-				boxes = append(boxes, textBox(190, 88, 100, "多里亞尼"))
+				v.labelReads++
+				x, y := 382, 88
+				if strings.HasPrefix(v.fault, "left-") {
+					x, y = 59, 59
+				}
+				if v.fault == "left-outside" {
+					x = 29
+				}
+				if v.fault == "left-moving" && v.labelReads > 1 {
+					x += 5
+				}
+				boxes = append(boxes, textBox(x, y, 100, "多里亞尼"))
+				if v.fault == "left-duplicate" {
+					boxes = append(boxes, textBox(382, 88, 100, "多里亞尼"))
+				}
 			}
 			o["regions"] = boxes
 		}
@@ -240,6 +254,10 @@ func TestVendorActions(t *testing.T) {
 		mode, state, fault, want string
 		count                    int
 	}{
+		{"OPEN", "UNKNOWN", "left-label", "SHOP", 2},
+		{"OPEN", "UNKNOWN", "left-outside", "", 0},
+		{"OPEN", "UNKNOWN", "left-moving", "", 0},
+		{"OPEN", "UNKNOWN", "left-duplicate", "", 0},
 		{"OPEN", "UNKNOWN", "missing-duplicate", "", 0},
 		{"OPEN", "UNKNOWN", "missing-weak", "", 0},
 		{"OPEN", "UNKNOWN", "partial", "", 0},
@@ -340,6 +358,22 @@ func (a *auditUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 		for _, i := range []int{0, 1, 2, 12, 13} {
 			cells[i] = "OCCUPIED"
 		}
+		if strings.HasPrefix(a.fault, "single-") {
+			cells[2] = "EMPTY"
+			cells[24] = "OCCUPIED"
+			cells[25] = "UNKNOWN"
+			switch a.fault {
+			case "single-outside":
+				cells[26] = "UNKNOWN"
+			case "single-hole":
+				cells[25] = "EMPTY"
+			case "single-ring":
+				for _, i := range []int{1, 12, 13, 24, 25} {
+					cells[i] = "EMPTY"
+				}
+				cells[0] = "UNKNOWN"
+			}
+		}
 		if a.fault == "covered" {
 			cells[0] = "UNKNOWN"
 			cells[13] = "UNKNOWN"
@@ -355,6 +389,16 @@ func (a *auditUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 		if in["layout"] != "BACKPACK" || in["checkOrigin"] != true {
 			return nil, fmt.Errorf("unguarded footprint")
 		}
+		if strings.HasPrefix(a.fault, "single-") {
+			w, h := 2, 3
+			if a.fault == "single-ring" {
+				w, h = 1, 1
+			}
+			if in["row"] != int64(1) || in["column"] != int64(1) {
+				w, h = 0, 0
+			}
+			return json.Marshal(snapshotObject{"processId": 7, "capturedAt": a.stamp(), "width": w, "height": h})
+		}
 		n := 1
 		if in["column"] == int64(1) {
 			n = 2
@@ -365,7 +409,14 @@ func (a *auditUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 		return json.Marshal(snapshotObject{"processId": 7, "capturedAt": a.stamp(), "width": n, "height": n})
 	case "poe2/gear-copy":
 		a.copies++
-		if a.fault == "missing" {
+		if strings.HasPrefix(a.fault, "single-") && a.fault != "single-missing" {
+			fields := []string{"胸甲", "傳奇", "幽暗之衣"}
+			if a.fault == "single-ring" {
+				fields = []string{"戒指", "稀有", "測試"}
+			}
+			return json.Marshal(snapshotObject{"status": "FRESH", "fields": fields, "fingerprint": vendorDigest, "sections": [][]string{{"基底"}, {"物品等級: 15"}}})
+		}
+		if a.fault == "missing" || a.fault == "single-missing" {
 			return json.Marshal(snapshotObject{"status": "NO_UPDATE"})
 		}
 		return json.Marshal(snapshotObject{"status": "FRESH", "fields": []string{"手套", "稀有", "同名"}, "fingerprint": vendorDigest, "sections": [][]string{{"基底"}, {"物品等級: 15"}}})
@@ -406,6 +457,41 @@ func TestBackpackAudit(t *testing.T) {
 			}
 			if tc.items == 2 && (a.copies != 2 || got.Items[1]["inventoryColumn"] != float64(3)) {
 				t.Fatal(string(out))
+			}
+		})
+	}
+}
+
+func TestBackpackAuditEvidence(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/backpack-audit")
+	pkg, e := Load(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, tc := range []struct {
+		fault         string
+		index         int
+		raw, resolved string
+		sole          bool
+	}{
+		{"single-gloom", 25, "UNKNOWN", "OCCUPIED", true},
+		{"single-ring", 0, "UNKNOWN", "OCCUPIED", true},
+		{"single-outside", 26, "UNKNOWN", "UNKNOWN", false},
+		{"single-missing", 25, "UNKNOWN", "UNKNOWN", false},
+		{"single-hole", 25, "EMPTY", "EMPTY", false},
+		{"covered", 13, "UNKNOWN", "OCCUPIED", false},
+	} {
+		t.Run(tc.fault, func(t *testing.T) {
+			a := &auditUI{}
+			a.fault = tc.fault
+			out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, snapshotObject{"expectedProcessId": 7, "modifier": "CTRL"}, a, &fixtureReporter{})
+			var got struct {
+				Cells, Occupancy []string
+				SoleItem         bool
+				Result           string
+			}
+			if err != nil || json.Unmarshal(out, &got) != nil || len(got.Cells) != 60 || len(got.Occupancy) != 60 || got.Cells[tc.index] != tc.raw || got.Occupancy[tc.index] != tc.resolved || got.SoleItem != tc.sole || tc.sole && (got.Result != "COMPLETE" || a.copies != 1) {
+				t.Fatal(err, string(out))
 			}
 		})
 	}

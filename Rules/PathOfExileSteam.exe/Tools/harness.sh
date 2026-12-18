@@ -30,6 +30,7 @@ case "$#:${1:-}" in
   1:travel)
     PYTHONPATH="$root" exec python3 -B "$skills/poe2-travel-to-hideout/scripts/poe2_travel.py" ;;
   1:stash-sale) script="$skills/poe2-items/scripts/stash_sale.py" ;;
+  1:merchant-quick-place) script="$root/poe2_merchant_quick.py" ;;
   1:merchant-sell) script="$root/poe2_merchant_sell.py" ;;
   1:merchant-list) script="$root/poe2_merchant.py" ;;
   1:vendor) script="$root/poe2_vendor.py" ;;
@@ -40,7 +41,7 @@ case "$#:${1:-}" in
   1:ui) script="$root/poe2_ui.py" ;;
   1:currency) script="$skills/poe2-snapshot/scripts/poe2_currency.py" ;;
   1:snapshot) script="$skills/poe2-snapshot/scripts/poe2_snapshot.py" ;;
-  *) echo 'Usage: harness.sh {map|map-refresh|profile|player-state|build-progress|build-search|simulate-setup|simulate|dps|market|travel|ui|stash-sale|vendor|merchant-list|merchant-sell|gems|items|currency|snapshot} < request.json' >&2; exit 2 ;;
+  *) echo 'Usage: harness.sh {map|map-refresh|profile|player-state|build-progress|build-search|simulate-setup|simulate|dps|market|travel|ui|stash-sale|vendor|merchant-list|merchant-quick-place|merchant-sell|gems|items|currency|snapshot} < request.json' >&2; exit 2 ;;
 esac
 
 # Use the same configured host as the PC Skill.

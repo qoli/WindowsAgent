@@ -15,18 +15,19 @@ def park(s):
     action.call(id="poe2/inventory-move",inputs=pointer(s,2170,1170))
     task.sleep(milliseconds=240)
 
-def measure(s,mode):
-    target=s["plan"]["target"]
-    r=action.call(id="poe2/merchant-state",inputs=dict(mode=mode,height=s["h"],row=target["row"],column=target["column"]))
-    fresh(s,r["processId"],r["capturedAt"])
-    if r["source"]!="resident-wgc":
-        fail("LIST_STATE_SOURCE")
-    return r["state"]
-
-def state(s,mode,expected):
-    actual=measure(s,mode)
-    if actual!=expected:
-        fail("LIST_"+mode+"_EXPECTED_"+expected+"_GOT_"+actual)
+def require_page(s):
+    for attempt in range(3):
+        if attempt:
+            task.sleep(milliseconds=120)
+        r=action.call(id="poe2/merchant-state",inputs=dict(mode="PAGE"))
+        fresh(s,r["processId"],r["capturedAt"])
+        if r["source"]!="resident-wgc":
+            fail("LIST_STATE_SOURCE")
+        if r["state"]=="SHOP":
+            return
+        if r["state"]!="UNKNOWN":
+            break
+    fail("LIST_PAGE_EXPECTED_SHOP_GOT_"+r["state"])
 
 def digits(s):
     return len(s)>0 and all([c in "0123456789" for c in s.elems()])
@@ -71,22 +72,25 @@ def asking(post,source):
 
 def main(ctx):
     a=ctx.inputs
-    if a["target"]["row"]+a["height"]>13 or (a["height"]>1 and a["target"]["column"]>11):
+    if "height" in a and (a["target"]["row"]+a["height"]>13 or (a["height"]>1 and a["target"]["column"]>11)):
         fail("LIST_BOUNDS")
-    s=dict(pid=a["expectedProcessId"],plan=a,h=a["height"],at=a.get("reviewedAt",""))
+    s=dict(pid=a["expectedProcessId"],at=a.get("reviewedAt",""))
     park(s)
-    state(s,"SHOP","OCCUPIED")
-    t=s["plan"]["target"]
+    require_page(s)
+    t=a["target"]
     origin=pointer(s,58+70*(t["column"]-1),250+70*(t["row"]-1))
     action.call(id="poe2/merchant-move",inputs=origin)
     task.sleep(milliseconds=300)
-    post=action.call(id="poe2/merchant-copy",inputs=dict(origin,modifier=s["plan"]["modifier"]))
+    post=action.call(id="poe2/merchant-copy",inputs=dict(origin,modifier=a["modifier"]))
     if post["status"]!="FRESH":
         fail("LIST_TARGET_IDENTITY")
     price=asking(post,a.get("sourceItem"))
     note=post["sections"][-1][0]
     stream.emit(type="action.poe2.merchant-note",payload=dict(price=price,note=note,sourceChecked="sourceItem" in a))
     park(s)
-    state(s,"SHOP","OCCUPIED")
-    return dict(result="OBSERVED",target=t,height=s["h"],processId=s["pid"],source="resident-wgc",
+    require_page(s)
+    result=dict(result="OBSERVED",target=t,processId=s["pid"],source="resident-wgc",
                 verifiedAt=s["at"],price=price,note=note,fields=post["fields"],fingerprint=post["fingerprint"])
+    if "height" in a:
+        result["height"]=a["height"]
+    return result

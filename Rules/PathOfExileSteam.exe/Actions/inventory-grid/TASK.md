@@ -1,7 +1,12 @@
 # Internal inventory occupancy
 
 Sample a 16-pixel bottom rail and five 12-pixel horizontal centre strips
-in native RGB24 on resident WGC. Six bounded reads total 64,448 pixels.
+in native RGB24 on resident WGC. KEYBOARD_FRAME uses one readRegions call
+for all six strips (64,448 pixels) with one shared frame, one timestamp
+in times and the same rail and cell tests. Reject a missing or displaced
+strip, wrong PID or stale frame. Never switch modes after a failure.
+
+KEYBOARD and CONTROLLER use six bounded reads totalling 64,448 pixels.
 The rail must span all twelve columns with a dark edge below. Require the
 selected Steam HUD at 2560x1440 and one foreground PID throughout. Each
 strip has its own UTC time. Require all six timestamps, starting at
@@ -29,5 +34,5 @@ Require all four samples on every line. This only establishes occupancy.
 
 When a caller has pinned foreground identity, supply expectedProcessId.
 Supply after with that PID to require a strictly newer UTC rail, including
-for PROBE. Reject a conflicting first sample before reading any row. These
+for PROBE. Reject a conflicting first sample before classifying any row. These
 bounds apply across sweeps. The initial discovery sweep may omit both.

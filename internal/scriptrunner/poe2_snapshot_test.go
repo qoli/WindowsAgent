@@ -342,12 +342,16 @@ func TestPoE2SnapshotShortFootprint(t *testing.T) {
 }
 
 func TestPoE2SnapshotLabel(t *testing.T) {
-	for _, bad := range []string{"", "prefix", "suffix", "missing", "one", "box", "pixels", "exe", "width"} {
+	for _, bad := range []string{"", "expanded", "expanded-guild", "prefix", "suffix", "missing", "one", "box", "pixels", "exe", "width"} {
 		t.Run(bad, func(t *testing.T) {
+			cx, cy := 1100, 410
+			if strings.HasPrefix(bad, "expanded") {
+				cx, cy = 880, 291
+			}
 			b := &snapshotFrame{bad: bad, pixel: func(x, y int) int {
-				x -= 1100
-				y -= 410 - 11
-				if bad == "prefix" && x == -30 || bad == "suffix" && x == 32 {
+				x -= cx
+				y -= cy - 11
+				if (bad == "prefix" || bad == "expanded-guild") && x == -30 || bad == "suffix" && x == 32 {
 					return 0xffffff
 				}
 				if bad == "missing" || y < 0 || y > 22 {
@@ -367,14 +371,14 @@ func TestPoE2SnapshotLabel(t *testing.T) {
 				}
 				return 0x161616
 			}}
-			got, err := readSnapshotFrame(t, "stash-label-check", b, map[string]any{"x": 1100, "y": 410})
+			got, err := readSnapshotFrame(t, "stash-label-check", b, map[string]any{"x": cx, "y": cy})
 			switch bad {
 			case "box", "pixels", "exe", "width":
 				if err == nil {
 					t.Fatal("accepted corrupt label evidence")
 				}
 			default:
-				if err != nil || got["matched"] != (bad == "") {
+				if err != nil || got["matched"] != (bad == "" || bad == "expanded") {
 					t.Fatal(got, err)
 				}
 			}

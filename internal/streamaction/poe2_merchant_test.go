@@ -13,10 +13,11 @@ import (
 )
 
 type merchantUI struct {
-	note       string
-	copies     int
-	focusReads int
-	delay      time.Duration
+	uniqueClass, uniqueName, uniqueBase  string
+	note                                 string
+	copies                               int
+	focusReads, vacancyReads, digitReads int
+	delay                                time.Duration
 	snapshotUI
 	fault                           string
 	height, amount, commands, calls int
@@ -70,6 +71,21 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		if u.commands == 4 || u.fault == "r1c7" || u.fault == "left" || u.fault == "full" || u.fault == "above" || u.fault == "no-copy" || u.fault == "ambiguous" {
 			state = "OCCUPIED"
 		}
+		if in["mode"] == "PAGE" {
+			if len(in) != 1 {
+				return nil, fmt.Errorf("unexpected footprint %v", in)
+			}
+			state = "SHOP"
+			if u.fault == "wrong-page" {
+				state = "UNKNOWN"
+			}
+		}
+		if in["mode"] == "SHOP" && u.commands == 0 {
+			u.vacancyReads++
+			if u.fault == "vacancy-stuck" || u.fault == "settle" && u.vacancyReads < 3 {
+				state = "UNKNOWN"
+			}
+		}
 		if in["mode"] == "EDITOR_BAG" && u.fault == "modal-bag" {
 			state = "UNKNOWN"
 		}
@@ -81,6 +97,10 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			if u.commands == 2 {
 				u.focusReads++
 				switch u.fault {
+				case "settle", "focus-stuck":
+					if u.focusReads < 3 || u.fault == "focus-stuck" {
+						state = "UNKNOWN"
+					}
 				case "blink", "dark", "unstable":
 					state = "BLANK"
 					if u.fault == "blink" && u.focusReads == 5 {
@@ -94,7 +114,10 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			if u.commands == 3 {
 				state = []string{"", "ONE", "TWO", "THREE"}[u.amount]
 			}
-			if u.fault == "digit" && u.commands == 3 {
+			if u.commands == 3 {
+				u.digitReads++
+			}
+			if (u.fault == "digit" || u.fault == "settle" && u.digitReads < 3) && u.commands == 3 {
 				state = "UNKNOWN"
 			}
 		}
@@ -110,6 +133,18 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 				cells[i] = "OCCUPIED"
 			}
 		}
+		if u.commands == 0 {
+			switch u.fault {
+			case "inside", "bad-shape", "bad-fingerprint":
+				cells[13] = "UNKNOWN"
+			case "outside":
+				cells[59] = "UNKNOWN"
+			case "empty-inside":
+				cells[13] = "EMPTY"
+			}
+		} else if u.fault == "after-pick" || u.fault == "after-list" && u.commands == 4 {
+			cells[13] = "UNKNOWN"
+		}
 		if u.fault == "extra" {
 			cells[59] = "OCCUPIED"
 		}
@@ -118,6 +153,9 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 	case "poe2/stash-footprint":
 		o["width"] = width
 		o["height"] = u.height
+		if u.fault == "bad-shape" {
+			o["height"] = 1
+		}
 	case "poe2/gear-copy", "poe2/merchant-copy":
 		if id == "poe2/merchant-copy" {
 			u.copies++
@@ -125,7 +163,7 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 				return nil, fmt.Errorf("wrong readback origin %v", in)
 			}
 		}
-		if u.fault == "no-copy" {
+		if u.fault == "no-copy" || u.fault == "empty" {
 			return json.Marshal(snapshotObject{"status": "NO_UPDATE"})
 		}
 		o["status"] = "FRESH"
@@ -135,7 +173,14 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			o["fields"] = []string{"戒指", "稀有", "稀有 戒指"}
 			o["sections"] = [][]string{{"金光戒指"}, {"閃電抗性: 20"}}
 		}
+		if u.uniqueClass != "" {
+			o["fields"] = []string{u.uniqueClass, "傳奇", u.uniqueName}
+			o["sections"].([][]string)[0][0] = u.uniqueBase
+		}
 		o["fingerprint"] = vendorDigest
+		if u.fault == "bad-fingerprint" {
+			o["fingerprint"] = strings.Repeat("b", 64)
+		}
 		if u.fault == "existing-note" {
 			o["sections"] = append(o["sections"].([][]string), []string{"Note: old"})
 		}
@@ -219,7 +264,8 @@ func TestMerchantList(t *testing.T) {
 		fault, want string
 		count       int
 	}{
-		{"", "LISTED", 4}, {"lower", "LISTED", 4}, {"small", "LISTED", 4}, {"unsupported", "LIST_UNSUPPORTED_ITEM", 0}, {"three", "LISTED", 4}, {"extra", "LIST_BAG_NOT_SINGLE", 0}, {"modal-bag", "LIST_EDITOR_BAG", 2}, {"post-swap", "LIST_TARGET_CONTENT", 4}, {"resume", "LISTED", 4}, {"slow", "EXPIRED_DIGIT", 2}, {"blink", "LISTED", 4}, {"dark", "CARET_TIMEOUT", 2}, {"unstable", "GOT_UNKNOWN", 2}, {"note", "LISTED", 4}, {"note-changed", "TARGET_CONTENT", 4}, {"note-extra", "TARGET_CONTENT", 4}, {"preview", "PLANNED", 0}, {"swap", "SOURCE_CHANGED", 0}, {"pid", "STALE", 0}, {"full", "EXPECTED_EMPTY", 0}, {"bag", "PICK_DELTA", 1}, {"currency", "OCR_CURRENCY", 2}, {"changed", "OCR_CURRENCY", 3}, {"digit", "EXPECTED_ONE", 3}, {"lost", "lost receipt", 4}, {"other", "TARGET_CONTENT", 4}, {"ask", "REVIEW_MISMATCH", 4}, {"multi", "NOTE_MISSING", 4}, {"missing", "TARGET_CONTENT", 4}, {"existing-note", "UNSUPPORTED_ITEM", 0}, {"suffix", "NOTE_INVALID", 4}, {"wrong-amount", "REVIEW_MISMATCH", 4}, {"wrong-ask-currency", "REVIEW_MISMATCH", 4},
+		{"", "LISTED", 4}, {"lower", "LISTED", 4}, {"small", "LISTED", 4}, {"unsupported", "LIST_UNSUPPORTED_ITEM", 0}, {"three", "LISTED", 4}, {"inside", "LISTED", 4}, {"bad-shape", "LIST_SHAPE", 0}, {"bad-fingerprint", "SOURCE_CHANGED", 0}, {"outside", "LIST_BAG_UNCERTAIN", 0}, {"empty-inside", "LIST_SOURCE_EMPTY", 0}, {"after-pick", "LIST_BAG_UNCERTAIN", 1}, {"after-list", "LIST_BAG_UNCERTAIN", 4},
+		{"extra", "LIST_BAG_NOT_SINGLE", 0}, {"modal-bag", "LIST_EDITOR_BAG", 2}, {"post-swap", "LIST_TARGET_CONTENT", 4}, {"resume", "LISTED", 4}, {"slow", "EXPIRED_DIGIT", 2}, {"settle", "LISTED", 4}, {"vacancy-stuck", "EXPECTED_EMPTY_GOT_UNKNOWN", 0}, {"focus-stuck", "EXPECTED_FOCUSED_GOT_UNKNOWN", 2}, {"blink", "LISTED", 4}, {"dark", "CARET_TIMEOUT", 2}, {"unstable", "GOT_UNKNOWN", 2}, {"note", "LISTED", 4}, {"note-changed", "TARGET_CONTENT", 4}, {"note-extra", "TARGET_CONTENT", 4}, {"preview", "PLANNED", 0}, {"swap", "SOURCE_CHANGED", 0}, {"pid", "STALE", 0}, {"full", "EXPECTED_EMPTY", 0}, {"bag", "PICK_DELTA", 1}, {"currency", "OCR_CURRENCY", 2}, {"changed", "OCR_CURRENCY", 3}, {"digit", "EXPECTED_ONE", 3}, {"lost", "lost receipt", 4}, {"other", "TARGET_CONTENT", 4}, {"ask", "REVIEW_MISMATCH", 4}, {"multi", "NOTE_MISSING", 4}, {"missing", "TARGET_CONTENT", 4}, {"existing-note", "UNSUPPORTED_ITEM", 0}, {"suffix", "NOTE_INVALID", 4}, {"wrong-amount", "REVIEW_MISMATCH", 4}, {"wrong-ask-currency", "REVIEW_MISMATCH", 4},
 	} {
 		t.Run(tc.fault, func(t *testing.T) {
 			u := &merchantUI{root: root, fault: tc.fault, height: 2, amount: 1}
@@ -258,6 +304,9 @@ func TestMerchantList(t *testing.T) {
 			out, e := (Runner{Sleep: immediateSleep, Now: func() time.Time { return time.Unix(0, 0).Add(u.delay) }}).Run(context.Background(), pkg, in, u, &fixtureReporter{})
 			if want := map[string]int{"blink": 5, "dark": 5, "unstable": 2}[tc.fault]; want > 0 && u.focusReads != want {
 				t.Fatalf("focus samples %d want %d", u.focusReads, want)
+			}
+			if tc.fault == "settle" && (u.focusReads != 3 || u.digitReads != 3 || u.copies != 1) || tc.fault == "vacancy-stuck" && u.vacancyReads != 3 || tc.fault == "focus-stuck" && u.focusReads != 3 || tc.fault == "digit" && u.digitReads != 3 {
+				t.Fatal("unexpected read counts", u.vacancyReads, u.focusReads, u.digitReads, u.copies)
 			}
 			ok := tc.want == "LISTED" || tc.want == "PLANNED"
 			if (e == nil) != ok || !strings.Contains(string(out)+fmt.Sprint(e), tc.want) || u.commands != tc.count {
@@ -313,7 +362,7 @@ func TestMerchantReview(t *testing.T) {
 		fault, want         string
 		row, amount, copies int
 	}{
-		{"r1c7", "OBSERVED", 1, 1, 1}, {"left", "OBSERVED", 1, 3, 1}, {"above", "OBSERVED", 7, 1, 1}, {"full", "OBSERVED", 1, 2, 1}, {"no-copy", "TARGET_IDENTITY", 1, 1, 1}, {"ambiguous", "NOTE_DUPLICATE", 7, 1, 1}, {"empty", "EXPECTED_OCCUPIED", 7, 1, 0}, {"pid", "LIST_STALE", 7, 1, 0}, {"bounds", "LIST_BOUNDS", 11, 1, 0},
+		{"r1c7", "OBSERVED", 1, 1, 1}, {"left", "OBSERVED", 1, 3, 1}, {"above", "OBSERVED", 7, 1, 1}, {"full", "OBSERVED", 1, 2, 1}, {"no-copy", "TARGET_IDENTITY", 1, 1, 1}, {"ambiguous", "NOTE_DUPLICATE", 7, 1, 1}, {"empty", "LIST_TARGET_IDENTITY", 7, 1, 1}, {"wrong-page", "LIST_PAGE_EXPECTED_SHOP", 7, 1, 0}, {"pid", "LIST_STALE", 7, 1, 0}, {"bounds", "LIST_BOUNDS", 11, 1, 0},
 	} {
 		t.Run(tc.fault, func(t *testing.T) {
 			u := &merchantUI{root: root, fault: tc.fault, height: 3, amount: tc.amount}
@@ -327,8 +376,12 @@ func TestMerchantReview(t *testing.T) {
 			in := snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "target": snapshotObject{"tab": "6", "row": tc.row, "column": column}, "height": u.height}
 			if tc.fault == "r1c7" {
 				in["modifier"] = "WIN_AS_CTRL"
+				delete(in, "height")
 			}
 			out, e := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, u, &fixtureReporter{})
+			if tc.fault == "r1c7" && strings.Contains(string(out), `"height"`) {
+				t.Fatal("invented dimensions")
+			}
 			if u.commands != 0 || u.copies != tc.copies || (e == nil) != (tc.want == "OBSERVED") || !strings.Contains(string(out)+fmt.Sprint(e), tc.want) {
 				t.Fatalf("commands=%d copies=%d output=%s err=%v", u.commands, u.copies, out, e)
 			}
@@ -350,6 +403,7 @@ func TestMerchantReview(t *testing.T) {
 
 type merchantCloseUI struct {
 	delay, probe, native time.Duration
+	slowSecond           bool
 	snapshotUI
 	root           string
 	states         []string
@@ -364,6 +418,9 @@ func (u *merchantCloseUI) Call(ctx context.Context, id string, in snapshotObject
 			u.delay += u.probe
 		} else {
 			u.delay += u.native
+			if u.slowSecond && len(u.states) == 4 {
+				u.delay += 2100 * time.Millisecond
+			}
 		}
 		if len(u.states) == 0 {
 			return nil, fmt.Errorf("extra observation")
@@ -433,9 +490,18 @@ func TestMerchantCloseDeadline(t *testing.T) {
 	}{
 		{"1970-01-01T00:16:39.726Z", 280, 1},
 		{"1970-01-01T00:16:40Z", 2001, 0},
-		{"1970-01-01T00:16:38.279Z", 280, 0},
+		{"1970-01-01T00:16:38.279Z", 280, 1},
+		{"1970-01-01T00:16:35Z", 280, 0},
+		{"1970-01-01T00:16:40Z", 281, 1},
 	} {
-		u := &merchantCloseUI{states: strings.Fields("SHOP SHOP HUD HUD"), root: root, probe: 1300 * time.Millisecond, native: time.Duration(tc.native) * time.Millisecond}
+		states := "SHOP SHOP HUD HUD"
+		if tc.native == 2001 {
+			states = "SHOP SHOP SHOP SHOP HUD HUD"
+		}
+		if tc.native == 281 {
+			states = "SHOP SHOP SHOP HUD HUD"
+		}
+		u := &merchantCloseUI{states: strings.Fields(states), slowSecond: tc.native == 281, root: root, probe: 1300 * time.Millisecond, native: time.Duration(tc.native) * time.Millisecond}
 		_, err := (Runner{Sleep: immediateSleep, Now: func() time.Time { return time.Unix(0, 0).Add(u.delay) }}).Run(context.Background(), pkg, snapshotObject{"expectedProcessId": 7, "after": tc.after, "cursor": "CLEAR_FOOTER"}, u, &fixtureReporter{})
 		if u.clicks != tc.clicks || (err == nil) != (tc.clicks == 1) || err != nil && !strings.Contains(err.Error(), "MERCHANT_CLOSE_EXPIRED") {
 			t.Error(tc, u.clicks, err)
@@ -479,6 +545,9 @@ func (u *priceUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 			r["regions"] = boxes
 		} else {
 			text := u.typed
+			if len(text) == 1 && u.fault != "wrong-native" {
+				text = "?"
+			}
 			if u.fault == "bad-prefix" && text == "15" {
 				text = "16"
 			}
@@ -488,8 +557,14 @@ func (u *priceUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 	case "poe2/merchant-state":
 		if in["mode"] == "NUMBER" || in["mode"] == "EDITOR" && u.typed != "" {
 			state := fmt.Sprintf("LEN%d", len(u.typed))
-			if u.typed == "1" {
-				state = "ONE"
+			if len(u.typed) == 1 && in["mode"] == "EDITOR" {
+				state = strings.Fields("ZERO ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE")[u.typed[0]-'0']
+				if u.fault == "wrong-native" {
+					state = "NINE"
+				}
+				if u.fault == "unknown-native" {
+					state = "UNKNOWN"
+				}
 			}
 			return json.Marshal(snapshotObject{"processId": 7, "capturedAt": u.stamp(), "source": "resident-wgc", "state": state})
 		}
@@ -557,6 +632,11 @@ func TestMerchantPrices(t *testing.T) {
 		selected, confirmed  int
 	}{
 		{"chaos", 1, "", "1", "LISTED", 1, 1},
+		{"exalted", 4, "", "4", "LISTED", 0, 1},
+		{"chaos", 4, "", "4", "LISTED", 1, 1},
+		{"exalted", 4, "wrong-native", "4", "LIST_EDITOR_EXPECTED_FOUR_GOT_NINE", 0, 0},
+		{"exalted", 45, "unknown-native", "4", "LIST_EDITOR_EXPECTED_FOUR_GOT_UNKNOWN", 0, 0},
+		{"exalted", 90, "", "90", "LISTED", 0, 1},
 		{"divine", 150, "", "150", "LISTED", 1, 1},
 		{"exalted", 9876, "", "9876", "LISTED", 0, 1},
 		{"exalted", 45, "", "45", "LISTED", 0, 1},
@@ -615,5 +695,51 @@ func TestMerchantExactNote(t *testing.T) {
 				t.Fatal(string(out), e)
 			}
 		})
+	}
+}
+
+type listingReads struct {
+	merchantUI
+	states []string
+	reads  int
+}
+
+func (u *listingReads) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	if id == "poe2/merchant-state" && in["mode"] == "PAGE" {
+		if u.reads >= len(u.states) {
+			return nil, fmt.Errorf("extra observation")
+		}
+		state := u.states[u.reads]
+		u.reads++
+		stamp := u.stamp()
+		if state == "STALE" {
+			stamp = "1970-01-01T00:00:00Z"
+			state = "SHOP"
+		}
+		return json.Marshal(snapshotObject{"processId": 7, "source": "resident-wgc", "capturedAt": stamp, "state": state})
+	}
+	return u.merchantUI.Call(ctx, id, in)
+}
+func TestMerchantReviewBoundedReads(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg, err := Load(filepath.Join(root, "merchant-review"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		states, want string
+		copies       int
+	}{
+		{"UNKNOWN UNKNOWN SHOP UNKNOWN UNKNOWN SHOP", "OBSERVED", 1},
+		{"UNKNOWN UNKNOWN UNKNOWN", "GOT_UNKNOWN", 0},
+		{"SHOP UNKNOWN UNKNOWN UNKNOWN", "GOT_UNKNOWN", 1},
+		{"UNKNOWN EMPTY", "GOT_EMPTY", 0}, {"SHOP UNKNOWN STALE", "LIST_STALE", 1},
+	} {
+		u := &listingReads{merchantUI: merchantUI{root: root, height: 2, amount: 4}, states: strings.Fields(tc.states)}
+		in := snapshotObject{"expectedProcessId": 7, "height": 2, "modifier": "CTRL", "target": snapshotObject{"tab": "6", "row": 2, "column": 11}}
+		out, e := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, u, &fixtureReporter{})
+		if (e == nil) != (tc.want == "OBSERVED") || !strings.Contains(string(out)+fmt.Sprint(e), tc.want) || u.copies != tc.copies || u.reads != len(u.states) || u.commands != 0 {
+			t.Fatal(tc, u.reads, u.copies, string(out), e)
+		}
 	}
 }

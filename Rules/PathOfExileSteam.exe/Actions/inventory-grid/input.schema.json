@@ -9,6 +9,7 @@
     "layout": {
       "enum": [
         "KEYBOARD",
+        "KEYBOARD_FRAME",
         "CONTROLLER",
         "PROBE"
       ]

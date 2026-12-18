@@ -112,14 +112,7 @@ def main(ctx):
             fail("SALE_TARGET_CHANGED")
         seen[pos] = True
     # Retain only uncertain cells actually covered by a verified hover/copy.
-    covered = []
-    for item in audit["items"]:
-        origin = (item["inventoryRow"]-1)*12 + item["inventoryColumn"]-1
-        for y in range(item["height"]):
-            for x in range(item["width"]):
-                i = origin + y*12 + x
-                if audit["cells"][i] == "UNKNOWN":
-                    covered.append(i)
+    covered = [i for i,v in enumerate(audit["cells"]) if v=="UNKNOWN" and audit["occupancy"][i]=="OCCUPIED"]
     if full:
         if audit["result"] != "COMPLETE" or len(audit["items"]) != count or "EMPTY" in audit["cells"]:
             fail("SALE_NOT_FULL")

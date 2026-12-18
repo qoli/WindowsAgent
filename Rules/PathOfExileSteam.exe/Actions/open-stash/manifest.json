@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 5,
+  "version": 6,
   "title": "Open the isolated personal stash and verify the pinned panel",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

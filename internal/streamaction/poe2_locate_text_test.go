@@ -120,7 +120,16 @@ func (lowerLabelFixture) Call(ctx context.Context, id string, in snapshotObject)
 	if id != "poe2/lower-nameplate-text" {
 		return nil, context.Canceled
 	}
-	return (locateFixture{[]snapshotObject{textBox(280, 115, 48, "安潔")}}).Call(ctx, "poe2/nameplate-text", in)
+	raw, err := (locateFixture{[]snapshotObject{textBox(280, 115, 48, "安潔")}}).Call(ctx, "poe2/nameplate-text", in)
+	if err != nil {
+		return nil, err
+	}
+	var o snapshotObject
+	if err = json.Unmarshal(raw, &o); err != nil {
+		return nil, err
+	}
+	o["evidence"].(snapshotObject)["image"] = snapshotObject{"width": 640, "height": 240}
+	return json.Marshal(o)
 }
 
 func TestMerchantNameplate(t *testing.T) {

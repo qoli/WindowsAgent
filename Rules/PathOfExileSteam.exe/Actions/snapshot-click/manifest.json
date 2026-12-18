@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 1,
+  "version": 2,
   "title": "Open the verified personal stash label",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

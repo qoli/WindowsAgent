@@ -60,6 +60,13 @@ func textBox(x, y, width int, text string) snapshotObject {
 	}}
 }
 
+func wideLabel(x, y int) snapshotObject {
+	box := textBox(x, y, 42, "unreliable")
+	points := box["points"].([]snapshotObject)
+	points[2]["y"], points[3]["y"] = y+24, y+24
+	return box
+}
+
 func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -231,7 +238,7 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			return nil, err
 		}
 		u.moves++
-	case "poe2/stash-label", "poe2/gem-count":
+	case "poe2/stash-label", "poe2/stash-label-wide", "poe2/gem-count":
 		provider := "DirectML"
 		if u.fault == "provider" {
 			provider = "other"
@@ -248,7 +255,27 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		} else {
 			u.detections++
 			u.labelAt = stamp
-			if u.fault != "guild" && (u.fault != "settling-label" || u.detections > 1) {
+			if (id == "poe2/stash-label-wide") != (u.detections > 1) {
+				return nil, fmt.Errorf("unexpected search order %s %d", id, u.detections)
+			}
+			if id == "poe2/stash-label-wide" {
+				w, h = 660, 396
+				if u.fault == "wide-provider" {
+					provider = "other"
+				}
+				if u.fault == "wide-stale" {
+					stamp = "1970-01-01T00:00:00Z"
+				}
+				if u.fault != "guild" {
+					// At 4/3 scale the reference centre (90,77) is native (880,291).
+					regions = append(regions, wideLabel(69, 65))
+					if u.fault == "wide-ambiguous" {
+						regions = append(regions, wideLabel(289, 194))
+					}
+				}
+			} else if strings.HasPrefix(u.fault, "wide-") {
+				regions = append(regions, textBox(0, 2, 56, "倉庫"))
+			} else if u.fault != "guild" && u.fault != "settling-label" {
 				regions = append(regions, textBox(146, 132, 56, "unreliable"))
 				if u.fault == "ambiguous" {
 					regions = append(regions, textBox(250, 120, 56, "倉庫"))
@@ -259,9 +286,12 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			"evidence": snapshotObject{"capturedAt": stamp, "frame": snapshotObject{"width": 2560, "height": 1440, "foreground": snapshotObject{"processId": 7, "executableName": "PathOfExileSteam.exe"}}, "image": snapshotObject{"width": w, "height": h}},
 			"models":   snapshotObject{"provider": provider, "adapterIndex": 0, "detectionArtifactId": "ppocrv6-small-det-onnx-official", "recognitionArtifactId": "ppocrv6-small-rec-onnx-official-w480"}}
 	case "poe2/stash-label-check":
+		if u.detections > 1 && u.fault != "wide-ambiguous" && (in["x"] != int64(880) || in["y"] != int64(291)) {
+			return nil, fmt.Errorf("wrong native point %v", in)
+		}
 		u.glyphAt = stamp
 		u.checks++
-		out["matched"] = u.fault != "moved" || u.checks == 1
+		out["matched"] = (u.fault != "moved" && u.fault != "wide-moved") || u.checks == 1
 		if u.fault == "settling-label" && u.detections == 2 {
 			out["matched"] = false
 		}
@@ -283,7 +313,11 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		if u.fault == "settling-label" {
 			wantChecks++
 		}
-		if u.panel != "HUD" || u.checks != wantChecks || fmt.Sprint(in["x"]) != "851" || fmt.Sprint(in["y"]) != "320" {
+		wantX, wantY := int64(851), int64(320)
+		if u.detections > 1 {
+			wantX, wantY = 660, 218
+		}
+		if u.panel != "HUD" || u.checks != wantChecks || in["x"] != wantX || in["y"] != wantY {
 			return nil, fmt.Errorf("unchecked point %v", in)
 		}
 		u.clicks++
@@ -466,6 +500,11 @@ func TestPoE2SnapshotEntryActions(t *testing.T) {
 		{"switch-open", open, "HUD", "CONTROLLER", "C C", "STASH", "", 1},
 		{"character", open, "CHARACTER", "KEYBOARD", "", "", "PANEL_MISMATCH", 0},
 		{"mode-changed", open, "HUD", "KEYBOARD", "", "", "PANEL_MISMATCH", 0},
+		{"wide-edge", open, "HUD", "KEYBOARD", "", "STASH", "", 1},
+		{"wide-stale", open, "HUD", "KEYBOARD", "", "", "STALE_FRAME", 0},
+		{"wide-provider", open, "HUD", "KEYBOARD", "", "", "OCR_SOURCE", 0},
+		{"wide-ambiguous", open, "HUD", "KEYBOARD", "", "", "NOT_UNIQUE", 0},
+		{"wide-moved", open, "HUD", "KEYBOARD", "", "", "LABEL_CHANGED", 0},
 		{"guild", open, "HUD", "KEYBOARD", "", "", "NOT_FOUND", 0},
 		{"slow-open", open, "HUD", "KEYBOARD", "", "STASH", "", 1},
 		{"not-opened", open, "HUD", "KEYBOARD", "", "", "PANEL_MISMATCH", 1},
@@ -495,6 +534,17 @@ func TestPoE2SnapshotEntryActions(t *testing.T) {
 			var out snapshotObject
 			if err != nil || json.Unmarshal(raw, &out) != nil {
 				t.Fatal(err, string(raw))
+			}
+			if tc.name == "wide-edge" {
+				trace := fmt.Sprint(u.navigation.types)
+				for _, e := range u.navigation.payloads {
+					trace += string(e)
+				}
+				for _, part := range []string{"CLIPPED", "[960,280,640,408]", "[760,188,880,528]", "VERIFIED"} {
+					if !strings.Contains(trace, part) {
+						t.Fatal(trace)
+					}
+				}
 			}
 			if tc.action == open {
 				if (out["label"] == nil) != (tc.clicks == 0) || u.checks != 2*tc.clicks {

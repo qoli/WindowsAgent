@@ -15,13 +15,13 @@
     },
     "x": {
       "type": "integer",
-      "minimum": 741,
-      "maximum": 1179
+      "minimum": 591,
+      "maximum": 1209
     },
     "y": {
       "type": "integer",
-      "minimum": 225,
-      "maximum": 501
+      "minimum": 156,
+      "maximum": 522
     }
   }
 }

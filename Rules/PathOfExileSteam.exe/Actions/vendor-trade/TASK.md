@@ -9,6 +9,7 @@ Use poe2/locate-text for HUD nameplate and dialogue. Require two distinct
 fresh frames with unique confident text and stable centres. Match 多里亞尼
 and the requested option in the same crop. Only the requested option is
 required. Compare their reading order and broad allowed click regions.
+Require a native nameplate centre within x=848–1360 and y=147–283.
 Click the actual OCR centre converted to reference units. No glyph anchor
 or inferred option position. Missing observations can settle for six reads.
 Evaluate every match before treating the dialogue as absent. AMBIGUOUS

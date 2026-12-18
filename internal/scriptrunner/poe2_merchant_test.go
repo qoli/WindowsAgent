@@ -2,6 +2,7 @@ package scriptrunner
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -50,7 +51,7 @@ func TestMerchantState(t *testing.T) {
 }
 
 func TestMerchantShop(t *testing.T) {
-	for _, tc := range []struct{ fault, want string }{{"", "EMPTY"}, {"filled", "OCCUPIED"}, {"socket", "OCCUPIED"}, {"redSocket", "OCCUPIED"}, {"neutralSocket", "UNKNOWN"}, {"gap", "UNKNOWN"}, {"dim", "UNKNOWN"}, {"partial", "UNKNOWN"}, {"wrongTab", "UNKNOWN"}, {"wrongTitle", "UNKNOWN"}, {"wrongCaption", "UNKNOWN"}, {"unselected", "UNKNOWN"}, {"black", "UNKNOWN"}} {
+	for _, tc := range []struct{ fault, want string }{{"", "EMPTY"}, {"filled", "OCCUPIED"}, {"socket", "OCCUPIED"}, {"quadrant", "OCCUPIED"}, {"origin-icon", "UNKNOWN"}, {"two-icons", "UNKNOWN"}, {"missing-quadrant", "UNKNOWN"}, {"redSocket", "OCCUPIED"}, {"neutralSocket", "UNKNOWN"}, {"gap", "UNKNOWN"}, {"dim", "UNKNOWN"}, {"partial", "UNKNOWN"}, {"wrongTab", "UNKNOWN"}, {"wrongTitle", "UNKNOWN"}, {"wrongCaption", "UNKNOWN"}, {"unselected", "UNKNOWN"}, {"black", "UNKNOWN"}} {
 		t.Run(tc.fault, func(t *testing.T) {
 			f := &snapshotFrame{pixel: func(x, y int) int {
 				switch {
@@ -74,6 +75,16 @@ func TestMerchantShop(t *testing.T) {
 						return 0xffffff
 					}
 					return 0xff8800
+				case tc.fault == "quadrant" || tc.fault == "origin-icon" || tc.fault == "two-icons" || tc.fault == "missing-quadrant":
+					if y > 290 && x < 375 && tc.fault == "missing-quadrant" {
+						return 0
+					}
+					if (tc.fault == "origin-icon" && y < 290 && x < 375) || (tc.fault != "origin-icon" && y > 290 && (x < 375 || tc.fault == "two-icons")) {
+						if x%10 >= 4 {
+							return 0x888888
+						}
+					}
+					return 0x080858
 				case tc.fault == "black":
 					return 0
 				case tc.fault == "socket" || tc.fault == "redSocket" || tc.fault == "neutralSocket" || tc.fault == "gap" || tc.fault == "dim":
@@ -107,7 +118,21 @@ func TestMerchantShop(t *testing.T) {
 					return 0x0c0c0c
 				}
 			}}
-			out, err := readSnapshotFrame(t, "merchant-state", f, map[string]any{"mode": "SHOP", "row": 1, "column": 5, "height": 3})
+			page, e := readSnapshotFrame(t, "merchant-state", &snapshotFrame{pixel: f.pixel}, map[string]any{"mode": "PAGE"})
+			expected := "SHOP"
+			switch tc.fault {
+			case "wrongTab", "wrongTitle", "wrongCaption", "unselected":
+				expected = "UNKNOWN"
+			}
+			if e != nil || page["state"] != expected || page["cells"] != nil {
+				t.Fatal(page, e)
+			}
+			height := 3
+			switch tc.fault {
+			case "quadrant", "origin-icon", "two-icons", "missing-quadrant":
+				height = 2
+			}
+			out, err := readSnapshotFrame(t, "merchant-state", f, map[string]any{"mode": "SHOP", "row": 1, "column": 5, "height": height})
 			if err != nil || out["state"] != tc.want {
 				t.Fatal(out, err)
 			}
@@ -116,7 +141,7 @@ func TestMerchantShop(t *testing.T) {
 }
 
 func TestMerchantEditorTarget(t *testing.T) {
-	for _, fault := range []string{"", "shifted", "tab", "uniform", "sockets", "blink", "visible", "no-button", "selected4", "number", "gap", "extra-ink"} {
+	for _, fault := range []string{"", "shifted", "tab", "uniform", "sockets", "centre-socket", "socket-mismatch", "blink", "visible", "no-button", "selected4", "number", "gap", "extra-ink"} {
 		t.Run(fault, func(t *testing.T) {
 			f := &snapshotFrame{pixel: func(x, y int) int {
 				switch {
@@ -158,6 +183,18 @@ func TestMerchantEditorTarget(t *testing.T) {
 						return 0xdf9040
 					}
 					return 0
+				case (fault == "centre-socket" || fault == "socket-mismatch") && x < 900:
+					d := (x-373)*(x-373) + (y-495)*(y-495)
+					if d < 24*24 {
+						return 0x0b0b0b
+					}
+					if d <= 30*30 {
+						return 0x777777
+					}
+					if (x < 373) == (fault == "centre-socket") {
+						return 0xcccccc
+					}
+					return 0x101010
 				case fault == "uniform":
 					return 0x202020
 				case fault == "sockets" && x < 900 && y > 706 && y < 774:
@@ -191,7 +228,7 @@ func TestMerchantEditorTarget(t *testing.T) {
 			if fault == "number" {
 				want = "LEN4"
 			}
-			if fault == "" || fault == "sockets" || fault == "selected4" {
+			if fault == "" || fault == "sockets" || fault == "centre-socket" || fault == "selected4" {
 				want = "FOCUSED"
 			}
 			if fault == "blink" {
@@ -199,6 +236,12 @@ func TestMerchantEditorTarget(t *testing.T) {
 			}
 			if fault == "visible" {
 				want = "CARET"
+			}
+			if fault == "" || fault == "tab" || fault == "number" || fault == "extra-ink" {
+				quick, e := readSnapshotFrame(t, "merchant-state", &snapshotFrame{pixel: f.pixel}, map[string]any{"mode": "QUICK_" + mode, "height": height})
+				if e != nil || quick["state"] != want {
+					t.Fatal("quick", quick, e)
+				}
 			}
 			if err != nil || out["state"] != want {
 				t.Fatal(out, err)
@@ -330,14 +373,16 @@ func TestMerchantSignRejectsUnrelatedPixels(t *testing.T) {
 func TestMerchantScanCoverage(t *testing.T) {
 	for _, kind := range []string{"STASH_SCAN", "ANGE_SCAN"} {
 		left, top := 688, 148
+		edge, boundary, middle, next, last := 708, "01", "34", "4", "8"
 		if kind == "ANGE_SCAN" {
 			left, top = 1320, 536
+			edge, boundary, middle, next, last = 948, "1", "56", "6", "13"
 		}
 		for _, tc := range []struct {
 			part, strip, x int
 			want           string
 		}{
-			{0, 0, 12, "0"}, {0, 3, 708, "01"}, {0, 12, 12, "34"}, {1, 13, 708, "4"}, {1, 27, 12, "8"}, {1, -1, 708, ""},
+			{0, 0, 12, "0"}, {0, 3, edge, boundary}, {0, 12, 12, middle}, {1, 13, edge, next}, {1, 27, edge, last}, {1, -1, 708, ""},
 		} {
 			f := &snapshotFrame{pixel: func(x, y int) int {
 				if tc.strip >= 0 && x >= left+tc.x && x < left+tc.x+40 && y >= top+4+20*tc.strip && y < top+8+20*tc.strip {
@@ -382,6 +427,93 @@ func TestMerchantDialogueIncomplete(t *testing.T) {
 		out, err := readSnapshotFrame(t, "merchant-sign", f, map[string]any{"kind": tc.kind, "band": 0})
 		if err != nil || out["matched"] != false || out["reason"] != tc.reason {
 			t.Fatal(tc, out, err)
+		}
+	}
+}
+
+// Synthesize a non-font pattern satisfying the horizontal and vertical
+// projections. No screenshots or glyph assets are needed for this test.
+func TestMerchantAngeBand(t *testing.T) {
+	rows := []int{6, 16, 38, 33, 31, 17, 15, 23, 25, 18, 30, 29, 15, 17, 15, 25, 27, 15, 18, 21, 26, 25, 10}
+	remaining := []int{31, 45, 55, 42, 42, 21, 25, 28, 63, 59, 46, 38}
+	var ink [23][12]int
+	for y, n := range rows {
+		for k := 0; k < n; k++ {
+			best := -1
+			for i, v := range remaining {
+				if ink[y][i] < 4 && (best < 0 || v > remaining[best]) {
+					best = i
+				}
+			}
+			remaining[best]--
+			ink[y][best]++
+		}
+	}
+	ink[2][0] = 2 // anchor starts two pixels inside the label
+	for _, tc := range []struct {
+		x, y, band int
+		want       bool
+	}{
+		{2140, 1083, 13, true}, {1873, 982, 10, true}, {2292, 1088, 13, true}, {2293, 1088, 13, false}, {1356, 547, 0, true}, {2140, 1067, 12, true}, {2140, 1067, 13, true},
+	} {
+		f := &snapshotFrame{pixel: func(x, y int) int {
+			x, y = x-tc.x+24, y-tc.y+11
+			if x >= 0 && x < 48 && y >= 0 && y < 23 && x%4 >= 4-ink[y][x/4] {
+				return 0xffffff
+			}
+			return 0
+		}}
+		out, err := readSnapshotFrame(t, "merchant-sign", f, map[string]any{"kind": "ANGE", "band": tc.band})
+		if err != nil || out["matched"] != tc.want || tc.want && (out["x"] != float64(tc.x) || out["y"] != float64(tc.y)) {
+			t.Fatal(tc, out, err)
+		}
+	}
+}
+
+// Synthetic stroke spans in a 13-column field. Each pair is an inclusive
+// interval (a=10, b=11); the top row starts at field offset 6.
+func TestMerchantSingleDigits(t *testing.T) {
+	for _, tc := range []struct{ name, rows string }{
+		{"ZERO", "- 48 39 248a 239a 139a 139b 129b 129b 129b 129b 129b 139b 139a 239a 248a 39 48 -"},
+		{"FOUR", "- 79 69 59 59 49 49 3579 2479 2479 1379 0b 0b 0b 79 79 79 79 -"},
+		{"FIVE", "- 2a 2a 24 24 24 23 28 29 238a 9b 9b 9b 9b 9b 128a 19 28 56"},
+		{"SIX", "77 4a 3b 259a 24 13 13 1368 1a 146a 139b 139b 139b 139b 239b 249a 3a 49 67"},
+		{"SEVEN", "- 1b 1b 8a 8a 79 79 68 68 67 57 57 57 56 46 46 46 46 -"},
+		{"EIGHT", "- 39 2a 248a 238a 239b 238a 246a 39 39 246a 138a 129b 129b 129b 139b 2b 48 57"},
+		{"NINE", "56 38 29 138a 138a 129a 129b 129b 139b 146b 2b 469b 9b 9a 8a 228a 19 27 46"},
+	} {
+		rows := strings.Fields(tc.rows)
+		for _, fault := range []string{"", "caret", "partial", "extra", "disabled", "clipped"} {
+			t.Run(tc.name+"/"+fault, func(t *testing.T) {
+				f := &snapshotFrame{pixel: func(x, y int) int {
+					if x >= 1408 && fault != "disabled" {
+						return 0xece379
+					}
+					x, y = x-985, y-862
+					if x == 13 && (fault == "caret" || fault == "partial" && y == 9) || fault == "extra" && x == 19 && y == 6 {
+						return 0xffffff
+					}
+					if y < 0 || y >= len(rows) || rows[y] == "-" || fault == "clipped" && y >= 15 {
+						return 0
+					}
+					for i := 0; i < len(rows[y]); i += 2 {
+						l := strings.IndexByte("0123456789ab", rows[y][i])
+						r := strings.IndexByte("0123456789ab", rows[y][i+1])
+						if x >= l && x <= r {
+							return 0xffffff
+						}
+					}
+					return 0
+				}}
+				out, err := readSnapshotFrame(t, "merchant-state", f, map[string]any{"mode": "FIELD", "row": 1, "column": 1, "height": 2})
+				want := tc.name
+				if fault != "" && fault != "caret" {
+					want = "UNKNOWN"
+				}
+				if err != nil || out["state"] != want {
+					t.Fatal(out, err)
+				}
+			})
 		}
 	}
 }

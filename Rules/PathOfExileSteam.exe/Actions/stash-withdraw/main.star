@@ -68,7 +68,7 @@ def board(s):
     bag = []
     if s["mode"] == "WITHDRAW":
         bag = sweep(s, action.call(id="poe2/inventory-grid", inputs=dict(
-            layout="KEYBOARD", expectedProcessId=s["pid"], after=s["stamp"])), 6)
+            layout="KEYBOARD_FRAME", expectedProcessId=s["pid"], after=s["stamp"])), 1)
         if len(bag) != 60:
             fail("WITHDRAW_INCOMPLETE_BAG")
         # Retain raw UNKNOWN for stable comparisons. Only a complete, newly

@@ -111,7 +111,36 @@ def check_start(args, pid, stamp):
         return job.fail(code="INVENTORY_TIME", message="Inventory must postdate the preceding observation")
     return first
 
+ROW_TOPS = [816, 888, 956, 1028, 1096]
+
+def append_row(cells, row):
+    line = [cell(row, x) for x in CENTERS]
+    # Only independent, first-pass neighbours can corroborate a cell.
+    for i, v in enumerate(line):
+        if v == "UNKNOWN" and i < 11 and line[i+1] == "OCCUPIED":
+            v = cell(row, CENTERS[i], right_occupied=True)
+        cells.append(v)
+
+def keyboard_frame(args):
+    strips = [(1132, 16)] + [(top, 12) for top in ROW_TOPS]
+    refs = [dict(x=1269, y=y*3//4, w=636, h=h*3//4) for y,h in strips]
+    batch = observer.screen.read_regions(regions=refs, sampling="native")
+    if len(batch["regions"]) != len(strips):
+        return job.fail(code="INVENTORY_REGION", message="Incomplete inventory frame")
+    cells = []
+    for (top, height), part in zip(strips, batch["regions"]):
+        pid, stamp, pixels = validate(batch["frame"], batch["sampling"], part, 1692, top, height)
+        if top == 1132:
+            check_start(args, pid, stamp)
+            if not rail(pixels):
+                return job.fail(code="INVENTORY_RAIL", message="Open the selected inventory layout and clear overlays")
+        else:
+            append_row(cells, pixels)
+    return {"processId": pid, "source": "resident-wgc", "times": [stamp], "cells": cells}
+
 def main(ctx):
+    if ctx.inputs["layout"] == "KEYBOARD_FRAME":
+        return keyboard_frame(ctx.inputs)
     if ctx.inputs["layout"] == "PROBE":
         result = probe()
         check_start(ctx.inputs, result["processId"], result["capturedAt"])
@@ -123,7 +152,7 @@ def main(ctx):
     if not rail(pixels):
         return job.fail(code="INVENTORY_RAIL", message="Open the selected inventory layout and clear overlays")
     cells, stamps = [], [first]
-    for top in [816, 888, 956, 1028, 1096]:
+    for top in ROW_TOPS:
         current, stamp, row = strip(left, top + delta, 12)
         if current != pid:
             return job.fail(code="INVENTORY_PROCESS", message="Foreground changed during inventory sweep")
@@ -132,10 +161,5 @@ def main(ctx):
             return job.fail(code="INVENTORY_TIME", message="Inventory strips must advance in capture order")
         previous = key
         stamps.append(stamp)
-        line = [cell(row, x) for x in CENTERS]
-        # Only independent, first-pass neighbours can corroborate a cell.
-        for i, v in enumerate(line):
-            if v == "UNKNOWN" and i < 11 and line[i+1] == "OCCUPIED":
-                v = cell(row, CENTERS[i], right_occupied=True)
-            cells.append(v)
+        append_row(cells, row)
     return {"processId": pid, "source": "resident-wgc", "times": stamps, "cells": cells}

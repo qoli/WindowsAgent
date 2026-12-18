@@ -11,6 +11,12 @@ Use Python 3 and the [Harness](../../Tools/README.md#one-merchant-listing)
 from the executable workspace. Keep receipts and single-use reservations
 in private storage. Closing requires Pillow.
 
+Both stash and backpack listings accept rare (稀有) and unique (傳奇)
+equipment in 2×2 or 2×3, and 1×1 rings, amulets or jewels of either
+rarity. A unique name alone cannot identify a specific roll. Bind the
+full Ctrl+C fingerprint and verify the original content plus the exact
+appended price note after listing. Stop on any mismatch without replay.
+
 ## Price
 
 Use a whole-item integer from 1 to 9999 and the exact currency code.
@@ -38,19 +44,16 @@ Use one merchant-sell request with the approved ordered item and price
 pairs. The Harness invokes poe2/merchant-sell once for one item or creates
 one temporary Action Sequence for 2–20 items. No external loop. Each
 step finds the personal stash, verifies empty bag, withdraws one exact
-item, closes the stash, locates Ange, opens Manage Shop, audits, chooses
-the first verified vacancy, lists, reads back identity and
-price, checks empty bag and closes to HUD. The player authorizes automatic
-vacancy selection within shop 6. No sale or proceeds are inferred.
-The single stream uses the withdrawal baseline to prove all 60 cells
-empty and runs APPLY directly after its own audit and vacancy check.
-APPLY still verifies the live source fingerprint and footprint. Do not
-issue an additional PREVIEW. Check child EMPTY_VERIFIED and CANDIDATES
-and parent elapsedMs when diagnosing a stall.
-
+item, closes the stash, opens Ange’s shop and audits the one item.
+QUICK rechecks source dimensions and fingerprint, then Ctrl-clicks once.
+The item stays in the backpack while the price window is open. Verify
+the approved amount and currency before confirming once. The game
+chooses the slot. Require the shop page again, an empty backpack and a
+verified close to HUD. SUBMITTED reports submission only. No destination,
+post-listing price or sale is inferred. Do not issue an extra PREVIEW.
 On any interruption inspect the private journal and remote events before
-any new input. Keep completed listings and the last attempted step
-distinct. Never replay the batch. A LISTED phase survives a failed close.
+any new input. Keep completed submissions and the last attempted step
+distinct. Never replay the batch. A SUBMITTED phase survives a failed close.
 If withdrawal succeeded but placement failed the item may be in the bag
 or held. Use fresh evidence and obtain approval for a new plan. Do not
 substitute a new capture merely to clear the reservation.
@@ -66,11 +69,15 @@ anew. Never restart the withdrawal or batch.
    generation, 2560×1440 Traditional Chinese keyboard UI, tab 6 of the
    already open shop, clear filter, empty cursor and exclusive input.
 2. Use the [backpack audit](../poe2-items/SKILL.md). Require COMPLETE,
-   exactly one rare item, no unresolved cells and all other slots empty.
+   soleItem=true, one matching rare or unique item and no unresolved cells.
+   Use the audit’s verified occupancy. A raw UNKNOWN may be covered only
+   by the guarded footprint and fresh fingerprint. Require explicit EMPTY
+   elsewhere, at the shop destination before placement and in all backpack
+   cells after pickup.
    Stop if anything else is present. Never move extra items implicitly.
 3. Bind the audit invocation, exact fingerprint, inventory origin and
    dimensions, empty destination and player-approved whole-item quote.
-   For 1×1 accept only rare rings, amulets and jewels (戒指, 項鍊, 珠寶).
+   For 1×1 accept only rare or unique rings, amulets and jewels (戒指, 項鍊, 珠寶).
    Supported sizes are 1×1, 2×2 and 2×3 at the approved price.
 4. Run `Tools/harness.sh merchant-list` with PREVIEW. It moves the pointer
    and replaces the clipboard. Review PLANNED. With explicit approval,
@@ -86,7 +93,10 @@ anew. Never restart the withdrawal or batch.
    A historical LIST_OCR_ITEM requires a full PLACE_PENDING chain without
    DIGIT_PENDING. Recheck the empty backpack and current dialog.
 6. To [read a listing](../../Tools/README.md#read-an-existing-merchant-listing)
-   use ui with poe2/merchant-review. It moves the pointer and copies once.
+   use ui with poe2/merchant-review. Supply a known cell on tab 6 and
+   the copy modifier. No size is needed. It verifies the page before and
+   after moving to the specified cell and copying once. Cell colours do
+   not establish identity or price.
    Report OBSERVED with identity and original `note`. Readback preserves
    ~price and ~b/o with the original currency token. Keep decimal, ratio
    and large integer strings exact. Readback can exceed editor limits. No sale inference.

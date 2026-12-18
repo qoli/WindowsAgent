@@ -305,11 +305,21 @@ func (u *cleanupUI) Call(ctx context.Context, id string, in snapshotObject) (jso
 	case "poe2/inventory-grid":
 		u.bagReads++
 		times := []any{stamp}
-		for i := 0; i < 5; i++ {
-			times = append(times, u.stamp())
+		if in["layout"] == "KEYBOARD_FRAME" {
+			if in["expectedProcessId"] != int64(7) || in["after"] == nil {
+				return nil, errors.New("expected pinned single-frame bag")
+			}
+			if u.fault == "stale-row" {
+				times[0] = in["after"]
+			}
 		}
-		if u.fault == "stale-row" {
-			times[3] = times[2]
+		if in["layout"] == "KEYBOARD" || u.fault == "extra-frame" {
+			for len(times) < 6 {
+				times = append(times, u.stamp())
+			}
+			if u.fault == "stale-row" {
+				times[3] = times[2]
+			}
 		}
 		cells := make([]any, 60)
 		for i, v := range u.bag {
@@ -509,7 +519,7 @@ func TestPoE2StashWithdraw(t *testing.T) {
 		{"future-review", "schema", 0, 0}, {"overlap", "FOOTPRINT_CONFLICT", 0, 0},
 		{"duplicate", "FOOTPRINT_CONFLICT", 0, 0}, {"bounds", "OUTSIDE_GRID", 0, 0},
 		{"tab", "WRONG_TAB", 0, 0}, {"tab-count", "TABS_CHANGED", 0, 0}, {"layout", "WRONG_TAB", 0, 0},
-		{"pid", "PID_CHANGED", 0, 0}, {"stale", "STALE_FRAME", 0, 0}, {"stale-row", "STALE_FRAME", 0, 0},
+		{"pid", "PID_CHANGED", 0, 0}, {"stale", "STALE_FRAME", 0, 0}, {"stale-row", "STALE_FRAME", 0, 0}, {"extra-frame", "BAD_SWEEP", 0, 0},
 		{"geometry", "GRID_GEOMETRY", 0, 0}, {"fragmented", "NO_SPACE", 0, 0}, {"uncertain", "BAG_UNCERTAIN", 0, 0},
 		{"no-update", "reason=NO_UPDATE", 0, 0}, {"extent", "reason=FOOTPRINT issue=NO_HIGHLIGHT", 0, 0}, {"later-stale", "SOURCE_CHANGED", 0, 0},
 		{"source-changed", "phase=CHECK_SOURCE", 0, 0}, {"slow", "SOURCE_EXPIRED", 0, 0},

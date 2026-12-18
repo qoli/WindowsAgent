@@ -1,6 +1,9 @@
 # Read one native world label band or Ange dialogue
-No input. At 2560×1440 keyboard HUD, scan one 768×84 band, offset
-60 pixels per index from (688,148) for STASH or (1320,536) for ANGE.
+No input. At 2560×1440 keyboard HUD, scan STASH in nine 768×84 bands
+at stride 60 from (688,148). Scan ANGE in fourteen bands up to 1008×64 at
+stride 40 from (1320,536). Both cover label origins at relative y=0–541
+and use at most 64,512 pixels per full band. Keep both margins inside
+the band. Ange centres span native x=1356–2292 and y=547–1088.
 Match both glyphs, horizontal and vertical profiles and isolated margins.
 DIALOGUE verifies Ange and two ordered menu options together. A missing
 sign gives matched=false. Multiple matches fail. Never click from a single band.

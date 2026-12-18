@@ -13,7 +13,11 @@ life label plus bag title and keyboard rail permit one close-panel INVENTORY.
 Verify stable HUD with exposed life label and no bag rail. Fail on any
 ambiguity, change, modal, missing evidence or lost receipt. No retries.
 
-Before the click, allow six seconds from the cursor capture including
-the final observation and journal delay. Bound the last native frame
-to click interval to two seconds from request start. Earlier panel
-probes do not consume this second budget. Recheck after CLOSE_PENDING.
+Before input require the first positive shop and footer observation within
+six seconds of the supplied cursor evidence. Under exclusive control, allow
+up to three further read-only checks 250 ms apart. Require consecutive
+positive frames within six seconds including final delay. The last native
+request must be within two seconds of the click. Cap total preflight at
+12 seconds from both initial evidence and task start. Stop immediately
+on mismatches or stale timestamps. Recheck after the single CLOSE_PENDING.
+Never retry a click or refresh after that event.

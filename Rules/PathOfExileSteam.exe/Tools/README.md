@@ -368,8 +368,11 @@ Each step checks its own freshly observed HUD, tab, exact source and blank bag.
 No data-dependent work runs between steps in the Harness.
 In this stream, merchant-route owns the initial HUD checks. Inspect
 CANDIDATES for the full bands scanned. stash-withdraw proves the empty
-bag at EMPTY_VERIFIED. The approved inline audit and vacancy allow one
-APPLY with fresh source verification. No separate PREVIEW is required.
+bag at EMPTY_VERIFIED. After the inline audit, QUICK verifies the exact source and
+Ctrl-clicks it once. The game chooses the slot. Verify the amount and
+currency before confirmation, then check page 6 and an empty bag and
+close to HUD. SUBMITTED echoes the approved quote. It does not report
+a destination or post-listing price. No separate PREVIEW is required.
 Parent elapsedMs is cumulative within a single step. The standalone
 merchant-list entry below still requires a preview.
 
@@ -420,7 +423,10 @@ stable independent backpack. Require HUD. Stop on any failure, no replay.
 Use `Tools/harness.sh merchant-list < request.json` in the already-open
 Traditional Chinese keyboard merchant shop, 2560×1440, tab labelled `6`.
 Clear the filter and cursor and keep exclusive input. Start with a recent
-`poe2/backpack-audit` from this process and Rule generation. Require COMPLETE, exactly one item, no unresolved cells and all other cells empty. For 1×1 require 戒指, 項鍊 or 珠寶. Use the sole rare
+`poe2/backpack-audit` from this process and Rule generation. Require COMPLETE, soleItem=true, exactly one matching item and no unresolved cells.
+The audit preserves raw cells and publishes verified occupancy. Only a
+guarded footprint with fresh identity can resolve UNKNOWN inside the item.
+All other cells must be explicitly empty. For 1×1 require 戒指, 項鍊 or 珠寶. Use the sole rare or unique
 1×1, 2×2 or 2×3 item and an empty 12×12 shop rectangle. Both origins are one-based
 top left. Use 1–9999 whole units of exalted, chaos or divine. No valuation.
 
@@ -456,12 +462,13 @@ Do not automatically cancel, relist or issue any further input.
 ### Read an existing merchant listing
 
 Open the keyboard merchant shop on tab 6 with nothing held and exclusive
-input. Use a fresh native capture per item. Specify the top-left cell and
-height 1 for one cell or 2 or 3 for a two-column item. Choose the actual copy modifier. This moves
+input. Use a fresh native capture per item. Specify a known cell.
+Height is optional and only echoes a caller hint. The Action checks the
+shop page before and after the single copy without probing item size. Choose the actual copy modifier. This moves
 the pointer and replaces the clipboard once. It cannot click or enter prices.
 
 ```sh
-jq '{capture: ., actionId: "poe2/merchant-review", inputs: {target: {tab:"6",row:7,column:5},height:3,modifier:"CTRL"}}' capture.json |
+jq '{capture: ., actionId: "poe2/merchant-review", inputs: {target: {tab:"6",row:7,column:5},modifier:"CTRL"}}' capture.json |
   Tools/harness.sh ui | jq '.output | {result,target,fields,fingerprint,price,note,verifiedAt}'
 ```
 
@@ -523,3 +530,19 @@ a changed editor, or any uncertainty after the key require manual inspection.
 
 The tooltip OCR regions and merchant-amount are standalone diagnostics.
 Neither can verify a listing or substitute for a missing note.
+
+### Explore one Ange quick placement
+
+Only with explicit approval for a possible immediate listing at the previous
+price. Open shop 6, empty cursor, exclusive input, one matching backpack item.
+Use a fresh native capture and an approved item JSON with inventoryRow,
+inventoryColumn, width, height and fingerprint. Use the actual copy modifier.
+
+```sh
+jq --slurpfile item item.json '{capture:.,item:$item[0],modifier:"CTRL",confirmation:"QUICK_PLACE_ONCE"}' capture.json |
+  Tools/harness.sh merchant-quick-place
+```
+
+The Harness consumes this capture once. INPUT_RELEASED and UNVERIFIED
+hand control back immediately. Inspect a fresh frame even on failure.
+Never replay, infer a destination, enter a price or confirm automatically.

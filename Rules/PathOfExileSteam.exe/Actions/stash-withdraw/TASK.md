@@ -1,5 +1,9 @@
 # Inspect or withdraw from one open stash tab
 
+Withdrawal reads the keyboard rail and all 60 backpack cells in one
+fresh KEYBOARD_FRAME per board check. Require a newer independent board
+after the destination copy. Preserve exact deltas and never replay clicks.
+
 Use the pinned Traditional Chinese keyboard NORMAL or QUAD personal stash,
 empty cursor, exclusive input, live PID, page and configured Ctrl binding.
 REVIEW copies the descriptions and fingerprints and reports unresolved cells.

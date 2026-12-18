@@ -141,21 +141,17 @@ def prepare(request, now):
         audit = editor_history(args, cap, now)
     else:
         audit, _ = receipt(AUDIT, args["auditInvocationId"], cap, now, 600)
-    expected = ["EMPTY"] * 60
-    for y in range(item["height"]):
-        for x in range(item["width"]):
-            expected[12 * (item["inventoryRow"] - 1 + y) + item["inventoryColumn"] - 1 + x] = "OCCUPIED"
     require(
         audit["result"] == "COMPLETE"
         and audit["unresolved"] == []
         and len(audit["items"]) == 1
-        and audit["cells"] == expected,
+        and audit.get("soleItem") is True,
         "LIST_BAG_NOT_SINGLE",
     )
     entry = audit["items"][0]
     require(
         all(entry[k] == item[k] for k in ITEM)
-        and entry["rarity"] == "稀有"
+        and entry["rarity"] in ("稀有", "傳奇")
         and (item["height"] > 1 or entry["itemClass"] in ("戒指", "項鍊", "珠寶"))
         and audit["modifier"] in ("CTRL", "WIN_AS_CTRL"),
         "LIST_AUDIT_MISMATCH",

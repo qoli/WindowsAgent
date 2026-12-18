@@ -4,7 +4,6 @@
   "required": [
     "modifier",
     "item",
-    "target",
     "price",
     "mode",
     "result",
@@ -138,13 +137,15 @@
       "enum": [
         "PREVIEW",
         "APPLY",
-        "CONFIRM_EDITOR"
+        "CONFIRM_EDITOR",
+        "QUICK"
       ]
     },
     "result": {
       "enum": [
         "PLANNED",
-        "LISTED"
+        "LISTED",
+        "SUBMITTED"
       ]
     },
     "source": {
@@ -179,5 +180,40 @@
         "inlineAuditAt"
       ]
     }
-  ]
+  ],
+  "if": {
+    "properties": {
+      "mode": {
+        "const": "QUICK"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "inlineAuditAt"
+    ],
+    "not": {
+      "required": [
+        "target"
+      ]
+    },
+    "properties": {
+      "result": {
+        "const": "SUBMITTED"
+      }
+    }
+  },
+  "else": {
+    "required": [
+      "target"
+    ],
+    "properties": {
+      "result": {
+        "enum": [
+          "PLANNED",
+          "LISTED"
+        ]
+      }
+    }
+  }
 }

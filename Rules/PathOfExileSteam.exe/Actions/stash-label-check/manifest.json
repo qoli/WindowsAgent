@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 1,
+  "version": 2,
   "title": "Confirm both personal stash glyphs and their margins",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

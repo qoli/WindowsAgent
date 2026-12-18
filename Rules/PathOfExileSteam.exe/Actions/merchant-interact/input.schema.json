@@ -43,7 +43,7 @@
         "x": {
           "type": "integer",
           "minimum": 1017,
-          "maximum": 1539
+          "maximum": 1719
         },
         "y": {
           "type": "integer",

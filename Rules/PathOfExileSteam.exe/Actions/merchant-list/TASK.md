@@ -1,7 +1,23 @@
 # List one backpack equipment item in the open merchant shop
 
+## QUICK from merchant-sell
+
+Use only with a current COMPLETE sole-item audit, inlineAuditAt, a bound
+source and explicit QUICK_LIST_AT_PRICE authorization. Require the same
+keyboard profile, item restrictions, clear cursor, exclusive input and
+prices as below. Verify PAGE and recheck the single source, guarded shape
+and fresh copy before one Ctrl-left-click. The game assigns a slot only
+after confirmation. No target, vacancy scan, placement click or empty-bag
+requirement during pricing. Require positive editor evidence and exact
+price and currency before confirming. Park once and verify an empty
+backpack and PAGE. SUBMITTED does not establish an observed listing,
+location, final note or sale. Never replay or invoke the manual flow
+on failure. No automatic recovery from a QUICK editor.
+
+## Manual target placement
+
 Keyboard 2560×1440, Traditional Chinese, selected shop labelled 6, empty
-cursor, no other input, stable UI, no filter. Caller chooses one audited rare
+cursor, no other input, stable UI, no filter. Caller chooses one audited rare or unique
 equipment item, exact free rectangle, and integer 1–9999 in exalted, chaos or divine for
 the whole item. Only calibrated 1×1, 2×2 and 2×3 dialogs are supported. No
 navigation, appraisal, sale or batch. PREVIEW moves the
@@ -12,7 +28,11 @@ Direct callers own the same durable reservation and freshness obligations.
 
 Require native merchant title and earnings caption, active shop/tab pixels and positive vacancy, inventory
 rail and occupancy, exact guarded backpack hover and one fresh gear-copy
-fingerprint. PREVIEW parks and compares both panels. APPLY checks again,
+fingerprint. Use the same backpack-audit rectangle rules on the fresh
+grid. Only the guarded source may contain UNKNOWN, and only after the
+shape and fingerprint agree can the plan or pickup proceed. EMPTY inside
+or anything other than EMPTY outside stops the operation. After pickup
+and listing require all 60 cells explicitly EMPTY. PREVIEW parks and compares both panels. APPLY checks again,
 then picks once. Park away from both grids, require only the expected bag
 removal and unchanged empty target before one placement. Verify the dialog
 currency and button label by PP-OCRv6 DirectML plus native
@@ -23,8 +43,8 @@ Deadline 60 s. Recheck native evidence within 1500 ms before each input.
 No retries or cleanup inputs after uncertain effects. PENDING is emitted
 before each possible effect. Freeze and inspect the current UI on failure.
 
-After confirmation require unchanged bag delta, positive occupied destination
-and same shop. Require one fresh merchant-copy matching all original
+After confirmation require an empty bag and the same verified shop page
+before and after the target copy. Cell colours cannot verify a listing. Require one fresh merchant-copy matching all original
 fields and sections plus one new section containing exactly one line
 `備註: ~b/o N C` or `Note: ~b/o N C` with the approved amount and currency.
 Reject pre-existing notes and sources without section or line capacity.
@@ -63,10 +83,16 @@ are identical to APPLY, including bag, hovered item content and asking price.
 Before the first digit, an initial full selection or visible caret proves
 focus. BLANK can be a blinking caret. Allow up to five native samples total
 160 ms apart in the original 1500 ms window, checking tab, target and PID on
-every fresh frame. After BLANK only CARET permits the key. UNKNOWN, changed
-selection, expiry and exhaustion stop. Never resample to repeat a command.
+every fresh frame. Up to two initial UNKNOWN samples may settle before
+positive focus evidence. After BLANK only CARET permits the key and
+UNKNOWN stops. For each SHOP vacancy check and each typed EDITOR or NUMBER
+check, only UNKNOWN permits two extra observations 120 ms apart. Require
+explicit EMPTY before placement and exact positive digit evidence before
+the next command. Preserve the original freshness and action deadlines.
+Contradictory evidence, expiry, lost identity or exhaustion stops. Never
+repeat a key, click, copy or placement to recover from uncertainty.
 
-Version 6 delegates the occupied target, copy and price checks to
+Delegate page identity, exact cell copy and price checks to
 merchant-review with the original item and bag frame time. Its child
 events contain parsed note evidence. Require matching target, height, PID,
 new observation and exact requested price. Never replay on mismatch.
@@ -80,12 +106,12 @@ The historical LIST_OCR_ITEM handoff cannot repeat pickup or placement.
 Verify the fresh clipboard content via merchant-review.check_content.
 Require a changed fingerprint with the added price note.
 
-One-cell listings require a rare 戒指, 項鍊 or 珠寶. Use one cell for the
-bag delta, placement centre and shop occupancy. Its editor uses the
+One-cell listings require a rare or unique 戒指, 項鍊 or 珠寶. Use one cell for the
+bag delta, placement centre and vacancy. Its editor uses the
 short dialog, with the same price verification before confirmation.
 Send each digit exactly once in order, with DIGIT_PENDING before each.
-After every key require the full prefix. For 1, 2 and 3 use the native
-glyph. For all other prefixes require exact EDITOR OCR in the amount box
+After every key require the full prefix. For one digit require its native
+glyph, including after changing currency. For two to four digits require exact EDITOR OCR in the amount box
 and independently verify digit count in the current native NUMBER frame.
 Four visible advances fit the measured field. Reject clipped input.
 

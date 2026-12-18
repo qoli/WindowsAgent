@@ -3,8 +3,7 @@
   "required": [
     "target",
     "modifier",
-    "expectedProcessId",
-    "height"
+    "expectedProcessId"
   ],
   "additionalProperties": false,
   "properties": {

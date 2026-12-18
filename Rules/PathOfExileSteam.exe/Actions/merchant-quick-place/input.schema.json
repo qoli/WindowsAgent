@@ -1,0 +1,63 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "expectedProcessId",
+    "modifier",
+    "item",
+    "confirmation"
+  ],
+  "properties": {
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "modifier": {
+      "enum": [
+        "CTRL",
+        "WIN_AS_CTRL"
+      ]
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inventoryRow",
+        "inventoryColumn",
+        "width",
+        "height",
+        "fingerprint"
+      ],
+      "properties": {
+        "inventoryRow": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "inventoryColumn": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "confirmation": {
+      "const": "QUICK_PLACE_ONCE"
+    }
+  }
+}

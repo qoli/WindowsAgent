@@ -9,6 +9,8 @@
     "items",
     "unresolved",
     "cells",
+    "occupancy",
+    "soleItem",
     "modifier"
   ],
   "properties": {
@@ -137,6 +139,12 @@
         "additionalProperties": false
       },
       "maxItems": 60
+    },
+    "occupancy": {
+      "$ref": "#/properties/cells"
+    },
+    "soleItem": {
+      "type": "boolean"
     },
     "cells": {
       "type": "array",

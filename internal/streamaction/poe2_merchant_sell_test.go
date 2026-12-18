@@ -25,7 +25,25 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		width = 1
 	}
 	switch id {
-	case "poe2/merchant-route", "poe2/merchant-space", "poe2/merchant-list":
+	case "poe2/merchant-space", "poe2/merchant-review", "poe2/merchant-copy", "poe2/return-item-click":
+		return nil, fmt.Errorf("unexpected manual placement or readback: %s", id)
+	case "poe2/merchant-quick-click":
+		pkg, e := pointeraction.Load(filepath.Join(f.root, "merchant-quick-click"))
+		if e != nil {
+			return nil, e
+		}
+		if e = pkg.ValidateInput(in); e != nil {
+			return nil, e
+		}
+		if f.commands != 0 || f.gearCopies != 1 {
+			return nil, fmt.Errorf("unexpected quick click")
+		}
+		f.commands = 2 // replaces the two manual placement commands in merchantUI
+		if f.fault == "quick-lost" {
+			return nil, fmt.Errorf("quick receipt lost")
+		}
+		o["ctrlVerified"], o["released"], o["modifier"], o["screenX"], o["screenY"] = true, true, in["modifier"], in["x"], in["y"]
+	case "poe2/merchant-route", "poe2/merchant-list":
 		pkg, err := Load(filepath.Join(f.root, strings.TrimPrefix(id, "poe2/")))
 		if err != nil {
 			return nil, err
@@ -33,7 +51,7 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		if in["mode"] == "PREVIEW" {
 			return nil, fmt.Errorf("duplicate preview")
 		}
-		if in["mode"] == "APPLY" {
+		if in["mode"] == "QUICK" {
 			f.apply++
 		}
 		return (Runner{Sleep: immediateSleep}).Run(ctx, pkg, in, f, &fixtureReporter{})
@@ -49,18 +67,25 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		switch in["mode"] {
 		case "CLOSE":
 			o["state"] = f.panel
-		case "ROW":
-			cells := strings.Fields("OCCUPIED OCCUPIED UNKNOWN EMPTY EMPTY EMPTY UNKNOWN UNKNOWN UNKNOWN UNKNOWN UNKNOWN UNKNOWN")
-			if f.height == 1 {
-				cells[3] = "UNKNOWN"
+		case "PAGE":
+			o["state"] = f.panel
+			if f.fault == "still-editor" && f.commands == 4 {
+				o["state"] = "UNKNOWN"
+			}
+		case "QUICK_EDITOR":
+			if f.commands == 2 {
+				o["state"] = "FOCUSED"
+			} else {
+				o["state"] = "THREE"
 			}
 			if f.fault == "no-space" {
-				cells[3], cells[4], cells[5] = "UNKNOWN", "UNKNOWN", "UNKNOWN"
+				o["state"] = "UNKNOWN"
 			}
-			if f.height > 1 && in["row"] == int64(2) {
-				cells[3] = "OCCUPIED"
+			if f.fault == "price" && f.commands == 3 {
+				o["state"] = "TWO"
 			}
-			o["cells"], o["state"] = cells, "SHOP"
+		case "ROW", "SHOP", "EDITOR_BAG":
+			return nil, fmt.Errorf("unexpected colour scan %v", in)
 		default:
 			return f.merchantUI.Call(ctx, id, in)
 		}
@@ -71,6 +96,9 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 			o["bands"] = []int{2}
 			if in["band"] == int64(1) {
 				o["bands"] = []int{3}
+				if kind == "ANGE_SCAN" && f.fault == "far-right" {
+					o["bands"] = []int{13}
+				}
 			}
 			o["matched"], o["x"], o["y"] = false, 0, 0
 			break
@@ -88,12 +116,18 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		}
 		f.fullBands++
 		matched := in["band"] == int64(2) || f.fault == "duplicate" && in["band"] == int64(3)
+		if kind == "ANGE" && f.fault == "far-right" {
+			matched = in["band"] == int64(13)
+		}
 		if matched {
 			f.signs++
 		}
 		x, y := 880, 291
 		if kind == "ANGE" {
 			x, y = 1873, 982
+			if f.fault == "far-right" {
+				x, y = 2140, 1083
+			}
 		}
 		if f.fault == "duplicate" || f.fault == "drift" {
 			x += f.signs
@@ -111,6 +145,11 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		switch in["x"] {
 		case int64(660):
 			f.panel = "STASH"
+		case int64(1605):
+			if f.fault != "far-right" || in["y"] != int64(812) {
+				return nil, fmt.Errorf("wrong right label %v", in)
+			}
+			f.panel = "DIALOGUE"
 		case int64(1405):
 			f.panel = "DIALOGUE"
 		case int64(1325):
@@ -129,7 +168,17 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 				cells[i] = "OCCUPIED"
 			}
 		}
-		if f.fault == "occupied" || f.fault == "late" && f.copies == 1 {
+		if f.withdraw == 1 && f.commands == 0 {
+			switch f.fault {
+			case "幽暗之衣":
+				cells[25] = "UNKNOWN"
+			case "grid-outside":
+				cells[26] = "UNKNOWN"
+			case "grid-inside":
+				cells[25] = "EMPTY"
+			}
+		}
+		if f.fault == "occupied" || f.fault == "late" && f.commands == 4 {
 			cells[59] = "UNKNOWN"
 		}
 		o["cells"] = cells
@@ -139,6 +188,19 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		}
 		o["verifiedAt"], o["result"], o["modifier"], o["unresolved"] = f.stamp(), "COMPLETE", "CTRL", []string{}
 		o["items"] = []snapshotObject{{"inventoryRow": 1, "inventoryColumn": 1, "fingerprint": vendorDigest, "width": width, "height": f.height, "rarity": "稀有", "itemClass": "戒指"}}
+		o["soleItem"] = f.fault != "grid-outside" && f.fault != "grid-inside" && f.fault != "partial"
+		occupancy := append([]string{}, cells...)
+		if f.fault == "幽暗之衣" {
+			occupancy[25] = "OCCUPIED"
+		}
+		o["occupancy"] = occupancy
+		entry := o["items"].([]snapshotObject)[0]
+		if f.uniqueClass != "" {
+			entry["rarity"], entry["itemClass"] = "傳奇", f.uniqueClass
+		}
+		if f.fault == "magic" {
+			entry["rarity"] = "魔法"
+		}
 		if f.fault == "partial" {
 			o["result"] = "PARTIAL"
 		}
@@ -188,16 +250,34 @@ func TestMerchantSell(t *testing.T) {
 		fault, want                              string
 		clicks, withdraw, apply, commands, close int
 	}{
-		{"", "LISTED", 3, 1, 1, 4, 1}, {"sequence", "LISTED", 3, 1, 1, 4, 1}, {"small", "LISTED", 3, 1, 1, 4, 1}, {"duplicate", "MATCHES_2", 0, 0, 0, 0, 0}, {"drift", "ROUTE_CHANGED", 0, 0, 0, 0, 0}, {"occupied", "BAG_NOT_EMPTY", 1, 0, 0, 0, 0}, {"receipt", "withdrawal uncertain", 1, 1, 0, 0, 0}, {"dialog", "NO_DIALOGUE", 2, 1, 0, 0, 0}, {"partial", "SELL_SINGLE", 3, 1, 0, 0, 0}, {"no-space", "SPACE_FULL", 3, 1, 0, 0, 0}, {"lost", "lost receipt", 3, 1, 1, 4, 0}, {"late", "BAG_NOT_EMPTY", 3, 1, 1, 4, 0}, {"close", "close uncertain", 3, 1, 1, 4, 1},
+		{"", "SUBMITTED", 3, 1, 1, 4, 1}, {"sequence", "SUBMITTED", 3, 1, 1, 4, 1},
+		{"far-right", "SUBMITTED", 3, 1, 1, 4, 1},
+		{"magic", "SELL_AUDIT", 3, 1, 0, 0, 0},
+		{"grid-outside", "SELL_AUDIT_GRID", 3, 1, 0, 0, 0},
+		{"grid-inside", "SELL_AUDIT_GRID", 3, 1, 0, 0, 0},
+		{"凜冬之握", "SUBMITTED", 3, 1, 1, 4, 1},
+		{"幽墓束縛", "SUBMITTED", 3, 1, 1, 4, 1},
+		{"致命抽取", "SUBMITTED", 3, 1, 1, 4, 1},
+		{"幽暗之衣", "SUBMITTED", 3, 1, 1, 4, 1},
+		{"永恆之握戒指", "SUBMITTED", 3, 1, 1, 4, 1},
+		{"small", "SUBMITTED", 3, 1, 1, 4, 1}, {"duplicate", "MATCHES_2", 0, 0, 0, 0, 0}, {"drift", "ROUTE_CHANGED", 0, 0, 0, 0, 0}, {"occupied", "BAG_NOT_EMPTY", 1, 0, 0, 0, 0}, {"receipt", "withdrawal uncertain", 1, 1, 0, 0, 0}, {"dialog", "NO_DIALOGUE", 2, 1, 0, 0, 0}, {"partial", "SELL_SINGLE", 3, 1, 0, 0, 0}, {"no-space", "EXPECTED_FOCUSED", 3, 1, 1, 2, 0}, {"price", "EXPECTED_THREE", 3, 1, 1, 3, 0}, {"changed", "OCR_CURRENCY", 3, 1, 1, 3, 0}, {"quick-lost", "quick receipt lost", 3, 1, 1, 2, 0}, {"still-editor", "EXPECTED_SHOP", 3, 1, 1, 4, 0}, {"lost", "lost receipt", 3, 1, 1, 4, 0}, {"late", "BAG_UNCERTAIN", 3, 1, 1, 4, 0}, {"close", "close uncertain", 3, 1, 1, 4, 1},
 	} {
 		t.Run(tc.fault, func(t *testing.T) {
 			h, w := 3, 2
+			unique := map[string][2]string{"凜冬之握": {"手套", "穩固護腕"}, "幽墓束縛": {"手套", "繩索腕帶"}, "致命抽取": {"箭袋", "聖禮箭袋"}, "幽暗之衣": {"胸甲", "打蠟外衣"}, "永恆之握戒指": {"戒指", "珍珠戒指"}}[tc.fault]
+			if unique[0] == "手套" {
+				h = 2
+			}
+			if unique[0] == "戒指" {
+				h, w = 1, 1
+			}
 			if tc.fault == "small" {
 				h, w = 1, 1
 			}
 			f := &merchantFlow{merchantUI: merchantUI{height: h, amount: 3, root: root, fault: tc.fault}, panel: "HUD"}
 			in := snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "confirmation": "LIST_EXACT_STASH_ITEM", "price": snapshotObject{"amount": 3, "currency": "exalted"}, "item": snapshotObject{"layout": "NORMAL", "tabIndex": 4, "tabCount": 18, "row": 2, "column": 3, "width": w, "height": h, "fingerprint": vendorDigest}}
-			if tc.fault == "sequence" {
+			f.uniqueClass, f.uniqueName, f.uniqueBase = unique[0], tc.fault, unique[1]
+			if tc.fault == "sequence" || f.uniqueClass != "" {
 				raw, _ := json.Marshal(in)
 				in = nil
 				if err := json.Unmarshal(raw, &in); err != nil {
@@ -206,19 +286,19 @@ func TestMerchantSell(t *testing.T) {
 			}
 			reporter := &fixtureReporter{}
 			out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, f, reporter)
-			if (err == nil) != (tc.want == "LISTED") || !strings.Contains(string(out)+fmt.Sprint(err), tc.want) || f.clicks != tc.clicks || f.withdraw != tc.withdraw || f.apply != tc.apply || f.commands != tc.commands || f.closes != tc.close {
+			if (err == nil) != (tc.want == "SUBMITTED") || !strings.Contains(string(out)+fmt.Sprint(err), tc.want) || f.clicks != tc.clicks || f.withdraw != tc.withdraw || f.apply != tc.apply || f.commands != tc.commands || f.closes != tc.close {
 				t.Fatalf("clicks=%d withdraw=%d apply=%d commands=%d closes=%d out=%s err=%v", f.clicks, f.withdraw, f.apply, f.commands, f.closes, out, err)
 			}
-			if err == nil && (f.scans != 4 || f.fullBands != 6 || f.gearCopies != 1 || f.copies != 1) {
+			if err == nil && (f.scans != 4 || f.fullBands != 6 || f.gearCopies != 1 || f.copies != 0) {
 				t.Fatal("unexpected scan/copy count", f.scans, f.fullBands, f.gearCopies, f.copies)
 			}
-			if err == nil && !strings.Contains(string(out), `"column":5`) {
+			if err == nil && strings.Contains(string(out), `"target"`) {
 				t.Fatal("wrong placement", string(out))
 			}
-			if tc.fault == "close" || tc.fault == "late" {
+			if tc.fault == "close" {
 				var found bool
 				for _, p := range reporter.payloads {
-					if strings.Contains(string(p), "LISTED") {
+					if strings.Contains(string(p), "SUBMITTED") {
 						found = true
 					}
 				}

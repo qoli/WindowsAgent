@@ -17,75 +17,10 @@
           "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
         },
         "modifier": {
-          "enum": [
-            "CTRL",
-            "WIN_AS_CTRL"
-          ]
+          "$ref": "#/$defs/modifier"
         },
         "item": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "inventoryRow",
-            "inventoryColumn",
-            "width",
-            "height",
-            "fingerprint"
-          ],
-          "properties": {
-            "inventoryRow": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 5
-            },
-            "inventoryColumn": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 12
-            },
-            "width": {
-              "enum": [
-                1,
-                2
-              ]
-            },
-            "height": {
-              "enum": [
-                1,
-                2,
-                3
-              ]
-            },
-            "fingerprint": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{64}$"
-            }
-          },
-          "oneOf": [
-            {
-              "properties": {
-                "width": {
-                  "const": 1
-                },
-                "height": {
-                  "const": 1
-                }
-              }
-            },
-            {
-              "properties": {
-                "width": {
-                  "const": 2
-                },
-                "height": {
-                  "enum": [
-                    2,
-                    3
-                  ]
-                }
-              }
-            }
-          ]
+          "$ref": "#/$defs/item"
         },
         "target": {
           "type": "object",
@@ -112,40 +47,16 @@
           }
         },
         "price": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "currency",
-            "amount"
-          ],
-          "properties": {
-            "currency": {
-              "enum": [
-                "exalted",
-                "chaos",
-                "divine"
-              ]
-            },
-            "amount": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9999
-            }
-          }
+          "$ref": "#/$defs/price"
         },
         "expectedProcessId": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 4294967295
+          "$ref": "#/$defs/expectedProcessId"
         },
         "mode": {
           "const": "PREVIEW"
         },
         "inlineAuditAt": {
-          "type": "string",
-          "minLength": 20,
-          "maxLength": 48,
-          "pattern": "Z$"
+          "$ref": "#/$defs/inlineAuditAt"
         }
       },
       "oneOf": [
@@ -180,75 +91,10 @@
           "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
         },
         "modifier": {
-          "enum": [
-            "CTRL",
-            "WIN_AS_CTRL"
-          ]
+          "$ref": "#/$defs/modifier"
         },
         "item": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "inventoryRow",
-            "inventoryColumn",
-            "width",
-            "height",
-            "fingerprint"
-          ],
-          "properties": {
-            "inventoryRow": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 5
-            },
-            "inventoryColumn": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 12
-            },
-            "width": {
-              "enum": [
-                1,
-                2
-              ]
-            },
-            "height": {
-              "enum": [
-                1,
-                2,
-                3
-              ]
-            },
-            "fingerprint": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{64}$"
-            }
-          },
-          "oneOf": [
-            {
-              "properties": {
-                "width": {
-                  "const": 1
-                },
-                "height": {
-                  "const": 1
-                }
-              }
-            },
-            {
-              "properties": {
-                "width": {
-                  "const": 2
-                },
-                "height": {
-                  "enum": [
-                    2,
-                    3
-                  ]
-                }
-              }
-            }
-          ]
+          "$ref": "#/$defs/item"
         },
         "target": {
           "type": "object",
@@ -275,31 +121,10 @@
           }
         },
         "price": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "currency",
-            "amount"
-          ],
-          "properties": {
-            "currency": {
-              "enum": [
-                "exalted",
-                "chaos",
-                "divine"
-              ]
-            },
-            "amount": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9999
-            }
-          }
+          "$ref": "#/$defs/price"
         },
         "expectedProcessId": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 4294967295
+          "$ref": "#/$defs/expectedProcessId"
         },
         "mode": {
           "const": "APPLY"
@@ -321,10 +146,7 @@
           ]
         },
         "inlineAuditAt": {
-          "type": "string",
-          "minLength": 20,
-          "maxLength": 48,
-          "pattern": "Z$"
+          "$ref": "#/$defs/inlineAuditAt"
         }
       },
       "oneOf": [
@@ -370,75 +192,10 @@
           "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
         },
         "modifier": {
-          "enum": [
-            "CTRL",
-            "WIN_AS_CTRL"
-          ]
+          "$ref": "#/$defs/modifier"
         },
         "item": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "inventoryRow",
-            "inventoryColumn",
-            "width",
-            "height",
-            "fingerprint"
-          ],
-          "properties": {
-            "inventoryRow": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 5
-            },
-            "inventoryColumn": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 12
-            },
-            "width": {
-              "enum": [
-                1,
-                2
-              ]
-            },
-            "height": {
-              "enum": [
-                1,
-                2,
-                3
-              ]
-            },
-            "fingerprint": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{64}$"
-            }
-          },
-          "oneOf": [
-            {
-              "properties": {
-                "width": {
-                  "const": 1
-                },
-                "height": {
-                  "const": 1
-                }
-              }
-            },
-            {
-              "properties": {
-                "width": {
-                  "const": 2
-                },
-                "height": {
-                  "enum": [
-                    2,
-                    3
-                  ]
-                }
-              }
-            }
-          ]
+          "$ref": "#/$defs/item"
         },
         "target": {
           "type": "object",
@@ -465,31 +222,10 @@
           }
         },
         "price": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "currency",
-            "amount"
-          ],
-          "properties": {
-            "currency": {
-              "enum": [
-                "exalted",
-                "chaos",
-                "divine"
-              ]
-            },
-            "amount": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9999
-            }
-          }
+          "$ref": "#/$defs/price"
         },
         "expectedProcessId": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 4294967295
+          "$ref": "#/$defs/expectedProcessId"
         },
         "mode": {
           "const": "CONFIRM_EDITOR"
@@ -560,6 +296,148 @@
           }
         }
       }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "item",
+        "price",
+        "expectedProcessId",
+        "modifier",
+        "inlineAuditAt",
+        "mode",
+        "confirmation"
+      ],
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/item"
+        },
+        "price": {
+          "$ref": "#/$defs/price"
+        },
+        "expectedProcessId": {
+          "$ref": "#/$defs/expectedProcessId"
+        },
+        "modifier": {
+          "$ref": "#/$defs/modifier"
+        },
+        "inlineAuditAt": {
+          "$ref": "#/$defs/inlineAuditAt"
+        },
+        "mode": {
+          "const": "QUICK"
+        },
+        "confirmation": {
+          "const": "QUICK_LIST_AT_PRICE"
+        }
+      }
     }
-  ]
+  ],
+  "$defs": {
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inventoryRow",
+        "inventoryColumn",
+        "width",
+        "height",
+        "fingerprint"
+      ],
+      "properties": {
+        "inventoryRow": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "inventoryColumn": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "width": {
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "height": {
+          "enum": [
+            1,
+            2,
+            3
+          ]
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "width": {
+              "const": 1
+            },
+            "height": {
+              "const": 1
+            }
+          }
+        },
+        {
+          "properties": {
+            "width": {
+              "const": 2
+            },
+            "height": {
+              "enum": [
+                2,
+                3
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "price": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "currency",
+        "amount"
+      ],
+      "properties": {
+        "currency": {
+          "enum": [
+            "exalted",
+            "chaos",
+            "divine"
+          ]
+        },
+        "amount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9999
+        }
+      }
+    },
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "modifier": {
+      "enum": [
+        "CTRL",
+        "WIN_AS_CTRL"
+      ]
+    },
+    "inlineAuditAt": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 48,
+      "pattern": "Z$"
+    }
+  }
 }

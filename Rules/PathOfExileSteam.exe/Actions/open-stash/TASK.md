@@ -8,15 +8,22 @@ and before the label click. From a controller HUD delegate the switch
 to `poe2/ensure-keyboard-ui`. An already verified keyboard personal stash
 returns its observed panel and a null label without another click.
 
-On the keyboard HUD locate at most twelve candidate boxes in the native
-640×408 region at (960,280) with the pinned PP-OCRv6 DirectML models.
-Require one isolated 倉庫 glyph pair. Ignore recognized spelling for
-selection. Report the observation number and counts of detected regions,
-eligible boxes and verified labels. If zero labels pass while the camera
-settles, wait 300 ms and verify a newer keyboard HUD before a new detection.
-Allow at most three observations. Discard all prior candidates. Stop on
-multiple matches, a stale frame, changed foreground, mode or panel, or any
-child failure. An empty final observation reports no verified label.
+On keyboard HUD use the pinned PP-OCRv6 DirectML models. First search
+native (960,280,640,408). With zero verified labels, including clipped
+text, wait 300 ms and require a newer keyboard HUD. Use stash-label-wide
+for observations two and three at most. It expands on all sides to
+native (760,188,880,528), sampled at 660×396 reference pixels. Scale the
+box centre and dimensions by 4/3 before native filtering. Never mix
+candidates across frames. Keep the same 300 ms and HUD gate between
+expanded attempts. A child failure, stale frame, changed process or
+non-keyboard HUD is terminal.
+
+Reject border-touching boxes, scores below 0.75 and native boxes outside
+47–65 by 24–38 pixels. Check at most twelve eligible points per attempt.
+Ignore recognized spelling. Require one isolated 倉庫 glyph pair.
+CHECK reports attempt, native bounds [left,top,width,height], detection,
+clipping, candidate and match counts, timestamp and reason. Multiple
+verified labels are terminal. Do not issue input on exhausted search.
 
 Recheck the HUD and both glyphs with newer same-PID evidence
 immediately before a single PID-bound click. Never accept the suffix of
