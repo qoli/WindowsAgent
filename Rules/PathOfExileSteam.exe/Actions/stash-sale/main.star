@@ -11,12 +11,15 @@ def elapsed(s):
     return ms
 
 def event(s, phase, item={}):
-    stream.emit(type="action.poe2.stash-withdraw", payload={
+    payload = {
         "mode": s["mode"], "phase": phase, "tabIndex": s["index"],
         "processed": s["done"], "row": item.get("row", 0), "column": item.get("column", 0),
         "inventoryRow": item.get("inventoryRow", 0), "inventoryColumn": item.get("inventoryColumn", 0),
         "capturedAt": s["stamp"], "elapsedMs": elapsed(s),
-    })
+    }
+    if "batch" in s and phase in ["QUICK_CLICK", "ITEM_VERIFIED"]:
+        payload["batch"] = s["batch"]
+    stream.emit(type="action.poe2.stash-withdraw", payload=payload)
 
 def fresh(s, obs, stamp):
     elapsed(s)
@@ -321,6 +324,9 @@ def transfer(s, req, area):
     unchanged(s)
     s["done"] += 1
     s.pop("pending")
+    if "batch" in s:
+        s["batch"] = dict(s["batch"], inventoryRow=moved["inventoryRow"], inventoryColumn=moved["inventoryColumn"])
+        moved["batch"] = s["batch"]
     event(s, "ITEM_VERIFIED", moved)
     return moved
 
@@ -366,11 +372,15 @@ def preflight(s, args):
     event(s, "READY")
     return requests, areas
 
-def withdraw(s, args):
+def withdraw(s, args, units):
     requests, areas = preflight(s, args)
+    if units and len(units) != len(requests):
+        fail("WITHDRAW_BATCH_MISMATCH")
     moved = []
     for i, req in enumerate(requests):
         room(s["bag"], requests[i:])
+        if units:
+            s["batch"] = dict(units[i], tabIndex=s["index"], sourceRow=req["row"], sourceColumn=req["column"])
         moved.append(transfer(s, req, areas[i]))
     event(s, "VERIFIED")
     return {"result": "VERIFIED", "items": moved, "verified": s["done"]}
@@ -390,9 +400,9 @@ def begin_withdrawal(args, after=""):
     s["stash"], s["bag"] = board(s)
     return s
 
-def withdraw_page(args, after=""):
+def withdraw_page(args, after="", units=[]):
     s = begin_withdrawal(args, after)
-    result = review(s) if s["mode"] == "REVIEW" else withdraw(s, args)
+    result = review(s) if s["mode"] == "REVIEW" else withdraw(s, args, units)
     return dict(result, schemaVersion=1, source="resident-wgc", processId=s["pid"], layout=s["layout"],
                 tabIndex=s["index"], tabCount=s["tabs"], mode=s["mode"], modifier=s["modifier"],
                 verifiedAt=s["stamp"], elapsedMs=elapsed(s))
@@ -563,19 +573,23 @@ def sale_offer(s, dest):
 
 def sale_emit(s, phase, gold, price):
     payload = dict(phase=phase, capturedAt=s["at"])
+    if s["batch"] != None:
+        payload["batch"] = s["batch"]
     if gold != None:
         payload.update(gold=gold,price=price)
     stream.emit(type="action.poe2.vendor-sale", payload=payload)
 
-def sell_one(a, covered=[], expected_name=None):
+def sell_one(a, covered=[], expected_name=None, batch=None):
     item = a["item"]
     pid = a["expectedProcessId"]
     direct = a["mode"] == "DIRECT"
     apply = direct or a["mode"] == "APPLY"
     if direct and a["confirmation"] != "SELL_ONE_FOR_GOLD":
         fail("VENDOR_AUTHORIZATION")
-    s = {"pid":pid, "at":a.get("reviewedAt",""), "park":dict(expectedProcessId=pid,x=2170,y=1170)}
+    s = {"pid":pid, "batch":batch, "at":a.get("reviewedAt",""), "park":dict(expectedProcessId=pid,x=2170,y=1170)}
     row,col = item["inventoryRow"]-1,item["inventoryColumn"]-1
+    if batch != None and (not direct or batch["inventoryRow"] != row+1 or batch["inventoryColumn"] != col+1):
+        fail("VENDOR_BATCH_MISMATCH")
     if row+item["height"]>5 or col+item["width"]>12:
         fail("VENDOR_RECTANGLE")
     dest = dict(expectedProcessId=pid,x=SALE_X[col],y=SALE_Y[row])
@@ -682,10 +696,10 @@ def main(ctx):
     pid,modifier = a["expectedProcessId"],a["modifier"]
     if a["confirmation"] != "SELL_SELECTED_FOR_GOLD":
         fail("SALE_AUTHORIZATION")
-    pages = {}
+    pages, positions = {}, {}
     count,slots = 0,0
     full = a.get("requireFullBag",False)
-    for entry in a["items"]:
+    for i, entry in enumerate(a["items"]):
         index = entry["tabIndex"]
         count += entry["quantity"]
         if count > 12 or not entry["itemName"].strip():
@@ -699,6 +713,7 @@ def main(ctx):
         source = (dict(entry["origin"],fingerprint=entry["fingerprint"],itemName=entry["itemName"])
                   if "origin" in entry else {k:v for k,v in entry.items() if k != "tabIndex"})
         pages.setdefault(index,[]).append(source)
+        positions.setdefault(index,[]).append(i+1)
 
     if full and (slots != 60 or len(pages) != 1):
         fail("SALE_CAPACITY")
@@ -707,7 +722,7 @@ def main(ctx):
     tabs = panel["tabCount"]
     if panel["processId"] != pid or max(pages.keys()) > tabs:
         fail("SALE_TAB_MISSING")
-    targets,names = [],[]
+    targets, names, batches = [], [], []
     stamp = panel["capturedAt"]
     # A conflict on a later tab must block the first transfer. Pin resolved
     # identities and recheck them on return. Never reuse a prior hover.
@@ -730,14 +745,19 @@ def main(ctx):
         layout,sources = plans.get(index,(panel["layout"],entries))
         if layout != panel["layout"]:
             fail("SALE_TAB")
-        moved = withdraw_page(withdrawal(panel,modifier,sources), stamp)
+        # Tab grouping changes execution order. Keep the original selection
+        # and duplicate number alongside the one-based order of execution.
+        units = []
+        for item_index, entry in zip(positions[index], entries):
+            for unit in range(entry.get("quantity", 1)):
+                units.append(dict(itemIndex=item_index, unitIndex=unit+1, saleIndex=len(targets)+len(units)+1))
+                names.append(entry["itemName"])
+        moved = withdraw_page(withdrawal(panel,modifier,sources), stamp, units)
         if moved["result"] != "VERIFIED" or moved["verifiedAt"][:-1] <= stamp[:-1]:
             fail("SALE_WITHDRAW")
         stamp = moved["verifiedAt"]
-        for entry in entries:
-            for _ in range(entry.get("quantity",1)):
-                names.append(entry["itemName"])
         for v in moved["items"]:
+            batches.append(v["batch"])
             targets.append({k:v[k] for k in ["inventoryRow","inventoryColumn","width","height","fingerprint"]})
     if len(targets) != count:
         fail("SALE_COUNT")
@@ -777,14 +797,14 @@ def main(ctx):
         stage("FULL_BAG",0)
     sold = []
     stamp = audit["verifiedAt"]
-    for name,target in zip(names,targets):
+    for name, target, batch in zip(names, targets, batches):
         stage("SELL",len(sold))
         result = sell_one(dict(expectedProcessId=pid,modifier=modifier,item=target,
-            mode="DIRECT",confirmation="SELL_ONE_FOR_GOLD",reviewedAt=stamp), covered, name)
+            mode="DIRECT",confirmation="SELL_ONE_FOR_GOLD",reviewedAt=stamp), covered, name, batch)
         stamp = result["verifiedAt"]
         if result["result"] != "SOLD" or result["name"] != name:
             fail("SALE_RECEIPT")
-        sold.append(result)
+        sold.append(dict(result, batch=batch))
         origin = (target["inventoryRow"]-1)*12 + target["inventoryColumn"]-1
         cleared = [origin+y*12+x for y in range(target["height"]) for x in range(target["width"])]
         covered = [i for i in covered if i not in cleared]

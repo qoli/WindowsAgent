@@ -79,19 +79,23 @@ def sale_offer(s, dest):
 
 def sale_emit(s, phase, gold, price):
     payload = dict(phase=phase, capturedAt=s["at"])
+    if s["batch"] != None:
+        payload["batch"] = s["batch"]
     if gold != None:
         payload.update(gold=gold,price=price)
     stream.emit(type="action.poe2.vendor-sale", payload=payload)
 
-def sell_one(a, covered=[], expected_name=None):
+def sell_one(a, covered=[], expected_name=None, batch=None):
     item = a["item"]
     pid = a["expectedProcessId"]
     direct = a["mode"] == "DIRECT"
     apply = direct or a["mode"] == "APPLY"
     if direct and a["confirmation"] != "SELL_ONE_FOR_GOLD":
         fail("VENDOR_AUTHORIZATION")
-    s = {"pid":pid, "at":a.get("reviewedAt",""), "park":dict(expectedProcessId=pid,x=2170,y=1170)}
+    s = {"pid":pid, "batch":batch, "at":a.get("reviewedAt",""), "park":dict(expectedProcessId=pid,x=2170,y=1170)}
     row,col = item["inventoryRow"]-1,item["inventoryColumn"]-1
+    if batch != None and (not direct or batch["inventoryRow"] != row+1 or batch["inventoryColumn"] != col+1):
+        fail("VENDOR_BATCH_MISMATCH")
     if row+item["height"]>5 or col+item["width"]>12:
         fail("VENDOR_RECTANGLE")
     dest = dict(expectedProcessId=pid,x=SALE_X[col],y=SALE_Y[row])

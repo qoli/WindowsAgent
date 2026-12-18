@@ -34,3 +34,8 @@ sell_one operation accepts audited coverage and a required name only from
 the in-memory batch workflow. Neither can be supplied as an undeclared
 standalone input. The last source copy must match the supplied batch name
 and fingerprint before clicking.
+
+SALE_PENDING is the durable intent before the one sale click. SOLD
+requires the independently checked postcondition. When composed by
+stash-sale both events carry the same batch identity and measured origin
+and destination. Standalone events omit batch. DIRECT omits amounts.

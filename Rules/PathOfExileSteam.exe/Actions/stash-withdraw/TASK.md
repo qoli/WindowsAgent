@@ -55,3 +55,7 @@ The standalone and stash-sale paths share begin_withdrawal, preflight
 and withdraw_page. A batch pins the first observation of each page to
 the most recent selection or previous page result. Every new page owns
 its own 300 second clock. Preflight never authorizes a later click alone.
+
+When embedded in stash-sale, QUICK_CLICK carries the requested unit and
+verified origin. ITEM_VERIFIED adds its observed backpack destination.
+The standalone entry accepts no batch identity and emits no such extension.

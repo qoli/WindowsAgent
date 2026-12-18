@@ -26,3 +26,7 @@ canonical exit. The older poe2/close-vendor entry delegates to it. An
 optional after timestamp requires the first observation to follow the
 previous operation before any click. The first title and last rail of
 each UI observation must both belong to the pinned PID and advance.
+
+LABEL, TRADE, CLOSE and GOODBYE are intentions based on the indicated
+frame. Only VERIFIED reports the observed postcondition. No event reports
+a gold balance or price. Neither amount is measured by this Action.

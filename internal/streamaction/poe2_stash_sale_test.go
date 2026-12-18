@@ -3,7 +3,9 @@ package streamaction
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +14,7 @@ import (
 )
 
 type saleWorld struct {
+	pages                                           map[int][]cleanupPiece
 	children                                        []string
 	uiReads, copies                                 int
 	tab                                             int
@@ -59,6 +62,9 @@ func (w *saleWorld) Call(ctx context.Context, id string, in snapshotObject) (jso
 				} else {
 					w.tab--
 				}
+				if w.pages != nil {
+					w.stash.items = w.pages[w.tab]
+				}
 				return json.Marshal(snapshotObject{})
 			}
 			if in["key"] != "ESCAPE" {
@@ -86,8 +92,31 @@ func (w *saleWorld) Call(ctx context.Context, id string, in snapshotObject) (jso
 	if id == "poe2/vendor-gold" || strings.HasPrefix(id, "poe2/vendor-price") {
 		panic("unexpected amount OCR")
 	}
+	if w.pages != nil && id == "poe2/vendor-quick-click" {
+		if err := w.shop.quick.ValidateInput(in); err != nil {
+			return nil, err
+		}
+		// The game placed the three items in non-monotonic order.
+		slots := []int{2, 0, 1}
+		if w.shop.sales >= len(slots) {
+			return nil, fmt.Errorf("replayed sale")
+		}
+		slot := slots[w.shop.sales]
+		if w.stash.bag[slot] == 0 || in["x"] != int64(1731+70*slot) || in["y"] != int64(823) {
+			return nil, fmt.Errorf("unexpected target %v", in)
+		}
+		w.shop.sales++
+		w.stash.bag[slot] = 0
+		if w.shop.fault == "lost-second" && w.shop.sales == 2 {
+			return nil, fmt.Errorf("lost after second sale input")
+		}
+		return json.Marshal(snapshotObject{})
+	}
 	if id == "poe2/gear-copy" {
 		hash := cleanupHash(1)
+		if w.pages != nil {
+			hash = cleanupHash(w.stash.bag[(in["x"].(int64)-1731)/70])
+		}
 		w.copies++
 		name := "同名測試"
 		if w.shop.fault == "late-name" && w.copies > 1 {
@@ -118,6 +147,14 @@ func (w *saleWorld) Call(ctx context.Context, id string, in snapshotObject) (jso
 		}
 		if id == "poe2/inventory-grid" {
 			cells := out["cells"].([]any)
+			if w.pages != nil {
+				for i, j := range w.stash.bag {
+					cells[i] = "EMPTY"
+					if j != 0 {
+						cells[i] = "OCCUPIED"
+					}
+				}
+			}
 			if w.shop.fault == "covered-other" || w.shop.fault == "unresolved-other" || (w.shop.fault == "changed-other" && w.shop.sales == 0) {
 				cells[3] = "UNKNOWN"
 			}
@@ -182,6 +219,7 @@ func TestPoE2StashSale(t *testing.T) {
 		{"short", 0, 0, "SALE_CAPACITY"},
 		{"missing-origin", 0, 0, "SALE_ORIGIN"},
 		{"approval", 0, 0, "schema"},
+		{"disable-evidence", 0, 0, "schema"},
 		{"swap", 1, 0, "SALE_TARGET_CHANGED"},
 		{"late-name", 1, 0, "VENDOR_ITEM_CHANGED"},
 		{"stale-page", 0, 0, "WITHDRAW_STALE_FRAME"},
@@ -221,6 +259,9 @@ func TestPoE2StashSale(t *testing.T) {
 			}
 			if tc.fault == "name-drift" || tc.fault == "exact-name-mismatch" || tc.fault == "exact" || tc.fault == "short" || tc.fault == "extent" {
 				args["items"].([]any)[0].(snapshotObject)["origin"] = snapshotObject{"row": 2, "column": 2, "width": 1, "height": 1}
+			}
+			if tc.fault == "disable-evidence" {
+				args["requireBatchEvidence"] = false
 			}
 			if tc.fault == "approval" {
 				delete(args, "confirmation")
@@ -271,5 +312,142 @@ func TestPoE2StashSale(t *testing.T) {
 				t.Fatal(stash.clicks, v.sales)
 			}
 		})
+	}
+}
+
+func TestPoE2BatchCorrelation(t *testing.T) {
+	pkg := loadPoE2Stream(t, "stash-sale")
+	parts := loadCleanup(t)
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	ptr := func(name string) *pointeraction.Package {
+		p, err := pointeraction.Load(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for _, fault := range []string{"regrouped", "quantity", "lost-second"} {
+		t.Run(fault, func(t *testing.T) {
+			stash := cleanupFixture(parts, "NORMAL", "ok", nil)
+			stash.bag[0] = 0
+			pages := map[int][]cleanupPiece{
+				2: {{2, 2, 1, 1, 2, false}, {2, 5, 1, 1, 0, false}},
+				3: {{3, 4, 1, 1, 1, false}},
+			}
+			stash.items = pages[2]
+			v := &vendorUI{state: "UNKNOWN", fault: fault, clicker: ptr("vendor-click"), quick: ptr("vendor-quick-click")}
+			w := &saleWorld{stash: stash, shop: v, pages: pages}
+			entry := func(tab, number int) snapshotObject {
+				p := pages[tab][number-1]
+				return snapshotObject{"tabIndex": tab, "quantity": 1, "itemName": "同名測試", "fingerprint": cleanupHash(number),
+					"origin": snapshotObject{"row": p.row, "column": p.col, "width": 1, "height": 1}}
+			}
+			items := []any{entry(2, 1), entry(3, 1), entry(2, 2)}
+			indexes := []int{1, 3, 2}
+			units := []int{1, 1, 1}
+			if fault == "quantity" {
+				items = []any{snapshotObject{"tabIndex": 2, "quantity": 2, "itemName": "同名測試"}, entry(3, 1)}
+				indexes[1], units[1] = 1, 2
+			}
+			args := snapshotObject{"expectedProcessId": 7, "confirmation": "SELL_SELECTED_FOR_GOLD", "modifier": "WIN_AS_CTRL", "items": items, "requireBatchEvidence": true}
+			rep := &fixtureReporter{}
+			out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, args, w, rep)
+			lost := fault == "lost-second"
+			if (err != nil) != lost || lost && !strings.Contains(err.Error(), "lost after second") || stash.clicks != 3 {
+				t.Fatalf("err=%v withdrawals=%d sales=%d", err, stash.clicks, v.sales)
+			}
+			expected := func(i int, delivered bool) map[string]int {
+				o := map[string]int{"itemIndex": indexes[i], "unitIndex": units[i], "saleIndex": i + 1, "tabIndex": []int{2, 2, 3}[i],
+					"sourceRow": []int{2, 2, 3}[i], "sourceColumn": []int{2, 5, 4}[i]}
+				if delivered {
+					o["inventoryRow"] = 1
+					o["inventoryColumn"] = []int{3, 1, 2}[i]
+				}
+				return o
+			}
+			counts := map[string]int{}
+			for _, raw := range rep.payloads {
+				var e struct {
+					Phase string
+					Batch map[string]int
+				}
+				if err := json.Unmarshal(raw, &e); err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(string(raw), "同名測試") || strings.Contains(string(raw), "fingerprint") || strings.Contains(string(raw), `"price"`) || strings.Contains(string(raw), `"gold"`) {
+					t.Fatalf("private or unobserved fields in %s", raw)
+				}
+				switch e.Phase {
+				case "QUICK_CLICK", "ITEM_VERIFIED", "SALE_PENDING", "SOLD":
+					i := counts[e.Phase]
+					if i >= 3 || !reflect.DeepEqual(e.Batch, expected(i, e.Phase != "QUICK_CLICK")) {
+						t.Fatalf("unexpected %s #%d context: %s", e.Phase, i+1, raw)
+					}
+					counts[e.Phase]++
+				}
+			}
+			wantPending, wantSold := 3, 3
+			if lost {
+				wantPending, wantSold = 2, 1
+			}
+			if counts["QUICK_CLICK"] != 3 || counts["ITEM_VERIFIED"] != 3 || counts["SALE_PENDING"] != wantPending || counts["SOLD"] != wantSold || v.sales != wantPending {
+				t.Fatal("unexpected event counts", counts, v.sales)
+			}
+			if lost {
+				if len(out) != 0 || w.stash.bag[1] == 0 {
+					t.Fatal("lost click was replayed or a later item was sold")
+				}
+				return
+			}
+			var result struct {
+				Sold []struct{ Batch map[string]int }
+			}
+			if json.Unmarshal(out, &result) != nil || len(result.Sold) != 3 {
+				t.Fatal(string(out))
+			}
+			for i, r := range result.Sold {
+				if !reflect.DeepEqual(r.Batch, expected(i, true)) {
+					t.Fatal("receipt mismatch", i, r)
+				}
+			}
+		})
+	}
+}
+
+func TestPoE2SaleEvidenceSchemas(t *testing.T) {
+	batch := loadPoE2Stream(t, "stash-sale")
+	single := loadPoE2Stream(t, "vendor-sale")
+	trade := loadPoE2Stream(t, "vendor-trade")
+	closeAlias := loadPoE2Stream(t, "close-vendor")
+	event := func(kind, phase string, extra snapshotObject) snapshotObject {
+		p := snapshotObject{"phase": phase, "capturedAt": "2026-01-01T00:00:00Z"}
+		for k, v := range extra {
+			p[k] = v
+		}
+		return snapshotObject{"type": "action.poe2." + kind, "payload": p}
+	}
+	for name, pkg := range map[string]*Package{"vendor-trade": trade, "close-vendor": closeAlias} {
+		if pkg.ValidateEvent(event(name, "VERIFIED", nil)) != nil || pkg.ValidateEvent(event(name, "VERIFIED", snapshotObject{"gold": 0, "price": 0})) == nil {
+			t.Fatal("shop verification must not claim an amount", name)
+		}
+	}
+	id := snapshotObject{"saleIndex": 1, "itemIndex": 1, "unitIndex": 1, "tabIndex": 1, "sourceRow": 1, "sourceColumn": 1, "inventoryRow": 1, "inventoryColumn": 1}
+	for _, phase := range []string{"SALE_PENDING", "SOLD"} {
+		e := event("vendor-sale", phase, snapshotObject{"batch": id})
+		if batch.ValidateEvent(e) != nil || single.ValidateEvent(e) == nil || batch.ValidateEvent(event("vendor-sale", phase, nil)) == nil {
+			t.Fatal("invalid batch vs standalone identity contract", phase)
+		}
+		for _, key := range []string{"saleIndex", "itemIndex", "unitIndex", "sourceRow", "sourceColumn", "tabIndex", "inventoryRow", "inventoryColumn"} {
+			delete(id, key)
+			if batch.ValidateEvent(e) == nil {
+				t.Fatal("missing field accepted", key)
+			}
+			id[key] = 1
+		}
+		id["fingerprint"] = vendorDigest
+		if batch.ValidateEvent(e) == nil {
+			t.Fatal("leaked fingerprint")
+		}
+		delete(id, "fingerprint")
 	}
 }

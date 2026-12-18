@@ -84,10 +84,44 @@ def build():
         items=dict(type="array", minItems=1, maxItems=12, items=wanted),
     )
     inputs["properties"]["requireFullBag"] = dict(type="boolean")
+    # A client that requires per-unit progress must be rejected by older
+    # packages during input validation, before the first side effect.
+    inputs["properties"]["requireBatchEvidence"] = dict(const=True)
     sale = load("vendor-sale", "output.schema.json")["oneOf"][1]
     for key in ["openInvocationId", "auditInvocationId"]:
         sale["properties"].pop(key)
         sale["required"].remove(key)
+    index = dict(type="integer", minimum=1, maximum=12)
+    origin = obj(
+        saleIndex=index, itemIndex=index, unitIndex=index, tabIndex=entry["tabIndex"],
+        sourceRow=exact["row"], sourceColumn=exact["column"],
+    )
+    slot = sale["properties"]["item"]["properties"]
+    delivered = obj(
+        **origin["properties"],
+        inventoryRow=slot["inventoryRow"], inventoryColumn=slot["inventoryColumn"],
+    )
+    sale["properties"]["batch"] = delivered
+    sale["required"].append("batch")
+    payloads = {e["properties"]["type"]["const"]: e["properties"]["payload"] for e in events}
+    transfer = payloads["action.poe2.stash-withdraw"]
+    before = {"$ref": "#/$defs/origin"}
+    after = {"$ref": "#/$defs/delivered"}
+    transfer["properties"]["batch"] = {"oneOf": [before, after]}
+    transfer["allOf"] = [
+        {
+            "if": {"properties": {"phase": {"const": phase}}},
+            "then": {"required": ["batch"], "properties": {"batch": shape}},
+        }
+        for phase, shape in [("QUICK_CLICK", before), ("ITEM_VERIFIED", after)]
+    ]
+    transfer["allOf"].append({
+        "if": {"properties": {"phase": {"not": {"enum": ["QUICK_CLICK", "ITEM_VERIFIED"]}}}},
+        "then": {"not": {"required": ["batch"]}},
+    })
+    pending = payloads["action.poe2.vendor-sale"]
+    pending["properties"]["batch"] = after
+    pending["required"].append("batch")
     out = obj(
         processId=entry["expectedProcessId"],
         source=dict(const="resident-wgc"),
@@ -97,7 +131,8 @@ def build():
         sold=dict(type="array", minItems=1, maxItems=12, items=sale),
     )
     files = {"main.star": source}
-    for key, val in [("event", dict(oneOf=events)), ("input", inputs), ("output", out)]:
+    event_schema = {"$defs": dict(origin=origin, delivered=delivered), "oneOf": events}
+    for key, val in [("event", event_schema), ("input", inputs), ("output", out)]:
         files[key + ".schema.json"] = json.dumps({**schema, **val}, indent=2) + "\n"
     return files
 

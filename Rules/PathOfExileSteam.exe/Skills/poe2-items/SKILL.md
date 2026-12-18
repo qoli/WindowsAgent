@@ -62,10 +62,29 @@ indices. For example, after resolving Any 1 to tab 2:
 {"capture":{},"modifier":"WIN_AS_CTRL","confirmation":"SELL_SELECTED_FOR_GOLD","items":[{"itemName":"宿敵 利眼","tabIndex":2,"quantity":1}]}
 ```
 
-Replace the capture placeholder. Supply fingerprint for ambiguous names.
+Replace the capture placeholder. Use names of 1–80 characters and supply
+fingerprint for ambiguous names. For an exact origin the name and fingerprint
+must both match. The Harness automatically requests per-unit batch evidence.
 The command sells immediately after verification. For a price inquiry or
 conditional authorization use the separate calls instead. Completed sales
 remain committed on later failure. Never rerun a partially completed batch.
+
+### Interrupted batches
+
+Use `progress.units` from the error report. Each batch object identifies the
+original itemIndex, unitIndex within its quantity and saleIndex after tab
+grouping. Keep tabIndex and sourceRow/sourceColumn with the observed
+inventoryRow/inventoryColumn. Read withdrawal and sale independently.
+VERIFIED means the withdrawal was checked. Only SOLD confirms the sale.
+PENDING requires inspection. Never act on UNKNOWN.
+
+The client retains the invocation ID, Rule generation and cursors. After a
+watch failure it can read the original terminal record and history once.
+A matching failed or cancelled terminal and complete history allow
+NOT_ATTEMPTED for steps with no intent. Without them the remaining steps
+stay UNKNOWN. A review of history preserves the original error. Reconcile
+the affected slots, both panels and the cursor on fresh evidence before
+any further operation. Never retry or sell again because a close failed.
 
 ## Item calls
 
@@ -78,8 +97,8 @@ and unresolved cells. Mode WITHDRAW takes inputs like these:
 ```
 
 Use one to twelve whole objects. Add a fingerprint to resolve duplicate names
-or use the exact row, column, width, height and fingerprint instead of name
-and quantity. Exact origins bypass full-page review. No partial stack splitting.
+or use the exact row, column, width, height and fingerprint without quantity.
+An optional itemName at that origin is an additional required match. Exact origins bypass full-page review. No partial stack splitting.
 For a single [CHECK](../../Actions/check-item/TASK.md) provide side STASH or
 BACKPACK, tabIndex, tabCount, layout, modifier, row, column and fingerprint.
 On interruption preserve ITEM_VERIFIED, QUICK_CLICK and uncertain cell events.

@@ -55,3 +55,25 @@ that appears or disappears between checks. The 1500 ms source window
 starts before moving back to the final target and includes hover settling,
 measurement and copying. All observations still count toward the original
 300 second page deadline. No extension or replay after expiry.
+
+## Per-item evidence
+
+The Harness sets requireBatchEvidence to true. An older package that
+does not support this field must reject the request before input. The
+current package always emits batch metadata, including for older callers
+that omit the field. False is invalid.
+
+All indices are one-based. batch.itemIndex identifies the input entry.
+unitIndex counts copies within that entry. saleIndex follows actual
+execution after grouping by first appearance of each tab. QUICK_CLICK
+includes these indices, tabIndex, sourceRow and sourceColumn. It records
+intent only. ITEM_VERIFIED adds the observed inventoryRow and
+inventoryColumn. SALE_PENDING, SOLD and the corresponding sold receipt
+carry that same complete batch object. Never put item text, fingerprints,
+clipboard contents or unobserved prices into progress events.
+
+A verified withdrawal proves transfer only. SALE_PENDING without SOLD is
+unresolved. Keep prior verified items on any later failure. Only a complete,
+causally linked history with a matching failed or cancelled terminal can
+prove a later step was never attempted. Loss of contact alone leaves that
+step unknown. No history read authorizes another input.

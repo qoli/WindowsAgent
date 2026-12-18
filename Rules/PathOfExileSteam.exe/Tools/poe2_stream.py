@@ -11,7 +11,11 @@ from poe2_evidence import require
 from poe2_rule import RULE, generation, precondition
 
 RUNTIME = "windows-streaming-action-v1"
-TERMINAL = {"action.completed", "action.cancelled", "action.failed"}
+TERMINAL = {
+    "action.completed": "COMPLETED",
+    "action.cancelled": "CANCELLED",
+    "action.failed": "FAILED",
+}
 LABELS = {
     "poe2/close-vendor": "CLOSE_VENDOR",
     "poe2/vendor-trade": "VENDOR_TRADE",
@@ -102,11 +106,43 @@ def result(action, ref, *, connected=None):
     return report
 
 
+def verify_terminal(action, ref, version, report, terminal):
+    require(
+        report["state"] == terminal["payload"]["state"] == TERMINAL[terminal["type"]]
+        and report["ruleVersion"] == version
+        and report.get("output") == terminal["payload"].get("output"),
+        LABELS[action] + "_TERMINAL_MISMATCH",
+        ref,
+    )
+
+
+def read_history(action, ref, cursor, version, on_event):
+    """Read one already-terminal invocation from its original acceptance cursor."""
+    label = LABELS[action]
+    path = invocation_path(ref, label)
+    require(type(cursor) is int and cursor >= 0, label + "_CURSOR", ref)
+    client, origin = connection()
+    report = result(action, ref, connected=(client, origin))
+    require(
+        report["ruleVersion"] == version and report["state"] in TERMINAL.values(),
+        label + "_HISTORY_UNCONFIRMED",
+        ref,
+    )
+    with agent.request(
+        client, "GET", origin + path + "/events?after=" + str(cursor), 15, action + " history"
+    ) as response:
+        terminal = watch(action, response, ref, cursor, on_event)
+    verify_terminal(action, ref, version, report, terminal)
+    return report
+
+
 def invoke(
     action,
     inputs,
     *,
     on_event=None,
+    on_accepted=None,
+    on_terminal=None,
     expected_version=None,
     reviewed_rule=None,
     map_refresh=False,
@@ -140,6 +176,7 @@ def invoke(
         accepted["actionId"] == action
         and accepted["ruleId"] == RULE
         and accepted["runtime"] == RUNTIME
+        and type(cursor) is int and cursor >= 0
         and location == path
         and accepted["watch"]["url"] == events
         and accepted["stop"] == {"method": "POST", "url": path + "/stop"},
@@ -155,6 +192,8 @@ def invoke(
             label + "_VERSION_CHANGED",
             ref,
         )
+        if on_accepted is not None:
+            on_accepted(ref, cursor, accepted["ruleVersion"])
         with agent.request(
             client, "GET", origin + events, 90, action + " watch"
         ) as response:
@@ -174,13 +213,9 @@ def invoke(
             )
         raise
     report = result(action, ref, connected=(client, origin))
-    require(
-        report["state"] == terminal["payload"]["state"]
-        and report["ruleVersion"] == accepted["ruleVersion"]
-        and report.get("output") == terminal["payload"].get("output"),
-        label + "_TERMINAL_MISMATCH",
-        ref,
-    )
+    verify_terminal(action, ref, accepted["ruleVersion"], report, terminal)
+    if on_terminal is not None:
+        on_terminal(ref, report["state"])
     if terminal["type"] != "action.completed" or report["state"] != "COMPLETED":
         raise agent.ClientError(
             f"{ref} {report['state']}: {report.get('error', 'no result')}"

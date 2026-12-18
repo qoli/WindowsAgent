@@ -26,7 +26,7 @@ def wait_for(s, states):
     fail("VENDOR_TRANSITION_TIMEOUT")
 
 def event(s, phase):
-    stream.emit(type="action.poe2.vendor-trade", payload=dict(phase=phase, capturedAt=s["at"], gold=0, price=0))
+    stream.emit(type="action.poe2.vendor-trade", payload=dict(phase=phase, capturedAt=s["at"]))
 
 def locate(s, region, words):
     result = action.call(id="poe2/locate-text", inputs=dict(expectedProcessId=s["pid"], region=region, targets=words))

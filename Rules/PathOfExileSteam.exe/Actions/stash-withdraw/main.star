@@ -9,12 +9,15 @@ def elapsed(s):
     return ms
 
 def event(s, phase, item={}):
-    stream.emit(type="action.poe2.stash-withdraw", payload={
+    payload = {
         "mode": s["mode"], "phase": phase, "tabIndex": s["index"],
         "processed": s["done"], "row": item.get("row", 0), "column": item.get("column", 0),
         "inventoryRow": item.get("inventoryRow", 0), "inventoryColumn": item.get("inventoryColumn", 0),
         "capturedAt": s["stamp"], "elapsedMs": elapsed(s),
-    })
+    }
+    if "batch" in s and phase in ["QUICK_CLICK", "ITEM_VERIFIED"]:
+        payload["batch"] = s["batch"]
+    stream.emit(type="action.poe2.stash-withdraw", payload=payload)
 
 def fresh(s, obs, stamp):
     elapsed(s)
@@ -319,6 +322,9 @@ def transfer(s, req, area):
     unchanged(s)
     s["done"] += 1
     s.pop("pending")
+    if "batch" in s:
+        s["batch"] = dict(s["batch"], inventoryRow=moved["inventoryRow"], inventoryColumn=moved["inventoryColumn"])
+        moved["batch"] = s["batch"]
     event(s, "ITEM_VERIFIED", moved)
     return moved
 
@@ -364,11 +370,15 @@ def preflight(s, args):
     event(s, "READY")
     return requests, areas
 
-def withdraw(s, args):
+def withdraw(s, args, units):
     requests, areas = preflight(s, args)
+    if units and len(units) != len(requests):
+        fail("WITHDRAW_BATCH_MISMATCH")
     moved = []
     for i, req in enumerate(requests):
         room(s["bag"], requests[i:])
+        if units:
+            s["batch"] = dict(units[i], tabIndex=s["index"], sourceRow=req["row"], sourceColumn=req["column"])
         moved.append(transfer(s, req, areas[i]))
     event(s, "VERIFIED")
     return {"result": "VERIFIED", "items": moved, "verified": s["done"]}
@@ -388,9 +398,9 @@ def begin_withdrawal(args, after=""):
     s["stash"], s["bag"] = board(s)
     return s
 
-def withdraw_page(args, after=""):
+def withdraw_page(args, after="", units=[]):
     s = begin_withdrawal(args, after)
-    result = review(s) if s["mode"] == "REVIEW" else withdraw(s, args)
+    result = review(s) if s["mode"] == "REVIEW" else withdraw(s, args, units)
     return dict(result, schemaVersion=1, source="resident-wgc", processId=s["pid"], layout=s["layout"],
                 tabIndex=s["index"], tabCount=s["tabs"], mode=s["mode"], modifier=s["modifier"],
                 verifiedAt=s["stamp"], elapsedMs=elapsed(s))

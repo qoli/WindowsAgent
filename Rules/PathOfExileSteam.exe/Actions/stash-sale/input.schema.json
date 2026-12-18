@@ -92,6 +92,9 @@
     },
     "requireFullBag": {
       "type": "boolean"
+    },
+    "requireBatchEvidence": {
+      "const": true
     }
   }
 }

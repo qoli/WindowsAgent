@@ -277,7 +277,12 @@ The PC stream calls the navigation Actions directly. Its
 [build script](stash_sale/build.py) includes the same withdrawal, audit
 and sale functions as the standalone packages without rewriting them.
 Run it after a shared function or schema change and use `--check` in tests.
-The stream uses DIRECT without price or balance OCR. To sell an approved
+The Harness requests `requireBatchEvidence` so an older package rejects
+the call before moving anything. The stream uses DIRECT without amount OCR.
+Track each one-based itemIndex and unitIndex across withdrawal and sale.
+A failed watch can make one read-only check of the original invocation
+and event history. See [interruption handling](../Skills/poe2-items/SKILL.md#interrupted-batches).
+To sell an approved
 backpack item independently use mode DIRECT with the PREVIEW inputs below
 plus confirmation SELL_ONE_FOR_GOLD. Require SOLD and the exact bag change.
 For independent steps or a quote without a sale use the following calls.

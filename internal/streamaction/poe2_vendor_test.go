@@ -299,6 +299,9 @@ func TestVendorActions(t *testing.T) {
 			}
 			pending, sold := 0, 0
 			for _, raw := range rep.payloads {
+				if p != sale && (strings.Contains(string(raw), `"price"`) || strings.Contains(string(raw), `"gold"`)) {
+					t.Fatalf("unobserved amounts in %s", raw)
+				}
 				var e struct{ Phase string }
 				if err := json.Unmarshal(raw, &e); err != nil {
 					t.Fatal(err)

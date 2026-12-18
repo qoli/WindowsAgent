@@ -1,5 +1,107 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "saleIndex",
+        "itemIndex",
+        "unitIndex",
+        "tabIndex",
+        "sourceRow",
+        "sourceColumn"
+      ],
+      "properties": {
+        "saleIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "itemIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "unitIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "tabIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "sourceRow": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "sourceColumn": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        }
+      }
+    },
+    "delivered": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "saleIndex",
+        "itemIndex",
+        "unitIndex",
+        "tabIndex",
+        "sourceRow",
+        "sourceColumn",
+        "inventoryRow",
+        "inventoryColumn"
+      ],
+      "properties": {
+        "saleIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "itemIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "unitIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "tabIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "sourceRow": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "sourceColumn": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "inventoryRow": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "inventoryColumn": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        }
+      }
+    }
+  },
   "oneOf": [
     {
       "type": "object",
@@ -91,8 +193,79 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 300000
+            },
+            "batch": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/origin"
+                },
+                {
+                  "$ref": "#/$defs/delivered"
+                }
+              ]
             }
-          }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "phase": {
+                    "const": "QUICK_CLICK"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "batch"
+                ],
+                "properties": {
+                  "batch": {
+                    "$ref": "#/$defs/origin"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "phase": {
+                    "const": "ITEM_VERIFIED"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "batch"
+                ],
+                "properties": {
+                  "batch": {
+                    "$ref": "#/$defs/delivered"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "phase": {
+                    "not": {
+                      "enum": [
+                        "QUICK_CLICK",
+                        "ITEM_VERIFIED"
+                      ]
+                    }
+                  }
+                }
+              },
+              "then": {
+                "not": {
+                  "required": [
+                    "batch"
+                  ]
+                }
+              }
+            }
+          ]
         }
       }
     },
@@ -162,7 +335,8 @@
           "additionalProperties": false,
           "required": [
             "phase",
-            "capturedAt"
+            "capturedAt",
+            "batch"
           ],
           "properties": {
             "phase": {
@@ -176,6 +350,9 @@
               "minLength": 20,
               "maxLength": 48,
               "pattern": "Z$"
+            },
+            "batch": {
+              "$ref": "#/$defs/delivered"
             }
           }
         }
