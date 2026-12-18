@@ -6,6 +6,11 @@
       "runtime": "ppocr-onnx-dml-text-regions-worker-v1",
       "residency": "while-rule-active",
       "artifactId": "ppocrv6-small-det-onnx-official"
+    },
+    "ocr/w480": {
+      "runtime": "ppocr-onnx-dml-worker-v1",
+      "residency": "while-rule-active",
+      "artifactId": "ppocrv6-small-rec-onnx-official-w480"
     }
   },
   "actions": {
@@ -778,6 +783,33 @@
         "completion": "stream",
         "lifecycle": "linear",
         "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/locate-text": {
+      "path": "Actions/locate-text",
+      "runtime": "windows-composite-action-v1",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/nameplate-text": {
+      "path": "Actions/nameplate-text",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/short-line-crop": {
+      "path": "Actions/short-line-crop",
+      "runtime": "windows-pure-decision-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
       },
       "registrableAs": []
     }

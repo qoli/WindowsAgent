@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "title": "Read upper HUD nameplates",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {
+    "x": 720,
+    "y": 72,
+    "w": 480,
+    "h": 180
+  },
+  "sampling": "native",
+  "maxPixels": 153600,
+  "leftContextWidth": 1,
+  "verticalPadding": 0
+}

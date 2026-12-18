@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "region": {
+      "enum": [
+        "NAMEPLATES",
+        "DIALOGUE",
+        "STASH_LABELS"
+      ]
+    },
+    "capturedAt": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48
+    },
+    "source": {
+      "const": "PP-OCRv6/DirectML"
+    },
+    "matches": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "state": {
+            "enum": [
+              "FOUND",
+              "AMBIGUOUS",
+              "MISSING",
+              "UNCERTAIN"
+            ]
+          },
+          "box": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2560
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1440
+              },
+              "left": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2560
+              },
+              "top": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1440
+              },
+              "right": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2560
+              },
+              "bottom": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1440
+              },
+              "recognitionConfidence": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "detectionConfidence": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "refined": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "text",
+              "x",
+              "y",
+              "left",
+              "top",
+              "right",
+              "bottom",
+              "recognitionConfidence",
+              "detectionConfidence",
+              "refined"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "target",
+          "state"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "lines": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "x": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2560
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1440
+          },
+          "left": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2560
+          },
+          "top": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1440
+          },
+          "right": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2560
+          },
+          "bottom": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1440
+          },
+          "recognitionConfidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "detectionConfidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "refined": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "text",
+          "x",
+          "y",
+          "left",
+          "top",
+          "right",
+          "bottom",
+          "recognitionConfidence",
+          "detectionConfidence",
+          "refined"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "processId",
+    "region",
+    "capturedAt",
+    "source",
+    "matches",
+    "lines"
+  ],
+  "additionalProperties": false
+}

@@ -587,8 +587,8 @@ def close_panel_main(stage_args):
     fail("SNAPSHOT_PANEL_MISMATCH: expected fresh HUD")
 
 # Stage vendor-trade
-def vendor_trade_observe(s, mode="PANEL"):
-    r = action.call(id="poe2/observe-vendor", inputs={"expectedProcessId": s["pid"], "mode": mode})
+def vendor_trade_observe(s):
+    r = action.call(id="poe2/observe-vendor", inputs={"expectedProcessId": s["pid"], "mode": "PANEL"})
     vendor_trade_fresh(s, r)
     return r
 
@@ -615,103 +615,120 @@ def vendor_trade_wait_for(s, states):
 def vendor_trade_event(s, phase):
     stream.emit(type="action.poe2.vendor-trade", payload=dict(phase=phase, capturedAt=s["at"], gold=0, price=0))
 
-def vendor_trade_click(s, phase, x, y, expected):
-    start = task.elapsed_milliseconds()
-    r = vendor_trade_observe(s, "LABEL" if phase == "LABEL" else "PANEL")
-    if r["state"] != expected or task.elapsed_milliseconds()-start > 1500:
-        fail("VENDOR_CONTROL_CHANGED")
-    if phase == "LABEL" and (x,y) != (r["x"],r["y"]):
-        fail("VENDOR_LABEL_MOVED")
-    vendor_trade_event(s, phase)
-    action.call(id="poe2/vendor-click", inputs=dict(expectedProcessId=s["pid"], x=x*3//4, y=y*3//4))
+def vendor_trade_locate(s, region, words):
+    result = action.call(id="poe2/locate-text", inputs=dict(expectedProcessId=s["pid"], region=region, targets=words))
+    vendor_trade_fresh(s,result)
+    if result["region"] != region or result["source"] != "PP-OCRv6/DirectML" or [m["target"] for m in result["matches"]] != words:
+        fail("VENDOR_TEXT_SOURCE")
+    points = []
+    for match in result["matches"]:
+        if match["state"] == "AMBIGUOUS":
+            fail("VENDOR_AMBIGUOUS: "+match["target"])
+        if match["state"] != "FOUND":
+            return None
+        b = match["box"]
+        if b["bottom"]-b["top"] < 12 or b["bottom"]-b["top"] > 54 or b["right"]-b["left"] < 24:
+            fail("VENDOR_TEXT_SIZE")
+        points.append((b["x"],b["y"]))
+    return points
 
-def vendor_trade_dialogue(s):
-    data = action.call(id="poe2/vendor-dialogue", inputs={})
-    e, m = data["evidence"], data["models"]
-    f = e["frame"]
-    if (f["foreground"]["executableName"].lower() != "pathofexilesteam.exe" or
-        (f["width"],f["height"]) != (2560,1440) or (e["image"]["width"],e["image"]["height"]) != (544,480) or
-        m["provider"] != "DirectML" or m["adapterIndex"] != 0 or
-        m["detectionArtifactId"] != "ppocrv6-small-det-onnx-official" or
-        m["recognitionArtifactId"] != "ppocrv6-small-rec-onnx-official-w480"):
-        fail("VENDOR_OCR_SOURCE")
-    vendor_trade_fresh(s, dict(processId=f["foreground"]["processId"], capturedAt=e["capturedAt"]))
-    names = [r for r in data["regions"] if r["text"].strip().replace(" ", "") == "多里亞尼"]
-    if not names:
+def vendor_trade_label(s):
+    p = vendor_trade_locate(s,"NAMEPLATES",["多里亞尼"])
+    if not p:
         return None
-    if len(names) != 1 or names[0]["recognitionConfidence"] < 0.85 or names[0]["detectionConfidence"] < 0.65:
-        fail("VENDOR_DIALOGUE_UNCERTAIN")
-    xs = [p["x"] for p in names[0]["points"]]
-    ys = [p["y"] for p in names[0]["points"]]
-    cx,cy = 1080+int((min(xs)+max(xs))/2),480+int((min(ys)+max(ys))/2)
-    if (min(xs)<0 or max(xs)>544 or min(ys)<0 or max(ys)>480 or max(ys)-min(ys)<14 or max(ys)-min(ys)>48 or
-        cx<1140 or cx>1260 or cy<480 or cy>600):
-        fail("VENDOR_DIALOGUE_BOX")
-    start = task.elapsed_milliseconds()
-    r = action.call(id="poe2/observe-vendor", inputs=dict(expectedProcessId=s["pid"],mode="ANCHOR",anchorX=cx,anchorY=cy))
-    vendor_trade_fresh(s,r)
-    if task.elapsed_milliseconds()-start > 1500:
-        fail("VENDOR_ANCHOR_TIMEOUT")
-    if r["state"] != "DIALOGUE":
+    x,y = p[0]
+    if not (1072 <= x and x <= 1360 and 147 <= y and y <= 283):
+        fail("VENDOR_LABEL_LAYOUT")
+    return p
+
+def vendor_trade_dialogue(s, word):
+    p = vendor_trade_locate(s,"DIALOGUE",["多里亞尼",word])
+    if not p:
         return None
-    x,y = r["x"],r["y"]
-    if abs(x-cx-278)>8 or abs(y-cy-282)>9 or x<1424 or y<736:
+    cx,cy = p[0]
+    x,y = p[1]
+    if not (1120 <= cx and cx <= 1300 and 490 <= cy and cy <= 630 and 1424 <= x and x <= 1600 and 735 <= y and y <= 945 and cy < y):
         fail("VENDOR_DIALOGUE_LAYOUT")
-    return {"購買或販賣物品":(x,y),"再會":(x+54,y+64)}
+    return p
 
-def vendor_trade_verify_dialogue(s, phase):
-    first = None
+def vendor_trade_stable(before, after):
+    if not before or not after or any([abs(x-u)>4 or abs(y-v)>4 for (x,y),(u,v) in zip(before,after)]):
+        fail("VENDOR_TEXT_MOVED")
+
+def vendor_trade_press(s, phase, point):
+    vendor_trade_event(s, phase)
+    action.call(id="poe2/vendor-click", inputs=dict(expectedProcessId=s["pid"],x=point[0]*3//4,y=point[1]*3//4))
+
+def vendor_trade_verify_dialogue(s, phase, first=None):
+    word = "再會" if phase=="GOODBYE" else "購買或販賣物品"
     for attempt in range(6):
-        task.sleep(milliseconds=300)
-        current = vendor_trade_dialogue(s)
+        task.sleep(milliseconds=250)
+        current = vendor_trade_dialogue(s, word)
         if current and first:
-            for word in current:
-                if any([abs(current[word][i]-first[word][i])>3 for i in [0,1]]):
-                    fail("VENDOR_DIALOGUE_MOVED")
+            vendor_trade_stable(first,current)
             if phase != "CHECK":
-                x,y = current["購買或販賣物品" if phase=="TRADE" else "再會"]
-                vendor_trade_event(s, phase)
-                action.call(id="poe2/vendor-click", inputs=dict(expectedProcessId=s["pid"], x=x*3//4, y=y*3//4))
+                vendor_trade_press(s,phase,current[1])
             return
         first = current
-    fail("VENDOR_DIALOGUE_MISSING")
+    fail("VENDOR_DIALOGUE_MISSING: "+word)
+
+def vendor_trade_close_shop(s):
+    vendor_trade_require_ui(s,"INVENTORY")
+    tab = vendor_trade_observe(s)["state"]
+    if tab not in ["SHOP","BUYBACK"]:
+        fail("VENDOR_NOT_OPEN")
+    start = task.elapsed_milliseconds()
+    if vendor_trade_observe(s)["state"] != tab or task.elapsed_milliseconds()-start > 1500:
+        fail("VENDOR_CONTROL_CHANGED")
+    vendor_trade_press(s,"CLOSE",(1268,270))
+    vendor_trade_verify_dialogue(s,"GOODBYE")
+    task.sleep(milliseconds=600)
+    for attempt in range(3):
+        if attempt:
+            task.sleep(milliseconds=200)
+        vendor_trade_require_ui(s,"HUD")
+        state = vendor_trade_observe(s)["state"]
+        if state not in ["UNKNOWN","DIALOGUE"]:
+            fail("VENDOR_DIALOGUE_REMAINS")
+        if state=="DIALOGUE" or vendor_trade_dialogue(s,"再會"):
+            if attempt==2:
+                fail("VENDOR_DIALOGUE_REMAINS")
+            continue
+        if vendor_trade_label(s):
+            return
+    fail("VENDOR_HUD_LABEL_MISSING")
 
 def vendor_trade_main(stage_args):
     mode = stage_args["mode"]
-    s = {"pid": stage_args["expectedProcessId"], "at": ""}
+    s = {"pid":stage_args["expectedProcessId"],"at":""}
     if mode == "CHECK":
-        vendor_trade_verify_dialogue(s, "CHECK")
+        vendor_trade_verify_dialogue(s,"CHECK")
         state = "DIALOGUE"
     elif mode == "OPEN":
-        vendor_trade_require_ui(s, "HUD")
-        if vendor_trade_observe(s)["state"] in ["SHOP","BUYBACK"]:
+        vendor_trade_require_ui(s,"HUD")
+        panel = vendor_trade_observe(s)["state"]
+        if panel in ["SHOP","BUYBACK"]:
             fail("VENDOR_ALREADY_OPEN")
-        if not vendor_trade_dialogue(s):
-            point = vendor_trade_observe(s, "LABEL")
-            if point["state"] != "LABEL":
+        first = vendor_trade_dialogue(s,"購買或販賣物品")
+        if not first and panel != "DIALOGUE":
+            initial = vendor_trade_label(s)
+            if not initial:
                 fail("VENDOR_NO_LABEL")
-            vendor_trade_require_ui(s, "HUD")
-            vendor_trade_click(s, "LABEL", point["x"], point["y"], "LABEL")
-        vendor_trade_verify_dialogue(s, "TRADE")
-        vendor_trade_wait_for(s, ["SHOP"])
-        vendor_trade_require_ui(s, "INVENTORY")
+            vendor_trade_require_ui(s,"HUD")
+            latest = vendor_trade_label(s)
+            vendor_trade_stable(initial, latest)
+            vendor_trade_press(s,"LABEL",latest[0])
+        vendor_trade_verify_dialogue(s,"TRADE",first)
+        vendor_trade_wait_for(s,["SHOP"])
+        vendor_trade_require_ui(s,"INVENTORY")
         if vendor_trade_observe(s)["state"] != "SHOP":
             fail("VENDOR_NOT_OPEN")
         state = "SHOP"
     else:
-        vendor_trade_require_ui(s, "INVENTORY")
-        tab = vendor_trade_observe(s)["state"]
-        if tab not in ["SHOP", "BUYBACK"]:
-            fail("VENDOR_NOT_OPEN")
-        vendor_trade_click(s, "CLOSE", 1268, 270, tab)
-        vendor_trade_verify_dialogue(s, "GOODBYE")
-        task.sleep(milliseconds=600)
-        vendor_trade_require_ui(s, "HUD")
-        if vendor_trade_observe(s)["state"] != "UNKNOWN" or vendor_trade_dialogue(s) or vendor_trade_observe(s, "LABEL")["state"] != "LABEL":
-            fail("VENDOR_NOT_CLOSED")
+        vendor_trade_close_shop(s)
         state = "HUD"
-    vendor_trade_event(s, "VERIFIED")
-    return dict(mode=mode, state=state, source="resident-wgc", processId=s["pid"], verifiedAt=s["at"])
+    vendor_trade_event(s,"VERIFIED")
+    return dict(mode=mode,state=state,source="resident-wgc",processId=s["pid"],verifiedAt=s["at"])
 
 # Stage backpack-audit
 backpack_audit_X = [1731,1801,1871,1942,2012,2082,2152,2222,2293,2363,2433,2503]
@@ -965,8 +982,9 @@ def vendor_sale_main(stage_args):
     return receipt
 
 # Stage close-vendor
-def close_vendor_observe(s, mode="PANEL"):
-    r = action.call(id="poe2/observe-vendor", inputs={"expectedProcessId": s["pid"], "mode": mode})
+# Generated from vendor-trade by Tools/stash_sale/build.py.
+def close_vendor_observe(s):
+    r = action.call(id="poe2/observe-vendor", inputs={"expectedProcessId": s["pid"], "mode": "PANEL"})
     close_vendor_fresh(s, r)
     return r
 
@@ -982,70 +1000,84 @@ def close_vendor_require_ui(s, expected):
     if r["inputMode"] != "KEYBOARD" or r["panel"] != expected:
         fail("VENDOR_UI_CHANGED")
 
+def close_vendor_wait_for(s, states):
+    for attempt in range(6):
+        task.sleep(milliseconds=300)
+        state = close_vendor_observe(s)["state"]
+        if state in states:
+            return state
+    fail("VENDOR_TRANSITION_TIMEOUT")
+
 def close_vendor_event(s, phase):
     stream.emit(type="action.poe2.close-vendor", payload=dict(phase=phase, capturedAt=s["at"], gold=0, price=0))
 
-def close_vendor_dialogue(s):
-    data = action.call(id="poe2/vendor-dialogue", inputs={})
-    e, m = data["evidence"], data["models"]
-    f = e["frame"]
-    if (f["foreground"]["executableName"].lower() != "pathofexilesteam.exe" or
-        (f["width"],f["height"]) != (2560,1440) or (e["image"]["width"],e["image"]["height"]) != (544,480) or
-        m["provider"] != "DirectML" or m["adapterIndex"] != 0 or
-        m["detectionArtifactId"] != "ppocrv6-small-det-onnx-official" or
-        m["recognitionArtifactId"] != "ppocrv6-small-rec-onnx-official-w480"):
-        fail("VENDOR_OCR_SOURCE")
-    close_vendor_fresh(s, dict(processId=f["foreground"]["processId"], capturedAt=e["capturedAt"]))
-    names = [r for r in data["regions"] if r["text"].strip().replace(" ", "") == "多里亞尼"]
-    if not names:
-        return None
-    if len(names) != 1 or names[0]["recognitionConfidence"] < 0.85 or names[0]["detectionConfidence"] < 0.65:
-        fail("VENDOR_DIALOGUE_UNCERTAIN")
-    xs = [p["x"] for p in names[0]["points"]]
-    ys = [p["y"] for p in names[0]["points"]]
-    cx,cy = 1080+int((min(xs)+max(xs))/2),480+int((min(ys)+max(ys))/2)
-    if (min(xs)<0 or max(xs)>544 or min(ys)<0 or max(ys)>480 or max(ys)-min(ys)<14 or max(ys)-min(ys)>48 or
-        cx<1140 or cx>1260 or cy<480 or cy>600):
-        fail("VENDOR_DIALOGUE_BOX")
-    start = task.elapsed_milliseconds()
-    r = action.call(id="poe2/observe-vendor", inputs=dict(expectedProcessId=s["pid"],mode="ANCHOR",anchorX=cx,anchorY=cy))
-    close_vendor_fresh(s,r)
-    if task.elapsed_milliseconds()-start > 1500:
-        fail("VENDOR_ANCHOR_TIMEOUT")
-    if r["state"] != "DIALOGUE":
-        return None
-    x,y = r["x"],r["y"]
-    if abs(x-cx-278)>8 or abs(y-cy-282)>9 or x<1424 or y<736:
-        fail("VENDOR_DIALOGUE_LAYOUT")
-    return {"購買或販賣物品":(x,y),"再會":(x+54,y+64)}
+def close_vendor_locate(s, region, words):
+    result = action.call(id="poe2/locate-text", inputs=dict(expectedProcessId=s["pid"], region=region, targets=words))
+    close_vendor_fresh(s,result)
+    if result["region"] != region or result["source"] != "PP-OCRv6/DirectML" or [m["target"] for m in result["matches"]] != words:
+        fail("VENDOR_TEXT_SOURCE")
+    points = []
+    for match in result["matches"]:
+        if match["state"] == "AMBIGUOUS":
+            fail("VENDOR_AMBIGUOUS: "+match["target"])
+        if match["state"] != "FOUND":
+            return None
+        b = match["box"]
+        if b["bottom"]-b["top"] < 12 or b["bottom"]-b["top"] > 54 or b["right"]-b["left"] < 24:
+            fail("VENDOR_TEXT_SIZE")
+        points.append((b["x"],b["y"]))
+    return points
 
-def close_vendor_main(stage_args):
-    s = {"pid":stage_args["expectedProcessId"],"at":""}
-    close_vendor_require_ui(s, "INVENTORY")
+def close_vendor_label(s):
+    p = close_vendor_locate(s,"NAMEPLATES",["多里亞尼"])
+    if not p:
+        return None
+    x,y = p[0]
+    if not (1072 <= x and x <= 1360 and 147 <= y and y <= 283):
+        fail("VENDOR_LABEL_LAYOUT")
+    return p
+
+def close_vendor_dialogue(s, word):
+    p = close_vendor_locate(s,"DIALOGUE",["多里亞尼",word])
+    if not p:
+        return None
+    cx,cy = p[0]
+    x,y = p[1]
+    if not (1120 <= cx and cx <= 1300 and 490 <= cy and cy <= 630 and 1424 <= x and x <= 1600 and 735 <= y and y <= 945 and cy < y):
+        fail("VENDOR_DIALOGUE_LAYOUT")
+    return p
+
+def close_vendor_stable(before, after):
+    if not before or not after or any([abs(x-u)>4 or abs(y-v)>4 for (x,y),(u,v) in zip(before,after)]):
+        fail("VENDOR_TEXT_MOVED")
+
+def close_vendor_press(s, phase, point):
+    close_vendor_event(s, phase)
+    action.call(id="poe2/vendor-click", inputs=dict(expectedProcessId=s["pid"],x=point[0]*3//4,y=point[1]*3//4))
+
+def close_vendor_verify_dialogue(s, phase, first=None):
+    word = "再會" if phase=="GOODBYE" else "購買或販賣物品"
+    for attempt in range(6):
+        task.sleep(milliseconds=250)
+        current = close_vendor_dialogue(s, word)
+        if current and first:
+            close_vendor_stable(first,current)
+            if phase != "CHECK":
+                close_vendor_press(s,phase,current[1])
+            return
+        first = current
+    fail("VENDOR_DIALOGUE_MISSING: "+word)
+
+def close_vendor_close_shop(s):
+    close_vendor_require_ui(s,"INVENTORY")
     tab = close_vendor_observe(s)["state"]
     if tab not in ["SHOP","BUYBACK"]:
         fail("VENDOR_NOT_OPEN")
     start = task.elapsed_milliseconds()
     if close_vendor_observe(s)["state"] != tab or task.elapsed_milliseconds()-start > 1500:
         fail("VENDOR_CONTROL_CHANGED")
-    close_vendor_event(s, "CLOSE")
-    action.call(id="poe2/vendor-click", inputs=dict(expectedProcessId=s["pid"],x=951,y=202))
-    first = None
-    dismissed = False
-    for attempt in range(6):
-        task.sleep(milliseconds=300)
-        current = close_vendor_dialogue(s)
-        if current and first:
-            x,y = current["再會"]
-            if abs(x-first[0])>3 or abs(y-first[1])>3:
-                fail("VENDOR_DIALOGUE_MOVED")
-            close_vendor_event(s, "GOODBYE")
-            action.call(id="poe2/vendor-click", inputs=dict(expectedProcessId=s["pid"],x=x*3//4,y=y*3//4))
-            dismissed = True
-            break
-        first = current["再會"] if current else None
-    if not dismissed:
-        fail("VENDOR_DIALOGUE_MISSING")
+    close_vendor_press(s,"CLOSE",(1268,270))
+    close_vendor_verify_dialogue(s,"GOODBYE")
     task.sleep(milliseconds=600)
     for attempt in range(3):
         if attempt:
@@ -1054,16 +1086,19 @@ def close_vendor_main(stage_args):
         state = close_vendor_observe(s)["state"]
         if state not in ["UNKNOWN","DIALOGUE"]:
             fail("VENDOR_DIALOGUE_REMAINS")
-        if state == "DIALOGUE" or close_vendor_dialogue(s):
-            if attempt == 2:
+        if state=="DIALOGUE" or close_vendor_dialogue(s,"再會"):
+            if attempt==2:
                 fail("VENDOR_DIALOGUE_REMAINS")
             continue
-        if close_vendor_observe(s,"LABEL")["state"] == "LABEL":
-            break
-        if attempt == 2:
-            fail("VENDOR_HUD_LABEL_MISSING")
+        if close_vendor_label(s):
+            return
+    fail("VENDOR_HUD_LABEL_MISSING")
+
+def close_vendor_main(stage_args):
+    s = {"pid":stage_args["expectedProcessId"],"at":""}
+    close_vendor_close_shop(s)
     close_vendor_event(s,"VERIFIED")
-    return dict(mode="CLOSE",state="HUD",processId=s["pid"],source="resident-wgc",verifiedAt=s["at"])
+    return dict(mode="CLOSE",state="HUD",source="resident-wgc",processId=s["pid"],verifiedAt=s["at"])
 
 # Parent owns the only invocation. Every stage uses the pinned PID and Rule.
 def stage(name, count):

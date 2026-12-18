@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "crop",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "null"
+        },
+        "reason": {
+          "enum": [
+            "AMBIGUOUS",
+            "NO_SHORT_LINE"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "regionIndex",
+        "crop",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "regionIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2048
+        },
+        "crop": {
+          "type": "object",
+          "required": [
+            "x",
+            "y",
+            "w",
+            "h"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2048
+            },
+            "y": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2048
+            },
+            "w": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2048
+            },
+            "h": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2048
+            }
+          }
+        },
+        "reason": {
+          "const": "SHORT_LINE"
+        }
+      }
+    }
+  ]
+}

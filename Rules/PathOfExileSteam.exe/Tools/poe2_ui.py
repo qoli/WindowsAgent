@@ -13,8 +13,9 @@ from poe2_rule import RULE, generation, precondition
 OBSERVE = "poe2/observe-ui"
 VENDOR = "poe2/observe-vendor"
 FINITE = "windows-composite-action-v1"
-READERS = {OBSERVE: FINITE, VENDOR: "windows-observation-v1"}
+READERS = {"poe2/locate-text": FINITE, OBSERVE: FINITE, VENDOR: "windows-observation-v1"}
 PARAMETERS = {
+    "poe2/locate-text": ("region", "targets"),
     OBSERVE: (),
     VENDOR: ("mode",),
     "poe2/close-vendor": (),

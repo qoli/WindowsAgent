@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "version": 4,
+  "title": "Locate UI text in one PP-OCRv6 frame",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "eventSchema": "event.schema.json",
+  "limits": {
+    "maxSteps": 650000,
+    "maxOutputBytes": 64000,
+    "maxEventBytes": 2048,
+    "maxSleepMs": 750
+  },
+  "entrypoint": "main.star",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json",
+    "event.schema.json"
+  ]
+}

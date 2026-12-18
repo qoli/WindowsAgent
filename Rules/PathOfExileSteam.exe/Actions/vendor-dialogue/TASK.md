@@ -1,5 +1,7 @@
-# Read Doryani dialogue text
+# Read central dialogue labels
 
-Internal read-only native PP-OCRv6 DirectML crop at (1080,480), 544×480.
-Boxes are crop-local. Only vendor-trade interprets the Traditional Chinese
-name, trade and goodbye together. Text alone does not authorize input.
+Use PP-OCRv6 DirectML with reference sampling (810,360), 408×360.
+After detection run short-line-crop on that frame. If it identifies one
+compact choice, read it with the aspect-preserving w480 line recognizer.
+locate-text uses that observation instead of stretched recognition for that
+box. Do not combine evidence from different frames or choose by expected text.

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "version": 1,
+  "title": "Select a short OCR line from detected options",
+  "entrypoint": "main.star",
+  "taskDocument": "TASK.md",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "permissions": {
+    "memory": null,
+    "file": null
+  },
+  "limits": {
+    "maxSteps": 200000,
+    "wallTimeMs": 1000,
+    "maxResultBytes": 2048,
+    "maxLogBytes": 512
+  },
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json"
+  ]
+}

@@ -58,6 +58,10 @@ func (w *saleWorld) Call(ctx context.Context, id string, in snapshotObject) (jso
 		return json.Marshal(snapshotObject{"status": "FRESH", "fingerprint": hash, "fields": []string{"手套", "稀有", "同名測試"}, "sections": [][]string{{},
 			{"物品等級: 15"}}})
 	}
+	if id == "poe2/locate-text" && in["region"] == "NAMEPLATES" && w.shop.sales == 1 && (w.shop.fault == "no-label" || (w.shop.fault == "late-label" && !w.labelLag)) {
+		w.labelLag = true
+		return json.Marshal(snapshotObject{"processId": 7, "capturedAt": w.shop.stamp(), "source": "PP-OCRv6/DirectML", "region": "NAMEPLATES", "matches": []snapshotObject{{"target": "多里亞尼", "state": "MISSING"}}})
+	}
 	if id == "poe2/observe-ui" && w.shop.fault == "slow-hud" && !w.hudLag {
 		w.hudLag = true
 		return json.Marshal(snapshotObject{"panel": "STASH", "processId": 7, "inputMode": "KEYBOARD", "capturedAt": w.stash.stamp()})
@@ -80,9 +84,6 @@ func (w *saleWorld) Call(ctx context.Context, id string, in snapshotObject) (jso
 				cells[0] = "OCCUPIED"
 				w.gridLag = true
 			}
-		} else if in["mode"] == "LABEL" && w.shop.sales == 1 && (w.shop.fault == "no-label" || (w.shop.fault == "late-label" && !w.labelLag)) {
-			w.labelLag = true
-			out["state"] = "UNKNOWN"
 		}
 		return json.Marshal(out)
 	}
