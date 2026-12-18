@@ -17,11 +17,13 @@ def read(boxes):
     return dict(processId=fg["processId"],capturedAt=f["capturedAt"],source="resident-wgc"), data
 
 def cell(pixels):
-    dark,mid,bright,color = 0,0,0,0
+    dark,mid,bright,color,blue = 0,0,0,0,0
     for y in range(0,56,2):
         for x in range(0,56,2):
             v = pixels[y*56+x]
             r,g,b = v//65536,v//256%256,v%256
+            if b>max(r,g)+28:
+                blue += 1
             total = r+g+b
             if total < 24:
                 dark += 1
@@ -33,7 +35,11 @@ def cell(pixels):
                 color += 1
     if 50 <= dark and dark <= 124 and 440 <= mid and mid <= 600 and bright <= 4 and color <= 2:
         return "EMPTY"
-    return "OCCUPIED" if color > 350 and dark < 130 else "UNKNOWN"
+    if color > 350 and dark < 130:
+        return "OCCUPIED"
+    if blue>=40 and color>200 and bright>200 and dark<100:
+        return "ICON"
+    return "UNKNOWN"
 
 # Compare broad vertical stroke densities on light backgrounds. Require
 # both title glyphs, the separator gap and the entire earnings caption.
@@ -62,7 +68,14 @@ def shop(data):
         if not any([l<=x and x<=r and t<=y and y<=b for x,y in lit]):
             return "UNKNOWN"
     cells = [cell(p) for p in data[4:]]
-    return cells[0] if all([c==cells[0] for c in cells]) else "UNKNOWN"
+    if all([c=="EMPTY" for c in cells]):
+        return "EMPTY"
+    # Socket rims can mask the middle row only. Both outer rows must
+    # independently pass the full threshold, with positive icon evidence inside.
+    for i,c in enumerate(cells):
+        if c!="OCCUPIED" and not (len(cells)==6 and i in [2,3] and c=="ICON"):
+            return "UNKNOWN"
+    return "OCCUPIED"
 
 def field(p,button):
     selected,caret,extra = 0,0,0
@@ -114,15 +127,20 @@ def patch(p,x,y):
             total+=3*(v//65536)+6*(v//256%256)+v%256
     return total//160
 
-def matching_icons(target,modal,dx,dy):
+def matching_icons(target,modal,dx,dy,tall):
     # Compare local means at the shop and dialog scales. Skip the cursor.
     n,sx,sy,xx,yy,xy=0,0,0,0,0,0
-    for j in range(-56,56,8):
+    # Three-row items can have two socket rims covering the middle.
+    # Always measure both outer bands for this geometry, never retry a score.
+    rows=range(-80,81,8) if tall else range(-56,56,8)
+    for j in rows:
         for i in range(-48,48,8):
-            if i>=-8 and j>=-8:
+            if tall and abs(j)<40:
+                continue
+            if i>=-8 and j>=-8 and (not tall or j<48):
                 continue
             x=patch(target,dx+i,dy+j)
-            y=patch(modal,56+(i*64+35)//70,62+(j*64+35)//70)
+            y=patch(modal,56+(i*64+35)//70,(90 if tall else 62)+(j*64+35)//70)
             n,sx,sy=n+1,sx+x,sy+y
             xx,yy,xy=xx+x*x,yy+y*y,xy+x*y
     vx,vy,cov=n*xx-sx*sx,n*yy-sy*sy,n*xy-sx*sy
@@ -136,12 +154,21 @@ def main(ctx):
             return job.fail(code="MERCHANT_BOUNDS",message="Editor target exceeds grid")
         y=872 if h==2 else 904
         cx,cy=23+70*a["column"],215+70*(a["row"]-1)+35*h
-        left,top=cx//4*4-56,cy//4*4-60
+        extent=176 if h==3 else 124
+        left,top=cx//4*4-56,cy//4*4-(88 if h==3 else 60)
         r,data=read([(980,y-16,60,32),(1408,y-20,164,36),(420,180,48,28),
-                     (left,top,112,124),(1224,692,112,124)])
-        if not dimmed_tab(data[2]) or not matching_icons(data[3],data[4],cx-left,cy-top):
+                     (left,top,112,extent),(1224,664 if h==3 else 692,112,extent)])
+        if not dimmed_tab(data[2]) or not matching_icons(data[3],data[4],cx-left,cy-top,h==3):
             return dict(r,state="UNKNOWN")
-        return dict(r,state=field(data[0],data[1]))
+        # Only a dark, empty field with the disabled grey button may
+        # be sampled again. It is not proof of keyboard focus.
+        p,button=data[0],data[1]
+        grey=len([v for v in button if min(v//65536,v//256%256,v%256)>175 and abs(v//65536-v%256)<24])
+        if grey>=650 and not any([v//256%256>60 for i,v in enumerate(p) if i%60!=5]):
+            if all([v//256%256<=60 for v in p]):
+                return dict(r,state="BLANK")
+            return dict(r,state="CARET" if field(p,button)=="FOCUSED" else "UNKNOWN")
+        return dict(r,state=field(p,button))
     if a["mode"]=="FIELD":
         y = 872 if h==2 else 904
         r,data = read([(980,y-16,60,32),(1408,y-20,164,36)])

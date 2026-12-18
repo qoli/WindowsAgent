@@ -29,7 +29,9 @@
         "FOCUSED",
         "ONE",
         "TWO",
-        "UNKNOWN"
+        "UNKNOWN",
+        "BLANK",
+        "CARET"
       ]
     }
   }

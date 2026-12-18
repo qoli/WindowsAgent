@@ -42,7 +42,7 @@ func TestMerchantState(t *testing.T) {
 }
 
 func TestMerchantShop(t *testing.T) {
-	for _, tc := range []struct{ fault, want string }{{"", "EMPTY"}, {"filled", "OCCUPIED"}, {"partial", "UNKNOWN"}, {"wrongTab", "UNKNOWN"}, {"wrongTitle", "UNKNOWN"}, {"wrongCaption", "UNKNOWN"}, {"unselected", "UNKNOWN"}, {"black", "UNKNOWN"}} {
+	for _, tc := range []struct{ fault, want string }{{"", "EMPTY"}, {"filled", "OCCUPIED"}, {"socket", "OCCUPIED"}, {"gap", "UNKNOWN"}, {"dim", "UNKNOWN"}, {"partial", "UNKNOWN"}, {"wrongTab", "UNKNOWN"}, {"wrongTitle", "UNKNOWN"}, {"wrongCaption", "UNKNOWN"}, {"unselected", "UNKNOWN"}, {"black", "UNKNOWN"}} {
 		t.Run(tc.fault, func(t *testing.T) {
 			f := &snapshotFrame{pixel: func(x, y int) int {
 				switch {
@@ -68,6 +68,20 @@ func TestMerchantShop(t *testing.T) {
 					return 0xff8800
 				case tc.fault == "black":
 					return 0
+				case tc.fault == "socket" || tc.fault == "gap" || tc.fault == "dim":
+					if y < 290 || y > 350 {
+						return 0x080858
+					}
+					if x > 375 && tc.fault == "gap" {
+						return 0
+					}
+					if x%10 < 4 {
+						return 0x080858
+					}
+					if tc.fault == "dim" {
+						return 0x181818
+					}
+					return 0x888888
 				case tc.fault == "filled" || tc.fault == "partial" && x < 375:
 					return 0x080858
 				case x%20 < 2:
@@ -87,7 +101,7 @@ func TestMerchantShop(t *testing.T) {
 }
 
 func TestMerchantEditorTarget(t *testing.T) {
-	for _, fault := range []string{"", "shifted", "tab", "uniform"} {
+	for _, fault := range []string{"", "shifted", "tab", "uniform", "sockets", "blink", "visible", "no-button"} {
 		t.Run(fault, func(t *testing.T) {
 			f := &snapshotFrame{pixel: func(x, y int) int {
 				switch {
@@ -99,13 +113,30 @@ func TestMerchantEditorTarget(t *testing.T) {
 						return 0xb7aaaa
 					}
 					return 0x934401
+				case x >= 1408 && (fault == "blink" || fault == "visible"):
+					return 0xcccccc
 				case x >= 980 && x < 1040:
+					if fault == "blink" || fault == "no-button" {
+						return 0
+					}
+					if fault == "visible" {
+						if x == 985 {
+							return 0xffffff
+						}
+						return 0
+					}
 					if x >= 985 && x <= 997 {
 						return 0xdf9040
 					}
 					return 0
 				case fault == "uniform":
 					return 0x202020
+				case fault == "sockets" && x < 900 && y > 706 && y < 774:
+					// Two socket rims cover the middle of the held gear.
+					if x > 373 {
+						return 0xffffff
+					}
+					return 0
 				case x < 900:
 					if fault == "shifted" {
 						return 0
@@ -118,10 +149,20 @@ func TestMerchantEditorTarget(t *testing.T) {
 				}
 				return 0x101010
 			}}
-			out, err := readSnapshotFrame(t, "merchant-state", f, map[string]any{"mode": "EDITOR", "row": 4, "column": 5, "height": 2})
+			row, height := 4, 2
+			if fault == "sockets" {
+				row, height = 7, 3
+			}
+			out, err := readSnapshotFrame(t, "merchant-state", f, map[string]any{"mode": "EDITOR", "row": row, "column": 5, "height": height})
 			want := "UNKNOWN"
-			if fault == "" {
+			if fault == "" || fault == "sockets" {
 				want = "FOCUSED"
+			}
+			if fault == "blink" {
+				want = "BLANK"
+			}
+			if fault == "visible" {
+				want = "CARET"
 			}
 			if err != nil || out["state"] != want {
 				t.Fatal(out, err)

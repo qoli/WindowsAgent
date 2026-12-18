@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 4,
+  "version": 6,
   "title": "Preview or list one verified item for exalted orbs",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

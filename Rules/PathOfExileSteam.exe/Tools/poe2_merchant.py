@@ -40,12 +40,13 @@ def editor_history(args, cap, now):
     ref = args["failedInvocationId"]
     require(args["confirmation"] == "CONFIRM_OPEN_EDITOR", "LIST_APPROVAL", ref)
     failed = stream.result(ACTION, ref)
-    require(
-        failed["state"] == "FAILED"
-        and failed.get("error", "").endswith("LIST_EXPIRED_DIGIT_PENDING"),
-        "LIST_NOT_PRE_KEY",
-        ref,
-    )
+    error = failed.get("error", "")
+    expected = ["CHECK", "PICK_PENDING", "PLACE_PENDING"]
+    if error.endswith("LIST_EXPIRED_DIGIT_PENDING"):
+        expected.append("DIGIT_PENDING")
+    elif not error.endswith("LIST_EDITOR_EXPECTED_FOCUSED_GOT_UNKNOWN"):
+        raise StateError("LIST_NOT_PRE_KEY", ref)
+    require(failed["state"] == "FAILED", "LIST_NOT_PRE_KEY", ref)
     old = failed["ruleVersion"]
     events = []
     stream.read_history(
@@ -55,8 +56,7 @@ def editor_history(args, cap, now):
     require(
         events[-1]["type"] == "action.failed"
         and events[-1]["payload"]["error"] == failed["error"]
-        and [e["phase"] for e in phases]
-        == ["CHECK", "PICK_PENDING", "PLACE_PENDING", "DIGIT_PENDING"]
+        and [e["phase"] for e in phases] == expected
         and all(all(e[k] == args[k] for k in PLAN) for e in phases),
         "LIST_EDITOR_HISTORY",
         ref,

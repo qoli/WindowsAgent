@@ -36,12 +36,18 @@ def grid(s):
         fresh(s,g["processId"],t)
     return g["cells"]
 
-def state(s,mode,expected):
+def measure(s,mode):
     target=s["plan"]["target"]
     r=action.call(id="poe2/merchant-state",inputs=dict(mode=mode,height=s["h"],row=target["row"],column=target["column"]))
     fresh(s,r["processId"],r["capturedAt"])
-    if r["source"]!="resident-wgc" or r["state"]!=expected:
-        fail("LIST_"+mode+"_EXPECTED_"+expected+"_GOT_"+r["state"])
+    if r["source"]!="resident-wgc":
+        fail("LIST_STATE_SOURCE")
+    return r["state"]
+
+def state(s,mode,expected):
+    actual=measure(s,mode)
+    if actual!=expected:
+        fail("LIST_"+mode+"_EXPECTED_"+expected+"_GOT_"+actual)
 
 def lines(s,region):
     r=action.call(id="poe2/merchant-ocr",inputs=dict(region=region,expectedProcessId=s["pid"]))
@@ -74,64 +80,33 @@ def editor(s,expected):
     exact(rows,["崇高石"],126,317+dy,18,10,"CURRENCY")
     exact(rows,["列出物品"],393,317+dy,20,10,"BUTTON")
     start=task.elapsed_milliseconds()
-    state(s,"EDITOR",expected)
-    return start
-
-def asking(s):
-    cx=23+70*(s["plan"]["target"]["column"]+1)+320
-    right=cx>848
-    x=cx-(796 if right else 320)
-    amount=str(s["plan"]["price"]["amount"])
-    for i in range(3):
-        rows=lines(s,("TIP1" if right else "TIP0")+str(i))
-        headings=[b for b in rows if b[0]=="詢求價格" and abs(b[1]-x)<76]
-        if not headings:
-            continue
-        if len(headings)!=1 or not headings[0][3]:
-            fail("LIST_ASK_AMBIGUOUS")
-        _,mx,my,_=headings[0]
-        if my>384 and i<2:
-            continue
-        exact(rows,["崇高石"],mx+38,my+46,16,9,"ASK_CURRENCY")
-        # Region OCR stretches short lines. Never infer a digit from a
-        # letter. A confident, contradictory numeric reading is a veto.
-        for text,bx,by,strong in rows:
-            if strong and abs(bx-mx+60)<=15 and abs(by-my-46)<=9:
-                value=text.lower().replace("×","x")
-                digits=value[:-1] if value.endswith("x") else value
-                if digits.isdigit() and digits!=amount:
-                    fail("LIST_OCR_ASK_AMOUNT_CONFLICT")
-        args=dict(expectedProcessId=s["pid"],headingX=mx+(796 if right else 320),headingY=my+184+356*i)
-        obs=action.call(id="poe2/merchant-amount",inputs=args)
-        fresh(s,obs["processId"],obs["capturedAt"])
-        if obs["source"]!="resident-wgc":
-            fail("LIST_ASK_SOURCE")
-        stream.emit(type="action.poe2.merchant-amount",payload=dict(obs,headingX=args["headingX"],headingY=args["headingY"]))
-        if obs["reason"]!="MATCH" or obs["state"]!=("ONE" if amount=="1" else "TWO"):
-            fail("LIST_ASK_AMOUNT_"+obs["state"]+"_"+obs["reason"])
-        return
-    fail("LIST_ASK_MISSING")
+    if expected!="FOCUSED":
+        state(s,"EDITOR",expected)
+        return start
+    for i in range(5):
+        actual=measure(s,"EDITOR")
+        if actual=="CARET" or (i==0 and actual=="FOCUSED"):
+            return start
+        if actual!="BLANK":
+            fail("LIST_EDITOR_EXPECTED_FOCUSED_GOT_"+actual)
+        if i==4 or task.elapsed_milliseconds()-start>=1250:
+            fail("LIST_EDITOR_CARET_TIMEOUT")
+        task.sleep(milliseconds=160)
+    fail("LIST_EDITOR_CARET_TIMEOUT")
 
 def verify(s,source,bag):
     event(s,"VERIFY")
     park(s)
     if grid(s)!=bag:
         fail("LIST_BAG_POST")
-    state(s,"SHOP","OCCUPIED")
-    t=s["plan"]["target"]
-    origin=pointer(s,58+70*(t["column"]-1),250+70*(t["row"]-1))
-    action.call(id="poe2/merchant-move",inputs=origin)
-    task.sleep(milliseconds=300)
-    post=action.call(id="poe2/merchant-copy",inputs=dict(origin,modifier=s["plan"]["modifier"]))
-    if post["status"]!="FRESH" or post["fields"]!=source["fields"]:
-        fail("LIST_TARGET_IDENTITY")
-    sections=source["sections"]
-    tail=post["sections"][len(sections):]
-    if ((not tail and post["fingerprint"]!=source["fingerprint"]) or
-        post["sections"][:len(sections)]!=sections or
-        (tail and (len(tail)!=1 or len(tail[0])!=1 or not tail[0][0].startswith(("Note: ","備註: "))))):
-        fail("LIST_TARGET_CONTENT")
-    asking(s)
+    plan=s["plan"]
+    args=dict(expectedProcessId=s["pid"],target=plan["target"],height=s["h"],modifier=plan["modifier"],
+              sourceItem={k:source[k] for k in ["fields","sections","fingerprint"]},reviewedAt=s["at"])
+    review=action.call(id="poe2/merchant-review",inputs=args)
+    fresh(s,review["processId"],review["verifiedAt"])
+    if (review["result"]!="OBSERVED" or review["source"]!="resident-wgc" or review["target"]!=plan["target"] or
+        review["height"]!=s["h"] or review["price"]!=plan["price"]):
+        fail("LIST_REVIEW_MISMATCH")
 
 def confirm(s,source,after,result):
     plan,h=s["plan"],s["h"]

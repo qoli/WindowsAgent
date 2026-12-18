@@ -398,7 +398,9 @@ events before text checks. Inspect these events instead of replaying inputs.
 #### Existing price editor after a proven pre-key timeout
 
 Only for an unchanged, still-open editor after the terminal
-`LIST_EXPIRED_DIGIT_PENDING` guard stopped APPLY **before** pressing a key.
+`LIST_EXPIRED_DIGIT_PENDING` guard stopped APPLY **before** pressing a key,
+or after `LIST_EDITOR_EXPECTED_FOCUSED_GOT_UNKNOWN` with the last listing
+phase exactly `PLACE_PENDING` and no digit pending.
 Keep exclusive input. No cursor movement, re-opening or compensation.
 Review the original plan and authorize one editor confirmation. Supply a
 fresh capture after any Rule change, plus the original completed preview

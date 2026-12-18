@@ -175,6 +175,13 @@ class Merchant(unittest.TestCase):
             events[-2]["payload"]["phase"] = "CONFIRM_PENDING"
             with self.assertRaisesRegex(m.StateError, "LIST_EDITOR_HISTORY"):
                 m.prepare(req, self.now)
+            failure["error"] = "fail: LIST_EDITOR_EXPECTED_FOCUSED_GOT_UNKNOWN"
+            events[-1]["payload"]["error"] = failure["error"]
+            events[-2]["payload"]["phase"] = "DIGIT_PENDING"
+            with self.assertRaisesRegex(m.StateError, "LIST_EDITOR_HISTORY"):
+                m.prepare(req, self.now)
+            del events[-2]
+            self.assertEqual(m.prepare(req, self.now)[0]["bagAfter"], ["EMPTY"]*60)
             failure["error"] = "fail: LIST_EXPIRED_CONFIRM_PENDING"
             with self.assertRaisesRegex(m.StateError, "LIST_NOT_PRE_KEY"):
                 m.prepare(req, self.now)

@@ -45,7 +45,8 @@ action.poe2.merchant-ocr events. Never replay input to recreate a report.
 CONFIRM_EDITOR is a separate entry at an already open modal. Never use it
 if the original digit or confirmation might have been sent. The Harness
 requires the failed APPLY's terminal LIST_EXPIRED_DIGIT_PENDING (the guard
-before the key), ordered plan events, matching completed audit and preview,
+before the key), or LIST_EDITOR_EXPECTED_FOCUSED_GOT_UNKNOWN before
+DIGIT_PENDING, ordered plan events, matching completed audit and preview,
 same PID and explicit CONFIRM_OPEN_EDITOR. After a Rule update these old
 receipts identify the item only. Use a fresh current-generation capture and
 catalog. Reserve the failed invocation once, independently of the spent
@@ -68,3 +69,14 @@ the bottom 64 pixels of a non-final tile requires the next overlapping tile
 for a complete row. The native frame must be newer and must still contain
 the heading and currency at those coordinates. Lock text below is irrelevant.
 A mismatch or UNKNOWN stops verification with no input.
+
+Before the digit only, an initial selected digit or visible caret proves
+focus. BLANK can be a blinking caret. Allow up to five native samples total
+160 ms apart in the original 1500 ms window, checking tab, target and PID on
+every fresh frame. After BLANK only CARET permits the key. UNKNOWN, changed
+selection, expiry and exhaustion stop. Never resample to repeat a command.
+
+Version 6 delegates the occupied target, copy and price checks to
+merchant-review with the original item and bag frame time. Its child
+events contain tooltip evidence. Require matching target, height, PID,
+new observation and exact requested price. Never replay on mismatch.

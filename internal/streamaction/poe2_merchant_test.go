@@ -13,8 +13,9 @@ import (
 )
 
 type merchantUI struct {
-	copies int
-	delay  time.Duration
+	copies     int
+	focusReads int
+	delay      time.Duration
 	snapshotUI
 	fault                           string
 	height, amount, commands, calls int
@@ -106,6 +107,19 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 				u.delay += 1501 * time.Millisecond
 			}
 			state = "FOCUSED"
+			if u.commands == 2 {
+				u.focusReads++
+				switch u.fault {
+				case "blink", "dark", "unstable":
+					state = "BLANK"
+					if u.fault == "blink" && u.focusReads == 5 {
+						state = "CARET"
+					}
+					if u.fault == "unstable" && u.focusReads == 2 {
+						state = "UNKNOWN"
+					}
+				}
+			}
 			if u.commands == 3 {
 				state = []string{"", "ONE", "TWO"}[u.amount]
 			}
@@ -188,7 +202,7 @@ func TestMerchantList(t *testing.T) {
 		fault, want string
 		count       int
 	}{
-		{"", "LISTED", 4}, {"lower", "LISTED", 4}, {"resume", "LISTED", 4}, {"slow", "EXPIRED_DIGIT", 2}, {"note", "LISTED", 4}, {"preview", "PLANNED", 0}, {"swap", "SOURCE_CHANGED", 0}, {"pid", "STALE", 0}, {"full", "EXPECTED_EMPTY", 0}, {"bag", "PICK_DELTA", 1}, {"currency", "OCR_CURRENCY", 2}, {"changed", "OCR_CURRENCY", 3}, {"digit", "EXPECTED_ONE", 3}, {"lost", "lost receipt", 4}, {"other", "TARGET_CONTENT", 4}, {"ask", "ASK_AMOUNT", 4}, {"jx", "LISTED", 4}, {"uncertain", "ASK_AMOUNT_UNKNOWN", 4}, {"wrong-amount", "ASK_AMOUNT_TWO", 4}, {"wrong-ask-currency", "ASK_CURRENCY", 4},
+		{"", "LISTED", 4}, {"lower", "LISTED", 4}, {"resume", "LISTED", 4}, {"slow", "EXPIRED_DIGIT", 2}, {"blink", "LISTED", 4}, {"dark", "CARET_TIMEOUT", 2}, {"unstable", "GOT_UNKNOWN", 2}, {"note", "LISTED", 4}, {"preview", "PLANNED", 0}, {"swap", "SOURCE_CHANGED", 0}, {"pid", "STALE", 0}, {"full", "EXPECTED_EMPTY", 0}, {"bag", "PICK_DELTA", 1}, {"currency", "OCR_CURRENCY", 2}, {"changed", "OCR_CURRENCY", 3}, {"digit", "EXPECTED_ONE", 3}, {"lost", "lost receipt", 4}, {"other", "TARGET_CONTENT", 4}, {"ask", "ASK_AMOUNT", 4}, {"jx", "LISTED", 4}, {"uncertain", "ASK_AMOUNT_UNKNOWN", 4}, {"wrong-amount", "ASK_AMOUNT_TWO", 4}, {"wrong-ask-currency", "ASK_CURRENCY", 4},
 	} {
 		t.Run(tc.fault, func(t *testing.T) {
 			u := &merchantUI{root: root, fault: tc.fault, height: 2, amount: 1}
@@ -216,6 +230,9 @@ func TestMerchantList(t *testing.T) {
 				in["sourceItem"] = snapshotObject{"fields": []any{"頭部", "稀有", "稀有 護冠"}, "sections": []any{[]any{"天冠"}, []any{"護甲: 20"}}, "fingerprint": vendorDigest}
 			}
 			out, e := (Runner{Sleep: immediateSleep, Now: func() time.Time { return time.Unix(0, 0).Add(u.delay) }}).Run(context.Background(), pkg, in, u, &fixtureReporter{})
+			if want := map[string]int{"blink": 5, "dark": 5, "unstable": 2}[tc.fault]; want > 0 && u.focusReads != want {
+				t.Fatalf("focus samples %d want %d", u.focusReads, want)
+			}
 			ok := tc.want == "LISTED" || tc.want == "PLANNED"
 			if (e == nil) != ok || !strings.Contains(string(out)+fmt.Sprint(e), tc.want) || u.commands != tc.count {
 				t.Fatalf("commands=%d output=%s err=%v", u.commands, out, e)
