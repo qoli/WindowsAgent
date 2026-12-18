@@ -15,6 +15,10 @@ def read(region):
         return action.call(id="poe2/merchant-tip11",inputs={}), (796,540,580,448,1,1)
     if region=="TIP12":
         return action.call(id="poe2/merchant-tip12",inputs={}), (796,896,580,448,1,1)
+    if region=="TIP20":
+        return action.call(id="poe2/merchant-tip20",inputs={}), (128,184,580,448,1,1)
+    if region=="TIP21":
+        return action.call(id="poe2/merchant-tip21",inputs={}), (128,540,580,448,1,1)
     fail("MERCHANT_OCR_REGION")
 
 def main(ctx):

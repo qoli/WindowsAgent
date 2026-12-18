@@ -15,6 +15,7 @@ VENDOR = "poe2/observe-vendor"
 FINITE = "windows-composite-action-v1"
 READERS = {"poe2/merchant-amount": "windows-observation-v1", "poe2/merchant-ocr": FINITE, "poe2/locate-text": FINITE, OBSERVE: FINITE, VENDOR: "windows-observation-v1"}
 PARAMETERS = {
+    "poe2/merchant-review": ("target", "height", "modifier"),
     "poe2/merchant-amount": ("headingX", "headingY"),
     "poe2/merchant-ocr": ("region",),
     "poe2/locate-text": ("region", "targets"),
@@ -37,6 +38,15 @@ def prepare(request):
     action, args = request["actionId"], request["inputs"]
     require(action in PARAMETERS, "UI_ACTION")
     fields(args, PARAMETERS[action])
+    if action == "poe2/merchant-review":
+        t, height = args["target"], args["height"]
+        fields(t, ["tab", "row", "column"])
+        require(
+            t["tab"] == "6" and number(height, 2, 3)
+            and number(t["row"], 1, 13 - height) and number(t["column"], 1, 11)
+            and args["modifier"] in ("CTRL", "WIN_AS_CTRL"),
+            "UI_MERCHANT_TARGET",
+        )
     if action == VENDOR:
         require(args["mode"] in ("LABEL", "PANEL"), "UI_VENDOR_VIEW")
     if action == "poe2/vendor-trade":

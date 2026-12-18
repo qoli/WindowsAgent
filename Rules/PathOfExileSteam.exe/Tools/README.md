@@ -360,6 +360,22 @@ After failure, inspect the invocation events, held cursor, bag, target and
 editor before further action. A pending command may have taken effect.
 Do not automatically cancel, relist or issue any further input.
 
+### Read an existing merchant listing
+
+Open the keyboard merchant shop on tab 6 with nothing held and exclusive
+input. Use a fresh native capture per item. Specify the top-left cell and
+height for a two-column item. Choose the actual copy modifier. This moves
+the pointer and replaces the clipboard once. It cannot click or enter prices.
+
+```sh
+jq '{capture: ., actionId: "poe2/merchant-review", inputs: {target: {tab:"6",row:7,column:5},height:3,modifier:"CTRL"}}' capture.json |
+  Tools/harness.sh ui | jq '.output | {result,target,fields,fingerprint,price,verifiedAt}'
+```
+
+Only accept OBSERVED with the intended identity and target. Supported
+prices are 1 and 2 exalted orbs. A missing or ambiguous price stops the
+read. Never replay a listing to obtain a price. Keep copied evidence private.
+
 ### Read merchant OCR without input
 
 With the desired screen already visible, use a fresh native capture and
@@ -372,7 +388,7 @@ jq '{capture: ., actionId: "poe2/merchant-ocr", inputs: {region: "SHOP"}}' captu
 
 Use `EDITOR` for either price dialog. For a two-cell-wide item's tooltip,
 use `TIP00`, `TIP01`, `TIP02` from top to bottom for origin columns 1–6,
-or `TIP10`, `TIP11`, `TIP12` for columns 7–11. The native crop starts at
+or `TIP10`, `TIP11`, `TIP12` for columns 7–11. For above-item prices use TIP20–21 at x=128 or TIP00–01 further right. The native crop starts at
 y=184, 540 or 896 respectively. Each result preserves raw text, confidence
 and four crop-relative points. Multiply each coordinate by the scale ratio
 and add the native origin. Keep reports private. A failed merchant-list also

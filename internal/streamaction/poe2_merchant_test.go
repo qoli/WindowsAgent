@@ -13,7 +13,8 @@ import (
 )
 
 type merchantUI struct {
-	delay time.Duration
+	copies int
+	delay  time.Duration
 	snapshotUI
 	fault                           string
 	height, amount, commands, calls int
@@ -27,6 +28,12 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		o = snapshotObject{"models": snapshotObject{"provider": "DirectML", "adapterIndex": 0, "detectionArtifactId": "ppocrv6-small-det-onnx-official", "recognitionArtifactId": "ppocrv6-small-rec-onnx-official-w480"}, "evidence": snapshotObject{"capturedAt": u.stamp(), "image": snapshotObject{"width": w, "height": h}, "frame": snapshotObject{"width": 2560, "height": 1440, "foreground": snapshotObject{"processId": 7, "executableName": "PathOfExileSteam.exe"}}}, "regions": boxes}
 	}
 	switch id {
+	case "poe2/merchant-review":
+		pkg, err := Load(filepath.Join(u.root, "merchant-review"))
+		if err != nil {
+			return nil, err
+		}
+		return (Runner{Sleep: immediateSleep}).Run(ctx, pkg, in, u, &fixtureReporter{})
 	case "poe2/merchant-ocr":
 		pkg, err := Load(filepath.Join(u.root, "merchant-ocr"))
 		if err != nil {
@@ -45,6 +52,12 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			cur = "神聖石"
 		}
 		ocr(468, 372, textBox(184, 54-dy, 100, "設定物品價格"), textBox(184, 154-dy, 100, "稀有 護冠 天冠"), textBox(96, 302+dy, 60, cur), textBox(353, 302+dy, 80, "列出物品"))
+	case "poe2/merchant-tip20", "poe2/merchant-tip21":
+		if u.fault == "ambiguous" {
+			ocr(580, 448, textBox(200, 362, 90, "詢求價格"), textBox(201, 361, 90, "詢求價格"))
+			break
+		}
+		ocr(580, 448, textBox(200, 362, 90, "詢求價格"), textBox(173, 408, 24, "1x"), textBox(253, 408, 60, "崇高石"))
 	case "poe2/merchant-tip00", "poe2/merchant-tip01", "poe2/merchant-tip02", "poe2/merchant-tip10", "poe2/merchant-tip11", "poe2/merchant-tip12":
 		if id == "poe2/merchant-tip00" && u.fault == "lower" {
 			ocr(580, 448, []snapshotObject{}...)
@@ -69,7 +82,11 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		if u.fault == "lower" {
 			y += 356
 		}
-		if in["headingX"] != int64(763) || in["headingY"] != y {
+		x := int64(763)
+		if u.fault == "above" {
+			x, y = 373, 561
+		}
+		if in["headingX"] != x || in["headingY"] != y {
 			return nil, fmt.Errorf("wrong heading %v", in)
 		}
 		o["state"], o["reason"] = []string{"", "ONE", "TWO"}[u.amount], "MATCH"
@@ -81,7 +98,7 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		}
 	case "poe2/merchant-state":
 		state := "EMPTY"
-		if u.commands == 4 || u.fault == "full" {
+		if u.commands == 4 || u.fault == "full" || u.fault == "above" || u.fault == "no-copy" || u.fault == "ambiguous" {
 			state = "OCCUPIED"
 		}
 		if in["mode"] == "EDITOR" {
@@ -114,6 +131,12 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		o["width"] = 2
 		o["height"] = u.height
 	case "poe2/gear-copy", "poe2/merchant-copy":
+		if id == "poe2/merchant-copy" {
+			u.copies++
+		}
+		if u.fault == "no-copy" {
+			return json.Marshal(snapshotObject{"status": "NO_UPDATE"})
+		}
 		o["status"] = "FRESH"
 		o["fields"] = []string{"頭部", "稀有", "稀有 護冠"}
 		o["sections"] = [][]string{{"天冠"}, {"護甲: 20"}}
@@ -211,7 +234,7 @@ func TestMerchantOCR(t *testing.T) {
 		region      string
 		x, y, scale int
 	}{
-		{"SHOP", 208, 56, 1}, {"EDITOR", 968, 448, 4}, {"TIP00", 320, 184, 1}, {"TIP01", 320, 540, 1}, {"TIP02", 320, 896, 1}, {"TIP10", 796, 184, 1}, {"TIP11", 796, 540, 1}, {"TIP12", 796, 896, 1},
+		{"SHOP", 208, 56, 1}, {"EDITOR", 968, 448, 4}, {"TIP00", 320, 184, 1}, {"TIP01", 320, 540, 1}, {"TIP02", 320, 896, 1}, {"TIP10", 796, 184, 1}, {"TIP11", 796, 540, 1}, {"TIP12", 796, 896, 1}, {"TIP20", 128, 184, 1}, {"TIP21", 128, 540, 1},
 	} {
 		for _, pid := range []int{7, 8} {
 			u := &merchantUI{height: 2, amount: 1}
@@ -234,5 +257,40 @@ func TestMerchantOCR(t *testing.T) {
 				t.Fatal("lost weak OCR evidence")
 			}
 		}
+	}
+}
+
+func TestMerchantReview(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg, err := Load(filepath.Join(root, "merchant-review"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		fault, want         string
+		row, amount, copies int
+	}{
+		{"above", "OBSERVED", 7, 1, 1}, {"full", "OBSERVED", 1, 2, 1}, {"no-copy", "TARGET_IDENTITY", 1, 1, 1}, {"ambiguous", "ASK_AMBIGUOUS", 7, 1, 1}, {"empty", "EXPECTED_OCCUPIED", 7, 1, 0}, {"pid", "LIST_STALE", 7, 1, 0}, {"bounds", "LIST_BOUNDS", 11, 1, 0},
+	} {
+		t.Run(tc.fault, func(t *testing.T) {
+			u := &merchantUI{root: root, fault: tc.fault, height: 3, amount: tc.amount}
+			in := snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "target": snapshotObject{"tab": "6", "row": tc.row, "column": 5}, "height": 3}
+			out, e := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, u, &fixtureReporter{})
+			if u.commands != 0 || u.copies != tc.copies || (e == nil) != (tc.want == "OBSERVED") || !strings.Contains(string(out)+fmt.Sprint(e), tc.want) {
+				t.Fatalf("commands=%d copies=%d output=%s err=%v", u.commands, u.copies, out, e)
+			}
+			if e == nil {
+				var r struct {
+					Fingerprint string
+					Price       struct {
+						Amount   int
+						Currency string
+					}
+				}
+				if json.Unmarshal(out, &r) != nil || r.Fingerprint != vendorDigest || r.Price.Amount != tc.amount || r.Price.Currency != "exalted" {
+					t.Fatal(string(out))
+				}
+			}
+		})
 	}
 }

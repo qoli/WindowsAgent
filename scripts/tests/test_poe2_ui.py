@@ -48,6 +48,8 @@ class UI(unittest.TestCase):
                 self.assertIn(action, ui.stream.LABELS)
                 self.assertEqual(spec["runtime"], ui.stream.RUNTIME)
         for bad in [
+            self.call("poe2/merchant-review", target=dict(tab="6", row=11, column=5), height=3, modifier="CTRL"),
+            self.call("poe2/merchant-review", target=dict(tab="5", row=1, column=5), height=2, modifier="CTRL"),
             self.call("poe2/snapshot"),
             self.call(ui.VENDOR, mode="APPLY"),
             self.call("poe2/vendor-trade", mode="SELL"),
@@ -74,6 +76,7 @@ class UI(unittest.TestCase):
 
     def test_dispatch(self):
         for action, args in [
+            ("poe2/merchant-review", dict(target=dict(tab="6", row=7, column=5), height=3, modifier="CTRL")),
             (ui.OBSERVE, {}),
             ("poe2/locate-text", dict(region="DIALOGUE", targets=["多里亞尼"])),
             (ui.VENDOR, dict(mode="PANEL")),

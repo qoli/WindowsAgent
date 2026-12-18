@@ -19,6 +19,7 @@ TERMINAL = {
 LABELS = {
     "poe2/close-vendor": "CLOSE_VENDOR",
     "poe2/vendor-trade": "VENDOR_TRADE",
+    "poe2/merchant-review": "MERCHANT_REVIEW",
     "poe2/merchant-list": "MERCHANT_LIST",
     "poe2/vendor-sale": "VENDOR_SALE",
     "poe2/locate-gems": "LOCATE_GEMS",
