@@ -4,6 +4,10 @@ Exclusive Traditional Chinese keyboard HUD near the personal stash in the
 hideout. Empty pointer, pinned tabs, clipboard overwrite and explicit sale
 scope. Bind the Steam PID, Ctrl mapping, numbered NORMAL or QUAD tabs and
 1–12 whole objects by name and quantity. Supply fingerprints to disambiguate.
+Bind the exact name (1–80 characters) even with an origin and fingerprint.
+For multiple tabs preflight every page and check combined capacity before
+any transfer. Pin the resulting origins, dimensions, fingerprints, names and
+layouts for the return pass. Each page still requires fresh source checks.
 This sells immediately at the NPC price without reading amounts. Never run for advice.
 
 One foreground-bound invocation owns opening, tab selection and withdrawal,

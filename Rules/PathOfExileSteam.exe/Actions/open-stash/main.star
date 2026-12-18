@@ -80,7 +80,7 @@ def main(ctx):
         fail("KEYBOARD_UI_UNVERIFIED")
     event("LOCATE")
     for attempt in range(1, 4):
-        matches, checked, stamp, models = locate(pid, start["capturedAt"], attempt)
+        matches, checked, ocr_at, models = locate(pid, start["capturedAt"], attempt)
         if matches:
             break
         if attempt == 3:
@@ -114,7 +114,7 @@ def main(ctx):
     if opened["selected"] < 1 or opened["selected"] > opened["tabCount"]:
         fail("SNAPSHOT_TABS")
     event("OPEN", 1)
-    label = dict(point, method="PPOCR_AND_ISOLATED_GLYPHS", capturedAt=stamp, verifiedAt=last["capturedAt"],
+    label = dict(point, method="PPOCR_AND_ISOLATED_GLYPHS", capturedAt=ocr_at, verifiedAt=last["capturedAt"],
                  text=r["text"], recognitionConfidence=r["recognitionConfidence"],
                  detectionConfidence=r["detectionConfidence"], models=models)
     return {"opened": opened, "label": label}

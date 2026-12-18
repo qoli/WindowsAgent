@@ -28,6 +28,7 @@ func checkSnapshotDetails(t *testing.T, item snapshotObject) {
 
 // The simulated UI changes independently of the result of a key or click.
 type snapshotUI struct {
+	labelAt, glyphAt                                  string
 	nested                                            Caller
 	navigation                                        fixtureReporter
 	rail                                              string
@@ -246,6 +247,7 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			regions = []snapshotObject{textBox(99, 12, 90, count)}
 		} else {
 			u.detections++
+			u.labelAt = stamp
 			if u.fault != "guild" && (u.fault != "settling-label" || u.detections > 1) {
 				regions = append(regions, textBox(146, 132, 56, "unreliable"))
 				if u.fault == "ambiguous" {
@@ -257,6 +259,7 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			"evidence": snapshotObject{"capturedAt": stamp, "frame": snapshotObject{"width": 2560, "height": 1440, "foreground": snapshotObject{"processId": 7, "executableName": "PathOfExileSteam.exe"}}, "image": snapshotObject{"width": w, "height": h}},
 			"models":   snapshotObject{"provider": provider, "adapterIndex": 0, "detectionArtifactId": "ppocrv6-small-det-onnx-official", "recognitionArtifactId": "ppocrv6-small-rec-onnx-official-w480"}}
 	case "poe2/stash-label-check":
+		u.glyphAt = stamp
 		u.checks++
 		out["matched"] = u.fault != "moved" || u.checks == 1
 		if u.fault == "settling-label" && u.detections == 2 {
@@ -496,6 +499,9 @@ func TestPoE2SnapshotEntryActions(t *testing.T) {
 			if tc.action == open {
 				if (out["label"] == nil) != (tc.clicks == 0) || u.checks != 2*tc.clicks {
 					t.Fatal("wrong label evidence", out)
+				}
+				if label, ok := out["label"].(snapshotObject); ok && (label["capturedAt"] != u.labelAt || label["verifiedAt"] != u.glyphAt) {
+					t.Fatalf("label provenance %v, expected OCR=%s glyph=%s", label, u.labelAt, u.glyphAt)
 				}
 				out = out["opened"].(snapshotObject)
 			}

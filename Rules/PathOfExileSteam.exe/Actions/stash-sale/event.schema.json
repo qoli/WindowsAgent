@@ -465,6 +465,7 @@
             "stage": {
               "enum": [
                 "OPEN_STASH",
+                "PREFLIGHT",
                 "WITHDRAW",
                 "CLOSE_STASH",
                 "OPEN_SHOP",

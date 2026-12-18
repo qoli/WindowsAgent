@@ -2,6 +2,19 @@
 def stage(name, count):
     stream.emit(type="action.poe2.stash-sale", payload=dict(stage=name,completed=count))
 
+def select_page(panel, index, after):
+    if panel["selected"] != index:
+        panel = select_stash_tab_main(dict(expectedProcessId=panel["processId"],expectedTab=panel["selected"],
+            tabCount=panel["tabCount"],tabIndex=index,after=after))
+    if panel["selected"] != index or panel["layout"] not in ["NORMAL","QUAD"]:
+        fail("SALE_TAB")
+    return panel
+
+def withdrawal(panel, modifier, sources):
+    return dict(expectedProcessId=panel["processId"],mode="WITHDRAW",modifier=modifier,
+        layout=panel["layout"],tabIndex=panel["selected"],tabCount=panel["tabCount"],items=sources,
+        confirmation="WITHDRAW_TO_BACKPACK_ONLY")
+
 def main(ctx):
     a = ctx.inputs
     pid,modifier = a["expectedProcessId"],a["modifier"]
@@ -21,7 +34,9 @@ def main(ctx):
             slots += entry["origin"]["width"]*entry["origin"]["height"]
         elif full:
             fail("SALE_ORIGIN")
-        pages.setdefault(index,[]).append({k:v for k,v in entry.items() if k != "tabIndex"})
+        source = (dict(entry["origin"],fingerprint=entry["fingerprint"],itemName=entry["itemName"])
+                  if "origin" in entry else {k:v for k,v in entry.items() if k != "tabIndex"})
+        pages.setdefault(index,[]).append(source)
 
     if full and (slots != 60 or len(pages) != 1):
         fail("SALE_CAPACITY")
@@ -32,22 +47,33 @@ def main(ctx):
         fail("SALE_TAB_MISSING")
     targets,names = [],[]
     stamp = panel["capturedAt"]
+    # A conflict on a later tab must block the first transfer. Pin resolved
+    # identities and recheck them on return. Never reuse a prior hover.
+    plans = {}
+    if len(pages) > 1:
+        stage("PREFLIGHT",0)
+        pending = []
+        for index,entries in pages.items():
+            panel = select_page(panel,index,stamp)
+            request = withdrawal(panel,modifier,entries)
+            state = stash_withdraw_begin(request)
+            sources,_ = stash_withdraw_preflight(state,request)
+            plans[index] = (panel["layout"],sources)
+            pending.extend(sources)
+            stamp = state["stamp"]
+        stash_withdraw_room(state["bag"],pending)
     stage("WITHDRAW",0)
     for index,entries in pages.items():
-        if panel["selected"] != index:
-            panel = select_stash_tab_main(dict(expectedProcessId=pid,expectedTab=panel["selected"],
-                tabCount=tabs,tabIndex=index,after=stamp))
-        if panel["selected"] != index or panel["layout"] not in ["NORMAL","QUAD"]:
+        panel = select_page(panel,index,stamp)
+        layout,sources = plans.get(index,(panel["layout"],entries))
+        if layout != panel["layout"]:
             fail("SALE_TAB")
-        sources = [dict(e["origin"],fingerprint=e["fingerprint"]) if "origin" in e else e for e in entries]
-        moved = stash_withdraw_main(dict(expectedProcessId=pid,mode="WITHDRAW",modifier=modifier,
-            layout=panel["layout"],tabIndex=index,tabCount=tabs,items=sources,
-            confirmation="WITHDRAW_TO_BACKPACK_ONLY"))
+        moved = stash_withdraw_main(withdrawal(panel,modifier,sources))
         if moved["result"] != "VERIFIED" or moved["verifiedAt"][:-1] <= stamp[:-1]:
             fail("SALE_WITHDRAW")
         stamp = moved["verifiedAt"]
         for entry in entries:
-            for _ in range(entry["quantity"]):
+            for _ in range(entry.get("quantity",1)):
                 names.append(entry["itemName"])
         for v in moved["items"]:
             targets.append({k:v[k] for k in ["inventoryRow","inventoryColumn","width","height","fingerprint"]})

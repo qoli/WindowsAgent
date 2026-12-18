@@ -25,7 +25,9 @@ immediately before a single PID-bound click. Never accept the suffix of
 Park off-grid and verify the keyboard stash title, pinned list, selected
 row and layout on a fresh resident WGC frame. An unsupported page can
 prove the panel is open but cannot prove contents. Report the panel and
-label evidence. A click alone proves nothing. Stop on mismatch, cancellation
+label evidence. Keep label.capturedAt bound to the OCR frame,
+label.verifiedAt to the final glyph check before the click and opened.capturedAt
+to the confirmed panel. A click alone proves nothing. Stop on mismatch, cancellation
 or failure. The host releases the button. No pathfinding, item clicks,
 clipboard access, repeated input or compensating clicks.
 

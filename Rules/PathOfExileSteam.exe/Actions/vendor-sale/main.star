@@ -123,6 +123,8 @@ def main(ctx):
     price = None if direct else quote[0]
     if apply and not direct and a["expectedPrice"] != price:
         fail("VENDOR_PRICE_CHANGED")
+    if not direct and before + price > 999999999:
+        fail("VENDOR_GOLD_RANGE")
     start = task.elapsed_milliseconds()
     copy = action.call(id="poe2/gear-copy", inputs=dict(dest,modifier=a["modifier"]))
     if copy["status"] != "FRESH" or copy["fingerprint"] != item["fingerprint"]:

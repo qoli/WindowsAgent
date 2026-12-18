@@ -70,8 +70,21 @@ func (b *gridBroker) Call(_ context.Context, ns, op string, args map[string]any)
 	if b.bad == "pixels" {
 		pixels = pixels[:len(pixels)-1]
 	}
+	stamp := fmt.Sprintf("2026-01-01T00:00:0%dZ", i)
+	if i == 3 {
+		switch b.bad {
+		case "duplicate-time":
+			stamp = "2026-01-01T00:00:02Z"
+		case "reversed-time":
+			stamp = "2026-01-01T00:00:01.9Z"
+		case "bad-time":
+			stamp = "staleZ"
+		case "fraction":
+			stamp = "2026-01-01T00:00:02.01Z"
+		}
+	}
 	return map[string]any{
-		"frame":          map[string]any{"width": 2560, "height": 1440, "capturedAt": fmt.Sprintf("2026-01-01T00:00:0%dZ", i), "foreground": map[string]any{"processId": pid, "executableName": "PathOfExileSteam.exe"}},
+		"frame":          map[string]any{"width": 2560, "height": 1440, "capturedAt": stamp, "foreground": map[string]any{"processId": pid, "executableName": "PathOfExileSteam.exe"}},
 		"physicalRegion": map[string]any{"left": left, "top": top, "width": 848, "height": height}, "sampling": "native",
 		"image": map[string]any{"width": 848, "height": height, "encoding": "rgb24-packed", "pixels": pixels}}, nil
 }
@@ -128,6 +141,22 @@ func TestPoE2Grid(t *testing.T) {
 		if _, err := runGrid(t, &gridBroker{bad: bad}); err == nil {
 			t.Fatal("accepted", bad)
 		}
+	}
+}
+
+func TestPoE2GridMiddleFrame(t *testing.T) {
+	for _, fault := range []string{"duplicate-time", "reversed-time", "bad-time", "fraction"} {
+		t.Run(fault, func(t *testing.T) {
+			b := &gridBroker{bad: fault}
+			_, err := runGrid(t, b)
+			if fault == "fraction" {
+				if err != nil || b.calls != 6 {
+					t.Fatal(b.calls, err)
+				}
+			} else if err == nil || b.calls != 4 {
+				t.Fatal(b.calls, err)
+			}
+		})
 	}
 }
 

@@ -184,6 +184,10 @@ func (u *cleanupUI) readGear() snapshotObject {
 		sections = append(sections, []any{"Adds damage (rune)"})
 	case "missing-level":
 		sections = sections[:2]
+	case "name-drift":
+		if u.copies == 2 {
+			fields[2] = "改名"
+		}
 	case "later-stale":
 		if j == 2 {
 			j = 3

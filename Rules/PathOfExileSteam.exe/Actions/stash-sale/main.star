@@ -82,7 +82,7 @@ def open_stash_main(stage_args):
         fail("KEYBOARD_UI_UNVERIFIED")
     open_stash_event("LOCATE")
     for attempt in range(1, 4):
-        matches, checked, stamp, models = open_stash_locate(pid, start["capturedAt"], attempt)
+        matches, checked, ocr_at, models = open_stash_locate(pid, start["capturedAt"], attempt)
         if matches:
             break
         if attempt == 3:
@@ -116,7 +116,7 @@ def open_stash_main(stage_args):
     if opened["selected"] < 1 or opened["selected"] > opened["tabCount"]:
         fail("SNAPSHOT_TABS")
     open_stash_event("OPEN", 1)
-    label = dict(point, method="PPOCR_AND_ISOLATED_GLYPHS", capturedAt=stamp, verifiedAt=last["capturedAt"],
+    label = dict(point, method="PPOCR_AND_ISOLATED_GLYPHS", capturedAt=ocr_at, verifiedAt=last["capturedAt"],
                  text=r["text"], recognitionConfidence=r["recognitionConfidence"],
                  detectionConfidence=r["detectionConfidence"], models=models)
     return {"opened": opened, "label": label}
@@ -413,6 +413,8 @@ def stash_withdraw_check_source(s, req, phase):
     if not reason:
         if (observed["width"], observed["height"]) != (req["width"], req["height"]):
             reason = "SIZE"
+        elif "itemName" in req and observed["name"] != req["itemName"]:
+            reason = "NAME"
         elif observed["fingerprint"] != req["fingerprint"]:
             reason = "FINGERPRINT"
     if reason:
@@ -432,7 +434,8 @@ def stash_withdraw_locate(before, after, req):
     dst = changed[0]
     if dst%12+w > 12 or dst//12+h > 5 or changed != stash_withdraw_rectangle(dst, 12, w, h):
         fail("WITHDRAW_BAG_SHAPE")
-    return dict(req, inventoryRow=dst//12+1, inventoryColumn=dst%12+1)
+    receipt = {k:v for k,v in req.items() if k != "itemName"}
+    return dict(receipt, inventoryRow=dst//12+1, inventoryColumn=dst%12+1)
 
 def stash_withdraw_transfer(s, req, area):
     stash_withdraw_event(s, "CHECK_SOURCE", req)
@@ -495,12 +498,12 @@ def stash_withdraw_transfer(s, req, area):
 
 def stash_withdraw_resolve(s, entries):
     # Exact coordinates skip page review. A single guard may require its immediate neighbor.
-    if not any(["itemName" in e for e in entries]):
+    if all(["row" in e for e in entries]):
         return entries
     page = stash_withdraw_review(s, False)
     requests = []
     for e in entries:
-        if "itemName" not in e:
+        if "row" in e:
             requests.append(e)
             continue
         matches = [v for v in page["items"] if v["name"] == e["itemName"] and
@@ -510,10 +513,11 @@ def stash_withdraw_resolve(s, entries):
         if len(matches) > e["quantity"] or (page["unresolved"] and "fingerprint" not in e):
             fail("WITHDRAW_AMBIGUOUS")
         for v in matches:
-            requests.append({k:v[k] for k in ["row","column","width","height","fingerprint"]})
+            source_item = {k:v[k] for k in ["row","column","width","height","fingerprint"]}
+            requests.append(dict(source_item, itemName=e["itemName"]))
     return requests
 
-def stash_withdraw_withdraw(s, args):
+def stash_withdraw_preflight(s, args):
     total = 0
     for entry in args["items"]:
         total += entry.get("quantity", 1)
@@ -532,6 +536,10 @@ def stash_withdraw_withdraw(s, args):
     action.clear_on_failure()
     stash_withdraw_unchanged(s)
     stash_withdraw_event(s, "READY")
+    return requests, areas
+
+def stash_withdraw_withdraw(s, args):
+    requests, areas = stash_withdraw_preflight(s, args)
     moved = []
     for i, req in enumerate(requests):
         stash_withdraw_room(s["bag"], requests[i:])
@@ -539,8 +547,7 @@ def stash_withdraw_withdraw(s, args):
     stash_withdraw_event(s, "VERIFIED")
     return {"result": "VERIFIED", "items": moved, "verified": s["done"]}
 
-def stash_withdraw_main(stage_args):
-    args = stage_args
+def stash_withdraw_begin(args):
     pid = args["expectedProcessId"]
     s = {"neighbors": {}, "started": task.elapsed_milliseconds(), "pid": pid, "mode": args["mode"], "layout": args["layout"], "index": args["tabIndex"],
          "size": 24 if args["layout"] == "QUAD" else 12, "modifier": args["modifier"],
@@ -553,8 +560,13 @@ def stash_withdraw_main(stage_args):
     stash_withdraw_event(s, "BASELINE")
     stash_withdraw_park(s)
     s["stash"], s["bag"] = stash_withdraw_board(s)
+    return s
+
+def stash_withdraw_main(stage_args):
+    args = stage_args
+    s = stash_withdraw_begin(args)
     result = stash_withdraw_review(s) if s["mode"] == "REVIEW" else stash_withdraw_withdraw(s, args)
-    return dict(result, schemaVersion=1, source="resident-wgc", processId=pid, layout=s["layout"],
+    return dict(result, schemaVersion=1, source="resident-wgc", processId=s["pid"], layout=s["layout"],
                 tabIndex=s["index"], tabCount=s["tabs"], mode=s["mode"], modifier=s["modifier"],
                 verifiedAt=s["stamp"], elapsedMs=stash_withdraw_elapsed(s))
 
@@ -935,6 +947,8 @@ def vendor_sale_main(stage_args):
     price = None if direct else quote[0]
     if apply and not direct and a["expectedPrice"] != price:
         fail("VENDOR_PRICE_CHANGED")
+    if not direct and before + price > 999999999:
+        fail("VENDOR_GOLD_RANGE")
     start = task.elapsed_milliseconds()
     copy = action.call(id="poe2/gear-copy", inputs=dict(dest,modifier=a["modifier"]))
     if copy["status"] != "FRESH" or copy["fingerprint"] != item["fingerprint"]:
@@ -1104,6 +1118,19 @@ def close_vendor_main(stage_args):
 def stage(name, count):
     stream.emit(type="action.poe2.stash-sale", payload=dict(stage=name,completed=count))
 
+def select_page(panel, index, after):
+    if panel["selected"] != index:
+        panel = select_stash_tab_main(dict(expectedProcessId=panel["processId"],expectedTab=panel["selected"],
+            tabCount=panel["tabCount"],tabIndex=index,after=after))
+    if panel["selected"] != index or panel["layout"] not in ["NORMAL","QUAD"]:
+        fail("SALE_TAB")
+    return panel
+
+def withdrawal(panel, modifier, sources):
+    return dict(expectedProcessId=panel["processId"],mode="WITHDRAW",modifier=modifier,
+        layout=panel["layout"],tabIndex=panel["selected"],tabCount=panel["tabCount"],items=sources,
+        confirmation="WITHDRAW_TO_BACKPACK_ONLY")
+
 def main(ctx):
     a = ctx.inputs
     pid,modifier = a["expectedProcessId"],a["modifier"]
@@ -1123,7 +1150,9 @@ def main(ctx):
             slots += entry["origin"]["width"]*entry["origin"]["height"]
         elif full:
             fail("SALE_ORIGIN")
-        pages.setdefault(index,[]).append({k:v for k,v in entry.items() if k != "tabIndex"})
+        source = (dict(entry["origin"],fingerprint=entry["fingerprint"],itemName=entry["itemName"])
+                  if "origin" in entry else {k:v for k,v in entry.items() if k != "tabIndex"})
+        pages.setdefault(index,[]).append(source)
 
     if full and (slots != 60 or len(pages) != 1):
         fail("SALE_CAPACITY")
@@ -1134,22 +1163,33 @@ def main(ctx):
         fail("SALE_TAB_MISSING")
     targets,names = [],[]
     stamp = panel["capturedAt"]
+    # A conflict on a later tab must block the first transfer. Pin resolved
+    # identities and recheck them on return. Never reuse a prior hover.
+    plans = {}
+    if len(pages) > 1:
+        stage("PREFLIGHT",0)
+        pending = []
+        for index,entries in pages.items():
+            panel = select_page(panel,index,stamp)
+            request = withdrawal(panel,modifier,entries)
+            state = stash_withdraw_begin(request)
+            sources,_ = stash_withdraw_preflight(state,request)
+            plans[index] = (panel["layout"],sources)
+            pending.extend(sources)
+            stamp = state["stamp"]
+        stash_withdraw_room(state["bag"],pending)
     stage("WITHDRAW",0)
     for index,entries in pages.items():
-        if panel["selected"] != index:
-            panel = select_stash_tab_main(dict(expectedProcessId=pid,expectedTab=panel["selected"],
-                tabCount=tabs,tabIndex=index,after=stamp))
-        if panel["selected"] != index or panel["layout"] not in ["NORMAL","QUAD"]:
+        panel = select_page(panel,index,stamp)
+        layout,sources = plans.get(index,(panel["layout"],entries))
+        if layout != panel["layout"]:
             fail("SALE_TAB")
-        sources = [dict(e["origin"],fingerprint=e["fingerprint"]) if "origin" in e else e for e in entries]
-        moved = stash_withdraw_main(dict(expectedProcessId=pid,mode="WITHDRAW",modifier=modifier,
-            layout=panel["layout"],tabIndex=index,tabCount=tabs,items=sources,
-            confirmation="WITHDRAW_TO_BACKPACK_ONLY"))
+        moved = stash_withdraw_main(withdrawal(panel,modifier,sources))
         if moved["result"] != "VERIFIED" or moved["verifiedAt"][:-1] <= stamp[:-1]:
             fail("SALE_WITHDRAW")
         stamp = moved["verifiedAt"]
         for entry in entries:
-            for _ in range(entry["quantity"]):
+            for _ in range(entry.get("quantity",1)):
                 names.append(entry["itemName"])
         for v in moved["items"]:
             targets.append({k:v[k] for k in ["inventoryRow","inventoryColumn","width","height","fingerprint"]})

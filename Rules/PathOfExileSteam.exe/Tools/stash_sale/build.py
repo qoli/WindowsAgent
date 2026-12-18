@@ -97,7 +97,7 @@ def build():
             type=dict(const="action.poe2.stash-sale"),
             payload=obj(
                 stage=dict(
-                    enum="OPEN_STASH WITHDRAW CLOSE_STASH OPEN_SHOP AUDIT FULL_BAG SELL CLOSE_SHOP VERIFIED".split()
+                    enum="OPEN_STASH PREFLIGHT WITHDRAW CLOSE_STASH OPEN_SHOP AUDIT FULL_BAG SELL CLOSE_SHOP VERIFIED".split()
                 ),
                 completed=dict(type="integer", minimum=0, maximum=12),
             ),

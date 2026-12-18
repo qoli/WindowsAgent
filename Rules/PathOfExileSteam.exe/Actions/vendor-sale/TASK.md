@@ -16,6 +16,8 @@ offer. No clicks. APPLY requires authorization covering the quoted
 item and amount. Repeat all checks including the starting balance. Read
 PP-OCRv6 DirectML gold only in the footer and the expected tooltip band.
 Reject ambiguous or missing numbers, unknown cells or changed evidence.
+In PREVIEW and APPLY reject a projected balance above 999999999 before
+quoting or clicking. The nine-digit reader could not verify that sale.
 Use a single guarded mapped Ctrl-click on the verified backpack centre.
 This is the immediate sale boundary. No retry, alternate gesture, buyback
 or rollback. SALE_PENDING is intent only. On interruption inspect both

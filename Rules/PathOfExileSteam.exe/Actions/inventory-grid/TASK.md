@@ -4,7 +4,9 @@ Sample a 16-pixel bottom rail and five 12-pixel horizontal centre strips
 in native RGB24 on resident WGC. Six bounded reads total 64,448 pixels.
 The rail must span all twelve columns with a dark edge below. Require the
 selected Steam HUD at 2560x1440 and one foreground PID throughout. Each
-strip has its own time. This is a sweep, not an atomic frame. Use the
+strip has its own UTC time. Require all six timestamps, starting at
+the rail, to increase strictly. Reject stale or repeated middle strips
+before returning any cells. This is a sweep, not an atomic frame. Use the
 measured dark and mid-tone texture for EMPTY and coloured background or
 icon evidence for OCCUPIED. A bright, nearly neutral flask body can cover
 the centre. In that case require an uninterrupted blue item background on

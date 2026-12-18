@@ -238,6 +238,8 @@ def check_source(s, req, phase):
     if not reason:
         if (observed["width"], observed["height"]) != (req["width"], req["height"]):
             reason = "SIZE"
+        elif "itemName" in req and observed["name"] != req["itemName"]:
+            reason = "NAME"
         elif observed["fingerprint"] != req["fingerprint"]:
             reason = "FINGERPRINT"
     if reason:
@@ -257,7 +259,8 @@ def locate(before, after, req):
     dst = changed[0]
     if dst%12+w > 12 or dst//12+h > 5 or changed != rectangle(dst, 12, w, h):
         fail("WITHDRAW_BAG_SHAPE")
-    return dict(req, inventoryRow=dst//12+1, inventoryColumn=dst%12+1)
+    receipt = {k:v for k,v in req.items() if k != "itemName"}
+    return dict(receipt, inventoryRow=dst//12+1, inventoryColumn=dst%12+1)
 
 def transfer(s, req, area):
     event(s, "CHECK_SOURCE", req)
@@ -320,12 +323,12 @@ def transfer(s, req, area):
 
 def resolve(s, entries):
     # Exact coordinates skip page review. A single guard may require its immediate neighbor.
-    if not any(["itemName" in e for e in entries]):
+    if all(["row" in e for e in entries]):
         return entries
     page = review(s, False)
     requests = []
     for e in entries:
-        if "itemName" not in e:
+        if "row" in e:
             requests.append(e)
             continue
         matches = [v for v in page["items"] if v["name"] == e["itemName"] and
@@ -335,10 +338,11 @@ def resolve(s, entries):
         if len(matches) > e["quantity"] or (page["unresolved"] and "fingerprint" not in e):
             fail("WITHDRAW_AMBIGUOUS")
         for v in matches:
-            requests.append({k:v[k] for k in ["row","column","width","height","fingerprint"]})
+            source_item = {k:v[k] for k in ["row","column","width","height","fingerprint"]}
+            requests.append(dict(source_item, itemName=e["itemName"]))
     return requests
 
-def withdraw(s, args):
+def preflight(s, args):
     total = 0
     for entry in args["items"]:
         total += entry.get("quantity", 1)
@@ -357,6 +361,10 @@ def withdraw(s, args):
     action.clear_on_failure()
     unchanged(s)
     event(s, "READY")
+    return requests, areas
+
+def withdraw(s, args):
+    requests, areas = preflight(s, args)
     moved = []
     for i, req in enumerate(requests):
         room(s["bag"], requests[i:])
@@ -364,8 +372,7 @@ def withdraw(s, args):
     event(s, "VERIFIED")
     return {"result": "VERIFIED", "items": moved, "verified": s["done"]}
 
-def main(ctx):
-    args = ctx.inputs
+def begin(args):
     pid = args["expectedProcessId"]
     s = {"neighbors": {}, "started": task.elapsed_milliseconds(), "pid": pid, "mode": args["mode"], "layout": args["layout"], "index": args["tabIndex"],
          "size": 24 if args["layout"] == "QUAD" else 12, "modifier": args["modifier"],
@@ -378,7 +385,12 @@ def main(ctx):
     event(s, "BASELINE")
     park(s)
     s["stash"], s["bag"] = board(s)
+    return s
+
+def main(ctx):
+    args = ctx.inputs
+    s = begin(args)
     result = review(s) if s["mode"] == "REVIEW" else withdraw(s, args)
-    return dict(result, schemaVersion=1, source="resident-wgc", processId=pid, layout=s["layout"],
+    return dict(result, schemaVersion=1, source="resident-wgc", processId=s["pid"], layout=s["layout"],
                 tabIndex=s["index"], tabCount=s["tabs"], mode=s["mode"], modifier=s["modifier"],
                 verifiedAt=s["stamp"], elapsedMs=elapsed(s))

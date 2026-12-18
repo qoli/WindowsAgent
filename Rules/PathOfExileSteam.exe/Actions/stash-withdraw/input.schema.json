@@ -126,6 +126,11 @@
                   "fingerprint": {
                     "type": "string",
                     "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "itemName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
                   }
                 }
               },
@@ -140,7 +145,7 @@
                   "itemName": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 180
+                    "maxLength": 80
                   },
                   "quantity": {
                     "type": "integer",

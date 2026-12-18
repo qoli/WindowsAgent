@@ -12,6 +12,7 @@ import (
 )
 
 type saleWorld struct {
+	tab                                             int
 	stash                                           *cleanupUI
 	shop                                            *vendorUI
 	closed                                          bool
@@ -21,10 +22,21 @@ type saleWorld struct {
 
 func (w *saleWorld) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
 	if !w.closed {
+		if w.tab == 0 {
+			w.tab = 2
+		}
 		switch id {
-		case "poe2/observe-ui":
-			return json.Marshal(snapshotObject{"panel": "STASH", "selected": 2, "tabCount": 5, "layout": "NORMAL", "processId": 7, "capturedAt": w.stash.stamp(), "inputMode": "KEYBOARD"})
+		case "poe2/snapshot-panel", "poe2/observe-ui":
+			return json.Marshal(snapshotObject{"panel": "STASH", "section": 0, "selected": w.tab, "tabCount": 5, "layout": "NORMAL", "processId": 7, "capturedAt": w.stash.stamp(), "inputMode": "KEYBOARD"})
 		case "poe2/snapshot-key":
+			if in["key"] == "RIGHT" || in["key"] == "LEFT" {
+				if in["key"] == "RIGHT" {
+					w.tab++
+				} else {
+					w.tab--
+				}
+				return json.Marshal(snapshotObject{})
+			}
 			if in["key"] != "ESCAPE" {
 				panic("unexpected key")
 			}
@@ -129,6 +141,10 @@ func TestPoE2StashSale(t *testing.T) {
 		{"unresolved-other", 1, 0, "VENDOR_GRID_UNCERTAIN"},
 		{"changed-other", 1, 1, "VENDOR_BAG_DELTA"},
 		{"exact", 1, 1, ""},
+		{"exact-name-mismatch", 0, 0, "reason=NAME"},
+		{"later-name-mismatch", 0, 0, "phase=PREFLIGHT tab=3 origin=R2C2 reason=NAME"},
+		{"name-drift", 0, 0, "phase=CHECK_SOURCE tab=2 origin=R2C2 reason=NAME"},
+		{"long-name", 0, 0, "schema"},
 		{"extent", 0, 0, "WITHDRAW_SOURCE_CHANGED phase=PREFLIGHT tab=2 origin=R2C2 reason=FOOTPRINT issue=NO_HIGHLIGHT"},
 		{"short", 0, 0, "SALE_CAPACITY"},
 		{"missing-origin", 0, 0, "SALE_ORIGIN"},
@@ -151,7 +167,23 @@ func TestPoE2StashSale(t *testing.T) {
 			if tc.fault == "extent" {
 				stash.fault = "extent"
 			}
-			if tc.fault == "exact" || tc.fault == "short" || tc.fault == "extent" {
+			if tc.fault == "exact-name-mismatch" || tc.fault == "long-name" {
+				name := "另一個物品"
+				if tc.fault == "long-name" {
+					name = strings.Repeat("甲", 81)
+				}
+				args["items"].([]any)[0].(snapshotObject)["itemName"] = name
+			}
+			if tc.fault == "later-name-mismatch" {
+				args["items"] = append(args["items"].([]any), snapshotObject{
+					"itemName": "其他名稱", "quantity": 1, "fingerprint": cleanupHash(1), "tabIndex": 3,
+					"origin": snapshotObject{"row": 2, "column": 2, "width": 1, "height": 1},
+				})
+			}
+			if tc.fault == "name-drift" {
+				stash.fault = "name-drift"
+			}
+			if tc.fault == "name-drift" || tc.fault == "exact-name-mismatch" || tc.fault == "exact" || tc.fault == "short" || tc.fault == "extent" {
 				args["items"].([]any)[0].(snapshotObject)["origin"] = snapshotObject{"row": 2, "column": 2, "width": 1, "height": 1}
 			}
 			if tc.fault == "approval" {

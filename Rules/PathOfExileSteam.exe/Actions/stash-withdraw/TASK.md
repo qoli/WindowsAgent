@@ -4,7 +4,10 @@ Use the pinned Traditional Chinese keyboard NORMAL or QUAD personal stash,
 empty cursor, exclusive input, live PID, page and configured Ctrl binding.
 REVIEW copies the descriptions and fingerprints and reports unresolved cells.
 WITHDRAW accepts one to twelve whole objects by name and quantity or by
-row, column, width, height and fingerprint. Names must match exactly.
+row, column, width, height and fingerprint. Names are limited to the 80 characters returned by gear-copy. Exact
+origins may also bind itemName. Check every supplied name against the fresh
+source copy in preflight and again just before transfer. A matching digest
+does not override a name mismatch.
 A duplicate requires a fingerprint or exact origin unless taking every match.
 Partial identification cannot prove a unique name. Exact entries skip full-page review. A guarded origin may require
 reading its immediate neighbor. No price, rarity, destination policy or vendor intent.
@@ -21,7 +24,7 @@ The 300 second withdrawal deadline starts at page entry, including when linked. 
 REVIEW keeps reason FOOTPRINT and supplies footprintIssue from the last
 guarded observation when available. WITHDRAW_SOURCE_CHANGED includes
 phase PREFLIGHT or CHECK_SOURCE, tab, origin, frame time and a reason
-(FOOTPRINT, NO_UPDATE, SIZE or FINGERPRINT). Observed 0x0 indicates no
+(FOOTPRINT, NO_UPDATE, SIZE, NAME or FINGERPRINT). Observed 0x0 indicates no
 verified copy with dimensions. Never publish copied text or fingerprints
 in failure messages. Use check-item with probeFootprint for independent
 read-only diagnosis. Its result cannot replace a source check.

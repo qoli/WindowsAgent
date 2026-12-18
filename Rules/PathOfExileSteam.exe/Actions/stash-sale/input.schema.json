@@ -39,7 +39,7 @@
           "itemName": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 180
+            "maxLength": 80
           },
           "quantity": {
             "type": "integer",

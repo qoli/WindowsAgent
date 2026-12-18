@@ -126,6 +126,15 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 		if v.sales == 1 && v.fault != "gold" {
 			text = "81,527"
 		}
+		if v.fault == "max-balance" {
+			text = "999,999,917"
+			if v.sales == 1 {
+				text = "999,999,999"
+			}
+		}
+		if v.fault == "overflow" {
+			text = "999,999,918"
+		}
 		box := textBox(27, 11, 60, text)
 		if id == "poe2/vendor-price-top" {
 			w, h = 1152, 224
@@ -226,6 +235,7 @@ func TestVendorActions(t *testing.T) {
 		{"DISMISS", "SHOP", "stale-line", "", 1},
 		{"DISMISS", "SHOP", "wrong-line", "", 1},
 		{"OPEN", "DIALOGUE", "", "SHOP", 1}, {"CHECK", "DIALOGUE", "", "DIALOGUE", 0}, {"OPEN", "UNKNOWN", "weak", "", 1}, {"OPEN", "UNKNOWN", "duplicate", "", 1}, {"OPEN", "UNKNOWN", "misplaced", "", 1}, {"OPEN", "UNKNOWN", "", "SHOP", 2}, {"DISMISS", "SHOP", "", "HUD", 2}, {"DISMISS", "BUYBACK", "", "HUD", 2}, {"DISMISS", "UNKNOWN", "", "", 0}, {"DISMISS", "SHOP", "weak", "", 1}, {"CLOSE", "BUYBACK", "", "HUD", 2}, {"OPEN", "UNKNOWN", "stalled", "", 1}, {"OPEN", "UNKNOWN", "pid", "", 0},
+		{"APPLY", "SHOP", "max-balance", "SOLD", 1}, {"APPLY", "SHOP", "overflow", "", 0},
 		{"PREVIEW", "SHOP", "", "QUOTED", 0}, {"APPLY", "SHOP", "", "SOLD", 1}, {"APPLY", "BUYBACK", "tab", "", 0},
 		{"APPLY", "SHOP", "cancel", "", 0}, {"APPLY", "SHOP", "shape", "", 0}, {"APPLY", "SHOP", "unknown", "", 0}, {"APPLY", "SHOP", "swap", "", 0}, {"APPLY", "SHOP", "price", "", 0}, {"APPLY", "SHOP", "coin", "", 0}, {"APPLY", "SHOP", "ambiguous", "", 0}, {"APPLY", "SHOP", "lost", "", 1}, {"APPLY", "SHOP", "gold", "", 1}, {"APPLY", "SHOP", "bag", "", 1}, {"APPLY", "SHOP", "extra", "", 1},
 	} {
@@ -246,6 +256,12 @@ func TestVendorActions(t *testing.T) {
 				if tc.mode == "APPLY" {
 					in["expectedPrice"] = 82
 					in["expectedGold"] = 81445
+					if tc.fault == "max-balance" {
+						in["expectedGold"] = 999999917
+					}
+					if tc.fault == "overflow" {
+						in["expectedGold"] = 999999918
+					}
 					in["confirmation"] = "SELL_ONE_FOR_GOLD"
 					in["previewInvocationId"] = "act_preview"
 					in["reviewedAt"] = "1970-01-01T00:00:00Z"
@@ -256,6 +272,9 @@ func TestVendorActions(t *testing.T) {
 			defer cancel()
 			v.cancel = cancel
 			result, err := (Runner{Sleep: immediateSleep}).Run(ctx, p, in, v, rep)
+			if tc.fault == "overflow" && (err == nil || !strings.Contains(err.Error(), "VENDOR_GOLD_RANGE")) {
+				t.Fatalf("expected pre-click range rejection, sales=%d err=%v", v.sales, err)
+			}
 			if (v.fault == "swap" || v.fault == "cancel") && v.parks != 2 {
 				t.Fatalf("expected parking after failure, got %d", v.parks)
 			}

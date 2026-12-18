@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 5,
+  "version": 6,
   "title": "Quote or verify a single approved sale for gold",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

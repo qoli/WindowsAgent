@@ -96,6 +96,13 @@ def probe():
     return {"processId": pid, "source": "resident-wgc", "capturedAt": stamp,
             "rail": matches[0] if len(matches) == 1 else ("AMBIGUOUS" if matches else "NONE")}
 
+def time_key(stamp):
+    # UTC RFC3339Nano uses variable precision. Compare equal instants equally.
+    whole, dot, fraction = stamp[:-1].partition(".")
+    if not stamp.endswith("Z") or len(whole) != 19 or (dot and (not fraction.isdigit() or len(fraction) > 9)):
+        return job.fail(code="INVENTORY_TIME", message="Invalid UTC capture time")
+    return whole + "." + (fraction + "000000000")[:9]
+
 def main(ctx):
     if ctx.inputs["layout"] == "PROBE":
         return probe()
@@ -104,11 +111,16 @@ def main(ctx):
     pid, first, pixels = strip(left, 1132 + delta, 16)
     if not rail(pixels):
         return job.fail(code="INVENTORY_RAIL", message="Open the selected inventory layout and clear overlays")
+    previous = time_key(first)
     cells, stamps = [], [first]
     for top in [816, 888, 956, 1028, 1096]:
         current, stamp, row = strip(left, top + delta, 12)
         if current != pid:
             return job.fail(code="INVENTORY_PROCESS", message="Foreground changed during inventory sweep")
+        key = time_key(stamp)
+        if key <= previous:
+            return job.fail(code="INVENTORY_TIME", message="Inventory strips must advance in capture order")
+        previous = key
         stamps.append(stamp)
         line = [cell(row, x) for x in CENTERS]
         # Only independent, first-pass neighbours can corroborate a cell.
