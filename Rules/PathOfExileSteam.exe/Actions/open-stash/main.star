@@ -29,7 +29,8 @@ def box(region, width, height, scale):
         fail("SNAPSHOT_OCR_BOUNDS")
     x = int((max(xs)+min(xs))*scale/2+0.5)
     y = int((max(ys)+min(ys))*scale/2+0.5)
-    edge = min(xs)<=0 or min(ys)<=0 or max(xs)>=width-1 or max(ys)>=height-1
+    edge = [side for side,hit in [("LEFT",min(xs)<=0),("TOP",min(ys)<=0),
+            ("RIGHT",max(xs)>=width-1),("BOTTOM",max(ys)>=height-1)] if hit]
     return x, y, (max(xs)-min(xs))*scale, (max(ys)-min(ys))*scale, edge
 
 def check_label(pid, point, after):
@@ -42,16 +43,19 @@ def keyboard_hud(pid, after):
         fail("SNAPSHOT_PANEL_MISMATCH: expected keyboard HUD")
     return hud
 
-def locate(pid, after, attempt):
+def locate(pid, after, attempt, lower):
     if attempt==1:
         data = action.call(id="poe2/stash-label", inputs={})
         left, top, width, height, scale = 960, 280, 640, 408, 1
+    elif lower:
+        data = action.call(id="poe2/stash-label-low", inputs={})
+        left, top, width, height, scale = 760, 320, 660, 396, 4.0/3.0
     else:
         data = action.call(id="poe2/stash-label-wide", inputs={})
         left, top, width, height, scale = 760, 188, 660, 396, 4.0/3.0
     stamp = ocr(pid, data, width, height)
     bounds = [left, top, int(width*scale), int(height*scale)]
-    clipped = 0
+    clipped, sides = 0, {}
     if not stamp.endswith("Z") or stamp[:-1] <= after[:-1]:
         fail("SNAPSHOT_STALE_FRAME")
     matches, candidates, checked = [], 0, stamp
@@ -59,6 +63,8 @@ def locate(pid, after, attempt):
         x, y, w, h, edge = box(r, width, height, scale)
         if edge:
             clipped += 1
+            for side in edge:
+                sides[side] = True
             continue
         if r["detectionConfidence"] < 0.75 or w < 47 or w > 65 or h < 24 or h > 38:
             continue
@@ -75,13 +81,13 @@ def locate(pid, after, attempt):
     reason = "MULTIPLE" if len(matches)>1 else ("VERIFIED" if matches else (
         "GLYPH_REJECTED" if candidates else ("CLIPPED" if clipped else "NO_CANDIDATE")))
     stream.emit(type="action.poe2.open-stash", payload={
-        "bounds": bounds, "clipped": clipped, "reason": reason,
+        "bounds": bounds, "edges": sorted(sides.keys()), "clipped": clipped, "reason": reason,
         "phase": "CHECK", "attempt": attempt, "regions": len(data["regions"]),
         "candidates": candidates, "matches": len(matches), "capturedAt": stamp,
     })
     if len(matches) > 1:
         fail("SNAPSHOT_PERSONAL_STASH_NOT_UNIQUE")
-    return matches, checked, stamp, data["models"], reason
+    return matches, checked, stamp, data["models"], reason, "BOTTOM" in sides
 
 def main(ctx):
     pid = ctx.inputs["expectedProcessId"]
@@ -97,8 +103,12 @@ def main(ctx):
     if start["panel"] != "HUD" or start["inputMode"] != "KEYBOARD":
         fail("KEYBOARD_UI_UNVERIFIED")
     event("LOCATE")
+    lower = False
     for attempt in range(1, 4):
-        matches, checked, ocr_at, models, reason = locate(pid, start["capturedAt"], attempt)
+        matches, checked, ocr_at, models, reason, bottom = locate(pid, start["capturedAt"], attempt, lower)
+        # Preserve a settling read for a complete upper candidate. A missed
+        # label may have fallen entirely below the detector window.
+        lower = attempt == 2 and (bottom or reason in ["CLIPPED", "NO_CANDIDATE"])
         if matches:
             break
         if attempt == 3:

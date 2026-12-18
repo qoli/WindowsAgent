@@ -20,6 +20,7 @@
       "properties": {
         "phase": {
           "enum": [
+            "TEXT",
             "LABEL",
             "TRADE",
             "CLOSE",
@@ -27,6 +28,9 @@
             "VERIFIED"
           ]
         },
+        "region": {"enum":["NAMEPLATES","DIALOGUE"]},
+        "target": {"enum":["多里亞尼","購買或販賣物品","再會"]},
+        "box": {"type":"array","minItems":6,"maxItems":6,"items":{"type":"integer","minimum":0,"maximum":2560}},
         "capturedAt": {
           "type": "string",
           "minLength": 20,

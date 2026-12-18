@@ -35,6 +35,9 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 		return (Runner{Sleep: immediateSleep}).Run(ctx, pkg, in, v, &fixtureReporter{})
 	case "poe2/observe-ui":
 		o["panel"] = "HUD"
+		if v.fault == "panel-change" && v.dialogueReads > 0 {
+			o["panel"] = "INVENTORY"
+		}
 		if v.state == "SHOP" || v.state == "BUYBACK" {
 			o["panel"] = "INVENTORY"
 		}
@@ -44,7 +47,7 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 		if in["mode"] == "ANCHOR" || in["mode"] == "LABEL" {
 			return nil, fmt.Errorf("legacy text lookup")
 		}
-		if v.state == "DIALOGUE" && v.fault == "shifted" {
+		if v.state == "DIALOGUE" && (v.fault == "shifted" || v.fault == "right-goodbye") {
 			o["state"] = "UNKNOWN"
 		}
 		if in["mode"] == "QUOTE" && v.state == "SHOP" && v.fault != "coin" {
@@ -61,12 +64,25 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 			return nil, fmt.Errorf("expected measured position, got %v", in)
 		}
 		v.clicks++
+		if v.fault == "lost-goodbye" {
+			return nil, fmt.Errorf("missing receipt")
+		}
 		if v.fault != "stalled" {
 			switch in["x"] {
+			case int64(802), int64(952):
+				if (v.fault == "upper" && in["y"] != int64(82)) || (v.fault == "prior" && in["y"] != int64(210)) {
+					return nil, fmt.Errorf("bad label %v", in)
+				}
+				v.state = "DIALOGUE"
 			case int64(657), int64(900), int64(951):
 				v.state = "DIALOGUE"
 			case int64(1096), int64(1131):
 				v.state = "SHOP"
+			case int64(1207):
+				if in["y"] != int64(702) {
+					return nil, fmt.Errorf("bad goodbye %v", in)
+				}
+				v.state = "UNKNOWN"
 			case int64(1137):
 				v.state = "UNKNOWN"
 			default:
@@ -146,13 +162,25 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 		o = snapshotObject{"models": snapshotObject{"provider": "DirectML", "adapterIndex": 0, "detectionArtifactId": "ppocrv6-small-det-onnx-official", "recognitionArtifactId": "ppocrv6-small-rec-onnx-official-w480"},
 			"evidence": snapshotObject{"capturedAt": t, "image": snapshotObject{"width": w, "height": h}, "frame": snapshotObject{"width": 2560, "height": 1440, "foreground": snapshotObject{"processId": 7, "executableName": "PathOfExileSteam.exe"}}}, "regions": []snapshotObject{box}}
 		if id == "poe2/nameplate-text" {
-			o["evidence"].(snapshotObject)["image"] = snapshotObject{"width": 832, "height": 240}
+			o["evidence"].(snapshotObject)["image"] = snapshotObject{"width": 832, "height": 304}
 			boxes := []snapshotObject{}
 			if v.state == "UNKNOWN" {
 				v.labelReads++
-				x, y := 382, 88
+				x, y := 382, 152
+				if v.fault == "upper" {
+					x, y = 252, 63
+				}
+				if v.fault == "upper-edge" {
+					x, y = 252, 0
+				}
+				if v.fault == "upper-out" {
+					x, y = 252, 16
+				}
+				if v.fault == "prior" {
+					x, y = 452, 233
+				}
 				if strings.HasPrefix(v.fault, "left-") {
-					x, y = 59, 59
+					x, y = 59, 123
 				}
 				if v.fault == "left-outside" {
 					x = 29
@@ -168,7 +196,7 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 			o["regions"] = boxes
 		}
 		if id == "poe2/vendor-dialogue" {
-			o["evidence"].(snapshotObject)["image"] = snapshotObject{"width": 408, "height": 360}
+			o["evidence"].(snapshotObject)["image"] = snapshotObject{"width": 480, "height": 384}
 			ref := snapshotObject{"decisionActionId": "poe2/short-line-crop", "reason": "NO_SHORT_LINE"}
 			o["evidence"].(snapshotObject)["lineRefinement"] = ref
 			boxes := []snapshotObject{}
@@ -191,6 +219,21 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 				ref["observation"] = snapshotObject{"text": "再會", "confidence": 0.99, "model": snapshotObject{"provider": "DirectML", "adapterIndex": 0, "artifactId": "ppocrv6-small-rec-onnx-official-w480"}, "evidence": snapshotObject{"capturedAt": t}}
 				v.dialogueReads++
 				switch v.fault {
+				case "right-goodbye":
+					boxes[0] = textBox(110, 70, 76, "多里亞尼")
+					boxes[2] = textBox(380, 328, 36, "再管")
+				case "wrong-npc":
+					boxes[0]["text"] = "安潔"
+				case "wrong-pair":
+					boxes[2] = textBox(428, 177, 36, "再管")
+				case "edge-goodbye":
+					boxes[2] = textBox(444, 320, 36, "再管")
+				case "moving-goodbye":
+					if v.dialogueReads > 1 {
+						boxes[2] = textBox(325, 310, 36, "再管")
+					}
+				case "duplicate-goodbye":
+					boxes = append(boxes, textBox(369, 321, 36, "再會"))
 				case "shifted":
 					boxes[1] = textBox(262, 231, 118, " 购买或 贩卖物品 ")
 				case "moving":
@@ -254,6 +297,15 @@ func TestVendorActions(t *testing.T) {
 		mode, state, fault, want string
 		count                    int
 	}{
+		{"OPEN", "UNKNOWN", "upper", "SHOP", 2}, {"OPEN", "UNKNOWN", "prior", "SHOP", 2},
+		{"OPEN", "UNKNOWN", "upper-edge", "", 0}, {"OPEN", "UNKNOWN", "upper-out", "", 0},
+		{"CLOSE", "SHOP", "right-goodbye", "HUD", 2},
+		{"GOODBYE", "DIALOGUE", "right-goodbye", "HUD", 1}, {"GOODBYE", "DIALOGUE", "", "HUD", 1},
+		{"GOODBYE", "SHOP", "", "", 0}, {"GOODBYE", "UNKNOWN", "", "", 0},
+		{"GOODBYE", "DIALOGUE", "wrong-npc", "", 0}, {"GOODBYE", "DIALOGUE", "wrong-pair", "", 0},
+		{"GOODBYE", "DIALOGUE", "panel-change", "", 0}, {"GOODBYE", "DIALOGUE", "lost-goodbye", "", 1}, {"GOODBYE", "DIALOGUE", "stalled", "", 1},
+		{"GOODBYE", "DIALOGUE", "edge-goodbye", "", 0}, {"GOODBYE", "DIALOGUE", "duplicate-goodbye", "", 0},
+		{"GOODBYE", "DIALOGUE", "moving-goodbye", "", 0}, {"GOODBYE", "DIALOGUE", "stale-line", "", 0},
 		{"OPEN", "UNKNOWN", "left-label", "SHOP", 2},
 		{"OPEN", "UNKNOWN", "left-outside", "", 0},
 		{"OPEN", "UNKNOWN", "left-moving", "", 0},

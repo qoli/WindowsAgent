@@ -11,10 +11,13 @@ returns its observed panel and a null label without another click.
 On keyboard HUD use the pinned PP-OCRv6 DirectML models. First search
 native (960,280,640,408). With zero verified labels, including clipped
 text, wait 300 ms and require a newer keyboard HUD. Use stash-label-wide
-for observations two and three at most. It expands on all sides to
+for observation two. It expands on all sides to
 native (760,188,880,528), sampled at 660×396 reference pixels. Scale the
 box centre and dimensions by 4/3 before native filtering. Never mix
-candidates across frames. Keep the same 300 ms and HUD gate between
+candidates across frames. If observation two has no candidate, or any
+bottom clipping, use stash-label-low at (760,320,880,528) on the third
+observation. Otherwise recheck the wide view for settling glyphs.
+Keep the same 300 ms and HUD gate between
 expanded attempts. A child failure, stale frame, changed process or
 non-keyboard HUD is terminal.
 
@@ -22,7 +25,7 @@ Reject border-touching boxes, scores below 0.75 and native boxes outside
 47–65 by 24–38 pixels. Check at most twelve eligible points per attempt.
 Ignore recognized spelling. Require one isolated 倉庫 glyph pair.
 CHECK reports attempt, native bounds [left,top,width,height], detection,
-clipping, candidate and match counts, timestamp and reason. Multiple
+clipping count and edges, candidate and match counts, timestamp and reason. Multiple
 verified labels are terminal. Do not issue input on exhausted search.
 
 Recheck the HUD and both glyphs with newer same-PID evidence

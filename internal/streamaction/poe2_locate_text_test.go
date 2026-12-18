@@ -82,7 +82,7 @@ func TestPoE2LocateTextShortLine(t *testing.T) {
 	if err = puredecision.Validate(p); err != nil {
 		t.Fatal(err)
 	}
-	line := textBox(332, 292, 38, "再管")
+	line := textBox(380, 328, 38, "再管")
 	for _, tc := range []struct {
 		lines  []snapshotObject
 		reason string
@@ -91,7 +91,7 @@ func TestPoE2LocateTextShortLine(t *testing.T) {
 		{[]snapshotObject{line, line}, "AMBIGUOUS"},
 		{[]snapshotObject{textBox(15, 5, 38, "再會")}, "NO_SHORT_LINE"},
 	} {
-		raw, err := json.Marshal(snapshotObject{"window": snapshotObject{"width": 408, "height": 360}, "parameters": snapshotObject{}, "candidates": tc.lines})
+		raw, err := json.Marshal(snapshotObject{"window": snapshotObject{"width": 480, "height": 384}, "parameters": snapshotObject{}, "candidates": tc.lines})
 		var in snapshotObject
 		if err != nil || json.Unmarshal(raw, &in) != nil {
 			t.Fatal("fixture")
@@ -108,7 +108,7 @@ func TestPoE2LocateTextShortLine(t *testing.T) {
 		if json.Unmarshal(out, &got) != nil || got.Reason != tc.reason {
 			t.Fatalf("%s: %s", tc.reason, out)
 		}
-		if tc.reason == "SHORT_LINE" && (got.RegionIndex != 1 || got.Crop == nil || got.Crop.X != 328 || got.Crop.Y != 290 || got.Crop.W != 47 || got.Crop.H != 35) {
+		if tc.reason == "SHORT_LINE" && (got.RegionIndex != 1 || got.Crop == nil || got.Crop.X != 376 || got.Crop.Y != 326 || got.Crop.W != 47 || got.Crop.H != 35) {
 			t.Fatal(string(out))
 		}
 	}

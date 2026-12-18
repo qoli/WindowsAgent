@@ -6,11 +6,11 @@
   "referenceRegion": {
     "x": 810,
     "y": 360,
-    "w": 408,
-    "h": 360
+    "w": 480,
+    "h": 384
   },
   "sampling": "reference",
-  "maxPixels": 146880,
+  "maxPixels": 184320,
   "leftContextWidth": 1,
   "verticalPadding": 0,
   "lineRefinement": {

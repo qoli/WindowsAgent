@@ -342,16 +342,22 @@ func TestPoE2SnapshotShortFootprint(t *testing.T) {
 }
 
 func TestPoE2SnapshotLabel(t *testing.T) {
-	for _, bad := range []string{"", "expanded", "expanded-guild", "prefix", "suffix", "missing", "one", "box", "pixels", "exe", "width"} {
+	for _, bad := range []string{"", "expanded", "lower", "expanded-guild", "lower-guild", "prefix", "suffix", "missing", "one", "box", "pixels", "exe", "width"} {
 		t.Run(bad, func(t *testing.T) {
 			cx, cy := 1100, 410
 			if strings.HasPrefix(bad, "expanded") {
 				cx, cy = 880, 291
 			}
+			if strings.HasPrefix(bad, "lower") {
+				cx, cy = 1370, 708
+			}
 			b := &snapshotFrame{bad: bad, pixel: func(x, y int) int {
 				x -= cx
 				y -= cy - 11
-				if (bad == "prefix" || bad == "expanded-guild") && x == -30 || bad == "suffix" && x == 32 {
+				if strings.HasPrefix(bad, "lower") {
+					y += 3
+				}
+				if (bad == "prefix" || bad == "expanded-guild" || bad == "lower-guild") && x == -30 || bad == "suffix" && x == 32 {
 					return 0xffffff
 				}
 				if bad == "missing" || y < 0 || y > 22 {
@@ -378,7 +384,7 @@ func TestPoE2SnapshotLabel(t *testing.T) {
 					t.Fatal("accepted corrupt label evidence")
 				}
 			default:
-				if err != nil || got["matched"] != (bad == "" || bad == "expanded") {
+				if err != nil || got["matched"] != (bad == "" || bad == "expanded" || bad == "lower") {
 					t.Fatal(got, err)
 				}
 			}

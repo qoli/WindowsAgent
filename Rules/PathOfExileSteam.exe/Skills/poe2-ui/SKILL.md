@@ -18,7 +18,9 @@ index from a tab name.
 Use [harness.sh ui](../../Tools/README.md#operate-one-panel-or-stash-control)
 with Bash, Python 3.10+, the shared PC client and JSON on stdin. Supply
 the full fresh capture helper object as capture, the exact actionId below
-and only the indicated inputs. The Harness binds PID and generation.
+and only the indicated inputs. These are the only three stdin fields.
+The Harness binds PID and generation and adds expectedRule to the
+Agent request. Never include expectedRule on Harness stdin.
 Use one invocation per requested operation. Do not start snapshot, withdrawal,
 a scan or a transfer to get a UI side effect.
 
@@ -32,6 +34,7 @@ a scan or a transfer to get a UI side effect.
 | Find one empty shop rectangle | poe2/merchant-space | {"height":1}, 2 or 3. Shop 6 only. Read-only, no reservation. |
 | Close Ange’s idle shop | poe2/close-merchant | {}. See [merchant prerequisites](../poe2-merchant/SKILL.md). Require an empty hand and verified parked cursor. |
 | Close Doryani and return to HUD | poe2/vendor-trade | {"mode":"CLOSE"}. Verified stock or buyback only. |
+| Leave an already open Doryani dialogue | poe2/vendor-trade | {"mode":"GOODBYE"}. Fresh keyboard HUD with 多里亞尼 and 再會, shop closed. No pending farewell. |
 | Open backpack | poe2/open-inventory | {}. Keyboard HUD or keyboard backpack only. |
 | Open personal stash | poe2/open-stash | {}. Stand beside a visible personal stash on HUD or start on that stash. Can switch mode. |
 | Close one | poe2/close-panel | {"panel":"INVENTORY"} or CHARACTER or STASH. Require the exact panel. For either backpack layout verify it is standalone. |
@@ -40,7 +43,10 @@ a scan or a transfer to get a UI side effect.
 
 The Doryani close uses a linear Streaming Action. HTTP 202 acknowledges
 acceptance only. Retain the invocation ID and cursor, follow the stream to
-one terminal event and require COMPLETED with mode CLOSE and state HUD.
+one terminal event and require COMPLETED with the requested mode and state HUD.
+GOODBYE verifies the title and farewell on two frames before one click.
+It never closes a shop or sells anything. Stop if the farewell was already
+attempted or its outcome is uncertain. Never replay a sale or CLOSE.
 Never follow a failed or uncertain close with the close-vendor alias.
 
 Only observe-ui is read-only. Other commands can send keys, click a label

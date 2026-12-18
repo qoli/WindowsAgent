@@ -302,6 +302,17 @@ jq '{capture:., actionId:"poe2/vendor-trade", inputs:{mode:"OPEN"}}' frame.json 
   Rules/PathOfExileSteam.exe/Tools/harness.sh ui
 ```
 
+If the shop has already closed and a fresh capture still shows Doryani’s
+dialogue with 再會, use GOODBYE independently with that capture. It
+verifies both labels twice, clicks only 再會 once and requires HUD with
+the dialogue gone and the NPC nameplate visible. Never replay CLOSE or
+a sale. Stop and inspect on failure.
+
+```sh
+jq '{capture:., actionId:"poe2/vendor-trade", inputs:{mode:"GOODBYE"}}' frame.json |
+  Rules/PathOfExileSteam.exe/Tools/harness.sh ui
+```
+
 [The sale client](poe2_vendor.py) loads the verified opening and a later
 backpack audit on the same generation and PID within ten minutes. The
 supervising model selects the intended item. Match all five identity fields

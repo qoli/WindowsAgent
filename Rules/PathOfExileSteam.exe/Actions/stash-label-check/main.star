@@ -33,5 +33,5 @@ def main(ctx):
     if im["encoding"] != "rgb24-packed" or im["width"] != 96 or im["height"] != 40 or len(im["pixels"]) != 3840:
         return job.fail(code="STASH_LABEL_PIXELS", message="Bad label pixels")
     mask = [1 if p//65536 > 163 and p//256%256 > 175 and p%256 > 175 else 0 for p in im["pixels"]]
-    hits = [dy for dy in range(-2, 3) if matches(mask, x-left, y-top+dy)]
+    hits = [dy for dy in range(-3, 4) if matches(mask, x-left, y-top+dy)]
     return {"processId": fg["processId"], "capturedAt": f["capturedAt"], "matched": len(hits) == 1}

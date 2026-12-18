@@ -43,7 +43,8 @@ Omit `gemTab` for a full snapshot.
 2. Use `poe2/close-panel` for CHARACTER and check the keyboard HUD. Call `poe2/open-stash` once on
    the same PID. It detects text boxes with the pinned PP-OCRv6
    detector and recognizer. A miss in the central native crop permits
-   a wider reference crop on a new HUD frame. Both return native label
+   a wider reference crop and, for clipping or no candidate, an overlapping
+   lower crop on a new HUD frame. All return native label
    coordinates and require the same isolated glyph check. Short Chinese strings can be misrecognized. Require
    a unique, isolated two-character 倉庫 glyph pair on a fresh native region,
    independently of the recognized string. Revalidate immediately before one

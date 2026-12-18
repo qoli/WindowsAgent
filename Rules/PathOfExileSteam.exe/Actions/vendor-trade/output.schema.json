@@ -22,7 +22,8 @@
       "enum": [
         "OPEN",
         "CLOSE",
-        "CHECK"
+        "CHECK",
+        "GOODBYE"
       ]
     },
     "state": {

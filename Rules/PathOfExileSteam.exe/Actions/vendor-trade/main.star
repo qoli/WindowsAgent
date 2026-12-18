@@ -49,6 +49,8 @@ def locate(s, region, words):
         b = match["box"]
         if b["bottom"]-b["top"] < 12 or b["bottom"]-b["top"] > 54 or b["right"]-b["left"] < 24:
             fail("VENDOR_TEXT_SIZE")
+        stream.emit(type="action.poe2.vendor-trade", payload=dict(phase="TEXT",capturedAt=s["at"],
+                    region=region,target=match["target"],box=[b[k] for k in ["left","top","right","bottom","x","y"]]))
         points.append((b["x"],b["y"]))
     if not points:
         return None
@@ -59,7 +61,7 @@ def label(s):
     if not p:
         return None
     x,y = p[0]
-    if not (848 <= x and x <= 1360 and 147 <= y and y <= 283):
+    if not (848 <= x and x <= 1360 and 64 <= y and y <= 304):
         fail("VENDOR_LABEL_LAYOUT")
     return p
 
@@ -69,7 +71,12 @@ def dialogue(s, word):
         return p
     cx,cy = p[0]
     x,y = p[1]
-    if not (1120 <= cx and cx <= 1300 and 490 <= cy and cy <= 630 and 1424 <= x and x <= 1600 and 735 <= y and y <= 945 and cy < y):
+    # The menu translates with the camera. Require the requested line to
+    # the right and below its own title, not just inside the click envelope.
+    dx,dy = x-cx,y-cy
+    if not (1120 <= cx and cx <= 1360 and 490 <= cy and cy <= 660 and
+            1424 <= x and x <= 1680 and 735 <= y and y <= 964 and
+            220 <= dx and dx <= 400 and 190 <= dy and dy <= 390):
         fail("VENDOR_DIALOGUE_LAYOUT")
     return p
 
@@ -85,6 +92,10 @@ def verify_dialogue(s, phase, first=None):
     word = "再會" if phase=="GOODBYE" else "購買或販賣物品"
     for attempt in range(6):
         task.sleep(milliseconds=250)
+        if first and phase!="CHECK":
+            require_ui(s,"HUD")
+            if observe(s)["state"] not in ["UNKNOWN","DIALOGUE"]:
+                fail("VENDOR_NOT_DIALOGUE")
         current = dialogue(s, word)
         if current and first:
             stable(first,current)
@@ -103,6 +114,9 @@ def close_shop(s):
     if observe(s)["state"] != tab or task.elapsed_milliseconds()-start > 1500:
         fail("VENDOR_CONTROL_CHANGED")
     press(s,"CLOSE",(1268,270))
+    goodbye(s)
+
+def goodbye(s):
     verify_dialogue(s,"GOODBYE")
     task.sleep(milliseconds=600)
     for attempt in range(3):
@@ -123,7 +137,13 @@ def close_shop(s):
 def main(ctx):
     mode = ctx.inputs["mode"]
     s = {"pid":ctx.inputs["expectedProcessId"],"at":ctx.inputs.get("after", "")}
-    if mode == "CHECK":
+    if mode == "GOODBYE":
+        require_ui(s,"HUD")
+        if observe(s)["state"] not in ["UNKNOWN","DIALOGUE"]:
+            fail("VENDOR_NOT_DIALOGUE")
+        goodbye(s)
+        state = "HUD"
+    elif mode == "CHECK":
         verify_dialogue(s,"CHECK")
         state = "DIALOGUE"
     elif mode == "OPEN":

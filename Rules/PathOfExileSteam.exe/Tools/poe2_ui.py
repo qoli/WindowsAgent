@@ -85,7 +85,7 @@ def prepare(request):
     if action == VENDOR:
         require(args["mode"] in ("LABEL", "PANEL"), "UI_VENDOR_VIEW")
     if action == "poe2/vendor-trade":
-        require(args["mode"] in ("OPEN", "CLOSE", "CHECK"), "UI_VENDOR_MODE")
+        require(args["mode"] in ("OPEN", "CLOSE", "CHECK", "GOODBYE"), "UI_VENDOR_MODE")
     if "panel" in args:
         require(args["panel"] in ("STASH", "CHARACTER", "INVENTORY"), "UI_PANEL")
     if "tabCount" in args:
@@ -178,6 +178,8 @@ def run(request):
         "UI_RESULT",
         ref,
     )
+    if action == "poe2/vendor-trade" and inputs["mode"] == "GOODBYE":
+        require(panel.get("mode") == "GOODBYE" and panel.get("state") == "HUD", "UI_GOODBYE_RESULT", ref)
     return report
 
 

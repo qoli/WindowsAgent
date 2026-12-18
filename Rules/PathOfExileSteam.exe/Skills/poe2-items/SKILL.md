@@ -42,7 +42,11 @@ and permission for pointer and clipboard use. Never repeat a pending click.
    with mode CLOSE. HTTP 202 starts the stream. Wait for COMPLETED with
    verified HUD. A failed close never justifies another sale.
    The older close-vendor alias delegates to the same operation. Never try
-   the alias after a failed or uncertain close.
+   the alias after a failed or uncertain close. If a fresh capture shows
+   stock already closed and the unobstructed 多里亞尼 dialogue with 再會,
+   use the independent [GOODBYE entry](../poe2-ui/SKILL.md) once only
+   when authorized to exit. Never replay the sale or CLOSE. If a farewell
+   click may already have been issued, stop and reconcile first.
 
 For backpack-only sales start at step 4. For withdrawal alone stop after
 step 2. A request to inspect or transfer does not authorize sale.

@@ -85,6 +85,7 @@ class UI(unittest.TestCase):
             (ui.VENDOR, dict(mode="PANEL")),
             ("poe2/vendor-trade", dict(mode="OPEN")),
             ("poe2/vendor-trade", dict(mode="CLOSE")),
+            ("poe2/vendor-trade", dict(mode="GOODBYE")),
             ("poe2/close-vendor", {}),
             ("poe2/select-stash-tab", dict(expectedTab=7, tabCount=18, tabIndex=2)),
         ]:
@@ -120,6 +121,8 @@ class UI(unittest.TestCase):
                     section=0,
                 ),
             )
+            if args.get("mode") == "GOODBYE":
+                report["output"] = dict(processId=7, mode="GOODBYE", state="HUD")
             with (
                 patch.object(ui.stream, "connection", return_value=(None, "fixture")),
                 patch.object(ui.agent, "request") as http,
@@ -149,6 +152,11 @@ class UI(unittest.TestCase):
                         action, dict(args, expectedProcessId=7), reviewed_rule=self.rule
                     )
                     self.assertEqual(http.call_count, 1)
+                    if args.get("mode") == "GOODBYE":
+                        ui.agent.read_json.side_effect = [catalog]
+                        report["output"]["state"] = "DIALOGUE"
+                        with self.assertRaisesRegex(ui.StateError, "UI_GOODBYE_RESULT"):
+                            ui.run(self.call(action, **args))
 
     def test_changed_catalog(self):
         with (

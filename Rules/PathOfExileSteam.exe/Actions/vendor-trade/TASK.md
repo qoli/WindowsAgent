@@ -9,7 +9,7 @@ Use poe2/locate-text for HUD nameplate and dialogue. Require two distinct
 fresh frames with unique confident text and stable centres. Match 多里亞尼
 and the requested option in the same crop. Only the requested option is
 required. Compare their reading order and broad allowed click regions.
-Require a native nameplate centre within x=848–1360 and y=147–283.
+Require a native nameplate centre within x=848–1360 and y=64–304.
 Click the actual OCR centre converted to reference units. No glyph anchor
 or inferred option position. Missing observations can settle for six reads.
 Evaluate every match before treating the dialogue as absent. AMBIGUOUS
@@ -31,3 +31,15 @@ each UI observation must both belong to the pinned PID and advance.
 LABEL, TRADE, CLOSE and GOODBYE are intentions based on the indicated
 frame. Only VERIFIED reports the observed postcondition. No event reports
 a gold balance or price. Neither amount is measured by this Action.
+
+GOODBYE starts at a visible Doryani dialogue on keyboard HUD with no
+inventory or shop. Native UNKNOWN alone cannot authorize input. Require
+a renewed keyboard HUD and non-shop check before the second of
+two fresh stable, unique OCR pairs for 多里亞尼 and 再會. Click only the
+measured farewell once. As in CLOSE verify HUD, dialogue absence and
+the NPC nameplate. No shop close, sale, replay or automatic continuation.
+
+Both dialogue choices require a full same-frame title and option with
+relative displacement 220–400 right and 190–390 down inside the allowed
+regions. TEXT reports the target, region and native box in the order
+left, top, right, bottom, centre x, centre y. It is observation only.

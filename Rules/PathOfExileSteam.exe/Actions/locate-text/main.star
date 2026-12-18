@@ -6,11 +6,11 @@ def normalize(text):
 
 def read(region):
     if region == "DIALOGUE":
-        return action.call(id="poe2/vendor-dialogue", inputs={}), (1080,480,408,360)
+        return action.call(id="poe2/vendor-dialogue", inputs={}), (1080,480,480,384)
     if region == "LOWER_NAMEPLATES":
         return action.call(id="poe2/lower-nameplate-text", inputs={}), (1920,912,640,240)
     if region == "NAMEPLATES":
-        return action.call(id="poe2/nameplate-text", inputs={}), (768,96,832,240)
+        return action.call(id="poe2/nameplate-text", inputs={}), (768,32,832,304)
     if region == "STASH_LABELS":
         return action.call(id="poe2/stash-label", inputs={}), (960,280,640,408)
     fail("TEXT_REGION")
@@ -31,7 +31,7 @@ def main(ctx):
         m["detectionArtifactId"] != "ppocrv6-small-det-onnx-official" or
         m["recognitionArtifactId"] != "ppocrv6-small-rec-onnx-official-w480"):
         fail("TEXT_MODEL")
-    lines, by_text = [], {}
+    lines, by_text, clipped = [], {}, {}
     dialog = a["region"] == "DIALOGUE"
     scale = 4.0/3.0 if dialog else 1.0
     refinement = e.get("lineRefinement",{})
@@ -56,14 +56,18 @@ def main(ctx):
                     x=x+int(scale*(min(xs)+max(xs))/2), y=y+int(scale*(min(ys)+max(ys))/2),
                     recognitionConfidence=r["recognitionConfidence"], detectionConfidence=r["detectionConfidence"])
         lines.append(line)
-        by_text.setdefault(normalize(r["text"]), []).append(line)
+        key = normalize(r["text"])
+        if a["region"] in ["DIALOGUE","NAMEPLATES"] and (
+            min(xs)<=0 or min(ys)<=0 or max(xs)>=w-1 or max(ys)>=h-1):
+            clipped[key] = True
+        by_text.setdefault(key, []).append(line)
     matches = []
     for key, target in zip(keys,a["targets"]):
         group = by_text.get(key,[])
         hit = dict(target=target,state="AMBIGUOUS" if group else "MISSING")
         if len(group)==1:
             b = group[0]
-            if b["recognitionConfidence"] < 0.85 or b["detectionConfidence"] < 0.65 or b["right"] <= b["left"] or b["bottom"] <= b["top"]:
+            if key in clipped or b["recognitionConfidence"] < 0.85 or b["detectionConfidence"] < 0.65 or b["right"] <= b["left"] or b["bottom"] <= b["top"]:
                 hit["state"] = "UNCERTAIN"
             else:
                 hit.update(state="FOUND",box=b)

@@ -1,9 +1,9 @@
 # Locate text in one keyboard UI crop
 
 Read only. A finite composite captures exactly one declared PP-OCRv6 DirectML
-region on the expected Steam PID, 2560×1440. NAMEPLATES covers the upper HUD (768,96,832,240),
+region on the expected Steam PID, 2560×1440. NAMEPLATES covers the upper HUD (768,32,832,304),
 LOWER_NAMEPLATES the lower right HUD (1920,912,640,240),
-DIALOGUE the central dialogue, STASH_LABELS the central hideout labels.
+DIALOGUE the central dialogue (1080,480,640,512), STASH_LABELS the central hideout labels.
 Input targets are distinct nonempty labels. Compare whole labels after removing
 whitespace and folding supported Chinese variants. Return the observed lines
 with absolute native bounding boxes and centres, recognition and detection
@@ -17,3 +17,6 @@ DIALOGUE uses reference sampling. A unique short choice is always recognized
 again on the same frame with the w480 line profile to preserve aspect ratio.
 Only the refined text and confidence are used for that box (refined=true).
 All returned geometry is native. Other regions use native sampling.
+
+For NAMEPLATES and DIALOGUE, a matching box touching any image edge is
+UNCERTAIN. Multiple matching lines remain AMBIGUOUS.

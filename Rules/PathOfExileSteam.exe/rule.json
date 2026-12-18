@@ -323,6 +323,16 @@
       },
       "registrableAs": []
     },
+    "poe2/stash-label-low": {
+      "path": "Actions/stash-label-low",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/snapshot-key": {
       "path": "Actions/snapshot-key",
       "runtime": "windows-key-action-v1",

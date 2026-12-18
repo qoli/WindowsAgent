@@ -16,7 +16,8 @@
       "enum": [
         "OPEN",
         "CLOSE",
-        "CHECK"
+        "CHECK",
+        "GOODBYE"
       ]
     },
     "after": {
