@@ -3,8 +3,8 @@ import { Connections } from './Connections'
 import { Icon, Rose } from './icons'
 import {
   add,
+  around,
   cameraBounds,
-  entryPoint,
   clamp,
   identity,
   distance,
@@ -24,6 +24,10 @@ import {
 } from './model'
 
 interface Props {
+  overlayLabel?: string
+  lock?: Point
+  historyLabel?: string
+  waitLabel?: string
   marks?: Point[]
   pick?: (pt: Point) => void
   zone?: Zone
@@ -45,6 +49,50 @@ interface Props {
 }
 type Camera = { mode: 'fit' | 'follow' | 'free'; center: Point; zoom: number }
 const initial: Camera = { mode: 'fit', center: origin, zoom: 1 }
+
+type Rect = { x0: number; x1: number; y0: number; y1: number }
+
+// Keep text upright and choose the free side of the pin after projection.
+// Include the pin stem so another label cannot cover its location.
+function labelPlacement(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  name: string,
+  compact: boolean,
+  selected: boolean,
+  obstacles: Rect[],
+) {
+  const font = window.innerWidth <= 570 ? 12 : clamp(window.innerWidth * 0.0128, 14, 20)
+  const textWidth = Array.from(name).reduce((a, c) => a + font * (c.charCodeAt(0) > 255 ? 1.05 : 0.62), 0)
+  const fullWidth = Math.ceil(45 + textWidth)
+  const swapFirst = x > w * 0.68 || (x > w * 0.5 && x + fullWidth > w)
+  let fallback
+  for (const iconOnly of compact ? [true] : selected ? [false] : [false, true]) {
+    for (const below of y < 70 ? [true, false] : [false, true]) {
+      for (const swap of [swapFirst, !swapFirst]) {
+        const maxLabel = clamp(swap ? x + 11 : w - x + 11, 40, 246)
+        if (!iconOnly && maxLabel < Math.min(fullWidth, 110)) continue
+        const width = iconOnly ? 37 : Math.min(maxLabel, fullWidth)
+        const height = (font <= 12 ? 41 : 46) + (fullWidth > maxLabel && !iconOnly ? font * 1.2 : 0)
+        const x0 = swap ? x + 18 - width : x - 18
+        const rect = { x0, x1: x0 + width, y0: below ? y - 3 : y - height, y1: below ? y + height : y + 3 }
+        const placement = { swap, below, maxLabel, rect, iconOnly }
+        fallback ??= placement
+        if (rect.y0 < 3 || rect.y1 > h - 3 || rect.x0 < 2 || rect.x1 > w - 2) continue
+        if (
+          !obstacles.some(
+            (b) => b.x0 < rect.x1 + 4 && b.x1 > rect.x0 - 4 && b.y0 < rect.y1 + 3 && b.y1 > rect.y0 - 3,
+          )
+        )
+          return placement
+        if (iconOnly) fallback = placement
+      }
+    }
+  }
+  return fallback!
+}
 
 function Reference({
   layout: l,
@@ -75,7 +123,7 @@ function Reference({
         ') rotate(' +
         t.angle +
         ') scale(' +
-        [flip * t.ratio, t.ratio] +
+        [flip * t.ratio, t.ratio * (t.aspect ?? 1)] +
         ') translate(' +
         scale(base, -1) +
         ')'
@@ -145,8 +193,10 @@ export function Chart(p: Props) {
   const touches = useRef(new Map<number, Point>())
   const [w, h] = size
   const ref = layers.reference ? layout : undefined
-  const anchor = entryPoint(ref, f, p.zone, p.catalog)
-  const overlay = ref && projection(ref, t, anchor)
+  const overlay = ref && projection(ref, t)
+  // A schematic can estimate landmarks, but its straight connectors are not
+  // walkable corridors. Leave the live path and the actual walls visible.
+  const landmarksOnly = !!t.aspect && !p.preview
   const extent = cameraBounds(f, overlay?.box)
   const canNavigate = Boolean(ref || f.player || f.tiles?.length)
   const fit = clamp(Math.min((w - 58) / extent.w, (h - 113) / extent.h), 0.04, 6)
@@ -164,7 +214,7 @@ export function Chart(p: Props) {
   const zoomAt = (factor: number, at: Point = middle) => {
     if (!canNavigate) return
     if (editing) {
-      p.setTransform({ ...t, ratio: clamp(t.ratio * factor, 0.1, 8) })
+      p.setTransform(around(t, { ratio: clamp(t.ratio * factor, 0.1, 8) }, p.lock ?? world(at)))
       return
     }
     const z = clamp(zoom * factor, 0.04, 12)
@@ -172,7 +222,7 @@ export function Chart(p: Props) {
     setCamera({ mode: camera.mode === 'follow' && at === middle ? 'follow' : 'free', center: c, zoom: z })
   }
   const drag = (delta: Point) => {
-    if (editing) p.setTransform({ ...t, offset: add(t.offset, scale(delta, 1 / zoom)) })
+    if (editing && !p.lock) p.setTransform({ ...t, offset: add(t.offset, scale(delta, 1 / zoom)) })
     else
       setCamera({
         mode: 'free',
@@ -187,7 +237,7 @@ export function Chart(p: Props) {
     return () => ob.disconnect()
   }, [])
   useEffect(() => {
-    setCamera(initial)
+    setCamera((prev) => (prev.mode === 'follow' ? prev : initial))
   }, [layout])
   useEffect(() => {
     if (p.focus && overlay?.points[p.focus.index])
@@ -242,19 +292,36 @@ export function Chart(p: Props) {
     cancel(e)
   }
   const picked = p.zone?.events.find((e) => e.name === p.selected)
-  const used: Point[] = []
   const angle = f.aim ? (Math.atan2(f.aim[1], f.aim[0]) * 180) / Math.PI + 90 : 0
   const observed = [
+    ...(f.waypoints ?? []).map((v) => ({ v, type: 'beacon' as const, title: '實測傳送點' })),
     ...(f.transitions ?? []).map((v) => ({ v, type: 'exit' as const, title: '疑似出入口' })),
     ...(f.beacons ?? []).map((v) => ({ v, type: 'beacon' as const, title: '藍色標記' })),
     ...(f.doors ?? []).map((v) => ({ v, type: 'event' as const, title: '門' })),
   ]
   const blank = !p.preview && !canNavigate
   const observedWorld: Point[] = []
+  const tagRects: Rect[] = []
+  if (!p.preview && f.status !== 'reference')
+    tagRects.push({ x0: 0, x1: w <= 480 ? 48 : 92, y0: 0, y1: w <= 480 ? 62 : 94 })
+  if (f.player) {
+    const [x, y] = screen(f.player)
+    tagRects.push({ x0: x - 19, x1: x + 19, y0: y - 19, y1: y + 19 })
+  }
+  if ((p.overlayLabel || p.historyLabel) && !editing)
+    tagRects.push({ x0: w - (w <= 650 ? 277 : 335), x1: w, y0: 0, y1: 62 })
   const observedAt: Point[] = f.player ? [screen(f.player)] : []
   const hint =
     ref &&
-    (f.status === 'reference' ? '公開參考' : p.preview ? '參考' : t !== identity ? '手動參考' : '未校準')
+    (f.status === 'reference'
+      ? '公開參考'
+      : p.preview
+        ? '參考'
+        : p.overlayLabel
+          ? p.overlayLabel
+          : t !== identity
+            ? '手動參考'
+            : '未校準')
   const marker = (kind: (typeof observed)[number]['type'], v: Point, title: string, i: number) => {
     const [left, top] = screen(v)
     if (
@@ -262,7 +329,7 @@ export function Chart(p: Props) {
       top < 0 ||
       left > w ||
       top > h ||
-      used.some((p) => distance(p, [left, top]) < 35) ||
+      tagRects.some((b) => left >= b.x0 - 16 && left <= b.x1 + 16 && top >= b.y0 - 16 && top <= b.y1 + 16) ||
       observedWorld.some((p) => distance(p, v) < 28) ||
       observedAt.some((p) => distance(p, [left, top]) < 32)
     )
@@ -270,8 +337,18 @@ export function Chart(p: Props) {
     observedAt.push([left, top])
     observedWorld.push(v)
     return (
-      <span key={i} title={title} aria-label={title} className={'observed ' + kind} style={{ left, top }}>
-        <Icon name={kind} size={17} />
+      <span
+        key={i}
+        title={title}
+        aria-label={title}
+        className={
+          'observed ' +
+          kind +
+          (title === '實測傳送點' ? ' waypoint' : title === '藍色標記' ? ' candidate' : '')
+        }
+        style={{ left, top }}
+      >
+        <Icon name={title === '實測傳送點' ? 'waypoint' : kind} size={17} />
       </span>
     )
   }
@@ -280,6 +357,7 @@ export function Chart(p: Props) {
     <div
       className={
         'chart' +
+        (p.overlayLabel ? ' registered' : '') +
         (editing ? ' editing' : '') +
         (p.marks ? ' pairing-map' : '') +
         (p.pick ? ' point-target' : '')
@@ -295,7 +373,7 @@ export function Chart(p: Props) {
         width="100%"
         height="100%"
         className="map"
-        aria-label={p.preview ? '公開參考圖' : 'V9 同步地圖'}
+        aria-label={p.preview ? '公開參考圖' : f.status === 'previous' ? '上次實測圖' : 'V9 同步地圖'}
         role="img"
       >
         {ref?.outline ? (
@@ -312,12 +390,14 @@ export function Chart(p: Props) {
           </defs>
         ) : null}
         <g transform={'translate(' + offset + ') scale(' + zoom + ')'}>
-          {overlay && ref ? <Reference layout={ref} base={overlay.base} t={t} alpha={p.alpha} /> : null}
+          {overlay && ref && !landmarksOnly ? (
+            <Reference layout={ref} base={overlay.base} t={t} alpha={p.alpha} />
+          ) : null}
           {layers.measured
-            ? f.tiles?.map((tile) => (
+            ? f.tiles?.map((tile, i) => (
                 <image
                   className="terrain"
-                  key={tile.origin.join()}
+                  key={i + '/' + tile.origin.join()}
                   x={tile.origin[0]}
                   y={tile.origin[1]}
                   width="256"
@@ -359,30 +439,49 @@ export function Chart(p: Props) {
         ? ref.pins.map(([idx, kind, text], i) => {
             const [x, y] = screen(overlay.points[idx])
             if (x < -15 || y < -15 || x > w + 15 || y > h + 15) return null
+            if (landmarksOnly && kind === 'exit') return null
             const selected = picked && matches(picked, kind, text, p.zone)
             const event = p.zone?.events.find((e) => matches(e, kind, text, p.zone))
             const name =
-              kind === 'start' && p.zone?.slug === 'Clearfell' && w >= 560
-                ? 'Clearfell Encampment'
-                : event && text === '頭目'
-                  ? event.zh || event.name.split(',')[0]
-                  : pinName(text)
+              landmarksOnly && kind === 'boss'
+                ? pinName(text) + ' · 推估'
+                : kind === 'start' && p.zone?.slug === 'Clearfell' && w >= 560
+                  ? 'Clearfell Encampment'
+                  : event &&
+                      (text === '頭目' || (ref.replacements?.[idx] && (kind === 'exit' || kind === 'boss')))
+                    ? event.zh || event.name.split(',')[0]
+                    : pinName(text)
             const compact =
               !selected &&
-              (used.some((v) => Math.abs(v[1] - y) < 42 && Math.abs(v[0] - x) < 135) ||
-                (w < 480 && kind === 'beacon') ||
-                (ref.pins.length > 10 && !event))
-            used.push([x, y])
+              ((w < 480 && kind === 'beacon' && !landmarksOnly) || (ref.pins.length > 10 && !event))
+            const { iconOnly, rect, swap, below, maxLabel } = labelPlacement(
+              x,
+              y,
+              w,
+              h,
+              name,
+              compact,
+              !!selected,
+              tagRects,
+            )
+            tagRects.push(rect)
             const tag = (
               <>
-                <Icon name={event?.kind === 'chest' ? 'chest' : kind} size={21} />
-                {compact ? null : name}
+                <Icon
+                  name={
+                    kind === 'beacon' && pinName(text) === '傳送點'
+                      ? 'waypoint'
+                      : event?.kind === 'chest'
+                        ? 'chest'
+                        : kind
+                  }
+                  size={21}
+                />
+                {iconOnly ? null : name}
               </>
             )
-            const maxLabel = Math.min(w - 28, Math.max(w - x, x) - 5, 246)
-            const swap = x > w * 0.68 || (x > w * 0.5 && w - x < maxLabel)
             const cls =
-              'pin ' + kind + (selected ? ' selected' : '') + (swap ? ' left' : '') + (y < 70 ? ' below' : '')
+              'pin ' + kind + (selected ? ' selected' : '') + (swap ? ' left' : '') + (below ? ' below' : '')
             const style = { left: x, top: y, maxWidth: Math.max(40, maxLabel) }
             return event ? (
               <button
@@ -439,12 +538,30 @@ export function Chart(p: Props) {
       ) : null}
       {editing ? (
         <div className="editnote">
-          拖曳移動參考圖，滾輪或雙指調整比例<button onClick={p.finish}>完成</button>
+          <span>{p.lock ? '地標已固定，可旋轉或縮放' : '拖曳參考圖，滾輪或雙指縮放'}</span>
+          <button
+            aria-label="微調時旋轉"
+            title="旋轉 90°"
+            onClick={() =>
+              p.setTransform(around(t, { angle: (t.angle + 90) % 360 }, p.lock ?? f.player ?? center))
+            }
+          >
+            <Icon name="rotate" size={20} />
+          </button>
+          <button
+            aria-label="微調時鏡像"
+            title="左右鏡像"
+            aria-pressed={t.flip}
+            onClick={() => p.setTransform(around(t, { flip: !t.flip }, p.lock ?? f.player ?? center))}
+          >
+            <Icon name="flip" size={20} />
+          </button>
+          <button onClick={p.finish}>完成</button>
         </div>
       ) : null}
       {canNavigate ? (
         <div className="toolbar">
-          {!p.preview ? (
+          {!p.preview && f.status !== 'previous' ? (
             <button
               className="follow"
               aria-label="跟隨玩家"
@@ -481,8 +598,8 @@ export function Chart(p: Props) {
       ) : null}
       {ref || (!p.preview && layers.measured && f.tiles?.length) ? (
         <div className="legend">
-          {!p.preview && layers.measured && f.tiles?.length ? <span>實測</span> : null}
-          {ref ? <span className="ref">{hint}</span> : null}
+          {!p.preview && layers.measured && f.tiles?.length ? <span>{p.historyLabel ?? '實測'}</span> : null}
+          {ref ? <span className="ref">{hint}</span> : p.waitLabel ? <small>{p.waitLabel}</small> : null}
         </div>
       ) : null}
     </div>

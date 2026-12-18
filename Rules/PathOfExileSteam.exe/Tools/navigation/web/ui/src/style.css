@@ -1175,3 +1175,168 @@ button.state.inactive:hover:enabled {
     justify-content: center;
   }
 }
+
+/* The viewer switches the reference layer without replacing the live map. */
+.maps {
+  position: relative;
+}
+.displayMode {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  z-index: 2;
+  display: flex;
+  align-items: stretch;
+  background: #07111bf0;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  overflow: hidden;
+  font-size: clamp(15px, 0.84rem, 18px);
+  color: var(--muted);
+}
+.displayMode button {
+  padding: 0 14px;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.displayMode button + button {
+  border-left: 1px solid var(--rule);
+}
+.displayMode button:hover {
+  color: var(--ink);
+  background: #171f24;
+}
+.displayMode button[aria-pressed='true'] {
+  color: var(--gold);
+  background: #423320;
+}
+.displayMode button:focus-visible {
+  outline-offset: -3px;
+}
+.registration {
+  margin: 10px 0;
+  font-size: 0.84rem;
+}
+.registration .row {
+  gap: 0.5em;
+  justify-content: space-between;
+  color: var(--gold);
+}
+.registration .row small {
+  font-size: 0.94em;
+  color: var(--muted);
+}
+.registration p {
+  font-size: 0.94em;
+  line-height: 1.45;
+  margin: 5px 0;
+}
+.registration .resolved {
+  color: var(--mint);
+}
+.editnote {
+  width: max-content;
+  max-width: 94%;
+  gap: 6px;
+}
+.editnote span {
+  padding-right: 8px;
+}
+.editnote button {
+  min-height: 38px;
+  min-width: 38px;
+}
+@container (max-width:650px) {
+  .displayMode {
+    right: 10px;
+    top: 10px;
+    font-size: 15px;
+  }
+  .displayMode button {
+    min-height: 42px;
+    min-width: 54px;
+    padding: 0 10px;
+    gap: 6px;
+  }
+  .editnote {
+    top: 10px;
+    width: calc(100% - 20px);
+    font-size: 14px;
+    max-width: 410px;
+    justify-content: space-between;
+  }
+  .editnote button {
+    min-height: 42px;
+    padding: 0 8px;
+    min-width: 42px;
+  }
+  .editnote span {
+    padding-right: 0;
+  }
+}
+@container (max-width:350px) {
+  .displayMode button {
+    min-width: 50px;
+    padding: 0 8px;
+  }
+  .displayMode svg {
+    display: none;
+  }
+}
+.registered .observed {
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border: 2px solid var(--mark, var(--gold));
+  box-shadow: 0 0 0 1px #09121b;
+}
+.registered .observed svg {
+  display: none;
+}
+@container (max-width:395px) {
+  .displayMode:has(button:nth-child(4)) button {
+    padding: 0 8px;
+  }
+  .displayMode:has(button:nth-child(4)) svg {
+    display: none;
+  }
+}
+.observed.waypoint,
+.registered .observed.waypoint {
+  width: 27px;
+  height: 27px;
+  color: #d7edff;
+  background: #0d3659;
+  box-shadow:
+    0 0 0 2px #0b1829,
+    0 0 12px #55acff88;
+  border: 2px solid #79bdfb;
+}
+.registered .observed.waypoint svg {
+  display: block;
+}
+.recall {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 8px;
+}
+.recall .link {
+  white-space: nowrap;
+}
+.observed.candidate {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  opacity: 0.75;
+  background: #6db6dd88;
+}
+.observed.candidate svg {
+  display: none;
+}
+.legend small {
+  align-self: flex-end;
+  font-size: 0.9em;
+  color: var(--muted);
+}

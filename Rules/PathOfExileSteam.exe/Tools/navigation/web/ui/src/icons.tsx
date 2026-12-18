@@ -44,6 +44,12 @@ const paths = {
   ),
   start: <path d="M2 12 12 3l10 9m-17-2v11h5v-7h4v7h5V10" />,
   event: <path d="m12 1 9 11-9 11-9-11zM12 7v5m0 4v.1" />,
+  waypoint: (
+    <>
+      <ellipse cx="12" cy="12" rx="10" ry="7" />
+      <path d="M12 7l-5 8h10z" />
+    </>
+  ),
   beacon: (
     <>
       <ellipse cx="12" cy="18" rx="10" ry="4" />

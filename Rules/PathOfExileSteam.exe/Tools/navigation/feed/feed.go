@@ -40,6 +40,7 @@ type Frame struct {
 	Doors       []Point   `json:"doors,omitempty"`
 	Transitions []Point   `json:"transitions,omitempty"`
 	Beacons     []Point   `json:"beacons,omitempty"`
+	Waypoints   []Point   `json:"waypoints,omitempty"` // Repeated ring-and-triangle glyphs in map coordinates.
 }
 
 func Signature(key, body []byte) string {

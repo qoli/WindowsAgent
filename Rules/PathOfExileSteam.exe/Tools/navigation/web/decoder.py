@@ -87,6 +87,27 @@ CLEARFELL = {
     ],
 }
 
+# Upright labels from the pinned decoder's legend and zone-specific "-x"
+# notes. A single dot without an explanation identifies a point of interest
+# only. It does not identify a specific monster or exit.
+LEGEND_PINS = {
+    "g2_3-1.jpg": [(572, 549, "event", "地標 1")],
+    "g4_4_1-1.jpg": [
+        (493, 332, "event", "試煉 1"),
+        (405, 162, "event", "試煉 2"),
+        (183, 181, "event", "試煉 3"),
+        (23, 146, "event", "寂靜大廳"),
+        (317, 321, "exit", "Halls of the Dead"),
+    ],
+    "g4_4_2-1.jpg": [
+        (216, 37, "event", "試煉 1"),
+        (507, 91, "event", "試煉 2"),
+        (520, 501, "event", "試煉 3"),
+        (185, 459, "boss", "Yama The White"),
+        (262, 339, "exit", "Trial of the Ancestors"),
+    ],
+}
+
 
 def landmarks(im, samples):
     """Read only whole, standalone icons. Small skulls beside gates mean a
@@ -155,6 +176,10 @@ def add_decoder(areas, folder):
                 points.append((x, y))
         replacements = {}
         if mode in ("layout", "sample"):
+            for x, y, kind, title in LEGEND_PINS.get(path.name, []):
+                replacements[len(points)] = 22
+                pins.append((len(points), kind, title))
+                points.append((x, y))
             hits = list(landmarks(im, samples))
             bosses = sum(k == "boss" for k, _, _ in hits)
             for kind, position, half in hits:

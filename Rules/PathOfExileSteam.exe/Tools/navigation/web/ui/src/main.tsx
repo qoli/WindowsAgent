@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { chapter, search, zoneName, type Frame, type Catalog, type Layers } from './model'
 import { Icon, Rose } from './icons'
+import { useMemory } from './useMemory'
 import { Workspace } from './Workspace'
 import { prepareCampaign } from './campaign'
 import { Signal } from './Signal'
@@ -120,7 +121,8 @@ function Picker({
 }
 
 function App() {
-  const live = useLive()
+  const visit = useMemory(useLive())
+  const live = visit.frame
   const [catalog, setCatalog] = useState<Catalog>({})
   const [failed, setFailed] = useState(false)
   const [picker, setPicker] = useState(false)
@@ -170,7 +172,8 @@ function App() {
       </header>
       {failed ? <div role="alert">公開區域資料載入失敗，請重新整理。</div> : null}
       <Workspace
-        key={(manual ? 'preview' : 'game') + id + '-' + (frame.segment ?? 0)}
+        key={manual ? 'preview-' + id : 'game-' + id + '-' + (frame.segment ?? 0) + '-' + visit.revision}
+        visit={manual ? undefined : visit}
         frame={frame}
         zone={zone}
         preview={Boolean(manual)}

@@ -14,14 +14,15 @@ import (
 // Atlas observes the same crop as V9. It never feeds guessed routes, public
 // landmarks or event state back into the navigator.
 type atlas struct {
-	nav     Navigator
-	last    time.Time
-	slot    int
-	segment int
-	epoch   int64
-	tiles   map[feed.Point]*maskTile
-	trail   [][]feed.Point
-	symbols []symbol
+	nav       Navigator
+	last      time.Time
+	slot      int
+	segment   int
+	epoch     int64
+	tiles     map[feed.Point]*maskTile
+	trail     [][]feed.Point
+	symbols   []symbol
+	waypoints []waypoint
 }
 
 type maskTile struct {
@@ -51,6 +52,7 @@ func (a *atlas) sample(at time.Time, pixels *crop) (feed.Frame, error) {
 		a.tiles = make(map[feed.Point]*maskTile)
 		a.trail = nil
 		a.symbols = nil
+		a.waypoints = nil
 	}
 	out := feed.Frame{Version: feed.Version, At: at.UnixMilli(), Segment: a.epoch, Status: "live", Mode: d.Mode}
 	if img.visible() {
@@ -80,18 +82,24 @@ func (a *atlas) sample(at time.Time, pixels *crop) (feed.Frame, error) {
 		if line := a.trail[len(a.trail)-1]; len(line) > 4096 {
 			a.trail[len(a.trail)-1] = line[len(line)-4096:]
 		}
+		a.markWaypoint(img, d.P, t)
 		a.markSymbols(img, d.P, t)
 		a.observe(img, p)
 	} else {
 		out.Status = "hidden"
 	}
+	for _, w := range a.waypoints {
+		if w.seen >= waypointFrames {
+			out.Waypoints = append(out.Waypoints, point(w.pos))
+		}
+	}
 	for _, s := range a.symbols {
 		if s.seen < 2 {
 			continue
 		}
-		if s.blue {
+		if s.blue && !a.nearWaypoint(s.pos) {
 			out.Beacons = append(out.Beacons, point(s.pos))
-		} else {
+		} else if !s.blue {
 			out.Transitions = append(out.Transitions, point(s.pos))
 		}
 	}

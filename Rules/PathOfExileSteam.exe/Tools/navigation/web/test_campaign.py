@@ -113,6 +113,22 @@ class CampaignTest(unittest.TestCase):
                 for p in layout["pins"]
             )
         )
+        self.assertIn([1, "event", "地標 1"], d["G2_3"]["layouts"][0]["pins"])
+        for zone, name in (("G4_4_1", "寂靜大廳"), ("G4_4_2", "Yama The White")):
+            diagram = d[zone]["layouts"][0]
+            self.assertEqual(diagram["mode"], "sample")
+            pins = {s: (i, k) for i, k, s in diagram["pins"]}
+            self.assertEqual(pins[name][1], "event" if zone == "G4_4_1" else "boss")
+            self.assertEqual(diagram["replacements"][str(pins[name][0])], 22)
+            self.assertTrue(all("試煉 " + str(i) in pins for i in (1, 2, 3)))
+        self.assertEqual(
+            sum(
+                layout.get("mode") in ("layout", "sample")
+                for area in d.values()
+                for layout in area["layouts"]
+            ),
+            182,
+        )
         images = set()
         for k, area in d.items():
             self.assertTrue(k.startswith("G" + str(area["act"]) + "_"))

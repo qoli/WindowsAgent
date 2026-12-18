@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import {
-  entryPoint,
+  waypoint,
+  type Point,
   identity,
   label,
   layers as layerNames,
@@ -12,6 +13,9 @@ import {
   type Layers,
   type Layout,
 } from './model'
+import type { useMemory } from './useMemory'
+import type { useRegistration } from './useRegistration'
+import { hasTerrain } from './register'
 import { objectiveText, targets } from './campaign'
 import { Icon } from './icons'
 
@@ -19,7 +23,16 @@ interface Props {
   real: boolean
   joined: boolean
   startPair: () => void
-  separate: () => void
+  point: () => void
+  reconnect: () => void
+  lock?: Point
+  unlock: () => void
+  visit?: ReturnType<typeof useMemory>
+  waiting: boolean
+  fit: ReturnType<typeof useRegistration>
+  resume: () => void
+  pinned: boolean
+  change: (p: Partial<Pick<Transform, 'angle' | 'flip' | 'ratio'>>) => void
   reset: () => void
   zone?: Zone
   frame: Frame
@@ -28,7 +41,6 @@ interface Props {
   variant: number
   changeVariant: (n: number) => void
   transform: Transform
-  setTransform: (t: Transform) => void
   editing: boolean
   startEdit: () => void
   alpha: number
@@ -83,9 +95,12 @@ function Decoder({
 }
 
 export function Inspector(p: Props) {
-  const { zone, frame, selected, select, variant, changeVariant, transform: t, setTransform: move } = p
+  const { zone, frame, selected, select, variant, changeVariant, transform: t, change: move } = p
   const layout = zone?.layouts[variant]
-  const hasAnchor = entryPoint(layout, frame, zone, p.catalog)
+  const observed = frame.waypoints?.length === 1
+  const point = waypoint(layout)
+  const method = p.visit?.board?.method
+  const result = p.fit?.kind === 'matched' ? p.fit.result : undefined
   const expanded = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (selected) expanded.current?.scrollIntoView({ block: 'nearest' })
@@ -101,7 +116,10 @@ export function Inspector(p: Props) {
         {zone ? (
           zone.events.map((e) => {
             const open = e.name === selected
-            const pins = layout?.pins.filter(([, k, s]) => matches(e, k, s, zone)) ?? []
+            const pins =
+              layout?.pins.filter(
+                ([, k, s]) => !(t.aspect && p.joined && k === 'exit') && matches(e, k, s, zone),
+              ) ?? []
             const pin = pins.length === 1 ? pins[0] : undefined
             const destinations = targets(p.catalog, e)
             const [reward, detail] = objectiveText(zone, e, p.catalog)
@@ -192,6 +210,40 @@ export function Inspector(p: Props) {
           <Icon name="copy" />
           地形版本
         </h2>
+        {p.visit?.board ? (
+          <div className="registration recall">
+            <div className="row">
+              <span className={method ? 'resolved' : ''}>
+                {p.visit.failure
+                  ? '舊圖比對失敗'
+                  : p.visit.prior
+                    ? '等候共同地標'
+                    : method === 'waypoint'
+                      ? '傳送點已接回'
+                      : method === 'walls'
+                        ? '牆線已接回'
+                        : method === 'manual'
+                          ? '手動已接回'
+                          : '切圖保留 10 分鐘'}
+              </span>
+              <button className="link" onClick={p.visit.clear} title="清除本區保存的地形和校準，保留本段實測">
+                重置本區
+              </button>
+            </div>
+            {p.visit.prior ? (
+              <p>
+                上次校準仍保留，看到同一傳送點或重疊牆線就能接回。
+                <button className="link" onClick={p.reconnect}>
+                  手動接回
+                </button>
+              </p>
+            ) : null}
+            {observed ? (
+              <p>已辨認傳送點{point ? ' · 公開圖有對應位置' : layout ? ' · 此圖未標傳送點' : ''}</p>
+            ) : null}
+            {p.lock ? <p>地標已固定，旋轉、鏡像和縮放都會保持它的位置。</p> : null}
+          </div>
+        ) : null}
         {zone && layout ? (
           <>
             <div className="dropdown">
@@ -208,26 +260,78 @@ export function Inspector(p: Props) {
               </select>
               <Icon name="down" />
             </div>
-            <p>
-              {layout.mode === 'clue'
-                ? '入口線索，請比對小地圖。'
-                : layout.mode === 'note'
-                  ? '分段提示'
-                  : p.preview
-                    ? '公開參考 · 預覽模式'
-                    : !p.joined
-                      ? '公開參考 · 尚未疊合'
-                      : t !== identity
-                        ? '手動調整 · 位置僅供參考'
-                        : hasAnchor
-                          ? '入口推測 · 比例尚未校準'
+            {p.real && zone.layouts.some(hasTerrain) ? (
+              <div className="registration">
+                <div className="row">
+                  <span className={result?.strong ? 'resolved' : ''}>
+                    {p.fit?.kind === 'working'
+                      ? '比對地形中'
+                      : p.fit?.kind === 'failed'
+                        ? '無法比對'
+                        : p.fit?.kind === 'insufficient'
+                          ? '地形線索不足'
+                          : result?.best.route
+                            ? '傳送點對齊 · 地標推估'
+                            : result?.strong
+                              ? '自動疊合'
+                              : result
+                                ? p.waiting
+                                  ? '地形未吻合'
+                                  : '試疊 · 待確認'
+                                : hasTerrain(layout)
+                                  ? '手動調整'
+                                  : '手動選圖'}
+                  </span>
+                  {p.pinned || p.fit?.kind === 'failed' ? (
+                    <button className="link" onClick={p.resume}>
+                      恢復自動
+                    </button>
+                  ) : (
+                    <small>自動選版</small>
+                  )}
+                </div>
+                {result?.best.route ? (
+                  <p>依傳送點與已走過的彎道對齊 Qutm，疊圖只標頭目方向。選「分開」可看完整路線。</p>
+                ) : result ? (
+                  <p>
+                    {result.best.anchored ? '傳送點對齊 · ' : ''}
+                    {t.flip ? '左右鏡像 · ' : ''}
+                    {t.angle}° · {t.ratio.toFixed(2)} 倍 ·{' '}
+                    <span title="實測牆線取樣點中，距離公開牆線小於 10 個小地圖像素的比例">
+                      {Math.round(result.best.support * 100)}% 牆線相符
+                    </span>
+                  </p>
+                ) : null}
+                {!p.fit && hasTerrain(layout) ? <p>位置已固定，恢復自動後會重新比對。</p> : null}
+                {p.fit?.kind === 'failed' ? <p>參考圖比對失敗，可重新嘗試或手動校準。</p> : null}
+                {p.fit?.kind === 'insufficient' ? <p>再探索一段，或用地標校準。</p> : null}
+                {result && !result.strong && !result.best.route ? (
+                  <p>
+                    {p.waiting ? '先顯示實測圖。可試疊或以地標校準。' : '目前只供對照，可微調或繼續探索。'}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            {!p.fit && (!p.real || !hasTerrain(layout)) ? (
+              <p>
+                {layout.mode === 'clue'
+                  ? '入口線索，請比對小地圖。'
+                  : layout.mode === 'note'
+                    ? '分段提示'
+                    : p.preview
+                      ? '公開參考 · 預覽模式'
+                      : !p.joined
+                        ? '公開參考 · 尚未疊合'
+                        : t !== identity
+                          ? '手動調整 · 位置僅供參考'
                           : '參考位置，尚未校準'}
-            </p>
+              </p>
+            ) : null}
             <div className="refControls">
               <button
                 title="旋轉 90°"
                 aria-label="旋轉參考圖"
-                onClick={() => move({ ...t, angle: (t.angle + 90) % 360 })}
+                onClick={() => move({ angle: (t.angle + 90) % 360 })}
               >
                 <Icon name="rotate" size={19} />
               </button>
@@ -235,7 +339,7 @@ export function Inspector(p: Props) {
                 title="左右鏡像"
                 aria-label="左右鏡像"
                 aria-pressed={t.flip}
-                onClick={() => move({ ...t, flip: !t.flip })}
+                onClick={() => move({ flip: !t.flip })}
               >
                 <Icon name="flip" size={19} />
               </button>
@@ -245,27 +349,32 @@ export function Inspector(p: Props) {
                 </button>
               ) : null}
               <button disabled={t === identity && !p.joined} onClick={p.reset}>
-                重設
+                重設對齊
               </button>
             </div>
             {p.real ? (
               <div className="refControls fit-tools">
+                <button onClick={p.lock ? p.unlock : p.point}>
+                  {p.lock ? '解除固定' : observed || point ? '傳送點校準' : '單點校準'}
+                </button>
                 <button onClick={p.startPair}>兩點校準</button>
-                {p.joined ? <button onClick={p.separate}>分開顯示</button> : null}
+                {p.joined && result ? <button onClick={() => move({})}>固定疊圖</button> : null}
               </div>
             ) : null}
-            <label className="opacity">
-              透明度
-              <input
-                type="range"
-                aria-label="參考圖透明度"
-                min="0"
-                max="90"
-                step="5"
-                value={Math.round((1 - p.alpha) * 100)}
-                onChange={(e) => p.setAlpha(1 - Number(e.target.value) / 100)}
-              />
-            </label>
+            {!(t.aspect && p.joined) ? (
+              <label className="opacity">
+                透明度
+                <input
+                  type="range"
+                  aria-label="參考圖透明度"
+                  min="0"
+                  max="90"
+                  step="5"
+                  value={Math.round((1 - p.alpha) * 100)}
+                  onChange={(e) => p.setAlpha(1 - Number(e.target.value) / 100)}
+                />
+              </label>
+            ) : null}
             {layout.image ? (
               <a className="original" href={'/decoder/' + layout.image} target="_blank" rel="noreferrer">
                 查看原圖 <Icon name="out" size={15} />

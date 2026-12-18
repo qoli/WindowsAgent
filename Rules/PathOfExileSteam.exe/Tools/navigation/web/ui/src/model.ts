@@ -42,10 +42,13 @@ export interface Frame {
   aim?: Point
   shape?: string
   trail?: Point[][]
+  // Browser-only indices of the first trail stroke of each joined visit.
+  trailStarts?: number[]
   tiles?: { origin: Point; mask: string }[]
   doors?: Point[]
   transitions?: Point[]
   beacons?: Point[]
+  waypoints?: Point[]
 }
 export const layers = { measured: '實測地形', reference: '公開地形', trail: '移動軌跡', pins: '事件標記' }
 export type Layers = Record<keyof typeof layers, boolean>
@@ -101,12 +104,14 @@ export interface Transform {
   angle: number
   ratio: number
   flip: boolean
+  // Only for schematic route diagrams with independently normalized axes.
+  aspect?: number
 }
 export const identity: Transform = { offset: origin, angle: 0, ratio: 1, flip: false }
 export function rotate(p: Point, t: Transform): Point {
   const a = (t.angle * Math.PI) / 180,
     x = p[0] * (t.flip ? -1 : 1),
-    y = p[1]
+    y = p[1] * (t.aspect ?? 1)
   return scale([x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)], t.ratio)
 }
 export function bounds(points: Point[]) {
@@ -234,6 +239,27 @@ export function align(picks: Point[], previous: Transform): Transform | null {
     angle: (previous.angle + change.angle + 360) % 360,
     ratio: previous.ratio * ratio,
     flip: previous.flip,
+    ...(previous.aspect ? { aspect: previous.aspect } : {}),
     offset: add(a, rotate(sub(previous.offset, u), change)),
   }
+}
+
+// Scale, rotate or reflect around a world point such as the player or cursor.
+export function around(t: Transform, change: Partial<Omit<Transform, 'offset'>>, point: Point): Transform {
+  const inv = rotate(sub(point, t.offset), { ...identity, angle: -t.angle, ratio: 1 / t.ratio })
+  if (t.flip) inv[0] = -inv[0]
+  inv[1] /= t.aspect ?? 1
+  const next = { ...t, ...change }
+  return { ...next, offset: sub(point, rotate(inv, next)) }
+}
+
+// A checkpoint has a similar colour but is a different map feature.
+export function waypoint(l?: Layout): Point | undefined {
+  const pins = l?.pins.filter(
+    ([, kind, s]) => kind === 'beacon' && (s === '傳送點' || s.toLowerCase() === 'waypoint'),
+  )
+  if (l && pins?.length === 1) return l.points[pins[0][0]]
+}
+export function alignPoint(t: Transform, projected: Point, target: Point): Transform {
+  return { ...t, offset: add(t.offset, sub(target, projected)) }
 }
