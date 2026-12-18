@@ -28,7 +28,10 @@ def fresh(s, obs, stamp):
     s["stamp"] = stamp
 
 def panel(s):
-    obs = action.call(id="poe2/snapshot-panel", inputs={"verifyLayout": s["layout"]})
+    args = {"verifyLayout": s["layout"]}
+    if s["mode"] == "WITHDRAW":
+        args["expectedTab"] = dict(index=s["index"], count=s["tabs"])
+    obs = action.call(id="poe2/snapshot-panel", inputs=args)
     fresh(s, obs, obs["capturedAt"])
     if obs["panel"] != "STASH" or obs["layout"] != s["layout"] or obs["selected"] != s["index"]:
         fail("WITHDRAW_WRONG_TAB")
@@ -36,9 +39,16 @@ def panel(s):
         fail("WITHDRAW_TABS_CHANGED")
     s["tabs"] = obs["tabCount"]
 
-def park(s):
+def park(s, verify_panel=False):
     action.call(id="poe2/stash-move", inputs=s["footer"])
-    task.sleep(milliseconds=180)
+    if verify_panel:
+        start = elapsed(s)
+        panel(s)
+        remaining = 180 - (elapsed(s) - start)
+        if remaining > 0:
+            task.sleep(milliseconds=remaining)
+    else:
+        task.sleep(milliseconds=180)
 
 def sweep(s, obs, frames):
     if obs["source"] != "resident-wgc" or len(obs["times"]) != frames:
@@ -302,8 +312,7 @@ def transfer(s, req, area):
     event(s, "QUICK_CLICK", req)
     require_fresh_source(s, start)
     action.call(id="poe2/withdraw-item", inputs=dict(source(s, req), modifier=s["modifier"]))
-    park(s)
-    panel(s)
+    park(s, True)
     expected = list(s["stash"])
     for i in area:
         expected[i] = "EMPTY"

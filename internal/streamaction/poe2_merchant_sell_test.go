@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
 )
@@ -14,6 +15,7 @@ import (
 type merchantFlow struct {
 	merchantUI
 	panel                                  string
+	hudChecks, guards, selects, shopReads  int
 	scans, fullBands, gearCopies           int
 	clicks, withdraw, apply, closes, signs int
 }
@@ -58,7 +60,16 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 	case "poe2/observe-ui":
 		o["panel"], o["inputMode"], o["selected"], o["tabCount"] = "HUD", "KEYBOARD", 1, 18
 		if f.panel == "STASH" {
-			o["panel"] = "STASH"
+			o["panel"], o["layout"] = "STASH", "NORMAL"
+			if f.fault == "same" || f.fault == "wrong-layout" {
+				o["selected"], o["layout"] = 4, "QUAD"
+			}
+		}
+		if in["verifyHUD"] == true {
+			f.hudChecks++
+			if f.fault == "old-title" && f.hudChecks == 2 {
+				o["titleAt"] = "1970-01-01T00:00:00Z"
+			}
 		}
 		if f.panel == "SHOP" {
 			o["panel"] = "INVENTORY"
@@ -67,6 +78,18 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		switch in["mode"] {
 		case "CLOSE":
 			o["state"] = f.panel
+			if f.panel == "HUD" {
+				f.guards++
+				if f.fault == "overlay" {
+					o["state"] = "UNKNOWN"
+				}
+			}
+			if f.panel == "SHOP" {
+				f.shopReads++
+				if f.fault == "delayed" && f.shopReads < 3 || f.fault == "stuck" {
+					o["state"] = "UNKNOWN"
+				}
+			}
 		case "PAGE":
 			o["state"] = f.panel
 			if f.fault == "still-editor" && f.commands == 4 {
@@ -159,6 +182,7 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		}
 	case "poe2/stash-move":
 	case "poe2/select-stash-tab":
+		f.selects++
 		o["panel"], o["selected"], o["layout"], o["tabCount"], o["inputMode"] = "STASH", 4, "NORMAL", 18, "KEYBOARD"
 	case "poe2/inventory-grid", "poe2/backpack-audit":
 		cells := make([]string, 60)
@@ -223,7 +247,7 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		if f.fault == "receipt" {
 			return nil, fmt.Errorf("withdrawal uncertain")
 		}
-		o["verifiedAt"], o["verified"], o["result"], o["tabIndex"], o["tabCount"], o["layout"] = f.stamp(), 1, "VERIFIED", 4, 18, "NORMAL"
+		o["verifiedAt"], o["verified"], o["result"], o["tabIndex"], o["tabCount"], o["layout"] = f.stamp(), 1, "VERIFIED", 4, 18, in["layout"]
 		o["items"] = []snapshotObject{{"inventoryRow": 1, "inventoryColumn": 1, "row": 2, "column": 3, "fingerprint": vendorDigest, "width": width, "height": f.height}}
 	case "poe2/close-panel", "poe2/close-merchant":
 		if id == "poe2/close-merchant" {
@@ -251,6 +275,9 @@ func TestMerchantSell(t *testing.T) {
 		clicks, withdraw, apply, commands, close int
 	}{
 		{"", "SUBMITTED", 3, 1, 1, 4, 1}, {"sequence", "SUBMITTED", 3, 1, 1, 4, 1},
+		{"same", "SUBMITTED", 3, 1, 1, 4, 1}, {"wrong-layout", "SELL_SOURCE_TAB", 1, 0, 0, 0, 0},
+		{"overlay", "ROUTE_OVERLAY", 0, 0, 0, 0, 0}, {"old-title", "ROUTE_STALE", 0, 0, 0, 0, 0},
+		{"delayed", "SUBMITTED", 3, 1, 1, 4, 1}, {"stuck", "NO_SHOP", 3, 1, 0, 0, 0},
 		{"far-right", "SUBMITTED", 3, 1, 1, 4, 1},
 		{"magic", "SELL_AUDIT", 3, 1, 0, 0, 0},
 		{"grid-outside", "SELL_AUDIT_GRID", 3, 1, 0, 0, 0},
@@ -276,6 +303,9 @@ func TestMerchantSell(t *testing.T) {
 			}
 			f := &merchantFlow{merchantUI: merchantUI{height: h, amount: 3, root: root, fault: tc.fault}, panel: "HUD"}
 			in := snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "confirmation": "LIST_EXACT_STASH_ITEM", "price": snapshotObject{"amount": 3, "currency": "exalted"}, "item": snapshotObject{"layout": "NORMAL", "tabIndex": 4, "tabCount": 18, "row": 2, "column": 3, "width": w, "height": h, "fingerprint": vendorDigest}}
+			if tc.fault == "same" {
+				in["item"].(snapshotObject)["layout"] = "QUAD"
+			}
 			f.uniqueClass, f.uniqueName, f.uniqueBase = unique[0], tc.fault, unique[1]
 			if tc.fault == "sequence" || f.uniqueClass != "" {
 				raw, _ := json.Marshal(in)
@@ -288,6 +318,33 @@ func TestMerchantSell(t *testing.T) {
 			out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, f, reporter)
 			if (err == nil) != (tc.want == "SUBMITTED") || !strings.Contains(string(out)+fmt.Sprint(err), tc.want) || f.clicks != tc.clicks || f.withdraw != tc.withdraw || f.apply != tc.apply || f.commands != tc.commands || f.closes != tc.close {
 				t.Fatalf("clicks=%d withdraw=%d apply=%d commands=%d closes=%d out=%s err=%v", f.clicks, f.withdraw, f.apply, f.commands, f.closes, out, err)
+			}
+			if err == nil {
+				if f.hudChecks != 4 || f.guards != 2 || (tc.fault == "same" && f.selects != 0) || (tc.fault != "same" && f.selects != 1) {
+					t.Fatal(f.hudChecks, f.guards, f.selects)
+				}
+				previous := 0
+				sawClose := false
+				for _, raw := range reporter.payloads {
+					var e struct {
+						Phase     string
+						ElapsedMs int
+						StageMs   *int
+					}
+					if json.Unmarshal(raw, &e) != nil || e.StageMs == nil || *e.StageMs != e.ElapsedMs-previous {
+						t.Fatal(string(raw))
+					}
+					previous = e.ElapsedMs
+					if e.Phase == "STASH_CLOSED" {
+						sawClose = true
+					}
+				}
+				if !sawClose {
+					t.Fatal("missing close timing")
+				}
+			}
+			if (tc.fault == "delayed" || tc.fault == "stuck") && f.shopReads != 3 {
+				t.Fatal(f.shopReads)
 			}
 			if err == nil && (f.scans != 4 || f.fullBands != 6 || f.gearCopies != 1 || f.copies != 0) {
 				t.Fatal("unexpected scan/copy count", f.scans, f.fullBands, f.gearCopies, f.copies)
@@ -383,6 +440,166 @@ func TestMerchantManage(t *testing.T) {
 			out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, snapshotObject{"expectedProcessId": 7, "mode": "MANAGE"}, u, &fixtureReporter{})
 			if (err == nil) != (tc.want == "MANAGE") || !strings.Contains(string(out)+fmt.Sprint(err), tc.want) || u.near != tc.near || u.wide != tc.wide || u.clicks != tc.clicks {
 				t.Fatal(u.near, u.wide, u.clicks, string(out), err)
+			}
+		})
+	}
+}
+
+func TestMerchantRouteWaitBudget(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	p := loadPoE2Stream(t, "merchant-route")
+	for _, tc := range []struct {
+		mode    string
+		delayed bool
+		wait    int
+		clicks  int
+	}{
+		{"STASH", false, 300, 1}, {"STASH", true, 1100, 1}, {"SHOP", false, 450, 2}, {"SHOP", true, 950, 2},
+	} {
+		f := &merchantFlow{merchantUI: merchantUI{root: root}, panel: "HUD"}
+		if tc.delayed {
+			f.fault = "delayed"
+		}
+		waited, reads := 0, 0
+		caller := CallerFunc(func(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+			if id == "poe2/observe-ui" && f.panel == "STASH" && tc.delayed && reads < 2 {
+				reads++
+				f.panel = "HUD"
+				defer func() { f.panel = "STASH" }()
+			}
+			return f.Call(ctx, id, in)
+		})
+		runner := Runner{Sleep: func(ctx context.Context, d time.Duration) error { waited += int(d.Milliseconds()); return ctx.Err() }}
+		_, err := runner.Run(context.Background(), p, snapshotObject{"mode": tc.mode, "expectedProcessId": 7}, caller, &fixtureReporter{})
+		if err != nil || waited != tc.wait || f.clicks != tc.clicks || f.guards != 1 || f.hudChecks != 2 {
+			t.Fatal(tc, err, waited, f.clicks, f.guards, f.hudChecks)
+		}
+	}
+}
+
+func TestMerchantHUDProbe(t *testing.T) {
+	p := loadPoE2Stream(t, "observe-ui")
+	for rail, want := range map[string]string{"NONE": "HUD", "KEYBOARD": "INVENTORY", "AMBIGUOUS": "UNKNOWN"} {
+		calls := 0
+		c := CallerFunc(func(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+			calls++
+			stamp := "2026-12-18T00:00:00Z"
+			if id == "poe2/snapshot-panel" && in["verifyPanel"] == "HUD" {
+				return json.Marshal(snapshotObject{"panel": "HUD", "inputMode": "KEYBOARD", "layout": "NONE", "section": 0, "selected": 0, "tabCount": 0, "processId": 7, "capturedAt": stamp})
+			}
+			if id != "poe2/inventory-grid" || in["layout"] != "PROBE" {
+				return nil, fmt.Errorf("unexpected %s %v", id, in)
+			}
+			return json.Marshal(snapshotObject{"rail": rail, "capturedAt": stamp, "processId": 7})
+		})
+		out, err := (Runner{}).Run(context.Background(), p, snapshotObject{"expectedProcessId": 7, "verifyHUD": true}, c, &fixtureReporter{})
+		if err != nil || calls != 2 || !strings.Contains(string(out), `"panel":"`+want+`"`) {
+			t.Fatal(string(out), err, calls)
+		}
+	}
+}
+
+func TestMerchantStashSplitFrame(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	route, observe := loadPoE2Stream(t, "merchant-route"), loadPoE2Stream(t, "observe-ui")
+	for _, tc := range []struct {
+		name   string
+		frames []string
+		want   string
+		probes int
+	}{
+		{"opening", []string{"INVENTORY", "STASH"}, "QUAD", 2},
+		{"ambiguous", []string{"UNKNOWN", "INVENTORY", "STASH"}, "QUAD", 3},
+		{"same", []string{"SAME"}, "ROUTE_PANEL", 1},
+		{"wrong", []string{"CHARACTER"}, "ROUTE_PANEL", 1},
+		{"persistent", []string{"INVENTORY", "INVENTORY"}, "ROUTE_PANEL", 2},
+		{"unclear", []string{"UNKNOWN", "UNKNOWN", "UNKNOWN"}, "ROUTE_PANEL", 3},
+		{"controller", []string{"CONTROLLER"}, "ROUTE_KEYBOARD", 1},
+		{"tab", []string{"INVENTORY", "INVALID"}, "NO_STASH", 2},
+		{"stale", []string{"INVENTORY", "STALE"}, "ROUTE_STALE", 1},
+		{"timeout", []string{"HUD", "HUD", "HUD", "HUD", "HUD", "HUD", "HUD", "INVENTORY"}, "NO_STASH", 8},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &merchantFlow{merchantUI: merchantUI{root: root}, panel: "HUD"}
+			reads, parks := 0, 0
+			runner := Runner{Sleep: immediateSleep}
+			caller := CallerFunc(func(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+				if f.panel != "STASH" {
+					return f.Call(ctx, id, in)
+				}
+				if id == "poe2/stash-move" {
+					parks++
+					return f.Call(ctx, id, in)
+				}
+				if id != "poe2/observe-ui" || reads >= len(tc.frames) {
+					return nil, fmt.Errorf("unexpected after click %s", id)
+				}
+				state := tc.frames[reads]
+				reads++
+				title := f.stamp()
+				if state == "STALE" {
+					title = "1970-01-01T00:00:00Z"
+				}
+				c := CallerFunc(func(_ context.Context, child string, args snapshotObject) (json.RawMessage, error) {
+					if child == "poe2/snapshot-panel" {
+						p := snapshotObject{"panel": "HUD", "inputMode": "KEYBOARD", "processId": 7, "capturedAt": title, "selected": 0, "tabCount": 0, "section": 0, "layout": "NONE"}
+						switch state {
+						case "STASH", "INVALID", "STALE":
+							p["panel"], p["layout"], p["selected"], p["tabCount"] = "STASH", "QUAD", 3, 18
+							if state == "INVALID" {
+								p["selected"] = 0
+							}
+						case "CHARACTER":
+							p["panel"] = "CHARACTER"
+						case "CONTROLLER":
+							p["inputMode"] = "CONTROLLER"
+						}
+						return json.Marshal(p)
+					}
+					if child != "poe2/inventory-grid" || args["layout"] != "PROBE" {
+						return nil, fmt.Errorf("unexpected probe %s", child)
+					}
+					rail, stamp := "NONE", f.stamp()
+					switch state {
+					case "INVENTORY":
+						rail = "KEYBOARD"
+					case "SAME":
+						rail, stamp = "KEYBOARD", title
+					case "UNKNOWN":
+						rail = "AMBIGUOUS"
+					}
+					return json.Marshal(snapshotObject{"rail": rail, "processId": 7, "capturedAt": stamp})
+				})
+				return runner.Run(ctx, observe, in, c, &fixtureReporter{})
+			})
+			report := &fixtureReporter{}
+			out, err := runner.Run(context.Background(), route, snapshotObject{"mode": "STASH", "expectedProcessId": 7}, caller, report)
+			if (err == nil) != (tc.want == "QUAD") || !strings.Contains(string(out)+fmt.Sprint(err), tc.want) || f.clicks != 1 || parks != 1 || reads != len(tc.frames) {
+				t.Fatal(string(out), err, f.clicks, parks, reads)
+			}
+			probes := 0
+			for _, raw := range report.payloads {
+				var e struct {
+					Phase, Panel, TitleAt, CapturedAt string
+					Attempt                           int
+					AfterClickMs, ElapsedMs           *int
+				}
+				if json.Unmarshal(raw, &e) != nil {
+					t.Fatal(string(raw))
+				}
+				if e.Phase != "STASH_PROBE" {
+					continue
+				}
+				probes++
+				if e.Attempt != probes || e.Panel == "" || e.TitleAt == "" || e.CapturedAt == "" || e.AfterClickMs == nil || e.ElapsedMs == nil || *e.AfterClickMs > *e.ElapsedMs {
+					t.Fatal(string(raw))
+				}
+				if tc.frames[probes-1] == "INVENTORY" && (e.Panel != "INVENTORY" || e.TitleAt >= e.CapturedAt) {
+					t.Fatal(string(raw))
+				}
+			}
+			if probes != tc.probes {
+				t.Fatal(probes)
 			}
 		})
 	}

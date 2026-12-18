@@ -1,3 +1,17 @@
+def select_source(s,stash,item,pid):
+    if stash["tabCount"]!=item["tabCount"]:
+        fail("MERCHANT_SELL_TAB_COUNT")
+    if stash["selected"]==item["tabIndex"]:
+        if stash["layout"]!=item["layout"]:
+            fail("MERCHANT_SELL_SOURCE_TAB")
+        return
+    tab=action.call(id="poe2/select-stash-tab",inputs=dict(expectedProcessId=pid,expectedTab=stash["selected"],
+        tabIndex=item["tabIndex"],tabCount=item["tabCount"],after=s["at"]))
+    stamp(s,tab,tab["capturedAt"])
+    if (tab["panel"]!="STASH" or tab["selected"]!=item["tabIndex"] or tab["layout"]!=item["layout"] or
+        tab["tabCount"]!=item["tabCount"] or tab["inputMode"]!="KEYBOARD"):
+        fail("MERCHANT_SELL_SOURCE_TAB")
+
 def stamp(s,r,t):
     if task.elapsed_milliseconds()>420000:
         fail("MERCHANT_SELL_DEADLINE")
@@ -10,7 +24,9 @@ def verify(s,r):
     return r
 
 def event(s,phase):
-    payload=dict(phase=phase,elapsedMs=task.elapsed_milliseconds(),capturedAt=s["at"],price=s["price"])
+    now=task.elapsed_milliseconds()
+    payload=dict(phase=phase,elapsedMs=now,stageMs=now-s.get("previous",0),capturedAt=s["at"],price=s["price"])
+    s["previous"]=now
     stream.emit(type="action.poe2.merchant-sell",payload=payload)
 
 def route(s,mode):
@@ -40,14 +56,7 @@ def main(ctx):
         fail("MERCHANT_SELL_PLAN")
     # merchant-route observes keyboard HUD twice before its first input.
     stash=route(s,"STASH")
-    if stash["tabCount"]!=item["tabCount"]:
-        fail("MERCHANT_SELL_TAB_COUNT")
-    tab=action.call(id="poe2/select-stash-tab",inputs=dict(expectedProcessId=pid,expectedTab=stash["selected"],
-        tabIndex=item["tabIndex"],tabCount=item["tabCount"],after=s["at"]))
-    stamp(s,tab,tab["capturedAt"])
-    if (tab["panel"]!="STASH" or tab["selected"]!=item["tabIndex"] or tab["layout"]!=item["layout"] or
-        tab["tabCount"]!=item["tabCount"] or tab["inputMode"]!="KEYBOARD"):
-        fail("MERCHANT_SELL_SOURCE_TAB")
+    select_source(s,stash,item,pid)
     req={k:item[k] for k in ["row","column","width","height","fingerprint"]}
     event(s,"WITHDRAW_PENDING")
     moved=verify(s,action.call(id="poe2/stash-withdraw",inputs=dict(expectedProcessId=pid,mode="WITHDRAW",requireEmptyAfter=s["at"],
@@ -62,6 +71,7 @@ def main(ctx):
     stamp(s,hud,hud["capturedAt"])
     if hud["panel"]!="HUD" or hud["inputMode"]!="KEYBOARD":
         fail("MERCHANT_SELL_CLOSE_STASH")
+    event(s,"STASH_CLOSED")
     route(s,"SHOP")
     audit=verify(s,action.call(id="poe2/backpack-audit",inputs=dict(expectedProcessId=pid,modifier=a["modifier"])))
     if audit["result"]!="COMPLETE" or audit["unresolved"] or len(audit["items"])!=1 or audit["modifier"]!=a["modifier"]:

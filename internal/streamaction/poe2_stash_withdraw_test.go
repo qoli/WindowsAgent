@@ -991,3 +991,39 @@ func TestPoE2StashWithdrawJournalExpiry(t *testing.T) {
 		t.Fatal(err, u.clicks, u.copies)
 	}
 }
+
+func TestWithdrawPinnedSettlement(t *testing.T) {
+	p := loadCleanup(t)
+	for _, ms := range []int{0, 80, 260} {
+		u := cleanupFixture(p, "QUAD", "ok", nil)
+		u.bag[0] = 0
+		in := u.inputs(true)
+		in["items"] = in["items"].([]any)[:1]
+		in["requireEmptyAfter"] = "1970-01-01T00:00:00Z"
+		panels := 0
+		var parked time.Time
+		delay := -1
+		caller := CallerFunc(func(ctx context.Context, id string, args snapshotObject) (json.RawMessage, error) {
+			if id == "poe2/snapshot-panel" {
+				tab, _ := args["expectedTab"].(snapshotObject)
+				if tab["index"] != int64(2) || tab["count"] != int64(5) || args["verifyLayout"] != "QUAD" {
+					t.Fatal(args)
+				}
+				panels++
+				u.now = u.now.Add(time.Duration(ms) * time.Millisecond)
+			}
+			if u.clicks == 1 && id == "poe2/stash-move" && parked.IsZero() {
+				parked = u.now
+			}
+			if u.clicks == 1 && id == "poe2/stash-grid" && delay < 0 {
+				delay = int(u.now.Sub(parked).Milliseconds())
+			}
+			return u.Call(ctx, id, args)
+		})
+		r := Runner{Now: func() time.Time { return u.now }, Sleep: func(ctx context.Context, d time.Duration) error { u.now = u.now.Add(d); return ctx.Err() }}
+		_, err := r.Run(context.Background(), u.main, in, caller, &fixtureReporter{})
+		if err != nil || panels != 6 || delay != max(180, ms) || u.grids != 4 || u.bagReads != 4 || u.clicks != 1 || u.copies != 3 {
+			t.Fatal(ms, err, panels, delay, u.grids, u.bagReads, u.clicks, u.copies)
+		}
+	}
+}

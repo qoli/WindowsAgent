@@ -20,7 +20,7 @@
         "phase": {
           "type": "string",
           "enum": [
-            "LOCATED",
+            "HUD", "GUARDED", "LOCATED", "STASH_PROBE",
             "INTERACT_PENDING",
             "MANAGE_PENDING",
             "OPEN",
@@ -34,6 +34,13 @@
           "maxLength": 48,
           "pattern": "Z$"
         },
+        "attempt": {"type":"integer","minimum":1,"maximum":8},
+        "panel": {"enum":["HUD","STASH","CHARACTER","INVENTORY","UNKNOWN"]},
+        "inputMode": {"enum":["KEYBOARD","CONTROLLER","UNKNOWN"]},
+        "titleAt": {"type":"string","minLength":20,"maxLength":48,"pattern":"Z$"},
+        "afterClickMs": {"type":"integer","minimum":0},
+        "selected": {"type":"integer","minimum":0,"maximum":24},
+        "tabCount": {"type":"integer","minimum":0,"maximum":24},
         "x": {
           "type": "integer",
           "minimum": 0,

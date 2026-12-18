@@ -1,12 +1,18 @@
 ---
 name: poe2-merchant
-description: List approved stash items one at a time or as a temporary sequence in Ange’s merchant shop, list a single backpack item, read an existing listing or close the shop in Path of Exile 2 Steam.
+description: List stash items one at a time or as a temporary sequence in Ange’s merchant shop, list a single backpack item, read an existing listing or close the shop in Path of Exile 2 Steam.
 ---
 
 # Ange merchant listings
 
 For offline advice use supplied evidence only. Market research and NPC
-sales have separate Skills. Never infer a quote, approval or destination.
+sales have separate Skills. A live listing request covers the batch, transfers, exclusive input,
+clipboard use and submission. When delegated, select suitable items and
+set prices from the available evidence within the player's constraints.
+Do not ask for separate readiness, item, price, batch or submission
+confirmation. Check control availability directly and stop on interference.
+Advice, price checks and offline tests do not initiate live listings.
+Harness confirmation fields are programmatic constants.
 Use Python 3 and the [Harness](../../Tools/README.md#one-merchant-listing)
 from the executable workspace. Keep receipts and single-use reservations
 in private storage. Closing requires Pillow.
@@ -14,8 +20,8 @@ in private storage. Closing requires Pillow.
 Both stash and backpack listings accept rare (稀有) and unique (傳奇)
 equipment in 2×2 or 2×3, and 1×1 rings, amulets or jewels of either
 rarity. A unique name alone cannot identify a specific roll. Bind the
-full Ctrl+C fingerprint and verify the original content plus the exact
-appended price note after listing. Stop on any mismatch without replay.
+full Ctrl+C fingerprint before placement. Use the postconditions for
+the chosen path below. Stop on any mismatch without replay.
 
 ## Price
 
@@ -25,29 +31,27 @@ Use a whole-item integer from 1 to 9999 and the exact currency code.
 `{"amount":2,"currency":"divine"}`. Never convert between them.
 The editor may switch currency once. If the option is absent, ambiguous
 or outside the visible menu, stop. Every entered prefix must verify.
-Only 1–3 exalted has live acceptance so far. Treat other quotes as
-pending supervised acceptance. Never use a real listing as an unapproved test.
+Keep each resolved price fixed throughout the operation.
 
 ## From stash to verified HUD
 
-Use [merchant-sell](../../Tools/README.md#list-from-the-stash) when the
-player approved each exact source and whole-item price. Resolve each
+Use [merchant-sell](../../Tools/README.md#list-from-the-stash) for stash listings. Resolve each
 item from a current [stash snapshot](../poe2-snapshot/SKILL.md) to its
 tab index, tab count, layout, origin, dimensions and fingerprint. Stop
-on ambiguity, protected items or missing consent. Confirm supported
+on ambiguity, protected items or unresolved prices. Confirm supported
 rarity and category before withdrawal. Begin on idle keyboard HUD with
 empty backpack, empty hand, no overlays, visible personal stash label
 in the hideout and exclusive input. Require a fresh matched native capture
 and installed catalog on the same generation. Keep tab 6 and filters clear.
 
-Use one merchant-sell request with the approved ordered item and price
+Use one merchant-sell request with the planned ordered item and price
 pairs. The Harness invokes poe2/merchant-sell once for one item or creates
 one temporary Action Sequence for 2–20 items. No external loop. Each
 step finds the personal stash, verifies empty bag, withdraws one exact
 item, closes the stash, opens Ange’s shop and audits the one item.
 QUICK rechecks source dimensions and fingerprint, then Ctrl-clicks once.
 The item stays in the backpack while the price window is open. Verify
-the approved amount and currency before confirming once. The game
+the planned amount and currency before confirming once. The game
 chooses the slot. Require the shop page again, an empty backpack and a
 verified close to HUD. SUBMITTED reports submission only. No destination,
 post-listing price or sale is inferred. Do not issue an extra PREVIEW.
@@ -55,12 +59,12 @@ On any interruption inspect the private journal and remote events before
 any new input. Keep completed submissions and the last attempted step
 distinct. Never replay the batch. A SUBMITTED phase survives a failed close.
 If withdrawal succeeded but placement failed the item may be in the bag
-or held. Use fresh evidence and obtain approval for a new plan. Do not
+or held. Use fresh evidence to plan only remaining unattempted work within scope. Do not
 substitute a new capture merely to clear the reservation.
 
 If the item was withdrawn and Ange’s dialogue is already visible, use
 [MANAGE](../../Tools/README.md#enter-an-open-ange-dialogue) once with
-fresh evidence and approval. Require shop 6, then audit the backpack
+fresh evidence within the same request. Require shop 6, then audit the backpack
 anew. Never restart the withdrawal or batch.
 
 ## Already in the shop
@@ -76,20 +80,19 @@ anew. Never restart the withdrawal or batch.
    cells after pickup.
    Stop if anything else is present. Never move extra items implicitly.
 3. Bind the audit invocation, exact fingerprint, inventory origin and
-   dimensions, empty destination and player-approved whole-item quote.
+   dimensions, empty destination and planned whole-item quote.
    For 1×1 accept only rare or unique rings, amulets and jewels (戒指, 項鍊, 珠寶).
-   Supported sizes are 1×1, 2×2 and 2×3 at the approved price.
+   Supported sizes are 1×1, 2×2 and 2×3 at the planned price.
 4. Run `Tools/harness.sh merchant-list` with PREVIEW. It moves the pointer
-   and replaces the clipboard. Review PLANNED. With explicit approval,
-   fresh capture and unchanged plan use APPLY once. This picks, places,
+   and replaces the clipboard. Review PLANNED. With a fresh capture and unchanged plan use APPLY once. This picks, places,
    enters a price and confirms. Require empty bag, same-frame icon match,
    correct currency and amount and fresh post-listing clipboard content.
    Match every field and section. Require one appended section with exactly
-   `備註: ~b/o N C` or `Note: ~b/o N C` for the approved amount N and currency C.
+   `備註: ~b/o N C` or `Note: ~b/o N C` for the planned amount N and currency C.
    This changes the fingerprint. Never substitute tooltip text or glyphs.
    Ignore item name and base OCR. Only LISTED verifies the offer.
 5. On failure freeze. Never replay. Only the [documented pre-key handoff](../../Tools/README.md#existing-price-editor-after-a-proven-pre-key-failure)
-   allows CONFIRM_EDITOR once in the unchanged editor after approval.
+   allows CONFIRM_EDITOR once in the unchanged editor within the original scope.
    A historical LIST_OCR_ITEM requires a full PLACE_PENDING chain without
    DIGIT_PENDING. Recheck the empty backpack and current dialog.
 6. To [read a listing](../../Tools/README.md#read-an-existing-merchant-listing)

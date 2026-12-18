@@ -328,7 +328,9 @@ Use the [Ange Skill](../Skills/poe2-merchant/SKILL.md) and Python 3.10+.
 Begin on a clear keyboard hideout HUD at 2560×1440 with an empty hand,
 empty backpack and personal stash label visible. This operation moves
 the character, moves items, changes the clipboard and posts real listings.
-Require prior approval for every exact item, price and automatic destination.
+A live Ange listing request covers selection and pricing when delegated.
+Bind the exact items and prices before execution. The Harness supplies
+confirmation constants without a separate player prompt.
 Use a fresh native foreground capture, reviewed personal NORMAL or QUAD
 snapshot and actual copy modifier. Supply the source tab count and the
 one-based top-left position. Sample orders.json with synthetic identity
@@ -371,10 +373,16 @@ CANDIDATES for the full bands scanned. stash-withdraw proves the empty
 bag at EMPTY_VERIFIED. After the inline audit, QUICK verifies the exact source and
 Ctrl-clicks it once. The game chooses the slot. Verify the amount and
 currency before confirmation, then check page 6 and an empty bag and
-close to HUD. SUBMITTED echoes the approved quote. It does not report
+close to HUD. SUBMITTED echoes the planned quote. It does not report
 a destination or post-listing price. No separate PREVIEW is required.
-Parent elapsedMs is cumulative within a single step. The standalone
-merchant-list entry below still requires a preview.
+The [sale Harness](poe2_merchant_sell.py) records cumulative elapsedMs
+within each step and stageMs since the previous parent event or step start.
+WITHDRAWN to STASH_CLOSED measures closing the stash. STASH_CLOSED to
+SHOP measures navigation and opening. Compare route elapsedMs only within
+one route, including HUD, CANDIDATES, LOCATED, GUARDED and OPEN.
+The standalone [manual listing Harness](poe2_merchant.py) still requires
+a preview. The [quick placement probe](poe2_merchant_quick.py) stops
+before pricing and confirmation.
 
 A reservation consumes the capture ID, generation and ordered plan together
 before POST. It never permanently reserves an item. Read private
@@ -382,7 +390,7 @@ before POST. It never permanently reserves an item. Read private
 and the full remote event chain. Steps start at 1. Inspect the most recent
 phase even when a child failed before producing its final output. Never
 retry on lost transport. Reconcile the actual stash, held cursor, bag and
-shop, then obtain approval and a fresh capture for any independent plan.
+shop, then use fresh evidence for any remaining unattempted work in scope.
 On success verify each returned listing, EMPTY bag and HUD. Do not report
 a sale from a listing.
 
@@ -446,7 +454,7 @@ Send `capture` (fresh native capture metadata), `mode` (`PREVIEW`) and
 ```
 
 Preview overwrites the clipboard and moves the pointer. Review the completed
-`PLANNED` receipt. With explicit approval, supply a fresh capture, set
+`PLANNED` receipt. Within the listing request, supply a fresh capture, set
 `mode` to `APPLY`, repeat all four inputs unchanged and add
 `previewInvocationId` and `confirmation` equal to `LIST_ONE_AT_PRICE`
 inside inputs. The audit expires after 600 seconds and the preview after
@@ -509,7 +517,7 @@ require that same complete phase history plus exactly one later EDITOR
 observation before the fresh capture. The same error after typing is
 ineligible. The live editor requires an empty bag, matching icons, currency, button and price. Item identity comes from clipboard fingerprints, never name OCR.
 Keep exclusive input. No cursor movement, re-opening or compensation.
-Review the original plan and authorize one editor confirmation. Supply a
+Review the original plan before one editor confirmation. Supply a
 fresh capture after any Rule change, plus the original completed preview
 report and the failed invocation ID. Build the request locally with
 
@@ -533,9 +541,8 @@ Neither can verify a listing or substitute for a missing note.
 
 ### Explore one Ange quick placement
 
-Only with explicit approval for a possible immediate listing at the previous
-price. Open shop 6, empty cursor, exclusive input, one matching backpack item.
-Use a fresh native capture and an approved item JSON with inventoryRow,
+Use only when the previous price is known and matches the intended listing. Open shop 6, empty cursor, exclusive input, one matching backpack item.
+Use a fresh native capture and a planned item JSON with inventoryRow,
 inventoryColumn, width, height and fingerprint. Use the actual copy modifier.
 
 ```sh

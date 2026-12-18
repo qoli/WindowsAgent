@@ -7,9 +7,10 @@
     "source",
     "mode",
     "selected",
-    "tabCount"
+    "tabCount", "layout"
   ],
   "properties": {
+    "layout": {"enum": ["NONE", "NORMAL", "QUAD", "CURRENCY", "GEMS_VISIBLE", "WAYSTONES", "FRAGMENTS", "SOCKETABLES", "UNSUPPORTED"]},
     "processId": {
       "type": "integer",
       "minimum": 1,

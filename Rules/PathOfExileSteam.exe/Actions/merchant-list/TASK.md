@@ -21,7 +21,7 @@ cursor, no other input, stable UI, no filter. Caller chooses one audited rare or
 equipment item, exact free rectangle, and integer 1–9999 in exalted, chaos or divine for
 the whole item. Only calibrated 1×1, 2×2 and 2×3 dialogs are supported. No
 navigation, appraisal, sale or batch. PREVIEW moves the
-pointer and overwrites the clipboard. Standalone APPLY requires explicit approval and
+pointer and overwrites the clipboard. Standalone APPLY requires
 a recent preview bound by the Harness to the same audit, PID, generation,
 source, destination and quote. Use the Harness for single-use enforcement.
 Direct callers own the same durable reservation and freshness obligations.
@@ -46,7 +46,7 @@ before each possible effect. Freeze and inspect the current UI on failure.
 After confirmation require an empty bag and the same verified shop page
 before and after the target copy. Cell colours cannot verify a listing. Require one fresh merchant-copy matching all original
 fields and sections plus one new section containing exactly one line
-`備註: ~b/o N C` or `Note: ~b/o N C` with the approved amount and currency.
+`備註: ~b/o N C` or `Note: ~b/o N C` with the planned amount and currency.
 Reject pre-existing notes and sources without section or line capacity.
 The note alone establishes the observed price. No tooltip or digit
 fallback. LISTED describes an observed offer. An immediate disappearance
@@ -117,7 +117,7 @@ Four visible advances fit the measured field. Reject clipped input.
 
 LIST_ONE_AT_PRICE authorizes the exact preview quote. Legacy
 LIST_ONE_FOR_EXALTED requires exalted already selected. When the current
-supported label differs from the approved one, open the selector once
+supported label differs from the planned one, open the selector once
 after entering the amount. Emit MENU_PENDING before opening. Require
 two fresh MENU crops with one identical target centre outside the closed
 selector and another distinct aligned currency. Verify the dimmed bag and

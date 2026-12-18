@@ -1,6 +1,6 @@
 def main(ctx):
     pid = ctx.inputs["expectedProcessId"]
-    p = action.call(id="poe2/snapshot-panel", inputs={})
+    p = action.call(id="poe2/snapshot-panel", inputs={"verifyPanel":"HUD"} if ctx.inputs.get("verifyHUD") else {})
     if p["processId"] != pid:
         fail("SNAPSHOT_PID_CHANGED")
     if not p["capturedAt"].endswith("Z"):

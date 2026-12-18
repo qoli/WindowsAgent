@@ -1,5 +1,5 @@
 # List one exact stash item with Ange
-Use the merchant Harness with an approved immutable item and price.
+Use the merchant Harness with a planned immutable item and price.
 Begin on idle hideout keyboard HUD, empty hand and backpack, exclusive
 input, clear filters and visible labels. No appraisal or NPC sale.
 NORMAL and QUAD require exact tab index and count, top-left row and
@@ -16,7 +16,7 @@ Require backpack-audit soleItem and bind the verified entry to the exact
 delivery. Retain raw cells for diagnosis. Use the audit verdict even when
 the verified footprint contains an uncertain colour sample.
 Run merchant-list QUICK once with the inline audit timestamp, exact
-backpack entry and approved price. Recheck page 6, single-item grid,
+backpack entry and planned price. Recheck page 6, single-item grid,
 guarded source and fresh fingerprint. Ctrl-click the source once. The
 item remains in the backpack while pricing. The game chooses the slot.
 Verify amount and currency before confirming once. Require a fresh open
@@ -28,7 +28,13 @@ Bound the workflow to 420 seconds at observation gates. Inspect events
 including elapsedMs on failure. Stop on failure or cancellation.
 No replay, rollback, inferred sale or automatic continuation.
 The temporary Action Sequence accepts only this Action for 1–20 literal
-steps. Direct callers own prior approval, one-shot reservations, an
+steps. Direct callers own request scope, one-shot reservations, an
 unchanged foreground and version and full preflight across all steps.
 
 Normalize integral JSON numbers from sequence steps before any child call. Reject fractional values.
+
+If opening already proves the requested selection, count and layout,
+use its timestamp directly. Withdrawal still independently measures the
+pinned tab before any movement. Otherwise select and verify as usual.
+stageMs measures time since the previous sell event or start. STASH_CLOSED
+separates closing the stash from the SHOP approach and opening.

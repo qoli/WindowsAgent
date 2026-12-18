@@ -18,6 +18,7 @@
         "capturedAt"
       ],
       "properties": {
+        "stageMs": {"type":"integer","minimum":0},
         "elapsedMs": {
           "type": "integer",
           "minimum": 0
@@ -27,7 +28,7 @@
           "enum": [
             "STASH",
             "WITHDRAW_PENDING",
-            "WITHDRAWN",
+            "WITHDRAWN", "STASH_CLOSED",
             "SHOP",
             "AUDITED",
             "APPLY_PENDING",

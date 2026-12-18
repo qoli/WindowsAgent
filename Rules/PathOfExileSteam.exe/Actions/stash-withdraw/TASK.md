@@ -86,3 +86,9 @@ inside 1500 ms. Check again after QUICK_CLICK journal emission before
 dispatch. QUICK_CLICK records intent only. Treat an interrupted operation
 as uncertain and never replay. Earlier observations still consume the
 300 second deadline. Neither failed probes nor stale frames authorize input.
+
+WITHDRAW pins expectedTab and verifyLayout together for each panel check.
+Measure selectors through the required bottom rail and the selected icon.
+After parking following the click, count the fresh panel read toward the
+180 ms settle interval before sweeping. Keep all preflight, delta, copy
+and unchanged-board checks. REVIEW retains the full unpinned panel.

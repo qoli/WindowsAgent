@@ -6,6 +6,7 @@
     "expectedProcessId"
   ],
   "properties": {
+    "verifyHUD": {"const": true},
     "expectedProcessId": {
       "type": "integer",
       "minimum": 1,
