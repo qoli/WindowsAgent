@@ -1,0 +1,69 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "expectedProcessId",
+    "x",
+    "y",
+    "modifier"
+  ],
+  "properties": {
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "x": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2559
+    },
+    "y": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1439
+    },
+    "modifier": {
+      "enum": [
+        "CTRL",
+        "WIN_AS_CTRL"
+      ]
+    }
+  },
+  "anyOf": [
+    {
+      "properties": {
+        "x": {
+          "enum": [
+            58,
+            128,
+            198,
+            268,
+            338,
+            408,
+            478,
+            548,
+            618,
+            688,
+            758
+          ]
+        },
+        "y": {
+          "enum": [
+            250,
+            320,
+            390,
+            460,
+            530,
+            600,
+            670,
+            740,
+            810,
+            880,
+            950
+          ]
+        }
+      }
+    }
+  ]
+}

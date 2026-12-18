@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "required": [
+    "expectedProcessId",
+    "headingX",
+    "headingY"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "headingX": {
+      "type": "integer",
+      "minimum": 320,
+      "maximum": 1376
+    },
+    "headingY": {
+      "type": "integer",
+      "minimum": 160,
+      "maximum": 1370
+    }
+  }
+}

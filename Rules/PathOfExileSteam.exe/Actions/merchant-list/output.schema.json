@@ -1,0 +1,134 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "auditInvocationId",
+    "modifier",
+    "item",
+    "target",
+    "price",
+    "mode",
+    "result",
+    "source",
+    "processId",
+    "verifiedAt"
+  ],
+  "properties": {
+    "auditInvocationId": {
+      "type": "string",
+      "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+    },
+    "modifier": {
+      "enum": [
+        "CTRL",
+        "WIN_AS_CTRL"
+      ]
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inventoryRow",
+        "inventoryColumn",
+        "width",
+        "height",
+        "fingerprint"
+      ],
+      "properties": {
+        "inventoryRow": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "inventoryColumn": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "width": {
+          "const": 2
+        },
+        "height": {
+          "enum": [
+            2,
+            3
+          ]
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tab",
+        "row",
+        "column"
+      ],
+      "properties": {
+        "tab": {
+          "const": "6"
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 11
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 11
+        }
+      }
+    },
+    "price": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "currency",
+        "amount"
+      ],
+      "properties": {
+        "currency": {
+          "const": "exalted"
+        },
+        "amount": {
+          "enum": [
+            1,
+            2
+          ]
+        }
+      }
+    },
+    "mode": {
+      "enum": [
+        "PREVIEW",
+        "APPLY",
+        "CONFIRM_EDITOR"
+      ]
+    },
+    "result": {
+      "enum": [
+        "PLANNED",
+        "LISTED"
+      ]
+    },
+    "source": {
+      "const": "resident-wgc"
+    },
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "verifiedAt": {
+      "type": "string",
+      "pattern": "Z$",
+      "minLength": 20,
+      "maxLength": 48
+    }
+  }
+}

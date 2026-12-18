@@ -1,0 +1,430 @@
+{
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "auditInvocationId",
+        "modifier",
+        "item",
+        "target",
+        "price",
+        "expectedProcessId",
+        "mode"
+      ],
+      "properties": {
+        "auditInvocationId": {
+          "type": "string",
+          "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+        },
+        "modifier": {
+          "enum": [
+            "CTRL",
+            "WIN_AS_CTRL"
+          ]
+        },
+        "item": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "inventoryRow",
+            "inventoryColumn",
+            "width",
+            "height",
+            "fingerprint"
+          ],
+          "properties": {
+            "inventoryRow": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "inventoryColumn": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "width": {
+              "const": 2
+            },
+            "height": {
+              "enum": [
+                2,
+                3
+              ]
+            },
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tab",
+            "row",
+            "column"
+          ],
+          "properties": {
+            "tab": {
+              "const": "6"
+            },
+            "row": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 11
+            },
+            "column": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 11
+            }
+          }
+        },
+        "price": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "currency",
+            "amount"
+          ],
+          "properties": {
+            "currency": {
+              "const": "exalted"
+            },
+            "amount": {
+              "enum": [
+                1,
+                2
+              ]
+            }
+          }
+        },
+        "expectedProcessId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "mode": {
+          "const": "PREVIEW"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "auditInvocationId",
+        "modifier",
+        "item",
+        "target",
+        "price",
+        "expectedProcessId",
+        "mode",
+        "previewInvocationId",
+        "reviewedAt",
+        "confirmation"
+      ],
+      "properties": {
+        "auditInvocationId": {
+          "type": "string",
+          "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+        },
+        "modifier": {
+          "enum": [
+            "CTRL",
+            "WIN_AS_CTRL"
+          ]
+        },
+        "item": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "inventoryRow",
+            "inventoryColumn",
+            "width",
+            "height",
+            "fingerprint"
+          ],
+          "properties": {
+            "inventoryRow": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "inventoryColumn": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "width": {
+              "const": 2
+            },
+            "height": {
+              "enum": [
+                2,
+                3
+              ]
+            },
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tab",
+            "row",
+            "column"
+          ],
+          "properties": {
+            "tab": {
+              "const": "6"
+            },
+            "row": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 11
+            },
+            "column": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 11
+            }
+          }
+        },
+        "price": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "currency",
+            "amount"
+          ],
+          "properties": {
+            "currency": {
+              "const": "exalted"
+            },
+            "amount": {
+              "enum": [
+                1,
+                2
+              ]
+            }
+          }
+        },
+        "expectedProcessId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "mode": {
+          "const": "APPLY"
+        },
+        "previewInvocationId": {
+          "type": "string",
+          "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+        },
+        "reviewedAt": {
+          "type": "string",
+          "pattern": "Z$",
+          "minLength": 20,
+          "maxLength": 48
+        },
+        "confirmation": {
+          "const": "LIST_ONE_FOR_EXALTED"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "auditInvocationId",
+        "modifier",
+        "item",
+        "target",
+        "price",
+        "expectedProcessId",
+        "mode",
+        "previewInvocationId",
+        "reviewedAt",
+        "confirmation",
+        "failedInvocationId",
+        "sourceItem",
+        "bagAfter"
+      ],
+      "properties": {
+        "auditInvocationId": {
+          "type": "string",
+          "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+        },
+        "modifier": {
+          "enum": [
+            "CTRL",
+            "WIN_AS_CTRL"
+          ]
+        },
+        "item": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "inventoryRow",
+            "inventoryColumn",
+            "width",
+            "height",
+            "fingerprint"
+          ],
+          "properties": {
+            "inventoryRow": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "inventoryColumn": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "width": {
+              "const": 2
+            },
+            "height": {
+              "enum": [
+                2,
+                3
+              ]
+            },
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tab",
+            "row",
+            "column"
+          ],
+          "properties": {
+            "tab": {
+              "const": "6"
+            },
+            "row": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 11
+            },
+            "column": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 11
+            }
+          }
+        },
+        "price": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "currency",
+            "amount"
+          ],
+          "properties": {
+            "currency": {
+              "const": "exalted"
+            },
+            "amount": {
+              "enum": [
+                1,
+                2
+              ]
+            }
+          }
+        },
+        "expectedProcessId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "mode": {
+          "const": "CONFIRM_EDITOR"
+        },
+        "previewInvocationId": {
+          "type": "string",
+          "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+        },
+        "reviewedAt": {
+          "type": "string",
+          "pattern": "Z$",
+          "minLength": 20,
+          "maxLength": 48
+        },
+        "confirmation": {
+          "const": "CONFIRM_OPEN_EDITOR"
+        },
+        "failedInvocationId": {
+          "type": "string",
+          "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+        },
+        "sourceItem": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "fields",
+            "sections",
+            "fingerprint"
+          ],
+          "properties": {
+            "fields": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "sections": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 16,
+              "items": {
+                "type": "array",
+                "minItems": 0,
+                "maxItems": 48,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            },
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        "bagAfter": {
+          "type": "array",
+          "minItems": 60,
+          "maxItems": 60,
+          "items": {
+            "enum": [
+              "EMPTY",
+              "OCCUPIED"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

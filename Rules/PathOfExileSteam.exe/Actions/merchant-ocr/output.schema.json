@@ -1,0 +1,132 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "region",
+    "capturedAt",
+    "source",
+    "nativeX",
+    "nativeY",
+    "width",
+    "height",
+    "scaleNumerator",
+    "scaleDenominator",
+    "regions",
+    "models"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "region": {
+      "enum": [
+        "SHOP",
+        "EDITOR",
+        "TIP00",
+        "TIP01",
+        "TIP02",
+        "TIP10",
+        "TIP11",
+        "TIP12"
+      ]
+    },
+    "capturedAt": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 48,
+      "pattern": "Z$"
+    },
+    "source": {
+      "const": "PP-OCRv6/DirectML"
+    },
+    "nativeX": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2560
+    },
+    "nativeY": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2560
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2560
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2560
+    },
+    "scaleNumerator": {
+      "enum": [
+        1,
+        4
+      ]
+    },
+    "scaleDenominator": {
+      "enum": [
+        1,
+        3
+      ]
+    },
+    "regions": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "required": [
+          "points",
+          "text",
+          "detectionConfidence",
+          "recognitionConfidence"
+        ],
+        "properties": {
+          "points": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "x",
+                "y"
+              ],
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "detectionConfidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "recognitionConfidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      }
+    },
+    "models": {
+      "type": "object"
+    }
+  }
+}

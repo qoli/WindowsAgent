@@ -1,0 +1,27 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "expectedProcessId",
+    "region"
+  ],
+  "properties": {
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "region": {
+      "enum": [
+        "SHOP",
+        "EDITOR",
+        "TIP00",
+        "TIP01",
+        "TIP02",
+        "TIP10",
+        "TIP11",
+        "TIP12"
+      ]
+    }
+  }
+}

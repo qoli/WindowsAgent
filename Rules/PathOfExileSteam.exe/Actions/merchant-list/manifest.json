@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "version": 4,
+  "title": "Preview or list one verified item for exalted orbs",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "eventSchema": "event.schema.json",
+  "limits": {
+    "maxSteps": 1500000,
+    "maxOutputBytes": 4096,
+    "maxEventBytes": 262144,
+    "maxSleepMs": 1000
+  },
+  "entrypoint": "main.star",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json",
+    "event.schema.json"
+  ]
+}

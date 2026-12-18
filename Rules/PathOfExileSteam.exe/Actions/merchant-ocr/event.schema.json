@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "action.poe2.merchant-ocr"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "capturedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        }
+      },
+      "required": [
+        "capturedAt"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "type",
+    "payload"
+  ],
+  "additionalProperties": false
+}

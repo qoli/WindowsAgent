@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "title": "Read merchant tip01",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {
+    "x": 240,
+    "y": 405,
+    "w": 435,
+    "h": 336
+  },
+  "sampling": "native",
+  "maxPixels": 259840,
+  "leftContextWidth": 1,
+  "verticalPadding": 0
+}

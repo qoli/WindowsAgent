@@ -1,0 +1,35 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "mode",
+    "row",
+    "column",
+    "height"
+  ],
+  "properties": {
+    "mode": {
+      "enum": [
+        "SHOP",
+        "FIELD",
+        "EDITOR"
+      ]
+    },
+    "row": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 11
+    },
+    "column": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 11
+    },
+    "height": {
+      "enum": [
+        2,
+        3
+      ]
+    }
+  }
+}

@@ -79,6 +79,16 @@
       },
       "registrableAs": []
     },
+    "poe2/merchant-list": {
+      "path": "Actions/merchant-list",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
     "poe2/inventory-copy": {
       "path": "Actions/inventory-copy",
       "runtime": "windows-key-action-v1",
@@ -120,6 +130,15 @@
     },
     "poe2/gear-copy": {
       "path": "Actions/gear-copy",
+      "runtime": "windows-key-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-copy": {
+      "path": "Actions/merchant-copy",
       "runtime": "windows-key-action-v1",
       "exposure": "internal",
       "execution": {
@@ -276,6 +295,15 @@
     },
     "poe2/snapshot-key": {
       "path": "Actions/snapshot-key",
+      "runtime": "windows-key-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-digit": {
+      "path": "Actions/merchant-digit",
       "runtime": "windows-key-action-v1",
       "exposure": "internal",
       "execution": {
@@ -684,8 +712,26 @@
       },
       "registrableAs": []
     },
+    "poe2/merchant-move": {
+      "path": "Actions/merchant-move",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/return-item-click": {
       "path": "Actions/return-item-click",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-click": {
+      "path": "Actions/merchant-click",
       "runtime": "windows-pointer-action-v1",
       "exposure": "internal",
       "execution": {
@@ -697,6 +743,23 @@
       "path": "Actions/return-item-highlight",
       "runtime": "windows-observation-v1",
       "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-state": {
+      "path": "Actions/merchant-state",
+      "runtime": "windows-observation-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-amount": {
+      "path": "Actions/merchant-amount",
+      "runtime": "windows-observation-v1",
       "execution": {
         "completion": "return"
       },
@@ -816,8 +879,96 @@
       },
       "registrableAs": []
     },
+    "poe2/merchant-ocr": {
+      "path": "Actions/merchant-ocr",
+      "runtime": "windows-composite-action-v1",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/nameplate-text": {
       "path": "Actions/nameplate-text",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-tip12": {
+      "path": "Actions/merchant-tip12",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-tip11": {
+      "path": "Actions/merchant-tip11",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-tip10": {
+      "path": "Actions/merchant-tip10",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-tip02": {
+      "path": "Actions/merchant-tip02",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-tip01": {
+      "path": "Actions/merchant-tip01",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-tip00": {
+      "path": "Actions/merchant-tip00",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-editor": {
+      "path": "Actions/merchant-editor",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-shop": {
+      "path": "Actions/merchant-shop",
       "runtime": "ppocr-text-regions-v1",
       "runtimeProfile": "ocr/text-regions",
       "exposure": "internal",

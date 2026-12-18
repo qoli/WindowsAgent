@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "version": 1,
+  "title": "Enter one listing digit",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "bindingSource": {
+    "type": "literal-key-v1"
+  },
+  "gesture": {
+    "type": "press",
+    "holdMs": 65
+  },
+  "selector": {
+    "inputField": "key"
+  },
+  "bindings": {
+    "ONE": {
+      "key": "Key_1"
+    },
+    "TWO": {
+      "key": "Key_2"
+    }
+  },
+  "files": [
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "title": "Read merchant shop",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {
+    "x": 156,
+    "y": 42,
+    "w": 348,
+    "h": 96
+  },
+  "sampling": "native",
+  "maxPixels": 59392,
+  "leftContextWidth": 1,
+  "verticalPadding": 0
+}
