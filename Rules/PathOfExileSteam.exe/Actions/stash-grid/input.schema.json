@@ -6,6 +6,7 @@
     "layout"
   ],
   "properties": {
+    "compact": {"const": true},
     "gemViewport": {
       "type": "array", "minItems": 1, "maxItems": 11,
       "items": {"type": "integer", "minimum": 284, "maximum": 964}
@@ -23,6 +24,7 @@
     }
   },
   "dependentSchemas": {
+    "compact": {"maxProperties":2,"properties":{"layout":{"enum":["NORMAL","QUAD_TOP","QUAD_BOTTOM"]}}},
     "gemViewport": {"properties": {"layout": {"const": "GEMS_VISIBLE"}}}
   },
   "if": {"required": ["profiles"]},

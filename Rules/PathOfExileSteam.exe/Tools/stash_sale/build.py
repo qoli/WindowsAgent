@@ -155,7 +155,29 @@ def sync_merchant(check):
         dest.write_text(result)
 
 
+def sync_context(check):
+    """Use the owners' actual native classifiers in the one-frame shop probe."""
+    panel = (ACTIONS / "snapshot-panel/main.star").read_text()
+    bag = (ACTIONS / "inventory-grid/main.star").read_text()
+    parts = [
+        panel[panel.index("def dark("):panel.index("def brass(")],
+        panel[panel.index("def hud_mode("):panel.index("def main(")],
+        bag[bag.index("CENTERS ="):bag.index("def strip(")],
+        bag[bag.index("def rail("):bag.index("def blue_margins(")],
+    ]
+    path = ACTIONS / "merchant-state/main.star"
+    src = path.read_text()
+    start = "# Generated context classifiers by Tools/stash_sale/build.py.\n"
+    end = "# End context classifiers."
+    output = src.split(start)[0] + start + "".join(parts) + end + src.split(end)[1]
+    if output != src:
+        if check:
+            sys.exit("stale merchant-state context")
+        path.write_text(output)
+
+
 if __name__ == "__main__":
+    sync_context("--check" in sys.argv)
     sync_merchant("--check" in sys.argv)
     for key, data in build().items():
         if "--check" in sys.argv:

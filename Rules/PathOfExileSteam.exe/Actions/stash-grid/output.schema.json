@@ -5,10 +5,17 @@
   "required": [
     "processId",
     "source",
-    "times",
-    "cells"
+    "times"
+  ],
+  "oneOf": [
+    {"required":["cells"]},
+    {"required":["states","xs","ys","layout"],"maxProperties":7}
   ],
   "properties": {
+    "layout": {"enum":["NORMAL","QUAD_TOP","QUAD_BOTTOM"]},
+    "xs": {"type":"array","minItems":12,"maxItems":24,"items":{"type":"integer","minimum":40,"maximum":845}},
+    "ys": {"type":"array","minItems":12,"maxItems":12,"items":{"type":"integer","minimum":186,"maximum":991}},
+    "states": {"type":"string","minLength":144,"maxLength":288,"pattern":"^[EOU]+$"},
     "details": {
       "type": "array", "minItems": 144, "maxItems": 144,
       "items": {

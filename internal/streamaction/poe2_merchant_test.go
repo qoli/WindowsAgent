@@ -402,8 +402,8 @@ func TestMerchantReview(t *testing.T) {
 }
 
 type merchantCloseUI struct {
-	delay, probe, native time.Duration
-	slowSecond           bool
+	delay, native time.Duration
+	slowSecond    bool
 	snapshotUI
 	root           string
 	states         []string
@@ -413,28 +413,26 @@ type merchantCloseUI struct {
 func (u *merchantCloseUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
 	o := snapshotObject{"processId": 7, "source": "resident-wgc", "capturedAt": u.stamp()}
 	switch id {
-	case "poe2/observe-ui", "poe2/merchant-state":
-		if id == "poe2/observe-ui" {
-			u.delay += u.probe
-		} else {
-			u.delay += u.native
-			if u.slowSecond && len(u.states) == 4 {
-				u.delay += 2100 * time.Millisecond
-			}
+	case "poe2/merchant-state":
+		if in["mode"] != "CONTEXT" || len(u.states) == 0 {
+			return nil, fmt.Errorf("unexpected observation %v", in)
 		}
-		if len(u.states) == 0 {
-			return nil, fmt.Errorf("extra observation")
+		u.delay += u.native
+		if u.slowSecond && len(u.states) == 4 {
+			u.delay += 2100 * time.Millisecond
 		}
-		s := u.states[0]
-		if id == "poe2/merchant-state" {
-			u.states = u.states[1:]
-			o["state"] = s
-			break
+		state := u.states[0]
+		u.states = u.states[1:]
+		o["state"], o["panel"], o["inputMode"] = state, state, "KEYBOARD"
+		if state == "SHOP" {
+			o["panel"] = "INVENTORY"
 		}
-		if s != "HUD" {
-			s = "INVENTORY"
+		if state == "CONFLICT" {
+			o["state"], o["panel"] = "SHOP", "HUD"
 		}
-		o["panel"], o["inputMode"], o["layout"], o["selected"], o["section"], o["tabCount"] = s, "KEYBOARD", "NONE", 0, 0, 0
+		if state == "PAD" {
+			o["state"], o["panel"], o["inputMode"] = "SHOP", "INVENTORY", "CONTROLLER"
+		}
 	case "poe2/merchant-dismiss":
 		u.clicks++
 		pkg, e := pointeraction.Load(filepath.Join(u.root, "merchant-dismiss"))
@@ -467,7 +465,7 @@ func TestMerchantClose(t *testing.T) {
 		clicks, panels int
 		ok             bool
 	}{
-		{"SHOP SHOP HUD HUD", 1, 0, true}, {"SHOP SHOP INVENTORY INVENTORY HUD HUD", 1, 1, true}, {"UNKNOWN", 0, 0, false}, {"SHOP UNKNOWN", 0, 0, false}, {"INVENTORY INVENTORY", 0, 0, false}, {"SHOP SHOP SHOP SHOP", 1, 0, false}, {"SHOP SHOP INVENTORY HUD", 1, 0, false}, {"SHOP SHOP INVENTORY INVENTORY INVENTORY INVENTORY", 1, 1, false},
+		{"SHOP CONFLICT", 0, 0, false}, {"SHOP PAD", 0, 0, false}, {"SHOP SHOP HUD HUD", 1, 0, true}, {"SHOP SHOP INVENTORY INVENTORY HUD HUD", 1, 1, true}, {"UNKNOWN", 0, 0, false}, {"SHOP UNKNOWN", 0, 0, false}, {"INVENTORY INVENTORY", 0, 0, false}, {"SHOP SHOP SHOP SHOP", 1, 0, false}, {"SHOP SHOP INVENTORY HUD", 1, 0, false}, {"SHOP SHOP INVENTORY INVENTORY INVENTORY INVENTORY", 1, 1, false},
 	} {
 		u := &merchantCloseUI{states: strings.Fields(tc.states), root: root}
 		out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, snapshotObject{"expectedProcessId": 7, "after": "1970-01-01T00:16:40Z", "cursor": "CLEAR_FOOTER"}, u, &fixtureReporter{})
@@ -491,7 +489,7 @@ func TestMerchantCloseDeadline(t *testing.T) {
 		{"1970-01-01T00:16:39.726Z", 280, 1},
 		{"1970-01-01T00:16:40Z", 2001, 0},
 		{"1970-01-01T00:16:38.279Z", 280, 1},
-		{"1970-01-01T00:16:35Z", 280, 0},
+		{"1970-01-01T00:16:34Z", 280, 0},
 		{"1970-01-01T00:16:40Z", 281, 1},
 	} {
 		states := "SHOP SHOP HUD HUD"
@@ -501,7 +499,7 @@ func TestMerchantCloseDeadline(t *testing.T) {
 		if tc.native == 281 {
 			states = "SHOP SHOP SHOP HUD HUD"
 		}
-		u := &merchantCloseUI{states: strings.Fields(states), slowSecond: tc.native == 281, root: root, probe: 1300 * time.Millisecond, native: time.Duration(tc.native) * time.Millisecond}
+		u := &merchantCloseUI{states: strings.Fields(states), slowSecond: tc.native == 281, root: root, native: time.Duration(tc.native) * time.Millisecond}
 		_, err := (Runner{Sleep: immediateSleep, Now: func() time.Time { return time.Unix(0, 0).Add(u.delay) }}).Run(context.Background(), pkg, snapshotObject{"expectedProcessId": 7, "after": tc.after, "cursor": "CLEAR_FOOTER"}, u, &fixtureReporter{})
 		if u.clicks != tc.clicks || (err == nil) != (tc.clicks == 1) || err != nil && !strings.Contains(err.Error(), "MERCHANT_CLOSE_EXPIRED") {
 			t.Error(tc, u.clicks, err)

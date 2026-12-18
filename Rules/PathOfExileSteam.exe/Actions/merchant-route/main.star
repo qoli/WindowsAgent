@@ -19,10 +19,8 @@ def sign(s,kind,i):
                     bounds=r["bounds"],candidates=r["candidates"],reason=r["reason"],x=r["x"],y=r["y"]))
     return r
 
-def observe(s,hud_only=False,attempt=0,started=0):
+def observe(s,attempt=0,started=0):
     args=dict(expectedProcessId=s["pid"])
-    if hud_only:
-        args["verifyHUD"]=True
     p=action.call(id="poe2/observe-ui",inputs=args)
     title=p.get("titleAt",p["capturedAt"])
     if not title.endswith("Z") or title[:-1]<=s["at"][:-1] or title[:-1]>p["capturedAt"][:-1]:
@@ -39,13 +37,17 @@ def observe(s,hud_only=False,attempt=0,started=0):
         fail("MERCHANT_ROUTE_KEYBOARD")
     return p
 
+def context(s):
+    r=action.call(id="poe2/merchant-state",inputs=dict(mode="CONTEXT"))
+    check(s,r,r["capturedAt"])
+    return r
+
 def hud(s,guard):
-    if observe(s,True)["panel"]!="HUD":
+    r=context(s)
+    if r["panel"]!="HUD" or r["inputMode"]!="KEYBOARD":
         fail("MERCHANT_ROUTE_HUD")
     if not guard:
         return
-    r=action.call(id="poe2/merchant-state",inputs=dict(mode="CLOSE"))
-    check(s,r,r["capturedAt"])
     d=sign(s,"DIALOGUE",0)
     if r["state"]!="HUD" or d["matched"] or d.get("reason")=="AMBIGUOUS":
         fail("MERCHANT_ROUTE_OVERLAY")
@@ -132,11 +134,10 @@ def main(ctx):
         interact(s,search,0,dialog,"MANAGE_PENDING")
         for attempt in range(3):
             task.sleep(milliseconds=250)
-            r=action.call(id="poe2/merchant-state",inputs=dict(mode="CLOSE"))
-            check(s,r,r["capturedAt"])
+            r=context(s)
             if r["state"]!="UNKNOWN":
                 break
-        if r["state"]!="SHOP" or observe(s)["panel"]!="INVENTORY":
+        if r["state"]!="SHOP" or r["panel"]!="INVENTORY" or r["inputMode"]!="KEYBOARD":
             fail("MERCHANT_ROUTE_NO_SHOP")
         selected,count=6,1
     emit(s,"OPEN",label)

@@ -1412,3 +1412,73 @@ func TestPoE2GuardedSingleHighlight(t *testing.T) {
 		})
 	}
 }
+
+func TestStashCompactEquivalence(t *testing.T) {
+	for _, layout := range []string{"NORMAL", "QUAD_TOP", "QUAD_BOTTOM"} {
+		for _, kind := range []string{"empty", "occupied", "unknown", "mixed"} {
+			pixel := func(x, y int) int {
+				switch {
+				case y < 100:
+					return 0xffdf80
+				case x == 862:
+					return 0x806050
+				case x == 863:
+					return 0
+				}
+				state := kind
+				if kind == "mixed" {
+					state = []string{"empty", "occupied", "unknown"}[(x/70+y/70)%3]
+				}
+				switch state {
+				case "empty":
+					if x%5 == 0 {
+						return 0
+					}
+					return 0x141414
+				case "occupied":
+					return 0xffbaff
+				}
+				return 0
+			}
+			f := &snapshotFrame{pixel: pixel}
+			raw, err := readSnapshotFrame(t, "stash-grid", f, map[string]any{"layout": layout})
+			if err != nil {
+				t.Fatal(err)
+			}
+			g := &snapshotFrame{pixel: pixel}
+			compact, err := readSnapshotFrame(t, "stash-grid", g, map[string]any{"layout": layout, "compact": true})
+			if err != nil || f.total != g.total || g.calls != 1 || compact["layout"] != layout {
+				t.Fatal(layout, err, g.calls, g.total)
+			}
+			xs, ys, states := compact["xs"].([]any), compact["ys"].([]any), compact["states"].(string)
+			cells := raw["cells"].([]any)
+			start := 1
+			if layout == "QUAD_BOTTOM" {
+				start = 13
+			}
+			if len(cells) != len(states) || len(xs)*len(ys) != len(cells) {
+				t.Fatal("count")
+			}
+			for i, c := range cells {
+				cell := c.(map[string]any)
+				if cell["row"] != float64(start+i/len(xs)) || cell["column"] != float64(1+i%len(xs)) || cell["x"] != xs[i%len(xs)] || cell["y"] != ys[i/len(xs)] || cell["state"].(string)[0] != states[i] {
+					t.Fatal(layout, kind, i, cell)
+				}
+			}
+			a, _ := json.Marshal(raw)
+			b, _ := json.Marshal(compact)
+			if len(b)*10 >= len(a) {
+				t.Fatal(len(a), len(b))
+			}
+			if kind == "mixed" {
+				t.Log(layout, len(a), len(b))
+			}
+		}
+	}
+	for _, in := range []map[string]any{{"layout": "CURRENCY", "compact": true}, {"layout": "NORMAL", "compact": true, "profiles": true}} {
+		f := &snapshotFrame{}
+		if _, err := readSnapshotFrame(t, "stash-grid", f, in); err == nil || f.calls != 0 {
+			t.Fatal(in, err)
+		}
+	}
+}

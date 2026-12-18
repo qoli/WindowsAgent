@@ -517,3 +517,35 @@ func TestMerchantSingleDigits(t *testing.T) {
 		}
 	}
 }
+
+func TestMerchantContext(t *testing.T) {
+	for _, tc := range []struct{ rail, panel, mode string }{
+		{"none", "HUD", "KEYBOARD"}, {"keyboard", "INVENTORY", "KEYBOARD"}, {"both", "UNKNOWN", "UNKNOWN"}, {"conflict", "UNKNOWN", "UNKNOWN"}, {"pad", "INVENTORY", "CONTROLLER"},
+	} {
+		f := &snapshotFrame{pixel: func(x, y int) int {
+			if y >= 1300 {
+				if tc.rail == "pad" && x >= 168 {
+					return 0x0000ff
+				}
+				return 0xff0000
+			}
+			if (y == 1132 && (tc.rail == "keyboard" || tc.rail == "both")) || (y == 1220 && (tc.rail == "pad" || tc.rail == "both" || tc.rail == "conflict")) {
+				return 0x804020
+			}
+			if y >= 1088 && y < 1112 && x >= 64 && x < 112 && (y-1088)*4+(x-64)%4 < []int{0, 21, 31, 52, 24, 22, 4, 34, 37, 38, 26, 27}[(x-64)/4] {
+				return 0xffffff
+			}
+			return 0
+		}}
+		out, err := readSnapshotFrame(t, "merchant-state", f, map[string]any{"mode": "CONTEXT"})
+		if err != nil || f.calls != 1 || f.total != 48944 || out["panel"] != tc.panel || out["inputMode"] != tc.mode || out["state"] != "HUD" {
+			t.Fatal(tc, out, f.calls, f.total, err)
+		}
+	}
+	for _, bad := range []string{"pid", "exe", "pixels", "short", "box", "reordered"} {
+		f := &snapshotFrame{bad: bad, pixel: func(int, int) int { return 0 }}
+		if _, err := readSnapshotFrame(t, "merchant-state", f, map[string]any{"mode": "CONTEXT"}); err == nil || f.calls != 1 {
+			t.Fatal(bad, err)
+		}
+	}
+}

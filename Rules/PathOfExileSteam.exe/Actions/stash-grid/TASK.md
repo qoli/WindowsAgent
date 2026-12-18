@@ -71,3 +71,10 @@ each two pixels wide, use at most 36 × 70 × 4 × 2 pixels, the same
 details as a row-major list of 48-bit silhouette and brightness pairs,
 with empty lists at EMPTY slots. Other pages retain the centre profile
 only. A failed batch is terminal. Never change sampling on a failure.
+
+Optional compact=true applies only to NORMAL and QUAD_TOP/BOTTOM without
+profiles. Return the measured strip time, layout, ordered native column
+centres xs, row centres ys and 12 rows of states in row-major order.
+E, O and U mean EMPTY, OCCUPIED and UNKNOWN. The heading, boundaries,
+geometry, native samples and slot classifier are identical to cells.
+The layout fixes the first row. No inference about item shapes.

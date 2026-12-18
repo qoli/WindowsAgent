@@ -15,6 +15,9 @@ def event(s, phase, item={}):
         "inventoryRow": item.get("inventoryRow", 0), "inventoryColumn": item.get("inventoryColumn", 0),
         "capturedAt": s["stamp"], "elapsedMs": elapsed(s),
     }
+    if "sweeps" in s:
+        for k in ["sweeps","gridMs","bagMs","panelMs"]:
+            payload[k] = s[k]
     if "batch" in s and phase in ["QUICK_CLICK", "ITEM_VERIFIED"]:
         payload["batch"] = s["batch"]
     stream.emit(type="action.poe2.stash-withdraw", payload=payload)
@@ -55,7 +58,7 @@ def sweep(s, obs, frames):
         fail("WITHDRAW_BAD_SWEEP")
     for stamp in obs["times"]:
         fresh(s, obs, stamp)
-    return obs["cells"]
+    return obs
 
 def source(s, item):
     pitch = 840//s["size"]
@@ -65,8 +68,21 @@ def source(s, item):
 def board(s):
     n = s["size"]
     slots = []
+    codes = {"E":"EMPTY","O":"OCCUPIED","U":"UNKNOWN"}
+    started = elapsed(s)
     for part in (["QUAD_TOP", "QUAD_BOTTOM"] if n == 24 else ["NORMAL"]):
-        cells = sweep(s, action.call(id="poe2/stash-grid", inputs={"layout": part}), 1)
+        if s["mode"] == "WITHDRAW":
+            grid = sweep(s, action.call(id="poe2/stash-grid", inputs=dict(layout=part, compact=True)), 1)
+            if len(grid["states"]) != 12*n:
+                fail("WITHDRAW_INCOMPLETE_GRID")
+            pitch = 840//n
+            first = len(slots)//n
+            if (grid["layout"] != part or grid["xs"] != [23+pitch//2+x*pitch for x in range(n)] or
+                grid["ys"] != [168+(pitch+1)//2+(first+y)*pitch for y in range(12)]):
+                fail("WITHDRAW_GRID_GEOMETRY")
+            slots.extend([codes[c] for c in grid["states"].elems()])
+            continue
+        cells = sweep(s, action.call(id="poe2/stash-grid", inputs={"layout": part}), 1)["cells"]
         if len(cells) != 12*n:
             fail("WITHDRAW_INCOMPLETE_GRID")
         for slot in cells:
@@ -75,10 +91,11 @@ def board(s):
             if (slot["row"], slot["column"], slot["x"], slot["y"]) != (1+i//n, 1+i%n, p["x"], p["y"]):
                 fail("WITHDRAW_GRID_GEOMETRY")
             slots.append(slot["state"])
+    scanned = elapsed(s)
     bag = []
     if s["mode"] == "WITHDRAW":
         bag = sweep(s, action.call(id="poe2/inventory-grid", inputs=dict(
-            layout="KEYBOARD_FRAME", expectedProcessId=s["pid"], after=s["stamp"])), 1)
+            layout="KEYBOARD_FRAME", expectedProcessId=s["pid"], after=s["stamp"])), 1)["cells"]
         if len(bag) != 60:
             fail("WITHDRAW_INCOMPLETE_BAG")
         # Retain raw UNKNOWN for stable comparisons. Only a complete, newly
@@ -98,7 +115,13 @@ def board(s):
             cell = dict(s.get("pending", {}), inventoryRow=i//12+1, inventoryColumn=i%12+1)
             event(s, phase, cell)
             fail("WITHDRAW_BAG_UNCERTAIN: %s R%dC%d" % (phase, i//12+1, i%12+1))
+    bag_done = elapsed(s)
     panel(s)
+    if s["mode"] == "WITHDRAW":
+        s["sweeps"] = s.get("sweeps",0)+1
+        s["gridMs"] = s.get("gridMs",0)+scanned-started
+        s["bagMs"] = s.get("bagMs",0)+bag_done-scanned
+        s["panelMs"] = s.get("panelMs",0)+elapsed(s)-bag_done
     return slots, bag
 
 def unchanged(s):

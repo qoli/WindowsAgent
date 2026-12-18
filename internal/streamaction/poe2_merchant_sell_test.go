@@ -15,6 +15,8 @@ import (
 type merchantFlow struct {
 	merchantUI
 	panel                                  string
+	returning                              bool
+	splitReads                             int
 	hudChecks, guards, selects, shopReads  int
 	scans, fullBands, gearCopies           int
 	clicks, withdraw, apply, closes, signs int
@@ -61,14 +63,13 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		o["panel"], o["inputMode"], o["selected"], o["tabCount"] = "HUD", "KEYBOARD", 1, 18
 		if f.panel == "STASH" {
 			o["panel"], o["layout"] = "STASH", "NORMAL"
-			if f.fault == "same" || f.fault == "wrong-layout" {
-				o["selected"], o["layout"] = 4, "QUAD"
+			if f.returning && f.splitReads == 0 {
+				f.splitReads++
+				o["panel"], o["titleAt"], o["capturedAt"] = "INVENTORY", o["capturedAt"], f.stamp()
+				break
 			}
-		}
-		if in["verifyHUD"] == true {
-			f.hudChecks++
-			if f.fault == "old-title" && f.hudChecks == 2 {
-				o["titleAt"] = "1970-01-01T00:00:00Z"
+			if f.fault == "same" || f.fault == "wrong-layout" || f.fault == "roundtrip" {
+				o["selected"], o["layout"] = 4, "QUAD"
 			}
 		}
 		if f.panel == "SHOP" {
@@ -76,10 +77,22 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		}
 	case "poe2/merchant-state":
 		switch in["mode"] {
-		case "CLOSE":
-			o["state"] = f.panel
+		case "CONTEXT":
+			o["state"], o["panel"], o["inputMode"] = f.panel, f.panel, "KEYBOARD"
+			if f.panel == "SHOP" {
+				o["panel"] = "INVENTORY"
+				if f.fault == "rail" {
+					o["panel"] = "UNKNOWN"
+				}
+			}
 			if f.panel == "HUD" {
-				f.guards++
+				f.hudChecks++
+				if f.hudChecks%2 == 0 {
+					f.guards++
+				}
+				if f.fault == "old-title" && f.hudChecks == 2 {
+					o["capturedAt"] = "1970-01-01T00:00:00Z"
+				}
 				if f.fault == "overlay" {
 					o["state"] = "UNKNOWN"
 				}
@@ -99,7 +112,7 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 			if f.commands == 2 {
 				o["state"] = "FOCUSED"
 			} else {
-				o["state"] = "THREE"
+				o["state"] = []string{"", "ONE", "TWO", "THREE"}[f.amount]
 			}
 			if f.fault == "no-space" {
 				o["state"] = "UNKNOWN"
@@ -248,8 +261,22 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 			return nil, fmt.Errorf("withdrawal uncertain")
 		}
 		o["verifiedAt"], o["verified"], o["result"], o["tabIndex"], o["tabCount"], o["layout"] = f.stamp(), 1, "VERIFIED", 4, 18, in["layout"]
-		o["items"] = []snapshotObject{{"inventoryRow": 1, "inventoryColumn": 1, "row": 2, "column": 3, "fingerprint": vendorDigest, "width": width, "height": f.height}}
+		o["items"] = []snapshotObject{{"inventoryRow": 1, "inventoryColumn": 1, "row": 2, "column": in["items"].([]any)[0].(snapshotObject)["column"], "fingerprint": vendorDigest, "width": width, "height": f.height}}
+	case "poe2/merchant-dismiss":
+		if f.panel != "SHOP" || f.commands != 4 {
+			return nil, fmt.Errorf("unexpected dismissal")
+		}
+		f.closes++
+		f.panel = "HUD"
+		o["screenWidth"], o["screenHeight"], o["screenX"], o["screenY"] = 2560, 1440, 838, 90
 	case "poe2/close-panel", "poe2/close-merchant":
+		if id == "poe2/close-merchant" && f.fault == "roundtrip" {
+			pkg, err := Load(filepath.Join(f.root, "close-merchant"))
+			if err != nil {
+				return nil, err
+			}
+			return (Runner{Sleep: immediateSleep}).Run(ctx, pkg, in, f, &fixtureReporter{})
+		}
 		if id == "poe2/close-merchant" {
 			f.closes++
 			if f.fault == "close" {
@@ -277,7 +304,7 @@ func TestMerchantSell(t *testing.T) {
 		{"", "SUBMITTED", 3, 1, 1, 4, 1}, {"sequence", "SUBMITTED", 3, 1, 1, 4, 1},
 		{"same", "SUBMITTED", 3, 1, 1, 4, 1}, {"wrong-layout", "SELL_SOURCE_TAB", 1, 0, 0, 0, 0},
 		{"overlay", "ROUTE_OVERLAY", 0, 0, 0, 0, 0}, {"old-title", "ROUTE_STALE", 0, 0, 0, 0, 0},
-		{"delayed", "SUBMITTED", 3, 1, 1, 4, 1}, {"stuck", "NO_SHOP", 3, 1, 0, 0, 0},
+		{"delayed", "SUBMITTED", 3, 1, 1, 4, 1}, {"rail", "NO_SHOP", 3, 1, 0, 0, 0}, {"stuck", "NO_SHOP", 3, 1, 0, 0, 0},
 		{"far-right", "SUBMITTED", 3, 1, 1, 4, 1},
 		{"magic", "SELL_AUDIT", 3, 1, 0, 0, 0},
 		{"grid-outside", "SELL_AUDIT_GRID", 3, 1, 0, 0, 0},
@@ -602,5 +629,23 @@ func TestMerchantStashSplitFrame(t *testing.T) {
 				t.Fatal(probes)
 			}
 		})
+	}
+}
+
+// Three consecutive parent invocations. Real routes, quick pricing and
+// close use fixture observations. Withdrawal and audit are stubbed here.
+func TestMerchantThreeRoundTrips(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg := loadPoE2Stream(t, "merchant-sell")
+	ui := snapshotUI{}
+	panel := "HUD"
+	for step := 0; step < 3; step++ {
+		f := &merchantFlow{merchantUI: merchantUI{snapshotUI: ui, height: 2, amount: 1, root: root, fault: "roundtrip"}, panel: panel, returning: step > 0}
+		in := snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "confirmation": "LIST_EXACT_STASH_ITEM", "price": snapshotObject{"amount": 1, "currency": "exalted"}, "item": snapshotObject{"layout": "QUAD", "tabIndex": 4, "tabCount": 18, "row": 2, "column": 3 + 2*step, "width": 2, "height": 2, "fingerprint": vendorDigest}}
+		out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, f, &fixtureReporter{})
+		if err != nil || !strings.Contains(string(out), "SUBMITTED") || f.panel != "HUD" || f.withdraw != 1 || f.closes != 1 || f.commands != 4 || f.clicks != 3 || f.selects != 0 || f.splitReads != min(step, 1) {
+			t.Fatal(step, err, string(out), f.clicks, f.commands, f.closes, f.splitReads)
+		}
+		ui, panel = f.snapshotUI, f.panel
 	}
 }

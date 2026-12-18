@@ -41,3 +41,9 @@ in the existing eight attempts, at most one INVENTORY. Reobserve only.
 Same-frame conflicts, CHARACTER, repeated inventory, controller input,
 stale evidence and child errors stop the route. Require a new keyboard
 STASH observation with a valid measured selection before OPEN.
+
+Both HUD samples and the final shop check use merchant-state CONTEXT
+for one frame per sample. Keep the guard and separate dialogue exclusion
+immediately before label confirmation. Require SHOP with keyboard inventory
+on the same frame. Stash opening retains observe-ui and split-frame handling.
+Never import a HUD assertion across a route or sequence step.

@@ -294,6 +294,8 @@ def main(ctx):
     if currency and not currency_frame(strips[1]):
         return job.fail(code="STASH_CURRENCY", message="Currency slots not found")
     cells, continuation = [], 0
+    compact = ctx.inputs.get("compact")
+    codes = {"EMPTY":"E","OCCUPIED":"O","UNKNOWN":"U"}
     for row, pair in enumerate(rows):
         y, xs = pair
         fixed = currency and row < 9
@@ -321,7 +323,13 @@ def main(ctx):
             return job.fail(code="STASH_GRID", message="Missing grid boundary on %s row %d" % (layout, start+row+1))
         for col, x in enumerate(xs):
             state = currency_slot(pixels, x) if fixed else slot(pixels, x, 14 if quad else 28)
+            if compact:
+                cells.append(codes[state])
+                continue
             cells.append({"row": start+row+1, "column": col+1, "x": x, "y": y, "state": state})
+    if compact:
+        return dict(processId=pid, times=[stamp], source="resident-wgc", layout=layout,
+                    xs=rows[0][1], ys=[row[0] for row in rows], states="".join(cells))
     result = {"processId": pid, "times": [stamp], "source": "resident-wgc", "cells": cells}
     if viewport:
         result["gemScroll"], result["gemThumb"] = gem_scroll(strips[-1])

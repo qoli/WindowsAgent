@@ -21,3 +21,8 @@ request must be within two seconds of the click. Cap total preflight at
 12 seconds from both initial evidence and task start. Stop immediately
 on mismatches or stale timestamps. Recheck after the single CLOSE_PENDING.
 Never retry a click or refresh after that event.
+
+Each sample is one merchant-state CONTEXT frame. Require agreement of
+the merchant and panel classifiers on every sample, still using distinct
+frames for stability. Start the two-second window before the entire
+combined read. Events report cumulative elapsedMs.

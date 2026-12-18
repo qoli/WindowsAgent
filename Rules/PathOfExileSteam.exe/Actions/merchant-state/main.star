@@ -331,6 +331,80 @@ def editor_result(r,p,button,number):
         return dict(r,state="CARET" if field(p,button)=="FOCUSED" else "UNKNOWN")
     return dict(r,state=field(p,button))
 
+# Generated context classifiers by Tools/stash_sale/build.py.
+def dark(pixels, x, y):
+    n = 0
+    for i in range((y-76)*96+x-396, (y-76)*96+x-375):
+        if pixels[i]//65536 < 90:
+            n += 1
+    return n
+
+def title(pixels):
+    gold = 0
+    for p in pixels[:192]:
+        if p//65536 >= 190 and p//65536-p%256 >= 24:
+            gold += 1
+    if gold < 150:
+        return "NONE"
+    # 角色: horizontal strokes across the first character. 倉庫: bars in the second.
+    if dark(pixels, 418, 90) >= 17 and dark(pixels, 418, 102) >= 17 and dark(pixels, 449, 105) < 7:
+        return "CHARACTER"
+    if dark(pixels, 418, 93) >= 13 and dark(pixels, 449, 94) >= 14 and dark(pixels, 449, 105) >= 17:
+        return "STASH"
+    return "UNKNOWN"
+
+def hud_mode(orb):
+    # Both layouts have red life on the left. Only the controller has
+    # mana on the right of this same orb. Ignore the divider and rim.
+    life, red, blue = 0, 0, 0
+    for i, v in enumerate(orb):
+        r, g, b = v//65536, v//256%256, v%256
+        if r > max(g, b)+28:
+            life += 1
+            if i%152 >= 108:
+                red += 1
+        elif i%152 >= 108 and b > max(r, g)+25:
+            blue += 1
+    if life >= 520:
+        if red >= 280:
+            return "KEYBOARD"
+        if blue >= 280:
+            return "CONTROLLER"
+    return "UNKNOWN"
+
+CENTERS = [39, 109, 179, 250, 320, 390, 460, 530, 601, 671, 741, 811]
+
+def rail(pixels):
+    for y in range(12):
+        hits = 0
+        for x in CENTERS:
+            red, blue, below = 0, 0, 0
+            for dx in range(-25, 25, 2):
+                i = y*848 + x + dx
+                red += pixels[i] // 65536
+                blue += pixels[i] % 256
+                below += pixels[i+1696] // 65536
+            if 55*25 < red and red < 175*25 and red - blue > 10*25 and below < 25*25:
+                hits += 1
+        if hits == 12:
+            return True
+    return False
+
+# End context classifiers.
+
+def context_panel(data):
+    panel=title(data[8])
+    if panel in ["STASH","CHARACTER"]:
+        return panel,"KEYBOARD"
+    mode=hud_mode(data[9]) if panel=="NONE" else "UNKNOWN"
+    keyboard,controller=rail(data[10]),rail(data[11])
+    if not keyboard and not controller:
+        return ("HUD" if mode!="UNKNOWN" else "UNKNOWN"),mode
+    bag="KEYBOARD" if keyboard else "CONTROLLER"
+    if (keyboard and controller) or mode not in [bag,"UNKNOWN"]:
+        return "UNKNOWN","UNKNOWN"
+    return "INVENTORY",bag
+
 def main(ctx):
     a = ctx.inputs
     boxes = [(292,132,72,32),(420,180,48,28),(408,80,72,28),(396,140,184,24)]
@@ -349,9 +423,15 @@ def main(ctx):
     if a["mode"]=="EDITOR_BAG":
         r,data=read([(1692,y,848,8) for y in [816,888,956,1028,1096]])
         return dict(r,state="EMPTY" if empty_editor_bag(data) else "UNKNOWN")
-    if a["mode"]=="CLOSE":
-        r,data=read(boxes+[(2076,80,64,28),(64,1088,48,24),(828,80,20,20),(2136,1136,64,64)])
-        return dict(r,state=close_state(data))
+    if a["mode"] in ["CLOSE","CONTEXT"]:
+        boxes.extend([(2076,80,64,28),(64,1088,48,24),(828,80,20,20),(2136,1136,64,64)])
+        if a["mode"]=="CONTEXT":
+            boxes.extend([(396,76,96,32),(60,1300,152,8),(1692,1132,848,16),(1676,1220,848,16)])
+        r,data=read(boxes)
+        if a["mode"]=="CLOSE":
+            return dict(r,state=close_state(data))
+        panel,mode=context_panel(data)
+        return dict(r,state=close_state(data),panel=panel,inputMode=mode)
     h = a["height"]
     if a["mode"] in ["QUICK_EDITOR","QUICK_NUMBER"]:
         y=[864,872,904][h-1]

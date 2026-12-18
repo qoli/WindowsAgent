@@ -22,6 +22,8 @@
     "source": {
       "const": "resident-wgc"
     },
+    "panel": {"enum":["HUD","INVENTORY","STASH","CHARACTER","UNKNOWN"]},
+    "inputMode": {"enum":["KEYBOARD","CONTROLLER","UNKNOWN"]},
     "state": {
       "enum": [
         "EMPTY",

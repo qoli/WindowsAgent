@@ -92,3 +92,12 @@ Measure selectors through the required bottom rail and the selected icon.
 After parking following the click, count the fresh panel read toward the
 180 ms settle interval before sweeping. Keep all preflight, delta, copy
 and unchanged-board checks. REVIEW retains the full unpinned panel.
+
+WITHDRAW requests compact stash-grid observations and checks the exact
+layout, both ordered native axes, cell count and time of every part.
+Decode every cell including UNKNOWN. Retain all four complete board
+checks on a single transfer, with no state reused across captures.
+Events include cumulative completed board sweeps, gridMs (all stash
+parts), bagMs and panelMs (closing selector check per sweep). Counters
+exclude initial and post-click standalone panel checks. REVIEW still
+reads full cells.

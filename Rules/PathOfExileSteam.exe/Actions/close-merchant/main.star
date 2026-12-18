@@ -1,5 +1,5 @@
 def event(s,phase):
-    stream.emit(type="action.poe2.close-merchant",payload=dict(phase=phase,capturedAt=s["at"]))
+    stream.emit(type="action.poe2.close-merchant",payload=dict(phase=phase,capturedAt=s["at"],elapsedMs=task.elapsed_milliseconds()))
 
 def instant(t):
     if not t.endswith("Z") or t[10]!="T":
@@ -7,18 +7,17 @@ def instant(t):
     return t[:19]+"."+((t[20:-1] if t[19]=="." else "")+"000000000")[:9]
 
 def observe(s):
-    p=action.call(id="poe2/observe-ui",inputs=dict(expectedProcessId=s["pid"]))
     s["nativeStart"]=task.elapsed_milliseconds()
-    r=action.call(id="poe2/merchant-state",inputs=dict(mode="CLOSE"))
-    if (p["processId"]!=s["pid"] or r["processId"]!=s["pid"] or p["source"]!="resident-wgc" or
-        r["source"]!="resident-wgc" or p["inputMode"]!="KEYBOARD" or
-        instant(p.get("titleAt",p["capturedAt"]))<=instant(s["at"]) or instant(r["capturedAt"])<=instant(p["capturedAt"])):
+    r=action.call(id="poe2/merchant-state",inputs=dict(mode="CONTEXT"))
+    if (r["processId"]!=s["pid"] or r["source"]!="resident-wgc" or r["inputMode"]!="KEYBOARD" or
+        instant(r["capturedAt"])<=instant(s["at"])):
         fail("MERCHANT_CLOSE_EVIDENCE")
     state=r["state"]
-    if state not in ["SHOP","HUD","INVENTORY"] or p["panel"]!=("INVENTORY" if state=="SHOP" else state):
+    if state not in ["SHOP","HUD","INVENTORY"] or r["panel"]!=("INVENTORY" if state=="SHOP" else state):
         fail("MERCHANT_CLOSE_UNSAFE_"+state)
     s["at"]=r["capturedAt"]
-    return state,p
+    return state,dict(processId=s["pid"],source=r["source"],capturedAt=s["at"],titleAt=s["at"],
+                      inputMode=r["inputMode"],panel=r["panel"],layout="NONE",selected=0,section=0,tabCount=0)
 
 def pair(s):
     state,_=observe(s)

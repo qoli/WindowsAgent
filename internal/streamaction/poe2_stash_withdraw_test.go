@@ -299,6 +299,30 @@ func (u *cleanupUI) Call(ctx context.Context, id string, in snapshotObject) (jso
 		}
 	case "poe2/stash-grid":
 		out = snapshotObject{"processId": 7, "source": "resident-wgc", "times": []any{stamp}, "cells": u.grid(in["layout"] == "QUAD_BOTTOM")}
+		if in["compact"] == true {
+			var xs, ys []any
+			var codes strings.Builder
+			for i, v := range out["cells"].([]any) {
+				cell := v.(snapshotObject)
+				if i < u.n {
+					xs = append(xs, cell["x"].(int))
+				}
+				if i%u.n == 0 {
+					ys = append(ys, cell["y"].(int))
+				}
+				codes.WriteByte(cell["state"].(string)[0])
+			}
+			delete(out, "cells")
+			out["layout"], out["xs"], out["ys"], out["states"] = in["layout"], xs, ys, codes.String()
+			switch u.fault {
+			case "axes":
+				ys[11] = ys[11].(int) + 1
+			case "part":
+				out["layout"] = "QUAD_BOTTOM"
+			case "short":
+				out["states"] = codes.String() + "E"
+			}
+		}
 		if u.fault == "pid" {
 			out["processId"] = 8
 		}
@@ -520,7 +544,7 @@ func TestPoE2StashWithdraw(t *testing.T) {
 		{"duplicate", "FOOTPRINT_CONFLICT", 0, 0}, {"bounds", "OUTSIDE_GRID", 0, 0},
 		{"tab", "WRONG_TAB", 0, 0}, {"tab-count", "TABS_CHANGED", 0, 0}, {"layout", "WRONG_TAB", 0, 0},
 		{"pid", "PID_CHANGED", 0, 0}, {"stale", "STALE_FRAME", 0, 0}, {"stale-row", "STALE_FRAME", 0, 0}, {"extra-frame", "BAD_SWEEP", 0, 0},
-		{"geometry", "GRID_GEOMETRY", 0, 0}, {"fragmented", "NO_SPACE", 0, 0}, {"uncertain", "BAG_UNCERTAIN", 0, 0},
+		{"axes", "GRID_GEOMETRY", 0, 0}, {"part", "GRID_GEOMETRY", 0, 0}, {"short", "INCOMPLETE_GRID", 0, 0}, {"geometry", "GRID_GEOMETRY", 0, 0}, {"fragmented", "NO_SPACE", 0, 0}, {"uncertain", "BAG_UNCERTAIN", 0, 0},
 		{"no-update", "reason=NO_UPDATE", 0, 0}, {"extent", "reason=FOOTPRINT issue=NO_HIGHLIGHT", 0, 0}, {"later-stale", "SOURCE_CHANGED", 0, 0},
 		{"source-changed", "phase=CHECK_SOURCE", 0, 0}, {"slow", "SOURCE_EXPIRED", 0, 0},
 		{"protected", "", 2, 2}, {"unidentified", "", 2, 2}, {"material", "", 2, 2},
@@ -736,7 +760,11 @@ func (u *jewelryGuardUI) Call(ctx context.Context, id string, in snapshotObject)
 	switch id {
 	case "poe2/stash-grid":
 		if u.fault == "uncertain-neighbor" {
-			o["cells"].([]any)[6*12+2].(snapshotObject)["state"] = "UNKNOWN"
+			if states, ok := o["states"].(string); ok {
+				o["states"] = states[:74] + "U" + states[75:]
+			} else {
+				o["cells"].([]any)[74].(snapshotObject)["state"] = "UNKNOWN"
+			}
 		}
 	case "poe2/stash-footprint":
 		if j == 1 {
