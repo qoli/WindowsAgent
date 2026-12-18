@@ -68,7 +68,7 @@
           "enum": [
             "MATCH",
             "AMBIGUOUS",
-            "PORTRAIT", "NO_MANAGE_ANCHOR",
+            "NO_MANAGE_ANCHOR",
             "NAME",
             "EXCHANGE",
             "MANAGE",

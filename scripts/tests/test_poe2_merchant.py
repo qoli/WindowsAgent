@@ -257,3 +257,103 @@ class Merchant(unittest.TestCase):
             failure["error"] = "fail: LIST_EXPIRED_CONFIRM_PENDING"
             with self.assertRaisesRegex(m.StateError, "LIST_NOT_PRE_KEY"):
                 m.prepare(req, self.now)
+
+    def quick(self, **change):
+        rule = "PathOfExileSteam.exe"
+        cap = dict(
+            created_at=self.stamp(2), profile="native-png", width=2560, height=1440,
+            foreground=dict(process_id=7, executable_name=rule),
+            rule=dict(self.version, id=rule, status="matched", schemaVersion=7,
+                      actions=dict(url=f"/v3/rules/{rule}/actions")),
+        )
+        args = dict(auditInvocationId="act_audit", item=self.item,
+                    confirmation="QUICK_LIST_AT_PRICE", price=self.plan["price"])
+        return dict(capture=cap, mode="QUICK", inputs=dict(args, **change))
+
+    def test_quick_audit_only(self):
+        for currency, amount in [("chaos", 1), ("exalted", 1), ("divine", 123)]:
+            req = self.quick(price=dict(currency=currency, amount=amount))
+            args, version = m.prepare(req, self.now)
+            self.assertIsNone(version)
+            self.assertEqual(args, dict(
+                mode="QUICK", modifier="CTRL", inlineAuditAt=self.stamp(90),
+                item=self.item, price=req["inputs"]["price"], confirmation="QUICK_LIST_AT_PRICE",
+            ))
+        for change in (
+            dict(item=dict(self.item, fingerprint="c"*64)), dict(confirmation="LIST_ONE_AT_PRICE"),
+            dict(target=self.plan["target"]), dict(inlineAuditAt=self.stamp(1)),
+            dict(previewInvocationId="act_preview"), dict(price=dict(currency="chaos", amount=True)),
+        ):
+            with self.assertRaises(m.StateError):
+                m.prepare(self.quick(**change), self.now)
+        for change in (dict(verifiedAt=self.stamp(1)), dict(processId=8), dict(soleItem=False),
+                       dict(result="PARTIAL"), dict(unresolved=[{}]), dict(verifiedAt=self.stamp(601))):
+            with patch.dict(self.rows["act_audit"], change), self.assertRaises(m.StateError):
+                m.prepare(self.quick(), self.now)
+
+    def test_quick_single_dispatch(self):
+        for failure in ("", "lost", "wrong-price", "listed"):
+            def post(action, args, **kw):
+                self.assertEqual(action, m.ACTION)
+                self.assertIsNone(kw["expected_version"])
+                self.assertEqual(kw["reviewed_rule"]["generation"], self.version["generation"])
+                self.assertEqual(args["expectedProcessId"], 7)
+                self.assertNotIn("target", args)
+                self.assertNotIn("auditInvocationId", args)
+                if failure == "lost":
+                    raise OSError()
+                out = dict(args, verifiedAt=self.stamp(0), processId=7,
+                           result="LISTED" if failure == "listed" else "SUBMITTED",
+                           source="resident-wgc")
+                if failure == "wrong-price":
+                    out["price"] = dict(currency="chaos", amount=100)
+                return dict(output=out, invocationId="act_quick")
+            with (
+                tempfile.TemporaryDirectory() as root,
+                patch.object(m, "state_root", return_value=Path(root)),
+                patch.object(m, "check_catalog"),
+                patch.object(m.stream, "invoke", side_effect=post) as invoke,
+            ):
+                if failure:
+                    with self.assertRaises(OSError if failure == "lost" else m.StateError):
+                        m.run(self.quick())
+                else:
+                    self.assertEqual(m.run(self.quick())["output"]["result"], "SUBMITTED")
+                with self.assertRaisesRegex(m.StateError, "LIST_ALREADY_RESERVED"):
+                    m.run(self.quick())
+                self.assertEqual(invoke.call_count, 1)
+
+    def test_quick_cross_package_generation(self):
+        req = self.quick()
+        self.version["packageSha256"] = "b" * 64
+        with patch.dict(self.version, generation="c" * 64), self.assertRaisesRegex(m.StateError, "LIST_STALE"):
+            m.prepare(req, self.now)
+        inputs, version = m.prepare(req, self.now)
+        self.assertIsNone(version)
+        listing = dict(self.version, packageSha256="d" * 64)
+        ref = "act_listing"
+        path = m.stream.invocation_path(ref, "LIST")
+        accepted = dict(
+            actionId=m.ACTION, ruleId=m.stream.RULE, runtime=m.stream.runtime(m.ACTION),
+            invocationId=ref, ruleVersion=listing,
+            watch=dict(afterCursor=0, url=path + "/events?after=0"),
+            stop=dict(method="POST", url=path + "/stop"),
+        )
+        terminal = dict(type="action.completed", payload=dict(state="COMPLETED"))
+        rule = req["capture"]["rule"]
+        with (
+            patch.object(m.stream, "connection", return_value=(None, "")),
+            patch.object(m.stream, "precondition", return_value=dict(generation=rule["generation"])) as guard,
+            patch.object(m.agent, "request") as transport,
+            patch.object(m.agent, "read_json", return_value=accepted),
+            patch.object(m.stream, "watch", return_value=terminal),
+            patch.object(m.stream, "result", return_value=dict(state="COMPLETED", ruleVersion=listing)),
+        ):
+            response = transport.return_value.__enter__.return_value
+            response.status, response.headers = 202, {"Location": path}
+            m.stream.invoke(m.ACTION, inputs, expected_version=version, reviewed_rule=rule)
+            guard.assert_called_once_with(None, "", rule)
+            self.assertEqual(transport.call_count, 2)  # POST and watch, no cancellation
+            accepted["ruleVersion"] = dict(listing, generation="e" * 64)
+            with self.assertRaisesRegex(m.StateError, "MERCHANT_LIST_VERSION_CHANGED"):
+                m.stream.invoke(m.ACTION, inputs, expected_version=version, reviewed_rule=rule)

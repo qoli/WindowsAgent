@@ -426,6 +426,31 @@ jq '{capture: ., actionId:"poe2/close-merchant",inputs:{}}' capture.json | Tools
 One shop close click, then at most one close-panel INVENTORY only for a
 stable independent backpack. Require HUD. Stop on any failure, no replay.
 
+### Continue from one audited item in the open shop
+
+After a confirmed withdrawal, inspect the current state. Start only with
+Ange shop tab 6 open, no editor, empty hand, clear filter, exclusive control
+and exactly one approved item. Obtain a current COMPLETE backpack-audit
+with soleItem=true and no unresolved cells, then a fresh native capture.
+Use the approved fingerprint and dimensions and the audited backpack
+origin. Save these five fields as item.json. Pass the approved per-item
+price as price.json and set AUDIT_ID to the completed audit invocation ID.
+
+```sh
+jq --arg audit "$AUDIT_ID" --slurpfile item item.json --slurpfile price price.json \
+  '{capture:.,mode:"QUICK",inputs:{auditInvocationId:$audit,item:$item[0],
+    price:$price[0],confirmation:"QUICK_LIST_AT_PRICE"}}' capture.json |
+  Tools/harness.sh merchant-list
+```
+
+The Harness verifies PID, generation, age and exact item against the
+receipt. It consumes the audit once before POST and supplies inlineAuditAt
+itself. No withdrawal, vacancy search or manual placement preview.
+QUICK rechecks the item and price, submits once and requires an empty bag
+and return to the shop. SUBMITTED leaves the shop open. It proves neither
+a listing location nor a sale. Stop on failure or uncertain transport.
+Never replay. Close separately after verifying the current state.
+
 ### One merchant listing
 
 Use `Tools/harness.sh merchant-list < request.json` in the already-open

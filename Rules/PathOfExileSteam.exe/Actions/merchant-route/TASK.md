@@ -1,7 +1,7 @@
 # Open personal stash or Ange shop
 Start on idle keyboard HUD at 2560×1440 in the hideout with exclusive
 input, empty hand and visible labels. STASH and SHOP check keyboard HUD before scanning. Use two native
-strip batches across nine overlapping stash bands or fourteen Ange bands. Before scanning, check HUD title, orb and both inventory rails. Scanning
+strip batches across fourteen overlapping bands for either label. Before scanning, check HUD title, orb and both inventory rails. Scanning
 is read-only. Repeat these checks and require merchant overlay exclusion
 and full dialogue exclusion immediately before final label verification. Emit CANDIDATES with band indices and elapsedMs.
 Run full native profile checks on every possible band for the isolated

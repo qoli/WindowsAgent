@@ -373,10 +373,9 @@ func TestMerchantSignRejectsUnrelatedPixels(t *testing.T) {
 func TestMerchantScanCoverage(t *testing.T) {
 	for _, kind := range []string{"STASH_SCAN", "ANGE_SCAN"} {
 		left, top := 688, 148
-		edge, boundary, middle, next, last := 708, "01", "34", "4", "8"
+		edge, boundary, middle, next, last := 948, "1", "56", "6", "13"
 		if kind == "ANGE_SCAN" {
 			left, top = 1320, 536
-			edge, boundary, middle, next, last = 948, "1", "56", "6", "13"
 		}
 		for _, tc := range []struct {
 			part, strip, x int
@@ -412,11 +411,11 @@ func TestMerchantDialogueIncomplete(t *testing.T) {
 		x, y   int
 		reason string
 	}{
-		{"DIALOGUE_NEAR", 1716, 1082, "PORTRAIT"},
+		{"DIALOGUE_NEAR", 1716, 1082, "NAME"},
 		{"DIALOGUE_NEAR", 1696, 1082, "EDGE"},
 		{"DIALOGUE_NEAR", 1676, 1099, "NO_MANAGE_ANCHOR"},
-		{"DIALOGUE", 1676, 1099, "PORTRAIT"},
-		{"DIALOGUE", 1784, 1043, "PORTRAIT"},
+		{"DIALOGUE", 1676, 1099, "NAME"},
+		{"DIALOGUE", 1784, 1043, "NAME"},
 	} {
 		f := &snapshotFrame{pixel: func(x, y int) int {
 			if y == tc.y && x >= tc.x+8 && x <= tc.x+95 {
@@ -436,20 +435,7 @@ func TestMerchantDialogueIncomplete(t *testing.T) {
 func TestMerchantAngeBand(t *testing.T) {
 	rows := []int{6, 16, 38, 33, 31, 17, 15, 23, 25, 18, 30, 29, 15, 17, 15, 25, 27, 15, 18, 21, 26, 25, 10}
 	remaining := []int{31, 45, 55, 42, 42, 21, 25, 28, 63, 59, 46, 38}
-	var ink [23][12]int
-	for y, n := range rows {
-		for k := 0; k < n; k++ {
-			best := -1
-			for i, v := range remaining {
-				if ink[y][i] < 4 && (best < 0 || v > remaining[best]) {
-					best = i
-				}
-			}
-			remaining[best]--
-			ink[y][best]++
-		}
-	}
-	ink[2][0] = 2 // anchor starts two pixels inside the label
+	ink := merchantInk(rows, remaining, 2, 2)
 	for _, tc := range []struct {
 		x, y, band int
 		want       bool
@@ -546,6 +532,111 @@ func TestMerchantContext(t *testing.T) {
 		f := &snapshotFrame{bad: bad, pixel: func(int, int) int { return 0 }}
 		if _, err := readSnapshotFrame(t, "merchant-state", f, map[string]any{"mode": "CONTEXT"}); err == nil || f.calls != 1 {
 			t.Fatal(bad, err)
+		}
+	}
+}
+
+func merchantInk(rows, remaining []int, anchor, count int) [23][12]int {
+	var ink [23][12]int
+	for y, n := range rows {
+		for k := 0; k < n; k++ {
+			best := -1
+			for i, v := range remaining {
+				if ink[y][i] < 4 && (best < 0 || v > remaining[best]) {
+					best = i
+				}
+			}
+			remaining[best]--
+			ink[y][best]++
+		}
+	}
+	ink[anchor][0] = count
+
+	return ink
+}
+
+func TestMerchantStashBand(t *testing.T) {
+	ink := merchantInk([]int{4, 6, 27, 28, 12, 21, 38, 28, 22, 32, 25, 24, 22, 33, 25, 21, 34, 22, 30, 29, 21, 22, 19}, []int{23, 63, 58, 59, 54, 7, 32, 39, 49, 77, 46, 38}, 6, 3)
+	for _, tc := range []struct {
+		x, y, band int
+		fault      string
+		want       bool
+	}{
+		{724, 159, 0, "", true}, {723, 159, 0, "", false}, {1432, 547, 9, "", true}, {1432, 547, 10, "", false},
+		{1660, 700, 13, "", true}, {1661, 700, 13, "", false}, {1658, 679, 12, "", true}, {1658, 679, 13, "", true},
+		{1432, 547, 9, "prefix", false}, {1432, 547, 9, "duplicate", false},
+	} {
+		f := &snapshotFrame{pixel: func(x, y int) int {
+			x, y = x-tc.x+24, y-tc.y+11
+			if tc.fault == "duplicate" && x >= 100 {
+				x -= 100
+			}
+			if tc.fault == "prefix" && x == -5 && y == 3 {
+				return 0xffffff
+			}
+			if x >= 0 && x < 48 && y >= 0 && y < 23 && x%4 >= 4-ink[y][x/4] {
+				return 0xffffff
+			}
+			return 0
+		}}
+		out, err := readSnapshotFrame(t, "merchant-sign", f, map[string]any{"kind": "STASH", "band": tc.band})
+		if tc.fault == "duplicate" {
+			if err == nil || !strings.Contains(err.Error(), "AMBIGUOUS") {
+				t.Fatal(tc, err)
+			}
+			continue
+		}
+		if err != nil || out["matched"] != tc.want || tc.want && (out["x"] != float64(tc.x) || out["y"] != float64(tc.y)) {
+			t.Fatal(tc, out, err)
+		}
+	}
+}
+
+func TestMerchantDialogueTriple(t *testing.T) {
+	for _, tc := range []struct{ fault, want string }{{"", "MATCH"}, {"name", "NAME"}, {"exchange", "EXCHANGE"}, {"manage", "MANAGE"}, {"swap", "EXCHANGE"}, {"two", "AMBIGUOUS"}} {
+		pixels := map[[2]int]int{}
+		for _, x := range []int{1676, 1808} {
+			if x == 1808 && tc.fault != "two" {
+				break
+			}
+			y := 1001
+			// Distribute synthetic ink across each four-column bin. Keep only
+			// one anchor stroke and leave the entire portrait region black.
+			for i := 8; i <= 95; i++ {
+				pixels[[2]int{x + i, y + 6}] = 0xffffff
+			}
+			paint := func(l, top int, bins []int) {
+				for bin, n := range bins {
+					if top == y && bin >= 2 && bin <= 23 {
+						n -= 4
+					}
+					for i := 0; i < n; i++ {
+						row := (i + bin*7) % 27
+						if row >= 6 {
+							row++
+						}
+						pixels[[2]int{l + 4*bin + i/27, top + row}] = 0xffffff
+					}
+				}
+			}
+			if tc.fault != "name" {
+				paint(x-292, y-120, []int{2, 29, 38, 43, 35, 30, 21, 5, 22, 22, 51, 30, 28, 25})
+			}
+			ex, m := y-36, y
+			if tc.fault == "swap" {
+				ex, m = m, ex
+			}
+			if tc.fault != "exchange" {
+				paint(x, ex, []int{0, 18, 53, 49, 61, 58, 38, 11, 64, 43, 54, 63, 9, 27, 41, 39, 41, 33, 6, 39, 52, 52, 53, 34, 0})
+			}
+			if tc.fault != "manage" {
+				paint(x, m, []int{0, 8, 59, 54, 55, 59, 20, 18, 48, 46, 63, 52, 30, 49, 46, 42, 52, 55, 6, 51, 40, 54, 40, 37, 0})
+			}
+		}
+		f := &snapshotFrame{pixel: func(x, y int) int { return pixels[[2]int{x, y}] }}
+		out, err := readSnapshotFrame(t, "merchant-sign", f, map[string]any{"kind": "DIALOGUE", "band": 0})
+		if err != nil || out["reason"] != tc.want || out["matched"] != (tc.want == "MATCH") || f.calls != 2 {
+			t.Fatal(tc, out, f.calls, err)
 		}
 	}
 }

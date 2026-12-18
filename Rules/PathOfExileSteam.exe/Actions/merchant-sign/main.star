@@ -52,7 +52,7 @@ def dialogue(near):
         if x<=l or y<=t or x+100>=l+w or y+28>=t+h:
             return dict(report,reason="EDGE")
         left,top=x//4*4,y//4*4-4
-        boxes.extend([(left-296,top-120,64,40),(left,top-36,108,36),(left,top,108,36),(left-40,top-204,32,32)])
+        boxes.extend([(left-296,top-120,64,40),(left,top-36,108,36),(left,top,108,36)])
     # All candidates share one verification frame. Two complete triples
     # plus the large search crop fit within the 64512-pixel budget.
     r,raw=read(boxes)
@@ -61,7 +61,7 @@ def dialogue(near):
     report["capturedAt"]=r["capturedAt"]
     valid=[]
     for i,point in enumerate(hits):
-        reason=triple(raw[4*i:4*i+4],point[0],point[1])
+        reason=triple(raw[3*i:3*i+3],point[0],point[1])
         if reason=="MATCH":
             valid.append(point)
     if len(valid)!=1:
@@ -69,27 +69,7 @@ def dialogue(near):
     x,y=valid[0]
     return dict(report,matched=True,x=x+50,y=y+14,reason="MATCH")
 
-def portrait(p):
-    # Relative to the detected menu, compare coarse colour and contrast
-    # in 8px blocks of the portrait. No bitmap or absolute face position.
-    totals=[0]*16
-    red,blue=0,0
-    for i,v in enumerate(p):
-        totals[(i//256)*4+i%32//8]+=v//256%256
-        red+=v//65536
-        blue+=v%256
-    if not (155<=red//1024 and red//1024<=196 and 102<=blue//1024 and blue//1024<=146):
-        return False
-    expected=[114,72,89,116,132,142,127,166,166,183,181,179,135,150,174,168]
-    errors=[abs(totals[i]//64-v) for i,v in enumerate(expected)]
-    total=0
-    for e in errors:
-        total+=e
-    return max(errors)<=36 and total<=235
-
 def triple(raw,x,y):
-    if not portrait(raw[3]):
-        return "PORTRAIT"
     left,top=x//4*4,y//4*4-4
     d=[None]
     for i,w,h,stride in [(1,100,28,108),(2,100,28,108)]:
@@ -186,8 +166,8 @@ def main(ctx):
         horizontal=[6,16,38,33,31,17,15,23,25,18,30,29,15,17,15,25,27,15,18,21,26,25,10]
         vertical=[31,45,55,42,42,21,25,28,63,59,46,38]
         anchor,offset=2,2
-    # Keep the full-band pixel budget while widening the Ange search.
-    width,stride,last=(768,60,8) if stash else (1008,40,13)
+    # Both labels use the same 64,512-pixel band budget.
+    width,stride,last=1008,40,13
     if a["kind"].endswith("_SCAN"):
         return scan(left,top,a["band"],horizontal,width,stride,last)
     if a["band"]>last:

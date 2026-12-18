@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 7,
+  "version": 9,
   "title": "Open the personal stash or Ange shop from keyboard HUD",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

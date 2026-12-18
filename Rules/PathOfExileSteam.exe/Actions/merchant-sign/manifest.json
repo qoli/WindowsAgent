@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 4,
+  "version": 6,
   "title": "Observe isolated stash or Ange labels and shop dialogue",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

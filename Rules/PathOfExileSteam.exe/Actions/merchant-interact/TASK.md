@@ -2,3 +2,4 @@
 Internal only. One reference click after two independent sign measurements.
 No free-form walking or replay. The caller owns foreground and postconditions.
 Manage Shop uses a measured point inside the bounded dynamic menu region.
+Personal stash centres x=724–1660, y=159–700 map to reference x=543–1245, y=119–525.

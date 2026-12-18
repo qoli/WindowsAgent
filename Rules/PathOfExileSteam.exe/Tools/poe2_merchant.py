@@ -1,4 +1,4 @@
-"""Bind one exact merchant listing to an audit and a single-use preview."""
+"""Bind an exact listing to an audit and consume one approval before input."""
 
 from datetime import datetime, timezone
 from http.client import HTTPException
@@ -107,18 +107,24 @@ def editor_history(args, cap, now):
 def prepare(request, now):
     fields(request, ["capture", "mode", "inputs"])
     cap, mode, args = request["capture"], request["mode"], request["inputs"]
-    require(mode in ("PREVIEW", "APPLY", "CONFIRM_EDITOR"), "LIST_MODE")
+    quick = mode == "QUICK"
+    require(mode in ("PREVIEW", "APPLY", "CONFIRM_EDITOR", "QUICK"), "LIST_MODE")
     resume = mode == "CONFIRM_EDITOR"
     apply = mode == "APPLY"
     fields(
         args,
-        PLAN
-        + (("previewInvocationId", "confirmation") if apply or resume else ())
-        + (("failedInvocationId",) if resume else ()),
+        ("auditInvocationId", "item", "price", "confirmation") if quick else (
+            PLAN
+            + (("previewInvocationId", "confirmation") if apply or resume else ())
+            + (("failedInvocationId",) if resume else ())
+        ),
     )
-    item, target, price = args["item"], args["target"], args["price"]
+    item, target, price = args["item"], args.get("target"), args["price"]
     fields(item, ITEM)
-    fields(target, ["row", "column", "tab"])
+    if quick:
+        require(args["confirmation"] == "QUICK_LIST_AT_PRICE", "LIST_APPROVAL")
+    else:
+        fields(target, ["row", "column", "tab"])
     fields(price, ["amount", "currency"])
     require(
         price["currency"] in ("exalted", "chaos", "divine") and number(price["amount"], 1, 9999),
@@ -132,9 +138,11 @@ def prepare(request, now):
         and number(item["inventoryRow"], 1, 6 - item["height"])
         and isinstance(item["fingerprint"], str)
         and re.fullmatch("[a-f0-9]{64}", item["fingerprint"])
-        and target["tab"] == "6"
-        and number(target["row"], 1, 13 - item["height"])
-        and number(target["column"], 1, 13 - item["width"]),
+        and (quick or (
+            target["tab"] == "6"
+            and number(target["row"], 1, 13 - item["height"])
+            and number(target["column"], 1, 13 - item["width"])
+        )),
         "LIST_RECTANGLE",
     )
     if resume:
@@ -157,6 +165,13 @@ def prepare(request, now):
         "LIST_AUDIT_MISMATCH",
     )
     inputs = dict(args, modifier=audit["modifier"], mode=mode)
+    if quick:
+        require(utc(audit["verifiedAt"]) < utc(cap["created_at"]), "LIST_CAPTURE_BEFORE_AUDIT")
+        del inputs["auditInvocationId"]
+        inputs["inlineAuditAt"] = audit["verifiedAt"]
+        # Audit and listing share a Rule generation but have distinct packages.
+        # Bind via reviewed_rule. Only APPLY reuses a listing preview version.
+        return inputs, None
     version = None
     if resume:
         inputs.update(
@@ -207,7 +222,10 @@ def run(request, *, on_event=None):
     inputs, version = prepare(request, datetime.now(timezone.utc))
     _, inputs, rule, created = bind_capture(ACTION, inputs, request["capture"])
     check_catalog(ACTION, rule, created)
-    if inputs["mode"] == "CONFIRM_EDITOR":
+    quick = inputs["mode"] == "QUICK"
+    if quick:
+        reserve(request["inputs"]["auditInvocationId"])
+    elif inputs["mode"] == "CONFIRM_EDITOR":
         reserve(inputs["failedInvocationId"])
     elif version is not None:
         reserve(inputs["previewInvocationId"])
@@ -215,6 +233,17 @@ def run(request, *, on_event=None):
         ACTION, inputs, expected_version=version, reviewed_rule=rule, on_event=on_event
     )
     out = report["output"]
+    if quick:
+        require(
+            out["source"] == "resident-wgc"
+            and out["processId"] == inputs["expectedProcessId"]
+            and out["result"] == "SUBMITTED"
+            and all(out[k] == inputs[k] for k in ("mode", "item", "price", "modifier", "inlineAuditAt"))
+            and utc(out["verifiedAt"]) > created,
+            "LIST_RESULT",
+            report["invocationId"],
+        )
+        return report
     require(
         out["processId"] == inputs["expectedProcessId"]
         and out["result"] == ("PLANNED" if inputs["mode"] == "PREVIEW" else "LISTED")

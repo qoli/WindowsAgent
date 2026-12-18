@@ -649,3 +649,19 @@ func TestMerchantThreeRoundTrips(t *testing.T) {
 		ui, panel = f.snapshotUI, f.panel
 	}
 }
+
+func TestMerchantStashReferenceBounds(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg, err := pointeraction.Load(filepath.Join(root, "merchant-interact"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		x, y int
+		ok   bool
+	}{{543, 119, true}, {1074, 410, true}, {1245, 119, true}, {1245, 409, true}, {1246, 409, false}, {542, 119, false}, {1245, 118, false}} {
+		if err := pkg.ValidateInput(snapshotObject{"expectedProcessId": 7, "x": tc.x, "y": tc.y}); (err == nil) != tc.ok {
+			t.Fatal(tc, err)
+		}
+	}
+}

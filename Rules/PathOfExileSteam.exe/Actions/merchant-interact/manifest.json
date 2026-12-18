@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 3,
+  "version": 4,
   "title": "Interact with a verified merchant route label",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
