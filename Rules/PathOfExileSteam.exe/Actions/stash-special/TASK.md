@@ -23,3 +23,12 @@ uniquely matched 12-pixel digits, at most 576 per category, and independent
 closed-zero evidence to clear a category. Use null for an unreadable total.
 Classify each slot separately from the total. Return coloured item centres
 and uncertain slots, never a badge or page button as an item.
+
+COUNTERS also returns ordered counts (16 tiers or 9 tablets), null for
+uncertain digits. Nonzero and unreadable badges stay COUNTER candidates.
+Use native small digit histograms for tiers and Trials digits for tablets.
+With grid=true on these same two sections, measure only the active group,
+numbered page and 96 slots together in one native batch. Require the
+layout-specific dividers. Reject missing or ambiguous selection. The parent
+brackets copying with fresh counts and grid checks. A grid cannot prove a
+category total. Never use a badge as an item position.

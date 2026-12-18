@@ -213,11 +213,102 @@ def trials():
     return dict(processId=pid, capturedAt=stamp, measurement="TRIAL_GRID", checked=96,
                 trialCounts=counts, trialGroup=group, trialPage=page, candidates=candidates)
 
+# The smaller tier badges use a different font size than Trials. Summarise
+# 8x12 strokes in 2x2 blocks. Refuse uncertain digits and leading zeroes.
+TIER_DIGITS = [
+    "144322044204420422041433", "133003300330033003303443",
+    "244210140014003103303444", "144310040233022310043333",
+    "002302330323310344440003", "344330003432000410043333",
+    "033330003432410441041332", "444400030032023003100310",
+    "144322041423233341042323", "133241044134233400031331",
+]
+
+def tier_count(pixels, x, y):
+    for dx in [-10, 0, 10]:
+        v = pixels[(y-9)*848+x-20+dx]
+        if not (43 <= v//65536 and v//65536 <= 68 and 34 <= v//256%256 and v//256%256 <= 60 and 30 <= v%256 and v%256 <= 56):
+            return None
+    marks = []
+    for row in range(13):
+        for dx in range(-16, 16):
+            v = pixels[(y-6+row)*848+x-20+dx]
+            rgb = [v//65536, v//256%256, v%256]
+            if min(rgb) >= 154 and max(rgb)-min(rgb) < 17:
+                marks.append((dx, row))
+    if not marks:
+        return None
+    left, right = min(marks)[0], max(marks)[0]
+    n = (right-left+5)//9
+    if n < 1 or n > 3 or abs(left+right) > 2 or right-left < 9*n-4:
+        return None
+    start = (left+right-9*(n-1)-7)//2
+    blocks = [0]*(24*n)
+    for dx, row in marks:
+        col = dx-start
+        if col < 0 or col >= 9*n:
+            return None
+        if row < 12 and col%9 < 8:
+            blocks[col//9*24+row//2*4+col%9//2] += 1
+    total = 0
+    for i in range(n):
+        scores = []
+        for digit, pattern in enumerate(TIER_DIGITS):
+            distance = 0
+            for j in range(24):
+                distance += abs(blocks[i*24+j]-int(pattern[j]))
+            scores.append((distance, digit))
+        best, second = sorted(scores)[:2]
+        if best[0] > 22 or second[0]-best[0] < 5 or (not i and not best[1]):
+            return None
+        total = total*10+best[1]
+    return total if total <= 576 else None
+
+def tier_selection(rows):
+    chosen = []
+    for i, strip in enumerate(rows):
+        for j, x in enumerate([117,210,304,397,491,585,678,772]):
+            values = [strip[(1-i)*848+x-20+dx]//65536 for dx in [-5,0,5]]
+            if min(values) >= 130:
+                chosen.append(8*i+j+1)
+            elif max(values) > 70:
+                return 0
+    return chosen[0] if len(chosen) == 1 else 0
+
+# Page state and all 96 slot observations share one native frame.
+def endgame_grid(maps):
+    ys = [489,554,619,684,748,813,878,943] if maps else [461,526,591,656,720,785,850,915]
+    xs = [89,153,218,283,348,413,477,542,607,672,737,801] if maps else [90,155,220,285,350,414,479,544,609,674,738,803]
+    edges = [121,185,250,315,380,445,509,574,639,704,769] if maps else [122,187,252,317,382,446,511,576,641,706,770]
+    tops = ([208,296,440] if maps else [344,416])+[y//4*4 for y in ys]
+    pid, stamp, strips = read_rows(tops, [4]*len(tops))
+    group = tier_selection(strips[:2]) if maps else trial_selection(strips[0], range(112,777,83), True)
+    page = trial_selection(strips[-9], range(246,647,80), False)
+    if not group or not page:
+        return job.fail(code="ENDGAME_SELECTION", message="Expected one category and one numbered page")
+    candidates = []
+    for row, strip in enumerate(strips[-8:]):
+        for edge in edges:
+            for i in range(edge-20, 848*4, 848):
+                red = strip[i]//65536
+                if red < 55 or red-strip[i-1]//65536 < 32:
+                    return job.fail(code="ENDGAME_GRID", message="Missing endgame grid divider")
+        for col, x in enumerate(xs):
+            state = trial_slot(strip, x)
+            if state != "EMPTY":
+                candidates.append(dict(row=row+1, column=col+1, x=x, y=ys[row], state=state))
+    return dict(processId=pid, capturedAt=stamp, measurement="ENDGAME_GRID", checked=96,
+                group=group, page=page, candidates=candidates)
+
 def main(ctx):
     layout, section = ctx.inputs["layout"], ctx.inputs["section"]
     if layout == "FRAGMENTS" and section == 3:
         return trials()
     counters = groups(layout, section)
+    if ctx.inputs.get("grid"):
+        if not counters:
+            return job.fail(code="ENDGAME_LAYOUT", message="Expected endgame counters")
+        return endgame_grid(layout == "WAYSTONES")
+    counts = []
     measurements = counters or slots(layout, section)
     tops = [(pair[0]-(10 if counters else 18))//4*4 for pair in measurements]
     pid, stamp, strips = read_rows(tops, [24 if counters else 8]*len(tops))
@@ -228,10 +319,19 @@ def main(ctx):
         for col, x in enumerate(xs):
             checked += 1
             if counters:
-                state = "EMPTY" if zero(pixels, x, y-top, layout == "WAYSTONES") else "COUNTER"
+                if zero(pixels, x, y-top, layout == "WAYSTONES"):
+                    count = 0
+                elif layout == "WAYSTONES":
+                    count = tier_count(pixels, x, y-top)
+                else:
+                    count = trial_count(pixels, x)
+                counts.append(count)
+                state = "EMPTY" if count == 0 else "COUNTER"
             else:
                 state = fixed(pixels, x)
             if state != "EMPTY":
                 candidates.append({"row": row+1, "column": col+1, "x": x, "y": y, "state": state})
-    return {"processId": pid, "capturedAt": stamp, "measurement": "COUNTERS" if counters else "FIXED_SLOTS",
+    if counters:
+        return dict(processId=pid, capturedAt=stamp, measurement="COUNTERS", checked=checked, counts=counts, candidates=candidates)
+    return {"processId": pid, "capturedAt": stamp, "measurement": "FIXED_SLOTS",
             "checked": checked, "candidates": candidates}

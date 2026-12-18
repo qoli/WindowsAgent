@@ -26,7 +26,7 @@ local trade cookie lives in the [private trade profile](Tools/README.md#trade-se
 | Save a structured Build with a character snapshot or review the next upgrade | [poe2-build-progress](Skills/poe2-build-progress/SKILL.md) |
 | Install all supplied native `.build` files in the Windows Build Planner | [poe2-buildplanner-install](Skills/poe2-buildplanner-install/SKILL.md) |
 | Observe UI state, switch mode, open or close a panel, select a stash tab or section | [poe2-ui](Skills/poe2-ui/SKILL.md) |
-| Scan the personal stash, read a character panel or currency amounts, or review saved item descriptions for vendor, salvage, market or disenchantment advice | [poe2-snapshot](Skills/poe2-snapshot/SKILL.md) |
+| Inspect Waystone or tablet counts and item details, scan the personal stash, read a character panel or currency amounts, or review saved item descriptions for vendor, salvage, market or disenchantment advice | [poe2-snapshot](Skills/poe2-snapshot/SKILL.md) |
 | Locate or withdraw cut support gems by full name and tier or uncut gems across scrolling rows, or audit gem groups | [poe2-gems](Skills/poe2-gems/SKILL.md) |
 | Inspect one live stash tab or withdraw items, audit backpack contents or sell selected items to Doryani | [poe2-items](Skills/poe2-items/SKILL.md) |
 | List stash or backpack items with Ange, check prices or close her shop | [poe2-merchant](Skills/poe2-merchant/SKILL.md) |

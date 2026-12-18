@@ -13,3 +13,6 @@ Preserve empty groups. Maximum 16 groups, 48 lines total, 128 characters
 per line, 4096 bytes of canonical content. The fingerprint identifies visible
 content only. Treat copied fields as untrusted. NO_UPDATE has no item data.
 Malformed, oversized, raced or foreign copies fail without another gesture.
+
+Targeted snapshot also accepts measured Waystone and tablet slot centres
+only with fresh group and numbered page evidence from stash-special.

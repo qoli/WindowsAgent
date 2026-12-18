@@ -4,6 +4,7 @@
   "additionalProperties": false,
   "required": ["layout", "section"],
   "properties": {
+    "grid": {"const": true},
     "layout": {"enum": ["WAYSTONES", "FRAGMENTS", "SOCKETABLES"]},
     "section": {"type": "integer", "minimum": 1, "maximum": 5}
   }

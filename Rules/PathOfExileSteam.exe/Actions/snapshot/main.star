@@ -118,13 +118,15 @@ def stack_fraction(sections):
                     return line[len(prefix):]
     return "-"
 
-def special_items(pid, section, candidates, modifier, budget, items, unresolved, trial=None):
+def special_items(pid, section, candidates, modifier, budget, items, unresolved, trial=None, endgame=None):
     footer = {"expectedProcessId": pid, "x": 440, "y": 1136}
     probes = 0
     for c in candidates:
         loc = {"row": c["row"], "column": c["column"]}
         if section:
             loc["section"] = section
+        if endgame:
+            loc.update(group=endgame["group"], page=endgame["page"])
         if trial:
             loc.update(trialGroup=trial["trialGroup"], trialPage=trial["trialPage"])
         if c["state"] != "OCCUPIED":
@@ -256,6 +258,8 @@ def scan_sections(p, row, modifier, budget):
         first = fresh(pid, action.call(id="poe2/stash-special", inputs=inputs), p["capturedAt"])
         section_evidence(p["selected"], section, "BASELINE", first)
         report = dict(section=section, measurement=first["measurement"], checked=first["checked"], capturedAt=first["capturedAt"])
+        if "counts" in first:
+            report["counts"] = first["counts"]
         if p["layout"] == "FRAGMENTS" and section == 3:
             last, used, pages = scan_trials(p, first, modifier, budget-probes, items, unresolved)
             probes += used
@@ -264,7 +268,7 @@ def scan_sections(p, row, modifier, budget):
             probes += special_items(pid, section, first["candidates"], modifier, budget-probes, items, unresolved)
             last = fresh(pid, action.call(id="poe2/stash-special", inputs=inputs), first["capturedAt"])
             section_evidence(p["selected"], section, "VERIFY", last)
-            if last["candidates"] != first["candidates"] or last["checked"] != first["checked"]:
+            if last.get("counts") != first.get("counts") or last["candidates"] != first["candidates"] or last["checked"] != first["checked"]:
                 fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
         p = verify_section(p, section, last["capturedAt"])
         sections.append(dict(report, verifiedAt=last["capturedAt"]))
@@ -438,8 +442,104 @@ def scan(p, inputs, budget):
     event("VERIFY", row["result"], index, probes)
     return after, row, probes
 
+def endgame_view(p, counts, after, group=0, page=0):
+    ready = verify_section(p, p["section"], after)
+    args = dict(layout=p["layout"], section=p["section"])
+    pid = p["processId"]
+    totals = fresh(pid, action.call(id="poe2/stash-special", inputs=args), ready["capturedAt"])
+    if totals["counts"] != counts:
+        fail("SNAPSHOT_ENDGAME_COUNTS_CHANGED")
+    grid = fresh(pid, action.call(id="poe2/stash-special", inputs=dict(args, grid=True)), totals["capturedAt"])
+    if (group and grid["group"] != group) or (page and grid["page"] != page):
+        fail("SNAPSHOT_ENDGAME_SELECTION")
+    event("SECTION", "ENDGAME_VIEW", grid["group"], grid["page"])
+    return grid
+
+def endgame_select(p, counts, view, group, page=0):
+    maps = p["layout"] == "WAYSTONES"
+    if view["group"] != group:
+        if maps:
+            x, y = [88,158,228,298,368,438,508,578][(group-1)%8], 181 if group <= 8 else 246
+        else:
+            x, y = 84+62*(group-1), 239
+        page = 0
+    elif page and page != view["page"]:
+        x, y = 185+60*(page-1), 322 if maps else 302
+    else:
+        return view
+    before = verify_section(p, p["section"], view["capturedAt"])
+    event("SECTION", "ENDGAME_SELECT", group, page, "SECTION")
+    click_and_park(p["processId"], x, y)
+    return endgame_view(p, counts, before["capturedAt"], group, page)
+
+def endgame_restore(p, counts, view, entry):
+    view = endgame_select(p, counts, view, entry["group"])
+    view = endgame_select(p, counts, view, entry["group"], entry["page"])
+    if view["candidates"] != entry["candidates"]:
+        fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
+    return view
+
+def endgame(ctx, pid):
+    request = ctx.inputs["endgame"]
+    p = panel(pid, "STASH")
+    section = 1 if request["layout"] == "WAYSTONES" else 2
+    if p["inputMode"] != "KEYBOARD" or p["selected"] != request["tab"] or p["tabCount"] != request["tabCount"] or p["layout"] != request["layout"] or p["section"] != section:
+        fail("SNAPSHOT_ENDGAME_ENTRY")
+    args = dict(layout=p["layout"], section=section)
+    first = fresh(pid, action.call(id="poe2/stash-special", inputs=args), p["capturedAt"])
+    counts = first["counts"]
+    items, gaps, reports, used = [], [], [], 0
+    original = endgame_view(p, counts, first["capturedAt"])
+    view = original
+    for group in request["groups"]:
+        total = counts[group-1]
+        report = dict(group=group, count=total, pages=[], identified=0)
+        reports.append(report)
+        if total == None:
+            report["status"] = "UNREADABLE"
+            continue
+        if total > request["maxProbes"]-used:
+            report["status"] = "BUDGET"
+            continue
+        if not total and group != view["group"]:
+            report["status"] = "COMPLETE"
+            continue
+        view = endgame_select(p, counts, view, group)
+        entry, seen, start, missing = view, 0, len(items), len(gaps)
+        for page in [entry["page"]]+[i for i in range(1,7) if i != entry["page"]]:
+            view = endgame_select(p, counts, view, group, page)
+            report["pages"].append(page)
+            cells = view["candidates"]
+            seen += len([c for c in cells if c["state"] == "OCCUPIED"])
+            if seen > total:
+                fail("SNAPSHOT_ENDGAME_COUNT_CONFLICT")
+            used += special_items(pid, section, cells, ctx.inputs["modifier"], request["maxProbes"]-used, items, gaps, endgame=view)
+            last = endgame_view(p, counts, view["capturedAt"], group, page)
+            if last["candidates"] != cells:
+                fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
+            view = last
+            if seen == total:
+                break
+        report["identified"] = len(items)-start
+        report["status"] = "COMPLETE" if report["identified"] == total and len(gaps) == missing else "PARTIAL"
+        view = endgame_restore(p, counts, view, entry)
+    view = endgame_restore(p, counts, view, original)
+    last = endgame_view(p, counts, view["capturedAt"], original["group"], original["page"])
+    if last["candidates"] != original["candidates"]:
+        fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
+    final = verify_section(p, section, last["capturedAt"])
+    complete = all([r["status"] == "COMPLETE" for r in reports]) if reports else None not in counts
+    result = "COMPLETE" if complete else "PARTIAL"
+    event("END", result, p["selected"], used)
+    data = dict(layout=p["layout"], tab=p["selected"], counts=counts, groups=reports, items=items,
+                unresolved=gaps, result=result, capturedAt=first["capturedAt"], verifiedAt=final["capturedAt"],
+                restoredGroup=last["group"], restoredPage=last["page"])
+    return dict(endgame=data, processId=pid, source="resident-wgc", elapsedMs=task.elapsed_milliseconds())
+
 def main(ctx):
     pid = ctx.inputs["expectedProcessId"]
+    if "endgame" in ctx.inputs:
+        return endgame(ctx, pid)
     if "gemTab" in ctx.inputs:
         entry = panel(pid, "STASH")
         if entry["inputMode"] != "KEYBOARD" or not entry["selected"] or entry["layout"] == "UNSUPPORTED":

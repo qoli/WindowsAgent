@@ -40,8 +40,9 @@ case "$#:${1:-}" in
     PYTHONPATH="$root:$client" exec python3 -B "$skills/poe2-items/scripts/poe2_items.py" ;;
   1:ui) script="$root/poe2_ui.py" ;;
   1:currency) script="$skills/poe2-snapshot/scripts/poe2_currency.py" ;;
+  1:endgame) script="$skills/poe2-snapshot/scripts/poe2_endgame.py" ;;
   1:snapshot) script="$skills/poe2-snapshot/scripts/poe2_snapshot.py" ;;
-  *) echo 'Usage: harness.sh {map|map-refresh|profile|player-state|build-progress|build-search|simulate-setup|simulate|dps|market|travel|ui|stash-sale|vendor|merchant-list|merchant-quick-place|merchant-sell|gems|items|currency|snapshot} < request.json' >&2; exit 2 ;;
+  *) echo 'Usage: harness.sh {map|map-refresh|profile|player-state|build-progress|build-search|simulate-setup|simulate|dps|market|travel|ui|stash-sale|vendor|merchant-list|merchant-quick-place|merchant-sell|gems|items|currency|endgame|snapshot} < request.json' >&2; exit 2 ;;
 esac
 
 # Use the same configured host as the PC Skill.

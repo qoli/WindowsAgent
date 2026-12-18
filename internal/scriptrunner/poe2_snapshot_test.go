@@ -1482,3 +1482,45 @@ func TestStashCompactEquivalence(t *testing.T) {
 		}
 	}
 }
+
+func TestPoE2EndgameGrid(t *testing.T) {
+	for _, fault := range []string{"valid", "missing-group", "missing-page", "divider", "pid"} {
+		t.Run(fault, func(t *testing.T) {
+			f := &snapshotFrame{bad: fault, pixel: func(x, y int) int {
+				switch {
+				case y == 209 && x >= 112 && x <= 122 && fault != "missing-group":
+					return 0xb00000
+				case y == 440:
+					if x >= 231 && x <= 261 && fault != "missing-page" {
+						return 0x70a000
+					}
+					return 0x507000
+				case y >= 488:
+					if fault != "divider" {
+						switch x {
+						case 121, 185, 250, 315, 380, 445, 509, 574, 639, 704, 769:
+							return 0x660000
+						}
+					}
+					if x < 114 && y < 492 {
+						return 0x4444aa
+					}
+					if y%4 != 0 {
+						return 0x151515
+					}
+				}
+				return 0
+			}}
+			out, err := readSnapshotFrame(t, "stash-special", f, map[string]any{"layout": "WAYSTONES", "section": 1, "grid": true})
+			if fault != "valid" {
+				if err == nil {
+					t.Fatal(out)
+				}
+				return
+			}
+			if err != nil || out["group"] != 1. || out["page"] != 1. || len(out["candidates"].([]any)) != 1 {
+				t.Fatal(out, err)
+			}
+		})
+	}
+}

@@ -424,6 +424,7 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			out["candidates"] = []snapshotObject{{"row": 1, "column": 1, "x": 364, "y": 348, "state": "OCCUPIED"}}
 		}
 		if u.fault == "counter" && u.section == 2 {
+			out["checked"], out["counts"] = 9, []int{1, 0, 0, 0, 0, 0, 0, 0, 0}
 			out["candidates"] = []snapshotObject{{"row": 1, "column": 1, "x": 100, "y": 100, "state": "COUNTER"}}
 		}
 		if u.measurements == 2 {
@@ -769,6 +770,7 @@ func TestPoE2Snapshot(t *testing.T) {
 					Result string
 					Tabs   []struct {
 						Index          int
+						Sections       []snapshotObject
 						Layout, Result string
 						Items          []snapshotObject
 						Unresolved     []snapshotObject
@@ -779,6 +781,12 @@ func TestPoE2Snapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := "COMPLETE"
+			if test == "counter" {
+				tab := result.Stash.Tabs[1]
+				if fmt.Sprint(tab.Sections[1]["counts"]) != "[1 0 0 0 0 0 0 0 0]" || len(tab.Items) != 0 || len(tab.Unresolved) != 1 {
+					t.Fatal("counter promoted or dropped", tab)
+				}
+			}
 			if test == "grid-conflict" {
 				want = "PARTIAL"
 				tab := result.Stash.Tabs[0]
@@ -1716,6 +1724,148 @@ func TestPoE2SnapshotFootprintGuard(t *testing.T) {
 			}
 			if err != nil || c.copies != 2 || c.moves != 3 || c.sweeps != 2 || !c.parked || !strings.Contains(string(raw), `"result":"COMPLETE"`) {
 				t.Fatal("coverage", err, c.copies, c.moves, c.sweeps)
+			}
+		})
+	}
+}
+
+type endgameUI struct {
+	snapshotUI
+	group, page, copies int
+}
+
+func (u *endgameUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	out := snapshotObject{"processId": 7, "capturedAt": u.stamp()}
+	switch id {
+	case "poe2/snapshot-panel":
+		out["layout"], out["panel"], out["inputMode"] = "WAYSTONES", "STASH", "KEYBOARD"
+		out["section"], out["selected"], out["tabCount"] = 1, 3, 4
+	case "poe2/stash-special":
+		if in["grid"] == true {
+			cells := []snapshotObject{}
+			if u.group == 2 && u.page == 1 {
+				cells = append(cells, snapshotObject{"row": 1, "column": 1, "x": 89, "y": 489, "state": "OCCUPIED"})
+			}
+			out["group"], out["page"], out["candidates"], out["measurement"] = u.group, u.page, cells, "ENDGAME_GRID"
+		} else {
+			counts := make([]any, 16)
+			for i := range counts {
+				counts[i] = 0
+			}
+			counts[1] = 1
+			if u.fault == "changed" && u.clicks > 0 {
+				counts[1] = 2
+			}
+			if u.fault == "budget" {
+				counts[1] = 2
+			}
+			if u.fault == "unknown" {
+				counts[1] = nil
+			}
+			out["counts"] = counts
+		}
+	case "poe2/stash-section-click":
+		if err := u.sectionClick.ValidateInput(in); err != nil {
+			return nil, err
+		}
+		u.clicks++
+		if u.fault == "missed" {
+			break
+		}
+		switch in["y"] {
+		case int64(181):
+			u.group = 1 + (int(in["x"].(int64))-88)/70
+		case int64(322):
+			u.page = 1 + (int(in["x"].(int64))-185)/60
+		default:
+			return nil, errors.New("wrong header")
+		}
+	case "poe2/stash-move":
+		if err := u.move.ValidateInput(in); err != nil {
+			return nil, err
+		}
+		u.moves++
+	case "poe2/snapshot-copy":
+		if err := u.key.ValidateInput(in); err != nil {
+			return nil, err
+		}
+		if u.group != 2 || u.page != 1 {
+			return nil, errors.New("wrong page")
+		}
+		u.copies++
+		if u.fault == "empty" {
+			return json.Marshal(snapshotObject{"status": "NO_UPDATE"})
+		}
+		return json.Marshal(snapshotDetail("Waystones", "Magic", "Example", "Waystone Tier: 2"))
+	default:
+		return nil, errors.New("unexpected action " + id)
+	}
+	return json.Marshal(out)
+}
+
+func TestPoE2Endgame(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg, err := Load(filepath.Join(root, "snapshot"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := snapshotUI{}
+	base.sectionClick, err = pointeraction.Load(filepath.Join(root, "stash-section-click"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base.move, err = pointeraction.Load(filepath.Join(root, "stash-move"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base.key, err = inputaction.Load(filepath.Join(root, "snapshot-copy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		fault, want    string
+		clicks, copies int
+	}{
+		{"overview", "COMPLETE", 0, 0}, {"success", "COMPLETE", 4, 1}, {"unknown", "PARTIAL", 0, 0}, {"budget", "PARTIAL", 0, 0}, {"empty", "PARTIAL", 4, 1}, {"missed", "ENDGAME_SELECTION", 1, 0}, {"changed", "COUNTS_CHANGED", 1, 0}, {"tab", "ENDGAME_ENTRY", 0, 0},
+	} {
+		t.Run(tc.fault, func(t *testing.T) {
+			u := &endgameUI{snapshotUI: base, group: 1, page: 6}
+			u.fault = tc.fault
+			scope := snapshotObject{"layout": "WAYSTONES", "tab": 3, "tabCount": 4, "groups": []any{2}, "maxProbes": 1}
+			if tc.fault == "overview" {
+				scope["groups"] = []any{}
+			}
+			if tc.fault == "tab" {
+				scope["tab"] = 1
+			}
+			raw, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, snapshotObject{"modifier": "CTRL", "expectedProcessId": 7, "endgame": scope}, u, &fixtureReporter{})
+			if u.clicks != tc.clicks || u.copies != tc.copies || tc.clicks == 0 && u.moves != 0 {
+				t.Fatal(u.clicks, u.copies, u.moves, err)
+			}
+			if tc.want != "COMPLETE" && tc.want != "PARTIAL" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var data struct {
+				Endgame struct {
+					Result string
+					Items  []snapshotObject
+				}
+			}
+			if err = json.Unmarshal(raw, &data); err != nil || data.Endgame.Result != tc.want || u.group != 1 || u.page != 6 {
+				t.Fatal(err, string(raw))
+			}
+			if tc.fault == "success" {
+				item := data.Endgame.Items[0]
+				checkSnapshotDetails(t, item)
+				if item["group"] != 2. || item["page"] != 1. {
+					t.Fatal(item)
+				}
 			}
 		})
 	}

@@ -128,8 +128,9 @@ Omit `gemTab` for a full snapshot.
    500 gems. A changed or stale view stops traversal. Cancellation or
    failure never sends a corrective wheel event.
    On special tabs, select and verify each section independently, then
-   return to the original section. Waystone and tablet categories require
-   verified zeroes. Inspect fixed slots by their rails, count marks and
+   return to the original section. Waystone and tablet sections report counts in display order. Only
+   verified zeroes clear detail coverage. Positive and unreadable badges
+   remain unresolved in a full snapshot. Verify unchanged counts. Inspect fixed slots by their rails, count marks and
    background. Measure again after any copying and reject changes. Require
    the final section selection frame to be newer than both measurements.
 
@@ -188,3 +189,34 @@ size assumption. source identifies how this origin was sized. No usable
 width or height is assigned to the unresolved origin. Never treat this
 evidence as a verified item or a withdrawal target. Keep other items and
 pages subject to the normal final occupancy and selection checks.
+
+## Targeted endgame inventory
+
+The optional endgame object excludes gemTab and the full scan. Require the
+same safe keyboard personal stash, empty hand, pinned tab, exclusive released
+controls and PID. Require WAYSTONES section 1 or FRAGMENTS section 2 already
+open. Match tab and tabCount. An empty groups list reads counts without
+input. Nonempty groups authorise category and numbered page selection,
+pointer movement and one clipboard overwrite per measured item. Never
+transfer items. Bind the reviewed rule generation at submission.
+
+Return all category counts in display order (null for ambiguous), and
+details only for requested one-based groups. For each known positive group
+that fits the remaining maxProbes (1–128), visit its entry page first and
+other pages at most once for discovery until the count is reached. Recheck
+the section before each single click, park, then verify the tab, section,
+counts and resulting group/page. A new category may open any page. Bind
+visible slot evidence and selection to one frame. After copying, verify
+the same selection, counts and occupancy on newer frames. Keep every
+position including identical fingerprints. Restore visited page selections
+and the initial group on normal completion. No retry or restorative clicks
+on cancellation, stale evidence, changed identity, content or failure.
+
+Report pages, identified and status per requested group. BUDGET skips an
+entire group, UNREADABLE preserves null, PARTIAL retains unmatched counts,
+UNKNOWN slots or NO_UPDATE copies. The result covers only the requested
+groups, or only count coverage when none were requested. Any incomplete
+requested group yields PARTIAL. A count conflict above the measured total
+is terminal. Record ENDGAME_VIEW and ENDGAME_SELECT with group as index and
+page as count (zero for category selection). Keep the original 15 minute
+deadline. This branch never enters the character or Currency workflow.

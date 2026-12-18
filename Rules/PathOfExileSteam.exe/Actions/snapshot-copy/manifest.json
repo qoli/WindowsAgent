@@ -4,7 +4,7 @@
   "outputSchema": "output.schema.json",
   "taskDocument": "TASK.md",
   "schemaVersion": 1,
-  "version": 1,
+  "version": 2,
   "bindingSource": {"type": "literal-key-v1"},
   "selector": {"inputField": "modifier"},
   "gesture": {

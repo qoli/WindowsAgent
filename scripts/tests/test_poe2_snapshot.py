@@ -400,3 +400,39 @@ class Snapshot(unittest.TestCase):
                 with self.assertRaises(snapshot.StateError):
                     snapshot.invoke(v, Mock())
             request.assert_not_called()
+
+
+class Endgame(unittest.TestCase):
+    def test_private_details(self):
+        import poe2_endgame as endgame
+
+        item = dict(group=2, page=1, row=2, column=3, name="Example", itemClass="換界石",
+                    sections=[["換界石（階級 2）"], ["怪物等級: 66"], ["{ 前綴 }", "Example"]])
+        data = dict(layout="WAYSTONES", counts=[0, 1] + [0] * 14,
+                    groups=[dict(group=2, count=1, identified=1, status="COMPLETE")],
+                    items=[item])
+        report = dict(invocationId="example", output=dict(endgame=data))
+        with tempfile.TemporaryDirectory() as root, patch.object(endgame, "state_root", return_value=Path(root)):
+            result = endgame.archive(report)
+            path = Path(result["json_path"])
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(json.loads(path.read_text()), result)
+            self.assertEqual(result["itemDetails"][0]["tier"], 2)
+            self.assertEqual(result["itemDetails"][0]["modifiers"], [item["sections"][2]])
+            data["items"].append(item)
+            with self.assertRaises(endgame.StateError):
+                endgame.archive(report)
+            item["group"] = 3
+            with self.assertRaises(endgame.StateError):
+                endgame.details(item, data["layout"])
+
+    def test_tablet(self):
+        import poe2_endgame as endgame
+
+        item = dict(name="Example", itemClass="碑牌", sections=[[], ["{ 固定詞綴 }", "剩餘1次使用"]])
+        self.assertEqual(endgame.details(item, "FRAGMENTS")["remainingUses"], 1)
+        item["sections"][1].pop()
+        self.assertIsNone(endgame.details(item, "FRAGMENTS")["remainingUses"])
+        with self.assertRaises(endgame.StateError):
+            endgame.run(dict(capture={}, endgame=dict(layout="FRAGMENTS", tab=1, tabCount=2,
+                                                     groups=[10], maxProbes=1)))

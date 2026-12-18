@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "oneOf": [
+    {"type": "object", "additionalProperties": false, "required": ["endgame", "processId", "source", "elapsedMs"], "properties": {"endgame": {"$ref": "#/$defs/endgame"}, "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295}, "source": {"const": "resident-wgc"}, "elapsedMs": {"type": "integer", "minimum": 0, "maximum": 900000}}},
     {
       "additionalProperties": false,
       "required": ["characterImage", "stash"],
@@ -23,6 +24,184 @@
     }
   ],
   "$defs": {
+    "endgame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "layout",
+        "tab",
+        "counts",
+        "groups",
+        "items",
+        "unresolved",
+        "result",
+        "capturedAt",
+        "verifiedAt",
+        "restoredGroup",
+        "restoredPage"
+      ],
+      "properties": {
+        "layout": {
+          "enum": [
+            "WAYSTONES",
+            "FRAGMENTS"
+          ]
+        },
+        "tab": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "counts": {
+          "type": "array",
+          "items": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 576
+          },
+          "minItems": 9,
+          "maxItems": 16
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "group",
+              "count",
+              "pages",
+              "identified",
+              "status"
+            ],
+            "properties": {
+              "group": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16
+              },
+              "count": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 576
+              },
+              "pages": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 6
+                },
+                "minItems": 0,
+                "maxItems": 6,
+                "uniqueItems": true
+              },
+              "identified": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 128
+              },
+              "status": {
+                "enum": [
+                  "COMPLETE",
+                  "UNREADABLE",
+                  "BUDGET",
+                  "PARTIAL"
+                ]
+              }
+            }
+          },
+          "minItems": 0,
+          "maxItems": 16
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/item",
+            "required": [
+              "group",
+              "page",
+              "section"
+            ],
+            "properties": {
+              "row": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8
+              },
+              "column": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              "trialGroup": false,
+              "trialPage": false
+            }
+          },
+          "minItems": 0,
+          "maxItems": 128
+        },
+        "unresolved": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/unresolved",
+            "required": [
+              "group",
+              "page",
+              "section"
+            ],
+            "properties": {
+              "row": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8
+              },
+              "column": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              "trialGroup": false,
+              "trialPage": false
+            }
+          },
+          "minItems": 0,
+          "maxItems": 576
+        },
+        "result": {
+          "enum": [
+            "COMPLETE",
+            "PARTIAL"
+          ]
+        },
+        "capturedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "verifiedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "restoredGroup": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "restoredPage": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        }
+      }
+    },
     "extentConflict": {
       "type": "object", "additionalProperties": false,
       "required": ["source", "measuredRow", "measuredColumn", "measuredAt", "measuredWidth", "measuredHeight", "expectedWidth", "expectedHeight"],
@@ -117,6 +296,7 @@
         "itemClass": {"type": "string", "minLength": 1, "maxLength": 80},
         "stackSize": {"type": "integer", "minimum": 1, "maximum": 9999999},
         "stackLimit": {"type": "integer", "minimum": 1, "maximum": 9999999},
+        "group": {"type": "integer", "minimum": 1, "maximum": 16}, "page": {"type": "integer", "minimum": 1, "maximum": 6},
         "trialGroup": {"type": "integer", "minimum": 1, "maximum": 2},
         "trialPage": {"type": "integer", "minimum": 1, "maximum": 6},
         "section": {"type": "integer", "minimum": 1, "maximum": 5}
@@ -134,6 +314,7 @@
       "properties": {
         "row": {"type": "integer", "minimum": 1, "maximum": 64},
         "column": {"type": "integer", "minimum": 1, "maximum": 24},
+        "group": {"type": "integer", "minimum": 1, "maximum": 16}, "page": {"type": "integer", "minimum": 1, "maximum": 6},
         "trialGroup": {"type": "integer", "minimum": 1, "maximum": 2},
         "trialPage": {"type": "integer", "minimum": 1, "maximum": 6},
         "reason": {"enum": ["EXTENT", "NO_UPDATE", "UNKNOWN", "COUNTER", "CLASS_EXTENT_MISMATCH"]},
@@ -236,6 +417,7 @@
             "properties": {
               "section": {"type": "integer", "minimum": 1, "maximum": 5},
               "measurement": {"enum": ["COUNTERS", "FIXED_SLOTS", "TRIAL_GRID"]},
+              "counts": {"type": "array", "items": {"type": ["integer", "null"], "minimum": 0, "maximum": 576}, "minItems": 9, "maxItems": 16},
               "trialCounts": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": ["integer", "null"], "minimum": 0, "maximum": 576}},
               "trialPages": {
                 "type": "array", "minItems": 2, "maxItems": 2,

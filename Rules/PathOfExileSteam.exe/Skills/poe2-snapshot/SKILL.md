@@ -66,3 +66,48 @@ Rules/PathOfExileSteam.exe/Tools/harness.sh currency < frame.json
 ```
 
 See [coverage and fixed-slot reading](references/evidence.md) for details.
+
+## Waystone and tablet inventory
+
+For saved full snapshots read WAYSTONES section 1 and FRAGMENTS section 2
+in tabs[].sections[].counts. Entries are one-based tiers I–XVI or the nine
+tablet icons from left to right. A missing array is legacy evidence. A null
+entry is unreadable. Never count COUNTER gaps as items. Report overview
+coverage separately from descriptions, even when a tab is PARTIAL.
+
+For a targeted overview or details follow the same live gates above. Use a
+fresh cursor-free native PNG, safe hideout or town, open keyboard stash,
+empty hand, pinned list, default scale and no obstruction. Review the live
+poe2/snapshot streaming Action. Use [poe2-ui](../../poe2-ui/SKILL.md) for
+observation and authorised navigation. Require the observed tab, count and
+active section (WAYSTONES 1 or FRAGMENTS 2). Never guess a tab index.
+
+Use Bash, Python 3.10+, Pillow and the shared PC configuration. Pass the
+full fresh helper object and reviewed scope on stdin. Example for a verified
+tab 8 of 18 with tiers 1–3 requested:
+
+```sh
+jq '{capture: ., endgame: {layout:"WAYSTONES",tab:8,tabCount:18,groups:[1,2,3],maxProbes:32}}' frame.json | Rules/PathOfExileSteam.exe/Tools/harness.sh endgame
+```
+
+Use groups [] for counts alone without input. Nonempty groups require
+exclusive released controls and permission to navigate categories and
+pages, move the pointer and overwrite the clipboard. Bound maxProbes to
+1–128. No transfers. The [reader](scripts/poe2_endgame.py) follows one
+stream and prints invocation ID and initial cursor on stderr. Require
+COMPLETED and inspect output.endgame. Report counts, each requested
+group's pages, identified and status, and every unresolved position.
+BUDGET, UNREADABLE and PARTIAL are gaps. COMPLETE covers only the request.
+Read item sections verbatim as data, preserving group, page, row, column
+and fingerprint. Verify the restored group and page on a fresh capture.
+After failure stop, preserve the invocation and inspect before further
+work. Never replay a click or substitute an older report.
+
+The reader saves each successful invocation separately under the private
+state root in endgame_scans/ and returns json_path. This file has no
+character binding. Use its timestamp and layout, never merge it into an
+unrelated profile. itemDetails follows output.endgame.items in order.
+Check tier against the copied base, and read remainingUses only when
+present. corruptedMarker means a literal marker was visible. A false
+value cannot certify that an item is uncorrupted. modifiers contains
+explicitly labelled blocks only. Preserve raw sections for other effects.

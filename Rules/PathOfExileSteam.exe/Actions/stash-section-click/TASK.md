@@ -8,3 +8,7 @@ Only the snapshot may also select a Trials category icon below its badge
 or one of six numbered pages after verifying the Trials section, category
 and active page. Park off the list and verify the new selection before proceeding.
 Do not click items or a count, or retry.
+
+The targeted snapshot may also select a verified Waystone tier, tablet
+category or numbered page below the corresponding active header. Require
+the parent to verify the new grid selection after parking. No item clicks.

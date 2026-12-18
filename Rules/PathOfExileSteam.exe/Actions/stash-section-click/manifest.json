@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 3,
+  "version": 4,
   "title": "Select a verified pinned stash row or special section",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

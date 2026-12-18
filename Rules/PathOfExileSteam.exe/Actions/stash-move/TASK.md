@@ -9,3 +9,6 @@ The default gem bindings remain fixed. Snapshot, locate-gems and paged withdrawa
 gemViewport for a freshly measured centre on one of the twelve gem
 columns with y=284..964. Use this flag for verified hover inspection only. Never park with it.
 Only the snapshot uses the 12 × 8 Trials centres on a verified group and page.
+
+Targeted snapshot also accepts measured Waystone and tablet slot centres
+only with fresh group and numbered page evidence from stash-special.
