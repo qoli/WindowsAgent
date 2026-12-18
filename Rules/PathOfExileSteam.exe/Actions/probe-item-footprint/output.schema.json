@@ -8,6 +8,7 @@
     "width",
     "height",
     "attempts",
+    "attemptStartMs",
     "result"
   ],
   "properties": {
@@ -32,6 +33,7 @@
       "minimum": 0,
       "maximum": 4
     },
+    "attemptStartMs": {"type": "integer", "minimum": 0},
     "attempts": {
       "type": "integer",
       "minimum": 1,

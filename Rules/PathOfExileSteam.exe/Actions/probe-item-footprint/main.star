@@ -17,6 +17,7 @@ def main(ctx):
     points = [("LOWER_LEFT", inset, pitch-inset), ("UPPER_RIGHT", pitch-inset-1, inset)]
     for i in range(a["maxAttempts"]):
         landing, dx, dy = points[i]
+        attemptStartMs = task.elapsed_milliseconds()
         move(pid, x+dx, y+dy)
         box = action.call(id="poe2/stash-footprint", inputs=dict(
             layout=a["layout"], row=row, column=col, checkOrigin=True, cornerCheck=True))
@@ -33,5 +34,5 @@ def main(ctx):
         if w or h or issue not in ["NO_HIGHLIGHT", "NON_RECTANGULAR"]:
             fail("PROBE_CONFLICT: %s" % issue)
     move(pid, x+1+pitch//2, y+(pitch+1)//2)
-    return dict(processId=pid, capturedAt=previous, width=w, height=h, attempts=i+1,
+    return dict(processId=pid, capturedAt=previous, width=w, height=h, attempts=i+1, attemptStartMs=attemptStartMs,
                 result="VERIFIED" if w else "UNRESOLVED")

@@ -84,3 +84,7 @@ probe-item-footprint for up to two same-cell offsets. Require a fresh
 guarded rectangle with diagonal support. Return to the centre before
 copying. On exhaustion keep the original rejection. Never bypass a guard,
 extend a deadline, retry a copy or change a click position.
+
+The embedded stash-withdraw stage uses the successful source measurement
+window, including centre restoration and copy, with a final 1500 ms
+guard immediately before input. No retry after expiry.

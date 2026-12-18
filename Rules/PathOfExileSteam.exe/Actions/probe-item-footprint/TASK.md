@@ -14,3 +14,8 @@ issue without item contents. Stop at the first verified rectangle.
 Restore the centre and settle before returning VERIFIED or UNRESOLVED.
 The caller parks on cancellation or failure. No copy, click, tab change,
 cross-cell exploration, item classification or transfer authority.
+
+attemptStartMs is the monotonic elapsed offset within this invocation
+immediately before the final landing move. Only VERIFIED provides usable
+geometry. The caller must include dispatch and centre restoration in any
+transfer freshness limit.

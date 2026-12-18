@@ -161,16 +161,28 @@ def inspect(s, item, expected=None, proof=None):
     box = first
     if not box["width"] or not box["height"]:
         event(s, "SETTLE", item)
+        settleStart = elapsed(s)
         task.sleep(milliseconds=120)
         box = footprint(s, item)
+        if proof != None and box["width"] and box["height"]:
+            proof["start"] = settleStart
         if (first.get("issue") in ["NO_HIGHLIGHT", "NON_RECTANGULAR"] and
             box.get("issue") in ["NO_HIGHLIGHT", "NON_RECTANGULAR"]):
+            probeStart = elapsed(s)
             recovery = action.call(id="poe2/probe-item-footprint", inputs=dict(
                 layout=s["layout"], row=item["row"], column=item["column"],
                 expectedProcessId=s["pid"], after=s["stamp"], maxAttempts=2))
             fresh(s, recovery, recovery["capturedAt"])
             if recovery["result"] == "VERIFIED":
                 box = recovery
+                if proof != None:
+                    # Child time starts after dispatch. Adding only the elapsed
+                    # prefix before the verified landing conservatively charges
+                    # dispatch, return to centre and the copy to the same window.
+                    offset = recovery["attemptStartMs"]
+                    if offset < 0 or offset > elapsed(s)-probeStart:
+                        fail("WITHDRAW_PROBE_CLOCK")
+                    proof["start"] = probeStart + max(0, offset-1)
     result = None
     width, height = box["width"], box["height"]
     if not width or not height:
@@ -274,16 +286,21 @@ def locate(before, after, req):
     receipt = {k:v for k,v in req.items() if k != "itemName"}
     return dict(receipt, inventoryRow=dst//12+1, inventoryColumn=dst%12+1)
 
+def require_fresh_source(s, start):
+    age = elapsed(s)-start
+    if age < 0 or age > 1500:
+        fail("WITHDRAW_SOURCE_EXPIRED ageMs=%d at=%s" % (age, s["stamp"]))
+
 def transfer(s, req, area):
     event(s, "CHECK_SOURCE", req)
     action.on_failure(id="poe2/stash-move", inputs=s["footer"])
     start = check_source(s, req, "CHECK_SOURCE")
-    if elapsed(s)-start > 1500:
-        fail("WITHDRAW_SOURCE_EXPIRED")
+    require_fresh_source(s, start)
     # No retry or compensating input while the click outcome is uncertain.
     action.clear_on_failure()
     s["pending"] = req
     event(s, "QUICK_CLICK", req)
+    require_fresh_source(s, start)
     action.call(id="poe2/withdraw-item", inputs=dict(source(s, req), modifier=s["modifier"]))
     park(s)
     panel(s)

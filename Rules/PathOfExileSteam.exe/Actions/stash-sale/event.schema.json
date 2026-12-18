@@ -135,6 +135,7 @@
                 "BAG_PRECLICK",
                 "BAG_PENDING",
                 "BASELINE",
+                "EMPTY_VERIFIED",
                 "READ",
                 "SETTLE",
                 "COMPLETE",

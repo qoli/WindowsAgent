@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qoli/WindowsAgent/internal/eventstream"
 	"github.com/qoli/WindowsAgent/internal/inputaction"
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
 	"github.com/qoli/WindowsAgent/internal/scriptpackage"
@@ -844,5 +845,139 @@ func TestPoE2StashWithdrawRequireEmpty(t *testing.T) {
 				t.Fatal(string(out), err, u.clicks, u.copies)
 			}
 		})
+	}
+}
+
+// Exercise the real nested footprint probe and its return-to-centre move
+// on a shared simulated monotonic clock. No wall-clock sleeps or live input.
+type withdrawalTiming struct {
+	*cleanupUI
+	centers, corners int
+}
+
+func (u *withdrawalTiming) runner() Runner {
+	return Runner{Sleep: immediateSleep, Now: func() time.Time { return u.now }}
+}
+func (u *withdrawalTiming) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	if id == "poe2/probe-item-footprint" {
+		return u.runner().Run(ctx, u.probe, in, u, &fixtureReporter{})
+	}
+	raw, err := u.cleanupUI.Call(ctx, id, in)
+	if err != nil || u.copies == 0 || u.clicks > 0 {
+		return raw, err
+	}
+	switch id {
+	case "poe2/stash-footprint":
+		if in["cornerCheck"] == true {
+			u.corners++
+			if u.fault == "second" && u.corners == 1 {
+				u.now = u.now.Add(1600 * time.Millisecond)
+			} else {
+				u.now = u.now.Add(600 * time.Millisecond)
+				return raw, nil
+			}
+		} else {
+			u.centers++
+			if u.fault == "settled" {
+				if u.centers == 2 {
+					return raw, nil
+				}
+				u.now = u.now.Add(1600 * time.Millisecond)
+			} else {
+				u.now = u.now.Add(500 * time.Millisecond)
+			}
+		}
+		var box snapshotObject
+		if err = json.Unmarshal(raw, &box); err != nil {
+			return nil, err
+		}
+		box["width"], box["height"], box["issue"] = 0, 0, "NO_HIGHLIGHT"
+		return json.Marshal(box)
+	case "poe2/stash-move":
+		if u.corners > 0 && u.x == 548 && u.y == 203 {
+			u.now = u.now.Add(158 * time.Millisecond)
+			if u.fault == "return-expired" {
+				u.now = u.now.Add(time.Second)
+			}
+		}
+	case "poe2/gear-copy":
+		if u.copies == 1 {
+			return raw, nil
+		}
+		delay := 200
+		switch u.fault {
+		case "limit":
+			delay = 742
+		case "copy-expired":
+			delay = 743
+		case "deadline":
+			delay = 300000
+		case "changed":
+			var copy snapshotObject
+			if err = json.Unmarshal(raw, &copy); err != nil {
+				return nil, err
+			}
+			copy["fingerprint"] = cleanupHash(2)
+			return json.Marshal(copy)
+		}
+		u.now = u.now.Add(time.Duration(delay) * time.Millisecond)
+	}
+	return raw, nil
+}
+func TestPoE2StashWithdrawSourceTiming(t *testing.T) {
+	p := loadCleanup(t)
+	for _, tc := range []struct {
+		name, code string
+		corners    int
+	}{
+		{"first", "", 1}, {"second", "", 2}, {"settled", "", 0}, {"limit", "", 1},
+		{"copy-expired", "WITHDRAW_SOURCE_EXPIRED ageMs=1501", 1},
+		{"return-expired", "WITHDRAW_SOURCE_EXPIRED", 1},
+		{"changed", "reason=FINGERPRINT", 1}, {"deadline", "WITHDRAW_DEADLINE", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := &withdrawalTiming{cleanupUI: cleanupFixture(p, "NORMAL", tc.name, nil)}
+			u.items = []cleanupPiece{{1, 8, 2, 3, 17, false}}
+			rep := &fixtureReporter{}
+			out, err := u.runner().Run(context.Background(), u.main, u.inputs(true), u, rep)
+			if tc.code == "" {
+				if err != nil || u.clicks != 1 || u.copies != 3 || !strings.Contains(string(out), "VERIFIED") {
+					t.Fatal(string(out), err, u.clicks, u.copies)
+				}
+			} else {
+				if err == nil || !strings.Contains(err.Error(), tc.code) || u.clicks != 0 {
+					t.Fatal(err, u.clicks)
+				}
+				for _, ev := range rep.payloads {
+					if strings.Contains(string(ev), "QUICK_CLICK") {
+						t.Fatal("premature click intent")
+					}
+				}
+			}
+			if u.corners != tc.corners || u.centers != 2 {
+				t.Fatal(u.centers, u.corners)
+			}
+		})
+	}
+}
+
+type slowWithdrawalJournal struct {
+	fixtureReporter
+	ui *withdrawalTiming
+}
+
+func (j *slowWithdrawalJournal) Emit(ctx context.Context, kind string, payload json.RawMessage) (eventstream.Event, error) {
+	if strings.Contains(string(payload), "QUICK_CLICK") {
+		j.ui.now = j.ui.now.Add(time.Second)
+	}
+	return j.fixtureReporter.Emit(ctx, kind, payload)
+}
+
+func TestPoE2StashWithdrawJournalExpiry(t *testing.T) {
+	u := &withdrawalTiming{cleanupUI: cleanupFixture(loadCleanup(t), "NORMAL", "first", nil)}
+	u.items = []cleanupPiece{{1, 8, 2, 3, 17, false}}
+	_, err := u.runner().Run(context.Background(), u.main, u.inputs(true), u, &slowWithdrawalJournal{ui: u})
+	if err == nil || !strings.Contains(err.Error(), "WITHDRAW_SOURCE_EXPIRED ageMs=1958") || u.clicks != 0 || u.copies != 2 {
+		t.Fatal(err, u.clicks, u.copies)
 	}
 }

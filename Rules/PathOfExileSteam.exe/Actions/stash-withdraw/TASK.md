@@ -72,3 +72,13 @@ newer frame than the supplied tab evidence. Require all 60 cells EMPTY
 on the normal initial sweep and emit EMPTY_VERIFIED before preflight.
 Keep the full unchanged-board check before transferring. Missing or
 uncertain evidence never authorizes a click.
+
+If the first centre observation is inconclusive, a valid second measurement
+starts its window before the settle wait. A VERIFIED same-cell probe
+uses the start of its successful landing, conservatively measured from
+child dispatch plus its monotonic attemptStartMs offset. Keep the final
+move, settle, measurement, centre restoration, fresh copy and validation
+inside 1500 ms. Check again after QUICK_CLICK journal emission before
+dispatch. QUICK_CLICK records intent only. Treat an interrupted operation
+as uncertain and never replay. Earlier observations still consume the
+300 second deadline. Neither failed probes nor stale frames authorize input.
