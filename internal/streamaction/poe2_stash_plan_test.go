@@ -491,3 +491,121 @@ func TestPoE2StashPlannedScan(t *testing.T) {
 		})
 	}
 }
+
+type armourScan struct {
+	*stashCaller
+	model *scriptpackage.Package
+	reads int
+}
+
+func (c *armourScan) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	switch id {
+	case "poe2/stash-plan":
+		return puredecision.Run(ctx, c.model, in)
+	case "poe2/stash-grid":
+		raw, err := c.stashCaller.Call(ctx, id, in)
+		if err != nil {
+			return nil, err
+		}
+		var grid snapshotObject
+		if err = json.Unmarshal(raw, &grid); err != nil {
+			return nil, err
+		}
+		codes := make([]int64, 144)
+		for i, x := range grid["cells"].([]any) {
+			cell := x.(snapshotObject)
+			cell["state"], codes[i] = "EMPTY", -1
+			if i/12 >= 4 && i/12 <= 6 && i%12 >= 6 && i%12 <= 7 {
+				cell["state"], codes[i] = "OCCUPIED", 0x807fffbfff
+				if i == 67 {
+					cell["state"] = "UNKNOWN"
+				}
+				if i == 66 && c.fault == "empty" {
+					cell["state"], codes[i] = "EMPTY", -1
+				}
+			}
+		}
+		if in["profiles"] == true {
+			grid["profiles"], grid["profileTimes"] = codes, []string{"2026-01-01T00:00:02.1Z"}
+		}
+		return json.Marshal(grid)
+	case "poe2/stash-footprint":
+		c.reads++
+		if in["row"] == int64(5) && in["column"] == int64(7) && c.fault != "empty" {
+			if in["probeMiddle"] != true || in["checkOrigin"] != true || in["scanRows"] != nil {
+				return nil, errors.New("unguarded armour probe")
+			}
+			gap := 1
+			if c.fault == "same" {
+				gap = 2
+			}
+			return json.Marshal(snapshotObject{"width": 0, "height": 0, "middleGap": gap, "capturedAt": "2026-01-01T00:00:03.001Z", "processId": 7})
+		}
+		if in["probeMiddle"] != nil {
+			return nil, errors.New("invalid candidate")
+		}
+		return json.Marshal(snapshotObject{"width": 0, "height": 0, "capturedAt": fmt.Sprintf("2026-01-01T00:00:03.%03dZ", c.reads), "processId": 7})
+	case "poe2/snapshot-copy":
+		if _, err := c.stashCaller.Call(ctx, "poe2/stash-copy", in); err != nil {
+			return nil, err
+		}
+		if c.fault == "no-update" {
+			return json.Marshal(snapshotObject{"status": "NO_UPDATE"})
+		}
+		kind := "胸甲"
+		if c.fault == "wrong" {
+			kind = "頭部"
+		}
+		return json.Marshal(snapshotDetail(kind, "稀有", "Sample", "Sockets: S S"))
+	}
+	return c.stashCaller.Call(ctx, id, in)
+}
+
+func TestPoE2ArmourScan(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg, err := Load(filepath.Join(root, "stash-scan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	move, err := pointeraction.Load(filepath.Join(root, "stash-move"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp, err := inputaction.Load(filepath.Join(root, "snapshot-copy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := loadStashPlan(t)
+	for _, fault := range []string{"ok", "wrong", "no-update", "same", "empty"} {
+		t.Run(fault, func(t *testing.T) {
+			c := &armourScan{stashCaller: &stashCaller{move: move, copyPkg: cp, fault: fault}, model: model}
+			input := snapshotObject{"mode": "ITEMS", "layout": "NORMAL", "itemDetails": true, "expectedProcessId": 7, "maxProbes": 8, "modifier": "CTRL", "extentPolicy": "ML_GRID", "expectedTab": snapshotObject{"index": 1, "count": 4}, "maxInteriorProbes": 4}
+			rep := &fixtureReporter{}
+			raw, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, input, c, rep)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var report struct {
+				Result          string
+				Cells           []snapshotObject
+				Unknown, Copied int
+			}
+			if err = json.Unmarshal(raw, &report); err != nil {
+				t.Fatal(err)
+			}
+			first := report.Cells[54]
+			events, _ := json.Marshal(rep.payloads)
+			if report.Unknown != 1 || report.Cells[67]["state"] != "UNKNOWN" || c.sweeps != 2 || !c.parked || strings.Contains(string(events), "ARMOUR_GAP") != (fault == "ok") {
+				t.Fatal("lost evidence", first, string(events))
+			}
+			if fault == "ok" {
+				if report.Result != "COMPLETE" || first["width"] != 2. || first["height"] != 3. || c.copies != 1 || c.moves != 2 || c.reads != 1 || report.Copied != 1 {
+					t.Fatal(first, c.copies, c.moves, c.reads)
+				}
+				checkSnapshotDetails(t, first)
+			} else if report.Result != "PARTIAL" || first["unresolved"] != true || first["width"] != nil || report.Copied != 0 {
+				t.Fatal("unverified armour", first)
+			}
+		})
+	}
+}

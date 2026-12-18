@@ -18,3 +18,11 @@ prevents a position supplied for withdrawal from naming an interior cell.
 
 BACKPACK measures the 12 by 5 keyboard inventory from native (1696,788)
 at pitch 70. Use the same origin guards with independent occupancy evidence.
+
+For NORMAL with checkOrigin only, probeMiddle=true may additionally
+report middleGap (1 left, 2 right). Require the upper and left origin
+guards to pass, all four corners of a 2 by 3 box and exactly one middle
+cell highlighted at the original threshold, with no highlight below.
+Both returned dimensions stay zero for this nonrectangular observation.
+The gap alone never establishes an item, a socket, or permission to move.
+Default and withdrawal measurements retain the filled rectangle rule.

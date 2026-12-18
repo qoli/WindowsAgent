@@ -60,12 +60,19 @@ def main(ctx):
     left, top, w, h = boxes[0]
     pixels = parts[0]["image"]["pixels"]
     width, height, count = 0, 0, 0
+    middle = 0
     for row in range(rows):
         for col in range(cols):
             offset = (y0-top+row*pitch)*w + x0-left+col*pitch
             if highlighted(pixels, w, offset, pitch):
                 width, height = max(width, col+1), max(height, row+1)
                 count += 1
+                if row == 1:
+                    middle += col+1
+    # One missing middle cell, all four corners present, no extension below.
+    # This is evidence only. The ordinary rectangle remains unverified.
+    if ctx.inputs.get("probeMiddle") and origin and (width, height, count) == (2, 3, 5) and middle in [1, 2]:
+        return dict(processId=fg["processId"], capturedAt=f["capturedAt"], width=0, height=0, middleGap=3-middle)
     if not origin or width*height != count:
         width, height = 0, 0
     return {"processId": fg["processId"], "capturedAt": f["capturedAt"], "width": width, "height": height}

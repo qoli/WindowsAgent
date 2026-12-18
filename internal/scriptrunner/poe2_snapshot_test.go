@@ -1336,3 +1336,48 @@ func TestPoE2GemTabDiagnostics(t *testing.T) {
 		})
 	}
 }
+
+func TestPoE2ArmourMiddleGap(t *testing.T) {
+	for _, mode := range []string{"gap", "strict", "corner", "double", "above", "left", "below", "unguarded"} {
+		t.Run(mode, func(t *testing.T) {
+			counts := []int{324, 406, 48, 114, 197, 656}
+			if mode == "corner" {
+				counts[0], counts[2] = 48, 114
+			}
+			if mode == "double" {
+				counts[3] = 48
+			}
+			b := &snapshotFrame{pixel: func(x, y int) int {
+				x -= 22 + 6*70
+				y -= 168 + 4*70
+				if x < 0 || y < 0 || y >= 210 || x >= 140 {
+					if mode == "above" && y < 0 || mode == "left" && x < 0 || mode == "below" && y >= 210 {
+						return 0x094209
+					}
+					return 0
+				}
+				if ((y%70)/2-1)*33+(x%70)/2-1 < counts[y/70*2+x/70] {
+					return 0x094209
+				}
+				return 0
+			}}
+			in := map[string]any{"layout": "NORMAL", "row": 5, "column": 7, "checkOrigin": true, "probeMiddle": true}
+			if mode == "strict" {
+				delete(in, "probeMiddle")
+			}
+			if mode == "unguarded" {
+				delete(in, "checkOrigin")
+			}
+			v, err := readSnapshotFrame(t, "stash-footprint", b, in)
+			if mode == "unguarded" {
+				if err == nil || b.calls != 0 {
+					t.Fatal("unguarded probe")
+				}
+				return
+			}
+			if err != nil || v["width"] != 0. || v["height"] != 0. || (v["middleGap"] == 1.) != (mode == "gap") {
+				t.Fatal(v, err)
+			}
+		})
+	}
+}

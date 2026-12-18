@@ -8,7 +8,10 @@
     "row": {"type": "integer", "minimum": 1, "maximum": 24},
     "column": {"type": "integer", "minimum": 1, "maximum": 24},
     "scanRows": {"type": "integer", "minimum": 1, "maximum": 4},
+    "probeMiddle": {"const": true},
     "checkOrigin": {"const": true}
   },
+  "if": {"required": ["probeMiddle"]},
+  "then": {"required": ["checkOrigin"], "properties": {"layout": {"const": "NORMAL"}}},
   "not": {"required": ["scanRows", "checkOrigin"]}
 }

@@ -1578,3 +1578,86 @@ func TestPoE2SnapshotQuadConflict(t *testing.T) {
 		}
 	}
 }
+
+// The first frame bleeds into the EMPTY guard below a 2x2 item.
+type settlingFootprint struct {
+	*itemScan
+	second string
+	reads  int
+}
+
+func (c *settlingFootprint) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	if id != "poe2/stash-footprint" || in["column"] != int64(1) {
+		return c.itemScan.Call(ctx, id, in)
+	}
+	c.reads++
+	if c.moves != 1 || c.copies != 0 || c.reads > 2 {
+		return nil, errors.New("replayed input or observation")
+	}
+	w, h, pid, stamp := 2, 3, 7, "2026-01-01T00:00:03.001Z"
+	if c.reads == 1 {
+		if in["scanRows"] != int64(3) || in["checkOrigin"] != nil {
+			return nil, errors.New("missing empty guard")
+		}
+	} else {
+		if in["scanRows"] != nil || in["checkOrigin"] != true {
+			return nil, errors.New("missing full origin guard")
+		}
+		h, stamp = 2, "2026-01-01T00:00:03.002Z"
+		switch c.second {
+		case "persistent":
+			h = 3
+		case "zero":
+			w, h = 0, 0
+		case "stale":
+			stamp = "2026-01-01T00:00:03.001Z"
+		case "pid":
+			pid = 8
+		}
+	}
+	return json.Marshal(snapshotObject{"width": w, "height": h, "processId": pid, "capturedAt": stamp})
+}
+
+func TestPoE2SnapshotFootprintGuard(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg, err := Load(filepath.Join(root, "stash-scan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	move, err := pointeraction.Load(filepath.Join(root, "stash-move"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp, err := inputaction.Load(filepath.Join(root, "snapshot-copy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for mode, want := range map[string]string{"clear": "", "persistent": "reason=EMPTY cell=R3C1", "zero": "recheck=0x0", "stale": "Stale stash hover", "pid": "PID changed", "strict": "origin=R1C1 size=2x3"} {
+		t.Run(mode, func(t *testing.T) {
+			c := &settlingFootprint{itemScan: &itemScan{stashCaller: &stashCaller{move: move, copyPkg: cp}, scenario: "class-repeated"}, second: mode}
+			in := snapshotObject{"mode": "ITEMS", "layout": "NORMAL", "expectedProcessId": 7, "modifier": "CTRL", "maxProbes": 2, "extentPolicy": "CLASS_GRID", "expectedTab": snapshotObject{"index": 1, "count": 4}}
+			if mode != "strict" {
+				in["itemDetails"] = true
+			}
+			rep := &fixtureReporter{}
+			raw, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, c, rep)
+			events, _ := json.Marshal(rep.payloads)
+			if mode == "strict" {
+				if c.reads != 1 || strings.Contains(string(events), "SETTLE") {
+					t.Fatal("strict scan retried")
+				}
+			} else if c.reads != 2 || strings.Count(string(events), "SETTLE") != 1 || !strings.Contains(string(events), `"conflictRow":3`) {
+				t.Fatal("missing conflict evidence", string(events), err)
+			}
+			if want != "" {
+				if err == nil || !strings.Contains(err.Error(), want) || c.copies != 0 || !c.parked {
+					t.Fatal("unsafe conflict", err, c.copies, c.parked)
+				}
+				return
+			}
+			if err != nil || c.copies != 2 || c.moves != 3 || c.sweeps != 2 || !c.parked || !strings.Contains(string(raw), `"result":"COMPLETE"`) {
+				t.Fatal("coverage", err, c.copies, c.moves, c.sweeps)
+			}
+		})
+	}
+}

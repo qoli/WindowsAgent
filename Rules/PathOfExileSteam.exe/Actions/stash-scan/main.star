@@ -1,10 +1,11 @@
-def progress(phase, index, copied):
+def progress(phase, index, copied, conflict=None):
     elapsed = task.elapsed_milliseconds()
     if elapsed >= 210000:
         fail("Stash scan deadline")
-    stream.emit(type="action.stash.scan", payload={
-        "phase": phase, "index": index, "copied": copied, "elapsedMs": elapsed,
-    })
+    payload = dict(phase=phase, index=index, copied=copied, elapsedMs=elapsed)
+    if conflict:
+        payload["conflict"] = conflict
+    stream.emit(type="action.stash.scan", payload=payload)
 
 def check_grid(layout, pid, after, expected, previous=None):
     # One owner for tab geometry, shared with the all-tabs navigator.
@@ -168,15 +169,34 @@ FIXED_EXTENTS = {
     "細杖": (2, 4), "魔符": (2, 2), "圓盾": (2, 3), "雙手斧": (2, 4),
 }
 
-def claim(entry, slots, covered, width, height, witness=None, predicted=False):
+def grid_conflict(entry, slots, covered, width, height):
     row, col = entry["row"], entry["column"]
+    gap = None
     for y in range(row, row+height):
         for x in range(col, col+width):
             cell = (y, x)
-            if cell in covered or slots.get(cell, "EMPTY") == "EMPTY":
-                fail("Stash footprint conflicts with grid")
-            if (witness or predicted) and slots[cell] != "OCCUPIED":
-                return False
+            if cell not in slots:
+                return "OUTSIDE", y, x
+            if cell in covered:
+                return "COVERED", y, x
+            if not gap and slots[cell] == "EMPTY":
+                gap = ("EMPTY", y, x)
+    return gap
+
+def conflict_message(entry, width, height, conflict, source):
+    return "Stash footprint conflicts with grid source=%s origin=R%dC%d size=%dx%d reason=%s cell=R%dC%d" % (
+        source, entry["row"], entry["column"], width, height, conflict[0], conflict[1], conflict[2])
+
+def claim(entry, slots, covered, width, height, witness=None, predicted=False):
+    row, col = entry["row"], entry["column"]
+    conflict = grid_conflict(entry, slots, covered, width, height)
+    if conflict:
+        fail(conflict_message(entry, width, height, conflict, "CLASS_GRID" if witness else ("ML_GRID" if predicted else "MEASURE")))
+    if witness or predicted:
+        for y in range(row, row+height):
+            for x in range(col, col+width):
+                if slots[(y, x)] != "OCCUPIED":
+                    return False
     for y in range(row, row+height):
         for x in range(col, col+width):
             covered[(y, x)] = True
@@ -206,7 +226,16 @@ def hover_time(box, pid, previous):
         fail("Stale stash hover")
     return stamp
 
-def measure(layout, pid, entry, slots, covered, index, copied, previous):
+def armour_candidate(entry, slots, covered):
+    row, col = entry["row"], entry["column"]
+    if grid_conflict(entry, slots, covered, 2, 3):
+        return False
+    for y in [row, row+2]:
+        if slots[(y, col)] != "OCCUPIED" or slots[(y, col+1)] != "OCCUPIED":
+            return False
+    return sorted([slots[(row+1, col)], slots[(row+1, col+1)]]) == ["OCCUPIED", "UNKNOWN"]
+
+def measure(layout, pid, entry, slots, covered, index, copied, previous, detailed_tab, probe_middle):
     row, col = entry["row"], entry["column"]
     width, height = 1, 1
     if layout != "GEMS_VISIBLE":
@@ -217,20 +246,37 @@ def measure(layout, pid, entry, slots, covered, index, copied, previous):
             if slots[(row+dy, col)] == "EMPTY":
                 scan_rows = dy+1
                 break
+        request = dict(layout=layout, row=row, column=col, scanRows=scan_rows)
+        if probe_middle:
+            request = dict(layout=layout, row=row, column=col, checkOrigin=True, probeMiddle=True)
+        first_gap = None
         for attempt in range(2):
             if attempt:
-                progress("SETTLE", index, copied)
+                progress("SETTLE", index, copied, first_gap)
                 task.sleep(milliseconds=120)
-            box = action.call(id="poe2/stash-footprint", inputs={
-                "layout": layout, "row": row, "column": col, "scanRows": scan_rows,
-            })
+            box = action.call(id="poe2/stash-footprint", inputs=request)
             previous = hover_time(box, pid, previous)
             width, height = box["width"], box["height"]
+            if probe_middle and not first_gap and box.get("middleGap"):
+                return False, previous, box["middleGap"]
+            if first_gap:
+                # A zero, growing or still contradictory rectangle cannot clear the conflict.
+                if not width or not height or width > first_gap["width"] or height > first_gap["height"]:
+                    fail("Stash footprint conflicts with grid first=%s recheck=%dx%d at=%s" % (first_gap, width, height, previous))
             if width and height:
-                break
+                conflict = grid_conflict(entry, slots, covered, width, height)
+                if not conflict:
+                    break
+                if attempt or not detailed_tab or conflict[0] != "EMPTY":
+                    fail("%s layout=%s tab=%d at=%s first=%s" % (
+                        conflict_message(entry, width, height, conflict, "MEASURE"), layout, detailed_tab, previous, first_gap))
+                first_gap = dict(layout=layout, tab=detailed_tab, row=row, column=col, width=width, height=height,
+                                 reason="EMPTY", conflictRow=conflict[1], conflictColumn=conflict[2], capturedAt=previous)
+                # Same pointer, full footprint and upper/left origin guards, no second copy.
+                request = dict(layout=layout, row=row, column=col, checkOrigin=True)
         if not width or not height:
-            return False, previous
-    return claim(entry, slots, covered, width, height), previous
+            return False, previous, 0
+    return claim(entry, slots, covered, width, height), previous, 0
 
 def copy_slot(point, inputs, index, copied, phase="COPY"):
     progress(phase, index, copied)
@@ -280,6 +326,7 @@ def main(ctx):
     panel = check_grid(layout, ctx.inputs.get("expectedProcessId"), "", expected) if grid else None
     if expected and (panel["selected"] != expected["index"] or panel["tabCount"] != expected["count"]):
         fail("Unexpected stash selection")
+    detailed_tab = expected["index"] if ctx.inputs.get("itemDetails") else 0
     policy = ctx.inputs.get("extentPolicy")
     ml = policy == "ML_GRID"
     first = sweep(layout, panel=panel, profiles=ml)
@@ -362,7 +409,17 @@ def main(ctx):
             elif mode == "COPY" or layout == "GEMS_VISIBLE":
                 task.sleep(milliseconds=140)
             if not resolved:
-                resolved, latest = measure(layout, pid, entry, slots, covered, i+1, copied, latest)
+                probe_middle = (ml and detailed_tab and layout == "NORMAL" and "胸甲" not in conflicts and
+                                armour_candidate(entry, slots, covered))
+                resolved, latest, gap = measure(layout, pid, entry, slots, covered, i+1, copied, latest, detailed_tab, probe_middle)
+                if gap and slots[(slot["row"]+1, slot["column"]+gap-1)] == "OCCUPIED":
+                    # Occupancy and hover may be obscured on opposite sides.
+                    # Never replay an earlier copy made for a smaller proposal.
+                    if result == None:
+                        result = copy_slot(point, ctx.inputs, i+1, copied)
+                    if result["status"] == "FRESH" and result["fields"][0] == "胸甲" and FIXED_EXTENTS["胸甲"] == (2, 3):
+                        resolved = claim(entry, slots, covered, 2, 3)
+                        progress("ARMOUR_GAP", i+1, copied)
             if not resolved:
                 entry["unresolved"] = True
                 partial = True

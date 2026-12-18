@@ -20,11 +20,28 @@
         "elapsedMs"
       ],
       "properties": {
+        "conflict": {
+          "type": "object", "additionalProperties": false,
+          "required": ["layout", "tab", "row", "column", "width", "height", "reason", "conflictRow", "conflictColumn", "capturedAt"],
+          "properties": {
+            "layout": {"enum": ["NORMAL", "QUAD"]},
+            "tab": {"type": "integer", "minimum": 1, "maximum": 24},
+            "row": {"type": "integer", "minimum": 1, "maximum": 24},
+            "column": {"type": "integer", "minimum": 1, "maximum": 24},
+            "width": {"type": "integer", "minimum": 1, "maximum": 2},
+            "height": {"type": "integer", "minimum": 1, "maximum": 4},
+            "reason": {"const": "EMPTY"},
+            "conflictRow": {"type": "integer", "minimum": 1, "maximum": 24},
+            "conflictColumn": {"type": "integer", "minimum": 1, "maximum": 24},
+            "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48}
+          }
+        },
         "phase": {
           "enum": [
             "INITIAL",
             "PLAN",
             "ML_GRID",
+            "ARMOUR_GAP",
             "ML_SIZE",
             "HOVER",
             "MEASURE",

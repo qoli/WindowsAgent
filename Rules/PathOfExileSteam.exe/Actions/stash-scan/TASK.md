@@ -41,7 +41,7 @@ already parked outside the grid, with no hover tooltip. Use the first
 complete sweep as the baseline. By default after pointer readback request a
 fresh native hover frame immediately. Require strictly increasing capture
 times from the baseline through every measurement and the final sweep.
-Only a missing highlight permits the bounded SETTLE below. On the fixed
+Use the bounded SETTLE rules below for missing or conflicting highlights. On the fixed
 gem grid wait 140 ms before the guarded copy instead of measuring a
 rectangle. For ordinary items include both columns through the first confirmed
 empty cell in the origin column. UNKNOWN never shortens this region.
@@ -111,10 +111,22 @@ to bound the index strip and isolate the icon. Return verifiedGrid with the curr
 count and final panel time after the second sweep. Never accept a caller's
 tab identity without comparing it to a fresh observation.
 
-In ITEMS, only a zero hover extent permits one extra observation after
+In ITEMS, a zero hover extent permits one extra observation after
 120 ms at the same position. Emit SETTLE and require a newer native frame
 on the same PID. No second movement or key press. A second uncertain
 extent stays unresolved. A failed child remains terminal.
+
+For pinned NORMAL and QUAD itemDetails scans, the same two-frame budget
+also applies when the first measured rectangle crosses an EMPTY cell.
+Out-of-bounds and previously covered cells always stop immediately.
+Report the initial frame, tab, layout, origin, dimensions and empty cell
+in SETTLE.conflict. After 120 ms without input, request a full footprint
+with checkOrigin at the same cell. Require the same PID, a newer frame,
+a positive rectangle strictly contained in the first, and no conflicts
+with the original grid. Missing, growing or contradictory second evidence
+is terminal. Never clip to an inferred size or retry a copy. Preserve the
+independent final sweep and selection check. A single observation cannot
+use both settlement paths. Default scans retain immediate rejection.
 
 Result schema 2 records actual frame times in times and verifiedTimes.
 Each array has one timestamp for a normal, gem or currency view and two
@@ -192,6 +204,21 @@ of the same class unresolved too, with source ML_GRID or CLASS_GRID and
 the contradicting measurement. MEASURE denotes the conflicting origin
 itself. Neither size is verified for an unresolved origin. Never use these
 entries to move items. Other scans retain the terminal mismatch check.
-Overlapping or empty grid claims, changed interior measurements, stale
+Overlapping or confirmed empty grid claims, changed interior measurements, stale
 frames, process changes, copy failures, budget violations, occupancy drift
 and failed final page verification remain terminal.
+
+## NORMAL armour with complementary middle-row evidence
+
+Only pinned ML_GRID ITEMS with itemDetails can request probeMiddle on
+an uncovered 2 by 3 candidate. All four corners must be OCCUPIED and the
+middle row must contain one OCCUPIED and one UNKNOWN cell. No EMPTY,
+previously covered or out-of-grid cell is eligible. Use the full guarded
+footprint at the same pointer position. A middleGap observation can
+resolve this origin only if its missing highlight is on the OCCUPIED side,
+the UNKNOWN side is highlighted, the fresh detailed copy identifies 胸甲
+and the fixed 2 by 3 class has no prior conflict on this page. Reuse an
+existing copy from a smaller proposal. Never replay the copy. Emit
+ARMOUR_GAP on confirmation. Keep the original UNKNOWN cell and require
+the usual final grid and page verification. No predicted or witness
+extent may replace missing evidence. Real overlaps remain terminal.
