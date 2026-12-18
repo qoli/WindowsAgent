@@ -159,6 +159,25 @@ func (s *Navigator) step(t int, f *Image) Decision {
 	s.remember(t, &d)
 	return d
 }
+
+// V9 wall/frontier colour and contrast tests, before cell voting.
+func lineContrast(f *Image, i int) int {
+	return f.luma[i] - min(f.luma[i-5], f.luma[i+5], f.luma[i-5*width], f.luma[i+5*width])
+}
+func mapLine(c rgb, d int) byte {
+	r, g, b := int(c.r), int(c.g), int(c.b)
+	if g < 67 || b >= 206 || b-r < 11 {
+		return 0
+	}
+	if b-r >= 45 && g-r >= 23 && b-g >= 5 && g >= 74 && d > 20 {
+		return 2
+	}
+	if b-g >= 13 && abs(g-r) < 17 && b < 205 && d > 24 {
+		return 1
+	}
+	return 0
+}
+
 func (s *Navigator) observe(t int, f *Image) {
 	// Classify on a pixel grid aligned to the continuously tracked map.
 	h := tile(s.p)
@@ -173,13 +192,12 @@ func (s *Navigator) observe(t int, f *Image) {
 			var edge, line, tex, bright int
 			for j := ty + cy - 2; j < ty+cy+2; j++ {
 				for i := j*width + tx + cx - 2; i < j*width+tx+cx+2; i++ {
-					p := f.pixels[i]
-					r, g, b := int(p.r), int(p.g), int(p.b)
 					l := f.luma[i]
-					d := l - min(f.luma[i-5], f.luma[i+5], f.luma[i-5*width], f.luma[i+5*width])
-					if b-r >= 45 && g-r >= 23 && b-g >= 5 && g >= 74 && b < 206 && d > 20 {
+					d := lineContrast(f, i)
+					switch mapLine(f.pixels[i], d) {
+					case 2:
 						edge++
-					} else if b-g >= 13 && b-r >= 11 && abs(g-r) < 17 && g >= 67 && b < 205 && d > 24 {
+					case 1:
 						line++
 					}
 					if l > 115 && d > 28 {

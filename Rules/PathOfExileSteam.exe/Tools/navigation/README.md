@@ -5,11 +5,16 @@ less repeated travel. It has no Action, registration, installer or automatic
 startup. The Rule deployment excludes `Tools`. Keep video, crops, journals
 and review forms in private storage.
 
-The only live sensor is one 360 × 270 crop at (1550, 6) from each 1920 × 1080
-Evidence frame at 1 Hz. No campaign route, health bar, future frame or game
-memory is used. The navigator cannot tell whether a room contains enemies or
-whether every monster is dead. The game's completion message does not end
-exploration.
+The [V9 LAN map](web/README.md) uses the same navigator in a separate
+`webatlas` build. It has its own WGC session and reads area transitions from
+`Client.txt`. Its browser displays measured terrain and public campaign
+references. The reference data never enters the V9 direction calculation.
+
+The original arrow overlay samples a 360 × 270 crop at (1550, 6) from
+1920 × 1080 Evidence frames at 1 Hz. No campaign route, health bar, future
+frame or game memory is used. The navigator cannot tell whether a room
+contains enemies or whether every monster is dead. The game's completion
+message does not end exploration.
 
 ## How the arrow chooses a direction
 

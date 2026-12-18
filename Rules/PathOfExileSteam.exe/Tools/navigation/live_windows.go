@@ -1,4 +1,4 @@
-//go:build windows && amd64
+//go:build windows && amd64 && !webatlas
 
 package main
 
@@ -130,13 +130,6 @@ func (c *canvas) draw(d Decision) error {
 		return fmt.Errorf("window state")
 	}
 	return nil
-}
-func foreground(pid uint32, w, h int32) bool {
-	hwnd := win.GetForegroundWindow()
-	var cur uint32
-	var r win.RECT
-	var point win.POINT
-	return hwnd != 0 && win.GetWindowThreadProcessId(hwnd, &cur) != 0 && cur == pid && win.GetClientRect(hwnd, &r) && r.Right == w && r.Bottom == h && win.ClientToScreen(hwnd, &point) && point.X == 0 && point.Y == 0
 }
 func run(pid uint32, ttl time.Duration, enc *json.Encoder) error {
 	runtime.LockOSThread()
