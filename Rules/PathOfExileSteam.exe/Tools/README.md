@@ -147,9 +147,11 @@ the site returns 401, when a read response lacks the `Account` rate-limit
 rule (a stale cookie is treated as anonymous with `Ip`-only limits), or when
 a market read receives an HTTP 403 with `cf-mitigated: challenge`. For a
 challenge, the refresh brings a `pathofexile.com` Arc page forward and reloads
-it, waits for the page to leave the challenge and for `POESESSID` and
-`cf_clearance` to stay stable, updates `market.env`, and retries the read
-once with the same or updated cookie. If Arc still has a logged-in `POESESSID`, the command
+it, detects challenge pages from Cloudflare's page state or localized text,
+clicks a visible Turnstile checkbox through CDP when required, waits for the
+page to leave the challenge and for `POESESSID` and `cf_clearance` to stay
+stable, updates `market.env`, and retries the read once with the same or
+updated cookie. If Arc still has a logged-in `POESESSID`, the command
 updates `market.env` and retries that request at most once. If the browser
 login is also missing or expired, it stops with `TRADE_LOGIN_REQUIRED` and the
 player must log in again in Arc. If CDP itself is unavailable, it stops with

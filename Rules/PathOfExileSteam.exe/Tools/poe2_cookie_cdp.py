@@ -3,8 +3,9 @@
 The script is only a cookie reader. It makes no trade request and prints no
 cookie value. Run it while Arc is open with remote debugging enabled and the
 pathofexile.com login is present in the browser. With --recover-challenge it
-first reloads a pathofexile.com Arc page and waits for Cloudflare to settle
-before syncing the cookie file.
+first reloads a pathofexile.com Arc page, clicks a visible Turnstile checkbox
+through CDP when required, and waits for Cloudflare to settle before syncing
+the cookie file.
 """
 
 import argparse
@@ -268,6 +269,76 @@ def _cookie_pair(cookies):
     )
 
 
+def _click_turnstile(client):
+    """Click the visible Turnstile checkbox, including inside a closed shadow root."""
+    document = client.call("DOM.getDocument", {"depth": -1, "pierce": True})
+    root = document.get("root") if isinstance(document, dict) else None
+    if not isinstance(root, dict):
+        return False
+    frames = []
+
+    def walk(node):
+        if not isinstance(node, dict):
+            return
+        attributes = node.get("attributes") or []
+        attrs = {
+            attributes[index]: attributes[index + 1]
+            for index in range(0, len(attributes) - 1, 2)
+        }
+        if node.get("nodeName") == "IFRAME" and "challenges.cloudflare.com" in str(
+            attrs.get("src") or ""
+        ):
+            frames.append(node.get("nodeId"))
+        for child in node.get("children") or []:
+            walk(child)
+        for shadow in node.get("shadowRoots") or []:
+            walk(shadow)
+
+    walk(root)
+    for node_id in frames:
+        try:
+            box = client.call("DOM.getBoxModel", {"nodeId": node_id})
+            content = (box.get("model") or {}).get("content") or []
+            if len(content) != 8:
+                continue
+            xs, ys = content[0::2], content[1::2]
+            left, right = min(xs), max(xs)
+            top, bottom = min(ys), max(ys)
+            width, height = right - left, bottom - top
+            if width < 40 or height < 20:
+                continue
+            x = left + min(30.0, max(14.0, width / 6.0))
+            y = top + height / 2.0
+            client.call(
+                "Input.dispatchMouseEvent",
+                {"type": "mouseMoved", "x": x, "y": y},
+            )
+            client.call(
+                "Input.dispatchMouseEvent",
+                {
+                    "type": "mousePressed",
+                    "x": x,
+                    "y": y,
+                    "button": "left",
+                    "clickCount": 1,
+                },
+            )
+            client.call(
+                "Input.dispatchMouseEvent",
+                {
+                    "type": "mouseReleased",
+                    "x": x,
+                    "y": y,
+                    "button": "left",
+                    "clickCount": 1,
+                },
+            )
+            return True
+        except Exception:
+            continue
+    return False
+
+
 def _reload_pathofexile_page(cdp_base):
     """Reload one Arc pathofexile.com page and wait for Cloudflare to settle."""
     page, created_id = _pathofexile_page(cdp_base)
@@ -275,6 +346,10 @@ def _reload_pathofexile_page(cdp_base):
     try:
         try:
             client.call("Page.bringToFront")
+        except Exception:
+            pass
+        try:
+            client.call("DOM.enable")
         except Exception:
             pass
         before = client.call(
@@ -286,21 +361,25 @@ def _reload_pathofexile_page(cdp_base):
         client.call("Page.reload", {"ignoreCache": True})
         expression = r"""(() => {
           const title = String(document.title || '');
-          const text = String(document.body ? document.body.innerText : '').slice(0, 800);
-          const challenge = /Just a moment|Verify you are human|Checking your browser|Attention Required/i.test(title + ' ' + text)
-            || !!document.querySelector('iframe[src*="challenges.cloudflare.com"], iframe[src*="turnstile"]');
+          const text = String(document.body ? document.body.innerText : '').slice(0, 1000);
+          const hasChlOpt = typeof window._cf_chl_opt !== 'undefined';
+          const challengeFrame = !!document.querySelector('iframe[src*="challenges.cloudflare.com"], iframe[src*="turnstile"]');
+          const challengeText = /Just a moment|Verify you are human|Checking your browser|Attention Required|請稍候|请稍候|正在執行安全驗證|正在验证|正在檢查|正在检查/i.test(title + ' ' + text);
           return {
             ready: document.readyState === 'complete',
             hasTitle: title.length > 0,
-            challenge,
+            challenge: hasChlOpt || challengeFrame || challengeText,
             timeOrigin: performance.timeOrigin
           };
         })()"""
-        deadline = time.time() + 30.0
+        deadline = time.time() + 45.0
         saw_challenge = False
         normal_since = None
         stable_since = None
         last_pair = None
+        challenge_origin = None
+        last_click_at = 0.0
+        click_attempts = 0
         while time.time() < deadline:
             now = time.time()
             try:
@@ -317,6 +396,18 @@ def _reload_pathofexile_page(cdp_base):
                     normal_since = None
                     stable_since = None
                     last_pair = None
+                    origin = value.get("timeOrigin")
+                    if origin != challenge_origin:
+                        challenge_origin = origin
+                        last_click_at = 0.0
+                        click_attempts = 0
+                    if click_attempts < 2 and now - last_click_at >= 5.0:
+                        if _click_turnstile(client):
+                            last_click_at = time.time()
+                            click_attempts += 1
+                        else:
+                            # The Turnstile iframe is still loading; retry soon.
+                            last_click_at = now - 4.5
                 elif value.get("ready") and value.get("hasTitle") and value.get("challenge") is False:
                     if normal_since is None:
                         normal_since = now
@@ -357,7 +448,6 @@ def _reload_pathofexile_page(cdp_base):
                 _request_json(cdp_base + "/json/close/" + urllib.parse.quote(str(created_id), safe=""))
             except Exception:
                 pass
-
 
 def fetch_cookies(cdp_base):
     cdp_base = cdp_base.rstrip("/")
