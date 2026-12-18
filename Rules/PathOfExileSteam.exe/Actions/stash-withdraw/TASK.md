@@ -50,3 +50,8 @@ that appears or disappears between checks. The 1500 ms source window
 starts before moving back to the final target and includes hover settling,
 measurement and copying. All observations still count toward the original
 300 second page deadline. No extension or replay after expiry.
+
+The standalone and stash-sale paths share begin_withdrawal, preflight
+and withdraw_page. A batch pins the first observation of each page to
+the most recent selection or previous page result. Every new page owns
+its own 300 second clock. Preflight never authorizes a later click alone.

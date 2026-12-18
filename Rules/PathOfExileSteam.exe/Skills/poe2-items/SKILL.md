@@ -38,8 +38,11 @@ and permission for pointer and clipboard use. Never repeat a pending click.
    fingerprint and stock panel before a single mapped Ctrl+left-click.
    Require SOLD and exact footprint removal with other cells unchanged.
    Never retry. Only use PREVIEW for a quote or price-dependent decision.
-7. After the last verified sale run [close-vendor](../../Actions/close-vendor/TASK.md)
-   with empty inputs. Verify HUD. A failed close never justifies another sale.
+7. After the last verified sale run [vendor-trade](../../Actions/vendor-trade/TASK.md)
+   with mode CLOSE. HTTP 202 starts the stream. Wait for COMPLETED with
+   verified HUD. A failed close never justifies another sale.
+   The older close-vendor alias delegates to the same operation. Never try
+   the alias after a failed or uncertain close.
 
 For backpack-only sales start at step 4. For withdrawal alone stop after
 step 2. A request to inspect or transfer does not authorize sale.

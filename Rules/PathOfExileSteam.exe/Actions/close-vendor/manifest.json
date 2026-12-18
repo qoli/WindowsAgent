@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 4,
+  "version": 5,
   "title": "Close the vendor and dismiss Doryani dialogue",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

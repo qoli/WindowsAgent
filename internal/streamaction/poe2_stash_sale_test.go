@@ -12,6 +12,8 @@ import (
 )
 
 type saleWorld struct {
+	children                                        []string
+	uiReads, copies                                 int
 	tab                                             int
 	stash                                           *cleanupUI
 	shop                                            *vendorUI
@@ -21,13 +23,35 @@ type saleWorld struct {
 }
 
 func (w *saleWorld) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	switch id {
+	case "poe2/open-stash", "poe2/select-stash-tab", "poe2/close-panel", "poe2/vendor-trade":
+		path, err := filepath.Abs(filepath.Join("../../Rules/PathOfExileSteam.exe/Actions", strings.TrimPrefix(id, "poe2/")))
+		if err != nil {
+			return nil, err
+		}
+		pkg, err := Load(path)
+		if err != nil {
+			return nil, err
+		}
+		w.children = append(w.children, id)
+		return (Runner{Sleep: immediateSleep}).Run(ctx, pkg, in, w, &fixtureReporter{})
+	}
 	if !w.closed {
 		if w.tab == 0 {
 			w.tab = 2
 		}
 		switch id {
 		case "poe2/snapshot-panel", "poe2/observe-ui":
-			return json.Marshal(snapshotObject{"panel": "STASH", "section": 0, "selected": w.tab, "tabCount": 5, "layout": "NORMAL", "processId": 7, "capturedAt": w.stash.stamp(), "inputMode": "KEYBOARD"})
+			stamp := w.stash.stamp()
+			w.uiReads++
+			if w.shop.fault == "stale-page" && w.uiReads == 2 {
+				stamp = "1970-01-01T00:00:00Z"
+			}
+			out := snapshotObject{"panel": "STASH", "section": 0, "selected": w.tab, "tabCount": 5, "layout": "NORMAL", "processId": 7, "capturedAt": stamp, "inputMode": "KEYBOARD"}
+			if id == "poe2/observe-ui" {
+				out["source"] = "resident-wgc"
+			}
+			return json.Marshal(out)
 		case "poe2/snapshot-key":
 			if in["key"] == "RIGHT" || in["key"] == "LEFT" {
 				if in["key"] == "RIGHT" {
@@ -64,10 +88,15 @@ func (w *saleWorld) Call(ctx context.Context, id string, in snapshotObject) (jso
 	}
 	if id == "poe2/gear-copy" {
 		hash := cleanupHash(1)
+		w.copies++
+		name := "同名測試"
+		if w.shop.fault == "late-name" && w.copies > 1 {
+			name = "其他名稱"
+		}
 		if w.shop.fault == "swap" {
 			hash = cleanupHash(2)
 		}
-		return json.Marshal(snapshotObject{"status": "FRESH", "fingerprint": hash, "fields": []string{"手套", "稀有", "同名測試"}, "sections": [][]string{{},
+		return json.Marshal(snapshotObject{"status": "FRESH", "fingerprint": hash, "fields": []string{"手套", "稀有", name}, "sections": [][]string{{},
 			{"物品等級: 15"}}})
 	}
 	if id == "poe2/locate-text" && in["region"] == "NAMEPLATES" && w.shop.sales == 1 && (w.shop.fault == "no-label" || (w.shop.fault == "late-label" && !w.labelLag)) {
@@ -105,6 +134,10 @@ func (w *saleWorld) Call(ctx context.Context, id string, in snapshotObject) (jso
 			return nil, err
 		}
 		out["titleAt"] = out["capturedAt"]
+		out["selected"], out["tabCount"], out["layout"], out["section"] = 0, 0, "NONE", 0
+		if w.shop.fault == "stale-shop" && len(w.children) == 3 {
+			out["titleAt"] = "1970-01-01T00:00:00Z"
+		}
 		return json.Marshal(out)
 	}
 	return r, err
@@ -150,6 +183,9 @@ func TestPoE2StashSale(t *testing.T) {
 		{"missing-origin", 0, 0, "SALE_ORIGIN"},
 		{"approval", 0, 0, "schema"},
 		{"swap", 1, 0, "SALE_TARGET_CHANGED"},
+		{"late-name", 1, 0, "VENDOR_ITEM_CHANGED"},
+		{"stale-page", 0, 0, "WITHDRAW_STALE_FRAME"},
+		{"stale-shop", 1, 0, "VENDOR_STALE"},
 		{"lost", 1, 1, "lost contact"},
 		{"bag", 1, 1, "VENDOR_BAG_DELTA"},
 		{"extra", 1, 1, "VENDOR_BAG_DELTA"},
@@ -224,6 +260,9 @@ func TestPoE2StashSale(t *testing.T) {
 			}
 			if pending != v.sales || (sold == 1) != (tc.want == "" || tc.fault == "no-label") || sold > 1 {
 				t.Fatalf("pending=%d sold=%d clicks=%d", pending, sold, v.sales)
+			}
+			if tc.fault == "" && strings.Join(w.children, ",") != "poe2/open-stash,poe2/close-panel,poe2/vendor-trade,poe2/vendor-trade" {
+				t.Fatal("expected real navigation children", w.children)
 			}
 			if w.escapes > 1 {
 				t.Fatal("replayed close")

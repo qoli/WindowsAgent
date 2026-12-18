@@ -103,15 +103,25 @@ def time_key(stamp):
         return job.fail(code="INVENTORY_TIME", message="Invalid UTC capture time")
     return whole + "." + (fraction + "000000000")[:9]
 
+def check_start(args, pid, stamp):
+    if pid != args.get("expectedProcessId", pid):
+        return job.fail(code="INVENTORY_PROCESS", message="Unexpected foreground at the first inventory frame")
+    first = time_key(stamp)
+    if "after" in args and first <= time_key(args["after"]):
+        return job.fail(code="INVENTORY_TIME", message="Inventory must postdate the preceding observation")
+    return first
+
 def main(ctx):
     if ctx.inputs["layout"] == "PROBE":
-        return probe()
+        result = probe()
+        check_start(ctx.inputs, result["processId"], result["capturedAt"])
+        return result
     pad = ctx.inputs["layout"] == "CONTROLLER"
     left, delta = (1676, 88) if pad else (1692, 0)
     pid, first, pixels = strip(left, 1132 + delta, 16)
+    previous = check_start(ctx.inputs, pid, first)
     if not rail(pixels):
         return job.fail(code="INVENTORY_RAIL", message="Open the selected inventory layout and clear overlays")
-    previous = time_key(first)
     cells, stamps = [], [first]
     for top in [816, 888, 956, 1028, 1096]:
         current, stamp, row = strip(left, top + delta, 12)

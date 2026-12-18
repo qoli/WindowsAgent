@@ -273,8 +273,10 @@ See [locate-text](../Actions/locate-text/TASK.md) for sampling and normalization
 ## Doryani and a single approved gold sale
 
 For a user-authorized end-to-end sale use [stash-sale](../Skills/poe2-items/SKILL.md#authorized-batch).
-Its [build script](stash_sale/build.py) links the standalone stages into one
-PC streaming package. Run it after a stage change and use `--check` in tests.
+The PC stream calls the navigation Actions directly. Its
+[build script](stash_sale/build.py) includes the same withdrawal, audit
+and sale functions as the standalone packages without rewriting them.
+Run it after a shared function or schema change and use `--check` in tests.
 The stream uses DIRECT without price or balance OCR. To sell an approved
 backpack item independently use mode DIRECT with the PREVIEW inputs below
 plus confirmation SELL_ONE_FOR_GOLD. Require SOLD and the exact bag change.
@@ -284,8 +286,9 @@ Use [the panel client](poe2_ui.py) with a fresh native capture for each
 operation. At the Traditional Chinese keyboard HUD near the hideout stash,
 `poe2/vendor-trade` uses `locate-text` for the NPC and option centres.
 Mode CHECK reads a visible dialogue twice without clicking. Mode OPEN accepts
-the HUD or an open dialogue. Use `poe2/close-vendor` with empty
-inputs from unobstructed stock or buyback. Neither action buys or sells. Example:
+the HUD or an open dialogue. Use mode CLOSE from unobstructed stock
+or buyback. The compatibility entry `poe2/close-vendor` with empty inputs
+delegates to CLOSE. Neither action buys or sells. Example:
 
 ```sh
 jq '{capture:., actionId:"poe2/vendor-trade", inputs:{mode:"OPEN"}}' frame.json |

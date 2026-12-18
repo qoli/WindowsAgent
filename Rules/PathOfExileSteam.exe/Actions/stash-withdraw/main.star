@@ -64,7 +64,8 @@ def board(s):
             slots.append(slot["state"])
     bag = []
     if s["mode"] == "WITHDRAW":
-        bag = sweep(s, action.call(id="poe2/inventory-grid", inputs={"layout": "KEYBOARD"}), 6)
+        bag = sweep(s, action.call(id="poe2/inventory-grid", inputs=dict(
+            layout="KEYBOARD", expectedProcessId=s["pid"], after=s["stamp"])), 6)
         if len(bag) != 60:
             fail("WITHDRAW_INCOMPLETE_BAG")
         # Retain raw UNKNOWN for stable comparisons. Only a complete, newly
@@ -372,11 +373,11 @@ def withdraw(s, args):
     event(s, "VERIFIED")
     return {"result": "VERIFIED", "items": moved, "verified": s["done"]}
 
-def begin(args):
+def begin_withdrawal(args, after=""):
     pid = args["expectedProcessId"]
     s = {"neighbors": {}, "started": task.elapsed_milliseconds(), "pid": pid, "mode": args["mode"], "layout": args["layout"], "index": args["tabIndex"],
          "size": 24 if args["layout"] == "QUAD" else 12, "modifier": args["modifier"],
-         "footer": {"expectedProcessId": pid, "x": 440, "y": 1136}, "stamp": "", "done": 0}
+         "footer": {"expectedProcessId": pid, "x": 440, "y": 1136}, "stamp": after, "done": 0}
     if s["mode"] == "WITHDRAW":
         if args["confirmation"] != "WITHDRAW_TO_BACKPACK_ONLY":
             fail("WITHDRAW_CONFIRMATION_REQUIRED")
@@ -387,10 +388,12 @@ def begin(args):
     s["stash"], s["bag"] = board(s)
     return s
 
-def main(ctx):
-    args = ctx.inputs
-    s = begin(args)
+def withdraw_page(args, after=""):
+    s = begin_withdrawal(args, after)
     result = review(s) if s["mode"] == "REVIEW" else withdraw(s, args)
     return dict(result, schemaVersion=1, source="resident-wgc", processId=s["pid"], layout=s["layout"],
                 tabIndex=s["index"], tabCount=s["tabs"], mode=s["mode"], modifier=s["modifier"],
                 verifiedAt=s["stamp"], elapsedMs=elapsed(s))
+
+def main(ctx):
+    return withdraw_page(ctx.inputs)

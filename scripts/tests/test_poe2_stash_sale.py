@@ -105,3 +105,19 @@ class StashSale(TestCase):
         self.req["items"].pop()
         with self.assertRaises(flow.StateError):
             flow.batches(self.req)
+
+    def test_private_stages_are_shared_verbatim(self):
+        import runpy
+        builder = runpy.run_path(str(RULE / "Tools/stash_sale/build.py"))
+        generated = builder["build"]()["main.star"]
+        names = set()
+        for stage in ("stash-withdraw", "backpack-audit", "vendor-sale"):
+            path = RULE / "Actions" / stage / "main.star"
+            definitions = builder["definitions"](path, names)
+            self.assertTrue(path.read_text().startswith(definitions))
+            self.assertIn(definitions, generated)
+            with self.assertRaisesRegex(ValueError, "duplicate definition"):
+                builder["definitions"](path, names)
+        for stage in ("open-stash", "select-stash-tab", "close-panel", "vendor-trade"):
+            self.assertIn(f'action.call(id="poe2/{stage}"', generated)
+        self.assertEqual(generated.count("def main(ctx):"), 1)

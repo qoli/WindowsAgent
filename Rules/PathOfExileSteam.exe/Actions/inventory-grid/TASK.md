@@ -26,3 +26,8 @@ neighbour deductions. Do not change EMPTY thresholds or infer identity.
 For a wide flask with all 180 samples lit, the same six-line blue test
 may instead match the outer in-cell pairs at offsets -34,-33 and +31,+32.
 Require all four samples on every line. This only establishes occupancy.
+
+When a caller has pinned foreground identity, supply expectedProcessId.
+Supply after with that PID to require a strictly newer UTC rail, including
+for PROBE. Reject a conflicting first sample before reading any row. These
+bounds apply across sweeps. The initial discovery sweep may omit both.

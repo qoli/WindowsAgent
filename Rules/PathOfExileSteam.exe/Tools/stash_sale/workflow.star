@@ -4,11 +4,17 @@ def stage(name, count):
 
 def select_page(panel, index, after):
     if panel["selected"] != index:
-        panel = select_stash_tab_main(dict(expectedProcessId=panel["processId"],expectedTab=panel["selected"],
-            tabCount=panel["tabCount"],tabIndex=index,after=after))
+        prior = panel
+        panel = action.call(id="poe2/select-stash-tab", inputs=dict(
+            expectedProcessId=prior["processId"], expectedTab=prior["selected"],
+            tabCount=prior["tabCount"], tabIndex=index, after=after))
+        if (panel["processId"] != prior["processId"] or panel["tabCount"] != prior["tabCount"] or
+            panel["capturedAt"][:-1] <= after[:-1]):
+            fail("SALE_TAB_CHANGED")
+        after = panel["capturedAt"]
     if panel["selected"] != index or panel["layout"] not in ["NORMAL","QUAD"]:
         fail("SALE_TAB")
-    return panel
+    return panel, after
 
 def withdrawal(panel, modifier, sources):
     return dict(expectedProcessId=panel["processId"],mode="WITHDRAW",modifier=modifier,
@@ -41,7 +47,7 @@ def main(ctx):
     if full and (slots != 60 or len(pages) != 1):
         fail("SALE_CAPACITY")
     stage("OPEN_STASH",0)
-    panel = open_stash_main(dict(expectedProcessId=pid))["opened"]
+    panel = action.call(id="poe2/open-stash", inputs=dict(expectedProcessId=pid))["opened"]
     tabs = panel["tabCount"]
     if panel["processId"] != pid or max(pages.keys()) > tabs:
         fail("SALE_TAB_MISSING")
@@ -54,21 +60,21 @@ def main(ctx):
         stage("PREFLIGHT",0)
         pending = []
         for index,entries in pages.items():
-            panel = select_page(panel,index,stamp)
+            panel, stamp = select_page(panel,index,stamp)
             request = withdrawal(panel,modifier,entries)
-            state = stash_withdraw_begin(request)
-            sources,_ = stash_withdraw_preflight(state,request)
+            state = begin_withdrawal(request, stamp)
+            sources,_ = preflight(state,request)
             plans[index] = (panel["layout"],sources)
             pending.extend(sources)
             stamp = state["stamp"]
-        stash_withdraw_room(state["bag"],pending)
+        room(state["bag"],pending)
     stage("WITHDRAW",0)
     for index,entries in pages.items():
-        panel = select_page(panel,index,stamp)
+        panel, stamp = select_page(panel,index,stamp)
         layout,sources = plans.get(index,(panel["layout"],entries))
         if layout != panel["layout"]:
             fail("SALE_TAB")
-        moved = stash_withdraw_main(withdrawal(panel,modifier,sources))
+        moved = withdraw_page(withdrawal(panel,modifier,sources), stamp)
         if moved["result"] != "VERIFIED" or moved["verifiedAt"][:-1] <= stamp[:-1]:
             fail("SALE_WITHDRAW")
         stamp = moved["verifiedAt"]
@@ -80,15 +86,16 @@ def main(ctx):
     if len(targets) != count:
         fail("SALE_COUNT")
     stage("CLOSE_STASH",0)
-    hud = close_panel_main(dict(expectedProcessId=pid,panel="STASH",after=stamp))
-    if hud["processId"] != pid or hud["inputMode"] != "KEYBOARD":
+    hud = action.call(id="poe2/close-panel", inputs=dict(expectedProcessId=pid,panel="STASH",after=stamp))
+    if hud["processId"] != pid or hud["panel"] != "HUD" or hud["inputMode"] != "KEYBOARD":
         fail("SALE_HUD")
     stage("OPEN_SHOP",0)
-    shop = vendor_trade_main(dict(expectedProcessId=pid, mode="OPEN"))
-    if shop["state"] != "SHOP" or shop["verifiedAt"][:-1] <= hud["capturedAt"][:-1]:
+    shop = action.call(id="poe2/vendor-trade", inputs=dict(
+        expectedProcessId=pid, mode="OPEN", after=hud["capturedAt"]))
+    if shop["processId"] != pid or shop["mode"] != "OPEN" or shop["state"] != "SHOP" or shop["verifiedAt"][:-1] <= hud["capturedAt"][:-1]:
         fail("SALE_SHOP")
     stage("AUDIT",0)
-    audit = backpack_audit_main(dict(expectedProcessId=pid,modifier=modifier))
+    audit = audit_backpack(dict(expectedProcessId=pid,modifier=modifier), shop["verifiedAt"])
     if audit["verifiedAt"][:-1] <= shop["verifiedAt"][:-1]:
         fail("SALE_STALE_AUDIT")
     seen = {}
@@ -113,10 +120,12 @@ def main(ctx):
         # Each audited footprint is in bounds and non-overlapping.
         stage("FULL_BAG",0)
     sold = []
+    stamp = audit["verifiedAt"]
     for name,target in zip(names,targets):
         stage("SELL",len(sold))
-        result = vendor_sale_main(dict(expectedProcessId=pid,modifier=modifier,item=target,
-            mode="DIRECT",auditedUnknown=covered,confirmation="SELL_ONE_FOR_GOLD",reviewedAt=audit["verifiedAt"]))
+        result = sell_one(dict(expectedProcessId=pid,modifier=modifier,item=target,
+            mode="DIRECT",confirmation="SELL_ONE_FOR_GOLD",reviewedAt=stamp), covered, name)
+        stamp = result["verifiedAt"]
         if result["result"] != "SOLD" or result["name"] != name:
             fail("SALE_RECEIPT")
         sold.append(result)
@@ -124,8 +133,9 @@ def main(ctx):
         cleared = [origin+y*12+x for y in range(target["height"]) for x in range(target["width"])]
         covered = [i for i in covered if i not in cleared]
     stage("CLOSE_SHOP",len(sold))
-    closed = close_vendor_main(dict(expectedProcessId=pid))
-    if closed["state"] != "HUD" or closed["verifiedAt"][:-1] <= sold[-1]["verifiedAt"][:-1]:
+    closed = action.call(id="poe2/vendor-trade", inputs=dict(
+        expectedProcessId=pid, mode="CLOSE", after=stamp))
+    if closed["processId"] != pid or closed["mode"] != "CLOSE" or closed["state"] != "HUD" or closed["verifiedAt"][:-1] <= sold[-1]["verifiedAt"][:-1]:
         fail("SALE_CLOSE")
     stage("VERIFIED",len(sold))
     return dict(processId=pid, source="resident-wgc", result="VERIFIED",state="HUD",

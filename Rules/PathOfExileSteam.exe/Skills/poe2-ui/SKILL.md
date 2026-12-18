@@ -27,12 +27,17 @@ a scan or a transfer to get a UI side effect.
 | Observe only | poe2/observe-ui | {}. No input. Report panel, inputMode, selected, tabCount, layout and section. |
 | Switch to keyboard | poe2/ensure-keyboard-ui | {}. Start on HUD or recognized keyboard sheet or stash. |
 | Open character | poe2/open-character | {}. From HUD, sheet or keyboard stash. Can close the stash and switch mode. |
-| Close Doryani and return to HUD | poe2/close-vendor | {}. Verified stock or buyback only. |
+| Close Doryani and return to HUD | poe2/vendor-trade | {"mode":"CLOSE"}. Verified stock or buyback only. |
 | Open backpack | poe2/open-inventory | {}. Keyboard HUD or keyboard backpack only. |
 | Open personal stash | poe2/open-stash | {}. Stand beside a visible personal stash on HUD or start on that stash. Can switch mode. |
 | Close one | poe2/close-panel | {"panel":"INVENTORY"} or CHARACTER or STASH. Require the exact panel. For either backpack layout verify it is standalone. |
 | Select pinned tab | poe2/select-stash-tab | {"expectedTab":7,"tabCount":18,"tabIndex":2} uses observed row 7 of 18 and target 2. |
 | Select special header | poe2/select-stash-section | {"expectedTab":2,"tabCount":18,"layout":"FRAGMENTS","section":3}. FRAGMENTS 1–3 or SOCKETABLES 1–5. |
+
+The Doryani close uses a linear Streaming Action. HTTP 202 acknowledges
+acceptance only. Retain the invocation ID and cursor, follow the stream to
+one terminal event and require COMPLETED with mode CLOSE and state HUD.
+Never follow a failed or uncertain close with the close-vendor alias.
 
 Only observe-ui is read-only. Other commands can send keys, click a label
 or move the pointer. None copy or move items. Never substitute Escape,

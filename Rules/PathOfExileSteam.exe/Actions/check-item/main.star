@@ -21,7 +21,8 @@ def observe(s):
     r, c = a["row"]-1, a["column"]-1
     bag = a["side"] == "BACKPACK"
     if bag:
-        obs = action.call(id="poe2/inventory-grid", inputs={"layout": "KEYBOARD"})
+        obs = action.call(id="poe2/inventory-grid", inputs=dict(
+            layout="KEYBOARD", expectedProcessId=s["pid"], after=s["at"]))
     else:
         layout = "NORMAL" if s["size"] == 12 else ("QUAD_TOP" if r < 12 else "QUAD_BOTTOM")
         obs = action.call(id="poe2/stash-grid", inputs=dict(layout=layout))

@@ -26,13 +26,13 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 	t := v.stamp()
 	o := snapshotObject{"capturedAt": t, "processId": 7, "source": "resident-wgc"}
 	switch id {
-	case "poe2/locate-text":
-		root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/locate-text")
+	case "poe2/locate-text", "poe2/vendor-trade":
+		root, _ := filepath.Abs(filepath.Join("../../Rules/PathOfExileSteam.exe/Actions", strings.TrimPrefix(id, "poe2/")))
 		pkg, err := Load(root)
 		if err != nil {
 			return nil, err
 		}
-		return (Runner{}).Run(ctx, pkg, in, v, &fixtureReporter{})
+		return (Runner{Sleep: immediateSleep}).Run(ctx, pkg, in, v, &fixtureReporter{})
 	case "poe2/observe-ui":
 		o["panel"] = "HUD"
 		if v.state == "SHOP" || v.state == "BUYBACK" {

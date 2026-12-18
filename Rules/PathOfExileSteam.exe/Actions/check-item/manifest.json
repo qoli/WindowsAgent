@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 3,
+  "version": 4,
   "title": "Check one reviewed stash or backpack cell without clicking",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

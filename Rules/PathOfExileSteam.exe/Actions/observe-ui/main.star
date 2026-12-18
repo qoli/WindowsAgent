@@ -8,7 +8,7 @@ def main(ctx):
     p = dict(p, source="resident-wgc")
     if p["panel"] in ["STASH", "CHARACTER"]:
         return p
-    rails = action.call(id="poe2/inventory-grid", inputs={"layout": "PROBE"})
+    rails = action.call(id="poe2/inventory-grid", inputs=dict(layout="PROBE", expectedProcessId=pid))
     if rails["processId"] != pid:
         fail("SNAPSHOT_PID_CHANGED")
     stamp = rails["capturedAt"]

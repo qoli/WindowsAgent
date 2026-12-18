@@ -15,33 +15,17 @@
       "additionalProperties": false,
       "required": [
         "phase",
-        "capturedAt",
-        "gold",
-        "price"
+        "capturedAt"
       ],
       "properties": {
         "phase": {
-          "enum": [
-            "CLOSE",
-            "GOODBYE",
-            "VERIFIED"
-          ]
+          "const": "VERIFIED"
         },
         "capturedAt": {
           "type": "string",
           "minLength": 20,
           "maxLength": 48,
           "pattern": "Z$"
-        },
-        "gold": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 999999999
-        },
-        "price": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9999999
         }
       }
     }

@@ -20,3 +20,9 @@ and invalid geometry. Verify keyboard inventory and stock on opening.
 The stock tab, inventory and non-text close icon retain native panel checks.
 On close verify HUD, no dialogue and visible NPC label. A failed final
 check cannot undo an earlier click. Inspect the current state before acting.
+
+This Action owns opening, checking and closing the shop. CLOSE is the
+canonical exit. The older poe2/close-vendor entry delegates to it. An
+optional after timestamp requires the first observation to follow the
+previous operation before any click. The first title and last rail of
+each UI observation must both belong to the pinned PID and advance.

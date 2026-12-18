@@ -12,7 +12,8 @@ def main(ctx):
     for attempt in range(1, 4):
         if previous:
             task.sleep(milliseconds=120)
-        obs = action.call(id="poe2/inventory-grid", inputs={"layout": "KEYBOARD"})
+        obs = action.call(id="poe2/inventory-grid", inputs=dict(
+            layout="KEYBOARD", expectedProcessId=a["expectedProcessId"], after=after))
         if obs["processId"] != a["expectedProcessId"]:
             fail("BACKPACK_PID_CHANGED")
         times, cells = obs["times"], obs["cells"]

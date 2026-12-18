@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 2,
+  "version": 3,
   "title": "Audit individual keyboard backpack items and their footprints",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

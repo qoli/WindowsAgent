@@ -5,7 +5,9 @@ def observe(s):
 
 def fresh(s, r):
     t = r["capturedAt"]
-    if r["processId"] != s["pid"] or not t.endswith("Z") or r.get("titleAt", t)[:-1] <= s["at"][:-1]:
+    first = r.get("titleAt", t)
+    if (r["processId"] != s["pid"] or not first.endswith("Z") or not t.endswith("Z") or
+        first[:-1] <= s["at"][:-1] or t[:-1] < first[:-1]):
         fail("VENDOR_STALE")
     s["at"] = t
 
@@ -120,7 +122,7 @@ def close_shop(s):
 
 def main(ctx):
     mode = ctx.inputs["mode"]
-    s = {"pid":ctx.inputs["expectedProcessId"],"at":""}
+    s = {"pid":ctx.inputs["expectedProcessId"],"at":ctx.inputs.get("after", "")}
     if mode == "CHECK":
         verify_dialogue(s,"CHECK")
         state = "DIALOGUE"

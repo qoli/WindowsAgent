@@ -28,3 +28,9 @@ For all modes this is one item per invocation. A supervisor may stop between sal
 Inside the selected rectangle only, UNKNOWN requires the same guarded footprint and fresh fingerprint as occupied cells. Require exact EMPTY after sale.
 
 After one click, allow two more stock and grid observations 200 ms apart for unchanged or partially cleared target cells. Other changes fail immediately. Within stash-sale only, unrelated UNKNOWN cells are allowed solely when covered by the same audit and unchanged across the sale.
+
+The standalone entry owns its opening and audit invocation IDs. The shared
+sell_one operation accepts audited coverage and a required name only from
+the in-memory batch workflow. Neither can be supplied as an undeclared
+standalone input. The last source copy must match the supplied batch name
+and fingerprint before clicking.

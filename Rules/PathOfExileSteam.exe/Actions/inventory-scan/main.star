@@ -10,7 +10,10 @@ def progress(phase, index, copied):
     })
 
 def sweep(layout, previous=None):
-    obs = action.call(id="poe2/inventory-grid", inputs={"layout": layout})
+    args = dict(layout=layout)
+    if previous:
+        args.update(expectedProcessId=previous["processId"], after=previous["times"][-1])
+    obs = action.call(id="poe2/inventory-grid", inputs=args)
     if previous:
         if obs["processId"] != previous["processId"]:
             fail("Inventory PID changed")

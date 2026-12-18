@@ -18,10 +18,16 @@ and QUICK_CLICK, ITEM_VERIFIED, SALE_PENDING and SOLD. A lost or cancelled
 stream may have transferred or sold some items. Inspect current evidence,
 never replay a click or batch. Close failure cannot undo prior sales.
 
-The linked package contains only finite child calls. Rebuild with
-python3 Tools/stash_sale/build.py from this Rule workspace after stage changes.
-The generator namespaces stage functions and composes schemas. The parent
-invocation replaces separate receipt IDs. The audit clock starts at audit.
+Open the stash, switch tabs, close the panel and open or close the shop
+through their own linear Actions. Follow action.child events for navigation.
+The parent pins each handoff to the last observation. It uses the same
+withdrawal, audit and sale functions as the standalone entries. Keep raw
+inspection results, coverage and page plans local to this invocation.
+The parent owns the batch receipt. The audit clock starts at audit.
+
+Rebuild with python3 Tools/stash_sale/build.py from this Rule workspace
+when changing those three shared stages, schemas or workflow.star. The
+builder copies the shared definitions verbatim and rejects collisions.
 
 Verify uncertain destination cells by origin, hover extent and fresh fingerprint, never by icon appearance alone.
 

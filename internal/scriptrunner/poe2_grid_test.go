@@ -288,3 +288,37 @@ func TestPoE2ShadedHelmet(t *testing.T) {
 		})
 	}
 }
+
+func TestPoE2InventorySweepPins(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/inventory-grid")
+	pkg, err := scriptpackage.Load(root, "poe2/inventory-grid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, after string
+		pid, calls  int
+	}{
+		{"newer", "2025-12-31T23:59:59.999999999Z", 7, 6},
+		{"equal", "2026-01-01T00:00:00.000000000Z", 7, 1},
+		{"older", "2026-01-01T00:00:00.001Z", 7, 1},
+		{"wrong-pid", "2025-12-31T23:59:59Z", 8, 1},
+		{"no-pid", "2025-12-31T23:59:59Z", 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &gridBroker{}
+			r, err := New(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in := map[string]any{"layout": "KEYBOARD", "after": tc.after}
+			if tc.pid != 0 {
+				in["expectedProcessId"] = tc.pid
+			}
+			_, err = r.Run(context.Background(), pkg, in)
+			if (err == nil) != (tc.calls == 6) || b.calls != tc.calls {
+				t.Fatalf("calls=%d err=%v", b.calls, err)
+			}
+		})
+	}
+}

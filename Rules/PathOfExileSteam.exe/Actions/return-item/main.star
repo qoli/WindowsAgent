@@ -33,7 +33,8 @@ def sweep(s, obs, frames, count):
 
 def board(s):
     panel(s)
-    bag = sweep(s, action.call(id="poe2/inventory-grid", inputs=dict(layout="KEYBOARD")), 6, 60)
+    bag = sweep(s, action.call(id="poe2/inventory-grid", inputs=dict(
+        layout="KEYBOARD", expectedProcessId=s["pid"], after=s["at"])), 6, 60)
     stash = []
     n, pitch = s["n"], 840//s["n"]
     for layout in (["QUAD_TOP", "QUAD_BOTTOM"] if n == 24 else ["NORMAL"]):

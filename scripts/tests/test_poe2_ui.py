@@ -78,6 +78,8 @@ class UI(unittest.TestCase):
             ("poe2/locate-text", dict(region="DIALOGUE", targets=["多里亞尼"])),
             (ui.VENDOR, dict(mode="PANEL")),
             ("poe2/vendor-trade", dict(mode="OPEN")),
+            ("poe2/vendor-trade", dict(mode="CLOSE")),
+            ("poe2/close-vendor", {}),
             ("poe2/select-stash-tab", dict(expectedTab=7, tabCount=18, tabIndex=2)),
         ]:
             finite = action in (ui.OBSERVE, ui.VENDOR, "poe2/locate-text")
