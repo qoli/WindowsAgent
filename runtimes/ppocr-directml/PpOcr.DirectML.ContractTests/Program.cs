@@ -203,7 +203,61 @@ var rectified = TextRegionDetector.Rectify(
     new[] { new PointD(0, 0), new PointD(1, 0), new PointD(1, 1), new PointD(0, 1) },
     480,
     48);
-Equal(rectified.Rgb.Length, 480 * 48 * 3, "rectified RGB length");
+Equal(rectified.Rgb.Length, 48 * 48 * 3, "rectified RGB length");
 Equal(rectified.RgbSha256.Length, 64, "rectified RGB SHA length");
 
-Console.WriteLine("18 PP-OCR DirectML contract tests passed");
+// Rectification already sampled at model height. Preserve every RGB sample
+// through normalization, including the last column before the padding.
+var squareInput = TextLineRecognizer.Preprocess(rectified, 48, 480);
+for (var y = 0; y < 48; y++)
+{
+    for (var x = 0; x < 48; x++)
+    {
+        for (var c = 0; c < 3; c++)
+        {
+            var value = rectified.Rgb[(y * 48 + x) * 3 + c];
+            Equal(squareInput[0, c, y, x], (float)(value / 127.5 - 1), "rectified RGB sample");
+        }
+    }
+}
+
+// Exercise the actual detector-to-recognizer handoff. Black source pixels
+// normalize to -1, so padding with black RGB cannot pass the zero checks.
+var solid = new CapturedRegion(256, 128, new byte[256 * 128 * 3], new string('0', 64));
+void CheckLine(PointD[] corners, int expectedWidth, string label)
+{
+    var line = TextRegionDetector.Rectify(solid, corners, 480, 48);
+    Equal(line.Width, expectedWidth, label + " content width");
+    Equal(line.Height, 48, label + " content height");
+    Equal(line.Rgb.Length, expectedWidth * 48 * 3, label + " RGB length");
+    var input = TextLineRecognizer.Preprocess(line, 48, 480);
+    Equal(input.Dimensions.SequenceEqual(new[] { 1, 3, 48, 480 }), true, label + " shape");
+    for (var channel = 0; channel < 3; channel++)
+    for (var y = 0; y < 48; y++)
+    for (var x = 0; x < 480; x++)
+    {
+        if (input[0, channel, y, x] != (x < expectedWidth ? -1f : 0f))
+            throw new Exception($"{label} unexpected content or padding at {channel},{y},{x}");
+    }
+}
+
+CheckLine([new(0, 0), new(59, 0), new(59, 32), new(0, 32)], 89, "short label");
+CheckLine([new(40, 50), new(15, 0), new(0, 20), new(55, 30)], 96, "slanted shuffled label");
+CheckLine([new(20, 0), new(60, 40), new(40, 60), new(0, 20)], 96, "diagonal label");
+CheckLine([new(0, 40), new(40, 0), new(60, 20), new(20, 60)], 96, "ascending diagonal label");
+CheckLine([new(2, 0), new(38, 0), new(40, 20), new(0, 20)], 96, "clipped trapezoid");
+CheckLine([new(0, 0), new(200, 0), new(200, 20), new(0, 20)], 480, "exact fit");
+CheckLine([new(0, 0), new(240, 0), new(240, 20), new(0, 20)], 480, "over width");
+CheckLine([new(0, 0), new(1, 0), new(1, 96), new(0, 96)], 1, "narrow");
+
+foreach (var end in new[] { new PointD(0, 0), new PointD(double.NaN, 1) })
+{
+    try
+    {
+        TextRegionDetector.Rectify(solid, [new(0, 0), end, new(40, 20), new(0, 20)], 480, 48);
+        throw new Exception("invalid recognition quad accepted");
+    }
+    catch (ContractException) { }
+}
+
+Console.WriteLine("PP-OCR DirectML contract tests passed");

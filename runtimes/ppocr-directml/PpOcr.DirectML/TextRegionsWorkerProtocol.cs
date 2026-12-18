@@ -111,8 +111,8 @@ public static class TextRegionsWorkerProtocol
                     var line = TextRegionDetector.Rectify(
                         request.Region,
                         detected.Points,
-                        config.RecognitionModel.InputWidth,
-                        config.RecognitionModel.InputHeight);
+                        maxWidth: config.RecognitionModel.InputWidth,
+                        height: config.RecognitionModel.InputHeight);
                     var recognition = recognizer.Recognize(line);
                     recognitionPreprocessMs += recognition.PreprocessMs;
                     recognitionInferenceMs += recognition.InferenceMs;

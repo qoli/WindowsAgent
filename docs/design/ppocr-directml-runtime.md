@@ -109,6 +109,23 @@ display value. Otherwise it reports `UNKNOWN`; Player Journal, `Status.json`, an
 throttle are not fallback sources. The detector-based speed Action remains a
 separate diagnostic and is not in the fixed-coordinate pipeline.
 
+### Detected line proportions
+
+Order the four finite corners clockwise around their convex hull. When
+two corners tie for the smallest sum of coordinates at 45 degrees, start
+with the longer outgoing edge to preserve the line direction. Reject
+degenerate quadrilaterals before sampling.
+
+For each ordered text quadrilateral, measure the longer of the two opposing
+edges in each direction. The rectifier samples RGB at model height and at
+the ceiling of the scaled line width, bounded to 1 through the model width.
+For example, a 59×32 box occupies 89 columns at height 48. The line
+recognizer fills the rest of the 480-column tensor with normalized zeros.
+Black RGB would normalize to −1. Lines wider than 10:1 retain the existing
+width cap and are compressed horizontally. Detection coordinates, the fixed
+ONNX input shape and the single recognition per detected box are unchanged.
+Rule-declared line refinement remains a separate same-frame operation.
+
 ## Rule lifecycle
 
 Rule schema version 7 declares worker residency independently from Action and

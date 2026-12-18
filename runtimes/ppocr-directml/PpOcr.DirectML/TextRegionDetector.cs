@@ -272,13 +272,30 @@ public sealed class TextRegionDetector : IDisposable
             .ToArray();
     }
 
-    public static CapturedRegion Rectify(CapturedRegion source, IReadOnlyList<PointD> points, int width, int height)
+    public static CapturedRegion Rectify(CapturedRegion source, IReadOnlyList<PointD> points, int maxWidth, int height)
     {
-        if (points.Count != 4 || width <= 0 || height <= 0)
+        if (points.Count != 4 || maxWidth <= 0 || height <= 0)
         {
             throw new ContractException("text quadrilateral and positive output dimensions are required");
         }
-        var ordered = OrderClockwise(points.ToArray());
+        if (points.Any(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y)))
+            throw new ContractException("text quadrilateral must have finite coordinates");
+
+        var ordered = OrderClockwise(points);
+        // Rectify only the line content. The recognizer pads the normalized
+        // tensor on the right. Stretching here would lose the original aspect.
+        static double Edge(PointD a, PointD b)
+        {
+            var delta = b - a;
+            var length = Math.Sqrt(Dot(delta, delta));
+            if (!double.IsFinite(length) || length <= 0)
+                throw new ContractException("text quadrilateral has an invalid edge");
+            return length;
+        }
+
+        var lineWidth = Math.Max(Edge(ordered[0], ordered[1]), Edge(ordered[3], ordered[2]));
+        var lineHeight = Math.Max(Edge(ordered[0], ordered[3]), Edge(ordered[1], ordered[2]));
+        var width = (int)Math.Clamp(Math.Ceiling(height * lineWidth / lineHeight), 1, maxWidth);
         var rgb = new byte[checked(width * height * 3)];
         for (var y = 0; y < height; y++)
         {
@@ -433,11 +450,21 @@ public sealed class TextRegionDetector : IDisposable
         {
             throw new ContractException("quadrilateral must contain exactly four points");
         }
-        var topLeft = points.MinBy(point => point.X + point.Y);
-        var bottomRight = points.MaxBy(point => point.X + point.Y);
-        var topRight = points.MinBy(point => point.Y - point.X);
-        var bottomLeft = points.MaxBy(point => point.Y - point.X);
-        return [topLeft, topRight, bottomRight, bottomLeft];
+        // Independent extrema can select one vertex twice on a 45-degree
+        // line. The hull is clockwise in image coordinates. Rotate it once
+        // to start at the top-left. At either diagonal, prefer the corner
+        // whose outgoing edge runs along the longer text axis.
+        var hull = ConvexHull(points);
+        if (hull.Count != 4)
+        {
+            throw new ContractException("text quadrilateral must have four distinct convex corners");
+        }
+        var first = Enumerable.Range(0, 4).MinBy(i =>
+        {
+            var edge = hull[(i + 1) % 4] - hull[i];
+            return (hull[i].X + hull[i].Y, -Dot(edge, edge), hull[i].Y);
+        });
+        return [hull[first], hull[(first + 1) % 4], hull[(first + 2) % 4], hull[(first + 3) % 4]];
     }
 
     private static void SampleBilinear(CapturedRegion source, double x, double y, byte[] target, int targetOffset)
