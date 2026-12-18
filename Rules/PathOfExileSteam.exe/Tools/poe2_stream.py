@@ -19,6 +19,7 @@ TERMINAL = {
 LABELS = {
     "poe2/close-vendor": "CLOSE_VENDOR",
     "poe2/vendor-trade": "VENDOR_TRADE",
+    "poe2/merchant-list": "MERCHANT_LIST",
     "poe2/vendor-sale": "VENDOR_SALE",
     "poe2/locate-gems": "LOCATE_GEMS",
     "poe2/withdraw-gems": "WITHDRAW_GEMS",
@@ -148,7 +149,7 @@ def invoke(
     map_refresh=False,
 ):
     label = LABELS[action]
-    if action in ("poe2/withdraw-gems", "poe2/vendor-sale") and inputs.get("mode") == "APPLY":
+    if action in ("poe2/withdraw-gems", "poe2/vendor-sale", "poe2/merchant-list") and inputs.get("mode") == "APPLY":
         generation(expected_version)
     if action == "poe2/map-waypoints":
         require(map_refresh is True, "MAP_EXPLICIT_REFRESH_REQUIRED")

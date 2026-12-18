@@ -1,0 +1,180 @@
+"""Offline merchant receipt, authorization and one-shot transport tests."""
+
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [
+    str(ROOT / "Rules/PathOfExileSteam.exe/Tools"),
+    str(ROOT / ".agents/skills/use-windows-pc/scripts"),
+]
+import poe2_merchant as m
+
+
+class Merchant(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime.now(timezone.utc)
+        self.version = dict(generation="a" * 64)
+        self.cap = dict(rule=self.version, foreground=dict(process_id=7))
+        self.item = dict(
+            inventoryRow=2, inventoryColumn=2, width=2, height=3, fingerprint="b" * 64
+        )
+        self.plan = dict(
+            item=self.item,
+            target=dict(row=1, column=5, tab="6"),
+            price=dict(currency="exalted", amount=2),
+            auditInvocationId="act_audit",
+        )
+        base = dict(source="resident-wgc", processId=7, modifier="CTRL")
+        self.rows = {
+            "act_audit": dict(
+                **base,
+                verifiedAt=self.stamp(90),
+                items=[dict(self.item, rarity="稀有")],
+            ),
+            "act_preview": dict(
+                **base,
+                **self.plan,
+                mode="PREVIEW",
+                result="PLANNED",
+                verifiedAt=self.stamp(30),
+            ),
+        }
+        receipts = patch.object(
+            m.stream,
+            "result",
+            side_effect=lambda action, ref: dict(
+                state="COMPLETED", output=self.rows[ref], ruleVersion=self.version
+            ),
+        )
+        receipts.start()
+        self.addCleanup(receipts.stop)
+
+    def stamp(self, seconds):
+        return datetime.fromtimestamp(
+            self.now.timestamp() - seconds, timezone.utc
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def request(self, **changes):
+        inputs = dict(
+            self.plan,
+            previewInvocationId="act_preview",
+            confirmation="LIST_ONE_FOR_EXALTED",
+        )
+        inputs.update(changes)
+        return dict(capture=self.cap, mode="APPLY", inputs=inputs)
+
+    def test_handoff(self):
+        args, ver = m.prepare(
+            dict(capture=self.cap, mode="PREVIEW", inputs=self.plan), self.now
+        )
+        self.assertIsNone(ver)
+        self.assertEqual(args["modifier"], "CTRL")
+        args, ver = m.prepare(self.request(), self.now)
+        self.assertEqual(ver, self.version)
+        self.assertEqual(args["reviewedAt"], self.stamp(30))
+
+    def test_refuse_substitutions(self):
+        for change in [
+            dict(confirmation="YES"),
+            dict(target=dict(self.plan["target"], column=6)),
+            dict(item=dict(self.item, fingerprint="c" * 64)),
+            dict(item=dict(self.item, inventoryRow=4)),
+            dict(target=dict(row=11, column=1, tab="6")),
+            dict(price=dict(currency="divine", amount=2)),
+            *[
+                dict(price=dict(currency="exalted", amount=v))
+                for v in [True, 1, 2.0, 3, 0]
+            ],
+        ]:
+            with self.subTest(change=change), self.assertRaises(m.StateError):
+                m.prepare(self.request(**change), self.now)
+
+    def test_stale(self):
+        self.rows["act_preview"]["verifiedAt"] = self.stamp(121)
+        with self.assertRaisesRegex(m.StateError, "LIST_STALE"):
+            m.prepare(self.request(), self.now)
+
+    def test_lost_response_never_reposts(self):
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.object(m, "state_root", return_value=Path(root)),
+            patch.object(
+                m,
+                "bind_capture",
+                return_value=(
+                    m.ACTION,
+                    dict(self.request()["inputs"], mode="APPLY"),
+                    self.version,
+                    self.now,
+                ),
+            ),
+            patch.object(m, "check_catalog"),
+            patch.object(m.stream, "invoke", side_effect=OSError()) as invoke,
+        ):
+            with self.assertRaises(OSError):
+                m.run(self.request())
+            with self.assertRaisesRegex(m.StateError, "LIST_ALREADY_RESERVED"):
+                m.run(self.request())
+            self.assertEqual(invoke.call_count, 1)
+
+    def test_confirm_editor_history(self):
+        req = self.request(
+            failedInvocationId="act_failed", confirmation="CONFIRM_OPEN_EDITOR"
+        )
+        req["mode"] = "CONFIRM_EDITOR"
+        self.cap.update(created_at=self.stamp(0), rule=dict(generation="d" * 64))
+        audit = self.rows["act_audit"]
+        audit["items"][0].update(
+            itemClass="頭部", name="護冠", sections=[["天冠"], ["護甲: 20"]]
+        )
+        audit["cells"] = [
+            "OCCUPIED" if i // 12 in (1, 2, 3) and i % 12 in (1, 2) else "EMPTY"
+            for i in range(60)
+        ]
+        failure = dict(
+            state="FAILED",
+            error="fail: LIST_EXPIRED_DIGIT_PENDING",
+            ruleVersion=self.version,
+            watch=dict(afterCursor=10),
+        )
+        events = [
+            dict(
+                type="action.poe2.merchant-list",
+                payload=dict(
+                    self.plan,
+                    phase=phase,
+                    modifier="CTRL",
+                    capturedAt=self.stamp(20 - i),
+                ),
+            )
+            for i, phase in enumerate(
+                ["CHECK", "PICK_PENDING", "PLACE_PENDING", "DIGIT_PENDING"]
+            )
+        ]
+        events.append(dict(type="action.failed", payload=dict(error=failure["error"])))
+        original = m.stream.result.side_effect
+        m.stream.result.side_effect = (
+            lambda action, ref: failure
+            if ref == "act_failed"
+            else original(action, ref)
+        )
+        with patch.object(
+            m.stream,
+            "read_history",
+            side_effect=lambda a, r, c, v, f: [f(e, r) for e in events],
+        ):
+            args, version = m.prepare(req, self.now)
+            self.assertIsNone(version)
+            self.assertEqual(args["bagAfter"], ["EMPTY"] * 60)
+            self.assertEqual(args["sourceItem"]["fields"], ["頭部", "稀有", "護冠"])
+            events[-2]["payload"]["phase"] = "CONFIRM_PENDING"
+            with self.assertRaisesRegex(m.StateError, "LIST_EDITOR_HISTORY"):
+                m.prepare(req, self.now)
+            failure["error"] = "fail: LIST_EXPIRED_CONFIRM_PENDING"
+            with self.assertRaisesRegex(m.StateError, "LIST_NOT_PRE_KEY"):
+                m.prepare(req, self.now)

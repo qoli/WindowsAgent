@@ -13,8 +13,10 @@ from poe2_rule import RULE, generation, precondition
 OBSERVE = "poe2/observe-ui"
 VENDOR = "poe2/observe-vendor"
 FINITE = "windows-composite-action-v1"
-READERS = {"poe2/locate-text": FINITE, OBSERVE: FINITE, VENDOR: "windows-observation-v1"}
+READERS = {"poe2/merchant-amount": "windows-observation-v1", "poe2/merchant-ocr": FINITE, "poe2/locate-text": FINITE, OBSERVE: FINITE, VENDOR: "windows-observation-v1"}
 PARAMETERS = {
+    "poe2/merchant-amount": ("headingX", "headingY"),
+    "poe2/merchant-ocr": ("region",),
     "poe2/locate-text": ("region", "targets"),
     OBSERVE: (),
     VENDOR: ("mode",),

@@ -321,3 +321,93 @@ two original receipts and the quote (120 seconds). It submits one
 click. On failure retain the invocation and last SALE_PENDING event, check
 both sides and the wallet. Only SOLD with matching delta and independent
 inspection proves success. Do not buy back or submit another item on error.
+
+### One merchant listing
+
+Use `Tools/harness.sh merchant-list < request.json` in the already-open
+Traditional Chinese keyboard merchant shop, 2560×1440, tab labelled `6`.
+Clear the filter and cursor and keep exclusive input. Start with a recent
+`poe2/backpack-audit` from this process and Rule generation. Choose one rare
+2×2 or 2×3 item and an empty 12×12 shop rectangle. Both origins are one-based
+top left. Only 1 or 2 exalted orbs per whole item are supported. No valuation.
+
+Send `capture` (fresh native capture metadata), `mode` (`PREVIEW`) and
+`inputs` as below, replacing the example identity and coordinates.
+
+```json
+{
+  "auditInvocationId": "act_example",
+  "item": {
+    "inventoryRow": 1, "inventoryColumn": 1, "width": 2, "height": 2,
+    "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "target": {"tab": "6", "row": 1, "column": 3},
+  "price": {"currency": "exalted", "amount": 1}
+}
+```
+
+Preview overwrites the clipboard and moves the pointer. Review the completed
+`PLANNED` receipt. With explicit approval, supply a fresh capture, set
+`mode` to `APPLY`, repeat all four inputs unchanged and add
+`previewInvocationId` and `confirmation` equal to `LIST_ONE_FOR_EXALTED`
+inside inputs. The audit expires after 600 seconds and the preview after
+120 seconds. Keep using the same Harness state directory. It reserves the
+preview under private `merchant-reservations` before POST, even if transport
+subsequently fails. Never remove a marker or replay an uncertain operation.
+
+Only `LISTED` establishes the observed offer, with no claim of a sale.
+After failure, inspect the invocation events, held cursor, bag, target and
+editor before further action. A pending command may have taken effect.
+Do not automatically cancel, relist or issue any further input.
+
+### Read merchant OCR without input
+
+With the desired screen already visible, use a fresh native capture and
+one fixed region per invocation from the executable workspace.
+
+```sh
+jq '{capture: ., actionId: "poe2/merchant-ocr", inputs: {region: "SHOP"}}' capture.json |
+  Tools/harness.sh ui | jq '.output | {region, capturedAt, nativeX, nativeY, scaleNumerator, scaleDenominator, regions}'
+```
+
+Use `EDITOR` for either price dialog. For a two-cell-wide item's tooltip,
+use `TIP00`, `TIP01`, `TIP02` from top to bottom for origin columns 1–6,
+or `TIP10`, `TIP11`, `TIP12` for columns 7–11. The native crop starts at
+y=184, 540 or 896 respectively. Each result preserves raw text, confidence
+and four crop-relative points. Multiply each coordinate by the scale ratio
+and add the native origin. Keep reports private. A failed merchant-list also
+records the editor and tooltip readings it used in `action.poe2.merchant-ocr`
+events before text checks. Inspect these events instead of replaying inputs.
+
+#### Existing price editor after a proven pre-key timeout
+
+Only for an unchanged, still-open editor after the terminal
+`LIST_EXPIRED_DIGIT_PENDING` guard stopped APPLY **before** pressing a key.
+Keep exclusive input. No cursor movement, re-opening or compensation.
+Review the original plan and authorize one editor confirmation. Supply a
+fresh capture after any Rule change, plus the original completed preview
+report and the failed invocation ID. Build the request locally with
+
+```sh
+jq -n --slurpfile cap capture.json --slurpfile prev preview.json --arg failed "$FAILED_ID" '
+  $prev[0] as $p | {capture:$cap[0], mode:"CONFIRM_EDITOR",
+    inputs: (($p.output | {auditInvocationId,item,target,price}) +
+      {previewInvocationId:$p.invocationId, failedInvocationId:$failed,
+       confirmation:"CONFIRM_OPEN_EDITOR"})}' > confirm-editor.json
+```
+
+Review the request, then invoke `Tools/harness.sh merchant-list` once with
+that JSON on stdin. The Harness verifies the failed journal and original
+same-generation audit and preview (up to one hour for historical identity),
+reserves the failed invocation once and binds live control to the current
+capture generation. It never sends a pickup or placement. Missing receipts,
+a changed editor, or any uncertainty after the key require manual inspection.
+
+For an already visible listing, `poe2/merchant-amount` through
+`Tools/harness.sh ui` accepts `headingX` and `headingY` at the native
+centre of the uniquely detected 詢求價格 heading. Use fresh capture metadata.
+It reads a single native frame and never moves the pointer. Inspect
+`state` and `reason`. Only ONE or TWO with MATCH establishes the local
+quantity. This diagnostic alone does not identify the item. Merchant-list
+requires the independent item and OCR checks and emits the native measurement
+as `action.poe2.merchant-amount`. Never relist after a failed postcondition.
