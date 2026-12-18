@@ -858,8 +858,21 @@ def main(ctx):
     for name,target in zip(names,targets):
         pos = (target["inventoryRow"],target["inventoryColumn"])
         matches = [v for v in audit["items"] if (v["inventoryRow"],v["inventoryColumn"]) == pos]
-        if pos in seen or len(matches) != 1 or matches[0]["name"] != name or any([matches[0][k] != v for k,v in target.items()]):
-            fail("SALE_TARGET_CHANGED")
+        reason = ""
+        if pos in seen or len(matches)>1:
+            reason = "DUPLICATE"
+        elif not matches:
+            gaps = [v["reason"] for v in audit["unresolved"] if (v["inventoryRow"],v["inventoryColumn"]) == pos]
+            reason = gaps[0] if gaps else "MISSING"
+        elif matches[0]["name"] != name:
+            reason = "NAME"
+        elif matches[0]["fingerprint"] != target["fingerprint"]:
+            reason = "FINGERPRINT"
+        elif (matches[0]["width"],matches[0]["height"]) != (target["width"],target["height"]):
+            reason = "SIZE"
+        if reason:
+            fail("SALE_TARGET_CHANGED origin=R%dC%d expected=%dx%d reason=%s" % (
+                pos[0],pos[1],target["width"],target["height"],reason))
         seen[pos] = True
     # Retain only uncertain cells actually covered by a verified hover/copy.
     covered = [i for i,v in enumerate(audit["cells"]) if v=="UNKNOWN" and audit["occupancy"][i]=="OCCUPIED"]

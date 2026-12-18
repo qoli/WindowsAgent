@@ -136,7 +136,7 @@ func (w *saleWorld) Call(ctx context.Context, id string, in snapshotObject) (jso
 		w.hudLag = true
 		return json.Marshal(snapshotObject{"panel": "STASH", "processId": 7, "inputMode": "KEYBOARD", "capturedAt": w.stash.stamp()})
 	}
-	if id == "poe2/stash-footprint" && in["column"] == int64(4) && w.shop.fault == "unresolved-other" {
+	if id == "poe2/stash-footprint" && (w.shop.fault == "audit-hole" || (in["column"] == int64(4) && w.shop.fault == "unresolved-other")) {
 		return json.Marshal(snapshotObject{"processId": 7, "capturedAt": w.shop.stamp(), "width": 0, "height": 0})
 	}
 	r, err := w.shop.Call(ctx, id, in)
@@ -220,7 +220,8 @@ func TestPoE2StashSale(t *testing.T) {
 		{"missing-origin", 0, 0, "SALE_ORIGIN"},
 		{"approval", 0, 0, "schema"},
 		{"disable-evidence", 0, 0, "schema"},
-		{"swap", 1, 0, "SALE_TARGET_CHANGED"},
+		{"swap", 1, 0, "SALE_TARGET_CHANGED origin=R1C1 expected=1x1 reason=FINGERPRINT"},
+		{"audit-hole", 1, 0, "SALE_TARGET_CHANGED origin=R1C1 expected=1x1 reason=SHAPE"},
 		{"late-name", 1, 0, "VENDOR_ITEM_CHANGED"},
 		{"stale-page", 0, 0, "WITHDRAW_STALE_FRAME"},
 		{"stale-shop", 1, 0, "VENDOR_STALE"},

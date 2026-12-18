@@ -1530,3 +1530,56 @@ func TestPoE2EndgameGrid(t *testing.T) {
 		})
 	}
 }
+
+func TestBackpackOccludedFootprint(t *testing.T) {
+	for _, tc := range []struct {
+		mode                                  string
+		width, height, row, col, wantW, wantH int
+	}{
+		{"shield", 2, 3, 1, 1, 2, 3}, {"staff", 1, 4, 1, 1, 1, 4}, {"behind", 2, 3, 3, 1, 0, 0}, {"below-hole", 2, 3, 3, 1, 0, 0},
+		{"hole", 2, 3, 1, 1, 0, 0}, {"one-side", 2, 3, 1, 1, 0, 0}, {"red", 2, 3, 1, 1, 0, 0}, {"noise", 2, 3, 1, 1, 0, 0},
+		{"weak-top", 2, 3, 1, 1, 0, 0}, {"weak-bottom", 2, 3, 1, 1, 0, 0}, {"inside", 2, 3, 2, 2, 0, 0},
+		{"last", 2, 3, 3, 11, 2, 3}, {"unguarded", 2, 3, 1, 1, 0, 0},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			f := &snapshotFrame{pixel: func(x, y int) int {
+				x -= 1696
+				y -= 788
+				if tc.mode == "last" {
+					x -= 700
+					y -= 140
+				}
+				if x < 0 || y < 0 || x >= 70*tc.width || y >= 70*tc.height || tc.mode == "red" {
+					return 0x570303
+				}
+				r := y / 70
+				if (r == 0 && tc.mode != "weak-top") || (r == tc.height-1 && tc.mode != "weak-bottom") {
+					return 0x064806
+				}
+				// Icon obscures both central cells. Each visible strip has 100
+				// green pixels but only 30 hits on the regular stride-two grid.
+				if tc.mode == "hole" || tc.mode == "below-hole" || tc.mode == "one-side" && x >= 70 {
+					return 0x101010
+				}
+				if tc.mode == "noise" && y%2 != 0 {
+					return 0x101010
+				}
+				if (x >= 2 && x < 7 || x >= 70*tc.width-7 && x < 70*tc.width-2) && y%70 >= 4 && y%70 < 24 {
+					return 0x064806
+				}
+				return 0x101010
+			}}
+			args := map[string]any{"row": tc.row, "column": tc.col, "layout": "BACKPACK", "checkOrigin": true}
+			if tc.mode == "unguarded" {
+				delete(args, "checkOrigin")
+			}
+			got, err := readSnapshotFrame(t, "stash-footprint", f, args)
+			if err != nil || got["width"] != float64(tc.wantW) || got["height"] != float64(tc.wantH) {
+				t.Fatal(got, err)
+			}
+			if (tc.mode == "behind" || tc.mode == "below-hole") && got["issue"] != "ABOVE_GUARD" {
+				t.Fatal(got)
+			}
+		})
+	}
+}

@@ -92,3 +92,7 @@ extend a deadline, retry a copy or change a click position.
 The embedded stash-withdraw stage uses the successful source measurement
 window, including centre restoration and copy, with a final 1500 ms
 guard immediately before input. No retry after expiry.
+
+SALE_TARGET_CHANGED reports the expected backpack origin, dimensions
+and failed check without the item description. A SHAPE gap is unresolved.
+Stop before sale and obtain a separate audit. Never repeat the withdrawal.

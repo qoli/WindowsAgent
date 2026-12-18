@@ -48,3 +48,14 @@ and below 10 percent in each on-grid exterior quadrant at the bottom right.
 Use the same native frame, including up to 40 percent of a cell beyond
 the right and bottom. Reject insufficient support as NON_RECTANGULAR.
 No corner result can clear an origin guard. Default measurement still requires a filled rectangle.
+
+For BACKPACK with checkOrigin, check up to three cells above the
+origin so an obscured middle cannot detach the bottom of a tall item.
+A coherent vertical green strip on either side blocks a guard and
+contradicts any measured rectangle that excludes that cell.
+Only when both end rows pass the original test in full, a missing
+interior cell can use its outer edge in the same frame. Require 80
+green pixels in the five-pixel strip inset two pixels, including 16
+consecutive rows of at least three hits. A single column can use either
+side. No red pixels, grid occupancy, item class or expected dimensions
+can fill a gap. This rule is shared by audit and pre-sale verification.

@@ -12,6 +12,25 @@ def highlighted(pixels, stride, start, pitch):
                     return True
     return False
 
+# Artwork can hide most of a middle cell. Only count a coherent green
+# strip along the outer side of the item, never red inventory backgrounds.
+def green_edge(pixels, stride, start, right):
+    offset = start + (63 if right else 2)
+    hits, run, longest = 0, 0, 0
+    for y in range(2, 68):
+        line = 0
+        for x in range(5):
+            p = pixels[offset + y*stride + x]
+            if p//65536 < 25 and p%256 < 25 and 42 <= p//256%256 and p//256%256 <= 90:
+                line += 1
+        hits += line
+        run = run+1 if line >= 3 else 0
+        longest = max(longest,run)
+    return hits >= 80 and longest >= 16
+
+def bag_guard(pixels, stride, start):
+    return green_edge(pixels,stride,start,False) or green_edge(pixels,stride,start,True)
+
 # Sample an inward L at each grid intersection. Mirror the offline inset
 # mask, with the first two pixels reserved for the grid line.
 def corner(pixels, stride, start, pitch, dx, dy, percent):
@@ -59,9 +78,11 @@ def main(ctx):
         if x:
             guards.append((x0-pitch, y0))
         if y:
-            guards.append((x0, y0-pitch))
+            # A lower fragment can be separated from its top by obscured
+            # rows. Look back through the maximum four-cell item height.
+            guards.append((x0, y0-pitch*(min(3,y) if bag else 1)))
     for gx, gy in guards:
-        boxes.append(region(gx, gy, pitch, pitch))
+        boxes.append(region(gx, gy, pitch, max(pitch,y0-gy)))
     refs = [{"x": l*3//4, "y": t*3//4, "w": w*3//4, "h": h*3//4} for l, t, w, h in boxes]
     s = observer.screen.read_regions(regions=refs, sampling="native")
     f, parts = s["frame"], s["regions"]
@@ -80,20 +101,45 @@ def main(ctx):
             return job.fail(code="STASH_FOOTPRINT_PIXELS", message="Invalid hover pixels")
         if i:
             gx, gy = guards[i-1]
-            if highlighted(im["pixels"], w, (gy-top)*w+gx-left, pitch):
-                guard = "BOTH_GUARDS" if guard else ("LEFT_GUARD" if gx < x0 else "ABOVE_GUARD")
+            for sy in range(gy, max(y0,gy+pitch), pitch):
+                k = (sy-top)*w+gx-left
+                if highlighted(im["pixels"], w, k, pitch) or (bag and bag_guard(im["pixels"],w,k)):
+                    guard = "BOTH_GUARDS" if guard else ("LEFT_GUARD" if gx < x0 else "ABOVE_GUARD")
+                    break
     left, top, w, h = boxes[0]
     pixels = parts[0]["image"]["pixels"]
     width, height, count = 0, 0, 0
     middle = 0
+    strong = {}
     for row in range(rows):
         for col in range(cols):
             offset = (y0-top+row*pitch)*w + x0-left+col*pitch
             if highlighted(pixels, w, offset, pitch):
                 width, height = max(width, col+1), max(height, row+1)
                 count += 1
+                strong[(row,col)] = True
                 if row == 1:
                     middle += col+1
+    guarded_bag = bag and ctx.inputs.get("checkOrigin") and not guard
+    if guarded_bag and count:
+        # A coherent extension contradicts a smaller solid rectangle.
+        for row in range(rows):
+            for col in range(cols):
+                if row >= height or col >= width:
+                    k = (y0-top+row*pitch)*w + x0-left+col*pitch
+                    if bag_guard(pixels,w,k):
+                        return dict(processId=fg["processId"],capturedAt=f["capturedAt"],width=0,height=0,issue="NON_RECTANGULAR")
+    if guarded_bag and count != width*height and height >= 3:
+        # Neither origin nor size may be inferred from a weak edge.
+        # Require both complete end rows and direct evidence for every
+        # intermediate cell in this same frame. Never span a blank gap.
+        if all([(r,c) in strong for r in [0,height-1] for c in range(width)]):
+            for row in range(1,height-1):
+                for col in range(width):
+                    if (row,col) not in strong:
+                        k = (y0-top+row*pitch)*w + x0-left+col*pitch
+                        if green_edge(pixels,w,k,col==1) or (width==1 and green_edge(pixels,w,k,True)):
+                            count += 1
     if corners:
         start = (y0-top)*w+x0-left
         candidates = []
