@@ -1,5 +1,9 @@
-def panel(args, index, after="", layout=""):
+def panel(args, index, after="", layout="", previous=None):
     inputs = {"expectedTab": {"index": index, "count": args["tabCount"]}}
+    # The pinned selector must not hide a still-visible original row.
+    # During a transition read the whole list, then check both permitted rows.
+    if previous:
+        inputs = {}
     if layout in ["CURRENCY", "GEMS_VISIBLE", "FRAGMENTS", "SOCKETABLES", "WAYSTONES"]:
         inputs["verifyLayout"] = layout
     p = action.call(id="poe2/snapshot-panel", inputs=inputs)
@@ -9,7 +13,12 @@ def panel(args, index, after="", layout=""):
         fail("SNAPSHOT_STALE_FRAME")
     if p["panel"] != "STASH" or p["inputMode"] != "KEYBOARD":
         fail("SNAPSHOT_PANEL_MISMATCH")
-    if p["tabCount"] != args["tabCount"] or p["selected"] != index:
+    if p["tabCount"] != args["tabCount"]:
+        fail("SNAPSHOT_TAB_CHANGED")
+    if previous and p["selected"] == previous["selected"]:
+        if p["layout"] != previous["layout"] or p["section"] != previous["section"]:
+            fail("SNAPSHOT_LAYOUT_CHANGED")
+    elif p["selected"] != index:
         fail("SNAPSHOT_TAB_CHANGED")
     if layout and layout != p["layout"]:
         fail("SNAPSHOT_LAYOUT_CHANGED")
@@ -41,7 +50,15 @@ def main(ctx):
         report(p, key)
         action.call(id="poe2/snapshot-key", inputs={"key": key})
         task.sleep(milliseconds=260)
-    p = panel(args, index, p["capturedAt"])
+    original = p
+    for attempt in range(3):
+        p = panel(args, index, p["capturedAt"], previous=original)
+        if p["selected"] == index:
+            break
+        if attempt == 2:
+            fail("SNAPSHOT_TAB_CHANGED")
+        report(p, "SETTLE")
+        task.sleep(milliseconds=160)
     if p["layout"] == "UNSUPPORTED":
         report(p, "SETTLE")
         task.sleep(milliseconds=160)

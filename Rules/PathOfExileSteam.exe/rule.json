@@ -613,6 +613,17 @@
       },
       "registrableAs": []
     },
+    "poe2/settled-backpack": {
+      "path": "Actions/settled-backpack",
+      "runtime": "windows-streaming-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
     "poe2/gem-window": {
       "path": "Actions/gem-window",
       "runtime": "windows-streaming-action-v1",

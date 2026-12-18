@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 1,
+  "version": 2,
   "title": "Select a fragment or socketable section",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

@@ -36,3 +36,12 @@ input error or cancellation. The host releases the mouse button. Inspect
 both panels and the cursor before any further action.
 
 Supply tabCount for a scrolled page to verify its complete rows and exact pinned list on every check.
+
+## Backpack evidence
+
+The preview proves the target vacancy. A complete grid is still required
+to exclude extra changes when placing the held gem.
+With the cursor stationary, poe2/settled-backpack can recheck transient
+UNKNOWN cells twice at 120 ms intervals. All known cells must stay fixed.
+Require all 60 cells resolved in one sweep before using the result.
+No item input is repeated.

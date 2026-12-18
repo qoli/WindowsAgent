@@ -52,10 +52,13 @@ def sweep(state, obs):
     return obs["cells"]
 
 def bag(state):
-    cells = sweep(state, action.call(id="poe2/inventory-grid", inputs={"layout": "KEYBOARD"}))
-    if len(cells) != 60 or "UNKNOWN" in cells:
+    obs = action.call(id="poe2/settled-backpack", inputs={
+        "expectedProcessId": state["pid"], "after": state["stamp"],
+    })
+    fresh(state, obs, obs["capturedAt"])
+    if "UNKNOWN" in obs["cells"]:
         fail("WITHDRAW_BAG_UNCERTAIN")
-    return cells
+    return obs["cells"]
 
 def occupancy(slots):
     if not slots or len(slots) > 84 or len(slots)%12:

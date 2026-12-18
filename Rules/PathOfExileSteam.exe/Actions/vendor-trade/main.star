@@ -31,17 +31,26 @@ def locate(s, region, words):
     fresh(s,result)
     if result["region"] != region or result["source"] != "PP-OCRv6/DirectML" or [m["target"] for m in result["matches"]] != words:
         fail("VENDOR_TEXT_SOURCE")
+    # Check the whole set before considering absence. Partial dialogue
+    # evidence may settle but must never authorize a nameplate click.
+    matches = result["matches"]
+    for state in ["AMBIGUOUS", "UNCERTAIN"]:
+        for match in matches:
+            if match["state"] == state:
+                fail("VENDOR_"+state+": "+match["target"])
     points = []
-    for match in result["matches"]:
-        if match["state"] == "AMBIGUOUS":
-            fail("VENDOR_AMBIGUOUS: "+match["target"])
+    for match in matches:
+        if match["state"] == "MISSING":
+            continue
         if match["state"] != "FOUND":
-            return None
+            fail("VENDOR_TEXT_SOURCE")
         b = match["box"]
         if b["bottom"]-b["top"] < 12 or b["bottom"]-b["top"] > 54 or b["right"]-b["left"] < 24:
             fail("VENDOR_TEXT_SIZE")
         points.append((b["x"],b["y"]))
-    return points
+    if not points:
+        return None
+    return points if len(points) == len(matches) else []
 
 def label(s):
     p = locate(s,"NAMEPLATES",["多里亞尼"])
@@ -55,7 +64,7 @@ def label(s):
 def dialogue(s, word):
     p = locate(s,"DIALOGUE",["多里亞尼",word])
     if not p:
-        return None
+        return p
     cx,cy = p[0]
     x,y = p[1]
     if not (1120 <= cx and cx <= 1300 and 490 <= cy and cy <= 630 and 1424 <= x and x <= 1600 and 735 <= y and y <= 945 and cy < y):
@@ -101,7 +110,7 @@ def close_shop(s):
         state = observe(s)["state"]
         if state not in ["UNKNOWN","DIALOGUE"]:
             fail("VENDOR_DIALOGUE_REMAINS")
-        if state=="DIALOGUE" or dialogue(s,"再會"):
+        if state=="DIALOGUE" or dialogue(s,"再會") != None:
             if attempt==2:
                 fail("VENDOR_DIALOGUE_REMAINS")
             continue
@@ -121,7 +130,7 @@ def main(ctx):
         if panel in ["SHOP","BUYBACK"]:
             fail("VENDOR_ALREADY_OPEN")
         first = dialogue(s,"購買或販賣物品")
-        if not first and panel != "DIALOGUE":
+        if first == None and panel != "DIALOGUE":
             initial = label(s)
             if not initial:
                 fail("VENDOR_NO_LABEL")

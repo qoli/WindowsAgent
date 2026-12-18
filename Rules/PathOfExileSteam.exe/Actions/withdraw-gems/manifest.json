@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 6,
+  "version": 7,
   "title": "Withdraw uncut or named support gems by Ctrl-click or to specified inventory cells",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

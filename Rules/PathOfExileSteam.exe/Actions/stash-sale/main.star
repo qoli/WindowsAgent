@@ -122,8 +122,12 @@ def open_stash_main(stage_args):
     return {"opened": opened, "label": label}
 
 # Stage select-stash-tab
-def select_stash_tab_panel(args, index, after="", layout=""):
+def select_stash_tab_panel(args, index, after="", layout="", previous=None):
     inputs = {"expectedTab": {"index": index, "count": args["tabCount"]}}
+    # The pinned selector must not hide a still-visible original row.
+    # During a transition read the whole list, then check both permitted rows.
+    if previous:
+        inputs = {}
     if layout in ["CURRENCY", "GEMS_VISIBLE", "FRAGMENTS", "SOCKETABLES", "WAYSTONES"]:
         inputs["verifyLayout"] = layout
     p = action.call(id="poe2/snapshot-panel", inputs=inputs)
@@ -133,7 +137,12 @@ def select_stash_tab_panel(args, index, after="", layout=""):
         fail("SNAPSHOT_STALE_FRAME")
     if p["panel"] != "STASH" or p["inputMode"] != "KEYBOARD":
         fail("SNAPSHOT_PANEL_MISMATCH")
-    if p["tabCount"] != args["tabCount"] or p["selected"] != index:
+    if p["tabCount"] != args["tabCount"]:
+        fail("SNAPSHOT_TAB_CHANGED")
+    if previous and p["selected"] == previous["selected"]:
+        if p["layout"] != previous["layout"] or p["section"] != previous["section"]:
+            fail("SNAPSHOT_LAYOUT_CHANGED")
+    elif p["selected"] != index:
         fail("SNAPSHOT_TAB_CHANGED")
     if layout and layout != p["layout"]:
         fail("SNAPSHOT_LAYOUT_CHANGED")
@@ -165,7 +174,15 @@ def select_stash_tab_main(stage_args):
         select_stash_tab_report(p, key)
         action.call(id="poe2/snapshot-key", inputs={"key": key})
         task.sleep(milliseconds=260)
-    p = select_stash_tab_panel(args, index, p["capturedAt"])
+    original = p
+    for attempt in range(3):
+        p = select_stash_tab_panel(args, index, p["capturedAt"], previous=original)
+        if p["selected"] == index:
+            break
+        if attempt == 2:
+            fail("SNAPSHOT_TAB_CHANGED")
+        select_stash_tab_report(p, "SETTLE")
+        task.sleep(milliseconds=160)
     if p["layout"] == "UNSUPPORTED":
         select_stash_tab_report(p, "SETTLE")
         task.sleep(milliseconds=160)
@@ -632,17 +649,26 @@ def vendor_trade_locate(s, region, words):
     vendor_trade_fresh(s,result)
     if result["region"] != region or result["source"] != "PP-OCRv6/DirectML" or [m["target"] for m in result["matches"]] != words:
         fail("VENDOR_TEXT_SOURCE")
+    # Check the whole set before considering absence. Partial dialogue
+    # evidence may settle but must never authorize a nameplate click.
+    matches = result["matches"]
+    for state in ["AMBIGUOUS", "UNCERTAIN"]:
+        for match in matches:
+            if match["state"] == state:
+                fail("VENDOR_"+state+": "+match["target"])
     points = []
-    for match in result["matches"]:
-        if match["state"] == "AMBIGUOUS":
-            fail("VENDOR_AMBIGUOUS: "+match["target"])
+    for match in matches:
+        if match["state"] == "MISSING":
+            continue
         if match["state"] != "FOUND":
-            return None
+            fail("VENDOR_TEXT_SOURCE")
         b = match["box"]
         if b["bottom"]-b["top"] < 12 or b["bottom"]-b["top"] > 54 or b["right"]-b["left"] < 24:
             fail("VENDOR_TEXT_SIZE")
         points.append((b["x"],b["y"]))
-    return points
+    if not points:
+        return None
+    return points if len(points) == len(matches) else []
 
 def vendor_trade_label(s):
     p = vendor_trade_locate(s,"NAMEPLATES",["多里亞尼"])
@@ -656,7 +682,7 @@ def vendor_trade_label(s):
 def vendor_trade_dialogue(s, word):
     p = vendor_trade_locate(s,"DIALOGUE",["多里亞尼",word])
     if not p:
-        return None
+        return p
     cx,cy = p[0]
     x,y = p[1]
     if not (1120 <= cx and cx <= 1300 and 490 <= cy and cy <= 630 and 1424 <= x and x <= 1600 and 735 <= y and y <= 945 and cy < y):
@@ -702,7 +728,7 @@ def vendor_trade_close_shop(s):
         state = vendor_trade_observe(s)["state"]
         if state not in ["UNKNOWN","DIALOGUE"]:
             fail("VENDOR_DIALOGUE_REMAINS")
-        if state=="DIALOGUE" or vendor_trade_dialogue(s,"再會"):
+        if state=="DIALOGUE" or vendor_trade_dialogue(s,"再會") != None:
             if attempt==2:
                 fail("VENDOR_DIALOGUE_REMAINS")
             continue
@@ -722,7 +748,7 @@ def vendor_trade_main(stage_args):
         if panel in ["SHOP","BUYBACK"]:
             fail("VENDOR_ALREADY_OPEN")
         first = vendor_trade_dialogue(s,"購買或販賣物品")
-        if not first and panel != "DIALOGUE":
+        if first == None and panel != "DIALOGUE":
             initial = vendor_trade_label(s)
             if not initial:
                 fail("VENDOR_NO_LABEL")
@@ -1030,17 +1056,26 @@ def close_vendor_locate(s, region, words):
     close_vendor_fresh(s,result)
     if result["region"] != region or result["source"] != "PP-OCRv6/DirectML" or [m["target"] for m in result["matches"]] != words:
         fail("VENDOR_TEXT_SOURCE")
+    # Check the whole set before considering absence. Partial dialogue
+    # evidence may settle but must never authorize a nameplate click.
+    matches = result["matches"]
+    for state in ["AMBIGUOUS", "UNCERTAIN"]:
+        for match in matches:
+            if match["state"] == state:
+                fail("VENDOR_"+state+": "+match["target"])
     points = []
-    for match in result["matches"]:
-        if match["state"] == "AMBIGUOUS":
-            fail("VENDOR_AMBIGUOUS: "+match["target"])
+    for match in matches:
+        if match["state"] == "MISSING":
+            continue
         if match["state"] != "FOUND":
-            return None
+            fail("VENDOR_TEXT_SOURCE")
         b = match["box"]
         if b["bottom"]-b["top"] < 12 or b["bottom"]-b["top"] > 54 or b["right"]-b["left"] < 24:
             fail("VENDOR_TEXT_SIZE")
         points.append((b["x"],b["y"]))
-    return points
+    if not points:
+        return None
+    return points if len(points) == len(matches) else []
 
 def close_vendor_label(s):
     p = close_vendor_locate(s,"NAMEPLATES",["多里亞尼"])
@@ -1054,7 +1089,7 @@ def close_vendor_label(s):
 def close_vendor_dialogue(s, word):
     p = close_vendor_locate(s,"DIALOGUE",["多里亞尼",word])
     if not p:
-        return None
+        return p
     cx,cy = p[0]
     x,y = p[1]
     if not (1120 <= cx and cx <= 1300 and 490 <= cy and cy <= 630 and 1424 <= x and x <= 1600 and 735 <= y and y <= 945 and cy < y):
@@ -1100,7 +1135,7 @@ def close_vendor_close_shop(s):
         state = close_vendor_observe(s)["state"]
         if state not in ["UNKNOWN","DIALOGUE"]:
             fail("VENDOR_DIALOGUE_REMAINS")
-        if state=="DIALOGUE" or close_vendor_dialogue(s,"再會"):
+        if state=="DIALOGUE" or close_vendor_dialogue(s,"再會") != None:
             if attempt==2:
                 fail("VENDOR_DIALOGUE_REMAINS")
             continue

@@ -1,5 +1,6 @@
 """No live client or actual game inputs."""
 
+import json
 import sys
 import unittest
 from datetime import datetime, timezone
@@ -36,9 +37,16 @@ class UI(unittest.TestCase):
         return dict(actionId=action, capture=self.capture, inputs=args)
 
     def test_params(self):
+        actions = json.loads((ROOT / "Rules" / ui.RULE / "rule.json").read_text())["actions"]
         for action in ui.PARAMETERS:
-            if action not in (ui.OBSERVE, ui.VENDOR):
+            spec = actions[action]
+            if spec["execution"]["completion"] == "return":
+                self.assertEqual(ui.READERS[action], spec["runtime"])
+                self.assertNotIn(action, ui.stream.LABELS)
+            else:
+                self.assertNotIn(action, ui.READERS)
                 self.assertIn(action, ui.stream.LABELS)
+                self.assertEqual(spec["runtime"], ui.stream.RUNTIME)
         for bad in [
             self.call("poe2/snapshot"),
             self.call(ui.VENDOR, mode="APPLY"),
@@ -67,11 +75,12 @@ class UI(unittest.TestCase):
     def test_dispatch(self):
         for action, args in [
             (ui.OBSERVE, {}),
+            ("poe2/locate-text", dict(region="DIALOGUE", targets=["多里亞尼"])),
             (ui.VENDOR, dict(mode="PANEL")),
             ("poe2/vendor-trade", dict(mode="OPEN")),
             ("poe2/select-stash-tab", dict(expectedTab=7, tabCount=18, tabIndex=2)),
         ]:
-            finite = action in (ui.OBSERVE, ui.VENDOR)
+            finite = action in (ui.OBSERVE, ui.VENDOR, "poe2/locate-text")
             runtime = ui.FINITE if finite else ui.stream.RUNTIME
             if action == ui.VENDOR:
                 runtime = "windows-observation-v1"

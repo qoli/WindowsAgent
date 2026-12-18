@@ -158,6 +158,18 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 			ref := snapshotObject{"decisionActionId": "poe2/short-line-crop", "reason": "NO_SHORT_LINE"}
 			o["evidence"].(snapshotObject)["lineRefinement"] = ref
 			boxes := []snapshotObject{}
+			if v.state == "UNKNOWN" {
+				option := textBox(227, 270, 120, "購買或販賣物品")
+				switch v.fault {
+				case "missing-duplicate":
+					boxes = []snapshotObject{option, option}
+				case "missing-weak":
+					option["recognitionConfidence"] = .32
+					boxes = []snapshotObject{option}
+				case "partial":
+					boxes = []snapshotObject{option}
+				}
+			}
 			if v.state == "DIALOGUE" {
 				boxes = []snapshotObject{textBox(42, 53, 76, "多里亞尼"), textBox(227, 270, 120, "購買或販賣物品"), textBox(309, 310, 36, "再管")}
 				ref["regionIndex"] = 2
@@ -228,6 +240,9 @@ func TestVendorActions(t *testing.T) {
 		mode, state, fault, want string
 		count                    int
 	}{
+		{"OPEN", "UNKNOWN", "missing-duplicate", "", 0},
+		{"OPEN", "UNKNOWN", "missing-weak", "", 0},
+		{"OPEN", "UNKNOWN", "partial", "", 0},
 		{"OPEN", "DIALOGUE", "shifted", "SHOP", 1},
 		{"OPEN", "DIALOGUE", "moving", "", 0},
 		{"OPEN", "DIALOGUE", "duplicate-option", "", 0},
@@ -272,6 +287,10 @@ func TestVendorActions(t *testing.T) {
 			defer cancel()
 			v.cancel = cancel
 			result, err := (Runner{Sleep: immediateSleep}).Run(ctx, p, in, v, rep)
+			reasons := map[string]string{"missing-duplicate": "VENDOR_AMBIGUOUS", "missing-weak": "VENDOR_UNCERTAIN", "weak-option": "VENDOR_UNCERTAIN", "partial": "VENDOR_DIALOGUE_MISSING"}
+			if reason := reasons[tc.fault]; reason != "" && (err == nil || !strings.Contains(err.Error(), reason)) {
+				t.Fatalf("want %s with no nameplate click, got %v", reason, err)
+			}
 			if tc.fault == "overflow" && (err == nil || !strings.Contains(err.Error(), "VENDOR_GOLD_RANGE")) {
 				t.Fatalf("expected pre-click range rejection, sales=%d err=%v", v.sales, err)
 			}

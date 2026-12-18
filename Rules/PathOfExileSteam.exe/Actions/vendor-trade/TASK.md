@@ -11,7 +11,11 @@ and the requested option in the same crop. Only the requested option is
 required. Compare their reading order and broad allowed click regions.
 Click the actual OCR centre converted to reference units. No glyph anchor
 or inferred option position. Missing observations can settle for six reads.
-Reject duplicates, uncertain identity, movement, stale or wrong foreground
+Evaluate every match before treating the dialogue as absent. AMBIGUOUS
+takes precedence over UNCERTAIN. Either stops without another click.
+A partial MISSING result can settle but cannot prove absence or authorize
+a nameplate click. Only all MISSING with no detected dialogue allows that
+branch. Reject duplicates, uncertain identity, movement, stale or wrong foreground
 and invalid geometry. Verify keyboard inventory and stock on opening.
 The stock tab, inventory and non-text close icon retain native panel checks.
 On close verify HUD, no dialogue and visible NPC label. A failed final

@@ -34,9 +34,11 @@ def panel(state):
     state["tabs"] = p["tabCount"]
 
 def bag(state):
-    obs = action.call(id="poe2/inventory-grid", inputs={"layout": "KEYBOARD"})
-    fresh(state, obs, obs["times"])
-    if obs["source"] != "resident-wgc" or len(obs["cells"]) != 60 or "UNKNOWN" in obs["cells"]:
+    obs = action.call(id="poe2/settled-backpack", inputs={
+        "expectedProcessId": state["pid"], "after": state["stamp"],
+    })
+    fresh(state, obs, [obs["capturedAt"]])
+    if "UNKNOWN" in obs["cells"]:
         fail("RETURN_UNCERTAIN_INVENTORY")
     return obs["cells"]
 

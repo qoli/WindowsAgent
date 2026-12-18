@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "version": 1,
+  "title": "Recheck uncertain keyboard backpack cells without input",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "eventSchema": "event.schema.json",
+  "limits": {
+    "maxSteps": 60000,
+    "maxOutputBytes": 2048,
+    "maxEventBytes": 512,
+    "maxSleepMs": 120
+  },
+  "entrypoint": "main.star",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json",
+    "event.schema.json"
+  ]
+}

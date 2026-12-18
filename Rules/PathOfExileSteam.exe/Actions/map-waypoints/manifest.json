@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 1,
+  "version": 2,
   "title": "Inspect campaign waypoints on the visible travel map",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

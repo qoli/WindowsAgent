@@ -25,7 +25,7 @@ type pagedUI struct {
 func (u *pagedUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
 	u.nested = u
 	switch id {
-	case "poe2/place-held-gem", "poe2/gem-window", "poe2/locate-gems":
+	case "poe2/settled-backpack", "poe2/place-held-gem", "poe2/gem-window", "poe2/locate-gems":
 		return u.snapshotUI.Call(ctx, id, in)
 	case "poe2/inventory-grid":
 		cells := make([]string, 60)

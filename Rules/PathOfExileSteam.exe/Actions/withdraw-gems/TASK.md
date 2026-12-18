@@ -99,3 +99,12 @@ group count after compaction or group removal. Return to top before
 ITEM_VERIFIED. Stop at the first failure, cancellation or 30 minute bound.
 Use durable ITEM_VERIFIED events for partial successes. PICK or QUICK_CLICK
 without ITEM_VERIFIED is pending inspection. Never replay a click or batch.
+
+## Backpack evidence
+
+QUICK must discover the actual destination. POSITIONED and automatic
+bottom-row reservations must also exclude swaps and extra changes.
+With the cursor stationary, poe2/settled-backpack can recheck transient
+UNKNOWN cells twice at 120 ms intervals. All known cells must stay fixed.
+Require all 60 cells resolved in one sweep before using the result.
+No item input is repeated.

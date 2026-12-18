@@ -23,3 +23,12 @@ or a 120 second deadline. The host releases injected controls. Only a
 pre-click hover may be parked on failure. No retries, compensating clicks,
 manual placement, currency, cutting, tab changes or raw clipboard output.
 Inspect both panels and the cursor after interruption before doing more.
+
+## Backpack evidence
+
+The matching stash count alone cannot exclude a second backpack change.
+Verify that only the requested inventory source disappears.
+With the cursor stationary, poe2/settled-backpack can recheck transient
+UNKNOWN cells twice at 120 ms intervals. All known cells must stay fixed.
+Require all 60 cells resolved in one sweep before using the result.
+No item input is repeated.

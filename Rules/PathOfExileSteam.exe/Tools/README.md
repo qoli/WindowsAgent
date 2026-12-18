@@ -22,7 +22,7 @@ jq '{capture: ., actionId: "poe2/observe-ui", inputs: {}}' frame.json | Rules/Pa
 ## Campaign map discovery
 
 [poe2_map.py](poe2_map.py) owns the private chapter cache for the
-[map discovery Action](../Actions/map-waypoints/TASK.md) and Realtime Action.
+[map discovery Action](../Actions/map-waypoints/TASK.md).
 For planning, use the offline reader. It requires no PC or API credentials.
 
 ```bash
@@ -46,10 +46,9 @@ Only on an explicit user request to update the map, run `harness.sh map-refresh`
 with an object containing `chapter` and `capture`. Use the full fresh native
 capture helper JSON for `capture`. Require the requested chapter to be open
 with released controls and exclusive input. The live scan moves the pointer.
-A selected Realtime `map_select` with `map_refresh=true` follows the same path. Both validate
-the current chapter and Rule before invoking the stream. Only a complete
-matching report can replace that chapter. A failed refresh reports an error
-and leaves the previous file intact.
+The Harness validates the current chapter and Rule before invoking the
+stream. Only a complete matching report can replace that chapter. A failed
+refresh reports an error and leaves the previous file intact.
 
 ## Read player state
 

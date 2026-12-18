@@ -7,14 +7,19 @@ def header(gem):
     return [kind, "通貨", "%s（等級 %d）" % (kind, gem["level"])]
 
 
-def event(s, phase):
+def deadline():
     if task.elapsed_milliseconds() >= 600000:
         fail("LOCATE_DEADLINE")
+
+def event(s, phase):
+    deadline()
     stream.emit(type="action.poe2.locate-gems", payload=dict(
         phase=phase, matched=len(s["found"]), capturedAt=s["at"]))
 
 def total(s):
+    deadline()
     obs = action.call(id="poe2/gem-window", inputs=dict(mode="COUNT", expectedProcessId=s["pid"], after=s["at"]))
+    deadline()
     if obs["count"] != s["count"]:
         fail("LOCATE_FOOTER_CHANGED")
     s["at"] = obs["at"]
@@ -26,6 +31,7 @@ def window(s, direction="READ", previous=None):
     if previous:
         args["previous"] = {k: previous[k] for k in ["thumb", "rows", "states", "stop"]}
     obs = action.call(id="poe2/gem-window", inputs=args)
+    deadline()
     if obs["unknown"]:
         fail("LOCATE_UNCERTAIN")
     s["at"] = obs["at"]
@@ -45,9 +51,12 @@ def top(s, view):
 
 def probe(s, row, col, y, group):
     point = dict(expectedProcessId=s["pid"], x=72+64*col, y=y, gemViewport=True)
+    deadline()
     action.call(id="poe2/stash-move", inputs=point)
     task.sleep(milliseconds=140)
+    deadline()
     copy = action.call(id="poe2/stash-copy", inputs=dict(point, modifier=s["modifier"]))
+    deadline()
     if copy["status"] != "FRESH":
         s["unread"] += 1
         return
@@ -80,6 +89,7 @@ def inspect(s, view):
                 copied = True
             probe(s, len(s["lines"]), col, view["rows"][r], len(s["groups"]))
     if copied:
+        deadline()
         action.call(id="poe2/stash-move", inputs=s["park"])
         task.sleep(milliseconds=180)
         action.clear_on_failure()
@@ -137,6 +147,7 @@ def main(ctx):
     a = ctx.inputs
     pid = a["expectedProcessId"]
     tab = dict(index=a["tabIndex"], count=a["tabCount"])
+    deadline()
     p = action.call(id="poe2/snapshot-panel", inputs=dict(expectedTab=tab, verifyLayout="GEMS_VISIBLE", gemViewport=True))
     if (p["panel"] != "STASH" or p["layout"] != "GEMS_VISIBLE" or p["inputMode"] != "KEYBOARD" or
         p["processId"] != pid or p["selected"] != tab["index"] or p["tabCount"] != tab["count"]):
@@ -146,6 +157,7 @@ def main(ctx):
     s = dict(pid=pid, index=tab["index"], tabs=tab["count"], at=p["capturedAt"], count=a["expectedCount"],
              requests=a.get("gems", []), modifier=a.get("modifier"), unread=0, found={}, lines=[], groups=[], seen=0,
              park=dict(expectedProcessId=pid, x=440, y=1136))
+    deadline()
     action.call(id="poe2/stash-move", inputs=s["park"])
     task.sleep(milliseconds=180)
     total(s)
@@ -164,4 +176,5 @@ def main(ctx):
         fail("LOCATE_VIEW_CHANGED")
     if a["mode"] == "FOCUS":
         result["focus"] = focus(s, checked, items[0])
+    deadline()
     return dict(result, verifiedAt=s["at"])

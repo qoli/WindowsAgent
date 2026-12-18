@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 1,
+  "version": 2,
   "title": "Return one verified uncut inventory gem to the selected gem tab",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

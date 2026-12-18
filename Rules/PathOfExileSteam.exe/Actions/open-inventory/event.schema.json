@@ -22,7 +22,8 @@
         "command": {
           "enum": [
             "I",
-            "NONE"
+            "NONE",
+            "SETTLE"
           ]
         },
         "capturedAt": {

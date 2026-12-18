@@ -3,8 +3,11 @@
 Require a fully visible pinned list and the supplied current row and count.
 An already selected row needs no input. Step once with an arrow for adjacent
 rows or click the destination label once and park for a longer jump.
-Verify a newer selection and unchanged count. Only an UNSUPPORTED first
-destination layout allows one further observation after 160 ms. A remaining
+Verify a newer selection and unchanged count after 260 ms for an arrow
+or 100 ms for a click. Only the same original row, layout and section allow
+two more reads at 160 ms intervals. Stop on any other row. Once the requested
+row appears, only an UNSUPPORTED destination layout allows one further
+observation pinned to the destination after 160 ms. A remaining
 UNSUPPORTED proves selection only. Never scan or infer page contents.
 
 Use the current Steam PID, default 2560×1440 Traditional Chinese UI and

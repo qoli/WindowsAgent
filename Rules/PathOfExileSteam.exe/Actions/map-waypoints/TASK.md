@@ -3,7 +3,7 @@
 For discovery, read the [Harness cache](../../Tools/README.md#campaign-map-discovery)
 first. Do not scan for an ordinary lookup, cache miss, or old observation.
 The stream below is the live refresh primitive. Use it only for an explicit
-user update or an explicit Realtime refresh proposal selected by Decisions.
+user request to refresh the visible chapter.
 
 Invoke `poe2/map-waypoints` once per requested visible chapter in the Traditional Chinese
 keyboard travel UI (chapters 1–4, default layout, native 2560×1440). Pass the

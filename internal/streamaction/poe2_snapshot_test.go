@@ -75,7 +75,7 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		if u.rail != "" {
 			out["rail"] = u.rail
 		}
-	case "poe2/place-held-gem", "poe2/gem-window", "poe2/locate-gems", "poe2/ensure-keyboard-ui", "poe2/open-stash", "poe2/open-character", "poe2/close-panel", "poe2/open-inventory", "poe2/observe-ui", "poe2/select-stash-tab", "poe2/select-stash-section":
+	case "poe2/settled-backpack", "poe2/place-held-gem", "poe2/gem-window", "poe2/locate-gems", "poe2/ensure-keyboard-ui", "poe2/open-stash", "poe2/open-character", "poe2/close-panel", "poe2/open-inventory", "poe2/observe-ui", "poe2/select-stash-tab", "poe2/select-stash-section":
 		u.children = append(u.children, id)
 		path, err := filepath.Abs(filepath.Join("../../Rules/PathOfExileSteam.exe/Actions", strings.TrimPrefix(id, "poe2/")))
 		if err != nil {
@@ -665,6 +665,9 @@ func TestPoE2Snapshot(t *testing.T) {
 			wantSettle := 0
 			if strings.HasPrefix(test, "late-") || test == "unsupported" {
 				wantSettle = 1
+			}
+			if test == "stuck" || test == "section" || test == "missed-tab" {
+				wantSettle = 2
 			}
 			if settles != wantSettle {
 				t.Fatalf("settles=%d, want %d", settles, wantSettle)

@@ -16,6 +16,7 @@ import (
 
 // Model the item's actual location separately from successful input delivery.
 type gemUI struct {
+	bagReads, uncertainReads                            int
 	placement                                           *Package
 	scan                                                *Package
 	fault                                               string
@@ -88,6 +89,16 @@ func (u *gemUI) Call(ctx context.Context, id string, in snapshotObject) (json.Ra
 		}
 	}
 	switch id {
+	case "poe2/settled-backpack":
+		path, err := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/settled-backpack")
+		if err != nil {
+			return nil, err
+		}
+		pkg, err := Load(path)
+		if err != nil {
+			return nil, err
+		}
+		return (Runner{Sleep: immediateSleep, Now: func() time.Time { return u.now }}).Run(ctx, pkg, in, u, &fixtureReporter{})
 	case "poe2/place-held-gem":
 		return (Runner{Sleep: immediateSleep, Now: func() time.Time { return u.now }}).Run(ctx, u.placement, in, u, &fixtureReporter{})
 	case "poe2/snapshot-panel":
@@ -96,11 +107,29 @@ func (u *gemUI) Call(ctx context.Context, id string, in snapshotObject) (json.Ra
 			out["selected"] = 1
 		}
 	case "poe2/inventory-grid":
+		u.bagReads++
+		times := []string{stamp}
+		for len(times) < 6 {
+			u.clock++
+			times = append(times, time.Unix(int64(u.clock), 0).UTC().Format(time.RFC3339))
+		}
+		out["times"] = times
 		cells := make([]string, 60)
 		for i, v := range u.bag {
 			cells[i] = "EMPTY"
 			if v != "" || u.fault == "full" {
 				cells[i] = "OCCUPIED"
+			}
+		}
+		if (u.fault == "clears" || u.fault == "clears-held" && u.cursor != "" || u.fault == "clears-after" && u.deposits > 0) && u.uncertainReads < 2 {
+			cells[4] = "UNKNOWN"
+			u.uncertainReads++
+		}
+		if u.fault == "drift" {
+			if u.bagReads == 1 {
+				cells[4] = "UNKNOWN"
+			} else {
+				cells[49] = "EMPTY"
 			}
 		}
 		if u.fault == "ambiguous" {
@@ -324,6 +353,7 @@ func TestPoE2WithdrawGems(t *testing.T) {
 		tag, code     string
 		picks, places int
 	}{
+		{"clears", "", 3, 3}, {"clears-held", "", 3, 3}, {"drift", "BACKPACK_CHANGED", 0, 0},
 		{"ok", "", 3, 3}, {"preview", "", 0, 0}, {"gap", "", 3, 3}, {"late", "", 3, 3},
 		{"bad-mode", "schema", 0, 0}, {"bad-kind", "schema", 0, 0}, {"count", "COUNT_MISMATCH", 0, 0},
 		{"full", "NO_SPACE", 0, 0}, {"missing", "MISSING_GEM", 0, 0}, {"partial", "COUNT_MISMATCH", 0, 0},
@@ -362,6 +392,9 @@ func TestPoE2WithdrawGems(t *testing.T) {
 				}
 			} else if err != nil {
 				t.Fatal(err)
+			}
+			if strings.HasPrefix(tc.tag, "clears") && u.uncertainReads != 2 || tc.tag == "ambiguous" && u.bagReads != 3 || tc.tag == "drift" && u.bagReads != 2 {
+				t.Fatalf("unexpected retry count %d/%d", u.uncertainReads, u.bagReads)
 			}
 			if u.picks != tc.picks || u.places != tc.places || u.bag[49] != "keep" {
 				t.Fatalf("unexpected inputs %d/%d: %v", u.picks, u.places, err)
@@ -424,7 +457,7 @@ func TestPoE2ExplicitGemMethods(t *testing.T) {
 		method, fault, code string
 		clicks              int
 	}{
-		{"QUICK", "ok", "", 3}, {"QUICK", "preview", "", 0}, {"QUICK", "bottom-full", "", 3},
+		{"QUICK", "clears", "", 3}, {"QUICK", "ambiguous", "BAG_UNCERTAIN", 0}, {"QUICK", "ok", "", 3}, {"QUICK", "preview", "", 0}, {"QUICK", "bottom-full", "", 3},
 		{"QUICK", "full", "NO_SPACE", 0}, {"QUICK", "wrong-destination", "schema", 0}, {"QUICK", "source", "SOURCE_CHANGED", 0},
 		{"QUICK", "cancel-quick", "cancel", 1}, {"QUICK", "modifier", "Ctrl inactive", 1},
 		{"QUICK", "ignored", "QUICK_BAG_DELTA", 1}, {"QUICK", "extra", "QUICK_BAG_DELTA", 1},
@@ -660,9 +693,9 @@ func TestPoE2ReturnOneGem(t *testing.T) {
 		fault, code string
 		clicks      int
 	}{
-		{"ok", "", 1}, {"preview", "", 0}, {"empty", "EMPTY_SOURCE", 0}, {"no-group", "NO_MATCHING_GROUP_SPACE", 0}, {"group-full", "NO_MATCHING_GROUP_SPACE", 0},
+		{"clears-after", "", 1}, {"ok", "", 1}, {"preview", "", 0}, {"empty", "EMPTY_SOURCE", 0}, {"no-group", "NO_MATCHING_GROUP_SPACE", 0}, {"group-full", "NO_MATCHING_GROUP_SPACE", 0},
 		{"identity", "SOURCE_CHANGED", 0}, {"pid", "PID_CHANGED", 0}, {"tab", "WRONG_TAB", 0}, {"partial", "COUNT_MISMATCH", 0},
-		{"stale", "STALE_FRAME", 0}, {"ambiguous", "UNCERTAIN_INVENTORY", 0}, {"bad-level", "schema", 0}, {"bad-col", "schema", 0},
+		{"stale", "STALE_SWEEP", 0}, {"ambiguous", "UNCERTAIN_INVENTORY", 0}, {"bad-level", "schema", 0}, {"bad-col", "schema", 0},
 		{"cancel-quick", "cancel", 1}, {"modifier", "Ctrl inactive", 1}, {"ignored", "BAG_DELTA", 1}, {"extra", "BAG_DELTA", 1},
 		{"lost", "COUNT_MISMATCH", 1}, {"wrong-gem", "STASH_DELTA", 1}, {"substitution", "STASH_DELTA", 1},
 	} {
@@ -697,6 +730,9 @@ func TestPoE2ReturnOneGem(t *testing.T) {
 				}
 			} else if err != nil {
 				t.Fatal(err)
+			}
+			if tc.fault == "clears-after" && (u.uncertainReads != 2 || u.bag[23] != "") {
+				t.Fatal("return not re-observed after deposit")
 			}
 			if u.shortcuts != tc.clicks || u.picks+u.places != 0 || u.deposits > 1 || tc.fault != "extra" && u.bag[49] != "keep" {
 				t.Fatalf("unexpected mutation, clicks %d", u.shortcuts)

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 2,
+  "version": 3,
   "title": "Locate uncut or named support gems across a pinned level-sorted tab",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

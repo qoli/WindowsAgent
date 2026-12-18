@@ -17,6 +17,9 @@ non-stack dash. Match each request once in traversal order. NO_UPDATE cannot est
 if any request lacks proof. Stop copying when all targets are located.
 Recheck the viewport after copying. Reconfirm every traversed row on return.
 A location is evidence only and must never directly authorize a click.
-Bound each traversal to 64 steps and this invocation to 600 seconds.
+Bound each traversal to 64 steps and this invocation to 600 seconds. Check the
+budget at every hover, before and after each copy, around viewport and
+footer reads and before success. On expiry only failure parking may run.
+A child already in flight retains its own runtime limit.
 Cancellation or failure stops without scrolling back blindly. Only park
 after a failed hover. No item clicks, transfers, cutting or tab changes.

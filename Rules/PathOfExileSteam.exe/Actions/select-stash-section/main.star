@@ -35,8 +35,15 @@ def main(ctx):
     pid = p["processId"]
     action.call(id="poe2/stash-section-click", inputs={"expectedProcessId": pid, "x": x, "y": y})
     action.call(id="poe2/stash-move", inputs={"expectedProcessId": pid, "x": 440, "y": 1136})
-    task.sleep(milliseconds=100)
-    current = panel(args, p["capturedAt"])
-    if current["section"] != section:
-        fail("SNAPSHOT_WRONG_SECTION")
-    return current
+    for attempt, delay in enumerate([100, 160, 160]):
+        task.sleep(milliseconds=delay)
+        current = panel(args, p["capturedAt"])
+        if current["section"] == section:
+            return current
+        if current["section"] != p["section"] or attempt == 2:
+            break
+        p = current
+        stream.emit(type="action.poe2.select-stash-section", payload={
+            "command": "SETTLE", "capturedAt": p["capturedAt"], "panel": p["panel"],
+        })
+    fail("SNAPSHOT_WRONG_SECTION")
