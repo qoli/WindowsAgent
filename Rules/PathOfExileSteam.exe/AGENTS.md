@@ -11,8 +11,9 @@ Apply it before recommending gear or selecting items for transfer or disposal.
 Update it when the player changes a preference or a batch stops.
 
 Open the entry for the player's intent. The Harness interprets the chosen
-guide, manages authorized data sources and recommends changes. A request to list with Ange covers the related transfers, input and
-clipboard use. Follow the merchant Skill without a separate confirmation.
+guide, manages authorized data sources and recommends changes. Requests for
+poe2-items operations or Ange listings cover the necessary transfers, input
+and clipboard use. Proceed within the request without separate confirmation.
 Other transfers require player approval. Use supplied evidence offline when possible. Report
 its source, scope and age. Keep private reports outside the checkout; the
 local trade cookie lives in the [private trade profile](Tools/README.md#trade-session).
@@ -109,8 +110,9 @@ panel if input was excluded. Rows, columns and tab indices start at one.
 
 Before input require a safe town or hideout, an empty cursor except for a
 verified pending placement, released controls and exclusive input. Stop
-on visible interference. For standalone COPY, ITEMS, audit and gem
-transfers including previews, obtain permission for pointer movement and
+on visible interference. For poe2-items, check readiness from live evidence
+without asking the player to confirm released controls. For standalone COPY,
+ITEMS and gem transfers outside poe2-items, including previews, obtain permission for pointer movement and
 clipboard overwrite. Item and gem transfers require the Traditional
 Chinese keyboard UI. For copying reuse the configured PC's binding in
 [controls.json](Tools/README.md#take-a-snapshot). Omit the modifier for GRID.

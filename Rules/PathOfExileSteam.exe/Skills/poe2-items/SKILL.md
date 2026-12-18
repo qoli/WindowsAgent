@@ -14,8 +14,18 @@ evidence offline for advice. For saved item descriptions and coverage
 follow [snapshot](../poe2-snapshot/SKILL.md). For live operations use the Python 3
 [Harness](../../Tools/README.md#verify-or-transfer-items) and follow
 [foreground and input checks](../../AGENTS.md#live-operations). Use a fresh
-capture per call. Require exclusive control, empty cursor, keyboard UI,
-and permission for pointer and clipboard use. Never repeat a pending click.
+capture per call. Check for exclusive control, an empty cursor and keyboard UI
+from live evidence. Stop on interference. Never repeat a pending click.
+
+The player's operation request covers necessary panel changes, exclusive
+input, pointer movement and clipboard overwrites. Proceed without asking for
+readiness, a checklist approval or confirmation between batches. When the
+player delegates selection, choose items within the stated scope. A request
+to sell to Doryani covers withdrawal and sale at the offered price unless
+the player sets conditions. Respect exclusions and any request to preview.
+Supply the required Action `confirmation` values internally. After an
+interruption reconcile the evidence below and continue only verified
+outstanding work within the same request, without asking again.
 
 ## Stash to Doryani
 
