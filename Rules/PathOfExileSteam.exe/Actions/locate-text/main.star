@@ -7,6 +7,8 @@ def normalize(text):
 def read(region):
     if region == "DIALOGUE":
         return action.call(id="poe2/vendor-dialogue", inputs={}), (1080,480,408,360)
+    if region == "LOWER_NAMEPLATES":
+        return action.call(id="poe2/lower-nameplate-text", inputs={}), (1920,912,640,240)
     if region == "NAMEPLATES":
         return action.call(id="poe2/nameplate-text", inputs={}), (960,96,640,240)
     if region == "STASH_LABELS":

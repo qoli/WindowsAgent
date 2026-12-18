@@ -10,6 +10,7 @@
     "region": {
       "enum": [
         "NAMEPLATES",
+        "LOWER_NAMEPLATES",
         "DIALOGUE",
         "STASH_LABELS"
       ]

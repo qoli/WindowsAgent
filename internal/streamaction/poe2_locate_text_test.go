@@ -6,6 +6,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/puredecision"
 	"github.com/qoli/WindowsAgent/internal/scriptpackage"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -109,6 +110,32 @@ func TestPoE2LocateTextShortLine(t *testing.T) {
 		}
 		if tc.reason == "SHORT_LINE" && (got.RegionIndex != 1 || got.Crop == nil || got.Crop.X != 328 || got.Crop.Y != 290 || got.Crop.W != 47 || got.Crop.H != 35) {
 			t.Fatal(string(out))
+		}
+	}
+}
+
+type lowerLabelFixture struct{}
+
+func (lowerLabelFixture) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	if id != "poe2/lower-nameplate-text" {
+		return nil, context.Canceled
+	}
+	return (locateFixture{[]snapshotObject{textBox(280, 115, 48, "安潔")}}).Call(ctx, "poe2/nameplate-text", in)
+}
+
+func TestMerchantNameplate(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/locate-text")
+	pkg, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range []int{7, 8} {
+		out, err := (Runner{}).Run(context.Background(), pkg, snapshotObject{"region": "LOWER_NAMEPLATES", "expectedProcessId": pid, "targets": []any{"安潔"}}, lowerLabelFixture{}, &fixtureReporter{})
+		if pid == 8 && err != nil {
+			continue
+		}
+		if pid != 7 || err != nil || !strings.Contains(string(out), `"x":2224`) || !strings.Contains(string(out), `"y":1042`) {
+			t.Fatal(string(out), err)
 		}
 	}
 }

@@ -826,6 +826,16 @@
       },
       "registrableAs": []
     },
+    "poe2/lower-nameplate-text": {
+      "path": "Actions/lower-nameplate-text",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/short-line-crop": {
       "path": "Actions/short-line-crop",
       "runtime": "windows-pure-decision-v1",

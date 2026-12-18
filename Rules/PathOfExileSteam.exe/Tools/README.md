@@ -262,7 +262,7 @@ jq '{capture:.,actionId:"poe2/locate-text",inputs:{region:"DIALOGUE",targets:["�
   Rules/PathOfExileSteam.exe/Tools/harness.sh ui
 ```
 
-Use `NAMEPLATES` for upper HUD labels, `STASH_LABELS` for central labels, or
+Use `NAMEPLATES` for upper HUD labels, `LOWER_NAMEPLATES` for lower right labels (e.g. 安潔), `STASH_LABELS` for central labels, or
 `DIALOGUE` for the middle and right dialogue columns. The standalone result
 includes all observed lines and one match per requested label in input order.
 Only FOUND has a selected box. Inspect recognitionConfidence,
