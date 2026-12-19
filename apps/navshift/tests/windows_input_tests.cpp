@@ -121,6 +121,31 @@ int main() {
         }
         events.clear();
     }
+    {
+        using Wake = WindowsInput::WakeResult;
+        CURSORINFO info{};
+        auto wake = [&](DWORD flags, long x, long y) {
+            info.flags = flags;
+            info.ptScreenPos = {x, y};
+            return input.WakeAppCursor(info, {0, 0, 2560, 1440});
+        };
+        CHECK(wake(0, 15, 10) == Wake::skipped);
+        CHECK(wake(CURSOR_SUPPRESSED, -1, 10) == Wake::skipped);
+        CHECK(wake(CURSOR_SUPPRESSED, 2560, 10) == Wake::skipped);
+        reject_mouse = true;
+        CHECK(wake(CURSOR_SUPPRESSED, 1, 1) == Wake::failed && events.empty());
+        reject_mouse = false;
+        for (PixelPoint p : {PixelPoint{0, 0}, PixelPoint{1844, 326}, PixelPoint{2559, 1439}}) {
+            CHECK(wake(CURSOR_SUPPRESSED, p.x, p.y) == Wake::sent);
+            CHECK(wake(CURSOR_SUPPRESSED, p.x, p.y) == Wake::skipped);
+            CHECK(wake(CURSOR_SHOWING, p.x, p.y) == Wake::skipped);
+            CHECK(events.size() == 1 && events.front().type == INPUT_MOUSE && moves.empty());
+            const auto& mouse = events.front().mi;
+            CHECK(mouse.dwFlags == (MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE));
+            CHECK(mouse.dx * 2560 / 65536 == p.x && mouse.dy * 1440 / 65536 == p.y);
+            events.clear();
+        }
+    }
     Actions action;
     action.held = {control, '1', mouse_left};
     CHECK(input.Apply(action, &error));

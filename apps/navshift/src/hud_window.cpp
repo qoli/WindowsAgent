@@ -819,6 +819,20 @@ class HudWindow::Impl {
                 shortcut_guard_ = {};
                 win_warning_until_ = 0;
             }
+            if (connected_ && controls_.mode() == Mode::app && now >= next_cursor_check_) {
+                next_cursor_check_ = now + 200;
+                CURSORINFO info{};
+                info.cbSize = sizeof(info);
+                if (GetCursorInfo(&info)) {
+                    const auto result = input_.WakeAppCursor(info, MonitorPixels());
+                    if (result == WindowsInput::WakeResult::failed) {
+                        next_cursor_check_ = now + 2000;
+                        Log("cursor_wake", "error", std::to_string(GetLastError()));
+                    } else if (result == WindowsInput::WakeResult::sent) {
+                        Log("cursor_wake", "result", "sent");
+                    }
+                }
+            }
             if (!input_.Apply(actions, error, warp ? std::optional{cursor} : std::nullopt)) {
                 PauseOutput(*error);
                 return true;
@@ -1307,6 +1321,7 @@ class HudWindow::Impl {
     ParserClient parser_;
     NOTIFYICONDATAW tray_{};
     bool tray_open_ = false;
+    std::uint64_t next_cursor_check_ = 0;
     HWND foreground_ = nullptr;
     std::wstring profile_;
     bool connected_ = false, observed_ = false;

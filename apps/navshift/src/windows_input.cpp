@@ -10,6 +10,30 @@ bool WindowsInput::Send(INPUT event) {
     return sender_(1, &event, sizeof(INPUT)) == 1;
 }
 
+WindowsInput::WakeResult WindowsInput::WakeAppCursor(const CURSORINFO& cursor, PixelRect primary) {
+    // SetCursorPos doesn't clear shell suppression. Never override a deliberately
+    // hidden cursor or keep generating input if Windows leaves it suppressed.
+    if (!(cursor.flags & CURSOR_SUPPRESSED)) {
+        wake_sent_ = false;
+        return WakeResult::skipped;
+    }
+    const auto [x, y] = cursor.ptScreenPos;
+    if (wake_sent_ || x < primary.left || x >= primary.right || y < primary.top || y >= primary.bottom)
+        return WakeResult::skipped;
+
+    // Aim at the center of the same pixel in SendInput's 16-bit coordinate space.
+    auto absolute = [](long pixel, long extent) {
+        return static_cast<LONG>((pixel * 65536LL + 32768) / extent);
+    };
+    INPUT event{};
+    event.type = INPUT_MOUSE;
+    event.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+    event.mi.dx = absolute(x - primary.left, primary.right - primary.left);
+    event.mi.dy = absolute(y - primary.top, primary.bottom - primary.top);
+    wake_sent_ = Send(event);
+    return wake_sent_ ? WakeResult::sent : WakeResult::failed;
+}
+
 bool WindowsInput::SendText(wchar_t text) {
     INPUT event{};
     event.type = INPUT_KEYBOARD;
