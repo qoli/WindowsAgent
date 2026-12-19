@@ -36,3 +36,11 @@ When a caller has pinned foreground identity, supply expectedProcessId.
 Supply after with that PID to require a strictly newer UTC rail, including
 for PROBE. Reject a conflicting first sample before classifying any row. These
 bounds apply across sweeps. The initial discovery sweep may omit both.
+
+KEYBOARD and KEYBOARD_FRAME can resolve a shaded red slot next to a
+first-pass OCCUPIED horizontal neighbour. Require both outer red margins
+at offsets 26, 28, 30 and 32 on all six scanlines, red 48–104 exceeding
+both other channels by at least 32. Require at least 165 mid and 36
+coloured samples and at most 15 dark in the uncertain cell itself.
+Use only the current strip. Never propagate a derived neighbour, infer
+item boundaries or change EMPTY. Footprint and copy checks remain separate.

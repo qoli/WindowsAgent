@@ -53,7 +53,19 @@ def shaded_icon(pixels, x):
                 return False
     return True
 
-def cell(pixels, x, right_occupied=False):
+# A shaded icon may cover the inner edge of either half. Demand two
+# uninterrupted outer margins across an independently supported pair.
+def red_pair(pixels, left, right):
+    for y in range(0,12,2):
+        for d in [26,28,30,32]:
+            for x in [left-d,right+d]:
+                v = pixels[y*848+x]
+                r = v//65536
+                if r < 48 or r > 104 or r-max(v//256%256,v%256) < 32:
+                    return False
+    return True
+
+def cell(pixels, x, right_occupied=False, paired=False):
     dark, mid, lit, colour = 0, 0, 0, 0
     for y in range(0, 12, 2):
         for dx in range(-30, 30, 2):
@@ -74,6 +86,8 @@ def cell(pixels, x, right_occupied=False):
         return "OCCUPIED"
     if (right_occupied and dark > 15 and dark <= 22 and mid >= 150 and
         colour >= 80 and lit >= 36 and shaded_icon(pixels, x)):
+        return "OCCUPIED"
+    if paired and mid >= 165 and dark <= 15 and colour >= 36:
         return "OCCUPIED"
     if mid == 180 and lit >= 150 and blue_margins(pixels, x, [-32, -30, 28, 30]):
         return "OCCUPIED"
@@ -113,12 +127,17 @@ def check_start(args, pid, stamp):
 
 ROW_TOPS = [816, 888, 956, 1028, 1096]
 
-def append_row(cells, row):
+def append_row(cells, row, keyboard=True):
     line = [cell(row, x) for x in CENTERS]
     # Only independent, first-pass neighbours can corroborate a cell.
     for i, v in enumerate(line):
         if v == "UNKNOWN" and i < 11 and line[i+1] == "OCCUPIED":
             v = cell(row, CENTERS[i], right_occupied=True)
+        if keyboard and v == "UNKNOWN":
+            for j in [i-1,i+1]:
+                if j >= 0 and j < 12 and line[j] == "OCCUPIED" and red_pair(row, CENTERS[min(i,j)], CENTERS[max(i,j)]):
+                    v = cell(row, CENTERS[i], paired=True)
+                    break
         cells.append(v)
 
 def keyboard_frame(args):
@@ -161,5 +180,5 @@ def main(ctx):
             return job.fail(code="INVENTORY_TIME", message="Inventory strips must advance in capture order")
         previous = key
         stamps.append(stamp)
-        append_row(cells, row)
+        append_row(cells, row, keyboard=not pad)
     return {"processId": pid, "source": "resident-wgc", "times": stamps, "cells": cells}

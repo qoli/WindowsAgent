@@ -401,3 +401,60 @@ func TestKeyboardFrame(t *testing.T) {
 		})
 	}
 }
+
+func TestKeyboardShadedRedPair(t *testing.T) {
+	for _, tc := range []struct{ fault, want string }{
+		{"left", "OCCUPIED"}, {"right", "OCCUPIED"}, {"isolated", "UNKNOWN"}, {"broken-left", "UNKNOWN"}, {"broken-right", "UNKNOWN"}, {"dark", "UNKNOWN"}, {"both-weak", "UNKNOWN"}, {"pad", "UNKNOWN"}, {"last-column", "OCCUPIED"},
+	} {
+		t.Run(tc.fault, func(t *testing.T) {
+			left, right, top, rail := 2012, 2082, 956, 1138
+			if tc.fault == "last-column" {
+				left, right = 2433, 2503
+			}
+			if tc.fault == "pad" {
+				left -= 16
+				right -= 16
+				top += 88
+				rail += 88
+			}
+			weak, other, index := left, right, 28
+			if tc.fault == "right" || tc.fault == "last-column" {
+				weak, other, index = right, left, 29
+			}
+			if tc.fault == "last-column" {
+				index = 35
+			}
+			b := &gridBroker{pad: tc.fault == "pad", pixel: func(x, y int) int {
+				if y == rail {
+					return 0x674e33
+				}
+				if y < top || y >= top+12 {
+					return 0
+				}
+				if (tc.fault == "broken-left" && x == left-28 || tc.fault == "broken-right" && x == right+30) && y == top+4 {
+					return 0x333333
+				}
+				if x >= other-32 && x <= other+32 && tc.fault != "both-weak" && tc.fault != "isolated" {
+					return 0x580808
+				}
+				if x >= weak-32 && x <= weak+32 || tc.fault == "both-weak" && x >= other-32 && x <= other+32 {
+					if x <= left-16 || x >= right+16 {
+						return 0x580808
+					}
+					if tc.fault == "dark" {
+						return 0
+					}
+					return 0x161616
+				}
+				return 0
+			}}
+			cells, err := runGrid(t, b)
+			if err != nil || cells[index] != tc.want {
+				t.Fatal(tc, cells, err)
+			}
+			if tc.fault == "both-weak" && cells[index+1] != "UNKNOWN" {
+				t.Fatal("cascaded", cells)
+			}
+		})
+	}
+}
