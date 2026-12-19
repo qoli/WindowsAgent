@@ -415,6 +415,11 @@ func (a *auditUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 			cells[24] = "OCCUPIED"
 			cells[25] = "UNKNOWN"
 			switch a.fault {
+			case "single-belt":
+				for _, i := range []int{12, 13, 24, 25} {
+					cells[i] = "EMPTY"
+				}
+				cells[1] = "UNKNOWN"
 			case "single-outside":
 				cells[26] = "UNKNOWN"
 			case "single-hole":
@@ -443,6 +448,9 @@ func (a *auditUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 		}
 		if strings.HasPrefix(a.fault, "single-") {
 			w, h := 2, 3
+			if a.fault == "single-belt" {
+				h = 1
+			}
 			if a.fault == "single-ring" {
 				w, h = 1, 1
 			}
@@ -462,6 +470,13 @@ func (a *auditUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 	case "poe2/gear-copy":
 		a.copies++
 		if strings.HasPrefix(a.fault, "single-") && a.fault != "single-missing" {
+			if a.fault == "single-belt" || a.fault == "single-body" {
+				kind := "腰帶"
+				if a.fault == "single-body" {
+					kind = "胸甲"
+				}
+				return json.Marshal(snapshotObject{"status": "FRESH", "fields": []string{kind, "魔法", "測試的裝備"}, "fingerprint": vendorDigest, "sections": [][]string{{}, {"物品等級: 15"}}})
+			}
 			fields := []string{"胸甲", "傳奇", "幽暗之衣"}
 			if a.fault == "single-ring" {
 				fields = []string{"戒指", "稀有", "測試"}
@@ -526,6 +541,7 @@ func TestBackpackAuditEvidence(t *testing.T) {
 		raw, resolved string
 		sole          bool
 	}{
+		{"single-belt", 1, "UNKNOWN", "OCCUPIED", true}, {"single-body", 25, "UNKNOWN", "OCCUPIED", true},
 		{"single-gloom", 25, "UNKNOWN", "OCCUPIED", true},
 		{"single-ring", 0, "UNKNOWN", "OCCUPIED", true},
 		{"single-outside", 26, "UNKNOWN", "UNKNOWN", false},

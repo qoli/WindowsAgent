@@ -133,7 +133,8 @@ def prepare(request, now):
     require(
         number(item["width"], 1, 2)
         and number(item["height"], 1, 3)
-        and (item["width"], item["height"]) in ((1, 1), (2, 2), (2, 3))
+        and ((item["width"], item["height"]) in ((1, 1), (2, 2), (2, 3))
+             or (quick and (item["width"], item["height"]) == (2, 1)))
         and number(item["inventoryColumn"], 1, 13 - item["width"])
         and number(item["inventoryRow"], 1, 6 - item["height"])
         and isinstance(item["fingerprint"], str)
@@ -159,8 +160,13 @@ def prepare(request, now):
     entry = audit["items"][0]
     require(
         all(entry[k] == item[k] for k in ITEM)
-        and entry["rarity"] in ("稀有", "傳奇")
-        and (item["height"] > 1 or entry["itemClass"] in ("戒指", "項鍊", "珠寶"))
+        and (
+            (entry["rarity"] in ("稀有", "傳奇") and
+             (item["height"] > 1 or (item["width"] == 1 and entry["itemClass"] in ("戒指", "項鍊", "珠寶"))))
+            or (quick and (entry["itemClass"], entry["rarity"], item["width"], item["height"]) in (
+                ("腰帶", "稀有", 2, 1), ("腰帶", "魔法", 2, 1), ("胸甲", "魔法", 2, 3)
+            ))
+        )
         and audit["modifier"] in ("CTRL", "WIN_AS_CTRL"),
         "LIST_AUDIT_MISMATCH",
     )

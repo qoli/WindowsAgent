@@ -25,7 +25,7 @@ type merchantFlow struct {
 func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
 	o := snapshotObject{"processId": 7, "capturedAt": f.stamp(), "source": "resident-wgc"}
 	width := 2
-	if f.height == 1 {
+	if f.height == 1 && !strings.Contains(f.fault, "belt") {
 		width = 1
 	}
 	switch id {
@@ -140,7 +140,7 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 			break
 		}
 		if kind == "DIALOGUE" || kind == "DIALOGUE_NEAR" {
-			o["reason"], o["bounds"], o["candidates"] = "NO_MANAGE_ANCHOR", []int{1656, 980, 280, 148}, 0
+			o["reason"], o["bounds"], o["candidates"] = "NO_MANAGE_ANCHOR", []int{1656, 984, 352, 124}, 0
 			if kind == "DIALOGUE_NEAR" {
 				o["bounds"] = []int{1696, 1060, 140, 60}
 			}
@@ -235,6 +235,15 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		if f.uniqueClass != "" {
 			entry["rarity"], entry["itemClass"] = "傳奇", f.uniqueClass
 		}
+		if strings.Contains(f.fault, "belt") {
+			entry["itemClass"] = "腰帶"
+			if f.fault != "rare-belt" {
+				entry["rarity"] = "魔法"
+			}
+		}
+		if f.fault == "magic-body" {
+			entry["itemClass"], entry["rarity"] = "胸甲", "魔法"
+		}
 		if f.fault == "magic" {
 			entry["rarity"] = "魔法"
 		}
@@ -306,6 +315,7 @@ func TestMerchantSell(t *testing.T) {
 		{"overlay", "ROUTE_OVERLAY", 0, 0, 0, 0, 0}, {"old-title", "ROUTE_STALE", 0, 0, 0, 0, 0},
 		{"delayed", "SUBMITTED", 3, 1, 1, 4, 1}, {"rail", "NO_SHOP", 3, 1, 0, 0, 0}, {"stuck", "NO_SHOP", 3, 1, 0, 0, 0},
 		{"far-right", "SUBMITTED", 3, 1, 1, 4, 1},
+		{"rare-belt", "SUBMITTED", 3, 1, 1, 4, 1}, {"magic-belt", "SUBMITTED", 3, 1, 1, 4, 1}, {"magic-body", "SUBMITTED", 3, 1, 1, 4, 1}, {"bad-belt", "UNSUPPORTED_ITEM", 3, 1, 1, 0, 0},
 		{"magic", "SELL_AUDIT", 3, 1, 0, 0, 0},
 		{"grid-outside", "SELL_AUDIT_GRID", 3, 1, 0, 0, 0},
 		{"grid-inside", "SELL_AUDIT_GRID", 3, 1, 0, 0, 0},
@@ -318,6 +328,9 @@ func TestMerchantSell(t *testing.T) {
 	} {
 		t.Run(tc.fault, func(t *testing.T) {
 			h, w := 3, 2
+			if strings.Contains(tc.fault, "belt") {
+				h = 1
+			}
 			unique := map[string][2]string{"凜冬之握": {"手套", "穩固護腕"}, "幽墓束縛": {"手套", "繩索腕帶"}, "致命抽取": {"箭袋", "聖禮箭袋"}, "幽暗之衣": {"胸甲", "打蠟外衣"}, "永恆之握戒指": {"戒指", "珍珠戒指"}}[tc.fault]
 			if unique[0] == "手套" {
 				h = 2
@@ -413,6 +426,8 @@ func (u *manageFlow) Call(ctx context.Context, id string, in snapshotObject) (js
 		case "DIALOGUE":
 			u.wide++
 			switch u.fault {
+			case "right-menu":
+				x, y = 1914, 1014
 			case "missing":
 				reason = "NO_MANAGE_ANCHOR"
 			case "ambiguous":
@@ -423,7 +438,7 @@ func (u *manageFlow) Call(ctx context.Context, id string, in snapshotObject) (js
 		default:
 			return nil, fmt.Errorf("unexpected world search")
 		}
-		return json.Marshal(snapshotObject{"processId": 7, "source": "resident-wgc", "capturedAt": u.stamp(), "matched": reason == "MATCH", "x": x, "y": y, "reason": reason, "candidates": 1, "bounds": []int{1656, 980, 280, 148}})
+		return json.Marshal(snapshotObject{"processId": 7, "source": "resident-wgc", "capturedAt": u.stamp(), "matched": reason == "MATCH", "x": x, "y": y, "reason": reason, "candidates": 1, "bounds": []int{1656, 984, 352, 124}})
 	case "poe2/merchant-interact":
 		pkg, e := pointeraction.Load(filepath.Join(u.root, "merchant-interact"))
 		if e != nil {
@@ -433,6 +448,9 @@ func (u *manageFlow) Call(ctx context.Context, id string, in snapshotObject) (js
 			return nil, e
 		}
 		x, y := int64(1295), int64(830)
+		if u.fault == "right-menu" {
+			x, y = 1436, 761
+		}
 		if u.fault == "near" {
 			x, y = 1325, 818
 		}
@@ -460,7 +478,7 @@ func TestMerchantManage(t *testing.T) {
 		fault, want        string
 		near, wide, clicks int
 	}{
-		{"near", "MANAGE", 2, 0, 1}, {"expanded", "MANAGE", 1, 2, 1}, {"missing", "NO_DIALOGUE_NO_MANAGE_ANCHOR", 1, 1, 0}, {"ambiguous", "DIALOGUE_AMBIGUOUS", 1, 1, 0}, {"drift", "ROUTE_CHANGED", 1, 2, 0}, {"no-shop", "NO_SHOP", 1, 2, 1},
+		{"right-menu", "MANAGE", 1, 2, 1}, {"near", "MANAGE", 2, 0, 1}, {"expanded", "MANAGE", 1, 2, 1}, {"missing", "NO_DIALOGUE_NO_MANAGE_ANCHOR", 1, 1, 0}, {"ambiguous", "DIALOGUE_AMBIGUOUS", 1, 1, 0}, {"drift", "ROUTE_CHANGED", 1, 2, 0}, {"no-shop", "NO_SHOP", 1, 2, 1},
 	} {
 		t.Run(tc.fault, func(t *testing.T) {
 			u := &manageFlow{merchantFlow: merchantFlow{merchantUI: merchantUI{root: root, fault: tc.fault}, panel: "DIALOGUE"}}

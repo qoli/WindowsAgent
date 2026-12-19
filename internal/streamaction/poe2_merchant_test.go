@@ -27,7 +27,7 @@ type merchantUI struct {
 func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
 	u.calls++
 	width := 2
-	if u.height == 1 {
+	if u.height == 1 && !strings.Contains(u.fault, "belt") {
 		width = 1
 	}
 	o := snapshotObject{"processId": 7, "capturedAt": u.stamp(), "source": "resident-wgc"}
@@ -176,6 +176,19 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		if u.uniqueClass != "" {
 			o["fields"] = []string{u.uniqueClass, "傳奇", u.uniqueName}
 			o["sections"].([][]string)[0][0] = u.uniqueBase
+		}
+		switch u.fault {
+		case "rare-belt":
+			o["fields"] = []string{"腰帶", "稀有", "測試 腰帶"}
+		case "magic-belt", "magic-body", "bad-belt":
+			kind := "腰帶"
+			if u.fault == "magic-body" {
+				kind = "胸甲"
+			}
+			o["fields"] = []string{kind, "魔法", "測試的裝備"}
+			if u.fault != "bad-belt" {
+				o["sections"] = [][]string{{}, {"護甲: 20"}}
+			}
 		}
 		o["fingerprint"] = vendorDigest
 		if u.fault == "bad-fingerprint" {

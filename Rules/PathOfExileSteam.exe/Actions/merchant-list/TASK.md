@@ -14,6 +14,12 @@ backpack and PAGE. SUBMITTED does not establish an observed listing,
 location, final note or sale. Never replay or invoke the manual flow
 on failure. No automatic recovery from a QUICK editor.
 
+QUICK also accepts 2×1 rare or magic belts (腰帶) and 2×3 magic body
+armour (胸甲). Magic (魔法) uses one full name line with an empty first
+section. Rare belts require a separate base line. Keep the exact fingerprint
+including all sections. Never infer a base or use a name alone.
+Use the one-row editor checks for belts. Manual placement is unchanged.
+
 ## Manual target placement
 
 Keyboard 2560×1440, Traditional Chinese, selected shop labelled 6, empty

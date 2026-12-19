@@ -233,13 +233,19 @@ def confirm(s,source,after,result):
     event(s,"LISTED")
     return dict(result,result="LISTED",verifiedAt=s["at"])
 
-def supported(source,h):
+def supported(source,w,h,quick):
     groups=source["sections"]
     if (len(groups)>=16 or len([line for group in groups for line in group])>=48 or
         any([line.startswith(("Note:","備註:")) for group in groups for line in group])):
         return False
-    return (source["fields"][1] in ["稀有","傳奇"] and len(source["sections"][0])==1 and
-            (h>1 or source["fields"][0] in ["戒指","項鍊","珠寶"]))
+    kind,rarity,name=source["fields"]
+    if not groups or not name.strip():
+        return False
+    if quick and rarity=="魔法":
+        return groups[0]==[] and (kind,w,h) in [("腰帶",2,1),("胸甲",2,3)]
+    if (w,h)==(2,1):
+        return quick and kind=="腰帶" and rarity=="稀有" and len(groups[0])==1
+    return rarity in ["稀有","傳奇"] and len(groups[0])==1 and (h>1 or kind in ["戒指","項鍊","珠寶"])
 
 def main(ctx):
     a=ctx.inputs
@@ -251,7 +257,7 @@ def main(ctx):
     item,t=plan["item"],a.get("target")
     row,col,h=item["inventoryRow"]-1,item["inventoryColumn"]-1,item["height"]
     w=item["width"]
-    if (w,h) not in [(1,1),(2,2),(2,3)] or row+h>5 or col+w>12 or (not quick and (t["row"]+h>13 or t["column"]+w>13)):
+    if ((w,h) not in [(1,1),(2,2),(2,3)] and not (quick and (w,h)==(2,1))) or row+h>5 or col+w>12 or (not quick and (t["row"]+h>13 or t["column"]+w>13)):
         fail("LIST_BOUNDS")
     apply=a["mode"]=="APPLY"
     if apply and a["confirmation"]!="LIST_ONE_AT_PRICE" and not (
@@ -264,7 +270,7 @@ def main(ctx):
     if a["mode"]=="CONFIRM_EDITOR":
         source=a["sourceItem"]
         if (a["confirmation"]!="CONFIRM_OPEN_EDITOR" or source["fingerprint"]!=item["fingerprint"] or
-            not supported(source,h)):
+            not supported(source,w,h,quick)):
             fail("LIST_EDITOR_BINDING")
         if a["bagAfter"]!=["EMPTY"]*60:
             fail("LIST_EDITOR_BAG")
@@ -292,7 +298,7 @@ def main(ctx):
     source=action.call(id="poe2/gear-copy",inputs=dict(pos,modifier=a["modifier"]))
     if source["status"]!="FRESH" or source["fingerprint"]!=item["fingerprint"]:
         fail("LIST_SOURCE_CHANGED")
-    if not supported(source,h):
+    if not supported(source,w,h,quick):
         fail("LIST_UNSUPPORTED_ITEM")
     action.clear_on_failure()
     if quick:

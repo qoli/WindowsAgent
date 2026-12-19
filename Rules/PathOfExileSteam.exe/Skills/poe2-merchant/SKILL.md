@@ -23,6 +23,18 @@ rarity. A unique name alone cannot identify a specific roll. Bind the
 full Ctrl+C fingerprint before placement. Use the postconditions for
 the chosen path below. Stop on any mismatch without replay.
 
+QUICK also accepts 2×1 rare or magic belts (腰帶) and 2×3 magic body
+armour (胸甲). Magic (魔法) uses one full name line with an empty first
+section. Rare belts require a separate base line. Keep the exact fingerprint
+including all sections. Never infer a base or use a name alone.
+
+For a verified withdrawal with the item still in the bag, use
+[QUICK continuation](../../Tools/README.md#continue-from-one-audited-item-in-the-open-shop).
+Require shop 6, COMPLETE soleItem with no unresolved cells, exact dimensions
+and fingerprint, then a fresh capture. Submit once. Require SUBMITTED,
+empty backpack and return to shop. No target, withdrawal replay or manual
+placement for these additional categories.
+
 ## Price
 
 Use a whole-item integer from 1 to 9999 and the exact currency code.
@@ -67,7 +79,7 @@ If the item was withdrawn and Ange’s dialogue is already visible, use
 fresh evidence within the same request. Require shop 6, then audit the backpack
 anew. Never restart the withdrawal or batch.
 
-## Already in the shop
+## Manual placement in the open shop
 
 1. Require fresh matched Steam foreground, installed Action catalog and
    generation, 2560×1440 Traditional Chinese keyboard UI, tab 6 of the

@@ -1055,3 +1055,18 @@ func TestWithdrawPinnedSettlement(t *testing.T) {
 		}
 	}
 }
+
+func TestPoE2StashWithdrawQuickShapes(t *testing.T) {
+	p := loadCleanup(t)
+	for _, piece := range []cleanupPiece{{12, 1, 2, 1, 17, false}, {2, 1, 2, 1, 17, false}, {4, 5, 2, 3, 17, false}} {
+		u := cleanupFixture(p, "NORMAL", "ok", nil)
+		u.items = []cleanupPiece{piece}
+		u.bag[0] = 0
+		in := u.inputs(true)
+		in["requireEmptyAfter"] = "1970-01-01T00:00:00Z"
+		out, err := (Runner{Sleep: immediateSleep, Now: func() time.Time { return u.now }}).Run(context.Background(), u.main, in, u, &fixtureReporter{})
+		if err != nil || u.clicks != 1 || !strings.Contains(string(out), "VERIFIED") {
+			t.Fatal(piece, string(out), err, u.clicks)
+		}
+	}
+}

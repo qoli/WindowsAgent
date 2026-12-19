@@ -26,7 +26,7 @@ def caption(p,w,expected,gold):
 def dialogue(near):
     # Find the long horizontal stroke across Manage Shop. Its right
     # edge fixes x independently of the NPC's position in the world.
-    l,t,w,h=(1696,1060,140,60) if near else (1656,980,280,148)
+    l,t,w,h=(1696,1060,140,60) if near else (1656,984,352,124)
     first,parts=read([(l,t,w,h)])
     hits=[]
     for y in range(h):
@@ -49,7 +49,7 @@ def dialogue(near):
         return dict(report,reason="AMBIGUOUS")
     boxes=[]
     for x,y in hits:
-        if x<=l or y<=t or x+100>=l+w or y+28>=t+h:
+        if x<=l or x+100>=l+w or (near and (y<=t or y+28>=t+h)) or (not near and (y<=980 or y+28>=1148)):
             return dict(report,reason="EDGE")
         left,top=x//4*4,y//4*4-4
         boxes.extend([(left-296,top-120,64,40),(left,top-36,108,36),(left,top,108,36)])

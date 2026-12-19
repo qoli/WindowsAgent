@@ -61,7 +61,7 @@ def prepare(req):
             and layouts.setdefault(tab, layout) == layout
             and number(w)
             and number(h)
-            and (w, h) in ((1, 1), (2, 2), (2, 3))
+            and (w, h) in ((1, 1), (2, 1), (2, 2), (2, 3))
             and number(item["row"], 1, size + 1 - h)
             and number(item["column"], 1, size + 1 - w)
             and isinstance(digest, str)

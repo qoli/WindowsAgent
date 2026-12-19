@@ -270,6 +270,17 @@ class Merchant(unittest.TestCase):
                     confirmation="QUICK_LIST_AT_PRICE", price=self.plan["price"])
         return dict(capture=cap, mode="QUICK", inputs=dict(args, **change))
 
+    def test_quick_categories(self):
+        for kind, rarity, height in (("腰帶", "稀有", 1), ("腰帶", "魔法", 1), ("胸甲", "魔法", 3)):
+            self.item.update(height=height)
+            entry = dict(self.item, rarity=rarity, itemClass=kind)
+            self.rows["act_audit"]["items"] = [entry]
+            self.assertEqual(m.prepare(self.quick(), self.now)[0]["item"], self.item)
+            entry["itemClass"] = "戒指"
+            if height == 1 or rarity == "魔法":
+                with self.assertRaisesRegex(m.StateError, "LIST_AUDIT_MISMATCH"):
+                    m.prepare(self.quick(), self.now)
+
     def test_quick_audit_only(self):
         for currency, amount in [("chaos", 1), ("exalted", 1), ("divine", 123)]:
             req = self.quick(price=dict(currency=currency, amount=amount))

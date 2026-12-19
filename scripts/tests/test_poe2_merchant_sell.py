@@ -82,10 +82,16 @@ class Sell(unittest.TestCase):
         with self.assertRaises(m.StateError):
             m.prepare(self.req)
 
+    def test_quick_belt_and_body(self):
+        self.req["listings"][0]["item"].update(width=2, height=1, row=12)
+        self.req["listings"][1]["item"].update(width=2, height=3, row=4, column=5)
+        steps, _, _ = m.prepare(self.req)
+        self.assertEqual([s["inputs"]["item"]["height"] for s in steps], [1, 3])
+
     def test_preflight(self):
         for changes in [
             dict(tabIndex=19),
-            dict(width=2),
+            dict(width=2, column=12),
             dict(column=1),
             dict(fingerprint="1" * 64),
             dict(layout="QUAD"),

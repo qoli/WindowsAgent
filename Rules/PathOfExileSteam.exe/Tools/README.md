@@ -441,6 +441,11 @@ stable independent backpack. Require HUD. Stop on any failure, no replay.
 
 ### Continue from one audited item in the open shop
 
+QUICK also accepts 2×1 rare or magic belts (腰帶) and 2×3 magic body
+armour (胸甲). Magic (魔法) uses one full name line with an empty first
+section. Rare belts require a separate base line. Keep the exact fingerprint
+including all sections. Never infer a base or use a name alone.
+
 After a confirmed withdrawal, inspect the current state. Start only with
 Ange shop tab 6 open, no editor, empty hand, clear filter, exclusive control
 and exactly one approved item. Obtain a current COMPLETE backpack-audit

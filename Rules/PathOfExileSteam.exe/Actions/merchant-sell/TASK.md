@@ -4,8 +4,12 @@ Begin on idle hideout keyboard HUD, empty hand and backpack, exclusive
 input, clear filters and visible labels. No appraisal or NPC sale.
 NORMAL and QUAD require exact tab index and count, top-left row and
 column, dimensions and fresh clipboard fingerprint from reviewed evidence.
-Only rare or unique 1×1 jewellery or jewels and rare or unique 2×2 or 2×3 equipment, priced
-at 1–9999 in exalted, chaos or divine per item, are supported.
+Supported categories include rare or unique 1×1 jewellery or jewels and rare or unique 2×2 or 2×3 equipment.
+QUICK also accepts 2×1 rare or magic belts (腰帶) and 2×3 magic body
+armour (胸甲). Magic (魔法) uses one full name line with an empty first
+section. Rare belts require a separate base line. Keep the exact fingerprint
+including all sections. Never infer a base or use a name alone.
+Price each item at 1–9999 in exalted, chaos or divine.
 
 Run merchant-route STASH with its own HUD checks, select and verify
 the source. Pass requireEmptyAfter with the selected tab timestamp.
