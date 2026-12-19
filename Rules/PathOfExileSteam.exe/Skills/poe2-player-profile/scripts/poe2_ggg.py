@@ -7,7 +7,9 @@ import hmac
 import http.client
 import http.server
 import json
+import math
 import os
+import re
 from pathlib import Path
 import secrets
 import ssl
@@ -18,6 +20,7 @@ from urllib.parse import quote, parse_qs, urlencode, urlsplit
 from poe2_evidence import StateError, fields, number, read_input, require
 from poe2_offline import private_dir, read_json, save_json, user_profile
 from poe2_player_state import compose
+from poe2_trade_limits import retry_after, windows
 
 SCOPE = "account:characters"
 SERVICE = "WindowsAgent/PoE2/" + SCOPE
@@ -150,6 +153,82 @@ def consent(cfg):
     )
 
 
+def check_limit(path):
+    # All profile requests run under the existing cross-process app lock.
+    if path.is_symlink() or path.exists():
+        state = read_json(path)
+        require(
+            isinstance(state, dict)
+            and type(state.get("until")) in (int, float)
+            and 0 < state["until"] <= 10**12,
+            "GGG_INVALID_COOLDOWN",
+        )
+        remaining = math.ceil(state["until"] - time.time())
+        if remaining > 0:
+            err = StateError("GGG_COOLDOWN")
+            err.detail["retryAfterSeconds"] = remaining
+            raise err
+
+
+def observe_response(res, endpoint, limit_path):
+    now = time.time()
+    detail = dict(endpoint=endpoint, httpStatus=res.status, observedAt=stamp(now))
+    kind = res.headers.get_content_type()
+    if kind in ("application/json", "text/html", "text/plain"):
+        detail["contentType"] = kind
+    ray = res.getheader("CF-Ray", "")
+    if re.fullmatch(r"[a-fA-F0-9]{12,32}(-[A-Z]{3})?", ray):
+        detail["cfRay"] = ray
+    challenge = res.getheader("cf-mitigated") == "challenge"
+    if challenge:
+        detail["cfMitigated"] = "challenge"
+    policy = res.getheader("X-Rate-Limit-Policy", "")
+    if re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", policy):
+        detail["rateLimitPolicy"] = policy
+
+    delay = 0
+    for rule, maximum, used, period, penalty in windows(res.headers):
+        detail.setdefault("rateLimits", []).append(
+            dict(
+                rule=rule,
+                maximum=maximum,
+                used=used,
+                periodSeconds=period,
+                restrictedSeconds=penalty,
+            )
+        )
+        delay = max(delay, penalty)
+        if maximum is not None and used >= maximum:
+            delay = max(delay, period)
+    retry = res.getheader("Retry-After", "")
+    if retry or res.status == 429:
+        delay = max(delay, retry_after(retry, now))
+    if delay:
+        save_json(limit_path, {"until": now + delay})
+        detail["retryAfterSeconds"] = delay
+
+    if res.status == 200 and not challenge:
+        return
+    code = "GGG_RATE_LIMITED" if res.status == 429 else f"GGG_HTTP_{res.status}"
+    if challenge and res.status == 200:
+        code = "GGG_CHALLENGE"
+    err = StateError(code)
+    err.detail.update(detail)
+    if kind == "application/json" and not challenge:
+        # Only expose numeric API codes, never bodies, messages or credentials.
+        try:
+            raw = res.read(65537)
+            obj = json.loads(raw) if len(raw) <= 65536 else None
+        except (ValueError, RecursionError, OSError, http.client.HTTPException):
+            obj = None
+        error = obj.get("error") if isinstance(obj, dict) else None
+        if endpoint == "token" and res.status == 400 and error == "invalid_grant":
+            err.detail["code"] = "GGG_INVALID_GRANT"
+        elif isinstance(error, dict) and number(error.get("code"), 0):
+            err.detail["gggCode"] = error["code"]
+    raise err
+
+
 def request(cfg, path, *, form=None, access=None):
     exchange = form is not None
     require(
@@ -161,6 +240,9 @@ def request(cfg, path, *, form=None, access=None):
         ),
         "GGG_ENDPOINT",
     )
+    endpoint = "token" if exchange else ("roster" if path == ROSTER else "character")
+    limit_path = cfg["limit_path"]
+    check_limit(limit_path)
     host = "www.pathofexile.com" if exchange else "api.pathofexile.com"
     headers = {
         "User-Agent": f"OAuth {cfg['clientId']}/1.0.0 (contact: {cfg['contact']})",
@@ -185,16 +267,7 @@ def request(cfg, path, *, form=None, access=None):
                 headers=headers,
             )
             res = conn.getresponse()
-            if res.status == 429:
-                err = StateError("GGG_RATE_LIMITED")
-                retry = res.getheader("Retry-After", "")
-                if retry.isdigit() and len(retry) <= 9:
-                    err.detail["retryAfterSeconds"] = int(retry)
-                raise err
-            if exchange and res.status == 400:
-                if read_input(res).get("error") == "invalid_grant":
-                    raise StateError("GGG_INVALID_GRANT")
-            require(res.status == 200, f"GGG_HTTP_{res.status}")
+            observe_response(res, endpoint, limit_path)
             obj = read_input(res)
             require(isinstance(obj, dict), "GGG_INVALID_RESPONSE")
             return obj
@@ -287,7 +360,11 @@ class Session:
             try:
                 return request(self.cfg, path, access=token)
             except StateError as exc:
-                if exc.detail["code"] != "GGG_HTTP_401":
+                if (
+                    exc.detail["code"] != "GGG_HTTP_401"
+                    or exc.detail.get("cfMitigated")
+                    or "retryAfterSeconds" in exc.detail
+                ):
                     raise
                 if attempt or not self.grant.get("refresh"):
                     self.save({})
@@ -417,6 +494,7 @@ def run(data):
         except BlockingIOError as exc:
             raise StateError("GGG_BUSY") from exc
         try:
+            cfg["limit_path"] = path.with_name("profile-cooldown.json")
             session = Session(cfg, Keyring())
             if mode == "AUTHORIZE":
                 session.access(authorize=True)

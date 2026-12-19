@@ -54,7 +54,17 @@ printf '%s\n' '{"mode":"AUTHORIZE"}' | Rules/PathOfExileSteam.exe/Tools/harness.
 See [host configuration](../../Tools/README.md#read-player-state) for dependencies.
 Preserve stderr errors. A busy reader, missing app, Keychain error, 403,
 rate limit, connection failure or mismatched character does not justify
-another authorization. Respect `retryAfterSeconds` when present.
+another authorization. Report the failed endpoint, HTTP status, `cfRay`, `cfMitigated` and numeric
+`gggCode` when present. A Cloudflare challenge does not establish an OAuth
+error. Do not retry automatically. Respect `retryAfterSeconds` when present.
+
+The reader checks GGG rate windows and Retry-After on every response.
+An exhausted window blocks further Profile requests for a full period.
+A 429 without usable Retry-After reserves at least 60 seconds. The longest
+restriction applies across characters and token exchanges. Only the deadline
+is stored in private `profile-cooldown.json` beside the app registration.
+`GGG_COOLDOWN` means the next request was stopped locally. STATUS and saved
+exports remain available.
 
 ## Interpret the report
 

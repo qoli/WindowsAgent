@@ -285,6 +285,102 @@ def report(kind="stash", layout="GEMS_FIRST_ROW", mode="COPY"):
     }
 
 
+class GGGResponseTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "profile-cooldown.json"
+        clock = patch.object(ggg.time, "time", return_value=1000)
+        self.now = clock.start()
+        self.addCleanup(clock.stop)
+
+    def response(self, status, headers, body=b""):
+        response = io.BytesIO(body)
+        response.status = status
+        response.headers = ggg.http.client.HTTPMessage()
+        for name, value in headers.items():
+            response.headers[name] = value
+        response.getheader = response.headers.get
+        return response
+
+    def failure(self, response, endpoint="roster"):
+        with self.assertRaises(ggg.StateError) as caught:
+            ggg.observe_response(response, endpoint, self.path)
+        return caught.exception.detail
+
+    def test_challenge_and_gateway_do_not_disclose_body(self):
+        for status in (403, 502):
+            headers = {
+                "Content-Type": "text/html; charset=UTF-8",
+                "CF-Ray": "abcdef1234567890-TPE",
+                "Set-Cookie": "secret",
+            }
+            if status == 403:
+                headers["cf-mitigated"] = "challenge"
+            error = self.failure(self.response(status, headers, b"secret"))
+            self.assertEqual(error["code"], f"GGG_HTTP_{status}")
+            self.assertEqual(error["cfRay"], headers["CF-Ray"])
+            self.assertEqual(error.get("cfMitigated"), headers.get("cf-mitigated"))
+            self.assertNotIn("secret", json.dumps(error))
+
+    def test_api_error_and_oauth_error(self):
+        headers = {"Content-Type": "application/json; charset=utf-8"}
+        error = self.failure(
+            self.response(403, headers, b'{"error":{"code":6,"message":"secret"}}')
+        )
+        self.assertEqual(error["gggCode"], 6)
+        self.assertNotIn("secret", json.dumps(error))
+        error = self.failure(
+            self.response(400, headers, b'{"error":"invalid_grant"}'), "token"
+        )
+        self.assertEqual(error["code"], "GGG_INVALID_GRANT")
+        self.assertEqual(
+            self.failure(self.response(403, headers, b"{"))["code"], "GGG_HTTP_403"
+        )
+
+    def test_success_blocks_next_request_until_longest_window_expires(self):
+        response = self.response(
+            200,
+            {
+                "X-Rate-Limit-Rules": "client, ip",
+                "X-Rate-Limit-Client": "2:5:20,10:60:90",
+                "X-Rate-Limit-Client-State": "9:60:0,2:5:0",
+                "X-Rate-Limit-IP-State": "1:10:12",
+            },
+        )
+        ggg.observe_response(response, "roster", self.path)
+        self.assertEqual(self.path.stat().st_mode & 0o077, 0)
+        self.now.return_value = 1003
+        with patch.object(ggg.http.client, "HTTPSConnection") as connect:
+            with self.assertRaises(ggg.StateError) as caught:
+                ggg.request(
+                    {"limit_path": self.path}, ggg.ROSTER + "/sample", access="fixture"
+                )
+            connect.assert_not_called()
+        self.assertEqual(
+            caught.exception.detail, {"code": "GGG_COOLDOWN", "retryAfterSeconds": 9}
+        )
+        self.now.return_value = 1012
+        ggg.check_limit(self.path)
+
+    def test_retry_after_and_penalty(self):
+        for value, wait in (("invalid", 60), ("21", 21), ("2", 15)):
+            error = self.failure(
+                self.response(
+                    429,
+                    {
+                        "Retry-After": value,
+                        "X-Rate-Limit-Policy": "characters",
+                        "X-Rate-Limit-Rules": "account",
+                        "X-Rate-Limit-Account-State": "2:5:15",
+                    },
+                )
+            )
+            self.assertEqual(error["code"], "GGG_RATE_LIMITED")
+            self.assertEqual(error["rateLimitPolicy"], "characters")
+            self.assertEqual(error["retryAfterSeconds"], wait)
+
+
 class GGGAccessTests(unittest.TestCase):
     def test_read_without_a_grant_cannot_launch_consent(self):
         from unittest.mock import Mock
