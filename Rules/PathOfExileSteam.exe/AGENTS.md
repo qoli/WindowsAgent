@@ -22,6 +22,7 @@ local trade cookie lives in the [private trade profile](Tools/README.md#trade-se
 | --- | --- |
 | Read a saved character or refresh equipment, passives and skills from GGG | [poe2-player-profile](Skills/poe2-player-profile/SKILL.md) |
 | Identify socketed supports and missing link evidence | [poe2-skill-links](Skills/poe2-skill-links/SKILL.md) |
+| Check Craft of Exile upstream, inspect affix pools or simulate Exalted Orbs on a PoE2 item (experimental · 實驗版) | [poe2-crafting](Skills/poe2-crafting/SKILL.md) |
 | Simulate a GGG character or PoB 2 build on Mac, compare gear, gems, DPS, defence or resources, or check upstream PoB2 releases, issues and PRs | [poe2-simulator](Skills/poe2-simulator/SKILL.md) |
 | Find, compare, bookmark or follow a Build, a variant or a similar player's setup | [poe2-build-search](Skills/poe2-build-search/SKILL.md) |
 | Save a structured Build with a character snapshot or review the next upgrade | [poe2-build-progress](Skills/poe2-build-progress/SKILL.md) |

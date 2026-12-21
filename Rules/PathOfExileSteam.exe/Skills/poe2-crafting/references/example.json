@@ -1,0 +1,6 @@
+{
+  "paste": "Item Class: Body Armours\nRarity: Rare\nTest Mantle\nSlipstrike Vest\n--------\nEvasion Rating: 1010 (augmented)\n--------\nRequirements:\nLevel: 70\nDex: 121\n--------\nItem Level: 75\n--------\n{ Prefix Modifier \"Mirage's\" (Tier: 2) \u2014 Evasion }\n95(92-100)% increased Evasion Rating\n{ Prefix Modifier \"Virile\" (Tier: 6) \u2014 Life }\n+130(120-139) to maximum Life\n{ Suffix Modifier \"of Flexure\" (Tier: 2) \u2014 Evasion }\nGain Deflection Rating equal to 22(21-23)% of Evasion Rating\n{ Suffix Modifier \"of the Kiln\" (Tier: 5) \u2014 Elemental, Fire, Resistance }\n+24(21-25)% to Fire Resistance",
+  "target": "ColdResist",
+  "minimum": 27,
+  "trials": 1000
+}
