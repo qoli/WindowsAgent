@@ -27,6 +27,39 @@ Supply the required Action `confirmation` values internally. After an
 interruption reconcile the evidence below and continue only verified
 outstanding work within the same request, without asking again.
 
+## Batch withdrawal to backpack
+
+For one or more whole stash items going only into the backpack, use
+[stash-withdraw-batch](../../Actions/stash-withdraw-batch/TASK.md).
+Submit one request through `Tools/harness.sh items` with mode BATCH.
+Start on hideout HUD near the visible personal stash or with the keyboard
+stash already open. Require a current matched capture and installed catalog,
+clear filters, pinned tabs and the configured modifier. Resolve tabIndex
+from the visible list. Include tabCount when known. Do not open, select
+or close pages separately. No per-item prompt, sale or shop operation.
+
+Example inputs for one invocation with two pages
+
+```json
+{"modifier":"WIN_AS_CTRL","confirmation":"WITHDRAW_TO_BACKPACK_ONLY","tabCount":18,"items":[{"tabIndex":2,"itemName":"宿敵 利眼","quantity":1},{"tabIndex":3,"row":12,"column":1,"width":2,"height":1,"fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}
+```
+
+Replace the example values with reviewed evidence. Use 1–12 objects total
+on NORMAL or QUAD tabs. A single entry is valid. Names require quantity
+and may include a fingerprint. Prefer the exact origin form above to skip
+page-wide copying. An optional name must match too. The nested origin
+format from stash-sale also works with quantity 1, name and fingerprint.
+Never use a sale confirmation to withdraw.
+
+The PC preflights all pages and capacity, then transfers in first-seen
+page order. Within each page preserve input order. Only COMPLETED with
+VERIFIED, panel STASH and one matching receipt per unit proves completion.
+Leave the last page open. Read batch.itemIndex and batch.unitIndex as
+one-based input and quantity positions, transferIndex as execution order.
+On interruption preserve invocation ID, verified destinations, pending
+intent and uncertain cells. QUICK_CLICK may have moved the item. Stop,
+inspect source and backpack with fresh evidence and never replay a batch.
+
 ## Stash to Doryani
 
 1. Open the personal stash with [poe2-ui](../poe2-ui/SKILL.md) using

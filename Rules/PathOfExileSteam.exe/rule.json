@@ -138,6 +138,16 @@
       },
       "registrableAs": []
     },
+    "poe2/stash-withdraw-batch": {
+      "path": "Actions/stash-withdraw-batch",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
     "poe2/stash-withdraw": {
       "path": "Actions/stash-withdraw",
       "runtime": "windows-streaming-action-v1",

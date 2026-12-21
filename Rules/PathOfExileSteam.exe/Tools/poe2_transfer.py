@@ -13,6 +13,7 @@ from poe2_ui import bind_capture, check_catalog
 
 GEMS = "poe2/withdraw-gems"
 LOCATE = "poe2/locate-gems"
+BATCH = "poe2/stash-withdraw-batch"
 GEAR = "poe2/stash-withdraw"
 CHECK = "poe2/check-item"
 BAG = "poe2/backpack-audit"
@@ -76,8 +77,16 @@ class Progress:
         self.verified = []
         self.pending = None
         self.uncertain = None
+        self.batch_watch = {}
+
+    def accepted_batch(self, ref, cursor, version):
+        self.ref = ref
+        self.batch_watch = dict(initialCursor=cursor, cursor=cursor, ruleVersion=version)
 
     def __call__(self, event, ref):
+        if self.batch_watch:
+            require(self.ref == ref, "BATCH_INVOCATION", ref)
+            self.batch_watch["cursor"] = event["sequence"]
         self.ref = ref
         if event["type"] not in (
             "action.poe2.withdraw",
@@ -101,7 +110,70 @@ class Progress:
             verified=self.verified,
             pending=self.pending,
             uncertain=self.uncertain,
+            **self.batch_watch,
         )
+
+
+def batch_plan(args):
+    fields(args, ["modifier", "confirmation", "items"], ["tabCount"])
+    require(args["confirmation"] == "WITHDRAW_TO_BACKPACK_ONLY", "BATCH_APPROVAL")
+    require(args["modifier"] in ("CTRL", "WIN_AS_CTRL"))
+    require(number(args.get("tabCount", 24), 1, 24))
+    require(isinstance(args["items"], list) and 1 <= len(args["items"]) <= 12)
+    pages = {}
+    for index, item in enumerate(args["items"], 1):
+        require(isinstance(item, dict))
+        tab, qty = item.get("tabIndex"), item.get("quantity", 1)
+        require(number(tab, 1, args.get("tabCount", 24)) and number(qty, 1, 12))
+        shape = ("row", "column", "width", "height")
+        if "origin" in item:
+            fields(item, ["tabIndex", "quantity", "itemName", "origin", "fingerprint"])
+            fields(item["origin"], shape)
+            require(qty == 1)
+            exact = item["origin"]
+        elif "row" in item:
+            fields(item, ["tabIndex", "fingerprint", *shape], ["itemName"])
+            exact = item
+        else:
+            fields(item, ["tabIndex", "itemName", "quantity"], ["fingerprint"])
+            exact = None
+        if exact:
+            for key, limit in zip(shape, (24, 24, 2, 4)):
+                require(number(exact[key], 1, limit))
+        if "itemName" in item:
+            name = item["itemName"]
+            require(isinstance(name, str) and name.strip() and len(name) <= 80)
+        if "fingerprint" in item:
+            digest = item["fingerprint"]
+            require(isinstance(digest, str) and len(digest) == 64 and
+                    all(c in "0123456789abcdef" for c in digest))
+        for unit in range(1, qty + 1):
+            pages.setdefault(tab, []).append((index, unit, item))
+    plan = [u for group in pages.values() for u in group]
+    require(len(plan) <= 12, "BATCH_SIZE")
+    return plan
+
+
+def check_batch(data, args, plan, progress, ref):
+    require(data["result"] == "VERIFIED" and data["panel"] == "STASH"
+            and data["modifier"] == args["modifier"]
+            and data["selected"] == plan[-1][2]["tabIndex"]
+            and data["tabCount"] == args.get("tabCount", data["tabCount"])
+            and data["verified"] == len(data["items"]) == len(plan) == len(progress.verified)
+            and not progress.pending and not progress.uncertain, "BATCH_RESULT", ref)
+    for n, ((index, unit, asked), moved, event) in enumerate(
+        zip(plan, data["items"], progress.verified), 1
+    ):
+        batch = dict(transferIndex=n, itemIndex=index, unitIndex=unit, tabIndex=asked["tabIndex"],
+                     width=moved["width"], height=moved["height"], fingerprint=moved["fingerprint"],
+                     sourceRow=moved["row"], sourceColumn=moved["column"],
+                     inventoryRow=moved["inventoryRow"], inventoryColumn=moved["inventoryColumn"])
+        origin = asked.get("origin", asked)
+        require(moved["batch"] == event["batch"] == batch
+                and batch["tabIndex"] <= data["tabCount"]
+                and all(moved[k] == origin[k] for k in ("row", "column", "width", "height") if k in origin)
+                and moved["fingerprint"] == asked.get("fingerprint", moved["fingerprint"]),
+                "BATCH_RECEIPT", ref)
 
 
 def run(command, request, progress):
@@ -116,6 +188,9 @@ def run(command, request, progress):
         args = dict(args, mode=mode)
         if action == GEMS:
             args["scope"] = "PAGED"
+    elif command == "items" and mode == "BATCH":
+        action = BATCH
+        plan = batch_plan(args)
     elif command == "items" and mode == "AUDIT":
         action = BAG
     elif command == "items" and mode in ("REVIEW", "WITHDRAW"):
@@ -139,14 +214,15 @@ def run(command, request, progress):
     _, inputs, rule, created = bind_capture(action, args, request["capture"])
     check_catalog(action, rule, created)
     out = stream.invoke(
-        action, inputs, expected_version=version, reviewed_rule=rule, on_event=progress
+        action, inputs, expected_version=version, reviewed_rule=rule, on_event=progress,
+        **({"on_accepted": progress.accepted_batch} if action == BATCH else {}),
     )
     data = out["output"]
     require(
         data["processId"] == inputs["expectedProcessId"]
         and data["source"] == "resident-wgc"
         and (
-            action == BAG
+            action in (BAG, BATCH)
             or (
                 data["tabIndex"] == inputs["tabIndex"]
                 and data["tabCount"] == inputs.get("tabCount", data["tabCount"])
@@ -155,7 +231,9 @@ def run(command, request, progress):
         "TRANSFER_RESULT",
         out["invocationId"],
     )
-    if action == BAG:
+    if action == BATCH:
+        check_batch(data, inputs, plan, progress, out["invocationId"])
+    elif action == BAG:
         require(
             data["result"] == ("PARTIAL" if data["unresolved"] else "COMPLETE")
             and len(data["cells"]) == 60,

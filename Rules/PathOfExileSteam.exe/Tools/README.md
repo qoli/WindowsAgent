@@ -228,8 +228,19 @@ the foreground PID and generation. Keep the invocation ID and progress on
 failure. A pending click requires inspection and must never be replayed.
 
 Use [poe2-items](../Skills/poe2-items/SKILL.md) for REVIEW, WITHDRAW and
-AUDIT. These move the pointer and overwrite the clipboard. WITHDRAW alone
-moves selected items into the backpack.
+AUDIT. These move the pointer and overwrite the clipboard. WITHDRAW uses
+one already selected page. For one request spanning one or more pages,
+use [BATCH](../Skills/poe2-items/SKILL.md#batch-withdrawal-to-backpack).
+Save the reviewed array as items.json, then use the configured modifier.
+
+```sh
+jq --slurpfile items items.json '{capture:.,mode:"BATCH",inputs:{modifier:"WIN_AS_CTRL",confirmation:"WITHDRAW_TO_BACKPACK_ONLY",items:$items[0]}}' frame.json |
+  Rules/PathOfExileSteam.exe/Tools/harness.sh items
+```
+
+This invokes poe2/stash-withdraw-batch once, transfers only to the backpack
+and leaves the stash open. On interruption use progress.verified, pending
+and uncertain to reconcile against fresh evidence. Never replay.
 
 ## Minimap navigation research
 

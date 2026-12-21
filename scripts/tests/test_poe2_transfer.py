@@ -152,3 +152,73 @@ class Transfer(TestCase):
         self.assertEqual(len(p.verified), 1)
         self.assertEqual(p.pending["phase"], "QUICK_CLICK")
         self.assertEqual(p.uncertain["row"], 4)
+
+
+class BatchWithdrawal(TestCase):
+    def setUp(self):
+        self.shape = dict(row=2, column=4, width=2, height=1)
+        self.args = dict(
+            modifier="CTRL", confirmation="WITHDRAW_TO_BACKPACK_ONLY",
+            items=[dict(tabIndex=2, **self.shape, fingerprint="b"*64)],
+        )
+
+    def test_order_and_selectors(self):
+        self.args["items"].extend([
+            dict(tabIndex=3, itemName="乙", quantity=2),
+            dict(tabIndex=2, itemName="丙", quantity=1,
+                 origin=dict(self.shape, row=8), fingerprint="c"*64),
+        ])
+        self.assertEqual([(i, j) for i, j, _ in t.batch_plan(self.args)],
+                         [(1, 1), (3, 1), (2, 1), (2, 2)])
+
+    def test_invalid(self):
+        for change in (
+            dict(items=[]), dict(confirmation="SELL_SELECTED_FOR_GOLD"),
+            dict(tabCount=1), dict(items=[dict(tabIndex=2, itemName=" ", quantity=1)]),
+            dict(items=self.args["items"]*13),
+            dict(items=[dict(tabIndex=2, itemName="甲", quantity=1, origin=self.shape)]),
+            dict(items=[dict(self.args["items"][0], quantity=2)]),
+        ):
+            with self.assertRaises(t.StateError):
+                t.batch_plan(dict(self.args, **change))
+
+    def test_single_invoke_and_lost_click(self):
+        req = dict(mode="BATCH", capture={}, inputs=self.args)
+        for outcome in ("lost", "ok", "mismatch"):
+            progress = t.Progress()
+
+            def invoke(action, args, **kw):
+                self.assertEqual(action, t.BATCH)
+                self.assertEqual(kw["reviewed_rule"], VERSION)
+                kw["on_accepted"](REF, 19, VERSION)
+                batch = dict(itemIndex=1, transferIndex=1, unitIndex=1, tabIndex=2,
+                             sourceRow=2, sourceColumn=4, width=2, height=1, fingerprint="b"*64)
+                def emit(seq, phase, data):
+                    kw["on_event"](dict(type="action.poe2.stash-withdraw", sequence=seq,
+                                        payload=dict(phase=phase, batch=data)), REF)
+                emit(20, "QUICK_CLICK", batch)
+                if outcome == "lost":
+                    raise OSError("lost")
+                dst = dict(inventoryRow=2, inventoryColumn=1)
+                delivered = dict(batch, **dst)
+                emit(21, "ITEM_VERIFIED", delivered)
+                moved = dict(self.shape, **dst, fingerprint="b"*64, batch=delivered)
+                if outcome == "mismatch":
+                    moved["inventoryRow"] = 3
+                return dict(invocationId=REF, output=dict(processId=7, source="resident-wgc",
+                            modifier="CTRL", result="VERIFIED", selected=2, tabCount=3,
+                            panel="STASH", verified=1, items=[moved]))
+
+            with patch.object(t, "bind_capture", return_value=(
+                t.BATCH, dict(self.args, expectedProcessId=7), VERSION, NOW
+            )), patch.object(t, "check_catalog"), patch.object(t.stream, "invoke", side_effect=invoke) as call:
+                if outcome == "ok":
+                    self.assertEqual(t.run("items", req, progress)["output"]["verified"], 1)
+                else:
+                    with self.assertRaises(OSError if outcome == "lost" else t.StateError):
+                        t.run("items", req, progress)
+                call.assert_called_once()
+                if outcome == "lost":
+                    self.assertEqual(progress.summary()["cursor"], 20)
+                    self.assertEqual(progress.pending["phase"], "QUICK_CLICK")
+                    self.assertFalse(progress.verified)
