@@ -1,3 +1,4 @@
+import {validateChest, rates, cost} from './cost.mjs';
 import {readFileSync} from 'node:fs';
 import {download, release} from './upstream.mjs';
 import {withEngine} from './runtime.mjs';
@@ -5,6 +6,7 @@ import {withEngine} from './runtime.mjs';
 const report = {experimental:true};
 function readRequest() {
   const r = JSON.parse(readFileSync(0,'utf8'));
+  if (r?.mode === 'chest') return validateChest(r);
   if (r?.mode === 'check' && Object.keys(r).length === 1) return r;
   if (!r || Object.keys(r).some(k => !['paste','target','minimum','trials'].includes(k)) ||
       typeof r.paste !== 'string' || r.paste.length > 16000 ||
@@ -34,15 +36,20 @@ try {
       throw error;
     }
   };
-  const {versions, urls} = await release(await fetchAsset('manifest'));
+  const {versions, urls} = await release(await fetchAsset('manifest'),request.mode === 'chest');
   report.upstream = versions;
-  const scripts = await Promise.all(urls.map((url,index) => fetchAsset(['engine','data','english'][index],url)));
+  const scripts = await Promise.all(urls.map((url,index) => fetchAsset(['engine','data','english','prices'][index],url)));
+  report.error = 'PRICES_INVALID';
+  const prices = request.mode === 'chest' ? rates(scripts.pop()) : null;
   report.error = 'UPSTREAM_INCOMPATIBLE';
   const fixture = await Bun.file(new URL('../references/example.json',import.meta.url)).json();
   await withEngine(scripts, analyze => {
     if (analyze({paste:fixture.paste,trials:1},true) !== true) throw Error('PROBE_FAILED');
     report.checked = true;
-    if (request.mode !== 'check') {
+    if (request.mode === 'chest') {
+      report.error = 'CHEST_FAILED';
+      report.analysis = cost(request,analyze(request,false),prices);
+    } else if (request.mode !== 'check') {
       report.error = 'ANALYSIS_FAILED';
       report.analysis = analyze(request,false);
       if (report.analysis?.results?.length !== 3) throw Error('ANALYSIS_FAILED');

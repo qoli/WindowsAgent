@@ -44,3 +44,34 @@ test('malformed and unsupported requests fail before upstream access', () => {
     assert.equal(out.analysis,undefined);
   }
 });
+
+import {cost, rates, validateChest} from './cost.mjs';
+const seed = await Bun.file(new URL('../references/chest.json',import.meta.url)).json();
+
+test('magic chest inputs exclude extra fields, unsupported rolls and invented currencies', () => {
+  assert.equal(validateChest(seed),seed);
+  for (const fields of [{sockets:4},{price:{amount:1,currency:'gold'}},
+    {prefix:{key:'IncreasedLife8',value:130}},{url:'https://example.org'},{goal:{cold:0}}])
+    assert.throws(() => validateChest({...seed,...fields}),/INVALID_CHEST/);
+});
+
+test('only use matching league price assets and require a divine numeraire', async () => {
+  const html = page('1.0','11');
+  const tag = '<script src="json/poe2/1.0/prices.json?v=44"></script>';
+  assert.equal((await release(html+tag,true)).versions.prices,'44');
+  await assert.rejects(release(html+tag.replace('1.0','1.1'),true),/RELEASE_MISMATCH/);
+  await assert.rejects(release(html,true),/RELEASE_UNKNOWN/);
+  assert.throws(() => rates('coeprices={"leagueSoftcore":{}};'),/PRICE_UNAVAILABLE/);
+  assert.throws(() => rates('coeprices={"leagueSoftcore":{"Metadata/Items/Currency/CurrencyModValues":2}};'),/PRICE_UNIT/);
+});
+
+test('charge failures by reach, finish once, and never price impossible wins', () => {
+  const prices = {exalted:1,essence:2,omen:3,scrap:1,socket:2,iron:3,body:4};
+  const route = {essence:'essence',pass:0.5,omen:true,reach:[0.5,0.25,0.125],probability:0.125};
+  const report = cost(seed,{routes:[route,{...route,probability:0}]},prices);
+  assert.equal(report.finishD,28);
+  assert.deepEqual(route.expected,{attemptD:5.375,attempts:8,exalted:7,omens:4,totalD:71,materialsD:63});
+  assert.equal(report.routes[1].expected,null);
+  assert.equal(cost({...seed,sockets:3},{routes:[]},prices).finishD,30);
+  assert.throws(() => cost(seed,{routes:[{...route,probability:0.6}]},prices),/INVALID_ROUTE/);
+});

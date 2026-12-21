@@ -1,0 +1,24 @@
+{
+  "mode": "chest",
+  "base": "Slipstrike Vest",
+  "ilvl": 78,
+  "evasion": 775,
+  "prefix": {
+    "key": "LocalIncreasedEvasionRating10",
+    "value": 256
+  },
+  "deflection": {
+    "key": "EvasionGrantsDeflection5",
+    "value": 22
+  },
+  "sockets": 1,
+  "price": {
+    "amount": 1,
+    "currency": "exalted"
+  },
+  "goal": {
+    "evasion": 2177,
+    "cold": 27,
+    "lightning": 32
+  }
+}

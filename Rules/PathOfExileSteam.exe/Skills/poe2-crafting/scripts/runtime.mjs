@@ -1,3 +1,4 @@
+import {chest} from './chest.mjs';
 import {getQuickJS, shouldInterruptAfterDeadline} from 'quickjs-emscripten';
 import {analyze} from './engine.mjs';
 
@@ -57,7 +58,7 @@ export async function withEngine(scripts, work) {
     for (const script of scripts) evaluate(script);
     evaluate(initialize);
     return work((request, probe) => evaluate(
-      'JSON.stringify((' + analyze.toString() + ')(' + JSON.stringify(request) + ',' + probe + '))', true));
+      'JSON.stringify((' + (request.mode === 'chest' ? chest : analyze).toString() + ')(' + JSON.stringify(request) + ',' + probe + '))', true));
   } finally {
     vm.dispose();
     runtime.dispose();

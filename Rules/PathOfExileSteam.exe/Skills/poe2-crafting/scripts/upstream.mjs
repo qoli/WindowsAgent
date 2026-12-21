@@ -1,6 +1,6 @@
 const origin = 'https://beta.craftofexile.com';
 
-export async function release(html) {
+export async function release(html, includePrices = false) {
   const scripts = [];
   await new HTMLRewriter().on('script[src]', {
     element(el) { scripts.push(new URL(el.getAttribute('src'), origin)); }
@@ -18,10 +18,15 @@ export async function release(html) {
   const engine = asset(/^\/packages\/files\/package_poe2\.js$/);
   const patch = data.path.split('/')[3];
   if (english.path.split('/')[3] !== patch) throw Error('RELEASE_MISMATCH');
-  return {
-    versions:{patch,engine:engine.version,data:data.version,english:english.version},
-    urls:[engine.url,data.url,english.url]
-  };
+  const versions = {patch,engine:engine.version,data:data.version,english:english.version};
+  const urls = [engine.url,data.url,english.url];
+  if (includePrices) {
+    const prices = asset(/^\/json\/poe2\/\d+(?:\.\d+)+\/prices\.json$/);
+    if (prices.path.split('/')[3] !== patch) throw Error('RELEASE_MISMATCH');
+    versions.prices = prices.version;
+    urls.push(prices.url);
+  }
+  return {versions,urls};
 }
 
 export async function download(url = origin + '/?game=poe2&language=en') {

@@ -1,6 +1,6 @@
 ---
 name: poe2-crafting
-description: Experimental (實驗版) Craft of Exile PoE2 integration. Check the latest upstream engine and data, inspect legal affix pools, compare Exalted Orb odds and simulate a single addition on an existing rare item.
+description: Experimental (實驗版) Craft of Exile PoE2 integration. Check the latest upstream engine and data, inspect legal affix pools, compare Exalted Orb odds, simulate a single addition on a rare item or estimate costs and success rates for magic evasion chest routes with essences and omens.
 ---
 
 # PoE2 crafting · 實驗版
@@ -35,7 +35,7 @@ Rules/PathOfExileSteam.exe/Tools/harness.sh crafting < Rules/PathOfExileSteam.ex
 ```
 
 Bun reads the English PoE2 page on every invocation, then fetches the
-current versioned engine, data and localization directly, including same-patch
+current versioned engine, data, localization and (for chests) prices directly, including same-patch
 updates. Only these public assets are requested. No daemon or offline cache.
 QuickJS runs the scripts in memory with a 128 MiB heap limit and a 120-second
 execution budget. The guest has no network, file or shell bindings. The helper
@@ -45,7 +45,7 @@ This uses internal JS interfaces. Breaking changes require adapter review.
 On a nonzero exit report the JSON error and upstream metadata if available.
 Stop on mismatch or outage. Never substitute cached results or guessed odds.
 
-## Input and interpretation
+## Single addition to a rare item
 
 Use only sanitized English advanced (Alt+Ctrl+C) rare item text in `paste`.
 The local guest runs third-party code. Use public, synthetic or explicitly approved
@@ -67,3 +67,48 @@ guarantee. Without a target, sample any added mod. Report the loaded
 patch, engine revision, method, denominator and uncertainty. Compare
 ordinary, greater and perfect Exalted Orbs separately. No omens or
 multi-step retries. Inventory availability and build gains need separate evidence.
+
+## Magic evasion chest routes
+
+For a cheap base and a target, first inspect the guide, owned alternatives
+and available materials. Use [market](../poe2-market/SKILL.md) for current
+prices and item details. Pass only the projected fields in the
+[two-socket example](references/chest.json) or
+[three-socket example](references/three-sockets.json). Example prices are
+illustrative. Run from the checkout.
+
+```sh
+Rules/PathOfExileSteam.exe/Tools/harness.sh crafting < Rules/PathOfExileSteam.exe/Skills/poe2-crafting/references/chest.json
+```
+
+Use mode `chest` only for identified, uncorrupted, ordinary magic pure
+Dexterity body armour at zero quality, with empty sockets and exactly two
+natural affixes. Supply the English base, ilvl, actual evasion (not the
+trade quality projection), current socket count and price in exalted, chaos
+or divine. Verify the exact upstream key and value for a flat or percent
+local evasion prefix and evasion-to-deflection suffix. Exclude hybrid mods,
+special affixes and unverified tiers. Check the existing deflection roll and
+socket potential against the target first. Two sockets cannot match a
+three-socket target. Keep those comparisons separate. The three numeric
+goals are minimum finished evasion and explicit cold/lightning resistances.
+
+Each route applies one Greater Essence of Thawing or Grounding, optionally
+uses Omen of Dextral Exaltation on the first ordinary Exalted Orb, then
+adds ordinary Exalted Orbs up to three in total. Stop on an inadequate
+essence roll, a failed last suffix, insufficient evasion with both remaining
+prefixes filled, or success. No recovery or resale. Finish successes only
+with 20% quality (budget 20 scraps), two Greater Iron Runes, one Artificer's
+Orb per missing standard socket and a Greater Body Rune only for an existing
+third socket. No attempt to create a third socket.
+
+Report each route's probability per starting item, conditional essence
+range, probabilities of reaching each orb (`reach`), expected base/essence
+count (`attempts`), orbs, omens and total cost in divines. Null expectation
+means impossible. The model enumerates CoE's filtered weights, assumes
+independent uniform integer rolls and uses unrounded local evasion times
+1.20 after adding 36 percentage points. Verify near-boundary cases in game.
+Costs use CoE leagueSoftcore reference rates (report price revision),
+one quoted base per attempt, zero failed-item recovery, no gold or time.
+State the difference between a model with unlimited identical listings and
+available stock. Do not interpret an expected cost as a guaranteed budget,
+a sale price or an optimal route across other methods.
