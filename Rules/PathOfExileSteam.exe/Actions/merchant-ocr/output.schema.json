@@ -25,6 +25,7 @@
       "enum": [
         "SHOP",
         "EDITOR",
+        "EDITOR_TALL",
         "TIP00",
         "TIP01",
         "TIP02",

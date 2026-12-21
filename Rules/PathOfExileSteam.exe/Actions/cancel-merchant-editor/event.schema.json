@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "action.poe2.cancel-merchant-editor"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "capturedAt"
+      ],
+      "properties": {
+        "elapsedMs": {"type":"integer","minimum":0},
+        "phase": {
+          "enum": [
+            "MENU_CLOSE_PENDING",
+            "CANCEL_PENDING",
+            "VERIFIED"
+          ]
+        },
+        "capturedAt": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 48,
+          "pattern": "Z$"
+        }
+      }
+    }
+  }
+}

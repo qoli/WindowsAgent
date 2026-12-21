@@ -19,7 +19,9 @@ or click authority comes from a strip.
 
 DIALOGUE_NEAR searches native (1696,1060,140,60) for the Manage Shop
 stroke. DIALOGUE expands on all sides to (1656,984,352,124) for the anchor alone and is also
-the HUD overlay guard. Reject clipped horizontal strokes. The second frame covers full text above and below the anchor band. For one or two anchors,
+the HUD overlay guard. Reject clipped horizontal strokes. Any row of the expanded band can
+hold the stroke, including the first and last. The second frame covers
+full text above and below the anchor band. For one or two anchors,
 validate all candidates in a single new frame. Require the Ange name,
 exchange and Manage Shop text profiles together in that order at the
 measured offsets. Portrait pixels are not sampled.

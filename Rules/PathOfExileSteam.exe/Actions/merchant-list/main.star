@@ -15,9 +15,16 @@ def event(s,phase):
     deadline()
     stream.emit(type="action.poe2.merchant-list",payload=dict(s["plan"],phase=phase,capturedAt=s["at"]))
 
-def pending(s,phase,start):
+def pending(s,phase,start,observation=None):
+    # Bound both the final observation and the work after recognition.
+    # Do not journal a possible input when the decision is already stale.
+    until=start+1500
+    if observation!=None:
+        until=min(until,observation+5000)
+    if task.elapsed_milliseconds()>until:
+        fail("LIST_EXPIRED_"+phase)
     event(s,phase)
-    if task.elapsed_milliseconds()-start>1500:
+    if task.elapsed_milliseconds()>until:
         fail("LIST_EXPIRED_"+phase)
 
 def pointer(s,x,y):
@@ -63,6 +70,8 @@ def measure(s,mode):
         args=dict(mode="PAGE")
     elif s["quick"]:
         args=dict(mode="QUICK_"+mode,height=s["h"])
+        if s["h"]==4:
+            args["editorY"]=s["editorY"]
     else:
         target=s["plan"]["target"]
         args=dict(mode=mode,height=s["h"],row=target["row"],column=target["column"])
@@ -70,6 +79,10 @@ def measure(s,mode):
     fresh(s,r["processId"],r["capturedAt"])
     if r["source"]!="resident-wgc":
         fail("LIST_STATE_SOURCE")
+    if mode=="NUMBER" and s["h"]==4 and r["state"]!="UNKNOWN":
+        if r["state"]!="LEN"+str(len(r.get("digits",""))) or not r.get("digits"):
+            fail("LIST_NATIVE_NUMBER")
+        return r["digits"]
     return r["state"]
 
 def state(s,mode,expected):
@@ -115,8 +128,18 @@ LABELS={"exalted":"崇高石","chaos":"混沌石","divine":"神聖石"}
 KEYS=["ZERO","ONE","TWO","THREE","FOUR","FIVE","SIX","SEVEN","EIGHT","NINE"]
 
 def editor(s,expected):
-    rows=lines(s,"EDITOR")
-    dy=[-6,0,24][s["h"]-1]
+    if s["h"]==4:
+        rows=lines(s,"EDITOR_TALL")
+        button=exact(rows,["列出物品"],393,301,20,39,"BUTTON")
+        y=384+button[2]
+        if y<647 or abs(s.get("editorY",y)-y)>5:
+            fail("LIST_EDITOR_MOVED")
+        s["editorY"]=y
+        dy=button[2]-317
+    else:
+        rows=lines(s,"EDITOR")
+        dy=[-6,0,24][s["h"]-1]
+        s["editorY"]=653+dy
     labels=[b for b in rows if abs(b[1]-126)<=26 and abs(b[2]-317-dy)<=12]
     if len(labels)!=1 or labels[0][0] not in LABELS.values() or not labels[0][3]:
         fail("LIST_OCR_CURRENCY")
@@ -126,7 +149,7 @@ def editor(s,expected):
     if s["legacy"] and label!="崇高石":
         fail("LIST_OCR_CURRENCY")
     s["label"]=label
-    if expected!="FOCUSED" and len(expected)>1:
+    if s["h"]!=4 and expected!="FOCUSED" and len(expected)>1:
         numbers=[b for b in rows if 6<=b[1] and b[1]<=54 and abs(b[2]-317-dy)<=12]
         if len(numbers)!=1 or numbers[0][0]!=expected or not numbers[0][3]:
             fail("LIST_OCR_NUMBER")
@@ -142,7 +165,7 @@ def editor(s,expected):
         if len(expected)==1:
             state(s,"EDITOR",KEYS[int(expected)])
         else:
-            state(s,"NUMBER","LEN"+str(len(expected)))
+            state(s,"NUMBER",expected if s["h"]==4 else "LEN"+str(len(expected)))
         return start
     blank=False
     for i in range(5):
@@ -175,34 +198,35 @@ def verify(s,source,bag):
 def option(s,label):
     rows=lines(s,"MENU")
     # Require distinct aligned currency rows outside the closed selector.
-    y=[647,653,677][s["h"]-1]
+    y=s["editorY"]
     candidates=[b for b in rows if b[0] in LABELS.values() and 24<=b[1] and b[1]<=108 and
-                5<=b[2] and b[2]<=855 and abs(b[2]+150-y)>19]
-    hits=[b for b in rows if b[0]==label]
+                5<=b[2] and b[2]<=475 and abs(b[2]+420-y)>19]
+    hits=[b for b in rows if b[0]==label and 24<=b[1] and b[1]<=108]
     if len(hits)!=1 or hits[0] not in candidates or not hits[0][3]:
         fail("LIST_MENU_OPTION")
     hit=hits[0]
     if not any([b[3] and b[0]!=label and abs(b[1]-hit[1])<=12 and abs(b[2]-hit[2])>=20 for b in candidates]):
         fail("LIST_MENU_CONTEXT")
-    return (792+hit[1],150+hit[2])
+    return (792+hit[1],420+hit[2])
 
 def currency(s,start,amount):
     label=LABELS[s["plan"]["price"]["currency"]]
     if label==s["label"]:
         return start
     pending(s,"MENU_PENDING",start)
-    action.call(id="poe2/merchant-click",inputs=pointer(s,1026,[647,653,677][s["h"]-1]))
+    action.call(id="poe2/merchant-click",inputs=pointer(s,1026,s["editorY"]))
     task.sleep(milliseconds=300)
     point=option(s,label)
-    start=task.elapsed_milliseconds()
+    observation=task.elapsed_milliseconds()
     if option(s,label)!=point:
         fail("LIST_MENU_CHANGED")
+    start=task.elapsed_milliseconds()
     if not s["quick"]:
         bag=action.call(id="poe2/merchant-state",inputs=dict(mode="EDITOR_BAG"))
         fresh(s,bag["processId"],bag["capturedAt"])
         if bag["source"]!="resident-wgc" or bag["state"]!="EMPTY":
             fail("LIST_MENU_BAG")
-    pending(s,"CURRENCY_PENDING",start)
+    pending(s,"CURRENCY_PENDING",start,observation)
     action.call(id="poe2/merchant-click",inputs=pointer(s,point[0],point[1]))
     task.sleep(milliseconds=300)
     s["label"]=label
@@ -219,7 +243,7 @@ def confirm(s,source,after,result):
         start=editor(s,amount[:i+1])
     start=currency(s,start,amount)
     pending(s,"CONFIRM_PENDING",start)
-    action.call(id="poe2/merchant-click",inputs=pointer(s,1118,[647,653,677][h-1]))
+    action.call(id="poe2/merchant-click",inputs=pointer(s,1118,s["editorY"]))
     task.sleep(milliseconds=500)
     if s["quick"]:
         event(s,"VERIFY")
@@ -241,6 +265,8 @@ def supported(source,w,h,quick):
     kind,rarity,name=source["fields"]
     if not groups or not name.strip():
         return False
+    if (w,h)==(2,4):
+        return quick and kind=="弓" and rarity=="稀有" and len(groups[0])==1
     if quick and rarity=="魔法":
         return groups[0]==[] and (kind,w,h) in [("腰帶",2,1),("胸甲",2,3)]
     if (w,h)==(2,1):
@@ -257,7 +283,7 @@ def main(ctx):
     item,t=plan["item"],a.get("target")
     row,col,h=item["inventoryRow"]-1,item["inventoryColumn"]-1,item["height"]
     w=item["width"]
-    if ((w,h) not in [(1,1),(2,2),(2,3)] and not (quick and (w,h)==(2,1))) or row+h>5 or col+w>12 or (not quick and (t["row"]+h>13 or t["column"]+w>13)):
+    if ((w,h) not in [(1,1),(2,2),(2,3)] and not (quick and (w,h) in [(2,1),(2,4)])) or row+h>5 or col+w>12 or (not quick and (t["row"]+h>13 or t["column"]+w>13)):
         fail("LIST_BOUNDS")
     apply=a["mode"]=="APPLY"
     if apply and a["confirmation"]!="LIST_ONE_AT_PRICE" and not (

@@ -31,6 +31,7 @@ LABELS = {
     "poe2/merchant-sell": "MERCHANT_SELL",
     "poe2/merchant-quick-place": "MERCHANT_QUICK_PLACE",
     "poe2/close-merchant": "CLOSE_MERCHANT",
+    "poe2/cancel-merchant-editor": "CANCEL_MERCHANT_EDITOR",
     "poe2/close-vendor": "CLOSE_VENDOR",
     "poe2/vendor-trade": "VENDOR_TRADE",
     "poe2/merchant-review": "MERCHANT_REVIEW",

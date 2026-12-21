@@ -14,7 +14,7 @@ backpack and PAGE. SUBMITTED does not establish an observed listing,
 location, final note or sale. Never replay or invoke the manual flow
 on failure. No automatic recovery from a QUICK editor.
 
-QUICK also accepts 2×1 rare or magic belts (腰帶) and 2×3 magic body
+QUICK also accepts 2×4 rare bows (弓), 2×1 rare or magic belts (腰帶) and 2×3 magic body
 armour (胸甲). Magic (魔法) uses one full name line with an empty first
 section. Rare belts require a separate base line. Keep the exact fingerprint
 including all sections. Never infer a base or use a name alone.
@@ -126,7 +126,11 @@ LIST_ONE_FOR_EXALTED requires exalted already selected. When the current
 supported label differs from the planned one, open the selector once
 after entering the amount. Emit MENU_PENDING before opening. Require
 two fresh MENU crops with one identical target centre outside the closed
-selector and another distinct aligned currency. Verify the dimmed bag and
+selector and another distinct aligned currency. Allow at most 5000 ms
+from the start of the second MENU observation through the click decision,
+including OCR, and at most 1500 ms after recognition. Check deadlines
+before pending events and again before input. The 60 second overall
+deadline still applies. For manual placement verify the dimmed bag, then
 emit CURRENCY_PENDING before clicking the measured row once. Recheck
 the entire amount, selected label, button, bag, tab and matching icons.
 No scrolling, inferred option order, retry or substitute currency.
@@ -136,3 +140,9 @@ When called by merchant-sell within one uninterrupted invocation,
 inlineAuditAt replaces external receipt IDs. Use only the immediately
 verified child audit and a newer verified vacancy from that invocation.
 Standalone Harness calls still require the external audit and preview.
+
+For QUICK 2×4 rare bows only, use EDITOR_TALL. Anchor the unique listing button at reference Y 647–724, require currency and price alignment, reject drift over 5 pixels and bind the native state check and clicks to the observed row.
+
+For QUICK height 4, QUICK_NUMBER returns digits only after checking contiguous length and independently recognizing every native 13-pixel glyph in the same frame. Compare the full exact prefix. OCR checks the currency and button only on this path. No alternate decoder on failure.
+
+MENU uses the reference origin (792,420) and covers the dropdown above or below the field. Width 320 and height 480 give a 1280×1920 detector input. The extra width is context only. Only centres within the currency column (reference X 816–900, Y 425–895), outside the selector row, count as choices.

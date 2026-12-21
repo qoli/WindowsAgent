@@ -108,9 +108,19 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 			if f.fault == "still-editor" && f.commands == 4 {
 				o["state"] = "UNKNOWN"
 			}
+		case "QUICK_NUMBER":
+			if f.commands != 4 || in["editorY"] != int64(701) {
+				return nil, fmt.Errorf("unexpected numeric observation %v", in)
+			}
+			o["state"], o["digits"] = "LEN2", "10"
+			if f.fault == "wrong-price-bow" {
+				o["digits"] = "11"
+			}
 		case "QUICK_EDITOR":
 			if f.commands == 2 {
 				o["state"] = "FOCUSED"
+			} else if f.amount == 10 {
+				o["state"] = "ONE"
 			} else {
 				o["state"] = []string{"", "ONE", "TWO", "THREE"}[f.amount]
 			}
@@ -241,6 +251,9 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 				entry["rarity"] = "魔法"
 			}
 		}
+		if f.height == 4 && f.fault != "wrong-bow" {
+			entry["itemClass"] = "弓"
+		}
 		if f.fault == "magic-body" {
 			entry["itemClass"], entry["rarity"] = "胸甲", "魔法"
 		}
@@ -315,6 +328,8 @@ func TestMerchantSell(t *testing.T) {
 		{"overlay", "ROUTE_OVERLAY", 0, 0, 0, 0, 0}, {"old-title", "ROUTE_STALE", 0, 0, 0, 0, 0},
 		{"delayed", "SUBMITTED", 3, 1, 1, 4, 1}, {"rail", "NO_SHOP", 3, 1, 0, 0, 0}, {"stuck", "NO_SHOP", 3, 1, 0, 0, 0},
 		{"far-right", "SUBMITTED", 3, 1, 1, 4, 1},
+		{"ten-bow", "SUBMITTED", 3, 1, 1, 5, 1}, {"wrong-price-bow", "EXPECTED_10_GOT_11", 3, 1, 1, 4, 0},
+		{"rare-bow", "SUBMITTED", 3, 1, 1, 4, 1}, {"drift-bow", "LIST_EDITOR_MOVED", 3, 1, 1, 3, 0}, {"wrong-bow", "SELL_AUDIT", 3, 1, 0, 0, 0}, {"bad-copy-bow", "UNSUPPORTED_ITEM", 3, 1, 1, 0, 0},
 		{"rare-belt", "SUBMITTED", 3, 1, 1, 4, 1}, {"magic-belt", "SUBMITTED", 3, 1, 1, 4, 1}, {"magic-body", "SUBMITTED", 3, 1, 1, 4, 1}, {"bad-belt", "UNSUPPORTED_ITEM", 3, 1, 1, 0, 0},
 		{"magic", "SELL_AUDIT", 3, 1, 0, 0, 0},
 		{"grid-outside", "SELL_AUDIT_GRID", 3, 1, 0, 0, 0},
@@ -328,6 +343,9 @@ func TestMerchantSell(t *testing.T) {
 	} {
 		t.Run(tc.fault, func(t *testing.T) {
 			h, w := 3, 2
+			if strings.HasSuffix(tc.fault, "-bow") {
+				h = 4
+			}
 			if strings.Contains(tc.fault, "belt") {
 				h = 1
 			}
@@ -343,6 +361,10 @@ func TestMerchantSell(t *testing.T) {
 			}
 			f := &merchantFlow{merchantUI: merchantUI{height: h, amount: 3, root: root, fault: tc.fault}, panel: "HUD"}
 			in := snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "confirmation": "LIST_EXACT_STASH_ITEM", "price": snapshotObject{"amount": 3, "currency": "exalted"}, "item": snapshotObject{"layout": "NORMAL", "tabIndex": 4, "tabCount": 18, "row": 2, "column": 3, "width": w, "height": h, "fingerprint": vendorDigest}}
+			if tc.fault == "ten-bow" || tc.fault == "wrong-price-bow" {
+				f.amount = 10
+				in["price"].(snapshotObject)["amount"] = 10
+			}
 			if tc.fault == "same" {
 				in["item"].(snapshotObject)["layout"] = "QUAD"
 			}

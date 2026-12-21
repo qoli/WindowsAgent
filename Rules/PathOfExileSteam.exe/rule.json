@@ -977,6 +977,16 @@
       },
       "registrableAs": []
     },
+    "poe2/cancel-merchant-editor": {
+      "path": "Actions/cancel-merchant-editor",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
     "poe2/close-merchant": {
       "path": "Actions/close-merchant",
       "runtime": "windows-streaming-action-v1",
@@ -1125,6 +1135,16 @@
     },
     "poe2/merchant-editor": {
       "path": "Actions/merchant-editor",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/merchant-editor-tall": {
+      "path": "Actions/merchant-editor-tall",
       "runtime": "ppocr-text-regions-v1",
       "runtimeProfile": "ocr/text-regions",
       "exposure": "internal",

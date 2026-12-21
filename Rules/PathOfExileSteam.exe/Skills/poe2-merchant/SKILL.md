@@ -23,7 +23,7 @@ rarity. A unique name alone cannot identify a specific roll. Bind the
 full Ctrl+C fingerprint before placement. Use the postconditions for
 the chosen path below. Stop on any mismatch without replay.
 
-QUICK also accepts 2×1 rare or magic belts (腰帶) and 2×3 magic body
+QUICK also accepts 2×4 rare bows (弓), 2×1 rare or magic belts (腰帶) and 2×3 magic body
 armour (胸甲). Magic (魔法) uses one full name line with an empty first
 section. Rare belts require a separate base line. Keep the exact fingerprint
 including all sections. Never infer a base or use a name alone.

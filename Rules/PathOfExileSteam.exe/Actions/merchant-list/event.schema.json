@@ -85,7 +85,8 @@
                   "enum": [
                     1,
                     2,
-                    3
+                    3,
+                    4
                   ]
                 },
                 "fingerprint": {
@@ -113,7 +114,8 @@
                       "enum": [
                         1,
                         2,
-                        3
+                        3,
+                        4
                       ]
                     }
                   }
@@ -234,6 +236,7 @@
             "region": {
               "enum": [
                 "EDITOR",
+                "EDITOR_TALL",
                 "MENU"
               ]
             },

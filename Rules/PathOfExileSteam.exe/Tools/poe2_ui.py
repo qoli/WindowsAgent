@@ -25,6 +25,7 @@ PARAMETERS = {
     VENDOR: ("mode",),
     "poe2/close-vendor": (),
     "poe2/close-merchant": (),
+    "poe2/cancel-merchant-editor": ("height",),
     "poe2/vendor-trade": ("mode",),
     "poe2/ensure-keyboard-ui": (),
     "poe2/open-stash": (),
@@ -66,7 +67,8 @@ def prepare(request):
     fields(request, ["capture", "actionId", "inputs"])
     action, args = request["actionId"], request["inputs"]
     require(action in PARAMETERS, "UI_ACTION")
-    fields(args, PARAMETERS[action], ("height",) if action == "poe2/merchant-review" else ())
+    optional = {"poe2/merchant-review": ("height",), "poe2/cancel-merchant-editor": ("menuOpen",)}
+    fields(args, PARAMETERS[action], optional.get(action, ()))
     if action == "poe2/merchant-review":
         t = args["target"]
         fields(t, ["tab", "row", "column"])
@@ -100,6 +102,10 @@ def prepare(request):
             require(number(args["section"], 1, limit), "UI_SECTION")
     if action == "poe2/merchant-route":
         require(args["mode"] in ("STASH", "SHOP", "MANAGE"), "UI_MERCHANT_ROUTE")
+    if action == "poe2/cancel-merchant-editor":
+        require(number(args["height"], 1, 4), "UI_MERCHANT_SIZE")
+        menu = args.get("menuOpen", False)
+        require(type(menu) is bool and (not menu or args["height"] <= 3), "UI_MERCHANT_MENU")
     if action == "poe2/merchant-space":
         require(number(args["height"], 1, 3), "UI_MERCHANT_SIZE")
     if action == "poe2/close-merchant":

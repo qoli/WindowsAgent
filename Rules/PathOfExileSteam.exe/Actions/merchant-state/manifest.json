@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 17,
+  "version": 19,
   "title": "Measure shop or price field",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

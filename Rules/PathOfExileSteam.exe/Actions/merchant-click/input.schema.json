@@ -76,11 +76,9 @@
           ]
         },
         "y": {
-          "enum": [
-            647,
-            653,
-            677
-          ]
+          "type": "integer",
+          "minimum": 647,
+          "maximum": 724
         }
       }
     },
@@ -126,11 +124,9 @@
           "const": 1026
         },
         "y": {
-          "enum": [
-            647,
-            653,
-            677
-          ]
+          "type": "integer",
+          "minimum": 647,
+          "maximum": 724
         }
       }
     },

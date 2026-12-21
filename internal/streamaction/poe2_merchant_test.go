@@ -52,7 +52,13 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		label["recognitionConfidence"] = 0.31
 		ocr(464, 128, label, textBox(93, 78, 50, "商店"))
 	case "poe2/merchant-menu":
-		ocr(240, 864, textBox(32, 520, 50, "混沌石"))
+		ocr(320, 480, textBox(32, 250, 50, "混沌石"))
+	case "poe2/merchant-editor-tall":
+		y := 302
+		if u.fault == "drift-bow" && u.commands == 3 {
+			y += 9
+		}
+		ocr(468, 372, textBox(96, y, 60, "崇高石"), textBox(353, y, 80, "列出物品"))
 	case "poe2/merchant-editor":
 		u.delay += 3 * time.Second
 		dy := []int{0, -6, 0, 24}[u.height]
@@ -178,6 +184,9 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			o["sections"].([][]string)[0][0] = u.uniqueBase
 		}
 		switch u.fault {
+		case "rare-bow", "drift-bow", "ten-bow", "wrong-price-bow":
+			o["fields"] = []string{"弓", "稀有", "測試 弓"}
+			o["sections"] = [][]string{{"重弓"}, {"物理傷害: 20"}}
 		case "rare-belt":
 			o["fields"] = []string{"腰帶", "稀有", "測試 腰帶"}
 		case "magic-belt", "magic-body", "bad-belt":
@@ -237,7 +246,11 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			o["sections"] = [][]string{{"天冠"}, {"護甲: 21"}}
 		}
 	case "poe2/merchant-digit":
-		if u.commands != 2 || in["key"] != []string{"", "ONE", "TWO", "THREE"}[u.amount] {
+		if u.amount == 10 {
+			if (u.commands != 2 || in["key"] != "ONE") && (u.commands != 3 || in["key"] != "ZERO") {
+				return nil, fmt.Errorf("wrong prefix %v", in)
+			}
+		} else if u.commands != 2 || in["key"] != []string{"", "ONE", "TWO", "THREE"}[u.amount] {
 			return nil, fmt.Errorf("wrong digit %v", in)
 		}
 		u.commands++
@@ -254,7 +267,7 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			if u.height == 1 && u.commands == 2 && (in["x"] != int64(254) || in["y"] != int64(188)) {
 				return nil, fmt.Errorf("wrong one-cell placement")
 			}
-			if u.commands == 4 && (in["x"] != int64(1118) || in["y"] != []int64{0, 647, 653, 677}[u.height]) {
+			if u.commands == 3+len(fmt.Sprint(u.amount)) && (in["x"] != int64(1118) || in["y"] != []int64{0, 647, 653, 677, 701}[u.height]) {
 				return nil, fmt.Errorf("wrong confirm")
 			}
 			if u.fault == "lost" && u.commands == 4 {
@@ -339,7 +352,7 @@ func TestMerchantOCR(t *testing.T) {
 		region      string
 		x, y, scale int
 	}{
-		{"MENU", 1056, 200, 4}, {"SHOP", 208, 56, 1}, {"EDITOR", 968, 448, 4}, {"TIP00", 320, 184, 1}, {"TIP01", 320, 540, 1}, {"TIP02", 320, 896, 1}, {"TIP10", 796, 184, 1}, {"TIP11", 796, 540, 1}, {"TIP12", 796, 896, 1}, {"TIP20", 128, 184, 1}, {"TIP21", 128, 540, 1},
+		{"MENU", 1056, 560, 4}, {"SHOP", 208, 56, 1}, {"EDITOR", 968, 448, 4}, {"TIP00", 320, 184, 1}, {"TIP01", 320, 540, 1}, {"TIP02", 320, 896, 1}, {"TIP10", 796, 184, 1}, {"TIP11", 796, 540, 1}, {"TIP12", 796, 896, 1}, {"TIP20", 128, 184, 1}, {"TIP21", 128, 540, 1},
 	} {
 		for _, pid := range []int{7, 8} {
 			u := &merchantUI{height: 2, amount: 1}
@@ -546,12 +559,19 @@ func (u *priceUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 		}
 		if id == "poe2/merchant-menu" {
 			u.menu++
-			boxes := []snapshotObject{textBox(30, 400, 50, labels[u.want]), textBox(30, 445, 50, "崇高石")}
+			u.delay += 2218 * time.Millisecond
+			if u.fault == "expired-menu" && u.menu == 2 {
+				u.delay += 2783 * time.Millisecond
+			}
+			boxes := []snapshotObject{textBox(30, 130, 50, labels[u.want]), textBox(30, 175, 50, "崇高石")}
+			if u.fault == "down-menu" {
+				boxes = []snapshotObject{textBox(34, 362, 50, "混沌石"), textBox(34, 332, 50, "神聖石"), textBox(34, 212, 50, "崇高石"), textBox(215, 362, 50, "混沌石")}
+			}
 			if u.fault == "duplicate-menu" {
-				boxes = append(boxes, textBox(30, 490, 50, labels[u.want]))
+				boxes = append(boxes, textBox(30, 220, 50, labels[u.want]))
 			}
 			if u.fault == "drift-menu" && u.menu == 2 {
-				boxes[0] = textBox(30, 402, 50, labels[u.want])
+				boxes[0] = textBox(30, 132, 50, labels[u.want])
 			}
 			r["regions"] = boxes
 		} else {
@@ -566,6 +586,9 @@ func (u *priceUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 		}
 		return json.Marshal(r)
 	case "poe2/merchant-state":
+		if in["mode"] == "EDITOR_BAG" && u.menu == 2 && u.fault == "expired-after-menu" {
+			u.delay += 1501 * time.Millisecond
+		}
 		if in["mode"] == "NUMBER" || in["mode"] == "EDITOR" && u.typed != "" {
 			state := fmt.Sprintf("LEN%d", len(u.typed))
 			if len(u.typed) == 1 && in["mode"] == "EDITOR" {
@@ -601,8 +624,12 @@ func (u *priceUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 				if u.menu != 0 || in["y"] != int64(653) {
 					return nil, fmt.Errorf("wrong dropdown")
 				}
-			case int64(847):
-				if u.menu != 2 || in["y"] != int64(565) {
+			case int64(847), int64(851):
+				x, y := int64(847), int64(565)
+				if u.fault == "down-menu" {
+					x, y = 851, 797
+				}
+				if u.menu != 2 || in["x"] != x || in["y"] != y {
 					return nil, fmt.Errorf("wrong option")
 				}
 				u.selected++
@@ -643,6 +670,7 @@ func TestMerchantPrices(t *testing.T) {
 		selected, confirmed  int
 	}{
 		{"chaos", 1, "", "1", "LISTED", 1, 1},
+		{"chaos", 2, "down-menu", "2", "LISTED", 1, 1},
 		{"exalted", 4, "", "4", "LISTED", 0, 1},
 		{"chaos", 4, "", "4", "LISTED", 1, 1},
 		{"exalted", 4, "wrong-native", "4", "LIST_EDITOR_EXPECTED_FOUR_GOT_NINE", 0, 0},
@@ -652,6 +680,8 @@ func TestMerchantPrices(t *testing.T) {
 		{"exalted", 9876, "", "9876", "LISTED", 0, 1},
 		{"exalted", 45, "", "45", "LISTED", 0, 1},
 		{"divine", 150, "bad-prefix", "15", "LIST_OCR_NUMBER", 0, 0},
+		{"chaos", 2, "expired-menu", "2", "LIST_EXPIRED_CURRENCY_PENDING", 0, 0},
+		{"chaos", 2, "expired-after-menu", "2", "LIST_EXPIRED_CURRENCY_PENDING", 0, 0},
 		{"chaos", 1, "duplicate-menu", "1", "LIST_MENU_OPTION", 0, 0},
 		{"chaos", 1, "drift-menu", "1", "LIST_MENU_CHANGED", 0, 0},
 		{"divine", 150, "unchanged", "150", "LIST_OCR_CURRENCY", 1, 0},
@@ -659,7 +689,15 @@ func TestMerchantPrices(t *testing.T) {
 		t.Run(fmt.Sprint(tc.currency, tc.amount, tc.fault), func(t *testing.T) {
 			u := &priceUI{merchantUI: merchantUI{root: root, height: 2, amount: tc.amount, fault: tc.fault}, currency: "exalted", want: tc.currency}
 			in := snapshotObject{"mode": "APPLY", "modifier": "CTRL", "confirmation": "LIST_ONE_AT_PRICE", "previewInvocationId": "act_preview", "reviewedAt": "1970-01-01T00:00:00Z", "auditInvocationId": "act_audit", "expectedProcessId": 7, "item": snapshotObject{"inventoryRow": 1, "inventoryColumn": 1, "width": 2, "height": 2, "fingerprint": vendorDigest}, "target": snapshotObject{"tab": "6", "row": 1, "column": 5}, "price": snapshotObject{"amount": tc.amount, "currency": tc.currency}}
-			out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, u, &fixtureReporter{})
+			reporter := &fixtureReporter{}
+			out, err := (Runner{Sleep: immediateSleep, Now: func() time.Time { return time.Unix(0, 0).Add(u.delay) }}).Run(context.Background(), pkg, in, u, reporter)
+			if strings.HasPrefix(tc.fault, "expired-") {
+				for _, event := range reporter.payloads {
+					if strings.Contains(string(event), "CURRENCY_PENDING") {
+						t.Fatalf("premature intent %s", event)
+					}
+				}
+			}
 			if !strings.Contains(string(out)+fmt.Sprint(err), tc.result) || (err == nil) != (tc.confirmed == 1) || u.typed != tc.typed || u.selected != tc.selected || u.confirmed != tc.confirmed {
 				t.Fatal(u.typed, u.selected, u.confirmed, string(out), err)
 			}

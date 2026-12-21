@@ -51,6 +51,7 @@
         "LEN4"
       ]
     },
+    "digits": {"type":"string","pattern":"^[0-9]{1,4}$"},
     "cells": {
       "type": "array",
       "minItems": 12,

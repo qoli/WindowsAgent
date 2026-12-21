@@ -593,7 +593,7 @@ func TestMerchantStashBand(t *testing.T) {
 }
 
 func TestMerchantDialogueTriple(t *testing.T) {
-	for _, tc := range []struct{ fault, want string }{{"right", "MATCH"}, {"", "MATCH"}, {"name", "NAME"}, {"exchange", "EXCHANGE"}, {"manage", "MANAGE"}, {"swap", "EXCHANGE"}, {"two", "AMBIGUOUS"}} {
+	for _, tc := range []struct{ fault, want string }{{"firstRow", "MATCH"}, {"lastRow", "MATCH"}, {"right", "MATCH"}, {"", "MATCH"}, {"name", "NAME"}, {"exchange", "EXCHANGE"}, {"manage", "MANAGE"}, {"swap", "EXCHANGE"}, {"two", "AMBIGUOUS"}} {
 		pixels := map[[2]int]int{}
 		for _, x := range []int{1676, 1808} {
 			if x == 1808 && tc.fault != "two" {
@@ -602,6 +602,10 @@ func TestMerchantDialogueTriple(t *testing.T) {
 			y := 1001
 			if tc.fault == "right" {
 				x, y = 1864, 1000
+			} else if tc.fault == "firstRow" {
+				x, y = 1888, 984-6
+			} else if tc.fault == "lastRow" {
+				y = 984 + 124 - 1 - 6
 			}
 			// Distribute synthetic ink across each four-column bin. Keep only
 			// one anchor stroke and leave the entire portrait region black.

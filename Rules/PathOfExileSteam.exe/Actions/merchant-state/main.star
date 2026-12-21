@@ -126,7 +126,17 @@ DIGIT_PROFILES = [
     ("NINE","16610622606119037690001704672002100"),
 ]
 
-def native_digit(ink):
+# Same glyph, heavier raster on the tall dialog. Rank each digit once,
+# keeping the same confidence and distinct-runner-up requirements.
+TALL_VARIANTS={"ZERO":"16710542706309063090631802874001200"}
+
+def sum_delta(blocks,shape):
+    error=0
+    for i,n in enumerate(blocks):
+        error+=abs(n-int(shape[i]))
+    return error
+
+def native_digit(ink,tall=False):
     if not ink or min([y for x,y in ink])<6 or max([y for x,y in ink])>24:
         return "UNKNOWN"
     if not any([y<=7 for x,y in ink]) or not any([y>=23 for x,y in ink]):
@@ -136,16 +146,17 @@ def native_digit(ink):
         blocks[(y-6)//3*5+(x-5)//3]+=1
     scores=[]
     for key,shape in DIGIT_PROFILES:
-        error=0
-        for i,n in enumerate(blocks):
-            error+=abs(n-int(shape[i]))
+        error=sum_delta(blocks,shape)
+        if tall and key in TALL_VARIANTS:
+            variant=TALL_VARIANTS[key]
+            error=min(error,sum_delta(blocks,variant))
         scores.append((error,key))
     best,second=sorted(scores)[:2]
     if best[0]>14 or second[0]-best[0]<12:
         return "UNKNOWN"
     return best[1]
 
-def field(p,button):
+def field(p,button,tall=False):
     for n in range(2,5):
         end=5+13*n
         if (all([len([1 for y in range(2,30) if p[y*60+x]//65536>170 and p[y*60+x]//256%256>90 and
@@ -174,7 +185,7 @@ def field(p,button):
     # Reject a partial second glyph in the terminal caret column.
     if len([y for y in range(32) if p[y*60+18]//256%256>140]) not in [0,30,31,32]:
         return "UNKNOWN"
-    digit=native_digit(ink)
+    digit=native_digit(ink,tall)
     if digit in ["ZERO","FOUR","FIVE","SIX","SEVEN","EIGHT","NINE"]:
         return digit
     # Three has two open bowls with a short central bar. Include the
@@ -319,6 +330,22 @@ def empty_editor_bag(rows):
                 return False
     return True
 
+def tall_number(r,p,button):
+    length=number_length(p,button)
+    if length=="UNKNOWN":
+        return dict(r,state="UNKNOWN")
+    digits=""
+    labels={entry[0]:str(i) for i,entry in enumerate(DIGIT_PROFILES)}
+    for i in range(int(length[-1])):
+        # Rebase each complete 13px advance to the single-digit classifier.
+        # number_length already checked intervening ink and terminal caret.
+        glyph=[p[k+13*i] if 5<=k%60 and k%60<18 else 0 for k in range(1920)]
+        key=field(glyph,button,tall=True)
+        if key not in labels:
+            return dict(r,state="UNKNOWN")
+        digits+=labels[key]
+    return dict(r,state=length,digits=digits)
+
 def editor_result(r,p,button,number):
     # Only a dark, empty field with the disabled grey button may
     # be sampled again. It is not proof of keyboard focus.
@@ -434,11 +461,22 @@ def main(ctx):
         return dict(r,state=close_state(data),panel=panel,inputMode=mode)
     h = a["height"]
     if a["mode"] in ["QUICK_EDITOR","QUICK_NUMBER"]:
-        y=[864,872,904][h-1]
-        r,data=read([(980,y-16,60,32),(1408,y-20,164,36),(420,180,48,28)])
+        y=((a["editorY"]+1)//3)*4 if h==4 else [864,872,904][h-1]
+        band=32 if h==4 else 16
+        r,data=read([(980,y-band,60,band*2),(1408,y-20,164,36),(420,180,48,28)])
         if not dimmed_tab(data[2]):
             return dict(r,state="UNKNOWN")
-        return editor_result(r,data[0],data[1],a["mode"]=="QUICK_NUMBER")
+        pixels=data[0]
+        if h==4:
+            # Locate both input rules in native pixels before taking the glyph
+            # window. The OCR crop centre alone is quantized to four rows.
+            edges=[j for j in range(64) if len([v for v in pixels[j*60:(j+1)*60] if v//256%256>140])>=56]
+            if len(edges)!=2 or edges[1]-edges[0]!=44:
+                return dict(r,state="UNKNOWN")
+            pixels=pixels[(edges[0]+8)*60:(edges[0]+40)*60]
+            if a["mode"]=="QUICK_NUMBER":
+                return tall_number(r,pixels,data[1])
+        return editor_result(r,pixels,data[1],a["mode"]=="QUICK_NUMBER")
     if h>1 and a["column"]>11:
         return job.fail(code="MERCHANT_BOUNDS",message="Item exceeds grid")
     if a["mode"] in ["EDITOR","NUMBER"]:

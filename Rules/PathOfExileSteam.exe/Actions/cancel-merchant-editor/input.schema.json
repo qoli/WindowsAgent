@@ -1,0 +1,9 @@
+{
+  "type": "object", "additionalProperties": false,
+  "required": ["expectedProcessId","height"],
+  "properties": {
+    "expectedProcessId":{"type":"integer","minimum":1,"maximum":4294967295},
+    "menuOpen":{"type":"boolean"},
+    "height":{"type":"integer","enum":[1,2,3,4]}
+  }
+}

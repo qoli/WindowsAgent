@@ -88,6 +88,17 @@ class Sell(unittest.TestCase):
         steps, _, _ = m.prepare(self.req)
         self.assertEqual([s["inputs"]["item"]["height"] for s in steps], [1, 3])
 
+    def test_quick_bow(self):
+        item = self.req["listings"][0]["item"]
+        item.update(width=2, height=4, row=9, column=6)
+        steps, _, _ = m.prepare(self.req)
+        self.assertEqual(steps[0]["inputs"]["item"], item)
+        for changes in (dict(row=10), dict(width=1), dict(height=5)):
+            request = copy.deepcopy(self.req)
+            request["listings"][0]["item"].update(changes)
+            with self.assertRaises(m.StateError):
+                m.prepare(request)
+
     def test_preflight(self):
         for changes in [
             dict(tabIndex=19),

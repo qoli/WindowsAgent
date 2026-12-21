@@ -5,7 +5,7 @@ input, clear filters and visible labels. No appraisal or NPC sale.
 NORMAL and QUAD require exact tab index and count, top-left row and
 column, dimensions and fresh clipboard fingerprint from reviewed evidence.
 Supported categories include rare or unique 1×1 jewellery or jewels and rare or unique 2×2 or 2×3 equipment.
-QUICK also accepts 2×1 rare or magic belts (腰帶) and 2×3 magic body
+QUICK also accepts 2×4 rare bows (弓), 2×1 rare or magic belts (腰帶) and 2×3 magic body
 armour (胸甲). Magic (魔法) uses one full name line with an empty first
 section. Rare belts require a separate base line. Keep the exact fingerprint
 including all sections. Never infer a base or use a name alone.

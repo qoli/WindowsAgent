@@ -5,12 +5,12 @@
   "outputSchema": "output.schema.json",
   "referenceRegion": {
     "x": 792,
-    "y": 150,
-    "w": 240,
-    "h": 864
+    "y": 420,
+    "w": 320,
+    "h": 480
   },
   "sampling": "reference",
-  "maxPixels": 207360,
+  "maxPixels": 153600,
   "leftContextWidth": 1,
   "verticalPadding": 0
 }

@@ -49,7 +49,9 @@ def dialogue(near):
         return dict(report,reason="AMBIGUOUS")
     boxes=[]
     for x,y in hits:
-        if x<=l or x+100>=l+w or (near and (y<=t or y+28>=t+h)) or (not near and (y<=980 or y+28>=1148)):
+        # The expanded band locates only the stroke at y+6. The next
+        # frame independently covers all three captions, even on row 0.
+        if x<=l or x+100>=l+w or (near and (y<=t or y+28>=t+h)):
             return dict(report,reason="EDGE")
         left,top=x//4*4,y//4*4-4
         boxes.extend([(left-296,top-120,64,40),(left,top-36,108,36),(left,top,108,36)])

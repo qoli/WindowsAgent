@@ -45,7 +45,8 @@
       "properties": {
         "mode": {
           "enum": [
-            "CLOSE", "CONTEXT",
+            "CLOSE",
+            "CONTEXT",
             "EDITOR_BAG",
             "PAGE"
           ]
@@ -94,6 +95,31 @@
             2,
             3
           ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "height",
+        "editorY"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "QUICK_EDITOR",
+            "QUICK_NUMBER"
+          ]
+        },
+        "height": {
+          "const": 4
+        },
+        "editorY": {
+          "type": "integer",
+          "minimum": 647,
+          "maximum": 724
         }
       }
     }
