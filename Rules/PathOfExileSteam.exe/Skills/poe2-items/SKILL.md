@@ -34,14 +34,14 @@ evidence. If needed, obtain only the missing page or item evidence through
 [Item calls](#item-calls) or [snapshot evidence](../poe2-snapshot/references/evidence.md).
 Stop if the intended selection remains ambiguous.
 
-For one or more whole stash items going only into the backpack, use
+For one or more whole stash items in a standalone transfer to the backpack, use
 [stash-withdraw-batch](../../Actions/stash-withdraw-batch/TASK.md).
 Submit one request through `Tools/harness.sh items` with mode BATCH.
 Start on hideout HUD near the visible personal stash or with the keyboard
 stash already open. Require a current matched capture and installed catalog,
 clear filters, pinned tabs and the configured modifier. Resolve tabIndex
 from the visible list. Include tabCount when known. Do not open, select
-or close pages separately. No per-item prompt, sale or shop operation.
+or close pages separately. This invocation never prompts per item, sells or operates a shop.
 
 Example inputs for one invocation with two pages
 
@@ -67,10 +67,22 @@ inspect source and backpack with fresh evidence and never replay a batch.
 
 ## Stash to Doryani
 
-1. Open the personal stash with [poe2-ui](../poe2-ui/SKILL.md) using
-   `poe2/open-stash`. Resolve requested tab names against the pinned list.
-2. Use `poe2/select-stash-tab` as needed. Submit one batch per active page
-   to [stash-withdraw](../../Actions/stash-withdraw/TASK.md). Record each
+For an authorized stash sale at the offered NPC price, submit
+`harness.sh stash-sale` once. Use a [flat list](#authorized-batch) for
+one trip even across tabs, or [nested lists](#sell-multiple-backpacks-in-one-stream)
+for planned trips. The PC owns navigation, withdrawal, audit, sale
+and verified closure per trip. Never withdraw separately for this route.
+
+### Independent Doryani operations
+
+Use separate calls for a quote or conditional sale, or start at step 4
+for items already in the backpack. For a stash quote or conditional sale,
+verify that the request covers withdrawal before moving anything. Never use the
+immediate sale stream for a quote.
+
+1. Resolve the approved stash selection against the pinned tab list.
+2. Use [one withdrawal batch](#batch-withdrawal-to-backpack) for the
+   transfer stage only. Keep the sale authorization separate. Record each
    VERIFIED destination, dimensions and fingerprint. Never sell from a
    partial or interrupted withdrawal.
 3. Use `poe2/close-panel` with panel STASH. Verify HUD.
@@ -79,13 +91,17 @@ inspect source and backpack with fresh evidence and never replay a batch.
 5. Run [backpack-audit](../../Actions/backpack-audit/TASK.md) with
    `harness.sh items`, mode AUDIT and inputs `{"modifier":"WIN_AS_CTRL"}`
    or the configured CTRL binding. Match the five fields from step 2 to
-   the fresh audit. Ignore unrelated items. Never infer identity from a name
+   the fresh audit for stash transfers. For backpack-only items use the
+   reviewed backpack identity. Ignore unrelated items. Never infer identity from a name
    or from adjacent occupied cells. Stop on a mismatch.
-6. Use [vendor-sale](../../Tools/README.md#doryani-and-a-single-approved-gold-sale)
-   DIRECT for an authorized sale at the NPC price. Verify the fresh item
+6. Use `harness.sh vendor` for [vendor-sale](../../Tools/README.md#doryani-and-a-single-approved-gold-sale).
+   Use DIRECT for an authorized sale at the NPC price. Verify the fresh item
    fingerprint and stock panel before a single mapped Ctrl+left-click.
    Require SOLD and exact footprint removal with other cells unchanged.
-   Never retry. Only use PREVIEW for a quote or price-dependent decision.
+   Never retry. For a quote or price condition use PREVIEW instead.
+   A quote alone ends before any sale. Use APPLY only within the approved
+   conditions and with a valid quote. Require SOLD and the verified
+   backpack and balance changes.
 7. After the last verified sale run [vendor-trade](../../Actions/vendor-trade/TASK.md)
    with mode CLOSE. HTTP 202 starts the stream. Wait for COMPLETED with
    verified HUD. A failed close never justifies another sale.
@@ -96,7 +112,7 @@ inspect source and backpack with fresh evidence and never replay a batch.
    when authorized to exit. Never replay the sale or CLOSE. If a farewell
    click may already have been issued, stop and reconcile first.
 
-For backpack-only sales start at step 4. For withdrawal alone use only
+For withdrawal alone use only
 [Batch withdrawal to backpack](#batch-withdrawal-to-backpack).
 A request to inspect or transfer does not authorize sale.
 
@@ -135,7 +151,7 @@ Sales before a failed close still count. Never resubmit the nested list.
 For an explicit instruction to sell the selected items at the offered gold
 price, the [client](scripts/stash_sale.py) submits one
 [poe2/stash-sale](../../Actions/stash-sale/TASK.md) Streaming Action.
-All seven steps execute on the PC under one PID, Rule generation and
+All stages execute on the PC under one PID, Rule generation and
 invocation ID. Follow JSON stage events on stderr and the terminal receipt on
 stdout. On interruption inspect the last durable event before acting.
 Use `harness.sh stash-sale` with a fresh capture and verified pinned tab
