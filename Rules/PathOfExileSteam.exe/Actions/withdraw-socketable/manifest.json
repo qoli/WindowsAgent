@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 1,
+  "version": 4,
   "title": "Withdraw and verify one complete socketable stack",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

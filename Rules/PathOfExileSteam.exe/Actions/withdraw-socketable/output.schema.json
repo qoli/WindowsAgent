@@ -1,109 +1,349 @@
 {
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "tabIndex",
-    "tabCount",
-    "item",
-    "modifier",
-    "processId",
-    "result",
-    "inventoryRow",
-    "inventoryColumn",
-    "verifiedAt",
-    "source"
-  ],
-  "properties": {
-    "tabIndex": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 24
-    },
-    "tabCount": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 24
-    },
-    "item": {
+  "oneOf": [
+    {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "section",
-        "row",
-        "column",
-        "name",
-        "fingerprint",
-        "stackSize",
-        "stackLimit"
+        "tabIndex",
+        "tabCount",
+        "item",
+        "modifier",
+        "processId",
+        "result",
+        "inventoryRow",
+        "inventoryColumn",
+        "verifiedAt",
+        "source"
       ],
       "properties": {
-        "section": {
+        "tabIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "tabCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "item": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "section",
+            "row",
+            "column",
+            "name",
+            "fingerprint",
+            "stackSize",
+            "stackLimit"
+          ],
+          "properties": {
+            "section": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "row": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "column": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "stackSize": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9999999
+            },
+            "stackLimit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9999999
+            }
+          }
+        },
+        "modifier": {
+          "enum": [
+            "CTRL",
+            "WIN_AS_CTRL"
+          ]
+        },
+        "processId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "result": {
+          "const": "VERIFIED"
+        },
+        "inventoryRow": {
           "type": "integer",
           "minimum": 1,
           "maximum": 5
         },
-        "row": {
+        "inventoryColumn": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 8
+          "maximum": 12
         },
-        "column": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 9
-        },
-        "name": {
+        "verifiedAt": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 80
+          "pattern": "Z$",
+          "maxLength": 48
         },
-        "fingerprint": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$"
-        },
-        "stackSize": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 9999999
-        },
-        "stackLimit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 9999999
+        "source": {
+          "const": "resident-wgc"
         }
       }
     },
-    "modifier": {
-      "enum": [
-        "CTRL",
-        "WIN_AS_CTRL"
-      ]
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tabIndex",
+        "tabCount",
+        "item",
+        "modifier",
+        "processId",
+        "result",
+        "source",
+        "before",
+        "sections"
+      ],
+      "properties": {
+        "tabIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "tabCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "item": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "section",
+            "row",
+            "column",
+            "name",
+            "fingerprint",
+            "stackSize",
+            "stackLimit"
+          ],
+          "properties": {
+            "section": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "row": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "column": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "stackSize": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9999999
+            },
+            "stackLimit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9999999
+            }
+          }
+        },
+        "modifier": {
+          "enum": [
+            "CTRL",
+            "WIN_AS_CTRL"
+          ]
+        },
+        "processId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "result": {
+          "const": "SPLIT_REQUESTED"
+        },
+        "source": {
+          "const": "resident-wgc"
+        },
+        "before": {
+          "type": "array",
+          "minItems": 60,
+          "maxItems": 60,
+          "items": {
+            "enum": [
+              "EMPTY",
+              "OCCUPIED"
+            ]
+          }
+        },
+        "sections": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 16,
+          "items": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 48,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        }
+      }
     },
-    "processId": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 4294967295
-    },
-    "result": {
-      "const": "VERIFIED"
-    },
-    "inventoryRow": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 5
-    },
-    "inventoryColumn": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 12
-    },
-    "verifiedAt": {
-      "type": "string",
-      "pattern": "Z$",
-      "maxLength": 48
-    },
-    "source": {
-      "const": "resident-wgc"
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tabIndex",
+        "tabCount",
+        "item",
+        "modifier",
+        "processId",
+        "result",
+        "inventoryRow",
+        "inventoryColumn",
+        "verifiedAt",
+        "source",
+        "withdrawn",
+        "remaining"
+      ],
+      "properties": {
+        "tabIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "tabCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "item": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "section",
+            "row",
+            "column",
+            "name",
+            "fingerprint",
+            "stackSize",
+            "stackLimit"
+          ],
+          "properties": {
+            "section": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "row": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "column": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "stackSize": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9999999
+            },
+            "stackLimit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9999999
+            }
+          }
+        },
+        "modifier": {
+          "enum": [
+            "CTRL",
+            "WIN_AS_CTRL"
+          ]
+        },
+        "processId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "result": {
+          "const": "SPLIT_VERIFIED"
+        },
+        "inventoryRow": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "inventoryColumn": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "verifiedAt": {
+          "type": "string",
+          "pattern": "Z$",
+          "maxLength": 48
+        },
+        "source": {
+          "const": "resident-wgc"
+        },
+        "withdrawn": {
+          "const": 1
+        },
+        "remaining": {
+          "const": 9
+        }
+      }
     }
-  }
+  ]
 }

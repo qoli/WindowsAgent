@@ -20,10 +20,15 @@
         "phase": {
           "enum": [
             "SOURCE_VERIFIED",
+            "SPLIT_PENDING",
+            "SHIFT_RELEASED",
             "CLICK_PENDING",
             "CLICK_RELEASED",
             "BAG_DELTA",
-            "VERIFIED"
+            "VERIFIED",
+            "CONFIRM_PENDING",
+            "PLACE_PENDING",
+            "SPLIT_VERIFIED"
           ]
         },
         "capturedAt": {

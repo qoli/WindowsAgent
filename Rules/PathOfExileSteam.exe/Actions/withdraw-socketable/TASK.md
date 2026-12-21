@@ -17,3 +17,19 @@ Never replay. Inspect both panels and events on interruption.
 Require VERIFIED, exactly one new occupied backpack cell, fresh matching
 clipboard fingerprint, name and fraction there, unchanged active personal
 page and empty original fixed slot. Only the observed destination is reported.
+
+OPEN_SOCKETABLE_SPLIT requires two or more units. After the same preflight emit SPLIT_PENDING, hold Shift with critical STOP cleanup, click the pinned slot once and release. SPLIT_REQUESTED reports the gesture only. Inspect the modal and retain the source sections and original backpack. Never replay.
+
+FINISH_SOCKETABLE_SPLIT is a separate one-use continuation for an unchanged
+ten-unit split window. Include splitInvocationId of the completed opening.
+Bind its original item, sections, occupancy, PID and tab to a fresh capture and
+current installed Rule. An update between phases is allowed only with this
+explicit new observation. Require two independent native 9 and 1 observations
+and tick. Never enter a digit. Click once. After CONFIRM_PENDING the cursor
+may hold a unit. Require the same personal tab, unchanged backpack, and two
+positive placement previews on the first empty cell. Place once and require
+only that cell added. Verify both Ctrl+C results, all non-quantity sections
+and exact 1 and 9 quantities with unchanged limit. Only SPLIT_VERIFIED is
+success. No input on failure, including no automatic cursor cleanup.
+
+The one-unit destination may omit only the exact final line 按住 Shift 點擊以分開堆疊 from a multi-line last section. Compare all effects and the remainder without this exception.

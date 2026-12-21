@@ -55,6 +55,115 @@ def park(footer):
     action.call(id="poe2/stash-move", inputs=footer)
     task.sleep(milliseconds=220)
 
+def open_split(s, point, start):
+    phase(s, "SPLIT_PENDING")
+    if task.elapsed_milliseconds()-start > 3000:
+        fail("SOCKETABLE_EXPIRED")
+    action.clear_on_failure()
+    began = task.elapsed_milliseconds()
+    hold = action.call(id="poe2/socketable-shift", inputs=dict(control="SHIFT", operation="START"))
+    release = dict(control="SHIFT", operation="STOP", leaseId=hold["leaseId"])
+    action.on_failure(id="poe2/socketable-shift", inputs=release, critical=True, timeout_milliseconds=2000)
+    task.sleep(milliseconds=90)
+    if hold["leaseState"] != "ACTIVE" or task.elapsed_milliseconds()-began > 800:
+        fail("SOCKETABLE_SHIFT")
+    click = action.call(id="poe2/socketable-split-click", inputs=dict(
+        expectedProcessId=s["pid"], x=(point["x"]*3+2)//4, y=(point["y"]*3+2)//4))
+    task.sleep(milliseconds=80)
+    stopped = action.call(id="poe2/socketable-shift", inputs=release)
+    action.clear_on_failure()
+    if (stopped["leaseState"] != "RELEASED" or stopped["releaseReason"] != "EXPLICIT" or
+        stopped["leaseId"] != hold["leaseId"] or abs(click["screenX"]-point["x"])>1 or abs(click["screenY"]-point["y"])>1):
+        fail("SOCKETABLE_SPLIT_RECEIPT")
+    phase(s, "SHIFT_RELEASED")
+    task.sleep(milliseconds=300)
+
+CLICK_Y = [617, 670, 722, 775, 827]
+CLICK_X = [1298, 1351, 1403, 1456, 1509, 1562, 1614, 1666, 1720, 1772, 1825, 1877]
+
+def split_identity(opened, copied, size):
+    if copied["status"] != "FRESH":
+        fail("SOCKETABLE_COPY_MISSING")
+    check(dict(opened["item"], stackSize=size, fingerprint=copied["fingerprint"]), copied)
+    old, new = opened["sections"], copied["sections"]
+    # Splitting ceases to be available on a single unit. Only that
+    # destination can omit the exact terminal instruction, never an effect.
+    if (size == 1 and len(old) >= 3 and len(old[-1]) > 1 and
+        old[-1][-1] == "按住 Shift 點擊以分開堆疊" and new[-1] == old[-1][:-1]):
+        old = old[:-1] + [old[-1][:-1]]
+    if old[0] != new[0] or old[1][1:] != new[1][1:] or old[2:] != new[2:]:
+        fail("SOCKETABLE_CONTENT_CHANGED")
+
+def finish(s, a, footer):
+    opened = a["opened"]
+    item, pid = s["item"], s["pid"]
+    if (opened["processId"] != pid or item["stackSize"] != 10 or
+        any([opened[k] != a[k] for k in ["item","tabIndex","tabCount","modifier"]])):
+        fail("SOCKETABLE_RECEIPT_MISMATCH")
+    before = opened["before"]
+    if "EMPTY" not in before:
+        fail("SOCKETABLE_NO_SPACE")
+    for i in range(2):
+        if i:
+            task.sleep(milliseconds=120)
+        start = task.elapsed_milliseconds()
+        view = action.call(id="poe2/socketable-split-view", inputs={})
+        fresh(s, view)
+        if view["state"] != "NINE_ONE":
+            fail("SOCKETABLE_SPLIT_DIALOG")
+    phase(s,"CONFIRM_PENDING")
+    if task.elapsed_milliseconds()-start > 1500:
+        fail("SOCKETABLE_EXPIRED")
+    action.call(id="poe2/socketable-split-confirm", inputs=dict(expectedProcessId=pid,x=488,y=175))
+    task.sleep(milliseconds=320)
+    park(footer)
+    panel(s)
+    if bag(s) != before:
+        fail("SOCKETABLE_BAG_CHANGED")
+    dst = before.index("EMPTY")
+    row, col = dst//12, dst%12
+    dest = dict(expectedProcessId=pid, x=X[col], y=Y[row])
+    action.call(id="poe2/inventory-move", inputs=dest)
+    hits = 0
+    for i in range(4):
+        task.sleep(milliseconds=140)
+        start = task.elapsed_milliseconds()
+        proof = action.call(id="poe2/gem-placement", inputs=dict(row=row+1,column=col+1))
+        fresh(s, proof)
+        if (proof["row"],proof["column"]) != (row+1,col+1):
+            fail("SOCKETABLE_PREVIEW_CELL")
+        hits = hits+1 if proof["highlight"] else 0
+        if hits == 2:
+            break
+    if hits != 2:
+        fail("SOCKETABLE_PREVIEW")
+    phase(s,"PLACE_PENDING")
+    if task.elapsed_milliseconds()-start > 1500:
+        fail("SOCKETABLE_EXPIRED")
+    action.call(id="poe2/gem-drop",inputs=dict(expectedProcessId=pid,x=CLICK_X[col],y=CLICK_Y[row]))
+    park(footer)
+    panel(s)
+    expected = list(before)
+    expected[dst] = "OCCUPIED"
+    if bag(s) != expected:
+        fail("SOCKETABLE_BAG_DELTA")
+    phase(s,"BAG_DELTA")
+    action.call(id="poe2/inventory-move", inputs=dest)
+    task.sleep(milliseconds=180)
+    split_identity(opened, action.call(id="poe2/gear-copy",inputs=dict(dest,modifier=a["modifier"])), 1)
+    park(footer)
+    panel(s)
+    point = source(s)
+    action.call(id="poe2/stash-move",inputs=point)
+    task.sleep(milliseconds=180)
+    split_identity(opened, action.call(id="poe2/snapshot-copy",inputs=dict(point,modifier=a["modifier"])), 9)
+    park(footer)
+    panel(s)
+    phase(s,"SPLIT_VERIFIED")
+    return dict(result="SPLIT_VERIFIED", withdrawn=1, remaining=9, item=item, processId=pid, verifiedAt=s["at"],
+                source="resident-wgc", inventoryRow=row+1, inventoryColumn=col+1,
+                tabIndex=a["tabIndex"], tabCount=a["tabCount"], modifier=a["modifier"])
+
 def main(ctx):
     a = ctx.inputs
     item, pid = a["item"], a["expectedProcessId"]
@@ -62,6 +171,8 @@ def main(ctx):
         fail("SOCKETABLE_PLAN")
     s = dict(pid=pid, at="", item=item, tab=dict(index=a["tabIndex"], count=a["tabCount"]))
     footer = dict(expectedProcessId=pid, x=440, y=1136)
+    if a["confirmation"] == "FINISH_SOCKETABLE_SPLIT":
+        return finish(s, a, footer)
     action.on_failure(id="poe2/stash-move", inputs=footer)
     park(footer)
     panel(s)
@@ -79,6 +190,12 @@ def main(ctx):
     phase(s, "SOURCE_VERIFIED")
     if task.elapsed_milliseconds()-start > 3000:
         fail("SOCKETABLE_EXPIRED")
+    if a["confirmation"] == "OPEN_SOCKETABLE_SPLIT":
+        if item["stackSize"] < 2:
+            fail("SOCKETABLE_NOT_SPLITTABLE")
+        open_split(s, point, start)
+        return dict(result="SPLIT_REQUESTED", item=item, processId=pid, source="resident-wgc", before=before,
+                    sections=original["sections"], tabIndex=a["tabIndex"], tabCount=a["tabCount"], modifier=a["modifier"])
     phase(s, "CLICK_PENDING")
     if task.elapsed_milliseconds()-start > 3000:
         fail("SOCKETABLE_EXPIRED")
