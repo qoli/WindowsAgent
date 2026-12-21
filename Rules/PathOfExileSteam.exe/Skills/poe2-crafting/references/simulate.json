@@ -1,0 +1,14 @@
+{
+  "mode": "simulate",
+  "base": "Slipstrike Vest",
+  "ilvl": 81,
+  "trials": 5000,
+  "store": 2,
+  "steps": [
+    {
+      "handler": "poe2_transmutation",
+      "end": {"priority":0,"target":"end","requirements":[{"type":"and","elements":[{"id":"98","tier":0}]}]},
+      "failure": "restart"
+    }
+  ]
+}

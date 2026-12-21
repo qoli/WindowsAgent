@@ -77,12 +77,17 @@ export function chest(request) {
     const dextral = em.exaltedParams(['OmenOnExaltAddSuffixes']);
     // Roll until the last suffix misses or the goal is reached. Stop before
     // spending a third orb when both prefix rolls already missed the target.
+    let pp = 0, open = 0;
     for (const omen of [false,true]) {
       const reach = [0,0,0];
       let success = 0;
       function walk(current, prefixes, needsSuffix, mass, depth) {
         if (!mass) return;
         const meets = evChance(prefixes);
+        if (!omen && depth===2 && needsSuffix) {
+          pp += mass;
+          open += mass*meets;
+        }
         if (!needsSuffix && (prefixes.length === 2 || meets === 1)) {
           success += mass * meets;
           return;
@@ -128,6 +133,9 @@ export function chest(request) {
       routes.push({essence:coelang[essence.label],range:guaranteed.stats[0].range,
         pass,omen,reach,probability:success});
     }
+    if (request.recovery && pass)
+      routes.push(...recovery({rare,pool,em,entry,byKey,share,target,other,
+        route:routes.at(-2),forced:routes.at(-1),open,pp}));
   }
   return {base,ilvl,baseEvasion:spec.props.evasion,prefix,deflection,goal,routes};
 }

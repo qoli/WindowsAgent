@@ -1,0 +1,13 @@
+{
+  "mode": "emulate",
+  "base": "Slipstrike Vest",
+  "ilvl": 81,
+  "steps": [
+    {"handler":"poe2_transmutation"},
+    {"handler":"poe2_augmentation"},
+    {"handler":"poe2_regal"},
+    {"handler":"poe2_exalted"},
+    {"handler":"artificer"},
+    {"tracking":[4,0,0]}
+  ]
+}

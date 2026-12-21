@@ -1,0 +1,8 @@
+{
+  "mode": "calculate",
+  "base": "Slipstrike Vest",
+  "ilvl": 81,
+  "action": {"handler":"poe2_transmutation"},
+  "requirements": [{"type":"and","elements":[{"id":"98","tier":0}]}],
+  "attempts": 10
+}

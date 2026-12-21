@@ -3,7 +3,8 @@ const keys = (obj, fields) => obj && typeof obj === 'object' && !Array.isArray(o
 const integer = (v,min,max) => Number.isSafeInteger(v) && v >= min && v <= max;
 
 export function validateChest(r) {
-  if (!keys(r,['mode','base','ilvl','evasion','prefix','deflection','sockets','price','goal']) ||
+  const {recovery,...fields} = r;
+  if ((recovery !== undefined && recovery !== true) || !keys(fields,['mode','base','ilvl','evasion','prefix','deflection','sockets','price','goal']) ||
       r.mode !== 'chest' || typeof r.base !== 'string' || !/^[A-Za-z ']{3,60}$/.test(r.base) ||
       !integer(r.ilvl,60,100) || !integer(r.evasion,1,3000) || !integer(r.sockets,0,3) ||
       !keys(r.price,['amount','currency']) || !Number.isFinite(r.price.amount) ||
@@ -18,7 +19,7 @@ export function validateChest(r) {
   return r;
 }
 
-export function rates(text) {
+export function rates(text,marks) {
   const data = JSON.parse(text.trim().replace(/^coeprices\s*=/,'').replace(/;$/,'')).leagueSoftcore;
   function price(key, dir='Currency') {
     const value = data?.['Metadata/Items/'+dir+'/'+key];
@@ -27,6 +28,8 @@ export function rates(text) {
   }
   if (price('CurrencyModValues') !== 1) throw Error('PRICE_UNIT');
   return {
+    ...(marks ? {...hideRates(marks), rib:price('AbyssalBenchTicketArmour'),
+      fluxCold:price('CurrencyArcaneFluxCold'), fluxLightning:price('CurrencyArcaneFluxLightning')} : {}),
     divine:1, chaos:price('CurrencyRerollRare'), exalted:price('CurrencyAddModToRare'),
     'Greater Essence of Thawing':price('CurrencyGreaterEssenceColdResist'),
     'Greater Essence of Grounding':price('CurrencyGreaterEssenceLightningResist'),
@@ -49,11 +52,33 @@ export function cost(input, analysis, prices) {
     // No salvage credit. Failed rolls consume only resources already used.
     const ex = reach.reduce((a,b) => a+b,0);
     const omens = omen ? pass : 0;
-    const attemptD = baseD + prices[essence] + ex*prices.exalted + omens*prices.omen;
+    let extraD = 0;
+    const materials = {};
+    for (const [key,n] of Object.entries(route.extras || {})) {
+      if (!['rib','fluxCold','fluxLightning','incurable','undying'].includes(key) ||
+          !(n>=0 && n<=pass+1e-9 && Number.isFinite(n)) || !Number.isFinite(prices[key]))
+        throw Error('INVALID_SUPPLIES');
+      extraD += n*prices[key];
+      if (p) materials[key] = n/p;
+    }
+    const attemptD = extraD + baseD + prices[essence] + ex*prices.exalted + omens*prices.omen;
     route.expected = !p ? null : {
-      attemptD, attempts:1/p, exalted:ex/p, omens:omens/p,
+      ...(route.extras ? {materials} : {}),attemptD, attempts:1/p, exalted:ex/p, omens:omens/p,
       totalD:attemptD/p + finishD, materialsD: (attemptD-baseD)/p + finishD
     };
   }
-  return {...analysis, baseD, finish, finishD, pricesD:prices, priceSource:'CoE leagueSoftcore'};
+  return {...analysis, baseD, finish, finishD, pricesD:prices, priceSource:'CoE leagueSoftcore',
+    ...(input.recovery ? {markSource:'poe.ninja Conquerors of Wraeclast Forgemarks'} : {})};
+}
+
+export function hideRates(text) {
+  const data = JSON.parse(text);
+  if (data.core?.primary !== 'divine') throw Error('MARK_UNIT');
+  function hide(id) {
+    const rows = data.lines.filter(x=>x.id===id+'-hide');
+    const value = rows[0]?.primaryValue;
+    if (rows.length!==1 || !Number.isFinite(value) || value<=0) throw Error('MARK_PRICE');
+    return value;
+  }
+  return {incurable:hide('incurable'),undying:hide('undying')};
 }

@@ -1,0 +1,25 @@
+{
+  "recovery": true,
+  "mode": "chest",
+  "base": "Wyrmscale Coat",
+  "ilvl": 81,
+  "evasion": 785,
+  "prefix": {
+    "key": "LocalIncreasedEvasionRatingPercent5",
+    "value": 74
+  },
+  "deflection": {
+    "key": "EvasionGrantsDeflection5",
+    "value": 23
+  },
+  "sockets": 3,
+  "price": {
+    "amount": 2,
+    "currency": "chaos"
+  },
+  "goal": {
+    "evasion": 2263,
+    "cold": 31,
+    "lightning": 37
+  }
+}

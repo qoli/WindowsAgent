@@ -43,3 +43,14 @@ export async function download(url = origin + '/?game=poe2&language=en') {
   }
   return new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks));
 }
+
+// Workers are declared in inline configuration, not script tags. Never run
+// page bootstrap code or follow an arbitrary URL from the manifest.
+export function workerAsset(html,kind) {
+  if (!['calculator','simulator'].includes(kind)) throw Error('UNKNOWN_WORKER');
+  const paths = [...html.replaceAll('\\/','/').matchAll(
+    new RegExp('"'+kind+'Processor"\\s*:\\s*"packages/files/package_worker_'+kind+'_processor_poe2\\.js\\?v=(\\d+)"','g'))];
+  if (paths.length!==1) throw Error('WORKER_MANIFEST');
+  const version = paths[0][1];
+  return {version,url:origin+'/packages/files/package_worker_'+kind+'_processor_poe2.js?v='+version};
+}

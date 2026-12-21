@@ -75,3 +75,102 @@ test('charge failures by reach, finish once, and never price impossible wins', (
   assert.equal(cost({...seed,sockets:3},{routes:[]},prices).finishD,30);
   assert.throws(() => cost(seed,{routes:[{...route,probability:0.6}]},prices),/INVALID_ROUTE/);
 });
+
+import {hideRates} from './cost.mjs';
+test('recovery requires opt-in and two unique divine mark prices', () => {
+  assert.throws(()=>validateChest({...seed,recovery:'yes'}),/INVALID_CHEST/);
+  assert.equal(validateChest({...seed,recovery:true}).recovery,true);
+  const lines = [{id:'incurable-hide',primaryValue:1},{id:'undying-hide',primaryValue:5}];
+  const read = (primary,lines)=>hideRates(JSON.stringify({core:{primary},lines}));
+  assert.deepEqual(read('divine',lines),{incurable:1,undying:5});
+  assert.throws(()=>read('chaos',lines),/MARK_UNIT/);
+  assert.throws(()=>read('divine',lines.slice(1)),/MARK_PRICE/);
+  assert.throws(()=>read('divine',[...lines,lines[0]]),/MARK_PRICE/);
+});
+
+test('charge mutually exclusive rescues only on eligible attempts', () => {
+  const prices = {exalted:1,essence:2,omen:3,scrap:1,socket:2,iron:3,body:4,
+    rib:2,fluxCold:4,incurable:10};
+  const route = {essence:'essence',pass:1,omen:false,reach:[1,1,0.5],probability:0.25,
+    extras:{rib:0.125,fluxCold:0.25,incurable:0.25}};
+  cost(seed,{routes:[route]},prices);
+  assert.deepEqual(route.expected.materials,{rib:0.5,fluxCold:1,incurable:1});
+  assert.equal(route.expected.totalD,65);
+  assert.throws(()=>cost(seed,{routes:[{...route,extras:{rib:-1}}]},prices),/INVALID_SUPPLIES/);
+});
+
+import {recovery} from './recovery.mjs';
+test('recovery separates reveal, wrong conversion, fracture and early stop branches', () => {
+  const mods = ['ColdResist1','FireResist1','Other'].map((key,i)=>({key,id:i+1,group:i,minlvl:50}));
+  const entry = id=>mods[id-1];
+  const rare = {
+    copy(){return this;},addModifier(){},getModifiers(){return [];},
+    getConversions(){return [{from:2,to:1},{from:4,to:1}];},canAddModifier(){return true;}
+  };
+  // Inject synthetic CoE globals in the same fashion as the isolated guest.
+  const simulate = Function('ModsManager','rollAffixParameters','GameEmulator','gameConstants',
+    'return '+recovery.toString())({
+      getModifierType:()=>2,
+      getFilteredModPool:(_pool,_tags,_item,p)=>({raw:{1:1,2:1,3:1},totalWeight:p.all?6:3})
+    },class {},{DESECRATION_MOD_SPAWN_RATE:[1,0,0]},{veiledPicksNumber:3});
+  const input = {rare,entry,share:()=>1,other:'Cold',open:0.1,pp:0.25,
+    em:{exaltedParams:a=>({all:!a.length}),getHandlerParameters:()=>({_minimumModifierLevel:0})},
+    route:{pass:1,probability:0.1,reach:[1,2/3,0.35]},forced:{probability:0.1}};
+  const cases = simulate(input);
+  const get = policy=>cases.find(r=>r.policy===policy);
+  const close = (a,b)=>assert.ok(Math.abs(a-b)<1e-10);
+  close(get('rib-stop').probability,0.1+0.1/3);
+  close(get('flux').probability,0.15);
+  close(get('flux').reach[1],5/6);
+  close(get('flux-undying').extras.undying,0.1);
+  close(get('rib-flux-incurable').extras.fluxCold,0.2/3);
+  close(get('rib-flux-incurable').probability,0.1*2/3+0.2*(1/3+1/6+1/9));
+  assert.throws(()=>simulate({...input,forced:{probability:0}}),/DEPENDENT_SUFFIX/);
+});
+
+import {inventory,compare} from './library.mjs';
+import {validate} from './request.mjs';
+import {workerAsset} from './upstream.mjs';
+
+test('worker version is manifest-selected, pinned to the exact upstream asset',()=>{
+  const path='packages/files/package_worker_calculator_processor_poe2.js?v=101';
+  const manifest=JSON.stringify({calculatorProcessor:path});
+  assert.equal(workerAsset(manifest.replaceAll('/','\\/'),'calculator').version,'101');
+  for (const invalid of [manifest+manifest,manifest.replace('packages','https://example.org/packages'),
+    manifest.replace('101','bad'),manifest.replace('poe2','poe1')])
+    assert.throws(()=>workerAsset(invalid,'calculator'),/WORKER_MANIFEST/);
+  assert.throws(()=>workerAsset(manifest,'simulator'),/WORKER_MANIFEST/);
+});
+
+test('public examples are valid, no guest script or worker URL input',async()=>{
+  for (const name of ['calculate','simulate','emulate']) {
+    const input=await Bun.file(new URL('../references/'+name+'.json',import.meta.url)).json();
+    assert.equal(validate(input),input);
+    assert.throws(()=>validate({...input,script:'bad'}));
+    assert.throws(()=>validate({...input,url:'https://example.org'}));
+    assert.throws(()=>validate({...input,item:{}}));
+  }
+  for (const r of [{mode:'simulate',base:'A',ilvl:80,trials:0,steps:[{handler:'x'}]},
+    {mode:'compare',from:'1&game=poe1'},{mode:'catalog',limit:1e9},
+    {mode:'emulate',item:{},steps:[{tracking:[-1]}]}]) assert.throws(()=>validate(r));
+});
+
+test('inventory edits are atomic, nonempty tabs are preserved and copies independent',()=>{
+  const item={i:'test',m:[]},tabs=[{name:'a',items:[item]}];
+  const apply=(...operations)=>inventory({tabs,operations},item=>({item}));
+  const out=apply({action:'create',tab:'b'},{action:'move',tab:'a',index:0,to:'b'},
+    {action:'drop',tab:'a'},{action:'get',tab:'b',index:0});
+  assert.deepEqual(out.selected,[{item}]);
+  assert.equal(tabs[0].items.length,1);
+  assert.throws(()=>apply({action:'drop',tab:'a'}),/TAB_NOT_EMPTY/);
+  assert.throws(()=>apply({action:'create',tab:'a'}),/INVALID_TABS/);
+  assert.throws(()=>apply({action:'move',tab:'a',to:'c',index:0}),/UNKNOWN_TAB/);
+});
+
+test('patch diff matches keys independently of order, paginates and rejects collisions',()=>{
+  const a=[['a',1],['b',2],['c',3]],b=[['c',3],['a',4],['d',5]];
+  const diff=compare(a,b,{offset:1,limit:1});
+  assert.deepEqual(diff.counts,{added:1,removed:1,changed:1});
+  assert.equal(diff.rows[0].key,'b');
+  assert.throws(()=>compare([...a,a[0]],b,{}),/AMBIGUOUS_KEYS/);
+});
