@@ -134,8 +134,10 @@ Chinese keyboard UI. For copying reuse the configured PC's binding in
   inventory open and at most one of each supported icon. PREVIEW is
   input-free. APPLY needs approval. Omitting anchors selects the whole
   supported row. Never broaden an approved subset.
-- For stash-to-merchant sales use “Stash to Doryani” in [poe2-items](Skills/poe2-items/SKILL.md). Respect
-  the user’s authorized scope. Withdrawal alone never authorizes a sale.
+- For Ange listings from the stash use [poe2-merchant](Skills/poe2-merchant/SKILL.md)
+  directly. It owns withdrawal and listing.
+- For NPC gold sales to Doryani use “Stash to Doryani” in [poe2-items](Skills/poe2-items/SKILL.md).
+  Respect the user’s authorized scope. Withdrawal alone never authorizes a sale.
   Require independent backpack identity and exact footprint removal.
   DIRECT accepts the NPC price without amount OCR. Only price-dependent
   PREVIEW and APPLY use the quote and balance checks.
