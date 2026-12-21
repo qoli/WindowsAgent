@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "version": 1,
+  "title": "Hold or release Shift for one socketable split",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "bindingSource": {
+    "type": "literal-key-v1"
+  },
+  "gesture": {
+    "type": "lease",
+    "leaseMs": 2500,
+    "operationField": "operation",
+    "leaseIdField": "leaseId"
+  },
+  "selector": {
+    "inputField": "control"
+  },
+  "bindings": {
+    "SHIFT": {
+      "key": "Key_LeftShift"
+    }
+  },
+  "files": [
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json"
+  ]
+}

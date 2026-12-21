@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 2,
+  "version": 1,
+  "title": "Click the verified split confirmation tick",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "operation": "click-reference"
+}

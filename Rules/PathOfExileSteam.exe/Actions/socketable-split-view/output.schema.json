@@ -1,0 +1,31 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "capturedAt",
+    "state",
+    "source"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "capturedAt": {
+      "type": "string",
+      "pattern": "Z$",
+      "maxLength": 48
+    },
+    "state": {
+      "enum": [
+        "NINE_ONE",
+        "UNKNOWN"
+      ]
+    },
+    "source": {
+      "const": "resident-wgc"
+    }
+  }
+}

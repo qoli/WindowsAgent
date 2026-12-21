@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "operation",
+    "selection",
+    "key",
+    "bindingSource",
+    "backend",
+    "scanCode",
+    "extended",
+    "leaseId",
+    "leaseMs",
+    "leaseState",
+    "releaseReason"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "operation": {
+      "enum": [
+        "START",
+        "STOP"
+      ]
+    },
+    "selection": {
+      "const": "SHIFT"
+    },
+    "key": {
+      "const": "Key_LeftShift"
+    },
+    "bindingSource": {
+      "const": "literal-key-v1"
+    },
+    "backend": {
+      "const": "sendinput-scancode"
+    },
+    "scanCode": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "extended": {
+      "type": "boolean"
+    },
+    "leaseId": {
+      "type": "string",
+      "pattern": "^key_[0-9a-f]{32}$"
+    },
+    "leaseMs": {
+      "const": 2500
+    },
+    "leaseState": {
+      "enum": [
+        "ACTIVE",
+        "RELEASED"
+      ]
+    },
+    "releaseReason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "EXPLICIT",
+        "EXPIRED",
+        null
+      ]
+    }
+  }
+}

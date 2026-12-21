@@ -186,6 +186,15 @@
       },
       "registrableAs": []
     },
+    "poe2/socketable-split-click": {
+      "path": "Actions/socketable-split-click",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/socketable-quick-click": {
       "path": "Actions/socketable-quick-click",
       "runtime": "windows-pointer-action-v1",
@@ -262,9 +271,27 @@
       },
       "registrableAs": []
     },
+    "poe2/socketable-split-confirm": {
+      "path": "Actions/socketable-split-confirm",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/gem-drop": {
       "path": "Actions/gem-drop",
       "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/socketable-split-view": {
+      "path": "Actions/socketable-split-view",
+      "runtime": "windows-observation-v1",
       "exposure": "internal",
       "execution": {
         "completion": "return"
@@ -374,6 +401,15 @@
     },
     "poe2/snapshot-key": {
       "path": "Actions/snapshot-key",
+      "runtime": "windows-key-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/socketable-shift": {
+      "path": "Actions/socketable-shift",
       "runtime": "windows-key-action-v1",
       "exposure": "internal",
       "execution": {
