@@ -29,6 +29,11 @@ outstanding work within the same request, without asking again.
 
 ## Batch withdrawal to backpack
 
+For withdrawal alone, first identify the authorized targets. Reuse reviewed
+evidence. If needed, obtain only the missing page or item evidence through
+[Item calls](#item-calls) or [snapshot evidence](../poe2-snapshot/references/evidence.md).
+Stop if the intended selection remains ambiguous.
+
 For one or more whole stash items going only into the backpack, use
 [stash-withdraw-batch](../../Actions/stash-withdraw-batch/TASK.md).
 Submit one request through `Tools/harness.sh items` with mode BATCH.
@@ -91,8 +96,9 @@ inspect source and backpack with fresh evidence and never replay a batch.
    when authorized to exit. Never replay the sale or CLOSE. If a farewell
    click may already have been issued, stop and reconcile first.
 
-For backpack-only sales start at step 4. For withdrawal alone stop after
-step 2. A request to inspect or transfer does not authorize sale.
+For backpack-only sales start at step 4. For withdrawal alone use only
+[Batch withdrawal to backpack](#batch-withdrawal-to-backpack).
+A request to inspect or transfer does not authorize sale.
 
 ## Sell multiple backpacks in one stream
 
