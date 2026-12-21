@@ -9,7 +9,7 @@ from pathlib import Path
 
 import poe2_player_state as profile
 from poe2_paths import state_root
-from poe2_evidence import StateError, fields, number, read_input, require, utc
+from poe2_evidence import StateError, fields, item_coverage, number, read_input, require, utc
 
 
 def private_dir(path, *, create=True):
@@ -63,28 +63,6 @@ def save_json(path, data):
             tmp.replace(path)
         finally:
             tmp.unlink(missing_ok=True)
-
-
-def item_coverage(stash):
-    """Count copied descriptions separately from page and footprint coverage."""
-    pages = []
-    for tab in stash["tabs"]:
-        if tab.get("items") is None:
-            continue
-        items = tab["items"]
-        detailed = sum(
-            isinstance(item.get("sections"), list)
-            and bool(item.get("fingerprint"))
-            for item in items
-        )
-        pages.append({
-            "index": tab["index"],
-            "identified": len(items),
-            "detailed": detailed,
-            "headerOnly": len(items) - detailed,
-            "result": tab["result"],
-        })
-    return pages
 
 
 def gem_coverage(stash):
@@ -144,7 +122,8 @@ def save_snapshot(name, panel):
     )
     stash = read_json(source / "stash.json")
     require(
-        stash["invocationId"] == panel["invocationId"]
+        stash.get("stashKind", "PERSONAL") == "PERSONAL"
+        and stash["invocationId"] == panel["invocationId"]
         and stash["ruleVersion"]["generation"] == panel["generation"]
         and utc(panel["capturedAt"]) <= utc(stash["verifiedAt"]),
         "SNAPSHOT_MISMATCH",

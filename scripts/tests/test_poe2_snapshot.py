@@ -137,6 +137,95 @@ class Snapshot(unittest.TestCase):
                 self.inputs, run=self.run_action, capture=self.capture
             )
 
+    def guild_fixture(self):
+        self.stash.update(
+            stashKind="GUILD", label=None, currencyImage=None, currencyTab=None,
+        )
+        self.stash["tabs"][0]["items"][0].update(
+            sections=[["sample"], ["+5 life"]], fingerprint="a" * 64,
+        )
+        self.stash["tabs"][1] = dict(index=2, layout="NORMAL", result="COMPLETE", items=[])
+        self.inputs = self.capture(self.folder)
+        return dict(invocationId=self.ref, ruleVersion=self.inputs["rule"],
+                    output={"stash": self.stash})
+
+    def test_guild_archive(self):
+        report = self.guild_fixture()
+        with patch.dict(os.environ, XDG_STATE_HOME=str(self.folder)):
+            for partial in (False, True):
+                if partial:
+                    self.stash.update(result="PARTIAL")
+                    self.stash["tabs"][1].update(layout="UNSUPPORTED", result="UNSUPPORTED", items=None)
+                runner = Mock(return_value=report)
+                result = snapshot.guild_snapshot(self.inputs, run=runner)
+                self.assertTrue(runner.call_args.kwargs["guild"])
+                self.assertEqual(set(result), {"stash"})
+                path = Path(result["stash"]["json_path"])
+                self.assertEqual(path.parent.name, "guild_stash_scans")
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                data = json.loads(path.read_text())
+                self.assertEqual(data["stashKind"], "GUILD")
+                self.assertEqual(data["itemCoverage"][0]["detailed"], 1)
+                self.assertEqual(data["tabs"], self.stash["tabs"])
+                self.assertEqual(data["result"], self.stash["result"])
+            self.assertEqual(len(list(path.parent.glob("*.json"))), 2)
+            self.assertFalse((path.parent.parent / "userProfile").exists())
+
+    def test_guild_changed_page_is_a_gap(self):
+        report = self.guild_fixture()
+        self.stash.update(result="PARTIAL")
+        self.stash["tabs"][1].update(
+            result="PARTIAL", reason="OCCUPANCY_CHANGED", items=None,
+        )
+        with patch.dict(os.environ, XDG_STATE_HOME=str(self.folder)):
+            result = snapshot.guild_snapshot(self.inputs, run=Mock(return_value=report))
+            data = json.loads(Path(result["stash"]["json_path"]).read_text())
+            self.assertEqual(data["tabs"][1]["reason"], "OCCUPANCY_CHANGED")
+            self.assertIsNone(data["tabs"][1]["items"])
+            self.assertEqual([row["index"] for row in data["itemCoverage"]], [1])
+
+    def test_guild_rejects_false_complete_pages(self):
+        report = self.guild_fixture()
+        with patch.dict(os.environ, XDG_STATE_HOME=str(self.folder)):
+            for layout in ("CURRENCY", "UNSUPPORTED", "QUAD"):
+                self.stash["tabs"][1].update(layout=layout, items=None)
+                with self.assertRaises(snapshot.StateError):
+                    snapshot.guild_snapshot(self.inputs, run=Mock(return_value=report))
+            self.assertFalse(list(self.folder.rglob("*.json")))
+
+    def test_guild_rejects_wrong_source_and_gaps(self):
+        report = self.guild_fixture()
+        with patch.dict(os.environ, XDG_STATE_HOME=str(self.folder)):
+            for changes in (dict(stashKind="PERSONAL"), dict(processId=8),
+                            dict(currencyTab=1), dict(verifiedAt=stamp(1)),
+                            dict(tabCount=3), dict(result="PARTIAL")):
+                with self.subTest(changes=changes), patch.dict(self.stash, changes):
+                    with self.assertRaises(snapshot.StateError):
+                        snapshot.guild_snapshot(self.inputs, run=Mock(return_value=report))
+            def unexpected(inputs, callback, *, guild):
+                callback(self.frame, self.ref)
+            with self.assertRaises(snapshot.StateError):
+                snapshot.guild_snapshot(self.inputs, run=unexpected)
+            self.assertFalse(list(self.folder.rglob("*.json")))
+
+    def test_personal_rejects_guild(self):
+        self.stash["stashKind"] = "GUILD"
+        with self.assertRaises(snapshot.StateError):
+            self.run_snapshot()
+
+    def test_only_guild_invocation_selects_guild(self):
+        frame = self.capture(self.folder)
+        with patch.object(snapshot, "age", return_value="recent"), patch.object(
+            snapshot, "copy_modifier", return_value="CTRL"
+        ), patch.object(snapshot, "check_catalog") as catalog, patch.object(snapshot.stream, "invoke") as call:
+            for guild in (False, True):
+                snapshot.invoke(frame, Mock(), guild=guild)
+                expected = dict(expectedProcessId=7, modifier="CTRL")
+                if guild:
+                    catalog.assert_called_once_with("poe2/snapshot", frame["rule"], snapshot.utc(frame["created_at"]))
+                    expected["stashKind"] = "GUILD"
+                self.assertEqual(call.call_args.args, ("poe2/snapshot", expected))
+
     def test_two_crops_and_only_stash_json(self):
         self.stash["tabs"][0]["items"][0].update(
             sections=[["皮革手套"], ["品質: +10%"], ["+50 最大生命"]],

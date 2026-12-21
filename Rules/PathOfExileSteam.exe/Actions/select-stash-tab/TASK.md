@@ -1,4 +1,10 @@
-# Select one pinned personal stash tab
+# Select a pinned personal or adjacent guild stash tab
+
+## Guild stash
+
+Explicit stashKind GUILD requires the whole horizontal guild row and title on each observation. Only adjacent arrows or a same-page check are allowed. Never use pinned-list coordinates in guild mode.
+
+## Personal stash
 
 Require a fully visible pinned list and the supplied current row and count.
 An already selected row needs no input. Step once with an arrow for adjacent

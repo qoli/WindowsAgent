@@ -11,12 +11,23 @@
     "source",
     "times",
     "verifiedTimes",
-    "cells",
-    "occupied",
-    "empty",
-    "unknown",
-    "copied",
     "elapsedMs"
+  ],
+  "oneOf": [
+    {
+      "required": ["cells", "occupied", "empty", "unknown", "copied"],
+      "properties": {"reason": false, "probes": false}
+    },
+    {
+      "required": ["reason", "probes", "verifiedGrid"],
+      "properties": {
+        "result": {"const": "PARTIAL"}, "mode": {"const": "ITEMS"},
+        "layout": {"enum": ["NORMAL", "QUAD"]},
+        "verifiedGrid": {"required": ["stashKind"]},
+        "cells": false, "occupied": false, "empty": false, "unknown": false, "copied": false,
+        "landingPlan": false, "extentPolicy": false, "gemContinuationRow": false
+      }
+    }
   ],
   "$defs": {
     "extentConflict": {
@@ -74,6 +85,8 @@
   },
   "else": {"properties": {"landingPlan": false, "cells": {"items": {"properties": {"mlExtent": false}}}}},
   "properties": {
+    "reason": {"const": "OCCUPANCY_CHANGED"},
+    "probes": {"type": "integer", "minimum": 0, "maximum": 1024},
     "extentPolicy": {"enum": ["CLASS_GRID", "ML_GRID"]},
     "landingPlan": {"$ref": "#/$defs/landingPlan"},
     "gemContinuationRow": {"type": "integer", "minimum": 2, "maximum": 7},
@@ -81,6 +94,7 @@
       "type": "object", "additionalProperties": false,
       "required": ["selected", "tabCount", "capturedAt"],
       "properties": {
+        "stashKind": {"const": "GUILD"},
         "selected": {"type": "integer", "minimum": 0, "maximum": 24},
         "tabCount": {"type": "integer", "minimum": 0, "maximum": 24},
         "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48}

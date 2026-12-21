@@ -51,6 +51,7 @@
             "SETTLE",
             "COPY",
             "VERIFY",
+            "OCCUPANCY_CHANGED",
             "COMPLETE",
             "PARTIAL"
           ]

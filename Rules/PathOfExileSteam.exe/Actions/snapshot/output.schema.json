@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "oneOf": [
+    {"additionalProperties":false,"required":["stash"],"properties":{"stash":{"$ref":"#/$defs/guild"}}},
     {"type": "object", "additionalProperties": false, "required": ["endgame", "processId", "source", "elapsedMs"], "properties": {"endgame": {"$ref": "#/$defs/endgame"}, "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295}, "source": {"const": "resident-wgc"}, "elapsedMs": {"type": "integer", "minimum": 0, "maximum": 900000}}},
     {
       "additionalProperties": false,
@@ -524,6 +525,47 @@
         "tabs": {"type": "array", "minItems": 1, "maxItems": 24, "items": {"$ref": "#/$defs/page"}},
         "currencyTab": {"anyOf": [{"type": "integer", "minimum": 1, "maximum": 24}, {"type": "null"}]},
         "currencyImage": {"anyOf": [{"$ref": "#/$defs/currency"}, {"type": "null"}]},
+        "verifiedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+        "elapsedMs": {"type": "integer", "minimum": 0, "maximum": 901000}
+      }
+    },
+    "changedGuildPage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["index", "layout", "capturedAt", "verifiedAt", "result", "reason", "items"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 1, "maximum": 24},
+        "layout": {"enum": ["NORMAL", "QUAD"]},
+        "capturedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+        "verifiedAt": {"type": "string", "minLength": 1, "maxLength": 48},
+        "result": {"const": "PARTIAL"}, "reason": {"const": "OCCUPANCY_CHANGED"}, "items": {"type": "null"}
+      }
+    },
+    "guild": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stashKind", "schemaVersion",
+        "source",
+        "processId",
+        "result",
+        "label",
+        "tabCount",
+        "tabs",
+        "currencyTab",
+        "currencyImage",
+        "verifiedAt",
+        "elapsedMs"
+      ],
+      "properties": {
+        "stashKind": {"const":"GUILD"}, "schemaVersion": {"const": 1},
+        "source": {"const": "resident-wgc"},
+        "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "result": {"enum": ["COMPLETE", "PARTIAL"]},
+        "label": {"type":"null"},
+        "tabCount": {"type": "integer", "minimum": 1, "maximum": 24},
+        "tabs": {"type": "array", "minItems": 1, "maxItems": 24, "items": {"oneOf": [{"$ref": "#/$defs/page"}, {"$ref": "#/$defs/changedGuildPage"}]}},
+        "currencyTab": {"type":"null"},
+        "currencyImage": {"type":"null"},
         "verifiedAt": {"type": "string", "minLength": 1, "maxLength": 48},
         "elapsedMs": {"type": "integer", "minimum": 0, "maximum": 901000}
       }

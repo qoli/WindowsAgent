@@ -61,6 +61,7 @@ class SkillBoundaryTests(unittest.TestCase):
             if src.name not in {
                 "poe2_snapshot.py",
                 "poe2_currency.py",
+                "poe2_endgame.py",
             }:
                 self.assertFalse(
                     names & {"windowsagent_client", "poe2_rule", "poe2_stream"}, src
@@ -98,7 +99,7 @@ class SkillBoundaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp) / "pc.env"
             config.write_text("WINDOWS_AGENT_HOST=127.0.0.1\n")
-            for command in ("snapshot", "items", "vendor"):
+            for command in ("snapshot", "guild-snapshot", "items", "vendor"):
                 with self.subTest(command=command):
                     result = subprocess.run(
                         [str(TOOLS / "harness.sh"), command],

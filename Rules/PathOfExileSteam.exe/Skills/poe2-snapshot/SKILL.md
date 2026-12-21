@@ -1,12 +1,40 @@
 ---
 name: poe2-snapshot
-description: Take or refresh the character, stash item descriptions and Currency snapshot in one stream, read saved item details for offline review, or count fixed Currency slots.
+description: Scan an open 公會倉庫 (guild stash) separately, or refresh the character, stash item descriptions and Currency snapshot in one stream, read saved item details for offline review, or count fixed Currency slots.
 ---
 
 For targeted cut support or uncut gem lookup use [poe2-gems](../poe2-gems/SKILL.md).
 No full snapshot is required.
 
-# Take a snapshot
+# Scan a guild stash (公會倉庫)
+
+Use this route only for an explicit guild request. Read the
+[live prerequisites](../../AGENTS.md#live-operations) and
+[Action contract](../../Actions/snapshot/TASK.md). Verify a fresh native,
+cursor-free PNG shows the open Traditional Chinese keyboard 公會倉庫 in
+town or hideout with all green horizontal tabs visible, search clear and cursor empty.
+If closed, ask the player to open it. Never substitute personal open-stash.
+
+With exclusive input and clipboard use, pass the full capture helper
+metadata once from the checkout root. The stream navigates tabs and
+copies descriptions. It leaves the guild panel open and moves no items.
+
+```sh
+Rules/PathOfExileSteam.exe/Tools/harness.sh guild-snapshot < frame.json
+```
+
+Require `stash.stashKind == "GUILD"`. Report the invocation, verified time,
+tab coverage, unresolved cells and `stash.json_path`. The private report
+is already saved under `guild_stash_scans/`. Normal and quad tabs support
+item descriptions. Report unsupported layouts and pages whose occupancy
+changed during inspection as gaps. Count items only on retained pages.
+Each page reflects its own observation time. Other players can change the
+contents of previously scanned pages while the stream is running.
+Do not run player-state, infer guild ownership or include guild items in
+personal budgets or transfer plans. On failure preserve the error and
+last verified step. Do not retry or switch sources.
+
+# Take a personal snapshot
 
 For a standalone UI change or panel observation use [poe2-ui](../poe2-ui/SKILL.md).
 Never start a snapshot for navigation alone.
@@ -78,7 +106,7 @@ coverage separately from descriptions, even when a tab is PARTIAL.
 For a targeted overview or details follow the same live gates above. Use a
 fresh cursor-free native PNG, safe hideout or town, open keyboard stash,
 empty hand, pinned list, default scale and no obstruction. Review the live
-poe2/snapshot streaming Action. Use [poe2-ui](../../poe2-ui/SKILL.md) for
+poe2/snapshot streaming Action. Use [poe2-ui](../poe2-ui/SKILL.md) for
 observation and authorised navigation. Require the observed tab, count and
 active section (WAYSTONES 1 or FRAGMENTS 2). Never guess a tab index.
 

@@ -3,6 +3,7 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "stashKind": {"const":"GUILD"},
     "probeSideRail": {"const": true},
     "gemViewport": {"const": true},
     "verifyPanel": {"enum": ["CHARACTER", "HUD"]},
@@ -19,6 +20,7 @@
     }
   },
   "dependentSchemas": {
+    "stashKind": {"properties":{"verifyLayout":{"enum":["NORMAL","QUAD"]},"gemViewport":false,"probeSideRail":false,"verifyPanel":false}},
     "probeSideRail": {"required": ["gemViewport"]},
     "gemViewport": {
       "required": ["verifyLayout", "expectedTab"],

@@ -1,5 +1,13 @@
 # Inspect one open personal stash page
 
+## Guild stash
+
+Explicit stashKind GUILD requires ITEMS, expectedTab and itemDetails on NORMAL or QUAD. Verify guild source, selection, tab count, PID and layout before each item hover and after clearing the final tooltip. Clear the previous tooltip before each new observation, including an interior probe. Reject stale evidence and changed grids. Return the source in verifiedGrid. No transfer.
+
+For guild ITEMS only, if the final fresh sweep changes cell states, require identical geometry and reverify the foreground PID, guild title, layout, selection and count on a newer frame. Emit OCCUPANCY_CHANGED and return PARTIAL with that reason, probes and timing evidence. Discard all cells, counts and the landing plan. All other failures remain terminal, including personal occupancy changes.
+
+## Personal stash
+
 A single interruptible stream owns the scan. Require the unobscured, settled
 Steam stash at 2560x1440, no filter, empty cursor, no pressed controls and
 no other input or clipboard writers. The caller selects and holds the page.

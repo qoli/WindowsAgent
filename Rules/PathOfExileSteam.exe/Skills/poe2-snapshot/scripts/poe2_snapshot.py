@@ -18,8 +18,9 @@ import windowsagent_client as agent
 import poe2_stream as stream
 from poe2_currency import capture_bytes, fixed_slots
 from poe2_rule import generation
-from poe2_paths import config_dir
-from poe2_evidence import StateError, age, fields, number, read_input, require, utc
+from poe2_ui import check_catalog
+from poe2_paths import config_dir, state_root
+from poe2_evidence import StateError, age, fields, item_coverage, number, read_input, require, utc
 
 ACTION = "poe2/snapshot"
 RULE, RUNTIME = stream.RULE, stream.RUNTIME
@@ -69,7 +70,7 @@ def copy_modifier():
     return modifier
 
 
-def invoke(capture, on_character):
+def invoke(capture, on_character, *, guild=False):
     # Only forward the PID and copy binding. No capture, path or PC identity
     # belongs in the public Action inputs.
     require(isinstance(capture, dict) and "foreground" in capture and "rule" in capture)
@@ -81,9 +82,13 @@ def invoke(capture, on_character):
         age(observed, observed, datetime.now(timezone.utc), 60) == "recent",
         "SNAPSHOT_STALE_CAPTURE",
     )
+    inputs = {"expectedProcessId": pid, "modifier": copy_modifier()}
+    if guild:
+        check_catalog(ACTION, rule, observed)
+        inputs["stashKind"] = "GUILD"
     return stream.invoke(
         ACTION,
-        {"expectedProcessId": pid, "modifier": copy_modifier()},
+        inputs,
         reviewed_rule=rule,
         on_event=character_callback(on_character),
     )
@@ -167,7 +172,8 @@ def snapshot(inputs, *, run=invoke, capture=capture_native):
     )
     tabs = stash["tabs"]
     require(
-        stash["schemaVersion"] == 1
+        stash.get("stashKind", "PERSONAL") == "PERSONAL"
+        and stash["schemaVersion"] == 1
         and stash["source"] == "resident-wgc"
         and char["processId"] == stash["processId"]
         and utc(char["verifiedAt"]) < utc(stash["verifiedAt"])
@@ -222,9 +228,68 @@ def snapshot(inputs, *, run=invoke, capture=capture_native):
     return {"characterImage": character, "stash": {**stash, "json_path": str(path)}}
 
 
+def guild_snapshot(capture, *, run=invoke):
+    """Archive guild contents without linking them to a character or personal budget."""
+    def unexpected_character(frame, ref):
+        raise StateError("GUILD_UNEXPECTED_CHARACTER", ref)
+
+    report = run(capture, unexpected_character, guild=True)
+    ref = report["invocationId"]
+    fields(report["output"], ["stash"])
+    stash = report["output"]["stash"]
+    require(
+        stash.get("stashKind") == "GUILD"
+        and stash["schemaVersion"] == 1
+        and stash["source"] == "resident-wgc"
+        and stash["processId"] == capture["foreground"]["process_id"]
+        and generation(report["ruleVersion"]) == generation(capture["rule"])
+        and utc(capture["created_at"]) <= utc(stash["verifiedAt"])
+        and stash["label"] is None
+        and stash["currencyImage"] is None
+        and stash["currencyTab"] is None,
+        "GUILD_SNAPSHOT_SOURCE", ref,
+    )
+    tabs = stash["tabs"]
+    require(
+        1 <= len(tabs) == stash["tabCount"] <= 24
+        and all(row["index"] == i for i, row in enumerate(tabs, 1))
+        and all(
+            row["layout"] in ("NORMAL", "QUAD", "UNSUPPORTED")
+            and (row["result"] != "COMPLETE" or (
+                row["layout"] != "UNSUPPORTED" and isinstance(row.get("items"), list)
+            ))
+            for row in tabs
+        ),
+        "GUILD_SNAPSHOT_COVERAGE", ref,
+    )
+    complete = all(row["result"] == "COMPLETE" for row in tabs)
+    require(
+        stash["result"] == ("COMPLETE" if complete else "PARTIAL"),
+        "GUILD_SNAPSHOT_RESULTS", ref,
+    )
+    saved = dict(stash, invocationId=ref, ruleVersion=report["ruleVersion"],
+                 itemCoverage=item_coverage(stash))
+    root = state_root() / "guild_stash_scans"
+    require(not root.is_symlink(), "PRIVATE_PROFILE_REQUIRED")
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    prefix = utc(stash["verifiedAt"]).strftime("%Y%m%dT%H%M%SZ-")
+    with tempfile.NamedTemporaryFile(dir=root, delete=False) as tmp:
+        path = Path(tmp.name)
+        try:
+            tmp.write((json.dumps(saved, ensure_ascii=False, allow_nan=False) + "\n").encode())
+            tmp.close()
+            dest = root / (prefix + path.name + ".json")
+            path.replace(dest)
+        finally:
+            path.unlink(missing_ok=True)
+    return {"stash": {**saved, "json_path": str(dest)}}
+
+
 if __name__ == "__main__":
     try:
-        print(json.dumps(snapshot(read_input(sys.stdin.buffer)), ensure_ascii=False))
+        require(sys.argv[1:] in ([], ["--guild"]), "SNAPSHOT_ARGUMENTS")
+        scan = guild_snapshot if sys.argv[1:] else snapshot
+        print(json.dumps(scan(read_input(sys.stdin.buffer)), ensure_ascii=False))
     except StateError as error:
         sys.exit(json.dumps(error.detail))
     except (

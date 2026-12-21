@@ -204,14 +204,23 @@ with the same ticket and that value. A second prompt stops the operation.
 ## Take a snapshot
 
 `harness.sh snapshot` and `harness.sh currency` belong to the
-[snapshot Skill](../Skills/poe2-snapshot/SKILL.md). Both use Pillow and
-the configured PC. Only the full snapshot uses input and the clipboard.
-Both accept fresh native capture metadata on stdin. For a full snapshot
+[snapshot Skill](../Skills/poe2-snapshot/SKILL.md). The same Skill owns
+`harness.sh guild-snapshot`. All three use Pillow and the configured PC.
+The two stash scans use input and overwrite the clipboard. All accept fresh native capture metadata on stdin. For a full snapshot
 the watcher binds the capture PID and Rule generation to one stream.
 The optional file `config/controls.json` under the [shared root](#private-poe2-state) maps each configured PC's normalized hostname or
 IP to `CTRL` or `WIN_AS_CTRL`. Use mode 0600. A PC without an entry uses
 standard Ctrl. A malformed setting stops the request. Never probe keys or
 change bindings on a failed scan. The file contains no input permissions.
+
+For a guild scan, open 公會倉庫 in keyboard mode with the horizontal tabs visible.
+Pass the fresh native capture directly to `harness.sh guild-snapshot`.
+It selects `stashKind=GUILD` on the same snapshot Action. A successful
+response has only `stash`. Use `stash.json_path` under `guild_stash_scans/`
+in the [shared root](#private-poe2-state). No character, personal Currency
+image or player-state step is involved. Check each entry in `stash.tabs`
+for coverage. A null item list indicates a gap, including when a guild
+member changes occupied cells during a page scan.
 
 ## Verify or transfer items
 

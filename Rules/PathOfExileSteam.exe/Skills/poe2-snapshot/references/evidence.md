@@ -1,5 +1,15 @@
 # Snapshot coverage
 
+For a guild report read the exact saved `stash.json_path` returned by
+`guild-snapshot`. Its root has `stashKind: GUILD`, `tabs`, `itemCoverage`,
+`verifiedAt` and invocation evidence. This is a dated view of shared items.
+It carries no verified guild identifier and no character or Currency image.
+When a page reports `reason=OCCUPANCY_CHANGED`, its before and after
+occupied cells differ. The page has `items=null` and is omitted from
+`itemCoverage`. Report its index and the partial result. A stable grid
+cannot exclude an exchange of two items occupying the same cells.
+Keep separate scans distinct. The personal profile paths below do not apply.
+
 Return `character.name` and the saved paths. The private directory is
 `$XDG_STATE_HOME/windowsagent/poe2/userProfile/<name>/` with
 `~/.local/state` as the default state home. Each new snapshot updates

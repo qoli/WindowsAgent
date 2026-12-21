@@ -6,7 +6,11 @@ def panel(args, index, after="", layout="", previous=None):
         inputs = {}
     if layout in ["CURRENCY", "GEMS_VISIBLE", "FRAGMENTS", "SOCKETABLES", "WAYSTONES"]:
         inputs["verifyLayout"] = layout
+    if "stashKind" in args:
+        inputs["stashKind"] = args["stashKind"]
     p = action.call(id="poe2/snapshot-panel", inputs=inputs)
+    if p.get("stashKind") != args.get("stashKind"):
+        fail("SNAPSHOT_STASH_KIND_CHANGED")
     if p["processId"] != args["expectedProcessId"]:
         fail("SNAPSHOT_PID_CHANGED")
     if not p["capturedAt"].endswith("Z") or (after and p["capturedAt"][:-1] <= after[:-1]):
@@ -38,6 +42,8 @@ def main(ctx):
     if index == initial:
         report(p, "NONE")
         return p
+    if abs(index-initial) > 1 and args.get("stashKind") == "GUILD":
+        fail("GUILD_ADJACENT_ONLY")
     if abs(index-initial) > 1:
         report(p, "TAB")
         center = 139+(index-1)*63//2

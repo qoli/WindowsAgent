@@ -9,6 +9,7 @@
     "tabIndex"
   ],
   "properties": {
+    "stashKind": {"const":"GUILD"},
     "expectedProcessId": {
       "type": "integer",
       "minimum": 1,

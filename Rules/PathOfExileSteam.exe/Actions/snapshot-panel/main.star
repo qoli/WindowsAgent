@@ -302,12 +302,64 @@ def hud_mode(orb):
             return "CONTROLLER"
     return "UNKNOWN"
 
+def guild_tabs(strip):
+    # Horizontal green tabs, each separated by a gutter. Require both ends
+    # of the centred strip and the gold + button past its final tab.
+    starts, start = [], -1
+    for i in range(848):
+        p = strip[8*848+i]
+        r, g, b = p//65536, p//256%256, p%256
+        if g > 95 and g > r+12 and b < 25:
+            if start < 0:
+                start = i
+        elif start >= 0:
+            if abs(i-start-64) > 2 or (starts and abs(start-starts[-1]-80) > 2):
+                return job.fail(code="GUILD_TAB_WIDTH", message="Incomplete horizontal tabs")
+            starts.append(start)
+            start = -1
+    if start >= 0 or not starts or abs(starts[0]+starts[-1]+64-848) > 4 or starts[-1]+100 >= 848:
+        return job.fail(code="GUILD_TAB_RANGE", message="Unbounded guild tabs")
+    plus = starts[-1]+95
+    for dx, dy in [(0, -10), (0, 10), (-10, 0), (10, 0), (0, 0)]:
+        p = strip[(15+dy)*848+plus+dx]
+        if p//65536 < 200 or p//256%256 < 140 or p%256 > 190:
+            return job.fail(code="GUILD_TAB_END", message="Missing add-tab marker")
+    active = []
+    for n, left in enumerate(starts):
+        # Both lower shoulders brighten on the selected tab.
+        levels = [strip[32*848+left+x]//256%256 for x in [8, 12, 50, 54]]
+        if min(levels) >= 155:
+            active.append(n+1)
+        elif min(levels) < 90 or max(levels) > 130:
+            return job.fail(code="GUILD_TAB_STATE", message="Unclear tab %d" % (n+1))
+    if len(active) != 1:
+        return job.fail(code="GUILD_TAB_SELECTION", message="Expected one guild selection")
+    return active[0], len(starts)
+
+def guild_panel(tab, verify):
+    boxes = dict(GRID, TITLE=BASE["TITLE"], TABS=(20, 128, 848, 36))
+    pid, stamp, samples = read_panel(boxes)
+    pixels = samples["TITLE"]
+    # 公會倉庫 puts 會 and 倉 where the personal title shows 倉 and 庫.
+    if (title(pixels) != "UNKNOWN" or dark(pixels, 418, 92) < 17 or dark(pixels, 418, 98) < 17 or
+        dark(pixels, 418, 104) < 13 or dark(pixels, 449, 93) < 13 or dark(pixels, 449, 96) < 13 or
+        dark(pixels, 449, 105) > 6):
+        return job.fail(code="SNAPSHOT_STASH_KIND_CHANGED", message="Expected keyboard guild stash title")
+    selected, count = guild_tabs(samples["TABS"])
+    if tab and (selected != tab["index"] or count != tab["count"]):
+        return job.fail(code="SNAPSHOT_TAB_CHANGED", message="Guild tab %d/%d" % (selected, count))
+    kind, section = layout(samples, 0, verify)
+    return dict(processId=pid, capturedAt=stamp, panel="STASH", stashKind="GUILD", inputMode="KEYBOARD",
+                selected=selected, tabCount=count, layout=kind, section=section)
+
 def main(ctx):
     verify = ctx.inputs.get("verifyLayout")
     panel_only = ctx.inputs.get("verifyPanel")
     tab = ctx.inputs.get("expectedTab")
     if tab and tab["index"] > tab["count"]:
         return job.fail(code="SNAPSHOT_TAB_RANGE", message="Selected row outside pinned list")
+    if ctx.inputs.get("stashKind") == "GUILD":
+        return guild_panel(tab, verify)
     boxes = regions(verify, panel_only, tab)
     viewport = ctx.inputs.get("gemViewport")
     if viewport:

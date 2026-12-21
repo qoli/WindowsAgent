@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": 2,
-  "title": "Select one pinned personal stash tab",
+  "version": 3,
+  "title": "Select a pinned personal or adjacent guild stash tab",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
   "taskDocument": "TASK.md",

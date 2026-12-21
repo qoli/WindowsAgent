@@ -7,12 +7,18 @@ def progress(phase, index, copied, conflict=None):
         payload["conflict"] = conflict
     stream.emit(type="action.stash.scan", payload=payload)
 
-def check_grid(layout, pid, after, expected, previous=None):
+def check_grid(layout, pid, after, expected, previous=None, stash_kind=None):
     # One owner for tab geometry, shared with the all-tabs navigator.
     inputs = {"verifyLayout": layout}
     if expected:
         inputs["expectedTab"] = expected
+    if stash_kind:
+        inputs["stashKind"] = stash_kind
     panel = action.call(id="poe2/snapshot-panel", inputs=inputs)
+    if panel.get("stashKind") != stash_kind:
+        fail("SNAPSHOT_STASH_KIND_CHANGED")
+    if stash_kind and (panel["inputMode"] != "KEYBOARD" or panel["selected"] != expected["index"] or panel["tabCount"] != expected["count"]):
+        fail("SNAPSHOT_TAB_CHANGED")
     if panel["panel"] != "STASH" or panel["layout"] != layout:
         fail("Stash grid layout not verified")
     if pid and pid != panel["processId"]:
@@ -309,7 +315,15 @@ def interior_index(layout, entry, slots):
                 return 0
     return (bottom-1)*(24 if layout == "QUAD" else 12)+right
 
+def guild_before_hover(inputs, previous, clear):
+    if clear:
+        park(dict(expectedProcessId=inputs["expectedProcessId"], x=440, y=1136))
+    panel = check_grid(inputs["layout"], inputs["expectedProcessId"], previous, inputs["expectedTab"], stash_kind="GUILD")
+    return panel["capturedAt"]
+
 def read_interior(layout, pid, entry, dest, index, copied, inputs, previous):
+    if inputs.get("stashKind"):
+        previous = guild_before_hover(inputs, previous, True)
     progress("INTERIOR_HOVER", index, copied)
     point = {"expectedProcessId": pid, "x": dest["x"], "y": dest["y"]}
     action.call(id="poe2/stash-move", inputs=point)
@@ -335,7 +349,7 @@ def main(ctx):
     progress("INITIAL", 0, 0)
     grid = layout in ["NORMAL", "QUAD"]
     expected = ctx.inputs.get("expectedTab")
-    panel = check_grid(layout, ctx.inputs.get("expectedProcessId"), "", expected) if grid else None
+    panel = check_grid(layout, ctx.inputs.get("expectedProcessId"), "", expected, stash_kind=ctx.inputs.get("stashKind")) if grid else None
     if expected and (panel["selected"] != expected["index"] or panel["tabCount"] != expected["count"]):
         fail("Unexpected stash selection")
     detailed_tab = expected["index"] if ctx.inputs.get("itemDetails") else 0
@@ -376,6 +390,8 @@ def main(ctx):
             if inspect and probes >= ctx.inputs["maxProbes"]:
                 fail("Snapshot probe budget exhausted")
         if inspect:
+            if ctx.inputs.get("stashKind"):
+                latest = guild_before_hover(ctx.inputs, latest, probes > 0)
             probes += 1
             progress("HOVER", i+1, copied)
             proposal = planned.get(i+1) if ml else None
@@ -481,9 +497,22 @@ def main(ctx):
     if last["times"][0][:-1] <= latest[:-1]:
         fail("Stale stash verification after hover")
     if last["cells"] != first["cells"] or last.get("gemContinuationRow") != first.get("gemContinuationRow"):
-        fail("Stash occupancy changed")
+        if ctx.inputs.get("stashKind") != "GUILD":
+            fail("Stash occupancy changed")
+        # Only state drift on the same physical grid is recoverable.
+        if len(first["cells"]) != len(last["cells"]):
+            fail("Stash grid size changed")
+        for old, new in zip(first["cells"], last["cells"]):
+            if (old["row"], old["column"], old["x"], old["y"]) != (new["row"], new["column"], new["x"], new["y"]):
+                fail("Stash grid geometry changed")
+        verified = check_grid(layout, pid, last["times"][-1], expected, panel, "GUILD")
+        progress("OCCUPANCY_CHANGED", len(cells), copied)
+        return dict(schemaVersion=2, mode=mode, layout=layout, processId=pid, source="resident-wgc",
+                    result="PARTIAL", reason="OCCUPANCY_CHANGED", probes=probes,
+                    times=first["times"], verifiedTimes=last["times"], elapsedMs=task.elapsed_milliseconds(),
+                    verifiedGrid={k: verified[k] for k in ["selected", "tabCount", "capturedAt", "stashKind"]})
     if grid:
-        verified = check_grid(layout, pid, last["times"][-1], expected, panel)
+        verified = check_grid(layout, pid, last["times"][-1], expected, panel, ctx.inputs.get("stashKind"))
     if conflicts:
         # Earlier predictions relying on a contradicted class are uncertain too.
         for cell in cells:
@@ -506,4 +535,6 @@ def main(ctx):
         report["gemContinuationRow"] = first["gemContinuationRow"]
     if grid:
         report["verifiedGrid"] = {k: verified[k] for k in ["selected", "tabCount", "capturedAt"]}
+    if ctx.inputs.get("stashKind"):
+        report["verifiedGrid"]["stashKind"] = verified["stashKind"]
     return report

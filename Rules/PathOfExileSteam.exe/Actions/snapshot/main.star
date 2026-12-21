@@ -15,13 +15,17 @@ def fresh(pid, obs, after=""):
         fail("SNAPSHOT_STALE_FRAME")
     return obs
 
-def panel(pid=0, expected="", after="", verify="", tab=None):
+def panel(pid=0, expected="", after="", verify="", tab=None, stash_kind=None):
     inputs = {"verifyLayout": verify} if verify else {}
     if tab:
         inputs["expectedTab"] = tab
     if expected in ["CHARACTER", "HUD"]:
         inputs["verifyPanel"] = expected
+    if stash_kind:
+        inputs["stashKind"] = stash_kind
     p = fresh(pid, action.call(id="poe2/snapshot-panel", inputs=inputs), after)
+    if p.get("stashKind") != stash_kind:
+        fail("SNAPSHOT_STASH_KIND_CHANGED")
     if p["panel"] == "UNKNOWN" or (expected and p["panel"] != expected):
         fail("SNAPSHOT_PANEL_MISMATCH: expected %s, observed %s" % (expected, p["panel"]))
     return p
@@ -52,7 +56,7 @@ def sheet(pid):
 
 def read_selected(before, selected, verify=""):
     tab = {"index": selected, "count": before["tabCount"]}
-    p = panel(before["processId"], "STASH", before["capturedAt"], verify, tab)
+    p = panel(before["processId"], "STASH", before["capturedAt"], verify, tab, before.get("stashKind"))
     if p["tabCount"] != before["tabCount"] or p["selected"] != selected:
         fail("SNAPSHOT_TAB_CHANGED")
     return p
@@ -84,11 +88,18 @@ def click_and_park(pid, x, y):
 def navigate(p, index):
     if p["selected"] == index:
         return p
-    event("NAVIGATE", "PINNED_INDEX", p["selected"], index)
-    return fresh(p["processId"], action.call(id="poe2/select-stash-tab", inputs={
+    event("NAVIGATE", "GUILD_ARROW" if "stashKind" in p else "PINNED_INDEX", p["selected"], index)
+    request = {
         "expectedProcessId": p["processId"], "expectedTab": p["selected"], "tabCount": p["tabCount"],
         "tabIndex": index, "after": p["capturedAt"], "expectedLayout": p["layout"],
-    }), p["capturedAt"])
+    }
+    if "stashKind" in p:
+        request["stashKind"] = p["stashKind"]
+    next_page = fresh(p["processId"], action.call(id="poe2/select-stash-tab", inputs=request), p["capturedAt"])
+    if (next_page.get("stashKind") != p.get("stashKind") or next_page["selected"] != index or
+        next_page["tabCount"] != p["tabCount"]):
+        fail("SNAPSHOT_TAB_CHANGED")
+    return next_page
 
 def gem_count(pid, after):
     result = action.call(id="poe2/gem-window", inputs=dict(mode="COUNT", expectedProcessId=pid, after=after))
@@ -403,19 +414,33 @@ def scan(p, inputs, budget):
             request["itemDetails"] = True
             request["extentPolicy"] = "ML_GRID"
             request["maxInteriorProbes"] = 4
+        if "stashKind" in p:
+            request["stashKind"] = p["stashKind"]
         report = action.call(id="poe2/stash-scan", inputs=request)
         if report["processId"] != pid or report["layout"] != kind or report["mode"] != "ITEMS":
             fail("SNAPSHOT_SCAN_SOURCE")
         if "expectedTab" in request:
-            if report.get("extentPolicy") != request["extentPolicy"] or "landingPlan" not in report:
-                fail("SNAPSHOT_SCAN_SOURCE")
-            row["landingPlan"] = report["landingPlan"]
             grid = report["verifiedGrid"]
+            if grid.get("stashKind") != p.get("stashKind"):
+                fail("SNAPSHOT_STASH_KIND_CHANGED")
             if grid["selected"] != index or grid["tabCount"] != p["tabCount"]:
                 fail("SNAPSHOT_TAB_CHANGED")
             if report["source"] != "resident-wgc" or report["times"][0][:-1] <= p["capturedAt"][:-1]:
                 fail("SNAPSHOT_SCAN_SOURCE")
             after = fresh(pid, dict(p, capturedAt=grid["capturedAt"]), report["verifiedTimes"][-1])
+            if "reason" in report:
+                if (p.get("stashKind") != "GUILD" or report["reason"] != "OCCUPANCY_CHANGED" or
+                    report["result"] != "PARTIAL" or "cells" in report or "landingPlan" in report):
+                    fail("SNAPSHOT_SCAN_SOURCE")
+                probes = report["probes"]
+                if probes < 0 or probes > budget:
+                    fail("SNAPSHOT_ITEM_LIMIT")
+                row.update(result="PARTIAL", reason=report["reason"], verifiedAt=after["capturedAt"])
+                event("VERIFY", report["reason"], index, probes)
+                return after, row, probes
+            if report.get("extentPolicy") != request["extentPolicy"] or "landingPlan" not in report:
+                fail("SNAPSHOT_SCAN_SOURCE")
+            row["landingPlan"] = report["landingPlan"]
         items, unresolved, interior = [], [], 0
         for cell in report["cells"]:
             if "interiorProbe" in cell:
@@ -536,8 +561,48 @@ def endgame(ctx, pid):
                 restoredGroup=last["group"], restoredPage=last["page"])
     return dict(endgame=data, processId=pid, source="resident-wgc", elapsedMs=task.elapsed_milliseconds())
 
+def guild_ready(current):
+    for attempt in range(6):
+        if current["layout"] != "UNSUPPORTED":
+            break
+        event("SETTLE", "GUILD_GRID", current["selected"], attempt+1)
+        task.sleep(milliseconds=250)
+        current = read_selected(current, current["selected"])
+    return current
+
+def guild_snapshot(ctx, pid):
+    current = panel(pid, "STASH", stash_kind="GUILD")
+    n = current["tabCount"]
+    if current["inputMode"] != "KEYBOARD" or not (1 <= current["selected"] and current["selected"] <= n):
+        fail("SNAPSHOT_GUILD_ENTRY")
+    action.call(id="poe2/stash-move", inputs={"expectedProcessId": pid, "x": 440, "y": 1136})
+    task.sleep(milliseconds=180)
+    current = read_selected(current, current["selected"])
+    event("OPEN", current["layout"], current["selected"], n)
+    reverse = current["selected"]-1 > n-current["selected"]
+    first = n if reverse else 1
+    step = 1 if reverse else -1
+    for index in range(current["selected"]+step, first+step, step):
+        current = navigate(guild_ready(current), index)
+    pages, probes = [], 0
+    for index in (range(n, 0, -1) if reverse else range(1, n+1)):
+        current = guild_ready(navigate(current, index))
+        if current["layout"] not in ["NORMAL", "QUAD", "UNSUPPORTED"]:
+            fail("SNAPSHOT_GUILD_LAYOUT")
+        current, page, used = scan(current, ctx.inputs, 1024-probes)
+        probes += used
+        pages.append(page)
+    result = "COMPLETE" if all([page["result"] == "COMPLETE" for page in pages]) else "PARTIAL"
+    event("END", result, current["selected"], probes)
+    return {"stash": dict(schemaVersion=1, stashKind="GUILD", source="resident-wgc", processId=pid,
+                          result=result, label=None, tabCount=n, tabs=pages[::-1] if reverse else pages,
+                          currencyTab=None, currencyImage=None, verifiedAt=current["capturedAt"],
+                          elapsedMs=task.elapsed_milliseconds())}
+
 def main(ctx):
     pid = ctx.inputs["expectedProcessId"]
+    if ctx.inputs.get("stashKind") == "GUILD":
+        return guild_snapshot(ctx, pid)
     if "endgame" in ctx.inputs:
         return endgame(ctx, pid)
     if "gemTab" in ctx.inputs:

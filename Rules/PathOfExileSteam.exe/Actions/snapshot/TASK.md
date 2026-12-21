@@ -1,5 +1,13 @@
 # Collect a character and personal stash snapshot
 
+## Guild stash
+
+Optional stashKind defaults to PERSONAL. GUILD starts at an already open, unobscured keyboard guild stash with all horizontal green tabs visible and the cursor off items. Omit gemTab and endgame. No character, HUD, or currency capture. Walk to the nearer end one verified arrow at a time and scan in order. Allow up to six additional 250 ms observations for an unready grid. Persistently unsupported pages have null items and make the result PARTIAL. Return only stash with stashKind GUILD, tabs in ascending order and null label, currencyTab and currencyImage. Leave the guild stash open. No transfer or key replay.
+
+When stash-scan verifies the same guild page but reports OCCUPANCY_CHANGED, charge its probes, emit VERIFY with that reason and keep only index, layout, timestamps, result PARTIAL, reason OCCUPANCY_CHANGED and items null. Continue to the next page without replay. The entire snapshot is PARTIAL. Never interpret null as empty. Other failures remain terminal.
+
+## Personal stash
+
 One interruptible invocation controls the panels, verifies the character
 capture window and indexes the stash. The caller must watch live to attach
 the character PNG and the optional masked currency PNG. The terminal

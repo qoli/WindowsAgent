@@ -63,3 +63,25 @@ def age(start, end, now, max_age):
         start <= end and (now - end).total_seconds() >= -2, "EVIDENCE_TIME_MISMATCH"
     )
     return "recent" if (now - start).total_seconds() <= max_age else "stale"
+
+
+def item_coverage(stash):
+    """Count copied descriptions separately from page and footprint coverage."""
+    pages = []
+    for tab in stash["tabs"]:
+        if tab.get("items") is None:
+            continue
+        items = tab["items"]
+        detailed = sum(
+            isinstance(item.get("sections"), list)
+            and bool(item.get("fingerprint"))
+            for item in items
+        )
+        pages.append({
+            "index": tab["index"],
+            "identified": len(items),
+            "detailed": detailed,
+            "headerOnly": len(items) - detailed,
+            "result": tab["result"],
+        })
+    return pages

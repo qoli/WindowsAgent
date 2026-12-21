@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 11,
+  "version": 12,
   "title": "Verify keyboard panel, stash selection and layout",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

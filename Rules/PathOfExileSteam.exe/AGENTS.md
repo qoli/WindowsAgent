@@ -27,7 +27,7 @@ local trade cookie lives in the [private trade profile](Tools/README.md#trade-se
 | Save a structured Build with a character snapshot or review the next upgrade | [poe2-build-progress](Skills/poe2-build-progress/SKILL.md) |
 | Install all supplied native `.build` files in the Windows Build Planner | [poe2-buildplanner-install](Skills/poe2-buildplanner-install/SKILL.md) |
 | Observe UI state, switch mode, open or close a panel, select a stash tab or section | [poe2-ui](Skills/poe2-ui/SKILL.md) |
-| Inspect Waystone or tablet counts and item details, scan the personal stash, read a character panel or currency amounts, or review saved item descriptions for vendor, salvage, market or disenchantment advice | [poe2-snapshot](Skills/poe2-snapshot/SKILL.md) |
+| Inspect Waystone or tablet counts and item details, scan the personal stash or 公會倉庫 (guild stash), read a character panel or currency amounts, or review saved item descriptions for vendor, salvage, market or disenchantment advice | [poe2-snapshot](Skills/poe2-snapshot/SKILL.md) |
 | Locate or withdraw cut support gems by full name and tier or uncut gems across scrolling rows, or audit gem groups | [poe2-gems](Skills/poe2-gems/SKILL.md) |
 | Inspect one live stash tab or withdraw items, audit backpack contents or sell selected items to Doryani | [poe2-items](Skills/poe2-items/SKILL.md) |
 | List stash or backpack items with Ange, check prices or close her shop | [poe2-merchant](Skills/poe2-merchant/SKILL.md) |
@@ -94,7 +94,10 @@ panel if input was excluded. Rows, columns and tab indices start at one.
   for NORMAL, QUAD or GEMS_VISIBLE and requires a parked pointer, current
   `expectedProcessId` and bounded `maxProbes`. Preserve NO_UPDATE, PARTIAL
   and actual coverage. Never count occupied cells as items.
-- For a requested full snapshot, confirm from the fresh capture that the
+- For an explicit 公會倉庫 (guild stash) scan use the snapshot Skill's
+  `guild-snapshot` command only from an open keyboard guild panel. Keep
+  guild reports outside personal inventory, budgets and transfer decisions.
+- For a requested full personal snapshot, confirm from the fresh capture that the
   player is beside the personal stash in town or the hideout, or has that
   stash open. Run the linked snapshot Skill immediately. The request covers
   one `poe2/snapshot` stream, exclusive input, UI switching, navigation,

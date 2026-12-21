@@ -1,5 +1,11 @@
 # Verify keyboard panel, stash selection and layout
 
+## Guild stash
+
+Only explicit stashKind GUILD enables horizontal tabs. Check the keyboard 公會倉庫 title, complete centred green tab row with 80 px pitch, terminal plus, unique bright lower shoulders and grid pitch in one native frame. Reject other themes, obscured titles, clipped tabs and ambiguous selection. An unready grid is UNSUPPORTED on discovery and fails layout verification. Default personal detection never authorizes the guild title.
+
+## Personal stash
+
 Check the 2560×1440 Steam foreground and native HUD. Report inputMode
 from the keyboard sheet or stash title, or the life orb on an unobstructed
 HUD. The right side of the orb is red for keyboard and blue for controller.
