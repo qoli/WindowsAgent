@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 from poe2_evidence import StateError, number, require
+from poe2_item import equipment_data
 from poe2_trade_client import INVALID
 
 
@@ -61,71 +62,7 @@ def listing_key(profile, league, item_id):
 
 def project_item(item):
     """Only game data. Exclude account, stash, note, chat and opaque fields."""
-    out = {}
-    for name in ("name", "typeLine", "baseType", "rarity"):
-        value = item.get(name)
-        if value:
-            require(valid_text(value, 512), INVALID)
-            out[name] = value
-    require(out.get("typeLine"), INVALID)
-    for name in ("ilvl", "stackSize"):
-        if name in item:
-            require(number(item[name], 0), INVALID)
-            out[name] = item[name]
-    for name in ("identified", "corrupted", "desecrated"):
-        if name in item:
-            require(type(item[name]) is bool, INVALID)
-            out[name] = item[name]
-    for key in ("properties", "requirements", "supportGemRequirements"):
-        if key not in item:
-            continue
-        values = item[key]
-        require(isinstance(values, list) and len(values) <= 64, INVALID)
-        out[key] = []
-        for entry in values:
-            require(
-                isinstance(entry, dict) and isinstance(entry.get("name"), str), INVALID
-            )
-            pairs = entry.get("values")
-            require(
-                isinstance(pairs, list)
-                and all(
-                    isinstance(pair, list) and pair and isinstance(pair[0], str)
-                    for pair in pairs
-                ),
-                INVALID,
-            )
-            out[key].append({"name": entry["name"], "values": [p[0] for p in pairs]})
-    for key in (
-        "explicitMods",
-        "implicitMods",
-        "runeMods",
-        "desecratedMods",
-        "enchantMods",
-        "fracturedMods",
-        "craftedMods",
-        "corruptedMods",
-    ):
-        if key not in item:
-            continue
-        mods = item[key]
-        require(isinstance(mods, list) and len(mods) <= 64, INVALID)
-        out[key] = []
-        for mod in mods:
-            if isinstance(mod, str):
-                mod = {"description": mod}
-            require(
-                isinstance(mod, dict) and isinstance(mod.get("description"), str),
-                INVALID,
-            )
-            # A desecrated roll may be inside explicitMods. Preserve its real domain.
-            out[key].append(
-                {
-                    k: mod[k]
-                    for k in ("description", "domain", "hash")
-                    if isinstance(mod.get(k), str)
-                }
-            )
+    out = equipment_data(item, INVALID, market=True)
     metrics = item.get("extended")
     if isinstance(metrics, dict):
         out["metrics"] = {

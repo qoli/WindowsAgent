@@ -1,7 +1,6 @@
 """Versioned stdin/stdout interface to the official PoB 2 Lua engine on macOS."""
 
 import base64
-import copy
 import json
 import math
 from pathlib import Path
@@ -12,6 +11,7 @@ from xml.etree import ElementTree
 import zlib
 
 from poe2_evidence import StateError, fields, number, read_input, require
+from poe2_item import equipment_data
 from poe2_offline import private_dir, read_json, user_profile
 from poe2_player_state import compose
 import pob_runtime
@@ -129,20 +129,24 @@ def xml_source(src):
     return xml
 
 
-def item_data(source, uid, slot=None):
+def item_data(source, uid, slot=None, *, jewel=False):
     """Rebuild GGG property pairs on projected trade rows. Metrics are never input."""
     require(
         isinstance(source, dict) and text(source.get("typeLine"), 512),
         "POB_INVALID_ITEM",
     )
-    item = copy.deepcopy(source)
-    item.pop("metrics", None)
+    item = equipment_data(source, "POB_INVALID_ITEM")
+    if "inventoryId" in source and not jewel:
+        item["inventoryId"] = source["inventoryId"]
+    if slot is None and not jewel and "x" in source:
+        require(number(source["x"], 0), "POB_INVALID_ITEM")
+        item["x"] = source["x"]
     if slot is not None:
         require(
             slot in SLOTS and item.get("inventoryId", slot) == slot, "POB_SLOT_INVALID"
         )
         item["inventoryId"] = slot
-    require(text(item.get("inventoryId")), "POB_SLOT_INVALID")
+    require(jewel or text(item.get("inventoryId")), "POB_SLOT_INVALID")
     item["id"] = uid  # scrubbed IDs must remain distinct for ImportItem's deduplication
     item.setdefault("name", "")
     item.setdefault("frameType", FRAME.get(item.get("rarity")))
@@ -152,39 +156,42 @@ def item_data(source, uid, slot=None):
         and number(item["frameType"], 0, 14),
         "POB_INVALID_ITEM",
     )
-    for prop in ("properties", "requirements"):
-        for entry in item.get(prop, []):
-            pairs = entry["values"]
-            require(isinstance(pairs, list), "POB_INVALID_PROPERTY")
-            entry["values"] = [[p, 0] if isinstance(p, str) else p for p in pairs]
-            require(
-                all(
-                    isinstance(p, list) and p and isinstance(p[0], str)
-                    for p in entry["values"]
-                ),
-                "POB_INVALID_PROPERTY",
-            )
+    # ImportSocketedItems appends runes in order, ignoring physical indices.
+    # Keep holes before occupied slots, excluding jewel slots from rune order.
+    children = []
+    rune_index = 0
+    for child in item.get("socketedItems", []):
+        index = child["socket"]
+        if item["sockets"][index]["type"] == "jewel":
+            nested = item_data(child, f"{uid}-jewel-{index}", jewel=True)
+            nested["socket"] = index
+            children.append(nested)
+        else:
+            position = sum(s["type"] != "jewel" for s in item["sockets"][:index])
+            children.extend({"baseType": "None"} for _ in range(position - rune_index))
+            children.append(child)
+            rune_index = position + 1
+    if "socketedItems" in item:
+        item["socketedItems"] = children
     for field in list(item):
         if not field.endswith("Mods") or not item[field]:
             continue
         if field in ("enchantMods", "runeMods"):
-            item[field] = [
-                m if isinstance(m, str) else m["description"] for m in item[field]
-            ]
+            item[field] = [m["description"] for m in item[field]]
         elif field in (
             "desecratedMods",
             "fracturedMods",
             "craftedMods",
             "corruptedMods",
+            "mutatedMods",
         ):
-            for mod in item.pop(field):
-                entry = {"description": mod} if isinstance(mod, str) else mod
+            for entry in item.pop(field):
                 entry.setdefault("flags", {})[field[:-4]] = True
                 item.setdefault("explicitMods", []).append(entry)
         elif field not in ("explicitMods", "implicitMods", "utilityMods"):
             raise StateError("POB_UNSUPPORTED_MOD_SECTION")
     for entry in item.get("explicitMods", []):
-        if isinstance(entry, dict) and entry.get("domain") in (
+        if entry.get("domain") in (
             "crafted",
             "fractured",
             "desecrated",
@@ -456,7 +463,7 @@ def finish(case, source, export):
     shortfalls = {}
     required = max(
         (
-            item.get("requiredLevel", 0)
+            max(item.get("requiredLevel", 0), item.get("gggRequiredLevel", 0))
             for item in case["equipment"].values()
             if item["active"]
         ),

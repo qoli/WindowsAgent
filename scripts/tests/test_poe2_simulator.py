@@ -26,6 +26,11 @@ import poe2_simulator as sim  # noqa: E402
 from poe2_evidence import StateError  # noqa: E402
 
 
+def trade_wands():
+    path = Path(__file__).with_name("fixtures") / "poe2_trade_wands.json"
+    return json.loads(path.read_bytes())
+
+
 def example():
     return json.loads((SKILL / "references/simulate.json").read_bytes())
 
@@ -69,6 +74,42 @@ class ContractTests(unittest.TestCase):
         req["baseline"]["profile"]["character"]["class"] = "Wrong"
         with self.assertRaisesRegex(StateError, "SUBJECT_MISMATCH"):
             sim.prepare(req)
+
+    def test_trade_wand_projection(self):
+        from poe2_trade import project_item
+
+        raw = trade_wands()["gale"]
+        original = copy.deepcopy(raw)
+        projected = project_item(raw)
+        self.assertEqual(raw, original)
+        self.assertEqual(
+            projected["socketedItems"], [{"baseType": "Greater Iron Rune", "socket": 0}]
+        )
+        item = sim.item_data(projected, "swap", "Weapon")
+        self.assertEqual(item, sim.item_data(raw, "swap", "Weapon"))
+        self.assertEqual(
+            item["grantedSkills"][0]["values"], [["Level 18 Chaos Bolt", 25]]
+        )
+        self.assertEqual(item["runeMods"], [m["description"] for m in raw["runeMods"]])
+        self.assertEqual(item["explicitMods"], raw["explicitMods"])
+        for entry in (
+            raw,
+            raw["socketedItems"][0],
+            raw["socketedItems"][1],
+            raw["sockets"][0],
+            raw["grantedSkills"][0],
+            raw["explicitMods"][0],
+        ):
+            entry.update(
+                note="private", id="private", seller="private", token="private"
+            )
+        self.assertEqual(project_item(raw), projected)
+        self.assertEqual(sim.item_data(raw, "swap", "Weapon"), item)
+        raw["socketedItems"][0]["socket"] = 1
+        with self.assertRaisesRegex(StateError, "MARKET_INVALID_RESPONSE"):
+            project_item(raw)
+        with self.assertRaisesRegex(StateError, "POB_INVALID_ITEM"):
+            sim.item_data(raw, "swap", "Weapon")
 
     def test_market_projection_and_metrics(self):
         item = example()["variants"][0]["items"]["Ring2"]
@@ -201,6 +242,33 @@ class NativeParityTests(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr[:400])
         self.assertEqual(p.stderr, b"")
         return json.loads(p.stdout)
+
+    def test_native_trade_wands(self):
+        from poe2_trade import project_item
+
+        wands = trade_wands()
+        req = example()
+        req["baseline"]["profile"]["sections"]["equipment"]["items"] = []
+        req["variants"] = [
+            {"items": {"Weapon": project_item(wands[key])}} for key in ("gale", "empty")
+        ]
+        req["exportBuild"] = True
+        payload, _, _ = sim.prepare(req)
+        # The example's bow attack is unavailable with a wand.
+        payload.pop("skill")
+        gale, empty = sim.run_engine(payload)["variants"]
+        for case, level, rune in ((gale, 18, "Greater Iron Rune"), (empty, 15, "None")):
+            weapon = case["equipment"]["Weapon 1"]
+            self.assertTrue(weapon["active"])
+            self.assertEqual(weapon["itemSocketCount"], 1)
+            self.assertEqual(weapon["runes"], [rune])
+            self.assertEqual(
+                weapon["grantedSkills"],
+                [{"skillId": "WeaponGrantedChaosboltPlayer", "level": level}],
+            )
+            self.assertIn("Chaos Bolt", [o["name"] for o in case["skillOptions"]])
+        self.assertEqual(gale["equipment"]["Weapon 1"]["gggRequiredLevel"], 53)
+        self.assertEqual(gale["xml"].count("50% increased Spell Damage"), 1)
 
     def test_native_black_box_and_variants(self):
         req = example()

@@ -192,6 +192,19 @@ local function equip(items)
         local chosen = tab.items[tab.slots[key].selItemId]
         check(chosen and chosen.uniqueID == item.id, "POB_ITEM_NOT_IMPORTED", key)
         check(not tab.slots[key].inactive, "POB_INACTIVE_SLOT", key)
+        if item.sockets then
+            local count, rune = 0, 0
+            for _, socket in ipairs(item.sockets) do
+                if socket.type ~= "jewel" then count = count + 1 end
+            end
+            check(chosen.itemSocketCount == count, "POB_SOCKET_COUNT_MISMATCH", key)
+            for _, child in ipairs(item.socketedItems or {}) do
+                if not child.id then
+                    rune = rune + 1
+                    check(chosen.runes[rune] == child.baseType, "POB_RUNE_MISMATCH", key)
+                end
+            end
+        end
     end
 end
 
@@ -352,6 +365,18 @@ local function simulate(request, source, change)
         if link.grantedEffect.support then table.insert(info.supports, link.grantedEffect.name) end
     end
     local tab = build.itemsTab
+    -- ImportItem skips requirements when socketed children are present.
+    -- Keep the GGG requirement alongside the engine's own result.
+    local levels = {}
+    for _, list in ipairs({raw and raw.equipment or {}, change.items or {}}) do
+        for _, source in ipairs(list) do
+            for _, req in ipairs(source.requirements or {}) do
+                if req.name == "Level" and req.values[1] then
+                    levels[source.id] = tonumber(req.values[1][1])
+                end
+            end
+        end
+    end
     local equipment = {}
     for k, cell in pairs(tab.slots) do
         local item = tab.items[cell.selItemId]
@@ -362,7 +387,13 @@ local function simulate(request, source, change)
                            and env.player.itemList[key] ~= nil
             if item.type == "Flask" then active = env.flasks[item] == true end
             if item.type == "Charm" then active = env.charms[item] == true end
-            equipment[k] = {base=item.baseName, name=item.title, active=active,
+            local grants = array()
+            for _, grant in ipairs(item.grantedSkills or {}) do
+                table.insert(grants, {skillId=grant.skillId, level=grant.level})
+            end
+            equipment[k] = {grantedSkills=grants, runes=item.runes or array(),
+                            itemSocketCount=item.itemSocketCount, gggRequiredLevel=levels[item.uniqueID],
+                            base=item.baseName, name=item.title, active=active,
                             weaponDps=weapon and weapon.TotalDPS,
                             requiredLevel=tonumber(item.requirements and item.requirements.level)}
         end

@@ -198,6 +198,12 @@ with the same ticket and that value. A second prompt stops the operation.
 - [poe2_trade_limits.py](poe2_trade_limits.py) serializes operations,
   persists server policy cooldowns and consumes tickets in a private
   ledger. A busy profile fails immediately.
+- [poe2_item.py](poe2_item.py) filters GGG item data for market and simulator.
+  Both paths keep granted skills separate from physical socket contents.
+  The simulator reports PoB's parsed `grantedSkills`, `runes` and
+  `itemSocketCount`. For socketed items PoB can omit the source level
+  requirement. The level check considers both `gggRequiredLevel` and PoB's
+  `requiredLevel`.
 - [poe2_trade.py](poe2_trade.py) matches league and ID, projects the item,
   and binds the quote without exporting seller details or action tokens.
 
