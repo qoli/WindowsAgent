@@ -256,8 +256,9 @@ jq --slurpfile items items.json '{capture:.,mode:"BATCH",inputs:{modifier:"WIN_A
 ```
 
 This invokes poe2/stash-withdraw-batch once, transfers only to the backpack
-and leaves the stash open. On interruption use progress.verified, pending
-and uncertain to reconcile against fresh evidence. Never replay.
+and leaves the stash open. On interruption follow
+[withdrawal reconciliation](../Skills/poe2-items/SKILL.md#interrupted-withdrawal-batches).
+Never replay.
 
 ## Minimap navigation research
 
@@ -315,7 +316,7 @@ For a flat list the Harness requests `requireBatchEvidence` so an older package 
 the call before moving anything. The stream uses DIRECT without amount OCR.
 Track each one-based itemIndex and unitIndex across withdrawal and sale.
 A failed watch can make one read-only check of the original invocation
-and event history. See [interruption handling](../Skills/poe2-items/SKILL.md#interrupted-batches).
+and event history. See [interruption handling](../Skills/poe2-items/SKILL.md#interrupted-doryani-sale-batches).
 To sell an approved
 backpack item independently use mode DIRECT with the PREVIEW inputs below
 plus confirmation SELL_ONE_FOR_GOLD. Require SOLD and the exact bag change.

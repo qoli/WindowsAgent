@@ -61,9 +61,24 @@ page order. Within each page preserve input order. Only COMPLETED with
 VERIFIED, panel STASH and one matching receipt per unit proves completion.
 Leave the last page open. Read batch.itemIndex and batch.unitIndex as
 one-based input and quantity positions, transferIndex as execution order.
-On interruption preserve invocation ID, verified destinations, pending
-intent and uncertain cells. QUICK_CLICK may have moved the item. Stop,
-inspect source and backpack with fresh evidence and never replay a batch.
+
+### Interrupted withdrawal batches
+
+Stop and preserve the original selection, error, invocation ID, Rule
+version and cursors. Match `progress.verified` to the original itemIndex
+and unitIndex. ITEM_VERIFIED confirms that unit's transfer to the
+recorded backpack destination. It does not prove the whole batch.
+Keep `progress.pending` and `progress.uncertain` separate.
+QUICK_CLICK may have moved an item. Missing events or a lost watch do
+not prove that execution stopped or that a unit was never attempted.
+
+Before new input establish the original terminal state and reconcile
+the recorded events with fresh source, backpack and cursor evidence.
+Verify each target's identity and location. Exclude completed units.
+Stop on any unresolved intent, location or execution status. Update the
+[decision record](references/decisions.md). Within the same authorization
+plan a new BATCH only for verified outstanding, unattempted units. Never
+replay a click or the original batch. Never sell from a partial withdrawal.
 
 ## Stash to Doryani
 
@@ -168,9 +183,10 @@ The command sells immediately after verification. For a price inquiry or
 conditional authorization use the separate calls instead. Completed sales
 remain committed on later failure. Never rerun a partially completed batch.
 
-### Interrupted batches
+### Interrupted Doryani sale batches
 
-Use `progress.units` from the error report. Each batch object identifies the
+For flat and nested `stash-sale` requests use `progress.units` from the
+error report. Each batch object identifies the
 original itemIndex, unitIndex within its quantity and saleIndex after tab
 grouping. Keep tabIndex and sourceRow/sourceColumn with the observed
 inventoryRow/inventoryColumn. Read withdrawal and sale independently.
