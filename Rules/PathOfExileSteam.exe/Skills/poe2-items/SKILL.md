@@ -183,6 +183,14 @@ The command sells immediately after verification. For a price inquiry or
 conditional authorization use the separate calls instead. Completed sales
 remain committed on later failure. Never rerun a partially completed batch.
 
+For a single-trip sale that specifically requires a full backpack, set
+`requireFullBag` to true on the flat `stash-sale` request only. Supply up to 12 items
+from one tab, each with itemName, quantity 1, fingerprint and an origin object with
+row, column, width and height. Use reviewed origins and pack in input
+order. Require 60 selected cells before withdrawal and a complete audit
+matching every target and covering all 60 cells before FULL_BAG and SELL.
+A failure can leave items in the backpack. Never replay the stream.
+
 ### Interrupted Doryani sale batches
 
 For flat and nested `stash-sale` requests use `progress.units` from the
@@ -224,10 +232,3 @@ For a single [CHECK](../../Actions/check-item/TASK.md) provide side STASH or
 BACKPACK, tabIndex, tabCount, layout, modifier, row, column and fingerprint.
 On interruption preserve ITEM_VERIFIED, QUICK_CLICK and uncertain cell events.
 Inspect both panels before further input. Never treat UNKNOWN as free space.
-
-For one full backpack set requireFullBag to true. Supply up to 12 items
-from one tab, each with quantity 1, fingerprint and an origin object with
-row, column, width and height. Use reviewed origins and pack in input
-order. Require 60 selected cells before withdrawal and a complete audit
-matching every target and covering all 60 cells before FULL_BAG and SELL.
-A failure can leave items in the backpack. Never replay the stream.
