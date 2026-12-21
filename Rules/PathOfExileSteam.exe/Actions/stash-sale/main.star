@@ -749,8 +749,11 @@ def sell_one(a, covered=[], expected_name=None, batch=None):
     return receipt
 
 # Parent owns the only invocation. Every stage uses the pinned PID and Rule.
-def stage(name, count):
-    stream.emit(type="action.poe2.stash-sale", payload=dict(stage=name,completed=count))
+def stage(name, count, round_index):
+    payload = dict(stage=name, completed=count)
+    if round_index:
+        payload["roundIndex"] = round_index
+    stream.emit(type="action.poe2.stash-sale", payload=payload)
 
 def select_page(panel, index, after):
     if panel["selected"] != index:
@@ -771,9 +774,7 @@ def withdrawal(panel, modifier, sources):
         layout=panel["layout"],tabIndex=panel["selected"],tabCount=panel["tabCount"],items=sources,
         confirmation="WITHDRAW_TO_BACKPACK_ONLY")
 
-def main(ctx):
-    a = ctx.inputs
-    pid,modifier = a["expectedProcessId"],a["modifier"]
+def sale_plan(a):
     if a["confirmation"] != "SELL_SELECTED_FOR_GOLD":
         fail("SALE_AUTHORIZATION")
     pages, positions = {}, {}
@@ -797,8 +798,16 @@ def main(ctx):
 
     if full and (slots != 60 or len(pages) != 1):
         fail("SALE_CAPACITY")
-    stage("OPEN_STASH",0)
+    return pages, positions, count
+
+def sell_round(a, plan, round_index=0, after=""):
+    pid, modifier = a["expectedProcessId"], a["modifier"]
+    full = a.get("requireFullBag", False)
+    pages, positions, count = plan
+    stage("OPEN_STASH",0, round_index)
     panel = action.call(id="poe2/open-stash", inputs=dict(expectedProcessId=pid))["opened"]
+    if after and (not panel["capturedAt"].endswith("Z") or panel["capturedAt"][:-1] <= after[:-1]):
+        fail("SALE_STALE_ROUND")
     tabs = panel["tabCount"]
     if panel["processId"] != pid or max(pages.keys()) > tabs:
         fail("SALE_TAB_MISSING")
@@ -808,7 +817,7 @@ def main(ctx):
     # identities and recheck them on return. Never reuse a prior hover.
     plans = {}
     if len(pages) > 1:
-        stage("PREFLIGHT",0)
+        stage("PREFLIGHT",0, round_index)
         pending = []
         for index,entries in pages.items():
             panel, stamp = select_page(panel,index,stamp)
@@ -819,7 +828,7 @@ def main(ctx):
             pending.extend(sources)
             stamp = state["stamp"]
         room(state["bag"],pending)
-    stage("WITHDRAW",0)
+    stage("WITHDRAW",0, round_index)
     for index,entries in pages.items():
         panel, stamp = select_page(panel,index,stamp)
         layout,sources = plans.get(index,(panel["layout"],entries))
@@ -831,6 +840,8 @@ def main(ctx):
         for item_index, entry in zip(positions[index], entries):
             for unit in range(entry.get("quantity", 1)):
                 units.append(dict(itemIndex=item_index, unitIndex=unit+1, saleIndex=len(targets)+len(units)+1))
+                if round_index:
+                    units[-1]["roundIndex"] = round_index
                 names.append(entry["itemName"])
         moved = withdraw_page(withdrawal(panel,modifier,sources), stamp, units)
         if moved["result"] != "VERIFIED" or moved["verifiedAt"][:-1] <= stamp[:-1]:
@@ -841,16 +852,16 @@ def main(ctx):
             targets.append({k:v[k] for k in ["inventoryRow","inventoryColumn","width","height","fingerprint"]})
     if len(targets) != count:
         fail("SALE_COUNT")
-    stage("CLOSE_STASH",0)
+    stage("CLOSE_STASH",0, round_index)
     hud = action.call(id="poe2/close-panel", inputs=dict(expectedProcessId=pid,panel="STASH",after=stamp))
     if hud["processId"] != pid or hud["panel"] != "HUD" or hud["inputMode"] != "KEYBOARD":
         fail("SALE_HUD")
-    stage("OPEN_SHOP",0)
+    stage("OPEN_SHOP",0, round_index)
     shop = action.call(id="poe2/vendor-trade", inputs=dict(
         expectedProcessId=pid, mode="OPEN", after=hud["capturedAt"]))
     if shop["processId"] != pid or shop["mode"] != "OPEN" or shop["state"] != "SHOP" or shop["verifiedAt"][:-1] <= hud["capturedAt"][:-1]:
         fail("SALE_SHOP")
-    stage("AUDIT",0)
+    stage("AUDIT",0, round_index)
     audit = audit_backpack(dict(expectedProcessId=pid,modifier=modifier), shop["verifiedAt"])
     if audit["verifiedAt"][:-1] <= shop["verifiedAt"][:-1]:
         fail("SALE_STALE_AUDIT")
@@ -880,11 +891,11 @@ def main(ctx):
         if audit["result"] != "COMPLETE" or len(audit["items"]) != count or "EMPTY" in audit["cells"]:
             fail("SALE_NOT_FULL")
         # Each audited footprint is in bounds and non-overlapping.
-        stage("FULL_BAG",0)
+        stage("FULL_BAG",0, round_index)
     sold = []
     stamp = audit["verifiedAt"]
     for name, target, batch in zip(names, targets, batches):
-        stage("SELL",len(sold))
+        stage("SELL",len(sold), round_index)
         result = sell_one(dict(expectedProcessId=pid,modifier=modifier,item=target,
             mode="DIRECT",confirmation="SELL_ONE_FOR_GOLD",reviewedAt=stamp), covered, name, batch)
         stamp = result["verifiedAt"]
@@ -894,11 +905,15 @@ def main(ctx):
         origin = (target["inventoryRow"]-1)*12 + target["inventoryColumn"]-1
         cleared = [origin+y*12+x for y in range(target["height"]) for x in range(target["width"])]
         covered = [i for i in covered if i not in cleared]
-    stage("CLOSE_SHOP",len(sold))
+    stage("CLOSE_SHOP",len(sold), round_index)
     closed = action.call(id="poe2/vendor-trade", inputs=dict(
         expectedProcessId=pid, mode="CLOSE", after=stamp))
     if closed["processId"] != pid or closed["mode"] != "CLOSE" or closed["state"] != "HUD" or closed["verifiedAt"][:-1] <= sold[-1]["verifiedAt"][:-1]:
         fail("SALE_CLOSE")
-    stage("VERIFIED",len(sold))
+    stage("VERIFIED",len(sold), round_index)
     return dict(processId=pid, source="resident-wgc", result="VERIFIED",state="HUD",
                 verifiedAt=closed["verifiedAt"],sold=sold)
+
+
+def main(ctx):
+    return sell_round(ctx.inputs, sale_plan(ctx.inputs))

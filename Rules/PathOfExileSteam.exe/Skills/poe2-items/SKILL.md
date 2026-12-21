@@ -1,6 +1,6 @@
 ---
 name: poe2-items
-description: Inspect a PoE2 stash tab, withdraw named items, audit backpack contents, or sell selected backpack items for gold at Doryani.
+description: Inspect a PoE2 stash tab, withdraw named items, audit backpack contents, or sell selected items to Doryani for gold in one or multiple trips.
 ---
 
 # Item operations
@@ -93,6 +93,36 @@ inspect source and backpack with fresh evidence and never replay a batch.
 
 For backpack-only sales start at step 4. For withdrawal alone stop after
 step 2. A request to inspect or transfer does not authorize sale.
+
+## Sell multiple backpacks in one stream
+
+For an authorized multi-trip sale use `Tools/harness.sh stash-sale` once.
+Pass one fresh capture from the keyboard hideout HUD near the personal stash.
+Use nested `items` to select [stash-sale-batch](../../Actions/stash-sale-batch/TASK.md).
+Supply 1–8 arrays in trip order, each with 1–12 whole items. Every item
+requires quantity 1, tabIndex, itemName, fingerprint and an exact origin
+(row, column, width, height) from a reviewed personal stash. Do not include
+`requireFullBag`. The outer request has the same capture, confirmation and
+modifier as the single-trip example below. Replace all fixture fields.
+
+```json
+{"capture":{},"modifier":"WIN_AS_CTRL","confirmation":"SELL_SELECTED_FOR_GOLD","items":[
+  [{"tabIndex":1,"itemName":"Example A","quantity":1,"fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","origin":{"row":1,"column":1,"width":2,"height":4}}],
+  [{"tabIndex":2,"itemName":"Example B","quantity":1,"fingerprint":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","origin":{"row":2,"column":3,"width":1,"height":3}}]
+]}
+```
+
+The PC checks all source rectangles for overlap and predicts a 12×5 empty
+backpack for each trip before input. Within a trip the first occurrence of
+each tab determines tab order. The game chooses actual destinations. The
+stream checks capacity against the real backpack and verifies each item.
+It closes the shop and verifies HUD before beginning the next trip.
+No per-trip prompt, price OCR or Mac-side loop is needed.
+
+Read `output.rounds[].sold` on success. Match `batch.roundIndex` (one-based)
+as well as the within-trip indices below. On interruption check
+`progress.verifiedRounds` and every unit including the unfinished trip.
+Sales before a failed close still count. Never resubmit the nested list.
 
 ## Authorized batch
 

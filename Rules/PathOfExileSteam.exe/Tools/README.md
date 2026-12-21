@@ -294,12 +294,16 @@ See [locate-text](../Actions/locate-text/TASK.md) for sampling and normalization
 
 ## Doryani and a single approved gold sale
 
-For a user-authorized end-to-end sale use [stash-sale](../Skills/poe2-items/SKILL.md#authorized-batch).
+For an authorized sale use `harness.sh stash-sale`. A flat `items` array
+selects [one trip](../Skills/poe2-items/SKILL.md#authorized-batch).
+An array of arrays selects [multiple trips](../Skills/poe2-items/SKILL.md#sell-multiple-backpacks-in-one-stream)
+via one `poe2/stash-sale-batch` invocation. The latter uses exact origins,
+round-indexed events and a separate receipt for each trip.
 The PC stream calls the navigation Actions directly. Its
 [build script](stash_sale/build.py) includes the same withdrawal, audit
 and sale functions as the standalone packages without rewriting them.
 Run it after a shared function or schema change and use `--check` in tests.
-The Harness requests `requireBatchEvidence` so an older package rejects
+For a flat list the Harness requests `requireBatchEvidence` so an older package rejects
 the call before moving anything. The stream uses DIRECT without amount OCR.
 Track each one-based itemIndex and unitIndex across withdrawal and sale.
 A failed watch can make one read-only check of the original invocation

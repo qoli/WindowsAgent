@@ -142,6 +142,108 @@ class StashSale(TestCase):
         on_terminal("act_one", "COMPLETED")
         return self.invoke.return_value
 
+    def prepare_trips(self, sizes=(1, 1)):
+        from copy import deepcopy
+
+        groups, receipts, stream = [], [], []
+        for index, count in enumerate(sizes, 1):
+            entries, sold = [], []
+            for pos in range(count):
+                origin = dict(row=1, column=pos + 1, width=1, height=2)
+                entries.append(dict(self.req["items"][0], tabIndex=index,
+                                    fingerprint="a" * 64, origin=origin))
+                sale = deepcopy(self.sale)
+                sale["batch"].update(roundIndex=index, tabIndex=index, sourceRow=1,
+                                     sourceColumn=pos + 1, inventoryColumn=pos + 1,
+                                     itemIndex=pos + 1, saleIndex=pos + 1)
+                sale["item"].update(width=1, height=2, inventoryColumn=pos + 1)
+                sold.append(sale)
+            groups.append(entries)
+            receipts.append(dict(self.invoke.return_value["output"], sold=sold))
+            for event in events([s["batch"] for s in sold], completed=True)[1:-1]:
+                payload = event["payload"]
+                if "stage" in payload:
+                    payload["roundIndex"] = index
+                else:
+                    payload["batch"]["roundIndex"] = index
+                stream.append(event)
+            stream.append(dict(type="action.poe2.stash-sale",
+                               payload=dict(roundIndex=index, stage="VERIFIED", completed=count)))
+        for i, event in enumerate(stream, 1):
+            event.update(sequence=i, eventId=f"e{i}")
+        self.req["items"] = groups
+        out = self.invoke.return_value["output"]
+        del out["sold"]
+        out["rounds"] = receipts
+
+        def run(action, args, *, on_accepted, on_terminal, on_event, **kwargs):
+            on_accepted("act_one", 0, self.frame["rule"])
+            for e in stream:
+                on_event(e, "act_one")
+            on_terminal("act_one", "COMPLETED")
+            return self.invoke.return_value
+
+        self.invoke.side_effect = run
+        return stream
+
+    def test_four_backpacks_one_invocation(self):
+        self.prepare_trips((6, 10, 6, 8))
+        flow.run(self.req, self.progress)
+        self.invoke.assert_called_once()
+        self.assertEqual(self.invoke.call_args.args[0], flow.MULTI)
+        self.assertEqual(self.bind.call_args.args[1]["items"], self.req["items"])
+        self.assertNotIn("requireBatchEvidence", self.bind.call_args.args[1])
+        summary = self.progress.summary()
+        self.assertEqual(summary["verifiedRounds"], 4)
+        self.assertEqual([u["sale"] for u in summary["units"]], ["SOLD"] * 30)
+
+    def test_nested_sale_requires_exact_origins(self):
+        for groups in ([self.req["items"]], [[]], [self.req["items"]] * 9):
+            with self.assertRaises(flow.StateError):
+                flow.run(dict(self.req, items=groups), self.progress)
+        self.bind.assert_not_called()
+        self.invoke.assert_not_called()
+
+    def test_cross_round_receipt_rejected(self):
+        self.prepare_trips()
+        self.invoke.return_value["output"]["rounds"].reverse()
+        with self.assertRaises(flow.StateError):
+            flow.run(self.req, self.progress)
+        self.invoke.assert_called_once()
+
+    def test_incomplete_second_trip_preserves_first(self):
+        stream = self.prepare_trips((1, 1, 1))
+        def lost(action, args, *, on_accepted, **kwargs):
+            on_accepted("act_one", 0, self.frame["rule"])
+            raise flow.transfer.agent.ClientError("lost")
+
+        def history(action, ref, cursor, version, observe):
+            self.assertEqual(action, flow.MULTI)
+            for e in stream:
+                observe(e, ref)
+                if e["payload"].get("phase") == "SALE_PENDING" and e["payload"]["batch"]["roundIndex"] == 2:
+                    break
+            return dict(state="FAILED")
+
+        self.invoke.side_effect = lost
+        with patch.object(flow.transfer.stream, "read_history", side_effect=history):
+            with self.assertRaises(flow.transfer.agent.ClientError):
+                flow.run(self.req, self.progress)
+        self.invoke.assert_called_once()
+        summary = self.progress.summary()
+        self.assertEqual(summary["verifiedRounds"], 1)
+        self.assertEqual([u["sale"] for u in summary["units"]], ["SOLD", "PENDING", "NOT_ATTEMPTED"])
+
+    def test_unverified_close_blocks_next_trip(self):
+        stream = self.prepare_trips()
+        stream[:] = [e for e in stream if e["payload"].get("stage") != "VERIFIED"]
+        with patch.object(flow.transfer.stream, "read_history", side_effect=OSError):
+            with self.assertRaises(flow.StateError):
+                flow.run(self.req, self.progress)
+        self.assertEqual(self.progress.units[0]["sale"], "SOLD")
+        self.assertEqual(self.progress.units[1]["withdrawal"], "UNKNOWN")
+        self.invoke.assert_called_once()
+
     def test_one_invocation(self):
         report = flow.run(self.req, self.progress)
         self.assertEqual(report["invocationId"], "act_one")

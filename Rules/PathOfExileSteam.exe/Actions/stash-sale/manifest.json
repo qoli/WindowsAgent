@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 19,
+  "version": 20,
   "title": "Sell selected stash items to Doryani and return to HUD",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

@@ -10,6 +10,7 @@ import poe2_transfer as transfer
 from poe2_evidence import StateError, fields, number, read_input, require
 
 ACTION = "poe2/stash-sale"
+MULTI = "poe2/stash-sale-batch"
 
 
 def batches(request):
@@ -71,12 +72,13 @@ DESTINATION = ("inventoryRow", "inventoryColumn")
 
 
 def check_batch(batch, expected, delivered, ref):
-    keys = ORIGIN + (DESTINATION if delivered else ())
+    identity = ORIGIN[:4] + (("roundIndex",) if "roundIndex" in expected else ())
+    keys = identity + ORIGIN[4:] + (DESTINATION if delivered else ())
     require(
         isinstance(batch, dict)
         and set(batch) == set(keys)
         and all(number(batch[k], 1, 24) for k in keys)
-        and all(batch[k] == expected[k] for k in ORIGIN[:4])
+        and all(batch[k] == expected[k] for k in identity)
         and (
             not delivered
             or (batch["inventoryRow"] <= 5 and batch["inventoryColumn"] <= 12)
@@ -105,17 +107,29 @@ class Progress(transfer.Progress):
         self.origins = []
         self.history = None
         self.quiet = quiet
+        self.rounds = []
+        self.closed = 0
 
     def plan(self, expected):
+        # Keep one durable sequence, with saleIndex local to each backpack.
+        self.rounds = []
+        for i, target in enumerate(expected):
+            if "roundIndex" in target and target["saleIndex"] == 1:
+                self.rounds.append(i)
         self.units = [
             dict(
-                batch={k: entry[k] for k in ORIGIN[:4]},
+                batch={k: entry[k] for k in ORIGIN[:4] + ("roundIndex",) if k in entry},
                 withdrawal="UNKNOWN",
                 sale="UNKNOWN",
             )
             for entry in expected
         ]
         self.origins = [entry.get("origin") for entry in expected]
+
+    def bounds(self, index):
+        require(number(index, 1, len(self.rounds)), "SALE_ROUND_ID", self.ref)
+        end = self.rounds[index] if index < len(self.rounds) else len(self.units)
+        return self.rounds[index - 1], end
 
     def accepted(self, ref, cursor, version):
         self.ref, self.version = ref, version
@@ -125,7 +139,8 @@ class Progress(transfer.Progress):
         require(ref == self.ref, "SALE_INVOCATION", ref)
         if state == "COMPLETED":
             require(
-                all(u["sale"] == "SOLD" for u in self.units), "SALE_INCOMPLETE", ref
+                self.closed == len(self.rounds) and all(u["sale"] == "SOLD" for u in self.units),
+                "SALE_INCOMPLETE", ref,
             )
         self.terminal = state
 
@@ -138,7 +153,12 @@ class Progress(transfer.Progress):
             "SALE_BATCH_ID",
             ref,
         )
-        i = batch["saleIndex"] - 1
+        start, end = 0, len(self.units)
+        if self.rounds:
+            start, end = self.bounds(batch.get("roundIndex"))
+            require(batch["roundIndex"] == self.closed + 1, "SALE_ROUND_ORDER", ref)
+        i = start + batch["saleIndex"] - 1
+        require(i < end, "SALE_BATCH_ID", ref)
         unit = self.units[i]
         expected = unit["batch"]
         if self.origins[i]:
@@ -170,7 +190,7 @@ class Progress(transfer.Progress):
             )
         else:
             require(
-                all(u["withdrawal"] == "VERIFIED" for u in self.units)
+                all(u["withdrawal"] == "VERIFIED" for u in self.units[start:end])
                 and all(u["sale"] == "SOLD" for u in self.units[:i]),
                 "SALE_ORDER",
                 ref,
@@ -184,6 +204,17 @@ class Progress(transfer.Progress):
         show = False
         if kind == "action.poe2.stash-sale":
             self.stage = payload["stage"]
+            if self.rounds:
+                index = payload.get("roundIndex")
+                start, end = self.bounds(index)
+                require(index == self.closed + 1, "SALE_ROUND_ORDER", ref)
+                if self.stage == "VERIFIED":
+                    require(
+                        payload["completed"] == end - start
+                        and all(u["sale"] == "SOLD" for u in self.units[start:end]),
+                        "SALE_ROUND_INCOMPLETE", ref,
+                    )
+                    self.closed = index
             show = True
         elif kind in ("action.poe2.stash-withdraw", "action.poe2.vendor-sale"):
             phase = payload["phase"]
@@ -227,11 +258,12 @@ class Progress(transfer.Progress):
             if replay.cursor == self.cursor:
                 matched = (
                     replay.last_event == self.last_event and replay.units == self.units
+                    and replay.closed == self.closed
                 )
 
         try:
             report = transfer.stream.read_history(
-                ACTION, self.ref, self.initial_cursor, self.version, observe
+                MULTI if self.rounds else ACTION, self.ref, self.initial_cursor, self.version, observe
             )
             require(matched, "SALE_HISTORY_CONFLICT", self.ref)
             replay.confirmed(self.ref, report["state"])
@@ -272,10 +304,11 @@ class Progress(transfer.Progress):
             terminal=self.terminal,
             recovery=self.recovery,
             units=units,
+            **({"verifiedRounds": self.closed} if self.rounds else {}),
         )
 
 
-def run(request, progress):
+def plan_round(request):
     groups = batches(request)
     expected = [
         dict(entry, unitIndex=unit)
@@ -285,19 +318,32 @@ def run(request, progress):
     ]
     for i, entry in enumerate(expected, 1):
         entry["saleIndex"] = i
+    return expected
+
+
+def run(request, progress):
+    items = request.get("items") if isinstance(request, dict) else None
+    if isinstance(items, list) and items and isinstance(items[0], list):
+        fields(request, ["capture", "items", "modifier", "confirmation"])
+        require(1 <= len(items) <= 8, "SALE_ROUNDS")
+        expected = []
+        for index, group in enumerate(items, 1):
+            for target in plan_round(dict(request, items=group)):
+                require("origin" in target, "SALE_ORIGIN")
+                expected.append(dict(target, roundIndex=index))
+        action = MULTI
+    else:
+        expected = plan_round(request)
+        action = ACTION
     progress.plan(expected)
-    _, args, rule, created = ui.bind_capture(
-        ACTION,
-        dict(
-            {k: v for k, v in request.items() if k != "capture"},
-            requireBatchEvidence=True,
-        ),
-        request["capture"],
-    )
-    ui.check_catalog(ACTION, rule, created)
+    inputs = {k: v for k, v in request.items() if k != "capture"}
+    if action == ACTION:
+        inputs["requireBatchEvidence"] = True
+    _, args, rule, created = ui.bind_capture(action, inputs, request["capture"])
+    ui.check_catalog(action, rule, created)
     try:
         report = transfer.stream.invoke(
-            ACTION,
+            action,
             args,
             reviewed_rule=rule,
             on_event=progress,
@@ -331,12 +377,27 @@ def verify_receipt(report, progress, expected, process_id, modifier):
         and out["processId"] == process_id
         and out["source"] == "resident-wgc"
         and out["result"] == "VERIFIED"
-        and out["state"] == "HUD"
-        and len(out["sold"]) == len(expected),
+        and out["state"] == "HUD",
         "SALE_RESULT",
         report["invocationId"],
     )
-    for target, sale in zip(expected, out["sold"]):
+    ref = report["invocationId"]
+    if progress.rounds:
+        rows = out["rounds"]
+        require(len(rows) == len(progress.rounds), "SALE_ROUNDS", ref)
+        sold = []
+        for index, row in enumerate(rows, 1):
+            start, end = progress.bounds(index)
+            require(
+                all(row[key] == out[key] for key in ("processId", "source", "result", "state"))
+                and len(row["sold"]) == end - start,
+                "SALE_ROUND_RECEIPT", ref,
+            )
+            sold.extend(row["sold"])
+    else:
+        sold = out["sold"]
+    require(len(sold) == len(expected), "SALE_RESULT", ref)
+    for target, sale, unit in zip(expected, sold, progress.units):
         require(isinstance(sale, dict), "SALE_RECEIPT", report["invocationId"])
         batch, item = sale.get("batch"), sale["item"]
         check_batch(batch, target, True, report["invocationId"])
@@ -346,7 +407,7 @@ def verify_receipt(report, progress, expected, process_id, modifier):
                 "origin" not in target
                 or all(item[k] == target["origin"][k] for k in ("width", "height"))
             )
-            and batch == progress.units[batch["saleIndex"] - 1]["batch"]
+            and batch == unit["batch"]
             and sale["processId"] == process_id
             and sale["modifier"] == modifier
             and sale["source"] == out["source"]

@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "source",
+    "result",
+    "state",
+    "verifiedAt",
+    "rounds"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "source": {
+      "const": "resident-wgc"
+    },
+    "result": {
+      "const": "VERIFIED"
+    },
+    "state": {
+      "const": "HUD"
+    },
+    "verifiedAt": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 48,
+      "pattern": "Z$"
+    },
+    "rounds": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "processId",
+          "source",
+          "result",
+          "state",
+          "verifiedAt",
+          "sold"
+        ],
+        "properties": {
+          "processId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          },
+          "source": {
+            "const": "resident-wgc"
+          },
+          "result": {
+            "const": "VERIFIED"
+          },
+          "state": {
+            "const": "HUD"
+          },
+          "verifiedAt": {
+            "type": "string",
+            "minLength": 20,
+            "maxLength": 48,
+            "pattern": "Z$"
+          },
+          "sold": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "processId",
+                "source",
+                "item",
+                "modifier",
+                "mode",
+                "result",
+                "name",
+                "verifiedAt",
+                "batch"
+              ],
+              "properties": {
+                "processId": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4294967295
+                },
+                "source": {
+                  "const": "resident-wgc"
+                },
+                "item": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "inventoryRow",
+                    "inventoryColumn",
+                    "width",
+                    "height",
+                    "fingerprint"
+                  ],
+                  "properties": {
+                    "inventoryRow": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 5
+                    },
+                    "inventoryColumn": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 12
+                    },
+                    "width": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2
+                    },
+                    "height": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 4
+                    },
+                    "fingerprint": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  }
+                },
+                "modifier": {
+                  "enum": [
+                    "CTRL",
+                    "WIN_AS_CTRL"
+                  ]
+                },
+                "mode": {
+                  "const": "DIRECT"
+                },
+                "result": {
+                  "const": "SOLD"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "verifiedAt": {
+                  "type": "string",
+                  "minLength": 20,
+                  "maxLength": 48,
+                  "pattern": "Z$"
+                },
+                "batch": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "saleIndex",
+                    "itemIndex",
+                    "unitIndex",
+                    "tabIndex",
+                    "sourceRow",
+                    "sourceColumn",
+                    "inventoryRow",
+                    "inventoryColumn",
+                    "roundIndex"
+                  ],
+                  "properties": {
+                    "saleIndex": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 12
+                    },
+                    "itemIndex": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 12
+                    },
+                    "unitIndex": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 12
+                    },
+                    "tabIndex": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 24
+                    },
+                    "sourceRow": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 24
+                    },
+                    "sourceColumn": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 24
+                    },
+                    "inventoryRow": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 5
+                    },
+                    "inventoryColumn": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 12
+                    },
+                    "roundIndex": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 8
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
