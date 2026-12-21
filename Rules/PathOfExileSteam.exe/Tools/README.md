@@ -242,10 +242,12 @@ Use the actual pinned page, count and configured modifier. The Harness binds
 the foreground PID and generation. Keep the invocation ID and progress on
 failure. A pending click requires inspection and must never be replayed.
 
-Use [poe2-items](../Skills/poe2-items/SKILL.md) for REVIEW, WITHDRAW and
-AUDIT. These move the pointer and overwrite the clipboard. WITHDRAW uses
-one already selected page. For one request spanning one or more pages,
-use [BATCH](../Skills/poe2-items/SKILL.md#batch-withdrawal-to-backpack).
+For withdrawal to the backpack use
+[BATCH](../Skills/poe2-items/SKILL.md#batch-withdrawal-to-backpack)
+even for a single item on the active page. See [item calls](../Skills/poe2-items/SKILL.md#item-calls)
+for REVIEW, CHECK, AUDIT and explicitly requested standalone WITHDRAW
+on an already selected page. These operations move the pointer and
+can overwrite the clipboard.
 Save the reviewed array as items.json, then use the configured modifier.
 
 ```sh

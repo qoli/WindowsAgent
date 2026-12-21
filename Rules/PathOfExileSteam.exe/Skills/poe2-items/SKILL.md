@@ -187,8 +187,14 @@ any further operation. Never retry or sell again because a close failed.
 
 ## Item calls
 
-Use the [item client](scripts/poe2_items.py). For an open NORMAL or QUAD tab use `harness.sh items` with a fresh capture.
-Mode REVIEW takes layout, tabIndex and modifier and returns copied descriptions
+Use the [item client](scripts/poe2_items.py) via `harness.sh items` with a
+fresh capture. For ordinary withdrawals always choose [BATCH](#batch-withdrawal-to-backpack),
+even for one item on the currently selected page. Reserve WITHDRAW for
+an explicit request for the low-level single-page WITHDRAW mode. Never switch
+to WITHDRAW after a missing, failed or interrupted BATCH.
+
+For an open NORMAL or QUAD tab, REVIEW takes layout, tabIndex and
+modifier and returns copied descriptions
 and unresolved cells. Mode WITHDRAW takes inputs like these:
 
 ```json
