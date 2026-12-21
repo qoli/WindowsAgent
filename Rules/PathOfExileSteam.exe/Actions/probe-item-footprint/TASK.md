@@ -19,3 +19,5 @@ attemptStartMs is the monotonic elapsed offset within this invocation
 immediately before the final landing move. Only VERIFIED provides usable
 geometry. The caller must include dispatch and centre restoration in any
 transfer freshness limit.
+
+Only a detailed read-only stash scan may supply readOnlyScan=true. On zero dimensions with ABOVE_GUARD, LEFT_GUARD or BOTH_GUARDS, emit the observed issue, stop probing, restore centre and return UNRESOLVED with zero area. This never clears a guard. All other callers retain the terminal PROBE_CONFLICT behavior.

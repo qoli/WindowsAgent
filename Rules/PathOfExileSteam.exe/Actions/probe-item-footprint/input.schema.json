@@ -38,6 +38,7 @@
       "maxLength": 48,
       "pattern": "Z$"
     },
+    "readOnlyScan": {"const": true},
     "maxAttempts": {
       "type": "integer",
       "minimum": 1,

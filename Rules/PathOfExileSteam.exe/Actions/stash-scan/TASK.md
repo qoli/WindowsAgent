@@ -232,3 +232,5 @@ existing copy from a smaller proposal. Never replay the copy. Emit
 ARMOUR_GAP on confirmation. Keep the original UNKNOWN cell and require
 the usual final grid and page verification. No predicted or witness
 extent may replace missing evidence. Real overlaps remain terminal.
+
+Outside the independent probeMiddle path, a detailed ML_GRID copy-first NO_UPDATE uses checkOrigin and cornerCheck at the original cell before claiming any size. An interior hover must independently confirm those same guarded corners from the original origin before copying. A guard prevents a claim. Detailed scans set readOnlyScan on reposition probes so a zero-area origin guard leaves the cell unresolved and the page PARTIAL. Never infer a size from a missing header or claim adjacent cells on a guard. Stale frames, changed geometry and child errors remain terminal.

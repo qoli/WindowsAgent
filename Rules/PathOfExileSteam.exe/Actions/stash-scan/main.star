@@ -241,7 +241,7 @@ def armour_candidate(entry, slots, covered):
             return False
     return sorted([slots[(row+1, col)], slots[(row+1, col+1)]]) == ["OCCUPIED", "UNKNOWN"]
 
-def measure(layout, pid, entry, slots, covered, index, copied, previous, detailed_tab, probe_middle, budget):
+def measure(layout, pid, entry, slots, covered, index, copied, previous, detailed_tab, probe_middle, budget, corners):
     row, col = entry["row"], entry["column"]
     width, height = 1, 1
     if layout != "GEMS_VISIBLE":
@@ -253,7 +253,9 @@ def measure(layout, pid, entry, slots, covered, index, copied, previous, detaile
                 scan_rows = dy+1
                 break
         request = dict(layout=layout, row=row, column=col, scanRows=scan_rows)
-        if probe_middle:
+        if corners:
+            request = dict(layout=layout, row=row, column=col, checkOrigin=True, cornerCheck=True)
+        elif probe_middle:
             request = dict(layout=layout, row=row, column=col, checkOrigin=True, probeMiddle=True)
         first_gap = None
         reposition = False
@@ -266,13 +268,17 @@ def measure(layout, pid, entry, slots, covered, index, copied, previous, detaile
             width, height = box["width"], box["height"]
             if probe_middle and not first_gap and box.get("middleGap"):
                 return False, previous, box["middleGap"]
+            if corners and box.get("issue") in ["ABOVE_GUARD", "LEFT_GUARD", "BOTH_GUARDS"]:
+                return False, previous, 0
             insufficient = box.get("issue") in ["NO_HIGHLIGHT", "NON_RECTANGULAR"]
             if not attempt:
                 reposition = insufficient
             elif reposition and insufficient and budget["left"]:
-                recovery = action.call(id="poe2/probe-item-footprint", inputs=dict(
-                    layout=layout, row=row, column=col, expectedProcessId=pid,
-                    after=previous, maxAttempts=min(2, budget["left"])))
+                args = dict(layout=layout, row=row, column=col, expectedProcessId=pid,
+                            after=previous, maxAttempts=min(2, budget["left"]))
+                if detailed_tab:
+                    args["readOnlyScan"] = True
+                recovery = action.call(id="poe2/probe-item-footprint", inputs=args)
                 previous = hover_time(recovery, pid, previous)
                 budget["left"] -= recovery["attempts"]
                 if recovery["result"] == "VERIFIED":
@@ -321,7 +327,7 @@ def guild_before_hover(inputs, previous, clear):
     panel = check_grid(inputs["layout"], inputs["expectedProcessId"], previous, inputs["expectedTab"], stash_kind="GUILD")
     return panel["capturedAt"]
 
-def read_interior(layout, pid, entry, dest, index, copied, inputs, previous):
+def read_interior(layout, pid, entry, dest, index, copied, inputs, previous, corners):
     if inputs.get("stashKind"):
         previous = guild_before_hover(inputs, previous, True)
     progress("INTERIOR_HOVER", index, copied)
@@ -329,9 +335,10 @@ def read_interior(layout, pid, entry, dest, index, copied, inputs, previous):
     action.call(id="poe2/stash-move", inputs=point)
     # Even with the pointer inside the item, measure from the original
     # top-left. Both the boundaries and the highlight must still agree.
-    box = action.call(id="poe2/stash-footprint", inputs={
-        "layout": layout, "row": entry["row"], "column": entry["column"], "checkOrigin": True,
-    })
+    request = dict(layout=layout, row=entry["row"], column=entry["column"], checkOrigin=True)
+    if corners:
+        request["cornerCheck"] = True
+    box = action.call(id="poe2/stash-footprint", inputs=request)
     stamp = hover_time(box, pid, previous)
     proof = {"originCopy": "NO_UPDATE", "originAt": previous, "index": index,
              "capturedAt": stamp, "status": "UNRESOLVED"}
@@ -402,6 +409,7 @@ def main(ctx):
             action.call(id="poe2/stash-move", inputs=point)
             result = None
             resolved = mode != "ITEMS"
+            corners = False
             if policy:
                 # Always confirm the new hover before a short quad step.
                 adjacent = layout == "QUAD" and last_origin == (slot["row"], slot["column"]-1)
@@ -439,8 +447,12 @@ def main(ctx):
             if not resolved:
                 probe_middle = (ml and detailed_tab and layout == "NORMAL" and "胸甲" not in conflicts and
                                 armour_candidate(entry, slots, covered))
+                # A missing header cannot validate a proposed size. Dense art
+                # can hide a whole end cell, so measure both outer corners
+                # before marking a smaller solid fragment as a separate item.
+                corners = bool(ml and detailed_tab and not probe_middle and result and result["status"] == "NO_UPDATE")
                 budget = {"left": ctx.inputs["maxProbes"]-probes}
-                resolved, latest, gap = measure(layout, pid, entry, slots, covered, i+1, copied, latest, detailed_tab, probe_middle, budget)
+                resolved, latest, gap = measure(layout, pid, entry, slots, covered, i+1, copied, latest, detailed_tab, probe_middle, budget, corners)
                 probes = ctx.inputs["maxProbes"]-budget["left"]
                 if gap and slots[(slot["row"]+1, slot["column"]+gap-1)] == "OCCUPIED":
                     # Occupancy and hover may be obscured on opposite sides.
@@ -462,7 +474,7 @@ def main(ctx):
                         dest = first["cells"][index-1]
                         probes += 1
                         interior_left -= 1
-                        result, latest = read_interior(layout, pid, entry, dest, index, copied, ctx.inputs, latest)
+                        result, latest = read_interior(layout, pid, entry, dest, index, copied, ctx.inputs, latest, corners)
                         last_origin = (dest["row"], dest["column"])
                 if not project(entry, result):
                     partial = True

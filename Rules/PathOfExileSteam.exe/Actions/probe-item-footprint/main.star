@@ -31,6 +31,10 @@ def main(ctx):
             landing=landing, row=row, column=col, capturedAt=stamp, issue=issue))
         if w and h and not issue and col+w-1 <= n and row+h-1 <= n:
             break
+        if (a.get("readOnlyScan") and not w and not h and
+            issue in ["ABOVE_GUARD", "LEFT_GUARD", "BOTH_GUARDS"]):
+            # Never re-land past an origin guard. Zero area stays unresolved.
+            break
         if w or h or issue not in ["NO_HIGHLIGHT", "NON_RECTANGULAR"]:
             fail("PROBE_CONFLICT: %s" % issue)
     move(pid, x+1+pitch//2, y+(pitch+1)//2)
