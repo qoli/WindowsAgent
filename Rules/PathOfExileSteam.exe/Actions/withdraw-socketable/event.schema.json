@@ -1,0 +1,37 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "action.poe2.withdraw-socketable"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "capturedAt"
+      ],
+      "properties": {
+        "phase": {
+          "enum": [
+            "SOURCE_VERIFIED",
+            "CLICK_PENDING",
+            "CLICK_RELEASED",
+            "BAG_DELTA",
+            "VERIFIED"
+          ]
+        },
+        "capturedAt": {
+          "type": "string",
+          "pattern": "Z$",
+          "maxLength": 48
+        }
+      }
+    }
+  }
+}

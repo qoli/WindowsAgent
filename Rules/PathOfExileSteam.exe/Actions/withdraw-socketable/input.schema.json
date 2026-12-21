@@ -1,0 +1,87 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tabIndex",
+    "tabCount",
+    "item",
+    "modifier",
+    "expectedProcessId",
+    "confirmation"
+  ],
+  "properties": {
+    "tabIndex": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "tabCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "section",
+        "row",
+        "column",
+        "name",
+        "fingerprint",
+        "stackSize",
+        "stackLimit"
+      ],
+      "properties": {
+        "section": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "stackSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9999999
+        },
+        "stackLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9999999
+        }
+      }
+    },
+    "modifier": {
+      "enum": [
+        "CTRL",
+        "WIN_AS_CTRL"
+      ]
+    },
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "confirmation": {
+      "const": "WITHDRAW_SOCKETABLE_STACK"
+    }
+  }
+}

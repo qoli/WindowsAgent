@@ -186,12 +186,31 @@
       },
       "registrableAs": []
     },
+    "poe2/socketable-quick-click": {
+      "path": "Actions/socketable-quick-click",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/withdraw-item": {
       "path": "Actions/withdraw-item",
       "runtime": "windows-pointer-action-v1",
       "exposure": "internal",
       "execution": {
         "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/withdraw-socketable": {
+      "path": "Actions/withdraw-socketable",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
       },
       "registrableAs": []
     },
