@@ -32,6 +32,7 @@ local trade cookie lives in the [private trade profile](Tools/README.md#trade-se
 | Locate or withdraw cut support gems by full name and tier or uncut gems across scrolling rows, or audit gem groups | [poe2-gems](Skills/poe2-gems/SKILL.md) |
 | Inspect one live stash tab or withdraw items, audit backpack contents or sell selected items to Doryani | [poe2-items](Skills/poe2-items/SKILL.md) |
 | List stash or backpack items with Ange, check prices or close her shop | [poe2-merchant](Skills/poe2-merchant/SKILL.md) |
+| Check Currency Exchange (通貨交易所) prices, volume, trends or batch totals in Divine, Exalted and Chaos | [poe2-exchange](Skills/poe2-exchange/SKILL.md) |
 | Search for Instant Buyout items, recheck a listing, compare asking prices and gold fees | [poe2-market](Skills/poe2-market/SKILL.md) |
 | Go directly to one Instant Buyout seller via Travel to Hideout (前往賣家藏身處) | [poe2-travel-to-hideout](Skills/poe2-travel-to-hideout/SKILL.md) |
 

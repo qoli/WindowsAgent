@@ -27,6 +27,8 @@ case "$#:${1:-}" in
     if [[ "$1" == simulate ]]; then script=poe2_simulator.py; fi
     PYTHONPATH="$root:$skills/poe2-player-profile/scripts" \
       exec python3 -B "$skills/poe2-simulator/scripts/$script" ;;
+  1:exchange)
+    exec bun --no-install "$skills/poe2-exchange/scripts/run.mjs" ;;
   1:market)
     PYTHONPATH="$root" exec python3 -B "$skills/poe2-market/scripts/poe2_market.py" ;;
   1:travel)
@@ -45,7 +47,7 @@ case "$#:${1:-}" in
   1:currency) script="$skills/poe2-snapshot/scripts/poe2_currency.py" ;;
   1:endgame) script="$skills/poe2-snapshot/scripts/poe2_endgame.py" ;;
   1:guild-snapshot|1:snapshot) script="$skills/poe2-snapshot/scripts/poe2_snapshot.py" ;;
-  *) echo 'Usage: harness.sh {map|map-refresh|profile|player-state|build-progress|build-search|crafting|simulate-setup|simulate|dps|market|travel|ui|stash-sale|vendor|merchant-list|merchant-quick-place|merchant-sell|gems|items|withdraw-socketable|currency|endgame|snapshot|guild-snapshot} < request.json' >&2; exit 2 ;;
+  *) echo 'Usage: harness.sh {map|map-refresh|profile|player-state|build-progress|build-search|crafting|simulate-setup|simulate|dps|exchange|market|travel|ui|stash-sale|vendor|merchant-list|merchant-quick-place|merchant-sell|gems|items|withdraw-socketable|currency|endgame|snapshot|guild-snapshot} < request.json' >&2; exit 2 ;;
 esac
 
 # Use the same configured host as the PC Skill.
