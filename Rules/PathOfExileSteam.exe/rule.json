@@ -204,6 +204,15 @@
       },
       "registrableAs": []
     },
+    "poe2/waystone-quick-click": {
+      "path": "Actions/waystone-quick-click",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/withdraw-item": {
       "path": "Actions/withdraw-item",
       "runtime": "windows-pointer-action-v1",
@@ -215,6 +224,16 @@
     },
     "poe2/withdraw-socketable": {
       "path": "Actions/withdraw-socketable",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/withdraw-waystones": {
+      "path": "Actions/withdraw-waystones",
       "runtime": "windows-streaming-action-v1",
       "execution": {
         "completion": "stream",

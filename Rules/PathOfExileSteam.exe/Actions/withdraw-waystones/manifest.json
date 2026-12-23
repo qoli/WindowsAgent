@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "version": 2,
+  "title": "Withdraw selected Waystones and verify each backpack destination",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "eventSchema": "event.schema.json",
+  "limits": {
+    "maxSteps": 4000000,
+    "maxOutputBytes": 16384,
+    "maxEventBytes": 1024,
+    "maxSleepMs": 500
+  },
+  "entrypoint": "main.star",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json",
+    "event.schema.json"
+  ]
+}

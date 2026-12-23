@@ -1,0 +1,128 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "result",
+    "verified"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "result": {
+      "const": "VERIFIED"
+    },
+    "verified": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "index",
+          "requested",
+          "actual",
+          "inventoryRow",
+          "inventoryColumn"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24
+          },
+          "requested": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tier",
+              "page",
+              "row",
+              "column",
+              "fingerprint"
+            ],
+            "properties": {
+              "tier": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6
+              },
+              "row": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8
+              },
+              "column": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              "fingerprint": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "maxLength": 64
+              }
+            }
+          },
+          "actual": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tier",
+              "page",
+              "row",
+              "column",
+              "fingerprint"
+            ],
+            "properties": {
+              "tier": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6
+              },
+              "row": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8
+              },
+              "column": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              "fingerprint": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "maxLength": 64
+              }
+            }
+          },
+          "inventoryRow": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "inventoryColumn": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 24
+    }
+  }
+}

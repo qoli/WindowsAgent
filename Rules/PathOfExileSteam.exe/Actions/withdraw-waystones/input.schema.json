@@ -1,0 +1,81 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "expectedProcessId",
+    "modifier",
+    "tabCount",
+    "confirmation",
+    "maps",
+    "tab"
+  ],
+  "properties": {
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "modifier": {
+      "enum": [
+        "CTRL",
+        "WIN_AS_CTRL"
+      ]
+    },
+    "tabCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "confirmation": {
+      "const": "WITHDRAW_WAYSTONES"
+    },
+    "maps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tier",
+          "page",
+          "row",
+          "column",
+          "fingerprint"
+        ],
+        "properties": {
+          "tier": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "row": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          },
+          "column": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "maxLength": 64
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 24
+    },
+    "tab": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    }
+  }
+}
