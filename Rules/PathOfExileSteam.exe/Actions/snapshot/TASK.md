@@ -141,7 +141,10 @@ Omit `gemTab` for a full snapshot.
    return to the original section. Waystone and tablet sections report counts in display order. Only
    verified zeroes clear detail coverage. Positive and unreadable badges
    remain unresolved in a full snapshot. Verify unchanged counts. Inspect fixed slots by their rails, count marks and
-   background. Measure again after any copying and reject changes. Require
+   background. For FIXED_SLOTS only, visit each OCCUPIED or UNKNOWN centre
+   once within the probe budget. Require a fresh copy for identity. Record
+   NO_UPDATE at the exact section and cell on a miss. Never use a counter
+   as a copy target or retry a miss. Measure again after any copying and reject changes. Require
    the final section selection frame to be newer than both measurements.
 
    For Trials (FRAGMENTS section 3), each counter covers six pages. Start
@@ -179,7 +182,12 @@ REVIEW representation of visible text, including optional base name in
 sections[0], ordered properties, requirements, sockets and modifier lines.
 Header labels, blank layout lines and CRLF formatting are not retained.
 Derive stackSize and stackLimit only from a first stack property in
-sections[1]. Keep page sections distinct from each item's text groups.
+sections[1]. Accept positive decimal integers through 9,999,999, plain
+or with strict three-digit comma groups, with size at most the limit.
+Preserve the original sections and fingerprint. Route malformed stacks
+to INVALID_STACK and absent stackable currency amounts to MISSING_STACK
+under unresolved with location, occupancy state and copied evidence.
+Keep page sections distinct from each item's text groups.
 Never copy again for detail. Missing copies and unverified extents keep
 their unresolved status. Currency IMAGE and unsupported pages have no
 copied item list. Identical fingerprints do not merge positions or prove

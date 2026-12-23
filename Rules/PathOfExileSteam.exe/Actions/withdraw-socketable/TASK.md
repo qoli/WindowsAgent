@@ -33,3 +33,5 @@ and exact 1 and 9 quantities with unchanged limit. Only SPLIT_VERIFIED is
 success. No input on failure, including no automatic cursor cleanup.
 
 The one-unit destination may omit only the exact final line 按住 Shift 點擊以分開堆疊 from a multi-line last section. Compare all effects and the remainder without this exception.
+
+Compare both fresh stack quantities as positive integers up to 9,999,999. Accept plain decimals or strict three-digit comma groups without leading zeros. Keep the exact fingerprint check before interpreting quantities.

@@ -118,18 +118,36 @@ def select_section(p, section):
         "layout": p["layout"], "section": section, "after": p["capturedAt"],
     }), p["capturedAt"])
 
-# Only the first property immediately after the header can declare a stack.
-def stack_fraction(sections):
-    if sections[1]:
-        for prefix in ["堆疊數量: ", "Stack Size: "]:
-            line = sections[1][0]
-            if line.startswith(prefix):
-                parts = line[len(prefix):].split("/")
-                if len(parts) == 2 and all([v.strip().isdigit() and len(v.strip()) <= 7 for v in parts]):
-                    return line[len(prefix):]
-    return "-"
+# Shared stack grammar. Validate grouping before converting, never rewrite sections.
+def stack_number(token):
+    groups = token.strip(" ").split(",")
+    if len(groups) > 1 and (not groups[0] or len(groups[0]) > 3 or any([len(g) != 3 for g in groups[1:]])):
+        return 0
+    digits = "".join(groups)
+    if not digits or len(digits) > 7 or digits.startswith("0") or not all([c in "0123456789" for c in digits.elems()]):
+        return 0
+    return int(digits)
 
-def special_items(pid, section, candidates, modifier, budget, items, unresolved, trial=None, endgame=None):
+def stack_values(fraction):
+    if fraction == None:
+        return None
+    parts = fraction.split("/")
+    if len(parts) != 2:
+        return None
+    size, limit = [stack_number(v) for v in parts]
+    if not size or size > limit:
+        return None
+    return (size, limit)
+
+def stack_fraction(sections):
+    if len(sections) > 1 and sections[1]:
+        line = sections[1][0]
+        for prefix in ["堆疊數量:", "Stack Size:"]:
+            if line.startswith(prefix):
+                return line[len(prefix):]
+    return None
+
+def special_items(pid, section, candidates, modifier, budget, items, unresolved, trial=None, endgame=None, fixed=False):
     footer = {"expectedProcessId": pid, "x": 440, "y": 1136}
     probes = 0
     for c in candidates:
@@ -140,7 +158,7 @@ def special_items(pid, section, candidates, modifier, budget, items, unresolved,
             loc.update(group=endgame["group"], page=endgame["page"])
         if trial:
             loc.update(trialGroup=trial["trialGroup"], trialPage=trial["trialPage"])
-        if c["state"] != "OCCUPIED":
+        if c["state"] != "OCCUPIED" and not (fixed and c["state"] == "UNKNOWN"):
             unresolved.append(dict(loc, reason=c["state"]))
             continue
         if probes >= budget:
@@ -162,10 +180,14 @@ def special_items(pid, section, candidates, modifier, budget, items, unresolved,
         fraction = stack_fraction(copy["sections"])
         item = dict(loc, itemClass=category, rarity=rarity, name=name, width=1, height=1,
                     sections=copy["sections"], fingerprint=copy["fingerprint"])
-        if fraction != "-":
-            size, limit = [int(v.strip()) for v in fraction.split("/")]
-            if size < 1 or size > limit:
-                fail("SNAPSHOT_INVALID_STACK")
+        if fraction != None or category in ["可堆疊通貨", "Stackable Currency"]:
+            values = stack_values(fraction)
+            if not values:
+                evidence = {k: item[k] for k in ["itemClass", "rarity", "name", "sections", "fingerprint"]}
+                unresolved.append(dict(loc, state=c["state"], evidence=evidence,
+                                       reason="MISSING_STACK" if fraction == None else "INVALID_STACK"))
+                continue
+            size, limit = values
             item.update(stackSize=size, stackLimit=limit)
         items.append(item)
     if probes:
@@ -276,7 +298,7 @@ def scan_sections(p, row, modifier, budget):
             probes += used
             report.update(trialCounts=first["trialCounts"], trialPages=pages, checked=96*(len(pages[0])+len(pages[1])))
         else:
-            probes += special_items(pid, section, first["candidates"], modifier, budget-probes, items, unresolved)
+            probes += special_items(pid, section, first["candidates"], modifier, budget-probes, items, unresolved, fixed=first["measurement"] == "FIXED_SLOTS")
             last = fresh(pid, action.call(id="poe2/stash-special", inputs=inputs), first["capturedAt"])
             section_evidence(p["selected"], section, "VERIFY", last)
             if last.get("counts") != first.get("counts") or last["candidates"] != first["candidates"] or last["checked"] != first["checked"]:
@@ -453,7 +475,7 @@ def scan(p, inputs, budget):
                 if report["result"] != "PARTIAL":
                     fail("SNAPSHOT_SCAN_SOURCE")
                 evidence = {k: cell[k] for k in ["itemClass", "rarity", "name", "sections", "fingerprint", "stackSize", "stackLimit"] if k in cell}
-                unresolved.append(dict(row=cell["row"], column=cell["column"], reason="UNVERIFIED_EXTENT",
+                unresolved.append(dict(row=cell["row"], column=cell["column"], reason=cell.get("stackIssue", "UNVERIFIED_EXTENT"),
                                        state=cell["state"], evidence=evidence))
             elif "extentConflict" in cell:
                 if report["result"] != "PARTIAL" or not cell.get("unresolved") or cell.get("copy") != "FRESH":

@@ -26,6 +26,7 @@ func TestPoE2StashCopy(t *testing.T) {
 	pattern := regexp.MustCompile(pkg.Manifest.Gesture.FieldPattern)
 	for _, sample := range []struct{ raw, name, stack string }{
 		{"物品種類: 可堆疊通貨\r\n稀有度: 通貨\r\n測試碎片\r\n--------\r\n堆疊數量: 1 / 10\r\n--------\r\n描述", "測試碎片", "1 / 10"},
+		{"Item Class: Stackable Currency\nRarity: Currency\nExample\n--------\nStack Size: 1,000 / 1,000\n--------", "Example", "1,000 / 1,000"},
 		{"Item Class: Stackable Currency\nRarity: Currency\nExample\n--------\nStack Size: 27/40\n--------", "Example", "27/40"},
 		{"物品種類: 未切割的輔助寶石\n稀有度: 通貨\n範例（等級 1）\n--------\n描述", "範例（等級 1）", "-"},
 		{"Item Class: Gloves\nRarity: Rare\nName\nBase\n--------\nLevel: 2", "Name", "-"},

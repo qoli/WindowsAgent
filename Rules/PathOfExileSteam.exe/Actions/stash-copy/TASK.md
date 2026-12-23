@@ -15,3 +15,5 @@ or Traditional Chinese item header. Project only class, rarity, first name
 line and the stack fraction immediately after the separator. The final dash of the
 separator in the fourth field means no recognized stack line. Never treat it
 as a count. No raw text, pre-existing clipboard read, restoration or retry.
+
+The compact projection preserves comma grouping in either quantity. The scan validates the numeric range and size against the limit.

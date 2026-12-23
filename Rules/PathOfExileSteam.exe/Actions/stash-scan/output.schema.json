@@ -250,6 +250,7 @@
             "minimum": 1,
             "maximum": 4
           },
+          "stackIssue": {"enum": ["MISSING_STACK", "INVALID_STACK"]},
           "unresolved": {
             "const": true
           }
@@ -262,6 +263,10 @@
         "if": {"required": ["mlExtent"]},
         "then": {"required": ["itemClass", "width", "height", "copy"], "properties": {"copy": {"const": "FRESH"}, "state": {"const": "OCCUPIED"}}},
         "dependentSchemas": {
+          "stackIssue": {
+            "required": ["unresolved", "copy", "itemClass"],
+            "properties": {"copy": {"const": "FRESH"}, "stackSize": false, "stackLimit": false}
+          },
           "dataExtent": {
             "required": ["itemClass", "width", "height", "copy", "sections"],
             "properties": {"copy":{"const":"FRESH"},"state":{"enum":["OCCUPIED","UNKNOWN"]},"classWitness":false,"mlExtent":false,"interiorProbe":false}

@@ -61,8 +61,13 @@ scrolled to the start. Rows and columns are one-based in visual order,
 including irregular currency rows. COMPLETE applies only to that scope.
 No controller HUD, scrolling, tab selection, quantity inference or trading.
 
-Bound execution to 576 hover/copy pairs and 210 seconds. Stop on an
-inconsistent fraction. A stackSize is the numerator and stackLimit the
+Bound execution to 576 hover/copy pairs and 210 seconds. Require positive integers
+through 9,999,999, plain or grouped by thousands with commas and no
+leading zeros. Require size at most the limit. Stop on an inconsistent
+compact fraction. For detailed copies keep the original sections and
+fingerprint, mark the cell unresolved with stackIssue INVALID_STACK for
+an invalid first stack property or MISSING_STACK for stackable currency
+without one, and return PARTIAL without fabricating counts. A stackSize is the numerator and stackLimit the
 denominator. An uncut gem's name includes its level. No implicit total
 across pages. Confirm material availability with a fresh scan before use.
 

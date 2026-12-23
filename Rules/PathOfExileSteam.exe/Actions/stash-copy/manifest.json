@@ -4,7 +4,7 @@
   "outputSchema": "output.schema.json",
   "taskDocument": "TASK.md",
   "schemaVersion": 1,
-  "version": 6,
+  "version": 7,
   "bindingSource": {
     "type": "literal-key-v1"
   },
@@ -13,7 +13,7 @@
   },
   "gesture": {
     "type": "copy-fields",
-    "fieldPattern": "\\A(?:物品種類|Item Class): ([^\\r\\n]{1,80})\\r?\\n(?:稀有度|Rarity): ([^\\r\\n]{1,80})\\r?\\n([^\\r\\n]{1,80})\\r?\\n(?:[^\\r\\n]{1,80}\\r?\\n)??-------(?:-\\r?\\n(?:堆疊數量|Stack Size): )?([0-9]{1,7} *\\/ *[0-9]{1,7}|-)(?:\\r?\\n|$)"
+    "fieldPattern": "\\A(?:物品種類|Item Class): ([^\\r\\n]{1,80})\\r?\\n(?:稀有度|Rarity): ([^\\r\\n]{1,80})\\r?\\n([^\\r\\n]{1,80})\\r?\\n(?:[^\\r\\n]{1,80}\\r?\\n)??-------(?:-\\r?\\n(?:堆疊數量|Stack Size): )?((?:[0-9]{1,7}|[1-9][0-9]{0,2},[0-9]{3}|[1-9],[0-9]{3},[0-9]{3}) *\\/ *(?:[0-9]{1,7}|[1-9][0-9]{0,2},[0-9]{3}|[1-9],[0-9]{3},[0-9]{3})|-)(?:\\r?\\n|$)"
   },
   "bindings": {
     "CTRL": {

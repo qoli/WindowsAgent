@@ -116,6 +116,12 @@ func (f *socketFixture) Call(ctx context.Context, id string, in snapshotObject) 
 		if strings.HasPrefix(f.fault, "split") {
 			o["sections"] = [][]string{{}, {"堆疊數量: 10 / 10", "符文"}}
 		}
+		if f.fault == "grouped" {
+			o["sections"] = [][]string{{}, {"堆疊數量: 1 / 1,000"}}
+		}
+		if f.fault == "bad-group" {
+			o["sections"] = [][]string{{}, {"堆疊數量: 1 / 1,00,0"}}
+		}
 		if f.fault == "stack" {
 			o["sections"] = [][]string{{}, {"堆疊數量: 2 / 10"}}
 		}
@@ -134,16 +140,19 @@ func TestPoE2SocketableStack(t *testing.T) {
 	for _, tc := range []struct {
 		fault, want string
 		clicks      int
-	}{{"ok", "VERIFIED", 1}, {"split", "SPLIT_REQUESTED", 1}, {"split-lost", "lost receipt", 1}, {"tab", "PANEL", 0}, {"section", "PANEL", 0}, {"stack", "STACK", 0}, {"source", "IDENTITY", 0}, {"dest", "IDENTITY", 1}, {"extra", "BAG_DELTA", 1}, {"no-delta", "BAG_DELTA", 1}, {"lost", "lost receipt", 1}, {"not-empty", "SOURCE_NOT_EMPTY", 1}} {
+	}{{"ok", "VERIFIED", 1}, {"grouped", "VERIFIED", 1}, {"bad-group", "STACK", 0}, {"split", "SPLIT_REQUESTED", 1}, {"split-lost", "lost receipt", 1}, {"tab", "PANEL", 0}, {"section", "PANEL", 0}, {"stack", "STACK", 0}, {"source", "IDENTITY", 0}, {"dest", "IDENTITY", 1}, {"extra", "BAG_DELTA", 1}, {"no-delta", "BAG_DELTA", 1}, {"lost", "lost receipt", 1}, {"not-empty", "SOURCE_NOT_EMPTY", 1}} {
 		t.Run(tc.fault, func(t *testing.T) {
 			f := &socketFixture{root: root, fault: tc.fault}
 			in := snapshotObject{"expectedProcessId": 7, "modifier": "WIN_AS_CTRL", "confirmation": "WITHDRAW_SOCKETABLE_STACK", "tabIndex": 17, "tabCount": 18, "item": snapshotObject{"row": 7, "column": 5, "section": 1, "name": "測試符文", "fingerprint": strings.Repeat("a", 64), "stackSize": 1, "stackLimit": 10}}
+			if tc.fault == "grouped" || tc.fault == "bad-group" {
+				in["item"].(snapshotObject)["stackLimit"] = 1000
+			}
 			if strings.HasPrefix(tc.fault, "split") {
 				in["confirmation"] = "OPEN_SOCKETABLE_SPLIT"
 				in["item"].(snapshotObject)["stackSize"] = 10
 			}
 			out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, f, &fixtureReporter{})
-			if (err == nil) != (tc.fault == "ok" || tc.fault == "split") || f.shift || !strings.Contains(string(out)+fmt.Sprint(err), tc.want) || tc.clicks != f.clicks {
+			if (err == nil) != (tc.fault == "ok" || tc.fault == "grouped" || tc.fault == "split") || f.shift || !strings.Contains(string(out)+fmt.Sprint(err), tc.want) || tc.clicks != f.clicks {
 				t.Fatal(f.clicks, string(out), err)
 			}
 		})

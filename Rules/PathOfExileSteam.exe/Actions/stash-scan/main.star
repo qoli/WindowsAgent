@@ -131,16 +131,34 @@ def park(footer, planned=False):
     action.call(id="poe2/stash-move", inputs=footer)
     task.sleep(milliseconds=100 if planned else 180)
 
-# Only the first property immediately after the header can declare a stack.
+# Shared stack grammar. Validate grouping before converting, never rewrite sections.
+def stack_number(token):
+    groups = token.strip(" ").split(",")
+    if len(groups) > 1 and (not groups[0] or len(groups[0]) > 3 or any([len(g) != 3 for g in groups[1:]])):
+        return 0
+    digits = "".join(groups)
+    if not digits or len(digits) > 7 or digits.startswith("0") or not all([c in "0123456789" for c in digits.elems()]):
+        return 0
+    return int(digits)
+
+def stack_values(fraction):
+    if fraction == None:
+        return None
+    parts = fraction.split("/")
+    if len(parts) != 2:
+        return None
+    size, limit = [stack_number(v) for v in parts]
+    if not size or size > limit:
+        return None
+    return (size, limit)
+
 def stack_fraction(sections):
-    if sections[1]:
-        for prefix in ["堆疊數量: ", "Stack Size: "]:
-            line = sections[1][0]
+    if len(sections) > 1 and sections[1]:
+        line = sections[1][0]
+        for prefix in ["堆疊數量:", "Stack Size:"]:
             if line.startswith(prefix):
-                parts = line[len(prefix):].split("/")
-                if len(parts) == 2 and all([v.strip().isdigit() and len(v.strip()) <= 7 for v in parts]):
-                    return line[len(prefix):]
-    return "-"
+                return line[len(prefix):]
+    return None
 
 def project(entry, result):
     entry["copy"] = result["status"]
@@ -152,13 +170,18 @@ def project(entry, result):
         entry.update(sections=result["sections"], fingerprint=result["fingerprint"])
     else:
         item_class, rarity, name, fraction = result["fields"]
+        if fraction == "-":
+            fraction = None
     entry.update(itemClass=item_class, rarity=rarity, name=name)
-    if fraction == "-":
-        return item_class not in ["可堆疊通貨", "Stackable Currency"]
-    numerator, denominator = fraction.split("/")
-    size, limit = int(numerator.strip()), int(denominator.strip())
-    if size < 1 or size > limit:
-        fail("Invalid stash stack fraction")
+    if fraction == None and item_class not in ["可堆疊通貨", "Stackable Currency"]:
+        return True
+    values = stack_values(fraction)
+    if not values:
+        if "sections" not in result and fraction != None:
+            fail("Invalid stash stack fraction")
+        entry.update(unresolved=True, stackIssue="MISSING_STACK" if fraction == None else "INVALID_STACK")
+        return False
+    size, limit = values
     entry.update(stackSize=size, stackLimit=limit)
     return True
 

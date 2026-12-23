@@ -41,14 +41,34 @@ def bag(s):
         fail("SOCKETABLE_BAG_UNCERTAIN")
     return r["cells"]
 
+# Shared stack grammar. Validate grouping before converting, never rewrite sections.
+def stack_number(token):
+    groups = token.strip(" ").split(",")
+    if len(groups) > 1 and (not groups[0] or len(groups[0]) > 3 or any([len(g) != 3 for g in groups[1:]])):
+        return 0
+    digits = "".join(groups)
+    if not digits or len(digits) > 7 or digits.startswith("0") or not all([c in "0123456789" for c in digits.elems()]):
+        return 0
+    return int(digits)
+
+def stack_values(fraction):
+    if fraction == None:
+        return None
+    parts = fraction.split("/")
+    if len(parts) != 2:
+        return None
+    size, limit = [stack_number(v) for v in parts]
+    if not size or size > limit:
+        return None
+    return (size, limit)
+
 def check(item, copy):
     if (copy["status"] != "FRESH" or copy["fingerprint"] != item["fingerprint"] or
         copy["fields"] != ["增幅", "通貨", item["name"]] or len(copy["sections"]) < 2 or not copy["sections"][1]):
         fail("SOCKETABLE_IDENTITY")
     line = copy["sections"][1][0]
-    parts = line[len("堆疊數量: "):].split("/")
-    if (not line.startswith("堆疊數量: ") or len(parts) != 2 or
-        [v.strip() for v in parts] != [str(item["stackSize"]),str(item["stackLimit"])]):
+    if (not line.startswith("堆疊數量: ") or
+        stack_values(line[len("堆疊數量: "):]) != (item["stackSize"], item["stackLimit"])):
         fail("SOCKETABLE_STACK")
 
 def park(footer):

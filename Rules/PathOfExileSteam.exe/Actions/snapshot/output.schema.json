@@ -311,7 +311,7 @@
       "if": {"properties": {"reason": {"const": "CLASS_EXTENT_MISMATCH"}}},
       "then": {"required": ["state", "extentConflict", "evidence"], "properties": {"section": false}},
       "else": {
-        "if":{"properties":{"reason":{"const":"UNVERIFIED_EXTENT"}}},
+        "if":{"properties":{"reason":{"enum":["UNVERIFIED_EXTENT","MISSING_STACK","INVALID_STACK"]}}},
         "then":{"required":["state","evidence"],"properties":{"extentConflict":false}},
         "else":{"properties":{"state":false,"extentConflict":false,"evidence":false}}
       },
@@ -322,7 +322,7 @@
         "group": {"type": "integer", "minimum": 1, "maximum": 16}, "page": {"type": "integer", "minimum": 1, "maximum": 6},
         "trialGroup": {"type": "integer", "minimum": 1, "maximum": 2},
         "trialPage": {"type": "integer", "minimum": 1, "maximum": 6},
-        "reason": {"enum": ["EXTENT", "NO_UPDATE", "UNKNOWN", "COUNTER", "CLASS_EXTENT_MISMATCH", "UNVERIFIED_EXTENT"]},
+        "reason": {"enum": ["EXTENT", "NO_UPDATE", "UNKNOWN", "COUNTER", "CLASS_EXTENT_MISMATCH", "UNVERIFIED_EXTENT", "MISSING_STACK", "INVALID_STACK"]},
         "state": {"enum": ["UNKNOWN", "OCCUPIED"]},
         "extentConflict": {"$ref": "#/$defs/extentConflict"},
         "evidence": {
@@ -445,7 +445,7 @@
               "then": {"properties": {"measurement": {"const": "TRIAL_GRID"}}}
             }},
             "unresolved": {"items": {
-              "if": {"required": ["section"], "properties": {"section": {"const": 3}, "reason": {"enum": ["NO_UPDATE", "UNKNOWN"]}}},
+              "if": {"required": ["section"], "properties": {"section": {"const": 3}, "reason": {"enum": ["NO_UPDATE", "UNKNOWN", "MISSING_STACK", "INVALID_STACK"]}}},
               "then": {"required": ["trialGroup", "trialPage"], "properties": {"row": {"maximum": 8}, "column": {"maximum": 12}}},
               "else": {"properties": {"trialGroup": false, "trialPage": false}}
             }},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 )
 
 type gridReader struct {
+	property                          string
 	n, clock, sweeps, hover, measures int
 	visited                           []int
 	cells                             map[int]string
@@ -65,6 +67,9 @@ func (g *gridReader) Call(ctx context.Context, id string, in snapshotObject) (js
 		if g.classes[g.hover] == "" {
 			return nil, fmt.Errorf("unexpected copy %d", g.hover)
 		}
+		if g.property != "" {
+			return json.Marshal(snapshotDetail(g.classes[g.hover], "通貨", "Example", g.property))
+		}
 		return json.Marshal(snapshotDetail(g.classes[g.hover], "稀有", "相同名稱", "品質: 10%"))
 	case "poe2/stash-footprint":
 		g.measures++
@@ -83,8 +88,8 @@ func (g *gridReader) Call(ctx context.Context, id string, in snapshotObject) (js
 	return nil, fmt.Errorf("unexpected action %s", id)
 }
 
-func TestPoE2DataGrid(t *testing.T) {
-	scan := loadPoE2Stream(t, "stash-scan")
+func gridDecisions(t *testing.T) map[string]*scriptpackage.Package {
+	t.Helper()
 	pure := map[string]*scriptpackage.Package{}
 	for _, name := range []string{"item-dimensions", "stash-coverage"} {
 		path, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/" + name)
@@ -94,6 +99,11 @@ func TestPoE2DataGrid(t *testing.T) {
 		}
 		pure["poe2/"+name] = p
 	}
+	return pure
+}
+func TestPoE2DataGrid(t *testing.T) {
+	scan := loadPoE2Stream(t, "stash-scan")
+	pure := gridDecisions(t)
 	for _, test := range []struct {
 		fault, layout, want string
 		measures            int
@@ -178,5 +188,69 @@ func TestStashCoverageGeometry(t *testing.T) {
 		if e != nil || json.Unmarshal(raw, &out) != nil || (out.Result == "CLAIM") != tc.claim || out.NextIndex != tc.next {
 			t.Fatal(tc.index, string(raw), e)
 		}
+	}
+}
+
+// Rule packages run in isolation. Check that their numeric grammars stay identical.
+func TestPoE2StackGrammar(t *testing.T) {
+	var shared string
+	for _, name := range []string{"stash-scan", "snapshot", "withdraw-socketable"} {
+		data, err := os.ReadFile(filepath.Join("../../Rules/PathOfExileSteam.exe/Actions", name, "main.star"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, tail, ok := strings.Cut(string(data), "def stack_number(")
+		grammar, _, end := strings.Cut(tail, "\n    return (size, limit)")
+		if !ok || !end || (shared != "" && grammar != shared) {
+			t.Fatal(name)
+		}
+		shared = grammar
+	}
+}
+
+func TestPoE2DataGridStacks(t *testing.T) {
+	scan := loadPoE2Stream(t, "stash-scan")
+	pure := gridDecisions(t)
+	type sample struct {
+		line        string
+		size, limit int
+		issue       string
+	}
+	tests := []sample{{"堆疊數量: 1,000 / 1,000", 1000, 1000, ""},
+		{"堆疊數量: 150 / 1,000", 150, 1000, ""},
+		{"堆疊數量: 44 / 1,000", 44, 1000, ""},
+		{"堆疊數量: 136 / 1,000", 136, 1000, ""},
+		{"Stack Size: 1,234,567/9,999,999", 1234567, 9999999, ""},
+		{"Stack Size: 12/1000", 12, 1000, ""},
+		{"Level: 10", 0, 0, "MISSING_STACK"},
+	}
+	for _, bad := range []string{"1,00/100", "1/,100", "0/10", "1/0", "1/1,00,0", "1/1234,567", "1/10,000,000", "1,001/1,000", "-1/2", "1/2/3", "1.0/2", "01/2", "1/2x", "１/2", "1 / 1,,000", "1/", "-"} {
+		tests = append(tests, sample{"堆疊數量: " + bad, 0, 0, "INVALID_STACK"})
+	}
+	for _, tc := range tests {
+		t.Run(tc.line, func(t *testing.T) {
+			g := &gridReader{pure: pure, n: 12, cells: map[int]string{0: "OCCUPIED"}, classes: map[int]string{0: "可堆疊通貨"}, property: tc.line}
+			args := snapshotObject{"extentPolicy": "DATA_GRID", "layout": "NORMAL", "mode": "ITEMS", "itemDetails": true, "expectedTab": snapshotObject{"index": 1, "count": 4}, "expectedProcessId": 7, "modifier": "CTRL", "maxProbes": 1}
+			raw, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), scan, args, g, &fixtureReporter{})
+			var result struct {
+				Result string
+				Cells  []snapshotObject
+			}
+			if err != nil || json.Unmarshal(raw, &result) != nil || len(g.visited) != 1 || len(result.Cells) != 144 {
+				t.Fatal(err, len(g.visited))
+			}
+			cell := result.Cells[0]
+			checkSnapshotDetails(t, cell)
+			if cell["sections"].([]any)[1].([]any)[0] != tc.line {
+				t.Fatal(cell)
+			}
+			if tc.issue != "" {
+				if result.Result != "PARTIAL" || cell["stackIssue"] != tc.issue || cell["unresolved"] != true || cell["stackSize"] != nil || cell["stackLimit"] != nil {
+					t.Fatal(cell, result.Result)
+				}
+			} else if result.Result != "COMPLETE" || cell["stackSize"] != float64(tc.size) || cell["stackLimit"] != float64(tc.limit) || cell["unresolved"] != nil {
+				t.Fatal(cell, result.Result)
+			}
+		})
 	}
 }
