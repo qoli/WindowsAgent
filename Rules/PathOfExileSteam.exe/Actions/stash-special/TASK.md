@@ -32,3 +32,8 @@ numbered page and 96 slots together in one native batch. Require the
 layout-specific dividers. Reject missing or ambiguous selection. The parent
 brackets copying with fresh counts and grid checks. A grid cannot prove a
 category total. Never use a badge as an item position.
+
+For multi-digit Waystone totals, test the estimated origin and its one-pixel
+neighbours on the same frame. Keep all marks inside the common nine-pixel
+pitch. Require a single accepted value across alignments with unchanged
+per-digit confidence and range checks. Conflicting values yield null.

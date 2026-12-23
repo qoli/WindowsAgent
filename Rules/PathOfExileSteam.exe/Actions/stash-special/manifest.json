@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 4,
+  "version": 5,
   "title": "Measure a special stash section or its group counters",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

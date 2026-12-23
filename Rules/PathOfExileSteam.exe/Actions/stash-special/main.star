@@ -242,6 +242,17 @@ def tier_count(pixels, x, y):
     if n < 1 or n > 3 or abs(left+right) > 2 or right-left < 9*n-4:
         return None
     start = (left+right-9*(n-1)-7)//2
+    # Narrow outer strokes can shift the bounding-box midpoint by one
+    # pixel. All digits must share one pitch and fit the same origin.
+    values = {}
+    for origin in ([start-1, start, start+1] if n > 1 else [start]):
+        if left >= origin and right < origin+9*n:
+            value = tier_digits(marks, n, origin)
+            if value != None:
+                values[value] = True
+    return list(values.keys())[0] if len(values) == 1 else None
+
+def tier_digits(marks, n, start):
     blocks = [0]*(24*n)
     for dx, row in marks:
         col = dx-start

@@ -1583,3 +1583,48 @@ func TestBackpackOccludedFootprint(t *testing.T) {
 		})
 	}
 }
+
+// A narrow leading stroke shifts the estimated origin right by one pixel.
+// Construct generic strokes from block densities without game screenshots.
+func TestWaystoneCounterAlignment(t *testing.T) {
+	for _, tc := range []struct {
+		name, right string
+		want        any
+	}{
+		{"eighteen", "144322041423233341042323", 18.0},
+		{"twenty", "144322044204420422041433", 20.0},
+		{"damaged", "444444444444444444444444", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			left := "034000400040004000402444"
+			if tc.name == "twenty" {
+				left = "244210140014003103303444"
+			}
+			b := &snapshotFrame{pixel: func(x, y int) int {
+				for _, cy := range []int{209, 296} {
+					for _, cx := range []int{84, 178, 271, 365, 459, 552, 646, 739} {
+						dx, dy := x-cx+9, y-cy+6
+						if dx < 0 || dx >= 18 || dy < 0 || dy >= 12 || dx%9 == 8 {
+							continue
+						}
+						col := dx % 9
+						density := int((left + tc.right)[dx/9*24+dy/2*4+col/2] - '0')
+						if (dy%2)*2+col%2 < density {
+							return 0xffffff
+						}
+					}
+				}
+				return 0x362e28
+			}}
+			out, err := readSnapshotFrame(t, "stash-special", b, map[string]any{"layout": "WAYSTONES", "section": 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, v := range out["counts"].([]any) {
+				if v != tc.want {
+					t.Fatal(v, tc.want)
+				}
+			}
+		})
+	}
+}
