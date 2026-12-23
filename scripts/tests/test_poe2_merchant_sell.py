@@ -131,7 +131,7 @@ class Sell(unittest.TestCase):
             self.assertEqual(post.call_count, 2)
 
     def invoke(self, action, inputs, *, reviewed_rule, on_event, on_accepted):
-        ref = "act_test"
+        ref = getattr(self, "invocation", "act_test")
         on_accepted(ref, 10, reviewed_rule)
         steps = (
             inputs["steps"] if action == m.stream.SEQUENCE else [dict(inputs=inputs)]
@@ -144,7 +144,7 @@ class Sell(unittest.TestCase):
                 item=args["item"],
                 price=args["price"],
                 result="SUBMITTED",
-                bag="EMPTY",
+                bag="RESTORED" if args.get("preserveBag") else "EMPTY",
                 panel="HUD",
             )
             if len(steps) > 1:
@@ -162,6 +162,24 @@ class Sell(unittest.TestCase):
             out = dict(completedSteps=len(steps), totalSteps=len(steps))
         on_event(dict(type="action.completed", payload=dict(output=out)), ref)
         return dict(output=out)
+
+    def test_preserve(self):
+        self.req["preserveBag"] = True
+        with patch.object(m, "sequence_catalog"), patch.object(m.stream, "invoke", side_effect=self.invoke) as post:
+            for count in (2, 1):
+                self.invocation = f"act_preserve_{count}"
+                self.req["listings"] = self.req["listings"][:count]
+                self.assertEqual(len(m.run(self.req)["listings"]), count)
+                payload = post.call_args.args[1]
+                steps = payload["steps"] if count > 1 else [dict(inputs=payload)]
+                for step in steps:
+                    self.assertIs(step["inputs"]["preserveBag"], True)
+                    with self.assertRaisesRegex(m.StateError, "MERCHANT_POSTCONDITION"):
+                        m.validate_output(dict(result="SUBMITTED", bag="EMPTY"), step)
+        for value in (1, "true", None):
+            self.req["preserveBag"] = value
+            with self.assertRaisesRegex(m.StateError, "MERCHANT_BAG_POLICY"):
+                m.prepare(self.req)
 
     def test_one(self):
         self.req["listings"].pop()

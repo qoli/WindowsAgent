@@ -9,6 +9,7 @@
     "confirmation"
   ],
   "properties": {
+    "preserveBag": {"type":"boolean"},
     "expectedProcessId": {
       "type": "integer",
       "minimum": 1,

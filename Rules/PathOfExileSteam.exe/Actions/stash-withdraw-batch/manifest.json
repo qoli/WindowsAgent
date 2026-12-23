@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 1,
+  "version": 2,
   "title": "Withdraw a batch from personal stash pages into the backpack",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

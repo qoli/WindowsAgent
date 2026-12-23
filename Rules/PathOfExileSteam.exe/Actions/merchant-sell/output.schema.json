@@ -120,7 +120,7 @@
     "bag": {
       "type": "string",
       "enum": [
-        "EMPTY"
+        "EMPTY", "RESTORED"
       ]
     }
   }

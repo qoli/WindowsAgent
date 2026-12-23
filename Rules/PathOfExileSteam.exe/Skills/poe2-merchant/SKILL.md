@@ -52,20 +52,31 @@ item from a current [stash snapshot](../poe2-snapshot/SKILL.md) to its
 tab index, tab count, layout, origin, dimensions and fingerprint. Stop
 on ambiguity, protected items or unresolved prices. Confirm supported
 rarity and category before withdrawal. Begin on idle keyboard HUD with
-empty backpack, empty hand, no overlays, visible personal stash label
+empty hand, no overlays, visible personal stash label
 in the hideout and exclusive input. Require a fresh matched native capture
 and installed catalog on the same generation. Keep tab 6 and filters clear.
+
+For an existing backpack, set top-level `"preserveBag":true` on the
+`Tools/harness.sh merchant-sell` request beside capture, modifier,
+confirmation and listings. Omit it to require an empty backpack.
+Never supply a grid yourself. Every step measures a fresh 60-cell
+baseline, checks space and accepts just one newly occupied rectangle.
+Require COMPLETE audit, exactly one matching fingerprint at the delivered
+origin and dimensions, and unchanged occupancy elsewhere. A duplicate
+fingerprint, UNKNOWN baseline, missing evidence or changed grid stops
+the run. Leave other items in place. This mode is for stash listings only.
+Do not resume a failed preserveBag step via the sole-item listing path.
 
 Use one merchant-sell request with the planned ordered item and price
 pairs. The Harness invokes poe2/merchant-sell once for one item or creates
 one temporary Action Sequence for 2–20 items. No external loop. Each
-step finds the personal stash, verifies empty bag, withdraws one exact
-item, closes the stash, opens Ange’s shop and audits the one item.
+step finds the personal stash, checks the bag, withdraws one exact
+item, closes the stash, opens Ange’s shop and audits the backpack.
 QUICK rechecks source dimensions and fingerprint, then Ctrl-clicks once.
 The item stays in the backpack while the price window is open. Verify
 the planned amount and currency before confirming once. The game
-chooses the slot. Require the shop page again, an empty backpack and a
-verified close to HUD. SUBMITTED reports submission only. No destination,
+chooses the slot. Require the shop page again, the original backpack occupancy and a
+verified close to HUD. Expect bag RESTORED in preserve mode or EMPTY by default. SUBMITTED reports submission only. No destination,
 post-listing price or sale is inferred. Do not issue an extra PREVIEW.
 On any interruption inspect the private journal and remote events before
 any new input. Keep completed submissions and the last attempted step

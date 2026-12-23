@@ -325,6 +325,7 @@
         "inlineAuditAt": {
           "$ref": "#/$defs/inlineAuditAt"
         },
+        "bagBaseline": {"type":"array","minItems":60,"maxItems":60,"items":{"enum":["EMPTY","OCCUPIED"]}},
         "mode": {
           "const": "QUICK"
         },

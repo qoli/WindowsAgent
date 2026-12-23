@@ -1070,3 +1070,40 @@ func TestPoE2StashWithdrawQuickShapes(t *testing.T) {
 		}
 	}
 }
+
+func TestPoE2StashWithdrawPreserve(t *testing.T) {
+	p := loadCleanup(t)
+	for _, fault := range []string{"ok", "uncertain", "fragmented", "both", "multiple", "stale"} {
+		t.Run(fault, func(t *testing.T) {
+			u := cleanupFixture(p, "NORMAL", fault, nil)
+			if fault != "fragmented" {
+				u.bag[0] = 0
+				for i := 48; i < 52; i++ {
+					u.bag[i] = 9
+				}
+			}
+			in := u.inputs(true)
+			if fault != "multiple" {
+				in["items"] = in["items"].([]any)[:1]
+			}
+			in["preserveBagAfter"] = "1970-01-01T00:00:00Z"
+			if fault == "both" {
+				in["requireEmptyAfter"] = in["preserveBagAfter"]
+			}
+			if fault == "stale" {
+				in["preserveBagAfter"] = "2999-01-01T00:00:00Z"
+			}
+			out, err := (Runner{Sleep: immediateSleep, Now: func() time.Time { return u.now }}).Run(context.Background(), u.main, in, u, &fixtureReporter{})
+			if fault != "ok" {
+				if err == nil || u.clicks != 0 {
+					t.Fatal(err, u.clicks)
+				}
+				return
+			}
+			var r struct{ BagBaseline []string }
+			if err != nil || json.Unmarshal(out, &r) != nil || fmt.Sprint(r.BagBaseline) != fmt.Sprint(retainedBag()) || u.clicks != 1 {
+				t.Fatal(err, string(out), u.clicks)
+			}
+		})
+	}
+}

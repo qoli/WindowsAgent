@@ -12,6 +12,7 @@
     "verifiedAt"
   ],
   "properties": {
+    "bagBaseline": {"type":"array","minItems":60,"maxItems":60,"items":{"enum":["EMPTY","OCCUPIED"]}},
     "auditInvocationId": {
       "type": "string",
       "pattern": "^act_[A-Za-z0-9_-]{1,80}$"

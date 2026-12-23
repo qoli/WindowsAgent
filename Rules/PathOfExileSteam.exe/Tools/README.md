@@ -372,7 +372,7 @@ inspection proves success. Do not buy back or submit another item on error.
 
 Use the [Ange Skill](../Skills/poe2-merchant/SKILL.md) and Python 3.10+.
 Begin on a clear keyboard hideout HUD at 2560×1440 with an empty hand,
-empty backpack and personal stash label visible. This operation moves
+personal stash label visible and an empty backpack by default. This operation moves
 the character, moves items, changes the clipboard and posts real listings.
 A live Ange listing request covers selection and pricing when delegated.
 Bind the exact items and prices before execution. The Harness supplies
@@ -407,18 +407,25 @@ jq --slurpfile orders orders.json   '{capture:.,modifier:"WIN_AS_CTRL",confirmat
   Tools/harness.sh merchant-sell
 ```
 
+To leave existing items in place, add `preserveBag:true` next to `listings`
+in that jq object. This applies to every step, including a single listing.
+The Action measures the baseline itself. Require a complete audit and
+unique matching delivery, unchanged other cells and exact restoration
+after confirmation. Expect `bag: RESTORED` instead of `bag: EMPTY`.
+A missing or ambiguous match stops the sequence. Never replay it.
+
 One entry starts the streaming [merchant-sell Action](../Actions/merchant-sell/TASK.md).
 Two through twenty use one immutable foreground-checked, generation-bound
 Action Sequence with only merchant-sell steps. The Harness preflights shapes,
 prices, overlaps and duplicates. It checks the installed catalog and the
 generation-bound sequence tool before POST. All entries use one copy modifier.
-Each step checks its own freshly observed HUD, tab, exact source and blank bag.
+Each step checks its own freshly observed HUD, tab, exact source and backpack.
 No data-dependent work runs between steps in the Harness.
 In this stream, merchant-route owns the initial HUD checks. Inspect
-CANDIDATES for the full bands scanned. stash-withdraw proves the empty
-bag at EMPTY_VERIFIED. After the inline audit, QUICK verifies the exact source and
+CANDIDATES for the full bands scanned. By default stash-withdraw proves the empty
+bag at EMPTY_VERIFIED. With preserveBag it returns the original grid. After the inline audit, QUICK verifies the exact source and
 Ctrl-clicks it once. The game chooses the slot. Verify the amount and
-currency before confirmation, then check page 6 and an empty bag and
+currency before confirmation, then check page 6 and original occupancy and
 close to HUD. SUBMITTED echoes the planned quote. It does not report
 a destination or post-listing price. No separate PREVIEW is required.
 The [sale Harness](poe2_merchant_sell.py) records cumulative elapsedMs

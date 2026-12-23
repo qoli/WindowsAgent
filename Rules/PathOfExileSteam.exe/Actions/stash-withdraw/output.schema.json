@@ -325,6 +325,7 @@
             }
           }
         },
+        "bagBaseline": {"type":"array","minItems":60,"maxItems":60,"items":{"enum":["EMPTY","OCCUPIED"]}},
         "verified": {
           "type": "integer",
           "minimum": 1,

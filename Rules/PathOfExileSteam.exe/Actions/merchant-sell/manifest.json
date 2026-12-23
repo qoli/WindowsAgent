@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 10,
+  "version": 11,
   "title": "List one approved stash item with Ange and return to HUD",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

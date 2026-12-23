@@ -19,7 +19,8 @@ SELL = "poe2/merchant-sell"
 
 
 def prepare(req):
-    fields(req, ["capture", "modifier", "confirmation", "listings"])
+    fields(req, ["capture", "modifier", "confirmation", "listings"], ["preserveBag"])
+    require(isinstance(req.get("preserveBag", False), bool), "MERCHANT_BAG_POLICY")
     orders = req["listings"]
     require(isinstance(orders, list) and 1 <= len(orders) <= 20, "MERCHANT_COUNT")
     require(
@@ -82,6 +83,8 @@ def prepare(req):
         args = dict(
             bound, **order, modifier=req["modifier"], confirmation=req["confirmation"]
         )
+        if req.get("preserveBag"):
+            args["preserveBag"] = True
         steps.append(dict(action=SELL, inputs=args))
     return steps, rule, created
 
@@ -113,7 +116,7 @@ def validate_output(out, step):
     args = step["inputs"]
     require(
         out["result"] == "SUBMITTED"
-        and out["bag"] == "EMPTY"
+        and out["bag"] == ("RESTORED" if args.get("preserveBag") else "EMPTY")
         and out["panel"] == "HUD"
         and out["processId"] == args["expectedProcessId"]
         and out["source"] == "resident-wgc"

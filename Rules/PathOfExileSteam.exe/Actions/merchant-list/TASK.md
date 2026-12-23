@@ -2,15 +2,19 @@
 
 ## QUICK from merchant-sell
 
-Use only with a current COMPLETE sole-item audit, inlineAuditAt, a bound
+Use only with a current COMPLETE audit (sole item by default), inlineAuditAt, a bound
 source and explicit QUICK_LIST_AT_PRICE authorization. Require the same
 keyboard profile, item restrictions, clear cursor, exclusive input and
 prices as below. Verify PAGE and recheck the single source, guarded shape
 and fresh copy before one Ctrl-left-click. The game assigns a slot only
 after confirmation. No target, vacancy scan, placement click or empty-bag
 requirement during pricing. Require positive editor evidence and exact
-price and currency before confirming. Park once and verify an empty
-backpack and PAGE. SUBMITTED does not establish an observed listing,
+price and currency before confirming. QUICK may receive bagBaseline from merchant-sell after an exact
+verified delivery and unique audit. Require all 60 original states known,
+the target originally empty, the fresh target physically present and every
+other cell unchanged. Only guarded shape and fresh identity may resolve
+weak samples inside the target. Park once and verify PAGE and the exact
+baseline (all empty by default). Echo bagBaseline when supplied. SUBMITTED does not establish an observed listing,
 location, final note or sale. Never replay or invoke the manual flow
 on failure. No automatic recovery from a QUICK editor.
 

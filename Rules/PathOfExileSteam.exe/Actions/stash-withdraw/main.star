@@ -461,10 +461,18 @@ def begin_withdrawal(args, after=""):
 
 def withdraw_page(args, after="", units=[]):
     s = begin_withdrawal(args, after)
+    baseline = s["bag"]
     result = review(s) if s["mode"] == "REVIEW" else withdraw(s, args, units)
+    if "preserveBagAfter" in args:
+        result["bagBaseline"] = baseline
     return dict(result, schemaVersion=1, source="resident-wgc", processId=s["pid"], layout=s["layout"],
                 tabIndex=s["index"], tabCount=s["tabs"], mode=s["mode"], modifier=s["modifier"],
                 verifiedAt=s["stamp"], elapsedMs=elapsed(s))
 
 def main(ctx):
-    return withdraw_page(ctx.inputs,ctx.inputs.get("requireEmptyAfter",""))
+    args = ctx.inputs
+    if "preserveBagAfter" in args:
+        if "requireEmptyAfter" in args or len(args["items"]) != 1 or "itemName" in args["items"][0]:
+            fail("WITHDRAW_BASELINE_PLAN")
+        return withdraw_page(args,args["preserveBagAfter"])
+    return withdraw_page(args,args.get("requireEmptyAfter",""))

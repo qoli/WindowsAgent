@@ -12,7 +12,20 @@ import (
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
 )
 
+func retainedBag() []string {
+	cells := make([]string, 60)
+	for i := range cells {
+		cells[i] = "EMPTY"
+		if i >= 48 && i < 52 {
+			cells[i] = "OCCUPIED"
+		}
+	}
+	return cells
+}
+
 type merchantFlow struct {
+	preserve bool
+	drift    string
 	merchantUI
 	panel                                  string
 	returning                              bool
@@ -228,6 +241,12 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		if f.fault == "occupied" || f.fault == "late" && f.commands == 4 {
 			cells[59] = "UNKNOWN"
 		}
+		if f.preserve {
+			copy(cells[48:], retainedBag()[48:])
+			if (f.drift == "before" && id == "poe2/inventory-grid" && f.commands == 0) || (f.drift == "after" && f.commands > 0) || (f.drift == "audit" && id == "poe2/backpack-audit") {
+				cells[50] = "EMPTY"
+			}
+		}
 		o["cells"] = cells
 		if id == "poe2/inventory-grid" {
 			o["times"] = []string{f.stamp(), f.stamp(), f.stamp(), f.stamp(), f.stamp(), f.stamp()}
@@ -263,11 +282,35 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		if f.fault == "partial" {
 			o["result"] = "PARTIAL"
 		}
+		if f.preserve {
+			o["soleItem"] = false
+			entries := []snapshotObject{}
+			for c := 1; c <= 4; c++ {
+				digest := strings.Repeat("b", 64)
+				if f.drift == "duplicate" && c == 1 {
+					digest = vendorDigest
+				}
+				entries = append(entries, snapshotObject{"inventoryRow": 5, "inventoryColumn": c, "width": 1, "height": 1, "fingerprint": digest})
+			}
+			if f.drift == "wrong-origin" {
+				entry["inventoryColumn"] = 2
+			}
+			o["items"] = append(entries, entry)
+		}
 	case "poe2/gear-copy":
 		f.gearCopies++
 		return f.merchantUI.Call(ctx, id, in)
 	case "poe2/stash-withdraw":
-		if in["requireEmptyAfter"] == nil {
+		if f.preserve {
+			if in["preserveBagAfter"] == nil || in["requireEmptyAfter"] != nil {
+				return nil, fmt.Errorf("missing preserve gate")
+			}
+			base := retainedBag()
+			if f.drift == "overlap" {
+				base[0] = "OCCUPIED"
+			}
+			o["bagBaseline"] = base
+		} else if in["requireEmptyAfter"] == nil {
 			return nil, fmt.Errorf("missing empty check")
 		}
 		if f.fault == "occupied" {
@@ -311,6 +354,37 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		return f.merchantUI.Call(ctx, id, in)
 	}
 	return json.Marshal(o)
+}
+
+func TestMerchantSellPreserve(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg := loadPoE2Stream(t, "merchant-sell")
+	for _, tc := range []struct {
+		fault, drift, want string
+		w, h, commands     int
+	}{
+		{"small", "", "RESTORED", 1, 1, 4}, {"rare-belt", "", "RESTORED", 2, 1, 4}, {"roundtrip", "", "RESTORED", 2, 2, 4}, {"幽暗之衣", "", "RESTORED", 2, 3, 4},
+		{"", "duplicate", "SELL_IDENTITY", 2, 3, 0}, {"", "wrong-origin", "SELL_AUDIT", 2, 3, 0}, {"", "overlap", "DELTA_OVERLAP", 2, 3, 0},
+		{"", "audit", "AUDIT_GRID", 2, 3, 0}, {"", "before", "LIST_BASELINE_CHANGED", 2, 3, 0}, {"", "after", "LIST_BAG_POST", 2, 3, 4},
+		{"partial", "", "SELL_SINGLE", 2, 3, 0}, {"quick-lost", "", "quick receipt lost", 2, 3, 2},
+	} {
+		t.Run(tc.fault+tc.drift, func(t *testing.T) {
+			f := &merchantFlow{merchantUI: merchantUI{height: tc.h, amount: 3, root: root, fault: tc.fault}, panel: "HUD", preserve: true, drift: tc.drift}
+			in := snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "confirmation": "LIST_EXACT_STASH_ITEM", "preserveBag": true, "price": snapshotObject{"amount": 3, "currency": "exalted"}, "item": snapshotObject{"layout": "NORMAL", "tabIndex": 4, "tabCount": 18, "row": 2, "column": 3, "width": tc.w, "height": tc.h, "fingerprint": vendorDigest}}
+			if tc.fault == "roundtrip" {
+				in["item"].(snapshotObject)["layout"] = "QUAD"
+			}
+			raw, _ := json.Marshal(in)
+			in = nil
+			if e := json.Unmarshal(raw, &in); e != nil {
+				t.Fatal(e)
+			}
+			out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, f, &fixtureReporter{})
+			if (err == nil) != (tc.want == "RESTORED") || !strings.Contains(string(out)+fmt.Sprint(err), tc.want) || f.withdraw != 1 || f.commands != tc.commands || (err == nil) != (f.closes == 1) {
+				t.Fatal(string(out), err, f.commands, f.closes)
+			}
+		})
+	}
 }
 
 func TestMerchantSell(t *testing.T) {

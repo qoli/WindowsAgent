@@ -307,10 +307,18 @@ def main(ctx):
     # Only provisionally admit weak samples inside the requested area.
     # No pickup or plan until the guarded shape and fresh copy agree.
     before=grid(s,source=True)
-    issue=bag_single_issue(before,bag_area(before,row,col,w,h))
-    if issue:
-        fail("LIST_"+issue)
-    after=["EMPTY"]*60
+    area=bag_area(before,row,col,w,h)
+    after=a.get("bagBaseline",["EMPTY"]*60)
+    if "bagBaseline" in a:
+        if not quick or not area or any([after[i]!="EMPTY" for i in area]):
+            fail("LIST_BASELINE_TARGET")
+        if any([v!=after[i] for i,v in enumerate(before) if i not in area]):
+            fail("LIST_BASELINE_CHANGED")
+        result["bagBaseline"]=after
+    else:
+        issue=bag_single_issue(before,area)
+        if issue:
+            fail("LIST_"+issue)
     destination(s)
     pos=pointer(s,X[col],Y[row])
     action.on_failure(id="poe2/inventory-move",inputs=pointer(s,2170,1170))

@@ -463,7 +463,10 @@ def begin_withdrawal(args, after=""):
 
 def withdraw_page(args, after="", units=[]):
     s = begin_withdrawal(args, after)
+    baseline = s["bag"]
     result = review(s) if s["mode"] == "REVIEW" else withdraw(s, args, units)
+    if "preserveBagAfter" in args:
+        result["bagBaseline"] = baseline
     return dict(result, schemaVersion=1, source="resident-wgc", processId=s["pid"], layout=s["layout"],
                 tabIndex=s["index"], tabCount=s["tabs"], mode=s["mode"], modifier=s["modifier"],
                 verifiedAt=s["stamp"], elapsedMs=elapsed(s))

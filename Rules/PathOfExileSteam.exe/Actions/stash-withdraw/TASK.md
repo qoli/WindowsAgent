@@ -101,3 +101,9 @@ Events include cumulative completed board sweeps, gridMs (all stash
 parts), bagMs and panelMs (closing selector check per sweep). Counters
 exclude initial and post-click standalone panel checks. REVIEW still
 reads full cells.
+
+For a single exact WITHDRAW, preserveBagAfter binds the initial observation
+to the supplied timestamp and returns the original 60 known cells as
+bagBaseline. Reject simultaneous requireEmptyAfter, named or multiple
+requests, uncertain initial cells and insufficient space before transfer.
+Keep all source, destination delta, fingerprint and final checks.
