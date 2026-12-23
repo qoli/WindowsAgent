@@ -38,6 +38,7 @@ LABELS = {
     "poe2/merchant-list": "MERCHANT_LIST",
     "poe2/vendor-sale": "VENDOR_SALE",
     "poe2/locate-gems": "LOCATE_GEMS",
+    "poe2/withdraw-waystones": "WITHDRAW_WAYSTONES",
     "poe2/withdraw-socketable": "WITHDRAW_SOCKETABLE",
     "poe2/withdraw-gems": "WITHDRAW_GEMS",
     "poe2/check-item": "CHECK_ITEM",
@@ -173,7 +174,7 @@ def invoke(
     if action == "poe2/map-waypoints":
         require(map_refresh is True, "MAP_EXPLICIT_REFRESH_REQUIRED")
         generation(reviewed_rule)
-    if action in ("poe2/withdraw-socketable", "poe2/merchant-sell", "poe2/merchant-quick-place", SEQUENCE, "poe2/stash-sale", "poe2/stash-sale-batch", "poe2/stash-withdraw-batch") or (action == "poe2/stash-withdraw" and inputs.get("mode") == "WITHDRAW"):
+    if action in ("poe2/withdraw-waystones", "poe2/withdraw-socketable", "poe2/merchant-sell", "poe2/merchant-quick-place", SEQUENCE, "poe2/stash-sale", "poe2/stash-sale-batch", "poe2/stash-withdraw-batch") or (action == "poe2/stash-withdraw" and inputs.get("mode") == "WITHDRAW"):
         generation(reviewed_rule)
     client, origin = connection()
     expected = precondition(

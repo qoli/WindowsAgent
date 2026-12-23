@@ -232,3 +232,9 @@ For a single [CHECK](../../Actions/check-item/TASK.md) provide side STASH or
 BACKPACK, tabIndex, tabCount, layout, modifier, row, column and fingerprint.
 On interruption preserve ITEM_VERIFIED, QUICK_CLICK and uncertain cell events.
 Inspect both panels before further input. Never treat UNKNOWN as free space.
+
+## Withdraw selected Waystones
+
+For an authorized transfer only, begin on the open personal Maps tab in Traditional Chinese keyboard mode. From the repository root run `Rules/PathOfExileSteam.exe/Tools/harness.sh withdraw-waystones < request.json`. The JSON object takes `capture` (fresh native PNG metadata), `snapshot` (private absolute stash.json path) and `maps` (1–24 selected snapshot entries projected to tier, page, row, column and fingerprint). For example, project each chosen item with jq `{tier,page,row,column,fingerprint}`. Keep distinct slots with identical fingerprints. The Harness supplies the tab, count, PID, configured Control mapping and generation. Existing backpack items may remain if occupancy is clear and space suffices.
+
+The stream verifies all origins before transferring in descending tier/page/column/row order. Match VERIFIED events by one-based input index. It leaves the stash open. On any interruption inspect the invocation journal, CLICK_PENDING or CLICK_RELEASED and both inventories. Never replay a request or infer success from a click. Reconcile changed positions before a new plan. This command does not choose, open or use maps.

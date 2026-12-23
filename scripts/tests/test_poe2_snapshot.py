@@ -27,6 +27,24 @@ def stamp(seconds):
     return f"2026-01-01T00:00:{seconds:02d}Z"
 
 
+class Waystones(unittest.TestCase):
+    def test_selected_maps(self):
+        import poe2_waystones as stones
+
+        maps = [dict(tier=t, page=1, row=r, column=1, fingerprint=fp * 64)
+                for t, r, fp in [(15, 3, "a"), (15, 4, "a"), (14, 1, "b")]]
+        tab = dict(index=8, layout="WAYSTONES",
+                   items=[dict(m, group=m["tier"], itemClass="換界石") for m in maps])
+        data = dict(tabCount=18, tabs=[tab])
+        self.assertEqual(stones.plan(data, maps), dict(tab=8, tabCount=18, maps=maps,
+                                                     confirmation="WITHDRAW_WAYSTONES"))
+        for bad in ([], maps * 2, [dict(maps[0], row=True)], [dict(maps[0], fingerprint="b"*64)]):
+            with self.assertRaises(stones.StateError):
+                stones.plan(data, bad)
+        with self.assertRaises(stones.StateError):
+            stones.plan(dict(data, stashKind="GUILD"), maps)
+
+
 class Snapshot(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory()
