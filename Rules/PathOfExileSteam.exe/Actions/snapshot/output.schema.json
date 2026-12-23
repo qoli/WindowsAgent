@@ -366,6 +366,10 @@
       "then": {"oneOf": [{"required":["landingPlan"]},{"required":["extentPolicy"]}]},
       "else": {"properties": {"landingPlan": false, "extentPolicy": false}},
       "dependentSchemas": {
+        "tierGroups": {
+          "required": ["restoredGroup","restoredPage","sections","unresolved"],
+          "properties": {"layout":{"const":"WAYSTONES"},"items":{"$ref":"#/$defs/endgame/properties/items"}}
+        },
         "gemOverflow": {
           "required": ["reportedCount", "slotsChecked"],
           "properties": {
@@ -385,6 +389,9 @@
           "anyOf": [{"type": "array", "minItems": 0, "maxItems": 1024, "items": {"$ref": "#/$defs/item"}}, {"type": "null"}]
         },
         "unresolved": {"type": "array", "minItems": 0, "maxItems": 1183, "items": {"$ref": "#/$defs/unresolved"}},
+        "tierGroups": {"$ref":"#/$defs/endgame/properties/groups","minItems":1},
+        "restoredGroup": {"$ref":"#/$defs/endgame/properties/restoredGroup"},
+        "restoredPage": {"$ref":"#/$defs/endgame/properties/restoredPage"},
         "extentPolicy": {"const":"DATA_GRID"},
         "landingPlan": {"$ref": "#/$defs/landingPlan"},
         "slotsChecked": {"type": "integer", "minimum": 1, "maximum": 768},

@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [
     str(ROOT / "Rules/PathOfExileSteam.exe/Skills/poe2-snapshot/scripts"),
     str(ROOT / "Rules/PathOfExileSteam.exe/Tools"),
+    str(ROOT / "Rules/PathOfExileSteam.exe/Skills/poe2-player-profile/scripts"),
     str(ROOT / ".agents/skills/use-windows-pc/scripts"),
 ]
 import poe2_snapshot as snapshot  # noqa: E402
@@ -225,6 +226,81 @@ class Snapshot(unittest.TestCase):
                     catalog.assert_called_once_with("poe2/snapshot", frame["rule"], snapshot.utc(frame["created_at"]))
                     expected["stashKind"] = "GUILD"
                 self.assertEqual(call.call_args.args, ("poe2/snapshot", expected))
+
+    def test_daily_waystone_tiers(self):
+        tiers = [11, 12, 13, 14, 15]
+        data = tier_data()
+        page = self.stash["tabs"][0]
+        page.update(layout="WAYSTONES", sections=[dict(section=1, counts=data["counts"])],
+                    tierGroups=data["groups"], items=data["items"], unresolved=[])
+
+        def run(frame, callback, **args):
+            self.assertEqual(args, dict(tiers=tiers, max_probes=128))
+            return self.run_action(frame, callback)
+
+        with patch.object(tempfile, "tempdir", str(self.folder)):
+            result = snapshot.snapshot(dict(capture=self.inputs, tiers=tiers), run=run, capture=self.capture)
+        stash = result["stash"]
+        persisted = json.loads(Path(stash["json_path"]).read_text())
+        summary = persisted["waystoneCoverage"][0]
+        self.assertEqual(summary, stash["waystoneCoverage"][0])
+        self.assertEqual((summary["expected"], summary["identified"], summary["result"]), (27, 27, "COMPLETE"))
+        self.assertEqual([g["identified"] for g in summary["tiers"]], [8, 3, 0, 15, 1])
+        self.assertTrue(summary["tiers"][2]["empty"])
+        maps = persisted["tabs"][0]["items"]
+        self.assertEqual(len(maps), 27)
+        self.assertEqual(maps[0]["fingerprint"], maps[1]["fingerprint"])
+        self.assertNotEqual(maps[0]["column"], maps[1]["column"])
+        self.assertEqual(maps[0]["modifiers"], [maps[0]["sections"][2]])
+        self.assertEqual(maps[0]["tier"], 11)
+        self.assertTrue(maps[0]["corruptedMarker"])
+        self.assertEqual(maps[-1]["rarity"], "稀有")
+        import poe2_offline
+        with patch.object(tempfile, "tempdir", str(self.folder)), patch.object(
+            poe2_offline, "state_root", return_value=self.folder
+        ):
+            saved = poe2_offline.save_snapshot("Example", result["characterImage"])
+            self.assertEqual(saved["stash"]["waystoneCoverage"], [summary])
+            private = json.loads(Path(saved["stash"]["json_path"]).read_text())
+            self.assertEqual(private["tabs"][0]["items"], maps)
+
+    def test_daily_tier_wire(self):
+        frame = self.capture(self.folder)
+        with patch.object(snapshot, "age", return_value="recent"), patch.object(
+            snapshot, "copy_modifier", return_value="CTRL"
+        ), patch.object(snapshot, "check_catalog"), patch.object(snapshot.stream, "invoke") as call:
+            snapshot.invoke(frame, Mock(), tiers=[15, 11], max_probes=12)
+            call.assert_called_once()
+            self.assertEqual(call.call_args.args[1], dict(expectedProcessId=7, modifier="CTRL",
+                                                         tiers=[15, 11], maxProbes=12))
+
+    def test_daily_tiers_invalid(self):
+        run = Mock()
+        for tiers in ([], [11, 11], [1, 17], [0], [True], [11.0], ["11"], None, "11"):
+            with self.assertRaises(snapshot.StateError):
+                snapshot.snapshot(dict(capture={}, tiers=tiers), run=run)
+        for extra in (dict(maxProbes=0), dict(maxProbes=129), dict(maxProbes=True),
+                      dict(tab=1), dict(tabCount=2), dict(groups=[1]), dict(stashKind="GUILD")):
+            with self.assertRaises(snapshot.StateError):
+                snapshot.snapshot(dict(capture={}, tiers=[11], **extra), run=run)
+        run.assert_not_called()
+
+    def test_pinned_tier_request(self):
+        import poe2_endgame as endgame
+        frame = self.capture(self.folder)
+        data = tier_data([15, 11])
+        report = dict(invocationId="example", output=dict(processId=7, source="resident-wgc", endgame=data))
+        with patch.object(endgame, "state_root", return_value=self.folder), patch.object(
+            endgame, "check_catalog"
+        ), patch.object(snapshot, "copy_modifier", return_value="CTRL"), patch.object(
+            endgame.stream, "invoke", return_value=report
+        ) as call:
+            saved = snapshot.snapshot(dict(capture=frame, tiers=[15, 11], tab=8, tabCount=18, maxProbes=9))
+            call.assert_called_once()
+            self.assertEqual(call.call_args.args[1]["endgame"],
+                             dict(layout="WAYSTONES", groups=[15, 11], tab=8, tabCount=18, maxProbes=9))
+            self.assertEqual(saved["waystoneCoverage"][0]["identified"], 9)
+            self.assertEqual(json.loads(Path(saved["json_path"]).read_text()), saved)
 
     def test_two_crops_and_only_stash_json(self):
         self.stash["tabs"][0]["items"][0].update(
@@ -491,7 +567,59 @@ class Snapshot(unittest.TestCase):
             request.assert_not_called()
 
 
+def tier_data(tiers=(11, 12, 13, 14, 15)):
+    counts = [0] * 10 + [8, 3, 0, 15, 1, 0]
+    groups, items = [], []
+    for tier in tiers:
+        count = counts[tier-1]
+        groups.append(dict(group=tier, pages=[1] if count else [], count=count, identified=count, status="COMPLETE"))
+        for i in range(count):
+            items.append(dict(itemClass="換界石", name="Example", rarity="稀有", fingerprint="b"*64,
+                              section=1, group=tier, page=1, row=i//12+1, column=i%12+1, width=1, height=1,
+                              sections=[[f"換界石（階級 {tier}）"], ["品質: 10%"], ["{ 前綴 }", "Example"], ["已汙染"]]))
+    return dict(tab=8, layout="WAYSTONES", groups=groups, counts=counts, items=items,
+                unresolved=[], result="COMPLETE")
+
+
 class Endgame(unittest.TestCase):
+    def test_inconsistent_tier_reports(self):
+        from poe2_endgame import waystones
+        for fault in ("duplicate", "tier", "outside", "count", "missing", "gap", "budget", "false-complete"):
+            data = tier_data([11])
+            if fault == "duplicate":
+                data["items"][1]["column"] = 1
+            elif fault == "tier":
+                data["items"][0]["sections"][0] = ["換界石（階級 12）"]
+            elif fault == "outside":
+                data["items"][0]["page"] = 2
+            elif fault == "count":
+                data["counts"][10] = 9
+            elif fault == "missing":
+                data["items"].pop()
+            elif fault == "gap":
+                data["unresolved"].append(dict(group=11, page=1, section=1, row=2, column=1, reason="UNKNOWN"))
+            elif fault == "false-complete":
+                data["items"].pop()
+                data["groups"][0].update(identified=7, status="PARTIAL")
+            with self.subTest(fault=fault), self.assertRaises(snapshot.StateError):
+                waystones(data, [11], 7 if fault == "budget" else 8, "example")
+
+    def test_tier_gaps(self):
+        from poe2_endgame import waystones
+        data = tier_data([11, 12, 13, 15])
+        data.update(items=[], result="PARTIAL",
+                    unresolved=[dict(group=15, page=1, section=1, row=1, column=1, reason="NO_UPDATE")])
+        data["counts"][11] = None
+        data["groups"][0].update(status="BUDGET", identified=0, pages=[])
+        data["groups"][1].update(status="UNREADABLE", count=None, identified=0, pages=[])
+        data["groups"][3].update(status="PARTIAL", identified=0)
+        result = waystones(data, [11, 12, 13, 15], 1, "example")
+        self.assertEqual([g["missing"] for g in result["tiers"]], [8, None, 0, 1])
+        self.assertIsNone(result["expected"])
+        self.assertEqual(result["probes"], 1)
+        self.assertEqual(result["result"], "PARTIAL")
+
+
     def test_private_details(self):
         import poe2_endgame as endgame
 

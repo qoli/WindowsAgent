@@ -11,7 +11,6 @@ import poe2_stream as stream
 from poe2_currency import capture_bytes
 from poe2_evidence import StateError, fields, number, read_input, require, utc
 from poe2_paths import state_root
-from poe2_snapshot import ACTION, copy_modifier
 from poe2_ui import check_catalog
 
 
@@ -25,15 +24,74 @@ def details(item, layout):
         "modifiers": [part for part in sections[1:] if part and part[0].startswith("{")],
     }
     if layout == "WAYSTONES":
-        tier = re.search(r"換界石（階級 ([0-9]+)）", result["base"])
-        require(item["itemClass"] == "換界石" and tier and int(tier[1]) == item["group"],
-                "ENDGAME_TIER_CONFLICT")
+        # Restrict tier evidence to the header and explicit item properties.
+        tiers = {int(n) for n in re.findall(
+            r"(?:換界石|Waystone)\s*[（(](?:階級|Tier)\s*([0-9]+)[）)]", result["base"]
+        )}
+        tiers.update(int(m[1]) for line in sections[1]
+                     if (m := re.fullmatch(r"(?:換界石階級|Waystone Tier): *([0-9]+)", line)))
+        require(item["itemClass"] in ("換界石", "Waystones", "Waystone")
+                and tiers == {item["group"]}, "ENDGAME_TIER_CONFLICT")
         result.update(tier=item["group"], properties=sections[1])
     else:
         require(item["itemClass"] == "碑牌", "ENDGAME_CLASS_CONFLICT")
         uses = [int(m[1]) for line in lines if (m := re.fullmatch(r"剩餘(\d+)次使用", line))]
         result["remainingUses"] = uses[0] if len(uses) == 1 else None
     return result
+
+
+def tier_scope(tiers, budget):
+    require(isinstance(tiers, list) and 1 <= len(tiers) <= 16
+            and all(number(i, 1, 16) for i in tiers) and len(set(tiers)) == len(tiers)
+            and number(budget, 1, 128), "SNAPSHOT_TIERS")
+
+
+def waystones(data, tiers, budget, ref):
+    """Reconcile distinct physical slots. Equal copies at other slots still count."""
+    groups, counts = data["groups"], data["counts"]
+    require(len(counts) == 16 and [g["group"] for g in groups] == tiers,
+            "ENDGAME_SCOPE", ref)
+    pages = {g["group"]: g["pages"] for g in groups}
+    seen = set()
+    for item in data["items"] + data["unresolved"]:
+        key = tuple(item[k] for k in ("group", "page", "row", "column"))
+        require(key not in seen, "ENDGAME_DUPLICATE", ref)
+        require(item["section"] == 1 and key[0] in pages and key[1] in pages[key[0]]
+                and number(key[2], 1, 8) and number(key[3], 1, 12), "ENDGAME_POSITION", ref)
+        seen.add(key)
+    for item in data["items"]:
+        require(item["name"] and item["rarity"] and re.fullmatch("[0-9a-f]{64}", item["fingerprint"]),
+                "ENDGAME_IDENTITY", ref)
+        item.update(details(item, "WAYSTONES"))
+    used = 0
+    for g in groups:
+        tier = g["group"]
+        count = counts[tier-1]
+        identified = sum(i["group"] == tier for i in data["items"])
+        gaps = [i for i in data["unresolved"] if i["group"] == tier]
+        attempts = identified + sum(i["reason"] != "UNKNOWN" for i in gaps)
+        status = g["status"]
+        require(count == g["count"] and identified == g["identified"]
+                and all(number(page, 1, 6) for page in g["pages"])
+                and len(set(g["pages"])) == len(g["pages"])
+                and (count is None or number(count, 0, 576) and attempts <= count)
+                and used + attempts <= budget, "ENDGAME_COVERAGE", ref)
+        if status in ("UNREADABLE", "BUDGET"):
+            require(not g["pages"] and not identified and not gaps
+                    and ((count is None) if status == "UNREADABLE" else (count is not None and count > 0)),
+                    "ENDGAME_SKIPPED", ref)
+        else:
+            require(count is not None and status == (
+                "COMPLETE" if count == identified and not gaps else "PARTIAL"
+            ), "ENDGAME_COVERAGE", ref)
+        used += attempts
+        g.update(tier=tier, empty=status == "COMPLETE" and count == 0,
+                 missing=None if count is None else count - identified)
+    result = "COMPLETE" if all(g["status"] == "COMPLETE" for g in groups) else "PARTIAL"
+    require("result" not in data or data["result"] == result, "ENDGAME_RESULT", ref)
+    return dict(tab=data["tab"], result=result, tiers=groups, probes=used,
+                expected=None if any(g["count"] is None for g in groups) else sum(g["count"] for g in groups),
+                identified=len(data["items"]))
 
 
 def archive(report):
@@ -68,6 +126,7 @@ def archive(report):
 
 
 def run(request):
+    from poe2_snapshot import ACTION, copy_modifier
     fields(request, ["capture", "endgame"])
     capture, spec = request["capture"], request["endgame"]
     fields(spec, ["layout", "tab", "tabCount", "groups", "maxProbes"])
@@ -102,6 +161,8 @@ def run(request):
         and all(i["group"] in groups for i in data["items"] + data["unresolved"]),
         "ENDGAME_RESULT", report["invocationId"],
     )
+    if spec["layout"] == "WAYSTONES" and groups:
+        report["waystoneCoverage"] = [waystones(data, groups, spec["maxProbes"], report["invocationId"])]
     return archive(report)
 
 

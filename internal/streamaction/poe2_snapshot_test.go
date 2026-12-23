@@ -1963,3 +1963,147 @@ func TestPoE2Endgame(t *testing.T) {
 		})
 	}
 }
+
+// A full character stream enters the tier tab from the pinned list.
+// The grid can start on page two, and identical copies are separate slots.
+type tierSnapshotUI struct {
+	*snapshotUI
+	copyPkg             *inputaction.Package
+	group, page, copies int
+}
+
+func (u *tierSnapshotUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	if u.tab != 2 || u.panel != "STASH" {
+		return u.snapshotUI.Call(ctx, id, in)
+	}
+	out := snapshotObject{"processId": 7, "capturedAt": u.stamp()}
+	switch id {
+	case "poe2/snapshot-panel":
+		out["panel"], out["inputMode"], out["layout"], out["selected"], out["section"], out["tabCount"] = "STASH", "KEYBOARD", "WAYSTONES", 2, 1, 4
+	case "poe2/stash-section-click":
+		if in["x"] == int64(756) {
+			return u.snapshotUI.Call(ctx, id, in)
+		}
+		if err := u.sectionClick.ValidateInput(in); err != nil {
+			return nil, err
+		}
+		x := int(in["x"].(int64))
+		switch in["y"] {
+		case int64(246):
+			u.group = 9 + (x-88)/70
+		case int64(322):
+			u.page = 1 + (x-185)/60
+		default:
+			return nil, errors.New("unexpected category")
+		}
+	case "poe2/stash-special":
+		counts := []any{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 3, 0, 15, 1, 0}
+		if u.fault == "unreadable-tier" {
+			counts[10] = nil
+		}
+		if in["grid"] != true {
+			out["counts"] = counts
+			break
+		}
+		cells := []snapshotObject{}
+		if u.page == 1 && counts[u.group-1] != nil {
+			for i := 0; i < counts[u.group-1].(int); i++ {
+				cells = append(cells, snapshotObject{"row": i/12 + 1, "column": i%12 + 1, "state": "OCCUPIED", "x": []int{89, 153, 218, 283, 348, 413, 477, 542, 607, 672, 737, 801}[i%12], "y": 489 + 65*(i/12)})
+			}
+		}
+		out["group"], out["page"], out["candidates"], out["measurement"] = u.group, u.page, cells, "ENDGAME_GRID"
+	case "poe2/snapshot-copy":
+		if err := u.copyPkg.ValidateInput(in); err != nil {
+			return nil, err
+		}
+		if u.page != 1 {
+			return nil, errors.New("copy on empty page")
+		}
+		u.copies++
+		if u.fault == "tier-miss" && u.copies == 1 {
+			return json.Marshal(snapshotObject{"status": "NO_UPDATE"})
+		}
+		return json.Marshal(snapshotDetail("換界石", "普通", fmt.Sprintf("換界石（階級 %d）", u.group), "品質: 10%"))
+	default:
+		return u.snapshotUI.Call(ctx, id, in)
+	}
+	return json.Marshal(out)
+}
+
+func TestPoE2DailyTiers(t *testing.T) {
+	pkg := loadPoE2Stream(t, "snapshot")
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	key := func(n string) *inputaction.Package {
+		p, e := inputaction.Load(filepath.Join(root, n))
+		if e != nil {
+			t.Fatal(e)
+		}
+		return p
+	}
+	point := func(n string) *pointeraction.Package {
+		p, e := pointeraction.Load(filepath.Join(root, n))
+		if e != nil {
+			t.Fatal(e)
+		}
+		return p
+	}
+	for _, tc := range []struct {
+		name           string
+		tiers          []any
+		budget, copies int
+		status, tab    string
+	}{
+		{"all", []any{11, 12, 13, 14, 15}, 128, 27, "COMPLETE", "COMPLETE"},
+		{"noncontiguous", []any{15, 11}, 9, 9, "COMPLETE", "PARTIAL"},
+		{"unreadable-tier", []any{11, 13}, 5, 0, "UNREADABLE", "PARTIAL"},
+		{"budget", []any{14, 12}, 3, 3, "BUDGET", "PARTIAL"},
+		{"tier-miss", []any{15}, 1, 1, "PARTIAL", "PARTIAL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := &snapshotUI{panel: "HUD", fault: tc.name, key: key("snapshot-key"), click: point("snapshot-click"), sectionClick: point("stash-section-click"), move: point("stash-move")}
+			u := &tierSnapshotUI{snapshotUI: base, group: 16, page: 2, copyPkg: key("snapshot-copy")}
+			base.nested = u
+			raw, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "tiers": tc.tiers, "maxProbes": tc.budget}, u, &fixtureReporter{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var report struct {
+				Stash struct {
+					Tabs []struct {
+						Result                        string
+						TierGroups, Items, Unresolved []snapshotObject
+					}
+				}
+			}
+			if err = json.Unmarshal(raw, &report); err != nil {
+				t.Fatal(err)
+			}
+			tab := report.Stash.Tabs[1]
+			if tab.Result != tc.tab || len(tab.TierGroups) != len(tc.tiers) || tab.TierGroups[0]["status"] != tc.status || u.copies != tc.copies || u.group != 16 || u.page != 2 {
+				t.Fatal(tab.Result, tab.TierGroups, u.copies, u.group, u.page)
+			}
+			if tc.name == "all" && (len(tab.Items) != 27 || tab.TierGroups[2]["identified"] != 0. || len(tab.Unresolved) != 0) {
+				t.Fatal(tab.TierGroups)
+			}
+			if tc.name == "tier-miss" && (len(tab.Items) != 0 || tab.Unresolved[0]["reason"] != "NO_UPDATE") {
+				t.Fatal(tab.Unresolved)
+			}
+		})
+	}
+}
+
+func TestPoE2TierSchema(t *testing.T) {
+	pkg := loadPoE2Stream(t, "snapshot")
+	for _, args := range []snapshotObject{
+		{"tiers": []any{}}, {"tiers": []any{11, 11}}, {"tiers": []any{0}}, {"tiers": []any{17}},
+		{"tiers": []any{true}}, {"tiers": []any{1.5}}, {"tiers": []any{"11"}},
+		{"tiers": []any{11}, "stashKind": "GUILD"}, {"tiers": []any{11}, "gemTab": 1},
+		{"tiers": []any{11}, "maxProbes": 129}, {"maxProbes": 1},
+		{"tiers": []any{11}, "endgame": snapshotObject{"tab": 1, "tabCount": 3, "layout": "FRAGMENTS", "groups": []any{1}, "maxProbes": 2}},
+	} {
+		args["expectedProcessId"], args["modifier"] = 7, "CTRL"
+		if pkg.ValidateInput(args) == nil {
+			t.Fatalf("accepted invalid scope %v", args)
+		}
+	}
+}

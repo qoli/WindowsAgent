@@ -16,6 +16,7 @@ from PIL import Image
 
 import windowsagent_client as agent
 import poe2_stream as stream
+import poe2_endgame as endgame
 from poe2_currency import capture_bytes, fixed_slots
 from poe2_rule import generation
 from poe2_ui import check_catalog
@@ -70,7 +71,7 @@ def copy_modifier():
     return modifier
 
 
-def invoke(capture, on_character, *, guild=False):
+def invoke(capture, on_character, *, guild=False, tiers=None, max_probes=128):
     # Only forward the PID and copy binding. No capture, path or PC identity
     # belongs in the public Action inputs.
     require(isinstance(capture, dict) and "foreground" in capture and "rule" in capture)
@@ -83,6 +84,10 @@ def invoke(capture, on_character, *, guild=False):
         "SNAPSHOT_STALE_CAPTURE",
     )
     inputs = {"expectedProcessId": pid, "modifier": copy_modifier()}
+    if tiers is not None:
+        require(not guild, "SNAPSHOT_TIERS")
+        check_catalog(ACTION, rule, observed)
+        inputs.update(tiers=tiers, maxProbes=max_probes)
     if guild:
         check_catalog(ACTION, rule, observed)
         inputs["stashKind"] = "GUILD"
@@ -156,7 +161,24 @@ def snapshot(inputs, *, run=invoke, capture=capture_native):
             "invocationId": ref,
         }
 
-    report = run(inputs, on_character)
+    tiers = None
+    # Also accept native capture metadata extended in place with the tier options.
+    if isinstance(inputs, dict) and "foreground" in inputs and "tiers" in inputs:
+        frame_inputs = dict(inputs)
+        inputs = {k: frame_inputs.pop(k) for k in ("tiers", "maxProbes", "tab", "tabCount") if k in frame_inputs}
+        inputs["capture"] = frame_inputs
+    if isinstance(inputs, dict) and ("capture" in inputs or "tiers" in inputs or "maxProbes" in inputs):
+        fields(inputs, ["capture", "tiers"], ["maxProbes", "tab", "tabCount"])
+        tiers, budget = inputs["tiers"], inputs.get("maxProbes", 128)
+        endgame.tier_scope(tiers, budget)
+        if "tab" in inputs or "tabCount" in inputs:
+            require("tab" in inputs and "tabCount" in inputs, "ENDGAME_SCOPE")
+            spec = dict(layout="WAYSTONES", tab=inputs["tab"], tabCount=inputs["tabCount"],
+                        groups=tiers, maxProbes=budget)
+            return endgame.run(dict(capture=inputs["capture"], endgame=spec))
+        report = run(inputs["capture"], on_character, tiers=tiers, max_probes=budget)
+    else:
+        report = run(inputs, on_character)
     ref = report["invocationId"]
     data = report["output"]
     fields(data, ["characterImage", "stash"])
@@ -193,6 +215,25 @@ def snapshot(inputs, *, run=invoke, capture=capture_native):
         "SNAPSHOT_TAB_RESULTS",
         ref,
     )
+    if tiers is not None:
+        coverage = []
+        for tab in tabs:
+            if tab["layout"] != "WAYSTONES":
+                continue
+            require("tierGroups" in tab, "SNAPSHOT_TIERS_MISSING", ref)
+            counts = tab["sections"][0]["counts"]
+            counters = [(g["row"] - 1) * 8 + g["column"] for g in tab["unresolved"] if g["reason"] == "COUNTER"]
+            require(counters == [i for i, n in enumerate(counts, 1) if i not in tiers and n != 0],
+                    "SNAPSHOT_TIER_COUNTERS", ref)
+            scope = dict(tab=tab["index"], groups=tab["tierGroups"], counts=counts, items=tab["items"],
+                         unresolved=[g for g in tab["unresolved"] if g["reason"] != "COUNTER"])
+            summary = endgame.waystones(scope, tiers, budget, ref)
+            require(tab["result"] == ("PARTIAL" if tab["unresolved"] else summary["result"]),
+                    "SNAPSHOT_TIER_RESULT", ref)
+            budget -= summary["probes"]
+            coverage.append(summary)
+        require(coverage, "SNAPSHOT_WAYSTONES_NOT_FOUND", ref)
+        stash["waystoneCoverage"] = coverage
     if desc is None:
         require(index is None and not currency_tabs, "SNAPSHOT_NO_IMAGE", ref)
     else:

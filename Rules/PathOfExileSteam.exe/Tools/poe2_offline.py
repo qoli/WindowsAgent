@@ -174,6 +174,8 @@ def save_snapshot(name, panel):
             },
         },
     }
+    if "waystoneCoverage" in stash:
+        result["stash"]["waystoneCoverage"] = stash["waystoneCoverage"]
     save_json(dest / "snapshot.json", result)
     save_json(
         data / "poe_character.json",

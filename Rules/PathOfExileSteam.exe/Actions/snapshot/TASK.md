@@ -208,6 +208,24 @@ width or height is assigned to the unresolved origin. Never treat this
 evidence as a verified item or a withdrawal target. Keep other items and
 pages subject to the normal final occupancy and selection checks.
 
+## Optional personal snapshot tiers
+
+Pass tiers as a nonempty ordered array of distinct integers 1–16 for a
+full personal scan. Exclude guild, gemTab and endgame. Optional maxProbes
+requires tiers and limits Waystone copies across all tabs to 1–128
+(default 128) within the existing global budget. Omission of tiers keeps
+the counter overview. Without a WAYSTONES tab fail SNAPSHOT_WAYSTONES_NOT_FOUND.
+
+On every WAYSTONES section 1 use the same group traversal, count and
+restoration checks as the targeted scan below. Report tierGroups in
+request order, restoredGroup and restoredPage. Preserve all 16 counts.
+Return item sections and fingerprints once per physical group/page/row/column
+in items. Keep positional gaps under unresolved and unrequested nonzero or
+unreadable counters as COUNTER. Incomplete requested tiers keep the page
+PARTIAL even without a positional gap. The Harness validates copied tier
+against group, reports requested coverage separately and retains raw text.
+No second scan, automatic retry, transfer or expansion of tablet counters.
+
 ## Targeted endgame inventory
 
 The optional endgame object excludes gemTab and the full scan. Require the

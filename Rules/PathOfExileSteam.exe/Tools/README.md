@@ -219,6 +219,16 @@ IP to `CTRL` or `WIN_AS_CTRL`. Use mode 0600. A PC without an entry uses
 standard Ctrl. A malformed setting stops the request. Never probe keys or
 change bindings on a failed scan. The file contains no input permissions.
 
+For a personal snapshot including individual T11–15 maps, use one call.
+
+```sh
+jq '{capture:.,tiers:[11,12,13,14,15]}' frame.json | Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot
+```
+
+Distinct nonconsecutive tiers are valid. See the [tier examples](../Skills/poe2-snapshot/SKILL.md#waystone-and-tablet-inventory)
+for copy budgets, coverage, raw sections and the separate pinned-tab option.
+Raw frame input keeps the original count overview.
+
 For a guild scan, open 公會倉庫 in keyboard mode with the horizontal tabs visible.
 Pass the fresh native capture directly to `harness.sh guild-snapshot`.
 It selects `stashKind=GUILD` on the same snapshot Action. A successful

@@ -422,6 +422,22 @@ def scan(p, inputs, budget):
         row["result"] = "UNSUPPORTED"
     elif kind == "GEMS_VISIBLE":
         after, probes = scan_gems(p, row, inputs["modifier"], budget)
+    elif kind == "WAYSTONES" and "tiers" in inputs:
+        if p["section"] != 1 or p["inputMode"] != "KEYBOARD":
+            fail("SNAPSHOT_ENDGAME_ENTRY")
+        request = dict(groups=inputs["tiers"], maxProbes=min(budget, inputs["maxProbes"]))
+        after, data, probes = read_groups(p, request, inputs["modifier"])
+        # Keep every unopened positive or unreadable badge as a page gap.
+        # Requested tiers have their own coverage verdict, including BUDGET.
+        missing = data["unresolved"]
+        for i, count in enumerate(data["counts"]):
+            if count != 0 and i+1 not in inputs["tiers"]:
+                missing.append(dict(section=1, row=i//8+1, column=i%8+1, reason="COUNTER"))
+        summary = dict(section=1, measurement="COUNTERS", checked=16, counts=data["counts"],
+                       capturedAt=data["capturedAt"], verifiedAt=data["verifiedAt"])
+        row.update(items=data["items"], unresolved=missing, sections=[summary], tierGroups=data["groups"],
+                   restoredGroup=data["restoredGroup"], restoredPage=data["restoredPage"],
+                   result="PARTIAL" if missing else data["result"])
     elif kind in SECTIONS:
         p, probes = scan_sections(p, row, inputs["modifier"], budget)
     else:
@@ -546,10 +562,18 @@ def endgame(ctx, pid):
     section = 1 if request["layout"] == "WAYSTONES" else 2
     if p["inputMode"] != "KEYBOARD" or p["selected"] != request["tab"] or p["tabCount"] != request["tabCount"] or p["layout"] != request["layout"] or p["section"] != section:
         fail("SNAPSHOT_ENDGAME_ENTRY")
+    _, data, used = read_groups(p, request, ctx.inputs["modifier"])
+    event("END", data["result"], p["selected"], used)
+    return dict(endgame=data, processId=pid, source="resident-wgc", elapsedMs=task.elapsed_milliseconds())
+
+def read_groups(p, request, modifier):
+    pid, section = p["processId"], p["section"]
     args = dict(layout=p["layout"], section=section)
     first = fresh(pid, action.call(id="poe2/stash-special", inputs=args), p["capturedAt"])
     counts = first["counts"]
     items, gaps, reports, used = [], [], [], 0
+    if len(counts) != (16 if p["layout"] == "WAYSTONES" else 9):
+        fail("SNAPSHOT_ENDGAME_COUNTS")
     original = endgame_view(p, counts, first["capturedAt"])
     view = original
     for group in request["groups"]:
@@ -574,7 +598,7 @@ def endgame(ctx, pid):
             seen += len([c for c in cells if c["state"] == "OCCUPIED"])
             if seen > total:
                 fail("SNAPSHOT_ENDGAME_COUNT_CONFLICT")
-            used += special_items(pid, section, cells, ctx.inputs["modifier"], request["maxProbes"]-used, items, gaps, endgame=view)
+            used += special_items(pid, section, cells, modifier, request["maxProbes"]-used, items, gaps, endgame=view)
             last = endgame_view(p, counts, view["capturedAt"], group, page)
             if last["candidates"] != cells:
                 fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
@@ -591,11 +615,10 @@ def endgame(ctx, pid):
     final = verify_section(p, section, last["capturedAt"])
     complete = all([r["status"] == "COMPLETE" for r in reports]) if reports else None not in counts
     result = "COMPLETE" if complete else "PARTIAL"
-    event("END", result, p["selected"], used)
     data = dict(layout=p["layout"], tab=p["selected"], counts=counts, groups=reports, items=items,
                 unresolved=gaps, result=result, capturedAt=first["capturedAt"], verifiedAt=final["capturedAt"],
                 restoredGroup=last["group"], restoredPage=last["page"])
-    return dict(endgame=data, processId=pid, source="resident-wgc", elapsedMs=task.elapsed_milliseconds())
+    return final, data, used
 
 def guild_ready(current):
     for attempt in range(6):
@@ -667,15 +690,23 @@ def main(ctx):
     reverse = current["selected"]-1 > n-current["selected"]
     order = range(n, 0, -1) if reverse else range(1, n+1)
     pages, currency, probes = [], 0, 0
+    remaining = ctx.inputs.get("maxProbes", 128)
     for index in order:
         current = navigate(current, index)
-        current, page, used = scan(current, ctx.inputs, 1024-probes)
+        options = ctx.inputs
+        if current["layout"] == "WAYSTONES" and "tiers" in options:
+            options = dict(options, maxProbes=remaining)
+        current, page, used = scan(current, options, 1024-probes)
+        if "tierGroups" in page:
+            remaining -= used
         probes += used
         pages.append(page)
         if page["layout"] == "CURRENCY":
             if currency:
                 fail("SNAPSHOT_CURRENCY_NOT_UNIQUE")
             currency = index
+    if "tiers" in ctx.inputs and not any(["tierGroups" in page for page in pages]):
+        fail("SNAPSHOT_WAYSTONES_NOT_FOUND")
     if reverse:
         pages = pages[::-1]
     descriptor = None

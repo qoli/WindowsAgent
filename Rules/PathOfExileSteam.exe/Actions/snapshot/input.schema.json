@@ -4,13 +4,18 @@
   "additionalProperties": false,
   "if": {"required":["stashKind"],"properties":{"stashKind":{"const":"GUILD"}}},
   "then": {"not":{"anyOf":[{"required":["endgame"]},{"required":["gemTab"]}]}},
-  "dependentSchemas": {"extentPolicy": {"properties": {"endgame":false,"gemTab":false}}},
+  "dependentRequired": {"maxProbes":["tiers"]},
+  "dependentSchemas": {
+    "tiers": {"properties":{"endgame":false,"gemTab":false,"stashKind":{"const":"PERSONAL"}}},
+    "extentPolicy": {"properties": {"endgame":false,"gemTab":false}}},
   "not": {"required": ["endgame", "gemTab"]},
   "required": [
     "expectedProcessId",
     "modifier"
   ],
   "properties": {
+    "tiers": {"type":"array","uniqueItems":true,"minItems":1,"maxItems":16,"items":{"type":"integer","minimum":1,"maximum":16}},
+    "maxProbes": {"type":"integer","minimum":1,"maximum":128},
     "extentPolicy": {"enum":["DATA_GRID","ML_GRID"]},
     "stashKind": {"enum":["PERSONAL","GUILD"]},
     "endgame": {"type": "object", "additionalProperties": false, "required": ["layout", "tab", "tabCount", "groups", "maxProbes"], "properties": {"layout": {"enum": ["WAYSTONES", "FRAGMENTS"]}, "tab": {"type": "integer", "minimum": 1, "maximum": 24}, "tabCount": {"type": "integer", "minimum": 1, "maximum": 24}, "groups": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 16}, "minItems": 0, "maxItems": 16, "uniqueItems": true}, "maxProbes": {"type": "integer", "minimum": 1, "maximum": 128}}, "if": {"properties": {"layout": {"const": "FRAGMENTS"}}}, "then": {"properties": {"groups": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 9}, "minItems": 0, "maxItems": 9}}}},

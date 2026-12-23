@@ -1,6 +1,6 @@
 ---
 name: poe2-snapshot
-description: Scan an open 公會倉庫 (guild stash) separately, or refresh the character, stash item descriptions and Currency snapshot in one stream, read saved item details for offline review, or count fixed Currency slots.
+description: Read selected Waystone tiers (換界石階級) and modifiers in a personal snapshot, scan an open 公會倉庫 (guild stash) separately, or refresh the character, stash item descriptions and Currency snapshot in one stream, read saved item details for offline review, or count fixed Currency slots.
 ---
 
 For targeted cut support or uncut gem lookup use [poe2-gems](../poe2-gems/SKILL.md).
@@ -96,6 +96,48 @@ Rules/PathOfExileSteam.exe/Tools/harness.sh currency < frame.json
 See [coverage and fixed-slot reading](references/evidence.md) for details.
 
 ## Waystone and tablet inventory
+
+For a daily personal snapshot with map descriptions, use the same
+[personal prerequisites](#take-a-personal-snapshot) and one stream.
+Supply a nonempty array of distinct integer tiers from 1 through 16.
+The stream finds WAYSTONES itself. No manual page loop or second request.
+Omit the wrapper to retain the usual counts-only behavior for Waystones.
+
+```sh
+jq '{capture:., tiers:[11,12,13,14,15]}' frame.json |
+  Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot
+```
+
+For a disjoint set use e.g. `tiers:[15,11,13]`. Optional `maxProbes`
+limits Waystone copies across the stream to 1–128 (default 128). The
+full scan still shares the 1024-copy limit. A group that cannot fit
+is skipped whole. Later smaller groups may fit. Do not automatically retry.
+
+Read and save the character snapshot as usual. In `stash.waystoneCoverage`
+each tab reports expected, identified and result for the requested scope.
+Each entry in tiers reports tier, count, identified, missing, empty, pages
+and status. COMPLETE with empty true means verified zero. UNREADABLE
+means an unknown count, BUDGET means skipped, PARTIAL means missing
+details or unresolved evidence. A counter alone never proves a positive
+tier complete. For example, counts 8/3/0/15/1 need 27 identified items
+distributed exactly that way with no gaps. Other categories can keep
+the overall stash PARTIAL. Read the matching WAYSTONES tab's items
+directly for tier, name, rarity, group, page, row, column, fingerprint,
+sections, properties, modifiers and corruptedMarker. Keep equal items at
+distinct positions. Inspect unresolved for specific missing copies.
+
+For **only** the requested tiers on an already verified open WAYSTONES
+section 1, follow the targeted prerequisites below. Include both observed
+tab and tabCount. Example only for tab 8 of 18.
+
+```sh
+jq '{capture:., tiers:[11,14], tab:8, tabCount:18, maxProbes:32}' frame.json |
+  Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot
+```
+
+This uses the existing endgame stream and private archive. Read
+`waystoneCoverage`, `output.endgame.items` and `json_path`. No character
+snapshot is produced. Never supply tab coordinates for the daily scan.
 
 For saved full snapshots read WAYSTONES section 1 and FRAGMENTS section 2
 in tabs[].sections[].counts. Entries are one-based tiers I–XVI or the nine
