@@ -412,7 +412,7 @@ def scan(p, inputs, budget):
         if kind in ["NORMAL", "QUAD"]:
             request["expectedTab"] = {"index": index, "count": p["tabCount"]}
             request["itemDetails"] = True
-            request["extentPolicy"] = "ML_GRID"
+            request["extentPolicy"] = inputs.get("extentPolicy", "DATA_GRID")
             request["maxInteriorProbes"] = 4
         if "stashKind" in p:
             request["stashKind"] = p["stashKind"]
@@ -438,24 +438,38 @@ def scan(p, inputs, budget):
                 row.update(result="PARTIAL", reason=report["reason"], verifiedAt=after["capturedAt"])
                 event("VERIFY", report["reason"], index, probes)
                 return after, row, probes
-            if report.get("extentPolicy") != request["extentPolicy"] or "landingPlan" not in report:
+            if (report.get("extentPolicy") != request["extentPolicy"] or
+                ("landingPlan" in report) != (request["extentPolicy"] == "ML_GRID")):
                 fail("SNAPSHOT_SCAN_SOURCE")
-            row["landingPlan"] = report["landingPlan"]
+            if "landingPlan" in report:
+                row["landingPlan"] = report["landingPlan"]
+            else:
+                row["extentPolicy"] = "DATA_GRID"
         items, unresolved, interior = [], [], 0
         for cell in report["cells"]:
             if "interiorProbe" in cell:
                 interior += 1
-            if "extentConflict" in cell:
+            if cell.get("unresolved") and "extentConflict" not in cell and cell.get("copy") == "FRESH":
+                if report["result"] != "PARTIAL":
+                    fail("SNAPSHOT_SCAN_SOURCE")
+                evidence = {k: cell[k] for k in ["itemClass", "rarity", "name", "sections", "fingerprint", "stackSize", "stackLimit"] if k in cell}
+                unresolved.append(dict(row=cell["row"], column=cell["column"], reason="UNVERIFIED_EXTENT",
+                                       state=cell["state"], evidence=evidence))
+            elif "extentConflict" in cell:
                 if report["result"] != "PARTIAL" or not cell.get("unresolved") or cell.get("copy") != "FRESH":
                     fail("SNAPSHOT_SCAN_SOURCE")
                 evidence = {k: cell[k] for k in ["itemClass", "rarity", "name", "sections", "fingerprint", "stackSize", "stackLimit"] if k in cell}
                 unresolved.append(dict(row=cell["row"], column=cell["column"], reason="CLASS_EXTENT_MISMATCH",
                                        state=cell["state"], extentConflict=cell["extentConflict"], evidence=evidence))
             elif cell.get("copy") == "FRESH":
-                items.append({k: v for k, v in cell.items() if k not in ["copy", "state", "classWitness", "mlExtent", "interiorProbe"]})
+                items.append({k: v for k, v in cell.items() if k not in ["copy", "state", "classWitness", "mlExtent", "dataExtent", "interiorProbe"]})
             elif cell.get("unresolved") or cell.get("copy") == "NO_UPDATE":
                 unresolved.append({"row": cell["row"], "column": cell["column"], "reason": cell.get("copy", "EXTENT")})
         probes = len(items)+len(unresolved)+interior
+        if request.get("extentPolicy") == "DATA_GRID":
+            if report["probes"] < probes:
+                fail("SNAPSHOT_SCAN_SOURCE")
+            probes = report["probes"]
         if interior > request.get("maxInteriorProbes", 0) or probes > budget:
             fail("SNAPSHOT_ITEM_LIMIT")
         row.update(result=report["result"], items=items, unresolved=unresolved, slotsChecked=len(report["cells"]))

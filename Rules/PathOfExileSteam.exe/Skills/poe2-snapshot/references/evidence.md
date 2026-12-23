@@ -1,5 +1,13 @@
 # Snapshot coverage
 
+On NORMAL and QUAD pages, DATA_GRID visits uncovered occupied and uncertain
+cells in row order. A fresh copy plus known dimensions can cover several
+cells. Identical fingerprints at different verified origins count separately.
+UNVERIFIED_EXTENT preserves a copy under unresolved without a confirmed
+footprint. Exclude it from totals and transfers and report the gap. A missed
+copy on UNKNOWN does not establish empty space. Archived ML_GRID pages may
+include a landingPlan. Never count proposals as verified items.
+
 For a guild report read the exact saved `stash.json_path` returned by
 `guild-snapshot`. Its root has `stashKind: GUILD`, `tabs`, `itemCoverage`,
 `verifiedAt` and invocation evidence. This is a dated view of shared items.

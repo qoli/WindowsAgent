@@ -9,6 +9,11 @@ import prepare
 
 
 class ModelTests(unittest.TestCase):
+    def test_data_grid_dimensions_match_reviewed_table(self):
+        actions = prepare.MODEL.parent.parent
+        fixed = prepare.literal(actions / "stash-scan/main.star", "FIXED_EXTENTS")
+        self.assertEqual(prepare.literal(actions / "item-dimensions/main.star", "FIXED_EXTENTS"), fixed)
+
     def test_size_penalty_uses_the_number_of_measured_bits(self):
         counts = {30 * w * h for w in (1, 2) for h in range(1, 5) if w == 2 or h > 2}
         counts.update((50, 100, 96, 192))

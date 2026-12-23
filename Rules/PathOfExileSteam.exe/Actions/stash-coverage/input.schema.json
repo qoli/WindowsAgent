@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "size",
+    "index",
+    "width",
+    "height",
+    "mask"
+  ],
+  "properties": {
+    "size": {
+      "enum": [
+        12,
+        24
+      ]
+    },
+    "index": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 576
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4
+    },
+    "mask": {
+      "type": "string",
+      "pattern": "^[EOUC]+$",
+      "minLength": 144,
+      "maxLength": 576
+    }
+  }
+}

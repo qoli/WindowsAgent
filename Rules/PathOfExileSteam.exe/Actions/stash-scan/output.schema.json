@@ -16,7 +16,10 @@
   "oneOf": [
     {
       "required": ["cells", "occupied", "empty", "unknown", "copied"],
-      "properties": {"reason": false, "probes": false}
+      "properties": {"reason": false},
+      "if": {"required":["extentPolicy"],"properties":{"extentPolicy":{"const":"DATA_GRID"}}},
+      "then": {"required":["probes"],"properties":{"mode":{"const":"ITEMS"},"layout":{"enum":["NORMAL","QUAD"]}}},
+      "else": {"properties":{"probes":false,"cells":{"items":{"properties":{"dataExtent":false}}}}}
     },
     {
       "required": ["reason", "probes", "verifiedGrid"],
@@ -34,7 +37,7 @@
       "type": "object", "additionalProperties": false,
       "required": ["source", "measuredRow", "measuredColumn", "measuredAt", "measuredWidth", "measuredHeight", "expectedWidth", "expectedHeight"],
       "properties": {
-        "source": {"enum": ["MEASURE", "CLASS_GRID", "ML_GRID"]},
+        "source": {"enum": ["MEASURE", "CLASS_GRID", "ML_GRID", "DATA_GRID"]},
         "measuredRow": {"type": "integer", "minimum": 1, "maximum": 24},
         "measuredColumn": {"type": "integer", "minimum": 1, "maximum": 24},
         "measuredAt": {"type": "string", "minLength": 1, "maxLength": 48},
@@ -87,7 +90,7 @@
   "properties": {
     "reason": {"const": "OCCUPANCY_CHANGED"},
     "probes": {"type": "integer", "minimum": 0, "maximum": 1024},
-    "extentPolicy": {"enum": ["CLASS_GRID", "ML_GRID"]},
+    "extentPolicy": {"enum": ["CLASS_GRID", "ML_GRID", "DATA_GRID"]},
     "landingPlan": {"$ref": "#/$defs/landingPlan"},
     "gemContinuationRow": {"type": "integer", "minimum": 2, "maximum": 7},
     "verifiedGrid": {
@@ -167,6 +170,7 @@
         ],
         "properties": {
           "extentConflict": {"$ref": "#/$defs/extentConflict"},
+          "dataExtent": {"const": true},
           "mlExtent": {"const": true},
           "classWitness": {"type": "integer", "minimum": 1, "maximum": 575},
           "interiorProbe": {
@@ -258,6 +262,10 @@
         "if": {"required": ["mlExtent"]},
         "then": {"required": ["itemClass", "width", "height", "copy"], "properties": {"copy": {"const": "FRESH"}, "state": {"const": "OCCUPIED"}}},
         "dependentSchemas": {
+          "dataExtent": {
+            "required": ["itemClass", "width", "height", "copy", "sections"],
+            "properties": {"copy":{"const":"FRESH"},"state":{"enum":["OCCUPIED","UNKNOWN"]},"classWitness":false,"mlExtent":false,"interiorProbe":false}
+          },
           "extentConflict": {
             "required": ["unresolved", "sections", "width", "height"],
             "properties": {"state": {"enum": ["UNKNOWN", "OCCUPIED"]}}

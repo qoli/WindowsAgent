@@ -6,6 +6,28 @@ Explicit stashKind GUILD requires ITEMS, expectedTab and itemDetails on NORMAL o
 
 For guild ITEMS only, if the final fresh sweep changes cell states, require identical geometry and reverify the foreground PID, guild title, layout, selection and count on a newer frame. Emit OCCUPANCY_CHANGED and return PARTIAL with that reason, probes and timing evidence. Discard all cells, counts and the landing plan. All other failures remain terminal, including personal occupancy changes.
 
+## DATA_GRID on personal and guild pages
+
+Use ITEMS with expectedTab, itemDetails true, modifier, expectedProcessId
+and maxProbes on NORMAL or QUAD. DATA_GRID overrides the measurement-first
+order below. No image profiles or stash-plan. Visit the first uncovered
+OCCUPIED or UNKNOWN cell in row-major order, wait 140 ms after verified
+movement and copy once. Retain the raw occupancy even after resolving it.
+Use item-dimensions on the exact fresh class, caching only the dimension
+decision within this scan. stash-coverage checks the proposed rectangle
+against page bounds, previously covered cells, empty cells and uncertain
+origins. A verified dataExtent covers both occupied and uncertain cells.
+Adjacent identical descriptions still require distinct origin copies.
+
+For missing text, mixed or unknown sizes and geometry conflicts, require
+guarded corner measurement with the existing bounded observation rules.
+A missing read never establishes an empty cell. Permit the same bounded
+interior probes as ML_GRID. Retain unverified fresh details as unresolved.
+Reject persistent overlap, out-of-grid and confirmed empty conflicts.
+A contradicted fixed class invalidates prior dataExtent claims for that class.
+Report probes including repositioning. Preserve the final independent
+occupancy and panel checks. This decision never authorizes a transfer.
+
 ## Personal stash
 
 A single interruptible stream owns the scan. Require the unobscured, settled
@@ -88,7 +110,7 @@ missing headers require MEASURE. An unresolved measurement or missing
 final copy stays PARTIAL. Never reuse a witness across
 pages, infer a header, or skip the final independent sweep and panel check.
 
-CLASS_GRID and ML_GRID may explicitly set maxInteriorProbes (1–4 per page).
+DATA_GRID, CLASS_GRID and ML_GRID may explicitly set maxInteriorProbes (1–4 per page).
 For a successful NO_UPDATE response at a physically measured multi-cell
 item, require the entire rectangle OCCUPIED. If budget remains, hover
 its distinct bottom-right cell once (INTERIOR_HOVER). Require a newer

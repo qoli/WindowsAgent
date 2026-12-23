@@ -297,7 +297,8 @@ def measure(layout, pid, entry, slots, covered, index, copied, previous, detaile
                 first_gap = dict(layout=layout, tab=detailed_tab, row=row, column=col, width=width, height=height,
                                  reason="EMPTY", conflictRow=conflict[1], conflictColumn=conflict[2], capturedAt=previous)
                 # Same pointer, full footprint and upper/left origin guards, no second copy.
-                request = dict(layout=layout, row=row, column=col, checkOrigin=True)
+                if not corners:
+                    request = dict(layout=layout, row=row, column=col, checkOrigin=True)
         if not width or not height:
             return False, previous, 0
     return claim(entry, slots, covered, width, height), previous, 0
@@ -351,6 +352,24 @@ def read_interior(layout, pid, entry, dest, index, copied, inputs, previous, cor
     proof["status"] = result["status"]
     return result, stamp
 
+def data_claim(result, entry, index, size, mask, dimensions, covered, conflicts):
+    if result["status"] != "FRESH":
+        return False
+    kind = result["fields"][0]
+    if kind not in dimensions:
+        dimensions[kind] = action.call(id="poe2/item-dimensions", inputs=dict(itemClass=kind))
+    shape = dimensions[kind]
+    if shape["source"] == "MEASURE" or kind in conflicts:
+        return False
+    area = action.call(id="poe2/stash-coverage", inputs=dict(size=size, index=index,
+        width=shape["width"], height=shape["height"], mask="".join(mask)))
+    if area["result"] != "CLAIM":
+        return False
+    for j in area["indices"]:
+        covered[((j-1)//size+1, (j-1)%size+1)] = True
+    entry.update(width=shape["width"], height=shape["height"], dataExtent=True)
+    return True
+
 def main(ctx):
     mode, layout = ctx.inputs["mode"], ctx.inputs["layout"]
     progress("INITIAL", 0, 0)
@@ -362,6 +381,7 @@ def main(ctx):
     detailed_tab = expected["index"] if ctx.inputs.get("itemDetails") else 0
     policy = ctx.inputs.get("extentPolicy")
     ml = policy == "ML_GRID"
+    data = policy == "DATA_GRID"
     first = sweep(layout, panel=panel, profiles=ml)
     pid = first["processId"]
     if mode == "ITEMS" and pid != ctx.inputs["expectedProcessId"]:
@@ -384,6 +404,10 @@ def main(ctx):
     interior_left = ctx.inputs.get("maxInteriorProbes", 0)
     latest = first["latest"]
     slots = {(s["row"], s["column"]): s["state"] for s in first["cells"]} if mode == "ITEMS" else {}
+    dimensions = {}
+    if data:
+        size = 24 if layout == "QUAD" else 12
+        mask = [s["state"][0] for s in first["cells"]]
     partial = False
     for i, slot in enumerate(first["cells"]):
         entry = {"row": slot["row"], "column": slot["column"], "state": slot["state"]}
@@ -410,7 +434,13 @@ def main(ctx):
             result = None
             resolved = mode != "ITEMS"
             corners = False
-            if policy:
+            if data:
+                # Even an uncertain cell gets a real landing and a fresh copy.
+                task.sleep(milliseconds=140)
+                result = copy_slot(point, ctx.inputs, i+1, copied)
+                resolved = data_claim(result, entry, i+1, size, mask, dimensions, covered, conflicts)
+                progress("DATA_GRID" if resolved else "MEASURE", i+1, copied)
+            elif policy:
                 # Always confirm the new hover before a short quad step.
                 adjacent = layout == "QUAD" and last_origin == (slot["row"], slot["column"]-1)
                 last_origin = (slot["row"], slot["column"])
@@ -450,7 +480,7 @@ def main(ctx):
                 # A missing header cannot validate a proposed size. Dense art
                 # can hide a whole end cell, so measure both outer corners
                 # before marking a smaller solid fragment as a separate item.
-                corners = bool(ml and detailed_tab and not probe_middle and result and result["status"] == "NO_UPDATE")
+                corners = data or bool(ml and detailed_tab and not probe_middle and result and result["status"] == "NO_UPDATE")
                 budget = {"left": ctx.inputs["maxProbes"]-probes}
                 resolved, latest, gap = measure(layout, pid, entry, slots, covered, i+1, copied, latest, detailed_tab, probe_middle, budget, corners)
                 probes = ctx.inputs["maxProbes"]-budget["left"]
@@ -462,7 +492,15 @@ def main(ctx):
                     if result["status"] == "FRESH" and result["fields"][0] == "胸甲" and FIXED_EXTENTS["胸甲"] == (2, 3):
                         resolved = claim(entry, slots, covered, 2, 3)
                         progress("ARMOUR_GAP", i+1, copied)
+            if data and resolved:
+                for y in range(entry["height"]):
+                    for x in range(entry["width"]):
+                        mask[i+y*size+x] = "C"
             if not resolved:
+                if data:
+                    project(entry, result)
+                    if result["status"] == "FRESH":
+                        copied += 1
                 entry["unresolved"] = True
                 partial = True
             else:
@@ -479,7 +517,7 @@ def main(ctx):
                 if not project(entry, result):
                     partial = True
                 if result["status"] == "FRESH":
-                    if policy and "classWitness" not in entry and "mlExtent" not in entry:
+                    if policy and "dataExtent" not in entry and "classWitness" not in entry and "mlExtent" not in entry:
                         kind = entry["itemClass"]
                         if kind in FIXED_EXTENTS:
                             if (entry["width"], entry["height"]) != FIXED_EXTENTS[kind]:
@@ -529,8 +567,8 @@ def main(ctx):
         # Earlier predictions relying on a contradicted class are uncertain too.
         for cell in cells:
             conflict = conflicts.get(cell.get("itemClass"))
-            if conflict and ("mlExtent" in cell or "classWitness" in cell):
-                source = "ML_GRID" if "mlExtent" in cell else "CLASS_GRID"
+            if conflict and ("mlExtent" in cell or "classWitness" in cell or "dataExtent" in cell):
+                source = "DATA_GRID" if "dataExtent" in cell else ("ML_GRID" if "mlExtent" in cell else "CLASS_GRID")
                 cell.update(unresolved=True, extentConflict=dict(conflict, source=source))
     result = "PARTIAL" if partial or (unknown and mode != "ITEMS") else "COMPLETE"
     progress(result, len(cells), copied)
@@ -541,6 +579,8 @@ def main(ctx):
               "elapsedMs": task.elapsed_milliseconds()}
     if policy:
         report["extentPolicy"] = policy
+    if data:
+        report["probes"] = probes
     if ml:
         report["landingPlan"] = plan
     if "gemContinuationRow" in first:

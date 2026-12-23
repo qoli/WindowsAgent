@@ -9,7 +9,7 @@
   "properties": {
     "stashKind": {"const":"GUILD"},
     "itemDetails": {"const": true},
-    "extentPolicy": {"enum": ["CLASS_GRID", "ML_GRID"]},
+    "extentPolicy": {"enum": ["CLASS_GRID", "ML_GRID", "DATA_GRID"]},
     "maxInteriorProbes": {"type": "integer", "minimum": 1, "maximum": 4},
     "expectedTab": {
       "type": "object", "additionalProperties": false,
@@ -52,6 +52,10 @@
       "maximum": 1024
     }
   },
+  "allOf": [{
+    "if": {"required": ["extentPolicy"], "properties": {"extentPolicy": {"const": "DATA_GRID"}}},
+    "then": {"required": ["itemDetails", "expectedTab"]}
+  }],
   "dependentRequired": {"stashKind": ["expectedTab","itemDetails"], "itemDetails": ["expectedTab"], "maxInteriorProbes": ["extentPolicy", "expectedTab"]},
   "if": {"required": ["expectedTab"]},
   "then": {"properties": {"mode": {"const": "ITEMS"}, "layout": {"enum": ["NORMAL", "QUAD"]}}},

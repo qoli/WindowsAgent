@@ -41,6 +41,7 @@
             "INITIAL",
             "PLAN",
             "ML_GRID",
+            "DATA_GRID",
             "ARMOUR_GAP",
             "ML_SIZE",
             "HOVER",

@@ -90,16 +90,17 @@ Omit `gemTab` for a full snapshot.
    sweeps as the navigation postcondition only when newer than the final
    sweep, with the same PID, layout, selection and count. No extra frame
    intervenes between that check and the next navigation decision.
-   For NORMAL and QUAD require ML_GRID and preserve the scanner's
-   pre-copy landingPlan separately from the items. Its proposed points,
-   sizes and classes describe the first sweep. Only a fresh foreground-bound
-   fixed class matching a predicted size and fully occupied rectangle can
-   confirm an extent. A predicted class must agree or remain UNKNOWN.
-   Other rectangles require individual hover
-   measurement. Require two resident WGC grid sweeps. Allow up to four distinct interior probes
-   per page on measured multi-cell items with NO_UPDATE. Count them in the
-   overall probe budget. The child report retains the original status,
-   new position, frame evidence and confirmed ML extents.
+   For NORMAL and QUAD the default extentPolicy is DATA_GRID for both
+   personal and guild snapshots. Visit each uncovered OCCUPIED or UNKNOWN
+   centre in row-major order. Use the fresh copy and fixed dimensions
+   before measuring ambiguous extents. Report extentPolicy on the page.
+   Preserve fresh copies without verified dimensions under unresolved
+   with reason UNVERIFIED_EXTENT and their evidence. Never count them as items.
+   Explicit extentPolicy ML_GRID retains the original image planning path
+   and landingPlan for comparison. Neither policy silently switches to the other.
+   Require two independent grid sweeps. Allow at most four distinct interior
+   probes per page on measured multi-cell items with NO_UPDATE. Charge the
+   DATA_GRID child's complete probe count, including repositioning.
    Keep distinct adjacent
    identical items. Verify occupancy again after parking. A skipped or
    unsupported layout, unreadable cell, unverified extent or incomplete view

@@ -307,6 +307,24 @@
       },
       "registrableAs": []
     },
+    "poe2/item-dimensions": {
+      "path": "Actions/item-dimensions",
+      "runtime": "windows-pure-decision-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/stash-coverage": {
+      "path": "Actions/stash-coverage",
+      "runtime": "windows-pure-decision-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/stash-plan": {
       "path": "Actions/stash-plan",
       "runtime": "windows-pure-decision-v1",

@@ -388,19 +388,34 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			return nil, errors.New("used the single-page reader for a scrolling tab")
 		}
 		if u.tab == 1 {
+			policy := "DATA_GRID"
+			if u.fault == "legacy-ml" {
+				policy = "ML_GRID"
+			}
 			want, ok := in["expectedTab"].(snapshotObject)
-			if !ok || fmt.Sprint(want["index"]) != "1" || fmt.Sprint(want["count"]) != "4" || in["extentPolicy"] != "ML_GRID" || fmt.Sprint(in["maxInteriorProbes"]) != "4" {
+			if !ok || fmt.Sprint(want["index"]) != "1" || fmt.Sprint(want["count"]) != "4" || in["extentPolicy"] != policy || fmt.Sprint(in["maxInteriorProbes"]) != "4" {
 				return nil, errors.New("missing grid selection precondition")
 			}
-			out["extentPolicy"] = "ML_GRID"
-			cell["mlExtent"], cell["itemClass"] = true, "戒指"
-			out["landingPlan"] = snapshotObject{"model": "poe2-cross-knn-v3", "sampling": "CROSS", "profileTimes": []string{u.stamp()}, "inferenceMs": 2, "readyMs": 8,
-				"points": []snapshotObject{{"row": 1, "column": 1, "x": 58, "y": 203, "width": 1, "height": 1, "predictedClass": "戒指", "similarity": 960, "classGap": 100, "sizeGap": 1000}}}
+			if policy == "ML_GRID" {
+				out["extentPolicy"] = "ML_GRID"
+				cell["mlExtent"], cell["itemClass"] = true, "戒指"
+				out["landingPlan"] = snapshotObject{"model": "poe2-cross-knn-v3", "sampling": "CROSS", "profileTimes": []string{u.stamp()}, "inferenceMs": 2, "readyMs": 8,
+					"points": []snapshotObject{{"row": 1, "column": 1, "x": 58, "y": 203, "width": 1, "height": 1, "predictedClass": "戒指", "similarity": 960, "classGap": 100, "sizeGap": 1000}}}
+			} else {
+				out["extentPolicy"], out["probes"] = "DATA_GRID", 1
+				cell["dataExtent"], cell["itemClass"] = true, "戒指"
+			}
 			out["source"], out["times"], out["verifiedTimes"] = "resident-wgc", []string{stamp}, []string{u.stamp()}
 			grid := snapshotObject{"selected": u.tab, "tabCount": 4, "capturedAt": u.stamp()}
 			switch u.fault {
+			case "grid-unresolved":
+				delete(cell, "width")
+				delete(cell, "height")
+				delete(cell, "dataExtent")
+				cell["state"], cell["unresolved"] = "UNKNOWN", true
+				out["result"] = "PARTIAL"
 			case "grid-conflict":
-				delete(cell, "mlExtent")
+				delete(cell, "dataExtent")
 				cell["width"], cell["state"], cell["unresolved"] = 2, "UNKNOWN", true
 				cell["extentConflict"] = snapshotObject{"source": "MEASURE", "measuredRow": 1, "measuredColumn": 1, "measuredAt": stamp, "measuredWidth": 2, "measuredHeight": 1, "expectedWidth": 1, "expectedHeight": 1}
 				out["result"] = "PARTIAL"
@@ -415,7 +430,7 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			case "grid-policy":
 				delete(out, "extentPolicy")
 			case "grid-plan":
-				delete(out, "landingPlan")
+				out["landingPlan"] = snapshotObject{}
 			}
 			out["verifiedGrid"] = grid
 		} else if _, ok := in["expectedTab"]; ok || in["extentPolicy"] != nil || in["maxInteriorProbes"] != nil {
@@ -710,7 +725,7 @@ func TestPoE2Snapshot(t *testing.T) {
 		"grid-stale":    "STALE_FRAME", "grid-selection": "TAB_CHANGED", "grid-count": "TAB_CHANGED", "grid-source": "SCAN_SOURCE", "grid-policy": "SCAN_SOURCE", "grid-plan": "SCAN_SOURCE",
 	}
 	for _, test := range []string{
-		"success", "grid-conflict", "controller", "transition-delay", "settling-label", "forward", "open", "open-stash", "blocked-close", "missing-gem", "unsupported", "counter", "fixed-slot", "fixed-no-update",
+		"success", "legacy-ml", "grid-conflict", "grid-unresolved", "controller", "transition-delay", "settling-label", "forward", "open", "open-stash", "blocked-close", "missing-gem", "unsupported", "counter", "fixed-slot", "fixed-no-update",
 		"invalid", "guild", "ambiguous", "ignored", "moved", "lost", "stale", "provider", "cancel", "stuck",
 		"section", "not-opened", "broken", "content-changed", "selection-changed", "missed-tab", "stale-section",
 		"late-open", "late-tab", "late-pid", "late-selection", "late-count", "late-stale", "late-child", "changed-known",
@@ -731,6 +746,9 @@ func TestPoE2Snapshot(t *testing.T) {
 			}
 			rep := &fixtureReporter{}
 			in := snapshotObject{"modifier": "CTRL", "expectedProcessId": 7}
+			if test == "legacy-ml" {
+				in["extentPolicy"] = "ML_GRID"
+			}
 			if test == "invalid" {
 				in["x"] = 123
 			}
@@ -832,6 +850,14 @@ func TestPoE2Snapshot(t *testing.T) {
 				if fmt.Sprint(tab.Sections[1]["counts"]) != "[1 0 0 0 0 0 0 0 0]" || len(tab.Items) != 0 || len(tab.Unresolved) != 1 {
 					t.Fatal("counter promoted or dropped", tab)
 				}
+			}
+			if test == "grid-unresolved" {
+				want = "PARTIAL"
+				tab := result.Stash.Tabs[0]
+				if len(tab.Items) != 0 || len(tab.Unresolved) != 1 || tab.Unresolved[0]["reason"] != "UNVERIFIED_EXTENT" {
+					t.Fatal(tab)
+				}
+				checkSnapshotDetails(t, tab.Unresolved[0]["evidence"].(snapshotObject))
 			}
 			if test == "grid-conflict" {
 				want = "PARTIAL"
