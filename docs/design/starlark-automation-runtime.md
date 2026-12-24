@@ -52,6 +52,11 @@ The current host surface is:
   typed failure code and stage.
 - `windows.input.press(expected_foreground=, key=, hold_ms=)` invokes the
   shared direct key controller with an exact foreground identity.
+- `windows.input.chord(expected_foreground=, keys=, hold_ms=)` and
+  `windows.input.hold(expected_foreground=, keys=, hold_ms=)` take ordered
+  key lists. `windows.input.text(expected_foreground=, text=)` sends Unicode.
+  All share [direct keyboard limits and release semantics](windows-action-runtime.md#direct-keyboard-operations)
+  and the package wall-time budget.
 - `windows.pointer.click(expected_foreground=, x=, y=, hold_ms=)` performs a
   left click in native primary-monitor pixels; `click_current` omits `x/y` and
   does not move the cursor. Both use the shared pointer controller.

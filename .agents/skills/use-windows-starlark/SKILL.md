@@ -23,7 +23,8 @@ conditional decisions, and a schema-checked
 result. Use the ordinary PC Skill for a single capture, SFTP operation,
 managed process, PowerShell file, or literal key or pointer input.
 
-This runtime exposes `windows.input.press`, `windows.pointer.click`,
+This runtime exposes `windows.input.press`, `windows.input.chord`,
+`windows.input.hold`, `windows.input.text`, `windows.pointer.click`,
 `windows.pointer.click_current`, and `task.sleep` without a Rule. Literal input
 requires exact foreground identity and uses native primary-screen coordinates.
 It currently has no screen, OCR, Observer, or native FFI host API. Do not invent

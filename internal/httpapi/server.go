@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/qoli/WindowsAgent/internal/actionrun"
 	"github.com/qoli/WindowsAgent/internal/actionsequence"
@@ -580,6 +581,7 @@ func (s *Server) handleDirectKeyInvoke(w http.ResponseWriter, r *http.Request, r
 	s.logger.InfoContext(r.Context(), "direct_key_input_invoked",
 		"request_id", requestID,
 		"invocation_id", result.InvocationID,
+		"operation", request.Operation,
 		"key", request.Key,
 		"hold_ms", request.HoldMS,
 		"expected_foreground_process_id", request.ExpectedForeground.ProcessID,
@@ -605,10 +607,65 @@ func decodeDirectKeyInvocation(w http.ResponseWriter, r *http.Request) (inputact
 	if err := decoder.Decode(&request); err != nil {
 		return inputaction.DirectPressRequest{}, fmt.Errorf("decode JSON body: %w", err)
 	}
+	// Reject cross-operation fields even when JSON null or zero would
+	// otherwise silently decode to the Go zero value.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return inputaction.DirectPressRequest{}, err
+	}
+	allowed := map[string]bool{"schemaVersion": true, "expectedForeground": true, "operation": true}
+	switch request.Operation {
+	case "", "press":
+		allowed["key"], allowed["holdMs"] = true, true
+	case "hold", "chord":
+		allowed["keys"], allowed["holdMs"] = true, true
+	case "text":
+		allowed["text"] = true
+		if !validKeyboardText(fields["text"]) {
+			return inputaction.DirectPressRequest{}, errors.New("invalid Unicode keyboard text")
+		}
+	}
+	for name, value := range fields {
+		if !allowed[name] || string(value) == "null" || (name == "operation" && request.Operation == "") {
+			return inputaction.DirectPressRequest{}, errors.New("invalid field for keyboard operation")
+		}
+	}
 	if err := request.Validate(); err != nil {
 		return inputaction.DirectPressRequest{}, err
 	}
 	return request, nil
+}
+
+// encoding/json replaces malformed UTF-8 and isolated UTF-16 surrogates
+// with U+FFFD. Never silently type a different string. JSON syntax and
+// escape lengths have already been checked by the strict decoder.
+func validKeyboardText(raw []byte) bool {
+	if !utf8.Valid(raw) {
+		return false
+	}
+	for i := 0; i < len(raw); i++ {
+		if raw[i] != '\\' {
+			continue
+		}
+		i++
+		if raw[i] != 'u' {
+			continue
+		}
+		unit, _ := strconv.ParseUint(string(raw[i+1:i+5]), 16, 16)
+		i += 4
+		if unit < 0xd800 || unit > 0xdfff {
+			continue
+		}
+		if unit >= 0xdc00 || i+6 >= len(raw) || string(raw[i+1:i+3]) != "\\u" {
+			return false
+		}
+		low, _ := strconv.ParseUint(string(raw[i+3:i+7]), 16, 16)
+		if low < 0xdc00 || low > 0xdfff {
+			return false
+		}
+		i += 6
+	}
+	return true
 }
 
 func decodeExecutionInvocation(w http.ResponseWriter, r *http.Request) (windowsexec.Request, error) {

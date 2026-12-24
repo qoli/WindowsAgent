@@ -18,7 +18,7 @@ func TestVirtualKeySupportsCanonicalKeyboardSet(t *testing.T) {
 }
 
 func TestVirtualKeyRejectsNonCanonicalOrUnsupportedKeys(t *testing.T) {
-	for _, key := range []string{"A", "Key_a", "Key_F0", "Key_F25", "Key_PrintScreen", "Key_Win+I", "Key_LeftWin", ""} {
+	for _, key := range []string{"A", "Key_a", "Key_F0", "Key_F25", "Key_F01", "Key_Win+I", "Key_Numpad10", ""} {
 		if _, err := VirtualKey(key); err == nil {
 			t.Fatalf("VirtualKey(%q) unexpectedly succeeded", key)
 		}
@@ -40,5 +40,22 @@ func TestRequiresExtendedScanCode(t *testing.T) {
 		if RequiresExtendedScanCode(key) {
 			t.Fatalf("RequiresExtendedScanCode(%q)=true", key)
 		}
+	}
+}
+
+func TestExtendedKeyboardVocabulary(t *testing.T) {
+	for key, want := range map[string]uint16{
+		"Key_LeftWin": 0x5b, "Key_RightWin": 0x5c, "Key_PrintScreen": 0x2c, "Key_Pause": 0x13,
+		"Key_Numpad0": 0x60, "Key_Numpad9": 0x69, "Key_NumpadDivide": 0x6f, "Key_NumpadEnter": 0xd,
+		"Key_NumLock": 0x90, "Key_ScrollLock": 0x91, "Key_CapsLock": 0x14, "Key_Menu": 0x5d,
+		"Key_Semicolon": 0xba, "Key_Backslash": 0xdc, "Key_Quote": 0xde, "Key_OEM102": 0xe2,
+		"Key_VolumeMute": 0xad, "Key_MediaPlayPause": 0xb3, "Key_BrowserBack": 0xa6,
+	} {
+		if got, err := VirtualKey(key); err != nil || got != want {
+			t.Errorf("%s = %#x %v", key, got, err)
+		}
+	}
+	if !RequiresExtendedScanCode("Key_NumpadEnter") || RequiresExtendedScanCode("Key_Enter") {
+		t.Fatal("keypad Enter must be extended")
 	}
 }

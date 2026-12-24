@@ -17,6 +17,9 @@ type PressRequest struct {
 
 type KeyRequest struct {
 	Key string
+	// Pinned for a gesture so layout switches cannot change the release scan code.
+	prepared Evidence
+	flags    uint32
 }
 
 type Evidence struct {
@@ -92,6 +95,8 @@ type PointerEvidence struct {
 }
 
 type Driver interface {
+	PrepareKey(string) (KeyRequest, error)
+	UnicodeUnit(unit uint16, up bool) error
 	Press(context.Context, PressRequest) (Evidence, error)
 	KeyDown(context.Context, KeyRequest) (Evidence, error)
 	KeyUp(context.Context, KeyRequest) (Evidence, error)

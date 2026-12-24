@@ -55,12 +55,16 @@ def parser() -> argparse.ArgumentParser:
 
     key = commands.add_parser("key")
     key_commands = key.add_subparsers(dest="key_operation", required=True)
-    press = key_commands.add_parser("press")
-    press.add_argument("--key", required=True)
-    press.add_argument("--hold-ms", type=int, required=True)
-    press.add_argument("--expected-process-id", type=int, required=True)
-    press.add_argument("--expected-executable-name", required=True)
-    press.add_argument("--expected-executable-path", required=True)
+    for operation in ("press", "chord", "hold", "text"):
+        action = key_commands.add_parser(operation)
+        if operation == "text":
+            action.add_argument("--text", required=True)
+        else:
+            action.add_argument("--key" if operation == "press" else "--keys", required=True)
+            action.add_argument("--hold-ms", type=int, required=True)
+        action.add_argument("--expected-process-id", type=int, required=True)
+        action.add_argument("--expected-executable-name", required=True)
+        action.add_argument("--expected-executable-path", required=True)
 
     pointer = commands.add_parser("pointer")
     pointer_commands = pointer.add_subparsers(dest="pointer_operation", required=True)
@@ -261,18 +265,29 @@ def wait_for_invocation(client, origin: str, timeout: float, invoke_path: str, p
 
 
 def direct_key_payload(args):
-    if args.hold_ms <= 0 or args.expected_process_id <= 0:
-        raise ClientError("key press requires positive hold and process ID values")
-    return {
+    if not 0 < args.expected_process_id <= 0xffffffff:
+        raise ClientError("invalid foreground process ID")
+    op = args.key_operation
+    payload = {
         "schemaVersion": 1,
         "expectedForeground": {
             "processId": args.expected_process_id,
             "executableName": args.expected_executable_name,
             "executablePath": args.expected_executable_path,
         },
-        "key": args.key,
-        "holdMs": args.hold_ms,
     }
+    if op == "text":
+        if not 1 <= len(args.text) <= 256 or "\x00" in args.text:
+            raise ClientError("expected 1–256 Unicode characters without NUL")
+        return dict(payload, operation=op, text=args.text)
+    if not 1 <= args.hold_ms <= (30000 if op == "hold" else 1000):
+        raise ClientError("invalid keyboard duration")
+    if op == "press":
+        return dict(payload, key=args.key, holdMs=args.hold_ms)
+    keys = args.keys.split(",")
+    if not (1 if op == "hold" else 2) <= len(keys) <= 8 or not all(keys) or len(set(keys)) != len(keys):
+        raise ClientError("expected distinct comma-separated keys")
+    return dict(payload, operation=op, keys=keys, holdMs=args.hold_ms)
 
 
 def direct_pointer_payload(args):

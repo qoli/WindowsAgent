@@ -1,4 +1,4 @@
-// Command windows-key invokes one foreground-pinned key press through the
+// Command windows-key invokes one foreground-pinned keyboard operation through the
 // WindowsAgent game-neutral input runtime and waits for its durable terminal
 // result.
 package main
@@ -128,17 +128,28 @@ func run(args []string, stdout, stderr io.Writer, client *http.Client) int {
 }
 
 func parseRequest(args []string, stderr io.Writer) (inputaction.DirectPressRequest, string, error) {
-	if len(args) == 0 || args[0] != "press" {
-		return inputaction.DirectPressRequest{}, "", errors.New("subcommand is required: press")
+	if len(args) == 0 {
+		return inputaction.DirectPressRequest{}, "", errors.New("subcommand is required: press, chord, hold, text")
 	}
-	flags := flag.NewFlagSet("windows-key press", flag.ContinueOnError)
+	flags := flag.NewFlagSet("windows-key "+args[0], flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	var baseURL, key, executableName, executablePath string
+	var baseURL, key, keys, text, executableName, executablePath string
 	var processID uint
 	var hold time.Duration
 	flags.StringVar(&baseURL, "url", "", "WindowsAgent base URL")
-	flags.StringVar(&key, "key", "", "canonical Windows key")
-	flags.DurationVar(&hold, "hold", 0, "bounded key hold, for example 40ms")
+	switch args[0] {
+	case "press":
+		flags.StringVar(&key, "key", "", "canonical Windows key")
+	case "chord", "hold":
+		flags.StringVar(&keys, "keys", "", "comma-separated ordered canonical keys")
+	case "text":
+		flags.StringVar(&text, "text", "", "literal Unicode text")
+	default:
+		return inputaction.DirectPressRequest{}, "", errors.New("expected press, chord, hold or text")
+	}
+	if args[0] != "text" {
+		flags.DurationVar(&hold, "hold", 0, "bounded key duration, for example 40ms")
+	}
 	flags.UintVar(&processID, "expected-process-id", 0, "fresh foreground process ID")
 	flags.StringVar(&executableName, "expected-executable-name", "", "fresh foreground executable name")
 	flags.StringVar(&executablePath, "expected-executable-path", "", "fresh foreground executable path")
@@ -151,8 +162,8 @@ func parseRequest(args []string, stderr io.Writer) (inputaction.DirectPressReque
 	if baseURL == "" || processID == 0 || uint64(processID) > uint64(^uint32(0)) {
 		return inputaction.DirectPressRequest{}, "", errors.New("--url and a valid --expected-process-id are required")
 	}
-	if hold <= 0 || hold%time.Millisecond != 0 {
-		return inputaction.DirectPressRequest{}, "", errors.New("--hold must be a positive whole-millisecond duration")
+	if args[0] != "text" && (hold <= 0 || hold > 30*time.Second || hold%time.Millisecond != 0) {
+		return inputaction.DirectPressRequest{}, "", errors.New("--hold must be a positive whole-millisecond duration up to 30s")
 	}
 	request := inputaction.DirectPressRequest{
 		SchemaVersion: inputaction.DirectSchemaVersion,
@@ -161,6 +172,13 @@ func parseRequest(args []string, stderr io.Writer) (inputaction.DirectPressReque
 		},
 		Key: key, HoldMS: uint32(hold / time.Millisecond),
 	}
+	if args[0] != "press" {
+		request.Operation = args[0]
+	}
+	if keys != "" {
+		request.Keys = strings.Split(keys, ",")
+	}
+	request.Text = text
 	if err := request.Validate(); err != nil {
 		return inputaction.DirectPressRequest{}, "", err
 	}

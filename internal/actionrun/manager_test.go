@@ -1119,3 +1119,26 @@ func TestSequencePinsPackageAndRecordsGenerationAcrossReplacement(t *testing.T) 
 		t.Fatalf("next generation %+v, err %v", next, err)
 	}
 }
+
+func TestKeyboardTextNotJournaled(t *testing.T) {
+	executor := &fakeExecutor{directResult: inputaction.DirectPressResult{SchemaVersion: 1, Operation: "text", Characters: 3}}
+	m, _ := newTestManager(t, executor)
+	r := testDirectKeyRequest()
+	r.Key = ""
+	r.HoldMS = 0
+	r.Operation = "text"
+	r.Text = "測試😀"
+	inv, err := m.InvokeDirectKey(context.Background(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := collectUntilTerminal(t, m, inv.InvocationID, inv.Watch.AfterCursor)
+	if executor.directRequest.Text != r.Text || !strings.Contains(string(events[0].Payload), `"characters":3`) {
+		t.Fatal("missing text or metadata")
+	}
+	for _, e := range events {
+		if strings.Contains(string(e.Payload), r.Text) || strings.Contains(string(e.Payload), "requestDigest") {
+			t.Fatal("text exposed")
+		}
+	}
+}

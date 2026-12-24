@@ -88,11 +88,13 @@ Use only the capability needed for the requested outcome:
   `windows-exec ps1`. Do not put the script into an SSH or PowerShell
   `-Command` string. Do not use a PowerShell P/Invoke or `SendInput` script as
   a fallback input provider.
-- **One literal key press:** after a fresh capture, use `windows-key press`
+- **Keyboard input** — after a fresh capture, use the bundled client's
+  [key press, chord, hold or text](references/operations.md#direct-foreground-pinned-keyboard-input)
   with the exact captured process ID, executable name, and executable path.
   This is the `windows-key-action-v1` adapter for an explicit
-  operator-selected key; it is not a substitute for domain behavior owned by
-  a Rule Action.
+  operator-selected operation. Use `key chord --keys Key_Win,Key_D --hold-ms 40`
+  for physical Win+D. Apply the PC spec once for a logical shortcut.
+  Keep application behavior in its owning Rule Action.
 - **One pointer operation:** after a fresh native-density capture, use the
   bundled portable client's `pointer` command with the exact foreground
   PID/name/path. Use `state` to sample the cursor and buttons, or `move`,
@@ -110,7 +112,7 @@ SSH is not a fallback execution or file plane.
 
 An unmatched executable does not disable direct keyboard or pointer input.
 Do not require creating or deploying a Rule for an explicitly requested
-literal key press or visible-button click. A separately installed experimental
+literal keyboard operation or visible-button click. A separately installed experimental
 `use-windows-starlark` Skill can author bounded sequences of these inputs and
 cancellable waits without a Rule; it is optional and not an onboarding
 prerequisite.

@@ -15,13 +15,15 @@ import (
 )
 
 type recordingInputHost struct {
-	keys    []string
-	clicks  []pointeraction.DirectClickRequest
-	clicked chan struct{}
-	err     error
+	requests []inputaction.DirectPressRequest
+	keys     []string
+	clicks   []pointeraction.DirectClickRequest
+	clicked  chan struct{}
+	err      error
 }
 
 func (host *recordingInputHost) PressDirect(_ context.Context, request inputaction.DirectPressRequest) (inputaction.DirectPressResult, error) {
+	host.requests = append(host.requests, request)
 	host.keys = append(host.keys, request.Key)
 	return inputaction.DirectPressResult{SchemaVersion: 1, Key: request.Key}, host.err
 }
@@ -131,5 +133,39 @@ func TestShippedPointerCyclePackageLoadsAndRunsWithoutRule(t *testing.T) {
 	output, err := runner.Run(context.Background(), pkg, inputs, &recordingReporter{})
 	if err != nil || len(host.clicks) != 2 {
 		t.Fatalf("output=%s err=%v", output, err)
+	}
+}
+
+func TestKeyboardBuiltins(t *testing.T) {
+	host := &recordingInputHost{}
+	runner, _ := NewInteractiveRunner(&recordingProcessHost{}, OSFileHost{}, host, host)
+	pkg := mustLoadPackage(t, writePackage(t, `def main(ctx):
+    fg = ctx.inputs["foreground"]
+    windows.input.chord(expected_foreground=fg, keys=["Key_Win","Key_D"], hold_ms=40)
+    windows.input.hold(expected_foreground=fg, keys=["Key_W"], hold_ms=2000)
+    return windows.input.text(expected_foreground=fg, text="中文😀")
+`, `{}`, `{}`, 1<<20))
+	_, err := runner.Run(context.Background(), pkg, inputFixture(), &recordingReporter{})
+	got := host.requests
+	if err != nil || len(got) != 3 || got[0].Operation != "chord" || got[0].Keys[1] != "Key_D" || got[1].HoldMS != 2000 || got[2].Text != "中文😀" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	bad := mustLoadPackage(t, writePackage(t, `def main(ctx):
+    return windows.input.chord(expected_foreground=ctx.inputs["foreground"], keys=["Key_Win","Key_RightWin"], hold_ms=40)
+`, `{}`, `{}`, 1<<20))
+	if _, err := runner.Run(context.Background(), bad, inputFixture(), &recordingReporter{}); err == nil || len(host.requests) != 3 {
+		t.Fatal("accepted alias collision")
+	}
+}
+
+func TestJoinedKeyboardReleaseFailureOverridesCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := classifyRuntimeError(ctx, errors.Join(
+		&windowsinput.Error{Code: "INPUT_INJECTION_FAILED", Stage: "injecting-input", Cause: errors.New("key down")},
+		&windowsinput.Error{Code: "INPUT_RELEASE_FAILED", Stage: "releasing-input", Cause: errors.New("key up")}))
+	var failure *Error
+	if !errors.As(err, &failure) || failure.Code != "INPUT_RELEASE_FAILED" {
+		t.Fatal(err)
 	}
 }

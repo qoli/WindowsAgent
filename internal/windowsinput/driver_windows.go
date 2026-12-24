@@ -223,8 +223,8 @@ func (WindowsDriver) Press(ctx context.Context, request PressRequest) (Evidence,
 		return Evidence{}, err
 	}
 	evidence.HoldMS = request.Hold.Milliseconds()
-	if err := sendKeyboardScanCode(evidence.ScanCode, flags); err != nil {
-		return Evidence{}, fmt.Errorf("send scan-code key down: %w", err)
+	if err := sendResolvedKey(evidence, flags); err != nil {
+		return Evidence{}, fmt.Errorf("send key down: %w", err)
 	}
 
 	timer := time.NewTimer(request.Hold)
@@ -237,14 +237,26 @@ func (WindowsDriver) Press(ctx context.Context, request PressRequest) (Evidence,
 		}
 	case <-timer.C:
 	}
-	releaseErr := sendKeyboardScanCode(evidence.ScanCode, flags|keyEventKeyUp)
+	releaseErr := sendResolvedKey(evidence, flags|keyEventKeyUp)
 	if releaseErr != nil {
-		releaseErr = &ReleaseError{Cause: fmt.Errorf("send scan-code key up: %w", releaseErr)}
+		releaseErr = &ReleaseError{Cause: fmt.Errorf("send key up: %w", releaseErr)}
 	}
 	if err := errors.Join(waitErr, releaseErr); err != nil {
 		return Evidence{}, err
 	}
 	return evidence, nil
+}
+
+func (WindowsDriver) PrepareKey(key string) (KeyRequest, error) {
+	e, flags, err := resolveKey(key)
+	return KeyRequest{Key: key, prepared: e, flags: flags}, err
+}
+
+func (r KeyRequest) resolve() (Evidence, uint32, error) {
+	if r.prepared.Key != "" && r.Key == r.prepared.Key {
+		return r.prepared, r.flags, nil
+	}
+	return resolveKey(r.Key)
 }
 
 func (WindowsDriver) KeyDown(ctx context.Context, request KeyRequest) (Evidence, error) {
@@ -254,12 +266,12 @@ func (WindowsDriver) KeyDown(ctx context.Context, request KeyRequest) (Evidence,
 	if err := ctx.Err(); err != nil {
 		return Evidence{}, err
 	}
-	evidence, flags, err := resolveKey(request.Key)
+	evidence, flags, err := request.resolve()
 	if err != nil {
 		return Evidence{}, err
 	}
-	if err := sendKeyboardScanCode(evidence.ScanCode, flags); err != nil {
-		return Evidence{}, fmt.Errorf("send scan-code key down: %w", err)
+	if err := sendResolvedKey(evidence, flags); err != nil {
+		return Evidence{}, fmt.Errorf("send key down: %w", err)
 	}
 	return evidence, nil
 }
@@ -271,12 +283,12 @@ func (WindowsDriver) KeyUp(ctx context.Context, request KeyRequest) (Evidence, e
 	if err := ctx.Err(); err != nil {
 		return Evidence{}, err
 	}
-	evidence, flags, err := resolveKey(request.Key)
+	evidence, flags, err := request.resolve()
 	if err != nil {
 		return Evidence{}, err
 	}
-	if err := sendKeyboardScanCode(evidence.ScanCode, flags|keyEventKeyUp); err != nil {
-		return Evidence{}, fmt.Errorf("send scan-code key up: %w", err)
+	if err := sendResolvedKey(evidence, flags|keyEventKeyUp); err != nil {
+		return Evidence{}, fmt.Errorf("send key up: %w", err)
 	}
 	return evidence, nil
 }
@@ -285,6 +297,10 @@ func resolveKey(key string) (Evidence, uint32, error) {
 	virtualKey, err := VirtualKey(key)
 	if err != nil {
 		return Evidence{}, 0, err
+	}
+	// Pause uses an E1 sequence that KEYEVENTF_EXTENDEDKEY (E0) cannot express.
+	if key == "Key_Pause" {
+		return Evidence{Backend: "sendinput-vk-pause", Key: key}, 0, nil
 	}
 	mapped, _, mapErr := mapVirtualKeyProc.Call(uintptr(virtualKey), mapVirtualKeyToScanEx)
 	if mapped == 0 {
@@ -352,7 +368,28 @@ func sendMouseInput(flags, data uint32) error {
 }
 
 func sendKeyboardScanCode(scanCode uint16, flags uint32) error {
-	input := keyboardInputFor(scanCode, flags)
+	return sendKeyboardInput(keyboardInputFor(scanCode, flags))
+}
+
+func sendResolvedKey(e Evidence, flags uint32) error {
+	if e.Key == "Key_Pause" {
+		input := keyboardInputFor(0, flags)
+		(*windowsKeyboardInput)(unsafe.Pointer(&input.Data[0])).VirtualKey = 0x13
+		return sendKeyboardInput(input)
+	}
+	return sendKeyboardScanCode(e.ScanCode, flags)
+}
+
+func (WindowsDriver) UnicodeUnit(unit uint16, up bool) error {
+	const keyEventUnicode = 0x0004
+	flags := uint32(keyEventUnicode)
+	if up {
+		flags |= keyEventKeyUp
+	}
+	return sendKeyboardInput(keyboardInputFor(unit, flags))
+}
+
+func sendKeyboardInput(input windowsInput) error {
 	if unsafe.Sizeof(input) != 40 {
 		return fmt.Errorf("unexpected Windows INPUT size %d", unsafe.Sizeof(input))
 	}

@@ -1321,3 +1321,34 @@ func TestCaptureQueue(t *testing.T) {
 		})
 	}
 }
+
+func TestKeyboardHTTPVariants(t *testing.T) {
+	service := &fakeActionService{}
+	server, _ := newTestServerWithActionService(t, service)
+	prefix := `{"schemaVersion":1,"expectedForeground":{"processId":42,"executableName":"Game.exe","executablePath":"C:\\Games\\Game.exe"},`
+	for _, tc := range []struct{ body, op string }{
+		{`"operation":"chord","keys":["Key_Win","Key_D"],"holdMs":40`, "chord"},
+		{`"operation":"hold","keys":["Key_W"],"holdMs":30000`, "hold"},
+		{`"operation":"text","text":"\ud83d\ude00"`, "text"},
+		{`"operation":"text","text":"\\ud800"`, "text"},
+		{`"operation":"text","text":"\ud800"`, ""},
+		{`"operation":"text","text":"\ud800\u0041"`, ""},
+		{`"operation":"text","text":"\udc00"`, ""},
+		{`"operation":"text","text":"哈囉😀"`, "text"},
+		{`"operation":"text","text":"a","holdMs":0`, ""},
+		{`"operation":"text","text":"a","keys":null`, ""},
+		{`"operation":"hold","keys":["Key_W"],"holdMs":30001`, ""},
+		{`"operation":"chord","keys":["Key_Up","Key_UpArrow"],"holdMs":1`, ""},
+		{`"operation":"chord","keys":["Key_A","Key_Unknown"],"holdMs":1`, ""},
+	} {
+		w := httptest.NewRecorder()
+		server.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/key-inputs/invoke", strings.NewReader(prefix+tc.body+"}")))
+		if tc.op == "" {
+			if w.Code != 400 {
+				t.Errorf("accepted %s", tc.body)
+			}
+		} else if w.Code != 202 || service.directKey.Operation != tc.op {
+			t.Errorf("%s => %d %s", tc.body, w.Code, w.Body)
+		}
+	}
+}

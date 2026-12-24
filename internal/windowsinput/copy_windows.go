@@ -5,7 +5,7 @@ import (
 	"errors"
 )
 
-// ControlModifier keeps physical left Windows out of the direct key vocabulary.
+// ControlModifier selects the declared physical modifier for private gestures.
 // The gesture guard verifies logical Ctrl before pressing C or clicking.
 func (d WindowsDriver) ControlModifier(ctx context.Context, mapped, down bool) error {
 	if err := ctx.Err(); err != nil {

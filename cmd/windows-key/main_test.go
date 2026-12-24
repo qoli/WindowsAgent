@@ -86,3 +86,23 @@ type roundTripperFunc func(*http.Request) (*http.Response, error)
 func (function roundTripperFunc) RoundTrip(request *http.Request) (*http.Response, error) {
 	return function(request)
 }
+
+func TestKeyboardSubcommands(t *testing.T) {
+	for _, tc := range []struct {
+		args  []string
+		valid bool
+	}{
+		{[]string{"chord", "--keys", "Key_Win,Key_D", "--hold", "40ms"}, true},
+		{[]string{"hold", "--keys", "Key_W", "--hold", "30s"}, true},
+		{[]string{"text", "--text", "輸入😀"}, true},
+		{[]string{"text", "--text", ""}, false},
+		{[]string{"chord", "--keys", "Key_Win", "--hold", "1s"}, false},
+		{[]string{"hold", "--keys", "Key_W", "--hold", "4294967297ms"}, false},
+	} {
+		args := append(tc.args, "--url", "http://agent.test", "--expected-process-id", "42", "--expected-executable-name", "Game.exe", "--expected-executable-path", `C:\Games\Game.exe`)
+		r, _, err := parseRequest(args, io.Discard)
+		if (err == nil) != tc.valid || tc.valid && r.Operation != args[0] {
+			t.Errorf("%v => %+v %v", args, r, err)
+		}
+	}
+}

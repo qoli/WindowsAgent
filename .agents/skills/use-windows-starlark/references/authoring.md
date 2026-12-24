@@ -85,6 +85,9 @@ JSON Windows backslashes must be escaped.
 | `windows.fs.move(source=..., destination=..., overwrite=False)` | Rename semantics, not an automatic cross-volume copy. Returns None. |
 | `windows.fs.remove(path=..., recursive=False)` | Deletes file/empty directory, or recursively when explicitly selected. Missing target fails. Returns None. |
 | `windows.input.press(expected_foreground=..., key=..., hold_ms=...)` | One literal key press and release; `hold_ms` is 1–1000. Returns the direct input receipt. No Rule is required. |
+| `windows.input.chord(expected_foreground=..., keys=["Key_Win", "Key_D"], hold_ms=40)` | 2–8 distinct keys in down order, 1–1000 ms. Releases in reverse order. |
+| `windows.input.hold(expected_foreground=..., keys=["Key_W"], hold_ms=3000)` | Holds 1–8 keys together for 1–30000 ms. Blocks until release. Foreground drift interrupts the hold. |
+| `windows.input.text(expected_foreground=..., text="你好 😀")` | Sends 1–256 Unicode code points excluding NUL without touching the clipboard. Returns a character count in the receipt. |
 | `windows.pointer.click(expected_foreground=..., x=..., y=..., hold_ms=...)` | Left click at native primary-monitor pixels; `hold_ms` is 1–2000. Returns actual coordinates, display dimensions, backend, and foreground. |
 | `windows.pointer.click_current(expected_foreground=..., hold_ms=...)` | Left click at the current primary-monitor position without moving. |
 | `task.sleep(milliseconds=...)` | Cancellable wait within `wallTimeMs`. Returns None. |
@@ -98,7 +101,15 @@ whitespace, tabs, or newlines. Avoid putting secrets in durable messages.
 `expected_foreground` is a dictionary containing `processId`, `executableName`,
 and `executablePath` from a fresh capture. Each input revalidates it. A wait
 does not preserve foreground ownership: a later mismatch fails before input.
-Each successful call proves injection only; verify UI goals independently.
+Each successful call proves injection only. Verify UI goals independently.
+Use one chord for a shortcut. Pass a list of canonical names such as
+`["Key_LeftControl", "Key_LeftShift", "Key_Escape"]`. See the keyboard names
+in the installed `use-windows-pc` Skill's `references/operations.md` for
+punctuation, numpad, media and navigation keys. `Key_Win` selects right
+Windows. Check the PC spec once for remapping. After a foreground switch, end the workflow
+and obtain fresh identity before further input. Allow enough wall time for
+the hold. Cancellation attempts release. Text may be partially entered on
+failure. Inspect before retrying. Keep secrets out of scripts and inputs.
 
 A nonzero process exit is data: explicitly test `result["exitCode"]` and use
 `task.fail` when the task considers it failure. Process start/wait/output,

@@ -893,6 +893,23 @@ go run ./cmd/windows-key press \
   --expected-executable-path 'C:\Games\Game.exe'
 ```
 
+Use the same URL and three foreground flags for each keyboard operation.
+The Go CLI uses durations. The portable Skill client uses `key <operation>`
+and integer `--hold-ms`. Both submit `POST /v1/key-inputs/invoke` with
+`schemaVersion: 1` and an exact `expectedForeground`.
+
+| Go CLI arguments | Additional JSON fields | Limits |
+| --- | --- | --- |
+| `press --key Key_Home --hold 40ms` | `"key":"Key_Home","holdMs":40` | 1–1000 ms, legacy default |
+| `chord --keys Key_Win,Key_D --hold 40ms` | `"operation":"chord","keys":["Key_Win","Key_D"],"holdMs":40` | 2–8 keys, 1–1000 ms |
+| `hold --keys Key_LeftShift,Key_W --hold 3s` | `"operation":"hold","keys":["Key_LeftShift","Key_W"],"holdMs":3000` | 1–8 keys, 1–30000 ms |
+| `text --text '你好 😀'` | `"operation":"text","text":"你好 😀"` | 1–256 Unicode code points, no NUL |
+
+[Keyboard behavior and keys](docs/design/windows-action-runtime.md#direct-keyboard-operations)
+cover release order, foreground changes and Unicode support. Use the returned
+stop target to interrupt a hold. Never send secrets over the unauthenticated
+listener or in command arguments.
+
 Foreground mismatch or drift, key conflicts, injection failure, and release
 failure remain explicit `INPUT_*` errors. Completion is evidence of the key
 operation only.
@@ -938,6 +955,7 @@ needed to verify any application effect.
 
 For a bounded sequence of literal inputs and waits, a caller-authored
 `windows-starlark-action-v1` package can use `windows.input.press`,
+`windows.input.chord`, `windows.input.hold`, `windows.input.text`,
 `windows.pointer.click`, `windows.pointer.click_current`, and `task.sleep`.
 Neither adapter resolves a Rule. Each input revalidates the caller's exact
 foreground PID/name/path. See the

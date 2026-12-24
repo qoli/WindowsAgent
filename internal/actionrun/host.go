@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"unicode/utf8"
 
 	"github.com/qoli/WindowsAgent/internal/inputaction"
 	lifecycle "github.com/qoli/WindowsAgent/internal/invocation"
@@ -50,7 +51,7 @@ func (m *Manager) inputSpec(id, runtime string, metadata map[string]any) lifecyc
 		PanicCode: "INPUT_RUNTIME_PANICKED", PanicStage: "executing-input"}
 }
 
-// InvokeDirectKey starts one host-owned foreground-pinned key press. It uses
+// InvokeDirectKey starts one host-owned foreground-pinned keyboard operation. It uses
 // the same controller as Rule-owned key Actions without requiring Rule
 // resolution or a package-declared binding.
 func (m *Manager) InvokeDirectKey(ctx context.Context, request inputaction.DirectPressRequest) (Invocation, error) {
@@ -72,10 +73,22 @@ func (m *Manager) InvokeDirectKey(ctx context.Context, request inputaction.Direc
 		return Invocation{}, fmt.Errorf("clone direct key input request: %w", err)
 	}
 
-	digest := sha256.Sum256(encoded)
-	return m.lifecycle.Start(m.inputSpec(DirectKeyInputActionID, rules.WindowsKeyActionRuntimeV1, map[string]any{
-		"key": request.Key, "holdMs": request.HoldMS, "expectedForeground": request.ExpectedForeground, "requestDigest": hex.EncodeToString(digest[:]),
-	}), func(ctx context.Context, _ lifecycle.Reporter) (json.RawMessage, error) {
+	metadata := map[string]any{"operation": request.Operation, "expectedForeground": request.ExpectedForeground}
+	if request.Operation == "text" {
+		// Do not journal literal text or an offline guessable digest.
+		metadata["characters"] = utf8.RuneCountInString(request.Text)
+	} else {
+		digest := sha256.Sum256(encoded)
+		metadata["requestDigest"] = hex.EncodeToString(digest[:])
+		metadata["holdMs"] = request.HoldMS
+		if request.Keys != nil {
+			metadata["keys"] = cloned.Keys
+		} else {
+			metadata["key"] = request.Key
+			metadata["operation"] = "press"
+		}
+	}
+	return m.lifecycle.Start(m.inputSpec(DirectKeyInputActionID, rules.WindowsKeyActionRuntimeV1, metadata), func(ctx context.Context, _ lifecycle.Reporter) (json.RawMessage, error) {
 		return inputResult(m.executor.RunDirectKey(ctx, cloned))
 	})
 }

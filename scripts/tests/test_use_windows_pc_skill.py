@@ -107,6 +107,23 @@ class PortableClientTests(unittest.TestCase):
         self.assertEqual(request_payload["operation"], "run")
         self.assertEqual(request_payload["executable"], r"C:\Windows\System32\whoami.exe")
 
+    def test_keyboard_gestures_and_text(self):
+        for op, args, wanted in [
+            ("chord", ["--keys", "Key_Win,Key_D", "--hold-ms", "40"], {"keys": ["Key_Win", "Key_D"], "holdMs": 40}),
+            ("hold", ["--keys", "Key_W", "--hold-ms", "3000"], {"keys": ["Key_W"], "holdMs": 3000}),
+            ("text", ["--text", "繁體😀"], {"text": "繁體😀"}),
+        ]:
+            completed = self.run_client(
+                "key", op, *args, "--expected-process-id", "42", "--expected-executable-name", "app.exe",
+                "--expected-executable-path", r"C:\app.exe",
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            payload = [data for method, path, data in PortableClientHandler.requests
+                       if method == "POST" and path == "/v1/key-inputs/invoke"][-1]
+            self.assertEqual(payload.pop("schemaVersion"), 1)
+            self.assertEqual(payload.pop("expectedForeground")["processId"], 42)
+            self.assertEqual(payload, dict(wanted, operation=op))
+
     def test_key_press_preserves_fresh_foreground_identity(self):
         completed = self.run_client(
             "key", "press", "--key", "Key_Home", "--hold-ms", "40",

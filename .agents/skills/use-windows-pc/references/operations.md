@@ -111,9 +111,9 @@ select `pwsh`, inline the file with `-Command`, or fall back to SSH execution.
 Do not upload a PowerShell P/Invoke or `SendInput` script to approximate a key
 Action.
 
-## Direct foreground-pinned key press
+## Direct foreground-pinned keyboard input
 
-Obtain a fresh capture immediately before the press, then pass its exact
+Obtain a fresh capture immediately before input, then pass its exact
 foreground identity without deriving it from a title or process inventory:
 
 ```bash
@@ -127,9 +127,46 @@ python3 "$skill_root/scripts/windowsagent_client.py" \
   --expected-executable-path 'C:\Apps\Example.exe'
 ```
 
+Keep the URL and all three foreground flags. Replace the subcommand and its
+operation arguments with one of the following.
+
+| Arguments | Meaning |
+| --- | --- |
+| `key press --key Key_Home --hold-ms 180` | Single key, 1–1000 ms |
+| `key chord --keys Key_Win,Key_D --hold-ms 40` | Shortcut, 2–8 ordered keys, 1–1000 ms |
+| `key hold --keys Key_LeftShift,Key_W --hold-ms 3000` | Hold 1–8 keys together for 1–30000 ms |
+| `key text --text '中文 😀'` | 1–256 Unicode code points excluding NUL |
+
+Use comma-separated names without spaces. Press modifiers first. For example,
+Ctrl+Shift+Esc uses `Key_LeftControl,Key_LeftShift,Key_Escape`.
+Each chord or hold releases keys in reverse order. A hold also checks foreground
+during the wait. Ctrl+C in the client requests cancellation. Check terminal
+status for release failures. After a foreground-changing shortcut, capture
+again before further input. Text requires a focused control accepting Unicode.
+It can partially succeed. Never blindly replay it or use it for secrets.
+
+### Keyboard names
+
+Use the `Key_` prefix with each name below. Punctuation follows the keyboard
+layout. Num Lock affects keypad behavior. `Win` aliases `RightWin`. Check
+the PC spec for remapping. Do not send two aliases of one virtual key together.
+
+- A–Z, 0–9, F1–F24
+- Backspace, Tab, Enter, Escape, Space, Insert, Delete, Home, End, PageUp,
+  PageDown, Left, Up, Right, Down (directions also accept the Arrow suffix)
+- LeftShift, RightShift, LeftControl, RightControl, LeftAlt, RightAlt,
+  LeftWin, RightWin, Win, Menu, CapsLock, NumLock, ScrollLock, PrintScreen, Pause
+- Minus, Equals, LeftBracket, RightBracket, Backslash, Semicolon, Quote,
+  Backquote, Comma, Period, Slash, OEM102
+- Numpad0–Numpad9, NumpadDecimal, NumpadEnter, NumpadDivide, NumpadMultiply,
+  NumpadSubtract, NumpadAdd
+- VolumeMute, VolumeDown, VolumeUp, MediaNext, MediaPrevious, MediaStop,
+  MediaPlayPause, BrowserBack, BrowserForward, BrowserRefresh, BrowserStop,
+  BrowserSearch, BrowserFavorites, BrowserHome
+
 Use only canonical `Key_*` names accepted by the runtime. The client follows
 the durable Action invocation to a terminal state. `COMPLETED` proves the
-bounded scan-code press and release only; capture again when visible or domain
+bounded input operation only. Capture again when visible or domain
 acceptance matters. Foreground drift, an active lease conflict, injection
 failure, and release failure are terminal. Do not switch to a PowerShell,
 SSH, virtual-key, or window-message input path.

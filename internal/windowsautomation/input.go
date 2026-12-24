@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/foreground"
@@ -61,16 +62,35 @@ func (h *runtimeHost) keyPress(_ *starlark.Thread, builtin *starlark.Builtin, ar
 		return nil, err
 	}
 	var expected *starlark.Dict
-	var key string
-	var hold uint32
-	if err := starlark.UnpackArgs(builtin.Name(), nil, kwargs, "expected_foreground", &expected, "key", &key, "hold_ms", &hold); err != nil {
+	var keys *starlark.List
+	request := inputaction.DirectPressRequest{SchemaVersion: 1, Operation: strings.TrimPrefix(builtin.Name(), "windows.input.")}
+	fields := []any{"expected_foreground", &expected}
+	switch request.Operation {
+	case "press":
+		fields = append(fields, "key", &request.Key, "hold_ms", &request.HoldMS)
+	case "chord", "hold":
+		fields = append(fields, "keys", &keys, "hold_ms", &request.HoldMS)
+	case "text":
+		fields = append(fields, "text", &request.Text)
+	}
+	if err := starlark.UnpackArgs(builtin.Name(), nil, kwargs, fields...); err != nil {
 		return nil, err
+	}
+	if keys != nil {
+		if keys.Len() > 8 {
+			return nil, errors.New("keyboard gesture exceeds eight keys")
+		}
+		names, err := stringList(keys, "keys")
+		if err != nil {
+			return nil, err
+		}
+		request.Keys = names
 	}
 	identity, err := expectedIdentity(expected)
 	if err != nil {
 		return nil, err
 	}
-	request := inputaction.DirectPressRequest{SchemaVersion: 1, ExpectedForeground: identity, Key: key, HoldMS: hold}
+	request.ExpectedForeground = identity
 	if err := request.Validate(); err != nil {
 		return nil, err
 	}

@@ -4,12 +4,13 @@
 
 **Partially landed.** The game-neutral `windows-key-action-v1` runtime
 implements serialized, foreground-bound keyboard presses and one non-blocking
-held-key lease through Windows scan-code `SendInput`. A host-owned direct press
+held-key lease through Windows scan-code `SendInput`. A host-owned direct keyboard
 surface is implemented for callers that already hold a fresh exact foreground
 identity. Direct left clicks and ephemeral Starlark composition passed the
 signed-in Windows acceptance below. Pointer state, absolute movement, drag,
-right-click and scroll still require signed-in Windows acceptance. Direct
-leases and chords remain deferred.
+right-click and scroll still require signed-in Windows acceptance. Direct chords, bounded holds, additional key mappings and
+Unicode text also await signed-in Windows acceptance. Renewable direct leases
+remain deferred.
 
 ## Boundary
 
@@ -19,8 +20,7 @@ lease-conflict table, scan-code driver, and release behavior:
 - a Rule-owned package maps a schema-valid selection to one
   manifest-declared binding; the caller cannot provide an undeclared physical
   key;
-- `POST /v1/key-inputs/invoke` accepts one literal canonical key and bounded
-  hold from an operator that supplies the exact process ID, executable name,
+- `POST /v1/key-inputs/invoke` accepts a press, chord, bounded hold or Unicode text from an operator that supplies the exact process ID, executable name,
   and absolute executable path from a fresh foreground observation.
 
 A Rule package selects one of two binding sources:
@@ -93,7 +93,10 @@ with LF. Neither separator is allowed inside a field. The digest detects
 changes in projected content. It conveys no authority or object identity.
 Signed-in acceptance with real foreground input is pending for this form.
 
-The direct request schema is deliberately narrow and all fields are required:
+## Direct keyboard operations
+
+Every operation requires schema version 1 and a fresh exact foreground identity.
+A legacy request without `operation` selects `press`, as shown below.
 
 ```json
 {
@@ -108,11 +111,33 @@ The direct request schema is deliberately narrow and all fields are required:
 }
 ```
 
-It creates the host-owned Action identity `windows/direct-key-input` using the
-existing durable status, watch, stop, and terminal event contract. A successful
-result reports the second foreground snapshot actually used for injection plus
-the scan-code evidence. It proves only that the input runtime completed, not
-that the application accepted the key or that a visual goal was reached.
+Keep the common fields above and select one operation.
+
+- `press` takes one `key` and `holdMs` from 1 to 1000.
+- `chord` takes an ordered `keys` array of 2–8 distinct virtual keys and
+  `holdMs` from 1 to 1000. For Win+D use `["Key_Win","Key_D"]`. The last
+  key may intentionally switch foreground.
+- `hold` takes 1–8 ordered `keys` and `holdMs` from 1 to 30000. The controller
+  samples foreground every 25 ms and at expiry. A mismatch interrupts the hold.
+  The invocation owns the keyboard until release. Stop it via its stop target.
+- `text` takes only `text`, 1–256 Unicode scalar values excluding NUL.
+  Each scalar is foreground-checked and sent as paired UTF-16 down/up events
+  via `KEYEVENTF_UNICODE`. The receipt reports `characters` and
+  `sendinput-unicode`. The direct journal omits both text and its digest.
+  There is no clipboard access. A failure can leave a partial prefix in the
+  target. Inspect the target before any retry. Raw-input apps may ignore text.
+
+These three new operations reject an active Rule lease. Chords and holds
+pre-map all keys, check foreground before each down, then release all accepted
+downs in reverse order using the original mappings even on cancellation,
+partial injection or foreground loss. Each key has its own backend and scan
+evidence in `keys`. Duration begins after the final down. These are bounded
+operations without cross-request key ownership. A process crash can prevent
+cleanup. Do not use unrelated concurrent physical input during a gesture.
+
+The host-owned Action `windows/direct-key-input` uses the existing durable
+status, watch, stop and terminal events. Its receipt reports foreground and
+operation-specific evidence. Verify the application effect separately.
 
 For a Frontier press or lease start, the adapter reads `StartPreset.4.start`
 and locates the unique `.binds` file whose XML `PresetName` matches. Both
@@ -125,7 +150,7 @@ binding performs no game-specific filesystem lookup. Both paths snapshot the
 owning foreground process before resolution, revalidate the same PID/name/path
 immediately before injection, and serialize all injected input.
 
-The driver converts the canonical Windows key to an extended scan code with
+For ordinary physical keys the driver converts the canonical Windows key to an extended scan code with
 `MapVirtualKeyW(MAPVK_VK_TO_VSC_EX)`, sends separate key-down and key-up records,
 and returns `backend`, `key`, `scanCode`, `extended`, and `holdMs` evidence. A
 Frontier result additionally returns the preset, binding file, and logical
@@ -140,13 +165,17 @@ including during cancellation; it is not reported as a safe `CANCELLED`.
 Direct foreground, conflict, and injection failures retain stable `INPUT_*`
 codes in the durable terminal result. The runtime does not choose a substitute
 preset, key, device, input
-provider, virtual-key injection path, or window-message path.
+provider or window-message path. Pause explicitly uses `sendinput-vk-pause`
+because its E1 sequence cannot be represented by the E0 extended flag.
 
 Canonical keys currently include `Key_A` through `Key_Z`, `Key_0` through
 `Key_9`, `Key_F1` through `Key_F24`, navigation keys, Space, Enter, Escape,
 Tab, Backspace, Insert/Delete, and explicit left/right Shift, Control, and Alt.
-`Key_Win` uses the extended right Windows key (`VK_RWIN`). This leaves the
-physical left Windows key available for the private `WIN_AS_CTRL` gestures.
+`Key_Win` uses the extended right Windows key (`VK_RWIN`). Explicit
+`Key_LeftWin` and `Key_RightWin` select the respective physical sides.
+Private `WIN_AS_CTRL` gestures still own their logical modifier checks.
+See the [full key list](../../.agents/skills/use-windows-pc/references/operations.md#keyboard-names)
+for punctuation, locks, keypad, media and browser keys.
 Frontier's `Key_LeftArrow`, `Key_UpArrow`, `Key_RightArrow`, and
 `Key_DownArrow` names resolve to the same directional Windows virtual keys as
 the canonical navigation names.
@@ -178,7 +207,7 @@ diagnostic-only filename.
 
 ## Deferred
 
-- chords and multiple independent held-key leases;
+- multiple independent held-key leases;
 - direct operator leases; lease ownership, renewal, expiry, restart recovery,
   and release are not approximated with repeated direct presses;
 - authenticated remote Action invocation and a complete durable finite-action
@@ -319,7 +348,8 @@ terminal events. Release failure takes precedence over cancellation and stays
 `INPUT_RELEASE_FAILED`; cancellation never claims a failed release was safe.
 
 Ephemeral `windows-starlark-action-v1` packages call those same controllers
-through `windows.input.press`, `windows.pointer.click`, and
+through `windows.input.press`, `windows.input.chord`, `windows.input.hold`,
+`windows.input.text`, `windows.pointer.click`, and
 `windows.pointer.click_current`. `task.sleep(milliseconds=...)` is interruptible
 and shares the package wall-time deadline. Each input validates its own exact
 expected foreground, including after a wait. The script owns ordering and may
@@ -331,6 +361,15 @@ input without Rule installation; it does not select a background process,
 activate a window, elevate the caller, or provide an alternate input backend.
 
 ## Interactive acceptance
+
+For the new keyboard operations use a controlled foreground test window with
+independent key-down/up logging and a Unicode edit control. Capture its identity
+before each case. Verify Ctrl+Shift+F8 down order and reverse release, keypad
+Enter versus main Enter, and exact text including Chinese and a supplementary
+character. Cancel a long hold and separately change foreground during a hold.
+Confirm terminal state, observed key-up and no stuck modifiers in both cases.
+Use fresh captures to check foreground-changing shortcuts. Keep test output
+private. Historical acceptance below predates these cases.
 
 On 2026-10-31 the installed Agent passed a controlled Session 1 acceptance with
 an unmatched foreground executable at 2560x1440 and 175% display scaling.

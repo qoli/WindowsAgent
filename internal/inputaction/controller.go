@@ -33,24 +33,29 @@ type Controller struct {
 
 const DirectSchemaVersion = 1
 
-// ExpectedForeground pins one direct key press to the foreground process that
+// ExpectedForeground pins one direct keyboard operation to the foreground process that
 // the caller deliberately observed before requesting input.
 type ExpectedForeground = foreground.Identity
 
 // DirectPressRequest exposes the game-neutral key runtime without requiring a
-// Rule package. It deliberately retains the existing finite press bounds.
+// Rule package.
 type DirectPressRequest struct {
 	SchemaVersion      uint32             `json:"schemaVersion"`
 	ExpectedForeground ExpectedForeground `json:"expectedForeground"`
-	Key                string             `json:"key"`
-	HoldMS             uint32             `json:"holdMs"`
+	Operation          string             `json:"operation,omitempty"`
+	Keys               []string           `json:"keys,omitempty"`
+	Text               string             `json:"text,omitempty"`
+	Key                string             `json:"key,omitempty"`
+	HoldMS             uint32             `json:"holdMs,omitempty"`
 }
 
 type DirectPressResult struct {
 	SchemaVersion uint32             `json:"schemaVersion"`
 	Operation     string             `json:"operation"`
 	Foreground    ExpectedForeground `json:"foreground"`
-	Key           string             `json:"key"`
+	Keys          []KeyReceipt       `json:"keys,omitempty"`
+	Characters    int                `json:"characters,omitempty"`
+	Key           string             `json:"key,omitempty"`
 	Backend       string             `json:"backend"`
 	ScanCode      uint16             `json:"scanCode"`
 	Extended      bool               `json:"extended"`
@@ -68,16 +73,10 @@ func (request DirectPressRequest) Validate() error {
 	if err := request.ExpectedForeground.Validate(); err != nil {
 		return err
 	}
-	if _, err := windowsinput.VirtualKey(request.Key); err != nil {
-		return fmt.Errorf("validate direct key: %w", err)
-	}
-	if request.HoldMS < 1 || request.HoldMS > 1000 {
-		return errors.New("direct key press holdMs must be between 1 and 1000")
-	}
-	return nil
+	return request.validateOperation()
 }
 
-// PressDirect executes one literal canonical key press against an exact
+// PressDirect executes one bounded keyboard operation against an exact
 // caller-observed foreground process. Success proves injection, not an
 // application or user-goal postcondition.
 func (c *Controller) PressDirect(ctx context.Context, request DirectPressRequest) (DirectPressResult, error) {
@@ -89,6 +88,12 @@ func (c *Controller) PressDirect(ctx context.Context, request DirectPressRequest
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return DirectPressResult{}, err
+	}
+	if request.Operation != "" && request.Operation != "press" {
+		return c.gestureLocked(ctx, request)
+	}
 	evidence, observed, err := c.pressLocked(ctx, resolvedBinding{key: request.Key}, request.HoldMS, request.ExpectedForeground, nil)
 	if err != nil {
 		return DirectPressResult{}, err

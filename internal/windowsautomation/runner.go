@@ -144,6 +144,9 @@ func (h *runtimeHost) predeclared() starlark.StringDict {
 	})
 	input := starlarkstruct.FromStringDict(starlark.String("windows.input"), starlark.StringDict{
 		"press": starlark.NewBuiltin("windows.input.press", h.keyPress),
+		"chord": starlark.NewBuiltin("windows.input.chord", h.keyPress),
+		"hold":  starlark.NewBuiltin("windows.input.hold", h.keyPress),
+		"text":  starlark.NewBuiltin("windows.input.text", h.keyPress),
 	})
 	pointer := starlarkstruct.FromStringDict(starlark.String("windows.pointer"), starlark.StringDict{
 		"click":         starlark.NewBuiltin("windows.pointer.click", h.pointerClick),
@@ -463,14 +466,14 @@ func classifyRuntimeError(ctx context.Context, err error) error {
 	if errors.As(err, &typed) {
 		return typed
 	}
-	var inputError *windowsinput.Error
-	if errors.As(err, &inputError) && inputError.Code == "INPUT_RELEASE_FAILED" {
-		return &Error{Code: inputError.Code, Stage: inputError.Stage, Cause: err}
+	if release := windowsinput.FindReleaseFailure(err); release != nil {
+		return &Error{Code: release.Code, Stage: release.Stage, Cause: err}
 	}
 	if ctx.Err() != nil {
 		return &Error{Code: cancellationCode(ctx.Err()), Stage: "executing-action", Cause: ctx.Err()}
 	}
-	if inputError != nil {
+	var inputError *windowsinput.Error
+	if errors.As(err, &inputError) {
 		return &Error{Code: inputError.Code, Stage: inputError.Stage, Cause: err}
 	}
 	if strings.Contains(err.Error(), "too many steps") {

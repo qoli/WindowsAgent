@@ -47,6 +47,14 @@ type recordingDriver struct {
 	err      error
 }
 
+func (d *recordingDriver) PrepareKey(key string) (windowsinput.KeyRequest, error) {
+	return windowsinput.KeyRequest{Key: key}, nil
+}
+
+func (d *recordingDriver) UnicodeUnit(uint16, bool) error {
+	return errors.New("unexpected unicode input")
+}
+
 func (d *recordingDriver) Press(_ context.Context, request windowsinput.PressRequest) (windowsinput.Evidence, error) {
 	d.requests = append(d.requests, request)
 	if d.err != nil {
@@ -723,7 +731,7 @@ func TestControllerRejectsMissingUnsupportedOrAmbiguousBindings(t *testing.T) {
 		name, xml, want string
 	}{
 		{"missing", `<Root PresetName="ControlPadKeyboard"><UI_Select><Primary Device="{NoDevice}" Key=""/><Secondary Device="{NoDevice}" Key=""/></UI_Select></Root>`, "no Keyboard binding"},
-		{"unsupported", `<Root PresetName="ControlPadKeyboard"><UI_Select><Primary Device="Keyboard" Key="Key_PrintScreen"/><Secondary Device="{NoDevice}" Key=""/></UI_Select></Root>`, "unsupported Windows input key"},
+		{"unsupported", `<Root PresetName="ControlPadKeyboard"><UI_Select><Primary Device="Keyboard" Key="Key_Unknown"/><Secondary Device="{NoDevice}" Key=""/></UI_Select></Root>`, "unsupported Windows input key"},
 		{"ambiguous", `<Root PresetName="ControlPadKeyboard"><UI_Select><Primary Device="Keyboard" Key="Key_Space"/><Secondary Device="Keyboard" Key="Key_X"/></UI_Select></Root>`, "ambiguous Keyboard bindings"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
