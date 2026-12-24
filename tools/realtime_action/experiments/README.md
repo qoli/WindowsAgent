@@ -123,6 +123,57 @@ timing language prefill and count identical-image hits separately.
 Run `python3 -m unittest tools.realtime_action.test_prefill` in the MLX
 environment for synthetic boundary, lookup and model equivalence tests.
 
+### M2 Ultra Metal experiment
+
+The [Metal prefill view](metal_prefill.py) takes either the original model
+or the view above. It checks for Qwen4Exp, MLX 0.33.0, MLX-VLM 0.8.6 and
+Apple M2 Ultra. The [kernels](_prefill_metal.py) target the 35B-A3B layout
+with BF16 activations. Keep the loaded weights fixed and create a fresh
+adapter for each comparison. Both switches can be measured separately.
+
+```python
+from tools.realtime_action.experiments.metal_prefill import metal_prefill_model
+from tools.realtime_action.experiments.prefill import prefill_model
+from tools.realtime_action.streaming.qwen4 import Qwen4MLX
+
+# source is the native Qwen4MLX supplied by the private Harness.
+control = prefill_model(source.model, trim_qsa=True, pack_ple=True)
+candidate = metal_prefill_model(control, gated_delta=True, experts=True)
+adapter = Qwen4MLX(
+    candidate,
+    source.tokenizer,
+    eos_ids=source.eos,
+    vision_end_id=source.vision_end,
+    size=source.size,
+)
+```
+
+- `gated_delta` assigns 16 Metal lanes to each recurrent row. The kernel
+  preserves the four-term products and binary reduction order for 128-wide
+  heads and updates the complete FP32 state. The original convolution,
+  normalization, gates and cache operations still run.
+- `experts` keeps the top eight choices out of 256 and the shared expert.
+  For 9–127 tokens the affine Q4 kernel reads the token for each sorted
+  route directly. At 128 tokens and above MLX uses matrix arithmetic, so
+  the trial keeps those projections. Both paths invert the sort during
+  the weighted sum and round each product and addition to BF16. Inputs up
+  to the native eight-token decode block use the original expert path.
+
+Use single unpadded sequences with the adapter's own cache. The experiment
+does not support speculative history, training, or repartitioning experts.
+For prefixes that may exceed 2048 keys, set `trim_qsa=False` on **both**
+sides or use the original model as the control. Neither new switch changes
+the input image, guide, visual tokens, single-token decoder or input dispatch.
+
+Run `python3 -m unittest tools.realtime_action.test_metal_prefill` on the
+target stack. The synthetic tests exercise the projection boundary and
+state carried into the next call. For recordings, also compare entire logit
+and cache tensors after each forward in an untimed run. Recompute visual
+observations from full source frames, including uncached small targets,
+failed actions and completed scenes. Recheck coordinate accuracy separately
+from action legality. Compare proposals against the newest available frame
+using the original recording times.
+
 ## Observation timing
 
 Use a fresh Qwen4MLX adapter per clip and input size. Keep the original
