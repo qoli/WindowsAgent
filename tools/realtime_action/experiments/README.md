@@ -1,9 +1,10 @@
 # Offline Qwen4 replay
 
-Use a private recording to compare [incremental vision](#incremental-vision)
-or [language prefill](#language-prefill) with native inference. Both
-experiments use recorded RGB frames and prior history. They have no
-surface, dispatch, live configuration or automatic model selection. The
+Use a private recording to compare [incremental vision](#incremental-vision),
+[language prefill](#language-prefill) or [observation timing](#observation-timing)
+with native inference. These experiments use recorded RGB frames and
+prior history. They have no surface, dispatch, live configuration or
+automatic model selection. The
 [streaming provider](../streaming/qwen4.py) still encodes changed images in full.
 
 ## Incremental vision
@@ -121,3 +122,96 @@ timing language prefill and count identical-image hits separately.
 
 Run `python3 -m unittest tools.realtime_action.test_prefill` in the MLX
 environment for synthetic boundary, lookup and model equivalence tests.
+
+## Observation timing
+
+Use a fresh Qwen4MLX adapter per clip and input size. Keep the original
+full-resolution RGB frames, guide, receipts and model weights fixed.
+Changing the adapter's `size` resizes the entire screen for the model.
+An optional `box=(left, top, right, bottom)` instead restricts all three
+requests to a fixed half-open rectangle in source pixels. Check the
+surface binding for the entire clip. The returned point is already in
+source pixels. Cropping can hide relevant state outside the rectangle.
+
+```python
+from tools.realtime_action.experiments.observation import ObservationReplay
+
+# The private Harness supplies one ordered clip and its adapter.
+trial = ObservationReplay(source, guide, early_check=True)
+for frame, history, started_ms, arrivals in clip:
+    row = trial.propose(frame, history, started=started_ms, arrivals=arrivals)
+    # Save each row, including cancelled, invalid and incomplete attempts.
+```
+
+Use the recorded monotonic clock in milliseconds. Supply only subsequent
+frames in publication order up to the next historical input or recording
+boundary. At the end of the first valid read, the replay consults only
+the newest frame published by that time. A changed binding, changed
+geometry or broad scene change cancels the remaining requests. The new
+frame never supplies an action or target. For the control, omit both
+`early_check` and `arrivals`. Archive loading and source validation are
+outside `total_ms`. View preparation and the optional check are timed.
+
+Keep the original proposal-time and dispatch-time guards in any separate
+streaming evaluation. A `proposed` row can still be obsolete, including
+after a small local change. Compare valid points, WAIT, HANDOFF and
+premature DONE on the same inputs. Report cancellations of usable work
+separately from stale work. A fixed frame schedule measures inference
+cost only. To test scheduling, also advance to the latest published
+frame after each rejection, charge for retries and record intervals
+that run out of evidence. Never infer the effect of a proposed input
+from a recording of a different action.
+
+For the time-dependent comparison, use a new adapter and pass a single
+interval between real inputs at a time. Start at the first recorded
+decision time. Each retry sees the latest available frame and the same
+pre-input history. The interval budget bounds simulated retries.
+
+```python
+from tools.realtime_action.experiments.timeline import TimelineReplay
+
+trial = TimelineReplay(source, guide, early_check=True)
+for gap in gaps:
+    result = trial.interval(
+        gap.frames,
+        gap.history,
+        barrier=gap.previous_receipt_ms,
+        started=gap.started_ms,
+        until=gap.cutoff_ms,
+        max_age_ms=gap.max_age_ms,
+        attempts=8,
+    )
+```
+
+The acquisition start of every frame must be after the barrier. Publication
+must be no later than the next input or the recording cutoff. The virtual
+clock includes measured proposal and drift-check costs plus any wait for
+a newer frame. The `attempts` log retains retries and overruns. A
+`candidate` has passed one visual drift check. Score it independently
+on the source and guard images. Compare coverage over all intervals and
+latency over the same successful intervals. Keep the two metrics separate.
+
+Run `python3 -m unittest tools.realtime_action.test_observation_replay`
+with Pillow for deterministic synthetic checks.
+
+### Check for small-target regressions
+
+Keep the original RGB recording as the reference. When a task involves
+small objects, include a dense, annotated scene in the acceptance set.
+Test each change separately, including where a resize occurs.
+
+- Extracting a region before resampling preserves its source pixels.
+  Resampling the whole screen first can mix adjacent objects across the
+  boundary. Compare the input regions as well as the model responses.
+- Rerun the visual reader and regenerate the permitted choices. Replaying
+  stored choices skips errors in color, occupancy and candidate generation.
+  Test the first frame, a populated cache and a fresh start midway through
+  a recording. Recheck every distinct full region with reuse disabled.
+- Score direct pointing without candidate lists separately. Count newly
+  missed targets even when other cases improve. Check the original source
+  and destination, preservation of settled objects, no-op rejection and
+  terminal state independently.
+- Include moving backgrounds, local change and loss of cursor visibility.
+  Measure early cancellations against valid work on that surface before
+  considering a new policy. Region equality alone cannot establish a valid
+  foreground, an unobscured target or a safe pointer state.
