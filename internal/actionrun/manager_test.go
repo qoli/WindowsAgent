@@ -1133,12 +1133,29 @@ func TestKeyboardTextNotJournaled(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := collectUntilTerminal(t, m, inv.InvocationID, inv.Watch.AfterCursor)
-	if executor.directRequest.Text != r.Text || !strings.Contains(string(events[0].Payload), `"characters":3`) {
+	if executor.directRequest.Text != r.Text || !strings.Contains(string(events[0].Payload), `"operation":"text"`) || strings.Contains(string(events[0].Payload), `"characters"`) {
 		t.Fatal("missing text or metadata")
 	}
 	for _, e := range events {
 		if strings.Contains(string(e.Payload), r.Text) || strings.Contains(string(e.Payload), "requestDigest") {
 			t.Fatal("text exposed")
 		}
+	}
+}
+
+func TestChordStartUsesExistingProjectionFields(t *testing.T) {
+	m, _ := newTestManager(t, &fakeExecutor{})
+	r := testDirectKeyRequest()
+	r.Operation = "chord"
+	r.Key = ""
+	r.Keys = []string{"Key_Win", "Key_D"}
+	inv, err := m.InvokeDirectKey(context.Background(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := collectUntilTerminal(t, m, inv.InvocationID, inv.Watch.AfterCursor)
+	payload := string(events[0].Payload)
+	if strings.Contains(payload, `"keys"`) || !strings.Contains(payload, `"operation":"chord"`) || !strings.Contains(payload, `"requestDigest"`) {
+		t.Fatal(payload)
 	}
 }

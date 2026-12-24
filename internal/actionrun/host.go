@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"unicode/utf8"
 
 	"github.com/qoli/WindowsAgent/internal/inputaction"
 	lifecycle "github.com/qoli/WindowsAgent/internal/invocation"
@@ -74,16 +73,14 @@ func (m *Manager) InvokeDirectKey(ctx context.Context, request inputaction.Direc
 	}
 
 	metadata := map[string]any{"operation": request.Operation, "expectedForeground": request.ExpectedForeground}
-	if request.Operation == "text" {
-		// Do not journal literal text or an offline guessable digest.
-		metadata["characters"] = utf8.RuneCountInString(request.Text)
-	} else {
+	// Existing OSD and Event Web consumers strictly decode action.started.
+	// Keep keys and character counts in the receipt, and never journal
+	// literal text or its offline-guessable digest.
+	if request.Operation != "text" {
 		digest := sha256.Sum256(encoded)
 		metadata["requestDigest"] = hex.EncodeToString(digest[:])
 		metadata["holdMs"] = request.HoldMS
-		if request.Keys != nil {
-			metadata["keys"] = cloned.Keys
-		} else {
+		if request.Keys == nil {
 			metadata["key"] = request.Key
 			metadata["operation"] = "press"
 		}
