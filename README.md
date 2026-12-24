@@ -508,8 +508,12 @@ records 1080p H.264 at 1 FPS, defaults to 20 minutes, and accepts an explicit
 duration from 1 through 3600 seconds. To end one run early, send an authenticated,
 bodyless `POST /v1/evidence/runs/{runId}/stop` to Evidence and follow that
 run until finalization. See the [recording contract](docs/design/evidence-recorder-runtime.md).
-There is no extend, pause or delete route. Visual Log passively consumes fresh PC-local Evidence frames and
-appends untrusted descriptions; it cannot start, extend, or stop Evidence.
+There is no extend, pause or delete route. Visual Log passively consumes fresh
+PC-local Evidence frames and appends untrusted descriptions. It cannot start,
+extend, or stop Evidence. Gemma indexing is optional. Installation and repair
+validate local configuration without contacting the model. An offline model
+can leave the entire index empty while the producer is healthy and Evidence
+records every frame. Verify coverage against the Evidence manifest.
 
 After installing all managed components, install an operator-authored Watchdog
 configuration:
@@ -591,8 +595,8 @@ the same verified candidate.
 The [Windows coordinator](scripts/deploy-windows-binaries.ps1) maps installed
 tasks, verifies hashes and health, preserves task actions and attempts a
 verified restore on failure. The Harness checks the transaction ID,
-inventory, live version and Rule generations. Private receipts are under
-`.build/binary-deployments/`. A lost connection requires checking the same
+inventory, live version and Rule generations. Use `--receipt-dir` with a
+private directory outside the checkout to retain receipts. A lost connection requires checking the same
 receipt before any new submission. Keep failed staging data private.
 
 Preflight reports the installed startup budgets and suggested increases in
@@ -616,6 +620,36 @@ The deployer waits for a completed healthy cycle from the new Watchdog before
 independently verifying the runtime. The dependency graph determines the
 startup deadline. `--timeout-seconds` sets the minimum startup allowance and
 the per-operation stop and copy timeout. See [startup and rollback evidence](docs/design/windows-watchdog.md#binary-deployment).
+
+### Repair installed companions
+
+If an unhealthy companion blocks a full deployment, select just the affected
+components with repeated `--repair-target` flags. Supported names are
+`action-osd`, `event-web`, `visual-log` and `watchdog`. Use a verified private
+runtime and the last successful full deployment receipt for this PC, or the
+latest successful component repair receipt based on it. Keep both copies of
+the receipt, on the Harness and PC. A preview receipt cannot be used as a
+baseline.
+
+```bash
+repair=(--dir "$work/runtime" --receipt-dir "$private/receipts"
+        --repair-baseline "$private/last-success.json"
+        --repair-target action-osd --repair-target event-web)
+./scripts/deploy-windows-agent.sh "${repair[@]}" --validate-only
+# Review the selected files and confirm the restart window before applying.
+./scripts/deploy-windows-agent.sh "${repair[@]}" --apply
+```
+
+The [repair coordinator](scripts/repair-windows-components.ps1) checks the
+receipt digest, installed hashes, interactive task identities, idle Evidence
+and Rules, unselected target health and a current Microsoft Defender scan.
+It pauses Watchdog and the selected running companions, verifies their
+replacements and checks a full Watchdog cycle. It attempts rollback on error.
+Only a missing Visual Log task can be recreated, using the previous reviewed
+arguments and no triggers. Repair preserves Rules, endpoints, Defender
+settings and the original full inventory. Retain the new receipt for the next
+repair. If a baseline is missing or the scan reports a detection, investigate
+before proceeding.
 
 ### Build a Rule
 

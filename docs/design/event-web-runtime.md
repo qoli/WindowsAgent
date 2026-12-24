@@ -97,15 +97,17 @@ native Action OSD.
 
 ## Failure and reconnect behavior
 
-Startup requires a healthy event stream and reconstructs only the same bounded
-recent history used by the native OSD, subject to an optional explicit minimum
-cursor. Invalid history is terminal.
+Startup requires a healthy event stream. The mirror uses the
+[same reconstruction as Action OSD](action-osd.md#process-boundary), including
+the indexed context of long or pending Action Sequences that began before
+the recent 256-record window. The explicit minimum cursor remains binding.
 
 After startup the projection reconnects only to the same configured event
 source and resumes from its last processed durable cursor. A transport loss
 sets `/healthz` to `503 degraded`; the UI may still be served but does not claim
-the OSD projection is current. A schema or projection failure is terminal so
-the process cannot repeatedly skip or conceal an invalid event.
+the OSD projection is current. A rejected event stops the projection and
+sets `/healthz` to `503 blocked`. The process retains the failed sequence
+and last accepted cursor for diagnosis.
 
 Each browser stream independently asks the authoritative event client for
 records after its supplied cursor. A disconnect closes that response; the UI

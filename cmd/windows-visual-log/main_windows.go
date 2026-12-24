@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -25,6 +26,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/frametap"
 	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/visuallog"
+	"github.com/qoli/WindowsAgent/internal/visuallog/transport"
 	"github.com/qoli/WindowsAgent/internal/visualloghttp"
 )
 
@@ -83,7 +85,15 @@ func run() (runErr error) {
 	if err != nil {
 		return fmt.Errorf("initialize event client: %w", err)
 	}
-	modelClient, err := visuallog.NewModelClient(cfg.ModelBaseURL, modelKey, boundedHTTPClient(cfg.ModelTimeout), manifest)
+	modelHTTP := boundedHTTPClient(cfg.ModelTimeout)
+	base, err := url.Parse(cfg.ModelBaseURL)
+	if err != nil {
+		return errors.New("invalid model endpoint")
+	}
+	dial, resolver := transport.ModelDialer(base.Hostname(), &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second})
+	modelHTTP.Transport.(*http.Transport).DialContext = dial
+	modelHTTP.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	modelClient, err := visuallog.NewModelClient(cfg.ModelBaseURL, modelKey, modelHTTP, manifest)
 	if err != nil {
 		return err
 	}
@@ -147,7 +157,7 @@ func run() (runErr error) {
 		},
 	}
 	logger.Info("visual_log_process_started", "module_id", manifest.ModuleID, "target_executable", manifest.TargetExecutable,
-		"model", manifest.Model.ID, "interval_ms", manifest.IntervalMS, "warmup_calls", manifest.WarmupCalls)
+		"model", manifest.Model.ID, "resolver", resolver, "interval_ms", manifest.IntervalMS, "warmup_calls", manifest.WarmupCalls)
 	signalContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	statusToken, err := readSecret(cfg.StatusTokenFile, 32)

@@ -6,6 +6,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 from pathlib import Path, PureWindowsPath
 import subprocess
 import sys
@@ -17,6 +18,8 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 CLIENT = ROOT / ".agents" / "skills" / "use-windows-pc" / "scripts"
 COORDINATOR = "deploy-windows-binaries.ps1"
+REPAIR = "repair-windows-components.ps1"
+REPAIR_TARGETS = ("action-osd", "event-web", "visual-log", "watchdog")
 CATALOG = "windowsagent-release.json"
 RECEIPT = "deployment-receipt.json"
 POWERSHELL = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
@@ -31,7 +34,18 @@ def arguments(argv):
     parser.add_argument("--timeout-seconds", type=int, default=45)
     parser.add_argument("--migrate-startup-grace", action="store_true")
     parser.add_argument("--migrate-projection-health", action="store_true")
+    parser.add_argument("--repair-target", action="append", default=[], choices=REPAIR_TARGETS,
+                        help="repair only the named component(s), repeat for each target")
+    parser.add_argument("--repair-baseline", type=Path,
+                        help="trusted full deployment or successful repair receipt also retained on this PC")
+    parser.add_argument("--receipt-dir", type=Path, help="private local receipt directory")
     args = parser.parse_args(argv)
+    if bool(args.repair_target) != bool(args.repair_baseline):
+        parser.error("--repair-target and --repair-baseline must be used together")
+    if len(set(args.repair_target)) != len(args.repair_target):
+        parser.error("each repair target must be unique")
+    if args.repair_target and (args.migrate_startup_grace or args.migrate_projection_health):
+        parser.error("component repair cannot migrate configuration")
     if not 5 <= args.timeout_seconds <= 300:
         parser.error("--timeout-seconds requires an integer from 5 through 300")
     return args
@@ -166,12 +180,74 @@ def cleanup_commands(remote, files, result):
     return [*commands, f"rmdir {quoted(remote)}"]
 
 
+def repair_baseline(path):
+    data = path.read_bytes()
+    prior = json.loads(data)
+    if (prior["schema_version"] != 1 or not re.fullmatch("[0-9a-f]{32}", prior["deployment_id"])
+            or prior["status"] != "SUCCEEDED" or prior["phase"] != "complete"
+            or prior["published"] is not True or prior["validated_only"] is not False
+            or not re.fullmatch("[0-9a-f]{64}", prior["runtime_catalog_sha256"])):
+        raise ValueError("component repair requires a trusted successful deployment receipt")
+    anchor = prior["deployment_id"], hashlib.sha256(data).hexdigest()
+    if "baseline_id" in prior:
+        if (prior["healthy"] is not True or prior["tasks_verified"] is not True
+                or prior["config_preserved"] is not True or prior["defender_scan_clean"] is not True
+                or not re.fullmatch("[0-9a-f]{32}", prior["baseline_id"])
+                or not re.fullmatch("[0-9a-f]{64}", prior["baseline_sha256"])):
+            raise ValueError("unverified previous component repair")
+        return prior["baseline_id"], prior["baseline_sha256"], *anchor
+    if prior["task_actions_preserved"] is not True or prior["final_state"]["healthy"] is not True:
+        raise ValueError("unverified full deployment baseline")
+    return anchor
+
+
+def repair_args(stage, transaction, hashes, args, baseline):
+    command = ["-NoProfile", "-NonInteractive", "-File", stage / REPAIR,
+               "-DeploymentId", transaction, "-Targets", ",".join(sorted(args.repair_target)),
+               "-BaselineId", baseline[0], "-BaselineSha256", baseline[1],
+               "-RuntimeCatalogSha256", hashes[CATALOG], "-TimeoutSeconds", args.timeout_seconds]
+    if len(baseline) == 4:
+        command.extend(["-PreviousId", baseline[2], "-PreviousSha256", baseline[3]])
+    if args.validate_only:
+        command.append("-PreflightOnly")
+    return command
+
+
+def check_repair_receipt(result, transaction, hashes, args, baseline):
+    validate = args.validate_only
+    if len(baseline) == 4 and (result["previous_id"], result["previous_sha256"]) != baseline[2:]:
+        raise ValueError("previous component repair identity mismatch")
+    if (result["schema_version"] != 1 or result["deployment_id"] != transaction
+            or result["baseline_id"] != baseline[0] or result["baseline_sha256"] != baseline[1]
+            or result["runtime_catalog_sha256"] != hashes[CATALOG]
+            or result["validated_only"] is not validate or result["targets"] != sorted(args.repair_target)):
+        raise ValueError("component receipt identity mismatch")
+    if (result["status"] != ("VALIDATED" if validate else "SUCCEEDED") or result["phase"] != "complete"
+            or result["defender_scan_clean"] is not True or result["config_preserved"] is not True
+            or result["published"] is not (not validate)
+            or (not validate and (result["healthy"] is not True or result["tasks_verified"] is not True))):
+        raise RuntimeError("component coordinator did not confirm the requested outcome")
+    seen = set()
+    for member in result["binaries"]:
+        name = member["name"]
+        if (name in seen or member["payload_sha256"] != hashes[name]
+                or (not validate and member["final_sha256"] != hashes[name])):
+            raise ValueError("repair artifact read-back mismatch")
+        seen.add(name)
+    if seen != {"windows-" + target + ".exe" for target in args.repair_target}:
+        raise ValueError("unexpected repair scope")
+
+
 def deploy(args):
     payload = args.dir.resolve(strict=True)
     catalog = json.loads(run(["go", "run", "./cmd/windows-runtime", "verify", "--dir", payload]))
     hashes = {item["name"]: item["sha256"] for item in catalog["artifacts"]}
     for metadata in (CATALOG, "SHA256SUMS"):
         hashes[metadata] = digest(payload / metadata)
+    baseline = repair_baseline(args.repair_baseline) if args.repair_target else None
+    coordinator = REPAIR if baseline else COORDINATOR
+    if baseline:
+        hashes = {name: hashes[name] for name in [CATALOG, *("windows-" + t + ".exe" for t in args.repair_target)]}
     origin = pc_origin()
     health = read_pc(origin, "/healthz")
     if health.get("status") != "ok" or health.get("service") != "windows-capture-agent":
@@ -181,35 +257,45 @@ def deploy(args):
     stage = remote_stage(execute(origin, "run", r"C:\Windows\System32\cmd.exe",
                                  ["/d", "/c", "set TEMP"]), transaction)
     remote = "/" + stage.as_posix()
-    local = ROOT / ".build" / "binary-deployments" / (transaction + ".json")
+    directory = args.receipt_dir or ROOT / ".build" / "binary-deployments"
+    local = directory.resolve() / (transaction + ".json")
     local.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     print(f"Deployment {transaction} · receipt {local}", file=sys.stderr, flush=True)
     files = {name: payload / name for name in hashes}
-    files[COORDINATOR] = ROOT / "scripts" / COORDINATOR
+    files[coordinator] = ROOT / "scripts" / coordinator
     with tempfile.TemporaryDirectory() as temp:
-        readback = Path(temp) / COORDINATOR
+        readback = Path(temp) / coordinator
         upload = [f"mkdir {quoted(remote)}"]
         upload += [f"put {quoted(path)} {quoted(remote + '/' + name)}" for name, path in files.items()]
-        upload.append(f"get {quoted(remote + '/' + COORDINATOR)} {quoted(readback)}")
+        upload.append(f"get {quoted(remote + '/' + coordinator)} {quoted(readback)}")
         sftp(upload)
-        if digest(readback) != digest(files[COORDINATOR]):
+        if digest(readback) != digest(files[coordinator]):
             raise ValueError("unexpected deployment coordinator")
     if before != rule_state(origin) or pc_origin() != origin:
         raise RuntimeError("PC or active Rule selection changed while staging")
+    command = (repair_args(stage, transaction, hashes, args, baseline) if baseline
+               else preflight_args(stage, transaction, hashes, args))
     try:
-        execute(origin, "start", POWERSHELL, preflight_args(stage, transaction, hashes, args))
+        execute(origin, "start", POWERSHELL, command)
     except (subprocess.SubprocessError, ValueError, RuntimeError, KeyError):
         print("Launch unconfirmed. Reading the same transaction without replay.", file=sys.stderr)
     result = retrieve(remote, local)
-    check_receipt(result, transaction, hashes, args.validate_only)
+    if baseline:
+        check_repair_receipt(result, transaction, hashes, args, baseline)
+    else:
+        check_receipt(result, transaction, hashes, args.validate_only)
     active = read_pc(origin, "/healthz")
-    expected = health["version"] if args.validate_only else catalog["version"]
+    expected = health["version"] if args.validate_only or baseline else catalog["version"]
     if (active["status"] != "ok" or active.get("service") != "windows-capture-agent"
             or active["version"] != expected or rule_state(origin) != before):
         raise RuntimeError("runtime or Rule selection differs after deployment")
     sftp(cleanup_commands(remote, files, result))
-    print(json.dumps({"deploymentId": transaction, "status": result["status"], "version": expected,
-                      "ruleCount": len(before), "receipt": str(local)}))
+    summary = {"deploymentId": transaction, "status": result["status"], "version": expected,
+               "ruleCount": len(before), "receipt": str(local)}
+    if baseline:
+        summary.update(repairTargets=result["targets"], candidateVersion=catalog["version"],
+                       restoredTasks=result["restored_tasks"], signature=result["defender_signature"])
+    print(json.dumps(summary))
 
 
 if __name__ == "__main__":

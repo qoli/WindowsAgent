@@ -133,25 +133,6 @@ function Resolve-VisualLogModelBaseURL {
     return [ordered]@{ URL = $Requested; Source = $source }
 }
 
-function Assert-VisualLogModelEndpoint {
-    param(
-        [Parameter(Mandatory = $true)][uri]$BaseURL,
-        [Parameter(Mandatory = $true)][string]$APIKeyPath
-    )
-    $key = [IO.File]::ReadAllText($APIKeyPath).Trim()
-    if (-not $key) { throw "model API key is empty" }
-    $modelsURI = [uri]($BaseURL.AbsoluteUri.TrimEnd('/') + "/models")
-    try {
-        $response = Invoke-WebRequest -UseBasicParsing -Uri $modelsURI `
-            -Headers @{ Authorization = "Bearer $key" } -TimeoutSec 5
-    } catch {
-        throw "Visual Log model endpoint is not reachable from Windows at ${modelsURI}: $($_.Exception.Message)"
-    }
-    if ($response.StatusCode -lt 200 -or $response.StatusCode -ge 300) {
-        throw "Visual Log model endpoint returned HTTP $($response.StatusCode) at $modelsURI"
-    }
-}
-
 function Stop-OwnedTaskProcess {
     param(
         [Parameter(Mandatory = $true)][string]$TaskName,
@@ -273,10 +254,14 @@ $modelBaseURLResolution = Resolve-VisualLogModelBaseURL `
     ) `
     -AllowChange $AllowVisualLogModelBaseURLChange.IsPresent
 $resolvedModelBaseURL = [uri]$modelBaseURLResolution.URL
-if ($resolvedModelBaseURL.Scheme -notin @("http", "https") -or -not $resolvedModelBaseURL.Host) {
-    throw "VisualLogModelBaseURL must be an absolute HTTP or HTTPS URL"
+# Model availability is per sample. Installation validates only the local
+# configuration, even when the model host is offline or still starting.
+if (!$resolvedModelBaseURL.IsAbsoluteUri -or $resolvedModelBaseURL.Scheme -notin @("http", "https") -or
+    !$resolvedModelBaseURL.Host -or $resolvedModelBaseURL.Query -or $resolvedModelBaseURL.Fragment -or
+    $resolvedModelBaseURL.AbsolutePath -cnotin @("/", "/v1", "/v1/")) {
+    throw "VisualLogModelBaseURL must be an absolute HTTP or HTTPS URL with an optional /v1 path"
 }
-Assert-VisualLogModelEndpoint -BaseURL $resolvedModelBaseURL -APIKeyPath $modelToken
+if (![IO.File]::ReadAllText($modelToken).Trim()) { throw "model API key is empty" }
 
 Stop-OwnedTaskProcess -TaskName $VisualLogTaskName -Description $visualLogDescription `
     -PreviousDescriptions @(

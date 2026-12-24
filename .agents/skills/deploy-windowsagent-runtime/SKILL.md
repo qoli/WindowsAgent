@@ -96,6 +96,29 @@ attempts a verified restore on failure. A missing receipt means unknown
 outcome. Check the same deployment ID on Windows before taking further action.
 Retain failed stages and private receipts for diagnosis.
 
+## Repair a blocked companion
+
+When preflight identifies an unhealthy projection or a missing Visual Log,
+diagnose it from the journal, task identities and protection history first.
+Preserve the failed sequence and the operator's minimum cursor. Keep
+quarantined files in quarantine and leave Defender policy unchanged.
+
+Use the [scoped repair procedure](../../../README.md#repair-installed-companions)
+with a verified private candidate, `--receipt-dir` outside the checkout and
+`--repair-baseline` pointing to the latest successful repair or full deployment
+on this PC. Each `--repair-target` selects one of `action-osd`, `event-web`,
+`visual-log` and `watchdog`. Preview with `--validate-only`. Review the scan,
+file hashes, task ownership, idle state and selected scope before an authorized
+`--apply`. Watchdog pauses even when its binary stays in place. Only the missing
+Visual Log task can be recreated from its reviewed registration. Stop on
+missing baseline evidence, unexpected file identity or a Defender hit.
+
+Keep the successful repair receipt with its original full baseline. Check
+target hashes and sessions, a fresh Watchdog cycle and the normal full
+deployment preview. Confirm OSD and Event Web advance with the journal.
+Visual Log can be healthy in `warming` or `active` with zero descriptions.
+Never probe or preload Gemma as part of setup, repair or acceptance.
+
 ## Read back the result
 
 Use [connection setup](../use-windows-pc/references/setup.md) for the PC's

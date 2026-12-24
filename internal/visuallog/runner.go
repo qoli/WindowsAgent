@@ -89,6 +89,15 @@ func (r Runner) Validate() error {
 	return nil
 }
 
+func (r Runner) nextFrame(ctx context.Context, cursor *time.Time) (Frame, error) {
+	frame, err := r.Frames.Latest(ctx, *cursor)
+	var stale *staleFrameError
+	if errors.As(err, &stale) && stale.scheduledAt.After(*cursor) {
+		*cursor = stale.scheduledAt
+	}
+	return frame, err
+}
+
 func (r Runner) warmup(ctx context.Context, cursor *time.Time) error {
 	if err := r.Validate(); err != nil {
 		return err
@@ -98,7 +107,7 @@ func (r Runner) warmup(ctx context.Context, cursor *time.Time) error {
 		warmupContext, cancel := context.WithTimeout(ctx, r.Config.WarmupFrameTimeout())
 		for {
 			var err error
-			frame, err = r.Frames.Latest(warmupContext, *cursor)
+			frame, err = r.nextFrame(warmupContext, cursor)
 			if err == nil {
 				cancel()
 				break
@@ -141,7 +150,7 @@ func (r Runner) observe(ctx context.Context, cursor *time.Time) (ObservationResu
 	if err := r.Validate(); err != nil {
 		return ObservationResult{}, err
 	}
-	frame, err := r.Frames.Latest(ctx, *cursor)
+	frame, err := r.nextFrame(ctx, cursor)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ObservationResult{}, ctx.Err()

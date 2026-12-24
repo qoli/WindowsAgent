@@ -82,10 +82,30 @@ func (t *comScheduledTask) close() {
 	}
 }
 
+// GetTask can report HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) directly
+// or in EXCEPINFO via IDispatch. Never infer absence from localized text,
+// an access failure, or a transient Task Scheduler transport error.
+func missingScheduledTask(err error) bool {
+	const notFound = 0x80070002
+	var failure *ole.OleError
+	if !errors.As(err, &failure) {
+		return false
+	}
+	if uint32(failure.Code()) == notFound {
+		return true
+	}
+	const dispatchException = 0x80020009
+	exception, ok := failure.SubError().(ole.EXCEPINFO)
+	return uint32(failure.Code()) == dispatchException && ok && exception.SCODE() == notFound
+}
+
 func (t *comScheduledTask) reload() error {
 	t.close()
 	v, err := oleutil.CallMethod(t.folder, "GetTask", t.name)
 	if err != nil {
+		if missingScheduledTask(err) {
+			return fmt.Errorf("%w: scheduled task %q is missing: %w", errTaskIdentity, t.name, err)
+		}
 		return fmt.Errorf("open scheduled task %q: %w", t.name, err)
 	}
 	t.handle = v

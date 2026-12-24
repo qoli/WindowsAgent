@@ -4,13 +4,11 @@ package actionprojection
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
 	"time"
 
-	"github.com/qoli/WindowsAgent/internal/actionosd"
 	"github.com/qoli/WindowsAgent/internal/eventstream"
 )
 
@@ -18,6 +16,9 @@ type Source interface {
 	Health(context.Context) error
 	LastSequence(context.Context) (uint64, error)
 	Replay(context.Context, uint64, int) ([]eventstream.Event, uint64, uint64, error)
+	ReplayStream(context.Context, uint64, int, string) ([]eventstream.Event, uint64, uint64, error)
+	PendingActions(context.Context, string) ([]string, error)
+	LookupAction(context.Context, string) (*eventstream.ActionEvents, error)
 	Subscribe(context.Context, uint64, func(), func(eventstream.Event) error) error
 }
 
@@ -47,29 +48,23 @@ func (c *Consumer) Reconstruct(ctx context.Context, minimum uint64) error {
 	if err := c.source.Health(ctx); err != nil {
 		return fmt.Errorf("require event service: %w", err)
 	}
-	last, err := c.source.LastSequence(ctx)
+	after, tail, pending, err := c.startupWindow(ctx, minimum)
 	if err != nil {
-		return fmt.Errorf("resolve current event cursor: %w", err)
+		return fmt.Errorf("read projection window: %w", err)
 	}
-	after, err := actionosd.StartupCursor(last, minimum, eventstream.DefaultReplayLimit)
-	if err != nil {
-		return err
+	if after > minimum {
+		if err := c.restoreSequences(ctx, minimum, after, tail, pending); err != nil {
+			return fmt.Errorf("restore Action Sequence context: %w", err)
+		}
+		if c.Rejected() {
+			return nil
+		}
 	}
-	c.cursor = after
-	for after < last {
-		events, next, end, err := c.source.Replay(ctx, after, eventstream.DefaultReplayLimit)
-		if err != nil {
-			return fmt.Errorf("reconstruct projection: %w", err)
+	c.setCursor(after)
+	for _, event := range tail {
+		if err := c.accept(event); err != nil {
+			return nil
 		}
-		for _, event := range events {
-			if err := c.accept(event); err != nil {
-				return nil
-			}
-		}
-		if next <= after || next != c.cursor {
-			return errors.New("event replay returned inconsistent cursor")
-		}
-		after, last = next, end
 	}
 	return nil
 }
@@ -83,10 +78,14 @@ func (c *Consumer) accept(event eventstream.Event) error {
 		c.logger.Error(c.name+"_event_rejected", "sequence", event.Sequence, "after_cursor", c.cursor, "error", err)
 		return err
 	}
-	c.mu.Lock()
-	c.cursor = event.Sequence
-	c.mu.Unlock()
+	c.setCursor(event.Sequence)
 	return nil
+}
+
+func (c *Consumer) setCursor(cursor uint64) {
+	c.mu.Lock()
+	c.cursor = cursor
+	c.mu.Unlock()
 }
 
 func (c *Consumer) setConnection(connected bool) {

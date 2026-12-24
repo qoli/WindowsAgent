@@ -23,12 +23,13 @@ import (
 )
 
 const (
-	StatusLive      = "LIVE"
-	StatusDone      = "DONE"
-	StatusStopped   = "STOPPED"
-	StatusFailed    = "FAILED"
-	maxActivities   = 3
-	maxMessageRunes = 160
+	StatusLive         = "LIVE"
+	StatusDone         = "DONE"
+	StatusStopped      = "STOPPED"
+	StatusFailed       = "FAILED"
+	maxActivities      = 3
+	maxActiveSequences = 256
+	maxMessageRunes    = 160
 )
 
 var (
@@ -53,7 +54,12 @@ type Snapshot struct {
 }
 
 type Model struct {
-	mu       sync.RWMutex
+	mu        sync.RWMutex
+	current   Snapshot
+	sequences map[string]projection
+}
+
+type projection struct {
 	current  Snapshot
 	sequence *sequenceProjection
 }
@@ -76,6 +82,47 @@ func (m *Model) Apply(event eventstream.Event) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// Only one Action is displayed, but another invocation (for example a
+	// foreground query) can run between two records of a live sequence.
+	// Keep its provenance until that parent terminates.
+	id := event.CorrelationID
+	state, active := m.sequences[id]
+	if active {
+		if event.Source.ModuleID != actionsequence.ActionID || event.Type == "action.started" {
+			return errors.New("Action Sequence parent identity changed or duplicated")
+		}
+	} else {
+		if event.Type == actionsequence.EventStarted {
+			return errors.New("Action Sequence start requires a matching action.started")
+		}
+		state.current = m.current
+	}
+	if err := state.apply(event); err != nil {
+		return err
+	}
+	if event.Source.ModuleID == actionsequence.ActionID {
+		switch event.Type {
+		case "action.completed", "action.cancelled", "action.failed":
+			delete(m.sequences, id)
+		case "action.started":
+			if len(m.sequences) >= maxActiveSequences {
+				return errors.New("too many active Action Sequences")
+			}
+			if m.sequences == nil {
+				m.sequences = make(map[string]projection)
+			}
+			m.sequences[id] = state
+		default:
+			if active {
+				m.sequences[id] = state
+			}
+		}
+	}
+	m.current = state.current
+	return nil
+}
+
+func (m *projection) apply(event eventstream.Event) error {
 	switch event.Type {
 	case "action.started":
 		var payload struct {
@@ -250,7 +297,7 @@ func (m *Model) Apply(event eventstream.Event) error {
 	return nil
 }
 
-func (m *Model) validateSequenceStep(event eventstream.Event, step, totalSteps int, actionID, childExecutionID string) error {
+func (m *projection) validateSequenceStep(event eventstream.Event, step, totalSteps int, actionID, childExecutionID string) error {
 	if m.sequence == nil || m.current.InvocationID != event.CorrelationID || event.Source.ModuleID != actionsequence.ActionID {
 		return errors.New("Action Sequence event does not match the current OSD invocation")
 	}
@@ -263,7 +310,7 @@ func (m *Model) validateSequenceStep(event eventstream.Event, step, totalSteps i
 	return nil
 }
 
-func (m *Model) validateSequenceChild(event eventstream.Event, step int, actionID, childExecutionID string) error {
+func (m *projection) validateSequenceChild(event eventstream.Event, step int, actionID, childExecutionID string) error {
 	if m.sequence == nil || !m.sequence.active || m.current.InvocationID != event.CorrelationID || event.Source.ModuleID != actionsequence.ActionID {
 		return errors.New("Action Sequence child event does not match an active OSD step")
 	}
@@ -273,7 +320,7 @@ func (m *Model) validateSequenceChild(event eventstream.Event, step int, actionI
 	return nil
 }
 
-func (m *Model) appendActivityLocked(observedAt time.Time, message, level string) {
+func (m *projection) appendActivityLocked(observedAt time.Time, message, level string) {
 	if count := len(m.current.Activities); count != 0 && m.current.Activities[count-1].Message == message {
 		m.current.Activities[count-1] = Activity{ObservedAt: observedAt, Message: message, Level: level}
 		return
@@ -284,7 +331,7 @@ func (m *Model) appendActivityLocked(observedAt time.Time, message, level string
 	}
 }
 
-func (m *Model) applyTerminal(event eventstream.Event, status string) bool {
+func (m *projection) applyTerminal(event eventstream.Event, status string) bool {
 	if m.current.InvocationID != event.CorrelationID {
 		return false
 	}

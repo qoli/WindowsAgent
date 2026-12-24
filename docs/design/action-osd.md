@@ -94,13 +94,20 @@ signed-in interactive session. It reads the authenticated loopback event API.
 The recording and recent-capture signals are read-only, session-local,
 unauthenticated, and carry no frame, request data, control, game identity, or
 authoritative success state.
-It starts from the journal's current durable cursor, so historical completed
-Actions do not replay onto the desktop. An event-stream disconnect or invalid
-activity is fatal and visible in the OSD process log; no alternate log or event
-source is attempted.
 
-An operator may install the OSD with an explicit `minimum-event-cursor` when a
-deployed journal contains an older, intentionally unsupported event contract.
-Startup replay begins after that exact durable boundary while still replaying
-all later events. A cursor beyond the journal's current last sequence fails;
-the OSD never detects, repairs, or silently skips malformed history itself.
+Action OSD and Event Web pin a common replay boundary per consumer. Each
+reconstructs up to the last 256 global records after its explicit
+`minimum-event-cursor`. If this window begins inside an Action Sequence, the
+consumer looks up the parent in the Action index and reads the missing
+prefix from paged Action history. Pending parents are included even when
+they have no recent records. The reducer validates each selected parent and
+child in order. It retains up to 256 simultaneous sequence contexts by
+invocation ID while displaying one Action. Interleaved Actions cannot erase
+another parent's active step.
+
+The minimum cursor is a hard lower bound. A value beyond the journal tail
+fails startup. Reconstruction cannot cross that bound to supply a missing
+parent. A rejected event blocks the subscription with its sequence and last
+accepted cursor available on `/healthz`. A transport disconnect reconnects
+to the same journal from that cursor. Reconstruction emits no live
+notifications and never changes the journal or the configured minimum.

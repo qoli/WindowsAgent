@@ -30,7 +30,8 @@ func TestObservationProcessInstallerCreatesWatchdogOwnedResidentTasks(t *testing
 		`mode = "passive"`,
 		`VisualLogModelBaseURL is required for the first installation`,
 		`-AllowVisualLogModelBaseURLChange to change it explicitly`,
-		`Assert-VisualLogModelEndpoint -BaseURL $resolvedModelBaseURL`,
+		`$resolvedModelBaseURL.AbsolutePath -cnotin @("/", "/v1", "/v1/")`,
+		`[IO.File]::ReadAllText($modelToken).Trim()`,
 		`model_base_url_source = $modelBaseURLResolution.Source`,
 		`watchdog_managed = $true`,
 	} {
@@ -44,5 +45,19 @@ func TestObservationProcessInstallerCreatesWatchdogOwnedResidentTasks(t *testing
 	}
 	if strings.Contains(script, `"--control-listen"`) || strings.Contains(script, `"--control-token-file"`) {
 		t.Fatal("passive Visual Log installer must not expose lifecycle control flags")
+	}
+}
+
+func TestModelAvailabilityDoesNotGateInstallationOrRepair(t *testing.T) {
+	for _, name := range []string{"install-windows-observation-processes.ps1", "repair-windows-components.ps1"} {
+		data, err := os.ReadFile("../../scripts/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, probe := range []string{"/models", "/chat/completions", "Assert-VisualLogModelEndpoint", "$visual.droppedSamples", "--model-readiness"} {
+			if strings.Contains(string(data), probe) {
+				t.Fatalf("%s gates passive setup on inference: %s", name, probe)
+			}
+		}
 	}
 }

@@ -102,6 +102,10 @@ Watchdog session. A rejected identity is `REPAIR_REQUIRED` and inhibits further
 recovery until the target is observed healthy or the operator corrects the
 registration and restarts the Watchdog. `restartAttempts` counts dispatched
 requests, including requests rejected before mutation.
+Task Scheduler `GetTask` error `0x80070002` also enters `REPAIR_REQUIRED`,
+including when COM wraps it in a dispatch exception. The Watchdog leaves
+the missing registration to the operator. Access and transport errors keep
+their distinct recovery failure path.
 `scripts/tests/verify-watchdog-identity.ps1 -BinaryDir <build>` checks this
 against a same-description, wrong-executable fixture on Windows.
 
@@ -225,6 +229,13 @@ candidate Watchdog before stopping any task. An unhealthy baseline blocks
 publication. The receipt names the affected targets and includes the independent
 probes in `preflight` and a matching Watchdog snapshot in `preflight_status`
 when available. Repair the affected component before retrying publication.
+
+The separate [scoped repair command](../../README.md#repair-installed-companions)
+requires a trusted receipt, healthy unselected targets and an idle runtime.
+The operator selects each companion explicitly. Watchdog remains stopped
+during replacement and resumes for a complete health cycle. Only the repair
+coordinator can reconstruct a missing Visual Log task from the verified
+registration. Its local process health is independent of Gemma indexing.
 
 The coordinator computes a wait allowance for
 one cold start from the longest dependency chain of startup grace periods,

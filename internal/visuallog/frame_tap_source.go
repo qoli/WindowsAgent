@@ -17,6 +17,18 @@ const MaxFrameBytes = 32 << 20
 
 var ErrNoNewEvidenceFrame = errors.New("no new evidence frame")
 
+// A stale slot is still a successfully identified Evidence sample. Remember
+// its time so an idle tap cannot count the same rejected frame every tick.
+type staleFrameError struct {
+	scheduledAt time.Time
+	age         time.Duration
+	maxAge      time.Duration
+}
+
+func (e *staleFrameError) Error() string {
+	return fmt.Sprintf("frame tap age %s exceeds %s", e.age, e.maxAge)
+}
+
 type Frame struct {
 	ScheduledAt          time.Time
 	CaptureID            string
@@ -59,8 +71,11 @@ func (s *FrameTapSource) Latest(ctx context.Context, after time.Time) (Frame, er
 		return Frame{}, fmt.Errorf("read local evidence frame tap: %w", err)
 	}
 	age := s.now().UTC().Sub(source.ObservedAt.UTC())
-	if age < 0 || age > s.maxFrameAge {
-		return Frame{}, fmt.Errorf("frame tap age %s exceeds %s", age, s.maxFrameAge)
+	if age < 0 {
+		return Frame{}, fmt.Errorf("frame tap observation is in the future by %s", -age)
+	}
+	if age > s.maxFrameAge {
+		return Frame{}, &staleFrameError{scheduledAt: source.ScheduledAt, age: age, maxAge: s.maxFrameAge}
 	}
 	content, err := encodeJPEG(source)
 	if err != nil {

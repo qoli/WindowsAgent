@@ -191,3 +191,35 @@ func sequenceEvent(eventType string, observedAt time.Time, payload string) event
 		Payload: json.RawMessage(payload),
 	}
 }
+
+func TestInterleavedActionDoesNotEraseSequenceProvenance(t *testing.T) {
+	model := new(Model)
+	now := time.Now().UTC()
+	child := sequenceEvent(actionsequence.EventChildEvent, now, `{"step":1,"actionId":"game/a","childExecutionId":"act_child","type":"action.activity","payload":{"message":"Still running","level":"info"}}`)
+	for _, e := range []eventstream.Event{
+		sequenceEvent("action.started", now, `{"state":"RUNNING","actionId":"system/ephemeral-action-sequence","lifecycle":"linear","interruptible":true}`),
+		testEvent("action.started", now, `{"state":"RUNNING","actionId":"game/leave","lifecycle":"linear","interruptible":true}`),
+		sequenceEvent(actionsequence.EventStarted, now, `{"stepCount":1}`),
+		sequenceEvent(actionsequence.EventStepStarted, now, `{"step":1,"totalSteps":1,"actionId":"game/a","childExecutionId":"act_child","completion":"stream"}`),
+		testEvent("action.activity", now, `{"message":"Unrelated","level":"info"}`),
+		child,
+	} {
+		if err := model.Apply(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s := model.Snapshot(now); s.ActionID != "game/a" || len(s.Activities) != 2 || s.Activities[1].Message != "Still running" {
+		t.Fatal(s)
+	}
+	other := child
+	other.CorrelationID = "unrelated"
+	if model.Apply(other) == nil {
+		t.Fatal("accepted unrelated child")
+	}
+	if err := model.Apply(sequenceEvent("action.cancelled", now, `{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if len(model.sequences) != 0 || model.Apply(child) == nil {
+		t.Fatal("terminal parent retained")
+	}
+}

@@ -148,12 +148,16 @@ the authorized run from the task receipt or an unambiguous user selection.
 
 ## Confirm the passive Visual Log producer
 
+Check this producer when investigating indexing. Evidence runs independently
+even if every index sample fails. Never probe, preload or wait for Gemma to
+start a recording, verify the installation or declare the producer healthy.
+
 1. Check `GET /healthz` on the visual-log process.
 2. Send authenticated `GET /v1/visual-log/status`.
-3. Require one process-owned `sessionId` and a non-terminal state. Treat
-   `updatedAt` as the last status change, not a heartbeat; `/healthz` proves
-   current process availability. Record `lastSequence`, `droppedSamples`, and
-   `lastDropStage`.
+3. Check the process-owned `sessionId` and state (`warming` or `active`).
+   `updatedAt` records the last status change. Use `/healthz` for current
+   process availability. Record `lastSequence`, `droppedSamples`, and
+   `lastDropStage` as index diagnostics only.
 4. Do not send `POST` or `DELETE`: Visual Log exposes no lifecycle mutation.
 5. Start only the finite Evidence run. Visual Log waits while no fresh matching
    frame exists, performs configured warm-up on the first fresh frame, and then
@@ -314,8 +318,9 @@ to the runtime operator, never to the supervising high-level model.
 
 ## Diagnose without architectural bypasses
 
-- Rising `droppedSamples` or a recent `lastDropStage` indicates missing index
-  entries, not lost evidence.
+- A rising `droppedSamples` count indicates missing index entries. A stale
+  Evidence slot counts once. Review the Evidence manifest for recording gaps.
+  Index losses alone never justify a task restart or another recording.
 - Compare every drop timestamp or status change with Evidence `endsAt` and
   `availableThrough`. Evidence-stage drops after completion do not retroactively
   invalidate earlier manifest-declared frames, gaps, or verified MP4 hashes.

@@ -14,6 +14,7 @@ import (
 )
 
 type testSource struct {
+	Source        // Short histories must not query the index.
 	replay        bool
 	subscriptions int
 }

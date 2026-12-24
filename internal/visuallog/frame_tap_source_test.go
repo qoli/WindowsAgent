@@ -68,3 +68,40 @@ func TestVisualLogRetainsFrameWhenForegroundLookupFailed(t *testing.T) {
 		t.Fatalf("foreground=%+v", fg)
 	}
 }
+
+type latestTap struct{ fakeTapReader }
+
+func (r *latestTap) Latest(ctx context.Context, after time.Time) (videocapture.Frame, error) {
+	if !r.frame.ScheduledAt.After(after) {
+		return videocapture.Frame{}, frametap.ErrNoNewFrame
+	}
+	return r.fakeTapReader.Latest(ctx, after)
+}
+
+func TestStaleTapCountsOnceAndFreshSlotResumes(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	old := now.Add(-time.Minute)
+	reader := &latestTap{}
+	reader.frame = videocapture.Frame{ScheduledAt: old, ObservedAt: old, Sequence: 1}
+	source, err := NewFrameTapSource(reader, 3*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.now = func() time.Time { return now }
+	config, _ := ParseConfig([]byte(validConfigJSON()))
+	describer := &fakeDescriber{description: Description{Text: "A foreground window appears on the screen above the taskbar.", ModelID: config.Model.ID}}
+	appender := new(fakeAppender)
+	r := Runner{Config: config, Frames: source, Describer: describer, Events: appender, SessionID: "session", InstanceID: "instance"}
+	var cursor time.Time
+	for i := 0; i < 4; i++ {
+		res, err := r.observe(context.Background(), &cursor)
+		if err != nil || (res.Dropped != nil) != (i == 0) || !cursor.Equal(old) || describer.calls != 0 || len(appender.requests) != 0 {
+			t.Fatalf("poll %d: %+v cursor=%v err=%v", i, res, cursor, err)
+		}
+	}
+	reader.frame = videocapture.Frame{ScheduledAt: now, ObservedAt: now, Sequence: 2, ForegroundExecutable: "Fixture.exe", Width: 1920, Height: 1080, PixelFormat: videocapture.PixelFormatBGRX32BottomUp, Pixels: make([]byte, frametap.PixelBytes)}
+	res, err := r.observe(context.Background(), &cursor)
+	if err != nil || res.Event == nil || !cursor.Equal(now) || describer.calls != 1 || len(appender.requests) != 1 {
+		t.Fatalf("fresh: %+v %v", res, err)
+	}
+}
