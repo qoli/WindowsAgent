@@ -70,6 +70,8 @@ fixed guide for operation selection. Both are recorded before capture starts.
   reuses a visual prefix only for identical RGB bytes, dimensions and prefix
   tokens. New pixels trigger full image encoding. This is a latest-frame
   control loop, with no reuse of vision tokens across changed frames.
+  The separate [offline replay experiment](../experiments/README.md)
+  measures approximate reuse on recordings without sending input.
 
 ## Surface contract
 

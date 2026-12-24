@@ -56,19 +56,26 @@ class Qwen4MLX:
         em = self.model.get_input_embeddings(
             ids, pixels, image_grid_thw=grid, mask=mx.ones_like(ids)
         )
+        return self._prefill(
+            ids, cut, em.inputs_embeds, em.position_ids, em.rope_deltas
+        )
+
+    def _prefill(self, ids, cut, embeddings, positions, delta):
+        """Always rebuild the complete language state for new visual features."""
+        mx = self.mx
         cache = self.lm.make_cache()
         self.lm(
             ids[:, :cut],
-            inputs_embeds=em.inputs_embeds[:, :cut, :],
-            position_ids=em.position_ids[..., :cut],
-            rope_deltas=em.rope_deltas,
+            inputs_embeds=embeddings[:, :cut, :],
+            position_ids=positions[..., :cut],
+            rope_deltas=delta,
             cache=cache,
             skip_logits=True,
         )
         state = [c.state for c in cache]
         mx.eval(*(v for _, v in self.flatten(state) if isinstance(v, mx.array)))
         mx.synchronize()
-        return state, em.rope_deltas
+        return state, delta
 
     def ask(self, image: Image.Image, prompt: str, maxout: int) -> dict:
         begin = ms()
