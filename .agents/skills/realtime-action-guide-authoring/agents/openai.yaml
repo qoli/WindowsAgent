@@ -1,0 +1,4 @@
+interface:
+  display_name: "Realtime Action Guide Authoring"
+  short_description: "Balance planning by 6.3 Astra with live execution by Qwen4"
+  default_prompt: "Use $realtime-action-guide-authoring to decide the strategy as 6.3 Astra, preserve local choices for Qwen4, and check the short guide for visible progress, recovery and handoff."

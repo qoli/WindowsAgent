@@ -330,7 +330,7 @@ class Windows:
         if op == "press" and point is None:
             kind = "key"
             payload = api.direct_key_payload(
-                SimpleNamespace(**args, key=literal_key(key))
+                SimpleNamespace(**args, key_operation=op, key=literal_key(key))
             )
         elif op in ("state", "click") and key is None:
             kind = "pointer"

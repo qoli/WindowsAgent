@@ -9,6 +9,13 @@ integration. The general Rule extension mechanism remains open implementation
 work. This document records the agreed design. The prototype
 README describes how to run the current code.
 
+The [local streaming experiment](../../tools/realtime_action/streaming/README.md)
+is a separate Harness entry point. A fixed guide and the latest unmarked
+pixels drive a single local model. Each decision proposes at most one
+input. A newer capture can invalidate the proposal before dispatch. A
+model finish and an independently observed postcondition remain separate
+records. The ordered-step protocol below describes the original entry point.
+
 ## Purpose
 
 Let the Harness delegate a bounded UI goal without reasoning through every

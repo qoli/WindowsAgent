@@ -15,6 +15,11 @@ application Skill or Action. For offline work select the named workspace
 from user intent. Stop on ambiguity. Resolve Skill links relative to that
 guide. Check live catalogs before invoking installed capabilities.
 
+When writing, revising, or reviewing a Realtime Action execution guide, use
+[realtime-action-guide-authoring](.agents/skills/realtime-action-guide-authoring/SKILL.md).
+Keep the user's objective separate from the planner's chosen strategy.
+Guide authoring alone grants no permission to operate a live surface.
+
 ## Product Boundary
 
 WindowsAgent is the public Go implementation for capabilities that must run in
