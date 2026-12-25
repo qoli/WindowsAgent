@@ -266,3 +266,34 @@ Test each change separately, including where a resize occurs.
   Measure early cancellations against valid work on that surface before
   considering a new policy. Region equality alone cannot establish a valid
   foreground, an unobscured target or a safe pointer state.
+
+### Optional FP16 replay on M2 Ultra
+
+Use the same pinned stack and an evaluated Qwen4Exp 35B-A3B Q4 source.
+Build the [FP16 model](fp16_replay.py) once and create a fresh adapter for
+each offline episode. Keep each sequence unpadded and within 2048 keys.
+
+```python
+from tools.realtime_action.experiments.fp16_replay import FP16Replay, fp16_model
+
+model = fp16_model(source.model)
+adapter = FP16Replay(
+    model,
+    source.tokenizer,
+    eos_ids=source.eos,
+    vision_end_id=source.vision_end,
+    size=source.size,
+)
+```
+
+The conversion checks BF16 parameter ranges before casting, shares packed
+integer weights and keeps recurrent state in FP32. FP16 can change decisions
+relative to BF16. Validate against a separate FP16 control. The experiment
+groups expert routes with a Metal histogram, computes PLE indices on the CPU
+and submits visual prefill asynchronously. Compare complete decision times
+because prefix submission can finish before GPU execution.
+
+Two exact image prefixes can be resident in one adapter. Each request still
+generates its own answer. Report extra cache hits separately and account for
+the additional state when sizing memory. Run the prefill and Metal tests
+above on the pinned device before comparing replay outputs.

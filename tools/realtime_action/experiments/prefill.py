@@ -69,6 +69,9 @@ class _PackedRows:
         import mlx.nn as nn
 
         self.shards = table.shards
+        if not self.shards or not isinstance(self.shards[0], nn.QuantizedEmbedding):
+            raise ValueError("unsupported PLE quantization or shard layout")
+        self.dtype = self.shards[0].scales.dtype
         self.offsets = np.asarray(table.shard_offsets, dtype=np.int64)
         self.views = {}
         if table.dims != 128 or len(self.offsets) != len(self.shards) + 1:
@@ -78,7 +81,8 @@ class _PackedRows:
                 isinstance(shard, nn.QuantizedEmbedding)
                 and (shard.mode, shard.bits, shard.group_size) == ("affine", 4, 32)
                 and shard.weight.dtype == mx.uint32
-                and shard.scales.dtype == shard.biases.dtype == mx.bfloat16
+                and shard.scales.dtype == shard.biases.dtype == self.dtype
+                and self.dtype in (mx.bfloat16, mx.float16)
                 and shard.weight.shape == (rows, 16)
                 and shard.scales.shape == shard.biases.shape == (rows, 4)
             ):
@@ -131,8 +135,8 @@ class _PackedRows:
 
         values = mx.dequantize(
             mx.array(weights),
-            mx.array(scales).view(mx.bfloat16),
-            mx.array(biases).view(mx.bfloat16),
+            mx.array(scales).view(self.dtype),
+            mx.array(biases).view(self.dtype),
             group_size=32,
             bits=4,
             mode="affine",

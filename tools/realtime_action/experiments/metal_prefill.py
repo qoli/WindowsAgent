@@ -27,10 +27,10 @@ def _tokens(x):
         x.ndim != 3
         or x.shape[0] != 1
         or x.shape[2] != 2048
-        or x.dtype != mx.bfloat16
+        or x.dtype not in (mx.bfloat16, mx.float16)
         or not 0 < x.shape[1] * 8 * 2048 < 2**32  # Metal uses uint element offsets.
     ):
-        raise ValueError("expected one BF16 sequence of width 2048")
+        raise ValueError("expected one BF16 or FP16 sequence of width 2048")
     return x.shape[1]
 
 
@@ -68,8 +68,8 @@ class _Delta(_View):
 
         history = cache[0]
         if history is None:
-            history = mx.zeros((1, 3, 8192), dtype=mx.bfloat16)
-        if history.shape != (1, 3, 8192) or history.dtype != mx.bfloat16:
+            history = mx.zeros((1, 3, 8192), dtype=inputs.dtype)
+        if history.shape != (1, 3, 8192) or history.dtype != inputs.dtype:
             raise ValueError("unexpected convolution history")
         state_shape = (1, 32, 128, 128)
         if cache[1] is not None and (
@@ -89,7 +89,7 @@ class _Delta(_View):
             decay.shape != (1, length, 32)
             or beta.shape != decay.shape
             or decay.dtype != mx.float32
-            or any(t.dtype != mx.bfloat16 for t in (q, k, v, beta))
+            or any(t.dtype != inputs.dtype for t in (q, k, v, beta))
         ):
             raise ValueError("unexpected delta projection")
 
@@ -107,7 +107,7 @@ class _Delta(_View):
         return layer.out_proj(layer.norm(values, z).reshape(1, length, 4096))
 
 
-def _check_projection(layer, outputs, inputs):
+def _check_projection(layer, outputs, inputs, dtype):
     import mlx.core as mx
     from mlx_vlm.models.switch_layers import QuantizedSwitchLinear
 
@@ -118,9 +118,11 @@ def _check_projection(layer, outputs, inputs):
         and layer.weight.shape == (256, outputs, inputs // 8)
         and layer.weight.dtype == mx.uint32
         and layer.scales.shape == layer.biases.shape == (256, outputs, inputs // 64)
-        and layer.scales.dtype == layer.biases.dtype == mx.bfloat16
+        and layer.scales.dtype == layer.biases.dtype == dtype
     ):
-        raise ValueError("expected 256 affine Q4 experts with BF16 scales and biases")
+        raise ValueError(
+            "expected 256 affine Q4 experts with matching scales and biases"
+        )
 
 
 class _Experts(_View):
@@ -135,16 +137,17 @@ class _Experts(_View):
             and block.top_k == 8
             and block.norm_topk_prob
             and block.gate.weight.shape == (256, 2048)
-            and block.gate.weight.dtype == mx.bfloat16
+            and block.gate.weight.dtype in (mx.bfloat16, mx.float16)
             and isinstance(block.switch_mlp, SwitchGLU)
             and block.switch_mlp.num_experts == 256
             and not block.switch_mlp.training
         ):
             raise ValueError("unsupported routing configuration")
         switch = block.switch_mlp
-        _check_projection(switch.up_proj, 512, 2048)
-        _check_projection(switch.gate_proj, 512, 2048)
-        _check_projection(switch.down_proj, 2048, 512)
+        self.dtype = block.gate.weight.dtype
+        _check_projection(switch.up_proj, 512, 2048, self.dtype)
+        _check_projection(switch.gate_proj, 512, 2048, self.dtype)
+        _check_projection(switch.down_proj, 2048, 512, self.dtype)
         super().__init__(block)
 
     def __call__(self, x):
@@ -152,6 +155,8 @@ class _Experts(_View):
         from mlx_vlm.models.linear import DECODE_BLOCK_SIZE
 
         length = _tokens(x)
+        if x.dtype != self.dtype:
+            raise ValueError("expert input precision mismatch")
         block = self.base
         if length <= DECODE_BLOCK_SIZE:
             return block(x)
@@ -161,24 +166,37 @@ class _Experts(_View):
         choices = mx.stop_gradient(mx.argpartition(gates, kth=-8, axis=-1)[..., -8:])
         scores = mx.take_along_axis(gates, choices, axis=-1)
         scores = scores / scores.sum(axis=-1, keepdims=True)
-        order = mx.argsort(choices.flatten())
-        ids = choices.flatten()[order]
+        if x.dtype == mx.float16:
+            # Bin all routes in one threadgroup, returning token rows directly.
+            order, ids, inverse = kernels.bucket()(
+                inputs=[choices.flatten()],
+                output_shapes=[(choices.size,)] * 3,
+                output_dtypes=[mx.uint32] * 3,
+                grid=(256, 1, 1),
+                threadgroup=(256, 1, 1),
+            )
+            stride = 1
+        else:
+            order = mx.argsort(choices.flatten())
+            ids = choices.flatten()[order]
+            inverse = mx.argsort(order)
+            stride = 8
         switch = block.switch_mlp
         if ids.size < 4 * switch.num_experts:
-            up = kernels.project(switch.up_proj, x, ids, order)
-            gate = kernels.project(switch.gate_proj, x, ids, order)
+            up = kernels.project(switch.up_proj, x, ids, order, stride=stride)
+            gate = kernels.project(switch.gate_proj, x, ids, order, stride=stride)
             rows = kernels.project(switch.down_proj, switch.activation(up, gate), ids)
         else:
             # From four routes per expert on average MLX selects a matrix
             # kernel. Its rounding differs from QMV. Preserve this dispatch.
-            routed = x.reshape(-1, 1, 2048)[order // 8]
+            routed = x.reshape(-1, 1, 2048)[order if stride == 1 else order // 8]
             up = switch.up_proj(routed, ids, sorted_indices=True)
             gate = switch.gate_proj(routed, ids, sorted_indices=True)
             rows = switch.down_proj(
                 switch.activation(up, gate), ids, sorted_indices=True
             )
 
-        mixed = kernels.combine(rows, mx.argsort(order), scores)
+        mixed = kernels.combine(rows, inverse, scores)
         shared = block._shared_expert_scale(x) * block.shared_expert(x)
         return mixed + shared
 
