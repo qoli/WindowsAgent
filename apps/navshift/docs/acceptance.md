@@ -1,4 +1,29 @@
-# Windows acceptance, 2026-12-13
+# Windows acceptance
+
+## WindowsAgent integration, 2026-12-26
+
+Two local MinGW x64 builds from separate source directories produced the
+same ZIP. The extracted Windows copy was tested in a signed-in session
+after verifying the transferred archive against SHA-256
+`3be076271c7dba78aaa8092605edb369da28ec4dfb6e8eaae59ae6b47ab7c030`.
+
+- All four native tests passed, including named-pipe handling and recorded
+  key and pointer events. The worker's `--verify-package` check validated
+  the bundled FP16 model and DirectML adapter 0 configuration.
+- With Steam in the foreground at 2560 × 1440 and 168 DPI, the hidden HUD
+  completed two live GDI scans through ScreenParser. Both retained 30 targets.
+  The overall `--check` exited 4 because no controller was connected to the
+  test process. Physical controller input and exclusive routing remain unverified
+  for this archive.
+- A separate `windows-gamepad-v1` private session started neutral. In
+  `--observe` mode Navshift received View down and up, recorded the guide
+  request and displayed the Game guide with left-stick pointer movement and
+  View + right-stick zoom. A capture-visible preview confirmed the guide
+  while Steam retained focus. The server detached neutral and the preview
+  exited normally. No system gamepad was created or keyboard or mouse events
+  injected by the test.
+
+## Original standalone builds, 2026-12-13
 
 These results cover the original standalone builds. The [current controls](../README.md#controls)
 use the left stick for pointer movement. Repeat the Windows checks on the
