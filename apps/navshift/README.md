@@ -4,6 +4,10 @@ A Windows x64 controller layer for desktop navigation and mouse-driven games.
 Extract the complete portable archive and launch `Navshift/navshift.exe` as a
 normal user. No service, administrator account or startup task is required.
 The [繁體中文 guide](docs/QuickStart.txt) is included in the package.
+Navshift is maintained in [WindowsAgent](../../README.md) under `apps/navshift/`.
+It has its own process, profiles and release archive. Avoid concurrent
+controller mapping and automated mouse or keyboard operations on the same
+desktop. There is no shared input lease between the two processes.
 
 ## Controls
 
@@ -127,7 +131,7 @@ mapped outputs and pointer jumps. Check for `game_shortcut_blocked` and
 foreground profile changes alongside actual game feedback.
 
 If Steam Input also translates the virtual Xbox controller, use the
-WindowsAgent private gamepad (see `tools/gamepad/README.md` in WindowsAgent)
+[WindowsAgent private gamepad](../../tools/gamepad/README.md)
 for an isolated run. Start `windows-gamepad.exe serve --private --ttl 10m`
 in the same Windows login. With the live Navshift instance closed, run
 `navshift.exe --test-gamepad PAD_PID GAME_PID --duration-ms 600000 --log-file ABSOLUTE_PATH`.
@@ -207,10 +211,14 @@ neutral. Only one live mapping instance can run per session.
 Y sends one numbered request to a local child process. It captures the primary
 screen via GDI, constructs an RGB frame in memory, and reuses a DirectML
 session on adapter 0. No screenshot, OCR or detected text is written to disk.
-The worker links the matching WindowsAgent detector sources at build time.
+The worker references the shared [DirectML detector project](../../runtimes/screenparser-directml/ScreenParser.DirectML/ScreenParser.DirectML.csproj).
 The portable app needs no WindowsAgent HTTP server. It loads the pinned ONNX
 file beside Navshift.Parser.exe, or the same SHA-256 from the WindowsAgent
-model directory under LocalAppData. See [model metadata](worker/screenparser.json).
+model directory under LocalAppData if the bundled file is absent. A present
+file with an incorrect digest fails validation. The packager takes the
+[shared profile](../../internal/screenparser/profile.json) and sets
+`targetExecutable` to `navshift.exe`. Inference requires DirectML adapter 0
+with CPU execution provider fallback disabled.
 The [older OmniParser experiment](docs/omniparser-v2-validation.md) is separate.
 
 The HWND timer drains complete replies without blocking on inference. The
@@ -221,25 +229,50 @@ ScreenParser is a coarse locator and can miss controls or include decoration.
 
 ## Build and package
 
-Use Visual Studio 2022 x64 Developer PowerShell, CMake 3.24+, a .NET SDK
-supporting net8.0 and Python 3.10+. Keep the WindowsAgent checkout beside
-Navshift. The worker links Configuration.cs, RequestContract.cs and
-YoloDetector.cs from its ScreenParser.DirectML runtime. Supply the pinned
-FP16 model from the WindowsAgent installation.
+Run from the WindowsAgent repository root. Use Visual Studio 2022 x64
+Developer PowerShell, CMake 3.24+, a .NET SDK supporting net8.0-windows
+and Python 3.10+. Supply the reviewed [FP16 ONNX artifact](../../tools/screenparser-model/artifacts/screenparser-v2-f029e565-onnx-fp16-opset20-1280.json).
+The example locates it in an existing WindowsAgent installation. You can
+also set `$onnx` to your own copy of the same file.
 
 ```powershell
-cmake -S . -B .build/win -A x64
-cmake --build .build/win --config Release
-ctest --test-dir .build/win -C Release --output-on-failure
-$model = Get-Content worker/screenparser.json -Raw | ConvertFrom-Json
+cmake -S apps/navshift -B .build/navshift -A x64
+cmake --build .build/navshift --config Release
+ctest --test-dir .build/navshift -C Release --output-on-failure
+$model = (Get-Content internal/screenparser/profile.json -Raw | ConvertFrom-Json).model
 $root = Join-Path $env:LOCALAPPDATA 'gameGuide\windows-capture-agent\screenparser\models'
-$onnx = Join-Path (Join-Path $root $model.model.artifactId) $model.model.filename
-python tools/package_windows.py .build/win $onnx
+$onnx = Join-Path (Join-Path $root $model.artifactId) $model.filename
+python apps/navshift/tools/package_windows.py .build/navshift $onnx
+Expand-Archive apps/navshift/.build/Navshift-win-x64.zip .build/verified
+& ./.build/verified/Navshift/parser/Navshift.Parser.exe --verify-package
 ```
 
-The result is `.build/Navshift-win-x64.zip`. Cross-builds can pass
-`--strip x86_64-w64-mingw32-strip`. The portable core tests also build on
-macOS with CMake and CTest. Windows input tests record events in memory.
+The output directory defaults to `apps/navshift/.build/` and contains
+`Navshift-win-x64.zip` and its single-entry `SHA256SUMS`. Use a dedicated
+`--output` directory to keep this checksum separate from other products.
+Cross-builds can pass `--strip x86_64-w64-mingw32-strip`. The package check
+requires the bundled model and verifies its SHA-256 without running inference.
+Windows input tests record events in memory.
+
+Run the portable checks on macOS or Linux without a controller or model.
+
+```sh
+cmake -S apps/navshift -B .build/navshift-native -DCMAKE_BUILD_TYPE=Release
+cmake --build .build/navshift-native --parallel
+ctest --test-dir .build/navshift-native --output-on-failure
+dotnet publish apps/navshift/worker -c Release -r win-x64 --self-contained true -o .build/navshift-worker
+NAVSHIFT_TEST_PUBLISH=.build/navshift-worker python3 -m unittest discover -s apps/navshift/tests -p 'test_*.py'
+```
+
+## Release
+
+The [Navshift workflow](../../.github/workflows/navshift.yml) builds and tests
+the C++ app and .NET worker on Windows. Only `navshift-vMAJOR.MINOR.PATCH`
+tags publish the ZIP and checksum. Before a release, set the repository
+variable `NAVSHIFT_MODEL_URL` to a public HTTPS URL serving the exact ONNX
+file. The workflow fails on a missing URL or mismatched digest. Do not put
+credentials in this variable. Navshift releases leave GitHub's latest
+release link available for AssistGUI.
 
 ## Diagnostics
 

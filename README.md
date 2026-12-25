@@ -10,6 +10,10 @@ Rule-owned finite and streaming Actions, durable Action lifecycles, and
 independent companion processes for events, evidence, inference, and file
 transfer.
 
+[Navshift](apps/navshift/README.md) is the standalone Windows x64 controller
+app in this repository. Use it to navigate the desktop and mouse-driven
+games with a gamepad. It runs locally without pairing or starting the Agent.
+
 WindowsAgent is not a general remote-memory API or an unrestricted desktop
 control server. Generic Core code owns execution, isolation, validation, and
 lifecycle. Executable-scoped Rules own game or application semantics,
@@ -148,6 +152,7 @@ prose drifts.
 | Event Web and Action OSD | Available, optional | Independent read-only event projections |
 | SFTP filesystem runtime | Available, optional | Separate SFTP-only process and Windows token |
 | AssistGUI and Harness deployment | Partially available | One-time LAN pairing, Bonjour discovery, local consent, private runtime builds and optional Tailscale access |
+| [Navshift](apps/navshift/README.md) | Standalone | Controller mapping, Direct2D HUD, local ScreenParser navigation and game profiles |
 | General Starlark automation | Partially available | Ephemeral process, filesystem, literal input, and cancellable waiting |
 | Direct process execution | Partially available | Structured `windows-exec-v1` operations |
 | Direct and Rule-owned input | Partially available | Foreground-bound key and pointer runtimes |
@@ -400,6 +405,18 @@ installed Rules unchanged.
 The updater verifies subsystems and hashes before replacement, retains the
 previous binaries, probes the interactive listener, and restores the previous
 set if the new runtime does not become healthy.
+
+### Standalone controller navigation
+
+Extract the full `Navshift-win-x64.zip` and run `Navshift/navshift.exe` as a
+normal user. Press **View + Menu**, release both buttons and select App, Game
+or Off. See the [controls and build steps](apps/navshift/README.md) or
+[繁體中文快速指南](apps/navshift/docs/QuickStart.txt).
+
+Navshift has its own [build and release workflow](.github/workflows/navshift.yml)
+and `navshift-v*` tags. Its ZIP includes the detector and pinned model. The
+AssistGUI download and private runtime installer remain independent.
+Pause other input automation while mapping a controller to the same desktop.
 
 ### Optional gamepad acceptance tool
 
@@ -1085,6 +1102,7 @@ Read [SECURITY.md](SECURITY.md) before deployment or vulnerability reporting.
 This is an ownership map rather than an exhaustive directory inventory:
 
 ```text
+apps/navshift/                standalone gamepad navigation app, HUD, worker and profiles
 cmd/                          thin executable composition and client entrypoints
 internal/capture*/            capture contracts, artifacts, and activity signal
 internal/wgc*/                persistent WGC worker and versioned worker protocol

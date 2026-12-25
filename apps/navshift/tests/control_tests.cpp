@@ -2,6 +2,7 @@
 #include "hud_hints.h"
 #include "screen_parser.h"
 
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string_view>
@@ -19,6 +20,19 @@ int main() {
     static_assert(std::wstring_view(ModeBadgeLabel(Mode::app)) == L"APP");
     static_assert(std::wstring_view(ModeBadgeLabel(Mode::game)) == L"GAME");
     static_assert(!ModeBadgeLabel(Mode::off));
+    {
+        std::wstring error;
+        std::ifstream game_file("profiles/default.ini");
+        GameProfile game;
+        game.keys.fill(0);
+        game.speed = 0;
+        CHECK(game_file && ReadProfile(game_file, &game, &error));
+        CHECK(game.keys == GameProfile{}.keys && game.speed == GameProfile{}.speed && !game.coh3);
+        std::ifstream app_file("profiles/app.ini");
+        AppShortcuts app;
+        CHECK(app_file && ReadAppShortcuts(app_file, &app, &error));
+        CHECK(app.task_switcher == AppShortcuts{}.task_switcher && app.start_menu == AppShortcuts{}.start_menu);
+    }
     for (auto mode : {Mode::app, Mode::game, Mode::off}) {
         Controls tray;
         tray.SetMode(mode);

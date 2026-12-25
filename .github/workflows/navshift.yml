@@ -1,0 +1,113 @@
+name: Navshift
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["navshift-v*"]
+    paths:
+      - "apps/navshift/**"
+      - "internal/screenparser/profile.json"
+      - "runtimes/screenparser-directml/**"
+      - "tools/screenparser-model/artifacts/**"
+      - "scripts/verify-windows-pe-subsystem.py"
+      - ".github/workflows/navshift.yml"
+      - "LICENSE"
+  pull_request:
+    paths:
+      - "apps/navshift/**"
+      - "internal/screenparser/profile.json"
+      - "runtimes/screenparser-directml/**"
+      - "tools/screenparser-model/artifacts/**"
+      - "scripts/verify-windows-pe-subsystem.py"
+      - ".github/workflows/navshift.yml"
+      - "LICENSE"
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+      - name: Build and test Windows controller, HUD and recording input
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cmake -S apps/navshift -B .build/navshift -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+          cmake --build .build/navshift --parallel 4
+          ctest --test-dir .build/navshift --no-tests=error --output-on-failure
+          SOURCE_DATE_EPOCH=0 strip .build/navshift/navshift.exe
+      - name: Test shared detector contract
+        run: dotnet run --project runtimes/screenparser-directml/ScreenParser.DirectML.ContractTests -c Release
+      - name: Publish standalone worker for packaging tests
+        run: dotnet publish apps/navshift/worker -c Release -r win-x64 --self-contained true -o .build/navshift-worker
+      - name: Test packaging against the Windows publish
+        env:
+          NAVSHIFT_TEST_PUBLISH: .build/navshift-worker
+        run: python -m unittest discover -s apps/navshift/tests -p "test_*.py"
+      - name: Package and verify the tagged release
+        if: startsWith(github.ref, 'refs/tags/navshift-v')
+        shell: pwsh
+        env:
+          MODEL_URL: ${{ vars.NAVSHIFT_MODEL_URL }}
+        run: |
+          if ($env:GITHUB_REF_NAME -cnotmatch '^navshift-v[0-9]+\.[0-9]+\.[0-9]+$') {
+            throw "Expected navshift-vMAJOR.MINOR.PATCH"
+          }
+          if ($env:MODEL_URL -notmatch '^https://') {
+            throw "Set NAVSHIFT_MODEL_URL to the HTTPS URL of the pinned FP16 ONNX file"
+          }
+          curl.exe --fail --location --proto '=https' --max-time 180 --output .build/model.onnx -- $env:MODEL_URL
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python apps/navshift/tools/package_windows.py .build/navshift .build/model.onnx --no-restore --output .release/navshift
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Expand-Archive .release/navshift/Navshift-win-x64.zip .build/verified
+          & ./.build/verified/Navshift/parser/Navshift.Parser.exe --verify-package
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/navshift-v')
+        with:
+          name: navshift
+          path: |
+            .release/navshift/Navshift-win-x64.zip
+            .release/navshift/SHA256SUMS
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/navshift-v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: navshift
+      - name: Publish Navshift and preserve the AssistGUI latest download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(wc -l < SHA256SUMS)" -eq 1
+          grep -Ex '[0-9a-f]{64}  Navshift-win-x64\.zip' SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" Navshift-win-x64.zip SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
+            --title "Navshift ${GITHUB_REF_NAME#navshift-}" \
+            --notes "Extract the complete ZIP and run Navshift/navshift.exe. See QuickStart.txt for controls."

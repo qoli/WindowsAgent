@@ -29,6 +29,11 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
   ./cmd/windows-observation-job
 ```
 
+For [Navshift](apps/navshift/README.md#build-and-package), run the CMake
+tests and standalone packaging checks. Changes to the shared ScreenParser
+detector or profile also need the Navshift checks. The controller app
+uses its own [release workflow](.github/workflows/navshift.yml).
+
 AssistGUI changes must additionally publish the WinUI frontend on Windows:
 
 ```powershell
@@ -45,7 +50,7 @@ python scripts/package-assist-gui.py --gui .build/assist-gui --backend .build/wi
 Run the [setup contracts](ui/windows-assist-gui/ContractTests) and
 `go test -race ./internal/bootstrap ./internal/assistbackend ./cmd/windows-runtime`.
 Use [the release Skill](.agents/skills/publish-windowsagent-release/SKILL.md)
-for tag publication. The [deployment Skill](.agents/skills/deploy-windowsagent-runtime/SKILL.md)
+for AssistGUI tag publication. The [deployment Skill](.agents/skills/deploy-windowsagent-runtime/SKILL.md)
 owns private runtime builds and PC acceptance.
 
 The canonical `windows-capture-agent.exe` is the persistent GUI-subsystem

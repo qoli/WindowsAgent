@@ -6,6 +6,10 @@ Choose ViGEm for a consumer that requires a system XInput device. Only one
 server can own the login's control pipe at a time. The tool has no Capture
 Agent endpoint, scheduled task, driver installer, or release payload.
 
+[Navshift](../../apps/navshift/README.md#company-of-heroes-3) implements the
+private reader for a bounded mapping test. Its normal App and Game modes
+read physical controllers and do not require this tool.
+
 ## Build
 
 Run from the repository root on the build host.

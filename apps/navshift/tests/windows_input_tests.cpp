@@ -47,7 +47,8 @@ int main() {
     using namespace navshift;
     {
         const auto pid = GetCurrentProcessId();
-        const auto name = PrivateGamepad::PipeName() + L".test." + std::to_wstring(pid);
+        // CI can run in session 0, where the live per-login pipe is unavailable.
+        const auto name = LR"(\\.\pipe\Navshift.Test.)" + std::to_wstring(pid);
         auto listen = [&] {
             return CreateNamedPipeW(name.c_str(), PIPE_ACCESS_OUTBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
                                     PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS, 1, 1024, 0, 0, nullptr);

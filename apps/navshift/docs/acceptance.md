@@ -1,5 +1,9 @@
 # Windows acceptance, 2026-12-13
 
+These results cover the original standalone builds. The [current controls](../README.md#controls)
+use the left stick for pointer movement. Repeat the Windows checks on the
+specific archive being released.
+
 The tested x64 archive has SHA-256
 `f7ee3d44ebf007d93ad4faed244c0ae3a0063d60e6305c013439d9d2af5474f5`.
 The copy transferred to the Windows PC matched byte for byte. The extracted

@@ -10,11 +10,18 @@ internal static class Program
     {
         if (args is ["--gamepad-owner", var parent] && int.TryParse(parent, out var pid) && OperatingSystem.IsWindows())
             return GamepadOwner.RunLease(pid);
-        if (args.Length != 0) return 2;
+        var verifyPackage = args is ["--verify-package"];
+        if (args.Length != 0 && !verifyPackage) return 2;
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         YoloDetector? detector = null;
         try
         {
+            if (verifyPackage)
+            {
+                var (config, _) = ValidateModel(requireBundled: true);
+                Console.WriteLine($"OK {config.Model.ArtifactId} {config.Model.Sha256} {config.Inference.Device}");
+                return 0;
+            }
             if (!SetProcessDpiAwarenessContext(new IntPtr(-4))) throw new ContractException("DPI setup failed");
             while (Console.ReadLine() is { } line)
             {
@@ -44,16 +51,22 @@ internal static class Program
 
     static YoloDetector Load()
     {
+        var (config, path) = ValidateModel(requireBundled: false);
+        return new YoloDetector(path, config);
+    }
+
+    static (RuntimeConfig, string) ValidateModel(bool requireBundled)
+    {
         var config = RuntimeConfig.Load(Path.Combine(AppContext.BaseDirectory, "screenparser.json"));
         const string digest = "8f22b0a224571076a2c9631649fbe2f54e0d07ae2682a9be03c665cf9396d055";
-        if (config.Model.Sha256 != digest || config.Model.Labels.Count != 55)
+        if (config.TargetExecutable != "navshift.exe" || config.Model.Sha256 != digest || config.Model.Labels.Count != 55)
             throw new ContractException("ScreenParser manifest mismatch");
         var path = Path.Combine(AppContext.BaseDirectory, config.Model.Filename);
-        if (!File.Exists(path))
+        if (!requireBundled && !File.Exists(path))
             path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "gameGuide", "windows-capture-agent", "screenparser", "models", config.Model.ArtifactId, config.Model.Filename);
         RuntimeConfig.ValidateModel(path, config.Model);
-        return new YoloDetector(path, config);
+        return (config, path);
     }
 
     [StructLayout(LayoutKind.Sequential)]
