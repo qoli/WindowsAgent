@@ -67,6 +67,32 @@ class NavshiftPackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing worker dependencies"):
             package.worker_files({"runtimeTarget": {"name": target}, "targets": {target: {}}})
 
+    def test_directml_build_package_not_required_in_runtime_deps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            restore = root / "worker/obj"
+            restore.mkdir(parents=True)
+            licenses = root / "licenses"
+            licenses.mkdir()
+            names = ["Microsoft.ML.OnnxRuntime.DirectML", "Microsoft.ML.OnnxRuntime.Managed",
+                     "Microsoft.AI.DirectML", "Microsoft.NETCore.App.Runtime.win-x64"]
+            libraries = {}
+            for name in names:
+                key = name + "/1.2.3"
+                directory = root / key.lower()
+                directory.mkdir(parents=True)
+                (directory / "LICENSE").write_text(name, encoding="utf-8")
+                if name != names[-1]:
+                    libraries[key] = {"type": "package", "path": key.lower()}
+            assets = {"libraries": libraries, "packageFolders": {str(root): {}}}
+            (restore / "project.assets.json").write_text(json.dumps(assets), encoding="utf-8")
+            framework = {"name": "Microsoft.NETCore.App", "version": "1.2.3"}
+            runtime = {"runtimeOptions": {"includedFrameworks": [framework]}}
+            (root / "Navshift.Parser.runtimeconfig.json").write_text(json.dumps(runtime), encoding="utf-8")
+            with patch.object(package, "ROOT", root):
+                package.copy_notices(licenses, root)
+            self.assertEqual((licenses / "microsoft.ai.directml-LICENSE").read_text(), "Microsoft.AI.DirectML")
+
     @unittest.skipUnless(os.getenv("NAVSHIFT_TEST_PUBLISH"), "set NAVSHIFT_TEST_PUBLISH to a win-x64 publish")
     def test_real_worker_and_licenses(self):
         folder = Path(os.environ["NAVSHIFT_TEST_PUBLISH"])
@@ -78,5 +104,5 @@ class NavshiftPackageTests(unittest.TestCase):
         for name in files:
             self.assertTrue((folder / name).is_file(), name)
         with tempfile.TemporaryDirectory() as tmp:
-            package.copy_notices(Path(tmp), deps["libraries"])
+            package.copy_notices(Path(tmp), folder)
             self.assertTrue(list(Path(tmp).glob("microsoft.ai.directml-LICENSE*")))

@@ -27,12 +27,25 @@ def manifest():
     return dict(profile, targetExecutable="navshift.exe")
 
 
-def copy_notices(licenses, libraries):
-    nuget = Path(os.environ.get("NUGET_PACKAGES", Path.home() / ".nuget/packages"))
-    versions = dict(key.lower().removeprefix("runtimepack.").split("/") for key in libraries)
+def copy_notices(licenses, publish):
+    # Build-only packages such as Microsoft.AI.DirectML can be absent from
+    # .deps.json even when MSBuild copies their native DLL into the publish.
+    assets = json.loads((ROOT / "worker/obj/project.assets.json").read_text(encoding="utf-8-sig"))
+    packages = {key.split("/")[0].lower(): value["path"] for key, value in assets["libraries"].items()
+                if value["type"] == "package"}
+    runtime = json.loads((publish / "Navshift.Parser.runtimeconfig.json").read_text(encoding="utf-8-sig"))
+    framework, = [f for f in runtime["runtimeOptions"]["includedFrameworks"] if f["name"] == "Microsoft.NETCore.App"]
+    runtime_name = "microsoft.netcore.app.runtime.win-x64"
+    packages[runtime_name] = runtime_name + "/" + framework["version"]
     for name in ("microsoft.ml.onnxruntime.directml", "microsoft.ml.onnxruntime.managed",
-                 "microsoft.ai.directml", "microsoft.netcore.app.runtime.win-x64"):
-        files = [file for file in (nuget / name / versions[name]).iterdir()
+                 "microsoft.ai.directml", runtime_name):
+        if name not in packages:
+            raise ValueError(f"Missing restored package: {name}")
+        candidates = [Path(root) / packages[name] for root in assets["packageFolders"]]
+        folder = next((path for path in candidates if path.is_dir()), None)
+        if folder is None:
+            raise ValueError(f"Missing package directory: {packages[name]}")
+        files = [file for file in folder.iterdir()
                  if file.is_file() and file.name.lower().startswith(("license", "thirdparty", "third-party"))]
         if not any(file.name.lower().startswith("license") for file in files):
             raise ValueError(f"Missing license for {name}")
@@ -114,7 +127,7 @@ def package(build, model_path, output, strip=None, no_restore=False):
         licenses.mkdir()
         shutil.copy2(ROOT / "docs/ScreenParser-LICENSE.txt", licenses)
         shutil.copy2(REPO / "LICENSE", licenses / "WindowsAgent.txt")
-        copy_notices(licenses, deps["libraries"])
+        copy_notices(licenses, publish)
 
         archive = Path(tmp) / ARCHIVE
         with ZipFile(archive, "x") as writer:
