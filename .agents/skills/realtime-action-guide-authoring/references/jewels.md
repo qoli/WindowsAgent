@@ -4,11 +4,11 @@
 
 ## 哪些決策留在 6.3 Astra
 
-「排得好看」仍把空間規劃交給執行者。「藍上紅中綠下」仍缺邊界、填充規則和阻塞解法。若把 15 對來源和落點逐一寫死，就失去了讓 Qwen4 按新畫面選擇的空間。以下使用合成盤面示範。數量、形狀或可用空間不同時要重算。
+「排得好看」仍把空間規劃交給執行者。「藍上紅中綠下」仍缺邊界、填充規則和阻塞解法。若把 15 對來源和落點逐一寫死，就失去了讓 Qwen4 按新畫面選擇的空間。以下用合成資料模擬 Qwen4 的初始文字報告。Astra 據此設計布局。若數量、形狀或可用空間不同，依新報告重算。
 
 ### Observation
 
-左側是 12 × 12 方格，行 A 至 L 由上往下，欄 1 至 12 由左往右。以中心顏色辨認藍 B、紅 R、綠 G、空格 .，看不清保留未知。以下只列前五欄，其餘七欄皆空。
+請 Qwen4 回報左側 12 × 12 方格。行 A 至 L 由上往下，欄 1 至 12 由左往右。以中心顏色辨認藍 B、紅 R、綠 G、空格 .，看不清保留未知。左圖是模擬報告，右圖是 Astra 的方案。只列前五欄，其餘七欄皆空。
 
 ```text
    初始    方案
@@ -47,19 +47,19 @@ L  G....   GG...
 
 ### Action
 
-Qwen4 辨認格子的顏色和空位，定位器按讀值及本段區域列出來源、空位兩個集合，不預配對。Qwen4 自選一顆和一個同色區的空位，每步只在左側拖一次。不得選空來源、換位、拖到已佔用位置或挪動歸位的珠寶。達成本段才可換段。
+Qwen4 看最新畫面辨認格色和空位，自行判斷目前階段、選一顆珠寶和一個同色區的空位，每步只在左側拖一次。不得選空來源、換位、拖到已佔用位置或挪動歸位的珠寶。達成本段才可換段。
 
 ### Verification
 
-令 M 為仍在自己目標區外的珠寶數，起點 M = 15。Qwen4 根據新幀確認原格變空、落點由空變為原色。控制器另核對整盤應有的變化，其他格顏色與佔用不變、各色總數不變、M 恰好減 1。這裡比較的是格位狀態，畫面動畫或邊線變化不算進度。換段不計搬移，不得跳回舊段。結束後由獨立觀察者重看完整畫面，核對使用者目標與本次方案。
+令 M 為仍在自己目標區外的珠寶數，起點 M = 15。每次拖動後，Qwen4 看新幀確認原格變空、落點由空變為原色，其餘格的顏色與佔用不變。這樣就能證明各色總數不變且 M 減 1，無須每步重算布局。動畫或邊線變化不算進度。換段不計搬移。最後由 Qwen4 重看全盤，確認數量、分堆、留白與保留區。
 
 ### Recovery
 
-提案尚未送出且畫面過期，丟棄並重看。在確認輸入尚未送出、場景與盤面仍匹配的前提下，若游標暫時不可見，控制器至多再觀察兩張新幀。移動已送出但未生效或結果不確定時，不自動重試。這個方案未授權任何後退動作。
+提案尚未送出且畫面過期，丟棄並重看。若游標或動畫暫時妨礙判讀，Qwen4 最多等待兩張新幀。已派發的搬移未生效或結果仍不確定時交回，不自動重試。這個方案未授權任何後退動作。
 
 ### Handoff
 
-有來源卻無空位、未知格影響選擇、顏色或總數異常、其他格被改動、固定觀察預算用盡，停止並回報。保留當段、提案、派發狀態、前後幀與最後確認的 M。區分模型主動交回和控制器攔截。
+有來源卻無空位、未知格影響選擇、顏色或總數異常、其他格被改動、固定觀察預算用盡，停止並回報。保留 Qwen4 的文字觀察、當段、提案、派發狀態與最後確認的進度。區分模型主動交回和執行器攔截。
 
 ## 發布前的反例
 
@@ -70,17 +70,18 @@ Qwen4 辨認格子的顏色和空位，定位器按讀值及本段區域列出�
 
 ## 短指令範例
 
-以下是**另有方格定位、分段記憶及拖動能力**的介面。通用串流執行器不支援這些命令。Astra 一次發布四段規則。每幀由執行端附上當段規則和最新候選。第一至第三段沒有剩餘來源時由 Qwen4 提議 `NEXT`，第四段才可提議 `DONE`。控制器核對階段和盤面，拒絕越界、錯段或提前完成。以下為第一幀的示例。
+以下是**離線設計示例**。假設既有介面支援方格拖動，且 Qwen4 可見上次派發紀錄、前後格位和等待次數。通用串流入口缺少這些能力，不能直接發布。Astra 只寫固定的四段規則，不提供當前階段、來源清單或空位答案，也不為此建立方格控制器。
 
 ```text
-Keep correctly placed jewels. One drag per image. No swaps.
-Clear green jewels blocking the blue or red pile. Move only these greens to the lower green area.
-Current green sources: D1 D2 D3 F1
-Empty green destinations: I3 J3 K2 K3 L2
-Choose one source and one destination. Reply MOVE source destination.
-If no blockers remain reply NEXT. If blocked reply HANDOFF.
+Read the left 12x12 grid. Rows A-L top to bottom, columns 1-12 left to right. Identify colors, empty cells and occlusions.
+Keep 12 blue, 5 red and 11 green jewels in three separate compact piles with blank space between them. Only move jewels in the left grid.
+After a drag, first verify the source emptied, the destination gained that color and all other cells kept their contents. If obscured, WAIT up to two frames. If unresolved, unchanged or unexpected, HANDOFF. Never repeat a drag.
+If the goal is already met, verify the whole grid, counts, spacing and untouched areas, then DONE without rearranging.
+Use blue A-D columns 1-3, red F1-F3 and G1-G2, green I-K columns 1-3 and L1-L2.
+First clear greens blocking blue or red zones. Then gather blue, red, green in that order. Skip completed stages. Keep every correctly placed jewel.
+Choose one misplaced jewel in the first unfinished stage and an empty cell in its own zone. MOVE source destination. No swaps. If blocked or uncertain, HANDOFF.
 ```
 
 第一次有 4 × 5 種合法配對。若模型選 D1 到 I3，下一次就檢查 D1 是否空、I3 是否綠。兩處均符合，整盤只有這兩格改變，M 就從 15 降到 14。若仍見 D1 有綠珠且 I3 為空，保留「已派發、未見生效、M 仍為 15」交回，不接著重拖。
 
-**審查結論限於這個起點及方格介面。** 枚舉本方案可達的 786 個「階段、盤面」組合，3,690 種合法搬移都讓 M 減 1，每條合法路徑都以 15 次搬移達標。這項檢查假設辨色和搬移符合預期。換盤面要重新檢查容量和阻塞，不能照抄這四段。
+**先前枚舉只驗證布局策略。** 此合成起點可達的 786 個「階段、盤面」組合中，3,690 種合法搬移都讓 M 減 1，每條合法路徑都以 15 次搬移達標。這項檢查假設辨色和搬移符合預期，無法證明 Qwen4 已能讀準整盤或確認每步結果。換盤面要重新檢查容量和阻塞。

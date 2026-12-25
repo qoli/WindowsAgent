@@ -15,9 +15,13 @@ application Skill or Action. For offline work select the named workspace
 from user intent. Stop on ambiguity. Resolve Skill links relative to that
 guide. Check live catalogs before invoking installed capabilities.
 
-When writing, revising, or reviewing a Realtime Action execution guide, use
+When writing, revising, reviewing or testing a Realtime Action execution
+guide, including before a live episode, use
 [realtime-action-guide-authoring](.agents/skills/realtime-action-guide-authoring/SKILL.md).
-Keep the user's objective separate from the planner's chosen strategy.
+Keep the user's objective separate from the strategy. In this workflow,
+Astra may only author the guide. It must not build, modify or commission a
+controller. Qwen4 interprets the screen, chooses each action and confirms
+its effects and the final result. Report missing capabilities explicitly.
 Guide authoring alone grants no permission to operate a live surface.
 
 ## Product Boundary

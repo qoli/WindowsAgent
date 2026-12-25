@@ -11,19 +11,27 @@ fallback. The other [Realtime Action entry point](../README.md) is unchanged.
 
 Use the [guide authoring skill](../../../.agents/skills/realtime-action-guide-authoring/SKILL.md)
 to decide the strategy, define visible progress and try a no-effect case.
-Set the order where it affects later choices. Leave interchangeable targets,
-visual confirmation and bounded local corrections to the streaming model.
-Keep the review record on the supervising side. Send only the fixed short
-guide to `run`. The first line must stand alone as a screen-reading question.
+In the Astra and Qwen4 workflow, Astra only authors the guide. When planning
+depends on the initial screen, use Qwen4's read-only report. Qwen4 reads
+the stream, selects each operation, checks its effects on a fresh frame
+and confirms the final result. Keep the review record on the supervising
+side. Send only the fixed short guide to `run`. The first line must stand
+alone as a screen-reading question.
 Check that the selected surface can actually enforce any required input
 limits. The model's instructions alone cannot guarantee those limits.
+If a capability is missing, report the gap. Astra cannot build or change
+a controller, surface adapter or verifier to complete an episode.
 
 ## One episode
 
 Use Python 3.11 or newer and Pillow. Keep the session path, credentials,
 surface adapter, model configuration and captures in the private Harness
 environment. The following integration example assumes a bound surface,
-a loaded vision model and an independent postcondition checker.
+a loaded vision model and an independent postcondition checker. In the
+Astra and Qwen4 workflow, the existing checker must obtain a fresh read
+from Qwen4 after the episode, without feeding it the previous verdict.
+The library does not supply that checker. `assess` records the supplied
+evidence and match decision.
 
 ```python
 from tools.realtime_action.streaming import Limits, assess, ms, run
@@ -75,9 +83,9 @@ fixed guide for operation selection. Both are recorded before capture starts.
 
 ## Surface contract
 
-Implement [Surface](feed.py) for the authorized scope. Keep its binding,
-approval and postcondition rules separate from the actor. No Windows
-runtime installation or API changes are needed by this library.
+Harness developers implement [Surface](feed.py) for the authorized scope.
+Keep its binding, approval and postcondition rules separate from the actor.
+No Windows runtime installation or API changes are needed by this library.
 
 1. `receive(seq, stop)` runs in a producer thread. Return the actual capture
    start on the `ms()` clock, an immutable RGB image, a nonempty binding
