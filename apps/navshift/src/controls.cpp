@@ -235,7 +235,20 @@ Keycap Controls::KeyboardKey(int index) const {
     return {std::wstring(1, ch), code, shifted, ch};
 }
 
-Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor, PixelRect screen) {
+void Controls::MovePointer(ControllerState pad, double dt, PixelRect screen, double scale, Actions& out) {
+    const double speed = scale * std::max(1200., (screen.right - screen.left) * 0.72);
+    auto displacement = [&](float value, double& fraction) {
+        fraction += value * std::abs(value) * speed * dt;
+        auto pixels = static_cast<long>(fraction);
+        fraction -= pixels;
+        return pixels;
+    };
+    out.dx = displacement(pad.left_x, x_);
+    out.dy = displacement(pad.left_y, y_);
+}
+
+Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor, PixelRect screen,
+                       bool tray_open) {
     Actions out;
     if (!pad.connected) {
         Reset();
@@ -254,6 +267,21 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
     last_ = buttons;
     const double dt = static_cast<double>(std::min<std::uint64_t>(now - last_tick_, 50)) / 1000.;
     last_tick_ = now;
+    const auto dpad = buttons & 15U;
+    const bool move = dpad && ((pressed & 15U) || now >= next_move_);
+    if (move)
+        next_move_ = now + ((pressed & 15U) ? 350 : 115);
+    if (tray_open) {
+        if (pressed & (controller_b | lt))
+            out.tap = escape;
+        else if (pressed & (controller_a | rt | ls))
+            out.tap = enter;
+        else if (move && (dpad & (controller_dpad_up | controller_dpad_down)))
+            out.tap = (dpad & controller_dpad_up) ? arrow_up : arrow_down;
+        else if (mode_ != Mode::off)
+            MovePointer(pad, dt, screen, 1., out);
+        return out;
+    }
     if ((buttons & (view | menu)) == (view | menu) && (pressed & (view | menu))) {
         bool open = panel_ == Panel::none;
         Reset();
@@ -266,10 +294,6 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
     }
     if (mode_ == Mode::off && panel_ == Panel::none)
         return out;
-    const auto dpad = buttons & 15U;
-    const bool move = dpad && ((pressed & 15U) || now >= next_move_);
-    if (move)
-        next_move_ = now + ((pressed & 15U) ? 350 : 115);
     if (panel_ != Panel::none) {
         if (pressed & controller_b) {
             Reset();
@@ -293,9 +317,9 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
             }
         } else {
             // Use key-down/up across frames so games can poll the key or require a hold.
-            if (released & (rs | rb)) {
+            if (released & (ls | rb)) {
                 Reset();
-            } else if (buttons & rs)
+            } else if (buttons & ls)
                 out.held = {escape};
             else if (buttons & rb)
                 out.held = {enter};
@@ -324,7 +348,7 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
     // Commit a solo View tap on release, after ruling out the menu chord and zoom.
     if (pressed & view)
         view_pending_ = true;
-    if ((buttons & ~view) || (mode_ == Mode::game && std::abs(pad.left_y) > .2F))
+    if ((buttons & ~view) || (mode_ == Mode::game && std::abs(pad.right_y) > .2F))
         view_pending_ = false;
     if (released & view) {
         out.view_help = view_pending_;
@@ -365,16 +389,8 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
     if (lb_start_ && now - lb_start_ >= 180 && !precision)
         precision = PrecisionArea(cursor, screen);
     const bool fine = precision || focus() != Coh3Focus::battlefield;
-    const double speed = (mode_ == Mode::game ? game.speed / 100. : 1.) * (fine ? 0.2 : 1.) *
-                         std::max(1200., (screen.right - screen.left) * 0.72);
-    auto displacement = [&](float value, double& fraction) {
-        fraction += value * std::abs(value) * speed * dt;
-        auto pixels = static_cast<long>(fraction);
-        fraction -= pixels;
-        return pixels;
-    };
-    out.dx = displacement(pad.right_x, x_);
-    out.dy = displacement(pad.right_y, y_);
+    const double scale = (mode_ == Mode::game ? game.speed / 100. : 1.) * (fine ? 0.2 : 1.);
+    MovePointer(pad, dt, screen, scale, out);
     auto hold = [&](int key) {
         if (mode_ == Mode::game && game.coh3 && key == control)
             key = game_control;
@@ -385,8 +401,8 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
         if (game.coh3 && TickCoh3(buttons, previous, move, cursor, screen, out))
             return out;
         if (buttons & view) {
-            if (std::abs(pad.left_y) > .2F && now >= next_scroll_) {
-                out.wheel = pad.left_y < 0 ? 1 : -1;
+            if (std::abs(pad.right_y) > .2F && now >= next_scroll_) {
+                out.wheel = pad.right_y < 0 ? 1 : -1;
                 next_scroll_ = now + 120;
             }
             return out;
@@ -399,13 +415,13 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
                     hold(k);
             }
         }
-        if (pad.left_x < -.4F)
+        if (pad.right_x < -.4F)
             hold(game.keys[13]);
-        if (pad.left_x > .4F)
+        if (pad.right_x > .4F)
             hold(game.keys[14]);
-        if (pad.left_y < -.4F)
+        if (pad.right_y < -.4F)
             hold(game.keys[15]);
-        if (pad.left_y > .4F)
+        if (pad.right_y > .4F)
             hold(game.keys[16]);
     } else {
         if (pressed & controller_x) {
@@ -413,23 +429,23 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
             out.invalidate = true;
             return out;
         }
-        if (buttons & (controller_a | rt | rs))
+        if (buttons & (controller_a | rt | ls))
             hold(mouse_left);
         if (buttons & (controller_b | lt))
             hold(mouse_right);
         if (pressed & rb)
             out.tap = browser_back;
-        if (pressed & ls)
+        if (pressed & rs)
             out.tap = browser_forward;
-        if (std::abs(pad.left_y) > .2F) {
+        if (std::abs(pad.right_y) > .2F) {
             if (now >= next_scroll_) {
-                out.wheel = pad.left_y < 0 ? 1 : -1;
-                next_scroll_ = now + static_cast<unsigned>(220 - 175 * std::abs(pad.left_y));
+                out.wheel = pad.right_y < 0 ? 1 : -1;
+                next_scroll_ = now + static_cast<unsigned>(220 - 175 * std::abs(pad.right_y));
             }
         } else
             next_scroll_ = 0;
-        if (std::abs(pad.left_x) > .6F)
-            hold(pad.left_x < 0 ? arrow_left : arrow_right);
+        if (std::abs(pad.right_x) > .6F)
+            hold(pad.right_x < 0 ? arrow_left : arrow_right);
         if (move && !precision)
             out.direction = (dpad & 1)   ? Direction::up
                             : (dpad & 2) ? Direction::down

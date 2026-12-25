@@ -48,10 +48,10 @@ struct Keycap {
 };
 
 struct GameProfile {
-    // D-pad, face buttons, shoulders/triggers, stick clicks, left stick.
+    // D-pad, face buttons, shoulders/triggers, stick clicks, right stick.
     std::array<int, 17> keys{'1',     '2',        '3',         '4',         mouse_left, mouse_right,
-                             control, 'A',        shift,       mouse_right, mouse_left, space,
-                             escape,  arrow_left, arrow_right, arrow_up,    arrow_down};
+                             control, 'A',        shift,       mouse_right, mouse_left, escape,
+                             space,   arrow_left, arrow_right, arrow_up,    arrow_down};
     int speed = 100;
     bool coh3 = false;
 };
@@ -86,7 +86,8 @@ class GameShortcutGuard {
 
 class Controls {
   public:
-    Actions Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor, PixelRect screen);
+    Actions Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor, PixelRect screen,
+                 bool tray_open = false);
     void Reset();
     bool WantsGamepad() const { return mode_ != Mode::off || panel_ != Panel::none; }
     void Rearm() {
@@ -117,6 +118,7 @@ class Controls {
     } coh3_;
     bool TickCoh3(std::uint32_t buttons, std::uint32_t previous, bool move, PixelPoint cursor,
                   PixelRect screen, Actions& out);
+    void MovePointer(ControllerState pad, double dt, PixelRect screen, double scale, Actions& out);
     void OpenKeyboard();
     Mode mode_ = Mode::app;
     Panel panel_ = Panel::none;

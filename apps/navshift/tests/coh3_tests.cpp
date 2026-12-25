@@ -19,8 +19,8 @@ int main() {
     std::uint64_t now = 100;
     PixelRect bounds{0, 0, 2560, 1440};
     PixelPoint cursor{970, 620};
-    auto tick = [&](std::uint32_t buttons = 0, int delta = 16, float rx = 0, float ly = 0) {
-        auto action = c.Tick({true, buttons, rx, 0, 0, ly}, now += delta, cursor, bounds);
+    auto tick = [&](std::uint32_t buttons = 0, int delta = 16, float lx = 0, float ry = 0) {
+        auto action = c.Tick({true, buttons, 0, ry, lx, 0}, now += delta, cursor, bounds);
         if (action.target)
             cursor = *action.target;
         return action;
@@ -81,6 +81,10 @@ int main() {
     CHECK(!tick().target);
     CHECK(tick().target && cursor.x == 970 && cursor.y == 620);
     CHECK(tick(controller_y).target && cursor.x == 1783 && cursor.y == 971);
+    CHECK(tick(ls).target && c.focus() == Coh3Focus::battlefield);
+    CHECK(tick(ls).held.empty());
+    tick();
+    CHECK(tick(controller_y).target);
     auto cancel = tick(controller_b);
     CHECK(cancel.held.empty() && cancel.target && cursor.x == 970 && cursor.y == 620);
     CHECK(tick(controller_b).held.empty());

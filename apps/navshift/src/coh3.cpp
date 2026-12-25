@@ -65,7 +65,7 @@ bool Controls::TickCoh3(std::uint32_t buttons, std::uint32_t previous, bool move
     out.view_help = false;
     // WindowsInput moves before sending button-up. Defer the return warp by
     // one poll so a grid click never becomes a drag across the battlefield.
-    if (state.returning || (!state.mouse && (pressed & (controller_b | controller_y | rs)))) {
+    if (state.returning || (!state.mouse && (pressed & (controller_b | controller_y | ls)))) {
         out.target = ClampToScreen(state.origin, screen);
         out.dx = out.dy = 0;
         Reset();

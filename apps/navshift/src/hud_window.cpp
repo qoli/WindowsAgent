@@ -271,11 +271,14 @@ class HudWindow::Impl {
         POINT point{};
         GetCursorPos(&point);
         tray_open_ = true;
+        Log("tray_menu", "state", "open");
         SetForegroundWindow(hwnd_);
         const int selected = TrackPopupMenu(popup, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x,
                                             point.y, 0, hwnd_, nullptr);
         DestroyMenu(popup);
         tray_open_ = false;
+        Log("tray_menu", "command", std::to_string(selected));
+        controls_.Reset();
         PostMessageW(hwnd_, WM_NULL, 0, 0);
         if (selected == 4) {
             PostQuitMessage(0);
@@ -320,16 +323,18 @@ class HudWindow::Impl {
             return 0;
         }
         case WM_TIMER:
-            if (self && self->tray_open_)
-                return 0;
             if (self != nullptr && wparam == kControllerTimer && self->scene_.has_value()) {
                 std::wstring error;
-                if (!self->UpdateController(&error) || !self->RefreshHints(&error)) {
+                if (!self->UpdateController(&error) || (!self->tray_open_ && !self->RefreshHints(&error))) {
                     self->input_.ReleaseAll();
+                    if (self->tray_open_)
+                        EndMenu();
                     self->Log("controller_failed", "reason", NarrowAscii(error));
                     PostQuitMessage(1);
                 }
             } else if (self != nullptr && wparam == kDurationTimer) {
+                if (self->tray_open_)
+                    EndMenu();
                 self->Log("duration_elapsed", "status", "closing");
                 PostQuitMessage(self->options_.check ? 2 : 0);
             }
@@ -577,6 +582,27 @@ class HudWindow::Impl {
         return true;
     }
 
+    // TrackPopupMenu dispatches WM_TIMER in its nested loop. Address key
+    // messages to the menu owner so they cannot reach a background game.
+    void UpdateTrayMenu(ControllerState pad, ULONGLONG now) {
+        const auto actions = controls_.Tick(pad, now, {}, MonitorPixels(), true);
+        if (actions.tap == escape) {
+            EndMenu();
+        } else if (actions.tap) {
+            if (!PostMessageW(hwnd_, WM_KEYDOWN, actions.tap, 1))
+                Log("tray_key_failed", "error", std::to_string(GetLastError()));
+        } else if (!options_.observe && (actions.dx || actions.dy)) {
+            POINT point{};
+            if (!GetCursorPos(&point)) {
+                PauseOutput(L"Cannot read tray menu cursor");
+                return;
+            }
+            const auto target = ClampToScreen({point.x + actions.dx, point.y + actions.dy}, MonitorPixels());
+            if (!SetCursorPos(target.x, target.y))
+                PauseOutput(L"Cannot move tray menu cursor");
+        }
+    }
+
     bool UpdateController(std::wstring* error) {
         if (output_paused_ && !input_.ReleaseAll())
             return true;
@@ -618,6 +644,11 @@ class HudWindow::Impl {
         }
         if (!polled)
             return false;
+        if (tray_open_) {
+            if (!options_.test_pad_pid)
+                UpdateTrayMenu(pad, now);
+            return true;
+        }
         POINT point{};
         if (!GetCursorPos(&point)) {
             if (!output_paused_)
@@ -1079,7 +1110,7 @@ class HudWindow::Impl {
             auto brush = keyboard && !key.text ? target_stroke_brush_ : primary_text_brush_;
             DrawText(key.label, rect, hint_format_, selected ? selected_stroke_brush_ : brush);
         }
-        DrawText(keyboard ? L"A  Key    RS  Esc    RB  Enter    Y  Space    X  Bksp    LB  Shift    B  Close"
+        DrawText(keyboard ? L"A  Key    LS  Esc    RB  Enter    Y  Space    X  Bksp    LB  Shift    B  Close"
                           : L"D-pad  Move      A  Select      B  Close",
                  D2D1::RectF(x + 4, y + height - 51, x + width - 4, y + height - 3), hint_format_,
                  secondary_text_brush_);
@@ -1127,7 +1158,7 @@ class HudWindow::Impl {
         const bool near_top_left = scene_->pointer_y < .16F && scene_->pointer_x < .55F;
         if (status > 0) {
             const bool game_shortcuts =
-                game && controls_.game.keys[11] == space && controls_.game.keys[12] == escape;
+                game && controls_.game.keys[11] == escape && controls_.game.keys[12] == space;
             const float x = near_top_left ? beside_badge : 16.F;
             const float size = std::min(game ? (game_shortcuts ? 340.F : 220.F) : 420.F, width - x - 16);
             const float y = near_top_left ? height - 74 : 16;
@@ -1136,7 +1167,7 @@ class HudWindow::Impl {
             if (options_.observe)
                 heading += L"    /    PREVIEW";
             else if (game_shortcuts)
-                heading += L"    RS  Esc    LS  Space";
+                heading += L"    LS  Esc    RS  Space";
             else if (!game)
                 heading += L"    View + RB  Switch    Menu  Start";
             DrawText(heading, D2D1::RectF(x + 16, y + 3, x + size - 8, y + 31), label_format_, target_stroke_brush_,
@@ -1170,7 +1201,7 @@ class HudWindow::Impl {
             const float w = std::min(440.F, width - 30), x = (width - w) / 2;
             const float y = status > 0 && x < 446 ? 84.F : 16.F;
             PanelBox(x, y, w, 42, 14, panel_brush_);
-            DrawText(map ? L"Map    Right stick  Aim    A  Look    LT  Order    B  Back"
+            DrawText(map ? L"Map    Left stick  Aim    A  Look    LT  Order    B  Back"
                          : L"Commands    D-pad  Move    A  Select    B  Back",
                      D2D1::RectF(x, y, x + w, y + 42), hint_format_, primary_text_brush_);
         } else if (const float guide = hints.guide; guide > 0) {
@@ -1181,7 +1212,7 @@ class HudWindow::Impl {
                 game && controls_.game.coh3
                     ? L"Y  Commands    View + ←  Minimap    View + ↑ / ↓  Idle units    View + →  Map"
                 : game
-                    ? L"Right stick  Pointer    View + Left stick  Zoom    LB  Precision    View + Menu  Modes"
+                    ? L"Left stick  Pointer    View + Right stick  Zoom    LB  Precision    View + Menu  Modes"
                     : L"Y  Scan    D-pad  Jump    A / B  Click    X  Type    LB  Precision    View + Menu  Modes";
             PanelBox(x, y, w, 42, 14, panel_brush_, guide);
             DrawText(text, D2D1::RectF(x, y, x + w, y + 42), hint_format_, primary_text_brush_, guide);

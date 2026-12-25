@@ -10,6 +10,9 @@ The [繁體中文 guide](docs/QuickStart.txt) is included in the package.
 Release the sticks and buttons once after launch, focus changes, reconnects or
 mode changes. Press **View + Menu** together, then release both. Select a mode
 with the D-pad and A. B cancels. The tray icon also switches modes and quits.
+After opening Navshift’s tray menu, release the buttons and center the sticks.
+Use D-pad up/down to highlight an item, A to confirm or B to cancel. In App
+and Game you can also point with the left stick and confirm with A or RT.
 Off keeps the mode chord active and emits no mouse or keyboard actions.
 Launch with `--start-off` to start in the tray with mapping disabled or
 `--start-game` to go straight to Game.
@@ -25,36 +28,36 @@ leave menus, the keyboard, the pointer and navigation targets intact.
 
 | Control | App | Game (default RTS profile) |
 | --- | --- | --- |
-| Right stick | Move pointer | Move pointer |
+| Left stick | Move pointer | Move pointer |
 | LB | Hold 180 ms for 1/5 speed within a 1/3 width × 1/3 height box. Double tap within 300 ms to center | Same |
 | A / RT | Left mouse, hold to drag | Select or drag a rectangle |
 | B / LT | Right mouse | Context command |
-| Left stick | Vertical scroll, horizontal arrow keys | Arrow keys, hold View for wheel zoom |
+| Right stick | Vertical scroll, horizontal arrow keys | Arrow keys, hold View for wheel zoom |
 | D-pad | Jump the actual pointer between targets | Up/right/down/left = groups 1/2/3/4 |
 | X | Show keyboard | Hold Ctrl to assign a group |
 | Y | Scan or rescan | Keyboard A |
 | RB | Browser back | Hold Shift |
 | View + RB | Open the Windows task switcher | — |
 | Menu alone | Open Start on release | — |
-| LS / RS click | Browser forward / left mouse | Space / Esc |
+| LS / RS click | Left mouse / browser forward | Esc / Space |
 
 In App, press Y on a browser page, jump with the D-pad, fine-tune with the
-right stick and click. Press Y again after opening a context menu or changing
+left stick and click. Press Y again after opening a context menu or changing
 the page. Click release, scrolling, focus changes and switching modes clear
 the targets. Typing requires a focused field. X opens the keyboard in App.
 In either mode, use View + Menu → Keyboard. Choose with the D-pad and
 press A. LB toggles case and symbols, X sends Backspace, Y sends Space,
-RS sends Esc and RB sends Enter. Releasing RS or RB closes the keyboard.
+LS sends Esc and RB sends Enter. Releasing LS or RB closes the keyboard.
 B closes without sending a key. App uses Unicode for printable characters.
 
 Game opens the keyboard on Esc. Hold A to hold the selected key. Game uses
 scan codes with US key positions, including for letters and digits. Both
 modes include F1–F12, arrows and editing keys. With the keyboard closed,
-the default Game profile maps RS to Esc and LS to Space for skipping intros.
+the default Game profile maps LS to Esc and RS to Space for skipping intros.
 
 ### App shortcuts
 
-Hold View and tap RB to open the window picker. Use the right stick and A
+Hold View and tap RB to open the window picker. Use the left stick and A
 to click a window. Tap Menu by itself for Start. View + Menu still opens
 Navshift's mode selector in either press order. The two shortcuts are inactive
 in Game, Off, the mode selector and the on-screen keyboard.
@@ -99,10 +102,10 @@ has focus. Tap View for the guide. In a battle, use the following controls.
 | Y | Jump to Q in the lower-right command grid |
 | D-pad in the grid | Move through the 4 × 3 grid. Left from Q reaches T |
 | View + Left | Jump to the minimap |
-| Right stick in either area | Fine-tune the pointer |
+| Left stick in either area | Fine-tune the pointer |
 | A or RT | Left-click and return to the previous battlefield position |
 | LT on the minimap | Right-click and return |
-| B, Y or RS in either area | Return without clicking |
+| B, Y or LS in either area | Return without clicking |
 | View + Up / Down | Next idle infantry / vehicle (comma / period) |
 | View + Right | Tactical map (M) |
 
@@ -110,7 +113,7 @@ Press View first for shortcuts. The regular D-pad still recalls groups on
 the battlefield. Hold X before pressing a direction to assign a group.
 The adapter tags both edges of Ctrl so PowerToys Keyboard Manager can
 leave that generated modifier intact. Physical keyboard mappings are unchanged.
-LS sends Space for tactical pause in supported modes.
+RS sends Space for tactical pause in supported modes.
 Keep the game on the primary display. Targets scale from a 2560 × 1440
 default battle HUD using the client height and lower corners. Custom HUD
 layouts can shift them. The adapter does not detect menus, empty cells or

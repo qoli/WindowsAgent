@@ -19,6 +19,33 @@ int main() {
     static_assert(std::wstring_view(ModeBadgeLabel(Mode::app)) == L"APP");
     static_assert(std::wstring_view(ModeBadgeLabel(Mode::game)) == L"GAME");
     static_assert(!ModeBadgeLabel(Mode::off));
+    for (auto mode : {Mode::app, Mode::game, Mode::off}) {
+        Controls tray;
+        tray.SetMode(mode);
+        tray.game.coh3 = true;
+        auto tick = [&](std::uint64_t time, std::uint32_t buttons, float x = 0.f) {
+            return tray.Tick({true, buttons, 0, 0, x}, time, {}, {0, 0, 1920, 1080}, true);
+        };
+        CHECK(!tick(10, controller_a).tap); // Still holding the opening click.
+        tick(20, 0);
+        CHECK(tick(30, controller_dpad_down).tap == arrow_down);
+        CHECK(!tick(40, controller_dpad_down).tap);
+        CHECK(tick(380, controller_dpad_down).tap == arrow_down);
+        CHECK(tick(390, controller_dpad_up).tap == arrow_up);
+        CHECK(tick(400, controller_a).tap == enter);
+        CHECK(!tick(410, controller_a).tap);
+        CHECK(tick(420, controller_b).tap == escape);
+        CHECK(tick(430, rt).tap == enter);
+        CHECK(tick(440, lt).tap == escape);
+        CHECK(tick(445, ls).tap == enter);
+        CHECK(!tick(450, rs).tap);
+        auto move = tick(470, controller_x | controller_y | view | menu | rb, 1.f);
+        CHECK(move.dx == (mode == Mode::off ? 0 : 27));
+        CHECK(!move.tap && !move.scan && move.held.empty() && move.app_shortcut == AppShortcut::none);
+        CHECK(tray.panel() == Panel::none && tray.mode() == mode);
+        tray.Reset();
+        CHECK(tray.Tick({true, controller_a}, 480, {}, {0, 0, 1920, 1080}).held.empty());
+    }
     HudHints hints;
     hints.ModeChanged(Mode::app, 100);
     CHECK(hints.At(100).status == 1 && hints.At(1450).status == 1);
@@ -74,8 +101,8 @@ int main() {
     CHECK(MoveSelection(scene, Direction::left, 16.F / 9) == 3);
     Controls c;
     std::uint64_t now = 100;
-    auto tick = [&](std::uint32_t buttons = 0, int delta = 16, float rx = 0, float ly = 0) {
-        return c.Tick({true, buttons, rx, 0, 0, ly}, now += delta, {1900, 24}, {0, 0, 1920, 1080});
+    auto tick = [&](std::uint32_t buttons = 0, int delta = 16, float lx = 0, float ry = 0) {
+        return c.Tick({true, buttons, 0, ry, lx, 0}, now += delta, {1900, 24}, {0, 0, 1920, 1080});
     };
     CHECK(tick(controller_a).held.empty()); // Require neutral before arming.
     tick();
@@ -125,7 +152,12 @@ int main() {
     CHECK(tick(controller_dpad_right, 360).direction == Direction::right);
     CHECK(tick(controller_a | rt).held == std::vector<int>{mouse_left});
     CHECK(tick(controller_b).held == std::vector<int>{mouse_right});
-    CHECK(tick(0, 20, 1, -1).wheel == 1);
+    CHECK(tick(ls).held == std::vector<int>{mouse_left});
+    CHECK(tick(rs).tap == browser_forward);
+    auto scroll = tick(0, 20, 1, -1);
+    CHECK(scroll.dx > 0 && !scroll.dy && scroll.wheel == 1);
+    auto horizontal = c.Tick({true, 0, 1, 0, 0, -1}, now += 16, {}, {0, 0, 1920, 1080});
+    CHECK(!horizontal.dx && horizontal.dy < 0 && !horizontal.wheel && horizontal.held == std::vector<int>{arrow_right});
     tick(lb);
     CHECK(tick(lb, 200, 1).dx > 0 && c.precision);
     const auto box = *c.precision;
@@ -175,8 +207,8 @@ int main() {
     CHECK(tick().app_shortcut == AppShortcut::none);
     CHECK(tick(view | rb).app_shortcut == AppShortcut::none);
     tick();
-    CHECK(tick(rs).held == std::vector<int>{escape});
-    CHECK(tick(ls).held == std::vector<int>{space});
+    CHECK(tick(ls).held == std::vector<int>{escape});
+    CHECK(tick(rs).held == std::vector<int>{space});
     tick();
     CHECK(open());
     tick(controller_dpad_down);
@@ -194,9 +226,11 @@ int main() {
     tick();
     tick(lb);
     CHECK(tick(controller_a).held == (std::vector<int>{shift, '1'}));
-    CHECK(tick(rs).held == std::vector<int>{escape});
+    CHECK(tick(ls).held == std::vector<int>{escape});
     CHECK(tick().held.empty() && c.panel() == Panel::none && c.mode() == Mode::game);
     tick();
+    auto pan = c.Tick({true, 0, -1, 0, 0, 1}, now += 16, {}, {0, 0, 1920, 1080});
+    CHECK(!pan.dx && pan.dy > 0 && pan.held == std::vector<int>{arrow_left});
     auto group = tick(controller_x | controller_dpad_up);
     CHECK(group.held == (std::vector<int>{control, '1'}));
     CHECK(tick(rt | rb, 16, .7F, -1).held == (std::vector<int>{shift, mouse_left, arrow_up}));
