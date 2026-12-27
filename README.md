@@ -149,6 +149,7 @@ prose drifts.
 | Ephemeral Action Sequences | Available | One preflighted sequence of 1–20 allowlisted Actions |
 | Process and service inventory | Available | Parameter-free `GET /v1/processes` snapshot |
 | Resident PP-OCR DirectML profiles | Available | Rule-declared residency while the Rule is active |
+| [Rule-linked applications](docs/design/rule-linked-applications.md) | Available, optional | User-local approvals launch a helper once per verified foreground process and close it on owner exit |
 | Event Web and Action OSD | Available, optional | Independent read-only event projections |
 | SFTP filesystem runtime | Available, optional | Separate SFTP-only process and Windows token |
 | AssistGUI and Harness deployment | Partially available | One-time LAN pairing, Bonjour discovery, local consent, private runtime builds and optional Tailscale access |

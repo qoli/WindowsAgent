@@ -31,6 +31,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
 	"github.com/qoli/WindowsAgent/internal/processinventory"
 	"github.com/qoli/WindowsAgent/internal/reactionaction"
+	"github.com/qoli/WindowsAgent/internal/ruleapp"
 	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/scriptlaunch"
 	"github.com/qoli/WindowsAgent/internal/wgcworker"
@@ -239,8 +240,15 @@ func run() (runErr error) {
 	)
 
 	signalContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	go reconcileOCRRuntime(signalContext, ocrManager, logger)
+	reconciled := make(chan struct{})
+	go func() {
+		defer close(reconciled)
+		reconcileForeground(signalContext, cfg.DataDir, ruleStore, ocrManager, logger)
+	}()
+	defer func() {
+		stop()
+		<-reconciled
+	}()
 	serveError := make(chan error, 1)
 	go func() {
 		serveError <- server.Serve(listener)
@@ -268,15 +276,48 @@ func run() (runErr error) {
 	}
 }
 
-func reconcileOCRRuntime(ctx context.Context, manager *ocrworker.Manager, logger *slog.Logger) {
+// One sampler feeds independent consumers. Slow model startup and process
+// shutdown must not block one another or queue obsolete focus transitions.
+func reconcileForeground(ctx context.Context, root string, store *rules.Store, manager *ocrworker.Manager, logger *slog.Logger) {
+	apps, ocr := make(chan foreground.Info, 1), make(chan foreground.Info, 1)
+	done := make(chan struct{}, 2)
+	go func() {
+		defer func() { done <- struct{}{} }()
+		ruleapp.Run(ctx, root, store, logger, apps)
+	}()
+	go func() {
+		defer func() { done <- struct{}{} }()
+		for info := range ocr {
+			if ctx.Err() != nil {
+				return
+			}
+			if info.ProcessID != 0 {
+				if err := manager.Reconcile(ctx, info.ExecutableName); err != nil {
+					logger.Error("ocr_runtime_reconcile_failed", "foreground", info.ExecutableName, "error", err)
+				}
+			}
+		}
+	}()
+	defer func() {
+		close(apps)
+		close(ocr)
+		<-done
+		<-done
+	}()
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		info, err := foreground.Snapshot()
 		if err != nil {
 			logger.Error("ocr_runtime_foreground_failed", "error", err)
-		} else if err := manager.Reconcile(ctx, info.ExecutableName); err != nil {
-			logger.Error("ocr_runtime_reconcile_failed", "foreground", info.ExecutableName, "error", err)
+			info = foreground.Info{}
+		}
+		for _, pending := range []chan foreground.Info{apps, ocr} {
+			select {
+			case <-pending:
+			default:
+			}
+			pending <- info
 		}
 		select {
 		case <-ctx.Done():
