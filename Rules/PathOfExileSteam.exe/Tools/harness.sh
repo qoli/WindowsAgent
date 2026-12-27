@@ -4,6 +4,10 @@ set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 skills="$root/../Skills"
 client="$root/../../../.agents/skills/use-windows-pc/scripts"
+if [[ "${1:-}" == price-history ]]; then
+  shift
+  exec python3 -B "$skills/poe2-price-history/scripts/price_history.py" "$@"
+fi
 if [[ "${1:-}" == market-radar ]]; then
   shift
   exec python3 -B "$skills/poe2-market-radar/scripts/radar.py" "$@"
@@ -52,7 +56,7 @@ case "$#:${1:-}" in
   1:currency) script="$skills/poe2-snapshot/scripts/poe2_currency.py" ;;
   1:endgame) script="$skills/poe2-snapshot/scripts/poe2_endgame.py" ;;
   1:guild-snapshot|1:snapshot) script="$skills/poe2-snapshot/scripts/poe2_snapshot.py" ;;
-  *) echo 'Usage: harness.sh {map|map-refresh|profile|player-state|build-progress|build-search|crafting|simulate-setup|simulate|dps|exchange|market|market-radar|travel|ui|stash-sale|vendor|merchant-list|merchant-quick-place|merchant-sell|gems|items|withdraw-waystones|withdraw-socketable|currency|endgame|snapshot|guild-snapshot} < request.json' >&2; exit 2 ;;
+  *) echo 'Usage: harness.sh {map|map-refresh|profile|player-state|build-progress|build-search|crafting|simulate-setup|simulate|dps|exchange|market|market-radar|price-history|travel|ui|stash-sale|vendor|merchant-list|merchant-quick-place|merchant-sell|gems|items|withdraw-waystones|withdraw-socketable|currency|endgame|snapshot|guild-snapshot} < request.json' >&2; exit 2 ;;
 esac
 
 # Use the same configured host as the PC Skill.
