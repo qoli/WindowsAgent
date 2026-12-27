@@ -1,6 +1,7 @@
 #pragma once
 
 #include "controls.h"
+#include "virtual_pad.h"
 #include <windows.h>
 
 namespace navshift {
@@ -16,13 +17,16 @@ class WindowsInput {
     WindowsInput(const WindowsInput&) = delete;
     WindowsInput& operator=(const WindowsInput&) = delete;
     ~WindowsInput();
-    bool Apply(const Actions& actions, std::wstring* error, std::optional<PixelPoint> cursor = std::nullopt);
+    bool Apply(const Actions& actions, std::wstring* error, std::optional<PixelPoint> cursor = std::nullopt,
+               bool protect_held = false);
     enum class WakeResult { skipped, sent, failed };
     WakeResult WakeAppCursor(const CURSORINFO& cursor, PixelRect primary);
     bool PressShortcut(const std::vector<int>& keys, std::wstring* error);
     bool ReleaseAll();
+    VirtualPad& Pad() { return pad_; }
 
   private:
+    VirtualPad pad_;
     bool wake_sent_ = false;
     Sender sender_;
     CursorMover move_;
@@ -34,6 +38,7 @@ class WindowsInput {
 };
 
 bool LoadAppShortcuts(AppShortcuts* shortcuts, std::wstring* error);
+bool CheckProfileFile(const std::wstring& filename, GameProfile* profile, std::wstring* error);
 bool LoadGameProfile(HWND foreground, GameProfile* profile, std::wstring* name, std::wstring* error);
 
 } // namespace navshift

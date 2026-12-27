@@ -1,6 +1,6 @@
 #pragma once
 
-#include "pad.h"
+#include "macro_engine.h"
 #include "cursor_geometry.h"
 
 #include <array>
@@ -13,49 +13,12 @@ enum class Mode { app, game, off };
 enum class Panel { none, modes, keyboard };
 enum class AppShortcut { none, task_switcher, start_menu };
 enum class Coh3Focus { battlefield, commands, minimap };
-enum Key : int {
-    mouse_left = 1,
-    mouse_right = 2,
-    backspace = 8,
-    tab = 9,
-    enter = 13,
-    shift = 16,
-    control = 17,
-    alt = 18,
-    escape = 27,
-    space = 32,
-    page_up = 33,
-    page_down,
-    end_key,
-    home_key,
-    arrow_left = 37,
-    arrow_up,
-    arrow_right,
-    arrow_down,
-    insert_key = 45,
-    delete_key,
-    win_key = 91,
-    browser_back = 166,
-    browser_forward = 167,
-    game_control = 0x10000 // Logical Ctrl. Keep distinct through release, even after focus changes.
-};
-
 struct Keycap {
     std::wstring label;
     int code;
     bool shifted = false;
     wchar_t text = 0;
 };
-
-struct GameProfile {
-    // D-pad, face buttons, shoulders/triggers, stick clicks, right stick.
-    std::array<int, 17> keys{'1',     '2',        '3',         '4',         mouse_left, mouse_right,
-                             control, 'A',        shift,       mouse_right, mouse_left, escape,
-                             space,   arrow_left, arrow_right, arrow_up,    arrow_down};
-    int speed = 100;
-    bool coh3 = false;
-};
-bool ReadProfile(std::istream& input, GameProfile* profile, std::wstring* error);
 
 struct AppShortcuts {
     std::vector<int> task_switcher{control, alt, tab};
@@ -64,6 +27,8 @@ struct AppShortcuts {
 bool ReadAppShortcuts(std::istream& input, AppShortcuts* shortcuts, std::wstring* error);
 
 struct Actions {
+    PadOutput pad;
+    bool macro_blocked = false;
     std::vector<int> held;
     std::optional<Direction> direction;
     std::optional<PixelPoint> target;
@@ -87,10 +52,11 @@ class GameShortcutGuard {
 class Controls {
   public:
     Actions Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor, PixelRect screen,
-                 bool tray_open = false);
+                 bool tray_open = false, bool win_down = false);
     void Reset();
     bool WantsGamepad() const { return mode_ != Mode::off || panel_ != Panel::none; }
     void Rearm() {
+        macros_.Reset();
         blocked_ = true;
         view_pending_ = false;
         menu_pending_ = false;
@@ -107,8 +73,11 @@ class Controls {
     bool shifted() const { return upper_; }
     std::optional<PixelRect> precision;
     GameProfile game;
+    std::string MacroStatus() const { return macros_.Status(); }
+    std::size_t ActiveLayer() const { return macros_.ActiveLayer(); }
 
   private:
+    MacroEngine macros_;
     struct Coh3State {
         Coh3Focus focus = Coh3Focus::battlefield;
         PixelPoint origin{};

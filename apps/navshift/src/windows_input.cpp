@@ -47,10 +47,18 @@ bool WindowsInput::SendText(wchar_t text) {
 
 static bool MakeKeyInput(int key, bool down, INPUT& event) {
     event = {};
-    if (key == mouse_left || key == mouse_right) {
+    if (IsMouseButton(key)) {
         event.type = INPUT_MOUSE;
-        event.mi.dwFlags = key == mouse_left ? (down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP)
-                                             : (down ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_RIGHTUP);
+        if (key == mouse_left)
+            event.mi.dwFlags = down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP;
+        else if (key == mouse_right)
+            event.mi.dwFlags = down ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_RIGHTUP;
+        else if (key == mouse_middle)
+            event.mi.dwFlags = down ? MOUSEEVENTF_MIDDLEDOWN : MOUSEEVENTF_MIDDLEUP;
+        else {
+            event.mi.dwFlags = down ? MOUSEEVENTF_XDOWN : MOUSEEVENTF_XUP;
+            event.mi.mouseData = key == mouse_x1 ? XBUTTON1 : XBUTTON2;
+        }
     } else {
         event.type = INPUT_KEYBOARD;
         event.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
@@ -96,6 +104,10 @@ bool WindowsInput::ReleaseAll() {
     const auto keys = held_;
     for (auto i = keys.rbegin(); i != keys.rend(); ++i)
         Change(*i, false);
+    if (!pad_.Apply({}, nullptr)) {
+        pad_.Close();
+        return false;
+    }
     return held_.empty();
 }
 
@@ -131,13 +143,26 @@ bool WindowsInput::PressShortcut(const std::vector<int>& keys, std::wstring* err
     return false;
 }
 
-bool WindowsInput::Apply(const Actions& actions, std::wstring* error, std::optional<PixelPoint> cursor) {
+bool WindowsInput::Apply(const Actions& actions, std::wstring* error, std::optional<PixelPoint> cursor,
+                         bool protect_held) {
     auto fail = [&](const wchar_t* operation = L"SendInput") {
         const auto code = GetLastError();
         *error = std::wstring(operation) + L" failed / " + std::to_wstring(code);
         ReleaseAll();
         return false;
     };
+    // A new macro must not claim a key held by a different producer. Query
+    // only the outputs this frame would acquire, never use them as triggers.
+    if (protect_held) {
+        for (int key : actions.held) {
+            if (std::find(held_.begin(), held_.end(), key) == held_.end() &&
+                (state_(key == game_control ? control : key) & 0x8000)) {
+                *error = L"Output already held / release and retry";
+                ReleaseAll();
+                return false;
+            }
+        }
+    }
     if (cursor) {
         SetLastError(ERROR_SUCCESS);
         if (!move_(cursor->x, cursor->y))
@@ -153,7 +178,8 @@ bool WindowsInput::Apply(const Actions& actions, std::wstring* error, std::optio
         if (std::find(held_.begin(), held_.end(), key) == held_.end() && !Change(key, true))
             return fail();
     }
-    if (actions.tap && (!Change(actions.tap, true) || !Change(actions.tap, false)))
+    if (actions.tap && std::find(held_.begin(), held_.end(), actions.tap) == held_.end() &&
+        (!Change(actions.tap, true) || !Change(actions.tap, false)))
         return fail();
     if (actions.text && !SendText(actions.text))
         return fail();
@@ -164,6 +190,10 @@ bool WindowsInput::Apply(const Actions& actions, std::wstring* error, std::optio
         event.mi.mouseData = static_cast<DWORD>(actions.wheel * WHEEL_DELTA);
         if (!Send(event))
             return fail();
+    }
+    if (!pad_.Apply(actions.pad, error)) {
+        ReleaseAll();
+        return false;
     }
     return true;
 }
@@ -183,6 +213,55 @@ bool LoadAppShortcuts(AppShortcuts* shortcuts, std::wstring* error) {
     return ReadAppShortcuts(input, shortcuts, error);
 }
 
+namespace {
+bool ReadGameFiles(const std::wstring& filename, bool required, GameProfile* profile,
+                   bool& matched, std::wstring* error) {
+    const auto root = AppDirectory() / L"profiles";
+    GameProfile next;
+    matched = false;
+    const bool defaults_only = filename == L"default.ini";
+    for (const auto scope : {ProfileScope::defaults, ProfileScope::executable}) {
+        if (scope == ProfileScope::executable && defaults_only)
+            break;
+        const std::wstring file = scope == ProfileScope::defaults ? L"default.ini" : filename;
+        std::error_code ec;
+        if (!std::filesystem::exists(root / file, ec) && !ec &&
+            !(required && (scope == ProfileScope::executable || defaults_only)))
+            continue;
+        const auto size = std::filesystem::file_size(root / file, ec);
+        if (ec || size > 256 * 1024) {
+            *error = (ec ? L"Cannot read " : L"Too large / ") + file;
+            return false;
+        }
+        std::ifstream input(root / file, std::ios::binary);
+        if (!input) {
+            *error = L"Cannot open " + file;
+            return false;
+        }
+        if (!ReadProfile(input, &next, error, scope)) {
+            *error = file + L" / " + *error;
+            return false;
+        }
+        if (scope == ProfileScope::executable)
+            matched = true;
+    }
+    *profile = std::move(next);
+    error->clear();
+    return true;
+}
+} // namespace
+
+bool CheckProfileFile(const std::wstring& filename, GameProfile* profile, std::wstring* error) {
+    if (filename.find_first_of(L"\\/:") != std::wstring::npos ||
+        (filename != L"default.ini" && !filename.ends_with(L".example.ini") &&
+         (filename.size() <= 8 || _wcsicmp(filename.c_str() + filename.size() - 8, L".exe.ini") != 0))) {
+        *error = L"Expected a Game profile filename inside profiles";
+        return false;
+    }
+    bool matched = false;
+    return ReadGameFiles(filename, true, profile, matched, error);
+}
+
 bool LoadGameProfile(HWND foreground, GameProfile* profile, std::wstring* name, std::wstring* error) {
     DWORD pid = 0;
     GetWindowThreadProcessId(foreground, &pid);
@@ -197,26 +276,10 @@ bool LoadGameProfile(HWND foreground, GameProfile* profile, std::wstring* name, 
         return false;
     }
     const std::wstring exe = std::filesystem::path(path).filename().wstring();
-    const auto root = AppDirectory() / L"profiles";
-    GameProfile next;
-    *name = L"Default";
-    for (const std::wstring& file : {std::wstring(L"default.ini"), exe + L".ini"}) {
-        std::error_code ec;
-        if (!std::filesystem::exists(root / file, ec) && !ec)
-            continue;
-        std::ifstream input(root / file);
-        if (!input) {
-            *error = L"Cannot open " + file;
-            return false;
-        }
-        if (!ReadProfile(input, &next, error)) {
-            *error = file + L" / " + *error;
-            return false;
-        }
-        if (file != L"default.ini")
-            *name = exe;
-    }
-    *profile = next;
+    bool matched = false;
+    if (!ReadGameFiles(exe + L".ini", false, profile, matched, error))
+        return false;
+    *name = matched ? exe : L"Default";
     return true;
 }
 } // namespace navshift

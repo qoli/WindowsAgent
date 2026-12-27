@@ -22,6 +22,7 @@ class ControllerInput final {
     ControllerInput& operator=(const ControllerInput&) = delete;
 
     bool Poll(ControllerState* state, std::wstring* error);
+    int XboxSlot() const { return slot_; }
     [[nodiscard]] const std::wstring& ProductName() const;
 
   private:

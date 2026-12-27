@@ -48,7 +48,7 @@ class NavshiftPackageTests(unittest.TestCase):
             (root / "navshift.exe").touch()
             profiles = root / "profiles"
             profiles.mkdir()
-            for name in ("app.ini", "default.ini", "RelicCoH3.exe.ini", "wasd.example.ini"):
+            for name in ("app.ini", "default.ini", "RelicCoH3.exe.ini", "wasd.example.ini", "macros.example.ini", "xbox.example.ini"):
                 shutil.copy2(package.ROOT / "profiles" / name, profiles)
             package.check_install(root)
             extra = profiles / "personal.ini"

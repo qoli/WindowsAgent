@@ -28,6 +28,8 @@ float NormalizeAxis(long value, int deadzone) {
 ControllerState DecodeXbox(std::uint16_t buttons, unsigned char left, unsigned char right, short lx, short ly,
                            short rx, short ry) {
     ControllerState state{true, buttons};
+    state.left_trigger = left;
+    state.right_trigger = right;
     if (left > 30)
         state.buttons |= lt;
     if (right > 30)

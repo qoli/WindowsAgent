@@ -1,61 +1,13 @@
 #include "controls.h"
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
-#include <map>
 #include <set>
 #include <string_view>
 #include <utility>
 
 namespace navshift {
 namespace {
-constexpr std::uint32_t bindings[]{controller_dpad_up,
-                                   controller_dpad_right,
-                                   controller_dpad_down,
-                                   controller_dpad_left,
-                                   controller_a,
-                                   controller_b,
-                                   controller_x,
-                                   controller_y,
-                                   rb,
-                                   lt,
-                                   rt,
-                                   ls,
-                                   rs};
-
-int KeyCode(const std::string& value) {
-    if (value.size() == 1 && ((value[0] >= 'A' && value[0] <= 'Z') || (value[0] >= '0' && value[0] <= '9')))
-        return value[0];
-    static const std::map<std::string, int> names{{"LeftMouse", mouse_left},
-                                                  {"RightMouse", mouse_right},
-                                                  {"Shift", shift},
-                                                  {"Ctrl", control},
-                                                  {"Esc", escape},
-                                                  {"Space", space},
-                                                  {"Tab", tab},
-                                                  {"Enter", enter},
-                                                  {"Left", arrow_left},
-                                                  {"Right", arrow_right},
-                                                  {"Up", arrow_up},
-                                                  {"Down", arrow_down},
-                                                  {"None", 0}};
-    auto found = names.find(value);
-    if (found != names.end())
-        return found->second;
-    for (int i = 1; i <= 12; ++i)
-        if (value == "F" + std::to_string(i))
-            return 111 + i;
-    return -1;
-}
-
-std::string_view Trim(std::string_view text) {
-    const auto begin = text.find_first_not_of(" \t\r");
-    if (begin == text.npos)
-        return {};
-    return text.substr(begin, text.find_last_not_of(" \t\r") - begin + 1);
-}
-
 bool ParseChord(std::string_view value, std::vector<int>& keys) {
     keys.clear();
     if (value == "None")
@@ -117,54 +69,8 @@ bool ReadAppShortcuts(std::istream& input, AppShortcuts* shortcuts, std::wstring
     return true;
 }
 
-bool ReadProfile(std::istream& input, GameProfile* profile, std::wstring* error) {
-    static const std::array<std::string, 17> names{"Up", "Right",   "Down",     "Left",  "A",      "B",
-                                                   "X",  "Y",       "RB",       "LT",    "RT",     "LS",
-                                                   "RS", "PanLeft", "PanRight", "PanUp", "PanDown"};
-    GameProfile next = *profile;
-    std::set<std::string> used;
-    int number = 0;
-    for (std::string line; std::getline(input, line);) {
-        ++number;
-        if (!line.empty() && line.back() == '\r')
-            line.pop_back();
-        if (line.empty() || line[0] == '#')
-            continue;
-        *error = L"Invalid game profile, line " + std::to_wstring(number);
-        auto pos = line.find('=');
-        if (pos == std::string::npos)
-            return false;
-        auto key = line.substr(0, pos), value = line.substr(pos + 1);
-        if (!used.insert(key).second)
-            return false;
-        if (key == "Adapter") {
-            if (value != "CoH3" && value != "None")
-                return false;
-            next.coh3 = value == "CoH3";
-        } else if (key == "Speed") {
-            const auto end = value.data() + value.size();
-            const auto [ptr, ec] = std::from_chars(value.data(), end, next.speed);
-            if (ptr != end || ec != std::errc{} || next.speed < 10 || next.speed > 400)
-                return false;
-        } else {
-            auto it = std::find(names.begin(), names.end(), key);
-            const int code = KeyCode(value);
-            if (it == names.end() || code < 0)
-                return false;
-            next.keys[static_cast<std::size_t>(it - names.begin())] = code;
-        }
-    }
-    if (input.bad()) {
-        *error = L"Game profile read failed";
-        return false;
-    }
-    *profile = next;
-    error->clear();
-    return true;
-}
-
 bool GameShortcutGuard::Filter(Actions& actions, bool windows_key_down) {
-    const auto keyboard = [](int code) { return code > mouse_right; };
+    const auto keyboard = [](int code) { return !IsMouseButton(code); };
     if (!actions.tap && !actions.text && !std::any_of(actions.held.begin(), actions.held.end(), keyboard)) {
         blocked_ = false;
         return false;
@@ -248,7 +154,7 @@ void Controls::MovePointer(ControllerState pad, double dt, PixelRect screen, dou
 }
 
 Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor, PixelRect screen,
-                       bool tray_open) {
+                       bool tray_open, bool win_down) {
     Actions out;
     if (!pad.connected) {
         Reset();
@@ -272,6 +178,7 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
     if (move)
         next_move_ = now + ((pressed & 15U) ? 350 : 115);
     if (tray_open) {
+        macros_.Reset();
         if (pressed & (controller_b | lt))
             out.tap = escape;
         else if (pressed & (controller_a | rt | ls))
@@ -373,7 +280,7 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
             return out;
         }
     }
-    if ((pressed & lb) && focus() == Coh3Focus::battlefield) {
+    if ((pressed & lb) && focus() == Coh3Focus::battlefield && (mode_ != Mode::game || !game.CustomLB())) {
         lb_start_ = now;
         if (last_tap_ && now - last_tap_ <= 300) {
             last_tap_ = lb_start_ = 0;
@@ -390,39 +297,33 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
         precision = PrecisionArea(cursor, screen);
     const bool fine = precision || focus() != Coh3Focus::battlefield;
     const double scale = (mode_ == Mode::game ? game.speed / 100. : 1.) * (fine ? 0.2 : 1.);
-    MovePointer(pad, dt, screen, scale, out);
+    if (mode_ != Mode::game || !game.mapping || game.mapping->left_stick == StickRoute::pointer ||
+        focus() != Coh3Focus::battlefield) {
+        MovePointer(pad, dt, screen, scale, out);
+    } else if (game.mapping->right_stick == StickRoute::pointer && !(buttons & view)) {
+        auto pointer = pad;
+        pointer.left_x = pad.right_x;
+        pointer.left_y = pad.right_y;
+        MovePointer(pointer, dt, screen, scale, out);
+    }
     auto hold = [&](int key) {
-        if (mode_ == Mode::game && game.coh3 && key == control)
-            key = game_control;
         if (key && std::find(out.held.begin(), out.held.end(), key) == out.held.end())
             out.held.push_back(key);
     };
     if (mode_ == Mode::game) {
-        if (game.coh3 && TickCoh3(buttons, previous, move, cursor, screen, out))
+        if (game.coh3 && TickCoh3(buttons, previous, move, cursor, screen, out)) {
+            macros_.Suspend(game, pad);
             return out;
+        }
         if (buttons & view) {
+            macros_.Suspend(game, pad);
             if (std::abs(pad.right_y) > .2F && now >= next_scroll_) {
                 out.wheel = pad.right_y < 0 ? 1 : -1;
                 next_scroll_ = now + 120;
             }
             return out;
         }
-        // Modifiers precede number keys and mouse-down for group assignment and additive selection.
-        for (bool modifier : {true, false}) {
-            for (std::size_t i = 0; i < std::size(bindings); ++i) {
-                const int k = game.keys[i];
-                if ((buttons & bindings[i]) && modifier == (k == control || k == shift))
-                    hold(k);
-            }
-        }
-        if (pad.right_x < -.4F)
-            hold(game.keys[13]);
-        if (pad.right_x > .4F)
-            hold(game.keys[14]);
-        if (pad.right_y < -.4F)
-            hold(game.keys[15]);
-        if (pad.right_y > .4F)
-            hold(game.keys[16]);
+        macros_.Tick(game, pad, now, out, win_down);
     } else {
         if (pressed & controller_x) {
             OpenKeyboard();

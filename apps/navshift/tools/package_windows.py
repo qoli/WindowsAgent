@@ -72,7 +72,7 @@ def worker_files(deps):
 
 
 def check_install(folder):
-    profiles = {"app.ini", "default.ini", "RelicCoH3.exe.ini", "wasd.example.ini"}
+    profiles = {"app.ini", "default.ini", "RelicCoH3.exe.ini", "wasd.example.ini", "macros.example.ini", "xbox.example.ini"}
     expected = {"navshift.exe"} | {"profiles/" + name for name in profiles}
     installed = set()
     for file in folder.rglob("*"):
@@ -123,6 +123,7 @@ def package(build, model_path, output, strip=None, no_restore=False):
         (parser / "screenparser.json").write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
         shutil.copy2(model_path, parser / model["filename"])
         shutil.copy2(ROOT / "docs/QuickStart.txt", folder)
+        shutil.copy2(ROOT / "docs/GameMacros.md", folder)
         licenses = folder / "licenses"
         licenses.mkdir()
         shutil.copy2(ROOT / "docs/ScreenParser-LICENSE.txt", licenses)

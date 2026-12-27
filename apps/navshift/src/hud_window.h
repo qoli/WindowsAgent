@@ -25,6 +25,7 @@ struct HudOptions {
     DWORD test_pad_pid = 0, test_game_pid = 0;
     std::optional<std::chrono::milliseconds> duration;
     std::wstring log_file;
+    std::wstring vigem_sha256;
 };
 
 class HudWindow final {

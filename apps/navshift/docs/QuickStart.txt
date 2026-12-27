@@ -1,4 +1,4 @@
-Navshift 0.2   /   Windows x64   /   Xbox 按鍵配置
+Navshift 0.3   /   Windows x64   /   Xbox 按鍵配置
 
 解壓縮整個 Navshift 資料夾。連接手柄，放開所有按鈕並讓搖桿回中，
 在一般使用者權限下開啟 navshift.exe。請保留 parser 和 profiles 資料夾。
@@ -8,7 +8,7 @@ View + Menu 同時按下再放開，開啟模式選單
 十字鍵移動，A 確認，B 取消。也可以點 Windows 系統匣的 Navshift 圖示。
 系統匣選單開啟後，放開按鍵並讓搖桿回中。十字鍵上下選擇，A 確認，B 取消。
 App 和 Game 模式也可用左搖桿移到選項上，再按 A 或 RT 確認。
-Off 關閉所有滑鼠和鍵盤映射，仍可用同一組合鍵叫回選單。Quit 完全退出。
+Off 停止宏並關閉所有映射，仍可用同一組合鍵叫回選單。Quit 完全退出。
 
 操作提示
 輕按一次 View 顯示操作指南 3 秒，再按一次重新計時。View + Menu 仍開啟選單。
@@ -56,6 +56,17 @@ RB / Y        Shift / 鍵盤 A。左、右搖桿按下分別為 Esc 和空格。
 設定檔        profiles/default.ini 是預設配置。可新增 profiles/遊戲檔名.exe.ini
               只寫需要覆蓋的項目。離開並重新進入 Game 即可套用。
               具體指令依遊戲鍵位設定而定。
+
+Game   /   手柄宏
+只有手柄能觸發映射。鍵盤、滑鼠、虛擬 Xbox 都是可選的輸出，App 操作保持原樣。
+把 profiles/macros.example.ini 複製成 profiles/遊戲檔名.exe.ini，遊戲在前景時進入 Game。
+例如遊戲主程式是 strategy.exe，設定檔就叫 strategy.exe.ini。請先備份同名設定。
+範例中輕按 Y 送出 A，長按 Y 送出 A、等待 80 毫秒後左擊。按住 LB 可查看技能層。
+按住 X 連發 Q，放開停止。按下 View 可停止宏，輕按後放開可查看按鍵指南。
+可執行 navshift.exe --check-profile strategy.exe.ini 檢查格式，也可用
+navshift.exe --start-game --observe 預覽。設定錯誤時會切到 Off 並顯示原因。
+一般鍵鼠輸出不需要驅動。虛擬 Xbox 輸出另需本機 ViGEmBus、可信任的 x64 ViGEmClient.dll
+及啟動參數。請先看 GameMacros.md，再使用 profiles/xbox.example.ini。
 
 Game   /   英雄連隊 3
 遊戲在前景時，Game 自動載入 profiles/RelicCoH3.exe.ini。輕按 View 查看提示。

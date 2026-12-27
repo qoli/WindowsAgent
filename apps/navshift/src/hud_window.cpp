@@ -74,6 +74,8 @@ class HudWindow::Impl {
         if (tray_.hWnd)
             Shell_NotifyIconW(NIM_DELETE, &tray_);
         input_.ReleaseAll();
+        if (!input_.Pad().Close())
+            Log("pad_detach_failed", "reason", "shutdown");
         controller_.reset();
         route_.Shutdown();
         if (hwnd_ != nullptr) {
@@ -257,8 +259,13 @@ class HudWindow::Impl {
             PauseOutput(L"Cannot release input before tray menu");
             return;
         }
+        if (!input_.Pad().Close()) {
+            ProfileFailure(L"Virtual pad detach failed");
+            return;
+        }
         controls_.Reset();
         ClearTargets();
+        observed_ = false;
         HMENU popup = CreatePopupMenu();
         if (!popup)
             return;
@@ -486,6 +493,9 @@ class HudWindow::Impl {
             dragging_ = false;
             ClearTargets();
             observed_ = false;
+            output_warning_ = reason;
+            output_warning_until_ = GetTickCount64() + 3000;
+            hints_.Error(GetTickCount64());
             output_paused_ = true;
         }
         input_.ReleaseAll();
@@ -529,6 +539,8 @@ class HudWindow::Impl {
         if ((old == State::shared && want) || (old == State::owned && !want)) {
             if (!input_.ReleaseAll())
                 PauseOutput(L"Cannot release held keys during handoff");
+            if (!input_.Pad().Close())
+                ProfileFailure(L"Virtual pad detach failed");
             controller_.reset();
             ClearTargets();
             controls_.Rearm();
@@ -634,6 +646,8 @@ class HudWindow::Impl {
             }
             if (!input_.ReleaseAll())
                 PauseOutput(L"Cannot release input after disconnect");
+            if (!input_.Pad().Close())
+                Log("pad_detach_failed", "reason", "disconnect");
             controller_.reset();
             controls_.SetMode(Mode::off);
             ShowMode();
@@ -661,14 +675,13 @@ class HudWindow::Impl {
         }
         PixelPoint cursor{point.x, point.y};
         const auto foreground = GetForegroundWindow();
-        if (options_.test_pad_pid) {
-            DWORD pid = 0;
-            GetWindowThreadProcessId(foreground, &pid);
-            if (pid != options_.test_game_pid)
-                pad = {};
-        }
+        DWORD foreground_pid = 0;
+        if (foreground)
+            GetWindowThreadProcessId(foreground, &foreground_pid);
+        if (options_.test_pad_pid && foreground_pid != options_.test_game_pid)
+            pad = {};
         bool changed = false;
-        if (!observed_ || connected_ != pad.connected || foreground_ != foreground) {
+        if (!observed_ || connected_ != pad.connected || foreground_ != foreground || foreground_pid_ != foreground_pid) {
             if (!input_.ReleaseAll()) {
                 PauseOutput(L"Cannot release input on focus change");
                 return true;
@@ -683,9 +696,21 @@ class HudWindow::Impl {
             observed_ = true;
             connected_ = pad.connected;
             foreground_ = foreground;
+            foreground_pid_ = foreground_pid;
+            game_preview_ = {};
+            last_preview_.clear();
+            shortcut_guard_ = {};
+            win_warning_until_ = 0;
+            // Discard help for the old device/profile before choosing a new guide.
+            if (controls_.mode() == Mode::game)
+                hints_.ModeChanged(Mode::game, now);
             scene_->status = connected_ ? PadName() : L"Connect an Xbox controller";
-            if (connected_ && controls_.mode() == Mode::game && foreground_)
+            if (!input_.Pad().Close())
+                ProfileFailure(L"Virtual pad detach failed");
+            else if (connected_ && controls_.mode() == Mode::game && foreground_ && foreground_pid_)
                 SetGameProfile();
+            else
+                controls_.game = {};
             changed = true;
         }
         if (options_.check) {
@@ -729,6 +754,23 @@ class HudWindow::Impl {
             }
             return true;
         }
+        if (controls_.mode() == Mode::game && connected_ && !foreground_pid_) {
+            controls_.Reset();
+            return changed ? Render(error) : true;
+        }
+        if (controls_.mode() == Mode::game && controls_.game.UsesPad() && connected_ &&
+            !options_.observe && controls_.panel() == Panel::none && input_.Pad().Slot() < 0) {
+            controls_.Rearm();
+            if (!input_.Pad().Poll(error)) {
+                ProfileFailure(*error);
+                return Render(error);
+            }
+            if (input_.Pad().Slot() < 0)
+                return changed ? Render(error) : true;
+            scene_->status = profile_ + L"  /  Xbox " + std::to_wstring(input_.Pad().Slot() + 1);
+            Log("pad_output_ready", "player", std::to_string(input_.Pad().Slot() + 1));
+            changed = true;
+        }
         if (options_.observe) {
             if (changed || !preview_)
                 preview_ = cursor;
@@ -751,7 +793,21 @@ class HudWindow::Impl {
         if (coh3 && old_focus != Coh3Focus::battlefield && bounds != last_bounds_)
             controls_.Reset();
         last_bounds_ = bounds;
-        auto actions = controls_.Tick(pad, now, cursor, bounds.value_or(MonitorPixels()));
+        const bool win = controls_.mode() == Mode::game && !options_.observe &&
+                         ((GetAsyncKeyState(VK_LWIN) | GetAsyncKeyState(VK_RWIN)) & 0x8000);
+        auto actions = controls_.Tick(pad, now, cursor, bounds.value_or(MonitorPixels()), false, win);
+        const auto status = controls_.MacroStatus();
+        if (status != macro_status_) {
+            macro_status_ = status;
+            changed = true;
+            if (options_.observe || options_.duration)
+                Log("macro_status", "active", NarrowAscii(std::wstring(status.begin(), status.end())));
+        }
+        if (options_.observe && controls_.mode() == Mode::game && controls_.panel() == Panel::none) {
+            changed |= game_preview_.Update(actions, now);
+            if (controls_.game.mapping && !options_.log_file.empty())
+                TracePreview(actions);
+        }
         if (!bounds && actions.target) {
             controls_.Reset();
             if (!input_.ReleaseAll())
@@ -777,11 +833,20 @@ class HudWindow::Impl {
         }
         if (old_mode != controls_.mode() || old_panel != controls_.panel()) {
             ClearTargets();
+            game_preview_ = {};
+            last_preview_.clear();
             if (old_mode != controls_.mode())
                 ShowMode();
             else if (controls_.panel() != Panel::none)
                 hints_ = {};
-            if (controls_.mode() == Mode::game)
+            if (!input_.ReleaseAll()) {
+                PauseOutput(L"Cannot release input during mode change");
+                return true;
+            }
+            if (!input_.Pad().Close())
+                ProfileFailure(L"Virtual pad detach failed");
+            else if (controls_.mode() == Mode::game && controls_.panel() == Panel::none &&
+                     connected_ && foreground_pid_)
                 SetGameProfile();
             else
                 scene_->status = L"Y   Scan desktop";
@@ -837,10 +902,13 @@ class HudWindow::Impl {
             preview_ = cursor;
         if (warp)
             changed = true;
-        if (!options_.observe && foreground && GetForegroundWindow() == foreground) {
+        DWORD current_pid = 0;
+        if (foreground)
+            GetWindowThreadProcessId(foreground, &current_pid);
+        if (!options_.observe && foreground && current_pid && foreground_pid_ == current_pid &&
+            GetForegroundWindow() == foreground) {
             if (controls_.mode() == Mode::game) {
-                const bool win = ((GetAsyncKeyState(VK_LWIN) | GetAsyncKeyState(VK_RWIN)) & 0x8000) != 0;
-                if (shortcut_guard_.Filter(actions, win)) {
+                if (shortcut_guard_.Filter(actions, win) || actions.macro_blocked) {
                     Log("game_shortcut_blocked", "modifier", "Win");
                     win_warning_until_ = now + 3000;
                     hints_.Error(now);
@@ -864,7 +932,9 @@ class HudWindow::Impl {
                     }
                 }
             }
-            if (!input_.Apply(actions, error, warp ? std::optional{cursor} : std::nullopt)) {
+            const bool protect = controls_.mode() == Mode::game && controls_.game.mapping &&
+                                 controls_.panel() == Panel::none;
+            if (!input_.Apply(actions, error, warp ? std::optional{cursor} : std::nullopt, protect)) {
                 PauseOutput(*error);
                 return true;
             }
@@ -880,9 +950,13 @@ class HudWindow::Impl {
                 traced_keys_ = actions.held;
             } else if (!trace_coh3)
                 traced_keys_.clear();
-        } else if (!input_.ReleaseAll()) {
-            PauseOutput(L"Cannot release input without foreground");
-            return true;
+        } else if (!options_.observe) {
+            controls_.Reset();
+            observed_ = false;
+            if (!input_.ReleaseAll()) {
+                PauseOutput(L"Cannot release input without foreground");
+                return true;
+            }
         }
         const float px = NormalizeScreenX(cursor.x, MonitorPixels()),
                     py = NormalizeScreenY(cursor.y, MonitorPixels());
@@ -925,17 +999,45 @@ class HudWindow::Impl {
         Log("app_shortcut_failed", "reason", NarrowAscii(error));
     }
 
+    void TracePreview(const Actions& actions) {
+        std::string state;
+        for (int key : actions.held)
+            state += std::to_string(key == game_control ? control : key) + ",";
+        const auto& pad = actions.pad;
+        state += "/pad=" + std::to_string(pad.buttons) + "," + std::to_string(pad.lx) + "," +
+                 std::to_string(pad.ly) + "," + std::to_string(pad.rx) + "," + std::to_string(pad.ry) +
+                 "/triggers=" + std::to_string(pad.left_trigger) + "," + std::to_string(pad.right_trigger) +
+                 "/wheel=" + std::to_string(actions.wheel) + "/move=" + std::to_string(actions.dx) +
+                 "," + std::to_string(actions.dy);
+        if (last_preview_ != state) {
+            Log("game_preview", "output", state);
+            last_preview_ = std::move(state);
+        }
+    }
+
+    void ProfileFailure(const std::wstring& error) {
+        controls_.SetMode(Mode::off);
+        controls_.game = {};
+        notice_ = L"Off  /  " + error;
+        hints_.Error(GetTickCount64());
+        Log("profile_error", "reason", NarrowAscii(error));
+    }
+
     void SetGameProfile() {
         std::wstring error;
         if (!LoadGameProfile(foreground_, &controls_.game, &profile_, &error)) {
-            controls_.SetMode(Mode::app);
-            hints_.Error(GetTickCount64());
-            scene_->status = error;
-            Log("profile_error", "reason", NarrowAscii(error));
-        } else {
-            scene_->status = controls_.game.coh3 ? L"Company of Heroes 3    /    Y  Commands" : profile_;
-            Log("game_profile", "name", NarrowAscii(profile_));
+            ProfileFailure(error);
+            return;
         }
+        const bool attach = controls_.game.UsesPad() && !options_.observe;
+        if (attach && !input_.Pad().Open(AppDirectory() / L"ViGEmClient.dll", options_.vigem_sha256,
+                                         controller_ ? controller_->XboxSlot() : -1, &error)) {
+            ProfileFailure(error);
+            return;
+        }
+        scene_->status = attach ? L"Connecting Xbox output…" :
+                         controls_.game.coh3 ? L"Company of Heroes 3    /    Y  Commands" : profile_;
+        Log("game_profile", "name", NarrowAscii(profile_));
     }
 
     void DiscardBackBuffer() {
@@ -1128,6 +1230,39 @@ class HudWindow::Impl {
         DrawText(label, D2D1::RectF(x + 20, y, x + 70, y + badge_height), hint_format_, primary_text_brush_);
     }
 
+    void DrawMappingGuide(float width, float height, float opacity) {
+        const auto& mapping = *controls_.game.mapping;
+        const auto& guide = mapping.guide[controls_.ActiveLayer()];
+        const float w = std::min(820.F, width - 32);
+        const float x = (width - w) / 2;
+        const std::size_t columns = w >= 650 ? 3 : w >= 400 ? 2 : 1;
+        const float cell = (w - 24) / static_cast<float>(columns);
+        const std::size_t rows = std::min<std::size_t>(6, (guide.size() + columns - 1) / columns);
+        std::wstring caption = controls_.ActiveLayer() ? L"Hold layer    /    Release to return"
+                          : controls_.game.coh3 ? L"Y  Commands    View + ←  Minimap    View + Menu  Modes"
+                                                : L"View  Stop macros & show controls    /    View + Menu  Modes";
+        if (guide.size() > rows * columns)
+            caption += L"    /    +" + std::to_wstring(guide.size() - rows * columns) + L" in profile";
+        const float h = 46.F + 28.F * static_cast<float>(rows);
+        // Keep the lower game HUD and preview history clear. Move the guide
+        // below the pointer only when it would cover the current target.
+        const float upper_y = std::max(0.F, std::min(84.F, height - h - 54));
+        const float pointer = scene_->pointer_y * height;
+        const bool overlaps = pointer > upper_y - 16 && pointer < upper_y + h + 16;
+        const float y = overlaps ? std::max(upper_y, height - h - 54) : upper_y;
+        PanelBox(x, y, w, h, 15, panel_brush_, opacity);
+        for (std::size_t i = 0; i < std::min(guide.size(), rows * columns); ++i) {
+            const float left = x + 12 + cell * static_cast<float>(i % columns);
+            const float top = y + 10 + 28.F * static_cast<float>(i / columns);
+            const auto& [button, label] = guide[i];
+            const float split = left + std::min(cell * .55F, 15.F + 8.F * static_cast<float>(button.size()));
+            DrawText(button, D2D1::RectF(left, top, split, top + 28), hint_format_, selected_stroke_brush_, opacity);
+            DrawText(label, D2D1::RectF(split + 4, top, left + cell - 6, top + 28), hint_format_, primary_text_brush_, opacity);
+        }
+        DrawText(caption, D2D1::RectF(x + 12, y + h - 35, x + w - 12, y + h - 3), hint_format_,
+                 secondary_text_brush_, opacity);
+    }
+
     void DrawScene(float width, float height, HintOpacity hints) {
         const auto state = route_.Current();
         if (state == GamepadRoute::State::acquiring || state == GamepadRoute::State::releasing) {
@@ -1146,7 +1281,7 @@ class HudWindow::Impl {
         const float status = hints.status;
         if (controls_.mode() == Mode::off) {
             if (status > 0) {
-                const float size = notice_.empty() ? 220.F : 460.F;
+                const float size = notice_.empty() ? 220.F : std::min(width - 32.F, 720.F);
                 PanelBox(16, 16, size, 50, 12, panel_brush_, status);
                 DrawText(notice_.empty() ? L"NAVSHIFT    /    OFF" : notice_, D2D1::RectF(20, 16, size + 12, 66),
                          hint_format_, primary_text_brush_, status);
@@ -1160,7 +1295,9 @@ class HudWindow::Impl {
             const bool game_shortcuts =
                 game && controls_.game.keys[11] == escape && controls_.game.keys[12] == space;
             const float x = near_top_left ? beside_badge : 16.F;
-            const float size = std::min(game ? (game_shortcuts ? 340.F : 220.F) : 420.F, width - x - 16);
+            const bool output_warning = GetTickCount64() < output_warning_until_;
+            const float size = std::min(output_warning ? 550.F : game ? (game_shortcuts ? 340.F : 300.F) : 420.F,
+                                        width - x - 16);
             const float y = near_top_left ? height - 74 : 16;
             PanelBox(x, y, size, 58, 14, panel_brush_, status);
             std::wstring heading = options_.demo ? L"NAVSHIFT    /    DEMO" : L"NAVSHIFT";
@@ -1173,7 +1310,7 @@ class HudWindow::Impl {
             DrawText(heading, D2D1::RectF(x + 16, y + 3, x + size - 8, y + 31), label_format_, target_stroke_brush_,
                      status);
             const bool win_warning = game && GetTickCount64() < win_warning_until_;
-            DrawText(win_warning ? L"Release Win and retry" : scene_->status,
+            DrawText(output_warning ? output_warning_ : win_warning ? L"Release Win and retry" : scene_->status,
                      D2D1::RectF(x + 6, y + 29, x + size - 6, y + 53), hint_format_, primary_text_brush_, status);
         }
 
@@ -1195,6 +1332,21 @@ class HudWindow::Impl {
                     DrawText(target.label, rect, hint_format_, primary_text_brush_);
             }
         }
+        if (const auto label = controls_.MacroStatus(); game && (options_.observe || !label.empty())) {
+            std::wstring active = options_.observe ? game_preview_.Text() : L"";
+            if (!label.empty()) {
+                if (!active.empty())
+                    active += L"    /    ";
+                active.append(label.begin(), label.end());
+            }
+            const float w = std::min(width - beside_badge - 16, 56.F + 9.F * static_cast<float>(active.size()));
+            if (w > 44) {
+                const float y = height - badge_margin - badge_height;
+                PanelBox(beside_badge, y, w, badge_height, 14, panel_brush_);
+                DrawText(active, D2D1::RectF(beside_badge + 8, y, beside_badge + w - 8, y + badge_height),
+                         hint_format_, selected_stroke_brush_);
+            }
+        }
         const auto focus = controls_.focus();
         if (focus != Coh3Focus::battlefield) {
             const bool map = focus == Coh3Focus::minimap;
@@ -1204,6 +1356,9 @@ class HudWindow::Impl {
             DrawText(map ? L"Map    Left stick  Aim    A  Look    LT  Order    B  Back"
                          : L"Commands    D-pad  Move    A  Select    B  Back",
                      D2D1::RectF(x, y, x + w, y + 42), hint_format_, primary_text_brush_);
+        } else if (game && controls_.game.mapping &&
+                   (controls_.ActiveLayer() || (hints.guide > 0 && !controls_.game.mapping->guide[0].empty()))) {
+            DrawMappingGuide(width, height, controls_.ActiveLayer() ? 1.F : hints.guide);
         } else if (const float guide = hints.guide; guide > 0) {
             const float w = std::min(720.F, width - 30), x = (width - w) / 2;
             const bool raise_guide = near_top_left || x < beside_badge;
@@ -1226,7 +1381,8 @@ class HudWindow::Impl {
                 NormalizeScreenX(r.right, screen) * width, NormalizeScreenY(r.bottom, screen) * height);
             render_target_->DrawRoundedRectangle(D2D1::RoundedRect(rect, 12, 12), selected_stroke_brush_, 2);
         }
-        if (scene_->pointer_visible && (!game || controls_.precision || focus != Coh3Focus::battlefield)) {
+        if (scene_->pointer_visible && (!game || options_.observe || controls_.precision ||
+                                       focus != Coh3Focus::battlefield)) {
             auto pointer = D2D1::Point2F(scene_->pointer_x * width, scene_->pointer_y * height);
             render_target_->DrawEllipse(D2D1::Ellipse(pointer, 13, 13), panel_brush_, 4);
             render_target_->DrawEllipse(D2D1::Ellipse(pointer, 13, 13), selected_stroke_brush_, 2);
@@ -1354,6 +1510,11 @@ class HudWindow::Impl {
     bool tray_open_ = false;
     std::uint64_t next_cursor_check_ = 0;
     HWND foreground_ = nullptr;
+    DWORD foreground_pid_ = 0;
+    std::string macro_status_, last_preview_;
+    GamePreview game_preview_;
+    std::wstring output_warning_;
+    ULONGLONG output_warning_until_ = 0;
     std::wstring profile_;
     bool connected_ = false, observed_ = false;
     ULONGLONG started_ = 0, reconnect_ = 0;

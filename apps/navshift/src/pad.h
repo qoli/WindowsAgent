@@ -28,6 +28,7 @@ struct ControllerState {
     bool connected = false;
     std::uint32_t buttons = 0;
     float right_x = 0, right_y = 0, left_x = 0, left_y = 0;
+    std::uint8_t left_trigger = 0, right_trigger = 0; // XInput pressure, absent on digital sources
 };
 
 std::uint32_t DecodeHid(const unsigned char* buttons, bool ultimate);

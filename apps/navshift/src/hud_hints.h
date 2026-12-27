@@ -10,6 +10,19 @@ constexpr const wchar_t* ModeBadgeLabel(Mode mode) {
     return mode == Mode::app ? L"APP" : mode == Mode::game ? L"GAME" : nullptr;
 }
 
+// Preview collects only the proposed Game outputs. Keep brief pulses visible
+// after release, including duplicates separated by a neutral report.
+class GamePreview {
+  public:
+    bool Update(const Actions& actions, std::uint64_t now);
+    std::wstring Text() const;
+
+  private:
+    std::string previous_;
+    std::array<std::string, 3> history_;
+    std::uint64_t until_ = 0;
+};
+
 // Opacity belongs to the hints alone. Menus, scan targets and the precision
 // pointer are interactive and must not fade with the surrounding help.
 struct HintOpacity {

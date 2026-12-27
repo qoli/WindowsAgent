@@ -1,9 +1,10 @@
 # Navshift
 
-A Windows x64 controller layer for desktop navigation and mouse-driven games.
+A Windows x64 controller layer for desktop navigation and games.
 Extract the complete portable archive and launch `Navshift/navshift.exe` as a
 normal user. No service, administrator account or startup task is required.
-The [繁體中文 guide](docs/QuickStart.txt) is included in the package.
+The package includes the [繁體中文 guide](docs/QuickStart.txt) and
+[Game macro reference](docs/GameMacros.md).
 Navshift is maintained in [WindowsAgent](../../README.md) under `apps/navshift/`.
 It has its own process, profiles and release archive. Avoid concurrent
 controller mapping and automated mouse or keyboard operations on the same
@@ -86,10 +87,39 @@ before using a shortcut.
 Game reads [profiles/default.ini](profiles/default.ini), then an optional
 `profiles/<foreground executable>.ini` (e.g. `strategy.exe.ini`). Copy only the
 keys to change, see [the WASD example](profiles/wasd.example.ini). Enter Game
-again to reload. Bindings take A–Z, 0–9, F1–F12, LeftMouse, RightMouse, Shift,
+again to reload. The flat defaults take A–Z, 0–9, F1–F12, LeftMouse, RightMouse, Shift,
 Ctrl, Esc, Space, Tab, Enter, Left, Right, Up, Down or None. Speed is 10–400
 percent. Duplicate keys, unknown names and invalid values reject the profile
 with a HUD error. Use exact case and one key=value per line.
+
+#### Controller macros
+
+Only the controller triggers bindings. Game can output keyboard, mouse and
+optional virtual Xbox actions within a single sequence. App stays independent.
+Copy [macros.example.ini](profiles/macros.example.ini) to
+`profiles/strategy.exe.ini` for a game whose foreground process is
+`strategy.exe`. Check it with `navshift.exe --check-profile strategy.exe.ini`
+and preview with `navshift.exe --observe --start-game`.
+
+```ini
+[Gamepad]
+Y.Tap=A
+Y.Long=Macro.AttackMove
+RB+A=Shift+Mouse.Left
+X=Turbo(Q,48,102)
+
+[Macro.AttackMove]
+Steps=Key(A), Wait(80), Click(Left)
+```
+
+The [macro guide](docs/GameMacros.md) covers double presses, layers, cycles,
+timing, stick routes, cancellation and validation. View stops active macros.
+The engine also clears held outputs and pending actions on focus, device,
+menu or mode changes. A bad profile switches mapping Off. The optional
+[Xbox example](profiles/xbox.example.ini) requires an installed ViGEmBus,
+a trusted x64 ViGEmClient.dll next to the EXE and its SHA-256 supplied by
+`--vigem-sha256`. Neither dependency ships with Navshift. Shared input can
+leave both physical and virtual devices visible to a game.
 
 Game suppresses keyboard output while Windows reports either Win key down.
 Release Win (or its remapped equivalent) and the affected controls, then
@@ -164,7 +194,8 @@ with an XInput player slot or a Sony controller.
   access denied after the restart, and remains denied during use. Losing
   isolation returns Navshift to Off. Windows still manages the physical device.
   Steam can respond to Navshift's mapped mouse and keyboard input just like any
-  other foreground app. No virtual gamepad is created.
+  other foreground app. Only Game profiles explicitly using Xbox output
+  request a virtual gamepad.
 - The helper temporarily registers Navshift and hides the single gamepad
   from applications outside the HidHide allowlist, including Steam. Existing
   allowed applications retain access. The helper refuses inverse lists,
@@ -252,7 +283,8 @@ The output directory defaults to `apps/navshift/.build/` and contains
 `--output` directory to keep this checksum separate from other products.
 Cross-builds can pass `--strip x86_64-w64-mingw32-strip`. The package check
 requires the bundled model and verifies its SHA-256 without running inference.
-Windows input tests record events in memory.
+Windows input tests record events in memory. The virtual pad tests use a
+test-only DLL with a simulated XInput reader. It is excluded from the install.
 
 Run the portable checks on macOS or Linux without a controller or model.
 
@@ -279,6 +311,9 @@ release link available for AssistGUI.
 - `navshift.exe --check --log-file C:\Temp\navshift.jsonl` runs two live
   scans with a hidden HUD and no injected input. Use an existing log directory.
   Exit 0 requires a connected controller and a nonempty final target set.
+- `--check-profile FILE` reads a Game file in the adjacent profiles folder
+  without polling a controller or loading an output driver. It exits 0 on
+  success and 2 on error. Redirect stdout for a UTF-8 result.
 - `--observe` previews controls without moving the system cursor or injecting
   events. If a log is requested it includes button masks. Use `--duration-ms N`
   for a bounded run. Normal operation needs no log.

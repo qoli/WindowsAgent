@@ -1,6 +1,7 @@
 #include "windows_input.h"
 #include "private_gamepad.h"
 #include <iostream>
+#include <sstream>
 
 namespace {
 std::vector<INPUT> events;
@@ -251,5 +252,58 @@ int main() {
         CHECK(events[0].ki.dwFlags == KEYEVENTF_SCANCODE &&
               events[1].ki.dwFlags == (KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP));
     }
+    {
+        GameProfile config;
+        CHECK(CheckProfileFile(L"default.ini", &config, &error) && !config.mapping);
+        CHECK(CheckProfileFile(L"macros.example.ini", &config, &error) && config.mapping && !config.UsesPad());
+        CHECK(CheckProfileFile(L"xbox.example.ini", &config, &error) && config.UsesPad());
+        CHECK(!CheckProfileFile(L"../macros.example.ini", &config, &error));
+        CHECK(!CheckProfileFile(L"missing.exe.ini", &config, &error));
+        CHECK(!CheckProfileFile(L"app.ini", &config, &error));
+        CHECK(config.UsesPad());
+        WindowsInput guarded(Record, Move, KeyState);
+        events.clear();
+        down_key = VK_SHIFT;
+        Actions hold;
+        hold.held = {shift, 'Q'};
+        CHECK(!guarded.Apply(hold, &error, std::nullopt, true) && events.empty());
+        down_key = 0;
+        CHECK(guarded.Apply(hold, &error, std::nullopt, true) && events.size() == 2);
+        down_key = VK_SHIFT;
+        CHECK(guarded.Apply(hold, &error, std::nullopt, true) && events.size() == 2);
+        CHECK(guarded.ReleaseAll() && events.size() == 4);
+        down_key = 0;
+    }
+    // Full macro path, with the real Windows key translation and recording senders.
+    c.SetMode(Mode::game);
+    std::istringstream macro("Adapter=None\nY=Macro.Play\n[Macro.Play]\n"
+                             "Steps=Down(Shift),Click(X1,32),Click(X2,32),Click(Middle,16),Up(Shift),Wheel(2)");
+    CHECK(ReadProfile(macro, &c.game, &error));
+    events.clear();
+    CHECK(tick(0) && tick(controller_y));
+    for (int step = 0; step < 14; ++step)
+        CHECK(tick(0));
+    CHECK(events.size() == 9);
+    CHECK(events[0].ki.wScan == 0x2a && events[7].ki.wScan == 0x2a && (events[7].ki.dwFlags & KEYEVENTF_KEYUP));
+    CHECK(events[1].mi.dwFlags == MOUSEEVENTF_XDOWN && events[1].mi.mouseData == XBUTTON1);
+    CHECK(events[2].mi.dwFlags == MOUSEEVENTF_XUP && events[2].mi.mouseData == XBUTTON1);
+    CHECK(events[3].mi.dwFlags == MOUSEEVENTF_XDOWN && events[3].mi.mouseData == XBUTTON2);
+    CHECK(events[4].mi.dwFlags == MOUSEEVENTF_XUP && events[4].mi.mouseData == XBUTTON2);
+    CHECK(events[5].mi.dwFlags == MOUSEEVENTF_MIDDLEDOWN && events[6].mi.dwFlags == MOUSEEVENTF_MIDDLEUP);
+    CHECK(events[8].mi.dwFlags == MOUSEEVENTF_WHEEL && events[8].mi.mouseData == 240);
+    events.clear();
+    CHECK(tick(controller_y));
+    reject_mouse = true;
+    CHECK(!tick(0));
+    CHECK(events.size() == 2 && (events[1].ki.dwFlags & KEYEVENTF_KEYUP));
+    reject_mouse = false;
+    c.Reset();
+    CHECK(tick(0) && tick(0) && events.size() == 2);
+    events.clear();
+    action = {};
+    action.held = {shift};
+    action.tap = shift;
+    CHECK(input.Apply(action, &error) && events.size() == 1);
+    CHECK(input.ReleaseAll() && events.size() == 2 && (events[1].ki.dwFlags & KEYEVENTF_KEYUP));
     std::cout << "windows_input_tests passed\n";
 }

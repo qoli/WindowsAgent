@@ -1,5 +1,38 @@
 # Windows acceptance
 
+## Game controller macros, 2026-12-27
+
+The local 0.3.0 Windows x64 archive was reproduced byte for byte in a
+separate Release build with test targets disabled. Its SHA-256 was
+`dc1d5452a8977654b33c43487d4162ceb4973b7b2c8452a518c0c78e38e181aa`.
+The portable package contains the Game guide and both example configurations.
+It excludes the test DLL, private profiles, ViGEm client and drivers.
+
+- The four portable tests passed on macOS, both normally and with AddressSanitizer
+  and UndefinedBehaviorSanitizer. The macro test compiles the INI examples in
+  the guide. The seven packaging tests used a real win-x64 worker publish, and
+  all 15 ScreenParser DirectML contract tests passed.
+- In a signed-in Windows session, all six native tests passed. The input test
+  records translated Windows keyboard, mouse and wheel events in memory and
+  checks release after an interrupted sequence. The virtual controller test
+  uses a test-only DLL and XInput reader for initialization, wrong-slot
+  rejection, button and axis reports, update failure and neutralization.
+- The extracted worker verified the packaged FP16 model and DirectML device
+  configuration. The GUI's redirected `--check-profile` returned 0 for all
+  five shipped Game files and 2 for a missing file, unbalanced hold, recursive
+  macro and path outside the profiles directory.
+- The packaged GUI ran with `--observe --allow-capture --test-gamepad` in a
+  temporary folder. A private, process-bound report source exercised the
+  actual foreground EXE lookup, timed A → wait → left click, Shift + left click,
+  virtual A → B, D-pad tap, layer output, View guide and half-pressure trigger.
+  The on-screen guide and recent output history were inspected. Disconnecting
+  during a wait cleared the active macro without producing its pending key.
+  The test HUD exited with code 0. The temporary Windows files were removed.
+
+This run used simulated source reports and recorded or previewed outputs.
+Physical controller feel, real ViGEmBus attachment, exclusive device routing
+and in-game reception still require a dedicated hardware session.
+
 ## WindowsAgent integration, 2026-12-26
 
 Two local MinGW x64 builds from separate source directories produced the
