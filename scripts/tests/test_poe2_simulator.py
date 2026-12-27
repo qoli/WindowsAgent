@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from xml.etree import ElementTree
 import zlib
 
 RULE = Path(__file__).resolve().parents[2] / "Rules/PathOfExileSteam.exe"
@@ -270,6 +271,35 @@ class NativeParityTests(unittest.TestCase):
         self.assertEqual(gale["equipment"]["Weapon 1"]["gggRequiredLevel"], 53)
         self.assertEqual(gale["xml"].count("50% increased Spell Damage"), 1)
 
+    def test_default_clear_stats_match_native_outputs(self):
+        req = example()
+        req["variants"] = req["variants"][:1]
+        buildup = []
+        for level in (79, 80):
+            req["config"]["enemyLevel"] = level
+            report = self.call(req)
+            full = self.call(dict(req, allStats=True))
+            self.assertEqual(report["baseline"]["enemyLevel"], level)
+            stats = report["baseline"]["stats"]
+            for key in ("FreezeBuildupAvg", "ProjectileSpeedMod"):
+                self.assertEqual(stats[key], full["baseline"]["stats"][key])
+            self.assertNotIn("AreaOfEffectRadiusMetres", stats)
+            buildup.append(stats["FreezeBuildupAvg"])
+            ring = report["variants"][0]
+            diff = ring["stats"]["FreezeBuildupAvg"] - buildup[-1]
+            self.assertGreater(diff, 0)
+            change = ring["delta"]["FreezeBuildupAvg"]
+            self.assertAlmostEqual(change["difference"], diff)
+            self.assertAlmostEqual(change["percent"], 100 * diff / buildup[-1])
+        self.assertGreater(buildup[0], buildup[1])
+
+        req["variants"] = []
+        req["skill"] = {"name": "Rain of Arrows"}
+        gem = req["baseline"]["profile"]["sections"]["skills"]["items"][0]
+        gem["typeLine"] = req["skill"]["name"]
+        stats = self.call(req)["baseline"]["stats"]
+        self.assertEqual(stats["AreaOfEffectRadiusMetres"], 3.6)
+
     def test_native_black_box_and_variants(self):
         req = example()
         req["allStats"] = True
@@ -433,6 +463,40 @@ print(require("dkjson").encode(stats))
         self.assertFalse(p.stdout)
         err = json.loads(p.stderr)["error"]
         self.assertEqual((err["code"], err["caseIndex"]), ("POB_INACTIVE_SLOT", 1))
+
+    def test_quest_nodes_and_duplicate_choice_round_trip(self):
+        req = example()
+        req.update(variants=[], exportBuild=True)
+        passive = req["baseline"]["profile"]["passives"]
+        passive["hashes"] = [61963, 64768]
+        choice = {"name": "Goddess of Justice"}
+        passive["skill_overrides"] = {
+            "61963": {"name": "Kaom's Lesson"},
+            "64768": choice,
+        }
+
+        def effects(result):
+            tree = ElementTree.fromstring(result["xml"])
+            return {
+                node.get("nodeId"): node.get("effectId")
+                for node in tree.iter("VariantOverride")
+            }
+
+        for resource, effect in (("Mana", "57480"), ("Life", "37114")):
+            choice["stats"] = [f"30% increased {resource} Recovery from [Flask|Flasks]"]
+            case = self.call(req)["baseline"]
+            self.assertEqual(case["coverage"]["missingIds"], [])
+            self.assertEqual(case["coverage"]["unallocatedIds"], [])
+            self.assertEqual(effects(case), {"61963": "53541", "64768": effect})
+            saved = self.call({"baseline": {"xml": case["xml"]}, "exportBuild": True})
+            self.assertEqual(effects(saved["baseline"]), effects(case))
+
+        choice["stats"] = ["unrecognized reward"]
+        failed = invoke(req)
+        self.assertNotEqual(failed.returncode, 0)
+        error = json.loads(failed.stderr)["error"]
+        self.assertEqual(error["code"], "POB_AMBIGUOUS_QUEST_CHOICE")
+        self.assertEqual(error["field"], "64768")
 
     def test_gaps_and_terminal_failure(self):
         req = example()

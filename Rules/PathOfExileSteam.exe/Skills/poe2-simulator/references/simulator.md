@@ -46,7 +46,7 @@ PoB and recomputes it. Pre-recorded PlayerStat values are not the result.
 ```
 
 Use `config` for explicit PoB configuration variables. PoB validates checks,
-list values and numbers against [ConfigOptions.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/Modules/ConfigOptions.lua).
+list values and numbers against [ConfigOptions.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Modules/ConfigOptions.lua).
 An unset option inherits the imported state or upstream default. Include
 every material encounter assumption when comparing different snapshots.
 Conditions still depend on skill eligibility in PoB.
@@ -58,7 +58,25 @@ Conditions still depend on skill eligibility in PoB.
 | `enemyLevel` | Override between 1 and 85. Set the same value for snapshots of different levels. |
 | `conditionEnemyFrozen`, `conditionEnemyChilled` | Boolean flags for a specific encounter. |
 | `resistancePenalty` | Explicit 0, −10, −20, −30, −40, −50 or −60. Verify before quoting defences. |
-| `questAct 1FreythornKing In The Mists`, `questAct 3Azak BogIgnagduk` | Boolean quest rewards. Enable only with evidence or as a disclosed simulation assumption. |
+
+### Campaign rewards
+
+Reimport the original GGG snapshot after upgrading from v0.26.0. Quest
+rewards now come from passive hashes and `skill_overrides`. Old XML may
+lack the nodes. Retire manual quest bonuses (including extra Spirit and
+defences) when their nodes are allocated. Recheck `resistancePenalty`
+separately. Removed `questAct` request keys fail with `POB_UNKNOWN_CONFIG`.
+
+For [same-name quest choices](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/issues/2980)
+the GGG adapter requires exactly one matching set of displayed stat lines
+after expanding bracketed links. It selects the native effect before
+recalculation. Ambiguous or unmatched lines fail with
+`POB_AMBIGUOUS_QUEST_CHOICE`. A missing or unapplied named choice fails
+with `POB_QUEST_NOT_APPLIED`. Both identify the node in `field`. Native
+XML and codes retain their saved choices. Check `VariantOverride` in
+exported XML when auditing an effect.
+
+### Comparisons
 
 Use either one `compare` object or an ordered `variants` array of up to
 32 cases (4 with exports). Each case starts from the same original build.
@@ -100,6 +118,17 @@ the delta. Inspect both sides. CombinedDPS and FullDPS have PoB's own
 semantics. FullDPS can be zero without included groups. Never sum overlapping
 attacks, shatters, shards or burst phases without their event rates.
 
+The default summary includes these native fields when available.
+
+* `stats.FreezeBuildupAvg` is average freeze buildup per hit in percent.
+  A value of 71 means 71%. A mean of 100 does not guarantee a freeze on
+  every hit. For this metric, `delta.difference` is in percentage points
+  and `delta.percent` is relative change. Compare the same skill part,
+  actual `enemyLevel`, enemy type, distance and temporary conditions.
+* `stats.ProjectileSpeedMod` is a multiplier (1 is unchanged).
+  `stats.AreaOfEffectRadiusMetres` is the primary radius in metres.
+  Do not treat a missing radius as zero.
+
 * The engine is a model. Report its DPS separately from observed game UI.
   Inspect listed passive IDs that are missing, unallocated or incompletely
   parsed, skipped items and unresolved modifier lines. Imported missing
@@ -124,7 +153,7 @@ attacks, shatters, shards or burst phases without their event rates.
 
 ## Runtime
 
-[Lock](runtime-lock.json) pins [PoB 2 v0.26.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/tag/v0.26.0).
+[Lock](runtime-lock.json) pins [PoB 2 v0.28.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/tag/v0.28.0).
 Setup requires Apple's command line tools, curl and GitHub access. It reads
 only SHA-256-verified byte ranges from the official portable zip, including
 its central directory, using a temporary sparse file. It extracts all Lua

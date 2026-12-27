@@ -212,6 +212,48 @@ local function array()
     return setmetatable({}, {__jsontype="array"})
 end
 
+-- Upstream #2980: name-only import picks the first of identically named
+-- rewards. Use the exact GGG display lines to select a native PoB effect.
+local function sameStats(lines, stats)
+    if type(lines) ~= "table" or #lines == 0 or #lines ~= #stats then return false end
+    for i, line in ipairs(lines) do
+        if type(line) ~= "string" then return false end
+        local display = line:gsub("%[[^%]|]+|([^%]]+)%]", "%1"):gsub("%[([^%]]+)%]", "%1")
+        if display ~= stats[i] then return false end
+    end
+    return true
+end
+
+local function resolveQuestChoices(passives)
+    local spec = build.spec
+    for id in pairs(spec.allocNodes) do
+        local node = spec.tree.nodes[id]
+        if node and node.isQuestReward and node.isMultipleChoiceVariant then
+            local key = tostring(id)
+            local source = passives.skill_overrides[key]
+            local choices = {}
+            for _, option in ipairs(node.options) do
+                if source and option.dn == source.name then table.insert(choices, option) end
+            end
+            if #choices > 1 then
+                local match
+                for _, option in ipairs(choices) do
+                    if sameStats(source.stats, option.sd) then
+                        check(not match, "POB_AMBIGUOUS_QUEST_CHOICE", key)
+                        match = option
+                    end
+                end
+                check(match, "POB_AMBIGUOUS_QUEST_CHOICE", key)
+                check(spec:SwitchVariantNode(id, match.effectId), "POB_QUEST_NOT_APPLIED", key)
+            else
+                check(#choices == 1 and spec.hashOverrides[id] and
+                    spec.hashOverrides[id].variantEffectId == choices[1].effectId,
+                    "POB_QUEST_NOT_APPLIED", key)
+            end
+        end
+    end
+end
+
 local function coverage(raw, swaps)
     local missing, unallocated, unsupported, modIssues, skipped = array(), array(), array(), array(), array()
     local spec, tab = build.spec, build.itemsTab
@@ -281,6 +323,7 @@ local summaryStats = [[
     Str Dex Int ReqStr ReqDex ReqInt FireResist ColdResist LightningResist ChaosResist
     FireResistTotal ColdResistTotal LightningResistTotal ChaosResistTotal
     HitChance AccuracyHitChance CritChance CritMultiplier Speed ProjectileCount AverageDamage
+    FreezeBuildupAvg ProjectileSpeedMod AreaOfEffectRadiusMetres
     AverageHit TotalDPS CombinedDPS TotalDot FullDPS
 ]]
 local function numbers(output, all)
@@ -329,6 +372,7 @@ local function simulate(request, source, change)
     healthy()
     local raw = source.ggg
     if raw then
+        resolveQuestChoices(raw.passives)
         check(raw.level == build.characterLevel, "POB_LEVEL_MISMATCH")
         local t = build.spec.tree
         check(t.classNameMap[raw.class] or t.ascendNameMap[raw.class] or
