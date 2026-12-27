@@ -1,0 +1,528 @@
+"""Read a single selected controller tooltip on F7 or a verified F8 timeout.
+
+This module does not operate the game. It uses the maintained capture helper
+and the repository's pinned, local PP-OCRv6 small reader (CPU). No screenshot
+or raw recognized desktop text is written to the market request or logs.
+"""
+
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import unicodedata
+
+from history import stamp
+
+ROOT = Path(__file__).resolve().parents[2]
+CAPTURE = ROOT.parent / "gameGuide/tools/pc_screenshot/capture_go_agent.py"
+MODELS = Path.home() / ".cache/windowsagent/realtime"
+PROFILE = (2560, 1440)
+
+ACTIONS = {
+    "從倉庫中取出": "stash",
+    "存放至倉庫": "inventory",
+    "存放至倉庫中": "inventory",
+    "調整上架價格": "shop",
+    "下架": "shop",
+    "裝備": "inventory",
+    "取消裝備": "equipped",
+    "購買": "vendor",
+    "販賣": "inventory",
+    "出售": "inventory",
+}
+# Only publish observed, agreed metric lines understood by the app.
+STAT = re.compile(
+    r"(?:(?:護甲值?|能量護盾|閃避值|精魂|暴擊率|暴擊機率|每秒攻擊次數):[0-9,.]+%?"
+    r"|(?:物理|火焰|冰冷|閃電|混沌)傷害:[0-9,]+(?:到|至|-)[0-9,]+"
+    r"|\+\d+(?:\(\d+-\d+\))?(?:最大生命|%(?:火焰|冰冷|閃電|全元素|全部元素|所有元素)抗性)"
+    r"|(?:品質:\+?\d{1,2}%|物品等級:\d{1,2}|\+\d{1,3}點(?:力量|敏捷|智慧))"
+    r"|[\u3400-\u9fff]{0,10}(?:增加|穿透)\d{1,3}%[\u3400-\u9fff]{1,14}"
+    r"|增加\d+(?:\(\d+-\d+\))?%移動速度)"
+)
+TEXT = re.compile(r"[\u3400-\u9fffA-Za-z0-9:'’·()\-]{2,44}")
+STACK = re.compile(r"堆疊數量:([1-9]\d{0,5})/[1-9]\d{0,5}")
+RECIPE = re.compile(r"([1-9]\d{0,3})[xX×]([\u3400-\u9fff]{2,24})")
+UNCUT = re.compile(r"未切割的(技能|精魂|輔助)寶石\(等級([1-9]\d?)\)")
+
+
+def norm(s):
+    return "".join(unicodedata.normalize("NFKC", s).split())
+
+
+class Reject(Exception):
+    pass
+
+
+def check_frame(meta, req):
+    fg, rule = meta.get("foreground", {}), meta.get("rule", {})
+    if (
+        fg.get("executable_name") != "PathOfExileSteam.exe"
+        or fg.get("process_id") != req["pid"]
+        or rule.get("id") != fg.get("executable_name")
+        or rule.get("status") != "matched"
+        or rule.get("schemaVersion") != 7
+        or not rule.get("generation")
+    ):
+        raise Reject("FOCUS")
+    if (meta["width"], meta["height"]) != PROFILE:
+        raise Reject("PROFILE")
+    captured = stamp(meta["created_at"])
+    # Both timestamps are from the Windows clock.
+    if (
+        captured.tzinfo is None
+        or not -10 <= captured.timestamp() * 1000 - req["atMs"] <= 1800
+    ):
+        raise Reject("STALE")
+
+
+def headers(frame):
+    """Locate double-height yellow or orange headers by their horizontal trim."""
+    import cv2
+    import numpy as np
+
+    r, g, b = frame.astype("int16").transpose(2, 0, 1)
+    mask = (r > 200) & (g > 116) & (b < 148) & (r - b > 76)
+    bars = cv2.morphologyEx(
+        mask.astype("uint8"), cv2.MORPH_OPEN, np.ones((1, 204), np.uint8)
+    )
+    _, _, regions, _ = cv2.connectedComponentsWithStats(bars, connectivity=8)
+    for x, y, w, h, _ in regions[1:].tolist():
+        if not (245 <= w <= 1260 and 2 <= h <= 8 and y + 195 < 1340):
+            continue
+        cx = x + (w - 1) // 2
+        crop = frame[y + 8 : y + 65, cx - 100 : cx + 100]
+        rr, gg, bb = crop.transpose(2, 0, 1)
+        orange = ((rr > 210) & (gg > 83) & (gg <= 175) & (bb < 85)).sum()
+        yellow = ((rr > 218) & (gg >= 187) & (bb <= 109)).sum()
+        if max(orange, yellow) > 300 and max(orange, yellow) > 2 * min(orange, yellow):
+            yield (cx, y, w, "unique" if orange > yellow else "rare")
+
+
+def single_headers(frame):
+    """Two inset rules, four pixels apart, distinguish single-line headers."""
+    import cv2
+    import numpy as np
+
+    # The long, unbroken top rule identifies the family. The inner line
+    # may be antialiased differently depending on the world behind it.
+    colors = [
+        ("currency", (185, 162, 120), (220, 201, 170)),
+        ("magic", (145, 152, 215), (195, 201, 255)),
+        ("normal", (156, 156, 140), (211, 209, 206)),
+    ]
+    for rarity, low, high in colors:
+        mask = cv2.inRange(frame, low, high)
+        bars = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((1, 190), np.uint8))
+        regions = cv2.connectedComponentsWithStats(bars, connectivity=8)[2][1:].tolist()
+        for x, y, w, h, _ in regions:
+            if not (220 <= w <= 1260 and h == 1 and y + 90 < 1340):
+                continue
+            red, green, blue = map(int, frame[y, x + w // 2])
+            if rarity == "currency" and red - blue < 42:
+                continue
+            if rarity == "normal" and not (
+                -3 <= red - blue < 24 and abs(red - green) < 12
+            ):
+                continue
+            if rarity == "magic" and blue - red < 55:
+                continue
+            if any(
+                y2 == y + 4
+                and abs((x2 + w2 // 2) - (x + w // 2)) <= 10
+                and 18 <= w - w2 <= 55
+                for x2, y2, w2, _, _ in regions
+            ):
+                yield x + w // 2, y, w, rarity
+
+
+def recipe_marker(frame):
+    """The gold selection arrow is 34 pixels above its own reward line."""
+    import numpy as np
+
+    r, g, b = frame[350:1078, :50].transpose(2, 0, 1)
+    mask = (r > 225) & (g > 182) & (b < 176)
+    rows = np.flatnonzero(mask.sum(axis=1) > 10)
+    if len(rows) < 6 or rows[-1] - rows[0] > 40:
+        raise Reject("UNSURE")
+    return int(np.median(rows)) + 350
+
+
+def corruption(frame, cx, y, stop, lines):
+    """Require agreement between the centered red line and the actual label."""
+    import numpy as np
+
+    r, g, b = (
+        frame[y + 83 : stop - 19, cx - 45 : cx + 46].astype("int16").transpose(2, 0, 1)
+    )
+    if len(r) < 28:
+        raise Reject("UNSURE")
+    red = (r > 180) & (r - g > 86) & (r - b > 66) & (g - b < 32) & (b > 55)
+    band = np.convolve(red.sum(axis=1), np.ones(28), "same")
+    candidates = [
+        line
+        for line in lines
+        if abs(line.center[0] - cx) < 40
+        and y + 80 < line.center[1] < stop - 19
+        and ("染" in norm(line.text) or "未鑑" in norm(line.text))
+    ]
+    if band.max() < 220 and not candidates:
+        return False
+    if len(candidates) == 1:
+        line = candidates[0]
+        if (
+            norm(line.text) in ("已汙染", "已污染")
+            and line.recognition >= 0.8
+            and band.max() > 440
+            and abs(line.center[1] - int(band.argmax()) - 83 - y) < 9
+        ):
+            return True
+    raise Reject("UNSURE")
+
+
+def select_action(lines, cx, y):
+    entries = []
+    for line in lines:
+        txt = norm(line.text)
+        if (
+            txt in ACTIONS
+            and abs(line.center[0] - cx) <= 185
+            and line.center[1] > y + 155
+            and line.recognition >= 0.87
+            and line.detection >= 0.53
+        ):
+            entries.append((ACTIONS[txt], line.center[1]))
+    if not entries:
+        return None
+    if (
+        len({k for k, _ in entries}) != 1
+        or max(n for _, n in entries) - min(n for _, n in entries) > 9
+    ):
+        raise Reject("UNSURE")
+    return entries[0]
+
+
+class Reader:
+    def __init__(self):
+        self.reader = None
+        self.deadline = 0
+
+    def event(self, *args, **kwargs):
+        pass
+
+    def check(self):
+        if time.monotonic() > self.deadline:
+            raise Reject("STALE")
+
+    def load(self):
+        if self.reader is None:
+            if str(ROOT) not in sys.path:
+                sys.path.insert(0, str(ROOT))
+            from tools.realtime_action.ppocr import PPOCR, View
+            from tools.realtime_action.runtime import Stop
+
+            self.View = View
+            self.stop = Stop
+            ocr = PPOCR(self, MODELS)
+            ocr.load()
+            self.reader = ocr
+
+    def confirm(self, frame, line, threshold, *, count=False):
+        x, y, r, b = line.box.bounds()
+        if x < 10 or y < 2 or r >= frame.shape[1] - 10 or b >= frame.shape[0] - 2:
+            return ""
+        text = norm(line.text)
+        if line.recognition < threshold or line.detection < 0.51:
+            return ""
+        # A second crop of this line from the same frame. No second capture.
+        second, score = self.reader.recognize(
+            frame[y - 1 : b + 1, x - 5 : r + 5]
+            if count
+            else frame[y + 1 : b - 1, x - 6 : r + 6]
+        )
+        if norm(second) != text or score < threshold:
+            return ""
+        return text
+
+    def recipe(self, im, frame, title):
+        lines = self.reader.read(im, self.View(0, 207, 777, 1180))
+        headings = [
+            line
+            for line in lines
+            if abs(line.center[0] - 384) < 20 and abs(line.center[1] - 329) < 10
+        ]
+        if len(headings) != 1 or self.confirm(frame, headings[0], 0.90) != "符形組合":
+            raise Reject("UNSURE")
+        y = recipe_marker(frame)
+        selected = [
+            line
+            for line in lines
+            if abs(line.center[1] - y - 34) < 10 and 540 < line.center[0] < 715
+        ]
+        if len(selected) != 1:
+            raise Reject("UNSURE")
+        row = RECIPE.fullmatch(self.confirm(frame, selected[0], 0.92))
+        if not row or row[2] != title:
+            raise Reject("UNSURE")
+        return int(row[1])
+
+    def on_ground(self, im, frame, title, stack):
+        # Only the focused pickup label has the bright backing and controller
+        # button. Require the label and right-hand tooltip to agree.
+        import numpy as np
+
+        labels = self.reader.read(im, self.View(655, 275, 1890, 1180))
+        found = []
+        for line in labels:
+            text = norm(line.text)
+            if not text.endswith(title):
+                continue
+            x, y, r, b = line.box.bounds()
+            if x < 5 or y < 5 or r + 50 >= frame.shape[1] or b >= frame.shape[0]:
+                continue
+            red, green, blue = frame[y:b, x:r].transpose(2, 0, 1)
+            light = (red >= 235) & (green >= 195) & (blue < 189)
+            cr, cg, cb = (
+                frame[y - 4 : b + 4, r : r + 50].astype("int16").transpose(2, 0, 1)
+            )
+            if (
+                light.mean() < 0.42
+                or np.count_nonzero((cg > 95) & (cg - cr > 30) & (cg - cb > 30)) < 60
+            ):
+                continue
+            if text != self.confirm(frame, line, 0.91):
+                raise Reject("UNSURE")
+            prefix = text[: -len(title)]
+            if prefix and not re.fullmatch(str(stack) + r"[xX×]?", prefix):
+                raise Reject("UNSURE")
+            found.append(text)
+        return len(found) == 1
+
+    def quantity(self, frame, lines, cx, y):
+        counts = sorted(
+            (
+                line
+                for line in lines
+                if abs(line.center[0] - cx) < 128 and abs(line.center[1] - y - 78) < 10
+            ),
+            key=lambda line: line.center[0],
+        )
+        if len(counts) == 1 and abs(counts[0].center[0] - cx) < 22:
+            match = STACK.fullmatch(self.confirm(frame, counts[0], 0.91, count=True))
+            return int(match[1]) if match else None
+        if len(counts) != 2:
+            return None
+        # A transparent tooltip can split "1 / 10" into two boxes. Require
+        # both fragments and two complete readings including the slash.
+        left, right = counts
+        x, y0, lx, b = left.box.bounds()
+        rx, y1, r, b1 = right.box.bounds()
+        top, bottom = min(y0, y1), max(b, b1)
+        if not (
+            0 <= rx - lx < 26
+            and abs((x + r) // 2 - cx) < 14
+            and x >= 6
+            and top >= 3
+            and r + 6 < frame.shape[1]
+            and bottom + 2 < frame.shape[0]
+        ):
+            return None
+        lhs = self.confirm(frame, left, 0.91, count=True)
+        rhs = self.confirm(frame, right, 0.91, count=True)
+        combined = lhs + "/" + rhs
+        match = STACK.fullmatch(combined)
+        if not match:
+            return None
+        for inset in (-1, 1):
+            text, score = self.reader.recognize(
+                frame[top + inset : bottom - inset, x - 5 : r + 5]
+            )
+            if norm(text) != combined or score < 0.91:
+                return None
+        return int(match[1])
+
+    def currency(self, im, frame, lines, cx, y, w):
+        import numpy as np
+
+        names = [
+            line
+            for line in lines
+            if abs(line.center[0] - cx) < 18 and abs(line.center[1] - y - 26) < 8
+        ]
+        if len(names) != 1:
+            return None
+        title = self.confirm(frame, names[0], 0.90)
+        if not TEXT.fullmatch(title):
+            return None
+        if gem := UNCUT.fullmatch(title):
+            # Uncut gems have a tier in their name and no stack fraction.
+            # Check the level against the description when one is shown.
+            engraving = False
+            levels = []
+            for line in lines:
+                if not y + 53 < line.center[1] < y + 400:
+                    continue
+                if abs(line.center[0] - cx) < 110 and norm(line.text) in (
+                    "銘刻技能寶石",
+                    "銘刻輔助寶石",
+                ):
+                    engraving = bool(self.confirm(frame, line, 0.9))
+                if abs(line.center[1] - y - 78) < 15:
+                    levels.extend(re.findall(r"升級至(\d+)級", norm(line.text)))
+            if levels and levels != [gem[2]]:
+                raise Reject("UNSURE")
+            if not engraving and not select_action(lines, cx, y):
+                return None
+            qty, role = 1, "uncut"
+        elif (
+            abs(cx - w // 2 - 795) < 12 and np.median(frame[300:355, 100:650, 0]) > 165
+        ):
+            qty = self.recipe(im, frame, title)
+            role = "recipe"
+        else:
+            qty = self.quantity(frame, lines, cx, y)
+            if not qty:
+                return None
+            action = select_action(lines, cx, y)
+            if action:
+                role = action[0]
+            elif cx > 1800 and self.on_ground(im, frame, title, qty):
+                role = "ground"
+            else:
+                return None
+        return dict(name=title, base=title, rarity="currency", stack=qty, action=role)
+
+    def panel(self, frame, lines, cx, y, rarity):
+        action = select_action(lines, cx, y)
+        if not action:
+            return None
+        role, stop = action
+        titles = []
+        for offset in (26,) if rarity in ("normal", "magic") else (23, 52):
+            matches = [
+                line
+                for line in lines
+                if abs(line.center[0] - cx) < 19
+                and abs(line.center[1] - y - offset) < 8
+            ]
+            if len(matches) != 1:
+                raise Reject("UNSURE")
+            text = self.confirm(frame, matches[0], 0.875)
+            if not TEXT.fullmatch(text):
+                raise Reject("UNSURE")
+            titles.append(text)
+        name, base = titles[0], titles[-1]
+        # A Traditional/Simplified glyph variant, never edit distance.
+        if rarity == "unique":
+            name = name.replace("凛", "凜")
+        corr = corruption(frame, cx, y, stop, lines)
+        stats = []
+        if rarity in ("rare", "magic", "normal"):
+            for line in lines:
+                if (
+                    abs(line.center[0] - cx) > 45
+                    or not y + 85 < line.center[1] < stop - 20
+                ):
+                    continue
+                if not STAT.fullmatch(norm(line.text)):
+                    continue
+                if stat := self.confirm(frame, line, 0.91):
+                    stats.append(stat)
+            if (
+                len(stats) > 14
+                or (not stats and rarity == "rare")
+                or len(set(stats)) != len(stats)
+            ):
+                raise Reject("UNSURE")
+        return dict(
+            name=name,
+            base=base,
+            rarity=rarity,
+            corrupted=corr,
+            stats=stats,
+            action=role,
+        )
+
+    def extract(self, image):
+        import numpy as np
+
+        if image.size != PROFILE:
+            raise Reject("PROFILE")
+        self.deadline = time.monotonic() + 4.5
+        self.load()
+        im = image.convert("RGB")
+        frame = np.asarray(im)
+        options = list(headers(frame)) + list(single_headers(frame))
+        if not 1 <= len(options) <= 3:
+            raise Reject("MISSING")
+        found = []
+        for cx, y, w, rarity in options:
+            self.check()
+            crop = self.View(
+                max(0, cx - w // 2 - 35),
+                max(0, y - 10) if rarity in ("currency", "normal", "magic") else y,
+                min(2560, cx + w // 2 + 35),
+                min(1335, y + (525 if rarity == "currency" else 1210)),
+            )
+            try:
+                lines = self.reader.read(im, crop)
+                if rarity == "currency":
+                    result = self.currency(im, frame, lines, cx, y, w)
+                else:
+                    result = self.panel(frame, lines, cx, y, rarity)
+            except self.stop as err:
+                raise Reject("UNSURE") from err
+            if result:
+                found.append(result)
+        if len(found) != 1:
+            raise Reject("UNSURE")
+        self.check()
+        return found[0]
+
+    def once(self, req):
+        from PIL import Image
+
+        origin = os.environ.get("WINDOWS_AGENT_HTTP_ORIGIN")
+        if not origin:
+            return {"error": "CAPTURE"}
+        try:
+            with tempfile.TemporaryDirectory(prefix="poe-tooltip-") as work:
+                proc = subprocess.run(
+                    [
+                        sys.executable,
+                        str(CAPTURE),
+                        "--json",
+                        "--profile",
+                        "native-png",
+                        "--output-dir",
+                        work,
+                        "--no-cursor",
+                        "--no-auto-restart",
+                        "--timeout",
+                        "4",
+                        "--agent-url",
+                        origin,
+                    ],
+                    cwd=ROOT,
+                    capture_output=True,
+                    timeout=5,
+                )
+                if proc.returncode:
+                    return {"error": "CAPTURE"}
+                meta = json.loads(proc.stdout)
+                check_frame(meta, req)
+                png = Path(meta.get("png_path") or meta["image_path"]).resolve()
+                if png.parent != Path(work).resolve() or png.suffix.lower() != ".png":
+                    raise Reject("CAPTURE")
+                with Image.open(png) as image:
+                    result = self.extract(image)
+                return {"tooltip": result}
+        except Reject as err:
+            return {"error": str(err)}
+        except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
+            return {"error": "CAPTURE"}
+        except Exception:
+            return {"error": "MODEL"}

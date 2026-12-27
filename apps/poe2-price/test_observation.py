@@ -1,0 +1,178 @@
+import json
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from concurrent.futures import Future
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from history import Journals, recent, recent_quotes, stamp
+import market_bridge as bridge
+import tooltip_reader as ocr
+
+
+class Observation(unittest.TestCase):
+    def setUp(self):
+        at = int(time.time() * 1000)
+        self.request = dict(
+            id="1" * 32,
+            at=at // 1000,
+            atMs=at,
+            pid=53,
+            mode="tooltip",
+            league="Test",
+            trigger="F7",
+        )
+
+    def test_trigger_flags_are_independent(self):
+        manual = dict(league="Test", directOCR=True)
+        on_timeout = dict(league="Test", tooltipOnTimeout=True)
+        self.assertTrue(bridge.is_frame(self.request, manual))
+        self.assertTrue(
+            bridge.is_frame(dict(self.request, trigger="timeout"), on_timeout)
+        )
+        for change in (
+            {"trigger": "timeout"},
+            {"trigger": "unknown"},
+            {"pid": 0},
+            {"pid": True},
+            {"atMs": 1000},
+            {"id": "../x"},
+            {"url": "invalid"},
+            {"league": "different"},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                bridge.is_frame({**self.request, **change}, manual)
+        with self.assertRaises(ValueError):
+            bridge.is_frame(self.request, on_timeout)
+
+    def test_wgc_fractional_time_pid_and_staleness(self):
+        exe = "PathOfExileSteam.exe"
+        meta = dict(
+            foreground=dict(executable_name=exe, process_id=53),
+            rule=dict(id=exe, status="matched", schemaVersion=7, generation="ok"),
+            created_at="2026-12-27T12:35:58.204473000Z",
+            width=2560,
+            height=1440,
+        )
+        self.request["atMs"] = int(stamp(meta["created_at"]).timestamp() * 1000) - 480
+        for fraction in ["204", "204473", "2044731", "204473123"]:
+            ocr.check_frame(
+                dict(meta, created_at="2026-12-27T12:35:58." + fraction + "Z"),
+                self.request,
+            )
+        with self.assertRaisesRegex(ocr.Reject, "PROFILE"):
+            ocr.check_frame(dict(meta, width=1920), self.request)
+        with self.assertRaisesRegex(ocr.Reject, "FOCUS"):
+            ocr.check_frame(meta, dict(self.request, pid=59))
+        with self.assertRaisesRegex(ocr.Reject, "FOCUS"):
+            ocr.check_frame(dict(meta, rule={}), self.request)
+        with self.assertRaisesRegex(ocr.Reject, "STALE"):
+            ocr.check_frame(meta, dict(self.request, atMs=self.request["atMs"] - 2000))
+
+    def test_unverified_recipe_is_not_quoted(self):
+        def line(text, x, y):
+            return SimpleNamespace(text=text, center=(x, y))
+
+        heading = line("符形組合", 384, 329)
+        reward = line("1x氣旋合金", 632, 757)
+        other = line("2×煥彩合金", 631, 649)
+        r = ocr.Reader()
+        r.View = Mock()
+        r.reader = Mock()
+        r.reader.read.return_value = [heading, reward, other]
+        r.confirm = lambda frame, lbl, score: lbl.text
+        with patch.object(ocr, "recipe_marker", return_value=723):
+            self.assertEqual(r.recipe(None, None, "氣旋合金"), 1)
+            with self.assertRaises(ocr.Reject):
+                r.recipe(None, None, "煥彩合金")
+            r.reader.read.return_value.append(reward)
+            with self.assertRaises(ocr.Reject):
+                r.recipe(None, None, "氣旋合金")
+        with patch.object(ocr, "recipe_marker", return_value=615):
+            self.assertEqual(r.recipe(None, None, "煥彩合金"), 2)
+
+    def test_ground_and_stash_numerators(self):
+        r = ocr.Reader()
+        r.confirm = lambda frame, line, score, **kw: line.text
+        for txt, expected in (
+            ("堆疊數量:1/20", 1),
+            ("堆疊數量:31/20", 31),
+            ("堆疊數量:1", None),
+            ("堆疊數量:0/20", None),
+            ("堆疊數量:1/0", None),
+        ):
+            a = SimpleNamespace(center=(500, 178), text=txt)
+            self.assertEqual(r.quantity(None, [a], 500, 100), expected)
+
+    def test_busy_market_does_not_replace_a_new_check(self):
+        a, b = Future(), Future()
+        executor = Mock()
+        executor.submit.side_effect = [a, b]
+        channel = Mock()
+        worker = bridge.MarketWorker(executor)
+        old, new = {"id": "A", "at": 50}, {"id": "B", "at": 51}
+        self.assertTrue(worker.submit(old, {}, channel, 50))
+        self.assertFalse(worker.submit(new, {}, channel, 51))
+        a.set_result({"total": 1, "offers": [{"currency": "exalted", "amount": 1}]})
+        worker.poll(new, channel, 52)
+        channel.reply.assert_not_called()
+        self.assertFalse(worker.submit(new, {}, channel, 52.5))
+        self.assertTrue(worker.submit(new, {}, channel, 53))
+        b.set_result({"error": "LIMIT", "wait": 8})
+        worker.poll(new, channel, 54)
+        channel.reply.assert_called_once_with(new, {"error": "LIMIT", "wait": 8})
+        self.assertTrue(worker.submit({"id": "C", "at": 56}, {}, channel, 56))
+        self.assertEqual(channel.reply.call_args.args[1], {"error": "LIMIT", "wait": 6})
+        self.assertEqual(executor.submit.call_count, 2)
+
+
+class History(unittest.TestCase):
+    def test_private_raw_copy_and_quote_check_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            j = Journals(root, "Test")
+            at = "2026-12-27T12:35:58.204473123Z"
+            raw = "物品種類: 盾牌\r\n稀有度: 稀有\r\n測試\r\n塔盾\r\n--------\r\n護甲值: 222\r\n"
+            copied = {
+                "source": "clipboard",
+                "id": "1" * 32,
+                "copiedAt": at,
+                "league": "Test",
+                "raw": raw,
+            }
+            j.append(copied, copied["id"])
+            with self.assertRaises(ValueError):
+                j.append(dict(copied, raw="an unrelated clipboard"), copied["id"])
+            for idx, source in enumerate(("clipboard", "ocr"), 2):
+                row = dict(
+                    id=str(idx) * 32,
+                    source=source,
+                    checkId="1" * 32 if idx == 2 else "4" * 32,
+                    at=at,
+                    league="Test",
+                    event="display",
+                    details={"price": "1 D", "notice": False},
+                )
+                j.append(row, row["id"])
+                j.append(row, row["id"])
+            j = Journals(root, "Test")
+            j.append(copied, copied["id"])
+            self.assertEqual(len(recent(root, 5, True)), 1)
+            record = recent(root, 5)[0]
+            self.assertEqual(record["raw"], raw)
+            self.assertEqual(len(record["events"]), 1)
+            self.assertEqual(
+                [r["source"] for r in recent_quotes(root, 5)], ["ocr", "clipboard"]
+            )
+            for name in ("items.jsonl", "quotes.jsonl"):
+                self.assertEqual((root / name).stat().st_mode & 0o777, 0o600)
+            with (root / "items.jsonl").open("ab") as f:
+                f.write(b'{"partial":')
+            Journals(root, "Test")
+            self.assertEqual(json.loads((root / "items.jsonl").read_text())["raw"], raw)
+
+
+if __name__ == "__main__":
+    unittest.main()

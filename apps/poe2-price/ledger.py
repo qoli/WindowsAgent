@@ -1,0 +1,432 @@
+"""Mac price store. One append-only evidence stream and one snapshot per check."""
+
+from __future__ import annotations
+import datetime as dt
+import hashlib
+import json
+import math
+import re
+import sqlite3
+import unicodedata
+from pathlib import Path
+
+FILE = "prices.sqlite3"
+SCHEMA = Path(__file__).with_name("schema.sql")
+KEY = re.compile("[0-9a-f]{64}")
+ID = re.compile("[0-9a-f]{32}")
+CACHE_SECONDS = 48 * 3600
+
+
+def stamp(s):
+    if not isinstance(s, str) or not re.fullmatch(
+        r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)", s
+    ):
+        raise ValueError("missing history timestamp")
+    return dt.datetime.fromisoformat(
+        re.sub(r"\.(\d+)", lambda m: "." + (m[1] + "000000")[:6], s).replace(
+            "Z", "+00:00"
+        )
+    )
+
+
+def micros(s):
+    return round(stamp(s).timestamp() * 1_000_000)
+
+
+def packed(value):
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+
+
+def clipboard_key(text):
+    canonical = text.replace("\r\n", "\n").rstrip("\n")
+    return hashlib.sha256(("clipboard\0" + canonical).encode("utf8")).hexdigest()
+
+
+def positive(n):
+    return type(n) in (float, int) and 0 < n < 1e15 and math.isfinite(n)
+
+
+def describe(raw):
+    # Backfill the few early copies without a corresponding received event.
+    # Preserve the exact original in copies, even for unsupported categories.
+    lines = [
+        unicodedata.normalize("NFKC", s).strip()
+        for s in raw.lstrip("\ufeff").splitlines()
+    ]
+    if len(lines) < 4 or "--------" not in lines:
+        raise ValueError("missing item header")
+    names = lines[2 : lines.index("--------")]
+    if not names:
+        raise ValueError("empty item name")
+    r = lines[1].partition(":")[2].strip().lower()
+    rarity = {
+        "稀有": "rare",
+        "魔法": "magic",
+        "一般": "normal",
+        "普通": "normal",
+        "中": "normal",
+        "任務": "quest",
+        "傳奇": "unique",
+        "通貨": "currency",
+        "寶石": "gem",
+    }.get(r, r)
+    fields = dict(
+        name=names[0],
+        base=names[-1],
+        item_class=lines[0].partition(":")[2].strip(),
+        quantity=1,
+        rarity=rarity,
+        advanced=any(line.startswith("{") for line in lines),
+        corrupted=any(line in ("已汙染", "已污染", "Corrupted") for line in lines),
+        unidentified=any(line in ("未鑑定", "Unidentified") for line in lines),
+    )
+    mods = []
+    kind = None
+    for n, line in enumerate(lines[2:], start=2):
+        if line == "--------":
+            kind = None
+            continue
+        if line.startswith("{"):
+            kind = line.strip("{} ").split(" ", 1)[0]
+            continue
+        if kind and line:
+            mods.append((n, kind, line))
+        for k, rx in (
+            ("item_level", r"^(?:物品等級|Item Level):\s*(\d{1,3})"),
+            ("quality", r"^(?:品質|Quality):\s*\+?(\d{1,3})%"),
+            ("quantity", r"^(?:堆疊數量|Stack Size):\s*([0-9,]{1,10})\s*/"),
+        ):
+            if m := re.match(rx, line):
+                value = int(m[1].replace(",", ""))
+                if value > 0:
+                    fields[k] = value
+    return fields, mods
+
+
+def open_readonly(root):
+    db = sqlite3.connect(
+        (root / FILE).resolve().as_uri() + "?mode=ro", uri=True, timeout=3
+    )
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA query_only=ON")
+    return db
+
+
+class Ledger:
+    def __init__(self, root):
+        path = root / FILE
+        if path.is_symlink():
+            raise ValueError("unexpected database symlink")
+        path.touch(mode=0o600, exist_ok=True)
+        path.chmod(0o600)
+        db = self.db = sqlite3.connect(path, timeout=4)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA busy_timeout=4000")
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA synchronous=FULL")
+        db.execute("PRAGMA trusted_schema=OFF")
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version in (0, 1):
+            # Only change derived state. A shutdown can report a failed
+            # in-flight request after the window already logged cancellation.
+            upgrade = (
+                """
+                DROP VIEW IF EXISTS stash_totals;
+                DROP VIEW IF EXISTS stash_values;
+                UPDATE snapshots SET outcome='cancelled',reason=(
+                   SELECT json_extract(payload,'$.details.reason') FROM records r
+                   WHERE r.check_id=snapshots.check_id AND r.kind='cancelled'
+                   ORDER BY r.at_us DESC LIMIT 1
+                ) WHERE outcome='failed' AND display_at IS NULL AND EXISTS (
+                   SELECT 1 FROM records r WHERE r.check_id=snapshots.check_id AND r.kind='cancelled'
+                );
+            """
+                if version == 1
+                else ""
+            )
+            db.executescript(
+                "BEGIN IMMEDIATE;\n" + upgrade + SCHEMA.read_text() + "\nCOMMIT;"
+            )
+        elif version != 2:
+            raise ValueError("unsupported price database version")
+
+    def close(self):
+        self.db.close()
+
+    def ingest(self, row, mirrored=False):
+        """The caller owns the transaction. Repeated transfers are idempotent."""
+        db = self.db
+        token = row["id"]
+        check = row.get("checkId", token)
+        at = row.get("copiedAt") or row["at"]
+        us = micros(at)
+        kind = row.get("event", "copy")
+        data = packed(row)
+        old = db.execute(
+            "SELECT payload,mirrored FROM records WHERE event_id=?", (token,)
+        ).fetchone()
+        if old:
+            if old["payload"] != data:
+                raise ValueError("event ID collision")
+            if mirrored and not old["mirrored"]:
+                db.execute("UPDATE records SET mirrored=1 WHERE event_id=?", (token,))
+            return not mirrored and not old["mirrored"]
+        db.execute(
+            """INSERT OR IGNORE INTO snapshots(check_id,league,source,observed_at,observed_us)
+                      VALUES(?,?,?,?,?)""",
+            (check, row["league"], row["source"], at, us),
+        )
+        current = db.execute(
+            "SELECT league,source,item_key FROM snapshots WHERE check_id=?", (check,)
+        ).fetchone()
+        if not current or tuple(current)[:2] != (row["league"], row["source"]):
+            raise ValueError("check identity changed")
+        db.execute(
+            "INSERT INTO records VALUES(?,?,?,?,?,?,?)",
+            (token, check, kind, at, us, data, int(mirrored)),
+        )
+        db.execute(
+            "UPDATE snapshots SET observed_at=?,observed_us=? WHERE check_id=? AND observed_us>?",
+            (at, us, check, us),
+        )
+        if kind == "copy":
+            raw = row["raw"]
+            key = clipboard_key(raw)
+            if current["item_key"] and current["item_key"] != key:
+                raise ValueError("copy disagrees with item fingerprint")
+            fields, mods = describe(raw)
+            db.execute("INSERT INTO copies VALUES(?,?,?)", (check, at, raw))
+            db.executemany(
+                "INSERT INTO modifiers VALUES(?,?,?,?)", [(check, *v) for v in mods]
+            )
+            for column, value in fields.items():
+                db.execute(
+                    f"UPDATE snapshots SET {column}=coalesce({column},?) WHERE check_id=?",
+                    (value, check),
+                )
+            db.execute(
+                """UPDATE snapshots SET item_key=?,outcome=CASE WHEN outcome='pending'
+                AND NOT EXISTS(SELECT 1 FROM records WHERE check_id=? AND kind='received') THEN 'copy_only' ELSE outcome END
+                WHERE check_id=?""",
+                (key, check, check),
+            )
+            return not mirrored
+        d = row["details"]
+        if kind == "received":
+            key = d.get("itemKey")
+            if key is not None and (not isinstance(key, str) or not KEY.fullmatch(key)):
+                raise ValueError("invalid item key")
+            if key and current["item_key"] and key != current["item_key"]:
+                raise ValueError("item fingerprint disagrees with copy")
+            db.execute(
+                """UPDATE snapshots SET name=?,base=?,item_class=?,rarity=?,quantity=?,advanced=?,
+             corrupted=?,unidentified=?,metrics_json=?,location=?,item_key=coalesce(item_key,?),
+             outcome=CASE WHEN outcome='copy_only' THEN 'pending' ELSE outcome END WHERE check_id=?""",
+                (
+                    d.get("name"),
+                    d.get("base"),
+                    d.get("class"),
+                    d.get("rarity"),
+                    d.get("quantity"),
+                    d.get("advanced"),
+                    d.get("corrupted"),
+                    d.get("unidentified"),
+                    packed(d.get("metrics") or {}),
+                    d.get("location") or None,
+                    key,
+                    check,
+                ),
+            )
+            if row["source"] == "ocr":
+                for n, line in enumerate(d.get("visibleStats") or []):
+                    if isinstance(line, str) and len(line) < 128:
+                        db.execute(
+                            "INSERT OR IGNORE INTO modifiers VALUES(?,?,?,?)",
+                            (check, n, "ocr", line),
+                        )
+        elif kind in ("ocrRequested", "copyTimeout"):
+            db.execute(
+                "UPDATE snapshots SET trigger=? WHERE check_id=?",
+                ("F7" if kind == "ocrRequested" else "timeout", check),
+            )
+        elif kind == "query":
+            req = d.get("request") or {}
+            db.execute(
+                "INSERT INTO price_queries VALUES(?,?,?,?,?,?,?,?,?)",
+                (
+                    token,
+                    check,
+                    at,
+                    d.get("provider", ""),
+                    req.get("id"),
+                    d.get("attempt"),
+                    d.get("widened"),
+                    d.get("conditions"),
+                    packed(d),
+                ),
+            )
+        elif kind == "response":
+            self.response(row)
+        elif kind in (
+            "ocrMiss",
+            "cancelled",
+            "unsupported",
+            "failure",
+            "refreshFailed",
+        ):
+            status = {
+                "ocrMiss": "ocr_miss",
+                "cancelled": "cancelled",
+                "unsupported": "unsupported",
+            }.get(kind, "failed")
+            db.execute(
+                """UPDATE snapshots SET reason=?,outcome=CASE WHEN display_at IS NULL THEN ? ELSE outcome END
+                          WHERE check_id=? AND outcome<>'cancelled'""",
+                (d.get("reason") or d.get("price") or kind, status, check),
+            )
+        elif kind == "display":
+            status = (
+                "cached"
+                if d.get("cachedFrom")
+                else "no_quote"
+                if d.get("notice")
+                else "priced"
+            )
+            db.execute(
+                """UPDATE snapshots SET display_at=?,display_us=?,provider=?,title=?,price=?,conditions=?,
+                reference=?,note=?,cached_from=?,outcome=CASE WHEN outcome='ocr_miss' THEN outcome ELSE ? END
+                WHERE check_id=? AND (display_us IS NULL OR display_us<=?)""",
+                (
+                    at,
+                    us,
+                    d.get("provider"),
+                    d.get("title"),
+                    d.get("price"),
+                    d.get("conditions"),
+                    d.get("reference"),
+                    d.get("note"),
+                    d.get("cachedFrom") or None,
+                    status,
+                    check,
+                    us,
+                ),
+            )
+        if kind in ("display", "response"):
+            self.link(check)
+        return not mirrored
+
+    def response(self, row):
+        d = row["details"]
+        token, check, at = row["id"], row["checkId"], row["at"]
+        provider = d.get("provider", "")
+        self.db.execute(
+            "INSERT INTO responses VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                token,
+                check,
+                at,
+                provider,
+                d.get("requestId"),
+                d.get("attempt"),
+                d.get("total"),
+                d.get("partial"),
+                d.get("error"),
+                d.get("unitD"),
+                d.get("subtotalD"),
+                d.get("retrievedAt"),
+                packed(d),
+            ),
+        )
+        for n, offer in enumerate(d.get("offers") or []):
+            code = offer.get("Currency", offer.get("currency"))
+            amount = offer.get("Amount", offer.get("amount"))
+            if (
+                not positive(amount)
+                or not isinstance(code, str)
+                or not re.fullmatch("[a-z0-9-]{1,38}", code)
+            ):
+                raise ValueError("invalid offer")
+            self.db.execute(
+                "INSERT INTO offers VALUES(?,?,?,?)", (token, n, code, amount)
+            )
+        if d.get("rates") and d.get("ratesAt"):
+            self.rates(row["league"], d["ratesAt"], d["rates"])
+
+    def rates(self, league, at, rates):
+        if not isinstance(rates, dict) or len(rates) > 256:
+            raise ValueError("invalid table")
+        for code, value in rates.items():
+            if not re.fullmatch("[a-z0-9-]{1,48}", code) or not positive(value):
+                raise ValueError("invalid conversion")
+            self.db.execute(
+                "INSERT OR IGNORE INTO exchange_rates VALUES(?,?,?,?,?,?)",
+                (league, code, micros(at), at, value, "poe.ninja Exchange"),
+            )
+
+    def link(self, check):
+        s = self.db.execute(
+            "SELECT outcome,provider FROM snapshots WHERE check_id=?", (check,)
+        ).fetchone()
+        if s["outcome"] != "priced":
+            return
+        label = s["provider"] or ""
+        actual = (
+            "poe.ninja Exchange"
+            if label.startswith("通貨交易所")
+            else "Radar 參考價"
+            if label.startswith("Radar")
+            else "official"
+        )
+        chosen = self.db.execute(
+            """SELECT p.* FROM responses p JOIN records r ON p.event_id=r.event_id
+            WHERE p.check_id=? AND p.provider=? AND coalesce(p.error,'')=''
+            ORDER BY coalesce(p.attempt,0) DESC,r.at_us DESC LIMIT 1""",
+            (check, actual),
+        ).fetchone()
+        if chosen:
+            self.db.execute(
+                "UPDATE snapshots SET response_id=?,unit_d=?,subtotal_d=?,rate_at=? WHERE check_id=?",
+                (
+                    chosen["event_id"],
+                    chosen["unit_d"],
+                    chosen["subtotal_d"],
+                    chosen["rate_at"],
+                    check,
+                ),
+            )
+
+    def cached(self, league, source, item_key, now_us, exclude):
+        row = self.db.execute(
+            """SELECT check_id,display_at,title,price,conditions,reference,provider,display_us
+             FROM snapshots WHERE league=? AND source=? AND item_key=? AND outcome='priced'
+             AND item_key IS NOT NULL AND check_id<>? AND display_us BETWEEN ? AND ?
+             AND coalesce(rarity,'')<>'quest' AND price IS NOT NULL AND title IS NOT NULL
+             ORDER BY display_us DESC,observed_us DESC,check_id DESC LIMIT 1""",
+            (
+                league,
+                source,
+                item_key,
+                exclude,
+                now_us - CACHE_SECONDS * 1000000,
+                now_us + 4000000,
+            ),
+        ).fetchone()
+        if not row:
+            return {"hit": False}
+        return dict(
+            hit=True,
+            checkId=row["check_id"],
+            displayAt=row["display_at"],
+            title=row["title"],
+            price=row["price"],
+            detail=row["conditions"] or "",
+            reference=row["reference"] or "",
+            provider=(row["provider"] or "").split("·")[0].strip(),
+        )

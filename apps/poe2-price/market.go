@@ -1,0 +1,224 @@
+package main
+
+import (
+	"context"
+	"strings"
+	"time"
+)
+
+// The request to the market contains an allowlisted English type and (for
+// uniques only) a validated name. Never search a seller note or OCR string.
+type Variant struct {
+	Rarity, NameEN, NameTW, BaseEN, BaseTW string
+}
+
+func (e *Engine) variant(it Item) (Variant, bool) {
+	var found Variant
+	matches := 0
+	name, base := key(it.Name), key(it.Base)
+	for _, v := range e.Variants {
+		if v.Rarity != it.Rarity || (key(v.BaseTW) != base && key(v.BaseEN) != base) {
+			continue
+		}
+		if it.Rarity == "unique" && (it.Unidentified || name == base || (key(v.NameTW) != name && key(v.NameEN) != name)) {
+			continue
+		}
+		matches++
+		found = v
+	}
+	return found, matches == 1
+}
+
+type step struct {
+	request Request
+	detail  string
+	change  string
+}
+
+func (e *Engine) plan(it Item) []step {
+	req := Request{League: e.Config.League, Rarity: it.Rarity, Corrupted: it.Corrupted, Unidentified: it.Unidentified}
+	switch it.Rarity {
+	case "unique", "gem":
+		v, ok := e.variant(it)
+		if !ok {
+			return nil
+		}
+		req.Base = v.BaseEN
+		req.Name = v.NameEN
+		condition := "未汙染"
+		if it.Corrupted {
+			condition = "已汙染"
+		}
+		if it.Rarity == "gem" {
+			return []step{{req, condition + "  ·  同名寶石，未限定等級及品質", ""}}
+		}
+		exact := step{req, condition + "  ·  同名同基底，未限定詞綴數值", ""}
+		req.AnyCorruption = true
+		return []step{exact, {req, "同名同基底  ·  不限汙染  ·  僅供比較", "不限汙染"}}
+	case "rare", "magic", "normal":
+		base, ok := e.Bases.Resolve(it)
+		if !ok {
+			return nil
+		}
+		req.Base = base.EN
+		req.Filters = filters(it, base)
+		result := []step{{req, criteria(it, base, req.Filters), ""}}
+		if len(req.Filters) >= 2 {
+			// Keep the highest-priority metrics (e.g. ilvl or DPS).
+			dropped := it.metricLabel(req.Filters[len(req.Filters)-1].Key)
+			req.Filters = req.Filters[:len(req.Filters)-1]
+			result = append(result, step{req, criteria(it, base, req.Filters) + "  ·  不限" + dropped, "不限" + dropped})
+		}
+		if len(req.Filters) > 0 {
+			req.Filters = nil
+			result = append(result, step{req, criteria(it, base, nil) + "  ·  不限數值，僅供比較", "不限數值"})
+		}
+		return result
+	}
+	return nil
+}
+
+// Only a successful, complete zero-match search can advance to the next
+// condition. A failed fetch, missing price or rate limit is terminal.
+func canWiden(r Response) bool {
+	return r.Error == "" && !r.Partial && r.Total == 0 && r.Offers != nil && len(r.Offers) == 0 && r.Tooltip == nil
+}
+
+func (e *Engine) quick(ctx context.Context, it Item) Card {
+	ch := make(chan *Export, 1)
+	go func() {
+		data, _ := e.radar(ctx)
+		ch <- data
+	}()
+	var table *Export
+	select {
+	case table = <-ch:
+	case <-ctx.Done():
+	case <-time.After(1800 * time.Millisecond):
+	}
+	if table == nil {
+		return hint(it, "Radar 暫時無法讀取", "請確認網路及聯盟設定")
+	}
+	card := table.price(it, time.Now())
+	if !card.Notice {
+		card.Source = "Radar 參考價"
+	}
+	return card
+}
+
+func (e *Engine) refresh(ctx context.Context, it Item, progress func(Card)) Card {
+	if it.Rarity == "quest" {
+		return hint(it, "任務物品", "不列入倉庫估值，即使有同名的可交易物品")
+	}
+	if it.Rarity == "currency" {
+		return e.currency(ctx, it)
+	}
+	steps := e.plan(it)
+	official := e.Config.OfficialMarket && len(steps) > 0
+	if official && e.Config.LogQuotes {
+		// Warm the shared public rate table without delaying the listing query.
+		go func() { _, _ = e.exchangeRates(ctx, "Currency") }()
+	}
+	var snapshot Card
+	switch it.Rarity {
+	case "unique", "gem", "card":
+		it.trace.event("query", map[string]any{"provider": "Radar", "name": it.Name, "base": it.Base, "corrupted": it.Corrupted})
+		snapshot = e.quick(ctx, it)
+		it.trace.report("response", snapshot)
+		if !official {
+			if !snapshot.Notice {
+				snapshot.Note += "  ·  無對應市集條件"
+			}
+			return snapshot
+		}
+	case "rare", "magic", "normal":
+		if !e.Config.OfficialMarket {
+			return hint(it, "未連接官方市集", "請確認市集設定")
+		}
+		if !official {
+			return hint(it, "無法確認交易基底", "名稱沒有唯一匹配，未送出查詢")
+		}
+	default:
+		return hint(it, "無法交易", "這個物品類別不提供查價")
+	}
+	var previous time.Time
+	var reference string
+	if snapshot.Title != "" && !snapshot.Notice {
+		reference = "Radar   " + snapshot.Price
+		if parts := strings.Split(snapshot.Note, "  ·  "); len(parts) > 1 {
+			reference += "   ·   " + parts[1]
+		}
+	}
+	for n, s := range steps {
+		if ctx.Err() != nil {
+			break
+		}
+		status := "正在查詢官方市集…"
+		if n > 0 {
+			status = "查無掛單，放寬為" + s.change + "…"
+		}
+		stage := Card{Source: "正在查價", Title: it.title(), Price: status, Detail: s.detail, Note: "查詢完成後顯示 80 秒"}
+		if reference != "" {
+			stage = snapshot
+			stage.Note = status
+		} else if snapshot.Notice && n == 0 {
+			stage.Note = "Radar 無同版可用報價  ·  繼續查官方市集"
+		}
+		progress(stage)
+		if n > 0 {
+			// Leave room for both the companion's rate gate and SFTP polling.
+			wait := time.Until(previous.Add(3800 * time.Millisecond))
+			if wait > 0 {
+				select {
+				case <-ctx.Done():
+					return hint(it, "已取消查詢", s.detail)
+				case <-time.After(wait):
+				}
+			}
+		}
+		previous = time.Now()
+		token, err := requestID()
+		if err != nil {
+			return hint(it, "無法建立查詢", s.detail)
+		}
+		req := s.request
+		req.ID = token
+		req.At = previous.Unix()
+		it.trace.event("query", map[string]any{"provider": "official", "attempt": n + 1, "status": "securable", "sort": "price asc", "limit": 5, "request": req, "widened": s.change, "conditions": s.detail})
+		reply, err := e.ask(ctx, req)
+		var final Card
+		if err != nil || reply.Tooltip != nil {
+			if ctx.Err() == nil {
+				it.trace.event("failure", map[string]any{"provider": "official", "requestId": token, "reason": "no valid response"})
+			}
+			final = hint(it, "市集連線未回應", "請確認 Mac 上的查價服務正在執行")
+		} else {
+			details := map[string]any{"provider": "official", "requestId": token, "attempt": n + 1, "offers": reply.Offers, "total": reply.Total, "partial": reply.Partial, "error": reply.Error, "wait": reply.Wait}
+			if len(reply.Offers) > 0 && e.Config.LogQuotes && e.exchangeMu.TryLock() {
+				e.exchanges["Currency"].addRates(details, reply.Offers)
+				e.exchangeMu.Unlock()
+			}
+			it.trace.event("response", details)
+			if n+1 < len(steps) && canWiden(reply) {
+				continue
+			}
+			final = reply.price(it, s.detail)
+		}
+		if final.Notice && reference != "" {
+			// Retain a genuine Radar quote with its attribution, even
+			// when the live market response is unusable.
+			snapshot.Note = "官方市集  ·  " + final.Price
+			snapshot.Reference = strings.Replace(reference, "Radar   "+snapshot.Price+"   ·   ", "Radar 更新於 ", 1)
+			return snapshot
+		}
+		if n > 0 {
+			final.Source = "放寬比價"
+			if final.Notice {
+				final.Source = "放寬後仍無報價"
+			}
+		}
+		final.Reference = reference
+		return final
+	}
+	return hint(it, "市集查詢已逾時", "請稍後再試")
+}
