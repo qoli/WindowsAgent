@@ -718,7 +718,7 @@ func TestPoE2GemPanelClipping(t *testing.T) {
 }
 
 func TestPoE2GemViewports(t *testing.T) {
-	for _, test := range []string{"early-center", "early-two", "split", "spark-before", "spark-after", "two-columns", "two-rows", "both-ends", "top", "bottom", "middle", "bevel", "wrong-stop", "no-thumb", "broken-thumb", "no-divider", "moved", "clipped", "pitch", "reordered", "non-gem", "profiles"} {
+	for _, test := range []string{"near-before", "near-after", "near-both", "near-weak", "near-double", "near-run", "early-center", "early-two", "split", "spark-before", "spark-after", "two-columns", "two-rows", "both-ends", "top", "bottom", "middle", "bevel", "wrong-stop", "no-thumb", "broken-thumb", "no-divider", "moved", "clipped", "pitch", "reordered", "non-gem", "profiles"} {
 		t.Run(test, func(t *testing.T) {
 			first, observed := 2, "BOTTOM"
 			ys := []int{359, 466, 573, 680, 787, 894, 958}
@@ -742,6 +742,17 @@ func TestPoE2GemViewports(t *testing.T) {
 			f := &snapshotFrame{pixel: func(x, y int) int {
 				if y == 88 {
 					return 0xffdf80
+				}
+				if strings.HasPrefix(test, "near-") && (x == 834 || x == 835) {
+					if y >= 350 && y <= 586 && (test != "near-weak" || x == 834) {
+						return 0xa19066
+					}
+					if y == 340 && test != "near-after" && (x == 835 || test == "near-double") ||
+						y == 341 && x == 835 && test == "near-run" ||
+						y == 588 && x == 834 && (test == "near-after" || test == "near-both") {
+						return 0x3c3a36
+					}
+					return 0x222222
 				}
 				if test == "spark-before" || test == "spark-after" || test == "two-columns" || test == "two-rows" || test == "both-ends" {
 					if x == 834 || x == 835 {
@@ -834,9 +845,9 @@ func TestPoE2GemViewports(t *testing.T) {
 				return
 			}
 			switch test {
-			case "spark-before", "spark-after":
+			case "spark-before", "spark-after", "near-before", "near-after":
 				observed = "MIDDLE"
-			case "two-columns", "two-rows", "both-ends":
+			case "two-columns", "two-rows", "both-ends", "near-weak", "near-double", "near-both", "near-run":
 				observed = "OTHER"
 			}
 			if err != nil || f.calls != 1 || out["gemScroll"] != observed || len(out["cells"].([]any)) != 84 {
@@ -845,6 +856,9 @@ func TestPoE2GemViewports(t *testing.T) {
 			thumb := map[string]string{"TOP": "[257 931]", "BOTTOM": "[321 995]", "MIDDLE": "[290 964]", "OTHER": "[]"}
 			if test == "spark-before" || test == "spark-after" {
 				thumb["MIDDLE"] = "[413 610]"
+			}
+			if strings.HasPrefix(test, "near-") {
+				thumb["MIDDLE"] = "[350 586]"
 			}
 			if fmt.Sprint(out["gemThumb"]) != thumb[observed] {
 				t.Fatal(out["gemThumb"])

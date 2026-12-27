@@ -29,8 +29,10 @@ hit count and passing witness indices (0–2) on failure. Read the heading,
 rows, three vertical witnesses
 and x=832..835 scrollbar in one frame. Measure the thumb across its two
 rightmost columns together to account for the bevel. Discard at most one
-isolated pixel outside the body, only in one column and more than 17 rows
-from the nearest lit row. Never trim a two-column mark, consecutive rows
+isolated pixel outside the body, in just one column and separated by
+at least one dark row. At distances within the 17-row decoration allowance,
+require eight consecutive two-column rows at the adjacent body endpoint.
+Keep the original checks on both ends, interior gaps and thumb height. Never trim a two-column mark, consecutive rows
 or both ends. Require the original solid ends, height and gap limits. Return viewport-local positions,
 gemScroll (TOP, MIDDLE, BOTTOM or OTHER) and the observed thumb bounds
 when known. An absent or inconsistent thumb never authorizes scrolling.

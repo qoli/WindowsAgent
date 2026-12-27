@@ -82,27 +82,35 @@ def gem_view(p, after, mode):
     return dict(rows=rows, states=states, occupied=occupied, unknown=unknown,
                 stop=obs["gemScroll"], thumb=obs["gemThumb"], at=stamp)
 
+def reject_overlap(code, reason, upper, lower):
+    fail("%s reason=%s stops=%s/%s thumbs=%s/%s rows=%s/%s" % (
+        code, reason, upper["stop"], lower["stop"], upper["thumb"], lower["thumb"],
+        upper["rows"], lower["rows"]))
+
 def gem_overlap(upper, lower):
     # Relate the translation of complete rows to independent thumb travel.
     # A suffix and prefix must agree at every column, even for identical gems.
     if upper["stop"] not in ["TOP", "MIDDLE"] or lower["stop"] not in ["MIDDLE", "BOTTOM"]:
-        fail("SNAPSHOT_GEM_OVERLAP")
+        reject_overlap("SNAPSHOT_GEM_OVERLAP", "STOP", upper, lower)
     top, bottom = upper["thumb"], lower["thumb"]
     height = top[1]-top[0]+1
     travel = bottom[0]-top[0]
     if travel <= 0 or bottom[1] <= top[1] or abs(bottom[1]-bottom[0]+1-height) > 1:
-        fail("SNAPSHOT_GEM_SCROLL")
+        reject_overlap("SNAPSHOT_GEM_SCROLL", "TRAVEL", upper, lower)
     a, b = upper["rows"], lower["rows"]
-    matches = []
+    matches, aligned = [], 0
     for i in range(len(a)-1):
         n, shift = len(a)-i, a[i]-b[0]
         # Allow integer rounding at each end of the 739 px track.
         if n > len(b) or shift <= 0 or abs(shift*height-travel*739) > 4*height+2*739:
             continue
-        if upper["states"][i:] == lower["states"][:n] and all([abs(a[i+j]-b[j]-shift) <= 1 for j in range(n)]):
-            matches.append((n, shift))
+        if all([abs(a[i+j]-b[j]-shift) <= 1 for j in range(n)]):
+            aligned += 1
+            if upper["states"][i:] == lower["states"][:n]:
+                matches.append((n, shift))
     if len(matches) != 1:
-        fail("SNAPSHOT_GEM_OVERLAP")
+        reason = "AMBIGUOUS" if matches else ("CONTENT" if aligned else "GEOMETRY")
+        reject_overlap("SNAPSHOT_GEM_OVERLAP", reason, upper, lower)
     return matches[0]
 
 def gem_scroll(p, down):

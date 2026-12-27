@@ -110,7 +110,9 @@ Reuse requires the same process, Rule generation, character, pinned labels,
 count and tier scope. Only the reviewed gem fixes allow forward reuse. The watcher pins exact
 generations and packages for the stash-grid v13 to v14 divider fix and
 either of those snapshot v33 builds to v34 or v35, plus v34 to v35. Those pinned builds
-can also resume on v36. For overflowing gem tabs v36 seals the measured
+can also resume on v36. The reviewed v36 scrollbar fix retains this
+compatibility and accepts the preceding v36 generation with the identical
+snapshot package. No other generation change is implied. For overflowing gem tabs v36 seals the measured
 page after checking the bottom and recounting, before returning to the top.
 Check page provenance returnStatus separately. UNVERIFIED preserves the
 data and does not prove UI position. A failed invocation never publishes a

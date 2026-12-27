@@ -57,6 +57,19 @@ def gem_extent(strip, center):
             return False
     return True
 
+def isolated_tip(rows, direction):
+    # An endpoint needs eight consecutive rows before a decoration gap.
+    # A detached one-column pixel cannot be that endpoint. For a near
+    # gap also require an independently solid two-column shoulder.
+    i = 0 if direction == 1 else len(rows)-1
+    distance = (rows[i+direction][0]-rows[i][0])*direction
+    if rows[i][1] or distance <= 1:
+        return False
+    if distance > 17:
+        return True
+    start = rows[i+direction][0]
+    return len(rows) >= 9 and all([rows[i+(k+1)*direction] == (start+k*direction, True) for k in range(8)])
+
 def gem_scroll(rail):
     # The thumb's height depends on the entire list. Both ends must be
     # solid. Allow only a small interruption inside its decorated body.
@@ -70,11 +83,10 @@ def gem_scroll(rail):
             lit_rows.append((y, left and right))
     if len(lit_rows) < 2:
         return "OTHER", []
-    # One single-column pixel beyond the maximum decoration gap cannot
-    # be part of a solid endpoint. Never trim a run or both ends.
-    if not lit_rows[0][1] and lit_rows[1][0]-lit_rows[0][0] > 17:
+    # Trim at most one tip. A second gap still fails the endpoint checks.
+    if isolated_tip(lit_rows, 1):
         lit_rows = lit_rows[1:]
-    elif not lit_rows[-1][1] and lit_rows[-1][0]-lit_rows[-2][0] > 17:
+    elif isolated_tip(lit_rows, -1):
         lit_rows = lit_rows[:-1]
     first, last, lit, gap = lit_rows[0][0], 0, len(lit_rows), 0
     for y, _ in lit_rows:

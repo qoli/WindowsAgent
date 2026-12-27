@@ -462,6 +462,8 @@ func TestPoE2GemScroll(t *testing.T) {
 		{"return-shift", sparse, 160, 4, 53, "COMPLETE"},
 		{"return-drift", sparse, 160, 4, 53, "GEM_SCROLL"},
 		{"one", single(1), 160, 2, 25, "COMPLETE"}, {"seven", single(7), 160, 2, 31, "COMPLETE"}, {"full", single(12), 160, 2, 36, "COMPLETE"},
+		// Seven rows with 50 gems, then a four-row overlap with a 237 px thumb.
+		{"sparse-152", []int{1, 12, 10, 11, 10, 1, 5, 10, 5, 6, 7, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6}, 287, 12, 152, "COMPLETE"},
 		{"sparse-multistep", sparse, 160, 4, 53, "COMPLETE"},
 		{"wrapped-level", wrapped, 288, 4, 61, "COMPLETE"},
 		{"dense-large-step", full, 288, 14, 500, "COMPLETE"},
@@ -483,8 +485,8 @@ func TestPoE2GemScroll(t *testing.T) {
 		{"rail-wrong", single(7), 160, 1, 24, "expected=4/4 selected=3 count=4"},
 		{"old-frame", single(7), 160, 1, 24, "STALE_FRAME"}, {"pid", single(7), 160, 1, 24, "PID_CHANGED"}, {"selection", single(7), 160, 1, 24, "lost selection"},
 		{"top-moved", single(7), 160, 0, 24, "GEM_CHANGED"}, {"frozen", single(7), 160, 1, 24, "GEM_OVERLAP"},
-		{"bad-thumb", single(7), 160, 1, 24, "GEM_SCROLL"}, {"drift", single(7), 160, 1, 24, "GEM_OVERLAP"},
-		{"wrong-stop", single(7), 160, 1, 24, "GEM_OVERLAP"}, {"overlap", single(7), 160, 1, 24, "GEM_OVERLAP"}, {"hole", single(7), 160, 1, 24, "GEM_COUNT"},
+		{"bad-thumb", single(7), 160, 1, 24, "GEM_SCROLL reason=TRAVEL"}, {"drift", single(7), 160, 1, 24, "GEM_OVERLAP reason=GEOMETRY"},
+		{"wrong-stop", single(7), 160, 1, 24, "GEM_OVERLAP reason=STOP"}, {"overlap", single(7), 160, 1, 24, "GEM_OVERLAP reason=CONTENT"}, {"hole", single(7), 160, 1, 24, "GEM_COUNT"},
 		{"unknown-lower", single(7), 160, 1, 24, "GEM_GEOMETRY"}, {"duplicate", single(7), 160, 1, 24, "GEM_GEOMETRY"}, {"tail-moved", single(7), 160, 1, 31, "GEM_CHANGED"},
 		{"restore", single(7), 160, 2, 31, "GEM_RESTORE"}, {"changed-count", single(7), 160, 2, 31, "GEM_COUNT"}, {"wrong-count", single(7), 160, 1, 24, "GEM_COUNT"},
 	} {

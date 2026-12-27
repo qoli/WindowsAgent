@@ -18,3 +18,7 @@ strict snapshot-panel result from a newer frame of the same process. Verify
 the entire pinned list, selection and gem geometry before reading the grid.
 A failed child, conflicting selection, stale frame or persistent obstruction
 stops the operation. Never replay the scroll or pointer movement.
+
+For an unverified transition report STOP, TRAVEL, GEOMETRY, CONTENT or
+AMBIGUOUS with both stop classes, thumb bounds and complete row centres.
+An invalid thumb is not permission to estimate overlap or repeat the wheel.
