@@ -21,14 +21,18 @@ import (
 )
 
 const (
-	tickID         = 1
-	retryID        = 2
+	tickID  = 1
+	retryID = 2
+	// Hidden cards stop the display timer. Keep scan completion independent.
+	scanTimerID    = 3
 	msgPrice       = win.WM_APP + 1
 	msgTray        = win.WM_APP + 2
 	msgCopyStart   = win.WM_APP + 3
 	msgCopyTimeout = win.WM_APP + 4
 	msgCopyFailed  = win.WM_APP + 5
 	msgDirectOCR   = win.WM_APP + 6
+	msgScanPoll    = win.WM_APP + 7
+	msgCheckScan   = win.WM_APP + 8
 )
 
 var (
@@ -45,6 +49,8 @@ type result struct {
 	frameSeq uint32
 }
 type app struct {
+	scan          scanMonitor
+	pendingScan   string
 	activeTrace   priceTrace
 	lastRedraw    int64
 	h             win.HWND
@@ -127,6 +133,19 @@ func readItem(seq, pid uint32) (string, bool) {
 	}
 	return none, false
 }
+func (a *app) scanChanged(id string) {
+	if id == "" {
+		// Consume the last sequence. A pending retry keeps its original
+		// attribution. Nothing is submitted or redisplayed on exit.
+		a.last = sequence()
+		return
+	}
+	if a.waiting != 0 && a.pendingScan == "" {
+		a.pendingScan = id
+	}
+	a.hide(snapshotAction)
+}
+
 func (a *app) changed() {
 	seq := sequence()
 	if seq == 0 || seq == a.last {
@@ -138,44 +157,64 @@ func (a *app) changed() {
 	}
 	win.KillTimer(a.h, retryID)
 	a.pendingH, a.pendingPID = game()
-	a.waiting = seq
+	a.waiting = 0
+	a.pendingScan = ""
 	a.retries = 0
 	if a.pendingH != 0 {
+		a.waiting = seq
+		a.pendingScan = a.scan.copySource()
+		if a.pendingScan != "" {
+			if a.state.Active {
+				a.hide(snapshotAction)
+			}
+			// Let the scanner consume its own copy first. Only accept the
+			// unchanged sequence, and never queue a replay for after the scan.
+			if !a.engine.Config.LogItems || win.SetTimer(a.h, retryID, 25, 0) == 0 {
+				a.waiting = 0
+			}
+			return
+		}
 		a.read()
 	}
 }
 func (a *app) read() {
 	win.KillTimer(a.h, retryID)
-	if a.pendingH == 0 || sequence() != a.waiting || win.GetForegroundWindow() != a.pendingH {
+	if a.waiting == 0 || a.pendingH == 0 || sequence() != a.waiting || win.GetForegroundWindow() != a.pendingH {
+		a.waiting = 0
 		return
 	}
+	scanID := a.scan.classify(a.pendingScan, "")
 	if !win.OpenClipboard(a.h) {
 		a.retries++
-		if a.retries <= 10 {
-			win.SetTimer(a.h, retryID, 22, 0)
-		} else {
-			log.Print("clipboard busy")
+		if a.retries <= 10 && win.SetTimer(a.h, retryID, 22, 0) != 0 {
+			return
+		}
+		a.waiting = 0
+		log.Print("clipboard busy")
+		if scanID == "" {
 			a.rejectCopy("剪貼簿忙碌中，請再試一次")
 		}
 		return
 	}
-	text, ok := readItem(a.waiting, a.pendingPID)
+	seq := a.waiting
+	a.waiting = 0
+	text, ok := readItem(seq, a.pendingPID)
 	win.CloseClipboard()
-	if sequence() != a.waiting || win.GetForegroundWindow() != a.pendingH {
+	if sequence() != seq || win.GetForegroundWindow() != a.pendingH {
 		return
 	}
 	if !ok {
 		log.Print("clipboard update rejected (source, format or item)")
-		a.rejectCopy("收到資料，無法辨識物品格式")
+		if scanID == "" {
+			a.rejectCopy("收到資料，無法辨識物品格式")
+		}
 		return
 	}
-	trace := a.engine.beginTrace("clipboard")
-	if err := trace.copy(text, time.Now()); err != nil {
-		log.Print("queue item failed")
-	} else if a.engine.Config.LogItems {
-		log.Print("item queued")
+	trace, price := a.engine.recordCopy(text, time.Now(), scanID)
+	if !price {
+		return
 	}
-	it, parsed := parseItem(text)
+	it, parsed := parseWithIndex(text, a.engine.templates)
 	if !parsed {
 		trace.event("unsupported", map[string]any{"reason": "item format"})
 		log.Print("unsupported item")
@@ -275,6 +314,10 @@ func (a *app) copyEvent(msg uint32, w, l uintptr) {
 	if h == 0 || pid == 0 {
 		return
 	}
+	a.scan.check()
+	if a.scan.id != "" || win.GetForegroundWindow() != h {
+		return
+	}
 	if msg == msgDirectOCR {
 		if a.engine.Config.DirectOCR && l == uintptr(pid) {
 			win.KillTimer(a.h, retryID)
@@ -358,11 +401,24 @@ func (a *app) hide(reason string) {
 }
 func (a *app) handle(msg uint32, w, l uintptr) uintptr {
 	switch msg {
+	case msgCheckScan:
+		if w != 0 && win.HWND(w) == win.FindWindow(ptr("PoEPriceCopyF8"), nil) {
+			a.scan.check()
+			if a.scan.id != "" {
+				return 1
+			}
+		}
+	case msgScanPoll:
+		a.scan.consume()
 	case msgCopyStart, msgCopyTimeout, msgCopyFailed, msgDirectOCR:
 		a.copyEvent(msg, w, l)
 	case win.WM_CLIPBOARDUPDATE:
 		a.changed()
 	case win.WM_TIMER:
+		if w == scanTimerID {
+			a.scan.poll(a.state.Active)
+			return 0
+		}
 		if w == retryID {
 			a.read()
 			return 0
@@ -392,7 +448,12 @@ func (a *app) handle(msg uint32, w, l uintptr) uintptr {
 	case msgPrice:
 		select {
 		case r := <-a.results:
-			if r.gen != a.state.Gen || !a.state.Active || !a.state.Loading {
+			if a.scan.id != "" || r.gen != a.state.Gen || !a.state.Active || !a.state.Loading {
+				return 0
+			}
+			// The scan may have started while this response was in flight.
+			a.scan.check()
+			if a.scan.id != "" || r.gen != a.state.Gen {
 				return 0
 			}
 			if a.ocrSeq != 0 && (sequence() != a.ocrSeq || r.frameSeq != 0 && r.frameSeq != a.ocrSeq) {
@@ -442,6 +503,7 @@ func (a *app) handle(msg uint32, w, l uintptr) uintptr {
 			win.DestroyWindow(a.h)
 		}
 	case win.WM_DESTROY:
+		win.KillTimer(a.h, scanTimerID)
 		a.activeTrace.end("exit")
 		if a.tray.HWnd != 0 {
 			stopF8()
@@ -484,6 +546,18 @@ func (a *app) run() error {
 	}
 	inst := win.GetModuleHandle(nil)
 	a.last = sequence()
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	h := a.h
+	a.scan = scanMonitor{
+		reader: newSnapshotReader(os.Getenv("LOCALAPPDATA")), ctx: ctx,
+		result: make(chan scanPoll, 1), transition: a.scanChanged,
+		wake: func() { win.PostMessage(h, msgScanPoll, 0, 0) },
+	}
+	if win.SetTimer(a.h, scanTimerID, uint32(snapshotPoll/time.Millisecond), 0) == 0 {
+		return errors.New("register snapshot timer")
+	}
+	a.scan.check()
 	if !win.AddClipboardFormatListener(a.h) {
 		return errors.New("register listener")
 	}
@@ -501,25 +575,9 @@ func (a *app) run() error {
 	if len(os.Args) == 2 && os.Args[1] == "--with-f8" {
 		launchF8(a.engine.Dir)
 	}
-	// Prefetch public, account-independent tables. No items are sent.
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if _, err := a.engine.exchangeRates(ctx, "Currency"); err != nil {
-			log.Print("exchange unavailable")
-		} else {
-			log.Print("exchange ready")
-		}
-	}()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if _, err := a.engine.radar(ctx); err != nil {
-			log.Print("market table unavailable")
-		} else {
-			log.Print("market table ready")
-		}
-	}()
+	if a.scan.id == "" {
+		a.warmTables(ctx)
+	}
 	var m win.MSG
 	for win.GetMessage(&m, 0, 0, 0) > 0 {
 		win.TranslateMessage(&m)
@@ -527,6 +585,27 @@ func (a *app) run() error {
 	}
 	log.Print("stopped")
 	return nil
+}
+
+// Prefetch public, account-independent tables. No items are sent.
+func (a *app) warmTables(parent context.Context) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	a.scan.warming = cancel
+	a.scan.warmDone = ctx.Done()
+	go func() {
+		if _, err := a.engine.exchangeRates(ctx, "Currency"); err != nil {
+			log.Print("exchange unavailable")
+		} else {
+			log.Print("exchange ready")
+		}
+	}()
+	go func() {
+		if _, err := a.engine.radar(ctx); err != nil {
+			log.Print("market table unavailable")
+		} else {
+			log.Print("market table ready")
+		}
+	}()
 }
 func loadEngine(dir string) (*Engine, error) {
 	var e Engine
@@ -547,6 +626,14 @@ func loadEngine(dir string) (*Engine, error) {
 		stats, err := boundedRead(filepath.Join(dir, "jewels.json"), 1<<20)
 		if err != nil || json.Unmarshal(stats, &e.Jewels) != nil || len(e.Jewels) == 0 {
 			return nil, errors.New("check jewels.json")
+		}
+		if e.Config.SmartPricing && e.Config.OfficialMarket {
+			e.templates, err = loadModifierIndex(dir)
+			if err != nil {
+				log.Print("smart pricing unavailable: ", err)
+			} else {
+				log.Printf("smart pricing ready: %d templates", len(e.templates))
+			}
 		}
 	}
 	return &e, nil

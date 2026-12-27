@@ -12,9 +12,11 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// Keep no raw clipboard text in the model. In particular, seller notes,
-// account names and chat text must never become trade query parameters.
+// Keep only isolated numerical modifiers, never a raw clipboard payload.
+// Names and seller notes must never become model instructions or stat IDs.
 type Item struct {
+	trial                             *trialSpec
+	affixes                           []appraisalLine
 	itemKey, location                 string
 	visibleStats                      []string
 	jewel                             []jewelMod
@@ -69,6 +71,10 @@ func dec(s string) float64 {
 }
 func first(s string) float64 { return dec(number.FindString(strings.ReplaceAll(s, ",", ""))) }
 func parseItem(text string) (Item, bool) {
+	return parseWithIndex(text, nil)
+}
+
+func parseWithIndex(text string, index modifierIndex) (Item, bool) {
 	var none Item
 	if len(text) > 65536 || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
 		return none, false
@@ -103,6 +109,13 @@ func parseItem(text string) (Item, bool) {
 		return none, false
 	}
 	it.Name, it.Base = names[0], names[len(names)-1]
+	if it.Rarity == "currency" && len(names) == 1 && isTrial(it) {
+		it.trial = readTrial(lines[idx+1:])
+		if it.trial != nil {
+			it.Metrics["areaLevel"] = float64(it.trial.AreaLevel)
+			it.Metrics["trials"] = float64(it.trial.Count)
+		}
+	}
 	if it.Rarity == "gem" && len(names) == 1 && uncutRE.MatchString(key(it.Name)) {
 		it.Rarity = "currency"
 	}
@@ -116,6 +129,9 @@ func parseItem(text string) (Item, bool) {
 	}
 	var dmg, aps float64
 	for _, s := range lines[idx+1:] {
+		if itemNote(s) {
+			break
+		}
 		if s == "已汙染" || s == "已污染" || s == "腐化" || s == "已腐化" || s == "Corrupted" {
 			it.Corrupted = true
 		}
@@ -172,7 +188,15 @@ func parseItem(text string) (Item, bool) {
 	if dmg > 0 && aps > 0 {
 		it.Metrics["dps"] = dmg * aps
 	}
+	if index != nil && appraisalRarity(it) {
+		it.affixes = index.numericAffixes(lines[idx+1:], it.Advanced)
+	}
 	return it, true
+}
+
+func itemNote(s string) bool {
+	label, _, sep := strings.Cut(s, ":")
+	return strings.HasPrefix(s, "~") || sep && (label == "備註" || label == "註記" || strings.EqualFold(label, "Note"))
 }
 
 var metricLabels = map[string][]string{

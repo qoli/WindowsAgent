@@ -55,7 +55,8 @@ func (c cachedPrice) card(now time.Time, current string) (Card, bool) {
 		}
 	}
 	return Card{Source: "快取  ·  " + at.Local().Format("01/02 15:04:05") + "  ·  正在更新", Title: c.Title, Price: c.Price,
-		Detail: c.Detail, Reference: c.Reference, Note: c.Provider + "  ·  上次有效報價", CachedFrom: c.CheckID}, true
+		smartCache: strings.HasPrefix(c.Provider, "智能比價"),
+		Detail:     c.Detail, Reference: c.Reference, Note: c.Provider + "  ·  上次有效報價", CachedFrom: c.CheckID}, true
 }
 
 func (e *Engine) cached(ctx context.Context, it Item) (Card, bool) {
@@ -96,6 +97,16 @@ func (e *Engine) lookup(ctx context.Context, it Item, progress func(Card)) Card 
 	saved, hit := e.cached(ctx, it)
 	if ctx.Err() != nil {
 		return Card{}
+	}
+	if target, smart := e.smartTarget(it); smart {
+		if hit {
+			if !saved.smartCache {
+				saved.Source = "舊版歷史參考  ·  " + saved.Source
+				saved.Note = "尚未核對本次詞綴組合，請勿據此定價"
+			}
+			progress(saved)
+		}
+		return e.appraise(ctx, it, target, saved, progress)
 	}
 	var since time.Time
 	if hit {

@@ -50,10 +50,36 @@ var titlePattern = regexp.MustCompile(`^[\p{Han}A-Za-z0-9 .：:()（）·'’\-]
 var statPattern = regexp.MustCompile(`^[\p{Han}0-9 +%.,:：()\-]{2,86}$`)
 
 func (t *Tooltip) item(bases Catalog) (Item, bool) {
+	return t.observation(bases, nil)
+}
+
+func (t *Tooltip) observation(bases Catalog, templates modifierIndex) (Item, bool) {
 	if t == nil || !titlePattern.MatchString(t.Name) || !titlePattern.MatchString(t.Base) || len(t.Stats) > 14 {
 		return Item{}, false
 	}
 	if t.Rarity == "currency" {
+		if en, class := trialBase(t.Name); en != "" {
+			if t.Name != t.Base || t.Corrupted != nil || t.Stack != 1 || len(t.Stats) < 2 || len(t.Stats) > 3 {
+				return Item{}, false
+			}
+			switch t.Action {
+			case "stash", "shop", "inventory", "vendor":
+			default:
+				return Item{}, false
+			}
+			for _, text := range t.Stats {
+				if !statPattern.MatchString(text) || text == "--------" || itemNote(text) {
+					return Item{}, false
+				}
+			}
+			parts := []string{"物品種類: " + class, "稀有度: 通貨", t.Name, "--------"}
+			it, ok := parseItem(strings.Join(append(parts, t.Stats...), "\n"))
+			if !ok || it.trial == nil || (len(t.Stats) == 3) != (it.trial.Hint != "") {
+				return Item{}, false
+			}
+			_, ok = it.trialIdentity(bases)
+			return it, ok
+		}
 		switch t.Action {
 		case "uncut":
 			if !uncutRE.MatchString(key(t.Name)) || t.Stack != 1 {
@@ -92,7 +118,7 @@ func (t *Tooltip) item(bases Catalog) (Item, bool) {
 		}
 		parts = append(parts, v)
 	}
-	it, ok := parseItem(strings.Join(parts, "\n"))
+	it, ok := parseWithIndex(strings.Join(parts, "\n"), templates)
 	if !ok || it.Unidentified || it.Stack != 1 || it.Advanced {
 		return Item{}, false
 	}
@@ -118,7 +144,7 @@ func (t *Tooltip) item(bases Catalog) (Item, bool) {
 	// with the league table in Export.match. No nearest-name search.
 	if it.Rarity == "rare" {
 		base, found := bases.Resolve(it)
-		if !found || key(base.TW) != key(t.Base) || base.Group != "jewel" && len(filters(it, base)) == 0 {
+		if !found || key(base.TW) != key(t.Base) || base.Group != "jewel" && len(filters(it, base)) == 0 && !(smartGroup(base.Group) && len(it.affixes) > 0) {
 			return Item{}, false
 		}
 	}
@@ -180,14 +206,14 @@ func (e *Engine) readFrame(ctx context.Context, pid uint32, trigger string) (Ite
 	default:
 		return Item{}, "UNSURE"
 	}
-	it, ok := r.Tooltip.item(e.Bases)
+	it, ok := r.Tooltip.observation(e.Bases, e.templates)
 	if ok && (it.Rarity == "magic" || it.Rarity == "rare") {
 		e.identifyJewel(&it, r.Tooltip.Stats)
-		if base, found := e.Bases.Resolve(it); found && it.Rarity == "rare" && len(filters(it, base)) == 0 {
+		if base, found := e.Bases.Resolve(it); found && it.Rarity == "rare" && len(filters(it, base)) == 0 && !(smartGroup(base.Group) && len(it.affixes) > 0) {
 			ok = false
 		}
 	}
-	if ok && (it.Rarity == "currency" || it.Rarity == "unique") {
+	if ok && ((it.Rarity == "currency" && it.trial == nil) || it.Rarity == "unique") {
 		var v Variant
 		v, ok = e.variant(it)
 		if ok && it.Rarity == "currency" && v.BaseTW != "" {

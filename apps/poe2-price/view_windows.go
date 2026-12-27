@@ -45,7 +45,13 @@ func (c canvas) text(x, y, w, h, height, weight int32, rgb uint32, s string, ali
 		return
 	}
 	lf := win.LOGFONT{LfHeight: -c.u(height), LfWeight: weight, LfQuality: 5, LfCharSet: 1}
-	copy(lf.LfFaceName[:], utf16.Encode([]rune("Microsoft JhengHei UI")))
+	face := "Microsoft JhengHei UI"
+	if weight == priceWeight {
+		// JhengHei maps heavier weights back to its normal bold face.
+		// Use a true black cut for numbers and let GDI link CJK glyphs.
+		face = "Segoe UI Black"
+	}
+	copy(lf.LfFaceName[:], utf16.Encode([]rune(face)))
 	font := win.CreateFontIndirect(&lf)
 	if font == 0 {
 		return
@@ -67,19 +73,29 @@ func (c canvas) text(x, y, w, h, height, weight int32, rgb uint32, s string, ali
 }
 
 const panelW = 720
-const panelH = 226
+const priceWeight = 900
 const textLeft = 26
 const textRight = panelW - textLeft
 const lineW = textRight - textLeft
+const firstRow = 58
+const footerH = 48
 
 func dimensions(s Session) (int32, int32) {
 	if s.Card.Compact {
 		return 530, 50
 	}
-	if s.Card.Reference != "" {
-		return panelW, panelH + 32
+	height := int32(firstRow + footerH)
+	if v := s.Card.appraisal; v != nil && len(v.Rounds) > 0 {
+		for _, r := range v.Rounds {
+			height += r.layout(r.RequestID == v.SelectedRequestID).height()
+		}
+	} else {
+		height += singleLayout(s.Card).height()
 	}
-	return panelW, panelH
+	if s.Card.Reference != "" {
+		height += 34
+	}
+	return panelW, height
 }
 
 type palette struct {
@@ -128,7 +144,6 @@ func (c canvas) draw(s Session, now time.Time) {
 	const (
 		ivory = 0xfff3da
 		muted = 0xbcbcb9
-		blue  = 0xbac3f5
 		gold  = 0xdec69e
 	)
 	card := s.Card
@@ -138,27 +153,146 @@ func (c canvas) draw(s Session, now time.Time) {
 	if card.Compact {
 		c.text(textLeft, 1, 77, 48, 20, 700, gold, card.Shortcut, win.DT_LEFT)
 		c.box(111, 15, 1, 20, 0x5a544b)
-		c.text(129, 1, width-129-textLeft, 48, 22, 700, ivory, card.Price, win.DT_LEFT)
+		c.text(129, 1, width-129-textLeft, 48, 22, 700, ivory, card.Price, win.DT_RIGHT)
 		return
 	}
-	c.text(textLeft, 0, lineW, 50, 28, 700, p.title, card.Title, win.DT_LEFT)
-	c.text(textLeft, 55, lineW, 30, 19, 500, 0xc5bcae, card.Source, win.DT_LEFT)
-	mainColor := uint32(ivory)
-	if card.Notice {
-		mainColor = 0xffcfb3
-	}
-	if first, second, ok := strings.Cut(card.Price, "\n"); ok {
-		c.text(textLeft, 83, lineW, 29, 24, 700, mainColor, first, win.DT_LEFT)
-		c.text(textLeft, 112, lineW, 29, 24, 700, mainColor, second, win.DT_LEFT)
+	if card.appraisal != nil && len(card.appraisal.Rounds) > 0 {
+		c.heading(card.Title, card.Source, p)
+		c.drawAppraisal(card)
 	} else {
-		c.text(textLeft, 82, lineW, 57, 40, 700, mainColor, card.Price, win.DT_LEFT)
+		single := singleLayout(card)
+		c.heading(card.Title, single.method, p)
+		c.drawSingle(card, single)
 	}
-	c.text(textLeft, 137, lineW, 34, 22, 600, blue, card.Detail, win.DT_LEFT)
-	c.text(textLeft, 169, lineW, 34, 20, 500, gold, card.Reference, win.DT_LEFT)
+	if card.Reference != "" {
+		c.drawReference(card.Reference, h-footerH-34)
+	}
 	c.text(textLeft, h-45, lineW-88, 43, 18, 500, muted, card.Note, win.DT_LEFT)
 	if !s.Loading {
 		duration := max(time.Duration(0), s.Until.Sub(now))
 		c.text(textRight-80, h-45, 80, 43, 18, 600, muted, fmt.Sprintf("%d 秒", (duration+time.Second-1)/time.Second), win.DT_RIGHT)
+	}
+}
+
+// Keep the same two outer edges for the title, prices, timestamps and timer.
+// Reserve less of the name strip for a short capture method.
+func (c canvas) heading(title, source string, p palette) {
+	var w int32
+	if source != "" {
+		w = min(284, int32(len([]rune(source)))*19+4)
+		c.text(textRight-w, 0, w, 50, 18, 500, 0xd8cebb, source, win.DT_RIGHT)
+		w += 18
+	}
+	c.text(textLeft, 0, lineW-w, 50, 28, 700, p.title, title, win.DT_LEFT)
+}
+
+type singleQuote struct {
+	source, method               string
+	lines                        []string
+	lineHeight, fontSize, weight int32
+}
+
+func singleLayout(card Card) singleQuote {
+	source, method, _ := strings.Cut(card.Source, "   ·   ")
+	q := singleQuote{source: strings.TrimSpace(source), method: strings.TrimSpace(method),
+		lines: strings.Split(card.Price, "\n"), lineHeight: 60, fontSize: 46, weight: priceWeight}
+	if card.Notice || card.appraisal != nil || !strings.ContainsAny(card.Price, "0123456789") {
+		q.fontSize, q.lineHeight, q.weight = 30, 48, 700
+	} else if len(q.lines) > 1 {
+		q.fontSize, q.lineHeight = 32, 43
+	}
+	return q
+}
+
+func (q singleQuote) height() int32 { return int32(len(q.lines))*q.lineHeight + 40 }
+
+// A black en dash can touch both adjacent figures at small sizes. Only
+// change the on-screen string; the original range is stored verbatim.
+func priceLine(s string) string {
+	return strings.ReplaceAll(strings.TrimSuffix(s, "、"), "–", "\u2009–\u2009")
+}
+
+func (c canvas) drawSingle(card Card, q singleQuote) {
+	priceColor := uint32(0xfff3da)
+	if card.Notice {
+		priceColor = 0xffcfb3
+	}
+	// Allow the source and amount to share a line without either running
+	// through the other. The following detail line has the entire width.
+	w := min(int32(280), int32(len([]rune(q.source)))*21+4)
+	c.text(textLeft, firstRow, w, q.lineHeight, 21, 700, 0xdec69e, q.source, win.DT_LEFT)
+	y := int32(firstRow)
+	for _, line := range q.lines {
+		c.text(textLeft+w+14, y, lineW-w-14, q.lineHeight, q.fontSize, q.weight, priceColor, priceLine(line), win.DT_RIGHT)
+		y += q.lineHeight
+	}
+	c.text(textLeft, y, lineW, 32, 22, 600, 0xbac3f5, card.Detail, win.DT_LEFT)
+}
+
+func referenceParts(reference string) (string, string) {
+	const separator = "  ·  "
+	split := strings.LastIndex(reference, separator)
+	if split < 0 {
+		return reference, ""
+	}
+	left, right := strings.TrimSpace(reference[:split]), strings.TrimSpace(reference[split+len(separator):])
+	// The exchange and the older Radar format both put the amount first.
+	if strings.HasPrefix(left, "估值約 ") {
+		return right, left
+	}
+	if amount, ok := strings.CutPrefix(left, "Radar   "); ok {
+		return "Radar" + separator + right, amount
+	}
+	return left, right
+}
+
+func (c canvas) drawReference(reference string, y int32) {
+	left, right := referenceParts(reference)
+	if right == "" {
+		c.text(textLeft, y, lineW, 30, 20, 600, 0xdec69e, left, win.DT_LEFT)
+		return
+	}
+	w := min(int32(330), int32(len([]rune(left)))*19+6)
+	c.text(textLeft, y, w, 30, 18, 500, 0xc5bcae, left, win.DT_LEFT)
+	c.text(textLeft+w+12, y, lineW-w-12, 30, 22, 700, 0xdec69e, priceLine(right), win.DT_RIGHT)
+}
+
+func (c canvas) drawAppraisal(card Card) {
+	const captionLeft, priceLeft = 121, 352
+	v := card.appraisal
+	y := int32(firstRow)
+	for i, r := range v.Rounds {
+		row := r.layout(r.RequestID == v.SelectedRequestID)
+		if i > 0 {
+			c.box(textLeft, y-5, lineW, 1, 0x302f2e)
+		}
+		label := fmt.Sprintf("第 %d 組", r.Attempt)
+		labelColor, priceColor := uint32(0xc5bcae), uint32(0xe7e4de)
+		weight := int32(priceWeight)
+		if r.RequestID == v.SelectedRequestID {
+			label = "主參考"
+			labelColor, priceColor = 0xf5d49c, 0xfff3da
+		} else if r.RequestID == v.ComparisonOnlyID {
+			label = "寬鬆參考"
+			labelColor = 0xdec69e
+		} else if !row.quoted {
+			priceColor = 0xc6c3bd
+			weight = 500
+		}
+		c.text(textLeft, y, captionLeft-textLeft-8, row.priceHeight, 20, 700, labelColor, label, win.DT_LEFT)
+		c.text(captionLeft, y, priceLeft-captionLeft-10, row.priceHeight, 18, 500, 0xd3cdc5, r.caption(), win.DT_LEFT)
+		yy := y
+		for _, price := range row.prices {
+			c.text(priceLeft, yy, textRight-priceLeft, row.priceHeight, row.priceSize, weight, priceColor, priceLine(price), win.DT_RIGHT)
+			yy += row.priceHeight
+		}
+		stampLeft := textRight - row.stampWidth
+		c.text(stampLeft, yy, row.stampWidth, 27, 17, 500, 0xbcbcb9, r.sampledTime(), win.DT_RIGHT)
+		for _, detail := range row.conditions {
+			c.text(textLeft, yy, stampLeft-textLeft-10, 27, 20, 500, 0xbac3f5, detail, win.DT_LEFT)
+			yy += 27
+		}
+		y += row.height()
 	}
 }
 
@@ -200,9 +334,9 @@ func (a *app) position() {
 		a.hide("bounds")
 		return
 	}
-	a.scale = min(max(int32(78), r.Bottom*100/1296), int32(165), r.Right*96/panelW)
-	c := canvas{pct: a.scale}
 	pw, ph := dimensions(a.state)
+	a.scale = min(max(int32(78), r.Bottom*100/1296), int32(165), r.Right*96/panelW, r.Bottom*98/(ph+72))
+	c := canvas{pct: a.scale}
 	w, height := c.u(pw), c.u(ph)
 	x := pt.X + (r.Right-w)/2
 	y := pt.Y + r.Bottom - height - c.u(72)

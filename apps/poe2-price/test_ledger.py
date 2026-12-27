@@ -213,7 +213,7 @@ class LedgerTests(unittest.TestCase):
             ),
             ("cancelled", "exit"),
         )
-        self.assertEqual(self.one("pragma user_version"), (2,))
+        self.assertEqual(self.one("pragma user_version"), (4,))
         self.assertEqual(self.one("select count(*) from records"), (5,))
 
     def test_partial_and_incomplete_conversions(self):
@@ -251,6 +251,122 @@ class LedgerTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError), self.db:
             self.j.store.rates("Test", timestamp(), {"exalted": -1})
+
+    def smart_reply(self, i, **changes):
+        args = dict(
+            provider="official",
+            smart=True,
+            planId=uid(90),
+            attempt=i - 1,
+            requestId=uid(i + 100),
+            partial=False,
+            total=45,
+            comparable=5,
+            sampledAt=int(START.timestamp()),
+            reused=True,
+            rates={"exalted": 0.01},
+            ratesAt=timestamp(-10),
+            offers=[dict(Amount=n, Currency="exalted") for n in (5, 1, 3, 2, 4)],
+        )
+        return event(i, 1, "response", **dict(args, **changes))
+
+    def smart_display(self, **changes):
+        args = dict(
+            provider="智能比價 · 進階",
+            smart=True,
+            title="測試",
+            price="2–4 E",
+            planId=uid(90),
+            selectedRequestId=uid(102),
+        )
+        return event(6, 1, "display", **dict(args, **changes))
+
+    def test_reviewed_round_evidence_and_original_rate_survive_reordering(self):
+        self.add(copy(1), self.smart_display(), self.smart_reply(3))
+        self.assertIsNone(self.one("select response_id from snapshots")[0])
+        self.assertEqual(
+            self.j.store.cached(
+                "Test", "clipboard", clipboard_key(RAW), micros(timestamp(10)), uid(10)
+            ),
+            {"hit": False},
+        )
+        self.add(self.smart_reply(2), self.smart_reply(4, partial=True))
+        with self.db:
+            self.j.store.rates("Test", timestamp(12), {"exalted": 0.9})
+        self.assertEqual(
+            self.one(
+                "select response_id,estimated_d,conversion_at from valued_snapshots"
+            ),
+            (uid(2), 0.03, timestamp(-10)),
+        )
+        self.assertEqual(
+            self.one(
+                "select low_d,high_d,comparable from reviewed_rounds where response_id=?",
+                (uid(2),),
+            ),
+            (0.02, 0.04, 5),
+        )
+        self.assertEqual(
+            self.one(
+                "select group_concat(amount) from (select amount from offers where response_id=? order by position)",
+                (uid(2),),
+            ),
+            ("5.0,1.0,3.0,2.0,4.0",),
+        )
+        hit = self.j.store.cached(
+            "Test", "clipboard", clipboard_key(RAW), micros(timestamp(10)), uid(10)
+        )
+        self.assertEqual(micros(hit["displayAt"]), int(START.timestamp()) * 1_000_000)
+        self.assertFalse(
+            self.j.store.cached(
+                "Test",
+                "clipboard",
+                clipboard_key(RAW),
+                micros(timestamp(48 * 3600 + 1)),
+                uid(10),
+            )["hit"]
+        )
+
+    def test_no_estimate_for_extras_missing_rates_or_mismatched_selection(self):
+        reply = self.smart_reply(2, comparable=4)
+        reply["details"]["offers"][2]["Extra"] = True
+        self.add(copy(1), reply, self.smart_display())
+        self.assertEqual(
+            self.one("select response_id,estimated_d from valued_snapshots"),
+            (uid(2), None),
+        )
+        self.add(self.smart_reply(3, rates={}))
+        with self.db:
+            self.j.store.rates("Test", timestamp(5), {"exalted": 0.2})
+        self.assertEqual(
+            self.one(
+                "select median_d from sample_values where response_id=?", (uid(3),)
+            ),
+            (None,),
+        )
+        other = self.smart_display(planId=uid(91))
+        other.update(id=uid(7), at=timestamp(7))
+        self.add(other)
+        self.assertIsNone(self.one("select response_id from snapshots")[0])
+
+    def test_v3_upgrade_does_not_change_manual_evidence(self):
+        self.priced(1)
+        before = list(
+            map(tuple, self.db.execute("select * from records order by event_id"))
+        )
+        self.db.executescript(
+            "DROP VIEW sample_values; DROP TABLE reviewed_rounds; PRAGMA user_version=3;"
+        )
+        self.reopen()
+        self.assertEqual(self.one("pragma user_version"), (4,))
+        self.assertEqual(self.one("select count(*) from reviewed_rounds"), (0,))
+        self.assertEqual(
+            list(
+                map(tuple, self.db.execute("select * from records order by event_id"))
+            ),
+            before,
+        )
+        self.assertEqual(self.one("select sample_count from valued_snapshots"), (4,))
 
     def test_cache_lookup_always_uses_the_last_success(self):
         self.priced(1)

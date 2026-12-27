@@ -38,7 +38,10 @@ ACTIONS = {
 STAT = re.compile(
     r"(?:(?:護甲值?|能量護盾|閃避值|精魂|暴擊率|暴擊機率|每秒攻擊次數):[0-9,.]+%?"
     r"|(?:物理|火焰|冰冷|閃電|混沌)傷害:[0-9,]+(?:到|至|-)[0-9,]+"
-    r"|\+\d+(?:\(\d+-\d+\))?(?:最大生命|%(?:火焰|冰冷|閃電|全元素|全部元素|所有元素)抗性)"
+    r"|\+\d{1,4}(?:\(\d+-\d+\))?(?:最大生命|最大魔力|精魂|%(?:火焰|冰冷|閃電|混沌|全元素|全部元素|所有元素)抗性)"
+    r"|\+\d{1,2}全部[\u3400-\u9fff]{0,8}技能(?:寶石)?等級"
+    r"|全部[\u3400-\u9fff]{0,8}技能(?:寶石)?的?等級\+\d{1,2}"
+    r"|(?:攻擊)?附加\d{1,4}至\d{1,4}(?:物理|火焰|冰冷|閃電|混沌)傷害"
     r"|(?:品質:\+?\d{1,2}%|物品等級:\d{1,2}|\+\d{1,3}點(?:力量|敏捷|智慧))"
     r"|[\u3400-\u9fff]{0,10}(?:增加|穿透)\d{1,3}%[\u3400-\u9fff]{1,14}"
     r"|增加\d+(?:\(\d+-\d+\))?%移動速度)"
@@ -47,6 +50,8 @@ TEXT = re.compile(r"[\u3400-\u9fffA-Za-z0-9:'’·()\-]{2,44}")
 STACK = re.compile(r"堆疊數量:([1-9]\d{0,5})/[1-9]\d{0,5}")
 RECIPE = re.compile(r"([1-9]\d{0,3})[xX×]([\u3400-\u9fff]{2,24})")
 UNCUT = re.compile(r"未切割的(技能|精魂|輔助)寶石\(等級([1-9]\d?)\)")
+TRIAL_PROPERTY = re.compile(r"(?:區域等級|試煉數量):(?:[1-9][0-9]?|100)")
+TRIAL_HINTS = {"怯懦", "勝利", "致命"}
 
 
 def norm(s):
@@ -344,6 +349,49 @@ class Reader:
                 return None
         return int(match[1])
 
+    def trial(self, frame, lines, cx, y, title):
+        action = select_action(lines, cx, y)
+        if not action or action[0] not in ("stash", "inventory", "shop", "vendor"):
+            raise Reject("UNSURE")
+        fields = {}
+        hint = None
+        for line in lines:
+            if abs(line.center[0] - cx) > 45 or not y + 51 < line.center[1] < min(
+                y + 195, action[1] - 15
+            ):
+                continue
+            text = norm(line.text)
+            if text in TRIAL_HINTS:
+                if (
+                    hint
+                    or title != "最後通牒雕刻"
+                    or text != self.confirm(frame, line, 0.93)
+                ):
+                    raise Reject("UNSURE")
+                hint = text
+            elif text.startswith(("區域等級", "試煉數量")):
+                label = text.partition(":")[0]
+                if (
+                    label in fields
+                    or not TRIAL_PROPERTY.fullmatch(text)
+                    or text != self.confirm(frame, line, 0.93, count=True)
+                ):
+                    raise Reject("UNSURE")
+                fields[label] = text
+        if set(fields) != {"區域等級", "試煉數量"}:
+            raise Reject("UNSURE")
+        stats = [fields["區域等級"], fields["試煉數量"]]
+        if hint:
+            stats.append(hint)
+        return dict(
+            name=title,
+            base=title,
+            rarity="currency",
+            stack=1,
+            stats=stats,
+            action=action[0],
+        )
+
     def currency(self, im, frame, lines, cx, y, w):
         import numpy as np
 
@@ -357,6 +405,8 @@ class Reader:
         title = self.confirm(frame, names[0], 0.90)
         if not TEXT.fullmatch(title):
             return None
+        if title in ("巨靈之幣", "最後通牒雕刻"):
+            return self.trial(frame, lines, cx, y, title)
         if gem := UNCUT.fullmatch(title):
             # Uncut gems have a tier in their name and no stack fraction.
             # Check the level against the description when one is shown.
@@ -415,6 +465,8 @@ class Reader:
                 raise Reject("UNSURE")
             titles.append(text)
         name, base = titles[0], titles[-1]
+        if name in ("巨靈之幣", "最後通牒雕刻") and rarity == "normal":
+            return self.trial(frame, lines, cx, y, name)
         # A Traditional/Simplified glyph variant, never edit distance.
         if rarity == "unique":
             name = name.replace("凛", "凜")

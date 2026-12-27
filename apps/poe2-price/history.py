@@ -6,6 +6,7 @@ from ledger import Ledger, stamp, open_readonly
 import json
 import os
 import re
+import time
 
 STATE = Path.home() / ".local/state/poe2-price"
 HEADER = re.compile(
@@ -100,7 +101,7 @@ class Journals:
                 (path.name, current.st_ino, f.tell()),
             )
 
-    def validate(self, row, expected, existing=False):
+    def _identity(self, row, expected, existing=False):
         if (
             not isinstance(row, dict)
             or row.get("id") != expected
@@ -110,17 +111,27 @@ class Journals:
             or (not existing and row.get("league") != self.league)
         ):
             raise ValueError("history identity")
+
+    @staticmethod
+    def _item(row):
+        if (
+            not isinstance(row["raw"], str)
+            or len(row["raw"].encode()) > 65536
+            or "\0" in row["raw"]
+            or not HEADER.match(row["raw"])
+        ):
+            raise ValueError("not an item copy")
+        stamp(row["copiedAt"])
+
+    def validate(self, row, expected, existing=False):
+        self._identity(row, expected, existing)
         if "raw" in row:
             if (
                 set(row) != {"raw", "id", "source", "copiedAt", "league"}
                 or row["source"] != "clipboard"
-                or not isinstance(row["raw"], str)
-                or len(row["raw"].encode()) > 65536
-                or "\0" in row["raw"]
-                or not HEADER.match(row["raw"])
             ):
                 raise ValueError("not an item copy")
-            stamp(row["copiedAt"])
+            self._item(row)
             name = "items.jsonl"
         else:
             if (
@@ -166,8 +177,35 @@ class Journals:
                 (name, inode, position),
             )
 
-    def drain(self, channel):
-        folder = channel.root + "/pending/"
+    def append_scan(self, row, expected):
+        self._identity(row, expected)
+        if (
+            set(row)
+            != {"id", "copiedAt", "source", "league", "raw", "invocationId", "outcome"}
+            or row["source"] != "poe2/snapshot"
+            or row["outcome"] != "copy_only"
+            or not isinstance(row["invocationId"], str)
+            or not re.fullmatch("act_[a-f0-9]{32}", row["invocationId"])
+        ):
+            raise ValueError("invalid snapshot copy")
+        self._item(row)
+        self.store.scan_copy(row)
+
+    def drain(self, channel, *, scans=True):
+        # Manual lookups always have priority over archival backlog.
+        done = self._drain(channel, "pending", self.append, 12)
+        if done or not scans:
+            return done
+        return self._drain(
+            channel,
+            "scan-pending",
+            self.append_scan,
+            8,
+            deadline=time.monotonic() + 0.16,
+        )
+
+    def _drain(self, channel, directory, append, limit, deadline=None):
+        folder = channel.root + "/" + directory + "/"
         listing = channel.send(f'-@ls -ln "{folder}"')
         candidates = []
         for line in listing.splitlines():
@@ -184,7 +222,9 @@ class Journals:
             ):
                 candidates.append((name, match[1], int(parts[4])))
         done = 0
-        for name, token, length in sorted(candidates)[:12]:
+        for name, token, length in sorted(candidates)[:limit]:
+            if done and deadline is not None and time.monotonic() >= deadline:
+                break
             tmp = channel.scratch / "event"
             tmp.unlink(missing_ok=True)
             channel.send(f'-@get "{folder}{name}" event')
@@ -195,7 +235,7 @@ class Journals:
                     data = f.read(length + 1)
                 if len(data) != length:
                     continue
-                self.append(json.loads(data), token)
+                append(json.loads(data), token)
             except (ValueError, TypeError, RecursionError):
                 print("Invalid history record, left pending", flush=True)
                 continue

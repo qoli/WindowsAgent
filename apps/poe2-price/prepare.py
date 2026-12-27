@@ -70,6 +70,83 @@ def jewel_index(data):
     return index
 
 
+def appraisal_index(data, entries):
+    """Compile shared templates. Only the Mac resolves market stat IDs."""
+    official = {
+        x["id"]: x["text"]
+        for group in json.loads(data["data/poe2/trade/intl/stats.json"])["result"]
+        if group["id"] == "explicit"
+        for x in group["entries"]
+        if not x.get("option")
+    }
+    classes = {}
+    for x in entries:
+        category = (x.get("craftable") or {}).get("category")
+        if x.get("namespace") == "ITEM" and category and x.get("refName"):
+            classes.setdefault(x["refName"], set()).add(category)
+    pool = {}
+    for line in data["data/poe2/cmn-Hant/stats.ndjson"].splitlines():
+        if not line:
+            continue
+        entry = json.loads(line)
+        trade = entry.get("trade") or {}
+        ids = (trade.get("ids") or {}).get("explicit") or []
+        ref = entry.get("ref") or ""
+        if (
+            not ids
+            or set(trade) != {"ids"}
+            or entry.get("better") != 1
+            or any(not re.fullmatch(r"explicit\.stat_[0-9]{1,10}", i) for i in ids)
+        ):
+            continue
+        stats = [i for i in ids if official.get(i) == ref]
+        local = [i for i in ids if official.get(i) == ref + " (Local)"]
+        # The two Spirit entries have the same intl text. The non-weapon
+        # armour roll was checked against explicit hashes in fetched items.
+        if ref == "# to Spirit" and set(stats) == {
+            "explicit.stat_3981240776",
+            "explicit.stat_2704225257",
+        }:
+            stats = ["explicit.stat_3981240776"]
+        if len(stats) != 1 or len(local) > 1:
+            continue
+        for m in entry.get("matchers", []):
+            if set(m) != {"string"}:
+                continue
+            template = "".join(unicodedata.normalize("NFKC", m["string"]).split())
+            template = template.replace("+#", "#")
+            # Two rolls are admitted only for damage ranges. Their protocol
+            # value is the mean, never a bare minimum-hit value.
+            if (
+                not re.fullmatch(r"[\u3400-\u9fff#%,.]+", template)
+                or not 2 <= len(template) <= 48
+                or template.count("#") != ref.count("#")
+                or not (
+                    ref.count("#") == 1
+                    or (
+                        ref.count("#") == 2
+                        and "#至#" in template
+                        and "# to #" in ref
+                        and "damage" in ref.lower()
+                    )
+                )
+            ):
+                continue
+            pool.setdefault(template, set()).add(
+                (stats[0], local[0] if local else "", ref)
+            )
+    return {
+        "revision": COMMIT,
+        "categories": {k: next(iter(v)) for k, v in classes.items() if len(v) == 1},
+        "modifiers": {
+            k: {"stat": s, "local": loc, "ref": ref}
+            for k, v in pool.items()
+            if len(v) == 1
+            for s, loc, ref in v
+        },
+    }
+
+
 def prepare(source, dest):
     with zipfile.ZipFile(source) as archive:
         if archive.comment.decode() != COMMIT:
@@ -107,6 +184,12 @@ def prepare(source, dest):
     if len(pairs) < 500:
         raise ValueError("Unexpectedly small index")
     dest.mkdir(exist_ok=True, parents=True)
+    vocabulary = appraisal_index(data, entries)
+    if len(vocabulary["modifiers"]) < 250:
+        raise ValueError("Incomplete appraisal vocabulary")
+    (dest / "appraisal.json").write_text(
+        json.dumps(vocabulary, ensure_ascii=False, sort_keys=True), encoding="utf8"
+    )
     mods = jewel_index(data)
     (dest / "jewels.json").write_text(
         json.dumps(mods, ensure_ascii=False), encoding="utf8"

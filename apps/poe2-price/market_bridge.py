@@ -6,6 +6,7 @@ search, arbitrary stat ID, or path from the PC. No listener or cookie export.
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
+from datetime import datetime
 import fcntl
 import json
 import math
@@ -34,6 +35,8 @@ STATS = {
     "ms": "explicit.stat_2250533757",
 }
 EQUIPMENT = {"dps", "ar", "es", "ev", "spirit", "crit"}
+TRIAL_BASES = {"Djinn Barya", "Inscribed Ultimatum"}
+TRIAL_HINTS = {"Victorious", "Cowardly", "Deadly"}
 
 
 def require(condition):
@@ -42,11 +45,18 @@ def require(condition):
 
 
 def build(
-    req, league, known, variants=frozenset(), jewel_bases=frozenset(), jewel_ids=None
+    req,
+    league,
+    known,
+    variants=frozenset(),
+    jewel_bases=frozenset(),
+    jewel_ids=None,
+    *,
+    reviewed=None,
 ):
     require(
         isinstance(req, dict)
-        and set(req) - {"name", "anyCorruption"}
+        and set(req) - {"name", "anyCorruption", "trial"}
         == {
             "id",
             "at",
@@ -62,10 +72,50 @@ def build(
     require(type(req["at"]) is int and -4 <= time.time() - req["at"] < 14)
     require(req["league"] == league and isinstance(req["base"], str))
     rarity = req["rarity"]
+    if "trial" in req or req["base"] in TRIAL_BASES:
+        require(reviewed is None and rarity == "currency")
+        require(req["base"] in TRIAL_BASES and req["base"] in known)
+        require(
+            req["filters"] is None
+            and req["corrupted"] is False
+            and req["unidentified"] is False
+        )
+        require("name" not in req and "anyCorruption" not in req)
+        spec = req.get("trial")
+        require(
+            isinstance(spec, dict) and set(spec) - {"hint"} == {"areaLevel", "count"}
+        )
+        require(
+            all(
+                type(spec[k]) is int and 1 <= spec[k] <= 100
+                for k in ("areaLevel", "count")
+            )
+        )
+        if "hint" in spec:
+            require(
+                req["base"] == "Inscribed Ultimatum"
+                and isinstance(spec["hint"], str)
+                and spec["hint"] in TRIAL_HINTS
+            )
+        level = spec["areaLevel"]
+        return {
+            "league": league,
+            "query": {
+                "status": {"option": "securable"},
+                "type": req["base"],
+                "filters": {
+                    "misc_filters": {
+                        "filters": {"area_level": {"min": level, "max": level}}
+                    }
+                },
+            },
+            "limit": 10 if "hint" in spec else 5,
+            "sort": {"price": "asc"},
+        }
     if rarity in ("unique", "gem"):
         require(isinstance(req.get("name", ""), str))
         require((rarity, req.get("name", ""), req["base"]) in variants)
-        require(not req["filters"])
+        require(not req["filters"] or (rarity == "unique" and reviewed is not None))
     else:
         require(rarity in ("rare", "magic", "normal") and req["base"] in known)
     require(rarity == "unique" or ("anyCorruption" not in req and "name" not in req))
@@ -94,6 +144,10 @@ def build(
         }
     filters = [] if req["filters"] is None else req["filters"]
     require(isinstance(filters, list) and len(filters) <= 3)
+    if reviewed is not None:
+        # Only the local planner passes this side input. Never deserialize an
+        # official ID, comparison mode, or arbitrary query supplied by Windows.
+        require(filters and not req["unidentified"] and not req.get("anyCorruption"))
     equipped, stats, seen = {}, [], set()
     for f in filters:
         require(isinstance(f, dict) and set(f) == {"key", "min"})
@@ -102,7 +156,11 @@ def build(
             type(n) is int and 0 < n <= 50000 and isinstance(k, str) and k not in seen
         )
         seen.add(k)
-        if k in STATS:
+        if reviewed is not None:
+            require(k in reviewed and n <= reviewed[k])
+        if reviewed is not None and re.fullmatch("x[0-9]{1,10}", k):
+            stats.append({"id": "explicit.stat_" + k[1:], "value": {"min": n}})
+        elif k in STATS:
             stats.append({"id": STATS[k], "value": {"min": n}})
         elif jewel_ids and k in jewel_ids:
             require(
@@ -126,7 +184,35 @@ def build(
     return {"league": league, "query": query, "limit": 5, "sort": {"price": "asc"}}
 
 
-def market(payload):
+def trial_matches(item, base, spec):
+    """Exact area is server-filtered. Check the trial properties on each listing."""
+    require(
+        isinstance(item, dict)
+        and item.get("baseType") == base
+        and item.get("typeLine") == base
+    )
+    require(not item.get("corrupted") and not item.get("explicitMods"))
+    fields = {}
+    require(isinstance(item.get("properties"), list))
+    for prop in item["properties"]:
+        require(isinstance(prop, dict))
+        label, values = prop.get("name"), prop.get("values")
+        require(isinstance(label, str) and label not in fields)
+        require(
+            isinstance(values, list) and len(values) == 1 and isinstance(values[0], str)
+        )
+        fields[label] = values[0]
+    require(set(fields) - {""} == {"Area Level", "Number of Trials"})
+    require(fields["Area Level"] == str(spec["areaLevel"]))
+    require(re.fullmatch(r"[1-9][0-9]?|100", fields["Number of Trials"]))
+    if "" in fields:
+        require(base == "Inscribed Ultimatum" and fields[""] in TRIAL_HINTS)
+    return fields["Number of Trials"] == str(spec["count"]) and fields.get(
+        ""
+    ) == spec.get("hint")
+
+
+def market(payload, comparison=None, *, trial=None):
     """Project just the question's listing sample. Discard sellers, IDs and travel data."""
     p = subprocess.run(
         [str(HARNESS), "market"],
@@ -138,6 +224,13 @@ def market(payload):
     if p.returncode:
         error = json.loads(p.stderr)["error"]
         code = str(error["code"])
+        if re.fullmatch("[A-Z0-9_]{1,64}", code):
+            bucket = error.get("bucket")
+            log(
+                "Market client "
+                + code
+                + (" " + bucket if bucket in ("fetch", "search") else "")
+            )
         kind = (
             "LIMIT"
             if "RATE" in code or "COOLDOWN" in code
@@ -158,8 +251,23 @@ def market(payload):
         isinstance(data["listings"], list) and len(data["listings"]) <= payload["limit"]
     )
     offers = []
+    excluded = 0
+    checked = comparison is not None or trial is not None
     for row in data["listings"]:
+        if checked and isinstance(row, dict) and row.get("gone"):
+            # The listing disappeared after search. Its price is stale and
+            # the resulting incomplete sample cannot trigger a wider query.
+            log("Listing no longer available")
+            continue
         require(isinstance(row, dict) and not row.get("gone"))
+        if trial is not None:
+            try:
+                if not trial_matches(row.get("item"), payload["query"]["type"], trial):
+                    excluded += 1
+                    continue
+            except ValueError:
+                log("Incomplete trial evidence")
+                continue
         price = row.get("price") or {}
         require(isinstance(price, dict))
         amount, currency = price.get("amount"), price.get("currency")
@@ -170,12 +278,41 @@ def market(payload):
             and isinstance(currency, str)
             and re.fullmatch("[a-z0-9-]{1,38}", currency)
         ):
-            offers.append({"amount": amount, "currency": currency})
-    return {
-        "offers": offers,
+            offer = {"amount": amount, "currency": currency}
+            if comparison is not None:
+                try:
+                    if comparison.extra(row.get("item")):
+                        offer["extra"] = True
+                except (ValueError, TypeError, KeyError):
+                    # Missing item evidence is a partial round, not a network
+                    # failure or a complete response with zero matches.
+                    log("Incomplete listing evidence")
+                    continue
+            offers.append(offer)
+    result = {
+        "offers": offers[:5],
         "total": data["total"],
-        "partial": data["coverage"] != "complete" or len(offers) != data["returned"],
+        "partial": data["coverage"] != "complete"
+        or len(offers) + excluded != data["returned"]
+        or (
+            checked
+            and (
+                len(offers) + excluded != min(payload["limit"], data["total"])
+                or len(offers) + excluded != len(data["listings"])
+                or bool(data.get("missingIds"))
+                or bool(data.get("goneIds"))
+            )
+        ),
     }
+    if trial is not None:
+        timestamp = data.get("searchedAt")
+        require(isinstance(timestamp, str))
+        sampled = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        require(sampled.tzinfo is not None)
+        result.update(
+            sampledAt=int(sampled.timestamp()), examined=len(data["listings"])
+        )
+    return result
 
 
 class Channel:
@@ -212,11 +349,18 @@ class Channel:
         self.child.stdin.write((command + "\n@pwd\n").encode())
         self.child.stdin.flush()
         stop = time.monotonic() + 6
+        # A full 1,024-entry archive listing includes every absolute path.
+        # Keep the smaller reply bound for normal lookups and transfers.
+        limit = (
+            1024 * 1024
+            if command == f'-@ls -ln "{self.root}/scan-pending/"'
+            else 256 * 1024
+        )
         while b"Remote working directory: " not in self.buf or not self.buf.endswith(
             b"\n"
         ):
             if (
-                len(self.buf) > 256 * 1024
+                len(self.buf) > limit
                 or not select.select(
                     [self.master], [], [], max(0, stop - time.monotonic())
                 )[0]
@@ -243,7 +387,7 @@ class Channel:
             not info.startswith("-")
             or len(parts) < 5
             or not parts[4].isdigit()
-            or not 1 <= int(parts[4]) <= 2048
+            or not 1 <= int(parts[4]) <= 16384
         ):
             raise OSError("unable to stat query")
         dest = self.scratch / "in"
@@ -252,9 +396,9 @@ class Channel:
         if not dest.exists():
             return None
         with dest.open("rb") as fp:
-            body = fp.read(2049)
+            body = fp.read(16385)
         dest.unlink()
-        require(len(body) <= 2048)
+        require(len(body) <= 16384)
         try:
             return json.loads(body)
         except (ValueError, RecursionError):
@@ -333,7 +477,7 @@ class MarketWorker:
     def poll(self, req, channel, now):
         if not self.active or not self.active[1].done():
             return
-        original, task = self.active
+        original, task, comparison = self.active
         self.active = None
         try:
             result = task.result()
@@ -344,16 +488,26 @@ class MarketWorker:
             OSError,
             OverflowError,
             subprocess.TimeoutExpired,
-        ):
+        ) as err:
+            log("Market worker " + type(err).__name__)
             result = {"error": "MARKET"}
         if result.get("wait"):
             self.limited_until = now + result["wait"]
         log(result.get("error", "sample " + str(len(result.get("offers", [])))))
         if req == original and now - original["at"] < 15:
+            if comparison is not None:
+                result = comparison.finish(result, now)
             channel.reply(original, result)
 
-    def submit(self, req, payload, channel, now):
+    def submit(self, req, payload, channel, now, comparison=None):
+        if comparison is not None:
+            hit = comparison.cached(now)
+            if hit is not None:
+                channel.reply(req, hit)
+                return True
         if now < self.limited_until:
+            if comparison is not None:
+                comparison.stop()
             channel.reply(
                 req, {"error": "LIMIT", "wait": math.ceil(self.limited_until - now)}
             )
@@ -363,7 +517,16 @@ class MarketWorker:
             # item behind a slow listing query.
             return False
         self.next_market = now + 3
-        self.active = (req, self.executor.submit(market, payload))
+        self.active = (
+            req,
+            self.executor.submit(
+                market,
+                payload,
+                comparison,
+                **({"trial": req["trial"]} if "trial" in req else {}),
+            ),
+            comparison,
+        )
         return True
 
 
@@ -384,10 +547,8 @@ def serve(state=STATE):
             for key, stat in jewel_ids.items()
         )
     )
-    variants = {
-        (x["Rarity"], x["NameEN"], x["BaseEN"])
-        for x in json.loads((state / "variants.json").read_text())
-    }
+    variant_rows = json.loads((state / "variants.json").read_text())
+    variants = {(x["Rarity"], x["NameEN"], x["BaseEN"]) for x in variant_rows}
     lock = (state / "bridge.lock").open("a+")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -409,8 +570,24 @@ def serve(state=STATE):
     with (
         tempfile.TemporaryDirectory(prefix="poe-price-") as work,
         ThreadPoolExecutor(max_workers=1) as executor,
+        ThreadPoolExecutor(max_workers=1) as selection,
     ):
         worker = MarketWorker(executor)
+
+        def build_reviewed(question, bounds):
+            return build(question, settings["league"], known, variants, reviewed=bounds)
+
+        planner = None
+        if settings.get("smartPricing") is True:
+            from appraisal_service import Planner
+
+            try:
+                planner = Planner.from_settings(
+                    state, settings, bases, variant_rows, selection, build_reviewed, log
+                )
+                log("Qwen4 enabled, index " + planner.vocab.digest[:12])
+            except (ValueError, KeyError, TypeError, OSError) as err:
+                log("Qwen4 settings unavailable " + type(err).__name__)
         while True:
             channel = None
             try:
@@ -419,10 +596,14 @@ def serve(state=STATE):
                 channel.send("@version")
                 log("SFTP ready")
                 while True:
-                    time.sleep(0.19 if worker.active else 0.32)
+                    time.sleep(
+                        0.14 if worker.active or planner and planner.job else 0.28
+                    )
                     try:
                         req = channel.read()
                         now = time.time()
+                        if planner:
+                            planner.poll(req, channel, now)
                         worker.poll(req, channel, now)
                         seen = {k: v for k, v in seen.items() if now - v < 60}
                         if (
@@ -432,11 +613,28 @@ def serve(state=STATE):
                             and req.get("id") in seen
                         ):
                             if journals is not None and time.monotonic() >= drain_at:
-                                saved = journals.drain(channel)
+                                saved = journals.drain(
+                                    channel, scans=settings.get("logItems") is True
+                                )
                                 drain_at = time.monotonic() + (0.25 if saved else 1.2)
                                 if saved:
                                     log("recorded " + str(saved))
                             backoff = 1
+                            continue
+                        if isinstance(req, dict) and req.get("mode") in (
+                            "appraise",
+                            "appraise-round",
+                        ):
+                            if not planner:
+                                require(
+                                    isinstance(req.get("id"), str)
+                                    and re.fullmatch("[0-9a-f]{32}", req["id"])
+                                    and req.get("league") == settings["league"]
+                                )
+                                channel.reply(req, {"error": "MODEL"})
+                            elif not planner.dispatch(req, worker, channel, now):
+                                continue
+                            seen[req["id"]] = now
                             continue
                         if isinstance(req, dict) and req.get("mode") == "cache":
                             saved = cached_price(req, settings, journals)
@@ -485,6 +683,8 @@ def serve(state=STATE):
             except (OSError, TimeoutError):
                 log("SFTP disconnected")
             finally:
+                if planner:
+                    planner.cancel()
                 if channel:
                     channel.close()
             time.sleep(backoff)

@@ -133,7 +133,7 @@ class Ledger:
         db.execute("PRAGMA synchronous=FULL")
         db.execute("PRAGMA trusted_schema=OFF")
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version in (0, 1):
+        if version in (0, 1, 2, 3):
             # Only change derived state. A shutdown can report a failed
             # in-flight request after the window already logged cancellation.
             upgrade = (
@@ -151,14 +151,42 @@ class Ledger:
                 if version == 1
                 else ""
             )
+            upgrade += "DROP VIEW IF EXISTS sample_values;\n"
             db.executescript(
                 "BEGIN IMMEDIATE;\n" + upgrade + SCHEMA.read_text() + "\nCOMMIT;"
             )
-        elif version != 2:
+        elif version != 4:
             raise ValueError("unsupported price database version")
 
     def close(self):
         self.db.close()
+
+    def scan_copy(self, row):
+        """Archive one verified scanner copy without creating a price check."""
+        raw = row["raw"]
+        values = (
+            row["id"],
+            row["invocationId"],
+            row["source"],
+            row["outcome"],
+            row["league"],
+            row["copiedAt"],
+            micros(row["copiedAt"]),
+            clipboard_key(raw),
+            raw,
+        )
+        with self.db:
+            self.db.execute(
+                """INSERT INTO scan_copies
+                (event_id,invocation_id,source,outcome,league,copied_at,copied_us,item_key,raw_text)
+                VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING""",
+                values,
+            )
+            stored = self.db.execute(
+                "SELECT * FROM scan_copies WHERE event_id=?", (row["id"],)
+            ).fetchone()
+            if tuple(stored) != values:
+                raise ValueError("snapshot copy ID collision")
 
     def ingest(self, row, mirrored=False):
         """The caller owns the transaction. Repeated transfers are idempotent."""
@@ -301,7 +329,8 @@ class Ledger:
             )
             db.execute(
                 """UPDATE snapshots SET display_at=?,display_us=?,provider=?,title=?,price=?,conditions=?,
-                reference=?,note=?,cached_from=?,outcome=CASE WHEN outcome='ocr_miss' THEN outcome ELSE ? END
+                reference=?,note=?,cached_from=?,response_id=NULL,unit_d=NULL,subtotal_d=NULL,rate_at=NULL,
+                outcome=CASE WHEN outcome='ocr_miss' THEN outcome ELSE ? END
                 WHERE check_id=? AND (display_us IS NULL OR display_us<=?)""",
                 (
                     at,
@@ -326,6 +355,7 @@ class Ledger:
         d = row["details"]
         token, check, at = row["id"], row["checkId"], row["at"]
         provider = d.get("provider", "")
+        reviewed = provider == "official" and d.get("smart") is True
         self.db.execute(
             "INSERT INTO responses VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
@@ -338,9 +368,9 @@ class Ledger:
                 d.get("total"),
                 d.get("partial"),
                 d.get("error"),
-                d.get("unitD"),
-                d.get("subtotalD"),
-                d.get("retrievedAt"),
+                None if reviewed else d.get("unitD"),
+                None if reviewed else d.get("subtotalD"),
+                None if reviewed else d.get("retrievedAt"),
                 packed(d),
             ),
         )
@@ -358,6 +388,69 @@ class Ledger:
             )
         if d.get("rates") and d.get("ratesAt"):
             self.rates(row["league"], d["ratesAt"], d["rates"])
+        if reviewed:
+            self.reviewed(token, at, d)
+
+    def reviewed(self, token, at, details):
+        """Freeze only a full, comparable five-offer sample, in its observed currency epoch."""
+        plan = details.get("planId")
+        offers = details.get("offers") or []
+        sampled = details.get("sampledAt")
+        reused = details.get("reused", False)
+        if (
+            not isinstance(plan, str)
+            or not ID.fullmatch(plan)
+            or not isinstance(offers, list)
+            or len(offers) > 5
+            or type(reused) is not bool
+            or (
+                sampled is not None
+                and (type(sampled) is not int or not 0 < sampled < 10**10)
+            )
+            or (reused and not sampled)
+        ):
+            raise ValueError("invalid reviewed round")
+        sampled_at = (
+            dt.datetime.fromtimestamp(sampled, dt.timezone.utc).isoformat()
+            if sampled
+            else None
+        )
+        rates_at = details.get("ratesAt")
+        rates = details.get("rates") or {}
+        comparable, values = 0, []
+        for offer in offers:
+            if offer.get("Extra", offer.get("extra", False)) is not False:
+                continue
+            comparable += 1
+            code = offer.get("Currency", offer.get("currency"))
+            amount = offer.get("Amount", offer.get("amount"))
+            rate = 1 if code == "divine" else rates.get(code) if rates_at else None
+            if positive(rate):
+                values.append(amount * rate)
+        band = (None, None, None)
+        if (
+            len(values) == 5
+            and sampled
+            and not details.get("error")
+            and details.get("partial") is False
+            and details.get("total", 0) >= 5
+            and details.get("comparable") == 5
+        ):
+            band = tuple(sorted(values)[1:4])
+        self.db.execute(
+            "INSERT INTO reviewed_rounds VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                token,
+                plan,
+                sampled_at,
+                sampled * 1000000 if sampled else None,
+                int(reused),
+                comparable,
+                len(values),
+                *band,
+                rates_at,
+            ),
+        )
 
     def rates(self, league, at, rates):
         if not isinstance(rates, dict) or len(rates) > 256:
@@ -372,11 +465,37 @@ class Ledger:
 
     def link(self, check):
         s = self.db.execute(
-            "SELECT outcome,provider FROM snapshots WHERE check_id=?", (check,)
+            "SELECT outcome,provider,display_at FROM snapshots WHERE check_id=?",
+            (check,),
         ).fetchone()
         if s["outcome"] != "priced":
             return
         label = s["provider"] or ""
+        display = self.db.execute(
+            """SELECT payload FROM records WHERE check_id=? AND kind='display' AND at=?
+               ORDER BY rowid DESC LIMIT 1""",
+            (check, s["display_at"]),
+        ).fetchone()
+        details = json.loads(display[0])["details"] if display else {}
+        if details.get("smart") or label.startswith("智能比價"):
+            wanted, plan = details.get("selectedRequestId"), details.get("planId")
+            if not all(isinstance(x, str) and ID.fullmatch(x) for x in (wanted, plan)):
+                return
+            # The display may arrive before the chosen response. Never use a
+            # later or merely successful round as a substitute during replay.
+            matches = self.db.execute(
+                """SELECT p.event_id FROM responses p JOIN reviewed_rounds a
+                   ON a.response_id=p.event_id
+                   WHERE p.check_id=? AND p.request_id=? AND a.plan_id=?
+                   AND p.provider='official' AND coalesce(p.error,'')='' AND p.partial=0
+                   AND a.comparable>0 AND p.match_count>=a.comparable AND a.sampled_us IS NOT NULL""",
+                (check, wanted, plan),
+            ).fetchall()
+            self.db.execute(
+                "UPDATE snapshots SET response_id=? WHERE check_id=?",
+                (matches[0][0] if len(matches) == 1 else None, check),
+            )
+            return
         actual = (
             "poe.ninja Exchange"
             if label.startswith("通貨交易所")
@@ -404,9 +523,11 @@ class Ledger:
 
     def cached(self, league, source, item_key, now_us, exclude):
         row = self.db.execute(
-            """SELECT check_id,display_at,title,price,conditions,reference,provider,display_us
-             FROM snapshots WHERE league=? AND source=? AND item_key=? AND outcome='priced'
+            """SELECT check_id,coalesce(a.sampled_at,s.display_at) display_at,title,price,conditions,reference,provider,display_us
+             FROM snapshots s LEFT JOIN reviewed_rounds a ON a.response_id=s.response_id
+             WHERE league=? AND source=? AND item_key=? AND outcome='priced'
              AND item_key IS NOT NULL AND check_id<>? AND display_us BETWEEN ? AND ?
+             AND (coalesce(provider,'') NOT LIKE '智能比價%' OR a.sampled_us BETWEEN ? AND ?)
              AND coalesce(rarity,'')<>'quest' AND price IS NOT NULL AND title IS NOT NULL
              ORDER BY display_us DESC,observed_us DESC,check_id DESC LIMIT 1""",
             (
@@ -414,6 +535,8 @@ class Ledger:
                 source,
                 item_key,
                 exclude,
+                now_us - CACHE_SECONDS * 1000000,
+                now_us + 4000000,
                 now_us - CACHE_SECONDS * 1000000,
                 now_us + 4000000,
             ),

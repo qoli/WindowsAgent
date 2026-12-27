@@ -28,6 +28,7 @@ var (
 	register   = user.NewProc("RegisterHotKey")
 	unregister = user.NewProc("UnregisterHotKey")
 	getSeq     = user.NewProc("GetClipboardSequenceNumber")
+	checkScan  = user.NewProc("SendMessageTimeoutW")
 	className  = ptr("PoEPriceCopyF8")
 	overlay    = ptr("PoEPriceClipboardOverlay")
 )
@@ -41,6 +42,7 @@ const msgCopyStart = win.WM_APP + 3
 const msgCopyTimeout = win.WM_APP + 4
 const msgCopyFailed = win.WM_APP + 5
 const msgDirectOCR = win.WM_APP + 6
+const msgCheckScan = win.WM_APP + 8
 
 type relay struct {
 	window, game                  win.HWND
@@ -159,6 +161,23 @@ func clean(ctrl, alt bool) bool {
 	return down(17) == ctrl && down(18) == alt && !down(16) && !down(91) && !down(92) && !down('C')
 }
 
+// A manual hotkey during an exclusive snapshot must not send C into the
+// scanner. The receiver checks the local lifecycle before acknowledging.
+func (r *relay) copyAllowed() bool {
+	view := win.FindWindow(overlay, nil)
+	if view == 0 || !r.focused() {
+		return false
+	}
+	var quiet uintptr
+	// SMTO_BLOCK | SMTO_ABORTIFHUNG. Do not queue delayed keystrokes.
+	ok, _, _ := checkScan.Call(uintptr(view), msgCheckScan, uintptr(r.window), 0, 3, 250, uintptr(unsafe.Pointer(&quiet)))
+	if ok == 0 || quiet != 0 {
+		log.Print("copy skipped, overlay unavailable or scan active")
+		return false
+	}
+	return true
+}
+
 func (r *relay) copyOnce() (err error) {
 	view := win.FindWindow(overlay, nil)
 	if !r.focused() || view == 0 {
@@ -231,6 +250,9 @@ func (r *relay) wnd(h win.HWND, m uint32, w, l uintptr) uintptr {
 			}
 		} else if r.copyActive && w == hotkey && l>>16 == win.VK_F8 && l&0xf == 0 {
 			r.inspect("next key")
+			if !r.copyAllowed() {
+				return 0
+			}
 			if err := r.copyOnce(); err != nil {
 				log.Print(err)
 				if h := win.FindWindow(overlay, nil); h != 0 && r.focused() {

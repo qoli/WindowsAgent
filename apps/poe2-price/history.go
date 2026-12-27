@@ -29,10 +29,54 @@ func isItemCopy(s string) bool {
 }
 
 func (e *Engine) enqueue(at time.Time, id string, event any) error {
+	return e.enqueueIn("pending", 512, at, id, event)
+}
+
+// Snapshot copies have no price trace and cannot fill the manual queue.
+type snapshotCopy struct {
+	copyRecord
+	InvocationID string `json:"invocationId"`
+	Outcome      string `json:"outcome"`
+}
+
+// Admission is independent of archival success. A disabled or full scan
+// outbox must never turn the same copy into a price check.
+func (e *Engine) recordCopy(text string, at time.Time, scanID string) (priceTrace, bool) {
+	if scanID != "" {
+		if err := e.scanCopy(scanID, text, at); err != nil {
+			log.Print("queue snapshot copy failed")
+		}
+		return priceTrace{}, false
+	}
+	trace := e.beginTrace("clipboard")
+	if err := trace.copy(text, at); err != nil {
+		log.Print("queue item failed")
+	} else if e.Config.LogItems {
+		log.Print("item queued")
+	}
+	return trace, true
+}
+
+func (e *Engine) scanCopy(invocation, text string, at time.Time) error {
+	if !e.Config.LogItems || !isItemCopy(text) {
+		return nil
+	}
+	if !actionID.MatchString(invocation) {
+		return errors.New("invalid scan identity")
+	}
+	id, err := requestID()
+	if err != nil {
+		return err
+	}
+	item := snapshotCopy{copyRecord{id, at.Format(time.RFC3339Nano), snapshotAction, e.Config.League, text}, invocation, "copy_only"}
+	return e.enqueueIn("scan-pending", 1024, at, id, item)
+}
+
+func (e *Engine) enqueueIn(folder string, limit int, at time.Time, id string, event any) error {
 	e.queueMu.Lock()
 	defer e.queueMu.Unlock()
 	var err error
-	dir := filepath.Join(e.Dir, "pending")
+	dir := filepath.Join(e.Dir, folder)
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
@@ -40,7 +84,7 @@ func (e *Engine) enqueue(at time.Time, id string, event any) error {
 	if err != nil {
 		return err
 	}
-	if len(files) >= 512 {
+	if len(files) >= limit {
 		return errors.New("pending item queue full")
 	}
 
@@ -107,6 +151,18 @@ func (t priceTrace) event(event string, details map[string]any) {
 }
 func (t priceTrace) report(event string, c Card) {
 	details := map[string]any{"title": c.Title, "provider": c.Source, "price": c.Price, "conditions": c.Detail, "reference": c.Reference, "note": c.Note, "notice": c.Notice, "cachedFrom": c.CachedFrom}
+	if v := c.appraisal; v != nil {
+		details["smart"], details["planId"], details["rounds"] = true, v.PlanID, v.Rounds
+		if v.Reason != "" {
+			details["reason"] = v.Reason
+		}
+		if event == "display" && v.SelectedRequestID != "" && !c.Notice {
+			details["selectedRequestId"] = v.SelectedRequestID
+		}
+		if v.ComparisonOnlyID != "" {
+			details["comparisonOnlyRequestId"] = v.ComparisonOnlyID
+		}
+	}
 	if event == "response" && c.unitD > 0 && c.subtotalD > 0 {
 		details["unitD"], details["subtotalD"], details["retrievedAt"] = c.unitD, c.subtotalD, c.retrievedAt
 	}

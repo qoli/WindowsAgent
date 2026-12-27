@@ -124,7 +124,7 @@ func TestExpiryAndSupersession(t *testing.T) {
 	}
 }
 func TestMarketPrices(t *testing.T) {
-	r := Response{Total: 99, Offers: []Offer{{1, "transmute"}, {1, "regal"}, {1, "regal"}, {2, "regal"}, {1, "exalted"}}}
+	r := Response{Total: 99, Offers: []Offer{{Amount: 1, Currency: "transmute"}, {Amount: 1, Currency: "regal"}, {Amount: 1, Currency: "regal"}, {Amount: 2, Currency: "regal"}, {Amount: 1, Currency: "exalted"}}}
 	c := r.price(Item{}, "")
 	if !strings.Contains(c.Price, "崇高石") || !strings.Contains(c.Price, "1–2 富豪石") || !strings.Contains(c.Price, "蛻變石") {
 		t.Fatal(c.Price)
@@ -132,7 +132,7 @@ func TestMarketPrices(t *testing.T) {
 	if !(Response{Total: 0}).price(Item{}, "").Notice {
 		t.Fatal("empty listings")
 	}
-	if !(Response{Total: 1, Offers: []Offer{{0, "exalted"}}}).price(Item{}, "").Notice {
+	if !(Response{Total: 1, Offers: []Offer{{Currency: "exalted"}}}).price(Item{}, "").Notice {
 		t.Fatal("zero price")
 	}
 }

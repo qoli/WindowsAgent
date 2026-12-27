@@ -73,6 +73,17 @@ CREATE TABLE IF NOT EXISTS exchange_rates (
   unit_d REAL NOT NULL CHECK(unit_d>0), provider TEXT NOT NULL,
   PRIMARY KEY(league,currency,at_us)
 );
+-- Raw offers remain in official order. Each smart sample is evaluated once
+-- with its own conversion table, never later quotes or a different round.
+CREATE TABLE IF NOT EXISTS reviewed_rounds (
+  response_id TEXT PRIMARY KEY REFERENCES responses(event_id),
+  plan_id TEXT NOT NULL, sampled_at TEXT, sampled_us INTEGER,
+  reused INTEGER NOT NULL CHECK(reused IN (0,1)),
+  comparable INTEGER NOT NULL CHECK(comparable BETWEEN 0 AND 5),
+  converted INTEGER NOT NULL CHECK(converted BETWEEN 0 AND comparable),
+  low_d REAL, median_d REAL, high_d REAL, rates_at TEXT,
+  CHECK(median_d IS NULL OR (converted=5 AND low_d>0 AND low_d<=median_d AND median_d<=high_d))
+);
 CREATE TABLE IF NOT EXISTS stash_slots (
   league TEXT NOT NULL, tab TEXT NOT NULL, slot TEXT NOT NULL,
   check_id TEXT NOT NULL REFERENCES snapshots(check_id),
@@ -95,8 +106,8 @@ SELECT league,currency,retrieved_at,unit_d,provider FROM (
  FROM exchange_rates r
 ) WHERE rn=1;
 
--- Revalue the sampled asks with known dated exchange rates for analysis.
--- Never mix native currency amounts without a conversion for every offer.
+-- Pre-smart samples use the latest known exchange rates for analysis.
+-- For reviewed rounds the original per-round rates and exclusions win.
 CREATE VIEW IF NOT EXISTS sample_values AS
 WITH converted AS (
   SELECT o.response_id,o.position,
@@ -110,11 +121,14 @@ WITH converted AS (
          count(*) OVER(PARTITION BY response_id) AS n
   FROM converted
 )
-SELECT response_id, count(*) AS sample_count,count(value_d) AS converted_count,
-  CASE WHEN count(value_d)=count(*) THEN
+SELECT r.response_id, count(*) AS sample_count,coalesce(a.converted,count(value_d)) AS converted_count,
+  CASE WHEN a.response_id IS NOT NULL THEN a.median_d
+       WHEN count(value_d)=count(*) THEN
     avg(CASE WHEN position_d IN ((n+1)/2,(n+2)/2) THEN value_d END)
-  END AS median_d, min(retrieved_at) AS converted_at
-FROM ranked GROUP BY response_id;
+  END AS median_d,
+  CASE WHEN a.response_id IS NOT NULL THEN a.rates_at ELSE min(retrieved_at) END AS converted_at
+FROM ranked r LEFT JOIN reviewed_rounds a ON r.response_id=a.response_id
+GROUP BY r.response_id;
 
 CREATE VIEW IF NOT EXISTS valued_snapshots AS
 SELECT s.*,v.sample_count,v.converted_count,
@@ -173,4 +187,14 @@ CREATE VIEW IF NOT EXISTS stash_totals AS
 SELECT league,tab,count(*) AS positions,count(estimated_d) AS priced,
        count(*)-count(estimated_d) AS unpriced,sum(estimated_d) AS estimated_d
 FROM stash_values GROUP BY league,tab;
-PRAGMA user_version=2;
+-- The snapshot Action owns its inventory. Observed copies are evidence only,
+-- isolated from all user check, cache, portfolio and slot views.
+CREATE TABLE IF NOT EXISTS scan_copies (
+  event_id TEXT PRIMARY KEY, invocation_id TEXT NOT NULL,
+  source TEXT NOT NULL CHECK(source='poe2/snapshot'),
+  outcome TEXT NOT NULL CHECK(outcome='copy_only'),
+  league TEXT NOT NULL, copied_at TEXT NOT NULL, copied_us INTEGER NOT NULL,
+  item_key TEXT NOT NULL, raw_text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS scan_by_run ON scan_copies(invocation_id,copied_us);
+PRAGMA user_version=4;

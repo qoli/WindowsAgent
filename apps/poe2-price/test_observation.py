@@ -25,6 +25,24 @@ class Observation(unittest.TestCase):
             trigger="F7",
         )
 
+    def test_visible_pricing_stats_are_bounded(self):
+        for text in [
+            "+3 全部閃電法術技能等級",
+            "全部近戰技能的等級 +4",
+            "攻擊附加 12 至 28 冰冷傷害",
+            "+25% 混沌抗性",
+            "+43 精魂",
+            "+321 最大魔力",
+        ]:
+            self.assertIsNotNone(ocr.STAT.fullmatch(ocr.norm(text)), text)
+        for text in [
+            "商人+3全部法術技能等級",
+            "+999全部法術技能等級",
+            "附加12至冰冷傷害",
+            "備註: +20精魂",
+        ]:
+            self.assertIsNone(ocr.STAT.fullmatch(ocr.norm(text)), text)
+
     def test_trigger_flags_are_independent(self):
         manual = dict(league="Test", directOCR=True)
         on_timeout = dict(league="Test", tooltipOnTimeout=True)

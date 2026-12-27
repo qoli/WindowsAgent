@@ -23,6 +23,7 @@ const displayTime = 80 * time.Second
 const ocrNoticeTime = 4 * time.Second
 
 type Settings struct {
+	SmartPricing     bool
 	PriceCache       bool
 	League           string
 	RadarSlug        string
@@ -38,6 +39,8 @@ func (s Settings) valid() bool {
 }
 
 type Card struct {
+	appraisal                                     *appraisalView
+	smartCache                                    bool
 	unitD, subtotalD                              float64
 	retrievedAt                                   string
 	CachedFrom                                    string
@@ -139,6 +142,7 @@ type Engine struct {
 	Bases      Catalog
 	Variants   []Variant
 	Jewels     jewelMods
+	templates  modifierIndex
 	exchangeMu sync.Mutex
 	exchanges  map[string]*exchangeTable
 	mu         sync.Mutex
@@ -253,32 +257,38 @@ func (x *Export) price(it Item, now time.Time) Card {
 }
 
 type Request struct {
-	Name          string   `json:"name,omitempty"`
-	AnyCorruption bool     `json:"anyCorruption,omitempty"`
-	ID            string   `json:"id"`
-	At            int64    `json:"at"`
-	League        string   `json:"league"`
-	Base          string   `json:"base"`
-	Rarity        string   `json:"rarity"`
-	Corrupted     bool     `json:"corrupted"`
-	Unidentified  bool     `json:"unidentified"`
-	Filters       []Filter `json:"filters"`
+	Trial         *trialSpec `json:"trial,omitempty"`
+	Name          string     `json:"name,omitempty"`
+	AnyCorruption bool       `json:"anyCorruption,omitempty"`
+	ID            string     `json:"id"`
+	At            int64      `json:"at"`
+	League        string     `json:"league"`
+	Base          string     `json:"base"`
+	Rarity        string     `json:"rarity"`
+	Corrupted     bool       `json:"corrupted"`
+	Unidentified  bool       `json:"unidentified"`
+	Filters       []Filter   `json:"filters"`
 }
 type Offer struct {
 	Amount   float64
 	Currency string
+	Extra    bool `json:"extra,omitempty"`
 }
 type Response struct {
-	Cache   *cachedPrice
-	ID      string
-	League  string
-	Total   int
-	Offers  []Offer
-	Partial bool
-	Error   string
-	At      int64
-	Wait    int
-	Tooltip *Tooltip
+	Plan      []appraisalStep `json:"plan,omitempty"`
+	Reused    bool            `json:"reused,omitempty"`
+	SampledAt int64           `json:"sampledAt,omitempty"`
+	Cache     *cachedPrice
+	ID        string
+	League    string
+	Total     int
+	Examined  int `json:"examined,omitempty"`
+	Offers    []Offer
+	Partial   bool
+	Error     string
+	At        int64
+	Wait      int
+	Tooltip   *Tooltip
 }
 
 // Success is a complete typed payload. The zero values left by a missing
@@ -289,7 +299,7 @@ func decodeReply(data []byte, frame bool) (Response, error) {
 		Total   *int
 		Partial *bool
 	}
-	if json.Unmarshal(data, &dest) != nil || json.Unmarshal(data, &fields) != nil || dest.Cache != nil {
+	if json.Unmarshal(data, &dest) != nil || json.Unmarshal(data, &fields) != nil || dest.Cache != nil || dest.Plan != nil {
 		return Response{}, errors.New("invalid reply encoding")
 	}
 	hasPrices := fields.Total != nil || fields.Partial != nil || dest.Offers != nil
@@ -375,6 +385,10 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 	if err != nil {
 		return none, err
 	}
+	const queryLimit = 16384
+	if len(raw) > queryLimit {
+		return none, errors.New("bridge query too large")
+	}
 	if ctx.Err() != nil {
 		return none, ctx.Err()
 	}
@@ -388,7 +402,7 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 		return none, err
 	}
 	defer func() {
-		if cur, err := boundedRead(dest, 2048); err == nil && bytes.Equal(cur, raw) {
+		if cur, err := boundedRead(dest, queryLimit); err == nil && bytes.Equal(cur, raw) {
 			os.Remove(dest)
 		}
 	}()
@@ -413,14 +427,24 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 			if err != nil {
 				return none, err
 			}
-			_, frame := q.(frameRequest)
 			var r Response
-			if isCache {
+			switch question := q.(type) {
+			case Request:
+				r, err = decodeReply(data, false)
+				if err == nil && question.Trial != nil && !question.Trial.validReply(r, at) {
+					return none, errors.New("incomplete trial evidence")
+				}
+			case appraisalRequest:
+				r, err = decodeAppraisalPlan(data)
+			case appraisalRoundRequest:
+				r, err = decodeAppraisalRound(data)
+			case cacheRequest:
 				err = json.Unmarshal(data, &r)
-				if r.Cache == nil || r.Error != "" || r.Tooltip != nil || r.Offers != nil || r.Total != 0 {
+				if r.Cache == nil || r.Error != "" || r.Tooltip != nil || r.Offers != nil || r.Total != 0 || r.Plan != nil {
 					return none, errors.New("invalid cache response")
 				}
-			} else {
+			default:
+				_, frame := q.(frameRequest)
 				r, err = decodeReply(data, frame)
 			}
 			if err != nil || r.ID != id || r.League != league || r.At < at-4 || r.At > time.Now().Unix()+5 {
