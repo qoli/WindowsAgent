@@ -24,7 +24,7 @@ class SFTP(Channel):
         # SFTP rename grants no permission to forward the corresponding prompt.
         choices = {
             "waiting": {"dispatching", "answering", "done", "cancelled"},
-            "dispatching": {"waiting", "answering", "done"},
+            "dispatching": {"waiting", "answering", "done", "cancelled"},
             "answering": {"done"},
         }
         if not re.fullmatch("[0-9a-f]{32}", bid) or after not in choices.get(

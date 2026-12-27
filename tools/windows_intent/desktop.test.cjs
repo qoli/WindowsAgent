@@ -35,6 +35,7 @@ function fixture({
   wrongThread = false,
   cancel = false,
   noOSD = false,
+  slowInput = false,
   paused = false,
   resume,
   backlog = false,
@@ -48,6 +49,7 @@ function fixture({
     replyFor;
   const tools = {
     async exec_command({ cmd, tty }) {
+      assert.ok(cmd.includes(" --worker --thread " + threadId));
       const rest = cmd.split("receiver.py ")[1],
         action = rest.split(" ")[0];
       calls.push(action);
@@ -89,7 +91,8 @@ function fixture({
           result = { state: "sent" };
           break;
         case "answer":
-          assert.ok(tty && cmd.startsWith("stty raw -echo"));
+          assert.ok(tty && cmd.endsWith(" --handshake"));
+          assert.ok(cmd.startsWith("python3 -B tools/windows_intent/receiver.py answer "));
           assert.ok(
             !cmd.includes("文字") &&
               !cmd.includes("<overlay") &&
@@ -98,7 +101,7 @@ function fixture({
           replyFor = rest.split("--id ")[1].split(" ")[0];
           if (noOSD)
             return { exit_code: 1, output: '{"error":"disconnected"}' };
-          return { session_id: 100, output: "" };
+          return { session_id: 100, output: slowInput ? "" : "F9_READY\n" };
         case "pulse":
           result = { state: paused ? "paused" : "listening" };
           break;
@@ -112,6 +115,12 @@ function fixture({
     },
     async write_stdin({ chars, session_id }) {
       assert.equal(session_id, 100);
+      if (slowInput) {
+        assert.equal(chars, "");
+        slowInput = false;
+        calls.push("ready");
+        return { session_id: 100, output: "F9_READY\n" };
+      }
       replies.push({ batch: replyFor, ...JSON.parse(chars) });
       return { exit_code: 0, output: JSON.stringify({ phase: "shown" }) };
     },
@@ -154,9 +163,10 @@ function fixture({
     replies,
     reports,
     sent,
-    run: (limit = 1) =>
+    run: (limit = 1, untilStopped = false) =>
       route(tools, threadId, {
         seconds: 8,
+        untilStopped,
         limit,
         report: (e) => reports.push(e),
       }),
@@ -386,4 +396,20 @@ test("a truncated prefix cannot prove that the turn is dedicated", async () => {
   await f.run();
   assert.equal(f.replies.at(-1).skip, "no_answer");
   assert.ok(!JSON.stringify(f.replies).includes("SECRET"));
+});
+
+test("a dedicated Desktop session stays live until explicitly paused", async () => {
+  const f = fixture({ items: [], paused: true });
+  const result = await f.run(Infinity, true);
+  assert.equal(result.state, "paused");
+  assert.deepEqual(f.calls, ["listen", "wait", "close"]);
+  assert.deepEqual(f.sent, []);
+});
+
+test("a cold receiver gets no reply bytes until it disables echo", async () => {
+  const f = fixture({ slowInput: true });
+  await f.run();
+  assert.equal(f.calls.filter((c) => c === "ready").length, 1);
+  assert.equal(f.replies[0].stage, "accepted");
+  assert.equal(f.replies.at(-1).stage, "final");
 });

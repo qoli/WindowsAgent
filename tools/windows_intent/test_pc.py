@@ -69,7 +69,10 @@ class PrivateBindingTests(unittest.TestCase):
 
         exe = "PathOfExileSteam.exe"
         self.assertNotIn("codexThreadId", pc.intent_rule(exe))
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(pc, "STATE", Path(tmp)):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(pc, "STATE", Path(tmp)),
+        ):
             dest = pc.STATE / "threads" / (exe + ".txt")
             with self.assertRaisesRegex(ValueError, "missing_private_thread"):
                 pc.binding(exe)

@@ -223,8 +223,10 @@ def binding(exe, thread=None, prompt_file=None):
         if not thread:
             dest = STATE / "threads" / (exe + ".txt")
             require(
-                not dest.parent.is_symlink() and not dest.is_symlink()
-                and dest.is_file() and dest.stat().st_size <= 64,
+                not dest.parent.is_symlink()
+                and not dest.is_symlink()
+                and dest.is_file()
+                and dest.stat().st_size <= 64,
                 "missing_private_thread",
             )
             thread = dest.read_text().strip()

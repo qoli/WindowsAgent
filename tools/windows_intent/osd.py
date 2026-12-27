@@ -246,15 +246,19 @@ def deliver(root, p, bid, turn, reply, authorized, connect=SFTP):
     return outcome
 
 
-def queued(root, p, channel, active, bid=None):
+def queued(root, p, channel, active, bid=None, *, codex_waiting=False):
     with locked(root):
         b = latest_batch(root)
         if not b:
             return {"phase": "no_batch"}
+        path = receipt(root, b["id"])
+        if codex_waiting:
+            if not path.exists() or not get(path).get("direct", {}).get("queuedId"):
+                return {"phase": "superseded"}
         if (
             not matches(b, p)
             or (bid is not None and b["id"] != bid)
-            or receipt(root, b["id"]).exists()
+            or (not codex_waiting and path.exists())
             or time.time() - b["frames"][-1]["pressedMs"] / 1000 > 60
         ):
             return {"phase": "superseded"}
@@ -264,6 +268,8 @@ def queued(root, p, channel, active, bid=None):
         if active
         else "Mac 已收到畫面，請在 Codex 開啟 F9 路由。"
     )
+    if codex_waiting:
+        message = "已排入 Codex，等待目標對話取件。長按 F9 可取消等待。"
     payload = {
         "version": 1,
         "route": p["route"],

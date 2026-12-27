@@ -153,7 +153,7 @@ prose drifts.
 | Event Web and Action OSD | Available, optional | Independent read-only event projections |
 | SFTP filesystem runtime | Available, optional | Separate SFTP-only process and Windows token |
 | AssistGUI and Harness deployment | Partially available | One-time LAN pairing, Bonjour discovery, local consent, private runtime builds and optional Tailscale access |
-| [F9 conversation hotkey](tools/windows_intent/README.md) | Standalone | Executable-specific WGC snapshots, cancellable queue, active-turn steering and streaming Codex advice |
+| [F9 conversation hotkey](tools/windows_intent/README.md) | Standalone | Executable-specific WGC snapshots, cancellable queue, active-turn steering, streaming Codex advice and an experimental native Remote Control client (loopback verified) |
 | [Screen annotations](tools/windows_osd/README.md) | Standalone | Per-conversation XML text, arrows and boxes on a protected Windows overlay |
 | [Navshift](apps/navshift/README.md) | Standalone | Controller mapping, Direct2D HUD, local ScreenParser navigation and game profiles |
 | General Starlark automation | Partially available | Ephemeral process, filesystem, literal input, and cancellable waiting |

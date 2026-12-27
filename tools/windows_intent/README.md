@@ -6,8 +6,8 @@ Press **F9** to ask a local Codex Desktop conversation about the primary Windows
 | --- | --- |
 | Tap F9 | One new snapshot, including the cursor. |
 | Tap again within one second | Add another snapshot to the same comparison while the source is unchanged. |
-| Tap again while Codex is answering | Send the new batch immediately after its quiet interval. Desktop can steer the active turn. The latest batch owns the F9 overlay. |
-| Hold F9 for at least 800 ms | Cancel all waiting batches. The hold adds no snapshot. It cannot recall a claimed or delivered message. |
+| Tap again while Codex is answering | **Steer by default.** Send the batch after its quiet interval. Explicit queue mode waits for a new turn. The latest batch owns the F9 overlay. |
+| Hold F9 for at least 800 ms | Cancel all waiting batches. The hold adds no snapshot. A turn already started in Codex cannot be recalled. |
 | Click the F9 tray icon | Inspect batch count, image count, timestamps and executables. Cancel one batch or all waiting batches, hide the current answer or quit. |
 | Switch application | Keep the existing answer, observation and overlay. Only a new F9 looks up the new foreground binding. |
 
@@ -15,11 +15,26 @@ The queue banner distinguishes waiting **batches and images**, sends in progress
 
 ## Start a play session
 
+| Transport | Mode | What must be running |
+| --- | --- | --- |
+| Desktop, the default | `steer` | A separate authorized Desktop turn with `send_message_to_thread`. It can start an idle target or steer a busy one. |
+| [Remote](#paired-remote-client), experimental | `steer` | WindowsAgent's own controller. Requires a service-issued registration and pairing with the Mac that holds the loaded thread. Verified on loopback. |
+| Direct | `steer`, the default for `direct` | A shared local Codex App Server **already holding the target**. No relay conversation. |
+| Direct | `queue`, explicit opt-in | An independent Mac process and a Desktop that can consume the target's queue. No relay conversation. Busy targets get another turn. |
+
+All transports share one exclusive lease. There is no automatic mode switch. The Mac keeps the executable binding and player-approved destination fixed. Check `defaultMode`, `mode`, `transport` and `forwarder.pid` in `status`.
+
+### Desktop steering
+
 Open a **separate** local Codex Desktop conversation and invoke [the F9 skill](../../.agents/skills/use-windows-intent/SKILL.md). This example forwards player requests for two hours.
 
 > 請用 $use-windows-intent 接收 F9 兩小時，把我按下 F9 的畫面送到已設定的對話，只提供建議。
 
-The router needs an active Desktop turn with `read_thread` and `send_message_to_thread`. It can wake an idle **destination** or steer one that is working. The Mac receiver cannot wake its own finished **router** turn. After the routing turn ends, new captures wait on disk. Start the skill again to forward outstanding batches and receive new ones. There is no CLI takeover, simulated Desktop input, scheduled task, new network listener or login item.
+For a dedicated conversation, the player can specify “持續接收到我說停止” instead of a duration. Keep that conversation active. Closing the development conversation has no effect on delivery.
+
+The Mac receiver and forwarder are separate processes. The receiver mirrors validated batches. The forwarder owns the queue wait, reservations, acknowledgements and OSD publication. It starts in its own process group and accepts bounded requests over a user-private Unix socket. Check `forwarder.pid` and `forwarder.ownerThreadId` in status. The owner is the routing conversation. The top-level `threadId` is the destination. The receiver remains available after `pause`.
+
+This transport needs an active Desktop turn with `read_thread` and `send_message_to_thread`. The Mac receiver cannot wake its own finished **router** turn. After the routing turn ends, new captures wait on disk. Start the skill again to forward outstanding batches and receive new ones. There is no CLI takeover, simulated Desktop input, scheduled task, new network listener or login item.
 
 Run operator commands from the checkout root. The checkout includes the skill. For use in other working directories, link it once if the name is free.
 
@@ -33,7 +48,7 @@ python3 -B tools/windows_intent/receiver.py status
 python3 -B tools/windows_intent/receiver.py pause
 ```
 
-`pause` stops routing and leaves local capture enabled. Use the following commands for a full shutdown or a later restart. Windows and Mac processes otherwise run until stopped or logged out.
+`pause` stops routing and leaves local capture enabled. It withdraws an outstanding direct queue entry if it can still be verified and deleted. Other unclaimed Windows batches remain available. Use the following commands for a full shutdown or a later restart. Windows and Mac processes otherwise run until stopped or logged out.
 
 ```bash
 # Full shutdown
@@ -49,7 +64,50 @@ python3 -B tools/windows_intent/receiver.py start
 | --- | --- | --- |
 | Windows listener | `armed` | F9 is registered for the foreground executable on the primary monitor. `inactive` is normal elsewhere. |
 | Mac receiver | `connected` | A recent Windows heartbeat arrived over the configured SFTP connection. |
-| Desktop routing turn | `listening` | One authorized sender holds the live lease. A second sender is rejected. |
+| Mac forwarder | `forwarder.pid` | A separate local process serves the selected transport. |
+| Routing session | `listening` | One authorized sender holds the live lease. A second sender is rejected. |
+
+### Paired Remote Client
+
+Run `python3 -B tools/windows_intent/receiver.py remote-status` to check local setup. The [native v3 client](remote.md) uses its own OAuth profile. `profile_missing` means the local configuration file is absent. No request has reached the provider, so its authorization requirements remain unverified. Keep the current sender and leave pairing for later. WindowsAgent does not import a Desktop or CLI login.
+
+[Enrollment and pairing](remote.md) do not start delivery. `check-remote` verifies the loaded target without sending a turn. Only `remote` starts a sender. The loopback tests cover device proofs and steering. Live service authorization and Windows display require separate acceptance.
+
+### Direct Mac process
+
+This route uses the installed `codex` on the Mac's PATH. The target UUID must match the private profile. Check the target, consent, receiver and pending work first. A read-only preflight is safe while another sender is running.
+
+```bash
+python3 -B tools/windows_intent/receiver.py check-direct --thread "$THREAD_ID"
+python3 -B tools/windows_intent/receiver.py check-direct --thread "$THREAD_ID" --mode queue
+```
+
+Direct steering requires Python's `websockets` package with the sync Unix client and the private local socket reported by `codex app-server daemon version`. The worker uses `turn/start` when idle and `turn/steer` with the exact active turn ID when busy. It never bootstraps a daemon, resumes a thread, changes Desktop settings or sends keystrokes. On `shared_server_unavailable` or `shared_target_not_loaded`, keep the working Desktop route. An independently launched server cannot steer a thread owned by a different server.
+
+Queue mode uses an independent stdio App Server. A `ready` preflight verifies local read and queue APIs only. `localStatus: notLoaded` describes the separate reader. It cannot tell whether Desktop has the target loaded. A stopped, unloaded or interrupted destination can leave a message pending. A loaded idle destination can take around one queue scan to pick it up. The observed 0.177.3 scan interval was ten seconds.
+
+After the player authorizes a handoff, wait for active deliveries to finish, verify `uncertain` and `codexQueued` are empty, then pause the old sender and check for `router: idle`. Run **one** of the following commands. The first uses steering. Use the second only when the player explicitly chooses queue mode.
+
+```bash
+python3 -B tools/windows_intent/receiver.py direct --thread "$THREAD_ID"
+python3 -B tools/windows_intent/receiver.py direct --thread "$THREAD_ID" --mode queue
+```
+
+The direct worker runs in its own process group until paused, stopped, logged out or an unrecoverable error occurs. Check the live lease, PID and latest `direct` diagnostic after starting. To switch back to Desktop steering, pause the direct worker, verify the previous lease is gone and start the Desktop skill.
+
+Only one Codex entry can await a receipt at once. Additional batches remain on Windows. The queued text contains the approved advice prompt and verified image paths. The target reads images with `view_image`. The worker records the client ID and exact input digest before submitting. It verifies the queue ID and returns the Windows marker to the cancellable list while waiting. `waitingBatches` includes `codexQueued`. The remaining Windows batches are listed under `pending`.
+
+Long press and tray cancellation request deletion of the exact matching queue entry. After 150 seconds of waiting the running worker also withdraws a stale entry. The time limit applies only to pickup. If Desktop already took the message, the receipt retains its actual turn ID and records `cancelTooLate` when detected. A lost connection can delay cancellation. A missing queue entry alone never proves consumption or cancellation.
+
+Direct mode correlates the accepted turn by the RPC response or the exact `userMessage.clientId` and input digest. A reader outside the owning process can report `interrupted` without an end time while new items are still arriving. The worker checks public items and terminal evidence. It discards unrelated replies, reasoning and tool output.
+
+On a lost acknowledgement, a restart in the **same direct mode** first checks the existing receipt, queue and recent history. It never replays that request. A missing match stays unconfirmed and blocks further sends. Check the target and exact batch manually before recording an acknowledgement. Never retry an unknown send, including through a different transport.
+
+### Desktop approval and interrupted turns
+
+Give the routing conversation direct permission for the destination, the player-initiated F9 images and the duration. This consent is separate from the permission to run commands. A newly created conversation may have different file access from the development conversation. In a restricted workspace, reading private state under the home directory and launching the forwarding process may require approval. Review the actual command and scope. The client uses one Python entry point, `python3 -B tools/windows_intent/receiver.py`. It disables terminal echo and waits for a readiness signal before sending a reply over stdin. It never requests changes to Desktop permissions.
+
+If the player interrupts and continues a routing conversation, check `status` again. A live sender owned by another conversation must keep its lease. If the player has confirmed that the previous turn of this same owner ended, check for `uncertain` deliveries and in-flight sends first. After resolving any ambiguous acknowledgements, pause a remaining orphaned lease, verify `router: idle` and restart the routing skill once in that same conversation. Confirm the new process ID, owner, destination and pending counts. A permission change alone does not establish delivery.
 
 ### After Windows restarts
 

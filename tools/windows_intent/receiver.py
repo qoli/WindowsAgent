@@ -5,9 +5,11 @@ import fcntl
 import json
 import os
 import secrets
+import select
 import subprocess
 import sys
 import time
+import tty
 from pathlib import Path
 
 from inbox import (
@@ -32,9 +34,12 @@ from inbox import (
 from transport import SFTP, TransportError
 from osd import deliver, queued
 from delivery import queue_snapshot, reconcile, reconnect_answer
+from direct_delivery import outstanding, queued_record
 
 HEALTH = STATE / "receiver.json"
 STOP = STATE / "stop"
+DEFAULT_MODE = "steer"
+MAC_SENDERS = {"direct", "remote"}
 
 
 def report(**data):
@@ -157,31 +162,42 @@ def start():
 
 
 def uncertain(root, thread):
-    ids = []
-    for path in (root / "receipts").glob("*.json"):
-        r = get(path)
-        if r["state"] == "dispatching" and r["threadId"] == thread:
-            ids.append(path.stem)
-    return ids
+    return [bid for bid, r in outstanding(root, thread) if not queued_record(r)]
 
 
 def current_session(root):
     path = root / "router.json"
-    if not path.exists():
+    try:
+        session = get(path)
+    except FileNotFoundError:
         return None
-    session = get(path)
     return session if 0 <= time.time() - session["at"] < 40 else None
 
 
-def listen(root, p):
+def listen(root, p, *, worker=None):
     require(os.environ.get("CODEX_THREAD_ID") != p["threadId"], "self_routing")
     with locked(root):
         require(not current_session(root), "router_already_listening")
+        for _, r in outstanding(root, p["threadId"]):
+            require(
+                worker
+                and worker.get("transport") in MAC_SENDERS
+                and "direct" in r
+                and r["direct"]["mode"] == worker["mode"]
+                and r["direct"].get("remoteHost") == worker.get("remoteHost"),
+                "unresolved_delivery",
+            )
         resume = reconnect_answer(root, p)
         token = secrets.token_hex(16)
         put(
             root / "router.json",
-            dict(token=token, threadId=p["threadId"], route=p["route"], at=time.time()),
+            dict(
+                token=token,
+                threadId=p["threadId"],
+                route=p["route"],
+                at=time.time(),
+                **({"worker": worker} if worker else {}),
+            ),
         )
         return {"state": "listening", "token": token, "resume": resume}
 
@@ -191,6 +207,33 @@ def stop_session(root, token=None):
         session = current_session(root)
         if token is None or (session and token == session["token"]):
             (root / "router.json").unlink(missing_ok=True)
+
+
+def pause_router(root):
+    with locked(root):
+        session = current_session(root)
+        if not session and (root / "profile.json").exists():
+            p = load_profile(root)
+            require(
+                not any("direct" in r for _, r in outstanding(root, p["threadId"])),
+                "direct_stop_unconfirmed",
+            )
+        if not session or session.get("worker", {}).get("transport") not in MAC_SENDERS:
+            (root / "router.json").unlink(missing_ok=True)
+            return
+        # Leave the lease in place until the worker reconciles any queued
+        # submission. A second sender must not race its cancellation.
+        put(root / "router.json", {**session, "stopRequested": True})
+    for _ in range(250):
+        active = current_session(root)
+        if not active or active["token"] != session["token"]:
+            require(
+                not list(outstanding(root, session["threadId"])),
+                "direct_stop_unconfirmed",
+            )
+            return
+        time.sleep(0.1)
+    raise ValueError("direct_stop_timeout")
 
 
 def heartbeat(root, p, token):
@@ -222,6 +265,16 @@ def last_delivery(root, p):
             r = get(path)
             require(r["threadId"] == p["threadId"], "receipt_target_mismatch")
             info["delivery"] = r["state"]
+            if "direct" in r:
+                info["mode"] = r["direct"]["mode"]
+                info["transport"] = (
+                    "remote" if "remoteHost" in r["direct"] else "direct"
+                )
+                if queued_record(r):
+                    info["delivery"] = "codex_queued"
+                for key in ("cancelledBy", "cancelTooLate", "cancelRequested"):
+                    if key in r["direct"]:
+                        info[key] = r["direct"][key]
             if r["state"] == "sent":
                 info["turnId"] = r["turnId"]
                 for field in (
@@ -254,16 +307,37 @@ def status(p):
             and active["threadId"] == p["threadId"]
             and active["route"] == p["route"]
         )
+        worker = (active.get("worker") or {}) if listening else {}
+        held = list(outstanding(STATE, p["threadId"]))
+        queued_ids = [bid for bid, r in held if queued_record(r)]
+        diagnostic = STATE / "direct.json"
+        direct = get(diagnostic) if diagnostic.exists() else {}
+        if direct.get("threadId") != p["threadId"]:
+            direct = None
+        elif direct:
+            direct["active"] = (
+                worker.get("transport") in MAC_SENDERS
+                and worker["transport"] == direct.get("transport")
+                and worker.get("pid") == direct["pid"]
+            )
         return dict(
             receiver=h,
             running=alive,
             router="listening" if listening else "idle",
+            defaultMode=DEFAULT_MODE,
+            mode=worker.get("mode", DEFAULT_MODE) if listening else None,
+            transport=worker.get("transport", "desktop") if listening else None,
+            stopping=bool(listening and active.get("stopRequested")),
+            forwarder=active.get("worker") if listening else None,
+            direct=direct,
+            codexQueued=queued_ids,
             threadId=p["threadId"],
             executable=p["executable"],
             executables=[b["executable"] for b in (p, *p.get("additional", []))],
             lastDelivery=last_delivery(STATE, p),
-            waitingBatches=len(todo),
-            waitingFrames=sum(len(b["frames"]) for b in todo),
+            waitingBatches=len(todo) + len(queued_ids),
+            waitingFrames=sum(len(b["frames"]) for b in todo)
+            + sum(r["direct"]["count"] for bid, r in held if bid in queued_ids),
             pending=[
                 {
                     "id": b["id"],
@@ -273,7 +347,7 @@ def status(p):
                 }
                 for b in todo
             ],
-            uncertain=uncertain(STATE, p["threadId"]),
+            uncertain=[bid for bid, r in held if not queued_record(r)],
         )
 
 
@@ -317,6 +391,21 @@ def wait(p, seconds, token):
         time.sleep(0.20)
 
 
+def read_reply(handshake):
+    # The Desktop client creates a dedicated PTY for this command. Disable
+    # echo before advertising readiness, including when Python starts slowly.
+    if handshake:
+        require(sys.stdin.isatty(), "private_tty_required")
+        tty.setraw(sys.stdin.fileno())
+        print("F9_READY", flush=True)
+        require(select.select([sys.stdin.buffer], [], [], 25)[0], "reply_timeout")
+    raw = sys.stdin.buffer.readline(32769)
+    require(raw.endswith(b"\n") and len(raw) <= 32768, "invalid_reply_size")
+    reply = decode(raw)
+    require(type(reply) is dict, "invalid_reply")
+    return reply
+
+
 def main():
     os.umask(0o077)
     ap = argparse.ArgumentParser()
@@ -329,6 +418,15 @@ def main():
             "watch",
             "pause",
             "listen",
+            "check-direct",
+            "direct",
+            "remote-status",
+            "enroll-remote",
+            "verify-remote-enrollment",
+            "remote-hosts",
+            "pair-remote",
+            "check-remote",
+            "remote",
             "close",
             "wait",
             "claim",
@@ -344,10 +442,25 @@ def main():
     ap.add_argument("--turn")
     ap.add_argument("--steering", action="store_true")
     ap.add_argument("--session")
+    ap.add_argument("--worker", action="store_true")
+    ap.add_argument("--mode", choices=("steer", "queue"))
+    ap.add_argument(
+        "--host", help="Pinned 32-character host fingerprint from remote-hosts"
+    )
+    ap.add_argument("--handshake", action="store_true")
     a = ap.parse_args()
+    require(a.mode is None or a.command in ("check-direct", "direct"), "invalid_mode")
+    require(
+        (a.host is not None) == (a.command in ("check-remote", "remote")),
+        "invalid_remote_host",
+    )
+    if a.command == "remote-status":
+        from remote_access import local_status
+
+        return local_status(STATE)
     prepare(STATE)
     if a.command == "stop":
-        stop_session(STATE)
+        pause_router(STATE)
         STOP.touch()
         for _ in range(160):
             if not running():
@@ -355,8 +468,57 @@ def main():
             time.sleep(0.1)
         raise RuntimeError("receiver_stop_timeout")
     if a.command == "pause":
-        stop_session(STATE)
+        pause_router(STATE)
         return {"state": "paused"}
+    if a.command == "start":
+        return start()
+    if a.command == "watch":
+        return watch()
+    if a.command == "status":
+        return status(load_profile())
+    if a.command in ("enroll-remote", "verify-remote-enrollment"):
+        from remote_access import RelayAccess
+
+        require(a.thread == load_profile()["threadId"], "target_changed")
+        access = RelayAccess(STATE, enrolling=True)
+        if a.command == "verify-remote-enrollment":
+            return access.verify_pending()
+        return access.enroll()
+    if a.command in ("remote-hosts", "pair-remote"):
+        from remote_client import RemoteClient
+
+        profile = load_profile()
+        require(a.thread == profile["threadId"], "target_changed")
+        with RemoteClient(STATE, a.thread) as client:
+            return client.inspect(pair=a.command == "pair-remote")
+    if a.command in ("direct", "check-direct", "check-remote", "remote"):
+        from direct import check_direct, start_direct, verify_server
+
+        profile = load_profile()
+        require(a.thread == profile["threadId"], "target_changed")
+        mode = a.mode or DEFAULT_MODE
+        if a.command == "check-remote":
+            from remote_client import RemoteClient
+
+            with RemoteClient(STATE, a.thread, a.host) as client:
+                return verify_server(client)
+        if a.command == "check-direct":
+            return check_direct(a.thread, mode)
+        require(not current_session(STATE), "router_already_listening")
+        require(running(), "receiver_stopped")
+        return start_direct(a.thread, mode, a.host)
+    reply = None
+    if a.command == "answer":
+        # Never put reply text in an argument or in a process listing.
+        reply = read_reply(a.handshake)
+    if a.worker:
+        from forwarder import request
+
+        return request(STATE, a, reply)
+    return dispatch(a, reply)
+
+
+def dispatch(a, reply):
     if a.command == "close":
         require(a.session and ID.fullmatch(a.session), "invalid_session")
         stop_session(STATE, a.session)
@@ -365,12 +527,6 @@ def main():
         acknowledge(STATE, a.id, a.thread, a.turn)
         return {"state": "sent", "id": a.id}
     p = load_profile()
-    if a.command == "start":
-        return start()
-    if a.command == "watch":
-        return watch()
-    if a.command == "status":
-        return status(p)
     require(a.thread == p["threadId"] and UUID.fullmatch(a.thread), "target_changed")
     if a.command == "listen":
         require(running(), "receiver_stopped")
@@ -391,11 +547,6 @@ def main():
         with SFTP(p["folder"], STATE) as channel:
             return queued(STATE, p, channel, active=True, bid=a.id)
     if a.command == "answer":
-        # Read the final over a no-echo pipe/TTY. It is never a shell argument.
-        raw = sys.stdin.buffer.readline(32769)
-        require(raw.endswith(b"\n") and len(raw) <= 32768, "invalid_reply_size")
-        reply = decode(raw)
-        require(type(reply) is dict, "invalid_reply")
         return deliver(
             STATE,
             p,
@@ -404,6 +555,7 @@ def main():
             reply,
             lambda: load_profile() == p and heartbeat(STATE, p, a.session),
         )
+    require(a.command == "claim", "invalid_command")
     try:
         with SFTP(p["folder"], STATE) as channel:
             return claim(STATE, p, a.id, channel.transition, a.steering)

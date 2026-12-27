@@ -3,28 +3,50 @@
 (async function route(
   tools,
   threadId,
-  { seconds = 1800, limit = Infinity, report = () => {}, workdir } = {},
+  {
+    seconds = 1800,
+    untilStopped = false,
+    limit = Infinity,
+    report = () => {},
+    workdir,
+  } = {},
 ) {
   const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
   if (!uuid.test(threadId) || !Number.isFinite(seconds) || seconds <= 0)
     throw Error("invalid session");
-  const deadline = Date.now() + seconds * 1000;
+  if (typeof untilStopped !== "boolean") throw Error("invalid duration");
+  const deadline = untilStopped ? Infinity : Date.now() + seconds * 1000;
   let session = "";
   const cli = async (args, reply) => {
     const cmd =
       "python3 -B tools/windows_intent/receiver.py " +
       args +
-      " --thread " +
+      " --worker --thread " +
       threadId +
       (session ? " --session " + session : "");
     let r = await tools.exec_command({
       ...(workdir ? { workdir } : {}),
-      cmd: reply ? "stty raw -echo && exec " + cmd : cmd,
+      cmd: reply ? cmd + " --handshake" : cmd,
       tty: !!reply,
       yield_time_ms: reply ? 300 : 1000,
       max_output_tokens: 20000,
     });
     let output = r.output;
+    if (reply && r.session_id) {
+      // Never type into a PTY until the receiver confirms echo is off.
+      while (r.session_id && !output.includes("\n")) {
+        r = await tools.write_stdin({
+          session_id: r.session_id,
+          chars: "",
+          yield_time_ms: 1000,
+          max_output_tokens: 20000,
+        });
+        output += r.output;
+      }
+      if (!r.session_id || output.trim() !== "F9_READY")
+        throw Error("reply channel not ready");
+      output = "";
+    }
     // The answer never enters an argument, log, or command string. JSON
     // escapes control characters and only the first write contains data.
     let input = reply ? JSON.stringify(reply) + "\n" : "";
@@ -187,6 +209,8 @@
   const lease = await cli("listen");
   if (!/^[0-9a-f]{32}$/.test(lease.token)) throw Error("invalid session token");
   session = lease.token;
+  if (lease.worker)
+    report({ state: "listening", pid: lease.worker.pid, untilStopped });
   let current = null,
     sent = 0;
   const canSend = () => Date.now() < deadline && sent < limit;

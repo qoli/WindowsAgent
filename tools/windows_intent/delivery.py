@@ -102,6 +102,23 @@ def reconcile(root, p, channel, q):
             if r:
                 require(r["threadId"] == p["threadId"], "receipt_target_mismatch")
             if state == "cancelled":
+                if r and r["state"] == "dispatching" and "direct" in r:
+                    if not r["direct"].get("cancelRequested"):
+                        r["direct"]["cancelRequested"] = True
+                        put(path, r)
+                if (
+                    r
+                    and r["state"] == "sent"
+                    and r.get("direct", {}).get("queuedId")
+                    and not r["direct"].get("cancelTooLate")
+                ):
+                    # The Desktop consumer and the Windows tray are independent.
+                    # An already started turn cannot be withdrawn by a file rename.
+                    r["direct"]["cancelTooLate"] = True
+                    if "osd" not in r:
+                        discard_observation(root, r)
+                        r["osd"] = {"phase": "superseded"}
+                    put(path, r)
                 if not r:
                     put(
                         path,
