@@ -1,0 +1,4 @@
+interface:
+  display_name: "Windows 畫面標註"
+  short_description: "從目前對話在 Windows 主螢幕顯示提示、標籤、方框與箭頭"
+  default_prompt: "請用 $use-windows-osd 看目前的 Windows 畫面，直接用箭頭和短標籤標出我該注意的位置。"

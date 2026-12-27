@@ -1,0 +1,4 @@
+interface:
+  display_name: "Windows F9 對話熱鍵"
+  short_description: "接收 Windows F9 畫面並轉送到已授權的 Codex 對話"
+  default_prompt: "請用 $use-windows-intent 開始接收 F9，將我在遊戲中按鍵產生的畫面轉送到已設定的對話，只提供建議。"

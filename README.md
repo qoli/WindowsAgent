@@ -152,6 +152,8 @@ prose drifts.
 | Event Web and Action OSD | Available, optional | Independent read-only event projections |
 | SFTP filesystem runtime | Available, optional | Separate SFTP-only process and Windows token |
 | AssistGUI and Harness deployment | Partially available | One-time LAN pairing, Bonjour discovery, local consent, private runtime builds and optional Tailscale access |
+| [F9 conversation hotkey](tools/windows_intent/README.md) | Standalone | Executable-specific WGC snapshots, cancellable queue, active-turn steering and streaming Codex advice |
+| [Screen annotations](tools/windows_osd/README.md) | Standalone | Per-conversation XML text, arrows and boxes on a protected Windows overlay |
 | [Navshift](apps/navshift/README.md) | Standalone | Controller mapping, Direct2D HUD, local ScreenParser navigation and game profiles |
 | General Starlark automation | Partially available | Ephemeral process, filesystem, literal input, and cancellable waiting |
 | Direct process execution | Partially available | Structured `windows-exec-v1` operations |
@@ -1107,6 +1109,12 @@ cmd/                          thin executable composition and client entrypoints
 internal/capture*/            capture contracts, artifacts, and activity signal
 internal/wgc*/                persistent WGC worker and versioned worker protocol
 internal/foreground/          foreground process observation
+internal/intent/              F9 capture, retained snapshots and cancellable delivery
+internal/osdxml/              display-only scene format for annotations
+internal/screenosd/           protected drawing, visual verification and standalone host
+tools/windows_companion/      shared Mac artifacts, capture helper and transport
+tools/windows_intent/         F9 build, Mac receiver and Desktop routing session
+tools/windows_osd/            standalone build and per-conversation display client
 internal/rules/               Rule loading and live navigation
 internal/ruleworkspace/       local Skill metadata and workspace validation
 internal/rulepackage/         runtime projection and payload verification
