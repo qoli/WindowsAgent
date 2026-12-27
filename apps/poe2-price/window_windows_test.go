@@ -9,13 +9,27 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/lxn/win"
 )
 
+// Each registration captures its own app in the window procedure. Retire
+// the class before another test run can reuse the same class name.
+func closeTestWindow(t *testing.T, h win.HWND, class string) {
+	t.Helper()
+	if !win.DestroyWindow(h) {
+		t.Error("destroy test window")
+	}
+	ok, _, err := user.NewProc("UnregisterClassW").Call(uintptr(unsafe.Pointer(ptr(class))), uintptr(win.GetModuleHandle(nil)))
+	if ok == 0 {
+		t.Error("unregister test window", err)
+	}
+}
+
 // Deliberate interactive acceptance only. Runs the same lookup, painting and
 // expiry paths, without acquiring keyboard focus or modifying the clipboard.
-var preview = flag.String("overlay-sample", "", "exchange, alloy, quiver, jewel, cache, cache-failure, market, normal or F7, only on a test host")
+var preview = flag.String("overlay-sample", "", "exchange, alloy, quiver, jewel, cache, cache-failure, market, normal or F8-double, only on a test host")
 var cacheKey = flag.String("overlay-cache-key", "", "opt-in digest of a previously priced 31 Chaos Orb stack on the test host")
 var brief = flag.Bool("overlay-brief", false, "close the sample after 6 seconds")
 
@@ -60,11 +74,11 @@ func TestPassiveOverlay(t *testing.T) {
 		item, _ = (&Tooltip{Rarity: "currency", Name: "氣旋合金", Base: "氣旋合金", Action: "recipe", Stack: 1}).item(engine.Bases)
 	case "quiver":
 		item, _ = (&Tooltip{Rarity: "magic", Name: "聖禮箭袋美洲豹之", Base: "聖禮箭袋美洲豹之", Action: "stash", Corrupted: new(bool), Stats: []string{"+30點敏捷"}}).item(engine.Bases)
-	case "F7":
+	case "F8-double":
 	default:
 		t.Fatal("bad fixture")
 	}
-	if *preview != "F7" && item.Name == "" {
+	if *preview != "F8-double" && item.Name == "" {
 		t.Fatal("cannot parse sample")
 	}
 	h, pid := game()
@@ -75,18 +89,18 @@ func TestPassiveOverlay(t *testing.T) {
 	if err = a.createWindow("PoEPriceAcceptance"); err != nil {
 		t.Fatal(err)
 	}
-	defer win.DestroyWindow(a.h)
+	defer closeTestWindow(t, a.h, "PoEPriceAcceptance")
 	if _, err = os.Stat(filepath.Join(dir, "query.json")); !os.IsNotExist(err) {
 		t.Fatal("another lookup is active")
 	}
 	seq := sequence()
-	if *preview == "F7" {
+	if *preview == "F8-double" {
 		relay := win.FindWindow(ptr("PoEPriceCopyF8"), nil)
 		a.copyEvent(msgDirectOCR, uintptr(relay), uintptr(pid))
-		if !a.state.Active || !a.state.Loading || !a.direct || a.state.Card.Shortcut != "F7" || a.attempt.relay != 0 {
-			t.Fatal("F7 acknowledgement missing")
+		if !a.state.Active || !a.state.Loading || !a.direct || a.state.Card.Shortcut != "F8 ×2" || a.attempt.relay != 0 {
+			t.Fatal("F8-double acknowledgement missing")
 		}
-		t.Log("F7 acknowledged without a copy attempt")
+		t.Log("F8-double acknowledged without a copy attempt")
 	} else if *preview == "quiver" || *preview == "alloy" {
 		a.direct = true
 		a.lookup(item, h, pid)
@@ -124,7 +138,7 @@ func TestPassiveOverlay(t *testing.T) {
 			shown = time.Now()
 			final = a.state.Card
 			t.Logf("pid=%d source=%s delay=%s", pid, final.Source, shown.Sub(start))
-			if *preview == "F7" && final.Notice && final.Source == "畫面辨識 OCR" {
+			if *preview == "F8-double" && final.Notice && final.Source == "畫面辨識 OCR" {
 				if final.Price != "無法確認選中物品" {
 					t.Fatal(final.Price)
 				}
@@ -173,4 +187,37 @@ func TestPassiveOverlay(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatal("no expiration")
+}
+
+// No real tray icon, hotkey, clipboard read, visible card or game input.
+func TestHoldCancelsPendingOverlay(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	a := app{results: make(chan result, 2)}
+	if err := a.createWindow("PoEPriceHoldTest"); err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestWindow(t, a.h, "PoEPriceHoldTest")
+	for _, scan := range []string{"", "synthetic-scan"} {
+		a.waiting = 7
+		a.pendingScan = scan
+		a.attempt = copyAttempt{relay: 10}
+		a.direct = true
+		a.ocrSeq = 3
+		generation, ctx := a.state.start(time.Now(), 1, 2, Item{})
+		a.dismiss()
+		if ctx.Err() == nil || a.state.Active || a.state.Loading || a.direct || a.attempt.relay != 0 || a.ocrSeq != 0 || win.IsWindowVisible(a.h) {
+			t.Fatal("dismiss left pending UI")
+		}
+		if (a.waiting != 0) != (scan != "") {
+			t.Fatal("incorrect clipboard retry disposition")
+		}
+		for _, late := range []result{{gen: generation, frame: &Item{}}, {gen: generation, card: Card{Price: "late"}}} {
+			a.results <- late
+			a.handle(msgPrice, 0, 0)
+			if a.state.Active || a.state.Card.Price != "" || win.IsWindowVisible(a.h) {
+				t.Fatal("late result reopened the overlay")
+			}
+		}
+	}
 }

@@ -58,7 +58,7 @@ func TestSmartOffscreen(t *testing.T) {
 	v.Rounds = v.Rounds[:2]
 	v.Reason = "LIMIT"
 	c := v.card(Item{Name: "測試樣本", Base: "纏繞巨盔"}, "", "Radar  ·  1 蛻變石")
-	c.Source += "   ·   F7 畫面辨識 OCR"
+	c.Source += "   ·   F8 雙擊 OCR"
 	writeTestBitmap(t, Session{Rarity: "unique", Card: c, Until: now.Add(displayTime)}, 85, "smart-limit.png", now)
 	v.Rounds[0].Detail = strings.Repeat("強化技能的傷害≥40%  ", 4)
 	v.Rounds[0].Price = "12 崇高石、13 點金石、17 混沌石、19 增幅石、10 神聖石"

@@ -30,7 +30,9 @@ const (
 	msgCopyStart   = win.WM_APP + 3
 	msgCopyTimeout = win.WM_APP + 4
 	msgCopyFailed  = win.WM_APP + 5
-	msgDirectOCR   = win.WM_APP + 6
+	msgDirectOCR   = win.WM_APP + 9
+	msgDismiss     = win.WM_APP + 10
+	msgScanStart   = win.WM_APP + 11
 	msgScanPoll    = win.WM_APP + 7
 	msgCheckScan   = win.WM_APP + 8
 )
@@ -143,6 +145,9 @@ func (a *app) scanChanged(id string) {
 	if a.waiting != 0 && a.pendingScan == "" {
 		a.pendingScan = id
 	}
+	if relay := win.FindWindow(ptr("PoEPriceCopyF8"), nil); relay != 0 {
+		win.PostMessage(relay, msgScanStart, uintptr(a.h), 0)
+	}
 	a.hide(snapshotAction)
 }
 
@@ -244,7 +249,7 @@ func (a *app) lookup(it Item, h win.HWND, pid uint32) {
 	if a.ocrSeq != 0 || a.direct {
 		kind = "畫面辨識 OCR"
 		if a.direct {
-			kind = "F7 畫面辨識 OCR"
+			kind = "F8 雙擊 OCR"
 		}
 		a.state.Card.Source = kind
 		a.state.Card.Detail = "僅比較可辨識的資料，請核對名稱和條件"
@@ -286,7 +291,7 @@ func (a *app) feedback(h win.HWND, pid uint32, label string, loading bool, lifet
 	a.state.Until = now.Add(lifetime)
 	key := "PL / F8"
 	if a.direct {
-		key = "F7"
+		key = "F8 ×2"
 	}
 	a.state.Card = Card{Shortcut: key, Compact: true, Price: label, Notice: !loading}
 	a.position()
@@ -314,6 +319,12 @@ func (a *app) copyEvent(msg uint32, w, l uintptr) {
 	if h == 0 || pid == 0 {
 		return
 	}
+	if msg == msgDismiss {
+		if l == uintptr(pid) {
+			a.dismiss()
+		}
+		return
+	}
 	a.scan.check()
 	if a.scan.id != "" || win.GetForegroundWindow() != h {
 		return
@@ -322,6 +333,7 @@ func (a *app) copyEvent(msg uint32, w, l uintptr) {
 		if a.engine.Config.DirectOCR && l == uintptr(pid) {
 			win.KillTimer(a.h, retryID)
 			a.pendingH = 0
+			a.waiting = 0
 			a.attempt = copyAttempt{}
 			a.startOCR(h, pid, true)
 		}
@@ -358,7 +370,7 @@ func (a *app) startOCR(h win.HWND, pid uint32, direct bool) {
 	seq, trigger, label := a.last, "timeout", "剪貼簿逾時，正在辨識畫面…"
 	if direct {
 		// The dedicated hotkey never reads or waits for the clipboard.
-		seq, trigger, label = 0, "F7", "已收到，正在辨識畫面…"
+		seq, trigger, label = 0, directTrigger, "已收到，正在辨識畫面…"
 	}
 	a.ocrSeq = seq
 	gen, ctx := a.feedback(h, pid, label, true, 9*time.Second)
@@ -388,13 +400,25 @@ func (a *app) startOCR(h win.HWND, pid uint32, direct bool) {
 		a.deliver(result{gen: gen, frame: &it, frameSeq: seq})
 	}()
 }
+
+// Disarm any pending manual clipboard retry and cancel the current
+// generation. A scan-owned archival read must keep its original attribution.
+func (a *app) dismiss() {
+	if a.pendingScan == "" {
+		win.KillTimer(a.h, retryID)
+		a.pendingH = 0
+		a.waiting = 0
+		a.pendingPID = 0
+	}
+	a.hide("F8 hold")
+}
 func (a *app) hide(reason string) {
-	a.activeTrace.end(reason)
-	a.activeTrace = priceTrace{}
 	win.ShowWindow(a.h, win.SW_HIDE)
 	win.KillTimer(a.h, tickID)
-	log.Print("hidden ", reason)
 	a.state.clear()
+	a.activeTrace.end(reason)
+	a.activeTrace = priceTrace{}
+	log.Print("hidden ", reason)
 	a.direct = false
 	a.attempt = copyAttempt{}
 	a.ocrSeq = 0
@@ -410,7 +434,7 @@ func (a *app) handle(msg uint32, w, l uintptr) uintptr {
 		}
 	case msgScanPoll:
 		a.scan.consume()
-	case msgCopyStart, msgCopyTimeout, msgCopyFailed, msgDirectOCR:
+	case msgCopyStart, msgCopyTimeout, msgCopyFailed, msgDirectOCR, msgDismiss:
 		a.copyEvent(msg, w, l)
 	case win.WM_CLIPBOARDUPDATE:
 		a.changed()

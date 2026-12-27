@@ -4,20 +4,29 @@ This standalone Windows companion draws a click-through, non-activating price ca
 
 ## Controls
 
-Bind controller buttons in Steam Input with one regular press each. Start `PoE2Price.exe --with-f8` to enable the relay. Both hotkeys are released when the game loses focus. A key that is already registered elsewhere does not block the other.
+Bind one controller button to **F8** as a regular press in Steam Input. Keep the key down for the duration of the physical press. Leave turbo, pulse sequences and custom double-press or hold activators off. The relay classifies the gesture locally and releases F8 on focus loss.
 
-| Key | Result |
+| Gesture | Result |
 | --- | --- |
-| F7 | Acknowledge immediately and request one fresh OCR frame. No game keystrokes and no clipboard dependency. |
-| F8 | Acknowledge immediately and request one advanced item copy. If enabled, the same uninterrupted press can request one OCR frame after a verified chord and 700 ms without a clipboard change. |
+| Tap F8 once | Wait 250 ms after release for a second press, then acknowledge and request one advanced item copy. |
+| Tap F8 twice | Press again within 250 ms of the first release. Releasing the second tap requests one fresh OCR frame when `DirectOCR` is enabled. This gesture sends no copy chord. |
+| Hold F8 | At 420 ms on either press, hide the overlay and cancel the pending lookup immediately. Releasing the button does nothing. |
 | Item copy | The foreground clipboard listener also works on its own, without the relay. |
 | Right-click the price tray icon | Exit both programs. `PoE2Price.exe --quit` has the same effect. |
 
-In the stash, some controller screens route the letter C to search. F7 avoids C completely. If exact text is needed, the player can open the in-game chat panel before using F8. The application never opens or closes chat, search or inventory. Point at one item until the name appears. A successful lookup is visible for 80 seconds after the final quote. Changing focus dismisses the card. A new lookup supersedes the previous one.
+`TooltipOnTimeout` enables one OCR attempt after a verified single-tap copy leaves the clipboard unchanged for 700 ms. It is independent of double-tap OCR. Enable the corresponding settings on the Mac as well. A double tap with direct OCR disabled sends no copy chord.
+
+In the stash, some controller screens route the letter C to search. Double-tap F8 to avoid typing C. For exact text, open the in-game chat panel before a single tap. The application never opens or closes chat, search or inventory. Point at one item until the name appears. A successful lookup stays visible for 80 seconds after the final quote. A focus change dismisses the card. A new lookup supersedes the previous one.
+
+## Automatic startup
+
+The optional [Rule-linked application manager](../../docs/design/rule-linked-applications.md) starts `PoE2Price.exe --with-f8` the first time the approved game process is in the foreground. Approve the main executable and `PoE2CopyF8.exe` together. They stay alive across Alt+Tab and exit with the game. Quitting the main app prevents automatic relaunch for this game instance. When updating a linked installation, remove the binding first, wait for both processes to exit and update both hashes before enabling it again. The Mac bridge has an independent lifetime.
+
+To run manually, start `PoE2Price.exe --with-f8`. Starting it without the flag enables clipboard listening alone. The manager leaves existing independent instances alone.
 
 ## Automatic stash scans
 
-The overlay recognizes the WindowsAgent `poe2/snapshot` Action for `PathOfExileSteam.exe`. On entry it dismisses the old card and cancels its lookup, pending OCR and public table prefetch. During the scan, F7 and F8 stay quiet, the relay skips its copy chord and clipboard notifications bypass the price cache and all markets. Completion, failure and cancellation release the overlay. The next manual request works even for the identical item. Nothing is replayed or shown at the end.
+The overlay recognizes the WindowsAgent `poe2/snapshot` Action for `PathOfExileSteam.exe`. On entry it dismisses the old card and cancels its lookup, pending OCR and public table prefetch. During the scan, pending F8 gestures are dropped, the relay skips its copy chord and clipboard notifications bypass the price cache and all markets. Completion, failure and cancellation release the overlay. The next manual request works even for the identical item. Nothing is replayed or shown at the end.
 
 The Windows companion reads the existing loopback Event Stream pending Action index on port 8788 using the signed-in user's `%LOCALAPPDATA%\gameGuide\windows-capture-agent\event-api.token`. It verifies each candidate with `GET /v1/action-invocations/{id}` on loopback port 8787. Only a matching streaming invocation in `RUNNING` or `CANCELLING` can renew quiet mode. The token stays on the Event Stream connection. This needs no Rule changes, game input, Mac connection or external listener.
 
@@ -27,7 +36,7 @@ With `LogItems` on Windows and `logItems` on the Mac, the overlay can archive ob
 
 ## Data and accuracy
 
-- A fresh PoE item copy is preferred for F8. A focus change, failed chord or intervening clipboard write disarms the timeout. Both clipboard and OCR paths label their source. Failed recognition clears the previous quote, shows a short notice and issues no market query.
+- A single tap prefers a fresh PoE item copy. A focus change, failed chord or intervening clipboard write disarms the timeout. Both clipboard and OCR paths label their source. Failed recognition clears the previous quote, shows a short notice and issues no market query.
 - With `PriceCache` enabled, the first request after identification reads the Mac's SQLite store. A hit shows its previous display time during refresh. Every check still runs the pricing path, including provider table expiry. A failure can leave a clearly labelled historical quote on screen. A cached display never extends the lifetime of the underlying price.
 - OCR supports the Traditional Chinese controller interface at 2560 × 1440 on `PathOfExileSteam.exe`. It uses one native PNG from the maintained capture helper, validates the foreground process, matched Rule and Windows capture timestamp, and runs the local pinned PP-OCRv6 small model on CPU. No periodic screen reads are needed. The image lives in a private temporary directory for the request. The service never puts OCR text on the clipboard.
 - Equipment requires an actionable tooltip. It checks titles twice, validates the base against the translated index, and checks the corruption marker. A comparison panel alone is insufficient. For currency, the service double-checks the stack numerator. A recipe needs the selected marker, reward row and matching tooltip. A ground currency needs a focused pickup label and a matching tooltip. An uncut gem needs its level in the name. Unknown or ambiguous images can be rejected. OCR cannot recover hidden rolls, item level or every modifier.
@@ -38,7 +47,7 @@ With `LogItems` on Windows and `logItems` on the Mac, the overlay can archive ob
 
 ## Smart equipment comparisons
 
-With `SmartPricing` and `OfficialMarket` enabled on Windows and the paired bridge configured below, identified magic, rare and unique weapons, armour, accessories and jewels use a [local Qwen4 review](research/qwen4/README.md). Use F8 for the full advanced rolls. When a unique has no visible roll ranges, the card can show a labelled Radar reference and prompt for F8. F7 relies on independently confirmed visible lines. Currency, uncut gems, maps, flasks and normal bases keep their existing paths.
+With `SmartPricing` and `OfficialMarket` enabled on Windows and the paired bridge configured below, identified magic, rare and unique weapons, armour, accessories and jewels use a [local Qwen4 review](research/qwen4/README.md). Tap F8 once for the full advanced rolls. When a unique has no visible roll ranges, the card can show a labelled Radar reference and prompt for a single tap. Double-tap OCR relies on independently confirmed visible lines. Currency, uncut gems, maps, flasks and normal bases keep their existing paths.
 
 1. Windows sends a bounded projection of the item. The Mac verifies its base, variant, rarity, corruption, numeric values and modifier templates. Qwen4 sees translated item fields and chooses local row numbers. A separate review accepts or rejects each candidate group, even on items with three or fewer modifiers. The model receives no raw copy, market prices, credentials, seller data or trading capability.
 2. The bridge constructs up to three distinct searches for a single use case. It starts at the observed integer minima, then relaxes continuous rolls. A later group may omit a reviewed secondary condition. Skill levels, movement speed and protected combinations stay constrained. The local model cannot supply search IDs, values or prices. No acceptable group or model failure produces a review notice. The app never substitutes an unfiltered base for a rejected plan.
@@ -62,7 +71,7 @@ for exe in "$out"/*.exe; do python3 scripts/verify-windows-pe-subsystem.py --exp
 
 Place both binaries, `bases.json`, `variants.json`, `jewels.json`, `appraisal.json`, `NOTICE.txt` and the following local settings in a writable directory such as `%LOCALAPPDATA%\PoE2Price`. Set `copy-binding.txt` to `CTRL_ALT_C` on a standard keyboard. Use `WIN_CTRL_C` only where Right Win + Left Ctrl + C maps to logical Ctrl + Alt + C. The relay verifies the logical chord and releases held keys in reverse order.
 
-Example `settings.json` for a paired installation. Match the league and Radar slug to the game. Enable only the features you want. Starting the main executable without `--with-f8` leaves both shortcuts unregistered.
+Example `settings.json` for a paired installation. Match the league and Radar slug to the game. Enable only the features you want.
 
 ```json
 {
@@ -95,7 +104,7 @@ On the Mac, create a private `~/.local/state/poe2-price` directory with mode 070
 
 For intelligent comparisons, use the same generated `appraisal.json` on both hosts. Add the lowercase SHA-256 from `shasum -a 256 "$out/appraisal.json"` as `appraisalSha256` to the private Mac configuration, and set the integer `qwenPort` to the local server port. Run the exact `qwen4-35b-a3b-ud-iq4_xs` model with the loopback chat completions endpoint and structured output. The bridge neither starts the model nor follows redirects. Keep the shared `research/qwen4` Python module and prompt files alongside the bridge. Set `smartPricing` on the Mac first and verify the index and SFTP startup messages in `status.log`. Then enable `SmartPricing` on Windows. The example settings keep the feature disabled until both hosts are ready.
 
-The Mac requires the configured `use-windows-pc` tools, the sibling `gameGuide` capture helper, the repository's pinned local OCR model and Python dependencies, plus a configured market profile for official lookups. Use the Python environment that runs the repository's OCR reader. Keep credentials on the Mac. The bridge connects outward, opens no listener and holds a single-instance lock. The official market worker allows a fresh F7 observation during an earlier listing request while retaining the market rate gate.
+The Mac requires the configured `use-windows-pc` tools, the sibling `gameGuide` capture helper, the repository's pinned local OCR model and Python dependencies, plus a configured market profile for official lookups. Use the Python environment that runs the repository's OCR reader. Keep credentials on the Mac. The bridge connects outward, opens no listener and holds a single-instance lock. The official market worker allows a fresh double-tap observation during an earlier listing request while retaining the market rate gate.
 
 ```bash
 source "$HOME/.agents/skills/use-windows-pc/scripts/resolve-pc.sh"
@@ -129,7 +138,7 @@ python3 -B apps/poe2-price/history.py --quotes --last 5 --summary
 python3 -B apps/poe2-price/history.py --quotes --misses --last 5
 ```
 
-The first command includes raw text and linked quotes. Adjacent identical copies are folded for this view unless `--repeats` is passed. The quote view includes F7 and successful timeout observations. `--misses` adds displayed failures. Operational diagnostics use `status.log` and the Windows relay's `F8.log`.
+The first command includes raw text and linked quotes. Adjacent identical copies are folded for this view unless `--repeats` is passed. The quote view includes direct OCR and successful timeout observations. New direct requests are recorded as `F8-double`. Older records keep their original trigger. `--misses` adds displayed failures. Operational diagnostics use `status.log` and the Windows relay's `F8.log`.
 
 ## Investigating prices and stash contents
 
@@ -184,8 +193,11 @@ python3 -B -m unittest discover -s apps/poe2-price
 python3 -B -m unittest discover -s apps/poe2-price/research/qwen4
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./apps/poe2-price/...
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o .build/PriceQA.test.exe ./apps/poe2-price
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o .build/RelayQA.test.exe ./apps/poe2-price/copykey
 ```
 
-For an authorized interactive Windows test, place the test binary beside the configured applications. Use `PriceQA.test.exe -test.run=TestPassiveOverlay -test.v -overlay-sample=alloy`. An optional `-overlay-brief` closes the sample after six seconds. `-overlay-sample=F7` exercises the overlay's message handler with a real one-frame observation, without injecting keys. Only the user's physical hotkey can confirm Steam Input routing. Keep the test binary out of release ZIPs.
+In an isolated Windows test directory, run `RelayQA.test.exe` with `POE2_PRICE_GESTURE_QA=1` to verify gesture delivery to a private, hidden window. This test takes no hotkey and sends no game input. Run `PriceQA.test.exe -test.run=^TestHoldCancelsPendingOverlay$ -test.count=3` to check cancellation, including late OCR and price responses.
+
+For an authorized interactive Windows test, place the test binary beside the configured applications. Use `PriceQA.test.exe -test.run=TestPassiveOverlay -test.v -overlay-sample=alloy`. An optional `-overlay-brief` closes the sample after six seconds. `-overlay-sample=F8-double` exercises the overlay's message handler with a real one-frame observation, without injecting keys. Only the user's physical hotkey can confirm Steam Input routing. Keep the test binary out of release ZIPs.
 
 `-overlay-sample=jewel` exercises two explicit stats. The opt-in cache scenarios require `-overlay-cache-key` for the stated stack on the test host. The separate `TestItemClipboardFormats` diagnostic requires `-clipboard-formats-for` with the exact digest of the current game copy. It prints only format IDs after checking foreground identity, item shape and digest. Neither diagnostic emits keys or writes the clipboard.

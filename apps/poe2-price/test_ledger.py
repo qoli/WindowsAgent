@@ -70,6 +70,18 @@ class LedgerTests(unittest.TestCase):
     def one(self, sql, params=()):
         return tuple(self.db.execute(sql, params).fetchone())
 
+    def test_double_tap_is_distinct_from_timeout_and_historical_f7(self):
+        self.add(
+            event(1, 10, "ocrRequested", source="ocr", trigger="F8-double"),
+            event(2, 20, "copyTimeout", source="ocr", ocr=True),
+            event(3, 30, "ocrRequested", source="ocr", trigger="F7"),
+        )
+        for check, expected in ((10, "F8-double"), (20, "timeout"), (30, "F7")):
+            self.assertEqual(
+                self.one("SELECT trigger FROM snapshots WHERE check_id=?", (uid(check),)),
+                (expected,),
+            )
+
     def priced(self, i, *, amounts=(1, 2, 3, 4), partial=False):
         req = uid(i + 1000)
         offers = [

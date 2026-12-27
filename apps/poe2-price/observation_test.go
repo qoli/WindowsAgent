@@ -31,9 +31,9 @@ func TestTimeoutIsBoundToOneManualPress(t *testing.T) {
 }
 
 func TestDirectRequestDoesNotDependOnTimeout(t *testing.T) {
-	for _, flag := range []string{"F7", "timeout"} {
-		e := Engine{Dir: t.TempDir(), Config: Settings{League: "test", DirectOCR: flag == "F7", TooltipOnTimeout: flag == "timeout"}, Variants: []Variant{{Rarity: "currency", BaseTW: "氣旋合金", BaseEN: "Cyclonic Alloy"}}}
-		for _, trigger := range []string{"F7", "timeout", "unknown", ""} {
+	for _, flag := range []string{"F8-double", "timeout"} {
+		e := Engine{Dir: t.TempDir(), Config: Settings{League: "test", DirectOCR: flag == "F8-double", TooltipOnTimeout: flag == "timeout"}, Variants: []Variant{{Rarity: "currency", BaseTW: "氣旋合金", BaseEN: "Cyclonic Alloy"}}}
+		for _, trigger := range []string{"F8-double", "timeout", "unknown", ""} {
 			if trigger == flag {
 				continue
 			}

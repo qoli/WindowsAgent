@@ -1,4 +1,4 @@
-"""Read a single selected controller tooltip on F7 or a verified F8 timeout.
+"""Read a single selected controller tooltip on an F8 double tap or a verified copy timeout.
 
 This module does not operate the game. It uses the maintained capture helper
 and the repository's pinned, local PP-OCRv6 small reader (CPU). No screenshot

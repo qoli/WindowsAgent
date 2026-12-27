@@ -280,9 +280,13 @@ class Ledger:
                             (check, n, "ocr", line),
                         )
         elif kind in ("ocrRequested", "copyTimeout"):
+            # Old manual OCR rows used F7, including events with no trigger.
+            trigger = "timeout"
+            if kind == "ocrRequested":
+                trigger = "F8-double" if d.get("trigger") == "F8-double" else "F7"
             db.execute(
                 "UPDATE snapshots SET trigger=? WHERE check_id=?",
-                ("F7" if kind == "ocrRequested" else "timeout", check),
+                (trigger, check),
             )
         elif kind == "query":
             req = d.get("request") or {}

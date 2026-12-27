@@ -1,5 +1,4 @@
-// Foreground-only hotkeys. F7 requests a single observation without sending
-// any keys. Only an explicit F8 can request one item copy.
+// Foreground-only hotkeys. Only a completed F8 single tap sends an item copy.
 package main
 
 import (
@@ -36,24 +35,28 @@ var (
 func ptr(s string) *uint16 { p, _ := syscall.UTF16PtrFromString(s); return p }
 
 const hotkey = 8
-const ocrKey = 7
 const trayID = win.WM_APP + 44
 const msgCopyStart = win.WM_APP + 3
 const msgCopyTimeout = win.WM_APP + 4
 const msgCopyFailed = win.WM_APP + 5
-const msgDirectOCR = win.WM_APP + 6
 const msgCheckScan = win.WM_APP + 8
+const msgDirectOCR = win.WM_APP + 9
+const msgDismiss = win.WM_APP + 10
+const msgScanStart = win.WM_APP + 11
+const gestureTimer = 2
 
 type relay struct {
-	window, game                  win.HWND
-	identity                      foreground.Info
-	mapped                        bool
-	direct, ocrActive, copyActive bool
-	retry                         time.Time
-	icon                          win.NOTIFYICONDATA
-	serial                        uint64
-	before                        uint32
-	until                         time.Time
+	press              f8Press
+	gestureView        win.HWND
+	window, game       win.HWND
+	identity           foreground.Info
+	mapped             bool
+	direct, copyActive bool
+	retry              time.Time
+	icon               win.NOTIFYICONDATA
+	serial             uint64
+	before             uint32
+	until              time.Time
 }
 
 func accepted(exe string) bool {
@@ -64,15 +67,12 @@ func accepted(exe string) bool {
 	return false
 }
 func (r *relay) reset() {
+	r.cancelPress()
 	if r.game != 0 {
 		r.inspect("focus changed")
 		if r.copyActive {
 			unregister.Call(uintptr(r.window), hotkey)
 			r.copyActive = false
-		}
-		if r.ocrActive {
-			unregister.Call(uintptr(r.window), ocrKey)
-			r.ocrActive = false
 		}
 		r.retry = time.Time{}
 		r.game = 0
@@ -125,7 +125,7 @@ func (r *relay) follow() {
 	if h != r.game {
 		r.reset()
 	}
-	if r.copyActive && (!r.direct || r.ocrActive) {
+	if r.copyActive {
 		return
 	}
 	if h == 0 || time.Now().Before(r.retry) {
@@ -137,24 +137,15 @@ func (r *relay) follow() {
 	}
 	r.game = h
 	r.identity = id
-	// MOD_NOREPEAT, no modifiers. A conflict on either key must not
-	// disable the other. Retry only the missing registration.
-	claim := func(key, vk uintptr) bool {
-		ok, _, _ := register.Call(uintptr(r.window), key, 0x4000, vk)
-		if ok == 0 {
-			r.retry = time.Now().Add(10 * time.Second)
-			log.Printf("F%d unavailable", key)
-			return false
-		}
-		log.Printf("F%d active", key)
-		return true
+	// MOD_NOREPEAT emits exactly one notification per distinct key down.
+	ok, _, _ := register.Call(uintptr(r.window), hotkey, 0x4000, win.VK_F8)
+	if ok == 0 {
+		r.retry = time.Now().Add(10 * time.Second)
+		log.Print("F8 unavailable")
+		return
 	}
-	if r.direct && !r.ocrActive {
-		r.ocrActive = claim(ocrKey, win.VK_F7)
-	}
-	if !r.copyActive {
-		r.copyActive = claim(hotkey, win.VK_F8)
-	}
+	r.copyActive = true
+	log.Print("F8 active")
 }
 func down(code int) bool { n, _, _ := getKey.Call(uintptr(code)); return n&0x8000 != 0 }
 func clean(ctrl, alt bool) bool {
@@ -235,34 +226,99 @@ func (r *relay) copyOnce() (err error) {
 	return nil
 }
 
+func (r *relay) cancelPress() {
+	r.press = f8Press{}
+	r.gestureView = 0
+	win.KillTimer(r.window, gestureTimer)
+}
+
+func (r *relay) dispatch(action gesture) {
+	if action == idle {
+		return
+	}
+	view := r.gestureView
+	if !r.press.pending() {
+		r.cancelPress()
+	}
+	if view == 0 || view != win.FindWindow(overlay, nil) || !r.focused() {
+		r.cancelPress()
+		return
+	}
+	switch action {
+	case dismiss:
+		r.until = time.Time{}
+		if win.PostMessage(view, msgDismiss, uintptr(r.window), uintptr(r.identity.ProcessID)) != 0 {
+			log.Print("F8 hold dismiss requested")
+		}
+	case readTooltip:
+		if r.direct && win.PostMessage(view, msgDirectOCR, uintptr(r.window), uintptr(r.identity.ProcessID)) != 0 {
+			log.Print("F8 double OCR requested")
+		}
+	case copyItem:
+		if !r.copyAllowed() {
+			return
+		}
+		if err := r.copyOnce(); err != nil {
+			log.Print(err)
+			if view == win.FindWindow(overlay, nil) && r.focused() {
+				win.PostMessage(view, msgCopyFailed, uintptr(r.window), uintptr(r.before))
+			}
+		} else {
+			log.Printf("copy %d Ctrl+Alt+C key state verified", r.serial)
+			r.until = time.Now().Add(700 * time.Millisecond)
+			r.inspect("")
+		}
+	}
+}
+func (r *relay) samplePress() {
+	if !r.press.pending() {
+		return
+	}
+	if win.GetForegroundWindow() != r.game || r.gestureView != win.FindWindow(overlay, nil) {
+		r.cancelPress()
+		return
+	}
+	r.dispatch(r.press.sample(time.Now(), down(win.VK_F8)))
+}
+func (r *relay) startPress() {
+	now := time.Now()
+	r.inspect("next key")
+	if !r.copyAllowed() {
+		r.cancelPress()
+		return
+	}
+	view := win.FindWindow(overlay, nil)
+	if view == 0 || r.gestureView != 0 && view != r.gestureView {
+		r.cancelPress()
+		return
+	}
+	r.gestureView = view
+	if win.SetTimer(r.window, gestureTimer, 15, 0) == 0 {
+		r.cancelPress()
+		log.Print("gesture timer unavailable")
+		return
+	}
+	r.dispatch(r.press.press(now))
+	r.samplePress()
+}
+
 func (r *relay) wnd(h win.HWND, m uint32, w, l uintptr) uintptr {
 	switch m {
+	case msgScanStart:
+		if w != 0 && win.HWND(w) == win.FindWindow(overlay, nil) {
+			r.cancelPress()
+			r.until = time.Time{}
+		}
 	case win.WM_TIMER:
+		if w == gestureTimer {
+			r.samplePress()
+			return 0
+		}
 		r.follow()
 		r.inspect("")
 	case win.WM_HOTKEY:
-		if r.ocrActive && w == ocrKey && l>>16 == win.VK_F7 && l&0xf == 0 {
-			if view := win.FindWindow(overlay, nil); view != 0 && r.focused() {
-				r.inspect("F7")
-				if win.PostMessage(view, msgDirectOCR, uintptr(r.window), uintptr(r.identity.ProcessID)) != 0 {
-					log.Print("F7 OCR requested")
-				}
-			}
-		} else if r.copyActive && w == hotkey && l>>16 == win.VK_F8 && l&0xf == 0 {
-			r.inspect("next key")
-			if !r.copyAllowed() {
-				return 0
-			}
-			if err := r.copyOnce(); err != nil {
-				log.Print(err)
-				if h := win.FindWindow(overlay, nil); h != 0 && r.focused() {
-					win.PostMessage(h, msgCopyFailed, uintptr(r.window), uintptr(r.before))
-				}
-			} else {
-				log.Printf("copy %d Ctrl+Alt+C key state verified", r.serial)
-				r.until = time.Now().Add(700 * time.Millisecond)
-				r.inspect("")
-			}
+		if r.copyActive && w == hotkey && l>>16 == win.VK_F8 && l&0xf == 0 {
+			r.startPress()
 		}
 	case trayID:
 		if uint32(l) == win.WM_RBUTTONUP {
@@ -335,13 +391,14 @@ func main() {
 	}
 	r.icon = win.NOTIFYICONDATA{HWnd: r.window, UID: 8, UFlags: win.NIF_ICON | win.NIF_TIP | win.NIF_MESSAGE, UCallbackMessage: trayID, HIcon: win.HICON(icon)}
 	r.icon.CbSize = uint32(unsafe.Sizeof(r.icon))
-	keys := "F8 複製"
+	keys := "F8 單擊複製 · 長按隱藏"
 	if r.direct {
-		keys = "F7 畫面辨識 · " + keys
+		keys = "F8 單擊複製 · 雙擊辨識 · 長按隱藏"
 	}
 	copy(r.icon.SzTip[:], utf16.Encode([]rune("PoE 2 · "+keys+" · 右鍵退出")))
 	win.Shell_NotifyIcon(win.NIM_ADD, &r.icon)
 	log.Print("listening")
+	log.Printf("F8 double=%s hold=%s direct=%v", doubleWindow, holdThreshold, r.direct)
 	r.follow()
 	var msg win.MSG
 	for win.GetMessage(&msg, 0, 0, 0) > 0 {

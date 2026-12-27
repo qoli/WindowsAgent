@@ -426,7 +426,7 @@ def is_frame(req, settings):
         return False
     require(set(req) == {"mode", "id", "league", "at", "atMs", "pid", "trigger"})
     require(
-        (req["trigger"] == "F7" and settings.get("directOCR") is True)
+        (req["trigger"] == "F8-double" and settings.get("directOCR") is True)
         or (req["trigger"] == "timeout" and settings.get("tooltipOnTimeout") is True)
     )
     require(
@@ -466,7 +466,7 @@ def cached_price(req, settings, journals):
 
 
 class MarketWorker:
-    """One market call at a time, without delaying a new F7 observation."""
+    """One market call at a time, without delaying a new double-tap observation."""
 
     def __init__(self, executor):
         self.executor = executor

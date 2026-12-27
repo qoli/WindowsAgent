@@ -151,10 +151,12 @@ func (t *Tooltip) observation(bases Catalog, templates modifierIndex) (Item, boo
 	return it, true
 }
 
+const directTrigger = "F8-double"
+
 func frameMiss(reason string, direct bool) Card {
 	title, key := "剪貼簿沒有更新", "PL"
 	if direct {
-		title, key = "F7  畫面查價", "F7"
+		title, key = "F8  畫面查價", "F8 兩下"
 	}
 	msg := "無法確認選中物品"
 	detail := "請讓物品說明完整顯示，再按 " + key
@@ -184,7 +186,7 @@ func frameMiss(reason string, direct bool) Card {
 }
 
 func (e *Engine) readFrame(ctx context.Context, pid uint32, trigger string) (Item, string) {
-	if pid == 0 || !(trigger == "F7" && e.Config.DirectOCR || trigger == "timeout" && e.Config.TooltipOnTimeout) {
+	if pid == 0 || !(trigger == directTrigger && e.Config.DirectOCR || trigger == "timeout" && e.Config.TooltipOnTimeout) {
 		return Item{}, "PROFILE"
 	}
 	token, err := requestID()

@@ -22,7 +22,7 @@ class Observation(unittest.TestCase):
             pid=53,
             mode="tooltip",
             league="Test",
-            trigger="F7",
+            trigger="F8-double",
         )
 
     def test_visible_pricing_stats_are_bounded(self):
@@ -53,6 +53,7 @@ class Observation(unittest.TestCase):
         for change in (
             {"trigger": "timeout"},
             {"trigger": "unknown"},
+            {"trigger": "F7"},
             {"pid": 0},
             {"pid": True},
             {"atMs": 1000},
