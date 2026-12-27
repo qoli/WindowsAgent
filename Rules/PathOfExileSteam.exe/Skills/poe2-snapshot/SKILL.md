@@ -107,7 +107,23 @@ PENDING means missing pages. Resume skips all sealed pages including PARTIAL
 and UNSUPPORTED. Optional --pages restricts resume to missing pages.
 Refresh replaces only explicitly named pages. Each run has a new ID.
 Reuse requires the same process, Rule generation, character, pinned labels,
-count and tier scope. Use a fresh capture alone to inherit tier options.
+count and tier scope. Only the reviewed gem fixes allow forward reuse. The watcher pins exact
+generations and packages for the stash-grid v13 to v14 divider fix and
+either of those snapshot v33 builds to v34 or v35, plus v34 to v35. Those pinned builds
+can also resume on v36. For overflowing gem tabs v36 seals the measured
+page after checking the bottom and recounting, before returning to the top.
+Check page provenance returnStatus separately. UNVERIFIED preserves the
+data and does not prove UI position. A failed invocation never publishes a
+profile. On explicit resume after failure, sealed pages are reused even if
+only finalization remains. RETURN_COUNT or RETURN_CONTENT conflicts stay in
+checkpoint.conflicts for review and are excluded from reuse.
+On a retained middle or bottom gem viewport the stream verifies upward
+steps and a stable top before copying. With a verified TOP thumb, v35
+uses measured complete row centres and checks the same contents on return.
+Never manually scroll during the stream. Use the same --resume
+command with the latest compatible checkpoint. The watcher validates each
+page seal and retains its original generation and gaps. Never edit a
+checkpoint or override a mismatch. Use a fresh capture alone to inherit tier options.
 Keep labels visible and unchanged. On mismatch stop and report it.
 Visually identical tabs cannot prove that their contents stayed unchanged.
 Use pageProvenance for age and source. Never assume reused pages are fresh.

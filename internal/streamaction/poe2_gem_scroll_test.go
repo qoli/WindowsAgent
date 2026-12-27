@@ -30,6 +30,14 @@ type gemScrollUI struct {
 // The UI never hands the scanner global positions or unobserved slots.
 func (u *gemScrollUI) init() {
 	y := 322
+	switch u.fault {
+	case "measured", "round-trip", "return-drift":
+		y = 321
+	case "higher", "return-shift":
+		y = 315
+	case "missing-first":
+		y = 355
+	}
 	for i, n := range u.sizes {
 		if i != 0 {
 			if u.sizes[i-1] == 12 {
@@ -52,6 +60,14 @@ func (u *gemScrollUI) visible() (int, []int) {
 	var rows []int
 	for _, center := range u.centers {
 		y := center - u.offset
+		if u.scrolls > 0 && u.offset == 0 {
+			if u.fault == "round-trip" {
+				y++
+			}
+			if u.fault == "return-drift" || u.fault == "return-shift" {
+				y += 2
+			}
+		}
 		if y < 284 {
 			start++
 			continue
@@ -83,6 +99,14 @@ func (u *gemScrollUI) thumb() (string, []int) {
 			height -= 5
 		case "drift":
 			y -= 18
+		}
+	}
+	if u.scrolls > 0 && u.offset == 0 {
+		if u.fault == "return-drift" {
+			height -= 2
+		}
+		if u.fault == "round-trip" {
+			height--
 		}
 	}
 	return stop, []int{y, y + height - 1}
@@ -127,7 +151,7 @@ func (u *gemScrollUI) Call(ctx context.Context, id string, in snapshotObject) (j
 		}
 		return json.RawMessage(strings.Replace(string(raw), "1/500", count, 1)), nil
 	case "poe2/snapshot-panel":
-		if u.offset != 0 && in["gemViewport"] != true {
+		if u.views > 0 && u.offset != 0 && in["gemViewport"] != true {
 			return nil, errors.New("left an unrestored viewport")
 		}
 		if in["gemViewport"] != true {
@@ -167,11 +191,13 @@ func (u *gemScrollUI) Call(ctx context.Context, id string, in snapshotObject) (j
 		if err := u.wheel.ValidateInput(in); err != nil {
 			return nil, err
 		}
-		if !u.paged && (u.views < 3 || u.counts != 1) {
+		seek := u.views > 0 && u.offset > 0 && u.copies == 0 && u.counts == 0 && in["notches"] == int64(8)
+		returning := u.counts == 2 && u.copies == u.total && in["notches"] == int64(8)
+		if !u.paged && !seek && !returning && (u.views < 3 || u.counts != 1) {
 			return nil, errors.New("unverified scroll")
 		}
 		u.scrolls++
-		if u.fault == "driver" {
+		if u.fault == "driver" || u.fault == "return-driver" && returning {
 			return nil, errors.New("wheel failed")
 		}
 		if u.fault == "cancel-scroll" {
@@ -207,6 +233,8 @@ func (u *gemScrollUI) Call(ctx context.Context, id string, in snapshotObject) (j
 		}
 		stamp, pid := u.stamp(), 7
 		switch {
+		case u.fault == "seek-change" && u.views == 3:
+			cells[0]["state"] = "EMPTY"
 		case u.fault == "unknown" && u.offset == 0:
 			cells[2]["state"] = "UNKNOWN"
 		case u.fault == "old-frame" && u.views == 4:
@@ -316,6 +344,63 @@ func TestPoE2GemScroll(t *testing.T) {
 	// Sparse levels followed by three rows of the same level. The last
 	// movement is clipped, so the return passes a different middle view.
 	wrapped := []int{4, 1, 3, 1, 5, 4, 2, 5, 8, 2, 12, 12, 2}
+	for _, tc := range []struct {
+		name, fault    string
+		offset, wheels int
+		want           string
+	}{
+		{"middle", "", 160, 5, ""},
+		{"return-rounding", "round-trip", 0, 4, ""},
+		{"measured", "measured", 160, 5, ""},
+		{"higher", "higher", 160, 5, ""},
+		{"missing-first", "missing-first", 0, 0, "GEM_TOP"},
+		{"bottom", "", -1, 6, ""},
+		{"stuck", "frozen", 160, 1, "GEM_SCROLL"},
+		{"wrong-selection", "selection", 160, 0, "lost selection"},
+		{"lost-thumb", "no-rail", 160, 0, "GEM_TOP"},
+		{"top-change", "seek-change", 160, 1, "GEM_CHANGED"},
+		{"bad-travel", "drift", 160, 1, "GEM_OVERLAP"},
+	} {
+		t.Run("seek-"+tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			ui := base
+			ui.cancel, ui.fault = cancel, tc.fault
+			u := &gemScrollUI{snapshotUI: &ui, wheel: wheel, copyPkg: cp, sizes: sparse, step: 160}
+			u.init()
+			u.offset = tc.offset
+			if tc.offset < 0 {
+				u.offset = u.end
+			}
+			rep := &fixtureReporter{}
+			_, err := (Runner{Sleep: immediateSleep}).Run(ctx, snapshot, snapshotObject{"modifier": "CTRL", "expectedProcessId": 7, "checkpoint": snapshotObject{"pages": []any{4}}}, u, rep)
+			if u.scrolls != tc.wheels {
+				t.Fatalf("wheels=%d err=%v", u.scrolls, err)
+			}
+			if tc.want != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) || u.copies != 0 {
+					t.Fatal(err, u.copies)
+				}
+				return
+			}
+			events, _ := json.Marshal(rep.payloads)
+			if err != nil || u.offset != 0 || u.copies != 53 || (tc.offset != 0 && !strings.Contains(string(events), "TOP_VERIFIED")) || !strings.Contains(string(events), "DATA_VERIFIED") || !strings.Contains(string(events), `"field":"restored"`) {
+				t.Fatal(err, u.offset, u.copies)
+			}
+		})
+	}
+	t.Run("checkpoint-before-return", func(t *testing.T) {
+		ui := base
+		ui.fault = "return-driver"
+		u := &gemScrollUI{snapshotUI: &ui, wheel: wheel, copyPkg: cp, sizes: sparse, step: 160}
+		u.init()
+		rep := &fixtureReporter{}
+		_, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), snapshot, snapshotObject{"modifier": "CTRL", "expectedProcessId": 7, "checkpoint": snapshotObject{"pages": []any{4}}}, u, rep)
+		events, _ := json.Marshal(rep.payloads)
+		if err == nil || !strings.Contains(err.Error(), "wheel failed") || u.copies != 53 || u.scrolls != 3 || !strings.Contains(string(events), `"returnPending":true`) || !strings.Contains(string(events), `"field":"commit"`) || strings.Contains(string(events), `"field":"restored"`) {
+			t.Fatal(err, u.scrolls, u.copies)
+		}
+	})
 	t.Run("focused", func(t *testing.T) {
 		input := snapshotObject{"modifier": "CTRL", "expectedProcessId": 7, "gemTab": 4}
 		for _, tab := range []any{0, 25, 1.2, "4", nil} {
@@ -372,6 +457,10 @@ func TestPoE2GemScroll(t *testing.T) {
 		step, scrolls, copies int
 		want                  string
 	}{
+		{"measured", []int{2, 12, 12, 12, 8, 12, 12, 6, 10, 1}, 160, 2, 87, "COMPLETE"},
+		{"round-trip", sparse, 160, 4, 53, "COMPLETE"},
+		{"return-shift", sparse, 160, 4, 53, "COMPLETE"},
+		{"return-drift", sparse, 160, 4, 53, "GEM_SCROLL"},
 		{"one", single(1), 160, 2, 25, "COMPLETE"}, {"seven", single(7), 160, 2, 31, "COMPLETE"}, {"full", single(12), 160, 2, 36, "COMPLETE"},
 		{"sparse-multistep", sparse, 160, 4, 53, "COMPLETE"},
 		{"wrapped-level", wrapped, 288, 4, 61, "COMPLETE"},

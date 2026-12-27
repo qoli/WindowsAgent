@@ -105,7 +105,19 @@ Omit `gemTab` for a full snapshot.
    identical items. Verify occupancy again after parking. A skipped or
    unsupported layout, unreadable cell, unverified extent or incomplete view
    makes coverage PARTIAL. No inferred contents or totals.
-   On GEMS_VISIBLE require a level-sorted, unfiltered list at the top.
+   On GEMS_VISIBLE require a level-sorted, unfiltered list. Start copying
+   only at the top. For a retained MIDDLE or BOTTOM position, emit SEEK_TOP
+   and use up to 64 UP steps before copying. Each requires a known grid,
+   fresh pinned selection, strictly upward thumb travel and unique reverse
+   overlap of at least two rows. Require the TOP thumb at its track origin and
+   independently verified complete rows with no space for an earlier
+   full row. Require another identical fresh view, then emit TOP_VERIFIED.
+   Copy at measured centres. On return require the same TOP anchor, thumb
+   height within one pixel, logical row order, group boundaries, occupancy
+   of every cell and footer count. Ignore absolute row coordinates across
+   a round trip. Stationary checks remain exact.
+   Without a verified thumb, OTHER retains the stationary y=322 calibration. Never scroll on
+   OTHER or repeat an unverified step.
    Use the pinned panel's complete rows and the grid's independent checks
    for every view, including the first. A full row can continue at 64 px.
    The next level starts at 107 px even after a sparse row. Allow one
@@ -131,7 +143,7 @@ Omit `gemTab` for a full snapshot.
    copying. Continue to the measured BOTTOM, including steps that expose
    no new complete row. Require agreement with the footer. Return towards
    TOP with fresh reverse overlap checks, at most as many steps as on the
-   way down. Require the exact original view, the same count and a fresh
+   way down. Require the original logical top, the same count and a fresh
    selection. Record the minimum overlap, per-step motion, added slots,
    observed occupancy, ordered timestamps and return count in gemOverflow.
    Limit each direction to 64 steps and the page to 64 logical rows and
@@ -170,7 +182,8 @@ A navigation, identity, foreground, stale frame, source, schema, child or
 deadline failure stops the invocation. No blind recovery or repeated click.
 Bound traversal to 24 pages, 1024 item probes and 15 minutes. On cancellation
 release injected keys through the input host, park a hovering cursor on the
-same PID and stop. Never resume a partial scan from a previous invocation.
+same PID and stop. Never resume an unfinished page within a previous invocation.
+A new checkpoint run may inherit sealed pages, including their PARTIAL gaps.
 
 ## Item detail contract
 
@@ -284,3 +297,14 @@ The terminal checkpoint DELIVERED lists the pages in ascending index order.
 It makes no completeness claim. The watcher compares that list to its plan
 and seals, retains per-page provenance and reconstructs the personal stash
 only with full index coverage. A failed stream never authorizes replay.
+
+In checkpoint mode, after reaching BOTTOM, recheck the footer and require
+the same pinned view on a fresh frame. Deliver the page once with
+returnPending=true before any UP. The watcher records the data seal and
+the independent return status in provenance. Only after verified return,
+recount and selection, emit part 0 field restored carrying verifiedAt and
+gemOverflow. A terminal success requires this receipt for every pending
+return in this invocation. A return failure stops input. Preserve sealed
+data with unverified return status. Quarantine explicit RETURN_CONTENT
+or RETURN_COUNT contradictions for review instead of inheriting the page.
+Never infer a restored viewport from the item count or wheel receipt.

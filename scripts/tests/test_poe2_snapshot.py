@@ -156,22 +156,34 @@ class Snapshot(unittest.TestCase):
                 self.inputs, run=self.run_action, capture=self.capture
             )
 
-    def checkpoint_scan(self, args, fault=None):
+    def checkpoint_scan(self, args, fault=None, version=None):
         original = snapshot.snapshot
         self.count = 0
         frame = self.fresh_capture()
         self.count = 0
-        version = {"generation": "a" * 64}
+        version = version or {"generation": "a" * 64}
+        frame["rule"]["generation"] = version["generation"]
 
         def capture(folder):
             meta = self.capture(folder)
+            meta["rule"]["generation"] = version["generation"]
             path = Path(meta["image_path"])
             image = Image.open(path).convert("RGB")
             image.paste("gold", (330, 145, 370 if fault != "character" else 390, 155))
-            if self.count == 2:
-                meta["created_at"] = stamp(7)
+            if self.count == 2 or (
+                fault in ("order", "blink", "late-index", "pid-index")
+                and self.count in (3, 4)
+            ):
+                meta["created_at"] = stamp(7).replace("Z", f".{self.count}Z")
+                if self.count == 3 and fault == "late-index":
+                    meta["created_at"] = stamp(9)
+                if self.count == 3 and fault == "pid-index":
+                    meta["foreground"]["process_id"] += 1
+                swapped = fault == "order" or (
+                    fault in ("blink", "late-index", "pid-index") and self.count == 2
+                )
                 for i in range(2):
-                    x, y = 945 + 30 * (i ^ int(fault == "order")), 140 + i * 31
+                    x, y = 945 + 30 * (i ^ int(swapped)), 140 + i * 31
                     image.paste("white", (x, y, x + 16, y + 6))
             image.save(path)
             meta["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -316,23 +328,217 @@ class Snapshot(unittest.TestCase):
         with self.assertRaises(snapshot.StateError):
             cp.load(key)
 
+    def test_checkpoint_reviewed_generation(self):
+        self.checkpoint_setup()
+        cp = snapshot.checkpoints
+        old = dict(generation=cp.GEM_GRID_V13, packageSha256=cp.SNAPSHOT_V33)
+        new = dict(generation=cp.GEM_GRID_V14, packageSha256=cp.SNAPSHOT_V33)
+        key = self.checkpoint_scan(["--pages", "1"], version=old)["checkpoint"]["id"]
+        args = ["--resume", key]
+        for bad in [dict(new, packageSha256="e" * 64), dict(new, generation="d" * 64)]:
+            with self.assertRaises(snapshot.StateError):
+                self.checkpoint_scan(args, version=bad)
+        for fault in ["character", "order"]:
+            with self.assertRaises(snapshot.StateError):
+                self.checkpoint_scan(args, fault, version=new)
+        result = self.checkpoint_scan(args, version=new)
+        self.assertEqual(self.plan["pages"], [2])
+        proof = result["stash"]["pageProvenance"]
+        self.assertEqual(proof["1"], cp.load(key)["provenance"]["1"])
+        self.assertEqual(proof["2"]["generation"], new["generation"])
+        with self.assertRaises(snapshot.StateError):
+            cp.verify_parent(cp.load(result["checkpoint"]["id"]), old["generation"])
+        seek = dict(generation=cp.GEM_SEEK, packageSha256=cp.SNAPSHOT_V34)
+        direct = self.checkpoint_scan(args, version=seek)
+        self.assertEqual(direct["stash"]["pageProvenance"]["1"], proof["1"])
+        self.assertEqual(self.plan["pages"], [2])
+        with self.assertRaisesRegex(snapshot.StateError, "CHECKPOINT_PACKAGE"):
+            self.checkpoint_scan(
+                args, version=dict(seek, packageSha256=cp.SNAPSHOT_V33)
+            )
+        cp.verify_parent(cp.load(result["checkpoint"]["id"]), cp.GEM_SEEK)
+        with self.assertRaises(snapshot.StateError):
+            cp.verify_parent(cp.load(direct["checkpoint"]["id"]), cp.GEM_GRID_V14)
+        measured = dict(generation=cp.GEM_MEASURED, packageSha256=cp.SNAPSHOT_V35)
+        latest = self.checkpoint_scan(args, version=measured)
+        self.assertEqual(latest["stash"]["pageProvenance"]["1"], proof["1"])
+        self.assertEqual(self.plan["pages"], [2])
+        cp.verify_parent(cp.load(direct["checkpoint"]["id"]), cp.GEM_MEASURED)
+        with self.assertRaisesRegex(snapshot.StateError, "CHECKPOINT_PACKAGE"):
+            self.checkpoint_scan(
+                args, version=dict(measured, packageSha256=cp.SNAPSHOT_V34)
+            )
+        restored = dict(generation=cp.GEM_RETURN, packageSha256=cp.SNAPSHOT_V36)
+        persisted = self.checkpoint_scan(args, version=restored)
+        self.assertEqual(persisted["stash"]["pageProvenance"]["1"], proof["1"])
+        self.assertEqual(self.plan["pages"], [2])
+        for field in ("generation", "sha256"):
+            record = cp.load(key)
+            record["provenance"]["1"][field] = "0" * 64
+            with self.assertRaisesRegex(snapshot.StateError, "CHECKPOINT_SEAL"):
+                cp.verify_parent(record, new["generation"])
+
+    def test_checkpoint_gem_return(self):
+        self.checkpoint_setup()
+        cp = snapshot.checkpoints
+
+        def bottom():
+            scan = cp.Checkpoint(None)
+            scan.started = True
+            scan.expected = {1}
+            scan.record.update(
+                identity={},
+                count=1,
+                active=1,
+                generation=cp.GEM_RETURN,
+                invocationId=self.ref,
+                indexAt=stamp(1),
+                state="RUNNING",
+            )
+            header = dict(
+                index=1,
+                layout="GEMS_VISIBLE",
+                result="COMPLETE",
+                capturedAt=stamp(2),
+                verifiedAt=stamp(3),
+                items=[],
+                returnPending=True,
+                reportedCount=1,
+            )
+            for n, (field, data) in enumerate(
+                [
+                    ("header", header),
+                    ("items", [dict(row=1, column=1)]),
+                    ("commit", dict(items=1)),
+                ]
+            ):
+                scan.event(
+                    dict(
+                        type="action.poe2.snapshot-page",
+                        sequence=n + 1,
+                        eventId=str(n),
+                        payload=dict(index=1, part=n, field=field, data=data),
+                    ),
+                    self.ref,
+                )
+            return scan
+
+        scan = bottom()
+        scan.finish()
+        key = scan.record["id"]
+        saved = cp.load(key)
+        self.assertEqual(saved["state"], "FAILED")
+        self.assertEqual(saved["provenance"]["1"]["returnStatus"], "UNVERIFIED")
+        self.assertEqual(cp.Checkpoint(None, parent=key).request, [])
+        cp.verify_parent(saved, cp.GEM_RETURN)
+        for reason in ("RETURN_CONTENT", "RETURN_COUNT"):
+            scan = bottom()
+            scan.event(
+                dict(
+                    type="action.poe2.snapshot",
+                    payload=dict(phase="GEM_VIEW", reason=reason, index=1),
+                ),
+                self.ref,
+            )
+            scan.finish()
+            self.assertEqual(scan.record["pages"], {})
+            self.assertEqual(len(scan.record["conflicts"]["1"]["page"]["items"]), 1)
+        scan = bottom()
+        data = dict(
+            verifiedAt=stamp(6),
+            gemOverflow=dict(
+                bottomVerifiedAt=stamp(3), restoredAt=stamp(4), recountedAt=stamp(5)
+            ),
+        )
+        e = dict(
+            type="action.poe2.snapshot-page",
+            sequence=8,
+            eventId="end",
+            payload=dict(index=1, part=0, field="restored", data=data),
+        )
+        with self.assertRaisesRegex(snapshot.StateError, "CHECKPOINT_RETURN_ORDER"):
+            scan.event(dict(e, sequence=2), self.ref)
+        scan.event(e, self.ref)
+        self.assertEqual(scan.record["provenance"]["1"]["returnStatus"], "VERIFIED")
+        cp.verify_parent(cp.load(scan.record["id"]), cp.GEM_RETURN)
+        with self.assertRaisesRegex(snapshot.StateError, "CHECKPOINT_RETURN_ORDER"):
+            scan.event(e, self.ref)
+
+    def test_checkpoint_window(self):
+        self.checkpoint_setup()
+        cp = snapshot.checkpoints
+        key = self.checkpoint_scan(["--pages", "1"])["checkpoint"]["id"]
+        args = ["--refresh", key, "--pages", "1"]
+        before = cp.load(key)
+        with patch.object(cp.time, "sleep"):
+            result = self.checkpoint_scan(args, "blink")["checkpoint"]
+            first, second = result["indexAttempts"]
+            self.assertEqual([g["index"] for g in first["gaps"]], [1, 2])
+            self.assertEqual(second["gaps"], [])
+            for fault, code in (
+                ("late-index", "CHECKPOINT_INDEX_WINDOW"),
+                ("pid-index", "CHECKPOINT_SOURCE"),
+                ("order", "CHECKPOINT_TABS"),
+            ):
+                with self.assertRaisesRegex(snapshot.StateError, code):
+                    self.checkpoint_scan(args, fault)
+            self.assertEqual(self.count, 4)
+            self.assertEqual(before, cp.load(key))
+
     def test_checkpoint_contrast(self):
         cp = snapshot.checkpoints
 
         def identity(color, ink, offset):
             pic = Image.new("RGB", (2560, 1440), color)
             pic.paste(ink, (950 + offset, 135, 980 + offset, 146))
-            return dict(rail=cp.rail(pic,1))
-        first = identity((255,0,220),(231,206,205),0)
-        self.assertTrue(cp.matches(first,identity((231,3,176),(224,207,200),0)))
-        self.assertFalse(cp.matches(first,identity((231,3,176),(224,207,200),4)))
+            return dict(rail=cp.rail(pic, 1))
+
+        first = identity((255, 0, 220), (231, 206, 205), 0)
+        self.assertTrue(cp.matches(first, identity((231, 3, 176), (224, 207, 200), 0)))
+        self.assertFalse(cp.matches(first, identity((231, 3, 176), (224, 207, 200), 4)))
+
+        for pos, valid in ((27, True), (100, False)):
+            other = identity((255, 0, 220), (231, 206, 205), 0)
+            row = other["rail"][0]
+            data = bytearray.fromhex(row["contrast"])
+            for y in range(7, 11):
+                data[y * 141 + pos] = 0 if valid else 235
+            row["contrast"] = data.hex()
+            self.assertEqual(cp.matches(first, other), valid)
+
+    def test_checkpoint_translucent_labels(self):
+        cp = snapshot.checkpoints
+
+        def label(count, strength, offset=0, tint=0):
+            data = bytearray([22] * 3102)
+            data[:1700] = bytes([135]) * 1700
+            for i in range(count):
+                data[2000 + 13 * i + offset] = strength
+            return dict(
+                rail=[dict(background=[82 + tint, 40, 158], contrast=data.hex())]
+            )
+
+        base = label(0, 0)
+        for count, tint in ((3, 1), (8, 3)):
+            self.assertTrue(cp.matches(base, label(count, 72, tint=tint)))
+        self.assertFalse(cp.matches(base, label(9, 72)))
+        first, second = label(3, 160), label(8, 160, offset=4)
+        self.assertFalse(cp.matches(base, first))
+        self.assertTrue(cp.rail_gaps(base, first, first))
+        self.assertFalse(cp.rail_gaps(base, second, first))
+        self.assertTrue(cp.rail_gaps(base, second, label(8, 160, offset=4)))
+        self.assertTrue(cp.rail_gaps(base, second, label(9, 160)))
 
     def guild_fixture(self):
         self.stash.update(
-            stashKind="GUILD", label=None, currencyImage=None, currencyTab=None,
+            stashKind="GUILD",
+            label=None,
+            currencyImage=None,
+            currencyTab=None,
         )
         self.stash["tabs"][0]["items"][0].update(
-            sections=[["sample"], ["+5 life"]], fingerprint="a" * 64,
+            sections=[["sample"], ["+5 life"]],
+            fingerprint="a" * 64,
         )
         self.stash["tabs"][1] = dict(index=2, layout="NORMAL", result="COMPLETE", items=[])
         self.inputs = self.capture(self.folder)

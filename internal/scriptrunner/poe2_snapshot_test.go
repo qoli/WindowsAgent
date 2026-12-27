@@ -718,7 +718,7 @@ func TestPoE2GemPanelClipping(t *testing.T) {
 }
 
 func TestPoE2GemViewports(t *testing.T) {
-	for _, test := range []string{"spark-before", "spark-after", "two-columns", "two-rows", "both-ends", "top", "bottom", "middle", "bevel", "wrong-stop", "no-thumb", "broken-thumb", "no-divider", "moved", "clipped", "pitch", "reordered", "non-gem", "profiles"} {
+	for _, test := range []string{"early-center", "early-two", "split", "spark-before", "spark-after", "two-columns", "two-rows", "both-ends", "top", "bottom", "middle", "bevel", "wrong-stop", "no-thumb", "broken-thumb", "no-divider", "moved", "clipped", "pitch", "reordered", "non-gem", "profiles"} {
 		t.Run(test, func(t *testing.T) {
 			first, observed := 2, "BOTTOM"
 			ys := []int{359, 466, 573, 680, 787, 894, 958}
@@ -771,9 +771,18 @@ func TestPoE2GemViewports(t *testing.T) {
 					}
 					return 0x222222
 				}
-				if x == 423 || x == 422 {
+				if x == 423 || x == 422 || x == 231 || x == 230 || x == 615 || x == 614 {
+					if x%64 != 39 {
+						return 0
+					}
+					if y == 329 && (test == "early-center" && x == 423 || test == "early-two" && x != 615) {
+						return 0x806050
+					}
+					if test == "split" && y == 330+(x-231)/192 {
+						return 0
+					}
 					for _, center := range ys {
-						if x == 423 && y >= center-29 && y <= center+31 && !(test == "moved" && y == 330) {
+						if y >= center-29 && y <= center+31 && !(test == "moved" && y == 330) && !(test == "early-center" && y == 390) {
 							return 0x806050
 						}
 					}
@@ -818,7 +827,7 @@ func TestPoE2GemViewports(t *testing.T) {
 					t.Fatal("invalid mode reached observer")
 				}
 				return
-			case "no-divider", "moved", "reordered":
+			case "no-divider", "moved", "reordered", "early-two", "split":
 				if err == nil || f.calls != 1 {
 					t.Fatal("accepted incomplete lower geometry")
 				}

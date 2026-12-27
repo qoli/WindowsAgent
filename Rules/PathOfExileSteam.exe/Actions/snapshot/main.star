@@ -319,6 +319,34 @@ def gem_view(p, after, direction="READ", previous=None):
              for r, y in enumerate(view["rows"]) for c in range(12)]
     return dict(view, cells=cells)
 
+def measured_top(view):
+    # The pinned panel and grid have already verified full divider bands.
+    # There must be no room above the first centre for another complete
+    # row (minimum visible centre 284, minimum continuation pitch 63).
+    return (view["stop"] == "TOP" and len(view["thumb"]) == 2 and
+            view["rows"][0] < 284+63)
+
+def group_order(view):
+    # Geometry is already independently checked by the panel and grid.
+    # Distinguish wrapped rows from new groups, independent of screen y.
+    rows = view["rows"]
+    return [rows[i]-rows[i-1] < 106 for i in range(1, len(rows))]
+
+def restore_error(p, reason, step, first, top, current):
+    event("GEM_VIEW", "RETURN_"+reason, p["selected"], step)
+    fail("SNAPSHOT_GEM_RESTORE reason=%s step=%d first=%d stop=%s thumb=%s/%s rows=%s/%s" % (
+        reason, step, first, current["stop"], top["thumb"], current["thumb"], top["rows"], current["rows"]))
+
+def verify_return(p, top, view, step, first):
+    if not measured_top(view) or first != 0:
+        restore_error(p, "POSITION", step, first, top, view)
+    # Both thumbs are anchored at TOP. Use the same height tolerance as
+    # gem-window's independent motion check on every up/down step.
+    if abs(view["thumb"][1]-top["thumb"][1]) > 1:
+        restore_error(p, "THUMB", step, first, top, view)
+    if top["states"] != view["states"] or group_order(top) != group_order(view):
+        restore_error(p, "CONTENT", step, first, top, view)
+
 def same_view(a, b):
     return a["thumb"] == b["thumb"] and a["stop"] == b["stop"] and a["cells"] == b["cells"]
 
@@ -334,7 +362,7 @@ def copy_gem_rows(p, row, view, overlap, modifier, budget):
     event("GEM_VIEW", view["stop"], p["selected"], len(row["items"]))
     return checked, used
 
-def gem_overflow(p, row, top, counted, modifier, budget):
+def gem_overflow(p, row, top, counted, modifier, budget, checkpoint):
     pid, count = p["processId"], row["reportedCount"]
     if count-top["occupied"] > budget:
         fail("SNAPSHOT_ITEM_LIMIT")
@@ -363,26 +391,37 @@ def gem_overflow(p, row, top, counted, modifier, budget):
             break
     if upper["stop"] != "BOTTOM":
         fail("SNAPSHOT_GEM_SCROLL_LIMIT")
+    if checkpoint:
+        # Seal independently verified item data before attempting any
+        # return input. A failed return is not evidence of a new top.
+        bottom_count, bottom_at = gem_count(pid, upper["at"])
+        if bottom_count != count:
+            fail("SNAPSHOT_GEM_COUNT phase=BOTTOM expected=%s got=%s" % (count, bottom_count))
+        bottom = gem_view(p, bottom_at)
+        if not same_view(upper, bottom):
+            fail("SNAPSHOT_GEM_CHANGED phase=BOTTOM")
+        upper = bottom
+        result = "COMPLETE" if count == len(row["items"]) and not row["unresolved"] else "PARTIAL"
+        deliver(dict(row, verifiedAt=upper["at"], result=result, returnPending=True))
+        event("GEM_VIEW", "DATA_VERIFIED", p["selected"], count)
     # The last downward step can be clipped. The return need not visit
     # the same intermediate positions, but it must rediscover the same rows.
     current = upper
     first = len(known)-len(current["rows"])
     for i in range(len(steps)):
         previous = gem_view(p, current["at"], "UP", current)
-        if previous["stop"] == "TOP" and not same_view(top, previous):
-            fail("SNAPSHOT_GEM_RESTORE")
         overlap = previous["overlap"]
         first -= len(previous["rows"])-overlap
         if first < 0 or known[first:first+len(previous["rows"])] != previous["states"]:
-            fail("SNAPSHOT_GEM_RESTORE")
+            restore_error(p, "CONTENT", i+1, first, top, previous)
         current = previous
         if current["stop"] == "TOP":
             break
-    if first != 0 or current["stop"] != "TOP":
-        fail("SNAPSHOT_GEM_RESTORE")
+    verify_return(p, top, current, i+1, first)
     final, recounted = gem_count(pid, current["at"])
     if final != count:
-        fail("SNAPSHOT_GEM_COUNT")
+        event("GEM_VIEW", "RETURN_COUNT", p["selected"], i+1)
+        fail("SNAPSHOT_GEM_COUNT phase=RETURN expected=%s got=%s" % (count, final))
     row["gemOverflow"] = {
         "overlapRows": min([s["overlapRows"] for s in steps]),
         "addedSlots": row["slotsChecked"]-len(top["cells"]), "occupied": used,
@@ -393,10 +432,33 @@ def gem_overflow(p, row, top, counted, modifier, budget):
     event("GEM_VIEW", "RESTORED", p["selected"], len(row["items"]))
     return used, recounted
 
-def scan_gems(p, row, modifier, budget):
+def scan_gems(p, row, modifier, budget, checkpoint):
     top = gem_view(p, p["capturedAt"])
-    if top["rows"][0] != 322 or top["stop"] not in ["TOP", "OTHER"]:
-        fail("SNAPSHOT_GEM_TOP")
+    if top["stop"] in ["MIDDLE", "BOTTOM"]:
+        # A newly opened stash can retain a previous scroll position.
+        # No row from that position is copied or assigned a logical index.
+        event("GEM_VIEW", "SEEK_TOP", p["selected"])
+        for step in range(64):
+            if top["unknown"]:
+                fail("SNAPSHOT_GEM_GEOMETRY")
+            top = gem_view(p, top["at"], "UP", top)
+            # UP proves unique reverse overlap and strictly decreasing
+            # thumb position in gem-window, including the clipped last step.
+            if top["stop"] == "TOP":
+                break
+            if top["stop"] != "MIDDLE":
+                fail("SNAPSHOT_GEM_TOP")
+        if not measured_top(top) or top["unknown"]:
+            fail("SNAPSHOT_GEM_TOP")
+        checked = gem_view(p, top["at"])
+        if not same_view(top, checked):
+            fail("SNAPSHOT_GEM_CHANGED")
+        top = checked
+        event("GEM_VIEW", "TOP_VERIFIED", p["selected"], step+1)
+    # OTHER has no positive thumb evidence. Preserve the stationary,
+    # non-scrolling short-list calibration only for that legacy case.
+    if not measured_top(top) and not (top["stop"] == "OTHER" and top["rows"][0] == 322):
+        fail("SNAPSHOT_GEM_TOP stop=%s first=%d" % (top["stop"], top["rows"][0]))
     row.update(items=[], unresolved=[], slotsChecked=0)
     checked, used = copy_gem_rows(p, row, top, 0, modifier, budget)
     count, stamp = gem_count(p["processId"], checked["at"])
@@ -404,7 +466,7 @@ def scan_gems(p, row, modifier, budget):
     # Only the gap to measured occupancy can justify scrolling. A missing
     # clipboard update must never cause another attempt on the same slot.
     if count != None and top["occupied"] < count and count <= 500 and top["stop"] == "TOP" and not top["unknown"]:
-        added, stamp = gem_overflow(p, row, checked, stamp, modifier, budget-used)
+        added, stamp = gem_overflow(p, row, checked, stamp, modifier, budget-used, checkpoint)
         used += added
     complete = count == len(row["items"]) and not row["unresolved"]
     row["result"] = "COMPLETE" if complete else "PARTIAL"
@@ -421,7 +483,7 @@ def scan(p, inputs, budget):
     elif kind == "UNSUPPORTED":
         row["result"] = "UNSUPPORTED"
     elif kind == "GEMS_VISIBLE":
-        after, probes = scan_gems(p, row, inputs["modifier"], budget)
+        after, probes = scan_gems(p, row, inputs["modifier"], budget, "checkpoint" in inputs)
     elif kind == "WAYSTONES" and "tiers" in inputs:
         if p["section"] != 1 or p["inputMode"] != "KEYBOARD":
             fail("SNAPSHOT_ENDGAME_ENTRY")
@@ -744,7 +806,10 @@ def main(ctx):
                 fail("SNAPSHOT_CURRENCY_NOT_UNIQUE")
             currency = index
         if cp != None:
-            deliver(page)
+            if "gemOverflow" in page:
+                chunk(index, 0, "restored", dict(verifiedAt=page["verifiedAt"], gemOverflow=page["gemOverflow"]))
+            else:
+                deliver(page)
     if cp == None and "tiers" in ctx.inputs and not any(["tierGroups" in page for page in pages]):
         fail("SNAPSHOT_WAYSTONES_NOT_FOUND")
     if reverse:

@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -109,20 +110,145 @@ def rail(image, count):
     return rows
 
 
-def matches(old, new):
+def rail_gaps(old, new, previous=None):
     if len(old["rail"]) != len(new["rail"]):
-        return False
-    for a, b in zip(old["rail"], new["rail"]):
-        if max(abs(x - y) for x, y in zip(a["background"], b["background"])) > 72:
-            return False
+        return [dict(reason="COUNT")]
+    gaps = []
+    for i, (a, b) in enumerate(zip(old["rail"], new["rail"]), 1):
+        tint = max(abs(x - y) for x, y in zip(a["background"], b["background"]))
         left, right = (bytes.fromhex(row["contrast"]) for row in (a, b))
-        # Require strong strokes on both sides. Allow antialiased edges to
-        # change strength, but reject missing strokes even on long labels.
-        if min(sum(x >= 64 for x in row) for row in (left, right)) < 12:
-            return False
-        if sum(max(x, y) >= 64 and min(x, y) < 28 for x, y in zip(left, right)) > 2:
-            return False
-    return True
+        ink = min(sum(x >= 64 for x in row) for row in (left, right))
+        changed = [
+            j
+            for j, (x, y) in enumerate(zip(left, right))
+            if max(x, y) >= 64 and min(x, y) < 28
+        ]
+        # Never let a dense label hide a change larger than eight pixels.
+        limit = max(2, min(8, ink // 20))
+
+        def edge(j):
+            weak = left if left[j] < 28 else right
+            return any(
+                0 <= k < len(weak) and abs(k % 141 - j % 141) <= 1 and weak[k] >= 64
+                for k in (j - 141, j + 141, j - 1, j + 1)
+            )
+
+        outside = [j for j in changed if not edge(j)]
+        peak = max((abs(left[j] - right[j]) for j in outside), default=0)
+        sparse = len(changed) <= limit and ink >= 256 and tint <= 12
+        noise = False
+        persistent = None
+        if sparse and outside and len(changed) > 2:
+            # A translucent row can cross the two contrast thresholds far
+            # from any letter. Require a close whole-row match as well.
+            close = sum(abs(x - y) for x, y in zip(left, right)) <= 8 * len(left)
+            noise = close and peak <= 60
+            if not noise and close and previous is not None:
+                prior = previous["rail"][i - 1]
+                before = bytes.fromhex(prior["contrast"])
+                prior_changes = {
+                    j
+                    for j, (x, y) in enumerate(zip(left, before))
+                    if max(x, y) >= 64 and min(x, y) < 28
+                }
+                persistent = len(prior_changes.intersection(changed))
+                # Strong isolated marks must move between two independently
+                # close frames. A stable new stroke remains a mismatch.
+                noise = (
+                    len(prior_changes) <= limit
+                    and persistent <= 2
+                    and max(
+                        abs(x - y) for x, y in zip(a["background"], prior["background"])
+                    )
+                    <= 12
+                    and sum(abs(x - y) for x, y in zip(left, before)) <= 8 * len(left)
+                )
+        if (
+            tint > 72
+            or ink < 12
+            or len(changed) > limit
+            or (len(changed) > 2 and outside and not noise)
+        ):
+            gaps.append(
+                dict(
+                    index=i,
+                    tint=tint,
+                    ink=ink,
+                    changed=len(changed),
+                    limit=limit,
+                    outside=len(outside),
+                    peak=peak,
+                    persistent=persistent,
+                )
+            )
+    return gaps
+
+
+def matches(old, new):
+    return not rail_gaps(old, new)
+
+
+# Reviewed one-way transitions: gem dividers and verified return to top.
+# A matching snapshot package alone cannot establish child compatibility.
+GEM_GRID_V13 = "fc74be9017913744bb7c8dcb38a7970ef7c99932ee4af9b7009f28986d4efb53"
+GEM_GRID_V14 = "4039212a152779224d31b99f7aefca2fbf65935f0ab20f9f2333750ede2e65e9"
+SNAPSHOT_V33 = "985ace8bd3a7754c5584a5c71b17b050cbcb9e59dfabbc08c04ed0cd8d1b5cee"
+
+
+GEM_SEEK = "e81677b73f6a0a3f9abe8cce62810edc5bcf3f96206c3e3e295d58f81f4919f1"
+SNAPSHOT_V34 = "144f4cde47528fbf2b356ead3eaad4d14c52f9e5177577743669df55231e4e45"
+GEM_MEASURED = "38818c936d62be54532a03be896ed4fd6b18a96134935df12fdc6c95636cb11d"
+SNAPSHOT_V35 = "0d326918594fedfebc3f9c492bcce2bff365039c13e7b39ab43fd06f66dc400f"
+GEM_RETURN = "676c0ae4a7f8ba9d72047fdb514d0bc759e1afd77cc607d7a48ca7e960c43998"
+SNAPSHOT_V36 = "dfa2df85adfe43a7572c1c1ae60bde08c1411b52c4d430c2be04d3adc3f21795"
+PACKAGES = {
+    GEM_RETURN: SNAPSHOT_V36,
+    GEM_MEASURED: SNAPSHOT_V35,
+    GEM_GRID_V13: SNAPSHOT_V33,
+    GEM_GRID_V14: SNAPSHOT_V33,
+    GEM_SEEK: SNAPSHOT_V34,
+}
+INHERIT = {
+    GEM_RETURN: (GEM_GRID_V13, GEM_GRID_V14, GEM_SEEK, GEM_MEASURED),
+    GEM_MEASURED: (GEM_GRID_V13, GEM_GRID_V14, GEM_SEEK),
+    GEM_GRID_V14: (GEM_GRID_V13,),
+    GEM_SEEK: (GEM_GRID_V13, GEM_GRID_V14),
+}
+
+
+def verify_parent(base, target):
+    source = base["generation"]
+    require(
+        source == target or source in INHERIT.get(target, ()),
+        "CHECKPOINT_VERSION_OR_SCOPE",
+    )
+    if source != target:
+        require(
+            base["ruleVersion"]
+            == dict(generation=source, packageSha256=PACKAGES[source]),
+            "CHECKPOINT_PACKAGE",
+        )
+    require(base["pages"].keys() == base["provenance"].keys(), "CHECKPOINT_SEAL")
+    for key, page in base["pages"].items():
+        proof = base["provenance"][key]
+        require(
+            (
+                proof["generation"] == source
+                or proof["generation"] in INHERIT.get(source, ())
+            )
+            and number(page["index"], 1, base["count"])
+            and key == str(page["index"])
+            and page["result"] == base["states"][key]
+            and page["result"] in ("COMPLETE", "PARTIAL", "IMAGE", "UNSUPPORTED")
+            and proof["verifiedAt"] == page["verifiedAt"]
+            and utc(page["capturedAt"]) <= utc(page["verifiedAt"])
+            and proof["eventId"]
+            and proof["invocationId"]
+            and proof["checkpoint"]
+            and number(proof["sequence"], 1, 2**63 - 1)
+            and proof["sha256"] == digest(page),
+            "CHECKPOINT_SEAL",
+        )
 
 
 class Checkpoint:
@@ -162,7 +288,11 @@ class Checkpoint:
             self.request = sorted(scope) if pages is None else pages
 
     def summary(self):
-        return {k: v for k, v in self.record.items() if k not in ("pages", "identity")}
+        return {
+            k: v
+            for k, v in self.record.items()
+            if k not in ("pages", "identity", "conflicts")
+        }
 
     def prepare(self, pid, version, tiers, budget):
         r = self.record
@@ -170,12 +300,12 @@ class Checkpoint:
         spec = {} if self.request is None else dict(pages=self.request)
         if self.base:
             require(
-                all(
-                    self.base[k] == r[k]
-                    for k in ("pid", "generation", "tiers", "budget")
-                ),
+                all(self.base[k] == r[k] for k in ("pid", "tiers", "budget")),
                 "CHECKPOINT_VERSION_OR_SCOPE",
             )
+            verify_parent(self.base, r["generation"])
+            if self.base["generation"] != r["generation"]:
+                r["compatibleParentGeneration"] = self.base["generation"]
             spec["tabCount"] = self.base["count"]
             for k, page in self.base["pages"].items():
                 if int(k) not in self.request and page["layout"] == "CURRENCY":
@@ -188,6 +318,12 @@ class Checkpoint:
 
     def accept(self, ref, cursor, version):
         require(generation(version) == self.record["generation"], "CHECKPOINT_VERSION")
+        if "compatibleParentGeneration" in self.record:
+            require(
+                version.get("packageSha256") == PACKAGES[self.record["generation"]],
+                "CHECKPOINT_PACKAGE",
+                ref,
+            )
         self.record.update(invocationId=ref, cursor=cursor, ruleVersion=version)
         save(self.record)
 
@@ -213,26 +349,57 @@ class Checkpoint:
             and utc(self.character_at) <= utc(p["characterAt"]) < utc(p["at"]),
             "CHECKPOINT_INDEX",
         )
-        with tempfile.TemporaryDirectory(prefix="poe2-index-") as folder:
-            meta = self.capture(folder)
-            raw = capture_bytes(meta, "CHECKPOINT")
-        require(
-            meta["foreground"]["process_id"] == r["pid"]
-            and generation(meta["rule"]) == r["generation"]
-            and utc(p["at"]) <= utc(meta["created_at"]),
-            "CHECKPOINT_SOURCE",
-        )
-        with Image.open(io.BytesIO(raw), formats=["PNG"]) as image:
-            self.identity = dict(
-                rail=rail(image.convert("RGB"), n),
-                selected=p["selected"],
-                character=self.key,
-                capturedAt=meta["created_at"],
+        # v33 holds the rail for 3 s. The end event independently bounds
+        # the chosen frame. Never retry input or a capture/source failure.
+        started = time.monotonic()
+        opened = utc(p["at"])
+        previous = prior_frame = None
+        r.update(indexOpenedAt=p["at"], selected=p["selected"], indexAttempts=[])
+        if self.base:
+            time.sleep(0.3)
+        for _ in range(3):
+            with tempfile.TemporaryDirectory(prefix="poe2-index-") as folder:
+                meta = self.capture(folder)
+                raw = capture_bytes(meta, "CHECKPOINT")
+            stamp = utc(meta["created_at"])
+            require(
+                meta["foreground"]["process_id"] == r["pid"]
+                and generation(meta["rule"]) == r["generation"]
+                and opened <= stamp
+                and (previous is None or stamp > previous),
+                "CHECKPOINT_SOURCE",
             )
-        require(
-            not self.base or matches(self.base["identity"], self.identity),
-            "CHECKPOINT_TABS",
-        )
+            previous = stamp
+            with Image.open(io.BytesIO(raw), formats=["PNG"]) as image:
+                candidate = dict(
+                    rail=rail(image.convert("RGB"), n),
+                    selected=p["selected"],
+                    character=self.key,
+                    capturedAt=meta["created_at"],
+                )
+            gaps = (
+                rail_gaps(self.base["identity"], candidate, prior_frame)
+                if self.base
+                else []
+            )
+            prior_frame = candidate
+            elapsed = max(time.monotonic() - started, (stamp - opened).total_seconds())
+            r["indexAttempts"].append(
+                dict(
+                    capturedAt=meta["created_at"],
+                    captureId=meta["id"],
+                    elapsedMs=round(elapsed * 1000),
+                    railDigest=digest(candidate["rail"]),
+                    gaps=gaps,
+                )
+            )
+            if not gaps:
+                self.identity = candidate
+                break
+            if elapsed >= 2.0 or len(r["indexAttempts"]) == 3:
+                break
+            time.sleep(0.22)
+        require(self.identity is not None, "CHECKPOINT_TABS")
         self.expected = set(range(1, n + 1))
         if self.request is not None:
             require(set(self.request) <= self.expected, "CHECKPOINT_RANGE")
@@ -274,7 +441,64 @@ class Checkpoint:
                 r["active"] = i
                 save(r)
         elif kind == "action.poe2.snapshot-page":
-            self.receive(p, event)
+            if p["field"] == "restored":
+                self.restored(p, event)
+            else:
+                self.receive(p, event)
+        elif (
+            kind == "action.poe2.snapshot"
+            and p["phase"] == "GEM_VIEW"
+            and p["reason"].startswith("RETURN_")
+        ):
+            k = str(p["index"])
+            proof = r["provenance"].get(k)
+            if (
+                proof
+                and proof.get("returnStatus") == "UNVERIFIED"
+                and proof["checkpoint"] == r["id"]
+            ):
+                proof["returnReason"] = p["reason"]
+                if p["reason"] in ("RETURN_CONTENT", "RETURN_COUNT"):
+                    r.setdefault("conflicts", {})[k] = dict(
+                        page=r["pages"].pop(k), proof=r["provenance"].pop(k)
+                    )
+                    r["states"][k] = "FAILED"
+                save(r)
+
+    def restored(self, p, event):
+        r = self.record
+        k = str(p["index"])
+        proof = r["provenance"].get(k)
+        require(
+            proof
+            and proof.get("returnStatus") == "UNVERIFIED"
+            and proof["checkpoint"] == r["id"]
+            and p["part"] == 0
+            and self.chunk is None
+            and event["sequence"] > proof["sequence"],
+            "CHECKPOINT_RETURN_ORDER",
+        )
+        data = p["data"]
+        overflow = data["gemOverflow"]
+        require(
+            overflow["bottomVerifiedAt"] == proof["verifiedAt"]
+            and utc(proof["verifiedAt"])
+            < utc(overflow["restoredAt"])
+            <= utc(overflow["recountedAt"])
+            <= utc(data["verifiedAt"]),
+            "CHECKPOINT_RETURN_WINDOW",
+        )
+        page = r["pages"][k]
+        page.update(verifiedAt=data["verifiedAt"], gemOverflow=overflow)
+        proof.update(
+            returnStatus="VERIFIED",
+            returnEventId=event["eventId"],
+            returnSequence=event["sequence"],
+            verifiedAt=data["verifiedAt"],
+            dataSha256=proof["sha256"],
+            sha256=digest(page),
+        )
+        save(r)
 
     def receive(self, p, event):
         r = self.record
@@ -331,6 +555,21 @@ class Checkpoint:
         require(
             data == {f: len(v) for f, v in self.arrays.items()}, "CHECKPOINT_COUNTS"
         )
+        pending = self.chunk.pop("returnPending", False)
+        if pending:
+            require(
+                self.chunk["layout"] == "GEMS_VISIBLE"
+                and self.chunk["result"] in ("COMPLETE", "PARTIAL")
+                and number(self.chunk["reportedCount"], 1, 500)
+                and (
+                    self.chunk["result"] == "PARTIAL"
+                    or (
+                        len(self.chunk["items"]) == self.chunk["reportedCount"]
+                        and not self.chunk.get("unresolved")
+                    )
+                ),
+                "CHECKPOINT_GEM_DATA",
+            )
         r["pages"][k] = self.chunk
         r["states"][k] = self.chunk["result"]
         r["provenance"][k] = dict(
@@ -342,6 +581,8 @@ class Checkpoint:
             sequence=event["sequence"],
             eventId=event["eventId"],
         )
+        if pending:
+            r["provenance"][k]["returnStatus"] = "UNVERIFIED"
         r["active"] = self.chunk = None
         save(r)
 
@@ -362,6 +603,7 @@ class Checkpoint:
             and sorted(delivered) == sorted(self.expected)
             and all(
                 str(i) in r["pages"]
+                and r["provenance"][str(i)].get("returnStatus") != "UNVERIFIED"
                 and utc(r["pages"][str(i)]["verifiedAt"]) <= utc(stash["verifiedAt"])
                 for i in delivered
             ),

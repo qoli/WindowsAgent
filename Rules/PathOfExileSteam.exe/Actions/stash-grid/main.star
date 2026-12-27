@@ -38,13 +38,14 @@ def read_rows(tops, height, width, gem_rail=False):
     boxes = [{"x": 15, "y": top*3//4, "w": width*3//4, "h": height*3//4} for top in tops]
     expected = [(20, top, width, height) for top in tops]
     if gem_rail:
-        for left in [420, 832]:
+        # Heading + 11 row strips + 3 divider witnesses + thumb = 16 regions.
+        for left in [228, 420, 612, 832]:
             boxes.append({"x": left*3//4, "y": 189, "w": 3, "h": 558})
             expected.append((left, 252, 4, 744))
     return read_strips(boxes, expected)
 
 def gem_extent(strip, center):
-    # The central divider must begin and end at the independently
+    # Each divider must begin and end at the independently
     # measured boundaries, even if a small shift would still hit the art.
     for y in range(max(255, center-30), min(996, center+33)):
         k = (y-252)*4+3
@@ -314,8 +315,12 @@ def main(ctx):
         fixed = currency and row < 9
         pixels = strips[row+offset]
         if viewport:
-            if edges(pixels, 103, 64, 11) < 9 or not gem_extent(strips[-2], y):
-                return job.fail(code="STASH_GEMS", message="Gem row moved or missing")
+            horizontal = edges(pixels, 103, 64, 11)
+            # A single bevel can light one scanline early. Require two
+            # complete bands at the exact centre, not a shifted target.
+            witnesses = [i for i in range(3) if gem_extent(strips[-4+i], y)]
+            if horizontal < 9 or len(witnesses) < 2:
+                return job.fail(code="STASH_GEMS", message="Gem row moved or missing row=%d center=%d horizontal=%d/11 witnesses=%s" % (row+1, y, horizontal, witnesses))
         elif gems:
             normal = edges(pixels, 103, 64, 11) >= 9
             if row == 0 and not normal:
