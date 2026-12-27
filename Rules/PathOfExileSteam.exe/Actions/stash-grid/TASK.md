@@ -23,7 +23,10 @@ within one pixel, a matching 60–61 px vertical divider band (all 61
 pixels at a clipping boundary) and at least nine
 horizontal divider hits per row. Read the heading, rows, vertical witness
 and x=832..835 scrollbar in one frame. Measure the thumb across its two
-rightmost columns together to account for the bevel. Return viewport-local positions,
+rightmost columns together to account for the bevel. Discard at most one
+isolated pixel outside the body, only in one column and more than 17 rows
+from the nearest lit row. Never trim a two-column mark, consecutive rows
+or both ends. Require the original solid ends, height and gap limits. Return viewport-local positions,
 gemScroll (TOP, MIDDLE, BOTTOM or OTHER) and the observed thumb bounds
 when known. An absent or inconsistent thumb never authorizes scrolling.
 The caller must verify the selection and reconcile the overlap and thumb

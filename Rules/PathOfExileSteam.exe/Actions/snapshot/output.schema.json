@@ -2,6 +2,21 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "oneOf": [
+    {
+      "additionalProperties":false,"required":["characterImage","checkpoint"],
+      "properties":{"characterImage":{"$ref":"#/$defs/characterImage"},"checkpoint":{
+        "type":"object","additionalProperties":false,
+        "required":["schemaVersion","source","processId","result","label","tabCount","delivered","currencyTab","currencyImage","verifiedAt","elapsedMs"],
+        "properties":{
+          "schemaVersion":{"const":1},"source":{"const":"resident-wgc"},"processId":{"$ref":"#/$defs/stash/properties/processId"},
+          "result":{"const":"DELIVERED"},"label":{"$ref":"#/$defs/label"},
+          "tabCount":{"$ref":"#/$defs/stash/properties/tabCount"},
+          "delivered":{"type":"array","maxItems":24,"uniqueItems":true,"items":{"type":"integer","minimum":1,"maximum":24}},
+          "currencyTab":{"$ref":"#/$defs/stash/properties/currencyTab"},"currencyImage":{"$ref":"#/$defs/stash/properties/currencyImage"},
+          "verifiedAt":{"$ref":"#/$defs/stash/properties/verifiedAt"},"elapsedMs":{"$ref":"#/$defs/stash/properties/elapsedMs"}
+        }
+      }}
+    },
     {"additionalProperties":false,"required":["stash"],"properties":{"stash":{"$ref":"#/$defs/guild"}}},
     {"type": "object", "additionalProperties": false, "required": ["endgame", "processId", "source", "elapsedMs"], "properties": {"endgame": {"$ref": "#/$defs/endgame"}, "processId": {"type": "integer", "minimum": 1, "maximum": 4294967295}, "source": {"const": "resident-wgc"}, "elapsedMs": {"type": "integer", "minimum": 0, "maximum": 900000}}},
     {

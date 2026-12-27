@@ -658,6 +658,30 @@ def guild_snapshot(ctx, pid):
                           currencyTab=None, currencyImage=None, verifiedAt=current["capturedAt"],
                           elapsedMs=task.elapsed_milliseconds())}
 
+# Header preserves null vs absent vs empty. Each array is independently
+# ordered. A consumer publishes a page only after its final count seal.
+def chunk(index, part, field, data):
+    stream.emit(type="action.poe2.snapshot-page", payload=dict(index=index, part=part, field=field, data=data))
+
+def deliver(page):
+    index = page["index"]
+    header = dict(page)
+    arrays = {}
+    for field in ["items", "unresolved"]:
+        if header.get(field) != None:
+            arrays[field] = header[field]
+            header[field] = []
+    if header.get("landingPlan") != None:
+        arrays["points"] = header["landingPlan"]["points"]
+        header["landingPlan"] = dict(header["landingPlan"], points=[])
+    chunk(index, 0, "header", header)
+    part = 1
+    for field, rows in arrays.items():
+        for i in range(0, len(rows), 8):
+            chunk(index, part, field, rows[i:i+8])
+            part += 1
+    chunk(index, part, "commit", {k:len(v) for k,v in arrays.items()})
+
 def main(ctx):
     pid = ctx.inputs["expectedProcessId"]
     if ctx.inputs.get("stashKind") == "GUILD":
@@ -687,11 +711,25 @@ def main(ctx):
     event("OPEN", current["layout"], current["selected"], current["tabCount"])
     # Start at the nearer end. Always report in the user's list order.
     n = current["tabCount"]
+    cp = ctx.inputs.get("checkpoint")
+    if cp != None:
+        if (cp.get("tabCount", n) != n or cp.get("currencyTab", 0) > n or
+            any([k > n for k in cp.get("pages", [])])):
+            fail("SNAPSHOT_CHECKPOINT_SCOPE")
+        stream.emit(type="action.poe2.snapshot-index", payload=dict(count=n,
+                    selected=current["selected"], at=current["capturedAt"], characterAt=character["verifiedAt"]))
+        task.sleep(milliseconds=3000)
+        current = verify_page(current, current["selected"])
+        stream.emit(type="action.poe2.snapshot-index-end", payload=dict(at=current["capturedAt"]))
     reverse = current["selected"]-1 > n-current["selected"]
     order = range(n, 0, -1) if reverse else range(1, n+1)
     pages, currency, probes = [], 0, 0
     remaining = ctx.inputs.get("maxProbes", 128)
+    if cp != None:
+        currency = cp.get("currencyTab", 0)
     for index in order:
+        if cp != None and "pages" in cp and index not in cp["pages"]:
+            continue
         current = navigate(current, index)
         options = ctx.inputs
         if current["layout"] == "WAYSTONES" and "tiers" in options:
@@ -705,7 +743,9 @@ def main(ctx):
             if currency:
                 fail("SNAPSHOT_CURRENCY_NOT_UNIQUE")
             currency = index
-    if "tiers" in ctx.inputs and not any(["tierGroups" in page for page in pages]):
+        if cp != None:
+            deliver(page)
+    if cp == None and "tiers" in ctx.inputs and not any(["tierGroups" in page for page in pages]):
         fail("SNAPSHOT_WAYSTONES_NOT_FOUND")
     if reverse:
         pages = pages[::-1]
@@ -718,6 +758,12 @@ def main(ctx):
         if descriptor["hud"] != "KEYBOARD" or len(descriptor["slots"]) != 37:
             fail("SNAPSHOT_CURRENCY_PROFILE")
         current = verify_page(current, currency)
+    if cp != None:
+        event("END", "DELIVERED", current["selected"], probes)
+        return dict(characterImage=character, checkpoint=dict(schemaVersion=1, source="resident-wgc",
+                    processId=pid, result="DELIVERED", label=label, tabCount=n,
+                    delivered=[page["index"] for page in pages], currencyTab=currency or None,
+                    currencyImage=descriptor, verifiedAt=current["capturedAt"], elapsedMs=task.elapsed_milliseconds()))
     complete = currency and all([r["result"] in ["COMPLETE", "IMAGE"] for r in pages])
     result = "COMPLETE" if complete else "PARTIAL"
     event("END", result, current["selected"], probes)

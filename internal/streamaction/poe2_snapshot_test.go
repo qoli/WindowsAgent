@@ -710,6 +710,68 @@ func TestPoE2Snapshot(t *testing.T) {
 		return p
 	}
 	normal, section, move := pointer("snapshot-click"), pointer("stash-section-click"), pointer("stash-move")
+	for _, tc := range []struct {
+		name  string
+		cp    snapshotObject
+		count int
+	}{
+		{"all", snapshotObject{}, 4},
+		{"subset", snapshotObject{"pages": []any{1, 2}, "tabCount": 4}, 2},
+		{"resume", snapshotObject{"pages": []any{3, 4}}, 2},
+		{"changed", snapshotObject{"tabCount": 3}, -1},
+		{"duplicate", snapshotObject{"pages": []any{1, 1}}, -1},
+		{"range", snapshotObject{"pages": []any{5}}, -1},
+	} {
+		t.Run("checkpoint-"+tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			u := &snapshotUI{fault: "success", panel: "HUD", section: 2, cancel: cancel, key: key, click: normal, sectionClick: section, move: move, sleep: immediateSleep}
+			rep := &fixtureReporter{}
+			data, err := (Runner{Sleep: u.sleep}).Run(ctx, pkg, snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "checkpoint": tc.cp}, u, rep)
+			if tc.count < 0 {
+				if err == nil {
+					t.Fatal("accepted invalid scope")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result struct{ Checkpoint struct{ Delivered []int } }
+			if err := json.Unmarshal(data, &result); err != nil {
+				t.Fatal(err)
+			}
+			parts := map[int]int{}
+			sealed := map[int]bool{}
+			for i, typ := range rep.types {
+				if typ != "action.poe2.snapshot-page" {
+					continue
+				}
+				var ev struct {
+					Index, Part int
+					Field       string
+				}
+				if err := json.Unmarshal(rep.payloads[i], &ev); err != nil {
+					t.Fatal(err)
+				}
+				if sealed[ev.Index] || ev.Part != parts[ev.Index] || (ev.Part == 0) != (ev.Field == "header") {
+					t.Fatal(ev)
+				}
+				parts[ev.Index]++
+				if ev.Field == "commit" {
+					sealed[ev.Index] = true
+				}
+			}
+			if len(sealed) != tc.count || len(result.Checkpoint.Delivered) != tc.count {
+				t.Fatal(sealed, result)
+			}
+			for _, n := range result.Checkpoint.Delivered {
+				if !sealed[n] || tc.name == "subset" && n > 2 || tc.name == "resume" && n < 3 {
+					t.Fatal(n)
+				}
+			}
+		})
+	}
 	for row := 0; row < 24; row++ {
 		y := ((139+row*63/2)*3 + 2) / 4
 		if err := section.ValidateInput(snapshotObject{"expectedProcessId": 7, "x": 756, "y": y}); err != nil {

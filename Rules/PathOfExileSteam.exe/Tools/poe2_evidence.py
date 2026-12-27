@@ -29,14 +29,14 @@ def number(x, minimum=1, maximum=2**32 - 1):
     return type(x) is int and minimum <= x <= maximum
 
 
-def read_input(stream):
+def read_input(stream, *, limit=2**21):
     def unique(pairs):
         data = dict(pairs)
         require(len(data) == len(pairs), "DUPLICATE_FIELD")
         return data
 
-    raw = stream.read(2**21 + 1)
-    require(len(raw) <= 2**21, "STATE_INPUT_TOO_LARGE")
+    raw = stream.read(limit + 1)
+    require(len(raw) <= limit, "STATE_INPUT_TOO_LARGE")
     try:
         return json.loads(raw, object_pairs_hook=unique)
     except (ValueError, RecursionError) as exc:

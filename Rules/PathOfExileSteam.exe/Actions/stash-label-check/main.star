@@ -1,10 +1,10 @@
 # PP-OCR locates the box. Verify the isolated 倉庫 strokes, including the
 # space on BOTH sides: the two trailing characters of 公會倉庫 are identical.
-def matches(pixels, cx, cy):
+def matches(pixels, margins, cx, cy):
     left, right = [], []
     for dy in range(-11, 12):
         i = (cy+dy)*96+cx
-        if any(pixels[i-35:i-26]) or any(pixels[i+27:i+36]):
+        if any(margins[i-35:i-26]) or any(margins[i+27:i+36]):
             return False
         left.append(len([p for p in pixels[i-24:i] if p]))
         right.append(len([p for p in pixels[i+1:i+25] if p]))
@@ -33,5 +33,10 @@ def main(ctx):
     if im["encoding"] != "rgb24-packed" or im["width"] != 96 or im["height"] != 40 or len(im["pixels"]) != 3840:
         return job.fail(code="STASH_LABEL_PIXELS", message="Bad label pixels")
     mask = [1 if p//65536 > 163 and p//256%256 > 175 and p%256 > 175 else 0 for p in im["pixels"]]
-    hits = [dy for dy in range(-3, 4) if matches(mask, x-left, y-top+dy)]
+    # Antialiasing can fill narrow gaps on bright translucent backdrops.
+    # Require a complete paired profile at one threshold, with the original
+    # sensitive margin veto in both cases. Count each alignment only once.
+    core = [v and p//256%256 > 195 and p%256 > 195 for v, p in zip(mask, im["pixels"])]
+    hits = [dy for dy in range(-3, 4) if matches(mask, mask, x-left, y-top+dy) or
+            matches(core, mask, x-left, y-top+dy)]
     return {"processId": fg["processId"], "capturedAt": f["capturedAt"], "matched": len(hits) == 1}

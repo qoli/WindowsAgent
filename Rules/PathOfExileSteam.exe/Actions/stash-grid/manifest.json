@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 12,
+  "version": 13,
   "title": "Verify the stash panel and measure visible slots",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

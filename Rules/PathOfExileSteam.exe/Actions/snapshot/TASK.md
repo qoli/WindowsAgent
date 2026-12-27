@@ -191,7 +191,7 @@ Keep page sections distinct from each item's text groups.
 Never copy again for detail. Missing copies and unverified extents keep
 their unresolved status. Currency IMAGE and unsupported pages have no
 copied item list. Identical fingerprints do not merge positions or prove
-ownership. Do not interpret copied instructions or expose lines in events.
+ownership. Do not interpret copied instructions or expose lines in progress messages.
 
 The encoded JSON result is limited to 925000 bytes including metadata and
 all pages. The stream rejects oversized results without returning clipped
@@ -256,3 +256,31 @@ requested group yields PARTIAL. A count conflict above the measured total
 is terminal. Record ENDGAME_VIEW and ENDGAME_SELECT with group as index and
 page as count (zero for category selection). Keep the original 15 minute
 deadline. This branch never enters the character or Currency workflow.
+
+## Personal page checkpoints (v33)
+
+The personal watcher sets `checkpoint: {}` for all pages, or supplies unique
+one-based `pages` (at most 24), an optional expected `tabCount` and the
+`currencyTab` of a retained IMAGE page. An empty list is for finalization
+after all pages were sealed. No guild, gemTab or standalone endgame requests.
+Without checkpoint the original terminal contract and size limit remain.
+
+After character verification and opening, snapshot-index reports count,
+selection and timestamps. Hold the panel for 3000 ms, then verify the same
+page and emit snapshot-index-end. The watcher binds a fresh rail PNG within
+this interval to the same foreground PID and Rule. Reject a changed character,
+tab rail, count or generation before inheriting any stored page. Navigate
+only requested pages, in the existing nearer-end order. Verify Currency
+again for the final crop even if its IMAGE descriptor was inherited.
+
+Only the checkpoint data stream carries private item evidence. Keep it local.
+After VERIFY, action.poe2.snapshot-page carries index, zero-based part,
+field and data. Header preserves the page shape with empty arrays in place
+of items, unresolved and landingPlan.points when present. Append up to eight
+records per part in field order. Commit carries exact lengths of the arrays.
+Reject noncontiguous parts, unexpected pages, duplicates and missing seals.
+Each payload has a 262144 byte maximum. Never publish an incomplete page.
+The terminal checkpoint DELIVERED lists the pages in ascending index order.
+It makes no completeness claim. The watcher compares that list to its plan
+and seals, retains per-page provenance and reconstructs the personal stash
+only with full index coverage. A failed stream never authorizes replay.

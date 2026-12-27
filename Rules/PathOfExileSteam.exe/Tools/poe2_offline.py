@@ -41,10 +41,14 @@ def user_profile(name, *, create=False):
     return private_dir(root / name, create=create)
 
 
+def json_limit(path):
+    return 32 << 20 if path.name in ("stash.json", "poe_stash.json") else 2 << 20
+
+
 def read_json(path):
     require(not path.is_symlink() and path.is_file(), "INVALID_PROFILE_FILE")
     with path.open("rb") as stream:
-        return read_input(stream)
+        return read_input(stream, limit=json_limit(path))
 
 
 def save_json(path, data):
@@ -52,9 +56,9 @@ def save_json(path, data):
     raw = (
         json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2) + "\n"
     ).encode()
-    if len(raw) > 2**21:
-        raw = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
-    require(len(raw) <= 2**21, "STATE_INPUT_TOO_LARGE")
+    if len(raw) > json_limit(path):
+        raw = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+    require(len(raw) <= json_limit(path), "STATE_INPUT_TOO_LARGE")
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         tmp = Path(stream.name)
         try:

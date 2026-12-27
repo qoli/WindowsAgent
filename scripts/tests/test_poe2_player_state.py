@@ -77,6 +77,22 @@ def campaign_fixture():
 
 
 class ItemCoverageTests(unittest.TestCase):
+    def test_large_stash_round_trip_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            data = {"description": "a" * (2 << 20)}
+            for name in ("stash.json", "poe_stash.json"):
+                path = Path(folder) / name
+                offline.save_json(path, data)
+                self.assertEqual(offline.read_json(path), data)
+                self.assertEqual(offline.json_limit(path), 32 << 20)
+            other = Path(folder) / "snapshot.json"
+            with self.assertRaisesRegex(Exception, "STATE_INPUT_TOO_LARGE"):
+                offline.save_json(other, data)
+            other.write_bytes(path.read_bytes())
+            with self.assertRaisesRegex(Exception, "STATE_INPUT_TOO_LARGE"):
+                offline.read_json(other)
+
+
     def test_detailed_legacy_and_unresolved_are_distinct(self):
         item = dict(name="Example", sections=[[], ["品質: +10%"]], fingerprint="a" * 64)
         tabs = [

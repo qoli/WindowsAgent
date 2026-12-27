@@ -12,6 +12,13 @@ if [[ "${1:-}" == market-radar ]]; then
   shift
   exec python3 -B "$skills/poe2-market-radar/scripts/radar.py" "$@"
 fi
+if [[ "${1:-}" == snapshot ]]; then
+  shift
+  if [[ "${1:-}" != --status && "${1:-}" != --status=* ]]; then
+    source "$client/resolve-pc.sh"
+  fi
+  PYTHONPATH="$root:$client" exec python3 -B "$skills/poe2-snapshot/scripts/poe2_snapshot.py" "$@"
+fi
 case "$#:${1:-}" in
   1:map)
     exec python3 -B "$root/poe2_map.py" map ;;
@@ -55,7 +62,7 @@ case "$#:${1:-}" in
   1:ui) script="$root/poe2_ui.py" ;;
   1:currency) script="$skills/poe2-snapshot/scripts/poe2_currency.py" ;;
   1:endgame) script="$skills/poe2-snapshot/scripts/poe2_endgame.py" ;;
-  1:guild-snapshot|1:snapshot) script="$skills/poe2-snapshot/scripts/poe2_snapshot.py" ;;
+  1:guild-snapshot) script="$skills/poe2-snapshot/scripts/poe2_snapshot.py" ;;
   *) echo 'Usage: harness.sh {map|map-refresh|profile|player-state|build-progress|build-search|crafting|simulate-setup|simulate|dps|exchange|market|market-radar|price-history|travel|ui|stash-sale|vendor|merchant-list|merchant-quick-place|merchant-sell|gems|items|withdraw-waystones|withdraw-socketable|currency|endgame|snapshot|guild-snapshot} < request.json' >&2; exit 2 ;;
 esac
 

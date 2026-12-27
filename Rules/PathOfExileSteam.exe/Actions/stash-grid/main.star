@@ -59,16 +59,29 @@ def gem_extent(strip, center):
 def gem_scroll(rail):
     # The thumb's height depends on the entire list. Both ends must be
     # solid. Allow only a small interruption inside its decorated body.
-    first, last, lit, gap = 0, 0, 0, 0
+    lit_rows = []
     for y in range(257, 996):
         i = (y-252)*4+2
         a, b = rail[i], rail[i+1]
-        if (a//65536 >= 60 and a//256%256 >= 50) or (b//65536 >= 60 and b//256%256 >= 50):
-            if last and y != last+1:
-                if last-first < 7 or y-last > 17:
-                    return "OTHER", []
-                gap = y
-            first, last, lit = first or y, y, lit+1
+        left = a//65536 >= 60 and a//256%256 >= 50
+        right = b//65536 >= 60 and b//256%256 >= 50
+        if left or right:
+            lit_rows.append((y, left and right))
+    if len(lit_rows) < 2:
+        return "OTHER", []
+    # One single-column pixel beyond the maximum decoration gap cannot
+    # be part of a solid endpoint. Never trim a run or both ends.
+    if not lit_rows[0][1] and lit_rows[1][0]-lit_rows[0][0] > 17:
+        lit_rows = lit_rows[1:]
+    elif not lit_rows[-1][1] and lit_rows[-1][0]-lit_rows[-2][0] > 17:
+        lit_rows = lit_rows[:-1]
+    first, last, lit, gap = lit_rows[0][0], 0, len(lit_rows), 0
+    for y, _ in lit_rows:
+        if last and y != last+1:
+            if last-first < 7 or y-last > 17:
+                return "OTHER", []
+            gap = y
+        last = y
     height = last-first+1
     if height < 60 or height >= 739 or height-lit > 20 or last-gap < 7:
         return "OTHER", []

@@ -156,6 +156,177 @@ class Snapshot(unittest.TestCase):
                 self.inputs, run=self.run_action, capture=self.capture
             )
 
+    def checkpoint_scan(self, args, fault=None):
+        original = snapshot.snapshot
+        self.count = 0
+        frame = self.fresh_capture()
+        self.count = 0
+        version = {"generation": "a" * 64}
+
+        def capture(folder):
+            meta = self.capture(folder)
+            path = Path(meta["image_path"])
+            image = Image.open(path).convert("RGB")
+            image.paste("gold", (330, 145, 370 if fault != "character" else 390, 155))
+            if self.count == 2:
+                meta["created_at"] = stamp(7)
+                for i in range(2):
+                    x, y = 945 + 30 * (i ^ int(fault == "order")), 140 + i * 31
+                    image.paste("white", (x, y, x + 16, y + 6))
+            image.save(path)
+            meta["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+            return meta
+
+        def invoke(action, inputs, *, reviewed_rule, on_event, on_accepted):
+            plan = inputs["checkpoint"]
+            pages = plan.get("pages", [1, 2])
+            self.plan = plan
+            on_accepted(self.ref, 0, version)
+
+            def emit(kind, **p):
+                on_event(
+                    dict(
+                        type="action.poe2." + kind,
+                        payload=p,
+                        eventId="id",
+                        sequence=123,
+                    ),
+                    self.ref,
+                )
+
+            emit("character-frame", **self.frame)
+            emit(
+                "snapshot-index", count=2, selected=1, at=stamp(6), characterAt=stamp(5)
+            )
+            emit("snapshot-index-end", at=stamp(6 if fault == "stale" else 8))
+            for i in pages:
+                emit("snapshot", phase="SCAN", index=i)
+                if i == 2 and fault == "interrupt":
+                    raise KeyboardInterrupt
+                tab = dict(
+                    self.stash["tabs"][i - 1],
+                    items=[] if i == 1 else None,
+                    capturedAt=stamp(9),
+                    verifiedAt=stamp(10),
+                )
+                if fault == "partial":
+                    tab.update(result="PARTIAL", unresolved=[])
+
+                def chunk(part, field, data):
+                    emit("snapshot-page", index=i, part=part, field=field, data=data)
+
+                chunk(0, "header", tab)
+                if i == 1:
+                    chunk(2 if fault == "missing" else 1, "items", [{"name": "A"}] * 8)
+                    chunk(1 if fault == "duplicate" else 2, "items", [{"name": "A"}])
+                    if fault == "unsealed":
+                        break
+                    if fault == "partial":
+                        chunk(3, "unresolved", [{"reason": "UNKNOWN"}])
+                        chunk(4, "commit", dict(items=9, unresolved=1))
+                    else:
+                        chunk(3, "commit", dict(items=8 if fault == "short" else 9))
+                else:
+                    chunk(1, "commit", {})
+            result = dict(self.stash, delivered=pages, result="DELIVERED")
+            result.pop("tabs")
+            return dict(
+                invocationId=self.ref,
+                ruleVersion=version,
+                output=dict(
+                    characterImage=dict(self.frame, verifiedAt=stamp(5)),
+                    checkpoint=result,
+                ),
+            )
+
+        with (
+            patch.object(snapshot, "capture_native", capture),
+            patch.object(
+                snapshot,
+                "snapshot",
+                wraps=lambda inputs, checkpoint: original(
+                    inputs, checkpoint=checkpoint, capture=capture
+                ),
+            ),
+            patch.object(snapshot, "check_catalog"),
+            patch.object(snapshot, "copy_modifier", return_value="CTRL"),
+            patch.object(snapshot.stream, "invoke", side_effect=invoke),
+            patch.object(tempfile, "tempdir", str(self.folder)),
+        ):
+            return snapshot.cli(args, io.BytesIO(json.dumps(frame).encode()))
+
+    def checkpoint_setup(self):
+        env = patch.dict(os.environ, XDG_STATE_HOME=str(self.folder))
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_checkpoint_resume_refresh(self):
+        self.checkpoint_setup()
+        first = self.checkpoint_scan(["--pages", "1"], "partial")["checkpoint"]
+        key = first["id"]
+        status = snapshot.cli(["--status", key], None)["checkpoint"]
+        self.assertEqual(first["state"], "PENDING")
+        self.assertEqual(status["states"], {"1": "PARTIAL", "2": "PENDING"})
+        self.assertEqual(len(status["pages"]["1"]["items"]), 9)
+        second = self.checkpoint_scan(["--resume", key])
+        self.assertEqual(self.plan, dict(pages=[2], tabCount=2))
+        self.assertEqual(second["stash"]["result"], "PARTIAL")
+        self.assertEqual(second["stash"]["pageProvenance"]["1"]["checkpoint"], key)
+        third = self.checkpoint_scan(
+            ["--refresh", second["checkpoint"]["id"], "--pages", "1"]
+        )
+        self.assertEqual(self.plan, dict(pages=[1], tabCount=2, currencyTab=2))
+        self.assertEqual(third["stash"]["result"], "COMPLETE")
+        self.assertEqual(snapshot.checkpoints.load(key), status)
+
+    def test_checkpoint_termination(self):
+        self.checkpoint_setup()
+        with self.assertRaises(KeyboardInterrupt):
+            self.checkpoint_scan([], "interrupt")
+        key = next(self.folder.rglob("snapshot_checkpoints/*.json")).stem
+        record = snapshot.checkpoints.load(key)
+        self.assertEqual(record["state"], "FAILED")
+        self.assertEqual(record["states"], {"1": "COMPLETE", "2": "FAILED"})
+        self.assertEqual(
+            self.checkpoint_scan(["--resume", key])["stash"]["result"], "COMPLETE"
+        )
+        self.assertEqual(self.plan["pages"], [2])
+
+    def test_checkpoint_bad_chunks_and_scope(self):
+        self.checkpoint_setup()
+        cp = snapshot.checkpoints
+        for fault in ["missing", "duplicate", "unsealed", "short", "stale"]:
+            with self.subTest(fault=fault), self.assertRaises(snapshot.StateError):
+                self.checkpoint_scan(["--pages", "1"], fault)
+        for path in self.folder.rglob("snapshot_checkpoints/*.json"):
+            self.assertFalse(cp.load(path.stem)["pages"])
+        key = self.checkpoint_scan(["--pages", "1"])["checkpoint"]["id"]
+        for fault in ["character", "order"]:
+            with self.assertRaises(snapshot.StateError):
+                self.checkpoint_scan(["--resume", key], fault)
+        with self.assertRaises(snapshot.StateError):
+            cp.Checkpoint(None, parent=key).prepare(
+                7, dict(generation="b" * 64), None, 128
+            )
+        for value in ("0", "25", "1,1", "-1", "1,", "1.0"):
+            with self.assertRaises(snapshot.StateError):
+                cp.parse_pages(value)
+        path = cp.location(key)
+        path.write_bytes(path.read_bytes().replace(b'"name":"A"', b'"name":"B"'))
+        with self.assertRaises(snapshot.StateError):
+            cp.load(key)
+
+    def test_checkpoint_contrast(self):
+        cp = snapshot.checkpoints
+
+        def identity(color, ink, offset):
+            pic = Image.new("RGB", (2560, 1440), color)
+            pic.paste(ink, (950 + offset, 135, 980 + offset, 146))
+            return dict(rail=cp.rail(pic,1))
+        first = identity((255,0,220),(231,206,205),0)
+        self.assertTrue(cp.matches(first,identity((231,3,176),(224,207,200),0)))
+        self.assertFalse(cp.matches(first,identity((231,3,176),(224,207,200),4)))
+
     def guild_fixture(self):
         self.stash.update(
             stashKind="GUILD", label=None, currencyImage=None, currencyTab=None,

@@ -342,7 +342,7 @@ func TestPoE2SnapshotShortFootprint(t *testing.T) {
 }
 
 func TestPoE2SnapshotLabel(t *testing.T) {
-	for _, bad := range []string{"", "expanded", "lower", "expanded-guild", "lower-guild", "prefix", "suffix", "missing", "one", "box", "pixels", "exe", "width"} {
+	for _, bad := range []string{"", "antialias", "antialias-prefix", "antialias-suffix", "solid-gap", "expanded", "lower", "expanded-guild", "lower-guild", "prefix", "suffix", "missing", "one", "box", "pixels", "exe", "width"} {
 		t.Run(bad, func(t *testing.T) {
 			cx, cy := 1100, 410
 			if strings.HasPrefix(bad, "expanded") {
@@ -359,6 +359,12 @@ func TestPoE2SnapshotLabel(t *testing.T) {
 				}
 				if (bad == "prefix" || bad == "expanded-guild" || bad == "lower-guild") && x == -30 || bad == "suffix" && x == 32 {
 					return 0xffffff
+				}
+				if strings.HasPrefix(bad, "antialias") && (y == 9 && x >= -19 && x <= -5 || bad == "antialias-prefix" && x == -30 || bad == "antialias-suffix" && x == 32) {
+					return 0xb2b1c2
+				}
+				if bad == "solid-gap" && y == 9 && x >= -19 && x <= -5 {
+					return 0xe4e4e4
 				}
 				if bad == "missing" || y < 0 || y > 22 {
 					return 0x161616
@@ -384,7 +390,7 @@ func TestPoE2SnapshotLabel(t *testing.T) {
 					t.Fatal("accepted corrupt label evidence")
 				}
 			default:
-				if err != nil || got["matched"] != (bad == "" || bad == "expanded" || bad == "lower") {
+				if err != nil || got["matched"] != (bad == "" || bad == "antialias" || bad == "expanded" || bad == "lower") {
 					t.Fatal(got, err)
 				}
 			}
@@ -712,7 +718,7 @@ func TestPoE2GemPanelClipping(t *testing.T) {
 }
 
 func TestPoE2GemViewports(t *testing.T) {
-	for _, test := range []string{"top", "bottom", "middle", "bevel", "wrong-stop", "no-thumb", "broken-thumb", "no-divider", "moved", "clipped", "pitch", "reordered", "non-gem", "profiles"} {
+	for _, test := range []string{"spark-before", "spark-after", "two-columns", "two-rows", "both-ends", "top", "bottom", "middle", "bevel", "wrong-stop", "no-thumb", "broken-thumb", "no-divider", "moved", "clipped", "pitch", "reordered", "non-gem", "profiles"} {
 		t.Run(test, func(t *testing.T) {
 			first, observed := 2, "BOTTOM"
 			ys := []int{359, 466, 573, 680, 787, 894, 958}
@@ -736,6 +742,19 @@ func TestPoE2GemViewports(t *testing.T) {
 			f := &snapshotFrame{pixel: func(x, y int) int {
 				if y == 88 {
 					return 0xffdf80
+				}
+				if test == "spark-before" || test == "spark-after" || test == "two-columns" || test == "two-rows" || test == "both-ends" {
+					if x == 834 || x == 835 {
+						if y >= 413 && y <= 610 {
+							return 0x695942
+						}
+						if y == 340 && test != "spark-after" && (x == 835 || test == "two-columns") ||
+							y == 341 && x == 835 && test == "two-rows" ||
+							y == 752 && x == 834 && (test == "spark-after" || test == "both-ends") {
+							return 0x534b38
+						}
+						return 0x222222
+					}
 				}
 				if test == "bevel" && y == 322 && x == 834 {
 					return 0x534b38
@@ -805,10 +824,19 @@ func TestPoE2GemViewports(t *testing.T) {
 				}
 				return
 			}
+			switch test {
+			case "spark-before", "spark-after":
+				observed = "MIDDLE"
+			case "two-columns", "two-rows", "both-ends":
+				observed = "OTHER"
+			}
 			if err != nil || f.calls != 1 || out["gemScroll"] != observed || len(out["cells"].([]any)) != 84 {
 				t.Fatal(err, f.calls, out["gemScroll"])
 			}
 			thumb := map[string]string{"TOP": "[257 931]", "BOTTOM": "[321 995]", "MIDDLE": "[290 964]", "OTHER": "[]"}
+			if test == "spark-before" || test == "spark-after" {
+				thumb["MIDDLE"] = "[413 610]"
+			}
 			if fmt.Sprint(out["gemThumb"]) != thumb[observed] {
 				t.Fatal(out["gemThumb"])
 			}

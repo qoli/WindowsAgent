@@ -1,5 +1,6 @@
 """Capture a character PNG, a stash index and a fixed-slot currency PNG in one run."""
 
+import argparse
 import hashlib
 import io
 import json
@@ -16,6 +17,7 @@ from PIL import Image
 
 import windowsagent_client as agent
 import poe2_stream as stream
+import poe2_checkpoint as checkpoints
 import poe2_endgame as endgame
 from poe2_currency import capture_bytes, fixed_slots
 from poe2_rule import generation
@@ -71,7 +73,7 @@ def copy_modifier():
     return modifier
 
 
-def invoke(capture, on_character, *, guild=False, tiers=None, max_probes=128):
+def invoke(capture, on_character, *, guild=False, tiers=None, max_probes=128, checkpoint=None):
     # Only forward the PID and copy binding. No capture, path or PC identity
     # belongs in the public Action inputs.
     require(isinstance(capture, dict) and "foreground" in capture and "rule" in capture)
@@ -91,11 +93,25 @@ def invoke(capture, on_character, *, guild=False, tiers=None, max_probes=128):
     if guild:
         check_catalog(ACTION, rule, observed)
         inputs["stashKind"] = "GUILD"
+    hooks = {}
+    if checkpoint:
+        if tiers is None:
+            check_catalog(ACTION, rule, observed)
+        inputs["checkpoint"] = checkpoint.prepare(pid, rule, tiers, max_probes)
+        hooks["on_accepted"] = checkpoint.accept
+
+    def receive(event, ref):
+        if event["type"] == "action.poe2.character-frame":
+            on_character(event["payload"], ref)
+        if checkpoint:
+            checkpoint.event(event, ref)
+
     return stream.invoke(
         ACTION,
         inputs,
         reviewed_rule=rule,
-        on_event=character_callback(on_character),
+        on_event=receive,
+        **hooks,
     )
 
 
@@ -142,7 +158,7 @@ def save_image(folder, filename, picture, info):
     }
 
 
-def snapshot(inputs, *, run=invoke, capture=capture_native):
+def snapshot(inputs, *, run=invoke, capture=capture_native, checkpoint=None):
     frame = None
     picture = None
     evidence = None
@@ -161,6 +177,10 @@ def snapshot(inputs, *, run=invoke, capture=capture_native):
             "invocationId": ref,
         }
 
+        if checkpoint:
+            checkpoint.character(picture, evidence)
+
+    options = {"checkpoint": checkpoint} if checkpoint else {}
     tiers = None
     # Also accept native capture metadata extended in place with the tier options.
     if isinstance(inputs, dict) and "foreground" in inputs and "tiers" in inputs:
@@ -176,9 +196,13 @@ def snapshot(inputs, *, run=invoke, capture=capture_native):
             spec = dict(layout="WAYSTONES", tab=inputs["tab"], tabCount=inputs["tabCount"],
                         groups=tiers, maxProbes=budget)
             return endgame.run(dict(capture=inputs["capture"], endgame=spec))
-        report = run(inputs["capture"], on_character, tiers=tiers, max_probes=budget)
+        report = run(inputs["capture"], on_character, tiers=tiers, max_probes=budget, **options)
     else:
-        report = run(inputs, on_character)
+        report = run(inputs, on_character, **options)
+    if checkpoint:
+        report = checkpoint.merge(report)
+        if report is None:
+            return {}
     ref = report["invocationId"]
     data = report["output"]
     fields(data, ["characterImage", "stash"])
@@ -326,11 +350,43 @@ def guild_snapshot(capture, *, run=invoke):
     return {"stash": {**saved, "json_path": str(dest)}}
 
 
+def cli(argv, stdin):
+    if argv == ["--guild"]:
+        return guild_snapshot(read_input(stdin))
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    choice = parser.add_mutually_exclusive_group()
+    for name in ("resume", "refresh", "status"):
+        choice.add_argument("--" + name)
+    parser.add_argument("--pages")
+    args = parser.parse_args(argv)
+    if args.status is not None:
+        require(args.pages is None, "CHECKPOINT_ARGUMENTS")
+        return {"checkpoint": checkpoints.load(args.status)}
+    inputs = read_input(stdin)
+    if isinstance(inputs, dict) and ("tab" in inputs or "tabCount" in inputs):
+        require(not argv, "CHECKPOINT_TARGETED")
+        return snapshot(inputs)
+    pages = checkpoints.parse_pages(args.pages) if args.pages is not None else None
+    require(args.refresh is None or pages, "CHECKPOINT_REFRESH_PAGES")
+    parent = args.refresh if args.refresh is not None else args.resume
+    if parent is not None:
+        require(parent, "CHECKPOINT_ID")
+    cp = checkpoints.Checkpoint(capture_native, pages, parent, args.refresh is not None)
+    if cp.base and cp.base["tiers"] is not None and "tiers" not in inputs:
+        inputs = dict(capture=inputs, tiers=cp.base["tiers"], maxProbes=cp.base["budget"])
+    try:
+        result = snapshot(inputs, checkpoint=cp)
+        cp.finish(result)
+        return dict(result, checkpoint=cp.summary())
+    except BaseException as error:
+        cp.record["failure"] = error.detail if isinstance(error, StateError) else type(error).__name__
+        cp.finish()
+        raise
+
+
 if __name__ == "__main__":
     try:
-        require(sys.argv[1:] in ([], ["--guild"]), "SNAPSHOT_ARGUMENTS")
-        scan = guild_snapshot if sys.argv[1:] else snapshot
-        print(json.dumps(scan(read_input(sys.stdin.buffer)), ensure_ascii=False))
+        print(json.dumps(cli(sys.argv[1:], sys.stdin.buffer), ensure_ascii=False))
     except StateError as error:
         sys.exit(json.dumps(error.detail))
     except (

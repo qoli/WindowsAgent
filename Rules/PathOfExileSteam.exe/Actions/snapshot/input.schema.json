@@ -6,6 +6,7 @@
   "then": {"not":{"anyOf":[{"required":["endgame"]},{"required":["gemTab"]}]}},
   "dependentRequired": {"maxProbes":["tiers"]},
   "dependentSchemas": {
+    "checkpoint": {"properties":{"endgame":false,"gemTab":false,"stashKind":{"const":"PERSONAL"}}},
     "tiers": {"properties":{"endgame":false,"gemTab":false,"stashKind":{"const":"PERSONAL"}}},
     "extentPolicy": {"properties": {"endgame":false,"gemTab":false}}},
   "not": {"required": ["endgame", "gemTab"]},
@@ -14,6 +15,14 @@
     "modifier"
   ],
   "properties": {
+    "checkpoint": {
+      "type":"object","additionalProperties":false,
+      "properties":{
+        "pages":{"type":"array","maxItems":24,"uniqueItems":true,"items":{"type":"integer","minimum":1,"maximum":24}},
+        "tabCount":{"type":"integer","minimum":1,"maximum":24},
+        "currencyTab":{"type":"integer","minimum":1,"maximum":24}
+      }
+    },
     "tiers": {"type":"array","uniqueItems":true,"minItems":1,"maxItems":16,"items":{"type":"integer","minimum":1,"maximum":16}},
     "maxProbes": {"type":"integer","minimum":1,"maximum":128},
     "extentPolicy": {"enum":["DATA_GRID","ML_GRID"]},

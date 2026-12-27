@@ -1,6 +1,6 @@
 ---
 name: poe2-snapshot
-description: Read selected Waystone tiers (換界石階級) and modifiers in a personal snapshot, scan an open 公會倉庫 (guild stash) separately, or refresh the character, stash item descriptions and Currency snapshot in one stream, read saved item details for offline review, or count fixed Currency slots.
+description: Checkpoint, resume or incrementally refresh personal stash pages (斷點續掃、增量快照). Read selected Waystone tiers (換界石階級) and modifiers in a personal snapshot, scan an open 公會倉庫 (guild stash) separately, or refresh the character, stash item descriptions and Currency snapshot in one stream, read saved item details for offline review, or count fixed Currency slots.
 ---
 
 For targeted cut support or uncut gem lookup use [poe2-gems](../poe2-gems/SKILL.md).
@@ -82,6 +82,40 @@ details already in the snapshot. Compare each gem tab's
 footer with fresh identified copies. A gap cannot prove a gem is absent.
 The [player profile](../poe2-player-profile/SKILL.md) owns GGG data and
 [item operations](../poe2-items/SKILL.md) owns separate live verification and transfers.
+
+## Save pages, resume or refresh (個人倉庫斷點續掃)
+
+The personal command saves verified pages by default. For a controlled
+first pass choose one-based pages. Each live command below needs its own
+authorized request and fresh safe native frame as above. Use the latest
+checkpoint.id as ID. It also prints to stderr before invocation.
+
+```sh
+H=Rules/PathOfExileSteam.exe/Tools/harness.sh
+"$H" snapshot --pages 1,2 < frame.json
+"$H" snapshot --status "$ID"
+"$H" snapshot --resume "$ID" < fresh.json
+"$H" snapshot --refresh "$ID" --pages 2,4 < fresh.json
+```
+
+Status reads private local JSON only, including checkpoint.pages keyed by
+index, states, active page, invocation and provenance. Keep the contents
+private. FAILED or interrupted runs retain only sealed pages. A killed
+watcher may still say RUNNING. Confirm the old invocation has stopped
+before explicitly resuming. Never repeat the previous command automatically.
+PENDING means missing pages. Resume skips all sealed pages including PARTIAL
+and UNSUPPORTED. Optional --pages restricts resume to missing pages.
+Refresh replaces only explicitly named pages. Each run has a new ID.
+Reuse requires the same process, Rule generation, character, pinned labels,
+count and tier scope. Use a fresh capture alone to inherit tier options.
+Keep labels visible and unchanged. On mismatch stop and report it.
+Visually identical tabs cannot prove that their contents stayed unchanged.
+Use pageProvenance for age and source. Never assume reused pages are fresh.
+
+Only full coverage returns characterImage and stash for the player-state
+handoff above. PARTIAL retains unresolved evidence. No automatic profile
+writes. Currency may be revisited for a current crop. This mode excludes
+guild, gemTab and standalone endgame queries.
 
 ## Read existing evidence or Currency alone
 
