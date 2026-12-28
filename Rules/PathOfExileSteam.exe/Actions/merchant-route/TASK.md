@@ -7,19 +7,42 @@ and full dialogue exclusion immediately before final label verification. Emit CA
 Run full native profile checks on every possible band for the isolated
 personal stash or Ange glyphs. A scan failure is terminal. Merge only
 identical positions. Require one target and unchanged position on a new
-frame after a second HUD check. Click the label once and allow the game
+frame after a second HUD check. For either world label emit HOVER_PENDING at the
+planned native pixel, move once and require exact cursor readback.
+Wait 120 ms and require the full sign again on a newer cursor-free
+resident frame, with the same PID, band and centre. HOVER_VERIFIED
+means the sign stayed in place after landing, not that the game
+acknowledged hover. Bound each final measurement to 1500 ms through
+dispatch. INTERACT_PENDING uses the measured centre. INTERACT_SENT
+records the acknowledged reference click mapped to its native pixel,
+which may differ by one from the centre. Neither event proves arrival.
+The Manage Shop menu command is unchanged.
+Click the label once and allow the game
 to approach. Never click guessed ground. For SHOP verify the NPC name
 and two dialogue entries together twice before clicking Manage Shop once.
 Require keyboard stash and measured selection or Ange shop tab 6 and
 keyboard inventory rail. The shop label 6 identifies the sole supported
 page. No input retries, alternate target or cleanup on ambiguity.
 
+HUD_PROBE records the bound CONTEXT timestamp, panel, inputMode, state
+and life summary before the ENTRY and GUARD decisions. Compare the GUARD
+sample with the following DIALOGUE_SCAN under the same invocation ID.
+They have distinct frame timestamps. A failed guard cannot authorize input.
+
+CHECK_HUD only observes CONTEXT once then both DIALOGUE bands. The dialogue timestamp marks completion of the pair.
+Return context (stage CHECK) and dialogue with separate timestamps.
+Completion means observations were recorded, even on UNKNOWN or a visible
+overlay. No world search, input, selected tab or OPEN event. Never reuse
+a diagnostic result as permission for SHOP or STASH.
+
 MANAGE starts at an existing Ange dialogue with keyboard HUD and an empty
-hand. Skip all world labels and walking. For SHOP and MANAGE, inspect
-DIALOGUE_NEAR first. Only an incomplete or ambiguous domain match or edge
-permits DIALOGUE expansion. Record each DIALOGUE_SCAN rectangle, count,
-reason and point. Require unique same-frame proof twice at the same
-location before one Manage Shop click. MANAGE makes one search pass.
+hand. Skip all world labels and walking. For SHOP and MANAGE, search the usual
+DIALOGUE band first, then the adjacent upper band. These two full bands
+replace the near-only shortcut. Record each DIALOGUE_SCAN rectangle,
+timestamp, count, reason and point. Reject ambiguity in either band or
+a verified triple in both. Require the three captions together in one
+frame. Repeat both bands before one Manage Shop click, measuring the
+winning band last and requiring the same band and centre. MANAGE makes one search pass.
 Only SHOP may wait for dialogue appearance. No input after any failure.
 
 Elapsed milliseconds from route entry distinguish initial HUD, CANDIDATES,
@@ -47,3 +70,14 @@ for one frame per sample. Keep the guard and separate dialogue exclusion
 immediately before label confirmation. Require SHOP with keyboard inventory
 on the same frame. Stash opening retains observe-ui and split-frame handling.
 Never import a HUD assertion across a route or sequence step.
+
+After Manage, SHOP_PROBE records every CONTEXT attempt, including
+state, panel, inputMode and the same frame's life.shopPanel, shopHeader
+and shopReason. MERCHANT_ROUTE_NO_SHOP includes the last evidence.
+Only UNKNOWN permits another observation, at most three in total.
+The check never repeats a click. Require SHOP, INVENTORY and KEYBOARD
+together even when the panel and selected page are both recognised.
+
+Both routes use the same CONTEXT HUD evidence as closing. LAYOUT,
+FLASK_FRAME and SKILL_FRAME identify a conflicting layout or obscured
+fixed border. GUARD still checks both dialogue bands before interaction.

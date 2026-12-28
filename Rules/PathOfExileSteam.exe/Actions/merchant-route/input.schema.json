@@ -16,7 +16,8 @@
       "enum": [
         "STASH",
         "SHOP",
-        "MANAGE"
+        "MANAGE",
+        "CHECK_HUD"
       ]
     }
   }

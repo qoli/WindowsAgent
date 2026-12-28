@@ -70,6 +70,9 @@ def measure(s,mode):
         args=dict(mode="PAGE")
     elif s["quick"]:
         args=dict(mode="QUICK_"+mode,height=s["h"])
+        if mode in ["BIND","BIND_NUMBER"]:
+            item=s["plan"]["item"]
+            args.update(row=item["inventoryRow"],column=item["inventoryColumn"],width=item["width"])
         if s["h"]==4:
             args["editorY"]=s["editorY"]
     else:
@@ -79,7 +82,7 @@ def measure(s,mode):
     fresh(s,r["processId"],r["capturedAt"])
     if r["source"]!="resident-wgc":
         fail("LIST_STATE_SOURCE")
-    if mode=="NUMBER" and s["h"]==4 and r["state"]!="UNKNOWN":
+    if mode in ["NUMBER","BIND_NUMBER"] and s["quick"] and r["state"]!="UNKNOWN":
         if r["state"]!="LEN"+str(len(r.get("digits",""))) or not r.get("digits"):
             fail("LIST_NATIVE_NUMBER")
         return r["digits"]
@@ -115,7 +118,7 @@ def lines(s,region):
         if min(xs)<0 or max(xs)>w or min(ys)<0 or max(ys)>h or min(xs)>=max(xs) or min(ys)>=max(ys):
             fail("LIST_OCR_BOUNDS")
         result.append((b["text"].strip(),int((min(xs)+max(xs))/2),int((min(ys)+max(ys))/2),
-                       b["recognitionConfidence"]>=0.85 and b["detectionConfidence"]>=0.65))
+                       b["recognitionConfidence"]>=0.85 and b["detectionConfidence"]>=0.65,min(xs),max(xs),min(ys),max(ys)))
     return result
 
 def exact(rows,words,x,y,dx,dy,code):
@@ -149,7 +152,7 @@ def editor(s,expected):
     if s["legacy"] and label!="崇高石":
         fail("LIST_OCR_CURRENCY")
     s["label"]=label
-    if s["h"]!=4 and expected!="FOCUSED" and len(expected)>1:
+    if not s["quick"] and expected!="FOCUSED" and len(expected)>1:
         numbers=[b for b in rows if 6<=b[1] and b[1]<=54 and abs(b[2]-317-dy)<=12]
         if len(numbers)!=1 or numbers[0][0]!=expected or not numbers[0][3]:
             fail("LIST_OCR_NUMBER")
@@ -160,16 +163,24 @@ def editor(s,expected):
         fresh(s,bag["processId"],bag["capturedAt"])
         if bag["source"]!="resident-wgc" or bag["state"]!="EMPTY":
             fail("LIST_EDITOR_BAG")
+    bind=s.get("resume",False) and (expected=="FOCUSED" or s.get("filled",False))
+    if bind:
+        bag=action.call(id="poe2/merchant-state",inputs=dict(mode="QUICK_BAG",expected=s["expected"]))
+        fresh(s,bag["processId"],bag["capturedAt"])
+        if bag["source"]!="resident-wgc" or bag["state"]!="OCCUPIED":
+            fail("LIST_EDITOR_BAG")
     start=task.elapsed_milliseconds()
     if expected!="FOCUSED":
-        if len(expected)==1:
+        if bind:
+            state(s,"BIND_NUMBER",expected)
+        elif len(expected)==1:
             state(s,"EDITOR",KEYS[int(expected)])
         else:
-            state(s,"NUMBER",expected if s["h"]==4 else "LEN"+str(len(expected)))
+            state(s,"NUMBER",expected if s["quick"] else "LEN"+str(len(expected)))
         return start
     blank=False
     for i in range(5):
-        actual=measure(s,"EDITOR")
+        actual=measure(s,"BIND" if bind else "EDITOR")
         if actual=="CARET" or (not blank and actual=="FOCUSED"):
             return start
         if actual=="BLANK":
@@ -207,7 +218,7 @@ def option(s,label):
     hit=hits[0]
     if not any([b[3] and b[0]!=label and abs(b[1]-hit[1])<=12 and abs(b[2]-hit[2])>=20 for b in candidates]):
         fail("LIST_MENU_CONTEXT")
-    return (792+hit[1],420+hit[2])
+    return hit
 
 def currency(s,start,amount):
     label=LABELS[s["plan"]["price"]["currency"]]
@@ -218,8 +229,13 @@ def currency(s,start,amount):
     task.sleep(milliseconds=300)
     point=option(s,label)
     observation=task.elapsed_milliseconds()
-    if option(s,label)!=point:
+    second=option(s,label)
+    # Two independent unique detections must share a safe interior.
+    x,y=(point[1]+second[1])//2,(point[2]+second[2])//2
+    if (abs(point[1]-second[1])>3 or abs(point[2]-second[2])>3 or
+        any([x<b[4]+2 or x>b[5]-2 or y<b[6]+2 or y>b[7]-2 for b in [point,second]])):
         fail("LIST_MENU_CHANGED")
+    point=(792+x,420+y)
     start=task.elapsed_milliseconds()
     if not s["quick"]:
         bag=action.call(id="poe2/merchant-state",inputs=dict(mode="EDITOR_BAG"))
@@ -235,8 +251,9 @@ def currency(s,start,amount):
 def confirm(s,source,after,result):
     plan,h=s["plan"],s["h"]
     amount=str(int(plan["price"]["amount"]))
-    start=editor(s,"FOCUSED")
-    for i in range(len(amount)):
+    filled=s.get("filled",False)
+    start=editor(s,amount if filled else "FOCUSED")
+    for i in range(0 if filled else len(amount)):
         pending(s,"DIGIT_PENDING",start)
         action.call(id="poe2/merchant-digit",inputs=dict(key=KEYS[int(amount[i])]))
         task.sleep(milliseconds=220)
@@ -268,9 +285,9 @@ def supported(source,w,h,quick):
     if (w,h)==(2,4):
         return quick and kind=="弓" and rarity=="稀有" and len(groups[0])==1
     if quick and rarity=="魔法":
-        return groups[0]==[] and (kind,w,h) in [("腰帶",2,1),("胸甲",2,3)]
+        return groups[0]==[] and (kind,w,h) in [("戒指",1,1),("項鍊",1,1),("腰帶",2,1),("胸甲",2,3)]
     if (w,h)==(2,1):
-        return quick and kind=="腰帶" and rarity=="稀有" and len(groups[0])==1
+        return quick and kind=="腰帶" and rarity in ["稀有","傳奇"] and len(groups[0])==1 and bool(groups[0][0].strip())
     return rarity in ["稀有","傳奇"] and len(groups[0])==1 and (h>1 or kind in ["戒指","項鍊","珠寶"])
 
 def main(ctx):
@@ -289,10 +306,25 @@ def main(ctx):
     if apply and a["confirmation"]!="LIST_ONE_AT_PRICE" and not (
         a["confirmation"]=="LIST_ONE_FOR_EXALTED" and plan["price"]["currency"]=="exalted"):
         fail("LIST_APPROVAL")
-    if quick and a["confirmation"]!="QUICK_LIST_AT_PRICE":
+    resume=quick and a["confirmation"] in ["CONFIRM_QUICK_EDITOR","CONFIRM_FILLED_QUICK_EDITOR"]
+    if quick and not resume and a["confirmation"]!="QUICK_LIST_AT_PRICE":
         fail("LIST_APPROVAL")
     s=dict(quick=quick,plan=dict(plan,quick=True) if quick else plan,legacy=a.get("confirmation")=="LIST_ONE_FOR_EXALTED",pid=a["expectedProcessId"],h=h,at=a.get("reviewedAt",a.get("inlineAuditAt","")))
     result=dict(plan,mode=a["mode"],processId=s["pid"],source="resident-wgc")
+    if resume:
+        source=a["sourceItem"]
+        if h>3 or source["fingerprint"]!=item["fingerprint"] or not supported(source,w,h,True):
+            fail("LIST_EDITOR_BINDING")
+        after=a["bagBaseline"]
+        expected=list(after)
+        for j in range(row,row+h):
+            for i in range(col,col+w):
+                if expected[j*12+i]!="EMPTY":
+                    fail("LIST_BASELINE_TARGET")
+                expected[j*12+i]="OCCUPIED"
+        s.update(resume=True,filled=a["confirmation"]=="CONFIRM_FILLED_QUICK_EDITOR",expected=expected,label=LABELS[a["originalCurrency"]])
+        result["bagBaseline"]=after
+        return confirm(s,source,after,result)
     if a["mode"]=="CONFIRM_EDITOR":
         source=a["sourceItem"]
         if (a["confirmation"]!="CONFIRM_OPEN_EDITOR" or source["fingerprint"]!=item["fingerprint"] or

@@ -19,6 +19,18 @@ def sign(s,kind,i):
                     bounds=r["bounds"],candidates=r["candidates"],reason=r["reason"],x=r["x"],y=r["y"]))
     return r
 
+def dialogue(s,last=1):
+    # Disjoint anchor rows. Each candidate must prove all three captions
+    # together. On confirmation read the previously matched band last.
+    first=sign(s,"DIALOGUE",1-last)
+    second=sign(s,"DIALOGUE",last)
+    if (first["reason"]=="AMBIGUOUS" or second["reason"]=="AMBIGUOUS" or
+        (first["matched"] and second["matched"])):
+        return dict(second,matched=False,reason="AMBIGUOUS",x=0,y=0,candidates=first["candidates"]+second["candidates"])
+    if first["matched"] or (not second["matched"] and not second["candidates"]):
+        return dict(first,band=1-last)
+    return dict(second,band=last)
+
 def observe(s,attempt=0,started=0):
     args=dict(expectedProcessId=s["pid"])
     p=action.call(id="poe2/observe-ui",inputs=args)
@@ -42,29 +54,69 @@ def context(s):
     check(s,r,r["capturedAt"])
     return r
 
-def hud(s,guard):
+def probe(s,stage):
     r=context(s)
+    sample=dict(stage=stage,capturedAt=s["at"],panel=r["panel"],inputMode=r["inputMode"],state=r["state"])
+    if "life" in r:
+        sample["life"]=r["life"]
+    stream.emit(type="action.poe2.merchant-route",payload=dict(sample,phase="HUD_PROBE",elapsedMs=task.elapsed_milliseconds()))
+    return sample
+
+def hud(s,guard):
+    r=probe(s,"GUARD" if guard else "ENTRY")
     if r["panel"]!="HUD" or r["inputMode"]!="KEYBOARD":
         fail("MERCHANT_ROUTE_HUD")
     if not guard:
         return
-    d=sign(s,"DIALOGUE",0)
+    d=dialogue(s)
     if r["state"]!="HUD" or d["matched"] or d.get("reason")=="AMBIGUOUS":
         fail("MERCHANT_ROUTE_OVERLAY")
 
-def interact(s,kind,i,previous,phase):
+def confirmed(s,kind,i,previous):
     started=task.elapsed_milliseconds()
-    r=sign(s,kind,i)
+    r=dialogue(s,last=i) if kind=="DIALOGUE" else sign(s,kind,i)
+    if kind=="DIALOGUE" and (r["reason"]=="AMBIGUOUS" or r.get("band")!=i):
+        fail("MERCHANT_ROUTE_DIALOGUE_AMBIGUOUS" if r["reason"]=="AMBIGUOUS" else "MERCHANT_ROUTE_CHANGED")
     if not r["matched"] or (r["x"],r["y"])!=(previous["x"],previous["y"]):
         fail("MERCHANT_ROUTE_CHANGED")
+    if task.elapsed_milliseconds()-started>1500:
+        fail("MERCHANT_ROUTE_EXPIRED")
+    return r,started
+
+def interact(s,kind,i,previous,phase):
+    r,started=confirmed(s,kind,i,previous)
+    x,y=(3*r["x"]+2)//4,(3*r["y"]+2)//4
+    world=kind in ["ANGE","STASH"]
+    if world:
+        # Use exactly the native pixel that click-reference will map to.
+        px,py=x*4//3,y*4//3
+        emit(s,"HOVER_PENDING",dict(x=px,y=py))
+        if task.elapsed_milliseconds()-started>1500:
+            fail("MERCHANT_ROUTE_EXPIRED")
+        move=action.call(id="poe2/merchant-route-aim",inputs=dict(expectedProcessId=s["pid"],x=px,y=py))
+        if (move["observedX"],move["observedY"])!=(px,py):
+            fail("MERCHANT_ROUTE_CURSOR")
+        task.sleep(milliseconds=120)
+        r,started=confirmed(s,kind,i,previous)
+        emit(s,"HOVER_VERIFIED",r)
     emit(s,phase,r)
     if task.elapsed_milliseconds()-started>1500:
         fail("MERCHANT_ROUTE_EXPIRED")
-    action.call(id="poe2/merchant-interact",inputs=dict(expectedProcessId=s["pid"],x=(3*r["x"]+2)//4,y=(3*r["y"]+2)//4))
+    click=action.call(id="poe2/merchant-interact",inputs=dict(expectedProcessId=s["pid"],x=x,y=y))
+    if world:
+        if (click["screenWidth"],click["screenHeight"],click["screenX"],click["screenY"])!=(2560,1440,px,py):
+            fail("MERCHANT_ROUTE_CLICK_RECEIPT")
+        emit(s,"INTERACT_SENT",dict(x=px,y=py))
 
 def main(ctx):
     mode=ctx.inputs["mode"]
     s=dict(pid=ctx.inputs["expectedProcessId"],at="")
+    if mode=="CHECK_HUD":
+        sample=probe(s,"CHECK")
+        d=dialogue(s)
+        return dict(processId=s["pid"],source="resident-wgc",mode=mode,verifiedAt=s["at"],
+                    context=sample,dialogue=dict(capturedAt=s["at"],matched=d["matched"],
+                    reason=d["reason"],candidates=d["candidates"]))
     if mode=="MANAGE":
         if observe(s)["panel"]!="HUD":
             fail("MERCHANT_ROUTE_DIALOGUE_PANEL")
@@ -118,11 +170,7 @@ def main(ctx):
         for i in range(1 if mode=="MANAGE" else 8):
             if mode!="MANAGE":
                 task.sleep(milliseconds=200 if i==0 else 450)
-            search="DIALOGUE_NEAR"
-            dialog=sign(s,search,0)
-            if not dialog["matched"]:
-                search="DIALOGUE"
-                dialog=sign(s,search,0)
+            dialog=dialogue(s)
             if dialog.get("reason")=="AMBIGUOUS":
                 fail("MERCHANT_ROUTE_DIALOGUE_AMBIGUOUS")
             if dialog["matched"]:
@@ -131,14 +179,19 @@ def main(ctx):
             fail("MERCHANT_ROUTE_NO_DIALOGUE_"+dialog.get("reason","UNKNOWN"))
         label=dialog
         emit(s,"LOCATED",label)
-        interact(s,search,0,dialog,"MANAGE_PENDING")
+        interact(s,"DIALOGUE",dialog["band"],dialog,"MANAGE_PENDING")
         for attempt in range(3):
             task.sleep(milliseconds=250)
             r=context(s)
+            sample=dict(phase="SHOP_PROBE",attempt=attempt+1,capturedAt=s["at"],elapsedMs=task.elapsed_milliseconds(),
+                        state=r["state"],panel=r["panel"],inputMode=r["inputMode"])
+            if "life" in r:
+                sample["life"]=r["life"]
+            stream.emit(type="action.poe2.merchant-route",payload=sample)
             if r["state"]!="UNKNOWN":
                 break
         if r["state"]!="SHOP" or r["panel"]!="INVENTORY" or r["inputMode"]!="KEYBOARD":
-            fail("MERCHANT_ROUTE_NO_SHOP")
+            fail("MERCHANT_ROUTE_NO_SHOP state=%s panel=%s inputMode=%s shopReason=%s" % (r["state"],r["panel"],r["inputMode"],r.get("life",{}).get("shopReason","UNKNOWN")))
         selected,count=6,1
     emit(s,"OPEN",label)
     return dict(mode=mode,processId=s["pid"],source="resident-wgc",verifiedAt=s["at"],selected=selected,tabCount=count,layout=p["layout"] if mode=="STASH" else "NONE")

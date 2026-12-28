@@ -333,6 +333,115 @@
           "const": "QUICK_LIST_AT_PRICE"
         }
       }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "item",
+        "price",
+        "expectedProcessId",
+        "modifier",
+        "inlineAuditAt",
+        "bagBaseline",
+        "mode",
+        "confirmation",
+        "failedInvocationId",
+        "reviewedAt",
+        "sourceItem",
+        "originalCurrency"
+      ],
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/item"
+        },
+        "price": {
+          "$ref": "#/$defs/price"
+        },
+        "expectedProcessId": {
+          "$ref": "#/$defs/expectedProcessId"
+        },
+        "modifier": {
+          "$ref": "#/$defs/modifier"
+        },
+        "inlineAuditAt": {
+          "$ref": "#/$defs/inlineAuditAt"
+        },
+        "bagBaseline": {
+          "type": "array",
+          "minItems": 60,
+          "maxItems": 60,
+          "items": {
+            "enum": [
+              "EMPTY",
+              "OCCUPIED"
+            ]
+          }
+        },
+        "mode": {
+          "const": "QUICK"
+        },
+        "confirmation": {
+          "enum": ["CONFIRM_QUICK_EDITOR", "CONFIRM_FILLED_QUICK_EDITOR"]
+        },
+        "failedInvocationId": {
+          "type": "string",
+          "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+        },
+        "reviewedAt": {
+          "type": "string",
+          "pattern": "Z$",
+          "minLength": 20,
+          "maxLength": 48
+        },
+        "sourceItem": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "fields",
+            "sections",
+            "fingerprint"
+          ],
+          "properties": {
+            "fields": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "sections": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 16,
+              "items": {
+                "type": "array",
+                "minItems": 0,
+                "maxItems": 48,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            },
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        "originalCurrency": {
+          "enum": [
+            "exalted",
+            "chaos",
+            "divine"
+          ]
+        }
+      }
     }
   ],
   "$defs": {

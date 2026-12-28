@@ -53,23 +53,89 @@ def signature(pixels, width, strip, threshold, expected, tolerance):
             counts[x] += 1
     return all([abs(n-expected[i])<=tolerance for i,n in enumerate(counts)])
 
-def header(data):
-    if not signature(data[2],72,10,120,[21,64,62,22,44,42,2],12):
-        return "UNKNOWN"
-    if not signature(data[3],184,8,135,[29,55,68,35,72,80,3,0,8,28,50,39,28,42,69,25,78,70,42,67,57,29,9],15):
-        return "UNKNOWN"
-    active = len([p for p in data[0] if p//65536>165 and p//65536>p//256%256+25 and p//256%256>p%256+24])
+def tab_mean(p,x,y,w,h):
+    total=0
+    for row in range(y,y+h):
+        for col in range(x,x+w):
+            total+=p[row*108+col]//256%256
+    return total//(w*h)
+
+def panel_issue(data):
+    # Fixed tabs: active copper, recessed gap, light inactive edge.
+    # Below the gap the same frame must have a gold rail over dark trim.
+    tab=data[0]
+    active=len([v for i,v in enumerate(tab) if i%108<72 and i//108<32 and
+                v//65536>165 and v//65536>v//256%256+25 and v//256%256>v%256+24])
+    if active<350:
+        return "ACTIVE_TAB"
+    left=tab_mean(tab,68,4,8,24)
+    gap=tab_mean(tab,80,4,12,24)
+    right=tab_mean(tab,96,4,12,24)
+    if gap>80 or left-gap<35 or right-left<50 or right<150:
+        return "TAB_LAYOUT"
+    if tab_mean(tab,80,33,12,2)-tab_mean(tab,80,36,12,4)<60:
+        return "FRAME"
+    # Overall title contrast only. No per-letter earnings recognition.
+    dark=[0,0]
+    bright=0
+    for i,v in enumerate(data[2]):
+        g=v//256%256
+        if g<120:
+            dark[(i%72)//36]+=1
+        if g>165:
+            bright+=1
+    if bright<1400 or abs(dark[0]-168)>48 or abs(dark[1]-89)>34:
+        return "TITLE"
+    cross=[0]*5
+    for i,v in enumerate(data[3]):
+        if v//65536>190 and v//256%256>155 and v%256>75:
+            cross[(i%20)//4]+=1
+    if any([abs(cross[i]-n)>7 for i,n in enumerate([0,26,20,24,0])]):
+        return "CLOSE_BUTTON"
+    return "OK"
+
+def shop_light(data):
+    # Independent, glyph-free backgrounds. Require consistent exposure
+    # on both sides of the page number and the inactive tab edge.
+    sides=[0,0]
+    for i,v in enumerate(data[1]):
+        x=i%48
+        if x<16 or x>=32:
+            sides[x//32]+=v//256%256
+    left,right=sides[0]//448-112,sides[1]//448-111
+    shift=(left+right)//2
+    if shift<1 or shift>16 or abs(left-right)>3 or abs(tab_mean(data[0],96,4,12,24)-185-shift)>5:
+        return 0
+    return shift
+
+def page_issue(data):
     orange = len([p for p in data[1] if p//65536>200 and 90<p//256%256 and p//256%256<200 and p%256<50])
+    if orange<1100:
+        return "PAGE_COLOR"
     # Require the open upper arc and closed lower bowl of the selected 6.
     lit = [(i%48+420,i//48+180) for i,p in enumerate(data[1]) if p//256%256>210]
-    if (active<350 or orange<1100 or not 30<=len(lit) or len(lit)>68 or
-        any([x<437 or x>449 or y<185 or y>203 or (x>=443 and 189<=y and y<=192) or
-             (442<=x and x<=445 and 195<=y and y<=199) for x,y in lit])):
-        return "UNKNOWN"
+    if len(lit)<30 or any([x<437 or x>449 or y<185 or y>203 for x,y in lit]):
+        return "PAGE_GLYPH"
+    if len(lit)>68:
+        shift=shop_light(data)
+        if not shift:
+            return "PAGE_GLYPH"
+        core=[(x,y) for x,y in lit if data[1][(y-180)*48+x-420]//256%256>210+shift]
+        if len(core)<30 or len(core)>68:
+            return "PAGE_GLYPH"
+        for x,y in lit:
+            if not any([abs(x-u)<=1 and abs(y-v)<=1 for u,v in core]):
+                return "PAGE_GLYPH"
+        lit=core
+    if any([(x>=443 and 189<=y and y<=192) or (442<=x and x<=445 and 195<=y and y<=199) for x,y in lit]):
+        return "PAGE_GLYPH"
     for l,t,r,b in [(442,185,446,187),(438,189,441,192),(442,193,445,194),(446,195,448,199),(438,195,440,198),(442,201,445,203)]:
         if not any([l<=x and x<=r and t<=y and y<=b for x,y in lit]):
-            return "UNKNOWN"
-    return "SHOP"
+            return "PAGE_GLYPH"
+    return "OK"
+
+def header(data):
+    return "SHOP" if panel_issue(data)=="OK" and page_issue(data)=="OK" else "UNKNOWN"
 
 def shop(data):
     if header(data)!="SHOP":
@@ -88,9 +154,29 @@ def shop(data):
             return "UNKNOWN"
     return "OCCUPIED"
 
+def button_tone(button):
+    # Simultaneous left/right bevels and two label halves. Relative
+    # chroma separates enabled gold from disabled grey across exposure.
+    red,green,blue=[0]*4,[0]*4,[0]*4
+    for row in range(0,36,2):
+        for x in range(164):
+            i=x//41
+            v=button[row*164+x]
+            red[i]+=v//65536
+            green[i]+=v//256%256
+            blue[i]+=v%256
+    g=[v//738 for v in green]
+    if min(g)<42 or max(g)>165 or abs(g[0]-g[3])>22 or abs(g[1]-g[2])>22 or min(g[1:3])-max(g[0],g[3])<12:
+        return "UNKNOWN"
+    if all([red[i]>green[i] and (green[i]-blue[i])*6>green[i] and (red[i]-blue[i])*4>red[i] for i in range(4)]):
+        return "GOLD"
+    if all([max(red[i],green[i],blue[i])-min(red[i],green[i],blue[i])<green[i]//12 for i in range(4)]):
+        return "GREY"
+    return "UNKNOWN"
+
 def number_length(p,button):
     # One 13px advance per digit, followed by a possible blinking caret.
-    if len([v for v in button if v//65536>193 and v//256%256>173 and v%256<160])<380:
+    if button!="GOLD":
         return "UNKNOWN"
     if any([v//65536>170 and v//256%256>90 and v//65536>v//256%256+40 for v in p]):
         return "UNKNOWN"
@@ -126,9 +212,9 @@ DIGIT_PROFILES = [
     ("NINE","16610622606119037690001704672002100"),
 ]
 
-# Same glyph, heavier raster on the tall dialog. Rank each digit once,
+# Raster weight varies independently of dialog height. Rank each digit once,
 # keeping the same confidence and distinct-runner-up requirements.
-TALL_VARIANTS={"ZERO":"16710542706309063090631802874001200"}
+DIGIT_VARIANTS={"ZERO":"16710542706309063090631802874001200"}
 
 def sum_delta(blocks,shape):
     error=0
@@ -136,7 +222,7 @@ def sum_delta(blocks,shape):
         error+=abs(n-int(shape[i]))
     return error
 
-def native_digit(ink,tall=False):
+def native_digit(ink):
     if not ink or min([y for x,y in ink])<6 or max([y for x,y in ink])>24:
         return "UNKNOWN"
     if not any([y<=7 for x,y in ink]) or not any([y>=23 for x,y in ink]):
@@ -147,8 +233,8 @@ def native_digit(ink,tall=False):
     scores=[]
     for key,shape in DIGIT_PROFILES:
         error=sum_delta(blocks,shape)
-        if tall and key in TALL_VARIANTS:
-            variant=TALL_VARIANTS[key]
+        if key in DIGIT_VARIANTS:
+            variant=DIGIT_VARIANTS[key]
             error=min(error,sum_delta(blocks,variant))
         scores.append((error,key))
     best,second=sorted(scores)[:2]
@@ -156,7 +242,7 @@ def native_digit(ink,tall=False):
         return "UNKNOWN"
     return best[1]
 
-def field(p,button,tall=False):
+def field(p,button):
     for n in range(2,5):
         end=5+13*n
         if (all([len([1 for y in range(2,30) if p[y*60+x]//65536>170 and p[y*60+x]//256%256>90 and
@@ -178,14 +264,14 @@ def field(p,button,tall=False):
         return "UNKNOWN"
     if selected>250 or (caret>=26 and not any([p[y*60+x]//256%256>90 for y in range(32) for x in range(6,60)])):
         return "FOCUSED"
-    if selected>4 or len([v for v in button if v//65536>193 and v//256%256>173 and v%256<160])<380:
+    if selected>4 or button!="GOLD":
         return "UNKNOWN"
     # White caret at x=998 can blink. Only accept one complete glyph.
     ink = [(x,y) for y in range(32) for x in range(5,18) if p[y*60+x]//256%256>140]
     # Reject a partial second glyph in the terminal caret column.
     if len([y for y in range(32) if p[y*60+18]//256%256>140]) not in [0,30,31,32]:
         return "UNKNOWN"
-    digit=native_digit(ink,tall)
+    digit=native_digit(ink)
     if digit in ["ZERO","FOUR","FIVE","SIX","SEVEN","EIGHT","NINE"]:
         return digit
     # Three has two open bowls with a short central bar. Include the
@@ -211,8 +297,17 @@ def field(p,button,tall=False):
     return "UNKNOWN"
 
 def dimmed_tab(pixels):
-    orange=len([v for v in pixels if 110<v//65536 and v//65536<188 and 40<v//256%256 and v//256%256<116 and v%256<42])
-    lit=[(i%48+420,i//48+180) for i,v in enumerate(pixels) if v//256%256>146]
+    # Use both glyph-free shoulders to calibrate the dimming layer.
+    sides=[0,0]
+    for i,v in enumerate(pixels):
+        if i%48<16 or i%48>=32:
+            sides[(i%48)//32]+=v//256%256
+    left,right=sides[0]//448,sides[1]//448
+    if min(left,right)<58 or max(left,right)>88 or abs(left-right)>4:
+        return False
+    lift=max(0,(left+right)//2-68)
+    orange=len([v for v in pixels if 110<v//65536 and v//65536<188+lift and 40<v//256%256 and v//256%256<116 and v%256<42])
+    lit=[(i%48+420,i//48+180) for i,v in enumerate(pixels) if v//256%256>146+lift*3//2]
     if orange<1080 or len(lit)<35 or len(lit)>98 or any([x<437 or x>449 or y<185 or y>203 or (x>=443 and 189<=y and y<=192) for x,y in lit]):
         return False
     for l,t,r,b in [(442,185,446,187),(438,189,441,192),(442,193,445,194),(446,195,448,199),(438,195,440,198),(442,201,445,203)]:
@@ -274,12 +369,14 @@ def matching_icons(target,modal,dx,dy,h):
     vx,vy,cov=n*xx-sx*sx,n*yy-sy*sy,n*xy-sx*sy
     return min(vx,vy)>n*n*100 and cov>0 and 100*cov*cov>=(81 if socket else 64)*vx*vy
 
-def clear_footer(p):
+def clear_footer(data):
+    p=data[6]
     # Luminance of the exposed stone trim around the parked pointer.
     # Ignore its lower-right quadrant in cursor-inclusive offline captures.
     bands=[[43,42,41,42,43,44,45,42],[38,40,39,39,39,40,41,41],
            [51,54,58,54,60,58,56,55],[53,56,48,50,55,62,57,54],
            [63,57,56,57],[50,49,52,51],[42,36,41,45],[60,51,46,41]]
+    deltas=[]
     for j,row in enumerate(bands):
         for i,expected in enumerate(row):
             total=0
@@ -287,27 +384,103 @@ def clear_footer(p):
                 for x in range(i*8,i*8+8):
                     v=p[y*64+x]
                     total+=v//65536+v//256%256+v%256
-            if abs(total//192-expected)>8:
-                return False
+            deltas.append(total//192-expected)
+    if all([abs(n)<=8 for n in deltas]):
+        return True
+    # Only a coherent lift across all exposed blocks can explain a
+    # brighter footer. A local obstruction must still fail.
+    shift=shop_light(data)
+    return shift>0 and all([abs(n-shift*2//3)<=3 for n in deltas])
+
+def life_visible(pixels,trace):
+    # Calibrate the bright core by total support, independently of
+    # stroke location. Weak terrain is never a per-pixel veto.
+    expected=[0,21,31,52,24,22,4,34,37,38,26,27]
+    profile=[0,0,6,7,11,10,25,28,23,9,5,17,17,24,24,10,10,13,16,9,25,23,2,0]
+    ink=[min(v//65536,v//256%256,v%256) for v in pixels]
+    hist=[0]*256
+    columns=[0]*12
+    total=0
+    for i,v in enumerate(ink):
+        if v>155:
+            hist[v]+=1
+            total+=1
+            columns[(i%48)//4]+=1
+    trace["columns"]=columns
+    support=total
+    best=(abs(total-316),155,total)
+    for threshold in range(156,196):
+        support-=hist[threshold]
+        if abs(support-316)<best[0]:
+            best=(abs(support-316),threshold,support)
+    core=[0]*12
+    rows=[0]*24
+    for i,v in enumerate(ink):
+        if v>best[1]:
+            core[(i%48)//4]+=1
+            rows[i//48]+=1
+    trace.update(core=core,rows=rows,fringe=total-best[2])
+    if total>632 or best[2]>350:
+        trace["reason"]="EXCESS"
+        return False
+    if best[2]<280:
+        trace["reason"]="DEFICIT"
+        return False
+    # Compare both projections globally and bound coherent occlusions.
+    for actual,reference,reason in [(core,expected,"COLUMNS"),(rows,profile,"ROWS")]:
+        error,largest=0,0
+        for i,n in enumerate(reference):
+            delta=abs(actual[i]-n)
+            error+=delta
+            largest=max(largest,delta)
+        if error>32 or largest>9:
+            trace["reason"]=reason
+            return False
+    trace["reason"]="FRINGE_MATCH" if total>best[2] else "MATCH"
     return True
 
-def close_state(data):
+def hud_rim(pixels):
+    # Two raised borders, intervening groove and lower recessed trim.
+    levels=[]
+    for y in [0,2,4,14]:
+        total=0
+        for v in pixels[y*64:y*64+64]:
+            total+=v//256%256
+        levels.append(total//64)
+    top,gap,edge,base=levels
+    return min(top,edge)>=150 and min(top,edge)-gap>=38 and gap-base>=16 and abs(top-edge)<=32
+
+def close_state(data,trace,panel,mode):
     inv=signature(data[4],64,8,120,[0,11,70,45,38,49,56,40],12)
-    life=[0]*12
-    for i,v in enumerate(data[5]):
-        if min(v//65536,v//256%256,v%256)>155:
-            life[(i%48)//4]+=1
-    visible=all([abs(life[i]-n)<=9 for i,n in enumerate([0,21,31,52,24,22,4,34,37,38,26,27])])
-    if header(data)=="SHOP":
-        cross=[0]*5
-        for i,v in enumerate(data[6]):
-            if v//65536>190 and v//256%256>155 and v%256>75:
-                cross[(i%20)//4]+=1
-        if inv and not visible and clear_footer(data[7]) and all([abs(cross[i]-n)<=7 for i,n in enumerate([0,26,20,24,0])]):
-            return "SHOP"
-    elif visible:
-        return "INVENTORY" if inv else "HUD"
-    return "UNKNOWN"
+    visible=life_visible(data[5],trace)
+    trace["inventoryTitle"]=inv
+    issue=panel_issue(data)
+    trace["shopPanel"]=issue=="OK"
+    trace["shopHeader"]=False
+    trace["shopReason"]=issue
+    if issue!="OK":
+        if not visible:
+            return "UNKNOWN"
+        target="INVENTORY" if inv else "HUD"
+        if panel!=target or mode!="KEYBOARD" or hud_mode(data[8])!="KEYBOARD":
+            trace["reason"]="LAYOUT"
+            return "UNKNOWN"
+        for i,reason in [(11,"FLASK_FRAME"),(12,"SKILL_FRAME")]:
+            if not hud_rim(data[i]):
+                trace["reason"]=reason
+                return "UNKNOWN"
+        return target
+    issue=page_issue(data)
+    trace["shopHeader"]=issue=="OK"
+    if issue=="OK":
+        if not inv:
+            issue="INVENTORY_TITLE"
+        elif visible:
+            issue="LIFE_VISIBLE"
+        elif not clear_footer(data):
+            issue="FOOTER"
+    trace["shopReason"]=issue
+    return "SHOP" if issue=="OK" else "UNKNOWN"
 
 def empty_editor_bag(rows):
     # Each dimmed slot needs both the dark grooves and the brighter texture.
@@ -330,7 +503,33 @@ def empty_editor_bag(rows):
                 return False
     return True
 
-def tall_number(r,p,button):
+def quick_bag(rows,expected):
+    # Dimmed inventory. Require positive texture for each empty slot
+    # and positive icon evidence for every occupied slot.
+    for j,row in enumerate(rows):
+        for k,x in enumerate([39,109,179,250,320,390,460,530,601,671,741,811]):
+            dark,mid,bright,total=0,0,0,0
+            for y in range(0,8,2):
+                for dx in range(-30,30,2):
+                    v=row[y*848+x+dx]
+                    r,g,b=v//65536,v//256%256,v%256
+                    value=r+g+b
+                    total+=value
+                    if value<10:
+                        dark+=1
+                    if value>24:
+                        mid+=1
+                    if max(r,g,b)>26 or max(r,g,b)-min(r,g,b)>14:
+                        bright+=1
+            if expected[j*12+k]=="OCCUPIED":
+                if bright<8:
+                    return False
+            elif bright or dark<4 or dark>32 or mid<25 or mid>90 or total<18*120 or total>34*120:
+                return False
+    return True
+
+def exact_number(r,p,button):
+    button=button_tone(button)
     length=number_length(p,button)
     if length=="UNKNOWN":
         return dict(r,state="UNKNOWN")
@@ -340,7 +539,7 @@ def tall_number(r,p,button):
         # Rebase each complete 13px advance to the single-digit classifier.
         # number_length already checked intervening ink and terminal caret.
         glyph=[p[k+13*i] if 5<=k%60 and k%60<18 else 0 for k in range(1920)]
-        key=field(glyph,button,tall=True)
+        key=field(glyph,button)
         if key not in labels:
             return dict(r,state="UNKNOWN")
         digits+=labels[key]
@@ -349,14 +548,16 @@ def tall_number(r,p,button):
 def editor_result(r,p,button,number):
     # Only a dark, empty field with the disabled grey button may
     # be sampled again. It is not proof of keyboard focus.
+    button=button_tone(button)
     if number:
         return dict(r,state=number_length(p,button))
-    grey=len([v for v in button if min(v//65536,v//256%256,v%256)>175 and abs(v//65536-v%256)<24])
-    if grey>=650 and not any([v//256%256>60 for i,v in enumerate(p) if i%60!=5]):
+    if button=="UNKNOWN":
+        return dict(r,state="UNKNOWN")
+    if button=="GREY" and not any([v//256%256>60 for i,v in enumerate(p) if i%60!=5]):
         if all([v//256%256<=60 for v in p]):
             return dict(r,state="BLANK")
         return dict(r,state="CARET" if field(p,button)=="FOCUSED" else "UNKNOWN")
-    return dict(r,state=field(p,button))
+    return dict(r,state=field(p,button) if button=="GOLD" else "UNKNOWN")
 
 # Generated context classifiers by Tools/stash_sale/build.py.
 def dark(pixels, x, y):
@@ -420,11 +621,11 @@ def rail(pixels):
 # End context classifiers.
 
 def context_panel(data):
-    panel=title(data[8])
+    panel=title(data[7])
     if panel in ["STASH","CHARACTER"]:
         return panel,"KEYBOARD"
-    mode=hud_mode(data[9]) if panel=="NONE" else "UNKNOWN"
-    keyboard,controller=rail(data[10]),rail(data[11])
+    mode=hud_mode(data[8]) if panel=="NONE" else "UNKNOWN"
+    keyboard,controller=rail(data[9]),rail(data[10])
     if not keyboard and not controller:
         return ("HUD" if mode!="UNKNOWN" else "UNKNOWN"),mode
     bag="KEYBOARD" if keyboard else "CONTROLLER"
@@ -434,7 +635,7 @@ def context_panel(data):
 
 def main(ctx):
     a = ctx.inputs
-    boxes = [(292,132,72,32),(420,180,48,28),(408,80,72,28),(396,140,184,24)]
+    boxes = [(292,132,108,40),(420,180,48,28),(408,80,72,28),(828,80,20,20)]
     if a["mode"]=="PAGE":
         r,data=read(boxes)
         return dict(r,state=header(data))
@@ -447,19 +648,40 @@ def main(ctx):
             return dict(r,state="UNKNOWN")
         cells=[cell(p) for p in data[4:]]
         return dict(r,state="SHOP",cells=["UNKNOWN" if c=="ICON" else c for c in cells])
+    if a["mode"]=="QUICK_BAG":
+        r,data=read([(1692,y,848,8) for y in [816,888,956,1028,1096]])
+        return dict(r,state="OCCUPIED" if quick_bag(data,a["expected"]) else "UNKNOWN")
     if a["mode"]=="EDITOR_BAG":
         r,data=read([(1692,y,848,8) for y in [816,888,956,1028,1096]])
         return dict(r,state="EMPTY" if empty_editor_bag(data) else "UNKNOWN")
     if a["mode"] in ["CLOSE","CONTEXT"]:
-        boxes.extend([(2076,80,64,28),(64,1088,48,24),(828,80,20,20),(2136,1136,64,64)])
-        if a["mode"]=="CONTEXT":
-            boxes.extend([(396,76,96,32),(60,1300,152,8),(1692,1132,848,16),(1676,1220,848,16)])
+        boxes.extend([(2076,80,64,28),(64,1088,48,24),(2136,1136,64,64)])
+        boxes.extend([(396,76,96,32),(60,1300,152,8),(1692,1132,848,16),(1676,1220,848,16),
+                      (332,1240,64,16),(1992,1240,64,16)])
         r,data=read(boxes)
-        if a["mode"]=="CLOSE":
-            return dict(r,state=close_state(data))
         panel,mode=context_panel(data)
-        return dict(r,state=close_state(data),panel=panel,inputMode=mode)
+        trace={}
+        state=close_state(data,trace,panel,mode)
+        if a["mode"]=="CLOSE":
+            return dict(r,state=state)
+        return dict(r,state=state,panel=panel,inputMode=mode,life=trace)
     h = a["height"]
+    if a["mode"] in ["QUICK_BIND","QUICK_BIND_NUMBER"]:
+        w,row,col=a["width"],a["row"],a["column"]
+        if row+h>6 or col+w>13 or (h>1 and w!=2):
+            return job.fail(code="MERCHANT_BOUNDS",message="Invalid delivery rectangle")
+        cx=[1731,1801,1871,1942,2012,2082,2152,2222,2293,2363,2433,2503][col-1]+35*(w-1)
+        cy=[823,893,963,1033,1103][row-1]+35*(h-1)
+        extent=176 if h==3 else 124
+        left,top=cx//4*4-56,cy//4*4-(88 if h==3 else 60)
+        y=[864,872,904][h-1]
+        r,data=read([(980,y-16,60,32),(1408,y-20,164,36),(420,180,48,28),
+                     (left,top,112,extent),(1224,664 if h==3 else 692,112,extent)])
+        if not dimmed_tab(data[2]) or not matching_icons(data[3],data[4],cx-left,cy-top,h):
+            return dict(r,state="UNKNOWN")
+        if a["mode"]=="QUICK_BIND_NUMBER":
+            return exact_number(r,data[0],data[1])
+        return editor_result(r,data[0],data[1],False)
     if a["mode"] in ["QUICK_EDITOR","QUICK_NUMBER"]:
         y=((a["editorY"]+1)//3)*4 if h==4 else [864,872,904][h-1]
         band=32 if h==4 else 16
@@ -474,8 +696,8 @@ def main(ctx):
             if len(edges)!=2 or edges[1]-edges[0]!=44:
                 return dict(r,state="UNKNOWN")
             pixels=pixels[(edges[0]+8)*60:(edges[0]+40)*60]
-            if a["mode"]=="QUICK_NUMBER":
-                return tall_number(r,pixels,data[1])
+        if a["mode"]=="QUICK_NUMBER":
+            return exact_number(r,pixels,data[1])
         return editor_result(r,pixels,data[1],a["mode"]=="QUICK_NUMBER")
     if h>1 and a["column"]>11:
         return job.fail(code="MERCHANT_BOUNDS",message="Item exceeds grid")
@@ -494,7 +716,7 @@ def main(ctx):
     if a["mode"]=="FIELD":
         y = [864,872,904][h-1]
         r,data = read([(980,y-16,60,32),(1408,y-20,164,36)])
-        return dict(r,state=field(data[0],data[1]))
+        return dict(r,state=field(data[0],button_tone(data[1])))
     if a["row"]+h>13:
         return job.fail(code="MERCHANT_BOUNDS",message="Shop rectangle exceeds grid")
     for j in range(h):

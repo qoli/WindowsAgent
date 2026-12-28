@@ -23,10 +23,12 @@ def caption(p,w,expected,gold):
             counts[(i%w)//4]+=1
     return all([abs(c-counts[i])<=9 for i,c in enumerate(expected)])
 
-def dialogue(near):
+def dialogue(near,band):
+    if band not in [0,1] or (near and band!=0):
+        return job.fail(code="MERCHANT_DIALOGUE_BAND",message="Invalid dialogue search band")
     # Find the long horizontal stroke across Manage Shop. Its right
     # edge fixes x independently of the NPC's position in the world.
-    l,t,w,h=(1696,1060,140,60) if near else (1656,984,352,124)
+    l,t,w,h=(1696,1060,140,60) if near else (1656,984-124*band,352,124)
     first,parts=read([(l,t,w,h)])
     hits=[]
     for y in range(h):
@@ -157,7 +159,7 @@ def scan(left,top,part,horizontal,width,stride,last):
 def main(ctx):
     a=ctx.inputs
     if a["kind"] in ["DIALOGUE","DIALOGUE_NEAR"]:
-        return dialogue(a["kind"]=="DIALOGUE_NEAR")
+        return dialogue(a["kind"]=="DIALOGUE_NEAR",a["band"])
     stash=a["kind"] in ["STASH","STASH_SCAN"]
     left,top=(688,148) if stash else (1320,536)
     if stash:
@@ -189,11 +191,18 @@ def main(ctx):
             if pos<0:
                 break
             start=pos+11
-            x=pos+10-offset
-            if x<12 or row[x:x+48].count("1")<28:
-                continue
-            if match(rows,x,y,horizontal,vertical):
-                hits.append((left+x+24,top+y+11))
+            # The first lit pixel proposes a box, not its exact origin.
+            # For Ange a one-pixel edge variation must be corroborated
+            # by ink at both ends of the complete isolated glyph pair.
+            origin=pos+10-offset
+            for x in ([origin] if stash else [origin,origin+1,origin-1]):
+                if x<12 or x+60>width or row[x:x+48].count("1")<28:
+                    continue
+                if x!=origin and not (any([line[x]=="1" for line in rows[y:y+23]]) and
+                                      any([line[x+47]=="1" for line in rows[y:y+23]])):
+                    continue
+                if match(rows,x,y,horizontal,vertical):
+                    hits.append((left+x+24,top+y+11))
     if len(hits)>1:
         return job.fail(code="MERCHANT_SIGN_AMBIGUOUS",message="Multiple isolated signs")
     x,y=hits[0] if hits else (0,0)

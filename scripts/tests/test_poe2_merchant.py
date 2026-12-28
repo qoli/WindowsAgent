@@ -270,6 +270,19 @@ class Merchant(unittest.TestCase):
                     confirmation="QUICK_LIST_AT_PRICE", price=self.plan["price"])
         return dict(capture=cap, mode="QUICK", inputs=dict(args, **change))
 
+    def test_quick_only_jewellery_and_unique_belt(self):
+        for kind, rarity, width in (("戒指", "魔法", 1), ("項鍊", "魔法", 1), ("腰帶", "傳奇", 2)):
+            self.item.update(width=width, height=1)
+            entry = dict(self.item, rarity=rarity, itemClass=kind, name="測試", sections=[[] if width == 1 else ["皮革腰帶"]])
+            self.rows["act_audit"]["items"] = [entry]
+            self.assertEqual(m.prepare(self.quick(), self.now)[0]["item"], self.item)
+            for req in (dict(capture=self.cap, mode="PREVIEW", inputs=self.plan), self.request()):
+                with self.assertRaises(m.StateError):
+                    m.prepare(req, self.now)
+            entry["itemClass"] = "珠寶"
+            with self.assertRaisesRegex(m.StateError, "LIST_AUDIT_MISMATCH"):
+                m.prepare(self.quick(), self.now)
+
     def test_quick_categories(self):
         for kind, rarity, height in (("腰帶", "稀有", 1), ("腰帶", "魔法", 1), ("胸甲", "魔法", 3)):
             self.item.update(height=height)
@@ -301,6 +314,210 @@ class Merchant(unittest.TestCase):
                        dict(result="PARTIAL"), dict(unresolved=[{}]), dict(verifiedAt=self.stamp(601))):
             with patch.dict(self.rows["act_audit"], change), self.assertRaises(m.StateError):
                 m.prepare(self.quick(), self.now)
+
+    def test_verified_delivery_recovery(self):
+        from copy import deepcopy
+        audit = self.rows["act_audit"]
+        audit.update(soleItem=False, occupancy=list(audit["cells"]))
+        audit["occupancy"][58:] = ["OCCUPIED"] * 2
+        audit["items"].extend(dict(fingerprint=c * 64) for c in "cd")
+        base = ["EMPTY"] * 58 + ["OCCUPIED"] * 2
+        old = dict(generation="e"*64)
+        move = dict(schemaVersion=1, source="resident-wgc", processId=7, modifier="CTRL", items=[self.item],
+                    verifiedAt=self.stamp(180), mode="WITHDRAW", verified=1, result="VERIFIED",
+                    bagBaseline=base)
+        sell = "poe2/merchant-sell"
+        report = dict(state="FAILED", ruleVersion=old, watch=dict(afterCursor=1), error="route")
+        step = dict(step=1, actionId=sell, childExecutionId="act_child")
+        body = [dict(type="action.poe2.merchant-sell", payload=dict(
+            phase=p, price=self.plan["price"], capturedAt=self.stamp(180)))
+            for p in ("STASH", "WITHDRAW_PENDING", "WITHDRAWN", "STASH_CLOSED")]
+        body.insert(2, dict(type="action.child.completed",
+                            payload=dict(actionId="poe2/stash-withdraw", childExecutionId="child_a", output=move)))
+        body.insert(2, dict(type="action.child.started", payload=dict(
+            actionId="poe2/stash-withdraw", childExecutionId="child_a", ruleVersion=old)))
+        body.append(dict(type="action.child.failed", payload=dict(actionId="poe2/merchant-route")))
+
+        def history(action, ref, cursor, version, callback):
+            callback(dict(type="action.started", payload=dict(actionId=action, ruleVersion=old)), ref)
+            if action == m.stream.SEQUENCE:
+                callback(dict(type="action.sequence.step.started",
+                              payload=dict(step, ruleVersion=old)), ref)
+            for event in body:
+                if action == m.stream.SEQUENCE:
+                    event = dict(type="action.sequence.child.event", payload=dict(step, **event))
+                callback(event, ref)
+            callback(dict(type="action.failed", payload=dict(error="route"), observedAt=self.stamp(160)), ref)
+
+        def result(action, ref):
+            if action == m.AUDIT:
+                return dict(state="COMPLETED", output=audit, ruleVersion=self.version)
+            return report
+
+        req = self.quick(failedSequenceId="act_batch")
+        with (patch.object(m.stream, "result", side_effect=result),
+              patch.object(m.stream, "read_history", side_effect=history)):
+            for request in (req, self.quick(failedSellId="act_single")):
+                inputs, _ = m.prepare(request, self.now)
+                self.assertEqual(inputs["bagBaseline"], base)
+                self.assertNotIn("failedSequenceId", inputs)
+                self.assertNotIn("failedSellId", inputs)
+            for obj, key, value in (
+                (body[5]["payload"], "phase", "APPLY_PENDING"),
+                (body[2]["payload"], "ruleVersion", self.version),
+                (body[2]["payload"], "childExecutionId", "child_other"),
+                (move, "schemaVersion", 2),
+                (req["capture"]["rule"], "generation", "c"*64),
+                (move, "bagBaseline", ["UNKNOWN"] + base[1:]),
+                (move, "items", [dict(self.item, width=1)]),
+                (move, "processId", 8), (move, "result", "PENDING"),
+                (audit, "occupancy", audit["occupancy"][:-1]+["EMPTY"]),
+                (audit, "items", audit["items"] + [audit["items"][0]]),
+                (audit, "verifiedAt", self.stamp(200)),
+                (report, "ruleVersion", dict(generation="d"*64)),
+                (req["inputs"], "price", dict(currency="divine", amount=5)),
+            ):
+                saved = obj[key]
+                obj[key] = value
+                with self.assertRaises(m.StateError, msg=key):
+                    m.prepare(req, self.now)
+                obj[key] = saved
+            with (tempfile.TemporaryDirectory() as root,
+                  patch.object(m, "state_root", return_value=Path(root)),
+                  patch.object(m, "check_catalog"),
+                  patch.object(m.stream, "invoke", side_effect=OSError("lost")) as invoke):
+                with self.assertRaises(OSError):
+                    m.run(req)
+                new = deepcopy(req)
+                new["inputs"]["auditInvocationId"] = "act_another"
+                with self.assertRaisesRegex(m.StateError, "LIST_ALREADY_RESERVED"):
+                    m.run(new)
+                self.assertEqual(invoke.call_count, 1)
+                self.assertEqual(invoke.call_args.args[0], m.ACTION)
+
+    def test_open_quick_editor(self):
+        audit = self.rows["act_audit"]
+        audit["items"][0].update(itemClass="鞋子", name="name", sections=[["base"], ["mod"]])
+        req = self.quick(failedInvocationId="act_open", confirmation="CONFIRM_QUICK_EDITOR")
+        req["capture"]["rule"]["generation"] = "e"*64
+        error = "fail: LIST_EDITOR_EXPECTED_FOCUSED_GOT_UNKNOWN"
+        report = dict(state="FAILED", ruleVersion=self.version, error=error, watch=dict(afterCursor=1))
+        plan = dict(quick=True, price=self.plan["price"], item=self.item,
+                    inlineAuditAt=audit["verifiedAt"], modifier="CTRL")
+        label = dict(points=[dict(x=126, y=341)], recognitionConfidence=.99,
+                     detectionConfidence=.92, text="崇高石")
+        events = [
+            dict(type="action.started", payload=dict(ruleVersion=self.version, actionId=m.ACTION)),
+            dict(type="action.poe2.merchant-list", payload=dict(plan, phase="CHECK", capturedAt=self.stamp(70))),
+            dict(type="action.poe2.merchant-list", payload=dict(plan, phase="QUICK_CLICK_PENDING", capturedAt=self.stamp(60))),
+            dict(type="action.poe2.merchant-ocr", payload=dict(region="EDITOR", regions=[label], capturedAt=self.stamp(55))),
+            dict(type="action.failed", payload=dict(error=error), observedAt=self.stamp(50)),
+        ]
+
+        def result(action, ref):
+            if action == m.AUDIT:
+                return dict(state="COMPLETED", ruleVersion=self.version, output=audit)
+            return report
+
+        def history(action, ref, cursor, version, callback):
+            for event in events:
+                callback(event, ref)
+
+        with (patch.object(m.stream, "result", side_effect=result),
+              patch.object(m.stream, "read_history", side_effect=history),
+              patch.object(m, "check_catalog"), tempfile.TemporaryDirectory() as root,
+              patch.object(m, "state_root", return_value=Path(root)),
+              patch.object(m.stream, "invoke", side_effect=OSError("lost")) as invoke):
+            inputs, _ = m.prepare(req, self.now)
+            self.assertEqual(inputs["originalCurrency"], "exalted")
+            self.assertEqual(inputs["sourceItem"]["fingerprint"], self.item["fingerprint"])
+            for obj, key, value in (
+                (events[2]["payload"], "phase", "DIGIT_PENDING"),
+                (events[1]["payload"], "price", dict(currency="divine", amount=5)),
+                (label, "recognitionConfidence", .5),
+                (audit, "processId", 8), (audit, "verifiedAt", self.stamp(120)),
+                (req["inputs"], "confirmation", "QUICK_LIST_AT_PRICE"),
+                (report, "state", "COMPLETED"),
+            ):
+                old = obj[key]
+                obj[key] = value
+                with self.assertRaises(m.StateError, msg=key):
+                    m.prepare(req, self.now)
+                obj[key] = old
+            events.insert(4, dict(type="action.poe2.merchant-list", payload=dict(phase="DIGIT_PENDING")))
+            with self.assertRaises(m.StateError):
+                m.prepare(req, self.now)
+            events.pop(4)
+            m.reserve("act_audit")
+            with self.assertRaises(OSError):
+                m.run(req)
+            with self.assertRaisesRegex(m.StateError, "LIST_ALREADY_RESERVED"):
+                m.run(req)
+            self.assertEqual(invoke.call_count, 1)
+
+    def test_filled_quick_only_once(self):
+        audit = self.rows["act_audit"]
+        audit["items"][0].update(itemClass="鞋子", name="name", sections=[["base"], ["mod"]])
+        req = self.quick(failedInvocationId="act_open", filledInvocationId="act_typed",
+                         confirmation="CONFIRM_FILLED_QUICK_EDITOR")
+        initial = "fail: LIST_EDITOR_EXPECTED_FOCUSED_GOT_UNKNOWN"
+        failure = "fail: LIST_EDITOR_EXPECTED_TWO_GOT_UNKNOWN"
+        plan = dict(quick=True, inlineAuditAt=audit["verifiedAt"], modifier="CTRL",
+                    price=req["inputs"]["price"], item=self.item)
+        label = dict(points=[dict(x=126, y=341)], recognitionConfidence=.99,
+                     detectionConfidence=.92, text="崇高石")
+        digit = dict(label, points=[dict(x=20, y=341)], detectionConfidence=.62, text="2")
+
+        def intent(phase, seconds):
+            return dict(type="action.poe2.merchant-list",
+                        payload=dict(plan, phase=phase, capturedAt=self.stamp(seconds)))
+
+        def editor(seconds, *extra):
+            return dict(type="action.poe2.merchant-ocr", payload=dict(
+                region="EDITOR", regions=[label, *extra], capturedAt=self.stamp(seconds)))
+
+        bodies = {"act_open": [intent("CHECK", 80), intent("QUICK_CLICK_PENDING", 75), editor(70)],
+                  "act_typed": [editor(40), intent("DIGIT_PENDING", 35), editor(30, digit)]}
+
+        def result(action, ref):
+            if action == m.AUDIT:
+                return dict(state="COMPLETED", output=audit, ruleVersion=self.version)
+            return dict(state="FAILED", ruleVersion=self.version, watch=dict(afterCursor=1),
+                        error=initial if ref == "act_open" else failure)
+
+        def history(action, ref, cursor, version, callback):
+            callback(dict(type="action.started", payload=dict(actionId=action, ruleVersion=version)), ref)
+            for event in bodies[ref]:
+                callback(event, ref)
+            callback(dict(type="action.failed", payload=dict(error=result(action, ref)["error"]),
+                          observedAt=self.stamp(60 if ref == "act_open" else 25)), ref)
+
+        with (patch.object(m.stream, "result", side_effect=result),
+              patch.object(m.stream, "read_history", side_effect=history),
+              patch.object(m, "check_catalog"), tempfile.TemporaryDirectory() as root,
+              patch.object(m, "state_root", return_value=Path(root)),
+              patch.object(m.stream, "invoke", side_effect=OSError("lost")) as invoke):
+            args, _ = m.prepare(req, self.now)
+            self.assertEqual(args["failedInvocationId"], "act_typed")
+            self.assertNotIn("filledInvocationId", args)
+            for phase in ("MENU_PENDING", "CURRENCY_PENDING", "CONFIRM_PENDING", "DIGIT_PENDING"):
+                bodies["act_typed"].append(intent(phase, 26))
+                with self.assertRaises(m.StateError):
+                    m.prepare(req, self.now)
+                bodies["act_typed"].pop()
+            for obj, key, value in ((digit, "text", "3"), (digit, "recognitionConfidence", .5),
+                                    (bodies["act_typed"][1]["payload"], "phase", "MENU_PENDING")):
+                saved = obj[key]
+                obj[key] = value
+                with self.assertRaises(m.StateError):
+                    m.prepare(req, self.now)
+                obj[key] = saved
+            m.reserve("act_open")
+            with self.assertRaises(OSError):
+                m.run(req)
+            with self.assertRaisesRegex(m.StateError, "LIST_ALREADY_RESERVED"):
+                m.run(req)
+            self.assertEqual(invoke.call_count, 1)
 
     def test_quick_single_dispatch(self):
         for failure in ("", "lost", "wrong-price", "listed"):

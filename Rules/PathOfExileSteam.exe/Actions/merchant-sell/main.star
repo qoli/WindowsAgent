@@ -107,7 +107,9 @@ def main(ctx):
     kind,rarity=entry["itemClass"],entry["rarity"]
     eligible=rarity in ["稀有","傳奇"] and (h>1 or (w==1 and kind in ["戒指","項鍊","珠寶"]))
     if (w,h)==(2,1):
-        eligible=kind=="腰帶" and rarity in ["稀有","魔法"]
+        eligible=kind=="腰帶" and rarity in ["稀有","魔法","傳奇"]
+    elif (w,h)==(1,1) and rarity=="魔法":
+        eligible=kind in ["戒指","項鍊"]
     elif (w,h)==(2,4):
         eligible=kind=="弓" and rarity=="稀有"
     elif (w,h)==(2,3) and rarity=="魔法":

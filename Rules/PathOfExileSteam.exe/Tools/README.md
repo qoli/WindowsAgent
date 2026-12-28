@@ -475,6 +475,17 @@ Require mode MANAGE and selected 6. Inspect DIALOGUE_SCAN for native
 bounds, candidate count and reason. On failure stop. This action never
 withdraws, places or lists anything. Audit the current bag separately.
 
+### Diagnose the Ange HUD guard without input
+
+```sh
+jq '{capture:., actionId:"poe2/merchant-route", inputs:{mode:"CHECK_HUD"}}' capture.json | Tools/harness.sh ui
+```
+
+Inspect output.context (state, panel, inputMode, life) and output.dialogue.
+The two observations have separate timestamps. CHECK_HUD never opens the shop
+or clears a failed guard. For an actual SHOP refusal inspect that invocation's
+HUD_PROBE at stage GUARD and its DIALOGUE_SCAN before considering a new action.
+
 ### Close the merchant shop
 
 Use Python 3 with Pillow, a fresh cursor-inclusive native capture with
@@ -491,9 +502,11 @@ stable independent backpack. Require HUD. Stop on any failure, no replay.
 
 ### Continue from one audited item in the open shop
 
-QUICK also accepts 2×1 rare or magic belts (腰帶) and 2×3 magic body
-armour (胸甲). Magic (魔法) uses one full name line with an empty first
-section. Rare belts require a separate base line. Keep the exact fingerprint
+QUICK also accepts 2×1 rare, magic or unique belts (腰帶),
+2×3 magic body armour (胸甲) and 1×1 magic rings (戒指) or amulets (項鍊).
+Magic jewels (珠寶) are excluded. Magic (魔法) uses one full name line
+and empty sections[0]. Rare and unique belts require a separate base line.
+Manual PREVIEW and APPLY retain their existing categories. Keep the exact fingerprint
 including all sections. Never infer a base or use a name alone.
 
 After a confirmed withdrawal, inspect the current state. Start only with
@@ -518,6 +531,85 @@ QUICK rechecks the item and price, submits once and requires an empty bag
 and return to the shop. SUBMITTED leaves the shop open. It proves neither
 a listing location nor a sale. Stop on failure or uncertain transport.
 Never replay. Close separately after verifying the current state.
+
+### Verified delivery continuation
+
+For a failed preserveBag shop route only, use the QUICK request above
+with one extra field in inputs. Use failedSequenceId for the failed parent
+sequence (last started step only), or failedSellId for a single merchant-sell.
+Never supply bagBaseline. Keep the original price and delivered item,
+including inventoryRow, inventoryColumn, width, height and fingerprint.
+Require shop 6 open with no editor, unchanged original items, a new COMPLETE
+audit after failure, and a later native capture from the same process.
+Use the active generation for both. Historical evidence binds to its own invocation, step and
+withdrawal generation. Only the verified v1 delivery contract supplies
+the historical baseline. It cannot authorize a current action on its own.
+
+```sh
+jq --arg audit "$AUDIT_ID" --arg failed "$FAILED_SEQUENCE_ID" \
+  --slurpfile item item.json --slurpfile price price.json \
+  '{capture:.,mode:"QUICK",inputs:{failedSequenceId:$failed,auditInvocationId:$audit,
+    item:$item[0],price:$price[0],confirmation:"QUICK_LIST_AT_PRICE"}}' capture.json |
+  Tools/harness.sh merchant-list
+```
+
+Only VERIFIED withdrawal followed by WITHDRAWN and STASH_CLOSED before
+APPLY_PENDING qualifies. Require one unique match and the exact 60-cell
+baseline plus its rectangle. The Harness consumes both receipts before
+dispatch. Require SUBMITTED, restored baseline and return to shop.
+Never retry a failed or uncertain submission, even with a new audit.
+
+
+### Open QUICK editor
+
+Only for a failed standalone merchant-list QUICK with the same editor
+still open, uninterrupted control and explicit approval at the original
+price. Use the exact original QUICK JSON (including any delivery ID),
+the failed merchant-list invocation ID and a fresh matched native capture.
+
+```sh
+jq --arg failed "$FAILED_QUICK_ID" --slurpfile cap capture.json \
+  '.capture=$cap[0] | .inputs.failedInvocationId=$failed |
+   .inputs.confirmation="CONFIRM_QUICK_EDITOR"' original-quick.json |
+  Tools/harness.sh merchant-list
+```
+
+Require CHECK → QUICK_CLICK_PENDING → EDITOR observation → pre-key focus
+failure, no further intent, same PID, original COMPLETE audit within one
+hour, exact unique identity and price. The historical generation binds
+the old receipts only. The current capture binds dispatch. The original
+Ctrl+C fingerprint is historical evidence. In the open editor, compare
+the icon at the verified inventory rectangle against the preview and
+check all 60 occupied/empty cells, focus and original currency.
+Supported continuation heights are 1–3. No withdrawal, pickup, new
+Ctrl-click or new clipboard operation. Type the approved price once,
+verify amount and currency before confirming and require SUBMITTED with
+restored baseline and shop 6. Never retry a failed continuation.
+
+### Filled QUICK editor
+
+Only after an explicit pre-menu failure following the full digit sequence.
+Keep the unchanged editor under exclusive control. Use a fresh matched
+capture and the original approved item, price, audit and any delivery ID.
+If the initial QUICK typed the amount, supply its failedInvocationId only.
+If a pre-key continuation typed it, keep the original failedInvocationId
+and add that continuation's failed ID as filledInvocationId.
+
+```sh
+jq --arg filled "$FILLED_ID" --slurpfile cap capture.json \
+  '.capture=$cap[0] | .inputs.filledInvocationId=$filled |
+   .inputs.confirmation="CONFIRM_FILLED_QUICK_EDITOR"' pre-key-request.json |
+  Tools/harness.sh merchant-list
+```
+
+The Harness verifies the event chain, audit, item, every entered prefix
+and currency. The Rule reads the entire unselected 1–4 digit amount from
+native glyphs, checks the bag and preview icon and never retypes a digit.
+Switch currency only if needed. Require two consistent unique menu reads
+and a common safe click point. Recheck price and currency before the
+only confirmation. Stop on missing evidence, partial amount, any menu
+or confirmation intent in history, lost receipt or previously consumed
+attempt. Require SUBMITTED, restored baseline and shop 6.
 
 ### One merchant listing
 

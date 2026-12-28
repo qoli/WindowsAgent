@@ -18,9 +18,11 @@ baseline (all empty by default). Echo bagBaseline when supplied. SUBMITTED does 
 location, final note or sale. Never replay or invoke the manual flow
 on failure. No automatic recovery from a QUICK editor.
 
-QUICK also accepts 2×4 rare bows (弓), 2×1 rare or magic belts (腰帶) and 2×3 magic body
-armour (胸甲). Magic (魔法) uses one full name line with an empty first
-section. Rare belts require a separate base line. Keep the exact fingerprint
+QUICK also accepts 2×4 rare bows (弓), 2×1 rare, magic or unique belts (腰帶),
+2×3 magic body armour (胸甲) and 1×1 magic rings (戒指) or amulets (項鍊).
+Magic jewels (珠寶) are excluded. Magic (魔法) uses one full name line
+and empty sections[0]. Rare and unique belts require a separate base line.
+Manual PREVIEW and APPLY retain their existing categories. Keep the exact fingerprint
 including all sections. Never infer a base or use a name alone.
 Use the one-row editor checks for belts. Manual placement is unchanged.
 
@@ -150,3 +152,18 @@ For QUICK 2×4 rare bows only, use EDITOR_TALL. Anchor the unique listing button
 For QUICK height 4, QUICK_NUMBER returns digits only after checking contiguous length and independently recognizing every native 13-pixel glyph in the same frame. Compare the full exact prefix. OCR checks the currency and button only on this path. No alternate decoder on failure.
 
 MENU uses the reference origin (792,420) and covers the dropdown above or below the field. Width 320 and height 480 give a 1280×1920 detector input. The extra width is context only. Only centres within the currency column (reference X 816–900, Y 425–895), outside the selector row, count as choices.
+
+QUICK with CONFIRM_QUICK_EDITOR is only for a verified interrupted
+QUICK before any digit or menu input. The Harness binds failedInvocationId,
+the original audit, baseline, historical currency and exact plan. Require
+a current editor, matching bag mask and matching icon at the delivered
+rectangle (heights 1–3), plus visible focus. No pickup, Ctrl-click or
+withdrawal. Retain amount, currency, post-submit baseline and page checks.
+Do not retry if any input may already have occurred.
+
+CONFIRM_FILLED_QUICK_EDITOR requires a fully entered price with a
+verified pre-menu history. Never send a digit in this branch. Verify
+exact native digits, original label, icon and bag before any input, and
+again after changing currency. Two menu reads must independently identify
+a unique aligned option with centres within three reference pixels and
+a common interior. Reject any prior menu or confirmation intent.

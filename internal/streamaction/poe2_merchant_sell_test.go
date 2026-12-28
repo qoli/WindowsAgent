@@ -12,11 +12,12 @@ import (
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
 )
 
-func retainedBag() []string {
+func retainedBag() []string { return bagWithBottomRow(4) }
+func bagWithBottomRow(n int) []string {
 	cells := make([]string, 60)
 	for i := range cells {
 		cells[i] = "EMPTY"
-		if i >= 48 && i < 52 {
+		if i >= 48 && i < 48+n {
 			cells[i] = "OCCUPIED"
 		}
 	}
@@ -24,6 +25,7 @@ func retainedBag() []string {
 }
 
 type merchantFlow struct {
+	aims     int
 	preserve bool
 	drift    string
 	merchantUI
@@ -37,6 +39,10 @@ type merchantFlow struct {
 
 func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
 	o := snapshotObject{"processId": 7, "capturedAt": f.stamp(), "source": "resident-wgc"}
+	retained := 4
+	if f.drift == "three" {
+		retained = 3
+	}
 	width := 2
 	if f.height == 1 && !strings.Contains(f.fault, "belt") {
 		width = 1
@@ -92,6 +98,10 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		switch in["mode"] {
 		case "CONTEXT":
 			o["state"], o["panel"], o["inputMode"] = f.panel, f.panel, "KEYBOARD"
+			// Dialogue anchors are observed separately from the underlying HUD.
+			if f.panel == "DIALOGUE" {
+				o["state"], o["panel"] = "HUD", "HUD"
+			}
 			if f.panel == "SHOP" {
 				o["panel"] = "INVENTORY"
 				if f.fault == "rail" {
@@ -113,6 +123,7 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 			if f.panel == "SHOP" {
 				f.shopReads++
 				if f.fault == "delayed" && f.shopReads < 3 || f.fault == "stuck" {
+					o["life"] = snapshotObject{"reason": "DEFICIT", "columns": make([]int, 12), "inventoryTitle": true, "shopPanel": true, "shopHeader": true, "shopReason": "FOOTER"}
 					o["state"] = "UNKNOWN"
 				}
 			}
@@ -162,15 +173,21 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 			o["matched"], o["x"], o["y"] = false, 0, 0
 			break
 		}
-		if kind == "DIALOGUE" || kind == "DIALOGUE_NEAR" {
-			o["reason"], o["bounds"], o["candidates"] = "NO_MANAGE_ANCHOR", []int{1656, 984, 352, 124}, 0
-			if kind == "DIALOGUE_NEAR" {
-				o["bounds"] = []int{1696, 1060, 140, 60}
+		if kind == "DIALOGUE" {
+			upper := in["band"] == int64(1)
+			y := 984
+			if upper {
+				y = 860
 			}
-			if f.panel == "DIALOGUE" && f.fault != "dialog" {
+			matched := f.panel == "DIALOGUE" && f.fault != "dialog" && (upper == (f.fault == "upper"))
+			o["reason"], o["bounds"], o["candidates"] = "NO_MANAGE_ANCHOR", []int{1656, y, 352, 124}, 0
+			if matched {
 				o["reason"], o["candidates"] = "MATCH", 1
 			}
-			o["matched"], o["x"], o["y"] = f.panel == "DIALOGUE" && f.fault != "dialog", 1766, 1090
+			o["matched"], o["x"], o["y"] = matched, 1766, 1090
+			if upper {
+				o["x"], o["y"] = 1853, 946
+			}
 			break
 		}
 		f.fullBands++
@@ -188,11 +205,35 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 				x, y = 2140, 1083
 			}
 		}
+		if f.aims > 0 && f.fault == "hover-drift" {
+			x++
+		}
+		if f.aims > 0 && f.fault == "hover-lost" {
+			matched = false
+		}
 		if f.fault == "duplicate" || f.fault == "drift" {
 			x += f.signs
 		}
 		o["matched"], o["x"], o["y"] = matched, x, y
+	case "poe2/merchant-route-aim":
+		pkg, err := pointeraction.Load(filepath.Join(f.root, "merchant-route-aim"))
+		if err != nil {
+			return nil, err
+		}
+		if err = pkg.ValidateInput(in); err != nil {
+			return nil, err
+		}
+		f.aims++
+		o["observedX"], o["observedY"] = in["x"], in["y"]
+		if f.fault == "miss-aim" {
+			o["observedX"] = 0
+		}
 	case "poe2/merchant-interact":
+		o["screenWidth"], o["screenHeight"] = 2560, 1440
+		o["screenX"], o["screenY"] = in["x"].(int64)*4/3, in["y"].(int64)*4/3
+		if f.fault == "wrong-landing" {
+			o["screenX"] = 0
+		}
 		pkg, err := pointeraction.Load(filepath.Join(f.root, "merchant-interact"))
 		if err != nil {
 			return nil, err
@@ -211,6 +252,11 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 			f.panel = "DIALOGUE"
 		case int64(1405):
 			f.panel = "DIALOGUE"
+		case int64(1390):
+			if f.fault != "upper" || in["y"] != int64(710) {
+				return nil, fmt.Errorf("unexpected upper target %v", in)
+			}
+			f.panel = "SHOP"
 		case int64(1325):
 			f.panel = "SHOP"
 		default:
@@ -242,7 +288,7 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 			cells[59] = "UNKNOWN"
 		}
 		if f.preserve {
-			copy(cells[48:], retainedBag()[48:])
+			copy(cells[48:], bagWithBottomRow(retained)[48:])
 			if (f.drift == "before" && id == "poe2/inventory-grid" && f.commands == 0) || (f.drift == "after" && f.commands > 0) || (f.drift == "audit" && id == "poe2/backpack-audit") {
 				cells[50] = "EMPTY"
 			}
@@ -266,7 +312,9 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		}
 		if strings.Contains(f.fault, "belt") {
 			entry["itemClass"] = "腰帶"
-			if f.fault != "rare-belt" {
+			if f.fault == "unique-belt" || f.fault == "missing-base-belt" {
+				entry["rarity"] = "傳奇"
+			} else if f.fault != "rare-belt" {
 				entry["rarity"] = "魔法"
 			}
 		}
@@ -275,6 +323,14 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		}
 		if f.fault == "magic-body" {
 			entry["itemClass"], entry["rarity"] = "胸甲", "魔法"
+		}
+		switch f.fault {
+		case "magic-ring", "bad-ring", "copy-jewel":
+			entry["rarity"] = "魔法"
+		case "magic-amulet":
+			entry["itemClass"], entry["rarity"] = "項鍊", "魔法"
+		case "magic-jewel":
+			entry["itemClass"], entry["rarity"] = "珠寶", "魔法"
 		}
 		if f.fault == "magic" {
 			entry["rarity"] = "魔法"
@@ -285,7 +341,7 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		if f.preserve {
 			o["soleItem"] = false
 			entries := []snapshotObject{}
-			for c := 1; c <= 4; c++ {
+			for c := 1; c <= retained; c++ {
 				digest := strings.Repeat("b", 64)
 				if f.drift == "duplicate" && c == 1 {
 					digest = vendorDigest
@@ -305,7 +361,7 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 			if in["preserveBagAfter"] == nil || in["requireEmptyAfter"] != nil {
 				return nil, fmt.Errorf("missing preserve gate")
 			}
-			base := retainedBag()
+			base := bagWithBottomRow(retained)
 			if f.drift == "overlap" {
 				base[0] = "OCCUPIED"
 			}
@@ -363,6 +419,9 @@ func TestMerchantSellPreserve(t *testing.T) {
 		fault, drift, want string
 		w, h, commands     int
 	}{
+		{"magic-ring", "three", "RESTORED", 1, 1, 4}, {"magic-amulet", "three", "RESTORED", 1, 1, 4}, {"unique-belt", "three", "RESTORED", 2, 1, 4},
+		{"magic-jewel", "three", "SELL_AUDIT", 1, 1, 0}, {"copy-jewel", "three", "UNSUPPORTED_ITEM", 1, 1, 0},
+		{"bad-ring", "three", "UNSUPPORTED_ITEM", 1, 1, 0}, {"missing-base-belt", "three", "UNSUPPORTED_ITEM", 2, 1, 0},
 		{"small", "", "RESTORED", 1, 1, 4}, {"rare-belt", "", "RESTORED", 2, 1, 4}, {"roundtrip", "", "RESTORED", 2, 2, 4}, {"幽暗之衣", "", "RESTORED", 2, 3, 4},
 		{"", "duplicate", "SELL_IDENTITY", 2, 3, 0}, {"", "wrong-origin", "SELL_AUDIT", 2, 3, 0}, {"", "overlap", "DELTA_OVERLAP", 2, 3, 0},
 		{"", "audit", "AUDIT_GRID", 2, 3, 0}, {"", "before", "LIST_BASELINE_CHANGED", 2, 3, 0}, {"", "after", "LIST_BAG_POST", 2, 3, 4},
@@ -401,7 +460,7 @@ func TestMerchantSell(t *testing.T) {
 		{"same", "SUBMITTED", 3, 1, 1, 4, 1}, {"wrong-layout", "SELL_SOURCE_TAB", 1, 0, 0, 0, 0},
 		{"overlay", "ROUTE_OVERLAY", 0, 0, 0, 0, 0}, {"old-title", "ROUTE_STALE", 0, 0, 0, 0, 0},
 		{"delayed", "SUBMITTED", 3, 1, 1, 4, 1}, {"rail", "NO_SHOP", 3, 1, 0, 0, 0}, {"stuck", "NO_SHOP", 3, 1, 0, 0, 0},
-		{"far-right", "SUBMITTED", 3, 1, 1, 4, 1},
+		{"upper", "SUBMITTED", 3, 1, 1, 4, 1}, {"far-right", "SUBMITTED", 3, 1, 1, 4, 1},
 		{"ten-bow", "SUBMITTED", 3, 1, 1, 5, 1}, {"wrong-price-bow", "EXPECTED_10_GOT_11", 3, 1, 1, 4, 0},
 		{"rare-bow", "SUBMITTED", 3, 1, 1, 4, 1}, {"drift-bow", "LIST_EDITOR_MOVED", 3, 1, 1, 3, 0}, {"wrong-bow", "SELL_AUDIT", 3, 1, 0, 0, 0}, {"bad-copy-bow", "UNSUPPORTED_ITEM", 3, 1, 1, 0, 0},
 		{"rare-belt", "SUBMITTED", 3, 1, 1, 4, 1}, {"magic-belt", "SUBMITTED", 3, 1, 1, 4, 1}, {"magic-body", "SUBMITTED", 3, 1, 1, 4, 1}, {"bad-belt", "UNSUPPORTED_ITEM", 3, 1, 1, 0, 0},
@@ -479,10 +538,13 @@ func TestMerchantSell(t *testing.T) {
 					t.Fatal("missing close timing")
 				}
 			}
+			if tc.fault == "stuck" && !strings.Contains(fmt.Sprint(err), "shopReason=FOOTER") {
+				t.Fatal(err)
+			}
 			if (tc.fault == "delayed" || tc.fault == "stuck") && f.shopReads != 3 {
 				t.Fatal(f.shopReads)
 			}
-			if err == nil && (f.scans != 4 || f.fullBands != 6 || f.gearCopies != 1 || f.copies != 0) {
+			if err == nil && (f.scans != 4 || f.fullBands != 8 || f.aims != 2 || f.gearCopies != 1 || f.copies != 0) {
 				t.Fatal("unexpected scan/copy count", f.scans, f.fullBands, f.gearCopies, f.copies)
 			}
 			if err == nil && strings.Contains(string(out), `"target"`) {
@@ -505,36 +567,38 @@ func TestMerchantSell(t *testing.T) {
 
 type manageFlow struct {
 	merchantFlow
-	wide, near int
+	wide, upper int
 }
 
 func (u *manageFlow) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
 	switch id {
 	case "poe2/merchant-sign":
-		reason, x, y := "MATCH", 1726, 1107
-		switch in["kind"] {
-		case "DIALOGUE_NEAR":
-			u.near++
-			reason = "EDGE"
-			if u.fault == "near" {
-				reason, x, y = "MATCH", 1766, 1090
+		if in["kind"] != "DIALOGUE" {
+			return nil, fmt.Errorf("unexpected world search")
+		}
+		reason, x, y, top := "MATCH", 1726, 1107, 984
+		if in["band"] == int64(1) {
+			u.upper++
+			x, y, top = 1853, 946, 860
+			if u.fault != "upper" && u.fault != "both" && !(u.fault == "late-other" && u.upper == 2) {
+				reason = "NO_MANAGE_ANCHOR"
 			}
-		case "DIALOGUE":
+		} else {
 			u.wide++
 			switch u.fault {
+			case "near":
+				x, y = 1766, 1090
 			case "right-menu":
 				x, y = 1914, 1014
-			case "missing":
+			case "upper", "missing":
 				reason = "NO_MANAGE_ANCHOR"
 			case "ambiguous":
 				reason = "AMBIGUOUS"
 			case "drift":
 				x += u.wide
 			}
-		default:
-			return nil, fmt.Errorf("unexpected world search")
 		}
-		return json.Marshal(snapshotObject{"processId": 7, "source": "resident-wgc", "capturedAt": u.stamp(), "matched": reason == "MATCH", "x": x, "y": y, "reason": reason, "candidates": 1, "bounds": []int{1656, 984, 352, 124}})
+		return json.Marshal(snapshotObject{"processId": 7, "source": "resident-wgc", "capturedAt": u.stamp(), "matched": reason == "MATCH", "x": x, "y": y, "reason": reason, "candidates": 1, "bounds": []int{1656, top, 352, 124}})
 	case "poe2/merchant-interact":
 		pkg, e := pointeraction.Load(filepath.Join(u.root, "merchant-interact"))
 		if e != nil {
@@ -544,6 +608,9 @@ func (u *manageFlow) Call(ctx context.Context, id string, in snapshotObject) (js
 			return nil, e
 		}
 		x, y := int64(1295), int64(830)
+		if u.fault == "upper" {
+			x, y = 1390, 710
+		}
 		if u.fault == "right-menu" {
 			x, y = 1436, 761
 		}
@@ -571,16 +638,19 @@ func TestMerchantManage(t *testing.T) {
 		t.Fatal(e)
 	}
 	for _, tc := range []struct {
-		fault, want        string
-		near, wide, clicks int
+		fault, want         string
+		upper, wide, clicks int
 	}{
-		{"right-menu", "MANAGE", 1, 2, 1}, {"near", "MANAGE", 2, 0, 1}, {"expanded", "MANAGE", 1, 2, 1}, {"missing", "NO_DIALOGUE_NO_MANAGE_ANCHOR", 1, 1, 0}, {"ambiguous", "DIALOGUE_AMBIGUOUS", 1, 1, 0}, {"drift", "ROUTE_CHANGED", 1, 2, 0}, {"no-shop", "NO_SHOP", 1, 2, 1},
+		{"right-menu", "MANAGE", 2, 2, 1}, {"near", "MANAGE", 2, 2, 1}, {"expanded", "MANAGE", 2, 2, 1}, {"upper", "MANAGE", 2, 2, 1},
+		{"missing", "NO_DIALOGUE_NO_MANAGE_ANCHOR", 1, 1, 0}, {"ambiguous", "DIALOGUE_AMBIGUOUS", 1, 1, 0},
+		{"both", "DIALOGUE_AMBIGUOUS", 1, 1, 0}, {"late-other", "DIALOGUE_AMBIGUOUS", 2, 2, 0},
+		{"drift", "ROUTE_CHANGED", 2, 2, 0}, {"no-shop", "NO_SHOP", 2, 2, 1},
 	} {
 		t.Run(tc.fault, func(t *testing.T) {
 			u := &manageFlow{merchantFlow: merchantFlow{merchantUI: merchantUI{root: root, fault: tc.fault}, panel: "DIALOGUE"}}
 			out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, snapshotObject{"expectedProcessId": 7, "mode": "MANAGE"}, u, &fixtureReporter{})
-			if (err == nil) != (tc.want == "MANAGE") || !strings.Contains(string(out)+fmt.Sprint(err), tc.want) || u.near != tc.near || u.wide != tc.wide || u.clicks != tc.clicks {
-				t.Fatal(u.near, u.wide, u.clicks, string(out), err)
+			if (err == nil) != (tc.want == "MANAGE") || !strings.Contains(string(out)+fmt.Sprint(err), tc.want) || u.upper != tc.upper || u.wide != tc.wide || u.clicks != tc.clicks {
+				t.Fatal(u.upper, u.wide, u.clicks, string(out), err)
 			}
 		})
 	}
@@ -612,8 +682,172 @@ func TestMerchantRouteWaitBudget(t *testing.T) {
 		})
 		runner := Runner{Sleep: func(ctx context.Context, d time.Duration) error { waited += int(d.Milliseconds()); return ctx.Err() }}
 		_, err := runner.Run(context.Background(), p, snapshotObject{"mode": tc.mode, "expectedProcessId": 7}, caller, &fixtureReporter{})
-		if err != nil || waited != tc.wait || f.clicks != tc.clicks || f.guards != 1 || f.hudChecks != 2 {
+		if err != nil || waited != tc.wait+120 || f.clicks != tc.clicks || f.guards != 1 || f.hudChecks != 2 {
 			t.Fatal(tc, err, waited, f.clicks, f.guards, f.hudChecks)
+		}
+	}
+}
+
+func TestMerchantWorldHover(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg := loadPoE2Stream(t, "merchant-route")
+	aim, err := pointeraction.Load(filepath.Join(root, "merchant-route-aim"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		x, y int
+		ok   bool
+	}{{724, 158, true}, {1660, 700, true}, {1356, 546, true}, {2292, 1088, true}, {2074, 950, true}, {723, 158, false}, {1661, 500, false}, {1300, 701, false}, {2293, 1020, false}} {
+		if (aim.ValidateInput(snapshotObject{"expectedProcessId": 7, "x": tc.x, "y": tc.y}) == nil) != tc.ok {
+			t.Fatal(tc)
+		}
+	}
+	for _, mode := range []string{"STASH", "SHOP"} {
+		for _, tc := range []struct {
+			fault, want  string
+			aims, clicks int
+		}{
+			{"drift", "ROUTE_CHANGED", 0, 0}, {"overlay", "ROUTE_OVERLAY", 0, 0}, {"miss-aim", "ROUTE_CURSOR", 1, 0},
+			{"hover-drift", "ROUTE_CHANGED", 1, 0}, {"hover-lost", "ROUTE_CHANGED", 1, 0}, {"wrong-landing", "CLICK_RECEIPT", 1, 1},
+			{"", "", 1, 1},
+		} {
+			f := &merchantFlow{merchantUI: merchantUI{root: root, fault: tc.fault}, panel: "HUD"}
+			report := &fixtureReporter{}
+			_, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, snapshotObject{"mode": mode, "expectedProcessId": 7}, f, report)
+			count := tc.clicks
+			if mode == "SHOP" && tc.want == "" {
+				count++
+			}
+			if (err == nil) != (tc.want == "") || !strings.Contains(fmt.Sprint(err), tc.want) || f.aims != tc.aims || f.clicks != count {
+				t.Fatal(mode, tc, err, f.aims, f.clicks)
+			}
+			var phases []string
+			for _, raw := range report.payloads {
+				var event struct {
+					Phase string
+					X, Y  int
+				}
+				if json.Unmarshal(raw, &event) != nil {
+					t.Fatal(string(raw))
+				}
+				switch event.Phase {
+				case "HOVER_PENDING", "HOVER_VERIFIED", "INTERACT_PENDING", "INTERACT_SENT":
+					phases = append(phases, event.Phase)
+					if event.Phase == "INTERACT_SENT" && mode == "SHOP" && (event.X != 1873 || event.Y != 982) {
+						t.Fatal(event)
+					}
+				}
+			}
+			if tc.want == "" && strings.Join(phases, ",") != "HOVER_PENDING,HOVER_VERIFIED,INTERACT_PENDING,INTERACT_SENT" {
+				t.Fatal(phases)
+			}
+		}
+	}
+}
+
+func TestMerchantReadOnlyGuard(t *testing.T) {
+	pkg := loadPoE2Stream(t, "merchant-route")
+	for _, fault := range []string{"", "stale", "process"} {
+		calls := 0
+		c := CallerFunc(func(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+			calls++
+			o := snapshotObject{"processId": 7, "source": "resident-wgc", "capturedAt": "2026-12-28T20:01:39Z"}
+			if calls == 1 && id == "poe2/merchant-state" && in["mode"] == "CONTEXT" {
+				o["state"], o["panel"], o["inputMode"] = "UNKNOWN", "HUD", "KEYBOARD"
+				o["life"] = snapshotObject{"reason": "ROWS", "columns": make([]int, 12), "inventoryTitle": false, "shopHeader": false, "core": make([]int, 12), "rows": make([]int, 24), "fringe": 47}
+			} else if (calls == 2 || calls == 3) && id == "poe2/merchant-sign" && in["kind"] == "DIALOGUE" {
+				if fault != "stale" {
+					o["capturedAt"] = fmt.Sprintf("2026-12-28T20:01:%dZ", 38+calls)
+				}
+				if fault == "process" {
+					o["processId"] = 8
+				}
+				o["matched"], o["reason"], o["bounds"], o["candidates"], o["x"], o["y"] = false, "NO_MANAGE_ANCHOR", []int{1656, 984, 352, 124}, 0, 0, 0
+			} else {
+				t.Fatalf("unexpected operation %s %v", id, in)
+			}
+			return json.Marshal(o)
+		})
+		report := &fixtureReporter{}
+		out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, snapshotObject{"mode": "CHECK_HUD", "expectedProcessId": 7}, c, report)
+		if (calls != 2 && fault != "") || (calls != 3 && fault == "") || (err == nil) != (fault == "") {
+			t.Fatal(calls, err)
+		}
+		if fault != "" {
+			if !strings.Contains(err.Error(), "ROUTE_STALE") {
+				t.Fatal(err)
+			}
+			continue
+		}
+		var result struct {
+			Mode    string
+			Context struct {
+				State string
+				Life  struct{ Fringe int }
+			}
+			Dialogue struct{ Reason string }
+		}
+		if json.Unmarshal(out, &result) != nil || result.Mode != "CHECK_HUD" || result.Context.State != "UNKNOWN" || result.Context.Life.Fringe != 47 || result.Dialogue.Reason != "NO_MANAGE_ANCHOR" || len(report.payloads) != 3 || !strings.Contains(string(report.payloads[0]), "HUD_PROBE") || !strings.Contains(string(report.payloads[1]), "DIALOGUE_SCAN") {
+			t.Fatal(string(out), report.types)
+		}
+	}
+}
+
+func TestMerchantShopGuard(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg := loadPoE2Stream(t, "merchant-route")
+	for _, tc := range []struct{ panel, state, dialogue, want string }{
+		{"HUD", "HUD", "NO_MANAGE_ANCHOR", ""},
+		{"HUD", "UNKNOWN", "NO_MANAGE_ANCHOR", "ROUTE_OVERLAY"},
+		{"HUD", "SHOP", "NO_MANAGE_ANCHOR", "ROUTE_OVERLAY"},
+		{"HUD", "HUD", "MATCH", "ROUTE_OVERLAY"}, {"HUD", "HUD", "UPPER", "ROUTE_OVERLAY"},
+		{"HUD", "HUD", "AMBIGUOUS", "ROUTE_OVERLAY"},
+		{"INVENTORY", "SHOP", "", "ROUTE_HUD"},
+		{"STASH", "UNKNOWN", "", "ROUTE_HUD"},
+	} {
+		f := &merchantFlow{merchantUI: merchantUI{root: root}, panel: "HUD"}
+		c := CallerFunc(func(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+			if id == "poe2/merchant-state" && f.hudChecks == 1 && f.clicks == 0 {
+				f.hudChecks++
+				return json.Marshal(snapshotObject{"processId": 7, "source": "resident-wgc", "capturedAt": f.stamp(), "panel": tc.panel, "state": tc.state, "inputMode": "KEYBOARD"})
+			}
+			if id == "poe2/merchant-sign" && in["kind"] == "DIALOGUE" && f.clicks == 0 {
+				reason := tc.dialogue
+				if reason == "UPPER" {
+					reason = "NO_MANAGE_ANCHOR"
+					if in["band"] == int64(1) {
+						reason = "MATCH"
+					}
+				}
+				return json.Marshal(snapshotObject{"processId": 7, "source": "resident-wgc", "capturedAt": f.stamp(), "matched": reason == "MATCH", "x": 0, "y": 0, "reason": reason, "candidates": 0, "bounds": []int{1656, 984, 352, 124}})
+			}
+			return f.Call(ctx, id, in)
+		})
+		report := &fixtureReporter{}
+		_, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, snapshotObject{"mode": "SHOP", "expectedProcessId": 7}, c, report)
+		var stages []string
+		for _, raw := range report.payloads {
+			var e struct{ Phase, Stage, State, Panel, InputMode string }
+			if json.Unmarshal(raw, &e) != nil {
+				t.Fatal(string(raw))
+			}
+			if e.Phase == "HUD_PROBE" {
+				stages = append(stages, e.Stage)
+				if e.Stage == "GUARD" && (e.State != tc.state || e.Panel != tc.panel || e.InputMode != "KEYBOARD") {
+					t.Fatal(e)
+				}
+			}
+		}
+		if strings.Join(stages, ",") != "ENTRY,GUARD" {
+			t.Fatal(stages, err)
+		}
+		if tc.want == "" {
+			if err != nil || f.panel != "SHOP" || f.clicks != 2 || f.signs != 3 {
+				t.Fatal(tc, err, f.panel, f.clicks, f.signs)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), tc.want) || f.clicks != 0 {
+			t.Fatal(tc, err, f.clicks)
 		}
 	}
 }

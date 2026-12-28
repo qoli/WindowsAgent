@@ -122,6 +122,66 @@
           "maximum": 724
         }
       }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "expected"
+      ],
+      "properties": {
+        "mode": {
+          "const": "QUICK_BAG"
+        },
+        "expected": {
+          "type": "array",
+          "minItems": 60,
+          "maxItems": 60,
+          "items": {
+            "enum": [
+              "EMPTY",
+              "OCCUPIED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "width",
+        "height",
+        "row",
+        "column"
+      ],
+      "properties": {
+        "mode": {
+          "enum": ["QUICK_BIND", "QUICK_BIND_NUMBER"]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        }
+      }
     }
   ]
 }

@@ -101,7 +101,7 @@ def prepare(request):
             limit = {"FRAGMENTS": 3, "SOCKETABLES": 5}.get(args["layout"], 0)
             require(number(args["section"], 1, limit), "UI_SECTION")
     if action == "poe2/merchant-route":
-        require(args["mode"] in ("STASH", "SHOP", "MANAGE"), "UI_MERCHANT_ROUTE")
+        require(args["mode"] in ("STASH", "SHOP", "MANAGE", "CHECK_HUD"), "UI_MERCHANT_ROUTE")
     if action == "poe2/cancel-merchant-editor":
         require(number(args["height"], 1, 4), "UI_MERCHANT_SIZE")
         menu = args.get("menuOpen", False)

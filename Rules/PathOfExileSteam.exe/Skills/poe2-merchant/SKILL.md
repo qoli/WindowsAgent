@@ -23,9 +23,11 @@ rarity. A unique name alone cannot identify a specific roll. Bind the
 full Ctrl+C fingerprint before placement. Use the postconditions for
 the chosen path below. Stop on any mismatch without replay.
 
-QUICK also accepts 2×4 rare bows (弓), 2×1 rare or magic belts (腰帶) and 2×3 magic body
-armour (胸甲). Magic (魔法) uses one full name line with an empty first
-section. Rare belts require a separate base line. Keep the exact fingerprint
+QUICK also accepts 2×4 rare bows (弓), 2×1 rare, magic or unique belts (腰帶),
+2×3 magic body armour (胸甲) and 1×1 magic rings (戒指) or amulets (項鍊).
+Magic jewels (珠寶) are excluded. Magic (魔法) uses one full name line
+and empty sections[0]. Rare and unique belts require a separate base line.
+Manual PREVIEW and APPLY retain their existing categories. Keep the exact fingerprint
 including all sections. Never infer a base or use a name alone.
 
 For a verified withdrawal with the item still in the bag, use
@@ -64,8 +66,39 @@ baseline, checks space and accepts just one newly occupied rectangle.
 Require COMPLETE audit, exactly one matching fingerprint at the delivered
 origin and dimensions, and unchanged occupancy elsewhere. A duplicate
 fingerprint, UNKNOWN baseline, missing evidence or changed grid stops
-the run. Leave other items in place. This mode is for stash listings only.
-Do not resume a failed preserveBag step via the sole-item listing path.
+the run. Leave other items in place. For an interrupted preserveBag listing, never repeat the batch or withdrawal.
+Only after VERIFIED withdrawal, WITHDRAWN and STASH_CLOSED followed by a
+failed merchant-route before APPLY_PENDING, use the
+[verified delivery continuation](../../Tools/README.md#verified-delivery-continuation).
+Confirm shop 6 open, no editor, empty hand and unchanged original items.
+Get a new COMPLETE backpack-audit and then a fresh native capture.
+Use Tools/harness.sh merchant-list QUICK with failedSequenceId (parent
+invocation) or failedSellId (single), auditInvocationId, exact delivered
+item, original price and confirmation QUICK_LIST_AT_PRICE inside inputs.
+No caller-supplied grid or soleItem override. Require the verified baseline
+restored and shop open after SUBMITTED. Stop on ambiguity or lost receipt.
+Never resubmit with another audit.
+
+If standalone QUICK already opened the price editor and stopped before
+typing, **never repeat QUICK placement**. Only on continuous exclusive
+control and an unchanged focused editor, follow
+[open QUICK editor](../../Tools/README.md#open-quick-editor).
+Reuse the original merchant-list request including any failedSequenceId
+or failedSellId, original audit, item and price. Replace capture with a
+fresh matched capture, add inputs.failedInvocationId (the failed QUICK)
+and change inputs.confirmation to CONFIRM_QUICK_EDITOR. Keep mode QUICK.
+Do not obtain another audit through the modal. Require original delivery,
+pre-key history, target icon, baseline, focus, currency and amount.
+Never use that typing branch after any digit intent. If the entire
+amount is already entered, use only the explicit
+[filled editor continuation](../../Tools/README.md#filled-quick-editor).
+Keep the original failedInvocationId for the initial QUICK. If a
+pre-key continuation subsequently typed the amount, also supply its
+filledInvocationId. Set confirmation to CONFIRM_FILLED_QUICK_EDITOR.
+Require exact complete digit history and live native digits. No digit
+is sent. Change currency only if necessary and recheck the quote.
+Stop on partial typing, any menu or confirm intent, ambiguity or lost
+receipt. Verify SUBMITTED, shop 6 and restored baseline.
 
 Use one merchant-sell request with the planned ordered item and price
 pairs. The Harness invokes poe2/merchant-sell once for one item or creates

@@ -68,6 +68,19 @@ class Sell(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
+    def test_preserved_quick_sequence(self):
+        self.req["preserveBag"] = True
+        orders = self.req["listings"]
+        orders.append(copy.deepcopy(orders[0]))
+        orders[2]["item"].update(column=3, width=2, fingerprint="3"*64)
+        prices = [("divine", 5), ("chaos", 50), ("divine", 2)]
+        for order, (currency, amount) in zip(orders, prices):
+            order["price"] = dict(currency=currency, amount=amount)
+        steps, _, _ = m.prepare(self.req)
+        self.assertEqual([(s["inputs"]["item"], s["inputs"]["price"]) for s in steps],
+                         [(o["item"], o["price"]) for o in orders])
+        self.assertTrue(all(s["inputs"]["preserveBag"] for s in steps))
+
     def test_prices(self):
         first, second = self.req["listings"]
         first["price"] = dict(currency="chaos", amount=1)

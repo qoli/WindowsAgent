@@ -80,6 +80,7 @@ class UI(unittest.TestCase):
     def test_dispatch(self):
         for action, args in [
             ("poe2/merchant-route", dict(mode="MANAGE")),
+            ("poe2/merchant-route", dict(mode="CHECK_HUD")),
             ("poe2/cancel-merchant-editor", dict(height=4)),
             ("poe2/cancel-merchant-editor", dict(height=1, menuOpen=True)),
             ("poe2/merchant-review", dict(target=dict(tab="6", row=7, column=5), height=3, modifier="CTRL")),

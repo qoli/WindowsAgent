@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 4,
+  "version": 5,
   "title": "Close an idle merchant shop and verify HUD",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

@@ -22,7 +22,7 @@ func TestMerchantTallQuickNumber(t *testing.T) {
 				}
 				return 0x934401
 			case x >= 1408:
-				return 0xece379
+				return merchantButtonPixel(x, true)
 			case y == 913 || y == 957:
 				return 0xd8c9a5
 			case x >= 985 && x < 998:

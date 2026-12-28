@@ -26,3 +26,7 @@ Each sample is one merchant-state CONTEXT frame. Require agreement of
 the merchant and panel classifiers on every sample, still using distinct
 frames for stability. Start the two-second window before the entire
 combined read. Events report cumulative elapsedMs.
+
+After a stable HUD pair check both merchant-sign dialogue bands read-only.
+A match or ambiguity stops without further input. Return the actual
+HUD observation timestamp, not the later dialogue observation time.

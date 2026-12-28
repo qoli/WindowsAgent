@@ -78,5 +78,13 @@ def main(ctx):
         state,p=pair(s)
     if state!="HUD":
         fail("MERCHANT_CLOSE_NO_HUD")
+    # A dialogue can coexist with an intact game HUD. Never dismiss it.
+    for band in [0,1]:
+        d=action.call(id="poe2/merchant-sign",inputs=dict(kind="DIALOGUE",band=band))
+        if d["processId"]!=s["pid"] or d["source"]!="resident-wgc" or instant(d["capturedAt"])<=instant(s["at"]):
+            fail("MERCHANT_CLOSE_EVIDENCE")
+        if d["matched"] or d["reason"]=="AMBIGUOUS":
+            fail("MERCHANT_CLOSE_DIALOGUE")
+        s["at"]=d["capturedAt"]
     event(s,"VERIFIED")
     return p

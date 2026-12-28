@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["expectedProcessId", "x", "y"],
+  "properties": {
+    "expectedProcessId": {"type":"integer","minimum":1,"maximum":4294967295},
+    "x": {"type":"integer","minimum":724,"maximum":2292},
+    "y": {"type":"integer","minimum":158,"maximum":1088}
+  },
+  "anyOf": [
+    {"properties":{"x":{"maximum":1660},"y":{"maximum":700}}},
+    {"properties":{"x":{"minimum":1356},"y":{"minimum":546}}}
+  ]
+}

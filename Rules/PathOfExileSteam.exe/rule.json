@@ -882,6 +882,15 @@
       },
       "registrableAs": []
     },
+    "poe2/merchant-route-aim": {
+      "path": "Actions/merchant-route-aim",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/merchant-interact": {
       "path": "Actions/merchant-interact",
       "runtime": "windows-pointer-action-v1",

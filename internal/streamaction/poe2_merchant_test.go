@@ -187,6 +187,24 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		case "rare-bow", "drift-bow", "ten-bow", "wrong-price-bow":
 			o["fields"] = []string{"弓", "稀有", "測試 弓"}
 			o["sections"] = [][]string{{"重弓"}, {"物理傷害: 20"}}
+		case "unique-belt", "missing-base-belt":
+			o["fields"] = []string{"腰帶", "傳奇", "測試傳奇"}
+			o["sections"] = [][]string{{"皮革腰帶"}, {"護甲: 20"}}
+			if u.fault == "missing-base-belt" {
+				o["sections"].([][]string)[0] = []string{}
+			}
+		case "magic-ring", "magic-amulet", "bad-ring", "copy-jewel":
+			kind := "戒指"
+			if u.fault == "magic-amulet" {
+				kind = "項鍊"
+			}
+			if u.fault == "copy-jewel" {
+				kind = "珠寶"
+			}
+			o["fields"] = []string{kind, "魔法", "測試的" + kind}
+			if u.fault != "bad-ring" {
+				o["sections"] = [][]string{{}, {"閃電抗性: 20"}}
+			}
 		case "rare-belt":
 			o["fields"] = []string{"腰帶", "稀有", "測試 腰帶"}
 		case "magic-belt", "magic-body", "bad-belt":
@@ -290,13 +308,16 @@ func TestMerchantList(t *testing.T) {
 		fault, want string
 		count       int
 	}{
-		{"", "LISTED", 4}, {"lower", "LISTED", 4}, {"small", "LISTED", 4}, {"unsupported", "LIST_UNSUPPORTED_ITEM", 0}, {"three", "LISTED", 4}, {"inside", "LISTED", 4}, {"bad-shape", "LIST_SHAPE", 0}, {"bad-fingerprint", "SOURCE_CHANGED", 0}, {"outside", "LIST_BAG_UNCERTAIN", 0}, {"empty-inside", "LIST_SOURCE_EMPTY", 0}, {"after-pick", "LIST_BAG_UNCERTAIN", 1}, {"after-list", "LIST_BAG_UNCERTAIN", 4},
+		{"", "LISTED", 4}, {"lower", "LISTED", 4}, {"small", "LISTED", 4}, {"magic-ring", "LIST_UNSUPPORTED_ITEM", 0}, {"magic-amulet", "LIST_UNSUPPORTED_ITEM", 0}, {"unique-belt", "LIST_BOUNDS", 0}, {"unsupported", "LIST_UNSUPPORTED_ITEM", 0}, {"three", "LISTED", 4}, {"inside", "LISTED", 4}, {"bad-shape", "LIST_SHAPE", 0}, {"bad-fingerprint", "SOURCE_CHANGED", 0}, {"outside", "LIST_BAG_UNCERTAIN", 0}, {"empty-inside", "LIST_SOURCE_EMPTY", 0}, {"after-pick", "LIST_BAG_UNCERTAIN", 1}, {"after-list", "LIST_BAG_UNCERTAIN", 4},
 		{"extra", "LIST_BAG_NOT_SINGLE", 0}, {"modal-bag", "LIST_EDITOR_BAG", 2}, {"post-swap", "LIST_TARGET_CONTENT", 4}, {"resume", "LISTED", 4}, {"slow", "EXPIRED_DIGIT", 2}, {"settle", "LISTED", 4}, {"vacancy-stuck", "EXPECTED_EMPTY_GOT_UNKNOWN", 0}, {"focus-stuck", "EXPECTED_FOCUSED_GOT_UNKNOWN", 2}, {"blink", "LISTED", 4}, {"dark", "CARET_TIMEOUT", 2}, {"unstable", "GOT_UNKNOWN", 2}, {"note", "LISTED", 4}, {"note-changed", "TARGET_CONTENT", 4}, {"note-extra", "TARGET_CONTENT", 4}, {"preview", "PLANNED", 0}, {"swap", "SOURCE_CHANGED", 0}, {"pid", "STALE", 0}, {"full", "EXPECTED_EMPTY", 0}, {"bag", "PICK_DELTA", 1}, {"currency", "OCR_CURRENCY", 2}, {"changed", "OCR_CURRENCY", 3}, {"digit", "EXPECTED_ONE", 3}, {"lost", "lost receipt", 4}, {"other", "TARGET_CONTENT", 4}, {"ask", "REVIEW_MISMATCH", 4}, {"multi", "NOTE_MISSING", 4}, {"missing", "TARGET_CONTENT", 4}, {"existing-note", "UNSUPPORTED_ITEM", 0}, {"suffix", "NOTE_INVALID", 4}, {"wrong-amount", "REVIEW_MISMATCH", 4}, {"wrong-ask-currency", "REVIEW_MISMATCH", 4},
 	} {
 		t.Run(tc.fault, func(t *testing.T) {
 			u := &merchantUI{root: root, fault: tc.fault, height: 2, amount: 1}
 			width := 2
-			if tc.fault == "small" || tc.fault == "unsupported" {
+			if tc.fault == "unique-belt" {
+				u.height = 1
+			}
+			if tc.fault == "small" || tc.fault == "unsupported" || tc.fault == "magic-ring" || tc.fault == "magic-amulet" {
 				u.height = 1
 				u.amount = 3
 				width = 1
@@ -309,7 +330,7 @@ func TestMerchantList(t *testing.T) {
 				u.amount = 2
 			}
 			in := snapshotObject{"mode": "PREVIEW", "expectedProcessId": 7, "modifier": "CTRL", "auditInvocationId": "act_audit", "item": snapshotObject{"inventoryRow": 1, "inventoryColumn": 1, "width": width, "height": u.height, "fingerprint": vendorDigest}, "target": snapshotObject{"tab": "6", "row": 1, "column": 5}, "price": snapshotObject{"currency": "exalted", "amount": u.amount}}
-			if tc.fault != "preview" {
+			if tc.fault != "preview" && tc.fault != "magic-amulet" {
 				in["mode"] = "APPLY"
 				in["confirmation"] = "LIST_ONE_FOR_EXALTED"
 				in["previewInvocationId"] = "act_preview"
@@ -428,6 +449,7 @@ func TestMerchantReview(t *testing.T) {
 }
 
 type merchantCloseUI struct {
+	dialogue      string
 	delay, native time.Duration
 	slowSecond    bool
 	snapshotUI
@@ -439,6 +461,11 @@ type merchantCloseUI struct {
 func (u *merchantCloseUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
 	o := snapshotObject{"processId": 7, "source": "resident-wgc", "capturedAt": u.stamp()}
 	switch id {
+	case "poe2/merchant-sign":
+		if in["kind"] != "DIALOGUE" {
+			return nil, fmt.Errorf("unexpected sign")
+		}
+		o["matched"], o["reason"] = u.dialogue == "MATCH", u.dialogue
 	case "poe2/merchant-state":
 		if in["mode"] != "CONTEXT" || len(u.states) == 0 {
 			return nil, fmt.Errorf("unexpected observation %v", in)
@@ -497,6 +524,18 @@ func TestMerchantClose(t *testing.T) {
 		out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, snapshotObject{"expectedProcessId": 7, "after": "1970-01-01T00:16:40Z", "cursor": "CLEAR_FOOTER"}, u, &fixtureReporter{})
 		if (err == nil) != tc.ok || u.clicks != tc.clicks || u.panels != tc.panels {
 			t.Errorf("%s %s %v clicks %d panels %d", tc.states, out, err, u.clicks, u.panels)
+		}
+	}
+}
+
+func TestMerchantCloseRejectsDialogue(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg := loadPoE2Stream(t, "close-merchant")
+	for _, reason := range []string{"MATCH", "AMBIGUOUS"} {
+		u := &merchantCloseUI{states: strings.Fields("SHOP SHOP HUD HUD"), root: root, dialogue: reason}
+		_, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, snapshotObject{"expectedProcessId": 7, "after": "1970-01-01T00:16:40Z", "cursor": "CLEAR_FOOTER"}, u, &fixtureReporter{})
+		if err == nil || !strings.Contains(err.Error(), "MERCHANT_CLOSE_DIALOGUE") || u.clicks != 1 || u.panels != 0 {
+			t.Fatal(err, u.clicks, u.panels)
 		}
 	}
 }
@@ -564,14 +603,17 @@ func (u *priceUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 				u.delay += 2783 * time.Millisecond
 			}
 			boxes := []snapshotObject{textBox(30, 130, 50, labels[u.want]), textBox(30, 175, 50, "崇高石")}
-			if u.fault == "down-menu" {
+			if u.fault == "down-menu" || u.fault == "belt-filled" {
 				boxes = []snapshotObject{textBox(34, 362, 50, "混沌石"), textBox(34, 332, 50, "神聖石"), textBox(34, 212, 50, "崇高石"), textBox(215, 362, 50, "混沌石")}
 			}
 			if u.fault == "duplicate-menu" {
 				boxes = append(boxes, textBox(30, 220, 50, labels[u.want]))
 			}
+			if u.fault == "jitter" && u.menu == 2 {
+				boxes[0] = textBox(31, 131, 50, labels[u.want])
+			}
 			if u.fault == "drift-menu" && u.menu == 2 {
-				boxes[0] = textBox(30, 132, 50, labels[u.want])
+				boxes[0] = textBox(30, 138, 50, labels[u.want])
 			}
 			r["regions"] = boxes
 		} else {
@@ -621,12 +663,12 @@ func (u *priceUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 			}
 			switch in["x"] {
 			case int64(1026):
-				if u.menu != 0 || in["y"] != int64(653) {
+				if u.menu != 0 || in["y"] != int64(map[int]int{1: 647, 2: 653}[u.height]) {
 					return nil, fmt.Errorf("wrong dropdown")
 				}
 			case int64(847), int64(851):
 				x, y := int64(847), int64(565)
-				if u.fault == "down-menu" {
+				if u.fault == "down-menu" || u.fault == "belt-filled" {
 					x, y = 851, 797
 				}
 				if u.menu != 2 || in["x"] != x || in["y"] != y {
@@ -683,6 +725,7 @@ func TestMerchantPrices(t *testing.T) {
 		{"chaos", 2, "expired-menu", "2", "LIST_EXPIRED_CURRENCY_PENDING", 0, 0},
 		{"chaos", 2, "expired-after-menu", "2", "LIST_EXPIRED_CURRENCY_PENDING", 0, 0},
 		{"chaos", 1, "duplicate-menu", "1", "LIST_MENU_OPTION", 0, 0},
+		{"chaos", 1, "jitter", "1", "LISTED", 1, 1},
 		{"chaos", 1, "drift-menu", "1", "LIST_MENU_CHANGED", 0, 0},
 		{"divine", 150, "unchanged", "150", "LIST_OCR_CURRENCY", 1, 0},
 	} {
@@ -790,5 +833,111 @@ func TestMerchantReviewBoundedReads(t *testing.T) {
 		if (e == nil) != (tc.want == "OBSERVED") || !strings.Contains(string(out)+fmt.Sprint(e), tc.want) || u.copies != tc.copies || u.reads != len(u.states) || u.commands != 0 {
 			t.Fatal(tc, u.reads, u.copies, string(out), e)
 		}
+	}
+}
+
+type quickEditorUI struct{ priceUI }
+
+func (u *quickEditorUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	switch id {
+	case "poe2/merchant-state":
+		mode := in["mode"]
+		if mode == "QUICK_EDITOR" {
+			in["mode"] = "EDITOR"
+			break
+		}
+		state := "UNKNOWN"
+		switch mode {
+		case "QUICK_BAG":
+			mask := in["expected"].([]any)
+			if mask[0] == "OCCUPIED" && mask[59] == "OCCUPIED" && u.fault != "grid" {
+				state = "OCCUPIED"
+			}
+		case "QUICK_BIND_NUMBER":
+			digits := u.typed
+			if u.fault == "changed-number" && u.selected == 1 {
+				digits = "6"
+			}
+			return json.Marshal(snapshotObject{"processId": 7, "source": "resident-wgc", "capturedAt": u.stamp(), "state": fmt.Sprintf("LEN%d", len(digits)), "digits": digits})
+		case "QUICK_BIND":
+			if in["row"] == int64(1) && in["column"] == int64(1) && u.fault != "icon" {
+				state = "CARET"
+			}
+		case "PAGE":
+			state = "SHOP"
+		}
+		return json.Marshal(snapshotObject{"processId": 7, "source": "resident-wgc", "capturedAt": u.stamp(), "state": state})
+	case "poe2/inventory-grid":
+		raw, err := u.priceUI.Call(ctx, id, in)
+		if err != nil {
+			return nil, err
+		}
+		var r snapshotObject
+		if err = json.Unmarshal(raw, &r); err != nil {
+			return nil, err
+		}
+		if u.fault != "post" {
+			r["cells"].([]any)[59] = "OCCUPIED"
+		}
+		return json.Marshal(r)
+	case "poe2/merchant-quick-click", "poe2/gear-copy", "poe2/stash-withdraw", "poe2/stash-footprint":
+		return nil, fmt.Errorf("unexpected replay %s", id)
+	}
+	return u.priceUI.Call(ctx, id, in)
+}
+
+func TestMerchantQuickEditorContinuation(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg := loadPoE2Stream(t, "merchant-list")
+	for _, tc := range []struct {
+		fault, want string
+		confirmed   int
+	}{{"", "SUBMITTED", 1}, {"icon", "EXPECTED_FOCUSED", 0}, {"grid", "LIST_EDITOR_BAG", 0}, {"currency", "LIST_OCR_CURRENCY", 0}, {"post", "LIST_BAG_POST", 1}, {"fingerprint", "LIST_EDITOR_BINDING", 0}, {"filled", "SUBMITTED", 1}, {"belt-filled", "SUBMITTED", 1}, {"same-price", "SUBMITTED", 1}, {"changed-number", "EXPECTED_5_GOT_6", 0}, {"wrong-filled", "EXPECTED_5_GOT_6", 0}} {
+		t.Run(tc.fault, func(t *testing.T) {
+			u := &quickEditorUI{priceUI: priceUI{merchantUI: merchantUI{root: root, height: 2, amount: 5, commands: 2, fault: tc.fault}, currency: "exalted", want: "divine"}}
+			base := make([]any, 60)
+			for i := range base {
+				base[i] = "EMPTY"
+			}
+			base[59] = "OCCUPIED"
+			source := snapshotObject{"fields": []any{"鞋子", "稀有", "name"}, "sections": []any{[]any{"base"}, []any{"mod"}}, "fingerprint": vendorDigest}
+			in := snapshotObject{"mode": "QUICK", "confirmation": "CONFIRM_QUICK_EDITOR", "modifier": "CTRL", "expectedProcessId": 7, "failedInvocationId": "act_failure", "inlineAuditAt": "1970-01-01T00:00:00Z", "reviewedAt": "1970-01-01T00:00:00Z", "originalCurrency": "exalted", "bagBaseline": base, "sourceItem": source, "item": snapshotObject{"inventoryRow": 1, "inventoryColumn": 1, "width": 2, "height": 2, "fingerprint": vendorDigest}, "price": snapshotObject{"amount": 5, "currency": "divine"}}
+			if tc.fault == "currency" {
+				in["originalCurrency"] = "chaos"
+			}
+			if tc.fault == "fingerprint" {
+				source["fingerprint"] = strings.Repeat("b", 64)
+			}
+			filled := tc.fault == "filled" || tc.fault == "changed-number" || tc.fault == "wrong-filled" || tc.fault == "same-price"
+			if filled {
+				u.typed = "5"
+				in["confirmation"] = "CONFIRM_FILLED_QUICK_EDITOR"
+				if tc.fault == "wrong-filled" {
+					u.typed = "6"
+				}
+				if tc.fault == "same-price" {
+					u.currency = "divine"
+					in["originalCurrency"] = "divine"
+				}
+			}
+			if tc.fault == "belt-filled" {
+				filled = true
+				u.typed = "50"
+				u.amount = 50
+				u.height = 1
+				u.currency = "divine"
+				u.want = "chaos"
+				in["confirmation"] = "CONFIRM_FILLED_QUICK_EDITOR"
+				in["originalCurrency"] = "divine"
+				in["price"] = snapshotObject{"amount": 50, "currency": "chaos"}
+				source["fields"] = []any{"腰帶", "傳奇", "name"}
+				in["item"].(snapshotObject)["height"] = 1
+			}
+			before := u.typed
+			out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, u, &fixtureReporter{})
+			if !strings.Contains(string(out)+fmt.Sprint(err), tc.want) || u.confirmed != tc.confirmed || ((filled || tc.confirmed == 0) && u.typed != before) || (tc.fault == "same-price" && u.menu != 0) || (err == nil) != (tc.want == "SUBMITTED") {
+				t.Fatal(string(out), err, u.typed, u.confirmed)
+			}
+		})
 	}
 }

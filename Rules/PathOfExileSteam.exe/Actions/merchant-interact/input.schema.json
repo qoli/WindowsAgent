@@ -61,7 +61,7 @@
         },
         "y": {
           "type": "integer",
-          "minimum": 714,
+          "minimum": 651,
           "maximum": 848
         }
       }
