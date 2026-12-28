@@ -57,8 +57,8 @@ def main(ctx):
                     recognitionConfidence=r["recognitionConfidence"], detectionConfidence=r["detectionConfidence"])
         lines.append(line)
         key = normalize(r["text"])
-        if a["region"] in ["DIALOGUE","NAMEPLATES"] and (
-            min(xs)<=0 or min(ys)<=0 or max(xs)>=w-1 or max(ys)>=h-1):
+        # A cropped 公會倉庫 suffix may be a confident exact 倉庫 match.
+        if min(xs)<=0 or min(ys)<=0 or max(xs)>=w-1 or max(ys)>=h-1:
             clipped[key] = True
         by_text.setdefault(key, []).append(line)
     matches = []

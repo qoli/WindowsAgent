@@ -18,5 +18,7 @@ again on the same frame with the w480 line profile to preserve aspect ratio.
 Only the refined text and confidence are used for that box (refined=true).
 All returned geometry is native. Other regions use native sampling.
 
-For NAMEPLATES and DIALOGUE, a matching box touching any image edge is
-UNCERTAIN. Multiple matching lines remain AMBIGUOUS.
+In every crop a single matching box touching any image edge is UNCERTAIN.
+For example, a clipped 公會倉庫 may leave only 倉庫 visible. Keep all lines
+in the observation. Multiple matching lines remain AMBIGUOUS even if one
+touches the edge.
