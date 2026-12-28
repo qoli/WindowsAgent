@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 )
 
-const buyerStrategy = "affix-weights-v2"
+const buyerStrategy = "affix-weights-v3"
 
 type affixRank struct {
 	Key   string `json:"key"`
@@ -121,7 +121,7 @@ func validContinuation(plan []appraisalStep, n int, r Response) bool {
 	return lower && higher
 }
 
-var modifierKey = regexp.MustCompile(`^[xcfr][0-9]{1,10}$`)
+var modifierKey = regexp.MustCompile(`^([xcfrde][0-9]{1,10}|x448592698\|[1-9][0-9]{0,2})$`)
 
 func sourceKey(key string) bool {
 	return modifierKey.MatchString(key) && key[0] != 'x'
@@ -183,11 +183,11 @@ func (step appraisalStep) valid(buyer bool) bool {
 				sources++
 			}
 		}
-		if sources > 6 {
+		if sources > 8 {
 			return false
 		}
 		if sources > 0 {
-			detailLimit = 112
+			detailLimit = 136
 		}
 		limit = 4 + sources
 	}

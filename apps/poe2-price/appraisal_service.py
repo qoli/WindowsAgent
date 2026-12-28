@@ -8,7 +8,16 @@ import re
 from threading import Event
 import time
 
-from appraisal import NUMBER, PREFIX, STRATEGY, Vocabulary, domain_of, plan, require
+from appraisal import (
+    NUMBER,
+    PREFIX,
+    STAT,
+    STRATEGY,
+    Vocabulary,
+    domain_of,
+    plan,
+    require,
+)
 from weights import WeightTable
 
 MODES = ("appraise", "appraise-round")
@@ -40,18 +49,23 @@ def _modifiers(item):
         "craftedMods",
         "fracturedMods",
         "desecratedMods",
+        "enchantMods",
     ):
         rows = item.get(group, [])
         require(isinstance(rows, list))
         for mod in rows:
             require(isinstance(mod, dict))
             domain = mod.get("domain")
-            if domain not in PREFIX and domain != "desecrated":
+            require(domain is None or isinstance(domain, str))
+            if domain not in PREFIX:
                 continue
-            m = re.fullmatch(
-                rf"(?:stat\.)?{domain}\.stat_([0-9]{{1,10}})", mod.get("hash") or ""
-            )
-            if not m:
+            stat = mod.get("hash")
+            require(stat is None or isinstance(stat, str))
+            m = STAT.fullmatch((stat or "").removeprefix("stat."))
+            if not m or m[1] != domain:
+                continue
+            key = PREFIX[domain] + m[2]
+            if domain_of(key) != domain:
                 continue
             if group != "explicitMods":
                 require(group == domain + "Mods")
@@ -63,7 +77,9 @@ def _modifiers(item):
                     for d in ("crafted", "desecrated", "fractured")
                 )
             )
-            yield PREFIX.get(domain, "d") + m[1], mod.get("description") or ""
+            description = mod.get("description")
+            require(description is None or isinstance(description, str))
+            yield key, description or ""
 
 
 def _number(item, key, *, flat=False):
@@ -180,7 +196,7 @@ class Comparison:
         if missing:
             return "otherDomain"
         for key in required:
-            if self.rolls[key].source:
+            if self.rolls[key].source or "|" in key:
                 n = _number(item, key, flat=self.rolls[key].flat)
                 require(n is not None and n >= self.fields[key])
         return "extra" if extra else ""

@@ -86,7 +86,8 @@ def appraisal_index(data, entries):
     domains = {
         group["id"]: modifier_index(group["id"], group["entries"], lines)
         for group in groups
-        if group["id"] in ("explicit", "crafted", "fractured", "rune")
+        if group["id"]
+        in ("explicit", "crafted", "fractured", "rune", "desecrated", "enchant")
     }
     return {
         "revision": COMMIT,
@@ -104,6 +105,28 @@ def modifier_index(domain, entries, lines):
         trade = entry.get("trade") or {}
         ids = (trade.get("ids") or {}).get(domain) or []
         ref = entry.get("ref") or ""
+        # A Prism of Belief skill is a distinct trade ID, not a free-text
+        # option or a generic skill level. Require both pinned tables.
+        if (
+            domain == "explicit"
+            and entry.get("better") == 1
+            and ref == "# to Level of all # Skills"
+            and trade
+            == {"ids": {"explicit": ["explicit.stat_448592698"]}, "option": True}
+        ):
+            for m in entry.get("matchers", []):
+                if set(m) != {"string", "value"} or type(m["value"]) is not int:
+                    continue
+                stat = f"{ids[0]}|{m['value']}"
+                title = official.get(stat, "")
+                template = m["string"]
+                if (
+                    1 <= m["value"] <= 999
+                    and re.fullmatch(r"全部[\u3400-\u9fff]{1,40}技能#等級", template)
+                    and re.fullmatch(r"\+# to Level of all .+ Skills", title)
+                ):
+                    pool.setdefault(template, set()).add((stat, "", title))
+            continue
         if (
             not ids
             or set(trade) != {"ids"}
@@ -112,9 +135,9 @@ def modifier_index(domain, entries, lines):
         ):
             continue
         # The pinned Hant entry still uses an older English name. Verify
-        # both texts AND the exact rune ID before admitting this alias.
+        # both texts AND the exact domain and ID before admitting this alias.
         if (
-            ids == ["rune.stat_2463230181"]
+            ids in (["rune.stat_2463230181"], ["explicit.stat_2463230181"])
             and ref == "#% Surpassing chance to fire an additional Arrow"
             and official.get(ids[0])
             == "Bow Attacks have #% Surpassing chance to fire an additional Projectile"
@@ -184,7 +207,16 @@ def prepare(source, dest):
         entry["type"]: group["id"]
         for group in groups
         if group["id"]
-        in {"weapon", "armour", "accessory", "flask", "map", "jewel", "sanctum"}
+        in {
+            "weapon",
+            "armour",
+            "accessory",
+            "flask",
+            "map",
+            "jewel",
+            "sanctum",
+            "wombgift",
+        }
         for entry in group["entries"]
         if not entry.get("name") and entry.get("type")
     }
@@ -206,7 +238,7 @@ def prepare(source, dest):
     vocabulary = appraisal_index(data, entries)
     if len(vocabulary["modifiers"]) < 250 or any(
         not vocabulary["sources"].get(domain)
-        for domain in ("crafted", "fractured", "rune")
+        for domain in ("crafted", "fractured", "rune", "desecrated", "enchant")
     ):
         raise ValueError("Incomplete appraisal vocabulary")
     (dest / "appraisal.json").write_text(

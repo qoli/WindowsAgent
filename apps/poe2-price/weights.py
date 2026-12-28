@@ -66,7 +66,7 @@ def kind(roll):
         return "level"
     if any(word in t for word in DROP):
         return "incidental"
-    if "友方" in t:
+    if "友方" in t or "盟友" in t:
         return "ally"
     if "召喚物" in t or "幽影" in t:
         return "minion"
@@ -112,9 +112,22 @@ def kind(roll):
         return "mark"
     if "你身上" in t or "門檻" in t:
         return "incidental"
-    if "異常狀態" in t or any(
-        s in t
-        for s in ("感電", "冰凍累積", "中毒", "穿刺", "點燃", "冰緩", "易燃", "流血")
+    if (
+        t == "擊中時有#%機率造成癱瘓"
+        or "異常狀態" in t
+        or any(
+            s in t
+            for s in (
+                "感電",
+                "冰凍累積",
+                "中毒",
+                "穿刺",
+                "點燃",
+                "冰緩",
+                "易燃",
+                "流血",
+            )
+        )
     ):
         return "ailment"
     if "施法速度" in t or "施放速度" in t:
@@ -260,7 +273,7 @@ class WeightTable:
             item.unique
             or not item.advanced
             or roll.key in PANEL
-            or roll.source in ("rune", "crafted")
+            or roll.source not in (None, "fractured")
         ):
             return 0, 0
         ladders = self.families.get((item.pool, roll.template), ())
@@ -296,7 +309,7 @@ class WeightTable:
         base = self.scores[role][column(item)]
         if (
             not item.unique
-            and roll.source not in ("rune", "crafted")
+            and roll.source in (None, "fractured")
             and role not in ("unknown", "incidental", "component")
         ):
             base = self.overrides.get((item.pool, roll.template), base)

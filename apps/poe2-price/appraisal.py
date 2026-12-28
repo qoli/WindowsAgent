@@ -8,14 +8,30 @@ import re
 import time
 import unicodedata
 
-STRATEGY = "affix-weights-v2"
+STRATEGY = "affix-weights-v3"
 INDEX_REVISION = "7df7e0d468a8b220b6aaeb7d6af0507bb4c1290d"
-PREFIX = {"explicit": "x", "crafted": "c", "fractured": "f", "rune": "r"}
+PREFIX = {
+    "explicit": "x",
+    "crafted": "c",
+    "fractured": "f",
+    "rune": "r",
+    "desecrated": "d",
+    "enchant": "e",
+}
 DOMAIN = {p: d for d, p in PREFIX.items()}
-SOURCE_LABELS = {"crafted": "工藝", "fractured": "破裂", "rune": "符文"}
-STAT = re.compile(r"(explicit|crafted|fractured|rune)\.stat_([0-9]{1,10})")
-MODIFIER_KEY = re.compile(r"[xcfr][0-9]{1,10}")
-MAX_SOURCES = 6
+SOURCE_LABELS = {
+    "crafted": "工藝",
+    "fractured": "破裂",
+    "rune": "符文",
+    "desecrated": "褻瀆",
+    "enchant": "汙染附魔",
+}
+STAT = re.compile(
+    r"(explicit|crafted|fractured|rune|desecrated|enchant)\.stat_([0-9]{1,10}|448592698\|[1-9][0-9]{0,2})"
+)
+MODIFIER_KEY = re.compile(r"[xcfrde][0-9]{1,10}|x448592698\|[1-9][0-9]{0,2}")
+MAX_SOURCES = 8
+SOURCE_DETAIL_LIMIT = 136
 
 
 def domain_of(key):
@@ -97,7 +113,13 @@ _INCIDENTAL = {
     "每個被擊殺的敵人,獲得#生命",
     "每個被擊殺的敵人,獲得#魔力",
 }
+# This roll benefits enemies. A minimum would select a worse item.
+_REVERSE = {"在你存在範圍內的敵人獲得等同於#%傷害的額外混沌傷害"}
 _LABELS = {
+    "增加#%盟友的攻擊速度": "盟友攻速",
+    "擊中時有#%機率造成癱瘓": "擊中癱瘓",
+    "投射物有#%機率從地形額外連鎖一次": "地形額外連鎖",
+    "加快#%你造成的點燃造成傷害的速度": "點燃加速",
     "#全部攻擊技能等級": "攻擊技能",
     "增加#%攻擊元素傷害": "攻擊元素傷",
     "可以有#個額外工藝詞綴": "工藝位",
@@ -115,6 +137,23 @@ _LABELS = {
     "增加#%魔力回復率": "回魔率",
     "增加#%法術暴擊率": "法暴率",
     "增加#%找到的物品稀有度": "物品稀有度",
+    "增加#%你以暴擊施加之傷害型異常狀態的幅度": "暴擊傷害型異常幅度",
+    "增加等同於你#%最大能量護盾的異常狀態門檻": "能盾轉異常門檻",
+    "當你獲得一顆狂怒球時,有#%機率獲得一顆額外的狂怒球": "獲得額外狂怒球機率",
+    "處於你存在範圍中的友方每秒回復#生命": "友方每秒回復生命",
+    "每當你使用號令技能時,有#%滿溢機率獲得一層傀儡大師": "號令獲傀儡大師滿溢",
+    "在你存在範圍內的友方獲得等同於#%傷害的額外混沌傷害": "友方額外混沌傷害",
+    "獲得等同於最大生命#%的額外最大能量護盾": "生命轉額外能盾",
+    "對被點燃敵人偷取#%物理攻擊傷害為生命": "點燃敵人物攻偷取生命",
+    "處於你存在範圍中的友方增加#%暴擊傷害加成": "友方暴傷",
+    "攻擊獲得等同於物理傷害#%的額外混沌傷害": "攻擊物理額外混沌",
+    "增加#%處於你存在範圍中的友方所造成的傷害": "友方傷害",
+    "當你擊殺一名敵人時,有#%機率開始能量護盾充能": "擊殺啟動能盾充能",
+    "#你可以在目標身上施加的最大穿刺數量": "目標最大穿刺數",
+    **{
+        "處於你存在範圍中的友方造成#至#額外攻擊" + e + "傷害": "友方攻擊" + e + "傷害"
+        for e in ["物理", "冰冷", "火焰", "閃電"]
+    },
 }
 
 
@@ -216,7 +255,7 @@ def _roll(index, text, group, category, domain="explicit"):
         return None
     template, values, tokens = parsed
     spec = index.get(template)
-    if not spec:
+    if not spec or template in _REVERSE:
         return None
     stat = _stat(spec, template, group, category)
     if not stat:
@@ -231,7 +270,9 @@ def _roll(index, text, group, category, domain="explicit"):
     ).replace("#", "").replace("全部", "")
     if flat:
         label = label.replace("附加至", "").replace("傷害", "") + "均傷"
-    if not label or len(label) > 16:
+    # The vocabulary already bounds templates. The planner checks the
+    # complete displayed step after ranking, independently of stat identity.
+    if not label:
         return None
     if domain != "explicit":
         label = SOURCE_LABELS[domain] + label
@@ -276,6 +317,7 @@ class Vocabulary:
                 for stat in (spec["stat"], spec["local"] or spec["stat"]):
                     m = STAT.fullmatch(stat)
                     require(m and m[1] == domain)
+                    require(domain_of(PREFIX[domain] + m[2]) == domain)
                     if "to Level of" in spec["ref"]:
                         self.level_keys.add(PREFIX[domain] + m[2])
 
@@ -348,6 +390,8 @@ class Vocabulary:
                 # Only a tagged game copy can claim a special market domain.
                 # Never fall back to the explicit interpretation of a failed match.
                 require(req["source"] == "clipboard")
+                if kind == "enchant":
+                    require(req["corrupted"])
                 roll = _roll(self.sources[kind], text, group, category, kind)
                 require(roll is not None)
                 parsed.append(roll)

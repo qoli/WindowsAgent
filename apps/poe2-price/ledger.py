@@ -417,10 +417,12 @@ class Ledger:
     def reviewed(self, token, at, details):
         """Independently reproduce the display band in the observed currency epoch."""
         plan = details.get("planId")
-        spread = details.get("strategy") in (
+        strategy = details.get("strategy", "")
+        spread = strategy in (
             "buyer-v2",
             "affix-weights-v1",
             "affix-weights-v2",
+            "affix-weights-v3",
         )
         offers = details.get("offers") or []
         sampled = details.get("sampledAt")
@@ -430,8 +432,7 @@ class Ledger:
             or not ID.fullmatch(plan)
             or not isinstance(offers, list)
             or len(offers) > (10 if spread else 5)
-            or details.get("strategy", "")
-            not in ("", "buyer-v2", "affix-weights-v1", "affix-weights-v2")
+            or (not spread and strategy != "")
             or type(reused) is not bool
             or (
                 sampled is not None
@@ -448,6 +449,7 @@ class Ledger:
         rates_at = details.get("ratesAt")
         rates = details.get("rates") or {}
         comparable, values, superior = 0, [], []
+        native = {}
         for offer in offers:
             extra, repeat, better, unknown, different = (
                 offer.get(k, offer.get(k[0].upper() + k[1:], False))
@@ -475,6 +477,7 @@ class Ledger:
             rate = 1 if code == "divine" else rates.get(code) if rates_at else None
             if positive(rate):
                 values.append(amount * rate)
+                native.setdefault(code, []).append((amount, rate, better))
                 if better:
                     superior.append(values[-1])
         band = (None, None, None)
@@ -500,8 +503,23 @@ class Ledger:
                     and sorted(set(ranks)) == ranks
                 ):
                     raise ValueError("invalid price sample ranks")
+            if strategy == "affix-weights-v3":
+                # Recompute from raw amounts and independently marked sellers,
+                # never from the display or an aggregate converted cap.
+                values = []
+                for group in native.values():
+                    better_asks = sorted(n for n, _, better in group if better)
+                    cap = (
+                        better_asks[2]
+                        if len(group) >= 5 and len(better_asks) >= 3
+                        else math.inf
+                    )
+                    values.extend(min(n, cap) * rate for n, rate, _ in group)
+                ceiling = math.inf
+            else:
+                # Replaying an earlier journal must preserve its valuation.
+                ceiling = sorted(superior)[1] if len(superior) >= 2 else math.inf
             values.sort()
-            ceiling = sorted(superior)[1] if len(superior) >= 2 else values[-1]
 
             def quartile(q):
                 i, remainder = divmod((len(values) - 1) * q, 4)
@@ -604,7 +622,7 @@ class Ledger:
              AND ((coalesce(provider,'') NOT LIKE '智能比價%' AND coalesce(provider,'') NOT LIKE '詞綴比價%') OR a.sampled_us BETWEEN ? AND ?)
              AND (coalesce(provider,'') NOT LIKE '詞綴比價%' OR EXISTS (
                  SELECT 1 FROM responses p WHERE p.event_id=s.response_id
-                 AND json_extract(p.details_json,'$.strategy')='affix-weights-v2'))
+                 AND json_extract(p.details_json,'$.strategy')='affix-weights-v3'))
              AND coalesce(rarity,'')<>'quest' AND price IS NOT NULL AND title IS NOT NULL
              ORDER BY display_us DESC,observed_us DESC,check_id DESC LIMIT 1""",
             (

@@ -59,7 +59,7 @@ def build(
 ):
     require(
         isinstance(req, dict)
-        and set(req) - {"name", "anyCorruption", "trial", "gemLevel"}
+        and set(req) - {"name", "anyCorruption", "trial", "gemLevel", "wombgift"}
         == {
             "id",
             "at",
@@ -85,6 +85,32 @@ def build(
             and req["filters"] is None
             and reviewed is None
         )
+    if "wombgift" in req or req["base"].endswith(" Wombgift"):
+        require(reviewed is None and rarity == "currency")
+        require(req["base"].endswith(" Wombgift") and req["base"] in known)
+        require(not ({"trial", "name", "anyCorruption", "gemLevel"} & req.keys()))
+        require(
+            req["filters"] is None
+            and req["corrupted"] is False
+            and req["unidentified"] is False
+        )
+        spec = req.get("wombgift")
+        require(isinstance(spec, dict) and set(spec) == {"level", "hiveblood"})
+        level, blood = spec["level"], spec["hiveblood"]
+        require(type(level) is int and 1 <= level <= 100)
+        require(type(blood) is int and 1 <= blood <= 999999)
+        return {
+            "league": league,
+            "query": {
+                "status": {"option": "securable"},
+                "type": req["base"],
+                "filters": {
+                    "type_filters": {"filters": {"ilvl": {"min": level, "max": level}}}
+                },
+            },
+            "limit": 10,
+            "sort": {"price": "asc"},
+        }
     if "trial" in req or req["base"] in TRIAL_BASES:
         require(reviewed is None and rarity == "currency")
         require(req["base"] in TRIAL_BASES and req["base"] in known)
@@ -231,14 +257,13 @@ def gem_matches(item, base, level):
     return levels == [[str(level)]] or (level == 20 and levels == [["20 (Max)"]])
 
 
-def trial_matches(item, base, spec):
-    """Exact area is server-filtered. Check the trial properties on each listing."""
+def _listing_fields(item, base):
     require(
         isinstance(item, dict)
         and item.get("baseType") == base
         and item.get("typeLine") == base
     )
-    require(not item.get("corrupted") and not item.get("explicitMods"))
+    require(not item.get("corrupted"))
     fields = {}
     require(isinstance(item.get("properties"), list))
     for prop in item["properties"]:
@@ -249,6 +274,35 @@ def trial_matches(item, base, spec):
             isinstance(values, list) and len(values) == 1 and isinstance(values[0], str)
         )
         fields[label] = values[0]
+    return fields
+
+
+def wombgift_matches(item, base, spec):
+    """Only the level is server-filtered. A missing cost is not a match."""
+    fields = _listing_fields(item, base)
+    require(item.get("identified") is True and item.get("frameType") == 5)
+    require(type(item.get("ilvl")) is int and item["ilvl"] == spec["level"])
+    cost = "Requires {0} [Hiveblood]"
+    require(set(fields) == {"Item Level", cost})
+    require(fields["Item Level"] == str(spec["level"]))
+    require(re.fullmatch(r"[1-9][0-9]{0,5}", fields[cost]))
+    mods = item.get("explicitMods")
+    require(
+        isinstance(mods, list)
+        and len(mods) == 1
+        and isinstance(mods[0], dict)
+        and isinstance(mods[0].get("description"), str)
+        and re.fullmatch(
+            r"Can grow into .+ on the Genesis Tree", mods[0]["description"]
+        )
+    )
+    return fields[cost] == str(spec["hiveblood"])
+
+
+def trial_matches(item, base, spec):
+    """Exact area is server-filtered. Check the trial properties on each listing."""
+    fields = _listing_fields(item, base)
+    require(not item.get("explicitMods"))
     require(set(fields) - {""} == {"Area Level", "Number of Trials"})
     require(fields["Area Level"] == str(spec["areaLevel"]))
     require(re.fullmatch(r"[1-9][0-9]?|100", fields["Number of Trials"]))
@@ -259,7 +313,7 @@ def trial_matches(item, base, spec):
     ) == spec.get("hint")
 
 
-def market(payload, comparison=None, *, trial=None):
+def market(payload, comparison=None, *, trial=None, wombgift=None):
     """Project just the question's listing sample. Discard sellers, IDs and travel data."""
     p = subprocess.run(
         [str(HARNESS), "market"],
@@ -319,7 +373,9 @@ def market(payload, comparison=None, *, trial=None):
     query = payload.get("query", {})
     misc = query.get("filters", {}).get("misc_filters", {}).get("filters", {})
     gem = misc.get("gem_level")
-    checked = comparison is not None or trial is not None or gem is not None
+    properties = trial if trial is not None else wombgift
+    check = trial_matches if trial is not None else wombgift_matches
+    checked = comparison is not None or properties is not None or gem is not None
     for row in data["listings"]:
         if checked and isinstance(row, dict) and row.get("gone"):
             # The listing disappeared after search. Its price is stale and
@@ -332,13 +388,17 @@ def market(payload, comparison=None, *, trial=None):
         ):
             log("Unverified gem listing")
             continue
-        if trial is not None:
+        if properties is not None:
             try:
-                if not trial_matches(row.get("item"), payload["query"]["type"], trial):
+                if not check(row.get("item"), payload["query"]["type"], properties):
                     excluded += 1
                     continue
             except ValueError:
-                log("Incomplete trial evidence")
+                log(
+                    "Incomplete trial evidence"
+                    if trial is not None
+                    else "Incomplete wombgift evidence"
+                )
                 continue
         price = row.get("price") or {}
         require(isinstance(price, dict))
@@ -390,7 +450,7 @@ def market(payload, comparison=None, *, trial=None):
             )
         ),
     }
-    if trial is not None or spread:
+    if properties is not None or spread:
         timestamp = data.get("searchedAt")
         require(isinstance(timestamp, str))
         sampled = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
@@ -615,7 +675,7 @@ class MarketWorker:
                 market,
                 payload,
                 comparison,
-                **({"trial": req["trial"]} if "trial" in req else {}),
+                **{k: req[k] for k in ("trial", "wombgift") if k in req},
             ),
             comparison,
         )

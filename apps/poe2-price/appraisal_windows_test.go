@@ -162,7 +162,7 @@ func TestTrialOffscreen(t *testing.T) {
 		}
 		request := e.plan(it)[0].request
 		request.ID = "trial"
-		card := trialQuote(it, request, Response{SampledAt: now.Unix(), Total: example.total, Examined: 5, Offers: example.offers}, map[string]any{"rates": map[string]float64{"exalted": .0025, "regal": .0022}})
+		card := propertyQuote(it, request, Response{SampledAt: now.Unix(), Total: example.total, Examined: 5, Offers: example.offers}, map[string]any{"rates": map[string]float64{"exalted": .0025, "regal": .0022}})
 		card.Source += "   ·   剪貼簿"
 		writeTestBitmap(t, Session{Rarity: it.Rarity, Card: card, Until: now.Add(displayTime)}, 111, example.file, now)
 	}

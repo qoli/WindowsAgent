@@ -23,7 +23,7 @@ func TestBuyerBitmap(t *testing.T) {
 	view := appraisalView{}
 	for i, step := range []appraisalStep{strict, narrow} {
 		offers := sampleOffers("exalted", 1, 1, 2, 5, 12, 17, 17, 17, 17, 17)
-		offers[0].Better, offers[1].Better = true, true
+		offers[0].Better, offers[1].Better, offers[2].Better = true, true, true
 		if i == 0 {
 			offers[3].Repeat, offers[4].OtherDomain, offers[5].Extra = true, true, true
 		}
@@ -32,7 +32,7 @@ func TestBuyerBitmap(t *testing.T) {
 	}
 	card := view.card(Item{Name: "測試樣本", Base: "雙手巨劍"}, "", "")
 	card.Source += "   ·   進階"
-	if card.Price != "≤ 1 E" || card.appraisal.SelectedRequestID != "b" || !strings.Contains(card.Note, "封頂") {
+	if card.Price != "≤ 2 E" || card.appraisal.SelectedRequestID != "b" || !strings.Contains(card.Note, "封頂") || !strings.Contains(card.Note, "需複核") {
 		t.Fatal("expected capped price on narrowed sample", card)
 	}
 	completeQuote(t, &s, now, "rare", card)

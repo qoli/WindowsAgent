@@ -37,6 +37,14 @@ type step struct {
 
 func (e *Engine) plan(it Item) []step {
 	req := Request{League: e.Config.League, Rarity: it.Rarity, Corrupted: it.Corrupted, Unidentified: it.Unidentified}
+	if isWombgift(it) {
+		base, ok := it.wombgiftIdentity(e.Bases)
+		if !ok {
+			return nil
+		}
+		req.Base, req.Wombgift = base, it.wombgift
+		return []step{{req, it.wombgift.detail(), ""}}
+	}
 	if isTrial(it) {
 		base, ok := it.trialIdentity(e.Bases)
 		if !ok {
@@ -125,18 +133,27 @@ func (e *Engine) refresh(ctx context.Context, it Item, progress func(Card)) Card
 	if it.Rarity == "quest" {
 		return hint(it, "任務物品", "不列入倉庫估值，即使有同名的可交易物品")
 	}
-	if it.Rarity == "currency" && !isTrial(it) {
+	if it.Rarity == "currency" && !isTrial(it) && !isWombgift(it) {
 		return e.currency(ctx, it)
 	}
 	steps := e.plan(it)
 	official := e.Config.OfficialMarket && len(steps) > 0
-	if official && (e.Config.LogQuotes || isTrial(it)) {
+	if official && (e.Config.LogQuotes || steps[0].request.exactProperties()) {
 		// Warm the shared public rate table without delaying the listing query.
 		go func() { _, _ = e.exchangeRates(ctx, "Currency") }()
 	}
 	var snapshot Card
 	switch it.Rarity {
 	case "currency":
+		if isWombgift(it) {
+			if !e.Config.OfficialMarket {
+				return hint(it, "未連接官方市集", "胎贈需使用官方市集")
+			}
+			if !official {
+				return hint(it, "胎贈資料不完整", "請用 F8 複製，需核對物等與巢裔之血")
+			}
+			break
+		}
 		if !e.Config.OfficialMarket {
 			return hint(it, "未連接官方市集", "試煉門票需使用官方市集")
 		}
@@ -214,7 +231,7 @@ func (e *Engine) refresh(ctx context.Context, it Item, progress func(Card)) Card
 		req := s.request
 		req.ID = token
 		req.At = previous.Unix()
-		it.trace.event("query", map[string]any{"provider": "official", "attempt": n + 1, "status": "securable", "sort": "price asc", "limit": req.Trial.limit(), "request": req, "widened": s.change, "conditions": s.detail})
+		it.trace.event("query", map[string]any{"provider": "official", "attempt": n + 1, "status": "securable", "sort": "price asc", "limit": req.listingLimit(), "request": req, "widened": s.change, "conditions": s.detail})
 		reply, err := e.ask(ctx, req)
 		var final Card
 		if err != nil || reply.Tooltip != nil {
@@ -224,12 +241,12 @@ func (e *Engine) refresh(ctx context.Context, it Item, progress func(Card)) Card
 			final = hint(it, "市集連線未回應", "請確認 Mac 上的查價服務正在執行")
 		} else {
 			details := map[string]any{"provider": "official", "requestId": token, "attempt": n + 1, "offers": reply.Offers, "total": reply.Total, "partial": reply.Partial, "error": reply.Error, "wait": reply.Wait}
-			if len(reply.Offers) > 0 && (e.Config.LogQuotes || req.Trial != nil) && e.exchangeMu.TryLock() {
+			if len(reply.Offers) > 0 && (e.Config.LogQuotes || req.exactProperties()) && e.exchangeMu.TryLock() {
 				e.exchanges["Currency"].addRates(details, reply.Offers)
 				e.exchangeMu.Unlock()
 			}
-			if req.Trial != nil {
-				final = trialQuote(it, req, reply, details)
+			if req.exactProperties() {
+				final = propertyQuote(it, req, reply, details)
 				it.trace.event("response", details)
 				return final
 			}

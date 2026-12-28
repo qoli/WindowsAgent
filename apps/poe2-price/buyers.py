@@ -1,9 +1,17 @@
 """Deterministic comparison plans from local item data and a slot-specific weight table."""
 
+from dataclasses import replace
 from itertools import combinations
 import math
 
-from appraisal import MAX_SOURCES, Roll, WEAPON_METRICS, protected, require
+from appraisal import (
+    MAX_SOURCES,
+    SOURCE_DETAIL_LIMIT,
+    Roll,
+    WEAPON_METRICS,
+    protected,
+    require,
+)
 from weights import RANGE
 
 
@@ -228,7 +236,7 @@ def candidates(item, table):
             i = group[0]
             if item.jewel_reference:
                 return score(i) >= 60
-            return role(i) in ("speed", "spirit", "level", "res")
+            return role(i) in ("speed", "spirit", "level", "res", "arrow", "surpassing")
         if max(score(i) for i in group) < 70:
             return False
         if any(score(i) < 55 for i in group):
@@ -289,7 +297,9 @@ def tighten(item, strict, relaxed):
     if middle == original or middle == mins:
         return None
     detail = _conditions([(by_key[k], n) for k, n in middle.items()])
-    if len(detail) > (112 if any(by_key[k].source for k in middle) else 80):
+    if len(detail) > (
+        SOURCE_DETAIL_LIMIT if any(by_key[k].source for k in middle) else 80
+    ):
         return None
     return dict(
         change="收緊數值",
@@ -347,7 +357,24 @@ def _source_groups(item, table, full):
     required = [i for i, rank in ranks.items() if rank.score]
     if not required or len(required) > MAX_SOURCES:
         return (), ()
-    ordinary = [i for i in full if i not in ranks]
+    # Keep the same ordinary comparison on the same measured panel. A rune
+    # with the same role as a prefix must not spend a second ordinary slot.
+    indexes = [i for i in by_id if i not in ranks]
+    base = replace(item, rolls=tuple(by_id[i] for i in indexes))
+    core, _, _ = candidates(base, table)
+    if not core and not full:
+        return (), ()
+    ordinary = [indexes[i - 1] for i in core] or [i for i in full if i not in ranks]
+    # A tagged roll can create a protected pair with an ordinary roll.
+    # Never lose that partner when using the independent ordinary group.
+    mandatory = protected(item)
+    ordinary.extend(
+        i
+        for i in indexes
+        if i in mandatory and i not in ordinary and table.rank(item, by_id[i]).score
+    )
+    if len(ordinary) > 4:
+        return (), ()
     if len(ordinary) < 4 and any(by_id[i].key in _DAMAGE for i in ordinary):
         ordinary.extend(
             i for i, r in by_id.items() if r.key == "aps" and i not in ordinary
@@ -356,7 +383,7 @@ def _source_groups(item, table, full):
     strict = tuple(ordinary + required)
     # The original buyer group, protected pairs and high-impact mechanics
     # survive even the comparison-only stage. Never relax to a bare panel.
-    keep = set(full) | protected(item)
+    keep = set(full) | mandatory
     keep.update(i for i in required if ranks[i].base >= 95)
     if not keep.intersection(required):
         keep.add(required[0])
@@ -369,7 +396,7 @@ def _source_plan(item, table, full, step):
     if not strict:
         return []
     first = step(strict, 0, "原值")
-    if len(first["detail"]) > 112:
+    if len(first["detail"]) > SOURCE_DETAIL_LIMIT:
         return []
     if len(strict) == 1 and not item.unique:
         return [dict(first, role="reference", change="單詞參考")]
@@ -385,7 +412,7 @@ def _source_plan(item, table, full, step):
             candidate = step(strict, stage, "微調" if stage == 1 else "放寬數值")
         if (
             candidate["filters"] != steps[-1]["filters"]
-            and len(candidate["detail"]) <= 112
+            and len(candidate["detail"]) <= SOURCE_DETAIL_LIMIT
         ):
             steps.append(candidate)
     return steps
@@ -393,8 +420,6 @@ def _source_plan(item, table, full, step):
 
 def buyer_plan(item, table):
     full, more, subset = candidates(item, table)
-    if not full:
-        return []
 
     def step(group, stage, label):
         rolls = [(item.rolls[i - 1], _minimum(item.rolls[i - 1], stage)) for i in group]
@@ -412,6 +437,8 @@ def buyer_plan(item, table):
             return []
         return _source_plan(item, table, full, step)
 
+    if not full:
+        return []
     first = step(full, 0, "原值")
     if not item.unique and len(full) == 1:
         # A single stat can be useful for comparison, not stash valuation.

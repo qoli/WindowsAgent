@@ -320,13 +320,13 @@ class LedgerTests(unittest.TestCase):
             ),
         )
 
-    def test_weighted_cache_never_reuses_a_pre_source_price(self):
+    def test_weighted_cache_never_reuses_pre_v3_price(self):
         from appraisal import STRATEGY
 
         self.add(
             copy(1),
             self.smart_display(provider="詞綴比價   ·   進階", price="≤ 179.81 E"),
-            self.spread_reply(2, strategy="affix-weights-v1"),
+            self.spread_reply(2, strategy="affix-weights-v2"),
         )
 
         def cached():
@@ -337,6 +337,7 @@ class LedgerTests(unittest.TestCase):
         self.assertFalse(cached()["hit"])
         self.assertEqual(self.one("select price from snapshots"), ("≤ 179.81 E",))
         self.assertEqual(self.one("select count(*) from offers"), (10,))
+        self.assertEqual(self.one("select median_d from reviewed_rounds"), (2,))
         another = self.spread_reply(3, strategy=STRATEGY, requestId=uid(103))
         display = self.smart_display(
             provider="詞綴比價   ·   進階",
@@ -346,6 +347,44 @@ class LedgerTests(unittest.TestCase):
         display.update(id=uid(7), at=timestamp(7))
         self.add(another, display)
         self.assertEqual(cached()["price"], display["details"]["price"])
+        self.assertEqual(self.one("select estimated_d from valued_snapshots"), (6,))
+
+    def test_native_caps_verified_from_three_sellers_and_five_comparables(self):
+        from appraisal import STRATEGY
+
+        def sample(i, chaos, divine):
+            offers = [
+                dict(Amount=x, Currency=code, better=True)
+                for code, amounts in (("chaos", chaos), ("divine", divine))
+                for x in amounts
+            ]
+            self.add(
+                self.spread_reply(
+                    i,
+                    strategy=STRATEGY,
+                    rates={"chaos": 0.05},
+                    comparable=len(offers),
+                    total=len(offers),
+                    ranks=list(range(1, len(offers) + 1)),
+                    window=len(offers),
+                    offers=offers,
+                    projection=dict(uncapped=[0.01, 0.01, 0.01], ceilingD=0.01),
+                )
+            )
+            return self.one(
+                "select median_d,high_d from reviewed_rounds where response_id=?",
+                (uid(i),),
+            )
+
+        self.add(copy(1))
+        # Two cheap C asks cannot cap the seven D offers at 0.75 D.
+        self.assertEqual(sample(2, [10, 15], [3, 5, 5, 7, 9, 13, 15]), (5, 5))
+        # Three marks in a four-row currency group still do not create a cap.
+        self.assertEqual(sample(3, [1, 1, 1, 4], [5, 5, 5, 5, 5, 5]), (5, 5))
+        # Six C asks have enough evidence to cap only the C contribution.
+        median, high = sample(4, [2, 2, 7, 12, 15, 17], [1, 1, 1, 1])
+        self.assertAlmostEqual(median, 0.35)
+        self.assertEqual(high, 1)
 
     def test_spread_caps_from_offers_and_preserves_original_rows(self):
         self.add(copy(1), self.smart_display(price="≤ 2 D"), self.spread_reply(2))

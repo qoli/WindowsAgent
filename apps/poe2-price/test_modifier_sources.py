@@ -37,6 +37,13 @@ TERMS = [
         "可以有#個額外工藝詞綴",
         "Can have # additional Crafted Modifier",
     ),
+    ("desecrated", 210067635, "增加#%攻擊速度", "#% increased Attack Speed"),
+    (
+        "desecrated",
+        666077204,
+        "增加#%盟友的攻擊速度",
+        "Companions have #% increased Attack Speed",
+    ),
 ]
 
 
@@ -53,6 +60,8 @@ def bow():
                 "弓的攻擊額外發射1支箭矢",
                 "弓攻擊擁有+50%滿溢機率發射一個額外投射物",
                 "可以有1個額外工藝詞綴",
+                "增加18(12-18)%攻擊速度",
+                "增加16(12-18)%盟友的攻擊速度",
             ],
         )
     ]
@@ -66,6 +75,12 @@ def matched():
     obj["explicitMods"] = [
         modifier(3035140377, "+2 to Level of all [Attack] Skills", "crafted"),
         modifier(387439868, "91% increased Elemental Damage with Attacks", "fractured"),
+        modifier(210067635, "18% increased Attack Speed", "desecrated"),
+        modifier(
+            666077204,
+            "[Companion|Companions] have 16% increased [Attack] Speed",
+            "desecrated",
+        ),
     ]
     obj["runeMods"] = [
         modifier(3885405204, "Bow [Attack|Attacks] fire an additional Arrow", "rune"),
@@ -87,6 +102,21 @@ class ModifierSources(unittest.TestCase):
         self.v.level_keys.add("c3035140377")
         self.q = bow()
 
+    def test_source_never_spends_the_ordinary_group_budget(self):
+        glove = req(
+            "+157最大生命",
+            "增加16%攻擊速度",
+            "攻擊附加1至53冰冷傷害",
+            base="Test Glove",
+        )
+        core = fields(select(self.v, glove)[0])
+        self.assertEqual(core, {"x7": 157, "x8": 16, "x9": 27})
+        glove["lines"].append(dict(kind="rune", text="+75最大生命"))
+        steps = select(self.v, glove)
+        self.assertEqual(fields(steps[0]), dict(core, r7=75))
+        self.assertTrue(all(set(core) <= fields(s).keys() for s in steps))
+        self.assertEqual(steps, select(self.v, dict(glove, lines=glove["lines"][::-1])))
+
     def test_only_pinned_matching_ids(self):
         d, n, t, en = TERMS[3]
         official = [dict(id=f"{d}.stat_{n}", text=en)]
@@ -102,6 +132,117 @@ class ModifierSources(unittest.TestCase):
         self.assertFalse(modifier_index("fractured", official, [record]))
         self.assertFalse(modifier_index(d, [dict(official[0], text="Other")], [record]))
         self.assertFalse(modifier_index(d, official, [dict(record, better=-1)]))
+        explicit = [dict(id=f"explicit.stat_{n}", text=en)]
+        record["trade"]["ids"]["explicit"] = [explicit[0]["id"]]
+        self.assertEqual(
+            modifier_index("explicit", explicit, [record])[t]["stat"], explicit[0]["id"]
+        )
+        self.v.index.update(modifier_index("explicit", explicit, [record]))
+        self.v.categories["Test Quiver"] = "Quiver"
+        self.v.bases["Test Quiver"] = ("accessory", "箭袋")
+        steps = select(self.v, req(t.replace("#", "+51(41-60)"), base="Test Quiver"))
+        self.assertEqual(len(steps), 1)
+        self.assertEqual(steps[0]["role"], "reference")
+        self.assertEqual(fields(steps[0]), {"x2463230181": 51})
+
+    def test_prism_skill_needs_unambiguous_option_and_exact_listing_hash(self):
+        template = "全部荊棘叢技能#等級"
+        record = dict(
+            better=1,
+            ref="# to Level of all # Skills",
+            matchers=[dict(string=template, value=238)],
+            trade=dict(ids={"explicit": ["explicit.stat_448592698"]}, option=True),
+        )
+        official = [
+            dict(
+                id="explicit.stat_448592698|238",
+                text="+# to Level of all Briarpatch Skills",
+            )
+        ]
+        index = modifier_index("explicit", official, [record])
+        self.assertEqual(index[template]["stat"], official[0]["id"])
+        self.assertFalse(modifier_index("explicit", [], [record]))
+        self.assertFalse(modifier_index("enchant", official, [record]))
+        duplicate = deepcopy(record)
+        duplicate["matchers"].append(dict(string=template, value=101))
+        self.assertFalse(
+            modifier_index(
+                "explicit",
+                official
+                + [
+                    dict(
+                        id="explicit.stat_448592698|101",
+                        text="+# to Level of all Other Skills",
+                    )
+                ],
+                [duplicate],
+            )
+        )
+        self.v.index.update(index)
+        q = req(
+            "全部荊棘叢技能+2(1-2)等級",
+            base="Test Jewel",
+            rarity="unique",
+            name="Specimen",
+            corrupted=True,
+        )
+        c = make_comparison(self.v, q)
+        self.assertEqual(c.fields, {"x448592698|238": 2})
+        entry = dict(
+            baseType=q["base"],
+            name=q["name"],
+            rarity="Unique",
+            identified=True,
+            corrupted=True,
+        )
+        text = "+2 to Level of all Briarpatch Skills"
+        for stat in ("448592698", "448592698|101", "448592698|238|101"):
+            with self.assertRaises(ValueError):
+                c.exclusion(dict(entry, explicitMods=[modifier(stat, text)]))
+        for bad in (dict(domain=[]), dict(hash=123), dict(description={})):
+            mod = dict(modifier("448592698|238", text), **bad)
+            with self.assertRaises(ValueError):
+                c.exclusion(dict(entry, explicitMods=[mod]))
+        self.assertEqual(
+            c.exclusion(dict(entry, explicitMods=[modifier("448592698|238", text)])), ""
+        )
+        with self.assertRaises(ValueError):
+            c.exclusion(
+                dict(
+                    entry,
+                    explicitMods=[modifier("448592698|238", text.replace("+2", "+1"))],
+                )
+            )
+
+    def test_corruption_enchant_needs_copy_and_its_own_listing_evidence(self):
+        self.v.sources["enchant"]["擊中時有#%機率造成癱瘓"] = dict(
+            stat="enchant.stat_2763429652", local="", ref="#% chance to Maim on Hit"
+        )
+        q = sword()
+        q["lines"] = [dict(kind="enchant", text="擊中時有12(10-15)%機率造成癱瘓")]
+        with self.assertRaises(ValueError):
+            self.v.read(q)
+        q.update(corrupted=True)
+        with self.assertRaises(ValueError):
+            self.v.read(dict(q, source="ocr", advanced=False))
+        self.v.variants["Specimen", "Test Bow"] = "傳奇"
+        q.update(rarity="unique", name="Specimen")
+        q["lines"].append(dict(kind="explicit", text="增加17(14-20)%攻擊速度"))
+        c = make_comparison(self.v, q)
+        self.assertEqual(c.fields["e2763429652"], 12)
+        x = weapon()
+        x.update(name="Specimen", rarity="Unique", corrupted=True)
+        x["explicitMods"] = [modifier(88, "18% increased Attack Speed")]
+        x["enchantMods"] = [
+            modifier(2763429652, "12% chance to Maim on Hit", "enchant")
+        ]
+        self.assertEqual(c.exclusion(x), "")
+        x["enchantMods"][0]["description"] = "11% chance to Maim on Hit"
+        with self.assertRaises(ValueError):
+            c.exclusion(x)
+        del x["enchantMods"]
+        x["explicitMods"].append(modifier(2763429652, "12% chance to Maim on Hit"))
+        self.assertEqual(c.exclusion(x), "otherDomain")
 
     def test_replay_bow(self):
         steps = select(self.v, self.q)
@@ -113,6 +254,8 @@ class ModifierSources(unittest.TestCase):
                 **intrinsic,
                 f387439868=89,
                 r1963398329=1,
+                d210067635=18,
+                d666077204=16,
                 dps=439.96,
                 pdps=302.6,
                 crit=5,
@@ -125,6 +268,8 @@ class ModifierSources(unittest.TestCase):
                 **intrinsic,
                 f387439868=85,
                 r1963398329=1,
+                d210067635=17,
+                d666077204=15,
                 dps=395.964,
                 pdps=272.34,
                 crit=5,
@@ -137,8 +282,9 @@ class ModifierSources(unittest.TestCase):
         )
         for label in ("工藝攻擊技能", "符文滿溢", "破裂攻擊元素傷", "符文工藝位"):
             self.assertIn(label, steps[0]["detail"])
-        self.assertIn("破裂", steps[2]["change"])
-        self.assertIn("工藝位", steps[2]["change"])
+        self.assertIn("褻瀆攻速≥18%", steps[0]["detail"])
+        self.assertIn("褻瀆盟友攻速≥16%", steps[0]["detail"])
+        self.assertIn("放寬 4 項", steps[2]["change"])
         reverse = dict(self.q, lines=list(reversed(self.q["lines"])))
         self.assertEqual(steps, select(self.v, reverse))
         compiled = dict(
@@ -168,7 +314,7 @@ class ModifierSources(unittest.TestCase):
             {f"{d}.stat_{n}" for d, n, *_ in TERMS},
         )
         self.assertNotIn("explicit.stat_", json.dumps(query))
-        for key in ("x1", "crafted.stat_1", "d2", "r33333333333"):
+        for key in ("x1", "crafted.stat_1", "q2", "r33333333333"):
             extra = dict(compiled, filters=compiled["filters"] + [dict(key=key, min=1)])
             with self.assertRaises(ValueError):
                 run(extra, dict(fields(steps[0]), **{key: 1}))
@@ -184,6 +330,8 @@ class ModifierSources(unittest.TestCase):
         for attr, index in (
             ("explicitMods", 0),
             ("explicitMods", 1),
+            ("explicitMods", 2),
+            ("explicitMods", 3),
             ("runeMods", 0),
             ("runeMods", 1),
             ("runeMods", 2),

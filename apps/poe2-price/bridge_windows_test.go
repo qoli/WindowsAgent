@@ -7,7 +7,43 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/windows"
 )
+
+func TestBridgeWaitsForBusyReply(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "offer-test.json")
+	const body = `{"cache":{"hit":false}}`
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := windows.CreateFile(name, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Verify the OS actually denies access to this file first.
+	if _, err := boundedRead(path, 4096); !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+		windows.CloseHandle(h)
+		t.Fatal("missing sharing violation", err)
+	}
+	released := make(chan error, 1)
+	time.AfterFunc(20*time.Millisecond, func() { released <- windows.CloseHandle(h) })
+	data, err := readReply(context.Background(), path, "test")
+	if closeErr := <-released; err != nil || closeErr != nil || string(data) != body {
+		t.Fatal("lost locked reply", err, closeErr)
+	}
+	if err := os.WriteFile(path, make([]byte, 4097), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readReply(context.Background(), path, "test"); err == nil {
+		t.Fatal("oversized reply accepted after lock")
+	}
+}
 
 // Use the same open mode as the SFTP reader. Drop the handle after the first
 // failed attempt so the test does not depend on scheduler timing.

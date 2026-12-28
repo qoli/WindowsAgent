@@ -158,7 +158,7 @@ const qualityTiara = "物品種類: 頭部\r\n稀有度: 中\r\n精良的 巫術
 
 func TestSuperiorBase(t *testing.T) {
 	c := Catalog{{"巫術頭冠", "Sorcerous Tiara", "armour"}}
-	for _, s := range []string{qualityTiara, "Item Class: Helmets\nRarity: Normal\nSuperior Sorcerous Tiara\n--------\nItem Level: 72\nQuality: +10%"} {
+	for _, s := range []string{qualityTiara, strings.Replace(qualityTiara, "精良的 ", "卓越 ", 1), "Item Class: Helmets\nRarity: Normal\nSuperior Sorcerous Tiara\n--------\nItem Level: 72\nQuality: +10%"} {
 		it, ok := parseItem(s)
 		b, found := c.Resolve(it)
 		if !ok || !found || it.Rarity != "normal" || it.title() != it.Name || b.EN != "Sorcerous Tiara" || !reflect.DeepEqual(filters(it, b), []Filter{{"ilvl", 72}, {"quality", 10}}) {

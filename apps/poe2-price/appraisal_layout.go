@@ -120,8 +120,17 @@ func (r appraisalRound) layout(primary bool) appraisalLayout {
 		if r.Comparable >= 5 && r.LowD == 0 {
 			label += " · 缺匯率"
 		}
-		if !multi && len(r.Uncapped) > 0 {
-			label += " · 已封頂"
+		if multi && r.largeAdjustment() {
+			label += " · 合併估值減半或更低，需複核"
+		}
+		for _, q := range r.Versions {
+			if !multi && q.Capped {
+				label += " · 已封頂"
+			}
+			if q.needsReview() {
+				// Keep the median and its currency together on wrapped rows.
+				r.Detail = "原中位 " + bandAmount(q.UncappedMedian) + " " + shortUnit(q.Currency) + " · 需複核  " + r.Detail
+			}
 		}
 	}
 	if r.Strategy == buyerStrategy {

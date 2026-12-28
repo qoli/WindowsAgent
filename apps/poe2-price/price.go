@@ -204,18 +204,19 @@ func (x *Export) price(it Item, now time.Time) Card {
 }
 
 type Request struct {
-	Trial         *trialSpec `json:"trial,omitempty"`
-	GemLevel      int        `json:"gemLevel,omitempty"`
-	Name          string     `json:"name,omitempty"`
-	AnyCorruption bool       `json:"anyCorruption,omitempty"`
-	ID            string     `json:"id"`
-	At            int64      `json:"at"`
-	League        string     `json:"league"`
-	Base          string     `json:"base"`
-	Rarity        string     `json:"rarity"`
-	Corrupted     bool       `json:"corrupted"`
-	Unidentified  bool       `json:"unidentified"`
-	Filters       []Filter   `json:"filters"`
+	Wombgift      *wombgiftSpec `json:"wombgift,omitempty"`
+	Trial         *trialSpec    `json:"trial,omitempty"`
+	GemLevel      int           `json:"gemLevel,omitempty"`
+	Name          string        `json:"name,omitempty"`
+	AnyCorruption bool          `json:"anyCorruption,omitempty"`
+	ID            string        `json:"id"`
+	At            int64         `json:"at"`
+	League        string        `json:"league"`
+	Base          string        `json:"base"`
+	Rarity        string        `json:"rarity"`
+	Corrupted     bool          `json:"corrupted"`
+	Unidentified  bool          `json:"unidentified"`
+	Filters       []Filter      `json:"filters"`
 }
 type Offer struct {
 	Amount        float64
@@ -340,9 +341,9 @@ func (e *Engine) ask(ctx context.Context, q Request) (Response, error) {
 	return e.exchange(ctx, q.ID, q.At, q.League, q)
 }
 
-// Windows SFTP can still hold query.json open when a reply arrives. During
-// that read, removal returns ERROR_SHARING_VIOLATION and replacement can
-// return ERROR_ACCESS_DENIED. Wait at most 140 ms for the same file operation.
+// On Windows a newly renamed response or a query being read can still be
+// locked. Retry ERROR_SHARING_VIOLATION on the same operation, and also
+// ERROR_ACCESS_DENIED on replacement. The total retry delay is bounded at 140 ms.
 // Never rerun a lookup, republish a successful rename or create a new ID.
 func queryFileOp(ctx context.Context, phase, id string, op func() error) error {
 	for attempt := 1; ; attempt++ {
@@ -365,6 +366,16 @@ func queryFileOp(ctx context.Context, phase, id string, op func() error) error {
 		case <-time.After(time.Duration(attempt) * 5 * time.Millisecond):
 		}
 	}
+}
+
+func readReply(ctx context.Context, file, id string) ([]byte, error) {
+	var data []byte
+	err := queryFileOp(ctx, "read", id, func() error {
+		var err error
+		data, err = boundedRead(file, 4096)
+		return err
+	})
+	return data, err
 }
 
 func (e *Engine) exchange(ctx context.Context, id string, at int64, league string, q any) (Response, error) {
@@ -401,7 +412,7 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 		return os.Remove(dest)
 	})
 	file := filepath.Join(e.Dir, "offer-"+id+".json")
-	defer os.Remove(file)
+	defer queryFileOp(context.Background(), "retire", id, func() error { return os.Remove(file) })
 	_, isCache := q.(cacheRequest)
 	delay := 100 * time.Millisecond
 	if isCache {
@@ -414,7 +425,7 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 		case <-ctx.Done():
 			return none, ctx.Err()
 		case <-tick.C:
-			data, err := boundedRead(file, 4096)
+			data, err := readReply(ctx, file, id)
 			if os.IsNotExist(err) {
 				continue
 			}
@@ -425,8 +436,8 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 			switch question := q.(type) {
 			case Request:
 				r, err = decodeReply(data, false)
-				if err == nil && question.Trial != nil && !question.Trial.validReply(r, at) {
-					return none, errors.New("incomplete trial evidence")
+				if err == nil && question.exactProperties() && !question.validPropertyReply(r, at) {
+					return none, errors.New("incomplete property evidence")
 				}
 			case appraisalRequest:
 				r, err = decodeAppraisalPlan(data)

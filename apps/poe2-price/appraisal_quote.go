@@ -132,6 +132,22 @@ func projectRound(step appraisalStep, req appraisalRoundRequest, r Response, rat
 	return row
 }
 
+func (r appraisalRound) largeAdjustment() bool {
+	return len(r.Uncapped) == 3 && r.MedianD > 0 && r.Uncapped[1] >= 2*r.MedianD
+}
+
+func (r appraisalRound) needsReview() bool {
+	if r.largeAdjustment() {
+		return true
+	}
+	for _, q := range r.Versions {
+		if q.needsReview() {
+			return true
+		}
+	}
+	return false
+}
+
 func (r appraisalRound) caption() string {
 	if r.Error != "" {
 		return "本輪未完成"
@@ -285,7 +301,7 @@ func (v appraisalView) card(it Item, progress, reference string) Card {
 		if chosen.Strategy == buyerStrategy {
 			c.Note = "分散取樣  ·  中間 50% 掛價  ·  非成交價"
 			if len(chosen.Uncapped) > 0 {
-				c.Note = "依兩家較優條件的次低掛價封頂  ·  非成交價"
+				c.Note = "依同幣別第三低的較優賣家掛價封頂  ·  非成交價"
 			} else if chosen.LowD == 0 {
 				c.Note = "匯率不全  ·  顯示原幣，未納入估值"
 			} else if chosen.UnknownSellers > 0 {
@@ -300,6 +316,9 @@ func (v appraisalView) card(it Item, progress, reference string) Card {
 		}
 		if chosen.Comparable < 5 {
 			c.Note = "樣本少，僅列原幣掛價  ·  需複核"
+		}
+		if chosen.needsReview() && chosen.LowD > 0 {
+			c.Note = "封頂後中位數減半或更低  ·  需複核"
 		}
 		for _, r := range v.Rounds {
 			if chosen.Strategy != buyerStrategy && r.Sampled > r.Comparable+r.Repeated {

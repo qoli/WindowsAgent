@@ -119,17 +119,26 @@ func (s *trialSpec) limit() int {
 	return 5
 }
 
-func (s trialSpec) validReply(r Response, sent int64) bool {
+func (q Request) exactProperties() bool { return q.Trial != nil || q.Wombgift != nil }
+
+func (q Request) listingLimit() int {
+	if q.Wombgift != nil {
+		return 10
+	}
+	return q.Trial.limit()
+}
+
+func (q Request) validPropertyReply(r Response, sent int64) bool {
 	if r.Error != "" {
 		return true
 	}
 	if r.Reused || r.Wait != 0 || r.SampledAt < sent-4 || r.SampledAt > r.At+1 ||
-		r.Examined < len(r.Offers) || r.Examined > min(s.limit(), r.Total) ||
-		(!r.Partial && r.Examined != min(s.limit(), r.Total)) {
+		r.Examined < len(r.Offers) || r.Examined > min(q.listingLimit(), r.Total) ||
+		(!r.Partial && r.Examined != min(q.listingLimit(), r.Total)) {
 		return false
 	}
 	for _, o := range r.Offers {
-		if o.Extra || o.Amount <= 0 || o.Amount >= 1e10 || !validCurrency.MatchString(o.Currency) {
+		if o.Extra || o.Better || o.Repeat || o.UnknownSeller || o.OtherDomain || o.Amount <= 0 || o.Amount >= 1e10 || !validCurrency.MatchString(o.Currency) {
 			return false
 		}
 	}
@@ -138,9 +147,16 @@ func (s trialSpec) validReply(r Response, sent int64) bool {
 
 // A deterministic single comparison reuses the existing five-sample
 // display and ledger. It never asks the equipment planner for a plan.
-func trialQuote(it Item, req Request, reply Response, event map[string]any) Card {
+func propertyQuote(it Item, req Request, reply Response, event map[string]any) Card {
 	rates, _ := event["rates"].(map[string]float64)
-	step := appraisalStep{Change: "精確", Detail: req.Trial.detail()}
+	step := appraisalStep{Change: "精確"}
+	label, missing := "試煉", "本次同級低掛中未見相符門票"
+	if req.Wombgift != nil {
+		label, missing = "胎贈", "同級樣本中未見相同巢裔之血需求"
+		step.Detail = req.Wombgift.detail()
+	} else {
+		step.Detail = req.Trial.detail()
+	}
 	row := projectRound(step, appraisalRoundRequest{ID: req.ID, Round: 1}, reply, rates)
 	event["smart"], event["planId"], event["comparable"] = true, req.ID, row.Comparable
 	event["examined"] = reply.Examined
@@ -158,7 +174,7 @@ func trialQuote(it Item, req Request, reply Response, event map[string]any) Card
 		v.Reason = "NO_OFFERS"
 	}
 	card := v.card(it, "", "")
-	card.Source = "試煉比價"
+	card.Source = label + "比價"
 	if row.LowD > 0 && len(row.Versions) == 1 {
 		card.Reference = "原幣掛價  ·  " + nativePrices(reply.Offers)
 	}
@@ -166,9 +182,9 @@ func trialQuote(it Item, req Request, reply Response, event map[string]any) Card
 		if row.Comparable > 0 {
 			card.Reference = "已核對掛價  ·  " + nativePrices(reply.Offers)
 		}
-		card.Note = "試煉取樣不全  ·  不納入估值"
+		card.Note = label + "取樣不全  ·  不納入估值"
 	} else if row.Error == "" && row.Comparable == 0 {
-		card.Note = "本次同級低掛中未見相符門票"
+		card.Note = missing
 	} else if row.Error == "" && reply.Examined > row.Comparable {
 		card.Note = fmt.Sprintf("同級低掛取樣 %d 筆  ·  ", reply.Examined) + card.Note
 	}

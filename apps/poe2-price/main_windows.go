@@ -548,8 +548,12 @@ func (a *app) handle(msg uint32, w, l uintptr) uintptr {
 		return ^uintptr(0) // HTTRANSPARENT
 	case msgTray:
 		if uint32(l) == win.WM_RBUTTONUP {
+			log.Print("exit requested by tray")
 			win.DestroyWindow(a.h)
 		}
+	case win.WM_CLOSE:
+		log.Print("window close requested")
+		return win.DefWindowProc(a.h, msg, w, l)
 	case win.WM_DESTROY:
 		win.KillTimer(a.h, scanTimerID)
 		a.activeTrace.end("exit")

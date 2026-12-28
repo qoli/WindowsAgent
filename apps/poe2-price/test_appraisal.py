@@ -41,7 +41,7 @@ def lexicon():
                     stat=domain + ".stat_7", local="", ref="# to maximum Life"
                 )
             }
-            for domain in ("crafted", "fractured", "rune")
+            for domain in ("crafted", "fractured", "rune", "desecrated", "enchant")
         },
         "categories": {
             "Test Weapon": "Staff",
@@ -111,6 +111,39 @@ def select(v, request, table=None):
 
 
 class Selection(unittest.TestCase):
+    def test_copy_labels_do_not_filter_positive_rolls(self):
+        v = lexicon()
+        for i, (term, ref) in enumerate(
+            [
+                (
+                    "攻擊獲得等同於物理傷害#%的額外混沌傷害",
+                    "Attacks Gain #% of Physical Damage as extra Chaos Damage",
+                ),
+                (
+                    "在你存在範圍內的敵人獲得等同於#%傷害的額外混沌傷害",
+                    "Enemies in your Presence Gain #% of Damage as Extra Chaos Damage",
+                ),
+                (
+                    "處於你存在範圍中的友方造成#至#額外攻擊冰冷傷害",
+                    "Allies in your Presence deal # to # added Cold Damage",
+                ),
+            ],
+            60,
+        ):
+            v.index[term] = dict(stat=f"explicit.stat_{i}", ref=ref, local="")
+        question = req(
+            "攻擊獲得等同於物理傷害18(10-20)%的額外混沌傷害",
+            "在你存在範圍內的敵人獲得等同於9(6-12)%傷害的額外混沌傷害",
+            rarity="unique",
+            base="Test Jewel",
+            name="Specimen",
+        )
+        step = select(v, question)[0]
+        self.assertEqual(step["filters"], [dict(key="x60", min=18)])
+        self.assertIn("額外混沌", step["detail"])
+        ally = v.read(req("處於你存在範圍中的友方造成10至28額外攻擊冰冷傷害"))
+        self.assertEqual(ally.rolls[0].condition(19), "友方攻擊冰冷均傷≥19")
+
     def setUp(self):
         self.v = lexicon()
 

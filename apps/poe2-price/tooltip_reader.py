@@ -56,6 +56,8 @@ GEM_LEVEL = re.compile(r"等級:([1-9]|1\d|20)(\((?:最[大高](?:等級)?|Max)\
 UNCUT = re.compile(r"未切割的(技能|精魂|輔助)寶石\(等級([1-9]\d?)\)")
 TRIAL_PROPERTY = re.compile(r"(?:區域等級|試煉數量):(?:[1-9][0-9]?|100)")
 TRIAL_HINTS = {"怯懦", "勝利", "致命"}
+GIFT_LEVEL = re.compile(r"物品等級:(?:[1-9][0-9]?|100)")
+GIFT_COST = re.compile(r"需要[1-9][0-9]{0,5}巢裔之血")
 
 
 def norm(s):
@@ -460,19 +462,35 @@ class Reader:
                 return None
         return int(match[1])
 
-    def trial(self, frame, lines, cx, y, title):
+    def listed_currency(self, frame, lines, cx, y, title):
         action = select_action(lines, cx, y)
         if not action or action[0] not in ("stash", "inventory", "shop", "vendor"):
             raise Reject("UNSURE")
         fields = {}
         hint = None
+        gift = title.endswith("之胎贈")
+        required = ("物品等級", "巢裔之血") if gift else ("區域等級", "試煉數量")
         for line in lines:
             if abs(line.center[0] - cx) > 45 or not y + 51 < line.center[1] < min(
                 y + 195, action[1] - 15
             ):
                 continue
             text = norm(line.text)
-            if text in TRIAL_HINTS:
+            if gift:
+                if text.startswith("物品等級"):
+                    label, pattern = "物品等級", GIFT_LEVEL
+                elif text.startswith("需要") or text.endswith("巢裔之血"):
+                    label, pattern = "巢裔之血", GIFT_COST
+                else:
+                    continue
+                if (
+                    label in fields
+                    or not pattern.fullmatch(text)
+                    or text != self.confirm(frame, line, 0.93, count=True)
+                ):
+                    raise Reject("UNSURE")
+                fields[label] = text
+            elif text in TRIAL_HINTS:
                 if (
                     hint
                     or title != "最後通牒雕刻"
@@ -489,9 +507,9 @@ class Reader:
                 ):
                     raise Reject("UNSURE")
                 fields[label] = text
-        if set(fields) != {"區域等級", "試煉數量"}:
+        if set(fields) != set(required):
             raise Reject("UNSURE")
-        stats = [fields["區域等級"], fields["試煉數量"]]
+        stats = [fields[k] for k in required]
         if hint:
             stats.append(hint)
         return dict(
@@ -524,8 +542,8 @@ class Reader:
         title = self.confirm(frame, names[0], 0.90)
         if not TEXT.fullmatch(title):
             return None
-        if title in ("巨靈之幣", "最後通牒雕刻"):
-            return self.trial(frame, lines, cx, y, title)
+        if title in ("巨靈之幣", "最後通牒雕刻") or title.endswith("之胎贈"):
+            return self.listed_currency(frame, lines, cx, y, title)
         if gem := UNCUT.fullmatch(title):
             # Uncut gems have a tier in their name and no stack fraction.
             # Check the level against the description when one is shown.
@@ -579,8 +597,10 @@ class Reader:
                 raise Reject("UNSURE")
             titles.append(text)
         name, base = titles[0], titles[-1]
-        if name in ("巨靈之幣", "最後通牒雕刻") and rarity == "normal":
-            return self.trial(frame, lines, cx, y, name)
+        if rarity == "normal" and (
+            name in ("巨靈之幣", "最後通牒雕刻") or name.endswith("之胎贈")
+        ):
+            return self.listed_currency(frame, lines, cx, y, name)
         # A Traditional/Simplified glyph variant, never edit distance.
         if rarity == "unique":
             name = name.replace("凛", "凜")

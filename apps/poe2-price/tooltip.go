@@ -77,7 +77,11 @@ func (t *Tooltip) observation(bases Catalog, templates modifierIndex) (Item, boo
 		return it, true
 	}
 	if t.Rarity == "currency" {
-		if en, class := trialBase(t.Name); en != "" {
+		_, class := trialBase(t.Name)
+		if wombgiftName(t.Name) {
+			class = "胎贈"
+		}
+		if class != "" {
 			if t.Name != t.Base || t.Corrupted != nil || t.Stack != 1 || len(t.Stats) < 2 || len(t.Stats) > 3 {
 				return Item{}, false
 			}
@@ -93,6 +97,10 @@ func (t *Tooltip) observation(bases Catalog, templates modifierIndex) (Item, boo
 			}
 			parts := []string{"物品種類: " + class, "稀有度: 通貨", t.Name, "--------"}
 			it, ok := parseItem(strings.Join(append(parts, t.Stats...), "\n"))
+			if class == "胎贈" {
+				_, verified := it.wombgiftIdentity(bases)
+				return it, ok && len(t.Stats) == 2 && verified
+			}
 			if !ok || it.trial == nil || (len(t.Stats) == 3) != (it.trial.Hint != "") {
 				return Item{}, false
 			}
@@ -246,7 +254,7 @@ func (e *Engine) readFrame(ctx context.Context, pid uint32, trigger string) (Ite
 			ok = false
 		}
 	}
-	if ok && ((it.Rarity == "currency" && it.trial == nil) || it.Rarity == "unique" || it.Rarity == "gem") {
+	if ok && ((it.Rarity == "currency" && it.trial == nil && it.wombgift == nil) || it.Rarity == "unique" || it.Rarity == "gem") {
 		var v Variant
 		v, ok = e.variant(it)
 		if !ok && r.Tooltip.Action == "recipe" {

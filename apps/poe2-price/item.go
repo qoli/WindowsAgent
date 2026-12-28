@@ -15,6 +15,7 @@ import (
 // Keep only isolated numerical modifiers, never a raw clipboard payload.
 // Names and seller notes must never become ranking inputs or stat IDs.
 type Item struct {
+	wombgift                          *wombgiftSpec
 	trial                             *trialSpec
 	affixes                           []appraisalLine
 	missingSource                     bool
@@ -110,6 +111,12 @@ func parseWithIndex(text string, index modifierIndex) (Item, bool) {
 		return none, false
 	}
 	it.Name, it.Base = names[0], names[len(names)-1]
+	if it.Rarity == "currency" && len(names) == 1 && isWombgift(it) {
+		it.wombgift = readWombgift(lines[idx+1:])
+		if it.wombgift != nil {
+			it.Metrics["hiveblood"] = float64(it.wombgift.Hiveblood)
+		}
+	}
 	if it.Rarity == "currency" && len(names) == 1 && isTrial(it) {
 		it.trial = readTrial(lines[idx+1:])
 		if it.trial != nil {
@@ -121,7 +128,7 @@ func parseWithIndex(text string, index modifierIndex) (Item, bool) {
 		it.Rarity = "currency"
 	}
 	if it.Rarity == "normal" && len(names) == 1 {
-		for _, prefix := range []string{"精良的 ", "Superior "} {
+		for _, prefix := range []string{"精良的 ", "卓越 ", "Superior "} {
 			if base, ok := strings.CutPrefix(it.Base, prefix); ok && strings.TrimSpace(base) != "" {
 				it.Base = strings.TrimSpace(base)
 				break

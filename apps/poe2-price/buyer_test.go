@@ -81,7 +81,12 @@ func TestBuyerProjectionKeepsOrderExclusionsAndCeiling(t *testing.T) {
 	}
 	raw[1].Better = true
 	r = project()
-	if r.Price != "≤ 2 D" || r.LowD != 2 || r.MedianD != 2 || r.HighD != 2 || r.CeilingD != 2 || !reflect.DeepEqual(r.Uncapped, []float64{3.5, 6, 8.5}) {
+	if r.LowD != 3.5 || r.MedianD != 6 || r.HighD != 8.5 || r.CeilingD != 0 || len(r.Uncapped) != 0 {
+		t.Fatal("only two independent better asks", r)
+	}
+	raw[4].Better = true
+	r = project()
+	if r.Price != "≈ 3.5–5 D" || r.LowD != 3.5 || r.MedianD != 5 || r.HighD != 5 || r.CeilingD != 5 || !reflect.DeepEqual(r.Uncapped, []float64{3.5, 6, 8.5}) {
 		t.Fatal("bad ceiling", r)
 	}
 	words := strings.Join(r.layout(true).conditions, " ")

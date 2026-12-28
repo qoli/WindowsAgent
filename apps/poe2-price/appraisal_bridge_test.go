@@ -66,7 +66,11 @@ func TestSmartBridge(t *testing.T) {
 	e.Config.PriceCache = f.PriceCache
 	e.Bases = Catalog{f.Base}
 	e.Variants = []Variant{f.Variant}
-	if isTrial(it) {
+	if isWombgift(it) {
+		if _, ok := it.wombgiftIdentity(e.Bases); !ok {
+			t.Fatal("unverified wombgift fixture")
+		}
+	} else if isTrial(it) {
 		if _, ok := it.trialIdentity(e.Bases); !ok {
 			t.Fatal("unverified trial fixture")
 		}

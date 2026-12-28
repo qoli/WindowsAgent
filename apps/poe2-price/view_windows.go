@@ -218,6 +218,9 @@ func summaryLayout(card Card) summaryQuote {
 		for _, r := range card.appraisal.Rounds {
 			if r.RequestID == card.appraisal.SelectedRequestID {
 				detail = r.Change + "  ·  " + r.Detail
+				if r.needsReview() {
+					label += "  ·  封頂差距大，需複核"
+				}
 				if len(r.Versions) > 1 {
 					label += "  ·  分幣掛價"
 				} else if r.Comparable < 5 {

@@ -74,8 +74,8 @@ func (e *Engine) smartTarget(it Item) (Request, bool) {
 }
 
 var (
-	modSection         = regexp.MustCompile(`^\{\s*(前綴|後綴|傳奇詞綴|固定詞綴|符文詞綴|已工藝\s*(?:前綴|後綴)|已破裂\s*(?:前綴|後綴))(?:[\s("—}]|$)`)
-	modSuffix          = regexp.MustCompile(`\s*\((rune|crafted|fractured)\)$`)
+	modSection         = regexp.MustCompile(`^\{\s*(前綴|後綴|傳奇詞綴|固定詞綴|符文詞綴|已工藝\s*(?:前綴|後綴)|已破裂\s*(?:前綴|後綴)|已褻瀆\s*(?:前綴|後綴)|[污汙]染附魔)(?:[\s("—}]|$)`)
+	modSuffix          = regexp.MustCompile(`\s*\((rune|crafted|fractured|desecrated|enchant)\)$`)
 	modCharacters      = regexp.MustCompile(`^[\p{Han}0-9 +%.,()\-]+$`)
 	modToken           = regexp.MustCompile(`\+?[0-9]{1,5}(?:\.[0-9]{1,3})?(?:\([0-9.]+-[0-9.]+\))?`)
 	templateCharacters = regexp.MustCompile(`^[\x{3400}-\x{9fff}#%,.]+$`)
@@ -95,11 +95,12 @@ func loadModifierIndex(dir string) (modifierIndex, error) {
 	if err != nil || json.Unmarshal(raw, &file) != nil || file.Revision != "7df7e0d468a8b220b6aaeb7d6af0507bb4c1290d" || len(file.Modifiers) == 0 {
 		return nil, errors.New("check appraisal.json revision or templates")
 	}
-	if len(file.Sources) != 3 {
+	domains := []string{"", "crafted", "fractured", "rune", "desecrated", "enchant"}
+	if len(file.Sources) != len(domains)-1 {
 		return nil, errors.New("missing appraisal source dictionaries")
 	}
 	index := modifierIndex{}
-	for _, source := range []string{"", "crafted", "fractured", "rune"} {
+	for _, source := range domains {
 		entries, prefix := file.Modifiers, ""
 		if source != "" {
 			entries, prefix = file.Sources[source], source+"/"
@@ -138,7 +139,7 @@ func (index modifierIndex) acceptsSource(kind, line string) bool {
 }
 
 func specialSource(kind string) bool {
-	return kind == "crafted" || kind == "fractured" || kind == "rune"
+	return kind == "crafted" || kind == "fractured" || kind == "rune" || kind == "desecrated" || kind == "enchant"
 }
 
 // parseItem has already stripped the header/name and normalized punctuation.
@@ -175,6 +176,10 @@ func (index modifierIndex) project(body []string, advanced bool) ([]appraisalLin
 					kind = "crafted"
 				case strings.HasPrefix(m[1], "已破裂"):
 					kind = "fractured"
+				case strings.HasPrefix(m[1], "已褻瀆"):
+					kind = "desecrated"
+				case strings.HasSuffix(m[1], "染附魔"):
+					kind = "enchant"
 				default:
 					kind = "explicit"
 				}
