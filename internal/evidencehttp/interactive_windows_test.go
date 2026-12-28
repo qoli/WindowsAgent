@@ -25,6 +25,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/mfvideo"
 	"github.com/qoli/WindowsAgent/internal/recordingindicator"
 	"github.com/qoli/WindowsAgent/internal/rules"
+	"github.com/qoli/WindowsAgent/internal/visuallog"
 	"github.com/qoli/WindowsAgent/internal/wgc"
 	"golang.org/x/sys/windows"
 )
@@ -58,6 +59,11 @@ func TestInteractiveEvidenceStream(t *testing.T) {
 	reader, err := frametap.OpenSlotReader(cfg.FrameTap.Name)
 	must(err)
 	defer reader.Close()
+	indexReader, err := frametap.OpenReader(cfg.FrameTap.Name)
+	must(err)
+	defer indexReader.Close()
+	index, err := visuallog.NewFrameTapSource(indexReader, 3*time.Second)
+	must(err)
 	w, err := wgc.New(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	must(err)
 	root := t.TempDir()
@@ -141,8 +147,10 @@ func TestInteractiveEvidenceStream(t *testing.T) {
 	metrics := map[string][]float64{}
 	add := func(name string, v float64) { metrics[name] = append(metrics[name], v) }
 	var gaps int
+	var replaced uint64
 	for {
 		p := readPacket(t, live.Body, id)
+		replaced += p.Replaced
 		if p.Kind == "end" {
 			break
 		}
@@ -179,7 +187,7 @@ func TestInteractiveEvidenceStream(t *testing.T) {
 		add("rule", float64(src.RuleUs)/1000)
 		add("server", float64(src.ReadyAt.Sub(src.StartedAt).Microseconds())/1000)
 		add("delivery", float64(received.Sub(src.ReadyAt).Microseconds())/1000)
-		add("preexisting", age-float64(received.Sub(src.StartedAt).Microseconds())/1000)
+		add("ageAtStart", age-float64(received.Sub(src.StartedAt).Microseconds())/1000)
 		ages = append(ages, age)
 		p.Pixels = nil
 		if first.Source == nil {
@@ -195,7 +203,7 @@ func TestInteractiveEvidenceStream(t *testing.T) {
 		t.Fatal("insufficient post-barrier observations", len(ages), gaps)
 	}
 	sort.Float64s(ages)
-	t.Logf("session=%d runtime=%s foreground=%s rule=%s run=%s native=%dx%d liveFPS=%d frames=%d gaps=%d span=%v loopbackAgeMS p50=%.2f p95=%.2f", session, evidence.RuntimeID, first.ForegroundExecutable, first.Source.RuleStatus, id, first.Width, first.Height, *interactiveFPS, len(ages), gaps, last.ScheduledAt.Sub(first.ScheduledAt), ages[len(ages)/2], ages[len(ages)*95/100])
+	t.Logf("session=%d runtime=%s foreground=%s rule=%s run=%s native=%dx%d liveFPS=%d frames=%d gaps=%d replaced=%d span=%v loopbackAgeMS p50=%.2f p95=%.2f", session, evidence.RuntimeID, first.ForegroundExecutable, first.Source.RuleStatus, id, first.Width, first.Height, *interactiveFPS, len(ages), gaps, replaced, last.ScheduledAt.Sub(first.ScheduledAt), ages[len(ages)/2], ages[len(ages)*95/100])
 	for k, x := range metrics {
 		sort.Float64s(x)
 		t.Logf("%s ms p50=%.2f p95=%.2f", k, x[len(x)/2], x[len(x)*95/100])
@@ -213,6 +221,15 @@ func TestInteractiveEvidenceStream(t *testing.T) {
 	if !low || status.EventSyncHz != 1 || status.EventFrames < 2 || (fps > 1 && status.Frames <= status.EventFrames) || (fps == 1 && status.Frames != status.EventFrames) || status.TapFailures != 0 || status.LiveReaders != 0 || (*interactiveFPS > fps && status.CaptureFrames <= status.Frames) {
 		t.Fatal("rate isolation failed")
 	}
+	slot, err := reader.LatestSlot(ctx, time.Time{})
+	must(err)
+	indexFrame, err := index.Latest(ctx, time.Time{})
+	must(err)
+	if slot.ScheduledAt.Nanosecond() != 0 || !indexFrame.ScheduledAt.Equal(slot.ScheduledAt) ||
+		indexFrame.ForegroundRevision != slot.Sequence || !indexFrame.ObservedAt.Equal(slot.ObservedAt) ||
+		indexFrame.ContentType != "image/jpeg" || len(indexFrame.Content) == 0 {
+		t.Fatal("Reaction and Visual Log read different evidence")
+	}
 	history := call(path+"/history", "", 200)
 	defer history.Body.Close()
 	var count int
@@ -229,11 +246,6 @@ func TestInteractiveEvidenceStream(t *testing.T) {
 	if count != 6 {
 		t.Fatal("history ring slots", count)
 	}
-	slot, err := reader.LatestSlot(ctx, time.Time{})
-	must(err)
-	if slot.ScheduledAt.Nanosecond() != 0 {
-		t.Fatal("unexpected fractional tap time")
-	}
 	reopened, err := evidence.OpenStore(root, cfg, factory)
 	must(err)
 	archive, err := reopened.CreateArchive(ctx, status.RequestedAt.UTC(), status.EndsAt.UTC())
@@ -243,6 +255,7 @@ func TestInteractiveEvidenceStream(t *testing.T) {
 	}
 	var matched bool
 	var start time.Time
+	var events uint64
 	for _, seg := range archive.Manifest.Segments {
 		if seg.RunID != id || seg.FramesPerSecond != fps {
 			t.Fatal("wrong committed segment")
@@ -251,16 +264,19 @@ func TestInteractiveEvidenceStream(t *testing.T) {
 			if r.Kind != "frame" {
 				continue
 			}
-			if r.EventAt != nil && r.EventAt.Equal(slot.ScheduledAt) && r.Sequence == slot.Sequence {
-				matched = true
+			if r.EventAt != nil {
+				events++
+				if r.EventAt.Equal(slot.ScheduledAt) && r.Sequence == slot.Sequence && r.ObservedAt.Equal(slot.ObservedAt) {
+					matched = true
+				}
 			}
 			if r.ScheduledAt.Nanosecond() == 0 && start.IsZero() {
 				start = r.ScheduledAt
 			}
 		}
 	}
-	if !matched {
-		t.Fatal("tap has no corresponding recording slot")
+	if !matched || events != status.EventFrames || events+status.EventGaps != (status.Frames+status.Gaps+uint64(fps)-1)/uint64(fps) {
+		t.Fatal("tap does not match recording timeline", events)
 	}
 	sheet, err := reopened.CreateContactSheet(ctx, evidence.ContactSheetSpec{From: start, Columns: 2, Rows: 1, IntervalSeconds: 1}, mfvideo.NewDecoder())
 	must(err)
