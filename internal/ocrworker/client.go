@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qoli/WindowsAgent/internal/imagefx"
 	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
@@ -32,6 +33,7 @@ const legacyRecognitionArtifactID = "ppocrv6-small-rec-onnx-official-w480"
 var recognitionArtifactIDPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 type Request struct {
+	FX *imagefx.Plan `json:"-"`
 	// Used only for host-side worker selection. Never sent over the worker protocol.
 	Snapshot            *rules.Snapshot `json:"-"`
 	RequestID           string
@@ -51,11 +53,12 @@ const (
 )
 
 type Evidence struct {
-	ArtifactID string    `json:"artifactId"`
-	CapturedAt time.Time `json:"capturedAt"`
-	Width      int       `json:"width"`
-	Height     int       `json:"height"`
-	RGBSHA256  string    `json:"rgbSha256"`
+	Preprocessing *Preprocessing `json:"preprocessing,omitempty"`
+	ArtifactID    string         `json:"artifactId"`
+	CapturedAt    time.Time      `json:"capturedAt"`
+	Width         int            `json:"width"`
+	Height        int            `json:"height"`
+	RGBSHA256     string         `json:"rgbSha256"`
 }
 
 type Model struct {
@@ -249,8 +252,15 @@ func (c *Client) Recognize(ctx context.Context, request Request) (Result, error)
 		"width":               request.Width, "height": request.Height, "rgbBase64": request.RGB,
 		"sha256": hex.EncodeToString(digest[:]),
 	}
+	method, fxHash, err := prepareFX(parameters, "recognize", request.FX)
+	if err != nil {
+		return Result{}, err
+	}
 	var result Result
-	if err := c.call(ctx, "recognize", parameters, &result); err != nil {
+	if err := c.call(ctx, method, parameters, &result); err != nil {
+		return Result{}, err
+	}
+	if err := result.Evidence.Preprocessing.check(request.FX, fxHash, 1); err != nil {
 		return Result{}, err
 	}
 	if result.RequestID != request.RequestID || result.Evidence.ArtifactID != request.ArtifactID ||

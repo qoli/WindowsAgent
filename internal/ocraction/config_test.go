@@ -149,3 +149,22 @@ func writeFixture(t *testing.T, manifest string) string {
 	}
 	return root
 }
+
+func TestFXRequiresOneExplicitLinePipeline(t *testing.T) {
+	const manifest = `{
+        "schemaVersion":2, "title":"Read digits", "inputSchema":"input.schema.json",
+        "outputSchema":"output.schema.json", "referenceRegion":{"x":1,"y":1,"w":20,"h":8},
+        "sampling":"reference","maxPixels":160,"characterConstraint":"digits",
+        "preprocessing":{"recognition":[{"filter":"contrast.fx","backend":"cpu"}]}
+    }`
+	for _, tc := range []struct{ field, want string }{
+		{`"pixelFilter":{"mode":"rgb-threshold"},`, "cannot be combined"},
+		{`"cascade":{},`, "cannot be combined"},
+		{"", "requires an absolute Rule root"},
+	} {
+		root := writeFixture(t, strings.Replace(manifest, `"preprocessing"`, tc.field+`"preprocessing"`, 1))
+		if _, err := Load(root); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("field %q: %v", tc.field, err)
+		}
+	}
+}

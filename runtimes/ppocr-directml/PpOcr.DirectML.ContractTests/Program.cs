@@ -260,4 +260,5 @@ foreach (var end in new[] { new PointD(0, 0), new PointD(double.NaN, 1) })
     catch (ContractException) { }
 }
 
+ImageFxTests.Run();
 Console.WriteLine("PP-OCR DirectML contract tests passed");

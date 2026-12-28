@@ -42,7 +42,7 @@ func TestRepositoryRuntimeProjection(t *testing.T) {
 			t.Fatal(id, err)
 		}
 		for path := range c.Files {
-			if path != "rule.json" && path != EvidenceConfig && path != VisualLogConfig && !strings.HasPrefix(path, "Actions/") {
+			if path != "rule.json" && path != EvidenceConfig && path != VisualLogConfig && !strings.HasPrefix(path, "Actions/") && !strings.HasPrefix(path, "Filters/") {
 				t.Errorf("leaked %s", path)
 			}
 			if strings.HasSuffix(path, ".md") {

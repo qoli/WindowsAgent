@@ -15,6 +15,7 @@ import (
 
 	"github.com/qoli/WindowsAgent/internal/actioncheck"
 	"github.com/qoli/WindowsAgent/internal/evidence"
+	"github.com/qoli/WindowsAgent/internal/imagefx"
 	"github.com/qoli/WindowsAgent/internal/ruleinventory"
 	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
@@ -150,6 +151,24 @@ func projectDescriptor(dir, id string, source bool, b []byte) (map[string][]byte
 		pkg, err := members(dir, a, source)
 		if err != nil {
 			return nil, fmt.Errorf("Action %s: %w", key, err)
+		}
+		shared, err := a.SharedFiles(pkg["manifest.json"])
+		if err != nil {
+			return nil, fmt.Errorf("Action %s dependencies: %w", key, err)
+		}
+		for _, name := range shared {
+			if _, ok := files[name]; ok {
+				continue
+			}
+			data, err := ruleinventory.Read(dir, name, imagefx.MaxSourceBytes)
+			if err != nil {
+				return nil, fmt.Errorf("Action %s dependency %s: %w", key, name, err)
+			}
+			remaining -= int64(len(data))
+			if remaining < 0 || len(files) >= ruleinventory.MaxEntries {
+				return nil, errors.New("payload exceeds Rule budget")
+			}
+			files[name] = data
 		}
 		for name, data := range pkg {
 			remaining -= int64(len(data))

@@ -8,6 +8,11 @@ public static class Program
     {
         try
         {
+            if (arguments is ["--fx-preview"])
+            {
+                FxPreview.Run(Console.OpenStandardInput(), Console.OpenStandardOutput());
+                return 0;
+            }
             if (arguments.Length > 0 && arguments[0] is "--text-regions-worker" or "--text-regions-validate-only")
             {
                 var worker = arguments[0] == "--text-regions-worker";

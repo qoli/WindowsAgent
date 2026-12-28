@@ -137,6 +137,7 @@ Only declared Actions enter the package, including internal dependencies.
 | --- | --- |
 | `rule.json` | Emit the validated v7 runtime descriptor. |
 | `Actions/<package>/` | Include the runtime manifest and each loader's required entry points, schemas, assets and declared native libraries. |
+| `Filters/*.fx` | Include each [OCR filter](ppocr-directml-runtime.md#rule-owned-fx-preprocessing) referenced by a declared Action once. Exclude unused sources. |
 | `Evidence/config.json`, `VisualLog/config.json` | Include configurations required by the owning Windows consumers. Keep recordings, logs and tokens private. |
 | External models and workers | Validate declared identities and installed prerequisites. Provision these artifacts through their owning installers. |
 | `AGENTS.md`, `Skills/`, `Tools/`, `Tests/`, `Docs/` | Local only. Never copy a workspace recursively. |

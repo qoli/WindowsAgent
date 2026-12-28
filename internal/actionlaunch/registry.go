@@ -68,6 +68,10 @@ func byRoot[P any](load func(string) (P, error)) func(rules.Action) (P, error) {
 	return func(a rules.Action) (P, error) { return load(a.Root) }
 }
 
+func byRuleRoot[P any](load func(string, string) (P, error)) func(rules.Action) (P, error) {
+	return func(a rules.Action) (P, error) { return load(a.Root, a.RuleRoot) }
+}
+
 // The dependency direction is rules <- runtime implementations <- launcher.
 // Check both halves of every built-in registration before serving requests.
 // There is deliberately no mutable registration or plugin API.
@@ -92,8 +96,8 @@ func init() {
 		rules.PureDecisionRuntimeV1:           bind(loadScript, inspectDecision, runDecision),
 		rules.WindowsKeyActionRuntimeV1:       bind(loadKey, inspectKey, runKey),
 		rules.WindowsPointerActionRuntimeV1:   bind(loadPointer, inspectPointer, runPointer),
-		rules.PpOcrActionRuntimeV1:            bind(byRoot(ocraction.Load), inspectOCR, runOCR),
-		rules.PpOcrTextRegionsActionRuntimeV1: bind(byRoot(ocrregionsaction.Load), inspectRegions, runRegions),
+		rules.PpOcrActionRuntimeV1:            bind(byRuleRoot(ocraction.LoadForRule), inspectOCR, runOCR),
+		rules.PpOcrTextRegionsActionRuntimeV1: bind(byRuleRoot(ocrregionsaction.LoadForRule), inspectRegions, runRegions),
 		rules.CompositeActionRuntimeV1:        starlark,
 		rules.StreamingActionRuntimeV1:        starlark,
 		rules.ScreenParserRuntimeV1:           {inspect: inspectScreenParser},

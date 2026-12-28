@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/qoli/WindowsAgent/internal/capture"
+	"github.com/qoli/WindowsAgent/internal/imagefx"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
@@ -19,6 +20,8 @@ const maxManifestBytes = 32 << 10
 const MaxLinePixels = 65_536
 
 type Config struct {
+	Preprocessing        json.RawMessage         `json:"preprocessing,omitempty"`
+	FX                   *imagefx.Plan           `json:"-"`
 	SchemaVersion        uint32                  `json:"schemaVersion"`
 	Title                string                  `json:"title"`
 	InputSchema          string                  `json:"inputSchema"`
@@ -119,6 +122,10 @@ func (f PixelFilter) Apply(rgb []byte) (int, error) {
 }
 
 func Load(root string) (Config, error) {
+	return LoadForRule(root, "")
+}
+
+func LoadForRule(root, ruleRoot string) (Config, error) {
 	if root == "" || !filepath.IsAbs(root) {
 		return Config{}, errors.New("OCR Action root must be absolute")
 	}
@@ -148,6 +155,10 @@ func Load(root string) (Config, error) {
 		return Config{}, errors.New("OCR Action manifest contains multiple JSON values")
 	}
 	if err := config.Validate(root); err != nil {
+		return Config{}, err
+	}
+	config.FX, err = imagefx.Load(ruleRoot, config.Preprocessing, false)
+	if err != nil {
 		return Config{}, err
 	}
 	return config, nil
@@ -182,6 +193,9 @@ func (c Config) Validate(root string) error {
 	}
 	if c.CharacterConstraint != "none" && c.CharacterConstraint != "digits" {
 		return errors.New("OCR Action characterConstraint must equal none or digits")
+	}
+	if c.Preprocessing != nil && (c.PixelFilter != nil || c.Cascade != nil) {
+		return errors.New("OCR preprocessing cannot be combined with pixelFilter or cascade")
 	}
 	if c.PixelFilter != nil {
 		if err := c.PixelFilter.Validate(); err != nil {

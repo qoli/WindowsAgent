@@ -391,7 +391,7 @@ func (e *Executor) runOCR(ctx context.Context, action rules.Action, inputs map[s
 	capturedAt := region.Foreground.ObservedAt.UTC()
 	identity := capturedAt.Format("20060102T150405.000000000Z")
 	result, err := e.ocr.Recognize(ctx, action.RuleID, action.RuntimeProfile, ocrworker.Request{
-		Snapshot: e.snapshot, RequestID: "ocr-action-" + identity,
+		FX: config.FX, Snapshot: e.snapshot, RequestID: "ocr-action-" + identity,
 		ArtifactID: "screen-region-" + identity,
 		CapturedAt: capturedAt,
 		Width:      image.Width, Height: image.Height, RGB: rgb,
@@ -435,6 +435,9 @@ func (e *Executor) runOCR(ctx context.Context, action rules.Action, inputs map[s
 			"postprocessMs": result.Timing.PostprocessMS,
 			"ocrTotalMs":    result.Timing.TotalMS,
 		},
+	}
+	if result.Evidence.Preprocessing != nil {
+		response["evidence"].(map[string]any)["preprocessing"] = result.Evidence.Preprocessing
 	}
 	if cropEvidence != nil {
 		response["evidence"].(map[string]any)["cropSelection"] = cropEvidence
@@ -718,7 +721,7 @@ func (e *Executor) runOCRTextRegions(ctx context.Context, action rules.Action, i
 	capturedAt := region.Foreground.ObservedAt.UTC()
 	identity := capturedAt.Format("20060102T150405.000000000Z")
 	result, err := e.ocr.DetectTextRegions(ctx, action.RuleID, action.RuntimeProfile, ocrworker.Request{
-		Snapshot: e.snapshot, RequestID: "ocr-regions-action-" + identity, ArtifactID: "screen-region-" + identity,
+		FX: config.FX, Snapshot: e.snapshot, RequestID: "ocr-regions-action-" + identity, ArtifactID: "screen-region-" + identity,
 		CapturedAt: capturedAt, Width: image.Width, Height: image.Height, RGB: image.RGB,
 	})
 	if err != nil {
@@ -771,6 +774,9 @@ func (e *Executor) runOCRTextRegions(ctx context.Context, action rules.Action, i
 			"recognitionPostprocessMs": result.Timing.RecognitionPostprocessMS,
 			"ocrTotalMs":               result.Timing.TotalMS,
 		},
+	}
+	if result.Evidence.Preprocessing != nil {
+		response["evidence"].(map[string]any)["preprocessing"] = result.Evidence.Preprocessing
 	}
 	if config.LineRefinement != nil {
 		refinement, err := e.refineOCRLine(ctx, action, config, image, regions, inputs, capturedAt, identity)

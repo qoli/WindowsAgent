@@ -26,6 +26,15 @@ jobs:
         run: go run ./cmd/windows-rule check --all --json
       - name: Check example Starlark automation package
         run: go run ./cmd/windows-starlark-check --package docs/examples/windows-starlark-hello
+      - name: Test PP-OCR DirectML and FX contracts
+        run: >-
+          dotnet run
+          --project runtimes/ppocr-directml/PpOcr.DirectML.ContractTests/PpOcr.DirectML.ContractTests.csproj
+          --configuration Release
+      - name: Preview a Rule filter through the compiled worker
+        run: |
+          export PPOCR_FX_WORKER="$PWD/runtimes/ppocr-directml/PpOcr.DirectML/bin/Release/net8.0-windows/PpOcr.DirectML.dll"
+          go test -count=1 -run '^Test(WorkerPreview|FXPreviewKernels)$' ./tools/ppocr-runtime/preview ./internal/ocrworker
       - name: Test ScreenParser DirectML contract
         run: >-
           dotnet run

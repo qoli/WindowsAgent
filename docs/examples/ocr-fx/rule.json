@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 7,
+  "description": "Offline example for reading a dark overlay with colored labels.",
+  "runtimeProfiles": {
+    "ocr/text-regions": {
+      "runtime": "ppocr-onnx-dml-text-regions-worker-v1",
+      "residency": "while-rule-active",
+      "artifactId": "ppocrv6-small-det-onnx-official"
+    },
+    "ocr/w480": {
+      "runtime": "ppocr-onnx-dml-worker-v1",
+      "residency": "while-rule-active",
+      "artifactId": "ppocrv6-small-rec-onnx-official-w480"
+    }
+  },
+  "actions": {
+    "demo/labels": {
+      "path": "Actions/labels",
+      "runtime": "ppocr-text-regions-v1",
+      "runtimeProfile": "ocr/text-regions",
+      "execution": {"completion": "return"},
+      "registrableAs": []
+    },
+    "demo/line": {
+      "path": "Actions/line",
+      "runtime": "ppocr-w480-text-v1",
+      "runtimeProfile": "ocr/w480",
+      "execution": {"completion": "return"},
+      "registrableAs": []
+    }
+  },
+  "registrations": {},
+  "ephemeralActionSequence": {"allowedActions": []}
+}

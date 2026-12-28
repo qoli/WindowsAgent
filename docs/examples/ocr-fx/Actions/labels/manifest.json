@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "title": "Locate and read colored overlay labels",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {"x": 160, "y": 120, "w": 480, "h": 240},
+  "sampling": "reference",
+  "maxPixels": 115200,
+  "leftContextWidth": 1,
+  "verticalPadding": 0,
+  "preprocessing": {
+    "detection": [
+      {"filter": "multi.fx", "backend": "d3d11", "parameters": {"low": 108, "gain": 3}}
+    ],
+    "recognition": [{"filter": "stretch.fx", "backend": "cpu"}]
+  }
+}

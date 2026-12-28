@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 2,
+  "title": "Read one status line",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "referenceRegion": {"x": 160, "y": 120, "w": 320, "h": 40},
+  "sampling": "reference",
+  "maxPixels": 12800,
+  "characterConstraint": "none",
+  "preprocessing": {
+    "recognition": [{"filter": "stretch.fx", "backend": "cpu"}]
+  }
+}

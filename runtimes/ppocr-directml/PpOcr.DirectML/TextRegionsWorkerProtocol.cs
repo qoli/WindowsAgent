@@ -25,6 +25,7 @@ public static class TextRegionsWorkerProtocol
         int processId,
         double modelLoadMs)
     {
+        using var fx = new ImageFx();
         var initialized = false;
         while (true)
         {
@@ -92,28 +93,36 @@ public static class TextRegionsWorkerProtocol
                 });
                 return 0;
             }
-            if (method != "detectRecognize")
+            if (method is not ("detectRecognize" or "detectRecognizeFx"))
             {
                 throw new ContractException($"unsupported text regions worker request method: {method}");
             }
 
-            var request = ParseRequest(parameters);
+            bool withFx = method == "detectRecognizeFx";
+            var request = ParseRequest(parameters, withFx);
             try
             {
                 var total = Stopwatch.StartNew();
-                var detection = detector.Detect(request.Region);
+                var plan = withFx ? FxPlan.Parse(parameters.GetProperty("preprocessing"), regions: true) : null;
+                var fxEvidence = plan == null ? null : new FxEvidence(plan.HashKey);
+                var inputRegion = plan?.Detection.Length > 0
+                    ? fx.Apply([request.Region], plan.Detection, fxEvidence!.detection)[0]
+                    : request.Region;
+                var detection = detector.Detect(inputRegion);
                 var regions = new List<object>(detection.Regions.Count);
                 var recognitionPreprocessMs = 0.0;
                 var recognitionInferenceMs = 0.0;
                 var recognitionPostprocessMs = 0.0;
-                foreach (var detected in detection.Regions)
+                // Detection masks must never become the recognition source.
+                CapturedRegion Rectify(DetectedQuadrilateral box) => TextRegionDetector.Rectify(
+                    request.Region, box.Points, config.RecognitionModel.InputWidth, config.RecognitionModel.InputHeight);
+                var lines = plan?.Recognition.Length > 0
+                    ? fx.Apply(detection.Regions.Select(Rectify).ToArray(), plan.Recognition, fxEvidence!.recognition)
+                    : null;
+                for (int index = 0; index < detection.Regions.Count; index++)
                 {
-                    var line = TextRegionDetector.Rectify(
-                        request.Region,
-                        detected.Points,
-                        maxWidth: config.RecognitionModel.InputWidth,
-                        height: config.RecognitionModel.InputHeight);
-                    var recognition = recognizer.Recognize(line);
+                    var detected = detection.Regions[index];
+                    var recognition = recognizer.Recognize(lines == null ? Rectify(detected) : lines[index]);
                     recognitionPreprocessMs += recognition.PreprocessMs;
                     recognitionInferenceMs += recognition.InferenceMs;
                     recognitionPostprocessMs += recognition.PostprocessMs;
@@ -139,14 +148,8 @@ public static class TextRegionsWorkerProtocol
                     {
                         requestId = request.RequestId,
                         completedAt = Contract.FormatTimestamp(DateTimeOffset.UtcNow),
-                        evidence = new
-                        {
-                            artifactId = request.ArtifactId,
-                            capturedAt = Contract.FormatTimestamp(request.CapturedAt),
-                            width = request.Region.Width,
-                            height = request.Region.Height,
-                            rgbSha256 = request.Region.RgbSha256,
-                        },
+                        evidence = new WorkerEvidence(request.ArtifactId, Contract.FormatTimestamp(request.CapturedAt),
+                            request.Region.Width, request.Region.Height, request.Region.RgbSha256, fxEvidence),
                         models = new
                         {
                             detectionArtifactId = config.DetectionModel.ArtifactId,
@@ -179,18 +182,17 @@ public static class TextRegionsWorkerProtocol
                     schemaVersion = ProtocolVersion,
                     id,
                     ok = false,
-                    error = new { code = "OCR_TEXT_REGIONS_FAILED", message = exception.Message },
+                    error = new { code = exception is FxException ? "OCR_PREPROCESSING_FAILED" : "OCR_TEXT_REGIONS_FAILED", message = exception.Message },
                 });
                 return 1;
             }
         }
     }
 
-    public static WorkerTextRegionsRequest ParseRequest(JsonElement value)
+    public static WorkerTextRegionsRequest ParseRequest(JsonElement value, bool withFx = false)
     {
-        Contract.RequireProperties(
-            value, "text regions worker request.params", "requestId", "artifactId", "capturedAt",
-            "width", "height", "rgbBase64", "sha256");
+        string[] fields = ["requestId", "artifactId", "capturedAt", "width", "height", "rgbBase64", "sha256"];
+        Contract.RequireProperties(value, "text regions worker request.params", withFx ? [.. fields, "preprocessing"] : fields);
         var requestId = Contract.RequireIdentifier(Contract.RequireString(value, "requestId"), "text regions worker request.params.requestId");
         var artifactId = Contract.RequireIdentifier(Contract.RequireString(value, "artifactId"), "text regions worker request.params.artifactId");
         var capturedAt = Contract.RequireTimestamp(Contract.RequireString(value, "capturedAt"), "text regions worker request.params.capturedAt");

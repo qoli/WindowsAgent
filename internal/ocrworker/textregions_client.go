@@ -192,8 +192,15 @@ func (c *TextRegionsClient) DetectRecognize(ctx context.Context, request Request
 		"width":      request.Width, "height": request.Height, "rgbBase64": request.RGB,
 		"sha256": hex.EncodeToString(digest[:]),
 	}
+	method, fxHash, err := prepareFX(parameters, "detectRecognize", request.FX)
+	if err != nil {
+		return TextRegionsResult{}, err
+	}
 	var result TextRegionsResult
-	if err := c.call(ctx, "detectRecognize", parameters, &result); err != nil {
+	if err := c.call(ctx, method, parameters, &result); err != nil {
+		return TextRegionsResult{}, err
+	}
+	if err := result.Evidence.Preprocessing.check(request.FX, fxHash, len(result.Regions)); err != nil {
 		return TextRegionsResult{}, err
 	}
 	if result.RequestID != request.RequestID || result.Evidence.ArtifactID != request.ArtifactID ||

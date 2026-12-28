@@ -25,6 +25,7 @@ public static class WorkerProtocol
         int processId,
         double modelLoadMs)
     {
+        using var fx = new ImageFx();
         var initialized = false;
         while (true)
         {
@@ -85,16 +86,20 @@ public static class WorkerProtocol
                 });
                 return 0;
             }
-            if (method != "recognize")
+            if (method is not ("recognize" or "recognizeFx"))
             {
                 throw new ContractException($"unsupported worker request method: {method}");
             }
 
-            var request = ParseRecognition(parameters);
+            bool withFx = method == "recognizeFx";
+            var request = ParseRecognition(parameters, withFx);
             try
             {
                 var timer = Stopwatch.StartNew();
-                var recognition = recognizer.Recognize(request.Region, request.CharacterConstraint);
+                var plan = withFx ? FxPlan.Parse(parameters.GetProperty("preprocessing"), regions: false) : null;
+                var fxEvidence = plan == null ? null : new FxEvidence(plan.HashKey);
+                var line = plan == null ? request.Region : fx.Apply([request.Region], plan.Recognition, fxEvidence!.recognition)[0];
+                var recognition = recognizer.Recognize(line, request.CharacterConstraint);
                 timer.Stop();
                 WriteFrame(output, new
                 {
@@ -116,14 +121,8 @@ public static class WorkerProtocol
                             constrainedConfidence = recognition.ConstrainedConfidence,
                             rawConstraintMargin = recognition.RawConstraintMargin,
                         },
-                        evidence = new
-                        {
-                            artifactId = request.ArtifactId,
-                            capturedAt = Contract.FormatTimestamp(request.CapturedAt),
-                            width = request.Region.Width,
-                            height = request.Region.Height,
-                            rgbSha256 = request.Region.RgbSha256,
-                        },
+                        evidence = new WorkerEvidence(request.ArtifactId, Contract.FormatTimestamp(request.CapturedAt),
+                            request.Region.Width, request.Region.Height, request.Region.RgbSha256, fxEvidence),
                         model = new
                         {
                             artifactId = config.Model.ArtifactId,
@@ -149,18 +148,17 @@ public static class WorkerProtocol
                     schemaVersion = ProtocolVersion,
                     id,
                     ok = false,
-                    error = new { code = "OCR_RECOGNITION_FAILED", message = exception.Message },
+                    error = new { code = exception is FxException ? "OCR_PREPROCESSING_FAILED" : "OCR_RECOGNITION_FAILED", message = exception.Message },
                 });
                 return 1;
             }
         }
     }
 
-    public static WorkerRecognitionRequest ParseRecognition(JsonElement value)
+    public static WorkerRecognitionRequest ParseRecognition(JsonElement value, bool withFx = false)
     {
-        Contract.RequireProperties(
-            value, "worker request.params", "requestId", "artifactId", "capturedAt",
-            "characterConstraint", "width", "height", "rgbBase64", "sha256");
+        string[] fields = ["requestId", "artifactId", "capturedAt", "characterConstraint", "width", "height", "rgbBase64", "sha256"];
+        Contract.RequireProperties(value, "worker request.params", withFx ? [.. fields, "preprocessing"] : fields);
         var requestId = Contract.RequireIdentifier(Contract.RequireString(value, "requestId"), "worker request.params.requestId");
         var artifactId = Contract.RequireIdentifier(Contract.RequireString(value, "artifactId"), "worker request.params.artifactId");
         var capturedAt = Contract.RequireTimestamp(Contract.RequireString(value, "capturedAt"), "worker request.params.capturedAt");

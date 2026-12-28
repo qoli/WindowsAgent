@@ -163,6 +163,7 @@ type Descriptor struct {
 }
 
 type Action struct {
+	RuleRoot         string            `json:"-"`
 	Version          *Version          `json:"-"`
 	ID               string            `json:"id"`
 	RuleID           string            `json:"ruleId"`
@@ -412,6 +413,7 @@ func (s *Store) ResolveAction(actionID string) (Action, error) {
 			SequenceEligible: slicesContains(descriptor.EphemeralActionSequence.AllowedActions, actionID),
 			Exposure:         resolvedActionExposure(declaration.Exposure),
 			Root:             root,
+			RuleRoot:         s.directory(id),
 		}
 	}
 	if matched == nil {

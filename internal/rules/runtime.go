@@ -1,9 +1,12 @@
 package rules
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+
+	"github.com/qoli/WindowsAgent/internal/imagefx"
 )
 
 const ScreenParserRuntimeV1 = "screenparser-onnx-dml-v1"
@@ -80,4 +83,23 @@ func (a Action) CheckRuntime() error {
 		return fmt.Errorf("%w: %s (%s)", ErrExternalRuntime, a.ID, a.Runtime)
 	}
 	return nil
+}
+
+// SharedFiles lists Rule-relative assets outside the Action directory.
+// Projection and lazy snapshot materialization must use the same closure.
+func (a ActionDeclaration) SharedFiles(manifest []byte) ([]string, error) {
+	if a.Runtime != PpOcrActionRuntimeV1 && a.Runtime != PpOcrTextRegionsActionRuntimeV1 {
+		return nil, nil
+	}
+	var m struct {
+		Preprocessing json.RawMessage `json:"preprocessing"`
+	}
+	if err := json.Unmarshal(manifest, &m); err != nil {
+		return nil, err
+	}
+	c, err := imagefx.Parse(m.Preprocessing, a.Runtime == PpOcrTextRegionsActionRuntimeV1)
+	if err != nil {
+		return nil, err
+	}
+	return c.Files(), nil
 }

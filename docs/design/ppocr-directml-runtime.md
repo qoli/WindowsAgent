@@ -126,6 +126,149 @@ width cap and are compressed horizontally. Detection coordinates, the fixed
 ONNX input shape and the single recognition per detected box are unchanged.
 Rule-declared line refinement remains a separate same-frame operation.
 
+## Rule-owned FX preprocessing
+
+A Rule can keep reviewed `.fx` sources under `Filters/` beside `rule.json`.
+The [example Rule](../examples/ocr-fx/) contains [a region Action](../examples/ocr-fx/Actions/labels/manifest.json)
+and [a line Action](../examples/ocr-fx/Actions/line/manifest.json) that share a
+contrast filter. Copy the needed filters into the target Rule and add a
+`preprocessing` object to the relevant Action manifest. Omit this property to
+keep the original worker method and response.
+
+```json
+{
+  "preprocessing": {
+    "detection": [
+      {"filter": "multi.fx", "backend": "d3d11", "parameters": {"low": 108, "gain": 3}}
+    ],
+    "recognition": [
+      {"filter": "stretch.fx", "backend": "cpu"}
+    ]
+  }
+}
+```
+
+| Stage | Source and scope |
+| --- | --- |
+| `detection` | One RGB24 region before detector preprocessing. Available to `ppocr-text-regions-v1` only. |
+| `recognition` on regions | Rectify each detected box from the **original** RGB24 region, filter the resulting lines independently, then normalize and pad each line. Left context and optional `lineRefinement` also keep their original source. |
+| `recognition` on a single line | Use the selected crop, if present, before model resizing and normalization in `ppocr-w480-text-v1`. Use manifest v2. Combining FX with `pixelFilter` or a v3 cascade fails validation. |
+
+Declare at least one stage. Each declared stage has 1–3 ordered passes.
+The first pass consumes the stage source. Each subsequent pass reads the
+previous pass's complete RGB24 output at the same dimensions. Each pass
+requires an explicit `cpu` or `d3d11` image backend. Both ONNX sessions
+continue to require DirectML adapter 0 with CPU EP fallback disabled. Measure
+the target workload before choosing a backend. A D3D11 dispatch reads back
+one batch of up to 64 lines, and the synchronization cost can dominate on
+small images.
+
+### FX v1 language
+
+The [Go compiler](../../internal/imagefx/) accepts a small, integer-only
+expression language. Use a scalar `score` for a grayscale mask or an RGB
+`filter` for independent output channels. Each file defines exactly one
+function. Both examples below are complete files.
+
+```c
+int score(int3 c) {
+    int intensity = min(c.r, min(c.g, c.b));
+    return (intensity - p.low) * p.gain;
+}
+```
+
+```c
+int3 filter(int3 c) {
+    int ridge = max(c.r, red(-1, 0));
+    return int3(ridge, c.g, c.b);
+}
+```
+
+- Use decimal integer literals, immutable `int` locals, parentheses,
+  `+`, `-`, `*`, `/`, `min(a,b)` and `max(a,b)`. Division truncates
+  toward zero. Use `max(1, delta)` when the divisor may be zero. The compiler
+  rejects possible signed 32-bit overflow and any divisor it cannot prove
+  positive. Each output channel is clamped to 0–255 after each pass.
+- Read the current pixel with `c.r`, `c.g` and `c.b`. Read a nearby pixel
+  with `red(dx,dy)`, `green(dx,dy)` or `blue(dx,dy)`. Both offsets must be
+  literals from −2 through 2. Coordinates clamp to the current image edge.
+- `percentile(q)` uses a literal from 1 through 100. Both backends share
+  an integer histogram computed per image on the host. The value is the
+  lowest bin covering at least `q` percent of the pixels, using luminance
+  `(77*r + 150*g + 29*b) >> 8`. See [stretch.fx](../examples/ocr-fx/Filters/stretch.fx).
+- Read parameters with `p.name`. A pass may declare up to 16 parameters.
+  All must be used and all references must be supplied. Literals and parameter
+  values range from −65535 through 65535. Identifiers use ASCII letters,
+  digits and underscores, start with a letter or underscore, and have at
+  most 32 characters.
+- A portable filename matches `^[a-z][a-z0-9_-]{0,62}\.fx$`. Windows device
+  names, links, paths and external includes are forbidden. Each source is
+  limited to 8 KiB, expression depth 24 and 96 distinct register operations.
+  Comments use `//` or `/* ... */`. Full HLSL, ReShade, loops, arbitrary
+  functions and access to files, processes or capture APIs are unsupported.
+
+### Preview and verify
+
+Preview one declared stage on an opaque PNG containing a region or one
+already cropped line. The tool accepts at most 8 MiB, 4096×2048 and 262144
+pixels. The output must be a new file. A preview runs only the selected
+stage, so its plan digest covers only that stage. It loads no models and
+does no detection, rectification, capture or desktop input.
+
+```bash
+dotnet build runtimes/ppocr-directml/PpOcr.DirectML -c Release
+worker=runtimes/ppocr-directml/PpOcr.DirectML/bin/Release/net8.0-windows/PpOcr.DirectML.dll
+go run ./tools/ppocr-runtime/preview \
+  --worker "$worker" --rule-dir docs/examples/ocr-fx \
+  --action demo/line --stage recognition \
+  --input line.png --output filtered-line.png
+```
+
+On a Windows machine with a hardware D3D11 adapter use the published worker
+for the detection example.
+
+```powershell
+go run ./tools/ppocr-runtime/preview --worker .\.build\ppocr-directml\PpOcr.DirectML.exe --rule-dir docs/examples/ocr-fx --action demo/labels --stage detection --input panel.png --output mask.png
+```
+
+Run `go test ./internal/imagefx ./internal/rulepackage ./internal/actionlaunch ./internal/ocrworker ./tools/ppocr-runtime/preview`
+and `dotnet run --project runtimes/ppocr-directml/PpOcr.DirectML.ContractTests -c Release`.
+Set `PPOCR_FX_WORKER` to the executable or Release DLL for the cross-language
+preview test. For the Windows Action test set `PPOCR_FX_RUNTIME` to an
+absolute bundle directory containing the worker and both pinned models.
+Run `go test -count=1 -run '^TestFXDirectML$' ./internal/actionlaunch` in the
+interactive session. The test supplies synthetic pixels and foreground
+identity and uses real resident workers.
+
+### Package, protocol and provenance
+
+The Rule builder projects only referenced sources. The Rule generation
+covers the shared source bytes and the Action package digest covers its
+own manifest and schemas. An admitted invocation uses pinned copies of
+both. Filter selection and parameters come from the manifest. The public
+Action request cannot provide a program, source path or backend override.
+
+The Go launcher validates and compiles the filters before capture. The
+worker receives a versioned list of bounded register operations in the
+`recognizeFx` or `detectRecognizeFx` method. It revalidates the program,
+compiles the CPU expression or a generated D3D11 compute shader, and retains
+up to 32 compiled kernels per serial worker. Only validated operations and
+integer operands enter the shader template. Every filter runs in the
+existing PP-OCR worker. D3D11 requires a hardware adapter at index 0.
+Neither backend substitutes another on failure.
+
+`evidence.rgbSha256` identifies the original worker input. The optional
+`evidence.preprocessing` holds a plan SHA-256 including parameters and ordered
+`detection` and `recognition` arrays. Each record identifies the filter,
+backend, source digest, output digest, image count and elapsed milliseconds
+including any compilation, transfers, synchronization and hashing. The
+output digest covers concatenated RGB24 bytes in detector order. A pass
+over zero lines reports zero images and the digest of empty input.
+Malformed evidence, unavailable backends, invalid plans and worker failures
+are terminal. A worker-side FX error returns `OCR_PREPROCESSING_FAILED`.
+Install a compatible Agent and worker before activating a Rule that uses FX.
+A legacy worker rejects the new methods. The Agent never retries without FX.
+
 ## Rule lifecycle
 
 Rule schema version 7 declares worker residency independently from Action and

@@ -401,6 +401,12 @@ python3 tools/ppocr-runtime/publish.py \
 cp "$PWD/.build/ppocr-directml/PpOcr.DirectML.exe" "$PWD/.build/ppocr-w480-bundle/"
 ```
 
+PP-OCR Actions can opt into [Rule-owned FX filters](docs/design/ppocr-directml-runtime.md#rule-owned-fx-preprocessing).
+Use the [example manifests and filters](docs/examples/ocr-fx/) to preview a
+detection mask or the contrast of a single line with
+`go run ./tools/ppocr-runtime/preview -help`. Each pass declares its own
+image-processing backend. Inference stays on DirectML.
+
 Production PP-OCR and ScreenParser paths validate pinned model/runtime
 artifacts and disable CPU execution-provider fallback. See the
 [PP-OCR design](docs/design/ppocr-directml-runtime.md) and

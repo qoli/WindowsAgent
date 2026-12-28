@@ -185,12 +185,12 @@ func (s *Snapshot) Bind(live Action) (Action, error) {
 	pinned := Action{ID: live.ID, RuleID: s.rule, Runtime: d.Runtime, RuntimeProfile: d.RuntimeProfile,
 		Execution: resolvedActionExecution(d.Execution), Exposure: resolvedActionExposure(d.Exposure),
 		SequenceEligible: slicesContains(s.descriptor.EphemeralActionSequence.AllowedActions, live.ID),
-		RegistrableAs:    append([]string(nil), d.RegistrableAs...), Root: root, Version: version}
+		RegistrableAs:    append([]string(nil), d.RegistrableAs...), Root: root, RuleRoot: filepath.Join(s.root, s.rule), Version: version}
 	bound, err := CheckBinding(live, pinned)
 	if err != nil {
 		return Action{}, err
 	}
-	version.PackageSHA256, err = s.materialize(d.Path, root)
+	version.PackageSHA256, err = s.materialize(d, root)
 	return bound, err
 }
 
@@ -205,7 +205,8 @@ func CheckBinding(live, pinned Action) (Action, error) {
 	return pinned, nil
 }
 
-func (s *Snapshot) materialize(path, root string) (string, error) {
+func (s *Snapshot) materialize(d ActionDeclaration, root string) (string, error) {
+	path := d.Path
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.refs == 0 {
@@ -220,6 +221,19 @@ func (s *Snapshot) materialize(path, root string) (string, error) {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return "", err
 	}
+	shared, err := d.SharedFiles(s.files.Data[path+"/manifest.json"])
+	if err != nil {
+		return "", err
+	}
+	for _, name := range shared {
+		data, ok := s.files.Data[name]
+		if !ok {
+			return "", fmt.Errorf("missing pinned dependency %q", name)
+		}
+		if err := stageFile(filepath.Join(s.root, s.rule, filepath.FromSlash(name)), data, ruleinventory.Hash(data)); err != nil {
+			return "", err
+		}
+	}
 	var members []ruleinventory.Entry
 	prefix := path + "/"
 	for _, file := range s.files.Entries {
@@ -231,30 +245,37 @@ func (s *Snapshot) materialize(path, root string) (string, error) {
 		file.Path = name
 		members = append(members, file)
 		dst := filepath.Join(root, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+		if err := stageFile(dst, data, file.SHA256); err != nil {
 			return "", err
-		}
-		// Overlapping package paths can share a staged file. Never truncate
-		// a file that another loader may already have open.
-		f, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if errors.Is(err, fs.ErrExist) {
-			staged, e := os.ReadFile(dst)
-			if e != nil {
-				return "", e
-			}
-			if fmt.Sprintf("%x", sha256.Sum256(staged)) != file.SHA256 {
-				return "", fmt.Errorf("snapshot file changed: %s", name)
-			}
-		} else if err != nil {
-			return "", err
-		} else {
-			_, err = f.Write(data)
-			if e := errors.Join(err, f.Close()); e != nil {
-				return "", e
-			}
 		}
 	}
 	digest := ruleinventory.Digest(members)
 	s.packages[path] = digest
 	return digest, nil
+}
+
+func stageFile(dst string, data []byte, hash string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+		return err
+	}
+	// Overlapping package paths can share a staged file. Never truncate
+	// a file that another loader may already have open.
+	f, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if errors.Is(err, fs.ErrExist) {
+		staged, e := os.ReadFile(dst)
+		if e != nil {
+			return e
+		}
+		if fmt.Sprintf("%x", sha256.Sum256(staged)) != hash {
+			return fmt.Errorf("snapshot file changed: %s", filepath.Base(dst))
+		}
+	} else if err != nil {
+		return err
+	} else {
+		_, err = f.Write(data)
+		if e := errors.Join(err, f.Close()); e != nil {
+			return e
+		}
+	}
+	return nil
 }
