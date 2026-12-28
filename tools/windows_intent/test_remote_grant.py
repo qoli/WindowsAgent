@@ -57,17 +57,17 @@ class GrantTests(unittest.TestCase):
     def test_exact_callback_and_no_ambiguous_fields(self):
         issuer = "https://login.invalid"
         self.assertEqual(
-            callback_result("/callback?code=abc&state=abc", "abc", issuer), "abc"
+            callback_result("/auth/callback?code=abc&state=abc", "abc", issuer), "abc"
         )
         for value in (
             "/other?code=one&state=abc",
-            "/callback?state=abc&code=one&code=two",
-            "/callback?state=abc&code=one&iss=https://other.invalid",
-            "/callback?code=one&state=another",
-            "/callback?code=one&state=abc&error=denied",
-            "/callback?state=abc&code=one#fragment",
-            "/callback?state=abc&code=",
-            "https://bad.invalid/callback?code=one&state=abc",
+            "/auth/callback?state=abc&code=one&code=two",
+            "/auth/callback?state=abc&code=one&iss=https://other.invalid",
+            "/auth/callback?code=one&state=another",
+            "/auth/callback?code=one&state=abc&error=denied",
+            "/auth/callback?state=abc&code=one#fragment",
+            "/auth/callback?state=abc&code=",
+            "https://bad.invalid/auth/callback?code=one&state=abc",
         ):
             with self.subTest(path=value), self.assertRaises(ValueError):
                 callback_result(value, "abc", issuer)

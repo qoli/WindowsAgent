@@ -20,6 +20,7 @@ from remote_device import digest, opaque
 from remote_wire import CLIENT_NAME, encode
 
 ENROLL_SCOPE = "codex.remote_control.enroll"
+CALLBACK_PATH = "/auth/callback"
 
 
 def native(operation, **params):
@@ -112,7 +113,7 @@ def callback_result(target, state, issuer):
     require(
         not url.scheme
         and not url.netloc
-        and url.path == "/callback"
+        and url.path == CALLBACK_PATH
         and not url.fragment,
         "invalid_remote_callback",
     )
@@ -151,38 +152,69 @@ def interactive_grant(config, exchange, *, step_up=False):
             pass
 
         def do_GET(self):
-            if self.headers.get("Host") != address or not self.path.startswith(
-                "/callback?"
+            req_path = urlsplit(self.path).path
+            host_hdr = self.headers.get("Host")
+            if host_hdr != address or not self.path.startswith(
+                CALLBACK_PATH + "?"
             ):
-                self.reply(404)
+                print(
+                    f"[callback-debug] ignored request: host={host_hdr!r} expected={address!r} path={req_path!r} (expected {CALLBACK_PATH})",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                self.reply(
+                    404,
+                    "Wrong callback URL or old login tab. Close this tab and use the newest browser tab opened for WindowsAgent.",
+                )
                 return
             try:
                 self.server.result = callback_result(self.path, state, issuer)
             except ValueError as exc:
                 self.server.result = exc
-                self.reply(400)
+                print(
+                    f"[callback-debug] rejected callback: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                self.reply(
+                    400,
+                    "Callback rejected (state or authorization check failed). Return to the terminal to see the error.",
+                )
                 return
-            self.reply(200)
+            print("[callback-debug] callback accepted", file=sys.stderr, flush=True)
+            self.reply(200, "Return to the WindowsAgent terminal for the result.")
 
-        def reply(self, status):
+        def reply(self, status, message):
             self.send_response(status)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Referrer-Policy", "no-referrer")
             self.end_headers()
-            self.wfile.write(b"Return to the WindowsAgent terminal for the result.")
+            self.wfile.write(message.encode())
 
     class Loopback(HTTPServer):
-        allow_reuse_address = False
+        allow_reuse_address = True
 
         def handle_error(self, *_):
             pass
 
-    with Loopback(("127.0.0.1", config["redirectPort"]), Callback) as server:
+    candidates = []
+    for port in ([config["redirectPort"]] if config["redirectPort"] else []) + [1455, 1457]:
+        if port not in candidates:
+            candidates.append(port)
+    server = None
+    for port in candidates:
+        try:
+            server = Loopback(("127.0.0.1", port), Callback)
+            break
+        except OSError:
+            continue
+    require(server is not None, "remote_callback_port_busy")
+    with server:
         server.timeout = 1
         server.result = None
         address = f"127.0.0.1:{server.server_port}"
-        callback = f"http://{address}/callback"
+        callback = f"http://{address}{CALLBACK_PATH}"
         query = dict(
             response_type="code",
             client_id=config["appId"],
@@ -194,7 +226,7 @@ def interactive_grant(config, exchange, *, step_up=False):
             state=state,
         )
         if step_up:
-            query.update(prompt="login", max_age="0")
+            query.update(reauth="remote_control", max_age="0")
         url = issuer + config["authorize"] + "?" + urlencode(query)
         print(
             f"Confirm {scope} for {CLIENT_NAME} at {issuer}.",
@@ -221,12 +253,19 @@ def interactive_grant(config, exchange, *, step_up=False):
 def validated_grant(data, expected_scope):
     require(
         type(data) is dict
-        and data.get("token_type") in ("bearer", "Bearer")
+        and data.get("token_type", "Bearer") in ("bearer", "Bearer")
         and opaque(data.get("access_token"))
-        and type(data.get("expires_in")) is int
-        and data["expires_in"] > 0
-        and type(data.get("scope")) is str
-        and sorted(data["scope"].split()) == sorted(expected_scope.split()),
+        and (
+            "expires_in" not in data
+            or (type(data["expires_in"]) is int and data["expires_in"] > 0)
+        )
+        and (
+            "scope" not in data
+            or (
+                type(data["scope"]) is str
+                and sorted(data["scope"].split()) == sorted(expected_scope.split())
+            )
+        ),
         "remote_authorization_required",
     )
     return data

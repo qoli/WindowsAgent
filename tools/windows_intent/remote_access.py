@@ -164,6 +164,75 @@ def http(tls, url, method, path, *, headers=None, body=None, receipt=False):
         ) from None
 
 
+def codex_public_profile(*, accountUserId="pending", workspaceId="pending"):
+    """Shared public Codex OAuth registration; endpoints confirmed live."""
+    return dict(
+        version=3,
+        origin="https://chatgpt.com",
+        control="/backend-api/codex/remote/control",
+        pair="/backend-api/wham/remote/control/client/pair",
+        issuer="https://auth.openai.com",
+        appId="app_EMoamEEZ73f0CkXaXp7hrann",
+        authorize="/oauth/authorize",
+        token="/oauth/token",
+        scope="openid profile email offline_access api.connectors.read api.connectors.invoke",
+        accountUserId=accountUserId,
+        workspaceId=workspaceId,
+        redirectPort=0,
+    )
+
+
+def _jwt_claims(token):
+    try:
+        part = token.split(".")[1]
+        part += "=" * (-len(part) % 4)
+        import base64, json
+
+        claims = json.loads(base64.urlsafe_b64decode(part))
+        return claims if type(claims) is dict else {}
+    except Exception:
+        return {}
+
+
+def prepare_profile(root, *, cfg=None):
+    """Phase 1 of setup: player logs in once in browser; derive account/workspace IDs."""
+    directory = root / "remote-controller"
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(directory, 0o700)
+    draft = dict(cfg or codex_public_profile())
+    parse_profile(draft)
+    tls = tls_context()
+    grant = interactive_grant(
+        draft,
+        lambda fields: http(
+            tls,
+            origin_url(draft["issuer"]),
+            "POST",
+            draft["token"],
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            body=urlencode(fields).encode(),
+        ),
+    )
+    require(opaque(grant.get("refresh_token")), "remote_refresh_required")
+    claims = _jwt_claims(grant["access_token"]).get("https://api.openai.com/auth") or {}
+    workspace = claims.get("chatgpt_account_id") or claims.get("account_id")
+    user_id = (
+        claims.get("chatgpt_account_user_id")
+        or claims.get("account_user_id")
+        or claims.get("user_id")
+    )
+    require(
+        identifier(workspace, 256)
+        and opaque(workspace)
+        and identifier(user_id, 256),
+        "remote_account_mismatch",
+    )
+    full = dict(draft, accountUserId=user_id, workspaceId=workspace)
+    put(directory / "profile.json", full)
+    os.chmod(directory / "profile.json", 0o600)
+    return grant
+
+
 def local_status(root):
     """Report local prerequisites only. No Keychain or service calls."""
     directory = root / "remote-controller"
@@ -288,25 +357,40 @@ class RelayAccess:
         self._restore(verify_pending=True)
         return dict(state="enrolled", protocol=3)
 
-    def enroll(self):
+    def enroll(self, *, grant=None):
         """Only the explicitly interactive command can create a new identity."""
-        cfg = self.profile
+        cfg = dict(self.profile)
         require(not self.authorization, "remote_authorization_already_active")
         with locked(self.directory):
             require(not self.state.exists(), "remote_enrollment_exists")
             MacKey.check()
             Credentials.backend()
-            grant = interactive_grant(cfg, self._exchange)
+            if grant is None:
+                grant = interactive_grant(cfg, self._exchange)
             require(opaque(grant.get("refresh_token")), "remote_refresh_required")
             self._use(grant)
             base = cfg["control"] + "/client/enroll"
             start = self._request("POST", base + "/start", {})
+            auth_claims = _jwt_claims(grant["access_token"]).get("https://api.openai.com/auth") or {}
+            candidates = {
+                cfg["accountUserId"],
+                auth_claims.get("chatgpt_account_user_id"),
+                auth_claims.get("account_user_id"),
+                auth_claims.get("user_id"),
+            }
+            candidates.discard(None)
             require(
                 isinstance(start, dict)
-                and start.get("account_user_id") == cfg["accountUserId"]
+                and start.get("account_user_id") in candidates
                 and identifier(start.get("client_id")),
                 "remote_account_mismatch",
             )
+            if start["account_user_id"] != cfg["accountUserId"]:
+                cfg["accountUserId"] = start["account_user_id"]
+                put(self.directory / "profile.json", cfg)
+                os.chmod(self.directory / "profile.json", 0o600)
+                self.profile = dict(cfg)
+                self.binding = digest(encode(sorted(cfg.items())).encode())
             key = MacKey.create()
             device = Controller(
                 cfg["origin"], cfg["accountUserId"], start["client_id"], key

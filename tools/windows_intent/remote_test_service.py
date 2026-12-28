@@ -103,13 +103,13 @@ class ProofService:
         if step:
             assert (
                 args["scope"] == "codex.remote_control.enroll"
-                and args["prompt"] == "login"
+                and args["reauth"] == "remote_control"
             )
             assert args["max_age"] == "0"
         else:
             assert args["scope"] == self.config["scope"]
         target = urlsplit(args["redirect_uri"])
-        assert target.hostname == "127.0.0.1" and target.path == "/callback"
+        assert target.hostname == "127.0.0.1" and target.path == "/auth/callback"
         code = unique()
         self.issued[code] = args
         self.steps.append("step-up" if step else "login")
