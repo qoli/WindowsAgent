@@ -13,6 +13,7 @@ type systemClipboard struct{}
 
 var (
 	user32         = syscall.NewLazyDLL("user32.dll")
+	openClipboard  = user32.NewProc("OpenClipboard")
 	sequenceNumber = user32.NewProc("GetClipboardSequenceNumber")
 	clipboardOwner = user32.NewProc("GetClipboardOwner")
 	windowPID      = user32.NewProc("GetWindowThreadProcessId")
@@ -27,8 +28,8 @@ func (systemClipboard) sequence() uint32 {
 func (c systemClipboard) read(seq, pid uint32) (text string, err error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	if !win.OpenClipboard(0) {
-		return "", errors.New("OpenClipboard failed")
+	if ok, _, cause := openClipboard.Call(0); ok == 0 {
+		return "", openError(cause.(syscall.Errno))
 	}
 	defer func() {
 		if !win.CloseClipboard() {

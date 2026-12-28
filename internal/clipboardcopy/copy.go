@@ -5,6 +5,7 @@ package clipboardcopy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -24,6 +25,19 @@ type Driver interface {
 type source interface {
 	sequence() uint32
 	read(seq, pid uint32) (string, error)
+}
+
+// Only a failed acquisition may be retried. No data was accessed or lock held.
+type openError uint32
+
+func (e openError) Error() string {
+	return fmt.Sprintf("OpenClipboard failed (win32=%d)", uint32(e))
+}
+
+func (e openError) possibleContention() bool {
+	// OpenClipboard may report access denied for an exclusive lock, including
+	// when the holder has no HWND. Persistent denial remains a terminal error.
+	return e == 5 || e == 170 // ERROR_ACCESS_DENIED, ERROR_BUSY
 }
 
 type Request struct {
@@ -73,7 +87,11 @@ func run(ctx context.Context, driver Driver, req Request, clip source, sleep fun
 	if err != nil {
 		return nil, err
 	}
-	for range 20 {
+	// Share the existing poll budget. Once observed, never switch updates.
+	const polls, maxOpens = 20, 5
+	var pinned uint32
+	opens := 0
+	for poll := 1; poll <= polls; poll++ {
 		if err := sleep(ctx, 15*time.Millisecond); err != nil {
 			return nil, err
 		}
@@ -81,10 +99,21 @@ func run(ctx context.Context, driver Driver, req Request, clip source, sleep fun
 			return nil, err
 		}
 		seq := clip.sequence()
+		if pinned != 0 && seq != pinned {
+			return nil, errors.New("clipboard update superseded before open")
+		}
 		if seq == before || seq == 0 {
 			continue
 		}
+		pinned = seq
+		opens++
 		text, err := clip.read(seq, req.PID)
+		if failure, ok := err.(openError); ok {
+			if failure.possibleContention() && opens < maxOpens && poll < polls {
+				continue
+			}
+			return nil, fmt.Errorf("%w attempts=%d poll=%d", failure, opens, poll)
+		}
 		if err != nil {
 			return nil, err
 		}

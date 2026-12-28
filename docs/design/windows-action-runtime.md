@@ -67,7 +67,12 @@ remap. All exits after modifier down attempt release, including cancellation.
 
 The system clipboard is shared. Callers must exclude concurrent writers.
 One copy overwrites it. Never read a pre-existing value. Poll a changed
-nonzero sequence up to 20 times, 15 ms apart. Reject foreign owners,
+nonzero sequence up to 20 times, 15 ms apart. Pin the first fresh sequence.
+Only an OpenClipboard failure with Win32 error 5 or 170 permits another
+acquisition attempt within those same polls (five opens total). Recheck
+foreground, input state and sequence before each attempt. Never send C again
+or retry a read after acquisition. Report exhausted opens as errors with
+the code and attempt count. Reject foreign owners,
 changed sequences, invalid Unicode allocations and unexpected headers.
 Ownerless copies are possible, so field matching limits disclosure but
 cannot prove provenance against a concurrent matching writer. The default
