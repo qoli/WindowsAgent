@@ -21,6 +21,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/actionsequence"
 	"github.com/qoli/WindowsAgent/internal/artifact"
 	"github.com/qoli/WindowsAgent/internal/capture"
+	"github.com/qoli/WindowsAgent/internal/captureocr"
 	"github.com/qoli/WindowsAgent/internal/eventstream"
 	"github.com/qoli/WindowsAgent/internal/inputaction"
 	lifecycle "github.com/qoli/WindowsAgent/internal/invocation"
@@ -50,6 +51,7 @@ type Server struct {
 	capturer      capture.Capturer
 	store         *artifact.Store
 	rules         *rules.Store
+	ocr           *captureocr.Service
 	scripts       PublicScriptExecutor
 	actions       ActionService
 	processes     processinventory.Collector
@@ -154,6 +156,7 @@ func New(
 	capturer capture.Capturer,
 	store *artifact.Store,
 	ruleStore *rules.Store,
+	ocr *captureocr.Service,
 	scriptExecutor PublicScriptExecutor,
 	actionService ActionService,
 	processCollector processinventory.Collector,
@@ -196,6 +199,7 @@ func New(
 		capturer:  capturer,
 		store:     store,
 		rules:     ruleStore,
+		ocr:       ocr,
 		scripts:   scriptExecutor,
 		actions:   actionService,
 		processes: processCollector,
@@ -1145,6 +1149,10 @@ func (s *Server) handleElements(w http.ResponseWriter, r *http.Request, requestI
 func (s *Server) handleCaptureResource(w http.ResponseWriter, r *http.Request, requestID string) {
 	remainder := strings.TrimPrefix(r.URL.Path, "/v1/captures/")
 	parts := strings.Split(remainder, "/")
+	if len(parts) == 2 && parts[0] != "" && parts[1] == "ocr" {
+		s.handleCaptureOCR(w, r, requestID, parts[0])
+		return
+	}
 	if len(parts) == 2 && parts[0] != "" && parts[1] == "ui-elements" {
 		s.handleElements(w, r, requestID, parts[0])
 		return

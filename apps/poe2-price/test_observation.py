@@ -143,7 +143,7 @@ class Observation(unittest.TestCase):
         req = self.ocr_line("需求: 等級 78", 796, 764, 943, 797)
 
         def read(lines):
-            r.reader.read.side_effect = [[heading, other, selected], lines]
+            r.reader.read.side_effect = [[heading], [other, selected], lines]
             with patch.object(ocr, "recipe_marker", return_value=696):
                 return r.recipe_gem(None, frame)
 

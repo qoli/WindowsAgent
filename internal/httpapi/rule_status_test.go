@@ -29,6 +29,14 @@ func installedFixture(t *testing.T) (*Server, *fakeScriptExecutor, rules.Activat
 		t.Fatal(err)
 	}
 	writeTestScriptPackage(t, filepath.Join(dir, "Actions", "status"))
+	entry, dest := installFixtureDir(t, s, id)
+	return s, executor, entry, dest
+}
+
+func installFixtureDir(t *testing.T, s *Server, id string) (rules.Activation, string) {
+	t.Helper()
+	root := s.rules.Root()
+	dir := filepath.Join(root, id)
 	tree, err := ruleinventory.Scan(context.Background(), dir, false, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +63,7 @@ func installedFixture(t *testing.T) (*Server, *fakeScriptExecutor, rules.Activat
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s, executor, entry, dest
+	return entry, dest
 }
 
 func ruleResponse(t *testing.T, s *Server, path, body string, want int) []byte {

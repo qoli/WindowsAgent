@@ -21,6 +21,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/actionrun"
 	"github.com/qoli/WindowsAgent/internal/artifact"
 	"github.com/qoli/WindowsAgent/internal/captureindicator"
+	"github.com/qoli/WindowsAgent/internal/captureocr"
 	"github.com/qoli/WindowsAgent/internal/config"
 	"github.com/qoli/WindowsAgent/internal/eventclient"
 	"github.com/qoli/WindowsAgent/internal/foreground"
@@ -198,10 +199,13 @@ func run() (runErr error) {
 		return fmt.Errorf("initialize Action invocation manager: %w", err)
 	}
 	defer actionManager.Close()
+	captureOCR := captureocr.New(store, ruleStore, ocrManager, foreground.Snapshot)
+	defer captureOCR.Close()
 	api, err := httpapi.New(
 		capturer,
 		store,
 		ruleStore,
+		captureOCR,
 		actionExecutor,
 		actionManager,
 		processinventory.NewOSCollector(),

@@ -573,6 +573,27 @@ def log(msg):
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
+def read_tooltip(req):
+    # Import on demand so regular clipboard, cache and exchange lookups do
+    # not require vision dependencies or a reachable capture service.
+    evidence = ""
+    try:
+        from tooltip_reader import Reader
+
+        reader = Reader()
+        result = reader.once(req)
+        evidence = reader.evidence
+    except Exception as err:
+        # A malformed frame or local vision error must not kill the bridge.
+        # Exception messages may include recognized text or private paths.
+        result = {"error": "READER"}
+        evidence = " cause=" + type(err).__name__
+    log(
+        f"OCR {req['trigger']} {result.get('error', 'confirmed')} id={req['id']}{evidence}"
+    )
+    return result
+
+
 def is_frame(req, settings):
     if not isinstance(req, dict) or req.get("mode") != "tooltip":
         return False
@@ -716,7 +737,6 @@ def serve(state=STATE):
 
         journals = Journals(state, settings["league"])
     seen = {}
-    reader = None
     backoff = 1
     drain_at = 0
     with (
@@ -813,20 +833,7 @@ def serve(state=STATE):
                         continue
                     if frame:
                         seen[req["id"]] = now
-                        try:
-                            if reader is None:
-                                from tooltip_reader import Reader
-
-                                reader = Reader()
-                            result = reader.once(req)
-                        except ImportError:
-                            result = {"error": "MODEL"}
-                        log(
-                            "OCR "
-                            + req["trigger"]
-                            + " "
-                            + result.get("error", "confirmed")
-                        )
+                        result = read_tooltip(req)
                         if channel.read() == req:
                             channel.reply(req, result)
                     elif worker.submit(req, payload, channel, now):

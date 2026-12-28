@@ -130,6 +130,37 @@ func projectDescriptor(dir, id string, source bool, b []byte) (map[string][]byte
 	}
 	files := map[string][]byte{rules.RuleFilename: b}
 	remaining := int64(ruleinventory.MaxBytes - len(b))
+	addShared := func(shared []string) error {
+		for _, name := range shared {
+			if _, ok := files[name]; ok {
+				continue
+			}
+			data, err := ruleinventory.Read(dir, name, imagefx.MaxSourceBytes)
+			if err != nil {
+				return fmt.Errorf("dependency %s: %w", name, err)
+			}
+			remaining -= int64(len(data))
+			if remaining < 0 || len(files) >= ruleinventory.MaxEntries {
+				return errors.New("payload exceeds Rule budget")
+			}
+			files[name] = data
+		}
+		return nil
+	}
+	for id, profile := range d.RuntimeProfiles {
+		for name := range profile.CapturePresets {
+			cfg, err := profile.CaptureFX(name)
+			if err != nil {
+				return nil, err
+			}
+			if err = addShared(cfg.Files()); err != nil {
+				return nil, fmt.Errorf("capture preset %s/%s: %w", id, name, err)
+			}
+			if _, err = cfg.Compile(files); err != nil {
+				return nil, fmt.Errorf("capture preset %s/%s: %w", id, name, err)
+			}
+		}
+	}
 	ids := make([]string, 0, len(d.Actions))
 	for key := range d.Actions {
 		ids = append(ids, key)
@@ -156,19 +187,8 @@ func projectDescriptor(dir, id string, source bool, b []byte) (map[string][]byte
 		if err != nil {
 			return nil, fmt.Errorf("Action %s dependencies: %w", key, err)
 		}
-		for _, name := range shared {
-			if _, ok := files[name]; ok {
-				continue
-			}
-			data, err := ruleinventory.Read(dir, name, imagefx.MaxSourceBytes)
-			if err != nil {
-				return nil, fmt.Errorf("Action %s dependency %s: %w", key, name, err)
-			}
-			remaining -= int64(len(data))
-			if remaining < 0 || len(files) >= ruleinventory.MaxEntries {
-				return nil, errors.New("payload exceeds Rule budget")
-			}
-			files[name] = data
+		if err := addShared(shared); err != nil {
+			return nil, fmt.Errorf("Action %s: %w", key, err)
 		}
 		for name, data := range pkg {
 			remaining -= int64(len(data))

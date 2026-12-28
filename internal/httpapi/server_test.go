@@ -1124,6 +1124,7 @@ func newTestServerAndRuleRootWithServices(
 		capturer,
 		store,
 		ruleStore,
+		nil,
 		executor,
 		actions,
 		&fakeProcessCollector{result: processinventory.Snapshot{

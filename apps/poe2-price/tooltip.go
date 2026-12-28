@@ -191,9 +191,18 @@ func frameMiss(reason string, direct bool) Card {
 	case "BRIDGE":
 		msg = "畫面辨識未回應"
 		detail = "請確認 Mac 查價程式已啟動"
-	case "MODEL":
-		msg = "辨識模型不可用"
-		detail = "請檢查 Mac 上的 PP-OCR 模型"
+	case "MODEL", "DIRECTML":
+		msg = "DirectML 辨識不可用"
+		detail = "請檢查 WindowsAgent 和 PP-OCR 服務"
+	case "OCR_BUSY":
+		msg = "畫面辨識忙碌中"
+		detail = "請稍後再按 " + key
+	case "OCR_EVIDENCE":
+		msg = "辨識結果未通過驗證"
+		detail = "畫面或模型資訊不符，已停止查價"
+	case "READER":
+		msg = "物品面板讀取失敗"
+		detail = "請檢查 Mac 查價程式的影像處理環境"
 	case "PROFILE":
 		msg = "暫不支援這個畫面"
 		detail = "需使用 2560 × 1440 繁中手柄介面"
@@ -242,7 +251,7 @@ func (e *Engine) readFrame(ctx context.Context, pid uint32, trigger string) (Ite
 	}
 	switch r.Error {
 	case "":
-	case "BRIDGE", "MODEL", "PROFILE", "CAPTURE", "STALE", "UNSURE", "FOCUS", "MISSING", "RECIPE_ROW", "RECIPE_TITLE", "GEM_LEVEL":
+	case "BRIDGE", "MODEL", "DIRECTML", "OCR_EVIDENCE", "OCR_BUSY", "READER", "PROFILE", "CAPTURE", "STALE", "UNSURE", "FOCUS", "MISSING", "RECIPE_ROW", "RECIPE_TITLE", "GEM_LEVEL":
 		return Item{}, r.Error
 	default:
 		return Item{}, "UNSURE"

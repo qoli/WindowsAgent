@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/qoli/WindowsAgent/internal/imagefx"
 	"github.com/qoli/WindowsAgent/internal/rulefs"
 	"github.com/qoli/WindowsAgent/internal/ruleinventory"
 )
@@ -157,6 +158,20 @@ func (s *Snapshot) Profile(id string) (RuntimeProfile, error) {
 		return RuntimeProfile{}, fmt.Errorf("runtime profile %s absent from Rule snapshot", id)
 	}
 	return RuntimeProfile{ID: id, RuleID: s.rule, Runtime: p.Runtime, Residency: p.Residency, ArtifactID: p.ArtifactID}, nil
+}
+
+// CaptureFX resolves a named preset without binding or running any Action.
+func (s *Snapshot) CaptureFX(profileID, name string) (*imagefx.Plan, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.refs == 0 {
+		return nil, errors.New("Rule snapshot is closed")
+	}
+	cfg, err := s.descriptor.RuntimeProfiles[profileID].CaptureFX(name)
+	if err != nil {
+		return nil, err
+	}
+	return cfg.Compile(s.files.Data)
 }
 
 // Bind keeps the admitted package but never grants eligibility missing from

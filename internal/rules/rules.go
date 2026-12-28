@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/qoli/WindowsAgent/internal/imagefx"
 	"github.com/qoli/WindowsAgent/internal/ruleinventory"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
@@ -148,9 +149,20 @@ type ActionExecution struct {
 }
 
 type RuntimeProfileDeclaration struct {
-	Runtime    string `json:"runtime"`
-	Residency  string `json:"residency"`
-	ArtifactID string `json:"artifactId"`
+	Runtime        string                     `json:"runtime"`
+	Residency      string                     `json:"residency"`
+	ArtifactID     string                     `json:"artifactId"`
+	CapturePresets map[string]json.RawMessage `json:"capturePresets,omitempty"`
+}
+
+var capturePresetID = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
+
+func (d RuntimeProfileDeclaration) CaptureFX(name string) (imagefx.Config, error) {
+	raw, ok := d.CapturePresets[name]
+	if !ok || !capturePresetID.MatchString(name) {
+		return imagefx.Config{}, errors.New("invalid or missing capture OCR preset")
+	}
+	return imagefx.Parse(raw, d.Runtime == PpOcrTextRegionsWorkerRuntimeV1)
 }
 
 type Descriptor struct {
@@ -724,6 +736,14 @@ func validateDescriptor(descriptor Descriptor) error {
 		}
 		if err := validateRegistryID(profile.ArtifactID, "runtime artifact"); err != nil {
 			return fmt.Errorf("runtime profile %s: %w", id, err)
+		}
+		if len(profile.CapturePresets) > 8 {
+			return fmt.Errorf("runtime profile %s exceeds 8 capture OCR presets", id)
+		}
+		for name := range profile.CapturePresets {
+			if _, err := profile.CaptureFX(name); err != nil {
+				return fmt.Errorf("runtime profile %s capture preset %q: %w", id, name, err)
+			}
 		}
 	}
 	for id, declaration := range descriptor.Actions {

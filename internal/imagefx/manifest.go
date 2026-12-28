@@ -154,7 +154,6 @@ func Load(ruleRoot string, raw json.RawMessage, regions bool) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan := &Plan{Version: 1, Detection: []Program{}, Recognition: []Program{}}
 	sources := map[string][]byte{}
 	for _, name := range cfg.Files() {
 		data, err := ruleinventory.Read(ruleRoot, name, MaxSourceBytes)
@@ -163,12 +162,22 @@ func Load(ruleRoot string, raw json.RawMessage, regions bool) (*Plan, error) {
 		}
 		sources[name] = data
 	}
+	return cfg.Compile(sources)
+}
+
+// Compile uses only the Rule-relative sources from a previously selected
+// inventory. It never reopens the live workspace after admission.
+func (cfg Config) Compile(sources map[string][]byte) (*Plan, error) {
+	plan := &Plan{Version: 1, Detection: []Program{}, Recognition: []Program{}}
 	for _, s := range []struct {
 		passes []Pass
 		out    *[]Program
 	}{{cfg.Detection, &plan.Detection}, {cfg.Recognition, &plan.Recognition}} {
 		for _, p := range s.passes {
 			data := sources["Filters/"+p.Filter]
+			if len(data) == 0 || len(data) > MaxSourceBytes {
+				return nil, fmt.Errorf("missing or oversized FX %s", p.Filter)
+			}
 			prog, err := compile(p, data)
 			if err != nil {
 				return nil, fmt.Errorf("compile FX %s: %w", p.Filter, err)
