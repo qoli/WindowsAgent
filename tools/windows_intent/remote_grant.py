@@ -6,6 +6,7 @@ the command line. Runs only when a player explicitly enrolls a new controller.
 
 from base64 import b64decode, b64encode
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import os
 from pathlib import Path
 import secrets
 import subprocess
@@ -72,6 +73,22 @@ class MacKey:
 
 class Credentials:
     """Only the rotating grant for our own enrolled key lives in macOS Keychain."""
+
+    @staticmethod
+    def check():
+        """Fail before opening a browser when Keychain is locked or not in GUI session."""
+        backend = Credentials.backend()
+        name = digest(encode(["preflight-probe", str(os.getpid())]).encode())
+        try:
+            backend.set_password("WindowsAgent.F9.Remote", name, "preflight-nonsecret")
+            require(
+                backend.get_password("WindowsAgent.F9.Remote", name)
+                == "preflight-nonsecret",
+                "remote_keychain_unavailable",
+            )
+            backend.delete_password("WindowsAgent.F9.Remote", name)
+        except Exception:
+            raise ValueError("remote_keychain_unavailable") from None
 
     @staticmethod
     def backend():
@@ -154,9 +171,7 @@ def interactive_grant(config, exchange, *, step_up=False):
         def do_GET(self):
             req_path = urlsplit(self.path).path
             host_hdr = self.headers.get("Host")
-            if host_hdr != address or not self.path.startswith(
-                CALLBACK_PATH + "?"
-            ):
+            if host_hdr != address or not self.path.startswith(CALLBACK_PATH + "?"):
                 print(
                     f"[callback-debug] ignored request: host={host_hdr!r} expected={address!r} path={req_path!r} (expected {CALLBACK_PATH})",
                     file=sys.stderr,
@@ -185,12 +200,14 @@ def interactive_grant(config, exchange, *, step_up=False):
             self.reply(200, "Return to the WindowsAgent terminal for the result.")
 
         def reply(self, status, message):
+            payload = message.encode()
             self.send_response(status)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("Referrer-Policy", "no-referrer")
             self.end_headers()
-            self.wfile.write(message.encode())
+            self.wfile.write(payload)
 
     class Loopback(HTTPServer):
         allow_reuse_address = True
@@ -199,7 +216,10 @@ def interactive_grant(config, exchange, *, step_up=False):
             pass
 
     candidates = []
-    for port in ([config["redirectPort"]] if config["redirectPort"] else []) + [1455, 1457]:
+    for port in ([config["redirectPort"]] if config["redirectPort"] else []) + [
+        1455,
+        1457,
+    ]:
         if port not in candidates:
             candidates.append(port)
     server = None

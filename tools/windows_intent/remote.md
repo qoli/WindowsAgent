@@ -7,10 +7,13 @@ directory. The controller runs in the Mac sender. There is no separate bridge
 executable, dedicated relay conversation, CLI login import or new Codex host.
 The existing Desktop sender stays active until an explicit handoff.
 
-**Verified locally.** The protocol and F9 delivery work with synthetic grants,
-a loopback relay and an isolated Codex App Server. The service-facing OAuth
-registration and live Desktop pairing remain unverified. The client ships
-without a registered OAuth application, account, service address or device key.
+**Verified against the live service.** Controller enrollment (protocol `3`),
+manual host pairing and `check-remote` (`state=ready`, `mode=steer`,
+`transport=remote`) were verified on macOS against OpenAI's production OAuth
+and Remote relay using the public Codex OAuth client ID and named
+`WindowsAgent` identity. Local loopback tests cover the same flow with a
+synthetic service. Step 4 sender handoff and real F9 presses remain separate
+player-authorized steps.
 
 ## Check prerequisites first
 
@@ -23,7 +26,7 @@ python3 -B tools/windows_intent/receiver.py remote-status
 
 | Local state | Meaning and next action |
 | --- | --- |
-| `profile_missing` | No local controller profile exists. Keep the working F9 route. This check cannot establish what the service authorizes. |
+| `profile_missing` | No local controller profile exists (`next=setup-remote`). Run `setup-remote` in a local macOS terminal to create and complete it. This check cannot establish what the service authorizes. |
 | `enrollment_required` | The profile passed local validation. The enrollment file is absent. The player can enroll a new device after reviewing the scope and named provider. |
 | `enrollment_unconfirmed` | A previous enrollment may have reached the service. Run `verify-remote-enrollment --thread "$THREAD_ID"` once. It checks the same key with a fresh challenge and does not re-enroll or pair. If it fails, check the device with the provider. |
 | `enrolled` | Local enrollment metadata exists. Run `remote-hosts` to verify current account access and list paired hosts. `lastListing`, if present, is a dated count from an earlier inspection. |
@@ -43,17 +46,16 @@ The service returns a separate controller ID. The controller creates its own key
 and asks the user to [authorize enrollment in a browser](https://github.com/Typiqally/rcodex/blob/8d839ae673e0c8d895e334adbf786ead0325c24d/src/oauth.rs#L95-L118).
 Pairing associates that controller with a particular host.
 
-WindowsAgent currently chooses a separate, configurable OAuth flow. That
-choice is local to this implementation. A missing file is detected before
-any network request. It gives no evidence about whether OpenAI requires a
-separate registration or accepts a particular client for Remote Control.
-The [ChatGPT authorization guide](https://developers.openai.com/siwc/quickstart#understand-scopes)
-explains that sign-in and inference permissions do not grant conversation access.
-The [Codex integration example](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server)
-starts a child process and creates a thread there. It provides no connection to an
-active Desktop turn. For F9, the [Remote Control host](https://learn.chatgpt.com/docs/remote-connections)
-must be the Desktop instance already running the conversation. Live controller
-enrollment for WindowsAgent remains unverified.
+`setup-remote` writes the verified public registration defaults
+(`setup` phase `codex_public_profile()`), and `enroll` cross-checks the server's
+`account_user_id` against claims in WindowsAgent's own login JWT. It never
+imports `~/.codex/auth.json`. The service accepts `originator=WindowsAgent` and
+`User-Agent: WindowsAgent` on HTTPS and WSS requests with the shared public
+`client_id` (`app_EMoamEEZ73f0CkXaXp7hrann`). Account access and device pairing
+remain separate from Codex's first-party originator classifier, and device
+authority can cover more conversations than the single thread chosen by the
+player. For F9, the [Remote Control host](https://learn.chatgpt.com/docs/remote-connections)
+must be the Desktop instance already running the conversation.
 
 ### WindowsAgent controller profile
 
@@ -85,13 +87,18 @@ values outside the checkout. A sample with dummy values cannot connect.
 | `control`, `pair` | Absolute path of the Remote Control API prefix and the manual pairing endpoint on `origin` |
 | `authorize`, `token` | Absolute authorization and token endpoint paths on `issuer` |
 | `appId`, `scope` | Native application's public OAuth identifier and ordinary space-delimited scope, excluding the separate step-up grant |
-| `redirectPort` | Registered local port for `http://127.0.0.1:<port>/callback`, or `0` when the registration permits a dynamic port |
+| `redirectPort` | Registered local loopback port (`http://127.0.0.1:<port>/auth/callback`). For the public Codex registration use `0` (tries `1455`, then `1457`) or `1455`/`1457` (falls back to the other registered port if busy) |
 | `accountUserId`, `workspaceId` | Provider-confirmed account user and workspace to bind to this enrollment |
 
-The provider must return the granted scope, expiry and bearer type, and allow
-refresh with the registered public client. The protocol never substitutes
-one credential type for another. If these conditions are unavailable, leave
-the profile absent. Do not direct Desktop pairing codes to another service.
+The provider must allow S256 PKCE authorization-code exchange and public-client
+refresh without a client secret. The token JSON must carry a non-empty
+`access_token` and bearer `token_type`; `scope` and `expires_in` are validated
+when present and optional when omitted (RFC 6749 §5.1 treats omitted `scope` as
+unchanged). Callback paths use `/auth/callback` (not `/callback`). Step-up uses
+`scope=codex.remote_control.enroll` with `reauth=remote_control` and `max_age=0`;
+the browser will ask for a fresh password or passkey, MFA and an
+`Authorize Codex on this device` consent. Do not direct Desktop pairing codes
+to another service.
 
 The Mac needs Python 3.10+, the existing F9 dependencies, Python `websockets` 13.1+
 with its asyncio client and redirect control, the macOS `keyring` backend, the Swift toolchain
@@ -99,20 +106,46 @@ and Secure Enclave support. The helper keeps the device key in the
 [Secure Enclave](https://developer.apple.com/documentation/cryptokit/secureenclave/p256/signing/privatekey).
 The private directory holds the wrapped reference and the public enrollment
 record. Keychain stores a rotating refresh grant for this application.
-A locked Mac, unavailable key or refused authorization stops the operation.
-No browser opens in the worker.
+Run `setup-remote`, `enroll-remote`, `verify-remote-enrollment`, `pair-remote`
+and `check-remote` in the player's **local macOS Terminal.app** with a real TTY
+on stdin/stderr and an unlocked login Keychain in the GUI session. An SSH or
+non-GUI session cannot write the macOS Keychain (`errSecInteractionNotAllowed`,
+`-25308`), and piping stderr fails `local_terminal_required`. `Credentials.check()`
+performs a temporary Keychain write/read/delete probe **before** opening any
+browser page. A locked Mac, unavailable key or refused authorization stops the
+operation. No browser opens in the background worker.
 
-## Enroll, pair and check without sending F9
+## Set up, enroll, pair and check without sending F9
 
-Use only the player-approved thread ID from the private F9 profile. Run
-`enroll-remote` once in a local terminal when authorized. Review the browser
-prompts for the account and the separate device grant. The OAuth application
-ID, the assigned controller ID and the paired host ID are distinct.
+Use only the player-approved thread ID from the private F9 profile. Run setup
+once in local Terminal.app to create `remote-controller/profile.json` and
+derive `accountUserId` and `workspaceId` from the player's own login JWT (never
+guessed). It also saves that login's rotating `refresh_token` in a pending
+Keychain entry. `setup-remote` refuses to overwrite an existing enrollment
+(`remote_enrollment_exists`).
 
 ```bash
+python3 -B tools/windows_intent/receiver.py setup-remote
+python3 -B tools/windows_intent/receiver.py remote-status
 python3 -B tools/windows_intent/receiver.py enroll-remote --thread "$THREAD_ID"
 python3 -B tools/windows_intent/receiver.py remote-hosts --thread "$THREAD_ID"
 ```
+
+`enroll-remote` renews the saved account refresh token non-interactively and
+opens only the step-up device-confirmation page. If a device is enrolled
+without `setup-remote` (an existing profile), it runs one ordinary account login
+then step-up. A cancelled or timed-out step-up leaves `enrollment.json` absent
+(`enrollment_required`) and keeps the account refresh token in Keychain, so
+re-running `enroll-remote` opens **only** step-up again and never repeats the
+account login.
+
+Browser callback result pages distinguish outcomes: HTTP `200` shows
+`Return to the WindowsAgent terminal for the result.`; HTTP `400` or `404`
+shows an explicit rejection or old-tab message. Close old `auth.openai.com` or
+loopback callback tabs so only the newest tab for the current run is used.
+
+The OAuth application ID, the assigned controller ID and the paired host ID are
+distinct.
 
 If the intended host is missing, obtain its manual code from that same
 service and host. Use a provider's Desktop device setup only when it explicitly

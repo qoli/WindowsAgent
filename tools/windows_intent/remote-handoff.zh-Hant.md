@@ -2,25 +2,25 @@
 
 目標是讓獨立的 Mac 程序把 Windows 上的 F9 截圖送進**目前持有對話的 Codex Desktop**。若對話正在回答，沿用同一個回合轉向。玩家只接收建議，Windows 浮窗繼續串流顯示文字和標記。
 
-> **接手位置（2026-12-28）**
+> **接手位置（2026-12-29，已實機驗證）**
 >
-> 原本的 Desktop 轉發仍在監聽。WindowsAgent 尚未向正式服務發起授權，沒有待確認的授權頁或配對碼。
+> WindowsAgent 已用與 rcodex 相同的公開 Client ID，以 `User-Agent: WindowsAgent`、`originator=WindowsAgent` 完成正式服務的裝置註冊（`protocol=3`）、手動配對（`host_added`）及 `check-remote`（`state=ready`、`mode=steer`、`transport=remote`）。
 >
-> **下一步**是補齊本機控制端設定，讓 `remote-status` 從 `profile_missing` 進入 `enrollment_required`。做到第 3 步就能檢查連線，全程保留舊路由。第 4 步才會切換發送者。
+> CLI 已內建 `setup-remote` 完成第 1 步設定。已配對的控制端可直接在第 3 步核對主機；第 4 步交接發送權與第 5 步真實 F9 驗收仍需玩家明確授權，本手冊不代替玩家切換發送者。
 
 ## 這次要驗證什麼
 
-待驗證的方案是**沿用與 rcodex 相同的公開 `client_id`，由 WindowsAgent 具名發起新的授權**。玩家自己在瀏覽器審核。既有的 Codex 登入資料不參與這個流程。程式從私有設定的 `appId` 讀取識別碼，目前沒有內建指定值。
+已驗證的方案是**沿用與 rcodex 相同的公開 `client_id`，由 WindowsAgent 具名發起新的授權**。玩家自己在瀏覽器審核。既有的 Codex 登入資料（`~/.codex/auth.json`）不參與這個流程。`setup-remote` 會把公開註冊的 `appId` 與端點寫入私有 `profile.json`。
 
 | 問題 | 目前的證據 |
 | --- | --- |
 | 送出什麼名稱？ | 授權請求的 `originator`、控制端的 `User-Agent` 和連線時的 `clientInfo.name` 都是 `WindowsAgent`。瀏覽器保留自己的 User-Agent。 |
 | 相同 ID 是否足以判定冒充？ | [OAuth 規格](https://www.rfc-editor.org/rfc/rfc6749.html#section-2.2)將公開識別碼和客戶端驗證分開。單看 ID 無法判定冒充。Codex 的[本機分類函式](https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5.1/codex-rs/login/src/auth/default_client.rs#L143-L152)也沒有把 `WindowsAgent` 歸為第一方。 |
-| 正式服務會接受嗎？ | 尚未驗證。[第三方的實機紀錄](https://github.com/jonathanroomer/NightBloodRemote/blob/4824aceb1cd04ac521f7f0342771c20edad60dac/README.md#L50-L65)顯示另一個具名控制端曾成功配對。WindowsAgent 仍需獨立驗收。 |
+| 正式服務會接受嗎？ | **已實機驗證接受。** 公開 Client ID 搭配 `originator=WindowsAgent` 完成 OAuth 登入、step-up、裝置註冊、手動配對與 `check-remote`。[第三方的實機紀錄](https://github.com/jonathanroomer/NightBloodRemote/blob/4824aceb1cd04ac521f7f0342771c20edad60dac/README.md#L50-L65)顯示另一個具名控制端曾成功配對。WindowsAgent 仍需獨立驗收。 |
 
 ## 從這裡接手
 
-在 Mac 的 WindowsAgent 倉庫根目錄開啟互動式終端。以下指令按階段執行，沿用同一個終端。只做現況檢查時，執行這一段就夠了。
+在 Mac 本機的 **Terminal.app**（不要用 SSH session，也不要用 `| tee` 把 stderr 接成 pipe）在 WindowsAgent 倉庫根目錄開啟互動式終端，並確認使用的 Python 環境具備 PIL、`websockets>=13.1`、`keyring`、`aiohttp`、`cryptography`。以下指令按階段執行，沿用同一個終端。只做現況檢查時，執行這一段就夠了。
 
 ```bash
 F9_RECEIVER=tools/windows_intent/receiver.py
@@ -30,7 +30,7 @@ python3 -B "$F9_RECEIVER" status
 
 | `remote-status` 的 `state` | 下一步 |
 | --- | --- |
-| `profile_missing` | 先做第 1 步。`liveCheck=false` 表示本次只檢查本機，無法推斷服務是否接受或拒絕授權。 |
+| `profile_missing` | 先做第 1 步 `setup-remote`（`next` 會顯示 `setup-remote`）。`liveCheck=false` 表示本次只檢查本機，無法推斷服務是否接受或拒絕授權。 |
 | `enrollment_required` | 本機設定通過格式檢查。進入第 2 步，由玩家本人授權。 |
 | `enrollment_unconfirmed` | 上次的註冊結果不明。依第 2 步核對原裝置，避免重複註冊。 |
 | `enrolled` | 已有本機註冊紀錄。進入第 3 步重新列出主機，核對服務端現況。 |
@@ -43,31 +43,38 @@ THREAD_ID="$(python3 -B "$F9_RECEIVER" status | python3 -B -c 'import json, sys;
 
 ## 1. 補齊控制端設定
 
-**下一個實作缺口是首次設定。** [目前的 CLI](receiver.py) 沒有建立控制端設定檔的子命令。[RelayAccess](remote_access.py) 在開啟瀏覽器前就會讀取並驗證全部欄位。只填 Client ID 仍無法開始。
+CLI 現已內建 `setup-remote` 子命令，自動建立 v3 控制端設定檔並完成帳號綁定，不需要手抄 JSON。預設公開註冊參數（`codex_public_profile()`）如下，均已實機驗證：
 
-先核對 [Desktop 的 Remote 設定](https://learn.chatgpt.com/docs/remote-connections) 與工作區權限。確認目標對話已在這台 Mac 載入，且該帳號和工作區可以使用 Remote。下表列出目前程式所需的資料與環境。
-
-| 需要確認 | WindowsAgent 目前的要求 |
+| 欄位 | 值 |
 | --- | --- |
-| 控制端註冊 | 可供 WindowsAgent 使用並支援 Remote 裝置註冊的 OAuth 應用身分。確認可用的共用或獨立註冊、一般權限及允許的回呼網址。 |
-| 登入與主機服務 | 服務方提供的登入、授權交換、控制及配對位置。服務端使用 HTTPS，瀏覽器回呼限定 `http://127.0.0.1:<port>/callback`。 |
-| 帳號與工作區 | 登入前須有服務方確認的 `accountUserId` 和 `workspaceId`。若只能在登入後取得，先實作分階段設定，讓玩家核對帳號與工作區後再登記裝置。不要猜值。 |
-| Mac 環境 | Python 3.10 以上、`websockets` 13.1 以上、macOS `keyring`、Swift 工具鏈及 Secure Enclave。 |
+| `origin` / `issuer` | `https://chatgpt.com` / `https://auth.openai.com` |
+| `control` / `pair` | `/backend-api/codex/remote/control` / `/backend-api/wham/remote/control/client/pair` |
+| `authorize` / `token` | `/oauth/authorize` / `/oauth/token` |
+| `appId` | `app_EMoamEEZ73f0CkXaXp7hrann`（公開 Client ID） |
+| `scope` | `openid profile email offline_access api.connectors.read api.connectors.invoke`（step-up 權限 `codex.remote_control.enroll` 不放在這裡） |
+| `redirectPort` | `0`（自動依序嘗試註冊埠 `1455`、`1457`；回呼路徑固定為 `/auth/callback`） |
 
-若要向服務方確認相容性，可以直接使用以下問題。
+先核對 [Desktop 的 Remote 設定](https://learn.chatgpt.com/docs/remote-connections) 與工作區權限，確認目標對話已在這台 Mac 載入，且帳號和工作區可以使用 Remote。然後在 Mac 本機 Terminal.app 執行：
 
-> WindowsAgent 是一個在 macOS 本機執行的開源控制端，使用者會自行在瀏覽器登入並確認裝置。它需要連到已開啟的 Desktop 對話。現有的公開原生用戶端註冊是否涵蓋這種 Remote 控制端？若需要獨立註冊，申請方式、允許的回呼、權限及帳號／工作區識別資料的取得方式為何？
+```bash
+python3 -B "$F9_RECEIVER" setup-remote
+python3 -B "$F9_RECEIVER" remote-status
+```
 
-資料齊備後，按照[控制端設定欄位表](remote.md#windowsagent-controller-profile)準備一份完整的 v3 設定。以下兩個檔案的用途不同。
+`setup-remote` 的流程：
+1. 先用一次性測試項目驗證 macOS 鑰匙圈可讀寫（若失敗會在**開啟瀏覽器之前**直接報 `remote_keychain_unavailable`，不浪費你的授權）。
+2. 開啟一次普通帳號登入頁（`originator=WindowsAgent`），由玩家自己審核。瀏覽器保留自己的 User-Agent。
+3. 從**這次登入拿到的 access token JWT** 讀取 `chatgpt_account_id`（`workspaceId`）與 `chatgpt_account_user_id`（`accountUserId`），不猜值、不匯入其他程式的登入檔。
+4. 以 `0700` 目錄、`0600` 檔案寫入 `remote-controller/profile.json`，並把這次登入的 `refresh_token` 存進鑰匙圈的待配對暫存項目，讓第 2 步直接沿用。
+
+若 `enrollment.json` 已存在，`setup-remote` 會拒絕覆寫（`remote_enrollment_exists`），避免改變設定綁定雜湊。以下兩個檔案用途不同：
 
 | Mac 私有檔案 | 用途 |
 | --- | --- |
 | `~/.local/state/windowsagent/intent/profile.json` | 既有 F9 目的對話、程式綁定及提示詞。原樣保留。 |
-| `~/.local/state/windowsagent/intent/remote-controller/profile.json` | 新增的 Remote 控制端設定。目錄用 `0700`，檔案用 `0600`，由目前使用者持有。 |
+| `~/.local/state/windowsagent/intent/remote-controller/profile.json` | Remote 控制端設定（`0700`/`0600`）。 |
 
-公開 Client ID 識別 OAuth 註冊，裝置註冊後另有控制端 ID，選擇主機時再使用主機指紋。
-
-設定及憑證留在倉庫外。不要匯入其他應用的登入檔、把權杖填入設定，或向對話貼出回呼網址、主機清單及配對碼。重跑 `remote-status`，確認進入對應狀態。
+公開 Client ID 識別 OAuth 註冊，裝置註冊後另有控制端 ID，選擇主機時再使用主機指紋。設定及憑證留在倉庫外，不要把回呼網址、主機清單或配對碼貼到對話中。
 
 ## 2. 玩家本人登入並確認裝置
 
@@ -77,9 +84,18 @@ THREAD_ID="$(python3 -B "$F9_RECEIVER" status | python3 -B -c 'import json, sys;
 python3 -B "$F9_RECEIVER" enroll-remote --thread "$THREAD_ID"
 ```
 
-[互動授權流程](remote_grant.py)分成帳號授權和裝置確認。程式只在裝置確認階段明確要求重新登入。帳號授權頁是否再次顯示同意畫面由服務決定。每次回呼等待上限為 5 分鐘，收到有效回呼後程式會自動交換授權碼。若需要在交換前由玩家再確認一次，現有程式還沒有這個停點。
+授權頁說明（避免誤以為重複登入）：
+- 若剛跑過 `setup-remote`，`enroll-remote` 會用鑰匙圈裡的 `refresh_token` 在背景換發 access token（**不開一般登入頁**），只開一個**裝置確認（step-up）頁**（`scope=codex.remote_control.enroll`、`reauth=remote_control`、`max_age=0`）。
+- 這個裝置確認頁開頭會顯示 **「Welcome back - OpenAI」要求密碼（或 Passkey）→ 驗證器 App（MFA）→「Authorize Codex on this device」按同意**。這是 OpenAI 強制要求的近期身份驗證，不是一般登入重跑。完成這頁即可。
+- 若 `profile.json` 是手寫的且鑰匙圈沒有暫存登入權杖，`enroll-remote` 會先做普通帳號登入再做 step-up。
+- 每次回呼等待上限為 5 分鐘。回呼頁面文字現在會區分成敗：
+  - HTTP `200` 才顯示 `Return to the WindowsAgent terminal for the result.`。
+  - HTTP `404` 顯示錯誤回呼路徑或舊分頁提示（Terminal 同時印出 `[callback-debug]` 診斷，不含授權碼），請關掉該舊分頁，只用最新開的分頁。
+  - HTTP `400` 顯示回呼被拒絕（例如玩家取消），Terminal 會報錯離開。
 
-成功會回報 `state=enrolled`、`protocol=3`。macOS 鑰匙圈會保存用於續期的權杖。背景發送程序不會代替玩家登入。
+若 step-up 取消或逾時，`enrollment.json` **不會**產生（`remote-status` 維持 `enrollment_required`），帳號的 `refresh_token` 仍保存在鑰匙圈。**直接再執行一次上面的 `enroll-remote` 即可，只會重開 step-up 頁，不會重跑一般登入。**
+
+成功會回報 `state=enrolled`、`protocol=3`。macOS 鑰匙圈保存用於續期的權杖，並清除暫存項目。背景發送程序不會代替玩家登入。
 
 **僅在 `enrollment_unconfirmed` 時**，用原裝置金鑰驗證一次。若仍不明，保留現有紀錄，從服務方的裝置管理核對結果。
 
@@ -158,7 +174,8 @@ python3 -B "$F9_RECEIVER" status
 
 | 現象 | 處理方式 |
 | --- | --- |
-| `private_remote_profile_required` 或 `invalid_remote_profile` | 先查控制端目錄、檔案擁有者、權限和欄位。這些檢查在本機進行。 |
+| `private_remote_profile_required` 或 `invalid_remote_profile` | 先查控制端目錄、檔案擁有者、權限和欄位；未完成設定請跑 `setup-remote`。這些檢查在本機進行。 |
+| `remote_keychain_unavailable` | 在 Mac 本機 Terminal.app 且登入鑰匙圈已解鎖下重試（SSH session 會得到 `-25308`）。程式會在開瀏覽器前先檢查。 |
 | `remote_authorization_required` | 記下出錯的命令及階段。此碼可能來自登入取消、授權回應欄位、鑰匙圈或 HTTP 401／403，不能單憑它判定服務拒絕某個 Client ID。 |
 | `remote_host_mismatch`、`remote_requires_same_mac` 或 `shared_target_not_loaded` | 在原 Desktop 開啟目標對話，核對主機與工作區，重做第 3 步。不要接管對話。 |
 | `router_already_listening` | 先查 `status` 中是哪個程序持有發送權。不要重複啟動。 |

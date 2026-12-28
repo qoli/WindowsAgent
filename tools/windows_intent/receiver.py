@@ -421,6 +421,7 @@ def main():
             "check-direct",
             "direct",
             "remote-status",
+            "setup-remote",
             "enroll-remote",
             "verify-remote-enrollment",
             "remote-hosts",
@@ -458,6 +459,12 @@ def main():
         from remote_access import local_status
 
         return local_status(STATE)
+    if a.command == "setup-remote":
+        from remote_access import prepare_profile
+
+        if a.thread is not None:
+            require(a.thread == load_profile()["threadId"], "target_changed")
+        return prepare_profile(STATE)
     prepare(STATE)
     if a.command == "stop":
         pause_router(STATE)

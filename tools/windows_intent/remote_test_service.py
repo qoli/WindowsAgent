@@ -60,6 +60,7 @@ class ProofService:
         self.changed = {}
         self.browser_threads = []
         self.saved = None
+        self.pending_saved = None
         self.access = None
         self.public = None
         self.key = None
@@ -99,7 +100,7 @@ class ProofService:
         assert params["client_id"] == ["f9-loopback"]
         args = {k: v[0] for k, v in params.items()}
         assert args["code_challenge_method"] == "S256"
-        step = "prompt" in args
+        step = "reauth" in args
         if step:
             assert (
                 args["scope"] == "codex.remote_control.enroll"
@@ -121,7 +122,7 @@ class ProofService:
                 )
                 conn.request(
                     "GET",
-                    "/callback?"
+                    "/auth/callback?"
                     + urlencode(
                         dict(code=code, state=args["state"], iss=self.authority)
                     ),
@@ -164,18 +165,35 @@ class ProofService:
             def backend():
                 pass
 
+            @staticmethod
+            def check():
+                pass
+
             def __init__(self, binding, key):
-                assert key == "test-key"
+                assert key in ("test-key", "pending-account-refresh")
+                self.key_id = key
 
             def save(self, value):
-                service.saved = value
+                if self.key_id == "pending-account-refresh":
+                    service.pending_saved = value
+                else:
+                    service.saved = value
 
             def read(self):
-                assert service.saved
-                return service.saved
+                value = (
+                    service.pending_saved
+                    if self.key_id == "pending-account-refresh"
+                    else service.saved
+                )
+                if not value:
+                    raise ValueError("remote_authorization_required")
+                return value
 
             def clear(self):
-                service.saved = None
+                if self.key_id == "pending-account-refresh":
+                    service.pending_saved = None
+                else:
+                    service.saved = None
 
         tls = test_context(self.directory)
 
@@ -221,8 +239,23 @@ class ProofService:
             )
             scope = self.config["scope"]
             self.steps.append("renew")
+        claims = {
+            "exp": int(time.time()) + 300,
+            "scope": scope,
+            "https://api.openai.com/auth": {
+                "chatgpt_account_user_id": "subject",
+                "chatgpt_account_id": "test",
+            },
+        }
+        token = (
+            base64.urlsafe_b64encode(b'{"alg":"none"}').decode().rstrip("=")
+            + "."
+            + base64.urlsafe_b64encode(encoded(claims)).decode().rstrip("=")
+            + "."
+            + unique()
+        )
         grant = dict(
-            scope=scope, expires_in=300, token_type="Bearer", access_token=unique()
+            scope=scope, expires_in=300, token_type="Bearer", access_token=token
         )
         if "offline_access" in scope:
             self.refresh = grant["refresh_token"] = unique()

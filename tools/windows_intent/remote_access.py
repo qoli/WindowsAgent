@@ -5,6 +5,7 @@ shared application IDs, command-line secrets, HTTP redirects or proxy discovery.
 """
 
 import contextlib
+from base64 import urlsafe_b64decode
 from http.client import HTTPSConnection, HTTPException
 import os
 import re
@@ -186,19 +187,27 @@ def _jwt_claims(token):
     try:
         part = token.split(".")[1]
         part += "=" * (-len(part) % 4)
-        import base64, json
+        import json
 
-        claims = json.loads(base64.urlsafe_b64decode(part))
+        claims = json.loads(urlsafe_b64decode(part))
         return claims if type(claims) is dict else {}
     except Exception:
         return {}
 
 
+PENDING_BINDING = "account-setup"
+PENDING_KEY_ID = "pending-account-refresh"
+
+
+def pending_credentials():
+    return Credentials(PENDING_BINDING, PENDING_KEY_ID)
+
+
 def prepare_profile(root, *, cfg=None):
-    """Phase 1 of setup: player logs in once in browser; derive account/workspace IDs."""
+    """Phase 1 setup: player logs in once; derive and bind account/workspace IDs."""
+    Credentials.check()
     directory = root / "remote-controller"
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chmod(directory, 0o700)
+    require(not (directory / "enrollment.json").exists(), "remote_enrollment_exists")
     draft = dict(cfg or codex_public_profile())
     parse_profile(draft)
     tls = tls_context()
@@ -222,15 +231,21 @@ def prepare_profile(root, *, cfg=None):
         or claims.get("user_id")
     )
     require(
-        identifier(workspace, 256)
-        and opaque(workspace)
-        and identifier(user_id, 256),
+        identifier(workspace, 256) and opaque(workspace) and identifier(user_id, 256),
         "remote_account_mismatch",
     )
     full = dict(draft, accountUserId=user_id, workspaceId=workspace)
-    put(directory / "profile.json", full)
-    os.chmod(directory / "profile.json", 0o600)
-    return grant
+    pending_store = pending_credentials()
+    pending_store.save(grant["refresh_token"])
+    try:
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(directory, 0o700)
+        put(directory / "profile.json", full)
+        os.chmod(directory / "profile.json", 0o600)
+    except Exception:
+        pending_store.clear()
+        raise
+    return local_status(root)
 
 
 def local_status(root):
@@ -238,7 +253,7 @@ def local_status(root):
     directory = root / "remote-controller"
     result = dict(protocol=3, client="windowsagent", liveCheck=False)
     if not (directory / "profile.json").exists():
-        return dict(result, state="profile_missing", next="configure_controller")
+        return dict(result, state="profile_missing", next="setup-remote")
     private_file(directory, "")
     cfg = decode(private_file(directory, "profile.json").read_bytes())
     parse_profile(cfg)
@@ -357,6 +372,37 @@ class RelayAccess:
         self._restore(verify_pending=True)
         return dict(state="enrolled", protocol=3)
 
+    def _account_grant(self, cfg):
+        """Reuse Keychain refresh grant so retries only ask for step-up."""
+        pending_store = pending_credentials()
+        try:
+            pending = pending_store.read()
+        except ValueError:
+            pending = None
+        if opaque(pending):
+            try:
+                g = validated_grant(
+                    self._exchange(
+                        dict(
+                            grant_type="refresh_token",
+                            client_id=cfg["appId"],
+                            refresh_token=pending,
+                        )
+                    ),
+                    cfg["scope"],
+                )
+            except ValueError:
+                g = None
+            if g is not None:
+                rt = g.get("refresh_token") or pending
+                require(opaque(rt), "remote_refresh_required")
+                pending_store.save(rt)
+                return dict(g, refresh_token=rt)
+        grant = interactive_grant(cfg, self._exchange)
+        require(opaque(grant.get("refresh_token")), "remote_refresh_required")
+        pending_store.save(grant["refresh_token"])
+        return grant
+
     def enroll(self, *, grant=None):
         """Only the explicitly interactive command can create a new identity."""
         cfg = dict(self.profile)
@@ -364,14 +410,17 @@ class RelayAccess:
         with locked(self.directory):
             require(not self.state.exists(), "remote_enrollment_exists")
             MacKey.check()
-            Credentials.backend()
+            Credentials.check()
             if grant is None:
-                grant = interactive_grant(cfg, self._exchange)
+                grant = self._account_grant(cfg)
             require(opaque(grant.get("refresh_token")), "remote_refresh_required")
             self._use(grant)
             base = cfg["control"] + "/client/enroll"
             start = self._request("POST", base + "/start", {})
-            auth_claims = _jwt_claims(grant["access_token"]).get("https://api.openai.com/auth") or {}
+            auth_claims = (
+                _jwt_claims(grant["access_token"]).get("https://api.openai.com/auth")
+                or {}
+            )
             candidates = {
                 cfg["accountUserId"],
                 auth_claims.get("chatgpt_account_user_id"),
@@ -396,6 +445,11 @@ class RelayAccess:
                 cfg["origin"], cfg["accountUserId"], start["client_id"], key
             )
             finish = base + "/finish"
+            # Keep the refresh token in the pending Keychain slot before step-up
+            # so a cancelled or timed-out device confirmation never forces a
+            # second account login, without leaving a device-bound grant behind.
+            pending_store = pending_credentials()
+            pending_store.save(grant["refresh_token"])
             body = device.enrollment(
                 start,
                 finish,
@@ -422,6 +476,10 @@ class RelayAccess:
             result = self._request("POST", finish, body)
             device.session(result)
             put(self.state, dict(record, state="enrolled"))
+            try:
+                pending_credentials().clear()
+            except ValueError:
+                pass
             return dict(state="enrolled", protocol=3)
 
     def list_hosts(self):

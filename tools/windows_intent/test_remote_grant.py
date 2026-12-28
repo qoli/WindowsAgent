@@ -113,7 +113,7 @@ class GrantTests(unittest.TestCase):
                 client="windowsagent",
                 liveCheck=False,
                 state="profile_missing",
-                next="configure_controller",
+                next="setup-remote",
             )
             self.assertEqual(local_status(root), expected)
             self.assertFalse(directory.exists())
