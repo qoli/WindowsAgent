@@ -7,9 +7,10 @@ can use the common tools. A matching Rule v7 can add application tools.
 Live game navigation with this revision still needs acceptance.
 
 For the opt-in, local **one guide / one action per observation** loop, see
-[Streaming execution](streaming/README.md). It runs a single local vision
-model on a continuously refreshed screen, including verification after
-inputs, waiting, correction and handoff. The command below retains its
+[Streaming execution](streaming/README.md). Run
+`python -m tools.realtime_action.streaming --help` for the Windows surface,
+local Qwen4 MLX model and independent post-stop verification. The streaming
+command defaults to zero input. The command below retains its
 existing ordered-step behavior and model selection.
 
 ## One goal, ordered steps

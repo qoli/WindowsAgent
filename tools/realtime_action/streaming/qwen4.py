@@ -41,6 +41,16 @@ class Qwen4MLX:
         )
         self.cached = None
 
+    def fresh(self) -> Qwen4MLX:
+        """Share only the loaded weights and tokenizer. Start with no cached prefix."""
+        return Qwen4MLX(
+            self.model,
+            self.tokenizer,
+            eos_ids=self.eos,
+            vision_end_id=self.vision_end,
+            size=self.size,
+        )
+
     def _prefix(self, image, ids, cut):
         mx, np = self.mx, self.np
         w, h = self.size

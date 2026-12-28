@@ -1,0 +1,6 @@
+# Optional local Qwen4 environment tested on Apple silicon, Python 3.12.
+mlx==0.33.0
+mlx-vlm==0.8.6
+numpy==2.5.5
+Pillow==13.0.0
+tiktoken==0.14.0

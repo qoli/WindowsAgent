@@ -247,6 +247,27 @@ class LocalExecution(unittest.TestCase):
 
 
 class Boundaries(unittest.TestCase):
+    def test_motion_exception_only_covers_isolated_small_changes_away_from_target(self):
+        def frame(img):
+            return Frame(
+                1, 0, 1, img, (1,), hashlib.sha256(img.tobytes()).hexdigest(), {}
+            )
+
+        a = Image.new("RGB", (800, 600))
+        b = a.copy()
+        b.paste("white", (28, 28, 32, 32))
+        point = (500, 400)
+        corner = (0, 0, 100, 100)
+        self.assertTrue(drift(frame(a), frame(b), point))
+        self.assertFalse(drift(frame(a), frame(b), point, motion_region=corner))
+        self.assertTrue(drift(frame(a), frame(b), None, motion_region=corner))
+        self.assertTrue(drift(frame(a), frame(b), (110, 50), motion_region=corner))
+        b.paste("white", (150, 140, 153, 143))
+        self.assertTrue(drift(frame(a), frame(b), point, motion_region=corner))
+        b = a.copy()
+        b.paste("white", corner)
+        self.assertTrue(drift(frame(a), frame(b), point, motion_region=corner))
+
     def test_changed_digit_and_foreground(self):
         def frame(i, ident=(1,)):
             return Frame(1, 0, 1, i, ident, hashlib.sha256(i.tobytes()).hexdigest(), {})

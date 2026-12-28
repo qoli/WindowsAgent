@@ -49,6 +49,19 @@ class Frame:
 
 
 Point = tuple[int, int]
+Rect = tuple[int, int, int, int]
+
+
+def overlaps(a: Rect, b: Rect) -> bool:
+    """Native pixel rectangles have exclusive right and bottom edges."""
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+@dataclass(frozen=True)
+class Superseded:
+    """The adapter discarded this proposal before attempting any input."""
+
+    reason: str
 
 
 class Surface(Protocol):
@@ -72,8 +85,10 @@ class Surface(Protocol):
         """Deny-only policy. Never suggest or substitute an input."""
         ...
 
-    def dispatch(self, frame: Frame, operation: str, point: Point, turn: int) -> dict:
-        """Recheck binding at injection. Raise on transport, receipt or identity failure."""
+    def dispatch(
+        self, frame: Frame, operation: str, point: Point, turn: int
+    ) -> dict | Superseded:
+        """Return Superseded only for known pre-send drift. Raise on uncertain sends."""
         ...
 
 
@@ -167,7 +182,9 @@ def _fraction(a, b):
     return 1 - sum(diff.histogram()[:19]) / (diff.width * diff.height)
 
 
-def drift(a: Frame, b: Frame, point: Point | None) -> bool:
+def drift(
+    a: Frame, b: Frame, point: Point | None, *, motion_region: Rect | None = None
+) -> bool:
     """Reject superseded proposals, including when only a small visible label changed."""
     if a.identity != b.identity or a.image.size != b.image.size:
         return True
@@ -180,9 +197,23 @@ def drift(a: Frame, b: Frame, point: Point | None) -> bool:
         rect = (x - 36, y - 18, x + 36, y + 18)
         if _fraction(a.image.crop(rect), b.image.crop(rect)) > 0.038:
             return True
+    changes = _changes(a.image, b.image)
+    if point is not None and motion_region and not overlaps(rect, motion_region):
+        # Only exempt small, isolated motion. The whole scene and pointer
+        # checks above always see the original images, as does the model.
+        box = changes.getbbox()
+        left, top, right, bottom = motion_region
+        if (
+            box
+            and left <= box[0]
+            and top <= box[1]
+            and box[2] <= right
+            and box[3] <= bottom
+        ):
+            return False
     # Overlap tiles so a glyph on a boundary is not split into four sub-threshold
     # pieces. Antialiased strokes can move by far less than half the channel range.
-    mask = _changes(a.image, b.image).point([0] * 61 + [1] * 195)
+    mask = changes.point([0] * 61 + [1] * 195)
     box = mask.getbbox()
     if not box:
         return False

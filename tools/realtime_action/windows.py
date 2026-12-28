@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -138,7 +139,7 @@ class Windows:
         if d["activeInvocations"]:
             raise Stop("RULE_BUSY")
 
-    def capture(self, *, next_turn=False):
+    def capture(self, *, next_turn=False, native_png=False, check_binding=None):
         t = time.monotonic()
         timeout = min(8, self.run.check())
         cmd = [
@@ -151,17 +152,25 @@ class Windows:
             "--output-dir",
             str(self.run.path),
             "--profile",
-            "native-jpeg",
+            "native-png" if native_png else "native-jpeg",
         ]
+        if native_png:
+            cmd.append("--no-cursor")
         env = dict(os.environ)
         env.pop("OPENAI_API_KEY", None)
         p = subprocess.run(cmd, capture_output=True, env=env, timeout=timeout)
         if p.returncode:
             print(p.stderr.decode(errors="replace"), file=sys.stderr)
             raise Stop("CAPTURE_HELPER_FAILED")
-        return self.accept(json.loads(p.stdout), t, next_turn=next_turn)
+        return self.accept(
+            json.loads(p.stdout),
+            t,
+            next_turn=next_turn,
+            native_png=native_png,
+            check_binding=check_binding,
+        )
 
-    def accept(self, d, t, *, next_turn=False):
+    def accept(self, d, t, *, next_turn=False, native_png=False, check_binding=None):
         self.run.check()
         r = d.get("rule")
         target = Binding.from_capture(d.get("foreground"), r)
@@ -174,9 +183,21 @@ class Windows:
                 raise Stop("RULE_CHANGED")
         elif not next_turn and target.identity != self.binding.identity:
             raise Stop("FOREGROUND_CHANGED")
+        if check_binding is not None:
+            check_binding(target)
         if name in self.rules_seen and self.rules_seen[name] != rule_version:
             raise Stop("RULE_CHANGED")
-        if d["profile"] != "native-jpeg" or not d["id"] or d["id"] in self.seen:
+        profile = "native-png" if native_png else "native-jpeg"
+        if native_png and (
+            d.get("format") != "png" or d.get("include_cursor") is not False
+        ):
+            raise Stop("INVALID_CAPTURE")
+        if (
+            d["profile"] != profile
+            or not isinstance(d["id"], str)
+            or not d["id"]
+            or d["id"] in self.seen
+        ):
             raise Stop("INVALID_CAPTURE")
         self.seen.add(d["id"])
         raw = d["created_at"]
@@ -187,13 +208,16 @@ class Windows:
         age = (datetime.now(timezone.utc) - when).total_seconds()
         if not -2 <= age <= 5:
             raise Stop("STALE_CAPTURE")
-        source = Path(d["image_path"]).resolve()
-        if (
-            source.parent != self.run.path
-            or hashlib.sha256(source.read_bytes()).hexdigest() != d["sha256"]
-        ):
+        file = Path(d["image_path"])
+        source = file.resolve()
+        if source.parent != self.run.path or file.is_symlink():
             raise Stop("CAPTURE_INTEGRITY")
-        with Image.open(source) as im:
+        data = source.read_bytes()
+        if hashlib.sha256(data).hexdigest() != d["sha256"]:
+            raise Stop("CAPTURE_INTEGRITY")
+        with Image.open(io.BytesIO(data)) as im:
+            if native_png and (im.format != "PNG" or d.get("bytes") != len(data)):
+                raise Stop("CAPTURE_INTEGRITY")
             if im.size != (d["width"], d["height"]) or (
                 self.size and self.size != im.size
             ):
@@ -266,7 +290,12 @@ class Windows:
                 or response.headers.get("Location") != location
             ):
                 raise Stop("INPUT_LOCATION")
-        self.run.event("input.accepted", invocation=ident, kindName=kind)
+        self.run.event(
+            "input.accepted",
+            invocation=ident,
+            kindName=kind,
+            watch=accepted.get("watch"),
+        )
         deadline = time.monotonic() + 6
         try:
             while True:
@@ -289,7 +318,7 @@ class Windows:
                 if state not in ("RUNNING", "CANCELLING"):
                     raise Stop("INPUT_STATE")
                 self.run.pause(0.05)
-        except Exception:
+        except (Exception, KeyboardInterrupt):
             if accepted.get("stop") == dict(method="POST", url=location + "/stop"):
                 try:
                     with api.request(
@@ -316,11 +345,16 @@ class Windows:
                 state=state,
                 code=status.get("errorCode"),
                 stage=status.get("errorStage"),
+                watch=status.get("watch"),
             )
             raise Stop("INPUT_" + state)
         return status
 
     def invoke(self, op, point=None, *, key=None):
+        return self.invoke_result(op, point, key=key)["output"]
+
+    def invoke_result(self, op, point=None, *, key=None):
+        """Keep the invocation and watch cursor with the validated output."""
         args = dict(
             expected_process_id=self.binding.pid,
             expected_executable_name=self.binding.exe,
@@ -332,7 +366,7 @@ class Windows:
             payload = api.direct_key_payload(
                 SimpleNamespace(**args, key_operation=op, key=literal_key(key))
             )
-        elif op in ("state", "click") and key is None:
+        elif op in ("state", "click", "right-click") and key is None:
             kind = "pointer"
             x, y = point or (None, None)
             payload = api.direct_pointer_payload(
@@ -350,6 +384,7 @@ class Windows:
             runtime=result["runtime"],
             state=result["state"],
             backend=result["output"]["backend"],
+            watch=result.get("watch"),
         )
         o = result["output"]
         if (
@@ -364,7 +399,7 @@ class Windows:
         if kind == "key":
             if o["key"] != payload["key"] or o["holdMs"] != payload["holdMs"]:
                 raise Stop("INPUT_KEY")
-            return o
+            return result
         if (
             o["coordinateSpace"] != "native-primary-screen"
             or (o["screenWidth"], o["screenHeight"]) != self.size
@@ -372,13 +407,24 @@ class Windows:
             raise Stop("INPUT_DISPLAY")
         if point and (o["screenX"], o["screenY"]) != point:
             raise Stop("INPUT_POINT")
-        return o
+        return result
 
-    def idle(self):
-        obs = self.invoke("state")["observed"]
+    def check_observed(self, output):
+        obs = output["observed"]
         if any(obs[k] is not False for k in ("leftDown", "rightDown", "middleDown")):
             raise Stop("BUTTON_DOWN", "ESCALATED")
         pos = obs["x"], obs["y"]
+        if pos != (output["screenX"], output["screenY"]) or not all(
+            type(n) is int and 0 <= n < bound for n, bound in zip(pos, self.size)
+        ):
+            raise Stop("INPUT_POINT")
+        return pos
+
+    def idle(self):
+        state = self.invoke("state")
+        if state["backend"] != "getcursorpos-getasynckeystate":
+            raise Stop("INPUT_BACKEND")
+        pos = self.check_observed(state)
         if self.cursor is not None and pos != self.cursor:
             raise Stop("CURSOR_MOVED", "ESCALATED")
         self.cursor = pos

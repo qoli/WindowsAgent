@@ -9,12 +9,19 @@ integration. The general Rule extension mechanism remains open implementation
 work. This document records the agreed design. The prototype
 README describes how to run the current code.
 
-The [local streaming experiment](../../tools/realtime_action/streaming/README.md)
+The [local Qwen4 streaming command](../../tools/realtime_action/streaming/README.md)
 is a separate Harness entry point. A fixed guide and the latest unmarked
 pixels drive a single local model. Each decision proposes at most one
 input. A newer capture can invalidate the proposal before dispatch. A
 model finish and an independently observed postcondition remain separate
-records. The ordered-step protocol below describes the original entry point.
+records. The Windows surface binds each authorized executable separately.
+A foreground transition invalidates outstanding proposals and resets
+screen-specific retry memory while retaining the goal and budgets. Each
+click is foreground-pinned. The Harness can declare a disjoint decorative
+region for small isolated animations outside the input region. Whole-scene
+and pointer checks always use the full evidence. After the producer stops,
+Qwen4 checks a fresh capture on the same foreground as the completion claim.
+The ordered-step protocol below describes the original entry point.
 
 ## Purpose
 

@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .actor import Actor, Vision
-from .feed import Feed, Frame, Halt, Point, Surface, drift, dump, ms
+from .feed import Feed, Frame, Halt, Point, Rect, Superseded, Surface, drift, dump, ms
 
 
 @dataclass(frozen=True)
@@ -45,7 +45,9 @@ def _nearby(last, frame, op, point):
 
 
 class _Episode:
-    def __init__(self, root, source, vision, guide, limits):
+    def __init__(
+        self, root, source, vision, guide, limits, verify_after_done, motion_region
+    ):
         self.root = root
         self.source = source
         self.feed = Feed(root, source)
@@ -56,6 +58,11 @@ class _Episode:
         self.deadline = self.start + limits.seconds * 1000
         self.seen = self.attempts = self.inputs = self.blocked = 0
         self.previous = None
+        self.verify_after_done = verify_after_done
+        self.motion_region = motion_region
+        self.terminal_frame = None
+        self.active_identity = None
+        self.history_start = 0
         self.trace = []
         self.history = []
 
@@ -78,8 +85,27 @@ class _Episode:
     def save(self):
         dump(self.root / "trace.json", self.trace)
 
+    def change(
+        self, point: Point | None, current: Frame, *earlier: Frame
+    ) -> str | None:
+        for frame in earlier:
+            if (
+                frame.identity != current.identity
+                or frame.image.size != current.image.size
+            ):
+                return "BINDING_CHANGED"
+            if drift(frame, current, point, motion_region=self.motion_region):
+                return "SCENE_CHANGED"
+        return None
+
     def propose(self, turn):
         f = self.latest(self.barrier, self.seen)
+        if self.active_identity != f.identity:
+            # Keep the complete audit trail, but a repeated reading on a different
+            # foreground says nothing about the effect of the last click here.
+            self.active_identity = f.identity
+            self.history_start = len(self.history)
+        history = self.history[self.history_start :]
         row = dict(
             turn=turn,
             seq=f.seq,
@@ -87,12 +113,12 @@ class _Episode:
             frame=f.stamp,
             started=ms(),
             barrier=self.barrier,
-            history=list(self.history),
+            history=history,
             status="thinking",
         )
         self.trace.append(row)
         self.seen = f.seq
-        a = self.actor.decide(f, self.guide, self.history, row)
+        a = self.actor.decide(f, self.guide, history, row)
         row.update(action=a, policy_end=ms())
         self.check()
         if not a:
@@ -114,10 +140,18 @@ class _Episode:
         row["inference_end"] = ms()
         guard = self.latest(seq=f.seq)
         row.update(guard=guard.seq, guard_frame=guard.stamp)
-        if drift(f, guard, point):
-            return "superseded"
-        if op in ("DONE", "HANDOFF"):
-            return "model_done" if op == "DONE" else "handoff"
+        if change := self.change(point, guard, f):
+            if op != "DONE" or not self.verify_after_done or change != "SCENE_CHANGED":
+                row["discard"] = change
+                return "superseded"
+            # This stops input only. The Windows caller requires a fresh,
+            # independent postcondition read even when pixels are changing.
+            row["changed_before_verification"] = True
+        if op == "DONE":
+            self.terminal_frame = guard
+            return "model_done"
+        if op == "HANDOFF":
+            return "handoff"
         return self.issue(f, guard, a, point, row)
 
     def issue(self, f: Frame, guard: Frame, a: dict, point: Point, row: dict):
@@ -135,7 +169,8 @@ class _Episode:
             return "guard_stop" if self.blocked >= 2 else "veto"
         current = self.latest()
         row["dispatch_frame"] = current.seq
-        if drift(f, current, point) or drift(guard, current, point):
+        if change := self.change(point, current, f, guard):
+            row["discard"] = change
             return "superseded"
         again = _nearby(self.previous, f, op, point)
         attempts = self.attempts + 1 if again else 1
@@ -146,18 +181,22 @@ class _Episode:
         self.save()
         final = self.latest()
         if final.seq != current.seq and (
-            drift(current, final, point)
-            or drift(f, final, point)
-            or drift(guard, final, point)
+            change := self.change(point, final, current, f, guard)
         ):
+            row["discard"] = change
             return "superseded"
         self.check()
-        self.previous = (op, f.identity, point)
-        self.attempts = attempts
         row.update(status="sending", dispatch_frame=final.seq, sent=ms())
         self.inputs += 1
         receipt = self.source.dispatch(final, op, point, row["turn"])
         self.barrier = ms()
+        if isinstance(receipt, Superseded):
+            self.inputs -= 1
+            row["preflight_started"] = row.pop("sent")
+            row["discard"] = receipt.reason
+            return "superseded"
+        self.previous = (op, f.identity, point)
+        self.attempts = attempts
         row.update(receipt=receipt, finished=self.barrier)
         if not isinstance(receipt, dict) or not receipt:
             raise Halt("MISSING_RECEIPT")
@@ -180,6 +219,8 @@ class _Episode:
             source=self.source.name,
             start=self.start,
             limits=asdict(self.limits),
+            motion_region=self.motion_region,
+            verify_after_done=self.verify_after_done,
             model_size=self.actor.size,
             time=datetime.now(timezone.utc).isoformat(),
             provenance=provenance,
@@ -222,6 +263,8 @@ class _Episode:
             sha256=digest,
             history=self.history,
         )
+        if end == "model_done" and self.verify_after_done:
+            summary["terminal_frame"] = self.terminal_frame.note()
         dump(self.root / "end.json", summary)
         if end != "model_done":
             dump(
@@ -243,6 +286,8 @@ def run(
     limits: Limits = Limits(),
     *,
     provenance: dict | None = None,
+    verify_after_done: bool = False,
+    motion_region: Rect | None = None,
 ) -> dict:
     """Run one immutable guide. model_done is a claim awaiting separate verification."""
     question, sep, instructions = guide.partition("\n")
@@ -252,7 +297,9 @@ def run(
     if root.is_relative_to(Path(__file__).resolve().parents[3]):
         raise ValueError("store private session evidence outside the checkout")
     root.mkdir(mode=0o700, parents=True, exist_ok=False)
-    return _Episode(root, source, vision, guide, limits).execute(provenance or {})
+    return _Episode(
+        root, source, vision, guide, limits, verify_after_done, motion_region
+    ).execute(provenance or {})
 
 
 def assess(root: Path, *, observed_at: float, matched: bool, evidence: dict) -> dict:
