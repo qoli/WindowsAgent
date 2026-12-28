@@ -15,7 +15,12 @@ PREVIEW parks, reads the backpack, balance, fresh hover copy and gold
 offer. No clicks. APPLY requires authorization covering the quoted
 item and amount. Repeat all checks including the starting balance. Read
 PP-OCRv6 DirectML gold only in the footer and the expected tooltip band.
-Reject ambiguous or missing numbers, unknown cells or changed evidence.
+Accept ASCII and fullwidth digits and commas in any combination. Map
+only ０–９ and ， to their ASCII equivalents before checking thousands
+groups. Never infer missing digits or convert letters. Other decimal
+scripts fail with VENDOR_NUMBER_UNCERTAIN even alongside a valid amount.
+Two numeric boxes remain ambiguous even if they normalize to the same value. Reject ambiguous or missing
+numbers, unknown cells or changed evidence.
 In PREVIEW and APPLY reject a projected balance above 999999999 before
 quoting or clicking. The nine-digit reader could not verify that sale.
 Use a single guarded mapped Ctrl-click on the verified backpack centre.

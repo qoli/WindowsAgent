@@ -49,12 +49,16 @@ def sale_numeric(s, result, bounds, expected):
         if abs(y-expected) > 9 or min(xs)<0 or max(xs)>w or min(ys)<0 or max(ys)>h:
             continue
         text = r["text"].strip()
-        groups = text.split(",")
+        for n, digit in enumerate("０１２３４５６７８９".codepoints()):
+            text = text.replace(digit, str(n))
+        groups = text.replace("，", ",").split(",")
         digits = "".join(groups)
         if not digits or not digits.isdigit():
             continue
         if (r["recognitionConfidence"] < 0.92 or r["detectionConfidence"] < 0.70 or
-            len(digits)>9 or (len(digits)>1 and digits.startswith("0")) or
+            # isdigit accepts Unicode decimals that Starlark int cannot parse.
+            len(digits)>9 or not all([c in "0123456789" for c in digits.elems()]) or
+            (len(digits)>1 and digits.startswith("0")) or
             (len(groups)>1 and (len(groups[0]) < 1 or len(groups[0]) > 3 or any([len(g)!=3 for g in groups[1:]])))):
             fail("VENDOR_NUMBER_UNCERTAIN")
         hits.append((int(digits),x,y))
