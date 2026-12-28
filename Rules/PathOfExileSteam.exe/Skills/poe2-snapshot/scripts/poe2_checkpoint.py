@@ -203,7 +203,14 @@ GEM_RETURN = "676c0ae4a7f8ba9d72047fdb514d0bc759e1afd77cc607d7a48ca7e960c43998"
 SNAPSHOT_V36 = "dfa2df85adfe43a7572c1c1ae60bde08c1411b52c4d430c2be04d3adc3f21795"
 # Same snapshot v36 package, reviewed gem rail observation and diagnostics.
 GEM_RAIL = "b2603c4834436249a40f05e663694ab1f22d281248613905fa708cbb8903044b"
+# stash-grid v16 divider samples and inventory-grid v9 keyboard texture.
+# The latter is outside snapshot. Snapshot v36 serialization is unchanged.
+GEM_DIVIDERS = "70611b65475ca6b53c8226f7cf9929b2e54a0d5b5d6c18217f379c2f5f3cdf04"
+# Grid v17 corroborates the thumb shoulder. Vendor label changes are outside snapshot.
+GEM_SHOULDER = "d53468f2d731c43dca7c8a3bffb75421fac94afc5eb3fb9443fc402d32d1157f"
 PACKAGES = {
+    GEM_SHOULDER: SNAPSHOT_V36,
+    GEM_DIVIDERS: SNAPSHOT_V36,
     GEM_RAIL: SNAPSHOT_V36,
     GEM_RETURN: SNAPSHOT_V36,
     GEM_MEASURED: SNAPSHOT_V35,
@@ -212,6 +219,8 @@ PACKAGES = {
     GEM_SEEK: SNAPSHOT_V34,
 }
 INHERIT = {
+    GEM_SHOULDER: (GEM_RAIL, GEM_DIVIDERS),
+    GEM_DIVIDERS: (GEM_RAIL,),
     GEM_RAIL: (GEM_GRID_V13, GEM_GRID_V14, GEM_SEEK, GEM_MEASURED, GEM_RETURN),
     GEM_RETURN: (GEM_GRID_V13, GEM_GRID_V14, GEM_SEEK, GEM_MEASURED),
     GEM_MEASURED: (GEM_GRID_V13, GEM_GRID_V14, GEM_SEEK),

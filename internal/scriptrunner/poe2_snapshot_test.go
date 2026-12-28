@@ -718,7 +718,7 @@ func TestPoE2GemPanelClipping(t *testing.T) {
 }
 
 func TestPoE2GemViewports(t *testing.T) {
-	for _, test := range []string{"near-before", "near-after", "near-both", "near-weak", "near-double", "near-run", "early-center", "early-two", "split", "spark-before", "spark-after", "two-columns", "two-rows", "both-ends", "top", "bottom", "middle", "bevel", "wrong-stop", "no-thumb", "broken-thumb", "no-divider", "moved", "clipped", "pitch", "reordered", "non-gem", "profiles"} {
+	for _, test := range []string{"inner-top", "inner-bottom", "inner-broken", "inner-gap", "inner-tip", "inner-mixed", "double-bevel", "missing-extra", "early-all", "split-extra", "near-before", "near-after", "near-both", "near-weak", "near-double", "near-run", "early-center", "early-two", "split", "spark-before", "spark-after", "two-columns", "two-rows", "both-ends", "top", "bottom", "middle", "bevel", "wrong-stop", "no-thumb", "broken-thumb", "no-divider", "moved", "clipped", "pitch", "reordered", "non-gem", "profiles"} {
 		t.Run(test, func(t *testing.T) {
 			first, observed := 2, "BOTTOM"
 			ys := []int{359, 466, 573, 680, 787, 894, 958}
@@ -742,6 +742,18 @@ func TestPoE2GemViewports(t *testing.T) {
 			f := &snapshotFrame{pixel: func(x, y int) int {
 				if y == 88 {
 					return 0xffdf80
+				}
+				if strings.HasPrefix(test, "inner-") && x >= 833 && x <= 835 {
+					if test == "inner-bottom" {
+						y = 911 - y
+					}
+					if y == 340 && (x == 835 || test == "inner-tip" && x == 833) || y == 344 && test == "inner-gap" && x == 833 {
+						return 0x3c3a36
+					}
+					if y < 347 || y > 564 || y == 348 && (x == 835 || test == "inner-broken" && x == 833) || test == "inner-mixed" && y == 349 && x == 833 {
+						return 0x302c27
+					}
+					return 0xaa9466
 				}
 				if strings.HasPrefix(test, "near-") && (x == 834 || x == 835) {
 					if y >= 350 && y <= 586 && (test != "near-weak" || x == 834) {
@@ -781,6 +793,30 @@ func TestPoE2GemViewports(t *testing.T) {
 						return 0x534b38
 					}
 					return 0x222222
+				}
+				if test == "double-bevel" || test == "missing-extra" || test == "early-all" || test == "split-extra" {
+					// Two highlights start one pixel early. Independent dividers
+					// must still agree on the full band at the requested centre.
+					if y == 329 && (x == 231 || x == 423 || test == "early-all" && (x == 103 || x == 487 || x == 615)) {
+						return 0x594c39
+					}
+					if y == 329 && (x == 230 || x == 422) {
+						return 0x342f27
+					}
+					if x == 103 || x == 487 {
+						if test == "missing-extra" && x == 487 || test == "split-extra" && (x == 103 && y == 331 || x == 487 && y == 333) {
+							return 0
+						}
+						for _, center := range ys {
+							if y >= center-29 && y <= center+31 {
+								return 0x806050
+							}
+						}
+						return 0
+					}
+					if x == 102 || x == 486 {
+						return 0
+					}
 				}
 				if x == 423 || x == 422 || x == 231 || x == 230 || x == 615 || x == 614 {
 					if x%64 != 39 {
@@ -838,16 +874,16 @@ func TestPoE2GemViewports(t *testing.T) {
 					t.Fatal("invalid mode reached observer")
 				}
 				return
-			case "no-divider", "moved", "reordered", "early-two", "split":
+			case "no-divider", "moved", "reordered", "early-two", "split", "missing-extra", "early-all", "split-extra":
 				if err == nil || f.calls != 1 {
 					t.Fatal("accepted incomplete lower geometry")
 				}
 				return
 			}
 			switch test {
-			case "spark-before", "spark-after", "near-before", "near-after":
+			case "spark-before", "spark-after", "near-before", "near-after", "inner-top", "inner-bottom":
 				observed = "MIDDLE"
-			case "two-columns", "two-rows", "both-ends", "near-weak", "near-double", "near-both", "near-run":
+			case "inner-broken", "inner-gap", "inner-tip", "inner-mixed", "two-columns", "two-rows", "both-ends", "near-weak", "near-double", "near-both", "near-run":
 				observed = "OTHER"
 			}
 			if err != nil || f.calls != 1 || out["gemScroll"] != observed || len(out["cells"].([]any)) != 84 {
@@ -859,6 +895,9 @@ func TestPoE2GemViewports(t *testing.T) {
 			}
 			if strings.HasPrefix(test, "near-") {
 				thumb["MIDDLE"] = "[350 586]"
+			}
+			if strings.HasPrefix(test, "inner-") {
+				thumb["MIDDLE"] = "[347 564]"
 			}
 			if fmt.Sprint(out["gemThumb"]) != thumb[observed] {
 				t.Fatal(out["gemThumb"])

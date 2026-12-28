@@ -34,12 +34,11 @@ def read_strips(boxes, expected):
         strips.append(im["pixels"])
     return fg["processId"], f["capturedAt"], strips
 
-def read_rows(tops, height, width, gem_rail=False):
+def read_rows(tops, height, width, gem_dividers):
     boxes = [{"x": 15, "y": top*3//4, "w": width*3//4, "h": height*3//4} for top in tops]
     expected = [(20, top, width, height) for top in tops]
-    if gem_rail:
-        # Heading + 11 row strips + 3 divider witnesses + thumb = 16 regions.
-        for left in [228, 420, 612, 832]:
+    if gem_dividers:
+        for left in [x-3 for x in gem_dividers] + [832]:
             boxes.append({"x": left*3//4, "y": 189, "w": 3, "h": 558})
             expected.append((left, 252, 4, 744))
     return read_strips(boxes, expected)
@@ -57,7 +56,10 @@ def gem_extent(strip, center):
             return False
     return True
 
-def isolated_tip(rows, direction):
+def rail_lit(pixel):
+    return pixel//65536 >= 60 and pixel//256%256 >= 50
+
+def isolated_tip(rows, direction, rail):
     # An endpoint needs eight consecutive rows before a decoration gap.
     # A detached one-column pixel cannot be that endpoint. For a near
     # gap also require an independently solid two-column shoulder.
@@ -68,7 +70,26 @@ def isolated_tip(rows, direction):
     if distance > 17:
         return True
     start = rows[i+direction][0]
-    return len(rows) >= 9 and all([rows[i+(k+1)*direction] == (start+k*direction, True) for k in range(8)])
+    if len(rows) < 9:
+        return False
+    outer, inner = True, True
+    for k in range(8):
+        y, both = rows[i+(k+1)*direction]
+        if y != start+k*direction:
+            return False
+        offset = (y-252)*4
+        outer = outer and both
+        inner = inner and rail_lit(rail[offset+1]) and rail_lit(rail[offset+2])
+    if outer:
+        return True
+    # A bevel may interrupt the outer column. The same inner pair must
+    # support all eight rows and must not itself extend into the gap.
+    if not inner:
+        return False
+    for y in range(rows[i][0], start, direction):
+        if rail_lit(rail[(y-252)*4+1]):
+            return False
+    return True
 
 def gem_scroll(rail):
     # The thumb's height depends on the entire list. Both ends must be
@@ -77,16 +98,15 @@ def gem_scroll(rail):
     for y in range(257, 996):
         i = (y-252)*4+2
         a, b = rail[i], rail[i+1]
-        left = a//65536 >= 60 and a//256%256 >= 50
-        right = b//65536 >= 60 and b//256%256 >= 50
+        left, right = rail_lit(a), rail_lit(b)
         if left or right:
             lit_rows.append((y, left and right))
     if len(lit_rows) < 2:
         return "OTHER", []
     # Trim at most one tip. A second gap still fails the endpoint checks.
-    if isolated_tip(lit_rows, 1):
+    if isolated_tip(lit_rows, 1, rail):
         lit_rows = lit_rows[1:]
-    elif isolated_tip(lit_rows, -1):
+    elif isolated_tip(lit_rows, -1, rail):
         lit_rows = lit_rows[:-1]
     first, last, lit, gap = lit_rows[0][0], 0, len(lit_rows), 0
     for y, _ in lit_rows:
@@ -312,7 +332,14 @@ def main(ctx):
     visible = layout == "GEMS_VISIBLE"
     if visible and not viewport:
         tops.extend([(y-43-2)//4*4 for y, _ in rows[1:]])
-    pid, stamp, strips = read_rows(tops, 4, 784 if visible else WIDTH, bool(viewport))
+    # Reserve one region for the scroll thumb. When the viewport leaves
+    # room, sample two more independent dividers in the same native frame.
+    dividers = []
+    if viewport:
+        dividers = [231, 423, 615]
+        if len(tops)+5+1 <= 16:
+            dividers.extend([103, 487])
+    pid, stamp, strips = read_rows(tops, 4, 784 if visible else WIDTH, dividers)
     if not stamp.endswith("Z"):
         return job.fail(code="STASH_STALE", message="Invalid batch time")
     if not heading(strips[0]):
@@ -328,11 +355,12 @@ def main(ctx):
         pixels = strips[row+offset]
         if viewport:
             horizontal = edges(pixels, 103, 64, 11)
-            # A single bevel can light one scanline early. Require two
-            # complete bands at the exact centre, not a shifted target.
-            witnesses = [i for i in range(3) if gem_extent(strips[-4+i], y)]
-            if horizontal < 9 or len(witnesses) < 2:
-                return job.fail(code="STASH_GEMS", message="Gem row moved or missing row=%d center=%d horizontal=%d/11 witnesses=%s" % (row+1, y, horizontal, witnesses))
+            # Preserve the original quorum. Two local bevels require a
+            # majority of complete bands, never a union of partial strips.
+            witnesses = [x for i, x in enumerate(dividers) if gem_extent(strips[len(tops)+i], y)]
+            primary = [x for x in witnesses if x in dividers[:3]]
+            if horizontal < 9 or (len(primary) < 2 and len(witnesses) < 3):
+                return job.fail(code="STASH_GEMS", message="Gem row moved or missing row=%d center=%d horizontal=%d/11 matchedX=%s sampledX=%s" % (row+1, y, horizontal, witnesses, dividers))
         elif gems:
             normal = edges(pixels, 103, 64, 11) >= 9
             if row == 0 and not normal:
