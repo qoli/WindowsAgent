@@ -285,7 +285,8 @@ Validate the exported package structurally before viewing it:
 1. Require the manifest's `from` and `to` to equal the requested half-open
    interval, and retain `frameCount`, `gapCount`, and `missingCount`.
 2. For each segment, read the nested video descriptor defined by the current
-   manifest schema. Resolve exactly one packaged MP4 for its declared filename;
+   manifest schema. A gap-only segment has no MP4. For a segment with frames,
+   resolve exactly one packaged MP4 for its declared filename. The
    archive paths may add a stable ordering prefix, so do not assume the manifest
    filename is a direct path. Reject zero or multiple matches.
 3. Verify that MP4's declared byte length and SHA-256 before decoding it.
@@ -296,6 +297,8 @@ Validate the exported package structurally before viewing it:
    Use each segment's `framesPerSecond`. Match a Visual Log event by
    `eventAt` and sequence, then use the actual fractional `scheduledAt` and
    `observedAt` for analysis. Legacy 1 FPS records use `scheduledAt` directly.
+   Map MP4 time zero to `video.firstFrameAt` or the first frame record in a
+   legacy segment. Preserve all leading and internal gaps.
 
 Do not infer a clean timeline merely because the ZIP downloaded, every hash
 matched, or aggregate `gapCount` is zero. Those prove package integrity and

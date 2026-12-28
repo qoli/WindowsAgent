@@ -81,6 +81,32 @@ func (r Recorder) run(ctx, commitContext context.Context) error {
 		}
 	}()
 	var pending writeJob
+	enqueue := func(slot time.Time, sample videocapture.Sample) {
+		sample.RunID, sample.RecordingFPS, sample.ScheduledAt = r.runID, fps, slot
+		if sample.Frame != nil {
+			frame := *sample.Frame
+			frame.ScheduledAt = slot
+			frame.NativePixels = nil
+			sample.Frame = &frame
+		}
+		limit := cap(queue)
+		if slot.Nanosecond() != 0 {
+			limit -= 2
+		}
+		// Only this goroutine enqueues. The writer can only free more slots.
+		if len(queue) < limit {
+			pending.sample = sample
+			queue <- pending
+			pending = writeJob{}
+		} else {
+			if pending.missed == 0 {
+				pending.first = slot
+			}
+			pending.missed++
+		}
+	}
+	window := recordingWindow{enqueue: enqueue}
+	plan.RecordingPending = window.pending
 	var identity observationIdentity
 	streamErr := r.Stream.Run(acquire, plan, r.Lifecycle, func(_ context.Context, tick videocapture.Tick, sample videocapture.Sample) error {
 		if end, ok := ctx.Deadline(); ok && !sample.ScheduledAt.Before(end) {
@@ -107,33 +133,9 @@ func (r Recorder) run(ctx, commitContext context.Context) error {
 		if r.hub != nil {
 			r.hub.Publish(tick, sample)
 		}
-		if tick.RecordAt.IsZero() {
-			return nil
-		}
-		sample.RunID, sample.RecordingFPS, sample.ScheduledAt = r.runID, fps, tick.RecordAt
-		if sample.Frame != nil {
-			frame := *sample.Frame
-			frame.ScheduledAt = tick.RecordAt
-			frame.NativePixels = nil
-			sample.Frame = &frame
-		}
-		limit := cap(queue)
-		if tick.RecordAt.Nanosecond() != 0 {
-			limit -= 2
-		}
-		// Only this goroutine enqueues. The writer can only free more slots.
-		if len(queue) < limit {
-			pending.sample = sample
-			queue <- pending
-			pending = writeJob{}
-		} else {
-			if pending.missed == 0 {
-				pending.first = tick.RecordAt
-			}
-			pending.missed++
-		}
-		return nil
+		return window.accept(tick, sample)
 	})
+	window.flush()
 	if r.hub != nil {
 		r.hub.Close()
 	}
@@ -170,6 +172,54 @@ func (r Recorder) finalize(streamErr error) error {
 		return streamErr
 	}
 	return closeErr
+}
+
+// A fast subscriber must not shorten the recording deadline to a single
+// fast tick. Hold only the first failure, never pixels from another slot.
+type recordingWindow struct {
+	enqueue    func(time.Time, videocapture.Sample)
+	start, end time.Time
+	gap        videocapture.Sample
+}
+
+func (w *recordingWindow) pending(at time.Time) bool {
+	return !w.start.IsZero() && !at.Before(w.start) && at.Before(w.end)
+}
+
+func (w *recordingWindow) flush() {
+	if !w.start.IsZero() {
+		w.enqueue(w.start, w.gap)
+		w.start, w.gap = time.Time{}, videocapture.Sample{}
+	}
+}
+
+func (w *recordingWindow) accept(t videocapture.Tick, s videocapture.Sample) error {
+	if !t.RecordAt.IsZero() {
+		w.flush()
+		if s.Frame == nil && t.End.Before(t.RecordEnd) {
+			w.start, w.end, w.gap = t.RecordAt, t.RecordEnd, s
+		} else {
+			w.enqueue(t.RecordAt, s)
+		}
+		return nil
+	}
+	if !w.pending(t.At) {
+		return nil
+	}
+	// Already submitted native-only GPU jobs may still be in flight.
+	if f := s.Frame; f != nil && len(f.Pixels) != 0 && f.Source != nil {
+		if err := f.Validate(); err != nil {
+			return err
+		}
+		frame, source := *f, *f.Source
+		source.FirstMiss = &videocapture.CaptureMiss{At: w.gap.ScheduledAt, Stage: w.gap.Stage, Error: boundedError(w.gap.Err)}
+		frame.Source, s.Frame = &source, &frame
+		w.enqueue(w.start, s)
+		w.start, w.gap = time.Time{}, videocapture.Sample{}
+	} else if !t.End.Before(w.end) {
+		w.flush()
+	}
+	return nil
 }
 
 type writeJob struct {

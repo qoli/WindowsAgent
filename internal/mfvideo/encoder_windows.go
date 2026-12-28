@@ -28,16 +28,17 @@ type guid struct {
 }
 
 var (
-	mfMediaTypeVideo     = guid{0x73646976, 0x0000, 0x0010, [8]byte{0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}}
-	mfVideoFormatH264    = guid{0x34363248, 0x0000, 0x0010, [8]byte{0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}}
-	mfVideoFormatRGB32   = guid{0x00000016, 0x0000, 0x0010, [8]byte{0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}}
-	mfMTMajorType        = guid{0x48eba18e, 0xf8c9, 0x4687, [8]byte{0xbf, 0x11, 0x0a, 0x74, 0xc9, 0xf9, 0x6a, 0x8f}}
-	mfMTSubtype          = guid{0xf7e34c9a, 0x42e8, 0x4714, [8]byte{0xb7, 0x4b, 0xcb, 0x29, 0xd7, 0x2c, 0x35, 0xe5}}
-	mfMTAvgBitrate       = guid{0x20332624, 0xfb0d, 0x4d9e, [8]byte{0xbd, 0x0d, 0xcb, 0xf6, 0x78, 0x6c, 0x10, 0x2e}}
-	mfMTFrameRate        = guid{0xc459a2e8, 0x3d2c, 0x4e44, [8]byte{0xb1, 0x32, 0xfe, 0xe5, 0x15, 0x6c, 0x7b, 0xb0}}
-	mfMTFrameSize        = guid{0x1652c33d, 0xd6b2, 0x4012, [8]byte{0xb8, 0x34, 0x72, 0x03, 0x08, 0x49, 0xa3, 0x7d}}
-	mfMTInterlaceMode    = guid{0xe2724bb8, 0xe676, 0x4806, [8]byte{0xb4, 0xb2, 0xa8, 0xd6, 0xef, 0xb4, 0x4c, 0xcd}}
-	mfMTPixelAspectRatio = guid{0xc6376a1e, 0x8d0a, 0x4027, [8]byte{0xbe, 0x45, 0x6d, 0x9a, 0x0a, 0xd3, 0x9b, 0xb6}}
+	mfSampleExtensionDiscontinuity = guid{0x9cdf01d9, 0xa0f0, 0x43ba, [8]byte{0xb0, 0x77, 0xea, 0xa0, 0x6c, 0xbd, 0x72, 0x8a}}
+	mfMediaTypeVideo               = guid{0x73646976, 0x0000, 0x0010, [8]byte{0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}}
+	mfVideoFormatH264              = guid{0x34363248, 0x0000, 0x0010, [8]byte{0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}}
+	mfVideoFormatRGB32             = guid{0x00000016, 0x0000, 0x0010, [8]byte{0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}}
+	mfMTMajorType                  = guid{0x48eba18e, 0xf8c9, 0x4687, [8]byte{0xbf, 0x11, 0x0a, 0x74, 0xc9, 0xf9, 0x6a, 0x8f}}
+	mfMTSubtype                    = guid{0xf7e34c9a, 0x42e8, 0x4714, [8]byte{0xb7, 0x4b, 0xcb, 0x29, 0xd7, 0x2c, 0x35, 0xe5}}
+	mfMTAvgBitrate                 = guid{0x20332624, 0xfb0d, 0x4d9e, [8]byte{0xbd, 0x0d, 0xcb, 0xf6, 0x78, 0x6c, 0x10, 0x2e}}
+	mfMTFrameRate                  = guid{0xc459a2e8, 0x3d2c, 0x4e44, [8]byte{0xb1, 0x32, 0xfe, 0xe5, 0x15, 0x6c, 0x7b, 0xb0}}
+	mfMTFrameSize                  = guid{0x1652c33d, 0xd6b2, 0x4012, [8]byte{0xb8, 0x34, 0x72, 0x03, 0x08, 0x49, 0xa3, 0x7d}}
+	mfMTInterlaceMode              = guid{0xe2724bb8, 0xe676, 0x4806, [8]byte{0xb4, 0xb2, 0xa8, 0xd6, 0xef, 0xb4, 0x4c, 0xcd}}
+	mfMTPixelAspectRatio           = guid{0xc6376a1e, 0x8d0a, 0x4027, [8]byte{0xbe, 0x45, 0x6d, 0x9a, 0x0a, 0xd3, 0x9b, 0xb6}}
 
 	modMFPlat                     = windows.NewLazySystemDLL("mfplat.dll")
 	modMFReadWrite                = windows.NewLazySystemDLL("mfreadwrite.dll")
@@ -80,6 +81,9 @@ func NewEncoder(path string, format Format) (*Encoder, error) {
 	return encoder, nil
 }
 
+// WriteFrame shares the immutable Evidence frame with the COM worker.
+// Media Foundation receives its own copy in writeFrame. A canceled call may
+// leave that copy in progress, so callers must never reuse the backing array.
 func (e *Encoder) WriteFrame(ctx context.Context, index uint64, pixels []byte) error {
 	if e == nil || index == 0 {
 		return errors.New("Media Foundation encoder and one-based frame index are required")
@@ -87,10 +91,9 @@ func (e *Encoder) WriteFrame(ctx context.Context, index uint64, pixels []byte) e
 	if len(pixels) != e.format.FrameBytes() {
 		return fmt.Errorf("Media Foundation frame has %d bytes, expected %d", len(pixels), e.format.FrameBytes())
 	}
-	owned := append([]byte(nil), pixels...)
 	result := make(chan error, 1)
 	select {
-	case e.commands <- command{ctx: ctx, pixels: owned, index: index, result: result}:
+	case e.commands <- command{ctx: ctx, pixels: pixels, index: index, result: result}:
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-e.done:
@@ -145,6 +148,7 @@ func (e *Encoder) worker(path string, ready chan<- error) {
 	}
 	defer release(writer)
 	ready <- nil
+	var previous uint64
 	for cmd := range e.commands {
 		if cmd.finish {
 			cmd.result <- callMethod("IMFSinkWriter.Finalize", writer, 11)
@@ -154,7 +158,15 @@ func (e *Encoder) worker(path string, ready chan<- error) {
 			cmd.result <- err
 			continue
 		}
-		cmd.result <- writeFrame(writer, stream, e.format, cmd.index, cmd.pixels)
+		if cmd.index <= previous || previous == 0 && cmd.index != 1 || cmd.index > 60*uint64(e.format.FramesPerSecond) {
+			cmd.result <- errors.New("Media Foundation frame index must start at one and advance within the segment")
+			continue
+		}
+		err := writeFrame(writer, stream, e.format, previous, cmd.index, cmd.pixels)
+		if err == nil {
+			previous = cmd.index
+		}
+		cmd.result <- err
 	}
 }
 
@@ -254,7 +266,7 @@ func createSinkWriter(path string, format Format) (unsafe.Pointer, uint32, error
 	return writer, stream, nil
 }
 
-func writeFrame(writer unsafe.Pointer, stream uint32, format Format, index uint64, pixels []byte) error {
+func writeFrame(writer unsafe.Pointer, stream uint32, format Format, previous, index uint64, pixels []byte) error {
 	var buffer unsafe.Pointer
 	if err := callProc("MFCreateMemoryBuffer", procMFCreateMemoryBuffer, uintptr(len(pixels)), uintptr(unsafe.Pointer(&buffer))); err != nil {
 		return err
@@ -281,6 +293,19 @@ func writeFrame(writer unsafe.Pointer, stream uint32, format Format, index uint6
 		return err
 	}
 	defer release(sample)
+	if index > previous+1 {
+		// Without explicit ticks and discontinuity the sink writer can
+		// manufacture repeated frames in missing recording slots.
+		for missed := previous + 1; missed < index; missed++ {
+			stamp, _ := format.sampleTime(missed)
+			if err := callMethod("IMFSinkWriter.SendStreamTick", writer, 7, uintptr(stream), uintptr(stamp)); err != nil {
+				return err
+			}
+		}
+		if err := setUINT32(sample, "discontinuity", &mfSampleExtensionDiscontinuity, 1); err != nil {
+			return err
+		}
+	}
 	if err := callMethod("IMFSample.AddBuffer", sample, 42, uintptr(buffer)); err != nil {
 		return err
 	}

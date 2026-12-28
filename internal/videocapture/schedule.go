@@ -22,14 +22,20 @@ type Schedule struct {
 	RecordingFPS int
 	HistoryFPS   int
 	LiveRates    func() []int
+	// Called on the owner thread after pumping earlier samples. A source
+	// gap may leave the lower-rate recording interval open.
+	RecordingPending func(time.Time) bool
 }
 
 type Tick struct {
-	At, End       time.Time
-	FPS, Index    int
-	RecordAt      time.Time
-	History, Live bool
+	At, End             time.Time
+	FPS, Index          int
+	RecordAt, RecordEnd time.Time
+	ExtraVideo          bool
+	History, Live       bool
 }
+
+func (t Tick) NeedsVideo() bool { return !t.RecordAt.IsZero() || t.History || t.ExtraVideo }
 
 // Project selects the first source tick at or after each nominal output slot.
 // The difference is strictly less than one source interval, even for 7 of 15.
@@ -63,6 +69,9 @@ func (s Schedule) Second(start time.Time) ([]Tick, error) {
 	for i := range ticks {
 		t := Tick{At: start.Add(Offset(i, fps)), End: start.Add(Offset(i+1, fps)), FPS: fps, Index: i}
 		t.RecordAt, _ = t.Project(s.RecordingFPS)
+		if !t.RecordAt.IsZero() {
+			t.RecordEnd = start.Add(Offset(i*s.RecordingFPS/fps+1, s.RecordingFPS))
+		}
 		_, t.History = t.Project(s.HistoryFPS)
 		for _, rate := range rates {
 			if _, due := t.Project(rate); due {
@@ -112,6 +121,9 @@ func (s Schedule) Walk(ctx context.Context, submit func(context.Context, Tick) e
 		for _, tick := range ticks {
 			if err := wait(tick.At); err != nil || ctx.Err() != nil {
 				return err
+			}
+			if s.RecordingPending != nil && s.RecordingPending(tick.At) {
+				tick.ExtraVideo = true
 			}
 			slot, cancel := context.WithDeadline(ctx, tick.End)
 			err = submit(slot, tick)

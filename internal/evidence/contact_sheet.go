@@ -13,6 +13,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/qoli/WindowsAgent/internal/videocapture"
 	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
@@ -96,17 +97,27 @@ func (s *Store) CreateContactSheet(ctx context.Context, spec ContactSheetSpec, d
 		return ContactSheet{}, err
 	}
 
-	records := make(map[time.Time]struct {
+	type recordingSlot struct {
 		segment int
 		record  Record
-	})
+		offset  time.Duration
+	}
+	records := make(map[time.Time]recordingSlot)
 	for segmentIndex, segment := range segments {
-		for _, record := range segment.Records {
-			if !record.ScheduledAt.Before(spec.From) && record.ScheduledAt.Before(to) {
-				records[record.ScheduledAt] = struct {
-					segment int
-					record  Record
-				}{segment: segmentIndex, record: record}
+		// Media Foundation starts at the first real frame, even on legacy
+		// segments with leading gaps. Calculate in slots before rounding to
+		// 100 ns so non-divisor rates never drift by one media tick.
+		first := -1
+		for i, record := range segment.Records {
+			if first < 0 && record.Kind == "frame" {
+				first = i
+			}
+			if record.ScheduledAt.Nanosecond() == 0 && !record.ScheduledAt.Before(spec.From) && record.ScheduledAt.Before(to) {
+				ref := recordingSlot{segment: segmentIndex, record: record}
+				if record.Kind == "frame" {
+					ref.offset = videocapture.Offset(i-first, segment.FramesPerSecond).Truncate(100 * time.Nanosecond)
+				}
+				records[record.ScheduledAt] = ref
 			}
 		}
 	}
@@ -141,7 +152,7 @@ func (s *Store) CreateContactSheet(ctx context.Context, spec ContactSheetSpec, d
 			}
 			jobsBySegment[ref.segment] = job
 		}
-		job.cells[at.Sub(segment.Start)] = index
+		job.cells[ref.offset] = index
 	}
 
 	width := int(spec.Columns) * ContactSheetTileWidth

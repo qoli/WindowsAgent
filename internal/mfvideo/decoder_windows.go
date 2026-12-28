@@ -74,8 +74,8 @@ func (d *Decoder) Decode(ctx context.Context, path string, offsets []time.Durati
 	targets := append([]time.Duration(nil), offsets...)
 	sort.Slice(targets, func(i, j int) bool { return targets[i] < targets[j] })
 	for index, offset := range targets {
-		if offset < 0 || offset != offset.Truncate(time.Second) {
-			return fmt.Errorf("Media Foundation decoder offset %s is not a non-negative whole second", offset)
+		if offset < 0 || offset%(100*time.Nanosecond) != 0 {
+			return fmt.Errorf("Media Foundation decoder offset %s must be a non-negative multiple of 100 ns", offset)
 		}
 		if index > 0 && offset == targets[index-1] {
 			return fmt.Errorf("Media Foundation decoder offset %s is duplicated", offset)
@@ -151,14 +151,14 @@ func decodeOnCurrentThread(ctx context.Context, path string, targets []time.Dura
 			}
 			continue
 		}
-		targetTimestamp := int64(targets[targetIndex]/time.Second) * hundredNanosecondsPerSecond
+		targetTimestamp := int64(targets[targetIndex] / (100 * time.Nanosecond))
 		if timestamp < targetTimestamp {
 			release(sample)
 			continue
 		}
 		if timestamp > targetTimestamp {
 			release(sample)
-			return fmt.Errorf("Media Foundation evidence video skipped requested offset %s; next sample is %s", targets[targetIndex], time.Duration(timestamp/hundredNanosecondsPerSecond)*time.Second)
+			return fmt.Errorf("Media Foundation evidence video skipped requested offset %s, next sample is %s", targets[targetIndex], time.Duration(timestamp)*100*time.Nanosecond)
 		}
 		frame, frameErr := readRGB32Frame(sample, format)
 		release(sample)

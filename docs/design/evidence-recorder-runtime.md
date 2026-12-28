@@ -2,20 +2,62 @@
 
 ## Status
 
-**Partially landed.** Persistent WGC capture, 1 FPS sampling, native H.264 MP4
-segments, UTC manifests, authenticated range export, exact-timestamp contact
-sheets, and a PC-local frame tap passed live Windows acceptance. Finite run
-control and independent resident control-process installation also passed live
-Windows acceptance. Retention remains deferred.
+**Partially landed.** WindowsAgent Runtime owns one persistent WGC source
+per finite run. The 1 Hz shared tap, configurable H.264 recording, live
+native frames and optional history have independent consumers. The
+multi-rate path has been exercised in an isolated signed-in Windows process.
+Automatic archive retention and a PC-to-Harness transport remain deferred.
+[Qwen4 Streaming](realtime-action.md) still uses its existing producer.
 
 ## Recording contract
 
 `windows-evidence-recorder.exe` is the recording owner. Process start exposes
 the authenticated control and read interface but leaves recording idle. An
 accepted finite run creates one persistent WGC session in the signed-in PC
-user's session, samples the newest frame at each whole UTC second, GPU-scales
-and tone-maps it to 1920x1080, and writes H.264 MP4 segments through Media
-Foundation. It never calls the request-driven screenshot API.
+user's session. It samples the newest primary-monitor frame with the cursor
+excluded. A D3D11 shader provides native pixels for live readers and
+1920×1080 for recording and history, with HDR tone mapping where needed.
+Media Foundation writes H.264 MP4. This path makes no screenshot requests.
+
+### Rates and backpressure
+
+| Consumer | Requested cadence | Delivery |
+| --- | --- | --- |
+| Reaction Action and Visual Log | Fixed `eventSyncHz=1` | One replace-in-place 1080p tap, independent reader cursors |
+| Archive | `recordingFps`, 1–30 | 1080p H.264 with a frame or explicit gap for each assigned slot |
+| Realtime or diagnostic reader | `stream?fps=N`, 1–30 each | Native BGRX with one pending packet per reader |
+| Recent diagnostic history | `historyFps`, 1–30 when enabled | A bounded ring of 1080p frames and gaps |
+
+`recording.framesPerSecond` in the installed Rule supplies the recording
+default. Both shipped profiles use 1 FPS. A start override applies only to
+that run. A live reader can attach and detach without changing the recording
+format, the run deadline, the event rate or the model interval.
+
+At each whole UTC second the runtime takes the maximum of the recording,
+history and active reader rates. The new sampling rate takes effect on this
+boundary without restarting WGC. A consumer with rate `r` uses the first
+source tick at or after each nominal slot `second + floor(i × 10⁹ / r) ns`.
+This avoids drift and duplicate capture for rates such as 7 and 15. The
+recording keeps its nominal slot and the physical `source.captureSlot`.
+A higher target rate does not guarantee a new compositor frame at each tick.
+
+A fast reader cannot shorten the archive's sampling window. For example,
+with 1 FPS recording and 30 FPS live demand, the first 33 ms may yield no
+frame. The live slot stays a gap. The recorder can still accept the first
+available 1080p projection in that same recording interval. It preserves
+`source.firstMiss` with the original time, stage and error alongside the
+actual `captureSlot` and `observedAt`. If acquisition stops or the interval
+ends without a usable frame, the recorder writes the original gap. It never
+borrows from the next interval or replaces an already committed gap.
+
+The graphics thread pipelines up to four GPU readbacks and reserves capacity
+for whole seconds. It delivers frames in order without waiting on a reader
+or MP4 encoding. The writer queue retains up to eight 1080p jobs, reserving
+two places for whole-second jobs. Overload produces explicit
+`scheduler_overrun`, `gpu_overrun` or `recording_overrun` gaps. A failed
+native projection produces a live `native_readback` gap even when the 1080p
+projection succeeds. No consumer receives a repeated or silently resized
+frame to fill a gap.
 
 Every run is finite. `durationSeconds` is optional; omission selects 1200
 seconds, and an explicit value must be an integer from 1 through 3600. The
@@ -60,20 +102,19 @@ Capture Agent owns a separate persistent WGC worker generation and retains its
 current Windows border behavior; neither process borrows or controls the
 other's WGC session.
 
-Each assigned second is exactly one of:
-
-- a new frame accepted into the current video segment; or
-- an explicit gap containing the failed stage and bounded error.
-
-It never reuses an old frame, changes capture backend, or synthesizes a frame
-for a gap. A frame-capture failure affects only that slot.
+Each assigned recording slot contains a new frame accepted into the current
+video segment or an explicit gap with the failed stage and a bounded error.
+A frame-capture failure affects only that slot.
 
 The installed Rule owns the configuration. Its `targetExecutable` is matched
 case-insensitively at startup. Each valid primary-monitor frame survives
 foreground changes, including launcher handoffs and process crashes. The
 manifest records the actual spelling in `foregroundExecutable` or a bounded
-`foregroundError` if the lookup failed. In that case `observedAt` is the UTC
-time just after pixel readback. Historical foreground gaps remain gaps.
+`foregroundError` if the lookup failed. The foreground snapshot and
+`observedAt` are taken near acquisition, before GPU readback. The recorder
+resolves the foreground's current installed Rule independently of the pinned
+recording profile. A Rule lookup failure is explicit in `source.ruleError`.
+Historical foreground gaps remain gaps.
 The v1 tap retains its pixel layout and generation protocol. When the executable
 length is zero, bytes 68–71 give the little-endian error length (1–2048 bytes)
 and the error begins at byte 640. Update the producer and consumers together.
@@ -95,18 +136,43 @@ on its next one-second poll.
 
 ## Storage and frame tap
 
-The recorder commits an MP4 and its JSON segment manifest atomically. The
-manifest records every second represented by the segment, including frame and
-gap entries, the half-open UTC bounds, Media Foundation format, byte length,
-and SHA-256. A crash may leave an unreferenced `.partial.mp4`; it is never
-treated as committed evidence.
+The recorder finalizes the video and atomically publishes its manifest
+last. Only a committed manifest establishes coverage. It lists every
+recording slot, half-open UTC bounds, frame and gap counts, Media Foundation
+format, file length and SHA-256. A segment containing only gaps has no MP4.
+An incomplete run may leave an unreferenced file.
 
-After an Evidence frame is accepted by the segment encoder, the recorder also
-publishes that newest 1080p BGRX frame to the configured
-`Local\\WindowsAgent.Evidence.*.v1` named shared-memory mapping. This tap is a
-replace-in-place, non-authoritative index input. A tap publication failure is
-reported as `tapFailures` and `lastTapError` but does not stop or alter video
-recording. Only PC-local readers can open it; it is not an HTTP frame service.
+The configuration stays at schema 3. Existing schema 3 segments remain
+readable and new 1 FPS segments retain schema 3. Higher recording rates use
+schema 4. The segment records its `runId` and `framesPerSecond`. Each
+`scheduledAt` is derived from the segment origin and the integer slot index.
+Missing frames still consume recording slots. A partial final
+segment may end at a fractional UTC second. Startup and export validate the
+timeline, including advancing sequence and compositor timestamps for new
+source metadata. Readers must support schema 4 before enabling higher-rate
+recording in a shared archive.
+
+`video.firstFrameAt` is the UTC recording slot corresponding to MP4 time
+zero. For earlier schema 3 videos, locate the first `frame` record. The
+manifest preserves leading and trailing gaps. Given the zero-based record
+index `i` and first frame index `j`, the exact presentation time in 100 ns
+units is `floor((i − j) × 10,000,000 / framesPerSecond)`. This calculation
+retains internal gaps even for rates that do not divide one second evenly.
+For internal gaps the encoder sends
+[Media Foundation stream ticks](https://learn.microsoft.com/en-us/windows/win32/api/mfreadwrite/nf-mfreadwrite-imfsinkwriter-sendstreamtick)
+and marks the following sample as discontinuous. Never count an extended
+display of the previous frame as an independent observation.
+
+In each UTC second the first frame accepted by the encoder carries
+`eventAt`, the whole-second event cursor. Earlier gaps stay in the archive.
+For example, a 5 FPS recording can have a gap at `12:00:00.000Z` and a frame
+at `12:00:00.200Z` whose `eventAt` is `12:00:00Z`. That frame's sequence,
+`observedAt` and pixels are published once through
+`Local\WindowsAgent.Evidence.*.v1`. A second with no accepted frame
+advances no tap cursor. Adjacent events can skip source sequences.
+Publication happens after encoder acceptance and may precede segment commit.
+A failed tap write increments `tapFailures` and sets `lastTapError` without
+changing the recording. A tap observation alone cannot prove archive coverage.
 
 ## Read interface
 
@@ -117,32 +183,40 @@ GET /healthz
 GET /v1/evidence/status
 POST /v1/evidence/runs
 GET /v1/evidence/runs/{runId}
+GET /v1/evidence/runs/{runId}/stream?fps=<integer>
+GET /v1/evidence/runs/{runId}/history
+GET /v1/evidence/runs/{runId}/barrier
 POST /v1/evidence/runs/{runId}/stop
 GET /v1/evidence/range?from=<UTC>&to=<UTC>
 POST /v1/evidence/contact-sheet
 ```
 
 `POST /v1/evidence/runs` requires `Content-Type: application/json` and one
-strict JSON object:
+strict JSON object. Send `{}` for the installed defaults. For a 5-minute
+run with 5 FPS recording and two seconds of 10 FPS diagnostic history, send
 
 ```json
-{}
+{"durationSeconds":300,"recordingFps":5,"historyFps":10,"historySeconds":2}
 ```
 
-or:
+Omit both history fields to disable the ring. Otherwise specify both as
+integers. `historySeconds` is 1–10 and the product of the two fields must
+be at most 150 slots. Each retained frame uses 8,294,400 bytes, up to
+about 1.16 GiB for a full ring. Choose the smallest useful window. Invalid
+rates or history settings return HTTP 400. Unknown, repeated, null and
+fractional fields are rejected. `eventSyncHz` is read-only.
 
-```json
-{"durationSeconds": 300}
-```
-
-A successful start returns HTTP 202. The response explicitly declares the
-finite contract instead of requiring callers to infer it from documentation:
+A successful start returns HTTP 202. An abbreviated default response follows.
 
 ```json
 {
   "state": "starting",
   "runId": "evr_...",
   "finite": true,
+  "recordingFps": 1,
+  "eventSyncHz": 1,
+  "historyFps": 0,
+  "historySeconds": 0,
   "defaultDurationSeconds": 1200,
   "maxDurationSeconds": 3600,
   "durationSeconds": 1200,
@@ -159,6 +233,15 @@ for recent runs. `GET /v1/evidence/status` returns the latest run status plus
 `availableThrough` when committed evidence exists. An idle status still
 returns `finite:true`, `defaultDurationSeconds`, and `maxDurationSeconds` so a
 caller can discover the finite constraint before starting.
+
+Status separates physical `captureFrames` and `captureGaps` from recording
+`frames` and `gaps`. `delayedFrames` counts recordings accepted later in
+their slot after a source miss. `eventFrames` counts accepted event projections before
+tap delivery. `eventGaps` counts empty UTC seconds when the next second
+begins or the run drains. Check `tapFailures` independently. `captureFps`
+reports the current target, `liveFps` the highest requested rate among
+`liveReaders`, and `liveGaps` the source slots with failed live output.
+`liveReplacements` counts overwritten pending packets across readers.
 
 Zero, negative, fractional, null, unknown-field, and over-3600 duration inputs
 return HTTP 400. A second start while state is `starting`, `recording` or `stopping`
@@ -189,11 +272,66 @@ exceed `maxRangeSeconds`. A request that reaches into the active uncommitted
 segment returns HTTP 409 `EVIDENCE_RANGE_NOT_COMMITTED`; the caller may retry
 using `availableThrough` from status.
 
-A successful request returns a ZIP containing `manifest.json` and every
-complete committed MP4 segment overlapping the range. The manifest counts
-in-range frames and gaps and explicitly enumerates `missingSlots`. Segments are
-not silently clipped or omitted. Their byte lengths and SHA-256 values are
-rechecked while building the ZIP; corruption fails the request.
+A successful range request returns a ZIP containing `manifest.json` and
+every complete committed MP4 segment overlapping the range. The archive
+uses the highest included segment schema. In-range frame and gap counts
+include fractional recording slots. `missingSlots` enumerates uncovered
+whole UTC seconds only. Read individual records for subsecond coverage.
+The archive builder checks video length and SHA-256 again.
+
+### Streaming and history
+
+Use the Evidence Bearer token and the exact run ID on Windows loopback.
+The three new GET routes accept no body. Only `stream` accepts a query.
+A live reader requires a run in `recording`. The recorder accepts up to four
+readers. Slow readers receive the latest pending packet and a `replaced`
+count. An in-progress write has a five-second deadline. Disconnecting
+releases a subscription without stopping the run.
+
+`history` returns a chronological snapshot of the configured ring. Only one
+snapshot may be in flight. It has a one-minute transfer budget. The ring
+expires 30 seconds after the run drains, at the next run, or on process
+shutdown, whichever comes first. Requested history never reconstructs
+time before acquisition. Unavailable history returns HTTP 409
+`EVIDENCE_HISTORY_UNAVAILABLE`. A missing run returns 404, inactive live
+acquisition returns 409, and a reader limit returns 429.
+
+The Go reader [`evidencestream.ReadPacket`](../../internal/evidencestream/wire.go)
+checks run identity, bounds, provenance and the pixel digest. The `stream`
+and `history` responses use
+`application/vnd.windowsagent.evidence.v1`. Read each packet in order.
+
+1. Read a big-endian unsigned 32-bit header length, at most 256 KiB.
+2. Read exactly that many bytes of UTF-8 JSON. Check `runId` and `kind`.
+3. Read exactly `bytes` bytes. A `frame` has `width × height × 4` bytes
+   of tightly packed `bgrx32-bottom-up` and a lower-case hex `sha256`.
+   Verify length and digest before use. Native output is bounded to
+   4096 × 2160 pixels in total. A 2560×1440 frame uses 14,745,600 bytes.
+4. A `gap` carries `scheduledAt`, `stage`, `error` and no pixels.
+   `end` has no pixels and closes the data stream. A truncated packet or EOF
+   without `end` is a delivery failure. Read the run status separately to
+   establish recording success or failure.
+
+A frame identifies `sequence`, `scheduledAt`, `observedAt`, actual foreground
+executable and path or a foreground error, and `source`. Source metadata
+includes native geometry, monitor, HDR, process ID, installed Rule resolution,
+`foregroundEpoch`, compositor timestamp and capture timings. The epoch
+changes on observed foreground or Rule transitions, including an observed
+A → B → A, and after a loss of identity. Unobserved changes between samples
+cannot be ruled out. Old proposals must be discarded on transitions.
+Authorization and dispatch still require fresh identity and Rule validation.
+
+### Post-receipt observations
+
+After receiving an input receipt, request `barrier` for the same active run.
+It returns `runId` and `after100ns` on the PC performance-counter clock used
+by [WGC SystemRelativeTime](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.direct3d11captureframe.systemrelativetime?view=winrt-26100).
+Only a verified frame from that run with
+`source.systemRelative100ns > after100ns` can establish a later observation.
+An older buffered frame can arrive after the receipt. Arrival time, a higher
+sequence or a later wall-clock timestamp alone is insufficient. The barrier
+cannot confirm the input's visible effect. The consumer must inspect the
+new observation and check its foreground binding.
 
 ### Contact sheet
 
@@ -229,6 +367,45 @@ range for authoritative analysis. Contact-sheet work has no recording-control
 path and does not use WGC, the frame tap, Visual Log, or Gemma.
 
 ## Live acceptance
+
+On 2026-12-29 an isolated signed-in Windows test with a 2560×1440 primary
+display ran the recorder, Visual Log and Event Stream executables with a
+private fixture Rule, a loopback model stub and an isolated journal. At
+5 FPS recording and 10 FPS live demand, the Reaction source read successive
+whole-second events at source sequences 11 and 21. Early stop completed
+with 11 recorded frames, three events and no gaps. The old reader lost its
+run binding. This exercised the readers without dispatching an Action or
+evaluating model quality.
+
+The opt-in `TestInteractiveEvidenceStream` also exercised native delivery,
+the clock barrier, rate changes, bounded history, both tap readers, archive
+reopen and contact sheets. A 15 FPS subscription with a 1 FPS archive
+delivered 46 native frames over a three-second span with no replacements.
+A 30 FPS stress run showed both missing source frames and replaced packets.
+In a subsequent 30 FPS run with a 1 FPS archive, 13 missing physical ticks
+included one failed initial sample. The first later frame in that interval
+was retained with `delayedFrames=1`. All eight assigned seconds had
+recorded frames and tap events. These are PC-loopback observations. They
+do not establish sustained throughput, network latency or inference performance.
+
+`TestSparseRecordingTiming` uses synthetic black and white frames on the
+native Media Foundation path. It checks whole-second contact sheet pixels
+after leading gaps for every integer rate from 1 through 30 FPS, plus
+missing internal frames where the fixture leaves an empty slot.
+
+To reproduce these checks, cross-compile the named test packages for
+Windows amd64 and run only the intended tests in the signed-in PC session.
+The interactive tests briefly capture the primary display. They use
+temporary stores and do not install or replace resident components.
+
+| Test package | Opt-in selector and prerequisites |
+| --- | --- |
+| `internal/evidencehttp` | `TestInteractiveEvidenceStream` with `-interactive-evidence-rules=<installed Rules root>`, `-interactive-recording-fps=<0 for default or 1–30>` and `-interactive-evidence-fps=<1–30>` |
+| `internal/runtimeacceptance` | `TestInteractiveEvidenceReaders` with `-windowsagent-bin=<candidate directory>`, `-interactive-evidence` and `-interactive-foreground=<observed executable>`. Supply the Evidence Recorder, Visual Log and Event Stream binaries. |
+| `internal/mfvideo` | `TestSparseRecordingTiming` with `WINDOWS_AGENT_MF_TIMELINE_TEST=1` uses synthetic pixels only. |
+| `internal/wgc` | `TestD3DRegionTexture` with `WINDOWS_AGENT_D3D_REGION_TEST=1` checks native SDR and HDR pixels on the graphics device. |
+
+### Earlier acceptance
 
 On 2026-08-11 the GUI-subsystem recorder ran in an isolated interactive-user
 Scheduled Task with `EliteDangerous64.exe` foreground on a 3840x2160 HDR

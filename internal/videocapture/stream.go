@@ -15,27 +15,36 @@ const PixelFormatBGRX32BottomUp = "bgrx32-bottom-up"
 // Source is the physical observation, distinct from a consumer's scheduled slot.
 // SystemRelativeTime is the compositor timestamp in 100 ns units on the PC.
 type Source struct {
-	DispatchUs         int64     `json:"dispatchUs"`
-	ScaleMapUs         int64     `json:"scaledMapUs"`
-	NativeMapUs        int64     `json:"nativeMapUs"`
-	RuleUs             int64     `json:"ruleUs"`
-	ReadyAt            time.Time `json:"readyAt"`
-	StartedAt          time.Time `json:"startedAt"`
-	WaitUs             int64     `json:"waitUs"`
-	ReadbackUs         int64     `json:"readbackUs"`
-	ConvertUs          int64     `json:"convertUs"`
-	CaptureSlot        time.Time `json:"captureSlot"`
-	SystemRelativeTime int64     `json:"systemRelative100ns"`
-	Monitor            string    `json:"monitor"`
-	Width              int       `json:"width"`
-	Height             int       `json:"height"`
-	HDR                bool      `json:"hdr"`
-	PID                uint32    `json:"pid,omitempty"`
-	Epoch              uint64    `json:"foregroundEpoch"`
-	RuleStatus         string    `json:"ruleStatus,omitempty"`
-	RuleID             string    `json:"ruleId,omitempty"`
-	Generation         string    `json:"generation,omitempty"`
-	RuleError          string    `json:"ruleError,omitempty"`
+	FirstMiss          *CaptureMiss `json:"firstMiss,omitempty"`
+	DispatchUs         int64        `json:"dispatchUs"`
+	ScaleMapUs         int64        `json:"scaledMapUs"`
+	NativeMapUs        int64        `json:"nativeMapUs"`
+	RuleUs             int64        `json:"ruleUs"`
+	ReadyAt            time.Time    `json:"readyAt"`
+	StartedAt          time.Time    `json:"startedAt"`
+	WaitUs             int64        `json:"waitUs"`
+	ReadbackUs         int64        `json:"readbackUs"`
+	ConvertUs          int64        `json:"convertUs"`
+	CaptureSlot        time.Time    `json:"captureSlot"`
+	SystemRelativeTime int64        `json:"systemRelative100ns"`
+	Monitor            string       `json:"monitor"`
+	Width              int          `json:"width"`
+	Height             int          `json:"height"`
+	HDR                bool         `json:"hdr"`
+	PID                uint32       `json:"pid,omitempty"`
+	Epoch              uint64       `json:"foregroundEpoch"`
+	RuleStatus         string       `json:"ruleStatus,omitempty"`
+	RuleID             string       `json:"ruleId,omitempty"`
+	Generation         string       `json:"generation,omitempty"`
+	RuleError          string       `json:"ruleError,omitempty"`
+}
+
+// CaptureMiss preserves the failed first acquisition when a later real
+// source frame covers the same, slower recording interval.
+type CaptureMiss struct {
+	At    time.Time `json:"at"`
+	Stage string    `json:"stage"`
+	Error string    `json:"error"`
 }
 
 // All pixel slices are immutable after delivery. NativePixels is requested
@@ -101,7 +110,7 @@ func (s Sample) ValidateCapture(t Tick) error {
 	if !t.At.Equal(s.ScheduledAt) {
 		return errors.New("capture sample and tick disagree")
 	}
-	return s.validate(t.History || !t.RecordAt.IsZero())
+	return s.validate(t.NeedsVideo())
 }
 
 func (s Sample) validate(needVideo bool) error {

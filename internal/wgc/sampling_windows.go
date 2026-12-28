@@ -274,7 +274,7 @@ func (v *videoSurfaces) submit(frame capturedFrame, shader unsafe.Pointer, tick 
 }
 
 func needsScaled(tick videocapture.Tick, w, h int) bool {
-	return !tick.RecordAt.IsZero() || tick.History || w == 1920 && h == 1080
+	return tick.NeedsVideo() || w == 1920 && h == 1080
 }
 
 func (v *videoSurfaces) ready(immediate unsafe.Pointer) (bool, error) {

@@ -217,7 +217,7 @@ func TestInteractiveEvidenceStream(t *testing.T) {
 		}
 	}
 	wait(evidence.RunCompleted)
-	t.Logf("recordingFPS=%d capture=%d gaps=%d recorded=%d gaps=%d events=%d gaps=%d tapFailures=%d lastError=%s", fps, status.CaptureFrames, status.CaptureGaps, status.Frames, status.Gaps, status.EventFrames, status.EventGaps, status.TapFailures, status.LastError)
+	t.Logf("recordingFPS=%d capture=%d gaps=%d recorded=%d gaps=%d delayed=%d events=%d gaps=%d tapFailures=%d lastError=%s", fps, status.CaptureFrames, status.CaptureGaps, status.Frames, status.Gaps, status.DelayedFrames, status.EventFrames, status.EventGaps, status.TapFailures, status.LastError)
 	if !low || status.EventSyncHz != 1 || status.EventFrames < 2 || (fps > 1 && status.Frames <= status.EventFrames) || (fps == 1 && status.Frames != status.EventFrames) || status.TapFailures != 0 || status.LiveReaders != 0 || (*interactiveFPS > fps && status.CaptureFrames <= status.Frames) {
 		t.Fatal("rate isolation failed")
 	}

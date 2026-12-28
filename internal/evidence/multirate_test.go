@@ -2,6 +2,7 @@ package evidence
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -94,8 +95,13 @@ func TestMixedRatesKeepPartialSegmentAndGapTimestamps(t *testing.T) {
 		t.Fatalf("invalid high rate timeline: %+v", seg)
 	}
 	data, err := os.ReadFile(filepath.Join(reopened.segmentDirectory(base), seg.Video.File))
-	if err != nil || string(data) != "fake-mp4:[2 3 9]" {
+	if err != nil || string(data) != "fake-mp4:[1 2 8]" || seg.Video.FirstFrameAt == nil || !seg.Video.FirstFrameAt.Equal(seg.Records[1].ScheduledAt) {
 		t.Fatalf("encoder collapsed gaps: %q %v", data, err)
+	}
+	decoder := &fakeVideoDecoder{emitFrames: true}
+	_, err = reopened.CreateContactSheet(ctx, ContactSheetSpec{From: base, Columns: 2, Rows: 1, IntervalSeconds: 1}, decoder)
+	if err != nil || decoder.calls != 0 {
+		t.Fatal("fractional events must not substitute for missing whole-second slots", err)
 	}
 	name := segmentBase(base, end) + ".json"
 	for _, corrupt := range []func([]Record){
@@ -340,5 +346,163 @@ func TestObservationEpochIncludesIntermediateWindowAndRuleChanges(t *testing.T) 
 		if want := []uint64{1, 1, 2, 3, 4, 5, 6}[i]; frame.Source.Epoch != want || (frame.Source.RuleError != "") != (i == 5) {
 			t.Fatal(i, frame.Source)
 		}
+	}
+}
+
+type faultyEncoder struct {
+	writeErr, closeErr error
+	closed             int
+}
+
+func (e *faultyEncoder) WriteFrame(context.Context, uint64, []byte) error { return e.writeErr }
+func (e *faultyEncoder) Finalize(context.Context) error {
+	e.closed++
+	return e.closeErr
+}
+
+func TestFailedEncoderReleasesRunWithoutPublishingPartial(t *testing.T) {
+	for _, phase := range []string{"write", "finalize"} {
+		t.Run(phase, func(t *testing.T) {
+			at := time.Now().UTC().Truncate(2 * time.Second)
+			ctx := context.Background()
+			failure := errors.New("injected encoder failure")
+			fault := &faultyEncoder{}
+			if phase == "write" {
+				fault.writeErr = failure
+			} else {
+				fault.closeErr = failure
+			}
+			attempt := 0
+			store, err := OpenStore(t.TempDir(), testConfig(), EncoderFactoryFunc(func(path string, format VideoFormat) (SegmentEncoder, error) {
+				attempt++
+				if attempt == 1 {
+					return fault, nil
+				}
+				return fakeEncoderFactory{}.Open(path, format)
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tap := &fakeTap{}
+			recorder := Recorder{Config: testConfig(), Lifecycle: &fakeLifecycle{}, FrameTap: tap, Sink: store,
+				Stream: fakeStream{[]videocapture.Sample{testFrame(at, 1), testFrame(at.Add(time.Second), 2)}}}
+			if err := recorder.Run(ctx); !errors.Is(err, failure) || fault.closed != 1 || !store.AvailableThrough().IsZero() {
+				t.Fatalf("failed segment was published or retried: %v closes=%d through=%v", err, fault.closed, store.AvailableThrough())
+			}
+			if phase == "write" && tap.frames != 0 {
+				t.Fatal("unaccepted frame reached event tap")
+			}
+			recorder.Stream = fakeStream{[]videocapture.Sample{testFrame(at.Add(2*time.Second), 1)}}
+			if err := recorder.Run(ctx); err != nil {
+				t.Fatal(err)
+			}
+			archive, err := store.CreateArchive(ctx, at, at.Add(3*time.Second))
+			if err != nil || attempt != 2 || len(archive.Manifest.Segments) != 1 || archive.Manifest.FrameCount != 1 || archive.Manifest.MissingCount != 2 {
+				t.Fatal("subsequent recording contaminated by failed segment", err, attempt, archive.Manifest)
+			}
+		})
+	}
+}
+
+func TestFastSourceMissDoesNotShortenRecordingWindow(t *testing.T) {
+	store, err := OpenStore(t.TempDir(), testConfig(), fakeEncoderFactory{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().UTC().Truncate(time.Second)
+	tap := &collectingTap{}
+	stream := syntheticStream(func(ctx context.Context, plan videocapture.Schedule, consume videocapture.Consumer) error {
+		for sec := range 4 {
+			ticks, err := plan.Second(start.Add(time.Duration(sec) * time.Second))
+			if err != nil {
+				return err
+			}
+			for _, tick := range ticks {
+				if sec == 3 && tick.Index != 0 {
+					return nil // stop with the last recording slot still open
+				}
+				tick.ExtraVideo = plan.RecordingPending(tick.At)
+				want := tick.Index > 0 && (sec == 1 || sec == 0 && tick.Index <= 2)
+				if tick.ExtraVideo != want {
+					return fmt.Errorf("unexpected projection at %v", tick.At)
+				}
+				s := videocapture.Sample{ScheduledAt: tick.At, Stage: "wgc_frame", Err: errors.New("no new image")}
+				if sec == 0 && tick.Index == 2 || sec == 2 && tick.Index == 0 {
+					s = timedFrame(tick.At, uint64(sec*30+tick.Index+1))
+				}
+				if err := consume(ctx, tick, s); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	c, err := NewRunController(context.Background(), Recorder{Config: testConfig(), Stream: stream, Lifecycle: &fakeLifecycle{}, Sink: store, FrameTap: tap})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	fps, seconds := uint32(30), uint32(4)
+	run, err := c.Start(RunRequest{HistoryFPS: &fps, HistorySeconds: &seconds})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := waitForRunState(t, c, RunCompleted, 2*time.Second)
+	if st.CaptureFrames != 2 || st.CaptureGaps != 89 || st.Frames != 2 || st.Gaps != 2 || st.DelayedFrames != 1 ||
+		st.EventFrames != 2 || st.EventGaps != 2 || len(tap.frames) != 2 {
+		t.Fatal("physical, recording or event counts disagree", st)
+	}
+	f := tap.frames[0]
+	if !f.ScheduledAt.Equal(start) || f.Sequence != 3 || f.Source.FirstMiss == nil || !f.Source.FirstMiss.At.Equal(start) ||
+		!f.Source.CaptureSlot.Equal(start.Add(videocapture.Offset(2, 30))) || !tap.frames[1].ScheduledAt.Equal(start.Add(2*time.Second)) {
+		t.Fatal("lost original timestamps or crossed recording slot")
+	}
+	hist, err := c.History(run.RunID)
+	if err != nil || len(hist) != 91 || hist[0].Kind != "gap" || hist[2].Source.FirstMiss != nil {
+		t.Fatal("physical history was rewritten by recording projection", err)
+	}
+	archive, err := store.CreateArchive(context.Background(), start, start.Add(4*time.Second))
+	if err != nil || archive.Manifest.GapCount != 2 || archive.Manifest.Segments[0].Records[0].Source.FirstMiss.Stage != "wgc_frame" {
+		t.Fatal("missing first capture failure or terminal gap in archive", err)
+	}
+}
+
+func TestLegacyArchiveWithLeadingGapUsesFirstRealFrameAsMediaOrigin(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	store, err := OpenStore(root, testConfig(), fakeEncoderFactory{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 8, 12, 12, 0, 0, 0, time.UTC)
+	end := start.Add(2 * time.Second)
+	if _, err = store.Append(ctx, videocaptureGap(start)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Append(ctx, testFrame(start.Add(time.Second), 1)); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(store.segmentDirectory(start), segmentBase(start, end)+".json")
+	legacy, err := store.readManifest(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy.Video.FirstFrameAt = nil
+	legacy.Records[1].EventAt = nil
+	data, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenStore(root, testConfig(), fakeEncoderFactory{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoder := &fakeVideoDecoder{emitFrames: true}
+	_, err = reopened.CreateContactSheet(ctx, ContactSheetSpec{From: start, Columns: 2, Rows: 1, IntervalSeconds: 1}, decoder)
+	if err != nil || !reflect.DeepEqual(decoder.offsets, []time.Duration{0}) {
+		t.Fatal("legacy media offset", decoder.offsets, err)
 	}
 }

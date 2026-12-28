@@ -39,7 +39,7 @@ func (p *videoPipeline) close() {
 
 func (p *videoPipeline) available(tick videocapture.Tick) *videoSurfaces {
 	limit := len(p.surfaces)
-	if tick.Index != 0 {
+	if tick.Index != 0 && !tick.ExtraVideo {
 		limit--
 	}
 	var available *videoSurfaces

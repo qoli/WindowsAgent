@@ -50,6 +50,7 @@ type RunStatus struct {
 	HistorySeconds         int        `json:"historySeconds"`
 	EventFrames            uint64     `json:"eventFrames"`
 	EventGaps              uint64     `json:"eventGaps"`
+	DelayedFrames          uint64     `json:"delayedFrames"`
 	State                  string     `json:"state"`
 	RunID                  string     `json:"runId,omitempty"`
 	Finite                 bool       `json:"finite"`
@@ -197,6 +198,9 @@ func (c *RunController) Start(request RunRequest) (RunStatus, error) {
 			current.LastScheduledAt = timePointer(record.ScheduledAt)
 			if record.Kind == "frame" {
 				current.Frames++
+				if record.Source != nil && record.Source.FirstMiss != nil {
+					current.DelayedFrames++
+				}
 				if record.EventAt != nil {
 					eventPending = false
 					current.EventFrames++

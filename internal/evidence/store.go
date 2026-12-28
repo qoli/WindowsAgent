@@ -62,6 +62,8 @@ type VideoFormat struct {
 }
 
 type SegmentEncoder interface {
+	// Pixel buffers are immutable even after a canceled write.
+	// Index one is the first real frame. Internal gaps advance the index.
 	WriteFrame(context.Context, uint64, []byte) error
 	Finalize(context.Context) error
 }
@@ -77,10 +79,11 @@ func (f EncoderFactoryFunc) Open(path string, format VideoFormat) (SegmentEncode
 }
 
 type VideoArtifact struct {
-	File        string `json:"file"`
-	ContentType string `json:"contentType"`
-	Bytes       int64  `json:"bytes"`
-	SHA256      string `json:"sha256"`
+	FirstFrameAt *time.Time `json:"firstFrameAt,omitempty"`
+	File         string     `json:"file"`
+	ContentType  string     `json:"contentType"`
+	Bytes        int64      `json:"bytes"`
+	SHA256       string     `json:"sha256"`
 }
 
 type SegmentManifest struct {
@@ -119,6 +122,8 @@ type Archive struct {
 }
 
 type openSegment struct {
+	firstFrame  int
+	writeFailed bool
 	order       sourceOrder
 	eventSecond time.Time
 	fps         int
@@ -147,6 +152,10 @@ func (last sourceOrder) advance(seq uint64, src *videocapture.Source, start, end
 		src.CaptureSlot.Location() != time.UTC || src.CaptureSlot.Before(start) || !src.CaptureSlot.Before(end) ||
 		src.StartedAt.IsZero() || src.ReadyAt.IsZero() || src.Width < 1 || src.Height < 1 || src.Epoch == 0 {
 		return last, errors.New("recording frame must have an advancing source observation within its slot")
+	}
+	if miss := src.FirstMiss; miss != nil && (miss.At.Location() != time.UTC || miss.At.Before(start) ||
+		!miss.At.Before(src.CaptureSlot) || miss.Stage == "" || miss.Error == "" || len(miss.Error) > 2048) {
+		return last, errors.New("invalid first capture miss for recording slot")
 	}
 	return sourceOrder{seq, src.SystemRelativeTime}, nil
 }
@@ -223,6 +232,9 @@ func (s *Store) Append(ctx context.Context, sample videocapture.Sample) (Record,
 		s.current = &openSegment{start: sample.ScheduledAt, fps: fps, runID: sample.RunID, boundaryEnd: boundaryStart.Add(s.segmentDuration()), records: make([]Record, 0, int(s.config.Recording.SegmentSeconds)*fps)}
 	}
 	segment := s.current
+	if segment.writeFailed {
+		return Record{}, errors.New("evidence segment encoder has already failed")
+	}
 	if fps != segment.fps || sample.RunID != segment.runID || !sample.ScheduledAt.Equal(segment.next()) {
 		return Record{}, errors.New("evidence segment requires one sample or explicit gap per recording slot of the same run and rate")
 	}
@@ -247,9 +259,11 @@ func (s *Store) Append(ctx context.Context, sample videocapture.Sample) (Record,
 				return Record{}, fmt.Errorf("open Media Foundation evidence segment: %w", err)
 			}
 			s.current.partialPath, s.current.encoder = partial, encoder
+			segment.firstFrame = len(segment.records)
 		}
-		frameIndex := uint64(len(segment.records)) + 1
+		frameIndex := uint64(len(segment.records)-segment.firstFrame) + 1
 		if err := s.current.encoder.WriteFrame(ctx, frameIndex, sample.Frame.Pixels); err != nil {
+			segment.writeFailed = true
 			return Record{}, fmt.Errorf("encode evidence video frame: %w", err)
 		}
 		segment.order = order
@@ -282,7 +296,17 @@ func (s *openSegment) next() time.Time {
 func (s *Store) Close(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.current == nil || len(s.current.records) == 0 && s.current.encoder == nil {
+	if s.current == nil {
+		return nil
+	}
+	if s.current.writeFailed {
+		// The last write may have partially reached Media Foundation. Release
+		// its worker, but never publish this segment or reuse the encoder.
+		encoder := s.current.encoder
+		s.current = nil
+		return encoder.Finalize(ctx)
+	}
+	if len(s.current.records) == 0 {
 		s.current = nil
 		return nil
 	}
@@ -297,6 +321,9 @@ func (s *Store) AvailableThrough() time.Time {
 
 func (s *Store) finalizeLocked(ctx context.Context, end time.Time) error {
 	segment := s.current
+	// Finalization is one-shot. A subsequent run must never retry an
+	// uncertain write, failed rename or failed durable commit.
+	s.current = nil
 	if segment == nil || segment.last.IsZero() || !segment.start.Before(end) {
 		return errors.New("evidence segment cannot finalize without ordered samples")
 	}
@@ -310,9 +337,6 @@ func (s *Store) finalizeLocked(ctx context.Context, end time.Time) error {
 	}
 	base := segmentBase(manifest.Start, manifest.End)
 	dir := s.segmentDirectory(manifest.Start)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
 	if segment.encoder != nil {
 		if err := segment.encoder.Finalize(ctx); err != nil {
 			return fmt.Errorf("finalize Media Foundation evidence segment: %w", err)
@@ -328,7 +352,10 @@ func (s *Store) finalizeLocked(ctx context.Context, end time.Time) error {
 		if err != nil {
 			return err
 		}
-		manifest.Video = &VideoArtifact{File: filepath.Base(finalVideo), ContentType: "video/mp4", Bytes: bytes, SHA256: digest}
+		manifest.Video = &VideoArtifact{File: filepath.Base(finalVideo), ContentType: "video/mp4", Bytes: bytes, SHA256: digest,
+			FirstFrameAt: timePointer(segment.records[segment.firstFrame].ScheduledAt)}
+	} else if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
 	}
 	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
@@ -339,7 +366,6 @@ func (s *Store) finalizeLocked(ctx context.Context, end time.Time) error {
 		return err
 	}
 	s.available = manifest.End
-	s.current = nil
 	return nil
 }
 
@@ -467,6 +493,7 @@ func validateSegment(segment SegmentManifest, name string) error {
 		return fmt.Errorf("evidence video segment %s counts or filename are invalid", name)
 	}
 	frames := 0
+	var firstFrame time.Time
 	var order sourceOrder
 	var eventSecond time.Time
 	for index, record := range segment.Records {
@@ -484,6 +511,9 @@ func validateSegment(segment SegmentManifest, name string) error {
 		}
 		switch record.Kind {
 		case "frame":
+			if firstFrame.IsZero() {
+				firstFrame = expectedSlot
+			}
 			next := segment.Start.Add(videocapture.Offset(index+1, segment.FramesPerSecond))
 			var err error
 			order, err = order.advance(record.Sequence, record.Source, expectedSlot, next, segment.FramesPerSecond)
@@ -509,6 +539,11 @@ func validateSegment(segment SegmentManifest, name string) error {
 		expectedVideo := segmentBase(segment.Start, segment.End) + ".mp4"
 		if segment.Video == nil || segment.Video.ContentType != "video/mp4" || segment.Video.Bytes < 1 || len(segment.Video.SHA256) != 64 || filepath.Base(segment.Video.File) != segment.Video.File || segment.Video.File != expectedVideo {
 			return fmt.Errorf("evidence video segment %s video artifact is invalid", name)
+		}
+		origin := segment.Video.FirstFrameAt
+		if origin == nil && segment.SchemaVersion == MultiRateSchemaVersion ||
+			origin != nil && (origin.Location() != time.UTC || !origin.Equal(firstFrame)) {
+			return fmt.Errorf("evidence video segment %s has an invalid media origin", name)
 		}
 	} else if segment.Video != nil {
 		return fmt.Errorf("evidence video segment %s cannot contain video without frames", name)
