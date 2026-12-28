@@ -48,7 +48,11 @@ STAT = re.compile(
 )
 TEXT = re.compile(r"[\u3400-\u9fffA-Za-z0-9:'’·()\-]{2,44}")
 STACK = re.compile(r"堆疊數量:([1-9]\d{0,5})/[1-9]\d{0,5}")
-RECIPE = re.compile(r"([1-9]\d{0,3})[xX×]([\u3400-\u9fff]{2,24})")
+RECIPE = re.compile(
+    r"([1-9]\d{0,3})[xX×]([\u3400-\u9fff]{2,24}(?:\(等級(?:[1-9]|1\d|20)\))?)"
+)
+RECIPE_GEM = re.compile(r"(技能|輔助)(?:等級([1-9]|1\d|20))?:([\u3400-\u9fff]{2,24})")
+GEM_LEVEL = re.compile(r"等級:([1-9]|1\d|20)(\(最大(?:等級)?\)|\(最高\)|\(Max\))?")
 UNCUT = re.compile(r"未切割的(技能|精魂|輔助)寶石\(等級([1-9]\d?)\)")
 TRIAL_PROPERTY = re.compile(r"(?:區域等級|試煉數量):(?:[1-9][0-9]?|100)")
 TRIAL_HINTS = {"怯懦", "勝利", "致命"}
@@ -252,7 +256,9 @@ class Reader:
             return ""
         return text
 
-    def recipe(self, im, frame, title):
+    def recipe_row(self, im, frame):
+        """Read only the reward aligned with the arrow, never an adjacent row."""
+        y = recipe_marker(frame)
         lines = self.reader.read(im, self.View(0, 207, 777, 1180))
         headings = [
             line
@@ -261,18 +267,100 @@ class Reader:
         ]
         if len(headings) != 1 or self.confirm(frame, headings[0], 0.90) != "符形組合":
             raise Reject("UNSURE")
-        y = recipe_marker(frame)
         selected = [
             line
             for line in lines
-            if abs(line.center[1] - y - 34) < 10 and 540 < line.center[0] < 715
+            if abs(line.center[1] - y - 34) < 10 and 370 < line.center[0] < 715
         ]
         if len(selected) != 1:
-            raise Reject("UNSURE")
-        row = RECIPE.fullmatch(self.confirm(frame, selected[0], 0.92))
+            raise Reject("RECIPE_ROW")
+        text = self.confirm(frame, selected[0], 0.92)
+        if not text:
+            raise Reject("RECIPE_ROW")
+        return text
+
+    def recipe(self, im, frame, title):
+        row = RECIPE.fullmatch(self.recipe_row(im, frame))
         if not row or row[2] != title:
-            raise Reject("UNSURE")
+            raise Reject("RECIPE_TITLE")
         return int(row[1])
+
+    def recipe_gem(self, im, frame):
+        # Skill rewards use an icon and a left-aligned teal title instead of
+        # the centred currency trim. The row can omit the actual gem level.
+        row = RECIPE_GEM.fullmatch(self.recipe_row(im, frame))
+        if not row:
+            raise Reject("RECIPE_TITLE")
+        kind, explicit, name = row.groups()
+        lines = self.reader.read(im, self.View(774, 114, 1615, 1325))
+        titles = [
+            line
+            for line in lines
+            if abs(line.box.bounds()[0] - 866) < 16 and norm(line.text) == name
+        ]
+        if len(titles) != 1 or self.confirm(frame, titles[0], 0.92) != name:
+            raise Reject("RECIPE_TITLE")
+        x, top, right, bottom = titles[0].box.bounds()
+        r, g, b = frame[top:bottom, x:right].astype("int16").transpose(2, 0, 1)
+        if ((g > 164) & (g - r > 20) & (b - r > 20)).sum() < 80:
+            raise Reject("RECIPE_TITLE")
+        # Only the item's own "等級: 18" qualifies. A requirement such as
+        # "需求: 等級 78", a cost or a nearby recipe cannot supply the number.
+        levels = [
+            line
+            for line in lines
+            if abs(line.box.bounds()[0] - 796) < 16
+            and top + 45 < line.center[1] < top + 265
+            and norm(line.text).startswith("等級")
+        ]
+        stat = kind
+        if kind == "技能" or explicit or levels:
+            if len(levels) != 1:
+                raise Reject("GEM_LEVEL")
+            level = GEM_LEVEL.fullmatch(
+                self.confirm(frame, levels[0], 0.91, count=True)
+            )
+            if (
+                not level
+                or (explicit and explicit != level[1])
+                or (level[2] and level[1] != "20")
+            ):
+                raise Reject("GEM_LEVEL")
+            stat += "等級:" + level[1]
+        return dict(
+            name=name, base=name, rarity="gem", stack=1, action="recipe", stats=[stat]
+        )
+
+    def recipe_title(self, frame, lines, cx, y):
+        # OCR can split a level suffix from the item name. Require agreement
+        # on both pieces and on the entire joined title in the same frame.
+        band = sorted(
+            [line for line in lines if abs(line.center[1] - y - 26) < 8],
+            key=lambda line: line.center[0],
+        )
+        if len(band) == 1 and abs(band[0].center[0] - cx) < 18:
+            return self.confirm(frame, band[0], 0.90)
+        if len(band) != 2:
+            return ""
+        left, right = band
+        x, top, end, bottom = left.box.bounds()
+        start, t, r, b = right.box.bounds()
+        if abs((x + r) / 2 - cx) > 16 or not -12 <= start - end <= 32:
+            return ""
+        if any(line.recognition < 0.91 or line.detection < 0.51 for line in band):
+            return ""
+        base, suffix = norm(left.text), norm(right.text)
+        if not base or not re.fullmatch(r"\(等級(?:[1-9]|1\d|20)\)", suffix):
+            return ""
+        # When the two boxes overlap, expanding the left piece alone can
+        # capture the opening bracket. Read the complete span twice instead.
+        for inset in (0, 1):
+            joined, score = self.reader.recognize(
+                frame[min(top, t) + inset : max(bottom, b) - inset, x - 5 : r + 5]
+            )
+            if score < 0.91 or norm(joined) != base + suffix:
+                return ""
+        return base + suffix
 
     def on_ground(self, im, frame, title, stack):
         # Only the focused pickup label has the bright backing and controller
@@ -395,6 +483,14 @@ class Reader:
     def currency(self, im, frame, lines, cx, y, w):
         import numpy as np
 
+        if abs(cx - w // 2 - 795) < 12 and np.median(frame[300:355, 100:650, 0]) > 165:
+            title = self.recipe_title(frame, lines, cx, y)
+            if not title:
+                raise Reject("RECIPE_TITLE")
+            qty = self.recipe(im, frame, title)
+            return dict(
+                name=title, base=title, rarity="currency", stack=qty, action="recipe"
+            )
         names = [
             line
             for line in lines
@@ -427,11 +523,6 @@ class Reader:
             if not engraving and not select_action(lines, cx, y):
                 return None
             qty, role = 1, "uncut"
-        elif (
-            abs(cx - w // 2 - 795) < 12 and np.median(frame[300:355, 100:650, 0]) > 165
-        ):
-            qty = self.recipe(im, frame, title)
-            role = "recipe"
         else:
             qty = self.quantity(frame, lines, cx, y)
             if not qty:
@@ -508,6 +599,10 @@ class Reader:
         im = image.convert("RGB")
         frame = np.asarray(im)
         options = list(headers(frame)) + list(single_headers(frame))
+        if not options and np.median(frame[300:355, 100:650, 0]) > 165:
+            result = self.recipe_gem(im, frame)
+            self.check()
+            return result
         if not 1 <= len(options) <= 3:
             raise Reject("MISSING")
         found = []

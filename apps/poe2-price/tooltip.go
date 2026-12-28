@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -48,6 +49,7 @@ type Tooltip struct {
 
 var titlePattern = regexp.MustCompile(`^[\p{Han}A-Za-z0-9 .：:()（）·'’\-]{2,44}$`)
 var statPattern = regexp.MustCompile(`^[\p{Han}0-9 +%.,:：()\-]{2,86}$`)
+var recipeGemLevel = regexp.MustCompile(`^(技能|輔助)等級:([1-9]|1[0-9]|20)$`)
 
 func (t *Tooltip) item(bases Catalog) (Item, bool) {
 	return t.observation(bases, nil)
@@ -56,6 +58,23 @@ func (t *Tooltip) item(bases Catalog) (Item, bool) {
 func (t *Tooltip) observation(bases Catalog, templates modifierIndex) (Item, bool) {
 	if t == nil || !titlePattern.MatchString(t.Name) || !titlePattern.MatchString(t.Base) || len(t.Stats) > 14 {
 		return Item{}, false
+	}
+	if t.Rarity == "gem" {
+		if t.Action != "recipe" || t.Name != t.Base || t.Stack != 1 || t.Corrupted != nil || len(t.Stats) != 1 {
+			return Item{}, false
+		}
+		it := Item{Class: "輔助寶石", Rarity: "gem", Name: t.Name, Base: t.Base, Stack: 1}
+		if t.Stats[0] == "輔助" {
+			return it, true
+		}
+		parts := recipeGemLevel.FindStringSubmatch(t.Stats[0])
+		if parts == nil {
+			return Item{}, false
+		}
+		level, _ := strconv.Atoi(parts[2])
+		it.Class = parts[1] + "寶石"
+		it.Metrics = map[string]float64{"gemLevel": float64(level)}
+		return it, true
 	}
 	if t.Rarity == "currency" {
 		if en, class := trialBase(t.Name); en != "" {
@@ -178,6 +197,18 @@ func frameMiss(reason string, direct bool) Card {
 		detail = "請在物品上停留，重新按 " + key
 	case "UNSURE":
 		detail = "名稱、數量或物品條件不確定，請再試一次"
+	case "RECIPE_ROW":
+		msg = "配方選中列讀取不完整"
+		detail = "等清單捲動停止後，再按 " + key
+	case "RECIPE_TITLE":
+		msg = "無法核對配方獎勵"
+		detail = "請讓左側配方和右側物品說明都完整顯示"
+	case "GEM_LEVEL":
+		msg = "無法核對寶石等級"
+		detail = "請展開右側等級說明，再按 " + key
+	case "RECIPE_INDEX":
+		msg = "配方獎勵沒有唯一的市集品項"
+		detail = "請檢查查價字典是否支援此物品"
 	case "FOCUS":
 		msg = "遊戲已切換"
 		detail = "已略過這次辨識"
@@ -203,7 +234,7 @@ func (e *Engine) readFrame(ctx context.Context, pid uint32, trigger string) (Ite
 	}
 	switch r.Error {
 	case "":
-	case "BRIDGE", "MODEL", "PROFILE", "CAPTURE", "STALE", "UNSURE", "FOCUS", "MISSING":
+	case "BRIDGE", "MODEL", "PROFILE", "CAPTURE", "STALE", "UNSURE", "FOCUS", "MISSING", "RECIPE_ROW", "RECIPE_TITLE", "GEM_LEVEL":
 		return Item{}, r.Error
 	default:
 		return Item{}, "UNSURE"
@@ -215,10 +246,13 @@ func (e *Engine) readFrame(ctx context.Context, pid uint32, trigger string) (Ite
 			ok = false
 		}
 	}
-	if ok && ((it.Rarity == "currency" && it.trial == nil) || it.Rarity == "unique") {
+	if ok && ((it.Rarity == "currency" && it.trial == nil) || it.Rarity == "unique" || it.Rarity == "gem") {
 		var v Variant
 		v, ok = e.variant(it)
-		if ok && it.Rarity == "currency" && v.BaseTW != "" {
+		if !ok && r.Tooltip.Action == "recipe" {
+			return Item{}, "RECIPE_INDEX"
+		}
+		if ok && (it.Rarity == "currency" || it.Rarity == "gem") && v.BaseTW != "" {
 			it.Name, it.Base = v.BaseTW, v.BaseTW
 		}
 	}

@@ -306,6 +306,9 @@ func criteria(it Item, base Base, f []Filter) string {
 	return strings.Join(p, "  ")
 }
 func (i Item) title() string {
+	if i.Rarity == "gem" && i.Metrics["gemLevel"] > 0 {
+		return fmt.Sprintf("%s  ·  等級 %d", i.Name, int(i.Metrics["gemLevel"]))
+	}
 	if i.Base == i.Name || i.Rarity == "normal" && strings.HasSuffix(i.Name, " "+i.Base) {
 		return i.Name
 	}

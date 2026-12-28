@@ -258,6 +258,7 @@ func (x *Export) price(it Item, now time.Time) Card {
 
 type Request struct {
 	Trial         *trialSpec `json:"trial,omitempty"`
+	GemLevel      int        `json:"gemLevel,omitempty"`
 	Name          string     `json:"name,omitempty"`
 	AnyCorruption bool       `json:"anyCorruption,omitempty"`
 	ID            string     `json:"id"`

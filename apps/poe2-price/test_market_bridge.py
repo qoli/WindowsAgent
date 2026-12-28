@@ -29,6 +29,67 @@ class Market(unittest.TestCase):
         self.known = {"Ornate Plate", "Razor Quarterstaff"}
         self.payload = bridge.build(self.req, "Test", self.known)
 
+    def test_recipe_gem_is_exact_and_bounded(self):
+        base = "Powered by Verisium"
+        variants = {("gem", "", base)}
+        req = dict(self.req, rarity="gem", base=base, filters=None, gemLevel=18)
+        p = bridge.build(req, "Test", self.known, variants)
+        self.assertEqual(
+            p["query"]["filters"]["misc_filters"]["filters"],
+            {"corrupted": {"option": "false"}, "gem_level": {"min": 18, "max": 18}},
+        )
+        for change in [{"gemLevel": v} for v in (0, 21, -1, "18", 18.0, True, None)] + [
+            dict(base="Ornate Plate", rarity="normal"),
+            dict(corrupted=True),
+            dict(unidentified=True),
+            dict(filters=[{"key": "ilvl", "min": 18}]),
+            dict(base="unknown"),
+        ]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                bridge.build({**req, **change}, "Test", self.known, variants)
+        del req["gemLevel"]
+        support = bridge.build(req, "Test", self.known, variants)
+        self.assertNotIn(
+            "gem_level", support["query"]["filters"]["misc_filters"]["filters"]
+        )
+
+    @patch.object(bridge.subprocess, "run")
+    def test_filter_other_levels_and_incomplete_gems(self, run):
+        base = "Powered by Verisium"
+        req = dict(self.req, rarity="gem", base=base, filters=None, gemLevel=18)
+        p = bridge.build(req, "Test", self.known, {("gem", "", base)})
+        level = dict(name="Level", values=["18"])
+        full = dict(name="Level", values=["20 (Max)"])
+        item = dict(baseType=base, typeLine=base, frameType=4, properties=[level])
+        other = dict(item, properties=[full])
+        self.assertTrue(bridge.gem_matches(other, base, 20))
+        self.assertFalse(bridge.gem_matches(other, base, 18))
+        self.assertFalse(
+            bridge.gem_matches(dict(item, properties=[level, level]), base, 18)
+        )
+        samples = [
+            other,
+            dict(item, baseType="Other"),
+            dict(item, properties=[], requirements=[level], ilvl=18),
+            dict(item, corrupted=True),
+            item,
+        ]
+        data = dict(
+            league="Test",
+            coverage="complete",
+            returned=5,
+            total=153,
+            listings=[
+                dict(item=s, price={"amount": i, "currency": "chaos"})
+                for i, s in enumerate(samples, 1)
+            ],
+        )
+        run.return_value = subprocess.CompletedProcess([], 0, stdout=json.dumps(data))
+        self.assertEqual(
+            bridge.market(p),
+            dict(offers=[{"amount": 5, "currency": "chaos"}], total=153, partial=True),
+        )
+
     def test_projection(self):
         p = self.payload
         self.assertEqual((p["limit"], p["sort"]), (5, {"price": "asc"}))

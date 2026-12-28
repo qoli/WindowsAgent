@@ -176,6 +176,8 @@ func (e *Engine) currency(ctx context.Context, it Item) Card {
 	// This mapping also works before the public Radar table has arrived.
 	if strings.HasSuffix(en, " Alloy") {
 		category = "Verisium"
+	} else if strings.HasPrefix(en, "Thaumaturgic Flux (Level ") || strings.HasSuffix(en, " Flux") {
+		category = "Expedition"
 	} else if uncutRE.MatchString(key(en)) {
 		category = "UncutGems"
 	}

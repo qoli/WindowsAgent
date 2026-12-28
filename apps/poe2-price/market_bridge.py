@@ -56,7 +56,7 @@ def build(
 ):
     require(
         isinstance(req, dict)
-        and set(req) - {"name", "anyCorruption", "trial"}
+        and set(req) - {"name", "anyCorruption", "trial", "gemLevel"}
         == {
             "id",
             "at",
@@ -72,6 +72,16 @@ def build(
     require(type(req["at"]) is int and -4 <= time.time() - req["at"] < 14)
     require(req["league"] == league and isinstance(req["base"], str))
     rarity = req["rarity"]
+    if "gemLevel" in req:
+        require(
+            rarity == "gem"
+            and type(req["gemLevel"]) is int
+            and 1 <= req["gemLevel"] <= 20
+            and req["unidentified"] is False
+            and req["corrupted"] is False
+            and req["filters"] is None
+            and reviewed is None
+        )
     if "trial" in req or req["base"] in TRIAL_BASES:
         require(reviewed is None and rarity == "currency")
         require(req["base"] in TRIAL_BASES and req["base"] in known)
@@ -142,6 +152,12 @@ def build(
                 "filters": {"corrupted": {"option": str(req["corrupted"]).lower()}}
             }
         }
+        if "gemLevel" in req:
+            level = req["gemLevel"]
+            query["filters"]["misc_filters"]["filters"]["gem_level"] = {
+                "min": level,
+                "max": level,
+            }
     filters = [] if req["filters"] is None else req["filters"]
     require(isinstance(filters, list) and len(filters) <= 3)
     if reviewed is not None:
@@ -182,6 +198,25 @@ def build(
     if stats:
         query["stats"] = [{"type": "and", "filters": stats}]
     return {"league": league, "query": query, "limit": 5, "sort": {"price": "asc"}}
+
+
+def gem_matches(item, base, level):
+    """Compare the gem's own property, never its character requirement or ilvl."""
+    if not (
+        isinstance(item, dict)
+        and item.get("baseType") == base
+        and item.get("typeLine") == base
+        and item.get("frameType") == 4
+        and item.get("corrupted", False) is False
+        and isinstance(item.get("properties"), list)
+    ):
+        return False
+    levels = [
+        p.get("values")
+        for p in item["properties"]
+        if isinstance(p, dict) and p.get("name") == "Level"
+    ]
+    return levels == [[str(level)]] or (level == 20 and levels == [["20 (Max)"]])
 
 
 def trial_matches(item, base, spec):
@@ -252,7 +287,10 @@ def market(payload, comparison=None, *, trial=None):
     )
     offers = []
     excluded = 0
-    checked = comparison is not None or trial is not None
+    query = payload.get("query", {})
+    misc = query.get("filters", {}).get("misc_filters", {}).get("filters", {})
+    gem = misc.get("gem_level")
+    checked = comparison is not None or trial is not None or gem is not None
     for row in data["listings"]:
         if checked and isinstance(row, dict) and row.get("gone"):
             # The listing disappeared after search. Its price is stale and
@@ -260,6 +298,11 @@ def market(payload, comparison=None, *, trial=None):
             log("Listing no longer available")
             continue
         require(isinstance(row, dict) and not row.get("gone"))
+        if gem is not None and not gem_matches(
+            row.get("item"), query["type"], gem["min"]
+        ):
+            log("Unverified gem listing")
+            continue
         if trial is not None:
             try:
                 if not trial_matches(row.get("item"), payload["query"]["type"], trial):

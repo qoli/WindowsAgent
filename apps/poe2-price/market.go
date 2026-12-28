@@ -58,6 +58,13 @@ func (e *Engine) plan(it Item) []step {
 			condition = "已汙染"
 		}
 		if it.Rarity == "gem" {
+			if level := it.Metrics["gemLevel"]; level > 0 {
+				req.GemLevel = int(level)
+				return []step{{req, condition + "  ·  同名同級  ·  不限品質及插槽", ""}}
+			}
+			if it.Class == "輔助寶石" {
+				return []step{{req, condition + "  ·  同名輔助寶石  ·  不限品質", ""}}
+			}
 			return []step{{req, condition + "  ·  同名寶石，未限定等級及品質", ""}}
 		}
 		exact := step{req, condition + "  ·  同名同基底，未限定詞綴數值", ""}
@@ -137,6 +144,14 @@ func (e *Engine) refresh(ctx context.Context, it Item, progress func(Card)) Card
 			return hint(it, "試煉資料不完整", "請用 F8 複製，需確認區域等級與試煉數量")
 		}
 	case "unique", "gem", "card":
+		// The generic Radar name has no gem level. Never use it to price
+		// a specific level, including when the official query fails.
+		if it.Rarity == "gem" && it.Metrics["gemLevel"] > 0 {
+			if !official {
+				return hint(it, "缺少同級寶石報價", "請確認市集設定及寶石名稱")
+			}
+			break
+		}
 		it.trace.event("query", map[string]any{"provider": "Radar", "name": it.Name, "base": it.Base, "corrupted": it.Corrupted})
 		snapshot = e.quick(ctx, it)
 		it.trace.report("response", snapshot)

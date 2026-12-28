@@ -1,4 +1,5 @@
 import json
+import importlib.util
 import tempfile
 import time
 import unittest
@@ -13,6 +14,16 @@ import tooltip_reader as ocr
 
 
 class Observation(unittest.TestCase):
+    @staticmethod
+    def ocr_line(text, x, y, right, bottom):
+        return SimpleNamespace(
+            text=text,
+            center=((x + right) // 2, (y + bottom) // 2),
+            box=SimpleNamespace(bounds=lambda: (x, y, right, bottom)),
+            recognition=0.98,
+            detection=0.96,
+        )
+
     def setUp(self):
         at = int(time.time() * 1000)
         self.request = dict(
@@ -111,6 +122,77 @@ class Observation(unittest.TestCase):
                 r.recipe(None, None, "氣旋合金")
         with patch.object(ocr, "recipe_marker", return_value=615):
             self.assertEqual(r.recipe(None, None, "煥彩合金"), 2)
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("numpy"), "requires the OCR environment"
+    )
+    def test_gem_recipe_cross_checks_both_panels(self):
+        import numpy as np
+
+        r = ocr.Reader()
+        r.View = Mock()
+        r.reader = Mock()
+        r.confirm = lambda frame, line, score, **opts: ocr.norm(line.text)
+        frame = np.zeros((850, 1100, 3), dtype=np.uint8)
+        frame[486:514, 867:1005] = (96, 208, 184)
+        heading = self.ocr_line("符形組合", 329, 312, 439, 345)
+        selected = self.ocr_line("技能：維里西姆強化", 461, 715, 713, 744)
+        other = self.ocr_line("技能：維里西姆顯化", 461, 607, 713, 636)
+        title = self.ocr_line("維里西姆強化", 867, 486, 1005, 514)
+        level = self.ocr_line("等級: 18", 796, 599, 893, 632)
+        req = self.ocr_line("需求: 等級 78", 796, 764, 943, 797)
+
+        def read(lines):
+            r.reader.read.side_effect = [[heading, other, selected], lines]
+            with patch.object(ocr, "recipe_marker", return_value=696):
+                return r.recipe_gem(None, frame)
+
+        gem = read([title, level, req])
+        self.assertEqual(gem["stats"], ["技能等級:18"])
+        self.assertEqual(gem["name"], "維里西姆強化")
+        self.assertEqual(gem["action"], "recipe")
+        for lines in ([title, req], [title, level, level]):
+            with self.assertRaisesRegex(ocr.Reject, "GEM_LEVEL"):
+                read(lines)
+        for lines in ([level], [title, title, level]):
+            with self.assertRaisesRegex(ocr.Reject, "RECIPE_TITLE"):
+                read(lines)
+        selected.text = "技能等級 20：維里西姆強化"
+        with self.assertRaisesRegex(ocr.Reject, "GEM_LEVEL"):
+            read([title, level])
+        level.text = "等級：20（最大）"
+        self.assertEqual(read([title, level])["stats"], ["技能等級:20"])
+        selected.text = "輔助：符煉刀刃"
+        with self.assertRaisesRegex(ocr.Reject, "RECIPE_TITLE"):
+            read([title])
+        title.text = "符煉刀刃"
+        self.assertEqual(read([title])["stats"], ["輔助"])
+        frame.fill(0)
+        with self.assertRaisesRegex(ocr.Reject, "RECIPE_TITLE"):
+            read([title])
+
+    def test_split_flux_requires_agreement(self):
+        r = ocr.Reader()
+        r.View = Mock()
+        r.reader = Mock()
+        r.confirm = lambda frame, line, score: ocr.norm(line.text)
+        frame = Mock()
+        frame.__getitem__ = Mock(return_value=None)
+        left = self.ocr_line("奇術熔劑", 939, 338, 1074, 372)
+        right = self.ocr_line("(等級19)", 1064, 338, 1182, 372)
+        title = "奇術熔劑(等級19)"
+        r.reader.recognize.return_value = ("奇術熔劑（等級 19）", 0.98)
+        self.assertEqual(r.recipe_title(frame, [right, left], 1069, 329), title)
+        r.reader.recognize.side_effect = [(title, 0.98), ("奇術熔劑(等級18)", 0.97)]
+        self.assertEqual(r.recipe_title(frame, [left, right], 1069, 329), "")
+        r.reader.read.return_value = [
+            self.ocr_line("符形組合", 329, 312, 439, 345),
+            self.ocr_line("1x 奇術熔劑（等級 19）", 421, 418, 693, 446),
+        ]
+        with patch.object(ocr, "recipe_marker", return_value=398):
+            self.assertEqual(r.recipe(None, frame, title), 1)
+            with self.assertRaisesRegex(ocr.Reject, "RECIPE_TITLE"):
+                r.recipe(None, frame, "奇術熔劑(等級20)")
 
     def test_ground_and_stash_numerators(self):
         r = ocr.Reader()
