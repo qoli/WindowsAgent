@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 8,
+  "version": 9,
   "title": "Inspect five inventory rows and validate the HUD",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
@@ -19,7 +19,7 @@
   },
   "limits": {
     "wallTimeMs": 6000,
-    "maxSteps": 2100000,
+    "maxSteps": 6000000,
     "maxResultBytes": 4096,
     "maxLogBytes": 512
   },

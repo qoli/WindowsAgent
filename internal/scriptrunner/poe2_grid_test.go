@@ -458,3 +458,83 @@ func TestKeyboardShadedRedPair(t *testing.T) {
 		})
 	}
 }
+
+// The even lattice sees 160 mid-tone pixels. Only the complete recessed
+// texture qualifies, including the pixels between the original samples.
+func TestKeyboardDenseEmptyTexture(t *testing.T) {
+	for _, fault := range []string{"empty", "color", "bright", "center", "one-side", "dense", "controller", "all"} {
+		t.Run(fault, func(t *testing.T) {
+			pad := fault == "controller"
+			b := &gridBroker{pad: pad, pixel: func(x, y int) int {
+				if pad {
+					x += 16
+					y -= 88
+				}
+				if y == 1138 {
+					return 0x674e33
+				}
+				line := -1
+				for _, top := range []int{816, 888, 956, 1028, 1096} {
+					if y >= top && y < top+12 {
+						line = y - top
+					}
+				}
+				if line < 0 {
+					return 0
+				}
+				for i, c := range []int{1731, 1801, 1871, 1942, 2012, 2082, 2152, 2222, 2293, 2363, 2433, 2503} {
+					dx := x - c
+					if dx < -30 || dx >= 30 {
+						continue
+					}
+					if fault != "all" && y >= 1096 && (i < 3 || i >= 8) {
+						return 0x680505
+					}
+					if line == 1 && dx == 1 {
+						switch fault {
+						case "color":
+							return 0x190a19
+						case "bright":
+							return 0x404040
+						case "center":
+							return 0
+						}
+					}
+					if dx == -22 || dx == 20 {
+						if fault == "one-side" && dx == 20 {
+							return 0x0a0a0a
+						}
+						if line < 8 {
+							return 0
+						}
+						return 0x0a0a0a
+					}
+					if dx == -25 || dx == 21 || dx == -24 || dx == 23 || dx == -23 || dx == 22 && line < 4 {
+						if fault == "dense" && dx%2 != 0 {
+							return 0x191919
+						}
+						return 0x0a0a0a
+					}
+					return 0x191919
+				}
+				return 0
+			}}
+			cells, err := runGrid(t, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, v := range cells {
+				want := "UNKNOWN"
+				if fault == "empty" || fault == "all" {
+					want = "EMPTY"
+				}
+				if fault != "all" && i >= 48 && (i < 51 || i >= 56) {
+					want = "OCCUPIED"
+				}
+				if v != want {
+					t.Fatalf("cell %d got %s want %s", i, v, want)
+				}
+			}
+		})
+	}
+}

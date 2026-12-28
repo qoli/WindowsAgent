@@ -20,6 +20,14 @@ lines. A bright centre alone or a single blue edge is insufficient.
 Ambiguous evidence is UNKNOWN. Fail on bad
 geometry, lost rail, PID drift or malformed capture. No input or raw output.
 
+For either keyboard mode, if only the upper mid-tone limit fails on
+the 180-point lattice, remeasure all 720 native pixels of that same strip.
+Require the original dark and mid-tone fractions, no RGB sum above 150,
+channel spread at most two, an uninterrupted central 31-pixel mid-tone
+band and dark grooves on both sides in at least eight lines each. Treat
+missing evidence as UNKNOWN. This adds no capture or input and never
+uses a neighbour as proof of emptiness.
+
 PROBE reads only the two bottom rails in one native WGC batch. Return the
 unique matching layout, NONE or AMBIGUOUS. Never inspect cells in this mode.
 

@@ -65,7 +65,36 @@ def red_pair(pixels, left, right):
                     return False
     return True
 
-def cell(pixels, x, right_occupied=False, paired=False):
+def empty_texture(pixels, x):
+    # Decimation can miss grooves at fractional column pitches. Check
+    # the full native strip, including both recesses and the clear centre.
+    dark, mid, left, right = 0, 0, 0, 0
+    for y in range(12):
+        base = 848*y+x
+        lo, hi = False, False
+        for dx in range(-30, 30):
+            p = pixels[base+dx]
+            r, g, b = p//65536, p//256%256, p%256
+            total = r+g+b
+            if total > 150 or max(r,g,b)-min(r,g,b) > 2:
+                return False
+            if total > 50:
+                mid += 1
+            elif abs(dx) <= 15:
+                return False
+            if total < 20:
+                dark += 1
+                if dx >= -27 and dx <= -18:
+                    lo = True
+                if dx >= 17 and dx <= 25:
+                    hi = True
+        if lo:
+            left += 1
+        if hi:
+            right += 1
+    return left >= 8 and right >= 8 and dark >= 4*4 and dark <= 4*38 and mid >= 4*100 and mid <= 4*158
+
+def cell(pixels, x, right_occupied=False, paired=False, keyboard=False):
     dark, mid, lit, colour = 0, 0, 0, 0
     for y in range(0, 12, 2):
         for dx in range(-30, 30, 2):
@@ -81,6 +110,8 @@ def cell(pixels, x, right_occupied=False, paired=False):
             if abs(r-b) > 22 or abs(g-b) > 22:
                 colour += 1
     if 4 <= dark and dark <= 38 and 100 <= mid and mid <= 158 and not lit and not colour:
+        return "EMPTY"
+    if keyboard and 4 <= dark and dark <= 38 and mid > 158 and not lit and not colour and empty_texture(pixels, x):
         return "EMPTY"
     if mid >= 145 and dark <= 15 and (colour >= 60 or (colour >= 18 and lit >= 20)):
         return "OCCUPIED"
@@ -128,7 +159,7 @@ def check_start(args, pid, stamp):
 ROW_TOPS = [816, 888, 956, 1028, 1096]
 
 def append_row(cells, row, keyboard=True):
-    line = [cell(row, x) for x in CENTERS]
+    line = [cell(row, x, keyboard=keyboard) for x in CENTERS]
     # Only independent, first-pass neighbours can corroborate a cell.
     for i, v in enumerate(line):
         if v == "UNKNOWN" and i < 11 and line[i+1] == "OCCUPIED":
