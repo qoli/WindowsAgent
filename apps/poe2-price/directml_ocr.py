@@ -16,6 +16,11 @@ DETECTOR = "ppocrv6-small-det-onnx-official"
 RECOGNIZER = "ppocrv6-small-rec-onnx-official-w480"
 PROFILES = {"detection": "ocr/text-regions", "line": "ocr/w480"}
 MAX_RESPONSE = 256 * 1024
+FX_PIXEL_LIMIT = 262144
+PRESETS = {
+    "price-dark": (["multi.fx"], ["stretch.fx"]),
+    "price-text": ([], ["stretch.fx"]),
+}
 
 
 class Reject(Exception):
@@ -75,6 +80,38 @@ def text(value):
     return value
 
 
+def digest(value):
+    require(isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value))
+    return value
+
+
+def verify_fx(proof, preset, count):
+    # The admitted Rule generation owns the instruction stream. The worker
+    # validates it against its plan hash. Verify the requested pass order
+    # and the number of original crops processed on the client as well.
+    if not preset:
+        require(proof is None)
+        return None
+    require(isinstance(proof, dict) and preset in PRESETS)
+    for stage, filters, images in zip(
+        ("detection", "recognition"), PRESETS[preset], (1, count)
+    ):
+        passes = proof[stage]
+        require(isinstance(passes, list) and len(passes) == len(filters))
+        for entry, name in zip(passes, filters):
+            require(
+                entry["filter"] == name
+                and entry["backend"] == "d3d11"
+                and type(entry["images"]) is int
+                and entry["images"] == images
+            )
+            digest(entry["sourceSha256"])
+            digest(entry["outputSha256"])
+            if images == 0:
+                require(entry["outputSha256"] == hashlib.sha256(b"").hexdigest())
+    return digest(proof["planSha256"])
+
+
 def parse_line(row, crop):
     points = row["points"]
     require(isinstance(points, list) and len(points) == 4)
@@ -113,6 +150,8 @@ def response_error(status, body):
         return "OCR_EVIDENCE"
     if status == 429:
         return "OCR_BUSY"
+    if code == "ocr_preset_unavailable":
+        return "OCR_PRESET"
     return "DIRECTML"
 
 
@@ -153,6 +192,7 @@ class FrameOCR:
         self.detections = self.lines = 0
         self.models = None
         self.line_model = None
+        self.fx = {}
 
     def summary(self):
         if not self.models:
@@ -167,6 +207,8 @@ class FrameOCR:
             info += (
                 f" verify={self.line_model['artifactId']}@{self.line_model['provider']}"
             )
+        if self.fx:
+            info += " fx=" + ",".join(f"{k}@{v}" for k, v in self.fx.items())
         return info
 
     def _remaining(self):
@@ -199,26 +241,31 @@ class FrameOCR:
         except (http.client.HTTPException, OSError) as err:
             raise Reject("DIRECTML") from err
 
-    def _call(self, kind, crop):
+    def _call(self, kind, crop, preset=None):
         x, y, r, b = crop
         require(0 <= x < r <= self.image.width and 0 <= y < b <= self.image.height)
         region = crop.region()
         profile = PROFILES[kind]
-        rid, reply = self._send(
-            dict(
-                expectedRule=self.rule,
-                expectedProcessId=self.pid,
-                sha256=self.sha,
-                runtimeProfile=profile,
-                region=region,
-            )
+        request = dict(
+            expectedRule=self.rule,
+            expectedProcessId=self.pid,
+            sha256=self.sha,
+            runtimeProfile=profile,
+            region=region,
         )
+        if preset is not None:
+            require(kind == "detection" and preset in PRESETS)
+            if PRESETS[preset][0]:
+                require((r - x) * (b - y) <= FX_PIXEL_LIMIT)
+            request["preset"] = preset
+        rid, reply = self._send(request)
         require(
             reply["captureId"] == self.capture
             and reply["sha256"] == self.sha
             and reply["rule"] == self.rule
             and reply["processId"] == self.pid
             and reply["runtimeProfile"] == profile
+            and reply.get("preset") == preset
             and reply["region"] == region
             and ("line" in reply) != ("detection" in reply)
         )
@@ -231,10 +278,13 @@ class FrameOCR:
             and stamp(evidence["capturedAt"]) == self.captured
             and evidence["width"] == r - x
             and evidence["height"] == b - y
-            and evidence.get("preprocessing") is None
             and evidence["rgbSha256"]
             == hashlib.sha256(self.image.crop(crop.bounds()).tobytes()).hexdigest()
         )
+        count = len(result["regions"]) if kind == "detection" else 1
+        plan = verify_fx(evidence.get("preprocessing"), preset, count)
+        if plan:
+            require(self.fx.setdefault(preset, plan) == plan)
         model = result["models" if kind == "detection" else "model"]
         require(
             model["provider"] == "DirectML"
@@ -243,11 +293,11 @@ class FrameOCR:
         )
         return result, model
 
-    def read(self, image, view):
+    def read(self, image, view, *, preset=None):
         try:
             require(image is self.image and self.detections < 8)
             crop = view.detector(image.width)
-            result, m = self._call("detection", crop)
+            result, m = self._call("detection", crop, preset)
             require(
                 m["detectionArtifactId"] == DETECTOR
                 and m["recognitionArtifactId"] == RECOGNIZER

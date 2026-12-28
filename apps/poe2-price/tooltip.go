@@ -197,6 +197,9 @@ func frameMiss(reason string, direct bool) Card {
 	case "OCR_BUSY":
 		msg = "畫面辨識忙碌中"
 		detail = "請稍後再按 " + key
+	case "OCR_PRESET":
+		msg = "查價濾鏡不可用"
+		detail = "請檢查 POE2 的 Rule 與 OCR 版本"
 	case "OCR_EVIDENCE":
 		msg = "辨識結果未通過驗證"
 		detail = "畫面或模型資訊不符，已停止查價"
@@ -251,7 +254,7 @@ func (e *Engine) readFrame(ctx context.Context, pid uint32, trigger string) (Ite
 	}
 	switch r.Error {
 	case "":
-	case "BRIDGE", "MODEL", "DIRECTML", "OCR_EVIDENCE", "OCR_BUSY", "READER", "PROFILE", "CAPTURE", "STALE", "UNSURE", "FOCUS", "MISSING", "RECIPE_ROW", "RECIPE_TITLE", "GEM_LEVEL":
+	case "BRIDGE", "MODEL", "DIRECTML", "OCR_EVIDENCE", "OCR_BUSY", "OCR_PRESET", "READER", "PROFILE", "CAPTURE", "STALE", "UNSURE", "FOCUS", "MISSING", "RECIPE_ROW", "RECIPE_TITLE", "GEM_LEVEL":
 		return Item{}, r.Error
 	default:
 		return Item{}, "UNSURE"

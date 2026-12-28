@@ -12,23 +12,30 @@ import (
 
 func readRecipe(t *testing.T, e *Engine, observation Tooltip) (Item, string) {
 	t.Helper()
+	return readFrameResponse(t, e, directTrigger, map[string]any{"tooltip": observation})
+}
+
+func readFrameResponse(t *testing.T, e *Engine, trigger string, body map[string]any) (Item, string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	e.Config.DirectOCR = true
+	e.Config.DirectOCR = trigger == directTrigger
+	e.Config.TooltipOnTimeout = trigger == "timeout"
 	type reply struct {
 		item Item
 		code string
 	}
 	done := make(chan reply, 1)
-	go func() { it, code := e.readFrame(ctx, 123, directTrigger); done <- reply{it, code} }()
+	go func() { it, code := e.readFrame(ctx, 123, trigger); done <- reply{it, code} }()
 	q := waitForQuery(t, e.Dir, "")
-	if q["mode"] != "tooltip" || q["trigger"] != directTrigger {
+	if q["mode"] != "tooltip" || q["trigger"] != trigger {
 		t.Fatal(q)
 	}
-	raw, err := json.Marshal(map[string]any{"id": q["id"], "at": q["at"], "league": q["league"], "tooltip": observation})
+	body["id"], body["at"], body["league"] = q["id"], q["at"], q["league"]
+	raw, err := json.Marshal(body)
 	path := filepath.Join(e.Dir, "offer-"+q["id"].(string)+".json")
 	if err != nil || os.WriteFile(path+".part", raw, 0600) != nil || os.Rename(path+".part", path) != nil {
-		t.Fatal("recipe observation")
+		t.Fatal("frame observation")
 	}
 	r := <-done
 	return r.item, r.code

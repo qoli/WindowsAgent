@@ -75,6 +75,25 @@ func TestDirectRequestDoesNotDependOnTimeout(t *testing.T) {
 	}
 }
 
+func TestFrameServiceFailuresAreNotMissingItems(t *testing.T) {
+	for _, flag := range []string{directTrigger, "timeout"} {
+		for reason, word := range map[string]string{
+			"DIRECTML": "DirectML", "OCR_EVIDENCE": "驗證", "OCR_BUSY": "忙碌",
+			"OCR_PRESET": "濾鏡", "READER": "讀取失敗", "FOCUS": "切換", "STALE": "過期",
+		} {
+			e := Engine{Dir: t.TempDir(), Config: Settings{League: "Sample"}}
+			it, code := readFrameResponse(t, &e, flag, map[string]any{"error": reason})
+			card := frameMiss(code, flag == directTrigger)
+			if it.Name != "" || code != reason || !card.Notice || !strings.Contains(card.Price, word) {
+				t.Fatal(flag, reason, code, card)
+			}
+			if files, err := os.ReadDir(e.Dir); err != nil || len(files) != 0 {
+				t.Fatal("unexpected pending request", files, err)
+			}
+		}
+	}
+}
+
 func TestObservationRequiresMatchingRoleAndQuantity(t *testing.T) {
 	for _, role := range []string{"recipe", "ground", "inventory", "stash"} {
 		currency := Tooltip{Name: "混沌石", Base: "混沌石", Rarity: "currency", Action: role, Stack: 31}

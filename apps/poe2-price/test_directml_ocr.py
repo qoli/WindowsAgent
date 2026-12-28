@@ -1,5 +1,6 @@
 """End-to-end client contract against a private synthetic capture."""
 
+import builtins
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.util import find_spec
@@ -8,11 +9,10 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
-import sys
 from threading import Thread
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import directml_ocr as dml
 import market_bridge as bridge
@@ -73,6 +73,26 @@ def reply(image, m, req, rid):
     )
     proof = dict(requestId=rid, evidence=evidence)
     common = dict(provider="DirectML", adapterIndex=0)
+    if "preset" in req:
+
+        def processed(name, n):
+            return dict(
+                filter=name,
+                backend="d3d11",
+                sourceSha256="9" * 64,
+                outputSha256="8" * 64,
+                images=n,
+                elapsedMs=1,
+            )
+
+        envelope["preset"] = req["preset"]
+        evidence["preprocessing"] = dict(
+            planSha256="b" * 64,
+            detection=[processed("multi.fx", 1)]
+            if req["preset"] == "price-dark"
+            else [],
+            recognition=[processed("stretch.fx", 3)],
+        )
     if req["runtimeProfile"] == "ocr/w480":
         envelope["line"] = dict(
             **proof,
@@ -124,10 +144,6 @@ class FrameService(unittest.TestCase):
     def setUpClass(cls):
         from PIL import Image, ImageDraw
 
-        # Load native extensions before temporarily hiding optional modules.
-        __import__("cv2")
-        __import__("numpy")
-
         cls.image = Image.new("RGB", (2560, 1440))
         draw = ImageDraw.Draw(cls.image)
         for margin, top in ((0, 400), (17, 404)):
@@ -167,11 +183,14 @@ class FrameService(unittest.TestCase):
                 },
             )
         )
-        stack.enter_context(
-            patch.dict(
-                sys.modules, {"tools.realtime_action.ppocr": None, "onnxruntime": None}
-            )
-        )
+        original_import = builtins.__import__
+
+        def no_cpu_ocr(name, *args, **kwargs):
+            if name.startswith(("tools.realtime_action", "onnxruntime")):
+                raise AssertionError("unexpected local OCR import")
+            return original_import(name, *args, **kwargs)
+
+        stack.enter_context(patch.object(builtins, "__import__", no_cpu_ocr))
         self.helper = stack.enter_context(
             patch.object(tool.subprocess, "run", side_effect=self.capture)
         )
@@ -249,6 +268,7 @@ class FrameService(unittest.TestCase):
         for status, code, expected in [
             (404, "route_not_found", "DIRECTML"),
             (503, "ocr_worker_unavailable", "DIRECTML"),
+            (503, "ocr_preset_unavailable", "OCR_PRESET"),
             (429, "ocr_busy", "OCR_BUSY"),
             (409, "ocr_foreground_changed", "FOCUS"),
             (410, "ocr_stale", "STALE"),
@@ -264,6 +284,44 @@ class FrameService(unittest.TestCase):
                 self.assertEqual(bridge.read_tooltip(self.req), {"error": expected})
                 self.assertEqual(len(self.agent.calls), 1)
                 self.assertNotIn("provider=", self.log.call_args.args[0])
+
+    def test_fx_only_for_detection_pass_never_confirmation(self):
+        with patch.object(tool, "controller_button", return_value=("Y", 1100, 616)):
+            res = bridge.read_tooltip(self.req)
+        self.assertEqual(res["tooltip"]["stack"], 2)
+        self.assertEqual(
+            [r.get("preset") for _, r in self.agent.calls], ["price-dark", None, None]
+        )
+        self.assertIn("fx=price-dark@" + "b" * 64, self.log.call_args.args[0])
+
+    def test_missing_or_crossed_fx_evidence_is_terminal(self):
+        for mutate in (
+            lambda r: r.pop("preset"),
+            lambda r: r.update(preset="price-text"),
+            lambda r: r["detection"]["evidence"].pop("preprocessing"),
+            lambda r: r["detection"]["evidence"]["preprocessing"].update(
+                planSha256="bad"
+            ),
+            lambda r: r["detection"]["evidence"]["preprocessing"]["detection"][
+                0
+            ].update(backend="cpu"),
+            lambda r: r["detection"]["evidence"]["preprocessing"]["recognition"][
+                0
+            ].update(images=1),
+        ):
+
+            def answer(req, rid):
+                response = reply(self.image, self.meta, req, rid)
+                mutate(response)
+                return 200, response
+
+            self.agent.answer = answer
+            self.agent.calls.clear()
+            with patch.object(tool, "controller_button", return_value=("Y", 1100, 616)):
+                self.assertEqual(
+                    bridge.read_tooltip(self.req), {"error": "OCR_EVIDENCE"}
+                )
+            self.assertEqual(len(self.agent.calls), 1)
 
     def test_changed_pixels_or_focus_do_not_reach_ocr(self):
         self.meta["sha256"] = "e" * 64
@@ -311,3 +369,74 @@ class FrameService(unittest.TestCase):
                 self.assertEqual(
                     len(self.agent.calls), 1 if stage == "detection" else 2
                 )
+
+
+class PanelPolicy(unittest.TestCase):
+    def test_never_clip_item_or_silently_drop_fx(self):
+        crop = dml.View(701, 359, 1325, 795)
+        view, preset = tool.panel_view(crop, 554)
+        self.assertEqual((view, preset), (dml.View(713, 359, 1313, 795), "price-dark"))
+        self.assertLessEqual(
+            view.region()["width"] * view.region()["height"], dml.FX_PIXEL_LIMIT
+        )
+        for crop, header in (
+            (dml.View(1543, 476, 2259, 888), 647),
+            (dml.View(1563, 250, 2235, 888), 602),
+            (dml.View(0, 359, 624, 795), 594),
+            (dml.View(1936, 359, 2560, 795), 594),
+        ):
+            self.assertEqual(tool.panel_view(crop, header), (crop, "price-text"))
+        self.assertEqual(
+            tool.panel_view(dml.View(0, 0, 512, 512), 512)[1], "price-dark"
+        )
+
+    def test_time_budget_uses_windows_press_and_local_wait(self):
+        self.assertAlmostEqual(tool.frame_deadline(100, 101, 0.25), 106.4)
+        self.assertAlmostEqual(tool.frame_deadline(100, 100.4, 1.8), 105.0)
+
+    def test_filtered_22_cannot_override_original_23(self):
+        # A split detection crop disagreed on the first value of the rune.
+        frame = SimpleNamespace(shape=(1440, 2560, 3))
+        r = tool.Reader()
+        r.reader = Mock()
+        line = dml.Line("附加22至34火焰傷害", dml.View(850, 530, 1140, 562), 0.99, 0.99)
+        r.reader.recognize.return_value = ("附加23至34火焰傷害", 0.99)
+        self.assertEqual(r.confirm(frame, line, 0.91), "")
+        r.reader.recognize.assert_called_once_with(dml.View(844, 531, 1146, 561))
+
+    def test_partial_stack_needs_two_matching_complete_raw_reads(self):
+        r = tool.Reader()
+        r.reader = Mock()
+        frame = SimpleNamespace(shape=(1440, 2560, 3))
+        fragment = dml.Line("堆疊數量：1", dml.View(400, 160, 536, 196), 0.99, 0.99)
+        for second, expected in (
+            ("1/10", 1),
+            ("1", None),
+            ("1/20", None),
+            ("11/10", None),
+        ):
+            r.reader.recognize.side_effect = [
+                ("堆疊數量:1/10", 0.99),
+                ("堆疊數量:" + second, 0.99),
+            ]
+            self.assertEqual(r.quantity(frame, [fragment], 500, 100), expected)
+        r.reader.recognize.side_effect = [("堆疊數量:11/10", 0.99)]
+        self.assertIsNone(r.quantity(frame, [fragment], 500, 100))
+
+    def test_glyph_pairs_and_accepted_numeric_forms(self):
+        self.assertEqual(tool.norm("毁滅"), "毀滅")
+        self.assertEqual(tool.norm("每秒攻擊次数：1.20"), "每秒攻擊次數:1.20")
+        for stat in [
+            "+173命中值",
+            "以7.44%物理傷害偷取魔力",
+            "以8.48%物理傷害偷取生命",
+            "攻擊每擊中一名敵人，獲得3生命",
+        ]:
+            self.assertIsNotNone(tool.STAT.fullmatch(tool.norm(stat)))
+        for stat in [
+            "+0命中值",
+            "以744%物理傷害偷取魔力",
+            "以7.44物理傷害偷取魔力",
+            "備註:攻擊每擊中一名敵人,獲得3生命",
+        ]:
+            self.assertIsNone(tool.STAT.fullmatch(stat))

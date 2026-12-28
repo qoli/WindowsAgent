@@ -17,7 +17,7 @@ import tempfile
 import time
 import unicodedata
 
-from directml_ocr import FrameOCR, Reject, View
+from directml_ocr import FX_PIXEL_LIMIT, FrameOCR, Reject, View
 from history import stamp
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,6 +44,9 @@ STAT = re.compile(
     r"|\+\d{1,2}全部[\u3400-\u9fff]{0,8}技能(?:寶石)?等級"
     r"|全部[\u3400-\u9fff]{0,8}技能(?:寶石)?的?等級\+\d{1,2}"
     r"|(?:攻擊)?附加\d{1,4}至\d{1,4}(?:物理|火焰|冰冷|閃電|混沌)傷害"
+    r"|\+[1-9]\d{0,3}命中值"
+    r"|以\d{1,2}(?:\.\d{1,2})?%物理(?:攻擊)?傷害偷取(?:生命|魔力)"
+    r"|(?:攻擊)?每擊中一名敵人,獲得[1-9]\d{0,2}(?:生命|魔力)"
     r"|(?:品質:\+?\d{1,2}%|物品等級:\d{1,2}|\+\d{1,3}點(?:力量|敏捷|智慧))"
     r"|[\u3400-\u9fff]{0,10}(?:增加|穿透)\d{1,3}%[\u3400-\u9fff]{1,14}"
     r"|增加\d+(?:\(\d+-\d+\))?%移動速度)"
@@ -65,8 +68,30 @@ REQUIREMENT = re.compile(
 )
 
 
+# DirectML can emit either glyph from a Traditional Chinese label. Restrict
+# equivalence to these unambiguous pairs. Never edit digits or infer a name.
+GLYPHS = str.maketrans({"毁": "毀", "数": "數"})
+
+
 def norm(s):
-    return "".join(unicodedata.normalize("NFKC", s).split())
+    return "".join(unicodedata.normalize("NFKC", s).split()).translate(GLYPHS)
+
+
+def panel_view(crop, header_width):
+    """Only discard spare outer margins. Keep the entire item and footer."""
+    width = crop.right - crop.left
+    height = crop.bottom - crop.top
+    allowed = FX_PIXEL_LIMIT // height
+    trim = max(0, (width - allowed + 1) // 2)
+    if trim and (crop.left == 0 or crop.right == PROFILE[0]):
+        # The screen already clipped one of the outer margins. Symmetric
+        # trimming could now cut text on the side nearest the edge.
+        return crop, "price-text"
+    if width - 2 * trim >= max(header_width, (height * 5 + 7) // 8):
+        return View(
+            crop.left + trim, crop.top, crop.right - trim, crop.bottom
+        ), "price-dark"
+    return crop, "price-text"
 
 
 def check_frame(meta, req):
@@ -84,11 +109,19 @@ def check_frame(meta, req):
         raise Reject("PROFILE")
     captured = stamp(meta["created_at"])
     # Both timestamps are from the Windows clock.
-    if (
-        captured.tzinfo is None
-        or not -10 <= captured.timestamp() * 1000 - req["atMs"] <= 1800
-    ):
+    if captured.tzinfo is None:
         raise Reject("STALE")
+    age_ms = captured.timestamp() * 1000 - req["atMs"]
+    if not -10 <= age_ms <= 1800:
+        raise Reject("STALE")
+    return max(0, age_ms) / 1000
+
+
+def frame_deadline(started, received, capture_age):
+    # The companion stops accepting answers at 7 s. Include both the
+    # Windows press-to-capture interval and Mac wait for the PNG, without
+    # double-counting the capture itself. Reserve 600 ms for the reply.
+    return min(started, received - capture_age) + 6.4
 
 
 def headers(frame):
@@ -741,6 +774,7 @@ class Reader:
         for cx, y, w, rarity in options:
             self.check()
             stop = min(1335, y + (525 if rarity == "currency" else 1210))
+            button = None
             if (
                 rarity == "currency"
                 and abs(cx - w // 2 - 795) < 12
@@ -756,7 +790,13 @@ class Reader:
                 min(2560, cx + w // 2 + 35),
                 stop,
             )
-            lines = self.reader.read(im, crop)
+            # Only the dark controller panels were validated with FX.
+            # Recipes, ground labels and line confirmations read original RGB.
+            if button:
+                crop, preset = panel_view(crop, w)
+                lines = self.reader.read(im, crop, preset=preset)
+            else:
+                lines = self.reader.read(im, crop)
             if rarity == "currency":
                 result = self.currency(im, frame, lines, cx, y, w)
             else:
@@ -801,7 +841,9 @@ class Reader:
                 if proc.returncode:
                     return {"error": "CAPTURE"}
                 meta = json.loads(proc.stdout)
-                check_frame(meta, req)
+                self.deadline = frame_deadline(
+                    started, time.monotonic(), check_frame(meta, req)
+                )
                 png = Path(meta.get("png_path") or meta["image_path"]).resolve()
                 if png.parent != Path(work).resolve() or png.suffix.lower() != ".png":
                     raise Reject("CAPTURE")
@@ -816,7 +858,7 @@ class Reader:
                     if image.size != PROFILE:
                         raise Reject("PROFILE")
                     im = image.convert("RGB")
-                self.deadline = min(started + 6.4, time.monotonic() + 4.5)
+                self.check()
                 self.reader = FrameOCR(origin, meta, im, self.deadline)
                 try:
                     return {"tooltip": self.extract(im)}
