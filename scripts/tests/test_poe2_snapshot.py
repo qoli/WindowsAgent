@@ -441,6 +441,27 @@ class Snapshot(unittest.TestCase):
             with self.assertRaisesRegex(snapshot.StateError, "CHECKPOINT_PACKAGE"):
                 cp.verify_parent(dict(first, ruleVersion=dict(source, packageSha256="0"*64)), cp.GEM_SHOULDER)
 
+    def test_checkpoint_gem_bevel_resume(self):
+        self.checkpoint_setup()
+        cp = snapshot.checkpoints
+        source = dict(generation=cp.GEM_SHOULDER, packageSha256=cp.SNAPSHOT_V36)
+        target = dict(source, generation=cp.GEM_BEVEL)
+        first = self.checkpoint_scan(["--pages", "1"], version=source)["checkpoint"]
+        args = ["--resume", first["id"]]
+        for fault in ("character", "order"):
+            with self.assertRaises(snapshot.StateError):
+                self.checkpoint_scan(args, fault, version=target)
+        with self.assertRaisesRegex(snapshot.StateError, "CHECKPOINT_PACKAGE"):
+            self.checkpoint_scan(args, version=dict(target, packageSha256="0"*64))
+        with self.assertRaisesRegex(snapshot.StateError, "CHECKPOINT_VERSION_OR_SCOPE"):
+            cp.verify_parent(dict(first, generation=cp.GEM_RAIL, ruleVersion=dict(source, generation=cp.GEM_RAIL)), cp.GEM_BEVEL)
+        result = self.checkpoint_scan(args, version=target)
+        pages = result["stash"]["pageProvenance"]
+        self.assertEqual(pages["1"], first["provenance"]["1"])
+        self.assertEqual(pages["2"]["generation"], cp.GEM_BEVEL)
+        with self.assertRaisesRegex(snapshot.StateError, "CHECKPOINT_VERSION_OR_SCOPE"):
+            cp.verify_parent(cp.load(result["checkpoint"]["id"]), cp.GEM_SHOULDER)
+
     def test_checkpoint_gem_return(self):
         self.checkpoint_setup()
         cp = snapshot.checkpoints
