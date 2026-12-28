@@ -21,12 +21,14 @@ Only on GEMS_VISIBLE, the snapshot can supply the pinned panel's measured
 gemViewport as one to eleven row centres. Require 64 or 107 px steps
 within one pixel, a matching 60–61 px vertical divider band (all 61
 pixels at a clipping boundary) and at least nine
-horizontal divider hits per row. Require two full vertical bands at x=231,423,615.
-For up to nine rows the 16-region budget also permits x=103,487.
-If just one primary band matches, both extra bands must independently
-match the complete extent at that same centre. This covers local bevels
-lighting one scanline early on two dividers. Ten or eleven rows retain
-the original two-of-three check. Never shift a centre or combine partial
+horizontal divider hits per row. Require two full bands at x=231,423,615
+or three across all sampled dividers (up to nine rows add x=103,487).
+If that fails, require at least one exact band and two independent
+unclipped bands with a weak leading bevel. Each must have a dark line
+at offset -31, a lit line at -30 with less than half the red contrast
+of each of the next two lines, a solid body from -29 through +30 and
+dark lines at +31 and +32. Report these extra matches as bevelX.
+Never shift a centre or combine partial
 bands. Report row, centre, horizontal hits, matching and sampled x
 coordinates on failure. Read the heading, rows, vertical witnesses
 and x=832..835 scrollbar in one frame. Measure the thumb across its two

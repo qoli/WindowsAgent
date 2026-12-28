@@ -718,7 +718,7 @@ func TestPoE2GemPanelClipping(t *testing.T) {
 }
 
 func TestPoE2GemViewports(t *testing.T) {
-	for _, test := range []string{"inner-top", "inner-bottom", "inner-broken", "inner-gap", "inner-tip", "inner-mixed", "double-bevel", "missing-extra", "early-all", "split-extra", "near-before", "near-after", "near-both", "near-weak", "near-double", "near-run", "early-center", "early-two", "split", "spark-before", "spark-after", "two-columns", "two-rows", "both-ends", "top", "bottom", "middle", "bevel", "wrong-stop", "no-thumb", "broken-thumb", "no-divider", "moved", "clipped", "pitch", "reordered", "non-gem", "profiles"} {
+	for _, test := range []string{"inner-top", "inner-bottom", "inner-broken", "inner-gap", "inner-tip", "inner-mixed", "rim-ok", "rim-unanchored", "rim-bright", "rim-gap", "rim-long", "rim-single", "double-bevel", "missing-extra", "early-all", "split-extra", "near-before", "near-after", "near-both", "near-weak", "near-double", "near-run", "early-center", "early-two", "split", "spark-before", "spark-after", "two-columns", "two-rows", "both-ends", "top", "bottom", "middle", "bevel", "wrong-stop", "no-thumb", "broken-thumb", "no-divider", "moved", "clipped", "pitch", "reordered", "non-gem", "profiles"} {
 		t.Run(test, func(t *testing.T) {
 			first, observed := 2, "BOTTOM"
 			ys := []int{359, 466, 573, 680, 787, 894, 958}
@@ -793,6 +793,35 @@ func TestPoE2GemViewports(t *testing.T) {
 						return 0x534b38
 					}
 					return 0x222222
+				}
+				if strings.HasPrefix(test, "rim-") && y >= 328 && y <= 391 {
+					switch x {
+					case 102, 230, 422, 486, 614:
+						if y == 329 {
+							return 0x340000
+						}
+						return 0x220000
+					case 103, 231, 423, 487, 615:
+						if x == 103 && test != "rim-unanchored" {
+							if y >= 330 && y <= 389 {
+								return 0x730000
+							}
+							return 0
+						}
+						if y == 329 {
+							if test == "rim-bright" {
+								return 0x800000
+							}
+							return 0x590000
+						}
+						if y == 335 && (test == "rim-gap" || test == "rim-single" && x != 231) {
+							return 0
+						}
+						if y >= 330 && (y <= 389 || test == "rim-long" && y == 390) {
+							return 0x730000
+						}
+						return 0
+					}
 				}
 				if test == "double-bevel" || test == "missing-extra" || test == "early-all" || test == "split-extra" {
 					// Two highlights start one pixel early. Independent dividers
@@ -874,7 +903,7 @@ func TestPoE2GemViewports(t *testing.T) {
 					t.Fatal("invalid mode reached observer")
 				}
 				return
-			case "no-divider", "moved", "reordered", "early-two", "split", "missing-extra", "early-all", "split-extra":
+			case "rim-unanchored", "rim-bright", "rim-gap", "rim-long", "rim-single", "no-divider", "moved", "reordered", "early-two", "split", "missing-extra", "early-all", "split-extra":
 				if err == nil || f.calls != 1 {
 					t.Fatal("accepted incomplete lower geometry")
 				}

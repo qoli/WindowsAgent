@@ -43,13 +43,26 @@ def read_rows(tops, height, width, gem_dividers):
             expected.append((left, 252, 4, 744))
     return read_strips(boxes, expected)
 
-def gem_extent(strip, center):
+def gem_extent(strip, center, bevel=False):
     # Each divider must begin and end at the independently
     # measured boundaries, even if a small shift would still hit the art.
-    for y in range(max(255, center-30), min(996, center+33)):
+    if bevel and (center-31 < 255 or center+32 > 995):
+        return False
+    start = center-31 if bevel else center-30
+    edge = 0
+    for y in range(max(255, start), min(996, center+33)):
         k = (y-252)*4+3
         red = strip[k]//65536
-        lit = red > 60 and red-strip[k-1]//65536 > 36
+        contrast = red-strip[k-1]//65536
+        lit = red > 60 and contrast > 36
+        if bevel:
+            if y == center-30:
+                edge = contrast
+            if y in (center-29, center-28) and contrast <= 2*edge:
+                return False
+            if lit != (center-30 <= y and y <= center+30):
+                return False
+            continue
         if y == center+31 and center > 284 and y < 995:
             continue
         if lit != (center-29 <= y and y <= center+31):
@@ -359,8 +372,11 @@ def main(ctx):
             # majority of complete bands, never a union of partial strips.
             witnesses = [x for i, x in enumerate(dividers) if gem_extent(strips[len(tops)+i], y)]
             primary = [x for x in witnesses if x in dividers[:3]]
-            if horizontal < 9 or (len(primary) < 2 and len(witnesses) < 3):
-                return job.fail(code="STASH_GEMS", message="Gem row moved or missing row=%d center=%d horizontal=%d/11 matchedX=%s sampledX=%s" % (row+1, y, horizontal, witnesses, dividers))
+            bevels = []
+            if witnesses and len(primary) < 2 and len(witnesses) < 3:
+                bevels = [x for i, x in enumerate(dividers) if x not in witnesses and gem_extent(strips[len(tops)+i], y, bevel=True)]
+            if horizontal < 9 or (len(primary) < 2 and len(witnesses) < 3 and len(bevels) < 2):
+                return job.fail(code="STASH_GEMS", message="Gem row moved or missing row=%d center=%d horizontal=%d/11 matchedX=%s sampledX=%s bevelX=%s" % (row+1, y, horizontal, witnesses, dividers, bevels))
         elif gems:
             normal = edges(pixels, 103, 64, 11) >= 9
             if row == 0 and not normal:
