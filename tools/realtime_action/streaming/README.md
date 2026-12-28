@@ -1,11 +1,12 @@
-# Local streaming execution
+# Realtime Action with local Qwen4 Streaming
 
 Run `python -m tools.realtime_action.streaming` from a trusted Harness. The
 supervising model writes one guide. The local vision model receives the full screen,
 reads it, chooses one operation and, when needed, locates its own target.
 The capture producer runs throughout inference. There is no per-step
 instruction channel, scripted navigator, lookup table of targets or model
-fallback. The other [Realtime Action entry point](../README.md) is unchanged.
+fallback. This is the only active Realtime Action entry point.
+The [original GPT-Realtime prototype](../RETIRED.md) is retired.
 
 ## Before starting an episode
 

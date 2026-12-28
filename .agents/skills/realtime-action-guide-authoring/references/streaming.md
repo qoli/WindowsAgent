@@ -4,6 +4,10 @@
 
 ## Windows 正式入口
 
+Realtime Action 唯一現行路徑為 Qwen4 Streaming。原版 GPT-Realtime 入口
+`python -m tools.realtime_action` 已退役，僅保留探索紀錄。若串流缺少必要能力，
+明確交回，不切換至原版。
+
 使用[現成的 Windows 串流入口](../../../../tools/realtime_action/streaming/README.md) `python -m tools.realtime_action.streaming`。交付 `--guide` 固定短指南與獨立的 `--completion-check` 可見條件。驗收條件要能單獨成立，不引述執行模型的答案。預設零輸入。已有操作授權時，Harness 才可指定 `--apply`、操作種類、原生像素範圍及動作預算。這些限制只能否決，不能替 Qwen4 選擇目標。
 
 以 `--exe` 指定起始程式。跨程序任務用可重複的 `--allow-foreground EXE` 列出其餘已授權程式。每個程式首次出現時綁定 PID、執行檔路徑及 Rule 狀態與版本。切換後重新讀屏定位，保留指南與剩餘預算，清除前一個前景的重試記憶。即使切回原程式，先前的提案也作廢。未授權前景、同名程序替換、Rule 版本或螢幕變化均停止執行。終驗必須留在提出完成聲明的同一前景。

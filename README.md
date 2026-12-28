@@ -493,15 +493,14 @@ restarts Watchdog if configured and verifies its remaining targets. Do
 this before replacing the binary set. A repeated preview should report
 `previouslyEnabled=false` and no binary hash.
 
-[Realtime Action](tools/realtime_action/README.md) is an experimental Harness
-loop for foreground-bound UI tasks. Realtime proposes ordered steps for one
-goal, Decisions resolves ambiguous element choices, and local PP-OCR searches
-for text targets inside a 12×12 screen grid. The default preview sends
-screen images to OpenAI and stops before desktop input.
-The separate [local Qwen4 streaming command](tools/realtime_action/streaming/README.md)
-uses a fixed guide, native Windows captures and an independent Qwen4
-read after stopping. It defaults to read-only operation. For tasks that
-cross programs, supply each additional executable with `--allow-foreground`.
+[Realtime Action](tools/realtime_action/README.md) uses local Qwen4 Streaming
+on the Harness. Astra writes one fixed guide. Qwen4 reads the latest screen,
+chooses one operation at a time and checks the result on fresh captures.
+The [Windows CLI](tools/realtime_action/streaming/README.md) defaults to
+read-only operation. Declare each additional authorized executable with
+`--allow-foreground`. Acceptance requires a separate Qwen4 check after the
+loop stops. The original GPT-Realtime prototype is retired and retained
+only for historical reference.
 
 The optional [PoE2 Harness tools](Rules/PathOfExileSteam.exe/Tools/README.md) live in the source
 checkout, outside the portable PC Skill. They combine supplied character exports
