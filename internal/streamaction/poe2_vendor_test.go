@@ -69,6 +69,11 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 		}
 		if v.fault != "stalled" {
 			switch in["x"] {
+			case int64(936):
+				if in["y"] != int64(234) {
+					return nil, fmt.Errorf("bad lower label %v", in)
+				}
+				v.state = "DIALOGUE"
 			case int64(802), int64(952):
 				if (v.fault == "upper" && in["y"] != int64(82)) || (v.fault == "prior" && in["y"] != int64(210)) {
 					return nil, fmt.Errorf("bad label %v", in)
@@ -167,6 +172,15 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 			if v.state == "UNKNOWN" {
 				v.labelReads++
 				x, y := 382, 152
+				if strings.HasPrefix(v.fault, "lower-") {
+					x, y = 431, 265 // native centre (1249,312)
+					if v.fault == "lower-clipped" {
+						y = 273
+					}
+					if v.fault == "lower-moving" && v.labelReads > 1 {
+						y += 5
+					}
+				}
 				if v.fault == "upper" {
 					x, y = 252, 63
 				}
@@ -189,7 +203,7 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 					x += 5
 				}
 				boxes = append(boxes, textBox(x, y, 100, "多里亞尼"))
-				if v.fault == "left-duplicate" {
+				if v.fault == "left-duplicate" || v.fault == "lower-duplicate" {
 					boxes = append(boxes, textBox(382, 88, 100, "多里亞尼"))
 				}
 			}
@@ -297,6 +311,15 @@ func TestVendorActions(t *testing.T) {
 		mode, state, fault, want string
 		count                    int
 	}{
+		{"CLOSE", "SHOP", "lower-label", "HUD", 2},
+		{"GOODBYE", "DIALOGUE", "lower-label", "HUD", 1},
+		{"OPEN", "UNKNOWN", "lower-label", "SHOP", 2},
+		{"OPEN", "UNKNOWN", "lower-clipped", "", 0},
+		{"CLOSE", "SHOP", "lower-clipped", "", 2},
+		{"OPEN", "UNKNOWN", "lower-moving", "", 0},
+		{"CLOSE", "SHOP", "lower-duplicate", "", 2},
+		{"OPEN", "UNKNOWN", "lower-duplicate", "", 0},
+		{"CLOSE", "SHOP", "left-outside", "HUD", 2},
 		{"OPEN", "UNKNOWN", "upper", "SHOP", 2}, {"OPEN", "UNKNOWN", "prior", "SHOP", 2},
 		{"OPEN", "UNKNOWN", "upper-edge", "", 0}, {"OPEN", "UNKNOWN", "upper-out", "", 0},
 		{"CLOSE", "SHOP", "right-goodbye", "HUD", 2},

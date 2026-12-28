@@ -9,7 +9,9 @@ Use poe2/locate-text for HUD nameplate and dialogue. Require two distinct
 fresh frames with unique confident text and stable centres. Match 多里亞尼
 and the requested option in the same crop. Only the requested option is
 required. Compare their reading order and broad allowed click regions.
-Require a native nameplate centre within x=848–1360 and y=64–304.
+For OPEN require a native nameplate centre within x=848–1360 and y=64–328.
+The maximum y follows the last unclipped bottom (334) minus half the
+minimum text height (12). Keep the full-box and two-frame checks.
 Click the actual OCR centre converted to reference units. No glyph anchor
 or inferred option position. Missing observations can settle for six reads.
 Evaluate every match before treating the dialogue as absent. AMBIGUOUS
@@ -19,7 +21,9 @@ a nameplate click. Only all MISSING with no detected dialogue allows that
 branch. Reject duplicates, uncertain identity, movement, stale or wrong foreground
 and invalid geometry. Verify keyboard inventory and stock on opening.
 The stock tab, inventory and non-text close icon retain native panel checks.
-On close verify HUD, no dialogue and visible NPC label. A failed final
+On close verify HUD, no dialogue and a unique, complete NPC name in
+NAMEPLATES. This final read authorizes no click and does not use the
+opening click envelope. A missing, uncertain or ambiguous name cannot pass. A failed final
 check cannot undo an earlier click. Inspect the current state before acting.
 
 This Action owns opening, checking and closing the shop. CLOSE is the

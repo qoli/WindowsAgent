@@ -56,12 +56,14 @@ def locate(s, region, words):
         return None
     return points if len(points) == len(matches) else []
 
-def label(s):
+def label(s, for_click=False):
     p = locate(s,"NAMEPLATES",["多里亞尼"])
     if not p:
         return None
     x,y = p[0]
-    if not (848 <= x and x <= 1360 and 64 <= y and y <= 304):
+    # Only OPEN clicks this label. The last unclipped native bottom
+    # is 334 and the minimum height is 12, so the centre is at most 328.
+    if for_click and not (848 <= x and x <= 1360 and 64 <= y and y <= 328):
         fail("VENDOR_LABEL_LAYOUT")
     return p
 
@@ -153,11 +155,11 @@ def main(ctx):
             fail("VENDOR_ALREADY_OPEN")
         first = dialogue(s,"購買或販賣物品")
         if first == None and panel != "DIALOGUE":
-            initial = label(s)
+            initial = label(s, for_click=True)
             if not initial:
                 fail("VENDOR_NO_LABEL")
             require_ui(s,"HUD")
-            latest = label(s)
+            latest = label(s, for_click=True)
             stable(initial, latest)
             press(s,"LABEL",latest[0])
         verify_dialogue(s,"TRADE",first)
