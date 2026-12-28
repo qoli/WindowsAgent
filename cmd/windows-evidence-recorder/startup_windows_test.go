@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/evidence"
+	"github.com/qoli/WindowsAgent/internal/rulefs"
+	"github.com/qoli/WindowsAgent/internal/rules"
 )
 
 func TestStartupRejectsDamagedManifestOnWindows(t *testing.T) {
@@ -30,21 +32,33 @@ func TestStartupRejectsDamagedManifestOnWindows(t *testing.T) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := json.Marshal(cfg)
-	if err != nil {
+	// Use an isolated active index so startup reaches manifest validation.
+	generation := strings.Repeat("a", 64)
+	index := rules.EmptyIndex()
+	index.Rules[cfg.TargetExecutable] = rules.Activation{Generation: generation, DeploymentID: strings.Repeat("b", 32),
+		InstalledAt: time.Now().UTC(), Source: rules.Source{GitRevision: strings.Repeat("c", 40)}}
+	dir := filepath.Join(root, "Rules", cfg.TargetExecutable, "versions", generation, "Evidence")
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.MkdirAll(filepath.Join(root, "segments"), 0700); err != nil {
+	active := filepath.Join(root, "Rules", rules.ActiveFile)
+	if err := rulefs.WriteJSON(active, index); err != nil {
 		t.Fatal(err)
 	}
-	for name, b := range map[string][]byte{"config.json": raw, "token": []byte(strings.Repeat("x", 32)), "segments/bad.json": []byte("{"), "startup.json": []byte(`{"state":"ready","pid":1}`)} {
-		if err = os.WriteFile(filepath.Join(root, name), b, 0600); err != nil {
+	if err := rulefs.WriteJSON(filepath.Join(dir, "config.json"), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "segments"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, b := range map[string][]byte{"token": []byte(strings.Repeat("x", 32)), "segments/bad.json": []byte("{"), "startup.json": []byte(`{"state":"ready","pid":1}`)} {
+		if err := os.WriteFile(filepath.Join(root, name), b, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, exe, "--data-dir", root, "--config", filepath.Join(root, "config.json"), "--token-file", filepath.Join(root, "token"), "--listen", "127.0.0.1:0")
+	cmd := exec.CommandContext(ctx, exe, "--data-dir", root, "--config", active, "--rule-id", cfg.TargetExecutable, "--token-file", filepath.Join(root, "token"), "--listen", "127.0.0.1:0")
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError

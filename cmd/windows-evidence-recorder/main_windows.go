@@ -47,17 +47,7 @@ func run() error {
 			report.advance("failed")
 		}
 	}()
-	dir, owner, err := rules.ResolveConfig(opts.config, opts.RuleID, "Evidence")
-	if err != nil {
-		return err
-	}
-	// Use the same installed index as ResolveConfig. The recording profile
-	// stays pinned, but foreground Rule metadata follows active selections.
-	root := filepath.Dir(opts.config)
-	if opts.RuleID == "" {
-		root = filepath.Dir(filepath.Dir(root))
-	}
-	installed, err := rules.OpenInstalled(root)
+	installed, dir, owner, err := rules.OpenObservation(opts.config, opts.RuleID, "Evidence")
 	if err != nil {
 		return err
 	}

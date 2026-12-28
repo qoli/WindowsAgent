@@ -193,8 +193,16 @@ func (s *Store) VerifySelection(ctx context.Context, id string) error {
 // ResolveConfig selects the installed Rule once at process startup. Legacy
 // task paths are selectors only, never standalone configuration files.
 func ResolveConfig(name, id, kind string) (dir, owner string, err error) {
+	_, dir, owner, err = OpenObservation(name, id, kind)
+	return dir, owner, err
+}
+
+// OpenObservation returns the live installed index alongside a pinned
+// observation configuration. Resolve foreground changes through the store
+// without switching the recording configuration.
+func OpenObservation(name, id, kind string) (store *Store, dir, owner string, err error) {
 	if kind != "Evidence" && kind != "VisualLog" {
-		return "", "", errors.New("invalid observation configuration kind")
+		return nil, "", "", errors.New("invalid observation configuration kind")
 	}
 	root := filepath.Dir(name)
 	if id == "" {
@@ -202,17 +210,21 @@ func ResolveConfig(name, id, kind string) (dir, owner string, err error) {
 		exe := filepath.Dir(parent)
 		root = filepath.Dir(exe)
 		if !strings.EqualFold(filepath.Base(root), "Rules") || filepath.Base(parent) != kind || filepath.Base(name) != "config.json" {
-			return "", "", errors.New("observation requires an installed Rule configuration")
+			return nil, "", "", errors.New("observation requires an installed Rule configuration")
 		}
 		id = filepath.Base(exe)
 	} else if filepath.Base(name) != ActiveFile {
-		return "", "", errors.New("--rule-id requires the active index")
+		return nil, "", "", errors.New("--rule-id requires the active index")
 	}
-	store, err := OpenInstalled(root)
+	store, err = OpenInstalled(root)
 	if err != nil {
-		return "", "", err
+		return nil, "", "", err
 	}
-	return store.ObservationDirectory(id)
+	dir, owner, err = store.ObservationDirectory(id)
+	if err != nil {
+		return nil, "", "", err
+	}
+	return store, dir, owner, nil
 }
 
 // ObservationDirectory resolves an executable spelling to its canonical Rule.
