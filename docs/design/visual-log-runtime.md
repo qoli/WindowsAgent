@@ -30,8 +30,10 @@ Evidence slot, and local capture identity.
 
 ## Independent data path and passive lifecycle
 
-Evidence and Visual Log own separate schedules. Evidence records at 1 FPS
-during an explicitly requested finite run. On each Visual Log interval, the PC
+Evidence and Visual Log own separate schedules. A finite
+[Evidence run](evidence-recorder-runtime.md) publishes at most one accepted
+frame per UTC second to the shared tap. Higher recording or live rates leave
+this 1 Hz cadence and the model interval unchanged. On each Visual Log interval, the PC
 process reads the newest frame newer than its own cursor from the configured
 named shared-memory tap, converts that local BGRX frame to a bounded JPEG for
 model input, and sends exactly one image to the configured oMLX LAN endpoint.
@@ -59,7 +61,7 @@ credential files without requesting model status or loading a model.
 zero descriptions. Watchdog readiness and Evidence recording are independent
 of model latency, index availability and the dropped sample count.
 
-The [Reaction Action runtime](reaction-action.md) uses this same 1 FPS tap and
+The [Reaction Action runtime](reaction-action.md) uses this same 1 Hz tap and
 requires an active Visual Log session before registration.
 
 Startup requires the installed Rule's Visual Log and Evidence configurations

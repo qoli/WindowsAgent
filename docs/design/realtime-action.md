@@ -24,6 +24,15 @@ historical experiments. They are neither dependencies nor fallback options.
   and records evidence. It can reject a proposal but cannot replace the
   target or decide that a visual goal has been met.
 
+## Windows capture boundary
+
+The [Evidence Recorder](evidence-recorder-runtime.md) owns persistent WGC
+sampling and exposes native pixels and a post-receipt clock barrier on
+authenticated Windows loopback. That runtime capability is available to
+local readers. The current Qwen4 Harness still uses its existing capture
+producer. A PC-to-Harness transport and a verified consumer integration
+remain separate work. The 1 Hz Reaction tap cannot supply native live frames.
+
 ## Execution and foreground changes
 
 The producer continues capturing during inference. Before dispatch the

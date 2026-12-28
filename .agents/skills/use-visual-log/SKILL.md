@@ -18,7 +18,7 @@ against the independent evidence layer before making a game-state claim.
   has no lifecycle operation and can never start, extend, pause, or stop Evidence.
 - Evidence owns early stop. It has no extension, pause or delete operation. A new run
   may be requested only after the previous run reaches a terminal state.
-- Do not synchronize the visual-log interval with the evidence recorder's 1 FPS
+- Do not synchronize the visual-log interval with the Evidence tap's 1 Hz
   cadence. Each visual-log tick reads the newest PC-local shared-memory frame
   newer than its own cursor; it never requests a screenshot or downloads an
   Evidence frame over HTTP.
@@ -97,7 +97,16 @@ minutes; the hard maximum is one hour.
    the finite request was accepted; `recording` means WGC and the session-local
    recording-presence signal started.
 7. Preserve `runId`, `requestedAt`, `startedAt`, `endsAt`, `frames`, `gaps`,
-   `tapFailures`, and terminal state with the task evidence.
+   `tapFailures`, and terminal state with the task evidence. On a multi-rate
+   recorder, also keep `recordingFps`, `eventSyncHz`, `eventFrames` and
+   `eventGaps`. Increasing the recording rate does not speed up Gemma.
+
+For an explicit high-rate recording request, set `recordingFps` (1–30) when
+starting the finite run and verify the accepted value. The [Evidence runtime
+contract](../../../docs/design/evidence-recorder-runtime.md) also describes
+the optional diagnostic buffer and authenticated native stream. Neither is
+required to run Visual Log. A live reader cannot change an existing run's
+recording rate or recover earlier frames.
 
 Before starting the high-level task, compare its plausible duration with the
 immutable `endsAt`. If the remaining window is insufficient, state the coverage
@@ -283,6 +292,10 @@ Validate the exported package structurally before viewing it:
 4. Use each segment record's `scheduledAt` to select frames inside the requested
    interval; overlapping segment boundaries are not extra requested coverage.
    Preserve foreground identity and every explicit `gap` or `missing` record.
+   An archive can combine 1 FPS schema 3 and higher-rate schema 4 segments.
+   Use each segment's `framesPerSecond`. Match a Visual Log event by
+   `eventAt` and sequence, then use the actual fractional `scheduledAt` and
+   `observedAt` for analysis. Legacy 1 FPS records use `scheduledAt` directly.
 
 Do not infer a clean timeline merely because the ZIP downloaded, every hash
 matched, or aggregate `gapCount` is zero. Those prove package integrity and

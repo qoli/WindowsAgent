@@ -23,7 +23,7 @@ Implementation and tests remain the source of truth when a document drifts.
 | [Event stream runtime](event-stream-runtime.md) | Partially landed | Persist strict ordered events and expose authenticated local append/replay for independent modules. |
 | [Event Web runtime](event-web-runtime.md) | Landed | Project the durable event timeline and exact Action OSD state through a read-only, unauthenticated, explicitly bound, windowless Web executable. |
 | [Visual log runtime](visual-log-runtime.md) | Partially landed | Run an optional single-frame Gemma description loop as an untrusted timeline index without controlling evidence recording. |
-| [Evidence recorder runtime](evidence-recorder-runtime.md) | Partially landed | Run independent, authenticated, finite borderless 1 FPS 1080p recordings with a 20-minute default and one-hour hard limit, publish recording presence, export UTC ranges, and build exact-timestamp contact sheets from committed MP4 evidence. |
+| [Evidence recorder runtime](evidence-recorder-runtime.md) | Partially landed | Share one finite WGC session across a 1 Hz event tap, configurable 1080p recording, native live readers and optional short history. Export committed MP4 evidence and exact-timestamp contact sheets. |
 | [Action registration model](action-registration-model.md) | Partially landed | Declare executable Actions and expose Rule v7 Monitor and event-driven Reaction declarations through a read-only catalog. |
 | [Realtime Action](realtime-action.md) | Partially landed | Local Qwen4 Streaming follows a fixed guide across authorized foregrounds, selects one operation at a time and verifies completion on a fresh capture. |
 | [Original GPT-Realtime prototype](realtime-action-retired.md) | Retired | Historical exploration of ordered steps, OCR, Decisions and a dedicated campaign map adapter. |
@@ -33,7 +33,7 @@ Implementation and tests remain the source of truth when a document drifts.
 | [Windows Watchdog](windows-watchdog.md) | Landed | Observe exact installed processes and loopback health, gate bounded recovery on dependencies, and protect observed startup budgets. |
 | [ScreenParser Action](screenparser-action.md) | Partially landed | Run the pinned ScreenParser v2 detector Action once for an explicitly supplied, hash-pinned RGB24 frame. |
 | [PP-OCR DirectML runtime](ppocr-directml-runtime.md) | Landed | Run line or region OCR in resident DirectML workers with optional Rule-owned RGB filters for detection and recognition. |
-| [Reaction Action](reaction-action.md) | Partially landed | Accept a caller-registered, time-limited visual watch with active Visual Log and a shared 1 FPS Evidence recording. Start at most one Streaming Action on the first match. |
+| [Reaction Action](reaction-action.md) | Partially landed | Accept a caller-registered, time-limited visual watch with active Visual Log and a shared 1 Hz Evidence tap. Start at most one Streaming Action on the first match. |
 | [Windows action runtime](windows-action-runtime.md) | Partially landed | Execute foreground-bound key and pointer input through Rule adapters, direct operator requests, or ephemeral Starlark composition. |
 
 Status meanings:

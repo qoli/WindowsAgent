@@ -4,7 +4,7 @@
 
 **Partially landed.** The Capture Agent accepts caller-registered, time-limited
 visual watches. Each registration requires active Visual Log and an Evidence
-recording that publishes to the shared 1 FPS frame tap. The watch invokes one
+recording that publishes to the shared 1 Hz frame tap. The watch invokes one
 detector with rectangle coordinates per eligible slot and starts an existing
 Streaming Action at most once, on the first match.
 
@@ -50,7 +50,7 @@ Reaction supplies these arguments as the flat JSON inputs object
 it uses the coordinates, obtains its inputs, and decides the result. An OCR
 detector can obtain an image for the rectangle and test for a keyword.
 
-## Shared 1 FPS source
+## Shared 1 Hz source
 
 Before accepting the registration, the host verifies both prerequisites using
 the authenticated local status interfaces and the configured frame tap.
@@ -69,15 +69,20 @@ through its existing control interface before registering.
 
 ```mermaid
 flowchart LR
-    Evidence["Evidence Recorder"] --> Tap["Shared 1 FPS frame tap"]
+    Evidence["Evidence Recorder"] --> Tap["Shared 1 Hz frame tap"]
     Tap --> VisualLog["Visual Log"]
     Tap -->|Fresh slots| Reaction["Reaction Action"]
     VisualLog -. Active at registration .-> Reaction
     Reaction -->|First true| Target["Streaming Action"]
 ```
 
-Evidence produces one 1920×1080 BGRX frame per successful 1 FPS slot. Each
-consumer keeps its own cursor on the local shared-memory tap. Reaction reads
+The tap publishes the first 1920×1080 BGRX frame accepted for each UTC
+second. A high-rate recording may have an earlier gap within that second.
+The event keeps the real frame sequence and observation time. Use the event
+slot as the cursor, since adjacent events can skip source sequences.
+Higher live, history or recording rates never schedule extra detector calls.
+
+Each consumer keeps its own cursor on the local shared-memory tap. Reaction reads
 slot metadata to pace its detector calls. Visual Log produces its untrusted
 descriptions at its own configured interval.
 

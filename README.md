@@ -209,10 +209,10 @@ prose drifts.
 | Direct process execution | Partially available | Structured `windows-exec-v1` operations |
 | Direct and Rule-owned input | Partially available | Foreground-bound key and pointer runtimes |
 | Event Stream | Partially available | Authenticated loopback append/replay journal |
-| Evidence Recorder and Visual Log | Partially available | Independent finite recorder and passive inference producer |
+| Evidence Recorder and Visual Log | Partially available | Finite multi-rate recorder, native live stream, 1 Hz event tap and passive inference producer |
 | ScreenParser Action | Partially available | One hash-pinned frame per DirectML invocation |
 | Rule v7 Monitor and event-driven Reaction declarations | Read-only catalog | Timer scheduling and event dispatch for these declarations remain deferred |
-| [Reaction Action](docs/design/reaction-action.md) | Partially available | Caller-registered, one-shot visual watch with active Visual Log and a shared 1 FPS Evidence recording |
+| [Reaction Action](docs/design/reaction-action.md) | Partially available | Caller-registered, one-shot visual watch with active Visual Log and a shared 1 Hz Evidence tap |
 
 The shipped Rules have empty `registrations` catalogs. Callers create a
 one-shot visual watch with `POST /v1/reaction-actions/register`.
@@ -579,11 +579,18 @@ owning executable. Replace the example Rule ID with that installed name.
 The Rule selects settings at process startup. During a run the entire primary
 monitor is recorded, including launchers, crash reports, the desktop and other
 applications. Visual Log may send these frames to the configured model endpoint.
-Foreground changes do not switch Rules or authorize input.
+The recording profile stays fixed. Each observation tracks the actual foreground
+and its installed Rule. Input still requires independent authorization.
 
-Evidence remains idle until an authenticated finite run is requested. A run
-records 1080p H.264 at 1 FPS, defaults to 20 minutes, and accepts an explicit
-duration from 1 through 3600 seconds. To end one run early, send an authenticated,
+Evidence remains idle until an authenticated finite run is requested. The
+shipped profiles record 1080p H.264 at 1 FPS for 20 minutes by default.
+`POST /v1/evidence/runs` accepts `durationSeconds` from 1 through 3600 and an
+optional `recordingFps` from 1 through 30. A PC-local reader can subscribe to
+`GET /v1/evidence/runs/{runId}/stream?fps=15` for native pixels or request a
+short diagnostic history configured at run start. These requests share one
+WGC session. Visual Log and Reaction Actions retain their 1 Hz event tap.
+
+To end one run early, send an authenticated,
 bodyless `POST /v1/evidence/runs/{runId}/stop` to Evidence and follow that
 run until finalization. See the [recording contract](docs/design/evidence-recorder-runtime.md).
 There is no extend, pause or delete route. Visual Log passively consumes fresh
@@ -1085,7 +1092,7 @@ Each service has its own listener.
 | Action OSD readiness | `127.0.0.1:8794` | loopback only | `GET /healthz` for stream, projection and window progress |
 | Event Web readiness | `127.0.0.1:8795` | loopback only | `GET /healthz` for stream and projection health |
 | Visual Log | `127.0.0.1:8789` | bearer token except health | read-only status |
-| Evidence Recorder | `127.0.0.1:8792` | bearer token except health | finite runs, status, UTC range ZIP, contact sheet |
+| Evidence Recorder | `127.0.0.1:8792` | bearer token except health | finite runs, status, native stream, freshness barrier, diagnostic history, UTC range ZIP, contact sheet |
 | SFTP health | `127.0.0.1:8793` | none | health only |
 | SFTP | `0.0.0.0:2022` | SSH `none`; persistent host identity | filesystem operations only |
 
