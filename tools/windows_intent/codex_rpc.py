@@ -58,6 +58,7 @@ class AppServer:
     """One target per connection. Don't grant server-initiated tool requests."""
 
     transport = "direct"
+    client_name = "windows_intent"
     remote_host = None
 
     def __init__(self, thread, mode):
@@ -104,7 +105,7 @@ class AppServer:
     def _initialize(self):
         info = self._call(
             "initialize",
-            clientInfo={"name": "windows_intent", "version": "1.0.0"},
+            clientInfo={"name": self.client_name, "version": "1.0.0"},
             capabilities={"experimentalApi": True},
         )
         self._send({"method": "initialized"})

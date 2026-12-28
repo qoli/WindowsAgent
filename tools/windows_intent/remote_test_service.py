@@ -94,11 +94,11 @@ class ProofService:
 
     def visit(self, url, new):
         assert new == 2 and url.startswith(self.authority + "/test/authorize?")
-        args = dict((k, v[0]) for k, v in parse_qs(urlsplit(url).query).items())
-        assert (
-            args["client_id"] == "f9-loopback"
-            and args["code_challenge_method"] == "S256"
-        )
+        params = parse_qs(urlsplit(url).query, keep_blank_values=True)
+        assert params["originator"] == ["WindowsAgent"]
+        assert params["client_id"] == ["f9-loopback"]
+        args = {k: v[0] for k, v in params.items()}
+        assert args["code_challenge_method"] == "S256"
         step = "prompt" in args
         if step:
             assert (
@@ -199,7 +199,13 @@ class ProofService:
                     t.join(5)
                 assert not self.errors, self.errors
 
+    @staticmethod
+    def check_identity(req):
+        assert req.headers.getall("User-Agent", []) == ["WindowsAgent"]
+        assert req.headers.getall("originator", []) == ["WindowsAgent"]
+
     async def exchange(self, req):
+        self.check_identity(req)
         assert not req.headers.get("Authorization")
         form = await req.post()
         assert form["client_id"] == "f9-loopback"
@@ -226,6 +232,7 @@ class ProofService:
         return web.json_response(grant)
 
     def auth(self, req):
+        self.check_identity(req)
         assert self.access and req.headers["Authorization"] == "Bearer " + self.access
         assert req.headers["ChatGPT-Account-Id"] == "test"
 

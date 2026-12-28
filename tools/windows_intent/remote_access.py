@@ -24,7 +24,7 @@ from remote_grant import (
     ENROLL_SCOPE,
 )
 from remote_socket import RelaySocket
-from remote_wire import encode, environments, identifier, pair_request
+from remote_wire import CLIENT_NAME, encode, environments, identifier, pair_request
 
 
 def private_file(directory, name):
@@ -127,7 +127,16 @@ def http(tls, url, method, path, *, headers=None, body=None, receipt=False):
     conn = HTTPSConnection(url.hostname, url.port, timeout=TIMEOUT, context=tls)
     try:
         with contextlib.closing(conn):
-            conn.request(method, path, body=body, headers=headers or {})
+            conn.request(
+                method,
+                path,
+                body=body,
+                headers={
+                    **(headers or {}),
+                    "User-Agent": CLIENT_NAME,
+                    "originator": CLIENT_NAME,
+                },
+            )
             with conn.getresponse() as reply:
                 require(reply.status not in (401, 403), "remote_authorization_required")
                 if receipt:

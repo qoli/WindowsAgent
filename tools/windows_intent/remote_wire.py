@@ -13,6 +13,7 @@ import uuid
 from inbox import decode, require
 
 
+CLIENT_NAME = "WindowsAgent"
 TARGET = 100 * 1024
 FRAME = 150 * 1024
 MESSAGE = 64 * 1024 * 1024

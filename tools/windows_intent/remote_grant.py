@@ -17,7 +17,7 @@ import webbrowser
 
 from inbox import decode, require
 from remote_device import digest, opaque
-from remote_wire import encode
+from remote_wire import CLIENT_NAME, encode
 
 ENROLL_SCOPE = "codex.remote_control.enroll"
 
@@ -186,6 +186,7 @@ def interactive_grant(config, exchange, *, step_up=False):
         query = dict(
             response_type="code",
             client_id=config["appId"],
+            originator=CLIENT_NAME,
             redirect_uri=callback,
             code_challenge_method="S256",
             code_challenge=digest(verifier.encode()),
@@ -196,7 +197,7 @@ def interactive_grant(config, exchange, *, step_up=False):
             query.update(prompt="login", max_age="0")
         url = issuer + config["authorize"] + "?" + urlencode(query)
         print(
-            f"Confirm {scope} for WindowsAgent at {issuer}.",
+            f"Confirm {scope} for {CLIENT_NAME} at {issuer}.",
             file=sys.stderr,
             flush=True,
         )

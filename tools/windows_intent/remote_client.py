@@ -12,7 +12,7 @@ import time
 from codex_rpc import AppServer, WRITES
 from inbox import ID, UUID, require
 from remote_access import RelayAccess
-from remote_wire import RelayStream, encode
+from remote_wire import CLIENT_NAME, RelayStream, encode
 
 
 ROLLOUT = re.compile(
@@ -73,6 +73,7 @@ class RemoteClient(AppServer):
     """Pair or inspect before opening one pinned, already running local host."""
 
     transport = "remote"
+    client_name = CLIENT_NAME
 
     def __init__(self, root, thread, host=None):
         require(UUID.fullmatch(thread), "invalid_thread")

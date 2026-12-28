@@ -5,7 +5,7 @@ import inspect
 
 from codex_rpc import TIMEOUT
 from inbox import require
-from remote_wire import FRAME
+from remote_wire import CLIENT_NAME, FRAME
 
 
 class RelaySocket:
@@ -34,7 +34,8 @@ class RelaySocket:
             attempt = Pinned(
                 url,
                 ssl=tls,
-                additional_headers=headers,
+                user_agent_header=CLIENT_NAME,
+                additional_headers={**headers, "originator": CLIENT_NAME},
                 compression=None,
                 max_size=FRAME,
                 open_timeout=TIMEOUT,

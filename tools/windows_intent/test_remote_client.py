@@ -104,7 +104,7 @@ class Fixture:
 
     def result(self, name, p):
         if name == "initialize":
-            assert p["clientInfo"]["name"] == "windows_intent"
+            assert p["clientInfo"]["name"] == "WindowsAgent"
             return dict(
                 platformOs="macos",
                 codexHome="elsewhere" if "anotherMac" in self.flags else str(self.home),
