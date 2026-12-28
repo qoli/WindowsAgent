@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/evidence"
+	"github.com/qoli/WindowsAgent/internal/evidencestream"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
@@ -29,6 +30,8 @@ type Status struct {
 }
 
 type RunControl interface {
+	Subscribe(string, int) (*evidencestream.Subscription, error)
+	History(string) ([]evidencestream.Packet, error)
 	Start(evidence.RunRequest) (evidence.RunStatus, error)
 	Status() evidence.RunStatus
 	RunStatus(string) (evidence.RunStatus, error)
@@ -36,6 +39,8 @@ type RunControl interface {
 }
 
 type Server struct {
+	history    chan struct{}
+	counter    func() (int64, error)
 	store      *evidence.Store
 	decoder    evidence.VideoFrameDecoder
 	token      string
@@ -48,13 +53,16 @@ func New(store *evidence.Store, decoder evidence.VideoFrameDecoder, token string
 	if store == nil || decoder == nil || len(token) < 32 || maxRange <= 0 || controller == nil {
 		return nil, errors.New("evidence HTTP dependencies are invalid")
 	}
-	s := &Server{store: store, decoder: decoder, token: token, maxRange: maxRange, controller: controller}
+	s := &Server{history: make(chan struct{}, 1), counter: evidencestream.Counter100ns, store: store, decoder: decoder, token: token, maxRange: maxRange, controller: controller}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /v1/evidence/status", s.auth(s.getStatus))
 	mux.HandleFunc("POST /v1/evidence/runs", s.auth(s.postRun))
 	mux.HandleFunc("POST /v1/evidence/runs/{runId}/stop", s.auth(s.stopRun))
 	mux.HandleFunc("GET /v1/evidence/runs/{runId}", s.auth(s.getRun))
+	mux.HandleFunc("GET /v1/evidence/runs/{runId}/stream", s.auth(s.getStream))
+	mux.HandleFunc("GET /v1/evidence/runs/{runId}/history", s.auth(s.getHistory))
+	mux.HandleFunc("GET /v1/evidence/runs/{runId}/barrier", s.auth(s.getBarrier))
 	mux.HandleFunc("GET /v1/evidence/range", s.auth(s.getRange))
 	mux.HandleFunc("POST /v1/evidence/contact-sheet", s.auth(s.postContactSheet))
 	s.handler = mux
@@ -158,6 +166,12 @@ func (s *Server) postRun(w http.ResponseWriter, r *http.Request) {
 	}
 	status, err := s.controller.Start(request)
 	switch {
+	case errors.Is(err, evidence.ErrRateInvalid):
+		writeError(w, http.StatusBadRequest, "EVIDENCE_RATE_INVALID", err)
+		return
+	case errors.Is(err, evidence.ErrHistoryInvalid):
+		writeError(w, http.StatusBadRequest, "EVIDENCE_HISTORY_INVALID", err)
+		return
 	case errors.Is(err, evidence.ErrDurationInvalid):
 		writeError(w, http.StatusBadRequest, "EVIDENCE_DURATION_INVALID", err)
 		return
@@ -227,25 +241,29 @@ func decodeRunRequest(w http.ResponseWriter, r *http.Request) (evidence.RunReque
 	if err = strictjson.Validate(data); err != nil {
 		return evidence.RunRequest{}, fmt.Errorf("Evidence run request must be strict JSON: %w", err)
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	var wire struct {
-		DurationSeconds json.RawMessage `json:"durationSeconds"`
+	var wire map[string]json.RawMessage
+	if err = json.Unmarshal(data, &wire); err != nil || wire == nil {
+		return evidence.RunRequest{}, errors.New("Evidence run requires a JSON object")
 	}
-	if err = decoder.Decode(&wire); err != nil {
-		return evidence.RunRequest{}, fmt.Errorf("decode Evidence run request: %w", err)
+	var request evidence.RunRequest
+	fields := map[string]**uint32{
+		"durationSeconds": &request.DurationSeconds,
+		"recordingFps":    &request.RecordingFPS,
+		"historyFps":      &request.HistoryFPS,
+		"historySeconds":  &request.HistorySeconds,
 	}
-	if len(wire.DurationSeconds) == 0 {
-		return evidence.RunRequest{}, nil
+	for key, raw := range wire {
+		field, ok := fields[key]
+		if !ok {
+			return evidence.RunRequest{}, fmt.Errorf("unknown run option %q", key)
+		}
+		var n uint32
+		if string(raw) == "null" || json.Unmarshal(raw, &n) != nil {
+			return evidence.RunRequest{}, fmt.Errorf("%s must be an unsigned integer", key)
+		}
+		*field = &n
 	}
-	if bytes.Equal(bytes.TrimSpace(wire.DurationSeconds), []byte("null")) {
-		return evidence.RunRequest{}, errors.New("durationSeconds must be an integer when provided")
-	}
-	var durationSeconds uint32
-	if err = json.Unmarshal(wire.DurationSeconds, &durationSeconds); err != nil {
-		return evidence.RunRequest{}, errors.New("durationSeconds must be an integer when provided")
-	}
-	return evidence.RunRequest{DurationSeconds: &durationSeconds}, nil
+	return request, nil
 }
 
 func (s *Server) getRange(w http.ResponseWriter, r *http.Request) {
@@ -284,7 +302,7 @@ func (s *Server) getRange(w http.ResponseWriter, r *http.Request) {
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		provided := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if len(provided) != len(s.token) || subtle.ConstantTimeCompare([]byte(provided), []byte(s.token)) != 1 {
+		if provided == r.Header.Get("Authorization") || len(provided) != len(s.token) || subtle.ConstantTimeCompare([]byte(provided), []byte(s.token)) != 1 {
 			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", errors.New("valid bearer token required"))
 			return
 		}

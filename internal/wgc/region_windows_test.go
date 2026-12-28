@@ -16,6 +16,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/capture"
 	"github.com/qoli/WindowsAgent/internal/pixels"
 	"github.com/qoli/WindowsAgent/internal/regionbatch"
+	"github.com/qoli/WindowsAgent/internal/videocapture"
 )
 
 // Use the actual D3D device with generated pixels. This test never creates
@@ -101,6 +102,9 @@ func testSyntheticRegions(ctx context.Context, frame capturedFrame, shader unsaf
 		return err
 	}
 	defer release(texture)
+	if err := checkVideoPixels(frame, texture, shader, ref); err != nil {
+		return err
+	}
 
 	// Uneven widths and gaps exercise the device row pitch and copy ordering.
 	var plan regionbatch.Plan
@@ -134,6 +138,37 @@ func testSyntheticRegions(ctx context.Context, frame capturedFrame, shader unsaf
 		for i, rgb := range want {
 			if got[i] != rgb {
 				return fmt.Errorf("pass %d pixel %d: got %#06x, want %#06x", pass, i, got[i], rgb)
+			}
+		}
+	}
+	return nil
+}
+
+func checkVideoPixels(frame capturedFrame, texture, shader unsafe.Pointer, ref *image.NRGBA) error {
+	w, h := frame.width, frame.height
+	var in shaderInput
+	var out shaderOutput
+	defer in.close()
+	defer out.close()
+	if err := in.open(frame, w, h); err != nil {
+		return err
+	}
+	if err := out.open(frame, w, h, w, h, true); err != nil {
+		return err
+	}
+	in.copy(frame, texture, []capture.PixelRegion{{Width: w, Height: h}})
+	out.dispatch(frame, &in, shader)
+	data, err := out.video(frame, &videocapture.Source{})
+	if err != nil {
+		return err
+	}
+	for y := range h {
+		for x := range w {
+			c := ref.NRGBAAt(x, y)
+			want := uint32(c.B) | uint32(c.G)<<8 | uint32(c.R)<<16 | 0xff000000
+			offset := ((h-1-y)*w + x) * 4
+			if got := binary.LittleEndian.Uint32(data[offset:]); got != want {
+				return fmt.Errorf("video pixel (%d,%d): got %#08x, want %#08x", x, y, got, want)
 			}
 		}
 	}

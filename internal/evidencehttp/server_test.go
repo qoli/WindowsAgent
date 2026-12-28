@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/evidence"
+	"github.com/qoli/WindowsAgent/internal/evidencestream"
 	"github.com/qoli/WindowsAgent/internal/videocapture"
 )
 
@@ -30,6 +31,7 @@ func (fakeDecoder) Decode(_ context.Context, _ string, offsets []time.Duration, 
 }
 
 type fakeRunControl struct {
+	hub     *evidencestream.Hub
 	status  evidence.RunStatus
 	runs    map[string]evidence.RunStatus
 	request evidence.RunRequest
@@ -37,8 +39,21 @@ type fakeRunControl struct {
 	err     error
 }
 
+func (c *fakeRunControl) Subscribe(id string, fps int) (*evidencestream.Subscription, error) {
+	if id != "evr_test" {
+		return nil, evidence.ErrRunNotFound
+	}
+	return c.hub.Subscribe(fps)
+}
+func (c *fakeRunControl) History(id string) ([]evidencestream.Packet, error) {
+	if id != "evr_test" {
+		return nil, evidence.ErrRunNotFound
+	}
+	return c.hub.History()
+}
+
 func newFakeRunControl() *fakeRunControl {
-	return &fakeRunControl{
+	return &fakeRunControl{hub: evidencestream.New("evr_test", 3),
 		status: evidence.RunStatus{State: evidence.RunIdle, Finite: true, DefaultDurationSeconds: 1200, MaxDurationSeconds: 3600},
 		runs:   make(map[string]evidence.RunStatus),
 	}
@@ -325,7 +340,7 @@ type heldStream struct{ release chan struct{} }
 func (heldStream) Start() error                                      { return nil }
 func (heldStream) Stop()                                             {}
 func (heldStream) Publish(context.Context, videocapture.Frame) error { return nil }
-func (s heldStream) Run(ctx context.Context, _ time.Duration, l videocapture.Lifecycle, _ videocapture.Consumer) error {
+func (s heldStream) Run(ctx context.Context, _ videocapture.Schedule, l videocapture.Lifecycle, _ videocapture.Consumer) error {
 	if err := l.Start(); err != nil {
 		return err
 	}

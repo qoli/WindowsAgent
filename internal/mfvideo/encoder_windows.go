@@ -18,7 +18,6 @@ const (
 	mfVersion                   = 0x00020070
 	mfStartupFull               = 0
 	mfVideoInterlaceProgressive = 2
-	hundredNanosecondsPerSecond = 10_000_000
 )
 
 type guid struct {
@@ -285,8 +284,7 @@ func writeFrame(writer unsafe.Pointer, stream uint32, format Format, index uint6
 	if err := callMethod("IMFSample.AddBuffer", sample, 42, uintptr(buffer)); err != nil {
 		return err
 	}
-	start := int64(index-1) * hundredNanosecondsPerSecond / int64(format.FramesPerSecond)
-	duration := int64(hundredNanosecondsPerSecond / format.FramesPerSecond)
+	start, duration := format.sampleTime(index)
 	if err := callMethod("IMFSample.SetSampleTime", sample, 36, uintptr(start)); err != nil {
 		return err
 	}

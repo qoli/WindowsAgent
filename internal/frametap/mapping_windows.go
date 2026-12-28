@@ -122,6 +122,9 @@ func (m *mapping) Publish(ctx context.Context, frame videocapture.Frame) error {
 	if err := frame.Validate(); err != nil {
 		return err
 	}
+	if frame.ScheduledAt.Nanosecond() != 0 {
+		return errors.New("frame tap accepts only whole-second Evidence slots")
+	}
 	if len(frame.ForegroundExecutable) > foregroundMax {
 		return errors.New("frame tap foreground executable is invalid")
 	}

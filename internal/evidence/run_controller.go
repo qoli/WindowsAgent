@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qoli/WindowsAgent/internal/evidencestream"
 	"github.com/qoli/WindowsAgent/internal/videocapture"
 )
 
@@ -29,14 +30,26 @@ var (
 	ErrRunEnded        = errors.New("evidence run is no longer acquiring")
 	ErrRunActive       = errors.New("evidence recording run is already active")
 	ErrRunNotFound     = errors.New("evidence recording run was not found")
+	ErrRateInvalid     = errors.New("recordingFps must be an integer between 1 and 30")
+	ErrHistoryInvalid  = errors.New("historyFps and historySeconds must be specified together, between 1–30 FPS and 1–10 seconds, at most 150 frames")
 	ErrDurationInvalid = errors.New("evidence recording durationSeconds must be an integer between 1 and 3600")
 )
 
 type RunRequest struct {
+	RecordingFPS    *uint32 `json:"recordingFps,omitempty"`
+	HistoryFPS      *uint32 `json:"historyFps,omitempty"`
+	HistorySeconds  *uint32 `json:"historySeconds,omitempty"`
 	DurationSeconds *uint32 `json:"durationSeconds,omitempty"`
 }
 
 type RunStatus struct {
+	evidencestream.Stats
+	EventSyncHz            int        `json:"eventSyncHz"`
+	RecordingFPS           int        `json:"recordingFps"`
+	HistoryFPS             int        `json:"historyFps"`
+	HistorySeconds         int        `json:"historySeconds"`
+	EventFrames            uint64     `json:"eventFrames"`
+	EventGaps              uint64     `json:"eventGaps"`
 	State                  string     `json:"state"`
 	RunID                  string     `json:"runId,omitempty"`
 	Finite                 bool       `json:"finite"`
@@ -58,7 +71,9 @@ type RunStatus struct {
 }
 
 type RunController struct {
+	hub         *evidencestream.Hub
 	mu          sync.Mutex
+	closed      bool
 	root        context.Context
 	recorder    Recorder
 	now         func() time.Time
@@ -80,9 +95,11 @@ func NewRunController(root context.Context, recorder Recorder) (*RunController, 
 		return nil, err
 	}
 	now := time.Now
+	idle := baseRunStatus(RunIdle, now().UTC())
+	idle.RecordingFPS = int(recorder.Config.Recording.FramesPerSecond)
 	return &RunController{
 		root: root, recorder: recorder, now: now, newID: newRunIdentity,
-		latest: baseRunStatus(RunIdle, now().UTC()), runs: make(map[string]RunStatus),
+		latest: idle, runs: make(map[string]RunStatus),
 	}, nil
 }
 
@@ -92,13 +109,31 @@ func (c *RunController) Start(request RunRequest) (RunStatus, error) {
 		return c.Status(), err
 	}
 
+	fps := int(c.recorder.Config.Recording.FramesPerSecond)
+	if request.RecordingFPS != nil {
+		fps = int(*request.RecordingFPS)
+	}
+	if !videocapture.ValidFPS(fps) {
+		return c.Status(), ErrRateInvalid
+	}
+	var historyFPS, seconds int
+	if request.HistoryFPS != nil || request.HistorySeconds != nil {
+		if request.HistoryFPS == nil || request.HistorySeconds == nil {
+			return c.Status(), ErrHistoryInvalid
+		}
+		historyFPS, seconds = int(*request.HistoryFPS), int(*request.HistorySeconds)
+		if !videocapture.ValidFPS(historyFPS) || seconds < 1 || seconds > evidencestream.MaxHistorySeconds || seconds*historyFPS > evidencestream.MaxHistoryFrames {
+			return c.Status(), ErrHistoryInvalid
+		}
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.root.Err() != nil {
+	if c.closed || c.root.Err() != nil {
 		return c.latest, errors.New("evidence run controller is closed")
 	}
 	if c.latest.State == RunStarting || c.latest.State == RunRecording || c.latest.State == RunStopping {
-		return c.latest, ErrRunActive
+		return c.currentStatus(), ErrRunActive
 	}
 	runID, err := c.newID()
 	if err != nil {
@@ -121,6 +156,11 @@ func (c *RunController) Start(request RunRequest) (RunStatus, error) {
 	done := make(chan struct{})
 	status := baseRunStatus(RunStarting, requestedAt)
 	status.RunID = runID
+	status.RecordingFPS, status.HistoryFPS, status.HistorySeconds = fps, historyFPS, seconds
+	if c.hub != nil {
+		c.hub.Expire()
+	}
+	c.hub = evidencestream.New(runID, seconds*historyFPS)
 	status.DurationSeconds = durationSeconds
 	status.RequestedAt = timePointer(requestedAt)
 	status.EndsAt = timePointer(endsAt)
@@ -128,6 +168,8 @@ func (c *RunController) Start(request RunRequest) (RunStatus, error) {
 	c.rememberLocked(status)
 
 	recorder := c.recorder
+	recorder.runID, recorder.historyFPS, recorder.hub = runID, historyFPS, c.hub
+	recorder.Config.Recording.FramesPerSecond = uint32(fps)
 	baseLifecycle := recorder.Lifecycle
 	recorder.Lifecycle = &runLifecycle{
 		delegate: baseLifecycle,
@@ -140,12 +182,25 @@ func (c *RunController) Start(request RunRequest) (RunStatus, error) {
 			})
 		},
 	}
+	// An empty second is a gap only after its final recording slot has
+	// passed, or the run has drained. Never revise a published event.
+	var eventPending bool
 	baseCommitted := recorder.OnCommitted
 	recorder.OnCommitted = func(record Record) {
 		c.update(runID, func(current *RunStatus) {
+			if record.ScheduledAt.Nanosecond() == 0 {
+				if eventPending {
+					current.EventGaps++
+				}
+				eventPending = true
+			}
 			current.LastScheduledAt = timePointer(record.ScheduledAt)
 			if record.Kind == "frame" {
 				current.Frames++
+				if record.EventAt != nil {
+					eventPending = false
+					current.EventFrames++
+				}
 			} else {
 				current.Gaps++
 				if record.Gap != nil {
@@ -171,8 +226,15 @@ func (c *RunController) Start(request RunRequest) (RunStatus, error) {
 	go func() {
 		defer close(done)
 		runErr := recorder.run(runContext, commitContext)
+		if historyFPS != 0 {
+			time.AfterFunc(30*time.Second, recorder.hub.Expire)
+		}
 		cancel()
 		c.update(runID, func(current *RunStatus) {
+			if eventPending {
+				current.EventGaps++
+			}
+			current.Stats = recorder.hub.Stats()
 			current.CompletedAt = timePointer(c.now().UTC())
 			if runErr != nil {
 				current.State = RunFailed
@@ -199,12 +261,15 @@ func (c *RunController) Stop(runID string) (RunStatus, error) {
 	if !ok {
 		return RunStatus{}, ErrRunNotFound
 	}
+	if runID == c.current {
+		status = c.currentStatus()
+	}
 	if status.StopRequestedAt != nil {
 		return status, nil
 	}
 	now := c.now().UTC()
 	if c.current != runID || (status.State != RunStarting && status.State != RunRecording) ||
-		c.root.Err() != nil || !now.Before(*status.EndsAt) {
+		c.closed || c.root.Err() != nil || !now.Before(*status.EndsAt) {
 		return status, ErrRunEnded
 	}
 	status.State = RunStopping
@@ -218,7 +283,40 @@ func (c *RunController) Stop(runID string) (RunStatus, error) {
 func (c *RunController) Status() RunStatus {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.latest
+	return c.currentStatus()
+}
+
+// Called with c.mu held. The capture thread does not take c.mu to publish.
+func (c *RunController) currentStatus() RunStatus {
+	status := c.latest
+	if c.hub != nil {
+		status.Stats = c.hub.Stats()
+	}
+	return status
+}
+
+func (c *RunController) Subscribe(runID string, fps int) (*evidencestream.Subscription, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.runs[runID]; !ok {
+		return nil, ErrRunNotFound
+	}
+	if c.closed || runID != c.current || c.latest.State != RunRecording || c.root.Err() != nil || !c.now().Before(*c.latest.EndsAt) {
+		return nil, ErrRunEnded
+	}
+	return c.hub.Subscribe(fps)
+}
+
+func (c *RunController) History(runID string) ([]evidencestream.Packet, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.runs[runID]; !ok {
+		return nil, ErrRunNotFound
+	}
+	if runID != c.current {
+		return nil, evidencestream.ErrNoHistory
+	}
+	return c.hub.History()
 }
 
 func (c *RunController) RunStatus(runID string) (RunStatus, error) {
@@ -228,16 +326,24 @@ func (c *RunController) RunStatus(runID string) (RunStatus, error) {
 	if !ok {
 		return RunStatus{}, ErrRunNotFound
 	}
+	if runID == c.current {
+		return c.currentStatus(), nil
+	}
 	return status, nil
 }
 
 func (c *RunController) Close() {
 	c.mu.Lock()
+	c.closed = true
 	c.cancelCurrentLocked()
 	done := c.done
+	hub := c.hub
 	c.mu.Unlock()
 	if done != nil {
 		<-done
+	}
+	if hub != nil {
+		hub.Expire()
 	}
 }
 
@@ -285,7 +391,7 @@ func resolveRunDuration(request RunRequest) (uint32, error) {
 
 func baseRunStatus(state string, at time.Time) RunStatus {
 	return RunStatus{
-		State: state, Finite: true, DefaultDurationSeconds: DefaultRunDurationSeconds,
+		State: state, Finite: true, EventSyncHz: 1, DefaultDurationSeconds: DefaultRunDurationSeconds,
 		MaxDurationSeconds: MaxRunDurationSeconds, UpdatedAt: at,
 	}
 }

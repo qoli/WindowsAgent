@@ -18,15 +18,35 @@ import (
 	"github.com/qoli/WindowsAgent/internal/videocapture"
 )
 
+// Schema 3 remains readable and is used for 1 FPS recordings. Schema 4
+// records a continuous rational timeline, including explicit subsecond gaps.
+const MultiRateSchemaVersion = 4
+
+func segmentVersion(fps int) uint32 {
+	if fps == 1 {
+		return SchemaVersion
+	}
+	return MultiRateSchemaVersion
+}
+
+func segmentBase(start, end time.Time) string {
+	const layout = "20060102T150405.999999999Z"
+	return start.Format(layout) + "-" + end.Format(layout)
+}
+
 type Record struct {
-	ForegroundError      string       `json:"foregroundError,omitempty"`
-	SchemaVersion        uint32       `json:"schemaVersion"`
-	Kind                 string       `json:"kind"`
-	ScheduledAt          time.Time    `json:"scheduledAt"`
-	ObservedAt           time.Time    `json:"observedAt,omitempty"`
-	Sequence             uint64       `json:"sequence,omitempty"`
-	ForegroundExecutable string       `json:"foregroundExecutable,omitempty"`
-	Gap                  *GapEvidence `json:"gap,omitempty"`
+	// Each UTC second projects at most one accepted frame. ScheduledAt
+	// remains the exact recording slot, including any earlier gaps.
+	EventAt              *time.Time           `json:"eventAt,omitempty"`
+	Source               *videocapture.Source `json:"source,omitempty"`
+	ForegroundError      string               `json:"foregroundError,omitempty"`
+	SchemaVersion        uint32               `json:"schemaVersion"`
+	Kind                 string               `json:"kind"`
+	ScheduledAt          time.Time            `json:"scheduledAt"`
+	ObservedAt           time.Time            `json:"observedAt,omitempty"`
+	Sequence             uint64               `json:"sequence,omitempty"`
+	ForegroundExecutable string               `json:"foregroundExecutable,omitempty"`
+	Gap                  *GapEvidence         `json:"gap,omitempty"`
 }
 
 type GapEvidence struct {
@@ -64,6 +84,7 @@ type VideoArtifact struct {
 }
 
 type SegmentManifest struct {
+	RunID           string         `json:"runId,omitempty"`
 	SchemaVersion   uint32         `json:"schemaVersion"`
 	Start           time.Time      `json:"start"`
 	End             time.Time      `json:"end"`
@@ -98,12 +119,36 @@ type Archive struct {
 }
 
 type openSegment struct {
+	order       sourceOrder
+	eventSecond time.Time
+	fps         int
+	runID       string
 	start       time.Time
 	boundaryEnd time.Time
 	last        time.Time
 	records     []Record
 	partialPath string
 	encoder     SegmentEncoder
+}
+
+type sourceOrder struct {
+	sequence uint64
+	stamp    int64
+}
+
+// The recording clock and the compositor clock have different origins.
+// Validate each on its own timeline, both before encoding and on reopen.
+func (last sourceOrder) advance(seq uint64, src *videocapture.Source, start, end time.Time, fps int) (sourceOrder, error) {
+	if src == nil && fps == 1 {
+		// Earlier schema 3 recorders only persisted sequence and observedAt.
+		return last, nil
+	}
+	if src == nil || seq <= last.sequence || src.SystemRelativeTime <= last.stamp ||
+		src.CaptureSlot.Location() != time.UTC || src.CaptureSlot.Before(start) || !src.CaptureSlot.Before(end) ||
+		src.StartedAt.IsZero() || src.ReadyAt.IsZero() || src.Width < 1 || src.Height < 1 || src.Epoch == 0 {
+		return last, errors.New("recording frame must have an advancing source observation within its slot")
+	}
+	return sourceOrder{seq, src.SystemRelativeTime}, nil
 }
 
 type Store struct {
@@ -160,40 +205,60 @@ func (s *Store) Append(ctx context.Context, sample videocapture.Sample) (Record,
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.lastSample.IsZero() && !sample.ScheduledAt.After(s.lastSample) {
+	fps := sample.RecordingFPS
+	if fps == 0 {
+		fps = int(s.config.Recording.FramesPerSecond)
+	}
+	if !videocapture.ValidFPS(fps) {
+		return Record{}, ErrRateInvalid
+	}
+	if sample.ScheduledAt.Before(s.available) || (!s.lastSample.IsZero() && !sample.ScheduledAt.After(s.lastSample)) {
 		return Record{}, errors.New("evidence video samples must advance by UTC slot")
 	}
 	boundaryStart := alignedSegmentStart(sample.ScheduledAt, s.segmentDuration())
-	if s.current != nil && !boundaryStart.Equal(alignedSegmentStart(s.current.start, s.segmentDuration())) {
-		if err := s.finalizeLocked(ctx, s.current.boundaryEnd); err != nil {
-			return Record{}, err
-		}
-	}
 	if s.current == nil {
-		s.current = &openSegment{start: sample.ScheduledAt, boundaryEnd: boundaryStart.Add(s.segmentDuration()), records: make([]Record, 0, s.config.Recording.SegmentSeconds)}
+		if sample.ScheduledAt.Nanosecond() != 0 {
+			return Record{}, errors.New("evidence segment must start on a UTC second")
+		}
+		s.current = &openSegment{start: sample.ScheduledAt, fps: fps, runID: sample.RunID, boundaryEnd: boundaryStart.Add(s.segmentDuration()), records: make([]Record, 0, int(s.config.Recording.SegmentSeconds)*fps)}
 	}
-	record := Record{SchemaVersion: SchemaVersion, ScheduledAt: sample.ScheduledAt}
+	segment := s.current
+	if fps != segment.fps || sample.RunID != segment.runID || !sample.ScheduledAt.Equal(segment.next()) {
+		return Record{}, errors.New("evidence segment requires one sample or explicit gap per recording slot of the same run and rate")
+	}
+	record := Record{SchemaVersion: segmentVersion(fps), ScheduledAt: sample.ScheduledAt}
 	if sample.Frame == nil {
 		record.Kind = "gap"
 		record.Gap = &GapEvidence{Stage: sample.Stage, Error: boundedError(sample.Err)}
 	} else {
+		end := segment.start.Add(videocapture.Offset(len(segment.records)+1, fps))
+		order, err := segment.order.advance(sample.Frame.Sequence, sample.Frame.Source, sample.ScheduledAt, end, fps)
+		if err != nil {
+			return Record{}, err
+		}
 		if s.current.encoder == nil {
 			partial, err := s.newPartialPath(s.current.start)
 			if err != nil {
 				return Record{}, err
 			}
-			format := VideoFormat{Width: int(s.config.Recording.Width), Height: int(s.config.Recording.Height), FramesPerSecond: int(s.config.Recording.FramesPerSecond), Bitrate: s.config.Recording.Bitrate}
+			format := VideoFormat{Width: int(s.config.Recording.Width), Height: int(s.config.Recording.Height), FramesPerSecond: fps, Bitrate: s.config.Recording.Bitrate}
 			encoder, err := s.factory.Open(partial, format)
 			if err != nil {
 				return Record{}, fmt.Errorf("open Media Foundation evidence segment: %w", err)
 			}
 			s.current.partialPath, s.current.encoder = partial, encoder
 		}
-		frameIndex := uint64(sample.ScheduledAt.Sub(s.current.start)/time.Second) + 1
+		frameIndex := uint64(len(segment.records)) + 1
 		if err := s.current.encoder.WriteFrame(ctx, frameIndex, sample.Frame.Pixels); err != nil {
 			return Record{}, fmt.Errorf("encode evidence video frame: %w", err)
 		}
+		segment.order = order
 		record.Kind = "frame"
+		if second := sample.ScheduledAt.Truncate(time.Second); !second.Equal(segment.eventSecond) {
+			segment.eventSecond = second
+			record.EventAt = timePointer(second)
+		}
+		record.Source = sample.Frame.Source
 		record.ObservedAt = sample.Frame.ObservedAt
 		record.Sequence = sample.Frame.Sequence
 		record.ForegroundExecutable = sample.Frame.ForegroundExecutable
@@ -202,7 +267,7 @@ func (s *Store) Append(ctx context.Context, sample videocapture.Sample) (Record,
 	s.current.records = append(s.current.records, record)
 	s.current.last = sample.ScheduledAt
 	s.lastSample = sample.ScheduledAt
-	if sample.ScheduledAt.Add(time.Second).Equal(s.current.boundaryEnd) {
+	if s.current.next().Equal(s.current.boundaryEnd) {
 		if err := s.finalizeLocked(ctx, s.current.boundaryEnd); err != nil {
 			return Record{}, err
 		}
@@ -210,13 +275,18 @@ func (s *Store) Append(ctx context.Context, sample videocapture.Sample) (Record,
 	return record, nil
 }
 
+func (s *openSegment) next() time.Time {
+	return s.start.Add(videocapture.Offset(len(s.records), s.fps))
+}
+
 func (s *Store) Close(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.current == nil {
+	if s.current == nil || len(s.current.records) == 0 && s.current.encoder == nil {
+		s.current = nil
 		return nil
 	}
-	return s.finalizeLocked(ctx, s.current.last.Add(time.Second))
+	return s.finalizeLocked(ctx, s.current.next())
 }
 
 func (s *Store) AvailableThrough() time.Time {
@@ -230,7 +300,7 @@ func (s *Store) finalizeLocked(ctx context.Context, end time.Time) error {
 	if segment == nil || segment.last.IsZero() || !segment.start.Before(end) {
 		return errors.New("evidence segment cannot finalize without ordered samples")
 	}
-	manifest := SegmentManifest{SchemaVersion: SchemaVersion, Start: segment.start, End: end, CommittedAt: time.Now().UTC(), Codec: s.config.Recording.Codec, Container: s.config.Recording.Container, Width: int(s.config.Recording.Width), Height: int(s.config.Recording.Height), FramesPerSecond: int(s.config.Recording.FramesPerSecond), Records: append([]Record(nil), segment.records...)}
+	manifest := SegmentManifest{SchemaVersion: segmentVersion(segment.fps), RunID: segment.runID, Start: segment.start, End: end, CommittedAt: time.Now().UTC(), Codec: s.config.Recording.Codec, Container: s.config.Recording.Container, Width: int(s.config.Recording.Width), Height: int(s.config.Recording.Height), FramesPerSecond: segment.fps, Records: append([]Record(nil), segment.records...)}
 	for _, record := range manifest.Records {
 		if record.Kind == "frame" {
 			manifest.FrameCount++
@@ -238,7 +308,7 @@ func (s *Store) finalizeLocked(ctx context.Context, end time.Time) error {
 			manifest.GapCount++
 		}
 	}
-	base := fmt.Sprintf("%s-%s", manifest.Start.Format("20060102T150405Z"), manifest.End.Format("20060102T150405Z"))
+	base := segmentBase(manifest.Start, manifest.End)
 	dir := s.segmentDirectory(manifest.Start)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -288,11 +358,14 @@ func (s *Store) CreateArchive(ctx context.Context, from, to time.Time) (Archive,
 	manifest := Manifest{SchemaVersion: SchemaVersion, From: from, To: to, SnapshotAt: time.Now().UTC(), MissingSlots: make([]time.Time, 0), Segments: segments}
 	present := make(map[time.Time]bool)
 	for _, segment := range segments {
+		manifest.SchemaVersion = max(manifest.SchemaVersion, segment.SchemaVersion)
 		for _, record := range segment.Records {
 			if record.ScheduledAt.Before(from) || !record.ScheduledAt.Before(to) {
 				continue
 			}
-			present[record.ScheduledAt] = true
+			if record.ScheduledAt.Nanosecond() == 0 {
+				present[record.ScheduledAt] = true
+			}
 			if record.Kind == "frame" {
 				manifest.FrameCount++
 			} else {
@@ -352,7 +425,7 @@ func (s *Store) CreateArchive(ctx context.Context, from, to time.Time) (Archive,
 
 func (s *Store) requireCommittedRange(from, to time.Time) error {
 	s.mu.Lock()
-	if s.current != nil && to.After(s.available) && from.Before(s.current.last.Add(time.Second)) {
+	if s.current != nil && to.After(s.available) && from.Before(s.current.next()) {
 		available := s.available
 		s.mu.Unlock()
 		return fmt.Errorf("%w: availableThrough=%s", ErrRangeNotCommitted, available.Format(time.RFC3339))
@@ -386,33 +459,54 @@ func (s *Store) listSegments(ctx context.Context, from, to time.Time) ([]Segment
 }
 
 func validateSegment(segment SegmentManifest, name string) error {
-	if segment.SchemaVersion != SchemaVersion || segment.Start.IsZero() || !segment.Start.Before(segment.End) || segment.CommittedAt.IsZero() || segment.Codec != "h264" || segment.Container != "mp4" || segment.Width != 1920 || segment.Height != 1080 || segment.FramesPerSecond != 1 {
+	if segment.SchemaVersion != segmentVersion(segment.FramesPerSecond) || segment.Start.IsZero() || segment.Start.Location() != time.UTC || segment.End.Location() != time.UTC || segment.Start.Nanosecond() != 0 || !segment.Start.Before(segment.End) || segment.CommittedAt.IsZero() || segment.Codec != "h264" || segment.Container != "mp4" || segment.Width != 1920 || segment.Height != 1080 || !videocapture.ValidFPS(segment.FramesPerSecond) {
 		return fmt.Errorf("evidence video segment %s identity is invalid", name)
 	}
-	expected := fmt.Sprintf("%s-%s.json", segment.Start.Format("20060102T150405Z"), segment.End.Format("20060102T150405Z"))
-	if name != expected || len(segment.Records) != segment.FrameCount+segment.GapCount || len(segment.Records) != int(segment.End.Sub(segment.Start)/time.Second) {
+	expected := segmentBase(segment.Start, segment.End) + ".json"
+	if name != expected || len(segment.Records) != segment.FrameCount+segment.GapCount || len(segment.Records) > 60*segment.FramesPerSecond || segment.End.Sub(segment.Start) != videocapture.Offset(len(segment.Records), segment.FramesPerSecond) {
 		return fmt.Errorf("evidence video segment %s counts or filename are invalid", name)
 	}
+	frames := 0
+	var order sourceOrder
+	var eventSecond time.Time
 	for index, record := range segment.Records {
-		expectedSlot := segment.Start.Add(time.Duration(index) * time.Second)
-		if record.SchemaVersion != SchemaVersion || !record.ScheduledAt.Equal(expectedSlot) {
+		expectedSlot := segment.Start.Add(videocapture.Offset(index, segment.FramesPerSecond))
+		if record.SchemaVersion != segment.SchemaVersion || record.ScheduledAt.Location() != time.UTC || !record.ScheduledAt.Equal(expectedSlot) {
 			return fmt.Errorf("evidence video segment %s contains an invalid record", name)
+		}
+		second := expectedSlot.Truncate(time.Second)
+		eligible := record.Kind == "frame" && !second.Equal(eventSecond)
+		if eligible {
+			eventSecond = second
+		}
+		if (record.EventAt != nil && (!eligible || record.EventAt.Location() != time.UTC || !record.EventAt.Equal(second))) || (eligible && record.EventAt == nil && segment.SchemaVersion == MultiRateSchemaVersion) {
+			return fmt.Errorf("evidence video segment %s has an invalid event projection", name)
 		}
 		switch record.Kind {
 		case "frame":
+			next := segment.Start.Add(videocapture.Offset(index+1, segment.FramesPerSecond))
+			var err error
+			order, err = order.advance(record.Sequence, record.Source, expectedSlot, next, segment.FramesPerSecond)
+			if err != nil {
+				return fmt.Errorf("evidence video segment %s: %w", name, err)
+			}
+			frames++
 			if record.Gap != nil || record.ObservedAt.IsZero() || record.Sequence == 0 || !videocapture.ValidForeground(record.ForegroundExecutable, record.ForegroundError) {
 				return fmt.Errorf("evidence video segment %s contains an invalid frame record", name)
 			}
 		case "gap":
-			if record.Gap == nil || record.Gap.Stage == "" || record.Gap.Error == "" || !record.ObservedAt.IsZero() || record.Sequence != 0 || record.ForegroundExecutable != "" || record.ForegroundError != "" {
+			if record.Source != nil || record.Gap == nil || record.Gap.Stage == "" || record.Gap.Error == "" || !record.ObservedAt.IsZero() || record.Sequence != 0 || record.ForegroundExecutable != "" || record.ForegroundError != "" {
 				return fmt.Errorf("evidence video segment %s contains an invalid gap record", name)
 			}
 		default:
 			return fmt.Errorf("evidence video segment %s contains an invalid record kind", name)
 		}
 	}
+	if frames != segment.FrameCount {
+		return fmt.Errorf("evidence video segment %s frame and gap counts disagree", name)
+	}
 	if segment.FrameCount > 0 {
-		expectedVideo := fmt.Sprintf("%s-%s.mp4", segment.Start.Format("20060102T150405Z"), segment.End.Format("20060102T150405Z"))
+		expectedVideo := segmentBase(segment.Start, segment.End) + ".mp4"
 		if segment.Video == nil || segment.Video.ContentType != "video/mp4" || segment.Video.Bytes < 1 || len(segment.Video.SHA256) != 64 || filepath.Base(segment.Video.File) != segment.Video.File || segment.Video.File != expectedVideo {
 			return fmt.Errorf("evidence video segment %s video artifact is invalid", name)
 		}

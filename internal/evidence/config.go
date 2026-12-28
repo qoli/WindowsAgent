@@ -1,4 +1,4 @@
-// Package evidence owns the independent one-frame-per-second evidence timeline.
+// Package evidence owns the finite recording timeline and 1 Hz event projection.
 package evidence
 
 import (
@@ -12,6 +12,7 @@ import (
 
 	"github.com/qoli/WindowsAgent/internal/frametap"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
+	"github.com/qoli/WindowsAgent/internal/videocapture"
 )
 
 const (
@@ -90,8 +91,8 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.TargetExecutable) != c.TargetExecutable || strings.ContainsAny(c.TargetExecutable, `/\\`) || !strings.HasSuffix(strings.ToLower(c.TargetExecutable), ".exe") {
 		return errors.New("evidence config targetExecutable must be one executable name ending in .exe")
 	}
-	if c.Recording.Width != 1920 || c.Recording.Height != 1080 || c.Recording.FramesPerSecond != 1 {
-		return errors.New("evidence recording must equal 1920x1080 at 1 FPS")
+	if c.Recording.Width != 1920 || c.Recording.Height != 1080 || !videocapture.ValidFPS(int(c.Recording.FramesPerSecond)) {
+		return errors.New("evidence recording must equal 1920x1080 at 1–30 FPS")
 	}
 	if c.Recording.SegmentSeconds < 2 || c.Recording.SegmentSeconds > 60 {
 		return errors.New("evidence recording segmentSeconds must be between 2 and 60")

@@ -49,9 +49,9 @@ func testFrame(at time.Time, sequence uint64) videocapture.Sample {
 
 func TestConfigRequiresExactVideoRecordingContract(t *testing.T) {
 	config := testConfig()
-	config.Recording.FramesPerSecond = 2
+	config.Recording.FramesPerSecond = 31
 	if err := config.Validate(); err == nil {
-		t.Fatal("expected non-1 FPS config to fail")
+		t.Fatal("expected out-of-range FPS config to fail")
 	}
 	data := []byte(`{"schemaVersion":3,"moduleId":"test/evidence","kind":"evidence-recorder","runtime":"wgc-evidence-video-v1","targetExecutable":"Game.exe","recording":{"width":1920,"height":1080,"framesPerSecond":1,"segmentSeconds":10,"codec":"h264","container":"mp4","bitrate":4000000,"includeCursor":false},"maxRangeSeconds":60,"captureProfile":"1080p-jpeg"}`)
 	if _, err := ParseConfig(data); err == nil {
@@ -171,8 +171,8 @@ func (t *fakeTap) Publish(context.Context, videocapture.Frame) error {
 	return t.err
 }
 
-func (s fakeStream) Run(ctx context.Context, interval time.Duration, lifecycle videocapture.Lifecycle, consume videocapture.Consumer) error {
-	if interval != time.Second {
+func (s fakeStream) Run(ctx context.Context, plan videocapture.Schedule, lifecycle videocapture.Lifecycle, consume videocapture.Consumer) error {
+	if plan.RecordingFPS != 1 {
 		return errors.New("unexpected interval")
 	}
 	if err := lifecycle.Start(); err != nil {
@@ -180,7 +180,7 @@ func (s fakeStream) Run(ctx context.Context, interval time.Duration, lifecycle v
 	}
 	defer lifecycle.Stop()
 	for _, sample := range s.samples {
-		if err := consume(ctx, sample); err != nil {
+		if err := consume(ctx, videocapture.Tick{At: sample.ScheduledAt, RecordAt: sample.ScheduledAt, FPS: 1}, sample); err != nil {
 			return err
 		}
 	}

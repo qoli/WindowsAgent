@@ -163,7 +163,8 @@ type regionShaderConstants struct {
 	OutputHeight uint32
 	WhiteSquared float32
 	HDR          uint32
-	Padding      [2]uint32
+	OutputMask   uint32
+	Padding      uint32
 }
 
 const regionShaderSource = `
@@ -172,7 +173,8 @@ cbuffer RegionConstants : register(b0) {
     uint2 outputSize;
     float whiteSquared;
     uint sourceIsHDR;
-    uint2 padding;
+    uint outputMask;
+    uint padding;
 };
 
 Texture2D<float4> sourceTexture : register(t0);
@@ -214,7 +216,7 @@ void main(uint3 dispatchID : SV_DispatchThreadID) {
     }
 
     uint3 encoded = uint3(round(saturate(rgb) * 255.0));
-    outputTexture[dispatchID.xy] = (encoded.r << 16) | (encoded.g << 8) | encoded.b;
+    outputTexture[dispatchID.xy] = outputMask | (encoded.r << 16) | (encoded.g << 8) | encoded.b;
 }
 `
 
@@ -337,13 +339,13 @@ func captureFullFrame(frame capturedFrame, request capture.Request) (capture.Res
 }
 
 // Run owns one persistent WGC session and samples its newest available frame
-// at each whole UTC interval. It never enters the request-driven capture path.
-func (c *Capturer) Run(ctx context.Context, interval time.Duration, lifecycle videocapture.Lifecycle, consume videocapture.Consumer) error {
+// on a shared, variable-rate UTC schedule. It never enters the request-driven capture path.
+func (c *Capturer) Run(ctx context.Context, plan videocapture.Schedule, lifecycle videocapture.Lifecycle, consume videocapture.Consumer) error {
 	if ctx == nil || lifecycle == nil || consume == nil {
 		return errors.New("video stream context, lifecycle, and consumer are required")
 	}
-	if interval != time.Second {
-		return errors.New("WGC evidence stream interval must equal one second")
+	if _, err := plan.Second(time.Now().UTC().Truncate(time.Second)); err != nil {
+		return err
 	}
 	select {
 	case c.captureGate <- struct{}{}:
@@ -424,93 +426,53 @@ func (c *Capturer) Run(ctx context.Context, interval time.Duration, lifecycle vi
 			return struct{}{}, capture.Failure("capture_region_shader_failed", "failed to create the persistent video sampling shader", err)
 		}
 		defer release(videoShader)
-		c.logCaptureLifecycle(ctx, "wgc_video_stream_started", "width", size.Width, "height", size.Height, "interval_ms", interval.Milliseconds())
+		c.logCaptureLifecycle(ctx, "wgc_video_stream_started", "width", size.Width, "height", size.Height, "recording_fps", plan.RecordingFPS, "event_sync_hz", 1)
 		defer c.logCaptureLifecycle(ctx, "wgc_video_stream_stopped")
 
-		next := time.Now().UTC().Truncate(interval).Add(interval)
-		sequence := uint64(0)
-		for {
-			if err = waitUntil(ctx, next); err != nil {
-				return struct{}{}, nil
+		pipeline := videoPipeline{immediate: context3D, shader: videoShader, ctx: ctx, consume: consume}
+		defer pipeline.close()
+		var lastStamp int64
+		err = plan.Walk(ctx, func(slot context.Context, tick videocapture.Tick) error {
+			gap := func(stage string, cause error) error { return pipeline.gap(tick, stage, cause) }
+			if !time.Now().Before(tick.End) {
+				return gap("scheduler_overrun", errors.New("capture missed its scheduled interval"))
 			}
-			slotContext, cancel := context.WithDeadline(ctx, next.Add(interval))
-			frame, frameErr := latestSizedFrame(slotContext, framePool, winRTDevice, pixelFormat, 2, &size,
+			surface := pipeline.available(tick)
+			if surface == nil {
+				return gap("gpu_overrun", errors.New("all eligible readback buffers are busy"))
+			}
+			started := time.Now()
+			frame, frameErr := latestSizedFrame(slot, framePool, winRTDevice, pixelFormat, 2, &size,
 				func(before, after winapirt.SizeInt32) {
 					c.logger.Info("wgc_video_frame_pool_resized", "previous_width", before.Width, "previous_height", before.Height,
 						"width", after.Width, "height", after.Height)
 				})
-			cancel()
-			if ctx.Err() != nil {
-				if frame != nil {
-					closeAndRelease(frame)
-				}
-				return struct{}{}, nil
-			}
 			if frameErr != nil {
-				if err = consume(ctx, videocapture.Sample{ScheduledAt: next, Stage: "wgc_frame", Err: frameErr}); err != nil {
-					return struct{}{}, err
-				}
-			} else {
-				monitor.Width, monitor.Height = int(size.Width), int(size.Height)
-				captured := capturedFrame{frame: frame, device: device, context3D: context3D, pixelFormat: pixelFormat, pixelFormatName: pixelFormatName, display: target.desc, monitor: monitor, width: int(size.Width), height: int(size.Height)}
-				region := capture.PixelRegion{Left: 0, Top: 0, Width: int(size.Width), Height: int(size.Height)}
-				videoPixels, readErr := readRegionPixelsWithShader(captured, region, 1920, 1080, videoShader)
-				closeAndRelease(frame)
-				if readErr != nil {
-					if err = consume(ctx, videocapture.Sample{ScheduledAt: next, Stage: "wgc_readback", Err: readErr}); err != nil {
-						return struct{}{}, err
-					}
-				} else {
-					observedAt := time.Now().UTC()
-					foregroundInfo, foregroundErr := foreground.Snapshot()
-					bgrx, convertErr := pixels.RGB24WordsToBGRXBottomUp(videoPixels, 1920, 1080)
-					if convertErr != nil {
-						if err = consume(ctx, videocapture.Sample{ScheduledAt: next, Stage: "pixel_conversion", Err: convertErr}); err != nil {
-							return struct{}{}, err
-						}
-					} else {
-						sequence++
-						videoFrame := videocapture.Frame{Sequence: sequence, ScheduledAt: next, Width: 1920, Height: 1080, PixelFormat: videocapture.PixelFormatBGRX32BottomUp, Pixels: bgrx}
-						if foregroundErr != nil {
-							videoFrame.ObservedAt = observedAt
-							message := foregroundErr.Error()
-							videoFrame.ForegroundError = message[:min(len(message), videocapture.MaxForegroundError)]
-						} else {
-							videoFrame.ObservedAt = foregroundInfo.ObservedAt
-							videoFrame.ForegroundExecutable = foregroundInfo.ExecutableName
-						}
-						if err = consume(ctx, videocapture.Sample{ScheduledAt: next, Frame: &videoFrame}); err != nil {
-							return struct{}{}, err
-						}
-					}
-				}
+				return gap("wgc_frame", frameErr)
 			}
-			next = next.Add(interval)
-			for !next.Add(interval).After(time.Now().UTC()) {
-				overrun := errors.New("persistent video processing did not finish before this one-second slot")
-				if err = consume(ctx, videocapture.Sample{ScheduledAt: next, Stage: "scheduler_overrun", Err: overrun}); err != nil {
-					return struct{}{}, err
-				}
-				next = next.Add(interval)
+			defer closeAndRelease(frame)
+			var stamp int64
+			if stampErr := callHRESULTWith(frame, 7, uintptr(unsafe.Pointer(&stamp))); stampErr != nil {
+				return gap("wgc_timestamp", stampErr)
 			}
+			if stamp <= lastStamp {
+				return gap("wgc_timestamp", errors.New("WGC compositor timestamp did not advance"))
+			}
+			lastStamp = stamp
+			monitor.Width, monitor.Height = int(size.Width), int(size.Height)
+			if monitor.Width < 1920 || monitor.Height < 1080 || monitor.Width*1080 != monitor.Height*1920 {
+				return gap("wgc_geometry", errors.New("Evidence requires a 16:9 primary display at least 1920x1080"))
+			}
+			captured := capturedFrame{frame: frame, device: device, context3D: context3D, pixelFormat: pixelFormat, pixelFormatName: pixelFormatName, display: target.desc, monitor: monitor, width: int(size.Width), height: int(size.Height)}
+			source := &videocapture.Source{CaptureSlot: tick.At, StartedAt: started.UTC(), SystemRelativeTime: stamp, Monitor: monitor.DeviceName, Width: monitor.Width, Height: monitor.Height, HDR: monitor.HDR, WaitUs: time.Since(started).Microseconds()}
+			return pipeline.submit(surface, captured, tick, source)
+		}, pipeline.pump)
+		if err == nil {
+			err = pipeline.drain()
 		}
+		return struct{}{}, err
 	})
 	return err
-}
-
-func waitUntil(ctx context.Context, at time.Time) error {
-	delay := time.Until(at)
-	if delay <= 0 {
-		return nil
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
 }
 
 func latestFrame(ctx context.Context, framePool unsafe.Pointer) (unsafe.Pointer, error) {
@@ -519,6 +481,10 @@ func latestFrame(ctx context.Context, framePool unsafe.Pointer) (unsafe.Pointer,
 		return nil, err
 	}
 	for {
+		if err := ctx.Err(); err != nil {
+			closeAndRelease(frame)
+			return nil, err
+		}
 		var newer unsafe.Pointer
 		if err = callHRESULTWith(framePool, 7, uintptr(unsafe.Pointer(&newer))); err != nil {
 			closeAndRelease(frame)
@@ -1233,148 +1199,29 @@ func readStackedPixels(frame capturedFrame, sourceTexture unsafe.Pointer, rects 
 	if shader == nil {
 		return nil, capture.Failure("capture_region_shader_failed", "region sampling shader is required", nil)
 	}
-	inputDesc := texture2DDesc{
-		Width: uint32(sourceWidth), Height: uint32(sourceHeight),
-		MipLevels: 1, ArraySize: 1, Format: frame.pixelFormat,
-		SampleDesc: sampleDesc{Count: 1}, Usage: d3d11UsageDefault,
-		BindFlags: d3d11BindShaderResource,
+	var in shaderInput
+	defer in.close()
+	if err := in.open(frame, sourceWidth, sourceHeight); err != nil {
+		return nil, err
 	}
-	var inputTexture unsafe.Pointer
-	if err := callHRESULTWith(
-		frame.device, 5,
-		uintptr(unsafe.Pointer(&inputDesc)), 0, uintptr(unsafe.Pointer(&inputTexture)),
-	); err != nil {
-		return nil, capture.Failure("capture_readback_failed", "failed to create the region source texture", err)
+	in.copy(frame, sourceTexture, rects)
+	var out shaderOutput
+	defer out.close()
+	if err := out.open(frame, sourceWidth, sourceHeight, outputWidth, outputHeight, false); err != nil {
+		return nil, err
 	}
-	defer release(inputTexture)
-	dstY := 0
-	for _, physical := range rects {
-		sourceBox := d3d11Box{
-			Left: uint32(physical.Left), Top: uint32(physical.Top), Front: 0,
-			Right: uint32(physical.Left + physical.Width), Bottom: uint32(physical.Top + physical.Height), Back: 1,
-		}
-		syscall.SyscallN(
-			comMethod(frame.context3D, 46), uintptr(frame.context3D),
-			uintptr(inputTexture), 0, 0, uintptr(dstY), 0,
-			uintptr(sourceTexture), 0, uintptr(unsafe.Pointer(&sourceBox)),
-		)
-
-		dstY += physical.Height
-	}
-	outputDesc := texture2DDesc{
-		Width: uint32(outputWidth), Height: uint32(outputHeight),
-		MipLevels: 1, ArraySize: 1, Format: dxgiFormatR32Uint,
-		SampleDesc: sampleDesc{Count: 1}, Usage: d3d11UsageDefault,
-		BindFlags: d3d11BindUnorderedAccess,
-	}
-	var outputTexture unsafe.Pointer
-	if err := callHRESULTWith(
-		frame.device, 5,
-		uintptr(unsafe.Pointer(&outputDesc)), 0, uintptr(unsafe.Pointer(&outputTexture)),
-	); err != nil {
-		return nil, capture.Failure("capture_readback_failed", "failed to create the region output texture", err)
-	}
-	defer release(outputTexture)
-
-	var sourceView unsafe.Pointer
-	if err := callHRESULTWith(
-		frame.device, 7,
-		uintptr(inputTexture), 0, uintptr(unsafe.Pointer(&sourceView)),
-	); err != nil {
-		return nil, capture.Failure("capture_readback_failed", "failed to create the region shader resource view", err)
-	}
-	defer release(sourceView)
-	var outputView unsafe.Pointer
-	if err := callHRESULTWith(
-		frame.device, 8,
-		uintptr(outputTexture), 0, uintptr(unsafe.Pointer(&outputView)),
-	); err != nil {
-		return nil, capture.Failure("capture_readback_failed", "failed to create the region unordered-access view", err)
-	}
-	defer release(outputView)
-
-	white := float32(1)
-	hdr := uint32(0)
-	if frame.monitor.HDR {
-		ratio := float32(frame.display.MaxLuminance / 80)
-		white = ratio * ratio
-		hdr = 1
-	}
-	constants := regionShaderConstants{
-		SourceWidth: uint32(sourceWidth), SourceHeight: uint32(sourceHeight),
-		OutputWidth: uint32(outputWidth), OutputHeight: uint32(outputHeight),
-		WhiteSquared: white, HDR: hdr,
-	}
-	constantDesc := bufferDesc{
-		ByteWidth: uint32(unsafe.Sizeof(constants)), Usage: d3d11UsageDefault,
-		BindFlags: d3d11BindConstantBuffer,
-	}
-	constantData := subresourceData{SystemMemory: unsafe.Pointer(&constants)}
-	var constantBuffer unsafe.Pointer
-	if err := callHRESULTWith(
-		frame.device, 3,
-		uintptr(unsafe.Pointer(&constantDesc)), uintptr(unsafe.Pointer(&constantData)),
-		uintptr(unsafe.Pointer(&constantBuffer)),
-	); err != nil {
-		return nil, capture.Failure("capture_region_shader_failed", "failed to create the region shader constants", err)
-	}
-	defer release(constantBuffer)
-
-	syscall.SyscallN(comMethod(frame.context3D, 67), uintptr(frame.context3D), 0, 1, uintptr(unsafe.Pointer(&sourceView)))
-	syscall.SyscallN(comMethod(frame.context3D, 68), uintptr(frame.context3D), 0, 1, uintptr(unsafe.Pointer(&outputView)), 0)
-	syscall.SyscallN(comMethod(frame.context3D, 69), uintptr(frame.context3D), uintptr(shader), 0, 0)
-	syscall.SyscallN(comMethod(frame.context3D, 71), uintptr(frame.context3D), 0, 1, uintptr(unsafe.Pointer(&constantBuffer)))
-	syscall.SyscallN(
-		comMethod(frame.context3D, 41), uintptr(frame.context3D),
-		uintptr((outputWidth+7)/8), uintptr((outputHeight+7)/8), 1,
-	)
-	var nullView unsafe.Pointer
-	syscall.SyscallN(comMethod(frame.context3D, 67), uintptr(frame.context3D), 0, 1, uintptr(unsafe.Pointer(&nullView)))
-	syscall.SyscallN(comMethod(frame.context3D, 68), uintptr(frame.context3D), 0, 1, uintptr(unsafe.Pointer(&nullView)), 0)
-	syscall.SyscallN(comMethod(frame.context3D, 69), uintptr(frame.context3D), 0, 0, 0)
-
-	stagingDesc := outputDesc
-	stagingDesc.Usage = d3d11UsageStaging
-	stagingDesc.BindFlags = 0
-	stagingDesc.CPUAccessFlags = d3d11CPUAccessRead
-	var staging unsafe.Pointer
-	if err := callHRESULTWith(
-		frame.device, 5,
-		uintptr(unsafe.Pointer(&stagingDesc)), 0, uintptr(unsafe.Pointer(&staging)),
-	); err != nil {
-		return nil, capture.Failure("capture_readback_failed", "failed to create the region staging texture", err)
-	}
-	defer release(staging)
-	syscall.SyscallN(comMethod(frame.context3D, 47), uintptr(frame.context3D), uintptr(staging), uintptr(outputTexture))
-
-	var mapped mappedSubresource
-	if err := callHRESULTWith(
-		frame.context3D, 14,
-		uintptr(staging), 0, 1, 0, uintptr(unsafe.Pointer(&mapped)),
-	); err != nil {
-		return nil, capture.Failure("capture_readback_failed", "failed to map the region staging texture", err)
-	}
-	defer syscall.SyscallN(comMethod(frame.context3D, 15), uintptr(frame.context3D), uintptr(staging), 0)
-	rowBytes := outputWidth * 4
-	if mapped.Data == nil || int(mapped.RowPitch) < rowBytes {
-		return nil, capture.Failure("capture_readback_failed", fmt.Sprintf(
-			"mapped region texture has an invalid row pitch (width=%d height=%d pitch=%d missingData=%t)",
-			outputWidth, outputHeight, mapped.RowPitch, mapped.Data == nil), nil)
-	}
-	bufferSize := uint64(mapped.RowPitch) * uint64(outputHeight)
-	if bufferSize > uint64(math.MaxInt) {
-		return nil, capture.Failure("capture_readback_failed", "mapped region texture is too large", nil)
-	}
-	raw := unsafe.Slice((*byte)(mapped.Data), int(bufferSize))
+	out.dispatch(frame, &in, shader)
 	pixels := make([]uint32, outputWidth*outputHeight)
-	for y := 0; y < outputHeight; y++ {
-		row := raw[y*int(mapped.RowPitch):]
-		for x := 0; x < outputWidth; x++ {
-			pixels[y*outputWidth+x] = uint32(row[x*4]) |
-				uint32(row[x*4+1])<<8 |
-				uint32(row[x*4+2])<<16 |
-				uint32(row[x*4+3])<<24
+	err := out.read(frame, func(raw []byte, pitch int) {
+		for y := 0; y < outputHeight; y++ {
+			row := raw[y*pitch:]
+			for x := 0; x < outputWidth; x++ {
+				pixels[y*outputWidth+x] = uint32(row[x*4]) | uint32(row[x*4+1])<<8 | uint32(row[x*4+2])<<16 | uint32(row[x*4+3])<<24
+			}
 		}
+	})
+	if err != nil {
+		return nil, err
 	}
 	return pixels, nil
 }

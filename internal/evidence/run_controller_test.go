@@ -12,8 +12,8 @@ import (
 
 type blockingStream struct{}
 
-func (s blockingStream) Run(ctx context.Context, interval time.Duration, lifecycle videocapture.Lifecycle, _ videocapture.Consumer) error {
-	if interval != time.Second {
+func (s blockingStream) Run(ctx context.Context, plan videocapture.Schedule, lifecycle videocapture.Lifecycle, _ videocapture.Consumer) error {
+	if plan.RecordingFPS != 1 {
 		return errors.New("unexpected interval")
 	}
 	if err := lifecycle.Start(); err != nil {
@@ -155,17 +155,17 @@ type drainStream struct {
 	release chan struct{}
 }
 
-func (s drainStream) Run(ctx context.Context, _ time.Duration, l videocapture.Lifecycle, consume videocapture.Consumer) error {
+func (s drainStream) Run(ctx context.Context, _ videocapture.Schedule, l videocapture.Lifecycle, consume videocapture.Consumer) error {
 	<-ctx.Done()
 	if err := l.Start(); err != nil {
 		return err
 	}
 	defer l.Stop()
 	<-s.release
-	if err := consume(ctx, testFrame(s.at, 1)); err != nil {
+	if err := consume(ctx, videocapture.Tick{At: s.at, RecordAt: s.at, FPS: 1}, testFrame(s.at, 1)); err != nil {
 		return err
 	}
-	return consume(ctx, testFrame(s.at.Add(2*time.Second), 2))
+	return consume(ctx, videocapture.Tick{At: s.at.Add(2 * time.Second), RecordAt: s.at.Add(2 * time.Second), FPS: 1}, testFrame(s.at.Add(2*time.Second), 2))
 }
 
 func TestStopStartingPreservesLastSegment(t *testing.T) {

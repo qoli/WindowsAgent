@@ -51,6 +51,16 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Use the same installed index as ResolveConfig. The recording profile
+	// stays pinned, but foreground Rule metadata follows active selections.
+	root := filepath.Dir(opts.config)
+	if opts.RuleID == "" {
+		root = filepath.Dir(filepath.Dir(root))
+	}
+	installed, err := rules.OpenInstalled(root)
+	if err != nil {
+		return err
+	}
 	configName := filepath.Join(dir, "Evidence", "config.json")
 	config, err := evidence.LoadConfig(configName)
 	if err != nil {
@@ -88,6 +98,13 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	recorder := evidence.Recorder{Config: config, Stream: capturer, Lifecycle: recordingIndicator, Sink: store, FrameTap: tap}
+	recorder.ResolveRule = func(exe string) (evidence.RuleBinding, error) {
+		resolution, err := installed.Resolve(exe)
+		if err != nil {
+			return evidence.RuleBinding{}, err
+		}
+		return evidence.RuleBinding{Status: resolution.Status, ID: resolution.ID, Generation: resolution.Generation}, nil
+	}
 	controller, err := evidence.NewRunController(ctx, recorder)
 	if err != nil {
 		return err
