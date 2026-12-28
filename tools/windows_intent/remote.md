@@ -1,5 +1,7 @@
 # Native F9 Remote Control client
 
+[繁體中文 · F9 Remote 配對與交接手冊](remote-handoff.zh-Hant.md)
+
 WindowsAgent implements the controller side of the v3 relay protocol in this
 directory. The controller runs in the Mac sender. There is no separate bridge
 executable, dedicated relay conversation, CLI login import or new Codex host.
@@ -45,11 +47,23 @@ WindowsAgent currently chooses a separate, configurable OAuth flow. That
 choice is local to this implementation. A missing file is detected before
 any network request. It gives no evidence about whether OpenAI requires a
 separate registration or accepts a particular client for Remote Control.
-The [public open-source sign-in guide](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
-documents identity and Responses usage. Actual service compatibility for
-this controller remains unverified.
+The [ChatGPT authorization guide](https://developers.openai.com/siwc/quickstart#understand-scopes)
+explains that sign-in and inference permissions do not grant conversation access.
+The [Codex integration example](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server)
+starts a child process and creates a thread there. It provides no connection to an
+active Desktop turn. For F9, the [Remote Control host](https://learn.chatgpt.com/docs/remote-connections)
+must be the Desktop instance already running the conversation. Live controller
+enrollment for WindowsAgent remains unverified.
 
 ### WindowsAgent controller profile
+
+WindowsAgent sets `originator=WindowsAgent` on the initial authorization and
+device enrollment requests. The system browser keeps its own User-Agent.
+HTTPS requests sent by the controller and the WebSocket handshake each carry
+`User-Agent: WindowsAgent` and `originator: WindowsAgent`. The Remote client
+also sends `WindowsAgent` as `clientInfo.name` when initializing the host
+connection. The profile's `appId` selects the OAuth registration independently
+of these labels.
 
 Use a client authorized by the provider for this application. Keep existing
 session exports and other applications' login files out of the profile.

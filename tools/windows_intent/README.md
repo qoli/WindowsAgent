@@ -18,7 +18,7 @@ The queue banner distinguishes waiting **batches and images**, sends in progress
 | Transport | Mode | What must be running |
 | --- | --- | --- |
 | Desktop, the default | `steer` | A separate authorized Desktop turn with `send_message_to_thread`. It can start an idle target or steer a busy one. |
-| [Remote](#paired-remote-client), experimental | `steer` | WindowsAgent's own controller. Requires a service-issued registration and pairing with the Mac that holds the loaded thread. Verified on loopback. |
+| [Remote](#paired-remote-client), experimental | `steer` | An authorized controller paired with the Desktop host that holds the target. Verified on loopback only. |
 | Direct | `steer`, the default for `direct` | A shared local Codex App Server **already holding the target**. No relay conversation. |
 | Direct | `queue`, explicit opt-in | An independent Mac process and a Desktop that can consume the target's queue. No relay conversation. Busy targets get another turn. |
 
@@ -68,6 +68,10 @@ python3 -B tools/windows_intent/receiver.py start
 | Routing session | `listening` | One authorized sender holds the live lease. A second sender is rejected. |
 
 ### Paired Remote Client
+
+繁體中文操作指南見 [F9 Remote 配對與交接手冊](remote-handoff.zh-Hant.md)，涵蓋首次設定、玩家授權、驗收和恢復 Desktop 轉發。
+
+For independent F9 delivery to an existing Desktop conversation, keep Desktop in control of its active turn. Check Remote Control on that host. During live acceptance, verify that a busy destination receives the new input under its original `turnId`. A second local server with access to saved history cannot perform that handoff.
 
 Run `python3 -B tools/windows_intent/receiver.py remote-status` to check local setup. The [native v3 client](remote.md) uses its own OAuth profile. `profile_missing` means the local configuration file is absent. No request has reached the provider, so its authorization requirements remain unverified. Keep the current sender and leave pairing for later. WindowsAgent does not import a Desktop or CLI login.
 
