@@ -1,6 +1,155 @@
 # WindowsAgent
 
-**[Quick start](#quick-start)** · [Download AssistGUI](https://github.com/qoli/WindowsAgent/releases/latest) · [Website](https://qoli.github.io/WindowsAgent/) · [Design registry](docs/design/README.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+**[Quick start](#quick-start)** · [Contents](#contents) · [Download AssistGUI](https://github.com/qoli/WindowsAgent/releases/latest) · [Website](https://qoli.github.io/WindowsAgent/) · [Design registry](docs/design/README.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+
+WindowsAgent lets Codex see and operate a signed-in Windows desktop from
+another computer on your trusted LAN. **Open this repository as your Codex
+project** so Codex can find the instructions and Skills for your game or app.
+The Windows installation runs the Agent. The project stays on your computer
+with Codex.
+
+## Quick start
+
+### Open WindowsAgent in Codex
+
+1. **Get the project** on the computer where you use Codex. If you already
+   have a copy, skip this step. Otherwise, run this in a terminal or ask
+   Codex to run it for you.
+
+   ```bash
+   git clone https://github.com/qoli/WindowsAgent.git
+   ```
+
+2. **Open the cloned `WindowsAgent` folder as a local project in Codex.**
+   For example, if you cloned the repository into `~/Projects/`, open
+   `~/Projects/WindowsAgent/`. You should see [AGENTS.md](AGENTS.md),
+   [README.md](README.md) and [Rules/](Rules/) directly inside that folder.
+   Start a **new chat in the WindowsAgent project**, even if Codex cloned
+   the repository for you.
+
+3. **Paste this into the new chat.** You can write in your own language.
+
+   ```text
+   Help me set up WindowsAgent. Read AGENTS.md and the README quick start.
+   Check what is already installed and handle the technical steps for me.
+   Guide me through anything I need to do on Windows one step at a time.
+   If Capture is Online, verify the connection without reinstalling or
+   restarting anything. If the status is unclear, ask me before proceeding.
+   Tell me what you verified and what still needs my attention.
+   ```
+
+**For future chats**, select the same WindowsAgent project and describe
+your goal directly. For example, “I have Path of Exile 2 open. Check which
+version is running and whether you can inspect my inventory.” Codex can
+then check the foreground app and tell you if it needs additional setup.
+
+> [!IMPORTANT]
+> Use a trusted private network. Anyone who can reach the default Capture
+> port (`8787`) can see your screen, send input and run commands with the
+> Agent's permissions. Keep pairing prompts private and review the requested
+> permissions on the Windows PC before approving.
+
+### Which Windows setup do I need?
+
+| What you see on the Windows PC | What to do |
+| --- | --- |
+| AssistGUI shows **Capture Online** | [Connect an existing PC](#connect-an-existing-pc), even if the computer running Codex is new. |
+| WindowsAgent has never been installed | [Set up a new PC](#set-up-a-new-pc). Wait for Codex to finish the build before opening setup. |
+| Previously installed, but offline or unsure | Tell Codex what AssistGUI shows. Pairing on an installed PC requests a repair and can interrupt the session. |
+
+The steps below are a reference for you and Codex. “Harness” means the
+assistant running this project, such as Codex on a Mac.
+
+### Set up a new PC
+
+Use two machines on the same trusted LAN. **AssistGUI** runs on the Windows PC.
+The **Harness** builds and deploys the runtime from this project. GitHub
+Releases distribute AssistGUI and its checksum.
+
+1. **Let Codex prepare the build.** The Harness needs Git, Bash, Python 3
+   and Go 1.23 or newer. Allow Go to download the toolchain required by the
+   [Tailscale adapter](runtimes/tailscale-adapter/go.mod), which is part of
+   the build even when Tailscale is off. The builder expects a clean checkout.
+   Codex should follow [deploy-windowsagent-runtime](.agents/skills/deploy-windowsagent-runtime/SKILL.md)
+   to build and verify the private runtime and show the Git revision.
+
+2. **Open AssistGUI on Windows.** Sign in to an administrator account on x64
+   Windows. Download [windows-assist-gui.zip](https://github.com/qoli/WindowsAgent/releases/latest/download/windows-assist-gui.zip)
+   and [SHA256SUMS](https://github.com/qoli/WindowsAgent/releases/latest/download/SHA256SUMS)
+   from the [same release](https://github.com/qoli/WindowsAgent/releases/latest).
+   In PowerShell, compare the output of
+   `Get-FileHash .\windows-assist-gui.zip -Algorithm SHA256` with the checksum.
+   Extract the entire ZIP into a new writable folder. Keep
+   `windows-assist-backend.exe` and all resources beside `windows-assist-gui.exe`,
+   then run the GUI. If prompted, install the x64
+   [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/8.0)
+   and the matching [Windows App Runtime](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/downloads).
+
+3. **Invite the Harness.** Under **Pair a Harness**, choose the PC's private
+   IPv4 address and select **Open setup**. If Windows Security prompts about
+   `windows-assist-backend.exe`, check the extracted path and review access for
+   the trusted private network only. See [Microsoft's firewall guidance](https://support.microsoft.com/en-us/windows/risks-of-allowing-apps-through-windows-firewall-654559af-3f54-3dcf-349f-71ccd90bcc5c).
+   Select **Copy pairing prompt** and paste it into the same WindowsAgent project chat.
+   The invitation accepts one connection and lasts up to ten minutes.
+
+4. **Approve on the PC.** Compare the operation, Git revision and requested
+   services shown by both sides. Enter the Harness's 12-character code in
+   AssistGUI, select **Approve once** and review the Windows elevation prompt.
+   Approval runs the supplied programs with administrator rights. To decline,
+   choose **Cancel setup** before approval. SFTP on port `2022` requires a
+   separate opt-in for file transfers, Rule deployment and runtime updates.
+
+5. **Verify the result.** Have the Harness confirm the installation receipt
+   and runtime version, then follow the connection checks below. A fresh PC
+   starts with an empty Rule inventory. Deploy only the
+   [Rule runtime payloads you need](#deploy-one-rule). Keep `AGENTS.md`,
+   `Skills/` and working profiles on the Harness.
+
+**Trouble finding the PC?** Run `go run ./cmd/windows-runtime discover`
+from the checkout while setup is open. Match the returned `id` to the suffix
+of `WindowsAgent-<id>` in AssistGUI. A Bonjour announcement can be visible
+even if Windows blocks the connection. If the list is empty or ambiguous,
+use the [direct pairing instructions](.agents/skills/deploy-windowsagent-runtime/SKILL.md)
+with the temporary address and expiry in the prompt. Always use the full
+TLS fingerprint from that prompt. After cancellation or expiry, reuse the
+verified build with a fresh invitation. If confirmation was lost after
+approval, inspect the installed version before trying again.
+
+### Connect an existing PC
+
+In AssistGUI, under **Access → Connect Harness**, select a host and choose
+**Copy prompt**. Paste it into the chat in your **WindowsAgent project**.
+Codex should use [use-windows-pc](.agents/skills/use-windows-pc/SKILL.md)
+with Git, Bash and Python 3 on the Harness.
+
+If you cannot copy the prompt, replace `<host>` below with the address
+from AssistGUI and paste this into the project chat.
+
+> Read AGENTS.md and use the `use-windows-pc` Skill to connect to
+> `http://<host>:8787`. Check health, take one fresh capture and run a
+> read-only command. Report the results without deploying or restarting
+> anything.
+
+The [connection guide](.agents/skills/use-windows-pc/references/setup.md)
+keeps the PC address outside Git. Verify `/healthz`, the captured foreground
+executable and Rule status, and a completed `windows-exec-v1` invocation with
+exit code zero. Use the permanent Capture address on `8787` for these checks.
+The temporary setup port and its TLS protection end with the invitation.
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Current status](#current-status)
+- [Architecture](#architecture)
+- [Build and validation](#build-and-validation)
+- [Install and operate](#install-and-operate)
+- [Deploy from macOS](#deploy-from-macos)
+- [HTTP API](#http-api)
+- [Rules and Actions](#rules-and-actions)
+- [Security boundaries](#security-boundaries)
+- [Project map](#project-map)
+
+## Current status
 
 WindowsAgent is a Go runtime designed for **trusted LANs**. It lets a client
 on another machine work inside a signed-in Windows user's interactive desktop
@@ -33,106 +182,6 @@ Read the [authorization model](docs/authorization.md) · [繁體中文](docs/aut
 > to `0.0.0.0:2022` with SSH `none` authentication. Restrict each listener to
 > trusted clients on your LAN or private overlay network. Never expose either
 > directly to the public Internet. See [Security boundaries](#security-boundaries).
-
-## Contents
-
-- [Quick start](#quick-start)
-- [Current status](#current-status)
-- [Architecture](#architecture)
-- [Build and validation](#build-and-validation)
-- [Install and operate](#install-and-operate)
-- [Deploy from macOS](#deploy-from-macos)
-- [HTTP API](#http-api)
-- [Rules and Actions](#rules-and-actions)
-- [Security boundaries](#security-boundaries)
-- [Project map](#project-map)
-
-## Quick start
-
-**If Capture shows Online**, go straight to
-[Connect an existing PC](#connect-an-existing-pc), even on a new Mac.
-On an installed PC the pairing prompt requests a repair, which can
-interrupt the running session.
-
-### Set up a new PC
-
-Use two machines on the same trusted LAN. **AssistGUI** runs on the Windows PC.
-Your **Harness** (for example, Codex on a Mac) uses this repository to build
-and deploy the runtime. GitHub Releases distribute AssistGUI and its checksum.
-Application Skills stay in the checkout.
-
-1. **Prepare the Harness.** Install Git, Bash, Python 3 and Go 1.23 or newer.
-   Allow Go to download the toolchain required by the
-   [Tailscale adapter](runtimes/tailscale-adapter/go.mod), which is part of
-   the build even when Tailscale is off. The builder expects a clean checkout.
-   Give Codex this prompt before opening the time-limited invitation.
-
-   > Clone https://github.com/qoli/WindowsAgent.git if needed. Read AGENTS.md
-   > and follow `deploy-windowsagent-runtime` to build and verify a private
-   > Windows runtime. Show me the Git revision and wait for my pairing prompt
-   > before connecting.
-
-2. **Open AssistGUI on Windows.** Sign in to an administrator account on x64
-   Windows. Download [windows-assist-gui.zip](https://github.com/qoli/WindowsAgent/releases/latest/download/windows-assist-gui.zip)
-   and [SHA256SUMS](https://github.com/qoli/WindowsAgent/releases/latest/download/SHA256SUMS)
-   from the [same release](https://github.com/qoli/WindowsAgent/releases/latest).
-   In PowerShell, compare the output of
-   `Get-FileHash .\windows-assist-gui.zip -Algorithm SHA256` with the checksum.
-   Extract the entire ZIP into a new writable folder. Keep
-   `windows-assist-backend.exe` and all resources beside `windows-assist-gui.exe`,
-   then run the GUI. If prompted, install the x64
-   [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/8.0)
-   and the matching [Windows App Runtime](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/downloads).
-
-3. **Invite the Harness.** Under **Pair a Harness**, choose the PC's private
-   IPv4 address and select **Open setup**. If Windows Security prompts about
-   `windows-assist-backend.exe`, check the extracted path and review access for
-   the trusted private network only. See [Microsoft's firewall guidance](https://support.microsoft.com/en-us/windows/risks-of-allowing-apps-through-windows-firewall-654559af-3f54-3dcf-349f-71ccd90bcc5c).
-   Select **Copy pairing prompt** and paste it into the same trusted Harness.
-   The invitation accepts one connection and lasts up to ten minutes.
-
-4. **Approve on the PC.** Compare the operation, Git revision and requested
-   services shown by both sides. Enter the Harness's 12-character code in
-   AssistGUI, select **Approve once** and review the Windows elevation prompt.
-   Approval runs the supplied programs with administrator rights. To decline,
-   choose **Cancel setup** before approval. SFTP on port `2022` requires a
-   separate opt-in for file transfers, Rule deployment and runtime updates.
-
-5. **Verify the result.** Have the Harness confirm the installation receipt
-   and runtime version, then follow the connection checks below. A fresh PC
-   starts with an empty Rule inventory. Deploy only the
-   [Rule runtime payloads you need](#deploy-one-rule). Keep `AGENTS.md`,
-   `Skills/` and working profiles on the Harness.
-
-**Trouble finding the PC?** Run `go run ./cmd/windows-runtime discover`
-from the checkout while setup is open. Match the returned `id` to the suffix
-of `WindowsAgent-<id>` in AssistGUI. A Bonjour announcement can be visible
-even if Windows blocks the connection. If the list is empty or ambiguous,
-use the [direct pairing instructions](.agents/skills/deploy-windowsagent-runtime/SKILL.md)
-with the temporary address and expiry in the prompt. Always use the full
-TLS fingerprint from that prompt. After cancellation or expiry, reuse the
-verified build with a fresh invitation. If confirmation was lost after
-approval, inspect the installed version before trying again.
-
-### Connect an existing PC
-
-Use a trusted checkout with Git, Bash and Python 3 on the Harness.
-In AssistGUI, under **Access → Connect Harness**, select a host and choose
-**Copy prompt**. Paste it into Codex or your other Harness. You can also
-give it this instruction, replacing `<host>` with the address from AssistGUI.
-
-> Clone https://github.com/qoli/WindowsAgent.git if needed, read AGENTS.md,
-> and use the `use-windows-pc` Skill to connect to `http://<host>:8787`.
-> Check health, take one fresh capture and run a read-only command.
-> Report the results without deploying or restarting anything.
-
-The [connection guide](.agents/skills/use-windows-pc/references/setup.md)
-keeps the PC address outside Git. Verify `/healthz`, the captured foreground
-executable and Rule status, and a completed `windows-exec-v1` invocation with
-exit code zero. Use the permanent Capture address on `8787` for these checks.
-The temporary setup port and its TLS protection end with the invitation.
-
-## Current status
 
 The table describes capabilities in the current source tree. The
 [design registry](docs/design/README.md) remains the canonical maturity view
