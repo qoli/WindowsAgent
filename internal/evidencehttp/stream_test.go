@@ -3,10 +3,6 @@ package evidencehttp
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
-	"encoding/hex"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,38 +17,11 @@ import (
 
 func readPacket(t *testing.T, in io.Reader, id string) evidencestream.Packet {
 	t.Helper()
-	var size uint32
-	if err := binary.Read(in, binary.BigEndian, &size); err != nil || size == 0 || size > 256<<10 {
-		t.Fatal("invalid packet boundary", size, err)
-	}
-	data := make([]byte, size)
-	if _, err := io.ReadFull(in, data); err != nil {
+	packet, err := evidencestream.ReadPacket(in, id)
+	if err != nil {
 		t.Fatal(err)
 	}
-	var header struct {
-		evidencestream.Packet
-		Bytes  int    `json:"bytes"`
-		SHA256 string `json:"sha256"`
-	}
-	if err := json.Unmarshal(data, &header); err != nil || header.RunID != id || header.Bytes < 0 || header.Bytes > 4*videocapture.MaxNativePixels {
-		t.Fatal("invalid packet metadata", err)
-	}
-	if header.Kind == "frame" {
-		if header.Bytes != header.Width*header.Height*4 || header.PixelFormat != videocapture.PixelFormatBGRX32BottomUp {
-			t.Fatal("unexpected frame layout")
-		}
-		header.Pixels = make([]byte, header.Bytes)
-		if _, err := io.ReadFull(in, header.Pixels); err != nil {
-			t.Fatal(err)
-		}
-		sum := sha256.Sum256(header.Pixels)
-		if hex.EncodeToString(sum[:]) != header.SHA256 {
-			t.Fatal("pixel digest mismatch")
-		}
-	} else if header.Bytes != 0 || header.Kind != "gap" && header.Kind != "end" {
-		t.Fatal("invalid non-frame packet")
-	}
-	return header.Packet
+	return packet
 }
 
 func TestStreamHistoryAndRunIdentity(t *testing.T) {
@@ -73,7 +42,7 @@ func TestStreamHistoryAndRunIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != streamType {
+		if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != evidencestream.ContentType {
 			resp.Body.Close()
 			t.Fatal(resp.Status)
 		}
@@ -83,7 +52,7 @@ func TestStreamHistoryAndRunIdentity(t *testing.T) {
 	defer live.Body.Close()
 	at := time.Now().UTC().Truncate(time.Second)
 	tick := videocapture.Tick{FPS: 10, At: at, Live: true, History: true}
-	frame := &videocapture.Frame{Sequence: 5, Source: &videocapture.Source{Width: 2, Height: 1}, ObservedAt: at, Width: 1, Height: 1, Pixels: []byte{1, 2, 3, 4}, NativePixels: []byte{9, 8, 7, 6, 5, 4, 3, 2}, PixelFormat: videocapture.PixelFormatBGRX32BottomUp}
+	frame := &videocapture.Frame{Sequence: 5, ForegroundExecutable: "Game.exe", Source: &videocapture.Source{Width: 2, Height: 1, Epoch: 1, CaptureSlot: at, SystemRelativeTime: 123}, ObservedAt: at, Width: 1, Height: 1, Pixels: []byte{1, 2, 3, 4}, NativePixels: []byte{9, 8, 7, 6, 5, 4, 3, 2}, PixelFormat: videocapture.PixelFormatBGRX32BottomUp}
 	control.hub.Publish(tick, videocapture.Sample{Frame: frame})
 	p := readPacket(t, live.Body, "evr_test")
 	if !bytes.Equal(p.Pixels, frame.NativePixels) || p.Sequence != 5 {

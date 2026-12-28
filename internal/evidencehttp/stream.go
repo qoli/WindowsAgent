@@ -1,10 +1,6 @@
 package evidencehttp
 
 import (
-	"crypto/sha256"
-	"encoding/binary"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -14,8 +10,6 @@ import (
 	"github.com/qoli/WindowsAgent/internal/evidence"
 	"github.com/qoli/WindowsAgent/internal/evidencestream"
 )
-
-const streamType = "application/vnd.windowsagent.evidence.v1"
 
 func streamError(w http.ResponseWriter, err error) {
 	switch {
@@ -134,7 +128,7 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func beginStream(w http.ResponseWriter) bool {
-	w.Header().Set("Content-Type", streamType)
+	w.Header().Set("Content-Type", evidencestream.ContentType)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	return http.NewResponseController(w).Flush() == nil
@@ -147,28 +141,5 @@ func writePacket(w http.ResponseWriter, p evidencestream.Packet) bool {
 	if err := rc.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
 		return false
 	}
-	header := struct {
-		evidencestream.Packet
-		Bytes  int    `json:"bytes"`
-		SHA256 string `json:"sha256,omitempty"`
-	}{Packet: p, Bytes: len(p.Pixels)}
-	if len(p.Pixels) != 0 {
-		sum := sha256.Sum256(p.Pixels)
-		header.SHA256 = hex.EncodeToString(sum[:])
-	}
-	data, err := json.Marshal(header)
-	if err != nil || len(data) > 256<<10 {
-		return false
-	}
-	var size [4]byte
-	binary.BigEndian.PutUint32(size[:], uint32(len(data)))
-	for _, part := range [][]byte{size[:], data, p.Pixels} {
-		if len(part) == 0 {
-			continue
-		}
-		if n, err := w.Write(part); err != nil || n != len(part) {
-			return false
-		}
-	}
-	return rc.Flush() == nil
+	return evidencestream.WritePacket(w, p) == nil && rc.Flush() == nil
 }
