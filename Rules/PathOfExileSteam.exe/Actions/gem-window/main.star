@@ -24,6 +24,21 @@ def box(region):
     ys = [v["y"] for v in region["points"]]
     return int((max(xs)+min(xs)+1)/2), int((max(ys)+min(ys)+1)/2), max(xs)-min(xs), max(ys)-min(ys)
 
+def footer_used(text):
+    # Only fold width variants. isdigit() also accepts numerals int() rejects.
+    for n, digit in enumerate("０１２３４５６７８９".codepoints()):
+        text = text.replace(digit, str(n))
+    parts = text.replace("／", "/").split("/")
+    if len(parts) != 2 or parts[1].strip() != "500":
+        return None
+    used = parts[0].strip()
+    if not used or len(used) > 3 or (len(used) > 1 and used.startswith("0")):
+        return None
+    if not all([c in "0123456789" for c in used.elems()]):
+        return None
+    n = int(used)
+    return n if n <= 500 else None
+
 def gem_count(pid, after):
     data = action.call(id="poe2/gem-count", inputs={})
     stamp = ocr(pid, data, 300, 64)
@@ -34,9 +49,9 @@ def gem_count(pid, after):
         x, y, _, _ = box(r)
         if abs(x-144) > 18 or abs(y-27) > 12 or r["recognitionConfidence"] < 0.90 or r["detectionConfidence"] < 0.7:
             continue
-        parts = r["text"].replace(" ", "").split("/")
-        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit() and int(parts[0]) <= int(parts[1]):
-            totals.append(int(parts[0]))
+        # A second fraction, even a truncated one, competes with the first.
+        if "/" in r["text"] or "／" in r["text"]:
+            totals.append(footer_used(r["text"]))
     return (totals[0] if len(totals) == 1 else None), stamp
 
 def gem_view(p, after, mode):

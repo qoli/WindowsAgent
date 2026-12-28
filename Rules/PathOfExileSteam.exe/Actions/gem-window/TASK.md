@@ -2,7 +2,14 @@
 
 Internal to snapshot and targeted gem lookup. Require a pinned level-sorted
 keyboard gem page, exclusive input, parked pointer and the same PID.
-COUNT validates DirectML OCR on the 300×64 footer. Ambiguous totals are null.
+COUNT reads the 300×64 footer once with DirectML. The level-sorted Gems
+layout displays a used count from 0 to 500 followed by /500. Require one
+centred, high-confidence fraction in a single detected line. Accept exact
+full-width forms of the digits and slash and optional whitespace around
+the slash. Do not infer missing digits, merge boxes, or correct lookalikes.
+Return a null count for a truncated capacity, invalid numeral, absent or
+ambiguous fraction. A valid 0/500 is the only evidence for an empty footer.
+Retain source, PID, geometry and freshness failures as terminal errors.
 READ binds visible row centres and grid samples to the reviewed selection.
 UP and DOWN consume the preceding measured window, move eight notches once,
 park and require unique overlap from row geometry, contents and thumb travel.
