@@ -74,7 +74,8 @@ func (e *Engine) smartTarget(it Item) (Request, bool) {
 }
 
 var (
-	modSection         = regexp.MustCompile(`^\{\s*(前綴|後綴|傳奇詞綴|固定詞綴)(?:[\s("—}]|$)`)
+	modSection         = regexp.MustCompile(`^\{\s*(前綴|後綴|傳奇詞綴|固定詞綴|符文詞綴|已工藝\s*(?:前綴|後綴)|已破裂\s*(?:前綴|後綴))(?:[\s("—}]|$)`)
+	modSuffix          = regexp.MustCompile(`\s*\((rune|crafted|fractured)\)$`)
 	modCharacters      = regexp.MustCompile(`^[\p{Han}0-9 +%.,()\-]+$`)
 	modToken           = regexp.MustCompile(`\+?[0-9]{1,5}(?:\.[0-9]{1,3})?(?:\([0-9.]+-[0-9.]+\))?`)
 	templateCharacters = regexp.MustCompile(`^[\x{3400}-\x{9fff}#%,.]+$`)
@@ -89,33 +90,67 @@ func loadModifierIndex(dir string) (modifierIndex, error) {
 	var file struct {
 		Revision  string
 		Modifiers modifierIndex
+		Sources   map[string]modifierIndex
 	}
 	if err != nil || json.Unmarshal(raw, &file) != nil || file.Revision != "7df7e0d468a8b220b6aaeb7d6af0507bb4c1290d" || len(file.Modifiers) == 0 {
 		return nil, errors.New("check appraisal.json revision or templates")
 	}
-	for template := range file.Modifiers {
-		n := strings.Count(template, "#")
-		size := utf8.RuneCountInString(template)
-		if n < 1 || n > 2 || size < 2 || size > 48 || !templateCharacters.MatchString(template) {
-			return nil, errors.New("invalid appraisal template")
+	if len(file.Sources) != 3 {
+		return nil, errors.New("missing appraisal source dictionaries")
+	}
+	index := modifierIndex{}
+	for _, source := range []string{"", "crafted", "fractured", "rune"} {
+		entries, prefix := file.Modifiers, ""
+		if source != "" {
+			entries, prefix = file.Sources[source], source+"/"
+			if len(entries) == 0 {
+				return nil, errors.New("empty appraisal source dictionary")
+			}
+		}
+		for template := range entries {
+			n := strings.Count(template, "#")
+			size := utf8.RuneCountInString(template)
+			if n < 1 || n > 2 || size < 2 || size > 48 || !templateCharacters.MatchString(template) {
+				return nil, errors.New("invalid appraisal template")
+			}
+			index[prefix+template] = struct{}{}
 		}
 	}
-	return file.Modifiers, nil
+	return index, nil
 }
 
 func (index modifierIndex) accepts(line string) bool {
+	return index.acceptsSource("plain", line)
+}
+
+func (index modifierIndex) acceptsSource(kind, line string) bool {
+	prefix := ""
+	if specialSource(kind) {
+		prefix = kind + "/"
+		line = strings.ReplaceAll(line, "、", ",")
+	}
 	if utf8.RuneCountInString(line) > 180 || !modCharacters.MatchString(line) {
 		return false
 	}
 	template := modToken.ReplaceAllString(strings.ReplaceAll(line, " ", ""), "#")
-	_, ok := index[template]
+	_, ok := index[prefix+template]
 	return ok
+}
+
+func specialSource(kind string) bool {
+	return kind == "crafted" || kind == "fractured" || kind == "rune"
 }
 
 // parseItem has already stripped the header/name and normalized punctuation.
 // A section marker is valid only until the next marker or section separator.
 // Unmarked input (including OCR) cannot assert a stat's explicit provenance.
 func (index modifierIndex) numericAffixes(body []string, advanced bool) []appraisalLine {
+	lines, _ := index.project(body, advanced)
+	return lines
+}
+
+func (index modifierIndex) project(body []string, advanced bool) ([]appraisalLine, bool) {
+	incomplete := false
 	lines := make([]appraisalLine, 0, 6)
 	kind := "plain"
 	if advanced {
@@ -131,9 +166,17 @@ func (index modifierIndex) numericAffixes(body []string, advanced bool) []apprai
 		if strings.HasPrefix(s, "{") {
 			kind = ""
 			if m := modSection.FindStringSubmatch(s); advanced && strings.HasSuffix(s, "}") && m != nil {
-				kind = "explicit"
-				if m[1] == "固定詞綴" {
+				switch {
+				case m[1] == "固定詞綴":
 					kind = "implicit"
+				case m[1] == "符文詞綴":
+					kind = "rune"
+				case strings.HasPrefix(m[1], "已工藝"):
+					kind = "crafted"
+				case strings.HasPrefix(m[1], "已破裂"):
+					kind = "fractured"
+				default:
+					kind = "explicit"
 				}
 			}
 			continue
@@ -141,21 +184,35 @@ func (index modifierIndex) numericAffixes(body []string, advanced bool) []apprai
 		if itemNote(s) {
 			break
 		}
-		if kind == "" || !index.accepts(s) {
+		source := kind
+		// Rune lines are marked individually, usually outside any {} section.
+		// A tag on one line must not leak into subsequent lines.
+		if m := modSuffix.FindStringSubmatch(s); m != nil {
+			if source != "" && source != "plain" && source != m[1] {
+				incomplete = true
+				continue
+			}
+			source = m[1]
+			s = strings.TrimSpace(strings.TrimSuffix(s, m[0]))
+		}
+		if source == "" || !index.acceptsSource(source, s) {
+			if specialSource(source) && number.MatchString(s) {
+				incomplete = true
+			}
 			continue
 		}
 		if len(lines) == 32 {
 			// A truncated set of modifiers could hide the defining roll.
-			return nil
+			return nil, incomplete
 		}
-		lines = append(lines, appraisalLine{kind, s})
+		lines = append(lines, appraisalLine{source, s})
 	}
-	return lines
+	return lines, incomplete
 }
 
 func hasRollRanges(lines []appraisalLine) bool {
 	for _, line := range lines {
-		if line.Kind != "implicit" && ranges.MatchString(line.Text) {
+		if (line.Kind == "plain" || line.Kind == "explicit") && ranges.MatchString(line.Text) {
 			return true
 		}
 	}

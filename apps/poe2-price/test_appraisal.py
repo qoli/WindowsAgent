@@ -35,6 +35,14 @@ def lexicon():
     ]
     vocab = {
         "revision": INDEX_REVISION,
+        "sources": {
+            domain: {
+                "#最大生命": dict(
+                    stat=domain + ".stat_7", local="", ref="# to maximum Life"
+                )
+            }
+            for domain in ("crafted", "fractured", "rune")
+        },
         "categories": {
             "Test Weapon": "Staff",
             "Test Jewel": "Jewel",

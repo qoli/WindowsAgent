@@ -8,7 +8,7 @@ import re
 from threading import Event
 import time
 
-from appraisal import NUMBER, STRATEGY, Vocabulary, plan, require
+from appraisal import NUMBER, PREFIX, STRATEGY, Vocabulary, domain_of, plan, require
 from weights import WeightTable
 
 MODES = ("appraise", "appraise-round")
@@ -29,6 +29,41 @@ class Review:
     until: float
     expected: int = 1
     narrow: dict | None = None
+
+
+def _modifiers(item):
+    # Trade can put fractured and crafted effects inside explicitMods. Never
+    # infer provenance from the array alone or from a matching numeric suffix.
+    for group in (
+        "explicitMods",
+        "runeMods",
+        "craftedMods",
+        "fracturedMods",
+        "desecratedMods",
+    ):
+        rows = item.get(group, [])
+        require(isinstance(rows, list))
+        for mod in rows:
+            require(isinstance(mod, dict))
+            domain = mod.get("domain")
+            if domain not in PREFIX and domain != "desecrated":
+                continue
+            m = re.fullmatch(
+                rf"(?:stat\.)?{domain}\.stat_([0-9]{{1,10}})", mod.get("hash") or ""
+            )
+            if not m:
+                continue
+            if group != "explicitMods":
+                require(group == domain + "Mods")
+            flags = mod.get("flags", {})
+            require(
+                isinstance(flags, dict)
+                and not any(
+                    flags.get(d) and domain != d
+                    for d in ("crafted", "desecrated", "fractured")
+                )
+            )
+            yield PREFIX.get(domain, "d") + m[1], mod.get("description") or ""
 
 
 def _number(item, key, *, flat=False):
@@ -54,15 +89,16 @@ def _number(item, key, *, flat=False):
             )
             if match:
                 return float(match[1])
-    if key.startswith("x"):
-        matches = [
-            m.get("description", "")
-            for m in item.get("explicitMods", [])
-            if m.get("domain") == "explicit"
-            and m.get("hash")
-            in ("explicit.stat_" + key[1:], "stat.explicit.stat_" + key[1:])
-        ]
+    if domain_of(key):
+        matches = [text for k, text in _modifiers(item) if k == key]
         if len(matches) == 1:
+            # The singular trade text has no digit. Only this exact stat
+            # and its known singular translation prove one additional arrow.
+            if key[1:] == "3885405204" and re.fullmatch(
+                r"Bow (?:Attacks|\[Attack\|Attacks\]) fire an additional Arrow",
+                matches[0],
+            ):
+                return 1
             nums = re.findall(r"[+-]?\d+(?:\.\d+)?", matches[0])
             if (
                 flat
@@ -91,7 +127,9 @@ class Comparison:
         self.spread = target.item.strategy == STRATEGY
         self.values = {r.key: r.value for r in target.item.rolls}
         self.rolls = {r.key: r for r in target.item.rolls}
-        self.fields = {f["key"] for f in target.steps[target.expected - 1]["filters"]}
+        self.fields = {
+            f["key"]: f["min"] for f in target.steps[target.expected - 1]["filters"]
+        }
         # Extra-mod annotations depend on the reference item, not just on the
         # search. Never re-use an annotation for a different reference roll.
         self.cache_key = (
@@ -117,52 +155,42 @@ class Comparison:
         require(str(item.get("rarity", "")).lower() == req["rarity"])
         if req["rarity"] == "unique":
             require(item.get("name") == req["name"])
-        explicit = item.get("explicitMods", [])
-        require(isinstance(explicit, list))
         extra = False
         seen = set()
-        different = set()
-        for mod in explicit:
-            require(isinstance(mod, dict))
-            domain = mod.get("domain")
-            if domain != "explicit" and not (
-                self.spread and domain in ("crafted", "desecrated", "fractured")
-            ):
-                continue
-            m = re.fullmatch(
-                rf"(?:stat\.)?{domain}\.stat_([0-9]{{1,10}})", mod.get("hash") or ""
-            )
-            if not m:
-                continue
-            key = "x" + m[1]
-            if domain == "explicit":
-                seen.add(key)
-            else:
-                different.add(key)
-            value = re.search(r"(?<![-\d])\d+(?:\.\d+)?", mod.get("description") or "")
+        for key, text in _modifiers(item):
+            seen.add(key)
+            canonical = "x" + key[1:]
+            before = self.values.get(key, 0)
+            value = re.search(r"(?<![-\d])\d+(?:\.\d+)?", text)
             if not value:
                 continue
             value = float(value[0])
-            before = self.values.get(key, 0)
-            if key in self.service.vocab.level_keys and value > before:
+            levels = self.service.vocab.level_keys
+            if (key in levels or canonical in levels) and value > before:
                 extra = True
-            if key == _SPEED and (
+            if canonical == _SPEED and (
                 self.target.item.group == "jewel" or self.target.item.slot == "鞋子"
             ):
                 extra |= value > before
-            if key == _CAST and before:
+            if canonical == _CAST and before:
                 extra |= value > max(1.35 * before, before + 5)
-        # Missing or misclassified stat provenance is not evidence of a match.
-        required = {k for k in self.fields if k.startswith("x")}
-        require(required <= seen | different)
-        if required & different:
+        required = {k for k in self.fields if domain_of(k)}
+        missing = required - seen
+        require({k[1:] for k in missing} <= {k[1:] for k in seen})
+        if missing:
             return "otherDomain"
+        for key in required:
+            if self.rolls[key].source:
+                n = _number(item, key, flat=self.rolls[key].flat)
+                require(n is not None and n >= self.fields[key])
         return "extra" if extra else ""
 
     def better(self, item):
         # Compare against the original, unrelaxed condition set, even when
         # the current round is broader. Never use unknown evidence as a cap.
         if self.target.steps[0].get("role") == "reference":
+            return False
+        if any(r.source and r.key not in self.fields for r in self.rolls.values()):
             return False
         improved = False
         for f in self.target.steps[0]["filters"]:
@@ -180,7 +208,7 @@ class Comparison:
                 n = sum(known) if len(known) >= 2 else None
             else:
                 n = _number(item, key, flat=roll.flat)
-                if key.startswith("x"):
+                if domain_of(key):
                     # Integer trade minima may round down. Compare actual
                     # values (including both endpoints) for a ceiling.
                     raw = [float(m[1]) for m in NUMBER.finditer(roll.line)]

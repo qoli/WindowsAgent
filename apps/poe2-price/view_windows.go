@@ -90,8 +90,8 @@ func frontDimensions(s Session) (int32, int32) {
 	}
 	height := int32(firstRow + footerH)
 	if v := s.Card.appraisal; v != nil && len(v.Rounds) > 0 {
-		for _, r := range v.Rounds {
-			height += r.layout(r.RequestID == v.SelectedRequestID).height()
+		for _, r := range v.displayRows() {
+			height += r.layout(r.RequestID == v.SelectedRequestID || r.RequestID == v.ComparisonOnlyID).height()
 		}
 	} else {
 		height += singleLayout(s.Card).height()
@@ -218,7 +218,9 @@ func summaryLayout(card Card) summaryQuote {
 		for _, r := range card.appraisal.Rounds {
 			if r.RequestID == card.appraisal.SelectedRequestID {
 				detail = r.Change + "  ·  " + r.Detail
-				if r.Comparable < 5 {
+				if len(r.Versions) > 1 {
+					label += "  ·  分幣掛價"
+				} else if r.Comparable < 5 {
 					label += "  ·  樣本少"
 				} else if len(r.Uncapped) > 0 {
 					label += "  ·  較優掛價封頂"
@@ -358,8 +360,8 @@ func (c canvas) drawAppraisal(card Card) {
 	const captionLeft, priceLeft = 121, 352
 	v := card.appraisal
 	y := int32(firstRow)
-	for i, r := range v.Rounds {
-		row := r.layout(r.RequestID == v.SelectedRequestID)
+	for i, r := range v.displayRows() {
+		row := r.layout(r.RequestID == v.SelectedRequestID || r.RequestID == v.ComparisonOnlyID)
 		if i > 0 {
 			c.box(textLeft, y-5, lineW, 1, 0x302f2e)
 		}
@@ -380,9 +382,13 @@ func (c canvas) drawAppraisal(card Card) {
 			weight = 500
 		}
 		c.text(textLeft, y, captionLeft-textLeft-8, row.priceHeight, 20, 700, labelColor, label, win.DT_LEFT)
-		c.text(captionLeft, y, priceLeft-captionLeft-10, row.priceHeight, 18, 500, 0xd3cdc5, r.caption(), win.DT_LEFT)
 		yy := y
-		for _, price := range row.prices {
+		for j, price := range row.prices {
+			captionColor := uint32(0xd3cdc5)
+			if strings.Contains(row.captions[j], "價差大") {
+				captionColor = 0xffbc83
+			}
+			c.text(captionLeft, yy, priceLeft-captionLeft-10, row.priceHeight, 18, 500, captionColor, row.captions[j], win.DT_LEFT)
 			c.text(priceLeft, yy, textRight-priceLeft, row.priceHeight, row.priceSize, weight, priceColor, priceLine(price), win.DT_RIGHT)
 			yy += row.priceHeight
 		}

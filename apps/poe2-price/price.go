@@ -318,12 +318,7 @@ func (r Response) price(it Item, blurb string) Card {
 		}
 	}
 	parts := summarize(r.Offers)
-	const delim = "   ·   "
-	s := strings.Join(parts, delim)
-	if len(parts) > 3 || len(parts) > 1 && len([]rune(s)) > 43 {
-		middle := (len(parts) + 1) / 2
-		s = strings.Join(parts[:middle], delim) + "\n" + strings.Join(parts[middle:], delim)
-	}
+	s := strings.Join(parts, "\n")
 	note := fmt.Sprintf("官方市集  ·  取 %d / %d 筆  ·  非成交價", len(r.Offers), r.Total)
 	if r.Partial {
 		note += "  ·  樣本不全"

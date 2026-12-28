@@ -19,7 +19,7 @@ CODES = set(
     """level speed spirit pdps dps crit aps ally minion presence cast spell_crit
 spell extra flat attack_speed attack critical penetration projectile damage mark ailment
 mechanic life defence guard conversion chaos res all_res resist mana regen attributes
-rarity flask sustain incidental unknown""".split()
+rarity flask sustain incidental unknown arrow surpassing craft_slot component""".split()
 )
 PANEL = {
     "dps": "dps",
@@ -56,6 +56,12 @@ def kind(roll):
     if roll.key in PANEL:
         return PANEL[roll.key]
     t = roll.template
+    if t == "弓的攻擊額外發射#支箭矢":
+        return "arrow"
+    if t == "弓攻擊擁有#%滿溢機率發射一個額外投射物":
+        return "surpassing"
+    if t == "可以有#個額外工藝詞綴":
+        return "craft_slot"
     if roll.level:
         return "level"
     if any(word in t for word in DROP):
@@ -250,7 +256,12 @@ class WeightTable:
     def tier(self, item, roll):
         # Ordinary tiers are not unique ranges. An explicit value without its
         # brackets can match only a fixed-value tier in an advanced copy.
-        if item.unique or not item.advanced or roll.key in PANEL:
+        if (
+            item.unique
+            or not item.advanced
+            or roll.key in PANEL
+            or roll.source in ("rune", "crafted")
+        ):
             return 0, 0
         ladders = self.families.get((item.pool, roll.template), ())
         if not ladders:
@@ -273,10 +284,23 @@ class WeightTable:
 
     def rank(self, item, roll):
         role = kind(roll)
+        if (
+            roll.source
+            and column(item) == "攻擊武器"
+            and (
+                roll.flat or role == "attack_speed" or roll.template == "增加#%物理傷害"
+            )
+            and any(r.key in ("pdps", "edps", "dps") for r in item.rolls)
+        ):
+            role = "component"
         base = self.scores[role][column(item)]
-        if not item.unique and role not in ("unknown", "incidental"):
+        if (
+            not item.unique
+            and roll.source not in ("rune", "crafted")
+            and role not in ("unknown", "incidental", "component")
+        ):
             base = self.overrides.get((item.pool, roll.template), base)
-        if item.unique and not RANGE.search(roll.line):
+        if item.unique and not roll.source and not RANGE.search(roll.line):
             return Rank(role, base, 0)
         tier, bonus = self.tier(item, roll)
         return Rank(role, base, base + bonus if base else 0, tier)

@@ -72,33 +72,54 @@ def jewel_index(data):
 
 def appraisal_index(data, entries):
     """Compile shared templates. Only the Mac resolves market stat IDs."""
-    official = {
-        x["id"]: x["text"]
-        for group in json.loads(data["data/poe2/trade/intl/stats.json"])["result"]
-        if group["id"] == "explicit"
-        for x in group["entries"]
-        if not x.get("option")
-    }
     classes = {}
     for x in entries:
         category = (x.get("craftable") or {}).get("category")
         if x.get("namespace") == "ITEM" and category and x.get("refName"):
             classes.setdefault(x["refName"], set()).add(category)
+    lines = [
+        json.loads(line)
+        for line in data["data/poe2/cmn-Hant/stats.ndjson"].splitlines()
+        if line
+    ]
+    groups = json.loads(data["data/poe2/trade/intl/stats.json"])["result"]
+    domains = {
+        group["id"]: modifier_index(group["id"], group["entries"], lines)
+        for group in groups
+        if group["id"] in ("explicit", "crafted", "fractured", "rune")
+    }
+    return {
+        "revision": COMMIT,
+        "categories": {k: next(iter(v)) for k, v in classes.items() if len(v) == 1},
+        "modifiers": domains.pop("explicit"),
+        "sources": domains,
+    }
+
+
+def modifier_index(domain, entries, lines):
+    """A shared number across trade groups is not proof a group supports a stat."""
+    official = {x["id"]: x["text"] for x in entries if not x.get("option")}
     pool = {}
-    for line in data["data/poe2/cmn-Hant/stats.ndjson"].splitlines():
-        if not line:
-            continue
-        entry = json.loads(line)
+    for entry in lines:
         trade = entry.get("trade") or {}
-        ids = (trade.get("ids") or {}).get("explicit") or []
+        ids = (trade.get("ids") or {}).get(domain) or []
         ref = entry.get("ref") or ""
         if (
             not ids
             or set(trade) != {"ids"}
             or entry.get("better") != 1
-            or any(not re.fullmatch(r"explicit\.stat_[0-9]{1,10}", i) for i in ids)
+            or any(not re.fullmatch(rf"{domain}\.stat_[0-9]{{1,10}}", i) for i in ids)
         ):
             continue
+        # The pinned Hant entry still uses an older English name. Verify
+        # both texts AND the exact rune ID before admitting this alias.
+        if (
+            ids == ["rune.stat_2463230181"]
+            and ref == "#% Surpassing chance to fire an additional Arrow"
+            and official.get(ids[0])
+            == "Bow Attacks have #% Surpassing chance to fire an additional Projectile"
+        ):
+            ref = official[ids[0]]
         stats = [i for i in ids if official.get(i) == ref]
         local = [i for i in ids if official.get(i) == ref + " (Local)"]
         # The two Spirit entries have the same intl text. The non-weapon
@@ -115,6 +136,8 @@ def appraisal_index(data, entries):
                 continue
             template = "".join(unicodedata.normalize("NFKC", m["string"]).split())
             template = template.replace("+#", "#")
+            if domain != "explicit":
+                template = template.replace("、", ",")
             # Two rolls are admitted only for damage ranges. Their protocol
             # value is the mean, never a bare minimum-hit value.
             if (
@@ -136,14 +159,10 @@ def appraisal_index(data, entries):
                 (stats[0], local[0] if local else "", ref)
             )
     return {
-        "revision": COMMIT,
-        "categories": {k: next(iter(v)) for k, v in classes.items() if len(v) == 1},
-        "modifiers": {
-            k: {"stat": s, "local": loc, "ref": ref}
-            for k, v in pool.items()
-            if len(v) == 1
-            for s, loc, ref in v
-        },
+        k: {"stat": s, "local": loc, "ref": ref}
+        for k, v in pool.items()
+        if len(v) == 1
+        for s, loc, ref in v
     }
 
 
@@ -185,7 +204,10 @@ def prepare(source, dest):
         raise ValueError("Unexpectedly small index")
     dest.mkdir(exist_ok=True, parents=True)
     vocabulary = appraisal_index(data, entries)
-    if len(vocabulary["modifiers"]) < 250:
+    if len(vocabulary["modifiers"]) < 250 or any(
+        not vocabulary["sources"].get(domain)
+        for domain in ("crafted", "fractured", "rune")
+    ):
         raise ValueError("Incomplete appraisal vocabulary")
     (dest / "appraisal.json").write_text(
         json.dumps(vocabulary, ensure_ascii=False, sort_keys=True), encoding="utf8"

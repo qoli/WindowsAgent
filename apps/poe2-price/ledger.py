@@ -417,7 +417,11 @@ class Ledger:
     def reviewed(self, token, at, details):
         """Independently reproduce the display band in the observed currency epoch."""
         plan = details.get("planId")
-        spread = details.get("strategy") in ("buyer-v2", "affix-weights-v1")
+        spread = details.get("strategy") in (
+            "buyer-v2",
+            "affix-weights-v1",
+            "affix-weights-v2",
+        )
         offers = details.get("offers") or []
         sampled = details.get("sampledAt")
         reused = details.get("reused", False)
@@ -426,7 +430,8 @@ class Ledger:
             or not ID.fullmatch(plan)
             or not isinstance(offers, list)
             or len(offers) > (10 if spread else 5)
-            or details.get("strategy", "") not in ("", "buyer-v2", "affix-weights-v1")
+            or details.get("strategy", "")
+            not in ("", "buyer-v2", "affix-weights-v1", "affix-weights-v2")
             or type(reused) is not bool
             or (
                 sampled is not None
@@ -597,6 +602,9 @@ class Ledger:
              WHERE league=? AND source=? AND item_key=? AND outcome='priced'
              AND item_key IS NOT NULL AND check_id<>? AND display_us BETWEEN ? AND ?
              AND ((coalesce(provider,'') NOT LIKE '智能比價%' AND coalesce(provider,'') NOT LIKE '詞綴比價%') OR a.sampled_us BETWEEN ? AND ?)
+             AND (coalesce(provider,'') NOT LIKE '詞綴比價%' OR EXISTS (
+                 SELECT 1 FROM responses p WHERE p.event_id=s.response_id
+                 AND json_extract(p.details_json,'$.strategy')='affix-weights-v2'))
              AND coalesce(rarity,'')<>'quest' AND price IS NOT NULL AND title IS NOT NULL
              ORDER BY display_us DESC,observed_us DESC,check_id DESC LIMIT 1""",
             (

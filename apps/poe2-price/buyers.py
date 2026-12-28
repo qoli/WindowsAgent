@@ -3,7 +3,7 @@
 from itertools import combinations
 import math
 
-from appraisal import Roll, WEAPON_METRICS, protected, require
+from appraisal import MAX_SOURCES, Roll, WEAPON_METRICS, protected, require
 from weights import RANGE
 
 
@@ -55,15 +55,25 @@ def panel_rolls(rolls, group, category, metrics):
                     require(metrics[key] <= 100)
                     rolls.append(_panel(key, metrics[key]))
     if group in ("accessory", "armour"):
-        elemental = [r for r in rolls if r.template in _RESISTS]
+        elemental = [r for r in rolls if not r.source and r.template in _RESISTS]
         if len(elemental) >= 2:
             # Count only independently verified, distinct explicit rolls.
             # A rune or a resistance from a comparison panel cannot inflate it.
-            rolls[:] = [r for r in rolls if r.template not in _RESISTS]
+            rolls[:] = [r for r in rolls if r.source or r.template not in _RESISTS]
             rolls.append(_panel("res", sum(r.value for r in elemental)))
 
 
-_ATTACK = {"flat", "attack_speed", "attack", "aps", "dps", "pdps", "projectile"}
+_ATTACK = {
+    "arrow",
+    "surpassing",
+    "flat",
+    "attack_speed",
+    "attack",
+    "aps",
+    "dps",
+    "pdps",
+    "projectile",
+}
 _SPELL = {"cast", "spell", "spell_crit"}
 _OFFENSE = (
     _ATTACK
@@ -278,8 +288,8 @@ def tighten(item, strict, relaxed):
         middle[key] = round(n, 3) if key in WEAPON_METRICS else math.floor(n + 0.5)
     if middle == original or middle == mins:
         return None
-    detail = "  ".join(by_key[k].condition(n) for k, n in middle.items())
-    if len(detail) > 80:
+    detail = _conditions([(by_key[k], n) for k, n in middle.items()])
+    if len(detail) > (112 if any(by_key[k].source for k in middle) else 80):
         return None
     return dict(
         change="收緊數值",
@@ -293,6 +303,7 @@ def _minimum(r, stage):
     if (
         not stage
         or r.level
+        or r.source == "rune"
         or r.key in ("crit", "aps")
         or r.template == "增加#%移動速度"
     ):
@@ -308,6 +319,78 @@ def _minimum(r, stage):
     return max(1, min(r.value - 1, math.floor(r.value * factor + 0.5)))
 
 
+# Source-qualified stats are independent constraints. A fractured damage
+# prefix and a crafted level must not consume the weapon panel's own budget.
+_SHORT = {
+    "dps": "總DPS",
+    "pdps": "物DPS",
+    "edps": "元DPS",
+    "crit": "暴擊",
+    "aps": "攻速",
+}
+
+
+def _conditions(rolls):
+    if not any(r.source for r, _ in rolls):
+        return "  ".join(r.condition(n) for r, n in rolls)
+    return "  ".join(
+        f"{_SHORT[r.key]}≥{n}{r.unit}" if r.key in _SHORT else r.condition(n)
+        for r, n in rolls
+    )
+
+
+def _source_groups(item, table, full):
+    by_id = dict(enumerate(item.rolls, 1))
+    ranks = {i: table.rank(item, r) for i, r in by_id.items() if r.source}
+    if any(not rank.score and rank.role != "incidental" for rank in ranks.values()):
+        return (), ()
+    required = [i for i, rank in ranks.items() if rank.score]
+    if not required or len(required) > MAX_SOURCES:
+        return (), ()
+    ordinary = [i for i in full if i not in ranks]
+    if len(ordinary) < 4 and any(by_id[i].key in _DAMAGE for i in ordinary):
+        ordinary.extend(
+            i for i, r in by_id.items() if r.key == "aps" and i not in ordinary
+        )
+    required.sort(key=lambda i: (-ranks[i].score, by_id[i].key))
+    strict = tuple(ordinary + required)
+    # The original buyer group, protected pairs and high-impact mechanics
+    # survive even the comparison-only stage. Never relax to a bare panel.
+    keep = set(full) | protected(item)
+    keep.update(i for i in required if ranks[i].base >= 95)
+    if not keep.intersection(required):
+        keep.add(required[0])
+    broad = tuple(ordinary + [i for i in required if i in keep])
+    return strict, broad
+
+
+def _source_plan(item, table, full, step):
+    strict, broad = _source_groups(item, table, full)
+    if not strict:
+        return []
+    first = step(strict, 0, "原值")
+    if len(first["detail"]) > 112:
+        return []
+    if len(strict) == 1 and not item.unique:
+        return [dict(first, role="reference", change="單詞參考")]
+    steps = [first]
+    for stage in (1, 2):
+        if stage == 2 and strict != broad:
+            lost = [item.rolls[i - 1].label for i in strict if i not in broad]
+            change = "不限" + "、".join(lost)
+            if len(change) > 24:
+                change = f"放寬 {len(lost)} 項，僅供比較"
+            candidate = step(broad, 1, change)
+        else:
+            candidate = step(strict, stage, "微調" if stage == 1 else "放寬數值")
+        if (
+            candidate["filters"] != steps[-1]["filters"]
+            and len(candidate["detail"]) <= 112
+        ):
+            steps.append(candidate)
+    return steps
+
+
 def buyer_plan(item, table):
     full, more, subset = candidates(item, table)
     if not full:
@@ -316,10 +399,18 @@ def buyer_plan(item, table):
     def step(group, stage, label):
         rolls = [(item.rolls[i - 1], _minimum(item.rolls[i - 1], stage)) for i in group]
         return dict(
-            detail="  ".join(r.condition(n) for r, n in rolls),
+            detail=_conditions(rolls),
             change=label,
             filters=[dict(key=r.key, min=n) for r, n in rolls],
         )
+
+    if any(r.source and table.rank(item, r).role != "incidental" for r in item.rolls):
+        if item.unique and not any(
+            not r.source and RANGE.search(r.line) and table.rank(item, r).score
+            for r in item.rolls
+        ):
+            return []
+        return _source_plan(item, table, full, step)
 
     first = step(full, 0, "原值")
     if not item.unique and len(full) == 1:

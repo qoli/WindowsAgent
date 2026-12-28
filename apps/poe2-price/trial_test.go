@@ -25,7 +25,7 @@ func TestTrialPrice(t *testing.T) {
 		prices    []Offer
 		want      string
 	}{
-		{coinText, "Djinn Barya", trialSpec{28, 1, ""}, append(sampleOffers("regal", 1), sampleOffers("exalted", 1, 1, 1, 1)...), "≈ 1 E"},
+		{coinText, "Djinn Barya", trialSpec{28, 1, ""}, append(sampleOffers("regal", 1), sampleOffers("exalted", 1, 1, 1, 1)...), "1 R  (1 筆)\n1 E  (4 筆)"},
 		{ultimatumText, "Inscribed Ultimatum", trialSpec{54, 4, ""}, sampleOffers("exalted", 1, 1, 1, 2, 2), "≈ 1–2 E"},
 		{highTrialText, "Inscribed Ultimatum", trialSpec{80, 10, "Deadly"}, sampleOffers("exalted", 3, 3, 3), "3 崇高石 ×3"},
 		{"Item Class: Trial Coins\nRarity: Currency\nDjinn Barya\n--------\nArea Level: 80\nNumber of Trials: 4\n--------\nItem Level: 81", "Djinn Barya", trialSpec{80, 4, ""}, sampleOffers("exalted", 2, 3, 3, 3, 4), "≈ 3 E"},
@@ -48,7 +48,7 @@ func TestTrialPrice(t *testing.T) {
 			if card.Notice || card.Source != "試煉比價" || card.Price != tc.want || card.Detail != tc.spec.detail() || card.appraisal == nil || card.appraisal.SelectedRequestID == "" || len(card.appraisal.Rounds) != 1 {
 				t.Fatal(card)
 			}
-			if len(tc.prices) == 5 && !strings.Contains(card.Reference, "原幣掛價") {
+			if len(tc.prices) == 5 && len(card.appraisal.Rounds[0].Versions) == 1 && !strings.Contains(card.Reference, "原幣掛價") {
 				t.Fatal("raw prices missing", card)
 			}
 		})

@@ -50,7 +50,7 @@ func TestProjectHistory(t *testing.T) {
 		}
 		it, parsed := parseWithIndex(record.Raw, index)
 		target, eligible := e.smartTarget(it)
-		if !parsed || !eligible || target.Base == "" || it.affixes == nil ||
+		if !parsed || !eligible || target.Base == "" || it.affixes == nil || it.missingSource ||
 			(it.Rarity == "unique" && !it.Advanced && !hasRollRanges(it.affixes)) {
 			continue
 		}

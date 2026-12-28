@@ -17,6 +17,7 @@ import (
 type Item struct {
 	trial                             *trialSpec
 	affixes                           []appraisalLine
+	missingSource                     bool
 	itemKey, location                 string
 	visibleStats                      []string
 	jewel                             []jewelMod
@@ -200,7 +201,7 @@ func parseWithIndex(text string, index modifierIndex) (Item, bool) {
 		}
 	}
 	if index != nil && appraisalRarity(it) {
-		it.affixes = index.numericAffixes(lines[idx+1:], it.Advanced)
+		it.affixes, it.missingSource = index.project(lines[idx+1:], it.Advanced)
 	}
 	return it, true
 }
@@ -357,7 +358,11 @@ func summarize(xs []Offer) []string {
 		if amounts[len(amounts)-1] != amounts[0] {
 			s += "–" + fmtNum(amounts[len(amounts)-1])
 		}
-		s += " " + currencyName(currency)
+		if currency == "chaos" {
+			s += " C"
+		} else {
+			s += " " + currencyName(currency)
+		}
 		if len(amounts) > 1 {
 			s += fmt.Sprintf(" (%d筆)", len(amounts))
 		}

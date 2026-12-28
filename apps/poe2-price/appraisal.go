@@ -45,6 +45,10 @@ func (e *Engine) appraise(ctx context.Context, it Item, target Request, saved Ca
 			return view.card(it, "", reference)
 		}
 	}
+	if it.missingSource {
+		view.Reason = "SOURCE"
+		return view.card(it, "", reference)
+	}
 	if it.affixes == nil {
 		view.Reason = "REQUEST"
 		if e.templates == nil {

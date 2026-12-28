@@ -159,7 +159,7 @@ func trialQuote(it Item, req Request, reply Response, event map[string]any) Card
 	}
 	card := v.card(it, "", "")
 	card.Source = "試煉比價"
-	if row.LowD > 0 {
+	if row.LowD > 0 && len(row.Versions) == 1 {
 		card.Reference = "原幣掛價  ·  " + nativePrices(reply.Offers)
 	}
 	if row.Partial {

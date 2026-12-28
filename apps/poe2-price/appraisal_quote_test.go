@@ -29,12 +29,12 @@ func TestSmartBandRawOrderAndUnits(t *testing.T) {
 		return r
 	}
 	r := project(mixed, rates)
-	if math.Abs(r.LowD-.04285) > 1e-9 || math.Abs(r.HighD-.11256) > 1e-9 || r.Price != "≈ 15.23–40 E" {
+	if math.Abs(r.LowD-.04285) > 1e-9 || math.Abs(r.HighD-.11256) > 1e-9 || r.Price != "1 D  (1 筆)\n2 C、1 C  (2 筆)\n1 V  (1 筆)\n40 E  (1 筆)" {
 		t.Fatal(r)
 	}
 	crown := append(sampleOffers("regal", 1, 1), sampleOffers("exalted", 1, 1, 1)...)
 	r = project(crown, rates)
-	if r.Price != "≈ 0.95–1 E" || r.LowD != .002668 || r.HighD != .002814 {
+	if r.Price != "1 R  (2 筆)\n1 E  (3 筆)" || r.LowD != .002668 || r.HighD != .002814 {
 		t.Fatal("E display lost D", r)
 	}
 	r = project(sampleOffers("divine", .4, .7, .8, 1, 200), rates)
@@ -46,11 +46,11 @@ func TestSmartBandRawOrderAndUnits(t *testing.T) {
 		t.Fatal("outlier included", r)
 	}
 	r = project(sampleOffers("regal", 1, 1, 1, 1, 20), map[string]float64{"regal": .002668})
-	if !strings.HasSuffix(r.Price, " D") || r.LowD <= 0 {
+	if r.Price != "≈ 1 R" || r.LowD <= 0 {
 		t.Fatal("unverified E rate used")
 	}
 	r = project(mixed, nil)
-	if r.LowD != 0 || !strings.Contains(r.Price, "1 D、2 C、1 V、40 E、1 C") || !strings.Contains(r.caption(), "缺匯率") {
+	if r.LowD != 0 || len(r.Versions) != 4 || !strings.Contains(r.Price, "2 C、1 C") || !strings.Contains(r.caption(), "缺匯率") {
 		t.Fatal("missing FX", r)
 	}
 	mixed[0].Extra = true
@@ -67,7 +67,7 @@ func TestSmartBandRawOrderAndUnits(t *testing.T) {
 	}
 	for _, id := range []string{"aug", "alch", "transmute"} {
 		r = project(sampleOffers(id, 1, 1, 1, 1, 1), rates)
-		if r.LowD != rates[id] || r.HighD != rates[id] || !strings.HasSuffix(r.Price, " E") {
+		if r.LowD != rates[id] || r.HighD != rates[id] || !strings.HasSuffix(r.Price, " "+shortCurrencies[id]) {
 			t.Error("exact ID not retained", r)
 		}
 	}
@@ -105,7 +105,7 @@ func TestSmartMarkJewelBeatsBroadPrice(t *testing.T) {
 		projectRound(plan[2], appraisalRoundRequest{ID: "broad", Round: 3}, Response{Total: 3902, Offers: sampleOffers("exalted", 1, 1, 1, 1, 2)}, rates),
 	}}
 	c := v.card(Item{}, "", "")
-	if c.Notice || c.appraisal.SelectedRequestID != "mark" || c.Price != "1 V、1 C、2 C、40 E" || !strings.Contains(c.Detail, "印記效果") {
+	if c.Notice || c.appraisal.SelectedRequestID != "mark" || c.Price != "1 V  (1 筆)\n1 C、2 C  (2 筆)\n40 E  (1 筆)" || !strings.Contains(c.Detail, "印記效果") {
 		t.Fatal("a cheaper group replaced the original comparison", c)
 	}
 	for _, n := range []int{1, 2, 3, 4} {

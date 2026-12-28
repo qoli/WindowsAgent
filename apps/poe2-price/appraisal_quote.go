@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"math"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -14,29 +13,30 @@ import (
 // from a single official query and the exchange table observed at that time.
 type appraisalRound struct {
 	appraisalStep
-	Strategy       string    `json:"strategy,omitempty"`
-	Window         int       `json:"window,omitempty"`
-	Ranks          []int     `json:"ranks,omitempty"`
-	Repeated       int       `json:"repeated,omitempty"`
-	OtherDomain    int       `json:"otherDomain,omitempty"`
-	UnknownSellers int       `json:"unknownSellers,omitempty"`
-	RequestID      string    `json:"requestId"`
-	Attempt        int       `json:"attempt"`
-	Total          int       `json:"total"`
-	Sampled        int       `json:"sampled"`
-	Examined       int       `json:"examined,omitempty"`
-	Comparable     int       `json:"comparable"`
-	SampledAt      int64     `json:"sampledAt,omitempty"`
-	Reused         bool      `json:"reused"`
-	Partial        bool      `json:"partial"`
-	Error          string    `json:"error,omitempty"`
-	Wait           int       `json:"wait,omitempty"`
-	Price          string    `json:"price"`
-	LowD           float64   `json:"lowD,omitempty"`
-	MedianD        float64   `json:"medianD,omitempty"`
-	HighD          float64   `json:"highD,omitempty"`
-	CeilingD       float64   `json:"ceilingD,omitempty"`
-	Uncapped       []float64 `json:"uncapped,omitempty"`
+	Strategy       string          `json:"strategy,omitempty"`
+	Window         int             `json:"window,omitempty"`
+	Ranks          []int           `json:"ranks,omitempty"`
+	Repeated       int             `json:"repeated,omitempty"`
+	OtherDomain    int             `json:"otherDomain,omitempty"`
+	UnknownSellers int             `json:"unknownSellers,omitempty"`
+	RequestID      string          `json:"requestId"`
+	Attempt        int             `json:"attempt"`
+	Total          int             `json:"total"`
+	Sampled        int             `json:"sampled"`
+	Examined       int             `json:"examined,omitempty"`
+	Comparable     int             `json:"comparable"`
+	SampledAt      int64           `json:"sampledAt,omitempty"`
+	Reused         bool            `json:"reused"`
+	Partial        bool            `json:"partial"`
+	Error          string          `json:"error,omitempty"`
+	Wait           int             `json:"wait,omitempty"`
+	Price          string          `json:"price"`
+	Versions       []currencyQuote `json:"versions,omitempty"`
+	LowD           float64         `json:"lowD,omitempty"`
+	MedianD        float64         `json:"medianD,omitempty"`
+	HighD          float64         `json:"highD,omitempty"`
+	CeilingD       float64         `json:"ceilingD,omitempty"`
+	Uncapped       []float64       `json:"uncapped,omitempty"`
 }
 
 type appraisalView struct {
@@ -54,6 +54,10 @@ var shortCurrencies = map[string]string{
 }
 
 func nativePrices(offers []Offer) string {
+	return formatAsks(offers, false)
+}
+
+func formatAsks(offers []Offer, compact bool) string {
 	// Coalesce equal asks, never turn a sparse sample into a min-max range.
 	var order []Offer
 	counts := make(map[Offer]int)
@@ -67,11 +71,11 @@ func nativePrices(offers []Offer) string {
 	parts := make([]string, 0, len(order))
 	for _, o := range order {
 		unit := currencyName(o.Currency)
-		if short := shortCurrencies[o.Currency]; short != "" && len(order) > 2 {
-			unit = short
+		if compact || len(order) > 2 || o.Currency == "chaos" {
+			unit = shortUnit(o.Currency)
 		}
 		s := strconv.FormatFloat(o.Amount, 'f', -1, 64) + " " + unit
-		if counts[o] > 1 {
+		if counts[o] > 1 && !(compact && len(order) == 1) {
 			s += fmt.Sprintf(" ×%d", counts[o])
 		}
 		parts = append(parts, s)
@@ -85,14 +89,6 @@ func bandAmount(n float64) string {
 		return strconv.FormatFloat(n, 'f', 0, 64)
 	}
 	return decimal(n, max(2, min(10, 1-int(math.Floor(math.Log10(n))))))
-}
-
-// Linear interpolation on the sorted comparable sample. With five listings
-// this is exactly the second, third and fourth observations of the old band.
-func quartile(values []float64, quarter int) float64 {
-	n := (len(values) - 1) * quarter
-	i := n / 4
-	return values[i] + (values[i+1]-values[i])*float64(n%4)/4
 }
 
 func projectRound(step appraisalStep, req appraisalRoundRequest, r Response, rates map[string]float64) appraisalRound {
@@ -122,58 +118,16 @@ func projectRound(step appraisalStep, req appraisalRoundRequest, r Response, rat
 		row.Price = "無符合掛單"
 	case row.Comparable == 0:
 		row.Price = "無可比掛單，未採用"
-	case row.Comparable < 5:
-		row.Price = nativePrices(comparable)
 	default:
-		var values, better []float64
-		for _, o := range comparable {
-			fx := rates[o.Currency]
-			if o.Currency == "divine" {
-				fx = 1
-			}
-			n := o.Amount * fx
-			if !(n > 0) || math.IsInf(n, 0) {
-				if len(comparable) > 5 {
-					row.Price = nativePrices(comparable[:4]) + fmt.Sprintf(" 等%d筆", len(comparable))
-				} else {
-					row.Price = nativePrices(comparable)
-				}
-				return row
-			}
-			values = append(values, n)
-			if o.Better && r.Strategy == buyerStrategy {
-				better = append(better, n)
+		row.Versions, row.Price = currencyQuotes(comparable, r.Strategy == buyerStrategy)
+		// A price in D is still needed by the ledger. It does not choose
+		// a display currency or supply missing samples for a native band.
+		if len(comparable) >= 5 {
+			if b, ok := sampleBand(comparable, r.Strategy == buyerStrategy, rates, true); ok {
+				row.LowD, row.MedianD, row.HighD = b.low, b.mid, b.high
+				row.CeilingD, row.Uncapped = b.ceiling, b.uncapped
 			}
 		}
-		sort.Float64s(values)
-		row.LowD, row.MedianD, row.HighD = quartile(values, 1), quartile(values, 2), quartile(values, 3)
-		// Require two different sellers with improvements on the original
-		// conditions. One unusually low ask cannot set the ceiling.
-		if len(better) >= 2 {
-			sort.Float64s(better)
-			row.CeilingD = better[1]
-			if row.CeilingD < row.HighD {
-				row.Uncapped = []float64{row.LowD, row.MedianD, row.HighD}
-				row.LowD = min(row.LowD, row.CeilingD)
-				row.MedianD = min(row.MedianD, row.CeilingD)
-				row.HighD = row.CeilingD
-			}
-		}
-		low, high, unit := row.LowD, row.HighD, " D"
-		if e := rates["exalted"]; row.HighD < 1 && e > 0 && e < 1e10 {
-			low, high, unit = low/e, high/e, " E"
-		}
-		a, b := bandAmount(low), bandAmount(high)
-		row.Price = "≈ " + a
-		if len(row.Uncapped) > 0 && row.LowD == row.HighD {
-			// When the cap is below the whole interquartile band, the only
-			// defensible result is a ceiling. Don't imply a precise price.
-			row.Price = "≤ " + a
-		}
-		if a != b {
-			row.Price += "–" + b
-		}
-		row.Price += unit
 	}
 	return row
 }
@@ -259,6 +213,8 @@ func appraisalError(code string, wait int) string {
 		return "沒有合適的詞綴組合"
 	case "NO_BASE":
 		return "基底或版本無法確認"
+	case "SOURCE":
+		return "工藝、破裂或符文效果未能核對，需複核"
 	case "VOCAB":
 		return "本機詞綴字典不可用"
 	case "ROLLS":
@@ -314,7 +270,7 @@ func (v appraisalView) card(it Item, progress, reference string) Card {
 			c.Notice = true
 			c.Price = "寬鬆參考  ·  " + chosen.Price
 			c.Detail = chosen.Detail
-			c.Note = "缺同組掛單，僅供比較"
+			c.Note = "缺同組掛單，僅供比較  ·  不納入估值"
 			if progress != "" {
 				c.Note = progress
 			} else if v.Reason != "" {
@@ -331,9 +287,15 @@ func (v appraisalView) card(it Item, progress, reference string) Card {
 			if len(chosen.Uncapped) > 0 {
 				c.Note = "依兩家較優條件的次低掛價封頂  ·  非成交價"
 			} else if chosen.LowD == 0 {
-				c.Note = "匯率不全  ·  僅列原幣掛價"
+				c.Note = "匯率不全  ·  顯示原幣，未納入估值"
 			} else if chosen.UnknownSellers > 0 {
 				c.Note = "部分賣家不明  ·  中間 50% 掛價  ·  需複核"
+			}
+		}
+		if len(chosen.Versions) > 1 {
+			c.Note = "各幣分開取樣  ·  不足 5 筆列原價  ·  非成交價"
+			if chosen.Comparable >= 5 && chosen.LowD == 0 {
+				c.Note = "各幣分開取樣  ·  匯率不全，未納入估值"
 			}
 		}
 		if chosen.Comparable < 5 {

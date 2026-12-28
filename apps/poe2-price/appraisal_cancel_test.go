@@ -139,7 +139,7 @@ func TestSmartIndexBoundaries(t *testing.T) {
 	if _, err := loadModifierIndex(dir); err == nil {
 		t.Fatal("missing vocabulary accepted")
 	}
-	const good = `{"revision":"7df7e0d468a8b220b6aaeb7d6af0507bb4c1290d","modifiers":{"#最大生命":{"stat":"explicit.stat_1"},"附加#至#物理傷害":{}}}`
+	const good = `{"revision":"7df7e0d468a8b220b6aaeb7d6af0507bb4c1290d","sources":{"crafted":{"#最大生命":{}},"fractured":{"#最大生命":{}},"rune":{"#最大生命":{}}},"modifiers":{"#最大生命":{"stat":"explicit.stat_1"},"附加#至#物理傷害":{}}}`
 	for _, bad := range []string{strings.Replace(good, "7df", "abc", 1), strings.Replace(good, "#最大生命", "文字", 1), strings.Replace(good, "#最大生命", "#價格:", 1), strings.Replace(good, "#最大生命", "###生命", 1)} {
 		if os.WriteFile(p, []byte(bad), 0600) != nil {
 			t.Fatal("test dictionary")

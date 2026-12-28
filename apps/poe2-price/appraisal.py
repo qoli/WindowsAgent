@@ -8,9 +8,24 @@ import re
 import time
 import unicodedata
 
-STRATEGY = "affix-weights-v1"
+STRATEGY = "affix-weights-v2"
 INDEX_REVISION = "7df7e0d468a8b220b6aaeb7d6af0507bb4c1290d"
-STAT = re.compile(r"explicit\.stat_[0-9]{1,10}")
+PREFIX = {"explicit": "x", "crafted": "c", "fractured": "f", "rune": "r"}
+DOMAIN = {p: d for d, p in PREFIX.items()}
+SOURCE_LABELS = {"crafted": "工藝", "fractured": "破裂", "rune": "符文"}
+STAT = re.compile(r"(explicit|crafted|fractured|rune)\.stat_([0-9]{1,10})")
+MODIFIER_KEY = re.compile(r"[xcfr][0-9]{1,10}")
+MAX_SOURCES = 6
+
+
+def domain_of(key):
+    return DOMAIN[key[0]] if MODIFIER_KEY.fullmatch(key) else None
+
+
+def trade_stat(key):
+    return DOMAIN[key[0]] + ".stat_" + key[1:]
+
+
 NUMBER = re.compile(r"\+?([0-9]{1,5}(?:\.[0-9]{1,3})?)(?:\(([0-9.]+)-([0-9.]+)\))?")
 _METRIC = {
     "ilvl",
@@ -83,6 +98,12 @@ _INCIDENTAL = {
     "每個被擊殺的敵人,獲得#魔力",
 }
 _LABELS = {
+    "#全部攻擊技能等級": "攻擊技能",
+    "增加#%攻擊元素傷害": "攻擊元素傷",
+    "可以有#個額外工藝詞綴": "工藝位",
+    "弓的攻擊額外發射#支箭矢": "額外箭",
+    "弓攻擊擁有#%滿溢機率發射一個額外投射物": "滿溢",
+    "增加#%護甲值,閃避和能量護盾": "三防",
     "#最大生命": "生命",
     "#最大魔力": "魔力",
     "增加#%移動速度": "跑速",
@@ -112,6 +133,11 @@ class Roll:
     line: str
     level: bool = False
     flat: bool = False
+
+    @property
+    def source(self):
+        domain = domain_of(self.key)
+        return domain if domain in SOURCE_LABELS else None
 
     def condition(self, minimum):
         return f"{self.label}≥{minimum}{self.unit}"
@@ -182,7 +208,9 @@ def _stat(spec, template, group, category):
     return spec["local" if local else "stat"]
 
 
-def _roll(index, text, group, category):
+def _roll(index, text, group, category, domain="explicit"):
+    if domain != "explicit":
+        text = text.replace("、", ",")
     parsed = _parse_line(text)
     if not parsed:
         return None
@@ -205,11 +233,13 @@ def _roll(index, text, group, category):
         label = label.replace("附加至", "").replace("傷害", "") + "均傷"
     if not label or len(label) > 16:
         return None
+    if domain != "explicit":
+        label = SOURCE_LABELS[domain] + label
     line = template
     for number in tokens:
         line = line.replace("#", number, 1)
     return Roll(
-        "x" + stat.split("_")[-1],
+        PREFIX[domain] + stat.split("_")[-1],
         label,
         value,
         "%" if "#%" in template else "",
@@ -236,17 +266,18 @@ class Vocabulary:
             for v in variants
             if v["Rarity"] == "unique"
         }
-        for k, spec in self.index.items():
-            require(
-                STAT.fullmatch(spec["stat"])
-                and (not spec["local"] or STAT.fullmatch(spec["local"]))
-            )
-            require(k.count("#") in (1, 2) and len(k) <= 48)
-        self.level_keys = {
-            "x" + v["stat"].split("_")[-1]
-            for v in self.index.values()
-            if "to Level of" in v["ref"]
-        }
+        self.sources = vocab["sources"]
+        require(self.sources.keys() == SOURCE_LABELS.keys())
+        self.level_keys = set()
+        for domain, entries in {"explicit": self.index, **self.sources}.items():
+            require(entries)
+            for k, spec in entries.items():
+                require(k.count("#") in (1, 2) and len(k) <= 48)
+                for stat in (spec["stat"], spec["local"] or spec["stat"]):
+                    m = STAT.fullmatch(stat)
+                    require(m and m[1] == domain)
+                    if "to Level of" in spec["ref"]:
+                        self.level_keys.add(PREFIX[domain] + m[2])
 
     @classmethod
     def load(cls, root, settings, bases, variants):
@@ -308,19 +339,28 @@ class Vocabulary:
             require(isinstance(row, dict) and set(row) == {"kind", "text"})
             kind, text = row["kind"], row["text"]
             require(
-                kind in ("plain", "explicit", "implicit")
+                (kind in ("plain", "explicit", "implicit") or kind in SOURCE_LABELS)
                 and isinstance(text, str)
                 and 0 < len(text) <= 180
                 and text.isprintable()
             )
-            require((kind == "plain") != req["advanced"])
-            if kind == "implicit":
-                continue
-            roll = _roll(self.index, text, group, category)
-            if roll and roll.template not in _INCIDENTAL:
+            if kind in SOURCE_LABELS:
+                # Only a tagged game copy can claim a special market domain.
+                # Never fall back to the explicit interpretation of a failed match.
+                require(req["source"] == "clipboard")
+                roll = _roll(self.sources[kind], text, group, category, kind)
+                require(roll is not None)
                 parsed.append(roll)
+            else:
+                require((kind == "plain") != req["advanced"])
+                if kind == "implicit":
+                    continue
+                roll = _roll(self.index, text, group, category)
+                if roll and roll.template not in _INCIDENTAL:
+                    parsed.append(roll)
         counts = Counter(r.key for r in parsed)
         # Resist accidentally adding two hybrid affixes or selecting only one.
+        require(all(counts[r.key] == 1 for r in parsed if r.source))
         rolls = [r for r in parsed if counts[r.key] == 1]
         if rarity != "unique":
             self._derived(rolls, group, category, metrics)
@@ -368,7 +408,7 @@ class Vocabulary:
         for key, (label, replaced) in replacements.items():
             n = int(metrics.get(key, 0))
             if 1 <= n <= 50000:
-                rolls[:] = [r for r in rolls if not replaced(r)]
+                rolls[:] = [r for r in rolls if r.source or not replaced(r)]
                 rolls.append(Roll(key, label, n, "", label + "#", label + str(n)))
 
 

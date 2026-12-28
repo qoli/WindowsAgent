@@ -320,6 +320,33 @@ class LedgerTests(unittest.TestCase):
             ),
         )
 
+    def test_weighted_cache_never_reuses_a_pre_source_price(self):
+        from appraisal import STRATEGY
+
+        self.add(
+            copy(1),
+            self.smart_display(provider="詞綴比價   ·   進階", price="≤ 179.81 E"),
+            self.spread_reply(2, strategy="affix-weights-v1"),
+        )
+
+        def cached():
+            return self.j.store.cached(
+                "Test", "clipboard", clipboard_key(RAW), micros(timestamp(10)), uid(10)
+            )
+
+        self.assertFalse(cached()["hit"])
+        self.assertEqual(self.one("select price from snapshots"), ("≤ 179.81 E",))
+        self.assertEqual(self.one("select count(*) from offers"), (10,))
+        another = self.spread_reply(3, strategy=STRATEGY, requestId=uid(103))
+        display = self.smart_display(
+            provider="詞綴比價   ·   進階",
+            price="10 C  (1 筆)\n≈ 5–11 D  (7 筆)",
+            selectedRequestId=uid(103),
+        )
+        display.update(id=uid(7), at=timestamp(7))
+        self.add(another, display)
+        self.assertEqual(cached()["price"], display["details"]["price"])
+
     def test_spread_caps_from_offers_and_preserves_original_rows(self):
         self.add(copy(1), self.smart_display(price="≤ 2 D"), self.spread_reply(2))
         self.assertEqual(

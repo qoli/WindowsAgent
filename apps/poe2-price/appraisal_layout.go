@@ -6,20 +6,82 @@ import (
 )
 
 // Reserve aligned, non-overlapping columns before measuring with the actual
-// Windows font. Leave a little extra room for full-width Chinese glyphs.
+// Windows font. Leave extra room for full-width Chinese glyphs.
 type appraisalLayout struct {
-	prices, conditions     []string
-	priceSize, priceHeight int32
-	stampWidth             int32
-	quoted                 bool
+	prices, captions, conditions []string
+	priceSize, priceHeight       int32
+	stampWidth                   int32
+	quoted                       bool
+}
+
+// Promote the selected quote on screen only. The ledger, source offers
+// and request order stay intact. Compare the remaining groups to the
+// promoted one so a repeated condition only has to be read once.
+func (v appraisalView) displayRows() []appraisalRound {
+	idx := -1
+	for i, r := range v.Rounds {
+		if r.Strategy == buyerStrategy && r.RequestID != "" && (r.RequestID == v.SelectedRequestID || r.RequestID == v.ComparisonOnlyID) {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return v.Rounds
+	}
+	main := v.Rounds[idx]
+	rows := []appraisalRound{main}
+	for i, r := range v.Rounds {
+		if i == idx {
+			continue
+		}
+		if detail, ok := r.difference(main); ok {
+			r.Detail = detail
+			if strings.HasPrefix(r.Change, "不限") {
+				r.Change = "放寬條件"
+			}
+		}
+		rows = append(rows, r)
+	}
+	return rows
+}
+
+// Only use the compact rendering when every displayed condition has
+// exactly one corresponding filter. Keep the full text on older plans.
+func (r appraisalRound) difference(main appraisalRound) (string, bool) {
+	old, newer := strings.Split(main.Detail, "  "), strings.Split(r.Detail, "  ")
+	if len(old) != len(main.Filters) || len(newer) != len(r.Filters) {
+		return "", false
+	}
+	mins := map[string]float64{}
+	for i, f := range main.Filters {
+		if !strings.Contains(old[i], "≥") {
+			return "", false
+		}
+		mins[f.Key] = f.Min
+	}
+	var changed []string
+	for i, f := range r.Filters {
+		if !strings.Contains(newer[i], "≥") {
+			return "", false
+		}
+		if n, ok := mins[f.Key]; !ok {
+			changed = append(changed, "加查"+newer[i])
+		} else if n != f.Min {
+			changed = append(changed, newer[i])
+		}
+		delete(mins, f.Key)
+	}
+	for i, f := range main.Filters {
+		if _, ok := mins[f.Key]; ok {
+			label, _, _ := strings.Cut(old[i], "≥")
+			changed = append(changed, "不限"+label)
+		}
+	}
+	return strings.Join(changed, "  "), len(changed) > 0
 }
 
 func (r appraisalRound) layout(primary bool) appraisalLayout {
-	l := appraisalLayout{
-		quoted: r.Comparable > 0 && !r.Partial && r.Error == "",
-	}
-	// Cached times carry a prefix. Let live rows use that space for a third
-	// condition; shorter rows leave more of the game visible.
+	l := appraisalLayout{quoted: r.Comparable > 0 && !r.Partial && r.Error == ""}
 	limit := 72
 	if r.SampledAt != 0 {
 		l.stampWidth, limit = 84, 66
@@ -27,9 +89,25 @@ func (r appraisalRound) layout(primary bool) appraisalLayout {
 			l.stampWidth, limit = 132, 58
 		}
 	}
-	label := r.Change
-	if r.Strategy == buyerStrategy && r.Error == "" && !r.Partial && r.Sampled > 0 {
-		label += fmt.Sprintf(" · 可比 %d", r.Comparable)
+	label, caption := r.Change, r.caption()
+	wide := len(r.Versions) == 1 && r.Versions[0].Wide && l.quoted
+	if wide {
+		caption = r.Versions[0].caption()
+	}
+	if r.Strategy == buyerStrategy && r.Total == 0 && r.Error == "" && !r.Partial {
+		caption = ""
+		if r.Change == "原值" || r.Change == "微調" || r.Change == "放寬數值" {
+			caption, label = r.Change, ""
+		}
+	}
+	multi := len(r.Versions) > 1 && l.quoted
+	if multi || (wide && r.Total > r.Sampled) {
+		label += "  ·  " + r.caption()
+	}
+	if r.Strategy == buyerStrategy && l.quoted {
+		if !wide || r.Comparable != r.Sampled {
+			label += fmt.Sprintf(" · 可比 %d", r.Comparable)
+		}
 		if r.Repeated > 0 {
 			label += fmt.Sprintf(" · 重複 %d", r.Repeated)
 		}
@@ -41,27 +119,48 @@ func (r appraisalRound) layout(primary bool) appraisalLayout {
 		}
 		if r.Comparable >= 5 && r.LowD == 0 {
 			label += " · 缺匯率"
-		} else if len(r.Uncapped) > 0 {
+		}
+		if !multi && len(r.Uncapped) > 0 {
 			label += " · 已封頂"
 		}
 	}
-	l.conditions = wrapCaption(label+"  ·  "+r.Detail, limit)
-	// Reserve the full line height even before a price is painted. The
-	// overlay and its in-memory bitmap must always agree on the row bounds.
+	if r.Strategy == buyerStrategy {
+		// A dropped-stat list can include '、'. Keep individual filters
+		// intact instead of treating the rest of the line as a price list.
+		l.conditions = wrapFields(label, r.Detail, limit)
+	} else {
+		l.conditions = wrapCaption(label+"  ·  "+r.Detail, limit)
+	}
 	switch {
 	case !l.quoted:
 		l.priceSize, l.priceHeight = 20, 34
-		l.prices = wrapCaption(r.Price, 31)
 	case primary:
 		l.priceSize, l.priceHeight = 40, 51
 	default:
 		l.priceSize, l.priceHeight = 31, 41
 	}
-	if l.quoted {
-		l.prices = wrapCaption(r.Price, 24)
+	add := func(text, caption string, limit int) {
+		for _, line := range wrapCaption(text, limit) {
+			l.prices = append(l.prices, line)
+			l.captions = append(l.captions, caption)
+			caption = ""
+		}
+	}
+	switch {
+	case multi:
+		for _, version := range r.Versions {
+			add(version.Price, version.caption(), 24)
+		}
+	case l.quoted:
+		add(r.Price, caption, 24)
+	default:
+		add(r.Price, caption, 31)
 	}
 	if len(l.prices) > 1 && l.quoted {
 		l.priceSize = min(l.priceSize, 33)
+		if len(l.prices) >= 4 {
+			l.priceSize = 27
+		}
 		l.priceHeight = l.priceSize + 9
 	}
 	return l
@@ -69,6 +168,36 @@ func (r appraisalRound) layout(primary bool) appraisalLayout {
 
 func (l appraisalLayout) height() int32 {
 	return l.priceHeight*int32(len(l.prices)) + int32(27*len(l.conditions)+12)
+}
+
+func wrapFields(label, detail string, limit int) []string {
+	var lines []string
+	buf := ""
+	for i, field := range append([]string{label}, strings.Split(detail, "  ")...) {
+		field = strings.TrimSpace(field)
+		if field == "" {
+			continue
+		}
+		sep := "  "
+		if i == 1 {
+			sep = "  ·  "
+		}
+		text := field
+		if buf != "" {
+			text = buf + sep + field
+		}
+		if len(wrapCaption(text, limit)) > 1 && buf != "" {
+			lines = append(lines, buf)
+			text = field
+		}
+		parts := wrapCaption(text, limit)
+		lines = append(lines, parts[:len(parts)-1]...)
+		buf = parts[len(parts)-1]
+	}
+	if buf != "" {
+		lines = append(lines, buf)
+	}
+	return lines
 }
 
 func wrapCaption(text string, limit int) []string {

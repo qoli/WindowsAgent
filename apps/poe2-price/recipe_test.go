@@ -54,7 +54,7 @@ func TestRecipeGemUsesOnlySameLevel(t *testing.T) {
 		}
 		return map[string]any{"total": 153, "partial": false, "offers": sampleOffers("chaos", 5, 5, 5, 5, 5)}
 	})
-	if c.Notice || !strings.Contains(c.Price, "5 混沌石") || !strings.Contains(c.Detail, "同名同級") || c.Reference != "" {
+	if c.Notice || !strings.Contains(c.Price, "5 C") || !strings.Contains(c.Detail, "同名同級") || c.Reference != "" {
 		t.Fatal(c)
 	}
 	obs.Stats = []string{"技能等級:20"}

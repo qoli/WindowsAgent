@@ -21,6 +21,8 @@ import tempfile
 import time
 import tty
 
+from appraisal import MAX_SOURCES, SOURCE_LABELS, domain_of, trade_stat
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 HARNESS = ROOT / "Rules" / "PathOfExileSteam.exe" / "Tools" / "harness.sh"
@@ -161,7 +163,8 @@ def build(
             }
     filters = [] if req["filters"] is None else req["filters"]
     require(
-        isinstance(filters, list) and len(filters) <= (4 if reviewed is not None else 3)
+        isinstance(filters, list)
+        and len(filters) <= (4 + MAX_SOURCES if reviewed is not None else 3)
     )
     if reviewed is not None:
         # Only the local planner passes this side input. Never deserialize an
@@ -180,8 +183,8 @@ def build(
         seen.add(k)
         if reviewed is not None:
             require(k in reviewed and n <= reviewed[k])
-        if reviewed is not None and re.fullmatch("x[0-9]{1,10}", k):
-            stats.append({"id": "explicit.stat_" + k[1:], "value": {"min": n}})
+        if reviewed is not None and domain_of(k):
+            stats.append({"id": trade_stat(k), "value": {"min": n}})
         elif k in STATS:
             stats.append({"id": STATS[k], "value": {"min": n}})
         elif jewel_ids and k in jewel_ids:
@@ -199,6 +202,9 @@ def build(
             equipped[k] = {"min": n}
         else:
             raise ValueError("unknown metric")
+    if reviewed is not None:
+        special = sum(domain_of(k) in SOURCE_LABELS for k in seen)
+        require(special <= MAX_SOURCES and len(seen) - special <= 4)
     if equipped:
         fields["equipment_filters"] = {"filters": equipped}
     if stats:

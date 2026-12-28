@@ -47,3 +47,36 @@ func TestBuyerBitmap(t *testing.T) {
 		}
 	}
 }
+
+// A second screenshot exercises the source-specific plan and a mixed
+// currency sample, with the loose comparison promoted above zero-hit rows.
+func TestSourceBitmap(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	now := time.Now()
+	item := Item{Name: "測試樣本", Base: "毀滅者之弓"}
+	for _, multi := range []bool{false, true} {
+		v := sourceView(now)
+		file := "source-bow.png"
+		if multi {
+			file = "source-mixed.png"
+			offers := append(sampleOffers("chaos", 10, 15), sampleOffers("divine", 3, 5, 5, 7, 9, 13, 15)...)
+			offers[0].Better, offers[1].Better = true, true
+			v.Rounds[0] = projectRound(sourceGroups()[0], appraisalRoundRequest{ID: "a", Round: 1}, Response{Strategy: buyerStrategy, Total: 9, Window: 9, Offers: offers, SampledAt: now.Unix()}, map[string]float64{"chaos": .05094, "exalted": .002833})
+		}
+		c := v.card(item, "", "")
+		c.Source += "   ·   進階"
+		s := Session{Rarity: "rare", Card: c, Until: now.Add(displayTime)}
+		for _, scale := range []int32{78, 100, 111, 165} {
+			name := ""
+			if scale == 111 {
+				name = file
+			}
+			img := writeTestBitmap(t, s, scale, name, now)
+			w, h := dimensions(s)
+			if w != panelW || h > 650 || img.Bounds().Dy() != int((canvas{pct: scale}).u(h)) {
+				t.Fatal("unexpected native quote layout", w, h)
+			}
+		}
+	}
+}

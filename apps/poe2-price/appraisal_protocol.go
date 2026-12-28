@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 )
 
-const buyerStrategy = "affix-weights-v1"
+const buyerStrategy = "affix-weights-v2"
 
 type affixRank struct {
 	Key   string `json:"key"`
@@ -37,7 +37,7 @@ func (r Response) validRanking() bool {
 	seen := map[string]int{}
 	for _, x := range r.Ranking {
 		_, exists := seen[x.Key]
-		if exists || (!explicitKey.MatchString(x.Key) && !weaponMetric(x.Key) && labels[x.Key] == "") ||
+		if exists || (!modifierKey.MatchString(x.Key) && !weaponMetric(x.Key) && labels[x.Key] == "") ||
 			!affixKind.MatchString(x.Kind) || x.Base < 0 || x.Base > 100 || x.Score < 0 || x.Score > x.Base+12 || x.Tier < 0 || x.Tier > 100 {
 			return false
 		}
@@ -121,7 +121,11 @@ func validContinuation(plan []appraisalStep, n int, r Response) bool {
 	return lower && higher
 }
 
-var explicitKey = regexp.MustCompile(`^x[0-9]{1,10}$`)
+var modifierKey = regexp.MustCompile(`^[xcfr][0-9]{1,10}$`)
+
+func sourceKey(key string) bool {
+	return modifierKey.MatchString(key) && key[0] != 'x'
+}
 
 func panelText(s string, maximum int) bool {
 	return strings.TrimSpace(s) != "" && utf8.RuneCountInString(s) <= maximum &&
@@ -171,17 +175,32 @@ func (step appraisalStep) valid(buyer bool) bool {
 	if step.Role != "" && (!buyer || step.Role != "reference" && step.Role != "tighten" && step.Role != "narrow") {
 		return false
 	}
-	limit := 3
+	limit, detailLimit := 3, 80
 	if buyer {
-		limit = 4
+		sources := 0
+		for _, f := range step.Filters {
+			if sourceKey(f.Key) {
+				sources++
+			}
+		}
+		if sources > 6 {
+			return false
+		}
+		if sources > 0 {
+			detailLimit = 112
+		}
+		limit = 4 + sources
 	}
-	if !panelText(step.Detail, 80) || !panelText(step.Change, 24) || len(step.Filters) < 1 || len(step.Filters) > limit {
+	if !panelText(step.Detail, detailLimit) || !panelText(step.Change, 24) || len(step.Filters) < 1 || len(step.Filters) > limit {
 		return false
 	}
 	seen := map[string]bool{}
 	for _, f := range step.Filters {
 		metric := buyer && weaponMetric(f.Key)
-		if f.Min <= 0 || f.Min > 50000 || seen[f.Key] || (!metric && (math.Trunc(f.Min) != f.Min || labels[f.Key] == "" && !explicitKey.MatchString(f.Key))) {
+		if !buyer && sourceKey(f.Key) {
+			return false
+		}
+		if f.Min <= 0 || f.Min > 50000 || seen[f.Key] || (!metric && (math.Trunc(f.Min) != f.Min || labels[f.Key] == "" && !modifierKey.MatchString(f.Key))) {
 			return false
 		}
 		if metric && (math.Round(f.Min*1000)/1000 != f.Min || (f.Key == "crit" || f.Key == "aps") && f.Min > 100) {
