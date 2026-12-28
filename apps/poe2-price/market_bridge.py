@@ -707,8 +707,6 @@ def serve(state=STATE):
     os.umask(0o077)
     settings = json.loads((state / "connection.json").read_text())
     bases = json.loads((state / "bases.json").read_text())
-    known = {x["EN"] for x in bases}
-    jewel_bases = {x["EN"] for x in bases if x["Group"] == "jewel"}
     jewel_ids = {
         x["key"]: x["id"]
         for x in json.loads((state / "jewels.json").read_text()).values()
@@ -721,16 +719,22 @@ def serve(state=STATE):
         )
     )
     variant_rows = json.loads((state / "variants.json").read_text())
+    with (state / "bridge.lock").open("a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            log("Bridge already running")
+            return
+        lock.truncate(0)
+        lock.write(str(os.getpid()))
+        lock.flush()
+        _serve_locked(state, settings, bases, jewel_ids, variant_rows)
+
+
+def _serve_locked(state, settings, bases, jewel_ids, variant_rows):
+    known = {x["EN"] for x in bases}
+    jewel_bases = {x["EN"] for x in bases if x["Group"] == "jewel"}
     variants = {(x["Rarity"], x["NameEN"], x["BaseEN"]) for x in variant_rows}
-    lock = (state / "bridge.lock").open("a+")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        log("Bridge already running")
-        return
-    lock.truncate(0)
-    lock.write(str(os.getpid()))
-    lock.flush()
     journals = None
     if settings.get("logItems") or settings.get("logQuotes"):
         from history import Journals

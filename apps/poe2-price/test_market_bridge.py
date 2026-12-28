@@ -1,11 +1,13 @@
 import copy
 import json
+import os
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 import market_bridge as bridge
 
@@ -28,6 +30,52 @@ class Market(unittest.TestCase):
         }
         self.known = {"Ornate Plate", "Razor Quarterstaff"}
         self.payload = bridge.build(self.req, "Test", self.known)
+
+    def test_missing_reader_does_not_block_next_clipboard_lookup(self):
+        # Real dispatcher and market worker with an isolated channel and no
+        # vision imports, agent connection, market access or clipboard I/O.
+        frame = dict(
+            id="a" * 32,
+            mode="tooltip",
+            trigger="F8-double",
+            pid=42,
+            at=self.req["at"],
+            atMs=1000 * self.req["at"],
+            league="Test",
+        )
+        quote = {"offers": [{"amount": 2, "currency": "chaos"}], "total": 1}
+        channel = Mock()
+        channel.read.side_effect = [frame, frame, self.req, self.req, self.req]
+        hidden = dict.fromkeys(
+            ("directml_ocr", "tooltip_reader", "cv2", "numpy", "onnxruntime")
+        )
+        with (
+            tempfile.TemporaryDirectory() as work,
+            patch.dict(sys.modules, hidden),
+            patch.object(bridge, "Channel", return_value=channel),
+            patch.object(bridge, "market", return_value=quote) as market,
+            patch.object(bridge, "log"),
+        ):
+            state = Path(work)
+            for file, data in {
+                "connection": dict(league="Test", folder="test", directOCR=True),
+                "bases": [dict(EN=self.req["base"], Group="armour")],
+                "jewels": {"test": dict(key="j1", id="explicit.stat_1")},
+                "variants": [],
+            }.items():
+                (state / (file + ".json")).write_text(json.dumps(data))
+            mask = os.umask(0o077)
+            try:
+                with self.assertRaises(StopIteration):
+                    bridge.serve(state)
+            finally:
+                os.umask(mask)
+        market.assert_called_once_with(self.payload, None)
+        self.assertEqual(
+            channel.reply.call_args_list,
+            [call(frame, {"error": "READER"}), call(self.req, quote)],
+        )
+        channel.close.assert_called_once()
 
     def test_recipe_gem_is_exact_and_bounded(self):
         base = "Powered by Verisium"
