@@ -171,6 +171,28 @@ Ephemeral Action Sequences compose already-correct Actions; they are not a
 fallback for a missing or broken domain Action. Repair or add the owning Action
 when domain semantics, feedback control, or recovery logic are required.
 
+## Foreground Identity and Task Scope
+
+- Foreground identity binds each observation and input dispatch. It does
+  not implicitly limit the scope or lifetime of a task, session, workflow,
+  or episode.
+- Generic desktop workflows must support foreground transitions within the
+  authorized task scope. Preserve cross-application behavior when adding
+  execution adapters, entry points, or inference backends.
+- A foreground change invalidates pending proposals from the previous
+  foreground, even if that application later regains focus. Discard those
+  proposals. For an authorized transition, preserve the session, original
+  objective, and remaining budgets. Use a fresh capture to explicitly
+  rebind, resolve the applicable Rule and generation, refresh available
+  tools, and replan before dispatch.
+- Keep per-dispatch identity checks and terminal failure rules in force.
+  Never redirect an old proposal or replay an input with an uncertain
+  outcome.
+- Do not impose a single-process, single-window, single-Rule, or
+  single-application restriction as a precaution. Justify any such limit
+  with an explicit user requirement, an established product contract, or
+  a demonstrated technical constraint.
+
 ## Failure and Evidence Rules
 
 Fail explicitly at the owning boundary. Preserve stable JSON error codes,
