@@ -16,6 +16,7 @@ import (
 	"unsafe"
 
 	"github.com/lxn/win"
+	"github.com/qoli/WindowsAgent/apps/poe2-price/internal/f8gate"
 	"github.com/qoli/WindowsAgent/internal/foreground"
 	"github.com/qoli/WindowsAgent/internal/windowsinput"
 	"golang.org/x/sys/windows"
@@ -27,7 +28,7 @@ var (
 	register   = user.NewProc("RegisterHotKey")
 	unregister = user.NewProc("UnregisterHotKey")
 	getSeq     = user.NewProc("GetClipboardSequenceNumber")
-	checkScan  = user.NewProc("SendMessageTimeoutW")
+	checkMode  = user.NewProc("SendMessageTimeoutW")
 	className  = ptr("PoEPriceCopyF8")
 	overlay    = ptr("PoEPriceClipboardOverlay")
 )
@@ -39,9 +40,9 @@ const trayID = win.WM_APP + 44
 const msgCopyStart = win.WM_APP + 3
 const msgCopyTimeout = win.WM_APP + 4
 const msgCopyFailed = win.WM_APP + 5
-const msgCheckScan = win.WM_APP + 8
+const msgCheckMode = win.WM_APP + 8
 const msgDirectOCR = win.WM_APP + 9
-const msgDismiss = win.WM_APP + 10
+const msgHold = win.WM_APP + 10
 const msgScanStart = win.WM_APP + 11
 const gestureTimer = 2
 
@@ -152,21 +153,19 @@ func clean(ctrl, alt bool) bool {
 	return down(17) == ctrl && down(18) == alt && !down(16) && !down(91) && !down(92) && !down('C')
 }
 
-// A manual hotkey during an exclusive snapshot must not send C into the
-// scanner. The receiver checks the local lifecycle before acknowledging.
-func (r *relay) copyAllowed() bool {
-	view := win.FindWindow(overlay, nil)
-	if view == 0 || !r.focused() {
-		return false
+// Read the overlay's current mode before tracking a gesture and again
+// before committing a tap. A paused overlay must still receive holds.
+func (r *relay) mode(view win.HWND) f8gate.Mode {
+	if view == 0 || view != win.FindWindow(overlay, nil) || !r.focused() {
+		return f8gate.Unavailable
 	}
-	var quiet uintptr
+	var mode uintptr
 	// SMTO_BLOCK | SMTO_ABORTIFHUNG. Do not queue delayed keystrokes.
-	ok, _, _ := checkScan.Call(uintptr(view), msgCheckScan, uintptr(r.window), 0, 3, 250, uintptr(unsafe.Pointer(&quiet)))
-	if ok == 0 || quiet != 0 {
-		log.Print("copy skipped, overlay unavailable or scan active")
-		return false
+	ok, _, _ := checkMode.Call(uintptr(view), msgCheckMode, uintptr(r.window), 0, 3, 250, uintptr(unsafe.Pointer(&mode)))
+	if ok == 0 || view != win.FindWindow(overlay, nil) || win.GetForegroundWindow() != r.game {
+		return f8gate.Unavailable
 	}
-	return true
+	return f8gate.Mode(mode)
 }
 
 func (r *relay) copyOnce() (err error) {
@@ -245,17 +244,17 @@ func (r *relay) dispatch(action gesture) {
 		return
 	}
 	switch action {
-	case dismiss:
+	case hold:
 		r.until = time.Time{}
-		if win.PostMessage(view, msgDismiss, uintptr(r.window), uintptr(r.identity.ProcessID)) != 0 {
-			log.Print("F8 hold dismiss requested")
+		if win.PostMessage(view, msgHold, uintptr(r.window), uintptr(r.identity.ProcessID)) != 0 {
+			log.Print("F8 hold requested")
 		}
 	case readTooltip:
-		if r.direct && win.PostMessage(view, msgDirectOCR, uintptr(r.window), uintptr(r.identity.ProcessID)) != 0 {
+		if r.direct && r.mode(view) == f8gate.Ready && win.PostMessage(view, msgDirectOCR, uintptr(r.window), uintptr(r.identity.ProcessID)) != 0 {
 			log.Print("F8 double OCR requested")
 		}
 	case copyItem:
-		if !r.copyAllowed() {
+		if r.mode(view) != f8gate.Ready {
 			return
 		}
 		if err := r.copyOnce(); err != nil {
@@ -283,12 +282,8 @@ func (r *relay) samplePress() {
 func (r *relay) startPress() {
 	now := time.Now()
 	r.inspect("next key")
-	if !r.copyAllowed() {
-		r.cancelPress()
-		return
-	}
 	view := win.FindWindow(overlay, nil)
-	if view == 0 || r.gestureView != 0 && view != r.gestureView {
+	if !r.mode(view).CanStartPress() || r.gestureView != 0 && view != r.gestureView {
 		r.cancelPress()
 		return
 	}
@@ -391,9 +386,9 @@ func main() {
 	}
 	r.icon = win.NOTIFYICONDATA{HWnd: r.window, UID: 8, UFlags: win.NIF_ICON | win.NIF_TIP | win.NIF_MESSAGE, UCallbackMessage: trayID, HIcon: win.HICON(icon)}
 	r.icon.CbSize = uint32(unsafe.Sizeof(r.icon))
-	keys := "F8 單擊複製 · 長按隱藏"
+	keys := "F8 單擊複製 · 長按收起或切換暫停"
 	if r.direct {
-		keys = "F8 單擊複製 · 雙擊辨識 · 長按隱藏"
+		keys = "F8 單擊複製 · 雙擊辨識 · 長按收起或切換暫停"
 	}
 	copy(r.icon.SzTip[:], utf16.Encode([]rune("PoE 2 · "+keys+" · 右鍵退出")))
 	win.Shell_NotifyIcon(win.NIM_ADD, &r.icon)

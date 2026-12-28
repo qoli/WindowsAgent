@@ -10,11 +10,14 @@ Bind one controller button to **F8** as a regular press in Steam Input. Keep the
 | --- | --- |
 | Tap F8 once | Wait 250 ms after release for a second press, then acknowledge and request one advanced item copy. |
 | Tap F8 twice | Press again within 250 ms of the first release. Releasing the second tap requests one fresh OCR frame when `DirectOCR` is enabled. This gesture sends no copy chord. |
-| Hold F8 | At 420 ms on either press, dismiss all notifications and cancel the pending lookup immediately. Releasing the button does nothing. |
+| Hold F8 while a lookup or result is visible | At 420 ms on either press, dismiss all notifications and cancel the pending lookup. Pricing stays enabled. |
+| Hold F8 with no lookup or result visible | Pause pricing. The next hold resumes pricing, even while the short pause notice is still visible. Releasing the button does nothing. |
 | Item copy | The foreground clipboard listener also works on its own, without the relay. |
 | Right-click the price tray icon | Exit both programs. `PoE2Price.exe --quit` has the same effect. |
 
 `TooltipOnTimeout` enables one OCR attempt after a verified single-tap copy leaves the clipboard unchanged for 700 ms. It is independent of double-tap OCR. Enable the corresponding settings on the Mac as well. A double tap with direct OCR disabled sends no copy chord.
+
+Pause and resume each show a 2.5-second status notice. Hover over the price tray icon to check for a pause. The setting lasts across focus changes and clears on process restart. While paused, tapping F8 sends no copy chord or OCR request. Manual clipboard updates are skipped without reading the text, logging items or replaying them later. Independent stash scans keep their own copy-only records and suppress all gestures during the scan. Update the overlay and F8 relay together so the relay can distinguish a pause from a scan.
 
 In the stash, some controller screens route the letter C to search. Double-tap F8 to avoid typing C. For exact text, open the in-game chat panel before a single tap. The application never opens or closes chat, search or inventory. Point at one item until the name appears.
 
@@ -270,7 +273,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o .build/RelayQA.test.exe ./
 
 For a private bridge check, set `POE2_SMART_TEST_DIR` to a new absolute directory containing only `fixture.json` and `appraisal.json`. Run `PriceQA.test.exe` with `-test.run=^TestSmartBridge$` and a test peer configured for that directory and a separate SQLite store. It supports weighted equipment, trial tickets and Wombgifts. Supply the item text, validated identity, league and test rates in the fixture. Compare `result.json` to the recorded requests, sample times, native price versions and selected response. Keep test queries and credentials out of the live folder.
 
-In an isolated Windows test directory, run `RelayQA.test.exe` with `POE2_PRICE_GESTURE_QA=1` to verify gesture delivery to a private, hidden window. This test takes no hotkey and sends no game input. Run `PriceQA.test.exe -test.run=^TestHoldCancelsPendingOverlay$ -test.count=3` to check cancellation, including late OCR and price responses.
+In an isolated Windows test directory, run `RelayQA.test.exe` with `POE2_PRICE_GESTURE_QA=1` to verify gesture delivery to a private, hidden window. This test takes no hotkey and sends no game input. Run `PriceQA.test.exe -test.run=^TestHoldCancelsPendingOverlay$ -test.count=3` to check cancellation, including late OCR and price responses. Run `PriceQA.test.exe -test.run=^TestPauseResumeOffscreen$ -render-appraisal` in an empty test directory to check the pause state and render both notices to PNGs.
 
 For an authorized interactive Windows test, place the test binary beside the configured applications. Use `PriceQA.test.exe -test.run=TestPassiveOverlay -test.v -overlay-sample=alloy`. An optional `-overlay-brief` closes the sample after six seconds. `-overlay-sample=F8-double` exercises the overlay's message handler with a real one-frame observation, without injecting keys. Only the user's physical hotkey can confirm Steam Input routing. Keep the test binary out of release ZIPs.
 

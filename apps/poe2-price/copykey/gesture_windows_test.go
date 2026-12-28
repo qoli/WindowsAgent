@@ -10,6 +10,7 @@ import (
 	"unsafe"
 
 	"github.com/lxn/win"
+	"github.com/qoli/WindowsAgent/apps/poe2-price/internal/f8gate"
 	"github.com/qoli/WindowsAgent/internal/foreground"
 )
 
@@ -30,9 +31,10 @@ func TestGestureDelivery(t *testing.T) {
 	overlay = ptr(fmt.Sprintf("PriceGestureTest-%d-%d", os.Getpid(), time.Now().UnixNano()))
 	defer func() { overlay = old }()
 	inst := win.GetModuleHandle(nil)
+	mode := f8gate.Ready
 	wc := win.WNDCLASSEX{HInstance: inst, LpszClassName: overlay, LpfnWndProc: syscall.NewCallback(func(h win.HWND, m uint32, w, l uintptr) uintptr {
-		if m == msgCheckScan {
-			return 1
+		if m == msgCheckMode {
+			return uintptr(mode)
 		}
 		return win.DefWindowProc(h, m, w, l)
 	})}
@@ -53,7 +55,7 @@ func TestGestureDelivery(t *testing.T) {
 	start := time.Now()
 	verify := func(g gesture, want uint32) {
 		t.Helper()
-		if g != dismiss && g != readTooltip {
+		if g != hold && g != readTooltip {
 			t.Fatal("unexpected dispatch", g)
 		}
 		r.dispatch(g)
@@ -77,16 +79,26 @@ func TestGestureDelivery(t *testing.T) {
 		}
 		verify(r.press.sample(start.Add(170*time.Millisecond), false), want)
 	}
+	mode = f8gate.Paused
+	if got := r.mode(h); got != f8gate.Paused || !got.CanStartPress() {
+		t.Fatal("pause blocked the resume gesture", got)
+	}
+	r.direct, r.gestureView = true, h
+	r.press.press(start)
+	r.press.sample(start.Add(30*time.Millisecond), false)
+	r.press.press(start.Add(100 * time.Millisecond))
+	verify(r.press.sample(start.Add(160*time.Millisecond), false), 0)
 	r.gestureView, r.until = h, start.Add(time.Second)
 	r.press.press(start)
-	verify(r.press.sample(start.Add(holdThreshold), true), msgDismiss)
+	verify(r.press.sample(start.Add(holdThreshold), true), msgHold)
 	if !r.until.IsZero() || r.press.sample(start.Add(time.Second), false) != idle {
-		t.Fatal("dismiss left a copy timeout or release action")
+		t.Fatal("hold left a copy timeout or release action")
 	}
+	mode = f8gate.Scanning
 	r.gestureView, r.until = h, start.Add(time.Second)
 	r.press.press(start)
 	r.wnd(h, msgScanStart, uintptr(h), 0)
-	if r.press.pending() || r.gestureView != 0 || !r.until.IsZero() || r.copyAllowed() {
+	if r.press.pending() || r.gestureView != 0 || !r.until.IsZero() || r.mode(h).CanStartPress() {
 		t.Fatal("active scan did not cancel gesture")
 	}
 	if win.IsWindowVisible(h) || !r.focused() {

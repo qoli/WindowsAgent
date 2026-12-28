@@ -15,7 +15,7 @@ const (
 	idle gesture = iota
 	copyItem
 	readTooltip
-	dismiss
+	hold
 )
 
 type f8Press struct {
@@ -46,7 +46,7 @@ func (p *f8Press) sample(now time.Time, down bool) gesture {
 		switch {
 		case now.Sub(p.downAt) >= holdThreshold:
 			*p = f8Press{}
-			return dismiss
+			return hold
 		case down:
 			return idle
 		case p.second:

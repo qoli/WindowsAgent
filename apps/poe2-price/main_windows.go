@@ -17,6 +17,7 @@ import (
 	"unsafe"
 
 	"github.com/lxn/win"
+	"github.com/qoli/WindowsAgent/apps/poe2-price/internal/f8gate"
 	"golang.org/x/sys/windows"
 )
 
@@ -31,10 +32,10 @@ const (
 	msgCopyTimeout = win.WM_APP + 4
 	msgCopyFailed  = win.WM_APP + 5
 	msgDirectOCR   = win.WM_APP + 9
-	msgDismiss     = win.WM_APP + 10
+	msgHold        = win.WM_APP + 10
 	msgScanStart   = win.WM_APP + 11
 	msgScanPoll    = win.WM_APP + 7
-	msgCheckScan   = win.WM_APP + 8
+	msgCheckMode   = win.WM_APP + 8
 )
 
 var (
@@ -68,6 +69,7 @@ type app struct {
 	attempt       copyAttempt
 	ocrSeq        uint32
 	direct        bool
+	paused        bool // Process-local. Session.clear and scan completion leave this alone.
 }
 
 func game() (win.HWND, uint32) {
@@ -184,11 +186,17 @@ func (a *app) changed() {
 }
 func (a *app) read() {
 	win.KillTimer(a.h, retryID)
+	scanID := a.scan.classify(a.pendingScan, "")
+	if a.paused && scanID == "" {
+		// Consume the update without opening the clipboard or logging
+		// a manual item. Explicit snapshot copies retain their provenance.
+		a.waiting = 0
+		return
+	}
 	if a.waiting == 0 || a.pendingH == 0 || sequence() != a.waiting || win.GetForegroundWindow() != a.pendingH {
 		a.waiting = 0
 		return
 	}
-	scanID := a.scan.classify(a.pendingScan, "")
 	if !win.OpenClipboard(a.h) {
 		a.retries++
 		if a.retries <= 10 && win.SetTimer(a.h, retryID, 22, 0) != 0 {
@@ -319,14 +327,27 @@ func (a *app) copyEvent(msg uint32, w, l uintptr) {
 	if h == 0 || pid == 0 {
 		return
 	}
-	if msg == msgDismiss {
-		if l == uintptr(pid) {
-			a.dismiss()
+	if msg == msgHold {
+		if l != uintptr(pid) {
+			return
 		}
+		if a.state.showingLookup(pid, uintptr(h)) && win.IsWindowVisible(a.h) {
+			a.dismiss()
+			return
+		}
+	} else if a.paused {
 		return
 	}
 	a.scan.check()
 	if a.scan.id != "" || win.GetForegroundWindow() != h {
+		return
+	}
+	if msg == msgHold {
+		a.togglePause(time.Now(), h, pid, sequence())
+		a.position()
+		if a.state.Active && win.SetTimer(a.h, tickID, 100, 0) == 0 {
+			a.hide("mode notice timer unavailable")
+		}
 		return
 	}
 	if msg == msgDirectOCR {
@@ -401,16 +422,44 @@ func (a *app) startOCR(h win.HWND, pid uint32, direct bool) {
 	}()
 }
 
-// Disarm any pending manual clipboard retry and cancel the current
-// generation. A scan-owned archival read must keep its original attribution.
-func (a *app) dismiss() {
+// A scan-owned archival read must keep its original attribution.
+func (a *app) disarmManualCopy() {
 	if a.pendingScan == "" {
 		win.KillTimer(a.h, retryID)
 		a.pendingH = 0
 		a.waiting = 0
 		a.pendingPID = 0
 	}
+}
+func (a *app) dismiss() {
+	a.disarmManualCopy()
 	a.hide("F8 hold")
+}
+
+func (a *app) togglePause(now time.Time, h win.HWND, pid, seq uint32) {
+	a.disarmManualCopy()
+	a.endAttempt("F8 mode change")
+	// Ignore already queued clipboard notifications on either transition.
+	a.last = seq
+	a.paused = !a.paused
+	if a.paused {
+		a.scan.stopWarming()
+	}
+	a.state.showMode(now, pid, uintptr(h), a.paused)
+	if a.tray.HWnd != 0 {
+		a.setTrayTip()
+		win.Shell_NotifyIcon(win.NIM_MODIFY, &a.tray)
+	}
+	log.Printf("F8 pricing paused=%t", a.paused)
+}
+
+func (a *app) setTrayTip() {
+	tip := "PoE 2 查價 · 右鍵退出"
+	if a.paused {
+		tip = "PoE 2 查價已暫停 · 遊戲內長按 F8 恢復 · 右鍵退出"
+	}
+	clear(a.tray.SzTip[:])
+	copy(a.tray.SzTip[:], utf16.Encode([]rune(tip)))
 }
 func (a *app) hide(reason string) {
 	win.ShowWindow(a.h, win.SW_HIDE)
@@ -465,16 +514,15 @@ func (a *app) tick(now time.Time) {
 }
 func (a *app) handle(msg uint32, w, l uintptr) uintptr {
 	switch msg {
-	case msgCheckScan:
-		if w != 0 && win.HWND(w) == win.FindWindow(ptr("PoEPriceCopyF8"), nil) {
-			a.scan.check()
-			if a.scan.id != "" {
-				return 1
-			}
+	case msgCheckMode:
+		if w == 0 || win.HWND(w) != win.FindWindow(ptr("PoEPriceCopyF8"), nil) {
+			return uintptr(f8gate.Unavailable)
 		}
+		a.scan.check()
+		return uintptr(f8gate.Current(a.scan.id != "", a.paused))
 	case msgScanPoll:
 		a.scan.consume()
-	case msgCopyStart, msgCopyTimeout, msgCopyFailed, msgDirectOCR, msgDismiss:
+	case msgCopyStart, msgCopyTimeout, msgCopyFailed, msgDirectOCR, msgHold:
 		a.copyEvent(msg, w, l)
 	case win.WM_CLIPBOARDUPDATE:
 		a.changed()
@@ -494,7 +542,7 @@ func (a *app) handle(msg uint32, w, l uintptr) uintptr {
 	case msgPrice:
 		select {
 		case r := <-a.results:
-			if a.scan.id != "" || r.gen != a.state.Gen || !a.state.Active || !a.state.Loading {
+			if a.paused || a.scan.id != "" || r.gen != a.state.Gen || !a.state.Active || !a.state.Loading {
 				return 0
 			}
 			// The scan may have started while this response was in flight.
@@ -620,7 +668,7 @@ func (a *app) run() error {
 	}
 	a.tray = win.NOTIFYICONDATA{HWnd: a.h, UID: 1, UFlags: win.NIF_ICON | win.NIF_TIP | win.NIF_MESSAGE, UCallbackMessage: msgTray, HIcon: win.HICON(icon)}
 	a.tray.CbSize = uint32(unsafe.Sizeof(a.tray))
-	copy(a.tray.SzTip[:], utf16.Encode([]rune("PoE 2 查價 · 右鍵退出")))
+	a.setTrayTip()
 	if !win.Shell_NotifyIcon(win.NIM_ADD, &a.tray) {
 		log.Print("tray unavailable")
 	}

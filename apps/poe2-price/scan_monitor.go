@@ -20,6 +20,14 @@ type scanMonitor struct {
 	warmDone   <-chan struct{}
 }
 
+func (s *scanMonitor) stopWarming() {
+	if s.warming != nil {
+		s.warming()
+		s.warming = nil
+		s.warmDone = nil
+	}
+}
+
 func (s *scanMonitor) observe(p scanPoll) string {
 	before, wasDegraded := s.id, s.degraded
 	ending := s.update(time.Now(), p)
@@ -40,10 +48,7 @@ func (s *scanMonitor) observe(p scanPoll) string {
 	if s.id == "" {
 		log.Printf("snapshot quiet ended %s signalUnavailable=%t", before, s.degraded)
 	} else {
-		if s.warming != nil {
-			s.warming()
-			s.warming = nil
-		}
+		s.stopWarming()
 		log.Printf("snapshot quiet started %s", s.id)
 	}
 	s.transition(s.id)

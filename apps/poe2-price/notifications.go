@@ -6,6 +6,7 @@ import (
 )
 
 const maxNotifications = 3
+const modeNoticeTime = 2500 * time.Millisecond
 
 // A completed quote is an immutable display snapshot. It owns no request,
 // trace or timer. Returning to it must never send another query or log it twice.
@@ -18,17 +19,18 @@ type notification struct {
 // Only the window thread changes the session. The front slot owns the single
 // in-flight lookup. Older results keep their original deadlines, newest first.
 type Session struct {
-	Rarity  string
-	Gen     uint64
-	Active  bool
-	Loading bool
-	PID     uint32
-	Window  uintptr
-	Until   time.Time
-	Card    Card
-	cancel  context.CancelFunc
-	settled bool
-	recent  []notification
+	Rarity     string
+	Gen        uint64
+	Active     bool
+	Loading    bool
+	PID        uint32
+	Window     uintptr
+	Until      time.Time
+	Card       Card
+	cancel     context.CancelFunc
+	settled    bool
+	modeNotice bool
+	recent     []notification
 }
 
 func (s *Session) clear() {
@@ -36,6 +38,24 @@ func (s *Session) clear() {
 		s.cancel()
 	}
 	*s = Session{Gen: s.Gen + 1}
+}
+
+// A pause/resume notice never becomes a quote. A second hold can switch
+// modes immediately, even before the previous notice has disappeared.
+func (s *Session) showingLookup(pid uint32, h uintptr) bool {
+	return s.Active && !s.modeNotice && s.PID == pid && s.Window == h
+}
+
+func (s *Session) showMode(now time.Time, pid uint32, h uintptr, paused bool) {
+	s.clear()
+	s.PID, s.Window = pid, h
+	s.Active, s.modeNotice = true, true
+	s.Until = now.Add(modeNoticeTime)
+	label := "查價已恢復"
+	if paused {
+		label = "查價已暫停　·　再長按即可恢復"
+	}
+	s.Card = Card{Compact: true, Notice: true, Shortcut: "長按 F8", Price: label}
 }
 
 // All saved results have the same lifetime, so only a suffix can expire.

@@ -22,11 +22,11 @@ func TestControllerGestures(t *testing.T) {
 		{"both pulses between timer ticks", []step{{0, "press"}, {10, "press"}, {20, "up"}, {500, "up"}}, []gesture{readTooltip}},
 		{"double boundary", []step{{0, "press"}, {40, "up"}, {290, "press"}, {400, "up"}}, []gesture{readTooltip}},
 		{"two separate copies", []step{{0, "press"}, {40, "up"}, {291, "press"}, {335, "up"}, {600, "up"}}, []gesture{copyItem, copyItem}},
-		{"hold fires before release", []step{{0, "press"}, {419, "down"}, {420, "down"}, {800, "down"}, {900, "up"}, {1200, "up"}}, []gesture{dismiss}},
-		{"second hold cancels both taps", []step{{0, "press"}, {55, "up"}, {160, "press"}, {580, "down"}, {830, "up"}, {1200, "up"}}, []gesture{dismiss}},
+		{"hold fires before release", []step{{0, "press"}, {419, "down"}, {420, "down"}, {800, "down"}, {900, "up"}, {1200, "up"}}, []gesture{hold}},
+		{"second hold cancels both taps", []step{{0, "press"}, {55, "up"}, {160, "press"}, {580, "down"}, {830, "up"}, {1200, "up"}}, []gesture{hold}},
 		{"reset mid-hold", []step{{0, "press"}, {400, "reset"}, {450, "down"}, {500, "up"}}, nil},
 		{"reset while waiting", []step{{0, "press"}, {25, "up"}, {180, "reset"}, {340, "up"}}, nil},
-		{"tap after hold", []step{{0, "press"}, {430, "down"}, {515, "up"}, {640, "press"}, {675, "up"}, {1000, "up"}}, []gesture{dismiss, copyItem}},
+		{"tap after hold", []step{{0, "press"}, {430, "down"}, {515, "up"}, {640, "press"}, {675, "up"}, {1000, "up"}}, []gesture{hold, copyItem}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var got []gesture

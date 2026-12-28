@@ -174,3 +174,50 @@ func TestNotificationStackCannotCrossOwnersOrResurface(t *testing.T) {
 		})
 	}
 }
+
+func TestHoldHintDoesNotCountAsPriceOrEnterHistory(t *testing.T) {
+	now := time.Unix(100, 0)
+	var s Session
+	defer s.clear()
+	if s.showingLookup(123, 456) {
+		t.Fatal("empty interface treated as quote")
+	}
+	for _, title := range []string{"a", "b", "c"} {
+		completeQuote(t, &s, now, "rare", Card{Title: title})
+	}
+	if !s.showingLookup(123, 456) || s.showingLookup(123, 457) || s.showingLookup(999, 456) {
+		t.Fatal("wrong target for hide")
+	}
+	old, ctx := s.start(now, 123, 456, Item{})
+	s.Card = Card{Compact: true, Price: "正在辨識畫面…"}
+	if !s.showingLookup(123, 456) {
+		t.Fatal("active reading should hide")
+	}
+	s.clear()
+	if ctx.Err() == nil || s.showingLookup(123, 456) {
+		t.Fatal("pending lookup not canceled")
+	}
+	for _, paused := range []bool{true, false, true} {
+		s.showMode(now, 123, 456, paused)
+		if !s.Active || s.showingLookup(123, 456) || s.settled || s.Loading || s.cancel != nil || len(s.summaries()) > 0 || !s.Card.Notice || !s.Card.Compact || s.Card.Shortcut != "長按 F8" || s.Card.Price == "" {
+			t.Fatal("mode hint participated in lookup", s)
+		}
+		if s.finish(now, old, Card{Title: "late"}) || s.finish(now, s.Gen, Card{Title: "late"}) {
+			t.Fatal("stale result accepted")
+		}
+		if !s.check(now.Add(modeNoticeTime-time.Millisecond), 123, 456) {
+			t.Fatal("hint hidden too early")
+		}
+		now = now.Add(time.Second)
+	}
+	if s.check(s.Until, 123, 456) || s.Active || len(s.recent) != 0 {
+		t.Fatal("hint did not expire")
+	}
+	s.showMode(now, 123, 456, false)
+	completeQuote(t, &s, now, "rare", Card{Title: "after resume"})
+	checkVisible(t, &s, "after resume")
+	s.showMode(now, 123, 456, true)
+	if s.check(now, 123, 5) {
+		t.Fatal("hint survived focus loss")
+	}
+}

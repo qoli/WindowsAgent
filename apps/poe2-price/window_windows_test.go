@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"flag"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -219,5 +221,81 @@ func TestHoldCancelsPendingOverlay(t *testing.T) {
 				t.Fatal("late result reopened the overlay")
 			}
 		}
+	}
+}
+
+// No visible window, tray icon, keyboard registration, clipboard listener or market.
+func TestPauseResumeOffscreen(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	a := app{results: make(chan result, 2)}
+	const class = "PoEPriceModeTest"
+	if err := a.createWindow(class); err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestWindow(t, a.h, class)
+	const pid = uint32(123)
+	const gameWindow = win.HWND(456)
+	now := time.Now()
+	warm, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a.scan.warming = cancel
+	a.scan.warmDone = warm.Done()
+	a.waiting = 33
+	a.pendingH = gameWindow
+	a.attempt = copyAttempt{relay: 11}
+	a.direct = true
+	a.ocrSeq = 10
+	gen, ctx := a.state.start(now, pid, uintptr(gameWindow), Item{})
+	a.dismiss()
+	if a.paused || ctx.Err() == nil || a.state.Active {
+		t.Fatal("first hold should only dismiss")
+	}
+	a.togglePause(now, gameWindow, pid, 34)
+	if !a.paused || !a.state.modeNotice || a.state.Loading || a.last != 34 || warm.Err() == nil || a.waiting != 0 || a.ocrSeq != 0 || a.attempt.relay != 0 || a.direct {
+		t.Fatal("pause left work pending")
+	}
+	if !strings.Contains(a.state.Card.Price, "暫停") || !strings.Contains(a.state.Card.Price, "長按") {
+		t.Fatal("missing pause instructions")
+	}
+	a.setTrayTip()
+	if !strings.Contains(syscall.UTF16ToString(a.tray.SzTip[:]), "暫停") {
+		t.Fatal("missing tray status")
+	}
+	for _, late := range []result{{gen: gen, frame: &Item{}}, {gen: gen, card: Card{Price: "late"}}} {
+		a.results <- late
+		a.handle(msgPrice, 0, 0)
+	}
+	if !a.state.modeNotice || a.state.Card.Price == "late" {
+		t.Fatal("old price overlaid pause")
+	}
+	a.pendingH, a.waiting = gameWindow, 35
+	a.read()
+	if a.waiting != 0 {
+		t.Fatal("paused retry survived")
+	}
+	writeTestBitmap(t, a.state, 111, "price-paused.png", now)
+	// The second hold lands while the first hint is still on screen.
+	a.togglePause(now.Add(time.Second), gameWindow, pid, 36)
+	if a.paused || !a.state.modeNotice || !strings.Contains(a.state.Card.Price, "恢復") || a.last != 36 {
+		t.Fatal("did not resume immediately")
+	}
+	a.setTrayTip()
+	if strings.Contains(syscall.UTF16ToString(a.tray.SzTip[:]), "暫停") {
+		t.Fatal("stale tray status")
+	}
+	writeTestBitmap(t, a.state, 111, "price-resumed.png", now)
+	a.togglePause(now.Add(2*time.Second), gameWindow, pid, 37)
+	a.hide("test focus loss")
+	if !a.paused || a.state.Active || win.IsWindowVisible(a.h) {
+		t.Fatal("pause lost with focus")
+	}
+	a.pendingScan, a.waiting = "synthetic-scan", 37
+	a.togglePause(now.Add(3*time.Second), gameWindow, pid, 38)
+	if a.paused || a.pendingScan != "synthetic-scan" || a.waiting != 37 || a.last != 38 || len(a.state.recent) != 0 {
+		t.Fatal("lost scan attribution or replayed manual work")
+	}
+	if win.IsWindowVisible(a.h) {
+		t.Fatal("test window became visible")
 	}
 }
