@@ -79,9 +79,13 @@ const textRight = panelW - textLeft
 const lineW = textRight - textLeft
 const firstRow = 58
 const footerH = 48
+const notificationGap = 7
 
-func dimensions(s Session) (int32, int32) {
+func frontDimensions(s Session) (int32, int32) {
 	if s.Card.Compact {
+		if len(s.summaries()) > 0 {
+			return panelW, 50
+		}
 		return 530, 50
 	}
 	height := int32(firstRow + footerH)
@@ -96,6 +100,14 @@ func dimensions(s Session) (int32, int32) {
 		height += 34
 	}
 	return panelW, height
+}
+
+func dimensions(s Session) (int32, int32) {
+	width, height := frontDimensions(s)
+	for _, n := range s.summaries() {
+		height += notificationGap + summaryLayout(n.card).height()
+	}
+	return width, height
 }
 
 type palette struct {
@@ -121,7 +133,7 @@ func itemPalette(rarity string) palette {
 // Keep the rarity tint inside the name strip. Leave the entire text field
 // below it flat, so even a short price is legible over combat effects.
 func (c canvas) background(s Session, p palette) {
-	width, height := dimensions(s)
+	width, height := frontDimensions(s)
 	c.box(0, 0, width, height, 0x060607)
 	c.box(0, 0, width, 50, p.header)
 	c.box(0, 0, width, 1, p.trim)
@@ -141,13 +153,25 @@ func (c canvas) background(s Session, p palette) {
 }
 
 func (c canvas) draw(s Session, now time.Time) {
+	width, y := frontDimensions(s)
+	c.drawFront(s, now)
+	for _, n := range s.summaries() {
+		c.box(0, y, width, notificationGap, 0)
+		y += notificationGap
+		q := summaryLayout(n.card)
+		c.drawSummary(y, n, q, now)
+		y += q.height()
+	}
+}
+
+func (c canvas) drawFront(s Session, now time.Time) {
 	const (
 		ivory = 0xfff3da
 		muted = 0xbcbcb9
 		gold  = 0xdec69e
 	)
 	card := s.Card
-	width, h := dimensions(s)
+	width, h := frontDimensions(s)
 	p := itemPalette(s.Rarity)
 	c.background(s, p)
 	if card.Compact {
@@ -169,9 +193,78 @@ func (c canvas) draw(s Session, now time.Time) {
 	}
 	c.text(textLeft, h-45, lineW-88, 43, 18, 500, muted, card.Note, win.DT_LEFT)
 	if !s.Loading {
-		duration := max(time.Duration(0), s.Until.Sub(now))
-		c.text(textRight-80, h-45, 80, 43, 18, 600, muted, fmt.Sprintf("%d 秒", (duration+time.Second-1)/time.Second), win.DT_RIGHT)
+		c.text(textRight-80, h-45, 80, 43, 18, 600, muted, fmt.Sprintf("%d 秒", secondsLeft(s.Until, now)), win.DT_RIGHT)
 	}
+}
+
+// The two previous notifications retain the selected quote, not the price
+// of the last (often broadest) comparison. Keep warnings and source visible.
+type summaryQuote struct {
+	caption string
+	prices  []string
+}
+
+func summaryLayout(card Card) summaryQuote {
+	source, _, _ := strings.Cut(card.Source, "   ·   ")
+	label, detail := strings.TrimSpace(source), card.Detail
+	switch {
+	case card.CachedFrom != "":
+		detail = "更新未完成"
+	case card.appraisal != nil && card.appraisal.ComparisonOnlyID != "":
+		detail = "缺同組掛單，僅供比較"
+	case card.Notice && card.Reference != "":
+		detail = card.Reference
+	case card.appraisal != nil && card.appraisal.SelectedRequestID != "":
+		for _, r := range card.appraisal.Rounds {
+			if r.RequestID == card.appraisal.SelectedRequestID {
+				detail = r.Change + "  ·  " + r.Detail
+				if r.Comparable < 5 {
+					label += "  ·  樣本少"
+				}
+				break
+			}
+		}
+	case strings.HasPrefix(card.Reference, "估值約 "):
+		_, detail = referenceParts(card.Reference)
+	case strings.Contains(card.Note, "樣本不全"):
+		label += "  ·  樣本不全"
+	}
+	if detail != "" {
+		label += "  ·  " + detail
+	}
+	q := summaryQuote{caption: label}
+	for _, line := range strings.Split(card.Price, "\n") {
+		// Break long lists between offers, keeping their original currencies.
+		line = strings.ReplaceAll(line, "   ·   ", "、")
+		if strings.Contains(line, "、") {
+			q.prices = append(q.prices, wrapCaption(line, 28)...)
+		} else {
+			q.prices = append(q.prices, line)
+		}
+	}
+	return q
+}
+
+func (q summaryQuote) height() int32 { return 78 + 32*int32(len(q.prices)-1) }
+
+func (c canvas) drawSummary(y int32, n notification, q summaryQuote, now time.Time) {
+	p := itemPalette(n.rarity)
+	h := q.height()
+	c.box(0, y, panelW, h, 0x0b0b0c)
+	c.box(0, y, panelW, 1, p.trim)
+	const priceLeft = 342
+	c.text(textLeft, y+2, priceLeft-textLeft-12, 42, 24, 700, p.title, n.card.Title, win.DT_LEFT)
+	size, weight, ink := int32(32), int32(priceWeight), uint32(0xfff3da)
+	if n.card.Notice {
+		size, weight, ink = 22, 700, 0xffcfb3
+	} else if len(q.prices) > 1 {
+		size = 25
+	}
+	for i, line := range q.prices {
+		c.text(priceLeft, y+4+32*int32(i), textRight-priceLeft, 38, size, weight, ink, priceLine(line), win.DT_RIGHT)
+	}
+	c.text(textLeft, y+h-36, lineW-88, 31, 18, 500, 0xc5bcae, q.caption, win.DT_LEFT)
+	c.text(textRight-80, y+h-36, 80, 31, 18, 600, 0xbcbcb9, fmt.Sprintf("%d 秒", secondsLeft(n.until, now)), win.DT_RIGHT)
 }
 
 // Keep the same two outer edges for the title, prices, timestamps and timer.
@@ -340,10 +433,12 @@ func (a *app) position() {
 	w, height := c.u(pw), c.u(ph)
 	x := pt.X + (r.Right-w)/2
 	y := pt.Y + r.Bottom - height - c.u(72)
-	if a.state.Card.Compact {
+	if a.state.Card.Compact && len(a.state.summaries()) == 0 {
 		y = pt.Y + r.Bottom - height - c.u(8)
 	}
-	if win.GetForegroundWindow() != h {
+	var pid uint32
+	win.GetWindowThreadProcessId(h, &pid)
+	if win.GetForegroundWindow() != h || pid != a.state.PID {
 		a.hide("focus")
 		return
 	}
@@ -351,6 +446,7 @@ func (a *app) position() {
 		a.hide("position")
 		return
 	}
+	a.lastRedraw = a.state.countdowns(time.Now())
 	a.redraw()
 }
 func (a *app) redraw() {

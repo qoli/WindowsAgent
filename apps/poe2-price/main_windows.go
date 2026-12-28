@@ -54,7 +54,7 @@ type app struct {
 	scan          scanMonitor
 	pendingScan   string
 	activeTrace   priceTrace
-	lastRedraw    int64
+	lastRedraw    [maxNotifications]int64
 	h             win.HWND
 	tray          win.NOTIFYICONDATA
 	engine        *Engine
@@ -158,7 +158,7 @@ func (a *app) changed() {
 	}
 	a.last = seq
 	if a.ocrSeq != 0 {
-		a.hide("new clipboard")
+		a.cancelRead("new clipboard")
 	}
 	win.KillTimer(a.h, retryID)
 	a.pendingH, a.pendingPID = game()
@@ -416,12 +416,52 @@ func (a *app) hide(reason string) {
 	win.ShowWindow(a.h, win.SW_HIDE)
 	win.KillTimer(a.h, tickID)
 	a.state.clear()
+	a.endAttempt(reason)
+	log.Print("hidden ", reason)
+}
+func (a *app) endAttempt(reason string) {
 	a.activeTrace.end(reason)
 	a.activeTrace = priceTrace{}
-	log.Print("hidden ", reason)
 	a.direct = false
 	a.attempt = copyAttempt{}
 	a.ocrSeq = 0
+}
+
+// A new clipboard sequence invalidates only the outstanding fallback OCR.
+// Focus loss, scans and a deliberate dismissal always clear the entire stack.
+func (a *app) cancelRead(reason string) {
+	if !a.state.restore(time.Now()) {
+		a.hide(reason)
+		return
+	}
+	a.endAttempt(reason)
+	a.position()
+}
+
+func (a *app) tick(now time.Time) {
+	h := win.GetForegroundWindow()
+	var pid uint32
+	win.GetWindowThreadProcessId(h, &pid)
+	if a.ocrSeq != 0 && sequence() != a.ocrSeq {
+		a.cancelRead("clipboard changed")
+		return
+	}
+	gen, count := a.state.Gen, len(a.state.summaries())
+	if !a.state.check(now, pid, uintptr(h)) {
+		a.hide("timeout-or-focus")
+		return
+	}
+	if a.state.Gen != gen {
+		a.endAttempt("timeout")
+		a.position()
+	} else if count != len(a.state.summaries()) {
+		a.position()
+	} else if seconds := a.state.countdowns(now); seconds != a.lastRedraw {
+		// Countdowns have independent second boundaries, including while
+		// a new price is pending. Keep the 100ms focus check inexpensive.
+		a.lastRedraw = seconds
+		a.redraw()
+	}
 }
 func (a *app) handle(msg uint32, w, l uintptr) uintptr {
 	switch msg {
@@ -450,25 +490,7 @@ func (a *app) handle(msg uint32, w, l uintptr) uintptr {
 		if w != tickID || !a.state.Active {
 			return 0
 		}
-		h := win.GetForegroundWindow()
-		var pid uint32
-		win.GetWindowThreadProcessId(h, &pid)
-		now := time.Now()
-		if a.ocrSeq != 0 && sequence() != a.ocrSeq {
-			a.hide("clipboard changed")
-			return 0
-		}
-		if !a.state.check(now, pid, uintptr(h)) {
-			a.hide("timeout-or-focus")
-			return 0
-		}
-		// Preserve the 100ms focus check, but repaint settled cards only as
-		// their displayed countdown changes.
-		second := int64((a.state.Until.Sub(now) + time.Second - 1) / time.Second)
-		if !a.state.Card.Compact && !a.state.Loading && second != a.lastRedraw {
-			a.lastRedraw = second
-			a.redraw()
-		}
+		a.tick(time.Now())
 	case msgPrice:
 		select {
 		case r := <-a.results:
@@ -481,7 +503,7 @@ func (a *app) handle(msg uint32, w, l uintptr) uintptr {
 				return 0
 			}
 			if a.ocrSeq != 0 && (sequence() != a.ocrSeq || r.frameSeq != 0 && r.frameSeq != a.ocrSeq) {
-				a.hide("clipboard changed")
+				a.cancelRead("clipboard changed")
 				return 0
 			}
 			if r.progress {
@@ -497,19 +519,21 @@ func (a *app) handle(msg uint32, w, l uintptr) uintptr {
 			}
 			if r.frame != nil {
 				h, pid := game()
-				if (a.direct || a.ocrSeq != 0) && h != 0 && a.state.check(time.Now(), pid, uintptr(h)) {
+				if (a.direct || a.ocrSeq != 0) && h != 0 && a.state.PID == pid && a.state.Window == uintptr(h) && time.Now().Before(a.state.Until) {
 					a.lookup(*r.frame, h, pid)
 				} else {
-					a.hide("OCR stale")
+					a.cancelRead("OCR stale")
 				}
 				return 0
 			}
 			if a.state.finish(time.Now(), r.gen, r.card) {
+				a.ocrSeq = 0
+				a.direct = false
 				a.position()
 				if a.state.Active {
 					a.activeTrace.report("display", r.card)
 					a.activeTrace = priceTrace{}
-					log.Printf("display %d %s %.1fs", r.gen, r.card.Source, time.Until(a.state.Until).Seconds())
+					log.Printf("display %d %s %.1fs cards=%d", r.gen, r.card.Source, time.Until(a.state.Until).Seconds(), 1+len(a.state.summaries()))
 				}
 			}
 		default:
@@ -559,7 +583,8 @@ func (a *app) createWindow(class string) error {
 	if a.h == 0 {
 		return errors.New("create window")
 	}
-	if ok, _, _ := setLayered.Call(uintptr(a.h), 0, 236, 2); ok == 0 {
+	// Pure black is reserved for transparent gaps between notifications.
+	if ok, _, _ := setLayered.Call(uintptr(a.h), 0, 236, 3 /* LWA_COLORKEY | LWA_ALPHA */); ok == 0 {
 		return errors.New("opacity")
 	}
 	return nil

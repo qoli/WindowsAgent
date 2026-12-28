@@ -171,6 +171,48 @@ class Observation(unittest.TestCase):
         with self.assertRaisesRegex(ocr.Reject, "RECIPE_TITLE"):
             read([title])
 
+    @unittest.skipUnless(
+        importlib.util.find_spec("numpy"), "requires the OCR environment"
+    )
+    def test_top_aligned_gem_needs_two_agreeing_max_level_crops(self):
+        import numpy as np
+
+        r = ocr.Reader()
+        r.View = lambda *bounds: bounds
+        r.reader = Mock()
+        frame = np.zeros((1440, 2560, 3), dtype=np.uint8)
+        frame[9:40, 865:918] = (96, 208, 184)
+        title = self.ocr_line("天墜", 865, 9, 918, 40)
+        level = self.ocr_line("等級:20(最高等級)", 797, 126, 1024, 155)
+        level.recognition = 0.868
+        req = self.ocr_line("需求: 等級 90", 797, 290, 948, 319)
+        row = "技能等級20:天墜"
+
+        def read(last, score=0.96, selected=row):
+            r.recipe_row = Mock(return_value=selected)
+            r.reader.read.return_value = [title, level, req]
+            r.reader.recognize.side_effect = [
+                (title.text, 0.99),
+                (level.text, 0.96),
+                (last, score),
+            ]
+            return r.recipe_gem(None, frame)
+
+        self.assertEqual(read(level.text)["stats"], ["技能等級:20"])
+        self.assertEqual(r.reader.read.call_args.args[1][1], 0)
+        for last, score, selected in [
+            ("等級:19", 0.99, row),
+            (level.text, 0.89, row),
+            (level.text, 0.99, "技能:天墜"),
+            (level.text, 0.99, "技能等級19:天墜"),
+        ]:
+            with self.assertRaisesRegex(ocr.Reject, "GEM_LEVEL"):
+                read(last, score, selected)
+        level.recognition = 0.99
+        level.text = "等級:19(最高等級)"
+        with self.assertRaisesRegex(ocr.Reject, "GEM_LEVEL"):
+            read(level.text, selected="技能等級19:天墜")
+
     def test_split_flux_requires_agreement(self):
         r = ocr.Reader()
         r.View = Mock()

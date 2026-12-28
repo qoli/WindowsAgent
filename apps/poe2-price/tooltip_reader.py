@@ -52,7 +52,7 @@ RECIPE = re.compile(
     r"([1-9]\d{0,3})[xX×]([\u3400-\u9fff]{2,24}(?:\(等級(?:[1-9]|1\d|20)\))?)"
 )
 RECIPE_GEM = re.compile(r"(技能|輔助)(?:等級([1-9]|1\d|20))?:([\u3400-\u9fff]{2,24})")
-GEM_LEVEL = re.compile(r"等級:([1-9]|1\d|20)(\(最大(?:等級)?\)|\(最高\)|\(Max\))?")
+GEM_LEVEL = re.compile(r"等級:([1-9]|1\d|20)(\((?:最[大高](?:等級)?|Max)\))?")
 UNCUT = re.compile(r"未切割的(技能|精魂|輔助)寶石\(等級([1-9]\d?)\)")
 TRIAL_PROPERTY = re.compile(r"(?:區域等級|試煉數量):(?:[1-9][0-9]?|100)")
 TRIAL_HINTS = {"怯懦", "勝利", "致命"}
@@ -285,6 +285,30 @@ class Reader:
             raise Reject("RECIPE_TITLE")
         return int(row[1])
 
+    def recipe_level(self, frame, line, explicit):
+        # The tight box around the long max-level label can clip its
+        # parentheses. Only retry when the selected row also specifies 20.
+        text = norm(line.text)
+        if line.recognition >= 0.91 or explicit != "20" or text != "等級:20(最高等級)":
+            return self.confirm(frame, line, 0.91, count=True)
+        x, y, r, b = line.box.bounds()
+        if (
+            line.recognition < 0.85
+            or line.detection < 0.51
+            or x < 7
+            or y < 2
+            or r + 7 > frame.shape[1]
+            or b + 2 > frame.shape[0]
+        ):
+            return ""
+        for dx, dy in ((5, 1), (7, 2)):
+            value, score = self.reader.recognize(
+                frame[y - dy : b + dy, x - dx : r + dx]
+            )
+            if norm(value) != text or score < 0.91:
+                return ""
+        return text
+
     def recipe_gem(self, im, frame):
         # Skill rewards use an icon and a left-aligned teal title instead of
         # the centred currency trim. The row can omit the actual gem level.
@@ -292,7 +316,8 @@ class Reader:
         if not row:
             raise Reject("RECIPE_TITLE")
         kind, explicit, name = row.groups()
-        lines = self.reader.read(im, self.View(774, 114, 1615, 1325))
+        # Tall descriptions can push the header all the way to the top edge.
+        lines = self.reader.read(im, self.View(774, 0, 1615, 1325))
         titles = [
             line
             for line in lines
@@ -317,9 +342,7 @@ class Reader:
         if kind == "技能" or explicit or levels:
             if len(levels) != 1:
                 raise Reject("GEM_LEVEL")
-            level = GEM_LEVEL.fullmatch(
-                self.confirm(frame, levels[0], 0.91, count=True)
-            )
+            level = GEM_LEVEL.fullmatch(self.recipe_level(frame, levels[0], explicit))
             if (
                 not level
                 or (explicit and explicit != level[1])

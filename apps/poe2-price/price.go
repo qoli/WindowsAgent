@@ -9,13 +9,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -55,62 +58,6 @@ func pending(it Item) Card {
 }
 func hint(it Item, msg, why string) Card {
 	return Card{Source: "查價提示", Title: it.title(), Price: msg, Detail: why, Note: "尚無可用的價格", Notice: true}
-}
-
-// All state transitions occur on the window thread. A late network result
-// cannot redraw an older item or extend the lifetime of a later card.
-type Session struct {
-	Rarity  string
-	Gen     uint64
-	Active  bool
-	Loading bool
-	PID     uint32
-	Window  uintptr
-	Until   time.Time
-	Card    Card
-	cancel  context.CancelFunc
-}
-
-func (s *Session) clear() {
-	if s.cancel != nil {
-		s.cancel()
-		s.cancel = nil
-	}
-	s.Active = false
-	s.Loading = false
-	s.Gen++
-	s.Card = Card{}
-}
-func (s *Session) start(now time.Time, pid uint32, h uintptr, it Item) (uint64, context.Context) {
-	s.clear()
-	s.Active = true
-	s.Loading = true
-	s.PID = pid
-	s.Window = h
-	s.Rarity = it.Rarity
-	s.Until = now.Add(24 * time.Second)
-	s.Card = pending(it)
-	ctx, cancel := context.WithTimeout(context.Background(), 22*time.Second)
-	s.cancel = cancel
-	return s.Gen, ctx
-}
-func (s *Session) finish(now time.Time, gen uint64, result Card) bool {
-	if !s.Active || !s.Loading || s.Gen != gen || !now.Before(s.Until) {
-		return false
-	}
-	s.Card = result
-	s.Loading = false
-	s.Until = now.Add(displayTime)
-	if result.Notice && result.Source == "畫面辨識 OCR" {
-		s.Until = now.Add(ocrNoticeTime)
-	}
-	return true
-}
-func (s *Session) check(now time.Time, pid uint32, h uintptr) bool {
-	if s.Active && (s.PID != pid || s.Window != h || !now.Before(s.Until)) {
-		s.clear()
-	}
-	return s.Active
 }
 
 type Product struct {
@@ -378,6 +325,33 @@ func (e *Engine) ask(ctx context.Context, q Request) (Response, error) {
 	return e.exchange(ctx, q.ID, q.At, q.League, q)
 }
 
+// Windows SFTP can still hold query.json open when a reply arrives. During
+// that read, removal returns ERROR_SHARING_VIOLATION and replacement can
+// return ERROR_ACCESS_DENIED. Wait at most 140 ms for the same file operation.
+// Never rerun a lookup, republish a successful rename or create a new ID.
+func queryFileOp(ctx context.Context, phase, id string, op func() error) error {
+	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := op()
+		if err == nil || os.IsNotExist(err) {
+			return err
+		}
+		busy := runtime.GOOS == "windows" && (errors.Is(err, syscall.Errno(32)) ||
+			phase == "publish" && errors.Is(err, syscall.Errno(5)))
+		if !busy || attempt >= 8 {
+			log.Printf("bridge %s failed request=%s attempts=%d busy=%t", phase, id, attempt, busy)
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(attempt) * 5 * time.Millisecond):
+		}
+	}
+}
+
 func (e *Engine) exchange(ctx context.Context, id string, at int64, league string, q any) (Response, error) {
 	e.requestMu.Lock()
 	defer e.requestMu.Unlock()
@@ -399,14 +373,18 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 		return none, err
 	}
 	defer os.Remove(tmp)
-	if err = os.Rename(tmp, dest); err != nil {
+	if err = queryFileOp(ctx, "publish", id, func() error { return os.Rename(tmp, dest) }); err != nil {
 		return none, err
 	}
-	defer func() {
-		if cur, err := boundedRead(dest, queryLimit); err == nil && bytes.Equal(cur, raw) {
-			os.Remove(dest)
+	// A cancelled request still needs to retire its own file. Recheck
+	// ownership on each attempt while the in-process request lock is held.
+	defer queryFileOp(context.Background(), "retire", id, func() error {
+		cur, err := boundedRead(dest, queryLimit)
+		if err != nil || !bytes.Equal(cur, raw) {
+			return err
 		}
-	}()
+		return os.Remove(dest)
+	})
 	file := filepath.Join(e.Dir, "offer-"+id+".json")
 	defer os.Remove(file)
 	_, isCache := q.(cacheRequest)
