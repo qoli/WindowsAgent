@@ -182,7 +182,7 @@ func TestSmartThreeRoundsAndLedgerSelection(t *testing.T) {
 		})
 	if c.Notice || c.appraisal == nil || c.appraisal.SelectedRequestID != requests[1] || c.Price != "≈ 3–7 E" ||
 		c.Detail != samplePlan(3)[1].Detail || c.appraisal.Rounds[1].SampledAt != old || !c.appraisal.Rounds[1].Reused ||
-		len(stages) < 4 || !strings.HasPrefix(c.Source, "智能比價") {
+		len(stages) < 4 || !strings.HasPrefix(c.Source, "詞綴比價") {
 		t.Fatalf("wrong selection %v", c)
 	}
 	if stage := stages[len(stages)-1]; stage.appraisal == nil || len(stage.appraisal.Rounds) != 2 || stage.Price != c.Price {
@@ -274,7 +274,7 @@ func TestSmartStopPreservesEarlierCompleteRound(t *testing.T) {
 }
 
 func TestSmartCacheGuard(t *testing.T) {
-	for _, code := range []string{"NO_MATCH", "NO_OFFERS", "MODEL", "NO_COMPARABLE", "REQUEST", "MATCH"} {
+	for _, code := range []string{"NO_MATCH", "NO_OFFERS", "WEIGHTS", "NO_COMPARABLE", "REQUEST", "MATCH"} {
 		for _, smart := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s-%t", code, smart), func(t *testing.T) {
 				t.Parallel()
@@ -282,7 +282,7 @@ func TestSmartCacheGuard(t *testing.T) {
 				e.Config.PriceCache = true
 				provider := "同類掛價"
 				if smart {
-					provider = "智能比價"
+					provider = "詞綴比價"
 				}
 				responses := []fakeReply{func(q map[string]any) map[string]any {
 					if q["mode"] != "cache" || q["itemKey"] != it.itemKey {
@@ -291,7 +291,7 @@ func TestSmartCacheGuard(t *testing.T) {
 					return map[string]any{"cache": cachedPrice{Hit: true, Price: "123 E", Title: "舊樣本", CheckID: strings.Repeat("c", 32), Provider: provider, DisplayAt: time.Now().Add(-15 * time.Minute).Format(time.RFC3339Nano)}}
 				}}
 				switch code {
-				case "NO_MATCH", "MODEL", "REQUEST":
+				case "NO_MATCH", "WEIGHTS", "REQUEST":
 					responses = append(responses, func(q map[string]any) map[string]any {
 						if q["mode"] != "appraise" {
 							t.Fatal("unexpected legacy market lookup")
@@ -321,7 +321,7 @@ func TestSmartCacheGuard(t *testing.T) {
 				if !c.Notice || c.appraisal.Reason != code || c.appraisal.SelectedRequestID != "" {
 					t.Fatal("improper estimate", c)
 				}
-				show := smart || code == "MODEL" || code == "REQUEST"
+				show := smart || code == "WEIGHTS" || code == "REQUEST"
 				if strings.Contains(c.Reference, "123 E") != show || c.Price == "123 E" {
 					t.Fatal("unverified stale price", c)
 				}

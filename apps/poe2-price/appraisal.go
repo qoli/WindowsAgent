@@ -53,13 +53,13 @@ func (e *Engine) appraise(ctx context.Context, it Item, target Request, saved Ca
 		return view.card(it, "", reference)
 	}
 	if saved.CachedFrom != "" {
-		saved.Note = "正在選擇可比詞綴…"
+		saved.Note = "正在核對詞綴與階級…"
 		if reference != "" {
 			saved.Reference = reference
 		}
 		progress(saved)
 	} else if reference == "" {
-		progress(view.card(it, "正在選擇可比詞綴…", ""))
+		progress(view.card(it, "正在核對詞綴與階級…", ""))
 	}
 
 	plan, code := e.requestPlan(ctx, it, target)
@@ -120,18 +120,18 @@ func (e *Engine) requestPlan(ctx context.Context, it Item, target Request) (Resp
 	q.ID, q.At = id, time.Now().Unix()
 	short, cancel := context.WithTimeout(ctx, planningTimeout)
 	defer cancel()
-	it.trace.event("query", map[string]any{"provider": "Qwen4", "smart": true, "requestId": id, "request": map[string]any{
-		"id": id, "at": q.At, "mode": q.Mode, "base": q.Base, "rarity": q.Rarity, "source": q.Source, "advanced": q.Advanced, "lines": len(q.Lines), "metrics": q.Metrics,
+	it.trace.event("query", map[string]any{"provider": "詞綴權重", "smart": true, "requestId": id, "request": map[string]any{
+		"id": id, "at": q.At, "mode": q.Mode, "base": q.Base, "rarity": q.Rarity, "source": q.Source, "advanced": q.Advanced, "lines": len(q.Lines), "metrics": q.Metrics, "strategy": q.Strategy,
 	}})
 	plan, err := e.exchange(short, id, q.At, q.League, q)
 	if err != nil {
 		code := transportCode(err)
 		if !errors.Is(err, context.Canceled) {
-			it.trace.event("failure", map[string]any{"provider": "Qwen4", "smart": true, "requestId": id, "reason": code})
+			it.trace.event("failure", map[string]any{"provider": "詞綴權重", "smart": true, "requestId": id, "reason": code})
 		}
 		return Response{ID: id}, code
 	}
-	it.trace.event("response", map[string]any{"provider": "Qwen4", "smart": true, "requestId": id, "plan": plan.Plan, "error": plan.Error})
+	it.trace.event("response", map[string]any{"provider": "詞綴權重", "smart": true, "requestId": id, "plan": plan.Plan, "error": plan.Error, "strategy": plan.Strategy, "weightsId": plan.WeightsID, "ranking": plan.Ranking})
 	return plan, plan.Error
 }
 
@@ -148,13 +148,20 @@ func waitForRound(ctx context.Context, previous time.Time) bool {
 	return ctx.Err() == nil
 }
 
-// Compare every approved candidate, even after a match. Never enqueue a new
-// request after cancellation, an incomplete response or a market error.
+// The Mac re-evaluates the next step with the observed hit count, including
+// on cache hits. Never send a speculative follow-up or an edited filter.
 func (e *Engine) compare(ctx context.Context, it Item, target Request, plan Response, view *appraisalView, progress func(string)) {
 	var previous time.Time
 	var table *exchangeTable
-	for n, step := range plan.Plan {
-		progress(fmt.Sprintf("第 %d / %d 組  ·  %s  ·  查詢中", n+1, len(plan.Plan), step.Change))
+	steps := append([]appraisalStep(nil), plan.Plan...)
+	buyer := plan.Strategy == buyerStrategy
+	for n := 0; n < len(steps) && n < 3; n++ {
+		step := steps[n]
+		if buyer {
+			progress(fmt.Sprintf("第 %d 組  ·  %s  ·  查詢中", n+1, step.Change))
+		} else {
+			progress(fmt.Sprintf("第 %d / %d 組  ·  %s  ·  查詢中", n+1, len(steps), step.Change))
+		}
 		if !waitForRound(ctx, previous) {
 			view.Reason = "TIMEOUT"
 			return
@@ -169,18 +176,29 @@ func (e *Engine) compare(ctx context.Context, it Item, target Request, plan Resp
 		// The logged query captures the effective server-side conditions.
 		// The file on the wire contains only the checked plan reference.
 		target.ID, target.At, target.Filters = id, q.At, step.Filters
-		it.trace.event("query", map[string]any{"provider": "official", "smart": true, "planId": plan.ID, "requestId": id, "attempt": q.Round,
-			"status": "securable", "sort": "price asc", "limit": 5, "request": target, "widened": step.Change, "conditions": step.Detail})
+		query := map[string]any{"provider": "official", "smart": true, "planId": plan.ID, "requestId": id, "attempt": q.Round,
+			"status": "securable", "sort": "price asc", "limit": 5, "request": target, "widened": step.Change, "conditions": step.Detail}
+		if buyer {
+			query["limit"], query["sample"], query["strategy"] = 10, "spread", buyerStrategy
+		}
+		it.trace.event("query", query)
 		reply, err := e.exchange(ctx, id, q.At, q.League, q)
 		if ctx.Err() == context.Canceled {
 			return
 		}
 		details := map[string]any{"provider": "official", "smart": true, "planId": plan.ID, "requestId": id, "attempt": q.Round}
+		if buyer {
+			details["strategy"] = buyerStrategy
+		}
+		if err == nil && reply.Error == "" && (reply.Strategy != plan.Strategy ||
+			buyer && (!validContinuation(plan.Plan, n, reply) || step.Role == "narrow" && reply.NextStep != nil)) {
+			err = errors.New("inconsistent appraisal strategy")
+		}
 		if err != nil {
 			view.Reason = transportCode(err)
 			details["reason"] = view.Reason
 			it.trace.event("failure", details)
-			view.Rounds = append(view.Rounds, projectRound(step, q, Response{Error: view.Reason}, nil))
+			view.Rounds = append(view.Rounds, projectRound(step, q, Response{Error: view.Reason, Strategy: plan.Strategy}, nil))
 			return
 		}
 		details["total"], details["offers"], details["partial"] = reply.Total, reply.Offers, reply.Partial
@@ -196,8 +214,15 @@ func (e *Engine) compare(ctx context.Context, it Item, target Request, plan Resp
 			table.addRates(details, reply.Offers)
 		}
 		rates, _ := details["rates"].(map[string]float64)
+		if reply.Error != "" {
+			reply.Strategy = plan.Strategy
+		}
 		row := projectRound(step, q, reply, rates)
 		details["comparable"] = row.Comparable
+		if buyer && reply.Error == "" {
+			details["window"], details["ranks"] = reply.Window, reply.Ranks
+			details["projection"] = row
+		}
 		it.trace.event("response", details)
 		view.Rounds = append(view.Rounds, row)
 		if reply.Error != "" {
@@ -207,6 +232,12 @@ func (e *Engine) compare(ctx context.Context, it Item, target Request, plan Resp
 		if reply.Partial {
 			view.Reason = "PARTIAL"
 			return
+		}
+		if buyer {
+			if reply.NextStep == nil {
+				return
+			}
+			steps = append(steps[:n+1], *reply.NextStep)
 		}
 	}
 }

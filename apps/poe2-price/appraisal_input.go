@@ -11,7 +11,7 @@ import (
 )
 
 // The bridge receives a projection of a single item. It matches the projected
-// lines against its own bilingual stat index before local model inference.
+// lines against its own bilingual stat index before applying slot weights.
 // The price journal is the only destination for the complete game copy.
 type appraisalLine struct {
 	Kind string `json:"kind"`
@@ -19,6 +19,7 @@ type appraisalLine struct {
 }
 
 type appraisalRequest struct {
+	Strategy  string             `json:"strategy"`
 	Mode      string             `json:"mode"`
 	ID        string             `json:"id"`
 	At        int64              `json:"at"`
@@ -166,10 +167,10 @@ func planningInput(it Item, target Request) appraisalRequest {
 	if it.trace.source == "ocr" || it.location != "" {
 		source = "ocr"
 	}
-	input := appraisalRequest{Mode: "appraise", Source: source, League: target.League, Rarity: target.Rarity, Base: target.Base,
+	input := appraisalRequest{Strategy: buyerStrategy, Mode: "appraise", Source: source, League: target.League, Rarity: target.Rarity, Base: target.Base,
 		Name: target.Name, Corrupted: target.Corrupted, Advanced: it.Advanced, Lines: it.affixes, Metrics: map[string]float64{}}
 	for k, n := range it.Metrics {
-		if _, ok := labels[k]; ok && n > 0 && n <= 1e7 && !math.IsInf(n, 0) {
+		if (labels[k] != "" || weaponMetric(k)) && n > 0 && n <= 1e7 && !math.IsInf(n, 0) {
 			input.Metrics[k] = n
 		}
 	}

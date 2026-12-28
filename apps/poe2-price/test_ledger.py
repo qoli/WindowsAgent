@@ -78,7 +78,9 @@ class LedgerTests(unittest.TestCase):
         )
         for check, expected in ((10, "F8-double"), (20, "timeout"), (30, "F7")):
             self.assertEqual(
-                self.one("SELECT trigger FROM snapshots WHERE check_id=?", (uid(check),)),
+                self.one(
+                    "SELECT trigger FROM snapshots WHERE check_id=?", (uid(check),)
+                ),
                 (expected,),
             )
 
@@ -225,7 +227,7 @@ class LedgerTests(unittest.TestCase):
             ),
             ("cancelled", "exit"),
         )
-        self.assertEqual(self.one("pragma user_version"), (4,))
+        self.assertEqual(self.one("pragma user_version"), (5,))
         self.assertEqual(self.one("select count(*) from records"), (5,))
 
     def test_partial_and_incomplete_conversions(self):
@@ -292,6 +294,84 @@ class LedgerTests(unittest.TestCase):
             selectedRequestId=uid(102),
         )
         return event(6, 1, "display", **dict(args, **changes))
+
+    def spread_reply(self, i, **changes):
+        offers = [dict(Amount=n, Currency="divine") for n in range(1, 11)]
+        for j, k in (
+            (0, "better"),
+            (1, "better"),
+            (2, "repeat"),
+            (3, "otherDomain"),
+            (6, "extra"),
+        ):
+            offers[j][k] = True
+        return self.smart_reply(
+            i,
+            **dict(
+                dict(
+                    strategy="buyer-v2",
+                    offers=offers,
+                    comparable=7,
+                    window=45,
+                    ranks=[1, 2, 7, 13, 18, 24, 29, 34, 40, 45],
+                    projection=dict(uncapped=[3.5, 6, 8.5], ceilingD=2),
+                ),
+                **changes,
+            ),
+        )
+
+    def test_spread_caps_from_offers_and_preserves_original_rows(self):
+        self.add(copy(1), self.smart_display(price="≤ 2 D"), self.spread_reply(2))
+        self.assertEqual(
+            self.one(
+                "select comparable,converted,low_d,median_d,high_d from reviewed_rounds"
+            ),
+            (7, 7, 2, 2, 2),
+        )
+        self.assertEqual(
+            self.one("select estimated_d,value_method from valued_snapshots"),
+            (2, "official_comparison_ceiling"),
+        )
+        self.assertEqual(
+            [
+                r[0]
+                for r in self.db.execute("select amount from offers order by position")
+            ],
+            list(range(1, 11)),
+        )
+        self.reopen()
+        self.assertEqual(self.one("select estimated_d from valued_snapshots"), (2,))
+
+    def test_spread_partial_rate_missing_reference_and_invalid_order(self):
+        self.add(
+            copy(1),
+            self.smart_display(),
+            self.spread_reply(2, projection=dict(role="reference")),
+        )
+        self.assertIsNone(self.one("select estimated_d from valued_snapshots")[0])
+        self.add(self.spread_reply(3, partial=True))
+        missing = self.spread_reply(4)
+        missing["details"]["offers"][9]["Currency"] = "unknown"
+        self.add(missing)
+        self.assertEqual(
+            self.one("select count(*) from reviewed_rounds where median_d is null"),
+            (2,),
+        )
+        with self.assertRaises(ValueError):
+            self.add(self.spread_reply(5, ranks=[1] * 10))
+        self.assertEqual(self.one("select count(*) from offers"), (30,))
+
+    def test_v4_upgrade_preserves_prices_then_accepts_ten(self):
+        self.add(copy(1), self.smart_reply(2), self.smart_display())
+        before = self.one("select * from reviewed_rounds")
+        self.db.execute("PRAGMA user_version=4")
+        self.db.commit()
+        self.reopen()
+        self.assertEqual(self.one("pragma user_version"), (5,))
+        self.assertEqual(self.one("select * from reviewed_rounds"), before)
+        self.add(self.spread_reply(3))
+        self.assertEqual(self.one("select max(comparable) from reviewed_rounds"), (7,))
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_reviewed_round_evidence_and_original_rate_survive_reordering(self):
         self.add(copy(1), self.smart_display(), self.smart_reply(3))
@@ -370,7 +450,7 @@ class LedgerTests(unittest.TestCase):
             "DROP VIEW sample_values; DROP TABLE reviewed_rounds; PRAGMA user_version=3;"
         )
         self.reopen()
-        self.assertEqual(self.one("pragma user_version"), (4,))
+        self.assertEqual(self.one("pragma user_version"), (5,))
         self.assertEqual(self.one("select count(*) from reviewed_rounds"), (0,))
         self.assertEqual(
             list(

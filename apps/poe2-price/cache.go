@@ -55,7 +55,7 @@ func (c cachedPrice) card(now time.Time, current string) (Card, bool) {
 		}
 	}
 	return Card{Source: "快取  ·  " + at.Local().Format("01/02 15:04:05") + "  ·  正在更新", Title: c.Title, Price: c.Price,
-		smartCache: strings.HasPrefix(c.Provider, "智能比價"),
+		smartCache: strings.HasPrefix(c.Provider, "詞綴比價"),
 		Detail:     c.Detail, Reference: c.Reference, Note: c.Provider + "  ·  上次有效報價", CachedFrom: c.CheckID}, true
 }
 

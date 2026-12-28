@@ -13,7 +13,7 @@ import (
 )
 
 // Keep only isolated numerical modifiers, never a raw clipboard payload.
-// Names and seller notes must never become model instructions or stat IDs.
+// Names and seller notes must never become ranking inputs or stat IDs.
 type Item struct {
 	trial                             *trialSpec
 	affixes                           []appraisalLine
@@ -127,7 +127,7 @@ func parseWithIndex(text string, index modifierIndex) (Item, bool) {
 			}
 		}
 	}
-	var dmg, aps float64
+	var dmg, physical, elemental, aps float64
 	for _, s := range lines[idx+1:] {
 		if itemNote(s) {
 			break
@@ -156,7 +156,14 @@ func parseWithIndex(text string, index modifierIndex) (Item, bool) {
 		}
 		if d := value(s, "物理傷害", "元素傷害", "火焰傷害", "冰冷傷害", "閃電傷害", "混沌傷害", "Physical Damage", "Elemental Damage", "Fire Damage", "Cold Damage", "Lightning Damage", "Chaos Damage"); d != "" {
 			for _, m := range damageRange.FindAllStringSubmatch(d, 4) {
-				dmg += (dec(m[1]) + dec(m[2])) / 2
+				average := (dec(m[1]) + dec(m[2])) / 2
+				dmg += average
+				switch {
+				case value(s, "物理傷害", "Physical Damage") != "":
+					physical += average
+				case value(s, "混沌傷害", "Chaos Damage") == "":
+					elemental += average
+				}
 			}
 		}
 		if a := value(s, "每秒攻擊次數", "Attacks per Second"); a != "" {
@@ -186,7 +193,11 @@ func parseWithIndex(text string, index modifierIndex) (Item, bool) {
 		}
 	}
 	if dmg > 0 && aps > 0 {
-		it.Metrics["dps"] = dmg * aps
+		for k, n := range map[string]float64{"dps": dmg * aps, "pdps": physical * aps, "edps": elemental * aps, "aps": aps} {
+			if n > 0 {
+				it.Metrics[k] = math.Round(n*1000) / 1000
+			}
+		}
 	}
 	if index != nil && appraisalRarity(it) {
 		it.affixes = index.numericAffixes(lines[idx+1:], it.Advanced)
@@ -244,8 +255,8 @@ func (c Catalog) Resolve(it Item) (Base, bool) {
 }
 
 type Filter struct {
-	Key string `json:"key"`
-	Min int    `json:"min"`
+	Key string  `json:"key"`
+	Min float64 `json:"min"`
 }
 
 var labels = map[string]string{"ilvl": "物等", "quality": "品質", "life": "生命", "res": "元素抗", "dps": "DPS", "ar": "護甲", "ev": "閃避", "es": "能盾", "crit": "暴擊", "ms": "跑速", "spirit": "精魂", "str": "力量", "int": "智慧", "dex": "敏捷"}
@@ -258,7 +269,7 @@ func filters(it Item, base Base) []Filter {
 	if it.Unidentified || it.Rarity == "normal" {
 		for _, k := range []string{"ilvl", "quality"} {
 			if n := int(it.Metrics[k]); n > 0 && n <= 100 {
-				f = append(f, Filter{k, n})
+				f = append(f, Filter{k, float64(n)})
 			}
 		}
 		return f
@@ -277,7 +288,7 @@ func filters(it Item, base Base) []Filter {
 		if n < 1 || n > 50000 || k == "crit" && it.Metrics[k] < 8 {
 			continue
 		}
-		f = append(f, Filter{k, n})
+		f = append(f, Filter{k, float64(n)})
 		if len(f) == 3 {
 			break
 		}
@@ -301,7 +312,7 @@ func criteria(it Item, base Base, f []Filter) string {
 		if v.Key == "crit" || v.Key == "ms" || v.Key == "res" || v.Key == "quality" || jewelKey.MatchString(v.Key) {
 			unit = "%"
 		}
-		p = append(p, fmt.Sprintf("%s ≥ %d%s", it.metricLabel(v.Key), v.Min, unit))
+		p = append(p, fmt.Sprintf("%s ≥ %g%s", it.metricLabel(v.Key), v.Min, unit))
 	}
 	return strings.Join(p, "  ")
 }

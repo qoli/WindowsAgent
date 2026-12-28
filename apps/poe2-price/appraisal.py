@@ -1,18 +1,14 @@
-"""Local semantic review of identified equipment. No trade requests or price inputs."""
+"""Verify copied equipment and its resolved trade stats before local ranking."""
 
 from collections import Counter
 from dataclasses import dataclass
 import hashlib
 import json
-import math
 import re
 import time
 import unicodedata
 
-from qwen_client import ModelUnavailable
-from research.qwen4 import protocol
-
-STRATEGY = "qwen4-equipment-v1"
+STRATEGY = "affix-weights-v1"
 INDEX_REVISION = "7df7e0d468a8b220b6aaeb7d6af0507bb4c1290d"
 STAT = re.compile(r"explicit\.stat_[0-9]{1,10}")
 NUMBER = re.compile(r"\+?([0-9]{1,5}(?:\.[0-9]{1,3})?)(?:\(([0-9.]+)-([0-9.]+)\))?")
@@ -32,6 +28,7 @@ _METRIC = {
     "ms",
     "res",
 }
+WEAPON_METRICS = {"crit", "aps", "dps", "pdps", "edps"}
 _GROUPS = {"weapon", "armour", "accessory", "jewel"}
 _SLOTS = {
     "Body Armour": "胸甲",
@@ -109,7 +106,7 @@ def require(value):
 class Roll:
     key: str
     label: str
-    value: int
+    value: int | float
     unit: str
     template: str
     line: str
@@ -118,16 +115,6 @@ class Roll:
 
     def condition(self, minimum):
         return f"{self.label}≥{minimum}{self.unit}"
-
-    def threshold(self, step):
-        # Skill levels and discrete mechanics are not continuous rolls.
-        if self.level or self.template == _SPEED or self.value < 7:
-            return self.value
-        if step == 1:
-            return max(1, self.value - max(1, round(self.value * 0.065)))
-        if step == 2:
-            return max(1, math.floor(self.value * 0.85))
-        return self.value
 
 
 @dataclass(frozen=True)
@@ -138,10 +125,15 @@ class Observation:
     rarity: str
     unique: str | None
     rolls: tuple[Roll, ...]
+    strategy: str = STRATEGY
+    jewel_reference: bool = False
+    pool: str = ""
+    advanced: bool = False
+    ilvl: int = 0
 
 
 def _parse_line(text):
-    """Extract real values separately from advanced ranges. No raw text in prompts."""
+    """Extract real values separately from advanced ranges. Reject malformed ranges before ranking."""
     clean = "".join(unicodedata.normalize("NFKC", text).split())
     if "無法變動" in clean or re.search(r"[^\u3400-\u9fff0-9%+().,\-]", clean):
         return None
@@ -264,8 +256,10 @@ class Vocabulary:
         return cls(json.loads(body), bases, variants, digest)
 
     def read(self, req):
+        version = req.get("strategy")
+        require(version == STRATEGY)
         require(
-            set(req) - {"name"}
+            set(req) - {"name", "strategy"}
             == {
                 "mode",
                 "id",
@@ -302,9 +296,10 @@ class Vocabulary:
         require(
             isinstance(lines, list) and len(lines) <= 32 and isinstance(metrics, dict)
         )
+        allowed = _METRIC | WEAPON_METRICS
         require(
             all(
-                k in _METRIC and type(n) in (int, float) and 0 < n <= 1e7
+                k in allowed and type(n) in (int, float) and 0 < n <= 1e7
                 for k, n in metrics.items()
             )
         )
@@ -329,9 +324,28 @@ class Vocabulary:
         rolls = [r for r in parsed if counts[r.key] == 1]
         if rarity != "unique":
             self._derived(rolls, group, category, metrics)
+            from buyers import panel_rolls
+
+            panel_rolls(rolls, group, category, metrics)
         rolls.sort(key=lambda r: r.key)
+        require(len(rolls) <= 32)
         return Observation(
-            group, _SLOTS.get(category, category), tw, rarity, unique, tuple(rolls[:32])
+            group,
+            _SLOTS.get(category, category),
+            tw,
+            rarity,
+            unique,
+            tuple(rolls[:32]),
+            version,
+            group == "jewel"
+            and rarity == "magic"
+            and req["advanced"]
+            and len(rolls) == 1
+            and sum(row["kind"] == "explicit" for row in lines) == 1
+            and bool(re.search(r"\(\d+(?:\.\d+)?-\d+", rolls[0].line)),
+            base if group == "jewel" else category,
+            req["advanced"],
+            int(metrics.get("ilvl", 0)),
         )
 
     @staticmethod
@@ -359,7 +373,7 @@ class Vocabulary:
 
 
 def protected(item):
-    """These identities are independent of the order proposed by the model."""
+    """Mandatory comparisons cannot be removed to find more listings."""
     ids = set()
     attrs, damages, cast = set(), set(), set()
     for i, r in enumerate(item.rolls, 1):
@@ -380,99 +394,12 @@ def protected(item):
     return ids
 
 
-def _steps(item, approved, focus, anchors):
-    """Rank by overlap and specificity, never by asking price or last response."""
-    rolls = dict(enumerate(item.rolls, 1))
+def plan(item, table, deadline, cancelled):
+    from buyers import buyer_plan
 
-    def priority(rows):
-        return (len(set(focus).intersection(rows)), len(rows), tuple(-i for i in rows))
-
-    choices = [rows for rows in approved if anchors.issubset(rows)]
-    if not choices:
-        return []
-    strict = max(choices, key=priority)
-    # Require at least two original conditions when removing a secondary.
-    pairs = [rows for rows in choices if len(rows) == 2 and set(rows) < set(strict)]
-
-    def thresholds(rows, step):
-        return {i: rolls[i].threshold(step) for i in rows}
-
-    path = [thresholds(strict, 0), thresholds(strict, 1)]
-    if pairs:
-        pair = max(pairs, key=priority)
-        path.append(thresholds(pair, 1))
-    path.append(thresholds(strict, 2))
-    floors = thresholds(anchors or strict, 2)
-    if not anchors and pairs:
-        floors = thresholds(pair, 2)
-    chain = protocol.relaxation_chain(approved, anchors=floors, steps=path)
-    result = []
-    prev = {}
-    for step in chain[:3]:
-        missing = set(prev) - set(step)
-        change = (
-            "原值"
-            if not prev
-            else ("不限" + rolls[min(missing)].label if missing else "放寬數值")
-        )
-        result.append(
-            {
-                "detail": "  ".join(rolls[i].condition(n) for i, n in step.items()),
-                "change": change,
-                "filters": [{"key": rolls[i].key, "min": n} for i, n in step.items()],
-            }
-        )
-        prev = step
-    return result
-
-
-def plan(item, model, deadline, cancelled):
-    if not item.rolls:
-        return []
-    data = dict(
-        slot=item.slot,
-        rarity=item.rarity,
-        base=item.base,
-        affixes=[("傳奇詞綴" if item.unique else "詞綴", r.line) for r in item.rolls],
-    )
-    messages, row_map = protocol.prepare(**data, unique_name=item.unique)
-    if not row_map:
-        return []
-    anchors = protected(item)
-    if item.unique:
-        # Same-name unique searches already constrain the type. Only rolls
-        # with visible ranges are eligible to be additional search anchors.
-        anchors.intersection_update(row_map)
-    if not anchors.issubset(row_map) or len(anchors) > 3:
-        return []
-    try:
-        focus = row_map
-        if messages:
-            schema = {
-                "type": "object",
-                "properties": {
-                    k: {"type": "integer", "enum": list(range(len(row_map) + 1))}
-                    for k in "abc"
-                },
-                "required": list("abc"),
-                "additionalProperties": False,
-            }
-            content = model.complete(messages, schema, deadline, cancelled)
-            focus = protocol.selected_rows(content, row_map)
-        if not focus:
-            return []
-        options = list(protocol.proposals(row_map, focus))
-        if anchors and not any(anchors.issubset(rows) for rows in options):
-            essential = sorted(anchors) + [i for i in focus if i not in anchors]
-            options = [tuple(essential[:3])] + options[:4]
-        # Review independently even when the original item has three or fewer mods.
-        messages, schema, mapping = protocol.review(
-            **data, focus=focus, options=options, unique_name=item.unique
-        )
-        content = model.complete(messages, schema, deadline, cancelled)
-        approved = protocol.reviewed_rows(content, mapping)
-        if cancelled.is_set() or time.monotonic() > deadline:
-            raise ModelUnavailable("late result")
-        return _steps(item, approved, focus, anchors)
-    except ValueError as exc:
-        raise ModelUnavailable("invalid selector response") from exc
+    if cancelled.is_set() or time.monotonic() > deadline:
+        raise TimeoutError("expired plan")
+    steps = buyer_plan(item, table) if item.rolls else []
+    if cancelled.is_set() or time.monotonic() > deadline:
+        raise TimeoutError("late plan")
+    return steps

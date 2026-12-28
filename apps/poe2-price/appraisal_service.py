@@ -3,12 +3,13 @@
 from collections import OrderedDict
 from dataclasses import dataclass
 import json
+import math
 import re
 from threading import Event
 import time
 
-from appraisal import STRATEGY, Vocabulary, plan, require
-from qwen_client import Qwen, ModelUnavailable
+from appraisal import NUMBER, STRATEGY, Vocabulary, plan, require
+from weights import WeightTable
 
 MODES = ("appraise", "appraise-round")
 _ID = re.compile("[0-9a-f]{32}")
@@ -27,6 +28,57 @@ class Review:
     steps: list
     until: float
     expected: int = 1
+    narrow: dict | None = None
+
+
+def _number(item, key, *, flat=False):
+    """Independent evidence for a strictly better substitute. Unknown stays unknown."""
+    if key in ("dps", "pdps", "edps", "ar", "ev", "es"):
+        n = (item.get("metrics") or {}).get(key)
+        if type(n) in (int, float) and 0 < n < 1e7 and math.isfinite(n):
+            return n
+    if key in ("crit", "aps", "spirit"):
+        label = {
+            "crit": "Critical Hit Chance",
+            "aps": "Attacks per Second",
+            "spirit": "Spirit",
+        }[key]
+        values = [
+            p["values"]
+            for p in item.get("properties", [])
+            if re.sub(r"\[(?:[^\]|]+\|)?([^\]]+)\]", r"\1", p.get("name", "")) == label
+        ]
+        if len(values) == 1 and len(values[0]) == 1:
+            match = re.fullmatch(
+                r"(\d+(?:\.\d+)?)" + ("%" if key == "crit" else ""), values[0][0]
+            )
+            if match:
+                return float(match[1])
+    if key.startswith("x"):
+        matches = [
+            m.get("description", "")
+            for m in item.get("explicitMods", [])
+            if m.get("domain") == "explicit"
+            and m.get("hash")
+            in ("explicit.stat_" + key[1:], "stat.explicit.stat_" + key[1:])
+        ]
+        if len(matches) == 1:
+            nums = re.findall(r"[+-]?\d+(?:\.\d+)?", matches[0])
+            if (
+                flat
+                and len(nums) == 2
+                and re.match(r"^Adds [0-9.]+ to [0-9.]+ ", matches[0])
+            ):
+                lo, hi = map(float, nums)
+                if 0 < lo <= hi <= 50000:
+                    return (lo + hi) / 2
+            if (
+                not flat
+                and len(nums) == 1
+                and not re.search(r"\b(?:less|reduced)\b", matches[0], re.I)
+            ):
+                return float(nums[0])
+    return None
 
 
 class Comparison:
@@ -36,19 +88,25 @@ class Comparison:
         self.service = service
         self.payload = payload
         self.target = target
+        self.spread = target.item.strategy == STRATEGY
         self.values = {r.key: r.value for r in target.item.rolls}
+        self.rolls = {r.key: r for r in target.item.rolls}
         self.fields = {f["key"] for f in target.steps[target.expected - 1]["filters"]}
         # Extra-mod annotations depend on the reference item, not just on the
         # search. Never re-use an annotation for a different reference roll.
         self.cache_key = (
-            STRATEGY,
+            target.item.strategy,
             service.vocab.digest,
             target.request["source"],
             json.dumps(payload, sort_keys=True, separators=(",", ":")),
-            tuple(sorted(self.values.items())),
+            # Integer minima alone collapse distinct point-damage rolls
+            # such as 10–16 and 10–17, which have different ceilings.
+            tuple(sorted((r.key, r.value, r.line) for r in target.item.rolls)),
+            tuple((f["key"], f["min"]) for f in target.steps[0]["filters"]),
+            target.steps[0].get("role"),
         )
 
-    def extra(self, item):
+    def exclusion(self, item):
         """Filter known material differences before seller/listing data is discarded."""
         req = self.target.request
         require(isinstance(item, dict) and item.get("baseType") == req["base"])
@@ -63,17 +121,24 @@ class Comparison:
         require(isinstance(explicit, list))
         extra = False
         seen = set()
+        different = set()
         for mod in explicit:
             require(isinstance(mod, dict))
-            if mod.get("domain") != "explicit":
+            domain = mod.get("domain")
+            if domain != "explicit" and not (
+                self.spread and domain in ("crafted", "desecrated", "fractured")
+            ):
                 continue
             m = re.fullmatch(
-                r"(?:stat\.)?explicit\.stat_([0-9]{1,10})", mod.get("hash") or ""
+                rf"(?:stat\.)?{domain}\.stat_([0-9]{{1,10}})", mod.get("hash") or ""
             )
             if not m:
                 continue
             key = "x" + m[1]
-            seen.add(key)
+            if domain == "explicit":
+                seen.add(key)
+            else:
+                different.add(key)
             value = re.search(r"(?<![-\d])\d+(?:\.\d+)?", mod.get("description") or "")
             if not value:
                 continue
@@ -88,8 +153,66 @@ class Comparison:
             if key == _CAST and before:
                 extra |= value > max(1.35 * before, before + 5)
         # Missing or misclassified stat provenance is not evidence of a match.
-        require(all(not k.startswith("x") or k in seen for k in self.fields))
-        return extra
+        required = {k for k in self.fields if k.startswith("x")}
+        require(required <= seen | different)
+        if required & different:
+            return "otherDomain"
+        return "extra" if extra else ""
+
+    def better(self, item):
+        # Compare against the original, unrelaxed condition set, even when
+        # the current round is broader. Never use unknown evidence as a cap.
+        if self.target.steps[0].get("role") == "reference":
+            return False
+        improved = False
+        for f in self.target.steps[0]["filters"]:
+            key = f["key"]
+            roll = self.rolls[key]
+            original = f["min"]
+            if key == "res":
+                from buyers import explicit_resistances
+
+                numbers = [
+                    _number(item, k)
+                    for k in explicit_resistances(self.service.vocab.index)
+                ]
+                known = [n for n in numbers if n is not None and n > 0]
+                n = sum(known) if len(known) >= 2 else None
+            else:
+                n = _number(item, key, flat=roll.flat)
+                if key.startswith("x"):
+                    # Integer trade minima may round down. Compare actual
+                    # values (including both endpoints) for a ceiling.
+                    raw = [float(m[1]) for m in NUMBER.finditer(roll.line)]
+                    if len(raw) != (2 if roll.flat else 1):
+                        return False
+                    original = sum(raw) / len(raw)
+            if n is None or n < original:
+                return False
+            improved |= n > original
+        return improved
+
+    def advance(self, entry):
+        t = self.target
+        t.expected += 1
+        if not self.spread:
+            return entry
+        # Never broaden a saturated set. Try one more already-approved
+        # constraint if available, otherwise keep the completed sample.
+        if entry["total"] > 100:
+            t.steps = t.steps[: t.expected - 1]
+            if t.expected == 2 and t.narrow:
+                t.steps.append(t.narrow)
+            elif t.expected == 3 and t.steps[1].get("role") != "narrow":
+                from buyers import tighten
+
+                middle = tighten(t.item, *t.steps)
+                if middle:
+                    t.steps.append(middle)
+        result = {**entry, "strategy": STRATEGY}
+        if t.expected <= len(t.steps):
+            result["nextStep"] = t.steps[t.expected - 1]
+        return result
 
     def stop(self):
         self.target.expected = 0
@@ -101,29 +224,31 @@ class Comparison:
         if not 0 <= now - entry["sampledAt"] < (300 if entry["total"] else 45):
             self.service.cache.pop(self.cache_key, None)
             return None
-        self.target.expected += 1
-        return {**entry, "reused": True}
+        return self.advance({**entry, "reused": True})
 
     def finish(self, result, now):
         if result.get("error") or result.get("partial") is not False:
             self.stop()
             return result
-        self.target.expected += 1
-        entry = {**result, "sampledAt": int(now), "reused": False}
+        entry = {
+            **result,
+            "sampledAt": result.get("sampledAt", int(now)),
+            "reused": False,
+        }
         if self.service.use_cache:
             self.service.cache[self.cache_key] = entry
             if len(self.service.cache) > 128:
                 self.service.cache.popitem(last=False)
-        return entry
+        return self.advance(entry)
 
 
 class Planner:
-    """Single-flight Qwen4 planning. The SFTP reader and OCR never wait for inference."""
+    """One local, cancellable comparison at a time. No inference service."""
 
     def __init__(
-        self, league, vocab, model, executor, build_request, log, use_cache=True
+        self, league, vocab, table, executor, build_request, log, use_cache=True
     ):
-        self.league, self.vocab, self.model = league, vocab, model
+        self.league, self.vocab, self.table = league, vocab, table
         self.executor, self.build_request, self.log = executor, build_request, log
         self.use_cache = use_cache
         self.cache = OrderedDict()
@@ -140,7 +265,7 @@ class Planner:
         return cls(
             settings["league"],
             vocab,
-            Qwen(settings["qwenPort"]),
+            WeightTable.load(state, settings, vocab),
             executor,
             build_request,
             log,
@@ -174,32 +299,28 @@ class Planner:
             return
         self.job = None
         if cancelled.is_set():
-            self.log("Qwen4 cancelled")
+            self.log("Weights cancelled")
             return
         try:
             steps = task.result()
-        except (
-            ModelUnavailable,
-            ValueError,
-            TypeError,
-            KeyError,
-            OverflowError,
-        ) as exc:
-            self.log(
-                "Qwen4 unavailable " + type(exc).__name__ + " " + str(exc)[:60]
-                if isinstance(exc, ModelUnavailable)
-                else "Qwen4 invalid result"
+            receipt = dict(
+                strategy=STRATEGY,
+                weightsId=self.table.digest,
+                ranking=self.table.receipt(item),
             )
-            channel.reply(req, {"error": "MODEL"})
+        except (TimeoutError, ValueError, TypeError, KeyError, OverflowError) as exc:
+            self.log("Weights unavailable " + type(exc).__name__)
+            channel.reply(req, {"error": "WEIGHTS"})
             return
         self.log(
-            f"Qwen4 reviewed {len(item.rolls)} rolls, {len(steps)} rounds, {round(1000 * (now - start))} ms"
+            f"Weights reviewed {len(item.rolls)} rolls, {len(steps)} rounds, {round(1000 * (now - start))} ms"
         )
         if not steps:
-            channel.reply(req, {"error": "NO_MATCH"})
+            channel.reply(req, {**receipt, "error": "NO_MATCH"})
             return
-        self.current = Review(original, item, steps, start + 23)
-        channel.reply(req, {"plan": steps})
+        narrow = steps[0].pop("narrow", None)
+        self.current = Review(original, item, steps, start + 23, narrow=narrow)
+        channel.reply(req, {**receipt, "plan": steps})
 
     def dispatch(self, req, worker, channel, now):
         if not _valid_id(req.get("id")) or req.get("league") != self.league:
@@ -213,7 +334,7 @@ class Planner:
                 item = self.vocab.read(req)
                 cancel = Event()
                 task = self.executor.submit(
-                    plan, item, self.model, time.monotonic() + 8.5, cancel
+                    plan, item, self.table, time.monotonic() + 8.5, cancel
                 )
                 self.job = (req, item, cancel, task, now)
                 return True
@@ -248,10 +369,12 @@ class Planner:
             payload = self.build_request(
                 question, {r.key: r.value for r in target.item.rolls}
             )
+            if target.item.strategy == STRATEGY:
+                payload.update(limit=10, sample="spread")
             call = Comparison(self, payload, target)
             return worker.submit(req, payload, channel, now, call)
         except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
             self.current = None
             channel.reply(req, {"error": "REQUEST"})
-            self.log("Qwen4 invalid " + req["mode"])
+            self.log("Weights invalid " + req["mode"])
             return True

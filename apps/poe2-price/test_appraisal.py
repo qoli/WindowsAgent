@@ -10,9 +10,9 @@ from copy import deepcopy
 from unittest.mock import Mock, patch
 
 import market_bridge as bridge
-from appraisal import INDEX_REVISION, Vocabulary, plan
+from appraisal import INDEX_REVISION, STRATEGY, Vocabulary, plan
 from appraisal_service import Planner, Comparison
-from qwen_client import ModelUnavailable, Qwen
+from weights import TABLE, WeightTable
 
 
 def lexicon():
@@ -68,6 +68,7 @@ def lexicon():
 def req(*mods, **changes):
     obj = dict(
         mode="appraise",
+        strategy=STRATEGY,
         league="Test",
         id="a" * 32,
         at=int(time.time()),
@@ -88,21 +89,17 @@ def req(*mods, **changes):
     return dict(obj, **changes)
 
 
-class Selector:
-    def __init__(self, allow=True, focus=(1, 2, 3)):
-        self.allow = allow
-        self.focus = focus
-        self.messages = []
-
-    def complete(self, messages, schema, *_):
-        self.messages.append(messages)
-        if schema["required"] == list("abc"):
-            return json.dumps(dict(zip("abc", self.focus)))
-        return json.dumps({key: int(self.allow) for key in schema["required"]})
+def weight_table():
+    return WeightTable(b'{"families":[]}', TABLE.read_bytes())
 
 
-def select(v, request, model):
-    return plan(v.read(request), model, time.monotonic() + 2, threading.Event())
+def select(v, request, table=None):
+    return plan(
+        v.read(request),
+        table or weight_table(),
+        time.monotonic() + 2,
+        threading.Event(),
+    )
 
 
 class Selection(unittest.TestCase):
@@ -110,15 +107,13 @@ class Selection(unittest.TestCase):
         self.v = lexicon()
 
     def test_approve_before_loosening(self):
-        model = Selector()
-        steps = select(self.v, req(), model)
-        self.assertEqual(len(model.messages), 1)
+        steps = select(self.v, req())
         self.assertEqual(len(steps), 3)
         conditions = [{f["key"]: f["min"] for f in s["filters"]} for s in steps]
         self.assertEqual(conditions[0], {"x1": 3, "x2": 20, "x3": 50})
         self.assertEqual(conditions[-1], {"x1": 3, "x2": 19})
         self.assertEqual(steps[-1]["change"], "不限回魔率")
-        self.assertEqual(select(self.v, req(), Selector(False)), [])
+        self.assertEqual(steps, select(self.v, req(lines=req()["lines"][::-1])))
 
     def test_no_bare_base_or_unverified_input(self):
         for changes in (
@@ -134,20 +129,16 @@ class Selection(unittest.TestCase):
         ):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 self.v.read(req(**changes))
-        model = Selector()
         self.assertEqual(
-            select(
-                self.v, req("未核實999", "-6最大生命", "增加80(19-22)%施法速度"), model
-            ),
+            select(self.v, req("未核實999", "-6最大生命", "增加80(19-22)%施法速度")),
             [],
         )
-        self.assertEqual(select(self.v, req("+5最大生命", "+10最大生命"), model), [])
-        self.assertFalse(model.messages)
+        self.assertEqual(select(self.v, req("+5最大生命", "+10最大生命")), [])
         item = req("帳號指令+123", "附註:1D", "+80最大生命")
         item["lines"].append(dict(kind="implicit", text="增加10%敏捷"))
-        select(self.v, item, model)
-        msg = json.dumps(model.messages, ensure_ascii=False)
-        self.assertIn("80最大生命", msg)
+        rolls = self.v.read(item)
+        self.assertEqual([r.line for r in rolls.rolls], ["+80最大生命"])
+        msg = json.dumps(weight_table().receipt(rolls), ensure_ascii=False)
         for s in ("帳號", "附註", "10%敏捷", "a" * 32, "Test Weapon", "explicit.stat"):
             self.assertNotIn(s, msg)
 
@@ -161,12 +152,13 @@ class Selection(unittest.TestCase):
             rarity="unique",
             name="Specimen",
         )
-        steps = select(self.v, q, Selector())
-        self.assertEqual(len(steps), 3)
+        steps = select(self.v, q)
+        # Rounded thresholds of +12/+14/+8 coincide. Never repeat a query.
+        self.assertEqual(len(steps), 2)
         for step in steps:
             self.assertEqual({f["key"] for f in step["filters"]}, {"x4", "x5", "x6"})
         q["lines"] = q["lines"][-1:]
-        self.assertEqual(select(self.v, q, Selector()), [])
+        self.assertEqual(select(self.v, q), [])
         for base, key in [("Test Bow", "x88"), ("Test Glove", "x8")]:
             obs = self.v.read(req("增加12%攻擊速度", base=base))
             self.assertEqual(obs.rolls[0].key, key)
@@ -179,11 +171,17 @@ class Selection(unittest.TestCase):
             rarity="unique",
             name="Specimen",
         )
-        model = Selector()
-        steps = select(self.v, q, model)
+        steps = select(self.v, q)
         self.assertEqual(steps[0]["filters"], [{"key": "x7", "min": 85}])
-        self.assertEqual(json.loads(model.messages[0][1]["content"])["傳奇"], "傳奇")
-        self.assertEqual(select(self.v, q, Selector(False)), [])
+        self.assertEqual(self.v.read(q).unique, "傳奇")
+        self.assertEqual(
+            [
+                x["score"]
+                for x in weight_table().receipt(self.v.read(q))
+                if x["kind"] == "speed"
+            ],
+            [0],
+        )
 
     def test_defence_total_replaces_only_local_rolls(self):
         item = self.v.read(
@@ -205,58 +203,34 @@ class Selection(unittest.TestCase):
             "+78最大生命",
             base="Test Glove",
         )
-        steps = select(self.v, q, Selector())
+        steps = select(self.v, q)
         self.assertEqual(
-            {r["key"]: r["min"] for r in steps[-1]["filters"]}, {"x9": 18, "x10": 17}
+            {r["key"]: r["min"] for r in steps[-1]["filters"]},
+            {"x7": 70, "x9": 17, "x10": 16},
         )
         self.assertIn("均傷≥19", steps[0]["detail"])
 
-    def test_invalid_model_cannot_force_a_query(self):
+    def test_no_network_cancel_deadline_and_version(self):
         q = req(
             "+10最大生命", "增加50%魔力回復率", "增加17%施法速度", "+3全部法術技能等級"
         )
-        for focus in [(1, 2, 9), (1, 1, 2), (0, 1, 2), (True, 1, 2)]:
-            with self.assertRaises(ModelUnavailable):
-                select(self.v, q, Selector(focus=focus))
-        self.assertEqual(select(self.v, q, Selector(focus=(0, 0, 0))), [])
-        model = Selector()
-        self.assertTrue(select(self.v, q, model))
-        self.assertEqual(len(model.messages), 2)
-
-    @patch("qwen_client.http.client.HTTPConnection")
-    def test_strict_local_endpoint(self, connect):
-        self.assertRaises(ValueError, Qwen, True)
-        driver = Qwen(12345)
-        conn = connect.return_value
-        http = conn.getresponse.return_value
-        http.status = 200
-        result = dict(
-            model=Qwen.MODEL,
-            choices=[dict(finish_reason="stop", message=dict(content="{}"))],
+        with patch("socket.socket", side_effect=AssertionError("network call")):
+            self.assertTrue(select(self.v, q))
+        for version in ("buyer-v2", "unknown", None):
+            self.assertRaises(ValueError, self.v.read, dict(q, strategy=version))
+        cancelled = threading.Event()
+        self.assertRaises(
+            TimeoutError, plan, self.v.read(q), weight_table(), 0, cancelled
         )
-        http.read.return_value = json.dumps(result).encode()
-        stop = threading.Event()
-
-        def call():
-            return driver.complete([], {}, time.monotonic() + 1, stop)
-
-        self.assertEqual(call(), "{}")
-        self.assertEqual(connect.call_args.args, ("127.0.0.1", 12345))
-        self.assertEqual(
-            conn.request.call_args.args[:2], ("POST", "/v1/chat/completions")
+        cancelled.set()
+        self.assertRaises(
+            TimeoutError,
+            plan,
+            self.v.read(q),
+            weight_table(),
+            time.monotonic() + 10,
+            cancelled,
         )
-        for data in (
-            dict(result, model="other"),
-            dict(result, choices=[]),
-            dict(result, choices=[dict(finish_reason="length")]),
-        ):
-            http.read.return_value = json.dumps(data).encode()
-            self.assertRaises(ModelUnavailable, call)
-        http.status = 307
-        self.assertRaises(ModelUnavailable, call)
-        stop.set()
-        self.assertRaises(ModelUnavailable, call)
-        self.assertEqual(conn.close.call_count, 5)
 
 
 def round_id(n):
@@ -283,9 +257,9 @@ class Lifecycle(unittest.TestCase):
             self.requests.append(q)
             return bridge.build(q, "Test", self.v.bases, reviewed=bounds)
 
-        self.p = Planner("Test", self.v, Selector(), self.pool, build, Mock())
+        self.p = Planner("Test", self.v, weight_table(), self.pool, build, Mock())
         self.req = req()
-        self.plan = select(self.v, self.req, Selector())
+        self.plan = select(self.v, self.req)
 
     def begin(self, late=False):
         future = Future()
@@ -301,7 +275,15 @@ class Lifecycle(unittest.TestCase):
         self.ch.reply.assert_not_called()
         self.assertIsNone(self.p.current)
         self.begin()
-        self.ch.reply.assert_called_once_with(self.req, dict(plan=self.plan))
+        self.ch.reply.assert_called_once_with(
+            self.req,
+            dict(
+                plan=self.plan,
+                ranking=self.p.table.receipt(self.v.read(self.req)),
+                weightsId=self.p.table.digest,
+                strategy=STRATEGY,
+            ),
+        )
         self.p.poll(None, self.ch, self.now + 24)
         self.assertIsNone(self.p.current)
         self.p.dispatch(round_id(1), self.worker, self.ch, self.now)
@@ -396,10 +378,10 @@ class Lifecycle(unittest.TestCase):
         item = dict(
             identified=True, baseType="Test Weapon", rarity="Rare", explicitMods=mods
         )
-        self.assertFalse(local.extra(item))
+        self.assertEqual(local.exclusion(item), "")
         better = deepcopy(item)
         better["explicitMods"][0]["description"] = "+4 to skill level"
-        self.assertTrue(local.extra(better))
+        self.assertEqual(local.exclusion(better), "extra")
         full = dict(
             league="Test",
             total=2,

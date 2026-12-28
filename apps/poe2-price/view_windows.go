@@ -211,7 +211,7 @@ func summaryLayout(card Card) summaryQuote {
 	case card.CachedFrom != "":
 		detail = "更新未完成"
 	case card.appraisal != nil && card.appraisal.ComparisonOnlyID != "":
-		detail = "缺同組掛單，僅供比較"
+		detail = card.Note
 	case card.Notice && card.Reference != "":
 		detail = card.Reference
 	case card.appraisal != nil && card.appraisal.SelectedRequestID != "":
@@ -220,6 +220,10 @@ func summaryLayout(card Card) summaryQuote {
 				detail = r.Change + "  ·  " + r.Detail
 				if r.Comparable < 5 {
 					label += "  ·  樣本少"
+				} else if len(r.Uncapped) > 0 {
+					label += "  ·  較優掛價封頂"
+				} else if r.Strategy == buyerStrategy && r.LowD == 0 {
+					label += "  ·  缺匯率"
 				}
 				break
 			}
@@ -367,6 +371,9 @@ func (c canvas) drawAppraisal(card Card) {
 			labelColor, priceColor = 0xf5d49c, 0xfff3da
 		} else if r.RequestID == v.ComparisonOnlyID {
 			label = "寬鬆參考"
+			if r.Role == "reference" {
+				label = "單詞參考"
+			}
 			labelColor = 0xdec69e
 		} else if !row.quoted {
 			priceColor = 0xc6c3bd

@@ -6,19 +6,68 @@ import (
 	"errors"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 )
 
+const buyerStrategy = "affix-weights-v1"
+
+type affixRank struct {
+	Key   string `json:"key"`
+	Kind  string `json:"kind"`
+	Base  int    `json:"base"`
+	Score int    `json:"score"`
+	Tier  int    `json:"tier"`
+}
+
+var weightsDigest = regexp.MustCompile("^[a-f0-9]{64}$")
+var affixKind = regexp.MustCompile("^[a-z_]{1,32}$")
+
+// Audit metadata cannot authorize a stat or a market operation.
+func (r Response) validRanking() bool {
+	if r.WeightsID == "" && r.Ranking == nil {
+		return r.Strategy == "" || r.Error == "WEIGHTS" || r.Error == "REQUEST"
+	}
+	if r.Strategy != buyerStrategy || !weightsDigest.MatchString(r.WeightsID) || r.Ranking == nil || len(r.Ranking) > 32 {
+		return false
+	}
+	seen := map[string]int{}
+	for _, x := range r.Ranking {
+		_, exists := seen[x.Key]
+		if exists || (!explicitKey.MatchString(x.Key) && !weaponMetric(x.Key) && labels[x.Key] == "") ||
+			!affixKind.MatchString(x.Kind) || x.Base < 0 || x.Base > 100 || x.Score < 0 || x.Score > x.Base+12 || x.Tier < 0 || x.Tier > 100 {
+			return false
+		}
+		if x.Score != 0 && x.Score != x.Base && (x.Base == 0 || x.Tier < 1 || x.Tier > 3 || x.Score-x.Base != [4]int{0, 12, 7, 3}[x.Tier]) {
+			return false
+		}
+		seen[x.Key] = x.Score
+	}
+	for _, s := range r.Plan {
+		for _, f := range s.Filters {
+			if seen[f.Key] <= 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func weaponMetric(k string) bool {
+	return k == "aps" || k == "crit" || k == "dps" || k == "pdps" || k == "edps"
+}
+
 type appraisalStep struct {
 	Detail  string   `json:"detail"`
 	Change  string   `json:"change"`
+	Role    string   `json:"role,omitempty"`
 	Filters []Filter `json:"filters"`
 }
 
-// The Mac bridge owns the immutable search plan. Never echo model-provided
+// The Mac bridge owns the approved search conditions. Never echo externally supplied
 // labels, request bodies or arbitrary stat IDs into a market operation.
 type appraisalRoundRequest struct {
 	Mode   string `json:"mode"`
@@ -27,6 +76,49 @@ type appraisalRoundRequest struct {
 	League string `json:"league"`
 	PlanID string `json:"planId"`
 	Round  int    `json:"round"`
+}
+
+// The receipt must name the next original step, a stricter extension, or a
+// midpoint between two already approved thresholds. No fourth round or
+// follow-up to a single-modifier reference is valid.
+func validContinuation(plan []appraisalStep, n int, r Response) bool {
+	next := r.NextStep
+	if next == nil {
+		return true
+	}
+	if n >= 2 || len(plan) == 0 || plan[0].Role == "reference" {
+		return false
+	}
+	if r.Total <= 100 {
+		return n+1 < len(plan) && next.Role == "" && next.Detail == plan[n+1].Detail &&
+			next.Change == plan[n+1].Change && slices.Equal(next.Filters, plan[n+1].Filters)
+	}
+	strict := plan[0].Filters
+	if n == 0 {
+		if next.Role != "narrow" || len(next.Filters) <= len(strict) {
+			return false
+		}
+		for _, f := range strict {
+			if !slices.Contains(next.Filters, f) {
+				return false
+			}
+		}
+		return true
+	}
+	if next.Role != "tighten" || len(plan) < 2 || len(next.Filters) != len(strict) ||
+		len(plan[1].Filters) != len(strict) {
+		return false
+	}
+	lower, higher := false, false
+	for i, f := range next.Filters {
+		lo, hi := plan[1].Filters[i], strict[i]
+		if f.Key != lo.Key || f.Key != hi.Key || f.Min < lo.Min || f.Min > hi.Min {
+			return false
+		}
+		lower = lower || f.Min < hi.Min
+		higher = higher || f.Min > lo.Min
+	}
+	return lower && higher
 }
 
 var explicitKey = regexp.MustCompile(`^x[0-9]{1,10}$`)
@@ -40,18 +132,25 @@ func panelText(s string, maximum int) bool {
 
 func decodeAppraisalPlan(data []byte) (Response, error) {
 	var envelope struct {
-		ID, League, Error string
-		At                int64
-		Plan              []appraisalStep
+		ID, League, Error, Strategy, WeightsID string
+		Ranking                                []affixRank
+		At                                     int64
+		Plan                                   []appraisalStep
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if !json.Valid(data) || decoder.Decode(&envelope) != nil {
 		return Response{}, errors.New("invalid planning envelope")
 	}
-	r := Response{ID: envelope.ID, League: envelope.League, At: envelope.At, Error: envelope.Error, Plan: envelope.Plan}
+	r := Response{ID: envelope.ID, League: envelope.League, At: envelope.At, Error: envelope.Error, Plan: envelope.Plan, Strategy: envelope.Strategy, WeightsID: envelope.WeightsID, Ranking: envelope.Ranking}
+	if !r.validRanking() {
+		return Response{}, errors.New("invalid weight receipt")
+	}
+	if r.Strategy != "" && r.Strategy != buyerStrategy {
+		return Response{}, errors.New("unknown planning strategy")
+	}
 	if r.Error != "" {
-		if r.Plan != nil || (r.Error != "NO_MATCH" && r.Error != "MODEL" && r.Error != "REQUEST") {
+		if r.Plan != nil || (r.Error != "NO_MATCH" && r.Error != "MODEL" && r.Error != "WEIGHTS" && r.Error != "REQUEST") {
 			return Response{}, errors.New("invalid planning failure")
 		}
 		return r, nil
@@ -60,22 +159,41 @@ func decodeAppraisalPlan(data []byte) (Response, error) {
 		return Response{}, errors.New("invalid planning length")
 	}
 	for _, step := range r.Plan {
-		if !panelText(step.Detail, 80) || !panelText(step.Change, 24) || len(step.Filters) < 1 || len(step.Filters) > 3 {
+		if !step.valid(r.Strategy == buyerStrategy) ||
+			step.Role != "" && (step.Role != "reference" || len(r.Plan) != 1 || len(step.Filters) != 1) {
 			return Response{}, errors.New("invalid planning step")
-		}
-		seen := map[string]bool{}
-		for _, filter := range step.Filters {
-			if filter.Min <= 0 || seen[filter.Key] || (labels[filter.Key] == "" && !explicitKey.MatchString(filter.Key)) {
-				return Response{}, errors.New("invalid comparison filter")
-			}
-			seen[filter.Key] = true
 		}
 	}
 	return r, nil
 }
 
+func (step appraisalStep) valid(buyer bool) bool {
+	if step.Role != "" && (!buyer || step.Role != "reference" && step.Role != "tighten" && step.Role != "narrow") {
+		return false
+	}
+	limit := 3
+	if buyer {
+		limit = 4
+	}
+	if !panelText(step.Detail, 80) || !panelText(step.Change, 24) || len(step.Filters) < 1 || len(step.Filters) > limit {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, f := range step.Filters {
+		metric := buyer && weaponMetric(f.Key)
+		if f.Min <= 0 || f.Min > 50000 || seen[f.Key] || (!metric && (math.Trunc(f.Min) != f.Min || labels[f.Key] == "" && !explicitKey.MatchString(f.Key))) {
+			return false
+		}
+		if metric && (math.Round(f.Min*1000)/1000 != f.Min || (f.Key == "crit" || f.Key == "aps") && f.Min > 100) {
+			return false
+		}
+		seen[f.Key] = true
+	}
+	return true
+}
+
 func decodeAppraisalRound(data []byte) (Response, error) {
-	r, err := decodeReply(data, false)
+	r, err := decodeMarketData(data, false, true)
 	if err != nil {
 		return Response{}, err
 	}
@@ -83,7 +201,30 @@ func decodeAppraisalRound(data []byte) (Response, error) {
 		r.Error == "" && (r.Wait != 0 || r.Total > 0 && len(r.Offers) == 0 && !r.Partial) {
 		return Response{}, errors.New("invalid sample metadata")
 	}
+	if r.Strategy == buyerStrategy {
+		if r.Error != "" || r.SampledAt <= 0 || r.Window < 0 || r.Window > r.Total ||
+			r.Ranks == nil || len(r.Ranks) != min(10, r.Window) ||
+			(!r.Partial && len(r.Offers) != min(10, r.Total)) ||
+			r.NextStep != nil && (r.Partial || !r.NextStep.valid(true) || r.NextStep.Role == "reference") {
+			return Response{}, errors.New("invalid spread sample")
+		}
+		last := 0
+		for _, n := range r.Ranks {
+			if n <= last || n > r.Window {
+				return Response{}, errors.New("invalid sample rank")
+			}
+			last = n
+		}
+		if !r.Partial && len(r.Ranks) != len(r.Offers) {
+			return Response{}, errors.New("missing spread offers")
+		}
+	}
 	for _, v := range r.Offers {
+		if (v.Better || v.Repeat || v.UnknownSeller || v.OtherDomain) && r.Strategy != buyerStrategy ||
+			v.Better && (v.Extra || v.OtherDomain || v.Repeat || v.UnknownSeller) ||
+			v.Repeat && (v.Extra || v.OtherDomain || v.UnknownSeller) || v.OtherDomain && v.Extra {
+			return Response{}, errors.New("invalid comparison evidence")
+		}
 		if !validCurrency.MatchString(v.Currency) || v.Amount <= 0 || v.Amount >= 1e10 || math.IsNaN(v.Amount) {
 			return Response{}, errors.New("invalid sample price")
 		}

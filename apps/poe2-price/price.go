@@ -218,11 +218,21 @@ type Request struct {
 	Filters       []Filter   `json:"filters"`
 }
 type Offer struct {
-	Amount   float64
-	Currency string
-	Extra    bool `json:"extra,omitempty"`
+	Amount        float64
+	Currency      string
+	Extra         bool `json:"extra,omitempty"`
+	OtherDomain   bool `json:"otherDomain,omitempty"`
+	Repeat        bool `json:"repeat,omitempty"`
+	Better        bool `json:"better,omitempty"`
+	UnknownSeller bool `json:"unknownSeller,omitempty"`
 }
 type Response struct {
+	Strategy  string          `json:"strategy,omitempty"`
+	Window    int             `json:"window,omitempty"`
+	Ranks     []int           `json:"ranks,omitempty"`
+	NextStep  *appraisalStep  `json:"nextStep,omitempty"`
+	WeightsID string          `json:"weightsId,omitempty"`
+	Ranking   []affixRank     `json:"ranking,omitempty"`
 	Plan      []appraisalStep `json:"plan,omitempty"`
 	Reused    bool            `json:"reused,omitempty"`
 	SampledAt int64           `json:"sampledAt,omitempty"`
@@ -242,15 +252,25 @@ type Response struct {
 // Success is a complete typed payload. The zero values left by a missing
 // field must not turn a bad response into permission to widen a search.
 func decodeReply(data []byte, frame bool) (Response, error) {
+	return decodeMarketData(data, frame, false)
+}
+
+func decodeMarketData(data []byte, frame, smart bool) (Response, error) {
 	var dest Response
 	var fields struct {
 		Total   *int
 		Partial *bool
 	}
-	if json.Unmarshal(data, &dest) != nil || json.Unmarshal(data, &fields) != nil || dest.Cache != nil || dest.Plan != nil {
+	if json.Unmarshal(data, &dest) != nil || json.Unmarshal(data, &fields) != nil || dest.Cache != nil || dest.Plan != nil || dest.WeightsID != "" || dest.Ranking != nil {
 		return Response{}, errors.New("invalid reply encoding")
 	}
 	hasPrices := fields.Total != nil || fields.Partial != nil || dest.Offers != nil
+	limit := 5
+	if smart && dest.Strategy == buyerStrategy {
+		limit = 10
+	} else if dest.Strategy != "" || dest.NextStep != nil || dest.Ranks != nil || dest.Window != 0 {
+		return Response{}, errors.New("unexpected sampling metadata")
+	}
 	if dest.Error != "" {
 		if hasPrices || dest.Tooltip != nil || dest.Wait < 0 {
 			return Response{}, errors.New("mixed error response")
@@ -259,7 +279,7 @@ func decodeReply(data []byte, frame bool) (Response, error) {
 		if dest.Tooltip == nil || hasPrices {
 			return Response{}, errors.New("invalid observation response")
 		}
-	} else if dest.Tooltip != nil || fields.Total == nil || fields.Partial == nil || dest.Offers == nil || dest.Total < len(dest.Offers) || len(dest.Offers) > 5 {
+	} else if dest.Tooltip != nil || fields.Total == nil || fields.Partial == nil || dest.Offers == nil || dest.Total < len(dest.Offers) || len(dest.Offers) > limit {
 		return Response{}, errors.New("incomplete market response")
 	}
 	return dest, nil

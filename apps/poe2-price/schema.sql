@@ -79,10 +79,11 @@ CREATE TABLE IF NOT EXISTS reviewed_rounds (
   response_id TEXT PRIMARY KEY REFERENCES responses(event_id),
   plan_id TEXT NOT NULL, sampled_at TEXT, sampled_us INTEGER,
   reused INTEGER NOT NULL CHECK(reused IN (0,1)),
-  comparable INTEGER NOT NULL CHECK(comparable BETWEEN 0 AND 5),
+  comparable INTEGER NOT NULL CHECK(comparable BETWEEN 0 AND 10),
   converted INTEGER NOT NULL CHECK(converted BETWEEN 0 AND comparable),
   low_d REAL, median_d REAL, high_d REAL, rates_at TEXT,
-  CHECK(median_d IS NULL OR (converted=5 AND low_d>0 AND low_d<=median_d AND median_d<=high_d))
+  CHECK(median_d IS NULL OR (converted BETWEEN 5 AND 10 AND converted=comparable
+    AND low_d>0 AND low_d<=median_d AND median_d<=high_d))
 );
 CREATE TABLE IF NOT EXISTS stash_slots (
   league TEXT NOT NULL, tab TEXT NOT NULL, slot TEXT NOT NULL,
@@ -138,6 +139,9 @@ SELECT s.*,v.sample_count,v.converted_count,
   END AS estimated_d,
   CASE WHEN outcome='priced' AND rarity IS NOT 'quest' THEN
     CASE WHEN s.subtotal_d IS NOT NULL THEN p.provider
+         WHEN v.median_d IS NOT NULL AND p.partial=0
+           AND json_extract(p.details_json,'$.projection.uncapped[1]')>v.median_d
+           THEN 'official_comparison_ceiling'
          WHEN v.median_d IS NOT NULL AND p.partial=0 THEN 'official_sample_median' END
   END AS value_method,
   coalesce(s.rate_at,v.converted_at) AS conversion_at
@@ -197,4 +201,4 @@ CREATE TABLE IF NOT EXISTS scan_copies (
   item_key TEXT NOT NULL, raw_text TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS scan_by_run ON scan_copies(invocation_id,copied_us);
-PRAGMA user_version=4;
+PRAGMA user_version=5;

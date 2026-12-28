@@ -210,6 +210,37 @@ class TradeTests(unittest.TestCase):
         self.assertEqual(sent["query"]["filters"]["trade_filters"]["filters"], filters)
         self.assertEqual(report["listings"][0]["fee"], 1200)
 
+    def test_spread_fetches_one_batch_without_exporting_sellers(self):
+        ids = [f"{n:064x}" for n in range(1, 101)]
+        ranks = [1, 2, 14, 26, 39, 51, 63, 76, 88, 100]
+        rows = [listing(ids[i - 1]) for i in ranks]
+        del rows[1]["listing"]["account"]
+        rows[-1]["listing"]["account"] = {"name": "another_seller"}
+        self.responses.extend([
+            Reply({"id": "sample", "total": 9731, "result": ids}),
+            Reply({"result": rows[::-1]}),
+        ])
+        out = market.run(dict(QUERY, limit=10, sample="spread"))
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(out["sample"], {"mode": "spread", "window": 100, "ranks": ranks})
+        self.assertEqual([r["id"] for r in out["listings"]], [r["id"] for r in rows])
+        groups = [r["sellerGroup"] for r in out["listings"]]
+        self.assertEqual(groups[0], groups[2])
+        self.assertEqual(groups[1], 0)
+        self.assertNotEqual(groups[0], groups[-1])
+        self.assertNotIn("seller", json.dumps(out).replace("sellerGroup", ""))
+
+    def test_spread_requires_explicit_shape_and_handles_empty_window(self):
+        for fields in (dict(sample="bogus"), dict(sample="spread", limit=4),
+                       dict(sample="spread", sort={"price": "desc"})):
+            with self.assertRaises(StateError):
+                market.run(dict(QUERY, **fields))
+        self.assertFalse(self.calls)
+        self.responses.append(Reply({"id": "sample", "total": 0, "result": []}))
+        out = market.run(dict(QUERY, sample="spread"))
+        self.assertEqual(out["sample"], {"mode": "spread", "window": 0, "ranks": []})
+        self.assertEqual(len(self.calls), 1)
+
     def test_search_and_fetch_session_projection_order_and_partial(self):
         self.responses.extend(
             [

@@ -35,6 +35,7 @@ STATS = {
     "ms": "explicit.stat_2250533757",
 }
 EQUIPMENT = {"dps", "ar", "es", "ev", "spirit", "crit"}
+WEAPON_FILTERS = {"crit", "aps", "dps", "pdps", "edps"}
 TRIAL_BASES = {"Djinn Barya", "Inscribed Ultimatum"}
 TRIAL_HINTS = {"Victorious", "Cowardly", "Deadly"}
 
@@ -159,7 +160,9 @@ def build(
                 "max": level,
             }
     filters = [] if req["filters"] is None else req["filters"]
-    require(isinstance(filters, list) and len(filters) <= 3)
+    require(
+        isinstance(filters, list) and len(filters) <= (4 if reviewed is not None else 3)
+    )
     if reviewed is not None:
         # Only the local planner passes this side input. Never deserialize an
         # official ID, comparison mode, or arbitrary query supplied by Windows.
@@ -168,8 +171,11 @@ def build(
     for f in filters:
         require(isinstance(f, dict) and set(f) == {"key", "min"})
         k, n = f["key"], f["min"]
+        require(isinstance(k, str) and k not in seen)
+        decimal = reviewed is not None and k in WEAPON_FILTERS
         require(
-            type(n) is int and 0 < n <= 50000 and isinstance(k, str) and k not in seen
+            (type(n) is int or (decimal and type(n) is float and round(n, 3) == n))
+            and 0 < n <= 50000
         )
         seen.add(k)
         if reviewed is not None:
@@ -189,7 +195,7 @@ def build(
         elif k in ("ilvl", "quality"):
             require(n <= 100)
             fields["type_filters"]["filters"][k] = {"min": n}
-        elif k in EQUIPMENT:
+        elif k in EQUIPMENT or decimal:
             equipped[k] = {"min": n}
         else:
             raise ValueError("unknown metric")
@@ -285,6 +291,23 @@ def market(payload, comparison=None, *, trial=None):
     require(
         isinstance(data["listings"], list) and len(data["listings"]) <= payload["limit"]
     )
+    spread = payload.get("sample") == "spread"
+    sellers, better = {}, set()
+    if spread:
+        require(comparison is not None and comparison.spread and payload["limit"] == 10)
+        sample = data["sample"]
+        window, ranks = sample["window"], sample["ranks"]
+        require(
+            sample["mode"] == "spread"
+            and type(window) is int
+            and 0 <= window <= data["total"]
+        )
+        require(
+            isinstance(ranks, list)
+            and len(ranks) == min(10, window)
+            and all(type(n) is int and 1 <= n <= window for n in ranks)
+            and sorted(set(ranks)) == ranks
+        )
     offers = []
     excluded = 0
     query = payload.get("query", {})
@@ -324,8 +347,22 @@ def market(payload, comparison=None, *, trial=None):
             offer = {"amount": amount, "currency": currency}
             if comparison is not None:
                 try:
-                    if comparison.extra(row.get("item")):
-                        offer["extra"] = True
+                    excluded_for = comparison.exclusion(row.get("item"))
+                    if excluded_for:
+                        offer[excluded_for] = True
+                    if spread:
+                        group = row["sellerGroup"]
+                        require(type(group) is int and 0 <= group <= 10)
+                        if group and not excluded_for:
+                            sellers[group] = sellers.get(group, 0) + 1
+                            if sellers[group] > 2:
+                                offer["repeat"] = True
+                            elif group not in better and comparison.better(row["item"]):
+                                # At most one superior quote per known seller.
+                                offer["better"] = True
+                                better.add(group)
+                        elif not group:
+                            offer["unknownSeller"] = True
                 except (ValueError, TypeError, KeyError):
                     # Missing item evidence is a partial round, not a network
                     # failure or a complete response with zero matches.
@@ -333,7 +370,7 @@ def market(payload, comparison=None, *, trial=None):
                     continue
             offers.append(offer)
     result = {
-        "offers": offers[:5],
+        "offers": offers if spread else offers[:5],
         "total": data["total"],
         "partial": data["coverage"] != "complete"
         or len(offers) + excluded != data["returned"]
@@ -347,14 +384,18 @@ def market(payload, comparison=None, *, trial=None):
             )
         ),
     }
-    if trial is not None:
+    if trial is not None or spread:
         timestamp = data.get("searchedAt")
         require(isinstance(timestamp, str))
         sampled = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
         require(sampled.tzinfo is not None)
-        result.update(
-            sampledAt=int(sampled.timestamp()), examined=len(data["listings"])
-        )
+        result["sampledAt"] = int(sampled.timestamp())
+        if spread:
+            result.update(
+                strategy=comparison.target.item.strategy, window=window, ranks=ranks
+            )
+        else:
+            result["examined"] = len(data["listings"])
     return result
 
 
@@ -454,6 +495,8 @@ class Channel:
             json.dumps(
                 dict(result, id=req["id"], at=int(time.time()), league=req["league"]),
                 allow_nan=False,
+                ensure_ascii=False,
+                separators=(",", ":"),
             ).encode()
         )
         self.send(f'@put out "{target}.part"\n@rename "{target}.part" "{target}.json"')
@@ -628,9 +671,14 @@ def serve(state=STATE):
                 planner = Planner.from_settings(
                     state, settings, bases, variant_rows, selection, build_reviewed, log
                 )
-                log("Qwen4 enabled, index " + planner.vocab.digest[:12])
+                log(
+                    "Weights enabled, index "
+                    + planner.vocab.digest[:12]
+                    + " table "
+                    + planner.table.digest[:12]
+                )
             except (ValueError, KeyError, TypeError, OSError) as err:
-                log("Qwen4 settings unavailable " + type(err).__name__)
+                log("Weights settings unavailable " + type(err).__name__)
         while True:
             channel = None
             try:
@@ -674,7 +722,7 @@ def serve(state=STATE):
                                     and re.fullmatch("[0-9a-f]{32}", req["id"])
                                     and req.get("league") == settings["league"]
                                 )
-                                channel.reply(req, {"error": "MODEL"})
+                                channel.reply(req, {"error": "WEIGHTS"})
                             elif not planner.dispatch(req, worker, channel, now):
                                 continue
                             seen[req["id"]] = now

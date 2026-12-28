@@ -114,16 +114,19 @@ def run(data):
         with trade_client() as client:
             report = fetch(client, league, data["searchId"], [data["id"]])
             return {**report, "quota": client.quotas}
-    fields(data, ["league", "query"], ["sort", "limit"])
+    fields(data, ["league", "query"], ["sort", "limit", "sample"])
     validate(data["query"])
     sort, limit = data.get("sort", {"price": "asc"}), data.get("limit", 10)
     require(sort in ({"price": "asc"}, {"price": "desc"}) and number(limit, 1, 10))
+    spread = "sample" in data
+    if spread:
+        require(data["sample"] == "spread" and sort == {"price": "asc"} and limit == 10)
     with trade_client() as client:
-        report = search(client, league, data["query"], sort, limit)
+        report = search(client, league, data["query"], sort, limit, spread=spread)
         return {**report, "quota": client.quotas}
 
 
-def search(client, league, query, sort, limit):
+def search(client, league, query, sort, limit, *, spread=False):
     path = "search/poe2/" + quote(league, safe="")
     payload = {"query": query, "sort": sort}
     result = client.search(path, payload)
@@ -139,9 +142,16 @@ def search(client, league, query, sort, limit):
         and len(set(ids)) == len(ids),
         INVALID,
     )
+    # Spread within the returned window, which can be smaller than total.
+    if spread:
+        size = len(ids)
+        positions = list(range(size)) if size <= 10 else [
+            0, 1, *(1 + round((size - 2) * i / 8) for i in range(1, 9))
+        ]
+        ids = [ids[i] for i in positions]
     if ids:
         try:
-            report = fetch(client, league, key, ids[:limit])
+            report = fetch(client, league, key, ids[:limit], group_sellers=spread)
         except StateError as error:
             error.detail["completedSearch"] = {
                 "searchedAt": searched,
@@ -162,6 +172,8 @@ def search(client, league, query, sort, limit):
             "goneIds": [],
             "listings": [],
         }
+    if spread:
+        report["sample"] = {"mode": "spread", "window": size, "ranks": [i + 1 for i in positions]}
     return {
         **report,
         **payload,

@@ -84,9 +84,9 @@ def selected_rows(content, row_map):
     return tuple(chosen)
 
 
-def _valid_rows(rows, size):
+def _valid_rows(rows, size, limit=3):
     return (
-        1 <= len(rows) <= 3
+        1 <= len(rows) <= limit
         and all(type(i) is int and 1 <= i <= size for i in rows)
         and len(set(rows)) == len(rows)
     )
@@ -110,18 +110,21 @@ def proposals(row_map, focus):
     return tuple(options)
 
 
-def review(*, slot, rarity, base, affixes, focus, options, unique_name=None):
+def review(
+    *, slot, rarity, base, affixes, focus, options, unique_name=None, buyer=False
+):
     """Make one blind local comparison. The letter-to-row mapping stays with the caller."""
     if rarity not in _PROMPTS or not 1 <= len(affixes) <= 32:
         raise ValueError("unsupported item")
-    if not _valid_rows(focus, len(affixes)) or not 1 <= len(options) <= 5:
+    limit = 4 if buyer else 3
+    if not _valid_rows(focus, len(affixes), limit) or not 1 <= len(options) <= 5:
         raise ValueError("missing focus or candidates")
     descriptions = [
         re.sub(r"\([0-9.]+-[0-9.]+\)", "", _text(line)) for _, line in affixes
     ]
     by_text = {}
     for option in options:
-        if not _valid_rows(option, len(affixes)):
+        if not _valid_rows(option, len(affixes), limit):
             raise ValueError("invalid candidate")
         key = tuple(sorted(descriptions[i - 1] for i in option))
         if key in by_text or len(set(key)) != len(key):
@@ -139,6 +142,19 @@ def review(*, slot, rarity, base, affixes, focus, options, unique_name=None):
     }
     prompt = Path(__file__).with_name("combinations.zh-Hant.txt")
     system = prompt.read_text(encoding="utf-8").strip()
+    if buyer:
+        system += (
+            "\n候選重點由程式依部位整理。只審核組合的買家用途，不推測價格。"
+            "攻擊武器的總DPS已合併點傷、物理傷和攻速。物理或元素DPS表示傷害流派，"
+            "武器暴擊率和每秒攻擊次數是面板實值。DPS配相同流派輸出或面板暴擊率可獨立比較，"
+            "不要為了湊數加入命中、屬性或偷取。防具可用防禦總值搭配生命、精魂、元素總抗或跑速。"
+            "生命配護甲、閃避或能量護盾適合防具買家。兩種攻擊點傷適合箭袋或戒指買家。"
+            "買家可能需要魔法裝備的詞綴作製作基礎。缺少互補作用的拼湊仍要拒絕。"
+        )
+        if any(len(option) == 1 for option in options):
+            system += "有辨識度的單一核心條件也可比較，例如技能等級、跑速或精魂。"
+            if slot == "珠寶" and rarity == "magic" and len(affixes) == 1:
+                system += "這件魔法珠寶僅有一條已辨識詞綴。若對特定流派有用，可查同詞製作材料參考。"
     if rarity == "unique" and unique_name:
         data["傳奇"] = _text(unique_name)
         system += (

@@ -151,11 +151,30 @@ class Ledger:
                 if version == 1
                 else ""
             )
-            upgrade += "DROP VIEW IF EXISTS sample_values;\n"
+            upgrade += "DROP VIEW IF EXISTS valued_snapshots;\nDROP VIEW IF EXISTS sample_values;\n"
             db.executescript(
                 "BEGIN IMMEDIATE;\n" + upgrade + SCHEMA.read_text() + "\nCOMMIT;"
             )
-        elif version != 4:
+        elif version == 4:
+            # Widen the check constraint in one transaction. No new rates
+            # or sampling rules are applied to pre-existing observations.
+            db.executescript(
+                """BEGIN IMMEDIATE;
+                DROP VIEW IF EXISTS stash_totals;
+                DROP VIEW IF EXISTS stash_values;
+                DROP VIEW IF EXISTS item_prices;
+                DROP VIEW IF EXISTS latest_items;
+                DROP VIEW IF EXISTS valued_snapshots;
+                DROP VIEW IF EXISTS sample_values;
+                ALTER TABLE reviewed_rounds RENAME TO reviewed_v4;
+                """
+                + SCHEMA.read_text()
+                + """
+                INSERT INTO reviewed_rounds SELECT * FROM reviewed_v4;
+                DROP TABLE reviewed_v4;
+                COMMIT;"""
+            )
+        elif version != 5:
             raise ValueError("unsupported price database version")
 
     def close(self):
@@ -396,8 +415,9 @@ class Ledger:
             self.reviewed(token, at, d)
 
     def reviewed(self, token, at, details):
-        """Freeze only a full, comparable five-offer sample, in its observed currency epoch."""
+        """Independently reproduce the display band in the observed currency epoch."""
         plan = details.get("planId")
+        spread = details.get("strategy") in ("buyer-v2", "affix-weights-v1")
         offers = details.get("offers") or []
         sampled = details.get("sampledAt")
         reused = details.get("reused", False)
@@ -405,7 +425,8 @@ class Ledger:
             not isinstance(plan, str)
             or not ID.fullmatch(plan)
             or not isinstance(offers, list)
-            or len(offers) > 5
+            or len(offers) > (10 if spread else 5)
+            or details.get("strategy", "") not in ("", "buyer-v2", "affix-weights-v1")
             or type(reused) is not bool
             or (
                 sampled is not None
@@ -421,9 +442,27 @@ class Ledger:
         )
         rates_at = details.get("ratesAt")
         rates = details.get("rates") or {}
-        comparable, values = 0, []
+        comparable, values, superior = 0, [], []
         for offer in offers:
-            if offer.get("Extra", offer.get("extra", False)) is not False:
+            extra, repeat, better, unknown, different = (
+                offer.get(k, offer.get(k[0].upper() + k[1:], False))
+                for k in ("extra", "repeat", "better", "unknownSeller", "otherDomain")
+            )
+            if (
+                not all(
+                    type(b) is bool for b in (extra, repeat, better, unknown, different)
+                )
+                or (repeat or better or unknown or different)
+                and not spread
+                or better
+                and (repeat or extra or unknown or different)
+                or repeat
+                and (extra or unknown or different)
+                or different
+                and extra
+            ):
+                raise ValueError("invalid sample flags")
+            if extra or repeat or different:
                 continue
             comparable += 1
             code = offer.get("Currency", offer.get("currency"))
@@ -431,16 +470,41 @@ class Ledger:
             rate = 1 if code == "divine" else rates.get(code) if rates_at else None
             if positive(rate):
                 values.append(amount * rate)
+                if better:
+                    superior.append(values[-1])
         band = (None, None, None)
         if (
-            len(values) == 5
+            len(values) == comparable >= 5
             and sampled
             and not details.get("error")
             and details.get("partial") is False
-            and details.get("total", 0) >= 5
-            and details.get("comparable") == 5
+            and details.get("total", 0) >= len(offers)
+            and details.get("comparable") == comparable
         ):
-            band = tuple(sorted(values)[1:4])
+            if spread:
+                window, ranks = details.get("window"), details.get("ranks")
+                if not (
+                    type(window) is int
+                    and 0 < window <= details["total"]
+                    and isinstance(ranks, list)
+                    and len(offers)
+                    == len(ranks)
+                    == min(10, window)
+                    == min(10, details["total"])
+                    and all(type(n) is int and 0 < n <= window for n in ranks)
+                    and sorted(set(ranks)) == ranks
+                ):
+                    raise ValueError("invalid price sample ranks")
+            values.sort()
+            ceiling = sorted(superior)[1] if len(superior) >= 2 else values[-1]
+
+            def quartile(q):
+                i, remainder = divmod((len(values) - 1) * q, 4)
+                return min(
+                    ceiling, values[i] + (values[i + 1] - values[i]) * remainder / 4
+                )
+
+            band = tuple(quartile(q) for q in (1, 2, 3))
         self.db.execute(
             "INSERT INTO reviewed_rounds VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             (
@@ -481,7 +545,7 @@ class Ledger:
             (check, s["display_at"]),
         ).fetchone()
         details = json.loads(display[0])["details"] if display else {}
-        if details.get("smart") or label.startswith("智能比價"):
+        if details.get("smart") or label.startswith(("智能比價", "詞綴比價")):
             wanted, plan = details.get("selectedRequestId"), details.get("planId")
             if not all(isinstance(x, str) and ID.fullmatch(x) for x in (wanted, plan)):
                 return
@@ -492,6 +556,7 @@ class Ledger:
                    ON a.response_id=p.event_id
                    WHERE p.check_id=? AND p.request_id=? AND a.plan_id=?
                    AND p.provider='official' AND coalesce(p.error,'')='' AND p.partial=0
+                   AND json_extract(p.details_json,'$.projection.role') IS NOT 'reference'
                    AND a.comparable>0 AND p.match_count>=a.comparable AND a.sampled_us IS NOT NULL""",
                 (check, wanted, plan),
             ).fetchall()
@@ -531,7 +596,7 @@ class Ledger:
              FROM snapshots s LEFT JOIN reviewed_rounds a ON a.response_id=s.response_id
              WHERE league=? AND source=? AND item_key=? AND outcome='priced'
              AND item_key IS NOT NULL AND check_id<>? AND display_us BETWEEN ? AND ?
-             AND (coalesce(provider,'') NOT LIKE '智能比價%' OR a.sampled_us BETWEEN ? AND ?)
+             AND ((coalesce(provider,'') NOT LIKE '智能比價%' AND coalesce(provider,'') NOT LIKE '詞綴比價%') OR a.sampled_us BETWEEN ? AND ?)
              AND coalesce(rarity,'')<>'quest' AND price IS NOT NULL AND title IS NOT NULL
              ORDER BY display_us DESC,observed_us DESC,check_id DESC LIMIT 1""",
             (

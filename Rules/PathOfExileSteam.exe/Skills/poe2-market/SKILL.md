@@ -47,7 +47,19 @@ Rules/PathOfExileSteam.exe/Tools/harness.sh market < request.json
    search, including reused queries. Never require a gold budget or balance
    to search. Use full stat IDs. A modifier displayed among explicit
    lines can have a different domain. Use `and` or `count` groups.
-   Default sort is ascending price. Request 1–10 rows with `limit`.
+   Default sort is ascending price. Request 1–10 rows with `limit`. By
+   default the client takes the first rows. For price comparisons only,
+   `"sample":"spread"` with ascending prices and `"limit":10` keeps the
+   first two and spaces eight more across the returned search window.
+   Shorter windows use every available ID. Read `sample.window`, one-based
+   `sample.ranks` and each listing's batch-local `sellerGroup` (zero means
+   unknown). Do not link seller groups across searches or describe this
+   as a sample of the entire market. Search takes no `mode` field. Supply
+   `sample`, `limit` and `sort` alongside `query` at the top level.
+
+   ```json
+   {"league":"Example","query":{"status":{"option":"securable"},"type":"Gold Ring"},"sort":{"price":"asc"},"limit":10,"sample":"spread"}
+   ```
 2. The command submits one search and fetches the selected IDs in one
    batch if nonempty. Read `searchedAt`, `fetchedAt`, `total`, `returned`,
    `goneIds`, `missingIds`, `coverage` and `quota` where present. Preserve the search

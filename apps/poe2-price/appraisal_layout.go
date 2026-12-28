@@ -1,6 +1,9 @@
 package main
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // Reserve aligned, non-overlapping columns before measuring with the actual
 // Windows font. Leave a little extra room for full-width Chinese glyphs.
@@ -24,7 +27,25 @@ func (r appraisalRound) layout(primary bool) appraisalLayout {
 			l.stampWidth, limit = 132, 58
 		}
 	}
-	l.conditions = wrapCaption(r.Change+"  ·  "+r.Detail, limit)
+	label := r.Change
+	if r.Strategy == buyerStrategy && r.Error == "" && !r.Partial && r.Sampled > 0 {
+		label += fmt.Sprintf(" · 可比 %d", r.Comparable)
+		if r.Repeated > 0 {
+			label += fmt.Sprintf(" · 重複 %d", r.Repeated)
+		}
+		if r.OtherDomain > 0 {
+			label += fmt.Sprintf(" · 異類詞 %d", r.OtherDomain)
+		}
+		if extra := r.Sampled - r.Comparable - r.Repeated - r.OtherDomain; extra > 0 {
+			label += fmt.Sprintf(" · 強詞 %d", extra)
+		}
+		if r.Comparable >= 5 && r.LowD == 0 {
+			label += " · 缺匯率"
+		} else if len(r.Uncapped) > 0 {
+			label += " · 已封頂"
+		}
+	}
+	l.conditions = wrapCaption(label+"  ·  "+r.Detail, limit)
 	// Reserve the full line height even before a price is painted. The
 	// overlay and its in-memory bitmap must always agree on the row bounds.
 	switch {

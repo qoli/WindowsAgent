@@ -128,7 +128,7 @@ def project(row, league, query):
     return result
 
 
-def fetch(client, league, query, ids):
+def fetch(client, league, query, ids, *, group_sellers=False):
     require(valid_league(league) and search_id(query))
     require(
         isinstance(ids, list)
@@ -141,6 +141,7 @@ def fetch(client, league, query, ids):
     require(isinstance(rows, list) and len(rows) <= len(ids), INVALID)
 
     found, tickets, gone = {}, [], set()
+    groups = {}
     for row in rows:
         if row is None:
             continue
@@ -158,6 +159,15 @@ def fetch(client, league, query, ids):
             gone.add(row["id"])
             continue
         projected = project(row, league, query)
+        if group_sellers:
+            # Fresh per batch. No name or cross-query identifier is exported.
+            account = row["listing"].get("account")
+            seller = account.get("name") if isinstance(account, dict) else None
+            projected["sellerGroup"] = (
+                groups.setdefault(seller, len(groups) + 1)
+                if valid_text(seller, 128)
+                else 0
+            )
         found[row["id"]] = projected
         if "travelRef" in projected:
             key = digest([client.profile, projected["travelRef"]])

@@ -209,7 +209,7 @@ class SnapshotCopies(unittest.TestCase):
         db.executescript("DROP TABLE scan_copies; PRAGMA user_version=2;")
         self.reopen()
         self.assertEqual(
-            self.j.store.db.execute("PRAGMA user_version").fetchone()[0], 4
+            self.j.store.db.execute("PRAGMA user_version").fetchone()[0], 5
         )
         self.assertEqual(self.count("scan_copies"), 0)
         self.assertEqual(self.count("records"), 1)

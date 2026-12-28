@@ -52,15 +52,25 @@ With `LogItems` on Windows and `logItems` on the Mac, the overlay can archive ob
 - For supported uniques and gems, [Radar](https://www.poe2-radar.abrdns.com/) can give an early reference when an unambiguous recent match exists. Official searches use the authenticated read-only Mac client. No trade, whisper or travel operation is issued.
 - The standard search uses up to three numeric filters, including supported single-integer jewel percentages. Most metrics use 85% of the observed value. Only a complete zero-match response permits widening. Normal bases can use item level and quality. The standard unique lookup can relax corruption while retaining base and name. Quest items stay separate.
 
-## Smart equipment comparisons
+## Weighted equipment comparisons
 
-With `SmartPricing` and `OfficialMarket` enabled on Windows and the paired bridge configured below, identified magic, rare and unique weapons, armour, accessories and jewels use a [local Qwen4 review](research/qwen4/README.md). Tap F8 once for the full advanced rolls. When a unique has no visible roll ranges, the card can show a labelled Radar reference and prompt for a single tap. Double-tap OCR relies on independently confirmed visible lines. Currency, uncut gems, maps, flasks and normal bases keep their existing paths.
+With `SmartPricing` and `OfficialMarket` enabled on Windows and the paired bridge configured below, identified magic, rare and unique weapons, armour, accessories and jewels use the [local affix weights](affix_weights.csv) and [slot overrides](affix_overrides.csv). Tap F8 once for the full advanced rolls. When a unique has no visible roll ranges, the card can show a labelled Radar reference and prompt for a single tap. Double-tap OCR relies on independently confirmed visible lines. Currency, uncut gems, maps, flasks and normal bases keep their existing paths.
 
-1. Windows sends a bounded projection of the item. The Mac verifies its base, variant, rarity, corruption, numeric values and modifier templates. Qwen4 sees translated item fields and chooses local row numbers. A separate review accepts or rejects each candidate group, even on items with three or fewer modifiers. The model receives no raw copy, market prices, credentials, seller data or trading capability.
-2. The bridge constructs up to three distinct searches for a single use case. It starts at the observed integer minima, then relaxes continuous rolls. A later group may omit a reviewed secondary condition. Skill levels, movement speed and protected combinations stay constrained. The local model cannot supply search IDs, values or prices. No acceptable group or model failure produces a review notice. The app never substitutes an unfiltered base for a rejected plan.
-3. Each row shows the changed condition and the sample size against total matches. The official client requests the first five low asks. Known stronger outliers, such as a jewel with additional movement speed, are flagged. With five comparable offers and complete rates, the card shows the second through fourth prices after conversion. Values below one Divine use Exalted Orbs when possible. Sparse samples and missing rates retain original currencies. These are asking prices. The screen does not establish realized sale value.
-4. The primary row preserves the most conditions. Ties favor five comparable listings, then three or four, then one or two. Ties within a group favor the earlier, closer search. A dropped-condition row alone is marked as a loose reference and cannot value an item. A rate limit, partial response or timeout stops further rounds and preserves earlier complete results. A new lookup, scan or loss of focus cancels unfinished rounds.
+1. Windows sends a bounded projection. The Mac verifies item identity, normalizes positive numeric lines against the pinned trade vocabulary and applies `affix-weights-v1`. The planner runs locally without a language model. It keeps skill levels, movement speed, protected pairs, actual attack damage and decimal weapon critical chance when available. Two or more distinct explicit elemental resistances can use a combined minimum. Unrelated high-scoring modifiers cannot form a group solely on their scores.
+2. Start at the original thresholds, then try nearby values and possibly remove an approved secondary condition. Above 100 matches the bridge may add an already approved fourth condition or stop. When a loosened second round exceeds 100 matches, it can tighten between those two thresholds instead. Each response controls whether another round is permitted. The Mac owns the search body. Windows transmits only the plan ID and round number for subsequent searches. An empty plan or an invalid weight table stops the equipment search. Earlier model-based prices are labelled as history.
+3. One ascending official search and at most one batch fetch per round cover up to ten positions. Use the first two and distribute the remaining eight across the IDs actually returned. This window can be smaller than the total hit count. The journal records both sizes, ranks and original offers. Keep at most two comparable asks per known seller in a batch. Mark additional strong modifiers and confirmed crafted, fractured or desecrated substitutes separately. Unresolved evidence or a missing listing stops valuation of that round.
+4. With at least five comparable offers and complete rates, use linearly interpolated quartiles and a median. Two distinct known sellers can set a ceiling at the second-lowest ask if each matches or exceeds every original comparison threshold and improves at least one. Preserve the uncapped quartiles. The overlay uses `≤` when the entire range is capped, and shows prices below one Divine in Exalted Orbs where possible. With one to four comparables or incomplete conversion, show original currencies. A reduced-condition result alone and a single-roll magic jewel reference cannot price a stash item. Prefer complete modifier groups, then sample counts of 5–10, 3–4, or 1–2, then the tighter query. A thin optional refinement cannot displace an adequate original round. Rate limits, timeouts and partial results preserve earlier complete rounds. A new lookup, scan or loss of focus cancels unfinished requests.
 5. The lookup has a 22-second budget and spaces successive rounds by at least 3.8 seconds. With price caching enabled, the Mac can reuse a complete per-round sample for five minutes or a complete empty result for 45 seconds. The key covers the strategy, dictionary, source, full normalized market request and observed comparison rolls. The card keeps the original sample time. Historical cards remain separate, with an explicit warning for old search results.
+
+### What the numbers mean
+
+[PoE2DB](https://poe2db.tw/tw/Modifiers) supplies ordinary prefix and suffix families, numeric ranges and required levels. The priorities in the CSV files are editable heuristics for **which filters to search**. Spawn weights are retained as source metadata only. Only actual comparable listings supply a price.
+
+- [weights.py](weights.py) maps validated trade templates and panel values to the 40 roles in [affix_weights.csv](affix_weights.csv). Each role has 10 equipment priorities from 0 to 100. A matching `詞池` and `詞綴模板` row in [affix_overrides.csv](affix_overrides.csv) replaces the ordinary base priority for that exact pair. A zero score excludes a modifier. Unclassified and incidental modifiers stay excluded.
+- Only an advanced copy with an exact, unambiguous matching range can receive a bonus. Fixed tiers can match their exact constant. A known item level must meet the tier level. For ladders with at least three tiers, T1 adds 12, T2 adds 7 and T3 adds 3. The order runs from the highest ordinary range downward. For example, +129 (120–139) maximum life is T1 on a [ring](https://poe2db.tw/tw/Rings#ModifiersCalc) and T2 on [strength gloves](https://poe2db.tw/tw/Gloves_str#ModifiersCalc). OCR, panel totals, unique rolls and ambiguous or missing ranges get no tier bonus. Named unique comparisons use variable rolls only.
+- [buyers.py](buyers.py) retains mandatory filters and considers up to ten optional candidates in descending priority, with stable stat-ID ties. Ordinary multi-stat groups need one score of at least 70 and all scores of at least 55. Among compatible groups it prefers the most conditions up to three, then the largest total priority. A fourth is possible for mandatory groups or tightening a saturated result. An unsupported group stops at review. A qualifying single roll on a non-unique is reference-only.
+- The `詞綴權重` response in SQLite records `weightsId`, a digest of both CSV files and the pinned tier index, plus `ranking` entries with the stat key, role, base priority, final score and tier (0 means unconfirmed). These entries describe verified candidate stats after panel replacement. The `official` events record what was actually searched, including any threshold changes. The overlay labels the result `詞綴比價`.
+- To adjust priorities, edit a CSV, check the table and replay a private snapshot before restarting the Mac bridge. The rule files are read at startup. A historical quote stays a dated preview until a new check finishes.
 
 ## Build and configure
 
@@ -109,7 +119,15 @@ On the Mac, create a private `~/.local/state/poe2-price` directory with mode 070
 }
 ```
 
-For intelligent comparisons, use the same generated `appraisal.json` on both hosts. Add the lowercase SHA-256 from `shasum -a 256 "$out/appraisal.json"` as `appraisalSha256` to the private Mac configuration, and set the integer `qwenPort` to the local server port. Run the exact `qwen4-35b-a3b-ud-iq4_xs` model with the loopback chat completions endpoint and structured output. The bridge neither starts the model nor follows redirects. Keep the shared `research/qwen4` Python module and prompt files alongside the bridge. Set `smartPricing` on the Mac first and verify the index and SFTP startup messages in `status.log`. Then enable `SmartPricing` on Windows. The example settings keep the feature disabled until both hosts are ready.
+For weighted comparisons, use the same generated `appraisal.json` on both hosts. Save the Traditional Chinese PoE2DB HTML pages listed by `_PAGES` in [prepare_tiers.py](prepare_tiers.py) as `$PAGES/<page>.html` outside the checkout. Keep the private build output alongside your private settings. Use a new file for each build. The parser reads the normal modifier pool as JSON and does not evaluate scripts. It excludes multiline hybrids, ambiguous tier sequences and unknown trade templates. No PoE2DB access is required during play.
+
+```bash
+(cd apps/poe2-price && python3 -B -c 'from prepare_tiers import _PAGES; print(*("https://poe2db.tw/tw/" + page for page in sorted(_PAGES)), sep=chr(10))')
+python3 -B apps/poe2-price/prepare_tiers.py --pages "$PAGES" --vocab "$out/appraisal.json" --output "$PRIVATE_BUILD/affix_tiers.json"
+shasum -a 256 "$out/appraisal.json" "$PRIVATE_BUILD/affix_tiers.json"
+```
+
+Put `affix_tiers.json` in the Mac state directory. Set `appraisalSha256` and `affixTiersSha256` in the private Mac configuration to the respective lowercase SHA-256 values. The CSV files stay alongside the Python modules. Enable `smartPricing` on the Mac first. Verify `Weights enabled`, both index and table identifiers, and `SFTP ready` in `status.log`. Then enable `SmartPricing` on Windows. Both switches retain their existing names. No selector endpoint, prompts or Qwen service are required. The independent OCR reader still needs its own OCR model.
 
 The Mac requires the configured `use-windows-pc` tools, the sibling `gameGuide` capture helper, the repository's pinned local OCR model and Python dependencies, plus a configured market profile for official lookups. Use the Python environment that runs the repository's OCR reader. Keep credentials on the Mac. The bridge connects outward, opens no listener and holds a single-instance lock. The official market worker allows a fresh double-tap observation during an earlier listing request while retaining the market rate gate.
 
@@ -129,7 +147,7 @@ The lookup key combines the league, source and a digest of the observed content.
 
 `items.jsonl` holds only accepted item text with its original line endings. `quotes.jsonl` holds the source, request ID, observed identity, conditions, provider responses, quoted amounts and display or cancellation events. Each event has its own ID. A clipboard lookup's `checkId` matches its raw item ID. OCR never creates a raw copy. Files stay in the private Mac state directory. Windows holds up to 512 pending records, removed after a durable append. If this queue fills, the app reports the failure in `status.log`. Do not publish the state directory or pending files.
 
-On the next bridge start with logging enabled, SQLite upgrades existing ledgers to schema version 4 in a transaction. Scanner copies use a separate Windows `scan-pending` folder capped at 1,024 entries. The bridge processes the manual queue first and acknowledges each scanner event after SQLite commits it. A repeated delivery of the same event ID is idempotent. Scanner rows carry `source='poe2/snapshot'` and `outcome='copy_only'`. They stay out of the manual JSONL journals, recent checks, price cache and stash totals. To count observed copies by run, use a read-only connection.
+On the next bridge start with logging enabled, SQLite upgrades existing ledgers to schema version 5 in a transaction. Existing reviewed samples retain their original offers, rates and bands. Scanner copies use a separate Windows `scan-pending` folder capped at 1,024 entries. The bridge processes the manual queue first and acknowledges each scanner event after SQLite commits it. A repeated delivery of the same event ID is idempotent. Scanner rows carry `source='poe2/snapshot'` and `outcome='copy_only'`. They stay out of the manual JSONL journals, recent checks, price cache and stash totals. To count observed copies by run, use a read-only connection.
 
 ```sql
 SELECT invocation_id, league, COUNT(*) AS observed_copies
@@ -179,11 +197,12 @@ python3 -B apps/poe2-price/portfolio.py --unassign "$tab" "$slot"
 | `latest_items`, `item_prices` | Most recent observation by content and comparable prices for each observation |
 | `stash_slots`, `stash_values`, `stash_totals` | Confirmed positions, estimates and partial totals by tab |
 
-Smart displays link to the selected request within the same check and plan, including when events arrive out of order. Only five complete, comparable and converted asks produce a numeric estimate. Each reviewed round uses its original conversion table. The raw offers remain in official order. An individual comparison can be inspected with this read-only query, binding the desired check ID.
+Weighted displays link to the selected request within the same check and plan, including when events arrive out of order. At least five comparable asks with full coverage and complete conversion produce a numeric estimate. The value method is `official_comparison_ceiling` when the median was capped. Inspect `responses.details_json` for the original band and per-offer flags. Each reviewed round uses its original conversion table. The raw offers remain in official order. An individual comparison can be inspected with this read-only query, binding the desired check ID.
 
 ```sql
 SELECT p.attempt, q.conditions, p.match_count, a.comparable, a.sampled_at, a.reused,
-       a.low_d, a.median_d, a.high_d, p.event_id = s.response_id AS selected
+       a.low_d, a.median_d, a.high_d, p.event_id = s.response_id AS selected,
+       json_extract(p.details_json,'$.projection.uncapped') AS uncapped_d
 FROM snapshots s JOIN responses p USING (check_id)
 JOIN reviewed_rounds a ON a.response_id = p.event_id
 LEFT JOIN price_queries q ON q.check_id = p.check_id AND q.request_id = p.request_id
@@ -192,12 +211,35 @@ WHERE s.check_id = ? ORDER BY p.attempt;
 
 Standard official estimates are medians of up to five sampled asking prices using the latest known exchange rates. The sample is sorted by lowest ask, so this can understate the value of unusual rolls. A partial sample or missing conversion leaves the estimate empty. Currency stack values use the source rate and quantity at the time of the quote. Divine Orbs can also be counted at face value, labelled `denomination`. Check `display_at`, `conversion_at` and `value_method` before comparing old observations. Unknown positions do not contribute to stash totals. Unpriced positions appear in the `unpriced` count.
 
+Inspect the ranking and selected conditions separately. Query a private, read-only SQLite copy.
+
+```sql
+SELECT r.at, json_extract(r.details_json,'$.weightsId') AS weights_id,
+       json_extract(m.value,'$.key') AS stat_key, json_extract(m.value,'$.kind') AS role,
+       json_extract(m.value,'$.base') AS base, json_extract(m.value,'$.tier') AS tier,
+       json_extract(m.value,'$.score') AS score
+FROM responses r, json_each(r.details_json,'$.ranking') AS m
+WHERE r.check_id = ? AND r.provider = '詞綴權重'
+ORDER BY score DESC, stat_key;
+```
+
+### Offline comparison
+
+Use the SQLite backup API to freeze the source. Keep copies, projections and replay output outside the checkout. `STATE` needs only the local indexes and a private `connection.json` with the league and the two index digests. The replay uses the actual Go clipboard projection, deduplicates normalized input by content with manual observations first and optionally includes scan-only items. OCR-only rows have no clipboard text and are excluded. It does not call the market or an inference service. Use an archived prior replay from the same input for the comparison.
+
+```bash
+go test -c -o "$AUDIT/projector" ./apps/poe2-price
+python3 -B apps/poe2-price/research/replay.py --db "$DB_COPY" --state "$STATE" --projector "$AUDIT/projector" --scans --output "$AUDIT/weights.ndjson"
+python3 -B apps/poe2-price/research/compare_replays.py "$AUDIT/prior.ndjson" "$AUDIT/weights.ndjson" --db "$DB_COPY"
+```
+
+A complete plan measures selection coverage. The archive can confirm matching filters, but cannot show what a different query would have returned. Compare paired official asking prices separately and keep their original timestamps and exchange rates. Sale prices require independent evidence.
+
 ## Verification
 
 ```bash
 go test -race ./apps/poe2-price/...
 python3 -B -m unittest discover -s apps/poe2-price
-python3 -B -m unittest discover -s apps/poe2-price/research/qwen4
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./apps/poe2-price/...
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o .build/PriceQA.test.exe ./apps/poe2-price
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o .build/RelayQA.test.exe ./apps/poe2-price/copykey

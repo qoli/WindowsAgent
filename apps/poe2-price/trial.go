@@ -137,7 +137,7 @@ func (s trialSpec) validReply(r Response, sent int64) bool {
 }
 
 // A deterministic single comparison reuses the existing five-sample
-// display and ledger. It never asks the equipment model for a plan.
+// display and ledger. It never asks the equipment planner for a plan.
 func trialQuote(it Item, req Request, reply Response, event map[string]any) Card {
 	rates, _ := event["rates"].(map[string]float64)
 	step := appraisalStep{Change: "精確", Detail: req.Trial.detail()}
