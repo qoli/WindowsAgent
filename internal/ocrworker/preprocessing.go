@@ -54,6 +54,21 @@ func prepareFX(params map[string]any, method string, plan *imagefx.Plan) (string
 	return method + "Fx", ruleinventory.Hash(raw), nil
 }
 
+// Verify binds public evidence to a pinned plan even when the Recognizer is
+// supplied by another implementation. The RPC clients use the original wire
+// hash directly, before publishing any result to callers.
+func (e *Preprocessing) Verify(plan *imagefx.Plan, lines int) error {
+	var hash string
+	if plan != nil {
+		raw, err := json.Marshal(plan)
+		if err != nil {
+			return err
+		}
+		hash = ruleinventory.Hash(raw)
+	}
+	return e.check(plan, hash, lines)
+}
+
 func (e *Preprocessing) check(plan *imagefx.Plan, hash string, lines int) error {
 	if plan == nil && e == nil {
 		return nil

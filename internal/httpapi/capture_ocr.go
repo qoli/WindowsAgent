@@ -21,8 +21,17 @@ func decodeCaptureOCR(w http.ResponseWriter, r *http.Request) (captureocr.Reques
 	// Every coordinate is required, even if it is zero. Reject case aliases
 	// (encoding/json otherwise folds field names) and explicit nulls.
 	var fields, box map[string]json.RawMessage
-	if json.Unmarshal(body, &fields) != nil || (len(fields) != 5 && !(len(fields) == 6 && fields["preset"] != nil)) || fields["expectedProcessId"] == nil ||
-		fields["sha256"] == nil || fields["runtimeProfile"] == nil || fields["expectedRule"] == nil ||
+	if json.Unmarshal(body, &fields) != nil || json.Unmarshal(body, &req) != nil {
+		return req, captureocr.ErrInvalid
+	}
+	if _, present := fields["preset"]; present {
+		if req.Preset == "" {
+			return req, captureocr.ErrInvalid
+		}
+		delete(fields, "preset")
+	}
+	if len(fields) != 5 || fields["expectedProcessId"] == nil || fields["sha256"] == nil ||
+		fields["runtimeProfile"] == nil || fields["expectedRule"] == nil || validateExpectation(body, &req.ExpectedRule) != nil ||
 		json.Unmarshal(fields["region"], &box) != nil || len(box) != 4 {
 		return req, captureocr.ErrInvalid
 	}
@@ -30,9 +39,6 @@ func decodeCaptureOCR(w http.ResponseWriter, r *http.Request) (captureocr.Reques
 		if box[name] == nil || bytes.Equal(box[name], []byte("null")) {
 			return req, captureocr.ErrInvalid
 		}
-	}
-	if json.Unmarshal(body, &req) != nil || (fields["preset"] != nil && req.Preset == "") || validateExpectation(body, &req.ExpectedRule) != nil {
-		return req, captureocr.ErrInvalid
 	}
 	return req, nil
 }

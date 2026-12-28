@@ -126,6 +126,74 @@ width cap and are compressed horizontally. Detection coordinates, the fixed
 ONNX input shape and the single recognition per detected box are unchanged.
 Rule-declared line refinement remains a separate same-frame operation.
 
+## OCR on a stored capture
+
+`POST /v1/captures/{id}/ocr` recognizes a single rectangle of an existing
+`native-png` capture. A client can request region detection and then confirm
+an individual line against the same PNG. Use the concrete capture ID, the
+process ID and Rule from its metadata, and the PNG content digest. The
+rectangle uses integer native pixels relative to the image's top left.
+
+```json
+{
+  "expectedRule": {"id": "Reader.exe", "generation": "<64 lowercase hex digits>"},
+  "expectedProcessId": 1234,
+  "sha256": "<PNG digest, 64 lowercase hex digits>",
+  "runtimeProfile": "ocr/text-regions",
+  "region": {"left": 14, "top": 80, "width": 600, "height": 360},
+  "preset": "bright"
+}
+```
+
+Only `preset` is optional. A Rule may add the following field inside a
+runtime profile in `rule.json`. Each of up to eight names starts with a
+lowercase letter and contains up to 63 lowercase letters, digits, underscores
+or hyphens. Each value obeys the [FX contract](#rule-owned-fx-preprocessing).
+Only a region profile may declare a detection pass.
+
+```json
+{
+  "capturePresets": {
+    "bright": {"recognition": [{"filter": "stretch.fx", "backend": "d3d11"}]}
+  }
+}
+```
+
+The builder admits only referenced filter files. Each preset uses the
+sources in the pinned Rule generation. A raw confirmation omits `preset`.
+Missing profiles, missing presets and failed preprocessing end the request.
+There is no implicit retry or backend substitution.
+
+The service verifies the stored bytes on every read. It keeps at most one
+decoded image and a pinned Rule snapshot until the original seven-second
+expiry, replacement or shutdown. A request has at most 4.5 seconds and
+cannot extend the expiry. The captured executable, foreground process and
+current Rule generation must still agree before and after inference.
+The service accepts one request at a time and rejects contention without a
+queue. It never obtains another capture, accepts uploaded pixels, selects a
+process, executes an Action or accepts filter source, paths or parameters.
+
+| Check | Limit or outcome |
+| --- | --- |
+| PNG dimensions | Each side ≤ 8192 pixels and total ≤ 16,777,216 pixels |
+| Crop | Inside the PNG, up to 4096 × 2048 and 2,000,000 pixels |
+| Line | At most 1024 rows and 128,000 pixels |
+| Regions | At detector width 1280 the height must fit 2048 rows |
+| Detection FX | At most 262,144 original pixels. Recognition-only FX runs on individual lines. |
+| Failure | 400 invalid request, 404 missing capture, 409 changed identity or source, 410 expired, 429 busy, 502 invalid worker evidence, 503 unavailable profile, preset or worker, 504 timeout |
+
+A successful response echoes `captureId`, `sha256`, `processId`, `rule`,
+`runtimeProfile`, `region` and any `preset`, with exactly one of `detection`
+and `line`. The worker result includes the HTTP request ID, model IDs,
+DirectML provider and adapter, timings, original cropped RGB24 digest and
+optional preprocessing evidence. Its artifact ID has the form
+`{captureId}:{left}:{top}:{width}:{height}`. Quadrilaterals are relative
+to the crop. The API returns recognized text to the caller with
+`Cache-Control: no-store`. Completion logs record identifiers and model
+selection without recognized text. This uses the Capture Agent's existing
+trusted-network boundary. Clients with access to stored captures can also
+consume GPU time and read text from them.
+
 ## Rule-owned FX preprocessing
 
 A Rule can keep reviewed `.fx` sources under `Filters/` beside `rule.json`.
@@ -150,7 +218,7 @@ keep the original worker method and response.
 
 | Stage | Source and scope |
 | --- | --- |
-| `detection` | One RGB24 region before detector preprocessing. Available to `ppocr-text-regions-v1` only. |
+| `detection` | One RGB24 region before detector preprocessing. Available to `ppocr-text-regions-v1` and region capture presets. |
 | `recognition` on regions | Rectify each detected box from the **original** RGB24 region, filter the resulting lines independently, then normalize and pad each line. Left context and optional `lineRefinement` also keep their original source. |
 | `recognition` on a single line | Use the selected crop, if present, before model resizing and normalization in `ppocr-w480-text-v1`. Use manifest v2. Combining FX with `pixelFilter` or a v3 cascade fails validation. |
 

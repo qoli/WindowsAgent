@@ -32,7 +32,7 @@ Implementation and tests remain the source of truth when a document drifts.
 | [Action OSD](action-osd.md) | Landed | Project recent capture activity, Evidence recording presence, and the current Streaming Action or active Ephemeral Action Sequence child into a non-activating Windows overlay. |
 | [Windows Watchdog](windows-watchdog.md) | Landed | Observe exact installed processes and loopback health, gate bounded recovery on dependencies, and protect observed startup budgets. |
 | [ScreenParser Action](screenparser-action.md) | Partially landed | Run the pinned ScreenParser v2 detector Action once for an explicitly supplied, hash-pinned RGB24 frame. |
-| [PP-OCR DirectML runtime](ppocr-directml-runtime.md) | Landed | Run line or region OCR in resident DirectML workers with optional Rule-owned RGB filters for detection and recognition. |
+| [PP-OCR DirectML runtime](ppocr-directml-runtime.md) | Landed | Run line or region OCR in resident DirectML workers. A stored native PNG can supply multiple verified crops. Rules can provide RGB filters for detection and recognition. |
 | [Reaction Action](reaction-action.md) | Partially landed | Accept a caller-registered, time-limited visual watch with active Visual Log and a shared 1 Hz Evidence tap. Start at most one Streaming Action on the first match. |
 | [Windows action runtime](windows-action-runtime.md) | Partially landed | Execute foreground-bound key and pointer input through Rule adapters, direct operator requests, or ephemeral Starlark composition. |
 

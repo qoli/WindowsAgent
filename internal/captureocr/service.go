@@ -24,7 +24,11 @@ import (
 	"github.com/qoli/WindowsAgent/internal/rules"
 )
 
-const maxAge = 7 * time.Second
+const (
+	maxAge       = 7 * time.Second
+	maxInference = 4500 * time.Millisecond
+	maxFXPixels  = 262144 // ImageFx.cs, per input image
+)
 
 var (
 	ErrPreset   = errors.New("capture OCR preset unavailable")
@@ -155,7 +159,7 @@ func (s *Service) Read(ctx context.Context, requestID, id string, r Request) (*R
 	if s.closed {
 		return nil, ErrWorker
 	}
-	ctx, cancel := context.WithTimeout(ctx, 4500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(ctx, maxInference)
 	defer cancel()
 	m, content, err := s.store.ReadContent(ctx, id)
 	if err != nil {
@@ -192,10 +196,9 @@ func (s *Service) Read(ctx context.Context, requestID, id string, r Request) (*R
 	if !validCrop(b, profile.Runtime) {
 		return nil, ErrInvalid
 	}
-	rgb := pixels(f.decoded, b)
 	input := ocrworker.Request{
 		Snapshot: f.pin, RequestID: requestID, ArtifactID: fmt.Sprintf("%s:%d:%d:%d:%d", id, b.Left, b.Top, b.Width, b.Height),
-		CapturedAt: m.CreatedAt.UTC().Truncate(time.Microsecond), Width: b.Width, Height: b.Height, RGB: rgb,
+		CapturedAt: m.CreatedAt.UTC().Truncate(time.Microsecond), Width: b.Width, Height: b.Height,
 		CharacterConstraint: ocrworker.CharacterConstraintNone,
 	}
 	if r.Preset != "" {
@@ -203,10 +206,11 @@ func (s *Service) Read(ctx context.Context, requestID, id string, r Request) (*R
 		if err != nil {
 			return nil, ErrPreset
 		}
-		if len(input.FX.Detection) > 0 && b.Width*b.Height > 262144 {
+		if len(input.FX.Detection) > 0 && b.Width*b.Height > maxFXPixels {
 			return nil, ErrInvalid
 		}
 	}
+	input.RGB = pixels(f.decoded, b)
 	if err = s.check(ctx, m, r.ExpectedRule); err != nil {
 		return nil, err
 	}
@@ -222,6 +226,7 @@ func (s *Service) Read(ctx context.Context, requestID, id string, r Request) (*R
 
 func (s *Service) recognize(ctx context.Context, p rules.RuntimeProfile, in ocrworker.Request, out *Result) error {
 	var evidence ocrworker.Evidence
+	lines := 1
 	if p.Runtime == rules.PpOcrTextRegionsWorkerRuntimeV1 {
 		d, err := s.worker.DetectTextRegions(ctx, p.RuleID, p.ID, in)
 		if err != nil {
@@ -233,7 +238,7 @@ func (s *Service) recognize(ctx context.Context, p rules.RuntimeProfile, in ocrw
 			models.DetectionInputWidth != 1280 || models.RecognitionInputWidth != 480 || models.RecognitionInputHeight != 48 {
 			return ErrEvidence
 		}
-		out.Detection, evidence = &d, d.Evidence
+		out.Detection, evidence, lines = &d, d.Evidence, len(d.Regions)
 	} else {
 		line, err := s.worker.Recognize(ctx, p.RuleID, p.ID, in)
 		if err != nil {
@@ -245,7 +250,7 @@ func (s *Service) recognize(ctx context.Context, p rules.RuntimeProfile, in ocrw
 		}
 		out.Line, evidence = &line, line.Evidence
 	}
-	if (evidence.Preprocessing == nil) != (in.FX == nil) || evidence.ArtifactID != in.ArtifactID || !evidence.CapturedAt.Equal(in.CapturedAt) ||
+	if evidence.Preprocessing.Verify(in.FX, lines) != nil || evidence.ArtifactID != in.ArtifactID || !evidence.CapturedAt.Equal(in.CapturedAt) ||
 		evidence.Width != in.Width || evidence.Height != in.Height || evidence.RGBSHA256 != fmt.Sprintf("%x", sha256.Sum256(in.RGB)) {
 		return ErrEvidence
 	}

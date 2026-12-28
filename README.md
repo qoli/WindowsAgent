@@ -198,6 +198,7 @@ prose drifts.
 | Ephemeral Action Sequences | Available | One preflighted sequence of 1–20 allowlisted Actions |
 | Process and service inventory | Available | Parameter-free `GET /v1/processes` snapshot |
 | Resident PP-OCR DirectML profiles | Available | Rule-declared residency while the Rule is active |
+| OCR on a stored capture | Available | Read one region or a line from a recent native PNG using its matched Rule and DirectML profiles |
 | [Rule-linked applications](docs/design/rule-linked-applications.md) | Available, optional | User-local approvals launch a helper once per verified foreground process and close it on owner exit |
 | Event Web and Action OSD | Available, optional | Independent read-only event projections |
 | SFTP filesystem runtime | Available, optional | Separate SFTP-only process and Windows token |
@@ -623,6 +624,17 @@ Each recovery checks its declared dependencies and probes readiness within a
 per-target startup budget before applying normal failure thresholds. See the
 [Watchdog contract and interactive acceptance](docs/design/windows-watchdog.md).
 
+### OCR on a stored capture
+
+To recognize and recheck text on the same frame, request a native PNG once.
+Send `POST /v1/captures/{id}/ocr` with its SHA-256, foreground process ID,
+matched Rule ID and generation, a declared OCR runtime profile and a rectangle
+in native pixels. Use the same capture ID for every line confirmation. A
+profile may expose a named filter preset. Omitting the preset uses the
+original pixels. The Agent checks the active Rule and foreground on each read.
+The [capture OCR contract](docs/design/ppocr-directml-runtime.md#ocr-on-a-stored-capture)
+describes limits, errors and returned evidence.
+
 ### ScreenParser capture analysis
 
 Send an empty `POST /v1/captures/{id}/ui-elements` for one stored capture.
@@ -835,6 +847,7 @@ GET  /v1/captures/latest
 GET  /v1/captures/latest/content
 GET  /v1/captures/{id}
 GET  /v1/captures/{id}/content
+POST /v1/captures/{id}/ocr
 POST /v1/captures/{id}/ui-elements
 
 GET  /v1/rules
@@ -1172,7 +1185,7 @@ This is an ownership map rather than an exhaustive directory inventory:
 ```text
 apps/navshift/                standalone gamepad navigation app, HUD, worker and profiles
 cmd/                          thin executable composition and client entrypoints
-internal/capture*/            capture contracts, artifacts, and activity signal
+internal/capture*/            capture contracts, activity signal and frame-bound OCR
 internal/wgc*/                persistent WGC worker and versioned worker protocol
 internal/foreground/          foreground process observation
 internal/intent/              F9 capture, retained snapshots and cancellable delivery

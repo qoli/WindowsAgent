@@ -22,6 +22,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/captureocr"
 	"github.com/qoli/WindowsAgent/internal/foreground"
 	"github.com/qoli/WindowsAgent/internal/ocrworker"
+	"github.com/qoli/WindowsAgent/internal/ruleinventory"
 	"github.com/qoli/WindowsAgent/internal/rules"
 )
 
@@ -39,10 +40,17 @@ func ocrTestServer(t *testing.T) *Server {
 		t.Fatal(err)
 	}
 	desc := `{"schemaVersion":7,"description":"Capture OCR test","runtimeProfiles":{
-	"ocr/text-regions":{"runtime":"ppocr-onnx-dml-text-regions-worker-v1","residency":"while-rule-active","artifactId":"` + testDetector + `"},
+	"ocr/text-regions":{"runtime":"ppocr-onnx-dml-text-regions-worker-v1","residency":"while-rule-active","artifactId":"` + testDetector + `",
+       "capturePresets":{"dark":{"detection":[{"filter":"contrast.fx","backend":"d3d11"}]}}},
 	"ocr/w480":{"runtime":"ppocr-onnx-dml-worker-v1","residency":"while-rule-active","artifactId":"` + testRecognizer + `"}},
 	"actions":{},"registrations":{},"ephemeralActionSequence":{"allowedActions":[]}}`
 	if err := os.WriteFile(filepath.Join(dir, rules.RuleFilename), []byte(desc), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "Filters"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Filters", "contrast.fx"), []byte("int score(int3 c) { return c.r; }"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	installFixtureDir(t, s, "game.exe")
@@ -95,6 +103,15 @@ type fakeOCR struct {
 func (f *fakeOCR) proof(in ocrworker.Request) ocrworker.Evidence {
 	f.calls = append(f.calls, in)
 	ev := ocrworker.Evidence{ArtifactID: in.ArtifactID, CapturedAt: in.CapturedAt, Width: in.Width, Height: in.Height, RGBSHA256: fmt.Sprintf("%x", sha256.Sum256(in.RGB))}
+	if in.FX != nil && len(in.FX.Detection) == 1 {
+		plan, _ := json.Marshal(in.FX)
+		pass := in.FX.Detection[0]
+		ev.Preprocessing = &ocrworker.Preprocessing{
+			PlanSHA256:  ruleinventory.Hash(plan),
+			Detection:   []ocrworker.PassEvidence{{Filter: pass.Filter, Backend: pass.Backend, SourceSHA256: pass.SourceSHA256, OutputSHA256: ruleinventory.Hash(in.RGB), Images: 1}},
+			Recognition: []ocrworker.PassEvidence{},
+		}
+	}
 	if f.corrupt != nil {
 		f.corrupt(&ev)
 	}
@@ -220,5 +237,96 @@ func TestCaptureOCRRejectsUntrustedResults(t *testing.T) {
 	}
 	if len(f.calls) != 12 {
 		t.Fatal("unexpected retry or fallback", len(f.calls))
+	}
+}
+
+func TestCaptureOCRAdmittedPresetAndIndependentRawRead(t *testing.T) {
+	s, m, f, _ := ocrFixture(t)
+	path := "/v1/captures/" + m.ID + "/ocr"
+	in := ocrInput(m, "ocr/text-regions", capture.PixelRegion{Width: 3, Height: 2})
+	raw := ocrBody(t, in)
+	for _, extra := range []string{`"preset":null`, `"preset":""`, `"Preset":"dark"`, `"preset":{"detection":[]}`, `"preset":"dark","backend":"cpu"`, `"preset":"dark","preset":"dark"`, `"runtimeProfile":"ocr/w480"`} {
+		body := strings.Replace(raw, `"region":`, extra+`,"region":`, 1)
+		assertErrorCode(t, ruleResponse(t, s, path, body, 400), "invalid_request")
+	}
+	for _, preset := range []string{"missing", "../contrast.fx"} {
+		in.Preset = preset
+		assertErrorCode(t, ruleResponse(t, s, path, ocrBody(t, in), 503), "ocr_preset_unavailable")
+	}
+	if len(f.calls) != 0 {
+		t.Fatal("invalid FX reached worker")
+	}
+	in.Preset = "dark"
+	body := ocrBody(t, in)
+	var result captureocr.Result
+	b := ruleResponse(t, s, path, body, 200)
+	if err := json.Unmarshal(b, &result); err != nil || result.Preset != "dark" || result.Detection == nil || result.Detection.Evidence.Preprocessing == nil {
+		t.Fatal(string(b), err)
+	}
+	ruleResponse(t, s, path, raw, 200)
+	if len(f.calls) != 2 || f.calls[0].FX == nil || f.calls[1].FX != nil || !bytes.Equal(f.calls[0].RGB, f.calls[1].RGB) || f.calls[0].Snapshot != f.calls[1].Snapshot {
+		t.Fatal("changed pixels, plans or frame selection")
+	}
+	for _, corrupt := range []func(*ocrworker.Evidence){
+		func(e *ocrworker.Evidence) { e.Preprocessing = nil },
+		func(e *ocrworker.Evidence) { e.Preprocessing.PlanSHA256 = ruleinventory.Hash(nil) },
+		func(e *ocrworker.Evidence) { e.Preprocessing.Detection[0].Backend = "cpu" },
+		func(e *ocrworker.Evidence) { e.Preprocessing.Detection[0].Images = 0 },
+	} {
+		f.corrupt = corrupt
+		assertErrorCode(t, ruleResponse(t, s, path, body, 502), "ocr_evidence_mismatch")
+	}
+	if len(f.calls) != 6 {
+		t.Fatal("invalid evidence was retried")
+	}
+}
+
+func TestCaptureOCRDoesNotQueueOrUseEvictedCapture(t *testing.T) {
+	s, m, f, _ := ocrFixture(t)
+	path := "/v1/captures/" + m.ID + "/ocr"
+	in := ocrInput(m, "ocr/w480", capture.PixelRegion{Width: 3, Height: 2})
+	body := ocrBody(t, in)
+	// Re-enter from inside the worker while the frame is in use.
+	f.after = func() { assertErrorCode(t, ruleResponse(t, s, path, body, 429), "ocr_busy") }
+	ruleResponse(t, s, path, body, 200)
+	f.after = nil
+	if err := os.RemoveAll(filepath.Join(s.store.Root(), m.ID)); err != nil {
+		t.Fatal(err)
+	}
+	assertErrorCode(t, ruleResponse(t, s, path, body, 404), "artifact_not_found")
+	if len(f.calls) != 1 {
+		t.Fatal("queued or reused a capture")
+	}
+}
+
+func TestCaptureOCRDiscardsCanceledWork(t *testing.T) {
+	s, m, f, _ := ocrFixture(t)
+	in := ocrInput(m, "ocr/w480", capture.PixelRegion{Width: 3, Height: 2})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.after = cancel
+	if result, err := s.ocr.Read(ctx, "test", m.ID, in); !errors.Is(err, context.Canceled) || result != nil {
+		t.Fatal(result, err)
+	}
+	if result, err := s.ocr.Read(ctx, "test", m.ID, in); !errors.Is(err, context.Canceled) || result != nil || len(f.calls) != 1 {
+		t.Fatal(result, err)
+	}
+}
+
+func TestCaptureOCRBoundedFXCrop(t *testing.T) {
+	s, _, f, _ := ocrFixture(t)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 513, 512))); err != nil {
+		t.Fatal(err)
+	}
+	m := commitOCRFixture(t, s, buf.Bytes())
+	path := "/v1/captures/" + m.ID + "/ocr"
+	in := ocrInput(m, "ocr/text-regions", capture.PixelRegion{Width: 513, Height: 512})
+	in.Preset = "dark"
+	assertErrorCode(t, ruleResponse(t, s, path, ocrBody(t, in), 400), "invalid_request")
+	in.Region.Width = 512
+	ruleResponse(t, s, path, ocrBody(t, in), 200)
+	if len(f.calls) != 1 {
+		t.Fatal("oversized FX reached worker")
 	}
 }
