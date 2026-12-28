@@ -60,7 +60,8 @@ Scale each axis independently from 0 to 1000 over the whole primary screen. Roun
 
 * Mac state is private under `~/.local/state/windowsagent/screen-osd`. Each channel retains only its latest reference JPEG and metadata. `clear` removes them. Expiry hides the Windows layer. It does not erase Desktop conversation history.
 * The client commits a bounded request under `%LOCALAPPDATA%\WindowsScreenOSD\<channel>` after staging the XML and optional reference JPEG. Windows verifies both digests and consumes the files. The host is click-through, non-activating and excluded from capture. It exits about five seconds after hiding.
-* A scene lasts 1–3600 seconds, 15 by default. Windows checks small WGC patches at a box or arrow tip on a matching 16:9 viewport. A failed check can hide one mark while preserving the rest. If all fail, text remains visible when supplied. New locations need a fresh reference. Verification pixels stay on the PC.
+* A scene lasts 1–3600 seconds, 15 by default. On a matching 16:9 viewport Windows chooses three patches per mark from the reference image. It favors detail inside each box or at the arrow tip. Two patches must retain color and edge detail in the same WGC frame, allowing a common shift of at most one native pixel per axis. The drawn coordinates stay fixed. Blank areas alone cannot confirm a target.
+* Subsequent checks use the same regions. Each mark can disappear independently. If all fail, text remains visible when supplied. A removed mark needs a new scene to appear again. Verification pixels stay on the PC.
 * Inspect the matching request ID, `phase`, `marks`, `requested`, `excluded` and `reason`. A successful draw reports `shown` with `excluded: true`. Only the returned mark count was verified. A mark-only scene can be `suppressed`. `hidden` records expiry or explicit clearing. Treat `failed` and `unconfirmed` as unsuccessful. A launch receipt alone cannot prove a drawing was visible.
 
 ## Verification

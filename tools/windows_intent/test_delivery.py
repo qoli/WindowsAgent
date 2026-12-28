@@ -30,6 +30,7 @@ class Link(Channel):
         super().__init__(*batches)
         self.states = {b["id"]: "waiting" for b in batches}
         self.delivered = []
+        self.draw_counts = {}
         self.q = dict(
             version=1,
             index=self.index["revision"],
@@ -65,6 +66,7 @@ class Link(Channel):
                     "phase": "shown",
                     "requested": count,
                     "marks": count,
+                    **self.draw_counts,
                 },
             }
         ).encode()
@@ -120,6 +122,7 @@ class DeliveryTests(unittest.TestCase):
         reply = {"stage": "partial", "text": NOTE, "view": self.item["lastImage"]}
         out = self.post(reply)
         self.assertEqual((out["stage"], out["marks"]), ("live", 2))
+        self.assertNotIn("arrows", out)  # Legacy listener without per-type evidence.
         body, xml, ref = self.c.delivered[-1]
         self.assertEqual(body["layoutSha256"], sha256(xml).hexdigest())
         self.assertIn(b"<arrow", xml)
@@ -129,6 +132,40 @@ class DeliveryTests(unittest.TestCase):
             self.post(reply)
         delivery.reconcile(self.root, self.p, self.c, self.c.q)
         self.assertEqual(self.c.states[self.bid], "done")
+
+    def test_partial_and_unplaced_marks_are_not_counted_as_drawn(self):
+        self.send()
+        reply = {"text": NOTE, "view": self.item["lastImage"]}
+        self.c.draw_counts = dict(
+            boxes=0, arrows=1, marks=1, referenceLabels=1, reason="target_unverified"
+        )
+        progress = self.post({**reply, "stage": "partial"})
+        self.assertEqual(progress["phase"], "shown")
+        self.assertEqual(progress["arrows"], 1)
+        self.assertEqual(progress["boxes"], 0)
+        self.assertEqual(progress["referenceLabels"], 1)
+        self.c.draw_counts.update(arrows=0, marks=0, referenceLabels=2)
+        self.post({**reply, "stage": "final"})
+        receipt = inbox.get(self.path)
+        self.assertEqual(receipt["state"], "sent")
+        self.assertEqual(receipt["osd"]["phase"], "shown")
+        self.assertEqual(receipt["osd"]["marks"], 0)
+        self.assertEqual(receipt["osd"]["referenceLabels"], 2)
+
+    def test_invalid_mark_breakdown(self):
+        scene = parse_xml(XML)
+        for override in (
+            dict(boxes=0, arrows=2),
+            dict(boxes=2, arrows=0),
+            dict(boxes=True),
+            dict(referenceLabels=1),
+            dict(marks=1),
+        ):
+            self.c.draw_counts = dict(boxes=1, arrows=1, referenceLabels=0)
+            self.c.draw_counts.update(override)
+            payload = dict(batch=self.bid, sequence=3, stage="final")
+            with self.assertRaisesRegex(ValueError, "bad_osd_counts"):
+                osd.publish(self.c, payload, scene)
 
     def test_reconnect_follows_only_the_latest_accepted_answer(self):
         self.send()

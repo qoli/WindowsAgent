@@ -96,6 +96,21 @@ def publish(channel, payload, scene, reference=None):
             result = {
                 k: data[k] for k in ("phase", "stage", "sequence", "marks", "requested")
             }
+            # Older listeners report only the total. Never infer which mark
+            # survived a partial match from the ordering in the submitted XML.
+            counts = ("boxes", "arrows", "referenceLabels")
+            if data["phase"] == "shown" and any(k in data for k in counts):
+                arrows = sum(bool(t.get("arrow")) for t in scene["tags"])
+                require(
+                    all(type(data.get(k)) is int and 0 <= data[k] <= 3 for k in counts)
+                    and data["requested"] == len(scene["tags"])
+                    and data["boxes"] <= data["requested"] - arrows
+                    and data["arrows"] <= arrows
+                    and data["boxes"] + data["arrows"] == data["marks"]
+                    and data["referenceLabels"] <= data["requested"] - data["marks"],
+                    "bad_osd_counts",
+                )
+                result.update({k: data[k] for k in counts})
             for key in ("x", "y"):
                 if type(data.get(key)) is int and 0 <= data[key] < 16384:
                     result[key] = data[key]

@@ -27,15 +27,18 @@ const overlayStyles = screenosd.Styles
 const markLife = 12 * time.Second
 
 type presentation struct {
-	Stage     string `json:"stage,omitempty"`
-	Sequence  uint32 `json:"sequence,omitempty"`
-	Batch     string `json:"batch,omitempty"`
-	Phase     string `json:"phase"`
-	Marks     int    `json:"marks"`
-	Requested int    `json:"requested"`
-	X         int    `json:"x,omitempty"`
-	Y         int    `json:"y,omitempty"`
-	Reason    string `json:"reason,omitempty"`
+	Stage           string `json:"stage,omitempty"`
+	Sequence        uint32 `json:"sequence,omitempty"`
+	Batch           string `json:"batch,omitempty"`
+	Phase           string `json:"phase"`
+	Marks           int    `json:"marks"`
+	Requested       int    `json:"requested"`
+	Boxes           int    `json:"boxes"`
+	Arrows          int    `json:"arrows"`
+	ReferenceLabels int    `json:"referenceLabels"`
+	X               int    `json:"x,omitempty"`
+	Y               int    `json:"y,omitempty"`
+	Reason          string `json:"reason,omitempty"`
 }
 
 type overlay struct {
@@ -46,15 +49,15 @@ type overlay struct {
 	card                        image.Rectangle
 	painted                     bool
 	until, markUntil, nextCheck time.Time
-	original                    image.Image
+	targets                     *screenosd.Targets
 	check                       chan inspection
 }
 
 type inspection struct {
-	original image.Image
-	marks    []bool
-	reason   string
-	hide     bool
+	targets *screenosd.Targets
+	marks   []bool
+	reason  string
+	hide    bool
 }
 
 func loadReference(dir string, f Frame, followup bool) (image.Image, error) {
@@ -82,24 +85,19 @@ func (n *native) stillSelected(item Notice) bool {
 
 // No HWND or GDI work on the WGC thread. An unsuccessful local check can
 // only remove marks. It cannot add a mark after it has disappeared.
-func (n *native) inspect(ctx context.Context, item Notice, a Answer, original image.Image) inspection {
+func (n *native) inspect(ctx context.Context, item Notice, a Answer, targets *screenosd.Targets) inspection {
 	if !n.stillSelected(item) {
 		return inspection{hide: true, reason: "context_changed"}
 	}
 	if len(a.Tags) == 0 {
 		return inspection{}
 	}
-	f := item.frame
-	if a.Reference != nil {
-		f = *a.Reference
-	}
-	req, ok := screenosd.TagRequest(a.Tags, image.Pt(f.Width, f.Height))
-	if !ok {
-		return inspection{reason: "unsupported_viewport"}
-	}
-	if original == nil {
-		var err error
-		original, err = loadReference(n.dir, f, a.Reference != nil)
+	if targets == nil {
+		f := item.frame
+		if a.Reference != nil {
+			f = *a.Reference
+		}
+		original, err := loadReference(n.dir, f, a.Reference != nil)
 		if a.Reference != nil {
 			if e := sharingRetry(func() error { return os.Remove(filepath.Join(n.dir, "reference.jpg")) }, true); e != nil && !errors.Is(e, os.ErrNotExist) {
 				log.Print("osd_reference_cleanup_failed")
@@ -108,19 +106,23 @@ func (n *native) inspect(ctx context.Context, item Notice, a Answer, original im
 		if err != nil {
 			return inspection{reason: "reference_failed"}
 		}
+		targets = screenosd.PlanTargets(a.Tags, original)
+		if targets == nil {
+			return inspection{reason: "unsupported_viewport"}
+		}
 	}
-	live, err := n.CaptureRegion(ctx, req)
+	live, err := n.CaptureRegion(ctx, targets.Request())
 	if err != nil {
 		return inspection{reason: "region_unavailable"}
 	}
 	if !n.stillSelected(item) {
 		return inspection{hide: true, reason: "context_changed"}
 	}
-	marks := screenosd.MatchTags(original, req, live)
+	marks := targets.Match(live)
 	if marks == nil {
 		return inspection{reason: "region_mismatch"}
 	}
-	r := inspection{marks: marks, original: original}
+	r := inspection{marks: marks, targets: targets}
 	if slices.Contains(marks, false) {
 		r.reason = "target_unverified"
 	}
@@ -134,10 +136,10 @@ func (o *overlay) inspect(n *native, item Notice) {
 	ctx, cancel := context.WithTimeout(context.Background(), 750*time.Millisecond)
 	out := make(chan inspection, 1)
 	o.check = out
-	original, answer := o.original, o.answer
+	targets, answer := o.targets, o.answer
 	go func() {
 		defer cancel()
-		out <- n.inspect(ctx, item, answer, original)
+		out <- n.inspect(ctx, item, answer, targets)
 	}()
 }
 
@@ -147,7 +149,7 @@ func (l *listener) setOSD(p presentation) {
 	}
 	l.status.OSD = p
 	l.dirty = true
-	log.Printf("osd batch=%s stage=%s seq=%d phase=%s marks=%d/%d reason=%s", p.Batch, p.Stage, p.Sequence, p.Phase, p.Marks, p.Requested, p.Reason)
+	log.Printf("osd batch=%s stage=%s seq=%d phase=%s marks=%d/%d boxes=%d arrows=%d referenceLabels=%d reason=%s", p.Batch, p.Stage, p.Sequence, p.Phase, p.Marks, p.Requested, p.Boxes, p.Arrows, p.ReferenceLabels, p.Reason)
 }
 
 func (l *listener) dismiss(reason string) {
@@ -163,6 +165,7 @@ func (l *listener) dismiss(reason string) {
 		p.Phase = "suppressed"
 	}
 	p.Reason, p.Marks = reason, 0
+	p.Boxes, p.Arrows, p.ReferenceLabels = 0, 0, 0
 	l.setOSD(p)
 }
 
@@ -177,7 +180,7 @@ func (l *listener) paint(h win.HWND) {
 	o := l.overlay
 	if o != nil {
 		size = o.screen
-		layer = &screenosd.Layer{Layout: o.answer.layout(), Marks: o.marks, Note: o.note}
+		layer = &screenosd.Layer{Layout: o.answer.layout(), Marks: o.marks, Note: o.note, ListUnverified: true}
 	}
 	card, ok := screenosd.Paint(h, size, layer, "F9", l.banner)
 	l.drawn = ok
@@ -198,11 +201,19 @@ func (l *listener) render(reason string) {
 		return
 	}
 	p := presentation{Stage: o.answer.Stage, Sequence: o.answer.Sequence, Phase: "shown", Batch: o.answer.Batch, Requested: len(o.answer.Tags), Reason: reason, X: o.card.Min.X, Y: o.card.Min.Y}
-	for _, on := range o.marks {
-		if on {
-			p.Marks++
+	// Only count marks on a successfully painted, protected surface. A
+	// reference caption is useful text, never a verified screen location.
+	for i, on := range o.marks {
+		switch {
+		case !on:
+			p.ReferenceLabels++
+		case o.answer.Tags[i].Arrow:
+			p.Arrows++
+		default:
+			p.Boxes++
 		}
 	}
+	p.Marks = p.Boxes + p.Arrows
 	l.setOSD(p)
 }
 
@@ -308,7 +319,7 @@ func (l *listener) updateOverlay(now time.Time) {
 			return
 		}
 		if l.status.OSD.Marks > 0 && !now.Before(o.markUntil) {
-			o.original, o.check, o.marks = nil, nil, nil
+			o.targets, o.check, o.marks = nil, nil, nil
 			l.render("marks_expired")
 			return
 		}
@@ -345,9 +356,9 @@ func (l *listener) updateOverlay(now time.Time) {
 		}
 		o.marks = result.marks
 		if slices.Contains(o.marks, true) {
-			o.original = result.original
+			o.targets = result.targets
 		} else {
-			o.original = nil
+			o.targets = nil
 			if len(o.answer.Tags) > 0 {
 				o.note = "標記已隱藏"
 			}

@@ -43,7 +43,7 @@ func TestRenderLayout(t *testing.T) {
 	a.Summary = "先保留目前的裝備。換上新戒指雖然能多拿 12% 攻速，但要先補足 28% 冰冷抗性，否則生存會受影響。"
 	a.Position = []int{420, 110}
 	a.Tags = []osdxml.Tag{{Label: "冰冷抗性", Box: []int{80, 300, 240, 335}}, {Label: "攻擊速度", Box: []int{80, 345, 225, 380}}, {Label: "比較這件", Arrow: true, Box: []int{745, 545, 852, 680}}}
-	card := c.draw(a, []bool{true, true, true}, "")
+	card := c.draw(Layer{Layout: a, Marks: []bool{true, true, true}, ListUnverified: true})
 	if c.failed || card.Min != image.Pt(806, 118) || win.GetPixel(dc, 0, 0) != colorRef(keyColor) || win.GetPixel(dc, int32(card.Min.X+10), int32(card.Min.Y+25)) != colorRef(ink) {
 		t.Fatalf("render failed=%v card=%v key=%v ink=%v", c.failed, card, win.GetPixel(dc, 0, 0), win.GetPixel(dc, int32(card.Min.X+10), int32(card.Min.Y+25)))
 	}
@@ -84,7 +84,20 @@ func TestRenderLayout(t *testing.T) {
 		check(t, png.Encode(f, out))
 		check(t, f.Close())
 	}
-	c.draw(a, nil, "標記已隱藏")
+	partial := c.draw(Layer{Layout: a, Marks: []bool{true, false, false}, ListUnverified: true})
+	if c.failed || partial.Dy() <= card.Dy() {
+		t.Fatal("missing caption for unverified targets")
+	}
+	r := a.Tags[1].Rect(screen)
+	if win.GetPixel(dc, int32(r.Min.X+5), int32(r.Min.Y-1)) != colorRef(keyColor) {
+		t.Fatal("unverified outline remained")
+	}
+	from, to := a.Tags[2].Points(screen)
+	mid := from.Add(to).Div(2)
+	if win.GetPixel(dc, int32(mid.X), int32(mid.Y)) != colorRef(keyColor) {
+		t.Fatal("unverified arrow remained")
+	}
+	c.draw(Layer{Layout: a, Note: "標記已隱藏"})
 	if c.failed || win.GetPixel(dc, 170, 323) != colorRef(keyColor) {
 		t.Fatal("mark remained after dismissal")
 	}

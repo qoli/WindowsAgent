@@ -313,7 +313,7 @@ func (l *listener) wnd(h win.HWND, m uint32, w, v uintptr) uintptr {
 		// A display change affects geometry, never the destination.
 		if o := l.overlay; o != nil {
 			o.screen = screenSize()
-			o.marks, o.check, o.original = nil, nil, nil
+			o.marks, o.check, o.targets = nil, nil, nil
 			o.note = "畫面已變更"
 			if o.until.IsZero() {
 				o.begin(time.Now())

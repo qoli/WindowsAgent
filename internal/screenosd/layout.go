@@ -3,14 +3,38 @@
 package screenosd
 
 import (
+	"fmt"
 	"image"
 	"strings"
 	"unicode"
 
-	"github.com/qoli/WindowsAgent/internal/capture"
 	"github.com/qoli/WindowsAgent/internal/osdxml"
-	"github.com/qoli/WindowsAgent/internal/regionbatch"
 )
+
+type Layer struct {
+	Layout         osdxml.Layout
+	Marks          []bool
+	Note           string
+	ListUnverified bool
+}
+
+// A checked but unplaced label can still help the reader interpret the
+// original image. Never imply that it points to the current screen.
+func (l Layer) referenceCaption() string {
+	if !l.ListUnverified || len(l.Marks) != len(l.Layout.Tags) {
+		return ""
+	}
+	var labels []string
+	for i, visible := range l.Marks {
+		if !visible {
+			labels = append(labels, fmt.Sprintf("%d. %s", i+1, strings.TrimSpace(l.Layout.Tags[i].Label)))
+		}
+	}
+	if len(labels) == 0 {
+		return ""
+	}
+	return "原圖標籤　" + strings.Join(labels, "　")
+}
 
 // Prefer the model's chosen origin. When necessary move only the annotation
 // furniture, leaving the target coordinates untouched.
@@ -44,72 +68,6 @@ func cardBounds(a osdxml.Layout, screen, size image.Point, margin int) image.Rec
 		avoid = append(avoid, tag.Bounds(screen))
 	}
 	return place(screen, size, preferred, avoid, margin)
-}
-
-// Observe three small patches along each target. Never retain the confirmation
-// pixels or send them to the Mac. Outside the WGC reference viewport suppress
-// marks, since a different coordinate mapping would be ambiguous.
-func TagRequest(tags []osdxml.Tag, screen image.Point) (capture.RegionRequest, bool) {
-	req := capture.RegionRequest{Sampling: capture.SamplingNative, MaxPixels: regionbatch.MaxPixels}
-	if screen.X*9 != screen.Y*16 || len(tags) < 1 || len(tags) > 3 {
-		return req, false
-	}
-	for _, t := range tags {
-		box := t.Rect(image.Pt(1920, 1080))
-		w, h := min(28, box.Dx()), min(20, box.Dy())
-		for _, k := range []int{1, 3, 5} {
-			x, y := 3, 3
-			if box.Dx() >= box.Dy() {
-				x = k
-			} else {
-				y = k
-			}
-			req.Regions = append(req.Regions, capture.ReferenceRegion{
-				X: box.Min.X + (box.Dx()-w)*x/6, Y: box.Min.Y + (box.Dy()-h)*y/6, Width: w, Height: h})
-		}
-	}
-	_, err := regionbatch.Map(req, screen.X, screen.Y)
-	return req, err == nil
-}
-
-func MatchTags(original image.Image, req capture.RegionRequest, live capture.RegionResult) []bool {
-	if original.Bounds().Size() != image.Pt(live.FrameWidth, live.FrameHeight) || regionbatch.Verify(req, live) != nil || len(req.Regions)%3 != 0 {
-		return nil
-	}
-	passed := make([]bool, len(req.Regions)/3)
-	pixels := live.Pixels
-	matches := 0
-	for i, area := range live.PhysicalRegions {
-		same, detail := 0, 0
-		var last int
-		for y := area.Top; y < area.Top+area.Height; y++ {
-			for x := area.Left; x < area.Left+area.Width; x++ {
-				r, g, b, _ := original.At(x, y).RGBA()
-				rgb := pixels[0]
-				pixels = pixels[1:]
-				dr := int(r>>8) - int(rgb>>16&255)
-				dg := int(g>>8) - int(rgb>>8&255)
-				db := int(b>>8) - int(rgb&255)
-				if dr*dr+dg*dg+db*db <= 45*45 {
-					same++
-				}
-				luma := int((r + g + b) / 3 >> 8)
-				if x > area.Left && (luma-last > 14 || last-luma > 14) {
-					detail++
-				}
-				last = luma
-			}
-		}
-		// Uniform background doesn't localize an object, even if its color matches.
-		if same*100 >= area.Width*area.Height*78 && detail*100 >= area.Width*area.Height {
-			matches++
-		}
-		if i%3 == 2 {
-			passed[i/3] = matches >= 2
-			matches = 0
-		}
-	}
-	return passed
 }
 
 // Wrap by measured glyph width. Keep a short Latin word or a number and its

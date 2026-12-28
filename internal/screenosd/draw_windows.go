@@ -9,7 +9,6 @@ import (
 	"unicode/utf16"
 
 	"github.com/lxn/win"
-	"github.com/qoli/WindowsAgent/internal/osdxml"
 	"golang.org/x/sys/windows"
 )
 
@@ -83,12 +82,22 @@ func (c *canvas) text(r image.Rectangle, rgb uint32, s string, align uint32) {
 	}
 }
 
-func (c *canvas) card(a osdxml.Layout, count int, note string) image.Rectangle {
-	reset := c.font(20, 600)
+func (c *canvas) card(layer Layer, count int) image.Rectangle {
+	a, note := layer.Layout, layer.Note
 	pad, gap, line := c.u(19), c.u(12), c.u(29)
 	w := min(c.u(472), c.screen.X-2*gap)
+	var caption []string
+	if text := layer.referenceCaption(); text != "" {
+		reset := c.font(16, 500)
+		caption = wrap(text, w-2*pad, 3, c.width)
+		reset()
+	}
+	reset := c.font(20, 600)
 	body := wrap(a.Summary, w-2*pad, 5, c.width)
 	h := c.u(57) + len(body)*line + c.u(14)
+	if len(caption) > 0 {
+		h += c.u(14) + len(caption)*c.u(22)
+	}
 	r := cardBounds(a, c.screen, image.Pt(w, h), gap)
 	x, y := r.Min.X, r.Min.Y
 	c.box(r.Inset(-1), c.u(13), 0x060b13)
@@ -105,9 +114,24 @@ func (c *canvas) card(a osdxml.Layout, count int, note string) image.Rectangle {
 	c.text(image.Rect(x+pad, top, x+pad+c.u(38), top+c.u(26)), ink, c.badge, win.DT_CENTER)
 	c.text(image.Rect(x+pad+c.u(50), top, x+pad+c.u(140), top+c.u(26)), paper, "Codex", 0)
 	reset()
+	if len(caption) > 0 {
+		reset = c.font(16, 500)
+		start := y + c.u(62) + len(body)*line
+		c.box(image.Rect(x+pad, start, r.Max.X-pad, start+1), 0, 0x536a80)
+		start += c.u(7)
+		for _, text := range caption {
+			c.text(image.Rect(x+pad, start, r.Max.X-pad, start+c.u(22)), 0xb8c8d8, text, 0)
+			start += c.u(22)
+		}
+		reset()
+	}
 	reset = c.font(15, 500)
-	if count > 0 && !strings.HasPrefix(note, "追蹤") {
-		note = fmt.Sprintf("%d 個標記", count)
+	if !strings.HasPrefix(note, "追蹤") {
+		if len(caption) > 0 {
+			note = fmt.Sprintf("已定位 %d/%d", count, len(a.Tags))
+		} else if count > 0 {
+			note = fmt.Sprintf("%d 個標記", count)
+		}
 	}
 	if note != "" {
 		c.text(image.Rect(x+pad+c.u(130), top, r.Max.X-pad, top+c.u(26)), 0xa8bdce, note, win.DT_RIGHT)
@@ -124,7 +148,8 @@ func (c *canvas) outline(r image.Rectangle, w int, color uint32) {
 	c.box(image.Rect(X-w, y, X, Y), 0, color)
 }
 
-func (c *canvas) draw(a osdxml.Layout, marks []bool, note string) image.Rectangle {
+func (c *canvas) draw(layer Layer) image.Rectangle {
+	a, marks := layer.Layout, layer.Marks
 	old := win.SelectObject(c.dc, win.GetStockObject(win.NULL_PEN))
 	defer win.SelectObject(c.dc, old)
 	win.SetBkMode(c.dc, 1)
@@ -137,7 +162,7 @@ func (c *canvas) draw(a osdxml.Layout, marks []bool, note string) image.Rectangl
 	}
 	var card image.Rectangle
 	if a.Summary != "" {
-		card = c.card(a, len(avoid), note)
+		card = c.card(layer, len(avoid))
 		avoid = append(avoid, card)
 	}
 
@@ -182,12 +207,6 @@ func (c *canvas) draw(a osdxml.Layout, marks []bool, note string) image.Rectangl
 	return card
 }
 
-type Layer struct {
-	Layout osdxml.Layout
-	Marks  []bool
-	Note   string
-}
-
 func Paint(h win.HWND, screen image.Point, layer *Layer, badge, banner string) (image.Rectangle, bool) {
 	var card image.Rectangle
 	var ps win.PAINTSTRUCT
@@ -212,7 +231,7 @@ func Paint(h win.HWND, screen image.Point, layer *Layer, badge, banner string) (
 	c := canvas{dc: buf, screen: screen, badge: badge}
 	var avoid []image.Rectangle
 	if layer != nil {
-		card = c.draw(layer.Layout, layer.Marks, layer.Note)
+		card = c.draw(*layer)
 		if !card.Empty() {
 			avoid = append(avoid, card)
 		}

@@ -2,14 +2,11 @@ package screenosd
 
 import (
 	"image"
-	"image/color"
 	"slices"
 	"testing"
 	"unicode/utf8"
 
-	"github.com/qoli/WindowsAgent/internal/capture"
 	"github.com/qoli/WindowsAgent/internal/osdxml"
-	"github.com/qoli/WindowsAgent/internal/regionbatch"
 )
 
 func check(t *testing.T, err error) {
@@ -59,45 +56,24 @@ func TestWrapCJKAndLongWords(t *testing.T) {
 		}
 	}
 }
-func TestVerifyMarksIndependently(t *testing.T) {
-	screen := image.Pt(1920, 1080)
-	tags := []osdxml.Tag{{Box: []int{10, 10, 120, 63}}, {Box: []int{700, 300, 790, 510}}, {Box: []int{930, 910, 1000, 1000}}}
-	req, ok := TagRequest(tags, screen)
-	if !ok || len(req.Regions) != 9 {
-		t.Fatal("mapping")
-	}
-	if _, ok := TagRequest(tags, image.Pt(1920, 1200)); ok {
-		t.Fatal("ambiguous viewport")
-	}
-	plan, err := regionbatch.Map(req, screen.X, screen.Y)
-	check(t, err)
-	original := image.NewRGBA(image.Rectangle{Max: screen})
-	live := capture.RegionResult{FrameWidth: screen.X, FrameHeight: screen.Y, PhysicalRegions: plan.Regions, Viewport: plan.Viewport}
-	for i, r := range plan.Regions {
-		for y := r.Top; y < r.Top+r.Height; y++ {
-			for x := r.Left; x < r.Left+r.Width; x++ {
-				v := uint8(32)
-				if x%2 == 0 && i < 6 {
-					v = 180
-				}
-				original.SetRGBA(x, y, color.RGBA{R: v, G: 128, B: 50, A: 255})
-				pixel := uint32(v)<<16 | 0x8032
-				if i == 1 || i == 3 || i == 5 {
-					pixel = 0xffffff
-				}
-				live.Pixels = append(live.Pixels, pixel)
-			}
+
+func TestReferenceCaption(t *testing.T) {
+	l := Layer{Layout: osdxml.Layout{Tags: []osdxml.Tag{{Label: "搜尋框"}, {Arrow: true, Label: " 數值 "}, {Label: "選項"}}}}
+	for _, tc := range []struct {
+		list  bool
+		marks []bool
+		want  string
+	}{
+		{true, nil, ""},
+		{true, []bool{true, true, true}, ""},
+		{true, []bool{true, false, true}, "原圖標籤　2. 數值"},
+		{true, []bool{false, false, false}, "原圖標籤　1. 搜尋框　2. 數值　3. 選項"},
+		{false, []bool{false, false, false}, ""},
+		{true, []bool{false}, ""},
+	} {
+		l.ListUnverified, l.Marks = tc.list, tc.marks
+		if got := l.referenceCaption(); got != tc.want {
+			t.Errorf("%v: got %q, want %q", tc.marks, got, tc.want)
 		}
-	}
-	if result := MatchTags(original, req, live); !slices.Equal(result, []bool{true, false, false}) {
-		t.Fatal("expected one stable, one changed, one empty", result)
-	}
-	live.Pixels = live.Pixels[1:]
-	if MatchTags(original, req, live) != nil {
-		t.Fatal("partial pixel batch")
-	}
-	live.FrameHeight++
-	if MatchTags(original, req, live) != nil {
-		t.Fatal("viewport changed")
 	}
 }

@@ -159,6 +159,10 @@ An active destination may reuse a turn ID. The relay anchors updates to the **ex
 
 Progress can include a complete XML document. Windows replaces the previous scene after checking the batch, image, stage, sequence and XML digest. Partial markup never becomes a mark. Use [the shared XML contract](../windows_osd/README.md#use-from-any-local-conversation) with a leading `text` for F9. The model may position the card anywhere. Local checks can hide stale arrows or boxes while preserving the text.
 
+If a visual check cannot locate a target, the F9 card lists its numbered label under **原圖標籤**. For example, **已定位 1/3** means one live mark and two labels about the original image. Changing foreground applications does not reselect the Rule or cancel the reply. A new XML scene needs its own matching reference.
+
+Read the delivery receipt in stages. `state=sent` confirms thread delivery. `osd.phase=shown` confirms that Windows painted the text card. Compare `osd.marks` with `osd.requested` for the live marks at that moment. Updated listeners and forwarders also report `boxes`, `arrows` and `referenceLabels`. Only boxes and arrows count toward `marks`. Older receipts omit the breakdown. Neither a hidden mark nor a failed display warrants resending the batch.
+
 ```xml
 <!--F9OSD <overlay x="400" y="60"><text>先比較這個數值。</text><arrow x1="680" y1="390" x2="810" y2="470">目前數值</arrow></overlay> -->
 ```

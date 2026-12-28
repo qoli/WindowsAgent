@@ -28,7 +28,7 @@ type host struct {
 	hwnd            win.HWND
 	layer           *Layer
 	size            image.Point
-	reference       image.Image
+	targets         *Targets
 	wgc             *wgcworker.Capturer
 	drawn           bool
 	status          Status
@@ -54,7 +54,7 @@ func (h *host) write() error {
 func (h *host) hide(phase, reason string) {
 	win.ShowWindow(h.hwnd, win.SW_HIDE)
 	h.layer = nil
-	h.reference = nil
+	h.targets = nil
 	h.status.Phase = phase
 	h.status.Reason = reason
 	h.status.Marks = 0
@@ -65,15 +65,13 @@ func (h *host) hide(phase, reason string) {
 }
 
 func (h *host) verify() ([]bool, string) {
-	if h.reference == nil {
-		return nil, ""
+	if h.targets == nil {
+		// A later display change must not rewrite the reason for a previous
+		// suppression after we have already released the reference patches.
+		return nil, h.status.Reason
 	}
-	if h.reference.Bounds().Size() != h.size {
+	if h.targets.size != h.size {
 		return nil, "viewport_changed"
-	}
-	req, ok := TagRequest(h.layer.Layout.Tags, h.size)
-	if !ok {
-		return nil, "unsupported_viewport"
 	}
 	if h.wgc == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), wgcworker.MaxInitializationDuration)
@@ -86,11 +84,11 @@ func (h *host) verify() ([]bool, string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	live, err := h.wgc.CaptureRegion(ctx, req)
+	live, err := h.wgc.CaptureRegion(ctx, h.targets.Request())
 	if err != nil {
 		return nil, "wgc_read_failed"
 	}
-	marks := MatchTags(h.reference, req, live)
+	marks := h.targets.Match(live)
 	if len(marks) != len(h.layer.Layout.Tags) {
 		return nil, "region_mismatch"
 	}
@@ -120,7 +118,7 @@ func (h *host) redraw(force bool) {
 		}
 	}
 	if h.status.Marks == 0 {
-		h.reference = nil
+		h.targets = nil
 		if h.layer.Layout.Summary == "" {
 			h.hide("suppressed", reason)
 			return
@@ -170,8 +168,11 @@ func (h *host) receive() {
 		return
 	}
 	h.layer = &Layer{Layout: layout}
-	h.reference = im
+	h.targets = PlanTargets(layout.Tags, im)
 	h.status.Requested = len(layout.Tags)
+	if h.status.Requested > 0 && h.targets == nil {
+		h.status.Reason = "unsupported_viewport"
+	}
 	h.size = ScreenSize()
 	if h.size.X < 640 || h.size.Y < 480 {
 		h.hide("failed", "screen_unavailable")
@@ -215,7 +216,7 @@ func (h *host) window(hwnd win.HWND, msg uint32, w, v uintptr) uintptr {
 			h.hide("hidden", "expired")
 		case !Excluded(hwnd) || win.GetForegroundWindow() == hwnd:
 			h.hide("failed", "display_protection")
-		case h.reference != nil && !now.Before(h.nextCheck):
+		case h.targets != nil && !now.Before(h.nextCheck):
 			h.redraw(false)
 		}
 	case win.WM_DESTROY:
