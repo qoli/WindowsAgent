@@ -4,6 +4,7 @@ go 1.23.0
 
 require (
 	github.com/Microsoft/go-winio v0.6.2
+	github.com/coder/websocket v1.8.15
 	github.com/klauspost/compress v1.18.4
 	github.com/lxn/win v0.0.0-20210218163916-a377121e959e
 	github.com/pkg/sftp v1.13.10

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{if .Busy}}<meta http-equiv="refresh" content="1">{{end}}
+<title>WindowsAgent F9 · Remote 設定</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f6f5;--paper:#fff;--ink:#182e2c;--quiet:#536763;--line:#cddbd7;--accent:#096952}
+@media(prefers-color-scheme:dark){
+  :root{--bg:#111816;--paper:#1a2421;--ink:#eef7f3;--quiet:#b4c8c0;--line:#435951;--accent:#7fe4c3}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 system-ui,sans-serif}
+main{width:min(100% - 32px,28rem);margin:clamp(1rem,10vh,6rem) auto;padding:clamp(1.1rem,5vw,2rem);background:var(--paper);border:1px solid var(--line);border-radius:20px}
+header{display:flex;align-items:center;gap:.7rem;font-weight:650;color:var(--accent)}
+kbd{border:1px solid;border-bottom-width:3px;border-radius:6px;padding:3px 9px;font:inherit}
+h1{font-size:1.55rem;line-height:1.35;margin:1.5rem 0 .6rem}
+p{color:var(--quiet);margin:.5rem 0 1.25rem}
+code{display:block;font-size:.85rem;overflow-wrap:anywhere;color:var(--accent)}
+label{font-weight:600}
+input[type=text],button{display:block;width:100%;padding:12px 14px;border-radius:10px;font:inherit}
+input[type=text]{background:var(--bg);border:1px solid var(--line);color:inherit;margin:.6rem 0 1rem}
+#response{-webkit-text-security:disc}
+#pair{font:600 1.4rem/1.4 ui-monospace,monospace;text-align:center;letter-spacing:.12em;text-transform:uppercase}
+input[type=radio],input[type=checkbox]{accent-color:var(--accent);width:1.05rem;height:1.05rem;vertical-align:middle}
+.option,details{display:block;margin:1rem 0;border:1px solid var(--line);padding:.75rem;border-radius:.6rem;overflow-wrap:anywhere}
+.option:has(:checked){border-color:var(--accent)}
+.option code{font-weight:400;margin:.25rem 0 0 .25rem}
+details{font-size:.94rem}
+details div{white-space:pre-wrap;margin-top:1rem}
+summary{font-weight:600;cursor:pointer}
+button{background:var(--accent);color:var(--paper);border:0;font-weight:650;cursor:pointer}
+a{color:var(--accent)}
+.open{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin:0 0 1rem;padding:.8rem 1rem;border:1px solid var(--accent);border-radius:10px;font-weight:650;text-decoration:none}
+.open span{font-size:1.4rem;line-height:1}
+ol{display:flex;list-style:none;padding:0;gap:.45rem;margin:1.3rem 0}
+li{flex:1;font-size:.85rem;color:var(--quiet);border-top:3px solid var(--line);padding-top:.45rem;text-align:center}
+li.past,li.now{border-color:var(--accent);color:var(--accent)}
+li.now{font-weight:750}
+.warning{padding:.7rem .85rem;background:var(--bg);border-left:3px solid currentColor;color:var(--ink)}
+small{display:block;margin:.5rem 0 .9rem;color:var(--quiet)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+footer{font-size:.88rem;color:var(--quiet);margin-top:1rem}
+</style>
+</head>
+<body>
+<main>
+<header><kbd>F9</kbd>WindowsAgent</header>
+{{if .Step}}
+<ol aria-label="設定步驟">
+<li class="{{if eq .Step 1}}now{{else}}past{{end}}">帳號登入</li>
+<li class="{{if eq .Step 2}}now{{else if gt .Step 2}}past{{end}}">裝置授權</li>
+<li class="{{if eq .Step 3}}now{{else if gt .Step 3}}past{{end}}">電腦配對</li>
+<li class="{{if eq .Step 4}}now{{end}}">綁定對話</li>
+</ol>
+{{end}}
+{{if .Warning}}<p class="warning" role="alert">{{.Warning}}</p>{{end}}
+{{if .Finished}}
+{{if .Failure}}
+<h1>設定尚未完成</h1>
+<p>已完成的步驟會保留。請返回對話查看檢查結果。</p>
+<code>{{.Failure}}</code>
+{{else}}
+<h1>已連上目標對話</h1>
+<p>Windows 已核對主機與對話，並儲存設定。現在可以關閉這個分頁，回到對話。</p>
+{{end}}
+{{else if .Busy}}
+<h1 role="status">Windows 正在確認</h1>
+<p>這個頁面會自動更新，不用再次送出。</p>
+{{else if .Retry}}
+<h1>重新取得授權連結</h1>
+<p>{{.Retry}}</p>
+<form action="{{.Path}}" method="post">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<button type="submit" name="next" value="continue">取得新連結</button>
+</form>
+{{else if .Pair}}
+<h1>配對這台電腦</h1>
+<p>在持有目標對話的 Mac 上，打開 ChatGPT 的「連線」設定，選「控制這台 Mac」→「新增」→「電腦」。</p>
+<form action="{{.Path}}" method="post" autocomplete="off">
+{{if .Revision}}<input type="hidden" name="revision" value="{{.Revision}}">{{end}}
+<label for="pair">8 位英數配對碼</label>
+<input id="pair" name="pair" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="16" placeholder="XXXX-XXXX" required>
+<button type="submit">將 Windows F9 與這台 Mac 配對</button>
+</form>
+<footer>只輸入你自己電腦剛顯示的配對碼。配對後仍需確認目標對話，才會啟用轉送。</footer>
+{{else if .Thread}}
+<h1>確認 F9 的目標對話</h1>
+<p>電腦已配對，無需再輸入 8 位碼。請選擇持有這段對話的 Desktop，核對下列對話 ID 和應用程式設定。</p>
+<code>{{.Thread}}</code>
+<form action="{{.Path}}" method="post" autocomplete="off">
+{{if .Revision}}<input type="hidden" name="revision" value="{{.Revision}}">{{end}}
+{{range .Hosts}}<label class="option"><input name="host" type="radio" value="{{.Fingerprint}}" {{if .Online}}required{{else}}disabled{{end}}> {{.Name}} · {{if .Online}}線上{{else}}離線{{end}}<code>{{.Fingerprint}}</code></label>{{end}}
+<details open><summary>應用程式與畫面權限</summary><div>{{.Description}}</div></details>
+<label class="option"><input type="checkbox" name="confirm" value="BIND" required> 同意按 F9 時將提問、游標與 PC 截圖路徑送到這個對話，由 Codex 讀圖。</label>
+<button type="submit">確認綁定</button>
+</form>
+<footer>Windows 會先驗證主機與對話。這次確認不會傳送截圖或提問。</footer>
+{{else}}
+<h1>{{if .Enroll}}完成 Remote 裝置授權{{else}}完成 Windows 帳號登入{{end}}</h1>
+{{if .Link}}
+<p>{{if .Enroll}}允許這台 Windows PC 使用 Remote。請再次確認帳號與裝置權限。{{else}}請使用目標 Desktop 的帳號與工作區登入。{{end}}</p>
+<a class="open" href="{{.Link}}" target="_blank" rel="noopener noreferrer">{{if .Enroll}}開啟 OpenAI 裝置授權{{else}}開啟 OpenAI 登入{{end}}<span aria-hidden="true">↗</span></a>
+<small>另開視窗 · 連結有效至 PC 時間 {{.Deadline}}</small>
+{{end}}
+<p>在手機完成 OpenAI 授權後，瀏覽器可能顯示無法連線。請從網址列複製完整網址，再貼到下方。</p>
+<form action="{{.Path}}" method="post" autocomplete="off">
+{{if .Revision}}<input type="hidden" name="revision" value="{{.Revision}}">{{end}}
+<label for="response">回呼網址</label>
+<code>以 {{.Prefix}} 開頭</code>
+<input id="response" name="response" type="text" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="32848" placeholder="在這裡貼上完整網址" required>
+<button type="submit">送回 Windows PC</button>
+</form>
+<footer>只送到這台 PC。請勿貼入聊天或輸入密碼。{{if .Link}}在 PC 瀏覽器已自動回呼，或連結過期時，請<a href="{{.Path}}">更新這一頁</a>。{{else}}送出後請回到對話確認結果。{{end}}</footer>
+{{end}}
+</main>
+</body>
+</html>
