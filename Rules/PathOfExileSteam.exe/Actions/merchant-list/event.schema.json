@@ -93,34 +93,7 @@
                   "type": "string",
                   "pattern": "^[0-9a-f]{64}$"
                 }
-              },
-              "oneOf": [
-                {
-                  "properties": {
-                    "width": {
-                      "const": 1
-                    },
-                    "height": {
-                      "const": 1
-                    }
-                  }
-                },
-                {
-                  "properties": {
-                    "width": {
-                      "const": 2
-                    },
-                    "height": {
-                      "enum": [
-                        1,
-                        2,
-                        3,
-                        4
-                      ]
-                    }
-                  }
-                }
-              ]
+              }
             },
             "target": {
               "type": "object",

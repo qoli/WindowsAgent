@@ -110,3 +110,5 @@ contrast. Require a coherent neutral disabled or gold enabled frame.
 QUICK_NUMBER and QUICK_BIND_NUMBER return exact native digits (1–4)
 after validating every glyph and the full field. The latter additionally
 binds the editor icon to the delivered bag rectangle.
+
+QUICK_BIND and QUICK_BIND_NUMBER use the measured width and height. For one-column sources, confine horizontal icon samples to the centre cell even on multi-row items. Editor continuation requires the calibrated icon geometry for heights 1–3.

@@ -72,7 +72,7 @@ def main(ctx):
     s=dict(pid=pid,price=price,at="")
     w,h=item["width"],item["height"]
     limit=12 if item["layout"]=="NORMAL" else 24
-    if (a["confirmation"]!="LIST_EXACT_STASH_ITEM" or (w,h) not in [(1,1),(2,1),(2,2),(2,3),(2,4)] or
+    if (a["confirmation"]!="LIST_EXACT_STASH_ITEM" or w<1 or w>2 or h<1 or h>4 or
         item["tabIndex"]>item["tabCount"] or item["row"]+h-1>limit or item["column"]+w-1>limit):
         fail("MERCHANT_SELL_PLAN")
     # merchant-route observes keyboard HUD twice before its first input.
@@ -104,17 +104,7 @@ def main(ctx):
         fail("MERCHANT_SELL_SINGLE")
     bag={k:moved["items"][0][k] for k in ["inventoryRow","inventoryColumn","width","height","fingerprint"]}
     entry=delivery(audit,bag,baseline) if preserve else audit["items"][0]
-    kind,rarity=entry["itemClass"],entry["rarity"]
-    eligible=rarity in ["稀有","傳奇"] and (h>1 or (w==1 and kind in ["戒指","項鍊","珠寶"]))
-    if (w,h)==(2,1):
-        eligible=kind=="腰帶" and rarity in ["稀有","魔法","傳奇"]
-    elif (w,h)==(1,1) and rarity=="魔法":
-        eligible=kind in ["戒指","項鍊"]
-    elif (w,h)==(2,4):
-        eligible=kind=="弓" and rarity=="稀有"
-    elif (w,h)==(2,3) and rarity=="魔法":
-        eligible=kind=="胸甲"
-    if any([entry[k]!=v for k,v in bag.items()]) or not eligible:
+    if any([entry[k]!=v for k,v in bag.items()]):
         fail("MERCHANT_SELL_AUDIT")
     if not preserve and not audit["soleItem"]:
         fail("MERCHANT_SELL_AUDIT_GRID")

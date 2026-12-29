@@ -68,6 +68,83 @@ class Sell(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
+    def single(self):
+        path = self.root / "stash.json"
+        entry = dict(row=7, column=9, width=2, height=4, itemClass="新類別",
+                     rarity="新稀有度", name="測試", sections=[[], ["詞綴"]], fingerprint="a"*64)
+        page = dict(index=11, layout="NORMAL", result="COMPLETE", items=[entry],
+                    unresolved=[], verifiedAt="2026-01-01T00:00:00Z")
+        stash = dict(processId=7, tabCount=18, tabs=[page], ruleVersion=dict(generation="b"*64))
+        request = dict(item=dict(stash=str(path), tabIndex=11, row=7, column=9),
+                       price=dict(amount=1, currency="divine"))
+        return path, stash, page, entry, request
+
+    def test_single_snapshot(self):
+        path, stash, page, entry, request = self.single()
+        path.write_text(json.dumps(stash))
+        cap = dict(self.req["capture"], created_at="2026-02-01T00:00:00Z")
+        with patch.object(m, "environment", return_value=(cap, "WIN_AS_CTRL")), \
+                patch.object(m.stream, "invoke", side_effect=self.invoke) as post:
+            m.run(request)
+            action, args = post.call_args.args
+            self.assertEqual(action, m.SELL)
+            self.assertEqual(args["modifier"], "WIN_AS_CTRL")
+            self.assertTrue(args["preserveBag"])
+            self.assertEqual(args["price"], request["price"])
+            self.assertEqual(args["item"], dict(row=7, column=9, width=2, height=4,
+                             tabIndex=11, tabCount=18, layout="NORMAL", fingerprint=entry["fingerprint"]))
+            self.assertEqual(post.call_args.kwargs["reviewed_rule"], self.rule)
+            cap["id"] = "new_capture"
+            with self.assertRaisesRegex(m.StateError, "ALREADY_RESERVED"):
+                m.run(request)
+            self.assertEqual(post.call_count, 1)
+
+    def test_single_snapshot_evidence(self):
+        for fault in ("guild", "overlap", "ambiguous", "gap", "no-copy", "wrong", "bounds",
+                      "missing", "stale", "pid", "note", "price", "symlink"):
+            path, stash, page, entry, request = self.single()
+            cap = dict(self.req["capture"], created_at="2026-02-01T00:00:00Z")
+            if fault == "guild":
+                stash["stashKind"] = "GUILD"
+            elif fault == "overlap":
+                page["items"].append(dict(entry, row=8))
+            elif fault == "ambiguous":
+                stash["tabs"].append(page)
+            elif fault == "gap":
+                page["unresolved"].append(dict(row=10, column=10))
+            elif fault == "no-copy":
+                entry["copy"] = "NO_UPDATE"
+            elif fault == "wrong":
+                request["item"]["fingerprint"] = "c"*64
+            elif fault == "bounds":
+                entry["height"] = 5
+            elif fault == "missing":
+                del entry["width"]
+            elif fault == "stale":
+                cap["created_at"] = page["verifiedAt"]
+            elif fault == "pid":
+                stash["processId"] = 8
+            elif fault == "note":
+                entry["sections"].append(["Note: ~b/o 1 divine"])
+            elif fault == "price":
+                request["price"]["amount"] = 0
+            elif fault == "symlink":
+                link = self.root / "linked.json"
+                link.symlink_to(path)
+                request["item"]["stash"] = str(link)
+            path.write_text(json.dumps(stash))
+            with self.subTest(fault=fault), patch.object(m, "environment", return_value=(cap, "CTRL")), \
+                    patch.object(m.stream, "invoke") as post, self.assertRaises(m.StateError):
+                m.run(request)
+            post.assert_not_called()
+
+    def test_partial_disjoint(self):
+        path, stash, page, entry, request = self.single()
+        page.update(result="PARTIAL", unresolved=[dict(row=2, column=4)])
+        entry.update(width=1, height=3)
+        path.write_text(json.dumps(stash))
+        self.assertEqual(m.snapshot_order(request)[0]["item"]["width"], 1)
+
     def test_preserved_quick_sequence(self):
         self.req["preserveBag"] = True
         orders = self.req["listings"]
@@ -106,7 +183,7 @@ class Sell(unittest.TestCase):
         item.update(width=2, height=4, row=9, column=6)
         steps, _, _ = m.prepare(self.req)
         self.assertEqual(steps[0]["inputs"]["item"], item)
-        for changes in (dict(row=10), dict(width=1), dict(height=5)):
+        for changes in (dict(row=10), dict(width=3), dict(height=5)):
             request = copy.deepcopy(self.req)
             request["listings"][0]["item"].update(changes)
             with self.assertRaises(m.StateError):

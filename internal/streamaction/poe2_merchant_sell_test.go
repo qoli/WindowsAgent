@@ -44,7 +44,7 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		retained = 3
 	}
 	width := 2
-	if f.height == 1 && !strings.Contains(f.fault, "belt") {
+	if f.fault == "narrow" || f.height == 1 && !strings.Contains(f.fault, "belt") {
 		width = 1
 	}
 	switch id {
@@ -419,9 +419,10 @@ func TestMerchantSellPreserve(t *testing.T) {
 		fault, drift, want string
 		w, h, commands     int
 	}{
+		{"narrow", "three", "RESTORED", 1, 2, 4}, {"narrow", "three", "RESTORED", 1, 3, 4}, {"narrow", "three", "RESTORED", 1, 4, 4},
 		{"magic-ring", "three", "RESTORED", 1, 1, 4}, {"magic-amulet", "three", "RESTORED", 1, 1, 4}, {"unique-belt", "three", "RESTORED", 2, 1, 4},
-		{"magic-jewel", "three", "SELL_AUDIT", 1, 1, 0}, {"copy-jewel", "three", "UNSUPPORTED_ITEM", 1, 1, 0},
-		{"bad-ring", "three", "UNSUPPORTED_ITEM", 1, 1, 0}, {"missing-base-belt", "three", "UNSUPPORTED_ITEM", 2, 1, 0},
+		{"magic-jewel", "three", "RESTORED", 1, 1, 4}, {"copy-jewel", "three", "RESTORED", 1, 1, 4},
+		{"bad-ring", "three", "RESTORED", 1, 1, 4}, {"missing-base-belt", "three", "RESTORED", 2, 1, 4},
 		{"small", "", "RESTORED", 1, 1, 4}, {"rare-belt", "", "RESTORED", 2, 1, 4}, {"roundtrip", "", "RESTORED", 2, 2, 4}, {"幽暗之衣", "", "RESTORED", 2, 3, 4},
 		{"", "duplicate", "SELL_IDENTITY", 2, 3, 0}, {"", "wrong-origin", "SELL_AUDIT", 2, 3, 0}, {"", "overlap", "DELTA_OVERLAP", 2, 3, 0},
 		{"", "audit", "AUDIT_GRID", 2, 3, 0}, {"", "before", "LIST_BASELINE_CHANGED", 2, 3, 0}, {"", "after", "LIST_BAG_POST", 2, 3, 4},
@@ -462,9 +463,9 @@ func TestMerchantSell(t *testing.T) {
 		{"delayed", "SUBMITTED", 3, 1, 1, 4, 1}, {"rail", "NO_SHOP", 3, 1, 0, 0, 0}, {"stuck", "NO_SHOP", 3, 1, 0, 0, 0},
 		{"upper", "SUBMITTED", 3, 1, 1, 4, 1}, {"far-right", "SUBMITTED", 3, 1, 1, 4, 1},
 		{"ten-bow", "SUBMITTED", 3, 1, 1, 5, 1}, {"wrong-price-bow", "EXPECTED_10_GOT_11", 3, 1, 1, 4, 0},
-		{"rare-bow", "SUBMITTED", 3, 1, 1, 4, 1}, {"drift-bow", "LIST_EDITOR_MOVED", 3, 1, 1, 3, 0}, {"wrong-bow", "SELL_AUDIT", 3, 1, 0, 0, 0}, {"bad-copy-bow", "UNSUPPORTED_ITEM", 3, 1, 1, 0, 0},
-		{"rare-belt", "SUBMITTED", 3, 1, 1, 4, 1}, {"magic-belt", "SUBMITTED", 3, 1, 1, 4, 1}, {"magic-body", "SUBMITTED", 3, 1, 1, 4, 1}, {"bad-belt", "UNSUPPORTED_ITEM", 3, 1, 1, 0, 0},
-		{"magic", "SELL_AUDIT", 3, 1, 0, 0, 0},
+		{"rare-bow", "SUBMITTED", 3, 1, 1, 4, 1}, {"drift-bow", "LIST_EDITOR_MOVED", 3, 1, 1, 3, 0}, {"wrong-bow", "SUBMITTED", 3, 1, 1, 4, 1}, {"bad-copy-bow", "SUBMITTED", 3, 1, 1, 4, 1},
+		{"rare-belt", "SUBMITTED", 3, 1, 1, 4, 1}, {"magic-belt", "SUBMITTED", 3, 1, 1, 4, 1}, {"magic-body", "SUBMITTED", 3, 1, 1, 4, 1}, {"bad-belt", "SUBMITTED", 3, 1, 1, 4, 1},
+		{"magic", "SUBMITTED", 3, 1, 1, 4, 1},
 		{"grid-outside", "SELL_AUDIT_GRID", 3, 1, 0, 0, 0},
 		{"grid-inside", "SELL_AUDIT_GRID", 3, 1, 0, 0, 0},
 		{"凜冬之握", "SUBMITTED", 3, 1, 1, 4, 1},

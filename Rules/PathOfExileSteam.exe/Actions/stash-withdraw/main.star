@@ -155,7 +155,7 @@ def footprint(s, item):
     fresh(s, box, box["capturedAt"])
     return box
 
-def separate_jewellery(s, item, point, issue, expected, proof):
+def separate_singletons(s, item, point, issue, expected, proof):
     # A guard is not an extent. Re-establish both identities, target last.
     row, col = item["row"], item["column"]
     other = dict(row=row-int(issue == "ABOVE_GUARD"), column=col-int(issue == "LEFT_GUARD"))
@@ -170,7 +170,7 @@ def separate_jewellery(s, item, point, issue, expected, proof):
     if (box["width"], box["height"]) != (1, 1):
         return None
     neighbor = action.call(id="poe2/gear-copy", inputs=dict(adjacent, modifier=s["modifier"]))
-    if neighbor["status"] != "FRESH" or neighbor["fields"][0] not in ["戒指", "項鍊"]:
+    if neighbor["status"] != "FRESH":
         return None
     if expected:
         identity = (issue, neighbor["fingerprint"])
@@ -183,7 +183,7 @@ def separate_jewellery(s, item, point, issue, expected, proof):
     if box.get("issue") != issue or not box.get("singletonHighlight"):
         return None
     target = action.call(id="poe2/gear-copy", inputs=dict(point, modifier=s["modifier"]))
-    if (target["status"] != "FRESH" or target["fields"][0] not in ["戒指", "項鍊"] or
+    if (target["status"] != "FRESH" or
         target["fingerprint"] == neighbor["fingerprint"]):
         return None
     return target
@@ -223,7 +223,7 @@ def inspect(s, item, expected=None, proof=None):
         if (s["layout"] == "NORMAL" and issue in ["ABOVE_GUARD", "LEFT_GUARD"] and
             first.get("issue") == issue and first.get("singletonHighlight") and box.get("singletonHighlight") and
             (not expected or (expected["width"], expected["height"]) == (1, 1))):
-            result = separate_jewellery(s, item, point, issue, expected, proof)
+            result = separate_singletons(s, item, point, issue, expected, proof)
             if result:
                 width, height = 1, 1
     if not width or not height:

@@ -342,7 +342,7 @@ def centre_socket(target,dx,dy):
                     bright+=1
     return dark*5>=core*4 and bright*5>=rim*3
 
-def matching_icons(target,modal,dx,dy,h):
+def matching_icons(target,modal,dx,dy,h,w=2):
     socket=h==2 and centre_socket(target,dx,dy)
     tall=h==3
     # Compare local means at the shop and dialog scales. Skip the cursor.
@@ -356,6 +356,8 @@ def matching_icons(target,modal,dx,dy,h):
     if h==1:
         rows=range(-24,25,4)
         cols=rows
+    if w==1:
+        cols=range(-24,25,4)
     for j in rows:
         for i in cols:
             if (tall and abs(j)<40) or (socket and i*i+j*j<32*32):
@@ -668,7 +670,7 @@ def main(ctx):
     h = a["height"]
     if a["mode"] in ["QUICK_BIND","QUICK_BIND_NUMBER"]:
         w,row,col=a["width"],a["row"],a["column"]
-        if row+h>6 or col+w>13 or (h>1 and w!=2):
+        if row+h>6 or col+w>13:
             return job.fail(code="MERCHANT_BOUNDS",message="Invalid delivery rectangle")
         cx=[1731,1801,1871,1942,2012,2082,2152,2222,2293,2363,2433,2503][col-1]+35*(w-1)
         cy=[823,893,963,1033,1103][row-1]+35*(h-1)
@@ -677,7 +679,7 @@ def main(ctx):
         y=[864,872,904][h-1]
         r,data=read([(980,y-16,60,32),(1408,y-20,164,36),(420,180,48,28),
                      (left,top,112,extent),(1224,664 if h==3 else 692,112,extent)])
-        if not dimmed_tab(data[2]) or not matching_icons(data[3],data[4],cx-left,cy-top,h):
+        if not dimmed_tab(data[2]) or not matching_icons(data[3],data[4],cx-left,cy-top,h,w):
             return dict(r,state="UNKNOWN")
         if a["mode"]=="QUICK_BIND_NUMBER":
             return exact_number(r,data[0],data[1])

@@ -274,21 +274,11 @@ def confirm(s,source,after,result):
     event(s,"LISTED")
     return dict(result,result="LISTED",verifiedAt=s["at"])
 
-def supported(source,w,h,quick):
+def verified_content(source):
     groups=source["sections"]
-    if (len(groups)>=16 or len([line for group in groups for line in group])>=48 or
-        any([line.startswith(("Note:","備註:")) for group in groups for line in group])):
-        return False
-    kind,rarity,name=source["fields"]
-    if not groups or not name.strip():
-        return False
-    if (w,h)==(2,4):
-        return quick and kind=="弓" and rarity=="稀有" and len(groups[0])==1
-    if quick and rarity=="魔法":
-        return groups[0]==[] and (kind,w,h) in [("戒指",1,1),("項鍊",1,1),("腰帶",2,1),("胸甲",2,3)]
-    if (w,h)==(2,1):
-        return quick and kind=="腰帶" and rarity in ["稀有","傳奇"] and len(groups[0])==1 and bool(groups[0][0].strip())
-    return rarity in ["稀有","傳奇"] and len(groups[0])==1 and (h>1 or kind in ["戒指","項鍊","珠寶"])
+    return (len(source["fields"])==3 and all([value.strip() for value in source["fields"]]) and
+            len(groups)>=2 and len(groups)<16 and len([v for group in groups for v in group])<48 and
+            not any([line.startswith(("Note:","備註:")) for group in groups for line in group]))
 
 def main(ctx):
     a=ctx.inputs
@@ -300,7 +290,7 @@ def main(ctx):
     item,t=plan["item"],a.get("target")
     row,col,h=item["inventoryRow"]-1,item["inventoryColumn"]-1,item["height"]
     w=item["width"]
-    if ((w,h) not in [(1,1),(2,2),(2,3)] and not (quick and (w,h) in [(2,1),(2,4)])) or row+h>5 or col+w>12 or (not quick and (t["row"]+h>13 or t["column"]+w>13)):
+    if (not quick and (w,h) not in [(1,1),(2,2),(2,3)]) or row+h>5 or col+w>12 or (not quick and (t["row"]+h>13 or t["column"]+w>13)):
         fail("LIST_BOUNDS")
     apply=a["mode"]=="APPLY"
     if apply and a["confirmation"]!="LIST_ONE_AT_PRICE" and not (
@@ -313,7 +303,7 @@ def main(ctx):
     result=dict(plan,mode=a["mode"],processId=s["pid"],source="resident-wgc")
     if resume:
         source=a["sourceItem"]
-        if h>3 or source["fingerprint"]!=item["fingerprint"] or not supported(source,w,h,True):
+        if h>3 or source["fingerprint"]!=item["fingerprint"] or not verified_content(source):
             fail("LIST_EDITOR_BINDING")
         after=a["bagBaseline"]
         expected=list(after)
@@ -328,7 +318,7 @@ def main(ctx):
     if a["mode"]=="CONFIRM_EDITOR":
         source=a["sourceItem"]
         if (a["confirmation"]!="CONFIRM_OPEN_EDITOR" or source["fingerprint"]!=item["fingerprint"] or
-            not supported(source,w,h,quick)):
+            not verified_content(source)):
             fail("LIST_EDITOR_BINDING")
         if a["bagAfter"]!=["EMPTY"]*60:
             fail("LIST_EDITOR_BAG")
@@ -364,7 +354,7 @@ def main(ctx):
     source=action.call(id="poe2/gear-copy",inputs=dict(pos,modifier=a["modifier"]))
     if source["status"]!="FRESH" or source["fingerprint"]!=item["fingerprint"]:
         fail("LIST_SOURCE_CHANGED")
-    if not supported(source,w,h,quick):
+    if not verified_content(source):
         fail("LIST_UNSUPPORTED_ITEM")
     action.clear_on_failure()
     if quick:

@@ -6,16 +6,94 @@ import json
 import os
 import re
 import sys
+import tempfile
+from pathlib import Path
 
 import poe2_stream as stream
 import windowsagent_client as agent
-from poe2_evidence import StateError, fields, number, read_input, require
+from poe2_evidence import StateError, fields, number, read_input, require, utc
 from poe2_merchant import reserve
 from poe2_paths import state_root
 from poe2_rule import RULE, generation
 from poe2_ui import bind_capture, check_catalog
 
 SELL = "poe2/merchant-sell"
+
+
+def check_price(price):
+    fields(price, ["amount", "currency"])
+    require(
+        number(price["amount"], 1, 9999) and price["currency"] in ("exalted", "chaos", "divine"),
+        "MERCHANT_PRICE",
+    )
+
+
+def snapshot_order(req):
+    """Resolve one reviewed origin, never a name, guess or neighbouring cell."""
+    fields(req, ["item", "price"])
+    check_price(req["price"])
+    ref = req["item"]
+    fields(ref, ["stash", "tabIndex", "row", "column"], ["fingerprint"])
+    require(isinstance(ref["stash"], str) and Path(ref["stash"]).is_absolute(), "MERCHANT_STASH")
+    path = Path(ref["stash"])
+    require(not path.is_symlink() and path.is_file(), "MERCHANT_STASH")
+    with path.open("rb") as source:
+        stash = read_input(source, limit=32 << 20)
+    require(isinstance(stash, dict) and isinstance(stash.get("tabs"), list), "MERCHANT_STASH")
+    count, index = stash.get("tabCount"), ref["tabIndex"]
+    require(stash.get("stashKind", "PERSONAL") == "PERSONAL"
+            and number(count, 1, 24) and number(index, 1, count)
+            and number(ref["row"]) and number(ref["column"]), "MERCHANT_STASH")
+    tabs = [t for t in stash["tabs"] if isinstance(t, dict) and number(t.get("index")) and t["index"] == index]
+    require(len(tabs) == 1 and tabs[0].get("layout") in ("NORMAL", "QUAD")
+            and tabs[0].get("result") in ("COMPLETE", "PARTIAL"), "MERCHANT_PAGE")
+    tab = tabs[0]
+    require(isinstance(tab.get("items"), list) and isinstance(tab.get("unresolved"), list)
+            and all(isinstance(cell, dict) and number(cell.get("row")) and number(cell.get("column"))
+                    for cell in tab["items"] + tab["unresolved"]), "MERCHANT_PAGE")
+    found = [e for e in tab["items"] if (e["row"], e["column"]) == (ref["row"], ref["column"])]
+    require(len(found) == 1 and found[0].get("copy", "FRESH") == "FRESH", "MERCHANT_ORIGIN")
+    entry = found[0]
+    require(number(stash.get("processId")) and all(number(entry.get(k)) for k in ("row", "column", "width", "height"))
+            and isinstance(entry.get("fingerprint"), str) and re.fullmatch("[a-f0-9]{64}", entry["fingerprint"])
+            and isinstance(entry.get("sections"), list) and len(entry["sections"]) >= 2
+            and not entry.get("unresolved") and "extentConflict" not in entry, "MERCHANT_IDENTITY")
+    item = {k: entry[k] for k in ("row", "column", "width", "height", "fingerprint")}
+    item.update(layout=tab["layout"], tabIndex=index, tabCount=count)
+    size = 12 if tab["layout"] == "NORMAL" else 24
+    require(ref.get("fingerprint", item["fingerprint"]) == item["fingerprint"]
+            and number(item["width"], 1, 2) and number(item["height"], 1, 4)
+            and number(item["row"], 1, size + 1 - item["height"])
+            and number(item["column"], 1, size + 1 - item["width"]), "MERCHANT_IDENTITY")
+
+    sections = entry["sections"]
+    require(len(sections) < 16 and all(isinstance(group, list) for group in sections)
+            and sum(map(len, sections)) < 48
+            and all(isinstance(line, str) and line.strip() and not line.startswith(("Note:", "備註:"))
+                    for group in sections for line in group), "MERCHANT_CONTENT")
+
+    def intersects(other):
+        return all(other[pos] < item[pos] + item[dim] and item[pos] < other[pos] + other.get(dim, 1)
+                   for pos, dim in (("row", "height"), ("column", "width")))
+
+    require(not any(intersects(other) for other in tab["items"] if other is not entry)
+            and not any(intersects(gap) for gap in tab["unresolved"]), "MERCHANT_AMBIGUOUS")
+    stamp = tab.get("verifiedAt")
+    utc(stamp)
+    return dict(item=item, price=req["price"]), stamp, stash["processId"]
+
+
+def environment():
+    scripts = str(Path(__file__).resolve().parents[1] / "Skills/poe2-snapshot/scripts")
+    sys.path.insert(0, scripts)
+    try:
+        from poe2_snapshot import capture_native, copy_modifier
+    finally:
+        sys.path.pop(0)
+
+    modifier = copy_modifier()
+    with tempfile.TemporaryDirectory(prefix="poe2-merchant-") as folder:
+        return capture_native(folder), modifier
 
 
 def prepare(req):
@@ -46,11 +124,7 @@ def prepare(req):
                 "fingerprint",
             ],
         )
-        fields(price, ["amount", "currency"])
-        require(
-            number(price["amount"], 1, 9999) and price["currency"] in ("exalted", "chaos", "divine"),
-            "MERCHANT_PRICE",
-        )
+        check_price(price)
         layout, tab, count = item["layout"], item["tabIndex"], item["tabCount"]
         w, h, digest = item["width"], item["height"], item["fingerprint"]
         size = 12 if layout == "NORMAL" else 24
@@ -60,9 +134,7 @@ def prepare(req):
             and number(tab, 1, count)
             and count == orders[0]["item"]["tabCount"]
             and layouts.setdefault(tab, layout) == layout
-            and number(w)
-            and number(h)
-            and (w, h) in ((1, 1), (2, 1), (2, 2), (2, 3), (2, 4))
+            and number(w, 1, 2) and number(h, 1, 4)
             and number(item["row"], 1, size + 1 - h)
             and number(item["column"], 1, size + 1 - w)
             and isinstance(digest, str)
@@ -127,6 +199,15 @@ def validate_output(out, step):
 
 
 def run(req):
+    require(isinstance(req, dict), "MERCHANT_REQUEST")
+    single = "item" in req
+    if single:
+        order, stamp, pid = snapshot_order(req)
+        capture, modifier = environment()
+        require(capture["foreground"]["process_id"] == pid, "MERCHANT_PID_CHANGED")
+        require(utc(stamp) < utc(capture["created_at"]), "MERCHANT_STALE_CAPTURE")
+        req = dict(capture=capture, modifier=modifier, preserveBag=True,
+                   confirmation="LIST_EXACT_STASH_ITEM", listings=[order])
     steps, rule, created = prepare(req)
     client, origin, _ = check_catalog(SELL, rule, created)
     batch = len(steps) > 1
@@ -143,6 +224,10 @@ def run(req):
         [capture_id, generation(rule), steps], sort_keys=True, separators=(",", ":")
     )
     plan_id = hashlib.sha256(encoded.encode()).hexdigest()
+    if single:
+        # A new capture must not reauthorize the same snapshot delivery.
+        evidence = json.dumps([stamp, order["item"]], sort_keys=True).encode()
+        reserve("act_origin_" + hashlib.sha256(evidence).hexdigest())
     reserve("act_sell_" + plan_id)
     outputs = []
     journal = None

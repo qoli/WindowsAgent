@@ -37,9 +37,9 @@ For NORMAL only, a repeated identical single guard plus a positive
 singletonHighlight on both frames may trigger CHECK_NEIGHBOR. Both slots
 must be OCCUPIED. Only a 1x1 request or a review is eligible. At the
 immediate guarded neighbor require a strict origin-checked 1x1 rectangle
-and fresh ring or amulet copy. Return to the target, require the same
+and fresh copy. Return to the target, require the same
 guard and singleton highlight on a newer frame, then copy once. Both
-copies must be fresh rings or amulets with distinct fingerprints. This
+copies must be fresh with distinct fingerprints. This
 does not use saved descriptions as proof. Ambiguity stays unresolved.
 
 Each guarded preflight and pre-click source check obtains its own evidence.

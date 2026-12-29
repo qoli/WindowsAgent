@@ -848,7 +848,7 @@ func TestPoE2JewelryGuard(t *testing.T) {
 				}
 				return
 			}
-			if fault == "ok" || fault == "left" || fault == "slow-neighbor" {
+			if fault == "not-jewelry" || fault == "ok" || fault == "left" || fault == "slow-neighbor" {
 				if err != nil || u.clicks != 1 || u.neighborCopies != 2 || u.targetCopies != 2 || u.items[1].gone || !u.items[0].gone || !strings.Contains(string(raw), `"result":"VERIFIED"`) {
 					t.Fatal(err, string(raw), u.clicks, u.neighborCopies, u.targetCopies)
 				}

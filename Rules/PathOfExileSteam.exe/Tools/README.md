@@ -381,13 +381,33 @@ inspection proves success. Do not buy back or submit another item on error.
 ### List from the stash
 
 Use the [Ange Skill](../Skills/poe2-merchant/SKILL.md) and Python 3.10+.
-Begin on a clear keyboard hideout HUD at 2560×1440 with an empty hand,
-personal stash label visible and an empty backpack by default. This operation moves
+Begin on a clear keyboard hideout HUD at 2560×1440 with an empty hand
+and the personal stash label visible. The single item and price request keeps
+existing backpack items in place and checks room for the delivery. This operation moves
 the character, moves items, changes the clipboard and posts real listings.
 A live Ange listing request covers selection and pricing when delegated.
 Bind the exact items and prices before execution. The Harness supplies
 confirmation constants without a separate player prompt.
-Use a fresh native foreground capture, reviewed personal NORMAL or QUAD
+
+For one listing, pass just the reviewed item at its page and the price.
+Use an absolute private stash.json path and one-based top-left coordinates.
+The example uses synthetic coordinates and a price of one divine.
+
+```sh
+jq -n --arg stash "$STASH" '{item:{stash:$stash,tabIndex:4,row:2,column:3},price:{amount:1,currency:"divine"}}' |
+  Tools/harness.sh merchant-sell
+```
+
+Optionally pin item.fingerprint. Only a unique resolved origin in a personal
+NORMAL or QUAD page qualifies. A PARTIAL page may have unrelated gaps.
+The Harness reads the dimensions and fingerprint, uses the configured
+copy modifier, takes a fresh native capture, checks the same PID and
+current catalog, and sets preserveBag=true. The old snapshot supplies
+item evidence only. Never repeat an attempted submission. A new capture
+alone cannot reuse this source and page timestamp. Check the receipt
+and use the appropriate continuation after interruption.
+
+For the existing listings array, use a fresh native foreground capture, reviewed personal NORMAL or QUAD
 snapshot and actual copy modifier. Supply the source tab count and the
 one-based top-left position. Sample orders.json with synthetic identity
 
@@ -408,7 +428,7 @@ Use an integer amount 1–9999 and currency `chaos`, `exalted` or `divine`.
 Each quote is literal. For example 1C uses `{"currency":"chaos","amount":1}`.
 The editor checks each typed prefix and may switch once to a uniquely
 located visible option. Read MENU_PENDING and CURRENCY_PENDING as possible
-effects. Never retry. Only 1–3 exalted has live acceptance so far.
+effects. Never retry.
 
 Run once from the executable workspace after review
 
@@ -417,8 +437,9 @@ jq --slurpfile orders orders.json   '{capture:.,modifier:"WIN_AS_CTRL",confirmat
   Tools/harness.sh merchant-sell
 ```
 
-To leave existing items in place, add `preserveBag:true` next to `listings`
-in that jq object. This applies to every step, including a single listing.
+The legacy `listings` array defaults to an empty backpack. To keep existing
+items in place, add `preserveBag:true` next to `listings` in that jq object.
+This applies to every step, including a one-entry array.
 The Action measures the baseline itself. Require a complete audit and
 unique matching delivery, unchanged other cells and exact restoration
 after confirmation. Expect `bag: RESTORED` instead of `bag: EMPTY`.
@@ -502,12 +523,11 @@ stable independent backpack. Require HUD. Stop on any failure, no replay.
 
 ### Continue from one audited item in the open shop
 
-QUICK also accepts 2×1 rare, magic or unique belts (腰帶),
-2×3 magic body armour (胸甲) and 1×1 magic rings (戒指) or amulets (項鍊).
-Magic jewels (珠寶) are excluded. Magic (魔法) uses one full name line
-and empty sections[0]. Rare and unique belts require a separate base line.
-Manual PREVIEW and APPLY retain their existing categories. Keep the exact fingerprint
-including all sections. Never infer a base or use a name alone.
+QUICK accepts measured rectangles one or two cells wide and one to four
+cells high. Use the full fresh Ctrl+C fingerprint and exact origin and
+dimensions. Class, rarity, name and the presence or number of base lines
+do not determine eligibility. An empty first section is valid. Stop on
+an existing trade note, uncertain identity or a conflicting footprint.
 
 After a confirmed withdrawal, inspect the current state. Start only with
 Ange shop tab 6 open, no editor, empty hand, clear filter, exclusive control
@@ -619,7 +639,7 @@ Clear the filter and cursor and keep exclusive input. Start with a recent
 `poe2/backpack-audit` from this process and Rule generation. Require COMPLETE, soleItem=true, exactly one matching item and no unresolved cells.
 The audit preserves raw cells and publishes verified occupancy. Only a
 guarded footprint with fresh identity can resolve UNKNOWN inside the item.
-All other cells must be explicitly empty. For 1×1 require 戒指, 項鍊 or 珠寶. Use the sole rare or unique
+All other cells must be explicitly empty. For manual placement use the sole
 1×1, 2×2 or 2×3 item and an empty 12×12 shop rectangle. Both origins are one-based
 top left. Use 1–9999 whole units of exalted, chaos or divine. No valuation.
 

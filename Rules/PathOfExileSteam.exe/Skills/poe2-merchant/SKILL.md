@@ -13,29 +13,22 @@ Do not ask for separate readiness, item, price, batch or submission
 confirmation. Check control availability directly and stop on interference.
 Advice, price checks and offline tests do not initiate live listings.
 Harness confirmation fields are programmatic constants.
-Use Python 3 and the [Harness](../../Tools/README.md#one-merchant-listing)
+Use Python 3 and the [stash listing Harness](../../Tools/README.md#list-from-the-stash)
 from the executable workspace. Keep receipts and single-use reservations
 in private storage. Closing requires Pillow.
 
-Both stash and backpack listings accept rare (稀有) and unique (傳奇)
-equipment in 2×2 or 2×3, and 1×1 rings, amulets or jewels of either
-rarity. A unique name alone cannot identify a specific roll. Bind the
-full Ctrl+C fingerprint before placement. Use the postconditions for
-the chosen path below. Stop on any mismatch without replay.
-
-QUICK also accepts 2×4 rare bows (弓), 2×1 rare, magic or unique belts (腰帶),
-2×3 magic body armour (胸甲) and 1×1 magic rings (戒指) or amulets (項鍊).
-Magic jewels (珠寶) are excluded. Magic (魔法) uses one full name line
-and empty sections[0]. Rare and unique belts require a separate base line.
-Manual PREVIEW and APPLY retain their existing categories. Keep the exact fingerprint
-including all sections. Never infer a base or use a name alone.
+QUICK accepts measured rectangles one or two cells wide and one to four
+cells high. Use the full fresh Ctrl+C fingerprint and exact origin and
+dimensions. Class, rarity, name and the presence or number of base lines
+do not determine eligibility. An empty first section is valid. Stop on
+an existing trade note, uncertain identity or a conflicting footprint.
 
 For a verified withdrawal with the item still in the bag, use
 [QUICK continuation](../../Tools/README.md#continue-from-one-audited-item-in-the-open-shop).
 Require shop 6, COMPLETE soleItem with no unresolved cells, exact dimensions
 and fingerprint, then a fresh capture. Submit once. Require SUBMITTED,
-empty backpack and return to shop. No target, withdrawal replay or manual
-placement for these additional categories.
+empty backpack and return to shop. Do not choose a target, replay the
+withdrawal or place the item manually during QUICK continuation.
 
 ## Price
 
@@ -49,16 +42,34 @@ Keep each resolved price fixed throughout the operation.
 
 ## From stash to verified HUD
 
+For one listing, pass just the reviewed item at its page and the price.
+Use an absolute private stash.json path and one-based top-left coordinates.
+The example uses synthetic coordinates and a price of one divine.
+
+```sh
+jq -n --arg stash "$STASH" '{item:{stash:$stash,tabIndex:4,row:2,column:3},price:{amount:1,currency:"divine"}}' |
+  Tools/harness.sh merchant-sell
+```
+
+Optionally pin item.fingerprint. Only a unique resolved origin in a personal
+NORMAL or QUAD page qualifies. A PARTIAL page may have unrelated gaps.
+The Harness reads the dimensions and fingerprint, uses the configured
+copy modifier, takes a fresh native capture, checks the same PID and
+current catalog, and sets preserveBag=true. The old snapshot supplies
+item evidence only. Never repeat an attempted submission. A new capture
+alone cannot reuse this source and page timestamp. Check the receipt
+and use the appropriate continuation after interruption.
+
+
 Use [merchant-sell](../../Tools/README.md#list-from-the-stash) for stash listings. Resolve each
 item from a current [stash snapshot](../poe2-snapshot/SKILL.md) to its
 tab index, tab count, layout, origin, dimensions and fingerprint. Stop
-on ambiguity, protected items or unresolved prices. Confirm supported
-rarity and category before withdrawal. Begin on idle keyboard HUD with
+on ambiguity, protected items or unresolved prices. Begin on idle keyboard HUD with
 empty hand, no overlays, visible personal stash label
 in the hideout and exclusive input. Require a fresh matched native capture
 and installed catalog on the same generation. Keep tab 6 and filters clear.
 
-For an existing backpack, set top-level `"preserveBag":true` on the
+For the legacy listings array with an existing backpack, set top-level `"preserveBag":true` on the
 `Tools/harness.sh merchant-sell` request beside capture, modifier,
 confirmation and listings. Omit it to require an empty backpack.
 Never supply a grid yourself. Every step measures a fresh 60-cell
@@ -109,7 +120,7 @@ QUICK rechecks source dimensions and fingerprint, then Ctrl-clicks once.
 The item stays in the backpack while the price window is open. Verify
 the planned amount and currency before confirming once. The game
 chooses the slot. Require the shop page again, the original backpack occupancy and a
-verified close to HUD. Expect bag RESTORED in preserve mode or EMPTY by default. SUBMITTED reports submission only. No destination,
+verified close to HUD. Expect bag RESTORED in preserve mode or EMPTY for the empty-bag policy. SUBMITTED reports submission only. No destination,
 post-listing price or sale is inferred. Do not issue an extra PREVIEW.
 On any interruption inspect the private journal and remote events before
 any new input. Keep completed submissions and the last attempted step
@@ -129,7 +140,7 @@ anew. Never restart the withdrawal or batch.
    generation, 2560×1440 Traditional Chinese keyboard UI, tab 6 of the
    already open shop, clear filter, empty cursor and exclusive input.
 2. Use the [backpack audit](../poe2-items/SKILL.md). Require COMPLETE,
-   soleItem=true, one matching rare or unique item and no unresolved cells.
+   soleItem=true, one matching item and no unresolved cells.
    Use the audit’s verified occupancy. A raw UNKNOWN may be covered only
    by the guarded footprint and fresh fingerprint. Require explicit EMPTY
    elsewhere, at the shop destination before placement and in all backpack
@@ -137,7 +148,6 @@ anew. Never restart the withdrawal or batch.
    Stop if anything else is present. Never move extra items implicitly.
 3. Bind the audit invocation, exact fingerprint, inventory origin and
    dimensions, empty destination and planned whole-item quote.
-   For 1×1 accept only rare or unique rings, amulets and jewels (戒指, 項鍊, 珠寶).
    Supported sizes are 1×1, 2×2 and 2×3 at the planned price.
 4. Run `Tools/harness.sh merchant-list` with PREVIEW. It moves the pointer
    and replaces the clipboard. Review PLANNED. With a fresh capture and unchanged plan use APPLY once. This picks, places,

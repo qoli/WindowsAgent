@@ -113,8 +113,7 @@ class Merchant(unittest.TestCase):
         item["rarity"] = "傳奇"
         m.prepare(self.request(), self.now)
         item["rarity"] = "魔法"
-        with self.assertRaisesRegex(m.StateError, "LIST_AUDIT_MISMATCH"):
-            m.prepare(self.request(), self.now)
+        m.prepare(self.request(), self.now)
 
     def test_small_listing(self):
         self.item.update(width=1, height=1, inventoryColumn=12, inventoryRow=5)
@@ -126,8 +125,7 @@ class Merchant(unittest.TestCase):
             audit["items"] = [dict(self.item, itemClass=kind, rarity="傳奇")]
             self.assertEqual(m.prepare(self.request(), self.now)[0]["price"]["amount"], 3)
         audit["items"][0]["itemClass"] = "通貨"
-        with self.assertRaisesRegex(m.StateError, "LIST_AUDIT_MISMATCH"):
-            m.prepare(self.request(), self.now)
+        m.prepare(self.request(), self.now)
 
     def test_verified_rectangle(self):
         audit = self.rows["act_audit"]
@@ -270,27 +268,15 @@ class Merchant(unittest.TestCase):
                     confirmation="QUICK_LIST_AT_PRICE", price=self.plan["price"])
         return dict(capture=cap, mode="QUICK", inputs=dict(args, **change))
 
-    def test_quick_only_jewellery_and_unique_belt(self):
-        for kind, rarity, width in (("戒指", "魔法", 1), ("項鍊", "魔法", 1), ("腰帶", "傳奇", 2)):
-            self.item.update(width=width, height=1)
-            entry = dict(self.item, rarity=rarity, itemClass=kind, name="測試", sections=[[] if width == 1 else ["皮革腰帶"]])
-            self.rows["act_audit"]["items"] = [entry]
-            self.assertEqual(m.prepare(self.quick(), self.now)[0]["item"], self.item)
-            for req in (dict(capture=self.cap, mode="PREVIEW", inputs=self.plan), self.request()):
-                with self.assertRaises(m.StateError):
-                    m.prepare(req, self.now)
-            entry["itemClass"] = "珠寶"
-            with self.assertRaisesRegex(m.StateError, "LIST_AUDIT_MISMATCH"):
-                m.prepare(self.quick(), self.now)
-
-    def test_quick_categories(self):
-        for kind, rarity, height in (("腰帶", "稀有", 1), ("腰帶", "魔法", 1), ("胸甲", "魔法", 3)):
-            self.item.update(height=height)
-            entry = dict(self.item, rarity=rarity, itemClass=kind)
-            self.rows["act_audit"]["items"] = [entry]
-            self.assertEqual(m.prepare(self.quick(), self.now)[0]["item"], self.item)
-            entry["itemClass"] = "戒指"
-            if height == 1 or rarity == "魔法":
+    def test_quick_uses_geometry_and_identity(self):
+        self.item.update(inventoryRow=1, inventoryColumn=1)
+        for width in (1, 2):
+            for height in range(1, 5):
+                self.item.update(width=width, height=height)
+                entry = dict(self.item, itemClass="未知類別", rarity="普通", name="測試", sections=[[], ["描述"]])
+                self.rows["act_audit"]["items"] = [entry]
+                self.assertEqual(m.prepare(self.quick(), self.now)[0]["item"], self.item)
+                entry["fingerprint"] = "f" * 64
                 with self.assertRaisesRegex(m.StateError, "LIST_AUDIT_MISMATCH"):
                     m.prepare(self.quick(), self.now)
 

@@ -1,10 +1,10 @@
-# List one backpack equipment item in the open merchant shop
+# List one backpack item in the open merchant shop
 
 ## QUICK from merchant-sell
 
 Use only with a current COMPLETE audit (sole item by default), inlineAuditAt, a bound
 source and explicit QUICK_LIST_AT_PRICE authorization. Require the same
-keyboard profile, item restrictions, clear cursor, exclusive input and
+keyboard profile, verified geometry, clear cursor, exclusive input and
 prices as below. Verify PAGE and recheck the single source, guarded shape
 and fresh copy before one Ctrl-left-click. The game assigns a slot only
 after confirmation. No target, vacancy scan, placement click or empty-bag
@@ -18,19 +18,16 @@ baseline (all empty by default). Echo bagBaseline when supplied. SUBMITTED does 
 location, final note or sale. Never replay or invoke the manual flow
 on failure. No automatic recovery from a QUICK editor.
 
-QUICK also accepts 2×4 rare bows (弓), 2×1 rare, magic or unique belts (腰帶),
-2×3 magic body armour (胸甲) and 1×1 magic rings (戒指) or amulets (項鍊).
-Magic jewels (珠寶) are excluded. Magic (魔法) uses one full name line
-and empty sections[0]. Rare and unique belts require a separate base line.
-Manual PREVIEW and APPLY retain their existing categories. Keep the exact fingerprint
-including all sections. Never infer a base or use a name alone.
-Use the one-row editor checks for belts. Manual placement is unchanged.
+QUICK accepts measured rectangles one or two cells wide and one to four
+cells high. Use the full fresh Ctrl+C fingerprint and exact origin and
+dimensions. Class, rarity, name and the presence or number of base lines
+do not determine eligibility. An empty first section is valid. Stop on
+an existing trade note, uncertain identity or a conflicting footprint.
 
 ## Manual target placement
 
 Keyboard 2560×1440, Traditional Chinese, selected shop labelled 6, empty
-cursor, no other input, stable UI, no filter. Caller chooses one audited rare or unique
-equipment item, exact free rectangle, and integer 1–9999 in exalted, chaos or divine for
+cursor, no other input, stable UI, no filter. Caller chooses one audited item, exact free rectangle, and integer 1–9999 in exalted, chaos or divine for
 the whole item. Only calibrated 1×1, 2×2 and 2×3 dialogs are supported. No
 navigation, appraisal, sale or batch. PREVIEW moves the
 pointer and overwrites the clipboard. Standalone APPLY requires
@@ -118,7 +115,7 @@ The historical LIST_OCR_ITEM handoff cannot repeat pickup or placement.
 Verify the fresh clipboard content via merchant-review.check_content.
 Require a changed fingerprint with the added price note.
 
-One-cell listings require a rare or unique 戒指, 項鍊 or 珠寶. Use one cell for the
+Use one cell for the
 bag delta, placement centre and vacancy. Its editor uses the
 short dialog, with the same price verification before confirmation.
 Send each digit exactly once in order, with DIGIT_PENDING before each.
@@ -147,7 +144,7 @@ inlineAuditAt replaces external receipt IDs. Use only the immediately
 verified child audit and a newer verified vacancy from that invocation.
 Standalone Harness calls still require the external audit and preview.
 
-For QUICK 2×4 rare bows only, use EDITOR_TALL. Anchor the unique listing button at reference Y 647–724, require currency and price alignment, reject drift over 5 pixels and bind the native state check and clicks to the observed row.
+For QUICK height 4, use EDITOR_TALL. Anchor the unique listing button at reference Y 647–724, require currency and price alignment, reject drift over 5 pixels and bind the native state check and clicks to the observed row.
 
 For QUICK height 4, QUICK_NUMBER returns digits only after checking contiguous length and independently recognizing every native 13-pixel glyph in the same frame. Compare the full exact prefix. OCR checks the currency and button only on this path. No alternate decoder on failure.
 

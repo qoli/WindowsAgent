@@ -27,7 +27,7 @@ type merchantUI struct {
 func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
 	u.calls++
 	width := 2
-	if u.height == 1 && !strings.Contains(u.fault, "belt") {
+	if u.fault == "narrow" || u.height == 1 && !strings.Contains(u.fault, "belt") {
 		width = 1
 	}
 	o := snapshotObject{"processId": 7, "capturedAt": u.stamp(), "source": "resident-wgc"}
@@ -184,6 +184,9 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			o["sections"].([][]string)[0][0] = u.uniqueBase
 		}
 		switch u.fault {
+		case "narrow":
+			o["fields"] = []string{"未來類別", "未知品質", "測試"}
+			o["sections"] = [][]string{{}, {"屬性"}}
 		case "rare-bow", "drift-bow", "ten-bow", "wrong-price-bow":
 			o["fields"] = []string{"弓", "稀有", "測試 弓"}
 			o["sections"] = [][]string{{"重弓"}, {"物理傷害: 20"}}
@@ -308,7 +311,7 @@ func TestMerchantList(t *testing.T) {
 		fault, want string
 		count       int
 	}{
-		{"", "LISTED", 4}, {"lower", "LISTED", 4}, {"small", "LISTED", 4}, {"magic-ring", "LIST_UNSUPPORTED_ITEM", 0}, {"magic-amulet", "LIST_UNSUPPORTED_ITEM", 0}, {"unique-belt", "LIST_BOUNDS", 0}, {"unsupported", "LIST_UNSUPPORTED_ITEM", 0}, {"three", "LISTED", 4}, {"inside", "LISTED", 4}, {"bad-shape", "LIST_SHAPE", 0}, {"bad-fingerprint", "SOURCE_CHANGED", 0}, {"outside", "LIST_BAG_UNCERTAIN", 0}, {"empty-inside", "LIST_SOURCE_EMPTY", 0}, {"after-pick", "LIST_BAG_UNCERTAIN", 1}, {"after-list", "LIST_BAG_UNCERTAIN", 4},
+		{"", "LISTED", 4}, {"lower", "LISTED", 4}, {"small", "LISTED", 4}, {"magic-ring", "LISTED", 4}, {"magic-amulet", "PLANNED", 0}, {"unique-belt", "LIST_BOUNDS", 0}, {"unsupported", "LISTED", 4}, {"three", "LISTED", 4}, {"inside", "LISTED", 4}, {"bad-shape", "LIST_SHAPE", 0}, {"bad-fingerprint", "SOURCE_CHANGED", 0}, {"outside", "LIST_BAG_UNCERTAIN", 0}, {"empty-inside", "LIST_SOURCE_EMPTY", 0}, {"after-pick", "LIST_BAG_UNCERTAIN", 1}, {"after-list", "LIST_BAG_UNCERTAIN", 4},
 		{"extra", "LIST_BAG_NOT_SINGLE", 0}, {"modal-bag", "LIST_EDITOR_BAG", 2}, {"post-swap", "LIST_TARGET_CONTENT", 4}, {"resume", "LISTED", 4}, {"slow", "EXPIRED_DIGIT", 2}, {"settle", "LISTED", 4}, {"vacancy-stuck", "EXPECTED_EMPTY_GOT_UNKNOWN", 0}, {"focus-stuck", "EXPECTED_FOCUSED_GOT_UNKNOWN", 2}, {"blink", "LISTED", 4}, {"dark", "CARET_TIMEOUT", 2}, {"unstable", "GOT_UNKNOWN", 2}, {"note", "LISTED", 4}, {"note-changed", "TARGET_CONTENT", 4}, {"note-extra", "TARGET_CONTENT", 4}, {"preview", "PLANNED", 0}, {"swap", "SOURCE_CHANGED", 0}, {"pid", "STALE", 0}, {"full", "EXPECTED_EMPTY", 0}, {"bag", "PICK_DELTA", 1}, {"currency", "OCR_CURRENCY", 2}, {"changed", "OCR_CURRENCY", 3}, {"digit", "EXPECTED_ONE", 3}, {"lost", "lost receipt", 4}, {"other", "TARGET_CONTENT", 4}, {"ask", "REVIEW_MISMATCH", 4}, {"multi", "NOTE_MISSING", 4}, {"missing", "TARGET_CONTENT", 4}, {"existing-note", "UNSUPPORTED_ITEM", 0}, {"suffix", "NOTE_INVALID", 4}, {"wrong-amount", "REVIEW_MISMATCH", 4}, {"wrong-ask-currency", "REVIEW_MISMATCH", 4},
 	} {
 		t.Run(tc.fault, func(t *testing.T) {
