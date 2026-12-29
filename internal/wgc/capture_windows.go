@@ -441,6 +441,17 @@ func (c *Capturer) Run(ctx context.Context, plan videocapture.Schedule, lifecycl
 			if surface == nil {
 				return gap("gpu_overrun", errors.New("all eligible readback buffers are busy"))
 			}
+			out := &videocapture.Frame{ScheduledAt: tick.At, Width: 1920, Height: 1080, PixelFormat: videocapture.PixelFormatBGRX32BottomUp}
+			if tick.Live {
+				// WGC may supply a compositor time slightly ahead of the
+				// performance counter. Record the independent start of this
+				// acquisition so it cannot straddle a post-input barrier.
+				stamp, clockErr := videocapture.Counter100ns()
+				if clockErr != nil {
+					out.NativeError = clockErr.Error()
+				}
+				out.CaptureStarted100ns = stamp
+			}
 			started := time.Now()
 			frame, frameErr := latestSizedFrame(slot, framePool, winRTDevice, pixelFormat, 2, &size,
 				func(before, after winapirt.SizeInt32) {
@@ -464,8 +475,8 @@ func (c *Capturer) Run(ctx context.Context, plan videocapture.Schedule, lifecycl
 				return gap("wgc_geometry", errors.New("Evidence requires a 16:9 primary display at least 1920x1080"))
 			}
 			captured := capturedFrame{frame: frame, device: device, context3D: context3D, pixelFormat: pixelFormat, pixelFormatName: pixelFormatName, display: target.desc, monitor: monitor, width: int(size.Width), height: int(size.Height)}
-			source := &videocapture.Source{CaptureSlot: tick.At, StartedAt: started.UTC(), SystemRelativeTime: stamp, Monitor: monitor.DeviceName, Width: monitor.Width, Height: monitor.Height, HDR: monitor.HDR, WaitUs: time.Since(started).Microseconds()}
-			return pipeline.submit(surface, captured, tick, source)
+			out.Source = &videocapture.Source{CaptureSlot: tick.At, StartedAt: started.UTC(), SystemRelativeTime: stamp, Monitor: monitor.DeviceName, Width: monitor.Width, Height: monitor.Height, HDR: monitor.HDR, WaitUs: time.Since(started).Microseconds()}
+			return pipeline.submit(surface, captured, tick, out)
 		}, pipeline.pump)
 		if err == nil {
 			err = pipeline.drain()

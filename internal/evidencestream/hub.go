@@ -38,6 +38,7 @@ type Packet struct {
 	RunID                string               `json:"runId"`
 	ScheduledAt          time.Time            `json:"scheduledAt"`
 	ObservedAt           *time.Time           `json:"observedAt,omitempty"`
+	CaptureStarted100ns  int64                `json:"captureStarted100ns,omitempty"`
 	Sequence             uint64               `json:"sequence,omitempty"`
 	Source               *videocapture.Source `json:"source,omitempty"`
 	ForegroundExecutable string               `json:"foregroundExecutable,omitempty"`
@@ -70,9 +71,14 @@ type Subscription struct {
 	hub   *Hub
 	fps   int
 	queue chan Packet
+	done  chan struct{}
 }
 
 func (s *Subscription) Packets() <-chan Packet { return s.queue }
+
+// Done lets idle pull readers release their state when acquisition stops,
+// without draining any pending pixels in the meantime.
+func (s *Subscription) Done() <-chan struct{} { return s.done }
 
 func (h *Hub) Subscribe(fps int) (*Subscription, error) {
 	if !videocapture.ValidFPS(fps) {
@@ -86,7 +92,7 @@ func (h *Hub) Subscribe(fps int) (*Subscription, error) {
 	if len(h.readers) >= MaxSubscribers {
 		return nil, ErrFull
 	}
-	s := &Subscription{hub: h, fps: fps, queue: make(chan Packet, 1)}
+	s := &Subscription{hub: h, fps: fps, queue: make(chan Packet, 1), done: make(chan struct{})}
 	h.readers[s] = true
 	h.stats.LiveReaders++
 	h.stats.LiveFPS = max(h.stats.LiveFPS, fps)
@@ -99,6 +105,7 @@ func (s *Subscription) Close() {
 	defer h.mu.Unlock()
 	if h.readers[s] {
 		delete(h.readers, s)
+		close(s.done)
 		close(s.queue)
 		h.stats.LiveReaders--
 		h.stats.LiveFPS = 0
@@ -127,6 +134,7 @@ func (h *Hub) Close() {
 	}
 	h.closed = true
 	for s := range h.readers {
+		close(s.done)
 		close(s.queue)
 	}
 	clear(h.readers)
@@ -198,6 +206,7 @@ func (h *Hub) Publish(t videocapture.Tick, s videocapture.Sample) {
 				p.Error = "missing or invalid native pixels"
 			}
 		} else {
+			p.CaptureStarted100ns = f.CaptureStarted100ns
 			p.Width, p.Height, p.Pixels = f.Source.Width, f.Source.Height, f.NativePixels
 		}
 	}

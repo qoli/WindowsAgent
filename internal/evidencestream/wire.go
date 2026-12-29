@@ -77,22 +77,12 @@ func ReadPacket(r io.Reader, runID string) (Packet, error) {
 	if strictjson.Validate(data) != nil || json.Unmarshal(data, &h) != nil || runID == "" || h.RunID != runID {
 		return Packet{}, errors.New("invalid Evidence stream header or run identity")
 	}
-	if h.Kind != "end" && (h.ScheduledAt.IsZero() || h.ScheduledAt.Location() != time.UTC) {
-		return Packet{}, errors.New("missing Evidence stream UTC slot")
+	if err := h.Packet.ValidateLayout(h.Bytes); err != nil {
+		return Packet{}, err
 	}
-	switch h.Kind {
-	case "gap", "end":
-		if h.Bytes != 0 || h.SHA256 != "" || h.Sequence != 0 || h.Source != nil ||
-			h.Kind == "gap" && (h.Stage == "" || h.Error == "") {
-			return Packet{}, errors.New("invalid Evidence gap or end packet")
-		}
-	case "frame":
-		if h.Width < 1 || h.Height < 1 || h.Width > videocapture.MaxNativePixels/h.Height ||
-			h.Bytes != h.Width*h.Height*4 || h.PixelFormat != videocapture.PixelFormatBGRX32BottomUp ||
-			h.Sequence == 0 || h.ObservedAt == nil || h.ObservedAt.IsZero() || len(h.SHA256) != 64 ||
-			h.Source == nil || h.Source.SystemRelativeTime <= 0 || !h.Source.CaptureSlot.Equal(h.ScheduledAt) ||
-			h.Source.Epoch == 0 || !videocapture.ValidForeground(h.ForegroundExecutable, h.ForegroundError) {
-			return Packet{}, errors.New("invalid Evidence stream frame layout or provenance")
+	if h.Kind == "frame" {
+		if len(h.SHA256) != sha256.Size*2 {
+			return Packet{}, errors.New("invalid Evidence stream digest")
 		}
 		h.Pixels = make([]byte, h.Bytes)
 		if err := read(h.Pixels); err != nil {
@@ -102,8 +92,34 @@ func ReadPacket(r io.Reader, runID string) (Packet, error) {
 		if hex.EncodeToString(sum[:]) != h.SHA256 {
 			return Packet{}, errors.New("Evidence stream pixel digest mismatch")
 		}
-	default:
-		return Packet{}, errors.New("unknown Evidence stream packet kind")
+	} else if h.SHA256 != "" {
+		return Packet{}, errors.New("unexpected Evidence stream digest")
 	}
 	return h.Packet, nil
+}
+
+// ValidateLayout checks provenance and the uncompressed size before either
+// transport allocates or encodes pixels. History can be smaller than Source.
+func (p Packet) ValidateLayout(size int) error {
+	if p.Kind != "end" && (p.ScheduledAt.IsZero() || p.ScheduledAt.Location() != time.UTC) {
+		return errors.New("missing Evidence stream UTC slot")
+	}
+	switch p.Kind {
+	case "gap", "end":
+		if size != 0 || p.Sequence != 0 || p.Source != nil ||
+			p.Kind == "gap" && (p.Stage == "" || p.Error == "") {
+			return errors.New("invalid Evidence gap or end packet")
+		}
+	case "frame":
+		if p.Width < 1 || p.Height < 1 || p.Width > videocapture.MaxNativePixels/p.Height ||
+			size != p.Width*p.Height*4 || p.PixelFormat != videocapture.PixelFormatBGRX32BottomUp ||
+			p.Sequence == 0 || p.ObservedAt == nil || p.ObservedAt.IsZero() ||
+			p.Source == nil || p.Source.SystemRelativeTime <= 0 || !p.Source.CaptureSlot.Equal(p.ScheduledAt) ||
+			p.Source.Epoch == 0 || !videocapture.ValidForeground(p.ForegroundExecutable, p.ForegroundError) {
+			return errors.New("invalid Evidence stream frame layout or provenance")
+		}
+	default:
+		return errors.New("unknown Evidence stream packet kind")
+	}
+	return nil
 }

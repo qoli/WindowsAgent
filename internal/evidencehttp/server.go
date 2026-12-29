@@ -17,6 +17,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/evidence"
 	"github.com/qoli/WindowsAgent/internal/evidencestream"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
+	"github.com/qoli/WindowsAgent/internal/videocapture"
 )
 
 const (
@@ -53,7 +54,7 @@ func New(store *evidence.Store, decoder evidence.VideoFrameDecoder, token string
 	if store == nil || decoder == nil || len(token) < 32 || maxRange <= 0 || controller == nil {
 		return nil, errors.New("evidence HTTP dependencies are invalid")
 	}
-	s := &Server{history: make(chan struct{}, 1), counter: evidencestream.Counter100ns, store: store, decoder: decoder, token: token, maxRange: maxRange, controller: controller}
+	s := &Server{history: make(chan struct{}, 1), counter: videocapture.Counter100ns, store: store, decoder: decoder, token: token, maxRange: maxRange, controller: controller}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /v1/evidence/status", s.auth(s.getStatus))

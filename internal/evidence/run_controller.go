@@ -76,6 +76,7 @@ type RunController struct {
 	mu          sync.Mutex
 	closed      bool
 	root        context.Context
+	acquisition context.Context
 	recorder    Recorder
 	now         func() time.Time
 	newID       func() (string, error)
@@ -147,6 +148,7 @@ func (c *RunController) Start(request RunRequest) (RunStatus, error) {
 	commitContext, stopWrites := context.WithDeadline(c.root, endsAt.Add(30*time.Second))
 	deadlineContext, stopDeadline := context.WithDeadline(commitContext, endsAt)
 	runContext, stopCapture := context.WithCancelCause(deadlineContext)
+	c.acquisition = runContext
 	c.stopCapture = func(cause error) {
 		stopCapture(cause)
 		// Bound the drain relative to this stop, even on an hour-long run.
@@ -302,13 +304,31 @@ func (c *RunController) currentStatus() RunStatus {
 func (c *RunController) Subscribe(runID string, fps int) (*evidencestream.Subscription, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, ok := c.runs[runID]; !ok {
-		return nil, ErrRunNotFound
-	}
-	if c.closed || runID != c.current || c.latest.State != RunRecording || c.root.Err() != nil || !c.now().Before(*c.latest.EndsAt) {
-		return nil, ErrRunEnded
+	if err := c.checkAcquiringLocked(runID); err != nil {
+		return nil, err
 	}
 	return c.hub.Subscribe(fps)
+}
+
+// Acquisition returns a cancellation signal for this exact run. Its lifetime
+// ends at stop or deadline, independently of archive finalization.
+func (c *RunController) Acquisition(runID string) (context.Context, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.checkAcquiringLocked(runID); err != nil {
+		return nil, err
+	}
+	return c.acquisition, nil
+}
+
+func (c *RunController) checkAcquiringLocked(runID string) error {
+	if _, ok := c.runs[runID]; !ok {
+		return ErrRunNotFound
+	}
+	if c.closed || runID != c.current || c.latest.State != RunRecording || c.acquisition.Err() != nil || !c.now().Before(*c.latest.EndsAt) {
+		return ErrRunEnded
+	}
+	return nil
 }
 
 func (c *RunController) History(runID string) ([]evidencestream.Packet, error) {

@@ -50,6 +50,9 @@ type CaptureMiss struct {
 // All pixel slices are immutable after delivery. NativePixels is requested
 // separately for live readers and is never retained by the recording queue.
 type Frame struct {
+	// CaptureStarted100ns is sampled before waiting for a live WGC frame.
+	// Keep it separate from the wall clock and the archive manifest.
+	CaptureStarted100ns  int64
 	Source               *Source
 	ForegroundPath       string
 	NativePixels         []byte

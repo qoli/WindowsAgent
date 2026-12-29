@@ -253,3 +253,43 @@ func TestStopReportsFinalizationFailure(t *testing.T) {
 		t.Fatal(end)
 	}
 }
+
+func TestAcquisitionLifetimeIsPinnedToOneRun(t *testing.T) {
+	controller, _ := newBlockingController(t)
+	defer controller.Close()
+	if _, err := controller.Acquisition("unknown"); !errors.Is(err, ErrRunNotFound) {
+		t.Fatal(err)
+	}
+	start, err := controller.Start(RunRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForRunState(t, controller, RunRecording, time.Second)
+	live, err := controller.Acquisition(start.RunID)
+	if err != nil || live.Err() != nil {
+		t.Fatal(err)
+	}
+	if _, err := controller.Stop(start.RunID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-live.Done():
+	default:
+		t.Fatal("stopped run still live")
+	}
+	if _, err := controller.Acquisition(start.RunID); !errors.Is(err, ErrRunEnded) {
+		t.Fatal(err)
+	}
+	waitForRunState(t, controller, RunCompleted, time.Second)
+	next, err := controller.Start(RunRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForRunState(t, controller, RunRecording, time.Second)
+	if _, err := controller.Acquisition(start.RunID); !errors.Is(err, ErrRunEnded) {
+		t.Fatal("previous run reattached")
+	}
+	if ctx, err := controller.Acquisition(next.RunID); err != nil || ctx.Err() != nil {
+		t.Fatal("next run received stale lifetime")
+	}
+}

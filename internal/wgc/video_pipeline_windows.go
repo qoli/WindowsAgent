@@ -69,16 +69,15 @@ func (p *videoPipeline) gap(tick videocapture.Tick, stage string, err error) err
 	return nil
 }
 
-func (p *videoPipeline) submit(s *videoSurfaces, frame capturedFrame, tick videocapture.Tick, source *videocapture.Source) error {
+func (p *videoPipeline) submit(s *videoSurfaces, frame capturedFrame, tick videocapture.Tick, out *videocapture.Frame) error {
 	started := time.Now()
-	out := &videocapture.Frame{Source: source, ScheduledAt: tick.At, Width: 1920, Height: 1080, PixelFormat: videocapture.PixelFormatBGRX32BottomUp}
 	// Sample foreground near acquisition, never after a later GPU completion.
 	out.ObservedAt = time.Now().UTC()
 	if info, err := foreground.Snapshot(); err != nil {
 		msg := err.Error()
 		out.ForegroundError = msg[:min(len(msg), videocapture.MaxForegroundError)]
 	} else {
-		out.ObservedAt, out.ForegroundExecutable, out.ForegroundPath, source.PID = info.ObservedAt, info.ExecutableName, info.ExecutablePath, info.ProcessID
+		out.ObservedAt, out.ForegroundExecutable, out.ForegroundPath, out.Source.PID = info.ObservedAt, info.ExecutableName, info.ExecutablePath, info.ProcessID
 	}
 	if err := s.submit(frame, p.shader, tick, out); err != nil {
 		return p.gap(tick, "wgc_submit", err)

@@ -25,6 +25,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/mfvideo"
 	"github.com/qoli/WindowsAgent/internal/recordingindicator"
 	"github.com/qoli/WindowsAgent/internal/rules"
+	"github.com/qoli/WindowsAgent/internal/videocapture"
 	"github.com/qoli/WindowsAgent/internal/visuallog"
 	"github.com/qoli/WindowsAgent/internal/wgc"
 	"golang.org/x/sys/windows"
@@ -164,13 +165,13 @@ func TestInteractiveEvidenceStream(t *testing.T) {
 		if p.Source == nil || p.Width != p.Source.Width || p.Height != p.Source.Height || p.Source.Epoch == 0 || p.Source.PID == 0 || p.Source.RuleStatus == "" || p.ForegroundPath == "" || p.Source.RuleError != "" || p.Sequence <= last.Sequence {
 			t.Fatal("missing or invalid native observation provenance")
 		}
-		if p.Source.SystemRelativeTime <= barrier.After {
+		if p.CaptureStarted100ns <= barrier.After || p.Source.SystemRelativeTime <= barrier.After {
 			continue
 		}
 		if last.Source != nil && p.Source.SystemRelativeTime <= last.Source.SystemRelativeTime {
 			t.Fatal("non advancing compositor stamp")
 		}
-		now, err := evidencestream.Counter100ns()
+		now, err := videocapture.Counter100ns()
 		must(err)
 		age := float64(now-p.Source.SystemRelativeTime) / 10000
 		if age < 0 {

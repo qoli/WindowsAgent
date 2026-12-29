@@ -1,6 +1,6 @@
 //go:build !windows
 
-package evidencestream
+package videocapture
 
 import "errors"
 
