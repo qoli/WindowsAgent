@@ -20,6 +20,7 @@ import (
 
 	"github.com/qoli/WindowsAgent/internal/evidence"
 	"github.com/qoli/WindowsAgent/internal/evidencehttp"
+	"github.com/qoli/WindowsAgent/internal/evidencepull"
 	"github.com/qoli/WindowsAgent/internal/frametap"
 	"github.com/qoli/WindowsAgent/internal/mfvideo"
 	"github.com/qoli/WindowsAgent/internal/recordingindicator"
@@ -27,7 +28,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/wgc"
 )
 
-type options struct{ RuleID, config, dataDir, listen, tokenFile, startupReport string }
+type options struct{ RuleID, config, dataDir, listen, tokenFile, startupReport, pullConfig string }
 
 func main() {
 	if err := run(); err != nil {
@@ -36,6 +37,10 @@ func main() {
 	}
 }
 func run() error {
+	if len(os.Args) == 3 && os.Args[1] == "--check-pull-config" {
+		_, err := evidencepull.LoadRemote(os.Args[2])
+		return err
+	}
 	started := time.Now()
 	opts, err := parseFlags(os.Args[1:])
 	if err != nil {
@@ -47,6 +52,13 @@ func run() error {
 			report.advance("failed")
 		}
 	}()
+	var pull *evidencepull.Remote
+	if opts.pullConfig != "" {
+		pull, err = evidencepull.LoadRemote(opts.pullConfig)
+		if err != nil {
+			return err
+		}
+	}
 	installed, dir, owner, err := rules.OpenObservation(opts.config, opts.RuleID, "Evidence")
 	if err != nil {
 		return err
@@ -110,28 +122,24 @@ func run() error {
 		return err
 	}
 	defer listener.Close()
-	report.advance("listening")
 	server := &http.Server{Handler: api.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 10 * time.Minute, IdleTimeout: 60 * time.Second}
-	errorsChannel := make(chan error, 1)
-	go func() {
-		err := server.Serve(listener)
-		if errors.Is(err, http.ErrServerClosed) {
-			err = nil
-		}
-		errorsChannel <- err
-	}()
-	select {
-	case serveErr := <-errorsChannel:
-		stop()
-		return serveErr
-	case <-ctx.Done():
-		shutdownContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := server.Shutdown(shutdownContext); err != nil {
+	endpoints := []endpoint{{server: server, listener: listener}}
+	if pull != nil && pull.Outbound() {
+		api.EnablePullConnect(pull)
+	} else if pull != nil {
+		report.advance("pullListen")
+		socket, err := pull.Listen()
+		if err != nil {
 			return err
 		}
-		return <-errorsChannel
+		defer socket.Close()
+		remote := &http.Server{Handler: api.PullHandler(), MaxHeaderBytes: 16 << 10,
+			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
+			WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second}
+		endpoints = append(endpoints, endpoint{server: remote, listener: socket})
 	}
+	report.advance("listening")
+	return serve(ctx, endpoints)
 }
 func parseFlags(args []string) (options, error) {
 	flags := flag.NewFlagSet("windows-evidence-recorder", flag.ContinueOnError)
@@ -141,6 +149,13 @@ func parseFlags(args []string) (options, error) {
 	flags.StringVar(&o.config, "config", "", "absolute evidence config")
 	flags.StringVar(&o.dataDir, "data-dir", "", "absolute evidence data directory")
 	flags.StringVar(&o.listen, "listen", "127.0.0.1:8792", "loopback evidence API listen address")
+	flags.Func("pull-config", "absolute operator configuration for the optional mTLS pull transport", func(value string) error {
+		if o.pullConfig != "" || !filepath.IsAbs(value) {
+			return errors.New("expected one absolute configuration path")
+		}
+		o.pullConfig = value
+		return nil
+	})
 	flags.StringVar(&o.tokenFile, "token-file", "", "absolute bearer token file")
 	flags.StringVar(&o.startupReport, "startup-report", "", "absolute local startup timing report (default data directory)")
 	if err := flags.Parse(args); err != nil {
@@ -157,8 +172,13 @@ func parseFlags(args []string) (options, error) {
 			return options{}, fmt.Errorf("%s must be an absolute path", name)
 		}
 	}
-	if filepath.Base(o.startupReport) != "startup.json" || strings.EqualFold(filepath.Clean(o.startupReport), filepath.Clean(o.config)) || strings.EqualFold(filepath.Clean(o.startupReport), filepath.Clean(o.tokenFile)) {
+	if filepath.Base(o.startupReport) != "startup.json" {
 		return options{}, errors.New("--startup-report requires a dedicated startup.json")
+	}
+	for _, input := range []string{o.config, o.tokenFile, o.pullConfig} {
+		if strings.EqualFold(filepath.Clean(o.startupReport), filepath.Clean(input)) {
+			return options{}, errors.New("--startup-report requires a dedicated startup.json")
+		}
 	}
 	host, port, err := net.SplitHostPort(o.listen)
 	if err != nil || port == "" || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {

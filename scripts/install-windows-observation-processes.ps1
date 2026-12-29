@@ -20,7 +20,9 @@ param(
     [string]$VisualLogTaskName = "gameGuide Windows Visual Log",
     [string]$EvidenceListen = "127.0.0.1:8792",
     [string]$VisualLogListen = "127.0.0.1:8789",
-    [timespan]$Timeout = ([timespan]::FromSeconds(20))
+    [timespan]$Timeout = ([timespan]::FromSeconds(20)),
+    [ValidateNotNullOrEmpty()]
+    [string]$EvidencePullConfig
 )
 
 Set-StrictMode -Version Latest
@@ -263,6 +265,15 @@ if (!$resolvedModelBaseURL.IsAbsoluteUri -or $resolvedModelBaseURL.Scheme -notin
 }
 if (![IO.File]::ReadAllText($modelToken).Trim()) { throw "model API key is empty" }
 
+$pullArguments = ""
+if ($PSBoundParameters.ContainsKey("EvidencePullConfig")) {
+    $pullPath = (Resolve-Path -LiteralPath $EvidencePullConfig -ErrorAction Stop).ProviderPath
+    $quotedPullPath = ConvertTo-NativeQuotedArgument $pullPath
+    $check = Start-Process -FilePath $sourceEvidence -ArgumentList "--check-pull-config $quotedPullPath" -Wait -PassThru
+    if ($check.ExitCode -ne 0) { throw "Evidence pull configuration preflight failed" }
+    $pullArguments = " --pull-config $quotedPullPath"
+}
+
 Stop-OwnedTaskProcess -TaskName $VisualLogTaskName -Description $visualLogDescription `
     -PreviousDescriptions @(
         "gameGuide independent resident Visual Log control service; interactive-user session required",
@@ -303,6 +314,7 @@ $evidenceArguments = @(
     "--data-dir", (ConvertTo-NativeQuotedArgument (Join-Path $resolvedDataDir "evidence-data")),
     "--token-file", (ConvertTo-NativeQuotedArgument $evidenceToken)
 ) -join " "
+$evidenceArguments += $pullArguments
 $evidenceTask = New-ScheduledTask `
     -Action (New-ScheduledTaskAction -Execute $installedEvidence -Argument $evidenceArguments) `
     -Principal $principal `
@@ -341,6 +353,7 @@ $visualLogProcess = Wait-HealthyProcess `
 
 [ordered]@{
     evidence = [ordered]@{
+        pull_enabled = ($pullArguments.Length -ne 0)
         task_name = $EvidenceTaskName
         task_state = (Get-ScheduledTask -TaskName $EvidenceTaskName).State.ToString()
         trigger_count = @((Get-ScheduledTask -TaskName $EvidenceTaskName).Triggers | Where-Object { $null -ne $_ }).Count

@@ -20,6 +20,27 @@ import (
 	"github.com/qoli/WindowsAgent/internal/rules"
 )
 
+func TestPullProfileIsExplicitAndSeparateFromStartupReport(t *testing.T) {
+	root := t.TempDir()
+	args := []string{"--data-dir", root, "--config", filepath.Join(root, "active.json"), "--token-file", filepath.Join(root, "token")}
+	if opt, err := parseFlags(args); err != nil || opt.pullConfig != "" {
+		t.Fatal("default must be loopback only", err)
+	}
+	pull := filepath.Join(root, "private profile.json")
+	if opt, err := parseFlags(append(args, "--pull-config", pull)); err != nil || opt.pullConfig != pull {
+		t.Fatal("valid profile flag", err)
+	}
+	for _, extra := range [][]string{
+		{"--pull-config="}, {"--pull-config", "relative"},
+		{"--pull-config", pull, "--pull-config", pull},
+		{"--pull-config", filepath.Join(root, "STARTUP.json")},
+	} {
+		if _, err := parseFlags(append(args, extra...)); err == nil {
+			t.Fatalf("accepted %q", extra)
+		}
+	}
+}
+
 func TestStartupRejectsDamagedManifestOnWindows(t *testing.T) {
 	exe := os.Getenv("WINDOWSAGENT_EVIDENCE_EXE")
 	if exe == "" {
