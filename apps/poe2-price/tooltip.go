@@ -236,16 +236,24 @@ func frameMiss(reason string, direct bool) Card {
 	return Card{Source: "畫面辨識 OCR", Title: title, Price: msg, Detail: detail, Note: "未送出物品查價", Notice: true}
 }
 
-func (e *Engine) readFrame(ctx context.Context, pid uint32, trigger string) (Item, string) {
+func (e *Engine) readFrame(ctx context.Context, pid uint32, trigger, checkID string) (Item, string) {
 	if pid == 0 || !(trigger == directTrigger && e.Config.DirectOCR || trigger == "timeout" && e.Config.TooltipOnTimeout) {
 		return Item{}, "PROFILE"
 	}
-	token, err := requestID()
-	if err != nil {
+	// Exactly one frame belongs to an OCR check. Its existing random check
+	// ID also identifies the bridge request, even if Windows rejects the
+	// returned item. Unlogged checks still need a unique transport ID.
+	if checkID == "" {
+		var err error
+		checkID, err = requestID()
+		if err != nil {
+			return Item{}, "BRIDGE"
+		}
+	} else if !recordID.MatchString(checkID) {
 		return Item{}, "BRIDGE"
 	}
 	now := time.Now()
-	req := frameRequest{token, now.Unix(), now.UnixMilli(), pid, e.Config.League, "tooltip", trigger}
+	req := frameRequest{checkID, now.Unix(), now.UnixMilli(), pid, e.Config.League, "tooltip", trigger}
 	short, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
 	r, err := e.exchange(short, req.ID, req.At, req.League, req)

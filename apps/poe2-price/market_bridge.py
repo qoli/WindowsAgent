@@ -582,14 +582,15 @@ def log(msg):
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-def read_tooltip(req):
+def read_tooltip(req, archive=None):
     # Import on demand so regular clipboard, cache and exchange lookups do
     # not require vision dependencies or a reachable capture service.
     evidence = ""
+    reader = None
     try:
         from tooltip_reader import Reader
 
-        reader = Reader()
+        reader = Reader(keep_frame=archive is not None)
         result = reader.once(req)
         evidence = reader.evidence
     except Exception as err:
@@ -600,6 +601,8 @@ def read_tooltip(req):
     log(
         f"OCR {req['trigger']} {result.get('error', 'confirmed')} id={req['id']}{evidence}"
     )
+    if archive is not None and reader is not None:
+        archive.remember(req, reader, result)
     return result
 
 
@@ -798,6 +801,12 @@ def _serve_locked(state, settings, bases, jewel_ids, variant_rows):
         from history import Journals
 
         journals = Journals(state, settings["league"])
+    archive = None
+    if settings.get("saveOCRFailures") is True and settings.get("logQuotes") is True:
+        from ocr_failures import FailureArchive
+
+        archive = FailureArchive(state, log)
+        log("OCR failure archive enabled")
     seen = {}
     backoff = 1
     drain_at = 0
@@ -845,6 +854,8 @@ def _serve_locked(state, settings, bases, jewel_ids, variant_rows):
                             planner.poll(req, channel, now)
                         worker.poll(req, channel, now)
                         seen = {k: v for k, v in seen.items() if now - v < 60}
+                        if archive:
+                            archive.expire()
                         if (
                             req is None
                             or isinstance(req, dict)
@@ -855,6 +866,8 @@ def _serve_locked(state, settings, bases, jewel_ids, variant_rows):
                                 saved = journals.drain(
                                     channel, scans=settings.get("logItems") is True
                                 )
+                                if archive and archive.pending:
+                                    archive.reconcile(journals.store.db)
                                 drain_at = time.monotonic() + (0.25 if saved else 1.2)
                                 if saved:
                                     log("recorded " + str(saved))
@@ -895,7 +908,7 @@ def _serve_locked(state, settings, bases, jewel_ids, variant_rows):
                         continue
                     if frame:
                         seen[req["id"]] = now
-                        result = read_tooltip(req)
+                        result = read_tooltip(req, archive)
                         if channel.read() == req:
                             channel.reply(req, result)
                     elif worker.submit(req, payload, channel, now):

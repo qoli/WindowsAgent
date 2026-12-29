@@ -407,7 +407,7 @@ func (a *app) startOCR(h win.HWND, pid uint32, direct bool) {
 		trace.event("copyTimeout", map[string]any{"ocr": true})
 	}
 	go func() {
-		it, reason := a.engine.readFrame(ctx, pid, trigger)
+		it, reason := a.engine.readFrame(ctx, pid, trigger, trace.check)
 		if ctx.Err() != nil {
 			return
 		}

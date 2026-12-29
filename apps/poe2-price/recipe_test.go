@@ -26,7 +26,7 @@ func readFrameResponse(t *testing.T, e *Engine, trigger string, body map[string]
 		code string
 	}
 	done := make(chan reply, 1)
-	go func() { it, code := e.readFrame(ctx, 123, trigger); done <- reply{it, code} }()
+	go func() { it, code := e.readFrame(ctx, 123, trigger, ""); done <- reply{it, code} }()
 	q := waitForQuery(t, e.Dir, "")
 	if q["mode"] != "tooltip" || q["trigger"] != trigger {
 		t.Fatal(q)

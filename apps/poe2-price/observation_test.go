@@ -37,10 +37,12 @@ func TestDirectRequestDoesNotDependOnTimeout(t *testing.T) {
 			if trigger == flag {
 				continue
 			}
-			if _, code := e.readFrame(context.Background(), 13, trigger); code != "PROFILE" {
+			if _, code := e.readFrame(context.Background(), 13, trigger, ""); code != "PROFILE" {
 				t.Fatal(code, trigger)
 			}
 		}
+		e.Config.LogQuotes = true
+		trace := e.beginTrace("ocr")
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		done := make(chan error, 1)
 		go func() {
@@ -55,7 +57,7 @@ func TestDirectRequestDoesNotDependOnTimeout(t *testing.T) {
 					done <- err
 					return
 				}
-				if req.Trigger != flag || req.Mode != "tooltip" || req.PID != 13 || req.MS/1000 != req.At || len(req.ID) != 32 {
+				if req.Trigger != flag || req.Mode != "tooltip" || req.PID != 13 || req.MS/1000 != req.At || len(req.ID) != 32 || req.ID != trace.check {
 					t.Errorf("bad request: %+v", req)
 				}
 				reply, _ := json.Marshal(map[string]any{"at": req.At, "id": req.ID, "league": req.League, "tooltip": map[string]any{"rarity": "currency", "action": "recipe", "name": "氣旋合金", "base": "氣旋合金", "stack": 1}})
@@ -64,7 +66,7 @@ func TestDirectRequestDoesNotDependOnTimeout(t *testing.T) {
 			}
 			done <- ctx.Err()
 		}()
-		item, code := e.readFrame(ctx, 13, flag)
+		item, code := e.readFrame(ctx, 13, flag, trace.check)
 		cancel()
 		if err := <-done; err != nil || code != "" || item.Stack != 1 || item.Advanced || item.Name != "氣旋合金" {
 			t.Fatal(err, code, item)

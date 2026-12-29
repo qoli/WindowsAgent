@@ -156,7 +156,7 @@ def response_error(status, body):
 
 
 class FrameOCR:
-    """One connection, one immutable capture. Discard evidence after this F8 request."""
+    """One connection, one immutable capture. Never reuse it for another request."""
 
     def __init__(self, origin, meta, image, deadline):
         url = urlsplit(origin)
@@ -196,7 +196,7 @@ class FrameOCR:
 
     def summary(self):
         if not self.models:
-            return ""
+            return f" capture={self.capture} detections=0 lines=0"
         m = self.models
         info = (
             f" capture={self.capture} provider={m['provider']} adapter={m['adapterIndex']}"

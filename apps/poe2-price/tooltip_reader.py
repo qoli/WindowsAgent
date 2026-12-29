@@ -312,10 +312,13 @@ def select_action(lines, cx, y):
 
 
 class Reader:
-    def __init__(self):
+    def __init__(self, *, keep_frame=False):
+        self.keep_frame = keep_frame
         self.reader = None
         self.deadline = 0
         self.evidence = ""
+        self.frame = None
+        self.header_count = None
         self.View = View
 
     def check(self):
@@ -764,6 +767,7 @@ class Reader:
 
         frame = np.asarray(im)
         options = list(headers(frame)) + list(single_headers(frame))
+        self.header_count = len(options)
         if not options and np.median(frame[300:355, 100:650, 0]) > 165:
             result = self.recipe_gem(im, frame)
             self.check()
@@ -810,6 +814,8 @@ class Reader:
 
     def once(self, req):
         self.evidence = ""
+        self.frame = None
+        self.header_count = None
         started = time.monotonic()
         origin = os.environ.get("WINDOWS_AGENT_HTTP_ORIGIN")
         if not origin:
@@ -860,6 +866,21 @@ class Reader:
                     im = image.convert("RGB")
                 self.check()
                 self.reader = FrameOCR(origin, meta, im, self.deadline)
+                # Retain only the original verified PNG and a small allowlist
+                # of metadata for the caller. Never expose a window title,
+                # a local path or the image in the wire reply.
+                if self.keep_frame:
+                    self.frame = (
+                        data,
+                        {
+                            "captureId": self.reader.capture,
+                            "capturedAt": meta["created_at"],
+                            "ruleGeneration": self.reader.rule["generation"],
+                            "sha256": self.reader.sha,
+                            "width": im.width,
+                            "height": im.height,
+                        },
+                    )
                 try:
                     return {"tooltip": self.extract(im)}
                 finally:

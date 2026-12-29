@@ -136,6 +136,7 @@ On the Mac, create a private `~/.local/state/poe2-price` directory with mode 070
   "smartPricing": false,
   "directOCR": true,
   "tooltipOnTimeout": true,
+  "saveOCRFailures": false,
   "logItems": true,
   "priceCache": true,
   "logQuotes": true
@@ -162,6 +163,21 @@ For screen lookups, install a WindowsAgent build supporting `POST /v1/captures/{
 - Recipe panels, ground labels and independent line confirmations use unfiltered pixels. Conflicting names or quantities stop the lookup. A mismatched optional stat is discarded. The reader never changes a digit to force agreement.
 - The initial capture must be within 1.8 seconds of the Windows request. The bridge allows up to 6.4 seconds including capture and confirmations. The Windows companion stops waiting after seven seconds. A busy worker, missing preset, changed foreground or failed evidence check ends that attempt without another capture or local inference.
 - Inspect the Mac `OCR` status line for the trigger, request ID, capture ID, actual model IDs, DirectML adapter, detection and confirmation counts, and filter plan digests when used. Raw recognized text stays out of these diagnostics.
+
+### Private OCR failure samples
+
+Set `saveOCRFailures` to `true` in the Mac connection file and restart the bridge to opt in. Keep quote logging enabled on both ends. The Windows price app uses the OCR check ID for its single tooltip request. An older Windows app can still request OCR, but its unrelated request IDs cannot produce samples. The bridge never guesses a match from timestamps.
+
+On a double tap or a copy timeout the Mac holds the verified original PNG in memory pending the Windows result. It writes a sample only after SQLite records a matching `ocrMiss` and final display. This includes an item the Windows catalog could not confirm. Successful recognition, cancellations, foreground changes, stale captures and failed evidence checks leave no archived image. No additional capture or market request is made.
+
+Each sample lives under `~/.local/state/poe2-price/ocr-failures/<check_id>/` on the Mac. The private folder contains `original.png` and `failure.json` with the event and capture IDs, reason, trigger, timestamps, header count, Rule generation and image digest. **The PNG shows the whole monitor and may contain chat or other private information.** Keep the folder private. Samples stay until removed locally. Turning the setting off stops future collection after restart and preserves existing files.
+
+The bridge buffers up to eight pending frames of up to 16 MiB each for 90 seconds. Missing receipts, a bridge restart during verification, a full buffer or a storage error can leave a logged miss without an image. Check `status.log` for archive diagnostics. The read-only history command reports `verified`, `not_saved` or `invalid` after checking the event identity and PNG digest. It includes earlier misses that predate archiving.
+
+```bash
+python3 -B apps/poe2-price/history.py --ocr-failures --last 10 --summary
+python3 -B apps/poe2-price/history.py --ocr-failures --last 10
+```
 
 ### Start the bridge
 

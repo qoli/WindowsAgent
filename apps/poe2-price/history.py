@@ -320,9 +320,33 @@ if __name__ == "__main__":
         action="store_true",
         help="include displayed lookup errors in --quotes",
     )
+    parser.add_argument(
+        "--ocr-failures",
+        action="store_true",
+        help="show only OCR misses, verifying archived originals when available",
+    )
     args = parser.parse_args()
     if not 1 <= args.last <= 100:
         parser.error("specify a count between 1 and 100")
+    if args.ocr_failures:
+        if args.quotes or args.misses or args.repeats:
+            parser.error("--ocr-failures takes only --last and --summary")
+        from ocr_failures import recent_failures
+
+        failures = recent_failures(STATE, args.last)
+        if args.summary:
+            for r in failures:
+                print(
+                    r["at"],
+                    r["trigger"],
+                    r["reason"],
+                    r["checkId"],
+                    r["status"],
+                    r.get("image", ""),
+                )
+        else:
+            print(json.dumps(failures, ensure_ascii=False, indent=2))
+        raise SystemExit
     rows = (
         recent_quotes(STATE, args.last, args.misses)
         if args.quotes

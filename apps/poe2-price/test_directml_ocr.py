@@ -16,6 +16,7 @@ from unittest.mock import Mock, patch
 
 import directml_ocr as dml
 import market_bridge as bridge
+from ocr_failures import FailureArchive
 import tooltip_reader as tool
 
 
@@ -284,6 +285,29 @@ class FrameService(unittest.TestCase):
                 self.assertEqual(bridge.read_tooltip(self.req), {"error": expected})
                 self.assertEqual(len(self.agent.calls), 1)
                 self.assertNotIn("provider=", self.log.call_args.args[0])
+
+    def test_only_verified_native_frames_can_be_archived(self):
+        archive = FailureArchive(Path("unused"), self.log)
+        self.meta["window_title"] = "do not retain"
+        with patch.object(tool, "single_headers", return_value=[]):
+            result = bridge.read_tooltip(self.req, archive)
+            self.assertEqual(result, {"error": "MISSING"})
+            self.assertFalse(self.agent.calls)
+            _, info, png = archive.pending.pop(self.req["id"])
+            self.assertEqual(png, self.raw)
+            self.assertEqual(info["headerCount"], 0)
+            self.assertEqual(info["captureId"], self.meta["id"])
+            self.assertNotIn("do not retain", str(info))
+            self.assertNotIn("image_path", info)
+            self.assertIn("capture=" + self.meta["id"], self.log.call_args.args[0])
+            ordinary = tool.Reader()
+            self.assertEqual(ordinary.once(self.req), result)
+            self.assertIsNone(ordinary.frame)
+        self.meta["sha256"] = "f" * 64
+        self.assertEqual(
+            bridge.read_tooltip(self.req, archive), {"error": "OCR_EVIDENCE"}
+        )
+        self.assertFalse(archive.pending)
 
     def test_fx_only_for_detection_pass_never_confirmation(self):
         with patch.object(tool, "controller_button", return_value=("Y", 1100, 616)):
