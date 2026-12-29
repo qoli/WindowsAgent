@@ -22,6 +22,21 @@ import (
 // Use the actual D3D device with generated pixels. This test never creates
 // a WGC capture session, reads desktop contents, or touches foreground input.
 func TestD3DRegionTexture(t *testing.T) {
+	withSyntheticTexture(t, func(ctx context.Context, src syntheticTexture) error {
+		return testSyntheticRegions(ctx, src.frame, src.texture, src.shader, src.ref)
+	})
+}
+
+type syntheticTexture struct {
+	frame                    capturedFrame
+	adapter, texture, shader unsafe.Pointer
+	ref                      *image.NRGBA
+}
+
+type textureTest func(context.Context, syntheticTexture) error
+
+func withSyntheticTexture(t *testing.T, test textureTest) {
+	t.Helper()
 	if os.Getenv("WINDOWS_AGENT_D3D_REGION_TEST") != "1" {
 		t.Skip("set WINDOWS_AGENT_D3D_REGION_TEST=1 on a Windows graphics device")
 	}
@@ -49,7 +64,7 @@ func TestD3DRegionTexture(t *testing.T) {
 			frame := capturedFrame{device: device, context3D: immediate, width: 1024, height: 128}
 			frame.monitor.HDR = hdr
 			frame.display.MaxLuminance = 800
-			if err := testSyntheticRegions(ctx, frame, shader); err != nil {
+			if err := testSyntheticTexture(ctx, frame, target.adapter, shader, test); err != nil {
 				return struct{}{}, fmt.Errorf("HDR=%t: %w", hdr, err)
 			}
 		}
@@ -60,7 +75,7 @@ func TestD3DRegionTexture(t *testing.T) {
 	}
 }
 
-func testSyntheticRegions(ctx context.Context, frame capturedFrame, shader unsafe.Pointer) error {
+func testSyntheticTexture(ctx context.Context, frame capturedFrame, adapter, shader unsafe.Pointer, test textureTest) error {
 	w, h := frame.width, frame.height
 	stride := w * 4
 	frame.pixelFormat = dxgiFormatB8G8R8A8UNorm
@@ -102,6 +117,10 @@ func testSyntheticRegions(ctx context.Context, frame capturedFrame, shader unsaf
 		return err
 	}
 	defer release(texture)
+	return test(ctx, syntheticTexture{frame: frame, adapter: adapter, texture: texture, shader: shader, ref: ref})
+}
+
+func testSyntheticRegions(ctx context.Context, frame capturedFrame, texture, shader unsafe.Pointer, ref *image.NRGBA) error {
 	if err := checkVideoPixels(frame, texture, shader, ref); err != nil {
 		return err
 	}

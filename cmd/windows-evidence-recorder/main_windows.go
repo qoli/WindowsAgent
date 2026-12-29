@@ -36,7 +36,7 @@ func main() {
 		os.Exit(1)
 	}
 }
-func run() error {
+func run() (runErr error) {
 	if len(os.Args) == 3 && os.Args[1] == "--check-pull-config" {
 		_, err := evidencepull.LoadRemote(os.Args[2])
 		return err
@@ -95,6 +95,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Registered before controller.Close so active recordings finish first.
+	defer func() {
+		if err := capturer.CloseVideo(); err != nil {
+			runErr = errors.Join(runErr, err)
+		}
+	}()
 	report.advance("controller")
 	recordingIndicator := recordingindicator.NewPublisher()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

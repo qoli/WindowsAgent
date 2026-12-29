@@ -20,6 +20,43 @@ excluded. A D3D11 shader provides native pixels for live readers and
 1920×1080 for recording and history, with HDR tone mapping where needed.
 Media Foundation writes H.264 MP4. This path makes no screenshot requests.
 
+### GPU readback
+
+The recorder keeps WGC and the D3D11 immediate context on one graphics
+thread per run. The first run also acquires a [COM multithreaded apartment
+reference](https://learn.microsoft.com/en-us/windows/win32/api/combaseapi/nf-combaseapi-coincrementmtausage).
+The recorder keeps that reference until the run controller has stopped.
+This avoids unloading the capture implementation while a background WGC
+thread is finishing. Each run still closes its session, frame pool and
+graphics resources and balances its own WinRT initialization.
+
+On D3D12-capable adapters the recorder sends the shader output to a normal
+priority COPY queue on that same adapter. This moves the full-size transfer
+off the D3D11 staging path. The two APIs share a texture per projection
+and a fence. A slot that needs both sizes submits both copies together.
+At 1920×1080 the two consumers share one immutable pixel slice.
+
+The COPY queue waits for the D3D11 shader fence on the GPU. The graphics
+thread checks a separate [completion fence](https://learn.microsoft.com/en-us/windows/win32/direct3d12/readback-data-using-heaps)
+before reading the mapped buffer or reusing its texture and command list.
+It copies only the visible bytes of each row into owned bottom-up BGRX.
+On an aborted run, GPU cleanup has a two-second budget. An outstanding
+copy prevents a new run from starting until it retires or the device is
+lost. A lost device is a terminal error.
+
+The source timing fields retain their original names. On this path
+`scaledMapUs` and `nativeMapUs` measure copying from an existing mapping.
+`convertUs` includes packing the rows. `readbackUs` measures elapsed time
+from submission through collection less that packing time, so it also
+includes owner-thread work and polling delays.
+
+The `wgc_video_stream_started` trace identifies `readback=d3d12_copy` or
+`readback=d3d11_staging`. The latter is selected at startup only when
+`D3D12CreateDevice` reports `DXGI_ERROR_UNSUPPORTED` or `E_NOINTERFACE`.
+That choice emits `wgc_video_copy_unsupported`. Other setup failures
+are reported, and the run never switches paths. The Capture Agent's
+request-driven worker and region reads retain their own D3D11 paths.
+
 ### Rates and backpressure
 
 | Consumer | Requested cadence | Delivery |
@@ -41,6 +78,9 @@ source tick at or after each nominal slot `second + floor(i × 10⁹ / r) ns`.
 This avoids drift and duplicate capture for rates such as 7 and 15. The
 recording keeps its nominal slot and the physical `source.captureSlot`.
 A higher target rate does not guarantee a new compositor frame at each tick.
+The two WGC buffers can already contain frames from an earlier part of the
+interval, particularly at startup or 1 Hz. Slot-to-callback latency measures
+delivery time. Use the compositor timestamp to evaluate image age separately.
 
 A fast reader cannot shorten the archive's sampling window. For example,
 with 1 FPS recording and 30 FPS live demand, the first 33 ms may yield no
@@ -408,6 +448,22 @@ was retained with `delayedFrames=1`. All eight assigned seconds had
 recorded frames and tap events. These are PC-loopback observations. They
 do not establish sustained throughput, network latency or inference performance.
 
+An isolated D3D12 COPY run on Windows build 26100 with an RTX 4070 Ti and
+a 2560×1440 HDR primary display delivered all 5,400 native slots at 30 FPS
+and all 180 whole-second projections. The 180-second test checked increasing
+WGC timestamps and pixel ownership in memory. Slot-to-callback latency was
+15.253 ms at the median, 30.008 ms at p99 and 33.376 ms at maximum. The first
+image was already 869 ms old on delivery. The largest interval between
+callbacks was 61.251 ms.
+
+In 73 one-second intervals, at least two GPU utilization samples were
+available and all read 100%. The longest consecutive stretch was five
+seconds. All 2,190 slots in those intervals arrived within 33.1 ms of
+their scheduled time. This measures the producer only. In three separate
+loopback streaming runs the producer filled 412 slots, including 112
+recording slots and 24 events, while the HTTP reader replaced 31 packets.
+The encoder received synthetic pixels for these archive checks.
+
 `TestSparseRecordingTiming` uses synthetic black and white frames on the
 native Media Foundation path. It checks whole-second contact sheet pixels
 after leading gaps for every integer rate from 1 through 30 FPS, plus
@@ -423,7 +479,8 @@ temporary stores and do not install or replace resident components.
 | `internal/evidencehttp` | `TestInteractiveEvidenceStream` with `-interactive-evidence-rules=<installed Rules root>`, `-interactive-recording-fps=<0 for default or 1–30>` and `-interactive-evidence-fps=<1–30>` |
 | `internal/runtimeacceptance` | `TestInteractiveEvidenceReaders` with `-windowsagent-bin=<candidate directory>`, `-interactive-evidence` and `-interactive-foreground=<observed executable>`. Supply the Evidence Recorder, Visual Log and Event Stream binaries. |
 | `internal/mfvideo` | `TestSparseRecordingTiming` with `WINDOWS_AGENT_MF_TIMELINE_TEST=1` uses synthetic pixels only. |
-| `internal/wgc` | `TestD3DRegionTexture` with `WINDOWS_AGENT_D3D_REGION_TEST=1` checks native SDR and HDR pixels on the graphics device. |
+| `internal/wgc` | With `WINDOWS_AGENT_D3D_REGION_TEST=1`, `TestD3DRegionTexture` checks synthetic SDR and HDR pixels. `TestD3DVideoCopy` compares four reusable COPY slots against D3D11 staging, including a padded row pitch, on a D3D12 adapter. |
+| `internal/wgc` | `TestWGCNative30FPSLive` with `WINDOWS_AGENT_WGC_30FPS_TEST=1` requires a continuously updating supported primary display. It checks 300 native frames and ten 1080p event projections over ten seconds, reports gaps and timing, and keeps the pixels in process. |
 
 ### Earlier acceptance
 

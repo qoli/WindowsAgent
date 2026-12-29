@@ -8,6 +8,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/qoli/WindowsAgent/internal/capture"
 	"github.com/qoli/WindowsAgent/internal/foreground"
 	"github.com/qoli/WindowsAgent/internal/videocapture"
 )
@@ -18,6 +19,7 @@ import (
 type videoPipeline struct {
 	ctx               context.Context
 	immediate, shader unsafe.Pointer
+	copies            *videoCopyQueue
 	consume           videocapture.Consumer
 	sequence          uint64
 	surfaces          [4]videoSurfaces
@@ -31,10 +33,39 @@ type videoRead struct {
 	started time.Time
 }
 
-func (p *videoPipeline) close() {
-	for i := range p.surfaces {
-		p.surfaces[i].close()
+const readbackTimeout = 2 * time.Second
+
+func (p *videoPipeline) close() error {
+	// A consumer can fail while later copies are still in flight. Finish
+	// their GPU work without calling the failed consumer again.
+	q := p.copies
+	var err error
+	if q != nil {
+		err = q.waitIdle(readbackTimeout)
 	}
+	retain := errors.Is(err, errCopyDrainTimeout)
+	for i := range p.surfaces {
+		s := &p.surfaces[i]
+		if retain {
+			// Retain only D3D12 resources on a hung queue. Never keep the
+			// consumer, frame slices, WGC session or D3D11 context alive.
+			for _, out := range []*shaderOutput{&s.native, &s.scaled} {
+				if out.target != nil && out.target.serial > q.completed {
+					q.retained = append(q.retained, out.target)
+					out.target = nil
+				}
+			}
+		}
+		s.close()
+	}
+	if q != nil {
+		if retain {
+			q.closeD3D11()
+		} else {
+			q.close()
+		}
+	}
+	return err
 }
 
 func (p *videoPipeline) available(tick videocapture.Tick) *videoSurfaces {
@@ -79,9 +110,16 @@ func (p *videoPipeline) submit(s *videoSurfaces, frame capturedFrame, tick video
 	} else {
 		out.ObservedAt, out.ForegroundExecutable, out.ForegroundPath, out.Source.PID = info.ObservedAt, info.ExecutableName, info.ExecutablePath, info.ProcessID
 	}
-	if err := s.submit(frame, p.shader, tick, out); err != nil {
+	dispatch := time.Now()
+	if err := s.dispatch(frame, p.shader, tick, out, p.copies); err != nil {
 		return p.gap(tick, "wgc_submit", err)
 	}
+	if err := s.submit(p.immediate, p.copies); err != nil {
+		// A failed queue submission may already have enqueued work. It
+		// cannot be turned into a recoverable gap with a reusable surface.
+		return capture.Failure("capture_readback_failed", "failed to submit Evidence GPU readback", err)
+	}
+	out.Source.DispatchUs = time.Since(dispatch).Microseconds()
 	p.sequence++
 	out.Sequence = p.sequence
 	s.busy = true
@@ -93,17 +131,17 @@ func (p *videoPipeline) pump() (bool, error) {
 	for len(p.pending) > 0 {
 		job := p.pending[0]
 		if s := job.surface; s != nil {
-			ready, err := s.ready(p.immediate)
+			ready, err := s.ready(p.immediate, p.copies)
 			if err != nil {
-				return false, err
+				return false, capture.Failure("capture_readback_failed", "failed to check Evidence GPU readback", err)
 			}
 			if !ready {
-				if time.Since(job.started) > 2*time.Second {
+				if time.Since(job.started) > readbackTimeout {
 					return false, errors.New("WGC Evidence GPU readback exceeded two seconds")
 				}
 				return true, nil
 			}
-			if err = s.collect(p.immediate, job.tick, job.sample.Frame); err != nil {
+			if err = s.collect(p.immediate, job.sample.Frame); err != nil {
 				job.sample = videocapture.Sample{ScheduledAt: job.tick.At, Stage: "wgc_readback", Err: err}
 			} else {
 				src := job.sample.Frame.Source

@@ -598,6 +598,10 @@ optional `recordingFps` from 1 through 30. A PC-local reader can subscribe to
 `GET /v1/evidence/runs/{runId}/stream?fps=15` for native pixels or request a
 short diagnostic history configured at run start. These requests share one
 WGC session. Visual Log and Reaction Actions retain their 1 Hz event tap.
+The recorder uses a [D3D12 COPY queue](docs/design/evidence-recorder-runtime.md#gpu-readback)
+for GPU readback on supported adapters and D3D11 staging on D3D11-only
+adapters. A requested cadence still depends on fresh compositor frames
+and reader throughput.
 
 For [on-demand native pull](docs/design/evidence-pull-transport.md), attach
 to a recording with `POST /v1/evidence/runs/{runId}/readers?fps=15`. GET the

@@ -79,6 +79,7 @@ var (
 type Capturer struct {
 	logger      *slog.Logger
 	captureGate chan struct{}
+	video       videoRuntime
 	sequence    atomic.Uint64
 	active      atomic.Int64
 	trace       atomic.Bool
@@ -339,7 +340,8 @@ func captureFullFrame(frame capturedFrame, request capture.Request) (capture.Res
 }
 
 // Run owns one persistent WGC session and samples its newest available frame
-// on a shared, variable-rate UTC schedule. It never enters the request-driven capture path.
+// on a shared, variable-rate UTC schedule. The owner calls CloseVideo after
+// all runs and their consumers have stopped.
 func (c *Capturer) Run(ctx context.Context, plan videocapture.Schedule, lifecycle videocapture.Lifecycle, consume videocapture.Consumer) error {
 	if ctx == nil || lifecycle == nil || consume == nil {
 		return errors.New("video stream context, lifecycle, and consumer are required")
@@ -353,7 +355,10 @@ func (c *Capturer) Run(ctx context.Context, plan videocapture.Schedule, lifecycl
 	case <-ctx.Done():
 		return nil
 	}
-	_, err := onWinRTThread(ctx, func() (struct{}, error) {
+	_, err := onWinRTThread(ctx, func() (_ struct{}, runErr error) {
+		if err := c.video.start(); err != nil {
+			return struct{}{}, err
+		}
 		supported, err := graphicsCaptureSupported()
 		if err != nil {
 			return struct{}{}, capture.Failure("capture_support_check_failed", "failed to query Windows Graphics Capture support", err)
@@ -414,6 +419,28 @@ func (c *Capturer) Run(ctx context.Context, plan videocapture.Schedule, lifecycl
 		if err = setBorderRequired(session, false); err != nil {
 			return struct{}{}, capture.Failure("capture_session_failed", "failed to disable the persistent evidence capture border", err)
 		}
+		videoShader, err := createRegionComputeShader(device)
+		if err != nil {
+			return struct{}{}, capture.Failure("capture_region_shader_failed", "failed to create the persistent video sampling shader", err)
+		}
+		defer release(videoShader)
+		copies, err := newVideoCopyQueue(target.adapter, device, context3D)
+		readback := "d3d12_copy"
+		if errors.Is(err, errCopyUnsupported) {
+			readback = "d3d11_staging"
+			c.logger.WarnContext(ctx, "wgc_video_copy_unsupported", "readback", readback, "reason", err)
+		} else if err != nil {
+			return struct{}{}, capture.Failure("capture_device_failed", "failed to create the video COPY queue", err)
+		}
+		pipeline := videoPipeline{immediate: context3D, shader: videoShader, copies: copies, ctx: ctx, consume: consume}
+		defer func() { runErr = c.video.finish(&pipeline, runErr) }()
+
+		// Check that the mandatory recording projection can actually be
+		// shared before advertising a running session. Native stays lazy.
+		base := capturedFrame{device: device, context3D: context3D, pixelFormat: pixelFormat, pixelFormatName: pixelFormatName, display: target.desc, monitor: monitor, width: int(size.Width), height: int(size.Height)}
+		if err := pipeline.surfaces[0].prepare(base, copies); err != nil {
+			return struct{}{}, capture.Failure("capture_readback_failed", "failed to prepare the Evidence recording surface", err)
+		}
 		if err = callHRESULT(session, 6); err != nil {
 			return struct{}{}, capture.Failure("capture_session_failed", "failed to start persistent WGC capture", err)
 		}
@@ -421,16 +448,9 @@ func (c *Capturer) Run(ctx context.Context, plan videocapture.Schedule, lifecycl
 			return struct{}{}, capture.Failure("capture_lifecycle_failed", "failed to publish the persistent evidence recording state", err)
 		}
 		defer lifecycle.Stop()
-		videoShader, err := createRegionComputeShader(device)
-		if err != nil {
-			return struct{}{}, capture.Failure("capture_region_shader_failed", "failed to create the persistent video sampling shader", err)
-		}
-		defer release(videoShader)
-		c.logCaptureLifecycle(ctx, "wgc_video_stream_started", "width", size.Width, "height", size.Height, "recording_fps", plan.RecordingFPS, "event_sync_hz", 1)
+		c.logCaptureLifecycle(ctx, "wgc_video_stream_started", "width", size.Width, "height", size.Height, "recording_fps", plan.RecordingFPS, "event_sync_hz", 1, "readback", readback)
 		defer c.logCaptureLifecycle(ctx, "wgc_video_stream_stopped")
 
-		pipeline := videoPipeline{immediate: context3D, shader: videoShader, ctx: ctx, consume: consume}
-		defer pipeline.close()
 		var lastStamp int64
 		err = plan.Walk(ctx, func(slot context.Context, tick videocapture.Tick) error {
 			gap := func(stage string, cause error) error { return pipeline.gap(tick, stage, cause) }
@@ -474,7 +494,9 @@ func (c *Capturer) Run(ctx context.Context, plan videocapture.Schedule, lifecycl
 			if monitor.Width < 1920 || monitor.Height < 1080 || monitor.Width*1080 != monitor.Height*1920 {
 				return gap("wgc_geometry", errors.New("Evidence requires a 16:9 primary display at least 1920x1080"))
 			}
-			captured := capturedFrame{frame: frame, device: device, context3D: context3D, pixelFormat: pixelFormat, pixelFormatName: pixelFormatName, display: target.desc, monitor: monitor, width: int(size.Width), height: int(size.Height)}
+			captured := base
+			captured.frame, captured.monitor = frame, monitor
+			captured.width, captured.height = monitor.Width, monitor.Height
 			out.Source = &videocapture.Source{CaptureSlot: tick.At, StartedAt: started.UTC(), SystemRelativeTime: stamp, Monitor: monitor.DeviceName, Width: monitor.Width, Height: monitor.Height, HDR: monitor.HDR, WaitUs: time.Since(started).Microseconds()}
 			return pipeline.submit(surface, captured, tick, out)
 		}, pipeline.pump)
@@ -1510,7 +1532,8 @@ func callHRESULTWith(object unsafe.Pointer, index int, args ...uintptr) error {
 
 func comMethod(object unsafe.Pointer, index int) uintptr {
 	vtable := *(*unsafe.Pointer)(object)
-	return (*[128]uintptr)(vtable)[index]
+	// Some of the later D3D11 interfaces extend past the first 128 slots.
+	return *(*uintptr)(unsafe.Add(vtable, uintptr(index)*unsafe.Sizeof(uintptr(0))))
 }
 
 func checkHRESULT(value uintptr, operation string) error {

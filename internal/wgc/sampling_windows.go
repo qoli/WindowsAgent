@@ -3,7 +3,6 @@
 package wgc
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"syscall"
@@ -22,6 +21,7 @@ type shaderInput struct {
 }
 type shaderOutput struct {
 	texture, view, constants, staging unsafe.Pointer
+	target                            *videoCopyTarget
 	width, height                     int
 }
 
@@ -35,6 +35,9 @@ func (out *shaderOutput) close() {
 	release(out.constants)
 	release(out.view)
 	release(out.texture)
+	if out.target != nil {
+		out.target.close()
+	}
 	*out = shaderOutput{}
 }
 
@@ -93,6 +96,32 @@ func (out *shaderOutput) open(frame capturedFrame, sourceWidth, sourceHeight, ou
 		return capture.Failure("capture_readback_failed", "failed to create the region output texture", err)
 	}
 
+	stagingDesc := outputDesc
+	stagingDesc.Usage = d3d11UsageStaging
+	stagingDesc.BindFlags = 0
+	stagingDesc.CPUAccessFlags = d3d11CPUAccessRead
+	if err := callHRESULTWith(
+		frame.device, 5,
+		uintptr(unsafe.Pointer(&stagingDesc)), 0, uintptr(unsafe.Pointer(&out.staging)),
+	); err != nil {
+		return capture.Failure("capture_readback_failed", "failed to create the region staging texture", err)
+	}
+
+	return out.bindShader(frame, sourceWidth, sourceHeight, outputWidth, outputHeight, video)
+}
+
+func (out *shaderOutput) openVideo(frame capturedFrame, width, height int, q *videoCopyQueue) error {
+	if q == nil {
+		return out.open(frame, frame.width, frame.height, width, height, true)
+	}
+	out.target = &videoCopyTarget{queue: q}
+	if err := out.target.open(width, height, &out.texture); err != nil {
+		return capture.Failure("capture_readback_failed", "failed to create the video COPY target", err)
+	}
+	return out.bindShader(frame, frame.width, frame.height, width, height, true)
+}
+
+func (out *shaderOutput) bindShader(frame capturedFrame, sourceWidth, sourceHeight, outputWidth, outputHeight int, video bool) error {
 	if err := callHRESULTWith(
 		frame.device, 8,
 		uintptr(out.texture), 0, uintptr(unsafe.Pointer(&out.view)),
@@ -128,17 +157,6 @@ func (out *shaderOutput) open(frame capturedFrame, sourceWidth, sourceHeight, ou
 		return capture.Failure("capture_region_shader_failed", "failed to create the region shader constants", err)
 	}
 
-	stagingDesc := outputDesc
-	stagingDesc.Usage = d3d11UsageStaging
-	stagingDesc.BindFlags = 0
-	stagingDesc.CPUAccessFlags = d3d11CPUAccessRead
-	if err := callHRESULTWith(
-		frame.device, 5,
-		uintptr(unsafe.Pointer(&stagingDesc)), 0, uintptr(unsafe.Pointer(&out.staging)),
-	); err != nil {
-		return capture.Failure("capture_readback_failed", "failed to create the region staging texture", err)
-	}
-
 	out.width, out.height = outputWidth, outputHeight
 	return nil
 }
@@ -158,10 +176,15 @@ func (out *shaderOutput) dispatch(frame capturedFrame, in *shaderInput, shader u
 	syscall.SyscallN(comMethod(frame.context3D, 68), uintptr(frame.context3D), 0, 1, uintptr(unsafe.Pointer(&nullView)), 0)
 	syscall.SyscallN(comMethod(frame.context3D, 69), uintptr(frame.context3D), 0, 0, 0)
 
-	syscall.SyscallN(comMethod(frame.context3D, 47), uintptr(frame.context3D), uintptr(out.staging), uintptr(out.texture))
+	if out.staging != nil {
+		syscall.SyscallN(comMethod(frame.context3D, 47), uintptr(frame.context3D), uintptr(out.staging), uintptr(out.texture))
+	}
 }
 
 func (out *shaderOutput) read(frame capturedFrame, consume func([]byte, int)) error {
+	if out.target != nil {
+		return out.target.read(consume)
+	}
 	outputWidth, outputHeight := out.width, out.height
 	var mapped mappedSubresource
 	if err := callHRESULTWith(
@@ -187,18 +210,12 @@ func (out *shaderOutput) read(frame capturedFrame, consume func([]byte, int)) er
 	return nil
 }
 
-// GPU scales/tone-maps both projections before either staging texture is
-// mapped. Copy the packed little-endian BGRX rows while the mapping is valid.
+// Copy the packed little-endian BGRX rows while the mapping is valid.
 func (out *shaderOutput) video(frame capturedFrame, src *videocapture.Source) ([]byte, error) {
 	var result []byte
 	err := out.read(frame, func(raw []byte, pitch int) {
 		t := time.Now()
-		row := out.width * 4
-		result = make([]byte, row*out.height)
-		for y := 0; y < out.height; y++ {
-			offset := (out.height - 1 - y) * row
-			copy(result[offset:offset+row], raw[y*pitch:y*pitch+row])
-		}
+		result = bottomUpVideo(raw, out.width, out.height, pitch)
 		src.ConvertUs += time.Since(t).Microseconds()
 	})
 	return result, err
@@ -206,38 +223,57 @@ func (out *shaderOutput) video(frame capturedFrame, src *videocapture.Source) ([
 
 type videoSurfaces struct {
 	busy           bool
+	outputs        videoOutputs
 	query          unsafe.Pointer
+	serial         uint64
 	in             shaderInput
 	scaled, native shaderOutput
 }
 
 func (v *videoSurfaces) close() {
 	release(v.query)
-	v.query = nil
 	v.native.close()
 	v.scaled.close()
 	v.in.close()
+	*v = videoSurfaces{}
 }
 
-func (v *videoSurfaces) submit(frame capturedFrame, shader unsafe.Pointer, tick videocapture.Tick, out *videocapture.Frame) error {
-	started := time.Now()
+func (v *videoSurfaces) prepare(frame capturedFrame, q *videoCopyQueue) error {
 	if v.in.width != frame.width || v.in.height != frame.height {
 		v.close()
 		if err := v.in.open(frame, frame.width, frame.height); err != nil {
 			v.close()
 			return err
 		}
-		if err := v.scaled.open(frame, frame.width, frame.height, 1920, 1080, true); err != nil {
+		if err := v.scaled.openVideo(frame, 1920, 1080, q); err != nil {
 			v.close()
 			return err
 		}
 	}
-	if v.query == nil {
+	if q == nil && v.query == nil {
 		// D3D11_QUERY_EVENT, no flags.
 		var desc [2]uint32
 		if err := callHRESULTWith(frame.device, 24, uintptr(unsafe.Pointer(&desc)), uintptr(unsafe.Pointer(&v.query))); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func (v *videoSurfaces) dispatch(frame capturedFrame, shader unsafe.Pointer, tick videocapture.Tick, out *videocapture.Frame, q *videoCopyQueue) error {
+	if err := v.prepare(frame, q); err != nil {
+		return err
+	}
+	v.outputs = selectVideoOutputs(tick, frame.width, frame.height, out)
+	if v.outputs.native && v.native.texture == nil {
+		if err := v.native.openVideo(frame, frame.width, frame.height, q); err != nil {
+			v.native.close()
+			out.NativeError = err.Error()
+			v.outputs.native = false
+		}
+	}
+	if !v.outputs.scaled && !v.outputs.native {
+		return nil // A native-only gap has no GPU work.
 	}
 	texture, err := openRegionSource(frame)
 	if err != nil {
@@ -245,39 +281,38 @@ func (v *videoSurfaces) submit(frame capturedFrame, shader unsafe.Pointer, tick 
 	}
 	defer release(texture)
 	v.in.copy(frame, texture, []capture.PixelRegion{{Width: frame.width, Height: frame.height}})
-	if needsScaled(tick, frame.width, frame.height) {
+	if v.outputs.scaled {
 		v.scaled.dispatch(frame, &v.in, shader)
 	}
-	needNative := tick.Live && (frame.width != 1920 || frame.height != 1080)
-	var nativeErr error
-	if needNative {
-		if frame.width > videocapture.MaxNativePixels/frame.height {
-			nativeErr = errors.New("native frame exceeds the Evidence live pixel budget")
-		} else if v.native.texture == nil {
-			nativeErr = v.native.open(frame, frame.width, frame.height, frame.width, frame.height, true)
-			if nativeErr != nil {
-				v.native.close()
-			}
-		}
-		if nativeErr == nil {
-			v.native.dispatch(frame, &v.in, shader)
-		}
+	if v.outputs.native {
+		v.native.dispatch(frame, &v.in, shader)
 	}
-	if nativeErr != nil {
-		out.NativeError = nativeErr.Error()
-	}
-	// End the event query after all copies. GetData polls without flushing.
-	syscall.SyscallN(comMethod(frame.context3D, 28), uintptr(frame.context3D), uintptr(v.query))
-	syscall.SyscallN(comMethod(frame.context3D, 111), uintptr(frame.context3D))
-	out.Source.DispatchUs = time.Since(started).Microseconds()
 	return nil
 }
 
-func needsScaled(tick videocapture.Tick, w, h int) bool {
-	return tick.NeedsVideo() || w == 1920 && h == 1080
+func (v *videoSurfaces) submit(immediate unsafe.Pointer, q *videoCopyQueue) error {
+	if q != nil {
+		var scaled, native *videoCopyTarget
+		if v.outputs.scaled {
+			scaled = v.scaled.target
+		}
+		if v.outputs.native {
+			native = v.native.target
+		}
+		value, err := q.submit(scaled, native)
+		v.serial = value
+		return err
+	}
+	// D3D11-only adapters use an event query after the staging copies.
+	syscall.SyscallN(comMethod(immediate, 28), uintptr(immediate), uintptr(v.query))
+	syscall.SyscallN(comMethod(immediate, 111), uintptr(immediate))
+	return nil
 }
 
-func (v *videoSurfaces) ready(immediate unsafe.Pointer) (bool, error) {
+func (v *videoSurfaces) ready(immediate unsafe.Pointer, q *videoCopyQueue) (bool, error) {
+	if q != nil {
+		return q.complete(v.serial)
+	}
 	hr, _, _ := syscall.SyscallN(comMethod(immediate, 29), uintptr(immediate), uintptr(v.query), 0, 0, 1)
 	if err := checkHRESULT(hr, "ID3D11DeviceContext.GetData"); err != nil {
 		return false, err
@@ -285,10 +320,10 @@ func (v *videoSurfaces) ready(immediate unsafe.Pointer) (bool, error) {
 	return uint32(hr) == 0, nil
 }
 
-func (v *videoSurfaces) collect(immediate unsafe.Pointer, tick videocapture.Tick, out *videocapture.Frame) error {
+func (v *videoSurfaces) collect(immediate unsafe.Pointer, out *videocapture.Frame) error {
 	frame := capturedFrame{context3D: immediate}
 	src := out.Source
-	if needsScaled(tick, src.Width, src.Height) {
+	if v.outputs.scaled {
 		started := time.Now()
 		var err error
 		out.Pixels, err = v.scaled.video(frame, src)
@@ -297,17 +332,15 @@ func (v *videoSurfaces) collect(immediate unsafe.Pointer, tick videocapture.Tick
 			return err
 		}
 	}
-	if tick.Live && out.NativeError == "" {
-		if src.Width == 1920 && src.Height == 1080 {
-			out.NativePixels = out.Pixels
-		} else {
-			started := time.Now()
-			var err error
-			out.NativePixels, err = v.native.video(frame, src)
-			src.NativeMapUs = time.Since(started).Microseconds()
-			if err != nil {
-				out.NativeError = err.Error()
-			}
+	if v.outputs.shared {
+		out.NativePixels = out.Pixels
+	} else if v.outputs.native {
+		started := time.Now()
+		var err error
+		out.NativePixels, err = v.native.video(frame, src)
+		src.NativeMapUs = time.Since(started).Microseconds()
+		if err != nil {
+			out.NativeError = err.Error()
 		}
 	}
 	return nil

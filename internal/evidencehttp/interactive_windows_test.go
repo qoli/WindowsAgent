@@ -67,6 +67,7 @@ func TestInteractiveEvidenceStream(t *testing.T) {
 	must(err)
 	w, err := wgc.New(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	must(err)
+	defer func() { must(w.CloseVideo()) }()
 	root := t.TempDir()
 	factory := evidence.EncoderFactoryFunc(func(path string, format evidence.VideoFormat) (evidence.SegmentEncoder, error) {
 		return mfvideo.NewEncoder(path, mfvideo.Format(format))
