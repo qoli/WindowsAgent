@@ -7,6 +7,34 @@ import (
 	"time"
 )
 
+func TestAutomaticPricingBitmap(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	now := time.Now()
+	offers := append(sampleOffers("chaos", 2, 5, 8, 10), sampleOffers("divine", 1, 1, 1, 1, 2)...)
+	step := referenceSteps()[0]
+	r := projectRound(step, appraisalRoundRequest{ID: "a", Round: 1}, Response{
+		Strategy: buyerStrategy, Total: 9, Window: 9, Offers: offers, SampledAt: now.Unix(),
+	}, map[string]float64{"chaos": .04})
+	c := (appraisalView{Rounds: []appraisalRound{r}}).card(Item{Name: "測試樣本", Base: "實用腰帶"}, "", "")
+	c.Source += "   ·   進階"
+	if !c.Notice || !strings.Contains(c.Price, " C") || !strings.Contains(c.Price, " D") ||
+		!strings.Contains(c.Detail, "0.5") || !strings.Contains(summaryLayout(c).caption, "不納入估值") {
+		t.Fatal("reference lost conditions, warning or native currencies", c)
+	}
+	s := Session{Rarity: "magic", Card: c, Until: now.Add(displayTime)}
+	for _, scale := range []int32{78, 100, 111, 165} {
+		file := ""
+		if scale == 111 {
+			file = "automatic-reference.png"
+		}
+		img := writeTestBitmap(t, s, scale, file, now)
+		if w, h := dimensions(s); w != panelW || h > 490 || img.Bounds().Dy() != int((canvas{pct: scale}).u(h)) {
+			t.Fatal("unexpected reference layout", w, h)
+		}
+	}
+}
+
 // Exercise the actual GDI font, suffixes, upper-bound glyph and a long
 // refinement on a memory bitmap. No input, hotkeys or visible window.
 func TestBuyerBitmap(t *testing.T) {

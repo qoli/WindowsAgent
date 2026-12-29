@@ -161,6 +161,11 @@ func (t priceTrace) report(event string, c Card) {
 		}
 		if v.ComparisonOnlyID != "" {
 			details["comparisonOnlyRequestId"] = v.ComparisonOnlyID
+			for _, r := range v.Rounds {
+				if r.RequestID == v.ComparisonOnlyID && r.Strategy == buyerStrategy {
+					details["strategy"] = buyerStrategy
+				}
+			}
 		}
 	}
 	if event == "response" && c.unitD > 0 && c.subtotalD > 0 {

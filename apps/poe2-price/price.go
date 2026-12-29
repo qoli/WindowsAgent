@@ -236,6 +236,7 @@ type Response struct {
 	Ranking   []affixRank     `json:"ranking,omitempty"`
 	Plan      []appraisalStep `json:"plan,omitempty"`
 	Reused    bool            `json:"reused,omitempty"`
+	BusyRetry bool            `json:"busyRetry,omitempty"`
 	SampledAt int64           `json:"sampledAt,omitempty"`
 	Cache     *cachedPrice
 	ID        string
@@ -298,7 +299,7 @@ func currencyName(s string) string {
 }
 func (r Response) price(it Item, blurb string) Card {
 	if r.Error != "" {
-		msg := map[string]string{"LOGIN": "交易登入已失效", "LIMIT": "交易查詢暫時限流", "MARKET": "交易查詢失敗", "REQUEST": "查詢條件無效", "CHALLENGE": "交易網站需要驗證"}[r.Error]
+		msg := map[string]string{"LOGIN": "交易登入已失效", "LIMIT": "交易查詢暫時限流", "TRADE_BUSY": "本機交易查詢忙碌", "MARKET": "交易查詢失敗", "REQUEST": "查詢條件無效", "CHALLENGE": "交易網站需要驗證"}[r.Error]
 		if msg == "" {
 			msg = "暫時無法連線市場"
 		}
@@ -441,6 +442,11 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 				}
 			case appraisalRequest:
 				r, err = decodeAppraisalPlan(data)
+				if err == nil && len(r.Plan) == 1 && r.Plan[0].Filters[0].Key == "ilvl" &&
+					(!question.Advanced || question.Source != "clipboard" || question.Rarity == "unique" ||
+						r.Plan[0].Filters[0].Min != question.Metrics["ilvl"]) {
+					return none, errors.New("item level does not match the verified copy")
+				}
 			case appraisalRoundRequest:
 				r, err = decodeAppraisalRound(data)
 			case cacheRequest:

@@ -241,6 +241,9 @@ func (e *Engine) refresh(ctx context.Context, it Item, progress func(Card)) Card
 			final = hint(it, "市集連線未回應", "請確認 Mac 上的查價服務正在執行")
 		} else {
 			details := map[string]any{"provider": "official", "requestId": token, "attempt": n + 1, "offers": reply.Offers, "total": reply.Total, "partial": reply.Partial, "error": reply.Error, "wait": reply.Wait}
+			if reply.BusyRetry {
+				details["busyRetry"] = true
+			}
 			if len(reply.Offers) > 0 && (e.Config.LogQuotes || req.exactProperties()) && e.exchangeMu.TryLock() {
 				e.exchanges["Currency"].addRates(details, reply.Offers)
 				e.exchangeMu.Unlock()

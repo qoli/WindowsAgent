@@ -343,9 +343,21 @@ class Ledger:
                 (d.get("reason") or d.get("price") or kind, status, check),
             )
         elif kind == "display":
+            # Keep old display outcomes stable on a JSONL replay. A v4
+            # reference has a displayed result but no valuation link.
+            reference = (
+                d.get("strategy") == "affix-weights-v4"
+                and d.get("smart") is True
+                and d.get("notice") is True
+                and not d.get("selectedRequestId")
+                and isinstance(d.get("comparisonOnlyRequestId"), str)
+                and ID.fullmatch(d["comparisonOnlyRequestId"])
+            )
             status = (
                 "cached"
                 if d.get("cachedFrom")
+                else "reference"
+                if reference
                 else "no_quote"
                 if d.get("notice")
                 else "priced"
@@ -423,8 +435,11 @@ class Ledger:
             "affix-weights-v1",
             "affix-weights-v2",
             "affix-weights-v3",
+            "affix-weights-v4",
         )
         offers = details.get("offers") or []
+        projection = details.get("projection", {})
+        comparison_only = details.get("comparisonOnly", False)
         sampled = details.get("sampledAt")
         reused = details.get("reused", False)
         if (
@@ -433,6 +448,8 @@ class Ledger:
             or not isinstance(offers, list)
             or len(offers) > (10 if spread else 5)
             or (not spread and strategy != "")
+            or not isinstance(projection, dict)
+            or type(comparison_only) is not bool
             or type(reused) is not bool
             or (
                 sampled is not None
@@ -503,7 +520,7 @@ class Ledger:
                     and sorted(set(ranks)) == ranks
                 ):
                     raise ValueError("invalid price sample ranks")
-            if strategy == "affix-weights-v3":
+            if strategy in ("affix-weights-v3", "affix-weights-v4"):
                 # Recompute from raw amounts and independently marked sellers,
                 # never from the display or an aggregate converted cap.
                 values = []
@@ -527,7 +544,11 @@ class Ledger:
                     ceiling, values[i] + (values[i + 1] - values[i]) * remainder / 4
                 )
 
-            band = tuple(quartile(q) for q in (1, 2, 3))
+            if not (
+                strategy == "affix-weights-v4"
+                and (comparison_only or projection.get("role") == "reference")
+            ):
+                band = tuple(quartile(q) for q in (1, 2, 3))
         self.db.execute(
             "INSERT INTO reviewed_rounds VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             (
@@ -580,6 +601,7 @@ class Ledger:
                    WHERE p.check_id=? AND p.request_id=? AND a.plan_id=?
                    AND p.provider='official' AND coalesce(p.error,'')='' AND p.partial=0
                    AND json_extract(p.details_json,'$.projection.role') IS NOT 'reference'
+                   AND coalesce(json_extract(p.details_json,'$.comparisonOnly'),0)=0
                    AND a.comparable>0 AND p.match_count>=a.comparable AND a.sampled_us IS NOT NULL""",
                 (check, wanted, plan),
             ).fetchall()
@@ -622,7 +644,7 @@ class Ledger:
              AND ((coalesce(provider,'') NOT LIKE '智能比價%' AND coalesce(provider,'') NOT LIKE '詞綴比價%') OR a.sampled_us BETWEEN ? AND ?)
              AND (coalesce(provider,'') NOT LIKE '詞綴比價%' OR EXISTS (
                  SELECT 1 FROM responses p WHERE p.event_id=s.response_id
-                 AND json_extract(p.details_json,'$.strategy')='affix-weights-v3'))
+                 AND json_extract(p.details_json,'$.strategy') IN ('affix-weights-v3','affix-weights-v4')))
              AND coalesce(rarity,'')<>'quest' AND price IS NOT NULL AND title IS NOT NULL
              ORDER BY display_us DESC,observed_us DESC,check_id DESC LIMIT 1""",
             (

@@ -8,7 +8,7 @@ import tempfile
 import time
 import unittest
 
-from history import Journals, recent, records
+from history import Journals, recent, recent_quotes, records
 from ledger import FILE, clipboard_key, micros, open_readonly
 from market_bridge import build, cached_price
 from portfolio import inspect, position, totals
@@ -407,6 +407,47 @@ class LedgerTests(unittest.TestCase):
         )
         self.reopen()
         self.assertEqual(self.one("select estimated_d from valued_snapshots"), (2,))
+
+    def test_automatic_reference_visible_in_history_never_valued_or_cached(self):
+        from appraisal import STRATEGY
+
+        display = self.smart_display(
+            provider="詞綴比價",
+            strategy=STRATEGY,
+            notice=True,
+            comparisonOnlyRequestId=uid(102),
+            price="物等參考  ·  1 E",
+        )
+        del display["details"]["selectedRequestId"]
+        self.add(
+            copy(1),
+            display,
+            self.spread_reply(
+                2,
+                strategy=STRATEGY,
+                projection={"role": "reference"},
+                comparisonOnly=True,
+                busyRetry=True,
+            ),
+        )
+        self.reopen()
+        self.assertEqual(
+            self.one(
+                "select outcome,price,estimated_d,response_id from valued_snapshots"
+            ),
+            ("reference", "物等參考  ·  1 E", None, None),
+        )
+        self.assertEqual(
+            self.one("select comparable,median_d from reviewed_rounds"), (7, None)
+        )
+        self.assertEqual(self.one("select count(*) from price_cache"), (0,))
+        self.assertEqual(self.one("select count(*) from offers"), (10,))
+        self.assertEqual(len(recent_quotes(self.root, 1)), 1)
+        self.assertFalse(
+            self.j.store.cached(
+                "Test", "clipboard", clipboard_key(RAW), micros(timestamp(10)), uid(10)
+            )["hit"]
+        )
 
     def test_spread_partial_rate_missing_reference_and_invalid_order(self):
         self.add(

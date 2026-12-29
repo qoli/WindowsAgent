@@ -9,6 +9,7 @@ from threading import Event
 import time
 
 from appraisal import (
+    CHARGE_RATES,
     NUMBER,
     PREFIX,
     STAT,
@@ -38,6 +39,7 @@ class Review:
     until: float
     expected: int = 1
     narrow: dict | None = None
+    has_comparable: bool = False
 
 
 def _modifiers(item):
@@ -143,9 +145,9 @@ class Comparison:
         self.spread = target.item.strategy == STRATEGY
         self.values = {r.key: r.value for r in target.item.rolls}
         self.rolls = {r.key: r for r in target.item.rolls}
-        self.fields = {
-            f["key"]: f["min"] for f in target.steps[target.expected - 1]["filters"]
-        }
+        step = target.steps[target.expected - 1]
+        self.fields = {f["key"]: f["min"] for f in step["filters"]}
+        self.reference = step.get("role") == "reference"
         # Extra-mod annotations depend on the reference item, not just on the
         # search. Never re-use an annotation for a different reference roll.
         self.cache_key = (
@@ -158,6 +160,7 @@ class Comparison:
             tuple(sorted((r.key, r.value, r.line) for r in target.item.rolls)),
             tuple((f["key"], f["min"]) for f in target.steps[0]["filters"]),
             target.steps[0].get("role"),
+            self.reference,
         )
 
     def exclusion(self, item):
@@ -171,6 +174,9 @@ class Comparison:
         require(str(item.get("rarity", "")).lower() == req["rarity"])
         if req["rarity"] == "unique":
             require(item.get("name") == req["name"])
+        if "ilvl" in self.fields:
+            level = item.get("ilvl")
+            require(type(level) is int and self.fields["ilvl"] <= level <= 100)
         extra = False
         seen = set()
         for key, text in _modifiers(item):
@@ -196,7 +202,7 @@ class Comparison:
         if missing:
             return "otherDomain"
         for key in required:
-            if self.rolls[key].source or "|" in key:
+            if self.rolls[key].source or "|" in key or key in CHARGE_RATES:
                 n = _number(item, key, flat=self.rolls[key].flat)
                 require(n is not None and n >= self.fields[key])
         return "extra" if extra else ""
@@ -204,7 +210,7 @@ class Comparison:
     def better(self, item):
         # Compare against the original, unrelaxed condition set, even when
         # the current round is broader. Never use unknown evidence as a cap.
-        if self.target.steps[0].get("role") == "reference":
+        if self.reference or len(self.fields) < len(self.target.steps[0]["filters"]):
             return False
         if any(r.source and r.key not in self.fields for r in self.rolls.values()):
             return False
@@ -241,18 +247,36 @@ class Comparison:
         t.expected += 1
         if not self.spread:
             return entry
-        # Never broaden a saturated set. Try one more already-approved
-        # constraint if available, otherwise keep the completed sample.
-        if entry["total"] > 100:
+        usable = any(
+            not (o.get("otherDomain") or o.get("extra") or o.get("repeat"))
+            for o in entry["offers"]
+        )
+        t.has_comparable |= usable
+        # A large hit count alone says nothing about the sampled items.
+        # A complete, entirely excluded sample still permits relaxation.
+        excluded = bool(entry["offers"]) and not usable
+        if self.reference and usable:
             t.steps = t.steps[: t.expected - 1]
-            if t.expected == 2 and t.narrow:
+        elif entry["total"] > 100 and not excluded:
+            t.steps = t.steps[: t.expected - 1]
+            if not self.reference and t.expected == 2 and t.narrow:
                 t.steps.append(t.narrow)
-            elif t.expected == 3 and t.steps[1].get("role") != "narrow":
+            elif (
+                not self.reference
+                and t.expected == 3
+                and t.steps[1].get("role") != "narrow"
+            ):
                 from buyers import tighten
 
                 middle = tighten(t.item, *t.steps)
                 if middle:
                     t.steps.append(middle)
+        if (
+            t.has_comparable
+            and t.expected <= len(t.steps)
+            and t.steps[t.expected - 1].get("role") == "reference"
+        ):
+            t.steps = t.steps[: t.expected - 1]
         result = {**entry, "strategy": STRATEGY}
         if t.expected <= len(t.steps):
             result["nextStep"] = t.steps[t.expected - 1]
@@ -410,9 +434,14 @@ class Planner:
                 unidentified=False,
                 filters=target.steps[req["round"] - 1]["filters"],
             )
-            payload = self.build_request(
-                question, {r.key: r.value for r in target.item.rolls}
-            )
+            bounds = {r.key: r.value for r in target.item.rolls}
+            if (
+                target.steps[req["round"] - 1].get("role") == "reference"
+                and target.item.advanced
+                and not target.item.unique
+            ):
+                bounds["ilvl"] = target.item.ilvl
+            payload = self.build_request(question, bounds)
             if target.item.strategy == STRATEGY:
                 payload.update(limit=10, sample="spread")
             call = Comparison(self, payload, target)

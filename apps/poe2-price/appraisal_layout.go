@@ -117,7 +117,7 @@ func (r appraisalRound) layout(primary bool) appraisalLayout {
 		if extra := r.Sampled - r.Comparable - r.Repeated - r.OtherDomain; extra > 0 {
 			label += fmt.Sprintf(" · 強詞 %d", extra)
 		}
-		if r.Comparable >= 5 && r.LowD == 0 {
+		if !r.ComparisonOnly && r.Comparable >= 5 && r.LowD == 0 {
 			label += " · 缺匯率"
 		}
 		if multi && r.largeAdjustment() {
@@ -134,6 +134,10 @@ func (r appraisalRound) layout(primary bool) appraisalLayout {
 		}
 	}
 	if r.Strategy == buyerStrategy {
+		if primary && r.Role == "reference" && r.Change == r.referenceLabel() {
+			// The first column already names the kind of reference.
+			label = strings.TrimLeft(strings.TrimPrefix(label, r.Change), " ·")
+		}
 		// A dropped-stat list can include '、'. Keep individual filters
 		// intact instead of treating the rest of the line as a price list.
 		l.conditions = wrapFields(label, r.Detail, limit)

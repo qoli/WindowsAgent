@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 )
 
-const buyerStrategy = "affix-weights-v3"
+const buyerStrategy = "affix-weights-v4"
 
 type affixRank struct {
 	Key   string `json:"key"`
@@ -48,6 +48,13 @@ func (r Response) validRanking() bool {
 	}
 	for _, s := range r.Plan {
 		for _, f := range s.Filters {
+			if f.Key == "ilvl" {
+				// Item level is a verified property, never a ranked affix.
+				if s.Role != "reference" || len(r.Plan) != 1 || len(s.Filters) != 1 || f.Min > 100 {
+					return false
+				}
+				continue
+			}
 			if seen[f.Key] <= 0 {
 				return false
 			}
@@ -58,6 +65,14 @@ func (r Response) validRanking() bool {
 
 func weaponMetric(k string) bool {
 	return k == "aps" || k == "crit" || k == "dps" || k == "pdps" || k == "edps"
+}
+
+func decimalMinimum(k string) bool {
+	switch k {
+	case "x731781020", "x1102738251", "x2200293569", "x185580205", "x1873752457":
+		return true
+	}
+	return weaponMetric(k)
 }
 
 type appraisalStep struct {
@@ -79,19 +94,28 @@ type appraisalRoundRequest struct {
 }
 
 // The receipt must name the next original step, a stricter extension, or a
-// midpoint between two already approved thresholds. No fourth round or
-// follow-up to a single-modifier reference is valid.
+// midpoint between two already approved thresholds. A reference can
+// continue only to the preapproved next step with no usable sample.
 func validContinuation(plan []appraisalStep, n int, r Response) bool {
 	next := r.NextStep
 	if next == nil {
 		return true
 	}
-	if n >= 2 || len(plan) == 0 || plan[0].Role == "reference" {
+	if n < 0 || n >= 2 || n >= len(plan) || r.Partial || r.Error != "" {
 		return false
 	}
-	if r.Total <= 100 {
-		return n+1 < len(plan) && next.Role == "" && next.Detail == plan[n+1].Detail &&
+	usable := slices.ContainsFunc(r.Offers, func(o Offer) bool {
+		return !o.Extra && !o.OtherDomain && !o.Repeat
+	})
+	if usable && (plan[n].Role == "reference" || next.Role == "reference") {
+		return false
+	}
+	if r.Total <= 100 || len(r.Offers) > 0 && !usable {
+		return n+1 < len(plan) && next.Role == plan[n+1].Role && next.Detail == plan[n+1].Detail &&
 			next.Change == plan[n+1].Change && slices.Equal(next.Filters, plan[n+1].Filters)
+	}
+	if plan[n].Role == "reference" {
+		return false
 	}
 	strict := plan[0].Filters
 	if n == 0 {
@@ -162,13 +186,34 @@ func decodeAppraisalPlan(data []byte) (Response, error) {
 	if len(r.Plan) < 1 || len(r.Plan) > 3 {
 		return Response{}, errors.New("invalid planning length")
 	}
-	for _, step := range r.Plan {
-		if !step.valid(r.Strategy == buyerStrategy) ||
-			step.Role != "" && (step.Role != "reference" || len(r.Plan) != 1 || len(step.Filters) != 1) {
+	for i, step := range r.Plan {
+		if !step.valid(r.Strategy == buyerStrategy) || step.Role != "" && step.Role != "reference" {
 			return Response{}, errors.New("invalid planning step")
+		}
+		if i > 0 && (step.Role == "reference" || r.Plan[i-1].Role == "reference") &&
+			!step.relaxes(r.Plan[i-1]) {
+			return Response{}, errors.New("invalid reference transition")
 		}
 	}
 	return r, nil
+}
+
+func (s appraisalStep) relaxes(previous appraisalStep) bool {
+	if s.Role != "reference" {
+		return false
+	}
+	prior := make(map[string]float64, len(previous.Filters))
+	for _, f := range previous.Filters {
+		prior[f.Key] = f.Min
+	}
+	changed := len(s.Filters) < len(previous.Filters)
+	for _, f := range s.Filters {
+		if f.Min > prior[f.Key] {
+			return false
+		}
+		changed = changed || f.Min < prior[f.Key]
+	}
+	return changed
 }
 
 func (step appraisalStep) valid(buyer bool) bool {
@@ -196,7 +241,7 @@ func (step appraisalStep) valid(buyer bool) bool {
 	}
 	seen := map[string]bool{}
 	for _, f := range step.Filters {
-		metric := buyer && weaponMetric(f.Key)
+		metric := buyer && decimalMinimum(f.Key)
 		if !buyer && sourceKey(f.Key) {
 			return false
 		}
@@ -224,7 +269,7 @@ func decodeAppraisalRound(data []byte) (Response, error) {
 		if r.Error != "" || r.SampledAt <= 0 || r.Window < 0 || r.Window > r.Total ||
 			r.Ranks == nil || len(r.Ranks) != min(10, r.Window) ||
 			(!r.Partial && len(r.Offers) != min(10, r.Total)) ||
-			r.NextStep != nil && (r.Partial || !r.NextStep.valid(true) || r.NextStep.Role == "reference") {
+			r.NextStep != nil && (r.Partial || !r.NextStep.valid(true)) {
 			return Response{}, errors.New("invalid spread sample")
 		}
 		last := 0

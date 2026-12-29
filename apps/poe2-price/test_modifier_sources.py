@@ -114,7 +114,9 @@ class ModifierSources(unittest.TestCase):
         glove["lines"].append(dict(kind="rune", text="+75最大生命"))
         steps = select(self.v, glove)
         self.assertEqual(fields(steps[0]), dict(core, r7=75))
-        self.assertTrue(all(set(core) <= fields(s).keys() for s in steps))
+        self.assertTrue(all(set(core) <= fields(s).keys() for s in steps[:2]))
+        self.assertEqual(fields(steps[2]), dict(x7=126, x8=14, r7=75))
+        self.assertEqual(steps[2]["role"], "reference")
         self.assertEqual(steps, select(self.v, dict(glove, lines=glove["lines"][::-1])))
 
     def test_only_pinned_matching_ids(self):
@@ -141,8 +143,8 @@ class ModifierSources(unittest.TestCase):
         self.v.categories["Test Quiver"] = "Quiver"
         self.v.bases["Test Quiver"] = ("accessory", "箭袋")
         steps = select(self.v, req(t.replace("#", "+51(41-60)"), base="Test Quiver"))
-        self.assertEqual(len(steps), 1)
-        self.assertEqual(steps[0]["role"], "reference")
+        self.assertTrue(all(step["role"] == "reference" for step in steps))
+        self.assertEqual([fields(step)["x2463230181"] for step in steps], [51, 48, 46])
         self.assertEqual(fields(steps[0]), {"x2463230181": 51})
 
     def test_prism_skill_needs_unambiguous_option_and_exact_listing_hash(self):

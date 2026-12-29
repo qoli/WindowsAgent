@@ -184,6 +184,9 @@ func (e *Engine) compare(ctx context.Context, it Item, target Request, plan Resp
 			"status": "securable", "sort": "price asc", "limit": 5, "request": target, "widened": step.Change, "conditions": step.Detail}
 		if buyer {
 			query["limit"], query["sample"], query["strategy"] = 10, "spread", buyerStrategy
+			if step.Role != "" {
+				query["role"] = step.Role
+			}
 		}
 		it.trace.event("query", query)
 		reply, err := e.exchange(ctx, id, q.At, q.League, q)
@@ -195,18 +198,22 @@ func (e *Engine) compare(ctx context.Context, it Item, target Request, plan Resp
 			details["strategy"] = buyerStrategy
 		}
 		if err == nil && reply.Error == "" && (reply.Strategy != plan.Strategy ||
-			buyer && (!validContinuation(plan.Plan, n, reply) || step.Role == "narrow" && reply.NextStep != nil)) {
+			buyer && (!validContinuation(plan.Plan, n, reply) || step.Role == "narrow" && reply.NextStep != nil ||
+				reply.NextStep != nil && reply.NextStep.Role == "reference" && selectedRound(view.Rounds) != nil)) {
 			err = errors.New("inconsistent appraisal strategy")
 		}
 		if err != nil {
 			view.Reason = transportCode(err)
 			details["reason"] = view.Reason
 			it.trace.event("failure", details)
-			view.Rounds = append(view.Rounds, projectRound(step, q, Response{Error: view.Reason, Strategy: plan.Strategy}, nil))
+			view.Rounds = append(view.Rounds, view.projectRound(step, q, Response{Error: view.Reason, Strategy: plan.Strategy}, nil))
 			return
 		}
 		details["total"], details["offers"], details["partial"] = reply.Total, reply.Offers, reply.Partial
 		details["error"], details["wait"], details["reused"] = reply.Error, reply.Wait, reply.Reused
+		if reply.BusyRetry {
+			details["busyRetry"] = true
+		}
 		if reply.SampledAt != 0 {
 			details["sampledAt"] = reply.SampledAt
 		}
@@ -221,11 +228,14 @@ func (e *Engine) compare(ctx context.Context, it Item, target Request, plan Resp
 		if reply.Error != "" {
 			reply.Strategy = plan.Strategy
 		}
-		row := projectRound(step, q, reply, rates)
+		row := view.projectRound(step, q, reply, rates)
 		details["comparable"] = row.Comparable
 		if buyer && reply.Error == "" {
 			details["window"], details["ranks"] = reply.Window, reply.Ranks
 			details["projection"] = row
+			if row.ComparisonOnly {
+				details["comparisonOnly"] = true
+			}
 		}
 		it.trace.event("response", details)
 		view.Rounds = append(view.Rounds, row)

@@ -6,6 +6,7 @@ search, arbitrary stat ID, or path from the PC. No listener or cookie export.
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
+from dataclasses import dataclass
 from datetime import datetime
 import fcntl
 import json
@@ -21,7 +22,7 @@ import tempfile
 import time
 import tty
 
-from appraisal import MAX_SOURCES, SOURCE_LABELS, domain_of, trade_stat
+from appraisal import CHARGE_RATES, MAX_SOURCES, SOURCE_LABELS, domain_of, trade_stat
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -201,7 +202,7 @@ def build(
         require(isinstance(f, dict) and set(f) == {"key", "min"})
         k, n = f["key"], f["min"]
         require(isinstance(k, str) and k not in seen)
-        decimal = reviewed is not None and k in WEAPON_FILTERS
+        decimal = reviewed is not None and (k in WEAPON_FILTERS or k in CHARGE_RATES)
         require(
             (type(n) is int or (decimal and type(n) is float and round(n, 3) == n))
             and 0 < n <= 50000
@@ -332,6 +333,14 @@ def market(payload, comparison=None, *, trial=None, wombgift=None):
                 + code
                 + (" " + bucket if bucket in ("fetch", "search") else "")
             )
+        if (
+            code == "TRADE_BUSY"
+            and "completedSearch" not in error
+            and "retryAfterSeconds" not in error
+            and "bucket" not in error
+        ):
+            # The shared trade ledger lock failed before any HTTP attempt.
+            return {"error": code}
         kind = (
             "LIMIT"
             if "RATE" in code or "COOLDOWN" in code
@@ -638,6 +647,16 @@ def cached_price(req, settings, journals):
     )
 
 
+@dataclass
+class MarketCall:
+    request: dict
+    payload: dict
+    comparison: object
+    task: object = None
+    retry_at: float = 0
+    cancelled: bool = False
+
+
 class MarketWorker:
     """One market call at a time, without delaying a new double-tap observation."""
 
@@ -647,10 +666,46 @@ class MarketWorker:
         self.next_market = 0
         self.limited_until = 0
 
+    def _start(self, call, now):
+        self.next_market = now + 3
+        self.active = call
+        call.task = self.executor.submit(
+            market,
+            call.payload,
+            call.comparison,
+            **{k: call.request[k] for k in ("trial", "wombgift") if k in call.request},
+        )
+
+    def cancel(self):
+        if self.active:
+            self.active.cancelled = True
+            if self.active.task is None:
+                self.active = None
+
     def poll(self, req, channel, now):
-        if not self.active or not self.active[1].done():
+        call = self.active
+        if not call:
             return
-        original, task, comparison = self.active
+        original, task, comparison = call.request, call.task, call.comparison
+        if req != original or now - original["at"] >= 15:
+            self.cancel()
+        if task is None:
+            # Nonblocking backoff. The exact same file must still be live
+            # on the poll that initiates the one permitted local-lock retry.
+            if call.cancelled or now < call.retry_at:
+                return
+            if now >= original["at"] + 13 or (
+                comparison and now >= comparison.target.until - 2
+            ):
+                self.active = None
+                if comparison:
+                    comparison.stop()
+                channel.reply(original, {"error": "TRADE_BUSY"})
+                return
+            self._start(call, now)
+            return
+        if not task.done():
+            return
         self.active = None
         try:
             result = task.result()
@@ -667,9 +722,22 @@ class MarketWorker:
         if result.get("wait"):
             self.limited_until = now + result["wait"]
         log(result.get("error", "sample " + str(len(result.get("offers", [])))))
-        if req == original and now - original["at"] < 15:
+        if not call.cancelled:
+            if result.get("error") == "TRADE_BUSY" and not call.retry_at:
+                retry_at = max(now + 0.4, self.next_market, self.limited_until)
+                if retry_at < original["at"] + 13 and (
+                    not comparison or retry_at < comparison.target.until - 2
+                ):
+                    call.task = None
+                    call.retry_at = retry_at
+                    self.active = call
+                    log("TRADE_BUSY retry pending")
+                    return
             if comparison is not None:
                 result = comparison.finish(result, now)
+            if call.retry_at:
+                # A cached sample must not re-report an earlier lock wait.
+                result = dict(result, busyRetry=True)
             channel.reply(original, result)
 
     def submit(self, req, payload, channel, now, comparison=None):
@@ -689,17 +757,7 @@ class MarketWorker:
             # Recheck the latest request on each pass. Never queue an obsolete
             # item behind a slow listing query.
             return False
-        self.next_market = now + 3
-        self.active = (
-            req,
-            self.executor.submit(
-                market,
-                payload,
-                comparison,
-                **{k: req[k] for k in ("trial", "wombgift") if k in req},
-            ),
-            comparison,
-        )
+        self._start(MarketCall(req, payload, comparison), now)
         return True
 
 
@@ -851,6 +909,7 @@ def _serve_locked(state, settings, bases, jewel_ids, variant_rows):
             except (OSError, TimeoutError):
                 log("SFTP disconnected")
             finally:
+                worker.cancel()
                 if planner:
                     planner.cancel()
                 if channel:

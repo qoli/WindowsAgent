@@ -8,7 +8,7 @@ import re
 import time
 import unicodedata
 
-STRATEGY = "affix-weights-v3"
+STRATEGY = "affix-weights-v4"
 INDEX_REVISION = "7df7e0d468a8b220b6aaeb7d6af0507bb4c1290d"
 PREFIX = {
     "explicit": "x",
@@ -60,6 +60,16 @@ _METRIC = {
     "res",
 }
 WEAPON_METRICS = {"crit", "aps", "dps", "pdps", "edps"}
+# Explicit, positive charge rates in the pinned vocabulary. These are not
+# percentages. Never turn a fractional rate into a zero or promote unrelated
+# decimal text (e.g. increased cast time) to a searchable minimum.
+CHARGE_RATES = {
+    "x731781020",  # flask
+    "x1102738251",  # life flask
+    "x2200293569",  # mana flask
+    "x185580205",  # charm
+    "x1873752457",  # charges per second
+}
 _GROUPS = {"weapon", "armour", "accessory", "jewel"}
 _SLOTS = {
     "Body Armour": "胸甲",
@@ -128,6 +138,10 @@ _LABELS = {
     "增加#%護甲值,閃避和能量護盾": "三防",
     "#最大生命": "生命",
     "#最大魔力": "魔力",
+    "藥劑每秒獲得#充能": "藥劑每秒充能",
+    "生命藥劑每秒獲得#充能": "生命藥劑每秒充能",
+    "魔力藥劑每秒獲得#充能": "魔力藥劑每秒充能",
+    "護符每秒獲得#充能": "護符每秒充能",
     "增加#%移動速度": "跑速",
     "增加#%暴擊傷害加成": "暴傷",
     "增加#%施法速度": "施速",
@@ -262,7 +276,11 @@ def _roll(index, text, group, category, domain="explicit"):
         return None
     level = "to Level of" in spec["ref"]
     flat = len(values) == 2
-    value = int(sum(values) / len(values))
+    key = PREFIX[domain] + stat.split("_")[-1]
+    if key in CHARGE_RATES and not flat and not values[0].is_integer():
+        value = values[0]
+    else:
+        value = int(sum(values) / len(values))
     if not value:
         return None
     label = _LABELS.get(template) or template.replace("增加", "").replace(
@@ -280,7 +298,7 @@ def _roll(index, text, group, category, domain="explicit"):
     for number in tokens:
         line = line.replace("#", number, 1)
     return Roll(
-        PREFIX[domain] + stat.split("_")[-1],
+        key,
         label,
         value,
         "%" if "#%" in template else "",
@@ -376,6 +394,8 @@ class Vocabulary:
                 for k, n in metrics.items()
             )
         )
+        if "ilvl" in metrics:
+            require(type(metrics["ilvl"]) is int and 1 <= metrics["ilvl"] <= 100)
         parsed = []
         for row in lines:
             require(isinstance(row, dict) and set(row) == {"kind", "text"})
@@ -483,7 +503,7 @@ def plan(item, table, deadline, cancelled):
 
     if cancelled.is_set() or time.monotonic() > deadline:
         raise TimeoutError("expired plan")
-    steps = buyer_plan(item, table) if item.rolls else []
+    steps = buyer_plan(item, table)
     if cancelled.is_set() or time.monotonic() > deadline:
         raise TimeoutError("late plan")
     return steps

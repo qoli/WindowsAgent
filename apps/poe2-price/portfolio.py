@@ -23,6 +23,7 @@ STATUSES = {
     "cancelled": "已取消",
     "cached": "沿用快取",
     "no_quote": "無報價",
+    "reference": "本次僅供參考",
     "pending": "等待回覆",
     "failed": "查詢失敗",
     "unsupported": "不支援",
@@ -149,7 +150,7 @@ def print_rows(rows, tabs, league, stash=False, show_ids=False):
         print("\n尚未登記倉庫位置，總值未知。")
     if not stash:
         print("查價紀錄按相同內容合併，可能含商店、背包和裝備。請勿加總當作庫存。")
-    print("裝備按最多五筆掛單折算中位數。僅供比價，實際成交價可能不同。\n")
+    print("裝備比價最多取十筆掛單。僅供參考的樣本不納入估值。\n")
     if not rows:
         print("沒有符合條件的紀錄。")
     for r in rows:

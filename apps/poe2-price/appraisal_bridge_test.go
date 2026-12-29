@@ -96,6 +96,9 @@ func TestSmartBridge(t *testing.T) {
 	if c.appraisal.SelectedRequestID != "" {
 		out["selectedRequestId"] = c.appraisal.SelectedRequestID
 	}
+	if c.appraisal.ComparisonOnlyID != "" {
+		out["comparisonOnlyRequestId"] = c.appraisal.ComparisonOnlyID
+	}
 	result, err := json.Marshal(out)
 	if err != nil || os.WriteFile(filepath.Join(dir, "result.json"), result, 0600) != nil {
 		t.Fatal("cannot write appraisal result")

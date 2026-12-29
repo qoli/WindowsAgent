@@ -19,6 +19,7 @@ type appraisalRound struct {
 	Repeated       int             `json:"repeated,omitempty"`
 	OtherDomain    int             `json:"otherDomain,omitempty"`
 	UnknownSellers int             `json:"unknownSellers,omitempty"`
+	ComparisonOnly bool            `json:"comparisonOnly,omitempty"`
 	RequestID      string          `json:"requestId"`
 	Attempt        int             `json:"attempt"`
 	Total          int             `json:"total"`
@@ -92,8 +93,13 @@ func bandAmount(n float64) string {
 }
 
 func projectRound(step appraisalStep, req appraisalRoundRequest, r Response, rates map[string]float64) appraisalRound {
+	return appraisalView{}.projectRound(step, req, r, rates)
+}
+
+func (v appraisalView) projectRound(step appraisalStep, req appraisalRoundRequest, r Response, rates map[string]float64) appraisalRound {
 	row := appraisalRound{appraisalStep: step, Attempt: req.Round, RequestID: req.ID, Total: r.Total,
-		Strategy: r.Strategy, Window: r.Window, Ranks: append([]int(nil), r.Ranks...),
+		ComparisonOnly: step.Role == "reference" || r.Strategy == buyerStrategy && len(step.Filters) < v.FullFilterCount,
+		Strategy:       r.Strategy, Window: r.Window, Ranks: append([]int(nil), r.Ranks...),
 		Sampled: len(r.Offers), SampledAt: r.SampledAt, Reused: r.Reused, Partial: r.Partial, Error: r.Error, Wait: r.Wait}
 	var comparable []Offer
 	for _, o := range r.Offers {
@@ -122,7 +128,7 @@ func projectRound(step appraisalStep, req appraisalRoundRequest, r Response, rat
 		row.Versions, row.Price = currencyQuotes(comparable, r.Strategy == buyerStrategy)
 		// A price in D is still needed by the ledger. It does not choose
 		// a display currency or supply missing samples for a native band.
-		if len(comparable) >= 5 {
+		if !row.ComparisonOnly && len(comparable) >= 5 {
 			if b, ok := sampleBand(comparable, r.Strategy == buyerStrategy, rates, true); ok {
 				row.LowD, row.MedianD, row.HighD = b.low, b.mid, b.high
 				row.CeilingD, row.Uncapped = b.ceiling, b.uncapped
@@ -198,6 +204,9 @@ func (r appraisalRound) refinement() bool {
 }
 
 func (r appraisalRound) prefer(best *appraisalRound) bool {
+	if (r.Role == "reference") != (best.Role == "reference") {
+		return r.Role != "reference"
+	}
 	// A narrow extension of a saturated query is optional. A sparse
 	// extension must not hide a complete original comparison.
 	if r.refinement() && r.depthTier() < best.depthTier() {
@@ -211,6 +220,26 @@ func (r appraisalRound) prefer(best *appraisalRound) bool {
 	}
 	return len(r.Filters) > len(best.Filters) ||
 		len(r.Filters) == len(best.Filters) && r.depthTier() > best.depthTier()
+}
+
+func (r appraisalRound) referenceLabel() string {
+	if r.Role != "reference" {
+		return "寬鬆參考"
+	}
+	panel := len(r.Filters) > 0
+	for _, f := range r.Filters {
+		if f.Key == "ilvl" {
+			return "物等參考"
+		}
+		panel = panel && (f.Key == "ar" || f.Key == "ev" || f.Key == "es")
+	}
+	if panel {
+		return "面板參考"
+	}
+	if len(r.Filters) == 1 {
+		return "單詞參考"
+	}
+	return "條件參考"
 }
 
 func (r appraisalRound) depthTier() int {
@@ -277,8 +306,18 @@ func (v appraisalView) card(it Item, progress, reference string) Card {
 		if chosen.Role == "reference" {
 			v.ComparisonOnlyID = chosen.RequestID
 			c.Notice = true
-			c.Price, c.Detail = "單詞參考  ·  "+chosen.Price, chosen.Detail
-			c.Note = "僅一條可核對的詞綴  ·  不納入估值"
+			label := chosen.referenceLabel()
+			c.Price, c.Detail = label+"  ·  "+chosen.Price, chosen.Detail
+			why := "僅比較列出的條件"
+			switch label {
+			case "物等參考":
+				why = "同底材與稀有度，未比較詞綴"
+			case "面板參考":
+				why = "只比較防禦面板"
+			case "單詞參考":
+				why = "只比較一條詞綴"
+			}
+			c.Note = why + "  ·  不納入估值"
 			return c
 		}
 		if len(chosen.Filters) < v.FullFilterCount {

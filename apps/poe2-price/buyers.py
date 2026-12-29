@@ -5,6 +5,7 @@ from itertools import combinations
 import math
 
 from appraisal import (
+    CHARGE_RATES,
     MAX_SOURCES,
     SOURCE_DETAIL_LIMIT,
     Roll,
@@ -193,6 +194,24 @@ def compatible(slot, rarity, roles, lines):
     return True
 
 
+def _required(item, ranks):
+    """Keep the same protected rolls even on a comparison-only search."""
+    mandatory = protected(item)
+    if item.unique:
+        return {i for i in mandatory if RANGE.search(item.rolls[i - 1].line)}
+    if any(rank.role in ("dps", "pdps") for rank in ranks.values()):
+        mandatory.update(
+            i for i, rank in ranks.items() if rank.role in ("dps", "pdps", "crit")
+        )
+    if item.group == "armour":
+        mandatory.update(
+            i
+            for i, r in enumerate(item.rolls, 1)
+            if ranks[i].role == "life" and r.template == "#最大生命"
+        )
+    return mandatory
+
+
 def candidates(item, table):
     """Constrain eligible groups first, then maximize weight within a single use."""
     by_id = dict(enumerate(item.rolls, 1))
@@ -204,18 +223,7 @@ def candidates(item, table):
     def score(i):
         return ranks[i].score
 
-    mandatory = protected(item)
-    if item.unique:
-        mandatory = {i for i in mandatory if RANGE.search(by_id[i].line)}
-    else:
-        if any(role(i) in ("dps", "pdps") for i in ranks):
-            mandatory.update(i for i in ranks if role(i) in ("dps", "pdps", "crit"))
-        if item.group == "armour":
-            mandatory.update(
-                i
-                for i in ranks
-                if role(i) == "life" and by_id[i].template == "#最大生命"
-            )
+    mandatory = _required(item, ranks)
     if len(mandatory) > 4 or any(not score(i) for i in mandatory):
         return (), None, None
     order = sorted(
@@ -293,7 +301,11 @@ def tighten(item, strict, relaxed):
         hi = original[key]
         require(0 < lo <= hi <= by_key[key].value)
         n = (lo + hi) / 2
-        middle[key] = round(n, 3) if key in WEAPON_METRICS else math.floor(n + 0.5)
+        middle[key] = (
+            round(n, 3)
+            if key in WEAPON_METRICS or key in CHARGE_RATES
+            else math.floor(n + 0.5)
+        )
     if middle == original or middle == mins:
         return None
     detail = _conditions([(by_key[k], n) for k, n in middle.items()])
@@ -318,11 +330,15 @@ def _minimum(r, stage):
         or r.template == "增加#%移動速度"
     ):
         return r.value
-    if r.key in _DAMAGE | _DEFENCE:
+    if stage == 3:
+        # Final comparison only, after the full combination failed.
+        # Leave room for a neighbouring life/defence tier on the same base.
+        factor = 0.80 if r.template == "#最大生命" or r.key in _DEFENCE else 0.85
+    elif r.key in _DAMAGE | _DEFENCE:
         factor = (1, 0.90, 0.85)[stage]
     else:
         factor = (1, 0.95, 0.90)[stage]
-    if r.key in WEAPON_METRICS:
+    if r.key in WEAPON_METRICS or r.key in CHARGE_RATES:
         return max(0.001, round(r.value * factor, 3))
     if r.value < 7:
         return r.value
@@ -361,7 +377,7 @@ def _source_groups(item, table, full):
     # with the same role as a prefix must not spend a second ordinary slot.
     indexes = [i for i in by_id if i not in ranks]
     base = replace(item, rolls=tuple(by_id[i] for i in indexes))
-    core, _, _ = candidates(base, table)
+    core, _, subset = candidates(base, table)
     if not core and not full:
         return (), ()
     ordinary = [indexes[i - 1] for i in core] or [i for i in full if i not in ranks]
@@ -388,6 +404,11 @@ def _source_groups(item, table, full):
     if not keep.intersection(required):
         keep.add(required[0])
     broad = tuple(ordinary + [i for i in required if i in keep])
+    if strict == broad and subset and not item.unique:
+        # All special effects are required. Use the already checked ordinary
+        # subset, retaining any partner protected by a source-qualified roll.
+        retained = {indexes[i - 1] for i in subset} | mandatory
+        broad = tuple(i for i in strict if i in retained or i in required)
     return strict, broad
 
 
@@ -407,13 +428,109 @@ def _source_plan(item, table, full, step):
             change = "不限" + "、".join(lost)
             if len(change) > 24:
                 change = f"放寬 {len(lost)} 項，僅供比較"
-            candidate = step(broad, 1, change)
+            drops_ordinary = any(
+                not item.rolls[i - 1].source for i in strict if i not in broad
+            )
+            candidate = step(broad, 3 if drops_ordinary else 1, change)
+            if drops_ordinary:
+                candidate["role"] = "reference"
         else:
             candidate = step(strict, stage, "微調" if stage == 1 else "放寬數值")
         if (
             candidate["filters"] != steps[-1]["filters"]
             and len(candidate["detail"]) <= SOURCE_DETAIL_LIMIT
         ):
+            steps.append(candidate)
+    return steps
+
+
+def _reference_plan(item, table, full, step):
+    """Related asks when the strict buyer rules cannot support an estimate."""
+    if item.unique:
+        return []
+    rolls = dict(enumerate(item.rolls, 1))
+    ranks = {i: table.rank(item, r) for i, r in rolls.items()}
+    required = _required(item, ranks)
+    sources = {i for i, r in rolls.items() if r.source}
+    if any(not ranks[i].score for i in sources | required):
+        return []
+    if len(sources) > MAX_SOURCES or len(required - sources) > 4:
+        return []
+    # Never discard a known domain to produce a simpler comparison.
+    required.update(sources)
+    advanced = item.advanced and 1 <= item.ilvl <= 100
+    order = sorted(ranks, key=lambda i: (-ranks[i].score, rolls[i].key))
+    main = [i for i in order if i in required or i in full]
+    if sources and set(main) <= sources:
+        ordinary = [i for i in order if i not in sources and ranks[i].score >= 50]
+        if not ordinary:
+            return []
+        main.insert(0, ordinary[0])
+    if not main:
+        # Visible numeric stats and actual defence totals remain useful
+        # without tier evidence. Require stronger evidence for a lone roll.
+        main = [
+            i
+            for i in order
+            if ranks[i].score >= (50 if advanced else 70)
+            and (advanced or item.group != "jewel")
+        ][:1]
+    if not main:
+        # No positive, approved modifier. Only a verified advanced copy
+        # can supply an item-level floor. Never ask for a bare base.
+        if not advanced:
+            return []
+        return [
+            dict(
+                role="reference",
+                change="物等參考",
+                detail=f"物等≥{item.ilvl}",
+                filters=[dict(key="ilvl", min=item.ilvl)],
+            )
+        ]
+
+    core = list(main)
+    if len(main) == 1:
+        key = main[0]
+        anchor = ranks[key].role
+        for i in order:
+            if i in main or not ranks[i].score:
+                continue
+            role = ranks[i].role
+            # Compare like panels together. An auxiliary attribute can
+            # refine a sceptre, but never qualify it for a numeric estimate.
+            if anchor == role == "defence":
+                main.append(i)
+                core.append(i)
+            elif advanced and (
+                item.slot == "權杖"
+                and anchor == "spirit"
+                and role in ("mana", "attributes", "regen")
+                or item.slot == "腰帶"
+                and {anchor, role} <= {"flask", "resist", "mana", "all_res"}
+                or item.group != "jewel"
+                and anchor == "mana"
+                and role in ("attributes", "resist", "regen")
+                or anchor == "defence"
+                and role == "attributes"
+                and ranks[i].tier in (1, 2)
+            ):
+                main.append(i)
+                break
+    if len(set(main) - sources) > 4:
+        return []
+    panel = all(rolls[i].key in _DEFENCE for i in main)
+    label = "面板參考" if panel else ("單詞參考" if len(main) == 1 else "條件參考")
+    steps = []
+    for group, stage, change in (
+        (main, 0, label),
+        (main, 1, "微調數值"),
+        (core, 2, "保留主詞" if core != main else "放寬數值"),
+    ):
+        candidate = dict(step(group, stage, change), role="reference")
+        if len(candidate["detail"]) > (SOURCE_DETAIL_LIMIT if sources else 80):
+            return []
+        if not steps or steps[-1]["filters"] != candidate["filters"]:
             steps.append(candidate)
     return steps
 
@@ -435,17 +552,30 @@ def buyer_plan(item, table):
             for r in item.rolls
         ):
             return []
-        return _source_plan(item, table, full, step)
+        steps = _source_plan(item, table, full, step)
+        if steps or full:
+            return steps
+        return _reference_plan(item, table, full, step)
 
-    if not full:
-        return []
+    if not full or (not item.unique and len(full) == 1):
+        return _reference_plan(item, table, full, step)
     first = step(full, 0, "原值")
-    if not item.unique and len(full) == 1:
-        # A single stat can be useful for comparison, not stash valuation.
-        return [dict(first, role="reference", change="單詞參考")]
     if more:
         first["narrow"] = dict(step(more, 0, "加條件"), role="narrow")
     steps = [first]
+    # With two conditions, keep the previous widest numeric match in
+    # round two and reserve the final slot for the stronger condition.
+    # The service authorizes that last slot only after no usable asks.
+    if len(full) == 2 and not item.unique:
+        required = _required(
+            item, {i: table.rank(item, r) for i, r in enumerate(item.rolls, 1)}
+        )
+        if required <= {full[0]}:
+            relaxed = step(full, 2, "放寬數值")
+            if first["filters"] != relaxed["filters"]:
+                steps.append(relaxed)
+            steps.append(dict(step(full[:1], 2, "保留主詞"), role="reference"))
+            return steps
     for stage in (1, 2):
         if stage == 2 and subset:
             lost = [item.rolls[i - 1].label for i in full if i not in subset]

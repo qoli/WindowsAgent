@@ -118,8 +118,8 @@ class Buyer(unittest.TestCase):
     def test_single_magic_jewel_only_ref_and_advanced(self):
         q = order("增加11(9-12)%陷阱傷害", rarity="magic", base="Test Jewel")
         steps = select(self.v, q, weight_table())
-        self.assertEqual(len(steps), 1)
-        self.assertEqual(steps[0]["role"], "reference")
+        self.assertEqual([fields(step) for step in steps], [{"x23": 11}, {"x23": 10}])
+        self.assertTrue(all(step["role"] == "reference" for step in steps))
         self.assertFalse(make_comparison(self.v, q).better({}))
         self.assertEqual(select(self.v, dict(q, rarity="rare"), weight_table()), [])
         blind = dict(

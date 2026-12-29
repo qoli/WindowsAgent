@@ -289,7 +289,7 @@ def recent_quotes(state, count, include_misses=False):
     try:
         rows = db.execute(
             """SELECT check_id,display_at,source,league FROM snapshots
-                       WHERE display_at IS NOT NULL AND (? OR outcome IN ('priced','cached'))
+                       WHERE display_at IS NOT NULL AND (? OR outcome IN ('priced','cached','reference'))
                        ORDER BY display_us DESC,check_id DESC LIMIT ?""",
             (int(include_misses), count),
         ).fetchall()
