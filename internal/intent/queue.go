@@ -169,7 +169,7 @@ func (q *queue) cancel(ps Profiles, only string) (batches, frames int, err error
 		if errors.Is(err, os.ErrNotExist) {
 			err = nil
 			continue
-		} // Desktop already claimed this batch.
+		} // The in-process forwarder already claimed this batch.
 		if err != nil {
 			break
 		}

@@ -18,6 +18,7 @@ import (
 	"unsafe"
 
 	"github.com/lxn/win"
+	"github.com/qoli/WindowsAgent/internal/codexremote"
 	"github.com/qoli/WindowsAgent/internal/foreground"
 	"github.com/qoli/WindowsAgent/internal/rules"
 	"github.com/qoli/WindowsAgent/internal/screenosd"
@@ -98,6 +99,7 @@ func (n *native) Current(p Press) bool {
 }
 
 type status struct {
+	Remote       remoteStatus `json:"remote"`
 	Queue        QueueStatus  `json:"queue"`
 	CaptureMs    int64        `json:"captureMs,omitempty"`
 	OSD          presentation `json:"osd"`
@@ -126,6 +128,8 @@ func (i inactiveWindow) matches(h win.HWND, now time.Time) bool {
 }
 
 type listener struct {
+	remote                           *forwarder
+	offered                          string
 	queue                            *queue
 	held                             *keyDecision
 	waitForUp, menuOpen, queueFailed bool
@@ -135,20 +139,20 @@ type listener struct {
 	restored                         *Batch
 	serial                           uint64
 	overlay                          *overlay
-	nextAnswer                       time.Time
-	native                           *native
-	window, focus                    win.HWND
-	inactive                         inactiveWindow
-	owner                            foreground.Identity
-	profiles                         Profiles
-	profile                          Profile
-	icon                             win.NOTIFYICONDATA
-	nextRead, retry, nextWrite       time.Time
-	keys                             chan Press
-	notices                          chan Notice
-	done                             chan error
-	status                           status
-	dirty                            bool
+
+	native                     *native
+	window, focus              win.HWND
+	inactive                   inactiveWindow
+	owner                      foreground.Identity
+	profiles                   Profiles
+	profile                    Profile
+	icon                       win.NOTIFYICONDATA
+	nextRead, retry, nextWrite time.Time
+	keys                       chan Press
+	notices                    chan Notice
+	done                       chan error
+	status                     status
+	dirty                      bool
 }
 
 func (l *listener) state(name string) {
@@ -173,9 +177,9 @@ func (l *listener) release() {
 func (l *listener) follow(now time.Time) {
 	h := win.GetForegroundWindow()
 	if !now.Before(l.nextRead) {
-		profiles, err := ReadProfiles(l.native.dir)
+		profiles, policy, err := Policy(l.native.dir)
 		l.nextRead = now.Add(500 * time.Millisecond)
-		if err != nil {
+		if err != nil || policy != l.remote.binding.Policy {
 			profiles = nil
 		}
 		if !slices.Equal(l.profiles, profiles) {
@@ -290,9 +294,13 @@ func (l *listener) writeStatus(now time.Time) {
 		return
 	}
 	if l.dirty {
-		tip := fmt.Sprintf("F9 · %s · %s · 右鍵管理", l.status.Registration, l.status.Queue.label())
+		remote := l.status.Remote.State
+		if l.status.Remote.Paused {
+			remote = "已暫停"
+		}
+		tip := fmt.Sprintf("F9 · %s · Remote %s · %s · 右鍵管理", l.status.Registration, remote, l.status.Queue.label())
 		clear(l.icon.SzTip[:])
-		copy(l.icon.SzTip[:], utf16.Encode([]rune(tip)))
+		copy(l.icon.SzTip[:len(l.icon.SzTip)-1], utf16.Encode([]rune(tip)))
 		win.Shell_NotifyIcon(win.NIM_MODIFY, &l.icon)
 	}
 	l.nextWrite = now.Add(10 * time.Second)
@@ -384,7 +392,15 @@ func (l *listener) wnd(h win.HWND, m uint32, w, v uintptr) uintptr {
 }
 
 // Listen runs on the caller's locked Windows message thread.
-func Listen(dir, ruleRoot string) error {
+func Listen(dir, ruleRoot string, controller *codexremote.Controller) error {
+	_, policy, err := Policy(dir)
+	if err != nil {
+		return err
+	}
+	binding := controller.Binding()
+	if controller.State() != "enrolled" || binding.Policy != policy {
+		return codexremote.Code("remote_binding_required")
+	}
 	if ok, _, e := user.NewProc("SetThreadDpiAwarenessContext").Call(^uintptr(3)); ok == 0 {
 		return fmt.Errorf("DPI context: %w", e)
 	}
@@ -405,7 +421,17 @@ func Listen(dir, ruleRoot string) error {
 	if err != nil {
 		return fmt.Errorf("initialize F9 queue: %w", err)
 	}
-	l := &listener{native: n, queue: q, keys: make(chan Press, Limit), notices: make(chan Notice, 8), done: make(chan error, 1), status: status{Version: Version, PID: os.Getpid(), OSD: presentation{Phase: "idle"}}}
+	remote, err := newForwarder(journal, binding, func(ctx context.Context) (conversation, error) {
+		c, err := controller.Connect(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return c, nil
+	})
+	if err != nil {
+		return err
+	}
+	l := &listener{remote: remote, native: n, queue: q, keys: make(chan Press, Limit), notices: make(chan Notice, 8), done: make(chan error, 1), status: status{Version: Version, PID: os.Getpid(), OSD: presentation{Phase: "idle"}}}
 	if b := journal.last(); b != nil && b.State == "ready" {
 		copy := *b
 		l.restored = &copy
@@ -433,14 +459,20 @@ func Listen(dir, ruleRoot string) error {
 			win.PostMessage(l.window, win.WM_CLOSE, 0, 0)
 		}
 	}()
-	log.Print("windows-intent-v1 listening")
+	ctx, stop := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); remote.run(ctx) }()
+	log.Print("windows-intent listening remote=v3 mode=steer")
 	pumpErr := screenosd.PumpMessages()
+	stop()
 	close(l.keys)
 	for {
 		select {
 		case n := <-l.notices:
 			l.status.Last = n
 		case e := <-l.done:
+			<-stopped
+			l.status.Remote.State = "stopped"
 			l.state("stopped")
 			l.writeStatus(time.Now())
 			return errors.Join(pumpErr, e)

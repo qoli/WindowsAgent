@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 
 	"github.com/lxn/win"
+	"github.com/qoli/WindowsAgent/internal/codexremote"
 	"github.com/qoli/WindowsAgent/internal/intent"
 	"github.com/qoli/WindowsAgent/internal/rulefs"
 )
@@ -23,7 +24,7 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) != 1 {
+	if len(os.Args) > 2 {
 		os.Exit(2)
 	}
 	local := os.Getenv("LOCALAPPDATA")
@@ -33,6 +34,9 @@ func main() {
 	dir, err := rulefs.EnsureDir(local, "WindowsIntent")
 	if err != nil {
 		os.Exit(1)
+	}
+	if len(os.Args) == 2 {
+		os.Exit(manage(dir, os.Args[1]))
 	}
 	lock, err := rulefs.Lock(dir, "instance.lock", true, false)
 	if err != nil {
@@ -58,7 +62,18 @@ func main() {
 	}
 	log.Printf("start pid=%d", os.Getpid())
 	defer log.Print("intent exited")
-	if err = intent.Listen(dir, filepath.Join(local, "gameGuide", "windows-capture-agent", "Rules")); err != nil {
+	root, err := rulefs.EnsureDir(dir, "F9")
+	if err != nil {
+		log.Print("intent_directory_unavailable")
+		os.Exit(1)
+	}
+	controller, err := codexremote.Open(root)
+	if err != nil {
+		log.Print(codexremote.ErrorCode(err))
+		os.Exit(1)
+	}
+	defer controller.Close()
+	if err = intent.Listen(root, filepath.Join(local, "gameGuide", "windows-capture-agent", "Rules"), controller); err != nil {
 		log.Printf("stopped: %v", err)
 		os.Exit(1)
 	}

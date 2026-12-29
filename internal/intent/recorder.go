@@ -173,6 +173,14 @@ func (w *recorder) add(p Press, o Observation, observationErr error) error {
 	if err := w.store.append(w.batch, o.Frame, o.Data); err != nil {
 		return err
 	}
+	if last := w.store.last(); last == nil || last.ID != w.batch.ID {
+		// All 90 retained frames are in flight. Never publish a partial
+		// comparison if space becomes available inside the same burst.
+		w.failed = true
+		log.Printf("batch=%s retention_full", w.batch.ID)
+		w.report("failed")
+		return nil
+	}
 	log.Printf("batch=%s observed_ms=%d committed_ms=%d", w.batch.ID, o.Frame.Observed-o.Frame.Pressed, time.Since(p.At).Milliseconds())
 	w.report("collecting")
 	return nil

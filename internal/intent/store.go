@@ -1,5 +1,4 @@
-// Package intent owns the F9 snapshot journal. Only the Mac knows which
-// conversation and prompt correspond to an opaque local profile ID.
+// Package intent owns the Windows F9 snapshot journal, forwarder and display.
 package intent
 
 import (
@@ -14,6 +13,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -30,11 +30,14 @@ const (
 )
 
 type Profile struct {
-	Version    int    `json:"version"`
-	Enabled    bool   `json:"enabled"`
-	Route      string `json:"route"`
-	Executable string `json:"executable"`
-	Path       string `json:"path"`
+	Version    int           `json:"version"`
+	Enabled    bool          `json:"enabled"`
+	Route      string        `json:"route"`
+	Executable string        `json:"executable"`
+	Path       string        `json:"path"`
+	Prompt     string        `json:"prompt,omitempty"`
+	OSD        DisplayPolicy `json:"osd,omitempty"`
+	VisualLog  bool          `json:"visualLog,omitempty"`
 }
 
 // Profiles is the set of explicitly enrolled executable paths. Older
@@ -46,7 +49,7 @@ func ReadProfiles(dir string) (Profiles, error) {
 		Profile
 		Additional []Profile `json:"additional,omitempty"`
 	}
-	if err := rulefs.ReadJSON(filepath.Join(dir, "profile.json"), 16384, &file); err != nil {
+	if err := rulefs.ReadJSON(filepath.Join(dir, "profile.json"), 128<<10, &file); err != nil {
 		return nil, err
 	}
 	profiles := append(Profiles{file.Profile}, file.Additional...)
@@ -116,12 +119,13 @@ type Frame struct {
 }
 
 type Batch struct {
-	ID     string         `json:"id"`
-	Route  string         `json:"route"`
-	Rule   rules.Identity `json:"rule"`
-	PID    uint32         `json:"pid"`
-	State  string         `json:"state"`
-	Frames []Frame        `json:"frames"`
+	Binding string         `json:"binding,omitempty"`
+	ID      string         `json:"id"`
+	Route   string         `json:"route"`
+	Rule    rules.Identity `json:"rule"`
+	PID     uint32         `json:"pid"`
+	State   string         `json:"state"`
+	Frames  []Frame        `json:"frames"`
 }
 
 type Index struct {
@@ -145,7 +149,7 @@ func (i Index) validate() error {
 	ids := make(map[string]bool)
 	count := 0
 	for n, b := range i.Batches {
-		if !validID(b.ID) || ids[b.ID] || !validID(b.Route) || b.PID == 0 || b.Rule.Validate() != nil || len(b.Frames) == 0 {
+		if (b.Binding != "" && !validID(b.Binding)) || !validID(b.ID) || ids[b.ID] || !validID(b.Route) || b.PID == 0 || b.Rule.Validate() != nil || len(b.Frames) == 0 {
 			return errors.New("invalid intent batch")
 		}
 		ids[b.ID] = true
@@ -172,8 +176,12 @@ func (i Index) validate() error {
 // One writer. A flushed image precedes its index entry. A dropped image is
 // removed only after the new index is visible. Never infer a batch from files.
 type Store struct {
-	dir   string
-	index Index
+	// Reservation and retention must agree on the same immutable batch.
+	// Never hold this lock over network I/O.
+	guard   sync.Mutex
+	binding string
+	dir     string
+	index   Index
 }
 
 func Open(dir string) (*Store, error) {
@@ -268,7 +276,10 @@ func (s *Store) append(batch Batch, frame Frame, data []byte) error {
 		return err
 	}
 
+	s.guard.Lock()
+	defer s.guard.Unlock()
 	if last := s.last(); last == nil || last.ID != batch.ID {
+		batch.Binding = s.binding
 		batch.State = "open"
 		s.index.Batches = append(s.index.Batches, batch)
 	}
@@ -279,18 +290,36 @@ func (s *Store) append(batch Batch, frame Frame, data []byte) error {
 		total += len(entry.Frames)
 	}
 	if total > Limit {
-		old := &s.index.Batches[0]
+		// In-flight paths must remain readable. Expire the first unpinned
+		// comparison instead, even when that is the new open burst.
+		i := 0
+		for ; i < len(s.index.Batches)-1; i++ {
+			id := s.index.Batches[i].ID
+			pinned, err := s.pinned(id)
+			if err != nil {
+				return err
+			}
+			if !pinned {
+				break
+			}
+		}
+		old := &s.index.Batches[i]
 		old.Frames = old.Frames[1:]
 		// Never deliver the tail of an evicted comparison as a new request.
 		old.State = "expired"
 		if len(old.Frames) == 0 {
-			s.index.Batches = s.index.Batches[1:]
+			s.index.Batches = append(s.index.Batches[:i], s.index.Batches[i+1:]...)
 		}
 	}
 	if err = s.publish(); err != nil {
 		return err
 	}
 	if total > Limit {
+		if s.binding != "" {
+			if err = s.pruneDeliveryFiles(); err != nil {
+				return err
+			}
+		}
 		return s.prune()
 	}
 	return nil
@@ -310,5 +339,85 @@ func sharingRetry(write func() error, windows bool) error {
 	}
 }
 func publishJSON(name string, value any) error {
-	return sharingRetry(func() error { return rulefs.WriteJSON(name, value) }, runtime.GOOS == "windows")
+	return publishMetadata(name, runtime.GOOS == "windows", func() error { return rulefs.WriteJSON(name, value) })
+}
+
+// Windows can briefly deny FileRenameInfoEx on a writable, existing index
+// during a burst. Only that failed pre-commit replacement is safe to repeat.
+// An open, flush, permission or marker failure must keep its original meaning.
+func publishMetadata(name string, windows bool, write func() error) error {
+	err := sharingRetry(write, windows)
+	if !windows || err == nil {
+		return err
+	}
+	delays := []time.Duration{10 * time.Millisecond}
+	if filepath.Base(name) == "index.json" {
+		// The recorder owns the index outside the GUI thread. Native burst
+		// tests also found longer denials around 600 ms. Keep the total
+		// delay below the 750 ms observation budget and fail if still denied.
+		delays = append(delays, 40*time.Millisecond, 160*time.Millisecond, 440*time.Millisecond)
+	}
+	for i, delay := range delays {
+		if !deniedReplacement(err, name) {
+			return err
+		}
+		time.Sleep(delay)
+		err = write()
+		log.Printf("intent_metadata_replace_denied index=%t attempt=%d delay_ms=%d recovered=%t", filepath.Base(name) == "index.json", i+1, delay.Milliseconds(), err == nil)
+		if err == nil {
+			break
+		}
+	}
+	return err
+}
+
+func deniedReplacement(err error, name string) bool {
+	var link *os.LinkError
+	if !errors.As(err, &link) || !errors.Is(link.Err, syscall.Errno(5)) ||
+		link.New != name || filepath.Dir(link.Old) != filepath.Dir(name) || !strings.HasPrefix(filepath.Base(link.Old), ".pending-") {
+		return false
+	}
+	info, statErr := os.Lstat(name)
+	return statErr == nil && info.Mode().IsRegular() && info.Mode().Perm()&0200 != 0
+}
+
+// Keep receipt and follow-up storage bounded by the same journal as the
+// snapshots. Only remove artifacts in our own exact naming scheme.
+func (s *Store) pruneDeliveryFiles() error {
+	retained := make(map[string]bool)
+	for _, b := range s.index.Batches {
+		retained[b.ID] = true
+	}
+	for _, sub := range []string{"receipts", "watch"} {
+		dir := filepath.Join(s.dir, sub)
+		if err := ruleinventory.Directory(dir); err != nil {
+			return err
+		}
+		files, err := os.ReadDir(dir)
+		if err != nil {
+			return err
+		}
+		for _, file := range files {
+			if !file.Type().IsRegular() {
+				continue
+			}
+			name := file.Name()
+			if sub == "watch" {
+				name = strings.TrimSuffix(name, ".part")
+			}
+			id, ok := strings.CutSuffix(name, ".json")
+			if sub == "watch" && !ok {
+				var image string
+				id, image, ok = strings.Cut(name, "-")
+				ok = ok && strings.HasSuffix(image, ".jpg") && validID(strings.TrimSuffix(image, ".jpg"))
+			}
+			if !ok || !validID(id) || retained[id] {
+				continue
+			}
+			if err = sharingRetry(func() error { return os.Remove(filepath.Join(dir, file.Name())) }, runtime.GOOS == "windows"); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	return nil
 }

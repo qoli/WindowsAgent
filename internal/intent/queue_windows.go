@@ -70,7 +70,7 @@ func (l *listener) cancelWaiting(id string, now time.Time) {
 	log.Printf("queue_cancel batches=%d frames=%d", n, frames)
 }
 
-// A queue update is independent of the answer mailbox. In particular,
+// A queue update is independent of the current answer. In particular,
 // cancelling everything waiting does not terminate a turn already sent.
 func (l *listener) pollQueue(now time.Time, force bool) {
 	if l.queue == nil {
@@ -91,6 +91,17 @@ func (l *listener) pollQueue(now time.Time, force bool) {
 		return
 	}
 	l.queueFailed = false
+	if l.offered != q.snapshot.Revision {
+		l.offered = q.snapshot.Revision
+		l.remote.offer(q)
+	}
+	status := *l.remote.status.Load()
+	status.Paused = l.remote.paused.Load()
+	if status != l.status.Remote {
+		l.status.Remote = status
+		log.Printf("remote state=%s batch=%s stage=%s error=%s paused=%t", status.State, status.Batch, status.Stage, status.Error, status.Paused)
+		l.dirty = true
+	}
 	next, _ := q.summary(l.profiles)
 	if next != l.status.Queue {
 		l.status.Queue = next
@@ -117,6 +128,16 @@ func (l *listener) pollQueue(now time.Time, force bool) {
 		banner = next.label() + "    " + hint
 	} else if next.Dispatching > 0 || (next.Answering > 0 && l.overlay == nil) {
 		banner = next.label()
+	}
+	if banner != "" && !now.Before(l.flashUntil) {
+		switch {
+		case status.Paused:
+			banner = "已暫停傳送    " + banner
+		case status.State == "uncertain":
+			banner = "投遞待核對，未重送    " + banner
+		case status.Error != "":
+			banner = "Remote · " + status.Error + "    " + banner
+		}
 	}
 	l.setBanner(banner)
 }
@@ -156,16 +177,24 @@ const (
 	menuDismiss = 1
 	menuClear   = 2
 	menuQuit    = 3
+	menuPause   = 4
 	menuFirst   = 100
 )
 
-func queueMenu(count QueueStatus, pending []Batch) (win.HMENU, error) {
+func queueMenu(count QueueStatus, pending []Batch, status remoteStatus) (win.HMENU, error) {
 	menu := win.CreatePopupMenu()
 	if menu == 0 {
 		return 0, fmt.Errorf("create menu")
 	}
 	fail := func() (win.HMENU, error) { win.DestroyMenu(menu); return 0, fmt.Errorf("append menu") }
 	if !item(menu, 1, 0, "F9   "+count.label()) {
+		return fail()
+	}
+	label := "暫停傳送"
+	if status.Paused {
+		label = "繼續傳送"
+	}
+	if !item(menu, 1, 0, "Remote · "+status.State+"  "+status.Error) || !item(menu, 0, menuPause, label) {
 		return fail()
 	}
 	if len(pending) > 0 {
@@ -207,7 +236,7 @@ func (l *listener) showTrayMenu() {
 	defer func() { l.menuOpen = false }()
 	l.pollQueue(time.Now(), true)
 	totals, entries := l.queue.summary(l.profiles)
-	menu, err := queueMenu(totals, entries)
+	menu, err := queueMenu(totals, entries, l.status.Remote)
 	if err != nil {
 		log.Print("tray_menu_failed: ", err)
 		return
@@ -221,6 +250,10 @@ func (l *listener) showTrayMenu() {
 	id := win.TrackPopupMenu(menu, win.TPM_RIGHTBUTTON|win.TPM_NONOTIFY|win.TPM_RETURNCMD, pt.X, pt.Y, 0, l.window, nil)
 	win.PostMessage(l.window, win.WM_NULL, 0, 0)
 	switch {
+	case id == menuPause:
+		l.remote.paused.Store(!l.remote.paused.Load())
+		l.remote.signal()
+		l.pollQueue(time.Now(), true)
 	case id == menuQuit:
 		win.PostMessage(l.window, win.WM_CLOSE, 0, 0)
 	case id == menuDismiss:

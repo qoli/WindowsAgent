@@ -35,7 +35,7 @@ func TestInactiveWindow(t *testing.T) {
 }
 
 func TestTrayMenu(t *testing.T) {
-	m, err := queueMenu(QueueStatus{Waiting: 1, Frames: 1}, []Batch{{Frames: []Frame{{Pressed: 123456789}}}})
+	m, err := queueMenu(QueueStatus{Waiting: 1, Frames: 1}, []Batch{{Frames: []Frame{{Pressed: 123456789}}}}, remoteStatus{State: "idle"})
 	if err != nil {
 		t.Fatal(err)
 	}

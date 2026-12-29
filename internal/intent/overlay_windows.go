@@ -11,14 +11,10 @@ import (
 	"image"
 	"image/jpeg"
 	"log"
-	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/lxn/win"
-	"github.com/qoli/WindowsAgent/internal/osdxml"
-	"github.com/qoli/WindowsAgent/internal/rulefs"
 	"github.com/qoli/WindowsAgent/internal/ruleinventory"
 	"github.com/qoli/WindowsAgent/internal/screenosd"
 )
@@ -60,10 +56,10 @@ type inspection struct {
 	hide    bool
 }
 
-func loadReference(dir string, f Frame, followup bool) (image.Image, error) {
+func loadReference(dir string, f Frame, followupBatch string) (image.Image, error) {
 	name := "frames/" + f.ID + ".jpg"
-	if followup {
-		name = "reference.jpg"
+	if followupBatch != "" {
+		name = "watch/" + followupBatch + "-" + f.ID + ".jpg"
 	}
 	data, err := ruleinventory.Read(dir, name, MaxImage)
 	if err != nil || len(data) != f.Bytes || fmt.Sprintf("%x", sha256.Sum256(data)) != f.SHA {
@@ -94,15 +90,12 @@ func (n *native) inspect(ctx context.Context, item Notice, a Answer, targets *sc
 	}
 	if targets == nil {
 		f := item.frame
+		followup := ""
 		if a.Reference != nil {
+			followup = a.Batch
 			f = *a.Reference
 		}
-		original, err := loadReference(n.dir, f, a.Reference != nil)
-		if a.Reference != nil {
-			if e := sharingRetry(func() error { return os.Remove(filepath.Join(n.dir, "reference.jpg")) }, true); e != nil && !errors.Is(e, os.ErrNotExist) {
-				log.Print("osd_reference_cleanup_failed")
-			}
-		}
+		original, err := loadReference(n.dir, f, followup)
 		if err != nil {
 			return inspection{reason: "reference_failed"}
 		}
@@ -218,31 +211,13 @@ func (l *listener) render(reason string) {
 }
 
 func (l *listener) acceptAnswer(now time.Time) {
-	name := filepath.Join(l.native.dir, "answer.json")
-	var a Answer
-	err := rulefs.ReadJSON(name, 8<<10, &a)
-	if errors.Is(err, os.ErrNotExist) {
+	pending := l.remote.answer.Swap(nil)
+	if pending == nil {
 		return
 	}
-	if err != nil && errors.Is(err, os.ErrPermission) {
-		return
-	}
-	// The XML file is closed and hashed before publishing its receipt.
-	if err == nil {
-		var body []byte
-		body, err = ruleinventory.Read(l.native.dir, "overlay.xml", osdxml.MaxBytes)
-		if err == nil {
-			err = a.attach(body)
-		}
-	}
-	// The sender writes a separate partial file and renames only after close.
-	if e := sharingRetry(func() error { return os.Remove(name) }, true); e != nil {
-		log.Print("osd_consume_failed")
-		return
-	}
-	_ = sharingRetry(func() error { return os.Remove(filepath.Join(l.native.dir, "overlay.xml")) }, true)
+	a := *pending
 	n := l.status.Last
-	if err != nil || !validID(a.Batch) || a.Batch != n.Batch || a.Route != n.press.Profile.Route || !a.newer(l.status.OSD.Batch, l.status.OSD.Stage, l.status.OSD.Sequence) {
+	if !validID(a.Batch) || a.Batch != n.Batch || a.Route != n.press.Profile.Route || !a.newer(l.status.OSD.Batch, l.status.OSD.Stage, l.status.OSD.Sequence) {
 		log.Print("osd_unmatched_or_duplicate")
 		return
 	}
@@ -259,7 +234,7 @@ func (l *listener) saved(n Notice) {
 	if n.State != "ready" || n.press.Serial != l.serial || !l.native.stillSelected(n) {
 		return
 	}
-	a := Answer{Version: Version, Stage: "saved", Batch: n.Batch, Route: n.press.Profile.Route, Image: n.frame.ID, Position: []int{12, 82}, Summary: fmt.Sprintf("已擷取 %d 張畫面，等待 Mac 接收。", n.Count)}
+	a := Answer{Version: Version, Stage: "saved", Batch: n.Batch, Route: n.press.Profile.Route, Image: n.frame.ID, Position: []int{12, 82}, Summary: fmt.Sprintf("已擷取 %d 張畫面，等待傳送路徑。", n.Count)}
 	l.present(a, n)
 }
 func (l *listener) present(a Answer, n Notice) {
@@ -287,13 +262,7 @@ func (o *overlay) begin(now time.Time) {
 }
 
 func (l *listener) updateOverlay(now time.Time) {
-	if !now.Before(l.nextAnswer) {
-		l.nextAnswer = now.Add(200 * time.Millisecond)
-		if l.overlay != nil {
-			l.nextAnswer = now.Add(90 * time.Millisecond)
-		}
-		l.acceptAnswer(now)
-	}
+	l.acceptAnswer(now)
 	o := l.overlay
 	if o == nil {
 		return

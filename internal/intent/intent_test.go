@@ -263,3 +263,41 @@ func TestShareViolationIsBoundedAndSpecific(t *testing.T) {
 		}
 	}
 }
+
+func TestMetadataReplaceDenialIsNarrowAndBounded(t *testing.T) {
+	dir := t.TempDir()
+	name := filepath.Join(dir, "index.json")
+	check(t, os.WriteFile(name, []byte("original"), 0600))
+	link := &os.LinkError{Op: "replace Rule metadata", Old: filepath.Join(dir, ".pending-test"), New: name, Err: syscall.Errno(5)}
+	for _, v := range []struct {
+		first     error
+		windows   bool
+		permanent bool
+		want      int
+	}{
+		{link, true, false, 2}, {link, true, true, 5}, {link, false, false, 1},
+		{syscall.Errno(5), true, false, 1},
+		{&os.PathError{Op: "open", Path: name, Err: syscall.Errno(5)}, true, false, 1},
+		{&os.LinkError{Old: name + ".waiting", New: name, Err: syscall.Errno(5)}, true, false, 1},
+		{&os.LinkError{Old: link.Old, New: name + ".other", Err: syscall.Errno(5)}, true, false, 1},
+	} {
+		calls := 0
+		err := publishMetadata(name, v.windows, func() error {
+			calls++
+			if calls == 1 || v.permanent {
+				return v.first
+			}
+			return nil
+		})
+		if calls != v.want || (err != nil) != (v.want == 1 || v.permanent) {
+			t.Fatal(calls, err)
+		}
+	}
+	check(t, os.Chmod(name, 0400))
+	defer os.Chmod(name, 0600)
+	calls := 0
+	err := publishMetadata(name, true, func() error { calls++; return link })
+	if err != link || calls != 1 {
+		t.Fatal("retried a read-only destination")
+	}
+}

@@ -1,12 +1,10 @@
 package intent
 
 import (
-	"crypto/sha256"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/osdxml"
+	"github.com/qoli/WindowsAgent/internal/ruleinventory"
 )
 
 // The answer channel supports presentation data only. Coordinates are
@@ -21,26 +19,11 @@ type Answer struct {
 	Route     string `json:"route"`
 	Image     string `json:"image"`
 	At        int64  `json:"atMs"`
-	LayoutSHA string `json:"layoutSha256"`
 	Until     int64  `json:"watchUntilMs,omitempty"`
 	Reference *Frame `json:"reference,omitempty"`
 	Summary   string `json:"-"`
 	Position  []int  `json:"-"`
 	Tags      []Tag  `json:"-"`
-}
-
-// A standalone XML scene contains no routing or lifecycle commands.
-// A separate receipt commits it to this batch and the exact image viewed.
-func (a *Answer) attach(data []byte) error {
-	if fmt.Sprintf("%x", sha256.Sum256(data)) != a.LayoutSHA {
-		return errors.New("overlay_digest")
-	}
-	body, err := osdxml.Parse(data)
-	if err != nil {
-		return err
-	}
-	a.Summary, a.Position, a.Tags = body.Summary, body.Position, body.Tags
-	return nil
 }
 
 // Each stage is a complete snapshot of what may be shown. A final reply
@@ -50,7 +33,7 @@ func (a Answer) newer(batch, stage string, seq uint32) bool {
 		return false
 	}
 	switch a.Stage {
-	case "queued", "accepted", "viewing", "partial", "interrupted":
+	case "accepted", "viewing", "partial", "interrupted":
 		if len(a.Tags) > 0 {
 			return false
 		}
@@ -68,9 +51,7 @@ func (a Answer) newer(batch, stage string, seq uint32) bool {
 	case "partial", "live":
 		return a.Stage == "live" || a.Stage == "partial" || a.Stage == "final" || a.Stage == "interrupted"
 	case "viewing":
-		return a.Stage != "accepted" && a.Stage != "queued"
-	case "accepted":
-		return a.Stage != "queued"
+		return a.Stage != "accepted"
 	}
 	return true
 }
@@ -79,8 +60,6 @@ func (a Answer) display() (string, time.Duration) {
 	switch a.Stage {
 	case "saved":
 		return "已擷取", 5 * time.Second
-	case "queued":
-		return "等待傳送", 10 * time.Second
 	case "accepted":
 		return "已送出", 30 * time.Second
 	case "viewing":
@@ -102,12 +81,16 @@ func (a Answer) valid(n Notice, p Profile, now time.Time) bool {
 		age < -5000 || age > 15000 || n.frame.Pressed > now.UnixMilli() || a.Until > now.Add(3605*time.Second).UnixMilli() || a.Until < 0 {
 		return false
 	}
-	if f := a.Reference; f != nil {
-		if !validID(f.ID) || f.Width < 640 || f.Height < 480 || f.Width > 16384 || f.Height > 16384 || f.Width*f.Height > 40000000 || len(f.SHA) != 64 || f.Bytes <= 0 || f.Bytes > MaxImage || f.Observed < n.frame.Pressed || f.Observed > now.Add(5*time.Second).UnixMilli() {
-			return false
-		}
+	if f := a.Reference; f != nil && !f.validReference(n.frame.Pressed, now.UnixMilli()) {
+		return false
 	}
 	return a.Summary != "" && a.layout().Valid()
+}
+
+func (f Frame) validReference(from, now int64) bool {
+	return validID(f.ID) && f.Width >= 640 && f.Height >= 480 && f.Width <= 16384 && f.Height <= 16384 &&
+		f.Width*f.Height <= 40000000 && ruleinventory.ValidHash(f.SHA) && f.Bytes > 0 && f.Bytes <= MaxImage &&
+		f.Observed >= from && f.Observed <= now+5000
 }
 
 func (a Answer) layout() osdxml.Layout {

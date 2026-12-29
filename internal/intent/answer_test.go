@@ -1,8 +1,6 @@
 package intent
 
 import (
-	"crypto/sha256"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -103,20 +101,22 @@ func TestStreamingOrderAndCompletion(t *testing.T) {
 	}
 }
 
-func TestAnswerCommitsExactScene(t *testing.T) {
-	a, n := fixtureAnswer()
-	raw := []byte(`<overlay x="590" y="20"><text>裝上後再看防禦</text><arrow x1="600" y1="120" x2="540" y2="170">防禦</arrow></overlay>`)
-	a.LayoutSHA = fmt.Sprintf("%x", sha256.Sum256(raw))
-	if err := a.attach(append(raw, ' ')); err == nil || a.Summary == "裝上後再看防禦" {
-		t.Fatal("accepted a different scene")
+func TestAnswerSceneUsesVerifiedGeometryOnly(t *testing.T) {
+	p := DisplayPolicy{Position: [2]int{50, 60}, MaxTags: 2}
+	text := "F9｜裝上後再看防禦"
+	layout, ok := scene(text+" "+fixtureXML, p, true)
+	if !ok || layout.Summary != "先看右上" || !slices.Equal(layout.Position, []int{12, 82}) || len(layout.Tags) != 2 || !layout.Tags[0].Arrow {
+		t.Fatalf("wrong scene: %+v", layout)
 	}
-	if err := a.attach(raw); err != nil || !a.valid(n, n.press.Profile, n.press.At) ||
-		a.Summary != "裝上後再看防禦" || !slices.Equal(a.Position, []int{590, 20}) || len(a.Tags) != 1 || !a.Tags[0].Arrow {
-		t.Fatalf("valid scene did not replace prior fields: %v", err)
-	}
-	invalid := []byte(`<overlay><run/></overlay>`)
-	a.LayoutSHA = fmt.Sprintf("%x", sha256.Sum256(invalid))
-	if err := a.attach(invalid); err == nil {
-		t.Fatal("accepted non-display XML with a correct digest")
+	for _, v := range []struct {
+		suffix   string
+		verified bool
+	}{
+		{fixtureXML, false}, {fixtureXML + fixtureXML, true}, {"<!--F9OSD <overlay><run/></overlay> -->", true}, {"<!--F9OSD <overlay>", true},
+	} {
+		layout, ok = scene(text+" "+v.suffix, p, v.verified)
+		if !ok || layout.Summary != "裝上後再看防禦" || !slices.Equal(layout.Position, p.Position[:]) || len(layout.Tags) != 0 {
+			t.Fatal("rendered unverified markup")
+		}
 	}
 }
