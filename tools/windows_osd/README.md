@@ -2,7 +2,7 @@
 
 Use the [Windows OSD skill](../../.agents/skills/use-windows-osd/SKILL.md) from a local Codex conversation to point out something on the configured PC. A conversation can draw an arrow, outline an area, attach short labels or show a message. It can update or clear its own layer while the foreground application keeps focus.
 
-This feature works independently of [F9](../windows_intent/README.md), Rules, the event stream and the Action OSD. The two companions share the XML parser, drawing code, local target checks and Mac transport utilities. A standalone annotation does not start a recording or send anything to another conversation.
+This feature works independently of [F9](../windows_intent/README.md), Rules, the event stream and the Action OSD. The two companions share the XML parser, drawing code and local target checks. A standalone annotation does not start a recording or send anything to another conversation.
 
 ## Setup
 

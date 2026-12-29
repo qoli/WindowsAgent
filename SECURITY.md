@@ -100,6 +100,23 @@ Set `-WebListen 127.0.0.1:8790` during installation for PC-only access.
 The backend alone uses the Event Stream token over loopback. No event token
 is supplied to the browser.
 
+The optional [F9 companion](tools/windows_intent/remote.md) sends text,
+including absolute Windows file paths and cursor positions, to one selected
+Codex Desktop thread. That Desktop needs independent access to the images.
+The Remote device authorization can cover more than that thread. Only pair
+a trusted host from the signed-in Windows session. The Harness provides one private setup link with
+`connect-remote`. The user chooses the browser. Only the installed Windows
+companion handles the short-lived callback and exchanges the response.
+The unified page and single-step commands with `--lan` serve HTTP on the
+selected private interface. Returned addresses, pairing codes and the
+application policy travel in cleartext on the LAN. Use them only where the
+operator trusts all clients and the network path. For a PC-only login omit
+`--lan` from the individual login and enrollment commands. The Harness runs
+no callback server. The eight-character pairing code is visible while
+typing. Keep the setup link, code, controller profile, snapshots, receipts,
+downloads and logs private.
+Opt-in follow-up recording can include other foreground applications.
+
 The ScreenParser Action is a finite self-contained interactive-user
 process. Its official `best.pt` checkpoint is a PyTorch pickle artifact rather
 than safe-tensors, so only the build-time exporter loads it after revision and

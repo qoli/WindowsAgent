@@ -1,200 +1,137 @@
-# F9 Remote 配對與交接手冊
+# F9 從 Mac Receiver 遷移到 Windows
 
-目標是讓獨立的 Mac 程序把 Windows 上的 F9 截圖送進**目前持有對話的 Codex Desktop**。若對話正在回答，沿用同一個回合轉向。玩家只接收建議，Windows 浮窗繼續串流顯示文字和標記。
+Windows 的 `windows-intent.exe` 同時負責 F9、截圖、批次、Remote Forwarder 和 OSD。玩家在 PC 按鍵後，指定的 Codex Desktop 對話會收到一則文字，內含問題、游標位置和每張截圖的 Windows 絕對路徑。Codex 再透過既有的 PC 檔案連線自行開圖。
 
-> **接手位置（2026-12-29，已實機驗證）**
->
-> WindowsAgent 已用與 rcodex 相同的公開 Client ID，以 `User-Agent: WindowsAgent`、`originator=WindowsAgent` 完成正式服務的裝置註冊（`protocol=3`）、手動配對（`host_added`）及 `check-remote`（`state=ready`、`mode=steer`、`transport=remote`）。
->
-> CLI 已內建 `setup-remote` 完成第 1 步設定。已配對的控制端可直接在第 3 步核對主機；第 4 步交接發送權與第 5 步真實 F9 驗收仍需玩家明確授權，本手冊不代替玩家切換發送者。
+**Mac 只需保留 Codex Desktop 和讀取 PC 檔案的能力。** 不必開轉發對話、執行 Receiver 或同步截圖目錄。已經在 Mac 配對的控制端金鑰屬於舊裝置。Windows 第一次使用時需要自己的登入、裝置授權和配對。
 
-## 這次要驗證什麼
+## 1. 準備與安裝
 
-已驗證的方案是**沿用與 rcodex 相同的公開 `client_id`，由 WindowsAgent 具名發起新的授權**。玩家自己在瀏覽器審核。既有的 Codex 登入資料（`~/.codex/auth.json`）不參與這個流程。`setup-remote` 會把公開註冊的 `appId` 與端點寫入私有 `profile.json`。
+確認目標 Desktop 的對話可以使用 [use-windows-pc](../../.agents/skills/use-windows-pc/SKILL.md) 的 SFTP。建議將 [use-windows-intent](../../.agents/skills/use-windows-intent/SKILL.md) 連結到目標環境的技能目錄。確認是同一台 PC、同一位登入使用者、對應程式的 Rule v7 及 WGC 已可用。管理工具需要 Python 3.10 以上、Pillow 和 OpenSSH。以下 Bash 指令在 WindowsAgent 根目錄執行。
 
-| 問題 | 目前的證據 |
+### 已裝舊版
+
+先核對舊流程沒有待送、結果不明或正在回答的批次。若有舊轉發工作，先由原工作結束。從系統匣退出舊 Windows F9，確認程序已結束。其餘 WindowsAgent 模組保持原樣。
+
+```bash
+tools/windows_intent/build.sh
+tools/windows_intent/pc.sh stop-legacy
+tools/windows_intent/pc.sh migrate
+```
+
+- `stop-legacy` 只在本機通知閒置的舊 Receiver 安全退出，等待鎖釋放。`absent` 或 `stopped` 即可。`legacy_router_active` 或 `legacy_unconfirmed_delivery` 代表尚有工作需要先核對。舊設定、圖檔、登入與紀錄仍保留。
+- `migrate` 沿用舊 PC 上已選的程式路徑及啟用狀態，配發新路由，從各個 `Rules/<程式名>/Intent/config.json` 讀取提問、標記及觀察設定。舊版自訂提問需單獨核對。它不搬移舊圖、待送項目、對話、Mac 登入或私鑰。
+- 新版將資料放在 `%LOCALAPPDATA%\WindowsIntent\F9`。更新工具會核對檔案內容，保留上一版執行檔，並讓 F9 維持停止狀態。已經遷移過就用 `pc.sh update` 更新執行檔。
+
+### 從未安裝
+
+在 PC 前景打開已授權的應用程式。先查對應的 Rule 指南、提問和觀察設定。以下範例改成實際執行檔名稱，與上面的遷移流程擇一。
+
+```bash
+EXE=PathOfExileSteam.exe
+tools/windows_intent/pc.sh check-rule --exe "$EXE"
+tools/windows_intent/build.sh
+tools/windows_intent/pc.sh install --exe "$EXE"
+```
+
+`install` 會用指定的擷取工具核對當下的前景、執行檔路徑和 Rule。若需私人提問，可加 `--prompt-file "$PRIVATE_PROMPT"`，此時使用預設版面並關閉後續錄影。
+
+## 2. 由 Harness 發一個設定連結
+
+先退出 Windows F9，讓目標 Codex Desktop 保持開啟玩家已選定的對話。確認其 UUID 後，在 Harness 執行一次。
+
+```bash
+tools/windows_intent/pc.sh connect-remote --thread "$THREAD_ID"
+```
+
+收到 `review_required` 後，Harness 把 **一個 `reviewUrl` 和到期時間** 發給玩家。正式版 `windows-intent.exe` 在指定的 PC 私人網路介面提供臨時 HTTP 頁面，最長 15 分鐘。網路內傳輸明文，只在可信局域網使用。玩家自行選擇手機、平板或電腦開啟。Windows 和 Harness 都不會代開瀏覽器。
+
+設定頁會跳過已完成的步驟。整個流程使用相同網址。
+
+1. **帳號登入**　按「開啟 OpenAI 登入」，在另一個分頁使用目標 Desktop 的帳號與工作區。手機授權後可能顯示無法連線。從網址列複製完整回呼網址，回到原分頁貼上，按「送回 Windows PC」。在 PC 瀏覽器完成授權會自動回呼，回到設定頁按「更新這一頁」即可。
+2. **裝置授權**　核對 Remote 權限，再按頁面提示另開 OpenAI 授權，完成後同樣貼回。每次授權最長五分鐘，裝置授權可能更短，以畫面顯示的 PC 時間為準。若尚未交回就過期，在同一頁按「取得新連結」。
+3. **電腦配對**　若 Windows 尚無配對主機，在 Mac Desktop 的「設定 → 連線 → 控制這台 Mac → 新增」選「電腦」。將 8 位英數配對碼輸入 PC 頁面，連字號可保留。**輸入時直接顯示文字**。Windows 會確認清單新增一台主機。若出現 `remote_pair_unconfirmed`，先查 `--remote-hosts`，不要重送配對碼。
+4. **綁定對話**　選擇正確的線上 Desktop，核對對話 UUID、應用程式、提問和後續畫面權限，勾選後按「確認綁定」。已配對的主機不用再次輸入 8 位碼。Windows 會重新核對設定、主機和已載入的對話，成功才儲存。此步不會傳送提問或圖片。
+
+看到「已連上目標對話」後可關閉頁面。Harness 應核對 `completed` 和 `enrolled`，再依第 4 節啟動。若設定頁逾時，核對狀態後重跑同一指令。已完成的登入、裝置註冊與配對會保留。
+
+Windows 處理回呼並保管憑證。Harness 只讀取公告和結果，不開啟監聽埠，也不收取回呼網址或配對碼。OpenAI 的 `redirect_uri` 仍使用回環位址，詳見[授權限制](redirect-uri.zh-Hant.md)。
+
+若設定頁連不上，先核對手機能否解析 PC 名稱、是否可達同一可信網路，以及本次頁面是否仍有效。跨機檢查只使用已安裝的 `%LOCALAPPDATA%\WindowsIntent\windows-intent.exe`。Windows 可按完整路徑套用[應用程式防火牆規則](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/rules#applications-rules)。若有系統詢問，由玩家核對正式程式及私人網路。請勿放行臨時測試檔。
+
+### 在 PC 查詢狀態
+
+用登入中的 Windows 使用者開啟互動式 PowerShell 主控台。在同一個視窗定義以下函式。這是 GUI 執行檔，管理指令要連接原主控台並等待結束。
+
+```powershell
+$f9 = Join-Path $env:LOCALAPPDATA 'WindowsIntent\windows-intent.exe'
+function Invoke-F9Management([string]$Option) {
+    $process = Start-Process -FilePath $f9 -ArgumentList $Option -NoNewWindow -Wait -PassThru
+    if ($process.ExitCode -ne 0) { throw "F9 command failed ($Option)" }
+}
+Invoke-F9Management '--remote-status'
+```
+
+`--remote-status` 只檢查本機狀態，不會發送提問。依狀態執行對應步驟，每次確認成功後才繼續。除狀態查詢外，管理指令需先退出 F9。
+
+| 本機狀態 | 下一步 |
 | --- | --- |
-| 送出什麼名稱？ | 授權請求的 `originator`、控制端的 `User-Agent` 和連線時的 `clientInfo.name` 都是 `WindowsAgent`。瀏覽器保留自己的 User-Agent。 |
-| 相同 ID 是否足以判定冒充？ | [OAuth 規格](https://www.rfc-editor.org/rfc/rfc6749.html#section-2.2)將公開識別碼和客戶端驗證分開。單看 ID 無法判定冒充。Codex 的[本機分類函式](https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5.1/codex-rs/login/src/auth/default_client.rs#L143-L152)也沒有把 `WindowsAgent` 歸為第一方。 |
-| 正式服務會接受嗎？ | **已實機驗證接受。** 公開 Client ID 搭配 `originator=WindowsAgent` 完成 OAuth 登入、step-up、裝置註冊、手動配對與 `check-remote`。[第三方的實機紀錄](https://github.com/jonathanroomer/NightBloodRemote/blob/4824aceb1cd04ac521f7f0342771c20edad60dac/README.md#L50-L65)顯示另一個具名控制端曾成功配對。WindowsAgent 仍需獨立驗收。 |
+| `profile_missing` | 在 Harness 執行 `pc.sh setup-remote`，由玩家選擇在哪裡開啟登入頁。 |
+| `login` | 在 Harness 執行 `pc.sh enroll-remote`，讓玩家審閱裝置授權。 |
+| `pending` | 註冊結果待核對。執行 `Invoke-F9Management '--verify-remote-enrollment'`，使用原金鑰核對。不要重複註冊。 |
+| `enrolled` | 繼續列出已配對主機。若登入授權過期，可對原帳號及工作區重做 Harness 的 `pc.sh setup-remote`。 |
 
-## 從這裡接手
+裝置取得的服務端權限可能涵蓋多個對話。Windows F9 會固定一台主機及一個對話。請只使用信任的主機，不要將密碼、配對碼、回呼網址或授權資料貼到聊天、指令列或程式庫。
 
-在 Mac 本機的 **Terminal.app**（不要用 SSH session，也不要用 `| tee` 把 stderr 接成 pipe）在 WindowsAgent 倉庫根目錄開啟互動式終端，並確認使用的 Python 環境具備 PIL、`websockets>=13.1`、`keyring`、`aiohttp`、`cryptography`。以下指令按階段執行，沿用同一個終端。只做現況檢查時，執行這一段就夠了。
+## 3. 單步維護與主控台
 
-```bash
-F9_RECEIVER=tools/windows_intent/receiver.py
-python3 -B "$F9_RECEIVER" remote-status
-python3 -B "$F9_RECEIVER" status
-```
-
-| `remote-status` 的 `state` | 下一步 |
-| --- | --- |
-| `profile_missing` | 先做第 1 步 `setup-remote`（`next` 會顯示 `setup-remote`）。`liveCheck=false` 表示本次只檢查本機，無法推斷服務是否接受或拒絕授權。 |
-| `enrollment_required` | 本機設定通過格式檢查。進入第 2 步，由玩家本人授權。 |
-| `enrollment_unconfirmed` | 上次的註冊結果不明。依第 2 步核對原裝置，避免重複註冊。 |
-| `enrolled` | 已有本機註冊紀錄。進入第 3 步重新列出主機，核對服務端現況。 |
-
-從 `status` 確認 `threadId` 是玩家選定的目的地。Desktop 路由的 `forwarder.ownerThreadId` 是轉發對話，兩者用途不同。核對後再從本機狀態取值，避免手抄對話 ID。
+已完成整合設定的玩家可跳到第 4 節。若只需重新登入、授權、增加配對主機或切換對話，可選用以下對應指令。每次只執行需要的一項。
 
 ```bash
-THREAD_ID="$(python3 -B "$F9_RECEIVER" status | python3 -B -c 'import json, sys; print(json.load(sys.stdin)["threadId"])')"
+tools/windows_intent/pc.sh setup-remote --lan
+tools/windows_intent/pc.sh enroll-remote --lan
+tools/windows_intent/pc.sh pair-remote --lan
+tools/windows_intent/pc.sh bind-remote --lan --thread "$THREAD_ID"
 ```
 
-## 1. 補齊控制端設定
+單獨登入和裝置授權會回報 `authorizationUrl` 與 `pasteUrl`，僅在 Windows 瀏覽器使用時可省略 `--lan`，只接收本機回呼。單獨配對及綁定各有自己的 `reviewUrl`。每次最多五分鐘。
 
-CLI 現已內建 `setup-remote` 子命令，自動建立 v3 控制端設定檔並完成帳號綁定，不需要手抄 JSON。預設公開註冊參數（`codex_public_profile()`）如下，均已實機驗證：
+### 在 PC 主控台操作
 
-| 欄位 | 值 |
-| --- | --- |
-| `origin` / `issuer` | `https://chatgpt.com` / `https://auth.openai.com` |
-| `control` / `pair` | `/backend-api/codex/remote/control` / `/backend-api/wham/remote/control/client/pair` |
-| `authorize` / `token` | `/oauth/authorize` / `/oauth/token` |
-| `appId` | `app_EMoamEEZ73f0CkXaXp7hrann`（公開 Client ID） |
-| `scope` | `openid profile email offline_access api.connectors.read api.connectors.invoke`（step-up 權限 `codex.remote_control.enroll` 不放在這裡） |
-| `redirectPort` | `0`（自動依序嘗試註冊埠 `1455`、`1457`；回呼路徑固定為 `/auth/callback`） |
+已在手機完成配對或綁定的步驟可跳過。
 
-先核對 [Desktop 的 Remote 設定](https://learn.chatgpt.com/docs/remote-connections) 與工作區權限，確認目標對話已在這台 Mac 載入，且帳號和工作區可以使用 Remote。然後在 Mac 本機 Terminal.app 執行：
+1. 在要回答問題的 Codex Desktop 開啟 Remote Control，並打開指定對話。
+2. 在 Windows 執行 `Invoke-F9Management '--remote-hosts'`。若看不到該 Desktop，執行 `Invoke-F9Management '--pair-remote'`，在會顯示輸入內容的提示中輸入那台 Desktop 顯示的配對碼。若結果不明，先重查主機清單。
+3. 確認選中的主機為 `online=true`，記下它的指紋和該對話的 UUID。以下第一個指令會顯示已允許的程式、問題和 `visualLog`。核對後在主控台依次輸入主機指紋、對話 UUID 與 `BIND`。後續觀察可能錄到整個主螢幕，包括切換視窗後的內容。
+
+```powershell
+Invoke-F9Management '--bind-remote'
+Invoke-F9Management '--check-remote'
+```
+
+看到 `ready transport=remote mode=steer` 代表已連到指定主機且該對話已載入。此時尚未傳送 F9 訊息。若出現 `shared_target_not_loaded`，請回到該 Desktop 打開正確對話。不要另啟伺服器或切換不同對話。
+
+## 4. 啟動與驗收
+
+在 PC 執行 `Start-Process -FilePath $f9`。也可以改用下方的管理工具啟動一次，後者會核對兩次相隔至少十秒、來自新 PID 的心跳。兩者擇一。
 
 ```bash
-python3 -B "$F9_RECEIVER" setup-remote
-python3 -B "$F9_RECEIVER" remote-status
+tools/windows_intent/pc.sh start
+tools/windows_intent/pc.sh status
 ```
 
-`setup-remote` 的流程：
-1. 先用一次性測試項目驗證 macOS 鑰匙圈可讀寫（若失敗會在**開啟瀏覽器之前**直接報 `remote_keychain_unavailable`，不浪費你的授權）。
-2. 開啟一次普通帳號登入頁（`originator=WindowsAgent`），由玩家自己審核。瀏覽器保留自己的 User-Agent。
-3. 從**這次登入拿到的 access token JWT** 讀取 `chatgpt_account_id`（`workspaceId`）與 `chatgpt_account_user_id`（`accountUserId`），不猜值、不匯入其他程式的登入檔。
-4. 以 `0700` 目錄、`0600` 檔案寫入 `remote-controller/profile.json`，並把這次登入的 `refresh_token` 存進鑰匙圈的待配對暫存項目，讓第 2 步直接沿用。
+- 前景相符時 `registration=armed`，切到其他應用程式時 `inactive` 屬正常。`remote.state=idle` 只表示本機沒有傳送工作。
+- 在獲准的測試對話驗收。短按一次 F9，等待一秒。檢查對話只收到文字和 `…\WindowsIntent\F9\frames\<編號>.jpg` 路徑，並確認 Codex 透過 SFTP 取得該圖、保留原檔名且出現 `imageView`。
+- 一秒內連按兩次，核對同批兩張圖、兩個游標位置和讀圖順序。等回答開始後再按一次，核對 `remote.steered=true` 且 `turnId` 沒有改變。
+- 確認 OSD 有公開進度與最終結論。`osd.phase=shown` 代表已繪製。核對 `marks`、`boxes`、`arrows` 與 `referenceLabels`。位置已改變的物件可能只保留原圖標籤。
+- 在系統匣暫停傳送後按 F9，確認等待批次可用長按 800 毫秒取消，再恢復傳送。長按無法收回已送到 Desktop 的內容。暫停只在該次程序有效。
+- 啟用實際後續觀察需另行確認觀察範圍。讀取按鍵截圖本身不需啟動錄影。
 
-若 `enrollment.json` 已存在，`setup-remote` 會拒絕覆寫（`remote_enrollment_exists`），避免改變設定綁定雜湊。以下兩個檔案用途不同：
+## 中斷、換對話和更新
 
-| Mac 私有檔案 | 用途 |
-| --- | --- |
-| `~/.local/state/windowsagent/intent/profile.json` | 既有 F9 目的對話、程式綁定及提示詞。原樣保留。 |
-| `~/.local/state/windowsagent/intent/remote-controller/profile.json` | Remote 控制端設定（`0700`/`0600`）。 |
+`remote.state=uncertain` 代表可能已送出。Windows 只讀回最近的對話項目，比對訊息 ID、完整文字雜湊和預期 turn。若無法證明送達，後續傳送會被擋住。先人工核對原對話。決定終止本機追蹤時，退出 F9，執行 `Invoke-F9Management '--retire-batch'`，手動填入完整批次編號。這不會重送或撤回原訊息。
 
-公開 Client ID 識別 OAuth 註冊，裝置註冊後另有控制端 ID，選擇主機時再使用主機指紋。設定及憑證留在倉庫外，不要把回呼網址、主機清單或配對碼貼到對話中。
+可從系統匣退出，或用 `tools/windows_intent/pc.sh quit` 請求結束。更新前確認程序已停止。若更新失敗，先核對執行檔和輸出列出的備份，再決定是否還原。`intent.log` 在 `%LOCALAPPDATA%\WindowsIntent`。只有舊版使用外層的 `profile.json`。
 
-## 2. 玩家本人登入並確認裝置
+換對話前先等所有批次結束或取消待送。停止 F9，重新執行 `--bind-remote` 和 `--check-remote` 後再啟動。新增程式用 `pc.sh add-exe --exe "$EXE"`，移除次要程式用 `remove-exe`，重讀提問用 `refresh-rule`。變更提問、路徑、標記上限或錄影權限都要重新核對綁定。所有程式共用一個指定對話。
 
-僅在 `enrollment_required` 時執行。裝置權限可能涵蓋更多對話，請在瀏覽器核對應用身分、帳號、工作區與授權範圍。若顯示內容和預期不符，直接取消。
-
-```bash
-python3 -B "$F9_RECEIVER" enroll-remote --thread "$THREAD_ID"
-```
-
-授權頁說明（避免誤以為重複登入）：
-- 若剛跑過 `setup-remote`，`enroll-remote` 會用鑰匙圈裡的 `refresh_token` 在背景換發 access token（**不開一般登入頁**），只開一個**裝置確認（step-up）頁**（`scope=codex.remote_control.enroll`、`reauth=remote_control`、`max_age=0`）。
-- 這個裝置確認頁開頭會顯示 **「Welcome back - OpenAI」要求密碼（或 Passkey）→ 驗證器 App（MFA）→「Authorize Codex on this device」按同意**。這是 OpenAI 強制要求的近期身份驗證，不是一般登入重跑。完成這頁即可。
-- 若 `profile.json` 是手寫的且鑰匙圈沒有暫存登入權杖，`enroll-remote` 會先做普通帳號登入再做 step-up。
-- 每次回呼等待上限為 5 分鐘。回呼頁面文字現在會區分成敗：
-  - HTTP `200` 才顯示 `Return to the WindowsAgent terminal for the result.`。
-  - HTTP `404` 顯示錯誤回呼路徑或舊分頁提示（Terminal 同時印出 `[callback-debug]` 診斷，不含授權碼），請關掉該舊分頁，只用最新開的分頁。
-  - HTTP `400` 顯示回呼被拒絕（例如玩家取消），Terminal 會報錯離開。
-
-若 step-up 取消或逾時，`enrollment.json` **不會**產生（`remote-status` 維持 `enrollment_required`），帳號的 `refresh_token` 仍保存在鑰匙圈。**直接再執行一次上面的 `enroll-remote` 即可，只會重開 step-up 頁，不會重跑一般登入。**
-
-成功會回報 `state=enrolled`、`protocol=3`。macOS 鑰匙圈保存用於續期的權杖，並清除暫存項目。背景發送程序不會代替玩家登入。
-
-**僅在 `enrollment_unconfirmed` 時**，用原裝置金鑰驗證一次。若仍不明，保留現有紀錄，從服務方的裝置管理核對結果。
-
-```bash
-python3 -B "$F9_RECEIVER" verify-remote-enrollment --thread "$THREAD_ID"
-```
-
-## 3. 配對到持有這個對話的 Mac
-
-先列出控制端已配對的主機。這一步可能更新授權與本機清單紀錄，不會發送 F9。
-
-```bash
-python3 -B "$F9_RECEIVER" remote-hosts --thread "$THREAD_ID"
-```
-
-若已看到正確的 Desktop 主機，跳過配對。否則請確認**該 Desktop 主機**能提供相容的手動配對碼。若介面只支援手機掃碼，保留現有路由，不另啟主機。另開 CLI 背景服務取得的碼不能證明它持有原對話。
-
-```bash
-python3 -B "$F9_RECEIVER" pair-remote --thread "$THREAD_ID"
-```
-
-配對碼由玩家在本機終端的隱藏提示輸入。再執行一次上面的 `remote-hosts`。`host_added` 代表清單中出現一個新主機指紋。`check_hosts` 或 `remote_pair_unconfirmed` 先核對清單，不重送配對碼。核對主機名稱及 `online=true` 後，把該列的 32 字元 `host` 指紋貼到下一個 `read` 提示。
-
-```bash
-printf 'Remote 主機指紋 > '
-read -r REMOTE_HOST
-python3 -B "$F9_RECEIVER" check-remote --thread "$THREAD_ID" --host "$REMOTE_HOST"
-```
-
-核對下列四個欄位。目標正在工作時，`localStatus` 也可以是 `active`。
-
-```json
-{"state":"ready","mode":"steer","transport":"remote","localStatus":"idle"}
-```
-
-這項檢查會連上主機並讀取對話狀態與最近的回合。它不會新增訊息或接管發送權。目標對話可以是 `localStatus=idle`，同時舊發送者仍保持 `router=listening`。不要執行 `codex exec resume`、另啟主機或改成排隊。
-
-## 4. 交接發送權
-
-**若只驗證配對，到第 3 步就停。** 玩家決定切換時，先暫停按鍵，讓現有批次完成，並重新執行 `status`。確認下列條件。
-
-- `running=true`、`receiver.state=connected`，目的對話與第 3 步一致。
-- `waitingBatches=0`、`waitingFrames=0`，`uncertain` 和 `codexQueued` 都是空清單。
-- `receiver.windows.queue` 中的 `waiting`、`dispatching`、`answering` 都是零。只看等待數會漏掉正在送出或回答的批次。
-
-先停舊發送者，保留接收器和 Windows 熱鍵。
-
-```bash
-python3 -B "$F9_RECEIVER" pause
-python3 -B "$F9_RECEIVER" status
-```
-
-確認 `router=idle`、接收器仍連線且沒有新批次，再單獨執行下一段。啟動後發送者可以立即處理佇列。
-
-```bash
-python3 -B "$F9_RECEIVER" remote --thread "$THREAD_ID" --host "$REMOTE_HOST"
-python3 -B "$F9_RECEIVER" status
-```
-
-核對 `router=listening`、`transport=remote`、`mode=steer`。比對 `forwarder.pid` 與啟動回報，確認 `forwarder.remoteHost` 是剛才的指紋。此時獨立 Mac 程序持有發送權，可以結束專用轉發回合。
-
-## 5. 用兩批真實 F9 驗收
-
-玩家在已綁定的程式中選擇可分享的畫面，確認 `receiver.windows.registration=armed`。只使用玩家本人按下的 F9。每次查看 `status` 時先核對 `lastDelivery.id` 已更新，避免把上一批回執算進來。
-
-| 驗收項目 | 動作和通過條件 |
-| --- | --- |
-| 閒置送出 | 目的對話閒置時短按 F9。等約一秒讓這批結束，看到 `lastDelivery.transport=remote`、`delivery=sent` 後記下第一批的 `turnId`。在對話核對圖片已被開啟。 |
-| 忙碌轉向 | 第一批已送出且回合仍在回答時，再短按一次。第二批應有**不同的批次 ID、相同的回合 ID**，並在同一回合看到第二批圖片。若第一回合已結束，這次只能驗證閒置送出。 |
-| 串流與最終文字 | 目標有發出中途回覆時，核對 `lastDelivery.streamed`、`progress` 與 Windows 上的文字更新。最終回覆查 `lastDelivery.osd.stage=final`、`phase=shown`。新批次優先顯示。 |
-| 標記 | 在畫面穩定且回覆含箭頭或標籤時，核對 `lastDelivery.osd.requested`、`marks` 和實際位置。例如 `phase=shown`、`requested=2`、`marks=0`、`reason=target_unverified` 表示浮窗已顯示，但兩個標記都未通過畫面核對。 |
-
-[轉向邏輯](direct_delivery.py)會核對 `expectedTurnId`。只看 `steeringRequested` 不能證明轉向成功。兩次按鍵若合併成一批，測到的是多張截圖。[Windows 畫面核對](../../internal/intent/overlay_windows.go)可以移除未確認的標記。切換前景不會改派或撤銷既有回答。
-
-## 6. 失敗時保留證據並恢復
-
-| 現象 | 處理方式 |
-| --- | --- |
-| `private_remote_profile_required` 或 `invalid_remote_profile` | 先查控制端目錄、檔案擁有者、權限和欄位；未完成設定請跑 `setup-remote`。這些檢查在本機進行。 |
-| `remote_keychain_unavailable` | 在 Mac 本機 Terminal.app 且登入鑰匙圈已解鎖下重試（SSH session 會得到 `-25308`）。程式會在開瀏覽器前先檢查。 |
-| `remote_authorization_required` | 記下出錯的命令及階段。此碼可能來自登入取消、授權回應欄位、鑰匙圈或 HTTP 401／403，不能單憑它判定服務拒絕某個 Client ID。 |
-| `remote_host_mismatch`、`remote_requires_same_mac` 或 `shared_target_not_loaded` | 在原 Desktop 開啟目標對話，核對主機與工作區，重做第 3 步。不要接管對話。 |
-| `router_already_listening` | 先查 `status` 中是哪個程序持有發送權。不要重複啟動。 |
-| `uncertain` 非空、`steer_turn_changed` 或發送後斷線 | 保留回執。核對原主機、對話、批次標記、圖片和回合，避免重送。處理方式見[投遞與復原](README.md#delivery-and-recovery)。 |
-
-### 回到 Desktop 轉發
-
-若還沒交接，舊路由照常運作。已交接時先確認沒有未核對的投遞，再按第 4 步執行 `pause` 並確認 `router=idle`。回到原本的專用轉發對話，依 [Desktop 轉發操作](README.md#desktop-steering)重新啟動。可直接使用這段話。
-
-> 請用 $use-windows-intent 持續接收 F9 到我說停止，把我親自按下 F9 的畫面送到已設定的對話，預設轉向，只提供建議。
-
-最後核對 `transport=desktop`、`mode=steer`、`router=listening` 及原目的地。`pause` 只停止轉發，Windows 仍能排隊。若要撤銷裝置信任，需另外在服務方的裝置管理操作。
-
-## 開發者驗證
-
-本機隔離測試已涵蓋模擬授權、裝置驗證、配對和同回合轉向。若要修改首次設定，先用[測試服務](remote_test_service.py)驗證帳號不符、玩家取消、重複註冊和回執遺失等情況。新增設定流程不應自行啟動發送者。
-
-```bash
-python3 -B -m unittest discover -s tools/windows_intent -p 'test_remote*.py'
-```
-
-確認沒有跳過整合測試。記錄正式驗收時，只保留失敗階段、錯誤碼、兩批是否共用回合、實際顯示的標記數及是否已恢復原路由。測試服務的結果不能代替正式配對或 Windows 畫面驗收。
+[技術與驗證說明](remote.md) · [完整指令與測試](README.md)
