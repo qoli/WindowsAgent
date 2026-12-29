@@ -5,7 +5,7 @@ description: "收到 [F9 批次編號] 和 WindowsIntent 的 PC 截圖路徑時�
 
 # F9 看圖回答
 
-在收到這批 F9 的對話直接回答。Windows 會讀取同一個 turn 的公開進度及結論，自己繪製浮窗。不要轉發、另開對話、另叫 OSD 或啟動 Receiver。這次按鍵只授權諮詢，不操作程式、交易、委派或重啟過去的工作。登入、綁定和程式設定另見 [use-windows-intent](../use-windows-intent/SKILL.md)。
+在收到這批 F9 的對話直接回答。Windows 會讀取同一個 turn 的公開進度及結論並繪製浮窗。不要轉發、另開對話或另叫 OSD。這次按鍵只授權諮詢，不操作程式、交易、委派或重啟過去的工作。登入、綁定和程式設定另見 [use-windows-intent](../use-windows-intent/SKILL.md)。
 
 ## 先讀按鍵當下的原圖
 

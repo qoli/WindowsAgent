@@ -1219,7 +1219,7 @@ internal/intent/              F9 capture, retained snapshots, forwarding and OSD
 internal/osdxml/              display-only scene format for annotations
 internal/screenosd/           protected drawing, visual verification and standalone host
 tools/windows_companion/      shared Mac artifacts, capture helper and transport
-tools/windows_intent/         F9 build, migration and one-shot Desktop file reads
+tools/windows_intent/         F9 build, setup, EXE policies and Desktop file reads
 tools/windows_osd/            standalone build and per-conversation display client
 internal/rules/               Rule loading and live navigation
 internal/ruleworkspace/       local Skill metadata and workspace validation

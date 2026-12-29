@@ -1,12 +1,12 @@
 # Remote forwarding inside windows-intent.exe
 
-[Setup and controls](README.md) · [繁體中文遷移手冊](remote-handoff.zh-Hant.md) · [Wire format attribution](NOTICE-remote.txt)
+[Setup and controls](README.md) · [繁體中文安裝與使用手冊](remote-handoff.zh-Hant.md) · [Wire format attribution](NOTICE-remote.txt)
 
 ## Ownership
 
 The signed-in Windows user runs one independent GUI companion. The main thread owns hotkey registration, the tray, the queue view and the protected OSD. A recorder serializes WGC captures and journal commits. A separate Go worker owns account refresh, the paired Remote connection, delivery receipts and reply tracking. Coalescing queue snapshots and complete display updates keeps network I/O off the native message thread. The journal owns every key press.
 
-The destination remains a loaded conversation in its existing Codex Desktop. Windows sends one text item. Desktop uses its own tools to fetch and view the named PC images. There is no separate sender, second routing conversation, local Codex daemon, cross-machine answer mailbox or file mirror. Windows does not supply Desktop with an SFTP login.
+Windows sends one text item to the selected conversation on the paired Codex Desktop. Desktop uses its own SFTP connection to read the named PC images. Windows tracks replies in the same conversation and renders the OSD.
 
 ## Controller lifecycle
 
@@ -49,11 +49,11 @@ The single-step LAN pairing and binding commands each use a separate one-use rou
 
 The [Windows vault](../../internal/codexremote/vault_windows.go) stores the refresh grant, account identifiers, device identity and binding together under current-user [DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata). The signing key uses the Microsoft Software Key Storage Provider with P-256, signing-only usage and zero export policy. The implementation reads back [CNG key properties](https://learn.microsoft.com/en-us/windows/win32/seccng/key-storage-property-identifiers) and verifies signatures against the public key. It makes no hardware-backed key claim. Only validated enrollment, refresh and connection challenges are signed.
 
-Remote account and device permissions may exceed F9's single-thread policy. Protect the signed-in Windows account and the PC file service. Local user protection does not isolate the app from other programs running as that user. An old Mac authorization remains a separate device. Review obsolete grants in account settings after migration. Removing the receiver source or stopping a process does not revoke access.
+Remote account and device permissions may exceed F9's single-thread policy. Protect the signed-in Windows account and the PC file service. Local user protection does not isolate the app from other programs running as that user. Review device access in account settings. Quitting F9 leaves the device authorization in place.
 
 ## Files and visibility
 
-Under `%LOCALAPPDATA%\WindowsIntent` the executable uses the original `instance.lock` and `intent.log`. It keeps the new data in a separate `F9` directory.
+The executable, `instance.lock` and `intent.log` reside in `%LOCALAPPDATA%\WindowsIntent`. The paths below are relative to `%LOCALAPPDATA%\WindowsIntent\F9`.
 
 | Relative path | Contents |
 | --- | --- |

@@ -1,8 +1,8 @@
 # F9 conversation hotkey
 
-[繁體中文安裝與遷移](remote-handoff.zh-Hant.md) · [Remote protocol and trust boundaries](remote.md) · [Management skill](../../.agents/skills/use-windows-intent/SKILL.md) · [F9 answering skill](../../.agents/skills/use-windows-intent-f9/SKILL.md)
+[繁體中文安裝與使用手冊](remote-handoff.zh-Hant.md) · [Remote protocol and trust boundaries](remote.md) · [Management skill](../../.agents/skills/use-windows-intent/SKILL.md) · [F9 answering skill](../../.agents/skills/use-windows-intent-f9/SKILL.md)
 
-**`windows-intent.exe` owns capture, the queue, Remote forwarding and the Windows OSD.** Each batch sends one text input to one paired Codex Desktop conversation. It contains the approved question, batch ID, timing, cursor positions, dimensions, byte counts, SHA-256 digests and absolute **PC** JPEG paths. The Remote submission has no image bytes, attachments or Mac paths.
+**Press F9 in a configured application to ask Codex about the screen.** Windows saves the image and cursor position at key-down. `windows-intent.exe` sends one text item to your chosen Codex Desktop conversation and displays the reply on the Windows OSD.
 
 ```text
 Windows F9 → WGC → retained PC JPEGs → in-process Remote Forwarder
@@ -13,9 +13,9 @@ Windows F9 → WGC → retained PC JPEGs → in-process Remote Forwarder
 Windows OSD ← public progress and final answer from the same conversation
 ```
 
-Desktop and its access to the PC files are still required. The Mac runs no F9 receiver, background image mirror, forwarding process or routing conversation. An ordinary `view_image` on a Mac cannot resolve a Windows drive letter. Codex uses its Windows PC tools to fetch the named files on demand. The supplied [read-frames helper](../../.agents/skills/use-windows-intent-f9/scripts/read-frames) validates the current destination, batch, order, sizes, hashes and JPEG dimensions and reports local `image_paths`. It exits after that batch. F9 never injects input.
+The text names `$use-windows-intent-f9` and includes the approved per-application question, OSD preferences, Visual Log permission and batch ID. Each image has an absolute PC path, capture time, cursor position, dimensions, byte count and SHA-256 digest. Images stay on the PC until Desktop requests them.
 
-The text names `$use-windows-intent-f9`. That skill holds the shared image-reading instructions, response conventions and OSD examples. The Windows message keeps the reviewed per-EXE question verbatim, the preferred card position, the tag limit and the Visual Log grant. Install the answering skill on the destination **before** updating the sender. A skill change alone requires no PC restart or new binding.
+The answering skill uses the [read-frames helper](../../.agents/skills/use-windows-intent-f9/scripts/read-frames) to fetch the batch over SFTP. It checks the destination, frame order, sizes, hashes and JPEG dimensions and returns local `image_paths` for `view_image`. F9 never injects input. You can change the answering instructions without restarting F9 or rebinding the conversation.
 
 ## Controls
 
@@ -32,32 +32,29 @@ A pause lasts for this listener process. It leaves capture and in-flight answer 
 
 ## Prepare the PC
 
-Use a trusted private connection. Follow [use-windows-pc](../../.agents/skills/use-windows-pc/SKILL.md) for the configured PC, its private spec, SFTP and interactive execution. The PC needs an interactive Windows amd64 user session, the installed matching Rule v7, WGC and the WindowsAgent capture worker. The build and administration examples use the repository Go version, Bash, Python 3.10+, Pillow, OpenSSH and the maintained PC clients. Link the Desktop skill from this checkout in the destination's environment. The companion is built separately from the main runtime bundle.
+Use a trusted private connection. Follow [use-windows-pc](../../.agents/skills/use-windows-pc/SKILL.md) to configure the PC, SFTP and interactive execution. The PC needs a signed-in Windows x64 user, Windows Graphics Capture (WGC) and the WindowsAgent capture worker. For the Harness commands below, use the repository's Go version, Bash, Python 3.10+, Pillow and OpenSSH. Run the commands from the WindowsAgent repository root.
 
-Use [the setup instructions](remote-handoff.zh-Hant.md) to link both skills in each environment that needs them. The management entry point `$HOME/.agents/skills/use-windows-intent/scripts/pc` runs the same commands as `tools/windows_intent/pc.sh` from another checkout.
+Follow the [setup instructions](remote-handoff.zh-Hant.md#1-準備環境與技能) to link `use-windows-intent` on the Harness and `use-windows-intent-f9` on the Desktop that will answer. The management entry point `$HOME/.agents/skills/use-windows-intent/scripts/pc` runs the same commands as `tools/windows_intent/pc.sh` from any working directory.
 
-For a new installation, review the executable's Rule guide and [example policy](../../Rules/PathOfExileSteam.exe/Intent/config.json). Use the exact foreground executable. `install` runs the maintained capture helper and requires a fresh matched result.
+Review the application's Rule guide and [example policy](../../Rules/PathOfExileSteam.exe/Intent/config.json). If you need to create the Rule or F9 policy, follow steps 1 and 2 under [Add or edit an executable](#add-or-edit-an-executable). Bring the application to the foreground and substitute its exact executable name below. Check the question and screen permissions before installing.
 
 ```bash
 EXE=PathOfExileSteam.exe
 tools/windows_intent/pc.sh check-rule --exe "$EXE"
-tools/windows_intent/build.sh
+```
+
+Build and install the companion separately from the main runtime bundle.
+
+```bash
+tools/windows_intent/build.sh &&
 tools/windows_intent/pc.sh install --exe "$EXE"
 ```
 
-For an existing pre-integration installation, resolve old pending or uncertain deliveries and stop the old Windows listener first. Run the following **instead of install**. `stop-legacy` is a local, one-time stop handshake for the idle old receiver. It refuses a live router or unresolved submission. It leaves old files and grants intact.
-
-```bash
-tools/windows_intent/build.sh
-tools/windows_intent/pc.sh stop-legacy
-tools/windows_intent/pc.sh migrate
-```
-
-Migration imports the old Windows executable paths and enabled flags, creates fresh routes and reads each policy from the local Rule workspace. Review any customizations before binding. It never imports the old destination, credentials, receipts or images. The new journal lives under `%LOCALAPPDATA%\WindowsIntent\F9`. Old and new journals are independent. File installation verifies the uploaded bytes, retains a previous binary on replacement and leaves the listener stopped.
+`install` verifies the foreground executable and its installed Rule v7 with a fresh capture. It checks the uploaded files under `%LOCALAPPDATA%\WindowsIntent` and leaves F9 stopped for authorization.
 
 ## Authorize and start
 
-On the trusted LAN, keep the target conversation open on the intended Desktop. Stop the Windows listener. With the UUID of the conversation the user chose, run one command **on the Harness**.
+Enable Remote Control on the intended Codex Desktop and keep the chosen conversation open. Set `THREAD_ID` to its UUID. With F9 stopped, run this command on the Harness over the trusted LAN.
 
 ```bash
 tools/windows_intent/pc.sh connect-remote --thread "$THREAD_ID"
@@ -108,8 +105,8 @@ Binding prompts for the exact host fingerprint, conversation UUID and `BIND`. Th
 * `tools/windows_intent/pc.sh status` checks the Windows heartbeat. `registration=armed` means F9 is registered. `inactive` is normal elsewhere. `remote.state=idle` describes local work, independent of live host connectivity.
 * `queue` counts waiting, dispatching and answering batches. `remote.batch`, `turnId`, `steered`, `stage`, `error` and `reason` distinguish submission, tracking and completion. `osd.phase=shown` confirms the protected surface was painted. Compare `marks`, `boxes`, `arrows` and `referenceLabels` with `requested`. A receipt alone cannot prove display.
 * `tools/windows_intent/pc.sh quit` posts a quit request. Confirm process exit before maintenance. The Windows tray also offers quit. The private log is `%LOCALAPPDATA%\WindowsIntent\intent.log`.
-* `pc.sh update` replaces only the binary. `pc.sh list-exe` compares enrolled policies against the checkout without displaying paths, questions or routing identifiers. A different policy may be intentional.
-* On a failed replacement, inspect the named verified backup and active file before restoring a known-good pair while stopped. A previous version cannot consume the new journal. Keep the old sender off while the new one is in use.
+* `pc.sh list-exe` compares enrolled policies against the checkout without displaying paths, questions or routing identifiers. A different policy may be intentional.
+* To update the executable, resolve any outstanding batches, quit F9 and verify the process has exited. Run `tools/windows_intent/build.sh` and then `tools/windows_intent/pc.sh update`. The tool verifies the installed bytes and keeps the settings and binding. Check the connection before restarting. If the update fails, keep F9 stopped and inspect the installed file and the backup named in the output.
 
 ## Add or edit an executable
 

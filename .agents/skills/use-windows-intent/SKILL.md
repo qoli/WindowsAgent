@@ -1,6 +1,6 @@
 ---
 name: use-windows-intent
-description: "管理 WindowsAgent 的 windows-intent.exe。設定 F9、檢查狀態、安裝或遷移、OpenAI 登入與裝置授權、8 位電腦配對、指定對話綁定、新增或修改 EXE Rule、調整提問與畫面權限。收到實際截圖批次時用 use-windows-intent-f9。"
+description: "管理 WindowsAgent 的 windows-intent.exe。安裝與設定 F9、檢查狀態、OpenAI 登入與裝置授權、8 位電腦配對、指定對話綁定、新增或修改 EXE Rule、調整提問與畫面權限。收到實際截圖批次時用 use-windows-intent-f9。"
 ---
 
 # Windows F9 設定與授權
@@ -10,11 +10,16 @@ description: "管理 WindowsAgent 的 windows-intent.exe。設定 F9、檢查狀
 ## 先釐清要改哪一層
 
 - 全部程式共用一台已配對的 Codex Desktop 和一個指定對話。程式路徑、提問、標記與後續觀察權限逐一審閱。8 位碼只用於配對電腦，確認對話另有一步。
-- 從本技能實體目錄往上三層是 WindowsAgent 根目錄。以下 `"$f9"` 與該處的 `tools/windows_intent/pc.sh` 相同。目標 Desktop 要能使用新答題技能和 [use-windows-pc](../use-windows-pc/SKILL.md) 的 SFTP。跨工作區時依[安裝手冊](../../../tools/windows_intent/remote-handoff.zh-Hant.md) 檢查連結。
+- 從本技能實體目錄往上三層是 WindowsAgent 根目錄。以下 `"$f9"` 與該處的 `tools/windows_intent/pc.sh` 相同。目標 Desktop 要能使用答題技能和 [use-windows-pc](../use-windows-pc/SKILL.md) 的 SFTP。跨工作區時依[安裝手冊](../../../tools/windows_intent/remote-handoff.zh-Hant.md) 檢查連結。
 - 只建立、檢查本機 Rule 可離線執行。接觸 PC 前依 PC 技能解析指定主機、讀取私有規格，按使用者授權範圍執行。檢查狀態不必停機或重做授權。
 
 ```bash
 f9="$HOME/.agents/skills/use-windows-intent/scripts/pc"
+```
+
+首次安裝先準備 EXE 的提問與畫面權限，再執行 `install`。已安裝 F9 時可用以下指令檢查設定與執行狀態。
+
+```bash
 "$f9" status
 "$f9" list-exe
 ```
@@ -32,24 +37,23 @@ f9="$HOME/.agents/skills/use-windows-intent/scripts/pc"
 
 ## 將核准的變更套用到 PC
 
-檢查佇列，等未完成的批次結束，再用 `"$f9" quit` 並確認程序已退出。`remote.state=uncertain` 要先核對原對話與回執，切勿重送。依情況只選下列一項。
+若 F9 正在執行，檢查佇列，等未完成的批次結束，再用 `"$f9" quit` 並確認程序已退出。`remote.state=uncertain` 要先核對原對話與回執，切勿重送。依情況只選下列一項。
 
 | 目的 | 操作 |
 | --- | --- |
 | 首次安裝 | 從根目錄執行 `tools/windows_intent/build.sh`，再用 `"$f9" install --exe "$EXE"` |
-| 舊 Receiver 遷移 | 依[手冊](../../../tools/windows_intent/remote-handoff.zh-Hant.md) 確認舊任務結束，建置後執行 `stop-legacy`、`migrate` |
-| 只更新正式程式 | 建置後執行 `"$f9" update`，保留設定及原綁定 |
+| 更新執行檔 | 建置後執行 `"$f9" update`，保留設定及原綁定 |
 | 新增程式 | `"$f9" add-exe --exe "$EXE"` |
 | 套用既有程式的新設定 | `"$f9" refresh-rule --exe "$EXE"`，保留路徑及啟用狀態 |
 | 移除次要程式 | `"$f9" remove-exe --exe "$EXE"`，不能移除主程式 |
 
-`install` 和 `add-exe` 會重新擷取前景，核對 EXE、實際路徑及已安裝的 Rule v7。改完用 `list-exe` 核對。變更程式或政策後須再次確認綁定。只改答題技能不需安裝或重綁。
+`install` 和 `add-exe` 會擷取前景，核對 EXE、實際路徑及已安裝的 Rule v7。完成後用 `list-exe` 核對。首次安裝、變更程式清單或調整畫面權限與提問時，依下節確認綁定。只改答題技能不需安裝或重綁。
 
 ## 登入、配對及綁定
 
 讓 F9 維持停止，核對玩家選定的既有對話 UUID。使用正式版 `%LOCALAPPDATA%\WindowsIntent\windows-intent.exe`，在可信局域網執行 `"$f9" connect-remote --thread "$THREAD_ID"`，持續等待結果。收到 `review_required`，Harness 只把這一次的 `reviewUrl` 和到期時間傳給玩家。
 
-- Windows 提供最長 15 分鐘的臨時 HTTP 設定頁。由玩家選擇在哪裡開啟，不自動開瀏覽器，不在 Mac 架回呼服務。若 Windows 首次詢問私人網路存取，請玩家核對正式程式與網路，不代為修改防火牆。
+- Windows 提供最長 15 分鐘的臨時 HTTP 設定頁並處理回呼。由玩家選擇在哪裡開啟，不自動開瀏覽器。若 Windows 首次詢問私人網路存取，請玩家核對程式與網路，不代為修改防火牆。
 - 帳號登入與裝置授權各在新分頁開啟 OpenAI。手機完成後將完整回呼網址貼回原設定頁。PC 瀏覽器可自動回呼。授權連結最長五分鐘，過期在原頁更新。
 - 未配對時，在目標 Desktop 的「設定 → 連線 → 控制這台電腦 → 新增 → 電腦」取 8 位英數碼。玩家直接在設定頁輸入，明文顯示，可保留連字號。已配對就跳過。不要向玩家索取回呼網址、配對碼或憑證。
 - 玩家在同一頁核對主機、對話、程式、提問及畫面權限並確認綁定。核對 `completed` 與 `enrolled`。逾時後重跑同一指令接續。若配對結果不明，先查已配對主機，避免重送。
