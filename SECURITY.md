@@ -83,6 +83,14 @@ sensitive host data: events may contain foreground executable identity, parsed
 screen state, action intent, and artifact references. The token and journal
 must not be committed or distributed with a Rule plugin.
 
+Evidence recording control requires its own loopback Bearer token. Optional
+[Evidence pull](docs/design/evidence-pull-transport.md) uses mutual TLS
+with a dedicated trust file. A verified reader with a run ID can request
+native pixels and foreground metadata across application changes. Protect
+the private configuration and keys outside the checkout. Choose a private
+endpoint and grant reader certificates only to trusted observers. Only the
+local owner can start, stop or initiate an outbound connection for a run.
+
 `windows-event-web.exe` exposes a read-only browser projection without
 authentication or TLS. It defaults to `127.0.0.1:8790` and accepts only an
 explicit loopback or RFC1918 private LAN IPv4 binding. Any reachable client can

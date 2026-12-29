@@ -6,7 +6,8 @@
 per finite run. The 1 Hz shared tap, configurable H.264 recording, live
 native frames and optional history have independent consumers. The
 multi-rate path has been exercised in an isolated signed-in Windows process.
-Automatic archive retention and a PC-to-Harness transport remain deferred.
+The [on-demand pull transport](evidence-pull-transport.md) has also been
+exercised from a separate Harness. Automatic archive retention remains deferred.
 [Qwen4 Streaming](realtime-action.md) still uses its existing producer.
 
 ## Recording contract
@@ -25,7 +26,7 @@ Media Foundation writes H.264 MP4. This path makes no screenshot requests.
 | --- | --- | --- |
 | Reaction Action and Visual Log | Fixed `eventSyncHz=1` | One replace-in-place 1080p tap, independent reader cursors |
 | Archive | `recordingFps`, 1–30 | 1080p H.264 with a frame or explicit gap for each assigned slot |
-| Realtime or diagnostic reader | `stream?fps=N`, 1–30 each | Native BGRX with one pending packet per reader |
+| Realtime or diagnostic reader | `readers?fps=N` or local `stream?fps=N`, 1–30 each | Native BGRX with one pending packet per reader |
 | Recent diagnostic history | `historyFps`, 1–30 when enabled | A bounded ring of 1080p frames and gaps |
 
 `recording.framesPerSecond` in the installed Rule supplies the recording
@@ -176,7 +177,8 @@ changing the recording. A tap observation alone cannot prove archive coverage.
 
 ## Read interface
 
-The process listens only on an explicit loopback address:
+The control API listens only on an explicit loopback address. Its routes
+include the optional local connection request for outbound pull profiles.
 
 ```text
 GET /healthz
@@ -186,6 +188,10 @@ GET /v1/evidence/runs/{runId}
 GET /v1/evidence/runs/{runId}/stream?fps=<integer>
 GET /v1/evidence/runs/{runId}/history
 GET /v1/evidence/runs/{runId}/barrier
+POST /v1/evidence/runs/{runId}/connect
+POST /v1/evidence/runs/{runId}/readers?fps=<integer>
+GET /v1/evidence/runs/{runId}/readers/{readerId}/frame
+DELETE /v1/evidence/runs/{runId}/readers/{readerId}
 POST /v1/evidence/runs/{runId}/stop
 GET /v1/evidence/range?from=<UTC>&to=<UTC>
 POST /v1/evidence/contact-sheet
@@ -266,7 +272,9 @@ the scheduled deadline. Check committed manifests. No segments are deleted.
 The passive Visual Log process stays available. A pending Reaction bound to
 this recording loses its shared input when the run leaves `recording`.
 
-Every route except health requires the Evidence Bearer token. Ranges are
+Every loopback control route except health requires the Evidence Bearer
+token. The optional [remote pull plane](evidence-pull-transport.md) uses
+mutual TLS and exposes only reader operations and the clock barrier. Ranges are
 half-open `[from,to)`, use RFC3339 UTC timestamps ending in `Z`, and cannot
 exceed `maxRangeSeconds`. A request that reaches into the active uncommitted
 segment returns HTTP 409 `EVIDENCE_RANGE_NOT_COMMITTED`; the caller may retry
@@ -282,10 +290,11 @@ The archive builder checks video length and SHA-256 again.
 ### Streaming and history
 
 Use the Evidence Bearer token and the exact run ID on Windows loopback.
-The three new GET routes accept no body. Only `stream` accepts a query.
+The `stream`, `history` and `barrier` GET routes accept no body. Of these
+three, only `stream` accepts a query.
 A live reader requires a run in `recording`. The recorder accepts up to four
-readers. Slow readers receive the latest pending packet and a `replaced`
-count. An in-progress write has a five-second deadline. Disconnecting
+readers shared with pull. Slow readers receive the latest pending packet
+and a `replaced` count. An in-progress write has a five-second deadline. Disconnecting
 releases a subscription without stopping the run.
 
 `history` returns a chronological snapshot of the configured ring. Only one
@@ -326,9 +335,12 @@ Authorization and dispatch still require fresh identity and Rule validation.
 After receiving an input receipt, request `barrier` for the same active run.
 It returns `runId` and `after100ns` on the PC performance-counter clock used
 by [WGC SystemRelativeTime](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.direct3d11captureframe.systemrelativetime?view=winrt-26100).
-Only a verified frame from that run with
-`source.systemRelative100ns > after100ns` can establish a later observation.
-An older buffered frame can arrive after the receipt. Arrival time, a higher
+For a later observation require a verified native frame from that run with
+both `captureStarted100ns > after100ns` and
+`source.systemRelative100ns > after100ns`. The first checks the start of
+the WGC wait. The second excludes previously buffered frames.
+[Pull readers](evidence-pull-transport.md#selecting-a-frame) can request
+both checks in one round trip with `fresh=1`. Arrival time, a higher
 sequence or a later wall-clock timestamp alone is insufficient. The barrier
 cannot confirm the input's visible effect. The consumer must inspect the
 new observation and check its foreground binding.
@@ -367,6 +379,14 @@ range for authoritative analysis. Contact-sheet work has no recording-control
 path and does not use WGC, the frame tap, Visual Log, or Gemma.
 
 ## Live acceptance
+
+On 2026-12-29 the signed-in Windows process fixture also attached a 15 FPS
+pull reader alongside a 10 FPS push reader, the 5 FPS archive, Visual Log
+and a Reaction source. Three fresh pulls returned native sequences 31,
+33 and 35. Two ineligible samples were discarded. Detach left the push
+reader and Reaction active. Early stop completed with 17 recorded frames,
+four event frames and no gaps. [Transport acceptance](evidence-pull-transport.md#acceptance)
+covers the separate cross-machine measurements.
 
 On 2026-12-29 an isolated signed-in Windows test with a 2560×1440 primary
 display ran the recorder, Visual Log and Event Stream executables with a

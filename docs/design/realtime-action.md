@@ -3,8 +3,9 @@
 ## Status
 
 **Partially landed.** [Qwen4 Streaming](../../tools/realtime_action/streaming/README.md)
-is the only active Realtime Action path. The Windows CLI runs on the Harness
-with a local MLX vision model and an existing WindowsAgent installation.
+is the only active Realtime Action path. The experimental Python CLI runs
+on the Harness with a local MLX vision model and an existing WindowsAgent
+installation. The production consumer is planned in Go.
 The [original GPT-Realtime design](realtime-action-retired.md) is retired.
 Its ordered plans, Decisions calls, OCR resolver and campaign map tool are
 historical experiments. They are neither dependencies nor fallback options.
@@ -27,11 +28,13 @@ historical experiments. They are neither dependencies nor fallback options.
 ## Windows capture boundary
 
 The [Evidence Recorder](evidence-recorder-runtime.md) owns persistent WGC
-sampling and exposes native pixels and a post-receipt clock barrier on
-authenticated Windows loopback. That runtime capability is available to
-local readers. The current Qwen4 Harness still uses its existing capture
-producer. A PC-to-Harness transport and a verified consumer integration
-remain separate work. The 1 Hz Reaction tap cannot supply native live frames.
+sampling. [Evidence pull v1](evidence-pull-transport.md) provides a native
+frame on demand over loopback or optional mutual TLS. A reader can request
+a post-receipt clock barrier in the same round trip. The planned Go Harness
+must preserve the run ID, foreground epoch and Windows clock checks through
+dispatch and independent verification. Consumer integration remains open.
+The Python experiment still uses its capture helper. Reaction continues to
+use the separate 1 Hz tap.
 
 ## Execution and foreground changes
 

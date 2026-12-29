@@ -210,7 +210,7 @@ prose drifts.
 | Direct process execution | Partially available | Structured `windows-exec-v1` operations |
 | Direct and Rule-owned input | Partially available | Foreground-bound key and pointer runtimes |
 | Event Stream | Partially available | Authenticated loopback append/replay journal |
-| Evidence Recorder and Visual Log | Partially available | Finite multi-rate recorder, native live stream, 1 Hz event tap and passive inference producer |
+| Evidence Recorder and Visual Log | Partially available | Finite multi-rate recorder, native [on-demand pull](docs/design/evidence-pull-transport.md), local stream, 1 Hz tap and passive inference |
 | ScreenParser Action | Partially available | One hash-pinned frame per DirectML invocation |
 | Rule v7 Monitor and event-driven Reaction declarations | Read-only catalog | Timer scheduling and event dispatch for these declarations remain deferred |
 | [Reaction Action](docs/design/reaction-action.md) | Partially available | Caller-registered, one-shot visual watch with active Visual Log and a shared 1 Hz Evidence tap |
@@ -503,8 +503,10 @@ this before replacing the binary set. A repeated preview should report
 [Realtime Action](tools/realtime_action/README.md) uses local Qwen4 Streaming
 on the Harness. Astra writes one fixed guide. Qwen4 reads the latest screen,
 chooses one operation at a time and checks the result on fresh captures.
-The [Windows CLI](tools/realtime_action/streaming/README.md) defaults to
-read-only operation. Declare each additional authorized executable with
+The experimental [Python CLI](tools/realtime_action/streaming/README.md)
+uses the existing capture helper and defaults to read-only operation.
+The planned Go consumer has yet to integrate Evidence pull.
+Declare each additional authorized executable with
 `--allow-foreground`. Acceptance requires a separate Qwen4 check after the
 loop stops. The original GPT-Realtime prototype is retired and retained
 only for historical reference.
@@ -591,10 +593,25 @@ optional `recordingFps` from 1 through 30. A PC-local reader can subscribe to
 short diagnostic history configured at run start. These requests share one
 WGC session. Visual Log and Reaction Actions retain their 1 Hz event tap.
 
+For [on-demand native pull](docs/design/evidence-pull-transport.md), attach
+to a recording with `POST /v1/evidence/runs/{runId}/readers?fps=15`. GET the
+returned `frame` path once per observation. Add `?fresh=1` after an input
+receipt to require both a later capture start and a later compositor
+timestamp. DELETE the reader's `Location` to release demand. Windows
+encodes only on request. The reader may supply `knownSha256` to skip
+transferring identical pixels.
+
+Remote pull is opt-in. The observation installer accepts
+`-EvidencePullConfig <absolute-path>` for a private mutual TLS profile.
+Choose a dedicated listener or a Windows-initiated connection to a fixed
+Harness endpoint. In the latter case the owner calls the authenticated
+loopback `POST /v1/evidence/runs/{runId}/connect` once the Harness is ready.
+The Harness requests each image in both modes.
+
 To end one run early, send an authenticated,
 bodyless `POST /v1/evidence/runs/{runId}/stop` to Evidence and follow that
 run until finalization. See the [recording contract](docs/design/evidence-recorder-runtime.md).
-There is no extend, pause or delete route. Visual Log passively consumes fresh
+Runs cannot be extended, paused or deleted. Visual Log passively consumes fresh
 PC-local Evidence frames and appends untrusted descriptions. It cannot start,
 extend, or stop Evidence. Gemma indexing is optional. Installation and repair
 validate local configuration without contacting the model. An offline model
@@ -1096,7 +1113,7 @@ Rule Actions continue to own domain bindings, classifiers, and postconditions.
 
 ### Companion APIs
 
-Each service has its own listener.
+Companion services keep separate control endpoints.
 
 | Process | Default listener | Authentication | Surface |
 | --- | --- | --- | --- |
@@ -1105,7 +1122,8 @@ Each service has its own listener.
 | Action OSD readiness | `127.0.0.1:8794` | loopback only | `GET /healthz` for stream, projection and window progress |
 | Event Web readiness | `127.0.0.1:8795` | loopback only | `GET /healthz` for stream and projection health |
 | Visual Log | `127.0.0.1:8789` | bearer token except health | read-only status |
-| Evidence Recorder | `127.0.0.1:8792` | bearer token except health | finite runs, status, native stream, freshness barrier, diagnostic history, UTC range ZIP, contact sheet |
+| Evidence Recorder | `127.0.0.1:8792` | bearer token except health | finite runs, status, native stream and pull, freshness barrier, optional outbound connection, diagnostic history, UTC range ZIP, contact sheet |
+| [Evidence remote pull](docs/design/evidence-pull-transport.md) | disabled | mutual TLS 1.3 | reader lifecycle, native frame requests and clock barrier |
 | SFTP health | `127.0.0.1:8793` | none | health only |
 | SFTP | `0.0.0.0:2022` | SSH `none`; persistent host identity | filesystem operations only |
 
@@ -1162,6 +1180,9 @@ the [OpenCode black-box acceptance contract](docs/testing/opencode-black-box-acc
 - Event, Visual Log, and Evidence processes use separate
   authenticated control planes. Do not reuse their tokens or expose loopback
   listeners through the Capture Agent.
+- Evidence remote readers use dedicated client certificates. They can
+  observe the entire primary display across foreground changes. Keep the
+  local control token, TLS keys and trust configuration private.
 - Event Web is an unauthenticated read-only projection. Any client that can
   reach its explicit loopback or private LAN listener can read events and OSD
   state; keep it on a trusted network.
@@ -1207,7 +1228,7 @@ internal/*input*/             foreground-bound keyboard input ownership
 internal/*pointer*/           foreground-bound pointer operations
 internal/ocr*/                raw OCR Action and resident-worker contracts
 internal/event*/              event journal clients, HTTP API, and Web projection
-internal/evidence*/           finite recording lifecycle and authenticated API
+internal/evidence*/           finite recording, shared live readers and native pull transport
 internal/visuallog*/          passive visual-log producer and status API
 internal/sftpruntime/         SFTP-only server, host identity, and health
 internal/watchdog/            external process probes and bounded recovery
