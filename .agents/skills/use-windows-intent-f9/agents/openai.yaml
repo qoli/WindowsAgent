@@ -1,0 +1,4 @@
+interface:
+  display_name: "Windows F9 看圖回答"
+  short_description: "依序核對按鍵時的 PC 原圖，給出簡短建議並標示 Windows 浮窗"
+  default_prompt: "請用 $use-windows-intent-f9 回答這批 F9 截圖中的問題，把結論和位置標在浮窗上。"

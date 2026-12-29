@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path, PureWindowsPath
+import re
 import secrets
 import subprocess
 import sys
@@ -256,20 +257,92 @@ def run(folder, quit=False):
     )
 
 
-def intent_rule(exe, root=ROOT / "Rules"):
-    """Resolve only an explicit, committed executable workspace on this Mac."""
-    require(EXE.fullmatch(exe) and Path(exe).name == exe, "invalid_executable")
-    folder = root / exe
-    source = folder / "Intent" / "config.json"
+def rule_folder(exe, root, *, create=False):
+    """Only an exact, unambiguous Windows executable under the Rules root."""
     require(
-        not any(p.is_symlink() for p in (folder, source.parent, source))
+        EXE.fullmatch(exe)
+        and len(exe.encode()) <= 255
+        and exe.isprintable()
+        and not re.fullmatch(
+            r"con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$",
+            exe.partition(".")[0].rstrip(" "),
+            re.I,
+        ),
+        "invalid_executable",
+    )
+    require(not root.is_symlink() and root.is_dir(), "invalid_rule_root")
+    matches = [p.name for p in root.iterdir() if p.name.casefold() == exe.casefold()]
+    folder = root / exe
+    if create:
+        require(not matches, "rule_workspace_exists")
+        folder.mkdir()
+        return folder
+    require(matches == [exe] and not folder.is_symlink(), "invalid_rule_owner")
+    owner = folder / "rule.json"
+    require(not owner.is_symlink() and owner.is_file(), "invalid_rule_owner")
+    deployed = get(owner)
+    require(
+        type(deployed) is dict
+        and type(deployed.get("schemaVersion")) is int
+        and deployed["schemaVersion"] == 7,
+        "invalid_rule_owner",
+    )
+    return folder
+
+
+def init_rule(exe, root=ROOT / "Rules", *, new_workspace=False):
+    """Create local files exclusively. Never install or authorize the executable."""
+    folder = rule_folder(exe, root, create=new_workspace)
+    if new_workspace:
+        manifest = {
+            "schemaVersion": 7,
+            "description": "Foreground identity for Windows F9 screen questions.",
+            "runtimeProfiles": {},
+            "actions": {},
+            "ephemeralActionSequence": {"allowedActions": []},
+            "registrations": {},
+        }
+        with (folder / "rule.json").open("x", encoding="utf-8") as f:
+            f.write(json.dumps(manifest, indent=2) + "\n")
+        with (folder / "AGENTS.md").open("x", encoding="utf-8") as f:
+            f.write(
+                "# Windows F9\n\n"
+                "This Rule identifies the foreground executable. It declares no Actions.\n"
+                "Use the shared `use-windows-intent-f9` skill for a captured batch\n"
+                "and `use-windows-intent` for enrollment and policy changes.\n"
+            )
+    target = folder / "Intent"
+    require(not target.is_symlink(), "invalid_intent_directory")
+    target.mkdir(exist_ok=True)
+    rule = {
+        "schemaVersion": 1,
+        "kind": "codex-screen-intent",
+        "targetExecutable": exe,
+        "hotkey": "F9",
+        "defaultPrompt": "根據這批畫面和我最近的目標，建議下一步並說明原因。",
+        "visualLog": False,
+        "osd": DEFAULT_OSD,
+    }
+    try:
+        with (target / "config.json").open("x", encoding="utf-8") as f:
+            f.write(json.dumps(rule, ensure_ascii=False, indent=2) + "\n")
+    except FileExistsError:
+        raise ValueError("intent_rule_exists") from None
+
+
+def intent_rule(exe, root=ROOT / "Rules"):
+    source = rule_folder(exe, root) / "Intent" / "config.json"
+    require(
+        not source.parent.is_symlink()
+        and not source.is_symlink()
         and source.is_file()
         and source.stat().st_size <= 16384,
         "missing_intent_rule",
     )
     rule = get(source)
     require(
-        set(rule)
+        type(rule) is dict
+        and set(rule)
         == {
             "schemaVersion",
             "kind",
@@ -292,12 +365,6 @@ def intent_rule(exe, root=ROOT / "Rules"):
         "invalid_intent_rule",
     )
     validate_osd(rule["osd"])
-    # This file belongs to the local workspace. No change to v7 payload bytes.
-    deployed = get(folder / "rule.json")
-    require(
-        deployed["schemaVersion"] == 7 and not (folder / "rule.json").is_symlink(),
-        "invalid_rule_owner",
-    )
     return rule
 
 
@@ -395,6 +462,33 @@ def existing(folder, tmp, name):
     return get(tmp / "existing")
 
 
+def describe_profiles(data, root=ROOT / "Rules"):
+    """Compare configuration without returning private paths, prompts or routes."""
+    result = []
+    for i, row in enumerate(profiles(data)):
+        try:
+            rule = intent_rule(row["executable"], root)
+            same = (
+                row["prompt"] == rule["defaultPrompt"]
+                and row["osd"] == rule["osd"]
+                and row["visualLog"] == rule["visualLog"]
+            )
+            workspace = "matches" if same else "different"
+        except (ValueError, OSError) as exc:
+            workspace = safe_error(exc)
+        result.append(
+            dict(
+                executable=row["executable"],
+                primary=i == 0,
+                enabled=row["enabled"],
+                osd=row["osd"],
+                visualLog=row["visualLog"],
+                workspace=workspace,
+            )
+        )
+    return result
+
+
 def deploy(folder, tmp, args):
     action = args.action
     require_stopped()
@@ -457,6 +551,16 @@ def deploy(folder, tmp, args):
 def main():
     parser = argparse.ArgumentParser()
     modes = parser.add_subparsers(dest="action", required=True)
+    init = modes.add_parser(
+        "init-rule", help="Create an offline F9 policy without overwriting files"
+    )
+    init.add_argument("--exe", required=True)
+    init.add_argument(
+        "--new-workspace",
+        action="store_true",
+        help="Also create a new identity-only Rule v7 workspace for an unknown EXE",
+    )
+    modes.add_parser("list-exe", help="Compare installed F9 policies with local Rules")
     for action in ("install", "check-rule", "add-exe", "remove-exe", "refresh-rule"):
         sub = modes.add_parser(action)
         sub.add_argument("--exe", required=True)
@@ -499,7 +603,9 @@ def main():
     if args.action == "stop-legacy":
         print(json.dumps({"legacyReceiver": stop_legacy()}))
         return
-    if args.action == "check-rule":
+    if args.action in ("init-rule", "check-rule"):
+        if args.action == "init-rule":
+            init_rule(args.exe, new_workspace=args.new_workspace)
         print(json.dumps(intent_rule(args.exe), ensure_ascii=False, indent=2))
         return
     pc("health")
@@ -536,6 +642,10 @@ def main():
             thread=getattr(args, "thread", None),
         )
     with tempfile.TemporaryDirectory(dir=PRIVATE, prefix="f9-install-") as d:
+        if args.action == "list-exe":
+            data = existing(folder, Path(d), "F9/profile.json")
+            print(json.dumps(describe_profiles(data), ensure_ascii=False, indent=2))
+            return
         deploy(folder, Path(d), args)
 
 

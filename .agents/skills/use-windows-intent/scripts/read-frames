@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-root="$(cd -P "$(dirname "$0")/../../../.." && pwd -P)"
-exec python3 -B "$root/tools/windows_intent/read_frames.py" "$@"
+# Earlier F9 messages refer to this entry point.
+skills="$(cd -P "$(dirname "$0")/../.." && pwd -P)"
+exec "$skills/use-windows-intent-f9/scripts/read-frames" "$@"

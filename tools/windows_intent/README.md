@@ -1,6 +1,6 @@
 # F9 conversation hotkey
 
-[繁體中文安裝與遷移](remote-handoff.zh-Hant.md) · [Remote protocol and trust boundaries](remote.md) · [Desktop skill](../../.agents/skills/use-windows-intent/SKILL.md)
+[繁體中文安裝與遷移](remote-handoff.zh-Hant.md) · [Remote protocol and trust boundaries](remote.md) · [Management skill](../../.agents/skills/use-windows-intent/SKILL.md) · [F9 answering skill](../../.agents/skills/use-windows-intent-f9/SKILL.md)
 
 **`windows-intent.exe` owns capture, the queue, Remote forwarding and the Windows OSD.** Each batch sends one text input to one paired Codex Desktop conversation. It contains the approved question, batch ID, timing, cursor positions, dimensions, byte counts, SHA-256 digests and absolute **PC** JPEG paths. The Remote submission has no image bytes, attachments or Mac paths.
 
@@ -13,7 +13,9 @@ Windows F9 → WGC → retained PC JPEGs → in-process Remote Forwarder
 Windows OSD ← public progress and final answer from the same conversation
 ```
 
-Desktop and its access to the PC files are still required. The Mac runs no F9 receiver, background image mirror, forwarding process or routing conversation. An ordinary `view_image` on a Mac cannot resolve a Windows drive letter. Codex uses its Windows PC tools to fetch the named files on demand. The supplied [read-frames helper](../../.agents/skills/use-windows-intent/scripts/read-frames) validates the current destination, batch, order, sizes, hashes and JPEG dimensions and reports local `image_paths`. It exits after that batch. F9 never injects input.
+Desktop and its access to the PC files are still required. The Mac runs no F9 receiver, background image mirror, forwarding process or routing conversation. An ordinary `view_image` on a Mac cannot resolve a Windows drive letter. Codex uses its Windows PC tools to fetch the named files on demand. The supplied [read-frames helper](../../.agents/skills/use-windows-intent-f9/scripts/read-frames) validates the current destination, batch, order, sizes, hashes and JPEG dimensions and reports local `image_paths`. It exits after that batch. F9 never injects input.
+
+The text names `$use-windows-intent-f9`. That skill holds the shared image-reading instructions, response conventions and OSD examples. The Windows message keeps the reviewed per-EXE question verbatim, the preferred card position, the tag limit and the Visual Log grant. Install the answering skill on the destination **before** updating the sender. A skill change alone requires no PC restart or new binding.
 
 ## Controls
 
@@ -31,6 +33,8 @@ A pause lasts for this listener process. It leaves capture and in-flight answer 
 ## Prepare the PC
 
 Use a trusted private connection. Follow [use-windows-pc](../../.agents/skills/use-windows-pc/SKILL.md) for the configured PC, its private spec, SFTP and interactive execution. The PC needs an interactive Windows amd64 user session, the installed matching Rule v7, WGC and the WindowsAgent capture worker. The build and administration examples use the repository Go version, Bash, Python 3.10+, Pillow, OpenSSH and the maintained PC clients. Link the Desktop skill from this checkout in the destination's environment. The companion is built separately from the main runtime bundle.
+
+Use [the setup instructions](remote-handoff.zh-Hant.md) to link both skills in each environment that needs them. The management entry point `$HOME/.agents/skills/use-windows-intent/scripts/pc` runs the same commands as `tools/windows_intent/pc.sh` from another checkout.
 
 For a new installation, review the executable's Rule guide and [example policy](../../Rules/PathOfExileSteam.exe/Intent/config.json). Use the exact foreground executable. `install` runs the maintained capture helper and requires a fresh matched result.
 
@@ -68,7 +72,16 @@ Send the user only the `reviewUrl` from the `review_required` notice and its exp
 
 Wait for `completed` and `enrolled` before starting F9. If the page expires, check status and run the same command again. A completed pairing persists. Never paste the callback, code or grant into chat, logs or command arguments. See [authorization and single-step recovery](remote.md#controller-lifecycle) for a PC-only login or pairing another Desktop.
 
-For local administration use the signed-in user's **Windows PowerShell console**. The GUI executable attaches to the parent console. Wait for each command.
+To verify a saved binding and start from the Harness, run the following commands once. The first opens a fresh connection to the selected conversation without sending input, showing a console or serving a page. It requires the listener to be stopped.
+
+```bash
+tools/windows_intent/pc.sh check-remote --thread "$THREAD_ID" &&
+tools/windows_intent/pc.sh start
+```
+
+### Alternative local administration
+
+Use the signed-in user's **Windows PowerShell console**. The GUI executable attaches to the parent console. Wait for each command.
 
 ```powershell
 $f9 = Join-Path $env:LOCALAPPDATA 'WindowsIntent\windows-intent.exe'
@@ -95,8 +108,15 @@ Binding prompts for the exact host fingerprint, conversation UUID and `BIND`. Th
 * `tools/windows_intent/pc.sh status` checks the Windows heartbeat. `registration=armed` means F9 is registered. `inactive` is normal elsewhere. `remote.state=idle` describes local work, independent of live host connectivity.
 * `queue` counts waiting, dispatching and answering batches. `remote.batch`, `turnId`, `steered`, `stage`, `error` and `reason` distinguish submission, tracking and completion. `osd.phase=shown` confirms the protected surface was painted. Compare `marks`, `boxes`, `arrows` and `referenceLabels` with `requested`. A receipt alone cannot prove display.
 * `tools/windows_intent/pc.sh quit` posts a quit request. Confirm process exit before maintenance. The Windows tray also offers quit. The private log is `%LOCALAPPDATA%\WindowsIntent\intent.log`.
-* `pc.sh update` replaces only the binary. `pc.sh add-exe --exe "$EXE"` requires a fresh matched foreground. `remove-exe` removes a secondary binding. `refresh-rule` rereads a workspace policy. `install`, `add-exe` and `refresh-rule` accept `--prompt-file PATH` for a private question, standard display and no recording. Policy changes and retargeting require no active batches and a new explicit `--bind-remote`.
+* `pc.sh update` replaces only the binary. `pc.sh list-exe` compares enrolled policies against the checkout without displaying paths, questions or routing identifiers. A different policy may be intentional.
 * On a failed replacement, inspect the named verified backup and active file before restoring a known-good pair while stopped. A previous version cannot consume the new journal. Keep the old sender off while the new one is in use.
+
+## Add or edit an executable
+
+1. Select the canonical name from the executable workspace. For an existing Rule v7 without an F9 policy, run `tools/windows_intent/pc.sh init-rule --exe "$EXE"` offline. For a genuinely new workspace, add `--new-workspace` to create a minimal identity-only Rule v7 and guide. Neither form overwrites existing files or enrolls anything. Check a new Rule with `go run ./cmd/windows-rule check "$EXE" --json` and follow [Rule deployment](../../.agents/skills/deploy-windowsagent-rule/SKILL.md) when authorized.
+2. Edit `Rules/<EXE>/Intent/config.json` and review `tools/windows_intent/pc.sh check-rule --exe "$EXE"`. Keep this question specific to the app. New policies disable follow-up recording. This file stays in the Harness workspace and does not change the Rule payload.
+3. Resolve pending batches and stop the listener. To enroll another app, bring it to the foreground and run `tools/windows_intent/pc.sh add-exe --exe "$EXE"`. It requires a fresh matched Rule. For existing entries `refresh-rule --exe "$EXE"` preserves the path and enabled state. `remove-exe --exe "$EXE"` removes a secondary entry only. `install`, `add-exe` and `refresh-rule` accept `--prompt-file PATH` outside the checkout for a private question, standard display and no recording.
+4. Review `list-exe`, then run `connect-remote --thread "$THREAD_ID"` to confirm the changed policy. Existing pairing can be reused. Check the connection, start the listener and verify its heartbeat. All enrolled programs share the confirmed destination.
 
 ## Delivery and display
 

@@ -25,6 +25,7 @@ The [controller](../../internal/codexremote/controller.go) implements the v3 Rem
 | `--pair-remote` | Read a one-time code from the parent Windows console with visible input. Recheck the host list before binding. |
 | `--bind-remote` | Review the executable policies and pin the selected host fingerprint, loaded thread UUID and policy digest. |
 | `--check-remote` | Verify the current policy and open the exact bound host and thread. Close without sending a turn. |
+| Harness `pc.sh check-remote --thread <uuid>` | Require the specified thread to match the saved binding, then check the policy and live destination without opening a browser or a LAN port. |
 | `--retire-batch` | After manual reconciliation, retire one specified local marker. Never resubmit, delete or interrupt a Desktop turn. |
 | `--quit` | Request listener shutdown. Verify exit before maintenance. |
 
@@ -64,7 +65,9 @@ Under `%LOCALAPPDATA%\WindowsIntent` the executable uses the original `instance.
 | `status.json` | Listener PID, update time, registration, latest capture, queue counts, Remote status and local presentation. |
 | `watch/` | Optional finite observation manifest and recent follow-up references scoped to one batch. |
 
-Only the text prompt travels as user input over Remote. It includes absolute PC paths, which may expose a Windows user name, along with times, cursor positions, dimensions, hashes and the question. Once Desktop reads the files, their content can enter that conversation through the image viewer. Restrict access to PC files, Desktop history, tool output and downloaded copies accordingly. The optional [one-shot reader](read_frames.py) uses the configured SFTP client and an isolated `.scratch/windows-intent/view-…` directory per read. On failure it removes the incomplete download. It leaves successful files for Desktop to open.
+Remote carries one text item. Its header has `[F9 <batch>] $use-windows-intent-f9`, the executable, the frame count and an optional `steer` flag. Then come the OSD position, maximum mark count, Visual Log permission and the approved question. Each frame has dimensions, cursor pixels or `未知`, Unix time in milliseconds, byte count, SHA-256 and an absolute PC path. The [answering skill](../../.agents/skills/use-windows-intent-f9/SKILL.md) supplies the reading procedure and the reply grammar. The skill name is plain text. The Windows process still enforces its own policy and verifies the full submitted text against its receipt.
+
+PC paths may expose a Windows user name. Once Desktop reads the files, their content can enter that conversation through the image viewer. Restrict access to PC files, Desktop history, tool output and downloaded copies accordingly. The [one-shot reader](read_frames.py) uses the configured SFTP client and an isolated `.scratch/windows-intent/view-…` directory per read. On failure it removes the incomplete download. It leaves successful files for Desktop to open.
 
 ## Submission and recovery
 
@@ -73,7 +76,7 @@ Only the text prompt travels as user input over Remote. It includes absolute PC 
 3. Verify the ordered local files, policy and sealed journal entry. The rename from `waiting` to `dispatching` decides the race with cancellation. Flush the receipt with `clientUserMessageId` and the digest of the exact text before the only permitted submission.
 4. Confirm the returned turn ID and persist `answering`. An interrupted local marker update can finish after restart. On an ambiguous reply, read the latest four turns and up to 100 recent items per turn. Accept only a unique match of client ID, text digest and expected turn when steering. Unconfirmed results block later sends. No automatic resend or alternate route is available.
 5. Read public items approximately every 700 ms while an answer is active. The accepted user message anchors the stream. Each original image must appear in press order as an `imageView` with the expected random basename. A changed parent directory on Desktop is fine. A subsequent user message or forwarding boundary disqualifies unrelated output. A sliding page must overlap the previous confirmed item. Ignore approvals, reasoning and command output.
-6. Publish complete OSD updates in memory. A mixed-turn conclusion must contain a valid F9 XML block. Invalid or unrelated text cannot become that conclusion. Only a matching latest view can supply locations. Windows checks the reference bytes and live targets before drawing marks. A later accepted batch supersedes local tracking of the older one.
+6. Publish complete OSD updates in memory. A mixed-turn conclusion must contain a valid F9 XML block. Invalid or unrelated text cannot become that conclusion. Only a matching latest view can supply locations. After using a crop, reopen the full reference image in Desktop before returning coordinates. Windows checks the reference bytes and live targets before drawing marks. A later accepted batch supersedes local tracking of the older one.
 
 The ordinary answer deadline is 150 seconds after acknowledgement. An approved observation can extend it to 30 seconds after its immutable end, whichever is later. The [observation helper](observe.py) uses the existing Evidence and Visual Log controls on the PC. It may share a finite recording, keeps up to three recent reference images and cannot submit prompts, set a destination or publish an answer. Treat an observation window as permission to capture the whole primary display across foreground changes.
 

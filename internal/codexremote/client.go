@@ -3,6 +3,7 @@ package codexremote
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"slices"
 	"strings"
 	"time"
@@ -189,7 +190,20 @@ func (r *Client) send(ctx context.Context, body []byte) error {
 	return nil
 }
 
-func (r *Client) call(ctx context.Context, method string, params map[string]any, out any) error {
+func (r *Client) call(ctx context.Context, method string, params map[string]any, out any) (err error) {
+	// Only record local method names and timings. A delayed history read is
+	// recoverable. A timed-out turn submission must first be reconciled.
+	started := time.Now()
+	defer func() {
+		elapsed := time.Since(started)
+		if err != nil || elapsed >= 3*time.Second {
+			outcome := "ok"
+			if err != nil {
+				outcome = ErrorCode(err)
+			}
+			log.Printf("remote rpc=%s durationMs=%d outcome=%s", method, elapsed.Milliseconds(), outcome)
+		}
+	}()
 	select {
 	case <-r.done:
 		return r.readErr

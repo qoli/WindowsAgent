@@ -203,7 +203,7 @@ prose drifts.
 | Event Web and Action OSD | Available, optional | Independent read-only event projections |
 | SFTP filesystem runtime | Available, optional | Separate SFTP-only process and Windows token |
 | AssistGUI and Harness deployment | Partially available | One-time LAN pairing, Bonjour discovery, local consent, private runtime builds and optional Tailscale access |
-| [F9 conversation hotkey](tools/windows_intent/README.md) | Standalone | Windows captures WGC snapshots and forwards text with PC paths directly to a paired Codex Desktop thread. Desktop reads the files on demand. Windows tracks public replies and renders the OSD. |
+| [F9 conversation hotkey](tools/windows_intent/README.md) | Standalone | The [setup skill](.agents/skills/use-windows-intent/SKILL.md) manages pairing and EXE policies. Windows sends one text item with PC paths. The [F9 answering skill](.agents/skills/use-windows-intent-f9/SKILL.md) reads the snapshots in order. Windows renders public replies on the OSD. |
 | [Screen annotations](tools/windows_osd/README.md) | Standalone | Per-conversation XML text, arrows and boxes on a protected Windows overlay |
 | [Navshift](apps/navshift/README.md) | Standalone | Controller mapping, Direct2D HUD, local ScreenParser navigation and game profiles |
 | General Starlark automation | Partially available | Ephemeral process, filesystem, literal input, and cancellable waiting |

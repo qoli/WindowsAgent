@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"os"
@@ -175,7 +176,7 @@ func TestNativeForwarderTextPathsAndOSD(t *testing.T) {
 			t.Fatalf("unexpected prompt data %q", bad)
 		}
 	}
-	for _, want := range []string{"use-windows-pc", "view_image", b.ID, h.p.Profile.Prompt, "(10, 25)", "(11, 25)", "2×3"} {
+	for _, want := range []string{"[F9 " + b.ID + "] $use-windows-intent-f9", "OSD (12,82) maxTags=1 visualLog=true", h.p.Profile.Executable, h.p.Profile.Prompt, "(10, 25)", "(11, 25)", "2×3"} {
 		if !strings.Contains(input, want) {
 			t.Fatal("prompt missing", want)
 		}
@@ -216,6 +217,31 @@ func TestNativeForwarderTextPathsAndOSD(t *testing.T) {
 	check(t, CanBind(h.s.dir))
 }
 
+func TestF9TextUsesSkillAndReviewedPolicy(t *testing.T) {
+	h := newDeliveryFixture(t)
+	b := h.capture(1)
+	f := &b.Frames[0]
+	f.Cursor = nil
+	p := h.p.Profile
+	p.Prompt = "核對這件裝備。\n只看抗性。"
+	p.OSD = DisplayPolicy{Position: [2]int{0, 1000}, MaxTags: 0}
+	p.VisualLog = false
+	for _, steer := range []bool{false, true} {
+		msg, err := prompt(pcFolder, b, p, steer)
+		check(t, err)
+		header := fmt.Sprintf("[F9 %s] $use-windows-intent-f9 · %s · 1 張", b.ID, p.Executable)
+		if steer {
+			header += " · steer"
+		}
+		path := pcFolder + `\frames\` + f.ID + ".jpg"
+		want := fmt.Sprintf("%s\nOSD (0,1000) maxTags=0 visualLog=false\n%s\n1. %d×%d 游標未知 %dms %dB SHA256 %s\n%s",
+			header, p.Prompt, f.Width, f.Height, f.Pressed, f.Bytes, f.SHA, path)
+		if msg != want {
+			t.Errorf("unexpected F9 text (steer=%t): %q", steer, msg)
+		}
+	}
+}
+
 func TestSteeringSupersedesOlderAnswerInSameTurn(t *testing.T) {
 	h := newDeliveryFixture(t)
 	first := h.capture(1)
@@ -227,7 +253,7 @@ func TestSteeringSupersedesOlderAnswerInSameTurn(t *testing.T) {
 	next := h.capture(1)
 	check(t, h.step())
 	h.take("accepted", next)
-	if len(h.d.inputs) != 2 || !strings.Contains(h.d.inputs[1].Text, "F9完畢｜") {
+	if len(h.d.inputs) != 2 || !strings.Contains(h.d.inputs[1].Text, " · steer\n") {
 		t.Fatal("not steering")
 	}
 	h.d.view(next.Frames[0].ID)
@@ -497,6 +523,29 @@ func TestReplyRequiresExactInputViewsAndPublicPhase(t *testing.T) {
 				t.Fatal("unrelated or unverified content")
 			}
 		})
+	}
+}
+
+func TestMarkedReplyAfterReviewingCropNeedsFullFrameAgain(t *testing.T) {
+	for _, reopen := range []bool{false, true} {
+		h := newDeliveryFixture(t)
+		b := h.capture(2)
+		check(t, h.step())
+		h.take("accepted", b)
+		h.d.view(b.Frames[0].ID)
+		h.d.view(b.Frames[1].ID)
+		h.d.transcript = append(h.d.transcript, codexremote.Item{Type: "imageView", ID: newID(), Path: "/work/detail.png"})
+		check(t, h.step())
+		h.take("viewing", b)
+		if reopen {
+			h.d.view(b.Frames[1].ID)
+		}
+		h.d.say("commentary", "F9完畢｜結論\n"+fixtureXML)
+		check(t, h.step())
+		a := h.take("final", b)
+		if a.Summary != "先看右上" || (len(a.Tags) > 0) != reopen {
+			t.Fatalf("invalid marker after crop, reopened=%v", reopen)
+		}
 	}
 }
 

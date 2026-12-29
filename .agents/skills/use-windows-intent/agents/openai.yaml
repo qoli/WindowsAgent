@@ -1,4 +1,4 @@
 interface:
-  display_name: "Windows F9 看圖諮詢"
-  short_description: "在目前對話讀取 F9 指定的 PC 截圖，回答並標示重點"
-  default_prompt: "請用 $use-windows-intent 依序開啟這批 F9 的 PC 截圖，對照游標回答我的問題，並把重點標在 Windows 浮窗上。"
+  display_name: "Windows F9 設定與授權"
+  short_description: "設定 Windows F9 的登入、裝置配對、對話綁定及各 EXE 的畫面權限"
+  default_prompt: "請用 $use-windows-intent 檢查 F9 狀態與程式設定，指出還缺哪些授權，以及如何完成。"
