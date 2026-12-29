@@ -268,6 +268,38 @@ retain longer values and all unrelated settings. Preview the proposed plan with
 Watchdog is stopped and verifies both the backup and the replacement. Rollback
 restores the original bytes and uses the previous startup plan.
 
+### F9 and the shared WGC worker
+
+The Capture Agent and the F9 listener can run separate children from the
+same installed `windows-wgc-worker.exe`. Stopping the Agent releases only
+its own child. The full Windows coordinator and the standalone Capture
+updater share [one helper](../../scripts/windows-intent-deployment.ps1).
+The Harness verifies the helper alongside the coordinator. Windows owns
+recovery even while Capture and SFTP are offline.
+
+Preflight identifies the installed worker, its parent, the Windows user
+and the interactive session. It checks the F9 heartbeat, display, forwarding
+state and durable queue markers. It repeats these checks after backup.
+An unknown owner, changed process generation, busy listener or unconfirmed
+batch blocks shutdown. For an idle listener the coordinator requests
+`--quit` and waits for both original processes to exit before stopping
+the first task. F9 stays outside the Watchdog target set.
+
+| Receipt field | Meaning |
+| --- | --- |
+| `f9.state=not_attached` | No F9 owner of this worker. No F9 launch or quit. |
+| `f9.state=planned` | Preview found an idle owner. The preview made no change. |
+| `f9.state=restored` | The listener owns the verified worker again. Its registration is `armed` or `inactive`, and two heartbeats advanced at least ten seconds apart. |
+| `f9.state=restore_failed` | Inspect `f9.restore_error` and the current listener before any further launch. |
+
+After success, a stop failure or rollback, the coordinator checks the
+original F9 executable and profile hashes and the expected installed worker
+hash. It starts F9 once if needed. A failed F9 restart after verified
+publication returns `published=true`, `status=FAILED` and
+`failed_phase=restore_f9`. A prior deployment or rollback error keeps its
+own phase and message. Scoped repairs do not replace WGC and leave F9
+alone.
+
 ## Local evidence
 
 Each steady healthy cycle publishes one atomic `IDLE` snapshot. Startup,

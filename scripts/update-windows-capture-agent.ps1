@@ -187,8 +187,15 @@ $agentReplaced = $false
 $workerReplaced = $false
 $taskStopped = $false
 $rollbackHealth = $null
+$f9Plan = $null
+$wgcUpdate = $null
+$result = $null
+$failure = $null
+. (Join-Path $PSScriptRoot 'windows-intent-deployment.ps1')
 
 try {
+    $wgcUpdate = Enter-WgcUpdate
+    $f9Plan = New-F9DeploymentPlan $installedExecutable $installedWorker
     Copy-Item -LiteralPath $sourceExecutable -Destination $incomingExecutable
     if ((Get-FileHash -Algorithm SHA256 -LiteralPath $incomingExecutable).Hash.ToLowerInvariant() -ne $sourceHash) {
         throw "staged executable hash differs from source"
@@ -213,6 +220,7 @@ try {
         }
     }
 
+    Suspend-F9Listener $f9Plan ([Math]::Max(1, [Math]::Ceiling($Timeout.TotalSeconds)))
     Stop-ScheduledTask -TaskName $TaskName
     $taskStopped = $true
     $stopDeadline = [DateTime]::UtcNow.Add($Timeout)
@@ -274,8 +282,9 @@ try {
         }
     }
 
-    [ordered]@{
+    $result = [ordered]@{
         changed = $true
+        f9 = $f9Plan.Report
         observation_sha256 = $observationHashes
         observation_backups = @($observation | ForEach-Object { $_.Backup })
         executable = $installedExecutable
@@ -289,7 +298,7 @@ try {
         health = $health.status
         backup = $backupExecutable
         worker_backup = if ($installedWorkerExists) { $backupWorker } else { $null }
-    } | ConvertTo-Json
+    }
 } catch {
     $updateError = $_
     if (($agentReplaced -or $workerReplaced) -and (Test-Path -LiteralPath $backupExecutable -PathType Leaf)) {
@@ -333,9 +342,22 @@ try {
         Start-ScheduledTask -TaskName $TaskName
         $taskStopped = $false
     }
-    $rollbackState = if ($rollbackHealth -and $rollbackHealth.status -eq "ok") { "rollback healthy" } else { "rollback not verified" }
-    throw "agent update failed: $($updateError.Exception.Message); $rollbackState"
+    $rollbackState = if (!$agentReplaced -and !$workerReplaced) { "no binaries replaced" }
+                     elseif ($rollbackHealth -and $rollbackHealth.status -eq "ok") { "rollback healthy" }
+                     else { "rollback not verified" }
+    $failure = "agent update failed: $($updateError.Exception.Message); $rollbackState"
 } finally {
+    try {
+        if ($null -ne $f9Plan -and $f9Plan.Report.quit_requested) {
+            $workerHash = if ($result) { $sourceWorkerHash } else { $installedWorkerHash }
+            Resume-F9Listener $f9Plan $workerHash
+        }
+    } catch {
+        $failure = if ($failure) { "$failure. F9 recovery failed: $($_.Exception.Message)" }
+                   else { "F9 recovery failed after agent update: $($_.Exception.Message)" }
+    } finally {
+        if ($null -ne $wgcUpdate) { $wgcUpdate.Dispose() }
+    }
     foreach ($item in $observation) {
         if (Test-Path -LiteralPath $item.Incoming -PathType Leaf) {
             Remove-Item -LiteralPath $item.Incoming -Force
@@ -348,3 +370,5 @@ try {
         Remove-Item -LiteralPath $incomingWorker -Force
     }
 }
+if ($failure) { throw $failure }
+$result | ConvertTo-Json -Depth 4

@@ -96,6 +96,17 @@ attempts a verified restore on failure. A missing receipt means unknown
 outcome. Check the same deployment ID on Windows before taking further action.
 Retain failed stages and private receipts for diagnosis.
 
+Check the preview's `f9` field. With `planned`, the Windows coordinator
+will briefly suspend the idle F9 listener that owns the installed WGC
+worker. Leave it running for apply. With `not_attached`, the coordinator
+leaves F9 alone. Active work, paused forwarding, an unconfirmed delivery
+or uncertain ownership must be resolved before applying. Never kill the
+worker. The coordinator also restores F9 after a rollback. Check for
+`restored` and two heartbeats in the receipt. If `published=true` and
+`failed_phase=restore_f9`, check the existing listener with
+`tools/windows_intent/pc.sh status` before any recovery. Repeating the
+deployment can neither confirm nor repair an uncertain launch.
+
 ## Repair a blocked companion
 
 When preflight identifies an unhealthy projection or a missing Visual Log,

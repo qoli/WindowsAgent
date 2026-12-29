@@ -18,6 +18,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 CLIENT = ROOT / ".agents" / "skills" / "use-windows-pc" / "scripts"
 COORDINATOR = "deploy-windows-binaries.ps1"
+F9_HELPER = "windows-intent-deployment.ps1"
 REPAIR = "repair-windows-components.ps1"
 REPAIR_TARGETS = ("action-osd", "event-web", "visual-log", "watchdog")
 CATALOG = "windowsagent-release.json"
@@ -131,7 +132,8 @@ def digest(path):
 def preflight_args(stage, transaction, hashes, args):
     command = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", stage / COORDINATOR,
                "-PayloadRoot", stage, "-DeploymentId", transaction, "-PayloadSha256", hashes["SHA256SUMS"],
-               "-RuntimeCatalogSha256", hashes[CATALOG], "-TimeoutSeconds", args.timeout_seconds]
+               "-RuntimeCatalogSha256", hashes[CATALOG], "-F9HelperSha256", digest(ROOT / "scripts" / F9_HELPER),
+               "-TimeoutSeconds", args.timeout_seconds]
     if args.validate_only:
         command.append("-PreflightOnly")
     if args.migrate_startup_grace:
@@ -141,15 +143,54 @@ def preflight_args(stage, transaction, hashes, args):
     return command
 
 
+def check_f9(report, validate):
+    def pair(process, worker):
+        return (all(type(report.get(key)) is int and report[key] > 0 for key in (process, worker))
+                and report[process] != report[worker])
+
+    if not isinstance(report, dict) or report.get("restore_error") is not None:
+        raise RuntimeError("F9 recovery is unconfirmed. Inspect the deployment receipt before retrying.")
+    first, last = report.get("first_heartbeat_ms"), report.get("last_heartbeat_ms")
+    absent = report["state"] == "not_attached"
+    if absent or validate:
+        if (any(report[key] is not False for key in ("quit_requested", "stopped", "restored"))
+                or report["pid"] is not None or report["worker_pid"] is not None
+                or report["registration"] is not None or first is not None or last is not None):
+            raise ValueError("unexpected F9 mutation")
+        if absent and report["previous_pid"] is None and report["previous_worker_pid"] is None:
+            return
+        if validate and report["state"] == "planned" and pair("previous_pid", "previous_worker_pid"):
+            return
+        raise ValueError("invalid F9 preflight")
+    if (report["state"] != "restored" or report["registration"] not in ("armed", "inactive")
+            or not pair("previous_pid", "previous_worker_pid") or not pair("pid", "worker_pid")
+            or type(first) is not int or type(last) is not int or first <= 0 or last - first < 10_000
+            or not all(report[key] is True for key in ("quit_requested", "stopped", "restored"))):
+        raise RuntimeError("F9 restart or its WGC worker was not verified")
+
+
 def check_receipt(result, transaction, hashes, validate):
     if (result["schema_version"] != 1 or result["deployment_id"] != transaction
             or result["payload_sha256"] != hashes["SHA256SUMS"] or result["runtime_catalog_sha256"] != hashes[CATALOG]
             or result["validated_only"] is not validate):
         raise ValueError("receipt identity mismatch")
+    if result.get("failed_phase") == "restore_f9":
+        raise RuntimeError("Runtime published but F9 recovery failed. Check F9 status before taking further action.")
+    companion = result.get("f9")
+    if isinstance(companion, dict) and companion.get("restore_error"):
+        raise RuntimeError("Runtime update and F9 recovery both failed. Inspect the receipt.")
+    if result.get("failed_phase") in ("f9_preflight", "stop_f9"):
+        raise RuntimeError("F9 or WGC ownership check failed before runtime shutdown. Inspect the receipt and F9 status.")
+    if result["status"] == "ROLLED_BACK" and result.get("rollback_verified") is True:
+        if isinstance(companion, dict) and companion.get("restored") is True:
+            check_f9(companion, False)
+            raise RuntimeError("Runtime rolled back. The previous installation and F9 were both restored.")
+        raise RuntimeError("Runtime rolled back. The previous installation was verified.")
     if (result["status"] != ("VALIDATED" if validate else "SUCCEEDED") or result["phase"] != "complete"
             or result["published"] is not (not validate) or result["task_actions_preserved"] is not True
             or result["final_state"]["healthy"] is not True):
         raise RuntimeError("coordinator did not confirm the requested outcome")
+    check_f9(result["f9"], validate)
     observed = {}
     for member in result["binaries"]:
         if member["name"] in observed or (not validate and member["final_sha256"] != member["payload_sha256"]):
@@ -262,15 +303,16 @@ def deploy(args):
     local.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     print(f"Deployment {transaction} · receipt {local}", file=sys.stderr, flush=True)
     files = {name: payload / name for name in hashes}
-    files[coordinator] = ROOT / "scripts" / coordinator
+    scripts = [coordinator] if baseline else [coordinator, F9_HELPER]
+    files.update({name: ROOT / "scripts" / name for name in scripts})
     with tempfile.TemporaryDirectory() as temp:
-        readback = Path(temp) / coordinator
         upload = [f"mkdir {quoted(remote)}"]
         upload += [f"put {quoted(path)} {quoted(remote + '/' + name)}" for name, path in files.items()]
-        upload.append(f"get {quoted(remote + '/' + coordinator)} {quoted(readback)}")
+        upload += [f"get {quoted(remote + '/' + name)} {quoted(Path(temp) / name)}" for name in scripts]
         sftp(upload)
-        if digest(readback) != digest(files[coordinator]):
-            raise ValueError("unexpected deployment coordinator")
+        for name in scripts:
+            if digest(Path(temp) / name) != digest(files[name]):
+                raise ValueError(f"unexpected deployment script: {name}")
     if before != rule_state(origin) or pc_origin() != origin:
         raise RuntimeError("PC or active Rule selection changed while staging")
     command = (repair_args(stage, transaction, hashes, args, baseline) if baseline
@@ -295,6 +337,8 @@ def deploy(args):
     if baseline:
         summary.update(repairTargets=result["targets"], candidateVersion=catalog["version"],
                        restoredTasks=result["restored_tasks"], signature=result["defender_signature"])
+    else:
+        summary["f9"] = result["f9"]["state"]
     print(json.dumps(summary))
 
 

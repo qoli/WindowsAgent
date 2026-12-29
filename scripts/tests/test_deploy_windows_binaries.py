@@ -62,6 +62,8 @@ class DeployWindowsBinariesContractTests(unittest.TestCase):
             self.assertEqual("-PreflightOnly" in argv, mode == "--validate-only")
             self.assertIn(hashes[runtime.CATALOG], argv)
             self.assertIn(hashes["SHA256SUMS"], argv)
+            self.assertEqual(argv[argv.index("-F9HelperSha256") + 1],
+                             runtime.digest(REPO / "scripts" / runtime.F9_HELPER))
             self.assertNotIn("-MigrateStartupGrace", argv)
             self.assertNotIn("-MigrateProjectionHealth", argv)
         self.assertIn("if ($PreflightOnly) { $ValidateOnly = $true }", self.powershell)
@@ -90,17 +92,54 @@ class DeployWindowsBinariesContractTests(unittest.TestCase):
         result = {"schema_version": 1, "deployment_id": tx, "runtime_catalog_sha256": hashes[runtime.CATALOG],
                   "payload_sha256": hashes["SHA256SUMS"], "validated_only": False, "published": True,
                   "status": "SUCCEEDED", "phase": "complete", "task_actions_preserved": True,
-                  "final_state": {"healthy": True}, "binaries": [
+                  "final_state": {"healthy": True}, "f9": self.absent(), "binaries": [
                       {"name": key, "payload_sha256": value, "final_sha256": value} for key, value in hashes.items()
                   ]}
         runtime.check_receipt(result, tx, hashes, False)
+        with self.assertRaisesRegex(RuntimeError, "Runtime published but F9"):
+            runtime.check_receipt(dict(result, status="FAILED", failed_phase="restore_f9"), tx, hashes, False)
+        with self.assertRaisesRegex(RuntimeError, "previous installation and F9"):
+            runtime.check_receipt(dict(result, status="ROLLED_BACK", published=False, rollback_verified=True,
+                                       f9=self.restored()), tx, hashes, False)
+        with self.assertRaisesRegex(RuntimeError, "both failed"):
+            runtime.check_receipt(dict(result, status="FAILED", f9=dict(self.absent(), restore_error="failure")),
+                                  tx, hashes, False)
         for change in ({"deployment_id": "a"*32}, {"validated_only": True}, {"published": False},
                        {"task_actions_preserved": False}, {"status": "ROLLED_BACK"}, {"binaries": []},
+                       {"f9": None}, {"f9": dict(self.absent(), quit_requested=True)},
                        {"final_state": {"healthy": False}}, {"runtime_catalog_sha256": "c"*64}):
             with self.subTest(change=change), self.assertRaises((RuntimeError, ValueError)):
                 runtime.check_receipt({**result, **change}, tx, hashes, False)
         result["binaries"][0]["final_sha256"] = "0"*64
         self.assertRaises(ValueError, runtime.check_receipt, result, tx, hashes, False)
+
+    @staticmethod
+    def absent():
+        return dict(state="not_attached", previous_pid=None, previous_worker_pid=None,
+                    quit_requested=False, stopped=False, restored=False, pid=None, worker_pid=None,
+                    registration=None, restore_error=None)
+
+    def restored(self):
+        return dict(self.absent(), state="restored", previous_pid=10, previous_worker_pid=11, quit_requested=True,
+                    stopped=True, restored=True, pid=20, worker_pid=21, registration="inactive",
+                    first_heartbeat_ms=100, last_heartbeat_ms=10_100)
+
+    def test_f9_requires_preflight_without_mutation_and_verified_restoration(self):
+        planned = dict(self.absent(), state="planned", previous_pid=10, previous_worker_pid=11)
+        restored = self.restored()
+        runtime.check_f9(self.absent(), True)
+        runtime.check_f9(planned, True)
+        runtime.check_f9(restored, False)
+        runtime.check_f9(dict(restored, registration="armed"), False)
+        for report, preview in [(restored, True), (planned, False), (dict(planned, stopped=True), True),
+                                (dict(planned, previous_pid=True), True), (dict(self.absent(), pid=1), False)]:
+            with self.subTest(report=report), self.assertRaises((ValueError, RuntimeError)):
+                runtime.check_f9(report, preview)
+        for change in (dict(pid=0), dict(worker_pid=None), dict(quit_requested=False), dict(stopped=False),
+                       dict(worker_pid=20), dict(first_heartbeat_ms=None), dict(last_heartbeat_ms=10099),
+                       dict(restored=False), dict(registration="stopped"), dict(restore_error="timeout")):
+            with self.subTest(change=change), self.assertRaises((ValueError, RuntimeError)):
+                runtime.check_f9(dict(restored, **change), False)
 
     def test_refuses_live_rule_reader(self):
         rule = {"ruleId": "Example.exe", "generation": "a"*64, "activeInvocations": [{}]}

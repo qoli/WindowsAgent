@@ -4,6 +4,7 @@ package installerscripts
 
 import (
 	"context"
+	_ "embed"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,44 @@ import (
 
 	"github.com/qoli/WindowsAgent/internal/assistpowershell"
 )
+
+//go:embed windows-intent-deployment.ps1
+var f9Helper []byte
+
+//go:embed tests/f9-deployment-fixture.ps1
+var f9Fixture []byte
+
+//go:embed update-windows-capture-agent.ps1
+var captureUpdater []byte
+
+//go:embed tests/test_capture_update.ps1
+var captureUpdateFixture []byte
+
+func TestStandaloneCaptureUpdate(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "tests"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, src := range map[string][]byte{
+		"windows-intent-deployment.ps1":    f9Helper,
+		"tests/f9-deployment-fixture.ps1":  f9Fixture,
+		"update-windows-capture-agent.ps1": captureUpdater,
+		"tests/test_capture_update.ps1":    captureUpdateFixture,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), src, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cmd, err := assistpowershell.File(ctx, filepath.Join(dir, "tests", "test_capture_update.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), `"passed":7`) {
+		t.Fatalf("standalone capture transaction: %v\n%s", err, out)
+	}
+}
 
 // Exercise the real coordinator and real file transactions in a temporary
 // directory. No installed task, process, registry key or network endpoint is used.
@@ -31,11 +70,17 @@ func TestDeploymentStartupTransaction(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "deploy.ps1"), []byte(script), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "windows-intent-deployment.ps1"), f9Helper, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "f9-fixture.ps1"), f9Fixture, 0600); err != nil {
+		t.Fatal(err)
+	}
 	testFile := filepath.Join(dir, "test.ps1")
 	if err := os.WriteFile(testFile, []byte(deploymentCases), 0600); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 	defer cancel()
 	cmd, err := assistpowershell.File(ctx, testFile)
 	if err != nil {
@@ -48,7 +93,11 @@ func TestDeploymentStartupTransaction(t *testing.T) {
 }
 
 const deploymentFixtures = `
-function Stop-ScheduledTask { param($TaskName) }
+function Stop-ScheduledTask {
+    param($TaskName)
+    if ($f9.running) { throw 'stopped a task before F9 quit' }
+    $f9.taskStops++
+}
 function Invoke-RestMethod {
     param($Uri,$TimeoutSec)
     if ($Uri -eq "http://127.0.0.1:8787/v1/rules") {
@@ -62,7 +111,10 @@ function Invoke-RestMethod {
     }
     throw "unexpected fixture endpoint"
 }
-function Wait-PathStopped { param($ExecutablePath) }
+function Wait-PathStopped {
+    param($ExecutablePath)
+    if ($case -eq "harnessAbort") { throw 'fixture stop failure' }
+}
 function Start-ScheduledTask {
     param($TaskName)
     $script:generation++
@@ -72,8 +124,9 @@ function Start-ScheduledTask {
 }
 function Assert-WatchdogConfig { param($Executable,$ConfigFile) }
 function Get-Process {
-    param($Name)
-    if ($Name -eq "windows-tailscale-adapter") { return }
+    param($Name,$Id)
+    if ($Id -eq $PID) { return [pscustomobject]@{SessionId=7} }
+    if ($Name -in @("windows-tailscale-adapter","windows-intent") -or $Id) { return }
     [pscustomobject]@{Path=$watchdogPath; SessionId=1; Id=$script:generation; StartTime=$script:start; HasExited=$false}
 }
 function Get-TaskSnapshot {
@@ -127,6 +180,7 @@ function Read-WatchdogStatus {
     return [pscustomobject]@{schemaVersion=1; watchdog=$owner; targets=$all}
 }
 $script:generation=0
+. (Join-Path $PSScriptRoot "f9-fixture.ps1") -TestHome $PSScriptRoot -TestBin $root
 `
 
 const deploymentCases = `
@@ -143,7 +197,11 @@ foreach ($name in $names) {
     [IO.File]::WriteAllText($path, "candidate")
     Add-Content $sum ((Get-FileHash $path).Hash.ToLowerInvariant()+"  "+$file) -Encoding ASCII
 }
-foreach ($case in @("preview","rollback","missing","late","preserve","projection","projectionRollback","evidence","evidenceLonger","evidenceRollback","harnessPreview","harnessBusy","harnessRollback","harness")) {
+foreach ($case in @("preview","rollback","missing","late","preserve","projection","projectionRollback","evidence","evidenceLonger","evidenceRollback",
+                    "harnessPreview","harnessBusy","harnessQueue","harnessPaused","harnessStale","harnessMarker","harnessWrongOwner","harnessRace",
+                    "harnessUncertain","harnessCollecting","harnessShown","harnessProfileChange","harnessClaimed",
+                    "harnessAfterQuit","harnessAbort","harnessRollback","harnessRestoreFail","harness")) {
+    $f9 = @{running=($case -like "harness*"); taskStops=0; starts=0; quits=0; checks=0}
     $catalogArgs = @{}
     if ($case -like "harness*") {
         $adapter = "windows-tailscale-adapter.exe"
@@ -160,6 +218,7 @@ foreach ($case in @("preview","rollback","missing","late","preserve","projection
         $data = @{schemaVersion=1;target="windows-amd64";version=("git-"+("a"*40));artifacts=$entries}
         [IO.File]::WriteAllText($manifest, ($data | ConvertTo-Json -Depth 4))
         $catalogArgs.RuntimeCatalogSha256 = (Get-FileHash $manifest).Hash.ToLowerInvariant()
+        $catalogArgs.F9HelperSha256 = (Get-FileHash (Join-Path $PSScriptRoot "windows-intent-deployment.ps1")).Hash.ToLowerInvariant()
         $catalogArgs.PreflightOnly = $case -eq "harnessPreview"
         foreach ($name in @($adapter,"windowsagent-release.json","SHA256SUMS")) {
             [IO.File]::WriteAllText((Join-Path $root $name), "original")
@@ -187,20 +246,35 @@ foreach ($case in @("preview","rollback","missing","late","preserve","projection
     $r = $json | ConvertFrom-Json
     if ($case -like "harness*") {
         if ($r.binaries.Count -ne 16 -or $r.runtime_catalog_sha256 -cne $catalogArgs.RuntimeCatalogSha256) { throw $json }
+        if ($case -eq 'harnessAfterQuit') {
+            if ($f9.starts -ne 1 -or $f9.quits -ne 1 -or $f9.taskStops -or !$r.f9.stopped -or !$r.f9.restored) { throw $json }
+        } elseif ($case -in @('harness','harnessAbort','harnessRollback','harnessRestoreFail')) {
+            if ($f9.starts -ne 1 -or $f9.quits -ne 1 -or !$f9.taskStops -or !$r.f9.stopped) { throw $json }
+            if ($case -ne 'harnessRestoreFail' -and (!$r.f9.restored -or $r.f9.pid -ne 20 -or $r.f9.worker_pid -ne 21)) { throw $json }
+            if ($r.f9.restored -and ($r.f9.last_heartbeat_ms - $r.f9.first_heartbeat_ms -lt 10000)) { throw $json }
+        } elseif ($f9.starts -or $f9.quits -or $f9.taskStops) { throw "unexpected mutation: $case" }
         switch ($case) {
-            "harnessPreview" { if ($r.status -ne "VALIDATED" -or $r.published -or !$r.config_proposed) { throw $json } }
+            "harnessPreview" { if ($r.status -ne "VALIDATED" -or $r.published -or !$r.config_proposed -or $r.f9.state -ne 'planned') { throw $json } }
             "harnessBusy" { if ($r.status -ne "FAILED" -or $r.error -notlike "*invocation active*") { throw $json } }
+            "harnessRace" { if ($r.failed_phase -ne 'stop_f9' -or $r.error -notlike '*ownership changed*') { throw $json } }
+            "harnessProfileChange" { if ($r.failed_phase -ne 'stop_f9' -or $r.error -notlike '*profile changed*') { throw $json } }
+            "harnessClaimed" { if ($r.failed_phase -ne 'stop_f9' -or $r.error -notlike '*unfinished batch*') { throw $json } }
+            "harnessAfterQuit" { if ($r.status -ne 'FAILED' -or $r.failed_phase -ne 'stop_f9' -or $r.error -notlike '*unfinished batch*') { throw $json } }
+            "harnessAbort" { if ($r.status -ne 'FAILED' -or $r.failed_phase -ne 'stop_runtime' -or !$r.final_state.healthy) { throw $json } }
+            "harnessRestoreFail" { if ($r.status -ne 'FAILED' -or !$r.published -or $r.rollback_performed -or !$r.f9.restore_error -or $r.failed_phase -ne 'restore_f9') { throw $json } }
             "harnessRollback" { if ($r.status -ne "ROLLED_BACK" -or !$r.rollback_verified -or $r.error -notlike "*version*") { throw $json } }
             "harness" { if ($r.status -ne "SUCCEEDED" -or !$r.published) { throw $json } }
+            default { if ($r.status -ne 'FAILED' -or $r.failed_phase -ne 'f9_preflight' -or $r.error -notmatch 'F9|WGC') { throw $json } }
         }
         foreach ($name in @($adapter,"windowsagent-release.json","SHA256SUMS")) {
             $installed = Join-Path $root $name
-            if ($case -eq "harness") {
+            if ($case -in @("harness","harnessRestoreFail")) {
                 if ((Get-FileHash $installed).Hash -cne (Get-FileHash (Join-Path $payload $name)).Hash) { throw $json }
             } elseif ([IO.File]::ReadAllText($installed) -cne "original") { throw $json }
         }
         continue
     }
+    if ($f9.starts -or $f9.quits -or $r.f9.state -ne 'not_attached') { throw $json }
     if ($case -like "evidence*") {
         $recommend = @($r.previous_plan.recommended_changes | Where-Object { $_.id -eq "recorder" })
         $installed = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).targets | Where-Object { $_.id -eq "recorder" }

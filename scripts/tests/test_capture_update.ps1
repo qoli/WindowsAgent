@@ -3,13 +3,18 @@ param([string]$Updater = (Join-Path $PSScriptRoot '..\update-windows-capture-age
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Join-Path ([IO.Path]::GetTempPath()) ('agent-update-fixture-' + [guid]::NewGuid().ToString('N'))
-$names = @('windows-capture-agent.exe','windows-wgc-worker.exe','windows-observer.exe','windows-observation-job.exe','windows-observation-script-runner.exe')
+$names = @('windows-capture-agent.exe','windows-wgc-worker.exe','windows-observer.exe','windows-observation-job.exe','windows-observation-script-runner.exe','windows-rule-install.exe')
+$originalLocalAppData = $env:LOCALAPPDATA
 function Get-ScheduledTask {
     [pscustomobject]@{ Description = 'gameGuide Go WGC screenshot agent; interactive-user session required'
         Actions = @([pscustomobject]@{Execute=$fixture.Agent})
         State = 'Running' }
 }
-function Stop-ScheduledTask { $fixture.Stopped = $true }
+function Stop-ScheduledTask {
+    if ($f9.running) { throw 'stopped Capture before F9 quit' }
+    $f9.taskStops++
+    $fixture.Stopped = $true
+}
 function Start-ScheduledTask {
     $fixture.Stopped = $false
     $fixture.Starts++
@@ -18,6 +23,9 @@ function Get-NetTCPConnection {
     if (!$fixture.Stopped) { [pscustomobject]@{OwningProcess=$fixture.ListenerId} }
 }
 function Get-Process {
+    param($Name,$Id)
+    if ($Id -eq $PID) { return [pscustomobject]@{SessionId=7} }
+    if ($Name -eq 'windows-intent' -or $Id -in @(10,11) -or $Id -is [array]) { return }
     if ($fixture.Starts -eq 1 -and $fixture.Scenario -eq 'missingOwner' -and $fixture.ListenerId -eq 123) {
         $fixture.ListenerId=124
         return
@@ -60,7 +68,8 @@ try {
         $dest=Join-Path $root $scenario
         $bin=Join-Path $dest 'bin'
         $src=Join-Path $dest 'src'
-        $null=New-Item -ItemType Directory -Path $bin,$src -Force
+        $null=New-Item -ItemType Directory -Path $bin,$src,(Join-Path $dest 'Rules') -Force
+        [IO.File]::WriteAllText((Join-Path $dest 'Rules\active.json'), '{}')
         # The updater runs in a child script scope. Share one object with its mocks.
         $fixture=@{
             Scenario=$scenario
@@ -72,12 +81,16 @@ try {
         foreach ($file in $names) {
             $pe=if ($file -eq $names[0]) {2} else {3}
             Write-TestPE (Join-Path $src $file) $pe 2
-            $v=if ($scenario -eq 'workerOnly' -and $file -ne $names[2]) {2} else {1}
+            $v=if ($scenario -eq 'workerOnly' -and $file -ne $names[1]) {2} else {1}
             Write-TestPE (Join-Path $bin $file) $pe $v
         }
         if ($scenario -eq 'invalid') {Write-TestPE (Join-Path $src $names[3]) 2 2}
         $options=@{ExecutablePath=(Join-Path $src $names[0]);DataDir=$dest;TaskName='fixture';Timeout=[timespan]::FromSeconds(2)}
         if ($scenario -eq 'rollback') { $options.Timeout=[timespan]::FromMilliseconds(120) }
+        $case = 'standalone' + $scenario
+        $attached = $scenario -in @('workerOnly','rollback')
+        $f9 = @{running=$attached; taskStops=0; starts=0; quits=0; checks=0}
+        . (Join-Path $PSScriptRoot 'f9-deployment-fixture.ps1') -TestHome $dest -TestBin $bin
         $failure=$null
         try { $reply=& $Updater @options | ConvertFrom-Json } catch { $failure=$_.Exception.Message }
         if ($scenario -eq 'invalid') {
@@ -89,15 +102,20 @@ try {
             Assert-Installed 1
         } else {
             if ($failure) {throw $failure}
-            if (!$reply.changed -or $reply.session_id -ne 7) {throw 'update result missing'}
+            $expectedF9 = if ($attached) { 'restored' } else { 'not_attached' }
+            if (!$reply.changed -or $reply.session_id -ne 7 -or $reply.f9.state -ne $expectedF9) {throw 'update result missing'}
             if ($scenario -in @('missingOwner','ownerChanged') -and $reply.process_id -ne 124) {throw 'accepted stale listener'}
             if ($fixture.Starts -ne 1) {throw 'unexpected restart'}
             Assert-Installed 2
             $again=& $Updater @options | ConvertFrom-Json
             if ($again.changed) {throw 'same version caused a restart'}
         }
+        if ($f9.quits -ne [int]$attached -or $f9.starts -ne [int]$attached -or $f9.running -ne $attached) {
+            throw "unexpected F9 lifecycle in $scenario"
+        }
     }
     @{passed=$scenarios.Count} | ConvertTo-Json -Compress
 } finally {
+    $env:LOCALAPPDATA = $originalLocalAppData
     if (Test-Path -LiteralPath $root) {Remove-Item -LiteralPath $root -Recurse -Force}
 }

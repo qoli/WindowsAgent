@@ -13,6 +13,7 @@ param(
     [bool]$ValidateOnly = $false,
     [switch]$PreflightOnly,
     [ValidatePattern('^[0-9a-f]{64}$')][string]$RuntimeCatalogSha256,
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$F9HelperSha256,
     [ValidateRange(5, 300)][int]$TimeoutSeconds = 45
 )
 
@@ -490,6 +491,7 @@ $receipt = [ordered]@{
     transaction_retention = "retained"
     binaries = @()
     preflight = $null
+    f9 = $null
     startup_plan = $null
     previous_plan = $null
     startup = New-StartupEvidence
@@ -519,10 +521,17 @@ $mutationStarted = $false
 $runtimeStopped = $false
 $legacyMoved = $false
 $rulesSwitched = $false
+$f9Plan = $null
+$wgcUpdate = $null
 $exitCode = 0
 
 try {
     $receipt.phase = "payload_validation"
+    $helper = Join-Path $PSScriptRoot 'windows-intent-deployment.ps1'
+    if (($RuntimeCatalogSha256 -or $F9HelperSha256) -and (Get-Sha256 $helper) -cne $F9HelperSha256) {
+        throw 'Unexpected F9 deployment helper'
+    }
+    . $helper
     if (-not (Test-Path -LiteralPath $payload -PathType Container)) { throw "payload root is missing" }
     if ($root -ceq [IO.Path]::GetPathRoot($root) -or -not (Test-Path -LiteralPath $root -PathType Container)) {
         throw "installed data directory must be an existing bounded directory"
@@ -714,6 +723,10 @@ try {
         throw "installed runtime is unhealthy before deployment: $($unhealthy -join ', '); inspect receipt preflight details"
     }
 
+    $receipt.phase = "f9_preflight"
+    if (!$ValidateOnly) { $wgcUpdate = Enter-WgcUpdate }
+    $f9Plan = New-F9DeploymentPlan $destinations["windows-capture-agent.exe"] $destinations["windows-wgc-worker.exe"]
+    $receipt.f9 = $f9Plan.Report
     if ($ValidateOnly) {
         $receipt.status = "VALIDATED"
         $receipt.phase = "complete"
@@ -741,6 +754,8 @@ try {
                 if (@($rule.activeInvocations).Count -gt 0) { throw "Rule invocation active before runtime update" }
             }
         }
+        $receipt.phase = "stop_f9"
+        Suspend-F9Listener $f9Plan $TimeoutSeconds
         $receipt.phase = "stop_runtime"
         Stop-ScheduledTask -TaskName $watchdogTaskName -ErrorAction SilentlyContinue
         $runtimeStopped = $true
@@ -904,6 +919,27 @@ try {
         }
     }
 } finally {
+    # Keep companion recovery on this PC, even if the Harness lost its
+    # connection. Restore only after publication or the entire rollback.
+    if ($null -ne $f9Plan -and $f9Plan.Report.quit_requested) {
+        $workerHash = if ($receipt.published) { $hashes['windows-wgc-worker.exe'] } else { $previousHashes['windows-wgc-worker.exe'] }
+        try {
+            Resume-F9Listener $f9Plan $workerHash
+        } catch {
+            $receipt.f9.state = 'restore_failed'
+            $receipt.f9.restore_error = $_.Exception.Message
+            # A failed companion restart must not roll back a verified
+            # publication or obscure an earlier runtime failure.
+            if ($receipt.published) {
+                $receipt.status = 'FAILED'
+                $receipt.phase = 'restore_f9'
+                $receipt.failed_phase = 'restore_f9'
+                $receipt.error = 'Runtime published but F9 recovery was not verified'
+            }
+            $exitCode = 1
+        }
+    }
+    if ($null -ne $wgcUpdate) { $wgcUpdate.Dispose() }
     $receipt.completed_at = [DateTime]::UtcNow.ToString("o")
 }
 

@@ -458,7 +458,9 @@ updater:
 ```
 
 Keep the WGC worker, observation job, script runner and Observer from the
-same build beside the Agent. The updater includes all three observation
+same build beside the Agent. Keep `windows-intent-deployment.ps1` beside
+the updater for [F9 worker coordination](docs/design/windows-watchdog.md#f9-and-the-shared-wgc-worker).
+The updater includes all three observation
 executables when the installed Agent has observation support. It leaves
 installed Rules unchanged.
 The updater verifies subsystems and hashes before replacement, retains the
@@ -723,6 +725,12 @@ inventory, live version and Rule generations. Use `--receipt-dir` with a
 private directory outside the checkout to retain receipts. A lost connection requires checking the same
 receipt before any new submission. Keep failed staging data private.
 
+If F9 holds the installed WGC worker, the preview reports `f9=planned`.
+Apply asks the idle listener to quit and restores it after the update or
+rollback. A busy listener or an unverified owner blocks the update before
+task shutdown. A stopped listener stays stopped. See
+[F9 recovery evidence](docs/design/windows-watchdog.md#f9-and-the-shared-wgc-worker).
+
 Preflight reports the installed startup budgets and suggested increases in
 `previous_plan.recommended_changes`. `--migrate-startup-grace` raises short
 budgets, including the 120-second Evidence Recorder allowance, and preserves
@@ -855,7 +863,8 @@ Supply the reviewed `migration.deploymentId`, `planSha256` and
 `migration.result.indexSha256` as `-RuleMigrationId`, `-RulePlanSha256` and
 `-RuleIndexSha256` to [the binary coordinator](scripts/deploy-windows-binaries.ps1)
 alongside its normal payload root, deployment ID and checksum manifest digest.
-Include that exact installer binary. The coordinator rechecks the preparation,
+Keep `windows-intent-deployment.ps1` alongside the coordinator and include
+that exact installer binary. The coordinator rechecks the preparation,
 stops readers, switches both trees and verifies all live catalogs. It restores
 the previous installation on failure. Retain the migration backup under
 `RuleDeployments/migrations/<migration-id>/previous`. Fresh installations

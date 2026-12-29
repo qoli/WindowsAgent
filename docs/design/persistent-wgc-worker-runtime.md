@@ -23,13 +23,15 @@ an unchanged desktop; draining a resident pool and waiting for another frame
 made idle desktop captures time out even while the Agent remained healthy.
 The new pool cannot contain a frame from an earlier request.
 
-The Capture Agent owns the worker through private framed stdin/stdout. The
-worker is not a service, Watchdog target, Action, resident inference runtime,
-or public endpoint. Closing the pipe ends an idle worker. A dedicated Windows
-parent-process waiter terminates the worker if the Agent exits even while the
-WGC thread is blocked inside native code, so an Agent crash cannot leave an
-orphaned capture session. The independent Evidence recorder and finite
-Observer jobs retain their own capture lifecycles.
+The Capture Agent and the optional F9 listener each own a separate worker
+through private framed stdin/stdout. Both can use the same installed binary.
+[Binary updates coordinate the two owners](windows-watchdog.md#f9-and-the-shared-wgc-worker)
+before replacing that file. The worker is not a service, Watchdog target,
+Action, resident inference runtime, or public endpoint. Closing the pipe ends
+an idle worker. A dedicated Windows parent-process waiter terminates the
+worker if its owner exits even while the WGC thread is blocked inside native
+code. The independent Evidence recorder and finite Observer jobs retain
+their own capture lifecycles.
 
 The Agent starts and negotiates the initial worker generation during Agent
 startup with a bounded two-minute initialization deadline. The worker requests
