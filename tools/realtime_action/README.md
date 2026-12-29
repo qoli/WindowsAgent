@@ -1,6 +1,9 @@
 # Realtime Action
 
-**Qwen4 Streaming is the only active execution path.** Start with the
+**Qwen4 Streaming is the only active execution path.** The
+[native inference runtime](../../runtimes/qwen4-vision/README.md) runs on
+the Harness and reads Evidence pull v1. It has no action dispatcher.
+For an experimental episode, start with the
 [Windows CLI and setup instructions](streaming/README.md). From a trusted
 Harness at the repository root, inspect the available options with
 

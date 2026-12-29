@@ -1,0 +1,198 @@
+# Qwen4 inference on the Harness
+
+[Realtime Action](../../docs/design/realtime-action.md) Phase 2 runs a
+trusted local [Go process](../../cmd/qwen4-runtime) with two resident
+workers on an Apple M2 Ultra. It exposes inference over stdin and stdout.
+It cannot dispatch input, grant permission, infer a successful action from
+a receipt, or start or stop a Windows recording. The experimental
+[Python episode runner](../../tools/realtime_action/streaming/README.md)
+is separate. Python is unnecessary for native inference.
+
+## Build
+
+Use arm64 macOS, Go, CMake 3.22 or later, a C++20 compiler and the
+Metal-enabled MLX 0.33.0 C++ package. Set `MLX_DIR` to the directory
+containing `MLXConfig.cmake`. Keep its shared library and Metal library
+installed. Build from the repository root.
+
+```sh
+cmake -S runtimes/qwen4-vision -B .build/qwen4 \
+  -DCMAKE_BUILD_TYPE=Release -DMLX_DIR="$MLX_DIR"
+cmake --build .build/qwen4
+ctest --test-dir .build/qwen4 --output-on-failure
+go build -o .build/qwen4/qwen4-runtime ./cmd/qwen4-runtime
+```
+
+For portable CPU pixel tests alone use a separate build directory and
+`-DQWEN4_PIXELS_ONLY=ON`. The tests compare bottom-up BGRX conversion,
+Lanczos-3 rounding and merged patch order against fixed reference checksums.
+
+## Select artifacts
+
+Use absolute paths to private artifacts outside the checkout. No model,
+tokenizer, engine, profile or credential is downloaded by these commands.
+
+- `QWEN4_TEST_MODEL` points to the Qwen4-35B-A3B-oQ4e-mtp checkpoint.
+  The worker retains only the 333 BF16 `vision_tower` tensors. The Go
+  tokenizer checks the Qwen4 byte ranks, control IDs, split expression
+  and matching Strata vocabulary. No checkpoint-supplied code runs.
+- `QWEN4_TEST_VISION` points to the built `qwen4-vision` executable.
+- `QWEN4_TEST_PROFILE` points to a trusted Strata `qwen4exp_q4_lite`
+  Metal profile. The adapter starts a **new stdio child** with that
+  profile's executable, directory, pack, native GGUFs, PLE, expert profile,
+  context length and Strata environment. Supported candidates are
+  `qwen4-35b-a3b-ud-iq4_xs` and `qwen4-35b-a3b-gsq-rco-q4_k_s`.
+  Use a separate launch for each variant. The profile must specify FP16,
+  Metal KQP, MTP on and its explicit `qwen4_mtp_spec` window. This value
+  overrides the profile's generic `--spec` argument. The adapter sets
+  `--short-read 0`, `--spec-min-p 0.5`, vision, three prompt slots and
+  zero conversation slots. Only explicit image prefixes are pinned.
+  It checks the worker's engine version (0.1.89-metal), device, MTP and
+  context at startup. It never connects to a chat service or edits a profile.
+- `--width` and `--height` default to 960 and 544. Both must be positive
+  multiples of 32 with at most 2,048 image tokens. Geometry is fixed for
+  one process. Native frames are bounded by the Evidence source pixel limit.
+
+Set `REPLAY_DIR` to a private directory of opaque PNG or JPEG fixtures.
+Validate metadata without launching either worker, opening a reader or
+performing inference.
+
+```sh
+export QWEN4_TEST_VISION="$PWD/.build/qwen4/qwen4-vision"
+.build/qwen4/qwen4-runtime --model "$QWEN4_TEST_MODEL" \
+  --vision "$QWEN4_TEST_VISION" --strata-profile "$QWEN4_TEST_PROFILE" \
+  --replay-root "$REPLAY_DIR" --check
+```
+
+Remove `--check` for inference when the accelerator is available.
+`--startup-timeout` defaults to two minutes. Keep stdout and stderr private.
+They may include prompts' answers, foreground paths, artifact paths and
+worker diagnostics. `configurationSha256` fingerprints configuration,
+tokenizer metadata and executables. It does not attest the weight bytes.
+A `checked` event describes a plan. Only `ready` reports running workers.
+
+## Evidence mode
+
+Replace `--replay-root` with `--pull-config "$PRIVATE_READER_PROFILE"`.
+This is a client profile, distinct from the Recorder's
+[server configuration](../../docs/design/evidence-pull-transport.md).
+Provide exactly five fields. Example for a loopback fixture follows.
+
+```json
+{
+  "accept": "127.0.0.1:9443",
+  "serverName": "127.0.0.1",
+  "clientCertificateFile": "/private/fixture/reader.pem",
+  "clientKeyFile": "/private/fixture/reader-key.pem",
+  "serverCAFile": "/private/fixture/recorder-ca.pem"
+}
+```
+
+Use a specific private, shared-address-space or loopback IP and port.
+`serverName` must match the Recorder certificate even in reverse mode.
+Both directions require mutual TLS 1.3. Redirects are never followed.
+
+| Harness field | Recorder field | Connection |
+| --- | --- | --- |
+| `accept` | `connect` | The Harness listens once. After `listening` the authorized Windows owner invokes the existing local run connect operation. Windows acts as TLS and HTTP/2 server. |
+| `dial` | `listen` | The Harness opens HTTPS to the configured Recorder listener over HTTP/1.1. |
+
+The recording owner supplies an active run ID. The Harness never obtains
+its control token. Reader demand lasts until detach, expiry, disconnect in
+reverse mode or run end. Use `detach` before a long pause. No automatic
+reattach or direction change occurs.
+
+## Local protocol
+
+Each record is one UTF-8 JSON line shorter than 64 KiB. Wait for the
+`ready` event with `protocol` equal to `windowsagent-qwen4-v1`, the expected
+`mode` and `runtime` identity. Send positive, strictly increasing `id` values
+up to 2^53−1. Ordinary requests return `event="result"` and the same `id`.
+A response with `error` is unsuccessful. A `fatal` worker error ends the
+session. `listening` is an intermediate event for reverse `attach`.
+Use one outstanding operation apart from explicit cancellation, replacement
+or close. Wait for the result before constructing a dependent request.
+
+| Operation | Fields | Behavior |
+| --- | --- | --- |
+| `attach` | `runId`, `fps` (1–30) | Open one Evidence lease. The reply includes reader ID, expiry and idle limit. |
+| `observe` | Evidence options or replay `file` | Invalidate the old handle and bind one new observation. Encoding waits for the first question. |
+| `ask` | `frame`, `prompt`, `limit` (1–256 tokens) | Query the current handle. The runtime returns the model's own text. |
+| `verify` | `frame`, `condition`, plus Evidence wait/age options or replay `file` | Consume the decision handle. Acquire a fresh picture and ask only about the visible condition. Return `YES`, `NO` or `UNKNOWN`. |
+| `drop` | `frame` | Invalidate the named frame. |
+| `cancel` | `target` | Cancel that request ID. The acknowledgement and the target's terminal record are separate. |
+| `detach` | none | Invalidate the frame, DELETE the lease and close the connection. |
+| `close` | none | Cancel outstanding work, release the lease and terminate both children. Wait for process exit. |
+
+`attach`, `detach`, `observe`, `ask` and `verify` accept `timeoutMs` up to
+120,000 ms, default 30,000. A later `observe` supersedes an active `observe`
+or `ask`. Only the newest waiting observation survives. Other overlapping
+work gets `QWEN4_BUSY`. A cancelled inference loses its handle. The runtime
+drains the in-flight record, sends `STOP` for a language request and kills
+an unresponsive owned child after two seconds. EOF abandons outstanding
+work. A caller must never dispatch a late response after requesting a
+replacement, cancellation or shutdown.
+
+Offline example, substituting the actual returned handle in each request.
+
+```json
+{"id":1,"op":"observe","file":"screen.png"}
+{"id":2,"op":"ask","frame":"HANDLE","prompt":"Read the visible number. Reply with digits only.","limit":16}
+{"id":3,"op":"verify","frame":"HANDLE","file":"proof.png","condition":"The display reads exactly 64."}
+{"id":4,"op":"close"}
+```
+
+Replay accepts basenames only. It never supplies Windows provenance or
+proves that an input was executed. Live observation options are `waitMs`
+(0–5000, default 2000), `maxAgeMs` (1–5000, default 500) and `fresh`
+(default false). Send `fresh=true` **after** a confirmed input receipt.
+`verify` sets a fresh barrier itself. On `EVIDENCE_NO_FRAME` or
+`EVIDENCE_GAP`, continue with `observe` without `fresh` or repeat the
+same `verify` with the same basis. The reader retains the applied Windows
+clock threshold. Sequence, acquisition start and WGC time are checked
+independently. An unchanged response reuses bytes only. The reply retains
+the new observation's full source, foreground epoch, Rule binding and clocks.
+A foreground change invalidates outstanding proposals even on return to
+the original pixels. An authorized transition needs a new observation and
+the episode owner's explicit scope and binding checks.
+
+## Native worker contracts
+
+`Q4V1` is a private little-endian stream. The worker announces its grid,
+BF16 and output width. Each request is `Q4V1`, two 32-bit dimensions and
+packed bottom-up BGRX. Each reply is one `SVE1` record with count, grid
+columns, grid rows and width 2048 followed by row-major float32 features.
+The parent passes those bytes through a private FIFO to Strata `GENI`.
+No image or embedding file is created on the Evidence path.
+
+The Qwen4 template fixes reasoning off. User text cannot introduce special
+tokens. At 960×544 the 510 image tokens terminate a 528-token shared prefix.
+Each observation gets a new image key. A language reply reporting a prefix
+outside that exact boundary is terminal. Truncated output is withheld.
+Verification requests disable checkpoint creation and must resume from zero.
+The runtime never converts a verdict to episode acceptance by itself.
+
+## Validation
+
+```sh
+go test -race ./internal/qwen4 ./internal/evidencereader ./internal/evidencehttp
+```
+
+The fixture tests use child processes and the Recorder's real HTTP mux with
+synthetic clocks and pixels. With the three artifact variables set the
+tokenizer comparison runs too. The following additional test explicitly
+loads the model, opens a loopback reverse TLS connection, checks top/bottom
+color orientation and same-frame reuse, then checks a positive and a
+negative independent verdict.
+
+```sh
+QWEN4_NATIVE_ACCEPTANCE=1 go test -count=1 -timeout=4m -v \
+  -run '^TestNativeQwen4Evidence$' ./internal/evidencehttp
+```
+
+Record first-question, same-frame and proof latencies separately.
+`observeMs`, `visionMs`, `firstTokenMs`, `languageMs` and `elapsedMs`
+use local monotonic time. `prefillMs` and `decodeMs` come from the engine.
+Keep Windows QPC measurements on the Windows time base. Report replay
+localization separately from closed-loop success and time to verified
+completion, including any model-selected recovery.

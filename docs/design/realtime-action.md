@@ -2,10 +2,12 @@
 
 ## Status
 
-**Partially landed.** [Qwen4 Streaming](../../tools/realtime_action/streaming/README.md)
-is the only active Realtime Action path. The experimental Python CLI runs
-on the Harness with a local MLX vision model and an existing WindowsAgent
-installation. The production consumer is planned in Go.
+**Partially landed.** Realtime Action uses local Qwen4 Streaming exclusively.
+Phase 1 provides [Evidence pull v1](evidence-pull-transport.md). Phase 2
+provides a [resident inference process](../../runtimes/qwen4-vision/README.md)
+on the Harness. The [experimental Python CLI](../../tools/realtime_action/streaming/README.md)
+remains the episode runner. Go execution, authorization and dispatch
+integration remain open.
 The [original GPT-Realtime design](realtime-action-retired.md) is retired.
 Its ordered plans, Decisions calls, OCR resolver and campaign map tool are
 historical experiments. They are neither dependencies nor fallback options.
@@ -30,11 +32,28 @@ historical experiments. They are neither dependencies nor fallback options.
 The [Evidence Recorder](evidence-recorder-runtime.md) owns persistent WGC
 sampling. [Evidence pull v1](evidence-pull-transport.md) provides a native
 frame on demand over loopback or optional mutual TLS. A reader can request
-a post-receipt clock barrier in the same round trip. The planned Go Harness
-must preserve the run ID, foreground epoch and Windows clock checks through
-dispatch and independent verification. Consumer integration remains open.
+a post-receipt clock barrier in the same round trip. The Go inference client
+preserves run, sequence, foreground epoch, Rule generation and Windows clocks
+through inference and independent verification. A future Go episode runner
+must validate them again at dispatch.
 The Python experiment still uses its capture helper. Reaction continues to
 use the separate 1 Hz tap.
+
+## Resident inference
+
+The Go [runtime](../../cmd/qwen4-runtime) owns one local JSON-lines connection,
+one Evidence reader or offline fixture root, one MLX C++ vision worker and
+one dedicated Strata Metal language process. It never starts a recording
+or attaches to a running chat server. Native BGRX goes directly to vision.
+The language process reads the SVE1 features over a private pipe.
+
+An observation has a single opaque handle. The first question computes all
+visual features. Further questions can branch from the image-only prefix.
+New observations invalidate the old handle even if the pixels match.
+Cancellation discards the answer and drains the interrupted request before
+another can start. A broken worker ends the session. An independent check
+requires a new capture, an isolated language state and a visible condition.
+An answer is evidence for the episode runner. It grants no input authority.
 
 ## Execution and foreground changes
 
@@ -63,6 +82,12 @@ foreground epoch. The same local Qwen4 model makes a separate judgment
 using the visible condition. Only a `YES` verdict after model completion
 can produce `accepted=true` in `assessment.json`. Keep execution traces,
 receipts and proof outside the checkout.
+
+Evaluate model choices on completed tasks, time to the verified result
+including recovery, and failure or handoff rates. An incorrect digit followed
+by a model-selected Backspace and a verified correction can succeed. A
+matching action on a recorded frame cannot establish recovery. Keep cold
+start, first question, same-frame branches and fresh proof timings separate.
 
 The Windows CLI supports left and right clicks, waiting, completion and
 handoff. It lacks keyboard input, dragging and persistent task memory.

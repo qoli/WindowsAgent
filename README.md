@@ -505,10 +505,13 @@ this before replacing the binary set. A repeated preview should report
 [Realtime Action](tools/realtime_action/README.md) uses local Qwen4 Streaming
 on the Harness. Astra writes one fixed guide. Qwen4 reads the latest screen,
 chooses one operation at a time and checks the result on fresh captures.
+The [native Qwen4 inference runtime](runtimes/qwen4-vision/README.md)
+reads Evidence pull v1 directly on the Harness. It provides resident
+vision and language inference, frame replacement and independent checks.
+The Go episode runner and input dispatch integration remain open.
 The experimental [Python CLI](tools/realtime_action/streaming/README.md)
-uses the existing capture helper and defaults to read-only operation.
-The planned Go consumer has yet to integrate Evidence pull.
-Declare each additional authorized executable with
+still uses the capture helper and defaults to read-only operation.
+In that CLI declare each additional authorized executable with
 `--allow-foreground`. Acceptance requires a separate Qwen4 check after the
 loop stops. The original GPT-Realtime prototype is retired and retained
 only for historical reference.

@@ -5,7 +5,9 @@ cursor-free pixels from one active [Evidence run](evidence-recorder-runtime.md).
 A reader chooses the PC sampling rate. It can pull at any lower cadence,
 including once per decision. No request means no hashing, compression or
 pixel transfer for that reader. Subscribing keeps WGC sampling until detach
-or expiry. A separate Go Realtime Action consumer is future work.
+or expiry. The [Go reader](../../internal/evidencereader) implements both
+mutual TLS directions for [Qwen4 inference](../../runtimes/qwen4-vision/README.md).
+Episode execution and dispatch remain separate Harness responsibilities.
 
 ## Trust and connection direction
 
