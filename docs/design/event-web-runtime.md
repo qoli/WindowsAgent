@@ -29,14 +29,20 @@ Watchdog.
 
 ## Process and security contract
 
-The process listens only on one explicit IPv4 address. Loopback is the default;
-an operator may explicitly select an RFC1918 private LAN address. Wildcard,
-public, multicast, and inferred host bindings are rejected. The runtime does
-not create a TLS endpoint, Windows Firewall rule, or public route. A private-LAN
-HTTP deployment sends event contents without transport encryption, so it is
-appropriate only on the operator's trusted LAN. Every Web route, including
-`/api/v1/*`, is read-only and requires no browser credential. Network
-reachability is the trust boundary for event contents and OSD state.
+The Web listener defaults to `0.0.0.0:8790` over `tcp4`. It can start before
+DHCP assigns a LAN address and continues to serve after a lease change.
+The installer accepts an IPv4 literal and a nonzero port. It reports the
+configured endpoint as `web_listen`. For a wildcard it returns the PC's
+hostname in `web_url` and uses loopback for `web_probe_url`. LAN clients
+that cannot resolve the hostname can use the PC's current address.
+Operators can specify a binding such as `127.0.0.1:8790` for local access.
+The Watchdog readiness listener stays on loopback and is independent of
+the Web listener.
+
+Every Web route, including `/api/v1/*`, is read-only and requires no browser
+credential. Network reachability is the trust boundary for event contents
+and OSD state. The runtime applies no subnet filter and does not create a TLS
+endpoint, Windows Firewall rule, or public route.
 
 The event-stream bearer token remains a regular-file credential used only by
 the backend loopback client. It is never supplied to browser JavaScript. There

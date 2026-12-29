@@ -8,8 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"sync"
 	"time"
@@ -90,18 +90,12 @@ func New(source EventSource, projection *Projection, indicators Indicators) (*Se
 	return &Server{source: source, projection: projection, indicators: indicators, now: time.Now}, nil
 }
 
+// Event Web uses network reachability as its trust boundary. The Web listener
+// can follow changing LAN addresses without changing the loopback event client.
 func ValidateListenAddress(listen string) error {
-	host, port, err := net.SplitHostPort(listen)
-	if err != nil || port == "" {
-		return fmt.Errorf("--listen must be an explicit IPv4 host and port: %q", listen)
-	}
-	portNumber, err := strconv.Atoi(port)
-	if err != nil || portNumber < 1 || portNumber > 65535 {
-		return fmt.Errorf("--listen port must be between 1 and 65535: %q", listen)
-	}
-	ip := net.ParseIP(host)
-	if ip == nil || ip.To4() == nil || (!ip.IsLoopback() && !ip.IsPrivate()) {
-		return fmt.Errorf("--listen must use an explicit loopback or private LAN IPv4 address: %q", listen)
+	ap, err := netip.ParseAddrPort(listen)
+	if err != nil || !ap.Addr().Is4() || ap.Port() == 0 || ap.String() != listen {
+		return fmt.Errorf("--listen requires a canonical IPv4 address and port between 1 and 65535: %q", listen)
 	}
 	return nil
 }

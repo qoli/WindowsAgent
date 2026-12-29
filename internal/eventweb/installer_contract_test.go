@@ -6,14 +6,16 @@ import (
 	"testing"
 )
 
-func TestInstallerPreservesWindowlessInteractiveLoopbackContract(t *testing.T) {
+func TestInstallerUsesWildcardWebAndLoopbackControl(t *testing.T) {
 	data, err := os.ReadFile("../../scripts/install-windows-event-web.ps1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	script := string(data)
 	for _, required := range []string{
-		`[string]$WebListen = "127.0.0.1:8790"`,
+		`[string]$WebListen = "0.0.0.0:8790"`,
+		`[string]$HealthListen = "127.0.0.1:8795"`,
+		`[string]$EventListen = "127.0.0.1:8788"`,
 		`[ValidateSet("WatchdogManaged", "Standalone")]`,
 		`[string]$StartupMode = "WatchdogManaged"`,
 		`if ($StartupMode -eq "Standalone")`,
@@ -26,14 +28,20 @@ func TestInstallerPreservesWindowlessInteractiveLoopbackContract(t *testing.T) {
 		`"--event-token-file", (ConvertTo-NativeQuotedArgument $eventTokenFile)`,
 		`Assert-EventListen -Value $EventListen`,
 		`Assert-WebListen -Value $WebListen`,
-		`WebListen must use loopback or an RFC1918 private LAN address`,
+		`"--listen", (ConvertTo-NativeQuotedArgument $WebListen)`,
+		`$webProbe = $WebListen -replace '^0\.0\.0\.0:', '127.0.0.1:'`,
+		`$webProbe -eq $EventListen -or $webProbe -eq $HealthListen`,
+		`"http://" + $webProbe + "/healthz"`,
+		`web_listen = $WebListen`,
+		`web_url = "http://$webAddress/"`,
+		`web_probe_url = "http://$webProbe/healthz"`,
 	} {
 		if !strings.Contains(script, required) {
 			t.Fatalf("installer is missing contract fragment %q", required)
 		}
 	}
 	if strings.Contains(script, "New-NetFirewallRule") {
-		t.Fatal("installer must not expose the Event Web listener or alter Windows Firewall")
+		t.Fatal("installer must not alter Windows Firewall")
 	}
 	for _, forbidden := range []string{"web-token-file", "web_token_file", "webToken", "event-web-api.token", "RandomNumberGenerator"} {
 		if strings.Contains(script, forbidden) {

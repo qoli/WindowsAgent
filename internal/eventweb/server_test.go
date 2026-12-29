@@ -323,13 +323,19 @@ func TestNewRejectsMissingDependencies(t *testing.T) {
 	}
 }
 
-func TestValidateListenAddressAllowsOnlyExplicitPrivateIPv4(t *testing.T) {
-	for _, address := range []string{"127.0.0.1:8790", "10.1.2.3:8790", "172.16.0.1:8790", "192.168.10.20:8790"} {
+func TestValidateListenAddressAcceptsIPv4WithoutSubnetPolicy(t *testing.T) {
+	for _, address := range []string{
+		"0.0.0.0:8790", "127.0.0.1:8790", "10.1.2.3:8790", "172.16.0.1:8790",
+		"192.168.10.20:8790", "100.64.1.2:8790", "192.0.2.10:65535",
+	} {
 		if err := ValidateListenAddress(address); err != nil {
 			t.Fatalf("valid address %q was rejected: %v", address, err)
 		}
 	}
-	for _, address := range []string{"localhost:8790", "0.0.0.0:8790", "8.8.8.8:8790", "[::1]:8790", "192.168.10.20", "192.168.10.20:99999"} {
+	for _, address := range []string{
+		":8790", "localhost:8790", "0.0.0.0:0", "0.0.0.0:65536", "0.0.0.0:+1", "0.0.0.0:080",
+		"[::1]:8790", "[::ffff:127.0.0.1]:8790", "192.168.10.20", "010.1.2.3:8790", "256.1.2.3:8790",
+	} {
 		if err := ValidateListenAddress(address); err == nil {
 			t.Fatalf("invalid address %q was accepted", address)
 		}

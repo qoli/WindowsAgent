@@ -7,7 +7,7 @@ param(
     [string]$DataDir = (Join-Path $env:LOCALAPPDATA "gameGuide\windows-capture-agent"),
     [string]$HealthListen = "127.0.0.1:8795",
     [string]$EventListen = "127.0.0.1:8788",
-    [string]$WebListen = "127.0.0.1:8790",
+    [string]$WebListen = "0.0.0.0:8790",
     [string]$TaskName = "gameGuide Windows Event Web",
     [timespan]$Timeout = ([timespan]::FromSeconds(20)),
     [ValidateSet("WatchdogManaged", "Standalone")]
@@ -58,21 +58,15 @@ function Assert-EventListen {
 
 function Assert-WebListen {
     param([Parameter(Mandatory = $true)][string]$Value)
-    $match = [regex]::Match($Value, "^([0-9]{1,3}(?:\.[0-9]{1,3}){3}):([0-9]{1,5})$")
+    $match = [regex]::Match($Value, "^([0-9]{1,3}(?:\.[0-9]{1,3}){3}):([1-9][0-9]{0,4})\z")
     if (-not $match.Success) {
-        throw "WebListen must use an explicit loopback or private LAN IPv4 address and port"
+        throw "WebListen must contain an IPv4 address and port"
     }
     $address = $null
     if (-not [Net.IPAddress]::TryParse($match.Groups[1].Value, [ref]$address) -or
-        $address.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) {
+        $address.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork -or
+        $address.ToString() -cne $match.Groups[1].Value) {
         throw "WebListen must contain a canonical IPv4 address"
-    }
-    $bytes = $address.GetAddressBytes()
-    $private = $bytes[0] -eq 127 -or $bytes[0] -eq 10 -or
-        ($bytes[0] -eq 172 -and $bytes[1] -ge 16 -and $bytes[1] -le 31) -or
-        ($bytes[0] -eq 192 -and $bytes[1] -eq 168)
-    if (-not $private) {
-        throw "WebListen must use loopback or an RFC1918 private LAN address"
     }
     $port = [int]$match.Groups[2].Value
     if ($port -lt 1 -or $port -gt 65535) {
@@ -88,8 +82,12 @@ if (-not $env:LOCALAPPDATA) {
 }
 Assert-EventListen -Value $EventListen -Label "EventListen"
 Assert-WebListen -Value $WebListen
-if ($EventListen -eq $WebListen) {
-    throw "EventListen and WebListen must use different ports"
+# A wildcard has no browser URL. Advertise the hostname and probe locally
+# so startup never depends on a DHCP lease or on name resolution.
+$webAddress = $WebListen -replace '^0\.0\.0\.0:', ([Environment]::MachineName.ToLowerInvariant() + ':')
+$webProbe = $WebListen -replace '^0\.0\.0\.0:', '127.0.0.1:'
+if ($webProbe -eq $EventListen -or $webProbe -eq $HealthListen) {
+    throw "WebListen conflicts with EventListen or HealthListen"
 }
 
 if ($HealthListen -notmatch '^127\.0\.0\.1:([1-9][0-9]{0,4})$' -or [int]$Matches[1] -gt 65535) {
@@ -198,7 +196,7 @@ do {
         Select-Object -First 1
     if ($process) {
         try {
-            $health = Invoke-RestMethod -Method Get -Uri ("http://" + $WebListen + "/healthz") -TimeoutSec 2
+            $health = Invoke-RestMethod -Method Get -Uri ("http://" + $webProbe + "/healthz") -TimeoutSec 2
             $localHealth = Invoke-RestMethod -Method Get -Uri ("http://" + $HealthListen + "/healthz") -TimeoutSec 2
             if ($health.status -ceq "ok" -and $localHealth.status -ceq "ok" -and $localHealth.pid -eq $process.Id) { break }
         } catch {}
@@ -228,7 +226,9 @@ if ($process.MainWindowHandle -ne 0) {
     process_id = $process.Id
     session_id = $process.SessionId
     main_window_handle = $process.MainWindowHandle.ToInt64()
-    web_url = "http://$WebListen/"
+    web_listen = $WebListen
+    web_url = "http://$webAddress/"
+    web_probe_url = "http://$webProbe/healthz"
     event_api = "http://$EventListen"
     cursor = [string]$health.cursor
     health_url = "http://$HealthListen/healthz"

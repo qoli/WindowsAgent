@@ -17,6 +17,28 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func TestDefaultWebUsesAllIPv4InterfacesOnly(t *testing.T) {
+	cfg, err := parseConfig([]string{"--event-token-file", `C:\test\events.token`, "--log-file", `C:\test\events.log`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Listen != "0.0.0.0:8790" || cfg.HealthListen != "127.0.0.1:8795" || cfg.EventAPIURL != "http://127.0.0.1:8788" {
+		t.Fatal("unexpected listener defaults")
+	}
+	calls := 0
+	bind := func(network, address string) (net.Listener, error) {
+		calls++
+		if network != "tcp4" || address != cfg.Listen {
+			t.Fatal(network, address)
+		}
+		return nil, windows.WSAEADDRINUSE
+	}
+	_, err = listenWeb(context.Background(), cfg.Listen, &actionprojection.Consumer{}, slog.Default(), bind, time.Millisecond)
+	if !errors.Is(err, windows.WSAEADDRINUSE) || calls != 1 {
+		t.Fatal("unexpected retry or bind change", calls, err)
+	}
+}
+
 func TestWebOnlyRetriesUnassignedAddress(t *testing.T) {
 	for _, mode := range []string{"available", "conflict", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
@@ -27,7 +49,7 @@ func TestWebOnlyRetriesUnassignedAddress(t *testing.T) {
 			calls := 0
 			listen := func(network, address string) (net.Listener, error) {
 				calls++
-				if network != "tcp" || address != "127.0.0.1:0" {
+				if network != "tcp4" || address != "127.0.0.1:0" {
 					t.Fatal("changed endpoint")
 				}
 				if mode == "conflict" {

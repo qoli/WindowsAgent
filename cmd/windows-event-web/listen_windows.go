@@ -33,7 +33,8 @@ func listenWeb(ctx context.Context, address string, consumer *actionprojection.C
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		listener, err := listen("tcp", address)
+		// A wildcard with "tcp" can also accept IPv6 on a dual-stack host.
+		listener, err := listen("tcp4", address)
 		if err == nil {
 			consumer.SetAddressUnavailable(false)
 			outcome = "listening"

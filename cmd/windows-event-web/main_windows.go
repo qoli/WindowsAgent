@@ -156,7 +156,7 @@ func parseConfig(arguments []string) (config, error) {
 	flags.SetOutput(io.Discard)
 	var cfg config
 	flags.StringVar(&cfg.HealthListen, "health-listen", "127.0.0.1:8795", "loopback projection health address")
-	flags.StringVar(&cfg.Listen, "listen", "127.0.0.1:8790", "loopback Web HTTP listen address")
+	flags.StringVar(&cfg.Listen, "listen", "0.0.0.0:8790", "trusted LAN Web HTTP listen address (IPv4)")
 	flags.StringVar(&cfg.EventAPIURL, "event-api-url", "http://127.0.0.1:8788", "loopback windows-event-stream origin")
 	flags.StringVar(&cfg.EventTokenFile, "event-token-file", "", "absolute event-stream bearer token file")
 	flags.StringVar(&cfg.LogFile, "log-file", "", "absolute JSON log file")

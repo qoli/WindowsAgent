@@ -59,10 +59,11 @@ at the last accepted cursor. HTTP 503 with `status=blocked` and a stable
 for diagnosis, the failed sequence is recorded, and no automatic restart is
 attempted. Correct the consumer and explicitly restart it to resume replay.
 
-If Windows has not assigned the configured Event Web address
-(`WSAEADDRNOTAVAIL`), readiness returns `blocked` with
-`reason=listen_address_unavailable`. The process retries only that address
-every two seconds and resumes automatically once it can listen. A port
+The default Event Web listener binds all IPv4 interfaces so a changed DHCP
+lease does not block startup. If Windows has not assigned an explicitly
+configured Event Web address (`WSAEADDRNOTAVAIL`), readiness returns
+`blocked` with `reason=listen_address_unavailable`. The process retries that
+address every two seconds and resumes once it can listen. A port
 conflict or another bind error is terminal. The Web log records the first
 failure and periodic counts with the first and last occurrence times.
 

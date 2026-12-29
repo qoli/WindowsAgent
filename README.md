@@ -541,12 +541,18 @@ Install the browser projection:
   -ExecutablePath .\.build\windows-event-web.exe
 ```
 
-Event Web defaults to `http://127.0.0.1:8790/` and opens directly without a
-browser token. It accepts only an explicit loopback or private LAN IPv4
-listener; network reachability is its trust boundary. The backend retains the
-Event Stream token and does not expose the loopback journal directly or alter
-Windows Firewall. When upgrading from a token-based Web installation, rerun
-the installer to replace the Scheduled Task arguments.
+Event Web defaults to `0.0.0.0:8790` on a trusted LAN. The listener follows
+IPv4 address changes without waiting for a particular DHCP lease. The
+installer returns a hostname-based `web_url` for LAN clients and a local
+`web_probe_url` for health checks. Open `http://127.0.0.1:8790/` on the
+PC. Pass `-WebListen 127.0.0.1:8790` to limit access to that PC. Rerun
+the Event Web installer to change an existing Scheduled Task. Binary
+updates preserve its saved arguments.
+
+Every client that can reach Event Web can read projected events and OSD
+state without a browser token or TLS. Use it only on a trusted network.
+The backend retains the Event Stream token. The installer leaves Windows
+Firewall unchanged.
 
 Install the elevated SFTP-only filesystem process:
 
@@ -1118,7 +1124,7 @@ Companion services keep separate control endpoints.
 | Process | Default listener | Authentication | Surface |
 | --- | --- | --- | --- |
 | Event Stream | `127.0.0.1:8788` | Bearer token except health | append, replay, time range, NDJSON stream |
-| Event Web | `127.0.0.1:8790` | none; trusted-network reachability | read-only browser timeline and exact OSD projection |
+| Event Web | `0.0.0.0:8790` | none; trusted-network reachability | read-only browser timeline and exact OSD projection |
 | Action OSD readiness | `127.0.0.1:8794` | loopback only | `GET /healthz` for stream, projection and window progress |
 | Event Web readiness | `127.0.0.1:8795` | loopback only | `GET /healthz` for stream and projection health |
 | Visual Log | `127.0.0.1:8789` | bearer token except health | read-only status |
@@ -1183,9 +1189,8 @@ the [OpenCode black-box acceptance contract](docs/testing/opencode-black-box-acc
 - Evidence remote readers use dedicated client certificates. They can
   observe the entire primary display across foreground changes. Keep the
   local control token, TLS keys and trust configuration private.
-- Event Web is an unauthenticated read-only projection. Any client that can
-  reach its explicit loopback or private LAN listener can read events and OSD
-  state; keep it on a trusted network.
+- Event Web is an unauthenticated read-only projection. It listens on all
+  IPv4 interfaces by default. Keep it on a trusted network.
 - The installers do not alter Windows Firewall.
 - Do not run the Capture Agent as a traditional Windows service.
 - Captures and logs may disclose process paths, usernames, window titles,

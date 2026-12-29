@@ -91,12 +91,14 @@ the private configuration and keys outside the checkout. Choose a private
 endpoint and grant reader certificates only to trusted observers. Only the
 local owner can start, stop or initiate an outbound connection for a run.
 
-`windows-event-web.exe` exposes a read-only browser projection without
-authentication or TLS. It defaults to `127.0.0.1:8790` and accepts only an
-explicit loopback or RFC1918 private LAN IPv4 binding. Any reachable client can
-read projected events and Action OSD state; network reachability is the trust
-boundary. The backend alone uses the Event Stream token for its authenticated
-loopback connection. No event token is supplied to the browser.
+`windows-event-web.exe` serves a read-only browser projection without
+authentication or TLS. It defaults to `0.0.0.0:8790` on all IPv4 interfaces,
+including VPNs and newly connected adapters. Any reachable client can read
+projected events and Action OSD state. The application does not filter client
+addresses. Use a trusted LAN and keep this service off the public Internet.
+Set `-WebListen 127.0.0.1:8790` during installation for PC-only access.
+The backend alone uses the Event Stream token over loopback. No event token
+is supplied to the browser.
 
 The ScreenParser Action is a finite self-contained interactive-user
 process. Its official `best.pt` checkpoint is a PyTorch pickle artifact rather
