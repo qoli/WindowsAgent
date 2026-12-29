@@ -1,8 +1,72 @@
 import json
+from pathlib import Path
+import tempfile
+import time
 import unittest
 from unittest import mock
 
 import pc
+
+
+class MigrationTests(unittest.TestCase):
+    def test_shutdown_only_uses_legacy_stop_marker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(pc.stop_legacy(root), "absent")
+            lock = root / "receiver.lock"
+            lock.touch()
+            self.assertEqual(pc.stop_legacy(root), "stopped")
+            self.assertFalse((root / "stop").exists())
+            with mock.patch.object(
+                pc.fcntl, "flock", side_effect=[None, BlockingIOError(), None]
+            ):
+                self.assertEqual(pc.stop_legacy(root), "stopped")
+            self.assertTrue((root / "stop").is_file())
+
+    def test_preserve_outstanding_legacy_work(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "receiver.lock").touch()
+            router = root / "router.json"
+            router.write_text(json.dumps({"at": time.time()}))
+            with self.assertRaisesRegex(ValueError, "legacy_router_active"):
+                pc.stop_legacy(root)
+            router.unlink()
+            (root / "receipts").mkdir()
+            (root / "receipts" / "test.json").write_text('{"state":"dispatching"}')
+            with self.assertRaisesRegex(ValueError, "legacy_unconfirmed_delivery"):
+                pc.stop_legacy(root)
+            self.assertFalse((root / "stop").exists())
+
+    def test_no_deploy_over_running_listener(self):
+        with mock.patch.object(pc, "pc") as client:
+            client.return_value = {
+                "exitCode": 0,
+                "stdout": {"text": '"WINDOWS-INTENT.EXE","42"'},
+            }
+            with self.assertRaisesRegex(ValueError, "stop_listener_first"):
+                pc.require_stopped()
+            client.return_value["exitCode"] = 1
+            with self.assertRaisesRegex(ValueError, "listener_check_failed"):
+                pc.require_stopped()
+
+    def test_policy_change_requires_terminal_markers(self):
+        ch = mock.Mock()
+        bid = "a" * 32
+        ch.directory = "/C:/Users/Player/WindowsIntent"
+        ch.get.return_value = json.dumps(
+            {"version": 1, "batches": [{"id": bid, "state": "ready"}]}
+        ).encode()
+        for state in ("done", "cancelled", "answering", "waiting", "dispatching", ""):
+            ch._send.side_effect = [
+                b"profile.json\nindex.json",
+                (bid + "." + state).encode(),
+            ]
+            if state in ("done", "cancelled"):
+                pc.SFTP.require_inactive(ch)
+            else:
+                with self.assertRaisesRegex(ValueError, "active_batches"):
+                    pc.SFTP.require_inactive(ch)
 
 
 class LaunchTests(unittest.TestCase):
@@ -24,7 +88,11 @@ class LaunchTests(unittest.TestCase):
     def heartbeat(seconds, pid=12, registration="inactive"):
         return json.dumps(
             dict(
-                pid=pid, registration=registration, version=1, updatedMs=seconds * 1000
+                pid=pid,
+                registration=registration,
+                version=1,
+                updatedMs=seconds * 1000,
+                remote={"state": "idle"},
             )
         ).encode()
 
@@ -63,23 +131,48 @@ class LaunchTests(unittest.TestCase):
 
 
 class PrivateBindingTests(unittest.TestCase):
-    def test_destination_is_local_and_required(self):
-        import tempfile
-        from pathlib import Path
-
+    def test_policy_has_no_target(self):
         exe = "PathOfExileSteam.exe"
-        self.assertNotIn("codexThreadId", pc.intent_rule(exe))
+        rule = pc.intent_rule(exe)
+        self.assertNotIn("codexThreadId", rule)
+        primary = pc.binding(exe, "C:\\Game\\" + exe)
+        self.assertEqual(primary["prompt"], rule["defaultPrompt"])
+        self.assertEqual(primary["osd"], rule["osd"])
+        self.assertNotIn("threadId", primary)
+        self.assertNotIn("host", primary)
+        with self.assertRaisesRegex(ValueError, "invalid_profile"):
+            pc.policy_bytes([dict(primary, threadId="unverified")])
+        with self.assertRaisesRegex(ValueError, "invalid_profile"):
+            pc.policy_bytes([primary, primary])
+        with self.assertRaisesRegex(ValueError, "wrong_foreground"):
+            pc.binding(exe, "C:\\Game\\Other.exe")
+
+    def test_migration_preserves_paths_but_rotates_routes(self):
+        old = dict(
+            version=1,
+            enabled=False,
+            route="a" * 32,
+            executable="PathOfExileSteam.exe",
+            path=r"C:\Game\PathOfExileSteam.exe",
+        )
+        cfg = json.loads(pc.migrate_profile(old))
+        self.assertNotEqual(cfg["route"], old["route"])
+        self.assertEqual(cfg["path"], old["path"])
+        self.assertFalse(cfg["enabled"])
+        self.assertTrue(cfg["visualLog"])
+        with self.assertRaisesRegex(ValueError, "invalid_profile"):
+            pc.migrate_profile(dict(old, threadId="not-allowed"))
+
+    def test_sftp_framing(self):
+        fake = mock.Mock()
+        fake.master = 0
         with (
-            tempfile.TemporaryDirectory() as tmp,
-            mock.patch.object(pc, "STATE", Path(tmp)),
+            mock.patch(
+                "windows_companion.connection.select.select", return_value=([0], [], [])
+            ),
+            mock.patch(
+                "windows_companion.connection.os.read",
+                side_effect=[b"data\nRemote working dir", b"ectory: /C:/some folder\n"],
+            ),
         ):
-            dest = pc.STATE / "threads" / (exe + ".txt")
-            with self.assertRaisesRegex(ValueError, "missing_private_thread"):
-                pc.binding(exe)
-            dest.parent.mkdir()
-            dest.write_text("invalid")
-            with self.assertRaisesRegex(ValueError, "invalid_route"):
-                pc.binding(exe)
-            thread = "12345678-1234-1234-1234-123456789abc"
-            dest.write_text(thread + "\n")
-            self.assertEqual(pc.binding(exe)["threadId"], thread)
+            self.assertEqual(pc.SFTP._send(fake, "@pwd"), b"data")

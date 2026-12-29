@@ -1,6 +1,7 @@
 """Install or control only the independent F9 companion in the signed-in session."""
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -11,41 +12,123 @@ import sys
 import tempfile
 import time
 
-from inbox import (
+from channel import (
+    CLIENT,
     EXE,
-    UUID,
-    STATE,
-    DEFAULT_OSD,
+    ID,
+    REMOTE,
+    ROOT,
+    SCRATCH,
+    SFTP,
+    TransportError,
     decode,
-    get,
-    load_profile,
-    locked,
-    put,
-    prepare,
+    directory,
     require,
-    validate_osd,
+    safe_error,
+    status,
 )
-from transport import CLIENT, REMOTE, SFTP, TransportError
-from windows_companion.connection import app_data, pc
+from windows_companion.artifacts import get, locked
+from windows_companion.connection import pc
 from windows_companion.frame import CAPTURE
 
-ROOT = Path(__file__).resolve().parents[2]
 APP = "windows-intent.exe"
+PRIVATE = Path.home() / ".local/state/windowsagent"
+LEGACY = PRIVATE / "intent"
 
 
-def directory():
-    folder = app_data() / "WindowsIntent"
-    remote = "/" + folder.as_posix()
+DEFAULT_OSD = {"preferredPosition": [12, 82], "maxTags": 3}
+
+
+def stop_legacy(root=LEGACY):
+    """One-time shutdown handshake with an idle pre-migration receiver."""
+    lock = root / "receiver.lock"
+    if not lock.exists():
+        return "absent"
     require(
-        folder.is_absolute() and REMOTE.fullmatch(remote) and ".." not in folder.parts,
-        "unexpected_session_folder",
+        root.is_dir()
+        and not root.is_symlink()
+        and not root.stat().st_mode & 0o077
+        and lock.is_file()
+        and not lock.is_symlink(),
+        "private_directory_required",
     )
-    return remote
+    with lock.open("rb") as handle:
+
+        def stopped():
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+            return True
+
+        with locked(root):
+            router = root / "router.json"
+            if router.exists():
+                require(time.time() - get(router)["at"] >= 40, "legacy_router_active")
+            for path in (root / "receipts").glob("*.json"):
+                require(
+                    get(path)["state"] != "dispatching", "legacy_unconfirmed_delivery"
+                )
+            if stopped():
+                return "stopped"
+            stop = root / "stop"
+            if not stop.exists():
+                stop.touch(mode=0o600, exist_ok=False)
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            if stopped():
+                return "stopped"
+            time.sleep(0.1)
+    raise ValueError("legacy_stop_unconfirmed")
+
+
+def require_stopped():
+    out = pc(
+        "exec",
+        "run",
+        "--executable",
+        r"C:\Windows\System32\tasklist.exe",
+        "--arg",
+        "/FI",
+        "--arg",
+        "IMAGENAME eq " + APP,
+        "--arg",
+        "/FO",
+        "--arg",
+        "CSV",
+        "--arg",
+        "/NH",
+        quiet=True,
+    )
+    require(
+        out["exitCode"] == 0 and out["stdout"]["text"].strip(), "listener_check_failed"
+    )
+    require(APP not in out["stdout"]["text"].casefold(), "stop_listener_first")
+
+
+def normalized(v, length):
+    return (
+        type(v) is list
+        and len(v) == length
+        and all(type(i) is int and 0 <= i <= 1000 for i in v)
+    )
+
+
+def validate_osd(o):
+    require(
+        type(o) is dict
+        and set(o) == {"preferredPosition", "maxTags"}
+        and normalized(o["preferredPosition"], 2)
+        and type(o["maxTags"]) is int
+        and 0 <= o["maxTags"] <= 3,
+        "invalid_osd",
+    )
+    return o
 
 
 def foreground(exe):
     # The operator's maintained capture client owns the actual preflight.
-    scratch = ROOT / ".scratch" / "windows-intent"
+    scratch = SCRATCH
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=scratch) as tmp:
         result = json.loads(
@@ -118,9 +201,9 @@ def confirm_listener(folder, pid):
     first = None
     while time.monotonic() < deadline:
         try:
-            with SFTP(folder, STATE) as channel:
+            with SFTP(folder, SCRATCH) as channel:
                 while time.monotonic() < deadline:
-                    status = decode(channel.get("status.json", 4096))
+                    status = decode(channel.get("F9/status.json", 8192))
                     require(type(status) is dict, "bad_status")
                     stamp = status.get("updatedMs")
                     if (
@@ -128,7 +211,11 @@ def confirm_listener(folder, pid):
                         and type(stamp) is int
                         and abs(stamp / 1000 - time.time()) < 35
                     ):
-                        require(status.get("version") == 1, "bad_status")
+                        require(
+                            status.get("version") == 1
+                            and isinstance(status.get("remote"), dict),
+                            "bad_status",
+                        )
                         state = status.get("registration")
                         require(state in ("armed", "inactive"), "listener_not_ready")
                         if first is None:
@@ -199,7 +286,9 @@ def intent_rule(exe, root=ROOT / "Rules"):
         and rule["targetExecutable"] == exe
         and rule["hotkey"] == "F9"
         and type(rule["defaultPrompt"]) is str
-        and 0 < len(rule["defaultPrompt"].strip()) <= 2000,
+        and rule["defaultPrompt"].strip()
+        and len(rule["defaultPrompt"]) <= 2000
+        and "\0" not in rule["defaultPrompt"],
         "invalid_intent_rule",
     )
     validate_osd(rule["osd"])
@@ -212,186 +301,247 @@ def intent_rule(exe, root=ROOT / "Rules"):
     return rule
 
 
-def binding(exe, thread=None, prompt_file=None):
-    if thread and prompt_file:
-        require(EXE.fullmatch(exe), "invalid_executable")
+def binding(exe, path, prompt_file=None):
+    require(
+        EXE.fullmatch(exe)
+        and PureWindowsPath(path).is_absolute()
+        and PureWindowsPath(path).name.casefold() == exe.casefold(),
+        "wrong_foreground",
+    )
+    if prompt_file:
+        require(
+            prompt_file.is_file() and prompt_file.stat().st_size <= 16384,
+            "invalid_prompt_file",
+        )
         prompt = prompt_file.read_text().strip()
-        osd = DEFAULT_OSD
-        watch = False
+        require(0 < len(prompt) <= 2000 and "\0" not in prompt, "invalid_prompt")
+        osd, watch = DEFAULT_OSD, False
     else:
         rule = intent_rule(exe)
-        if not thread:
-            dest = STATE / "threads" / (exe + ".txt")
+        prompt, osd, watch = rule["defaultPrompt"], rule["osd"], rule["visualLog"]
+    return dict(
+        version=1,
+        route=secrets.token_hex(16),
+        executable=exe,
+        path=path,
+        enabled=True,
+        prompt=prompt,
+        osd=osd,
+        visualLog=watch,
+    )
+
+
+def profiles(data, legacy=False):
+    require(type(data) is dict, "invalid_profile")
+    primary = dict(data)
+    additional = primary.pop("additional", [])
+    require(type(additional) is list, "invalid_profile")
+    result = [primary, *additional]
+    names, routes = set(), set()
+    keys = {"version", "enabled", "route", "executable", "path"}
+    if not legacy:
+        keys |= {"prompt", "osd", "visualLog"}
+    for row in result:
+        require(type(row) is dict and set(row) == keys, "invalid_profile")
+        exe, path = row["executable"], PureWindowsPath(row["path"])
+        require(
+            type(row["version"]) is int
+            and row["version"] == 1
+            and type(row["enabled"]) is bool
+            and ID.fullmatch(row["route"])
+            and row["route"] not in routes
+            and EXE.fullmatch(exe)
+            and exe.casefold() not in names
+            and path.is_absolute()
+            and path.name.casefold() == exe.casefold(),
+            "invalid_profile",
+        )
+        routes.add(row["route"])
+        names.add(exe.casefold())
+        if not legacy:
             require(
-                not dest.parent.is_symlink()
-                and not dest.is_symlink()
-                and dest.is_file()
-                and dest.stat().st_size <= 64,
-                "missing_private_thread",
+                type(row["prompt"]) is str
+                and row["prompt"].strip()
+                and len(row["prompt"]) <= 2000
+                and "\0" not in row["prompt"]
+                and type(row["visualLog"]) is bool,
+                "invalid_policy",
             )
-            thread = dest.read_text().strip()
-        prompt = (
-            prompt_file.read_text().strip() if prompt_file else rule["defaultPrompt"]
-        )
-        osd = rule["osd"]
-        watch = rule["visualLog"]
-    require(UUID.fullmatch(thread) and 0 < len(prompt) <= 2000, "invalid_route")
-    return {"threadId": thread, "prompt": prompt, "osd": osd, "visualLog": watch}
+            validate_osd(row["osd"])
+    return result
 
 
-def refresh_rule(root, exe):
-    # Applying a new prompt/display policy must not silently change a trusted
-    # destination or orphan snapshots waiting for the original binding.
-    selected = binding(exe)
-    with locked(root):
-        p = load_profile(root)
-        target = next(
-            (
-                entry
-                for entry in (p, *p.get("additional", []))
-                if entry["executable"] == exe
-            ),
-            None,
-        )
-        require(
-            target is not None and p["threadId"] == selected.pop("threadId"),
-            "retarget_required",
-        )
-        target.update(selected)
-        put(root / "profile.json", p)
-    return {"state": "updated", "executable": exe, "visualLog": selected["visualLog"]}
+def policy_bytes(rows):
+    data = dict(rows[0], additional=rows[1:])
+    profiles(data)
+    raw = json.dumps(data, ensure_ascii=False).encode()
+    require(len(raw) <= 128 << 10, "windows_profile_too_large")
+    return raw
 
 
-def compose_profiles(p, windows, exe, path=None):
-    # All secondary bindings inherit the one destination authorized for this
-    # session. A PC manifest never supplies a prompt, a thread ID or an alias.
-    installed = (windows, *windows.get("additional", []))
-    local = (p, *p.get("additional", []))
-    require(len(installed) == len(local), "profile_pair_changed")
-    for w, m in zip(installed, local):
-        require(
-            set(w) - {"additional"}
-            == {"version", "enabled", "route", "executable", "path"}
-            and w["version"] == 1
-            and type(w["enabled"]) is bool
-            and w["route"] == m["route"]
-            and w["executable"] == m["executable"]
-            and PureWindowsPath(w["path"]).is_absolute()
-            and PureWindowsPath(w["path"]).name.casefold()
-            == w["executable"].casefold(),
-            "profile_pair_changed",
+def migrate_profile(data):
+    # Import only reviewed executable paths. Never copy destinations, keys,
+    # queued images, documents or credentials from the previous sender.
+    rows = []
+    for old in profiles(data, legacy=True):
+        entry = binding(old["executable"], old["path"])
+        entry["enabled"] = old["enabled"]
+        rows.append(entry)
+    return policy_bytes(rows)
+
+
+def existing(folder, tmp, name):
+    transfer(folder, tmp, [f'@get "{folder}/{name}" existing'])
+    return get(tmp / "existing")
+
+
+def deploy(folder, tmp, args):
+    action = args.action
+    require_stopped()
+    binary = ROOT / ".build" / APP
+    if action in ("install", "migrate", "update"):
+        subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts/verify-windows-pe-subsystem.py"),
+                str(binary),
+                "--expect",
+                "gui",
+            ],
+            check=True,
         )
-    if path is None:
-        require(any(e["executable"] == exe for e in local[1:]), "secondary_not_found")
-        entries = [e for e in local[1:] if e["executable"] != exe]
-        extras = [e for e in installed[1:] if e["executable"] != exe]
+    if action == "install":
+        data = policy_bytes([binding(args.exe, foreground(args.exe), args.prompt_file)])
+        transfer(folder, tmp, [f'@mkdir "{folder}"'])
+    elif action == "migrate":
+        data = migrate_profile(existing(folder, tmp, "profile.json"))
     else:
-        require(
-            all(e["executable"].casefold() != exe.casefold() for e in local),
-            "duplicate_executable",
+        rows = profiles(existing(folder, tmp, "F9/profile.json"))
+        if action != "update":
+            with SFTP(folder, tmp) as channel:
+                channel.require_inactive()
+            index = next(
+                (
+                    i
+                    for i, p in enumerate(rows)
+                    if p["executable"].casefold() == args.exe.casefold()
+                ),
+                None,
+            )
+            if action == "add-exe":
+                require(index is None, "duplicate_executable")
+                rows.append(binding(args.exe, foreground(args.exe), args.prompt_file))
+            elif action == "remove-exe":
+                require(index is not None and index > 0, "secondary_not_found")
+                del rows[index]
+            elif action == "refresh-rule":
+                require(index is not None, "unknown_executable")
+                old = rows[index]
+                rows[index] = binding(old["executable"], old["path"], args.prompt_file)
+                rows[index]["enabled"] = old["enabled"]
+            data = policy_bytes(rows)
+    new = action in ("install", "migrate")
+    if new:
+        transfer(folder, tmp, [f'@mkdir "{folder}/F9"'])
+    if action != "update":
+        replace(tmp, folder, "F9/profile.json", data, new)
+    if action in ("install", "migrate", "update"):
+        replace(tmp, folder, APP, binary.read_bytes(), action == "install")
+    print("Files verified. Listener not started.")
+    if action != "update":
+        print(
+            'Run tools/windows_intent/pc.sh connect-remote --thread "$THREAD_ID" on the Harness to review and bind.'
         )
-        require(
-            PureWindowsPath(path).is_absolute()
-            and PureWindowsPath(path).name.casefold() == exe.casefold(),
-            "wrong_foreground",
-        )
-        selected = binding(exe)
-        require(selected.pop("threadId") == p["threadId"], "different_destination")
-        route = secrets.token_hex(16)
-        entries = [*local[1:], dict(route=route, executable=exe, **selected)]
-        extras = [
-            *installed[1:],
-            dict(version=1, enabled=True, route=route, executable=exe, path=path),
-        ]
-    return {**p, "additional": entries}, {**windows, "additional": extras}
 
 
 def main():
     parser = argparse.ArgumentParser()
     modes = parser.add_subparsers(dest="action", required=True)
-    for action in ("refresh-rule", "add-exe", "remove-exe"):
-        modes.add_parser(action).add_argument("--exe", required=True)
-    for action in ("install", "retarget", "check-rule"):
+    for action in ("install", "check-rule", "add-exe", "remove-exe", "refresh-rule"):
         sub = modes.add_parser(action)
         sub.add_argument("--exe", required=True)
-        sub.add_argument("--thread")
-        sub.add_argument("--prompt-file", type=Path)
-    for action in ("start", "quit", "update"):
+        if action in ("install", "add-exe", "refresh-rule"):
+            sub.add_argument("--prompt-file", type=Path)
+    for action in (
+        "start",
+        "quit",
+        "status",
+        "migrate",
+        "update",
+        "stop-legacy",
+    ):
         modes.add_parser(action)
-    a = parser.parse_args()
+    check = modes.add_parser(
+        "check-remote",
+        help="Verify the saved policy and live conversation without sending a turn",
+    )
+    check.add_argument("--thread", required=True)
+    check.set_defaults(lan=False)
+    for action in (
+        "setup-remote",
+        "enroll-remote",
+        "pair-remote",
+        "bind-remote",
+        "connect-remote",
+    ):
+        op = modes.add_parser(action)
+        op.add_argument(
+            "--lan",
+            action="store_true",
+            default=action == "connect-remote",
+            required=action in ("pair-remote", "bind-remote"),
+            help="Serve a temporary HTTP page on the trusted Windows LAN",
+        )
+        if action in ("bind-remote", "connect-remote"):
+            op.add_argument("--thread", required=True)
+    args = parser.parse_args()
     os.umask(0o077)
-    if a.action == "check-rule":
-        binding(a.exe)
-        print(json.dumps(intent_rule(a.exe), ensure_ascii=False, indent=2))
+    if args.action == "stop-legacy":
+        print(json.dumps({"legacyReceiver": stop_legacy()}))
         return
-    if a.action == "refresh-rule":
-        print(json.dumps(refresh_rule(STATE, a.exe)))
+    if args.action == "check-rule":
+        print(json.dumps(intent_rule(args.exe), ensure_ascii=False, indent=2))
         return
     pc("health")
-    prepare(STATE)
+    SCRATCH.mkdir(mode=0o700, parents=True, exist_ok=True)
     folder = directory()
-    new = a.action == "install"
-    if new:
-        require(not (STATE / "profile.json").exists(), "already_configured")
-    else:
-        require(load_profile()["folder"] == folder, "wrong_installation")
-    if a.action in ("quit", "start"):
-        return run(folder, a.action == "quit")
-    with tempfile.TemporaryDirectory(dir=STATE) as d:
-        tmp = Path(d)
-        if a.action in ("add-exe", "remove-exe"):
-            require(EXE.fullmatch(a.exe), "invalid_executable")
-            path = foreground(a.exe) if a.action == "add-exe" else None
-            transfer(folder, tmp, [f'@get "{folder}/profile.json" existing'])
-            with locked(STATE):
-                p = load_profile()
-                profile, windows = compose_profiles(
-                    p, get(tmp / "existing"), a.exe, path
-                )
-                put(tmp / "profile.json", profile)
-                load_profile(tmp)
-                data = json.dumps(windows).encode()
-                require(len(data) <= 16384, "windows_profile_too_large")
-                replace(tmp, folder, "profile.json", data, False)
-                put(STATE / "profile.json", profile)
-            return
-        if a.action in ("install", "retarget"):
-            selected = binding(a.exe, a.thread, a.prompt_file)
-            path = foreground(a.exe)
-            route = secrets.token_hex(16)
-            profile = dict(
-                version=1,
-                route=route,
-                executable=a.exe,
-                **selected,
-                folder=folder,
-            )
-            windows = dict(
-                version=1, route=route, executable=a.exe, path=path, enabled=True
-            )
-            put(tmp / "profile.json", profile)
-            load_profile(tmp)
-        if a.action in ("install", "update"):
-            binary = ROOT / ".build" / APP
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(ROOT / "scripts/verify-windows-pe-subsystem.py"),
-                    str(binary),
-                    "--expect",
-                    "gui",
-                ],
-                check=True,
-            )
-            if new:
-                transfer(folder, tmp, [f'@mkdir "{folder}"'])
-            replace(tmp, folder, APP, binary.read_bytes(), new)
-        if a.action in ("install", "retarget"):
-            replace(tmp, folder, "profile.json", json.dumps(windows).encode(), new)
-            put(STATE / "profile.json", profile)
-        if a.action in ("install", "update"):
-            run(folder)
+    if args.action in ("quit", "start"):
+        return run(folder, args.action == "quit")
+    if args.action == "status":
+        with SFTP(folder, SCRATCH) as channel:
+            health = status(channel)
+            print(json.dumps(health))
+        return
+    # Deployment may read an existing private Windows profile and custom
+    # prompt. Do not stage those under the public checkout, even transiently.
+    PRIVATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    require(not PRIVATE.is_symlink(), "private_directory_required")
+    if args.action in (
+        "setup-remote",
+        "enroll-remote",
+        "pair-remote",
+        "bind-remote",
+        "connect-remote",
+        "check-remote",
+    ):
+        from authorization import authorize
+
+        require_stopped()
+        return authorize(
+            folder,
+            PRIVATE,
+            APP,
+            args.action,
+            lan=args.lan,
+            thread=getattr(args, "thread", None),
+        )
+    with tempfile.TemporaryDirectory(dir=PRIVATE, prefix="f9-install-") as d:
+        deploy(folder, Path(d), args)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as exc:
+        print(json.dumps({"error": safe_error(exc)}))
+        sys.exit(1)

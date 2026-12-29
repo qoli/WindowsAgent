@@ -9,25 +9,20 @@ import subprocess
 import sys
 import time
 
-from inbox import (
+from channel import (
     ID,
-    STATE,
-    atomic,
-    decode,
-    get,
-    for_batch,
-    load_profile,
-    locked,
-    matches,
-    put,
-    receipt,
+    CLIENT,
+    SFTP,
+    batch_access,
+    directory,
     require,
-    latest_batch,
+    safe_error,
+    decode,
 )
+from windows_companion.artifacts import atomic, get, locked, put
 from windows_companion.frame import current_frame
-from receiver import current_session, error_code
-from transport import CLIENT
 
+STATE = Path.home() / ".local/state/windowsagent/f9-observation"
 SCRIPT = Path(__file__).with_name("timeline.ps1")
 RUN = re.compile("evr_[a-f0-9]{32}")
 SESSION = re.compile("vlogsession_[a-f0-9]{32}")
@@ -35,24 +30,6 @@ SESSION = re.compile("vlogsession_[a-f0-9]{32}")
 
 def now_ms():
     return time.time_ns() // 1000000
-
-
-def check_access(root, p, bid):
-    # Binding is immutable after F9. Do not route a later window or process.
-    require(os.environ.get("CODEX_THREAD_ID") == p["threadId"], "wrong_desktop_thread")
-    lease = current_session(root)
-    require(
-        lease and lease["route"] == p["route"] and lease["threadId"] == p["threadId"],
-        "inactive_router",
-    )
-    r = get(receipt(root, bid))
-    require(
-        r["state"] == "sent" and r["threadId"] == p["threadId"] and "osd" not in r,
-        "closed_answer",
-    )
-    b = latest_batch(root)
-    require(b and matches(b, p) and b["id"] == bid, "superseded")
-    return r, b
 
 
 def timeline(batch, seconds=None, watch=None, wait=False):
@@ -142,68 +119,73 @@ def timeline(batch, seconds=None, watch=None, wait=False):
     return data
 
 
-def observe(root, p, bid, *, seconds=None, mode="next"):
-    path = receipt(root, bid)
+def observe(root, folder, bid, *, seconds=None, mode="next"):
+    require(ID.fullmatch(bid), "invalid_batch")
+    path = root / (bid + ".json")
     with locked(root):
-        r, batch = check_access(root, p, bid)
-        watch = r.get("watch")
+        with SFTP(folder, root) as channel:
+            receipt, batch = batch_access(channel, bid, followup=True)
         if seconds is not None:
             require(1 <= seconds <= 3600, "duration_out_of_range")
-            require("watchRequestedMs" not in r, "already_requested")
-            require(for_batch(batch, p).get("visualLog", False), "watch_not_enabled")
-            require(0 <= now_ms() - r["sentAt"] * 1000 <= 150000, "late_start")
-            # A lost response is never a reason to start the recorder twice.
-            put(path, {**r, "watchRequestedMs": now_ms()})
+            require(not path.exists(), "already_requested")
+            require(0 <= now_ms() - receipt["sentMs"] <= 150000, "late_start")
+            # Never start twice, even if the first timeline request loses its reply.
+            record = {"client": receipt["clientId"], "observations": []}
+            put(path, record)
         else:
-            require(watch, "no_watch")
-    d = timeline(batch, seconds, watch, wait=mode == "next")
-    saved = {
-        k: d[k]
-        for k in (
-            "runId",
-            "sessionId",
-            "fromMs",
-            "untilMs",
-            "cursor",
-            "state",
-            "endsAt",
-            "frames",
-            "gaps",
-            "tapFailures",
-        )
-    }
-    saved["created"] = watch["created"] if watch else d["created"]
-    d["created"] = saved["created"]
-    with locked(root):
-        r, _ = check_access(root, p, bid)
-        put(path, {**r, "watch": saved})
-    d["remainingMs"] = max(0, d["untilMs"] - now_ms())
-    if (
-        mode == "status"
-        or not d["remainingMs"]
-        or d["state"] != "recording"
-        or (mode == "next" and not d["events"])
-    ):
+            require(path.is_file() and not path.is_symlink(), "no_watch")
+            record = get(path)
+            require(
+                record["client"] == receipt["clientId"] and record.get("watch"),
+                "watch_identity_changed",
+            )
+        watch = record.get("watch")
+        d = timeline(batch, seconds, watch, wait=mode == "next")
+        saved = {k: d[k] for k in ("runId", "sessionId", "fromMs", "untilMs", "cursor")}
+        saved["created"] = watch["created"] if watch else d["created"]
+        d["created"] = saved["created"]
+        record["watch"] = saved
+        d["remainingMs"] = max(0, d["untilMs"] - now_ms())
+        data = None
+        if (
+            mode in ("frame", "next")
+            and d["remainingMs"]
+            and d["state"] == "recording"
+            and (mode == "frame" or d["events"])
+        ):
+            f, data, metadata = current_frame(root)
+            require(
+                d["fromMs"] <= f["observedMs"] < d["untilMs"], "frame_outside_watch"
+            )
+            dest = root / (f["id"] + ".jpg")
+            record["observations"].append(f)
+            d.update(
+                metadata, image_path=str(dest), width=f["width"], height=f["height"]
+            )
+        previous, retained = record["observations"][:-3], record["observations"][-3:]
+        with SFTP(folder, root) as channel:
+            current, current_batch = batch_access(channel, bid, followup=True)
+            require(
+                current["clientId"] == receipt["clientId"] and current_batch == batch,
+                "superseded",
+            )
+            if data is not None:
+                atomic(dest, data)
+                channel.watch_file(bid + "-" + dest.name, data)
+            if data is not None or seconds is not None:
+                # Optional follow-up references are for local geometric checks.
+                # Only the Remote turn can publish an answer or a layout.
+                manifest = dict(
+                    batch=bid, fromMs=d["fromMs"], untilMs=d["untilMs"], frames=retained
+                )
+                channel.watch_file(bid + ".json", json.dumps(manifest).encode())
+            record["observations"] = retained
+            put(path, record)
+            for ref in previous:
+                require(ID.fullmatch(ref["id"]), "invalid_reference")
+                channel.remove_reference(bid, ref["id"])
+                (root / (ref["id"] + ".jpg")).unlink(missing_ok=True)
         return d
-    if mode in ("frame", "next"):
-        f, data, metadata = current_frame(root)
-        require(d["fromMs"] <= f["observedMs"] < d["untilMs"], "frame_outside_watch")
-        with locked(root):
-            r, _ = check_access(root, p, bid)
-            folder = root / "observed"
-            folder.mkdir(exist_ok=True, mode=0o700)
-            require(not folder.is_symlink(), "invalid_watch_folder")
-            dest = folder / (f["id"] + ".jpg")
-            atomic(dest, data)
-            # The Desktop stream and the next WGC read progress independently.
-            # Keep a bounded window until the renderer consumes each exact image.
-            history = [*r.get("observations", []), f]
-            put(path, {**r, "observations": history[-3:]})
-            for previous in history[:-3]:
-                require(ID.fullmatch(previous["id"]), "invalid_reference")
-                (folder / (previous["id"] + ".jpg")).unlink(missing_ok=True)
-        d.update(metadata, image_path=str(dest), width=f["width"], height=f["height"])
-    return d
 
 
 def main():
@@ -215,14 +197,17 @@ def main():
     for name in ("next", "status", "frame"):
         command.add_argument("--" + name, dest="mode", action="store_const", const=name)
     a = ap.parse_args()
-    return observe(
-        STATE, load_profile(), a.batch, seconds=a.start, mode=a.mode or "start"
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    require(
+        not STATE.is_symlink() and not STATE.stat().st_mode & 0o077,
+        "private_directory_required",
     )
+    return observe(STATE, directory(), a.batch, seconds=a.start, mode=a.mode or "start")
 
 
 if __name__ == "__main__":
     try:
         print(json.dumps(main(), ensure_ascii=False))
     except Exception as exc:
-        print(json.dumps({"error": error_code(exc)}))
+        print(json.dumps({"error": safe_error(exc)}))
         sys.exit(1)

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd -P "$(dirname "$0")/../../../.." && pwd -P)"
+source "$HOME/.agents/skills/use-windows-pc/scripts/resolve-pc.sh"
+exec python3 -B "$root/tools/windows_intent/observe.py" "$@"
