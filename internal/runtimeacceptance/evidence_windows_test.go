@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/evidence"
+	"github.com/qoli/WindowsAgent/internal/evidencepull"
 	"github.com/qoli/WindowsAgent/internal/evidencestream"
 	"github.com/qoli/WindowsAgent/internal/foreground"
 	"github.com/qoli/WindowsAgent/internal/reactionaction"
@@ -157,6 +158,55 @@ func TestInteractiveEvidenceReaders(t *testing.T) {
 		next.ScheduledAt.Sub(first.ScheduledAt) < time.Second || next.Sequence <= first.Sequence {
 		t.Fatal("Reaction lost its whole-second cursor")
 	}
+	var reader struct {
+		ReaderID string
+		Protocol string
+	}
+	request("POST", run+"/readers?fps=15", "", 201, &reader)
+	if reader.Protocol != "windows-evidence-pull-v1" || reader.ReaderID == "" {
+		t.Fatal("missing pull reader binding")
+	}
+	path := run + "/readers/" + reader.ReaderID
+	var previous evidencepull.Header
+	var barrier int64
+	for i := 0; i < 3; {
+		query := fmt.Sprintf("?afterSequence=%d", previous.Sequence)
+		if barrier == 0 {
+			query += "&fresh=1"
+		} else {
+			query += fmt.Sprintf("&after100ns=%d", barrier)
+		}
+		if previous.SHA256 != "" {
+			query += "&knownSha256=" + previous.SHA256
+		}
+		res := request("GET", path+"/frame"+query, "", 200, nil)
+		frame, err := evidencepull.Read(res.Body, status.RunID, reader.ReaderID, previous.Pixels)
+		res.Body.Close()
+		requireOK(t, err)
+		if frame.After <= 0 || barrier != 0 && frame.After != barrier {
+			t.Fatal("wrong post-receipt threshold")
+		}
+		if frame.Kind == "gap" {
+			barrier = frame.After
+			continue
+		}
+		if frame.Source.PID != fg.ProcessID || frame.Source.RuleID != id || frame.Source.Generation == "" ||
+			frame.CaptureStarted100ns <= frame.After || frame.Source.SystemRelativeTime <= frame.After || frame.Sequence <= previous.Sequence {
+			t.Fatal("pull lost provenance or returned pre-barrier pixels")
+		}
+		t.Logf("pull=%s native=%dx%d seq=%d replaced=%d discarded=%d encoding=%s bytes=%d ageAtEncodeMS=%.2f",
+			reader.Protocol, frame.Width, frame.Height, frame.Sequence, frame.Replaced, frame.Discarded,
+			frame.Encoding, frame.Bytes, float64(frame.Ready-frame.Source.SystemRelativeTime)/10000)
+		previous = frame
+		barrier = 0
+		i++
+	}
+	request("DELETE", path, "", 204, nil).Body.Close()
+	refresh()
+	if status.State != evidence.RunRecording || status.LiveReaders != 1 || status.LiveFPS != 10 ||
+		status.RecordingFPS != 5 || status.EventSyncHz != 1 || watch.Check(ctx) != nil {
+		t.Fatal("pull reader detached another consumer or changed the run")
+	}
 	request("POST", run+"/stop", "", 202, &status)
 	for read() != "end" {
 	}
@@ -170,6 +220,7 @@ func TestInteractiveEvidenceReaders(t *testing.T) {
 		t.Fatal("inconsistent reader lifecycle", status.State, status.Frames, status.EventFrames, native, calls.Load())
 	}
 	request("GET", run+"/stream?fps=10", "", 409, &struct{}{})
+	request("GET", path+"/frame", "", 409, &struct{}{})
 	t.Logf("session=%d foreground=%s runtime=%s run=%s state=%s native=%d recorded=%d gaps=%d events=%d eventGaps=%d visualLog=%s reactionSlots=%d,%d",
 		session, id, evidence.RuntimeID, status.RunID, status.State, native, status.Frames, status.Gaps, status.EventFrames, status.EventGaps, log.State, first.Sequence, next.Sequence)
 }

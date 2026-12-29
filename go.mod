@@ -4,6 +4,7 @@ go 1.23.0
 
 require (
 	github.com/Microsoft/go-winio v0.6.2
+	github.com/klauspost/compress v1.18.4
 	github.com/lxn/win v0.0.0-20210218163916-a377121e959e
 	github.com/pkg/sftp v1.13.10
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2
@@ -16,10 +17,10 @@ require (
 	golang.org/x/image v0.18.0
 	golang.org/x/net v0.42.0
 	golang.org/x/sys v0.35.0
+	golang.org/x/text v0.28.0
 )
 
 require (
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/kr/fs v0.1.0 // indirect
-	golang.org/x/text v0.28.0 // indirect
 )

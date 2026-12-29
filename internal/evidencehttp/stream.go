@@ -23,6 +23,10 @@ func streamError(w http.ResponseWriter, err error) {
 		writeError(w, 409, "EVIDENCE_HISTORY_UNAVAILABLE", err)
 	case errors.Is(err, evidencestream.ErrRate):
 		writeError(w, 400, "EVIDENCE_RATE_INVALID", err)
+	case errors.Is(err, errReaderMissing):
+		writeError(w, 404, "EVIDENCE_READER_NOT_FOUND", err)
+	case errors.Is(err, errReaderBusy):
+		writeError(w, 409, "EVIDENCE_READER_BUSY", err)
 	default:
 		writeError(w, 500, "EVIDENCE_STREAM_FAILED", err)
 	}
@@ -43,13 +47,8 @@ func (s *Server) getBarrier(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("runId")
-	status, err := s.controller.RunStatus(id)
-	if err != nil {
+	if _, err := s.activeRun(id); err != nil {
 		streamError(w, err)
-		return
-	}
-	if status.State != evidence.RunRecording || status.EndsAt == nil || !time.Now().Before(*status.EndsAt) {
-		streamError(w, evidence.ErrRunEnded)
 		return
 	}
 	stamp, err := s.counter()

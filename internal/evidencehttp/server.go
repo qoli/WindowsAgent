@@ -2,6 +2,7 @@ package evidencehttp
 
 import (
 	"bytes"
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -31,6 +32,7 @@ type Status struct {
 }
 
 type RunControl interface {
+	Acquisition(string) (context.Context, error)
 	Subscribe(string, int) (*evidencestream.Subscription, error)
 	History(string) ([]evidencestream.Packet, error)
 	Start(evidence.RunRequest) (evidence.RunStatus, error)
@@ -40,6 +42,7 @@ type RunControl interface {
 }
 
 type Server struct {
+	readers    *readers
 	history    chan struct{}
 	counter    func() (int64, error)
 	store      *evidence.Store
@@ -47,14 +50,18 @@ type Server struct {
 	token      string
 	maxRange   time.Duration
 	controller RunControl
-	handler    http.Handler
+	handler    *http.ServeMux
 }
 
 func New(store *evidence.Store, decoder evidence.VideoFrameDecoder, token string, maxRange time.Duration, controller RunControl) (*Server, error) {
 	if store == nil || decoder == nil || len(token) < 32 || maxRange <= 0 || controller == nil {
 		return nil, errors.New("evidence HTTP dependencies are invalid")
 	}
-	s := &Server{history: make(chan struct{}, 1), counter: videocapture.Counter100ns, store: store, decoder: decoder, token: token, maxRange: maxRange, controller: controller}
+	pool, err := newReaders()
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{readers: pool, history: make(chan struct{}, 1), counter: videocapture.Counter100ns, store: store, decoder: decoder, token: token, maxRange: maxRange, controller: controller}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /v1/evidence/status", s.auth(s.getStatus))
@@ -63,7 +70,7 @@ func New(store *evidence.Store, decoder evidence.VideoFrameDecoder, token string
 	mux.HandleFunc("GET /v1/evidence/runs/{runId}", s.auth(s.getRun))
 	mux.HandleFunc("GET /v1/evidence/runs/{runId}/stream", s.auth(s.getStream))
 	mux.HandleFunc("GET /v1/evidence/runs/{runId}/history", s.auth(s.getHistory))
-	mux.HandleFunc("GET /v1/evidence/runs/{runId}/barrier", s.auth(s.getBarrier))
+	s.registerPull(mux, s.auth)
 	mux.HandleFunc("GET /v1/evidence/range", s.auth(s.getRange))
 	mux.HandleFunc("POST /v1/evidence/contact-sheet", s.auth(s.postContactSheet))
 	s.handler = mux

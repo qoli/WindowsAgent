@@ -31,12 +31,24 @@ func (fakeDecoder) Decode(_ context.Context, _ string, offsets []time.Duration, 
 }
 
 type fakeRunControl struct {
-	hub     *evidencestream.Hub
-	status  evidence.RunStatus
-	runs    map[string]evidence.RunStatus
-	request evidence.RunRequest
-	start   evidence.RunStatus
-	err     error
+	acquisition context.Context
+	hub         *evidencestream.Hub
+	status      evidence.RunStatus
+	runs        map[string]evidence.RunStatus
+	request     evidence.RunRequest
+	start       evidence.RunStatus
+	err         error
+}
+
+func (c *fakeRunControl) Acquisition(id string) (context.Context, error) {
+	status, err := c.RunStatus(id)
+	if err != nil {
+		return nil, err
+	}
+	if status.State != evidence.RunRecording {
+		return nil, evidence.ErrRunEnded
+	}
+	return c.acquisition, nil
 }
 
 func (c *fakeRunControl) Subscribe(id string, fps int) (*evidencestream.Subscription, error) {
@@ -53,7 +65,7 @@ func (c *fakeRunControl) History(id string) ([]evidencestream.Packet, error) {
 }
 
 func newFakeRunControl() *fakeRunControl {
-	return &fakeRunControl{hub: evidencestream.New("evr_test", 3),
+	return &fakeRunControl{hub: evidencestream.New("evr_test", 3), acquisition: context.Background(),
 		status: evidence.RunStatus{State: evidence.RunIdle, Finite: true, DefaultDurationSeconds: 1200, MaxDurationSeconds: 3600},
 		runs:   make(map[string]evidence.RunStatus),
 	}
