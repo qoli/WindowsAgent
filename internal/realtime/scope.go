@@ -47,11 +47,12 @@ func (r Rect) intersects(b Rect) bool {
 func (r Rect) valid() bool { return r.Left >= 0 && r.Top >= 0 && r.Right > r.Left && r.Bottom > r.Top }
 
 type Scope struct {
-	Foregrounds []Target    `json:"foregrounds"`
-	Operations  []Operation `json:"operations,omitempty"`
-	FullScreen  bool        `json:"fullScreen,omitempty"`
-	Region      *Rect       `json:"region,omitempty"`
-	Motion      *Rect       `json:"motionRegion,omitempty"`
+	Foregrounds []Target       `json:"foregrounds"`
+	Operations  []Operation    `json:"operations,omitempty"`
+	FullScreen  bool           `json:"fullScreen,omitempty"`
+	Region      *Rect          `json:"region,omitempty"`
+	Motion      *Rect          `json:"motionRegion,omitempty"`
+	Keyboard    *KeyboardScope `json:"keyboard,omitempty"`
 }
 
 type Limits struct {
@@ -97,11 +98,15 @@ func (c Config) Validate() error {
 		}
 	}
 	for i, op := range s.Operations {
-		if !op.Pointer() || slices.Contains(s.Operations[:i], op) {
+		if !op.input() || slices.Contains(s.Operations[:i], op) {
 			return ErrScope
 		}
 	}
-	if (s.Region != nil || s.FullScreen) != (l.Actions > 0) || s.Region != nil && (s.FullScreen || !s.Region.valid()) {
+	if (s.Keyboard != nil) != slices.ContainsFunc(s.Operations, Operation.Keyboard) ||
+		s.Keyboard != nil && (!s.Keyboard.valid(s.Operations) || len(s.inputPolicy())+len(c.Task.Goal)+len(c.Task.Guide) > 6144) {
+		return ErrScope
+	}
+	if (s.Region != nil || s.FullScreen) != slices.ContainsFunc(s.Operations, Operation.Pointer) || s.Region != nil && (s.FullScreen || !s.Region.valid()) {
 		return ErrScope
 	}
 	if s.Motion != nil && (!s.Motion.valid() || s.Region == nil || s.Motion.intersects(*s.Region)) {

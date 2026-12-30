@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -68,6 +69,15 @@ type Turn struct {
 	Sample   *evidencereader.Sample `json:"-"`
 }
 
+// A keyboard turn has no location. Keep (0,0) for a real corner click.
+func (t Turn) MarshalJSON() ([]byte, error) {
+	type plain Turn
+	return json.Marshal(struct {
+		plain
+		Point *Point `json:"point,omitempty"`
+	}{plain(t), t.Op.point(t.Point)})
+}
+
 // A boundary may veto further work, never supply a model answer. The
 // proposal is passed by value, and the sample is immutable.
 type Boundary func(context.Context, Stage, *evidencereader.Sample, Proposal) error
@@ -76,6 +86,7 @@ type Boundary func(context.Context, Stage, *evidencereader.Sample, Proposal) err
 // there is no queue of decisions or tool requests.
 type Session struct {
 	task     Task
+	scope    Scope
 	stream   Stream
 	nonce    string
 	turns    uint64
@@ -178,6 +189,10 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			s.lastRead = t.Frame
 		}
 		t.Branches = append(t.Branches, Inference{Stage: stage, Answer: *a, ElapsedMS: res.ElapsedMS, VisionMS: res.VisionMS, ReusedImage: res.ReusedImage})
+		if stage == Decide {
+			// Until successfully parsed, a decision may contain arbitrary text.
+			t.Branches[len(t.Branches)-1].Answer.Text = ""
+		}
 		return strings.TrimSpace(a.Text), ctx.Err()
 	}
 	boundary := func(stage Stage) error {
@@ -204,12 +219,30 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	if err != nil {
 		return t, err
 	}
-	answer, err := ask(Decide, prompt, 32)
+	limit := 32
+	if k := s.scope.Keyboard; k != nil {
+		// Eight named keys can exceed the pointer decision budget.
+		if len(k.Chords)+len(k.Holds) > 0 {
+			limit = 96
+		}
+		if k.MaxTextChars > 0 {
+			limit = min(256, max(limit, 16+4*k.MaxTextChars))
+		}
+	}
+	answer, err := ask(Decide, prompt, limit)
 	if err != nil {
 		return t, err
 	}
 	if t.Decision, err = parseDecision(answer); err != nil {
 		return t, err
+	}
+	if t.Op == Text {
+		t.Branches[len(t.Branches)-1].Answer.Text = t.summary()
+	} else {
+		t.Branches[len(t.Branches)-1].Answer.Text = answer
+	}
+	if t.Op.Keyboard() && s.scope.Keyboard == nil {
+		return t, ErrOutput
 	}
 	if err = boundary(Decide); err != nil {
 		return t, err
@@ -246,7 +279,9 @@ const historyLimit = 4
 func (s *Session) remember(status string) error {
 	t := s.pending
 	s.pending = nil
-	s.history = append(s.history, memory{t.Reading, t.Decision, status})
+	d := t.Decision
+	d.Text = ""
+	s.history = append(s.history, memory{t.Reading, d, status})
 	if len(s.history) > historyLimit {
 		s.history = s.history[1:]
 	}
@@ -270,7 +305,7 @@ func (s *Session) Veto(id string) error {
 	if err := s.expect(id); err != nil {
 		return err
 	}
-	if !s.pending.Op.Pointer() {
+	if !s.pending.Op.input() {
 		return ErrPending
 	}
 	return s.remember(vetoed)

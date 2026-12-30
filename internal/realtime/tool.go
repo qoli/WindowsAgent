@@ -2,6 +2,7 @@ package realtime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"regexp"
 
@@ -25,6 +26,15 @@ type Call struct {
 	Guard    FrameRef  `json:"guard"`
 	Op       Operation `json:"op"`
 	Point    Point     `json:"point"`
+	KeyInput
+}
+
+func (c Call) MarshalJSON() ([]byte, error) {
+	type plain Call
+	return json.Marshal(struct {
+		plain
+		Point *Point `json:"point,omitempty"`
+	}{plain(c), c.Op.point(c.Point)})
 }
 
 type Submission struct {
@@ -56,8 +66,11 @@ func (s *Session) call(id string, g *evidencereader.Sample) (Call, error) {
 		return Call{}, err
 	}
 	t := s.pending
-	if !t.Op.Pointer() {
+	if !t.Op.input() {
 		return Call{}, ErrPending
+	}
+	if t.Op.Keyboard() && !s.scope.permitKeyboard(t.Decision) {
+		return Call{}, ErrVeto
 	}
 	p := t.Sample
 	if g == nil || g.Kind != "frame" || g.Source == nil || g.Sequence <= p.Sequence || g.SHA256 == "" || g.RunID != p.RunID || g.ReaderID != p.ReaderID ||
@@ -69,12 +82,12 @@ func (s *Session) call(id string, g *evidencereader.Sample) (Call, error) {
 		return Call{}, ErrSuperseded
 	default:
 	}
-	return Call{ToolProtocol, t.ID, t.Frame, reference(g.Header), t.Op, t.Point}, nil
+	return Call{Protocol: ToolProtocol, ID: t.ID, Frame: t.Frame, Guard: reference(g.Header), Op: t.Op, Point: t.Point, KeyInput: t.KeyInput}, nil
 }
 
 // Send schedules one already guarded operation. The caller supplies only
-// the proposal ID and fresh guard. Target, button and point cannot be
-// replaced. The host persists the exact call before the first write.
+// the proposal ID and fresh guard. No input arguments can be replaced.
+// The host persists the call metadata before the first write.
 func (s *Session) Send(ctx context.Context, id string, guard *evidencereader.Sample, invoke Invoke, accepted func(Submission) error) (Call, error) {
 	return s.send(ctx, id, guard, nil, invoke, accepted)
 }

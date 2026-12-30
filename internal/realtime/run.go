@@ -33,6 +33,9 @@ type Runtime struct {
 func fixedScope(s Scope) Scope {
 	s.Foregrounds = slices.Clone(s.Foregrounds)
 	s.Operations = slices.Clone(s.Operations)
+	if s.Keyboard != nil {
+		s.Keyboard = s.Keyboard.clone()
+	}
 	if s.Region != nil {
 		r := *s.Region
 		s.Region = &r

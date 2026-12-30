@@ -24,6 +24,7 @@ func TestPrivateEpisodeDocument(t *testing.T) {
 	}
 	with := func(src, key, value string) string { return strings.Replace(src, key, value, 1) }
 	live := with(with(watchEpisode, `"actions":0`, `"actions":1`), `"foregrounds":`, `"operations":["CLICK"],"region":{"left":0,"top":0,"right":400,"bottom":300},"foregrounds":`)
+	keys := with(with(watchEpisode, `"actions":0`, `"actions":1`), `"foregrounds":`, `"operations":["PRESS","CHORD","HOLD","TEXT"],"keyboard":{"keys":["Key_W"],"chords":[["Key_LeftControl","Key_A"]],"holds":[{"keys":["Key_W"],"maxMs":300}],"maxTextChars":8},"foregrounds":`)
 	for _, tc := range []struct {
 		name, src    string
 		input, valid bool
@@ -31,6 +32,16 @@ func TestPrivateEpisodeDocument(t *testing.T) {
 		{"read-only", watchEpisode, false, true},
 		{"no operations", with(watchEpisode, `"foregrounds"`, `"operations":[],"foregrounds"`), false, true},
 		{"live", live, true, true},
+		{"keyboard only", keys, true, true},
+		{"keyboard missing switch", keys, false, false},
+		{"keyboard extra pointer region", with(keys, `"keyboard":`, `"fullScreen":true,"keyboard":`), true, false},
+		{"implicit keyboard", with(keys, `"PRESS",`, ""), true, false},
+		{"missing key", with(keys, `"keys":["Key_W"],`, ""), true, false},
+		{"unbounded hold", with(keys, `,"maxMs":300`, ""), true, false},
+		{"duplicate time", with(keys, `"maxMs":300`, `"maxMs":100,"maxMs":300`), true, false},
+		{"extra text grant", with(keys, `,"TEXT"`, ""), true, false},
+		{"invalid text length", with(keys, `"maxTextChars":8`, `"maxTextChars":null`), true, false},
+		{"unknown option", with(keys, `"keyboard":{`, `"keyboard":{"allowAny":true,`), true, false},
 		{"missing switch", live, false, false},
 		{"implicit input", watchEpisode, true, false},
 		{"missing grant", with(watchEpisode, `"actions":0`, `"actions":1`), true, false},

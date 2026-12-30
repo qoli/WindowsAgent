@@ -34,12 +34,25 @@ type Operation string
 const (
 	Click   Operation = "CLICK"
 	Right   Operation = "RIGHT"
+	Press   Operation = "PRESS"
+	Chord   Operation = "CHORD"
+	Hold    Operation = "HOLD"
+	Text    Operation = "TEXT"
 	Wait    Operation = "WAIT"
 	Done    Operation = "DONE"
 	Handoff Operation = "HANDOFF"
 )
 
-func (o Operation) Pointer() bool { return o == Click || o == Right }
+func (o Operation) Pointer() bool  { return o == Click || o == Right }
+func (o Operation) Keyboard() bool { return o == Press || o == Chord || o == Hold || o == Text }
+func (o Operation) input() bool    { return o.Pointer() || o.Keyboard() }
+
+func (o Operation) point(p Point) *Point {
+	if o.Pointer() {
+		return &p
+	}
+	return nil
+}
 
 type Point struct {
 	X int `json:"x"`
@@ -49,17 +62,24 @@ type Point struct {
 type Decision struct {
 	Op     Operation `json:"op"`
 	Target string    `json:"target,omitempty"`
+	KeyInput
 }
 
 func parseDecision(text string) (Decision, error) {
 	s := strings.TrimSpace(text)
+	if !utf8.ValidString(s) || strings.ContainsAny(s, "\r\n\x00\u2028\u2029") {
+		return Decision{}, ErrOutput
+	}
 	switch Operation(s) {
 	case Wait, Done, Handoff:
 		return Decision{Op: Operation(s)}, nil
 	}
 	op, what, ok := strings.Cut(s, " ")
+	if ok && Operation(op).Keyboard() {
+		return parseKeyboard(Operation(op), what)
+	}
 	target := strings.TrimSpace(what)
-	if !ok || !Operation(op).Pointer() || target == "" || utf8.RuneCountInString(target) > 140 || strings.ContainsAny(what, "|<>\r\n\x00") {
+	if !ok || !Operation(op).Pointer() || target == "" || utf8.RuneCountInString(target) > 140 || strings.ContainsAny(what, "|<>") {
 		return Decision{}, ErrOutput
 	}
 	return Decision{Op: Operation(op), Target: target}, nil
@@ -123,7 +143,7 @@ func (s *Session) readPrompt() string {
 // acknowledged input, never on an earlier reading.
 func (s *Session) recent(read string) string {
 	inputs, waits := 0, 0
-	var last Operation
+	var last string
 	for i := len(s.history) - 1; i >= 0; i-- {
 		m := s.history[i]
 		if m.Read != read {
@@ -131,7 +151,7 @@ func (s *Session) recent(read string) string {
 		}
 		if m.Receipt == acknowledged {
 			if inputs == 0 {
-				last = m.Op
+				last = m.summary()
 			}
 			inputs++
 		}
@@ -153,9 +173,14 @@ func (s *Session) decisionPrompt(read string) (string, error) {
 	_, guide, _ := strings.Cut(s.task.Guide, "\n")
 	quoted := strconv.Quote(read)
 	latest := "'" + strings.ReplaceAll(quoted[1:len(quoted)-1], "'", "\\'") + "'"
-	prefix := policy + "\nGoal: " + s.task.Goal + "\nEarlier turns, oldest first. Receipts confirm only delivery: "
-	suffix := "\n" + strings.TrimSpace(guide) + "\nLATEST SCREEN NOW: " + latest + "\n" + s.recent(read) +
-		"\nIf the screen is unchanged after one click and you have not waited: WAIT. If unchanged after two clicks: HANDOFF. Otherwise follow the guide. One action only:"
+	instructions := policy
+	ending := "If the screen is unchanged after one click and you have not waited: WAIT. If unchanged after two clicks: HANDOFF. Otherwise follow the guide. One action only:"
+	if s.scope.Keyboard != nil {
+		instructions = s.scope.inputPolicy()
+		ending = "Check effects from the latest screen. Follow the guide. One allowed action only:"
+	}
+	prefix := instructions + "\nGoal: " + s.task.Goal + "\nEarlier turns, oldest first. Receipts confirm only delivery: "
+	suffix := "\n" + strings.TrimSpace(guide) + "\nLATEST SCREEN NOW: " + latest + "\n" + s.recent(read) + "\n" + ending
 	for i := 0; i <= len(s.history); i++ {
 		history := "[]"
 		if i < len(s.history) {

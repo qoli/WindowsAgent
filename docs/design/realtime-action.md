@@ -99,8 +99,14 @@ the target description and original image reach the location branch.
 
 The [local tool protocol](../../internal/realtime/tool.go),
 `windowsagent-realtime-tool-v1`, has no network listener. Its call binds a
-unique turn ID, source and newer guard references, one button and the
-model's point in native screen pixels. The host persists the proposal
+unique turn ID, source and newer guard references and one literal input.
+Pointer calls carry a button and native screen coordinates. Keyboard
+calls carry exact ordered key names and a duration, or a Unicode string.
+The in-memory receipt must match every argument, including the actual
+text. Decision history and the serialized call record only the character
+count for text. Guides, screen readings and screenshots can still show
+what was typed. Keep the whole trace private and never enter secrets.
+The host persists the proposal metadata
 before sending it. Exactly one acceptance supplies the Windows invocation
 ID. The terminal receipt must echo the same call and invocation after
 the adapter has validated the result. An acceptance cannot advance
