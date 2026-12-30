@@ -33,6 +33,7 @@ ACTIONS = {
     "裝備": "inventory",
     "取消裝備": "equipped",
     "購買": "vendor",
+    "購買物品": "vendor",
     "販賣": "inventory",
     "出售": "inventory",
 }

@@ -36,6 +36,55 @@ class Observation(unittest.TestCase):
             trigger="F8-double",
         )
 
+    def test_vendor_footer_requires_an_exact_confident_action(self):
+        def footer(text):
+            return self.ocr_line(text, 347, 955, 447, 986)
+
+        for label in ("購買物品", "購買", "購買 物品"):
+            self.assertEqual(
+                ocr.select_action([footer(label)], 369, 493), ("vendor", 970)
+            )
+        for label in ("購買或販賣", "購買物品需", "不可購買物品", "物品"):
+            self.assertIsNone(ocr.select_action([footer(label)], 369, 493))
+        weak = footer("購買物品")
+        weak.recognition = 0.86
+        self.assertIsNone(ocr.select_action([weak], 369, 493))
+        self.assertIsNone(ocr.select_action([footer("購買物品")], 850, 493))
+        with self.assertRaisesRegex(ocr.Reject, "UNSURE"):
+            ocr.select_action([footer("購買物品"), footer("裝備")], 369, 493)
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("numpy"), "requires the OCR environment"
+    )
+    def test_vendor_unique_requires_both_title_confirmations(self):
+        import numpy as np
+
+        frame = np.zeros((1024, 768, 3), dtype=np.uint8)
+        lines = [
+            self.ocr_line("裂紋怪客", 308, 499, 428, 534),
+            self.ocr_line("紅玉戒指", 308, 528, 428, 563),
+            self.ocr_line("購買物品", 347, 955, 447, 986),
+        ]
+        reader = ocr.Reader()
+        reader.reader = Mock()
+        reader.reader.recognize.side_effect = [("裂紋怪客", 0.97), ("紅玉戒指", 0.99)]
+        item = reader.panel(frame, lines, 369, 493, "unique")
+        self.assertEqual(
+            item,
+            dict(
+                name="裂紋怪客",
+                base="紅玉戒指",
+                rarity="unique",
+                action="vendor",
+                corrupted=False,
+                stats=[],
+            ),
+        )
+        self.assertEqual(reader.reader.recognize.call_count, 2)
+        reader.reader.recognize.side_effect = [("裂紋怪客", 0.97), ("藍玉戒指", 0.99)]
+        with self.assertRaisesRegex(ocr.Reject, "UNSURE"):
+            reader.panel(frame, lines, 369, 493, "unique")
+
     def test_visible_pricing_stats_are_bounded(self):
         for text in [
             "+3 全部閃電法術技能等級",
