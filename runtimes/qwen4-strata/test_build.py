@@ -1,0 +1,70 @@
+"""CPU-only checks for private worker preparation."""
+
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import build
+
+
+class BuildTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name).resolve()
+        self.profile = dict(
+            exe=str(self.root / "shared" / "strata"),
+            cwd="/control", host="localhost", port=3456, log="unused",
+            arch="qwen4exp_q4_lite", backend="metal", model_name="fixture",
+            tokenizer="/tokenizer", qwen4_mtp="/draft", qwen4_mtp_mode="on",
+            qwen4_mtp_spec=4, args=["--prefill", "4096"],
+            env={"STRATA_METAL_F16": "1", "STRATA_KQP_METAL": "1"},
+        )
+
+    def test_profile(self):
+        worker = self.root / "other" / "strata"
+        selected = build.worker_profile(self.profile, worker)
+        self.assertEqual(selected["exe"], str(worker))
+        self.assertNotEqual(selected["exe"], self.profile["exe"])
+        self.assertTrue({"host", "port", "log"}.isdisjoint(selected))
+        for field in ("env", "args", "qwen4_mtp", "tokenizer"):
+            self.assertEqual(self.profile[field], selected[field])
+        for bad in (dict(env={}), dict(backend="other"), dict(qwen4_mtp_spec=2)):
+            with self.assertRaises(ValueError):
+                build.worker_profile(dict(self.profile, **bad), worker)
+
+    def test_no_overwrite_or_shared_build(self):
+        p = self.root / "profiles" / "profile.json"
+        p.parent.mkdir()
+        p.write_text(json.dumps(self.profile))
+        work = self.root / "work"
+        previous = self.root / "previous"
+        previous.mkdir()
+        for out in (previous, self.root / "shared" / "tmp", work / "out", p.parent / "new"):
+            with self.assertRaises((ValueError, FileExistsError)):
+                build.build(self.root / "src", self.root / "include", p, work, out)
+            self.assertFalse(work.exists())
+
+    def test_bundle(self):
+        files = ("strata", "metal/m2/manifest.json", "metal/kernels/qsa.metal")
+        manifest = self.root / "SHA256SUMS"
+        for name in files:
+            p = self.root / name
+            p.parent.mkdir(exist_ok=True, parents=True)
+            p.write_bytes(b"fixture")
+        text = "".join(f"{build.digest(self.root / f)}  {f}\n" for f in files)
+        manifest.write_text(text)
+        self.assertEqual(build.verify_tree(self.root), build.digest(manifest))
+        for bad in ("", text + text, text + "bad  ../outside\n"):
+            manifest.write_text(bad)
+            with self.assertRaises(ValueError):
+                build.verify_tree(self.root)
+        manifest.write_text(text)
+        (self.root / "metal/kernels/qsa.metal").write_bytes(b"altered")
+        with self.assertRaises(ValueError):
+            build.verify_tree(self.root)
+
+
+if __name__ == "__main__":
+    unittest.main()

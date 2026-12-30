@@ -373,6 +373,9 @@ what caused the original wrong digit or prove a live recovery.
 
 ### Prefix reuse and interruption
 
+See the [isolated Metal worker](../qwen4-strata/README.md) to rebuild the
+control and measure cancellation through the replacement screen's answer.
+
 Use `QWEN4_LOCALIZATION_DIR` and `QWEN4_CONVERSATION_DIR`. Run the tests
 sequentially on an otherwise idle accelerator. These tests use the same
 M2 Ultra, UD-IQ4_XS, MTP4 and 960×544 profile as the overlap comparison.
