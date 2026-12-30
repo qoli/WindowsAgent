@@ -211,7 +211,7 @@ func TestNativeRejects(t *testing.T) {
 
 func TestBadReplies(t *testing.T) {
 	for _, s := range []string{"", "T 1\n", "T -1\n", "T 0\nT 0\n", "DONE 0 1 NaN 0 stop 0 0 0\n", "DONE 0 2 1 1 stop 0 0 0\n", "DONE 0 1 1 1 nonfinite 0 0 0\n", "RESUME 1\nREUSED 0\n", "DONE 1 1 1 1 stop 0 0 0\n", "ERR no\n", "OTHER 1\n", "DONE 0 1 1 1 stop 3 2 0\n"} {
-		if _, _, err := readResult(bufio.NewReader(strings.NewReader(s)), time.Now(), 1, 1); err == nil {
+		if _, _, err := readResult(bufio.NewReader(strings.NewReader(s)), time.Now(), 1, 1, nil); err == nil {
 			t.Errorf("accepted %q", s)
 		}
 	}
@@ -288,4 +288,25 @@ func TestNativeLocalIPC(t *testing.T) {
 	}
 	c.send(Request{ID: 5, Op: "close"})
 	c.receive(5, nil)
+}
+
+func TestOverlapSeparateBuffers(t *testing.T) {
+	n := simulated(t, "language")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := n.prepare(ctx, 1, 1, []byte{0, 0, 0, 0}); err != nil {
+		t.Fatal(err)
+	}
+	next := &observation{Frame: Frame{Width: 1, Height: 1}, pixels: []byte{1, 0, 0, 0}}
+	dst := make([]byte, len(n.features))
+	for mode := range 3 {
+		a, err := runOverlap(ctx, n, branch{prompt: "a", limit: 5, key: uint64(mode + 1)}, next, dst, mode)
+		if err != nil || a.Answer.Text != "yes" || n.features[20] != 0 || dst[20] != 1 {
+			t.Fatalf("mode %d: %+v %v", mode, a, err)
+		}
+		clear(dst)
+	}
+	if err := n.encode(ctx, 1, 1, next.pixels, dst[:8]); !errors.Is(err, ErrVision) {
+		t.Fatalf("invalid destination: %v", err)
+	}
 }

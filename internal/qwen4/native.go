@@ -46,7 +46,14 @@ type Answer struct {
 func elapsed(begin time.Time) float64 { return float64(time.Since(begin).Microseconds()) / 1000 }
 
 func (n *Native) prepare(ctx context.Context, width, height int, bgrx []byte) error {
-	if width < 1 || height < 1 || width > videocapture.MaxNativePixels/height || len(bgrx) != width*height*4 {
+	return n.encode(ctx, width, height, bgrx, n.features)
+}
+
+// encode uses only the vision worker. A single writer may use a distinct
+// destination during ask. The active feature buffer stays immutable until
+// the language exchange (including FIFO transfer and drain) has finished.
+func (n *Native) encode(ctx context.Context, width, height int, bgrx, dst []byte) error {
+	if len(dst) != len(n.features) || width < 1 || height < 1 || width > videocapture.MaxNativePixels/height || len(bgrx) != width*height*4 {
 		return ErrVision
 	}
 	w := n.vision
@@ -58,7 +65,7 @@ func (n *Native) prepare(ctx context.Context, width, height int, bgrx []byte) er
 		if _, err := w.in.Write(bgrx); err != nil {
 			return err
 		}
-		return readFeatures(w.out, n.plan.identity, n.features)
+		return readFeatures(w.out, n.plan.identity, dst)
 	}, nil)
 	if err != nil && !errors.Is(err, ctx.Err()) {
 		return fmt.Errorf("%w: %w", ErrVision, err)
@@ -89,6 +96,8 @@ type branch struct {
 	limit       int
 	warm        bool
 	independent bool
+	// For scheduling measurements only. A count is never a partial action.
+	onToken func(int)
 }
 
 func (n *Native) ask(ctx context.Context, b branch) (Answer, error) {
@@ -138,7 +147,7 @@ func (n *Native) ask(ctx context.Context, b branch) (Answer, error) {
 			done <- err
 		}()
 		var err error
-		tokens, answer.Metrics, err = readResult(w.out, begin, len(ids), b.limit)
+		tokens, answer.Metrics, err = readResult(w.out, begin, len(ids), b.limit, b.onToken)
 		cancel()
 		pipeErr := <-done
 		if err != nil {
@@ -170,7 +179,7 @@ func (n *Native) ask(ctx context.Context, b branch) (Answer, error) {
 	return answer, nil
 }
 
-func readResult(r *bufio.Reader, start time.Time, prompt, limit int) ([]int, Metrics, error) {
+func readResult(r *bufio.Reader, start time.Time, prompt, limit int, onToken func(int)) ([]int, Metrics, error) {
 	var tokens []int
 	var m Metrics
 	resume := -1
@@ -204,6 +213,9 @@ func readResult(r *bufio.Reader, start time.Time, prompt, limit int) ([]int, Met
 				m.FirstMS = elapsed(start)
 			}
 			tokens = append(tokens, id)
+			if onToken != nil {
+				onToken(len(tokens))
+			}
 		case "DONE":
 			if len(f) < 9 {
 				return nil, m, bad

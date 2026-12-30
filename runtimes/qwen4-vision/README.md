@@ -255,3 +255,33 @@ from file read through completed reply went from 1,183 to 854 ms,
 including a change from 541 to 212 ms for pixel transfer, preprocessing,
 vision encoding and feature return. This was a sequential, same-host
 comparison without capture, network, dispatch or verification.
+
+### Vision and language overlap
+
+Run the same private replay with two feature buffers. Each trial asks
+about a prepared current frame and encodes the next frame. The experiment
+rotates schedule order, uses a new language key on every call, compares
+answers and checks the full SVE1 digest before swapping buffers. A token
+count can trigger the experiment. No partial answer reaches an operator.
+
+```sh
+QWEN4_NATIVE_ACCEPTANCE=1 go test -count=1 -timeout=8m -v \
+  -run '^TestNativeQwen4Overlap$' ./internal/qwen4
+```
+
+M2 Ultra, same profile, 36 matched triples after warm-up. Times in ms
+include worker transfers. The current image is already encoded. The joint
+measurement ends when both the current answer and next features are ready.
+
+| Start next vision pass | Current answer p50 / p95 | Both ready p50 / p95 | Strict hits |
+| --- | --- | --- | --- |
+| After the answer | 581 / 592 | 795 / 804 | 34/36 |
+| At language start | 723 / 736 | 723 / 736 | 34/36 |
+| At first token | 681 / 727 | 758 / 763 | 34/36 |
+
+All three schedules gave identical answers and features. Both overlapping
+schedules delayed the current answer on all 36 trials. The joint savings
+assume the next frame is already available and will be used. In a live
+episode a binding change or a receipt can make all that work unusable.
+The decision stream therefore keeps capture and transport asynchronous
+and gives the current inference priority over speculative GPU work.

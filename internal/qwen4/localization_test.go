@@ -26,6 +26,10 @@ type locationCase struct {
 
 var strictPair = regexp.MustCompile(`^([0-9]{1,3}),\s*([0-9]{1,3})$`)
 
+func (c locationCase) prompt() string {
+	return "Locate the center of " + c.Target + " in this screenshot. Return just X,Y in normalized coordinates 0 to 999. X increases from left to right, Y from top to bottom. No other text."
+}
+
 func (c locationCase) score(answer string, width, height int) (valid, hit bool) {
 	match := strictPair.FindStringSubmatch(strings.TrimSpace(answer))
 	if match == nil {
@@ -117,7 +121,7 @@ func TestNativeQwen4Localization(t *testing.T) {
 			i = (n*5 + n/len(cases)) % len(cases)
 		}
 		c := cases[i]
-		prompt := "Locate the center of " + c.Target + " in this screenshot. Return just X,Y in normalized coordinates 0 to 999. X increases from left to right, Y from top to bottom. No other text."
+		prompt := c.prompt()
 		start := time.Now()
 		obs := s.run(ctx, Request{Op: "observe", File: c.File}, nil)
 		if obs.Code != "" || obs.Frame == nil {
