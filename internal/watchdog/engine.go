@@ -11,6 +11,7 @@ import (
 )
 
 type Observation struct {
+	Stopped        bool
 	Healthy        bool
 	RepairRequired bool
 	Detail         string
@@ -213,6 +214,15 @@ func (e *Engine) observeTarget(ctx context.Context, target Target, once bool) er
 	runtime.status.ConsecutiveObservationErrors = 0
 	runtime.status.ObservationAlert = false
 	runtime.status.Observation = observation.Data
+	if observation.Stopped {
+		runtime.failures.finish(e.logger, target.ID)
+		runtime.status.State = StateStopped
+		runtime.status.Detail = observation.Detail
+		runtime.status.ConsecutiveFailures = 0
+		runtime.startupDeadline = time.Time{}
+		runtime.status.StartupDeadline = nil
+		return nil
+	}
 	if observation.RepairRequired {
 		runtime.failures.finish(e.logger, target.ID)
 		// A deterministic data error survives a restart. Leave the consumer
@@ -327,7 +337,7 @@ func (e *Engine) observeTarget(ctx context.Context, target Target, once bool) er
 	p := &pendingRecovery{started: recoveryStarted, done: make(chan recoveryResult, 1)}
 	p.ctx, p.cancel = context.WithTimeout(ctx, time.Duration(target.Recovery.ActionTimeoutMS)*time.Millisecond)
 	runtime.pending = p
-	request := RecoveryRequest{RecoveryConfig: target.Recovery, ExecutablePath: target.Probes[0].ExecutablePath,
+	request := RecoveryRequest{StopGuard: target.StopGuard, RecoveryConfig: target.Recovery, ExecutablePath: target.Probes[0].ExecutablePath,
 		RequireInteractiveSession: *target.Probes[0].RequireInteractiveSession, ObservedPID: observedPID(runtime.status)}
 	go func() {
 		err := e.recoverer.RestartScheduledTask(p.ctx, request)

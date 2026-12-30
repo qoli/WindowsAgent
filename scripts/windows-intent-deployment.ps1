@@ -1,5 +1,5 @@
 # Windows PowerShell 5.1. Only the signed-in user's installed F9 listener can
-# be suspended. It owns its WGC process and is not a Watchdog target.
+# be suspended. Managed listeners report stopped before releasing their task.
 function Enter-WgcUpdate {
     # Hold one session-local handle through recovery. Concurrent updaters
     # must not mistake a suspended listener for an initially absent one.

@@ -17,6 +17,7 @@ var errTaskIdentity = errors.New("scheduled task identity rejected")
 // A recovery has no separate path or session policy in JSON. These values
 // come only from the target's validated process probe and current observation.
 type RecoveryRequest struct {
+	StopGuard *StopGuard
 	RecoveryConfig
 	ExecutablePath            string
 	RequireInteractiveSession bool
@@ -86,6 +87,14 @@ func restartScheduledTask(ctx context.Context, recovery RecoveryRequest, task sc
 		return fmt.Errorf("scheduled task %q is not ready (state %d)", recovery.ScheduledTaskName, state)
 	}
 	if err := verify(false); err != nil {
+		return err
+	}
+	if stopped, err := recovery.StopGuard.stopped(recovery.ExecutablePath); err != nil {
+		return err
+	} else if stopped {
+		return errors.New("stop reported before task launch")
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := task.Run(); err != nil {

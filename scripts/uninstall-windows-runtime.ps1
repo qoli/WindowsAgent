@@ -47,7 +47,9 @@ foreach ($entry in $ownedTasks.GetEnumerator()) {
         throw "scheduled task '$($entry.Key)' is not owned by WindowsAgent"
     }
     $execute = [IO.Path]::GetFullPath([string]$task.Actions[0].Execute)
-    if (-not $execute.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+    $intent = $entry.Key -ceq 'gameGuide Windows Intent' -and $entry.Value -ceq 'gameGuide interactive Windows Intent F9' -and
+        !$task.Actions[0].Arguments -and $execute -ieq (Join-Path $env:LOCALAPPDATA 'WindowsIntent\windows-intent.exe')
+    if (!$intent -and -not $execute.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
         throw "scheduled task '$($entry.Key)' executable escaped the WindowsAgent data directory"
     }
     $tasks += [pscustomobject]@{Name=[string]$entry.Key; Executable=$execute}

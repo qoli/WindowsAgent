@@ -136,6 +136,7 @@ function Test-TaskActionPreserved {
 
 function Get-TargetState {
     param([Parameter(Mandatory = $true)]$target)
+    $observedAbsent = $false
     $processProbes = @()
     $httpProbes = @()
     $lastError = $null
@@ -156,6 +157,7 @@ function Get-TargetState {
                     $matches = @(Get-Process -ErrorAction Stop |
                         Where-Object { $_.Path -eq [string]$probe.executablePath })
                     $entry.process_count = $matches.Count
+                    $observedAbsent = $matches.Count -eq 0
                     if ($matches.Count -gt 0) {
                         $entry.process_id = [long]$matches[0].Id
                         $entry.session_id = [int]$matches[0].SessionId
@@ -211,9 +213,15 @@ function Get-TargetState {
             default { throw "unsupported installed Watchdog probe type: $($probe.type)" }
         }
     }
+    $stopped = $false
+    if ($observedAbsent -and $target.id -ceq 'windows-intent') {
+        $beat = Read-F9Json (Join-Path $env:LOCALAPPDATA 'WindowsIntent\F9\status.json') 8192
+        $stopped = $beat.registration -ceq 'stopped'
+        if ($stopped) { $lastError = $null }
+    }
     return [ordered]@{
         id = [string]$target.id
-        state = $(if ($healthy) { "HEALTHY" } else { "UNHEALTHY" })
+        state = $(if ($stopped) { "STOPPED" } elseif ($healthy) { "HEALTHY" } else { "UNHEALTHY" })
         process_probes = @($processProbes)
         http_probes = @($httpProbes)
         last_error = $lastError
@@ -238,7 +246,7 @@ function Get-RuntimeState {
             -ExpectedDescription ([string]$target.recovery.expectedTaskDescription)
         $targetResult["task"] = [pscustomobject]$taskSnapshot
         $targetResults += [pscustomobject]$targetResult
-        if ([string]$targetResult.state -cne "HEALTHY") { $allHealthy = $false }
+        if ([string]$targetResult.state -cnotin @("HEALTHY","STOPPED")) { $allHealthy = $false }
     }
     return [ordered]@{
         healthy = $allHealthy
@@ -365,7 +373,7 @@ function Test-WatchdogReady {
     }
     $ready = $true
     foreach ($target in $Snapshot.targets) {
-        if ($target.state -ceq "HEALTHY") {
+        if ($target.state -ceq "HEALTHY" -or ($target.id -ceq "windows-intent" -and $target.state -ceq "STOPPED")) {
             if ([DateTimeOffset]$target.lastObservedAt -lt [DateTimeOffset]$owner.lastCycleStartedAt -or
                 [DateTimeOffset]$target.lastObservedAt -gt [DateTimeOffset]$owner.lastCycleCompletedAt) { throw "target observation outside completed cycle" }
             continue
@@ -627,7 +635,20 @@ try {
         $execute = [IO.Path]::GetFullPath($snapshot.execute)
         $name = [IO.Path]::GetFileName($execute)
         if ($destinations.ContainsKey($name)) { throw "duplicate installed executable: $name" }
-        $destinations[$name] = $execute
+        if ($targetID -ceq 'windows-intent') {
+            # Independent companion. Retain task identity and cycle accounting,
+            # but never copy its executable or force-stop its worker.
+            if ($taskName -cne 'gameGuide Windows Intent' -or $snapshot.arguments -or
+                $snapshot.description -cne 'gameGuide interactive Windows Intent F9' -or
+                $execute -ine (Join-Path $env:LOCALAPPDATA 'WindowsIntent\windows-intent.exe') -or
+                $target.probes.Count -ne 1 -or $target.probes[0].executablePath -ine $execute -or
+                !$target.probes[0].requireInteractiveSession -or $target.stopGuard.directory -cne 'F9' -or
+                $target.stopGuard.field -cne 'registration' -or $target.stopGuard.value -cne 'stopped') {
+                throw 'Invalid managed F9 task or stop guard'
+            }
+        } else {
+            $destinations[$name] = $execute
+        }
         $targetTaskNames[$targetID] = $taskName
         $targetTaskSnapshots[$taskName] = $snapshot
     }
@@ -727,6 +748,10 @@ try {
     if (!$ValidateOnly) { $wgcUpdate = Enter-WgcUpdate }
     $f9Plan = New-F9DeploymentPlan $destinations["windows-capture-agent.exe"] $destinations["windows-wgc-worker.exe"]
     $receipt.f9 = $f9Plan.Report
+    if ($targetTaskNames.ContainsKey('windows-intent') -and !$f9Plan.Owner -and
+        @($preflight.targets | Where-Object { $_.id -ceq 'windows-intent' -and $_.state -cne 'STOPPED' }).Count) {
+        throw 'Managed F9 is running without verified worker ownership'
+    }
     if ($ValidateOnly) {
         $receipt.status = "VALIDATED"
         $receipt.phase = "complete"
@@ -760,7 +785,10 @@ try {
         Stop-ScheduledTask -TaskName $watchdogTaskName -ErrorAction SilentlyContinue
         $runtimeStopped = $true
         Wait-PathStopped -ExecutablePath $watchdogPath
-        foreach ($taskName in $targetTaskNames.Values) { Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue }
+        foreach ($targetID in $targetTaskNames.Keys) {
+            if ($targetID -ceq "windows-intent") { continue }
+            Stop-ScheduledTask -TaskName $targetTaskNames[$targetID] -ErrorAction SilentlyContinue
+        }
         foreach ($name in $expectedNames) { Wait-PathStopped -ExecutablePath $destinations[$name] }
         $mutationStarted = $true
 
@@ -844,7 +872,10 @@ try {
         try {
             Stop-ScheduledTask -TaskName $watchdogTaskName -ErrorAction SilentlyContinue
             if ($watchdogPath) { Wait-PathStopped -ExecutablePath $watchdogPath }
-            foreach ($taskName in $targetTaskNames.Values) { Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue }
+            foreach ($targetID in $targetTaskNames.Keys) {
+                if ($targetID -ceq "windows-intent") { continue }
+                Stop-ScheduledTask -TaskName $targetTaskNames[$targetID] -ErrorAction SilentlyContinue
+            }
             foreach ($name in $expectedNames) { Wait-PathStopped -ExecutablePath $destinations[$name] }
             if ($legacyMoved) {
                 if ($rulesSwitched) {

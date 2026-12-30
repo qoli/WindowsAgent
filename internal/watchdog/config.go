@@ -33,6 +33,7 @@ type Config struct {
 }
 
 type Target struct {
+	StopGuard         *StopGuard     `json:"stopGuard,omitempty"`
 	ID                string         `json:"id"`
 	DesiredState      string         `json:"desiredState"`
 	StartAfterHealthy []string       `json:"startAfterHealthy"`
@@ -213,6 +214,9 @@ func (t Target) validate() error {
 		if err := probe.validate(); err != nil {
 			return fmt.Errorf("probe %d: %w", index, err)
 		}
+	}
+	if t.StopGuard != nil && (!t.StopGuard.valid() || len(t.Probes) != 1 || !*t.Probes[0].RequireInteractiveSession) {
+		return errors.New("stopGuard requires a local status directory, field, value and a single interactive process probe")
 	}
 	if err := t.Recovery.validate(); err != nil {
 		return fmt.Errorf("recovery: %w", err)

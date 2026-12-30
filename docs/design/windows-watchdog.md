@@ -268,6 +268,36 @@ retain longer values and all unrelated settings. Preview the proposed plan with
 Watchdog is stopped and verifies both the backup and the replacement. Rollback
 restores the original bytes and uses the previous startup plan.
 
+### Optional Windows Intent target
+
+After F9 enrollment, verify one successful listener heartbeat and an empty
+queue. Preview with `scripts/configure-windows-intent-watchdog.ps1` on the PC.
+Pass `-Apply` to add the target. Preview removal with `-Remove` after quitting
+F9, then use `-Remove -Apply`. The script preserves the Watchdog logon setting,
+backs up the config beside it, restarts only Watchdog, checks a complete cycle
+and attempts rollback on failure. Removal retains the F9 installation.
+Run the preview again to verify the resulting membership. Upgrade Watchdog
+before enabling this option. Older binaries reject the new configuration.
+
+The triggerless, limited interactive task runs the enrolled listener after
+Capture and SFTP are healthy. Its process probe checks path, user and session.
+A listener can be healthy while inactive, offline or awaiting authorization.
+Use `pc.sh status` to check registration and heartbeat separately. The process
+probe cannot detect a hung message pump. Three consecutive absences trigger
+recovery with a ten-second backoff and at most three starts per five minutes,
+including bootstrap.
+
+An optional `stopGuard` on a single interactive process probe reads
+`<executable directory>/<directory>/status.json` only on absence and again
+before launch. The directory is a single local name. A matching top-level
+string field suppresses recovery as `STOPPED` and cannot satisfy dependencies.
+Missing, malformed, duplicate-key and oversized (over 8192 bytes) status
+files block launch. For F9, directory `F9`, field `registration` and value
+`stopped` preserve the producer's last reported stop across Watchdog restarts.
+This records the reported state, not its cause. Explicitly start F9 again
+after maintenance. A successful new heartbeat replaces the stop indication.
+Do not use Task Scheduler End to request a persistent stop.
+
 ### F9 and the shared WGC worker
 
 The Capture Agent and the F9 listener can run separate children from the
@@ -283,7 +313,10 @@ state and durable queue markers. It repeats these checks after backup.
 An unknown owner, changed process generation, busy listener or unconfirmed
 batch blocks shutdown. For an idle listener the coordinator requests
 `--quit` and waits for both original processes to exit before stopping
-the first task. F9 stays outside the Watchdog target set.
+the first task. For a managed listener, the stop guard keeps F9 stopped
+through verification and rollback. The coordinator retains ownership of
+restoring an attached listener. The F9 task participates in identity and
+cycle checks but its executable stays outside the runtime payload.
 
 | Receipt field | Meaning |
 | --- | --- |

@@ -18,8 +18,10 @@ function Resolve-AccountSID([string]$Account) {
 function Get-OwnedTask([string]$Name, [string]$Description, [string]$Executable) {
     if (!$Name -or $Name -match '[\\/*?\[\]]') { throw 'Expected an exact root task name' }
     $task = Get-ScheduledTask -TaskPath '\' -TaskName $Name -ErrorAction Stop
+    $intent = $Name -ceq 'gameGuide Windows Intent' -and $Description -ceq 'gameGuide interactive Windows Intent F9' -and
+        !$task.Actions[0].Arguments -and $Executable -ieq (Join-Path $env:LOCALAPPDATA 'WindowsIntent\windows-intent.exe')
     if ($task.Description -cne $Description -or @($task.Actions).Count -ne 1 -or
-        $task.Actions[0].Execute -ine $Executable -or !$Executable.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or
+        $task.Actions[0].Execute -ine $Executable -or (!$intent -and !$Executable.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) -or
         $task.Principal.LogonType -ne 'Interactive' -or (Resolve-AccountSID $task.Principal.UserId) -ne $sid -or
         [int]$task.Settings.RestartCount -ne 0 -or !$task.Settings.Enabled -or !$task.Settings.AllowDemandStart) {
         throw "Unexpected task owner, action or recovery policy for $Name"

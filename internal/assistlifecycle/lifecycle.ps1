@@ -84,7 +84,7 @@ function Get-WatchdogProgress($Owners, $Config, [string]$StatusPath, [DateTimeOf
         if (($now - $completed).TotalMilliseconds -gt $budget) { return "STALE" }
         if ($cycle -lt $After) { return "WAITING" }
         foreach ($target in $actual) {
-            if ($target.state -cne "HEALTHY") { return "NOT_READY" }
+            if ($target.state -cne "HEALTHY" -and !($target.id -ceq "windows-intent" -and $target.state -ceq "STOPPED")) { return "NOT_READY" }
             $observed = [DateTimeOffset]$target.lastObservedAt
             if ($observed -lt $cycle -or $observed -gt $completed) { return "INVALID" }
         }
@@ -205,7 +205,9 @@ foreach ($entry in $ownedTasks.GetEnumerator()) {
     }
     if ([string]$task.Description -cne $description -or @($task.Actions).Count -ne 1) { throw "Watchdog target Scheduled Task ownership mismatch: $taskName" }
     $execute = [IO.Path]::GetFullPath([string]$task.Actions[0].Execute)
-    if (-not $execute.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw "Watchdog target executable escaped the WindowsAgent data directory: $execute" }
+    $intent = $taskName -ceq 'gameGuide Windows Intent' -and $description -ceq 'gameGuide interactive Windows Intent F9' -and
+        !$task.Actions[0].Arguments -and $execute -ieq (Join-Path $env:LOCALAPPDATA 'WindowsIntent\windows-intent.exe')
+    if (!$intent -and -not $execute.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw "Watchdog target executable escaped the WindowsAgent data directory: $execute" }
     if ($execute.Equals([IO.Path]::GetFullPath($tailscaleExecutable), [StringComparison]::OrdinalIgnoreCase)) { throw "TailscaleAdapter must not be a Watchdog target" }
     $tasks += [pscustomobject]@{Name=$taskName; Executable=$execute}
 }

@@ -64,6 +64,12 @@ func (o *TargetObserver) Observe(ctx context.Context, target Target) (Observatio
 		switch probe.Type {
 		case "process":
 			observation, err = o.observeProcess(ctx, probe)
+			if err == nil && !observation.Healthy && target.StopGuard != nil {
+				observation.Stopped, err = target.StopGuard.stopped(probe.ExecutablePath)
+				if observation.Stopped {
+					observation.Detail = "process absent after reported stop"
+				}
+			}
 		case "http-json":
 			observation, err = o.observeHTTP(ctx, probe)
 		default:

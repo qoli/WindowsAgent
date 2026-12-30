@@ -273,7 +273,7 @@ function Wait-Component($Item, [bool]$Restoring) {
                 $status = Get-Json $statusPath
                 if ($status.watchdog.pid -eq $process.Id -and $status.watchdog.state -eq 'IDLE' -and
                     $status.targets.Count -eq $config.targets.Count -and
-                    @($status.targets | Where-Object state -cne 'HEALTHY').Count -eq 0) { return }
+                    @($status.targets | Where-Object { $_.state -cne 'HEALTHY' -and !($_.id -ceq 'windows-intent' -and $_.state -ceq 'STOPPED') }).Count -eq 0) { return }
             } else {
                 try {
                     $health = Get-LocalStatus $Item.url
@@ -363,7 +363,8 @@ function Assert-ReadyForRepair {
     foreach ($target in $config.targets) {
         $observed = @($status.targets | Where-Object id -ceq $target.id)
         if ($observed.Count -ne 1 -or $observed[0].state -eq 'RECOVERING' -or
-            ($target.id -notin $selection -and $observed[0].state -cne 'HEALTHY')) {
+            ($target.id -notin $selection -and $observed[0].state -cne 'HEALTHY' -and
+             !($target.id -ceq 'windows-intent' -and $observed[0].state -ceq 'STOPPED'))) {
             throw "Unexpected concurrent recovery or unhealthy unselected target $($target.id)"
         }
     }
