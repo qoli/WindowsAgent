@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -172,6 +173,7 @@ func checkLanguage(w *worker, slots int) error {
 }
 
 type Native struct {
+	claimed          atomic.Bool
 	plan             *Plan
 	vision, language *worker
 	pipe             *featurePipe

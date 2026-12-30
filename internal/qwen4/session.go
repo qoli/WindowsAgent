@@ -99,10 +99,14 @@ func (s *session) read(ctx context.Context, req Request, res *Result, verify boo
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	s.identify(o)
+	return o, nil
+}
+
+func (s *session) identify(o *observation) {
 	s.sequence++
 	o.key = s.sequence
 	o.Handle = fmt.Sprintf("%s-%x", s.nonce, o.key)
-	return o, nil
 }
 
 func (s *session) infer(ctx context.Context, o *observation, b branch, res *Result) error {

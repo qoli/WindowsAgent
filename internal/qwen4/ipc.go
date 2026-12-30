@@ -111,6 +111,9 @@ func (a *operation) replaceable() bool { return a.req.Op == "observe" || a.req.O
 // failure. There is never an inference queue. Only the newest pending
 // observation may wait while the previous operation is draining.
 func (n *Native) Serve(ctx context.Context, src *Source, in io.Reader, out io.Writer) error {
+	if !n.claimed.CompareAndSwap(false, true) {
+		return ErrBusy
+	}
 	defer n.Close()
 	s, err := newSession(src, n)
 	if err != nil {

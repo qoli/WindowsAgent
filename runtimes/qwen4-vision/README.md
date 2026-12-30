@@ -102,6 +102,35 @@ its control token. Reader demand lasts until detach, expiry, disconnect in
 reverse mode or run end. Use `detach` before a long pause. No automatic
 reattach or direction change occurs.
 
+## Streaming from Go
+
+For a continuous input stream, attach one Evidence reader and call
+`Native.OpenStream` with a positive long poll and a binding validator.
+Keep the parent context live through verification. The stream borrows the
+reader. Close the stream, reader and native pair in that order. Use one
+decision owner. A native pair accepts either this session or local IPC.
+
+- `Begin` pins the newest verified sample beyond the cursor. Repeated
+  `Ask` calls use that sample. `Latest` inspects a newer guard without
+  disturbing the active visual prefix. There is one replaceable waiting
+  slot, no frame queue and no per-frame interruption of generation.
+- A binding or display change revokes the pin. The validator checks
+  every observed transition before publication, including an intermediate
+  application the model never reads. Rebind on an authorized change.
+  A failed validation or transport ends the feed.
+- Call `Barrier` after a confirmed operation. The feed discards any
+  in-flight pre-receipt frame, requests a new Windows clock threshold
+  and keeps it across empty replies and gaps. Never infer action success
+  from a receipt or a changed image digest.
+- `Verify` drains the bounded active pull, then obtains a fresh frame on
+  the same reader for one isolated verdict. It ends this decision stream.
+
+Reader FPS is requested capture demand. Actual frame publication depends
+on capture and transport. Use the feed counters, frame sequences, local
+pull durations and conservative age bounds to measure those separately.
+Do not drive continuous ingestion by sending repeated IPC `observe`
+commands, which intentionally supersede an outstanding question.
+
 ## Local protocol
 
 Each record is one UTF-8 JSON line shorter than 64 KiB. Wait for the

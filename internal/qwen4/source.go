@@ -105,9 +105,7 @@ func (s *Source) read(ctx context.Context, req Request, verify bool) (*observati
 	if err != nil {
 		return nil, err
 	}
-	pixels := h.Pixels
-	h.Pixels = nil
-	o := &observation{Frame: Frame{Evidence: &h, Width: h.Width, Height: h.Height, Digest: h.SHA256}, pixels: pixels}
+	o := evidenceObservation(h)
 	switch h.Kind {
 	case "gap":
 		return o, ErrGap
@@ -118,6 +116,12 @@ func (s *Source) read(ctx context.Context, req Request, verify bool) (*observati
 	default:
 		return nil, evidencereader.ErrProtocol
 	}
+}
+
+func evidenceObservation(h evidencepull.Header) *observation {
+	pixels := h.Pixels
+	h.Pixels = nil
+	return &observation{Frame: Frame{Evidence: &h, Width: h.Width, Height: h.Height, Digest: h.SHA256}, pixels: pixels}
 }
 
 // Offline input is restricted to regular PNG/JPEG files immediately in

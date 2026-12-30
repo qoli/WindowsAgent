@@ -55,6 +55,14 @@ another can start. A broken worker ends the session. An independent check
 requires a new capture, an isolated language state and a visible condition.
 An answer is evidence for the episode runner. It grants no input authority.
 
+The [Go stream](../../internal/qwen4/stream.go) separates the Evidence
+pull loop from the decision owner. One frame is pinned for inference and
+one latest sample is available for checks or the next decision. Normal
+motion never restarts a question. A revoked binding cancels the request,
+including a late successful reply. The stream provides receipt barriers
+and a terminal fresh check. These are scheduling primitives, with no
+authority to choose or dispatch an operation.
+
 ## Execution and foreground changes
 
 The producer continues capturing during inference. Before dispatch the
