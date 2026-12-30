@@ -25,6 +25,8 @@ In the stash, some controller screens route the letter C to search. Double-tap F
 
 The newest result appears in full above two shorter summaries. Each result expires **80 seconds after its own final quote**. A fourth result removes the oldest. Summaries keep their original price, name, source, comparison context and remaining time. For smart pricing they show the selected round or a labelled loose reference.
 
+The overlay uses Noto Serif TC Bold for item names, Noto Sans TC for details and Noto Sans TC Black for prices. At startup it checks that Windows can select all four families, including Noto Sans TC Medium. If any are missing, it retains Microsoft JhengHei UI and Segoe UI Black. The selected families appear in `status.log`. No fonts are installed by the app.
+
 A new lookup cancels any unfinished request. The acknowledgement, cache preview, Radar estimate and live rounds all update the same front slot. During capture, earlier results briefly move out of the way so that OCR can read the next tooltip. A failed read shows a short notice, then restores any unexpired results with their original deadlines. Restoration creates no new lookup or history entry. Holding F8, leaving the game window or starting a stash scan clears the whole stack.
 
 ## Automatic startup

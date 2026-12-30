@@ -645,6 +645,8 @@ func (a *app) run() error {
 	if err := a.createWindow("PoEPriceClipboardOverlay"); err != nil {
 		return err
 	}
+	fonts := overlayFonts()
+	log.Printf("overlay fonts title=%q text=%q price=%q", fonts.title.name, fonts.regular.name, fonts.price.name)
 	inst := win.GetModuleHandle(nil)
 	a.last = sequence()
 	ctx, stop := context.WithCancel(context.Background())

@@ -41,18 +41,14 @@ func (c canvas) box(x, y, w, h int32, rgb uint32) {
 	}
 }
 func (c canvas) text(x, y, w, h, height, weight int32, rgb uint32, s string, align uint32) {
+	c.drawText(x, y, w, h, height, overlayFonts().text(weight), rgb, s, align)
+}
+
+func (c canvas) drawText(x, y, w, h, height int32, face overlayFace, rgb uint32, s string, align uint32) {
 	if s == "" {
 		return
 	}
-	lf := win.LOGFONT{LfHeight: -c.u(height), LfWeight: weight, LfQuality: 5, LfCharSet: 1}
-	face := "Microsoft JhengHei UI"
-	if weight == priceWeight {
-		// JhengHei maps heavier weights back to its normal bold face.
-		// Use a true black cut for numbers and let GDI link CJK glyphs.
-		face = "Segoe UI Black"
-	}
-	copy(lf.LfFaceName[:], utf16.Encode([]rune(face)))
-	font := win.CreateFontIndirect(&lf)
+	font := face.create(c.u(height))
 	if font == 0 {
 		return
 	}
@@ -61,7 +57,7 @@ func (c canvas) text(x, y, w, h, height, weight int32, rgb uint32, s string, ali
 	var measure win.SIZE
 	if height >= 17 && win.GetTextExtentPoint32(c.dc, ptr(s), int32(len(utf16.Encode([]rune(s)))), &measure) && measure.CX > c.u(w) {
 		smaller := max(int32(16), min(height-1, height*c.u(w)/measure.CX))
-		c.text(x, y, w, h, smaller, weight, rgb, s, align)
+		c.drawText(x, y, w, h, smaller, face, rgb, s, align)
 		return
 	}
 	win.SetBkMode(c.dc, 1)
@@ -278,7 +274,7 @@ func (c canvas) drawSummary(y int32, n notification, q summaryQuote, now time.Ti
 	c.box(0, y, panelW, h, 0x0b0b0c)
 	c.box(0, y, panelW, 1, p.trim)
 	const priceLeft = 342
-	c.text(textLeft, y+2, priceLeft-textLeft-12, 42, 24, 700, p.title, n.card.Title, win.DT_LEFT)
+	c.drawText(textLeft, y+2, priceLeft-textLeft-12, 42, 24, overlayFonts().title, p.title, n.card.Title, win.DT_LEFT)
 	size, weight, ink := int32(32), int32(priceWeight), uint32(0xfff3da)
 	if n.card.Notice && (n.card.way == nil || !n.card.way.primary && !n.card.way.diverged) {
 		size, weight, ink = 22, 700, 0xffcfb3
@@ -301,7 +297,7 @@ func (c canvas) heading(title, source string, p palette) {
 		c.text(textRight-w, 0, w, 50, 18, 500, 0xd8cebb, source, win.DT_RIGHT)
 		w += 18
 	}
-	c.text(textLeft, 0, lineW-w, 50, 28, 700, p.title, title, win.DT_LEFT)
+	c.drawText(textLeft, 0, lineW-w, 50, 28, overlayFonts().title, p.title, title, win.DT_LEFT)
 }
 
 type singleQuote struct {
