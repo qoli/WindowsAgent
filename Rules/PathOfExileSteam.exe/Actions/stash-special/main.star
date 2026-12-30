@@ -59,6 +59,24 @@ def read_rows(tops, heights):
     return fg["processId"], f["capturedAt"], strips
 
 def zero(pixels, x, y, small):
+    # Recenter the complete stroke run before testing the closed counter.
+    # Inspect the original margins too so a leading digit cannot disappear.
+    w = 16 if small else 24
+    ry = 6 if small else 8
+    cols = []
+    for dy in range(-ry, ry+1):
+        i = (y+dy)*848+x-20
+        for dx in range(-w, w):
+            p = pixels[i+dx]
+            rgb = [p//65536,p//256%256,p%256]
+            if min(rgb) >= 154 and max(rgb)-min(rgb) < 17:
+                cols.append(dx)
+    if not cols:
+        return False
+    shift = (min(cols)+max(cols)+1)//2
+    if abs(shift)>2:
+        return False
+    x += shift
     # Accept only one closed zero, not a zero suffix or a missing number.
     rx, ry = (4, 6) if small else (5, 8)
     hits = []
@@ -126,11 +144,15 @@ def trial_count(pixels, x):
         return None
     left, right = min(marks)[0], max(marks)[0]
     n = (right-left+6)//12
+    shift = (left+right+1)//2
+    if abs(shift) > 2:
+        return None
+    left, right = left-shift, right-shift
     if n < 1 or n > 3 or left not in [-6*n, 1-6*n] or right not in [6*n-1, 6*n-2]:
         return None
     blocks = [0]*(24*n)
     for dx, y in marks:
-        col = dx+6*n
+        col = dx-shift+6*n
         blocks[(col//12)*24+(y//3)*4+col%12//3] += 1
     value = 0
     for i in range(n):
@@ -142,7 +164,11 @@ def trial_count(pixels, x):
                 distance += abs(mark[j]-int(shape[j]))
             scores.append((distance, digit))
         best, second = sorted(scores)[:2]
-        if best[0] > 18 or second[0]-best[0] < 10:
+        # Bound antialiasing error relative to the observed stroke area.
+        mass = 0
+        for v in mark:
+            mass += v
+        if best[0] > max(18, mass//3) or second[0]-best[0] < 10:
             return None
         if not i and not best[1]:
             return 0 if n == 1 and zero(pixels, x, 10, False) else None
@@ -151,6 +177,7 @@ def trial_count(pixels, x):
 
 def trial_selection(strip, centers, group):
     chosen = []
+    raised, idle_max = 256, 0
     for i, x in enumerate(centers):
         hits = 0
         for dx in [-15, 0, 15]:
@@ -161,7 +188,11 @@ def trial_selection(strip, centers, group):
                 idle = r >= 120 and r <= 180 and r-g > 0 and r-g < 40
             else:
                 active = g >= 145 and g-r >= 20 and b <= 10
-                idle = g >= 85 and g <= 125 and g-r >= 12 and b <= 10
+                idle = g >= 85 and g < 145 and g-r >= 12 and b <= 10
+                if active:
+                    raised = min(raised, g)
+                else:
+                    idle_max = max(idle_max, g)
             if not active and not idle:
                 return 0
             if active:
@@ -170,7 +201,7 @@ def trial_selection(strip, centers, group):
             chosen.append(i+1)
         elif hits:
             return 0
-    return chosen[0] if len(chosen) == 1 else 0
+    return chosen[0] if len(chosen) == 1 and raised-idle_max >= 24 else 0
 
 def trial_slot(strip, x):
     coloured, lit, mid = 0, 0, 0
@@ -232,7 +263,7 @@ def tier_count(pixels, x, y):
         return None
     left, right = min(marks)[0], max(marks)[0]
     n = (right-left+5)//9
-    if n < 1 or n > 3 or abs(left+right) > 2 or right-left < 9*n-4:
+    if n < 1 or n > 3 or abs(left+right) > 4 or right-left < 9*n-4:
         return None
     start = (left+right-9*(n-1)-7)//2
     # Narrow outer strokes can shift the bounding-box midpoint by one

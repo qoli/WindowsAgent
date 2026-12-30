@@ -1137,7 +1137,7 @@ func TestPoE2SnapshotTrials(t *testing.T) {
 	for _, tc := range []struct {
 		fault, counts string
 	}{
-		{"single", "[1 0]"}, {"ten", "[10 0]"}, {"blank", "[<nil> 0]"}, {"clipped", "[<nil> 0]"},
+		{"single", "[1 0]"}, {"offset", "[10 0]"}, {"low-contrast", ""}, {"ten", "[10 0]"}, {"blank", "[<nil> 0]"}, {"clipped", "[<nil> 0]"},
 		{"full", "[1 0]"}, {"unknown", "[1 0]"}, {"no-page", ""}, {"two-groups", ""},
 		{"shifted", "[1 0]"}, {"short", ""}, {"reordered", ""}, {"pixels", ""}, {"pid", ""},
 	} {
@@ -1148,6 +1148,8 @@ func TestPoE2SnapshotTrials(t *testing.T) {
 					dx, dy := x-379, y-294
 					mark := one(dx, dy)
 					switch tc.fault {
+					case "offset":
+						mark = one(dx+4, dy) || zero(dx-8, dy)
 					case "ten":
 						mark = one(dx+6, dy) || zero(dx-6, dy)
 					case "blank":
@@ -1165,6 +1167,12 @@ func TestPoE2SnapshotTrials(t *testing.T) {
 					}
 					return 0x998246
 				case y < 420:
+					if tc.fault == "low-contrast" {
+						if x > 610 {
+							return 0x759500
+						}
+						return 0x6a8800
+					}
 					if x > 610 && tc.fault != "no-page" {
 						return 0x82a901
 					}
@@ -1577,7 +1585,7 @@ func TestStashCompactEquivalence(t *testing.T) {
 }
 
 func TestPoE2EndgameGrid(t *testing.T) {
-	for _, fault := range []string{"valid", "missing-group", "missing-page", "divider", "pid"} {
+	for _, fault := range []string{"valid", "missing-group", "missing-page", "divider", "bright-idle", "pid"} {
 		t.Run(fault, func(t *testing.T) {
 			f := &snapshotFrame{bad: fault, pixel: func(x, y int) int {
 				switch {
@@ -1586,6 +1594,9 @@ func TestPoE2EndgameGrid(t *testing.T) {
 				case y == 440:
 					if x >= 231 && x <= 261 && fault != "missing-page" {
 						return 0x70a000
+					}
+					if fault == "bright-idle" {
+						return 0x628400
 					}
 					return 0x507000
 				case y >= 488:
@@ -1605,7 +1616,7 @@ func TestPoE2EndgameGrid(t *testing.T) {
 				return 0
 			}}
 			out, err := readSnapshotFrame(t, "stash-special", f, map[string]any{"layout": "WAYSTONES", "section": 1, "grid": true})
-			if fault != "valid" && fault != "divider" {
+			if fault != "valid" && fault != "divider" && fault != "bright-idle" {
 				if err == nil {
 					t.Fatal(out)
 				}
