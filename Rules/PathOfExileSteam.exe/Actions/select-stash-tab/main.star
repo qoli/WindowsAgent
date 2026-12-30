@@ -65,8 +65,11 @@ def main(ctx):
             fail("SNAPSHOT_TAB_CHANGED")
         report(p, "SETTLE")
         task.sleep(milliseconds=160)
-    if p["layout"] == "UNSUPPORTED":
+    # Only a verified destination may still be drawing its contents.
+    for delay in [160,240,320,400]:
+        if p["layout"] != "UNSUPPORTED":
+            break
         report(p, "SETTLE")
-        task.sleep(milliseconds=160)
+        task.sleep(milliseconds=delay)
         p = panel(args, index, p["capturedAt"])
     return p

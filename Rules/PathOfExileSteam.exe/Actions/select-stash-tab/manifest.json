@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 3,
+  "version": 4,
   "title": "Select a pinned personal or adjacent guild stash tab",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
@@ -10,7 +10,7 @@
     "maxSteps": 120000,
     "maxOutputBytes": 8192,
     "maxEventBytes": 2048,
-    "maxSleepMs": 750
+    "maxSleepMs": 1700
   },
   "entrypoint": "main.star",
   "files": [

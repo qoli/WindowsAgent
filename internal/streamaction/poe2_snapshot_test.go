@@ -891,7 +891,9 @@ func TestPoE2Snapshot(t *testing.T) {
 				}
 			}
 			wantSettle := 0
-			if strings.HasPrefix(test, "late-") || test == "unsupported" {
+			if test == "unsupported" {
+				wantSettle = 4
+			} else if strings.HasPrefix(test, "late-") {
 				wantSettle = 1
 			}
 			if test == "stuck" || test == "section" || test == "missed-tab" {

@@ -12,8 +12,9 @@ rows or click the destination label once and park for a longer jump.
 Verify a newer selection and unchanged count after 260 ms for an arrow
 or 100 ms for a click. Only the same original row, layout and section allow
 two more reads at 160 ms intervals. Stop on any other row. Once the requested
-row appears, only an UNSUPPORTED destination layout allows one further
-observation pinned to the destination after 160 ms. A remaining
+row appears, only an UNSUPPORTED destination layout allows up to four further
+read-only observations pinned to that destination after 160, 240, 320 and
+400 ms. Stop waiting as soon as the layout is known. A remaining
 UNSUPPORTED proves selection only. Never scan or infer page contents.
 
 Use the current Steam PID, default 2560×1440 Traditional Chinese UI and

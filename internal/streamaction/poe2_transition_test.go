@@ -234,3 +234,62 @@ func TestPoE2SettledBackpack(t *testing.T) {
 		})
 	}
 }
+
+func TestPoE2StashDestinationLoading(t *testing.T) {
+	pkg := loadPoE2Stream(t, "select-stash-tab")
+	for _, fault := range []string{"delayed", "stuck", "changed", "stale", "pid"} {
+		t.Run(fault, func(t *testing.T) {
+			reads, keys := 0, 0
+			caller := CallerFunc(func(_ context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+				switch id {
+				case "poe2/snapshot-key":
+					keys++
+					return json.Marshal(snapshotObject{})
+				case "poe2/snapshot-panel":
+				default:
+					t.Fatal(id)
+				}
+				reads++
+				stamp := time.Unix(int64(reads), 0).UTC().Format(time.RFC3339)
+				o := snapshotObject{"panel": "STASH", "layout": "NORMAL", "selected": 1, "tabCount": 3, "section": 0, "inputMode": "KEYBOARD", "processId": 7, "capturedAt": stamp}
+				if reads > 1 {
+					o["layout"] = "UNSUPPORTED"
+					o["selected"] = 2
+				}
+				if reads > 2 {
+					if in["expectedTab"].(snapshotObject)["index"] != int64(2) {
+						t.Fatal("unpinned settle")
+					}
+					switch fault {
+					case "delayed":
+						if reads == 5 {
+							o["layout"] = "QUAD"
+						}
+					case "changed":
+						o["selected"] = 3
+					case "pid":
+						o["processId"] = 8
+					case "stale":
+						o["capturedAt"] = time.Unix(2, 0).UTC().Format(time.RFC3339)
+					}
+				}
+				return json.Marshal(o)
+			})
+			raw, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, snapshotObject{"expectedProcessId": 7, "expectedTab": 1, "tabIndex": 2, "tabCount": 3}, caller, &fixtureReporter{})
+			if keys != 1 {
+				t.Fatal(keys)
+			}
+			switch fault {
+			case "delayed", "stuck":
+				var got struct{ Layout string }
+				if err != nil || json.Unmarshal(raw, &got) != nil || fault == "delayed" && (reads != 5 || got.Layout != "QUAD") || fault == "stuck" && (reads != 6 || got.Layout != "UNSUPPORTED") {
+					t.Fatal(reads, string(raw), err)
+				}
+			default:
+				if err == nil || reads != 3 {
+					t.Fatal(reads, err)
+				}
+			}
+		})
+	}
+}
