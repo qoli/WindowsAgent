@@ -22,7 +22,7 @@ type worker struct {
 	done chan struct{}
 }
 
-func launch(spec command, stderr io.Writer) (*worker, error) {
+func workerCommand(spec command, stderr io.Writer) *exec.Cmd {
 	cmd := exec.Command(spec.exe, spec.args...)
 	cmd.Dir = spec.dir
 	for _, pair := range os.Environ() {
@@ -33,6 +33,28 @@ func launch(spec command, stderr io.Writer) (*worker, error) {
 	}
 	cmd.Env = append(cmd.Env, spec.env...)
 	cmd.Stderr = stderr
+	return cmd
+}
+
+// Only the vision worker exchanges multi-megabyte records on stdin/stdout.
+// Give it an anonymous socket pair. No socket name or listener is created.
+func launchVision(spec command, stderr io.Writer) (*worker, error) {
+	parent, child, err := visionPair()
+	if err != nil {
+		return nil, err
+	}
+	defer child.Close()
+	cmd := workerCommand(spec, stderr)
+	cmd.Stdin, cmd.Stdout = child, child
+	if err := cmd.Start(); err != nil {
+		parent.Close()
+		return nil, err
+	}
+	return &worker{cmd: cmd, in: parent, out: bufio.NewReaderSize(parent, 65536), done: make(chan struct{})}, nil
+}
+
+func launch(spec command, stderr io.Writer) (*worker, error) {
+	cmd := workerCommand(spec, stderr)
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -177,7 +199,7 @@ func (n *Native) start(ctx context.Context, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("create SVE1 pipe: %w", err)
 	}
-	n.vision, err = launch(p.vision, stderr)
+	n.vision, err = launchVision(p.vision, stderr)
 	if err != nil {
 		return fmt.Errorf("start MLX: %w", err)
 	}

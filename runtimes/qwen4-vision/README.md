@@ -158,7 +158,11 @@ the episode owner's explicit scope and binding checks.
 
 ## Native worker contracts
 
-`Q4V1` is a private little-endian stream. The worker announces its grid,
+`Q4V1` is a private little-endian stream on a local, anonymous Unix
+socket pair inherited as the vision child's stdin and stdout. It has
+no network address, pathname or listening socket. The worker reads
+whole blocks of pixels, reuses its input allocation and flushes each
+reply. EOF is clean only between records. The worker announces its grid,
 BF16 and output width. Each request is `Q4V1`, two 32-bit dimensions and
 packed bottom-up BGRX. Each reply is one `SVE1` record with count, grid
 columns, grid rows and width 2048 followed by row-major float32 features.
@@ -196,3 +200,29 @@ use local monotonic time. `prefillMs` and `decodeMs` come from the engine.
 Keep Windows QPC measurements on the Windows time base. Report replay
 localization separately from closed-loop success and time to verified
 completion, including any model-selected recovery.
+
+### Opt-in native replay
+
+With the same artifact variables, check clean EOF and rejection of torn
+headers, invalid geometry and incomplete pixels on the real worker.
+For the optional localization regression, supply the private 18-target
+fixture directory as `QWEN4_LOCALIZATION_DIR`. Its `cases.json` contains
+an array of objects with `file` (image basename), `sha256` (file digest),
+`target` (description) and `box` (left, top, right, bottom in original
+pixels). Neither the boxes nor prior answers enter the model. Keep logs
+and screenshots outside the checkout.
+
+```sh
+QWEN4_NATIVE_ACCEPTANCE=1 go test -count=1 -timeout=8m -v \
+  -run '^TestNativeQwen4(Framing|Localization)$' ./internal/qwen4
+```
+
+On the M2 Ultra, the UD-IQ4_XS / MTP4 profile at 960×544 localized
+34 of 36 targets on both transports. The 18 targets on eight archived
+screens were repeated twice, after a warm-up. The strict scorer accepts
+only an integer pair at scale 0–999 and uses the original inclusive
+boxes. Both misses were the same bracketed answer. The local median
+from file read through completed reply went from 1,183 to 854 ms,
+including a change from 541 to 212 ms for pixel transfer, preprocessing,
+vision encoding and feature return. This was a sequential, same-host
+comparison without capture, network, dispatch or verification.
