@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 2,
+  "version": 1,
+  "title": "Quick-stash one item at the verified backpack centre",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "operation": "ctrl-click-current"
+}

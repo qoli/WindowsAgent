@@ -26,3 +26,5 @@ The 120 second audit budget starts at audit entry in both standalone and
 batch calls. In stash-sale the first rail must be newer than the verified
 shop opening. The parent consumes the audit in memory without emitting
 the copied descriptions as a child completion event.
+
+Use one native KEYBOARD_FRAME including the rail for each grid observation.

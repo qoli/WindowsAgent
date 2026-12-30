@@ -339,6 +339,14 @@ and event history. See [interruption handling](../Skills/poe2-items/SKILL.md#int
 To sell an approved
 backpack item independently use mode DIRECT with the PREVIEW inputs below
 plus confirmation SELL_ONE_FOR_GOLD. Require SOLD and the exact bag change.
+For an approved backpack selection use DIRECT_BATCH with the same openInvocationId
+and auditInvocationId, an array named items containing 1–12 distinct measured
+item rectangles with fingerprints, and confirmation SELL_SELECTED_FOR_GOLD.
+The Harness binds reviewedAt to the audit. All shortcuts precede the one
+terminal backpack comparison. Match every sold entry in input order.
+On a difference report the cells, keep the pending indices and stop.
+No second backpack read, shop check, OCR, gold check or replay.
+Inspect buyback only on a separate player request.
 For independent steps or a quote without a sale use the following calls.
 
 Use [the panel client](poe2_ui.py) with a fresh native capture for each
@@ -383,9 +391,8 @@ with inputs containing only `previewInvocationId`, `fingerprint`, `price`
 and `confirmation` equal to `SELL_ONE_FOR_GOLD`. The client reloads the
 two original receipts and the quote (120 seconds). It submits one
 [merchant sale](../Actions/vendor-sale/TASK.md). Never replay an uncertain
-click. On failure retain the invocation and last SALE_PENDING event, check
-both sides and the wallet. Only SOLD with matching delta and independent
-inspection proves success. Do not buy back or submit another item on error.
+click. On failure retain the invocation and last SALE_PENDING event and
+stop. Only SOLD confirms the quoted sale. Do not submit another item on error.
 
 ### List from the stash
 

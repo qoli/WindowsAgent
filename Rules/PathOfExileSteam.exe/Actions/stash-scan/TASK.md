@@ -11,8 +11,11 @@ For guild ITEMS only, if the final fresh sweep changes cell states, require iden
 Use ITEMS with expectedTab, itemDetails true, modifier, expectedProcessId
 and maxProbes on NORMAL or QUAD. DATA_GRID overrides the measurement-first
 order below. No image profiles or stash-plan. Visit the first uncovered
-OCCUPIED or UNKNOWN cell in row-major order, wait 140 ms after verified
-movement and copy once. Retain the raw occupancy even after resolving it.
+OCCUPIED or UNKNOWN cell in row-major order and copy once. After
+verified movement allow 90 ms for a new, separated landing. Preserve
+140 ms for an adjacent QUAD landing (one cell in either direction),
+an uncertain origin or a guild scan. Park off the grid for 100 ms on
+completion of a personal DATA_GRID walk. Retain the raw occupancy even after resolving it.
 Use item-dimensions on the exact fresh class, caching only the dimension
 decision within this scan. stash-coverage checks the proposed rectangle
 against page bounds, previously covered cells, empty cells and uncertain

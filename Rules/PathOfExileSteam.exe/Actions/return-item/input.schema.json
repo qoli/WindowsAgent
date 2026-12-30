@@ -9,8 +9,6 @@
     "tabIndex",
     "tabCount",
     "layout",
-    "row",
-    "column",
     "width",
     "height",
     "inventoryRow",
@@ -20,6 +18,7 @@
   "properties": {
     "mode": {
       "enum": [
+        "QUICK",
         "PREVIEW",
         "APPLY"
       ]
@@ -98,22 +97,24 @@
   "if": {
     "properties": {
       "mode": {
-        "const": "APPLY"
+        "const": "QUICK"
       }
     }
   },
   "then": {
     "required": [
-      "confirmation",
-      "reviewedAt"
-    ]
-  },
-  "else": {
+      "confirmation"
+    ],
     "not": {
       "anyOf": [
         {
           "required": [
-            "confirmation"
+            "row"
+          ]
+        },
+        {
+          "required": [
+            "column"
           ]
         },
         {
@@ -122,6 +123,41 @@
           ]
         }
       ]
+    }
+  },
+  "else": {
+    "required": [
+      "row",
+      "column"
+    ],
+    "if": {
+      "properties": {
+        "mode": {
+          "const": "APPLY"
+        }
+      }
+    },
+    "then": {
+      "required": [
+        "confirmation",
+        "reviewedAt"
+      ]
+    },
+    "else": {
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "confirmation"
+            ]
+          },
+          {
+            "required": [
+              "reviewedAt"
+            ]
+          }
+        ]
+      }
     }
   }
 }

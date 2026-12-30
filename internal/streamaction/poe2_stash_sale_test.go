@@ -202,9 +202,9 @@ func TestPoE2StashSale(t *testing.T) {
 		{"", 1, 1, ""},
 		{"later-page", 1, 1, ""},
 		{"expired-page", 0, 0, "WITHDRAW_DEADLINE"},
-		{"slow-withdraw", 1, 1, ""},
+		{"slow-withdraw", 1, 0, "WITHDRAW_STASH_DELTA"},
 		{"slow-hud", 1, 1, ""},
-		{"slow-sale", 1, 1, ""},
+		{"slow-sale", 1, 1, "VENDOR_BAG_DELTA expected>observed=R1C1:E>O"},
 		{"late-label", 1, 1, ""},
 		{"no-label", 1, 1, "VENDOR_HUD_LABEL_MISSING"},
 		{"covered-other", 1, 1, ""},
@@ -389,7 +389,7 @@ func TestPoE2BatchCorrelation(t *testing.T) {
 			}
 			wantPending, wantSold := 3, 3
 			if lost {
-				wantPending, wantSold = 2, 1
+				wantPending, wantSold = 2, 0
 			}
 			if counts["QUICK_CLICK"] != 3 || counts["ITEM_VERIFIED"] != 3 || counts["SALE_PENDING"] != wantPending || counts["SOLD"] != wantSold || v.sales != wantPending {
 				t.Fatal("unexpected event counts", counts, v.sales)

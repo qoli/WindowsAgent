@@ -155,7 +155,7 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			cells[59] = "OCCUPIED"
 		}
 		o["cells"] = cells
-		o["times"] = []string{u.stamp(), u.stamp(), u.stamp(), u.stamp(), u.stamp(), u.stamp()}
+		o["times"] = []string{u.stamp()}
 	case "poe2/stash-footprint":
 		o["width"] = width
 		o["height"] = u.height

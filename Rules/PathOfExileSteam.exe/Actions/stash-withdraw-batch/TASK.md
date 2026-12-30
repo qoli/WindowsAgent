@@ -18,8 +18,7 @@ resolve named requests once per page, reject ambiguous matches, overlaps,
 stale identity or insufficient space before transferring. On revisiting a
 page verify the selected tab, layout, source grid and cumulative backpack
 before any transfer. Each page retains its original 300 s withdrawal budget
-including intervening pages. Each click requires a new guarded source
-and copy. Require the exact source removal, backpack rectangle, new
+including intervening pages. Require a guarded source and fresh copy per selection. Require the exact source removal, backpack rectangle, new
 destination fingerprint and stable boards with the selected tab open.
 
 Observe action.poe2.stash-withdraw events. processed and VERIFIED are
@@ -32,3 +31,31 @@ evidence before any new plan. No replay, sale, close or rollback.
 
 Regenerate from Tools/stash_sale/batch.star and stash-withdraw via
 Tools/stash_sale/build.py. Check both generated streams with --check.
+
+Use the shared stash-withdraw baseline checks for existing backpack
+items. BAG_FOOTPRINT records a guarded hover and fresh copy, never a
+transfer. Keep UNKNOWN unavailable and require exact raw grid stability.
+
+## Continuous withdrawal
+
+Preflight every page and the complete selection before dispatch. Recheck
+sources together on a revisited page. A single target or a guarded
+neighbour retains its additional pre-dispatch identity check. Journal
+QUICK_CLICK for each shortcut. Between shortcuts move to the next native
+centre and use the pinned mapped Ctrl-click. No grid reads or parking.
+
+After a multi-item burst, park once and wait 450 ms before the page
+check. Both terminal grids must postdate that check. After the last
+shortcut on a page compare one full stash sweep and one
+backpack frame with the original boards. Require exactly the selected
+source cells removed, previous backpack contents unchanged and matching
+total area gained. In the final reconciliation pass use each first
+unclaimed new cell in row-major order as a candidate origin. Match a fresh
+copy to a remaining fingerprint and its source dimensions. Check uncertain
+rectangles with an origin-guarded footprint. Identical copies with the same
+dimensions are interchangeable. Reject holes and overlaps. Use measured
+locations regardless of placement order. Require the same page still open.
+Emit ITEM_VERIFIED in source order only after all matches. Each tab is
+a separate boundary because changing tabs hides the source evidence.
+On mismatch keep all unmatched intents pending. Never infer completion,
+click again or sell based on partial delivery.

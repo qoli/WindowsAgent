@@ -458,8 +458,11 @@ def main(ctx):
             resolved = mode != "ITEMS"
             corners = False
             if data:
-                # Even an uncertain cell gets a real landing and a fresh copy.
-                task.sleep(milliseconds=140)
+                # Preserve the original settle for short moves and uncertain
+                # shapes. The guarded clipboard call checks the cursor again.
+                near = layout == "QUAD" and last_origin and max(abs(slot["row"]-last_origin[0]), abs(slot["column"]-last_origin[1])) <= 1
+                last_origin = (slot["row"],slot["column"])
+                task.sleep(milliseconds=140 if near or slot["state"] == "UNKNOWN" or ctx.inputs.get("stashKind") else 90)
                 result = copy_slot(point, ctx.inputs, i+1, copied)
                 resolved = data_claim(result, entry, i+1, size, mask, dimensions, covered, conflicts)
                 progress("DATA_GRID" if resolved else "MEASURE", i+1, copied)
@@ -561,7 +564,7 @@ def main(ctx):
                     copied += 1
         cells.append(entry)
     if moving:
-        park(footer, planned=ml)
+        park(footer, planned=ml or (data and not ctx.inputs.get("stashKind")))
         action.clear_on_failure()
     elif not ml:
         task.sleep(milliseconds=100)

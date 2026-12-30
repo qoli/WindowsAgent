@@ -1,4 +1,4 @@
-"""Bind one merchant quote or sale to verified shop and backpack evidence."""
+"""Bind quotes and selected sales to verified shop and backpack evidence."""
 
 from datetime import datetime, timezone
 from http.client import HTTPException
@@ -33,39 +33,7 @@ def receipt(action, ref, capture, now, limit):
     return data, report["ruleVersion"]
 
 
-def prepare(request, now):
-    fields(request, ["capture", "mode", "inputs"])
-    capture, mode, args = request["capture"], request["mode"], request["inputs"]
-    require(mode in ("PREVIEW", "APPLY", "DIRECT"), "VENDOR_MODE")
-    version = None
-    if mode == "APPLY":
-        fields(args, ["previewInvocationId", "confirmation", "fingerprint", "price"])
-        ref = args["previewInvocationId"]
-        plan, version = receipt(SALE, ref, capture, now, 120)
-        require(
-            plan["mode"] == "PREVIEW"
-            and plan["result"] == "QUOTED"
-            and plan["goldBefore"] == plan["goldAfter"]
-            and args["confirmation"] == "SELL_ONE_FOR_GOLD"
-            and args["fingerprint"] == plan["item"]["fingerprint"]
-            and number(args["price"])
-            and args["price"] == plan["price"],
-            "VENDOR_APPROVAL",
-            ref,
-        )
-        source = plan
-    else:
-        fields(args, ["openInvocationId", "auditInvocationId", "item"] + (["confirmation"] if mode == "DIRECT" else []))
-        if mode == "DIRECT":
-            require(args["confirmation"] == "SELL_ONE_FOR_GOLD", "VENDOR_APPROVAL")
-        source = args
-    opening = source["openInvocationId"]
-    shop, _ = receipt(TRADE, opening, capture, now, 600)
-    require(shop["mode"] == "OPEN" and shop["state"] == "SHOP", "VENDOR_HANDOFF")
-    audit_id = source["auditInvocationId"]
-    audit, _ = receipt(AUDIT, audit_id, capture, now, 600)
-    require(utc(shop["verifiedAt"]) < utc(audit["verifiedAt"]), "VENDOR_AUDIT_ORDER")
-    item = source["item"]
+def check_selection(audit, item):
     fields(item, list(ITEM))
     matches = [
         v
@@ -90,13 +58,64 @@ def prepare(request, now):
         and all(c in "0123456789abcdef" for c in item["fingerprint"]),
         "VENDOR_SELECTION",
     )
+
+
+def prepare(request, now):
+    fields(request, ["capture", "mode", "inputs"])
+    capture, mode, args = request["capture"], request["mode"], request["inputs"]
+    require(mode in ("PREVIEW", "APPLY", "DIRECT", "DIRECT_BATCH"), "VENDOR_MODE")
+    version = None
+    if mode == "APPLY":
+        fields(args, ["previewInvocationId", "confirmation", "fingerprint", "price"])
+        ref = args["previewInvocationId"]
+        plan, version = receipt(SALE, ref, capture, now, 120)
+        require(
+            plan["mode"] == "PREVIEW"
+            and plan["result"] == "QUOTED"
+            and plan["goldBefore"] == plan["goldAfter"]
+            and args["confirmation"] == "SELL_ONE_FOR_GOLD"
+            and args["fingerprint"] == plan["item"]["fingerprint"]
+            and number(args["price"])
+            and args["price"] == plan["price"],
+            "VENDOR_APPROVAL",
+            ref,
+        )
+        source = plan
+    elif mode == "DIRECT_BATCH":
+        fields(args, ["openInvocationId", "auditInvocationId", "items", "confirmation"])
+        require(args["confirmation"] == "SELL_SELECTED_FOR_GOLD", "VENDOR_APPROVAL")
+        source = args
+    else:
+        fields(args, ["openInvocationId", "auditInvocationId", "item"] + (["confirmation"] if mode == "DIRECT" else []))
+        if mode == "DIRECT":
+            require(args["confirmation"] == "SELL_ONE_FOR_GOLD", "VENDOR_APPROVAL")
+        source = args
+    opening = source["openInvocationId"]
+    shop, _ = receipt(TRADE, opening, capture, now, 600)
+    require(shop["mode"] == "OPEN" and shop["state"] == "SHOP", "VENDOR_HANDOFF")
+    audit_id = source["auditInvocationId"]
+    audit, _ = receipt(AUDIT, audit_id, capture, now, 600)
+    require(utc(shop["verifiedAt"]) < utc(audit["verifiedAt"]), "VENDOR_AUDIT_ORDER")
+    batch = mode == "DIRECT_BATCH"
+    items = source["items"] if batch else [source["item"]]
+    require(isinstance(items, list) and 1 <= len(items) <= 12, "VENDOR_SELECTION")
+    used = set()
+    for item in items:
+        check_selection(audit, item)
+        for row in range(item["inventoryRow"], item["inventoryRow"] + item["height"]):
+            for col in range(item["inventoryColumn"], item["inventoryColumn"] + item["width"]):
+                require((row, col) not in used, "VENDOR_ITEM_OVERLAP")
+                used.add((row, col))
     inputs = dict(
         mode=mode,
         openInvocationId=opening,
-        item=item,
         modifier=audit["modifier"],
         auditInvocationId=audit_id,
     )
+    if batch:
+        inputs.update(items=items, reviewedAt=audit["verifiedAt"], confirmation=args["confirmation"])
+        return inputs, version
+    inputs["item"] = items[0]
     if mode == "APPLY":
         require(
             audit["modifier"] == plan["modifier"]
@@ -119,10 +138,40 @@ def run(request, *, on_event=None):
     inputs, version = prepare(request, datetime.now(timezone.utc))
     _, inputs, rule, created = bind_capture(SALE, inputs, request["capture"])
     check_catalog(SALE, rule, created)
+    batch = inputs["mode"] == "DIRECT_BATCH"
+    phases = []
+
+    def observe(event, ref):
+        if event["type"] == "action.poe2.vendor-sale":
+            data = event["payload"]
+            phases.append((data["phase"], data["selectionIndex"], data["capturedAt"]))
+            if on_event is None:
+                print(json.dumps(dict(invocationId=ref, cursor=event["sequence"], progress=data)),
+                      file=sys.stderr, flush=True)
+        if on_event:
+            on_event(event, ref)
+
     report = stream.invoke(
-        SALE, inputs, expected_version=version, reviewed_rule=rule, on_event=on_event
+        SALE, inputs, expected_version=version, reviewed_rule=rule,
+        on_event=observe if batch else on_event,
     )
     out = report["output"]
+    if batch:
+        ref = report["invocationId"]
+        n = len(inputs["items"])
+        require(
+            out["result"] == "SOLD" and out["source"] == "resident-wgc"
+            and out["processId"] == inputs["expectedProcessId"]
+            and all(out[k] == inputs[k] for k in ("mode", "modifier", "openInvocationId", "auditInvocationId"))
+            and [r["item"] for r in out["sold"]] == inputs["items"]
+            and [(phase, i) for phase, i, _ in phases] == [
+                (phase, i + 1) for phase in ("SALE_PENDING", "SOLD") for i in range(n)
+            ]
+            and all(utc(inputs["reviewedAt"]) < utc(t) < utc(out["verifiedAt"]) for _, _, t in phases[:n])
+            and all(t == out["verifiedAt"] for _, _, t in phases[n:]),
+            "VENDOR_BATCH_RESULT", ref,
+        )
+        return report
     direct = inputs["mode"] == "DIRECT"
     apply = inputs["mode"] == "APPLY"
     require(

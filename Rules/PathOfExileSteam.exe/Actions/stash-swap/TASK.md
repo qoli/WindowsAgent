@@ -15,7 +15,7 @@ On the first sweep only, hover each uncovered raw U under a reviewed O.
 Keep the pointer fixed and inspect all possible occupied origins within
 the 2 by 4 limit. Require one guarded full rectangle covering the cell,
 no overlap or expected vacancy, and one fresh digest. Check planned
-sources against any such rectangle and digest. Re-park and require the
+sources against any such rectangle and digest. After resolving any raw U, re-park and require the
 identical raw page before continuing. These checks do not replace a
 fresh identity check at every pickup and placement.
 Each of 1–20 steps supplies row, column, toRow, toColumn (one-based top
@@ -65,3 +65,8 @@ the plan. On cancellation, failure or missing evidence retain the last
 verified prefix and treat any subsequent effect as uncertain. Stop, inspect
 the hand, page and both locations, and replan from fresh evidence under
 new authorization. Never replay a step or infer a safe drop from the log.
+
+With no unresolved cell on entry, do not repeat the initial sweep
+before probing the vacant target. Between consecutive moves on one
+page the previous final sweep is the reference for the new VACANCY sweep.
+Always measure vacancy again before picking up the next item.

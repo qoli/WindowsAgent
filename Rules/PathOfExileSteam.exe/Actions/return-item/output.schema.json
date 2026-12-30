@@ -23,6 +23,7 @@
   "properties": {
     "mode": {
       "enum": [
+        "QUICK",
         "PREVIEW",
         "APPLY"
       ]
@@ -102,6 +103,27 @@
     "fingerprint": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "if": {
+    "properties": {
+      "mode": {
+        "const": "PREVIEW"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "result": {
+        "const": "PLANNED"
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "result": {
+        "const": "VERIFIED"
+      }
     }
   }
 }

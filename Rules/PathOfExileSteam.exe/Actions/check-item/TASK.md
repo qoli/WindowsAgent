@@ -28,3 +28,5 @@ probe-item-footprint for up to two same-cell offsets. Require a fresh
 guarded rectangle with diagonal support. Return to the centre before
 copying. On exhaustion keep the original rejection. Never bypass a guard,
 extend a deadline, retry a copy or change a click position.
+
+Measure each backpack grid in one native KEYBOARD_FRAME containing the rail and all 60 cells. Require a single fresh timestamp.

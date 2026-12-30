@@ -41,4 +41,4 @@ to the confirmed panel. A click alone proves nothing. Stop on mismatch, cancella
 or failure. The host releases the button. No pathfinding, item clicks,
 clipboard access, repeated input or compensating clicks.
 
-After the one click, only a still visible keyboard HUD allows two additional panel reads, 200 ms apart. Never reissue input.
+After the one click park immediately off the panel, then wait 180 ms. Only a still visible keyboard HUD allows two additional panel reads, 450 ms apart. Never reissue input.

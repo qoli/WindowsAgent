@@ -295,7 +295,7 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		}
 		o["cells"] = cells
 		if id == "poe2/inventory-grid" {
-			o["times"] = []string{f.stamp(), f.stamp(), f.stamp(), f.stamp(), f.stamp(), f.stamp()}
+			o["times"] = []string{f.stamp()}
 			break
 		}
 		o["verifiedAt"], o["result"], o["modifier"], o["unresolved"] = f.stamp(), "COMPLETE", "CTRL", []string{}

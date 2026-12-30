@@ -15,6 +15,7 @@ import (
 const vendorDigest = "aaaaaaaabbbbbbbbccccccccddddddddeeeeeeeeffffffff0000000011111111"
 
 type vendorUI struct {
+	postFrames int
 	snapshotUI
 	state, fault                            string
 	sales, parks, dialogueReads, labelReads int
@@ -112,11 +113,28 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 		if v.fault == "unknown" {
 			cells[3] = "UNKNOWN"
 		}
+		if v.sales > 0 {
+			v.postFrames++
+			switch v.fault {
+			case "fade", "stick":
+				if v.postFrames == 1 || v.fault == "stick" {
+					cells[0] = "UNKNOWN"
+				}
+			case "delay":
+				if v.postFrames < 3 {
+					cells[0] = "OCCUPIED"
+				}
+			case "foreign":
+				if v.postFrames == 1 {
+					cells[2] = "OCCUPIED"
+				}
+			}
+		}
 		if v.sales == 1 && v.fault == "extra" {
 			cells[4] = "OCCUPIED"
 		}
 		o["cells"] = cells
-		o["times"] = []string{v.stamp(), v.stamp(), v.stamp(), v.stamp(), v.stamp(), v.stamp()}
+		o["times"] = []string{v.stamp()}
 	case "poe2/stash-footprint":
 		o["width"], o["height"] = 1, 1
 		if v.fault == "shape" {
@@ -343,6 +361,7 @@ func TestVendorActions(t *testing.T) {
 		{"DISMISS", "SHOP", "stale-line", "", 1},
 		{"DISMISS", "SHOP", "wrong-line", "", 1},
 		{"OPEN", "DIALOGUE", "", "SHOP", 1}, {"CHECK", "DIALOGUE", "", "DIALOGUE", 0}, {"OPEN", "UNKNOWN", "weak", "", 1}, {"OPEN", "UNKNOWN", "duplicate", "", 1}, {"OPEN", "UNKNOWN", "misplaced", "", 1}, {"OPEN", "UNKNOWN", "", "SHOP", 2}, {"DISMISS", "SHOP", "", "HUD", 2}, {"DISMISS", "BUYBACK", "", "HUD", 2}, {"DISMISS", "UNKNOWN", "", "", 0}, {"DISMISS", "SHOP", "weak", "", 1}, {"CLOSE", "BUYBACK", "", "HUD", 2}, {"OPEN", "UNKNOWN", "stalled", "", 1}, {"OPEN", "UNKNOWN", "pid", "", 0},
+		{"DIRECT", "SHOP", "fade", "", 1}, {"DIRECT", "SHOP", "delay", "", 1}, {"DIRECT", "SHOP", "stick", "", 1}, {"DIRECT", "SHOP", "foreign", "", 1},
 		{"APPLY", "SHOP", "max-balance", "SOLD", 1}, {"APPLY", "SHOP", "overflow", "", 0},
 		{"PREVIEW", "SHOP", "", "QUOTED", 0}, {"APPLY", "SHOP", "", "SOLD", 1}, {"APPLY", "BUYBACK", "tab", "", 0},
 		{"APPLY", "SHOP", "cancel", "", 0}, {"APPLY", "SHOP", "shape", "", 0}, {"APPLY", "SHOP", "unknown", "", 0}, {"APPLY", "SHOP", "swap", "", 0}, {"APPLY", "SHOP", "price", "", 0}, {"APPLY", "SHOP", "coin", "", 0}, {"APPLY", "SHOP", "ambiguous", "", 0}, {"APPLY", "SHOP", "lost", "", 1}, {"APPLY", "SHOP", "gold", "", 1}, {"APPLY", "SHOP", "bag", "", 1}, {"APPLY", "SHOP", "extra", "", 1},
@@ -355,12 +374,15 @@ func TestVendorActions(t *testing.T) {
 				p = load("close-vendor")
 				delete(in, "mode")
 			}
-			if tc.mode == "APPLY" || tc.mode == "PREVIEW" {
+			if tc.mode == "APPLY" || tc.mode == "PREVIEW" || tc.mode == "DIRECT" {
 				p = sale
 				in["item"] = snapshotObject{"inventoryRow": 1, "inventoryColumn": 1, "width": 1, "height": 1, "fingerprint": vendorDigest}
 				in["auditInvocationId"] = "act_audit"
 				in["openInvocationId"] = "act_open"
 				in["modifier"] = "WIN_AS_CTRL"
+				if tc.mode == "DIRECT" {
+					in["confirmation"] = "SELL_ONE_FOR_GOLD"
+				}
 				if tc.mode == "APPLY" {
 					in["expectedPrice"] = 82
 					in["expectedGold"] = 81445
@@ -380,6 +402,9 @@ func TestVendorActions(t *testing.T) {
 			defer cancel()
 			v.cancel = cancel
 			result, err := (Runner{Sleep: immediateSleep}).Run(ctx, p, in, v, rep)
+			if v.sales == 1 && tc.fault != "lost" && (tc.mode == "DIRECT" || tc.mode == "APPLY") && v.postFrames != 1 {
+				t.Fatalf("expected one final inventory observation, got %d, err=%v", v.postFrames, err)
+			}
 			reasons := map[string]string{"missing-duplicate": "VENDOR_AMBIGUOUS", "missing-weak": "VENDOR_UNCERTAIN", "weak-option": "VENDOR_UNCERTAIN", "partial": "VENDOR_DIALOGUE_MISSING"}
 			if reason := reasons[tc.fault]; reason != "" && (err == nil || !strings.Contains(err.Error(), reason)) {
 				t.Fatalf("want %s with no nameplate click, got %v", reason, err)
@@ -464,7 +489,7 @@ func (a *auditUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 		if a.fault == "changed" && a.grids == 3 {
 			cells[0] = "EMPTY"
 		}
-		return json.Marshal(snapshotObject{"processId": 7, "source": "resident-wgc", "cells": cells, "times": []string{a.stamp(), a.stamp(), a.stamp(), a.stamp(), a.stamp(), a.stamp()}})
+		return json.Marshal(snapshotObject{"processId": 7, "source": "resident-wgc", "cells": cells, "times": []string{a.stamp()}})
 	case "poe2/stash-footprint":
 		if in["layout"] != "BACKPACK" || in["checkOrigin"] != true {
 			return nil, fmt.Errorf("unguarded footprint")

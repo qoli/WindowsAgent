@@ -125,14 +125,13 @@ def main(ctx):
     action.call(id="poe2/snapshot-click", inputs={
         "expectedProcessId": pid, "x": (point["x"]*3+2)//4, "y": (point["y"]*3+2)//4,
     })
-    task.sleep(milliseconds=500)
-    # Read the actual layout after moving off the panel.
+    # Park after mouse-up. Charge the longer wait only to a still visible HUD.
     action.call(id="poe2/stash-move", inputs={"expectedProcessId": pid, "x": 440, "y": 1136})
     task.sleep(milliseconds=180)
     stamp = last["capturedAt"]
     for attempt in range(3):
         if attempt:
-            task.sleep(milliseconds=200)
+            task.sleep(milliseconds=450)
         opened = fresh(pid, action.call(id="poe2/snapshot-panel", inputs={}), stamp)
         if opened["panel"] != "HUD" or opened["inputMode"] != "KEYBOARD":
             break

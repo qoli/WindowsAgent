@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 4,
+  "version": 5,
   "title": "Move fingerprinted items through vacant rectangles on one personal stash page",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

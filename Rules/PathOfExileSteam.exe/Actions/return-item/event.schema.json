@@ -19,8 +19,6 @@
         "tabIndex",
         "tabCount",
         "layout",
-        "row",
-        "column",
         "width",
         "height",
         "inventoryRow",
@@ -35,7 +33,10 @@
             "PICK_PENDING",
             "HELD",
             "PLACE_PENDING",
-            "VERIFIED"
+            "VERIFIED",
+            "QUICK_CHECK",
+            "QUICK_PENDING",
+            "QUICK_MOVED"
           ]
         },
         "capturedAt": {
@@ -94,6 +95,38 @@
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         }
+      },
+      "if": {
+        "properties": {
+          "phase": {
+            "enum": [
+              "QUICK_CHECK",
+              "QUICK_PENDING"
+            ]
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "row"
+              ]
+            },
+            {
+              "required": [
+                "column"
+              ]
+            }
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "row",
+          "column"
+        ]
       }
     }
   }

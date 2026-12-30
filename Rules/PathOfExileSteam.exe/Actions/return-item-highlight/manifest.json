@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 1,
+  "version": 2,
   "title": "Measure one exact backpack hover or stash placement footprint and its boundaries",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

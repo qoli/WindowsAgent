@@ -903,6 +903,15 @@
       },
       "registrableAs": []
     },
+    "poe2/return-item-quick-click": {
+      "path": "Actions/return-item-quick-click",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/return-item-click": {
       "path": "Actions/return-item-click",
       "runtime": "windows-pointer-action-v1",

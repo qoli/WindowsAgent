@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": 2,
-  "title": "Return one fingerprinted backpack item to an exact empty personal stash rectangle",
+  "version": 4,
+  "title": "Quick-stash one fingerprinted backpack item or explicitly target an empty rectangle",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
   "taskDocument": "TASK.md",

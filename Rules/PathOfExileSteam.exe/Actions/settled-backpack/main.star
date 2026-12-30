@@ -13,11 +13,11 @@ def main(ctx):
         if previous:
             task.sleep(milliseconds=120)
         obs = action.call(id="poe2/inventory-grid", inputs=dict(
-            layout="KEYBOARD", expectedProcessId=a["expectedProcessId"], after=after))
+            layout="KEYBOARD_FRAME", expectedProcessId=a["expectedProcessId"], after=after))
         if obs["processId"] != a["expectedProcessId"]:
             fail("BACKPACK_PID_CHANGED")
         times, cells = obs["times"], obs["cells"]
-        if obs["source"] != "resident-wgc" or len(times) != 6 or len(cells) != 60:
+        if obs["source"] != "resident-wgc" or len(times) != 1 or len(cells) != 60:
             fail("BACKPACK_SOURCE")
         if instant(times[0]) <= instant(after):
             fail("BACKPACK_STALE_SWEEP")

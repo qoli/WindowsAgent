@@ -164,3 +164,5 @@ exact native digits, original label, icon and bag before any input, and
 again after changing currency. Two menu reads must independently identify
 a unique aligned option with centres within three reference pixels and
 a common interior. Reject any prior menu or confirmation intent.
+
+Measure each backpack grid in one native KEYBOARD_FRAME containing the rail and all 60 cells. Require a single fresh timestamp.

@@ -515,6 +515,34 @@ class StashSale(TestCase):
                 self.assertTrue(http.call_args.args[2].endswith("/events?after=0"))
         return self.progress.summary()
 
+    def test_burst_progress_preserves_all_pending_and_checks_order(self):
+        ref = "act_one"
+        group = [dict(self.batch, saleIndex=i, itemIndex=i, sourceColumn=i, inventoryColumn=i)
+                 for i in range(1, 4)]
+        p = self.progress
+        p.plan(group)
+        p.accepted(ref, 0, {"generation": "b"*64})
+        rows = events(group,completed=True)
+
+        def send(phase, i):
+            row = next(e for e in rows if e["payload"].get("phase")==phase
+                       and e["payload"]["batch"]["saleIndex"]==i)
+            p(dict(row, sequence=p.cursor+1),ref)
+
+        for begin, end in (("QUICK_CLICK", "ITEM_VERIFIED"), ("SALE_PENDING", "SOLD")):
+            with self.assertRaises(flow.StateError):
+                send(begin, 2)
+            for i in range(1, 4):
+                send(begin, i)
+            self.assertEqual(len(p.summary()["pendingItems"]), 3)
+            with self.assertRaises(flow.StateError):
+                send(end, 2)
+            for i in range(1, 4):
+                send(end, i)
+                self.assertEqual(len(p.summary()["pendingItems"]), 3-i)
+        p.confirmed(ref, "COMPLETED")
+        self.assertIsNone(p.summary()["pending"])
+
     def test_verified_history_after_interruption(self):
         for case in ("confirmed", "recovered"):
             with self.subTest(case=case):

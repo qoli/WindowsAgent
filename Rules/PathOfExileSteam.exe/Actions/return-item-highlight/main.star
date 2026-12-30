@@ -3,7 +3,25 @@
 X = [1731, 1801, 1871, 1942, 2012, 2082, 2152, 2222, 2293, 2363, 2433, 2503]
 Y = [823, 893, 963, 1033, 1103]
 
-def highlight(im, size):
+# A tall two-column icon can cover the inner half of a middle cell.
+# Never infer a missing cell from its neighbours.
+def outer_band(pixels, right):
+    upper, lower, run, longest = 0, 0, 0, 0
+    for y in range(2, 62):
+        hits = 0
+        for x in range(1, 10):
+            p = pixels[y*64+(63-x if right else x)]
+            if p//65536 < 25 and p%256 < 25 and 42 <= p//256%256 and p//256%256 <= 90:
+                hits += 1
+        if y < 32:
+            upper += hits
+        else:
+            lower += hits
+        run = run+1 if hits >= 3 else 0
+        longest = max(run,longest)
+    return min(upper,lower) >= 48 and upper+lower >= 160 and longest >= 16
+
+def highlight(im, size, middle, right):
     pixels = im["pixels"]
     if im["encoding"] != "rgb24-packed" or im["width"] != size or im["height"] != size or len(pixels) != size*size:
         return job.fail(code="RETURN_PIXELS", message="Invalid native cell")
@@ -19,6 +37,8 @@ def highlight(im, size):
                 spread[(2 if y >= half else 0)+(1 if x >= half else 0)] += 1
     # Reject weak boundary evidence as ambiguous, never as clear.
     if hits >= size*size//64 and len([q for q in spread if q >= 3]) >= 3:
+        return "GREEN"
+    if middle and hits >= 64 and outer_band(pixels, right):
         return "GREEN"
     return "CLEAR" if hits <= 2 else "UNKNOWN"
 
@@ -53,6 +73,7 @@ def main(ctx):
         b = part["physicalRegion"]
         if (b["left"], b["top"]) != boxes[i] or b["width"] != size or b["height"] != size:
             return job.fail(code="RETURN_REGION", message="Cell mapping mismatch")
-        if highlight(part["image"], size) != ("GREEN" if i < w*h else "CLEAR"):
+        middle = bag and w == 2 and i >= w and i < w*(h-1)
+        if highlight(part["image"], size, middle, i%w == 1) != ("GREEN" if i < w*h else "CLEAR"):
             matches = False
     return dict(processId=fg["processId"], source="resident-wgc", capturedAt=frame["capturedAt"], matches=matches)

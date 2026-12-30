@@ -17,8 +17,8 @@ def sale_shop(s, quote=None):
 
 def sale_board(s, target=[]):
     r = action.call(id="poe2/inventory-grid", inputs=dict(
-        layout="KEYBOARD", expectedProcessId=s["pid"], after=s["at"]))
-    if len(r["times"]) != 6 or r["source"] != "resident-wgc" or len(r["cells"]) != 60:
+        layout="KEYBOARD_FRAME", expectedProcessId=s["pid"], after=s["at"]))
+    if len(r["times"]) != 1 or r["source"] != "resident-wgc" or len(r["cells"]) != 60:
         fail("VENDOR_GRID")
     for stamp in r["times"]:
         sale_fresh(s, r["processId"], stamp)
@@ -26,9 +26,9 @@ def sale_board(s, target=[]):
         fail("VENDOR_GRID_UNCERTAIN")
     return r["cells"]
 
-def sale_park(s):
+def sale_park(s, delay=180):
     action.call(id="poe2/inventory-move", inputs=s["park"])
-    task.sleep(milliseconds=180)
+    task.sleep(milliseconds=delay)
 
 def sale_numeric(s, result, bounds, expected):
     e, m = result["evidence"], result["models"]
@@ -85,63 +85,145 @@ def sale_emit(s, phase, gold, price):
     payload = dict(phase=phase, capturedAt=s["at"])
     if s["batch"] != None:
         payload["batch"] = s["batch"]
+    if s.get("selectionIndex"):
+        payload["selectionIndex"] = s["selectionIndex"]
     if gold != None:
         payload.update(gold=gold,price=price)
     stream.emit(type="action.poe2.vendor-sale", payload=payload)
 
-def sell_one(a, covered=[], expected_name=None, batch=None):
-    item = a["item"]
+def sale_context(a, stamp=""):
     pid = a["expectedProcessId"]
-    direct = a["mode"] == "DIRECT"
-    apply = direct or a["mode"] == "APPLY"
-    if direct and a["confirmation"] != "SELL_ONE_FOR_GOLD":
-        fail("VENDOR_AUTHORIZATION")
-    s = {"pid":pid, "batch":batch, "at":a.get("reviewedAt",""), "park":dict(expectedProcessId=pid,x=2170,y=1170)}
-    row,col = item["inventoryRow"]-1,item["inventoryColumn"]-1
-    if batch != None and (not direct or batch["inventoryRow"] != row+1 or batch["inventoryColumn"] != col+1):
-        fail("VENDOR_BATCH_MISMATCH")
-    if row+item["height"]>5 or col+item["width"]>12:
-        fail("VENDOR_RECTANGLE")
-    dest = dict(expectedProcessId=pid,x=SALE_X[col],y=SALE_Y[row])
-    sale_park(s)
-    sale_shop(s)
-    area = [(row+y)*12+col+x for y in range(item["height"]) for x in range(item["width"])]
-    # Only the calling workflow can supply coverage from its own audit.
-    initial = sale_board(s, area + covered)
-    expected = list(initial)
-    for dy in range(item["height"]):
-        for dx in range(item["width"]):
-            i = (row+dy)*12+col+dx
-            if expected[i] not in ["OCCUPIED","UNKNOWN"]:
+    return dict(pid=pid, batch=None, at=stamp, park=dict(expectedProcessId=pid,x=2170,y=1170))
+
+def sale_plan_cells(s, items, baseline=None, covered=[]):
+    # Only an enclosing round can supply an in-memory, parked baseline.
+    points, selected = [], {}
+    for item in items:
+        row,col = item["inventoryRow"]-1,item["inventoryColumn"]-1
+        if row < 0 or col < 0 or row+item["height"]>5 or col+item["width"]>12:
+            fail("VENDOR_RECTANGLE")
+        points.append(dict(expectedProcessId=s["pid"],x=SALE_X[col],y=SALE_Y[row]))
+        for dy in range(item["height"]):
+            for dx in range(item["width"]):
+                i = (row+dy)*12+col+dx
+                if i in selected:
+                    fail("VENDOR_ITEM_OVERLAP")
+                selected[i] = True
+    if baseline == None:
+        sale_park(s)
+        sale_shop(s)
+        baseline = sale_board(s, selected)
+    expected = list(baseline)
+    for i,v in enumerate(baseline):
+        if i in selected:
+            if v not in ["OCCUPIED","UNKNOWN"]:
                 fail("VENDOR_ITEM_MISSING")
             expected[i] = "EMPTY"
-    before = None if direct else sale_balance(s)
-    if apply and not direct and (a["confirmation"] != "SELL_ONE_FOR_GOLD" or a["expectedGold"] != before):
-        fail("VENDOR_BALANCE_CHANGED")
-    sale_shop(s)
-    action.on_failure(id="poe2/inventory-move", inputs=s["park"])
+        elif v == "UNKNOWN" and i not in covered:
+            fail("VENDOR_GRID_UNCERTAIN")
+    return points,expected
+
+def sale_hover(s, item, dest, ms):
     action.call(id="poe2/inventory-move", inputs=dest)
-    task.sleep(milliseconds=220)
-    box = action.call(id="poe2/stash-footprint",inputs=dict(layout="BACKPACK",row=row+1,column=col+1,checkOrigin=True))
+    task.sleep(milliseconds=ms)
+    box = action.call(id="poe2/stash-footprint",inputs=dict(layout="BACKPACK",
+        row=item["inventoryRow"],column=item["inventoryColumn"],checkOrigin=True))
     sale_fresh(s,box["processId"],box["capturedAt"])
     if (box["width"],box["height"]) != (item["width"],item["height"]):
         fail("VENDOR_FOOTPRINT_CHANGED")
-    quote = None if direct else sale_offer(s, dest)
-    price = None if direct else quote[0]
-    if apply and not direct and a["expectedPrice"] != price:
+
+def sale_identity(dest, modifier, item, name=None):
+    copied = action.call(id="poe2/gear-copy", inputs=dict(dest,modifier=modifier))
+    if (copied["status"] != "FRESH" or copied["fingerprint"] != item["fingerprint"] or
+        (name != None and copied["fields"][2] != name)):
+        fail("VENDOR_ITEM_CHANGED")
+    return copied["fields"][2]
+
+def sale_difference(s, expected, released=None):
+    # One final raw frame, including uncertainty in the diagnostic diff.
+    cells = sale_board(s, range(60))
+    diff = ["R%dC%d:%s>%s" % (i//12+1,i%12+1,v[0],cells[i][0])
+            for i,v in enumerate(expected) if cells[i] != v]
+    if diff:
+        timing = "" if released == None else " capturedAt=%s releaseToCheckMs=%d" % (s["at"],task.elapsed_milliseconds()-released)
+        fail("VENDOR_BAG_DELTA expected>observed=%s%s" % (",".join(diff),timing))
+
+def sale_index(s, batches, i, standalone):
+    if batches:
+        s["batch"] = batches[i]
+    elif standalone:
+        s["selectionIndex"] = i+1
+
+def sell_direct(a, items, names=[], batches=[], baseline=None, covered=[], stamp=""):
+    # Resolve the entire order before dispatch. No intermediate observation
+    # or source copy may split the foreground-pinned gesture sequence.
+    standalone = a.get("mode") == "DIRECT_BATCH"
+    if a["confirmation"] != ("SELL_SELECTED_FOR_GOLD" if batches or standalone else "SELL_ONE_FOR_GOLD"):
+        fail("VENDOR_AUTHORIZATION")
+    if (not items or len(items)>12 or (not standalone and not batches and len(items)!=1) or
+        (batches and (len(items)!=len(batches) or len(items)!=len(names) or baseline==None))):
+        fail("VENDOR_BATCH_MISMATCH")
+    s = sale_context(a, stamp)
+    points, expected = sale_plan_cells(s, items, baseline, covered)
+    receipts = []
+    action.on_failure(id="poe2/inventory-move", inputs=s["park"])
+    for i,item in enumerate(items):
+        if batches and (batches[i]["saleIndex"]!=i+1 or batches[i]["inventoryRow"]!=item["inventoryRow"] or
+                        batches[i]["inventoryColumn"]!=item["inventoryColumn"]):
+            fail("VENDOR_BATCH_MISMATCH")
+        sale_hover(s,item,points[i],100)
+        name = sale_identity(points[i],a["modifier"],item,names[i] if batches else None)
+        if not name or len(list(name.codepoints()))>80:
+            fail("VENDOR_ITEM_NAME")
+        receipts.append(dict(item=item,name=name))
+    sale_shop(s)
+    action.clear_on_failure()
+    for i,point in enumerate(points):
+        if len(points)>1:
+            action.call(id="poe2/inventory-move",inputs=point)
+            task.sleep(milliseconds=50)
+        sale_index(s,batches,i,standalone)
+        sale_emit(s,"SALE_PENDING",None,None)
+        action.call(id="poe2/vendor-quick-click", inputs=dict(point,modifier=a["modifier"]))
+    # Request one fresh bag frame after the final gesture has settled.
+    # The last stock observation is a precondition, never a receipt.
+    released = task.elapsed_milliseconds()
+    sale_park(s,450 if len(points)>1 else 180)
+    sale_difference(s, expected, released)
+    for i,receipt in enumerate(receipts):
+        sale_index(s,batches,i,standalone)
+        sale_emit(s,"SOLD",None,None)
+        if not standalone:
+            receipt.update(processId=s["pid"],source="resident-wgc",mode="DIRECT",
+                           result="SOLD",modifier=a["modifier"],verifiedAt=s["at"])
+        if batches:
+            receipt["batch"] = batches[i]
+    return receipts,s["at"]
+
+def sell_quoted(a):
+    item = a["item"]
+    apply = a["mode"] == "APPLY"
+    s = sale_context(a,a.get("reviewedAt",""))
+    points,expected = sale_plan_cells(s,[item])
+    dest = points[0]
+    before = sale_balance(s)
+    if apply and (a["confirmation"] != "SELL_ONE_FOR_GOLD" or a["expectedGold"] != before):
+        fail("VENDOR_BALANCE_CHANGED")
+    sale_shop(s)
+    action.on_failure(id="poe2/inventory-move", inputs=s["park"])
+    sale_hover(s,item,dest,220)
+    quote = sale_offer(s, dest)
+    price = quote[0]
+    if apply and a["expectedPrice"] != price:
         fail("VENDOR_PRICE_CHANGED")
-    if not direct and before + price > 999999999:
+    if before + price > 999999999:
         fail("VENDOR_GOLD_RANGE")
     start = task.elapsed_milliseconds()
-    copy = action.call(id="poe2/gear-copy", inputs=dict(dest,modifier=a["modifier"]))
-    if (copy["status"] != "FRESH" or copy["fingerprint"] != item["fingerprint"] or
-        (expected_name != None and copy["fields"][2] != expected_name)):
-        fail("VENDOR_ITEM_CHANGED")
-    sale_shop(s, quote)
+    name = sale_identity(dest,a["modifier"],item)
+    sale_shop(s,quote)
     if task.elapsed_milliseconds()-start > 1500:
         fail("VENDOR_EXPIRED")
-    if not direct:
-        sale_emit(s,"QUOTE",before,price)
+    sale_emit(s,"QUOTE",before,price)
     action.clear_on_failure()
     if apply:
         sale_emit(s,"SALE_PENDING",before,price)
@@ -149,35 +231,26 @@ def sell_one(a, covered=[], expected_name=None, batch=None):
         task.sleep(milliseconds=450)
     sale_park(s)
     sale_shop(s)
-    after = None if direct else sale_balance(s)
-    if not direct and after != before+(price if apply else 0):
-        fail("VENDOR_GOLD_DELTA")
+    after = sale_balance(s)
     if apply:
-        previous = initial
-        for attempt in range(3):
-            if attempt:
-                task.sleep(milliseconds=200)
-                sale_shop(s)
-            current = sale_board(s, area + covered)
-            if current == expected:
-                break
-            # Never mask unrelated changes or the return of a cleared cell.
-            for i,v in enumerate(current):
-                if v != previous[i] and (i not in area or v != "EMPTY"):
-                    fail("VENDOR_BAG_DELTA")
-            previous = current
-        if current != expected:
-            fail("VENDOR_BAG_DELTA")
+        sale_difference(s,expected)
+    if after != before+(price if apply else 0):
+        fail("VENDOR_GOLD_DELTA")
     sale_shop(s)
     if apply:
         sale_emit(s,"SOLD",after,price)
-    receipt = dict(processId=pid, source="resident-wgc", mode=a["mode"], item=item,
-                result="SOLD" if apply else "QUOTED", name=copy["fields"][2],
-                modifier=a["modifier"], verifiedAt=s["at"])
-    if not direct:
-        receipt.update(price=price,goldBefore=before,goldAfter=after)
-    return receipt
+    return dict(processId=s["pid"],source="resident-wgc",mode=a["mode"],item=item,
+                result="SOLD" if apply else "QUOTED",name=name,modifier=a["modifier"],
+                verifiedAt=s["at"],price=price,goldBefore=before,goldAfter=after)
 
 def main(ctx):
     a = ctx.inputs
-    return dict(sell_one(a), openInvocationId=a["openInvocationId"], auditInvocationId=a["auditInvocationId"])
+    if a["mode"] == "DIRECT_BATCH":
+        sold,stamp = sell_direct(a,a["items"],stamp=a["reviewedAt"])
+        result = dict(processId=a["expectedProcessId"],source="resident-wgc",mode=a["mode"],
+                      result="SOLD",sold=sold,modifier=a["modifier"],verifiedAt=stamp)
+    elif a["mode"] == "DIRECT":
+        result = sell_direct(a,[a["item"]])[0][0]
+    else:
+        result = sell_quoted(a)
+    return dict(result, openInvocationId=a["openInvocationId"], auditInvocationId=a["auditInvocationId"])

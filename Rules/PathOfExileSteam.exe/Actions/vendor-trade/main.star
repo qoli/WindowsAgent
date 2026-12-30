@@ -19,7 +19,7 @@ def require_ui(s, expected):
 
 def wait_for(s, states):
     for attempt in range(6):
-        task.sleep(milliseconds=300)
+        task.sleep(milliseconds=150 if not attempt else 330)
         state = observe(s)["state"]
         if state in states:
             return state
@@ -93,11 +93,12 @@ def press(s, phase, point):
 def verify_dialogue(s, phase, first=None):
     word = "再會" if phase=="GOODBYE" else "購買或販賣物品"
     for attempt in range(6):
-        task.sleep(milliseconds=250)
         if first and phase!="CHECK":
             require_ui(s,"HUD")
             if observe(s)["state"] not in ["UNKNOWN","DIALOGUE"]:
                 fail("VENDOR_NOT_DIALOGUE")
+        else:
+            task.sleep(milliseconds=250)
         current = dialogue(s, word)
         if current and first:
             stable(first,current)
@@ -120,10 +121,8 @@ def close_shop(s):
 
 def goodbye(s):
     verify_dialogue(s,"GOODBYE")
-    task.sleep(milliseconds=600)
     for attempt in range(3):
-        if attempt:
-            task.sleep(milliseconds=200)
+        task.sleep(milliseconds=200 if not attempt else 400)
         require_ui(s,"HUD")
         state = observe(s)["state"]
         if state not in ["UNKNOWN","DIALOGUE"]:

@@ -164,6 +164,7 @@
       "properties": {
         "phase": {
           "enum": [
+            "BAG_FOOTPRINT",
             "BAG_PRECLICK",
             "BAG_PENDING",
             "BASELINE",

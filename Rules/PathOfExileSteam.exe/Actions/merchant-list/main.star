@@ -57,9 +57,9 @@ def bag_single_issue(cells,area):
 # End shared backpack evidence.
 
 def grid(s,source=False):
-    args=dict(expectedProcessId=s["pid"],layout="KEYBOARD",after=s["at"])
+    args=dict(expectedProcessId=s["pid"],layout="KEYBOARD_FRAME",after=s["at"])
     g=action.call(id="poe2/inventory-grid",inputs=args)
-    if g["source"]!="resident-wgc" or len(g["times"])!=6 or len(g["cells"])!=60 or (not source and "UNKNOWN" in g["cells"]):
+    if g["source"]!="resident-wgc" or len(g["times"])!=1 or len(g["cells"])!=60 or (not source and "UNKNOWN" in g["cells"]):
         fail("LIST_BAG_UNCERTAIN")
     for t in g["times"]:
         fresh(s,g["processId"],t)

@@ -44,12 +44,16 @@ def panel(s):
         fail("WITHDRAW_TABS_CHANGED")
     s["tabs"] = obs["tabCount"]
 
-def park(s, verify_panel=False):
+def park(s, verify_panel=False, burst=False):
     action.call(id="poe2/stash-move", inputs=s["footer"])
-    if verify_panel:
+    if burst:
+        # Fence both terminal grids with a page frame taken after settling.
+        task.sleep(milliseconds=450)
+        panel(s)
+    elif verify_panel:
         start = elapsed(s)
         panel(s)
-        remaining = 180 - (elapsed(s) - start)
+        remaining = 100 - (elapsed(s) - start)
         if remaining > 0:
             task.sleep(milliseconds=remaining)
     else:
@@ -67,7 +71,63 @@ def source(s, item):
     return {"expectedProcessId": s["pid"], "x": 23+pitch//2+(item["column"]-1)*pitch,
             "y": 168+(pitch+1)//2+(item["row"]-1)*pitch}
 
-def board(s):
+def bag_frame(s):
+    cells = sweep(s, action.call(id="poe2/inventory-grid", inputs=dict(
+        layout="KEYBOARD_FRAME", expectedProcessId=s["pid"], after=s["stamp"])), 1)["cells"]
+    if len(cells) != 60:
+        fail("WITHDRAW_INCOMPLETE_BAG")
+    return cells
+
+def baseline_coverage(s, bag, delivered):
+    # Only on entry, before any click. Never grant a caller-provided exception.
+    owned, covered, tried = {}, {}, {}
+    for item in delivered:
+        start = (item["inventoryRow"]-1)*12+item["inventoryColumn"]-1
+        for j in rectangle(start,12,item["width"],item["height"]):
+            if j in owned or bag[j] == "EMPTY":
+                fail("WITHDRAW_BASELINE_CONFLICT")
+            owned[j] = (start,item)
+    for i,value in enumerate(bag):
+        if value != "UNKNOWN" or i in covered:
+            continue
+        # A previous delivery pins the only possible origin. Otherwise
+        # inspect occupied upper-left candidates within the 2x4 envelope.
+        first, prior = owned.get(i, (None,None))
+        origins = [first] if prior else [i-y*12-x for y in range(min(3,i//12)+1)
+            for x in range(min(1,i%12)+1) if bag[i-y*12-x]=="OCCUPIED"]
+        for j in origins:
+            if j in tried or j in covered or (not prior and j in owned):
+                continue
+            if len(tried)>=12:
+                break
+            tried[j] = True
+            row,col = j//12,j%12
+            point = dict(expectedProcessId=s["pid"],x=BAG_X[col],y=BAG_Y[row])
+            action.call(id="poe2/inventory-move",inputs=point)
+            task.sleep(milliseconds=160)
+            box = action.call(id="poe2/stash-footprint",inputs=dict(
+                layout="BACKPACK",row=row+1,column=col+1,checkOrigin=True))
+            fresh(s,box,box["capturedAt"])
+            w,h = box["width"],box["height"]
+            if not w or not h or col+w>12 or row+h>5:
+                continue
+            area = rectangle(j,12,w,h)
+            if i not in area or (prior and (w,h)!=(prior["width"],prior["height"])):
+                continue
+            if any([bag[k]=="EMPTY" or k in covered or (k in owned and owned[k][0]!=j) for k in area]):
+                break
+            copy = action.call(id="poe2/gear-copy",inputs=dict(point,modifier=s["modifier"]))
+            if copy["status"]!="FRESH" or (prior and copy["fingerprint"]!=prior["fingerprint"]):
+                break
+            for k in area:
+                covered[k] = True
+            event(s,"BAG_FOOTPRINT",dict(inventoryRow=row+1,inventoryColumn=col+1))
+            break
+        if i not in covered:
+            break
+    return covered
+
+def board(s, delivered=None):
     n = s["size"]
     slots = []
     codes = {"E":"EMPTY","O":"OCCUPIED","U":"UNKNOWN"}
@@ -96,26 +156,27 @@ def board(s):
     scanned = elapsed(s)
     bag = []
     if s["mode"] == "WITHDRAW":
-        bag = sweep(s, action.call(id="poe2/inventory-grid", inputs=dict(
-            layout="KEYBOARD_FRAME", expectedProcessId=s["pid"], after=s["stamp"])), 1)["cells"]
-        if len(bag) != 60:
-            fail("WITHDRAW_INCOMPLETE_BAG")
-        # Retain raw UNKNOWN for stable comparisons. Only a complete, newly
-        # changed rectangle can proceed to the destination hover and copy.
+        bag = bag_frame(s)
+        covered = {}
+        if delivered != None and "UNKNOWN" in bag:
+            panel(s)
+            action.on_failure(id="poe2/stash-move", inputs=s["footer"])
+            covered = baseline_coverage(s,bag,delivered)
+            park(s)
+            action.clear_on_failure()
+            if bag_frame(s) != bag:
+                fail("WITHDRAW_BASELINE_CHANGED")
+        # A new uncertain cell can only participate in a complete gain.
+        # Its actual origin, dimensions and contents must still be proved.
         before = s.get("bag", [])
-        changed = [i for i in range(60) if before and before[i] != bag[i]]
-        pending = s.get("pending")
-        candidate = []
-        if pending and changed:
-            w,h = pending["width"],pending["height"]
-            if changed[0]%12+w <= 12 and changed[0]//12+h <= 5 and changed == rectangle(changed[0],12,w,h):
-                candidate = changed
+        gained = [i for i,v in enumerate(bag) if before and before[i]=="EMPTY" and v!="EMPTY"]
         for i,v in enumerate(bag):
-            if v != "UNKNOWN" or (before and before[i] == v) or i in candidate:
+            if v!="UNKNOWN" or i in covered or (before and before[i]==v):
                 continue
-            phase = "BAG_PENDING" if s.get("pending") else "BAG_PRECLICK"
-            cell = dict(s.get("pending", {}), inventoryRow=i//12+1, inventoryColumn=i%12+1)
-            event(s, phase, cell)
+            if i in gained and len(gained)==s.get("expectedGain"):
+                continue
+            phase = "BAG_PENDING" if "expectedGain" in s else "BAG_PRECLICK"
+            event(s,phase,dict(inventoryRow=i//12+1,inventoryColumn=i%12+1))
             fail("WITHDRAW_BAG_UNCERTAIN: %s R%dC%d" % (phase, i//12+1, i%12+1))
     bag_done = elapsed(s)
     panel(s)
@@ -310,82 +371,60 @@ def check_source(s, req, phase):
         s["neighbors"][key] = proof["neighbor"]
     return proof["start"]
 
-def locate(before, after, req):
-    changed = [i for i in range(60) if before[i] != after[i]]
-    w, h = req["width"], req["height"]
-    if len(changed) != w*h or any([before[i] != "EMPTY" or after[i] not in ["OCCUPIED","UNKNOWN"] for i in changed]):
-        fail("WITHDRAW_BAG_DELTA")
-    dst = changed[0]
-    if dst%12+w > 12 or dst//12+h > 5 or changed != rectangle(dst, 12, w, h):
-        fail("WITHDRAW_BAG_SHAPE")
-    receipt = {k:v for k,v in req.items() if k != "itemName"}
-    return dict(receipt, inventoryRow=dst//12+1, inventoryColumn=dst%12+1)
-
 def require_fresh_source(s, start):
     age = elapsed(s)-start
     if age < 0 or age > 1500:
         fail("WITHDRAW_SOURCE_EXPIRED ageMs=%d at=%s" % (age, s["stamp"]))
 
-def transfer(s, req, area):
-    event(s, "CHECK_SOURCE", req)
+def map_deliveries(s, requests, bag):
+    # The game chooses placement. The first unclaimed new cell in row-major
+    # order is the top-left corner of an unclaimed rectangular footprint.
+    gained = {}
+    for i,value in enumerate(bag):
+        if value == s["bag"][i]:
+            continue
+        if s["bag"][i] != "EMPTY" or value not in ["OCCUPIED","UNKNOWN"]:
+            fail("WITHDRAW_BAG_DELTA R%dC%d" % (i//12+1,i%12+1))
+        gained[i] = True
+    if len(gained) != s["expectedGain"]:
+        fail("WITHDRAW_BAG_DELTA expected=%d actual=%d" % (s["expectedGain"],len(gained)))
+    unmatched = {}
+    for i,req in enumerate(requests):
+        unmatched.setdefault(req["fingerprint"],[]).append(i)
+    measured = [None]*len(requests)
     action.on_failure(id="poe2/stash-move", inputs=s["footer"])
-    start = check_source(s, req, "CHECK_SOURCE")
-    require_fresh_source(s, start)
-    # No retry or compensating input while the click outcome is uncertain.
-    action.clear_on_failure()
-    s["pending"] = req
-    event(s, "QUICK_CLICK", req)
-    require_fresh_source(s, start)
-    action.call(id="poe2/withdraw-item", inputs=dict(source(s, req), modifier=s["modifier"]))
-    park(s, True)
-    expected = list(s["stash"])
-    for i in area:
-        expected[i] = "EMPTY"
-    last_delivery = None
-    removed = False
-    for attempt in range(3):
-        if attempt:
-            task.sleep(milliseconds=200)
-        stash, bag = board(s)
-        if stash != expected and (removed or stash != s["stash"]):
-            fail("WITHDRAW_STASH_DELTA")
-        removed = stash == expected
-        if last_delivery != None and last_delivery != bag:
-            fail("WITHDRAW_BAG_DELTA")
-        if bag != s["bag"]:
-            last_delivery = bag
-            moved = locate(s["bag"], bag, req)
-            if stash == expected:
-                break
-    if stash != expected:
-        fail("WITHDRAW_STASH_DELTA")
-    if bag == s["bag"]:
+    for dst in range(60):
+        if dst not in gained:
+            continue
+        row,col = dst//12,dst%12
+        event(s,"CHECK_DESTINATION",dict(inventoryRow=row+1,inventoryColumn=col+1))
+        point = dict(expectedProcessId=s["pid"],x=BAG_X[col],y=BAG_Y[row])
+        action.call(id="poe2/inventory-move",inputs=point)
+        task.sleep(milliseconds=90)
+        copied = action.call(id="poe2/gear-copy",inputs=dict(point,modifier=s["modifier"]))
+        if copied["status"]!="FRESH" or not unmatched.get(copied["fingerprint"]):
+            fail("WITHDRAW_DESTINATION_MISMATCH R%dC%d" % (row+1,col+1))
+        index = unmatched[copied["fingerprint"]].pop(0)
+        req = requests[index]
+        w,h = req["width"],req["height"]
+        area = rectangle(dst,12,w,h)
+        if col+w>12 or row+h>5 or any([k not in gained for k in area]):
+            fail("WITHDRAW_BAG_SHAPE R%dC%d" % (row+1,col+1))
+        if any([bag[k]=="UNKNOWN" for k in area]):
+            box = action.call(id="poe2/stash-footprint",inputs=dict(
+                layout="BACKPACK",row=row+1,column=col+1,checkOrigin=True))
+            fresh(s,box,box["capturedAt"])
+            if (box["width"],box["height"]) != (w,h):
+                fail("WITHDRAW_DESTINATION_SHAPE R%dC%d" % (row+1,col+1))
+        for k in area:
+            gained.pop(k)
+        receipt = {k:v for k,v in req.items() if k!="itemName"}
+        measured[index] = dict(receipt,inventoryRow=row+1,inventoryColumn=col+1)
+    if gained or None in measured:
         fail("WITHDRAW_BAG_DELTA")
-    event(s, "CHECK_DESTINATION", moved)
-    dest = {"expectedProcessId": s["pid"], "x": BAG_X[moved["inventoryColumn"]-1], "y": BAG_Y[moved["inventoryRow"]-1]}
-    action.on_failure(id="poe2/stash-move", inputs=s["footer"])
-    action.call(id="poe2/inventory-move", inputs=dest)
-    task.sleep(milliseconds=160)
-    if any([bag[i] == "UNKNOWN" for i in range(60) if s["bag"][i] != bag[i]]):
-        box = action.call(id="poe2/stash-footprint", inputs=dict(layout="BACKPACK",
-            row=moved["inventoryRow"], column=moved["inventoryColumn"], checkOrigin=True))
-        fresh(s,box,box["capturedAt"])
-        if (box["width"],box["height"]) != (req["width"],req["height"]):
-            fail("WITHDRAW_DESTINATION_SHAPE")
-    copied = action.call(id="poe2/gear-copy", inputs=dict(dest, modifier=s["modifier"]))
-    if copied["status"] != "FRESH" or copied["fingerprint"] != req["fingerprint"]:
-        fail("WITHDRAW_DESTINATION_MISMATCH")
-    park(s)
+    park(s,True)
     action.clear_on_failure()
-    s["stash"], s["bag"] = stash, bag
-    unchanged(s)
-    s["done"] += 1
-    s.pop("pending")
-    if "batch" in s:
-        s["batch"] = dict(s["batch"], inventoryRow=moved["inventoryRow"], inventoryColumn=moved["inventoryColumn"])
-        moved["batch"] = s["batch"]
-    event(s, "ITEM_VERIFIED", moved)
-    return moved
+    return measured
 
 def resolve(s, entries):
     # Exact coordinates skip page review. A single guard may require its immediate neighbor.
@@ -421,8 +460,14 @@ def preflight(s, args):
     room(s["bag"], requests)
     # A stale later request must block the first click as well.
     action.on_failure(id="poe2/stash-move", inputs=s["footer"])
+    shapes = {}
     for req in requests:
-        check_source(s, req, "PREFLIGHT")
+        shape = (req["width"],req["height"])
+        if shapes.setdefault(req["fingerprint"],shape) != shape:
+            fail("WITHDRAW_FINGERPRINT_SHAPE")
+        start = check_source(s,req,"PREFLIGHT")
+        if len(requests)>1:
+            require_fresh_source(s,start)
     park(s)
     action.clear_on_failure()
     unchanged(s)
@@ -431,18 +476,61 @@ def preflight(s, args):
 
 def withdraw(s, args, units):
     requests, areas = preflight(s, args)
-    if units and len(units) != len(requests):
-        fail("WITHDRAW_BATCH_MISMATCH")
-    moved = []
-    for i, req in enumerate(requests):
-        room(s["bag"], requests[i:])
-        if units:
-            s["batch"] = dict(units[i], tabIndex=s["index"], sourceRow=req["row"], sourceColumn=req["column"])
-        moved.append(transfer(s, req, areas[i]))
-    event(s, "VERIFIED")
-    return {"result": "VERIFIED", "items": moved, "verified": s["done"]}
+    return take_checked(s, requests, areas, units)
 
-def begin_withdrawal(args, after=""):
+def take_checked(s, requests, areas, units, revisit=False):
+    if not requests or len(areas)!=len(requests) or (units and len(units)!=len(requests)):
+        fail("WITHDRAW_BATCH_MISMATCH")
+    expected = list(s["stash"])
+    s["expectedGain"] = 0
+    for area in areas:
+        s["expectedGain"] += len(area)
+        for cell in area:
+            expected[cell] = "EMPTY"
+    # A return from another tab invalidates the original hovers. A single
+    # targeted transfer retains its immediate source and neighbour proof.
+    single = len(requests)==1
+    if revisit or single or s["neighbors"]:
+        action.on_failure(id="poe2/stash-move", inputs=s["footer"])
+        for req in requests:
+            event(s,"CHECK_SOURCE",req)
+            start = check_source(s,req,"CHECK_SOURCE")
+            require_fresh_source(s,start)
+        if not single:
+            panel(s)
+        action.clear_on_failure()
+    # All items were checked before the first mutation. No per-item board
+    # reads, post-click parking or inferred placement inside this burst.
+    origins = []
+    for i,req in enumerate(requests):
+        point = source(s,req)
+        if not single:
+            start = elapsed(s)
+            action.call(id="poe2/stash-move",inputs=point)
+            task.sleep(milliseconds=50)
+        if units:
+            s["batch"] = dict(units[i],tabIndex=s["index"],sourceRow=req["row"],sourceColumn=req["column"])
+            origins.append(s["batch"])
+        event(s,"QUICK_CLICK",req)
+        require_fresh_source(s,start)
+        action.call(id="poe2/withdraw-item",inputs=dict(point,modifier=s["modifier"]))
+    park(s,True,burst=not single)
+    stash,bag = board(s)
+    if stash!=expected:
+        fail("WITHDRAW_STASH_DELTA cells=%s" % [i+1 for i,v in enumerate(stash) if v!=expected[i]])
+    measured = map_deliveries(s,requests,bag)
+    s["stash"],s["bag"] = stash,bag
+    s.pop("expectedGain")
+    for i,moved in enumerate(measured):
+        if units:
+            s["batch"] = dict(origins[i],inventoryRow=moved["inventoryRow"],inventoryColumn=moved["inventoryColumn"])
+            moved["batch"] = s["batch"]
+        s["done"] += 1
+        event(s,"ITEM_VERIFIED",moved)
+    event(s,"VERIFIED")
+    return dict(result="VERIFIED",items=measured,verified=s["done"])
+
+def begin_withdrawal(args, after="", delivered=[]):
     pid = args["expectedProcessId"]
     s = {"neighbors": {}, "started": task.elapsed_milliseconds(), "pid": pid, "mode": args["mode"], "layout": args["layout"], "index": args["tabIndex"],
          "size": 24 if args["layout"] == "QUAD" else 12, "modifier": args["modifier"],
@@ -454,7 +542,8 @@ def begin_withdrawal(args, after=""):
     panel(s)
     event(s, "BASELINE")
     park(s)
-    s["stash"], s["bag"] = board(s)
+    strict = "requireEmptyAfter" in args or "preserveBagAfter" in args
+    s["stash"], s["bag"] = board(s, None if strict else delivered)
     if "requireEmptyAfter" in args:
         if s["bag"]!=["EMPTY"]*60:
             fail("WITHDRAW_BAG_NOT_EMPTY")
@@ -488,11 +577,11 @@ def audit_fresh(s, r, t):
     s["at"] = t
 
 def audit_grid(s):
-    args = dict(layout="KEYBOARD", expectedProcessId=s["pid"])
+    args = dict(layout="KEYBOARD_FRAME", expectedProcessId=s["pid"])
     if s["at"]:
         args["after"] = s["at"]
     r = action.call(id="poe2/inventory-grid", inputs=args)
-    if len(r["times"]) != 6 or r["source"] != "resident-wgc" or len(r["cells"]) != 60:
+    if len(r["times"]) != 1 or r["source"] != "resident-wgc" or len(r["cells"]) != 60:
         fail("AUDIT_GRID")
     for t in r["times"]:
         audit_fresh(s,r,t)
@@ -594,8 +683,8 @@ def sale_shop(s, quote=None):
 
 def sale_board(s, target=[]):
     r = action.call(id="poe2/inventory-grid", inputs=dict(
-        layout="KEYBOARD", expectedProcessId=s["pid"], after=s["at"]))
-    if len(r["times"]) != 6 or r["source"] != "resident-wgc" or len(r["cells"]) != 60:
+        layout="KEYBOARD_FRAME", expectedProcessId=s["pid"], after=s["at"]))
+    if len(r["times"]) != 1 or r["source"] != "resident-wgc" or len(r["cells"]) != 60:
         fail("VENDOR_GRID")
     for stamp in r["times"]:
         sale_fresh(s, r["processId"], stamp)
@@ -603,9 +692,9 @@ def sale_board(s, target=[]):
         fail("VENDOR_GRID_UNCERTAIN")
     return r["cells"]
 
-def sale_park(s):
+def sale_park(s, delay=180):
     action.call(id="poe2/inventory-move", inputs=s["park"])
-    task.sleep(milliseconds=180)
+    task.sleep(milliseconds=delay)
 
 def sale_numeric(s, result, bounds, expected):
     e, m = result["evidence"], result["models"]
@@ -662,63 +751,145 @@ def sale_emit(s, phase, gold, price):
     payload = dict(phase=phase, capturedAt=s["at"])
     if s["batch"] != None:
         payload["batch"] = s["batch"]
+    if s.get("selectionIndex"):
+        payload["selectionIndex"] = s["selectionIndex"]
     if gold != None:
         payload.update(gold=gold,price=price)
     stream.emit(type="action.poe2.vendor-sale", payload=payload)
 
-def sell_one(a, covered=[], expected_name=None, batch=None):
-    item = a["item"]
+def sale_context(a, stamp=""):
     pid = a["expectedProcessId"]
-    direct = a["mode"] == "DIRECT"
-    apply = direct or a["mode"] == "APPLY"
-    if direct and a["confirmation"] != "SELL_ONE_FOR_GOLD":
-        fail("VENDOR_AUTHORIZATION")
-    s = {"pid":pid, "batch":batch, "at":a.get("reviewedAt",""), "park":dict(expectedProcessId=pid,x=2170,y=1170)}
-    row,col = item["inventoryRow"]-1,item["inventoryColumn"]-1
-    if batch != None and (not direct or batch["inventoryRow"] != row+1 or batch["inventoryColumn"] != col+1):
-        fail("VENDOR_BATCH_MISMATCH")
-    if row+item["height"]>5 or col+item["width"]>12:
-        fail("VENDOR_RECTANGLE")
-    dest = dict(expectedProcessId=pid,x=SALE_X[col],y=SALE_Y[row])
-    sale_park(s)
-    sale_shop(s)
-    area = [(row+y)*12+col+x for y in range(item["height"]) for x in range(item["width"])]
-    # Only the calling workflow can supply coverage from its own audit.
-    initial = sale_board(s, area + covered)
-    expected = list(initial)
-    for dy in range(item["height"]):
-        for dx in range(item["width"]):
-            i = (row+dy)*12+col+dx
-            if expected[i] not in ["OCCUPIED","UNKNOWN"]:
+    return dict(pid=pid, batch=None, at=stamp, park=dict(expectedProcessId=pid,x=2170,y=1170))
+
+def sale_plan_cells(s, items, baseline=None, covered=[]):
+    # Only an enclosing round can supply an in-memory, parked baseline.
+    points, selected = [], {}
+    for item in items:
+        row,col = item["inventoryRow"]-1,item["inventoryColumn"]-1
+        if row < 0 or col < 0 or row+item["height"]>5 or col+item["width"]>12:
+            fail("VENDOR_RECTANGLE")
+        points.append(dict(expectedProcessId=s["pid"],x=SALE_X[col],y=SALE_Y[row]))
+        for dy in range(item["height"]):
+            for dx in range(item["width"]):
+                i = (row+dy)*12+col+dx
+                if i in selected:
+                    fail("VENDOR_ITEM_OVERLAP")
+                selected[i] = True
+    if baseline == None:
+        sale_park(s)
+        sale_shop(s)
+        baseline = sale_board(s, selected)
+    expected = list(baseline)
+    for i,v in enumerate(baseline):
+        if i in selected:
+            if v not in ["OCCUPIED","UNKNOWN"]:
                 fail("VENDOR_ITEM_MISSING")
             expected[i] = "EMPTY"
-    before = None if direct else sale_balance(s)
-    if apply and not direct and (a["confirmation"] != "SELL_ONE_FOR_GOLD" or a["expectedGold"] != before):
-        fail("VENDOR_BALANCE_CHANGED")
-    sale_shop(s)
-    action.on_failure(id="poe2/inventory-move", inputs=s["park"])
+        elif v == "UNKNOWN" and i not in covered:
+            fail("VENDOR_GRID_UNCERTAIN")
+    return points,expected
+
+def sale_hover(s, item, dest, ms):
     action.call(id="poe2/inventory-move", inputs=dest)
-    task.sleep(milliseconds=220)
-    box = action.call(id="poe2/stash-footprint",inputs=dict(layout="BACKPACK",row=row+1,column=col+1,checkOrigin=True))
+    task.sleep(milliseconds=ms)
+    box = action.call(id="poe2/stash-footprint",inputs=dict(layout="BACKPACK",
+        row=item["inventoryRow"],column=item["inventoryColumn"],checkOrigin=True))
     sale_fresh(s,box["processId"],box["capturedAt"])
     if (box["width"],box["height"]) != (item["width"],item["height"]):
         fail("VENDOR_FOOTPRINT_CHANGED")
-    quote = None if direct else sale_offer(s, dest)
-    price = None if direct else quote[0]
-    if apply and not direct and a["expectedPrice"] != price:
+
+def sale_identity(dest, modifier, item, name=None):
+    copied = action.call(id="poe2/gear-copy", inputs=dict(dest,modifier=modifier))
+    if (copied["status"] != "FRESH" or copied["fingerprint"] != item["fingerprint"] or
+        (name != None and copied["fields"][2] != name)):
+        fail("VENDOR_ITEM_CHANGED")
+    return copied["fields"][2]
+
+def sale_difference(s, expected, released=None):
+    # One final raw frame, including uncertainty in the diagnostic diff.
+    cells = sale_board(s, range(60))
+    diff = ["R%dC%d:%s>%s" % (i//12+1,i%12+1,v[0],cells[i][0])
+            for i,v in enumerate(expected) if cells[i] != v]
+    if diff:
+        timing = "" if released == None else " capturedAt=%s releaseToCheckMs=%d" % (s["at"],task.elapsed_milliseconds()-released)
+        fail("VENDOR_BAG_DELTA expected>observed=%s%s" % (",".join(diff),timing))
+
+def sale_index(s, batches, i, standalone):
+    if batches:
+        s["batch"] = batches[i]
+    elif standalone:
+        s["selectionIndex"] = i+1
+
+def sell_direct(a, items, names=[], batches=[], baseline=None, covered=[], stamp=""):
+    # Resolve the entire order before dispatch. No intermediate observation
+    # or source copy may split the foreground-pinned gesture sequence.
+    standalone = a.get("mode") == "DIRECT_BATCH"
+    if a["confirmation"] != ("SELL_SELECTED_FOR_GOLD" if batches or standalone else "SELL_ONE_FOR_GOLD"):
+        fail("VENDOR_AUTHORIZATION")
+    if (not items or len(items)>12 or (not standalone and not batches and len(items)!=1) or
+        (batches and (len(items)!=len(batches) or len(items)!=len(names) or baseline==None))):
+        fail("VENDOR_BATCH_MISMATCH")
+    s = sale_context(a, stamp)
+    points, expected = sale_plan_cells(s, items, baseline, covered)
+    receipts = []
+    action.on_failure(id="poe2/inventory-move", inputs=s["park"])
+    for i,item in enumerate(items):
+        if batches and (batches[i]["saleIndex"]!=i+1 or batches[i]["inventoryRow"]!=item["inventoryRow"] or
+                        batches[i]["inventoryColumn"]!=item["inventoryColumn"]):
+            fail("VENDOR_BATCH_MISMATCH")
+        sale_hover(s,item,points[i],100)
+        name = sale_identity(points[i],a["modifier"],item,names[i] if batches else None)
+        if not name or len(list(name.codepoints()))>80:
+            fail("VENDOR_ITEM_NAME")
+        receipts.append(dict(item=item,name=name))
+    sale_shop(s)
+    action.clear_on_failure()
+    for i,point in enumerate(points):
+        if len(points)>1:
+            action.call(id="poe2/inventory-move",inputs=point)
+            task.sleep(milliseconds=50)
+        sale_index(s,batches,i,standalone)
+        sale_emit(s,"SALE_PENDING",None,None)
+        action.call(id="poe2/vendor-quick-click", inputs=dict(point,modifier=a["modifier"]))
+    # Request one fresh bag frame after the final gesture has settled.
+    # The last stock observation is a precondition, never a receipt.
+    released = task.elapsed_milliseconds()
+    sale_park(s,450 if len(points)>1 else 180)
+    sale_difference(s, expected, released)
+    for i,receipt in enumerate(receipts):
+        sale_index(s,batches,i,standalone)
+        sale_emit(s,"SOLD",None,None)
+        if not standalone:
+            receipt.update(processId=s["pid"],source="resident-wgc",mode="DIRECT",
+                           result="SOLD",modifier=a["modifier"],verifiedAt=s["at"])
+        if batches:
+            receipt["batch"] = batches[i]
+    return receipts,s["at"]
+
+def sell_quoted(a):
+    item = a["item"]
+    apply = a["mode"] == "APPLY"
+    s = sale_context(a,a.get("reviewedAt",""))
+    points,expected = sale_plan_cells(s,[item])
+    dest = points[0]
+    before = sale_balance(s)
+    if apply and (a["confirmation"] != "SELL_ONE_FOR_GOLD" or a["expectedGold"] != before):
+        fail("VENDOR_BALANCE_CHANGED")
+    sale_shop(s)
+    action.on_failure(id="poe2/inventory-move", inputs=s["park"])
+    sale_hover(s,item,dest,220)
+    quote = sale_offer(s, dest)
+    price = quote[0]
+    if apply and a["expectedPrice"] != price:
         fail("VENDOR_PRICE_CHANGED")
-    if not direct and before + price > 999999999:
+    if before + price > 999999999:
         fail("VENDOR_GOLD_RANGE")
     start = task.elapsed_milliseconds()
-    copy = action.call(id="poe2/gear-copy", inputs=dict(dest,modifier=a["modifier"]))
-    if (copy["status"] != "FRESH" or copy["fingerprint"] != item["fingerprint"] or
-        (expected_name != None and copy["fields"][2] != expected_name)):
-        fail("VENDOR_ITEM_CHANGED")
-    sale_shop(s, quote)
+    name = sale_identity(dest,a["modifier"],item)
+    sale_shop(s,quote)
     if task.elapsed_milliseconds()-start > 1500:
         fail("VENDOR_EXPIRED")
-    if not direct:
-        sale_emit(s,"QUOTE",before,price)
+    sale_emit(s,"QUOTE",before,price)
     action.clear_on_failure()
     if apply:
         sale_emit(s,"SALE_PENDING",before,price)
@@ -726,34 +897,17 @@ def sell_one(a, covered=[], expected_name=None, batch=None):
         task.sleep(milliseconds=450)
     sale_park(s)
     sale_shop(s)
-    after = None if direct else sale_balance(s)
-    if not direct and after != before+(price if apply else 0):
-        fail("VENDOR_GOLD_DELTA")
+    after = sale_balance(s)
     if apply:
-        previous = initial
-        for attempt in range(3):
-            if attempt:
-                task.sleep(milliseconds=200)
-                sale_shop(s)
-            current = sale_board(s, area + covered)
-            if current == expected:
-                break
-            # Never mask unrelated changes or the return of a cleared cell.
-            for i,v in enumerate(current):
-                if v != previous[i] and (i not in area or v != "EMPTY"):
-                    fail("VENDOR_BAG_DELTA")
-            previous = current
-        if current != expected:
-            fail("VENDOR_BAG_DELTA")
+        sale_difference(s,expected)
+    if after != before+(price if apply else 0):
+        fail("VENDOR_GOLD_DELTA")
     sale_shop(s)
     if apply:
         sale_emit(s,"SOLD",after,price)
-    receipt = dict(processId=pid, source="resident-wgc", mode=a["mode"], item=item,
-                result="SOLD" if apply else "QUOTED", name=copy["fields"][2],
-                modifier=a["modifier"], verifiedAt=s["at"])
-    if not direct:
-        receipt.update(price=price,goldBefore=before,goldAfter=after)
-    return receipt
+    return dict(processId=s["pid"],source="resident-wgc",mode=a["mode"],item=item,
+                result="SOLD" if apply else "QUOTED",name=name,modifier=a["modifier"],
+                verifiedAt=s["at"],price=price,goldBefore=before,goldAfter=after)
 
 # Parent owns the only invocation. Every stage uses the pinned PID and Rule.
 def stage(name, count, round_index):
@@ -823,6 +977,7 @@ def sell_round(a, plan, round_index=0, after=""):
     # A conflict on a later tab must block the first transfer. Pin resolved
     # identities and recheck them on return. Never reuse a prior hover.
     plans = {}
+    previous_bag = None
     if len(pages) > 1:
         stage("PREFLIGHT",0, round_index)
         pending = []
@@ -830,15 +985,18 @@ def sell_round(a, plan, round_index=0, after=""):
             panel, stamp = select_page(panel,index,stamp)
             request = withdrawal(panel,modifier,entries)
             state = begin_withdrawal(request, stamp)
-            sources,_ = preflight(state,request)
-            plans[index] = (panel["layout"],sources)
+            if previous_bag != None and state["bag"] != previous_bag:
+                fail("SALE_BAG_CHANGED")
+            previous_bag = state["bag"]
+            sources,areas = preflight(state,request)
+            plans[index] = (panel["layout"],sources,state["stash"],state["neighbors"],areas)
             pending.extend(sources)
             stamp = state["stamp"]
         room(state["bag"],pending)
     stage("WITHDRAW",0, round_index)
     for index,entries in pages.items():
         panel, stamp = select_page(panel,index,stamp)
-        layout,sources = plans.get(index,(panel["layout"],entries))
+        layout,sources = plans[index][:2] if index in plans else (panel["layout"],entries)
         if layout != panel["layout"]:
             fail("SALE_TAB")
         # Tab grouping changes execution order. Keep the original selection
@@ -850,7 +1008,22 @@ def sell_round(a, plan, round_index=0, after=""):
                 if round_index:
                     units[-1]["roundIndex"] = round_index
                 names.append(entry["itemName"])
-        moved = withdraw_page(withdrawal(panel,modifier,sources), stamp, units)
+        request = withdrawal(panel,modifier,sources)
+        state = begin_withdrawal(request,stamp,targets)
+        if previous_bag != None and state["bag"] != previous_bag:
+            fail("SALE_BAG_CHANGED")
+        if index in plans:
+            expected,neighbors,areas = plans[index][2:]
+            if state["stash"] != expected:
+                fail("WITHDRAW_BOARD_CHANGED")
+            state["neighbors"] = neighbors
+            event(state,"READY")
+            room(state["bag"],sources)
+            result = take_checked(state,sources,areas,units,revisit=True)
+        else:
+            result = withdraw(state,request,units)
+        moved = dict(result,verifiedAt=state["stamp"])
+        previous_bag = state["bag"]
         if moved["result"] != "VERIFIED" or moved["verifiedAt"][:-1] <= stamp[:-1]:
             fail("SALE_WITHDRAW")
         stamp = moved["verifiedAt"]
@@ -869,49 +1042,53 @@ def sell_round(a, plan, round_index=0, after=""):
     if shop["processId"] != pid or shop["mode"] != "OPEN" or shop["state"] != "SHOP" or shop["verifiedAt"][:-1] <= hud["capturedAt"][:-1]:
         fail("SALE_SHOP")
     stage("AUDIT",0, round_index)
-    audit = audit_backpack(dict(expectedProcessId=pid,modifier=modifier), shop["verifiedAt"])
-    if audit["verifiedAt"][:-1] <= shop["verifiedAt"][:-1]:
-        fail("SALE_STALE_AUDIT")
-    seen = {}
-    for name,target in zip(names,targets):
-        pos = (target["inventoryRow"],target["inventoryColumn"])
-        matches = [v for v in audit["items"] if (v["inventoryRow"],v["inventoryColumn"]) == pos]
-        reason = ""
-        if pos in seen or len(matches)>1:
-            reason = "DUPLICATE"
-        elif not matches:
-            gaps = [v["reason"] for v in audit["unresolved"] if (v["inventoryRow"],v["inventoryColumn"]) == pos]
-            reason = gaps[0] if gaps else "MISSING"
-        elif matches[0]["name"] != name:
-            reason = "NAME"
-        elif matches[0]["fingerprint"] != target["fingerprint"]:
-            reason = "FINGERPRINT"
-        elif (matches[0]["width"],matches[0]["height"]) != (target["width"],target["height"]):
-            reason = "SIZE"
-        if reason:
-            fail("SALE_TARGET_CHANGED origin=R%dC%d expected=%dx%d reason=%s" % (
-                pos[0],pos[1],target["width"],target["height"],reason))
-        seen[pos] = True
-    # Retain only uncertain cells actually covered by a verified hover/copy.
-    covered = [i for i,v in enumerate(audit["cells"]) if v=="UNKNOWN" and audit["occupancy"][i]=="OCCUPIED"]
-    if full:
-        if audit["result"] != "COMPLETE" or len(audit["items"]) != count or "EMPTY" in audit["cells"]:
-            fail("SALE_NOT_FULL")
-        # Each audited footprint is in bounds and non-overlapping.
-        stage("FULL_BAG",0, round_index)
-    sold = []
-    stamp = audit["verifiedAt"]
-    for name, target, batch in zip(names, targets, batches):
-        stage("SELL",len(sold), round_index)
-        result = sell_one(dict(expectedProcessId=pid,modifier=modifier,item=target,
-            mode="DIRECT",confirmation="SELL_ONE_FOR_GOLD",reviewedAt=stamp), covered, name, batch)
-        stamp = result["verifiedAt"]
-        if result["result"] != "SOLD" or result["name"] != name:
-            fail("SALE_RECEIPT")
-        sold.append(dict(result, batch=batch))
-        origin = (target["inventoryRow"]-1)*12 + target["inventoryColumn"]-1
-        cleared = [origin+y*12+x for y in range(target["height"]) for x in range(target["width"])]
-        covered = [i for i in covered if i not in cleared]
+    exact = all(["row" in entry for entries in pages.values() for entry in entries])
+    if exact and not full and "UNKNOWN" not in previous_bag:
+        # One parked, fresh, atomic grid at the shop. Do not copy any
+        # personal item or pull the cursor away from a sale for an audit.
+        handoff = sale_context(a,shop["verifiedAt"])
+        sale_park(handoff, 100)
+        cells = sale_board(handoff)
+        if cells != previous_bag:
+            fail("SALE_BAG_CHANGED")
+        sale_shop(handoff)
+        covered = []
+        stamp = handoff["at"]
+    else:
+        audit = audit_backpack(dict(expectedProcessId=pid,modifier=modifier), shop["verifiedAt"])
+        if audit["verifiedAt"][:-1] <= shop["verifiedAt"][:-1]:
+            fail("SALE_STALE_AUDIT")
+        seen = {}
+        for name,target in zip(names,targets):
+            pos = (target["inventoryRow"],target["inventoryColumn"])
+            matches = [v for v in audit["items"] if (v["inventoryRow"],v["inventoryColumn"]) == pos]
+            reason = ""
+            if pos in seen or len(matches)>1:
+                reason = "DUPLICATE"
+            elif not matches:
+                gaps = [v["reason"] for v in audit["unresolved"] if (v["inventoryRow"],v["inventoryColumn"]) == pos]
+                reason = gaps[0] if gaps else "MISSING"
+            elif matches[0]["name"] != name:
+                reason = "NAME"
+            elif matches[0]["fingerprint"] != target["fingerprint"]:
+                reason = "FINGERPRINT"
+            elif (matches[0]["width"],matches[0]["height"]) != (target["width"],target["height"]):
+                reason = "SIZE"
+            if reason:
+                fail("SALE_TARGET_CHANGED origin=R%dC%d expected=%dx%d reason=%s" % (
+                    pos[0],pos[1],target["width"],target["height"],reason))
+            seen[pos] = True
+        # Retain only uncertain cells actually covered by a verified hover/copy.
+        covered = [i for i,v in enumerate(audit["cells"]) if v=="UNKNOWN" and audit["occupancy"][i]=="OCCUPIED"]
+        if full:
+            if audit["result"] != "COMPLETE" or len(audit["items"]) != count or "EMPTY" in audit["cells"]:
+                fail("SALE_NOT_FULL")
+            # Each audited footprint is in bounds and non-overlapping.
+            stage("FULL_BAG",0, round_index)
+        stamp = audit["verifiedAt"]
+        cells = audit["cells"]
+    stage("SELL",0,round_index)
+    sold,stamp = sell_direct(a,targets,names,batches,cells,covered,stamp)
     stage("CLOSE_SHOP",len(sold), round_index)
     closed = action.call(id="poe2/vendor-trade", inputs=dict(
         expectedProcessId=pid, mode="CLOSE", after=stamp))

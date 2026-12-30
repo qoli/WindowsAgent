@@ -169,7 +169,7 @@ func TestPoE2SettledBackpack(t *testing.T) {
 		{"resolved", "", 3}, {"persistent", "", 3}, {"known-lost", "BACKPACK_CHANGED", 2},
 		{"pid", "BACKPACK_PID_CHANGED", 2}, {"equal", "BACKPACK_STALE_SWEEP", 1},
 		{"stale", "BACKPACK_STALE_SWEEP", 2}, {"child", "unavailable", 2},
-		{"wrong-source", "BACKPACK_SOURCE", 2},
+		{"wrong-source", "BACKPACK_SOURCE", 2}, {"extra-frame", "BACKPACK_SOURCE", 2},
 	} {
 		t.Run(tc.fault, func(t *testing.T) {
 			reads := 0
@@ -179,7 +179,7 @@ func TestPoE2SettledBackpack(t *testing.T) {
 				after = "1970-01-01T00:16:42.1Z"
 			}
 			caller := CallerFunc(func(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
-				if id != "poe2/inventory-grid" || in["layout"] != "KEYBOARD" {
+				if id != "poe2/inventory-grid" || in["layout"] != "KEYBOARD_FRAME" {
 					return nil, fmt.Errorf("unexpected action %s", id)
 				}
 				reads++
@@ -193,7 +193,7 @@ func TestPoE2SettledBackpack(t *testing.T) {
 				if reads == 1 {
 					cells[12] = "UNKNOWN"
 				}
-				stamps := []string{ui.stamp(), ui.stamp(), ui.stamp(), ui.stamp(), ui.stamp(), ui.stamp()}
+				stamps := []string{ui.stamp()}
 				o := snapshotObject{"cells": cells, "times": stamps, "source": "resident-wgc", "processId": 7}
 				if tc.fault == "equal" {
 					stamps[0] = "1970-01-01T00:16:42.100Z"
@@ -206,6 +206,8 @@ func TestPoE2SettledBackpack(t *testing.T) {
 						o["processId"] = 8
 					case "stale":
 						stamps[0] = after
+					case "extra-frame":
+						o["times"] = append(stamps, ui.stamp())
 					case "wrong-source":
 						o["source"] = "other"
 					case "child":

@@ -33,6 +33,7 @@ type saleTrips struct {
 	worlds                []*saleWorld
 	opened, closed, sales int
 	fault                 string
+	shopFrames            int
 }
 
 func (m *saleTrips) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
@@ -46,6 +47,15 @@ func (m *saleTrips) Call(ctx context.Context, id string, in snapshotObject) (jso
 		return nil, fmt.Errorf("unexpected call %s", id)
 	}
 	w := m.worlds[m.opened-1]
+	if w.closed && w.shop.sales > 0 && w.shop.sales < len(w.stash.items) && id != "poe2/inventory-move" && id != "poe2/vendor-quick-click" {
+		return nil, fmt.Errorf("unexpected operation in sale burst: %s", id)
+	}
+	if id == "poe2/inventory-grid" && w.closed {
+		if in["layout"] != "KEYBOARD_FRAME" {
+			return nil, fmt.Errorf("unexpected sweep %v", in)
+		}
+		m.shopFrames++
+	}
 	if id == "poe2/vendor-quick-click" {
 		if err := w.shop.quick.ValidateInput(in); err != nil {
 			return nil, err
@@ -67,6 +77,26 @@ func (m *saleTrips) Call(ctx context.Context, id string, in snapshotObject) (jso
 		return json.Marshal(snapshotObject{})
 	}
 	raw, e := w.Call(ctx, id, in)
+	if e == nil && w.closed && m.opened == 2 && id == "poe2/inventory-grid" {
+		var obs snapshotObject
+		if e = json.Unmarshal(raw, &obs); e != nil {
+			return nil, e
+		}
+		cells := obs["cells"].([]any)
+		switch m.fault {
+		case "shop-drift":
+			cells[59] = "OCCUPIED"
+		case "unknown-arrival":
+			cells[59] = "UNKNOWN"
+		case "sale-drift":
+			if w.shop.sales > 0 {
+				cells[59] = "OCCUPIED"
+			}
+		case "extra-stamp":
+			obs["times"] = append(obs["times"].([]any), w.shop.stamp())
+		}
+		return json.Marshal(obs)
+	}
 	if e == nil && id == "poe2/vendor-trade" && in["mode"] == "CLOSE" {
 		if m.fault == "close" && m.opened == 2 {
 			return nil, fmt.Errorf("lost HUD")
@@ -87,7 +117,7 @@ func TestPoE2SaleTrips(t *testing.T) {
 		return p
 	}
 	parts := loadCleanup(t)
-	for _, fault := range []string{"ok", "maximum", "cancel", "lost", "close", "stale", "identity"} {
+	for _, fault := range []string{"ok", "maximum", "cancel", "lost", "close", "stale", "identity", "shop-drift", "unknown-arrival", "sale-drift", "extra-stamp", "swap", "audit-hole", "late-name"} {
 		t.Run(fault, func(t *testing.T) {
 			sizes := []int{1, 1, 1}
 			if fault == "ok" {
@@ -95,6 +125,9 @@ func TestPoE2SaleTrips(t *testing.T) {
 			}
 			if fault == "maximum" {
 				sizes = []int{12, 12, 12, 12, 12, 12, 12, 12}
+			}
+			if fault == "late-name" || fault == "sale-drift" {
+				sizes[1] = 2
 			}
 			total := 0
 			ctx, cancel := context.WithCancel(context.Background())
@@ -114,6 +147,9 @@ func TestPoE2SaleTrips(t *testing.T) {
 				}
 				v := &vendorUI{state: "UNKNOWN", clicker: ptr("vendor-click"), quick: ptr("vendor-quick-click")}
 				v.clock = r * 3000
+				if r == 1 && (fault == "swap" || fault == "audit-hole" || fault == "late-name") {
+					v.fault = fault
+				}
 				m.worlds = append(m.worlds, &saleWorld{stash: u, shop: v, pages: map[int][]cleanupPiece{2: u.items}})
 			}
 			args := saleLoads(sizes...)
@@ -148,10 +184,15 @@ func TestPoE2SaleTrips(t *testing.T) {
 				}
 			}
 			if fault != "ok" && fault != "maximum" {
-				want := map[string]string{"cancel": "canceled", "lost": "lost sale response", "close": "lost HUD", "stale": "SALE_STALE_ROUND", "identity": "WITHDRAW_SOURCE_CHANGED"}[fault]
+				want := map[string]string{"cancel": "canceled", "lost": "lost sale response", "close": "lost HUD", "stale": "SALE_STALE_ROUND", "identity": "WITHDRAW_SOURCE_CHANGED",
+					"shop-drift": "SALE_BAG_CHANGED", "unknown-arrival": "VENDOR_GRID_UNCERTAIN", "sale-drift": "VENDOR_BAG_DELTA",
+					"extra-stamp": "VENDOR_GRID", "swap": "VENDOR_ITEM_CHANGED", "audit-hole": "VENDOR_FOOTPRINT_CHANGED", "late-name": "VENDOR_ITEM_CHANGED"}[fault]
 				sold, pending := 1, 1
 				if fault == "lost" || fault == "close" || fault == "cancel" {
 					pending = 2
+				}
+				if fault == "sale-drift" {
+					pending += 2
 				}
 				if fault == "close" {
 					sold = 2
@@ -175,6 +216,14 @@ func TestPoE2SaleTrips(t *testing.T) {
 			for _, phase := range []string{"QUICK_CLICK", "ITEM_VERIFIED", "SALE_PENDING", "SOLD"} {
 				if counts[phase] != total {
 					t.Fatal(counts)
+				}
+			}
+			if m.shopFrames != 2*len(sizes) {
+				t.Fatalf("want one shop frame on arrival and one at the end of each trip, got %d", m.shopFrames)
+			}
+			for i, w := range m.worlds {
+				if w.copies != sizes[i] || w.stash.grids != 3 || w.stash.bagReads != 3 {
+					t.Fatalf("round %d: shop copies=%d, withdrawal sweeps=%d, items=%d", i+1, w.copies, w.stash.grids, sizes[i])
 				}
 			}
 			for i, r := range result.Rounds {

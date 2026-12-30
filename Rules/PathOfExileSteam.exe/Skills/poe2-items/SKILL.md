@@ -1,6 +1,6 @@
 ---
 name: poe2-items
-description: Inspect a PoE2 stash tab, withdraw named items, audit backpack contents, or sell selected items to Doryani for gold in one or multiple trips.
+description: Inspect a PoE2 stash tab, withdraw or return items, audit backpack contents, or sell selected items to Doryani for gold in one or multiple trips.
 ---
 
 # Item operations
@@ -68,7 +68,10 @@ Stop and preserve the original selection, error, invocation ID, Rule
 version and cursors. Match `progress.verified` to the original itemIndex
 and unitIndex. ITEM_VERIFIED confirms that unit's transfer to the
 recorded backpack destination. It does not prove the whole batch.
-Keep `progress.pending` and `progress.uncertain` separate.
+Several QUICK_CLICK events can precede the first ITEM_VERIFIED. All
+shortcuts on the page share one final comparison of the stash and bag.
+Keep all `progress.pendingItems` separate from `progress.uncertain`.
+The compatibility field `progress.pending` shows the first pending entry.
 QUICK_CLICK may have moved an item. Missing events or a lost watch do
 not prove that execution stopped or that a unit was never attempted.
 
@@ -79,6 +82,24 @@ Stop on any unresolved intent, location or execution status. Update the
 [decision record](references/decisions.md). Within the same authorization
 plan a new BATCH only for verified outstanding, unattempted units. Never
 replay a click or the original batch. Never sell from a partial withdrawal.
+
+## Return one backpack item to the stash
+
+For an authorized return to the selected personal NORMAL or QUAD page
+without a requested cell, use the public [poe2/return-item](../../Actions/return-item/TASK.md)
+stream via the live Action catalog. Use mode QUICK and confirmation
+RETURN_ONE_TO_STASH. Provide expectedProcessId, modifier, layout, tabIndex,
+tabCount, inventoryRow, inventoryColumn, width, height and the reviewed
+fingerprint. Omit row, column and reviewedAt. Require one non-stacking
+item without affinity routing, a clear cursor and the matching open page.
+One mapped Ctrl-click lets the game choose the destination.
+
+QUICK_PENDING records intent. QUICK_MOVED records the observed rectangle.
+Require COMPLETED with VERIFIED and the actual row and column after fresh
+destination identity verification. On interruption reconcile both panels
+and the original invocation. Never repeat the click or change modes to
+recover. Use PREVIEW then authorized APPLY only when the player explicitly
+requests a particular destination rectangle.
 
 ## Stash to Doryani
 
@@ -113,7 +134,12 @@ immediate sale stream for a quote.
    Use DIRECT for an authorized sale at the NPC price. Verify the fresh item
    fingerprint and stock panel before a single mapped Ctrl+left-click.
    Require SOLD and exact footprint removal with other cells unchanged.
-   Never retry. For a quote or price condition use PREVIEW instead.
+   For several independently approved backpack items call the vendor
+   client once with mode DIRECT_BATCH, the two invocation IDs,
+   confirmation SELL_SELECTED_FOR_GOLD and items containing 1–12
+   distinct audited rectangles with fingerprints. Check the returned
+   sold entries in order. Use only the single final backpack comparison
+   for DIRECT and DIRECT_BATCH. On mismatch report the cells and stop. Never retry. Use PREVIEW for a price condition.
    A quote alone ends before any sale. Use APPLY only within the approved
    conditions and with a valid quote. Require SOLD and the verified
    backpack and balance changes.
@@ -199,15 +225,20 @@ original itemIndex, unitIndex within its quantity and saleIndex after tab
 grouping. Keep tabIndex and sourceRow/sourceColumn with the observed
 inventoryRow/inventoryColumn. Read withdrawal and sale independently.
 VERIFIED means the withdrawal was checked. Only SOLD confirms the sale.
-PENDING requires inspection. Never act on UNKNOWN.
+Several SALE_PENDING events can precede the first SOLD. One final
+backpack comparison covers the whole selection, including DIRECT_BATCH.
+On failure report the affected rows and columns with expected and observed
+states, retain pending entries and stop. Never repeat the backpack check,
+inspect the shop, run OCR, check gold or send more clicks to resolve a
+direct sale. Inspect buyback or buy items back only on a separate explicit
+player request for that operation. Never act on PENDING or UNKNOWN.
 
 The client retains the invocation ID, Rule generation and cursors. After a
 watch failure it can read the original terminal record and history once.
 A matching failed or cancelled terminal and complete history allow
 NOT_ATTEMPTED for steps with no intent. Without them the remaining steps
-stay UNKNOWN. A review of history preserves the original error. Reconcile
-the affected slots, both panels and the cursor on fresh evidence before
-any further operation. Never retry or sell again because a close failed.
+stay UNKNOWN. A review of history preserves the original error. For interrupted
+withdrawals reconcile the source, destination and cursor before new input. Never retry or sell again because a close failed.
 
 ## Item calls
 

@@ -11,4 +11,4 @@ released controls and a safe town or hideout. Stop on cancellation, stale
 evidence, PID drift, unexpected state or child failure. Never retry input,
 transfer items or use the clipboard. The host releases bounded inputs.
 
-After the single key, allow two more observations 200 ms apart while the original panel remains in the original mode. Reject stale frames and other transitions.
+After the single key, wait 150 ms for keyboard or 750 ms for controller. Only the unchanged original panel in its original mode permits two more observations, 300 ms apart for keyboard or 200 ms for controller. Reject stale frames and other transitions.

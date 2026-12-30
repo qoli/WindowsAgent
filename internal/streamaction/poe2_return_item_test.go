@@ -191,3 +191,169 @@ func TestPoE2ReturnItem(t *testing.T) {
 		}
 	}
 }
+
+// The quick route must never enter a held-item phase, even after a lost receipt.
+type quickReturnUI struct {
+	*returnItemUI
+	manual int
+}
+
+func (u *quickReturnUI) moveQuick() {
+	for i, v := range u.bag {
+		if v == 1 {
+			u.bag[i] = 0
+		}
+	}
+	if u.fault != "affinity" {
+		u.items[0].gone = false
+	}
+	switch u.fault {
+	case "other-bag":
+		u.bag[59] = 0
+	case "partial":
+		u.items[0].h--
+	case "split":
+		u.items[0].w = 1
+		u.items = append(u.items, cleanupPiece{row: 1, col: 10, w: 1, h: 4})
+	}
+}
+
+func (u *quickReturnUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	switch id {
+	case "poe2/return-item-aim", "poe2/return-item-click", "poe2/vendor-quick-click":
+		u.manual++
+		return nil, errors.New("unexpected gesture")
+	case "poe2/return-item-quick-click":
+		if err := u.move[id].ValidateInput(in); err != nil {
+			return nil, err
+		}
+		if u.clicks != 0 || u.previews != 0 || u.copies != 1 || u.underCursor() != 1 || in["expectedProcessId"] != int64(7) || in["x"] != int64(u.x) || in["y"] != int64(u.y) || in["modifier"] != "WIN_AS_CTRL" {
+			return nil, errors.New("unsafe quick click")
+		}
+		u.clicks++
+		if u.fault != "ignored" && u.fault != "slow" {
+			u.moveQuick()
+		}
+		if u.fault == "lost" {
+			return nil, errors.New("receipt lost")
+		}
+		if u.fault == "cancel-quick" {
+			u.cancel()
+			return nil, ctx.Err()
+		}
+		return json.Marshal(snapshotObject{"ctrlVerified": true, "released": u.fault != "uncertain-release", "modifier": in["modifier"], "screenX": u.x, "screenY": u.y})
+	case "poe2/inventory-grid":
+		if u.fault == "slow" && u.bagReads == 2 {
+			u.moveQuick()
+		}
+	case "poe2/gear-copy":
+		if u.clicks == 1 && u.fault == "wrong-fingerprint" {
+			item := u.readGear()
+			item["fingerprint"] = cleanupHash(3)
+			return json.Marshal(item)
+		}
+	}
+	return u.returnItemUI.Call(ctx, id, in)
+}
+
+func TestPoE2ReturnItemQuick(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	p := loadCleanup(t)
+	var err error
+	p.main, err = Load(filepath.Join(root, "return-item"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.move["poe2/return-item-quick-click"], err = pointeraction.Load(filepath.Join(root, "return-item-quick-click"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.observe["poe2/return-item-highlight"], err = scriptpackage.Load(filepath.Join(root, "return-item-highlight"), "poe2/return-item-highlight")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, layout := range []string{"NORMAL", "QUAD"} {
+		for _, tc := range []struct {
+			fault, want string
+			clicks      int
+		}{
+			{"protected", "VERIFIED", 1}, {"slow", "VERIFIED", 1}, {"tab", "RETURN_PAGE", 0},
+			{"missing-approval", "schema", 0}, {"pin", "schema", 0}, {"review", "schema", 0},
+			{"interior", "RETURN_ORIGIN", 0}, {"missing-source", "RETURN_SOURCE", 0}, {"full", "RETURN_VACANCY", 0},
+			{"wrong", "RETURN_IDENTITY", 0}, {"price", "RETURN_UNSUPPORTED", 0}, {"stale-row", "RETURN_STALE", 0},
+			{"ignored", "RETURN_BAG_DELTA", 1}, {"other-bag", "RETURN_BAG_DELTA", 1},
+			{"affinity", "RETURN_STASH_DELTA", 1}, {"partial", "RETURN_STASH_DELTA", 1}, {"split", "RETURN_STASH_DELTA", 1},
+			{"extra-removal", "RETURN_STASH_DELTA", 1}, {"unknown", "RETURN_STASH_DELTA", 1},
+			{"lost", "receipt lost", 1}, {"cancel-quick", "cancel", 1}, {"uncertain-release", "RETURN_GESTURE", 1},
+			{"post-tab", "RETURN_PAGE", 1}, {"wrong-fingerprint", "RETURN_IDENTITY", 1},
+		} {
+			t.Run(layout+"/"+tc.fault, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				u := &quickReturnUI{returnItemUI: &returnItemUI{cleanupUI: cleanupFixture(p, layout, tc.fault, cancel)}}
+				u.items = []cleanupPiece{{row: u.n / 2, col: 4, w: 2, h: 4, gone: true}}
+				u.bag = [60]int{}
+				for j := 0; j < 4; j++ {
+					u.bag[12*j+2] = 1
+					u.bag[12*j+3] = 1
+				}
+				u.bag[58], u.bag[59] = 2, 3
+				in := snapshotObject{"expectedProcessId": 7, "tabIndex": 2, "tabCount": 5, "layout": layout, "inventoryRow": 1, "inventoryColumn": 3, "width": 2, "height": 4, "fingerprint": cleanupHash(1), "modifier": "WIN_AS_CTRL", "mode": "QUICK", "confirmation": "RETURN_ONE_TO_STASH"}
+				switch tc.fault {
+				case "missing-approval":
+					delete(in, "confirmation")
+				case "pin":
+					in["row"] = 2
+				case "review":
+					in["reviewedAt"] = "2000-01-01T00:00:00Z"
+				case "missing-source":
+					u.bag[39] = 0
+				case "wrong":
+					in["fingerprint"] = cleanupHash(2)
+				case "unknown":
+					u.items[0].col = 2
+				case "full":
+					for j := 1; j <= u.n; j += 2 {
+						u.items = append(u.items, cleanupPiece{row: 1, col: j, w: 1, h: u.n})
+					}
+				}
+				rep := &fixtureReporter{}
+				out, err := (Runner{Sleep: immediateSleep}).Run(ctx, p.main, in, u, rep)
+				valid := tc.want == "VERIFIED"
+				if u.manual != 0 || u.previews != 0 || u.clicks != tc.clicks || !strings.Contains(fmt.Sprint(string(out), err), tc.want) || (err == nil) != valid {
+					t.Fatalf("clicks=%d output=%s err=%v", u.clicks, out, err)
+				}
+				var phases []string
+				for _, raw := range rep.payloads {
+					var payload snapshotObject
+					if err := json.Unmarshal(raw, &payload); err != nil {
+						t.Fatal(err)
+					}
+					phase := payload["phase"].(string)
+					phases = append(phases, phase)
+					if phase == "QUICK_CHECK" || phase == "QUICK_PENDING" {
+						if payload["row"] != nil || payload["column"] != nil {
+							t.Fatal("predicted destination")
+						}
+					}
+				}
+				if u.clicks > 0 && (len(phases) < 2 || phases[1] != "QUICK_PENDING") {
+					t.Fatalf("missing pending event %v", phases)
+				}
+				if valid {
+					var obj snapshotObject
+					if err := json.Unmarshal(out, &obj); err != nil {
+						t.Fatal(err)
+					}
+					wantSweeps := 2
+					if tc.fault == "slow" {
+						wantSweeps++
+					}
+					if obj["row"] != float64(u.n/2) || obj["column"] != float64(4) || u.copies != 2 || u.grids != wantSweeps || u.bagReads != wantSweeps || u.bag[58] != 2 || u.bag[59] != 3 || strings.Join(phases, ",") != "QUICK_CHECK,QUICK_PENDING,QUICK_MOVED,VERIFIED" {
+						t.Fatalf("unexpected observations %v %d %d %v", obj, u.copies, u.grids, phases)
+					}
+				}
+			})
+		}
+	}
+}

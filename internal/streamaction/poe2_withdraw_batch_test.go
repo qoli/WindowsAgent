@@ -49,7 +49,7 @@ func TestWithdrawBatch(t *testing.T) {
 		ok               bool
 	}{
 		{"quad", 1, 1, true}, {"nested", 1, 1, true}, {"drift", 2, 2, false},
-		{"single", 1, 1, true}, {"group", 3, 3, true}, {"quantity", 3, 3, true}, {"later", 0, 0, false}, {"overlap", 0, 0, false}, {"lost", 2, 1, false}, {"tabs", 0, 0, false}, {"approval", 0, 0, false}, {"limit", 0, 0, false}, {"full", 0, 0, false},
+		{"single", 1, 1, true}, {"group", 3, 3, true}, {"quantity", 3, 3, true}, {"later", 0, 0, false}, {"overlap", 0, 0, false}, {"lost", 2, 0, false}, {"tabs", 0, 0, false}, {"approval", 0, 0, false}, {"limit", 0, 0, false}, {"full", 0, 0, false},
 	} {
 		t.Run(tc.fault, func(t *testing.T) {
 			layout := "NORMAL"

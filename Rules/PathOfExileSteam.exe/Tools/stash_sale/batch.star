@@ -69,13 +69,11 @@ def main(ctx):
             s["stamp"], s["bag"] = current["capturedAt"], bag
             park(s, True)
             unchanged(s)
-        for req, area, unit in zip(requests, areas, units[index]):
-            room(s["bag"], remaining[len(receipts):])
-            s["batch"] = dict(unit, transferIndex=len(receipts)+1, tabIndex=index,
-                              sourceRow=req["row"], sourceColumn=req["column"],
-                              width=req["width"], height=req["height"], fingerprint=req["fingerprint"])
-            receipts.append(transfer(s, req, area))
-        event(s, "VERIFIED")
+        room(s["bag"],remaining[len(receipts):])
+        group = [dict(unit,transferIndex=len(receipts)+i+1,width=req["width"],height=req["height"],
+                      fingerprint=req["fingerprint"]) for i,(req,unit) in enumerate(zip(requests,units[index]))]
+        result = take_checked(s,requests,areas,group,revisit=len(plans)>1)
+        receipts.extend(result["items"])
         stamp, bag = s["stamp"], s["bag"]
     return dict(result="VERIFIED", processId=pid, source="resident-wgc", panel="STASH",
                 selected=current["selected"], tabCount=tabs, verifiedAt=stamp,

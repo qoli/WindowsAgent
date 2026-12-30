@@ -837,7 +837,7 @@ func TestPoE2Snapshot(t *testing.T) {
 				t.Fatalf("repeated detection after a terminal failure: %d", u.detections)
 			}
 			if test == "success" && (delays[260*time.Millisecond] != u.tabKeys || delays[100*time.Millisecond] != u.jumps+4 ||
-				delays[90*time.Millisecond] != 1 || delays[150*time.Millisecond] != 0 || delays[190*time.Millisecond] != 0 ||
+				delays[90*time.Millisecond] != 1 || delays[150*time.Millisecond] != 1 || delays[190*time.Millisecond] != 0 ||
 				delays[4*time.Second] != 1) {
 				t.Fatalf("navigation waits or character hold changed: %v", delays)
 			}

@@ -34,7 +34,7 @@ def sweep(s, obs, frames, count):
 def board(s):
     panel(s)
     bag = sweep(s, action.call(id="poe2/inventory-grid", inputs=dict(
-        layout="KEYBOARD", expectedProcessId=s["pid"], after=s["at"])), 6, 60)
+        layout="KEYBOARD_FRAME", expectedProcessId=s["pid"], after=s["at"])), 1, 60)
     stash = []
     n, pitch = s["n"], 840//s["n"]
     for layout in (["QUAD_TOP", "QUAD_BOTTOM"] if n == 24 else ["NORMAL"]):
@@ -79,26 +79,71 @@ def click(s, point, phase, start):
     action.call(id="poe2/return-item-click", inputs=point)
     park(s)
 
+def has_space(stash, n, w, h):
+    for r in range(n-h+1):
+        for c in range(n-w+1):
+            if stash[r*n+c] == "EMPTY" and all([stash[i] == "EMPTY" for i in area(r+1, c+1, w, h, n, n)]):
+                return True
+    return False
+
+def quick_return(s, source, start, before, bag, result):
+    # Ctrl-click leaves placement to the game. There is never a held-item phase.
+    panel(s)
+    event(s, "QUICK_PENDING")
+    if task.elapsed_milliseconds()-start > 1500 or task.elapsed_milliseconds() >= 60000:
+        fail("RETURN_EXPIRED")
+    receipt = action.call(id="poe2/return-item-quick-click", inputs=dict(source, modifier=s["modifier"]))
+    if (not receipt["ctrlVerified"] or not receipt["released"] or receipt["modifier"] != s["modifier"] or
+        (receipt["screenX"], receipt["screenY"]) != (source["x"], source["y"])):
+        fail("RETURN_GESTURE")
+    park(s)
+    after = board(s)
+    if after == before:
+        task.sleep(milliseconds=120)
+        after = board(s)
+    if after[0] != bag:
+        fail("RETURN_BAG_DELTA")
+    n, a, stash = s["n"], s["item"], before[1]
+    changed = [i for i in range(n*n) if stash[i] != after[1][i]]
+    if len(changed) != a["width"]*a["height"]:
+        fail("RETURN_STASH_DELTA")
+    r, c = changed[0]//n+1, changed[0]%n+1
+    if changed != area(r, c, a["width"], a["height"], n, n):
+        fail("RETURN_STASH_DELTA")
+    for i in changed:
+        if stash[i] != "EMPTY" or after[1][i] != "OCCUPIED":
+            fail("RETURN_STASH_DELTA")
+    a.update(row=r, column=c)
+    event(s, "QUICK_MOVED")
+    pitch = 840//n
+    target = dict(expectedProcessId=s["pid"], x=23+pitch//2+(c-1)*pitch, y=168+(pitch+1)//2+(r-1)*pitch)
+    action.call(id="poe2/stash-move", inputs=target)
+    task.sleep(milliseconds=100)
+    copy_item(s, target)
+    park(s)
+    panel(s)
+    event(s, "VERIFIED")
+    return dict(result, row=r, column=c, result="VERIFIED", verifiedAt=s["at"])
+
 def main(ctx):
     a = ctx.inputs
     n = 24 if a["layout"] == "QUAD" else 12
     pid, w, h = a["expectedProcessId"], a["width"], a["height"]
-    r, c, br, bc = a["row"], a["column"], a["inventoryRow"], a["inventoryColumn"]
+    br, bc = a["inventoryRow"], a["inventoryColumn"]
+    quick = a["mode"] == "QUICK"
     if a["tabIndex"] > a["tabCount"]:
         fail("RETURN_PAGE")
     src = area(br, bc, w, h, 12, 5)
-    dst = area(r, c, w, h, n, n)
-    item = {k:a[k] for k in ["layout", "tabIndex", "tabCount", "row", "column", "inventoryRow", "inventoryColumn", "width", "height", "fingerprint"]}
+    item = {k:a[k] for k in ["layout", "tabIndex", "tabCount", "inventoryRow", "inventoryColumn", "width", "height", "fingerprint"]}
+    if not quick:
+        r, c = a["row"], a["column"]
+        dst = area(r, c, w, h, n, n)
+        item.update(row=r, column=c)
     s = dict(pid=pid, n=n, item=item, modifier=a["modifier"], at=a.get("reviewedAt", ""),
              footer=dict(expectedProcessId=pid, x=440, y=1136))
     source = dict(expectedProcessId=pid, x=X[bc-1], y=Y[br-1])
-    pitch = 840//n
-    target = dict(expectedProcessId=pid, x=23+pitch//2+(c-1)*pitch, y=168+(pitch+1)//2+(r-1)*pitch)
-    # Aim at the physical point to which ClickReference will round.
-    dx, dy = 23+(2*c-2+w)*pitch//2, 168+(2*r-2+h)*pitch//2
-    drop = dict(expectedProcessId=pid, x=(dx*3+2)//4, y=(dy*3+2)//4)
     panel(s)
-    event(s, "CHECK")
+    event(s, "QUICK_CHECK" if quick else "CHECK")
     park(s)
     before = board(s)
     bag, stash = list(before[0]), list(before[1])
@@ -106,19 +151,25 @@ def main(ctx):
         if bag[i] != "OCCUPIED":
             fail("RETURN_SOURCE")
         bag[i] = "EMPTY"
-    for i in dst:
-        if stash[i] != "EMPTY":
+    if quick:
+        if not has_space(stash, n, w, h):
             fail("RETURN_VACANCY")
-    if board(s) != before:
+    else:
+        for i in dst:
+            if stash[i] != "EMPTY":
+                fail("RETURN_VACANCY")
+    if a["mode"] == "APPLY" and board(s) != before:
         fail("RETURN_CHANGED")
     action.on_failure(id="poe2/stash-move", inputs=s["footer"])
     action.call(id="poe2/inventory-move", inputs=source)
-    task.sleep(milliseconds=160)
+    task.sleep(milliseconds=100)
     start = task.elapsed_milliseconds()
     highlight(s, True)
     copy_item(s, source)
     action.clear_on_failure()
     result = dict(item, processId=pid, source="resident-wgc", mode=a["mode"], modifier=s["modifier"])
+    if quick:
+        return quick_return(s, source, start, before, bag, result)
     if a["mode"] == "PREVIEW":
         park(s)
         if board(s) != before:
@@ -126,6 +177,11 @@ def main(ctx):
         event(s, "PLANNED")
         return dict(result, result="PLANNED", verifiedAt=s["at"])
 
+    pitch = 840//n
+    target = dict(expectedProcessId=pid, x=23+pitch//2+(c-1)*pitch, y=168+(pitch+1)//2+(r-1)*pitch)
+    # Aim at the physical point to which ClickReference will round.
+    dx, dy = 23+(2*c-2+w)*pitch//2, 168+(2*r-2+h)*pitch//2
+    drop = dict(expectedProcessId=pid, x=(dx*3+2)//4, y=(dy*3+2)//4)
     click(s, dict(expectedProcessId=pid, x=(source["x"]*3+2)//4, y=(source["y"]*3+2)//4), "PICK_PENDING", start)
     if board(s) != (bag, stash):
         fail("RETURN_PICK_DELTA")

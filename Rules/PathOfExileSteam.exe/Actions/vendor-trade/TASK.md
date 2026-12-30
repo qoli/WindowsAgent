@@ -47,3 +47,10 @@ Both dialogue choices require a full same-frame title and option with
 relative displacement 220–400 right and 190–390 down inside the allowed
 regions. TEXT reports the target, region and native box in the order
 left, top, right, bottom, centre x, centre y. It is observation only.
+
+Wait 150 ms on the first stock probe and 330 ms on later probes.
+Where a fresh HUD and panel observation separate two dialogue OCR
+passes they provide the settle time. Keep the 250 ms gap on missing
+text and in CHECK. After GOODBYE check at 200 ms and only spend the
+remaining two 400 ms intervals on an unchanged dialogue or missing label.
+No command is retried.

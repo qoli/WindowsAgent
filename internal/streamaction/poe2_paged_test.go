@@ -35,7 +35,7 @@ func (u *pagedUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 				cells[i] = "OCCUPIED"
 			}
 		}
-		return json.Marshal(snapshotObject{"processId": 7, "source": "resident-wgc", "times": []string{u.stamp(), u.stamp(), u.stamp(), u.stamp(), u.stamp(), u.stamp()}, "cells": cells})
+		return json.Marshal(snapshotObject{"processId": 7, "source": "resident-wgc", "times": []string{u.stamp()}, "cells": cells})
 	case "poe2/inventory-move":
 		return json.RawMessage("{}"), nil
 	case "poe2/inventory-copy":

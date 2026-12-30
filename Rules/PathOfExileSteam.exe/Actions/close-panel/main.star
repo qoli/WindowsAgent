@@ -10,11 +10,11 @@ def main(ctx):
         "command": key, "panel": p["panel"], "capturedAt": p["capturedAt"],
     })
     action.call(id="poe2/snapshot-key", inputs={"key": key})
-    task.sleep(milliseconds=750 if p["inputMode"] == "CONTROLLER" else 350)
+    task.sleep(milliseconds=750 if p["inputMode"] == "CONTROLLER" else 150)
     stamp = p["capturedAt"]
     for attempt in range(3):
         if attempt:
-            task.sleep(milliseconds=200)
+            task.sleep(milliseconds=200 if p["inputMode"] == "CONTROLLER" else 300)
         after = action.call(id="poe2/observe-ui", inputs=inputs)
         if after["processId"] != inputs["expectedProcessId"] or after.get("titleAt", after["capturedAt"])[:-1] <= stamp[:-1]:
             fail("SNAPSHOT_STALE_FRAME")

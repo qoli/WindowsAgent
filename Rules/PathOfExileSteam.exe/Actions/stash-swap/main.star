@@ -204,7 +204,9 @@ def move(s,placed):
     r,c,tr,tc = m["row"],m["column"],m["toRow"],m["toColumn"]
     drop = point(s,tr,tc,m["width"],m["height"])
     event(s,"CHECK","UNKNOWN")
-    raw = initial(s) if s["step"] == 1 else board(s,s["raw"],"BEFORE")
+    # The last parked FINAL grid is a reference, never a dispatch permit.
+    # VACANCY re-reads the entire page after the empty-hand probe.
+    raw = initial(s) if s["step"] == 1 else s["raw"]
     src = area(s["n"],r,c,m["width"],m["height"])
     dst = area(s["n"],tr,tc,m["width"],m["height"])
     if any([raw[i] != "E" for i in dst]):

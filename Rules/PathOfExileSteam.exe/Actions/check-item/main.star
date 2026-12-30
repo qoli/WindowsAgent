@@ -22,11 +22,11 @@ def observe(s):
     bag = a["side"] == "BACKPACK"
     if bag:
         obs = action.call(id="poe2/inventory-grid", inputs=dict(
-            layout="KEYBOARD", expectedProcessId=s["pid"], after=s["at"]))
+            layout="KEYBOARD_FRAME", expectedProcessId=s["pid"], after=s["at"]))
     else:
         layout = "NORMAL" if s["size"] == 12 else ("QUAD_TOP" if r < 12 else "QUAD_BOTTOM")
         obs = action.call(id="poe2/stash-grid", inputs=dict(layout=layout))
-    if obs["source"] != "resident-wgc" or len(obs["times"]) != (6 if bag else 1):
+    if obs["source"] != "resident-wgc" or len(obs["times"]) != 1 or (bag and len(obs["cells"]) != 60):
         fail("CHECK_ITEM_SWEEP")
     for stamp in obs["times"]:
         advance(s, obs, stamp)

@@ -184,14 +184,23 @@ class Progress(transfer.Progress):
                     phase == "QUICK_CLICK"
                     or all(batch[k] == data[k] for k in DESTINATION)
                 )
-                and all(u["withdrawal"] == "VERIFIED" for u in self.units[:i]),
+                and all(
+                    u["withdrawal"] == "VERIFIED" or (
+                        phase == "QUICK_CLICK" and u["withdrawal"] == "PENDING"
+                        and u["batch"]["tabIndex"] == batch["tabIndex"]
+                    )
+                    for u in self.units[start:i]
+                ),
                 "SALE_WITHDRAWAL_ORDER",
                 ref,
             )
         else:
             require(
                 all(u["withdrawal"] == "VERIFIED" for u in self.units[start:end])
-                and all(u["sale"] == "SOLD" for u in self.units[:i]),
+                and all(
+                    u["sale"] == "SOLD" or (phase == "SALE_PENDING" and u["sale"] == "PENDING")
+                    for u in self.units[start:i]
+                ),
                 "SALE_ORDER",
                 ref,
             )

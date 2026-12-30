@@ -75,7 +75,7 @@ class Progress:
     def __init__(self):
         self.ref = None
         self.verified = []
-        self.pending = None
+        self.pending_items = {}
         self.uncertain = None
         self.batch_watch = {}
 
@@ -96,19 +96,29 @@ class Progress:
             return
         data = event["payload"]
         phase = data["phase"]
+        # SOURCE coordinates survive delivery. Only a genuinely matching
+        # final receipt retires a durable intent, even after partial failure.
+        batch = data.get("batch", {})
+        key = (batch.get("roundIndex"), batch.get("saleIndex"), batch.get("transferIndex"),
+               data.get("tabIndex"), data.get("row"), data.get("column"))
         if phase in ("QUICK_CLICK", "PICK", "SALE_PENDING"):
-            self.pending = data
+            self.pending_items[key] = data
         elif phase in ("ITEM_VERIFIED", "SOLD"):
             self.verified.append(data)
-            self.pending = None
+            self.pending_items.pop(key, None)
         elif phase in ("BAG_PENDING", "BAG_PRECLICK"):
             self.uncertain = data
+
+    @property
+    def pending(self):
+        return next(iter(self.pending_items.values()), None)
 
     def summary(self):
         return dict(
             invocationId=self.ref,
             verified=self.verified,
             pending=self.pending,
+            pendingItems=list(self.pending_items.values()),
             uncertain=self.uncertain,
             **self.batch_watch,
         )

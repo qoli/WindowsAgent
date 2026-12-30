@@ -1,8 +1,7 @@
 # Inspect or withdraw from one open stash tab
 
 Withdrawal reads the keyboard rail and all 60 backpack cells in one
-fresh KEYBOARD_FRAME per board check. Require a newer independent board
-after the destination copy. Preserve exact deltas and never replay clicks.
+fresh KEYBOARD_FRAME per board check. Use one final observation of both grids after the last shortcut on a page. Preserve exact deltas and never replay clicks.
 
 Use the pinned Traditional Chinese keyboard NORMAL or QUAD personal stash,
 empty cursor, exclusive input, live PID, page and configured Ctrl binding.
@@ -10,20 +9,28 @@ REVIEW copies the descriptions and fingerprints and reports unresolved cells.
 WITHDRAW accepts one to twelve whole objects by name and quantity or by
 row, column, width, height and fingerprint. Names are limited to the 80 characters returned by gear-copy. Exact
 origins may also bind itemName. Check every supplied name against the fresh
-source copy in preflight and again just before transfer. A matching digest
+source copy in preflight. A matching digest
 does not override a name mismatch.
 A duplicate requires a fingerprint or exact origin unless taking every match.
 Partial identification cannot prove a unique name. Exact entries skip full-page review. A guarded origin may require
 reading its immediate neighbor. No price, rarity, destination policy or vendor intent.
 Check both grids, capacity and all requested sources before the first click.
-Recheck each before one internal withdraw-item click. Verify exact source
+Use one internal withdraw-item click per selected source. Verify exact source
 removal, backpack delta and copied destination fingerprint. Preserve per-item
 events on interruption. Never replay a pending click. No stack splitting.
 
-For a newly changed backpack rectangle only, UNKNOWN may be resolved by a guarded hover of its exact origin and fresh matching fingerprint. Preserve the raw grid for the subsequent stability check. Never count UNKNOWN as free.
+At baseline only, for an existing UNKNOWN cell, examine at most 12 distinct
+occupied candidate origins per page within the maximum 2×4 footprint.
+For a known delivery in this sale round use only the receipt origin,
+dimensions and fingerprint. Require a fresh origin-guarded BACKPACK
+measurement of the entire rectangle, no EMPTY cells or overlaps, and
+a fresh gear-copy. Emit BAG_FOOTPRINT at the verified origin. Park and
+require an identical new 60-cell frame. Retain the raw UNKNOWN cells as
+unavailable. Reject uncovered cells with BAG_PRECLICK. Empty-bag and
+preserveBagAfter contracts still require a fully known initial grid.
 
-After the single click, read both grids up to three times, 200 ms apart, only while the source and destination still show the old state or one side has completed. Reject any unrelated delta immediately.
-The 300 second withdrawal deadline starts at page entry, including when linked. Reject reversal of a completed side.
+The 300 second withdrawal deadline starts at page entry, including when linked.
+Never count UNKNOWN as free. Preserve the raw grid for the next handoff.
 
 REVIEW keeps reason FOOTPRINT and supplies footprintIssue from the last
 guarded observation when available. WITHDRAW_SOURCE_CHANGED includes
@@ -45,7 +52,7 @@ does not use saved descriptions as proof. Ambiguity stays unresolved.
 Each guarded preflight and pre-click source check obtains its own evidence.
 A previously observed neighbor identity is used only to reject drift.
 The target must still match the request, the 1500 ms check remains in
-force and both post-transfer checks remain mandatory. Never click a
+force for each fresh identity. Never click a
 neighbor. Other layouts and ordinary multi-cell checks are unchanged.
 
 For a guarded transfer require the same guard direction and fresh neighbor
@@ -56,7 +63,7 @@ measurement and copying. All observations still count toward the original
 300 second page deadline. No extension or replay after expiry.
 
 The standalone and stash-sale paths share begin_withdrawal, preflight
-and withdraw_page. A batch pins the first observation of each page to
+and take_checked. A batch pins the first observation of each page to
 the most recent selection or previous page result. Every new page owns
 its own 300 second clock. Preflight never authorizes a later click alone.
 
@@ -82,21 +89,18 @@ starts its window before the settle wait. A VERIFIED same-cell probe
 uses the start of its successful landing, conservatively measured from
 child dispatch plus its monotonic attemptStartMs offset. Keep the final
 move, settle, measurement, centre restoration, fresh copy and validation
-inside 1500 ms. Check again after QUICK_CLICK journal emission before
-dispatch. QUICK_CLICK records intent only. Treat an interrupted operation
+inside 1500 ms. For one item check its window again after QUICK_CLICK. For a group check identities at preflight and bound each move through journal emission to 1500 ms. QUICK_CLICK records intent only. Treat an interrupted operation
 as uncertain and never replay. Earlier observations still consume the
 300 second deadline. Neither failed probes nor stale frames authorize input.
 
 WITHDRAW pins expectedTab and verifyLayout together for each panel check.
 Measure selectors through the required bottom rail and the selected icon.
-After parking following the click, count the fresh panel read toward the
-180 ms settle interval before sweeping. Keep all preflight, delta, copy
-and unchanged-board checks. REVIEW retains the full unpinned panel.
+For a single item, after parking following the click count the fresh panel read toward the
+100 ms settle interval before sweeping. Keep the preflight stability check. REVIEW retains the full unpinned panel.
 
 WITHDRAW requests compact stash-grid observations and checks the exact
 layout, both ordered native axes, cell count and time of every part.
-Decode every cell including UNKNOWN. Retain all four complete board
-checks on a single transfer, with no state reused across captures.
+Decode every cell including UNKNOWN. Use the initial board, unchanged preflight board and one terminal board.
 Events include cumulative completed board sweeps, gridMs (all stash
 parts), bagMs and panelMs (closing selector check per sweep). Counters
 exclude initial and post-click standalone panel checks. REVIEW still
@@ -107,3 +111,27 @@ to the supplied timestamp and returns the original 60 known cells as
 bagBaseline. Reject simultaneous requireEmptyAfter, named or multiple
 requests, uncertain initial cells and insufficient space before transfer.
 Keep all source, destination delta, fingerprint and final checks.
+
+## Continuous withdrawal
+
+Preflight every page and the complete selection before dispatch. Recheck
+sources together on a revisited page. A single target or a guarded
+neighbour retains its additional pre-dispatch identity check. Journal
+QUICK_CLICK for each shortcut. Between shortcuts move to the next native
+centre and use the pinned mapped Ctrl-click. No grid reads or parking.
+
+After a multi-item burst, park once and wait 450 ms before the page
+check. Both terminal grids must postdate that check. After the last
+shortcut on a page compare one full stash sweep and one
+backpack frame with the original boards. Require exactly the selected
+source cells removed, previous backpack contents unchanged and matching
+total area gained. In the final reconciliation pass use each first
+unclaimed new cell in row-major order as a candidate origin. Match a fresh
+copy to a remaining fingerprint and its source dimensions. Check uncertain
+rectangles with an origin-guarded footprint. Identical copies with the same
+dimensions are interchangeable. Reject holes and overlaps. Use measured
+locations regardless of placement order. Require the same page still open.
+Emit ITEM_VERIFIED in source order only after all matches. Each tab is
+a separate boundary because changing tabs hides the source evidence.
+On mismatch keep all unmatched intents pending. Never infer completion,
+click again or sell based on partial delivery.

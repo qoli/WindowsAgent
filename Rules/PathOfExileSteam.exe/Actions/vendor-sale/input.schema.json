@@ -251,6 +251,95 @@
           "const": "SELL_ONE_FOR_GOLD"
         }
       }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "expectedProcessId",
+        "openInvocationId",
+        "modifier",
+        "mode",
+        "auditInvocationId",
+        "confirmation",
+        "items",
+        "reviewedAt"
+      ],
+      "properties": {
+        "expectedProcessId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "openInvocationId": {
+          "type": "string",
+          "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+        },
+        "modifier": {
+          "enum": [
+            "CTRL",
+            "WIN_AS_CTRL"
+          ]
+        },
+        "mode": {
+          "const": "DIRECT_BATCH"
+        },
+        "auditInvocationId": {
+          "type": "string",
+          "pattern": "^act_[A-Za-z0-9_-]{1,80}$"
+        },
+        "confirmation": {
+          "const": "SELL_SELECTED_FOR_GOLD"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "inventoryRow",
+              "inventoryColumn",
+              "width",
+              "height",
+              "fingerprint"
+            ],
+            "properties": {
+              "inventoryRow": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5
+              },
+              "inventoryColumn": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              "fingerprint": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        },
+        "reviewedAt": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 48,
+          "pattern": "Z$"
+        }
+      }
     }
   ]
 }

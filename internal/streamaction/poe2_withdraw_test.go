@@ -108,12 +108,9 @@ func (u *gemUI) Call(ctx context.Context, id string, in snapshotObject) (json.Ra
 		}
 	case "poe2/inventory-grid":
 		u.bagReads++
-		times := []string{stamp}
-		for len(times) < 6 {
-			u.clock++
-			times = append(times, time.Unix(int64(u.clock), 0).UTC().Format(time.RFC3339))
+		if in["layout"] != "KEYBOARD_FRAME" {
+			return nil, fmt.Errorf("expected a single backpack frame, got %v", in)
 		}
-		out["times"] = times
 		cells := make([]string, 60)
 		for i, v := range u.bag {
 			cells[i] = "EMPTY"

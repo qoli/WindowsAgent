@@ -202,8 +202,12 @@ func (u *cleanupUI) readGear() snapshotObject {
 		if u.copies == 3 {
 			j = 3
 		}
-	case "after-one":
-		if u.clicks == 1 && u.x < 1700 {
+	case "stale-first":
+		if u.copies == 1 {
+			j = 3
+		}
+	case "wrong-last-copy":
+		if u.clicks == 2 && u.x >= 1700 && u.copies == 4 {
 			j = 3
 		}
 	case "wrong-destination":
@@ -358,7 +362,7 @@ func (u *cleanupUI) Call(ctx context.Context, id string, in snapshotObject) (jso
 		if u.fault == "uncertain" || (u.fault == "pending" && u.clicks > 0) {
 			cells[58] = "UNKNOWN"
 		}
-		if u.fault == "bag-changed" && u.bagReads >= 4 {
+		if (u.fault == "bag-changed" && u.bagReads >= 4) || (u.fault == "foreign-gain" && u.clicks > 0) {
 			cells[59] = "OCCUPIED"
 		}
 		out = snapshotObject{"processId": 7, "source": "resident-wgc", "times": times, "cells": cells}
@@ -415,7 +419,7 @@ func (u *cleanupUI) Call(ctx context.Context, id string, in snapshotObject) (jso
 				u.bag[q.destination+r*12+c] = j
 			}
 		}
-		if u.fault == "bad-shape" {
+		if u.fault == "bad-shape" && u.clicks == 1 {
 			u.bag[q.destination], u.bag[59] = 0, j
 		}
 		if u.fault == "overwrote" {
@@ -546,14 +550,14 @@ func TestPoE2StashWithdraw(t *testing.T) {
 		{"pid", "PID_CHANGED", 0, 0}, {"stale", "STALE_FRAME", 0, 0}, {"stale-row", "STALE_FRAME", 0, 0}, {"extra-frame", "BAD_SWEEP", 0, 0},
 		{"axes", "GRID_GEOMETRY", 0, 0}, {"part", "GRID_GEOMETRY", 0, 0}, {"short", "INCOMPLETE_GRID", 0, 0}, {"geometry", "GRID_GEOMETRY", 0, 0}, {"fragmented", "NO_SPACE", 0, 0}, {"uncertain", "BAG_UNCERTAIN", 0, 0},
 		{"no-update", "reason=NO_UPDATE", 0, 0}, {"extent", "reason=FOOTPRINT issue=NO_HIGHLIGHT", 0, 0}, {"later-stale", "SOURCE_CHANGED", 0, 0},
-		{"source-changed", "phase=CHECK_SOURCE", 0, 0}, {"slow", "SOURCE_EXPIRED", 0, 0},
+		{"stale-first", "phase=PREFLIGHT", 0, 0}, {"slow", "SOURCE_EXPIRED", 0, 0},
 		{"protected", "", 2, 2}, {"unidentified", "", 2, 2}, {"material", "", 2, 2},
 		{"price", "", 2, 2}, {"missing-level", "", 2, 2}, {"socketed", "", 2, 2},
 		{"board", "BOARD_CHANGED", 0, 0}, {"cancel-hover", "cancel", 0, 0}, {"cancel-click", "cancel", 1, 0},
-		{"ignored", "STASH_DELTA", 1, 0}, {"extra-removal", "STASH_DELTA", 1, 0},
-		{"no-delivery", "BAG_DELTA", 1, 0}, {"bad-shape", "BAG_SHAPE", 1, 0}, {"overwrote", "BAG_DELTA", 1, 0},
-		{"post-tab", "WRONG_TAB", 1, 0}, {"wrong-destination", "DESTINATION_MISMATCH", 1, 0},
-		{"bag-changed", "BOARD_CHANGED", 1, 0}, {"after-one", "SOURCE_CHANGED", 1, 1},
+		{"ignored", "STASH_DELTA", 2, 0}, {"extra-removal", "STASH_DELTA", 2, 0},
+		{"no-delivery", "BAG_DELTA", 2, 0}, {"bad-shape", "BAG_SHAPE", 2, 0}, {"overwrote", "BAG_DELTA", 2, 0},
+		{"post-tab", "WRONG_TAB", 2, 0}, {"wrong-destination", "DESTINATION_MISMATCH", 2, 0},
+		{"foreign-gain", "BAG_DELTA", 2, 0}, {"wrong-last-copy", "DESTINATION_MISMATCH", 2, 0},
 	} {
 		t.Run(tc.issue, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -594,7 +598,7 @@ func TestPoE2StashWithdraw(t *testing.T) {
 			if err := json.Unmarshal(out, &report); err != nil {
 				t.Fatal(err)
 			}
-			if report.Result != "VERIFIED" || report.Verified != 2 || u.copies != 6 || len(report.Items) != 2 || u.bag[0] != 9 {
+			if report.Result != "VERIFIED" || report.Verified != 2 || u.copies != 4 || u.grids != 3 || u.bagReads != 3 || len(report.Items) != 2 || u.bag[0] != 9 {
 				t.Fatal(string(out))
 			}
 			for i, q := range u.items {
@@ -655,7 +659,7 @@ func TestPoE2StashProgress(t *testing.T) {
 	for _, tc := range []struct {
 		name, phase string
 		clicks      int
-	}{{"uncertain", "BAG_PRECLICK", 0}, {"pending", "BAG_PENDING", 1}, {"ok", "ITEM_VERIFIED", 2}, {"glass", "ITEM_VERIFIED", 2}, {"wrong-glass", "WITHDRAW_DESTINATION_SHAPE", 1}, {"no-update", "WITHDRAW_SOURCE_CHANGED", 0}} {
+	}{{"uncertain", "BAG_PRECLICK", 0}, {"pending", "BAG_PENDING", 2}, {"ok", "ITEM_VERIFIED", 2}, {"glass", "ITEM_VERIFIED", 2}, {"wrong-glass", "WITHDRAW_DESTINATION_SHAPE", 2}, {"no-update", "WITHDRAW_SOURCE_CHANGED", 0}} {
 		u := cleanupFixture(p, "NORMAL", tc.name, nil)
 		in := u.inputs(true)
 		rep := &fixtureReporter{}
@@ -1050,7 +1054,7 @@ func TestWithdrawPinnedSettlement(t *testing.T) {
 		})
 		r := Runner{Now: func() time.Time { return u.now }, Sleep: func(ctx context.Context, d time.Duration) error { u.now = u.now.Add(d); return ctx.Err() }}
 		_, err := r.Run(context.Background(), u.main, in, caller, &fixtureReporter{})
-		if err != nil || panels != 6 || delay != max(180, ms) || u.grids != 4 || u.bagReads != 4 || u.clicks != 1 || u.copies != 3 {
+		if err != nil || panels != 6 || delay != max(100, ms) || u.grids != 3 || u.bagReads != 3 || u.clicks != 1 || u.copies != 3 {
 			t.Fatal(ms, err, panels, delay, u.grids, u.bagReads, u.clicks, u.copies)
 		}
 	}

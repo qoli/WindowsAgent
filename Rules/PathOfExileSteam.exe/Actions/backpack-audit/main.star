@@ -14,11 +14,11 @@ def audit_fresh(s, r, t):
     s["at"] = t
 
 def audit_grid(s):
-    args = dict(layout="KEYBOARD", expectedProcessId=s["pid"])
+    args = dict(layout="KEYBOARD_FRAME", expectedProcessId=s["pid"])
     if s["at"]:
         args["after"] = s["at"]
     r = action.call(id="poe2/inventory-grid", inputs=args)
-    if len(r["times"]) != 6 or r["source"] != "resident-wgc" or len(r["cells"]) != 60:
+    if len(r["times"]) != 1 or r["source"] != "resident-wgc" or len(r["cells"]) != 60:
         fail("AUDIT_GRID")
     for t in r["times"]:
         audit_fresh(s,r,t)
