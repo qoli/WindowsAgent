@@ -35,6 +35,7 @@ local trade cookie lives in the [private trade profile](Tools/README.md#trade-se
 | List stash or backpack items with Ange, check prices or close her shop | [poe2-merchant](Skills/poe2-merchant/SKILL.md) |
 | Check Currency Exchange (通貨交易所) prices, volume, trends or batch totals in Divine, Exalted and Chaos | [poe2-exchange](Skills/poe2-exchange/SKILL.md) |
 | Review recent local PoE2 price checks, samples and conditions, or reconcile clipboard history with saved personal stash positions | [poe2-price-history](Skills/poe2-price-history/SKILL.md) |
+| Check POE2WAY public reference prices for an item, base level or exceptional variant, unique rolls, exchange rates or a saved personal stash page | [poe2-market-way](Skills/poe2-market-way/SKILL.md) |
 | Estimate saved personal stash uniques using POE2 Radar, check 24h trends and 被掃貨, or compare original and Runemastered prices | [poe2-market-radar](Skills/poe2-market-radar/SKILL.md) |
 | Search for Instant Buyout items, recheck a listing, compare asking prices and gold fees | [poe2-market](Skills/poe2-market/SKILL.md) |
 | Go directly to one Instant Buyout seller via Travel to Hideout (前往賣家藏身處) | [poe2-travel-to-hideout](Skills/poe2-travel-to-hideout/SKILL.md) |

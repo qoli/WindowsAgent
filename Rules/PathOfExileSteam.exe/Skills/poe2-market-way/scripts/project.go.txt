@@ -1,0 +1,49 @@
+// Added only to the local non-Windows build via go build -overlay.
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+)
+
+func main() {
+	e := Engine{Config: Settings{POE2Way: true}}
+	var err error
+	e.templates, err = loadModifierIndex(os.Args[1])
+	if err != nil {
+		os.Exit(2)
+	}
+	in := json.NewDecoder(os.Stdin)
+	if in.Decode(&e.Bases) != nil || in.Decode(&e.Variants) != nil {
+		os.Exit(2)
+	}
+	rows := []map[string]any{}
+	for {
+		var text string
+		err = in.Decode(&text)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			os.Exit(2)
+		}
+		it, ok := parseWithIndex(text, e.templates)
+		row := map[string]any{"status": "PARSE_FAILED"}
+		if ok {
+			row = map[string]any{"status": "UNSUPPORTED", "parsedRarity": it.Rarity, "corrupted": it.Corrupted, "stack": it.Stack}
+			// A zero query filter does not describe the item's socket count.
+			if !it.way.unsafe && it.way.sockets > 0 {
+				row["observedSockets"] = it.way.sockets
+			}
+			if q, valid := e.wayInput(it); valid {
+				row["status"] = "PROJECTED"
+				row["query"] = q
+			}
+		}
+		rows = append(rows, row)
+	}
+	if json.NewEncoder(os.Stdout).Encode(rows) != nil {
+		os.Exit(2)
+	}
+}
