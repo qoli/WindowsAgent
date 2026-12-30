@@ -1,11 +1,53 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
+
+func TestKeyboardPanelCasesRequirePrivateBinding(t *testing.T) {
+	raw, err := os.ReadFile("testdata/keyboard/cases.json")
+	if err != nil || strictjson.Validate(raw) != nil {
+		t.Fatal("invalid panel cases", err)
+	}
+	var cases map[string]map[string]any
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"mixed", "chord", "hold", "text", "cancel", "release"} {
+		t.Run(name, func(t *testing.T) {
+			doc := cases[name]
+			scope, ok := doc["scope"].(map[string]any)
+			if !ok || scope["foregrounds"] != nil {
+				t.Fatal("the fixture must not pre-authorize a process")
+			}
+			path := filepath.Join(t.TempDir(), "case.json")
+			save := func() {
+				t.Helper()
+				b, err := json.Marshal(doc)
+				if err != nil || os.WriteFile(path, b, 0600) != nil {
+					t.Fatal("write fixture", err)
+				}
+			}
+			input := name != "release"
+			save()
+			if _, err := load(path, input); err == nil {
+				t.Fatal("unbound case passed validation")
+			}
+			scope["foregrounds"] = []any{map[string]any{"executable": "Fixture.exe", "pid": 91, "path": `C:\Fixture.exe`}}
+			save()
+			c, err := load(path, input)
+			if err != nil || c.Limits.Actions >= c.Limits.Decisions || (c.Scope.Keyboard != nil) != input {
+				t.Fatal("invalid bound case", err)
+			}
+		})
+	}
+}
 
 const watchEpisode = `{
  "task":{"goal":"Inspect one panel","guide":"Read the word.\nNo input. HANDOFF if unknown.","condition":"The word is present"},

@@ -373,6 +373,25 @@ supplies the archived sequence with synthetic input acknowledgements.
 It tests the model's reaction to a wrong result. It cannot establish
 what caused the original wrong digit or prove a live recovery.
 
+The keyboard-only Go episode reuses frames 1, 3, 5, 7 and 9 from that
+archive, omitting the delayed duplicate frames. Run it in an exclusive
+inference window with the same private model and recovery paths.
+
+```sh
+QWEN4_NATIVE_ACCEPTANCE=1 go test -count=1 -timeout=3m -v \
+  -run '^TestNativeQwen4KeyboardRecovery$' ./internal/evidencehttp
+```
+
+The first two guide drafts produced the correct reading of 7, followed by
+a repeated proposal for 9. The repeat limit blocked the second press.
+The revised guide makes the append direction and required first digit
+explicit. Without changing the limit, Qwen4 selected 9, Backspace, 9, 7
+and `DONE` in three consecutive replays. A new observation returned
+`YES` each time. The test checks typed proposals after execution. Its
+simulated driver advances the recording independently of the key chosen.
+See the [signed-in mixed trial](../../cmd/realtime-action/README.md#keyboard-and-mixed-input)
+for the observed Windows events.
+
 ### Prefix reuse and interruption
 
 See the [isolated Metal worker](../qwen4-strata/README.md) to rebuild the

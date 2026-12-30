@@ -26,6 +26,31 @@ func keyInvocation() invocation.Invocation {
 	return v
 }
 
+func TestWindowsRejectsHybridCommandsBeforeDispatch(t *testing.T) {
+	p := fixtureSample(9, 1, make(chan struct{}))
+	w := testWindows(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("invalid input reached the Windows host")
+		http.Error(w, "unexpected", http.StatusBadRequest)
+	})
+	for _, mutate := range []func(*Call){
+		func(c *Call) { c.Point.X = 1 },
+		func(c *Call) { c.Op = Click },
+		func(c *Call) { c.Keys = "Key_A Key_W" },
+		func(c *Call) { c.HoldMS++ },
+		func(c *Call) { c.Text = "x" },
+		func(c *Call) { c.Characters = 1 },
+		func(c *Call) { c.Guard.Epoch++ },
+		func(c *Call) { c.Protocol = "" },
+		func(c *Call) { c.Op = "KEYDOWN" },
+	} {
+		c := Call{Protocol: ToolProtocol, ID: "k", Guard: reference(p.Header), Op: Press, KeyInput: KeyInput{Keys: "Key_W", HoldMS: 60}}
+		mutate(&c)
+		if _, err := w.Dispatch(context.Background(), p.Header, c, recorded); err != ErrReceipt {
+			t.Errorf("invalid call passed dispatch: %+v, %v", c, err)
+		}
+	}
+}
+
 func TestCancelHoldWhileAcceptanceIsInTransit(t *testing.T) {
 	written := make(chan struct{})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

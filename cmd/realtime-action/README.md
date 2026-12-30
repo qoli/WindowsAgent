@@ -251,3 +251,46 @@ process and pixels matched. Two decision attempts were discarded before
 input. The successful panel included a small animated indicator outside
 the input region to keep the compositor updating. No capture, binding or
 drift checks were disabled. A static desktop can still exhaust its budget.
+
+### Keyboard and mixed input
+
+On 2026-12-31 the [keyboard fixture](testdata/keyboard/README.md) ran in
+one PowerShell WinForms process in signed-in Windows session 1. Each
+episode had its own fixed guide, PID and path binding, input grants,
+private journal and recording. The installed `windows/direct-key-input`
+adapter reported `windows-key-action-v1` with `sendinput-scancode` for
+physical keys and `sendinput-unicode` for text. The test used a temporary
+`wgc-evidence-video-v1` recorder, 2560×1440 HDR, reverse mutual TLS,
+15 fps pull demand, 1 fps recording and 1 Hz event sync.
+
+The M2 Ultra ran Qwen4 35B A3B UD-IQ4_XS, MLX 0.33.0 Metal BF16 vision,
+Strata 0.1.89 Metal FP16 with MTP4 and two-layer prefill groups.
+Image size was 960×544 with 510 visual tokens. Exact image reuse was off.
+These are single trials. Elapsed time includes worker startup.
+
+| Case | Observed input or lifecycle | Fresh proof | Episode time |
+| --- | --- | --- | --- |
+| Mixed editor | Left click, 9, Backspace, 9, 7 | YES at frame 222 | 18.80 s |
+| Chord | Shift down, A down, A up, Shift up | YES at frame 73 | 9.04 s |
+| Timed hold | W down for 801 ms on an 800 ms request | YES at frame 77 | 8.93 s |
+| Unicode | Four characters, next reading `Hi世界` | YES at frame 62 | 7.65 s |
+| Cancellation | Shift+W requested for 12000 ms, W up at 942 ms, then Shift up | Halted as requested | 6.07 s |
+| Read-only release check | No input, model read `RELEASED` | YES at frame 34 | 5.68 s |
+
+In the mixed case Qwen4 opened START and read 0. The fixture received
+the physical 9 and deliberately displayed 6. On frame 111 the model read
+6 and chose Backspace. It then read 0, 9 and 97, choosing 9, 7 and
+`DONE`. The Harness supplied no correction. Each keyboard proposal
+used only read and decide. The click also used a 209 ms location branch.
+
+The suite recorded nine distinct input submissions and eight completed
+receipts. The ninth received `STOP` during the hold. Windows reported
+`CANCELLING` then `CANCELLED` for that invocation. The episode ended with
+`REALTIME_UNCERTAIN_INPUT`, zero successful receipts and no replay.
+The window recorded both key-up events in reverse order and no keys
+left down. A separate read-only episode checked the visible result.
+
+All five proofs used zero reused tokens. The six feeds delivered 394
+observations with zero gaps. Every reader detached and the temporary
+recorders reported zero remaining live demand. This verifies the fixture
+and delivery path. A game can handle physical keys or Unicode differently.

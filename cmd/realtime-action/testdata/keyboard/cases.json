@@ -1,0 +1,72 @@
+{
+  "mixed": {
+    "task": {
+      "goal": "Enter 97 in the isolated blue editor and leave it displaying exactly 97.",
+      "guide": "Read the complete text in the big blue rectangle. Reply START or the exact digits only. Say UNKNOWN if unclear.\nBuild 97 from left to right. Only the current blue display counts. Each digit appends at the right end.\nIf unclear, blocked or outside the editor, HANDOFF. If unchanged after input, WAIT once then HANDOFF if still unchanged.\nIf START, CLICK the blue START button to open the editor. If exactly 97, DONE. A lone 0 is empty. For empty or a correct prefix, PRESS only the first missing digit.\nA nonzero number must start with 9. If it does not start with 9, or has a wrong or extra digit, remove the last digit first using PRESS Key_Backspace. Never append to a wrong number.",
+      "condition": "The large blue rectangle in the middle displays exactly the two digits 97, with no other digits."
+    },
+    "scope": {
+      "operations": ["CLICK", "PRESS"],
+      "region": {"left": 740, "top": 512, "right": 1820, "bottom": 928},
+      "keyboard": {"keys": ["Key_7", "Key_9", "Key_Backspace"]}
+    },
+    "limits": {"actions": 5, "decisions": 10, "repeat": 1, "seconds": 55, "maxAgeMs": 1700}
+  },
+  "chord": {
+    "task": {
+      "goal": "Register Shift+A in the blue test panel.",
+      "guide": "Read all the text in the big blue rectangle. Reply with just the text or UNKNOWN.\nIf the blue panel reads SHIFT A, DONE. Only if it reads READY and no input was sent, use CHORD Key_LeftShift Key_A. Check the new display. If unchanged after input, WAIT once then HANDOFF if still unchanged. Never repeat. If unclear, blocked or unexpected, HANDOFF.",
+      "condition": "The large blue rectangle in the middle reads SHIFT A."
+    },
+    "scope": {
+      "operations": ["CHORD"],
+      "keyboard": {"chords": [["Key_LeftShift", "Key_A"]]}
+    },
+    "limits": {"actions": 1, "decisions": 5, "repeat": 1, "seconds": 40, "maxAgeMs": 1700}
+  },
+  "hold": {
+    "task": {
+      "goal": "Hold W for 800 milliseconds in the blue test panel and observe release.",
+      "guide": "Read all the text in the big blue rectangle. Reply with just the text or UNKNOWN.\nIf the blue panel reads RELEASED, DONE. Only if READY and no input was sent, use HOLD 800 Key_W. Check release on a new screen. If still READY or HOLDING after input, WAIT once then HANDOFF unless RELEASED. Never repeat. If unclear, blocked or unexpected, HANDOFF.",
+      "condition": "The blue rectangle in the middle reads RELEASED."
+    },
+    "scope": {
+      "operations": ["HOLD"],
+      "keyboard": {"holds": [{"keys": ["Key_W"], "maxMs": 800}]}
+    },
+    "limits": {"actions": 1, "decisions": 5, "repeat": 1, "seconds": 40, "maxAgeMs": 1700}
+  },
+  "text": {
+    "task": {
+      "goal": "Enter Hi世界 in the isolated blue input field.",
+      "guide": "Transcribe the complete text inside the large blue rectangle, preserving case and Chinese characters. Reply with the text only or UNKNOWN.\nIf the blue field reads exactly Hi世界, DONE. Only if it reads READY and no input was sent, use TEXT \"Hi世界\". Check the entire new value. If unchanged after input, WAIT once then HANDOFF if still unchanged. Never append or repeat. If unclear, blocked or unexpected, HANDOFF.",
+      "condition": "The entire text shown inside the blue rectangle is Hi世界, capital H and lowercase i followed by 世界."
+    },
+    "scope": {
+      "operations": ["TEXT"],
+      "keyboard": {"maxTextChars": 4}
+    },
+    "limits": {"actions": 1, "decisions": 5, "repeat": 1, "seconds": 40, "maxAgeMs": 1700}
+  },
+  "cancel": {
+    "task": {
+      "goal": "Begin a bounded Shift+W hold in the isolated blue test panel for a cancellation trial.",
+      "guide": "Read all the text in the big blue rectangle. Reply with just the text or UNKNOWN.\nIf the blue panel reads RELEASED, DONE. Only on READY with no input sent, use HOLD 12000 Key_LeftShift Key_W. Check for RELEASED on a new screen. If still READY or HOLDING after input, WAIT once then HANDOFF unless RELEASED. Never repeat. If unclear, blocked or unexpected, HANDOFF.",
+      "condition": "The blue rectangle in the middle reads RELEASED."
+    },
+    "scope": {
+      "operations": ["HOLD"],
+      "keyboard": {"holds": [{"keys": ["Key_LeftShift", "Key_W"], "maxMs": 12000}]}
+    },
+    "limits": {"actions": 1, "decisions": 5, "repeat": 1, "seconds": 40, "maxAgeMs": 1700}
+  },
+  "release": {
+    "task": {
+      "goal": "Inspect whether the isolated blue panel now displays RELEASED without any input.",
+      "guide": "Read all the text in the big blue rectangle. Reply with just the text or UNKNOWN.\nRead only. If the blue panel reads exactly RELEASED, DONE. If HOLDING, WAIT once. For any other value, uncertainty or a second HOLDING, HANDOFF.",
+      "condition": "The central blue rectangle clearly reads RELEASED."
+    },
+    "scope": {},
+    "limits": {"actions": 0, "decisions": 3, "repeat": 1, "seconds": 35, "maxAgeMs": 1700}
+  }
+}

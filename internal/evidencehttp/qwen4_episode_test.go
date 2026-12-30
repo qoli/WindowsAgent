@@ -75,6 +75,23 @@ func panelHTTP(t *testing.T, index *atomic.Int32, onState func()) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return replayHTTP(t, "/v1/pointer-inputs/invoke", "windows/direct-pointer-input", rules.WindowsPointerActionRuntimeV1, func(r *http.Request) (any, error) {
+		var q pointeraction.DirectClickRequest
+		if json.NewDecoder(r.Body).Decode(&q) != nil || q.Validate() != nil {
+			return nil, errors.New("invalid pointer request")
+		}
+		result, err := ctl.ClickDirect(r.Context(), q)
+		if err == nil && q.Operation == windowsinput.PointerStateOperation && onState != nil {
+			onState()
+		}
+		return result, err
+	})
+}
+
+// The simulated driver has already finished when its acceptance is read.
+// Each query or concurrent stop sees that same terminal invocation.
+func replayHTTP(t *testing.T, endpoint, actionID, runtime string, run func(*http.Request) (any, error)) string {
+	t.Helper()
 	var mu sync.Mutex
 	var v invocation.Invocation
 	var path string
@@ -85,36 +102,32 @@ func panelHTTP(t *testing.T, index *atomic.Int32, onState func()) string {
 		switch {
 		case r.Method == "GET" && r.URL.Path == "/v1/rules":
 			fmt.Fprint(w, `{"rules":[]}`)
-		case r.Method == "POST" && r.URL.Path == "/v1/pointer-inputs/invoke":
-			var q pointeraction.DirectClickRequest
-			if json.NewDecoder(r.Body).Decode(&q) != nil || q.Validate() != nil {
-				t.Error("invalid request")
-				http.Error(w, "invalid", 400)
-				return
-			}
-			result, err := ctl.ClickDirect(r.Context(), q)
+		case r.Method == "POST" && r.URL.Path == endpoint:
+			result, err := run(r)
 			if err != nil {
 				t.Error(err)
 				http.Error(w, "panel error", 409)
 				return
 			}
-			if q.Operation == windowsinput.PointerStateOperation && onState != nil {
-				onState()
-			}
 			n++
 			id := fmt.Sprintf("act_panel_%d", n)
 			path = "/v1/action-invocations/" + id
-			v = invocation.Invocation{InvocationID: id, ActionID: "windows/direct-pointer-input", Runtime: rules.WindowsPointerActionRuntimeV1, State: invocation.StateRunning,
-				Watch: &invocation.WatchTarget{URL: path + "/events?after=1", AfterCursor: 1, ContentType: "application/x-ndjson"}}
+			v = invocation.Invocation{InvocationID: id, ActionID: actionID, Runtime: runtime, State: invocation.StateRunning,
+				Execution: rules.ActionExecution{Completion: rules.CompletionStream, Lifecycle: rules.LifecycleLinear, Interruptible: true},
+				Watch:     &invocation.WatchTarget{URL: path + "/events?after=1", AfterCursor: 1, ContentType: "application/x-ndjson"},
+				Stop:      &invocation.StopTarget{Method: "POST", URL: path + "/stop"}}
 			w.Header().Set("Location", path)
 			w.WriteHeader(202)
 			json.NewEncoder(w).Encode(v)
-			v.State = invocation.StateCompleted
+			v.State, v.Stop = invocation.StateCompleted, nil
 			v.Output, err = json.Marshal(result)
 			if err != nil {
 				t.Error(err)
 			}
 		case r.Method == "GET" && r.URL.Path == path:
+			json.NewEncoder(w).Encode(v)
+		case r.Method == "POST" && path != "" && r.URL.Path == path+"/stop":
+			w.WriteHeader(202)
 			json.NewEncoder(w).Encode(v)
 		default:
 			t.Errorf("unexpected request %s", r.URL.Path)
@@ -204,6 +217,16 @@ func expectIdenticalEpisode(t *testing.T, dir string, a realtime.Assessment, pre
 	if !a.Accepted || a.Proof == nil || a.Proof.Answer == nil || a.Proof.Verdict != "YES" || a.Proof.Answer.Reused != 0 || a.Proof.ReusedImage != 0 || a.Waits != 1 || a.Decisions != 2 || a.Receipts != 0 || a.Inputs != 0 || a.Feed.Barriers != 1 {
 		t.Fatalf("bad repeat read %+v", a)
 	}
+	turns := replayTurns(t, dir)
+	if len(turns) != 2 || turns[0].Op != realtime.Wait || turns[1].Op != realtime.Done || turns[1].Frame.Sequence <= turns[0].Frame.Sequence ||
+		turns[1].Frame.Digest != turns[0].Frame.Digest || len(turns[1].Branches) != 2 || turns[1].Branches[0].Stage != realtime.Read ||
+		turns[1].Branches[0].ReusedImage != turns[0].Frame.Sequence || turns[1].Branches[0].Answer.Reused != prefix {
+		t.Fatal("did not reuse a verified identical observation across WAIT")
+	}
+}
+
+func replayTurns(t *testing.T, dir string) []realtime.Turn {
+	t.Helper()
 	data, err := os.ReadFile(filepath.Join(dir, "events.jsonl"))
 	if err != nil {
 		t.Fatal(err)
@@ -225,9 +248,5 @@ func expectIdenticalEpisode(t *testing.T, dir string, a realtime.Assessment, pre
 			turns = append(turns, entry.Turn)
 		}
 	}
-	if len(turns) != 2 || turns[0].Op != realtime.Wait || turns[1].Op != realtime.Done || turns[1].Frame.Sequence <= turns[0].Frame.Sequence ||
-		turns[1].Frame.Digest != turns[0].Frame.Digest || len(turns[1].Branches) != 2 || turns[1].Branches[0].Stage != realtime.Read ||
-		turns[1].Branches[0].ReusedImage != turns[0].Frame.Sequence || turns[1].Branches[0].Answer.Reused != prefix {
-		t.Fatal("did not reuse a verified identical observation across WAIT")
-	}
+	return turns
 }

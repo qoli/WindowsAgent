@@ -57,6 +57,55 @@ func TestKeyboardGrammar(t *testing.T) {
 	}
 }
 
+func TestKeyboardTraceCanBeReadAsTypedTurns(t *testing.T) {
+	for _, line := range []string{"PRESS Key_9", "CHORD Key_LeftShift Key_A", "HOLD 800 Key_LeftShift Key_W", `TEXT "Hi世界"`} {
+		d, err := parseDecision(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(Turn{Proposal: Proposal{ID: "trace", Decision: d}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var turn Turn
+		d.Text = ""
+		if err := json.Unmarshal(raw, &turn); err != nil || turn.Decision != d || turn.ID != "trace" {
+			t.Fatalf("read trace %s: %v", raw, err)
+		}
+	}
+	for _, raw := range []string{`["Key_A Key_B"]`, `["Key_Left","Key_LeftArrow"]`, `[]`, `null`, `"Key_A"`} {
+		var seq KeySequence
+		if json.Unmarshal([]byte(raw), &seq) == nil {
+			t.Errorf("unexpected key array %s", raw)
+		}
+	}
+}
+
+func TestKeyboardDoesNotFollowAReboundForeground(t *testing.T) {
+	ctx := context.Background()
+	s, stream := fixtureSession(t, "field", "HOLD 500 Key_W", "other", "HANDOFF")
+	s.scope = keysConfig().Scope
+	turn, err := s.Next(ctx, allowBoundary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard := stream.sample(turn.Frame.Sequence)
+	close(stream.invalid)
+	if _, err := s.Send(ctx, turn.ID, guard, successful, recorded); err != ErrSuperseded {
+		t.Fatalf("accepted stale hold: %v", err)
+	}
+	if err := s.Discard(turn.ID); err != nil {
+		t.Fatal(err)
+	}
+	stream.invalid = make(chan struct{})
+	stream.epoch += 2
+	next, err := s.Next(ctx, allowBoundary)
+	if err != nil || next.Op != Handoff || next.Frame.Epoch != 3 || stream.barriers != 0 || len(s.history) != 0 ||
+		strings.Contains(stream.prompts[3], `"reading":"field"`) || !strings.Contains(stream.prompts[3], s.task.Goal) {
+		t.Fatal("stale command followed the old foreground or task was lost", err)
+	}
+}
+
 func TestIndependentKeyboardGrants(t *testing.T) {
 	c := keysConfig()
 	if err := c.Validate(); err != nil {

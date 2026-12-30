@@ -32,6 +32,17 @@ func (k KeySequence) names() []string {
 
 func (k KeySequence) MarshalJSON() ([]byte, error) { return json.Marshal(k.names()) }
 
+// The trace represents key sequences as arrays. Read them back without
+// turning a single malformed name into multiple keys.
+func (k *KeySequence) UnmarshalJSON(data []byte) error {
+	var names []string
+	if json.Unmarshal(data, &names) != nil || !validKeys(names, 1) {
+		return ErrOutput
+	}
+	*k = KeySequence(strings.Join(names, " "))
+	return nil
+}
+
 type KeyInput struct {
 	Keys       KeySequence `json:"keys,omitempty"`
 	HoldMS     uint32      `json:"holdMs,omitempty"`
