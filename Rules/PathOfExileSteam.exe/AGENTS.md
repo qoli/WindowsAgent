@@ -31,6 +31,7 @@ local trade cookie lives in the [private trade profile](Tools/README.md#trade-se
 | Inspect Waystone or tablet counts and item details, scan, resume or incrementally refresh personal stash pages, scan the 公會倉庫 (guild stash), read a character panel or currency amounts, or review saved item descriptions for vendor, salvage, market or disenchantment advice | [poe2-snapshot](Skills/poe2-snapshot/SKILL.md) |
 | Locate or withdraw cut support gems by full name and tier or uncut gems across scrolling rows, or audit gem groups | [poe2-gems](Skills/poe2-gems/SKILL.md) |
 | Inspect one live stash tab or withdraw items, audit backpack contents or sell selected items to Doryani | [poe2-items](Skills/poe2-items/SKILL.md) |
+| Predict a layout, move or swap whole items within one personal stash tab, or clear a rectangle in that tab | [poe2-stash-swap](Skills/poe2-stash-swap/SKILL.md) |
 | List stash or backpack items with Ange, check prices or close her shop | [poe2-merchant](Skills/poe2-merchant/SKILL.md) |
 | Check Currency Exchange (通貨交易所) prices, volume, trends or batch totals in Divine, Exalted and Chaos | [poe2-exchange](Skills/poe2-exchange/SKILL.md) |
 | Review recent local PoE2 price checks, samples and conditions, or reconcile clipboard history with saved personal stash positions | [poe2-price-history](Skills/poe2-price-history/SKILL.md) |
@@ -127,6 +128,9 @@ Chinese keyboard UI. For copying reuse the configured PC's binding in
 - For standalone panel or stash navigation use [poe2-ui](Skills/poe2-ui/SKILL.md).
   Use only the requested capability. A full snapshot owns its transitions.
 - For gear checks, transfers, backpack audits and vendor sales use [poe2-items](Skills/poe2-items/SKILL.md).
+- For same-page rearrangement use [poe2-stash-swap](Skills/poe2-stash-swap/SKILL.md).
+  Plan offline first. A move request covers the specified relocation and the
+  required in-page staging, checks and clipboard use. A preview grants no input.
 - For scrolling gem lookup and confirmed transfers use [poe2-gems](Skills/poe2-gems/SKILL.md).
 - For cut supports and uncut gems pin the personal gem tab sorted by level at the top.
   Bind the current PID, tab index and footer count. Use `poe2/withdraw-gems`

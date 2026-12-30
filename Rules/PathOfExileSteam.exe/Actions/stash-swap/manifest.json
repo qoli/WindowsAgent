@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "version": 4,
+  "title": "Move fingerprinted items through vacant rectangles on one personal stash page",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "taskDocument": "TASK.md",
+  "eventSchema": "event.schema.json",
+  "limits": {
+    "maxSteps": 12000000,
+    "maxOutputBytes": 16384,
+    "maxEventBytes": 2048,
+    "maxSleepMs": 500
+  },
+  "entrypoint": "main.star",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json",
+    "event.schema.json"
+  ]
+}

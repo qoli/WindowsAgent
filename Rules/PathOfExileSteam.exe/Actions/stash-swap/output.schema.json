@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "result",
+    "completed",
+    "occupancy",
+    "tabIndex",
+    "verifiedAt",
+    "processId"
+  ],
+  "properties": {
+    "result": {
+      "const": "VERIFIED"
+    },
+    "completed": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20
+    },
+    "occupancy": {
+      "type": "string",
+      "pattern": "^([EO]{144}|[EO]{576})$"
+    },
+    "tabIndex": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "verifiedAt": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d{1,9})?Z$"
+    },
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    }
+  }
+}

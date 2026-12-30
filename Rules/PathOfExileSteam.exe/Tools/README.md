@@ -270,6 +270,15 @@ and leaves the stash open. On interruption follow
 [withdrawal reconciliation](../Skills/poe2-items/SKILL.md#interrupted-withdrawal-batches).
 Never replay.
 
+## Rearrange one personal stash tab
+
+Use [poe2-stash-swap](../Skills/poe2-stash-swap/SKILL.md) and
+`harness.sh stash-swap plan` to simulate item moves, exchanges or a
+rectangle to clear. Both `plan` and `verify` are offline. Only an approved
+`apply` uses [poe2_swap.py](poe2_swap.py) to submit one version-bound
+stream and journal its progress. Use `recover` to read the original
+invocation after lost contact. It never submits a move.
+
 ## Minimap navigation research
 
 [V8 navigation](navigation/README.md) contains a standalone read-only

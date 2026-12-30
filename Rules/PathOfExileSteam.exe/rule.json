@@ -856,6 +856,16 @@
       },
       "registrableAs": []
     },
+    "poe2/stash-swap": {
+      "path": "Actions/stash-swap",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
     "poe2/return-item": {
       "path": "Actions/return-item",
       "runtime": "windows-streaming-action-v1",
@@ -877,6 +887,15 @@
     },
     "poe2/merchant-move": {
       "path": "Actions/merchant-move",
+      "runtime": "windows-pointer-action-v1",
+      "exposure": "internal",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
+    "poe2/stash-swap-pick": {
+      "path": "Actions/stash-swap-pick",
       "runtime": "windows-pointer-action-v1",
       "exposure": "internal",
       "execution": {
