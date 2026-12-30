@@ -263,8 +263,10 @@ On the M2 Ultra, the UD-IQ4_XS / MTP4 profile at 960×544 localized
 34 of 36 targets on both transports. The 18 targets on eight archived
 screens were repeated twice, after a warm-up. The strict scorer accepts
 only an integer pair at scale 0–999 and uses the original inclusive
-boxes. Both misses were the same bracketed answer. The local median
-from file read through completed reply went from 1,183 to 854 ms,
+boxes. Both misses were the same bracketed answer. A later
+[replay with the episode parser](../qwen4-strata/README.md#replacing-a-game-screenshot)
+also placed that answer outside the target box. The local median from
+file read through completed reply went from 1,183 to 854 ms,
 including a change from 541 to 212 ms for pixel transfer, preprocessing,
 vision encoding and feature return. This was a sequential, same-host
 comparison without capture, network, dispatch or verification.

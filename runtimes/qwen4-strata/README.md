@@ -134,9 +134,9 @@ corresponding test.
 All 40 interrupted image requests stopped inside the 40-layer stack on
 the patched worker. Each successor read the correct word. The normal
 localization run took 1.9% longer at the median. All 36 outputs matched
-the control exactly, including two strict-format misses on the same target.
-The set covers 18 targets twice. These measurements describe warm workers
-on this workload. They do not bound cold starts or other prompt sizes.
+the control exactly, with 34 hits across 18 targets tested twice. These
+measurements describe warm workers on this workload. They do not bound
+cold starts or other prompt sizes.
 
 An initial sweep with the original wait policy compared groups of one,
 two, three and four layers. Drain p95 was 9.2, 16.5, 25.7 and 34.5 ms,
@@ -164,9 +164,15 @@ loaded the intended screenshot and asked its original question.
 
 All 36 replacements on the patched worker stopped between layer groups.
 The old frame handle was rejected every time. All new answers matched
-the uninterrupted reference, including the two format misses. These
-intervals include local file loading and image decoding. Live Evidence
-uses a separate transport.
+the uninterrupted reference. These intervals include local file loading
+and image decoding. Live Evidence uses a separate transport.
+
+The [strict scorer](../../internal/qwen4/localization_test.go) rejected
+two bracketed answers for the same target. Replaying each worker's 36
+answers through the [episode parser](../../internal/realtime/decision.go)
+accepted all 36 coordinate pairs. The same two points landed two native
+pixels below the target box. Both workers therefore scored 34/36 even
+when allowing brackets. No clicks were dispatched.
 
 ### Windows Evidence check
 
@@ -183,3 +189,10 @@ capture and transport. The two-layer worker stopped after layers 10, 16,
 22, 28 and 32. The samples cover one controlled panel and include capture
 and network variation. They measure read-only responses, with no game
 input or action completion time.
+
+Both replacement experiments used explicit `observe` requests through
+[`qwen4-runtime`](../../internal/qwen4/ipc.go). The [episode runner](../../internal/realtime/episode.go)
+checks for visual changes within the same foreground at completed reply
+boundaries and before dispatch. A new Evidence frame alone does not
+cancel an in-flight question. The timings above exclude the time to
+detect that a question has become obsolete.
