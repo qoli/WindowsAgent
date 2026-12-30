@@ -353,11 +353,18 @@ class Ledger:
                 and isinstance(d.get("comparisonOnlyRequestId"), str)
                 and ID.fullmatch(d["comparisonOnlyRequestId"])
             )
+            way_reference = (
+                d.get("wayReference") is True
+                and d.get("notice") is True
+                and not d.get("selectedRequestId")
+                and isinstance(d.get("wayRequestId"), str)
+                and ID.fullmatch(d["wayRequestId"])
+            )
             status = (
                 "cached"
                 if d.get("cachedFrom")
                 else "reference"
-                if reference
+                if reference or way_reference
                 else "no_quote"
                 if d.get("notice")
                 else "priced"
@@ -391,6 +398,7 @@ class Ledger:
         token, check, at = row["id"], row["checkId"], row["at"]
         provider = d.get("provider", "")
         reviewed = provider == "official" and d.get("smart") is True
+        reference_only = reviewed or provider == "POE2WAY"
         self.db.execute(
             "INSERT INTO responses VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
@@ -403,12 +411,16 @@ class Ledger:
                 d.get("total"),
                 d.get("partial"),
                 d.get("error"),
-                None if reviewed else d.get("unitD"),
-                None if reviewed else d.get("subtotalD"),
-                None if reviewed else d.get("retrievedAt"),
+                None if reference_only else d.get("unitD"),
+                None if reference_only else d.get("subtotalD"),
+                None if reference_only else d.get("retrievedAt"),
                 packed(d),
             ),
         )
+        # Keep third-party snapshots for audit only. They cannot supply
+        # official offers or alter the conversion rates of other items.
+        if provider == "POE2WAY":
+            return
         for n, offer in enumerate(d.get("offers") or []):
             code = offer.get("Currency", offer.get("currency"))
             amount = offer.get("Amount", offer.get("amount"))

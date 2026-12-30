@@ -98,6 +98,16 @@ func (e *Engine) lookup(ctx context.Context, it Item, progress func(Card)) Card 
 	if ctx.Err() != nil {
 		return Card{}
 	}
+	primary := func(show func(Card)) Card {
+		return e.primaryPrice(ctx, it, saved, hit, show)
+	}
+	if q, ok := e.wayInput(it); ok {
+		return e.withWay(ctx, it, q, primary, progress)
+	}
+	return primary(progress)
+}
+
+func (e *Engine) primaryPrice(ctx context.Context, it Item, saved Card, hit bool, progress func(Card)) Card {
 	if target, smart := e.smartTarget(it); smart {
 		if hit {
 			if !saved.smartCache {
@@ -109,7 +119,11 @@ func (e *Engine) lookup(ctx context.Context, it Item, progress func(Card)) Card 
 		return e.appraise(ctx, it, target, saved, progress)
 	}
 	var since time.Time
+	specialBase := e.Config.POE2Way && it.Rarity == "normal" && (it.way.exceptional || it.Metrics["quality"] > 20)
 	if hit {
+		if specialBase {
+			saved.Note = "歷史掛價未核對卓越版本，請勿據此定價"
+		}
 		progress(saved)
 		since = time.Now()
 	}
@@ -141,6 +155,11 @@ func (e *Engine) lookup(ctx context.Context, it Item, progress func(Card)) Card 
 		return fresh
 	}
 	it.trace.report("refreshFailed", fresh)
+	if specialBase {
+		// Older cache entries could have dropped quality or omitted sockets.
+		fresh.Reference = "舊版未核對卓越條件  ·  " + strings.ReplaceAll(saved.Price, "\n", "  ")
+		return fresh
+	}
 	saved.Source = strings.Replace(saved.Source, "正在更新", "上次報價", 1)
 	saved.Note = "本次更新未取得報價  ·  " + fresh.Price
 	return saved

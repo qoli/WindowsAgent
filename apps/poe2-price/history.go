@@ -151,6 +151,13 @@ func (t priceTrace) event(event string, details map[string]any) {
 }
 func (t priceTrace) report(event string, c Card) {
 	details := map[string]any{"title": c.Title, "provider": c.Source, "price": c.Price, "conditions": c.Detail, "reference": c.Reference, "note": c.Note, "notice": c.Notice, "cachedFrom": c.CachedFrom}
+	if w := c.way; w != nil {
+		details["wayRequestId"], details["wayReference"], details["wayDiverged"] = w.requestID, w.primary || w.diverged, w.diverged
+		details["wayCaption"], details["wayPrice"] = w.caption, w.price()
+		if w.diverged {
+			details["wayRatio"] = w.ratio
+		}
+	}
 	if v := c.appraisal; v != nil {
 		details["smart"], details["planId"], details["rounds"] = true, v.PlanID, v.Rounds
 		if v.Reason != "" {

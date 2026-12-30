@@ -226,6 +226,7 @@ class Market(unittest.TestCase):
     def test_channel_allows_missing_and_racing_queries(self):
         channel = object.__new__(bridge.Channel)
         channel.root = "/C:/example/PoE2Price"
+        channel.published = {}
         with tempfile.TemporaryDirectory() as tmp:
             channel.scratch = Path(tmp)
             data = copy.deepcopy(self.req)
@@ -243,6 +244,32 @@ class Market(unittest.TestCase):
             channel.send = lambda command: "No such file"
             self.assertIsNone(channel.read())
             self.assertFalse((channel.scratch / "in").exists())
+
+    def test_late_offer_cleanup_is_bound_to_the_published_lane_and_id(self):
+        c = object.__new__(bridge.Channel)
+        c.root = "/C:/example/PoE2Price"
+        c.published = {}
+        c.send = Mock()
+        cache = dict(self.req, mode="cache")
+        ref = dict(self.req, mode="poe2way", id="a" * 32)
+        with tempfile.TemporaryDirectory() as tmp:
+            c.scratch = Path(tmp)
+            c.reply(cache, {"cache": {"hit": False}})
+            c.reply(ref, {"error": "NO_MATCH"})
+            self.assertIn("/way-offer-" + ref["id"], c.send.call_args.args[0])
+            c.send.reset_mock()
+            c._read = Mock(side_effect=[ref, cache, None, ref, cache])
+            c.read(way=True)
+            c.read()
+            c.send.assert_not_called()
+            c.read()
+            c.read(way=True)
+            c.send.assert_called_once_with(f'-@rm "{c.root}/offer-{cache["id"]}.json"')
+            c.read(way=True)
+            self.assertEqual(
+                c.send.call_args.args[0], f'-@rm "{c.root}/way-offer-{ref["id"]}.json"'
+            )
+            self.assertFalse(c.published)
 
 
 if __name__ == "__main__":

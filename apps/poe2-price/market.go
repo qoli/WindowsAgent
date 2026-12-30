@@ -86,6 +86,21 @@ func (e *Engine) plan(it Item) []step {
 		req.Base = base.EN
 		req.Filters = filters(it, base)
 		result := []step{{req, criteria(it, base, req.Filters), ""}}
+		// Dropping exceptional quality would mix in ordinary white bases.
+		// Only relax within the observed quality bracket.
+		if e.Config.POE2Way && it.Rarity == "normal" && it.Metrics["quality"] > 20 {
+			n := int(it.Metrics["quality"])
+			if floor := qualityFloor(n); floor > 0 && floor < n {
+				req.Filters = append([]Filter(nil), req.Filters...)
+				for i := range req.Filters {
+					if req.Filters[i].Key == "quality" {
+						req.Filters[i].Min = float64(floor)
+					}
+				}
+				result = append(result, step{req, criteria(it, base, req.Filters), "同級品質"})
+			}
+			return result
+		}
 		if len(req.Filters) >= 2 {
 			// Keep the highest-priority metrics (e.g. ilvl or DPS).
 			dropped := it.metricLabel(req.Filters[len(req.Filters)-1].Key)
@@ -135,6 +150,23 @@ func (e *Engine) refresh(ctx context.Context, it Item, progress func(Card)) Card
 	}
 	if it.Rarity == "currency" && !isTrial(it) && !isWombgift(it) {
 		return e.currency(ctx, it)
+	}
+	if e.Config.POE2Way && it.Rarity == "normal" && it.way.exceptional && it.Metrics["quality"] <= 20 {
+		// The generic query cannot express the exceptional socket.
+		if it.way.unsafe || it.way.sockets == 0 {
+			return hint(it, "未能核對卓越版本", "請單按 F8 確認品質和完整插槽數")
+		}
+		return hint(it, "額外插槽需同版比較", "普通底材掛價未核對額外插槽")
+	}
+	if e.Config.POE2Way && it.lineageSupport() {
+		if v, ok := e.variant(it); ok && v.BaseEN != "" {
+			card := e.exchangePrice(ctx, it, v.BaseEN, "LineageSupportGems")
+			if !card.Notice || ctx.Err() != nil {
+				return card
+			}
+			// Keep the existing Radar and exact-name official routes if
+			// the primary exchange has no verifiable entry in this league.
+		}
 	}
 	steps := e.plan(it)
 	official := e.Config.OfficialMarket && len(steps) > 0

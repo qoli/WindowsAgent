@@ -680,6 +680,60 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             position(self.db, "Test", "A", "3,3", uid(31))
 
+    def test_way_reference_never_becomes_value_or_displaces_an_exchange(self):
+        for i, provider, reference in (
+            (1, "POE2WAY 參考", True),
+            (11, "poe.ninja 交易所", True),
+            (21, "通貨交易所", False),
+        ):
+            self.add(
+                copy(i, CASH),
+                event(
+                    i + 1,
+                    i,
+                    "display",
+                    title="樣本",
+                    provider=provider,
+                    price="13 D",
+                    notice=reference,
+                    wayRequestId=uid(i + 100),
+                    wayReference=reference,
+                ),
+                event(
+                    i + 2,
+                    i,
+                    "response",
+                    provider="poe.ninja Exchange",
+                    unitD=1,
+                    subtotalD=13,
+                    retrievedAt=timestamp(i),
+                ),
+                event(
+                    i + 3,
+                    i,
+                    "response",
+                    provider="POE2WAY",
+                    requestId=uid(i + 100),
+                    way={"rows": [{"ex": 300}]},
+                    unitD=88,
+                    subtotalD=999,
+                    offers=[dict(currency="divine", amount=999)],
+                    rates={"exalted": 0.7},
+                    ratesAt=timestamp(i),
+                ),
+            )
+            row = self.one(
+                "select outcome,estimated_d from valued_snapshots where check_id=?",
+                (uid(i),),
+            )
+            self.assertEqual(row, ("reference", None) if reference else ("priced", 13))
+        self.assertEqual(self.one("select count(*) from latest_rates"), (0,))
+        self.assertEqual(self.one("select count(*) from offers"), (0,))
+        self.assertEqual(
+            self.one("select count(unit_d) from responses where provider='POE2WAY'"),
+            (0,),
+        )
+
     def test_exchange_trace_uses_full_precision(self):
         self.add(
             copy(1, CASH.replace("神聖石", "混沌石")),

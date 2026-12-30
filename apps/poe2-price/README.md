@@ -56,6 +56,27 @@ With `LogItems` on Windows and `logItems` on the Mac, the overlay can archive ob
 - For supported uniques and gems, [Radar](https://www.poe2-radar.abrdns.com/) can give an early reference when an unambiguous recent match exists. Official searches use the authenticated read-only Mac client. No trade, whisper or travel operation is issued.
 - The standard search uses up to three numeric filters, including supported single-integer jewel percentages. Most metrics use 85% of the observed value. Only a complete zero-match response permits widening. Normal bases can use item level and quality. The standard unique lookup can relax corruption while retaining base and name. Quest items stay separate.
 
+## Optional POE2WAY references
+
+Set `POE2Way` to `true` in Windows `settings.json` and `poe2way` to `true` in the Mac's `connection.json`. Both default to off. Copy the same prepared indexes, including `appraisal.json`, to both computers. The bridge needs [way_market.py](way_market.py) and [way_source.py](way_source.py) beside it. The usual F8 controls, scan suppression and 80-second notifications also apply to these checks.
+
+After the SQLite preview, eligible items can receive a reference while the primary lookup runs. A verified official comparison keeps its selection, currencies and conditions. A missing or stale reference leaves the primary result intact. An available primary price is shown immediately and allows up to three more seconds for a cross-check within the existing lookup budget.
+
+| Item | How to read the reference |
+| --- | --- |
+| [Unique](https://www.poe2way.com/market/uniques) | Match exact English name, base and corruption. The same-edition median includes all rolls. For an advanced copy, use the most specific matching buckets with at least five listings. Show up to three pairs, or singles if there are no eligible pairs, in sample-count order. The groups can overlap. A card without ranges shows only the edition. A generic Prism of Belief result does not compare skill options. |
+| [White base](https://www.poe2way.com/market/bases) | Match the exact base and item-level band. Keep exceptional quality thresholds of 24% and 27% separate from exceptional socket counts. The official search can relax exceptional quality within its bracket. A generic search cannot verify the extra socket. |
+| Magic or rare equipment | Request the ordinary white base only after the primary search ends without a selected comparison. The label `僅白裝底材，未計詞綴` excludes the value of the finished item. |
+| [Exchange](https://www.poe2way.com/market/browse) | poe.ninja remains primary. For a tagged lineage support or an unlevelled support recipe, require exact membership in the appropriate market table. Compare per-unit D values using each source's own exchange rate. At a ratio of 2× or greater show both sources and flag the discrepancy for review. If the primary price is unavailable, the reference uses the observed quantity. |
+
+The general listing median requires at least three listings. The unique and base tables cover up to 7 and 14 days respectively. Each row shows the actual sample dates and count. Exchange timestamps show the end of the last completed hour. Wombgifts, trial tickets, unidentified equipment, level-specific support and skill gems, waystones and quest items keep their existing routes.
+
+Windows uses `way-query.json` and a request-specific `way-offer-<id>.json` over the existing SFTP channel. The ordinary mailbox stays available. The Mac checks dictionary membership and compares numerical rolls locally. The site receives the league, table selectors and, for a unique's option groups, a public `name::base` key. It receives no item copy, roll, OCR image, seller note, account or trade session. The public site supplies JSON at `/api/market/item-values` and embeds the exchange table in `/market/browse`. The bridge decodes JSON without running page scripts. These website formats can change. No running Arc session is required.
+
+The Mac keeps public data in `poe2way.sqlite3` for up to one hour for exchange rates and three hours for equipment. It rechecks league and source dates on cache hits. A single worker refreshes data on demand, spaces requests at least one second apart and observes HTTP 429 cooldowns. Each lookup has a nine-second public-data budget. There is no background crawl or replay of cancelled checks.
+
+The normal quote journal records the request, raw E percentiles, exchange rate, sample time and counts, bucket indices, cache state or failure code. Displays identify the reference by `wayRequestId`. A reference-only result or a cross-source discrepancy uses SQLite outcome `reference`. It contributes no valuation, conversion rate or priced preview. A separate selected official result remains eligible under its usual rules.
+
 ## Weighted equipment comparisons
 
 With `SmartPricing` and `OfficialMarket` enabled on Windows and the paired bridge configured below, identified magic, rare and unique weapons, armour, accessories and jewels use the [local affix weights](affix_weights.csv) and [slot overrides](affix_overrides.csv). Tap F8 once for the full advanced rolls. When a unique has no visible roll ranges, the card can show a labelled Radar reference and prompt for a single tap. Double-tap OCR relies on independently confirmed visible lines. Currency, uncut gems, maps, flasks and normal bases keep their existing paths.
@@ -118,6 +139,7 @@ Example `settings.json` for a paired installation. Match the league and Radar sl
   "League": "Conquerors of Wraeclast",
   "RadarSlug": "conquerorsofwraeclast",
   "OfficialMarket": true,
+  "POE2Way": false,
   "SmartPricing": false,
   "DirectOCR": true,
   "TooltipOnTimeout": true,
@@ -133,6 +155,7 @@ On the Mac, create a private `~/.local/state/poe2-price` directory with mode 070
 {
   "folder": "/C:/Users/PLAYER/AppData/Local/PoE2Price",
   "league": "Conquerors of Wraeclast",
+  "poe2way": false,
   "smartPricing": false,
   "directOCR": true,
   "tooltipOnTimeout": true,

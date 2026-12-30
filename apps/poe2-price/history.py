@@ -193,7 +193,9 @@ class Journals:
 
     def drain(self, channel, *, scans=True):
         # Manual lookups always have priority over archival backlog.
-        done = self._drain(channel, "pending", self.append, 12)
+        done = self._drain(
+            channel, "pending", self.append, 12, deadline=time.monotonic() + 0.16
+        )
         if done or not scans:
             return done
         return self._drain(

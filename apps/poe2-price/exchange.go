@@ -146,6 +146,7 @@ func (x *exchangeTable) card(it Item, en, league string) Card {
 	}
 	return Card{
 		Source: "通貨交易所", Title: fmt.Sprintf("%s   × %d", it.Name, it.Stack),
+		unitD: unit, subtotalD: total, retrievedAt: x.Fetched.Format(time.RFC3339Nano),
 		Price: "≈ " + decimal(total, 5) + " D", Detail: detail,
 		Reference: "估值約 " + fmtNum(total*x.Core.Rates.Exalted) + " 崇高石   ·   不含金幣手續費",
 		Note:      "poe.ninja   ·   " + x.Fetched.Local().Format("15:04:05") + " 讀取   ·   " + league,
@@ -181,6 +182,10 @@ func (e *Engine) currency(ctx context.Context, it Item) Card {
 	} else if uncutRE.MatchString(key(en)) {
 		category = "UncutGems"
 	}
+	return e.exchangePrice(ctx, it, en, category)
+}
+
+func (e *Engine) exchangePrice(ctx context.Context, it Item, en, category string) Card {
 	it.trace.event("query", map[string]any{"provider": "poe.ninja Exchange", "name": en, "category": category, "quantity": it.Stack})
 	table, err := e.exchangeRates(ctx, category)
 	if err != nil {

@@ -26,6 +26,7 @@ const displayTime = 80 * time.Second
 const ocrNoticeTime = 4 * time.Second
 
 type Settings struct {
+	POE2Way          bool
 	SmartPricing     bool
 	PriceCache       bool
 	League           string
@@ -42,6 +43,7 @@ func (s Settings) valid() bool {
 }
 
 type Card struct {
+	way                                           *wayDisplay
 	appraisal                                     *appraisalView
 	smartCache                                    bool
 	unitD, subtotalD                              float64
@@ -84,6 +86,7 @@ type Export struct {
 type Engine struct {
 	queueMu    sync.Mutex
 	requestMu  sync.Mutex
+	wayMu      sync.Mutex
 	Config     Settings
 	Dir        string
 	Bases      Catalog
@@ -228,6 +231,7 @@ type Offer struct {
 	UnknownSeller bool `json:"unknownSeller,omitempty"`
 }
 type Response struct {
+	Way       *wayQuote       `json:"way,omitempty"`
 	Strategy  string          `json:"strategy,omitempty"`
 	Window    int             `json:"window,omitempty"`
 	Ranks     []int           `json:"ranks,omitempty"`
@@ -263,7 +267,7 @@ func decodeMarketData(data []byte, frame, smart bool) (Response, error) {
 		Total   *int
 		Partial *bool
 	}
-	if json.Unmarshal(data, &dest) != nil || json.Unmarshal(data, &fields) != nil || dest.Cache != nil || dest.Plan != nil || dest.WeightsID != "" || dest.Ranking != nil {
+	if json.Unmarshal(data, &dest) != nil || json.Unmarshal(data, &fields) != nil || dest.Cache != nil || dest.Plan != nil || dest.WeightsID != "" || dest.Ranking != nil || dest.Way != nil {
 		return Response{}, errors.New("invalid reply encoding")
 	}
 	hasPrices := fields.Total != nil || fields.Partial != nil || dest.Offers != nil
@@ -380,8 +384,12 @@ func readReply(ctx context.Context, file, id string) ([]byte, error) {
 }
 
 func (e *Engine) exchange(ctx context.Context, id string, at int64, league string, q any) (Response, error) {
-	e.requestMu.Lock()
-	defer e.requestMu.Unlock()
+	lock, prefix := &e.requestMu, ""
+	if _, way := q.(wayRequest); way {
+		lock, prefix = &e.wayMu, "way-"
+	}
+	lock.Lock()
+	defer lock.Unlock()
 	var none Response
 	raw, err := json.Marshal(q)
 	if err != nil {
@@ -394,8 +402,8 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 	if ctx.Err() != nil {
 		return none, ctx.Err()
 	}
-	tmp := filepath.Join(e.Dir, "query.tmp")
-	dest := filepath.Join(e.Dir, "query.json")
+	tmp := filepath.Join(e.Dir, prefix+"query.tmp")
+	dest := filepath.Join(e.Dir, prefix+"query.json")
 	if err = os.WriteFile(tmp, raw, 0600); err != nil {
 		return none, err
 	}
@@ -412,7 +420,7 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 		}
 		return os.Remove(dest)
 	})
-	file := filepath.Join(e.Dir, "offer-"+id+".json")
+	file := filepath.Join(e.Dir, prefix+"offer-"+id+".json")
 	defer queryFileOp(context.Background(), "retire", id, func() error { return os.Remove(file) })
 	_, isCache := q.(cacheRequest)
 	delay := 100 * time.Millisecond
@@ -435,6 +443,8 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 			}
 			var r Response
 			switch question := q.(type) {
+			case wayRequest:
+				r, err = decodeWayReply(data, question, time.Now())
 			case Request:
 				r, err = decodeReply(data, false)
 				if err == nil && question.exactProperties() && !question.validPropertyReply(r, at) {
@@ -451,7 +461,7 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 				r, err = decodeAppraisalRound(data)
 			case cacheRequest:
 				err = json.Unmarshal(data, &r)
-				if r.Cache == nil || r.Error != "" || r.Tooltip != nil || r.Offers != nil || r.Total != 0 || r.Plan != nil {
+				if r.Cache == nil || r.Error != "" || r.Tooltip != nil || r.Offers != nil || r.Total != 0 || r.Plan != nil || r.Way != nil {
 					return none, errors.New("invalid cache response")
 				}
 			default:

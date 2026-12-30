@@ -478,6 +478,7 @@ class Channel:
     def __init__(self, directory, scratch):
         require(re.fullmatch(r"/[A-Za-z]:/[^\\\r\n\"*?[\]]+/PoE2Price", directory))
         self.root, self.scratch = directory, scratch
+        self.published = {}
         master, slave = os.openpty()
         self.master = master
         tty.setraw(slave)
@@ -536,8 +537,19 @@ class Channel:
             .strip()
         )
 
-    def read(self):
-        path = self.root + "/query.json"
+    def read(self, *, way=False):
+        req = self._read(way)
+        # The reader normally retires its own offer. Cancellation can
+        # race the SFTP rename, especially for a 1.15 s cache request.
+        # Only remove an exact file we published after its request retires.
+        own = self.published.get(way)
+        if own and (not isinstance(req, dict) or req.get("id") != own[0]):
+            self.send(f'-@rm "{own[1]}"')
+            del self.published[way]
+        return req
+
+    def _read(self, way):
+        path = self.root + ("/way-query.json" if way else "/query.json")
         info = self.send(f'-@ls -ln "{path}"')
         if "not found" in info or "No such file" in info:
             return None
@@ -548,6 +560,10 @@ class Channel:
             or not parts[4].isdigit()
             or not 1 <= int(parts[4]) <= 16384
         ):
+            if way:
+                # An unusable secondary file must not disconnect a live
+                # official query on the same SFTP channel.
+                return None
             raise OSError("unable to stat query")
         dest = self.scratch / "in"
         dest.unlink(missing_ok=True)
@@ -557,6 +573,8 @@ class Channel:
         with dest.open("rb") as fp:
             body = fp.read(16385)
         dest.unlink()
+        if way and len(body) > 16384:
+            return None
         require(len(body) <= 16384)
         try:
             return json.loads(body)
@@ -564,7 +582,10 @@ class Channel:
             return None
 
     def reply(self, req, result):
-        target = self.root + "/offer-" + req["id"]
+        require(isinstance(req["id"], str) and re.fullmatch("[0-9a-f]{32}", req["id"]))
+        way = req.get("mode") == "poe2way"
+        prefix = "/way-offer-" if way else "/offer-"
+        target = self.root + prefix + req["id"]
         path = self.scratch / "out"
         path.write_bytes(
             json.dumps(
@@ -575,6 +596,7 @@ class Channel:
             ).encode()
         )
         self.send(f'@put out "{target}.part"\n@rename "{target}.part" "{target}.json"')
+        self.published[way] = (req["id"], target + ".json")
         path.unlink()
 
 
@@ -814,8 +836,30 @@ def _serve_locked(state, settings, bases, jewel_ids, variant_rows):
         tempfile.TemporaryDirectory(prefix="poe-price-") as work,
         ThreadPoolExecutor(max_workers=1) as executor,
         ThreadPoolExecutor(max_workers=1) as selection,
+        ThreadPoolExecutor(max_workers=1) as references,
     ):
         worker = MarketWorker(executor)
+        way = None
+        if settings.get("poe2way") is True:
+            from way_market import ReferenceMarket, ReferenceWorker
+            from way_source import WayError
+
+            try:
+                way = ReferenceWorker(
+                    ReferenceMarket(state, settings["league"], bases, variant_rows),
+                    references,
+                    log,
+                )
+                log("POE2WAY public references enabled")
+            except (
+                KeyError,
+                TypeError,
+                ValueError,
+                sqlite3.Error,
+                OSError,
+                WayError,
+            ) as err:
+                log("POE2WAY unavailable " + type(err).__name__)
 
         def build_reviewed(question, bounds):
             return build(question, settings["league"], known, variants, reviewed=bounds)
@@ -844,15 +888,25 @@ def _serve_locked(state, settings, bases, jewel_ids, variant_rows):
                 channel.send("@version")
                 log("SFTP ready")
                 while True:
-                    time.sleep(
-                        0.14 if worker.active or planner and planner.job else 0.28
+                    busy = (
+                        worker.active or planner and planner.job or way and way.active
                     )
+                    time.sleep(0.14 if busy else 0.28)
                     try:
                         req = channel.read()
                         now = time.time()
                         if planner:
                             planner.poll(req, channel, now)
                         worker.poll(req, channel, now)
+                        if way and not (
+                            isinstance(req, dict)
+                            and req.get("mode") == "cache"
+                            and isinstance(req.get("id"), str)
+                            and req["id"] not in seen
+                            and type(req.get("at")) is int
+                            and -4 <= now - req["at"] < 2
+                        ):
+                            way.poll(channel, now)
                         seen = {k: v for k, v in seen.items() if now - v < 60}
                         if archive:
                             archive.expire()
@@ -862,7 +916,11 @@ def _serve_locked(state, settings, bases, jewel_ids, variant_rows):
                             and isinstance(req.get("id"), str)
                             and req.get("id") in seen
                         ):
-                            if journals is not None and time.monotonic() >= drain_at:
+                            if (
+                                journals is not None
+                                and not (way and way.active)
+                                and time.monotonic() >= drain_at
+                            ):
                                 saved = journals.drain(
                                     channel, scans=settings.get("logItems") is True
                                 )
@@ -925,6 +983,8 @@ def _serve_locked(state, settings, bases, jewel_ids, variant_rows):
                 worker.cancel()
                 if planner:
                     planner.cancel()
+                if way:
+                    way.cancel()
                 if channel:
                     channel.close()
             time.sleep(backoff)

@@ -89,12 +89,17 @@ func frontDimensions(s Session) (int32, int32) {
 		return 530, 50
 	}
 	height := int32(firstRow + footerH)
-	if v := s.Card.appraisal; v != nil && len(v.Rounds) > 0 {
-		for _, r := range v.displayRows() {
-			height += r.layout(r.RequestID == v.SelectedRequestID || r.RequestID == v.ComparisonOnlyID).height()
+	if w := s.Card.way; w != nil {
+		height += w.height()
+	}
+	if s.Card.way == nil || !s.Card.way.primary {
+		if v := s.Card.appraisal; v != nil && len(v.Rounds) > 0 {
+			for _, r := range v.displayRows() {
+				height += r.layout(r.RequestID == v.SelectedRequestID || r.RequestID == v.ComparisonOnlyID).height()
+			}
+		} else {
+			height += singleLayout(s.Card).height()
 		}
-	} else {
-		height += singleLayout(s.Card).height()
 	}
 	if s.Card.Reference != "" {
 		height += 34
@@ -180,7 +185,9 @@ func (c canvas) drawFront(s Session, now time.Time) {
 		c.text(129, 1, width-129-textLeft, 48, 22, 700, ivory, card.Price, win.DT_RIGHT)
 		return
 	}
-	if card.appraisal != nil && len(card.appraisal.Rounds) > 0 {
+	if card.way != nil && card.way.primary {
+		c.heading(card.Title, card.Source, p)
+	} else if card.appraisal != nil && len(card.appraisal.Rounds) > 0 {
 		c.heading(card.Title, card.Source, p)
 		c.drawAppraisal(card)
 	} else {
@@ -188,8 +195,13 @@ func (c canvas) drawFront(s Session, now time.Time) {
 		c.heading(card.Title, single.method, p)
 		c.drawSingle(card, single)
 	}
+	bottom := h - footerH
 	if card.Reference != "" {
-		c.drawReference(card.Reference, h-footerH-34)
+		bottom -= 34
+		c.drawReference(card.Reference, bottom)
+	}
+	if w := card.way; w != nil {
+		c.drawWay(w, bottom-w.height())
 	}
 	c.text(textLeft, h-45, lineW-88, 43, 18, 500, muted, card.Note, win.DT_LEFT)
 	if !s.Loading {
@@ -208,6 +220,10 @@ func summaryLayout(card Card) summaryQuote {
 	source, _, _ := strings.Cut(card.Source, "   ·   ")
 	label, detail := strings.TrimSpace(source), card.Detail
 	switch {
+	case card.way != nil && card.way.primary:
+		detail = card.Detail
+	case card.way != nil && card.way.diverged:
+		detail = "需複核  ·  POE2WAY " + card.way.price()
 	case card.CachedFrom != "":
 		detail = "更新未完成"
 	case card.appraisal != nil && card.appraisal.ComparisonOnlyID != "":
@@ -264,7 +280,7 @@ func (c canvas) drawSummary(y int32, n notification, q summaryQuote, now time.Ti
 	const priceLeft = 342
 	c.text(textLeft, y+2, priceLeft-textLeft-12, 42, 24, 700, p.title, n.card.Title, win.DT_LEFT)
 	size, weight, ink := int32(32), int32(priceWeight), uint32(0xfff3da)
-	if n.card.Notice {
+	if n.card.Notice && (n.card.way == nil || !n.card.way.primary && !n.card.way.diverged) {
 		size, weight, ink = 22, 700, 0xffcfb3
 	} else if len(q.prices) > 1 {
 		size = 25
@@ -298,7 +314,7 @@ func singleLayout(card Card) singleQuote {
 	source, method, _ := strings.Cut(card.Source, "   ·   ")
 	q := singleQuote{source: strings.TrimSpace(source), method: strings.TrimSpace(method),
 		lines: strings.Split(card.Price, "\n"), lineHeight: 60, fontSize: 46, weight: priceWeight}
-	if card.Notice || card.appraisal != nil || !strings.ContainsAny(card.Price, "0123456789") {
+	if card.Notice && (card.way == nil || !card.way.diverged) || card.appraisal != nil || !strings.ContainsAny(card.Price, "0123456789") {
 		q.fontSize, q.lineHeight, q.weight = 30, 48, 700
 	} else if len(q.lines) > 1 {
 		q.fontSize, q.lineHeight = 32, 43
@@ -357,6 +373,35 @@ func (c canvas) drawReference(reference string, y int32) {
 	w := min(int32(330), int32(len([]rune(left)))*19+6)
 	c.text(textLeft, y, w, 30, 18, 500, 0xc5bcae, left, win.DT_LEFT)
 	c.text(textLeft+w+12, y, lineW-w-12, 30, 22, 700, 0xdec69e, priceLine(right), win.DT_RIGHT)
+}
+
+func (c canvas) drawWay(w *wayDisplay, y int32) {
+	if !w.primary {
+		c.box(textLeft, y, lineW, 1, 0x393938)
+		line := "POE2WAY 參考"
+		if len(w.lines) > 1 {
+			line += "  ·  " + w.caption
+		}
+		c.text(textLeft, y+2, lineW, 28, 18, 600, 0xdec69e, line, win.DT_LEFT)
+		y += 30
+	}
+	for i, row := range w.lines {
+		left, lines := row.layout()
+		h := row.height()
+		color, size := uint32(0xfff3da), int32(34)
+		if !w.primary || len(w.lines) > 1 && i == len(w.lines)-1 {
+			color, size = 0xdec69e, 27
+		}
+		if w.diverged {
+			color, size = 0xffcfb3, 32
+		}
+		c.text(left, y, textRight-left, h-4, size, priceWeight, color, priceLine(row.price), win.DT_RIGHT)
+		for j, line := range lines {
+			c.text(textLeft, y+int32(j)*25, left-textLeft-14, 26, 20, 600, 0xbac3f5, line, win.DT_LEFT)
+		}
+		c.text(textLeft, y+h-28, left-textLeft-14, 24, 17, 500, 0xbcbcb9, row.stamp, win.DT_LEFT)
+		y += h
+	}
 }
 
 func (c canvas) drawAppraisal(card Card) {

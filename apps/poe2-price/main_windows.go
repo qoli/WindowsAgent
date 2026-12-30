@@ -715,7 +715,7 @@ func loadEngine(dir string) (*Engine, error) {
 	if err != nil || json.Unmarshal(conf, &e.Config) != nil || !e.Config.valid() {
 		return nil, errors.New("check settings.json")
 	}
-	if e.Config.OfficialMarket || e.Config.TooltipOnTimeout || e.Config.DirectOCR {
+	if e.Config.OfficialMarket || e.Config.TooltipOnTimeout || e.Config.DirectOCR || e.Config.POE2Way {
 		b, err := boundedRead(filepath.Join(dir, "bases.json"), 2<<20)
 		if err != nil || json.Unmarshal(b, &e.Bases) != nil || len(e.Bases) < 1 {
 			return nil, errors.New("check bases.json")
@@ -728,7 +728,7 @@ func loadEngine(dir string) (*Engine, error) {
 		if err != nil || json.Unmarshal(stats, &e.Jewels) != nil || len(e.Jewels) == 0 {
 			return nil, errors.New("check jewels.json")
 		}
-		if e.Config.SmartPricing && e.Config.OfficialMarket {
+		if e.Config.SmartPricing && e.Config.OfficialMarket || e.Config.POE2Way {
 			e.templates, err = loadModifierIndex(dir)
 			if err != nil {
 				log.Print("smart pricing unavailable: ", err)

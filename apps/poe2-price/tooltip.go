@@ -158,6 +158,7 @@ func (t *Tooltip) observation(bases Catalog, templates modifierIndex) (Item, boo
 					if base, ok := strings.CutPrefix(it.Base, prefix); ok && base != "" {
 						it.Base = base
 						it.Name = prefix + " " + base
+						it.way.exceptional = prefix == "卓越"
 						break
 					}
 				}
