@@ -109,37 +109,79 @@ budgets stay in force. Unlisted foregrounds, process replacement and display
 changes terminate the episode.
 
 Use `--enable-input` on both commands only for an authorized interactive
-task. Its document must have a positive `actions` budget, one or both of
-`CLICK` and `RIGHT` in `operations`, and exactly one of `region` and
-`"fullScreen": true`. For example, an isolated test panel could have this
+task. Set a positive `actions` budget and list each allowed input in
+`operations`. A pointer grant requires exactly one of `region` and
+`"fullScreen": true`. A keyboard grant requires `keyboard`. Keyboard-only
+episodes omit pointer bounds. An isolated test panel could use this mixed
 scope in place of the read-only scope.
 
 ```json
 {
   "foregrounds": [{"executable": "Test.exe", "pid": 91}],
-  "operations": ["CLICK", "RIGHT"],
-  "region": {"left": 740, "top": 512, "right": 1820, "bottom": 928}
+  "operations": ["CLICK", "RIGHT", "PRESS", "CHORD", "HOLD", "TEXT"],
+  "region": {"left": 740, "top": 512, "right": 1820, "bottom": 928},
+  "keyboard": {
+    "keys": ["Key_7", "Key_9", "Key_Backspace"],
+    "chords": [["Key_LeftShift", "Key_A"]],
+    "holds": [{"keys": ["Key_W"], "maxMs": 800}],
+    "maxTextChars": 16
+  }
 }
 ```
 
+Qwen4 chooses one complete command per decision. The following commands
+are independent examples for that scope.
+
+| Model reply | Authorized effect |
+| --- | --- |
+| `CLICK Start` or `RIGHT Start` | Locate a target and click it within the pointer grant |
+| `PRESS Key_Backspace` | Tap one named key for 60 ms |
+| `CHORD Key_LeftShift Key_A` | Press the exact ordered combination for 60 ms, release in reverse |
+| `HOLD 500 Key_W` | Hold the specified keys for the requested integer milliseconds |
+| `TEXT "Hello 世界"` | Type one JSON-quoted string as Unicode |
+| `WAIT`, `DONE`, `HANDOFF` | Take a new observation, request fresh proof, or stop |
+
+- Grant each operation separately. A single key grants no chords or holds.
+  Use exact [Windows key names](../../docs/design/windows-action-runtime.md#direct-keyboard-operations).
+  A chord contains 2–8 distinct virtual keys. A hold contains 1–8 and has
+  its own `maxMs` from 1 to 30000. Order matters. To allow
+  `HOLD 800 Key_LeftShift Key_W`, add
+  `{"keys":["Key_LeftShift","Key_W"],"maxMs":800}` to `holds`.
+  The model cannot hold a key across decisions. The host owns release.
+- Physical keys follow the PC's layout and remapping. `TEXT` requests
+  Unicode injection directly. A game using raw keyboard input may ignore
+  it. The Harness never substitutes physical keys for text or vice versa.
+  Authorize text only when the intended field and focus can be verified.
+  Set `maxTextChars` to 1–256 Unicode scalars. Control characters and
+  line separators are rejected. A truncated reply is never dispatched.
+  The decision token limit is at most 256. Use short strings.
+- Keep the generated command menu, goal and guide within 6144 bytes.
+  Use `--check` to validate the complete scope. Every listed foreground
+  shares the same grants. A rectangle cannot restrict the keyboard focus
+  within a process. Never enter credentials or other secrets.
 - Bounds include the left and top edges and exclude right and bottom.
-  Every permitted surface shares the same scope. Only use `fullScreen`
+  Only use `fullScreen`
   with explicit whole-screen authority. An optional `motionRegion` must be
   disjoint from the input rectangle and irrelevant in every application.
   It can exempt small changes confined to that area. It never crops the
   model input or exempts whole-scene and target-local checks.
 - Set 1–40 decision attempts, 0–20 actions, a positive `repeat` limit for
-  consecutive nearby clicks of the same type, 1–900 seconds and 1–5000 ms
+  consecutive nearby clicks of the same type or identical keyboard
+  commands, 1–900 seconds and 1–5000 ms
   for the guard age. The clock includes model startup and proof. Leave a
   decision after the final possible input. Two disallowed proposals stop
-  the loop. The Harness cannot substitute a point or a button.
-- The adapter checks the Rule, cursor and released buttons, requests a
-  fresh guard, then checks newer pixels before sending the literal click.
-  A 60 ms click uses `windows/direct-pointer-input`. Only a validated
+  the loop. The Harness cannot substitute an operation or its arguments.
+- The adapter checks the Rule, requests a fresh guard, then checks newer
+  pixels before sending the command. A 60 ms click uses
+  `windows/direct-pointer-input` after a cursor and released-button check.
+  Keyboard operations skip localization and the cursor check. They use
+  `windows/direct-key-input` with `windows-key-action-v1`. Only a validated
   `COMPLETED` receipt ends the flight. Any ambiguity stops the episode
   without repeating the request. A receipt is never evidence of progress.
 - To stop, create `STOP` in the output directory or interrupt the process.
-  Cancellation cannot undo delivered input. Keep the private trace and
+  For a running invocation the adapter requests a stop and checks for a
+  terminal state. Cancellation cannot undo delivered input. A key release
+  error or missing terminal status requires investigation. Keep the private trace and
   resolve any uncertain outcome by fresh read-only observation.
 
 ## Read the result
@@ -147,7 +189,10 @@ scope in place of the read-only scope.
 `manifest.json` identifies the configuration, model and guide digest.
 `events.jsonl` records bindings, frame references, model answers, guards,
 invocation snapshots and receipts. `pixels/` holds lossless, unmarked PNGs
-keyed by the native BGRX digest. `proof.png` is a separate fresh observation
+keyed by the native BGRX digest. A `TEXT` decision and its receipts record
+the character count. The guide, model readings and images can still expose
+typed content. Keep all artifacts private.
+`proof.png` is a separate fresh observation
 taken after `DONE`. The verification prompt contains only the visible
 condition with the new image, without previous decisions or cached image
 state. Both reads use the same model and can share a visual mistake.
@@ -155,7 +200,7 @@ state. Both reads use the same model and can share a visual mistake.
 The terminal JSON line summarizes `assessment.json`. Require a zero exit
 status and `accepted=true`. A `NO` or `UNKNOWN` after `model_done`, a handoff,
 a budget stop, or a failed cleanup cannot pass. The Harness does not release
-the PC recording itself. No keyboard or drag operations are available.
+the PC recording itself. Dragging and cross-turn key holds are unavailable.
 
 ## Signed-in Windows acceptance
 

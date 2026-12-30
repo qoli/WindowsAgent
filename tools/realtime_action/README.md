@@ -13,12 +13,13 @@ The [Python CLI](streaming/README.md) is a separate experiment.
    If planning depends on the initial screen, use a read-only Qwen4 report.
 2. The Harness binds the starting foreground and any authorized transitions.
    The CLI defaults to zero input. An authorized interactive run requires
-   `--enable-input`, allowed operations, a region or full-screen scope and
-   an action budget.
+   `--enable-input`, allowed operations, an action budget and the applicable
+   [pointer region or keyboard grants](../../cmd/realtime-action/README.md#explicit-input-authorization).
 3. Qwen4 reads the latest frame, chooses one operation and locates its own
-   click target. It checks the effect on a new frame after the receipt.
-   Available outputs are `CLICK`, `RIGHT`, `WAIT`, `DONE` and `HANDOFF`.
-4. Check `assessment.json` for `accepted=true`. A click receipt or a
+   click target. Keyboard commands skip localization. It checks the effect
+   on a new frame after the receipt. The Go runner accepts `CLICK`, `RIGHT`,
+   `PRESS`, `CHORD`, `HOLD`, `TEXT`, `WAIT`, `DONE` and `HANDOFF`.
+4. Check `assessment.json` for `accepted=true`. An input receipt or a
    `DONE` claim alone cannot establish success. See the
    [design and evidence requirements](../../docs/design/realtime-action.md).
 

@@ -88,7 +88,7 @@ func run() (retErr error) {
 	flag.IntVar(&cfg.Width, "width", 960, "vision width in pixels, multiple of 32")
 	flag.IntVar(&cfg.Height, "height", 544, "vision height in pixels, multiple of 32")
 	file := flag.String("episode", "", "absolute path to the immutable episode JSON")
-	input := flag.Bool("enable-input", false, "allow only the episode's explicit pointer grants")
+	input := flag.Bool("enable-input", false, "allow only the episode's explicit pointer and keyboard grants")
 	dir := flag.String("out", "", "new private evidence directory outside the checkout")
 	origin := flag.String("origin", "", "trusted WindowsAgent origin without trailing slash")
 	profile := flag.String("pull-config", "", "absolute Evidence reader TLS profile")

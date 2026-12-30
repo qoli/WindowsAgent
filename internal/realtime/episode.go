@@ -32,7 +32,7 @@ type liveStream interface {
 }
 
 type host interface {
-	Preflight(context.Context, evidencepull.Header) error
+	Preflight(context.Context, evidencepull.Header, Operation) error
 	Dispatch(context.Context, evidencepull.Header, Call, func(Submission) error) (Receipt, error)
 	installed(context.Context, evidencepull.Header) error
 }
@@ -73,7 +73,7 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 		return err
 	}
 	if stage == Decide {
-		if !a.Op.Pointer() {
+		if !a.Op.input() {
 			return nil
 		}
 		// A final possible turn must remain to check the effect.
@@ -83,9 +83,10 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 	}
 	after := uint64(0)
 	var point *Point
-	if stage == Locate {
+	finalInput := stage == Locate || stage == Decide && a.Op.Keyboard()
+	if finalInput {
 		after = p.Sequence
-		point = &a.Point
+		point = a.Op.point(a.Point)
 	}
 	g, err := e.stream.Latest(ctx, after)
 	if err != nil {
@@ -101,7 +102,7 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 	if stale {
 		return ErrSuperseded
 	}
-	if stage == Locate {
+	if finalInput {
 		e.guard = g
 	}
 	return nil
@@ -109,7 +110,7 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 
 func (e *episode) repeated(t Turn) int {
 	prior := e.previous
-	if prior.Op != t.Op || prior.Frame.Epoch != t.Frame.Epoch {
+	if prior.Op != t.Op || prior.Frame.Epoch != t.Frame.Epoch || prior.KeyInput != t.KeyInput {
 		return 1
 	}
 	dist := max(distance(prior.Point.X, t.Point.X), distance(prior.Point.Y, t.Point.Y))
@@ -126,9 +127,10 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	if g == nil {
 		return ErrFrame
 	}
-	if !e.config.Scope.permit(t.Op, t.Point, g.Width, g.Height) {
+	scope := e.config.Scope
+	if !scope.permit(t.Op, t.Point, g.Width, g.Height) && !scope.permitKeyboard(t.Decision) {
 		e.result.Vetoes++
-		if err := e.log.Record("veto", t.Proposal); err != nil {
+		if err := e.log.Record("veto", t.Proposal.trace()); err != nil {
 			return err
 		}
 		if err := e.session.Veto(t.ID); err != nil {
@@ -146,7 +148,7 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	if err := e.checkFrame(g); err != nil {
 		return err
 	}
-	if err := e.host.Preflight(ctx, g.Header); err != nil {
+	if err := e.host.Preflight(ctx, g.Header, t.Op); err != nil {
 		return err
 	}
 	fresh, err := e.stream.Refresh(ctx, g.Sequence)
@@ -160,7 +162,8 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 		return ErrFrame
 	}
 	motion := e.config.Scope.Motion
-	if changed(t.Sample, fresh, &t.Point, motion) || changed(g, fresh, &t.Point, motion) {
+	point := t.Op.point(t.Point)
+	if changed(t.Sample, fresh, point, motion) || changed(g, fresh, point, motion) {
 		return ErrSuperseded
 	}
 	if err = e.log.picture(fresh.Header, false); err != nil {
@@ -187,7 +190,7 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 		if err = e.checkFrame(latest); err != nil {
 			return err
 		}
-		if changed(fresh, latest, &c.Point, motion) || changed(t.Sample, latest, &c.Point, motion) || changed(g, latest, &c.Point, motion) {
+		if changed(fresh, latest, point, motion) || changed(t.Sample, latest, point, motion) || changed(g, latest, point, motion) {
 			return ErrSuperseded
 		}
 		if err = e.log.Record("input.sending", map[string]any{"callId": c.ID, "frame": reference(latest.Header)}); err != nil {
@@ -241,6 +244,7 @@ func (e *episode) verify(ctx context.Context, t Turn) error {
 }
 
 func (e *episode) run(ctx context.Context) error {
+	e.session.scope = e.config.Scope
 	for e.result.Decisions < e.config.Limits.Decisions {
 		if err := e.check(ctx); err != nil {
 			return err
@@ -269,7 +273,7 @@ func (e *episode) run(ctx context.Context) error {
 			case Wait:
 				e.result.Waits++
 				err = e.session.Wait(t.ID)
-			case Click, Right:
+			case Click, Right, Press, Chord, Hold, Text:
 				err = e.issue(ctx, t)
 			default:
 				return ErrOutput

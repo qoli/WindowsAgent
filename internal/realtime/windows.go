@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"net/url"
 	"strconv"
@@ -149,7 +150,7 @@ func (w *Windows) installed(ctx context.Context, h evidencepull.Header) error {
 }
 
 // Bind refreshes the applicable Rule at every foreground transition, even
-// when the next proposal will use only a literal pointer operation.
+// when the next proposal will use only a literal input operation.
 func (w *Windows) Bind(ctx context.Context, h evidencepull.Header) error {
 	if err := w.installed(ctx, h); err != nil {
 		return err
@@ -171,17 +172,144 @@ func (w *Windows) Bind(ctx context.Context, h evidencepull.Header) error {
 	return nil
 }
 
-func checkInvocation(v invocation.Invocation, path string) bool {
+type inputEndpoint struct {
+	action, runtime, path string
+}
+
+var pointerEndpoint = inputEndpoint{pointerID, rules.WindowsPointerActionRuntimeV1, "/v1/pointer-inputs/invoke"}
+var keyEndpoint = inputEndpoint{"windows/direct-key-input", rules.WindowsKeyActionRuntimeV1, "/v1/key-inputs/invoke"}
+
+func (e inputEndpoint) matches(v invocation.Invocation, path string) bool {
 	switch v.State {
 	case invocation.StateRunning, invocation.StateCancelling, invocation.StateCompleted, invocation.StateFailed, invocation.StateCancelled:
 	default:
 		return false
 	}
-	if v.ActionID != pointerID || v.Runtime != rules.WindowsPointerActionRuntimeV1 || v.Watch == nil || v.Watch.ContentType != "application/x-ndjson" ||
+	if v.ActionID != e.action || v.Runtime != e.runtime || v.RuleID != "" || v.RuleVersion != nil ||
+		v.Watch == nil || v.Watch.ContentType != "application/x-ndjson" ||
 		v.Watch.URL != path+"/events?after="+strconv.FormatUint(v.Watch.AfterCursor, 10) {
 		return false
 	}
 	return v.Stop == nil || v.Stop.Method == "POST" && v.Stop.URL == path+"/stop"
+}
+
+func (w *Windows) poll(ctx context.Context, e inputEndpoint, path string, initial invocation.Invocation) (invocation.Invocation, error) {
+	for {
+		var status invocation.Invocation
+		if _, err := w.request(ctx, "GET", path, nil, 200, &status); err != nil {
+			return status, err
+		}
+		if status.InvocationID != initial.InvocationID || !e.matches(status, path) || *status.Watch != *initial.Watch {
+			return status, ErrStatus
+		}
+		if status.State != invocation.StateRunning && status.State != invocation.StateCancelling {
+			return status, nil
+		}
+		select {
+		case <-ctx.Done():
+			return status, ctx.Err()
+		case <-time.After(40 * time.Millisecond):
+		}
+	}
+}
+
+// Stop only our validated invocation. Wait for the Windows release path to
+// finish under a separate deadline. Even a successful stop cannot undo input.
+func (w *Windows) stop(e inputEndpoint, path string, v invocation.Invocation) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var status invocation.Invocation
+	_, err := w.request(ctx, "POST", path+"/stop", nil, 202, &status)
+	if err == nil && (status.InvocationID != v.InvocationID || !e.matches(status, path) || *status.Watch != *v.Watch) {
+		err = ErrStatus
+	}
+	logErr := w.record("input.stop", map[string]any{"invocationId": v.InvocationID, "requested": err == nil, "state": status.State})
+	if err != nil {
+		return errors.Join(err, logErr)
+	}
+	if status.State == invocation.StateRunning || status.State == invocation.StateCancelling {
+		status, err = w.poll(ctx, e, path, v)
+		if err != nil {
+			return errors.Join(err, logErr)
+		}
+	}
+	status.Output = nil
+	if status.State == invocation.StateFailed {
+		err = ErrReceipt
+	}
+	return errors.Join(err, logErr, w.record("input.stopped", status))
+}
+
+// Cancellation can win before the write. Once the POST is on the wire,
+// keep the bounded response read alive to recover the invocation ID and
+// stop a hold even if the caller cancels before Windows returns 202.
+func (w *Windows) submit(ctx context.Context, e inputEndpoint, req any, v *invocation.Invocation) (http.Header, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	post, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	unlink := context.AfterFunc(ctx, cancel)
+	defer unlink()
+	post = httptrace.WithClientTrace(post, &httptrace.ClientTrace{
+		WroteRequest: func(info httptrace.WroteRequestInfo) {
+			if info.Err == nil {
+				unlink()
+			}
+		},
+	})
+	return w.request(post, "POST", e.path, req, 202, v)
+}
+
+// One write, one correlated acceptance and one validated terminal result.
+// Keep malformed peer output out of the journal, especially on text input.
+func (w *Windows) input(ctx context.Context, e inputEndpoint, req any, timeout time.Duration, accepted func(string) error, validate func([]byte) error) (retErr error) {
+	var v invocation.Invocation
+	header, err := w.submit(ctx, e, req, &v)
+	if err != nil {
+		return err
+	}
+	id := v.InvocationID
+	path := "/v1/action-invocations/" + id
+	if !invocationID.MatchString(id) || len(header.Values("Location")) != 1 || header.Get("Location") != path || !e.matches(v, path) {
+		return ErrStatus
+	}
+	terminal := false
+	defer func() {
+		if !terminal && v.Stop != nil {
+			retErr = errors.Join(retErr, w.stop(e, path, v))
+		}
+	}()
+	v.Output = nil
+	if err = w.record("input.accepted", v); err != nil {
+		return err
+	}
+	if accepted != nil {
+		if err = accepted(id); err != nil {
+			return err
+		}
+	}
+	if e == keyEndpoint && (v.Execution.Completion != rules.CompletionStream || v.Execution.Lifecycle != rules.LifecycleLinear ||
+		!v.Execution.Interruptible || (v.State == invocation.StateRunning || v.State == invocation.StateCancelling) && v.Stop == nil) {
+		return ErrStatus
+	}
+	poll, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	status, err := w.poll(poll, e, path, v)
+	if err != nil {
+		return err
+	}
+	terminal = true
+	if status.State != invocation.StateCompleted || status.Error != "" || status.ErrorCode != "" || status.ErrorStage != "" ||
+		e == keyEndpoint && (status.Execution != v.Execution || status.Stop != nil) {
+		err = ErrReceipt
+	} else {
+		err = validate(status.Output)
+	}
+	if err != nil {
+		status.Output = nil
+	}
+	return errors.Join(err, w.record("input.result", status))
 }
 
 func (w *Windows) pointer(ctx context.Context, h evidencepull.Header, req pointeraction.DirectClickRequest, accepted func(string) error) (pointeraction.DirectClickResult, error) {
@@ -191,68 +319,12 @@ func (w *Windows) pointer(ctx context.Context, h evidencepull.Header, req pointe
 	if req.Validate() != nil {
 		return result, ErrStatus
 	}
-	var v invocation.Invocation
-	header, err := w.request(ctx, "POST", "/v1/pointer-inputs/invoke", req, 202, &v)
-	if err != nil {
-		return result, err
-	}
-	id := v.InvocationID
-	path := "/v1/action-invocations/" + id
-	if !invocationID.MatchString(id) || len(header.Values("Location")) != 1 || header.Get("Location") != path || !checkInvocation(v, path) {
-		return result, ErrStatus
-	}
-	// A stop request is bounded and targets only the invocation we just
-	// accepted. It never establishes that an uncertain click was undone.
-	terminal := false
-	canStop := v.Stop != nil
-	defer func() {
-		if terminal || !canStop {
-			return
-		}
-		cleanup, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		var status invocation.Invocation
-		_, err := w.request(cleanup, "POST", path+"/stop", nil, 202, &status)
-		_ = w.record("input.stop", map[string]any{"invocationId": id, "requested": err == nil && status.InvocationID == id, "state": status.State})
-	}()
-	if err = w.record("input.accepted", v); err != nil {
-		return result, err
-	}
-	if accepted != nil {
-		if err = accepted(id); err != nil {
-			return result, err
-		}
-	}
-	poll, cancel := context.WithTimeout(ctx, 6*time.Second)
-	defer cancel()
-	for {
-		var status invocation.Invocation
-		if _, err = w.request(poll, "GET", path, nil, 200, &status); err != nil {
-			return result, err
-		}
-		if status.InvocationID != id || !checkInvocation(status, path) || *status.Watch != *v.Watch {
-			return result, ErrStatus
-		}
-		switch status.State {
-		case invocation.StateRunning, invocation.StateCancelling:
-			select {
-			case <-poll.Done():
-				return result, poll.Err()
-			case <-time.After(40 * time.Millisecond):
-			}
-		case invocation.StateCompleted, invocation.StateCancelled, invocation.StateFailed:
-			terminal = true
-			if err = w.record("input.result", status); err != nil {
-				return result, err
-			}
-			if status.State != invocation.StateCompleted || status.Error != "" || status.ErrorCode != "" {
-				return result, ErrReceipt
-			}
-			return decodePointer(status.Output, h, req)
-		default:
-			return result, ErrStatus
-		}
-	}
+	err := w.input(ctx, pointerEndpoint, req, 6*time.Second, accepted, func(b []byte) error {
+		var err error
+		result, err = decodePointer(b, h, req)
+		return err
+	})
+	return result, err
 }
 
 // Require presence even for fields whose zero value could look legitimate
@@ -310,9 +382,15 @@ func decodePointer(b []byte, h evidencepull.Header, req pointeraction.DirectClic
 	return out, nil
 }
 
-func (w *Windows) Preflight(ctx context.Context, h evidencepull.Header) error {
+func (w *Windows) Preflight(ctx context.Context, h evidencepull.Header, op Operation) error {
+	if !op.input() || h.Source == nil {
+		return ErrStatus
+	}
 	if err := w.installed(ctx, h); err != nil {
 		return err
+	}
+	if op.Keyboard() {
+		return nil
 	}
 	out, err := w.pointer(ctx, h, pointeraction.DirectClickRequest{Operation: windowsinput.PointerStateOperation}, nil)
 	if err != nil {
@@ -327,21 +405,33 @@ func (w *Windows) Preflight(ctx context.Context, h evidencepull.Header) error {
 }
 
 func (w *Windows) Dispatch(ctx context.Context, h evidencepull.Header, c Call, accepted func(Submission) error) (Receipt, error) {
-	if c.Protocol != ToolProtocol || !c.Op.Pointer() || c.Guard != reference(h) {
+	if c.Protocol != ToolProtocol || c.ID == "" || !c.Op.input() || h.Source == nil || c.Guard != reference(h) || accepted == nil {
 		return Receipt{}, ErrReceipt
 	}
-	op := pointeraction.OperationClickScreen
-	if c.Op == Right {
-		op = windowsinput.PointerRightClickOperation
-	}
 	var sub Submission
-	_, err := w.pointer(ctx, h, pointeraction.DirectClickRequest{Operation: op, X: &c.Point.X, Y: &c.Point.Y, HoldMS: 60}, func(id string) error {
+	accept := func(id string) error {
 		sub = Submission{Call: c, Invocation: id}
 		return accepted(sub)
-	})
-	if err != nil {
-		return Receipt{}, err
 	}
-	w.cursor = &c.Point
+	if c.Op.Keyboard() {
+		if c.Point != (Point{}) || !c.KeyInput.valid(c.Op) {
+			return Receipt{}, ErrReceipt
+		}
+		if err := w.keyboard(ctx, h, c, accept); err != nil {
+			return Receipt{}, err
+		}
+	} else {
+		if c.KeyInput != (KeyInput{}) {
+			return Receipt{}, ErrReceipt
+		}
+		op := pointeraction.OperationClickScreen
+		if c.Op == Right {
+			op = windowsinput.PointerRightClickOperation
+		}
+		if _, err := w.pointer(ctx, h, pointeraction.DirectClickRequest{Operation: op, X: &c.Point.X, Y: &c.Point.Y, HoldMS: tapMS}, accept); err != nil {
+			return Receipt{}, err
+		}
+		w.cursor = &c.Point
+	}
 	return Receipt{Submission: sub, State: invocation.StateCompleted}, nil
 }

@@ -62,6 +62,13 @@ type Proposal struct {
 	Point Point `json:"point"`
 }
 
+func (p Proposal) trace() any {
+	return struct {
+		Proposal
+		Point *Point `json:"point,omitempty"`
+	}{p, p.Op.point(p.Point)}
+}
+
 type Turn struct {
 	Proposal
 	Reading  string                 `json:"reading"`

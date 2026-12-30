@@ -243,11 +243,11 @@ func TestWindowsPreflightChecksReadback(t *testing.T) {
 		}
 		json.NewEncoder(w).Encode(v)
 	})
-	if err := w.Preflight(context.Background(), p.Header); err != nil {
+	if err := w.Preflight(context.Background(), p.Header, Click); err != nil {
 		t.Fatal(err)
 	}
 	w.cursor = &Point{40, 50}
-	if err := w.Preflight(context.Background(), p.Header); err != ErrCursor {
+	if err := w.Preflight(context.Background(), p.Header, Right); err != ErrCursor {
 		t.Fatal(err)
 	}
 }

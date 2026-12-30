@@ -508,7 +508,9 @@ chooses one operation at a time and checks the result on fresh captures.
 The [Go episode runner](cmd/realtime-action/README.md) keeps pulling
 Evidence v1 through [native inference](runtimes/qwen4-vision/README.md)
 and Windows input. Read-only is the default. Input requires explicit
-foreground, operation, region and action grants plus `--enable-input`.
+foreground, operation and action grants plus `--enable-input`. Left and
+right clicks require a screen region. Keyboard grants independently bound
+single keys, ordered chords, timed holds and Unicode text.
 An independent Qwen4 check on a fresh screen decides acceptance after
 `DONE`. The experimental [Python CLI](tools/realtime_action/streaming/README.md)
 uses the capture helper separately. The original GPT-Realtime prototype

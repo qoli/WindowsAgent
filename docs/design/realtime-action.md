@@ -106,8 +106,8 @@ The in-memory receipt must match every argument, including the actual
 text. Decision history and the serialized call record only the character
 count for text. Guides, screen readings and screenshots can still show
 what was typed. Keep the whole trace private and never enter secrets.
-The host persists the proposal metadata
-before sending it. Exactly one acceptance supplies the Windows invocation
+The host persists the proposal metadata before sending it. Exactly one
+acceptance supplies the Windows invocation
 ID. The terminal receipt must echo the same call and invocation after
 the adapter has validated the result. An acceptance cannot advance
 the conversation. Evidence collection continues while the tool runs.
@@ -123,9 +123,11 @@ conversation. See the [native replay scenarios](../../runtimes/qwen4-vision/READ
 
 The producer continues to pull frames during inference and input.
 The [episode loop](../../internal/realtime/episode.go) checks the newest
-frame at complete reply boundaries. It retains a decision frame through
-localization, samples cursor position and buttons, then requests a fresh
-capture for identity, geometry, scene and target checks. An in-flight
+frame at complete reply boundaries. A pointer proposal needs a location
+on the decision image and a cursor and button preflight. A keyboard
+proposal goes directly from the decision to the guard. Both paths check
+the live Rule state and request a fresh capture for identity, geometry
+and scene checks. Clicks also check the target neighborhood. An in-flight
 pull begun before that request cannot supply the fresh guard. The last
 check before sending also considers any newer frame. A disjoint decorative
 motion region can be declared only when irrelevant in every authorized
@@ -141,12 +143,15 @@ a previously seen executable stops the episode.
 
 The [Windows adapter](../../internal/realtime/windows.go) checks live
 installation state, including the absence of a Rule for an unmatched
-executable. It binds the direct pointer request to the observed process,
+executable. It binds the direct pointer or keyboard request to the observed process,
 validates the acceptance and polls the same invocation to completion.
 The typed receipt includes both the proposal and fresh guard identities.
 After a receipt, the next observation must start after that receipt.
 Waiting requires a new capture. An uncertain dispatch stops execution
-without replay. A handoff ends the episode. Resolve uncertain effects
+without replay. Cancellation after writing the POST allows a bounded read
+of the acceptance, then a stop for that exact invocation and a bounded
+wait for terminal status. A lost acceptance or release failure stays
+uncertain. A handoff ends the episode. Resolve uncertain effects
 through read-only observation before planning a new episode.
 
 ## Acceptance and limits
@@ -164,10 +169,13 @@ by a model-selected Backspace and a verified correction can succeed. A
 matching action on a recorded frame cannot establish recovery. Keep cold
 start, first question, same-frame branches and fresh proof timings separate.
 
-The Go CLI supports left and right clicks, waiting, completion and
-handoff. It lacks keyboard input, dragging and persistent task memory.
-A repeat is a consecutive click of the same kind near the previous point
-in one foreground epoch. Pixel bounds cannot
+The Go CLI supports left and right clicks, physical key presses, ordered
+chords, time-bounded holds, Unicode text, waiting, completion and handoff.
+See the [operation grammar and grants](../../cmd/realtime-action/README.md#explicit-input-authorization).
+Dragging, cross-turn key leases and persistent task memory remain open.
+Consecutive clicks of the same kind near the previous point count as
+repeats in one foreground epoch. Keyboard repeats require the same
+operation and arguments, including duration or exact text. Pixel bounds cannot
 guarantee object protection or a once-only semantic operation. Report any
 required capability gap before issuing an interactive guide.
 
