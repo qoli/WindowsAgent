@@ -72,6 +72,11 @@ func (e *spyEngine) prepare(_ context.Context, w, h int, b []byte) error {
 }
 
 func (e *spyEngine) ask(ctx context.Context, b branch) (Answer, error) {
+	if im := b.image; im != nil {
+		if err := e.prepare(ctx, im.width, im.height, im.pixels); err != nil {
+			return Answer{}, err
+		}
+	}
 	e.calls = append(e.calls, b)
 	if b.prompt == "wait" {
 		close(e.started)

@@ -46,6 +46,7 @@ type Request struct {
 }
 
 type Result struct {
+	ReusedImage uint64 `json:"reusedImageSequence,omitempty"`
 	// Only the local Go evidence writer receives proof pixels. They never
 	// enter the JSON protocol or a subsequent inference handle.
 	ProofPixels []byte                `json:"-"`
@@ -63,7 +64,6 @@ type Result struct {
 }
 
 type backend interface {
-	prepare(context.Context, int, int, []byte) error
 	ask(context.Context, branch) (Answer, error)
 }
 
@@ -113,31 +113,25 @@ func (s *session) identify(o *observation) {
 }
 
 func (s *session) infer(ctx context.Context, o *observation, b branch, res *Result) error {
-	if o.pixels != nil {
-		begin := time.Now()
-		err := s.engine.prepare(ctx, o.Width, o.Height, o.pixels)
-		res.VisionMS = elapsed(begin)
-		if err != nil {
-			return err
-		}
-		o.pixels = nil
-	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	if o.pixels != nil {
+		b.image = &visionInput{width: o.Width, height: o.Height, pixels: o.pixels}
+	}
 	b.key, b.warm = o.key, o.warm
 	answer, err := s.engine.ask(ctx, b)
-	if err != nil {
-		if errors.Is(err, ErrLimit) || errors.Is(err, ErrOutput) {
-			// Strata read the entire prompt, even for a truncated answer.
-			o.warm = true
-			res.Answer = &answer
-		}
+	if b.image != nil {
+		res.VisionMS = b.image.elapsedMS
+	}
+	if err != nil && !errors.Is(err, ErrLimit) && !errors.Is(err, ErrOutput) {
 		return err
 	}
+	// Strata read the entire prompt even for a truncated answer.
+	o.pixels = nil
 	o.warm = true
 	res.Answer = &answer
-	return nil
+	return err
 }
 
 func (s *session) verify(ctx context.Context, req Request, res *Result) error {

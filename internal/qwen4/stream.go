@@ -13,11 +13,13 @@ import (
 // Begin pins the latest input for a set of branches. Latest can inspect
 // candidate guards without rebinding the language worker.
 type Stream struct {
-	session *session
-	feed    sampleFeed
-	active  *evidencereader.Sample
-	cursor  uint64
-	stopped bool
+	session        *session
+	feed           sampleFeed
+	active         *evidencereader.Sample
+	cursor         uint64
+	stopped        bool
+	reuseIdentical bool
+	previous       *observation
 }
 
 type sampleFeed interface {
@@ -29,10 +31,17 @@ type sampleFeed interface {
 	Stop() error
 }
 
+type StreamOptions struct {
+	Pull evidencereader.Options
+	// ReuseIdentical permits only the last verified image in this epoch.
+	// Every observation still gets a distinct handle and a new answer.
+	ReuseIdentical bool
+}
+
 // OpenStream reserves one native worker pair for this session and borrows
 // an attached reader. Close the stream before closing the reader and Native.
 // As with Serve, a new session needs a new language process.
-func (n *Native) OpenStream(ctx context.Context, r *evidencereader.Reader, opt evidencereader.Options, validate evidencereader.ValidateBinding) (*Stream, error) {
+func (n *Native) OpenStream(ctx context.Context, r *evidencereader.Reader, opt StreamOptions, validate evidencereader.ValidateBinding) (*Stream, error) {
 	if n == nil || !n.claimed.CompareAndSwap(false, true) || n.plan == nil || n.vision == nil || n.language == nil {
 		return nil, ErrBusy
 	}
@@ -41,12 +50,12 @@ func (n *Native) OpenStream(ctx context.Context, r *evidencereader.Reader, opt e
 		n.claimed.Store(false)
 		return nil, err
 	}
-	f, err := r.StartFeed(ctx, opt, validate)
+	f, err := r.StartFeed(ctx, opt.Pull, validate)
 	if err != nil {
 		n.claimed.Store(false)
 		return nil, err
 	}
-	return &Stream{session: s, feed: f}, nil
+	return &Stream{session: s, feed: f, reuseIdentical: opt.ReuseIdentical}, nil
 }
 
 func (s *Stream) Latest(ctx context.Context, after uint64) (*evidencereader.Sample, error) {
@@ -79,6 +88,26 @@ func (s *Stream) drop() {
 	s.session.invalidate()
 }
 
+// previous is populated only after a successful, current answer. The
+// reader verified the full native digest, the binding and both capture
+// clocks. Reuse is limited to the one resident SVE1 buffer and its key.
+// Neither the pixels nor any response text are held here.
+func sameImage(before, now *observation) bool {
+	if before == nil || !before.warm || before.key == 0 || before.pixels != nil || now == nil {
+		return false
+	}
+	a, b := before.Evidence, now.Evidence
+	if a == nil || b == nil || a.Source == nil || b.Source == nil || a.Kind != "frame" || b.Kind != "frame" ||
+		a.RunID == "" || a.RunID != b.RunID || a.ReaderID == "" || a.ReaderID != b.ReaderID || a.Sequence == 0 || b.Sequence <= a.Sequence {
+		return false
+	}
+	x, y := a.Source, b.Source
+	return a.SHA256 != "" && a.SHA256 == b.SHA256 && a.Width == b.Width && a.Height == b.Height && a.PixelFormat == b.PixelFormat &&
+		x.Epoch != 0 && x.Epoch == y.Epoch && x.Monitor == y.Monitor && x.HDR == y.HDR && x.PID == y.PID &&
+		a.ForegroundExecutable == b.ForegroundExecutable && a.ForegroundPath == b.ForegroundPath &&
+		x.RuleStatus == y.RuleStatus && x.RuleID == y.RuleID && x.Generation == y.Generation
+}
+
 func (s *Stream) Begin(ctx context.Context, after uint64) (*evidencereader.Sample, error) {
 	s.drop()
 	p, err := s.Latest(ctx, max(after, s.cursor))
@@ -87,6 +116,13 @@ func (s *Stream) Begin(ctx context.Context, after uint64) (*evidencereader.Sampl
 	}
 	o := evidenceObservation(p.Header)
 	s.session.identify(o)
+	if s.reuseIdentical && sameImage(s.previous, o) {
+		o.pixels = nil
+		o.key = s.previous.key
+		o.warm = true
+	} else {
+		s.previous = nil
+	}
 	s.session.current = o
 	s.session.basis = &o.Frame
 	s.active = p
@@ -140,6 +176,12 @@ func (s *Stream) Ask(ctx context.Context, prompt string, limit int) (Result, err
 	}(s.active.Invalid)
 	o := s.session.current
 	res := Result{Event: "result", Frame: &o.Frame}
+	if s.reuseIdentical && s.previous != nil && s.previous != o {
+		res.ReusedImage = s.previous.Evidence.Sequence
+	}
+	// An interrupted encode can leave the backing buffer partially filled.
+	// Never restore the entry on error, revocation, deadline or STOP.
+	s.previous = nil
 	err := s.session.infer(work, o, branch{prompt: prompt, limit: limit}, &res)
 	res.ElapsedMS = elapsed(begin)
 	switch {
@@ -158,11 +200,15 @@ func (s *Stream) Ask(ctx context.Context, prompt string, limit int) (Result, err
 	if err != nil && !errors.Is(err, ErrOutput) && !errors.Is(err, ErrLimit) {
 		s.drop()
 	}
+	if err == nil && s.reuseIdentical {
+		s.previous = o
+	}
 	return res, err
 }
 
-// Barrier must be called after an acknowledged input, never when it is
-// merely proposed or sent. Any previously started request is ineligible.
+// Barrier is required after WAIT, a veto or an acknowledged input. An
+// in-flight pull cannot satisfy it. The previous image may only be used
+// again if the next eligible frame independently matches it in full.
 func (s *Stream) Barrier() error {
 	if s.stopped {
 		return ErrInactive
@@ -182,6 +228,7 @@ func (s *Stream) Verify(ctx context.Context, condition string) (Result, error) {
 	}
 	begin := time.Now()
 	s.stopped = true
+	s.previous = nil
 	defer s.drop()
 	if err := s.feed.Stop(); err != nil {
 		return Result{}, err
@@ -209,6 +256,7 @@ func (s *Stream) Verify(ctx context.Context, condition string) (Result, error) {
 
 func (s *Stream) Close() error {
 	s.stopped = true
+	s.previous = nil
 	s.drop()
 	return s.feed.Stop()
 }

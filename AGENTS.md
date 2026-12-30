@@ -15,7 +15,7 @@ application Skill or Action. For offline work select the named workspace
 from user intent. Stop on ambiguity. Resolve Skill links relative to that
 guide. Check live catalogs before invoking installed capabilities.
 
-Realtime Action uses [Qwen4 Streaming](tools/realtime_action/streaming/README.md)
+Realtime Action uses [Qwen4 Streaming](tools/realtime_action/README.md)
 exclusively. The original GPT-Realtime prototype is retired. Never use it
 as a fallback for missing capabilities.
 

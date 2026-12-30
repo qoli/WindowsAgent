@@ -49,28 +49,38 @@ func (n *Native) prepare(ctx context.Context, width, height int, bgrx []byte) er
 	return n.encode(ctx, width, height, bgrx, n.features)
 }
 
-// encode uses only the vision worker. A single writer may use a distinct
-// destination during ask. The active feature buffer stays immutable until
-// the language exchange (including FIFO transfer and drain) has finished.
+// Standalone vision pass for measurements. Only an ask with no pending
+// image may overlap a pass into a separate destination.
 func (n *Native) encode(ctx context.Context, width, height int, bgrx, dst []byte) error {
+	return n.vision.exchange(ctx, func() error {
+		return n.visionRecord(width, height, bgrx, dst)
+	}, nil, nil)
+}
+
+type visionInput struct {
+	width, height int
+	pixels        []byte
+	elapsedMS     float64
+}
+
+// visionRecord does the blocking Q4V1 exchange. Its caller owns the drain
+// deadline, including when an outstanding GENI depends on these features.
+func (n *Native) visionRecord(width, height int, bgrx, dst []byte) error {
 	if len(dst) != len(n.features) || width < 1 || height < 1 || width > videocapture.MaxNativePixels/height || len(bgrx) != width*height*4 {
 		return ErrVision
 	}
 	w := n.vision
-	err := w.exchange(ctx, func() error {
-		header := []uint32{0x31563451, uint32(width), uint32(height)}
-		if err := binary.Write(w.in, binary.LittleEndian, header); err != nil {
-			return err
-		}
-		if _, err := w.in.Write(bgrx); err != nil {
-			return err
-		}
-		return readFeatures(w.out, n.plan.identity, dst)
-	}, nil)
-	if err != nil && !errors.Is(err, ctx.Err()) {
+	header := []uint32{0x31563451, uint32(width), uint32(height)}
+	if err := binary.Write(w.in, binary.LittleEndian, header); err != nil {
 		return fmt.Errorf("%w: %w", ErrVision, err)
 	}
-	return err
+	if _, err := w.in.Write(bgrx); err != nil {
+		return fmt.Errorf("%w: %w", ErrVision, err)
+	}
+	if err := readFeatures(w.out, n.plan.identity, dst); err != nil {
+		return fmt.Errorf("%w: %w", ErrVision, err)
+	}
+	return nil
 }
 
 func readFeatures(r io.Reader, id Identity, dst []byte) error {
@@ -91,6 +101,7 @@ func readFeatures(r io.Reader, id Identity, dst []byte) error {
 }
 
 type branch struct {
+	image       *visionInput
 	key         uint64
 	prompt      string
 	limit       int
@@ -108,60 +119,18 @@ func (n *Native) ask(ctx context.Context, b branch) (Answer, error) {
 		return Answer{}, ErrPrompt
 	}
 	cut := len(t.prefix)
-	line := []byte("GENI ")
-	line = strconv.AppendInt(line, int64(b.limit), 10)
+	pin := cut
 	if b.independent {
-		line = append(line, " ckpt=0"...)
-	} else {
-		line = append(line, " pin="...)
-		line = strconv.AppendInt(line, int64(cut), 10)
+		pin = 0
 	}
-	line = append(line, " img_keys="...)
-	line = strconv.AppendUint(line, b.key, 16)
-	line = append(line, ' ')
-	line = append(line, n.pipe.path...)
-	line = append(line, ' ')
-	for _, id := range ids {
-		line = strconv.AppendInt(line, int64(id), 10)
-		line = append(line, ',')
-	}
-	line[len(line)-1] = '\n'
-	var answer Answer
-	var tokens []int
-	w := n.language
-	sent := make(chan struct{})
-	err = w.exchange(ctx, func() error {
-		if _, err := w.in.Write(line); err != nil {
-			return err
-		}
-		close(sent)
-		// GENI may reject before opening the FIFO. Read its response while
-		// writing, and bound both sides even on a cancelled request.
-		transfer, cancel := context.WithCancel(context.Background())
-		done := make(chan error, 1)
-		go func() {
-			err := n.pipe.send(transfer, n.features)
-			if err != nil && transfer.Err() == nil {
-				w.kill()
-			}
-			done <- err
-		}()
-		var err error
-		tokens, answer.Metrics, err = readResult(w.out, begin, len(ids), b.limit, b.onToken)
-		cancel()
-		pipeErr := <-done
-		if err != nil {
-			return err
-		}
-		return pipeErr
-	}, sent)
+	tokens, metrics, err := n.generate(ctx, generation{
+		start: begin, ids: ids, limit: b.limit, pin: pin, keys: []uint64{b.key},
+		features: n.features, onToken: b.onToken, image: b.image,
+	})
 	if err != nil {
-		if errors.Is(err, ctx.Err()) {
-			return Answer{}, err
-		}
-		return Answer{}, fmt.Errorf("%w: %w", ErrLanguage, err)
+		return Answer{}, err
 	}
-	answer.LanguageMS = elapsed(begin)
+	answer := Answer{Metrics: metrics}
 	if answer.Reused != 0 && (!b.warm || b.independent || answer.Reused != cut) {
 		return Answer{}, ErrPrefix
 	}
@@ -177,6 +146,106 @@ func (n *Native) ask(ctx context.Context, b branch) (Answer, error) {
 	}
 	answer.Text = out
 	return answer, nil
+}
+
+// generation is the internal Strata wire format. Live ask always selects
+// one current image. Multi-image experiments never enter the episode API.
+type generation struct {
+	image      *visionInput
+	start      time.Time
+	ids        []int
+	limit, pin int
+	keys       []uint64
+	features   []byte
+	onToken    func(int)
+}
+
+func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, error) {
+	if len(r.ids) == 0 || len(r.keys) == 0 || r.limit < 1 || r.limit > maxOutputTokens || len(r.ids)+r.limit+8 > n.plan.identity.Context ||
+		r.pin < 0 || r.pin >= len(r.ids) || len(r.features) != len(n.features)*len(r.keys) || r.image != nil && len(r.keys) != 1 {
+		return nil, Metrics{}, ErrPrompt
+	}
+	line := []byte("GENI ")
+	line = strconv.AppendInt(line, int64(r.limit), 10)
+	if r.pin == 0 {
+		line = append(line, " ckpt=0"...)
+	} else {
+		line = append(line, " pin="...)
+		line = strconv.AppendInt(line, int64(r.pin), 10)
+	}
+	line = append(line, " img_keys="...)
+	for i, key := range r.keys {
+		if i > 0 {
+			line = append(line, ',')
+		}
+		line = strconv.AppendUint(line, key, 16)
+	}
+	line = append(line, ' ')
+	line = append(line, n.pipe.path...)
+	line = append(line, ' ')
+	for _, id := range r.ids {
+		line = strconv.AppendInt(line, int64(id), 10)
+		line = append(line, ',')
+	}
+	line[len(line)-1] = '\n'
+	var m Metrics
+	var tokens []int
+	w := n.language
+	var linked *worker
+	if r.image != nil {
+		linked = n.vision
+	}
+	sent := make(chan struct{})
+	err := w.exchange(ctx, func() error {
+		if _, err := w.in.Write(line); err != nil {
+			return err
+		}
+		close(sent)
+		// Let Strata wait on this request's FIFO while MLX encodes the
+		// already pinned frame. Otherwise MLX's rising wired memory can
+		// trigger a model release in the idle loop. Even after STOP the
+		// reader needs one complete SVE1 record before it can acknowledge.
+		if im := r.image; im != nil {
+			begin := time.Now()
+			err := n.visionRecord(im.width, im.height, im.pixels, r.features)
+			im.elapsedMS = elapsed(begin)
+			if err != nil {
+				// Strata may be blocked opening the FIFO. Never give it
+				// partial features or leave that request for a successor.
+				w.kill()
+				return err
+			}
+			// Keep first-token and language times exclusive of vision.
+			r.start = time.Now()
+		}
+		// GENI may reject before opening the FIFO. Read its response while
+		// writing, and bound both sides even on a cancelled request.
+		transfer, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() {
+			err := n.pipe.send(transfer, r.features)
+			if err != nil && transfer.Err() == nil {
+				w.kill()
+			}
+			done <- err
+		}()
+		var err error
+		tokens, m, err = readResult(w.out, r.start, len(r.ids), r.limit, r.onToken)
+		cancel()
+		pipeErr := <-done
+		if err != nil {
+			return err
+		}
+		return pipeErr
+	}, sent, linked)
+	if err != nil {
+		if errors.Is(err, ctx.Err()) || errors.Is(err, ErrVision) {
+			return nil, Metrics{}, err
+		}
+		return nil, Metrics{}, fmt.Errorf("%w: %w", ErrLanguage, err)
+	}
+	m.LanguageMS = elapsed(r.start)
+	return tokens, m, nil
 }
 
 func readResult(r *bufio.Reader, start time.Time, prompt, limit int, onToken func(int)) ([]int, Metrics, error) {

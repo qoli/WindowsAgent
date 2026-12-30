@@ -208,9 +208,58 @@ func TestBoundariesAndInvalidAnswers(t *testing.T) {
 	}
 }
 
+func TestImageReuseProvenanceAfterReceipt(t *testing.T) {
+	ctx := context.Background()
+	for _, mode := range []string{"same", "guard", "other-epoch", "missing-source", "second-branch", "encoded"} {
+		t.Run(mode, func(t *testing.T) {
+			s, m := fixtureSession(t, "blue", "CLICK blue", "500,500", "blue", "WAIT")
+			turn, err := s.Next(ctx, allowBoundary)
+			if err != nil {
+				t.Fatal(err)
+			}
+			guard := m.sample(turn.Frame.Sequence)
+			if _, err := s.Send(ctx, turn.ID, guard, successful, recorded); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Receive(); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "other-epoch" {
+				m.epoch++
+			}
+			m.corrupt = func(r *qwen4.Result) {
+				if (r.Answer.Text == "blue") == (mode == "second-branch") {
+					return
+				}
+				r.Answer.Reused = 528
+				r.ReusedImage = turn.Frame.Sequence
+				switch mode {
+				case "guard":
+					r.ReusedImage = guard.Sequence
+				case "missing-source":
+					r.ReusedImage = 0
+				case "encoded":
+					r.VisionMS = 200
+				}
+			}
+			next, err := s.Next(ctx, allowBoundary)
+			if mode != "same" {
+				if err != ErrFrame {
+					t.Fatalf("accepted bad reuse: %v", err)
+				}
+				return
+			}
+			if err != nil || next.Op != Wait || next.Frame.Sequence <= guard.Sequence || next.Branches[0].ReusedImage != turn.Frame.Sequence {
+				t.Fatalf("lost fresh reading after receipt: %v", err)
+			}
+		})
+	}
+}
+
 func TestRejectContaminatedProof(t *testing.T) {
 	for _, corrupt := range []func(*qwen4.Result){
 		func(r *qwen4.Result) { r.Answer.Reused = 528 },
+		func(r *qwen4.Result) { r.ReusedImage = 1 },
 		func(r *qwen4.Result) { r.Frame.Evidence.Sequence-- },
 		func(r *qwen4.Result) { r.Frame.Evidence.Source.Epoch++ },
 		func(r *qwen4.Result) { r.Frame.Evidence.After = 0 },

@@ -46,10 +46,11 @@ const (
 )
 
 type Inference struct {
-	Stage     Stage        `json:"stage"`
-	Answer    qwen4.Answer `json:"answer"`
-	ElapsedMS float64      `json:"elapsedMs"`
-	VisionMS  float64      `json:"visionMs"`
+	Stage       Stage        `json:"stage"`
+	Answer      qwen4.Answer `json:"answer"`
+	ElapsedMS   float64      `json:"elapsedMs"`
+	VisionMS    float64      `json:"visionMs"`
+	ReusedImage uint64       `json:"reusedImageSequence,omitempty"`
 }
 
 type Proposal struct {
@@ -74,11 +75,13 @@ type Boundary func(context.Context, Stage, *evidencereader.Sample, Proposal) err
 // One owner advances the session. Input execution is asynchronous and
 // there is no queue of decisions or tool requests.
 type Session struct {
-	task        Task
-	stream      Stream
-	nonce       string
-	turns       uint64
-	previous    FrameRef
+	task     Task
+	stream   Stream
+	nonce    string
+	turns    uint64
+	previous FrameRef
+	// A dispatch guard advances previous but has no language checkpoint.
+	lastRead    FrameRef
 	history     []memory
 	invocations map[string]bool
 	pending     *Turn
@@ -107,6 +110,7 @@ func (s *Session) pin(p *evidencereader.Sample) error {
 	}
 	if now.Epoch != prev.Epoch {
 		s.history = nil
+		s.lastRead = FrameRef{}
 	}
 	s.previous = now
 	return nil
@@ -151,6 +155,13 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			return "", e
 		}
 		f := res.Frame
+		if res.ReusedImage != 0 {
+			source := t.Frame
+			source.Sequence = res.ReusedImage
+			if stage != Read || source != s.lastRead || source.Sequence >= t.Frame.Sequence || res.VisionMS != 0 {
+				return "", ErrFrame
+			}
+		}
 		if res.Code != "" || res.Fatal || f == nil || f.Handle == "" || f.Evidence == nil || f.Evidence.Source == nil ||
 			reference(*f.Evidence) != t.Frame || f.Digest != t.Frame.Digest || f.Width != p.Width || f.Height != p.Height || handle != "" && f.Handle != handle {
 			return "", ErrFrame
@@ -160,7 +171,13 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if a == nil || a.Finish != "stop" || a.Tokens < 1 || a.Tokens > limit || strings.TrimSpace(a.Text) == "" {
 			return "", ErrOutput
 		}
-		t.Branches = append(t.Branches, Inference{stage, *a, res.ElapsedMS, res.VisionMS})
+		if stage == Read {
+			if a.Reused != 0 && res.ReusedImage == 0 {
+				return "", ErrFrame
+			}
+			s.lastRead = t.Frame
+		}
+		t.Branches = append(t.Branches, Inference{Stage: stage, Answer: *a, ElapsedMS: res.ElapsedMS, VisionMS: res.VisionMS, ReusedImage: res.ReusedImage})
 		return strings.TrimSpace(a.Text), ctx.Err()
 	}
 	boundary := func(stage Stage) error {
@@ -305,7 +322,7 @@ func (s *Session) Verify(ctx context.Context, id string) (qwen4.Result, error) {
 	if ctx.Err() != nil {
 		return qwen4.Result{}, ctx.Err()
 	}
-	if r.Code != "" || r.Fatal || r.Frame == nil || r.Frame.Evidence == nil || r.Frame.Evidence.Source == nil || r.Answer == nil || r.Answer.Finish != "stop" || r.Answer.Reused != 0 || strings.TrimSpace(r.Answer.Text) != r.Verdict || r.Verdict != "YES" && r.Verdict != "NO" && r.Verdict != "UNKNOWN" {
+	if r.Code != "" || r.Fatal || r.Frame == nil || r.Frame.Evidence == nil || r.Frame.Evidence.Source == nil || r.Answer == nil || r.Answer.Finish != "stop" || r.Answer.Reused != 0 || r.ReusedImage != 0 || strings.TrimSpace(r.Answer.Text) != r.Verdict || r.Verdict != "YES" && r.Verdict != "NO" && r.Verdict != "UNKNOWN" {
 		return qwen4.Result{}, qwen4.ErrVerdict
 	}
 	h := r.Frame.Evidence

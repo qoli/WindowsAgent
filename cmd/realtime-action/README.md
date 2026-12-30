@@ -79,6 +79,18 @@ Neither configuration nor requested fps guarantees inference throughput.
 The default vision size is 960×544, with 510 visual tokens. Guards, saved
 evidence and input coordinates use the full native primary display.
 
+### Repeated frames
+
+The default is to encode every new decision frame. To enable
+[exact image reuse](../../runtimes/qwen4-vision/README.md#prefix-reuse-and-interruption),
+add `--reuse-identical` to the check and run commands. Both the check
+result and `manifest.json` report `reuseIdentical`. The first read on a
+matching new frame records `reusedImageSequence` in `events.jsonl` and
+`visionMs=0`. See `answer.reusedTokens` for the actual language prefix.
+This option never reuses a previous answer or bypasses a capture barrier.
+The full native image must match even inside a decorative motion region.
+Proof always gets a new image key, a fresh encode and zero reused tokens.
+
 ## Explicit input authorization
 
 The first foreground is required at start. Append another object for each
@@ -153,15 +165,34 @@ Rule and pinned by PID and path. The installed WindowsAgent supplied
 | --- | --- | --- | --- | --- |
 | Read-only, require blue START | DONE | YES | Yes | 7.48 s |
 | Read-only, require green PASS | DONE | NO | No | 7.49 s |
-| Interactive, require green PASS | CLICK, RIGHT, DONE | YES | Yes | 11.53 s |
+| Interactive, require green PASS, initial submission order | CLICK, RIGHT, DONE | YES | Yes | 11.53 s |
+| Read blue START twice, exact reuse enabled | WAIT, DONE | YES | Yes | 7.49 s |
+| Interactive, require green PASS, current submission order | CLICK, RIGHT, DONE | YES | Yes | 10.61 s |
 
-In the interactive trial the selected frames were 5, 48 and 87. Both
+In the first interactive trial the selected frames were 5, 48 and 87. Both
 `sendinput-pointer` invocations completed, each with a separate cursor
 preflight and a post-receipt barrier. The form recorded exactly Left,
 Right and green PASS. Frame 116 was independently encoded and read with
 zero reused tokens. The feed delivered 97 observations without a gap.
 Closing the episode released the reader. No installed runtime or Rule
 was replaced. This is a panel test, with no claim about game task success.
+
+In the repeated-read trial the model read frame 6, chose `WAIT`, then read frame
+43 with the same native digest. That second reading took 139 ms with
+528 reused tokens. Proof on frame 52 used zero. The feed delivered 41
+observations with no gaps or input. A second launch failed the test
+fixture's window-title check before model startup. Another setup attempt
+before the final interactive trial stopped at the same check. Neither
+issued input. Both are excluded from the table.
+
+The last run [submitted the current request before encoding](../../runtimes/qwen4-vision/README.md#submitting-the-current-frame).
+It used the same guide, region and two-action budget with exact reuse off.
+The fixture reported its own window as foreground on every sampled tick.
+Frames 6, 49 and 80 produced the two operations and `DONE`. Both receipts
+matched the form's events. Frame 99 yielded `YES` with no prefix reuse.
+The feed delivered 80 frames without a gap. The language log recorded no
+model release. Each live timing is one observation. Use the matched
+offline trials to compare scheduling.
 
 A fully static panel also exposed a limitation. Capture gaps caused the
 recorder to advance the foreground epoch even when the next observed

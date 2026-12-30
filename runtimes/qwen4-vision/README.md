@@ -107,7 +107,8 @@ reattach or direction change occurs.
 ## Streaming from Go
 
 For a continuous input stream, attach one Evidence reader and call
-`Native.OpenStream` with a positive long poll and a binding validator.
+`Native.OpenStream` with a positive long poll in `StreamOptions.Pull`
+and a binding validator. `StreamOptions.ReuseIdentical` defaults to false.
 Keep the parent context live through verification. The stream borrows the
 reader. Close the stream, reader and native pair in that order. Use one
 decision owner. A native pair accepts either this session or local IPC.
@@ -122,7 +123,7 @@ decision owner. A native pair accepts either this session or local IPC.
   A failed validation or transport ends the feed.
 - Use `Refresh` for a fresh preflight guard while preserving the decision
   pin. A foreground change still invalidates both.
-- Call `Barrier` after a confirmed operation. The feed discards any
+- Call `Barrier` after a confirmed operation, a wait or a veto. The feed discards any
   in-flight pre-receipt frame, requests a new Windows clock threshold
   and keeps it across empty replies and gaps. Never infer action success
   from a receipt or a changed image digest.
@@ -199,14 +200,20 @@ reply. EOF is clean only between records. The worker announces its grid,
 BF16 and output width. Each request is `Q4V1`, two 32-bit dimensions and
 packed bottom-up BGRX. Each reply is one `SVE1` record with count, grid
 columns, grid rows and width 2048 followed by row-major float32 features.
-The parent passes those bytes through a private FIFO to Strata `GENI`.
-No image or embedding file is created on the Evidence path.
+For each new image the parent sends the `GENI` request for the pinned
+frame before starting MLX. Strata waits for the complete `SVE1` record
+on a private FIFO. No image or embedding file is created on the Evidence
+path. When cancelled, the owner still finishes the pending record and
+drains Strata. Torn features terminate the pair. A stalled drain kills
+both owned workers after two seconds.
 
 The Qwen4 template fixes reasoning off. User text cannot introduce special
 tokens. At 960×544 the 510 image tokens terminate a 528-token shared prefix.
-Each observation gets a new image key. A language reply reporting a prefix
-outside that exact boundary is terminal. Truncated output is withheld.
-Verification requests disable checkpoint creation and must resume from zero.
+Each observation gets a new handle. JSON-lines requests and default Go
+streams use a new image key too. Only the Go stream can opt into exact
+reuse across observations. A nonzero prefix outside that exact image
+boundary is terminal. Truncated output is withheld. Verification requests
+use new keys, disable checkpoint creation and must resume from zero.
 The runtime never converts a verdict to episode acceptance by itself.
 
 ## Validation
@@ -229,7 +236,9 @@ QWEN4_NATIVE_ACCEPTANCE=1 go test -count=1 -timeout=4m -v \
 
 Record first-question, same-frame and proof latencies separately.
 `observeMs`, `visionMs`, `firstTokenMs`, `languageMs` and `elapsedMs`
-use local monotonic time. `prefillMs` and `decodeMs` come from the engine.
+use local monotonic time. On a new encode the first-token and language
+timers start when the features are ready. `elapsedMs` includes the entire
+request. `prefillMs` and `decodeMs` come from the engine.
 Keep Windows QPC measurements on the Windows time base. Report replay
 localization separately from closed-loop success and time to verified
 completion, including any model-selected recovery.
@@ -290,6 +299,33 @@ episode a binding change or a receipt can make all that work unusable.
 The decision stream therefore keeps capture and transport asynchronous
 and gives the current inference priority over speculative GPU work.
 
+### Submitting the current frame
+
+On this Strata build the idle loop checks memory pressure every 100 ms.
+One trigger is a rise in wired memory of more than 1 GB above its low
+point during the wait. In the original order, Strata sometimes released
+and restored its 19.9 GB model mapping while MLX was encoding. Even
+resumes reporting zero SSD reads cost time. Sending the current request
+before encoding moves this wait to the feature pipe. The engine, memory
+policy, model, vision grid and operation order are unchanged.
+
+Eight runs of `TestNativeQwen4Episode/YES` alternated the two orders in
+ABBA BAAB order with fresh workers, the same panel replay and exact image
+reuse disabled. Each run required two successful simulated receipts,
+the same final state and a fresh `YES`. All eight passed.
+
+| When the current request was submitted | Releases across four runs | Median episode with startup |
+| --- | --- | --- |
+| After encoding | 10 | 9.41 s |
+| Before encoding | 0 | 7.88 s |
+
+These are replay measurements. An unrelated workload or a long gap
+between requests can still cause a release. The effect on localization
+depended on whether a release happened during the timed trials. One
+36-trial run with three releases had a 1,437 ms p95. Another without them
+had a p95 of 895 ms. The early submission run measured 887 ms at p95 with
+no releases. The answers were identical across all three runs.
+
 ### Conversation acceptance
 
 `TestNativeQwen4Conversation` requires `QWEN4_CONVERSATION_DIR` with the
@@ -313,4 +349,119 @@ unchanged panel must lead to handoff. These fixtures issue no real input.
 controller with an isolated synthetic driver. For the same terminal screen,
 a true condition must produce `YES` and a false condition must produce
 `NO`. A stop during cursor preflight must issue no clicks and release the
-reader. These tests do not touch the Windows desktop.
+reader. A read-only run across `WAIT` must record the exact source of the
+second frame's prefix and obtain a fresh proof. These tests do not touch
+the Windows desktop.
+
+**Recovery replay.** Set `QWEN4_RECOVERY_DIR` to a private directory of
+768×576 calculator frames (`read-01.png` through `read-09.png` and a separate
+`proof.png`), the original `guide.txt` and `targets.json`. The last file
+holds four arrays of native left, top, right, bottom coordinates with
+exclusive right and bottom edges. These are assertions after localization.
+
+```sh
+QWEN4_NATIVE_ACCEPTANCE=1 go test -count=1 -timeout=3m -v \
+  -run '^TestNativeQwen4Recovery$' ./internal/evidencehttp
+```
+
+The fixed guide permits removing a mismatched digit. In this recording a
+request for 9 is followed by 7. After checking the delayed display, Qwen4
+selected Backspace, 9 and 7 and verified 97 on a new frame. The fixture
+supplies the archived sequence with synthetic input acknowledgements.
+It tests the model's reaction to a wrong result. It cannot establish
+what caused the original wrong digit or prove a live recovery.
+
+### Prefix reuse and interruption
+
+Use `QWEN4_LOCALIZATION_DIR` and `QWEN4_CONVERSATION_DIR`. Run the tests
+sequentially on an otherwise idle accelerator. These tests use the same
+M2 Ultra, UD-IQ4_XS, MTP4 and 960×544 profile as the overlap comparison.
+
+```sh
+QWEN4_NATIVE_ACCEPTANCE=1 go test -count=1 -timeout=10m -v \
+  -run '^TestNativeQwen4(Identical|Incremental|Interrupt)$' ./internal/qwen4
+```
+
+**Exact images.** The stream keeps at most one successful image's features
+and key. It requires a higher sequence number, the same run and reader,
+unchanged foreground epoch, executable, process, path, Rule binding,
+display, pixel format and the same SHA-256 over all native pixels.
+The first `Ask` records `reusedImageSequence` when it uses those features.
+Each answer is generated again. A failed or interrupted inference removes
+the reuse candidate. Guards do not change the image checkpoint. An A → B
+→ A sequence of distinct model inputs requires three encodes.
+
+On 36 paired localization trials, every answer matched byte for byte.
+Both paths scored 34/36 under the strict format and hit tests. A sample
+run gave the following wall times from `Ask` to the completed answer,
+with decoded input already in memory. Each pair follows an untimed seed
+question. Order alternates, and an epoch change forces the cold path.
+
+| New observation | Vision tokens represented | Prefix resumed | p50 / p95 |
+| --- | --- | --- | --- |
+| Fresh encode | 510 | 0 | 790 / 801 ms |
+| Exact match | 510 | 528 | 194 / 209 ms |
+
+These timings exclude image loading, capture, transport and dispatch.
+They do not predict the hit rate on moving images. Even a tiny animation
+can change the digest. No crops, similarity threshold or lower-resolution
+tokens enter this path.
+
+**Incremental prefill.** On Strata 0.1.89-metal a common image and text
+prefix could resume 630 tokens. Switching to another image key resumed
+zero, as did switching back. `ckpt=0` alone still allowed a 528-token
+resume with the same key. This is why proof requires a distinct key and
+checks the returned token count.
+
+The offline `GENI` test also appended one full `SVE1` record per step,
+cycling START, NEXT and PASS for seven frames. The growing checkpoint
+resumed 528 through 3,093 tokens. The two history schedules produced the
+same words, including the same incorrect START on frame five. Times cover
+the language request, FIFO transfer and reply after assembling the inputs.
+They exclude the first frame and vision encoding.
+
+| Input | Correct current word | Language p50 |
+| --- | --- | --- |
+| Extend previous history | 6/7 | 604 ms |
+| Recompute the same history | 6/7 | 1,507 ms |
+| Current screen alone | 7/7 | 524 ms |
+
+The live path keeps bounded text history and presents only the current
+image. The seven-frame comparison demonstrates one failure case. It
+cannot estimate general accuracy.
+
+**Interruption.** Six trials per point requested `STOP` and drained the
+terminal `DONE … cancel` record before asking about a different image.
+All 30 requests withheld the partial answer. All 30 successors read NEXT.
+The time below starts at local cancellation. A token already in flight
+can arrive during the drain.
+
+| Cancellation requested | Drain p50 / maximum |
+| --- | --- |
+| 10 ms after request start, during MLX | 569 / 571 ms |
+| 30 ms after request start | 337 / 338 ms |
+| 250 ms after request start | 117 / 118 ms |
+| On first observed token | 1.1 / 1.1 ms |
+| On fourth observed token | 1.1 / 1.2 ms |
+
+Only the first case includes MLX. The other four start with prepared
+features. All three early cancellations completed without producing a
+token. The runtime revokes the proposal immediately but must allow the
+current chunk of prefill to drain. No partial output can initiate an
+operation.
+
+To compare chunk sizes, run `TestNativeQwen4Interrupt` and
+`TestNativeQwen4Localization` with separate copies of the private
+profile, changing only `env.STRATA_METAL_PROMPT_CHUNK`. The localization
+column includes replay file loading. All three runs returned identical
+answers and scored 34/36.
+
+| Prefill chunk | Drain p50 at 30 ms | Drain p50 at 250 ms | Localization p50 / p95 |
+| --- | --- | --- | --- |
+| 4,096 | 337 ms | 117 ms | 855 / 887 ms |
+| 256 | 195 ms | 206 ms | 1,003 / 1,032 ms |
+| 128 | 129 ms | 69 ms | 1,184 / 1,210 ms |
+
+Cancellation can arrive on either side of a chunk boundary. Smaller
+chunks slowed uninterrupted inference. The runner leaves this setting
+to the selected profile. The reference profile retains 4,096.

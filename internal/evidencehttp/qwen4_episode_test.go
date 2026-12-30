@@ -1,6 +1,7 @@
 package evidencehttp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -126,7 +128,7 @@ func panelHTTP(t *testing.T, index *atomic.Int32, onState func()) string {
 // These are full Go episodes on the real model, with reverse mTLS and an
 // archived panel. The negative condition never enters the decision prompts.
 func TestNativeQwen4Episode(t *testing.T) {
-	for _, verdict := range []string{"YES", "NO", "stop"} {
+	for _, verdict := range []string{"YES", "NO", "stop", "identical"} {
 		t.Run(verdict, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
@@ -153,6 +155,16 @@ func TestNativeQwen4Episode(t *testing.T) {
 			cfg := realtime.Config{Task: task, Scope: realtime.Scope{Foregrounds: []realtime.Target{{Executable: "Test.exe", PID: 91}}, Operations: []realtime.Operation{realtime.Click, realtime.Right},
 				Region: &realtime.Rect{Left: 740, Top: 512, Right: 1820, Bottom: 928}},
 				Limits: realtime.Limits{Actions: 2, Decisions: 6, Repeat: 1, Seconds: 50, MaxAgeMS: 1700}}
+			if verdict == "identical" {
+				runtime.ReuseIdentical = true
+				cfg.Scope.Operations = nil
+				cfg.Scope.Region = nil
+				cfg.Limits.Actions = 0
+				cfg.Task.Goal = "Read the blue START panel twice without input."
+				question, _, _ := strings.Cut(task.Guide, "\n")
+				cfg.Task.Guide = question + "\nRead only. If the central rectangle is not blue START, HANDOFF. If there are no earlier turns, WAIT. If the previous reading was START and the previous action was WAIT, DONE. Otherwise HANDOFF. Never click."
+				cfg.Task.Condition = "The central rectangle is blue and reads START."
+			}
 			a, err := realtime.Run(ctx, cfg, runtime, j)
 			if end := j.Close(); end != nil {
 				t.Error(end)
@@ -166,7 +178,14 @@ func TestNativeQwen4Episode(t *testing.T) {
 			if err != nil {
 				t.Fatalf("episode after %d decisions and %d receipts: %v", a.Decisions, a.Receipts, err)
 			}
-			if <-connected != 200 || c.hub.Stats().LiveReaders != 0 || a.End != "model_done" || a.Proof == nil || a.Proof.Verdict != verdict || a.Accepted != (verdict == "YES") ||
+			if <-connected != 200 || c.hub.Stats().LiveReaders != 0 {
+				t.Fatal("reader lifecycle")
+			}
+			if verdict == "identical" {
+				expectIdenticalEpisode(t, dir, a, runtime.Plan.Identity().PrefixTokens)
+				return
+			}
+			if a.End != "model_done" || a.Proof == nil || a.Proof.Verdict != verdict || a.Accepted != (verdict == "YES") ||
 				a.Inputs != 2 || a.Receipts != 2 || index.Load() != 2 || a.Feed.Barriers != 2 || a.Feed.Refreshes != 2 || a.Proof.Answer.Reused != 0 {
 				t.Fatalf("unexpected episode: %+v", a)
 			}
@@ -177,5 +196,38 @@ func TestNativeQwen4Episode(t *testing.T) {
 			}
 			t.Logf("verified %s accepted=%t startup %.1f ms total %.1f ms, %d frames, %d inputs, %d receipts", verdict, a.Accepted, a.StartupMS, a.ElapsedMS, a.Feed.Frames, a.Inputs, a.Receipts)
 		})
+	}
+}
+
+func expectIdenticalEpisode(t *testing.T, dir string, a realtime.Assessment, prefix int) {
+	t.Helper()
+	if !a.Accepted || a.Proof == nil || a.Proof.Answer == nil || a.Proof.Verdict != "YES" || a.Proof.Answer.Reused != 0 || a.Proof.ReusedImage != 0 || a.Waits != 1 || a.Decisions != 2 || a.Receipts != 0 || a.Inputs != 0 || a.Feed.Barriers != 1 {
+		t.Fatalf("bad repeat read %+v", a)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var turns []realtime.Turn
+	for _, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
+		var record struct {
+			Event string
+			Data  json.RawMessage
+		}
+		if json.Unmarshal(line, &record) != nil {
+			t.Fatal("invalid trace")
+		}
+		if record.Event == "turn" {
+			var entry struct{ Turn realtime.Turn }
+			if json.Unmarshal(record.Data, &entry) != nil {
+				t.Fatal("invalid turn")
+			}
+			turns = append(turns, entry.Turn)
+		}
+	}
+	if len(turns) != 2 || turns[0].Op != realtime.Wait || turns[1].Op != realtime.Done || turns[1].Frame.Sequence <= turns[0].Frame.Sequence ||
+		turns[1].Frame.Digest != turns[0].Frame.Digest || len(turns[1].Branches) != 2 || turns[1].Branches[0].Stage != realtime.Read ||
+		turns[1].Branches[0].ReusedImage != turns[0].Frame.Sequence || turns[1].Branches[0].Answer.Reused != prefix {
+		t.Fatal("did not reuse a verified identical observation across WAIT")
 	}
 }

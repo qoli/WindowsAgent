@@ -47,9 +47,10 @@ one dedicated Strata Metal language process. It never starts a recording
 or attaches to a running chat server. Native BGRX goes directly to vision.
 The language process reads the SVE1 features over a private pipe.
 
-An observation has a single opaque handle. The first question computes all
-visual features. Further questions can branch from the image-only prefix.
-New observations invalidate the old handle even if the pixels match.
+An observation has a single opaque handle. By default the first question
+computes all visual features. Further questions can branch from the
+image-only prefix. New observations invalidate the old handle even if the
+pixels match.
 Cancellation discards the answer and drains the interrupted request before
 another can start. A broken worker ends the session. An independent check
 requires a new capture, an isolated language state and a visible condition.
@@ -62,6 +63,22 @@ motion never restarts a question. A revoked binding cancels the request,
 including a late successful reply. The stream provides receipt barriers
 and a terminal fresh check. These are scheduling primitives, with no
 authority to choose or dispatch an operation.
+
+Duplex operation here means capture and delivery continue during generation
+and tool execution. Only a complete reply can advance a turn. Strata can
+stop a generation and drain the remaining output. The runner cannot inject
+new visual features into an answer in progress. Speculative encoding slowed
+the current decision in the [M2 Ultra comparison](../../runtimes/qwen4-vision/README.md#vision-and-language-overlap).
+
+With `--reuse-identical`, a later verified frame can reuse the last image's
+features and image-only prefix if the complete native digest, geometry,
+reader and foreground binding still match. The episode checks the source
+against the last model read, independently of any intervening dispatch
+guard. A fresh frame, new answer and all input checks are still required.
+Changing even one pixel requires a new encode. No historical images enter
+the decision prompt. The [Strata experiments](../../runtimes/qwen4-vision/README.md#prefix-reuse-and-interruption)
+found an incorrect current reading with both incremental and recomputed
+image history.
 
 ## Conversation and receipts
 
@@ -98,8 +115,9 @@ frame at complete reply boundaries. It retains a decision frame through
 localization, samples cursor position and buttons, then requests a fresh
 capture for identity, geometry, scene and target checks. An in-flight
 pull begun before that request cannot supply the fresh guard. The last
-check before sending also considers any newer frame. A disjoint decorative motion region can be declared only when
-irrelevant in every authorized program. Pixel checks detect stale proposals.
+check before sending also considers any newer frame. A disjoint decorative
+motion region can be declared only when irrelevant in every authorized
+program. Pixel checks detect stale proposals.
 They cannot establish semantic progress.
 
 Bind each authorized executable to its process, path and Rule state,
@@ -123,7 +141,8 @@ through read-only observation before planning a new episode.
 
 After `DONE`, stop the producer and capture fresh evidence in the same
 foreground epoch. The same local Qwen4 model makes a separate judgment
-using the visible condition. Only a `YES` verdict after model completion
+using the visible condition, newly encoded pixels and zero reused tokens.
+Only a `YES` verdict after model completion
 can produce `accepted=true` in `assessment.json`. Keep execution traces,
 receipts and proof outside the checkout.
 

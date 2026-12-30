@@ -25,7 +25,7 @@ func TestNativeQwen4Evidence(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	native, identity := acceptanceNative(t, ctx)
+	native, identity := acceptanceNative(t, ctx, acceptancePlan(t))
 	defer native.Close()
 	s, c := newPullFixture(t)
 	c.acquisition = ctx
@@ -139,9 +139,14 @@ func TestNativeQwen4Evidence(t *testing.T) {
 
 func acceptancePlan(t *testing.T) *qwen4.Plan {
 	t.Helper()
+	return acceptanceGrid(t, 960, 544)
+}
+
+func acceptanceGrid(t *testing.T, width, height int) *qwen4.Plan {
+	t.Helper()
 	plan, err := qwen4.Inspect(qwen4.Config{
 		ModelDir: os.Getenv("QWEN4_TEST_MODEL"), VisionExecutable: os.Getenv("QWEN4_TEST_VISION"),
-		StrataProfile: os.Getenv("QWEN4_TEST_PROFILE"), Width: 960, Height: 544,
+		StrataProfile: os.Getenv("QWEN4_TEST_PROFILE"), Width: width, Height: height,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -149,9 +154,8 @@ func acceptancePlan(t *testing.T) *qwen4.Plan {
 	return plan
 }
 
-func acceptanceNative(t *testing.T, ctx context.Context) (*qwen4.Native, qwen4.Identity) {
+func acceptanceNative(t *testing.T, ctx context.Context, plan *qwen4.Plan) (*qwen4.Native, qwen4.Identity) {
 	t.Helper()
-	plan := acceptancePlan(t)
 	start := time.Now()
 	native, err := plan.Start(ctx, os.Stderr)
 	if err != nil {

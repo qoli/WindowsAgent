@@ -48,6 +48,9 @@ func TestWorkerHelper(t *testing.T) {
 			if b[0] == 150 {
 				time.Sleep(60 * time.Millisecond)
 			}
+			if b[0] == 202 {
+				time.Sleep(15 * time.Second)
+			}
 			if b[0] == 201 {
 				fmt.Print("SVE1")
 				os.Exit(5)
@@ -181,6 +184,70 @@ func TestNativeDrain(t *testing.T) {
 		if err != nil || out.Text != "no" {
 			t.Fatalf("drain failed: %+v %v", out, err)
 		}
+	}
+}
+
+// Cancel exactly after a vision write, without relying on scheduler timing.
+type cancelOnPixels struct {
+	io.WriteCloser
+	cancel context.CancelFunc
+}
+
+func (c cancelOnPixels) Write(p []byte) (int, error) {
+	n, err := c.WriteCloser.Write(p)
+	if len(p) == 4 {
+		c.cancel()
+	}
+	return n, err
+}
+
+func TestNativeJoinedVisionDrain(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		pixel byte
+	}{
+		{"cancel", 150},
+		{"unresponsive", 202},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := simulated(t, "language")
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			n.vision.in = cancelOnPixels{n.vision.in, cancel}
+			im := &visionInput{width: 1, height: 1, pixels: []byte{tc.pixel, 0, 0, 255}}
+			start := time.Now()
+			a, err := n.ask(ctx, branch{key: 1, prompt: "a", limit: 200, image: im})
+			if a != (Answer{}) || ctx.Err() == nil {
+				t.Fatalf("cancelled answer escaped: %v, %v", a, err)
+			}
+			if tc.name == "unresponsive" {
+				if !errors.Is(err, ErrVision) || time.Since(start) > 6*time.Second {
+					t.Fatalf("worker pair did not terminate promptly: %v", err)
+				}
+				return
+			}
+			if err != context.Canceled || im.elapsedMS <= 0 {
+				t.Fatalf("did not join both workers: %v", err)
+			}
+			after, stop := context.WithTimeout(context.Background(), 2*time.Second)
+			defer stop()
+			next := &visionInput{width: 1, height: 1, pixels: []byte{1, 0, 0, 255}}
+			a, err = n.ask(after, branch{key: 2, prompt: "a", limit: 5, image: next})
+			if err != nil || a.Text != "no" || a.Reused != 0 || next.elapsedMS <= 0 {
+				t.Fatalf("stale response after STOP: %+v, %v", a, err)
+			}
+		})
+	}
+}
+
+func TestNativeJoinedVisionRejectsTornRecord(t *testing.T) {
+	n := simulated(t, "language")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	im := &visionInput{width: 1, height: 1, pixels: []byte{201, 0, 0, 255}}
+	a, err := n.ask(ctx, branch{key: 1, prompt: "a", limit: 5, image: im})
+	if !errors.Is(err, ErrVision) || ctx.Err() != nil || a != (Answer{}) {
+		t.Fatalf("vision failure at the wrong boundary: %+v, %v", a, err)
 	}
 }
 

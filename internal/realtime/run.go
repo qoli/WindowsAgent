@@ -20,13 +20,14 @@ const Protocol = "windowsagent-realtime-episode-v1"
 // Runtime identifies one existing recorder run and one private worker plan.
 // The Harness is never given recorder-owner credentials.
 type Runtime struct {
-	Plan      *qwen4.Plan
-	Peer      *evidencereader.Peer
-	RunID     string
-	FPS       int
-	Origin    string
-	Listening func()
-	Stderr    io.Writer
+	Plan           *qwen4.Plan
+	Peer           *evidencereader.Peer
+	ReuseIdentical bool
+	RunID          string
+	FPS            int
+	Origin         string
+	Listening      func()
+	Stderr         io.Writer
 }
 
 func fixedScope(s Scope) Scope {
@@ -85,7 +86,7 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 		return err
 	}
 	defer w.Close()
-	manifest := map[string]any{"protocol": Protocol, "toolProtocol": ToolProtocol, "runtime": rt.Plan.Identity(), "runId": rt.RunID, "fps": rt.FPS, "configuration": cfg, "start": time.Now().UTC(), "guideSha256": fmt.Sprintf("%x", sha256.Sum256([]byte(cfg.Task.Guide)))}
+	manifest := map[string]any{"protocol": Protocol, "toolProtocol": ToolProtocol, "runtime": rt.Plan.Identity(), "runId": rt.RunID, "fps": rt.FPS, "reuseIdentical": rt.ReuseIdentical, "configuration": cfg, "start": time.Now().UTC(), "guideSha256": fmt.Sprintf("%x", sha256.Sum256([]byte(cfg.Task.Guide)))}
 	if err = j.document("manifest.json", manifest); err != nil {
 		return err
 	}
@@ -130,7 +131,8 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 		}
 		return j.Record("bound", h)
 	}
-	live, err := native.OpenStream(ctx, r, evidencereader.Options{Fresh: true, WaitMS: 200, MaxAgeMS: min(500, cfg.Limits.MaxAgeMS)}, validate)
+	pull := evidencereader.Options{Fresh: true, WaitMS: 200, MaxAgeMS: min(500, cfg.Limits.MaxAgeMS)}
+	live, err := native.OpenStream(ctx, r, qwen4.StreamOptions{Pull: pull, ReuseIdentical: rt.ReuseIdentical}, validate)
 	if err != nil {
 		return err
 	}

@@ -115,7 +115,9 @@ func (w *worker) ready(ctx context.Context, check func() error) error {
 
 // A cancelled operation loses its frame. Drain the terminal record before
 // accepting another command. A worker that cannot get back in sync dies.
-func (w *worker) exchange(ctx context.Context, call func() error, sent <-chan struct{}) error {
+// When a language request owns a vision pass, one timeout must unblock
+// both children before the single owner can join the exchange.
+func (w *worker) exchange(ctx context.Context, call func() error, sent <-chan struct{}, linked *worker) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -143,8 +145,11 @@ func (w *worker) exchange(ctx context.Context, call func() error, sent <-chan st
 			return ctx.Err()
 		case <-timer.C:
 			w.kill()
-			<-ch
-			return errors.New("native worker failed to drain")
+			if linked != nil {
+				linked.kill()
+			}
+			// Preserve which side was still blocked when the pair died.
+			return errors.Join(errors.New("native worker failed to drain"), <-ch)
 		}
 	}
 }
