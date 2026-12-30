@@ -69,12 +69,13 @@ class CurrencyPage(unittest.TestCase):
         }
         self.invoke = Mock(return_value=self.report)
 
-    def frame(self, visible=True):
+    def frame(self, visible=True, flat=False):
         image = Image.new("RGB", (2560, 1440), "red")
         if visible:
-            for i in range(4):
-                image.putpixel((607 + 90 * i, 788), (192, 192, 192))
-                image.putpixel((607 + 90 * i, 790), (0, 0, 0))
+            for cx in (62, 143, 224, 512):
+                for dx in range(-12, 12):
+                    for y in range(67, 71):
+                        image.putpixel((320 + cx + dx, 224 + y), (30, 40 if flat or dx >= 0 else 80, 120))
         image.save(self.path)
         self.capture["sha256"] = hashlib.sha256(self.path.read_bytes()).hexdigest()
 
@@ -85,7 +86,7 @@ class CurrencyPage(unittest.TestCase):
         self.assertEqual(data["captureId"], "cap_sample")
         self.assertEqual(len(data["slots"]), 37)
         self.assertEqual(sheet.size, (840, 648))
-        self.assertEqual(sheet.getpixel((62, 70)), (255, 0, 0))
+        self.assertEqual(sheet.getpixel((62, 70)), (30, 40, 120))
         self.assertEqual(sheet.getpixel((422, 480)), (0, 0, 0))
         self.assertNotIn("quantity", data["slots"][0])
 
@@ -109,6 +110,11 @@ class CurrencyPage(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(json.loads(result.stderr), {"code": "CURRENCY_CAPTURE"})
         self.assertFalse((folder / "windowsagent").exists())
+
+    def test_flat_colours_are_not_artwork(self):
+        self.frame(flat=True)
+        with self.assertRaisesRegex(currency.StateError, "CURRENCY_PAGE_CHANGED"):
+            currency.read_page(self.capture, self.invoke)
 
     def test_wrong_image(self):
         self.frame(False)

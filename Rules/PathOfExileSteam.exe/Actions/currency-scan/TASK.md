@@ -2,8 +2,9 @@
 
 Call poe2/currency-scan with {} on an open, stationary, unfiltered 2560x1440
 Steam Currency tab at default scale. Keep the pointer and tooltips clear.
-One resident WGC read checks the four separated shard frames in the same
-image for both HUD positions. Require exactly one match. A missing or
+One resident WGC read checks the interior colours of seven fixed illustrations
+including the contrast of three blue masks in both possible HUD positions.
+Require exactly one match. A missing or
 ambiguous layout, unsupported frame, wrong foreground or malformed region
 fails the invocation. No input, OCR, clipboard, tab change or retry.
 
@@ -16,11 +17,8 @@ crafting well have no entries. Names describe slot assignments only.
 
 First capture a cursor-free native PNG, verify its digest and matched Rule,
 then invoke this Action on the same foreground PID within ten seconds.
-The Harness checks the two timestamps and verifies the last four shard
-frames in the PNG. For each shard centre (x, y) in the returned crop,
-the red channel must be at least 145 at (x, y-37) and at most 35 at
-(x, y-35). Discard the pair if the page changed or the frames do not
-match. Keep only the 72x72 square centred on each named slot.
+The Harness checks the two timestamps and requires the same seven illustrations
+in the independent PNG. Discard the pair on a mismatch. Keep only the 72x72 square centred on each named slot.
 
 The Action establishes only the layout. The caller reads quantities from
 the paired image. Discard the pair after input, tab or character changes.

@@ -152,7 +152,7 @@ Omit `gemTab` for a full snapshot.
    On special tabs, select and verify each section independently, then
    return to the original section. Waystone and tablet sections report counts in display order. Only
    verified zeroes clear detail coverage. Positive and unreadable badges
-   remain unresolved in a full snapshot. Verify unchanged counts. Inspect fixed slots by their rails, count marks and
+   remain unresolved in a full snapshot. Verify unchanged counts. Inspect fixed slots by interior count marks and
    background. For FIXED_SLOTS only, visit each OCCUPIED or UNKNOWN centre
    once within the probe budget. Require a fresh copy for identity. Record
    NO_UPDATE at the exact section and cell on a miss. Never use a counter

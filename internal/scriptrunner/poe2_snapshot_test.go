@@ -419,11 +419,30 @@ func TestPoE2SnapshotInputMode(t *testing.T) {
 				return tc.right
 			}}
 			got, err := readSnapshotFrame(t, "snapshot-panel", frame, map[string]any{})
-			if err != nil || got["inputMode"] != tc.mode || got["panel"] != tc.panel || frame.calls != 1 || frame.total != 65360 {
+			if err != nil || got["inputMode"] != tc.mode || got["panel"] != tc.panel || frame.calls != 1 || frame.total != 62592 {
 				t.Fatal(got, err, frame.calls, frame.total)
 			}
 		})
 	}
+}
+
+// Synthetic interior shading only. No chrome or grid lines.
+func slotArt(x int, small bool) int {
+	if x < 24 || x > 727 {
+		return 0
+	}
+	pos := (x - 22) % 35
+	if pos < 5 || pos > 29 {
+		return 0
+	}
+	shape := []int{7, 12, 19, 20, 23, 24, 21, 2, 31, 24, 40, 4, 5}
+	if (x-22)/35%2 != 0 {
+		shape = []int{12, 6, 1, 38, 27, 28, 5, 24, 22, 25, 25, 18, 6}
+	}
+	if small {
+		shape = []int{23, 6, 21, 20, 25, 26, 26, 24, 26, 24, 23, 19, 10}
+	}
+	return shape[(pos-5)/2] * 0x010101
 }
 
 func TestPoE2SnapshotPanel(t *testing.T) {
@@ -460,28 +479,10 @@ func TestPoE2SnapshotPanel(t *testing.T) {
 						return 0xcd6240
 					}
 				}
-				if x == 862 {
-					return 0x53452d
+				if kind == "unclear" {
+					return 0x2e2e2e
 				}
-				if x == 863 {
-					return 0
-				}
-				if y >= 172 && y < 176 && (x-22)%70 == 0 {
-					return 0x806050
-				}
-				if x >= 856 && x < 860 && (y-168)%35 == 0 {
-					if kind == "dense" || kind == "unclear" && y < 600 {
-						return 0x3c3145
-					}
-					if (y-168)%70 != 0 {
-						return 0
-					}
-					return 0xc07a50
-				}
-				if x >= 856 && x < 860 {
-					return 0x02023e
-				}
-				return 0x191919
+				return slotArt(x, kind == "dense")
 			}}
 			out, err := readSnapshotFrame(t, "snapshot-panel", b, map[string]any{})
 			if kind == "duplicate" || kind == "hidden-list" || kind == "pid" {
@@ -495,8 +496,8 @@ func TestPoE2SnapshotPanel(t *testing.T) {
 				if err != nil || out["panel"] != "STASH" || out["layout"] != want {
 					t.Fatal(out, err)
 				}
-				if kind == "dense" && (b.calls != 1 || b.total != 65360) {
-					t.Fatal("expected a bounded survey of the perimeter and active tab")
+				if kind == "dense" && (b.calls != 1 || b.total != 62592) {
+					t.Fatal("expected a bounded survey of the interiors and active tab")
 				}
 				return
 			}
@@ -547,8 +548,8 @@ func TestPoE2BoundedIndex(t *testing.T) {
 					if x >= 922 && x <= 935 && x != 929 && y >= center-7 && y <= center+6 && y != center {
 						return 0xbcb531
 					}
-				case x == 862:
-					return 0x54462d
+				case y >= 168:
+					return slotArt(x, true)
 				}
 				return 0
 			}}
@@ -583,6 +584,14 @@ func TestPoE2BoundedIndex(t *testing.T) {
 	}
 }
 
+// Coloured occupied backing with textured art, no slot boundaries.
+func gemItem(x, y int) int {
+	if x >= 64 && x < 80 && y%3 == 0 {
+		return 0x98c9cd
+	}
+	return 0x11115a
+}
+
 func TestPoE2SnapshotVerifyLayout(t *testing.T) {
 	for _, layout := range []string{"CURRENCY", "GEMS_VISIBLE", "FRAGMENTS", "SOCKETABLES", "WAYSTONES"} {
 		t.Run(layout, func(t *testing.T) {
@@ -604,10 +613,14 @@ func TestPoE2SnapshotVerifyLayout(t *testing.T) {
 						}
 						return 0xcd6240
 					}
-				case layout == "CURRENCY" && y == 832:
-					return 0xbb8541
-				case layout == "GEMS_VISIBLE" && y >= gemY && y < gemY+gemHeight && (x-103)%64 == 0:
-					return 0xbb8541
+				case layout == "CURRENCY" && y >= 884:
+					return slotArt(x, true)
+				case layout == "CURRENCY" && y >= 236 && y < 240:
+					return currencyInterior(x - 22)
+				case layout == "GEMS_VISIBLE" && y >= 212 && y < 216:
+					return gemIcon(x)
+				case layout == "GEMS_VISIBLE" && y >= gemY && y < gemY+gemHeight && x >= 43 && x <= 100:
+					return gemItem(x, y)
 				case layout == "WAYSTONES" && y == 206:
 					return 0xbb8541
 				case layout == "FRAGMENTS" && y == 194, layout == "SOCKETABLES" && y == 178:
@@ -628,6 +641,12 @@ func TestPoE2SnapshotVerifyLayout(t *testing.T) {
 				t.Fatal(verified, b.calls, b.total, err)
 			}
 			b.calls, b.total = 0, 0
+			if layout == "CURRENCY" {
+				if _, e := readSnapshotFrame(t, "snapshot-panel", b, map[string]any{"verifyLayout": "QUAD"}); e == nil {
+					t.Fatal("currency with lower free slots accepted as quad")
+				}
+				b.calls, b.total = 0, 0
+			}
 			wrong := "CURRENCY"
 			if layout == wrong {
 				wrong = "GEMS_VISIBLE"
@@ -642,7 +661,7 @@ func TestPoE2SnapshotVerifyLayout(t *testing.T) {
 			}
 			lower["expectedTab"] = map[string]any{"index": 1, "count": 1}
 			if _, err := readSnapshotFrame(t, "snapshot-panel", b, lower); err == nil || layout != "GEMS_VISIBLE" && b.calls != 0 {
-				t.Fatal("accepted a partial divider or unrelated layout as a gem viewport")
+				t.Fatal("accepted a partial icon or unrelated layout as a gem viewport")
 			}
 			if layout == "GEMS_VISIBLE" {
 				gemY, gemHeight = 330, 61
@@ -671,7 +690,7 @@ func TestPoE2GemPanelClipping(t *testing.T) {
 		{"rounding", []int{297, 405, 512, 619, 726, 833, 940}, "[297 405 512 619 726 833 940]"},
 		{"one-pixel-clipped", []int{366, 473, 580, 687, 794, 901, 965}, "[366 473 580 687 794 901]"},
 		{"missing-row", []int{322, 429, 643}, ""},
-		{"broken-divider", []int{322, 429, 536}, ""},
+		{"occluded", []int{322, 429, 536}, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := &snapshotFrame{pixel: func(x, y int) int {
@@ -691,13 +710,15 @@ func TestPoE2GemPanelClipping(t *testing.T) {
 						}
 						return 0xcd6240
 					}
-				case (x-103)%64 == 0 && x >= 167 && x < 743:
-					if test.name == "broken-divider" && y == 430 || test.name == "rounding" && y == 436 {
-						return 0
-					}
+				case y >= 212 && y < 216:
+					return gemIcon(x)
+				case x >= 43 && x <= 100:
 					for _, center := range test.centers {
+						if test.name == "occluded" && center == 429 && y >= 400 && y <= 408 || test.name == "rounding" && y == 436 {
+							return 0
+						}
 						if y >= center-29 && y <= center+31 {
-							return 0xbb8541
+							return gemItem(x, y)
 						}
 					}
 				}
@@ -706,7 +727,7 @@ func TestPoE2GemPanelClipping(t *testing.T) {
 			v, err := readSnapshotFrame(t, "snapshot-panel", f, input)
 			if test.want == "" {
 				if err == nil || !strings.Contains(err.Error(), "SNAPSHOT_GEM_ROWS") {
-					t.Fatal("invalid divider accepted", err)
+					t.Fatal("invalid gem sequence accepted", err)
 				}
 				return
 			}
@@ -718,7 +739,7 @@ func TestPoE2GemPanelClipping(t *testing.T) {
 }
 
 func TestPoE2GemViewports(t *testing.T) {
-	for _, test := range []string{"inner-top", "inner-bottom", "inner-broken", "inner-gap", "inner-tip", "inner-mixed", "rim-ok", "rim-unanchored", "rim-bright", "rim-gap", "rim-long", "rim-single", "double-bevel", "missing-extra", "early-all", "split-extra", "near-before", "near-after", "near-both", "near-weak", "near-double", "near-run", "early-center", "early-two", "split", "spark-before", "spark-after", "two-columns", "two-rows", "both-ends", "top", "bottom", "middle", "bevel", "wrong-stop", "no-thumb", "broken-thumb", "no-divider", "moved", "clipped", "pitch", "reordered", "non-gem", "profiles"} {
+	for _, test := range []string{"inner-top", "inner-bottom", "inner-broken", "inner-gap", "inner-tip", "inner-mixed", "flat", "missing", "masked", "near-before", "near-after", "near-both", "near-weak", "near-double", "near-run", "spark-before", "spark-after", "two-columns", "two-rows", "both-ends", "top", "bottom", "middle", "bevel", "wrong-stop", "no-thumb", "broken-thumb", "no-divider", "moved", "clipped", "pitch", "reordered", "non-gem", "profiles"} {
 		t.Run(test, func(t *testing.T) {
 			first, observed := 2, "BOTTOM"
 			ys := []int{359, 466, 573, 680, 787, 894, 958}
@@ -794,78 +815,27 @@ func TestPoE2GemViewports(t *testing.T) {
 					}
 					return 0x222222
 				}
-				if strings.HasPrefix(test, "rim-") && y >= 328 && y <= 391 {
-					switch x {
-					case 102, 230, 422, 486, 614:
-						if y == 329 {
-							return 0x340000
+				if x >= 43 && x <= 100 {
+					for i, center := range ys {
+						if test == "moved" {
+							center++
 						}
-						return 0x220000
-					case 103, 231, 423, 487, 615:
-						if x == 103 && test != "rim-unanchored" {
-							if y >= 330 && y <= 389 {
-								return 0x730000
+						if test == "missing" && i == 0 {
+							continue
+						}
+						if y >= center-29 && y <= center+31 {
+							if test == "flat" {
+								return 0x12125a
 							}
-							return 0
-						}
-						if y == 329 {
-							if test == "rim-bright" {
-								return 0x800000
+							if test == "masked" && x >= 96 {
+								return 0
 							}
-							return 0x590000
-						}
-						if y == 335 && (test == "rim-gap" || test == "rim-single" && x != 231) {
-							return 0
-						}
-						if y >= 330 && (y <= 389 || test == "rim-long" && y == 390) {
-							return 0x730000
-						}
-						return 0
-					}
-				}
-				if test == "double-bevel" || test == "missing-extra" || test == "early-all" || test == "split-extra" {
-					// Two highlights start one pixel early. Independent dividers
-					// must still agree on the full band at the requested centre.
-					if y == 329 && (x == 231 || x == 423 || test == "early-all" && (x == 103 || x == 487 || x == 615)) {
-						return 0x594c39
-					}
-					if y == 329 && (x == 230 || x == 422) {
-						return 0x342f27
-					}
-					if x == 103 || x == 487 {
-						if test == "missing-extra" && x == 487 || test == "split-extra" && (x == 103 && y == 331 || x == 487 && y == 333) {
-							return 0
-						}
-						for _, center := range ys {
-							if y >= center-29 && y <= center+31 {
-								return 0x806050
-							}
-						}
-						return 0
-					}
-					if x == 102 || x == 486 {
-						return 0
-					}
-				}
-				if x == 423 || x == 422 || x == 231 || x == 230 || x == 615 || x == 614 {
-					if x%64 != 39 {
-						return 0
-					}
-					if y == 329 && (test == "early-center" && x == 423 || test == "early-two" && x != 615) {
-						return 0x806050
-					}
-					if test == "split" && y == 330+(x-231)/192 {
-						return 0
-					}
-					for _, center := range ys {
-						if y >= center-29 && y <= center+31 && !(test == "moved" && y == 330) && !(test == "early-center" && y == 390) {
-							return 0x806050
+							return gemItem(x, y)
 						}
 					}
-					return 0
 				}
 				if n := bands[y/4]; n != 0 {
-					if (x-39)%64 == 0 && !(test == "no-divider" && y >= 956) {
+					if (x-39)%64 == 0 && test != "no-divider" {
 						return 0x806050
 					}
 					if x >= 42 && x < 40+n*64 {
@@ -903,7 +873,7 @@ func TestPoE2GemViewports(t *testing.T) {
 					t.Fatal("invalid mode reached observer")
 				}
 				return
-			case "rim-unanchored", "rim-bright", "rim-gap", "rim-long", "rim-single", "no-divider", "moved", "reordered", "early-two", "split", "missing-extra", "early-all", "split-extra":
+			case "flat", "missing", "masked", "moved", "reordered":
 				if err == nil || f.calls != 1 {
 					t.Fatal("accepted incomplete lower geometry")
 				}
@@ -972,12 +942,8 @@ func TestPoE2TintedQuadGrid(t *testing.T) {
 				return 0x3c3145
 			}}
 			slots, err := readStash(t, b)
-			if test != "missing-row" {
-				if err != nil || len(slots) != 288 || b.calls != 1 {
-					t.Fatal(len(slots), err)
-				}
-			} else if err == nil {
-				t.Fatal("accepted ambiguous grid")
+			if err != nil || len(slots) != 288 || b.calls != 1 {
+				t.Fatal(len(slots), err)
 			}
 		})
 	}
@@ -988,10 +954,10 @@ func TestPoE2StashLayoutAuthority(t *testing.T) {
 		name, layout string
 		ok           bool
 	}{
-		{"packed", "QUAD", true}, {"packed", "NORMAL", false},
+		{"packed", "QUAD", true}, {"light-cross", "QUAD", true}, {"packed-normal", "NORMAL", true}, {"packed", "NORMAL", false},
 		{"ordinary", "NORMAL", true}, {"ordinary", "QUAD", false},
-		{"false-pitch", "NORMAL", false}, {"false-pitch", "QUAD", false},
-		{"no-rim", "QUAD", false}, {"solid-icon", "QUAD", false},
+		{"loading", "NORMAL", false}, {"loading", "QUAD", false},
+		{"no-rim", "QUAD", true}, {"solid-icon", "QUAD", false},
 		{"unselected-icon", "QUAD", false}, {"trimmed-icon", "QUAD", false},
 		{"standalone", "NORMAL", true}, {"standalone", "QUAD", false},
 	} {
@@ -1014,13 +980,19 @@ func TestPoE2StashLayoutAuthority(t *testing.T) {
 						return 0xcd6240
 					}
 					if x >= 921 && x <= 937 && y >= 131 && y <= 147 {
+						if test.name == "packed-normal" {
+							return 0x965525
+						}
+						if test.name == "light-cross" && (x == 929 || y == 139) {
+							return 0x998a28
+						}
 						if test.name == "solid-icon" {
 							return 0xbcb531
 						}
 						if test.name == "unselected-icon" || test.name == "trimmed-icon" && x > 929 && y > 139 {
 							return 0
 						}
-						if test.name != "ordinary" && test.name != "false-pitch" && x != 929 && y != 139 {
+						if test.name != "ordinary" && test.name != "loading" && x != 929 && y != 139 {
 							return 0xbcb531
 						}
 					}
@@ -1029,20 +1001,11 @@ func TestPoE2StashLayoutAuthority(t *testing.T) {
 					}
 					return 0
 				}
-				if x == 862 && test.name != "no-rim" {
-					return 0x54462d
-				}
-				if x == 863 {
-					return 0
-				}
 				if test.name == "ordinary" || test.name == "standalone" {
-					// Every slot occupied by a 2 x 4 item.
-					if (x-22)%140 == 0 || (y-168)%280 == 0 {
-						return 0x806050
-					}
+					return slotArt(x, false)
 				}
-				if test.name == "false-pitch" && (x-22)%60 == 0 {
-					return 0x806050
+				if test.name == "loading" {
+					return 0x303030
 				}
 				return 0x02023e
 			}}
@@ -1051,7 +1014,7 @@ func TestPoE2StashLayoutAuthority(t *testing.T) {
 				t.Fatalf("%s %v %v", test.name, got, err)
 			}
 			if test.ok && test.name == "packed" && b.calls != 1 {
-				t.Fatal("type icon should not require interior grid samples")
+				t.Fatal("single native frame required")
 			}
 		})
 	}
@@ -1092,7 +1055,7 @@ func TestPoE2DenseQuadRightRail(t *testing.T) {
 				return 0x02023e
 			}}
 			slots, err := readStash(t, b)
-			if variant != "two-lines" && variant != "gap" && variant != "no-rail" {
+			{
 				if err != nil || len(slots) != 288 || b.calls != 1 {
 					t.Fatal(len(slots), b.calls, err)
 				}
@@ -1101,8 +1064,7 @@ func TestPoE2DenseQuadRightRail(t *testing.T) {
 						t.Fatal("shifted grid", i, slot)
 					}
 				}
-			} else if err == nil {
-				t.Fatal("accepted insufficient quad evidence")
+
 			}
 		})
 	}
@@ -1177,7 +1139,7 @@ func TestPoE2SnapshotTrials(t *testing.T) {
 	}{
 		{"single", "[1 0]"}, {"ten", "[10 0]"}, {"blank", "[<nil> 0]"}, {"clipped", "[<nil> 0]"},
 		{"full", "[1 0]"}, {"unknown", "[1 0]"}, {"no-page", ""}, {"two-groups", ""},
-		{"shifted", ""}, {"short", ""}, {"reordered", ""}, {"pixels", ""}, {"pid", ""},
+		{"shifted", "[1 0]"}, {"short", ""}, {"reordered", ""}, {"pixels", ""}, {"pid", ""},
 	} {
 		t.Run(tc.fault, func(t *testing.T) {
 			f := &snapshotFrame{bad: tc.fault, pixel: func(x, y int) int {
@@ -1267,13 +1229,16 @@ func TestPoE2SnapshotSpecialSlots(t *testing.T) {
 						return 0xeac587
 					}
 				}
+				if pattern == "obscured" && y < 400 && x >= 281 && x < 305 {
+					return 0
+				}
 				if pattern == "stack" && y < 400 && x >= 282 && x < 301 {
 					if x < 288 {
 						return 0xffffff
 					}
 					return 0x0b1066
 				}
-				return 0x202020
+				return 0x202020 + (x%9)*0x010101
 			}}
 			out, err := readSnapshotFrame(t, "stash-special", b, map[string]any{"layout": "SOCKETABLES", "section": 5})
 			if err != nil || out["checked"] != 17. {
@@ -1313,8 +1278,11 @@ func TestPoE2SnapshotSlotBindings(t *testing.T) {
 			if y == 88 {
 				return 0xffdf80
 			}
-			if y < 320+107*rows-3 && (x-39)%64 == 0 {
-				return 0x806050
+			if y >= 212 && y < 216 {
+				return gemIcon(x)
+			}
+			if y >= 320+107*rows-3 {
+				return 0x515151
 			}
 			if x%5 == 0 {
 				return 0x080808
@@ -1341,7 +1309,7 @@ func TestPoE2SnapshotSlotBindings(t *testing.T) {
 	for layout, counts := range map[string][]int{"FRAGMENTS": {20}, "SOCKETABLES": {67, 61, 48, 31, 17}} {
 		for i, n := range counts {
 			// Occluding the entire row must expose every unresolved slot.
-			f := &snapshotFrame{pixel: func(int, int) int { return 0 }}
+			f := &snapshotFrame{pixel: func(int, int) int { return 0x303030 }}
 			out, err := readSnapshotFrame(t, "stash-special", f, map[string]any{"layout": layout, "section": i + 1})
 			if err != nil || out["checked"] != float64(n) || len(out["candidates"].([]any)) != n {
 				t.Fatalf("%s section %d: %v %v", layout, i+1, out, err)
@@ -1637,7 +1605,7 @@ func TestPoE2EndgameGrid(t *testing.T) {
 				return 0
 			}}
 			out, err := readSnapshotFrame(t, "stash-special", f, map[string]any{"layout": "WAYSTONES", "section": 1, "grid": true})
-			if fault != "valid" {
+			if fault != "valid" && fault != "divider" {
 				if err == nil {
 					t.Fatal(out)
 				}

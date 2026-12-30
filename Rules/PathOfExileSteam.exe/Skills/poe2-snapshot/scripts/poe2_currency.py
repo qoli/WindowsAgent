@@ -76,15 +76,12 @@ def fixed_slots(capture, raw, out, ref, action_id, *, capture_after=False):
     with Image.open(io.BytesIO(raw), formats=["PNG"]) as im:
         require(im.size == (2560, 1440), "CURRENCY_DIMENSIONS", ref)
         page = im.crop((left, top, left + 840, top + 648)).convert("RGB")
-    # The action and PNG come from distinct WGC frames. Recheck the four
-    # shard rails on the actual decision image before exposing any slots.
-    for shard in slots[-4:]:
-        x, y = shard["x"], shard["y"] - 37
-        require(
-            page.getpixel((x, y))[0] >= 145 and page.getpixel((x, y + 2))[0] <= 35,
-            "CURRENCY_PAGE_CHANGED",
-            ref,
-        )
+    # Revalidate the same dedicated slot artwork on the independent PNG.
+    for x in (62, 143, 224, 332, 422, 512, 620):
+        colours = [page.getpixel((x + dx, y)) for dx in range(-12, 12) for y in range(67, 71)]
+        hits = sum((b - r if x < 300 or x == 512 else r - b) >= 10 for r, _, b in colours)
+        greens = [g for _, g, _ in colours]
+        require(hits >= (28 if x == 512 else 60) and (x >= 300 or max(greens) - min(greens) >= 24), "CURRENCY_PAGE_CHANGED", ref)
     sheet = Image.new("RGB", page.size)
     for slot in slots:
         x, y = slot["x"], slot["y"]

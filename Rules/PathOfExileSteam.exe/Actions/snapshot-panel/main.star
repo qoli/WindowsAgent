@@ -5,14 +5,11 @@ BASE = {
     "ORB": (60, 1300, 152, 8),
     "INDEX": (884, 116, 52, 776),
 }
-GRID = {
-    "RIGHT": (856, 168, 8, 840),
-    "LEFT": (24, 168, 4, 840),
-    "TOP": (56, 172, 776, 4),
-}
+# Sample the ornament inside fixed slots, away from both layouts' dividers.
+SLOTS = {"SLOT%d" % y: (24, y, 840, 4) for y in [184,464,884]}
 SPECIAL = {
-    "CURRENCY": (200, 832, 488, 4),
-    "GEMS_VISIBLE": (100, 320, 644, 4),
+    "CURRENCY": (68, 236, 592, 4),
+    "GEMS_VISIBLE": (72, 212, 624, 4),
     "FRAGMENTS": (204, 193, 484, 2),
     "SOCKETABLES": (264, 177, 364, 2),
     "WAYSTONES": (116, 205, 656, 2),
@@ -26,8 +23,7 @@ def regions(verify, panel_only, tab):
         return {k: BASE[k] for k in ["TITLE", "ORB"]}
     boxes = dict(BASE)
     if not verify or verify in ["NORMAL", "QUAD"]:
-        boxes.update(GRID)
-    if not verify:
+        boxes.update(SLOTS)
         boxes.update(SPECIAL)
     elif verify in SPECIAL:
         boxes["INDEX"] = (884, 116, 32, 776)
@@ -36,7 +32,7 @@ def regions(verify, panel_only, tab):
         # Read both possible bottom-rail scanlines and all selectors.
         bottom = tab_center(tab["count"])+19
         boxes["INDEX"] = (884, 116, 32, (bottom-116+4)//4*4)
-        if "RIGHT" in boxes:
+        if "SLOT184" in boxes:
             center = tab_center(tab["index"])
             boxes["ICON"] = (916, (center-7)//4*4, 20, 20)
     return boxes
@@ -129,49 +125,70 @@ def index_rows(pixels, stride, limit):
             return selected, i+1, "SIDE_RAIL" if gap else ("OK" if selected else "NO_SELECTOR"), gap
     return selected, 0, "SIDE_RAIL" if gap else "BOTTOM_RAIL", gap
 
-def gem_dividers(row):
-    found = 0
-    for x in range(103-100, 103-100+64*11, 64):
-        n = 0
-        for i in range(x, 644*4, 644):
-            if row[i]//65536 > 60 and row[i]//65536 - row[i-1]//65536 > 32:
-                n += 1
-        if n >= 3:
-            found += 1
-    return found
-
-def gem_rows(samples):
-    # The list clips at both ends. Only a complete band of slot dividers
-    # gives a centre. A level label consumes the 43 px difference in pitch.
-    dividers = [samples["GEM%d" % i] for i in range(11)]
-    rows, start = [], 0
-    for y in range(255, 997):
+def gem_controls(strip, left, width):
+    # The four category icons stay visible even between level groups.
+    for x in [84,285,484,684]:
         hits = 0
-        if y < 996:
-            k = (y-252)*4+3
-            for strip in dividers:
-                red = strip[k]//65536
-                if red > 60 and red-strip[k-1]//65536 > 36:
+        for y in range(4):
+            i = y*width+x-left
+            for p in strip[i-7:i+7]:
+                if p//65536 > 170 and p//256%256 > 145 and p%256 > 90:
                     hits += 1
-        if hits >= 9:
-            if not start:
-                start = y
-        elif start:
-            # Subpixel scrolling can cost one scanline. At a clipped
-            # boundary the shorter band cannot prove a complete slot.
-            if y-start == 61 or (y-start == 60 and start > 255 and y < 996):
-                center = start+29
-                if rows and center-rows[-1] not in [63, 64, 65, 106, 107, 108]:
-                    return job.fail(code="SNAPSHOT_GEM_ROWS", message="Unexpected gem row pitch")
-                rows.append(center)
-            elif y-start > 61 or (start != 255 and y != 996):
-                return job.fail(code="SNAPSHOT_GEM_ROWS", message="Incomplete interior gem row")
-            start = 0
-    if not rows:
-        return job.fail(code="SNAPSHOT_GEM_ROWS", message="No complete gem row")
+        if hits < 34:
+            return False
+    return True
+
+# Gem groups fill from the left. Sample two interior patches of the
+# leading item and its artwork. A group label has no item backing.
+def gem_backing(strip, offset):
+    hits = 0
+    for p in strip[offset:offset+4]:
+        r, g, b = p//65536, p//256%256, p%256
+        if b-max(r,g) >= 38 or (g < 32 and r-max(g,b) >= 38):
+            hits += 1
+    return hits >= 3
+
+def gem_centres(left, art, right):
+    # Only the ends of the coloured backing are exposed consistently.
+    # Artwork may obscure either side in the middle.
+    a, b, filled = [], [], []
+    for k in range(0, 744*4, 4):
+        a.append(gem_backing(left, k))
+        b.append(gem_backing(right, k))
+        filled.append(a[-1] or b[-1])
+    rows = []
+    for start in range(3, 684):
+        if filled[start-1] or not all(filled[start:start+6]) or len([v for v in a[start:start+9] if v]) < 5:
+            continue
+        for height in [61, 60]:
+            end = start+height
+            if end > 744 or (height == 60 and (start == 3 or end == 744)):
+                continue
+            if (end < 744 and filled[end]) or not all(filled[end-5:end]) or len([v for v in b[end-9:end] if v]) < 5:
+                continue
+            center = start+29
+            body = [p//256%256 for p in art[(center-18)*4:(center+19)*4:2]]
+            if max(body)-min(body) < 40 or max(body) < 75:
+                return []
+            if rows and center+252-rows[-1] not in [63,64,65,106,107,108]:
+                return []
+            rows.append(center+252)
+            break
+    # Reject unmatched backing inside the visible area. Only clipped
+    # fragments at the very top and bottom can lie outside complete rows.
+    if rows:
+        for center in rows:
+            start = center-252-29
+            for i in range(start, start+61):
+                filled[i] = False
+        run = 0
+        for i in range(63, 684):
+            run = run+1 if filled[i] else 0
+            if run >= 6:
+                return []
     return rows
 
-def quad_mark(samples, selected):
+def tab_icon(samples, selected):
     center = tab_center(selected)
     if "ICON" in samples:
         sidebar, stride = samples["ICON"], 20
@@ -179,6 +196,23 @@ def quad_mark(samples, selected):
     else:
         sidebar, stride = samples["INDEX"], 52
         icon = (center-116)*stride + (916-884)
+    return sidebar, stride, icon
+
+def regular_mark(samples, selected):
+    sidebar, stride, icon = tab_icon(samples, selected)
+    plain, silver = 0, 0
+    for y in range(-6,7):
+        for x in range(5,20):
+            p = sidebar[icon+y*stride+x]
+            r,g,b = p//65536,p//256%256,p%256
+            if r > g+16 and g > b+30:
+                plain += 1
+            if min(r,g,b)>160 and max(r,g,b)-min(r,g,b)<50:
+                silver += 1
+    return plain >= 160 or silver >= 60
+
+def quad_mark(samples, selected):
+    sidebar, stride, icon = tab_icon(samples, selected)
     for dy in [-5, 4]:
         for dx in [8, 17]:
             gold = 0
@@ -193,57 +227,97 @@ def quad_mark(samples, selected):
     # Four squares have a narrow cross through their centre. A solid
     # yellow tab or the premium diamond is not a Quad tab.
     for x in [8, 17]:
-        if min([sidebar[icon+dy*stride+x]//256%256 for dy in [-1, 0, 1]]) > 112:
+        fill = min([sidebar[icon+dy*stride+x]//256%256 for dy in [-5, 4]])
+        if min([sidebar[icon+dy*stride+x]//256%256 for dy in [-1, 0, 1]])+22 > fill:
             return False
     for y in [-5, 4]:
-        if sidebar[icon+y*stride+13]//256%256 > 112:
+        fill = min([sidebar[icon+y*stride+x]//256%256 for x in [8, 17]])
+        if sidebar[icon+y*stride+13]//256%256+22 > fill:
             return False
     return True
 
-def rails(pixels, start, along, across):
-    # Record positions, not the number of lines in an item-bearing row.
-    shared, intermediate = {}, {}
-    for n in range(1, 24):
-        hits = 0
-        for k in range(4):
-            i = start+n*35*along+k*across
-            g = pixels[i]//256%256
-            if g >= 43 and pixels[i]//65536 > g+4 and g-pixels[i-along]//256%256 > 32:
-                hits += 1
-        if hits >= 3:
-            if n%2:
-                intermediate[n] = True
-            else:
-                shared[n] = True
-    return shared, intermediate
+def currency_art(pixels, left, stride, start):
+    # Three blue transmutation masks followed by gold, red and bronze art.
+    # Inspect only the interiors. No quantity or ownership is inferred.
+    for x in [62,143,224,332,422,512,620]:
+        hits, low, high = 0, 255, 0
+        for dy in range(4):
+            i = start+dy*stride+left+x
+            for p in pixels[i-12:i+12]:
+                green = p//256%256
+                low, high = min(low, green), max(high, green)
+                colour = p%256-p//65536
+                if (colour if x < 300 or x == 512 else -colour) >= 10:
+                    hits += 1
+        if hits < (28 if x == 512 else 60) or (x < 300 and high-low < 24):
+            return False
+    return True
+
+# Green-channel relief of the empty slot ornament. Its two lobes differ
+# on a regular tab. Compare local contrast, not the absolute background.
+LOBE = [[6,12,18,20,23,23,22,1,31,24,41,4,4], [12,5,0,38,26,28,4,24,23,25,25,18,5]]
+SMALL = [24,6,20,20,25,27,25,24,26,24,23,19,10]
+
+def relief(values, shape):
+    delta = [v-s for v,s in zip(values,shape)]
+    total = 0
+    for d in delta:
+        total += d
+    bias = total//len(delta)
+    distance = 0
+    for d in delta:
+        distance += abs(d-bias)
+    return distance
 
 def grid_type(samples, selected):
-    right = samples["RIGHT"]
-    # Independent of frame colour and of the number of occupied cells.
-    # Sample the gold perimeter and the gap immediately outside it.
-    anchored = 0
-    for y in range(16, 840, 35):
-        rim, gap = right[8*y+6], right[8*y+7]
-        g = rim//256%256
-        if g >= 43 and rim//65536 > g+4 and max(gap//65536, gap//256%256, gap%256) <= 12:
-            anchored += 1
-    if anchored < 20:
-        return ""
-    if selected and quad_mark(samples, selected):
+    large, small, packed = 0, 0, 0
+    for key in SLOTS:
+        strip = samples[key]
+        tint, bright = 0, 0
+        for n in range(24):
+            pos = 840+3+35*n
+            # Filled slots can tint and reduce relief contrast. Match the
+            # interior motif with a shared brightness bias and bounded drift.
+            patch = strip[pos:pos+26:2]
+            for p in patch:
+                r,g,b = p//65536,p//256%256,p%256
+                if g < 32 and abs(r-b)>38 and max(r,b)<95:
+                    tint += 1
+                if g >= 100:
+                    bright += 1
+            best = []
+            for dx in [0,-1,1]:
+                values = [p//256%256 for p in strip[pos+dx:pos+dx+26:2]]
+                span = max(values)-min(values)
+                if max(values) > 65 or span < 10:
+                    continue
+                if span <= 16:
+                    values = [v*3//2 for v in values]
+                regular = relief(values, LOBE[n%2])
+                quad = relief(values, SMALL)
+                if regular <= 65 and regular+25 < quad:
+                    best.append("NORMAL")
+                if quad <= 42 and quad+25 < regular:
+                    best.append("QUAD")
+            if best and "QUAD" not in best:
+                large += 1
+            if best and "NORMAL" not in best:
+                small += 1
+        if tint >= 40 or (tint >= 24 and bright >= 96):
+            packed += 1
+    icon = selected and quad_mark(samples, selected)
+    # Occupied cells can cover every ornament. Require a positive type
+    # icon and loaded item backgrounds across the entire sampled area.
+    if selected and packed == len(SLOTS):
+        if icon and not large:
+            return "QUAD"
+        if not icon and not small and regular_mark(samples,selected):
+            return "NORMAL"
+    if small >= 2 and not large:
         return "QUAD"
-    # Corroborate pitch across perpendicular edges for ordinary tabs
-    # and standalone scans with the tab list closed. A wide or tall item
-    # can hide the intermediate lines on one edge.
-    ys, halves = rails(right, 0, 8, 1)
-    more, other = rails(samples["LEFT"], 0, 4, 1)
-    ys.update(more)
-    halves.update(other)
-    xs, mids = rails(samples["TOP"], 22-56, 1, 776)
-    if len(halves) >= 8 or len(mids) >= 8:
-        return "QUAD"
-    if len(halves) <= 1 and len(mids) <= 1 and len(ys) >= 2 and len(xs) >= 5:
+    if large >= 2 and not small and not icon:
         return "NORMAL"
-    return "UNSUPPORTED"
+    return ""
 
 def selected_section(row, centers, left, width):
     matches = []
@@ -257,17 +331,20 @@ def selected_section(row, centers, left, width):
     return matches[0] if len(matches) == 1 else 0
 
 def layout(samples, selected, verify):
-    if not verify or verify in ["NORMAL", "QUAD"]:
-        grid = grid_type(samples, selected)
-        if verify and grid != verify:
-            return job.fail(code="SNAPSHOT_LAYOUT_CHANGED", message="Requested grid does not match the selected page")
-        if grid:
-            return grid, 0
+    # Dedicated pages can contain regular storage slots below their controls.
+    kind, section = special_layout(samples)
+    if not kind and (not verify or verify in ["NORMAL", "QUAD"]):
+        kind = grid_type(samples, selected)
+    if verify and kind != verify:
+        return job.fail(code="SNAPSHOT_LAYOUT_CHANGED", message="Requested layout does not match the selected page")
+    return kind or "UNSUPPORTED", section
+
+def special_layout(samples):
     if "CURRENCY" in samples:
         row = samples["CURRENCY"]
-        if all([row[x-200]//65536 >= 145 and row[976+x-200]//65536 <= 35 for x in range(201, 688, 81)]):
+        if currency_art(row, 22-68, 592, 0):
             return "CURRENCY", 0
-    if "GEMS_VISIBLE" in samples and gem_dividers(samples["GEMS_VISIBLE"]) >= 9:
+    if "GEMS_VISIBLE" in samples and gem_controls(samples["GEMS_VISIBLE"], 72, 624):
         return "GEMS_VISIBLE", 0
     for key, centers in [("FRAGMENTS", [218, 445, 670]), ("SOCKETABLES", [279, 362, 445, 528, 610])]:
         if key in samples:
@@ -279,9 +356,7 @@ def layout(samples, selected, verify):
         if all([row[x-116]//65536 < 45 and row[656+x-116]//65536 >= 140
                 for x in [116, 210, 303, 397, 491, 584, 678, 771]]):
             return "WAYSTONES", 1
-    if verify:
-        return job.fail(code="SNAPSHOT_LAYOUT_CHANGED", message="Missing page signature during verification")
-    return "UNSUPPORTED", 0
+    return "", 0
 
 def hud_mode(orb):
     # Both layouts have red life on the left. Only the controller has
@@ -337,7 +412,7 @@ def guild_tabs(strip):
     return active[0], len(starts)
 
 def guild_panel(tab, verify):
-    boxes = dict(GRID, TITLE=BASE["TITLE"], TABS=(20, 128, 848, 36))
+    boxes = dict(SLOTS, TITLE=BASE["TITLE"], TABS=(20, 128, 848, 36))
     pid, stamp, samples = read_panel(boxes)
     pixels = samples["TITLE"]
     # 公會倉庫 puts 會 and 倉 where the personal title shows 倉 and 庫.
@@ -363,9 +438,8 @@ def main(ctx):
     boxes = regions(verify, panel_only, tab)
     viewport = ctx.inputs.get("gemViewport")
     if viewport:
-        boxes.pop("GEMS_VISIBLE")
-        for i in range(11):
-            boxes["GEM%d" % i] = (100+i*64, 252, 4, 744)
+        for x in [44,68,96]:
+            boxes["GEM%d" % x] = (x, 252, 4, 744)
     pid, stamp, samples = read_panel(boxes)
     panel = title(samples["TITLE"])
     selected, count, kind, section = 0, 0, "NONE", 0
@@ -395,7 +469,9 @@ def main(ctx):
         elif reason != "OK" and not (reason == "TOP_RAIL" and verify in ["NORMAL", "QUAD"]):
             return job.fail(code="SNAPSHOT_TABS", message="reason=%s selected=%d count=%d row=%d" % (reason, selected, count, row))
         if viewport:
-            rows = gem_rows(samples)
+            rows = gem_centres(samples["GEM44"], samples["GEM68"], samples["GEM96"])
+            if not rows or not gem_controls(samples["GEMS_VISIBLE"], 72, 624):
+                return job.fail(code="SNAPSHOT_GEM_ROWS", message="Missing gem controls or incomplete visible item groups")
             kind = "GEMS_VISIBLE"
         else:
             kind, section = layout(samples, selected, verify)

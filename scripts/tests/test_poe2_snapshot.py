@@ -101,10 +101,10 @@ class Snapshot(unittest.TestCase):
             pic.paste((255, 224, 125), (396, 76, 492, 78))
             for y in [90, 102]:
                 pic.paste("black", (418, y, 439, y + 1))
-        if not panel and self.bad != "rails":
-            for n in range(4):
-                pic.putpixel((309 + 90 * n, 733), (192, 192, 192))
-                pic.putpixel((309 + 90 * n, 735), (0, 0, 0))
+        if not panel and self.bad != "currency-art":
+            for x in (62, 143, 224, 512):
+                pic.paste((30, 40, 120), (22+x-12, 236, 22+x, 240))
+                pic.paste((30, 80, 120), (22+x, 236, 22+x+12, 240))
         path = Path(folder) / "capture.png"
         pic.save(path)
         at = 3 if panel else 13
@@ -990,7 +990,7 @@ class Snapshot(unittest.TestCase):
             "title",
             "pid",
             "digest",
-            "rails",
+            "currency-art",
         ):
             with self.subTest(bad=bad), self.assertRaises(snapshot.StateError):
                 self.bad = bad

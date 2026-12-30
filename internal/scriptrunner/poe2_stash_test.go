@@ -39,10 +39,8 @@ func (b *stashBroker) Call(_ context.Context, ns, op string, args map[string]any
 		case x == 863:
 			v = 0
 		case b.layout == "CURRENCY":
-			if y == 832 {
-				v = 0xcca855
-			} else if y == 834 {
-				v = 0
+			if top == 236 {
+				v = currencyInterior(x - 22)
 			} else if top == 224 && x < 68 {
 				v = 0xffffff
 			} else if top == 224 && x < 84 {
@@ -52,8 +50,8 @@ func (b *stashBroker) Call(_ context.Context, ns, op string, args map[string]any
 			} else if x%5 == 0 {
 				v = 0x080808
 			}
-		case b.layout == "GEMS_FIRST_ROW" && (x-39)%64 == 0:
-			v = 0x806050
+		case b.layout == "GEMS_FIRST_ROW" && top == 212:
+			v = gemIcon(x)
 		case b.layout != "GEMS_FIRST_ROW" && ((x-22)%70 == 0 || b.layout != "NORMAL" && (x-22)%35 == 0):
 			v = 0x806050
 		case x < 86 && top == 200:
@@ -146,6 +144,18 @@ func TestPoE2StashGrid(t *testing.T) {
 				}
 			}
 			for _, bad := range []string{"header", "geometry", "flat", "pid", "pixels", "width", "exe", "box", "short", "reordered"} {
+				if (bad == "geometry" || bad == "flat") && (layout == "NORMAL" || layout == "QUAD_TOP" || layout == "QUAD_BOTTOM") {
+					raw, e := readStash(t, &stashBroker{layout: layout, bad: bad})
+					if e != nil || len(raw) != n {
+						t.Fatal(e)
+					}
+					for _, v := range raw {
+						if v.State != "UNKNOWN" {
+							t.Fatal(v)
+						}
+					}
+					continue
+				}
 				if _, err := readStash(t, &stashBroker{layout: layout, bad: bad}); err == nil {
 					t.Fatal("accepted", bad)
 				}
@@ -184,13 +194,17 @@ func TestPoE2GemRowsWithContinuation(t *testing.T) {
 				if y == 88 {
 					return 0xffdf80
 				}
+				if y >= 212 && y < 216 {
+					return gemIcon(x)
+				}
 				if n := bands[y/4*4]; n > 0 {
-					if (x-39)%64 == 0 {
-						return 0x806050
-					}
+
 					if x >= 42 && x < 40+n*64 {
 						return 0x050560
 					}
+				}
+				if bands[y/4*4] == 0 {
+					return 0x555555
 				}
 				if x%5 == 0 {
 					return 0x080808
@@ -224,4 +238,13 @@ func TestPoE2GemRowsWithContinuation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func gemIcon(x int) int {
+	for _, cx := range []int{84, 285, 484, 684} {
+		if x >= cx-7 && x < cx+7 {
+			return 0xdbc999
+		}
+	}
+	return 0x333333
 }

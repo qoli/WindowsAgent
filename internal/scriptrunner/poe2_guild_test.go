@@ -31,12 +31,7 @@ func TestGuildPanel(t *testing.T) {
 					}
 				}
 				if scenario != "loading" && y >= 168 {
-					if x == 862 {
-						return 0x53452d
-					}
-					if (y >= 172 && y < 176 && (x-22)%70 == 0) || (x >= 856 && x < 860 && (y-168)%70 == 0) {
-						return 0x806050
-					}
+					return slotArt(x, false)
 				}
 				return 0
 			}}

@@ -52,29 +52,36 @@ ROWS = [
     ]),
 ]
 
-def frames(pixels, left, top):
-    # Four bright top rails with dark inner shadows and separately spaced gaps.
-    for col, (x, _, _) in enumerate(ROWS[-1][1]):
-        i = (top + 564 - 728) * 672 + left + x - 256
-        if pixels[i]//65536 < 145 or pixels[i+2*672]//65536 > 35:
-            return False
-        if col < 3 and pixels[i+45]//65536 > 125:
+def currency_art(pixels, left, stride, start):
+    # Three blue transmutation masks followed by gold, red and bronze art.
+    # Inspect only the interiors. No quantity or ownership is inferred.
+    for x in [62,143,224,332,422,512,620]:
+        hits, low, high = 0, 255, 0
+        for dy in range(4):
+            i = start+dy*stride+left+x
+            for p in pixels[i-12:i+12]:
+                green = p//256%256
+                low, high = min(low, green), max(high, green)
+                colour = p%256-p//65536
+                if (colour if x < 300 or x == 512 else -colour) >= 10:
+                    hits += 1
+        if hits < (28 if x == 512 else 60) or (x < 300 and high-low < 24):
             return False
     return True
 
 def main(ctx):
-    s = observer.screen.read_region(x=192, y=546, w=504, h=51, sampling="native")
+    s = observer.screen.read_region(x=48, y=174, w=672, h=51, sampling="native")
     f, box, im = s["frame"], s["physicalRegion"], s["image"]
     fg = f["foreground"]
-    if fg["executableName"].lower() != "pathofexilesteam.exe" or f["width"] != 2560 or f["height"] != 1440:
+    if not fg["processId"] or fg["executableName"].lower() != "pathofexilesteam.exe" or f["width"] != 2560 or f["height"] != 1440:
         return job.fail(code="CURRENCY_PROFILE", message="Expected 2560x1440 Steam foreground")
-    if s["sampling"] != "native" or box["left"] != 256 or box["top"] != 728 or box["width"] != 672 or box["height"] != 68:
-        return job.fail(code="CURRENCY_REGION", message="Invalid shard frame region")
-    if im["encoding"] != "rgb24-packed" or im["width"] != 672 or im["height"] != 68 or len(im["pixels"]) != 672*68:
+    if s["sampling"] != "native" or box["left"] != 64 or box["top"] != 232 or box["width"] != 896 or box["height"] != 68:
+        return job.fail(code="CURRENCY_REGION", message="Invalid currency artwork region")
+    if im["encoding"] != "rgb24-packed" or im["width"] != 896 or im["height"] != 68 or len(im["pixels"]) != 896*68:
         return job.fail(code="CURRENCY_PIXELS", message="Invalid region pixels")
     matches = []
     for hud, left, top in [("CONTROLLER", 320, 224), ("KEYBOARD", 22, 169)]:
-        if frames(im["pixels"], left, top):
+        if currency_art(im["pixels"], left-64, 896, (top+67-232)*896):
             matches.append((hud, left, top))
     if len(matches) != 1:
         return job.fail(code="CURRENCY_LAYOUT", message="Expected one unobscured Currency tab at default scale")

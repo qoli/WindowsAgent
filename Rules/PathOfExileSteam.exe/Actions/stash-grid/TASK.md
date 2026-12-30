@@ -1,36 +1,30 @@
 # Observe a stash layout or half of a quad page
 
 Internal resident WGC sweep. Require the 2560x1440 Steam keyboard HUD and
-a clear stash heading. The parent owns the normal or quad tab type. Verify
-the fixed grid boundary on those pages, the seven socket frames on currency
-tabs or the twelve gem slots at the top of a gem tab. GEMS_VISIBLE measures
+a clear stash heading. The parent owns the normal or quad tab type. Use fixed centres
+on these pages. Verify seven dedicated currency illustrations or the four
+gem category icons for the respective fixed views. GEMS_VISIBLE measures
 up to seven visual rows. Level groups start 107 pixels apart. After a full
-row, allow one continuation at +64 pixels on the page. Require its own
-divider signature, reject competing rails, and report the one-based
+row, allow one continuation at +64 pixels on the page. Require evidence from at least eight
+slot interiors, reject competing visible rows, and report the one-based
 gemContinuationRow when present. Subsequent groups start 107 pixels
 below the preceding visual row. Stop at a missing row. The caller checks
 the footer for coverage. The default scan never scrolls.
 GEMS_FIRST_ROW retains its single-row contract. Reject a missing first row.
 Read the title and all candidate rows in one resident WGC frame. Use at
-most 14 strips of 784 × 4 native pixels for visible gems or 13 strips of
+most 15 strips of 784 × 4 native pixels for visible gems or 13 strips of
 848 × 4 for other layouts. Validate the ordered batch and reject a missing, malformed
 or reordered strip. Return the single shared UTC timestamp in times and
 the native slot centres. Do not return any pixels.
 
 Only on GEMS_VISIBLE, the snapshot can supply the pinned panel's measured
 gemViewport as one to eleven row centres. Require 64 or 107 px steps
-within one pixel, a matching 60–61 px vertical divider band (all 61
-pixels at a clipping boundary) and at least nine
-horizontal divider hits per row. Require two full bands at x=231,423,615
-or three across all sampled dividers (up to nine rows add x=103,487).
-If that fails, require at least one exact band and two independent
-unclipped bands with a weak leading bevel. Each must have a dark line
-at offset -31, a lit line at -30 with less than half the red contrast
-of each of the next two lines, a solid body from -29 through +30 and
-dark lines at +31 and +32. Report these extra matches as bevelX.
-Never shift a centre or combine partial
-bands. Report row, centre, horizontal hits, matching and sampled x
-coordinates on failure. Read the heading, rows, vertical witnesses
+within one pixel. Independently rebuild the whole visible sequence from
+the first occupied slot of each row. Its two interior patches expose the
+coloured backing around the icon. The middle sample must contain contrasting
+artwork. Require 60–61 px of backing height, all 61 at a clipping boundary.
+Reject missing, extra or shifted rows and report expected and measured
+centres on mismatch. Read the heading, rows, first-slot contents
 and x=832..835 scrollbar in one frame. Measure the thumb across its two
 rightmost columns together to account for the bevel. Discard at most one
 isolated pixel outside the body, in just one column and separated by
@@ -57,11 +51,7 @@ or quantities.
 For normal and quad pages the caller must first confirm the page type via
 poe2/snapshot-panel. Derive every centre from the calibrated 840-pixel
 square divided into 12 or 24 equal cells. Normal starts at (58,203) and
-quad at (40,186). The bottom half starts on row 13. Interior dividers
-may be entirely covered by wide equipment. At each strip require the
-fixed right edge at x=862 and dark gutter at x=863 together on at least
-three scanlines, regardless of the player's tab colour. An absent
-boundary identifies the part and row in STASH_GRID. The parent rejects stale frames. Keep ambiguous centres for independent item inspection.
+quad at (40,186). The bottom half starts on row 13. Measure occupancy inside each slot. The parent rejects stale frames. Keep ambiguous centres for independent item inspection.
 
 Only an explicit profiles request on NORMAL, QUAD_TOP or QUAD_BOTTOM
 adds feature extraction for stash-plan. Reuse the row strips. On a part

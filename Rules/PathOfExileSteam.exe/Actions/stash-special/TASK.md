@@ -3,8 +3,8 @@
 The parent verifies the keyboard stash title, tab, active section and PID
 on either side. For waystones and tablets only positive evidence
 of the zero digit clears a category. Return other counters as unresolved,
-never as an item. For the fragment and socketable pages verify each frame
-edge and sample the fixed slot for bright count marks or item backgrounds.
+never as an item. For the fragment and socketable pages sample each fixed slot interior for bright count marks or item backgrounds.
+A uniform neutral patch cannot establish an empty slot.
 Emit only occupied or uncertain positions with one-based section-local
 coordinates. Larger fixed positions use the upper left cell for hovering.
 No scrolling, input, free currency positions or account-wide inference.
@@ -16,8 +16,8 @@ positions share the same timestamp. Verification requires a new invocation.
 
 For FRAGMENTS section 3 observe the two Trials totals, selected category,
 selected page and its 12 × 8 grid together. Use one 24-row strip and ten
-4-row strips at native density. Require one orange category rail, one raised
-page among six, and intact grid dividers. Reject uncertain geometry.
+4-row strips at native density. Require one orange category rail, and one raised
+page among six. Reject ambiguous selection.
 Read only white decimal strokes on the dark badges. Require centred,
 uniquely matched 12-pixel digits, at most 576 per category, and independent
 closed-zero evidence to clear a category. Use null for an unreadable total.
@@ -28,8 +28,8 @@ COUNTERS also returns ordered counts (16 tiers or 9 tablets), null for
 uncertain digits. Nonzero and unreadable badges stay COUNTER candidates.
 Use native small digit histograms for tiers and Trials digits for tablets.
 With grid=true on these same two sections, measure only the active group,
-numbered page and 96 slots together in one native batch. Require the
-layout-specific dividers. Reject missing or ambiguous selection. The parent
+numbered page and 96 slots together in one native batch. Use the fixed
+centres for that layout. Reject missing or ambiguous selection. The parent
 brackets copying with fresh counts and grid checks. A grid cannot prove a
 category total. Never use a badge as an item position.
 

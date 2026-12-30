@@ -18,29 +18,40 @@ type currencyFrame struct {
 func (b *currencyFrame) Call(_ context.Context, ns, op string, args map[string]any) (any, error) {
 	b.calls++
 	if b.calls != 1 || ns != "screen" || op != "readRegion" || args["sampling"] != "native" ||
-		args["x"] != int64(192) || args["y"] != int64(546) || args["w"] != int64(504) || args["h"] != int64(51) {
+		args["x"] != int64(48) || args["y"] != int64(174) || args["w"] != int64(672) || args["h"] != int64(51) {
 		return nil, fmt.Errorf("unexpected read %v", args)
 	}
-	pixels := make([]any, 672*68)
+	pixels := make([]any, 896*68)
 	for i := range pixels {
 		pixels[i] = int64(0x101010)
 	}
-	rail := func(x, y int) { pixels[(y-728)*672+x-256] = int64(0xc09060) }
-	for i := 0; i < 4; i++ {
-		if b.fixture == "KEYBOARD" || b.fixture == "both" {
-			rail(309+i*90, 733)
+	for _, offset := range [][2]int{{22, 169}, {320, 224}} {
+		if b.fixture == "empty" || b.fixture != "both" && (offset[0] == 22) != (b.fixture == "KEYBOARD") {
+			continue
 		}
-		if b.fixture != "empty" && b.fixture != "KEYBOARD" && !(b.fixture == "covered" && i == 2) {
-			rail(607+i*90, 788)
+		for y := 67; y < 71; y++ {
+			for x := 50; x < 640; x++ {
+				if b.fixture == "covered" && x < 100 {
+					continue
+				}
+				v := currencyInterior(x)
+				if b.fixture == "flat" && v == 0x225588 {
+					v = 0x223388
+				}
+				if b.fixture == "missing" && x >= 500 && x < 524 {
+					v = 0xbd7130
+				}
+				if b.fixture == "line" {
+					v = 0xc09060
+				}
+				pixels[(offset[1]+y-232)*896+offset[0]+x-64] = int64(v)
+			}
 		}
-	}
-	if b.fixture == "line" {
-		rail(652, 788)
 	}
 	if b.fixture == "truncated" {
 		pixels = pixels[1:]
 	}
-	width, left := 2560, 256
+	width, left := 2560, 64
 	if b.fixture == "region" {
 		left++
 	}
@@ -49,8 +60,8 @@ func (b *currencyFrame) Call(_ context.Context, ns, op string, args map[string]a
 	}
 	return map[string]any{
 		"frame":    map[string]any{"width": width, "height": 1440, "capturedAt": "2026-01-01T00:00:00Z", "foreground": map[string]any{"processId": 7, "executableName": "PathOfExileSteam.exe"}},
-		"sampling": "native", "physicalRegion": map[string]any{"left": left, "top": 728, "width": 672, "height": 68},
-		"image": map[string]any{"width": 672, "height": 68, "encoding": "rgb24-packed", "pixels": pixels},
+		"sampling": "native", "physicalRegion": map[string]any{"left": left, "top": 232, "width": 896, "height": 68},
+		"image": map[string]any{"width": 896, "height": 68, "encoding": "rgb24-packed", "pixels": pixels},
 	}, nil
 }
 
@@ -60,10 +71,10 @@ func TestPoE2CurrencyScan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := pkg.Manifest.Permissions.Screen; s.MaxCalls != 1 || s.MaxPixels != 672*68 || s.CaptureMode != "resident-wgc" {
+	if s := pkg.Manifest.Permissions.Screen; s.MaxCalls != 1 || s.MaxPixels != 896*68 || s.CaptureMode != "resident-wgc" {
 		t.Fatal(s)
 	}
-	for _, f := range []string{"KEYBOARD", "CONTROLLER", "both", "empty", "line", "covered", "truncated", "profile", "region", "input"} {
+	for _, f := range []string{"KEYBOARD", "CONTROLLER", "both", "empty", "line", "flat", "missing", "covered", "truncated", "profile", "region", "input"} {
 		t.Run(f, func(t *testing.T) {
 			b := &currencyFrame{fixture: f}
 			runner, err := New(b)
@@ -121,4 +132,19 @@ func TestPoE2CurrencyScan(t *testing.T) {
 			}
 		})
 	}
+}
+
+func currencyInterior(x int) int {
+	for _, cx := range []int{62, 143, 224, 332, 422, 512, 620} {
+		if x >= cx-12 && x < cx+12 {
+			if cx < 300 || cx == 512 {
+				if x < cx {
+					return 0x225588
+				}
+				return 0x223388
+			}
+			return 0xbd7130
+		}
+	}
+	return 0
 }

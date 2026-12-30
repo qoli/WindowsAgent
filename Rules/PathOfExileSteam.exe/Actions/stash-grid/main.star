@@ -34,40 +34,64 @@ def read_strips(boxes, expected):
         strips.append(im["pixels"])
     return fg["processId"], f["capturedAt"], strips
 
-def read_rows(tops, height, width, gem_dividers):
+def read_rows(tops, height, width, viewport):
     boxes = [{"x": 15, "y": top*3//4, "w": width*3//4, "h": height*3//4} for top in tops]
     expected = [(20, top, width, height) for top in tops]
-    if gem_dividers:
-        for left in [x-3 for x in gem_dividers] + [832]:
+    if viewport:
+        for left in [44,68,96,832]:
             boxes.append({"x": left*3//4, "y": 189, "w": 3, "h": 558})
             expected.append((left, 252, 4, 744))
     return read_strips(boxes, expected)
 
-def gem_extent(strip, center, bevel=False):
-    # Each divider must begin and end at the independently
-    # measured boundaries, even if a small shift would still hit the art.
-    if bevel and (center-31 < 255 or center+32 > 995):
-        return False
-    start = center-31 if bevel else center-30
-    edge = 0
-    for y in range(max(255, start), min(996, center+33)):
-        k = (y-252)*4+3
-        red = strip[k]//65536
-        contrast = red-strip[k-1]//65536
-        lit = red > 60 and contrast > 36
-        if bevel:
-            if y == center-30:
-                edge = contrast
-            if y in (center-29, center-28) and contrast <= 2*edge:
-                return False
-            if lit != (center-30 <= y and y <= center+30):
-                return False
+# Gem groups fill from the left. Sample two interior patches of the
+# leading item and its artwork. A group label has no item backing.
+def gem_backing(strip, offset):
+    hits = 0
+    for p in strip[offset:offset+4]:
+        r, g, b = p//65536, p//256%256, p%256
+        if b-max(r,g) >= 38 or (g < 32 and r-max(g,b) >= 38):
+            hits += 1
+    return hits >= 3
+
+def gem_centres(left, art, right):
+    # Only the ends of the coloured backing are exposed consistently.
+    # Artwork may obscure either side in the middle.
+    a, b, filled = [], [], []
+    for k in range(0, 744*4, 4):
+        a.append(gem_backing(left, k))
+        b.append(gem_backing(right, k))
+        filled.append(a[-1] or b[-1])
+    rows = []
+    for start in range(3, 684):
+        if filled[start-1] or not all(filled[start:start+6]) or len([v for v in a[start:start+9] if v]) < 5:
             continue
-        if y == center+31 and center > 284 and y < 995:
-            continue
-        if lit != (center-29 <= y and y <= center+31):
-            return False
-    return True
+        for height in [61, 60]:
+            end = start+height
+            if end > 744 or (height == 60 and (start == 3 or end == 744)):
+                continue
+            if (end < 744 and filled[end]) or not all(filled[end-5:end]) or len([v for v in b[end-9:end] if v]) < 5:
+                continue
+            center = start+29
+            body = [p//256%256 for p in art[(center-18)*4:(center+19)*4:2]]
+            if max(body)-min(body) < 40 or max(body) < 75:
+                return []
+            if rows and center+252-rows[-1] not in [63,64,65,106,107,108]:
+                return []
+            rows.append(center+252)
+            break
+    # Reject unmatched backing inside the visible area. Only clipped
+    # fragments at the very top and bottom can lie outside complete rows.
+    if rows:
+        for center in rows:
+            start = center-252-29
+            for i in range(start, start+61):
+                filled[i] = False
+        run = 0
+        for i in range(63, 684):
+            run = run+1 if filled[i] else 0
+            if run >= 6:
+                return []
+    return rows
 
 def rail_lit(pixel):
     return pixel//65536 >= 60 and pixel//256%256 >= 50
@@ -242,28 +266,34 @@ def heading(pixels):
             hits += 1
     return hits >= 95
 
-def edges(pixels, start, pitch, count):
-    hits = 0
-    width = len(pixels)//4
-    for x in range(start, start+pitch*count, pitch):
-        total, shadow = 0, 0
-        for i in range(4):
-            total += pixels[i*width+x-20]//65536
-            shadow += pixels[i*width+x-21]//65536
-        if total >= 4*60 and total-shadow > 4*32:
-            hits += 1
-    return hits
+def gem_controls(strip, left, width):
+    # The four category icons stay visible even between level groups.
+    for x in [84,285,484,684]:
+        hits = 0
+        for y in range(4):
+            i = y*width+x-left
+            for p in strip[i-7:i+7]:
+                if p//65536 > 170 and p//256%256 > 145 and p%256 > 90:
+                    hits += 1
+        if hits < 34:
+            return False
+    return True
 
-def grid_boundary(pixels):
-    # The tab colour changes. The gold edge at x=862 and its black gutter
-    # at x=863 stay outside the item art, including on a packed quad tab.
+def gem_content(strip):
+    # Legacy views can wrap. Only count known slot contents to locate
+    # a visible row. An unresolved cell remains unknown in the output.
     hits = 0
-    for i in range(862-20, WIDTH*4, WIDTH):
-        edge, gap = pixels[i], pixels[i+1]
-        g = edge//256%256
-        if g >= 43 and edge//65536 > g+4 and max(gap//65536, gap//256%256, gap%256) <= 12:
-            hits += 1
-    return hits >= 3
+    width = len(strip)//4
+    for x in range(72,840,64):
+        # Ignore the text between groups: an item has a textured icon
+        # or a saturated backing, while an empty socket is dark.
+        start = width+x-20
+        patch = strip[start-24:start+24:2]
+        reds = [p//65536 for p in patch]
+        if max(reds) < 45 or max(reds)-min(reds) > 60 or len([p for p in patch if p%256-p//65536 > 38]) >= 8:
+            if slot(strip,x,28) != "UNKNOWN":
+                hits += 1
+    return hits >= 8
 
 def grid_rows(size, start):
     # First playable x=23. Keep the native centres in the input schemas.
@@ -271,10 +301,20 @@ def grid_rows(size, start):
     xs = [23+pitch//2+i*pitch for i in range(size)]
     return [(168+(pitch+1)//2+i*pitch, xs) for i in range(start, start+12)]
 
-def currency_frame(pixels):
-    # Seven separate flexible-slot top borders, each followed by a shadow.
-    for x in range(201, 688, 81):
-        if pixels[x-20]//65536 < 145 or pixels[2*WIDTH+x-20]//65536 > 35:
+def currency_art(pixels, left, stride, start):
+    # Three blue transmutation masks followed by gold, red and bronze art.
+    # Inspect only the interiors. No quantity or ownership is inferred.
+    for x in [62,143,224,332,422,512,620]:
+        hits, low, high = 0, 255, 0
+        for dy in range(4):
+            i = start+dy*stride+left+x
+            for p in pixels[i-12:i+12]:
+                green = p//256%256
+                low, high = min(low, green), max(high, green)
+                colour = p%256-p//65536
+                if (colour if x < 300 or x == 512 else -colour) >= 10:
+                    hits += 1
+        if hits < (28 if x == 512 else 60) or (x < 300 and high-low < 24):
             return False
     return True
 
@@ -336,7 +376,9 @@ def main(ctx):
         rows = grid_rows(24 if quad else 12, start)
     # The layout fixes all row positions before sampling, including the
     # candidate gem groups below the last visible group.
-    tops = [88, 832] if currency else [88]
+    tops = [88, 236] if currency else [88]
+    if gems and not viewport:
+        tops.append(212)
     offset = len(tops)
     for i, pair in enumerate(rows):
         tops.append((pair[0]-(16 if currency and i < 9 else 2))//4*4)
@@ -345,20 +387,19 @@ def main(ctx):
     visible = layout == "GEMS_VISIBLE"
     if visible and not viewport:
         tops.extend([(y-43-2)//4*4 for y, _ in rows[1:]])
-    # Reserve one region for the scroll thumb. When the viewport leaves
-    # room, sample two more independent dividers in the same native frame.
-    dividers = []
-    if viewport:
-        dividers = [231, 423, 615]
-        if len(tops)+5+1 <= 16:
-            dividers.extend([103, 487])
-    pid, stamp, strips = read_rows(tops, 4, 784 if visible else WIDTH, dividers)
+    pid, stamp, strips = read_rows(tops, 4, 784 if visible else WIDTH, viewport)
     if not stamp.endswith("Z"):
         return job.fail(code="STASH_STALE", message="Invalid batch time")
     if not heading(strips[0]):
         return job.fail(code="STASH_HEADER", message="Open the keyboard stash and clear overlays")
-    if currency and not currency_frame(strips[1]):
+    if currency and not currency_art(strips[1], 2, WIDTH, 0):
         return job.fail(code="STASH_CURRENCY", message="Currency slots not found")
+    if gems and not viewport and not gem_controls(strips[1], 20, 784 if visible else WIDTH):
+        return job.fail(code="STASH_GEMS", message="Missing gem category icons")
+    if viewport:
+        measured = gem_centres(strips[-4], strips[-3], strips[-2])
+        if measured != viewport:
+            return job.fail(code="STASH_GEMS", message="Gem rows changed expected=%s measured=%s" % (viewport, measured))
     cells, continuation = [], 0
     compact = ctx.inputs.get("compact")
     codes = {"EMPTY":"E","OCCUPIED":"O","UNKNOWN":"U"}
@@ -366,26 +407,15 @@ def main(ctx):
         y, xs = pair
         fixed = currency and row < 9
         pixels = strips[row+offset]
-        if viewport:
-            horizontal = edges(pixels, 103, 64, 11)
-            # Preserve the original quorum. Two local bevels require a
-            # majority of complete bands, never a union of partial strips.
-            witnesses = [x for i, x in enumerate(dividers) if gem_extent(strips[len(tops)+i], y)]
-            primary = [x for x in witnesses if x in dividers[:3]]
-            bevels = []
-            if witnesses and len(primary) < 2 and len(witnesses) < 3:
-                bevels = [x for i, x in enumerate(dividers) if x not in witnesses and gem_extent(strips[len(tops)+i], y, bevel=True)]
-            if horizontal < 9 or (len(primary) < 2 and len(witnesses) < 3 and len(bevels) < 2):
-                return job.fail(code="STASH_GEMS", message="Gem row moved or missing row=%d center=%d horizontal=%d/11 matchedX=%s sampledX=%s bevelX=%s" % (row+1, y, horizontal, witnesses, dividers, bevels))
-        elif gems:
-            normal = edges(pixels, 103, 64, 11) >= 9
+        if gems and not viewport:
+            normal = gem_content(pixels)
             if row == 0 and not normal:
                 return job.fail(code="STASH_GEMS", message="First gem row not visible")
             if row and (continuation or all([s["state"] == "OCCUPIED" for s in cells[-12:]])):
                 shifted = strips[offset+len(rows)+row-1]
-                has_shifted = edges(shifted, 103, 64, 11) >= 9
+                has_shifted = gem_content(shifted)
                 if normal and (continuation or has_shifted):
-                    return job.fail(code="STASH_GEMS_AMBIGUOUS", message="Conflicting gem row dividers")
+                    return job.fail(code="STASH_GEMS_AMBIGUOUS", message="Conflicting gem row contents")
                 if has_shifted:
                     continuation = continuation or row+1
                     pixels, y = shifted, y-43
@@ -393,8 +423,6 @@ def main(ctx):
                     break
             elif not normal:
                 break
-        if not gems and not currency and not grid_boundary(pixels):
-            return job.fail(code="STASH_GRID", message="Missing grid boundary on %s row %d" % (layout, start+row+1))
         for col, x in enumerate(xs):
             state = currency_slot(pixels, x) if fixed else slot(pixels, x, 14 if quad else 28)
             if compact:

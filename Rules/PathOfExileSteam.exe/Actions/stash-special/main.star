@@ -77,15 +77,13 @@ def zero(pixels, x, y, small):
     return min(hits[1:-1]) >= 3 and max(hits[:3]) >= 5 and max(hits[-3:]) >= 5
 
 def fixed(pixels, x):
-    # A metallic lip and inner shadow must still surround the slot.
-    rail = [pixels[4*848+x-20+dx]//65536 for dx in range(-43, -32)]
-    if max(rail)-min(rail) < 105 or min(rail) > 80:
-        return "UNKNOWN"
     bright, dark, blue = 0, 0, 0
+    low, high = 255, 0
     for i in range(8):
         offset = i*848+x-20
         for p in pixels[offset-29:offset-5]:
             r, g, b = p//65536, p//256%256, p%256
+            low, high = min(low, g), max(high, g)
             if r+g+b >= 450:
                 bright += 1
             elif r+g+b > 30 and r+g+b < 395:
@@ -94,7 +92,7 @@ def fixed(pixels, x):
                 blue += 1
     if bright >= 5 and blue >= 8:
         return "OCCUPIED"
-    if not bright and dark >= 175 and blue < 90:
+    if not bright and dark >= 175 and blue < 90 and high-low >= 4:
         return "EMPTY"
     return "UNKNOWN"
 
@@ -201,11 +199,6 @@ def trials():
     counts = [trial_count(strips[0], x) for x in [379,462]]
     candidates = []
     for row, strip in enumerate(strips[3:]):
-        for edge in [122,187,252,317,382,446,511,576,641,706,770]:
-            for i in range(edge-20, 848*4, 848):
-                red = strip[i]//65536
-                if red < 55 or red-strip[i-1]//65536 < 32:
-                    return job.fail(code="SPECIAL_TRIAL_GRID", message="Missing trial grid divider")
         for col, x in enumerate(xs):
             state = trial_slot(strip, x)
             if state != "EMPTY":
@@ -289,7 +282,6 @@ def tier_selection(rows):
 def endgame_grid(maps):
     ys = [489,554,619,684,748,813,878,943] if maps else [461,526,591,656,720,785,850,915]
     xs = [89,153,218,283,348,413,477,542,607,672,737,801] if maps else [90,155,220,285,350,414,479,544,609,674,738,803]
-    edges = [121,185,250,315,380,445,509,574,639,704,769] if maps else [122,187,252,317,382,446,511,576,641,706,770]
     tops = ([208,296,440] if maps else [344,416])+[y//4*4 for y in ys]
     pid, stamp, strips = read_rows(tops, [4]*len(tops))
     group = tier_selection(strips[:2]) if maps else trial_selection(strips[0], range(112,777,83), True)
@@ -298,11 +290,6 @@ def endgame_grid(maps):
         return job.fail(code="ENDGAME_SELECTION", message="Expected one category and one numbered page")
     candidates = []
     for row, strip in enumerate(strips[-8:]):
-        for edge in edges:
-            for i in range(edge-20, 848*4, 848):
-                red = strip[i]//65536
-                if red < 55 or red-strip[i-1]//65536 < 32:
-                    return job.fail(code="ENDGAME_GRID", message="Missing endgame grid divider")
         for col, x in enumerate(xs):
             state = trial_slot(strip, x)
             if state != "EMPTY":
