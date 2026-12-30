@@ -24,16 +24,17 @@ type Config struct {
 }
 
 type Identity struct {
-	Model        string `json:"model"`
-	Vision       string `json:"vision"`
-	Language     string `json:"language"`
-	Device       string `json:"device"`
-	Width        int    `json:"width"`
-	Height       int    `json:"height"`
-	ImageTokens  int    `json:"imageTokens"`
-	PrefixTokens int    `json:"prefixTokens"`
-	Spec         int    `json:"spec"`
-	Context      int    `json:"context"`
+	Model         string `json:"model"`
+	Vision        string `json:"vision"`
+	Language      string `json:"language"`
+	Device        string `json:"device"`
+	Width         int    `json:"width"`
+	Height        int    `json:"height"`
+	ImageTokens   int    `json:"imageTokens"`
+	PrefixTokens  int    `json:"prefixTokens"`
+	Spec          int    `json:"spec"`
+	Context       int    `json:"context"`
+	PrefillLayers int    `json:"prefillLayers,omitempty"`
 	// Identifies binaries, configuration and tokenizer. Not a digest of weights.
 	Configuration string `json:"configurationSha256"`
 }
@@ -213,6 +214,10 @@ func Inspect(c Config) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	layers, err := prefillLayers(sp.Env)
+	if err != nil {
+		return nil, err
+	}
 	lm, ctx, err := sp.command()
 	if err != nil {
 		return nil, err
@@ -236,9 +241,25 @@ func Inspect(c Config) (*Plan, error) {
 	id := Identity{
 		Model: sp.Model, Vision: "MLX 0.33.0 Metal BF16", Language: "Strata " + strataVersion + " FP16",
 		Device: "Apple M2 Ultra", Width: w, Height: h, ImageTokens: w * h / 1024,
-		PrefixTokens: len(tok.prefix), Spec: sp.Spec, Context: ctx, Configuration: fmt.Sprintf("%x", hash.Sum(nil)),
+		PrefillLayers: layers,
+		PrefixTokens:  len(tok.prefix), Spec: sp.Spec, Context: ctx, Configuration: fmt.Sprintf("%x", hash.Sum(nil)),
 	}
 	return &Plan{identity: id, tokenizer: tok, vision: command{exe: c.VisionExecutable, args: append([]string{strconv.Itoa(w), strconv.Itoa(h)}, shards...)}, language: lm}, nil
+}
+
+// Only the dedicated Strata build advertises this extension. Ordinary
+// profiles keep the engine's original command buffer and READY record.
+func prefillLayers(env map[string]string) (int, error) {
+	raw, ok := env["STRATA_METAL_PP_LAYERS"]
+	if !ok {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(raw)
+	_, profiling := env["STRATA_PROMPT_KPROF"]
+	if err != nil || n < 1 || n > 40 || strconv.Itoa(n) != raw || profiling || env["STRATA_METAL_PROMPT"] == "window" {
+		return 0, errors.New("invalid Strata Metal prefill group or incompatible prompt mode")
+	}
+	return n, nil
 }
 
 // Only a local Strata Metal stdio profile is supported. Do not use the

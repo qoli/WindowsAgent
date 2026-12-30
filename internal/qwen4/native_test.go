@@ -308,6 +308,43 @@ func TestProviderEvidence(t *testing.T) {
 	}
 }
 
+func TestPrefillNegotiation(t *testing.T) {
+	for _, tc := range []struct {
+		layers int
+		reply  string
+		ok     bool
+	}{
+		{0, "", true},
+		{3, "pp_layers=3", true},
+		{40, "pp_layers=40", true},
+		{3, "", false},
+		{0, "pp_layers=3", false},
+		{3, "pp_layers=2", false},
+		{3, "pp_layers=3 pp_layers=3", false},
+	} {
+		w := &worker{out: bufio.NewReader(strings.NewReader("READY 8192 stop hold holdb " + tc.reply + "\n"))}
+		err := checkLanguage(w, Identity{Context: 8192, PrefillLayers: tc.layers})
+		if (err == nil) != tc.ok {
+			t.Fatalf("group %d reply %q: %v", tc.layers, tc.reply, err)
+		}
+	}
+	const key = "STRATA_METAL_PP_LAYERS"
+	for _, bad := range []map[string]string{
+		{key: ""}, {key: "-1"}, {key: "0"}, {key: "41"}, {key: "01"}, {key: "x"},
+		{key: "3", "STRATA_PROMPT_KPROF": "1"}, {key: "2", "STRATA_METAL_PROMPT": "window"},
+	} {
+		if _, err := prefillLayers(bad); err == nil {
+			t.Errorf("accepted incompatible prefill settings %v", bad)
+		}
+	}
+	if n, err := prefillLayers(nil); n != 0 || err != nil {
+		t.Fatal("unexpected prefill opt-in")
+	}
+	if n, err := prefillLayers(map[string]string{key: "2"}); n != 2 || err != nil {
+		t.Fatal("valid group rejected")
+	}
+}
+
 func TestNativeLocalIPC(t *testing.T) {
 	n := simulated(t, "language")
 	n.plan.tokenizer.bytes[0], n.plan.tokenizer.bytes[1] = "YES", "NO"

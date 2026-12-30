@@ -1,0 +1,147 @@
+--- a/src/prefill/prefill.cpp
++++ b/src/prefill/prefill.cpp
+@@ -346,3 +346,4 @@
+ bool prompt_run(const int64_t* tokens, int64_t n, int64_t pos0, const float* const* embd_rows,
+-                const std::function<bool(const float*, int64_t, int64_t, std::string&)>& on_chunk, std::string& err);
++                const std::function<bool(const float*, int64_t, int64_t, std::string&)>& on_chunk, std::string& err,
++                const std::function<bool()>& stop_requested);
+ bool prompt_run_multi(const std::vector<MetalPromptSeg>& segs, std::string& err);
+@@ -13616,3 +13617,3 @@
+         if (taps && !strata::metal_engine::prompt_taps(tap_layers_, tap_first_, on_taps, err, tap_block_)) return false;
+-        const bool ok = strata::metal_engine::prompt_run(tokens, n, pos0, embd_rows, on_chunk, err);
++        const bool ok = strata::metal_engine::prompt_run(tokens, n, pos0, embd_rows, on_chunk, err, should_stop);
+         if (taps) {
+--- a/src/program/generate.cpp
++++ b/src/program/generate.cpp
+@@ -1 +1,2 @@
++#include "wa_prefill.hpp"
+ #include "../prefill/terminal.hpp"
+@@ -21733,3 +21734,3 @@
+         }
+-        std::printf("READY %lld stop hold holdb\n", (long long) o.max_context);   // "stop": this engine honours STOP; "hold": GEN hold=N:ID; "holdb": the --batch slots end at the hold too (BDONE hold)
++        std::printf("READY %lld stop hold holdb pp_layers=%d\n", (long long) o.max_context, wa_pp::layers());   // "stop": this engine honours STOP; "hold": GEN hold=N:ID; "holdb": the --batch slots end at the hold too (BDONE hold)
+         std::fflush(stdout);
+--- a/metal/src/engine/window.cpp
++++ b/metal/src/engine/window.cpp
+@@ -1 +1,2 @@
++#include "wa_prefill.hpp"
+ // metal/src/engine/window.cpp - the decode window on Metal: Verifier::init/run/commit's Metal side (the one backend
+@@ -430,3 +431,4 @@
+     bool prompt(const int64_t* tokens, int64_t n, int64_t pos0,
+-                const std::function<bool(const float*, int64_t, int64_t, std::string&)>& on_chunk, std::string& err);
++                const std::function<bool(const float*, int64_t, int64_t, std::string&)>& on_chunk, std::string& err,
++                const std::function<bool()>& stop_requested);
+     struct MultiSeg {
+@@ -1110,4 +1112,8 @@
+     std::future<PcHost> pc_next_;
+-    void pc_drain() { if (pc_next_.valid()) pc_next_.wait(); }
+-    bool pc_chunk(const int64_t* tokens, int nT, int64_t pos0, std::string& err, const int64_t* next_tokens = nullptr, int next_nT = 0);
++    void pc_drain() {
++        // A cancelled prompt can leave prefetched host rows for an unused chunk.
++        if (pc_next_.valid()) { pc_next_.wait(); pc_next_ = {}; }
++    }
++    bool pc_chunk(const int64_t* tokens, int nT, int64_t pos0, std::string& err, const std::function<bool()>& stop_requested,
++                  const int64_t* next_tokens = nullptr, int next_nT = 0);
+     bool pc_chunk_multi(const std::vector<MultiSeg>& chunk_segs, int nT, std::string& err);
+@@ -6562,5 +6568,7 @@
+ bool prompt_run_rows(const int64_t* tokens, int64_t n, int64_t pos0,
+-                     const std::function<bool(const float*, int64_t, int64_t, std::string&)>& on_chunk, std::string& err);
++                     const std::function<bool(const float*, int64_t, int64_t, std::string&)>& on_chunk, std::string& err,
++                     const std::function<bool()>& stop_requested);
+ bool prompt_run(const int64_t* tokens, int64_t n, int64_t pos0, const float* const* embd_rows,
+-                const std::function<bool(const float*, int64_t, int64_t, std::string&)>& on_chunk, std::string& err) {
++                const std::function<bool(const float*, int64_t, int64_t, std::string&)>& on_chunk, std::string& err,
++                const std::function<bool()>& stop_requested) {
+     struct Rows {
+@@ -6569,6 +6577,12 @@
+     } rows(embd_rows);
+-    return prompt_run_rows(tokens, n, pos0, on_chunk, err);
++    return prompt_run_rows(tokens, n, pos0, on_chunk, err, stop_requested);
++}
++// Keep the existing signature for the standalone Metal probes.
++bool prompt_run(const int64_t* tokens, int64_t n, int64_t pos0, const float* const* embd_rows,
++                const std::function<bool(const float*, int64_t, int64_t, std::string&)>& on_chunk, std::string& err) {
++    return prompt_run(tokens, n, pos0, embd_rows, on_chunk, err, {});
+ }
+ bool prompt_run_rows(const int64_t* tokens, int64_t n, int64_t pos0,
+-                     const std::function<bool(const float*, int64_t, int64_t, std::string&)>& on_chunk, std::string& err) {
++                     const std::function<bool(const float*, int64_t, int64_t, std::string&)>& on_chunk, std::string& err,
++                     const std::function<bool()>& stop_requested) {
+     if (g_window == nullptr) { err = "metal prompt: the decode window is not up yet"; return false; }
+@@ -6579,3 +6593,7 @@
+     static const int64_t min_rows = std::getenv("STRATA_METAL_PROMPT_MIN") ? std::atoll(std::getenv("STRATA_METAL_PROMPT_MIN")) : 32;
+-    if (!windows && !g_window->streaming() && n >= min_rows) return g_window->prompt(tokens, n, pos0, on_chunk, err);
++    if (stop_requested && (windows || g_window->streaming())) {
++        err = "interruptible prefill requires a resident Metal prompt chain";
++        return false;
++    }
++    if (!windows && !g_window->streaming() && n >= min_rows) return g_window->prompt(tokens, n, pos0, on_chunk, err, stop_requested);
+     if (!windows && g_window->streaming()) {
+--- a/metal/src/engine/prompt_chain.inc
++++ b/metal/src/engine/prompt_chain.inc
+@@ -392,3 +392,4 @@
+ // following chunk of the same prompt, whose host rows are computed on a thread while this chunk runs on the GPU.
+-bool Window::pc_chunk(const int64_t* tokens, int nT, int64_t pos0, std::string& err, const int64_t* next_tokens, int next_nT) {
++bool Window::pc_chunk(const int64_t* tokens, int nT, int64_t pos0, std::string& err, const std::function<bool()>& stop_requested,
++                      const int64_t* next_tokens, int next_nT) {
+     PromptBufs& b = pb_;
+@@ -507,3 +508,5 @@
+     int gi = 0, qi = 0;
++    wa_pp::Groups<mtl::Dispatch> parts(stop_requested ? wa_pp::layers() : G_NL);
+     for (int l = 0; l < G_NL; ++l) {
++        parts.begin(l, ds);
+         const std::string bl = "blk." + std::to_string(l) + ".";
+@@ -945,5 +948,16 @@
+     strata::core::progress_allow(30 + nT / 8);
+-    const double g = graph_on ? cx_->run_graph(ds) : cx_->run(ds);
++    const bool complete = parts.submit(ds, stop_requested, [&](const auto& group) {
++        // Each group can saturate the decode spin budget. Block on PP only.
++        const double g = graph_on ? cx_->run_graph(group, group.size(), !stop_requested) : cx_->run(group);
++        b.gpu_ms += 1000.0 * g;
++    });
+     strata::core::progress_allow(0);   // the ordinary limit again, and a beat
+-    b.gpu_ms += 1000.0 * g;
++    if (!complete) {
++        // No chunk callback, MTP prefill, or checkpoint for a partial layer stack.
++        last_T_ = 0;
++        err = "cancelled";
++        std::fprintf(stderr, "strata metal: PP stop pos=%lld rows=%d layers=%d/%d\n",
++                     (long long)pos0, nT, parts.completed(), G_NL);
++        return false;
++    }
+     hp_ = 1 - hp_;
+@@ -974,3 +988,4 @@
+ bool Window::prompt(const int64_t* tokens, int64_t n, int64_t pos0,
+-                    const std::function<bool(const float*, int64_t, int64_t, std::string&)>& on_chunk, std::string& err) {
++                    const std::function<bool(const float*, int64_t, int64_t, std::string&)>& on_chunk, std::string& err,
++                    const std::function<bool()>& stop_requested) {
+     static const int C = [&] {
+@@ -982,2 +997,3 @@
+     }();
++    if (stop_requested && stop_requested()) { err = "cancelled"; return false; }
+     if (!pc_setup((int) std::min<int64_t>(C, std::max<int64_t>(n, 64)))) { err = "metal prompt: setup failed"; return false; }
+@@ -990,3 +1006,4 @@
+         const int next_nT = (int) std::min<int64_t>(C, n - c - nT);
+-        if (!pc_chunk(tokens + c, nT, pos0 + c, err, next_nT > 0 ? tokens + c + nT : nullptr, next_nT)) return false;
++        if (!pc_chunk(tokens + c, nT, pos0 + c, err, stop_requested,
++                      next_nT > 0 ? tokens + c + nT : nullptr, next_nT)) return false;
+         if (on_chunk) {
+--- a/metal/src/mtl_rt.h
++++ b/metal/src/mtl_rt.h
+@@ -202,3 +202,3 @@
+     // the dispatches between two barriers may overlap.  Returns the GPU time in seconds.
+-    double run_graph(const std::vector<Dispatch>& ds, size_t count = (size_t) -1);   // count: only the first `count` dispatches (the step profile's prefixes)
++    double run_graph(const std::vector<Dispatch>& ds, size_t count = (size_t) -1, bool allow_spin = true);   // count: only the first `count` dispatches (the step profile's prefixes)
+     // run_graph on a SECOND queue, committed without waiting: the GPU may overlap it with work on the main queue (the two must touch
+--- a/metal/src/mtl_rt.mm
++++ b/metal/src/mtl_rt.mm
+@@ -805,3 +805,3 @@
+
+-double Context::run_graph(const std::vector<Dispatch>& ds, size_t count) {
++double Context::run_graph(const std::vector<Dispatch>& ds, size_t count, bool allow_spin) {
+     seg_tm_.n_dis_plain += ds.size();
+@@ -823,3 +823,3 @@
+         impl_->touch();
+-        if (spin) {
++        if (spin && allow_spin) {
+             const auto t0 = std::chrono::steady_clock::now();

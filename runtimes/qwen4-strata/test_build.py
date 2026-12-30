@@ -34,6 +34,22 @@ class BuildTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build.worker_profile(dict(self.profile, **bad), worker)
 
+    def test_prefill_opt_in(self):
+        key = "STRATA_METAL_PP_LAYERS"
+        worker = self.root / "other" / "strata"
+        for layers in (1, 2, 40):
+            result = build.worker_profile(self.profile, worker, layers)
+            self.assertEqual(result["env"], {**self.profile["env"], key: str(layers)})
+        self.assertNotIn(key, self.profile["env"])
+        self.assertNotIn(key, build.worker_profile(self.profile, worker)["env"])
+        for layers in (-1, 41):
+            with self.assertRaises(ValueError):
+                build.worker_profile(self.profile, worker, layers)
+        for overrides in ({key: "2"}, {"STRATA_PROMPT_KPROF": "0"}, {"STRATA_METAL_PROMPT": "window"}):
+            profile = dict(self.profile, env={**self.profile["env"], **overrides})
+            with self.assertRaises(ValueError):
+                build.worker_profile(profile, worker, 2)
+
     def test_no_overwrite_or_shared_build(self):
         p = self.root / "profiles" / "profile.json"
         p.parent.mkdir()

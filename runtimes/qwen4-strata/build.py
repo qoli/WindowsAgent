@@ -17,6 +17,7 @@ PINS = {
     "src/prefill/prefill.cpp": "b7485cf713c7a8c00df0be9cfe1f6ca5954d6753ae6d5f7818399ffaf01485f2",
     "metal/src/engine/window.cpp": "ea36a35feb2d48ae67f4d9bcfe516a668daf5e555f306b3f518898b6e76f9926",
     "metal/src/engine/prompt_chain.inc": "4d586dfebf33b7d908b21c81ea0a674ee163c03423c709426b392eb29a09a050",
+    "metal/src/mtl_rt.h": "f26f2956fcbdb575de1eddc7984aa787b44a8e98aa98abc6efab65fe3e58656b",
     "metal/src/mtl_rt.mm": "9b4acf6b634e87ba5a257bfa92112e17ba25aa2c3d0e98e9c883592317ce4349",
     "metal/kernels/qsa.metal": "2c88c993b8c5f90057068dbbc6a8dfff60d3794d2bfb7d68abf9e0737c0a8a89",
 }
@@ -49,7 +50,7 @@ def verify_tree(root):
     return digest(manifest)
 
 
-def worker_profile(base, exe):
+def worker_profile(base, exe, pp_layers=0):
     # Do not inherit chat service addresses, logging destinations or server state.
     keys = ("arch", "backend", "model_name", "cwd", "tokenizer", "qwen4_mtp",
             "qwen4_mtp_mode", "qwen4_mtp_spec", "args", "env")
@@ -59,10 +60,17 @@ def worker_profile(base, exe):
             or result["env"].get("STRATA_METAL_F16") != "1"
             or result["env"].get("STRATA_KQP_METAL") != "1"):
         raise ValueError("expected the Qwen4 M2 Metal FP16 MTP4 profile")
-    return dict(result, exe=str(exe))
+    env = dict(result["env"])
+    if not 0 <= pp_layers <= 40 or "STRATA_METAL_PP_LAYERS" in env:
+        raise ValueError("select a base profile and a group size from 0 through 40")
+    if pp_layers:
+        if "STRATA_PROMPT_KPROF" in env or env.get("STRATA_METAL_PROMPT") == "window":
+            raise ValueError("interruptible prefill requires the unprofiled prompt chain")
+        env["STRATA_METAL_PP_LAYERS"] = str(pp_layers)
+    return dict(result, exe=str(exe), env=env)
 
 
-def build(source, metal_cpp, profile, work, output):
+def build(source, metal_cpp, profile, work, output, pp_layers=0):
     base = json.loads(profile.read_text())
     original = Path(base["exe"])
     if not original.is_absolute() or original.name != "strata":
@@ -80,7 +88,7 @@ def build(source, metal_cpp, profile, work, output):
         raise ValueError("select a private output outside version control")
 
     exe = output / "strata"
-    selected = worker_profile(base, exe)
+    selected = worker_profile(base, exe, pp_layers)
     verify_source(source / "engine")
     original_manifest = verify_tree(bundle)
     work.mkdir(parents=True)
@@ -89,6 +97,11 @@ def build(source, metal_cpp, profile, work, output):
     shutil.copytree(source / "terminal" / "ref", work / "terminal" / "ref")
     shutil.copytree(source / "terminal" / "data", work / "terminal" / "data")
     verify_source(engine)
+    if pp_layers:
+        here = Path(__file__).resolve().parent
+        subprocess.run(["patch", "-t", "-F", "0", "-p1", "-i", here / "prefill.patch"],
+                       cwd=engine, check=True)
+        shutil.copyfile(here / "wa_prefill.hpp", engine / "include" / "wa_prefill.hpp")
     obj = work / "obj"
     subprocess.run(["cmake", "-S", engine / "metal", "-B", obj, "-G", "Ninja",
                     "-DCMAKE_BUILD_TYPE=Release", f"-DMETAL_CPP_DIR={metal_cpp}",
@@ -104,7 +117,8 @@ def build(source, metal_cpp, profile, work, output):
     for flag, expected in (("--version", "strata " + VERSION), ("--geometry", "q4_lite")):
         if subprocess.check_output([exe, flag], text=True).strip() != expected:
             raise ValueError(f"unexpected worker {flag}")
-    report = {"variant": "baseline", "baseBundleSha256": original_manifest,
+    report = {"variant": "interruptible" if pp_layers else "baseline", "ppLayers": pp_layers,
+              "baseBundleSha256": original_manifest,
               "baseExecutableSha256": digest(original), "baseProfileSha256": digest(profile),
               "executableSha256": digest(exe), "version": VERSION}
     (output / "build.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -118,6 +132,8 @@ def build(source, metal_cpp, profile, work, output):
 if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pp-layers", type=int, default=0,
+                        help="Metal layers per submission (1..40), 0 builds the control")
     for arg in ("source", "metal-cpp", "profile", "work", "output"):
         parser.add_argument("--" + arg, type=lambda p: Path(p).resolve(), required=True)
     build(**vars(parser.parse_args()))

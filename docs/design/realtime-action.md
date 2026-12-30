@@ -65,10 +65,16 @@ and a terminal fresh check. These are scheduling primitives, with no
 authority to choose or dispatch an operation.
 
 Duplex operation here means capture and delivery continue during generation
-and tool execution. Only a complete reply can advance a turn. Strata can
-stop a generation and drain the remaining output. The runner cannot inject
-new visual features into an answer in progress. Speculative encoding slowed
-the current decision in the [M2 Ultra comparison](../../runtimes/qwen4-vision/README.md#vision-and-language-overlap).
+and tool execution. Only a complete reply can advance a turn. The optional
+[interruptible Strata worker](../../runtimes/qwen4-strata/README.md#interruptible-prefill)
+checks for cancellation between groups of Metal layers during prefill.
+An explicit replacement observation in the JSON-lines runtime cancels the
+old question. The worker drains it, discards unfinished state and can then
+answer about the new frame. The same mechanism shortens cancellation when
+the episode loses its foreground binding. Ordinary Evidence updates still
+leave the pinned decision alone. The runner cannot inject new visual
+features into an answer in progress. Speculative encoding slowed the current
+decision in the [M2 Ultra comparison](../../runtimes/qwen4-vision/README.md#vision-and-language-overlap).
 
 With `--reuse-identical`, a later verified frame can reuse the last image's
 features and image-only prefix if the complete native digest, geometry,

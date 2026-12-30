@@ -154,7 +154,7 @@ func (w *worker) exchange(ctx context.Context, call func() error, sent <-chan st
 	}
 }
 
-func checkLanguage(w *worker, slots int) error {
+func checkLanguage(w *worker, id Identity) error {
 	for range 512 {
 		line, err := w.line()
 		if err != nil {
@@ -166,8 +166,20 @@ func checkLanguage(w *worker, slots int) error {
 		}
 		switch fields[0] {
 		case "READY":
-			if len(fields) < 3 || fields[1] != strconv.Itoa(slots) || fields[2] != "stop" {
+			if len(fields) < 3 || fields[1] != strconv.Itoa(id.Context) || fields[2] != "stop" {
 				return errors.New("unsupported Strata readiness")
+			}
+			found := false
+			for _, field := range fields[3:] {
+				if value, ok := strings.CutPrefix(field, "pp_layers="); ok {
+					if found || id.PrefillLayers == 0 || value != strconv.Itoa(id.PrefillLayers) {
+						return errors.New("unexpected Strata prefill group")
+					}
+					found = true
+				}
+			}
+			if id.PrefillLayers != 0 && !found {
+				return errors.New("Strata did not confirm interruptible prefill")
 			}
 			return nil
 		case "ERR", "FAIL":
@@ -231,7 +243,7 @@ func (n *Native) start(ctx context.Context, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("start Strata: %w", err)
 	}
-	if err = n.language.ready(ctx, func() error { return checkLanguage(n.language, id.Context) }); err != nil {
+	if err = n.language.ready(ctx, func() error { return checkLanguage(n.language, id) }); err != nil {
 		return fmt.Errorf("Strata ready: %w", err)
 	}
 	if err := diagnostics.verify(ctx); err != nil {

@@ -3,6 +3,7 @@ package qwen4
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -16,6 +17,11 @@ const wordPrompt = "Read the single word in the colored rectangle. Return only S
 // opt-in, offline tests may feed multiple images into one GENI request.
 func nativePanels(t *testing.T) (context.Context, *Native, [][]byte) {
 	t.Helper()
+	return nativePanelsWithLog(t, os.Stderr)
+}
+
+func nativePanelsWithLog(t *testing.T, stderr io.Writer) (context.Context, *Native, [][]byte) {
+	t.Helper()
 	root := os.Getenv("QWEN4_CONVERSATION_DIR")
 	if os.Getenv("QWEN4_NATIVE_ACCEPTANCE") != "1" || root == "" {
 		t.Skip("requires private panel replay and exclusive M2 Ultra")
@@ -26,7 +32,7 @@ func nativePanels(t *testing.T) (context.Context, *Native, [][]byte) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	t.Cleanup(cancel)
-	n, err := p.Start(ctx, os.Stderr)
+	n, err := p.Start(ctx, stderr)
 	if err != nil {
 		t.Fatal(err)
 	}

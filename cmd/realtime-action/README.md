@@ -52,6 +52,12 @@ connection, starting a worker or issuing input.
   --strata-profile "$QWEN4_TEST_PROFILE"
 ```
 
+To allow cancellation during a long Metal prefill, select the private
+[two-layer worker profile](../../runtimes/qwen4-strata/README.md#interruptible-prefill)
+for both checks and execution. Check for `prefillLayers` in the runtime
+identity. The live worker must confirm the same group size at startup.
+The default profile and the episode's frame selection policy are unchanged.
+
 For live operation, identify the foreground from a fresh WindowsAgent
 capture. Use the same signed-in PC for the trusted WindowsAgent origin and
 the [Evidence pull v1 recording](../../docs/design/evidence-pull-transport.md).

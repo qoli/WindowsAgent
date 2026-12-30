@@ -433,7 +433,7 @@ The live path keeps bounded text history and presents only the current
 image. The seven-frame comparison demonstrates one failure case. It
 cannot estimate general accuracy.
 
-**Interruption.** Six trials per point requested `STOP` and drained the
+**Interruption on the original worker.** Six trials per point requested `STOP` and drained the
 terminal `DONE … cancel` record before asking about a different image.
 All 30 requests withheld the partial answer. All 30 successors read NEXT.
 The time below starts at local cancellation. A token already in flight
@@ -468,3 +468,8 @@ answers and scored 34/36.
 Cancellation can arrive on either side of a chunk boundary. Smaller
 chunks slowed uninterrupted inference. The runner leaves this setting
 to the selected profile. The reference profile retains 4,096.
+
+The optional [interruptible Metal worker](../qwen4-strata/README.md#interruptible-prefill)
+keeps that row limit and the full image. It checks for `STOP` between
+groups of transformer layers. The linked measurements distinguish the
+time to stop the old request from the time to answer about its replacement.
