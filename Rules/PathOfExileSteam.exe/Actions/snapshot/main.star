@@ -796,7 +796,7 @@ def main(ctx):
         options = ctx.inputs
         if current["layout"] == "WAYSTONES" and "tiers" in options:
             options = dict(options, maxProbes=remaining)
-        current, page, used = scan(current, options, 1024-probes)
+        current, page, used = scan(current, options, min(1024, 2048-probes))
         if "tierGroups" in page:
             remaining -= used
         probes += used

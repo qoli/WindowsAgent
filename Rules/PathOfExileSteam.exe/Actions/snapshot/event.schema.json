@@ -35,12 +35,14 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["phase", "reason", "command", "index", "count", "elapsedMs"],
+          "if": {"properties":{"phase":{"const":"END"}}},
+          "else": {"properties":{"count":{"maximum":1024}}},
           "properties": {
             "phase": {"enum": ["CHARACTER", "LOCATE", "OPEN", "NAVIGATE", "SETTLE", "SCAN", "SECTION", "SCROLL", "GEM_VIEW", "VERIFY", "END"]},
             "reason": {"type": "string", "minLength": 1, "maxLength": 48},
             "command": {"enum": ["NONE", "ESCAPE", "C", "LEFT", "RIGHT", "CLICK", "SECTION", "TAB", "WHEEL_DOWN", "WHEEL_UP"]},
             "index": {"type": "integer", "minimum": 0, "maximum": 24},
-            "count": {"type": "integer", "minimum": 0, "maximum": 1024},
+            "count": {"type": "integer", "minimum": 0, "maximum": 2048},
             "elapsedMs": {"type": "integer", "minimum": 0, "maximum": 900000}
           }
         }

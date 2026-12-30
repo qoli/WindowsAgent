@@ -180,7 +180,12 @@ Omit `gemTab` for a full snapshot.
 
 A navigation, identity, foreground, stale frame, source, schema, child or
 deadline failure stops the invocation. No blind recovery or repeated click.
-Bound traversal to 24 pages, 1024 item probes and 15 minutes. On cancellation
+Bound traversal to 24 pages and 15 minutes. Each personal full or checkpoint
+invocation shares 2048 item probes across pages visited in this run. Limit
+each page to the smaller of 1024 and the remaining budget. END reports
+the total used. Previously sealed pages skipped on resume cost no probes.
+Guild traversal retains 1024 probes per invocation. Dedicated gem and endgame
+limits are unchanged. On cancellation
 release injected keys through the input host, park a hovering cursor on the
 same PID and stop. Never resume an unfinished page within a previous invocation.
 A new checkpoint run may inherit sealed pages, including their PARTIAL gaps.

@@ -28,6 +28,7 @@ func checkSnapshotDetails(t *testing.T, item snapshotObject) {
 
 // The simulated UI changes independently of the result of a key or click.
 type snapshotUI struct {
+	probeUsage, probeLimits                           []int
 	labelAt, glyphAt                                  string
 	nested                                            Caller
 	navigation                                        fixtureReporter
@@ -148,6 +149,9 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			kind = []string{"", "NORMAL", "FRAGMENTS", "CURRENCY", "GEMS_VISIBLE"}[tab]
 			if tab == 2 {
 				section = u.section
+			}
+			if u.probeUsage != nil && tab != 3 {
+				kind, section = "QUAD", 0
 			}
 			if u.fault == "unsupported" && tab == 2 {
 				kind = "UNSUPPORTED"
@@ -384,16 +388,16 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		detail := snapshotDetail("Sample", "Normal", "Distinct", "Sockets: S")
 		cell["sections"], cell["fingerprint"] = detail["sections"], detail["fingerprint"]
 		out = snapshotObject{"processId": 7, "mode": "ITEMS", "layout": in["layout"], "cells": []snapshotObject{cell}, "result": "COMPLETE"}
-		if u.tab == 4 {
+		if u.tab == 4 && u.probeUsage == nil {
 			return nil, errors.New("used the single-page reader for a scrolling tab")
 		}
-		if u.tab == 1 {
+		if u.tab == 1 || u.probeUsage != nil {
 			policy := "DATA_GRID"
 			if u.fault == "legacy-ml" {
 				policy = "ML_GRID"
 			}
 			want, ok := in["expectedTab"].(snapshotObject)
-			if !ok || fmt.Sprint(want["index"]) != "1" || fmt.Sprint(want["count"]) != "4" || in["extentPolicy"] != policy || fmt.Sprint(in["maxInteriorProbes"]) != "4" {
+			if !ok || fmt.Sprint(want["index"]) != fmt.Sprint(u.tab) || fmt.Sprint(want["count"]) != "4" || in["extentPolicy"] != policy || fmt.Sprint(in["maxInteriorProbes"]) != "4" {
 				return nil, errors.New("missing grid selection precondition")
 			}
 			if policy == "ML_GRID" {
@@ -433,6 +437,10 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 				delete(out, "extentPolicy")
 			case "grid-plan":
 				out["landingPlan"] = snapshotObject{}
+			}
+			if u.probeUsage != nil {
+				u.probeLimits = append(u.probeLimits, int(in["maxProbes"].(int64)))
+				out["probes"] = u.probeUsage[u.scans-1]
 			}
 			out["verifiedGrid"] = grid
 		} else if _, ok := in["expectedTab"]; ok || in["extentPolicy"] != nil || in["maxInteriorProbes"] != nil {
@@ -710,6 +718,41 @@ func TestPoE2Snapshot(t *testing.T) {
 		return p
 	}
 	normal, section, move := pointer("snapshot-click"), pointer("stash-section-click"), pointer("stash-move")
+	for _, tc := range []struct {
+		name             string
+		usage            []int
+		limits           string
+		checkpoint, fail bool
+	}{
+		{"full", []int{900, 800, 348}, "[1024 1024 348]", false, false},
+		{"checkpoint", []int{900, 800, 348}, "[1024 1024 348]", true, false},
+		{"over", []int{900, 800, 349}, "[1024 1024 348]", true, true},
+		{"exhausted", []int{1024, 1024, 1}, "[1024 1024]", false, true},
+	} {
+		t.Run("probes-"+tc.name, func(t *testing.T) {
+			u := &snapshotUI{fault: "forward", panel: "HUD", probeUsage: tc.usage, key: key, click: normal, sectionClick: section, move: move, sleep: immediateSleep}
+			in := snapshotObject{"expectedProcessId": 7, "modifier": "CTRL"}
+			if tc.checkpoint {
+				in["checkpoint"] = snapshotObject{}
+			}
+			rep := &fixtureReporter{}
+			_, err := (Runner{Sleep: u.sleep}).Run(context.Background(), pkg, in, u, rep)
+			if fmt.Sprint(u.probeLimits) != tc.limits || tc.fail != (err != nil) || err != nil && !strings.Contains(err.Error(), "SNAPSHOT_ITEM_LIMIT") {
+				t.Fatalf("limits=%v err=%v", u.probeLimits, err)
+			}
+			if tc.fail {
+				return
+			}
+			var end struct {
+				Phase string
+				Count int
+			}
+			if err := json.Unmarshal(rep.payloads[len(rep.payloads)-1], &end); err != nil || end.Phase != "END" || end.Count != 2048 {
+				t.Fatal(end, err)
+			}
+		})
+	}
+
 	for _, tc := range []struct {
 		name  string
 		cp    snapshotObject
