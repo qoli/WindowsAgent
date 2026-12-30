@@ -18,7 +18,7 @@ from guide import render
 from journal import Journal, inspect_log, iso
 from market import require
 from neversink import VERSION, REVISION
-from policy import FLOOR
+from policy import FLOOR, PRICED
 from sources import check_snapshot, obtain
 from tables import NAMES, decision_list, price_csv
 from verify import verify
@@ -55,11 +55,7 @@ def due(ts, now):
 
 
 def records(m):
-    return {
-        (b, k): (tier, round(q["ex"], 6) if q else None)
-        for b, cls, k, tier, q in decision_list(m)
-        if q
-    }
+    return {(b, k): (decisions, q["ex"]) for b, cls, k, decisions, q in decision_list(m) if q}
 
 
 def delta(old, new):
@@ -67,11 +63,14 @@ def delta(old, new):
     after = records(new)
     buf = io.StringIO(newline="")
     writer = csv.writer(buf)
-    writer.writerow(["BaseType", "組別", "之前 E", "現在 E", "之前提示", "目前提示"])
+    writer.writerow(
+        ["BaseType", "組別", "之前 E", "現在 E", "之前白底", "目前白底", "之前藍底", "目前藍底"]
+    )
     counts = dict(crossedUp=0, crossedDown=0, newQuotes=0, withdrawn=0, otherChanges=0)
     for key in sorted(set(after) | set(before)):
-        a, v = before.get(key, ("native", None))
-        b, w = after.get(key, ("native", None))
+        missing = (("native", "native"), None)
+        a, v = before.get(key, missing)
+        b, w = after.get(key, missing)
         if a == b and v == w:
             continue
         row = (
@@ -80,13 +79,13 @@ def delta(old, new):
             else "withdrawn"
             if w is None
             else "crossedUp"
-            if a == "hide" and b == "base" and v < FLOOR <= w
+            if "hide" in a and "base" in b and v < FLOOR <= w
             else "crossedDown"
-            if a == "base" and b == "hide" and w < FLOOR <= v
+            if "base" in a and "hide" in b and w < FLOOR <= v
             else "otherChanges"
         )
         counts[row] += 1
-        writer.writerow([*key, v, w, NAMES[a], NAMES[b]])
+        writer.writerow([*key, v, w, NAMES[a[0]], NAMES[b[0]], NAMES[a[1]], NAMES[b[1]]])
     return counts, buf.getvalue().encode("utf-8-sig")
 
 
@@ -110,7 +109,9 @@ def package(m, old=None, mode="initial"):
         upstream=VERSION,
         revision=REVISION,
         strictness="NS4.5",
-        whiteOnly=True,
+        whiteOnly=False,
+        pricedRarities=PRICED,
+        file=TARGET,
         filterSHA256=sha(body),
         matrix=change,
         validation=checks,

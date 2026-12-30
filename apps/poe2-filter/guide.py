@@ -8,7 +8,7 @@ from build import TARGET
 from market import CAT as C
 from market import LEAGUE, ROOT
 import neversink as ns
-from policy import signal
+from policy import PRICED, signal
 from sources import BANDS
 from verify import CASH, indexed, item, parse
 
@@ -49,13 +49,13 @@ def examples(fast):
     add("通貨", "Stackable Currency", "Gold", "5,000 枚", title="金幣", StackSize=5000)
     for base, il, sockets, quality, rarity in [
         ("Heavy Belt", 81, 0, 0, "Magic"),
-        ("Greatsword", 81, 0, 0, "Normal"),
+        ("Warmonger Bow", 81, 0, 0, "Magic"),
         ("Heavy Belt", 82, 0, 0, "Normal"),
         ("Ancestral Tiara", 81, 0, 0, "Normal"),
         ("Ancestral Tiara", 81, 2, 0, "Normal"),
-        ("Ancestral Tiara", 81, 0, 21, "Normal"),
+        ("Warmonger Bow", 82, 0, 0, "Magic"),
         ("Warmonger Bow", 81, 3, 0, "Magic"),
-        ("Gold Ring", 82, 0, 0, "Rare"),
+        ("Warmonger Bow", 81, 0, 0, "Rare"),
         ("Heavy Belt", 82, 0, 0, "Rare"),
     ]:
         text = {"Normal": "普通", "Magic": "魔法", "Rare": "稀有"}[rarity]
@@ -170,7 +170,7 @@ def render(m, source, checks):
                 trend = (
                     q.get("slots", {}).get("0", {}).get("change") if k in BANDS else q.get("week")
                 )
-                prices[k] = [q["ex"], q["n"], signal(n, k, q), trend]
+                prices[k] = [q["ex"], q["n"], *(signal(n, k, q, r) for r in PRICED), trend]
         gear.append([n, tw[n], *C["proof"][n], prices])
     pool = []
     lookup = {}

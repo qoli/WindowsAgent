@@ -5,13 +5,13 @@ import io
 from datetime import datetime, timezone
 
 from market import CAT as C
-from policy import SPECIAL, signal
+from policy import PRICED, SPECIAL, signal
 from sources import BANDS
 
 NAMES = {
-    "native": "依 NS4 原規則",
-    "hide": "白底隱藏",
-    "base": "白底顯示",
+    "native": "依原有規則",
+    "hide": "隱藏",
+    "base": "顯示",
     "chance": "機會石白底保留",
     "exotic": "NS4 特殊底材保留",
     "exceptional": "NS4 特殊洞數保留",
@@ -25,7 +25,8 @@ def decision_list(m):
             if tag in SPECIAL and not cap:
                 continue
             d = m["normal" if tag in BANDS else "exceptional"].get(name, {}).get(tag)
-            yield name, kind, tag, signal(name, tag, d), d
+            decisions = tuple(signal(name, tag, d, r) for r in PRICED)
+            yield name, kind, tag, decisions, d
 
 
 def price_csv(m):
@@ -38,8 +39,9 @@ def price_csv(m):
             "類別",
             "物等",
             "條件",
-            "掛價 E",
-            "未汙染、非鏡像普通白底 · 26E 判斷",
+            "基底參考掛價 E",
+            "白底 · 26E 判斷",
+            "藍底 · 26E 判斷（未計詞綴）",
             "樣本掛單數",
             "下四分位 E",
             "上四分位 E",
@@ -50,7 +52,7 @@ def price_csv(m):
             "來源日期 UTC",
         ]
     )
-    for b, cls, k, which, q in decision_list(m):
+    for b, cls, k, decisions, q in decision_list(m):
         if not q:
             continue
         lev = k if k in BANDS else "79–81" if k.endswith("79") else "82+"
@@ -70,7 +72,7 @@ def price_csv(m):
                 lev,
                 s,
                 q["ex"],
-                NAMES[which],
+                *(NAMES[which] for which in decisions),
                 q["n"],
                 q.get("lo"),
                 q.get("hi"),

@@ -1,5 +1,7 @@
 """Offline boundary and failed-refresh exercises. No network or writes outside a disposable test directory."""
 
+import csv
+import io
 import json
 import tempfile
 from copy import deepcopy
@@ -54,7 +56,9 @@ def audit(folder=ROOT):
     for k, v in [
         ("Class ==", 'Class == "Stackable Currency"'),
         ("AreaLevel >= 65", "AreaLevel >= 1"),
-        ("Rarity Normal", "Rarity Normal Magic Rare"),
+        ("Rarity Normal Magic", "Rarity Normal Magic Rare"),
+        ("Rarity Normal Magic", "Rarity Normal"),
+        ("Rarity Normal Magic", "Rarity Magic"),
         ("BaseType ==", 'BaseType == "Exalted Orb"'),
         ("BaseType ==", 'BaseType == "Heavy Belt"'),
         ("BaseType ==", "BaseType"),
@@ -109,6 +113,14 @@ def audit(folder=ROOT):
             ex=25.99, n=40, age=1, lo=23, hi=27, end=changed["asOf"]
         )
         changed["normal"]["Utility Belt"]["82"] = dict(changed["normal"]["Heavy Belt"]["82"])
+        # A white-only NS chancing exemption must not spread to the matching blue item.
+        chance_only = next(
+            b
+            for b in sorted(ns.CHANCE_SOCKET - ns.HIGH_SOCKET - ns.EXOTIC)
+            if {"s79", "q79"} <= set(changed["exceptional"].get(b, {}))
+        )
+        for band in ("s79", "q79"):
+            changed["exceptional"][chance_only][band]["ex"] = 25.99
         changed["exceptional"]["Ancestral Tiara"]["s79"]["ex"] = 25.99
         ordinary = next(
             b
@@ -154,6 +166,26 @@ def audit(folder=ROOT):
         same = update.render(validate_set(now), now[TARGET].decode("utf8"), checks).encode("utf8")
         require(same == now["Guide.html"], "unstable handbook source order")
         fast = indexed(parse(now[TARGET].decode()))
+
+        def csv_rows(name):
+            return list(csv.reader(io.StringIO(now[name].decode("utf-8-sig"))))
+
+        sheet = csv_rows("Thresholds-26E.csv")
+        changes = csv_rows("Latest-changes.csv")
+        require(
+            all(len(row) == 16 for row in sheet)
+            and all(len(row) == 8 for row in changes)
+            and any(
+                row[1] == "Heavy Belt" and row[3] == "82" and row[6:8] == ["機會石白底保留", "隱藏"]
+                for row in sheet
+            ),
+            "white and blue CSV split",
+        )
+        require(
+            update.delta(m, m)[0]["crossedUp"] == 0
+            and json.loads(now["Last-update.json"])["pricedRarities"] == ["Normal", "Magic"],
+            "receipt scope",
+        )
         for c, b, level, sockets, q, expect in [
             ("Two Hand Swords", "Greatsword", 80, 0, 0, False),
             ("Two Hand Swords", "Greatsword", 81, 0, 0, True),
@@ -178,6 +210,38 @@ def audit(folder=ROOT):
             require(fast(x).show and fast(x).act == reference(x).act, "native stack icon")
         for name in ns.CHANCE_BASES:
             require(fast(item("Belts", name, ItemLevel=82)).kind == "chance", "chancing below 26")
+            blue = fast(item("Belts", name, "Magic", ItemLevel=82))
+            require(blue.group == "ange26" and not blue.show, "blue belt inherited chancing")
+        unpriced = indexed(parse(ns.assemble("")))
+        for b, level, expected in [
+            ("Greatsword", 80, False),
+            ("Greatsword", 81, True),
+            ("Warmonger Bow", 81, True),
+            ("Gold Amulet", 82, False),
+        ]:
+            for tier in (0, 2, 5):
+                x = item(CAT["proof"][b][0], b, "Magic", ItemLevel=level, UnidentifiedItemTier=tier)
+                hit = fast(x)
+                require(hit.group == "ange26" and hit.show == expected, "blue threshold " + b)
+                if expected:
+                    require(
+                        hit.act["MinimapIcon"] == "1 Yellow Diamond"
+                        and "SetTextColor" not in hit.act,
+                        "preserve Magic text colour",
+                    )
+                for state in ("Corrupted", "Mirrored", "AlwaysShow"):
+                    y = dict(x, **{state: True})
+                    require(fast(y).tag == unpriced(y).tag, "blue status exception")
+        for tier in (0, 5):
+            x = item("Rings", "Gold Ring", "Magic", ItemLevel=81, UnidentifiedItemTier=tier)
+            require(fast(x).tag == unpriced(x).tag, "missing Magic price should keep NS4.5")
+        c, max_sockets = CAT["proof"][chance_only][:2]
+        for sockets, quality in [(max_sockets + 1, 0), (0, 24), (max_sockets + 1, 24)]:
+            x = item(c, chance_only, ItemLevel=80, Sockets=sockets, Quality=quality)
+            require(
+                fast(x).kind == "chance" and not fast(dict(x, Rarity="Magic")).show,
+                "blue exceptional inherited chancing",
+            )
         cls, cap = CAT["proof"][ordinary][:2]
         for n, q in [(cap, 21), (cap + 1, 0), (cap + 1, 21)]:
             require(
@@ -187,10 +251,10 @@ def audit(folder=ROOT):
         prior = indexed(parse(text))
         for b in CAT["study"]:
             cls = CAT["proof"][b][0]
-            for rarity in ("Magic", "Rare", "Unique"):
+            for rarity in ("Rare", "Unique"):
                 for level in (80, 81, 82):
                     x = item(cls, b, rarity, ItemLevel=level)
-                    require(fast(x).tag == prior(x).tag, "price affected non-white item")
+                    require(fast(x).tag == prior(x).tag, "price affected Rare or Unique")
         style = fast(item("Two Hand Swords", "Greatsword", ItemLevel=81))
         require(
             style.act.get("SetBorderColor", "").startswith("255 127 127")
@@ -220,7 +284,9 @@ def audit(folder=ROOT):
             boundary_values=3,
             replay_examples=11,
             stack_styles=6,
-            nonWhitePriceIsolation=len(CAT["study"]) * 9,
+            rareUniquePriceIsolation=len(CAT["study"]) * 6,
+            blueThresholdCases=12,
+            normalOnlyChance=True,
             elapsed_seconds=[14399, 14400],
             idempotent=True,
             manual_edit_preserved=True,

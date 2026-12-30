@@ -275,10 +275,11 @@ def check_blocks(bs):
                 "Sockets",
                 "Quality",
             },
-            "white conditions changed",
+            "base conditions changed",
         )
         require(
-            cond["Rarity"] == ("==", {"Normal"}) and cond["AreaLevel"] == (">=", 65),
+            cond["Rarity"] in (("==", {"Normal", "Magic"}), ("==", {"Magic"}))
+            and cond["AreaLevel"] == (">=", 65),
             "rarity or campaign leak",
         )
         require(
@@ -287,8 +288,11 @@ def check_blocks(bs):
         )
         test, names = cond["BaseType"]
         require(
-            test == "==" and names <= STUDY and not names & (CASH | ns.CHANCE_BASES | ns.EXOTIC),
-            "unsafe white filter list",
+            test == "=="
+            and names <= STUDY
+            and not names & (CASH | ns.EXOTIC)
+            and not ("Normal" in cond["Rarity"][1] and names & ns.CHANCE_BASES),
+            "unsafe base filter list",
         )
         op, classes = cond["Class"]
         require(
@@ -297,6 +301,41 @@ def check_blocks(bs):
         )
         require("Continue" not in b.act and (b.show or not b.act), "price rule actions")
     return custom
+
+
+def market_expected(m, x, native):
+    """Independent oracle. None means the underlying NS4.5 rule must stay intact."""
+    if (
+        x["Rarity"] not in ("Normal", "Magic")
+        or x["AreaLevel"] < 65
+        or any(x.get(k) for k in ("AlwaysShow", "Corrupted", "Mirrored"))
+        or native.group in ("exoticbases", "chancing")
+        or native.tier
+        in {
+            "overqual1q1",
+            "oversockt1s3",
+            "oversockt1s2",
+            "chancingoverqual",
+            "chancingoversocket3",
+            "chancingoversocket2",
+        }
+    ):
+        return None
+    name, level = x["BaseType"], x["ItemLevel"]
+    extra = x.get("Sockets", 0) > CAT["proof"][name][1]
+    quality = x.get("Quality", 0) >= 21
+    if extra or quality:
+        if level < 79:
+            return None
+        keys = (["s"] if extra else []) + (["q"] if quality else [])
+        prices = m["exceptional"].get(name, {})
+        rows = [prices.get(k + ("79" if level < 82 else "82")) for k in keys]
+        if all(row and row["ex"] < 26 for row in rows):
+            return False
+        return True if any(row and row["ex"] >= 26 for row in rows) else None
+    band = "<75" if level < 75 else "75-79" if level <= 79 else str(level) if level <= 82 else "83+"
+    row = m["normal"].get(name, {}).get(band)
+    return None if row is None else row["ex"] >= 26
 
 
 def protected_region(text):
@@ -321,6 +360,7 @@ def verify(text, m):
     totals = Counter()
     four = indexed(parse(ns.source(4)))
     five = indexed(parse(ns.source(5)))
+    unpriced = indexed(parse(ns.assemble("")))
     actual = indexed(bs)
     reached = set()
 
@@ -332,6 +372,18 @@ def verify(text, m):
         totals[group] += 1
         return out
 
+    def replay_gear(x, group):
+        ref = unpriced(x)
+        expected = market_expected(m, x, ref)
+        hit = replay(x, group, ref.show if expected is None else expected)
+        if expected is None:
+            require(hit.tag == ref.tag and hit.act == ref.act, "stock rule changed " + str(x))
+        elif x["Rarity"] == "Magic" and not (
+            x.get("Quality", 0) >= 21 or x.get("Sockets", 0) > CAT["proof"][x["BaseType"]][1]
+        ):
+            require(hit.group == "ange26", "blue price rule bypassed " + str(x))
+        return hit
+
     # No match can fall through a Hide for a currency class, including a new class.
     cash_types = TYPES - GEAR - {"Waystones", "Jewels"}
     cash_types |= {"Currency", "Unknown Currency", "Socketable", "Uncut Skill Gem", "Unknown"}
@@ -340,7 +392,7 @@ def verify(text, m):
         (1, 64, 65, 79, 83, 100),
         (1, 81, 100),
         (1, 2, 5, 20, 9999),
-        ("Normal", "Rare"),
+        ("Normal", "Magic", "Rare"),
     ):
         replay(
             item(cls, "Unpriced", rarity, AreaLevel=area, ItemLevel=level, StackSize=count),
@@ -387,25 +439,17 @@ def verify(text, m):
                 ("Normal", "Magic", "Rare", "Unique"), (True, False), (True, False)
             ):
                 x = item("Belts", b, r, ItemLevel=level, Corrupted=corrupt, Mirrored=mirror)
-                hit = replay(x, "chance")
+                hit = replay_gear(x, "chance")
                 require(
                     (hit.group == "chancing") == (r == "Normal" and not corrupt and not mirror),
                     "chancing rarity/state",
                 )
-                require(hit.group != "ange26", "belt price leak")
+                if hit.group == "ange26":
+                    require(r == "Magic", "belt price leak")
     # These decisions are computed from ungrouped prices independently of the generator.
     for b in sorted(STUDY):
         cls, cap, _, _ = CAT["proof"][b]
         for level in (1, 74, 75, 78, 79, 80, 81, 82, 83, 100):
-            v = (
-                "<75"
-                if level < 75
-                else "75-79"
-                if level <= 79
-                else str(level)
-                if level <= 82
-                else "83+"
-            )
             for sockets, q in (
                 (0, 0),
                 (cap, 20),
@@ -414,68 +458,37 @@ def verify(text, m):
                 (cap, 27),
                 *(([(cap + 1, 0), (cap + 1, 21), (cap + 1, 27)]) if cap else []),
             ):
-                x = item(cls, b, ItemLevel=level, Quality=q, Sockets=sockets)
-                ref = four(x)
-                special = ref.group in {"exoticbases", "chancing"} or ref.tier in {
-                    "overqual1q1",
-                    "oversockt1s3",
-                    "oversockt1s2",
-                    "chancingoverqual",
-                    "chancingoversocket3",
-                    "chancingoversocket2",
-                }
-                expected = ref.show
-                if not special:
-                    if sockets > cap or q >= 21:
-                        if level >= 79:
-                            keys = (["s"] if sockets > cap else []) + (["q"] if q >= 21 else [])
-                            quotes = m["exceptional"].get(b, {})
-                            expected = any(
-                                quotes.get(k + ("79" if level < 82 else "82"), {}).get("ex", 26)
-                                >= 26
-                                for k in keys
-                            )
-                    else:
-                        cell = m["normal"].get(b, {}).get(v)
-                        if cell is not None:
-                            expected = cell["ex"] >= 26
-                hit = replay(x, "white", expected)
-                if special:
-                    require(hit.tag == ref.tag, "special NS rule shadowed " + b)
+                for rarity, group in (("Normal", "white"), ("Magic", "blue")):
+                    x = item(cls, b, rarity, ItemLevel=level, Quality=q, Sockets=sockets)
+                    replay_gear(x, group)
             if level == 81:
-                for state in (
-                    {"AreaLevel": 64},
-                    {"Corrupted": True},
-                    {"Mirrored": True},
-                    {"AlwaysShow": True},
-                ):
-                    x = item(cls, b, ItemLevel=level, **state)
-                    hit = replay(x, "protected", four(x).show)
-                    require(hit.group != "ange26", "gate outside scope")
+                for rarity in ("Normal", "Magic", "Rare"):
+                    for state in (
+                        {"AreaLevel": 64},
+                        {"AreaLevel": 65},
+                        {"Corrupted": True},
+                        {"Mirrored": True},
+                        {"AlwaysShow": True},
+                    ):
+                        x = item(cls, b, rarity, ItemLevel=level, **state)
+                        hit = replay_gear(x, "status")
+                        if state != {"AreaLevel": 65}:
+                            require(hit.group != "ange26", "gate outside scope")
         for r, level, tier in product(("Magic", "Rare"), (65, 74, 79, 80, 81, 82, 83), range(6)):
             x = item(cls, b, r, ItemLevel=level, UnidentifiedItemTier=tier, Identified=False)
-            hit = replay(x, "magicRare")
-            if (
-                hit.group == "ange26"
-                or (five(x).show and not hit.show)
-                or (hit.show and not four(x).show)
-            ):
-                raise ValueError(f"outside NS4/NS5 envelope {x} {hit.tag}")
+            hit = replay_gear(x, "unidentified")
+            require(five(x).show <= unpriced(x).show <= four(x).show, "unpriced NS envelope")
+            if r == "Rare":
+                require(hit.group != "ange26", "price rule reached rare gear")
             if level == 81 and tier == 0:
                 require(
                     actual(dict(x, mods=["Hellion's", "Runic", "Merciless"])) is hit,
                     "unknown affix used for gear",
                 )
-        for r in ("Magic", "Rare"):
-            for state in (
-                {"Corrupted": True},
-                {"Quality": 21},
-                {"Sockets": cap + 1},
-                {"AreaLevel": 64},
-            ):
-                x = item(cls, b, r, ItemLevel=80, **state)
-                hit = replay(x, "magicRare")
-                require(five(x).show <= hit.show <= four(x).show, "state envelope " + b)
+        for state in ({"Quality": 21}, {"Sockets": cap + 1}, {"AreaLevel": 64}):
+            x = item(cls, b, "Rare", ItemLevel=80, **state)
+            hit = replay_gear(x, "rare")
+            require(five(x).show <= hit.show <= four(x).show, "rare envelope " + b)
     for tier, region, r in product(range(1, 17), (64, 77, 78, 79, 82), ("Normal", "Magic", "Rare")):
         x = item("Waystones", "Waystone", r, AreaLevel=region, WaystoneTier=tier)
         hit = replay(x, "maps")
@@ -496,12 +509,14 @@ def verify(text, m):
     for b in custom:
         require(b.line in reached, "unreachable price rule " + b.tag)
         base = sorted(next(v for k, op, v in b.cond if k == "BaseType"))[0]
-        x = item(CAT["proof"][base][0], base, ItemLevel=1)
+        x = item(CAT["proof"][base][0], base, "Magic", ItemLevel=1)
         for k, op, v in b.cond:
             if k in NUM and op in (">=", "", "=", "=="):
                 x[k] = v
-        require(play(bs, x) is b and actual(x) is b, "shadowed rule " + b.tag)
-        totals["order"] += 1
+        for rarity in next(v for k, _, v in b.cond if k == "Rarity"):
+            x["Rarity"] = rarity
+            require(play(bs, x) is b and actual(x) is b, "shadowed rule " + b.tag)
+            totals["order"] += 1
     return {
         "total": sum(totals.values()),
         "blocks": len(bs),
