@@ -57,7 +57,8 @@ func TestNativeQwen4Conversation(t *testing.T) {
 	}
 }
 
-func replayPanel(t *testing.T, scenario string) {
+func panelFixture(t *testing.T, ctx context.Context) (*Server, *fakeRunControl, *atomic.Int32, realtime.Task) {
+	t.Helper()
 	root := os.Getenv("QWEN4_CONVERSATION_DIR")
 	if os.Getenv("QWEN4_NATIVE_ACCEPTANCE") != "1" || root == "" {
 		t.Skip("requires private test panel replay and exclusive M2 Ultra")
@@ -70,29 +71,11 @@ func replayPanel(t *testing.T, scenario string) {
 	for _, name := range []string{"preflight-1.png", "preflight-2.png", "proof.png"} {
 		images = append(images, panelPixels(t, filepath.Join(root, name)))
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	native, id := acceptanceNative(t, ctx)
-	defer native.Close()
 	srv, c := newPullFixture(t)
 	c.acquisition = ctx
 	var clock atomic.Int64
 	clock.Store(100000000)
 	srv.counter = func() (int64, error) { return clock.Add(1), nil }
-	peer := acceptancePeer(t, srv)
-	connected := make(chan int, 1)
-	r, err := peer.Attach(ctx, "evr_test", 15, func() { go func() { connected <- local(srv, "POST", "/v1/evidence/runs/evr_test/connect").Code }() })
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := r.Close(ctx); err != nil {
-			t.Error(err)
-		}
-	}()
-	if <-connected != 200 {
-		t.Fatal("connect failed")
-	}
 	var index atomic.Int32
 	stop, joined := make(chan struct{}), make(chan struct{})
 	go func() {
@@ -112,7 +95,30 @@ func replayPanel(t *testing.T, scenario string) {
 			}
 		}
 	}()
-	defer func() { close(stop); <-joined }()
+	t.Cleanup(func() { close(stop); <-joined })
+	return srv, c, &index, realtime.Task{Goal: "Reach green PASS in the isolated test panel.", Guide: string(guide), Condition: "The central rectangle is green and reads PASS."}
+}
+
+func replayPanel(t *testing.T, scenario string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	srv, _, index, task := panelFixture(t, ctx)
+	native, id := acceptanceNative(t, ctx)
+	defer native.Close()
+	peer := acceptancePeer(t, srv)
+	connected := make(chan int, 1)
+	r, err := peer.Attach(ctx, "evr_test", 15, func() { go func() { connected <- local(srv, "POST", "/v1/evidence/runs/evr_test/connect").Code }() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := r.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	if <-connected != 200 {
+		t.Fatal("connect failed")
+	}
 	stream, err := native.OpenStream(ctx, r, evidencereader.Options{Fresh: true, WaitMS: 200, MaxAgeMS: 500}, func(_ context.Context, h evidencepull.Header) error {
 		if h.ForegroundExecutable != "Test.exe" {
 			return evidencereader.ErrBinding
@@ -127,7 +133,6 @@ func replayPanel(t *testing.T, scenario string) {
 			t.Error(err)
 		}
 	}()
-	task := realtime.Task{Goal: "Reach green PASS in the isolated test panel.", Guide: string(guide), Condition: "The central rectangle is green and reads PASS."}
 	sess, err := realtime.NewSession(task, stream)
 	if err != nil {
 		t.Fatal(err)

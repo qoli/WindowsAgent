@@ -32,7 +32,7 @@ var ErrStopped = errors.New("EVIDENCE_FEED_STOPPED")
 type Sample struct {
 	evidencepull.Header
 	Invalid  <-chan struct{}
-	started  time.Time
+	PulledAt time.Time `json:"-"`
 	received time.Time
 }
 
@@ -40,14 +40,14 @@ type Sample struct {
 // between QPC samples. Include the full local pull, even if it waited for
 // capture. Never subtract a Windows timestamp from a Mac timestamp.
 func (s *Sample) Age() time.Duration {
-	return time.Duration(s.Selected-s.Source.SystemRelativeTime)*100*time.Nanosecond + time.Since(s.started)
+	return time.Duration(s.Selected-s.Source.SystemRelativeTime)*100*time.Nanosecond + time.Since(s.PulledAt)
 }
 
-func (s *Sample) Transit() time.Duration { return s.received.Sub(s.started) }
+func (s *Sample) Transit() time.Duration { return s.received.Sub(s.PulledAt) }
 
 type FeedStats struct {
-	Frames, Empty, Gaps, Discarded, Replaced, Barriers uint64
-	LastGapStage                                       string
+	Frames, Empty, Gaps, Discarded, Replaced, Barriers, Refreshes uint64
+	LastGapStage                                                  string
 }
 
 // ValidateBinding is called before publishing each new binding. Even an
@@ -156,7 +156,7 @@ func (f *Feed) pump(ctx context.Context, r puller, opt Options, validate Validat
 				f.stats.Discarded++
 			} else {
 				f.stats.Frames++
-				f.current = &Sample{Header: h, Invalid: f.binding, started: start, received: end}
+				f.current = &Sample{Header: h, Invalid: f.binding, PulledAt: start, received: end}
 				f.signal()
 			}
 		default:
@@ -169,7 +169,22 @@ func (f *Feed) pump(ctx context.Context, r puller, opt Options, validate Validat
 
 // Barrier revokes every outstanding sample synchronously. Even an old pull
 // already on the wire must finish before the next fresh request begins.
-func (f *Feed) Barrier() error {
+func (f *Feed) Barrier() error { return f.advance(true) }
+
+// Refresh requests an independently timed preflight frame. Preserve the
+// active pin so the owner can compare the guard against the exact proposal.
+// This does not replace a post-receipt barrier.
+func (f *Feed) Refresh(ctx context.Context, after uint64) (*Sample, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err := f.advance(false); err != nil {
+		return nil, err
+	}
+	return f.Latest(ctx, after)
+}
+
+func (f *Feed) advance(revoke bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
@@ -179,8 +194,13 @@ func (f *Feed) Barrier() error {
 		return ErrStopped
 	}
 	f.generation++
-	f.stats.Barriers++
-	f.invalidate()
+	if revoke {
+		f.stats.Barriers++
+		f.invalidate()
+	} else {
+		f.stats.Refreshes++
+		f.current = nil
+	}
 	f.signal()
 	return nil
 }

@@ -1,0 +1,227 @@
+package realtime
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/qoli/WindowsAgent/internal/evidencepull"
+	"github.com/qoli/WindowsAgent/internal/evidencereader"
+	"github.com/qoli/WindowsAgent/internal/qwen4"
+)
+
+type fakeLive struct {
+	*synthetic
+	pixels      []byte
+	digest      string
+	guardChange bool
+	expired     bool
+}
+
+func (f *fakeLive) frame(p *evidencereader.Sample) *evidencereader.Sample {
+	p.PulledAt = time.Now()
+	p.Pixels = f.pixels
+	p.SHA256 = f.digest
+	p.Selected = p.Source.SystemRelativeTime
+	if f.expired {
+		p.PulledAt = p.PulledAt.Add(-10 * time.Second)
+	}
+	return p
+}
+func (f *fakeLive) Begin(ctx context.Context, after uint64) (*evidencereader.Sample, error) {
+	p, err := f.synthetic.Begin(ctx, after)
+	return f.frame(p), err
+}
+func (f *fakeLive) Latest(ctx context.Context, after uint64) (*evidencereader.Sample, error) {
+	p, err := f.synthetic.Latest(ctx, after)
+	return f.frame(p), err
+}
+func (f *fakeLive) Refresh(ctx context.Context, after uint64) (*evidencereader.Sample, error) {
+	p, err := f.Latest(ctx, after)
+	if f.guardChange {
+		p.Pixels = make([]byte, len(f.pixels))
+		p.SHA256 = strings.Repeat("f", 64)
+		f.guardChange = false
+	}
+	return p, err
+}
+func (f *fakeLive) Verify(_ context.Context, condition string) (qwen4.Result, error) {
+	f.condition = condition
+	p := f.frame(f.sample(f.seq))
+	v := f.result(f.verdict, p)
+	v.ProofPixels = f.pixels
+	v.Verdict = f.verdict
+	return v, nil
+}
+
+type fixtureHost struct {
+	preflight, calls int
+	failure          error
+}
+
+func (h *fixtureHost) installed(context.Context, evidencepull.Header) error { return nil }
+func (h *fixtureHost) Preflight(context.Context, evidencepull.Header) error {
+	h.preflight++
+	return h.failure
+}
+func (h *fixtureHost) Dispatch(ctx context.Context, _ evidencepull.Header, c Call, accepted func(Submission) error) (Receipt, error) {
+	h.calls++
+	return successful(ctx, c, accepted)
+}
+
+func episodeFixture(t *testing.T, answers ...string) (*episode, *fakeLive, *fixtureHost) {
+	t.Helper()
+	_, model := fixtureSession(t, answers...)
+	pixels := make([]byte, 1000*500*4)
+	for i := range pixels {
+		pixels[i] = 255
+	}
+	pixels[0] = 33
+	stream := &fakeLive{synthetic: model, pixels: pixels, digest: fmt.Sprintf("%x", sha256.Sum256(pixels))}
+	c := fixtureConfig()
+	j, err := NewJournal(filepath.Join(t.TempDir(), "run"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := j.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	s, err := NewSession(c.Task, stream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &fixtureHost{}
+	return &episode{config: c, session: s, stream: stream, host: h, log: j, result: &Assessment{}}, stream, h
+}
+
+func TestEpisodeLifecycleAndPrivateEvidence(t *testing.T) {
+	e, f, h := episodeFixture(t, "start", "CLICK label", "500,500", "old", "WAIT", "next", "RIGHT new", "501,501", "pass", "DONE")
+	if err := e.run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	a := e.result
+	if a.End != "model_done" || a.Inputs != 2 || a.Receipts != 2 || a.Waits != 1 || a.Decisions != 4 || a.Proof == nil || a.Proof.Verdict != "YES" || a.Accepted || h.calls != 2 || f.barriers != 3 {
+		t.Fatalf("incorrect lifecycle %+v", a)
+	}
+	dir := e.log.root
+	file, err := os.Open(filepath.Join(dir, "proof.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	img, err := png.Decode(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _, b, _ := img.At(0, 499).RGBA()
+	if b>>8 != 33 || r>>8 != 255 {
+		t.Fatal("incorrect proof orientation or channel order")
+	}
+	rows, err := os.Open(filepath.Join(dir, "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	scanner := bufio.NewScanner(rows)
+	var calls []string
+	for scanner.Scan() {
+		var row struct{ Event string }
+		if err := json.Unmarshal(scanner.Bytes(), &row); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(row.Event, "input.") || row.Event == "submission" || row.Event == "receipt" {
+			calls = append(calls, row.Event)
+		}
+	}
+	if scanner.Err() != nil || strings.Join(calls, ",") != "input.prepared,input.sending,submission,receipt,input.prepared,input.sending,submission,receipt" {
+		t.Fatal("unsafe send order", calls)
+	}
+}
+
+func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
+	for _, mode := range []string{"expired", "repeat", "veto", "turn", "action", "superseded", "preflight", "handoff", "verdict"} {
+		t.Run(mode, func(t *testing.T) {
+			e, f, h := episodeFixture(t, "a", "CLICK target", "500,500", "b", "CLICK target", "500,500")
+			var want error
+			calls := 0
+			switch mode {
+			case "expired":
+				f.expired = true
+				want = ErrStale
+			case "repeat":
+				want = ErrRepeat
+				calls = 1
+			case "veto":
+				e.config.Scope.Operations = []Operation{Right}
+				want = ErrVeto
+			case "turn":
+				e.config.Limits.Decisions = 1
+				want = ErrBudget
+			case "action":
+				e.config.Limits.Actions = 0
+				want = ErrBudget
+			case "superseded":
+				f.guardChange = true
+				f.answers = []string{"a", "CLICK target", "500,500", "new", "HANDOFF"}
+			case "preflight":
+				h.failure = ErrCursor
+				want = ErrCursor
+			case "handoff":
+				f.answers = []string{"a", "HANDOFF"}
+			case "verdict":
+				f.answers = []string{"a", "DONE"}
+				f.verdict = "NO"
+			}
+			if err := e.run(context.Background()); !errors.Is(err, want) || h.calls != calls || e.result.Accepted {
+				t.Fatalf("got %v, calls %d, %+v", err, h.calls, e.result)
+			}
+			if mode == "superseded" && (e.result.Discarded != 1 || e.result.End != "handoff") {
+				t.Fatal("did not replan")
+			}
+			if mode == "verdict" && e.result.Proof.Verdict != "NO" {
+				t.Fatal("overrode negative proof")
+			}
+		})
+	}
+}
+
+func TestJournalStorageAndStop(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := NewJournal(dir); err != ErrJournal {
+		t.Fatal("overwrote directory")
+	}
+	if _, err := NewJournal("relative"); err != ErrJournal {
+		t.Fatal("accepted relative directory")
+	}
+	if err := os.Mkdir(filepath.Join(dir, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewJournal(filepath.Join(dir, "scratch")); err != ErrJournal {
+		t.Fatal("wrote inside checkout")
+	}
+	e, _, h := episodeFixture(t, "a", "CLICK target", "500,500")
+	ctx, stop := e.log.Watch(context.Background())
+	defer stop()
+	if err := os.WriteFile(filepath.Join(e.log.root, "STOP"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("watch missed STOP")
+	}
+	if err := e.run(ctx); !errors.Is(err, context.Canceled) || h.calls != 0 {
+		t.Fatal("ignored STOP", err)
+	}
+}

@@ -4,7 +4,9 @@
 trusted local [Go process](../../cmd/qwen4-runtime) with two resident
 workers on an Apple M2 Ultra. It exposes inference over stdin and stdout.
 It cannot dispatch input, grant permission, infer a successful action from
-a receipt, or start or stop a Windows recording. The experimental
+a receipt, or start or stop a Windows recording. The
+[Go episode runner](../../cmd/realtime-action/README.md) embeds the same
+inference library and owns its separate input adapter. The experimental
 [Python episode runner](../../tools/realtime_action/streaming/README.md)
 is separate. Python is unnecessary for native inference.
 
@@ -118,6 +120,8 @@ decision owner. A native pair accepts either this session or local IPC.
   every observed transition before publication, including an intermediate
   application the model never reads. Rebind on an authorized change.
   A failed validation or transport ends the feed.
+- Use `Refresh` for a fresh preflight guard while preserving the decision
+  pin. A foreground change still invalidates both.
 - Call `Barrier` after a confirmed operation. The feed discards any
   in-flight pre-receipt frame, requests a new Windows clock threshold
   and keeps it across empty replies and gaps. Never infer action success
@@ -296,7 +300,7 @@ Test assertions check the central rectangle after localization.
 
 ```sh
 QWEN4_NATIVE_ACCEPTANCE=1 go test -count=1 -timeout=8m -v \
-  -run '^TestNativeQwen4(Evidence|Conversation)$' ./internal/evidencehttp
+  -run '^TestNativeQwen4(Evidence|Conversation|Episode)$' ./internal/evidencehttp
 ```
 
 The real workers run against the recorder mux over reverse mutual TLS
@@ -304,3 +308,9 @@ with synthetic capture ticks and receipts. An immediate update requires
 two model-selected operations and an independent proof. A one-turn delay
 after each input requires the model to wait both times. A persistent
 unchanged panel must lead to handoff. These fixtures issue no real input.
+
+`TestNativeQwen4Episode` runs the full Go loop, including the direct pointer
+controller with an isolated synthetic driver. For the same terminal screen,
+a true condition must produce `YES` and a false condition must produce
+`NO`. A stop during cursor preflight must issue no clicks and release the
+reader. These tests do not touch the Windows desktop.

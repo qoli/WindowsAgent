@@ -76,6 +76,12 @@ func (s *Session) call(id string, g *evidencereader.Sample) (Call, error) {
 // the proposal ID and fresh guard. Target, button and point cannot be
 // replaced. The host persists the exact call before the first write.
 func (s *Session) Send(ctx context.Context, id string, guard *evidencereader.Sample, invoke Invoke, accepted func(Submission) error) (Call, error) {
+	return s.send(ctx, id, guard, nil, invoke, accepted)
+}
+
+// Before is a read-only check on the tool worker. A local error here
+// cannot imply an uncertain Windows input. Only invoke may write.
+func (s *Session) send(ctx context.Context, id string, guard *evidencereader.Sample, before func(Call) error, invoke Invoke, accepted func(Submission) error) (Call, error) {
 	if invoke == nil || accepted == nil {
 		return Call{}, ErrTask
 	}
@@ -97,6 +103,12 @@ func (s *Session) Send(ctx context.Context, id string, guard *evidencereader.Sam
 			f.done <- outcome{err: ctx.Err()}
 			return
 		default:
+		}
+		if before != nil {
+			if err := before(call); err != nil {
+				f.done <- outcome{err: err}
+				return
+			}
 		}
 		var submission Submission
 		var protocolErr error

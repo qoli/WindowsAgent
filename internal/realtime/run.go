@@ -1,0 +1,149 @@
+package realtime
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"time"
+
+	"github.com/qoli/WindowsAgent/internal/evidencepull"
+	"github.com/qoli/WindowsAgent/internal/evidencereader"
+	"github.com/qoli/WindowsAgent/internal/qwen4"
+	"github.com/qoli/WindowsAgent/internal/videocapture"
+)
+
+const Protocol = "windowsagent-realtime-episode-v1"
+
+// Runtime identifies one existing recorder run and one private worker plan.
+// The Harness is never given recorder-owner credentials.
+type Runtime struct {
+	Plan      *qwen4.Plan
+	Peer      *evidencereader.Peer
+	RunID     string
+	FPS       int
+	Origin    string
+	Listening func()
+	Stderr    io.Writer
+}
+
+func fixedScope(s Scope) Scope {
+	s.Foregrounds = slices.Clone(s.Foregrounds)
+	s.Operations = slices.Clone(s.Operations)
+	if s.Region != nil {
+		r := *s.Region
+		s.Region = &r
+	}
+	if s.Motion != nil {
+		m := *s.Motion
+		s.Motion = &m
+	}
+	return s
+}
+
+// Run owns a bounded live episode, including cold startup, independent proof,
+// lease release and worker shutdown. The caller owns the private journal.
+func Run(ctx context.Context, cfg Config, rt Runtime, j *Journal) (Assessment, error) {
+	var a Assessment
+	if err := cfg.Validate(); err != nil {
+		return a, err
+	}
+	if rt.Plan == nil || rt.Peer == nil || rt.RunID == "" || !videocapture.ValidFPS(rt.FPS) || j == nil {
+		return a, ErrTask
+	}
+	cfg.Scope = fixedScope(cfg.Scope)
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(cfg.Limits.Seconds)*time.Second)
+	defer cancel()
+	ctx, stop := j.Watch(ctx)
+	defer stop()
+	err := execute(ctx, cfg, rt, j, &a)
+	if cause := context.Cause(ctx); cause != nil && !errors.Is(err, cause) {
+		err = errors.Join(err, cause)
+	}
+	a.ElapsedMS = milliseconds(start)
+	if err == nil {
+		err = j.checkStop()
+	}
+	if err != nil {
+		a.End = "halt"
+		a.Error = err.Error()
+	}
+	a.Accepted = err == nil && a.End == "model_done" && a.Proof != nil && a.Proof.Verdict == "YES"
+	if save := j.document("assessment.json", a); save != nil {
+		a.Accepted = false
+		return a, errors.Join(err, save)
+	}
+	return a, err
+}
+
+func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessment) (retErr error) {
+	w, err := NewWindows(rt.Origin, j.Record)
+	if err != nil {
+		return err
+	}
+	defer w.Close()
+	manifest := map[string]any{"protocol": Protocol, "toolProtocol": ToolProtocol, "runtime": rt.Plan.Identity(), "runId": rt.RunID, "fps": rt.FPS, "configuration": cfg, "start": time.Now().UTC(), "guideSha256": fmt.Sprintf("%x", sha256.Sum256([]byte(cfg.Task.Guide)))}
+	if err = j.document("manifest.json", manifest); err != nil {
+		return err
+	}
+	if err = j.checkStop(); err != nil {
+		return err
+	}
+	begin := time.Now()
+	native, err := rt.Plan.Start(ctx, rt.Stderr)
+	if err != nil {
+		return err
+	}
+	defer native.Close()
+	a.StartupMS = milliseconds(begin)
+	if err = j.Record("ready", map[string]any{"startupMs": a.StartupMS}); err != nil {
+		return err
+	}
+	r, err := rt.Peer.Attach(ctx, rt.RunID, rt.FPS, rt.Listening)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		end, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := r.Close(end); err != nil {
+			retErr = errors.Join(retErr, err)
+			return
+		}
+		if err := j.Record("detached", r.Lease().ReaderID); err != nil {
+			retErr = errors.Join(retErr, err)
+		}
+	}()
+	if err = j.Record("attached", r.Lease()); err != nil {
+		return err
+	}
+	bindings := bindings{scope: cfg.Scope}
+	validate := func(ctx context.Context, h evidencepull.Header) error {
+		if err := bindings.observe(h); err != nil {
+			return err
+		}
+		if err := w.Bind(ctx, h); err != nil {
+			return err
+		}
+		return j.Record("bound", h)
+	}
+	live, err := native.OpenStream(ctx, r, evidencereader.Options{Fresh: true, WaitMS: 200, MaxAgeMS: min(500, cfg.Limits.MaxAgeMS)}, validate)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := live.Close(); err != nil && !errors.Is(retErr, err) {
+			retErr = errors.Join(retErr, err)
+		}
+		a.Feed = live.Stats()
+	}()
+	session, err := NewSession(cfg.Task, live)
+	if err != nil {
+		return err
+	}
+	e := episode{config: cfg, session: session, stream: live, host: w, log: j, result: a}
+	return e.run(ctx)
+}

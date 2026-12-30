@@ -199,3 +199,24 @@ func TestCancelledToolMustJoin(t *testing.T) {
 		t.Fatal("unjoined worker")
 	}
 }
+
+func TestPrewriteFailureDoesNotImplyUncertainInput(t *testing.T) {
+	s, m := fixtureSession(t, "ready", "CLICK panel", "512,512")
+	ctx := context.Background()
+	turn, err := s.Next(ctx, allowBoundary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entered := false
+	guard := m.sample(turn.Frame.Sequence)
+	_, err = s.send(ctx, turn.ID, guard, func(Call) error { return ErrJournal }, func(context.Context, Call, func(Submission) error) (Receipt, error) {
+		entered = true
+		return Receipt{}, ErrUncertain
+	}, recorded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Receive(); err != ErrJournal || entered || !s.terminal || m.barriers != 0 {
+		t.Fatalf("pre-write failure: %v", err)
+	}
+}

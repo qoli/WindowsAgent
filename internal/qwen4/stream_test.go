@@ -29,6 +29,9 @@ func (m *manualFeed) Latest(_ context.Context, after uint64) (*evidencereader.Sa
 	}
 	return m.last, nil
 }
+func (m *manualFeed) Refresh(ctx context.Context, after uint64) (*evidencereader.Sample, error) {
+	return m.Latest(ctx, after)
+}
 func (m *manualFeed) Stats() evidencereader.FeedStats { return evidencereader.FeedStats{} }
 func (m *manualFeed) Stop() error                     { m.stop = true; return m.err }
 func (m *manualFeed) Err() error                      { return m.err }

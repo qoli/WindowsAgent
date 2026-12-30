@@ -137,7 +137,7 @@ func TestNativeQwen4Evidence(t *testing.T) {
 	}
 }
 
-func acceptanceNative(t *testing.T, ctx context.Context) (*qwen4.Native, qwen4.Identity) {
+func acceptancePlan(t *testing.T) *qwen4.Plan {
 	t.Helper()
 	plan, err := qwen4.Inspect(qwen4.Config{
 		ModelDir: os.Getenv("QWEN4_TEST_MODEL"), VisionExecutable: os.Getenv("QWEN4_TEST_VISION"),
@@ -146,6 +146,12 @@ func acceptanceNative(t *testing.T, ctx context.Context) (*qwen4.Native, qwen4.I
 	if err != nil {
 		t.Fatal(err)
 	}
+	return plan
+}
+
+func acceptanceNative(t *testing.T, ctx context.Context) (*qwen4.Native, qwen4.Identity) {
+	t.Helper()
+	plan := acceptancePlan(t)
 	start := time.Now()
 	native, err := plan.Start(ctx, os.Stderr)
 	if err != nil {

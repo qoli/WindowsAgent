@@ -218,3 +218,42 @@ func TestFeedCancelledPullAndInvalidOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPreflightRefreshRetainsPinButSkipsOutstandingPull(t *testing.T) {
+	ctx, f, p := feedFixture(t, func(context.Context, evidencepull.Header) error { return nil })
+	p.want(t, true)
+	p.responses <- testSample(1, 1)
+	pin, err := f.Latest(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.want(t, false)
+	f.mu.Lock()
+	changed := f.update
+	f.mu.Unlock()
+	go func() {
+		select {
+		case <-changed:
+			p.responses <- testSample(2, 1)
+		case <-ctx.Done():
+			return
+		}
+		select {
+		case opt := <-p.calls:
+			if !opt.Fresh {
+				t.Error("missing fresh preflight")
+			}
+			p.responses <- testSample(3, 1)
+		case <-ctx.Done():
+		}
+	}()
+	guard, err := f.Refresh(ctx, 1)
+	if err != nil || guard.Sequence != 3 || guard.Invalid != pin.Invalid || f.Stats().Refreshes != 1 {
+		t.Fatal("stale guard", err)
+	}
+	select {
+	case <-pin.Invalid:
+		t.Fatal("preflight revoked its own proposal")
+	default:
+	}
+}

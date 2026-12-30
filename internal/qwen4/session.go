@@ -46,17 +46,20 @@ type Request struct {
 }
 
 type Result struct {
-	Event     string                `json:"event"`
-	ID        int64                 `json:"id"`
-	Code      string                `json:"error,omitempty"`
-	Fatal     bool                  `json:"fatal,omitempty"`
-	Lease     *evidencereader.Lease `json:"lease,omitempty"`
-	Frame     *Frame                `json:"frame,omitempty"`
-	Answer    *Answer               `json:"answer,omitempty"`
-	Verdict   string                `json:"verdict,omitempty"`
-	ObserveMS float64               `json:"observeMs,omitempty"`
-	VisionMS  float64               `json:"visionMs,omitempty"`
-	ElapsedMS float64               `json:"elapsedMs"`
+	// Only the local Go evidence writer receives proof pixels. They never
+	// enter the JSON protocol or a subsequent inference handle.
+	ProofPixels []byte                `json:"-"`
+	Event       string                `json:"event"`
+	ID          int64                 `json:"id"`
+	Code        string                `json:"error,omitempty"`
+	Fatal       bool                  `json:"fatal,omitempty"`
+	Lease       *evidencereader.Lease `json:"lease,omitempty"`
+	Frame       *Frame                `json:"frame,omitempty"`
+	Answer      *Answer               `json:"answer,omitempty"`
+	Verdict     string                `json:"verdict,omitempty"`
+	ObserveMS   float64               `json:"observeMs,omitempty"`
+	VisionMS    float64               `json:"visionMs,omitempty"`
+	ElapsedMS   float64               `json:"elapsedMs"`
 }
 
 type backend interface {
@@ -167,6 +170,7 @@ func (s *session) verify(ctx context.Context, req Request, res *Result) error {
 		}
 	}
 	// A proof frame is single use and can never become a decision handle.
+	proof := o.pixels
 	if err = s.infer(ctx, o, branch{prompt: text, limit: 8, independent: true}, res); err != nil {
 		return err
 	}
@@ -176,6 +180,9 @@ func (s *session) verify(ctx context.Context, req Request, res *Result) error {
 		return ErrVerdict
 	}
 	res.Verdict = v
+	if o.Evidence != nil {
+		res.ProofPixels = proof
+	}
 	return nil
 }
 

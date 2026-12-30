@@ -1,0 +1,296 @@
+package realtime
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/qoli/WindowsAgent/internal/evidencepull"
+	"github.com/qoli/WindowsAgent/internal/evidencereader"
+	"github.com/qoli/WindowsAgent/internal/qwen4"
+)
+
+type Assessment struct {
+	End       string                   `json:"end"`
+	Accepted  bool                     `json:"accepted"`
+	Error     string                   `json:"error,omitempty"`
+	Decisions int                      `json:"decisions"`
+	Inputs    int                      `json:"inputs"`
+	Receipts  int                      `json:"receipts"`
+	Waits     int                      `json:"waits"`
+	Vetoes    int                      `json:"vetoes"`
+	Discarded int                      `json:"discarded"`
+	StartupMS float64                  `json:"startupMs"`
+	ElapsedMS float64                  `json:"elapsedMs"`
+	Proof     *qwen4.Result            `json:"proof,omitempty"`
+	Feed      evidencereader.FeedStats `json:"feed"`
+}
+
+type liveStream interface {
+	Stream
+	Refresh(context.Context, uint64) (*evidencereader.Sample, error)
+}
+
+type host interface {
+	Preflight(context.Context, evidencepull.Header) error
+	Dispatch(context.Context, evidencepull.Header, Call, func(Submission) error) (Receipt, error)
+	installed(context.Context, evidencepull.Header) error
+}
+
+type episode struct {
+	config   Config
+	session  *Session
+	stream   liveStream
+	host     host
+	log      *Journal
+	result   *Assessment
+	previous Call
+	attempts int
+	guard    *evidencereader.Sample
+}
+
+func (e *episode) check(ctx context.Context) error {
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+	return e.log.checkStop()
+}
+
+func (e *episode) checkFrame(p *evidencereader.Sample) error {
+	if p.Age() > time.Duration(e.config.Limits.MaxAgeMS)*time.Millisecond {
+		return ErrStale
+	}
+	select {
+	case <-p.Invalid:
+		return ErrSuperseded
+	default:
+		return nil
+	}
+}
+
+func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.Sample, a Proposal) error {
+	if err := e.check(ctx); err != nil {
+		return err
+	}
+	if stage == Decide {
+		if !a.Op.Pointer() {
+			return nil
+		}
+		// A final possible turn must remain to check the effect.
+		if e.result.Inputs >= e.config.Limits.Actions || e.result.Decisions >= e.config.Limits.Decisions {
+			return ErrBudget
+		}
+	}
+	after := uint64(0)
+	var point *Point
+	if stage == Locate {
+		after = p.Sequence
+		point = &a.Point
+	}
+	g, err := e.stream.Latest(ctx, after)
+	if err != nil {
+		return err
+	}
+	if err = e.checkFrame(g); err != nil {
+		return err
+	}
+	stale := changed(p, g, point, e.config.Scope.Motion)
+	if err = e.log.Record("guard", map[string]any{"proposal": a.ID, "stage": stage, "frame": reference(g.Header), "ageMs": g.Age().Milliseconds(), "changed": stale}); err != nil {
+		return err
+	}
+	if stale {
+		return ErrSuperseded
+	}
+	if stage == Locate {
+		e.guard = g
+	}
+	return nil
+}
+
+func (e *episode) repeated(t Turn) int {
+	prior := e.previous
+	if prior.Op != t.Op || prior.Frame.Epoch != t.Frame.Epoch {
+		return 1
+	}
+	dist := max(distance(prior.Point.X, t.Point.X), distance(prior.Point.Y, t.Point.Y))
+	if dist > max(10, t.Sample.Width*9/1000) {
+		return 1
+	}
+	return e.attempts + 1
+}
+
+// Only a definitely unsent, stale proposal may be discarded and replanned.
+// Capture guard evidence before entering the one-shot dispatch protocol.
+func (e *episode) issue(ctx context.Context, t Turn) error {
+	g := e.guard
+	if g == nil {
+		return ErrFrame
+	}
+	if !e.config.Scope.permit(t.Op, t.Point, g.Width, g.Height) {
+		e.result.Vetoes++
+		if err := e.log.Record("veto", t.Proposal); err != nil {
+			return err
+		}
+		if err := e.session.Veto(t.ID); err != nil {
+			return err
+		}
+		if e.result.Vetoes >= 2 {
+			return ErrVeto
+		}
+		return nil
+	}
+	attempts := e.repeated(t)
+	if attempts > e.config.Limits.Repeat {
+		return ErrRepeat
+	}
+	if err := e.checkFrame(g); err != nil {
+		return err
+	}
+	if err := e.host.Preflight(ctx, g.Header); err != nil {
+		return err
+	}
+	fresh, err := e.stream.Refresh(ctx, g.Sequence)
+	if err != nil {
+		return err
+	}
+	if err = e.checkFrame(fresh); err != nil {
+		return err
+	}
+	if fresh.After <= 0 || fresh.Sequence <= g.Sequence || fresh.Source.SystemRelativeTime <= fresh.After || fresh.CaptureStarted100ns <= fresh.After {
+		return ErrFrame
+	}
+	motion := e.config.Scope.Motion
+	if changed(t.Sample, fresh, &t.Point, motion) || changed(g, fresh, &t.Point, motion) {
+		return ErrSuperseded
+	}
+	if err = e.log.picture(fresh.Header, false); err != nil {
+		return err
+	}
+	if err = e.check(ctx); err != nil {
+		return err
+	}
+	prepared, err := e.session.call(t.ID, fresh)
+	if err != nil {
+		return err
+	}
+	if err = e.log.Record("input.prepared", map[string]any{"call": prepared, "preflight": fresh.Header}); err != nil {
+		return err
+	}
+
+	// Keep reading throughout disk writes, preflight and dispatch. The
+	// decision owner only awaits the receipt while this callback runs.
+	before := func(c Call) error {
+		latest, err := e.stream.Latest(ctx, fresh.Sequence-1)
+		if err != nil {
+			return err
+		}
+		if err = e.checkFrame(latest); err != nil {
+			return err
+		}
+		if changed(fresh, latest, &c.Point, motion) || changed(t.Sample, latest, &c.Point, motion) || changed(g, latest, &c.Point, motion) {
+			return ErrSuperseded
+		}
+		if err = e.log.Record("input.sending", map[string]any{"callId": c.ID, "frame": reference(latest.Header)}); err != nil {
+			return err
+		}
+		if err = e.check(ctx); err != nil {
+			return err
+		}
+		if err = e.checkFrame(latest); err != nil {
+			return err
+		}
+		return nil
+	}
+	invoke := func(ctx context.Context, c Call, accepted func(Submission) error) (Receipt, error) {
+		e.result.Inputs++
+		return e.host.Dispatch(ctx, fresh.Header, c, accepted)
+	}
+	_, err = e.session.send(ctx, t.ID, fresh, before, invoke, func(a Submission) error { return e.log.Record("submission", a) })
+	if err != nil {
+		return err
+	}
+	receipt, err := e.session.Receive()
+	if receipt.Invocation != "" {
+		e.result.Receipts++
+		e.previous = receipt.Call
+		e.attempts = attempts
+		if failure := e.log.Record("receipt", receipt); failure != nil {
+			return errors.Join(err, failure)
+		}
+	}
+	return err
+}
+
+func (e *episode) verify(ctx context.Context, t Turn) error {
+	v, err := e.session.Verify(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	h := *v.Frame.Evidence
+	if err = e.host.installed(ctx, h); err != nil {
+		return err
+	}
+	h.Pixels = v.ProofPixels
+	if err = e.log.picture(h, true); err != nil {
+		return err
+	}
+	v.ProofPixels = nil
+	e.result.Proof = &v
+	e.result.End = "model_done"
+	return e.log.Record("verification", v)
+}
+
+func (e *episode) run(ctx context.Context) error {
+	for e.result.Decisions < e.config.Limits.Decisions {
+		if err := e.check(ctx); err != nil {
+			return err
+		}
+		e.guard = nil
+		e.result.Decisions++
+		t, err := e.session.Next(ctx, e.boundary)
+		if t.Sample != nil {
+			if err2 := e.log.picture(t.Sample.Header, false); err2 != nil {
+				return err2
+			}
+			if err2 := e.log.Record("turn", map[string]any{"turn": t, "source": t.Sample.Header, "pullStartedAt": t.Sample.PulledAt.UTC(), "pullMs": t.Sample.Transit().Milliseconds()}); err2 != nil {
+				return err2
+			}
+		}
+		if err == nil {
+			if err = e.check(ctx); err != nil {
+				return err
+			}
+			switch t.Op {
+			case Handoff:
+				e.result.End = "handoff"
+				return e.session.Handoff(t.ID)
+			case Done:
+				return e.verify(ctx, t)
+			case Wait:
+				e.result.Waits++
+				err = e.session.Wait(t.ID)
+			case Click, Right:
+				err = e.issue(ctx, t)
+			default:
+				return ErrOutput
+			}
+		}
+		if err == ErrSuperseded || err == qwen4.ErrChanged {
+			e.result.Discarded++
+			if e.session.pending != nil {
+				if err2 := e.session.Discard(t.ID); err2 != nil {
+					return err2
+				}
+			}
+			if err = e.log.Record("discard", map[string]any{"proposal": t.ID, "reason": err.Error()}); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+	}
+	e.result.End = "decision_budget"
+	return nil
+}

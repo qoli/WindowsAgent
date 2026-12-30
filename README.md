@@ -505,16 +505,14 @@ this before replacing the binary set. A repeated preview should report
 [Realtime Action](tools/realtime_action/README.md) uses local Qwen4 Streaming
 on the Harness. Astra writes one fixed guide. Qwen4 reads the latest screen,
 chooses one operation at a time and checks the result on fresh captures.
-The [native Qwen4 inference runtime](runtimes/qwen4-vision/README.md)
-reads Evidence pull v1 directly on the Harness. It provides resident
-vision and language inference, frame replacement and independent checks.
-The Go episode runner and input dispatch integration remain open.
-The experimental [Python CLI](tools/realtime_action/streaming/README.md)
-still uses the capture helper and defaults to read-only operation.
-In that CLI declare each additional authorized executable with
-`--allow-foreground`. Acceptance requires a separate Qwen4 check after the
-loop stops. The original GPT-Realtime prototype is retired and retained
-only for historical reference.
+The [Go episode runner](cmd/realtime-action/README.md) keeps pulling
+Evidence v1 through [native inference](runtimes/qwen4-vision/README.md)
+and Windows input. Read-only is the default. Input requires explicit
+foreground, operation, region and action grants plus `--enable-input`.
+An independent Qwen4 check on a fresh screen decides acceptance after
+`DONE`. The experimental [Python CLI](tools/realtime_action/streaming/README.md)
+uses the capture helper separately. The original GPT-Realtime prototype
+is retired.
 
 The optional [PoE2 Harness tools](Rules/PathOfExileSteam.exe/Tools/README.md) live in the source
 checkout, outside the portable PC Skill. They combine supplied character exports

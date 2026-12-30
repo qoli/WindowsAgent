@@ -22,6 +22,7 @@ type Stream struct {
 
 type sampleFeed interface {
 	Latest(context.Context, uint64) (*evidencereader.Sample, error)
+	Refresh(context.Context, uint64) (*evidencereader.Sample, error)
 	Err() error
 	Stats() evidencereader.FeedStats
 	Barrier() error
@@ -53,6 +54,22 @@ func (s *Stream) Latest(ctx context.Context, after uint64) (*evidencereader.Samp
 		return nil, ErrInactive
 	}
 	return s.feed.Latest(ctx, after)
+}
+
+// Refresh is a guard read. A new binding makes the outstanding proposal
+// unusable even if a previous executable immediately returns.
+func (s *Stream) Refresh(ctx context.Context, after uint64) (*evidencereader.Sample, error) {
+	if err := s.check(); err != nil {
+		return nil, err
+	}
+	g, err := s.feed.Refresh(ctx, max(after, s.cursor))
+	if err != nil {
+		return nil, err
+	}
+	if err = s.check(); err != nil {
+		return nil, err
+	}
+	return g, nil
 }
 
 func (s *Stream) Stats() evidencereader.FeedStats { return s.feed.Stats() }

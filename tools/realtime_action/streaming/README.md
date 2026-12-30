@@ -5,9 +5,9 @@ supervising model writes one guide. The local vision model receives the full scr
 reads it, chooses one operation and, when needed, locates its own target.
 The capture producer runs throughout inference. There is no per-step
 instruction channel, scripted navigator, lookup table of targets or model
-fallback. This experimental CLI remains the episode entry point. The
-[native Qwen4 inference process](../../../runtimes/qwen4-vision/README.md)
-has a separate local protocol and reads Evidence pull v1 directly.
+fallback. This page documents the experimental Python CLI. Use the
+[Go episode runner](../../../cmd/realtime-action/README.md) for continuous
+Evidence pull v1 and [native inference](../../../runtimes/qwen4-vision/README.md).
 The [original GPT-Realtime prototype](../RETIRED.md) is retired.
 
 ## Before starting an episode

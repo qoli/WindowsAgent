@@ -3,11 +3,11 @@
 ## Status
 
 **Partially landed.** Realtime Action uses local Qwen4 Streaming exclusively.
-Phase 1 provides [Evidence pull v1](evidence-pull-transport.md). Phase 2
-provides a [resident inference process](../../runtimes/qwen4-vision/README.md)
-on the Harness. The [experimental Python CLI](../../tools/realtime_action/streaming/README.md)
-remains the episode runner. Go has a continuous decision session and a
-typed tool protocol. Live authorization and dispatch integration remain open.
+The [Go episode runner](../../cmd/realtime-action/README.md) combines
+[Evidence pull v1](evidence-pull-transport.md), [native Qwen4 inference](../../runtimes/qwen4-vision/README.md),
+a continuous decision session and foreground-bound input. The
+[Python CLI](../../tools/realtime_action/streaming/README.md) remains an
+experiment. Both use complete model replies as decision boundaries.
 The [original GPT-Realtime design](realtime-action-retired.md) is retired.
 Its ordered plans, Decisions calls, OCR resolver and campaign map tool are
 historical experiments. They are neither dependencies nor fallback options.
@@ -34,8 +34,8 @@ sampling. [Evidence pull v1](evidence-pull-transport.md) provides a native
 frame on demand over loopback or optional mutual TLS. A reader can request
 a post-receipt clock barrier in the same round trip. The Go inference client
 preserves run, sequence, foreground epoch, Rule generation and Windows clocks
-through inference and independent verification. A future Go episode runner
-must validate them again at dispatch.
+through inference and independent verification. The episode runner checks the
+active binding and a newer native frame before dispatch.
 The Python experiment still uses its capture helper. Reaction continues to
 use the separate 1 Hz tap.
 
@@ -92,9 +92,13 @@ conversation. See the [native replay scenarios](../../runtimes/qwen4-vision/READ
 
 ## Execution and foreground changes
 
-The producer continues capturing during inference. Before dispatch the
-Harness checks a newer capture for identity, geometry, scene and target
-changes. A disjoint decorative motion region can be declared only when
+The producer continues to pull frames during inference and input.
+The [episode loop](../../internal/realtime/episode.go) checks the newest
+frame at complete reply boundaries. It retains a decision frame through
+localization, samples cursor position and buttons, then requests a fresh
+capture for identity, geometry, scene and target checks. An in-flight
+pull begun before that request cannot supply the fresh guard. The last
+check before sending also considers any newer frame. A disjoint decorative motion region can be declared only when
 irrelevant in every authorized program. Pixel checks detect stale proposals.
 They cannot establish semantic progress.
 
@@ -105,6 +109,11 @@ history even on a return to identical pixels. Keep the guide, goal and
 remaining budgets. An unauthorized foreground or a changed binding for
 a previously seen executable stops the episode.
 
+The [Windows adapter](../../internal/realtime/windows.go) checks live
+installation state, including the absence of a Rule for an unmatched
+executable. It binds the direct pointer request to the observed process,
+validates the acceptance and polls the same invocation to completion.
+The typed receipt includes both the proposal and fresh guard identities.
 After a receipt, the next observation must start after that receipt.
 Waiting requires a new capture. An uncertain dispatch stops execution
 without replay. A handoff ends the episode. Resolve uncertain effects
@@ -124,15 +133,19 @@ by a model-selected Backspace and a verified correction can succeed. A
 matching action on a recorded frame cannot establish recovery. Keep cold
 start, first question, same-frame branches and fresh proof timings separate.
 
-The Windows CLI supports left and right clicks, waiting, completion and
+The Go CLI supports left and right clicks, waiting, completion and
 handoff. It lacks keyboard input, dragging and persistent task memory.
-Retry counts depend on consecutive identical readings. Pixel bounds cannot
+A repeat is a consecutive click of the same kind near the previous point
+in one foreground epoch. Pixel bounds cannot
 guarantee object protection or a once-only semantic operation. Report any
 required capability gap before issuing an interactive guide.
 
-[Streaming tests](../../tools/realtime_action/test_streaming.py) and
-[Windows adapter tests](../../tools/realtime_action/test_windows_streaming.py)
-exercise the loop, transitions and verification with synthetic evidence.
-Live acceptance requires a signed-in target, the actual model and a verified
-postcondition. [Offline replay](../../tools/realtime_action/experiments/README.md)
-measures inference behavior separately.
+The [Go tests](../../internal/realtime) cover authorization, drift,
+cancellation, transitions and invocation failures. The
+[native episode test](../../internal/evidencehttp/qwen4_episode_test.go)
+exercises the production model and reverse mTLS on archived panels with
+a simulated input driver. The [Windows acceptance record](../../cmd/realtime-action/README.md#signed-in-windows-acceptance)
+covers a real panel and the remaining static-screen capture limitation. The experimental
+[Python tests](../../tools/realtime_action/test_streaming.py) and
+[offline replay](../../tools/realtime_action/experiments/README.md)
+measure separate paths.

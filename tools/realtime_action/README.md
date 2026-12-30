@@ -1,15 +1,10 @@
 # Realtime Action
 
-**Qwen4 Streaming is the only active execution path.** The
-[native inference runtime](../../runtimes/qwen4-vision/README.md) runs on
-the Harness and reads Evidence pull v1. It has no action dispatcher.
-For an experimental episode, start with the
-[Windows CLI and setup instructions](streaming/README.md). From a trusted
-Harness at the repository root, inspect the available options with
-
-```sh
-python -m tools.realtime_action.streaming --help
-```
+**Qwen4 Streaming is the only active execution path.** Use the
+[Go episode runner](../../cmd/realtime-action/README.md) on the Harness.
+It owns the [native workers](../../runtimes/qwen4-vision/README.md),
+reads Evidence pull v1 and dispatches authorized input via WindowsAgent.
+The [Python CLI](streaming/README.md) is a separate experiment.
 
 ## Running an episode
 
@@ -18,7 +13,7 @@ python -m tools.realtime_action.streaming --help
    If planning depends on the initial screen, use a read-only Qwen4 report.
 2. The Harness binds the starting foreground and any authorized transitions.
    The CLI defaults to zero input. An authorized interactive run requires
-   `--apply`, allowed operations, a pixel region or full-screen scope, and
+   `--enable-input`, allowed operations, a region or full-screen scope and
    an action budget.
 3. Qwen4 reads the latest frame, chooses one operation and locates its own
    click target. It checks the effect on a new frame after the receipt.
