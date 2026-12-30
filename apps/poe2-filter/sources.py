@@ -8,13 +8,11 @@ import time
 from datetime import date, datetime, timezone
 
 from market import CAT as C
-from market import LEAGUE, positive, prices_and_uniques, public_bytes, require
+from market import LEAGUE, positive, public_bytes, require
 
 WAY = "https://www.poe2way.com/market/bases"
 MRW = "https://poe2.mrwproject.com/exceptional/"
-SMITH = "https://exilesmith.com/en/prices/unique-"
 BANDS = ("<75", "75-79", "80", "81", "82", "83+")
-LEVELS = ("<75", "79", "80", "81", "82", "83+")
 
 
 def day(ts):
@@ -86,7 +84,6 @@ def parse_way(d, now):
                     all(positive(n) for n in vs) and vs == sorted(vs), "invalid POE2WAY quartile"
                 )
                 return dict(
-                    p10=vs[0],
                     lo=vs[1],
                     ex=vs[2],
                     hi=vs[3],
@@ -104,9 +101,8 @@ def parse_way(d, now):
                     "exceptional item in normal set",
                 )
                 require(str(ns) not in parts, "duplicate ordinary variant")
-                sub = stats(v)
-                sub["change"] = trend(v.get("spark"))
-                parts[str(ns)] = sub
+                stats(v)
+                parts[str(ns)] = {"change": trend(v.get("spark"))}
             val["slots"] = parts
             out[name][k] = val
     require(len(out) >= 650 and sum(map(len, out.values())) >= 2300, "POE2WAY base count dropped")
@@ -151,37 +147,22 @@ def parse_mrw(source):
     return dict(exceptional=out, mrwFX=fx)
 
 
-def parse_scout(pages, now):
-    flags = {}
-    unique_count = 0
-    known = set(C["unique"])
-    for page in pages:
-        require(LEAGUE + " · updated" in page and "poe2scout" in page, "wrong Scout league")
-        text = page.replace('\\"', '"')
-        start = text.rfind("[", 0, text.index('{"id":"u'))
-        records, _ = json.JSONDecoder().raw_decode(text[start:])
-        require(len(records) > 85, "Scout category incomplete")
-        for x in records:
-            b = x["base"]
-            if b not in known or not x.get("days"):
-                continue
-            vals = [v for v in x.get("hist", []) if positive(v)]
-            dt = date.fromisoformat(x["days"][-1])
-            require(dt <= day(now), "future Scout sample")
-            low = len(vals) >= 4 and max(vals) <= 1.1 and positive(x["price"]) and x["price"] <= 1
-            flags.setdefault(b, []).append([x["name"], dt.isoformat(), low])
-            unique_count += 1
-    require(unique_count > 360, "Scout missing pages")
-    return flags
-
-
 def check_snapshot(m):
     require(m["league"] == LEAGUE and type(m["ts"]) is int, "wrong game league")
-    require(0 <= m["ts"] - m["latest"] <= 86400, "stale or future Radar report")
-    require(len(m["prices"]) >= 565 and len(m["uniques"]) >= 330, "market feed incomplete")
-    require(m["prices"]["Divine Orb"][1] == 1, "currency scale")
-    for n, (k, d, v) in m["prices"].items():
-        require(positive(d) and (positive(v) or v == 0), "invalid exchange")
+    require(positive(m["wayFX"]) and positive(m["mrwFX"]), "invalid price units")
+    for group, bands, minimum in [
+        ("normal", BANDS, 2300),
+        ("exceptional", ("q79", "s79", "q82", "s82"), 1070),
+    ]:
+        rows = m[group]
+        require(sum(map(len, rows.values())) >= minimum, "truncated base quotes")
+        for base, quotes in rows.items():
+            require(base in C["proof"] and set(quotes) <= set(bands), "unknown base or band")
+            for cell in quotes.values():
+                require(
+                    positive(cell["ex"]) and type(cell["n"]) is int and cell["n"] > 0,
+                    "bad market sample",
+                )
     require(0 <= (day(m["ts"]) - date.fromisoformat(m["asOf"])).days <= 2, "stale POE2WAY")
     require(len(m["normal"]) >= 650 and len(m["exceptional"]) >= 280, "missing base price data")
     require(
@@ -212,8 +193,4 @@ def obtain(notify=None):
             count=sum(map(len, extra["exceptional"].values())),
             unit="組洞數與品質行情",
         )
-        notify("source", name="ExileSmith / PoE2Scout")
-    scout = parse_scout([get_text(SMITH + k) for k in ("armour", "weapon", "accessory")], now)
-    if notify:
-        notify("received", name="ExileSmith / PoE2Scout", count=len(scout), unit="種交叉比對底材")
-    return check_snapshot(dict(prices_and_uniques(notify=notify), scout=scout, **w, **extra))
+    return check_snapshot(dict(league=LEAGUE, ts=int(time.time()), **w, **extra))

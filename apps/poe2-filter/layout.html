@@ -1,78 +1,196 @@
 <!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>安潔｜T15 地面撿取手冊</title>
+<title>安潔 T15 · NS4.5｜撿取手冊</title>
 <style>
 *{box-sizing:border-box}html{color-scheme:dark;scroll-padding-top:24px}body{margin:0;background:#0e1418;color:#e9edeb;font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang TC","Microsoft JhengHei",sans-serif;--accent:#efcd8c;--aqua:#87e1d0;--muted:#a9bac0;--rule:#314048}
 main{max-width:1180px;padding:32px 30px 80px;margin:auto}a{color:var(--accent);text-underline-offset:4px}button,input,select{font:inherit;color:inherit;border:1px solid #394b55;border-radius:6px;background:#162128;min-width:0;padding:9px 12px}button,a.btn{cursor:pointer;white-space:nowrap;line-height:1.3}button:hover,.tabs button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:#2b2923}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--aqua);outline-offset:2px}.top,.flex,.tabs,.chips,.summary{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px}.top,.spread{justify-content:space-between}.top{padding-bottom:19px;border-bottom:1px solid var(--rule);color:var(--muted);font-size:14px}.brand,.kicker{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.18em;color:var(--accent)}.btn{display:inline-block;padding:12px 16px;color:#211708;background:#f0ce8a;border-radius:6px;text-decoration:none;font-weight:700}h1,h2,h3,p{margin:0}h1{font-size:clamp(32px,4.7vw,55px);line-height:1.15;letter-spacing:-.03em;margin:9px 0 12px}h2{font-size:23px;line-height:1.4}h3{font-size:17px;margin:16px 0 8px}small,.muted{display:block;color:var(--muted);font-size:13px}.lead{font-size:16px;color:#bdcdd2;max-width:760px}.hero{padding:26px 0 25px}.figure{font-variant-numeric:tabular-nums;border-left:1px solid #937d50;padding-left:18px;min-width:167px}.figure b{display:block;color:var(--accent);font-size:33px;line-height:1.25}.summary{margin:0 0 20px;gap:19px 32px}.summary strong{font-size:21px;margin-right:5px}.summary span{color:var(--muted);font-size:14px}.summary strong,.selected{color:var(--aqua)}
 .pane{border:1px solid var(--rule);border-radius:11px;background:#151e24;padding:21px}.tabs{gap:8px;margin:4px 0 14px}.tabs button{font-weight:600}.ground{display:grid;grid-template-columns:1fr 1.36fr;gap:16px}.inputs{display:grid;grid-template-columns:1.45fr 1fr 1fr 1fr;gap:12px;margin:16px 0}label{display:block;font-size:13px;color:#bac6c8}label input,label select{color:#eef3f4;display:block;margin-top:4px;width:100%;font-size:16px;background:#0d171e}.chips{gap:6px;margin-top:10px}.chips button{font-size:13px;padding:6px 9px}.field{position:relative}.choices{position:absolute;background:#17262f;box-shadow:0 10px 25px #0008;top:100%;max-height:290px;overflow:auto;left:0;right:0;z-index:6;border-radius:0 0 6px 6px}.choices button{display:block;text-align:left;border-radius:0;width:100%;white-space:normal}.choices button small{display:inline;margin-left:8px}.mat{min-height:118px;display:grid;place-items:center;text-align:center;background:radial-gradient(ellipse,#24302c,#0c1113 84%);border-radius:8px;margin:14px 0}.loot{padding:5px 13px;display:inline-block;max-width:100%;font:600 var(--sz)/1.45 Georgia,"Songti TC",serif;color:var(--fg);background:var(--bg);border:1.5px solid var(--bd);letter-spacing:.01em;overflow-wrap:anywhere}.off{color:#abb4bb;border:1px dashed #62717a;padding:8px 17px;font-weight:650}.quote{color:var(--accent);font-size:23px;font-weight:700;margin:4px 0}.rule{font-size:13px;color:var(--aqua);margin:8px 0 4px}.scroll{overflow:auto;max-height:510px}table{border-collapse:collapse;text-align:left;width:100%;font-size:14px;font-variant-numeric:tabular-nums}td,th{padding:9px 8px;border-bottom:1px solid #2e3a42;vertical-align:middle}th{white-space:nowrap;color:var(--muted);position:sticky;top:0;background:#151e24;font-size:13px}tr.active{background:#1e383a}.yes{color:var(--aqua)}.no{color:#aab7bd}.weak{color:var(--accent)}td button{padding:4px 8px;font-size:13px}.joint td{white-space:nowrap}.legend{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px}.card{background:#151e24;border-radius:9px;border:1px solid #2e3c43;padding:15px}.card p{font-size:14px;color:#c1cdd1;margin-top:10px}.section{margin-top:28px}details{margin:12px 0}summary{cursor:pointer;font-weight:650}details p,li{margin-top:9px;color:#c6d0d3}code{font-size:14px;color:#bfe3dd;overflow-wrap:anywhere}ul,ol{margin:10px 0;padding-left:23px}#rowdetail small{font-size:12px}#uniTable td:first-child{min-width:150px}.pill{padding:4px 7px;border:1px solid #455960;border-radius:6px;font-size:12px;color:#c1d7dc}.warn{margin-top:14px;border-left:3px solid var(--accent);padding-left:12px;color:#d4d3bf;font-size:14px}footer{margin-top:23px;color:var(--muted);font-size:13px}section[hidden]{display:none!important}
 @media(max-width:900px){.ground{grid-template-columns:1fr}.legend{grid-template-columns:repeat(2,minmax(0,1fr))}.figure{display:none}main{padding:22px 15px 56px}.tabs{gap:6px}.tabs button{font-size:15px}.pane{padding:15px}.top{gap:8px}.inputs{grid-template-columns:1fr 1fr}.ground>*{min-width:0}}
 @media(max-width:540px){.legend{grid-template-columns:1fr}.summary{gap:7px 14px}.summary strong{font-size:18px}.summary span{font-size:12px}.tabs button{padding:9px 10px}.hero{padding:18px 0}.chips button{font-size:12px}.top{font-size:12px}td,th{padding:8px 6px}h2{font-size:20px}.btn{padding:8px 11px}}
+.swatch-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:22px 0 17px}
+.swatch-bar h2{font-size:17px;letter-spacing:.03em}
+#groups{display:flex;gap:6px;flex-wrap:wrap}
+#groups button{border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);padding:6px 10px;font-size:15px;border-radius:0}
+#groups button[aria-pressed=true]{border-bottom-color:var(--accent);color:var(--accent);font-weight:700}
+#samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+.sample{border:1px solid #344047;border-radius:9px;background:#151e24;overflow:hidden;min-width:0}
+.scene{position:relative;isolation:isolate;display:grid;place-items:center;min-height:118px;padding:32px 20px 18px;background:radial-gradient(ellipse at 50% 77%,#34332b 0,#1a2020 45%,#0a1115 95%)}
+.scene:before{content:"";position:absolute;inset:0;z-index:-1;opacity:.5;background:repeating-linear-gradient(131deg,#d6b96e03 0px,#d6b96e03 1px,transparent 1px,transparent 22px),repeating-linear-gradient(49deg,#d6b96e06 0px,#d6b96e06 1px,transparent 1px,transparent 22px)}
+.beam{position:absolute;z-index:-1;left:50%;top:0;bottom:17%;width:3px;transform:translateX(-50%);background:var(--beam);box-shadow:0 0 6px 1px var(--beam),0 0 22px 6px var(--beam);mask-image:linear-gradient(to bottom,transparent,#000 65%,#000 90%,transparent)}
+.beam.temp{opacity:.56;width:2px}
+.map-mark{display:inline-grid;place-items:center;vertical-align:middle;width:22px;height:22px;flex:none;line-height:0}
+.map-mark svg{filter:drop-shadow(0 1px 2px #000)}
+.scene .map-mark{position:absolute;top:12px;left:14px}
+.scene .ref{position:absolute;top:13px;right:14px;color:#a2b0b5;font:11px/1.3 ui-monospace,monospace}
+.loot{border-width:2px;line-height:1.25;letter-spacing:0;box-shadow:0 2px 6px #0006;padding:4px 11px;font-weight:600}
+.loot.compact{padding:3px 7px;box-shadow:none;border-width:1px}
+.advice{padding:12px 16px 14px}
+.advice b{font-size:15px}.advice span{font-size:13px;color:var(--muted)}
+.advice small{margin-top:4px;color:#b3c4ca}
+.more-info{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#92d7c9}
+.effect-line{display:flex;align-items:center;gap:5px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+#samples-note{line-height:1.7;margin-top:14px;color:var(--muted);font-size:14px}
+@media(max-width:900px){#samples{grid-template-columns:repeat(2,minmax(0,1fr))}.swatch-bar{align-items:start;flex-direction:column}}
+@media(max-width:560px){#samples{grid-template-columns:1fr}#groups{gap:3px}#groups button{padding:6px;font-size:14px}.scene{min-height:104px}}
+.compare{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:13px}
+.compare span{text-align:center;background:#0e1519;border:1px solid #324045;border-radius:7px;padding:9px 6px;font-size:13px;color:#b6c6cb}
+.compare span:nth-child(2){border-color:#967644;background:#2b241a;color:var(--accent)}
+.compare b{display:block;font-size:17px}
+.states{display:flex;gap:10px 18px;align-items:center;margin:8px 0 16px;flex-wrap:wrap}
+.states input[type=checkbox]{display:inline-block;width:16px;vertical-align:-3px;accent-color:var(--accent);margin:0 4px 0 0}
+.states select{width:auto;font-size:14px;margin:0 0 0 8px}
+.rule{overflow-wrap:anywhere}
+#base .scene{border-radius:8px}
+.off{white-space:normal;overflow-wrap:anywhere}
+a{overflow-wrap:anywhere}
+@media(max-width:540px){.compare span{padding:7px 2px}.top{flex-wrap:wrap}.inputs input{max-width:100%}.scene{padding:33px 14px 17px}.chips button{max-width:100%}}
 </style></head><body>
 <main>
-<div class="top"><span class="brand">ANGE &nbsp; / &nbsp; T15 &nbsp; · &nbsp; v2</span><span>PoE 2　·　Conquerors of Wraeclast</span><a class="btn" download href="__FILE__">下載篩選器 ↓</a></div>
-<header class="hero flex spread"><div><div class="kicker" id="stamp"></div><h1>地面撿取手冊</h1><p class="lead">先看底材名稱，再對物等、洞數與品質。已知市價低於 26E 的底材隱藏。<br>所有通貨與傳奇保留。未鑑定裝備要撿起來才知道詞綴。</p></div><div class="figure"><small>底材顯示門檻</small><b>≥ 26 E</b><small>崇高石，含 26</small></div></header>
+<div class="top"><span class="brand">ANGE &nbsp; / &nbsp; T15 &nbsp; · &nbsp; NS4.5</span><span>PoE 2　·　Conquerors of Wraeclast</span><a class="btn" download href="__FILE__">下載篩選器 ↓</a></div>
+<header class="hero flex spread"><div><div class="kicker" id="stamp"></div><h1>地面撿取手冊</h1><p class="lead">通貨全顯，傳奇沿用 NeverSink 4。<br>一般白底看 26E，藍金裝看 NS4.5。切換底材試算可比較三版。</p></div><div class="figure"><small>一般白底門檻</small><b>≥ 26 E</b><small>崇高石，含 26</small></div></header>
 <div id="metrics" class="summary"></div>
-<nav class="tabs" id="tabs"><button data-view="base" aria-pressed="true">底材試算</button><button data-view="unique">傳奇查表</button><button data-view="currency">通貨分層</button><button data-view="guide">圖例與安裝</button></nav>
-<section id="base" class="ground">
+<nav class="tabs" id="tabs"><button data-view="gallery" aria-pressed="true">樣式速覽</button><button data-view="base" aria-pressed="false">底材試算</button><button data-view="unique">傳奇查表</button><button data-view="currency">通貨查表</button><button data-view="guide">圖例與安裝</button></nav>
+<section id="gallery">
+<div class="swatch-bar"><h2>NS4.5　<span class="weak">NeverSink DEFAULT</span></h2><div id="groups" role="group" aria-label="掉落類別"></div></div>
+<div id="samples"></div>
+<p id="samples-note">左上角是小地圖圖示，右上角是篩選器行號。標籤和提示取自本版實際命中規則。字型、遊戲預設色與光柱亮度為示意。</p>
+</section>
+<section id="base" class="ground" hidden>
 <div class="pane"><div class="field"><label>底材名稱 · 中文或英文<input id="search" type="search" placeholder="先祖頭冠、Greatsword…" autocomplete="off"></label><div class="choices" id="choices"></div></div>
 <div class="chips" id="examples"></div><div class="inputs">
 <label>稀有度<select id="rar"><option value="Normal">普通</option><option value="Magic">魔法</option><option value="Rare">稀有</option></select></label>
 <label>物品等級<input id="il" type="number" min="1" max="100" value="81"></label>
 <label>洞數<input id="sock" type="number" min="0" max="3" value="0"></label>
 <label>品質 %<input id="q" type="number" min="0" max="100" value="0"></label></div>
+<div class="states">
+<label>未鑑定階級<select id="tier"><option value="0">無標示</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+<label><input type="checkbox" id="corrupted">已汙染</label>
+<label><input type="checkbox" id="mirrored">鏡像</label>
+</div>
 <div id="demo" aria-live="polite"></div>
-<p class="warn">嚴格門檻也套用未鑑定藍、黃裝的底材。便宜底材仍可能骰出值錢的成品，地面篩選器無法辨別。</p></div>
+<p class="warn">模擬區域等級 79 的地面掉落。未鑑定階級由遊戲標示，無法預知詞綴。只有符合機會石條件的白裝才享有該項保留。</p></div>
 <div class="pane" id="rowdetail"></div>
 </section>
 <section id="unique" class="pane" hidden>
-<div class="flex spread"><h2>傳奇要撿還是分解</h2><span id="ucount" class="muted"></span></div>
-<p class="muted" id="radartime"></p>
-<div class="inputs" style="grid-template-columns:1.55fr 1fr"><label>傳奇或底材名稱<input type="search" id="usearch" placeholder="獵首、重革腰帶、Widowhail…"></label><label>分類<select id="ukind"><option value="">全部</option></select></label></div>
+<div class="flex spread"><h2>傳奇底材查表</h2><span id="ucount" class="muted"></span></div>
+<p class="muted">保留 NS4 原有提示。這裡列出一般未鑑定掉落的可能結果，特殊狀態可能改變標籤。同底有多種傳奇時，撿起鑑定後再查價。</p>
+<label>傳奇或底材名稱<input type="search" id="usearch" placeholder="獵首、重革腰帶、Widowhail…"></label>
 <div class="chips" id="uex"></div>
-<div class="scroll"><table id="uniTable"><thead><tr><th>地上底材</th><th>可能結果 · 各自參考掛價</th><th>怎麼處理</th></tr></thead><tbody id="uresults"></tbody></table></div>
-<p class="warn">灰框只表示「機會石碎片」候選。汙染、特殊版本、額外洞、品質 ≥20% 等情況會提高提示。分解前仍要看實際名稱、數值與 NPC 預覽。沒有任何自動分解或交易。</p></section>
-<section id="currency" class="pane" hidden><h2>全通貨可見</h2><p class="muted">價格只決定顏色、字級、光柱與提示音。單顆、碎片、低價和缺價也保留。手冊只列有交易所報價的名稱。</p>
-<div class="inputs" style="grid-template-columns:2fr 1fr"><label>查通貨<input id="money" type="search" placeholder="崇高石、碎片、Rune…"></label><label>堆疊數量<input type="number" id="stack" min="1" value="1" max="99999"></label></div>
-<div class="scroll"><table><thead><tr><th>名稱</th><th>單顆 E</th><th>該堆疊 E</th><th>模擬地面標籤</th></tr></thead><tbody id="mrows"></tbody></table></div></section>
-<section id="guide" hidden>
-<div class="pane"><h2>安裝、切回與更新</h2><ol><li>遊戲只需要 <a download href="__FILE__">__FILE__</a>。放在 Windows 文件的 <code>My Games\Path of Exile 2</code> 裡，與原本的本機檔並列。請保留 OnlineFilters 資料夾。</li>
-<li>在遊戲「選項 → 介面」重新整理物品篩選器，選 <strong>Ange-T15-Bases-v2</strong>。確認沒有紅字，並確認物品標籤開啟。檔案更新後要在遊戲裡重新載入。目前沒有操作遊戲或切換訂閱。</li>
-<li>切回原本使用的篩選器，即可還原舊顯示方式。若在祭祀套用篩選器，也請留意該介面的標籤。</li>
-<li>工具包內執行 <code>python3 update.py</code>。達四小時會進行一輪抓價、產生檔案、檢查與備份。<code>--now</code> 立即抓價，<code>--rollback</code> 還原上一版。Windows 可用 <code>py -3</code>。需 Python 3.10 以上和系統 curl。沒有安裝背景排程，關閉程式後不會自行喚醒。</li></ol>
-<div id="checks"></div></div><div id="legend" class="legend"></div>
-<details class="pane"><summary>研究來源與規則範圍</summary>
-<p>適用一般交易聯盟，依 <a href="https://pathofexile2.com/en/community/post/24252">遊戲 1.0.1</a>、<a href="https://www.pathofexile.com/item-filter/about">官方語法</a>和<a href="https://pathofexile2.com/en/news/1420">類別變動</a>編寫。每一區塊的條件都要成立，首次命中就停止。門檻僅套用區域等級 65 以上。比對英文 BaseType，這裡另顯示繁中名稱。</p>
-<p>一般底材使用 <a href="https://www.poe2way.com/market/bases">POE2WAY 基底市價</a>普通分頁按物等分組的中位數，包括該組常規洞數。額外洞和品質 21% 起另參考 <a href="https://poe2.mrwproject.com/exceptional/">MrW</a> 未汙染近三日低價即購平均，稀有度未拆分。雙重特徵只在兩組報價都低於 26E 時隱藏。報價缺漏會保留小標籤。E 為崇高石，D 為神聖石。市場參考值與實際成交會有差距。</p>
-<p>通貨依 <a href="https://poe.ninja/poe2/economy">poe.ninja</a> 交易所價格和交易量分級。傳奇以 <a href="https://www.poe2-radar.abrdns.com/data/conquerorsofwraeclast/items.json">Radar</a> 和 <a href="https://exilesmith.com/en/prices/unique-armour">ExileSmith / PoE2Scout</a> 交叉檢查。當同底有多種結果，一律先查全名。只把單一結果、兩邊都支持低價、近期有足夠掛單且未見特殊狀態的傳奇列為碎片候選。</p>
-<p>採用 <a href="https://pathofexile2.com/en/item-filter/nN3jOauR">NeverSink 4 Very Strict</a> 1.0.3b.2026.364.13 的名稱字表與特殊分組。用 <a href="https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2/tree/1.0.3a">1.0.3a</a> 和 <a href="https://www.filterblade.xyz/?game=Poe2">FilterBlade</a> 交叉檢查。<a href="LICENSE-NeverSink.txt">MIT 授權</a>已附在篩選器內。</p>
-<p>其他版本僅作對照。<a href="https://pathofexile2.com/en/item-filter/vpoRlpHJ">Fubgun 1.0.3b</a> 會隱藏部分低價通貨與傳奇。<a href="https://pathofexile2.com/en/item-filter/3r48V1IX">서미누기 2.1.1</a> 在區等 65 後隱藏智慧卷軸。<a href="https://pathofexile2.com/en/item-filter/KYoJRkT1">9SKY 1.0.1a</a> 亦會篩掉增幅石與部分碎片。這些隱藏條件沒有沿用。</p></details>
+<div class="scroll"><table><thead><tr><th>地面標籤</th><th>同底傳奇名稱</th></tr></thead><tbody id="uresults"></tbody></table></div>
 </section>
+<section id="currency" class="pane" hidden>
+<h2>全通貨可見</h2><p class="muted">單顆、碎片、低價與缺價通貨都顯示。下表收錄可對照 NeverSink 原始樣式的例子，堆疊數量會影響部分標籤。</p>
+<div class="inputs" style="grid-template-columns:2fr 1fr"><label>查通貨<input id="money" type="search" placeholder="崇高石、碎片、Rune…"></label><label>堆疊數量<input type="number" id="stack" min="1" value="1" max="99999"></label></div>
+<div class="scroll"><table><thead><tr><th>通貨和交換物</th><th>地面標籤</th><th>提示</th></tr></thead><tbody id="mrows"></tbody></table></div></section>
+<section id="guide" hidden>
+<div class="pane"><h2>安裝、切回與更新</h2><ol>
+<li>將 <a download href="__FILE__">__FILE__</a> 放入 Windows 文件下的 <code>My Games\Path of Exile 2</code>，保留原有檔案與訂閱。</li>
+<li>在遊戲「選項 → 介面」重新整理物品篩選器，選 <strong>__STEM__</strong>。確認沒有載入錯誤，並確認物品標籤開啟。更新後要在遊戲裡重新載入。</li>
+<li>要切回時選 <strong>Ange-T15-Bases-v2</strong> 或原本訂閱的篩選器。</li>
+<li>在工具包目錄執行 <code>python3 update.py</code>，上次行情已滿 4 小時才抓取。這是單次檢查，無背景排程。加 <code>--now</code> 立即更新，<code>--rollback</code> 還原前版，<code>--log</code> 查閱 72 小時日誌。Windows 可用 <code>py -3</code>。把更新後的篩選器複製到遊戲目錄再重新載入。</li>
+</ol><div id="checks"></div></div>
+<div class="legend">
+<div class="card"><b>通貨與斷片</b><p>紅星白底優先。裂痕與幻像斷片用風箏圖示，依堆疊改變標記。低價、小堆疊也保留。</p></div>
+<div class="card"><b>一般與特殊白底</b><p>粉框黃菱形為市價達標。綠框為機會石白底，包含重革腰帶與實用腰帶。額外洞數與高品質保留原生特殊樣式。</p></div>
+<div class="card"><b>藍金裝與傳奇</b><p>保留 NS5 顯示的藍金裝。NS4 多出的藍金裝中，優先留物等 81 以上與原有高階未鑑定提示。傳奇全顯，不另外分級。</p></div>
+</div>
+<details class="pane"><summary>研究來源與規則範圍</summary>
+<p>使用 <a href="__NSURL__">NeverSink 1.0.3b.2026.364.17 DEFAULT</a> 的兩個訂閱版本快照。三版比較採用相同的未鑑定條件，訂閱更新後可能與快照不同。晚期地圖中一般換界石從 T13 顯示，特殊換界石沿用原有規則。</p>
+<p>區域等級 65 以上，未汙染、非鏡像的一般白底套用 26E。低於門檻會蓋過原本 NS5 的白底顯示。機會石、特殊底材、遊戲強制顯示等優先。沒有對應報價時沿用 NS4。</p>
+<p><a href="https://www.poe2way.com/market/bases">POE2WAY 基底市價</a>提供一般白底各物等帶的中位掛價。<a href="https://poe2.mrwproject.com/exceptional/">MrW</a> 提供額外洞與品質 21% 以上的低價掛單平均。兩項特殊條件同時出現時，僅當兩個報價都低於門檻且未受特例保護才隱藏。掛價無法保證成交。</p>
+</details></section>
 <footer class="flex spread"><nav class="flex"><a href="Update-history.html">72 小時日誌</a><a href="Thresholds-26E.csv">本版逐項判定 CSV</a><a href="Latest-changes.csv">最近行情變化</a></nav><span>本機模擬 · 不等同遊戲實際效果</span></footer>
 <noscript>請開啟 JavaScript 或下載判定表查看。</noscript></main>
 <script>
 const d=__PAYLOAD__;
 const $=id=>document.getElementById(id),esc=t=>String(t??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c])),fmt=x=>x==null?'—':Number(x).toLocaleString('zh-TW',{maximumFractionDigits:4}),low=x=>String(x).toLowerCase().replace(/[\s·-]/g,''),normal=['<75','75-79','80','81','82','83+'];
-const keys={hide:'隱藏',missing:'缺價保留',base:'達標底材',thin:'達標待核對',premium:'優先底材',inspect:'特別查價',appraise:'撿起鑑定',possible:'鑑定再估',quiet:'低調顯示',potential:'同底可能高價',multi:'多種傳奇',chase:'高價候選',value:'優先查價',roll:'看數值',shard:'機會石碎片候選',check:'一般查價',divine:'高價通貨',jackpot:'最高優先',trade:'交易通貨',bulk:'湊量',gold:'金幣',small:'小額',route:'進度與鑰匙',jewel:'珠寶寶石',unknown:'新物品待查'};
-const hints={potential:'先撿，鑑定後查全名',multi:'同底多種，勿直接拆',chase:'優先查同版本與行情',value:'查價再決定是否上架',roll:'數值可能改變售價',shard:'缺碎片才撿，分解前複查',check:'查全名、數值與版本'};
+const keys={hide:'隱藏',base:'白底達標',chance:'機會石白底',special:'特殊底材',unique:'NS4 傳奇',native:'顯示'};
 const obs=(v,op,t)=>op==='partial'?t.some(x=>String(v).includes(x)):Array.isArray(t)?t.includes(v):op==='>='?v>=t:op==='<='?v<=t:op==='>'?v>t:op==='<'?v<t:v===t;
-function play(cl,b,l,s,q,r='Normal',stack=1,gem=0){
- const x={Class:cl,BaseType:b,AreaLevel:79,ItemLevel:l,Sockets:s,Quality:q,Rarity:r,StackSize:stack,GemLevel:gem};
- return d.conditions.find(([kind,line,conds])=>conds.every(([k,op,t])=>obs(x[k]??(typeof t==='boolean'?false:0),op,t)));
+function play(x,edition='4.5'){
+ const label={};
+ for(const [kind,line,ids,cont,tag] of d.editions[edition]){
+  const match=ids.every(i=>{const [k,op,t]=d.pool[i];return k!=='HasExplicitMod' && obs(x[k]??(typeof t==='boolean'?false:0),op,t)});
+  if(!match)continue;
+  if(edition==='4.5')Object.assign(label,d.labels[line]||{});
+  if(!cont)return {kind,line,tag,label:kind==='hide'?null:label};
+ }
+ throw Error('無匹配規則')
 }
-function badge(kind,text,rar='Normal',sm=false){
+const tones={
+ Red:['紅','#ff3636'],White:['白','#f8f8f8'],Blue:['藍','#4283ff'],Yellow:['黃','#ffdf38'],
+ Green:['綠','#66eb52'],Cyan:['青','#2df3e6'],Orange:['橘','#ff8c28'],Purple:['紫','#ba59ff'],
+ Brown:['棕','#d68c59'],Pink:['粉紅','#ff64be'],Grey:['灰','#b5b9b7']
+};
+const forms={
+ Star:['星','10,0 12.7,6.6 20,7.3 14.4,12.1 16.1,19.6 10,15.6 3.9,19.6 5.5,12.1 0,7.3 7.3,6.6'],
+ Diamond:['菱形','10,0 18,10 10,20 2,10'], Circle:['圓形',null], Square:['方塊','2,2 18,2 18,18 2,18'],
+ Pentagon:['五角形','10,0 20,7 16,19 4,19 0,7'], Hexagon:['六角形','10,0 19,5 19,15 10,20 1,15 1,5'],
+ Kite:['風箏','10,0 18,6 10,20 2,6'], Triangle:['三角形','10,1 20,18 0,18'],
+ Cross:['十字','7,0 13,0 13,7 20,7 20,13 13,13 13,20 7,20 7,13 0,13 0,7 7,7'],
+ UpsideDownHouse:['倒屋形','2,1 18,1 18,11 10,20 2,11']
+};
+function marker(value){
+ if(!value)return '';
+ const [s,c,f]=value.split(' '),size=[22,18,14][+s],shape=forms[f];
+ const name=tones[c][0]+'色'+shape[0],body=shape[1]?'<polygon points="'+shape[1]+'"/>':'<circle cx="10" cy="10" r="9"/>';
+ return '<span class="map-mark" role="img" aria-label="'+name+'" title="'+name+'"><svg width="'+size+'" height="'+size+'" viewBox="-1 -1 22 22" fill="'+tones[c][1]+'" stroke="#ffffff8c" stroke-width=".8">'+body+'</svg></span>'
+}
+function info(a){
+ if(!a)return '地面不顯示';
+ const [beam,temp]=(a.PlayEffect||'').split(' '),[sound,volume]=(a.PlayAlertSound||'').split(' ');
+ return [beam?tones[beam][0]+'色'+(temp?'短':'')+'光柱':'無光柱',sound?'提示音 '+sound+' · 音量 '+volume:'無額外提示音'].join('　／　')
+}
+function color(value,defaultColor){
+ if(!value)return defaultColor;
+ const [r,g,b,a=255]=value.split(' ').map(Number);
+ return 'rgba('+[r,g,b,a/255].join(',')+')'
+}
+function badge(kind,text,rar,sm,a){
  if(kind==='hide')return '<span class="off">隱藏　'+esc(text)+'</span>';
- const [size,fg,bg,bd]=d.palette[kind],f=fg||({Normal:'245 244 230',Magic:'158 175 255',Rare:'255 246 151'}[rar]);
- return '<span class="loot" style="--fg:rgb('+f+');--bg:rgb('+bg+');--bd:'+(bd?'rgb('+bd+')':'transparent')+';--sz:'+Math.round(size*(sm?.48:.67))+'px">'+esc(text)+'</span>'
+ const f=color(a.SetTextColor,({Normal:'#c8c8c8',Magic:'#8888ff',Rare:'#ffff77',Unique:'#bc6025'})[rar]);
+ const bg=color(a.SetBackgroundColor,'rgba(0,0,0,.88)'),bd=color(a.SetBorderColor,'transparent');
+ return '<span class="loot'+(sm?' compact':'')+'" style="--fg:'+f+';--bg:'+bg+';--bd:'+bd+';--sz:'+Math.round((a.SetFontSize||32)*(sm ? 0.46 : 0.63))+'px">'+esc(text)+'</span>'
+}
+function effectLine(a){
+ return a?'<div class="effect-line">'+marker(a.MinimapIcon)+info(a)+'</div>':''
+}
+function scene(hit,name,rar){
+ const {kind,line,label}=hit,a=label||{},[beam,temp]=(a.PlayEffect||'').split(' ');
+ const glow=beam?'<i aria-hidden="true" class="beam'+(temp?' temp':'')+'" style="--beam:'+tones[beam][1]+'"></i>':'';
+ return '<div class="scene">'+glow+marker(a.MinimapIcon)+'<span class="ref">L'+line+'</span>'+badge(kind,name,rar,false,label)+'</div>'
+}
+function samples(group){
+ for(const b of $('groups').children)b.setAttribute('aria-pressed',String(b.textContent===group));
+ $('samples').innerHTML=d.examples.filter(e=>e.group===group).map(e=>{
+  const hit=play(e.drop);
+  let tip=keys[hit.kind];
+  if(group==='地圖與寶石')tip=e.base==='Waystone'?'換界石':e.base==='Quest Item'?'任務物品':e.base.includes('Tablet')?'碑牌':e.base.includes('Ruby')?'珠寶':'未切割寶石';
+  if(group==='通貨')tip=e.base==='Gold'?'金幣':e.base.includes('Splinter')?'斷片堆疊':'通貨';
+  return '<article class="sample">'+scene(hit,e.name,e.rarity)+'<div class="advice"><div class="flex spread"><b>'+esc(tip)+'</b><span>'+esc(e.description)+'</span></div><small>'+info(hit.label)+'</small></div></article>'
+ }).join('');
+}
+function showGallery(){
+ const cats=[...new Set(d.examples.map(e=>e.group))];
+ chips('groups',cats.map(k=>[k,k]),samples);
+ samples(cats[0]);
 }
 function chips(id,items,call){for(const [n,key]of items){const b=document.createElement('button');b.textContent=n;b.onclick=()=>call(key);$(id).append(b)}}
 function num(id,def=0){const a=$(id);return a.value===''?def:Math.max(+a.min,Math.min(+a.max,Math.floor(+a.value)||0))}
 function setView(k){for(let b of $('tabs').children){const yes=k===b.dataset.view;b.setAttribute('aria-pressed',String(yes));$(b.dataset.view).hidden=!yes}if(k==='unique')uni();if(k==='currency')money()}
 $('tabs').onclick=e=>{if(e.target.dataset.view)setView(e.target.dataset.view)};
 $('stamp').textContent='行情擷取　'+d.date+'　UTC+8';
-$('metrics').innerHTML=[[d.gear.length,'種底材'],[d.gear.filter(r=>r[6]['82']?.[0]>=26).length,'種 82 一般達標'],[d.uni.length,'種傳奇底材'],[d.money.length,'筆交易所行情']].map(([k,v])=>'<span><strong>'+k+'</strong>'+v+'</span>').join('');
+$('metrics').innerHTML=[[d.gear.length,'種底材'],[d.gear.filter(r=>r[6]['82']?.[2]==='base').length,'種物等 82 達標白底'],[d.uni.length,'種傳奇底材'],[d.money.length,'種通貨與交換物範例']].map(([k,v])=>'<span><strong>'+k+'</strong>'+v+'</span>').join('');
 let sel;
 const get=b=>d.gear.find(z=>z[0]===b);
-function select(b,reset=false){sel=get(b);if(!sel)return;$('choices').innerHTML='';$('search').value=sel[1];if(reset){$('sock').value=0;$('q').value=0;$('il').value=81;$('rar').value='Normal'}$('sock').max=sel[3]?sel[3]+1:0;$('sock').value=num('sock');draw()}
+function select(b,reset=false){
+ sel=get(b);if(!sel)return;
+ $('choices').innerHTML='';$('search').value=sel[1];
+ if(reset){
+  $('sock').value=0;$('q').value=0;$('il').value=81;$('rar').value='Normal';$('tier').value=0;
+  $('mirrored').checked=$('corrupted').checked=false;
+ }
+ $('sock').max=sel[3]?sel[3]+1:0;$('sock').value=num('sock');draw()
+}
 function search(){
  let q=low($('search').value.trim()),a=d.gear.filter(z=>low(z[0]+' '+z[1]).includes(q)),exact=a.find(r=>[low(r[0]),low(r[1])].includes(q));
  $('choices').innerHTML='';
@@ -82,45 +200,77 @@ function search(){
 }
 $('search').oninput=search;$('search').onfocus=()=>$('search').select();$('search').onkeydown=e=>{if(e.key==='Enter')$('choices').querySelector('button')?.click();if(e.key==='Escape')select(sel[0])};
 $('search').onblur=()=>{if(!$('choices').contains(document.activeElement))setTimeout(()=>{if(!$('choices').contains(document.activeElement))select(sel[0])},100)};
-for(let id of ['sock','q','il','rar']){$(id).oninput=draw;if(id!=='rar')$(id).onchange=()=>{$(id).value=num(id,id==='il'?81:0);draw()}}
-chips('examples',['Greatsword','Ancestral Tiara','Warmonger Bow','Gold Amulet','Dueling Wand','Vile Robe'].map(k=>[get(k)[1],k]),b=>select(b,true));
-const band=i=>i<75?'<75':i<80?'75-79':i>82?'83+':String(i),dir=n=>n==null?'—':(n>0?'+':'')+fmt(n)+'%';
+for(let id of ['sock','q','il','rar','tier','mirrored','corrupted']){
+ $(id).oninput=draw;
+ if(['sock','q','il'].includes(id))$(id).onchange=()=>{$(id).value=num(id,id==='il'?81:0);draw()}
+}
+chips('examples',['Heavy Belt','Utility Belt','Warmonger Bow','Ancestral Tiara','Gold Amulet','Greatsword','Amethyst Ring'].map(k=>[get(k)[1],k]),b=>select(b,true));
+const band=i=>i<75?'<75':i<80?'75-79':i>82?'83+':String(i);
+const dir=n=>n==null?'—':(n>0?'+':'')+fmt(n)+'%';
+function explanation(hit,x,targets,prices){
+ if(hit.kind==='chance')return '只保留合資格的機會石白底，不受 26E 限制。';
+ if(x.Rarity!=='Normal')return '依稀有度、底材名稱、物等與未鑑定階級套用 NS4.5。白底報價不參與判斷。';
+ if(x.Mirrored||x.Corrupted)return '已汙染或鏡像的物品沿用原始規則，沒有套用白底價格。';
+ if(hit.tag.startsWith('ange26/')){
+  if(targets.length===2)return '洞數與品質兩組報價均低於 26E。';
+  return hit.kind==='hide'?'這一組的一般白底低於 26E。':'這一組的一般白底達到 26E。';
+ }
+ if(hit.tag.startsWith('endgame->normalcraft->economy/'))return '沿用 NS4 的製作底材提示。市價達標或缺少適用報價。';
+ if(hit.kind==='special')return '符合 NeverSink 的特殊底材、額外洞或高品質規則，保留原生提示。';
+ if(targets.some(k=>!prices[k]))return '這組沒有適用報價，依 NS4 原規則判斷。';
+ return '沿用 NeverSink 的原始規則。'
+}
 function draw(){
  const [b,t,cl,cap,drop,size,prices]=sel,il=num('il',81),s=num('sock'),q=num('q'),rar=$('rar').value;
- const [kind,line]=play(cl,b,il,s,q,rar),tier=il>=82?'82':il>=79?'79':'',extra=cap&&s>cap,quality=q>=21;
- const targets=extra&&quality?['s'+tier,'q'+tier]:[extra?'s'+tier:quality?'q'+tier:band(il)];
- const z=targets.length===1?prices[targets[0]]:null,desc=extra&&quality?'兩項特徵分開查價':extra?'額外洞組':quality?'品質 21%+ 組':'一般底材組';
- const phrase=targets.length>1?'兩個報價都低於 26E 才隱藏，不合計價格。':!z?'這個條件缺少報價，保留查價。':z[0]<26?'低於 26E，地面隱藏。':z[2]==='thin'?'達 26E，樣本偏少、價格分散或報價較早，需複查。':'達 26E，撿起後對照市場。';
- $('demo').innerHTML='<div class="mat">'+badge(kind,t,rar)+'</div><h2>'+keys[kind]+'</h2><div class="quote">'+(z?fmt(z[0])+' E':targets.length>1?'雙重特徵':'無單獨報價')+'</div><p>'+esc(phrase)+'</p><div class="rule">'+desc+'　·　檔案第 '+line+' 行</div><small>一般 T15 區域模型，未汙染、未鏡像。'+(rar!=='Normal'?'以底材判斷是否顯示，這個價格不代表藍黃成品。':'')+'</small>';
- function row(k,label,v){const a=prices[k],n=a?.[0];return '<tr class="'+(targets.includes(k)?'active':'')+'"><td><button data-key="'+esc(k)+'">'+esc(label)+'</button></td><td>'+(a?fmt(n)+' E':'—')+'</td><td>'+(a?fmt(a[1]):'—')+'</td><td class="'+(!a||a[2]==='thin'?'weak':n<26?'no':'yes')+'">'+(a?keys[a[2]]:'缺價保留')+'</td><td>'+dir(a?.[5])+'</td></tr>'}
+ $('tier').disabled=rar==='Normal';
+ const tier=$('tier').disabled?0:+$('tier').value;
+ const x={Class:cl,BaseType:b,ItemLevel:il,AreaLevel:79,Quality:q,Sockets:s,Rarity:rar,Width:size[0],Height:size[1],UnidentifiedItemTier:tier,Mirrored:$('mirrored').checked,Corrupted:$('corrupted').checked,StackSize:1};
+ const hit=play(x),lg=il>=82?'82':il>=79?'79':'',extra=cap&&s>cap,quality=q>=21;
+ const targets=extra&&quality?['s'+lg,'q'+lg]:[extra?'s'+lg:quality?'q'+lg:band(il)];
+ const price=targets.map(k=>prices[k]?fmt(prices[k][0])+' E':'缺價').join(' ／ ');
+ const compare=['4','4.5','5'].map(n=>{
+  const visible=play(x,n).kind!=='hide';
+  return '<span>NS'+n+'<b class="'+(visible?'yes':'no')+'">'+(visible?'顯示':'隱藏')+'</b></span>'
+ }).join('');
+ const canPrice=rar==='Normal'&&!x.Corrupted&&!x.Mirrored&&hit.kind!=='chance';
+ $('demo').innerHTML=scene(hit,t,rar)+effectLine(hit.label)+'<div class="compare">'+compare+'</div><h2>'+keys[hit.kind]+'</h2>'+
+  (canPrice?'<div class="quote">'+esc(price)+'</div>':'')+'<p>'+esc(explanation(hit,x,targets,prices))+'</p><div class="rule">L'+hit.line+'　'+esc(hit.tag)+'</div>';
+ function row(k,label){
+  const a=prices[k],n=a?.[0],which=a?.[2],display=({hide:'隱藏',chance:'機會石',exotic:'特殊保留',exceptional:'特殊保留',base:'顯示'})[which]||'依 NS4';
+  return '<tr class="'+(targets.includes(k)?'active':'')+'"><td><button data-key="'+esc(k)+'">'+esc(label)+'</button></td><td>'+fmt(n)+'</td><td>'+fmt(a?.[1])+'</td><td class="'+(which==='hide'?'no':'yes')+'">'+display+'</td><td>'+dir(a?.[3])+'</td></tr>'
+ }
  let html='<div class="flex spread"><h2>'+esc(t)+'</h2><span class="pill">'+esc(cl)+'</span></div><small>'+esc(b)+'　·　占格 '+size.join('×')+'　·　掉落等級 '+drop.join(' / ')+'</small>';
- const tab=body=>'<div class="scroll"><table class="joint"><thead><tr><th>物等</th><th>市價</th><th>掛單</th><th>處理</th><th>變動</th></tr></thead><tbody>'+body+'</tbody></table></div>';
- html+='<h3>一般底材'+(cap?'　0–'+cap+' 洞':'')+'</h3>'+tab(normal.map(k=>row(k,k)).join(''))+'<small>POE2WAY · '+d.asOf+' 中位價。變動為零洞最近 3 筆對前 3 筆的中位數變化，按 E 計。點選物等可試算。</small>';
- if(cap)html+='<h3>額外洞與高品質</h3>'+tab(['s79','s82','q79','q82'].map(k=>row(k,(k[0]==='s'?(cap+1)+' 洞':'21%+')+' · '+(k.endsWith('82')?'82+':'79–81'))).join(''))+'<small>MrW 近三日低價掛單平均，未拆分稀有度。變動為網站 7 日 D 計價變動。</small>';
+ const tab=body=>'<div class="scroll"><table class="joint"><thead><tr><th>物等</th><th>市價 E</th><th>掛單</th><th>普通白底</th><th>變動</th></tr></thead><tbody>'+body+'</tbody></table></div>';
+ html+='<h3>一般白底'+(cap?'　0–'+cap+' 洞':'')+'</h3>'+tab(normal.map(k=>row(k,k)).join(''))+'<small>POE2WAY · '+d.asOf+' 中位掛價。變動比較零洞最近 3 筆與前 3 筆的中位數，以 E 計。點物等可試算。</small>';
+ if(cap)html+='<h3>額外洞與高品質白底</h3>'+tab(['s79','s82','q79','q82'].map(k=>row(k,(k[0]==='s'?(cap+1)+' 洞':'21%+')+' · '+(k.endsWith('82')?'82+':'79–81'))).join(''))+'<small>MrW 低價掛單平均。變動以神聖石計算近 7 日。表格用 21% 及額外一洞各自判斷，特殊條件的實際結果以試算為準。</small>';
  $('rowdetail').innerHTML=html;
- $('rowdetail').onclick=e=>{const k=e.target.dataset.key;if(!k)return;let a=normal.includes(k);$('il').value=a?({'<75':74,'75-79':79,'83+':83}[k]||k):k.endsWith('82')?82:81;$('sock').value=k.startsWith('s')?cap+1:0;$('q').value=k.startsWith('q')?21:0;draw()};
+ $('rowdetail').onclick=e=>{
+  const k=e.target.dataset.key;if(!k)return;
+  const plain=normal.includes(k);
+  $('il').value=plain?({'<75':74,'75-79':79,'83+':83}[k]||k):k.endsWith('82')?82:81;
+  $('sock').value=!plain&&k.startsWith('s')?cap+1:0;
+  $('q').value=!plain&&k.startsWith('q')?21:0;
+  draw()
+ }
 }
-select('Greatsword',true);
-for(const k of Object.keys(hints))$('ukind').add(new Option(keys[k],k));
-$('radartime').textContent='Radar 最近更新 '+d.radar+'（UTC+8）。D 為神聖石，數字是單一結果的未汙染參考價，並非未鑑定掉落的保證價格。';
+showGallery();select('Warmonger Bow',true);
 function uni(){
- const a=low($('usearch').value.trim()),k=$('ukind').value;
- let raw=d.uni.filter(([en,zh,kind,v])=>(!k||kind===k)&&low([en,zh,...v.flatMap(x=>x.slice(0,2))].join(' ')).includes(a));
- raw.sort((x,y)=>Object.keys(hints).indexOf(x[2])-Object.keys(hints).indexOf(y[2])||x[0].localeCompare(y[0]));
- $('ucount').textContent=raw.length+' / '+d.uni.length+' 種底材';
- $('uresults').innerHTML=raw.map(([b,zh,kind,v,line])=>'<tr><td>'+badge(kind,zh,'Normal',true)+'<small>'+esc(b)+' · L'+line+'</small></td><td>'+v.map(([en,tw,price,n])=>'<div>'+esc(tw||en)+' <span class="weak">'+(price==null?'缺價':fmt(price)+' D')+'</span><small>'+esc(en)+(n==null?'':' · '+fmt(n)+' 掛')+'</small></div>').join('')+'</td><td>'+keys[kind]+'<small>'+hints[kind]+'</small></td></tr>').join('')||'<tr><td colspan="3">查無結果，未列出的傳奇仍會顯示。</td></tr>';
+ const a=low($('usearch').value.trim());
+ const rows=d.uni.filter(([en,zh,v])=>low([en,zh,...v.flat()].join(' ')).includes(a));
+ $('ucount').textContent=rows.length+' / '+d.uni.length+' 種底材';
+ $('uresults').innerHTML=rows.map(([b,zh,v,line])=>'<tr><td>'+badge('unique',zh,'Unique',true,d.labels[line])+effectLine(d.labels[line])+'<small>'+esc(b)+' · L'+line+'</small></td><td>'+v.map(([en,tw])=>'<div>'+esc(tw||en)+(tw?' <small>'+esc(en)+'</small>':'')+'</div>').join('')+'</td></tr>').join('')||'<tr><td colspan="2">未收錄這個名稱。新傳奇也會顯示。</td></tr>';
 }
-chips('uex',['重革腰帶','實用腰帶','粗製弓','刺棘寶甲','獵首','魔血'].map(k=>[k,k]).concat([['清除','']]),q=>{$('usearch').value=q;$('ukind').value='';uni()});
-$('usearch').oninput=$('ukind').onchange=uni;
+chips('uex',['重革腰帶','實用腰帶','粗製弓','獵首','紫晶戒指'].map(k=>[k,k]).concat([['清除','']]),q=>{$('usearch').value=q;uni()});
+$('usearch').oninput=uni;
 function money(){
- const q=low($('money').value.trim()),n=num('stack',1);
- $('mrows').innerHTML=d.money.filter(z=>low(z[0]+z[1]).includes(q)).map(([name,t,b,c,price,gem])=>{
- const [kind]=play(c,b,80,0,0,'Normal',n,gem);return '<tr><td>'+esc(t||name)+'<small>'+esc(name)+'</small></td><td>'+fmt(price)+'</td><td>'+fmt(price==null?null:n*price)+'</td><td>'+badge(kind,keys[kind],'Normal',true)+'</td></tr>'
- }).join('')||'<tr><td colspan="4">這裡沒有報價。缺價通貨也會顯示。</td></tr>';
+ const a=low($('money').value.trim()),n=num('stack',1);
+ const rows=d.money.filter(([name,zh])=>low(name+' '+zh).includes(a));
+ $('mrows').innerHTML=rows.map(([name,zh,base,cl,level])=>{
+  const hit=play({BaseType:base,Class:cl,ItemLevel:80,AreaLevel:79,StackSize:n,GemLevel:level,Rarity:'Normal'});
+  return '<tr><td>'+esc(zh||name)+(zh?'<small>'+esc(name)+'</small>':'')+'</td><td>'+badge(hit.kind,zh||name,'Normal',true,hit.label)+'</td><td>'+effectLine(hit.label)+'<small>L'+hit.line+'</small></td></tr>'
+ }).join('')||'<tr><td colspan="3">查無樣式範例。未列出的通貨仍會顯示。</td></tr>';
 }
 $('money').oninput=$('stack').oninput=money;
-let legend=[['jackpot','第一時間撿。只為最高價通貨使用較強提示音。'],['divine','先拿高價通貨與特殊鑰匙。'],['trade','可交易的中價通貨。低價單顆仍有小字，堆疊足量可能升級。'],['premium','青色大六角。優先撿高價白底，核對物等、品質和洞數。'],['base','青框。市價達 26E，白底可比價上架。'],['thin','細青框。價格過線但下緣偏低或掛單不穩。'],['appraise','藍框。先鑑定，再看詞綴。未鑑定時沒有成品估價。'],['potential','紫星。同底可能有大獎，必撿查全名。'],['multi','紫鑽。同底可能有多種傳奇，撿起確認。'],['chase','粉星。高價候選，注意普通、特殊及汙染版本。'],['roll','橙鑽。數值會影響售價，如粗製弓的箭袋加成。'],['shard','灰框小銅字。缺機會石碎片才考慮，分解前查看實物。'],['value','橙星。部分有價值或具特殊狀態，撿起複查。'],['check','橙圈。其餘傳奇保留，不直接判定只值碎片。'],['missing','小灰框。當前沒有同條件市價，視情況撿起。'],['route','綠方塊。進度與地圖相關物品。'],['jewel','紫圈。珠寶與技能寶石另查。'],['small','低價通貨保留小字，不加尖銳提示音。']];
-$('legend').innerHTML=legend.map(([k,text])=>'<div class="card">'+badge(k,keys[k],'Normal',true)+'<p>'+text+'</p></div>').join('');
 const counts=d.checked;
-$('checks').innerHTML='<p class="warn">本版以自製離線比對器驗證 '+fmt(counts.total)+' 個案例，'+counts.reachable+' 個區塊可命中。沒有使用遊戲編譯器，也未驗收遊戲中的音量、密度或字型。</p>';
+$('checks').innerHTML='<p class="warn">已離線回放 '+fmt(counts.total)+' 個案例，全部 '+counts.priceBlocks+' 條白底行情規則均有命中。這裡模擬的是未鑑定掉落。實際音量、畫面與遊戲載入仍需在客戶端確認。</p>';
 </script></body></html>

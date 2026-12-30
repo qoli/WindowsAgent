@@ -5,15 +5,16 @@ import io
 from datetime import datetime, timezone
 
 from market import CAT as C
-from policy import SPECIAL, price_kind
+from policy import SPECIAL, signal
 from sources import BANDS
 
 NAMES = {
-    "missing": "查價 · 無報價",
-    "hide": "隱藏",
-    "premium": "顯示 · 優先",
-    "base": "顯示 · 達標",
-    "thin": "顯示 · 待核對",
+    "native": "依 NS4 原規則",
+    "hide": "白底隱藏",
+    "base": "白底顯示",
+    "chance": "機會石白底保留",
+    "exotic": "NS4 特殊底材保留",
+    "exceptional": "NS4 特殊洞數保留",
 }
 
 
@@ -24,7 +25,7 @@ def decision_list(m):
             if tag in SPECIAL and not cap:
                 continue
             d = m["normal" if tag in BANDS else "exceptional"].get(name, {}).get(tag)
-            yield name, kind, tag, price_kind(d, tag), d
+            yield name, kind, tag, signal(name, tag, d), d
 
 
 def price_csv(m):
@@ -38,7 +39,7 @@ def price_csv(m):
             "物等",
             "條件",
             "掛價 E",
-            "26E 規則",
+            "未汙染、非鏡像普通白底 · 26E 判斷",
             "樣本掛單數",
             "下四分位 E",
             "上四分位 E",
@@ -57,7 +58,7 @@ def price_csv(m):
         s = (
             ("常規 " + str(cap) + " 洞以內" if cap else "一般")
             if k in BANDS
-            else "品質 ≥21%"
+            else "品質 21% 組（特殊規則優先）"
             if k[0] == "q"
             else str(cap + 1) + " 洞以上"
         )

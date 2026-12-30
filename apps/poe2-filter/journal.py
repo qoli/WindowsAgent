@@ -103,7 +103,7 @@ def category(exc):
         ("unreachable", "RULE_SHADOW"),
         ("shadowed", "RULE_SHADOW"),
         ("SFTP", "PC_SFTP"),
-        ("Windows v2 differs", "PC_EDITED"),
+        ("Windows NS4.5 differs", "PC_EDITED"),
         ("read-back", "READBACK"),
         ("no previous", "NO_BACKUP"),
         ("clock", "CLOCK"),

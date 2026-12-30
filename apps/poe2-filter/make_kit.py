@@ -7,11 +7,14 @@ from pathlib import Path
 from build import ROOT, TARGET
 from journal import HTML, history_page
 from market import require
+from neversink import input_name
 from update import atomic, package, read_set, replace_set, validate_set
 
 # Never glob a working kit. Logs, local comparisons and previous versions are private.
 RESOURCES = (
     "README.md",
+    input_name(4),
+    input_name(5),
     "LICENSE-NeverSink.txt",
     "catalog.json",
     "layout.html",
@@ -21,6 +24,7 @@ RESOURCES = (
     "guide.py",
     "journal.py",
     "market.py",
+    "neversink.py",
     "pc_transfer.py",
     "policy.py",
     "sources.py",

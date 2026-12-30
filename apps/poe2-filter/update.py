@@ -17,7 +17,8 @@ from build import ROOT, TARGET, generate
 from guide import render
 from journal import Journal, inspect_log, iso
 from market import require
-from policy import FLOOR, unique_groups
+from neversink import VERSION, REVISION
+from policy import FLOOR
 from sources import check_snapshot, obtain
 from tables import NAMES, decision_list, price_csv
 from verify import verify
@@ -69,8 +70,8 @@ def delta(old, new):
     writer.writerow(["BaseType", "組別", "之前 E", "現在 E", "之前提示", "目前提示"])
     counts = dict(crossedUp=0, crossedDown=0, newQuotes=0, withdrawn=0, otherChanges=0)
     for key in sorted(set(after) | set(before)):
-        a, v = before.get(key, ("missing", None))
-        b, w = after.get(key, ("missing", None))
+        a, v = before.get(key, ("native", None))
+        b, w = after.get(key, ("native", None))
         if a == b and v == w:
             continue
         row = (
@@ -79,9 +80,9 @@ def delta(old, new):
             else "withdrawn"
             if w is None
             else "crossedUp"
-            if v < FLOOR <= w
+            if a == "hide" and b == "base" and v < FLOOR <= w
             else "crossedDown"
-            if w < FLOOR <= v
+            if a == "base" and b == "hide" and w < FLOOR <= v
             else "otherChanges"
         )
         counts[row] += 1
@@ -106,8 +107,10 @@ def package(m, old=None, mode="initial"):
         nextDue=stamp(m["ts"] + INTERVAL),
         normalGroups=sum(map(len, m["normal"].values())),
         specialGroups=sum(map(len, m["exceptional"].values())),
-        exchange=len(m["prices"]),
-        uniqueGroups={k: len(v) for k, v in unique_groups(m).items()},
+        upstream=VERSION,
+        revision=REVISION,
+        strictness="NS4.5",
+        whiteOnly=True,
         filterSHA256=sha(body),
         matrix=change,
         validation=checks,
@@ -148,7 +151,9 @@ def validate_set(files):
     require(set(files) == set(LIVE), "incomplete managed edition")
     m = json.loads(files["market.json"])
     metadata = json.loads(files["Last-update.json"])
-    require(sha(files[TARGET]) == metadata["filterSHA256"], "v2 was edited manually; preserving it")
+    require(
+        sha(files[TARGET]) == metadata["filterSHA256"], "NS4.5 was edited manually; preserving it"
+    )
     require(files[TARGET] == generate(m).encode("utf-8"), "snapshot and filter differ")
     return m
 
@@ -225,7 +230,7 @@ def run(root=ROOT, mode="due", fetch=obtain, now=None, notify=None):
         data = check_snapshot(fetch(notify=notify) if fetch is obtain else fetch())
         require(data["ts"] >= at and data["ts"] > m["ts"], "stale fetch timestamp")
         require(
-            data["asOf"] >= m["asOf"] and data["latest"] >= m["latest"],
+            data["asOf"] >= m["asOf"],
             "origin rolled back to an older report",
         )
     if notify:
@@ -235,7 +240,7 @@ def run(root=ROOT, mode="due", fetch=obtain, now=None, notify=None):
     require(read_set(root) == current, "file changed during market fetch")
     if notify:
         stats = json.loads(new["Last-update.json"])["validation"]
-        notify("validated", tests=stats["total"], blocks=stats["reachable"])
+        notify("validated", tests=stats["total"], blocks=stats["blocks"])
         notify("stage", name="replace")
     replace_set(back, current, saved)
     try:
@@ -275,7 +280,7 @@ def dispatch(root, mode="due", pc=False, fetch=obtain, transport=None, now=None)
                     from pc_transfer import transfer as transport
                 stats = verify(body[TARGET].decode(), m)
                 if res["status"] == "not due":
-                    journal.event("validated", tests=stats["total"], blocks=stats["reachable"])
+                    journal.event("validated", tests=stats["total"], blocks=stats["blocks"])
                 older = read_set(root / "previous")
                 allowed = []
                 if older:
@@ -287,7 +292,7 @@ def dispatch(root, mode="due", pc=False, fetch=obtain, transport=None, now=None)
                     in (
                         "already verified",
                         "new file verified",
-                        "managed v2 replaced and verified",
+                        "managed NS4.5 replaced and verified",
                     ),
                     "PC read-back incomplete",
                 )
@@ -307,7 +312,7 @@ def main():
         group.add_argument("--" + switch, dest="mode", action="store_const", const=switch)
     parser.set_defaults(mode="due")
     parser.add_argument(
-        "--pc", action="store_true", help="Copy only the validated v2 using POE2_FILTER_SFTP"
+        "--pc", action="store_true", help="Copy only the validated NS4.5 using POE2_FILTER_SFTP"
     )
     args = parser.parse_args()
     if args.pc and args.mode in ("status", "log"):

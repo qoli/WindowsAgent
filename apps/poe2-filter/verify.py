@@ -1,16 +1,16 @@
-"""Offline grammar subset and first-match tests. Does not run the game."""
+"""Offline parser, order checks and replays for the particular PoE2 DEFAULT releases."""
 
 import json
 import operator
 import re
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import lru_cache
 from itertools import product
-from pathlib import Path
 
+import neversink as ns
 from build import TARGET, generate
 from market import CAT, ROOT, require
-from policy import FLOOR, unique_groups
 
 OPS = {
     "": operator.eq,
@@ -40,141 +40,139 @@ NUM = {
     "Quality",
     "WaystoneTier",
     "GemLevel",
+    "Width",
+    "Height",
+    "BaseArmour",
+    "BaseEvasion",
+    "BaseEnergyShield",
 }
-ITEMS = set(CAT["names"])
+STRINGS = {"Rarity", "Class", "BaseType"}
+GEAR = set(CAT["gear_classes"])
+STUDY = set(CAT["study"])
+CASH = set(CAT["currency_proof"]) | {"Gold", "Origin Core"}
 TYPES = set(CAT["classes"])
+ITEMS = set(CAT["names"]) | {
+    n
+    for block in ns.FOUR.values()
+    for line in block.splitlines()
+    if line.startswith("\tBaseType ")
+    for n in re.findall('"([^"]+)"', line)
+}
 COLORS = set("Red Green Blue Brown White Yellow Cyan Grey Orange Pink Purple".split())
 SHAPES = set(
     "Circle Diamond Hexagon Square Star Triangle Cross Moon Raindrop Kite Pentagon UpsideDownHouse".split()
 )
+RARITIES = {"Normal", "Magic", "Rare", "Unique"}
+
+
+def matches(condition, x):
+    k, op, v = condition
+    value = x.get(k, False if k in BOOL else 0)
+    if k in STRINGS:
+        return any(w in value for w in v) if op == "partial" else value in v
+    if k == "HasExplicitMod":
+        return (
+            bool(x.get("Identified"))
+            and sum(any(w in mod for w in v) for mod in x.get("mods", [])) >= op
+        )
+    return OPS[op](value, v)
 
 
 @dataclass
 class Block:
     show: bool
     line: int
-    tag: str
-    kind: str
+    group: str
+    tier: str
     cond: list = field(default_factory=list)
     act: dict = field(default_factory=dict)
 
+    @property
+    def tag(self):
+        return self.group + "/" + self.tier
+
+    @property
+    def kind(self):
+        if not self.show:
+            return "hide"
+        if self.group == "ange26":
+            return "base"
+        if self.group == "chancing" or self.tier.startswith("chancing"):
+            return "chance"
+        if self.group in ("exoticbases", "exotic->exceptional"):
+            return "special"
+        if self.group == "uniques":
+            return "unique"
+        return "native"
+
     def matches(self, x):
-        for k, op, v in self.cond:
-            value = x.get(k, False if k in BOOL else 0)
-            if k in ("Class", "BaseType", "Rarity"):
-                if op == "partial":
-                    if not any(word in value for word in v):
-                        return False
-                elif value not in v:
-                    return False
-            elif k == "HasExplicitMod":
-                if sum(any(word in m for word in v) for m in x.get("mods", [])) < op:
-                    return False
-            elif not OPS[op](value, v):
-                return False
-        return True
+        return all(matches(c, x) for c in self.cond)
 
 
-def parse(text, original=False):
+def parse(text):
     blocks = []
-    tag = kind = ""
     for i, raw in enumerate(text.splitlines(), 1):
-        if raw.startswith("# ") and " / " in raw:
-            tag, kind = raw[2:].split(" / ", 1)
-        line = raw.split("#", 1)[0].strip()
+        line = raw.partition("#")[0].strip()
         if not line:
             continue
         if line in ("Show", "Hide"):
-            blocks.append(Block(line == "Show", i, tag, kind))
+            require(ns.LABEL.search(raw), f"missing block id at {i}")
+            blocks.append(Block(line == "Show", i, *ns.key(raw)))
             continue
         require(blocks, "directive before first rule")
         b = blocks[-1]
         k, _, s = line.partition(" ")
         a = s.split()
-        if not original and b.act:
-            require(k.startswith(("Set", "Play", "Minimap")), "condition after action")
+        if k in STRINGS | NUM | BOOL | {"HasExplicitMod"}:
+            require(not b.act, f"condition below action at {i}")
         if k in ("Class", "BaseType"):
-            require(re.fullmatch(r'(?:== )?"[^"]+"(?: "[^"]+")*', s), line[:70])
-            words = re.findall(r'"([^"]+)"', s)
-            exact = s.startswith("==")
-            if not original:
-                acceptable = (
-                    (TYPES if k == "Class" else ITEMS)
-                    if exact
-                    else (
-                        {"Tablet"}
-                        if k == "Class"
-                        else {"Uncut Skill Gem", "Uncut Spirit Gem", "Uncut Support Gem"}
-                    )
-                )
-                require(set(words) <= acceptable and len(set(words)) == len(words), line[:90])
-            b.cond.append((k, "==" if exact else "partial", frozenset(words)))
-        elif k == "Rarity":
+            require(re.fullmatch(r'(?:== )?"[^"]+"(?: "[^"]+")*', s), line[:100])
+            names = re.findall('"([^"]+)"', s)
             require(
-                a and len(set(a)) == len(a) and set(a) <= set("Normal Magic Rare Unique".split()),
-                line,
+                set(names) <= (TYPES if k == "Class" else ITEMS) and len(names) == len(set(names)),
+                f"unknown or duplicate name at {i}",
             )
+            b.cond.append((k, "==" if s.startswith("==") else "partial", frozenset(names)))
+        elif k == "Rarity":
+            require(a and len(a) == len(set(a)) and set(a) <= RARITIES, line)
             b.cond.append((k, "==", frozenset(a)))
         elif k in BOOL:
             require(s in ("True", "False"), line)
             b.cond.append((k, "=", s == "True"))
-        elif (
-            k in NUM
-            or original
-            and k in ("Width", "Height", "BaseArmour", "BaseEvasion", "BaseEnergyShield")
-        ):
+        elif k in NUM:
             m = re.fullmatch(r"(?:(==|=|>=|<=|<|>) )?(\d+)", s)
             require(m, line)
             b.cond.append((k, m[1] or "", int(m[2])))
-        elif original and k == "HasExplicitMod":
+        elif k == "HasExplicitMod":
+            require(re.fullmatch(r'>=\d+(?: "[^"]+")+', s), line)
             b.cond.append((k, int(a[0][2:]), re.findall('"([^"]+)"', s)))
         else:
-            if not original:
-                require(k not in b.act, line)
-                if k in ("SetBackgroundColor", "SetTextColor", "SetBorderColor"):
-                    require(
-                        len(a) == 4
-                        and all(v.isdigit() and 0 <= int(v) <= 255 for v in a)
-                        and int(a[-1]) >= 180,
-                        line,
-                    )
-                elif k == "SetFontSize":
-                    require(s.isdigit() and 23 <= int(s) <= 45, line)
-                elif k == "PlayAlertSound":
-                    require(len(a) == 2 and 1 <= int(a[0]) <= 16 and 0 < int(a[1]) <= 75, line)
-                elif k == "PlayEffect":
-                    require(a[0] in COLORS and a[1:] in ([], ["Temp"]), line)
-                elif k == "MinimapIcon":
-                    require(
-                        len(a) == 3
-                        and a[0] in ("0", "1", "2")
-                        and a[1] in COLORS
-                        and a[2] in SHAPES,
-                        line,
-                    )
-                else:
-                    raise ValueError("unknown or forbidden directive " + line)
-            else:
+            require(k not in b.act and "Continue" not in b.act, f"duplicate action at {i}")
+            if k in ("SetBackgroundColor", "SetTextColor", "SetBorderColor"):
+                require(len(a) in (3, 4) and all(v.isdigit() and int(v) <= 255 for v in a), line)
+            elif k == "SetFontSize":
+                require(s.isdigit() and 18 <= int(s) <= 45, line)
+            elif k == "PlayAlertSound":
+                require(len(a) == 2 and 1 <= int(a[0]) <= 16 and 0 < int(a[1]) <= 300, line)
+            elif k == "PlayEffect":
+                require(a[0] in COLORS and a[1:] in ([], ["Temp"]), line)
+            elif k == "MinimapIcon":
                 require(
-                    k
-                    in (
-                        "SetBackgroundColor",
-                        "SetTextColor",
-                        "SetBorderColor",
-                        "SetFontSize",
-                        "PlayAlertSound",
-                        "PlayEffect",
-                        "MinimapIcon",
-                        "Continue",
-                        "DisableDropSound",
-                    ),
+                    len(a) == 3 and a[0] in ("0", "1", "2") and a[1] in COLORS and a[2] in SHAPES,
                     line,
                 )
+            elif k == "Continue":
+                require(not s and b.show, line)
+            elif k == "DisableDropSound":
+                require(s == "True", line)
+            else:
+                raise ValueError("unknown directive " + line[:100])
             b.act[k] = s
     return blocks
 
 
 def item(cls, base, rar="Normal", **args):
+    width, height = CAT["proof"].get(base, [None, None, None, [0, 0]])[-1]
     return dict(
         {
             "Class": cls,
@@ -183,321 +181,339 @@ def item(cls, base, rar="Normal", **args):
             "AreaLevel": 79,
             "ItemLevel": 80,
             "StackSize": 1,
+            "Width": width,
+            "Height": height,
         },
         **args,
     )
 
 
-def play(blocks, x):
-    for b in blocks:
+def play(bs, x):
+    for b in bs:
         if b.matches(x) and "Continue" not in b.act:
             return b
-    raise ValueError("unmatched " + str(x))
-
-
-def check_blocks(bs):
-    require(bs and bs[-1].show and not bs[-1].cond, "missing last Show")
-    require(len({b.tag for b in bs}) == len(bs), "label collision")
-    seen = set()
-    for b in bs:
-        require(b.cond or b is bs[-1], "premature catch-all")
-        require(tuple(b.cond) not in seen, "duplicate " + b.tag)
-        seen.add(tuple(b.cond))
-        require(
-            not any(k in ("HasExplicitMod", "UnidentifiedItemTier") for k, op, v in b.cond),
-            "roll dependency",
-        )
-        require("Continue" not in b.act, "fallthrough unsupported")
-        for k, n in Counter(k for k, op, v in b.cond).items():
-            if n > 1:
-                require(
-                    k == "ItemLevel"
-                    and n == 2
-                    and {o for a, o, v in b.cond if a == k} == {">=", "<="},
-                    "unexpected double condition",
-                )
-        if b.show:
-            require("SetFontSize" in b.act and b.kind != "hide", "invalid visible rule")
-        else:
-            require(not b.act and b.kind == "hide", "unexpected action on Hide")
-            r = {k: (op, v) for k, op, v in b.cond}
-            require(
-                set(r)
-                <= {"Class", "BaseType", "AreaLevel", "ItemLevel", "Rarity", "Sockets", "Quality"},
-                "unsafe Hide attributes",
-            )
-            require(
-                {"Class", "BaseType", "AreaLevel", "ItemLevel", "Rarity", "Quality"} <= set(r),
-                "unbounded Hide",
-            )
-            require(
-                r["Class"][0] == "==" and r["Class"][1] <= set(CAT["gear_classes"]),
-                "non-equipment Hide",
-            )
-            require(
-                r["BaseType"][0] == "==" and r["BaseType"][1] <= set(CAT["study"]),
-                "outside equipment catalog",
-            )
-            require(not (r["BaseType"][1] & set(CAT["currency_proof"])), "currency name in Hide")
-            require(
-                all(CAT["proof"][n][0] in r["Class"][1] for n in r["BaseType"][1]),
-                "name/class discrepancy",
-            )
-            require(
-                r["AreaLevel"] == (">=", 65) and r["Rarity"] == ("==", {"Normal", "Magic", "Rare"}),
-                "rarity or campaign leak",
-            )
-    require(any(not b.show for b in bs), "no price gate")
+    raise ValueError(f"no match for {x['BaseType']}")
 
 
 def indexed(bs):
-    # Preserve source order even for partial matches. The next function compares the result
-    # with a literal forward scan for block witnesses.
-    cache = {}
+    # Split out the string tests once. Retain the same order as a forward scan.
+    masks = {}
+    partial = {}
+    unconstrained = {}
+    for key in STRINGS:
+        masks[key] = {}
+        partial[key] = []
+        unconstrained[key] = 0
+        for i, block in enumerate(bs):
+            if "Continue" in block.act:
+                continue
+            cond = next((c for c in block.cond if c[0] == key), None)
+            if not cond:
+                unconstrained[key] |= 1 << i
+            elif cond[1] == "partial":
+                partial[key].append((cond, 1 << i))
+            else:
+                for word in cond[2]:
+                    masks[key][word] = masks[key].get(word, 0) | (1 << i)
+
+    remaining = [(b, tuple(c for c in b.cond if c[0] not in STRINGS)) for b in bs]
+
+    @lru_cache(maxsize=4096)
+    def mask(k, value):
+        bits = unconstrained[k] | masks[k].get(value, 0)
+        for condition, bit in partial[k]:
+            if matches(condition, {k: value}):
+                bits |= bit
+        return bits
+
+    @lru_cache(maxsize=8192)
+    def prepare(cls, base, rarity):
+        bits = mask("Class", cls) & mask("BaseType", base) & mask("Rarity", rarity)
+        selected = []
+        while bits:
+            first = bits & -bits
+            selected.append(remaining[first.bit_length() - 1])
+            bits ^= first
+        return selected
 
     def fast(x):
-        key = x.get("BaseType", "")
-        if key not in cache:
-            cache[key] = [
-                b
-                for b in bs
-                if all(op != "==" or key in v for k, op, v in b.cond if k == "BaseType")
-            ]
-        return play(cache[key], x)
+        for b, conds in prepare(x["Class"], x["BaseType"], x["Rarity"]):
+            if all(matches(c, x) for c in conds):
+                return b
+        raise ValueError("unmatched item")
 
     return fast
 
 
-def witness(bs, b):
-    x = item("Unseen class", "Unseen name", AreaLevel=79)
-    choices = {}
-    for k, op, v in b.cond:
-        if k in ("BaseType", "Rarity", "Class"):
-            choices[k] = sorted(v)
-        elif op == "<":
-            x[k] = v - 1
-        elif op == "<=":
-            x[k] = v
-        elif op == ">":
-            x[k] = v + 1
-        else:
-            x[k] = v
-    for n in choices.get("BaseType", [x["BaseType"]]):
-        classes = choices.get("Class", [x["Class"]])
-        if n in CAT["proof"] and CAT["proof"][n][0] in classes:
-            classes = [CAT["proof"][n][0]]
-        for c in classes:
-            for r in choices.get("Rarity", ["Normal"]):
-                a = dict(x, Class=c, BaseType=n, Rarity=r)
-                if play(bs, a) is b:
-                    return a
-    return None
-
-
-def expected(m, b, level, ns, quality):
-    # Independent oracle: read the numeric observations directly, with no rule grouping code.
-    cap = CAT["proof"][b][1]
-    if quality >= 21 or cap and ns > cap:
-        if level < 79:
-            return True
-        tier = "79" if level <= 81 else "82"
-        checks = []
-        if quality >= 21:
-            checks.append("q" + tier)
-        if cap and ns > cap:
-            checks.append("s" + tier)
-        return any(m["exceptional"].get(b, {}).get(tag, {}).get("ex", 26) >= 26 for tag in checks)
-    j = "<75" if level < 75 else "75-79" if level < 80 else str(level) if level < 83 else "83+"
-    return m["normal"].get(b, {}).get(j, {}).get("ex", 26) >= 26
-
-
-def verify(text, m, canonical=True):
-    bs = parse(text)
-    check_blocks(bs)
-    require(FLOOR == 26, "floor must be 26E")
-    fast = indexed(bs)
-    totals = Counter()
-    hit = Counter()
-    missing = []
+def check_blocks(bs):
+    require(bs and bs[-1].show and not bs[-1].cond, "missing terminal Show")
+    require(len({b.tag for b in bs}) == len(bs), "duplicate block id")
+    custom = [b for b in bs if b.group == "ange26"]
+    require(custom and any(not b.show for b in custom), "missing price rules")
     for b in bs:
-        sample = witness(bs, b)
-        if sample is None or fast(sample) is not b:
-            missing.append(b.tag)
-    require(not missing, "shadowed " + str(missing)[:240])
-
-    def check(x, shown=True, group="protected"):
-        b = fast(x)
-        if b.show != shown:
-            raise ValueError(str(x) + " -> " + b.tag + " expected " + str(shown))
-        totals[group] += 1
-        hit[b.tag] += 1
-        return b
-
-    cash = (
-        "Stackable Currency",
-        "Incubators",
-        "Map Fragments",
-        "Omen",
-        "Augment",
-        "Wombgifts",
-        "Coin",
-        "Vault Keys",
-        "Pinnacle Keys",
-        "Currency",
-        "Unknown Currency",
-        "Socketable",
-        "Uncut Skill Gem",
-    )
-    for cls, area, level, stack in product(
-        cash, [1, 64, 65, 79, 82, 100], [1, 79, 81, 82, 100], [1, 2, 4, 5, 19, 20, 100, 9999]
-    ):
-        check(
-            item(cls, "Future currency", AreaLevel=area, ItemLevel=level, StackSize=stack),
-            group="currency",
-        )
-    for name in sorted(set(m["prices"]) | set(CAT["currency_proof"])):
-        group = m["prices"].get(name, [""])[0]
-        cls = {
-            "Runes": "Augment",
-            "SoulCores": "Augment",
-            "Idols": "Augment",
-            "Ritual": "Omen",
-            "Fragments": "Map Fragments",
-            "LineageSupportGems": "Support Gems",
-        }.get(group, "Stackable Currency")
-        gem = re.fullmatch(r"(Uncut .* Gem) \(Level (\d+)\)", name)
-        for area, stack in product((1, 64, 65, 79, 82, 100), (1, 2, 5, 20, 1000)):
-            check(
-                item(
-                    cls,
-                    name if not gem else gem[1],
-                    AreaLevel=area,
-                    ItemLevel=area,
-                    StackSize=stack,
-                    GemLevel=int(gem[2]) if gem else 0,
-                ),
-                group="currency",
+        require(b.cond or b is bs[-1], "early catch-all")
+        cond = {k: (op, v) for k, op, v in b.cond}
+        if not b.show:
+            test, classes = cond.get("Class", ("", set()))
+            require(
+                test == "==" and classes and classes <= GEAR | {"Jewels", "Waystones"},
+                "currency or progression Hide " + b.tag,
             )
-    for n in [
-        "Scroll of Wisdom",
-        "Orb of Augmentation",
-        "Alchemy Shard",
-        "Chance Shard",
-        "Regal Shard",
-        "Transmutation Shard",
-        "Artificer's Shard",
-        "Simulacrum Splinter",
-        "Verisium",
-        "Gold",
-        "Breach Splinter",
-        "Mirror of Kalandra",
-    ]:
-        check(item("Stackable Currency", n), group="currency")
-    for c in [
-        "Quest Items",
-        "Instance Local Items",
-        "Jewels",
-        "Tablet",
-        "Abyss Tablet",
-        "Waystones",
-        "Pinnacle Keys",
-        "Fishing Rods",
-        "Coin",
-        "Skill Gems",
-        "Support Gems",
-        "Vault Keys",
-        "New",
-    ]:
-        for n in ["Origin Core", "Future item", "Greatsword"]:
-            check(item(c, n, ItemLevel=79))
-    for c, n in [
-        ("Coin", "Test of Time Barya"),
-        ("New", "Expedition Logbook"),
-        ("Stackable Currency", "Uncut Skill Gem"),
-        ("Rings", "Future Ring"),
-        ("Wands", "Future Wand"),
-        ("Gloves", "Unknown unique"),
-    ]:
-        check(item(c, n))
-    g = unique_groups(m)
-    for base, names in CAT["unique"].items():
-        c = CAT["proof"].get(base, ["Other"])[0]
-        x = item(c, base, "Unique")
-        b = check(x, group="unique")
-        if len(names) > 1:
-            require(b.kind in ("multi", "potential"), "ambiguous " + base)
-        for name in names:
-            test = check(
-                dict(x, Identified=True, Name=name, mods=["unobservable", name]), group="unique"
-            )
-            require(b is test, "unique outcome leak")
-        if b.kind == "shard":
-            require(len(names) == 1 and base in g["shard"], "unsafe shard")
-            for k in [
+        if b.group != "ange26":
+            continue
+        require(
+            set(cond)
+            == {
+                "Rarity",
+                "AreaLevel",
+                "ItemLevel",
+                "AlwaysShow",
                 "Corrupted",
                 "Mirrored",
-                "AnyEnchantment",
-                "TwiceCorrupted",
-                "HasVaalUniqueMod",
-                "IsVaalUnique",
-                "Quality",
+                "Class",
+                "BaseType",
                 "Sockets",
-            ]:
-                r = check(
-                    dict(x, **{k: 20 if k == "Quality" else 3 if k == "Sockets" else True}),
-                    group="unique",
-                )
-                if k != "Sockets" or c in CAT["long"] + CAT["short"]:
-                    require(r.kind != "shard", "exceptional shard")
-    for name in ("Heavy Belt", "Utility Belt", "Silk Robe", "Diamond", "Sapphire"):
-        require(
-            check(item("Belts", name, "Unique")).kind == "potential", "top ambiguity lost " + name
+                "Quality",
+            },
+            "white conditions changed",
         )
-    require(check(item("Bows", "Crude Bow", "Unique")).kind in ("roll", "chase"), "roll-sensitive")
-    for name in CAT["study"]:
-        c, cap, _, _ = CAT["proof"][name]
-        for area in (1, 64):
-            for r in ("Normal", "Magic", "Rare"):
-                check(item(c, name, r, AreaLevel=area))
-        physical = {(0, 0), (cap, 20), (0, 21), (cap, 28)}
-        if cap:
-            physical.update({(cap + 1, 0), (cap + 1, 20), (cap + 1, 21)})
-        for level, (ns, q) in product([74, 75, 79, 80, 81, 82, 83, 100], sorted(physical)):
-            wanted = expected(m, name, level, ns, q)
-            for rar in ("Normal", "Magic", "Rare"):
-                x = item(c, name, rar, ItemLevel=level, Sockets=ns, Quality=q, Identified=False)
-                r = check(x, wanted, "gear")
-                if rar != "Normal" and level in (79, 82):
-                    changed = check(
-                        dict(
-                            x,
-                            mods=["T1 six rare mods"],
-                            UnidentifiedItemTier=5,
-                            Name="rolled",
-                            DPS=9999,
-                        ),
-                        wanted,
-                        "blind",
-                    )
-                    require(changed is r, "hidden result affected the label")
-                if rar == "Normal" and level == 82 and ns == 0:
-                    check(dict(x, AreaLevel=65), wanted, "zone")
-                    check(dict(x, AreaLevel=100), wanted, "zone")
-    if canonical:
-        require(text == generate(m), "file differs from the validated build")
-    return dict(
-        total=sum(totals.values()),
-        counts=dict(totals),
-        blocks=len(bs),
-        show=sum(b.show for b in bs),
-        hide=sum(not b.show for b in bs),
-        reachable=len(bs) - len(missing),
+        require(
+            cond["Rarity"] == ("==", {"Normal"}) and cond["AreaLevel"] == (">=", 65),
+            "rarity or campaign leak",
+        )
+        require(
+            all(cond[k] == ("=", False) for k in ("AlwaysShow", "Corrupted", "Mirrored")),
+            "special status leak",
+        )
+        test, names = cond["BaseType"]
+        require(
+            test == "==" and names <= STUDY and not names & (CASH | ns.CHANCE_BASES | ns.EXOTIC),
+            "unsafe white filter list",
+        )
+        op, classes = cond["Class"]
+        require(
+            op == "==" and classes <= GEAR and all(CAT["proof"][n][0] in classes for n in names),
+            "price rule class mismatch",
+        )
+        require("Continue" not in b.act and (b.show or not b.act), "price rule actions")
+    return custom
+
+
+def protected_region(text):
+    # The same headings occur in the introductory table of contents.
+    first = text.rindex("# [[2800]] Uniques")
+    return text[first : text.index("# [[2900]]", first)]
+
+
+def verify(text, m):
+    bs = parse(text)
+    custom = check_blocks(bs)
+    unique_body = protected_region(text)
+    require(
+        unique_body == protected_region(ns.source(4))
+        and len([b for b in bs if b.group == "uniques"])
+        == unique_body.count("Rarity Unique")
+        == 18,
+        "NS4 unique section changed",
     )
+    require(ns.FOUR[ns.CHANCING] + "\n\n" in text, "NS4 chancing changed")
+    require(text == generate(m), "unexpected edits to generated filter")
+    totals = Counter()
+    four = indexed(parse(ns.source(4)))
+    five = indexed(parse(ns.source(5)))
+    actual = indexed(bs)
+    reached = set()
+
+    def replay(x, group, expected=None):
+        out = actual(x)
+        if expected is not None and out.show != expected:
+            raise ValueError(f"{group} {x} matched {out.tag}, visibility expected {expected}")
+        reached.add(out.line)
+        totals[group] += 1
+        return out
+
+    # No match can fall through a Hide for a currency class, including a new class.
+    cash_types = TYPES - GEAR - {"Waystones", "Jewels"}
+    cash_types |= {"Currency", "Unknown Currency", "Socketable", "Uncut Skill Gem", "Unknown"}
+    for cls, area, level, count, rarity in product(
+        sorted(cash_types),
+        (1, 64, 65, 79, 83, 100),
+        (1, 81, 100),
+        (1, 2, 5, 20, 9999),
+        ("Normal", "Rare"),
+    ):
+        replay(
+            item(cls, "Unpriced", rarity, AreaLevel=area, ItemLevel=level, StackSize=count),
+            "specialClasses",
+            True,
+        )
+    for name in sorted(CASH):
+        for cls in ("Stackable Currency", "Augment", "Omen", "Map Fragments", "Wombgifts"):
+            for area, stack in (
+                (1, 1),
+                (64, 2),
+                (65, 1),
+                (79, 1),
+                (79, 4),
+                (79, 8),
+                (83, 20),
+                (100, 9999),
+            ):
+                x = item(cls, name, AreaLevel=area, ItemLevel=area, StackSize=stack)
+                hit = replay(x, "currency", True)
+                require(int(hit.act.get("SetFontSize", 32)) >= 30, "minimized currency " + name)
+    for b in sorted(set(CAT["unique"]) | STUDY | {"New unique"}):
+        cls = CAT["proof"].get(b, ["New"])[0]
+        for extra in (
+            {},
+            {"Corrupted": True},
+            {"Sockets": 3},
+            {"Quality": 27},
+            {"TwiceCorrupted": True},
+        ):
+            x = item(cls, b, "Unique", **extra)
+            hit = replay(x, "unique", True)
+            require(hit.tag == four(x).tag, "wrong NS4 unique " + b)
+        for unique in CAT["unique"].get(b, []):
+            # Change the hidden identity and affixes of a drop without changing its label.
+            x = item(cls, b, "Unique", Name=unique, Identified=False, mods=["unobservable", unique])
+            require(
+                replay(x, "unique", True).tag == four(item(cls, b, "Unique")).tag,
+                "unidentified outcome leak",
+            )
+    for b in ns.CHANCE_BASES:
+        for level in (1, 65, 79, 80, 81, 82, 83, 100):
+            for r, corrupt, mirror in product(
+                ("Normal", "Magic", "Rare", "Unique"), (True, False), (True, False)
+            ):
+                x = item("Belts", b, r, ItemLevel=level, Corrupted=corrupt, Mirrored=mirror)
+                hit = replay(x, "chance")
+                require(
+                    (hit.group == "chancing") == (r == "Normal" and not corrupt and not mirror),
+                    "chancing rarity/state",
+                )
+                require(hit.group != "ange26", "belt price leak")
+    # These decisions are computed from ungrouped prices independently of the generator.
+    for b in sorted(STUDY):
+        cls, cap, _, _ = CAT["proof"][b]
+        for level in (1, 74, 75, 78, 79, 80, 81, 82, 83, 100):
+            v = (
+                "<75"
+                if level < 75
+                else "75-79"
+                if level <= 79
+                else str(level)
+                if level <= 82
+                else "83+"
+            )
+            for sockets, q in (
+                (0, 0),
+                (cap, 20),
+                (0, 21),
+                (cap, 24),
+                (cap, 27),
+                *(([(cap + 1, 0), (cap + 1, 21), (cap + 1, 27)]) if cap else []),
+            ):
+                x = item(cls, b, ItemLevel=level, Quality=q, Sockets=sockets)
+                ref = four(x)
+                special = ref.group in {"exoticbases", "chancing"} or ref.tier in {
+                    "overqual1q1",
+                    "oversockt1s3",
+                    "oversockt1s2",
+                    "chancingoverqual",
+                    "chancingoversocket3",
+                    "chancingoversocket2",
+                }
+                expected = ref.show
+                if not special:
+                    if sockets > cap or q >= 21:
+                        if level >= 79:
+                            keys = (["s"] if sockets > cap else []) + (["q"] if q >= 21 else [])
+                            quotes = m["exceptional"].get(b, {})
+                            expected = any(
+                                quotes.get(k + ("79" if level < 82 else "82"), {}).get("ex", 26)
+                                >= 26
+                                for k in keys
+                            )
+                    else:
+                        cell = m["normal"].get(b, {}).get(v)
+                        if cell is not None:
+                            expected = cell["ex"] >= 26
+                hit = replay(x, "white", expected)
+                if special:
+                    require(hit.tag == ref.tag, "special NS rule shadowed " + b)
+            if level == 81:
+                for state in (
+                    {"AreaLevel": 64},
+                    {"Corrupted": True},
+                    {"Mirrored": True},
+                    {"AlwaysShow": True},
+                ):
+                    x = item(cls, b, ItemLevel=level, **state)
+                    hit = replay(x, "protected", four(x).show)
+                    require(hit.group != "ange26", "gate outside scope")
+        for r, level, tier in product(("Magic", "Rare"), (65, 74, 79, 80, 81, 82, 83), range(6)):
+            x = item(cls, b, r, ItemLevel=level, UnidentifiedItemTier=tier, Identified=False)
+            hit = replay(x, "magicRare")
+            if (
+                hit.group == "ange26"
+                or (five(x).show and not hit.show)
+                or (hit.show and not four(x).show)
+            ):
+                raise ValueError(f"outside NS4/NS5 envelope {x} {hit.tag}")
+            if level == 81 and tier == 0:
+                require(
+                    actual(dict(x, mods=["Hellion's", "Runic", "Merciless"])) is hit,
+                    "unknown affix used for gear",
+                )
+        for r in ("Magic", "Rare"):
+            for state in (
+                {"Corrupted": True},
+                {"Quality": 21},
+                {"Sockets": cap + 1},
+                {"AreaLevel": 64},
+            ):
+                x = item(cls, b, r, ItemLevel=80, **state)
+                hit = replay(x, "magicRare")
+                require(five(x).show <= hit.show <= four(x).show, "state envelope " + b)
+    for tier, region, r in product(range(1, 17), (64, 77, 78, 79, 82), ("Normal", "Magic", "Rare")):
+        x = item("Waystones", "Waystone", r, AreaLevel=region, WaystoneTier=tier)
+        hit = replay(x, "maps")
+        require(five(x).show <= hit.show <= four(x).show, "map envelope")
+        if region == 79 and r == "Normal":
+            require(hit.show == (tier >= 13), "mapping threshold")
+    for cls, name in [
+        ("Quest Items", "Quest"),
+        ("Instance Local Items", "Unknown"),
+        ("Pinnacle Keys", "Origin Core"),
+        ("Coin", "Djinn Barya"),
+        ("Vault Keys", "New Key"),
+        ("Quest Items", "Silver Key"),
+        ("Coin", "Inscribed Ultimatum"),
+    ]:
+        replay(item(cls, name), "progress", True)
+    # Prove each new block has a winning match in the full ordered filter, including low bands.
+    for b in custom:
+        require(b.line in reached, "unreachable price rule " + b.tag)
+        base = sorted(next(v for k, op, v in b.cond if k == "BaseType"))[0]
+        x = item(CAT["proof"][base][0], base, ItemLevel=1)
+        for k, op, v in b.cond:
+            if k in NUM and op in (">=", "", "=", "=="):
+                x[k] = v
+        require(play(bs, x) is b and actual(x) is b, "shadowed rule " + b.tag)
+        totals["order"] += 1
+    return {
+        "total": sum(totals.values()),
+        "blocks": len(bs),
+        "reachable": len(reached),
+        "priceBlocks": len(custom),
+        "ns4UniquesIdentical": True,
+        **totals,
+    }
 
 
 if __name__ == "__main__":
-    import sys
-
-    path = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / TARGET
-    m = json.loads((path.parent / "market.json").read_text(encoding="utf-8"))
-    print(json.dumps(verify(path.read_text(encoding="utf-8-sig"), m), ensure_ascii=False))
+    market = json.loads((ROOT / "market.json").read_bytes())
+    print(
+        json.dumps(verify((ROOT / TARGET).read_text(encoding="utf8"), market), ensure_ascii=False)
+    )

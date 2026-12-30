@@ -10,7 +10,7 @@ from pathlib import Path
 from build import TARGET
 from market import require
 
-PREVIOUS = "Ange-T15-Market-v1.filter"
+PREVIOUS = "Ange-T15-Bases-v2.filter"
 
 
 def transfer(body, allowed):
@@ -36,7 +36,7 @@ def transfer(body, allowed):
     require(
         len(choices) == 1
         and re.fullmatch('/[cC]:/Users/[^/"\r\n]+/Documents/My Games/Path of Exile 2', choices[0]),
-        "Expected one existing PoE2 directory containing v1",
+        "Expected one existing PoE2 directory containing v2",
     )
     cd = 'cd "' + choices[0] + '"\n'
     with tempfile.TemporaryDirectory(prefix="ange-") as tmp:
@@ -63,14 +63,15 @@ def transfer(body, allowed):
         if before == body:
             return "already verified"
         require(
-            before is None or before in allowed, "Windows v2 differs from managed copies; preserved"
+            before is None or before in allowed,
+            "Windows NS4.5 differs from managed copies; preserved",
         )
-        v1 = get(PREVIOUS)
+        v2 = get(PREVIOUS)
         local.write_bytes(body)
         stage = "AngeT15-" + uuid.uuid4().hex + ".part"
         batch(cd + 'put "' + str(local) + '" "' + stage + '"')
         require(get(stage) == body, "SFTP staging read-back mismatch")
-        require(current() == before, "v2 changed during publication; preserved")
+        require(current() == before, "NS4.5 changed during publication; preserved")
         batch(cd + 'rename "' + stage + '" "' + TARGET + '"')
-        require(get(TARGET) == body and get(PREVIOUS) == v1, "publication read-back failed")
-    return "new file verified" if before is None else "managed v2 replaced and verified"
+        require(get(TARGET) == body and get(PREVIOUS) == v2, "publication read-back failed")
+    return "new file verified" if before is None else "managed NS4.5 replaced and verified"

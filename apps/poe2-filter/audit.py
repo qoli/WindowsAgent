@@ -8,11 +8,12 @@ from unittest.mock import patch
 
 import update
 from build import ROOT, TARGET
-from market import require
-from policy import price_kind, unique_groups
-from sources import check_snapshot, parse_mrw, parse_scout, parse_way
+from market import CAT, require
+import neversink as ns
+from policy import price_kind
+from sources import check_snapshot, parse_mrw, parse_way
 from update import INTERVAL, read_set, replace_set, run, validate_set
-from verify import check_blocks, indexed, item, parse
+from verify import indexed, item, parse, protected_region, verify
 
 
 def reject(fn):
@@ -28,78 +29,58 @@ def audit(folder=ROOT):
     m = validate_set(initial)
     text = initial[TARGET].decode()
     ts = m["ts"]
-    firsthide = text.index("\nHide\n")
+
+    firsthide = text.index("Hide # $type->ange26")
+    first_uni = text.index("Show # %H4 $type->uniques")
+    require(protected_region(text).count("Rarity Unique") == 18, "unique section not located")
+    changed_unique = text[:first_uni] + text[first_uni:].replace(
+        "SetFontSize 40", "SetFontSize 35", 1
+    )
+    require(
+        protected_region(text) != protected_region(changed_unique), "unique change not detected"
+    )
     malformed = [
+        changed_unique,
         "Hide\n" + text,
-        text.rsplit("\nShow\n", 1)[0],
+        text[: text.rfind("Show # $type->anyremaining")],
         text.replace("Class ==", 'Class == "Not A Real Class"', 1),
-        text.replace("SetFontSize 36", "SetFontSize 99", 1),
-        text.replace("SetFontSize", "HasExplicitMod", 1),
-        text.replace("SetFontSize", "Continue", 1),
+        text.replace("SetFontSize 42", "SetFontSize 99", 1),
         text.replace("SetFontSize", "InvalidCmd", 1),
+        text.replace("SetFontSize 42", "SetFontSize 42\n\tPlayAlertSound 2 48", 1),
+        text[:first_uni] + text[first_uni:].replace("Show #", "Hide #", 1),
+        text.replace("Show # %H1 $type->currency", "Hide # %H1 $type->currency", 1),
+        text.replace("Continue\n", "Continue\n\tRarity Rare\n", 1),
     ]
     for k, v in [
         ("Class ==", 'Class == "Stackable Currency"'),
         ("AreaLevel >= 65", "AreaLevel >= 1"),
-        ("Rarity Normal Magic Rare", "Rarity Normal Magic Rare Unique"),
+        ("Rarity Normal", "Rarity Normal Magic Rare"),
         ("BaseType ==", 'BaseType == "Exalted Orb"'),
+        ("BaseType ==", 'BaseType == "Heavy Belt"'),
         ("BaseType ==", "BaseType"),
+        ("Corrupted False", "Corrupted True"),
+        ("AlwaysShow False", "AlwaysShow True"),
+        ("Mirrored False", "Mirrored True"),
     ]:
         malformed.append(text[:firsthide] + text[firsthide:].replace(k, v, 1))
     for bad in malformed:
         require(text != bad, "no-op mutation")
-        reject(lambda: check_blocks(parse(bad)))
+        reject(lambda: verify(bad, m))
     for q, visible in [(25.99, False), (26, True), (26.01, True)]:
-        for key in ["81", "q79", "s82"]:
-            r = dict(n=90, lo=q, age=1, ex=q, week=1, hrs=1)
-            require((price_kind(r, key) != "hide") == visible, "threshold")
-    for fn in [
-        lambda: parse_way({"league": "other"}, ts),
-        lambda: parse_mrw("League: Other"),
-        lambda: parse_scout(["Other"], ts),
-    ]:
-        reject(fn)
-    for key, change in [
+        require((price_kind({"ex": q, "n": 25}) != "hide") == visible, "26E comparison")
+    reject(lambda: parse_way({"league": "other"}, ts))
+    reject(lambda: parse_mrw("League: Other"))
+    for k, v in [
         ("league", "wrong"),
-        ("latest", ts + 1),
-        ("latest", ts - 86401),
-        ("prices", {}),
-        ("uniques", {}),
         ("normal", {}),
         ("exceptional", {}),
+        ("wayFX", 0),
+        ("mrwFX", 0),
         ("asOf", "1998-01-01"),
     ]:
-        reject(lambda: check_snapshot(dict(m, **{key: change})))
+        reject(lambda: check_snapshot(dict(m, **{k: v})))
     cases = {}
-    candidates = unique_groups(m)["shard"]
-    if candidates:
-        b = candidates[0]
-        for k, value in [
-            ("multi", None),
-            ("scout", None),
-            ("price", None),
-            ("unknown", None),
-            (2, 0),
-            (3, 10),
-            (4, 0.1),
-            (5, ts - 86401),
-            (6, True),
-            (7, False),
-        ]:
-            v = deepcopy(m)
-            z = v["uniques"][b]
-            if k == "multi":
-                z.append(["new", "", 0.0001, 3000, 1, ts, False, True])
-            elif k == "scout":
-                v["scout"][b] = []
-            elif k == "price":
-                z[0][2] = 1
-            elif k == "unknown":
-                z.clear()
-            else:
-                z[0][k] = value
-            require(b not in unique_groups(v)["shard"], "unsafe shard classification")
-        cases["low_unique_degradation"] = 10
+
     with tempfile.TemporaryDirectory(prefix="audit-", dir=folder) as tmp:
         root = Path(tmp)
         replace_set(root, initial, {})
@@ -116,8 +97,6 @@ def audit(folder=ROOT):
         for key in ("normal", "exceptional"):
             for b, quotes in changed[key].items():
                 changed[key][b] = dict(reversed(list(quotes.items())))
-        changed["prices"] = dict(reversed(list(changed["prices"].items())))
-        changed["latest"] = due - 60
         for name, level, x in [
             ("Greatsword", "80", 25.99),
             ("Greatsword", "81", 26),
@@ -126,8 +105,20 @@ def audit(folder=ROOT):
         ]:
             changed["normal"][name][level].update(ex=x, p10=x * 0.75, lo=x * 0.95, hi=x * 1.05)
         changed["normal"]["Gold Ring"].pop("81", None)
-        changed["prices"].pop("Exalted Orb", None)
-        changed["exceptional"]["Ancestral Tiara"]["s79"]["ex"] = 26
+        changed["normal"]["Heavy Belt"]["82"] = dict(
+            ex=25.99, n=40, age=1, lo=23, hi=27, end=changed["asOf"]
+        )
+        changed["normal"]["Utility Belt"]["82"] = dict(changed["normal"]["Heavy Belt"]["82"])
+        changed["exceptional"]["Ancestral Tiara"]["s79"]["ex"] = 25.99
+        ordinary = next(
+            b
+            for b, rows in sorted(changed["exceptional"].items())
+            if "q79" in rows
+            and "s79" in rows
+            and b not in ns.HIGH_SOCKET | ns.CHANCE_SOCKET | ns.EXOTIC
+        )
+        changed["exceptional"][ordinary]["s79"]["ex"] = 25.99
+        changed["exceptional"][ordinary]["q79"]["ex"] = 25.99
         changed["exceptional"]["Ancestral Tiara"]["q79"]["ex"] = 25.99
 
         def broken():
@@ -136,7 +127,7 @@ def audit(folder=ROOT):
         for fn in [
             broken,
             lambda: dict(changed, league="wrong"),
-            lambda: dict(changed, prices={}),
+            lambda: dict(changed, exceptional={}),
             lambda: m,
         ]:
             reject(lambda: run(root, fetch=fn, now=due))
@@ -157,19 +148,19 @@ def audit(folder=ROOT):
         now = read_set(root)
         require(validate_set(now) == changed, "incorrect refreshed market")
         stats = json.loads(now["Last-update.json"])["validation"]
-        from verify import verify
 
         checks = verify(now[TARGET].decode("utf8"), changed)
         require(checks == stats, "verification differs from receipt")
         same = update.render(validate_set(now), now[TARGET].decode("utf8"), checks).encode("utf8")
         require(same == now["Guide.html"], "unstable handbook source order")
         fast = indexed(parse(now[TARGET].decode()))
-        for c, b, level, ns, q, expect in [
+        for c, b, level, sockets, q, expect in [
             ("Two Hand Swords", "Greatsword", 80, 0, 0, False),
             ("Two Hand Swords", "Greatsword", 81, 0, 0, True),
             ("Bows", "Warmonger Bow", 81, 0, 0, True),
             ("Amulets", "Gold Amulet", 82, 0, 0, False),
             ("Rings", "Gold Ring", 81, 0, 0, True),
+            ("Belts", "Heavy Belt", 82, 0, 0, True),
             ("Helmets", "Ancestral Tiara", 81, 2, 0, True),
             ("Helmets", "Ancestral Tiara", 81, 0, 21, False),
             ("Helmets", "Ancestral Tiara", 81, 2, 21, True),
@@ -177,9 +168,36 @@ def audit(folder=ROOT):
             ("Stackable Currency", "New", 80, 0, 0, True),
         ]:
             require(
-                fast(item(c, b, ItemLevel=level, Sockets=ns, Quality=q)).show == expect,
+                fast(item(c, b, ItemLevel=level, Sockets=sockets, Quality=q)).show == expect,
                 "round-trip " + b,
             )
+
+        reference = indexed(parse(ns.source(4)))
+        for count in (1, 2, 4, 5, 8, 20):
+            x = item("Stackable Currency", "Breach Splinter", StackSize=count)
+            require(fast(x).show and fast(x).act == reference(x).act, "native stack icon")
+        for name in ns.CHANCE_BASES:
+            require(fast(item("Belts", name, ItemLevel=82)).kind == "chance", "chancing below 26")
+        cls, cap = CAT["proof"][ordinary][:2]
+        for n, q in [(cap, 21), (cap + 1, 0), (cap + 1, 21)]:
+            require(
+                not fast(item(cls, ordinary, ItemLevel=81, Sockets=n, Quality=q)).show,
+                "unprotected exceptional under 26",
+            )
+        prior = indexed(parse(text))
+        for b in CAT["study"]:
+            cls = CAT["proof"][b][0]
+            for rarity in ("Magic", "Rare", "Unique"):
+                for level in (80, 81, 82):
+                    x = item(cls, b, rarity, ItemLevel=level)
+                    require(fast(x).tag == prior(x).tag, "price affected non-white item")
+        style = fast(item("Two Hand Swords", "Greatsword", ItemLevel=81))
+        require(
+            style.act.get("SetBorderColor", "").startswith("255 127 127")
+            and style.group == ns.ECONOMY,
+            "native economy style",
+        )
+
         require(run(root, fetch=nofetch, now=due)["remainingSeconds"] == INTERVAL, "not idempotent")
         original = update.atomic
 
@@ -198,9 +216,11 @@ def audit(folder=ROOT):
         validate_set(after)
         cases.update(
             rejected_filters=len(malformed),
-            source_failures=11,
-            boundary_values=9,
-            replay_examples=10,
+            source_failures=12,
+            boundary_values=3,
+            replay_examples=11,
+            stack_styles=6,
+            nonWhitePriceIsolation=len(CAT["study"]) * 9,
             elapsed_seconds=[14399, 14400],
             idempotent=True,
             manual_edit_preserved=True,
