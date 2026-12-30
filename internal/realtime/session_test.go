@@ -1,0 +1,252 @@
+package realtime
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/qoli/WindowsAgent/internal/evidencereader"
+	"github.com/qoli/WindowsAgent/internal/qwen4"
+	"github.com/qoli/WindowsAgent/internal/videocapture"
+)
+
+var fixtureTask = Task{Goal: "fixture objective", Guide: "Read the display.\nFollow the fixture guide.", Condition: "The visible value is 97."}
+
+type synthetic struct {
+	answers    []string
+	prompts    []string
+	seq, epoch uint64
+	invalid    chan struct{}
+	current    *evidencereader.Sample
+	barriers   int
+	condition  string
+	verdict    string
+	corrupt    func(*qwen4.Result)
+}
+
+func fixtureSample(seq, epoch uint64, invalid <-chan struct{}) *evidencereader.Sample {
+	p := &evidencereader.Sample{Invalid: invalid}
+	p.Kind, p.RunID, p.ReaderID, p.Sequence, p.SHA256 = "frame", "evr_test", "evp_test", seq, strings.Repeat("a", 64)
+	p.Width, p.Height = 1000, 500
+	p.Source = &videocapture.Source{PID: 77, Epoch: epoch, RuleStatus: "unmatched", Monitor: "primary", SystemRelativeTime: int64(seq)*100 + 2}
+	p.ForegroundExecutable, p.ForegroundPath = "Fixture.exe", `C:\Fixture.exe`
+	p.After, p.CaptureStarted100ns = int64(seq)*100, int64(seq)*100+1
+	return p
+}
+
+func (m *synthetic) sample(after uint64) *evidencereader.Sample {
+	if m.invalid == nil {
+		m.invalid = make(chan struct{})
+	}
+	m.seq = max(after, m.seq) + 1
+	return fixtureSample(m.seq, m.epoch, m.invalid)
+}
+func (m *synthetic) Begin(_ context.Context, after uint64) (*evidencereader.Sample, error) {
+	m.current = m.sample(after)
+	return m.current, nil
+}
+func (m *synthetic) Latest(_ context.Context, after uint64) (*evidencereader.Sample, error) {
+	return m.sample(after), nil
+}
+func (m *synthetic) Barrier() error { m.barriers++; close(m.invalid); m.invalid = nil; return nil }
+
+func (m *synthetic) result(text string, p *evidencereader.Sample) qwen4.Result {
+	h := p.Header
+	r := qwen4.Result{Frame: &qwen4.Frame{Handle: fmt.Sprint(p.Sequence), Evidence: &h, Digest: p.SHA256, Width: p.Width, Height: p.Height}, Answer: &qwen4.Answer{Text: text, Metrics: qwen4.Metrics{Tokens: 2, Finish: "stop"}}}
+	if m.corrupt != nil {
+		m.corrupt(&r)
+	}
+	return r
+}
+
+func (m *synthetic) Ask(_ context.Context, p string, _ int) (qwen4.Result, error) {
+	m.prompts = append(m.prompts, p)
+	if len(m.answers) == 0 {
+		return qwen4.Result{}, errors.New("unexpected extra question")
+	}
+	a := m.answers[0]
+	m.answers = m.answers[1:]
+	return m.result(a, m.current), nil
+}
+func (m *synthetic) Verify(_ context.Context, condition string) (qwen4.Result, error) {
+	m.condition = condition
+	r := m.result(m.verdict, m.sample(m.seq))
+	r.Verdict = m.verdict
+	return r, nil
+}
+
+func allowBoundary(context.Context, Stage, *evidencereader.Sample, Proposal) error { return nil }
+func recorded(Submission) error                                                    { return nil }
+func fixtureSession(t *testing.T, answers ...string) (*Session, *synthetic) {
+	t.Helper()
+	m := &synthetic{answers: answers, epoch: 1, verdict: "YES"}
+	s, err := NewSession(fixtureTask, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, m
+}
+
+func successful(_ context.Context, c Call, accepted func(Submission) error) (Receipt, error) {
+	a := Submission{c, "act_" + c.ID}
+	return Receipt{a, "COMPLETED"}, accepted(a)
+}
+
+func TestModelOwnedRecoveryAndIsolatedProof(t *testing.T) {
+	// A deterministic transcript tests transport and memory only.
+	// No fixture answer is inferred from pixels by the host.
+	ctx := context.Background()
+	s, m := fixtureSession(t, "0", "CLICK digit six", "[600,0]", "6", "CLICK Backspace", "10,500", "0", "CLICK digit nine", "900,30", "9", "CLICK digit seven", "700,10", "97", "DONE")
+	for i, target := range []string{"digit six", "Backspace", "digit nine", "digit seven"} {
+		turn, err := s.Next(ctx, allowBoundary)
+		if err != nil || turn.Op != Click || turn.Target != target || len(turn.Branches) != 3 {
+			t.Fatalf("turn %d: %+v %v", i, turn, err)
+		}
+		read, policy, locate := m.prompts[3*i], m.prompts[3*i+1], m.prompts[3*i+2]
+		if read != "Use ONLY this latest screenshot. Read the display." || locate != locatePrompt(target) || !strings.Contains(policy, fixtureTask.Goal) || !strings.Contains(policy, "Follow the fixture guide.") {
+			t.Fatal("cross-branch leak")
+		}
+		if i == 0 && strings.Contains(policy, "Backspace") {
+			t.Fatal("injected correction")
+		}
+		if i == 1 && (!strings.Contains(policy, "digit six") || !strings.Contains(policy, "acknowledged, effect unverified") || !strings.Contains(policy, `LATEST SCREEN NOW: '6'`)) {
+			t.Fatal("lost recovery evidence")
+		}
+		guard := m.sample(turn.Frame.Sequence)
+		call, err := s.Send(ctx, turn.ID, guard, successful, recorded)
+		if err != nil || call.Op != Click || call.Point != turn.Point {
+			t.Fatal(err)
+		}
+		receipt, err := s.Receive()
+		if err != nil || receipt.Call != call || m.barriers != i+1 {
+			t.Fatal(err)
+		}
+	}
+	done, err := s.Next(ctx, allowBoundary)
+	if err != nil || done.Op != Done || len(done.Branches) != 2 || m.condition != "" {
+		t.Fatal("premature success")
+	}
+	proof, err := s.Verify(ctx, done.ID)
+	if err != nil || proof.Verdict != "YES" || m.condition != fixtureTask.Condition {
+		t.Fatalf("bad independent proof %v", err)
+	}
+	if _, err = s.Verify(ctx, done.ID); err != ErrClosed {
+		t.Fatal("reused verdict")
+	}
+}
+
+func TestMemoryIsBoundedAndScoped(t *testing.T) {
+	ctx := context.Background()
+	s, m := fixtureSession(t)
+	for i := 0; i < historyLimit+2; i++ {
+		m.answers = []string{fmt.Sprintf("observation-%d", i), "WAIT"}
+		turn, err := s.Next(ctx, allowBoundary)
+		if err != nil || s.Wait(turn.ID) != nil {
+			t.Fatal("wait failed", err)
+		}
+	}
+	last := m.prompts[len(m.prompts)-1]
+	if len(s.history) != historyLimit || strings.Contains(last, "observation-0") || !strings.Contains(last, "observation-1") || !strings.Contains(last, "waited, no input") {
+		t.Fatal("unbounded or missing memory")
+	}
+	m.epoch += 2
+	m.answers = []string{"now", "RIGHT other", "1,2", "now", "HANDOFF"}
+	turn, err := s.Next(ctx, allowBoundary)
+	if err != nil || s.Veto(turn.ID) != nil {
+		t.Fatal(err)
+	}
+	policy := m.prompts[len(m.prompts)-2]
+	if strings.Contains(policy, "observation-") || !strings.Contains(policy, fixtureTask.Goal) {
+		t.Fatal("epoch failed to reset history")
+	}
+	handoff, err := s.Next(ctx, allowBoundary)
+	if err != nil || s.Handoff(handoff.ID) != nil || !strings.Contains(m.prompts[len(m.prompts)-1], "blocked, not sent") {
+		t.Fatal("lost veto")
+	}
+	if _, err = s.Next(ctx, allowBoundary); err != ErrClosed {
+		t.Fatal("reopened handoff")
+	}
+}
+
+func TestBoundariesAndInvalidAnswers(t *testing.T) {
+	ctx := context.Background()
+	for i, b := range []Stage{Read, Decide, Locate} {
+		s, m := fixtureSession(t, "a", "CLICK b", "1,2")
+		_, err := s.Next(ctx, func(_ context.Context, stage Stage, _ *evidencereader.Sample, _ Proposal) error {
+			if stage == b {
+				return ErrSuperseded
+			}
+			return nil
+		})
+		if err != ErrSuperseded || len(m.prompts) != i+1 || s.pending != nil || len(s.history) != 0 {
+			t.Fatalf("invalid boundary %s %v", b, err)
+		}
+	}
+	for _, o := range []string{"CLICK", "RIGHT ", "DONE now", "CLICK t\nWAIT", "KEY b", "CLICK a|b", "click a", "LEFT", "CLICK " + strings.Repeat("x", 141)} {
+		if _, err := parseDecision(o); err != ErrOutput {
+			t.Fatal("accepted", o)
+		}
+	}
+	for _, o := range []string{"12.1,1", "1000,999", "1,2\n3,4", "<x>", "[1,2", "[[1,2]]", "-1,900"} {
+		if _, err := parsePoint(o, 200, 90); err != ErrPoint {
+			t.Fatal("accepted", o)
+		}
+	}
+	point, err := parsePoint("[999, 500]", 2560, 1440)
+	if err != nil || point != (Point{2559, 720}) {
+		t.Fatal(point, err)
+	}
+	s, m := fixtureSession(t, "read", "DONE")
+	m.corrupt = func(r *qwen4.Result) { r.Frame.Evidence.Sequence++ }
+	if _, err := s.Next(ctx, allowBoundary); err != ErrFrame {
+		t.Fatal(err)
+	}
+	if _, err := s.Next(ctx, allowBoundary); err != ErrClosed {
+		t.Fatal("retried broken generation")
+	}
+}
+
+func TestRejectContaminatedProof(t *testing.T) {
+	for _, corrupt := range []func(*qwen4.Result){
+		func(r *qwen4.Result) { r.Answer.Reused = 528 },
+		func(r *qwen4.Result) { r.Frame.Evidence.Sequence-- },
+		func(r *qwen4.Result) { r.Frame.Evidence.Source.Epoch++ },
+		func(r *qwen4.Result) { r.Frame.Evidence.After = 0 },
+		func(r *qwen4.Result) { r.Answer.Text = "maybe" },
+	} {
+		s, m := fixtureSession(t, "ready", "DONE")
+		turn, err := s.Next(context.Background(), allowBoundary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.corrupt = corrupt
+		if r, err := s.Verify(context.Background(), turn.ID); err == nil || r.Verdict == "YES" {
+			t.Fatal("accepted contaminated verdict")
+		}
+	}
+}
+
+func TestRecentReadingsDoNotInheritEarlierWaits(t *testing.T) {
+	s, m := fixtureSession(t)
+	s.history = []memory{
+		{Read: "old", Receipt: acknowledged}, {Read: "old", Receipt: waited},
+		{Read: "new", Receipt: acknowledged},
+	}
+	if msg := s.recent("new"); !strings.Contains(msg, "Already waited after the last input: no") {
+		t.Fatal(msg)
+	}
+	s.history = append(s.history, memory{Read: "new", Receipt: waited})
+	if msg := s.recent("new"); !strings.Contains(msg, "Already waited after the last input: yes") {
+		t.Fatal(msg)
+	}
+	if s.recent("different") != "No recent input with this same reading." || s.recent("old") != "No recent input with this same reading." {
+		t.Fatal("stale repeat")
+	}
+	for _, bad := range []Task{{}, {Guide: "read only", Goal: "go", Condition: "ok"}, {Goal: "missing", Guide: "read\nbody"}, {Guide: "q\n" + strings.Repeat("b", 4096), Goal: "go", Condition: "ok"}} {
+		if _, err := NewSession(bad, m); err != ErrTask {
+			t.Fatal(err)
+		}
+	}
+}

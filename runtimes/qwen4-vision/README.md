@@ -285,3 +285,22 @@ assume the next frame is already available and will be used. In a live
 episode a binding change or a receipt can make all that work unusable.
 The decision stream therefore keeps capture and transport asynchronous
 and gives the current inference priority over speculative GPU work.
+
+### Conversation acceptance
+
+`TestNativeQwen4Conversation` requires `QWEN4_CONVERSATION_DIR` with the
+private 2560×1440 isolated panel replay. Supply the unchanged two-part
+`guide.txt`, `preflight-1.png` (blue START), `preflight-2.png` (orange
+NEXT) and `proof.png` (green PASS). The expected operations and hit boxes stay outside the prompts.
+Test assertions check the central rectangle after localization.
+
+```sh
+QWEN4_NATIVE_ACCEPTANCE=1 go test -count=1 -timeout=8m -v \
+  -run '^TestNativeQwen4(Evidence|Conversation)$' ./internal/evidencehttp
+```
+
+The real workers run against the recorder mux over reverse mutual TLS
+with synthetic capture ticks and receipts. An immediate update requires
+two model-selected operations and an independent proof. A one-turn delay
+after each input requires the model to wait both times. A persistent
+unchanged panel must lead to handoff. These fixtures issue no real input.

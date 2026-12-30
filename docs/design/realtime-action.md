@@ -6,8 +6,8 @@
 Phase 1 provides [Evidence pull v1](evidence-pull-transport.md). Phase 2
 provides a [resident inference process](../../runtimes/qwen4-vision/README.md)
 on the Harness. The [experimental Python CLI](../../tools/realtime_action/streaming/README.md)
-remains the episode runner. Go execution, authorization and dispatch
-integration remain open.
+remains the episode runner. Go has a continuous decision session and a
+typed tool protocol. Live authorization and dispatch integration remain open.
 The [original GPT-Realtime design](realtime-action-retired.md) is retired.
 Its ordered plans, Decisions calls, OCR resolver and campaign map tool are
 historical experiments. They are neither dependencies nor fallback options.
@@ -62,6 +62,33 @@ motion never restarts a question. A revoked binding cancels the request,
 including a late successful reply. The stream provides receipt barriers
 and a terminal fresh check. These are scheduling primitives, with no
 authority to choose or dispatch an operation.
+
+## Conversation and receipts
+
+The [Go session](../../internal/realtime/session.go) has one owner, one
+immutable goal and guide, and one independently understandable proof
+condition. The first line alone supplies the reading question. A decision
+receives the remaining instructions, current reading and up to four recent
+model readings, operations and delivery outcomes from this foreground
+epoch. Whole older entries are evicted to fit the prompt. Equal readings
+are a literal text comparison, never a claim about visual progress. Only
+the target description and original image reach the location branch.
+
+The [local tool protocol](../../internal/realtime/tool.go),
+`windowsagent-realtime-tool-v1`, has no network listener. Its call binds a
+unique turn ID, source and newer guard references, one button and the
+model's point in native screen pixels. The host persists the proposal
+before sending it. Exactly one acceptance supplies the Windows invocation
+ID. The terminal receipt must echo the same call and invocation after
+the adapter has validated the result. An acceptance cannot advance
+the conversation. Evidence collection continues while the tool runs.
+
+A confirmed input, a wait or a veto each require a fresh observation.
+A veto is recorded as unsent. A pre-write supersession discards the
+proposal. Missing, duplicated, mismatched or uncertain receipts stop
+the session without retry. An acknowledgement describes the command,
+leaving Qwen4 to check its effect. Handoff and verification end the
+conversation. See the [native replay scenarios](../../runtimes/qwen4-vision/README.md#conversation-acceptance).
 
 ## Execution and foreground changes
 

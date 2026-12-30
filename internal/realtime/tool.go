@@ -1,0 +1,149 @@
+package realtime
+
+import (
+	"context"
+	"errors"
+	"regexp"
+
+	"github.com/qoli/WindowsAgent/internal/evidencereader"
+)
+
+const ToolProtocol = "windowsagent-realtime-tool-v1"
+
+var (
+	ErrReceipt   = errors.New("REALTIME_INVALID_RECEIPT")
+	ErrUncertain = errors.New("REALTIME_UNCERTAIN_INPUT")
+	invocationID = regexp.MustCompile(`^act_[A-Za-z0-9_-]{1,128}$`)
+)
+
+// This is a local, typed protocol with one trusted host. It is not a
+// network endpoint. The host receives a literal operation, never a plan.
+type Call struct {
+	Protocol string    `json:"protocol"`
+	ID       string    `json:"callId"`
+	Frame    FrameRef  `json:"frame"`
+	Guard    FrameRef  `json:"guard"`
+	Op       Operation `json:"op"`
+	Point    Point     `json:"point"`
+}
+
+type Submission struct {
+	Call       Call   `json:"call"`
+	Invocation string `json:"invocationId"`
+}
+
+type Receipt struct {
+	Submission
+	State string `json:"state"`
+}
+
+// The adapter reports acceptance synchronously exactly once, then validates
+// terminal status against the actual dispatched input. It must honor
+// cancellation, drain any outstanding invocation and never retry a write.
+type Invoke func(context.Context, Call, func(Submission) error) (Receipt, error)
+
+type outcome struct {
+	receipt Receipt
+	err     error
+}
+
+type flight struct {
+	done chan outcome
+}
+
+func (s *Session) call(id string, g *evidencereader.Sample) (Call, error) {
+	if err := s.expect(id); err != nil {
+		return Call{}, err
+	}
+	t := s.pending
+	if !t.Op.Pointer() {
+		return Call{}, ErrPending
+	}
+	p := t.Sample
+	if g == nil || g.Kind != "frame" || g.Source == nil || g.Sequence <= p.Sequence || g.SHA256 == "" || g.RunID != p.RunID || g.ReaderID != p.ReaderID ||
+		g.Invalid != p.Invalid || g.Source.Epoch != p.Source.Epoch || g.Width != p.Width || g.Height != p.Height {
+		return Call{}, ErrFrame
+	}
+	select {
+	case <-p.Invalid:
+		return Call{}, ErrSuperseded
+	default:
+	}
+	return Call{ToolProtocol, t.ID, t.Frame, reference(g.Header), t.Op, t.Point}, nil
+}
+
+// Send schedules one already guarded operation. The caller supplies only
+// the proposal ID and fresh guard. Target, button and point cannot be
+// replaced. The host persists the exact call before the first write.
+func (s *Session) Send(ctx context.Context, id string, guard *evidencereader.Sample, invoke Invoke, accepted func(Submission) error) (Call, error) {
+	if invoke == nil || accepted == nil {
+		return Call{}, ErrTask
+	}
+	call, err := s.call(id, guard)
+	if err != nil {
+		return Call{}, err
+	}
+	if err = ctx.Err(); err != nil {
+		return Call{}, err
+	}
+	f := &flight{done: make(chan outcome, 1)}
+	s.flight = f
+	go func() {
+		select {
+		case <-guard.Invalid:
+			f.done <- outcome{err: ErrSuperseded}
+			return
+		case <-ctx.Done():
+			f.done <- outcome{err: ctx.Err()}
+			return
+		default:
+		}
+		var submission Submission
+		var protocolErr error
+		received := false
+		receipt, err := invoke(ctx, call, func(a Submission) error {
+			if received || protocolErr != nil || a.Call != call || !invocationID.MatchString(a.Invocation) || s.invocations[a.Invocation] {
+				protocolErr = ErrReceipt
+				return protocolErr
+			}
+			received = true
+			submission = a
+			protocolErr = accepted(a)
+			return protocolErr
+		})
+		if protocolErr == nil && err == nil && (!received || receipt.Submission != submission || receipt.State != "COMPLETED") {
+			protocolErr = ErrReceipt
+		}
+		if err != nil || protocolErr != nil {
+			// Once the adapter has been entered only a definite pre-write
+			// supersession may allow replanning. A post-accept failure cannot.
+			if !received && protocolErr == nil && err == ErrSuperseded {
+				f.done <- outcome{err: ErrSuperseded}
+				return
+			}
+			f.done <- outcome{err: errors.Join(ErrUncertain, protocolErr, err)}
+			return
+		}
+		f.done <- outcome{receipt: receipt}
+	}()
+	return call, nil
+}
+
+// Receive consumes the flight once. It waits even on cancellation so a
+// provider cannot outlive the trace or be mistaken for the next operation.
+// The Evidence producer remains active until explicitly stopped.
+func (s *Session) Receive() (Receipt, error) {
+	if s.flight == nil {
+		return Receipt{}, ErrPending
+	}
+	out := <-s.flight.done
+	s.flight = nil
+	if out.err != nil {
+		s.pending = nil
+		s.terminal = out.err != ErrSuperseded
+		return Receipt{}, out.err
+	}
+	s.invocations[out.receipt.Invocation] = true
+	s.previous = out.receipt.Call.Guard
+	return out.receipt, s.remember(acknowledged)
+}

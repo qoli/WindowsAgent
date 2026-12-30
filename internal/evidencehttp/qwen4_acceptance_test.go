@@ -23,21 +23,9 @@ func TestNativeQwen4Evidence(t *testing.T) {
 	if os.Getenv("QWEN4_NATIVE_ACCEPTANCE") != "1" {
 		t.Skip("requires an exclusive M2 Ultra inference window")
 	}
-	plan, err := qwen4.Inspect(qwen4.Config{
-		ModelDir: os.Getenv("QWEN4_TEST_MODEL"), VisionExecutable: os.Getenv("QWEN4_TEST_VISION"),
-		StrataProfile: os.Getenv("QWEN4_TEST_PROFILE"), Width: 960, Height: 544,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	start := time.Now()
-	native, err := plan.Start(ctx, os.Stderr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("model ready in %v", time.Since(start))
+	native, identity := acceptanceNative(t, ctx)
 	defer native.Close()
 	s, c := newPullFixture(t)
 	c.acquisition = ctx
@@ -55,18 +43,7 @@ func TestNativeQwen4Evidence(t *testing.T) {
 		}
 		return now, nil
 	}
-	tmp, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := tmp.Addr().String()
-	tmp.Close()
-	remote, client, _ := pullCredentials(t, "connect", addr)
-	s.EnablePullConnect(remote)
-	peer, err := evidencereader.NewPeer(addr, true, client.ServerName, client.RootCAs, client.Certificates[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	peer := acceptancePeer(t, s)
 	input, in := io.Pipe()
 	out, output := io.Pipe()
 	done := make(chan error, 1)
@@ -89,7 +66,7 @@ func TestNativeQwen4Evidence(t *testing.T) {
 		Protocol, Mode string
 		Runtime        qwen4.Identity
 	}
-	if err := r.Decode(&ready); err != nil || ready.Protocol != qwen4.Protocol || ready.Mode != "evidence" || ready.Runtime != plan.Identity() {
+	if err := r.Decode(&ready); err != nil || ready.Protocol != qwen4.Protocol || ready.Mode != "evidence" || ready.Runtime != identity {
 		t.Fatalf("wrong runtime: %v", err)
 	}
 	var id int64
@@ -158,4 +135,39 @@ func TestNativeQwen4Evidence(t *testing.T) {
 	if c.hub.Stats().LiveReaders != 0 {
 		t.Fatal("leaked demand")
 	}
+}
+
+func acceptanceNative(t *testing.T, ctx context.Context) (*qwen4.Native, qwen4.Identity) {
+	t.Helper()
+	plan, err := qwen4.Inspect(qwen4.Config{
+		ModelDir: os.Getenv("QWEN4_TEST_MODEL"), VisionExecutable: os.Getenv("QWEN4_TEST_VISION"),
+		StrataProfile: os.Getenv("QWEN4_TEST_PROFILE"), Width: 960, Height: 544,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	native, err := plan.Start(ctx, os.Stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("model ready in %v", time.Since(start))
+	return native, plan.Identity()
+}
+
+func acceptancePeer(t *testing.T, s *Server) *evidencereader.Peer {
+	t.Helper()
+	tmp, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := tmp.Addr().String()
+	tmp.Close()
+	remote, client, _ := pullCredentials(t, "connect", addr)
+	s.EnablePullConnect(remote)
+	peer, err := evidencereader.NewPeer(addr, true, client.ServerName, client.RootCAs, client.Certificates[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return peer
 }
