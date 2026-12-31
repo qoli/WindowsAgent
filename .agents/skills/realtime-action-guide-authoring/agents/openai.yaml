@@ -1,4 +1,4 @@
 interface:
   display_name: "Realtime Action Guide Authoring"
-  short_description: "Astra writes the guide. Qwen4 acts and verifies results."
-  default_prompt: "Use $realtime-action-guide-authoring to write one fixed guide as 6.3 Astra, leaving screen interpretation, action selection and outcome verification to Qwen4 without building a controller."
+  short_description: "Show the full guide and wait for approval before execution."
+  default_prompt: "Use $realtime-action-guide-authoring to write one fixed guide as 6.3 Astra. Show me the full guide and wait for my explicit approval before any live episode. Leave screen interpretation, action selection and outcome verification to Qwen4 without building a controller."

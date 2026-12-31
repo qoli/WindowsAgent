@@ -1,11 +1,18 @@
 ---
 name: realtime-action-guide-authoring
-description: "Write or review a fixed Qwen4 Streaming guide before a Realtime Action task or test. 6.3 Astra 只編寫指南，無權建立控制器。Qwen4 判讀畫面、選擇滑鼠、鍵盤或修飾鍵點擊、自主糾錯並確認結果。"
+description: "Write or review a fixed Qwen4 Streaming guide before a Realtime Action task or test. 6.3 Astra 編寫完整指南，先展示原文並等使用者明確同意才可執行，無權建立控制器。Qwen4 判讀畫面、選擇滑鼠、鍵盤或修飾鍵點擊、自主糾錯並確認結果。"
 ---
 
 # Realtime Action 指南編寫規範
 
 **6.3 Astra 只負責編寫指南。Astra 寫清楚「怎樣算成功」，由 Qwen4 看畫面判斷「現在是否成功」。**
+
+## 先展示指南，等使用者同意
+
+1. **一次交付完整任務。** 把正常路徑、可跳過的步驟、等待、局部糾錯、例外退出和終局驗證寫進同一份固定指南。預設由 Qwen4 在一個 episode 內完成。不要把讀屏、操作和驗證拆成多份指南，讓 Astra 逐步接手。
+2. **在對話中貼出實際要送給 Qwen4 的全文。** 依[送審格式](references/worksheet.md#送審格式)展示目標、讀屏問題、決策指南、終局驗收條件，另列操作範圍與預算。不能只給策略摘要、檔案路徑或下一步動作。
+3. **展示後停下，等使用者明確同意這份指南。** 最初的任務委託、已有 PC 操作權、內部審查通過或使用者未回覆，都不代表同意這份指南。同意前只做離線編寫與檢查，不啟動實機 episode，包括唯讀探查。若只要求編寫或審查，交付後即結束。
+4. **同意後按原文執行。** 在已授權範圍內，指南涵蓋的分支由 Qwen4 自主完成，無須逐步請示。若需改寫指南、改變驗收條件或擴大授權，先說明變更，重新展示完整版本並等使用者同意。不得以重開短任務繞過這一步。
 
 ## 權限邊界
 
@@ -82,6 +89,6 @@ description: "Write or review a fixed Qwen4 Streaming guide before a Realtime Ac
 
 保存八項紀錄與審查結論。依[編寫範本的交付清單](references/worksheet.md#交付)分開寫原始目標 `task.goal`、固定短指南 `task.guide` 和可獨立讀懂的可見終局條件 `task.condition`。指南第一行單獨用於讀屏，餘文供決策。把全局計算轉成當幀看得出的條件，例如用「來源變空、指定區的空位填入同色」表達進度。只用各分支實際看得到的內容再走查一次。
 
-一輪只發布一份固定指南。交回後，Astra 只依 Qwen4 的文字報告和派發紀錄重編尚未完成的部分。若有未決效果，先由 Qwen4 唯讀確認。無法確認就保留未知並停止，不能把交回變成逐步遙控。技術故障或執行器攔截須分開記錄，不得當成 Qwen4 的判斷。
+只發布使用者已同意的版本。交回後，Astra 只依 Qwen4 的文字報告和派發紀錄重編尚未完成的部分。若有未決效果，在修訂指南中寫明先由 Qwen4 唯讀確認，送審獲同意後才繼續。無法確認就保留未知並停止，不能把交回變成逐步遙控。技術故障或執行器攔截須分開記錄，不得當成 Qwen4 的判斷。
 
 介面已提供流程時，參考[桌布案例](references/desktop.md)的重試反例。需要設計空間、優先順序和消除阻塞時，參考[三色珠寶案例](references/jewels.md)的離線推演。

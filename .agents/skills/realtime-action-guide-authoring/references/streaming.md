@@ -8,7 +8,7 @@ Realtime Action 唯一現行路徑為 Qwen4 Streaming。原版 GPT-Realtime 入�
 `python -m tools.realtime_action` 已退役，僅保留探索紀錄。若串流缺少必要能力，
 明確交回，不切換至原版。
 
-正式入口為 `cmd/realtime-action`。[Python 串流 CLI](../../../../tools/realtime_action/streaming/README.md) 僅供實驗。離線編寫可用假設情境。Harness 可用 [`--check`](../../../../cmd/realtime-action/README.md#check-and-attach) 核對完整任務文件、授權開關和本機模型資料，不連 PC 或啟動推理。這一步無法驗證焦點、按鍵效果或策略可行性。獲准實機執行前才需要核對新擷取的前景身分、WindowsAgent 和已啟動的 Evidence pull v1 錄製。錄製擁有者管理錄製生命週期。
+正式入口為 `cmd/realtime-action`。[Python 串流 CLI](../../../../tools/realtime_action/streaming/README.md) 僅供實驗。離線編寫可用假設情境。Harness 可用 [`--check`](../../../../cmd/realtime-action/README.md#check-and-attach) 核對完整任務文件、授權開關和本機模型資料，不連 PC 或啟動推理。這一步無法驗證焦點、按鍵效果或策略可行性。依[送審格式](worksheet.md#送審格式)展示完整指南，等使用者明確同意該版本後才可啟動實機任務，唯讀亦同。實機執行前核對新擷取的前景身分、WindowsAgent 和已啟動的 Evidence pull v1 錄製。錄製擁有者管理錄製生命週期。
 
 交付固定的 `task.goal`、`task.guide` 與獨立的 `task.condition`。驗收條件要能單獨成立，不引述執行模型的答案。唯讀任務設定 `limits.actions=0`，不授予輸入操作。已獲操作授權的任務須列出 `scope.operations` 和正數 `limits.actions`，Harness 在檢查和執行時均須加上 `--enable-input`。滑鼠須限定 `scope.region`，只有明確授權全螢幕才可改用 `scope.fullScreen`。修飾鍵點擊還須在 `scope.modifiedClicks` 明列按鈕與有序實體鍵。獨立鍵盤操作另用 `scope.keyboard` 逐項授權，純鍵盤任務省略滑鼠區域。這些限制只能否決，不能替 Qwen4 選擇目標。
 
