@@ -8,7 +8,7 @@ from build import TARGET
 from market import CAT as C
 from market import LEAGUE, ROOT
 import neversink as ns
-from policy import PRICED, signal
+from policy import FLOOR, PRICE_GROUP, PRICE_TABLE, PRICED, signal
 from sources import BANDS
 from verify import CASH, indexed, item, parse
 
@@ -213,6 +213,9 @@ def render(m, source, checks):
     return (
         (ROOT / "layout.html")
         .read_text(encoding="utf8")
+        .replace("__FLOOR__", str(FLOOR))
+        .replace("__PRICE_GROUP__", PRICE_GROUP)
+        .replace("__PRICE_TABLE__", PRICE_TABLE)
         .replace("__FILE__", TARGET)
         .replace("__STEM__", TARGET.removesuffix(".filter"))
         .replace("__NSURL__", ns.URL)

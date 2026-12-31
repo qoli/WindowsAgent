@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from market import require
+from policy import FLOOR
 
 LOG = "Update-log.jsonl"
 HTML = "Update-history.html"
@@ -170,5 +171,6 @@ def history_page(rows):
         Path(__file__)
         .with_name("history-template.html")
         .read_text(encoding="utf8")
+        .replace("__FLOOR__", str(FLOOR))
         .replace("__EVENTS__", safe)
     )

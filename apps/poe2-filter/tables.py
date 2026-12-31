@@ -5,7 +5,7 @@ import io
 from datetime import datetime, timezone
 
 from market import CAT as C
-from policy import PRICED, SPECIAL, signal
+from policy import FLOOR, PRICED, SPECIAL, signal
 from sources import BANDS
 
 NAMES = {
@@ -40,8 +40,8 @@ def price_csv(m):
             "物等",
             "條件",
             "基底參考掛價 E",
-            "白底 · 26E 判斷",
-            "藍底 · 26E 判斷（未計詞綴）",
+            f"白底 · {FLOOR}E 判斷",
+            f"藍底 · {FLOOR}E 判斷（未計詞綴）",
             "樣本掛單數",
             "下四分位 E",
             "上四分位 E",

@@ -18,7 +18,7 @@ from guide import render
 from journal import Journal, inspect_log, iso
 from market import require
 from neversink import VERSION, REVISION
-from policy import FLOOR, PRICED
+from policy import FLOOR, PRICE_TABLE, PRICED
 from sources import check_snapshot, obtain
 from tables import NAMES, decision_list, price_csv
 from verify import verify
@@ -26,7 +26,7 @@ from verify import verify
 INTERVAL = 4 * 60 * 60
 LIVE = (
     "market.json",
-    "Thresholds-26E.csv",
+    PRICE_TABLE,
     "Guide.html",
     "Latest-changes.csv",
     "Last-update.json",
@@ -118,7 +118,7 @@ def package(m, old=None, mode="initial"):
     )
     return {
         "market.json": saved_market,
-        "Thresholds-26E.csv": price_csv(m),
+        PRICE_TABLE: price_csv(m),
         "Guide.html": render(m, source, checks).encode("utf-8"),
         "Latest-changes.csv": report,
         "Last-update.json": serialized(result),

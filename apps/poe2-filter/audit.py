@@ -12,7 +12,7 @@ import update
 from build import ROOT, TARGET
 from market import CAT, require
 import neversink as ns
-from policy import price_kind
+from policy import FLOOR, PRICE_GROUP, PRICE_TABLE, price_kind
 from sources import check_snapshot, parse_mrw, parse_way
 from update import INTERVAL, read_set, replace_set, run, validate_set
 from verify import indexed, item, parse, protected_region, verify
@@ -32,7 +32,7 @@ def audit(folder=ROOT):
     text = initial[TARGET].decode()
     ts = m["ts"]
 
-    firsthide = text.index("Hide # $type->ange26")
+    firsthide = text.index(f"Hide # $type->{PRICE_GROUP}")
     first_uni = text.index("Show # %H4 $type->uniques")
     require(protected_region(text).count("Rarity Unique") == 18, "unique section not located")
     changed_unique = text[:first_uni] + text[first_uni:].replace(
@@ -70,8 +70,10 @@ def audit(folder=ROOT):
     for bad in malformed:
         require(text != bad, "no-op mutation")
         reject(lambda: verify(bad, m))
-    for q, visible in [(25.99, False), (26, True), (26.01, True)]:
-        require((price_kind({"ex": q, "n": 25}) != "hide") == visible, "26E comparison")
+    require(FLOOR == 12, "expected 12E for this release")
+    below, at, above = 11.99, 12, 12.01
+    for q, visible in [(below, False), (at, True), (above, True)]:
+        require((price_kind({"ex": q, "n": 25}) != "hide") == visible, "12E comparison")
     reject(lambda: parse_way({"league": "other"}, ts))
     reject(lambda: parse_mrw("League: Other"))
     for k, v in [
@@ -102,15 +104,15 @@ def audit(folder=ROOT):
             for b, quotes in changed[key].items():
                 changed[key][b] = dict(reversed(list(quotes.items())))
         for name, level, x in [
-            ("Greatsword", "80", 25.99),
-            ("Greatsword", "81", 26),
-            ("Warmonger Bow", "81", 26.01),
-            ("Gold Amulet", "82", 25.99),
+            ("Greatsword", "80", below),
+            ("Greatsword", "81", at),
+            ("Warmonger Bow", "81", above),
+            ("Gold Amulet", "82", below),
         ]:
             changed["normal"][name][level].update(ex=x, p10=x * 0.75, lo=x * 0.95, hi=x * 1.05)
         changed["normal"]["Gold Ring"].pop("81", None)
         changed["normal"]["Heavy Belt"]["82"] = dict(
-            ex=25.99, n=40, age=1, lo=23, hi=27, end=changed["asOf"]
+            ex=below, n=40, age=1, lo=below * 0.9, hi=below * 1.1, end=changed["asOf"]
         )
         changed["normal"]["Utility Belt"]["82"] = dict(changed["normal"]["Heavy Belt"]["82"])
         # A white-only NS chancing exemption must not spread to the matching blue item.
@@ -120,8 +122,8 @@ def audit(folder=ROOT):
             if {"s79", "q79"} <= set(changed["exceptional"].get(b, {}))
         )
         for band in ("s79", "q79"):
-            changed["exceptional"][chance_only][band]["ex"] = 25.99
-        changed["exceptional"]["Ancestral Tiara"]["s79"]["ex"] = 25.99
+            changed["exceptional"][chance_only][band]["ex"] = below
+        changed["exceptional"]["Ancestral Tiara"]["s79"]["ex"] = below
         ordinary = next(
             b
             for b, rows in sorted(changed["exceptional"].items())
@@ -129,9 +131,13 @@ def audit(folder=ROOT):
             and "s79" in rows
             and b not in ns.HIGH_SOCKET | ns.CHANCE_SOCKET | ns.EXOTIC
         )
-        changed["exceptional"][ordinary]["s79"]["ex"] = 25.99
-        changed["exceptional"][ordinary]["q79"]["ex"] = 25.99
-        changed["exceptional"]["Ancestral Tiara"]["q79"]["ex"] = 25.99
+        changed["exceptional"][ordinary]["s79"]["ex"] = below
+        changed["exceptional"][ordinary]["q79"]["ex"] = below
+        for band, value in (("s82", below), ("q82", at)):
+            changed["exceptional"][ordinary][band] = dict(
+                changed["exceptional"][ordinary][band[0] + "79"], ex=value
+            )
+        changed["exceptional"]["Ancestral Tiara"]["q79"]["ex"] = below
 
         def broken():
             raise RuntimeError("offline")
@@ -170,8 +176,19 @@ def audit(folder=ROOT):
         def csv_rows(name):
             return list(csv.reader(io.StringIO(now[name].decode("utf-8-sig"))))
 
-        sheet = csv_rows("Thresholds-26E.csv")
+        sheet = csv_rows(PRICE_TABLE)
         changes = csv_rows("Latest-changes.csv")
+        guide = now["Guide.html"].decode()
+        receipt = json.loads(now["Last-update.json"])
+        require(
+            receipt["thresholdE"] == FLOOR
+            and receipt["file"] == TARGET
+            and PRICE_TABLE in guide
+            and f"≥ {FLOOR} E" in guide
+            and f"{PRICE_GROUP}/" in guide
+            and all(f"{FLOOR}E" in col for col in sheet[0][6:8]),
+            "threshold mismatch between filter, guide, receipt and table",
+        )
         require(
             all(len(row) == 16 for row in sheet)
             and all(len(row) == 8 for row in changes)
@@ -183,7 +200,7 @@ def audit(folder=ROOT):
         )
         require(
             update.delta(m, m)[0]["crossedUp"] == 0
-            and json.loads(now["Last-update.json"])["pricedRarities"] == ["Normal", "Magic"],
+            and receipt["pricedRarities"] == ["Normal", "Magic"],
             "receipt scope",
         )
         for c, b, level, sockets, q, expect in [
@@ -209,9 +226,11 @@ def audit(folder=ROOT):
             x = item("Stackable Currency", "Breach Splinter", StackSize=count)
             require(fast(x).show and fast(x).act == reference(x).act, "native stack icon")
         for name in ns.CHANCE_BASES:
-            require(fast(item("Belts", name, ItemLevel=82)).kind == "chance", "chancing below 26")
+            require(
+                fast(item("Belts", name, ItemLevel=82)).kind == "chance", "chancing below threshold"
+            )
             blue = fast(item("Belts", name, "Magic", ItemLevel=82))
-            require(blue.group == "ange26" and not blue.show, "blue belt inherited chancing")
+            require(blue.group == PRICE_GROUP and not blue.show, "blue belt inherited chancing")
         unpriced = indexed(parse(ns.assemble("")))
         for b, level, expected in [
             ("Greatsword", 80, False),
@@ -222,7 +241,7 @@ def audit(folder=ROOT):
             for tier in (0, 2, 5):
                 x = item(CAT["proof"][b][0], b, "Magic", ItemLevel=level, UnidentifiedItemTier=tier)
                 hit = fast(x)
-                require(hit.group == "ange26" and hit.show == expected, "blue threshold " + b)
+                require(hit.group == PRICE_GROUP and hit.show == expected, "blue threshold " + b)
                 if expected:
                     require(
                         hit.act["MinimapIcon"] == "1 Yellow Diamond"
@@ -243,11 +262,14 @@ def audit(folder=ROOT):
                 "blue exceptional inherited chancing",
             )
         cls, cap = CAT["proof"][ordinary][:2]
-        for n, q in [(cap, 21), (cap + 1, 0), (cap + 1, 21)]:
-            require(
-                not fast(item(cls, ordinary, ItemLevel=81, Sockets=n, Quality=q)).show,
-                "unprotected exceptional under 26",
-            )
+        for rarity in ("Normal", "Magic"):
+            for n, q in [(cap, 21), (cap + 1, 0), (cap + 1, 21)]:
+                x = item(cls, ordinary, rarity, ItemLevel=81, Sockets=n, Quality=q)
+                require(not fast(x).show, "unprotected exceptional under threshold")
+                require(
+                    fast(dict(x, ItemLevel=82)).show == (q == 21),
+                    "quality at the threshold should protect combined drops",
+                )
         prior = indexed(parse(text))
         for b in CAT["study"]:
             cls = CAT["proof"][b][0]
@@ -275,7 +297,7 @@ def audit(folder=ROOT):
         require(read_set(root) == now, "torn update")
         run(root, mode="rollback", fetch=nofetch, now=due)
         after = read_set(root)
-        for k in [TARGET, "Guide.html", "Thresholds-26E.csv", "market.json"]:
+        for k in [TARGET, "Guide.html", PRICE_TABLE, "market.json"]:
             require(after[k] == initial[k], "rollback mismatch " + k)
         validate_set(after)
         cases.update(

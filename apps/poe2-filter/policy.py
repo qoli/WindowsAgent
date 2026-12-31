@@ -3,7 +3,9 @@
 from market import positive, require
 from neversink import CHANCE_BASES, CHANCE_SOCKET, EXOTIC, HIGH_SOCKET
 
-FLOOR = 26
+FLOOR = 12
+PRICE_GROUP = f"ange{FLOOR}"
+PRICE_TABLE = f"Thresholds-{FLOOR}E.csv"
 PRICED = ("Normal", "Magic")
 SPECIAL = ("s79", "s82", "q79", "q82")
 

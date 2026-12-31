@@ -11,6 +11,7 @@ from itertools import product
 import neversink as ns
 from build import TARGET, generate
 from market import CAT, ROOT, require
+from policy import FLOOR, PRICE_GROUP
 
 OPS = {
     "": operator.eq,
@@ -95,7 +96,7 @@ class Block:
     def kind(self):
         if not self.show:
             return "hide"
-        if self.group == "ange26":
+        if self.group == PRICE_GROUP:
             return "base"
         if self.group == "chancing" or self.tier.startswith("chancing"):
             return "chance"
@@ -248,7 +249,7 @@ def indexed(bs):
 def check_blocks(bs):
     require(bs and bs[-1].show and not bs[-1].cond, "missing terminal Show")
     require(len({b.tag for b in bs}) == len(bs), "duplicate block id")
-    custom = [b for b in bs if b.group == "ange26"]
+    custom = [b for b in bs if b.group == PRICE_GROUP]
     require(custom and any(not b.show for b in custom), "missing price rules")
     for b in bs:
         require(b.cond or b is bs[-1], "early catch-all")
@@ -259,7 +260,7 @@ def check_blocks(bs):
                 test == "==" and classes and classes <= GEAR | {"Jewels", "Waystones"},
                 "currency or progression Hide " + b.tag,
             )
-        if b.group != "ange26":
+        if b.group != PRICE_GROUP:
             continue
         require(
             set(cond)
@@ -330,12 +331,12 @@ def market_expected(m, x, native):
         keys = (["s"] if extra else []) + (["q"] if quality else [])
         prices = m["exceptional"].get(name, {})
         rows = [prices.get(k + ("79" if level < 82 else "82")) for k in keys]
-        if all(row and row["ex"] < 26 for row in rows):
+        if all(row and row["ex"] < FLOOR for row in rows):
             return False
-        return True if any(row and row["ex"] >= 26 for row in rows) else None
+        return True if any(row and row["ex"] >= FLOOR for row in rows) else None
     band = "<75" if level < 75 else "75-79" if level <= 79 else str(level) if level <= 82 else "83+"
     row = m["normal"].get(name, {}).get(band)
-    return None if row is None else row["ex"] >= 26
+    return None if row is None else row["ex"] >= FLOOR
 
 
 def protected_region(text):
@@ -381,7 +382,7 @@ def verify(text, m):
         elif x["Rarity"] == "Magic" and not (
             x.get("Quality", 0) >= 21 or x.get("Sockets", 0) > CAT["proof"][x["BaseType"]][1]
         ):
-            require(hit.group == "ange26", "blue price rule bypassed " + str(x))
+            require(hit.group == PRICE_GROUP, "blue price rule bypassed " + str(x))
         return hit
 
     # No match can fall through a Hide for a currency class, including a new class.
@@ -444,7 +445,7 @@ def verify(text, m):
                     (hit.group == "chancing") == (r == "Normal" and not corrupt and not mirror),
                     "chancing rarity/state",
                 )
-                if hit.group == "ange26":
+                if hit.group == PRICE_GROUP:
                     require(r == "Magic", "belt price leak")
     # These decisions are computed from ungrouped prices independently of the generator.
     for b in sorted(STUDY):
@@ -473,13 +474,13 @@ def verify(text, m):
                         x = item(cls, b, rarity, ItemLevel=level, **state)
                         hit = replay_gear(x, "status")
                         if state != {"AreaLevel": 65}:
-                            require(hit.group != "ange26", "gate outside scope")
+                            require(hit.group != PRICE_GROUP, "gate outside scope")
         for r, level, tier in product(("Magic", "Rare"), (65, 74, 79, 80, 81, 82, 83), range(6)):
             x = item(cls, b, r, ItemLevel=level, UnidentifiedItemTier=tier, Identified=False)
             hit = replay_gear(x, "unidentified")
             require(five(x).show <= unpriced(x).show <= four(x).show, "unpriced NS envelope")
             if r == "Rare":
-                require(hit.group != "ange26", "price rule reached rare gear")
+                require(hit.group != PRICE_GROUP, "price rule reached rare gear")
             if level == 81 and tier == 0:
                 require(
                     actual(dict(x, mods=["Hellion's", "Runic", "Merciless"])) is hit,

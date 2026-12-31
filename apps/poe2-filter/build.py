@@ -6,10 +6,10 @@ from datetime import datetime, timezone
 import neversink as ns
 from market import CAT as C
 from market import LEAGUE, ROOT, require
-from policy import FLOOR, PRICED, price_kind, protected
+from policy import FLOOR, PRICE_GROUP, PRICED, price_kind, protected
 from sources import BANDS, check_snapshot
 
-TARGET = "Ange-T15-NS4.5-Blue26E.filter"
+TARGET = f"Ange-T15-NS4.5-Blue{FLOOR}E.filter"
 BAND_LIMITS = {
     "<75": ["ItemLevel < 75"],
     "75-79": ["ItemLevel >= 75", "ItemLevel <= 79"],
@@ -66,7 +66,8 @@ def crafting_bases(m):
             lines.extend(
                 [
                     "",
-                    ("Hide" if kind == "hide" else "Show") + " # $type->ange26 $tier->" + label,
+                    ("Hide" if kind == "hide" else "Show")
+                    + f" # $type->{PRICE_GROUP} $tier->{label}",
                     "\tRarity " + " ".join(rarities),
                     "\tAreaLevel >= 65",
                     "\tAlwaysShow False",
@@ -89,7 +90,7 @@ def generate(m):
     check_snapshot(m)
     now = datetime.fromtimestamp(m["ts"], timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     head = [
-        f"# Ange T15 NS4.5 Blue26E | Path of Exile 2 {C['version']} | {LEAGUE}",
+        f"# Ange T15 NS4.5 Blue{FLOOR}E | Path of Exile 2 {C['version']} | {LEAGUE}",
         f"# {now} | POE2WAY and MrW | Normal and Magic bases >= {FLOOR} Exalted Orbs",
         f"# Independent edit of NeverSink {ns.VERSION} DEFAULT (4 Very Strict and 5 Uber Strict)",
         "# DEFAULT subscription snapshots. Project and license: " + ns.URL,
