@@ -61,7 +61,6 @@ type liveStream interface {
 type host interface {
 	Preflight(context.Context, evidencepull.Header, Operation) error
 	Dispatch(context.Context, evidencepull.Header, Call, func(Submission) error) (Receipt, error)
-	installed(context.Context, evidencepull.Header) error
 }
 
 type episode struct {
@@ -286,9 +285,6 @@ func (e *episode) verify(ctx context.Context, t Turn) error {
 		return err
 	}
 	h := *v.Frame.Evidence
-	if err = e.host.installed(ctx, h); err != nil {
-		return err
-	}
 	h.Pixels = v.ProofPixels
 	if err = e.log.picture(h, true); err != nil {
 		return err
