@@ -474,3 +474,13 @@ in that decision, including both ends of a drag. Rows start at 1 at the
 top, columns at 1 on the left. Cell centers bypass free-form localization
 and refinement. Both native points still require the usual input grants.
 No cell address survives as an executable reference on another turn.
+
+### Guide progress
+
+`NEXT current stage | cumulative completed work` records Qwen4's own
+summary (120 and 400 Unicode characters respectively). It consumes a
+decision, sends no input and requests a new observation. The latest note
+replaces the previous one and survives history trimming and foreground
+changes within the episode. It is visible to the decision stage and in
+the private assessment. It never changes the fixed guide, selects an
+operation, carries a pending target across windows or satisfies proof.

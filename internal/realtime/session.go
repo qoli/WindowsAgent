@@ -124,6 +124,7 @@ type Boundary func(context.Context, Stage, *evidencereader.Sample, Proposal) err
 // One owner advances the session. Input execution is asynchronous and
 // there is no queue of decisions or tool requests.
 type Session struct {
+	progress    Progress
 	detail      bool
 	effect      *pointerEffect
 	journal     *Journal
@@ -511,6 +512,23 @@ func (s *Session) block(id, feedback string) error {
 		return ErrPending
 	}
 	return s.remember(feedback)
+}
+
+// Advance records only Qwen4's latest summary. It cannot change the guide,
+// authorize input, or establish that the completion condition is true.
+func (s *Session) Advance(id string) error {
+	if err := s.expect(id); err != nil {
+		return err
+	}
+	if s.pending.Op != NextStage || s.pending.Progress == nil {
+		return ErrPending
+	}
+	note := *s.pending.Progress
+	if err := s.remember("updated progress, no input"); err != nil {
+		return err
+	}
+	s.progress = note
+	return nil
 }
 
 func (s *Session) Wait(id string) error {

@@ -35,17 +35,18 @@ type Task struct {
 type Operation string
 
 const (
-	Click    Operation = "CLICK"
-	Drag     Operation = "DRAG"
-	Right    Operation = "RIGHT"
-	ModClick Operation = "MODCLICK"
-	Press    Operation = "PRESS"
-	Chord    Operation = "CHORD"
-	Hold     Operation = "HOLD"
-	Text     Operation = "TEXT"
-	Wait     Operation = "WAIT"
-	Done     Operation = "DONE"
-	Handoff  Operation = "HANDOFF"
+	Click     Operation = "CLICK"
+	Drag      Operation = "DRAG"
+	Right     Operation = "RIGHT"
+	ModClick  Operation = "MODCLICK"
+	Press     Operation = "PRESS"
+	Chord     Operation = "CHORD"
+	Hold      Operation = "HOLD"
+	Text      Operation = "TEXT"
+	NextStage Operation = "NEXT"
+	Wait      Operation = "WAIT"
+	Done      Operation = "DONE"
+	Handoff   Operation = "HANDOFF"
 )
 
 func (o Operation) Pointer() bool  { return o == Drag || o == Click || o == Right || o == ModClick }
@@ -71,7 +72,13 @@ func (o Operation) destination(p Point) *Point {
 	return nil
 }
 
+type Progress struct {
+	Current   string `json:"current"`
+	Completed string `json:"completed"`
+}
+
 type Decision struct {
+	Progress    *Progress `json:"progress,omitempty"`
 	Destination string    `json:"destination,omitempty"`
 	Op          Operation `json:"op"`
 	Target      string    `json:"target,omitempty"`
@@ -95,6 +102,14 @@ func parseDecision(text string) (Decision, error) {
 		case Wait, Done, Handoff:
 			return Decision{Op: Operation(op)}, nil
 		}
+	}
+	if Operation(op) == NextStage {
+		current, completed, found := strings.Cut(what, "|")
+		current, completed = strings.TrimSpace(current), strings.TrimSpace(completed)
+		if !found || current == "" || completed == "" || strings.Contains(completed, "|") || utf8.RuneCountInString(current) > 120 || utf8.RuneCountInString(completed) > 400 {
+			return Decision{}, ErrOutput
+		}
+		return Decision{Op: NextStage, Progress: &Progress{current, completed}}, nil
 	}
 	if ok && Operation(op).Keyboard() {
 		return parseKeyboard(Operation(op), what)
@@ -216,10 +231,15 @@ func (s *Session) decisionPrompt(read string, extra ...string) (string, error) {
 	ending := "Follow the guide. One action only:"
 	if s.observeOnly {
 		instructions = (Scope{}).inputPolicy()
-		ending = "No input available. Check the latest screen. Reply only WAIT, HANDOFF or DONE:"
+		ending = "No input available. Check the latest screen. Reply only WAIT, NEXT, HANDOFF or DONE:"
 	} else if len(s.scope.Operations) > 0 {
 		instructions = s.scope.inputPolicy()
 		ending = "Check effects from the latest screen. Follow the guide. One allowed action only:"
+	}
+	instructions += "\nFor a new guide stage or correction, NEXT current stage | cumulative completed work replaces your progress note and takes a fresh observation. No input. Never store typed text."
+	if s.progress.Current != "" {
+		note, _ := json.Marshal(s.progress)
+		instructions += "\nYour latest progress (unverified, check against screen): " + string(note)
 	}
 	prefix := instructions + strings.Join(extra, "") + "\nGoal: " + s.task.Goal + "\nEarlier turns across windows, oldest first. Receipts confirm only delivery: "
 	suffix := s.strategy.prompt()

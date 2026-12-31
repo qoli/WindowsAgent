@@ -36,6 +36,7 @@ func (c *BudgetCounts) add(b TokenBudget) {
 }
 
 type Assessment struct {
+	Progress    *Progress                `json:"progress,omitempty"`
 	TokenBudget BudgetCounts             `json:"tokenBudget"`
 	ByStage     map[Stage]BudgetCounts   `json:"tokenBudgetByStage"`
 	End         string                   `json:"end"`
@@ -288,6 +289,12 @@ func (e *episode) run(ctx context.Context) error {
 					}
 					e.result.End = ""
 					continue
+				}
+			case NextStage:
+				err = e.session.Advance(t.ID)
+				if err == nil {
+					note := e.session.progress
+					e.result.Progress = &note
 				}
 			case Wait:
 				e.result.Waits++
