@@ -74,6 +74,23 @@ func dec(s string) float64 {
 	return v
 }
 func first(s string) float64 { return dec(number.FindString(strings.ReplaceAll(s, ",", ""))) }
+
+// The bool means "this field was present", even for an empty or malformed
+// field. A second occurrence must not repair or override the first one.
+func itemLevel(s string) (int, bool) {
+	label, text, found := strings.Cut(s, ":")
+	label = strings.TrimSpace(label)
+	if !found || (label != "物品等級" && !strings.EqualFold(label, "Item Level")) {
+		return 0, false
+	}
+	text = strings.TrimSpace(text)
+	n, err := strconv.Atoi(text)
+	if err != nil || n < 1 || n > 100 || strconv.Itoa(n) != text {
+		return 0, true
+	}
+	return n, true
+}
+
 func parseItem(text string) (Item, bool) {
 	return parseWithIndex(text, nil)
 }
@@ -139,9 +156,19 @@ func parseWithIndex(text string, index modifierIndex) (Item, bool) {
 		}
 	}
 	var dmg, physical, elemental, aps float64
+	levelSeen := false
 	for _, s := range lines[idx+1:] {
 		if itemNote(s) {
 			break
+		}
+		if n, present := itemLevel(s); present {
+			if levelSeen {
+				delete(it.Metrics, "ilvl")
+			} else if n > 0 {
+				it.Metrics["ilvl"] = float64(n)
+			}
+			levelSeen = true
+			continue
 		}
 		if s == "已汙染" || s == "已污染" || s == "腐化" || s == "已腐化" || s == "Corrupted" {
 			it.Corrupted = true
@@ -229,9 +256,9 @@ func itemNote(s string) bool {
 }
 
 var metricLabels = map[string][]string{
-	"ilvl": {"物品等級", "Item Level"}, "quality": {"品質", "Quality"},
-	"crit": {"暴擊率", "暴擊機率", "Critical Hit Chance", "Critical Strike Chance"},
-	"ar":   {"護甲", "護甲值", "Armour"}, "ev": {"閃避值", "Evasion Rating"}, "es": {"能量護盾", "Energy Shield"}, "spirit": {"精魂", "Spirit"},
+	"quality": {"品質", "Quality"},
+	"crit":    {"暴擊率", "暴擊機率", "Critical Hit Chance", "Critical Strike Chance"},
+	"ar":      {"護甲", "護甲值", "Armour"}, "ev": {"閃避值", "Evasion Rating"}, "es": {"能量護盾", "Energy Shield"}, "spirit": {"精魂", "Spirit"},
 }
 
 type Base struct {
@@ -240,6 +267,19 @@ type Base struct {
 	Group string
 }
 type Catalog []Base
+
+var waystoneType = regexp.MustCompile(`^Waystone \(Tier ([1-9]|1[0-6])\)$`)
+
+func tierReference(rarity, base string) bool {
+	return (rarity == "magic" || rarity == "rare") && waystoneType.MatchString(base)
+}
+
+func visibleComparison(it Item, b Base) bool {
+	if b.Group == "map" {
+		return tierReference(it.Rarity, b.EN)
+	}
+	return len(filters(it, b)) > 0 || smartGroup(b.Group) && len(it.affixes) > 0
+}
 
 func (c Catalog) Resolve(it Item) (Base, bool) {
 	b := key(it.Base)
@@ -323,6 +363,9 @@ func criteria(it Item, base Base, f []Filter) string {
 		p = append(p, "未鑑定")
 	}
 	if len(f) == 0 {
+		if tierReference(it.Rarity, base.EN) {
+			return strings.Join(append(p, "同階參考"), "  ·  ")
+		}
 		p = append(p, "僅比對基底")
 	}
 	for _, v := range f {

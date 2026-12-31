@@ -227,6 +227,40 @@ func hasRollRanges(lines []appraisalLine) bool {
 	return false
 }
 
+func (q appraisalRequest) allowsBasis(step appraisalStep) bool {
+	if step.Basis == "" && len(step.Effects) == 0 {
+		return true
+	}
+	if q.Advanced || q.Impact || (q.Rarity != "rare" && q.Rarity != "magic") ||
+		(q.Source != memorySource && q.Source != "ocr") || !step.valid(true) {
+		return false
+	}
+	for _, line := range q.Lines {
+		if line.Kind != "plain" {
+			return false
+		}
+	}
+	for k, domains := range step.Effects {
+		if len(q.Lines) == 0 || (k != "res" && !q.Corrupted && strings.Contains(domains, "e")) {
+			return false
+		}
+	}
+	f := step.Filters[0]
+	switch step.Basis {
+	case "panel":
+		return f.Min == q.Metrics[f.Key]
+	case "overlap":
+		if q.Source != memorySource || len(q.Lines) != 2 {
+			return false
+		}
+		a, b := q.Lines[0].Text, q.Lines[1].Text
+		return first(a) != first(b) && min(first(a), first(b)) == f.Min &&
+			modToken.ReplaceAllString(key(a), "#") == modToken.ReplaceAllString(key(b), "#")
+	default:
+		return len(q.Lines) > 0
+	}
+}
+
 func planningInput(it Item, target Request) appraisalRequest {
 	source := "clipboard"
 	if it.trace.source == memorySource {
@@ -237,6 +271,9 @@ func planningInput(it Item, target Request) appraisalRequest {
 	input := appraisalRequest{Strategy: buyerStrategy, Mode: "appraise", Source: source, League: target.League, Rarity: target.Rarity, Base: target.Base,
 		Name: target.Name, Corrupted: target.Corrupted, Advanced: it.Advanced, Lines: it.affixes, Metrics: map[string]float64{}}
 	for k, n := range it.Metrics {
+		if k == "ilvl" && (n > 100 || math.Trunc(n) != n) {
+			continue
+		}
 		if (labels[k] != "" || weaponMetric(k)) && n > 0 && n <= 1e7 && !math.IsInf(n, 0) {
 			input.Metrics[k] = n
 		}

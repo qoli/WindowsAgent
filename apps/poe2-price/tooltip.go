@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // A timeout has to refer to the current manual press in the same window.
@@ -48,7 +50,7 @@ type Tooltip struct {
 }
 
 var titlePattern = regexp.MustCompile(`^[\p{Han}A-Za-z0-9 .：:()（）·'’\-]{2,44}$`)
-var statPattern = regexp.MustCompile(`^[\p{Han}0-9 +%.,:：()\-]{2,86}$`)
+var statPattern = regexp.MustCompile(`^[\p{Han}0-9 +%.,、:：()\-]{2,86}$`)
 var recipeGemLevel = regexp.MustCompile(`^(技能|輔助)等級:([1-9]|1[0-9]|20)$`)
 
 func (t *Tooltip) item(bases Catalog) (Item, bool) {
@@ -77,11 +79,7 @@ func (t *Tooltip) observation(bases Catalog, templates modifierIndex) (Item, boo
 		return it, true
 	}
 	if t.Rarity == "currency" {
-		_, class := trialBase(t.Name)
-		if wombgiftName(t.Name) {
-			class = "胎贈"
-		}
-		if class != "" {
+		if class := propertyClass(t.Name); class != "" {
 			if t.Name != t.Base || t.Corrupted != nil || t.Stack != 1 || len(t.Stats) < 2 || len(t.Stats) > 3 {
 				return Item{}, false
 			}
@@ -97,15 +95,7 @@ func (t *Tooltip) observation(bases Catalog, templates modifierIndex) (Item, boo
 			}
 			parts := []string{"物品種類: " + class, "稀有度: 通貨", t.Name, "--------"}
 			it, ok := parseItem(strings.Join(append(parts, t.Stats...), "\n"))
-			if class == "胎贈" {
-				_, verified := it.wombgiftIdentity(bases)
-				return it, ok && len(t.Stats) == 2 && verified
-			}
-			if !ok || it.trial == nil || (len(t.Stats) == 3) != (it.trial.Hint != "") {
-				return Item{}, false
-			}
-			_, ok = it.trialIdentity(bases)
-			return it, ok
+			return it, ok && it.visibleProperties(bases, len(t.Stats))
 		}
 		switch t.Action {
 		case "uncut":
@@ -140,6 +130,7 @@ func (t *Tooltip) observation(bases Catalog, templates modifierIndex) (Item, boo
 	}
 	parts = append(parts, "--------")
 	for _, v := range t.Stats {
+		v = norm.NFKC.String(v)
 		if !statPattern.MatchString(v) || strings.Contains(v, "染") || strings.Contains(v, "鑑定") {
 			return Item{}, false
 		}
@@ -175,7 +166,7 @@ func (t *Tooltip) observation(bases Catalog, templates modifierIndex) (Item, boo
 	if it.Rarity == "rare" {
 		base, found := bases.Resolve(it)
 		it.projectFlask(base, t.Stats)
-		if !found || key(base.TW) != key(t.Base) || base.Group != "jewel" && len(filters(it, base)) == 0 && !(smartGroup(base.Group) && len(it.affixes) > 0) {
+		if !found || key(base.TW) != key(t.Base) || base.Group != "jewel" && !visibleComparison(it, base) {
 			return Item{}, false
 		}
 	}
@@ -274,7 +265,7 @@ func (e *Engine) readFrame(ctx context.Context, pid uint32, trigger, checkID str
 	it, ok := r.Tooltip.observation(e.Bases, e.templates)
 	if ok && (it.Rarity == "magic" || it.Rarity == "rare") {
 		e.identifyJewel(&it, r.Tooltip.Stats)
-		if base, found := e.Bases.Resolve(it); found && it.Rarity == "rare" && len(filters(it, base)) == 0 && !(smartGroup(base.Group) && len(it.affixes) > 0) {
+		if base, found := e.Bases.Resolve(it); found && it.Rarity == "rare" && !visibleComparison(it, base) {
 			ok = false
 		}
 	}

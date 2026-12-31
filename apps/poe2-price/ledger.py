@@ -390,11 +390,17 @@ class Ledger:
                 and isinstance(d.get("wayRequestId"), str)
                 and ID.fullmatch(d["wayRequestId"])
             )
+            tier_reference = (
+                d.get("notice") is True
+                and not d.get("selectedRequestId")
+                and isinstance(d.get("tierReferenceId"), str)
+                and ID.fullmatch(d["tierReferenceId"])
+            )
             status = (
                 "cached"
                 if d.get("cachedFrom")
                 else "reference"
-                if reference or way_reference
+                if reference or way_reference or tier_reference
                 else "no_quote"
                 if d.get("notice")
                 else "priced"
@@ -428,7 +434,9 @@ class Ledger:
         token, check, at = row["id"], row["checkId"], row["at"]
         provider = d.get("provider", "")
         reviewed = provider == "official" and d.get("smart") is True
-        reference_only = reviewed or provider == "POE2WAY"
+        reference_only = (
+            reviewed or provider == "POE2WAY" or d.get("referenceOnly") is True
+        )
         self.db.execute(
             "INSERT INTO responses VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
@@ -589,7 +597,13 @@ class Ledger:
 
             if not (
                 strategy in ("affix-weights-v4", "affix-weights-v5")
-                and (comparison_only or projection.get("role") == "reference")
+                and (
+                    comparison_only
+                    or projection.get("role") == "reference"
+                    or projection.get("basis")
+                    or projection.get("special")
+                    or projection.get("possibleRune")
+                )
             ):
                 band = tuple(quartile(q) for q in (1, 2, 3))
         self.db.execute(
@@ -635,6 +649,24 @@ class Ledger:
         if details.get("smart") or label.startswith(("智能比價", "詞綴比價")):
             wanted, plan = details.get("selectedRequestId"), details.get("planId")
             if not all(isinstance(x, str) and ID.fullmatch(x) for x in (wanted, plan)):
+                return
+            # A late reply may disqualify an earlier, already linked display.
+            # price_cache also keys on outcome, so clearing the link alone
+            # would leave the old amount visible in the stash.
+            reference = self.db.execute(
+                """SELECT 1 FROM responses p JOIN reviewed_rounds r ON r.response_id=p.event_id
+                   WHERE p.check_id=? AND r.plan_id=? AND (
+                       coalesce(json_extract(p.details_json,'$.projection.special'),'')<>''
+                       OR json_extract(p.details_json,'$.projection.possibleRune')=1
+                       OR (p.request_id=? AND json_extract(p.details_json,'$.projection.basis') IS NOT NULL))
+                   LIMIT 1""",
+                (check, plan, wanted),
+            ).fetchone()
+            if reference:
+                self.db.execute(
+                    "UPDATE snapshots SET outcome='reference',response_id=NULL WHERE check_id=?",
+                    (check,),
+                )
                 return
             # The display may arrive before the chosen response. Never use a
             # later or merely successful round as a substitute during replay.

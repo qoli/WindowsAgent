@@ -263,7 +263,12 @@ func (e *Engine) refresh(ctx context.Context, it Item, progress func(Card)) Card
 		req := s.request
 		req.ID = token
 		req.At = previous.Unix()
-		it.trace.event("query", map[string]any{"provider": "official", "attempt": n + 1, "status": "securable", "sort": "price asc", "limit": req.listingLimit(), "request": req, "widened": s.change, "conditions": s.detail})
+		tierOnly := tierReference(req.Rarity, req.Base)
+		query := map[string]any{"provider": "official", "attempt": n + 1, "status": "securable", "sort": "price asc", "limit": req.listingLimit(), "request": req, "widened": s.change, "conditions": s.detail}
+		if tierOnly {
+			query["referenceOnly"] = true
+		}
+		it.trace.event("query", query)
 		reply, err := e.ask(ctx, req)
 		var final Card
 		if err != nil || reply.Tooltip != nil {
@@ -285,11 +290,22 @@ func (e *Engine) refresh(ctx context.Context, it Item, progress func(Card)) Card
 				it.trace.event("response", details)
 				return final
 			}
+			if tierOnly {
+				details["referenceOnly"] = true
+			}
 			it.trace.event("response", details)
 			if n+1 < len(steps) && canWiden(reply) {
 				continue
 			}
 			final = reply.price(it, s.detail)
+			if tierOnly && !final.Notice {
+				final.Notice, final.tierReferenceID = true, req.ID
+				final.Source = "換界石同階參考"
+				final.Note = "未比較地圖詞綴  ·  不納入估值"
+				if reply.Partial {
+					final.Note = "取樣不全  ·  " + final.Note
+				}
+			}
 		}
 		if final.Notice && reference != "" {
 			// Retain a genuine Radar quote with its attribution, even

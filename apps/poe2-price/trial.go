@@ -31,6 +31,35 @@ func isTrial(it Item) bool {
 	return base != ""
 }
 
+// Only the two individually traded property families use a currency
+// heading on the controller. The catalog and properties are checked again
+// before a market request can be built.
+func propertyClass(name string) string {
+	if wombgiftName(name) {
+		return "胎贈"
+	}
+	_, class := trialBase(name)
+	return class
+}
+
+func (it Item) visibleProperties(c Catalog, count int) bool {
+	if isWombgift(it) {
+		_, ok := it.wombgiftIdentity(c)
+		return ok && count == 2
+	}
+	_, ok := it.trialIdentity(c)
+	return ok && (count == 2 && it.trial.Hint == "" || count == 3 && it.trial.Hint != "")
+}
+
+func trialHint(text string) string {
+	for en, tw := range trialHints {
+		if text == tw || text == en {
+			return en
+		}
+	}
+	return ""
+}
+
 // Only accept the property block immediately following the title. Neither
 // item level, seller text nor remembered progression thresholds establish
 // either value. OCR uses the same strict pair after visual confirmation.
@@ -48,11 +77,7 @@ func readTrial(lines []string) *trialSpec {
 			if fields.Hint != "" {
 				return nil
 			}
-			for en, tw := range trialHints {
-				if s == tw || s == en {
-					fields.Hint = en
-				}
-			}
+			fields.Hint = trialHint(s)
 			if fields.Hint == "" {
 				return nil
 			}

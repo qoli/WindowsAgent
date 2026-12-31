@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/qoli/WindowsAgent/apps/poe2-price/internal/itemtip"
@@ -84,6 +85,8 @@ func projectPanel(panel itemtip.Panel) (memoryItem, error) {
 		return none, badPresentation
 	}
 	stats := []string{}
+	trial, _ := trialBase(name)
+	property := panel.Rarity == "currency" && propertyClass(name) != ""
 	for _, raw := range panel.Lines[start:] {
 		s := displayLine(raw)
 		if itemNote(s) || s == "物品備註" || s == "從倉庫中取出" || s == "存放至倉庫" || s == "存放至倉庫中" || strings.HasPrefix(s, "\"") {
@@ -98,7 +101,41 @@ func projectPanel(panel itemtip.Panel) (memoryItem, error) {
 			}
 			continue
 		}
-		if !number.MatchString(s) {
+		if n, present := itemLevel(s); present && !property {
+			// Preserve invalid occurrences as empty fields until duplicate
+			// detection. Do not copy arbitrary trailing tooltip text.
+			s = "物品等級:"
+			if n > 0 {
+				s += " " + strconv.Itoa(n)
+			}
+		} else if property {
+			// The card can include the item's own level after the trial
+			// block. It must never replace or invalidate the area level.
+			if trial != "" && value(s, "物品等級", "Item Level") != "" {
+				continue
+			}
+			if hint := trialHint(s); hint != "" {
+				if trial != "Inscribed Ultimatum" || len(stats) >= 32 {
+					return none, badPresentation
+				}
+				stats = append(stats, trialHints[hint])
+				continue
+			}
+			// Normalize only the named, numeric property fields. Descriptive
+			// paragraphs and control hints cannot supply ticket properties.
+			switch {
+			case value(s, "Area Level") != "":
+				s = "區域等級: " + value(s, "Area Level")
+			case value(s, "Number of Trials") != "":
+				s = "試煉數量: " + value(s, "Number of Trials")
+			case value(s, "Item Level") != "":
+				s = "物品等級: " + value(s, "Item Level")
+			case bloodProperty.MatchString(key(s)):
+				match := bloodProperty.FindStringSubmatch(key(s))
+				s = "需要 " + match[1] + match[2] + " 巢裔之血"
+			}
+		}
+		if s != "物品等級:" && !number.MatchString(s) {
 			continue
 		}
 		if label, _, has := strings.Cut(s, ":"); has {
@@ -135,14 +172,17 @@ func (m memoryItem) digest() string {
 	m.Stats = stats
 	sort.Strings(m.Stats)
 	raw, _ := json.Marshal(m)
-	return itemDigest(memorySource, string(raw))
+	return visibleDigest(memorySource, m.Rarity, raw)
 }
 
 func (m memoryItem) parse(index modifierIndex) (Item, bool) {
 	class := "裝備"
 	switch m.Rarity {
 	case "currency":
-		class = "可堆疊通貨"
+		class = propertyClass(m.Name)
+		if class == "" {
+			class = "可堆疊通貨"
+		}
 	case "quest":
 		class = "任務道具"
 	}
@@ -177,7 +217,7 @@ func (e *Engine) memoryObservation(m memoryItem) (Item, bool) {
 		}
 	case "currency":
 		if isTrial(it) || isWombgift(it) {
-			if it.Stack != 1 || it.trial == nil && it.wombgift == nil {
+			if !it.visibleProperties(e.Bases, len(m.Stats)) {
 				return Item{}, false
 			}
 		} else if _, ok := e.variant(it); !ok {
@@ -196,7 +236,7 @@ func (e *Engine) memoryObservation(m memoryItem) (Item, bool) {
 				return it, e.Config.SmartPricing && e.Config.OfficialMarket && it.affixes != nil
 			}
 			e.identifyJewel(&it, m.Stats)
-			if len(filters(it, b)) == 0 && !(smartGroup(b.Group) && len(it.affixes) > 0) {
+			if !visibleComparison(it, b) {
 				return Item{}, false
 			}
 		}
@@ -204,6 +244,27 @@ func (e *Engine) memoryObservation(m memoryItem) (Item, bool) {
 		return Item{}, false
 	}
 	return it, true
+}
+
+func (e *Engine) memoryMissDetails(m memoryItem, status string, elapsed int64) map[string]any {
+	d := map[string]any{"reason": status, "elapsedMs": elapsed}
+	if status != "UNSUPPORTED" {
+		return d
+	}
+	d["stage"] = "presentation"
+	if m.Rarity == "" {
+		return d
+	}
+	// Only catalog identifiers may be retained on a rejected observation.
+	// Never store unvalidated card text, names, numbers or seller notes.
+	d["stage"], d["lineCount"] = "recognition", len(m.Stats)
+	if b, ok := e.Bases.Resolve(Item{Base: m.Base}); ok && (key(b.TW) == key(m.Base) || key(b.EN) == key(m.Base)) {
+		d["catalogBase"], d["group"] = b.EN, b.Group
+		if m.Rarity == "currency" && propertyClass(m.Name) != "" {
+			d["stage"] = "properties"
+		}
+	}
+	return d
 }
 
 func panelStatus(err error) string {

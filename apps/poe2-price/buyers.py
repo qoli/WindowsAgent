@@ -17,8 +17,26 @@ from appraisal import (
 from weights import RANGE
 
 
-_RESISTS = {"#%火焰抗性", "#%冰冷抗性", "#%閃電抗性"}
+ELEMENTAL_RESISTS = frozenset(("#%火焰抗性", "#%冰冷抗性", "#%閃電抗性"))
 _DEFENCE = {"ar", "es", "ev"}
+# Positive, higher-is-better effects for one bounded comparison. A zero
+# weight (including an unknown or reversed effect) is not itself eligibility.
+_SECONDARY = {
+    "#命中值",
+    "使用弓類武器時增加#%命中值",
+    "#每秒生命回復",
+    "每個被擊殺的敵人,獲得#生命",
+    "每個被擊殺的敵人,獲得#魔力",
+    "擊殺時恢復#%生命",
+    "以#%物理攻擊傷害偷取生命",
+    "以#%物理攻擊傷害偷取魔力",
+    "增加#%魔力偷取量",
+    "#至#點物理荊棘傷害",
+    "增加等同於你#%最大能量護盾的異常狀態門檻",
+    "若你近期未遭暈眩,增加#%暈眩門檻",
+    "#最大元素灌注數量",
+    "增加#%對完全破甲敵人造成的傷害",
+}
 _DAMAGE = {"dps", "pdps", "edps"}
 _PANEL = {
     "dps": "總DPS",
@@ -33,7 +51,7 @@ _PANEL = {
 def explicit_resistances(index):
     return {
         "x" + index[t]["stat"].split("_")[-1]
-        for t in _RESISTS
+        for t in ELEMENTAL_RESISTS
         if index.get(t, {}).get("stat")
     }
 
@@ -65,11 +83,15 @@ def panel_rolls(rolls, group, category, metrics):
                     require(metrics[key] <= 100)
                     rolls.append(_panel(key, metrics[key]))
     if group in ("accessory", "armour"):
-        elemental = [r for r in rolls if not r.source and r.template in _RESISTS]
+        elemental = [
+            r for r in rolls if not r.source and r.template in ELEMENTAL_RESISTS
+        ]
         if len(elemental) >= 2:
             # Count only independently verified, distinct explicit rolls.
             # A rune or a resistance from a comparison panel cannot inflate it.
-            rolls[:] = [r for r in rolls if r.source or r.template not in _RESISTS]
+            rolls[:] = [
+                r for r in rolls if r.source or r.template not in ELEMENTAL_RESISTS
+            ]
             rolls.append(_panel("res", sum(r.value for r in elemental)))
 
 
@@ -471,6 +493,18 @@ def _source_plan(item, table, full, step, impact=None):
     return steps
 
 
+def _single_comparison(roll, basis, label):
+    return [
+        dict(
+            role="reference",
+            basis=basis,
+            change=label,
+            detail=roll.condition(roll.value),
+            filters=[dict(key=roll.key, min=roll.value)],
+        )
+    ]
+
+
 def _reference_plan(item, table, full, step, impact):
     """Related asks when the strict buyer rules cannot support an estimate."""
     if item.unique:
@@ -498,14 +532,49 @@ def _reference_plan(item, table, full, step, impact):
             return []
         main.insert(0, ordinary[0])
     if not main:
-        # Visible numeric stats and actual defence totals remain useful
-        # without tier evidence. Require stronger evidence for a lone roll.
-        main = [
-            i
-            for i in order
-            if ranks[i].score >= (50 if advanced else 70)
-            and (advanced or item.group != "jewel")
-        ][:1]
+        # A plain single stat must either meet the existing high bar, or
+        # match a roll in the pinned pool after excluding base properties.
+        # A pair of measured defence totals is also independently useful.
+        paired = sum(r.key in _DEFENCE for r in rolls.values()) >= 2
+        for i in order:
+            if ranks[i].score < 50:
+                continue
+            if (
+                advanced
+                or item.group != "jewel"
+                and ranks[i].score >= 70
+                or item.visible_reference
+                and (
+                    paired and rolls[i].key in _DEFENCE or table.in_pool(item, rolls[i])
+                )
+            ):
+                main = [i]
+                break
+    if not main and item.visible_reference and not sources and not required:
+        # Only after exhausting the existing comparisons. A measured total
+        # is a property, while each actual affix needs its own slot and range.
+        for i in order:
+            r, rank = rolls[i], ranks[i]
+            if r.key in _DEFENCE and rank.score >= 50:
+                return _single_comparison(r, "panel", "面板參考")
+            if rank.score > 0 and table.in_pool(item, r):
+                return _single_comparison(r, "pool", "單詞參考")
+        for i in order:
+            r = rolls[i]
+            if (
+                ranks[i].role == "incidental"
+                and r.template in _SECONDARY
+                and table.in_pool(item, r)
+            ):
+                return _single_comparison(r, "secondary", "次要詞參考")
+        if (
+            not rolls
+            and item.overlap
+            and all(table.in_pool(item, r) for r in item.overlap)
+        ):
+            floor = item.overlap[0]
+            if table.rank(item, floor).score > 0:
+                return _single_comparison(floor, "overlap", "同型詞參考")
     if not main:
         # No positive, approved modifier. Only a verified advanced copy
         # can supply an item-level floor. Never ask for a bare base.

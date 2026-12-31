@@ -46,6 +46,7 @@ func (s Settings) valid() bool {
 type Card struct {
 	way                                           *wayDisplay
 	appraisal                                     *appraisalView
+	tierReferenceID                               string
 	smartCache                                    bool
 	unitD, subtotalD                              float64
 	retrievedAt                                   string
@@ -237,6 +238,7 @@ type Response struct {
 	Window    int             `json:"window,omitempty"`
 	Ranks     []int           `json:"ranks,omitempty"`
 	NextStep  *appraisalStep  `json:"nextStep,omitempty"`
+	Special   string          `json:"special,omitempty"`
 	WeightsID string          `json:"weightsId,omitempty"`
 	Ranking   []affixRank     `json:"ranking,omitempty"`
 	Impact    *impactReceipt  `json:"impact,omitempty"`
@@ -276,7 +278,7 @@ func decodeMarketData(data []byte, frame, smart bool) (Response, error) {
 	limit := 5
 	if smart && dest.Strategy == buyerStrategy {
 		limit = 10
-	} else if dest.Strategy != "" || dest.NextStep != nil || dest.Ranks != nil || dest.Window != 0 {
+	} else if dest.Strategy != "" || dest.NextStep != nil || dest.Ranks != nil || dest.Window != 0 || dest.Special != "" {
 		return Response{}, errors.New("unexpected sampling metadata")
 	}
 	if dest.Error != "" {
@@ -350,7 +352,9 @@ func (e *Engine) ask(ctx context.Context, q Request) (Response, error) {
 
 // On Windows a newly renamed response or a query being read can still be
 // locked. Retry ERROR_SHARING_VIOLATION on the same operation, and also
-// ERROR_ACCESS_DENIED on replacement. The total retry delay is bounded at 140 ms.
+// ERROR_ACCESS_DENIED on replacement. A remote reader can hold query.json
+// across both retirement and the next publication. Bound delays at 455 ms
+// for updates and 140 ms for reads. A caller deadline always wins.
 // Never rerun a lookup, republish a successful rename or create a new ID.
 func queryFileOp(ctx context.Context, phase, id string, op func() error) error {
 	for attempt := 1; ; attempt++ {
@@ -367,10 +371,14 @@ func queryFileOp(ctx context.Context, phase, id string, op func() error) error {
 			log.Printf("bridge %s failed request=%s attempts=%d busy=%t", phase, id, attempt, busy)
 			return err
 		}
+		delay := time.Duration(attempt) * 5 * time.Millisecond
+		if phase == "publish" || phase == "retire" {
+			delay = min((5*time.Millisecond)<<(attempt-1), 150*time.Millisecond)
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(time.Duration(attempt) * 5 * time.Millisecond):
+		case <-time.After(delay):
 		}
 	}
 }
@@ -413,6 +421,11 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 	if err = queryFileOp(ctx, "publish", id, func() error { return os.Rename(tmp, dest) }); err != nil {
 		return none, err
 	}
+	// Defers run in reverse order. Retire our query before the response
+	// so the bridge can see the outstanding reply without reopening a
+	// query that Windows is trying to remove.
+	file := filepath.Join(e.Dir, prefix+"offer-"+id+".json")
+	defer queryFileOp(context.Background(), "retire", id, func() error { return os.Remove(file) })
 	// A cancelled request still needs to retire its own file. Recheck
 	// ownership on each attempt while the in-process request lock is held.
 	defer queryFileOp(context.Background(), "retire", id, func() error {
@@ -422,8 +435,6 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 		}
 		return os.Remove(dest)
 	})
-	file := filepath.Join(e.Dir, prefix+"offer-"+id+".json")
-	defer queryFileOp(context.Background(), "retire", id, func() error { return os.Remove(file) })
 	_, isCache := q.(cacheRequest)
 	replyLimit := int64(4096)
 	if ask, ok := q.(appraisalRequest); ok && ask.Impact {
@@ -458,6 +469,11 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 				}
 			case appraisalRequest:
 				r, err = decodeAppraisalPlan(data)
+				for _, step := range r.Plan {
+					if !question.allowsBasis(step) {
+						return none, errors.New("unverified visible comparison")
+					}
+				}
 				if err == nil && r.Impact != nil && !question.Impact {
 					return none, errors.New("unexpected impact receipt")
 				}

@@ -57,7 +57,15 @@ STAT = re.compile(
     r"|\+[1-9]\d{0,3}命中值"
     r"|以\d{1,2}(?:\.\d{1,2})?%物理(?:攻擊)?傷害偷取(?:生命|魔力)"
     r"|(?:攻擊)?每擊中一名敵人,獲得[1-9]\d{0,2}(?:生命|魔力)"
-    r"|(?:品質:\+?\d{1,2}%|物品等級:\d{1,2}|\+\d{1,3}點(?:力量|敏捷|智慧))"
+    # Keep the decimal point and both damage endpoints for the planner.
+    r"|(?:[1-9]\d{0,2}(?:\.\d{1,2})?|0\.\d{1,2})每秒生命回復"
+    r"|[1-9]\d{0,3}至[1-9]\d{0,3}點物理荊棘傷害"
+    r"|每個被擊殺的敵人,獲得[1-9]\d{0,2}(?:生命|魔力)"
+    r"|擊殺時恢復[1-9]\d?%生命"
+    r"|\+[1-9]最大元素灌注數量"
+    r"|增加等同於你[1-9]\d?%最大能量護盾的異常狀態門檻"
+    r"|若你近期未遭暈眩,增加[1-9]\d?%暈眩門檻"
+    r"|(?:品質:\+?\d{1,2}%|物品等級:(?:[1-9]\d?|100)|\+\d{1,3}點(?:力量|敏捷|智慧))"
     r"|[\u3400-\u9fff]{0,10}(?:增加|穿透)\d{1,3}%[\u3400-\u9fff]{1,14}"
     r"|增加\d+(?:\(\d+-\d+\))?%移動速度)"
 )
@@ -770,6 +778,7 @@ class Reader:
         corr = corruption(frame, cx, y, stop, lines)
         stats = []
         if rarity in ("rare", "magic", "normal"):
+            levels = 0
             for line in lines:
                 if (
                     abs(line.center[0] - cx) > 45
@@ -777,10 +786,16 @@ class Reader:
                 ):
                     continue
                 text = norm(line.text)
+                if text.startswith("物品等級:"):
+                    # Even an unconfirmed or malformed second value removes
+                    # the optional level. It cannot validate the first one.
+                    levels += 1
                 if not STAT.fullmatch(text) and not FLASK_STAT.fullmatch(text):
                     continue
                 if stat := self.confirm(frame, line, 0.91):
                     stats.append(stat)
+            if levels > 1:
+                stats = [s for s in stats if not s.startswith("物品等級:")]
             if (
                 len(stats) > 14
                 or (not stats and rarity == "rare")

@@ -64,7 +64,9 @@ def kind(roll):
         return "craft_slot"
     if roll.level:
         return "level"
-    if any(word in t for word in DROP):
+    if t in ("#最大元素灌注數量", "增加#%對完全破甲敵人造成的傷害") or any(
+        word in t for word in DROP
+    ):
         return "incidental"
     if "友方" in t or "盟友" in t:
         return "ally"
@@ -266,6 +268,19 @@ class WeightTable:
                 )
         return cls(body, TABLE.read_bytes(), OVERRIDES.read_bytes())
 
+    def in_pool(self, item, roll):
+        """Is the numeric tuple possible in this slot? Never assign a tier here."""
+        if roll.source or roll.key in PANEL or RANGE.search(roll.line):
+            return False
+        values = [float(m[1]) for m in NUMBER.finditer(roll.line)]
+        return any(
+            (not item.ilvl or item.ilvl >= level)
+            and len(values) == len(bounds)
+            and all(lo <= n <= hi for n, (lo, hi) in zip(values, bounds))
+            for ladder in self.families.get((item.pool, roll.template), ())
+            for level, bounds, _ in ladder
+        )
+
     def tier(self, item, roll):
         # Ordinary tiers are not unique ranges. An explicit value without its
         # brackets can match only a fixed-value tier in an advanced copy.
@@ -325,6 +340,6 @@ class WeightTable:
     def receipt(self, item):
         return [
             dict(key=r.key, kind=x.role, base=x.base, score=x.score, tier=x.tier)
-            for r in item.rolls
+            for r in item.search_rolls
             for x in (self.rank(item, r),)
         ]

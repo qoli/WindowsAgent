@@ -555,6 +555,72 @@ class LedgerTests(unittest.TestCase):
         self.reopen()
         self.assertEqual(self.one("select estimated_d from valued_snapshots"), (2,))
 
+    def test_same_tier_waystone_keeps_offers_without_a_value_or_price_cache(self):
+        for i, early in ((1, False), (21, True)):
+            ref = uid(i + 100)
+            display = event(
+                i + 3,
+                i,
+                "display",
+                "memory",
+                notice=True,
+                tierReferenceId=ref,
+                title="換界石",
+                price="1 E",
+                provider="換界石同階參考",
+            )
+            reply = event(
+                i + 2,
+                i,
+                "response",
+                "memory",
+                provider="official",
+                requestId=ref,
+                offers=[dict(Amount=1, Currency="exalted")] * 5,
+                total=10,
+                partial=False,
+                referenceOnly=True,
+                unitD=1,
+                subtotalD=1,
+            )
+            self.add(
+                event(
+                    i,
+                    i,
+                    "received",
+                    "memory",
+                    rarity="rare",
+                    name="測試",
+                    base="換界石（階級 15）",
+                    quantity=1,
+                    itemKey="b" * 64,
+                ),
+                event(
+                    i + 1,
+                    i,
+                    "query",
+                    "memory",
+                    provider="official",
+                    attempt=1,
+                    referenceOnly=True,
+                    request={"id": ref},
+                    conditions="同階參考",
+                ),
+                *((display, reply) if early else (reply, display)),
+            )
+        self.reopen()
+        self.assertEqual(
+            self.one(
+                "SELECT count(*), count(response_id), count(estimated_d) FROM valued_snapshots WHERE outcome='reference'"
+            ),
+            (2, 0, 0),
+        )
+        self.assertEqual(self.one("SELECT count(*) FROM price_cache"), (0,))
+        self.assertEqual(self.one("SELECT count(*) FROM offers"), (10,))
+        self.assertEqual(
+            self.one("SELECT count(unit_d),count(subtotal_d) FROM responses"), (0, 0)
+        )
+
     def test_automatic_reference_visible_in_history_never_valued_or_cached(self):
         from appraisal import STRATEGY
 
@@ -595,6 +661,59 @@ class LedgerTests(unittest.TestCase):
                 "Test", "clipboard", clipboard_key(RAW), micros(timestamp(10)), uid(10)
             )["hit"]
         )
+
+    def test_special_source_in_later_round_blocks_old_display_and_cache(self):
+        from appraisal import STRATEGY
+
+        # Even an out-of-order display incorrectly linked to an earlier
+        # ordinary round cannot survive evidence from the same plan.
+        self.add(
+            copy(1),
+            self.spread_reply(2, strategy=STRATEGY),
+            self.smart_display(provider="詞綴比價", strategy=STRATEGY),
+        )
+        self.assertIsNotNone(self.one("SELECT estimated_d FROM valued_snapshots")[0])
+        self.add(self.spread_reply(3, strategy=STRATEGY, projection=dict(special="fr")))
+        self.reopen()
+        self.assertEqual(
+            self.one("SELECT estimated_d,response_id FROM valued_snapshots"),
+            (None, None),
+        )
+        self.assertEqual(self.one("SELECT count(*) FROM price_cache"), (0,))
+        self.assertEqual(
+            self.one("SELECT count(*),count(median_d) FROM reviewed_rounds"), (2, 1)
+        )
+
+    def test_untagged_rune_collision_survives_late_display(self):
+        from appraisal import STRATEGY
+
+        self.add(
+            copy(1),
+            self.spread_reply(2, strategy=STRATEGY, projection=dict(possibleRune=True)),
+            self.smart_display(provider="詞綴比價", strategy=STRATEGY),
+        )
+        self.reopen()
+        self.assertEqual(
+            self.one("SELECT outcome,estimated_d,response_id FROM valued_snapshots"),
+            ("reference", None, None),
+        )
+        self.assertEqual(self.one("SELECT count(*) FROM price_cache"), (0,))
+        self.assertEqual(self.one("SELECT median_d FROM reviewed_rounds"), (None,))
+
+    def test_secondary_proof_cannot_be_linked_as_a_regular_quote(self):
+        from appraisal import STRATEGY
+
+        self.add(
+            copy(1),
+            self.smart_display(provider="詞綴比價", strategy=STRATEGY),
+            self.spread_reply(2, strategy=STRATEGY, projection=dict(basis="secondary")),
+        )
+        self.assertEqual(
+            self.one("SELECT estimated_d,response_id FROM valued_snapshots"),
+            (None, None),
+        )
+        self.assertEqual(self.one("SELECT count(*) FROM price_cache"), (0,))
+        self.assertEqual(self.one("SELECT median_d FROM reviewed_rounds"), (None,))
 
     def test_spread_partial_rate_missing_reference_and_invalid_order(self):
         self.add(

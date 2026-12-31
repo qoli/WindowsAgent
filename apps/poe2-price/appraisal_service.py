@@ -16,9 +16,11 @@ from appraisal import (
     STAT,
     STRATEGY,
     Vocabulary,
+    attach_effects,
     domain_of,
     plan,
     require,
+    trade_stat,
 )
 from weights import WeightTable
 
@@ -92,7 +94,7 @@ def _modifiers(item):
             yield key, description or ""
 
 
-def _number(item, key, *, flat=False):
+def _number(item, key, *, flat=False, reference=""):
     """Independent evidence for a strictly better substitute. Unknown stays unknown."""
     if key in ("dps", "pdps", "edps", "ar", "ev", "es"):
         n = (item.get("metrics") or {}).get(key)
@@ -129,22 +131,56 @@ def _number(item, key, *, flat=False):
                 text = re.sub(r"\[(?:[^\]|]+\|)?([^\]]+)\]", r"\1", matches[0])
                 match = re.fullmatch(r"(\d+)% reduced Charges per [uU]se", text)
                 return int(match[1]) if match else None
-            nums = re.findall(r"[+-]?\d+(?:\.\d+)?", matches[0])
-            if (
-                flat
-                and len(nums) == 2
-                and re.match(r"^Adds [0-9.]+ to [0-9.]+ ", matches[0])
-            ):
+            text = re.sub(r"\[(?:[^\]|]+\|)?([^\]]+)\]", r"\1", matches[0])
+            pattern = r"[+-]?\d+(?:\.\d+)?"
+            nums = re.findall(pattern, text)
+            if flat and len(nums) == 2:
+                # Thorns and ally damage have no leading "Adds". Only
+                # admit these pairs against the exact pinned translation.
+                template = re.sub(pattern, "#", text)
+                if not template.startswith("Adds # to # ") and not (
+                    "# to #" in reference
+                    and template.casefold() == reference.casefold()
+                ):
+                    return None
                 lo, hi = map(float, nums)
                 if 0 < lo <= hi <= 50000:
                     return (lo + hi) / 2
             if (
                 not flat
                 and len(nums) == 1
-                and not re.search(r"\b(?:less|reduced)\b", matches[0], re.I)
+                and not re.search(r"\b(?:less|reduced)\b", text, re.I)
             ):
                 return float(nums[0])
     return None
+
+
+def _effect_query(payload, effects):
+    # Independent count groups are ANDed. Putting all alternatives in one
+    # group would allow two life rolls to stand in for a missing resistance.
+    families = {trade_stat(k): (k, p) for k, p in effects.items() if k != "res"}
+    if not families:
+        return
+    query = payload["query"]
+    (original,) = query["stats"]
+    require(original["type"] == "and")
+    exact, groups = [], []
+    for stat in original["filters"]:
+        family = families.pop(stat["id"], None)
+        if not family:
+            exact.append(stat)
+            continue
+        key, prefixes = family
+        filters = [stat] + [dict(stat, id=trade_stat(p + key[1:])) for p in prefixes]
+        groups.append(dict(type="count", value={"min": 1}, filters=filters))
+    if exact:
+        groups.insert(0, dict(type="and", filters=exact))
+    require(
+        not families
+        and len(groups) <= 4
+        and sum(len(g["filters"]) for g in groups) <= 20
+    )
+    query["stats"] = groups
 
 
 class Comparison:
@@ -155,11 +191,21 @@ class Comparison:
         self.payload = payload
         self.target = target
         self.spread = target.item.strategy == STRATEGY
-        self.values = {r.key: r.value for r in target.item.rolls}
-        self.rolls = {r.key: r for r in target.item.rolls}
+        self.values = {r.key: r.value for r in target.item.search_rolls}
+        self.rolls = {r.key: r for r in target.item.search_rolls}
         step = target.steps[target.expected - 1]
         self.fields = {f["key"]: f["min"] for f in step["filters"]}
         self.reference = step.get("role") == "reference"
+        self.possible_rune = step.get("possibleRune", False)
+        self.effects = step.get("effects", {})
+        self.special = set()
+        if self.effects:
+            require(
+                target.item.visible_reference
+                and self.effects
+                == {k: v for k, v in target.item.effects if k in self.fields}
+            )
+            _effect_query(payload, self.effects)
         # Extra-mod annotations depend on the reference item, not just on the
         # search. Never re-use an annotation for a different reference roll.
         self.cache_key = (
@@ -169,11 +215,52 @@ class Comparison:
             json.dumps(payload, sort_keys=True, separators=(",", ":")),
             # Integer minima alone collapse distinct point-damage rolls
             # such as 10–16 and 10–17, which have different ceilings.
-            tuple(sorted((r.key, r.value, r.line) for r in target.item.rolls)),
+            tuple(sorted((r.key, r.value, r.line) for r in target.item.search_rolls)),
             tuple((f["key"], f["min"]) for f in target.steps[0]["filters"]),
             target.steps[0].get("role"),
             self.reference,
+            tuple(sorted(self.effects.items())),
+            self.possible_rune,
         )
+
+    def _roll_value(self, item, key, roll):
+        ref = (
+            self.service.vocab.index.get(roll.template, {}).get("ref", "")
+            if roll.flat
+            else ""
+        )
+        return _number(item, key, flat=roll.flat, reference=ref)
+
+    def _resistance_total(self, item):
+        # The target's total was built from distinct elemental effects. Use
+        # the same rule for a listing, without adding two copies of one stat.
+        from buyers import ELEMENTAL_RESISTS
+
+        v = self.service.vocab
+        observed = self.target.item
+        special = set()
+        values = []
+        for template in ELEMENTAL_RESISTS:
+            spec = v.index.get(template)
+            if not spec or not spec["stat"]:
+                continue
+            suffix = spec["stat"].split("_")[-1]
+            prefixes = v.equivalent_sources(
+                template,
+                observed.group,
+                observed.pool,
+                self.target.request["corrupted"],
+            )
+            hits = []
+            for prefix in "x" + prefixes:
+                n = _number(item, prefix + suffix)
+                if n is not None and n > 0:
+                    hits.append(n)
+                    if prefix != "x":
+                        special.add(prefix)
+            if hits:
+                values.append(max(hits))
+        return (sum(values) if len(values) >= 2 else None), special
 
     def exclusion(self, item):
         """Filter known material differences before seller/listing data is discarded."""
@@ -194,7 +281,9 @@ class Comparison:
         for key, text in _modifiers(item):
             seen.add(key)
             canonical = "x" + key[1:]
-            before = self.values.get(key, 0)
+            before = self.values.get(
+                canonical if key[0] in self.effects.get(canonical, "") else key, 0
+            )
             value = re.search(r"(?<![-\d])\d+(?:\.\d+)?", text)
             if not value:
                 continue
@@ -209,6 +298,30 @@ class Comparison:
             if canonical == _CAST and before:
                 extra |= value > max(1.35 * before, before + 5)
         required = {k for k in self.fields if domain_of(k)}
+        special = set()
+        for key, prefixes in self.effects.items():
+            if key == "res":
+                total, origins = self._resistance_total(item)
+                if total is None or total < self.fields[key]:
+                    return "otherDomain"
+                special.update(origins)
+                continue
+            matches = {p + key[1:] for p in "x" + prefixes} & seen
+            if not matches:
+                continue
+            # Each match must meet the minimum independently. Never add
+            # several smaller rolls or infer the source from displayed text.
+            numbers = {k: self._roll_value(item, k, self.rolls[key]) for k in matches}
+            require(all(n is not None and n > 0 for n in numbers.values()))
+            if max(numbers.values()) < self.fields[key]:
+                # Trade can return a split total (e.g. 133 explicit and
+                # 33 fractured for a minimum of 163). The evidence is
+                # complete but no one source qualifies. Exclude this offer
+                # without throwing out the other independent listings.
+                require(len(numbers) > 1 and sum(numbers.values()) >= self.fields[key])
+                return "otherDomain"
+            special.update(k[0] for k in matches if k != key)
+            required.remove(key)
         missing = required - seen
         require({k[1:] for k in missing} <= {k[1:] for k in seen})
         if missing:
@@ -220,14 +333,21 @@ class Comparison:
                 or "|" in key
                 or key in CHARGE_RATES
             ):
-                n = _number(item, key, flat=self.rolls[key].flat)
+                n = self._roll_value(item, key, self.rolls[key])
                 require(n is not None and n >= self.fields[key])
+        if not extra:
+            self.special.update(special)
         return "extra" if extra else ""
 
     def better(self, item):
         # Compare against the original, unrelaxed condition set, even when
         # the current round is broader. Never use unknown evidence as a cap.
-        if self.reference or len(self.fields) < len(self.target.steps[0]["filters"]):
+        if (
+            self.reference
+            or self.possible_rune
+            or self.special
+            or len(self.fields) < len(self.target.steps[0]["filters"])
+        ):
             return False
         if any(r.source and r.key not in self.fields for r in self.rolls.values()):
             return False
@@ -236,7 +356,11 @@ class Comparison:
             key = f["key"]
             roll = self.rolls[key]
             original = f["min"]
-            if key == "res":
+            if key == "res" and key in self.effects:
+                n, special = self._resistance_total(item)
+                if special:
+                    return False
+            elif key == "res":
                 from buyers import explicit_resistances
 
                 numbers = [
@@ -246,7 +370,7 @@ class Comparison:
                 known = [n for n in numbers if n is not None and n > 0]
                 n = sum(known) if len(known) >= 2 else None
             else:
-                n = _number(item, key, flat=roll.flat)
+                n = self._roll_value(item, key, roll)
                 if domain_of(key):
                     # Integer trade minima may round down. Compare actual
                     # values (including both endpoints) for a ceiling.
@@ -287,6 +411,7 @@ class Comparison:
 
                 middle = tighten(t.item, *t.steps)
                 if middle:
+                    attach_effects(t.item, middle)
                     t.steps.append(middle)
         if (
             t.has_comparable
@@ -320,6 +445,14 @@ class Comparison:
             "sampledAt": result.get("sampledAt", int(now)),
             "reused": False,
         }
+        if self.special:
+            entry["special"] = "".join(sorted(self.special))
+            # An earlier ordinary listing may have passed better() before
+            # the first special source was seen. A mixed round has no cap.
+            entry["offers"] = [
+                {k: v for k, v in offer.items() if k != "better"}
+                for offer in result["offers"]
+            ]
         if self.service.use_cache:
             self.service.cache[self.cache_key] = entry
             if len(self.service.cache) > 128:
@@ -409,7 +542,8 @@ class Planner:
             channel.reply(req, {"error": "WEIGHTS"})
             return
         self.log(
-            f"Weights reviewed {len(item.rolls)} rolls, {len(steps)} rounds, {round(1000 * (now - start))} ms"
+            f"Weights reviewed {len(item.rolls)} rolls, {len(steps)} rounds, "
+            f"{item.omitted_base_lines} base matches excluded, {round(1000 * (now - start))} ms"
         )
         if not steps:
             channel.reply(req, {**receipt, "error": "NO_MATCH"})
@@ -473,7 +607,7 @@ class Planner:
                 unidentified=False,
                 filters=target.steps[req["round"] - 1]["filters"],
             )
-            bounds = {r.key: r.value for r in target.item.rolls}
+            bounds = {r.key: r.value for r in target.item.search_rolls}
             if (
                 target.steps[req["round"] - 1].get("role") == "reference"
                 and target.item.advanced

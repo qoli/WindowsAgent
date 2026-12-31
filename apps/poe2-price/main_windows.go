@@ -424,7 +424,7 @@ func (a *app) startMemory(h win.HWND, pid uint32) {
 		ms := time.Since(start).Milliseconds()
 		log.Printf("memory %d %s %dms", gen, status, ms)
 		if status != "ITEM" {
-			trace.event("memoryMiss", map[string]any{"reason": status, "elapsedMs": ms})
+			trace.event("memoryMiss", a.engine.memoryMissDetails(m, status, ms))
 			a.deliver(result{gen: gen, card: memoryMiss(status, a.engine.Config.DirectOCR)})
 			return
 		}

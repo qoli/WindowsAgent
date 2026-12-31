@@ -68,7 +68,7 @@ func projectWayRoll(text, kind string, index modifierIndex) (wayRoll, bool) {
 func (it *Item) readWayTraits(body []string, index modifierIndex) {
 	w := &it.way
 	kind := ""
-	levelSeen, qualitySeen := false, false
+	qualitySeen := false
 	for _, s := range body {
 		if itemNote(s) {
 			break
@@ -97,12 +97,6 @@ func (it *Item) readWayTraits(body []string, index modifierIndex) {
 					w.unsafe = true
 				}
 				w.sockets = len(strings.Fields(v))
-			}
-			if v := value(s, "物品等級", "Item Level"); v != "" {
-				if levelSeen || v != strconv.Itoa(int(it.Metrics["ilvl"])) {
-					w.unsafe = true
-				}
-				levelSeen = true
 			}
 			if v := value(s, "品質", "Quality"); v != "" {
 				if qualitySeen || !wayQuality.MatchString(v) {

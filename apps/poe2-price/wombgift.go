@@ -42,9 +42,8 @@ func readWombgift(lines []string) *wombgiftSpec {
 		if s == "" {
 			continue
 		}
-		if level := value(s, "物品等級", "Item Level"); level != "" {
-			n, err := strconv.Atoi(level)
-			if err != nil || n < 1 || n > 100 || strconv.Itoa(n) != level || g.Level != 0 {
+		if n, present := itemLevel(s); present {
+			if n == 0 || g.Level != 0 {
 				return nil
 			}
 			g.Level = n

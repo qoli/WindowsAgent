@@ -20,11 +20,21 @@ func itemDigest(source, text string) string {
 func clipboardKey(raw string) string {
 	return itemDigest("clipboard", strings.TrimRight(strings.ReplaceAll(raw, "\r\n", "\n"), "\n"))
 }
+
+// Older visible prices assumed the ordinary modifier domain. Keep them
+// in history, but do not present them for a source-neutral comparison.
+func visibleDigest(source, rarity string, raw []byte) string {
+	if rarity == "magic" || rarity == "rare" {
+		source += "/effect-checked-v2"
+	}
+	return itemDigest(source, string(raw))
+}
+
 func (t Tooltip) digest() string {
 	t.Stats = append([]string{}, t.Stats...)
 	sort.Strings(t.Stats)
 	raw, _ := json.Marshal(t)
-	return itemDigest("ocr", string(raw))
+	return visibleDigest("ocr", t.Rarity, raw)
 }
 
 type cacheRequest struct {
@@ -62,6 +72,13 @@ func (c cachedPrice) card(now time.Time, current string) (Card, bool) {
 func (e *Engine) cached(ctx context.Context, it Item) (Card, bool) {
 	if !e.Config.PriceCache || it.itemKey == "" || it.Rarity == "quest" {
 		return Card{}, false
+	}
+	// Older builds saved a general same-tier comparison as a price. Do
+	// not preview or promote it on a failed refresh.
+	if it.Rarity == "magic" || it.Rarity == "rare" {
+		if b, ok := e.Bases.Resolve(it); ok && tierReference(it.Rarity, b.EN) {
+			return Card{}, false
+		}
 	}
 	source, check := it.trace.source, it.trace.check
 	if source != "ocr" && source != "clipboard" && source != memorySource {

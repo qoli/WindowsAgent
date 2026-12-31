@@ -117,3 +117,50 @@ func TestBridgeRetryStopsAtCancellationOrPermanentError(t *testing.T) {
 		})
 	}
 }
+
+// A slow SFTP transfer may still be reading the previous round after
+// Windows has consumed its answer. Only the file operation may be retried.
+func TestBridgeReaderAcrossRounds(t *testing.T) {
+	for _, phase := range []string{"publish", "retire"} {
+		t.Run(phase, func(t *testing.T) {
+			dir := t.TempDir()
+			query, next := filepath.Join(dir, "query.json"), filepath.Join(dir, "query.tmp")
+			if err := os.WriteFile(query, []byte("old"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(next, []byte("new"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			reader, err := os.Open(query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reader.Close()
+			start := time.Now()
+			calls, successes := 0, 0
+			err = queryFileOp(context.Background(), phase, "slow", func() error {
+				calls++
+				if time.Since(start) >= 215*time.Millisecond {
+					reader.Close()
+				}
+				var err error
+				if phase == "publish" {
+					err = os.Rename(next, query)
+				} else {
+					err = os.Remove(query)
+				}
+				if err == nil {
+					successes++
+				}
+				return err
+			})
+			if err != nil || successes != 1 || calls < 2 || calls > 8 {
+				t.Fatalf("calls=%d succeeded=%d err=%v", calls, successes, err)
+			}
+			body, err := os.ReadFile(query)
+			if phase == "publish" && (err != nil || string(body) != "new") || phase == "retire" && !os.IsNotExist(err) {
+				t.Fatal("unexpected query contents")
+			}
+		})
+	}
+}

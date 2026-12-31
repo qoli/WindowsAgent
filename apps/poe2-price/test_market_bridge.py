@@ -245,7 +245,38 @@ class Market(unittest.TestCase):
             self.assertIsNone(channel.read())
             self.assertFalse((channel.scratch / "in").exists())
 
-    def test_late_offer_cleanup_is_bound_to_the_published_lane_and_id(self):
+    def test_handoff_never_reopens_an_outstanding_request_or_blocks_a_lane(self):
+        c = object.__new__(bridge.Channel)
+        c.root = "/C:/example/PoE2Price"
+        c.published = {}
+        c.send = Mock(return_value="-rw- 1 0 0 48 Feb 1 10:00 reply.json")
+        new = dict(self.req, id="2" * 32)
+        c._read = Mock(return_value=new)
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(bridge.time, "monotonic", return_value=30) as tick,
+        ):
+            c.scratch = Path(tmp)
+            c.reply(self.req, {"error": "NO_MATCH"})
+            c.send.reset_mock()
+            self.assertIsNone(c.read())
+            c._read.assert_not_called()
+            c.send.assert_called_once_with(
+                f'-@ls -ln "{c.root}/offer-{self.req["id"]}.json"'
+            )
+            self.assertEqual(c.read(way=True), new)
+            c._read.assert_called_once_with(True)
+            tick.return_value = 30.36
+            self.assertEqual(c.read(), new)
+            self.assertFalse(c.published)
+            c.reply(new, {"error": "NO_MATCH"})
+            c.send.return_value = "No such file"
+            c._read.return_value = None
+            self.assertIsNone(c.read())
+            self.assertFalse(c.published)
+
+    @patch.object(bridge.time, "monotonic", return_value=1)
+    def test_late_offer_cleanup_is_bound_to_the_published_lane_and_id(self, tick):
         c = object.__new__(bridge.Channel)
         c.root = "/C:/example/PoE2Price"
         c.published = {}
@@ -258,6 +289,7 @@ class Market(unittest.TestCase):
             c.reply(ref, {"error": "NO_MATCH"})
             self.assertIn("/way-offer-" + ref["id"], c.send.call_args.args[0])
             c.send.reset_mock()
+            tick.return_value = 2
             c._read = Mock(side_effect=[ref, cache, None, ref, cache])
             c.read(way=True)
             c.read()

@@ -10,6 +10,7 @@ import re
 import sqlite3
 import time
 
+from appraisal import BASE_IMPLICITS
 from way_impact import FORMAT, INDEX, MOD, PAGE, ImpactIndex, check_table
 from way_source import MAX_BYTES, MarketData, WayError, require
 
@@ -70,6 +71,61 @@ def crosswalk(model, known):
     ]
 
 
+_LINK = re.compile(r"\[(?:[^|\[\]]+\|)?([^|\[\]]+)\]")
+_VALUE = re.compile(r"\+?(?:\((\d+(?:\.\d+)?)[–-](\d+(?:\.\d+)?)\)|(\d+(?:\.\d+)?))")
+
+
+def _signature(text):
+    return "".join(_LINK.sub(r"\1", text).casefold().split()).replace("+#", "#")
+
+
+def base_implicits(vocab, records):
+    """Join exact English references to existing templates, never to new IDs."""
+    refs = defaultdict(set)
+    for template, spec in vocab.index.items():
+        refs[_signature(spec["ref"])].add(template)
+    by_base = defaultdict(set)
+    for row in records:
+        name = row["name"]
+        if name in vocab.bases:
+            by_base[name].add(tuple(sorted(row.get("implicits", []))))
+    bases = {}
+    for name, variants in by_base.items():
+        if len(variants) != 1:
+            continue
+        candidates = defaultdict(set)
+        for raw in next(iter(variants)):
+            if not isinstance(raw, str) or len(raw) > 512 or "#" in raw:
+                continue
+            text = _LINK.sub(r"\1", raw)
+            bounds = tuple(
+                (float(m[1] or m[3]), float(m[2] or m[3]))
+                for m in _VALUE.finditer(text)
+            )
+            if not 1 <= len(bounds) <= 2 or not all(
+                0 <= lo <= hi <= 50000 for lo, hi in bounds
+            ):
+                continue
+            templates = refs.get(_signature(_VALUE.sub("#", text)), ())
+            # Localized aliases must refer to exactly the same market stat.
+            if (
+                len(
+                    {
+                        (vocab.index[k]["stat"], vocab.index[k]["local"])
+                        for k in templates
+                    }
+                )
+                == 1
+            ):
+                for template in templates:
+                    if template.count("#") == len(bounds):
+                        candidates[template].add(bounds)
+        result = {k: next(iter(v)) for k, v in candidates.items() if len(v) == 1}
+        if result:
+            bases[name] = result
+    return dict(format=1, appraisal=vocab.digest, bases=bases)
+
+
 def build(folder, vocab, league, now):
     known = {
         spec[k]
@@ -78,10 +134,12 @@ def build(folder, vocab, league, now):
         if spec.get(k)
     }
     pages, tables = {}, {}
+    records = []
     owners = defaultdict(set)
     for path in sorted(folder.glob("*.html")):
         name = path.stem
         model = decode(name, path.read_bytes())
+        records.extend(model["craft"]["bases"])
         mods = crosswalk(model, known)
         if not mods:
             continue
@@ -112,7 +170,9 @@ def build(folder, vocab, league, now):
     pages = {slug: row for slug, row in pages.items() if row["bases"]}
     index = dict(format=FORMAT, appraisal=vocab.digest, pages=pages)
     ImpactIndex(index, vocab, None)
-    return index, {key: val for key, val in tables.items() if key in pages}
+    static = base_implicits(vocab, records)
+    vocab.set_base_implicits(static)
+    return index, {key: val for key, val in tables.items() if key in pages}, static
 
 
 def main():
@@ -129,12 +189,16 @@ def main():
 
     settings = load("connection")
     vocab = Vocabulary.load(args.state, settings, load("bases"), load("variants"))
-    index, tables = build(args.pages, vocab, settings["league"], time.time())
+    index, tables, static = build(args.pages, vocab, settings["league"], time.time())
     args.output.mkdir(parents=True, exist_ok=False)
     data = json.dumps(
         index, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode()
     (args.output / INDEX).write_bytes(data)
+    bands = json.dumps(
+        static, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode()
+    (args.output / BASE_IMPLICITS).write_bytes(bands)
     cache = MarketData(args.output, settings["league"])
     db = sqlite3.connect(cache.path)
     try:
@@ -146,6 +210,8 @@ def main():
         json.dumps(
             dict(
                 wayImpactSha256=hashlib.sha256(data).hexdigest(),
+                baseImplicitsSha256=hashlib.sha256(bands).hexdigest(),
+                implicitBases=len(static["bases"]),
                 tables=len(tables),
                 pages=len(index["pages"]),
                 bases=sum(len(p["bases"]) for p in index["pages"].values()),

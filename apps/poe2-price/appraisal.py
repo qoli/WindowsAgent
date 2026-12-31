@@ -11,6 +11,7 @@ import time
 import unicodedata
 
 STRATEGY = "affix-weights-v5"
+BASE_IMPLICITS = "base_implicits.json"
 INDEX_REVISION = "7df7e0d468a8b220b6aaeb7d6af0507bb4c1290d"
 PREFIX = {
     "explicit": "x",
@@ -128,6 +129,14 @@ _INCIDENTAL = {
 # This roll benefits enemies. A minimum would select a worse item.
 _REVERSE = {"在你存在範圍內的敵人獲得等同於#%傷害的額外混沌傷害"}
 _LABELS = {
+    "#點力量": "力量",
+    "#點敏捷": "敏捷",
+    "#點智慧": "智慧",
+    "#至#點物理荊棘傷害": "物理荊棘",
+    "每個被擊殺的敵人,獲得#生命": "擊殺回復生命",
+    "每個被擊殺的敵人,獲得#魔力": "擊殺回復魔力",
+    "以#%物理攻擊傷害偷取生命": "物攻偷取生命",
+    "以#%物理攻擊傷害偷取魔力": "物攻偷取魔力",
     "增加#%盟友的攻擊速度": "盟友攻速",
     "擊中時有#%機率造成癱瘓": "擊中癱瘓",
     "投射物有#%機率從地形額外連鎖一次": "地形額外連鎖",
@@ -211,6 +220,40 @@ class Observation:
     pool: str = ""
     advanced: bool = False
     ilvl: int = 0
+    omitted_base_lines: int = 0
+    visible_reference: bool = False
+    overlap: tuple[Roll, ...] = ()
+    effects: tuple[tuple[str, str], ...] = ()
+    possible_runes: frozenset[str] = frozenset()
+
+    @property
+    def search_rolls(self):
+        # A paired bound must never enter ordinary scoring, combination
+        # selection or totals. Only the lower endpoint may reach a search.
+        return self.rolls or self.overlap[:1]
+
+
+# Exact numeric collisions observed in rune-tagged item copies and market
+# listings. These values can only withhold an estimate. They never identify
+# a rune, authorize a query, add a stat ID, or substitute for actual rolls.
+_RUNE_COLLISIONS = {
+    "armour": {
+        "#最大生命": {(75,)},
+        "#%火焰抗性": {(18,)},
+        "#%冰冷抗性": {(18,)},
+        "#%閃電抗性": {(18,)},
+        "#點力量": {(12,)},
+        "#點敏捷": {(12,)},
+        "增加#%魔力回復率": {(18,)},
+        "每秒回復#%生命": {(0.45,)},
+    },
+    "weapon": {
+        "增加#%物理傷害": {(18,), (20,), (36,), (54,)},
+        "附加#至#閃電傷害": {(1, 30)},
+        "弓的攻擊額外發射#支箭矢": {(1,)},
+        "弓攻擊擁有#%滿溢機率發射一個額外投射物": {(50,)},
+    },
+}
 
 
 def _parse_line(text):
@@ -263,10 +306,11 @@ def _stat(spec, template, group, category):
     return spec["local" if local else "stat"]
 
 
-def _roll(index, text, group, category, domain="explicit"):
+def _roll(index, text, group, category, domain="explicit", *, parsed=None):
     if domain != "explicit":
         text = text.replace("、", ",")
-    parsed = _parse_line(text)
+    if parsed is None:
+        parsed = _parse_line(text)
     if not parsed:
         return None
     template, values, tokens = parsed
@@ -401,6 +445,7 @@ class Vocabulary:
     def __init__(self, vocab, bases, variants, digest):
         require(vocab["revision"] == INDEX_REVISION)
         self.digest = digest
+        self.base_implicits = {}
         self.index = vocab["modifiers"]
         self.categories = vocab["categories"]
         self.bases = {
@@ -430,7 +475,56 @@ class Vocabulary:
         body = (root / "appraisal.json").read_bytes()
         digest = hashlib.sha256(body).hexdigest()
         require(digest == settings["appraisalSha256"])
-        return cls(json.loads(body), bases, variants, digest)
+        vocab = cls(json.loads(body), bases, variants, digest)
+        if "baseImplicitsSha256" in settings:
+            data = (root / BASE_IMPLICITS).read_bytes()
+            require(
+                len(data) <= 2 << 20
+                and hashlib.sha256(data).hexdigest() == settings["baseImplicitsSha256"]
+            )
+            vocab.set_base_implicits(json.loads(data))
+        return vocab
+
+    def set_base_implicits(self, doc):
+        """Only suppress ambiguous plain lines. This index cannot grant stat IDs."""
+        require(doc["format"] == 1 and doc["appraisal"] == self.digest)
+        bases = doc["bases"]
+        require(isinstance(bases, dict) and 0 < len(bases) <= len(self.bases))
+        for name, entries in bases.items():
+            require(
+                name in self.bases
+                and isinstance(entries, dict)
+                and 0 < len(entries) <= 16
+            )
+            for template, bounds in entries.items():
+                require(template in self.index and isinstance(bounds, (list, tuple)))
+                require(len(bounds) == template.count("#"))
+                for pair in bounds:
+                    require(isinstance(pair, (list, tuple)) and len(pair) == 2)
+                    require(all(type(x) in (int, float) for x in pair))
+                    require(0 <= pair[0] <= pair[1] <= 50000)
+        self.base_implicits = bases
+
+    def equivalent_sources(self, template, group, category, corrupted):
+        """Same wording and the same slot-resolved official effect, across domains."""
+        spec = self.index.get(template)
+        if not spec:
+            return ""
+        stat = _stat(spec, template, group, category)
+        if not stat or "|" in stat:
+            return ""
+        prefixes = []
+        for domain, entries in self.sources.items():
+            if domain == "enchant" and not corrupted:
+                continue
+            other = entries.get(template)
+            if not other or other["ref"] != spec["ref"]:
+                continue
+            if _stat(other, template, group, category) == domain + stat.removeprefix(
+                "explicit"
+            ):
+                prefixes.append(PREFIX[domain])
+        return "".join(sorted(prefixes))
 
     def read(self, req):
         version = req.get("strategy")
@@ -485,6 +579,20 @@ class Vocabulary:
         )
         if "ilvl" in metrics:
             require(type(metrics["ilvl"]) is int and 1 <= metrics["ilvl"] <= 100)
+        implicit = (
+            self.base_implicits.get(base, {})
+            if not req["advanced"] and rarity != "unique"
+            else {}
+        )
+        visible = (
+            bool(self.base_implicits)
+            and req["source"] in ("memory", "ocr")
+            and rarity != "unique"
+            and group != "flask"
+        )
+        omitted = 0
+        overlaps = []
+        secondary = []
         parsed = []
         for row in lines:
             require(isinstance(row, dict) and set(row) == {"kind", "text"})
@@ -516,13 +624,40 @@ class Vocabulary:
                 require((kind == "plain") != req["advanced"])
                 if kind == "implicit":
                     continue
-                roll = _roll(self.index, text, group, category)
-                if roll and roll.template not in _INCIDENTAL:
-                    parsed.append(roll)
+                parts = _parse_line(text)
+                if not parts:
+                    continue
+                # A tooltip can show both a base property and a higher affix
+                # with the same template. Compare each endpoint before any
+                # duplicate, mean-damage or panel calculation.
+                bounds = implicit.get(parts[0])
+                if bounds and all(
+                    lo <= n <= hi for (lo, hi), n in zip(bounds, parts[1], strict=True)
+                ):
+                    omitted += 1
+                    if (
+                        visible
+                        and req["source"] == "memory"
+                        and len(lines) == 2
+                        and len(bounds) == 1
+                    ):
+                        candidate = _roll(
+                            self.index, text, group, category, parsed=parts
+                        )
+                        if candidate:
+                            overlaps.append(candidate)
+                    continue
+                roll = _roll(self.index, text, group, category, parsed=parts)
+                if roll:
+                    if roll.template not in _INCIDENTAL:
+                        parsed.append(roll)
+                    elif visible:
+                        secondary.append(roll)
         counts = Counter(r.key for r in parsed)
         # Resist accidentally adding two hybrid affixes or selecting only one.
         require(all(counts[r.key] == 1 for r in parsed if r.source))
         rolls = [r for r in parsed if counts[r.key] == 1]
+        possible_runes = set()
         if group == "flask":
             # A magic card can have at most one of each. Conflicting
             # readings cannot be combined as evidence for a better item.
@@ -531,11 +666,52 @@ class Vocabulary:
                 rolls = []
         elif rarity != "unique":
             self._derived(rolls, group, category, metrics)
-            from buyers import panel_rolls
+            from buyers import ELEMENTAL_RESISTS, panel_rolls
 
+            # Check the actual tuple before total resistance hides individual
+            # values. A relaxed minimum or an average can coincide by chance.
+            if visible:
+                signatures = _RUNE_COLLISIONS.get(group, {})
+                for r in rolls:
+                    if (
+                        r.template not in signatures
+                        or "r"
+                        not in self.equivalent_sources(
+                            r.template, group, category, req["corrupted"]
+                        )
+                    ):
+                        continue
+                    values = tuple(float(m[1]) for m in NUMBER.finditer(r.line))
+                    if values in signatures[r.template]:
+                        possible_runes.add(r.key)
+                        if r.template in ELEMENTAL_RESISTS:
+                            possible_runes.add("res")
             panel_rolls(rolls, group, category, metrics)
+        if not rolls and not parsed and len(secondary) == 1:
+            rolls = secondary
+        # Two different values of one base template on a single controller
+        # card only establish an effect floor. OCR can repeat a misread row.
+        overlap = ()
+        if (
+            not rolls
+            and len(overlaps) == 2
+            and overlaps[0].key == overlaps[1].key
+            and overlaps[0].value != overlaps[1].value
+        ):
+            overlap = tuple(sorted(overlaps, key=lambda r: r.value))
         rolls.sort(key=lambda r: r.key)
         require(len(rolls) <= 32)
+        effects = []
+        if visible:
+            for r in rolls or overlap[:1]:
+                if r.key == "res":
+                    effects.append(("res", "total"))
+                elif domain_of(r.key) == "explicit":
+                    prefixes = self.equivalent_sources(
+                        r.template, group, category, req["corrupted"]
+                    )
+                    if prefixes:
+                        effects.append((r.key, prefixes))
         return Observation(
             group,
             _SLOTS.get(category, category),
@@ -553,6 +729,11 @@ class Vocabulary:
             base if group == "jewel" else category,
             req["advanced"],
             int(metrics.get("ilvl", 0)),
+            omitted_base_lines=omitted,
+            visible_reference=visible,
+            overlap=overlap,
+            effects=tuple(effects),
+            possible_runes=frozenset(possible_runes),
         )
 
     @staticmethod
@@ -607,6 +788,21 @@ def plan(item, table, deadline, cancelled, impact=None):
     if cancelled.is_set() or time.monotonic() > deadline:
         raise TimeoutError("expired plan")
     steps = buyer_plan(item, table, impact)
+    for step in steps:
+        attach_effects(item, step)
+        if step.get("narrow"):
+            attach_effects(item, step["narrow"])
     if cancelled.is_set() or time.monotonic() > deadline:
         raise TimeoutError("late plan")
     return steps
+
+
+def attach_effects(item, step):
+    if not item.effects:
+        return
+    keys = {f["key"] for f in step["filters"]}
+    effects = {k: p for k, p in item.effects if k in keys}
+    if effects:
+        step["effects"] = effects
+        if item.possible_runes.intersection(effects):
+            step["possibleRune"] = True

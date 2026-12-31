@@ -12,13 +12,15 @@ import (
 // is immutable after publication to the Windows thread. Each range comes
 // from a single official query and the exchange table observed at that time.
 type appraisalRound struct {
-	impactLines []impactLine
+	impactLines  []impactLine
+	cappedOffers []Offer
 	appraisalStep
 	Strategy       string          `json:"strategy,omitempty"`
 	Window         int             `json:"window,omitempty"`
 	Ranks          []int           `json:"ranks,omitempty"`
 	Repeated       int             `json:"repeated,omitempty"`
 	OtherDomain    int             `json:"otherDomain,omitempty"`
+	Special        string          `json:"special,omitempty"`
 	UnknownSellers int             `json:"unknownSellers,omitempty"`
 	ComparisonOnly bool            `json:"comparisonOnly,omitempty"`
 	RequestID      string          `json:"requestId"`
@@ -100,7 +102,8 @@ func projectRound(step appraisalStep, req appraisalRoundRequest, r Response, rat
 
 func (v appraisalView) projectRound(step appraisalStep, req appraisalRoundRequest, r Response, rates map[string]float64) appraisalRound {
 	row := appraisalRound{appraisalStep: step, Attempt: req.Round, RequestID: req.ID, Total: r.Total,
-		ComparisonOnly: step.Role == "reference" || r.Strategy == buyerStrategy && len(step.Filters) < v.FullFilterCount,
+		Special:        r.Special,
+		ComparisonOnly: step.Role == "reference" || step.PossibleRune || r.Special != "" || r.Strategy == buyerStrategy && len(step.Filters) < v.FullFilterCount,
 		Strategy:       r.Strategy, Window: r.Window, Ranks: append([]int(nil), r.Ranks...),
 		Sampled: len(r.Offers), SampledAt: r.SampledAt, Reused: r.Reused, Partial: r.Partial, Error: r.Error, Wait: r.Wait}
 	var comparable []Offer
@@ -127,7 +130,13 @@ func (v appraisalView) projectRound(step appraisalStep, req appraisalRoundReques
 	case row.Comparable == 0:
 		row.Price = "無可比掛單，未採用"
 	default:
-		row.Versions, row.Price = currencyQuotes(comparable, r.Strategy == buyerStrategy)
+		row.Versions, row.Price = currencyQuotes(comparable, r.Strategy == buyerStrategy && !row.ComparisonOnly)
+		for _, q := range row.Versions {
+			if q.Ceiling > 0 {
+				row.cappedOffers = comparable
+				break
+			}
+		}
 		// A price in D is still needed by the ledger. It does not choose
 		// a display currency or supply missing samples for a native band.
 		if !row.ComparisonOnly && len(comparable) >= 5 {
@@ -228,6 +237,12 @@ func (r appraisalRound) referenceLabel() string {
 	if r.Role != "reference" {
 		return "寬鬆參考"
 	}
+	switch r.Basis {
+	case "secondary":
+		return "次要詞參考"
+	case "overlap":
+		return "同型詞參考"
+	}
 	panel := len(r.Filters) > 0
 	for _, f := range r.Filters {
 		if f.Key == "ilvl" {
@@ -298,13 +313,63 @@ func (r appraisalRound) sampledTime() string {
 func (v appraisalView) card(it Item, progress, reference string) Card {
 	v.Rounds = append([]appraisalRound(nil), v.Rounds...)
 	v.SelectedRequestID, v.ComparisonOnlyID = "", ""
+	special := ""
+	possibleRune := false
 	for _, r := range v.Rounds {
+		possibleRune = possibleRune || r.PossibleRune
+		special += r.Special
 		if !r.refinement() {
 			v.FullFilterCount = max(v.FullFilterCount, len(r.Filters))
 		}
 	}
+	if special != "" || possibleRune {
+		// A later round can reveal a provenance conflict even when the
+		// selected, stricter round contains only ordinary listings.
+		for i := range v.Rounds {
+			r := &v.Rounds[i]
+			r.ComparisonOnly = true
+			if len(r.cappedOffers) > 0 {
+				r.Versions, r.Price = currencyQuotes(r.cappedOffers, false)
+				r.cappedOffers = nil
+			}
+			r.LowD, r.MedianD, r.HighD, r.CeilingD, r.Uncapped = 0, 0, 0, 0, nil
+		}
+	}
 	c := Card{Title: it.title(), Source: "詞綴比價", Reference: reference, appraisal: &v}
 	if chosen := selectedRound(v.Rounds); chosen != nil {
+		// An untagged line can match more than one market domain. State
+		// the interpretation used by the query, including on small cards.
+		if len(chosen.Effects) > 0 || special != "" || possibleRune {
+			c.Source = "詞綴比價 · 同效果"
+		} else if !it.Advanced && (it.trace.source == memorySource || it.trace.source == "ocr") {
+			for _, f := range chosen.Filters {
+				if strings.HasPrefix(f.Key, "x") {
+					c.Source = "詞綴比價 · 按一般詞查"
+					break
+				}
+			}
+		}
+		if special != "" || possibleRune {
+			v.ComparisonOnlyID = chosen.RequestID
+			c.Notice = true
+			label := "同效果參考"
+			if chosen.Role == "reference" || len(chosen.Filters) < v.FullFilterCount {
+				label = chosen.referenceLabel()
+			}
+			c.Price, c.Detail = label+"  ·  "+chosen.Price, chosen.Detail
+			if special == "" {
+				c.Note = "數值可能來自符文  ·  不納入估值"
+				return c
+			}
+			var names []string
+			for _, entry := range []struct{ prefix, name string }{{"c", "工藝"}, {"d", "褻瀆"}, {"e", "附魔"}, {"f", "破裂"}, {"r", "符文"}} {
+				if strings.Contains(special, entry.prefix) {
+					names = append(names, entry.name)
+				}
+			}
+			c.Note = "掛單含" + strings.Join(names, "、") + "  ·  不納入估值"
+			return c
+		}
 		if chosen.Role == "reference" {
 			v.ComparisonOnlyID = chosen.RequestID
 			c.Notice = true
@@ -318,6 +383,10 @@ func (v appraisalView) card(it Item, progress, reference string) Card {
 				why = "只比較防禦面板"
 			case "單詞參考":
 				why = "只比較一條詞綴"
+			case "次要詞參考":
+				why = "只比較次要詞"
+			case "同型詞參考":
+				why = "與固定詞同型，僅取較低值"
 			}
 			c.Note = why + "  ·  不納入估值"
 			return c

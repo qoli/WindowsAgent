@@ -548,11 +548,18 @@ class Channel:
         )
 
     def read(self, *, way=False):
+        own = self.published.get(way)
+        if own and time.monotonic() < own[2]:
+            # Windows removes the request before the response. A repeated
+            # GET can keep the request locked during that handoff. Stat only
+            # our own reply until it retires, at most one idle poll plus
+            # margin. A cancelled request can leave a late reply behind.
+            if self.send(f'-@ls -ln "{own[1]}"').startswith("-"):
+                return None
         req = self._read(way)
         # The reader normally retires its own offer. Cancellation can
         # race the SFTP rename, especially for a 1.15 s cache request.
         # Only remove an exact file we published after its request retires.
-        own = self.published.get(way)
         if own and (not isinstance(req, dict) or req.get("id") != own[0]):
             self.send(f'-@rm "{own[1]}"')
             del self.published[way]
@@ -606,7 +613,7 @@ class Channel:
             ).encode()
         )
         self.send(f'@put out "{target}.part"\n@rename "{target}.part" "{target}.json"')
-        self.published[way] = (req["id"], target + ".json")
+        self.published[way] = (req["id"], target + ".json", time.monotonic() + 0.35)
         path.unlink()
 
 
@@ -894,6 +901,7 @@ def _serve_locked(state, settings, bases, jewel_ids, variant_rows):
                     + planner.vocab.digest[:12]
                     + " table "
                     + planner.table.digest[:12]
+                    + f" implicit bases {len(planner.vocab.base_implicits)}"
                 )
             except (ValueError, KeyError, TypeError, OSError) as err:
                 log("Weights settings unavailable " + type(err).__name__)

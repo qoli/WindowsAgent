@@ -193,6 +193,15 @@ func (e *Engine) compare(ctx context.Context, it Item, target Request, plan Resp
 			if step.Role != "" {
 				query["role"] = step.Role
 			}
+			if step.Basis != "" {
+				query["basis"] = step.Basis
+			}
+			if step.PossibleRune {
+				query["possibleRune"] = true
+			}
+			if len(step.Effects) > 0 {
+				query["effects"] = step.Effects
+			}
 		}
 		it.trace.event("query", query)
 		reply, err := e.exchange(ctx, id, q.At, q.League, q)
@@ -204,7 +213,8 @@ func (e *Engine) compare(ctx context.Context, it Item, target Request, plan Resp
 			details["strategy"] = buyerStrategy
 		}
 		if err == nil && reply.Error == "" && (reply.Strategy != plan.Strategy ||
-			buyer && (!validContinuation(plan.Plan, n, reply) || step.Role == "narrow" && reply.NextStep != nil ||
+			buyer && (!step.allowsSpecial(reply.Special) || !it.Corrupted && strings.Contains(reply.Special, "e") ||
+				!validContinuation(plan.Plan, n, reply) || step.Role == "narrow" && reply.NextStep != nil ||
 				reply.NextStep != nil && reply.NextStep.Role == "reference" && selectedRound(view.Rounds) != nil)) {
 			err = errors.New("inconsistent appraisal strategy")
 		}
