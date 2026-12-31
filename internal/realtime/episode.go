@@ -93,8 +93,7 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 	if err := e.check(ctx); err != nil {
 		return err
 	}
-	// Session.Next checks revocation at every boundary. Detail views and
-	// pointer decisions continue using the pinned image until input is ready.
+	// Each request independently watches its visual evidence.
 	switch stage {
 	case Inspect, Zoom, Baseline:
 		return nil
@@ -189,8 +188,24 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	// decision owner only awaits the receipt while this callback runs.
 	before := func(c Call) error {
 		latest := fresh
+		current, _, err := e.stream.Snapshot()
+		if err != nil {
+			return err
+		}
+		if current != nil && current.Sequence > fresh.Sequence {
+			if err = compareBinding(fresh, current); err != nil {
+				return err
+			}
+			latest = current
+		}
 		if t.Op.Pointer() && (targetChanged(t.Sample, latest, t.Point) || t.Op == Drag && targetChanged(t.Sample, latest, t.To)) {
 			if err := e.log.Record("target.changed", map[string]any{"proposal": t.ID, "frame": reference(latest.Header)}); err != nil {
+				return err
+			}
+			return ErrSuperseded
+		}
+		if t.Op.Keyboard() || t.Grid != nil {
+			if err := e.session.basis(&t, nil).check(latest); err != nil {
 				return err
 			}
 		}
@@ -279,8 +294,20 @@ func (e *episode) run(ctx context.Context) error {
 			}
 			switch t.Op {
 			case Handoff:
-				e.result.End = "handoff"
-				return e.session.Handoff(t.ID)
+				var latest *evidencereader.Sample
+				latest, err = e.stream.Refresh(ctx, t.Frame.Sequence)
+				if err == nil {
+					if err = compareBinding(t.Sample, latest); err == nil {
+						err = e.session.basis(&t, nil).check(latest)
+					}
+					if logErr := e.log.Record("handoff.check", map[string]any{"proposal": t.ID, "frame": reference(latest.Header), "current": err == nil}); logErr != nil {
+						return logErr
+					}
+				}
+				if err == nil {
+					e.result.End = "handoff"
+					return e.session.Handoff(t.ID)
+				}
 			case Done:
 				err = e.verify(ctx, t)
 				if err == nil {

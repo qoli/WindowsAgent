@@ -47,6 +47,8 @@ func (f *changingScreen) Ask(ctx context.Context, prompt string, n int) (qwen4.R
 	}
 	f.mu.Lock()
 	f.latest = b
+	f.pixels = b.Pixels
+	f.digest = b.SHA256
 	close(f.update)
 	f.update = nil
 	f.mu.Unlock()

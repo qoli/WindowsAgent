@@ -72,6 +72,7 @@ func (f *fakeLive) Refresh(ctx context.Context, after uint64) (*evidencereader.S
 		f.guardChange = false
 	}
 	p, err := f.Latest(ctx, after)
+	f.nextPixels = nil
 	if f.revoke {
 		f.revoke = false
 		close(f.invalid)
@@ -197,7 +198,7 @@ func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
 				e.config.Limits.Actions = 0
 				f.answers = []string{"CLICK target", "DONE"}
 			case "superseded":
-				calls = 1
+				calls = 0
 				f.guardChange = true
 				f.answers = []string{"CLICK target", "500,500", "HANDOFF"}
 			case "preflight":
@@ -213,7 +214,7 @@ func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
 			if err := e.run(context.Background()); !errors.Is(err, want) || h.calls != calls || e.result.Accepted {
 				t.Fatalf("got %v, calls %d, %+v", err, h.calls, e.result)
 			}
-			if mode == "superseded" && (e.result.Discarded != 0 || e.result.Decisions != 2 || e.result.End != "handoff") {
+			if mode == "superseded" && (e.result.Discarded != 1 || e.result.Decisions != 2 || e.result.End != "handoff") {
 				t.Fatal("did not replan")
 			}
 			if mode == "preflight" && (e.result.Vetoes != 1 || e.result.End != "handoff") {
@@ -265,13 +266,14 @@ func TestEpisodeAnimatedBackground(t *testing.T) {
 			f.answers = []string{"PRESS Key_9", "DONE"}
 		}
 		e.config.Limits.Decisions = 2
+		e.config.Scope.Motion = &Rect{0, 460, 1000, 500}
 		f.nextPixels = append([]byte(nil), f.pixels...)
 		clear(f.nextPixels[:1000*40*4])
 		if err := e.run(context.Background()); err != nil || h.calls != 1 || e.result.Decisions != 2 || e.result.Discarded != 0 || e.result.End != "model_done" {
 			t.Fatalf("keyboard=%v err=%v result=%+v", keyboard, err, e.result)
 		}
 		data, err := os.ReadFile(filepath.Join(e.log.root, "events.jsonl"))
-		if err != nil || !strings.Contains(string(data), `"sceneDrift":{"global":true,"tile":true}`) {
+		if err != nil || !strings.Contains(string(data), `"sceneDrift":{"global":true,"tile":false}`) {
 			t.Fatal("missing background diagnostics", err)
 		}
 	}
@@ -421,10 +423,10 @@ func TestAdjacentDifferentControls(t *testing.T) {
 	}
 }
 
-func TestTargetMotionIsDiagnostic(t *testing.T) {
+func TestTargetChangeReturnsControlBeforeWrite(t *testing.T) {
 	e, f, h := episodeFixture(t, "CLICK first", "500,500", "HANDOFF")
 	f.guardChange = true
-	if err := e.run(context.Background()); err != nil || h.calls != 1 || e.result.Discarded != 0 {
+	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.Discarded != 1 {
 		t.Fatal(err, e.result)
 	}
 }
@@ -612,5 +614,13 @@ func TestProofRaisesOnlyItsOwnLimit(t *testing.T) {
 	e.session.stream = proof
 	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.Discarded != 2 || e.result.End != "model_done" || fmt.Sprint(proof.limits) != "[256 2048 4056]" || fmt.Sprint(f.limits) != "[256 256 256]" {
 		t.Fatal(err, proof.limits, f.limits, e.result)
+	}
+}
+
+func TestHandoffReconsidersChangedScreen(t *testing.T) {
+	e, f, h := episodeFixture(t, "HANDOFF", "DONE")
+	f.guardChange = true
+	if err := e.run(context.Background()); err != nil || e.result.Discarded != 1 || e.result.End != "model_done" || h.calls != 0 {
+		t.Fatal(err, e.result)
 	}
 }

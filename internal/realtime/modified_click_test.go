@@ -158,7 +158,7 @@ func TestModifiedClickBudgetAndDrift(t *testing.T) {
 		{"repeat-even-after-wait", []string{"MODCLICK LEFT Key_LeftWin item", "500,500", "WAIT", "MODCLICK LEFT Key_LeftWin item", "500,500", "HANDOFF"}, nil, 2, 0, 0},
 		{"ungranted", []string{"MODCLICK LEFT Key_LeftWin+Key_LeftShift item", "500,500", "MODCLICK RIGHT Key_LeftShift+Key_LeftWin item", "500,500", "HANDOFF"}, nil, 0, 2, 0},
 		{"plain-and-region", []string{"CLICK item", "500,500", "MODCLICK LEFT Key_LeftWin item", "0,0", "HANDOFF"}, nil, 0, 2, 0},
-		{"animation", []string{"MODCLICK LEFT Key_LeftWin item", "500,500", "HANDOFF"}, nil, 1, 0, 0},
+		{"animation", []string{"MODCLICK LEFT Key_LeftWin item", "500,500", "HANDOFF"}, nil, 0, 0, 1},
 		{"last", []string{"MODCLICK LEFT Key_LeftWin item", "500,500"}, nil, 1, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
