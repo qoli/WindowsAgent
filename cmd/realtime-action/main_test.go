@@ -66,6 +66,7 @@ func TestPrivateEpisodeDocument(t *testing.T) {
 	}
 	with := func(src, key, value string) string { return strings.Replace(src, key, value, 1) }
 	live := with(with(watchEpisode, `"actions":0`, `"actions":1`), `"foregrounds":`, `"operations":["CLICK"],"region":{"left":0,"top":0,"right":400,"bottom":300},"foregrounds":`)
+	mod := with(live, `"CLICK"]`, `"MODCLICK"],"modifiedClicks":[{"button":"LEFT","modifiers":"CTRL","keys":["Key_LeftControl"]}]`)
 	keys := with(with(watchEpisode, `"actions":0`, `"actions":1`), `"foregrounds":`, `"operations":["PRESS","CHORD","HOLD","TEXT"],"keyboard":{"keys":["Key_W"],"chords":[["Key_LeftControl","Key_A"]],"holds":[{"keys":["Key_W"],"maxMs":300}],"maxTextChars":8},"foregrounds":`)
 	for _, tc := range []struct {
 		name, src    string
@@ -74,6 +75,15 @@ func TestPrivateEpisodeDocument(t *testing.T) {
 		{"read-only", watchEpisode, false, true},
 		{"no operations", with(watchEpisode, `"foregrounds"`, `"operations":[],"foregrounds"`), false, true},
 		{"live", live, true, true},
+		{"modifier click", mod, true, true},
+		{"modifier click missing switch", mod, false, false},
+		{"missing combination", with(live, "CLICK", "MODCLICK"), true, false},
+		{"implicit combination", with(mod, "MODCLICK", "CLICK"), true, false},
+		{"invalid physical key", with(mod, "Key_LeftControl", "Key_1"), true, false},
+		{"incomplete mapping", with(mod, "CTRL", "CTRL+SHIFT"), true, false},
+		{"duplicate button", with(mod, `"button":`, `"button":"RIGHT","button":`), true, false},
+		{"alias button", with(mod, "button", "Button"), true, false},
+		{"null mapping", with(mod, `["Key_LeftControl"]`, "null"), true, false},
 		{"keyboard only", keys, true, true},
 		{"keyboard missing switch", keys, false, false},
 		{"keyboard extra pointer region", with(keys, `"keyboard":`, `"fullScreen":true,"keyboard":`), true, false},

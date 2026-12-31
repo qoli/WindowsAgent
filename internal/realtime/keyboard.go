@@ -137,6 +137,8 @@ func parseKeyboard(op Operation, args string) (Decision, error) {
 
 func (d Decision) summary() string {
 	switch d.Op {
+	case ModClick:
+		return fmt.Sprintf("MODCLICK %s %s", d.Button, d.Modifiers)
 	case Hold:
 		return fmt.Sprintf("HOLD %d %s", d.HoldMS, d.Keys)
 	case Chord, Press:
@@ -203,7 +205,7 @@ func (k KeyboardScope) valid(ops []Operation) bool {
 
 func (s Scope) permitKeyboard(d Decision) bool {
 	k := s.Keyboard
-	if k == nil || d.Target != "" || !slices.Contains(s.Operations, d.Op) || !d.KeyInput.valid(d.Op) {
+	if k == nil || d.Target != "" || d.ModifiedInput != (ModifiedInput{}) || !slices.Contains(s.Operations, d.Op) || !d.KeyInput.valid(d.Op) {
 		return false
 	}
 	keys := d.Keys.names()
@@ -230,6 +232,10 @@ func (s Scope) inputPolicy() string {
 		switch op {
 		case Click, Right:
 			fmt.Fprintf(&b, "\n%s followed by a target description, no coordinates", op)
+		case ModClick:
+			for _, chord := range s.ModifiedClicks {
+				fmt.Fprintf(&b, "\nMODCLICK %s %s followed by a target description, no coordinates", chord.Button, chord.Modifiers)
+			}
 		case Press:
 			fmt.Fprintf(&b, "\nPRESS followed by one of: %s", strings.Join(k.Keys, ", "))
 		case Chord:

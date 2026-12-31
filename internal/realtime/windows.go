@@ -12,6 +12,7 @@ import (
 	"net/http/httptrace"
 	"net/netip"
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -289,7 +290,9 @@ func (w *Windows) input(ctx context.Context, e inputEndpoint, req any, timeout t
 			return err
 		}
 	}
-	if e == keyEndpoint && (v.Execution.Completion != rules.CompletionStream || v.Execution.Lifecycle != rules.LifecycleLinear ||
+	pointer, _ := req.(pointeraction.DirectClickRequest)
+	ownsKeys := e == keyEndpoint || pointer.Chord != nil
+	if ownsKeys && (v.Execution.Completion != rules.CompletionStream || v.Execution.Lifecycle != rules.LifecycleLinear ||
 		!v.Execution.Interruptible || (v.State == invocation.StateRunning || v.State == invocation.StateCancelling) && v.Stop == nil) {
 		return ErrStatus
 	}
@@ -301,7 +304,7 @@ func (w *Windows) input(ctx context.Context, e inputEndpoint, req any, timeout t
 	}
 	terminal = true
 	if status.State != invocation.StateCompleted || status.Error != "" || status.ErrorCode != "" || status.ErrorStage != "" ||
-		e == keyEndpoint && (status.Execution != v.Execution || status.Stop != nil) {
+		ownsKeys && (status.Execution != v.Execution || status.Stop != nil) {
 		err = ErrReceipt
 	} else {
 		err = validate(status.Output)
@@ -342,6 +345,14 @@ func present(b []byte, keys ...string) bool {
 	return true
 }
 
+// Strict transport already rejects duplicate fields. Require the exact v1
+// shape, including false scan flags, without case aliases or echoed text.
+func exactReceipt(raw []byte, out any) bool {
+	canonical, err := json.Marshal(out)
+	var got, want map[string]any
+	return err == nil && json.Unmarshal(raw, &got) == nil && json.Unmarshal(canonical, &want) == nil && reflect.DeepEqual(got, want)
+}
+
 func decodePointer(b []byte, h evidencepull.Header, req pointeraction.DirectClickRequest) (pointeraction.DirectClickResult, error) {
 	var out pointeraction.DirectClickResult
 	if !present(b, "screenX", "screenY") || json.Unmarshal(b, &out) != nil || out.SchemaVersion != 1 || out.Foreground != req.ExpectedForeground || out.Operation != req.Operation ||
@@ -350,6 +361,9 @@ func decodePointer(b []byte, h evidencepull.Header, req pointeraction.DirectClic
 		return out, ErrReceipt
 	}
 	state := req.Operation == windowsinput.PointerStateOperation
+	if req.Chord == nil && out.Modified != nil {
+		return out, ErrReceipt
+	}
 	if state {
 		if out.Backend != "getcursorpos-getasynckeystate" || out.Button != "" {
 			return out, ErrReceipt
@@ -359,13 +373,19 @@ func decodePointer(b []byte, h evidencepull.Header, req pointeraction.DirectClic
 		if req.Operation == windowsinput.PointerRightClickOperation {
 			button = "RIGHT"
 		}
+		if req.Chord != nil {
+			button = req.Chord.Button
+			if !out.Modified.Matches(*req.Chord) || !exactReceipt(b, out) {
+				return out, ErrReceipt
+			}
+		}
 		if out.Backend != "sendinput-pointer" || out.Button != button || out.ScreenX != *req.X || out.ScreenY != *req.Y {
 			return out, ErrReceipt
 		}
 	}
 	obs := out.Observed
 	if obs == nil {
-		if state || req.Operation == windowsinput.PointerRightClickOperation {
+		if state || req.Operation == windowsinput.PointerRightClickOperation || req.Chord != nil {
 			return out, ErrReceipt
 		}
 		return out, nil
@@ -405,7 +425,8 @@ func (w *Windows) Preflight(ctx context.Context, h evidencepull.Header, op Opera
 }
 
 func (w *Windows) Dispatch(ctx context.Context, h evidencepull.Header, c Call, accepted func(Submission) error) (Receipt, error) {
-	if c.Protocol != ToolProtocol || c.ID == "" || !c.Op.input() || h.Source == nil || c.Guard != reference(h) || accepted == nil {
+	if c.Protocol != ToolProtocol || c.ID == "" || !c.Op.input() || h.Source == nil || c.Guard != reference(h) || accepted == nil ||
+		c.Op != ModClick && c.ModifiedInput != (ModifiedInput{}) {
 		return Receipt{}, ErrReceipt
 	}
 	var sub Submission
@@ -424,11 +445,22 @@ func (w *Windows) Dispatch(ctx context.Context, h evidencepull.Header, c Call, a
 		if c.KeyInput != (KeyInput{}) {
 			return Receipt{}, ErrReceipt
 		}
-		op := pointeraction.OperationClickScreen
-		if c.Op == Right {
-			op = windowsinput.PointerRightClickOperation
+		req := pointeraction.DirectClickRequest{X: &c.Point.X, Y: &c.Point.Y, HoldMS: tapMS}
+		switch c.Op {
+		case Click:
+			req.Operation = pointeraction.OperationClickScreen
+		case Right:
+			req.Operation = windowsinput.PointerRightClickOperation
+		case ModClick:
+			chord := c.ModifiedInput.chord()
+			if !chord.Valid() {
+				return Receipt{}, ErrReceipt
+			}
+			req.Operation, req.Chord = windowsinput.PointerModifiedClickOperation, &chord
+		default:
+			return Receipt{}, ErrReceipt
 		}
-		if _, err := w.pointer(ctx, h, pointeraction.DirectClickRequest{Operation: op, X: &c.Point.X, Y: &c.Point.Y, HoldMS: tapMS}, accept); err != nil {
+		if _, err := w.pointer(ctx, h, req, accept); err != nil {
 			return Receipt{}, err
 		}
 		w.cursor = &c.Point

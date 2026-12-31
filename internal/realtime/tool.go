@@ -26,6 +26,7 @@ type Call struct {
 	Guard    FrameRef  `json:"guard"`
 	Op       Operation `json:"op"`
 	Point    Point     `json:"point"`
+	ModifiedInput
 	KeyInput
 }
 
@@ -73,6 +74,9 @@ func (s *Session) call(id string, g *evidencereader.Sample) (Call, error) {
 		return Call{}, ErrVeto
 	}
 	p := t.Sample
+	if t.Op == ModClick && !s.scope.permitPointer(t.Decision, t.Point, p.Width, p.Height) || t.Op != ModClick && t.ModifiedInput != (ModifiedInput{}) {
+		return Call{}, ErrVeto
+	}
 	if g == nil || g.Kind != "frame" || g.Source == nil || g.Sequence <= p.Sequence || g.SHA256 == "" || g.RunID != p.RunID || g.ReaderID != p.ReaderID ||
 		g.Invalid != p.Invalid || g.Source.Epoch != p.Source.Epoch || g.Width != p.Width || g.Height != p.Height {
 		return Call{}, ErrFrame
@@ -82,7 +86,7 @@ func (s *Session) call(id string, g *evidencereader.Sample) (Call, error) {
 		return Call{}, ErrSuperseded
 	default:
 	}
-	return Call{Protocol: ToolProtocol, ID: t.ID, Frame: t.Frame, Guard: reference(g.Header), Op: t.Op, Point: t.Point, KeyInput: t.KeyInput}, nil
+	return Call{Protocol: ToolProtocol, ID: t.ID, Frame: t.Frame, Guard: reference(g.Header), Op: t.Op, Point: t.Point, ModifiedInput: t.ModifiedInput, KeyInput: t.KeyInput}, nil
 }
 
 // Send schedules one already guarded operation. The caller supplies only

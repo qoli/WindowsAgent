@@ -3,7 +3,6 @@ package realtime
 import (
 	"context"
 	"encoding/json"
-	"reflect"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -58,12 +57,7 @@ func decodeKeyboard(raw []byte, req inputaction.DirectPressRequest) error {
 		out.Characters != utf8.RuneCountInString(req.Text) {
 		return ErrReceipt
 	}
-	// The strict transport rejects duplicate fields. Round-trip the v1
-	// shape to require all zero-valued fields, including nested scan flags,
-	// and reject case aliases, nulls, mixed operations and echoed text.
-	canonical, err := json.Marshal(out)
-	var got, want map[string]any
-	if err != nil || json.Unmarshal(raw, &got) != nil || json.Unmarshal(canonical, &want) != nil || !reflect.DeepEqual(got, want) {
+	if !exactReceipt(raw, out) {
 		return ErrReceipt
 	}
 	if req.Operation == "press" {

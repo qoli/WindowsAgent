@@ -9,6 +9,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/foreground"
 	"github.com/qoli/WindowsAgent/internal/ruleinventory"
 	"github.com/qoli/WindowsAgent/internal/videocapture"
+	"github.com/qoli/WindowsAgent/internal/windowsinput"
 )
 
 var (
@@ -47,12 +48,13 @@ func (r Rect) intersects(b Rect) bool {
 func (r Rect) valid() bool { return r.Left >= 0 && r.Top >= 0 && r.Right > r.Left && r.Bottom > r.Top }
 
 type Scope struct {
-	Foregrounds []Target       `json:"foregrounds"`
-	Operations  []Operation    `json:"operations,omitempty"`
-	FullScreen  bool           `json:"fullScreen,omitempty"`
-	Region      *Rect          `json:"region,omitempty"`
-	Motion      *Rect          `json:"motionRegion,omitempty"`
-	Keyboard    *KeyboardScope `json:"keyboard,omitempty"`
+	Foregrounds    []Target                  `json:"foregrounds"`
+	Operations     []Operation               `json:"operations,omitempty"`
+	FullScreen     bool                      `json:"fullScreen,omitempty"`
+	Region         *Rect                     `json:"region,omitempty"`
+	Motion         *Rect                     `json:"motionRegion,omitempty"`
+	Keyboard       *KeyboardScope            `json:"keyboard,omitempty"`
+	ModifiedClicks []windowsinput.ClickChord `json:"modifiedClicks,omitempty"`
 }
 
 type Limits struct {
@@ -103,7 +105,10 @@ func (c Config) Validate() error {
 		}
 	}
 	if (s.Keyboard != nil) != slices.ContainsFunc(s.Operations, Operation.Keyboard) ||
-		s.Keyboard != nil && (!s.Keyboard.valid(s.Operations) || len(s.inputPolicy())+len(c.Task.Goal)+len(c.Task.Guide) > 6144) {
+		s.Keyboard != nil && !s.Keyboard.valid(s.Operations) || !s.validModifiedClicks() {
+		return ErrScope
+	}
+	if (s.Keyboard != nil || len(s.ModifiedClicks) > 0) && len(s.inputPolicy())+len(c.Task.Goal)+len(c.Task.Guide) > 6144 {
 		return ErrScope
 	}
 	if (s.Region != nil || s.FullScreen) != slices.ContainsFunc(s.Operations, Operation.Pointer) || s.Region != nil && (s.FullScreen || !s.Region.valid()) {

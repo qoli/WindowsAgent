@@ -110,7 +110,7 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 
 func (e *episode) repeated(t Turn) int {
 	prior := e.previous
-	if prior.Op != t.Op || prior.Frame.Epoch != t.Frame.Epoch || prior.KeyInput != t.KeyInput {
+	if prior.Op != t.Op || prior.Frame.Epoch != t.Frame.Epoch || prior.KeyInput != t.KeyInput || prior.ModifiedInput != t.ModifiedInput {
 		return 1
 	}
 	dist := max(distance(prior.Point.X, t.Point.X), distance(prior.Point.Y, t.Point.Y))
@@ -128,7 +128,7 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 		return ErrFrame
 	}
 	scope := e.config.Scope
-	if !scope.permit(t.Op, t.Point, g.Width, g.Height) && !scope.permitKeyboard(t.Decision) {
+	if !scope.permitPointer(t.Decision, t.Point, g.Width, g.Height) && !scope.permitKeyboard(t.Decision) {
 		e.result.Vetoes++
 		if err := e.log.Record("veto", t.Proposal.trace()); err != nil {
 			return err
@@ -273,7 +273,7 @@ func (e *episode) run(ctx context.Context) error {
 			case Wait:
 				e.result.Waits++
 				err = e.session.Wait(t.ID)
-			case Click, Right, Press, Chord, Hold, Text:
+			case Click, Right, ModClick, Press, Chord, Hold, Text:
 				err = e.issue(ctx, t)
 			default:
 				return ErrOutput

@@ -32,18 +32,19 @@ type Task struct {
 type Operation string
 
 const (
-	Click   Operation = "CLICK"
-	Right   Operation = "RIGHT"
-	Press   Operation = "PRESS"
-	Chord   Operation = "CHORD"
-	Hold    Operation = "HOLD"
-	Text    Operation = "TEXT"
-	Wait    Operation = "WAIT"
-	Done    Operation = "DONE"
-	Handoff Operation = "HANDOFF"
+	Click    Operation = "CLICK"
+	Right    Operation = "RIGHT"
+	ModClick Operation = "MODCLICK"
+	Press    Operation = "PRESS"
+	Chord    Operation = "CHORD"
+	Hold     Operation = "HOLD"
+	Text     Operation = "TEXT"
+	Wait     Operation = "WAIT"
+	Done     Operation = "DONE"
+	Handoff  Operation = "HANDOFF"
 )
 
-func (o Operation) Pointer() bool  { return o == Click || o == Right }
+func (o Operation) Pointer() bool  { return o == Click || o == Right || o == ModClick }
 func (o Operation) Keyboard() bool { return o == Press || o == Chord || o == Hold || o == Text }
 func (o Operation) input() bool    { return o.Pointer() || o.Keyboard() }
 
@@ -62,6 +63,7 @@ type Point struct {
 type Decision struct {
 	Op     Operation `json:"op"`
 	Target string    `json:"target,omitempty"`
+	ModifiedInput
 	KeyInput
 }
 
@@ -78,11 +80,18 @@ func parseDecision(text string) (Decision, error) {
 	if ok && Operation(op).Keyboard() {
 		return parseKeyboard(Operation(op), what)
 	}
+	d := Decision{Op: Operation(op)}
+	if d.Op == ModClick {
+		if d.ModifiedInput, what, ok = parseModifiedClick(what); !ok {
+			return Decision{}, ErrOutput
+		}
+	}
 	target := strings.TrimSpace(what)
 	if !ok || !Operation(op).Pointer() || target == "" || utf8.RuneCountInString(target) > 140 || strings.ContainsAny(what, "|<>") {
 		return Decision{}, ErrOutput
 	}
-	return Decision{Op: Operation(op), Target: target}, nil
+	d.Target = target
+	return d, nil
 }
 
 var normalized = regexp.MustCompile(`^([0-9]{1,3})[ \t]*,[ \t]*([0-9]{1,3})$`)
@@ -175,7 +184,7 @@ func (s *Session) decisionPrompt(read string) (string, error) {
 	latest := "'" + strings.ReplaceAll(quoted[1:len(quoted)-1], "'", "\\'") + "'"
 	instructions := policy
 	ending := "If the screen is unchanged after one click and you have not waited: WAIT. If unchanged after two clicks: HANDOFF. Otherwise follow the guide. One action only:"
-	if s.scope.Keyboard != nil {
+	if s.scope.Keyboard != nil || len(s.scope.ModifiedClicks) > 0 {
 		instructions = s.scope.inputPolicy()
 		ending = "Check effects from the latest screen. Follow the guide. One allowed action only:"
 	}
