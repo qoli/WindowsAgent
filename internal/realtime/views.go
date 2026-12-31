@@ -33,7 +33,11 @@ func parseView(spec string, w, h int) (view, error) {
 type questionFunc func(Stage, string, *image.Rectangle) (string, error)
 
 func (s *Session) choose(t *Turn, ask questionFunc, boundary func(Stage) error) (string, error) {
-	prompt, err := s.decisionPrompt(t.Reading, zoomPolicy+gridPolicy)
+	policy := gridPolicy
+	if s.task.Board != nil {
+		policy = "\nWhen the configured board is visible, reply BOARD to inspect its fixed cells before selecting an action."
+	}
+	prompt, err := s.decisionPrompt(t.Reading, zoomPolicy+policy)
 	if err != nil {
 		return "", err
 	}
@@ -42,8 +46,12 @@ func (s *Session) choose(t *Turn, ask questionFunc, boundary func(Stage) error) 
 		return "", err
 	}
 	verb, spec, _ := strings.Cut(answer, " ")
-	if strings.EqualFold(verb, "GRID") {
-		t.Grid, err = parseGrid(spec, t.Sample.Width, t.Sample.Height)
+	if strings.EqualFold(verb, "GRID") || strings.EqualFold(answer, "BOARD") {
+		if b := s.task.Board; b != nil {
+			t.Grid, err = b.grid(t.Sample.Width, t.Sample.Height)
+		} else {
+			t.Grid, err = parseGrid(spec, t.Sample.Width, t.Sample.Height)
+		}
 		if err != nil {
 			return "", err
 		}

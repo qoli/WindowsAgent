@@ -498,3 +498,12 @@ replaces the previous one and survives history trimming and foreground
 changes within the episode. It is visible to the decision stage and in
 the private assessment. It never changes the fixed guide, selects an
 operation, carries a pending target across windows or satisfies proof.
+
+## Fixed board observations
+
+An optional `task.board` describes a regular native grid for a specific
+display layout. Supply `width`, `height`, a half-open pixel `region` with
+left/top/right/bottom, `rows`, `columns` and a single-cell `question`.
+The region must divide evenly. A model request for BOARD or GRID uses
+this geometry without estimating it again. A display mismatch rejects
+the request. Input grants remain separate.

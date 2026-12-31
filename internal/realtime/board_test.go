@@ -1,0 +1,89 @@
+package realtime
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+type boardFrame struct {
+	File, SHA, Expected string
+	Sequence            uint64
+	pixels              []byte
+}
+type boardCase struct {
+	Board  BoardSpec
+	Frames []boardFrame
+}
+
+func replayCase(t *testing.T) boardCase {
+	t.Helper()
+	root := os.Getenv("GRID_CASE")
+	if root == "" {
+		t.Skip("private grid replay not requested")
+	}
+	data, err := os.ReadFile(filepath.Join(root, "case.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c boardCase
+	if err = json.Unmarshal(data, &c); err != nil || len(c.Frames) < 2 || !c.Board.valid() {
+		t.Fatal("invalid case", err)
+	}
+	for i := range c.Frames {
+		f := &c.Frames[i]
+		data, err = os.ReadFile(f.File)
+		if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != f.SHA {
+			t.Fatal("PNG integrity", i)
+		}
+		im, err := png.Decode(bytes.NewReader(data))
+		w, h := c.Board.Width, c.Board.Height
+		if err != nil || im.Bounds() != image.Rect(0, 0, w, h) || len(f.Expected) != c.Board.Rows*c.Board.Columns {
+			t.Fatal("geometry", i)
+		}
+		f.pixels = make([]byte, 4*w*h)
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				r, g, b, _ := im.At(x, y).RGBA()
+				j := 4 * ((h-1-y)*w + x)
+				f.pixels[j], f.pixels[j+1], f.pixels[j+2], f.pixels[j+3] = byte(b>>8), byte(g>>8), byte(r>>8), 255
+			}
+		}
+	}
+	return c
+}
+func TestBoardGeometry(t *testing.T) {
+	b := BoardSpec{Width: 800, Height: 500, Region: Rect{12, 4, 612, 304}, Rows: 3, Columns: 6, Question: "symbol"}
+	g, e := b.grid(800, 500)
+	if e != nil || g.cell(2, 5) != image.Rect(512, 204, 612, 304) {
+		t.Fatal(e)
+	}
+	if _, e = b.grid(799, 500); e != ErrDisplay {
+		t.Fatal(e)
+	}
+	b.Region.Right++
+	if b.valid() {
+		t.Fatal("fractional pitch")
+	}
+}
+func TestBoardReplayGeometry(t *testing.T) {
+	c := replayCase(t)
+	b := c.Board
+	g, err := b.grid(b.Width, b.Height)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < b.Rows*b.Columns; i++ {
+		r := g.cell(i/b.Columns, i%b.Columns)
+		if r.Empty() || !r.In(g.Region) || r.Size() != g.cell(0, 0).Size() {
+			t.Fatal(i)
+		}
+	}
+	t.Log(len(c.Frames), g.Region, g.cell(0, 0).Size())
+}
