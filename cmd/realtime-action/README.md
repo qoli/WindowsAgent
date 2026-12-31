@@ -116,7 +116,16 @@ configured vision size. Only the remapped result goes through the existing
 scope and fresh dispatch checks. An invalid answer discards the proposal.
 
 For DRAG, locate both endpoints on the same full frame before refining each
-in its own crop. After dispatch the local inspection covers the drop point.
+in its own crop. Grid addresses already resolve to native centers.
+
+With or without refinement, an authorized drag adds two baseline reads
+on the pinned decision image and two inspections on the first eligible
+post-receipt image. Qwen4 compares the source and destination against
+the two baseline descriptions, then sees both observations alongside
+the fresh full screen. The model judges the effect. A receipt alone
+cannot establish a successful transfer. A foreground or display change
+clears the pending comparison. Stopping before the next turn can leave
+the drag unverified.
 Use the full screen to check the source as well.
 
 On the next eligible frame after a completed pointer gesture, `inspect` asks Qwen4

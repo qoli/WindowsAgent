@@ -9,7 +9,7 @@ import (
 
 func TestDragDetail(t *testing.T) {
 	ctx := context.Background()
-	s, m := fixtureSession(t, "panel", "DRAG blue tile | empty slot", "0,0", "999,999", "500,500", "500,500", "tile in slot", "panel finished", "DONE")
+	s, m := fixtureSession(t, "panel", "DRAG blue tile | empty slot", "0,0", "999,999", "500,500", "500,500", "blue at source", "slot empty", "source now empty", "tile in slot", "panel finished", "DONE")
 	s.scope = DesktopScope()
 	s.detail = true
 	tr, err := s.Next(ctx, allowBoundary)
@@ -32,7 +32,7 @@ func TestDragDetail(t *testing.T) {
 		t.Fatal(err)
 	}
 	next, err := s.Next(ctx, allowBoundary)
-	if err != nil || next.Inspects != tr.ID || next.Frame.Sequence <= call.Guard.Sequence || next.Op != Done || next.Branches[0].Region.Min != image.Pt(360, 140) || !strings.Contains(next.Reading, "tile in slot") {
+	if err != nil || next.Inspects != tr.ID || next.Frame.Sequence <= call.Guard.Sequence || next.Op != Done || next.Branches[0].Region.Min != image.Pt(0, 0) || next.Branches[1].Region.Min != image.Pt(360, 140) || !strings.Contains(next.Reading, "source now empty") || !strings.Contains(m.prompts[8], "blue at source") || !strings.Contains(m.prompts[9], "slot empty") || !strings.Contains(next.Reading, "tile in slot") {
 		t.Fatal(next, err)
 	}
 }
@@ -51,7 +51,11 @@ func TestDragEpisode(t *testing.T) {
 		{"missing destination", "300,500", "unknown", Drag, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e, _, h := episodeFixture(t, "ready", "DRAG tile | slot", tc.from, tc.to, "result", "DONE")
+			answers := []string{"ready", "DRAG tile | slot", tc.from, tc.to}
+			if tc.want == 1 {
+				answers = append(answers, "tile", "empty", "empty", "tile")
+			}
+			e, _, h := episodeFixture(t, append(answers, "result", "DONE")...)
 			e.config.Scope.Operations = []Operation{tc.op}
 			if err := e.config.Validate(); err != nil {
 				t.Fatal(err)
@@ -67,5 +71,13 @@ func TestMalformedDrag(t *testing.T) {
 		if _, err := parseDecision(text); err == nil {
 			t.Fatal(text)
 		}
+	}
+}
+
+func TestDragReceiptDoesNotProveMove(t *testing.T) {
+	e, m, h := episodeFixture(t, "ready", "DRAG tile | slot", "300,500", "600,500", "tile", "empty", "tile still present", "slot still empty", "panel", "HANDOFF")
+	e.config.Scope.Operations = []Operation{Drag}
+	if err := e.run(context.Background()); err != nil || h.calls != 1 || e.result.Receipts != 1 || e.result.End != "handoff" || e.result.Proof != nil || e.result.ByStage[Baseline].Requests != 2 || e.result.ByStage[Inspect].Requests != 2 || !strings.Contains(m.prompts[9], "tile still present") || !strings.Contains(m.prompts[9], "slot still empty") {
+		t.Fatal(err, e.result)
 	}
 }
