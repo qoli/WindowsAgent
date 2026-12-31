@@ -204,6 +204,9 @@ func TestBoundariesAndInvalidAnswers(t *testing.T) {
 			t.Fatal("accepted", o)
 		}
 	}
+	if p, err := parsePoint("(999， 500)", 2560, 1440); err != nil || p != (Point{2559, 720}) {
+		t.Fatal(p, err)
+	}
 	point, err := parsePoint("[999, 500]", 2560, 1440)
 	if err != nil || point != (Point{2559, 720}) {
 		t.Fatal(point, err)

@@ -106,14 +106,14 @@ func parseDecision(text string) (Decision, error) {
 
 var normalized = regexp.MustCompile(`^([0-9]{1,3})[ \t]*,[ \t]*([0-9]{1,3})$`)
 
-// Match the streaming actor, including its optional single pair of brackets.
+// Accept a single normalized pair with optional brackets or parentheses.
 // Preserve the stricter, historical benchmark grammar in the replay scorer.
 func parsePoint(text string, w, h int) (Point, error) {
 	s := strings.TrimSpace(text)
-	if strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") {
+	if strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") || strings.HasPrefix(s, "(") && strings.HasSuffix(s, ")") {
 		s = strings.TrimSpace(s[1 : len(s)-1])
 	}
-	fields := normalized.FindStringSubmatch(s)
+	fields := normalized.FindStringSubmatch(strings.Replace(s, "，", ",", 1))
 	if fields == nil || w <= 0 || h <= 0 {
 		return Point{}, ErrPoint
 	}
