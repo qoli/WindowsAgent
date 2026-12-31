@@ -158,9 +158,17 @@ are independent examples for that scope.
 | `CHORD Key_LeftShift Key_A` | Press the exact ordered combination for 60 ms, release in reverse |
 | `HOLD 500 Key_W` | Hold the specified keys for the requested integer milliseconds |
 | `TEXT "Hello 世界"` | Type one JSON-quoted string as Unicode |
+| `PIVOT` | Reconsider the approach on a fresh frame within the same guide and grants |
 | `WAIT`, `DONE`, `HANDOFF` | Take a new observation, request fresh proof, or stop |
 
-- In an explicit scope grant each operation separately. A single key grants no chords or holds.
+- Only Qwen4 chooses when to pivot. It receives recent delivery counts for
+  matching targets and nearby clicks even when its readings differ. Repetition
+  may be intentional. Use `WAIT` for a pending effect and `HANDOFF` when a
+  different approach would exceed the guide or authorization.
+- `PIVOT` takes no arguments and needs no input grant. It consumes one decision
+  and no action, including in read-only mode. Check `turn` events for the
+  proposal and `assessment.json` for the completed `pivots` count.
+- In an explicit scope grant each input operation separately. A single key grants no chords or holds.
   Use exact [Windows key names](../../docs/design/windows-action-runtime.md#direct-keyboard-operations).
   A chord contains 2–8 distinct virtual keys. A hold contains 1–8 and has
   its own `maxMs` from 1 to 30000. Order matters. To allow

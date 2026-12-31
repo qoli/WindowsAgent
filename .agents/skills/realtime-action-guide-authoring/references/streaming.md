@@ -28,7 +28,7 @@ Qwen4 持續看主螢幕可見畫面，任務文件不列程式、PID、路徑�
 
 **遮住第一行再讀一次。** 若只拿到 `NO` 和後面的規則，還能說出模型剛才回答了哪個問題嗎？有歧義時，在動作段保留對象、辨識特徵、必要的排除項與判斷方向。例如「背包中的布頭罩和長銀劍是否都已不在？忽略小材料和圓形代幣。」此時 `NO` 表示至少一件仍在，`UNKNOWN` 表示無法確認，兩者都不足以宣告完成。這段在發布前寫定，不回填當幀答案，也不增加推理輪次。
 
-Qwen4 每次決策只輸出一行、一個命令。滑鼠可用 `CLICK 描述`、`RIGHT 描述`、`MODCLICK LEFT Key_LeftShift 描述` 或 `MODCLICK RIGHT Key_LeftControl+Key_LeftShift 描述`。鍵盤可用 `PRESS Key_Backspace`、`CHORD Key_LeftShift Key_A`、`HOLD 500 Key_W` 或 `TEXT "Hello"`。其餘選項是 `WAIT`、`DONE`、`HANDOFF`。按[授權文件](../../../../cmd/realtime-action/README.md#explicit-input-authorization)核對實際可用命令。讀屏、決策和定位從首次請求起各有 256 tokens 上限。讀屏宜用短詞或完整短數值回答。截斷或格式錯誤的回答不派發，改看新幀，預算保持不變。
+Qwen4 每次決策只輸出一行、一個命令。滑鼠可用 `CLICK 描述`、`RIGHT 描述`、`MODCLICK LEFT Key_LeftShift 描述` 或 `MODCLICK RIGHT Key_LeftControl+Key_LeftShift 描述`。鍵盤可用 `PRESS Key_Backspace`、`CHORD Key_LeftShift Key_A`、`HOLD 500 Key_W` 或 `TEXT "Hello"`。其餘選項是 `WAIT`、`PIVOT`、`DONE`、`HANDOFF`。按[授權文件](../../../../cmd/realtime-action/README.md#explicit-input-authorization)核對實際可用命令。讀屏、決策和定位從首次請求起各有 256 tokens 上限。讀屏宜用短詞或完整短數值回答。截斷或格式錯誤的回答不派發，改看新幀，預算保持不變。
 
 `TEXT` 的參數須為 JSON 雙引號字串，不能含控制字元或換行。實體鍵和 Unicode 文字不會互相替代。禁止輸入祕密。歷史及命令紀錄只保留文字字數，指南、讀值和截圖仍可能包含原文。
 
@@ -45,6 +45,7 @@ Qwen4 每次決策只輸出一行、一個命令。滑鼠可用 `CLICK 描述`�
 | `submission` | Windows 已受理。等待同一呼叫的終態，不能據此開始下一步。 |
 | `receipt` | 命令已完成。Qwen4 從回執後才開始擷取的新幀確認效果，可用同一幀決定下一步。 |
 | `WAIT` | 不派發，下一輪讀新幀。只按指南列明的證據和上限等待。 |
+| `PIVOT` | Qwen4 自主放棄當前做法，下一輪用新幀重新判斷。只消耗一次決策，不派發輸入。重複目標與相近落點的統計只供判斷，不強制轉向。 |
 | `HANDOFF` | 模型主動交回，保留其最後觀察。另記執行器攔截、預算耗盡或技術故障，勿歸因於模型主動放棄。 |
 | 派發後取消、回執缺失或矛盾 | 可能已有輸入。保留呼叫、派發、停止及釋放紀錄，終止本次任務，禁止重送。需要釐清可見效果時，另開獲准的唯讀觀察。 |
 

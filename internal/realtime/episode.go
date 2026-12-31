@@ -44,6 +44,7 @@ type Assessment struct {
 	Decisions   int                      `json:"decisions"`
 	Inputs      int                      `json:"inputs"`
 	Receipts    int                      `json:"receipts"`
+	Pivots      int                      `json:"pivots"`
 	Waits       int                      `json:"waits"`
 	Vetoes      int                      `json:"vetoes"`
 	Discarded   int                      `json:"discarded"`
@@ -287,6 +288,11 @@ func (e *episode) run(ctx context.Context) error {
 					}
 					e.result.End = ""
 					continue
+				}
+			case Pivot:
+				err = e.session.Pivot(t.ID)
+				if err == nil {
+					e.result.Pivots++
 				}
 			case Wait:
 				e.result.Waits++

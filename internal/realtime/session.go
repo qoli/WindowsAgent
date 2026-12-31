@@ -121,6 +121,7 @@ type Session struct {
 	lastRead    FrameRef
 	history     []memory
 	epochStart  int
+	strategy    strategyMemory
 	priorInputs []string
 	invocations map[string]bool
 	pending     *Turn
@@ -149,6 +150,7 @@ func (s *Session) pin(p *evidencereader.Sample) error {
 	}
 	if now.Epoch != prev.Epoch {
 		s.epochStart = len(s.history)
+		s.strategy = strategyMemory{}
 		s.lastRead = FrameRef{}
 	}
 	s.previous = now
@@ -332,7 +334,9 @@ func (s *Session) note(t Turn, status string) {
 	d := t.Decision
 	d.Text = ""
 	s.history = append(s.history, memory{t.Reading, d, status})
-
+	if status == acknowledged {
+		s.strategy.record(d, t.Point)
+	}
 }
 func (s *Session) remember(status string) error {
 	s.note(*s.pending, status)
@@ -375,6 +379,21 @@ func (s *Session) Wait(id string) error {
 		return ErrPending
 	}
 	return s.remember(waited)
+}
+
+// Pivot changes the model's approach, never the guide or input grants.
+func (s *Session) Pivot(id string) error {
+	if err := s.expect(id); err != nil {
+		return err
+	}
+	if s.pending.Op != Pivot {
+		return ErrPending
+	}
+	if err := s.remember("replan, no input"); err != nil {
+		return err
+	}
+	s.strategy.pivot(s.turns)
+	return nil
 }
 
 func (s *Session) Handoff(id string) error {
