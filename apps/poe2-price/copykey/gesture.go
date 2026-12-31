@@ -13,8 +13,8 @@ type gesture uint8
 
 const (
 	idle gesture = iota
-	copyItem
-	readTooltip
+	singleTap
+	doubleTap
 	hold
 )
 
@@ -35,7 +35,7 @@ func (p *f8Press) press(now time.Time) gesture {
 	}
 	second := !p.releasedAt.IsZero() && now.Sub(p.releasedAt) <= doubleWindow
 	if !second && !p.releasedAt.IsZero() {
-		prior = copyItem
+		prior = singleTap
 	}
 	*p = f8Press{downAt: now, second: second}
 	return prior
@@ -51,13 +51,13 @@ func (p *f8Press) sample(now time.Time, down bool) gesture {
 			return idle
 		case p.second:
 			*p = f8Press{}
-			return readTooltip
+			return doubleTap
 		default:
 			*p = f8Press{releasedAt: now}
 		}
 	} else if !p.releasedAt.IsZero() && !down && now.Sub(p.releasedAt) > doubleWindow {
 		*p = f8Press{}
-		return copyItem
+		return singleTap
 	}
 	return idle
 }

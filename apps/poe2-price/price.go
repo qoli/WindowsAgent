@@ -34,6 +34,7 @@ type Settings struct {
 	OfficialMarket   bool
 	TooltipOnTimeout bool
 	DirectOCR        bool
+	MemoryTooltip    bool
 	LogItems         bool
 	LogQuotes        bool
 }

@@ -3,7 +3,7 @@
 CREATE TABLE IF NOT EXISTS snapshots (
   check_id TEXT PRIMARY KEY,
   league TEXT NOT NULL,
-  source TEXT NOT NULL CHECK(source IN ('clipboard','ocr','relay')),
+  source TEXT NOT NULL CHECK(source IN ('clipboard','ocr','relay','memory')),
   observed_at TEXT NOT NULL,
   observed_us INTEGER NOT NULL,
   item_key TEXT,
@@ -201,4 +201,4 @@ CREATE TABLE IF NOT EXISTS scan_copies (
   item_key TEXT NOT NULL, raw_text TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS scan_by_run ON scan_copies(invocation_id,copied_us);
-PRAGMA user_version=5;
+PRAGMA user_version=6;

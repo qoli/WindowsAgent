@@ -9,7 +9,7 @@ import time
 import unittest
 
 from history import Journals, recent, recent_quotes, records
-from ledger import FILE, clipboard_key, micros, open_readonly
+from ledger import FILE, SCHEMA, Ledger, clipboard_key, micros, open_readonly
 from market_bridge import build, cached_price
 from portfolio import inspect, position, totals
 
@@ -135,6 +135,153 @@ class LedgerTests(unittest.TestCase):
             ),
         )
 
+    def test_memory_history_isolated_from_copies_ocr_and_misses(self):
+        key = "b" * 64
+        self.add(
+            event(1, 10, "memoryRequested", "memory", trigger="F8-single"),
+            event(
+                2,
+                10,
+                "received",
+                "memory",
+                name="測試樣本",
+                base="綠寶石",
+                rarity="rare",
+                location="stash",
+                itemKey=key,
+                visibleStats=["增加12%閃電傷害"],
+                advanced=False,
+                quantity=1,
+            ),
+            event(
+                3,
+                10,
+                "display",
+                "memory",
+                title="測試樣本",
+                price="2 C",
+                provider="official",
+                notice=False,
+            ),
+            event(4, 20, "memoryRequested", "memory", trigger="F8-single"),
+            event(5, 20, "memoryMiss", "memory", reason="EMPTY_CELL"),
+            event(6, 20, "display", "memory", title="空格", notice=True),
+            event(
+                7,
+                30,
+                "received",
+                "memory",
+                name="覲見國王",
+                rarity="quest",
+                itemKey="a" * 64,
+                location="inventory",
+                quantity=1,
+            ),
+            event(
+                8,
+                30,
+                "display",
+                "memory",
+                title="覲見國王",
+                price="任務物品",
+                notice=True,
+            ),
+        )
+        self.reopen()
+        self.assertEqual(
+            self.one("SELECT kind,text FROM modifiers"), ("memory", "增加12%閃電傷害")
+        )
+        self.assertEqual(self.one("SELECT count(*) FROM copies"), (0,))
+        self.assertEqual(
+            self.one(
+                "SELECT trigger,outcome,reason FROM snapshots WHERE check_id=?",
+                (uid(20),),
+            ),
+            ("F8-single", "memory_miss", "EMPTY_CELL"),
+        )
+        self.assertEqual(len(inspect(self.db, "Test", name="閃電傷害")), 1)
+        self.assertEqual(inspect(self.db, "Test", source="ocr"), [])
+        self.assertEqual(recent(self.root, 5), [])
+        self.assertEqual([x["source"] for x in recent_quotes(self.root, 5)], ["memory"])
+        position(self.db, "Test", "Sample", "1", uid(10))
+        with self.assertRaises(ValueError):
+            position(self.db, "Test", "Sample", "2", uid(30))
+        req = dict(
+            id=uid(40),
+            at=int(time.time()),
+            league="Test",
+            mode="cache",
+            source="memory",
+            itemKey=key,
+            checkId=uid(41),
+        )
+        settings = dict(league="Test", priceCache=True)
+        self.assertTrue(cached_price(req, settings, self.j)["hit"])
+        for change in (
+            dict(source="clipboard"),
+            dict(source="ocr"),
+            dict(itemKey="a" * 64),
+        ):
+            self.assertFalse(cached_price({**req, **change}, settings, self.j)["hit"])
+        for bad in (
+            dict(copy(42), source="memory"),
+            event(43, 50, "memoryMiss", "ocr"),
+            event(44, 51, "ocrRequested", "memory"),
+        ):
+            with self.assertRaises(ValueError):
+                self.add(bad)
+
+    def test_v5_rebuild_preserves_children_and_rolls_back_on_broken_link(self):
+        # Exercise the actual old CHECK, not just the old version number.
+        schema = (
+            SCHEMA.read_text()
+            .replace(",'memory'", "")
+            .replace("user_version=6", "user_version=5")
+        )
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            db = sqlite3.connect(root / FILE)
+            db.executescript(schema)
+            with db:
+                db.execute(
+                    "INSERT INTO snapshots(check_id,league,source,observed_at,observed_us) "
+                    "VALUES('abc','Test','clipboard','old',1)"
+                )
+                db.execute("INSERT INTO copies VALUES('abc','old','exact copy')")
+                db.execute(
+                    "INSERT INTO stash_slots VALUES('Test','Tab','1','abc','old')"
+                )
+                db.execute(
+                    "INSERT INTO modifiers VALUES('missing',0,'explicit','stat')"
+                )
+            with self.assertRaisesRegex(ValueError, "foreign key mismatch"):
+                Ledger(root)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 5)
+            self.assertEqual(
+                db.execute("SELECT raw_text FROM copies").fetchone()[0], "exact copy"
+            )
+            with self.assertRaises(sqlite3.IntegrityError), db:
+                db.execute("UPDATE snapshots SET source='memory'")
+            with db:
+                db.execute("DELETE FROM modifiers WHERE check_id='missing'")
+            db.close()
+            app = Ledger(root)
+            try:
+                self.assertEqual(app.db.execute("PRAGMA foreign_keys").fetchone()[0], 1)
+                self.assertEqual(app.db.execute("PRAGMA user_version").fetchone()[0], 6)
+                self.assertFalse(app.db.execute("PRAGMA foreign_key_check").fetchall())
+                self.assertEqual(
+                    app.db.execute(
+                        "SELECT raw_text FROM copies JOIN stash_slots USING(check_id) "
+                        "JOIN snapshots USING(check_id)"
+                    ).fetchone()[0],
+                    "exact copy",
+                )
+                with app.db:
+                    app.db.execute("UPDATE snapshots SET source='memory'")
+            finally:
+                app.close()
+
     def test_rebuild_and_durable_retry(self):
         self.priced(1)
         self.add(copy(1))
@@ -227,7 +374,7 @@ class LedgerTests(unittest.TestCase):
             ),
             ("cancelled", "exit"),
         )
-        self.assertEqual(self.one("pragma user_version"), (5,))
+        self.assertEqual(self.one("pragma user_version"), (6,))
         self.assertEqual(self.one("select count(*) from records"), (5,))
 
     def test_partial_and_incomplete_conversions(self):
@@ -474,7 +621,7 @@ class LedgerTests(unittest.TestCase):
         self.db.execute("PRAGMA user_version=4")
         self.db.commit()
         self.reopen()
-        self.assertEqual(self.one("pragma user_version"), (5,))
+        self.assertEqual(self.one("pragma user_version"), (6,))
         self.assertEqual(self.one("select * from reviewed_rounds"), before)
         self.add(self.spread_reply(3))
         self.assertEqual(self.one("select max(comparable) from reviewed_rounds"), (7,))
@@ -557,7 +704,7 @@ class LedgerTests(unittest.TestCase):
             "DROP VIEW sample_values; DROP TABLE reviewed_rounds; PRAGMA user_version=3;"
         )
         self.reopen()
-        self.assertEqual(self.one("pragma user_version"), (5,))
+        self.assertEqual(self.one("pragma user_version"), (6,))
         self.assertEqual(self.one("select count(*) from reviewed_rounds"), (0,))
         self.assertEqual(
             list(

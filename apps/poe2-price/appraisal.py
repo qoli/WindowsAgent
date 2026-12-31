@@ -369,10 +369,10 @@ class Vocabulary:
         rarity = req["rarity"]
         require(
             rarity in ("rare", "magic", "unique")
-            and req["source"] in ("clipboard", "ocr")
+            and req["source"] in ("clipboard", "ocr", "memory")
         )
         require(type(req["advanced"]) is bool and type(req["corrupted"]) is bool)
-        require(req["source"] != "ocr" or not req["advanced"])
+        require(req["source"] == "clipboard" or not req["advanced"])
         base = req["base"]
         require(isinstance(base, str) and base in self.bases)
         group, tw = self.bases[base]

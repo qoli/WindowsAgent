@@ -55,12 +55,12 @@ func TestGestureDelivery(t *testing.T) {
 	start := time.Now()
 	verify := func(g gesture, want uint32) {
 		t.Helper()
-		if g != hold && g != readTooltip {
+		if g != hold && g != doubleTap && !(g == singleTap && r.memory) {
 			t.Fatal("unexpected dispatch", g)
 		}
 		r.dispatch(g)
 		var m win.MSG
-		take := func() bool { return win.PeekMessage(&m, h, msgCopyStart, msgScanStart, win.PM_REMOVE) }
+		take := func() bool { return win.PeekMessage(&m, h, msgCopyStart, msgMemory, win.PM_REMOVE) }
 		if want != 0 && (!take() || m.Message != want || m.WParam != uintptr(h) || m.LParam != uintptr(id.ProcessID)) {
 			t.Fatalf("unexpected message %+v, want %d", m, want)
 		}
@@ -78,6 +78,26 @@ func TestGestureDelivery(t *testing.T) {
 			want = msgDirectOCR
 		}
 		verify(r.press.sample(start.Add(170*time.Millisecond), false), want)
+	}
+	// Only exercise single-tap dispatch with the relay's input path disabled.
+	r.direct, r.memory = true, true
+	for _, gate := range []f8gate.Mode{f8gate.MemoryReady, f8gate.Ready, f8gate.Paused, f8gate.Scanning, f8gate.Unavailable} {
+		mode = gate
+		r.gestureView = h
+		r.press.press(start)
+		r.press.sample(start.Add(time.Millisecond), false)
+		var single, double uint32
+		if gate == f8gate.MemoryReady {
+			single, double = msgMemory, msgDirectOCR
+		}
+		verify(r.press.sample(start.Add(doubleWindow+20*time.Millisecond), false), single)
+		r.gestureView = h
+		r.press.press(start)
+		r.press.press(start.Add(60 * time.Millisecond))
+		verify(r.press.sample(start.Add(115*time.Millisecond), false), double)
+		if !r.until.IsZero() {
+			t.Fatal("armed a copy timeout")
+		}
 	}
 	mode = f8gate.Paused
 	if got := r.mode(h); got != f8gate.Paused || !got.CanStartPress() {

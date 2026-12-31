@@ -64,7 +64,7 @@ func (e *Engine) cached(ctx context.Context, it Item) (Card, bool) {
 		return Card{}, false
 	}
 	source, check := it.trace.source, it.trace.check
-	if source != "ocr" && source != "clipboard" {
+	if source != "ocr" && source != "clipboard" && source != memorySource {
 		return Card{}, false
 	}
 	id, err := requestID()
@@ -94,6 +94,7 @@ func (e *Engine) cached(ctx context.Context, it Item) (Card, bool) {
 }
 
 func (e *Engine) lookup(ctx context.Context, it Item, progress func(Card)) Card {
+	it.noCopyKey = e.Config.MemoryTooltip || it.trace.source == memorySource
 	saved, hit := e.cached(ctx, it)
 	if ctx.Err() != nil {
 		return Card{}

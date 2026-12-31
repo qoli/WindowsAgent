@@ -156,6 +156,16 @@ class Selection(unittest.TestCase):
         self.assertEqual(steps[-1]["change"], "不限回魔率")
         self.assertEqual(steps, select(self.v, req(lines=req()["lines"][::-1])))
 
+    def test_memory_uses_only_visible_plain_stats(self):
+        lines = [dict(kind="plain", text=line["text"]) for line in req()["lines"]]
+        item = req(advanced=False, source="memory", lines=lines)
+        steps = select(self.v, item)
+        self.assertTrue(steps)
+        self.assertEqual(steps, select(self.v, dict(item, source="ocr")))
+        for kind in ("explicit", "implicit", "crafted", "rune"):
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                self.v.read(dict(item, lines=[dict(kind=kind, text="+50最大生命")]))
+
     def test_no_bare_base_or_unverified_input(self):
         for changes in (
             dict(league="Other", seller="secret"),
@@ -163,6 +173,7 @@ class Selection(unittest.TestCase):
             dict(metrics={"x1": 2}),
             dict(advanced=False),
             dict(source="ocr"),
+            dict(source="memory"),
             dict(base="not in catalog"),
             dict(name="arbitrary"),
             dict(rarity="unique", name="unverified"),

@@ -203,7 +203,10 @@ func (r wayResult) merge(it Item, original Card, final bool) Card {
 		reason = original.Detail
 	}
 	if w.Groups == "NO_ROLLS" && !it.Advanced {
-		reason = "未比對詞綴數值  ·  單按 F8 取得進階資料"
+		reason = "未比對詞綴數值  ·  僅供同版比較"
+		if !it.noCopyKey {
+			reason = "未比對詞綴數值  ·  單按 F8 取得進階資料"
+		}
 	}
 	if r.req.Name == "Prism of Belief" && w.Groups != "MATCH" {
 		reason = "技能會影響價格，僅供比較"

@@ -9,18 +9,28 @@ const (
 	Scanning
 	Paused
 	Unavailable
+	MemoryReady // Distinct from zero so a legacy relay cannot start a copy.
 )
 
 // Snapshot owns every gesture until its lifecycle ends. While paused the
 // relay still has to time key-down to distinguish a hold from either tap.
-func Current(scanning, paused bool) Mode {
+func Current(scanning, paused, memory bool) Mode {
 	if scanning {
 		return Scanning
 	}
 	if paused {
 		return Paused
 	}
+	if memory {
+		return MemoryReady
+	}
 	return Ready
 }
 
-func (m Mode) CanStartPress() bool { return m == Ready || m == Paused }
+func (m Mode) CanStartPress() bool { return m == Ready || m == MemoryReady || m == Paused }
+
+// Both processes must agree at dispatch. A missing or mismatched setting
+// during an upgrade must never turn a requested read into game input.
+func (m Mode) AllowsTap(memory bool) bool {
+	return m == Current(false, false, memory)
+}

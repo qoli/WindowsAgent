@@ -34,6 +34,7 @@ const (
 	msgDirectOCR   = win.WM_APP + 9
 	msgHold        = win.WM_APP + 10
 	msgScanStart   = win.WM_APP + 11
+	msgMemory      = win.WM_APP + 12
 	msgScanPoll    = win.WM_APP + 7
 	msgCheckMode   = win.WM_APP + 8
 )
@@ -254,7 +255,11 @@ func (a *app) lookup(it Item, h win.HWND, pid uint32) {
 	it.trace.received(it)
 	gen, ctx := a.state.start(time.Now(), pid, uintptr(h), it)
 	kind := "剪貼簿"
-	if a.ocrSeq != 0 || a.direct {
+	if it.trace.source == memorySource {
+		kind = memoryLabel
+		a.state.Card.Source = kind
+		a.state.Card.Detail = "已讀取選中物品，正在比對可見屬性"
+	} else if a.ocrSeq != 0 || a.direct {
 		kind = "畫面辨識 OCR"
 		if a.direct {
 			kind = "F8 雙擊 OCR"
@@ -264,7 +269,7 @@ func (a *app) lookup(it Item, h win.HWND, pid uint32) {
 	} else if it.Advanced {
 		kind = "進階"
 	}
-	log.Printf("lookup %d %s advanced=%v ocr=%v", gen, it.Rarity, it.Advanced, a.ocrSeq != 0 || a.direct)
+	log.Printf("lookup %d %s advanced=%v source=%s", gen, it.Rarity, it.Advanced, it.trace.source)
 	a.position()
 	if !a.state.Active {
 		return
@@ -350,14 +355,21 @@ func (a *app) copyEvent(msg uint32, w, l uintptr) {
 		}
 		return
 	}
-	if msg == msgDirectOCR {
-		if a.engine.Config.DirectOCR && l == uintptr(pid) {
-			win.KillTimer(a.h, retryID)
-			a.pendingH = 0
-			a.waiting = 0
-			a.attempt = copyAttempt{}
+	if msg == msgDirectOCR || msg == msgMemory {
+		if l != uintptr(pid) || msg == msgMemory && !a.engine.Config.MemoryTooltip || msg == msgDirectOCR && !a.engine.Config.DirectOCR {
+			return
+		}
+		a.disarmManualCopy()
+		a.attempt = copyAttempt{}
+		if msg == msgMemory {
+			a.startMemory(h, pid)
+		} else {
 			a.startOCR(h, pid, true)
 		}
+		return
+	}
+	// A late message from an old relay cannot start a copy-timeout OCR.
+	if a.engine.Config.MemoryTooltip {
 		return
 	}
 	if msg == msgCopyFailed {
@@ -384,6 +396,41 @@ func (a *app) copyEvent(msg uint32, w, l uintptr) {
 		return
 	}
 	a.startOCR(h, pid, false)
+}
+
+func (a *app) startMemory(h win.HWND, pid uint32) {
+	a.ocrSeq, a.direct = 0, false
+	gen, ctx := a.feedback(h, pid, "已收到，正在讀取選中物品…", true, 4*time.Second)
+	if !a.state.Active {
+		return
+	}
+	trace := a.engine.beginTrace(memorySource)
+	a.activeTrace = trace
+	trace.event("memoryRequested", map[string]any{"trigger": "F8-single"})
+	go func() {
+		start := time.Now()
+		m, status := currentTooltip(ctx, uintptr(h), pid)
+		var it Item
+		if status == "ITEM" {
+			var ok bool
+			it, ok = a.engine.memoryObservation(m)
+			if !ok {
+				status = "UNSUPPORTED"
+			}
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		ms := time.Since(start).Milliseconds()
+		log.Printf("memory %d %s %dms", gen, status, ms)
+		if status != "ITEM" {
+			trace.event("memoryMiss", map[string]any{"reason": status, "elapsedMs": ms})
+			a.deliver(result{gen: gen, card: memoryMiss(status, a.engine.Config.DirectOCR)})
+			return
+		}
+		it.trace = trace
+		a.deliver(result{gen: gen, frame: &it})
+	}()
 }
 
 func (a *app) startOCR(h win.HWND, pid uint32, direct bool) {
@@ -519,10 +566,10 @@ func (a *app) handle(msg uint32, w, l uintptr) uintptr {
 			return uintptr(f8gate.Unavailable)
 		}
 		a.scan.check()
-		return uintptr(f8gate.Current(a.scan.id != "", a.paused))
+		return uintptr(f8gate.Current(a.scan.id != "", a.paused, a.engine.Config.MemoryTooltip))
 	case msgScanPoll:
 		a.scan.consume()
-	case msgCopyStart, msgCopyTimeout, msgCopyFailed, msgDirectOCR, msgHold:
+	case msgCopyStart, msgCopyTimeout, msgCopyFailed, msgDirectOCR, msgHold, msgMemory:
 		a.copyEvent(msg, w, l)
 	case win.WM_CLIPBOARDUPDATE:
 		a.changed()
@@ -567,10 +614,11 @@ func (a *app) handle(msg uint32, w, l uintptr) uintptr {
 			}
 			if r.frame != nil {
 				h, pid := game()
-				if (a.direct || a.ocrSeq != 0) && h != 0 && a.state.PID == pid && a.state.Window == uintptr(h) && time.Now().Before(a.state.Until) {
+				memory := r.frame.trace.source == memorySource && a.engine.Config.MemoryTooltip
+				if (memory || a.direct || a.ocrSeq != 0) && h != 0 && a.state.PID == pid && a.state.Window == uintptr(h) && time.Now().Before(a.state.Until) {
 					a.lookup(*r.frame, h, pid)
 				} else {
-					a.cancelRead("OCR stale")
+					a.cancelRead("stale observation")
 				}
 				return 0
 			}
@@ -675,6 +723,7 @@ func (a *app) run() error {
 		log.Print("tray unavailable")
 	}
 	log.Print("listening")
+	log.Printf("F8 memory=%v directOCR=%v", a.engine.Config.MemoryTooltip, a.engine.Config.DirectOCR)
 	if len(os.Args) == 2 && os.Args[1] == "--with-f8" {
 		launchF8(a.engine.Dir)
 	}
@@ -717,7 +766,7 @@ func loadEngine(dir string) (*Engine, error) {
 	if err != nil || json.Unmarshal(conf, &e.Config) != nil || !e.Config.valid() {
 		return nil, errors.New("check settings.json")
 	}
-	if e.Config.OfficialMarket || e.Config.TooltipOnTimeout || e.Config.DirectOCR || e.Config.POE2Way {
+	if e.Config.OfficialMarket || e.Config.TooltipOnTimeout || e.Config.DirectOCR || e.Config.MemoryTooltip || e.Config.POE2Way {
 		b, err := boundedRead(filepath.Join(dir, "bases.json"), 2<<20)
 		if err != nil || json.Unmarshal(b, &e.Bases) != nil || len(e.Bases) < 1 {
 			return nil, errors.New("check bases.json")

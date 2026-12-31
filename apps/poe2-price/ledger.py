@@ -133,13 +133,39 @@ class Ledger:
         db.execute("PRAGMA synchronous=FULL")
         db.execute("PRAGMA trusted_schema=OFF")
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version in (0, 1, 2, 3):
-            # Only change derived state. A shutdown can report a failed
-            # in-flight request after the window already logged cancellation.
-            upgrade = (
-                """
-                DROP VIEW IF EXISTS stash_totals;
-                DROP VIEW IF EXISTS stash_values;
+        if version == 6:
+            return
+        try:
+            if version == 0:
+                db.executescript(
+                    "BEGIN IMMEDIATE;\n" + SCHEMA.read_text() + "\nCOMMIT;"
+                )
+            elif 1 <= version <= 5:
+                self._upgrade(version)
+            else:
+                raise ValueError("unsupported price database version")
+        except Exception:
+            db.close()
+            raise
+
+    def _upgrade(self, version):
+        # SQLite cannot widen a CHECK in place. Rebuild only its owning
+        # table. Never rename the original parent while children reference
+        # it. Keep every row and validate all foreign keys before commit.
+        db = self.db
+        schema = SCHEMA.read_text()
+        definition, _, _ = schema.partition(";")
+        target = definition.replace(
+            "CREATE TABLE IF NOT EXISTS snapshots (", "CREATE TABLE snapshots_v6 ("
+        )
+        if target == definition:
+            raise ValueError("missing snapshots definition")
+        views = re.findall(r"^CREATE VIEW IF NOT EXISTS (\w+) AS", schema, re.M)
+        drops = "".join(f"DROP VIEW IF EXISTS {name};\n" for name in reversed(views))
+        before, after = "", ""
+        if version == 1:
+            # A cancelled check may have logged a late failed response.
+            before = """
                 UPDATE snapshots SET outcome='cancelled',reason=(
                    SELECT json_extract(payload,'$.details.reason') FROM records r
                    WHERE r.check_id=snapshots.check_id AND r.kind='cancelled'
@@ -148,34 +174,34 @@ class Ledger:
                    SELECT 1 FROM records r WHERE r.check_id=snapshots.check_id AND r.kind='cancelled'
                 );
             """
-                if version == 1
-                else ""
-            )
-            upgrade += "DROP VIEW IF EXISTS valued_snapshots;\nDROP VIEW IF EXISTS sample_values;\n"
-            db.executescript(
-                "BEGIN IMMEDIATE;\n" + upgrade + SCHEMA.read_text() + "\nCOMMIT;"
-            )
-        elif version == 4:
-            # Widen the check constraint in one transaction. No new rates
-            # or sampling rules are applied to pre-existing observations.
-            db.executescript(
-                """BEGIN IMMEDIATE;
-                DROP VIEW IF EXISTS stash_totals;
-                DROP VIEW IF EXISTS stash_values;
-                DROP VIEW IF EXISTS item_prices;
-                DROP VIEW IF EXISTS latest_items;
-                DROP VIEW IF EXISTS valued_snapshots;
-                DROP VIEW IF EXISTS sample_values;
-                ALTER TABLE reviewed_rounds RENAME TO reviewed_v4;
-                """
-                + SCHEMA.read_text()
-                + """
+        if version == 4:
+            before = "ALTER TABLE reviewed_rounds RENAME TO reviewed_v4;"
+            after = """
                 INSERT INTO reviewed_rounds SELECT * FROM reviewed_v4;
                 DROP TABLE reviewed_v4;
-                COMMIT;"""
-            )
-        elif version != 5:
-            raise ValueError("unsupported price database version")
+            """
+        columns = [row[1] for row in db.execute("PRAGMA table_info(snapshots)")]
+        if not columns or any(not re.fullmatch("[a-z_]+", c) for c in columns):
+            raise ValueError("unexpected snapshots columns")
+        names = ",".join(["rowid", *columns])
+        db.execute("PRAGMA foreign_keys=OFF")
+        try:
+            with db:
+                db.executescript(
+                    "BEGIN IMMEDIATE;\n"
+                    + drops
+                    + before
+                    + target
+                    + ";\n"
+                    + f"INSERT INTO snapshots_v6 ({names}) SELECT {names} FROM snapshots;\n"
+                    + "DROP TABLE snapshots; ALTER TABLE snapshots_v6 RENAME TO snapshots;\n"
+                    + schema
+                    + after
+                )
+                if db.execute("PRAGMA foreign_key_check").fetchone():
+                    raise ValueError("price history foreign key mismatch")
+        finally:
+            db.execute("PRAGMA foreign_keys=ON")
 
     def close(self):
         self.db.close()
@@ -291,17 +317,19 @@ class Ledger:
                     check,
                 ),
             )
-            if row["source"] == "ocr":
+            if row["source"] in ("ocr", "memory"):
                 for n, line in enumerate(d.get("visibleStats") or []):
                     if isinstance(line, str) and len(line) < 128:
                         db.execute(
                             "INSERT OR IGNORE INTO modifiers VALUES(?,?,?,?)",
-                            (check, n, "ocr", line),
+                            (check, n, row["source"], line),
                         )
-        elif kind in ("ocrRequested", "copyTimeout"):
+        elif kind in ("ocrRequested", "copyTimeout", "memoryRequested"):
             # Old manual OCR rows used F7, including events with no trigger.
             trigger = "timeout"
-            if kind == "ocrRequested":
+            if kind == "memoryRequested":
+                trigger = "F8-single"
+            elif kind == "ocrRequested":
                 trigger = "F8-double" if d.get("trigger") == "F8-double" else "F7"
             db.execute(
                 "UPDATE snapshots SET trigger=? WHERE check_id=?",
@@ -327,6 +355,7 @@ class Ledger:
             self.response(row)
         elif kind in (
             "ocrMiss",
+            "memoryMiss",
             "cancelled",
             "unsupported",
             "failure",
@@ -334,6 +363,7 @@ class Ledger:
         ):
             status = {
                 "ocrMiss": "ocr_miss",
+                "memoryMiss": "memory_miss",
                 "cancelled": "cancelled",
                 "unsupported": "unsupported",
             }.get(kind, "failed")
@@ -372,7 +402,7 @@ class Ledger:
             db.execute(
                 """UPDATE snapshots SET display_at=?,display_us=?,provider=?,title=?,price=?,conditions=?,
                 reference=?,note=?,cached_from=?,response_id=NULL,unit_d=NULL,subtotal_d=NULL,rate_at=NULL,
-                outcome=CASE WHEN outcome='ocr_miss' THEN outcome ELSE ? END
+                outcome=CASE WHEN outcome IN ('ocr_miss','memory_miss') THEN outcome ELSE ? END
                 WHERE check_id=? AND (display_us IS NULL OR display_us<=?)""",
                 (
                     at,

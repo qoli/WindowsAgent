@@ -47,7 +47,7 @@ def inspect(
         query += " AND p.source=?"
         values.append(source)
     elif not stash:
-        query += " AND p.source='clipboard'"
+        query += " AND p.source IN ('clipboard','memory')"
     if name:
         query += """ AND (instr(lower(p.name),lower(?)) OR instr(lower(p.base),lower(?))
                  OR instr(lower(p.item_class),lower(?)) OR EXISTS (
@@ -99,7 +99,8 @@ def position(db, league, tab, slot, check, *, replace=False):
             not ID.fullmatch(check)
             or not db.execute(
                 """SELECT 1 FROM snapshots WHERE league=? AND check_id=? AND item_key IS NOT NULL
-               AND source IN ('clipboard','ocr') AND name IS NOT NULL
+               AND source IN ('clipboard','ocr','memory') AND name IS NOT NULL
+               AND rarity IS NOT 'quest'
                AND (location IS NULL OR location='stash')""",
                 (league, check),
             ).fetchone()
@@ -135,6 +136,8 @@ def explain(row):
         fields.append("已放寬")
     if row["source"] == "ocr":
         fields.append("OCR")
+    elif row["source"] == "memory":
+        fields.append("手柄讀取")
     return " · ".join(fields)
 
 
@@ -178,7 +181,11 @@ def main():
     p.add_argument("--name", default="", help="name, base, class or modifier")
     p.add_argument("--league")
     p.add_argument("--kind", default="", help="rarity, e.g. currency, rare, unique")
-    p.add_argument("--ocr", action="store_true", help="limit to OCR checks")
+    sources = p.add_mutually_exclusive_group()
+    for name in ("ocr", "memory", "clipboard"):
+        sources.add_argument(
+            "--" + name, action="store_const", const=name, dest="source"
+        )
     p.add_argument(
         "--stash", action="store_true", help="only explicitly assigned slots"
     )
@@ -224,7 +231,7 @@ def main():
             name=args.name,
             rarity=args.kind,
             hours=args.hours,
-            source="ocr" if args.ocr else "",
+            source=args.source or "",
             limit=args.limit,
         )
         tabs = totals(db, league)

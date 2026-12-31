@@ -655,7 +655,7 @@ def cached_price(req, settings, journals):
     require(journals is not None and settings.get("priceCache") is True)
     require(set(req) == {"id", "at", "league", "mode", "itemKey", "source", "checkId"})
     require(req["league"] == settings["league"] and req["mode"] == "cache")
-    require(req["source"] in ("ocr", "clipboard"))
+    require(req["source"] in ("ocr", "clipboard", "memory"))
     require(type(req["at"]) is int and -4 <= time.time() - req["at"] < 6)
     for key, size in (("id", 32), ("checkId", 32), ("itemKey", 64)):
         require(

@@ -22,6 +22,8 @@ EVENTS = {
     "unsupported",
     "received",
     "ocrMiss",
+    "memoryRequested",
+    "memoryMiss",
     "ocrRequested",
     "copyTimeout",
     "failure",
@@ -139,7 +141,11 @@ class Journals:
                 != {"id", "checkId", "at", "source", "league", "event", "details"}
                 or not re.fullmatch(r"[a-f0-9]{32}", row["checkId"])
                 or row["event"] not in EVENTS
-                or row["source"] not in {"clipboard", "ocr", "relay"}
+                or row["source"] not in {"clipboard", "ocr", "relay", "memory"}
+                or row["event"] in ("memoryRequested", "memoryMiss")
+                and row["source"] != "memory"
+                or row["source"] == "memory"
+                and row["event"] in ("ocrRequested", "ocrMiss", "copyTimeout")
                 or not isinstance(row["details"], dict)
             ):
                 raise ValueError("unknown price event")

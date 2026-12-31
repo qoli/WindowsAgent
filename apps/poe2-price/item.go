@@ -20,6 +20,7 @@ type Item struct {
 	trial                             *trialSpec
 	affixes                           []appraisalLine
 	missingSource                     bool
+	noCopyKey                         bool
 	itemKey, location                 string
 	visibleStats                      []string
 	jewel                             []jewelMod

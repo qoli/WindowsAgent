@@ -1,4 +1,4 @@
-// Foreground-only hotkeys. Only a completed F8 single tap sends an item copy.
+// Foreground-only hotkeys. Memory mode never sends a key chord.
 package main
 
 import (
@@ -44,6 +44,7 @@ const msgCheckMode = win.WM_APP + 8
 const msgDirectOCR = win.WM_APP + 9
 const msgHold = win.WM_APP + 10
 const msgScanStart = win.WM_APP + 11
+const msgMemory = win.WM_APP + 12
 const gestureTimer = 2
 
 type relay struct {
@@ -51,7 +52,7 @@ type relay struct {
 	gestureView        win.HWND
 	window, game       win.HWND
 	identity           foreground.Info
-	mapped             bool
+	mapped, memory     bool
 	direct, copyActive bool
 	retry              time.Time
 	icon               win.NOTIFYICONDATA
@@ -170,7 +171,7 @@ func (r *relay) mode(view win.HWND) f8gate.Mode {
 
 func (r *relay) copyOnce() (err error) {
 	view := win.FindWindow(overlay, nil)
-	if !r.focused() || view == 0 {
+	if r.memory || !r.focused() || view == 0 {
 		return errors.New("unavailable foreground or modifiers")
 	}
 	names := []string{"Key_LeftControl", "Key_LeftAlt", "Key_C"}
@@ -249,12 +250,19 @@ func (r *relay) dispatch(action gesture) {
 		if win.PostMessage(view, msgHold, uintptr(r.window), uintptr(r.identity.ProcessID)) != 0 {
 			log.Print("F8 hold requested")
 		}
-	case readTooltip:
-		if r.direct && r.mode(view) == f8gate.Ready && win.PostMessage(view, msgDirectOCR, uintptr(r.window), uintptr(r.identity.ProcessID)) != 0 {
+	case doubleTap:
+		if r.direct && r.mode(view).AllowsTap(r.memory) && win.PostMessage(view, msgDirectOCR, uintptr(r.window), uintptr(r.identity.ProcessID)) != 0 {
 			log.Print("F8 double OCR requested")
 		}
-	case copyItem:
-		if r.mode(view) != f8gate.Ready {
+	case singleTap:
+		if !r.mode(view).AllowsTap(r.memory) {
+			return
+		}
+		if r.memory {
+			r.until = time.Time{}
+			if win.PostMessage(view, msgMemory, uintptr(r.window), uintptr(r.identity.ProcessID)) != 0 {
+				log.Print("F8 single memory requested")
+			}
 			return
 		}
 		if err := r.copyOnce(); err != nil {
@@ -357,16 +365,20 @@ func main() {
 	defer out.Close()
 	log.SetOutput(out)
 	log.SetFlags(log.Ldate | log.Ltime | log.Lmicroseconds)
-	binding, err := os.ReadFile(filepath.Join(dir, "copy-binding.txt"))
-	mode := strings.TrimSpace(string(binding))
-	if err != nil || mode != "WIN_CTRL_C" && mode != "CTRL_ALT_C" {
-		log.Print("invalid binding")
+	var settings struct{ DirectOCR, MemoryTooltip bool }
+	if cfg, err := os.ReadFile(filepath.Join(dir, "settings.json")); err != nil || json.Unmarshal(cfg, &settings) != nil {
+		log.Print("invalid settings")
 		return
 	}
-	r := relay{mapped: mode == "WIN_CTRL_C"}
-	var settings struct{ DirectOCR bool }
-	if cfg, err := os.ReadFile(filepath.Join(dir, "settings.json")); err == nil && json.Unmarshal(cfg, &settings) == nil {
-		r.direct = settings.DirectOCR
+	r := relay{direct: settings.DirectOCR, memory: settings.MemoryTooltip}
+	if !r.memory {
+		binding, err := os.ReadFile(filepath.Join(dir, "copy-binding.txt"))
+		mode := strings.TrimSpace(string(binding))
+		if err != nil || mode != "WIN_CTRL_C" && mode != "CTRL_ALT_C" {
+			log.Print("invalid binding")
+			return
+		}
+		r.mapped = mode == "WIN_CTRL_C"
 	}
 	inst := win.GetModuleHandle(nil)
 	wc := win.WNDCLASSEX{HInstance: inst, LpszClassName: className, LpfnWndProc: syscall.NewCallback(r.wnd)}
@@ -386,14 +398,18 @@ func main() {
 	}
 	r.icon = win.NOTIFYICONDATA{HWnd: r.window, UID: 8, UFlags: win.NIF_ICON | win.NIF_TIP | win.NIF_MESSAGE, UCallbackMessage: trayID, HIcon: win.HICON(icon)}
 	r.icon.CbSize = uint32(unsafe.Sizeof(r.icon))
-	keys := "F8 單擊複製 · 長按收起或切換暫停"
-	if r.direct {
-		keys = "F8 單擊複製 · 雙擊辨識 · 長按收起或切換暫停"
+	keys := "F8 單擊複製"
+	if r.memory {
+		keys = "F8 單擊讀取物品"
 	}
+	if r.direct {
+		keys += " · 雙擊辨識"
+	}
+	keys += " · 長按收起或切換暫停"
 	copy(r.icon.SzTip[:], utf16.Encode([]rune("PoE 2 · "+keys+" · 右鍵退出")))
 	win.Shell_NotifyIcon(win.NIM_ADD, &r.icon)
 	log.Print("listening")
-	log.Printf("F8 double=%s hold=%s direct=%v", doubleWindow, holdThreshold, r.direct)
+	log.Printf("F8 double=%s hold=%s direct=%v memory=%v", doubleWindow, holdThreshold, r.direct, r.memory)
 	r.follow()
 	var msg win.MSG
 	for win.GetMessage(&msg, 0, 0, 0) > 0 {

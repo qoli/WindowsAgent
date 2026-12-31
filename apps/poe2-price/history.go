@@ -119,12 +119,12 @@ type priceTrace struct {
 
 func (e *Engine) beginTrace(source string) priceTrace {
 	if !e.Config.LogQuotes && !e.Config.LogItems {
-		return priceTrace{}
+		return priceTrace{source: source}
 	}
 	id, err := requestID()
 	if err != nil {
 		log.Print("history id unavailable")
-		return priceTrace{}
+		return priceTrace{source: source}
 	}
 	return priceTrace{e, id, source}
 }

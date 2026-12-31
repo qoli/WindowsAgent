@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/qoli/WindowsAgent/apps/poe2-price/internal/itemtip"
@@ -48,6 +51,15 @@ func projectPanel(panel itemtip.Panel) (memoryItem, error) {
 	name := displayLine(panel.Lines[0])
 	if !titlePattern.MatchString(base) || !titlePattern.MatchString(name) || itemNote(name) || itemNote(base) {
 		return none, badPresentation
+	}
+	// Quest objects can have neither Mods nor Stack. Confirm their typed
+	// category on the bound card, never infer it from the name or a missing
+	// rarity. A tradeable item can have exactly the same display name.
+	if len(panel.Lines) >= 2 && (panel.Lines[1] == "[QuestItem|任務道具]" || panel.Lines[1] == "[QuestItem|Quest Item]") {
+		if panel.Rarity != "" || key(name) != key(base) || panel.Stack != 1 {
+			return none, badPresentation
+		}
+		return memoryItem{Surface: panel.Surface, Rarity: "quest", Name: name, Base: base, Stack: 1, Corrupted: panel.Corrupted, Stats: []string{}}, nil
 	}
 	start := 1
 	switch panel.Rarity {
@@ -106,21 +118,126 @@ func projectPanel(panel itemtip.Panel) (memoryItem, error) {
 	return memoryItem{Surface: panel.Surface, Rarity: panel.Rarity, Name: name, Base: base, Corrupted: panel.Corrupted, Stack: panel.Stack, Stats: stats}, nil
 }
 
+const memorySource = "memory"
+const memoryLabel = "手柄讀取"
+
+func (m memoryItem) digest() string {
+	// Same visible data, different acquisition methods never share a quote.
+	m.Stats = append([]string{}, m.Stats...)
+	sort.Strings(m.Stats)
+	raw, _ := json.Marshal(m)
+	return itemDigest(memorySource, string(raw))
+}
+
 func (m memoryItem) parse(index modifierIndex) (Item, bool) {
-	if m.Rarity == "currency" {
-		return Item{Class: "可堆疊通貨", Name: m.Name, Base: m.Base, Rarity: m.Rarity, Stack: m.Stack, Corrupted: m.Corrupted, location: m.Surface}, true
+	class := "裝備"
+	switch m.Rarity {
+	case "currency":
+		class = "可堆疊通貨"
+	case "quest":
+		class = "任務道具"
 	}
-	lines := []string{"物品種類: 裝備", "稀有度: " + m.Rarity, m.Name}
+	lines := []string{"物品種類: " + class, "稀有度: " + m.Rarity, m.Name}
 	if m.Rarity == "rare" || m.Rarity == "unique" {
 		lines = append(lines, m.Base)
 	}
 	lines = append(lines, "--------")
 	it, ok := parseWithIndex(strings.Join(append(lines, m.Stats...), "\n"), index)
-	if !ok || it.Stack != 1 || it.Advanced || it.Unidentified {
+	if !ok || it.Stack != 1 || it.Advanced || it.Unidentified || it.Rarity != m.Rarity {
 		return Item{}, false
 	}
-	it.Base, it.Corrupted = m.Base, m.Corrupted
-	it.visibleStats = m.Stats
-	it.location = m.Surface
+	it.Base, it.Corrupted, it.Stack = m.Base, m.Corrupted, m.Stack
+	it.visibleStats, it.location = m.Stats, m.Surface
+	it.itemKey, it.trace.source = m.digest(), memorySource
 	return it, true
+}
+
+// Only a validated card may enter the ordinary price pipeline. Known bases
+// from the item component need an exact match, never a magic-name substring.
+func (e *Engine) memoryObservation(m memoryItem) (Item, bool) {
+	it, ok := m.parse(e.templates)
+	if !ok {
+		return Item{}, false
+	}
+	switch it.Rarity {
+	case "quest":
+		return it, true
+	case "unique":
+		if _, ok := e.variant(it); !ok {
+			return Item{}, false
+		}
+	case "currency":
+		if isTrial(it) || isWombgift(it) {
+			if it.Stack != 1 || it.trial == nil && it.wombgift == nil {
+				return Item{}, false
+			}
+		} else if _, ok := e.variant(it); !ok {
+			return Item{}, false
+		}
+	case "magic", "rare", "normal":
+		b, ok := e.Bases.Resolve(it)
+		if !ok || key(b.TW) != key(it.Base) && key(b.EN) != key(it.Base) {
+			return Item{}, false
+		}
+		if it.Rarity != "normal" {
+			e.identifyJewel(&it, m.Stats)
+			if len(filters(it, b)) == 0 && !(smartGroup(b.Group) && len(it.affixes) > 0) {
+				return Item{}, false
+			}
+		}
+	default:
+		return Item{}, false
+	}
+	return it, true
+}
+
+func panelStatus(err error) string {
+	switch {
+	case err == nil:
+		return "ITEM"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "TIMEOUT"
+	case errors.Is(err, itemtip.ErrChanged), errors.Is(err, itemtip.ErrFocus), errors.Is(err, context.Canceled):
+		return "CHANGED"
+	case errors.Is(err, itemtip.ErrLayout):
+		return "UNSUPPORTED_LAYOUT"
+	case errors.Is(err, itemtip.ErrNoSelection):
+		return "NO_SELECTION"
+	case errors.Is(err, itemtip.ErrEmpty):
+		return "EMPTY_CELL"
+	case errors.Is(err, itemtip.ErrNoTip):
+		return "NO_TOOLTIP"
+	case errors.Is(err, itemtip.ErrAmbiguous):
+		return "AMBIGUOUS"
+	case errors.Is(err, badPresentation):
+		return "UNSUPPORTED"
+	default:
+		return "UNAVAILABLE"
+	}
+}
+
+func memoryMiss(reason string, ocr bool) Card {
+	msg := "暫時無法讀取物品"
+	detail := "請讓物品說明完整顯示，再按 F8"
+	switch reason {
+	case "EMPTY_CELL":
+		msg, detail = "選中了空格", "請移到倉庫或背包物品上"
+	case "NO_SELECTION":
+		msg = "沒有選中物品"
+	case "CHANGED", "AMBIGUOUS":
+		msg, detail = "選取位置未穩定", "請停在同一件物品上再按 F8"
+	case "NO_TOOLTIP":
+		msg = "物品說明尚未顯示"
+	case "UNSUPPORTED_LAYOUT":
+		msg, detail = "此介面無法直接讀取", "目前支援手柄倉庫和背包"
+	case "UNSUPPORTED":
+		msg = "無法確認物品資料"
+	case "TIMEOUT":
+		msg = "讀取物品逾時"
+	}
+	note := "未送出物品查價"
+	if ocr && reason != "EMPTY_CELL" {
+		note = "雙擊 F8 可改用畫面辨識"
+	}
+	return Card{Source: memoryLabel, Title: "F8  讀取物品", Price: msg, Detail: detail, Note: note, Notice: true}
 }

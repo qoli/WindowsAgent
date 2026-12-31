@@ -146,7 +146,7 @@ func (e *Engine) quick(ctx context.Context, it Item) Card {
 
 func (e *Engine) refresh(ctx context.Context, it Item, progress func(Card)) Card {
 	if it.Rarity == "quest" {
-		return hint(it, "任務物品", "不列入倉庫估值，即使有同名的可交易物品")
+		return hint(it, "任務物品", "不可交易，不列入倉庫估值")
 	}
 	if it.Rarity == "currency" && !isTrial(it) && !isWombgift(it) {
 		return e.currency(ctx, it)
@@ -154,7 +154,7 @@ func (e *Engine) refresh(ctx context.Context, it Item, progress func(Card)) Card
 	if e.Config.POE2Way && it.Rarity == "normal" && it.way.exceptional && it.Metrics["quality"] <= 20 {
 		// The generic query cannot express the exceptional socket.
 		if it.way.unsafe || it.way.sockets == 0 {
-			return hint(it, "未能核對卓越版本", "請單按 F8 確認品質和完整插槽數")
+			return hint(it, "未能核對卓越版本", "需確認品質和完整插槽數")
 		}
 		return hint(it, "額外插槽需同版比較", "普通底材掛價未核對額外插槽")
 	}
@@ -182,7 +182,7 @@ func (e *Engine) refresh(ctx context.Context, it Item, progress func(Card)) Card
 				return hint(it, "未連接官方市集", "胎贈需使用官方市集")
 			}
 			if !official {
-				return hint(it, "胎贈資料不完整", "請用 F8 複製，需核對物等與巢裔之血")
+				return hint(it, "胎贈資料不完整", "需核對物等與巢裔之血")
 			}
 			break
 		}
@@ -190,7 +190,7 @@ func (e *Engine) refresh(ctx context.Context, it Item, progress func(Card)) Card
 			return hint(it, "未連接官方市集", "試煉門票需使用官方市集")
 		}
 		if !official {
-			return hint(it, "試煉資料不完整", "請用 F8 複製，需確認區域等級與試煉數量")
+			return hint(it, "試煉資料不完整", "需確認區域等級與試煉數量")
 		}
 	case "unique", "gem", "card":
 		// The generic Radar name has no gem level. Never use it to price

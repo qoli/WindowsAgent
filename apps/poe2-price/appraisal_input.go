@@ -227,7 +227,9 @@ func hasRollRanges(lines []appraisalLine) bool {
 
 func planningInput(it Item, target Request) appraisalRequest {
 	source := "clipboard"
-	if it.trace.source == "ocr" || it.location != "" {
+	if it.trace.source == memorySource {
+		source = memorySource
+	} else if it.trace.source == "ocr" || it.location != "" {
 		source = "ocr"
 	}
 	input := appraisalRequest{Strategy: buyerStrategy, Mode: "appraise", Source: source, League: target.League, Rarity: target.Rarity, Base: target.Base,

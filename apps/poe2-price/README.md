@@ -1,6 +1,6 @@
 # PoE 2 controller price overlay
 
-This standalone Windows companion shows up to three click-through price notifications over the game without taking focus. It runs in the signed-in user's session. Normal overlay operation checks only foreground process identity. It uses no controller driver or startup task. The optional Mac companion uses the existing WindowsAgent SFTP and screen capture tools and the local read-only PoE 2 market client.
+This standalone Windows companion shows up to three click-through price notifications over the game without taking focus. It runs in the signed-in user's session. An optional single-tap mode reads the selected item in the foreground Steam client. It uses no controller driver or startup task. The optional Mac companion uses the existing WindowsAgent SFTP and screen capture tools and the local read-only PoE 2 market client.
 
 ## Controls
 
@@ -8,26 +8,28 @@ Bind one controller button to **F8** as a regular press in Steam Input. Keep the
 
 | Gesture | Result |
 | --- | --- |
-| Tap F8 once | Wait 250 ms after release for a second press, then acknowledge and request one advanced item copy. |
+| Tap F8 once | Wait 250 ms after release. With `MemoryTooltip` enabled, read the highlighted stash or backpack item once without sending any keys. The default setting requests an advanced item copy. |
 | Tap F8 twice | Press again within 250 ms of the first release. Releasing the second tap requests one fresh OCR frame when `DirectOCR` is enabled. This gesture sends no copy chord. |
 | Hold F8 while a lookup or result is visible | At 420 ms on either press, dismiss all notifications and cancel the pending lookup. Pricing stays enabled. |
 | Hold F8 with no lookup or result visible | Pause pricing. The next hold resumes pricing, even while the short pause notice is still visible. Releasing the button does nothing. |
 | Item copy | The foreground clipboard listener also works on its own, without the relay. |
 | Right-click the price tray icon | Exit both programs. `PoE2Price.exe --quit` has the same effect. |
 
-`TooltipOnTimeout` enables one OCR attempt after a verified single-tap copy leaves the clipboard unchanged for 700 ms. It is independent of double-tap OCR. Enable the corresponding settings on the Mac as well. A double tap with direct OCR disabled sends no copy chord.
+In copy mode, `TooltipOnTimeout` enables one OCR attempt after a verified single-tap copy leaves the clipboard unchanged for 700 ms. It is independent of double-tap OCR. Enable the corresponding settings on the Mac as well. A double tap with direct OCR disabled sends no copy chord.
 
-Pause and resume each show a 2.5-second status notice. Hover over the price tray icon to check for a pause. The setting lasts across focus changes and clears on process restart. While paused, tapping F8 sends no copy chord or OCR request. Manual clipboard updates are skipped without reading the text, logging items or replaying them later. Independent stash scans keep their own copy-only records and suppress all gestures during the scan. Update the overlay and F8 relay together so the relay can distinguish a pause from a scan.
+Pause and resume each show a 2.5-second status notice. Hover over the price tray icon to check for a pause. The setting lasts across focus changes and clears on process restart. While paused, tapping F8 skips game memory, item copies and OCR. Manual clipboard updates are skipped without reading the text, logging items or replaying them later. Independent stash scans keep their own copy-only records and suppress all gestures during the scan. Update the overlay and F8 relay together so the relay can distinguish a pause from a scan.
 
-In the stash, some controller screens route the letter C to search. Double-tap F8 to avoid typing C. For exact text, open the in-game chat panel before a single tap. The application never opens or closes chat, search or inventory. Point at one item until the name appears.
+In copy mode, some controller screens route the letter C to stash search. Double-tap F8 to avoid typing C. In memory mode, neither tap sends a copy chord, even if a read fails. The application never opens or closes chat, search or inventory. Point at one item until the name appears.
 
-## Experimental one-shot controller diagnostic
+## Optional controller memory read
 
-The Windows x64 price executable has an explicit `--read-tooltip` mode for the Steam client. This mode reads the foreground game's memory directly. [GGG's third-party policy](https://www.pathofexile.com/developer/docs) prohibits direct game interaction and warns of immediate account termination. Read-only access still carries that risk. Normal startup, the linked application manager and F8 never enable this mode.
+The Windows x64 price executable has an explicit `--read-tooltip` mode for the Steam client. This mode reads the foreground game's memory directly. [GGG's third-party policy](https://www.pathofexile.com/developer/docs) prohibits direct game interaction and warns of immediate account termination. Read-only access still carries that risk. The same risk applies when you set `MemoryTooltip` to `true` on Windows. The default is `false`. Update the Mac bridge, overlay and F8 relay together. A mismatch between the relay and overlay blocks taps.
 
-The diagnostic resolves the current gamepad highlight in the stash or backpack grid, matches it to one item, then checks the card's ownership, displayed labels, base, rarity and corruption twice. Old cards can still have their visibility bit set after focus moves. A missing or ambiguous highlight cannot authorize a price. No window activation, keyboard input, clipboard access, OCR, Rule call, persistent log, market request or bridge connection occurs in this mode.
+In memory mode only a completed single tap triggers a read. The overlay checks the current game window, reads the selected item once, then closes its handle. No Rule, Action, screenshot or clipboard is needed for item identification. The Windows app uses the same market pipeline and separate `memory` cache keys. A missed read gives a short notice. Double-tap to request OCR separately. Quest cards are identified by their typed label and never priced. Manual clipboard copies and scanner archival keep their existing behavior.
 
-The process writes a single JSON record to redirected standard output and exits. Only `status=ITEM` contains an item. `EMPTY_CELL` means a highlight without a matching item, `NO_SELECTION` means no recognized grid highlight, and `NO_TOOLTIP` means the selected slot lacks a usable bound card. Changed, unsupported and ambiguous observations return no item. Metrics use the overlay parser. A requirement level does not establish an item level. The visible card does not establish advanced roll ranges or affix sources. Other layouts, client updates, hidden details and comparison panels require separate validation.
+Both paths resolve the current gamepad highlight in the stash or backpack grid, match it to one item, then check the card's ownership, displayed labels, base, rarity and corruption twice. Old cards can still have their visibility bit set after focus moves. A missing or ambiguous highlight cannot authorize a price. No window activation, keyboard input, clipboard access, OCR, Rule call, persistent log, market request or bridge connection occurs in the diagnostic mode.
+
+The diagnostic writes a single JSON record to redirected standard output and exits. Only `status=ITEM` contains an item. `EMPTY_CELL` means a highlight without a matching item, `NO_SELECTION` means no recognized grid highlight, and `NO_TOOLTIP` means the selected slot lacks a usable bound card. Changed, unsupported and ambiguous observations return no item. Metrics use the overlay parser. A requirement level does not establish an item level. The visible card does not establish advanced roll ranges or affix sources. Other layouts, client updates, hidden details and comparison panels require separate validation.
 
 ## Notifications
 
@@ -55,7 +57,7 @@ With `LogItems` on Windows and `logItems` on the Mac, the overlay can archive ob
 
 ## Data and accuracy
 
-- A single tap prefers a fresh PoE item copy. A focus change, failed chord or intervening clipboard write disarms the timeout. Both clipboard and OCR paths label their source. Failed recognition shows a short notice and issues no market query.
+- In copy mode, a single tap requests a fresh PoE item copy. A focus change, failed chord or intervening clipboard write disarms the timeout. Both clipboard and OCR paths label their source. Failed recognition shows a short notice and issues no market query.
 - With `PriceCache` enabled, the first request after identification reads the Mac's SQLite store. A hit shows its previous display time during refresh. Every check still runs the pricing path, including provider table expiry. A failure can leave a clearly labelled historical quote on screen. A cached display never extends the lifetime of the underlying price.
 - OCR supports the Traditional Chinese controller interface at 2560 × 1440 on `PathOfExileSteam.exe`. Both triggers take one native PNG through the maintained capture helper. The Mac locates panels and requests [OCR of that capture](../../docs/design/ppocr-directml-runtime.md#ocr-on-a-stored-capture) from WindowsAgent. It checks the process, Rule generation, Windows timestamp, PNG digest and original RGB digest of every crop. Both PP-OCRv6 Small models run on DirectML adapter 0. The temporary Mac image is removed after the request. OCR never writes to the clipboard.
 - Equipment requires an actionable tooltip. It checks titles twice, validates the base against the translated index, and checks the corruption marker. A comparison panel alone is insufficient. For currency, the service double-checks the stack numerator. A ground currency needs a focused pickup label and a matching tooltip. An uncut gem needs its level in the name. Unknown or ambiguous images can be rejected. OCR cannot recover hidden rolls, item level or every modifier.
@@ -158,7 +160,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=wi
 for exe in "$out"/*.exe; do python3 scripts/verify-windows-pe-subsystem.py --expect gui "$exe"; done
 ```
 
-Place both binaries, `bases.json`, `variants.json`, `jewels.json`, `appraisal.json`, `NOTICE.txt` and the following local settings in a writable directory such as `%LOCALAPPDATA%\PoE2Price`. Set `copy-binding.txt` to `CTRL_ALT_C` on a standard keyboard. Use `WIN_CTRL_C` only where Right Win + Left Ctrl + C maps to logical Ctrl + Alt + C. The relay verifies the logical chord and releases held keys in reverse order.
+Place both binaries, `bases.json`, `variants.json`, `jewels.json`, `appraisal.json`, `NOTICE.txt` and the following local settings in a writable directory such as `%LOCALAPPDATA%\PoE2Price`. Only copy mode needs a binding. Set `copy-binding.txt` to `CTRL_ALT_C` on a standard keyboard. Use `WIN_CTRL_C` only where Right Win + Left Ctrl + C maps to logical Ctrl + Alt + C. The relay verifies the logical chord and releases held keys in reverse order.
 
 Example `settings.json` for a paired installation. Match the league and Radar slug to the game. Enable only the features you want.
 
@@ -170,6 +172,7 @@ Example `settings.json` for a paired installation. Match the league and Radar sl
   "POE2Way": false,
   "SmartPricing": false,
   "DirectOCR": true,
+  "MemoryTooltip": false,
   "TooltipOnTimeout": true,
   "LogItems": true,
   "PriceCache": true,
@@ -244,11 +247,11 @@ Omit `--start` to run the bridge in the foreground. After a settings or catalog 
 
 `~/.local/state/poe2-price/prices.sqlite3` is the primary database. The Mac creates a separate snapshot per check, retaining its observed item, complete attempt sequence, original offers and final display state. A priced snapshot links to the response used for its valuation. The bridge imports existing JSONL on first use and tracks durable file offsets for incremental recovery. The SQLite transaction commits before appending and syncing the JSONL mirror. A retry uses the same event ID. Back up the live database with the SQLite backup API so committed WAL pages are included.
 
-The lookup key combines the league, source and a digest of the observed content. All item rolls and stack counts participate. Only Windows line endings and trailing newlines are normalized for clipboard keys. OCR uses its own digest including the visible stats. The app waits up to 1.15 seconds for a cache response before continuing. Quotes older than 48 hours are excluded from the overlay cache. The database keeps them for historical analysis.
+The lookup key combines the league, source and a digest of the observed content. All item rolls and stack counts participate. Only Windows line endings and trailing newlines are normalized for clipboard keys. OCR and hand-selected memory observations have separate digests. The latter includes the surface, base, name, rarity, corruption, stack and sorted visible stats. The app waits up to 1.15 seconds for a cache response before continuing. Quotes older than 48 hours are excluded from the overlay cache. The database keeps them for historical analysis.
 
-`items.jsonl` holds only accepted item text with its original line endings. `quotes.jsonl` holds the source, request ID, observed identity, conditions, provider responses, quoted amounts and display or cancellation events. Each event has its own ID. A clipboard lookup's `checkId` matches its raw item ID. OCR never creates a raw copy. Files stay in the private Mac state directory. Windows holds up to 512 pending records, removed after a durable append. If this queue fills, the app reports the failure in `status.log`. Do not publish the state directory or pending files.
+`items.jsonl` holds only accepted item text with its original line endings. `quotes.jsonl` holds the source, request ID, observed identity, conditions, provider responses, quoted amounts and display or cancellation events. Each event has its own ID. A clipboard lookup's `checkId` matches its raw item ID. OCR and memory reads never create a raw copy. Files stay in the private Mac state directory. Windows holds up to 512 pending records, removed after a durable append. If this queue fills, the app reports the failure in `status.log`. Do not publish the state directory or pending files.
 
-On the next bridge start with logging enabled, SQLite upgrades existing ledgers to schema version 5 in a transaction. Existing reviewed samples retain their original offers, rates and bands. Scanner copies use a separate Windows `scan-pending` folder capped at 1,024 entries. The bridge processes the manual queue first and acknowledges each scanner event after SQLite commits it. A repeated delivery of the same event ID is idempotent. Scanner rows carry `source='poe2/snapshot'` and `outcome='copy_only'`. They stay out of the manual JSONL journals, recent checks, price cache and stash totals. To count observed copies by run, use a read-only connection.
+On the next bridge start with logging enabled, SQLite upgrades existing ledgers to schema version 6 in a transaction. Back up the SQLite database before upgrading. The new source constraint permits `memory`, with failed reads recorded as `memory_miss`. The bridge checks foreign keys before commit. Existing reviewed samples retain their original offers, rates and bands. Scanner copies use a separate Windows `scan-pending` folder capped at 1,024 entries. The bridge processes the manual queue first and acknowledges each scanner event after SQLite commits it. A repeated delivery of the same event ID is idempotent. Scanner rows carry `source='poe2/snapshot'` and `outcome='copy_only'`. They stay out of the manual JSONL journals, recent checks, price cache and stash totals. To count observed copies by run, use a read-only connection.
 
 ```sql
 SELECT invocation_id, league, COUNT(*) AS observed_copies
@@ -264,18 +267,19 @@ python3 -B apps/poe2-price/history.py --quotes --last 5 --summary
 python3 -B apps/poe2-price/history.py --quotes --misses --last 5
 ```
 
-The first command includes raw text and linked quotes. Adjacent identical copies are folded for this view unless `--repeats` is passed. The quote view includes comparison-only references, direct OCR and successful timeout observations. New direct requests are recorded as `F8-double`. Older records keep their original trigger. `--misses` adds displayed failures. Operational diagnostics use `status.log` and the Windows relay's `F8.log`.
+The first command includes raw text and linked quotes. Adjacent identical copies are folded for this view unless `--repeats` is passed. The quote view includes comparison-only references, controller memory reads, direct OCR and successful timeout observations. Memory requests use `F8-single` and direct OCR requests use `F8-double`. Portfolio history includes clipboard and memory by default. Use `--memory`, `--clipboard` or `--ocr` for a single source. Older records keep their original trigger. `--misses` adds displayed failures. Operational diagnostics use `status.log` and the Windows relay's `F8.log`.
 
 ## Investigating prices and stash contents
 
 The clipboard cannot establish ownership or position. Ordinary and advanced copies supply item text. Neither contains a tab name, coordinates or an instance ID. An OCR action label can sometimes identify a stash panel. It cannot identify an individual cell. Two physically different items can produce identical text. A merchant offer, equipped item, and owned stash item can all have a price.
 
-The following commands run locally on the Mac. Reads use a read-only SQLite connection. `--name` matches name, base, class or recorded modifier. The default list deduplicates identical clipboard contents within one league. Use `--ocr` to inspect recognized items separately.
+The following commands run locally on the Mac. Reads use a read-only SQLite connection. `--name` matches name, base, class or recorded modifier. The default list deduplicates identical checks within each source and league. A memory check records the stash or backpack surface without assigning a permanent slot. Use `--ocr` to inspect recognized items separately.
 
 ```bash
 python3 -B apps/poe2-price/portfolio.py --hours 24 --limit 20
 python3 -B apps/poe2-price/portfolio.py --kind currency --ids
 python3 -B apps/poe2-price/portfolio.py --name 閃電傷害 --json
+python3 -B apps/poe2-price/portfolio.py --memory
 python3 -B apps/poe2-price/portfolio.py --ocr
 python3 -B apps/poe2-price/portfolio.py --stash
 ```

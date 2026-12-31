@@ -389,6 +389,9 @@ func (v appraisalView) card(it Item, progress, reference string) Card {
 			wait = v.Rounds[n-1].Wait
 		}
 		msg := appraisalError(v.Reason, wait)
+		if it.noCopyKey && v.Reason == "ROLLS" {
+			msg = "未見傳奇擲值範圍，僅供同版比較"
+		}
 		if c.Notice && len(v.Rounds) == 0 {
 			c.Detail = msg
 			c.Note = "未取得可比掛價  ·  不納入估值"

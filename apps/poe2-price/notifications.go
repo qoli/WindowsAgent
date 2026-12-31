@@ -99,7 +99,7 @@ func (s *Session) finish(now time.Time, gen uint64, result Card) bool {
 	s.Card = result
 	s.Loading = false
 	s.Until = now.Add(displayTime)
-	if result.Notice && result.Source == "畫面辨識 OCR" {
+	if result.Notice && (result.Source == "畫面辨識 OCR" || result.Source == memoryLabel) {
 		// A missed frame borrows the front slot briefly without evicting
 		// the oldest real result.
 		s.Until = now.Add(ocrNoticeTime)
