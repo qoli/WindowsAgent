@@ -354,23 +354,22 @@ event with `notches * 120` as the signed delta.
 
 Send one `operation: "modified-click"` through the same direct pointer
 endpoint. In addition to the normal native point, button hold and foreground,
-specify e.g. `"chord":{"button":"LEFT","modifiers":"CTRL+SHIFT","keys":["Key_LeftControl","Key_LeftShift"]}`.
-The button is `LEFT` or `RIGHT`. Join one to four distinct logical
-modifiers (`CTRL`, `SHIFT`, `ALT`, `WIN`) with `+`. For each, supply its
-physical `Key_Left` or `Key_Right` Control, Shift, Alt or Win key in
-press order, at most once per physical family. The caller must describe
-any local remapping explicitly. No ordinary click accepts a chord. A host
-without this operation rejects the request.
+specify e.g. `"chord":{"button":"LEFT","keys":["Key_LeftControl","Key_LeftShift"]}`.
+The button is `LEFT` or `RIGHT`. Supply 1–8 distinct physical modifier keys
+in press order, using the `Key_Left` or `Key_Right` variant of Control,
+Shift, Alt or Win. The Harness resolves local bindings once when writing
+the guide and its grants. The model and Windows use those exact key names.
+There is no logical modifier field or translation step. No ordinary click
+accepts a chord. A host without this operation rejects the request.
 
 The pointer controller acquires the pointer lock, then the idle keyboard
 guard. It rejects active key leases, pins every scan code and requires
 released modifiers and buttons. After one move and the normal 40 ms settle,
-each physical down must yield the specified cumulative logical state.
-Check the cursor, foreground and buttons before any down. A mismatch stops
-the gesture before a click. The host releases the button first, then its
+the host checks the cursor, foreground and buttons before each down.
+It presses the listed keys and clicks once. It releases the button first, then its
 own keys in reverse order even on partial failure or cancellation. A
 missing or failed release check is an input release failure. Completed
-output adds `modified.modifiers`, ordered `modified.keys` scan-code
+output adds ordered `modified.keys` scan-code
 receipts and `modified.released=true` to the button and pointer readback.
 
 **Threat model.** A modifier can turn an ordinary click into a destructive
@@ -378,7 +377,7 @@ shortcut. A held user key, an unexpected OS remap, cursor drift or focus
 change can redirect the effect. This operation stays on the existing trusted
 private input surface with its PID, path and executable checks. It grants no
 background targeting, caller-owned down state, programmatic gesture sequence
-or new listener. Logical keyboard sampling is best effort and cannot exclude
+or new listener. Modifier conflict and release checks cannot exclude
 concurrent human input. Reserve the desktop for the operation. The caller
 must authorize the combined effect, inspect fresh evidence and never
 replay an uncertain submission. Release does not undo a click.

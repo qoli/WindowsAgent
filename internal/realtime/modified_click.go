@@ -7,21 +7,33 @@ import (
 	"github.com/qoli/WindowsAgent/internal/windowsinput"
 )
 
-// Bind the model's logical choice to one reviewed physical mapping. Strings
-// keep the proposal, history, call and correlated receipt comparable by value.
+// The same physical names appear in the decision, grant, dispatch and
+// receipt. Keep them immutable and comparable like other key sequences.
 type ModifiedInput struct {
 	Button       string      `json:"button,omitempty"`
-	Modifiers    string      `json:"modifiers,omitempty"`
 	ModifierKeys KeySequence `json:"modifierKeys,omitempty"`
 }
 
 func parseModifiedClick(args string) (ModifiedInput, string, bool) {
 	button, rest, ok := strings.Cut(args, " ")
-	modifiers, target, hasTarget := strings.Cut(rest, " ")
-	if !ok || !hasTarget || !windowsinput.ValidClickModifiers(button, modifiers) {
+	names, target, hasTarget := strings.Cut(rest, " ")
+	m := ModifiedInput{Button: button, ModifierKeys: KeySequence(strings.ReplaceAll(names, "+", " "))}
+	// A space separates the target. Never downgrade a malformed multi-key
+	// command by treating the second key as part of the target.
+	if !ok || !hasTarget || !m.chord().Valid() || strings.HasPrefix(strings.TrimSpace(target), "Key_") {
 		return ModifiedInput{}, "", false
 	}
-	return ModifiedInput{Button: button, Modifiers: modifiers}, target, true
+	return m, target, true
+}
+
+func (m ModifiedInput) chord() windowsinput.ClickChord {
+	return windowsinput.ClickChord{Button: m.Button, Keys: m.ModifierKeys.names()}
+}
+
+func hasClick(grants []windowsinput.ClickChord, c windowsinput.ClickChord) bool {
+	return slices.ContainsFunc(grants, func(grant windowsinput.ClickChord) bool {
+		return grant.Button == c.Button && slices.Equal(grant.Keys, c.Keys)
+	})
 }
 
 func (s Scope) validModifiedClicks() bool {
@@ -29,22 +41,11 @@ func (s Scope) validModifiedClicks() bool {
 		return false
 	}
 	for i, c := range s.ModifiedClicks {
-		if !c.Valid() || slices.ContainsFunc(s.ModifiedClicks[:i], func(prev windowsinput.ClickChord) bool {
-			return prev.Button == c.Button && prev.Modifiers == c.Modifiers
-		}) {
+		if !c.Valid() || hasClick(s.ModifiedClicks[:i], c) {
 			return false
 		}
 	}
 	return true
-}
-
-func (s Scope) modifierKeys(button, modifiers string) KeySequence {
-	for _, c := range s.ModifiedClicks {
-		if c.Button == button && c.Modifiers == modifiers && c.Valid() {
-			return KeySequence(strings.Join(c.Keys, " "))
-		}
-	}
-	return ""
 }
 
 func (s Scope) permitPointer(d Decision, p Point, w, h int) bool {
@@ -54,9 +55,5 @@ func (s Scope) permitPointer(d Decision, p Point, w, h int) bool {
 	if d.Op != ModClick {
 		return d.ModifiedInput == (ModifiedInput{})
 	}
-	return d.ModifierKeys != "" && d.ModifierKeys == s.modifierKeys(d.Button, d.Modifiers)
-}
-
-func (m ModifiedInput) chord() windowsinput.ClickChord {
-	return windowsinput.ClickChord{Button: m.Button, Modifiers: m.Modifiers, Keys: m.ModifierKeys.names()}
+	return hasClick(s.ModifiedClicks, d.chord())
 }

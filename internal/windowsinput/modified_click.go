@@ -4,84 +4,33 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
+	"slices"
 	"time"
 )
 
 const PointerModifiedClickOperation = "modified-click"
 
-// ClickChord binds a logical, ordered modifier sequence to explicit physical
-// keys. It is a single click, never a key lease or a general input sequence.
+// ClickChord is one button and the literal physical keys to hold over it.
+// The caller supplies the final names in press order.
 type ClickChord struct {
-	Button    string   `json:"button"`
-	Modifiers string   `json:"modifiers"`
-	Keys      []string `json:"keys"`
-}
-
-type modifierMask uint8
-
-const (
-	ctrlMask modifierMask = 1 << iota
-	shiftMask
-	altMask
-	winMask
-)
-
-func logicalMask(name string) modifierMask {
-	switch name {
-	case "CTRL":
-		return ctrlMask
-	case "SHIFT":
-		return shiftMask
-	case "ALT":
-		return altMask
-	case "WIN":
-		return winMask
-	}
-	return 0
-}
-
-func physicalMask(key string) modifierMask {
-	switch key {
-	case "Key_LeftControl", "Key_RightControl":
-		return ctrlMask
-	case "Key_LeftShift", "Key_RightShift":
-		return shiftMask
-	case "Key_LeftAlt", "Key_RightAlt":
-		return altMask
-	case "Key_LeftWin", "Key_RightWin":
-		return winMask
-	}
-	return 0
-}
-
-// ValidClickModifiers also checks model replies, before resolving a grant.
-func ValidClickModifiers(button, modifiers string) bool {
-	if button != "LEFT" && button != "RIGHT" {
-		return false
-	}
-	var seen modifierMask
-	for _, name := range strings.Split(modifiers, "+") {
-		m := logicalMask(name)
-		if m == 0 || seen&m != 0 {
-			return false
-		}
-		seen |= m
-	}
-	return seen != 0
+	Button string   `json:"button"`
+	Keys   []string `json:"keys"`
 }
 
 func (c ClickChord) Valid() bool {
-	if !ValidClickModifiers(c.Button, c.Modifiers) || len(c.Keys) != strings.Count(c.Modifiers, "+")+1 {
+	if (c.Button != "LEFT" && c.Button != "RIGHT") || len(c.Keys) == 0 || len(c.Keys) > 8 {
 		return false
 	}
-	var seen modifierMask
-	for _, key := range c.Keys {
-		m := physicalMask(key)
-		if m == 0 || seen&m != 0 {
+	for i, key := range c.Keys {
+		switch key {
+		case "Key_LeftControl", "Key_RightControl", "Key_LeftShift", "Key_RightShift",
+			"Key_LeftAlt", "Key_RightAlt", "Key_LeftWin", "Key_RightWin":
+		default:
 			return false
 		}
-		seen |= m
+		if slices.Contains(c.Keys[:i], key) {
+			return false
+		}
 	}
 	return true
 }
@@ -95,13 +44,12 @@ type KeyReceipt struct {
 }
 
 type ModifierEvidence struct {
-	Modifiers string       `json:"modifiers"`
-	Keys      []KeyReceipt `json:"keys"`
-	Released  bool         `json:"released"`
+	Keys     []KeyReceipt `json:"keys"`
+	Released bool         `json:"released"`
 }
 
 func (e *ModifierEvidence) Matches(c ClickChord) bool {
-	if e == nil || !c.Valid() || !e.Released || e.Modifiers != c.Modifiers || len(e.Keys) != len(c.Keys) {
+	if e == nil || !c.Valid() || !e.Released || len(e.Keys) != len(c.Keys) {
 		return false
 	}
 	for i, k := range e.Keys {
@@ -117,12 +65,12 @@ type modifiedDevice interface {
 	PrepareKey(string) (KeyRequest, error)
 	KeyDown(context.Context, KeyRequest) (Evidence, error)
 	KeyUp(context.Context, KeyRequest) (Evidence, error)
-	modifiers() modifierMask
+	modifierDown() bool
 }
 
 // The caller owns both input locks and the native primary-screen DPI context.
-// Pin every mapping before the first side effect. A remap is accepted only if
-// its logical effect is observed, including after each prefix of the chord.
+// Pin every scan code before the first side effect. Only sample for
+// conflicts and cleanup. The desktop owns any interpretation of the keys.
 func runModifiedClick(ctx context.Context, dev modifiedDevice, width, height int, g PointerGesture) (PointerEvidence, error) {
 	if ctx == nil || g.Operation != PointerModifiedClickOperation || g.Chord == nil || !g.Chord.Valid() || g.CheckForeground == nil ||
 		g.Duration < time.Millisecond || g.Duration > 2*time.Second {
@@ -137,7 +85,7 @@ func runModifiedClick(ctx context.Context, dev modifiedDevice, width, height int
 		}
 		prepared[i] = k
 	}
-	if dev.modifiers() != 0 {
+	if dev.modifierDown() {
 		return PointerEvidence{}, &Error{Code: "INPUT_KEY_CONFLICT", Stage: "preflighting-input", Cause: errors.New("modifier already down")}
 	}
 	// One internal move, with the normal in-bounds, button and focus checks.
@@ -158,10 +106,8 @@ func runModifiedClick(ctx context.Context, dev modifiedDevice, width, height int
 
 func clickWithModifiers(ctx context.Context, dev modifiedDevice, g PointerGesture, prepared []KeyRequest, out *PointerEvidence) (err error) {
 	chord := g.Chord
-	names := strings.Split(chord.Modifiers, "+")
-	evidence := &ModifierEvidence{Modifiers: chord.Modifiers}
+	evidence := &ModifierEvidence{}
 	right := chord.Button == "RIGHT"
-	var held modifierMask
 	check := func() error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -179,8 +125,8 @@ func clickWithModifiers(ctx context.Context, dev modifiedDevice, g PointerGestur
 		if p.X != g.X || p.Y != g.Y {
 			return &Error{Code: "INPUT_POINTER_MOVED", Stage: "checking-pointer-position", Cause: errors.New("cursor moved during modified click")}
 		}
-		if dev.modifiers() != held {
-			return &Error{Code: "INPUT_MODIFIER_MISMATCH", Stage: "checking-modifiers", Cause: errors.New("logical modifiers do not match the click chord")}
+		if len(evidence.Keys) == 0 && dev.modifierDown() {
+			return &Error{Code: "INPUT_KEY_CONFLICT", Stage: "checking-modifiers", Cause: errors.New("modifier already down")}
 		}
 		return ctx.Err()
 	}
@@ -206,10 +152,10 @@ func clickWithModifiers(ctx context.Context, dev modifiedDevice, g PointerGestur
 		if len(evidence.Keys) == 0 {
 			return
 		}
-		// Give the OS and any keyboard remapper time to process the ups.
+		// Give the OS time to process the releases.
 		_ = waitPointer(cleanup, 15*time.Millisecond)
 		p, sampleErr := dev.sample()
-		if sampleErr != nil || dev.modifiers() != 0 || buttonDown && (right && p.RightDown || !right && p.LeftDown) {
+		if sampleErr != nil || dev.modifierDown() || buttonDown && (right && p.RightDown || !right && p.LeftDown) {
 			err = errors.Join(err, &ReleaseError{Cause: errors.Join(errors.New("modified click release not confirmed"), sampleErr)})
 			return
 		}
@@ -228,13 +174,12 @@ func clickWithModifiers(ctx context.Context, dev modifiedDevice, g PointerGestur
 		out.Observed = &p
 		err = ctx.Err()
 	}()
-	for i, k := range prepared {
+	for _, k := range prepared {
 		e, down := dev.KeyDown(ctx, k)
 		if down != nil {
 			return down
 		}
 		evidence.Keys = append(evidence.Keys, KeyReceipt{Key: k.Key, Backend: e.Backend, ScanCode: e.ScanCode, Extended: e.Extended})
-		held |= logicalMask(names[i])
 		if err = waitPointer(ctx, 12*time.Millisecond); err != nil {
 			return err
 		}
@@ -246,11 +191,5 @@ func clickWithModifiers(ctx context.Context, dev modifiedDevice, g PointerGestur
 		return err
 	}
 	buttonDown = true
-	if err = waitPointer(ctx, g.Duration); err != nil {
-		return err
-	}
-	if dev.modifiers() != held {
-		return &Error{Code: "INPUT_MODIFIER_MISMATCH", Stage: "holding-button", Cause: errors.New("modifier changed before button release")}
-	}
-	return nil
+	return waitPointer(ctx, g.Duration)
 }

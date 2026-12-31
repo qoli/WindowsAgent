@@ -9,23 +9,22 @@ import (
 	"time"
 )
 
-func TestClickChordRequiresExactPhysicalAndLogicalModifiers(t *testing.T) {
+func TestClickChordRequiresLiteralModifiers(t *testing.T) {
 	for _, c := range []ClickChord{
-		{"LEFT", "SHIFT", []string{"Key_RightShift"}},
-		{"RIGHT", "CTRL+SHIFT", []string{"Key_LeftWin", "Key_LeftShift"}},
-		{"LEFT", "ALT+WIN+CTRL+SHIFT", []string{"Key_RightControl", "Key_RightAlt", "Key_RightWin", "Key_RightShift"}},
+		{"LEFT", []string{"Key_RightShift"}},
+		{"RIGHT", []string{"Key_LeftControl", "Key_LeftShift"}},
+		{"LEFT", []string{"Key_RightControl", "Key_RightAlt", "Key_RightWin", "Key_RightShift"}},
+		{"LEFT", []string{"Key_LeftShift", "Key_RightShift"}},
 	} {
 		if !c.Valid() {
 			t.Fatalf("invalid valid chord %+v", c)
 		}
 	}
 	for _, c := range []ClickChord{
-		{}, {"MIDDLE", "CTRL", []string{"Key_LeftControl"}}, {"LEFT", "Ctrl", []string{"Key_LeftControl"}},
-		{"LEFT", "CTRL+CTRL", []string{"Key_LeftControl", "Key_LeftWin"}},
-		{"LEFT", "CTRL+SHIFT", []string{"Key_LeftControl", "Key_RightControl"}},
-		{"RIGHT", "SHIFT", []string{"Key_W"}}, {"LEFT", "ALT", nil},
-		{"LEFT", "SHIFT", []string{"Key_LeftShift", "Key_LeftControl"}}, {"RIGHT", "CTRL+", []string{"Key_LeftControl", "Key_LeftShift"}},
-		{"LEFT", "CTRL SHIFT", []string{"Key_LeftControl"}}, {"LEFT", "WIN", []string{"Key_Win"}},
+		{}, {"MIDDLE", []string{"Key_LeftControl"}}, {"LEFT", []string{"CTRL"}},
+		{"RIGHT", []string{"Key_LeftControl", "Key_LeftControl"}},
+		{"LEFT", []string{"Key_LeftAlt", "Key_W"}}, {"LEFT", nil},
+		{"LEFT", []string{""}}, {"RIGHT", []string{"Key_Win"}},
 	} {
 		if c.Valid() {
 			t.Fatalf("accepted ambiguous chord %+v", c)
@@ -36,12 +35,12 @@ func TestClickChordRequiresExactPhysicalAndLogicalModifiers(t *testing.T) {
 type clickDevice struct {
 	fakePointer
 	events []string
-	held   modifierMask
+	held   int
 	fail   string
 	cancel context.CancelFunc
 }
 
-func (d *clickDevice) modifiers() modifierMask { return d.held }
+func (d *clickDevice) modifierDown() bool { return d.held > 0 }
 func (d *clickDevice) PrepareKey(name string) (KeyRequest, error) {
 	if d.fail == "prepare" && name == "Key_LeftShift" {
 		return KeyRequest{}, errors.New("key unavailable")
@@ -56,19 +55,14 @@ func (d *clickDevice) KeyDown(ctx context.Context, k KeyRequest) (Evidence, erro
 		return Evidence{}, errors.New("second failed")
 	}
 	d.events = append(d.events, "+"+k.Key)
+	d.held++
 	if k.Key == "Key_LeftWin" {
-		d.held |= ctrlMask
-		if d.fail == "mapping" {
-			d.held = winMask
-		}
 		if d.fail == "drift" {
 			d.state.X++
 		}
 		if d.fail == "cancel-key" {
 			d.cancel()
 		}
-	} else {
-		d.held |= shiftMask
 	}
 	return Evidence{Backend: BackendSendInputScanCode, Key: k.Key, ScanCode: 45, Extended: k.Key == "Key_LeftWin"}, nil
 }
@@ -77,13 +71,8 @@ func (d *clickDevice) KeyUp(ctx context.Context, k KeyRequest) (Evidence, error)
 		return Evidence{}, errors.New("unpinned release or cancellation")
 	}
 	d.events = append(d.events, "-"+k.Key)
-	if k.Key == "Key_LeftWin" {
-		d.held &^= ctrlMask | winMask
-	} else {
-		d.held &^= shiftMask
-	}
-	if d.fail == "stuck" {
-		d.held |= shiftMask
+	if d.fail != "stuck" {
+		d.held--
 	}
 	if d.fail == "both-up" && k.Key == "Key_LeftShift" {
 		return Evidence{}, errors.New("shift release failed")
@@ -103,9 +92,6 @@ func (d *clickDevice) button(right, down bool) error {
 		if d.fail == "cancel" || d.fail == "both-up" {
 			d.cancel()
 		}
-		if d.fail == "lost" {
-			d.held = ctrlMask
-		}
 	} else {
 		d.events = append(d.events, "-"+name)
 		if d.fail == "both-up" {
@@ -121,15 +107,15 @@ func TestModifiedClickOrderingAndCompensation(t *testing.T) {
 	const all = "+Key_LeftWin +Key_LeftShift +RIGHT -RIGHT -Key_LeftShift -Key_LeftWin"
 	for _, tc := range []struct{ mode, events string }{
 		{"ok", all}, {"left", strings.ReplaceAll(all, "RIGHT", "LEFT")}, {"busy", ""}, {"pressed", ""}, {"prepare", ""}, {"clipped", ""},
-		{"cancel-key", one}, {"mapping", one}, {"second", one}, {"drift", one}, {"focus", two}, {"button", two},
-		{"cancel", all}, {"stuck", all}, {"lost", all}, {"both-up", all},
+		{"cancel-key", one}, {"second", one}, {"drift", one}, {"focus", two}, {"button", two},
+		{"cancel", all}, {"stuck", all}, {"both-up", all},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			d := &clickDevice{fail: tc.mode, cancel: cancel}
 			if tc.mode == "busy" {
-				d.held = ctrlMask
+				d.held = 1
 			}
 			if tc.mode == "pressed" {
 				d.state.LeftDown = true
@@ -137,13 +123,13 @@ func TestModifiedClickOrderingAndCompensation(t *testing.T) {
 			if tc.mode == "clipped" {
 				d.clipped = true
 			}
-			chord := ClickChord{"RIGHT", "CTRL+SHIFT", []string{"Key_LeftWin", "Key_LeftShift"}}
+			chord := ClickChord{"RIGHT", []string{"Key_LeftWin", "Key_LeftShift"}}
 			if tc.mode == "left" {
 				chord.Button = "LEFT"
 			}
 			focus := errors.New("foreground changed")
 			g := PointerGesture{Operation: PointerModifiedClickOperation, Chord: &chord, X: 11, Y: 20, Duration: time.Millisecond, CheckForeground: func() error {
-				if tc.mode == "focus" && d.held == ctrlMask|shiftMask {
+				if tc.mode == "focus" && d.held == 2 {
 					return focus
 				}
 				return nil

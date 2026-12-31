@@ -1,14 +1,16 @@
 # Isolated WinForms input surface for signed-in Windows acceptance.
 # It consumes only its own window events. No screen reader or input driver.
 param(
-    [Parameter(Mandatory)][ValidateSet('mixed','chord','hold','text','cancel','suite')][string]$Scenario,
+    [Parameter(Mandatory)][ValidateSet('mixed','chord','hold','text','cancel','suite',
+        'mod-shift','mod-ctrl','mod-both','mod-suite')][string]$Scenario,
     [Parameter(Mandatory)][ValidatePattern('^stream-accept-[0-9]+$')][string]$RunName,
     [switch]$FormChild,
     [ValidatePattern('^[0-9a-f]{32}$')][string]$ResultId
 )
 
 $ErrorActionPreference = 'Stop'
-$suite = $Scenario -eq 'suite'
+$modified = $Scenario.StartsWith('mod-')
+$suite = $Scenario -in @('suite','mod-suite')
 $lifetime = if ($suite) { 300000 } else { 103000 }
 if (!$FormChild) {
     # A separate normal process gives the panel its own bindable PID when
@@ -35,7 +37,7 @@ $ready = $null
 if ($suite) {
     # Manually advance between independent, detached episodes without
     # leaving the test window. Neither event supplies any input or answer.
-    $cases = @('mixed','chord','hold','text','cancel')
+    $cases = if ($modified) { @('mod-shift','mod-ctrl','mod-both') } else { @('mixed','chord','hold','text','cancel') }
     $script:position = 0
     $script:Scenario = $cases[0]
     $tag = "Local\$RunName-$PID"
@@ -92,6 +94,23 @@ $script:own = 0
 $script:console = 0
 $script:other = 0
 $reports = New-Object 'System.Collections.Generic.List[object]'
+# Compare only events received by this form. The Windows invocation's
+# receipt and the model's decisions are unavailable to the test surface.
+$expected = @{
+    'mod-shift' = 'down ShiftKey|down Left SHIFT|up Left SHIFT|up ShiftKey'
+    'mod-ctrl' = 'down ControlKey|down Left CTRL|up Left CTRL|up ControlKey'
+    'mod-both' = 'down ControlKey|down ShiftKey|down Right CTRL+SHIFT|up Right CTRL+SHIFT|up ShiftKey|up ControlKey'
+}
+function Save-MouseEvent($edge, $eventArgs) {
+    $mask = [Windows.Forms.Control]::ModifierKeys
+    $mods = @(
+        if ($mask -band [Windows.Forms.Keys]::Control) { 'CTRL' }
+        if ($mask -band [Windows.Forms.Keys]::Shift) { 'SHIFT' }
+        if ($mask -band [Windows.Forms.Keys]::Alt) { 'ALT' }
+    )
+    $events.Add("$edge $($eventArgs.Button) $($mods -join '+')")
+    if (!$display.ClientRectangle.Contains($eventArgs.Location)) { $events.Add('outside') }
+}
 function Save-PanelEvents {
     $reports.Add([PSCustomObject]@{
         scenario = $script:Scenario
@@ -102,7 +121,11 @@ function Save-PanelEvents {
         textUnits = $script:count
     })
 }
+$display.Add_MouseDown({
+    if ($modified) { Save-MouseEvent 'down' $_ }
+})
 $display.Add_MouseUp({
+    if ($modified) { Save-MouseEvent 'up' $_; return }
     $events.Add('mouse ' + $_.Button)
     if ($Scenario -eq 'mixed' -and $_.Button -eq 'Left' -and $display.Text -eq 'START') {
         $display.Text = '0'
@@ -114,6 +137,11 @@ $form.Add_KeyDown({
     $k = $_.KeyCode.ToString()
     if ($k -eq 'Escape') { $form.Close(); return }
     if ($Scenario -eq 'text') { return }
+    if ($modified) {
+        $events.Add('down ' + $k)
+        [void]$pressed.Add($k)
+        return
+    }
     if ($k -notin @('D7','D9','Back','ShiftKey','A','W')) { $form.Close(); return }
     $events.Add('down ' + $k)
     if (!$pressed.Add($k)) { return }
@@ -142,6 +170,17 @@ $form.Add_KeyDown({
 $form.Add_KeyUp({
     if ($Scenario -eq 'text') { return }
     $k = $_.KeyCode.ToString()
+    if ($modified) {
+        $events.Add('up ' + $k)
+        [void]$pressed.Remove($k)
+        if ($pressed.Count -eq 0) {
+            $ok = ($events -join '|') -ceq $expected[$Scenario] -and
+                [Windows.Forms.Control]::MouseButtons -eq [Windows.Forms.MouseButtons]::None -and
+                [Windows.Forms.Control]::ModifierKeys -eq [Windows.Forms.Keys]::None
+            $display.Text = if ($ok) { 'PASSED' } else { 'UNEXPECTED' }
+        }
+        return
+    }
     if (!$pressed.Remove($k)) { return }
     $events.Add('up ' + $k)
     if ($k -eq 'W' -and $null -ne $script:downAt) {
@@ -178,7 +217,8 @@ $clock.Add_Tick({
     if ($pulse.BackColor.R -eq 248) { $pulse.BackColor = [Drawing.Color]::FromArgb(235,235,235) }
     else { $pulse.BackColor = $form.BackColor }
     if ($suite -and $advance.WaitOne(0)) {
-        if ($win -ne $form.Handle -or $pressed.Count -ne 0 -or $script:position + 1 -ge $cases.Count) {
+        if ($win -ne $form.Handle -or $pressed.Count -ne 0 -or $script:position + 1 -ge $cases.Count -or
+            ($modified -and $display.Text -ne 'PASSED')) {
             $form.Close()
             return
         }

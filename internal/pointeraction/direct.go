@@ -38,7 +38,7 @@ func (request DirectClickRequest) Validate() error {
 	}
 	if (request.Operation == windowsinput.PointerModifiedClickOperation) != (request.Chord != nil) ||
 		request.Chord != nil && !request.Chord.Valid() {
-		return errors.New("modified-click requires an exact button, logical modifiers and ordered physical modifier keys")
+		return errors.New("modified-click requires a button and ordered physical modifier keys")
 	}
 	switch request.Operation {
 	case OperationClickScreen, OperationClickCurrentPosition, windowsinput.PointerRightClickOperation, windowsinput.PointerModifiedClickOperation:

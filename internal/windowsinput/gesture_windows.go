@@ -18,25 +18,13 @@ type nativeModifiedDevice struct {
 	WindowsDriver
 }
 
-func (nativeModifiedDevice) modifiers() modifierMask {
+func (nativeModifiedDevice) modifierDown() bool {
 	down := func(vk uintptr) bool {
 		state, _, _ := getAsyncKeyStateProc.Call(vk)
 		return state&0x8000 != 0
 	}
-	var mask modifierMask
-	if down(0x11) {
-		mask |= ctrlMask
-	}
-	if down(0x10) {
-		mask |= shiftMask
-	}
-	if down(0x12) {
-		mask |= altMask
-	}
-	if down(0x5b) || down(0x5c) {
-		mask |= winMask
-	}
-	return mask
+	// Check for any Control, Shift, Alt or Windows key in use.
+	return down(0x11) || down(0x10) || down(0x12) || down(0x5b) || down(0x5c)
 }
 
 func (nativePointer) sample() (PointerState, error) {

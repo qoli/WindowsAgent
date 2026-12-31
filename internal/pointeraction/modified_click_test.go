@@ -33,7 +33,7 @@ func (d *modifiedPointer) Gesture(_ context.Context, g windowsinput.PointerGestu
 		return windowsinput.PointerEvidence{}, err
 	}
 	e := windowsinput.PointerEvidence{Backend: windowsinput.BackendSendInputPointer, ScreenX: g.X, ScreenY: g.Y, ScreenWidth: 2560, ScreenHeight: 1440, HoldMS: 40, Observed: &windowsinput.PointerState{X: g.X, Y: g.Y, SampledAt: time.Now()},
-		Modified: &windowsinput.ModifierEvidence{Modifiers: "CTRL", Keys: []windowsinput.KeyReceipt{{Key: "Key_LeftWin", Backend: windowsinput.BackendSendInputScanCode, Extended: true, ScanCode: 91}}, Released: true}}
+		Modified: &windowsinput.ModifierEvidence{Keys: []windowsinput.KeyReceipt{{Key: "Key_LeftWin", Backend: windowsinput.BackendSendInputScanCode, Extended: true, ScanCode: 91}}, Released: true}}
 	switch d.mode {
 	case "missing":
 		e.Modified = nil
@@ -53,7 +53,7 @@ func TestDirectModifiedClickGuard(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			req := directRequest()
 			req.Operation = windowsinput.PointerModifiedClickOperation
-			req.Chord = &windowsinput.ClickChord{Button: "RIGHT", Modifiers: "CTRL", Keys: []string{"Key_LeftWin"}}
+			req.Chord = &windowsinput.ClickChord{Button: "RIGHT", Keys: []string{"Key_LeftWin"}}
 			d := &modifiedPointer{busy: mode == "busy", mode: mode}
 			var guard KeyboardGuard = d
 			if mode == "no-keyboard" {

@@ -19,14 +19,14 @@ import (
 func TestWindowsModifiedClick(t *testing.T) {
 	h := fixtureSample(9, 1, make(chan struct{})).Header
 	c := Call{Protocol: ToolProtocol, ID: "m", Guard: reference(h), Op: ModClick, Point: Point{0, 220},
-		ModifiedInput: ModifiedInput{Button: "RIGHT", Modifiers: "CTRL+SHIFT", ModifierKeys: "Key_RightControl Key_LeftShift"}}
+		ModifiedInput: ModifiedInput{Button: "RIGHT", ModifierKeys: "Key_RightControl Key_LeftShift"}}
 	chord := c.chord()
 	req := pointeraction.DirectClickRequest{SchemaVersion: 1, ExpectedForeground: identity(h), Operation: "modified-click", X: &c.Point.X, Y: &c.Point.Y, HoldMS: 60, Chord: &chord}
 	const scan = windowsinput.BackendSendInputScanCode
 	out := pointeraction.DirectClickResult{SchemaVersion: 1, Foreground: identity(h), Operation: "modified-click", Button: "RIGHT", Backend: "sendinput-pointer",
 		CoordinateSpace: "native-primary-screen", ScreenWidth: h.Width, ScreenHeight: h.Height, ScreenY: 220, HoldMS: 60,
 		Observed: &windowsinput.PointerState{Y: 220, SampledAt: time.Now()},
-		Modified: &windowsinput.ModifierEvidence{Modifiers: "CTRL+SHIFT", Released: true, Keys: []windowsinput.KeyReceipt{
+		Modified: &windowsinput.ModifierEvidence{Released: true, Keys: []windowsinput.KeyReceipt{
 			{Key: "Key_RightControl", Backend: scan, ScanCode: 29, Extended: true}, {Key: "Key_LeftShift", Backend: scan, ScanCode: 42},
 		}}}
 	raw, err := json.Marshal(out)
@@ -91,7 +91,7 @@ func TestWindowsModifiedClick(t *testing.T) {
 			if mode == "hybrid" {
 				for _, mutate := range []func(*Call){
 					func(b *Call) { b.Op = Right }, func(b *Call) { b.Op = Press }, func(b *Call) { b.Keys = "Key_W" },
-					func(b *Call) { b.ModifierKeys = "Key_LeftShift" }, func(b *Call) { b.Button = "MIDDLE" },
+					func(b *Call) { b.ModifierKeys = "" }, func(b *Call) { b.Button = "MIDDLE" },
 					func(b *Call) { b.ModifierKeys = "Key_A Key_LeftShift" },
 				} {
 					bad := c
@@ -140,7 +140,7 @@ func TestWindowsModifiedClick(t *testing.T) {
 		})
 	}
 	for _, pair := range [][2]string{
-		{"CTRL+SHIFT", "SHIFT+CTRL"}, {"Key_LeftShift", "Key_RightShift"}, {scan, "sendinput-unicode"},
+		{"Key_LeftShift", "Key_RightShift"}, {scan, "sendinput-unicode"},
 		{`"scanCode":29`, `"scanCode":0`}, {`"extended":true`, `"extended":false`}, {`,"extended":false`, ""},
 		{`"released":true`, `"RELEASED":true`}, {`"modified":`, `"chord":null,"modified":`},
 	} {

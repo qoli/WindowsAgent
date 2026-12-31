@@ -228,7 +228,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	}
 	limit := 32
 	if len(s.scope.ModifiedClicks) > 0 {
-		limit = 64
+		limit = 96
 	}
 	if k := s.scope.Keyboard; k != nil {
 		// Eight named keys can exceed the pointer decision budget.
@@ -254,11 +254,8 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	if t.Op.Keyboard() && s.scope.Keyboard == nil {
 		return t, ErrOutput
 	}
-	if t.Op == ModClick {
-		if len(s.scope.ModifiedClicks) == 0 {
-			return t, ErrOutput
-		}
-		t.ModifierKeys = s.scope.modifierKeys(t.Button, t.Modifiers)
+	if t.Op == ModClick && len(s.scope.ModifiedClicks) == 0 {
+		return t, ErrOutput
 	}
 	if err = boundary(Decide); err != nil {
 		return t, err
@@ -297,9 +294,6 @@ func (s *Session) remember(status string) error {
 	s.pending = nil
 	d := t.Decision
 	d.Text = ""
-	// The model selects logical modifiers. Physical mappings stay in the
-	// correlated call and receipt, outside its next decision prompt.
-	d.ModifierKeys = ""
 	s.history = append(s.history, memory{t.Reading, d, status})
 	if len(s.history) > historyLimit {
 		s.history = s.history[1:]
