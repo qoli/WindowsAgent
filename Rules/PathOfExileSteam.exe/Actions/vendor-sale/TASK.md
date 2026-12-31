@@ -26,13 +26,17 @@ only move to the next centre, allow 50 ms to land and record intent.
 Foreground, expected PID and exact cursor guards remain in force.
 Cancellation or input failure ends the burst.
 
-Park once at the end. Wait 450 ms for multiple items or 180 ms for one
+Park once at the end. Wait 750 ms for multiple items or 180 ms for one
 then compare exactly one fresh native
 KEYBOARD_FRAME with the baseline minus the union of the selected cells.
 Require all 60 cells to match, including exact EMPTY on every target.
 VENDOR_BAG_DELTA lists one-based locations and expected and observed
 E/O/U states, frame time and elapsed milliseconds from the last click
-return through the check. Stop with pending intents on any difference.
+return through the check. For direct sales also report the final rectangle,
+releaseToReadMs up to the single frame request and readMs for that call
+and comparison. These are host durations, not estimates of frame age.
+The multi-item delay runs once after parking to allow transient feedback
+near the last clicked cell to clear. Stop with pending intents on any difference.
 No second read, stock recheck, gold, OCR, closing or compensating click.
 Only inspect buyback on a separate player request. Emit SOLD only after
 the full comparison passes. All direct receipts share a verification

@@ -25,6 +25,7 @@ func TestPoE2DirectBatch(t *testing.T) {
 		sends, posts int
 	}{
 		{"", "", 7, 1}, {"maximum", "", 12, 1},
+		{"transient-row", "", 6, 1}, {"persistent-row", "R1C9:E>O,R1C10:E>O,R1C11:E>U", 6, 1},
 		{"late-frame", "", 7, 1}, {"persistent", "R4C7:E>O,R4C8:E>O", 7, 1},
 		{"mixed", "R4C7:E>U,R4C8:E>O", 6, 1}, {"lost", "lost contact", 3, 0},
 		{"miss", "R1C5:E>O", 7, 1}, {"other", "R5C11:O>E", 7, 1}, {"fade", "R1C3:E>U", 7, 1},
@@ -41,6 +42,9 @@ func TestPoE2DirectBatch(t *testing.T) {
 			if tc.fault == "mixed" {
 				layout = []rect{{1, 1, 2, 3}, {1, 3, 2, 3}, {1, 5, 2, 3}, {1, 7, 2, 3}, {1, 9, 2, 3}, {4, 7, 2, 2}}
 			}
+			if strings.HasSuffix(tc.fault, "-row") {
+				layout = []rect{{1, 1, 2, 4}, {1, 3, 2, 4}, {1, 5, 2, 4}, {1, 7, 2, 2}, {3, 7, 2, 2}, {1, 9, 2, 2}}
+			}
 			if tc.fault == "reviewed" || tc.fault == "missing-interior" {
 				layout = []rect{{1, 1, 2, 4}, {1, 3, 2, 3}, {1, 5, 2, 3}, {1, 7, 2, 3}, {4, 3, 2, 2}, {4, 5, 2, 2}}
 			}
@@ -55,7 +59,7 @@ func TestPoE2DirectBatch(t *testing.T) {
 				cells[i] = "EMPTY"
 			}
 			cells[58], cells[59] = "OCCUPIED", "OCCUPIED"
-			if tc.fault == "reviewed" {
+			if strings.HasSuffix(tc.fault, "-row") || tc.fault == "reviewed" {
 				cells[56], cells[57] = "OCCUPIED", "OCCUPIED"
 			}
 			fill := func(r rect, v string) {
@@ -105,6 +109,15 @@ func TestPoE2DirectBatch(t *testing.T) {
 				case "poe2/inventory-grid":
 					if n > 0 {
 						posts++
+						if strings.HasSuffix(tc.fault, "-row") {
+							if x != 2170 || y != 1170 {
+								t.Fatal("terminal sample before park")
+							}
+							// Synthetic timing, not a measurement of the overlay lifetime.
+							if tc.fault == "persistent-row" || settled <= 450*time.Millisecond {
+								cells[8], cells[9], cells[10] = "OCCUPIED", "OCCUPIED", "UNKNOWN"
+							}
+						}
 						// Synthetic final animation frame: only the upper row
 						// of the last 2x2 remains until the UI settles.
 						if tc.fault == "persistent" || tc.fault == "late-frame" && settled < 450*time.Millisecond {
@@ -193,6 +206,16 @@ func TestPoE2DirectBatch(t *testing.T) {
 			}
 			if (e == nil) != (tc.want == "") || !strings.Contains(fmt.Sprint(e), tc.want) || n != tc.sends || posts != tc.posts || n > 0 && pre != 1 {
 				t.Fatalf("sent=%d pre=%d post=%d err=%v", n, pre, posts, e)
+			}
+			if strings.HasSuffix(tc.fault, "-row") && settled != 750*time.Millisecond {
+				t.Fatal(settled)
+			}
+			if tc.fault == "persistent-row" {
+				for _, field := range []string{"releaseToReadMs=", "readMs=", "last=R1C9:2x2"} {
+					if !strings.Contains(e.Error(), field) {
+						t.Fatal(e)
+					}
+				}
 			}
 			if tc.fault == "mixed" && (!strings.Contains(e.Error(), "capturedAt=") || !strings.Contains(e.Error(), "releaseToCheckMs=")) {
 				t.Fatal(e)

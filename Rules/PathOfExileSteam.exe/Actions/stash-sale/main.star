@@ -850,16 +850,23 @@ def sale_identity(dest, modifier, item, name=None):
     copied = action.call(id="poe2/gear-copy", inputs=dict(dest,modifier=modifier))
     if (copied["status"] != "FRESH" or copied["fingerprint"] != item["fingerprint"] or
         (name != None and copied["fields"][2] != name)):
-        fail("VENDOR_ITEM_CHANGED")
+        reason = "COPY" if copied["status"]!="FRESH" else ("FINGERPRINT" if copied["fingerprint"]!=item["fingerprint"] else "NAME")
+        fail("VENDOR_ITEM_CHANGED origin=R%dC%d reason=%s" % (item["inventoryRow"],item["inventoryColumn"],reason))
     return copied["fields"][2]
 
-def sale_difference(s, expected, released=None):
+def sale_difference(s, expected, released=None, last=None):
     # One final raw frame, including uncertainty in the diagnostic diff.
+    read_start = task.elapsed_milliseconds()
     cells = sale_board(s, range(60))
     diff = ["R%dC%d:%s>%s" % (i//12+1,i%12+1,v[0],cells[i][0])
             for i,v in enumerate(expected) if cells[i] != v]
     if diff:
-        timing = "" if released == None else " capturedAt=%s releaseToCheckMs=%d" % (s["at"],task.elapsed_milliseconds()-released)
+        timing = ""
+        if released != None:
+            checked = task.elapsed_milliseconds()
+            timing = " capturedAt=%s releaseToCheckMs=%d releaseToReadMs=%d readMs=%d last=R%dC%d:%dx%d" % (
+                s["at"],checked-released,read_start-released,checked-read_start,
+                last["inventoryRow"],last["inventoryColumn"],last["width"],last["height"])
         fail("VENDOR_BAG_DELTA expected>observed=%s%s" % (",".join(diff),timing))
 
 def sale_index(s, batches, i, standalone):
@@ -902,8 +909,10 @@ def sell_direct(a, items, names=[], batches=[], baseline=None, covered=[], stamp
     # Request one fresh bag frame after the final gesture has settled.
     # The last stock observation is a precondition, never a receipt.
     released = task.elapsed_milliseconds()
-    sale_park(s,450 if len(points)>1 else 180)
-    sale_difference(s, expected, released)
+    # Transient feedback can still span the last row and a neighbouring
+    # empty cell after 450 ms. Delay only the one terminal batch sample.
+    sale_park(s,750 if len(points)>1 else 180)
+    sale_difference(s, expected, released, items[-1])
     for i,receipt in enumerate(receipts):
         sale_index(s,batches,i,standalone)
         sale_emit(s,"SOLD",None,None)

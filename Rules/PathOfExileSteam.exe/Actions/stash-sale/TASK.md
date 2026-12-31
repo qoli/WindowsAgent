@@ -152,7 +152,7 @@ Reject any EMPTY target cell. A fully OCCUPIED rectangle needs no second
 highlight measurement. If any selected cell is UNKNOWN, require a fresh
 guarded origin and matching dimensions for that item before copying.
 Match all full fingerprints and any linked names before the first sale.
-Park once and allow 450 ms for multiple sales or 180 ms for one.
+Park once and allow 750 ms for multiple sales or 180 ms for one.
 Compare one fresh backpack frame against the entire expected removal.
 Only a full match emits SOLD in order with one frame time. Closing is
 a separate stage. On a difference report the affected cells, leave the
