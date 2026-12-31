@@ -449,7 +449,7 @@ func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
 		t.Fatal(err, e.result)
 	}
 	policy := f.prompts[len(f.prompts)-1]
-	for _, want := range []string{"CLICK exit", "Key_Tab", "CLICK launcher window", "CLICK launch", "Key_Enter", "Relaunch"} {
+	for _, want := range []string{`"target":"exit"`, "Key_Tab", `"target":"launcher window"`, `"target":"launch"`, "Key_Enter", "Relaunch"} {
 		if !strings.Contains(policy, want) {
 			t.Fatal(policy)
 		}

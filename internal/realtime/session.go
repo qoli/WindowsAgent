@@ -120,6 +120,7 @@ type Session struct {
 	// A dispatch guard advances previous but has no language checkpoint.
 	lastRead    FrameRef
 	history     []memory
+	epochStart  int
 	priorInputs []string
 	retryTokens map[Stage]int
 	invocations map[string]bool
@@ -148,8 +149,7 @@ func (s *Session) pin(p *evidencereader.Sample) error {
 		return ErrFrame
 	}
 	if now.Epoch != prev.Epoch {
-		s.archive(s.history)
-		s.history = nil
+		s.epochStart = len(s.history)
 		s.lastRead = FrameRef{}
 	}
 	s.previous = now
@@ -363,6 +363,7 @@ func (s *Session) note(t Turn, status string) {
 		}
 		s.archive(s.history[:1])
 		s.history = s.history[1:]
+		s.epochStart = max(0, s.epochStart-1)
 	}
 }
 func (s *Session) remember(status string) error {

@@ -153,7 +153,7 @@ func (s *Session) readPrompt() string {
 func (s *Session) recent(read string) string {
 	inputs, waits := 0, 0
 	var last string
-	for i := len(s.history) - 1; i >= 0; i-- {
+	for i := len(s.history) - 1; i >= s.epochStart; i-- {
 		m := s.history[i]
 		if m.Read != read {
 			break
@@ -191,7 +191,7 @@ func (s *Session) decisionPrompt(read string) (string, error) {
 		instructions = s.scope.inputPolicy()
 		ending = "Check effects from the latest screen. Follow the guide. One allowed action only:"
 	}
-	prefix := instructions + "\nGoal: " + s.task.Goal + "\nEarlier turns, oldest first. Receipts confirm only delivery: "
+	prefix := instructions + "\nGoal: " + s.task.Goal + "\nEarlier turns across windows, oldest first. Receipts confirm only delivery: "
 	suffix := "\n" + strings.TrimSpace(guide) + "\nLATEST SCREEN NOW: " + latest + "\n" + s.recent(read) + "\n" + ending
 	// Reserve space for recent outcomes first. Include only a contiguous
 	// suffix of earlier deliveries, never obsolete coordinates or raw text.

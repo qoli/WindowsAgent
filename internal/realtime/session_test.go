@@ -158,8 +158,8 @@ func TestMemoryIsBoundedAndScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 	policy := m.prompts[len(m.prompts)-2]
-	if strings.Contains(policy, "observation-") || !strings.Contains(policy, fixtureTask.Goal) {
-		t.Fatal("epoch failed to reset history")
+	if !strings.Contains(policy, "observation-") || !strings.Contains(policy, fixtureTask.Goal) {
+		t.Fatal("epoch erased task history")
 	}
 	handoff, err := s.Next(ctx, allowBoundary)
 	if err != nil || s.Handoff(handoff.ID) != nil || !strings.Contains(m.prompts[len(m.prompts)-1], "blocked, not sent") {
@@ -308,7 +308,7 @@ func TestDeliveredProgressSurvivesForegroundChange(t *testing.T) {
 	if _, err := s.Next(context.Background(), allowBoundary); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(m.prompts[1], "launch") || strings.Contains(m.prompts[1], "denied") || strings.Contains(m.prompts[0]+m.prompts[2], "launch") {
+	if !strings.Contains(m.prompts[1], "launch") || !strings.Contains(m.prompts[1], "denied") || strings.Contains(m.prompts[0]+m.prompts[2], "launch") {
 		t.Fatal(m.prompts)
 	}
 }
