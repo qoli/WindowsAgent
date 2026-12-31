@@ -149,6 +149,33 @@ Apply these rules to new and existing Actions. Start with one sentence naming
 the authorized target, permitted effects, evidence of completion and what
 remains knowable after interruption. Example limits belong to their packages.
 
+### Model the external system
+
+Every Action relies on a model of the application. Before adding a condition,
+exception, threshold or retry, identify the assumption it depends on and
+check it against evidence. When an Action fails, find the first prediction
+that disagreed with observation. Investigate that assumption wherever the
+workflow relies on it.
+
+Describe the states that matter to the goal, what changes them and how to
+distinguish them. Compare different observations of the same state and
+similar observations of different states. A feature that appears in one
+successful run is a candidate for investigation. Establish when it remains
+stable, when it disappears and what else can produce it.
+
+Separate the fact being established from the channel used to observe it.
+For example, a hidden keyboard panel establishes nothing about the contents
+of a controller inventory unless the application makes one depend on the
+other. A missing signal proves absence only when the observation covers
+every relevant way the target could be present.
+
+Choose evidence by the consequence of a wrong decision. A read may return
+verified fields with explicit gaps. A reversible adjustment needs a way to
+observe its effect and recover. An irreversible operation needs fresh proof
+of the authorized target and terms before dispatch. Apply each requirement
+at the decision it protects. Continue independent, authorized observations
+when an input is unsafe and the observation budget permits.
+
 ### Resolve conflicts in order
 
 1. **Authorization and safety.** Check target, foreground, Rule generation,
@@ -183,16 +210,21 @@ A lower priority cannot waive a higher one.
    Keep a measured scroll step internal when it needs the parent's prior
    viewport. Do not publish every helper or duplicate navigation in each flow.
    Decide reuse by contract and exposure by safe independent invocation.
-4. **Minimum dependencies.** Every blocking check must prevent a specific
-   unauthorized effect, wrong operation or false claim. A direct NPC sale can
-   omit price OCR. A quoted sale must verify the agreed amount. Do not block
-   the former on optional reporting or silently weaken the latter. Separate
-   modes when removing a dependency changes what can be promised.
-5. **Fault tolerance.** Maintain the same success threshold while allowing
-   bounded settling. After a docking denial notification, suspend submission
-   while checking for stable active or rejected state. Do not resubmit on a
-   single conflicting frame. Specify evidence precedence, allowed observations,
-   prohibited inputs, deadline and exhaustion outcome before waiting.
+4. **Minimum dependencies.** For each blocking check identify the specific
+   unauthorized effect, wrong operation or false claim it prevents. Test
+   whether the promised result can still be established when the check fails.
+   If so, allow that path throughout the caller, children and readers. A
+   quoted sale needs price evidence. A direct NPC sale can omit price OCR.
+   Separate modes when removing a dependency changes the promise.
+5. **Fault tolerance.** Define the variation that preserves the answer and
+   the nearest change that invalidates it. Account for measurement error,
+   content, layout and timing. Derive tolerances from target geometry,
+   observed variation and competing targets. A fixed layout alone cannot
+   justify exact pixel equality. When geometry changes, discard stale
+   coordinates. Where the contract permits, reacquire the target and verify
+   identity and coverage within budget. A shifted list may remain readable
+   while a newly clipped row invalidates a complete count. Specify evidence
+   precedence, prohibited inputs, deadline and exhaustion outcome.
 6. **Safe retries.** Budget observations and commands separately. An already
    open backpack needs no toggle. A pending sale may permit more observations
    but no second click. Replay only when explicitly permitted, within budget
@@ -235,9 +267,9 @@ Design the contract before choosing implementation details.
 1. **Bound the capability.** State the exact domain operation or observation,
    the caller-owned inputs, preconditions, success condition, unsupported scope,
    and privacy boundary.
-2. **Define the evidence.** Identify which current observations prove progress,
-   rejection, safety, and completion. Keep commanded state separate from
-   independently observed state.
+2. **Define the evidence.** Apply the [external system model](#model-the-external-system).
+   Identify which observations prove progress, rejection, safety and completion.
+   Distinguish commanded state, observed effects and unresolved alternatives.
 3. **Choose the execution type.** Use finite return completion only when one
    bounded call owns the complete postcondition. Use a linear Streaming Action
    for repeated or asynchronous control. Keep open-ended intent with the
@@ -259,9 +291,11 @@ Design the contract before choosing implementation details.
    classifiers, state machines, and source selection remain in the Rule Action.
    Generic execution belongs in Core only when it is capability-neutral and
    reusable across Rules.
-9. **Test negative paths first-class.** Validate contract loading, schemas,
-   dependencies, state transitions, timeouts, cancellation, cleanup,
-   compensation, and evidence contradictions, not only successful output.
+9. **Test false acceptance and false rejection.** Pair variations that must
+   preserve the result with similar cases that must change or withhold it.
+   Check both reader and composed behavior, including source order and
+   effects. Validate contract loading, schemas, dependencies, transitions,
+   timeouts, cancellation, cleanup, compensation and conflicting evidence.
 10. **Validate live behavior within scope.** For authorized live acceptance,
     verify the exact installed package/runtime, obtain
     a fresh matched capture and live catalogs, invoke the Action, follow its
@@ -426,8 +460,12 @@ Failure must remain visible at the layer that owns it.
   with cached, commanded, guessed, or previous state.
 - Multiple observation sources are allowed only when their order and transition
   rules are explicit in the package task, implementation, schemas, tests, and
-  output attempts. A domain-level source miss may enable the next declared
-  source. Infrastructure failure cannot. A same-source runtime workaround
+  output attempts. In a primary-first mode, attempt the primary independently.
+  Never require a fallback detector, optional hint or input-only check to pass
+  before that read. Only an actual, declared domain miss from the attempted
+  source may advance to the next source. Record the observed reason and limit
+  the resulting claim to what that source proves. Infrastructure failure
+  cannot trigger fallback. A same-source runtime workaround
   grants no authority to switch sources.
 - A failed Action must be repaired at its owning layer. Do not complete the goal
   through improvised high-level UI control while leaving the known defect in

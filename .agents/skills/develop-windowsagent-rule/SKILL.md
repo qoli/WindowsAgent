@@ -99,36 +99,68 @@ model turns.
 
 ## Design evidence before implementation
 
-Write the promise and state transitions in `TASK.md` before coding. Use the
-ten principles in the Rule contract as a review checklist. For each applicable
-decision record the accepted case, a counterexample and what changes the
-decision. Reuse existing schema and event fields where sufficient.
+Use the [external system model](../../../Rules/AGENTS.md#model-the-external-system)
+and the ten principles to review new and existing Actions. For a defect,
+start with [failure analysis](#6-analyze-failures) and revisit the affected
+decisions. Record the promise, assumptions and transitions in `TASK.md` and
+the counterexamples in tests. Scale the work to the decision being made.
 
-1. **Scope and handoff (1–3).** Name the caller's target, permitted effects,
-   price or other limits, immediate local decisions and earliest safe handoff.
-   Map same-Rule children to results. Expose independent navigation when safe.
-   Keep a step requiring the parent's measured viewport internal.
-2. **Dependencies (4).** For each blocking check state the concrete harm
-   prevented. Remove optional reporting from the critical path. Direct and
-   quoted sales need different price evidence. Never silently change modes.
-3. **Observation and control (5–6).** For each phase specify evidence order,
-   tolerated transitions, separate sample and command budgets, total deadline
-   and stop conditions. Distinguish already satisfied, never sent, possibly
-   sent and verified effects. A delayed sale can warrant another read without
-   authorizing another click. Do not retry a launcher because a child may
-   resample internally.
-4. **Failure scope and sources (7–8).** Identify shared assumptions and
-   item-local faults. Define valid uses of partial output and mark omissions.
-   A missing item extent may leave other entries usable. A changed process
-   invalidates dependent work. Declare any approved source order, domain
-   transition, freshness and attempts in task, code, schemas, tests and output.
-   Never switch sources on infrastructure failure.
-5. **Termination and proof (9–10).** Name the controller, transfer point,
-   release, expiry, cancellation and compensation for each resource and phase.
-   Prevent parent cleanup from undoing child safety behavior. Preserve primary
-   and cleanup errors. Identify who verifies application acceptance and the
-   remaining user goal. Injection alone can satisfy a click primitive only
-   at the execution layer.
+### 1. Investigate the application
+
+Name the caller's target, permitted effects, price or other limits and
+earliest safe handoff. Trace existing callers, children and readers.
+Compare available successes and failures, including the starting state,
+input mode, content and timing. Separate real observations from synthetic
+experiments. If the evidence fits several explanations, identify the
+smallest observation that would distinguish them. Use existing fixtures
+or authorized observations. A single successful run cannot establish a
+universal precondition.
+
+### 2. Model states and transitions
+
+Before coding, describe what can change without changing the answer, what
+would change it and how to tell the difference. Include already satisfied,
+in progress and indistinguishable states where applicable. For each blocking
+check, remove it mentally and name the exact wrong claim or effect now
+possible. Move it to the first decision that needs it. A layout hint may
+help find a target without being necessary to read its data.
+
+### 3. Design observations
+
+Compare sources by the facts they prove, coverage, freshness, cost and
+failure modes. Trace shared dependencies. Two readers that require the
+same panel detector lose coverage together. For ordered sources, define
+the primary attempt, the precise domain result that permits fallback and
+what the next source can establish. A fallback that finds occupancy cannot
+supply item identity. Keep order, transitions and attempts consistent in
+task, code, schemas, tests and output. Never switch sources on infrastructure
+failure or silently change modes.
+
+For visual features, compare signal variation with nearby distractors.
+Choose the measurement and search range from that comparison. Distinguish
+local changes such as glyph width from movement of the entire panel.
+Decide when to measure relative to a fresh anchor, when to reacquire and
+when clipping or ambiguity makes the result incomplete.
+
+### 4. Design control and recovery
+
+For each phase, observe current state, check for completion, choose the
+smallest necessary operation and observe its effect before deciding again.
+Omit input for reads. Map same-Rule children to results. Expose independent
+navigation when safe and keep steps requiring a parent's viewport internal.
+
+Specify separate sample and command budgets, total deadline and stop
+conditions. Distinguish never sent, possibly sent and verified effects.
+A delayed sale can warrant another read without authorizing another click.
+Do not retry a launcher because a child may resample internally. Preserve
+verified progress and mark omissions where supported. Invalidate dependent
+work when shared identity changes.
+
+Name the controller, transfer point, release, expiry, cancellation and
+compensation for each resource. Prevent parent cleanup from undoing child
+safety behavior. Preserve primary and cleanup errors. Identify who verifies
+application acceptance and the remaining user goal. Injection alone can
+prove only execution of an input primitive.
 
 For conflicts, apply [the ordered decision procedure](../../../Rules/AGENTS.md#resolve-conflicts-in-order).
 Check authorization and safety first, evidence and possible effects second,
@@ -160,6 +192,61 @@ Core owns bounded same-provider replay of read-only jobs for qualifying
 capture or broker failures. Never duplicate that replay in the package,
 branch on it, emit domain events for it or extend it to input commands.
 
+### 5. Validate robustness
+
+Use the applicable cases below through the real loader and calling path.
+Vary one factor at a time, then combine changes that occur together. Derive
+expected answers from the fixture's known state. Check both false rejection
+and false acceptance.
+
+- **Source independence.** With valid primary data, make the fallback hint
+  absent or misleading. Assert primary success and zero fallback calls.
+  Then force a declared domain miss and verify exact attempt order, reason
+  and result scope. Inject a terminal error and assert no fallback.
+- **Visual variation.** For pixel-sensitive decisions start with small
+  shifts in both directions on both axes, including one native pixel.
+  This probes sensitivity without imposing a universal tolerance.
+  Move content alone and with its anchors. Vary relevant glyphs, contrast
+  and edges. Test the supported boundary and a confusable target beyond it.
+  Compare semantic results and updated geometry. A stale viewport must
+  never authorize input. Test fresh localization separately, including a
+  newly clipped row.
+- **Transitions and composition.** Vary starting state and update timing.
+  Exercise repeated calls, target replacement, missing local data and loss
+  of shared identity. Assert retained results, omissions, terminal reasons
+  and command counts, including zero duplicate effects.
+
+### 6. Analyze failures
+
+Prefer the highest-level Action whose documented postcondition owns the goal.
+Trace the first divergence between prediction and observation through the
+caller and its children. Distinguish a source never attempted, a domain
+miss, a valid measurement rejected downstream and an unverified effect.
+When the evidence cannot distinguish these, add bounded diagnostics at
+that boundary before changing behavior.
+
+Reproduce the failure and vary the suspected cause independently. For
+example, compare a shifted list under old and freshly measured coordinates
+before widening a threshold. Check other paths sharing the failed assumption.
+Repair the owning layer and retain regression cases for the class of failure,
+including a nearby case that must still be rejected. Report related gaps
+outside the authorized scope.
+
+Classify the evidence before editing.
+
+- **environment** — wrong foreground, disconnected game, unavailable input
+  context, or platform health;
+- **capability contract** — absent Action, invalid schema, unsupported
+  lifecycle, or live catalog drift;
+- **Action implementation** — incorrect ROI, classifier, Gate, binding, control
+  law, timeout, cleanup, or compensation; or
+- **domain rejection** — the Action executed but the app rejected the effect.
+
+Repair only Action implementation and Rule-owned contract failures here. Do not
+widen a parent timeout, weaken a Gate, or manually finish the game workflow to
+hide a broken child. Hand generic runtime evidence to the runtime maintainer
+without modifying Core.
+
 ## Treat runtime workarounds as quarantined Rule behavior
 
 A Rule does not own a runtime defect, but an authorized workaround may protect a
@@ -177,27 +264,6 @@ Require every runtime workaround to be:
 Do not remove or rewrite an existing Action workaround during runtime
 maintenance. Remove it only in a separately authorized Rule task with focused
 tests and a repeat of the original live failure path.
-
-## Diagnose and repair the owning Action
-
-Prefer the highest-level Action whose documented postcondition owns the goal.
-Treat composites as dependency graphs: locate and test the lowest child whose
-postcondition failed before changing the parent.
-
-Classify evidence before editing:
-
-- **environment** — wrong foreground, disconnected game, unavailable input
-  context, or platform health;
-- **capability contract** — absent Action, invalid schema, unsupported
-  lifecycle, or live catalog drift;
-- **Action implementation** — incorrect ROI, classifier, Gate, binding, control
-  law, timeout, cleanup, or compensation; or
-- **domain rejection** — the Action executed but the app rejected the effect.
-
-Repair only Action implementation and Rule-owned contract failures here. Do not
-widen a parent timeout, weaken a Gate, or manually finish the game workflow to
-hide a broken child. Hand generic runtime evidence to the runtime maintainer
-without modifying Core.
 
 ## Invoke and validate live behavior
 
@@ -235,7 +301,8 @@ sampling to claim absence of a shorter-lived state.
 
 ## Validate and deploy at Rule scope
 
-Run the checks required by `Rules/AGENTS.md`, including real loader, schema,
+Run the applicable [robustness tests](#5-validate-robustness) and the checks
+required by `Rules/AGENTS.md`, including real loader, schema,
 static dependency and event checks. Pair each success test with a failure or
 boundary case. Where applicable vary the starting state, omit optional versus
 required evidence, exercise the final allowed sample and the first over budget,
