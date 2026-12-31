@@ -21,12 +21,45 @@ historical experiments. They are neither dependencies nor fallback options.
 - **Qwen4** chooses one operation directly from the current unmarked screen,
   the goal, the entire guide and available execution history. It can request
   a grid or magnified views before committing to an action. For a click it
-  locates the target from its own description and the same image. It checks
+  locates the target from its own description and the latest screen. It checks
   effects and decides when to stop.
 - **The Harness** captures frames, checks authorization and freshness,
   enforces budgets, dispatches foreground-bound input through WindowsAgent
   and records evidence. It can reject a proposal but cannot replace the
   target or decide that a visual goal has been met.
+
+## Required loop and acceptance
+
+Astra supplies one guide. Qwen4 owns the loop. At every inference boundary
+sample the latest verified frame, including after a visual tool. A frame
+is immutable for one request. Replace obsolete in-flight work by cancelling
+and draining it, then ask again on current evidence. Never splice pixels
+into running generation. Discard dependent proposals when their evidence
+changes. Preserve receipts, the objective and the guide. Neither advancing
+sequence numbers nor unrelated animation alone should starve inference.
+
+Qwen4 may request further views, act, wait, finish or hand off. No fixed
+READ or application-specific planner intervenes. Tell it what was actually
+sent, which requests were blocked and what remains unverified. A receipt
+is evidence of delivery only. Use a fresh observation to check effects.
+Astra checks the original goal after exit.
+
+Test the production episode path with these independent oracles:
+
+| Stimulus | Required evidence |
+|---|---|
+| Replace A by B during prefill in the same foreground | Cancel A before natural completion, drain, answer B, zero writes from A |
+| Same pixels at a higher sequence, or unrelated motion | Make progress and use the newest published image for the next request |
+| Change evidence between a crop and a decision or before dispatch | No stale tool results or old input, replan on the new state |
+| Loading completes while handing off | Reconsider on the changed screen |
+| Ask for a grid, another view and then an operation | Full guide at each decision, no hidden choice or arbitrary view count |
+| Wrong placement, delay or missing effect | Model sees the delivered endpoints and new screen, can correct, wait or hand off |
+| Change foreground A to B to A, STOP, uncertain write | Revoke stale work, respect cancellation, never replay uncertain input |
+| Claim success | Independent fresh proof followed by goal assessment |
+
+Use real Windows evidence for final acceptance. Score intended versus
+delivered actions, visible effects and the final state separately. Do not
+provide the grader's expected moves or labels to the executor.
 
 ## Windows capture boundary
 
@@ -41,6 +74,8 @@ The Python experiment still uses its capture helper. Reaction continues to
 use the separate 1 Hz tap.
 
 ## Resident inference
+
+The implementation notes below describe the original P2/P3 baseline. The required loop above governs changes.
 
 The Go [runtime](../../cmd/qwen4-runtime) owns one local JSON-lines connection,
 one Evidence reader or offline fixture root, one MLX C++ vision worker and
