@@ -115,7 +115,7 @@ func TestPrivateEpisodeDocument(t *testing.T) {
 		{"no input quota", with(live, `"actions":1,`, ""), true, true},
 		{"trailing value", watchEpisode + "{}", false, false},
 		{"invalid UTF8", with(watchEpisode, "Inspect", "\xff"), false, false},
-		{"oversized document", watchEpisode + strings.Repeat(" ", 65536), false, false},
+		{"whitespace does not consume model context", watchEpisode + strings.Repeat(" ", 65536), false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tc.src), 0600); err != nil {

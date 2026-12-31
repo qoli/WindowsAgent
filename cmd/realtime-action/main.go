@@ -71,7 +71,7 @@ func load(path string, input bool) (realtime.Config, error) {
 		return c, realtime.ErrTask
 	}
 	st, err := os.Stat(path)
-	if err != nil || !st.Mode().IsRegular() || st.Size() > 64<<10 {
+	if err != nil || !st.Mode().IsRegular() {
 		return c, realtime.ErrTask
 	}
 	f, err := os.Open(path)
@@ -79,8 +79,8 @@ func load(path string, input bool) (realtime.Config, error) {
 		return c, realtime.ErrTask
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, (64<<10)+1))
-	if err != nil || len(data) > 64<<10 || !utf8.Valid(data) || strictjson.Validate(data) != nil {
+	data, err := io.ReadAll(f)
+	if err != nil || !utf8.Valid(data) || strictjson.Validate(data) != nil {
 		return c, realtime.ErrTask
 	}
 	d := json.NewDecoder(bytes.NewReader(data))

@@ -43,8 +43,8 @@ Each decision uses the latest screenshot, the complete guide (including
 the first line) and available execution history. Newlines preserve formatting.
 There is no mandatory read request. Qwen4 may request ZOOM or GRID before
 choosing an action. Live inference uses the
-native token context, including the image and output allowance. The episode
-file can contain up to 64 KiB. The offline check cannot predict the size of a
+native token context, including the image and output allowance.
+The offline check cannot predict the size of a
 future reading.
 Use exact field names and omit unused optional constraints. Duplicate,
 unknown, null and incomplete fields are errors.
