@@ -65,12 +65,62 @@ def audit_inspect(s, i, cell):
     result = action.call(id="poe2/gear-copy",inputs=dict(point,modifier=s["modifier"]))
     if result["status"] != "FRESH":
         return "NO_UPDATE"
+    audit_record(s, cell, w, h, area, result)
+    return None
+
+def audit_record(s, cell, w, h, area, result):
     kind,rarity,name = result["fields"]
     s["items"].append(dict(cell,width=w,height=h,itemClass=kind,rarity=rarity,name=name,
                            sections=result["sections"],fingerprint=result["fingerprint"]))
     for j in area:
-        s["used"][j] = True
-    return None
+        s["used"][j] = result["fingerprint"]
+
+def audit_reviewed_plan(cells, items):
+    plan, reserved, shapes = {}, {}, {}
+    for item in items:
+        row,col = item["inventoryRow"]-1,item["inventoryColumn"]-1
+        w,h = item["width"],item["height"]
+        area = bag_area(cells,row,col,w,h)
+        if not area or any([cells[i]!="OCCUPIED" for i in area]):
+            fail("AUDIT_REVIEWED_CELLS R%dC%d" % (row+1,col+1))
+        if any([i in reserved for i in area]):
+            fail("AUDIT_REVIEWED_OVERLAP")
+        if shapes.setdefault(item["fingerprint"],(w,h)) != (w,h):
+            fail("AUDIT_REVIEWED_SHAPE")
+        plan[area[0]] = (item,area)
+        for i in area:
+            reserved[i] = True
+    return plan
+
+def audit_reviewed(s, cell, item, area):
+    if any([i in s["used"] for i in area]):
+        fail("AUDIT_REVIEWED_OVERLAP")
+    first = None
+    for i in ([area[0],area[-1]] if len(area)>1 else [area[0]]):
+        row,col = i//12,i%12
+        point = dict(expectedProcessId=s["pid"],x=AUDIT_X[col],y=AUDIT_Y[row])
+        audit_event(s,"HOVER",i+1)
+        moved = action.call(id="poe2/inventory-move",inputs=point)
+        if (moved["observedX"],moved["observedY"]) != (point["x"],point["y"]):
+            fail("AUDIT_REVIEWED_CURSOR R%dC%d" % (row+1,col+1))
+        task.sleep(milliseconds=160)
+        audit_event(s,"COPY",i+1)
+        result = action.call(id="poe2/gear-copy",inputs=dict(point,modifier=s["modifier"]))
+        if result["status"]!="FRESH" or result["fingerprint"]!=item["fingerprint"]:
+            fail("AUDIT_REVIEWED_IDENTITY R%dC%d" % (row+1,col+1))
+        if first == None:
+            first = result
+    audit_record(s,cell,item["width"],item["height"],area,first)
+
+def audit_reviewed_edges(s, plan):
+    # Resolve all touching objects before certifying a reviewed boundary.
+    for item,area in plan.values():
+        for i in area:
+            for j in [i-12,i+12,i-1,i+1]:
+                if j<0 or j>=60 or abs(j%12-i%12)>1 or j in area or s["cells"][j]=="EMPTY":
+                    continue
+                if j not in s["used"] or s["used"][j]==item["fingerprint"]:
+                    fail("AUDIT_REVIEWED_NEIGHBOR R%dC%d" % (j//12+1,j%12+1))
 
 def audit_backpack(args, after=""):
     pid = args["expectedProcessId"]
@@ -81,14 +131,20 @@ def audit_backpack(args, after=""):
     audit_grid(s)
     action.on_failure(id="poe2/inventory-move",inputs=s["park"])
     s["cells"] = audit_board(s)
+    plan = audit_reviewed_plan(s["cells"],args.get("reviewedItems",[]))
     gaps = []
     for i,state in enumerate(s["cells"]):
+        if i in plan:
+            item,area = plan[i]
+            audit_reviewed(s,dict(inventoryRow=i//12+1, inventoryColumn=i%12+1),item,area)
+            continue
         if i in s["used"] or state == "EMPTY":
             continue
         cell = dict(inventoryRow=i//12+1, inventoryColumn=i%12+1)
         reason = audit_inspect(s,i,cell)
         if reason:
             gaps.append(dict(cell,reason=reason))
+    audit_reviewed_edges(s,plan)
     audit_event(s,"VERIFY",60)
     if audit_board(s) != s["cells"]:
         fail("AUDIT_CHANGED")
