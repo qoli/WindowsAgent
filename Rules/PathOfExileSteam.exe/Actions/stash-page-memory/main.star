@@ -1,4 +1,5 @@
-# One reviewed visible UI path, no tree search.
+# Fixed memory paths. Only surface probes enforce ancestor visibility.
+SIDE_PATH = [22,2,0,0,0,0,1,11,0,0,0]
 PATH = [37, 2, 0, 0, 0, 1, 1, 0, 0, 0]
 STATE_REF = "48 39 2D ?? ?? ?? ?? 0F 85 ?? ?? ?? ?? B9 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B F8 48 89 44 24 50"
 
@@ -6,8 +7,8 @@ def require(ok, code):
     if not ok:
         job.fail(code="PAGE_" + code, message="Unverified personal stash observation")
 
-def ptr(n):
-    require(n >= 65536 and n < 0x7ffffffff000 and n % 8 == 0, "POINTER")
+def ptr(n, code="POINTER"):
+    require(n >= 65536 and n < 0x7ffffffff000 and n % 8 == 0, code)
     return n
 
 def batch(fields):
@@ -58,7 +59,7 @@ def state_slot(module):
     require(slot >= base and slot+8 <= base+size, "STATE_SLOT")
     return slot
 
-def container(slot, path, probe=False):
+def container(slot, path, probe=False, optional=False):
     game = pointer(slot)
     active = pointer(game+16)
     state = pointer(active)
@@ -66,40 +67,51 @@ def container(slot, path, probe=False):
     chain = [game, active, state]
     for depth, index in enumerate(path + [None]):
         require(node not in chain, "CYCLE")
-        own, flags = batch([(node+8, "pointer"), (node+360, "u32")])
+        own = batch([(node+8, "pointer")])[0]
+        if probe:
+            flags = batch([(node+360,"u32")])[0]
         require(own == node, "SELF_D%d" % depth)
         if probe and (not (flags & 2048) or index == None):
             # Do not even read child bounds under a hidden panel.
             return chain+[node], bool(flags & 2048)
-        require(flags & 2048, "HIDDEN_D%d" % depth)
         first, end = batch([(node+16, "pointer"), (node+24, "pointer")])
         chain.extend([node, first, end])
         if index == None and first == 0 and end == 0:
             return chain, []
+        if optional and first == 0 and end == 0:
+            return chain,None
         if probe == "BAG" and first == 0 and end == 0:
             return chain,False
-        count = (ptr(end)-ptr(first))//8
+        code="POINTER_VECTOR_%d_D%d"%(path[0],depth)
+        count = (ptr(end,code)-ptr(first,code))//8
         require(count >= 0 and count <= (576 if index == None else 1024), "VECTOR")
         if index == None:
             nodes = batch([(first+i*8, "pointer") for i in range(count)])
-            require(len({ptr(x): True for x in nodes}) == count, "DUPLICATE")
+            require(len({ptr(x,"POINTER_NODE_%d"%path[0]): True for x in nodes}) == count, "DUPLICATE")
             return chain, nodes
+        if optional and index>=count:
+            return chain,None
         if path in [PATH,PATH[:8]] and depth == 7:
             # The parent keeps a child per opened page. Read visibility only,
             # never child vectors or items of an inactive page.
             require(count >= 1 and count <= 24, "PAGE_WINDOWS")
             pages = batch([(first+i*8,"pointer") for i in range(count)])
-            flags = batch([(ptr(page)+360,"u32") for page in pages])
+            flags = batch([(ptr(page,"POINTER_PAGE")+360,"u32") for page in pages])
             active_pages = [p for p,v in zip(pages,flags) if v & 2048]
             if probe and not active_pages:
                 return chain,False
+            if not probe and count == 1:
+                active_pages = pages
             require(len(active_pages) == 1, "VISIBLE_WINDOWS_%d_OF_%d" % (len(active_pages),count))
             node = active_pages[0]
             continue
         if probe=="BAG" and index>=count:
             return chain,False
         require(index < count, "PATH_INDEX_D%d" % depth)
-        node = pointer(first+index*8)
+        child = batch([(first+index*8,"pointer")])[0]
+        if optional and not child:
+            return chain,None
+        node = ptr(child,"POINTER_CHILD_%d_D%d"%(path[0],depth))
 
 BAG_PATH = [36,5,39]
 SIDE_BAG_PATH = [22,2,1,0,0,0,0,2]
@@ -119,15 +131,47 @@ def visible_bag(slot):
         require(frames==[[10,10,953,409],[10,10,933,389]],"BAG_FRAME")
     return paths[i],evidence
 
-def observe(slot, path):
-    chain, nodes = container(slot, path)
-    checks = batch([(p+off, kind) for p in nodes for off,kind in [(8,"pointer"),(360,"u32")]])
-    for i,p in enumerate(nodes):
-        require(checks[2*i] == p, "SELF")
-    visible = [p for i,p in enumerate(nodes) if checks[2*i+1] & 2048]
+def item_container(slot, path):
+    if path not in [PATH, PATH[:8], BAG_PATH]:
+        chain,nodes=container(slot,path)
+        return path,chain,nodes
+    side = SIDE_BAG_PATH if path==BAG_PATH else SIDE_PATH[:9] if path==PATH[:8] else SIDE_PATH
+    records = [container(slot,p,optional=True) for p in [path,side]]
+    candidates = [i for i,(_,nodes) in enumerate(records) if nodes!=None]
+    if len(candidates)==2:
+        # Compare layout roots only when both have a complete path.
+        hints=batch([(records[i][0][6]+360,"u32") for i in candidates])
+        marked=[i for i,f in enumerate(hints) if f&2048]
+        if len(marked)==1:
+            candidates=marked
+        else:
+            populated=[i for i in candidates if records[i][1]]
+            if len(populated)==1:
+                candidates=populated
+    require(len(candidates)<=1,"BAG_AMBIGUOUS" if path==BAG_PATH else "STASH_AMBIGUOUS")
+    if not candidates:
+        return None,records,[]
+    i=candidates[0]
+    chain,nodes=records[i]
+    if i and path==BAG_PATH:
+        frames=special_boxes([chain[-6],chain[-3]]).values()
+        require(frames==[[10,10,953,409],[10,10,933,389]],"BAG_FRAME")
+    return side if i else path,records,nodes
+
+def observe(slot, path, inspect_focus):
+    selected, chain, nodes = item_container(slot, path)
+    own = batch([(p+8,"pointer") for p in nodes])
+    require(own == nodes, "SELF")
     fields = [(256,"f32"),(260,"f32"),(624,"f32"),(628,"f32"),(1248,"pointer")]
-    raw = batch([(p+off, kind) for p in visible for off,kind in fields])
-    return chain, nodes, visible, [raw[i:i+5] for i in range(0,len(raw),5)]
+    raw = batch([(p+off, kind) for p in nodes for off,kind in fields])
+    rows=[raw[i:i+5] for i in range(0,len(raw),5)]
+    # Empty and selection placeholders are grid children too. Retain them
+    # in the consistency fence, never treat them as inventory entities.
+    focus=None
+    if inspect_focus and nodes:
+        grid=chain[1 if selected in [SIDE_PATH,SIDE_BAG_PATH] else 0][0][-3]
+        focus=batch([(grid+832,"pointer")])[0]
+    return chain, selected, nodes, rows, focus
 
 def units(value, unit, axis, index):
     scaled = value/unit
@@ -138,12 +182,12 @@ def units(value, unit, axis, index):
 
 def metadata(entities):
     details = batch([(e+8,"pointer") for e in entities])
-    headers = batch([(ptr(d)+off,"pointer") for d in details for off in [8,24]])
+    headers = batch([(ptr(d,"POINTER_DETAILS")+off,"pointer") for d in details for off in [8,24]])
     fields = []
     for i in range(0,len(headers),2):
         p,n = headers[i:i+2]
         require(n >= 16 and n <= 200, "KEY_LENGTH")
-        fields.append((ptr(p),2*n))
+        fields.append((ptr(p,"POINTER_KEY"),2*n))
     keys = []
     for i, data in enumerate(batch(fields)):
         require(len(data) == fields[i][1]*2, "KEY_SIZE")
@@ -497,7 +541,7 @@ def item_tip_evidence(lines,base):
     stats={v:True for v in lines if len(v)>2 and v[0] in "+-" and v[1].isdigit()}
     return len(stats)>=2
 
-def special_children(nodes):
+def special_children(nodes, select=False):
     spans = batch([(p+off,"pointer") for p in nodes for off in [16,24]])
     reads, owners = [], []
     result = {p:[] for p in nodes}
@@ -511,9 +555,13 @@ def special_children(nodes):
             owners.append((p,j))
     require(len(reads)<=1200,"SPECIAL_LIMIT")
     children = batch(reads)
+    if not select:
+        for (p,j),c in zip(owners,children):
+            result[p].append((j,ptr(c)))
+        return result
     flags = batch([(ptr(c)+360,"u32") for c in children])
     for (p,j),c,f in zip(owners,children,flags):
-        if f & 2048:
+        if len(owners)==1 or f & 2048:
             result[p].append((j,c))
     return result
 
@@ -590,13 +638,13 @@ def special_counters(bar):
 def special_grid(root,kind):
     if kind=="WAYSTONES":
         parent=special_walk(root,[1])
-        group,node=special_one(special_children([parent])[parent])
+        group,node=special_one(special_children([parent],select=True)[parent])
         deck=special_walk(node,[0,1])
     else:
         bar=special_walk(root,[2])
         group=-1
         deck=special_walk(root,[0,0,1])
-    page,node=special_one(special_children([deck])[deck])
+    page,node=special_one(special_children([deck],select=True)[deck])
     grid=special_walk(node,[0])
     if kind=="FRAGMENTS":
         grid=special_walk(grid,[0])
@@ -667,8 +715,8 @@ def special_gems(root,window):
     return coords,dict(visibleRows=len(ys),levels=levels,continuations=[j>0 for _,_,j in selected])
 
 def special_view(slot,kind,section,window):
-    chain,nodes=container(slot,PATH[:8])
-    require(nodes and batch([(nodes[0]+360,"u32")])[0]&2048,"SPECIAL_ROOT")
+    _,chain,nodes=item_container(slot,PATH[:8])
+    require(nodes,"SPECIAL_ROOT")
     root=nodes[0]
     require(special_boxes([root])[root][2:]==([933,933] if kind=="GEMS_VISIBLE" else [936,936]),"SPECIAL_LAYOUT")
     if kind=="GEMS_VISIBLE":
@@ -709,12 +757,17 @@ def special_tip(owner):
         return None
     require(ptr(last)>ptr(first) and last-first<=256,"TIP_VECTOR")
     tip=pointer(first)
-    own,back,flags=batch([(tip+8,"pointer"),(tip+184,"pointer"),(tip+360,"u32")])
-    if own!=tip or back!=owner or not flags&2048:
+    own,back=batch([(tip+8,"pointer"),(tip+184,"pointer")])
+    if own!=tip or back!=owner:
         return None
     return tip
 
 def special_lines(owner):
+    lines=read_lines(owner)
+    require(lines==read_lines(owner),"TIP_CHANGED")
+    return lines
+
+def read_lines(owner):
     tip=special_tip(owner)
     if not tip:
         return []
@@ -791,12 +844,14 @@ def main(ctx):
     unit,cols,rows = 1400.0/36,24,24
     if surface == "BACKPACK":
         path = BAG_PATH
-        if ctx.inputs.get("visibleBag"):
+        if ctx.inputs.get("visibleBag") and ctx.inputs.get("surfaceOnly"):
             path,proof=visible_bag(slot)
-            if not path:
-                require(visible_bag(slot)==(path,proof),"BAG_CHANGED")
-                return dict(processId=pid,status="NO_VISIBLE_ITEMS")
-        unit,cols,rows = (1400.0/18 if path==SIDE_BAG_PATH else 78.0),12,5
+            require(visible_bag(slot)==(path,proof),"BAG_CHANGED")
+            result=dict(processId=pid,status="SURFACE_VISIBLE" if path else "SURFACE_HIDDEN")
+            if path==SIDE_BAG_PATH:
+                result["sideBag"]=True
+            return result
+        unit,cols,rows = 78.0,12,5
     elif surface == "SHOP":
         path = [38,2,0,0,0,1,1,0,0,1,1,0,0,0]
         unit,cols,rows = 1400.0/18,12,12
@@ -807,23 +862,24 @@ def main(ctx):
         evidence=container(slot,route,True)
         require(evidence==container(slot,route,True),"SURFACE_CHANGED")
         return dict(processId=pid,status="SURFACE_VISIBLE" if evidence[1] else "SURFACE_HIDDEN")
-    before = observe(slot,path)
+    inspect_focus=ctx.inputs.get("inspectFocused",False)
+    before = observe(slot,path,inspect_focus)
+    if before[1]==SIDE_BAG_PATH:
+        unit=1400.0/18
     distinct = surface != "STASH" or layout != "AUTO"
     occupied, entities, items = {}, {}, []
     for j,(x,y,w,h,entity) in enumerate(before[3]):
+        if not entity:
+            continue
         if surface in ["BACKPACK","SHOP"]:
-            # A container-sized backdrop cannot be an item. Never skip an
-            # item-sized node with missing identity.
-            if entity == 0 and w >= cols*unit and h >= rows*unit and x <= 0 and y <= 0:
-                continue
-            if not entity or any([abs(v/unit-int(v/unit+0.5)) >= 0.125 for v in [x,y,w,h]]):
+            if any([abs(v/unit-int(v/unit+0.5)) >= 0.125 for v in [x,y,w,h]]):
                 shapes = [[int(max(-9999,min(9999,v/unit*100))) for v in r[:4]]+[bool(r[4])] for r in before[3][:8]]
                 job.fail(code="PAGE_GEOMETRY",message="Visible node %d of %d, bounds in hundredths and entity presence %s" % (j,len(before[3]),shapes))
         col,row,width,height = [units(v,unit,k,j) for k,v in zip(["x","y","w","h"],[x,y,w,h])]
         require(width > 0 and height > 0 and col+width <= cols and row+height <= rows, "EXTENT")
         if col%2 or row%2 or width%2 or height%2:
             distinct = True
-        require(ptr(entity) not in entities, "DUPLICATE_ENTITY")
+        require(ptr(entity,"POINTER_ENTITY_%d"%j) not in entities, "DUPLICATE_ENTITY")
         entities[entity] = True
         for r in range(row,row+height):
             for c in range(col,col+width):
@@ -837,25 +893,29 @@ def main(ctx):
     keys = metadata(entities.keys()) if distinct else []
     fields = item_fields(entities.keys(),keys) if distinct and ctx.inputs.get("details") else []
     evidence={}
-    if fields and ("quoteAt" in ctx.inputs or "inspectAt" in ctx.inputs):
+    if fields and (inspect_focus or "quoteAt" in ctx.inputs or "inspectAt" in ctx.inputs):
         owners={v[4]:p for v,p in zip(before[3],before[2]) if v[4]}
-        point=ctx.inputs.get("quoteAt",ctx.inputs.get("inspectAt"))
-        matched=[i for i,it in enumerate(items) if it["row"]==point["row"] and it["column"]==point["column"]]
-        require(len(matched)==1,"TIP_SLOT")
-        i=matched[0]
-        entity=entities.keys()[i]
-        if surface=="SHOP":
-            special_quote(owners[entity],fields[i])
+        if inspect_focus:
+            matched=[i for i,p in enumerate(owners.values()) if p==before[4]]
+            evidence["lines"]=[]
+            if matched:
+                it=items[matched[0]]
+                evidence["focusedAt"]=dict(row=it["row"],column=it["column"])
         else:
-            special_inspect(owners[entity],entity,fields[i],evidence)
-    require(observe(slot,path) == before, "CHANGED")
+            point=ctx.inputs.get("quoteAt",ctx.inputs.get("inspectAt"))
+            matched=[i for i,it in enumerate(items) if it["row"]==point["row"] and it["column"]==point["column"]]
+            require(len(matched)==1,"TIP_SLOT")
+        if matched:
+            i=matched[0]
+            entity=entities.keys()[i]
+            if surface=="SHOP":
+                special_quote(owners[entity],fields[i])
+            else:
+                special_inspect(owners[entity],entity,fields[i],evidence)
+    require(observe(slot,path,inspect_focus) == before, "CHANGED")
     if keys:
         require(metadata(entities.keys()) == keys, "METADATA_CHANGED")
-    if ctx.inputs.get("visibleBag"):
-        require(visible_bag(slot)==(path,proof),"BAG_CHANGED")
     if not items:
-        if path==SIDE_BAG_PATH:
-            return dict(processId=pid,status="NO_VISIBLE_ITEMS",sideBag=True)
         return dict(processId=pid,status="NO_VISIBLE_ITEMS")
     if not distinct:
         return dict(processId=pid,status="AMBIGUOUS_SCALE")

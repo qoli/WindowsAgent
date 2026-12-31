@@ -82,7 +82,7 @@ def main(ctx):
     surface = ctx.inputs.get("surface","STASH")
     args = {k:v for k,v in ctx.inputs.items() if k != "mode"}
     attempts = []
-    if args.get("layout","NORMAL") not in ["NORMAL","QUAD"] and (mode!="MEMORY_ONLY" or not args.get("details")):
+    if args.get("layout","NORMAL") not in ["NORMAL","QUAD"] and (mode not in ["MEMORY_ONLY","MEMORY_FIRST"] or not args.get("details")):
         fail("PAGE_SPECIAL_MODE")
     if mode != "SCREEN_ONLY":
         m = action.call(id="poe2/stash-page-memory",inputs=args)
@@ -102,17 +102,9 @@ def main(ctx):
             if not args.get("details"):
                 gaps.extend(["baseName","rarity","itemLevel","identification","affixes","rolls","stackCount"])
             return dict(m,source="process-memory",attempts=attempts,geometry=geometry,surface=surface,missing=gaps)
-        if m.get("sideBag"):
-            if not args.get("visibleBag") or status!="NO_VISIBLE_ITEMS":
-                fail("PAGE_BAG_BINDING")
-            if mode!="MEMORY_ONLY":
-                patch=patch_screen(pid,surface,"SIDE_BAG",attempts)
-                after=action.call(id="poe2/stash-page-memory",inputs=args)
-                if after!=m:
-                    fail("PAGE_BAG_CHANGED")
-                return patch
-            m={k:v for k,v in m.items() if k!="sideBag"}
-        if mode == "MEMORY_ONLY":
+        # A memory miss is not an empty inventory. Grid confirmation belongs
+        # to an explicitly requested operation, never a passive item read.
+        if mode != "MEMORY_THEN_GRID":
             return dict(m,source="process-memory",attempts=attempts)
     if args.get("details") or surface != "STASH" or "layout" in args:
         return patch_screen(pid,surface,args.get("layout"),attempts)

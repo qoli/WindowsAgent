@@ -74,7 +74,7 @@ def live_items(s,surface,item):
     bag=surface=="BACKPACK"
     if not bag:
         args["layout"]=item["layout"]
-    view=action.call(id="poe2/stash-page-read",inputs=args)
+    view=action.call(id="poe2/stash-page-read",inputs=dict(args,mode="MEMORY_THEN_GRID"))
     if view["processId"]!=s["pid"] or view.get("surface")!=surface:
         fail("MERCHANT_MEMORY_BINDING")
     if view["source"]=="resident-wgc":

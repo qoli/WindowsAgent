@@ -6,6 +6,49 @@
     "expectedProcessId"
   ],
   "properties": {
+    "inspectFocused": {
+      "const": true
+    },
+    "quoteAt": {
+      "type": "object",
+      "required": [
+        "row",
+        "column"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "row": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        }
+      }
+    },
+    "inspectAt": {
+      "type": "object",
+      "required": [
+        "row",
+        "column"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "row": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        }
+      }
+    },
     "visibleBag": {"const": true},
     "expectedProcessId": {
       "type": "integer",
@@ -15,6 +58,7 @@
     "mode": {
       "enum": [
         "MEMORY_FIRST",
+        "MEMORY_THEN_GRID",
         "SCREEN_ONLY",
         "MEMORY_ONLY"
       ]
@@ -46,9 +90,116 @@
     }
   },
   "dependentSchemas": {
+    "inspectFocused": {
+      "required": [
+        "surface",
+        "details"
+      ],
+      "properties": {
+        "surface": {
+          "enum": [
+            "STASH",
+            "BACKPACK"
+          ]
+        },
+        "layout": {
+          "enum": [
+            "QUAD",
+            "NORMAL"
+          ]
+        },
+        "inspectAt": false,
+        "quoteAt": false,
+        "section": false,
+        "window": false,
+        "surfaceOnly": false,
+        "mode": {
+          "enum": [
+            "MEMORY_FIRST",
+            "MEMORY_ONLY"
+          ]
+        }
+      }
+    },
+    "quoteAt": {
+      "required": [
+        "surface",
+        "details"
+      ],
+      "properties": {
+        "surface": {
+          "const": "SHOP"
+        },
+        "mode": {
+          "enum": [
+            "MEMORY_FIRST",
+            "MEMORY_ONLY"
+          ]
+        }
+      }
+    },
+    "inspectAt": {
+      "required": [
+        "surface",
+        "details"
+      ],
+      "oneOf": [
+        {
+          "properties": {
+            "surface": {
+              "const": "BACKPACK"
+            },
+            "layout": false,
+            "section": false
+          }
+        },
+        {
+          "required": [
+            "layout"
+          ],
+          "properties": {
+            "surface": {
+              "const": "STASH"
+            },
+            "layout": {
+              "enum": [
+                "NORMAL",
+                "QUAD"
+              ]
+            },
+            "section": false
+          }
+        },
+        {
+          "required": [
+            "layout",
+            "section"
+          ],
+          "properties": {
+            "surface": {
+              "const": "STASH"
+            },
+            "layout": {
+              "const": "FRAGMENTS"
+            },
+            "section": {
+              "const": 2
+            }
+          }
+        }
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "MEMORY_FIRST",
+            "MEMORY_ONLY"
+          ]
+        }
+      }
+    },
     "visibleBag": {
       "required": ["surface", "details"],
-      "properties": {"surface": {"const": "BACKPACK"}, "surfaceOnly": false, "inspectAt": false, "quoteAt": false, "section": false, "window": false}
+      "properties": {"surface": {"const": "BACKPACK"}, "surfaceOnly": false, "quoteAt": false, "section": false, "window": false}
     },
     "layout": {
       "properties": {

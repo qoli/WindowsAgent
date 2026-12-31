@@ -29,7 +29,7 @@ func syntheticPage(n int, fault string) *pageMemory {
 	b := pageBase
 	f := map[int]any{b: 0x5a4d, b + 60: 128, b + 128: 0x4550, b + 132: 0x8664, b + 134: 1, b + 148: 240,
 		b + 392: "2E74657874000000", b + 400: 4096, b + 404: 4096, b + 428: 0x20000000,
-		b + 8192: 0x200000, 0x200010: 0x210000, 0x210000: 0x220000, 0x220308: 0x300000}
+		b + 8192: 0x200000, 0x200010: 0x210000, 0x210000: 0x220000, 0x220308: 0x300000, 0x400000 + 22*8: 0}
 	for i, idx := range []int{37, 2, 0, 0, 0, 1, 1, 0, 0, 0, -1} {
 		a := 0x300000 + i*4096
 		v := 0x400000 + i*8192
@@ -86,7 +86,7 @@ func syntheticPage(n int, fault string) *pageMemory {
 		f[0x301168] = 0
 	case "hidden":
 		f[0x501168] = 0
-		delete(f, 0x5014e0)
+		f[0x308168] = 0
 	case "size":
 		f[0x500270] = 0
 	case "key":
@@ -141,10 +141,13 @@ func (m *pageMemory) Call(_ context.Context, ns, op string, args pageMap) (any, 
 			if a == 0x102000 {
 				m.roots++
 			}
-			if m.fault == "changedkey" && m.roots == 2 && a == 0x800200 {
+			if m.fault == "focus-changed" && m.roots == 4 && a == 0x707340 {
+				v = 0
+			}
+			if m.fault == "changedkey" && m.roots == 4 && a == 0x800200 {
 				v = strings.Replace(v.(string), "4500", "4600", 1)
 			}
-			if m.fault == "moved" && m.roots == 2 && a == 0x500100 {
+			if m.fault == "moved" && m.roots == 4 && a == 0x500100 {
 				v = 0
 			}
 			size := map[string]int{"u16": 2, "u32": 4, "pointer": 8, "f32": 4}[req["type"].(string)]
@@ -216,9 +219,9 @@ func TestPOE2StashPageRead(t *testing.T) {
 		}
 	}
 	failureCodes := map[string]string{
-		"two": "PAGE_VISIBLE_WINDOWS_2_OF_2", "root": "PAGE_HIDDEN_D0", "changedkey": "PAGE_METADATA_CHANGED", "oversize": "PAGE_VECTOR", "bad-list": "PAGE_POINTER", "budget": "MEMORY_LIMIT", "permission": "DENIED",
+		"two": "PAGE_VISIBLE_WINDOWS_2_OF_2", "changedkey": "PAGE_METADATA_CHANGED", "oversize": "PAGE_VECTOR", "bad-list": "PAGE_POINTER", "budget": "MEMORY_LIMIT", "permission": "DENIED",
 		"pid": "PAGE_PID", "ambiguous": "PAGE_AMBIGUOUS", "truncated": "PAGE_SHORT_BATCH", "overlap": "PAGE_OVERLAP",
-		"duplicate": "PAGE_DUPLICATE_ENTITY", "ancestor": "PAGE_HIDDEN_D1", "size": "PAGE_EXTENT", "moved": "PAGE_CHANGED",
+		"duplicate": "PAGE_DUPLICATE_ENTITY", "size": "PAGE_EXTENT", "moved": "PAGE_CHANGED",
 		"key": "PAGE_KEY_LENGTH", "switch": "PAGE_BINDING", "stale": "PAGE_TIME",
 	}
 	for _, tc := range []struct {
@@ -229,19 +232,19 @@ func TestPOE2StashPageRead(t *testing.T) {
 		{"full", "MEMORY_ONLY", "PARTIAL_ITEMS", 576},
 		{"hidden", "", "PARTIAL_ITEMS", 2},
 		{"scale", "MEMORY_ONLY", "AMBIGUOUS_SCALE", 2},
-		{"empty", "", "OCCUPANCY_ONLY", 0},
-		{"signature", "", "OCCUPANCY_ONLY", 2},
+		{"empty", "MEMORY_THEN_GRID", "OCCUPANCY_ONLY", 0},
+		{"signature", "MEMORY_THEN_GRID", "OCCUPANCY_ONLY", 2},
 		{"normal", "SCREEN_ONLY", "OCCUPANCY_ONLY", 2},
 		{"empty", "MEMORY_ONLY", "NO_VISIBLE_ITEMS", 0},
 		{"switch", "SCREEN_ONLY", "", 2},
 		{"stale", "SCREEN_ONLY", "", 2},
-		{"root", "", "", 2}, {"changedkey", "", "", 2}, {"oversize", "", "", 2}, {"budget", "", "", 2}, {"scale", "", "OCCUPANCY_ONLY", 2}, {"pid", "", "", 2},
+		{"root", "", "PARTIAL_ITEMS", 2}, {"changedkey", "", "", 2}, {"oversize", "", "", 2}, {"budget", "", "", 2}, {"scale", "MEMORY_THEN_GRID", "OCCUPANCY_ONLY", 2}, {"pid", "", "", 2},
 		{"ambiguous", "", "", 2},
 		{"permission", "", "", 2},
 		{"truncated", "", "", 2},
 		{"overlap", "", "", 2},
 		{"duplicate", "", "", 2},
-		{"ancestor", "", "", 2},
+		{"ancestor", "", "PARTIAL_ITEMS", 2},
 		{"size", "", "", 2},
 		{"moved", "", "", 2},
 		{"key", "", "", 2},
@@ -283,10 +286,8 @@ func TestPOE2StashPageRead(t *testing.T) {
 				}
 				items := out["items"].([]any)
 				want := tc.n
-				if tc.fault == "hidden" {
-					want--
-				}
-				if len(items) != want || c.memory.roots != 2 {
+
+				if len(items) != want || c.memory.roots != 4 {
 					t.Fatal(len(items), c.memory.roots)
 				}
 				for i, it := range items {
@@ -761,8 +762,9 @@ func syntheticBag(keyboard, side bool) *pageMemory {
 			n := 0x600000 + i*0x100000 + j*4096
 			f[v+index*8], f[n+8], f[n+360] = n, n, 0
 			if !(i == 0 && keyboard || i == 1 && side) {
+				f[n+16], f[n+24] = 0, 0
 				break
-			} // no readable child bounds
+			}
 			v = n + 0x50000
 			f[n+360], f[n+16] = 2048, v
 			if j+1 < len(path) {
@@ -799,7 +801,7 @@ func TestReadVisibleBackpack(t *testing.T) {
 		k, s bool
 		want string
 	}{
-		{"keyboard", true, false, "PARTIAL_ITEMS"}, {"side", false, true, "PARTIAL_ITEMS"}, {"absent", false, true, "PARTIAL_ITEMS"}, {"hidden", false, false, "NO_VISIBLE_ITEMS"}, {"both", true, true, "PAGE_BAG_AMBIGUOUS"}, {"wrong", false, true, "PAGE_BAG_FRAME"}, {"legacy", false, true, "PAGE_HIDDEN_D1"},
+		{"keyboard", true, false, "PARTIAL_ITEMS"}, {"side", false, true, "PARTIAL_ITEMS"}, {"absent", false, true, "PARTIAL_ITEMS"}, {"hidden", false, false, "NO_VISIBLE_ITEMS"}, {"both", true, true, "PAGE_BAG_AMBIGUOUS"}, {"wrong", false, true, "PAGE_BAG_FRAME"}, {"legacy", false, true, "PARTIAL_ITEMS"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := syntheticBag(tc.k, tc.s)
@@ -825,32 +827,7 @@ func TestReadVisibleBackpack(t *testing.T) {
 	}
 }
 
-type bagPatchCaller struct {
-	*pageCaller
-	changed bool
-}
-
-func (c *bagPatchCaller) Call(ctx context.Context, id string, q pageMap) (json.RawMessage, error) {
-	if id == "poe2/stash-page-memory" {
-		if c.changed && len(c.ids) > 0 {
-			c.memory.fields[0x500168] = 2048
-		}
-		return c.pageCaller.Call(ctx, id, q)
-	}
-	c.ids = append(c.ids, id)
-	ts := fmt.Sprintf("2026-01-01T00:00:%02dZ", len(c.ids))
-	switch id {
-	case "poe2/inventory-grid":
-		return json.Marshal(pageMap{"processId": 42, "rail": "NONE", "capturedAt": ts})
-	case "poe2/stash-grid":
-		if q["patchLayout"] == "SIDE_BAG" {
-			return json.Marshal(pageMap{"processId": 42, "patchLayout": "SIDE_BAG", "startRow": 0, "votes": make([]int, 60), "states": strings.Repeat("U", 60), "times": []string{ts}, "source": "resident-wgc"})
-		}
-	}
-	return nil, fmt.Errorf("unexpected %s", id)
-}
-
-func TestVisibleBackpackPatchGuard(t *testing.T) {
+func TestPassiveItemReadsNeverCheckKeyboard(t *testing.T) {
 	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
 	p, err := Load(filepath.Join(root, "stash-page-read"))
 	if err != nil {
@@ -860,14 +837,61 @@ func TestVisibleBackpackPatchGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, changed := range []bool{false, true} {
-		m := syntheticBag(false, true)
-		m.fields[0x500168] = 0
-		c := &bagPatchCaller{&pageCaller{memory: m, pkg: pkg}, changed}
-		q := pageMap{"expectedProcessId": 42, "surface": "BACKPACK", "details": true, "visibleBag": true}
-		raw, err := (Runner{}).Run(context.Background(), p, q, c, &fixtureReporter{})
-		if len(c.ids) != 5 || changed && !strings.Contains(fmt.Sprint(err), "PAGE_BAG_CHANGED") || !changed && (err != nil || !strings.Contains(string(raw), strings.Repeat("U", 60))) {
-			t.Fatal(string(raw), err, c.ids)
-		}
+	for _, test := range []string{"empty", "signature", "tooltip", "owner", "side", "focus", "missing-focus", "focus-changed", "placeholder"} {
+		t.Run(test, func(t *testing.T) {
+			m := syntheticBag(false, true)
+			f := m.fields
+			f[0x700168], f[0x500168] = 0, 0
+			q := pageMap{"expectedProcessId": 42, "surface": "BACKPACK", "details": true}
+			want := "PARTIAL_ITEMS"
+			switch test {
+			case "empty":
+				f[0x707018] = f[0x707010]
+				want = "NO_VISIBLE_ITEMS"
+			case "signature":
+				m.fault = "signature"
+				want = "NO_SIGNATURE"
+			case "placeholder":
+				f[0x5004e0] = 0
+				want = "NO_VISIBLE_ITEMS"
+			case "tooltip", "owner", "focus", "missing-focus", "focus-changed":
+				q["inspectAt"] = pageMap{"row": 1, "column": 11}
+				f[0x500120], f[0x500128], f[0x650000] = 0x650000, 0x650008, 0x660000
+				f[0x660008], f[0x6600b8] = 0x660000, 0x500000
+				f[0x660010], f[0x660018] = 0, 0
+				f[0x660358], f[0x660368], f[0x660370] = "42006F0077000000", 3, 7
+				want = `"lines":["Bow"]`
+				if strings.Contains(test, "focus") {
+					delete(q, "inspectAt")
+					q["inspectFocused"] = true
+					f[0x707340] = 0x500000
+					if test == "missing-focus" {
+						f[0x707340] = 0x501000
+						want = `"lines":[]`
+					}
+					if test == "focus-changed" {
+						m.fault = test
+					}
+				}
+				if test == "owner" {
+					f[0x6600b8] = 0x501000
+					want = `"lines":[]`
+				}
+			}
+			c := &pageCaller{memory: m, pkg: pkg}
+			raw, err := (Runner{}).Run(context.Background(), p, q, c, &fixtureReporter{})
+			if test == "focus-changed" {
+				if err == nil || !strings.Contains(err.Error(), "PAGE_CHANGED") || len(c.ids) != 1 {
+					t.Fatal(err, c.ids)
+				}
+				return
+			}
+			if test == "focus" && !strings.Contains(string(raw), `"focusedAt"`) {
+				t.Fatal(string(raw), err)
+			}
+			if err != nil || !strings.Contains(string(raw), want) || fmt.Sprint(c.ids) != "[poe2/stash-page-memory]" {
+				t.Fatal(string(raw), err, c.ids)
+			}
+		})
 	}
 }

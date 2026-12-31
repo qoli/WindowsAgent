@@ -1,19 +1,35 @@
-# Observe the currently visible stash page
+# Observe the item container or tooltip from memory
 
 Finite read-only observation. Supply expectedProcessId and optionally mode
-MEMORY_FIRST (default), MEMORY_ONLY or SCREEN_ONLY. The host binds the
+MEMORY_FIRST (default), MEMORY_ONLY, MEMORY_THEN_GRID or SCREEN_ONLY. The host binds the
 foreground Steam executable and Rule. No navigation, user input, clipboard,
 OCR, polling or file access. Read-only use within snapshot. No transfer authority.
 
-In either memory mode call only stash-page-memory first. PARTIAL_ITEMS means
-stable visible item rectangles on the reviewed personal stash UI path with
+In every memory mode call only stash-page-memory first. PARTIAL_ITEMS means
+stable bound item rectangles on the reviewed personal stash UI path with
 the requested geometry. No WGC or pixel check. No page name, ordinal, tab count,
 ownership or complete inventory is inferred from that path. Inventory metadata
 keys are untranslated. See missing for unavailable details. Missing fields
 never select another source. Stable endpoints do not exclude a switch away and
 back between reads. This diagnostic must not authorize a transfer.
 
-MEMORY_ONLY reports a domain miss directly. MEMORY_FIRST can advance only on
+MEMORY_FIRST and MEMORY_ONLY report a domain miss directly. No mode switch,
+pixel check or input is required. Memory may retain inactive containers.
+For the focused item use inspectFocused=true, details=true and surface
+BACKPACK or STASH. Use NORMAL or QUAD for a known STASH layout. Automatic scale can return AMBIGUOUS_SCALE. For example, use
+`{"expectedProcessId":42,"surface":"STASH","layout":"QUAD","details":true,"inspectFocused":true}`
+with the current foreground PID. The result can include focusedAt and lines.
+An absent match returns no focusedAt and an empty lines array on an item
+result. Focus is measured from the grid, never inferred from the number of
+attached tooltips. Raw lines can include alternate or inactive labels.
+
+Use inspectAt with a one-based item origin, details=true and surface BACKPACK
+or STASH (NORMAL, QUAD or FRAGMENTS section 2). The returned lines belong
+to that owner. They do not establish which tooltip is currently displayed.
+Use quoteAt on SHOP for price evidence. Neither accepts a screen mode.
+
+Only operations needing occupancy verification opt into MEMORY_THEN_GRID.
+It can advance only on
 NO_SIGNATURE, NO_VISIBLE_ITEMS or AMBIGUOUS_SCALE (no unit distinguishing
 12-column from 24-column coordinates). No catching child errors. Permission,
 protocol, budget, process and structural failures always terminate. Attempts
@@ -30,8 +46,9 @@ never an item list or a claim of zero items. Other layouts fail explicitly.
 
 Use surface STASH, SHOP or BACKPACK with details=true. For STASH only, layout may be supplied by the existing navigation owner. A successful memory result has no visual dependencies. Read missing per item. A screen fallback on this interface uses guarded native 6×6 centres and reports states and vote counts only. SHOP requires the open merchant panel, BACKPACK the keyboard inventory rail. The original compact screen interface remains available when surface and details are omitted.
 
-Fixed and grouped special layouts require MEMORY_ONLY and details=true.
+Fixed and grouped special layouts require MEMORY_ONLY or MEMORY_FIRST with details=true.
 Return special slot or page evidence. Gems require a validated scroll sequence
 owned by snapshot and are not a public standalone layout.
 
-visibleBag selects the read-only visible backpack contract. A successful memory result is final. A side container with no visible items can supply only occupancy through the corresponding 6x6 patches, bracketed by source checks. Absence of a verified surface is never proof of an empty bag. Operation-bound requests retain their original profile.
+Backpack reads automatically consider both layouts. visibleBag remains
+accepted for compatibility. A missing surface never proves an empty bag.

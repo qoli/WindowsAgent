@@ -79,7 +79,7 @@ def quick_grid(s,source,positioned=False):
             fail("LIST_MEMORY_IDENTITY")
         g=dict(observed,surface="BACKPACK",source="process-memory",geometry="12x5")
     else:
-        g=action.call(id="poe2/stash-page-read",inputs=args)
+        g=action.call(id="poe2/stash-page-read",inputs=dict(args,mode="MEMORY_THEN_GRID"))
     deadline()
     if g["processId"]!=s["pid"] or g["surface"]!="BACKPACK":
         fail("LIST_BAG_BINDING")
@@ -387,7 +387,7 @@ def visible_shop(pid,prices):
     view=action.call(id="poe2/stash-page-read",inputs=args)
     if view["processId"]!=pid or view.get("surface")!="SHOP":
         fail("VISIBLE_CONTENT_BINDING")
-    if not prices or view["source"]!="process-memory":
+    if not prices or view["source"]!="process-memory" or view["status"]!="PARTIAL_ITEMS":
         return view
     # The shop's asking price only becomes visible in its own tooltip.
     # Never read through an inactive tooltip, click, or copy an item.

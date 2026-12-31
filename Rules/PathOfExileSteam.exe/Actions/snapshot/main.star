@@ -671,7 +671,7 @@ def visible_inspect(pid,layout,items,page,coverage=None,deck=None):
 def visible_page(p, row, coverage=None):
     # Navigation owns the page. Enrich only unresolved modifier records.
     pid, layout = p["processId"], p["layout"]
-    view = action.call(id="poe2/stash-page-read",inputs=dict(expectedProcessId=pid, surface="STASH",layout=layout,details=True))
+    view = action.call(id="poe2/stash-page-read",inputs=dict(expectedProcessId=pid, surface="STASH",layout=layout,details=True,mode="MEMORY_THEN_GRID"))
     if view["processId"] != pid or view["surface"] != "STASH":
         fail("SNAPSHOT_VISIBLE_BINDING")
     row.update(result="PARTIAL",source=view["source"],attempts=view["attempts"])

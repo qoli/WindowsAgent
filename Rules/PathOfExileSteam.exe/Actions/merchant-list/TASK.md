@@ -181,7 +181,7 @@ currency, unique shop page and modal guards remain required.
 ## Read visible content
 
 VISIBLE_CONTENT with expectedProcessId reads the open SHOP through
-stash-page-read. A domain miss can yield occupancy only. By default this
+stash-page-read. A domain miss returns memory status without a screen check. By default this
 does not move the cursor. Optional readPrices=true permits hover on the
 visible items and parking. Accept only an active owner-bound tooltip, one
 asking-price label, one integral amount and one supported currency. Stop on

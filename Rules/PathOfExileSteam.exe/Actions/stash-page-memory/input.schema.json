@@ -6,6 +6,9 @@
     "expectedProcessId"
   ],
   "properties": {
+    "inspectFocused": {
+      "const": true
+    },
     "visibleBag": {"const": true},
     "expectedProcessId": {
       "type": "integer",
@@ -119,9 +122,35 @@
     }
   },
   "dependentSchemas": {
+    "inspectFocused": {
+      "required": [
+        "surface",
+        "details"
+      ],
+      "properties": {
+        "surface": {
+          "enum": [
+            "STASH",
+            "BACKPACK"
+          ]
+        },
+        "layout": {
+          "enum": [
+            "QUAD",
+            "NORMAL"
+          ]
+        },
+        "inspectAt": false,
+        "quoteAt": false,
+        "section": false,
+        "window": false,
+        "surfaceOnly": false
+      }
+    },
     "visibleBag": {
-      "required": ["surface", "details"],
-      "properties": {"surface": {"const": "BACKPACK"}, "surfaceOnly": false, "inspectAt": false, "quoteAt": false, "section": false, "window": false}
+      "required": ["surface"],
+      "oneOf": [{"required": ["details"]}, {"required": ["surfaceOnly"]}],
+      "properties": {"surface": {"const": "BACKPACK"}, "quoteAt": false, "section": false, "window": false}
     },
     "layout": {
       "properties": {

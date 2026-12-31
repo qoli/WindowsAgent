@@ -9,6 +9,8 @@
     "attempts"
   ],
   "properties": {
+    "focusedAt": {"type": "object", "required": ["row", "column"], "additionalProperties": false, "properties": {"row": {"type": "integer", "minimum": 1, "maximum": 24}, "column": {"type": "integer", "minimum": 1, "maximum": 24}}},
+    "lines": {"type":"array","maxItems":32,"items":{"type":"string","maxLength":96}},
     "processId": {
       "type": "integer",
       "minimum": 1,
