@@ -387,6 +387,9 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	if t.Decision, err = parseDecision(answer); err != nil {
 		return t, err
 	}
+	if b := s.task.Board; b != nil && b.Layout != nil && t.Board == nil && (t.Op == Drag || t.Op == Done) {
+		return t, ErrOutput
+	}
 	if t.Op == Text {
 		t.Branches[len(t.Branches)-1].Answer.Text = t.summary()
 	} else {

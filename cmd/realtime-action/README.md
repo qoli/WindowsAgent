@@ -526,3 +526,13 @@ enters the cache. No alternate model or full-screen classification retry.
 A completed scan records `turn.board` with the current Evidence frame,
 top-to-bottom rows of class letters and class counts. The decision sees
 this matrix and its label legend. Partial scans cannot produce a board.
+
+For an exact arrangement add `layout` inside `task.board`. Set `empty`
+to the one empty class, `movable` to the movable letters, and `goal` to
+an array of target row strings. Other classes must stay in place.
+On BOARD, the model gets the board crop and matching groups of misplaced
+sources and currently empty destinations. Only Qwen4 selects a pair.
+A different inventory, moved protected class, unlisted pair or premature
+DONE cannot authorize a transfer. Use a DRAG-only scope for transfers
+when no other inputs are intended. A blocked permutation without a free
+matching destination requires another strategy.

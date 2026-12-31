@@ -37,6 +37,9 @@ func (s *Session) choose(t *Turn, ask questionFunc, boundary func(Stage) error) 
 	if s.task.Board != nil {
 		policy = "\nWhen the configured board is visible, reply BOARD to inspect its fixed cells before selecting an action."
 	}
+	if s.task.Board != nil && s.task.Board.Layout != nil {
+		policy += " For a layout task always use BOARD before a transfer or DONE. Do not guess any addresses."
+	}
 	prompt, err := s.decisionPrompt(t.Reading, zoomPolicy+policy)
 	if err != nil {
 		return "", err
@@ -62,6 +65,9 @@ func (s *Session) choose(t *Turn, ask questionFunc, boundary func(Stage) error) 
 		}
 		if err != nil {
 			return "", err
+		}
+		if s.task.Board != nil && s.task.Board.Layout != nil {
+			return s.selectPair(t, ask)
 		}
 		prompt, err = s.decisionPrompt(t.Reading, cellPolicy)
 		if err != nil {

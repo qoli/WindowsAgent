@@ -77,3 +77,21 @@ func TestBoardMetal(t *testing.T) {
 		}
 	}
 }
+
+func TestBoardMetalChoice(t *testing.T) {
+	c := replayCase(t)
+	ctx, stream := metalReplay(t, c)
+	s, err := NewSession(Task{Goal: "Sort the left board into the target layout without moving protected objects.", Guide: "Is the left grid unobstructed? Answer yes or no.\nInspect the left board with BOARD. Transfer one misplaced item to a matching empty slot. Never swap.", Condition: "All cells match.", Board: &c.Board}, stream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.scope = DesktopScope()
+	tr, err := s.Next(ctx, allowBoundary)
+	for _, branch := range tr.Branches {
+		t.Log(branch.Stage, branch.Answer.Text)
+	}
+	if err != nil || tr.Board == nil || !acceptsPair(tr.Board.Choices, tr.Decision) {
+		t.Fatal(err, tr.Decision)
+	}
+	t.Log(tr.Target, tr.Destination, tr.Point, tr.To)
+}

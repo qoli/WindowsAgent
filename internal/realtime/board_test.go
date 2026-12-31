@@ -146,3 +146,22 @@ func TestBoardAssembly(t *testing.T) {
 		}
 	}
 }
+
+func TestBoardCandidates(t *testing.T) {
+	l := Layout{Empty: "E", Movable: "AB", Goal: []string{"AABBEX"}}
+	state := &BoardState{Rows: []string{"AEBABX"}, Counts: map[string]int{"A": 2, "B": 2, "E": 1, "X": 1}}
+	opts, err := l.options(state)
+	if err != nil || len(opts) != 1 || opts[0].Label != "A" {
+		t.Fatal(opts, err)
+	}
+	for _, v := range []string{"DRAG CELL 1,1 | CELL 1,2", "DRAG CELL 1,4 | CELL 1,3", "DRAG CELL 1,5 | CELL 1,2"} {
+		d, _ := parseDecision(v)
+		if acceptsPair(opts, d) {
+			t.Fatal(v)
+		}
+	}
+	state.Rows = []string{"AEBAXB"}
+	if _, err = l.options(state); err == nil {
+		t.Fatal("moved protected item")
+	}
+}

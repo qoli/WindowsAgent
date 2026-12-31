@@ -12,14 +12,15 @@ import (
 // BoardSpec binds one regular grid to a native display size. Pixel bounds
 // are exclusive at bottom/right and do not grant any input.
 type BoardSpec struct {
-	Labels   string `json:"labels"`
-	Center   int    `json:"center,omitempty"`
-	Width    int    `json:"width"`
-	Height   int    `json:"height"`
-	Region   Rect   `json:"region"`
-	Rows     int    `json:"rows"`
-	Columns  int    `json:"columns"`
-	Question string `json:"question"`
+	Layout   *Layout `json:"layout,omitempty"`
+	Labels   string  `json:"labels"`
+	Center   int     `json:"center,omitempty"`
+	Width    int     `json:"width"`
+	Height   int     `json:"height"`
+	Region   Rect    `json:"region"`
+	Rows     int     `json:"rows"`
+	Columns  int     `json:"columns"`
+	Question string  `json:"question"`
 }
 
 func (b BoardSpec) valid() bool {
@@ -32,7 +33,7 @@ func (b BoardSpec) valid() bool {
 			return false
 		}
 	}
-	return b.Width > 0 && b.Height > 0 && r.valid() && r.Right <= b.Width && r.Bottom <= b.Height && b.Rows > 0 && b.Columns > 0 && b.Rows <= 144/b.Columns && r.divisibleBy(b.Columns, b.Rows) && b.Center >= 0 && b.Center <= min((r.Right-r.Left)/b.Columns, (r.Bottom-r.Top)/b.Rows) && strings.TrimSpace(b.Question) != ""
+	return b.validLayout() && b.Width > 0 && b.Height > 0 && r.valid() && r.Right <= b.Width && r.Bottom <= b.Height && b.Rows > 0 && b.Columns > 0 && b.Rows <= 144/b.Columns && r.divisibleBy(b.Columns, b.Rows) && b.Center >= 0 && b.Center <= min((r.Right-r.Left)/b.Columns, (r.Bottom-r.Top)/b.Rows) && strings.TrimSpace(b.Question) != ""
 }
 
 func (r Rect) divisibleBy(cols, rows int) bool {
@@ -123,9 +124,10 @@ func (s *Session) scanBoard(t *Turn, ask questionFunc, boundary func(Stage) erro
 // BoardState exists only after every current address has a valid reading.
 // Previous labels are never consulted by address.
 type BoardState struct {
-	Frame  FrameRef       `json:"frame"`
-	Rows   []string       `json:"rows"`
-	Counts map[string]int `json:"counts"`
+	Choices []Choices      `json:"choices,omitempty"`
+	Frame   FrameRef       `json:"frame"`
+	Rows    []string       `json:"rows"`
+	Counts  map[string]int `json:"counts"`
 }
 
 func (b BoardSpec) assemble(frame FrameRef, cells []cellReading) (*BoardState, error) {
