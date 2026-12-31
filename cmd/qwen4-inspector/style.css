@@ -499,3 +499,42 @@ del {
     font-size: 16px;
   }
 }
+.timings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+  padding: 12px 16px;
+  background: #132323;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.timings small {
+  grid-column: 1/-1;
+}
+.timings b {
+  display: block;
+  color: var(--mint);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.timing-report td {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 540px) {
+  .timings {
+    padding: 10px;
+    gap: 4px 6px;
+    font-size: 13px;
+  }
+  .timing-report {
+    padding: 10px;
+  }
+  .timing-report :is(th, td) {
+    padding: 8px 3px;
+    font-size: 13px;
+  }
+  .timing-report button {
+    padding: 6px;
+    min-height: 44px;
+  }
+}

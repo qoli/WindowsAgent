@@ -98,7 +98,10 @@ function openEpisode(i) {
     }
     if (
       page === "Live" ||
-      (page === "Replay" && follow) ||
+      (page === "Replay" &&
+        (follow ||
+          (row.event === "submission" &&
+            d.call?.callId === turns[selected]?.id))) ||
       page === "Performance"
     )
       schedule();
@@ -187,6 +190,9 @@ function pendingButton() {
     "複製目前請求 ID",
   );
 }
+function timingPanel(title, screen, interval) {
+  return `<div class="timings"><small>${title}</small><div>Screen-to-Action<b>${fmt(screen)}</b></div><div>Action-to-Action<b>${fmt(interval)}</b></div></div>`;
+}
 function replay() {
   const t = turns[selected],
     m = episode.manifest;
@@ -204,6 +210,22 @@ function replay() {
         : "") +
       details("Events", json(events))
     );
+  const actions = actionTimings(events);
+  const action =
+    page === "Live"
+      ? actions.at(-1)
+      : !t.proof && actions.find((a) => a.id === t.id);
+  const timing = action
+    ? timingPanel(
+        (page === "Live" ? "最近派發" : "此輪派發") +
+          " · Turn " +
+          num(action.number - 1) +
+          " · " +
+          esc(action.op),
+        action.screen,
+        action.interval,
+      )
+    : "";
   const outcome = t.events.find((e) =>
     ["discard", "receipt", "veto"].includes(e.event),
   );
@@ -218,7 +240,7 @@ function replay() {
     t.point;
   return `<div class="grid"><section><div class="screen"><span class="muted" id="missing"></span><img alt="" src="episode/${index}/${t.proof ? "proof" : esc(t.frame.sha256)}">${point ? `<span class="cross">＋</span>` : ""}</div>
  <div class="controls"><button id="play">${play ? "Ⅱ" : "▶"}</button><small>${fmt(t.at)}</small><input aria-label="Turn" id="seek" type="range" min="0" max="${turns.length - 1}" value="${selected}"><button id="full">⛶</button></div>
- <div class="meta">Frame ${esc(t.frame.sequence)}　·　${esc(t.source.width)} × ${esc(t.source.height)}　→　Vision ${esc(m.runtime.width)} × ${esc(m.runtime.height)}　·　${esc(t.source.foregroundExecutable)} ${point ? "　⌖ " + esc(point.x) + ", " + esc(point.y) : ""}</div><div class="meta mint">${esc(summary)}</div></section>
+ ${timing}<div class="meta">Frame ${esc(t.frame.sequence)}　·　${esc(t.source.width)} × ${esc(t.source.height)}　→　Vision ${esc(m.runtime.width)} × ${esc(m.runtime.height)}　·　${esc(t.source.foregroundExecutable)} ${point ? "　⌖ " + esc(point.x) + ", " + esc(point.y) : ""}</div><div class="meta mint">${esc(summary)}</div></section>
  <section class="trace">${trace(t)}</section></div>
  <section class="timeline"><div class="bar"><h2>Timeline　<small>${turns.length} frames</small></h2><div class="row"><small>${msg}</small><button id="follow" class="${follow ? "active" : ""}">${follow ? "● 跟隨最新" : "回到最新"}</button></div></div>
  <div class="rail">${turns.map((v, i) => `<button data-turn="${i}" class="${v.steps.some((s) => s.truncated) || v.events.some((e) => ["veto", "discard"].includes(e.event)) ? "warn" : ""} ${i === selected ? "active" : ""}"><b>${v.proof ? "Proof" : num(i)}</b><span>${esc(v.steps.some((s) => s.truncated) ? "截斷" : v.proof ? v.steps[0].verdict : v.op || "未派發")}</span><small>${fmt(v.at)}</small></button>`).join("")}</div></section>
@@ -315,9 +337,26 @@ function guide() {
  ${card("Limits · 預算", json(c.limits))}${details("Scope · 權限", json(c.scope), true)}${details("Runtime", json(m.runtime))}</div></div>
  ${catalog.length > 1 ? `<article class="timeline"><label class="compare">比較指南<select id="compare">${catalog.map((x, i) => (i === index ? "" : `<option value="${i}" ${i === compare ? "selected" : ""}>${esc(x.name)}</option>`)).join("")}</select> → 目前版本</label><pre>${diff(full(catalog[compare].manifest.configuration.task), full(t))}</pre></article>` : ""}`;
 }
+function timingReport() {
+  const actions = actionTimings(events);
+  const average = timingPanel(
+    "平均耗時 · " + actions.length + " 次派發",
+    averageTiming(actions, "screen"),
+    averageTiming(actions, "interval"),
+  );
+  const rows = actions
+    .map(
+      (a) =>
+        `<tr><td><button data-turn="${a.number - 1}">${num(a.number - 1)} · ${esc(a.op)}</button></td><td>${fmt(a.screen)}</td><td>${fmt(a.interval)}</td></tr>`,
+    )
+    .join("");
+  return `<article class="timing-report"><h3>Action latency · 操作延遲</h3>${average}
+ ${actions.length ? `<table><thead><tr><th>Turn</th><th>畫面到派發</th><th>派發間隔</th></tr></thead><tbody>${rows}</tbody></table>` : "<p>尚無已確認派發的操作。</p>"}
+ <p class="meta">從收到決策畫面到派發，以及相鄰兩次派發的時間差。首筆間隔與缺失資料顯示 —，不計入平均。點選輪次可回放。</p></article>`;
+}
 function performancePage() {
   const steps = turns.flatMap((t) => t.steps);
-  return `<div class="stack"><article><h3>Inference · 已記錄的推理</h3><table><thead><tr>${["Stage", "請求", "生成 tokens", "平均耗時", "截斷", "調高預算", "使用擴容", "影像重用"].map((x) => "<th>" + x + "</th>").join("")}</tr></thead><tbody>${[
+  return `<div class="stack">${timingReport()}<article><h3>Inference · 已記錄的推理</h3><table><thead><tr>${["Stage", "請求", "生成 tokens", "平均耗時", "截斷", "調高預算", "使用擴容", "影像重用"].map((x) => "<th>" + x + "</th>").join("")}</tr></thead><tbody>${[
     "read",
     "decide",
     "locate",
@@ -429,7 +468,11 @@ document.onclick = (e) => {
   const d = b.dataset;
   if (d.reference) return copyReference(d.reference, b.textContent);
   if (d.page) changePage(d.page);
-  if (d.turn !== undefined) choose(+d.turn);
+  if (d.turn !== undefined) {
+    const report = page === "Performance";
+    choose(+d.turn);
+    if (report) window.scrollTo(0, 0);
+  }
   if (d.stage !== undefined) {
     page = "Replay";
     follow = false;

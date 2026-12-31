@@ -63,3 +63,20 @@ the preceding DONE turn. **複製目前請求 ID** captures an in-flight request
 Look up the run ID and start time in manifest.json, then match the turn ID
 against events.jsonl. The reference contains no viewer URL or prompt.
 If clipboard access is unavailable, long-press the selected text to copy.
+
+## Action latency
+
+Live shows the latest confirmed dispatch with its turn number, including
+during subsequent waits. Replay shows timings for the selected action.
+Performance lists each dispatch and the mean of available values per metric.
+
+- **Screen-to-Action** measures from receipt of the model's source frame
+  (`turn.data.pullStartedAt` plus `pullMs`) to `input.sending.at` on the
+  Harness clock. This includes inference and guard preparation. The later
+  guard frame is not the source of the decision.
+- **Action-to-Action** subtracts successive `input.sending.elapsedMs` values
+  within one episode, including any intervening waits or retries.
+
+Only matching submissions by callId count. These are dispatch estimates,
+not Windows delivery times or observed effects. The first interval, missing
+timestamps and negative differences are excluded from averages.
