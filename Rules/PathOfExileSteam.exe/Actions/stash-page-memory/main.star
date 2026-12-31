@@ -631,6 +631,9 @@ def special_counters(bar):
     icons=special_children([bar])[bar]
     require(len(icons) in [2,9],"SPECIAL_BAR")
     labels=[special_one(v,1)[1] for v in special_children([p for _,p in icons]).values()]
+    return decimal_labels(labels)
+
+def decimal_labels(labels):
     words=batch([(p+856+off,k) for p in labels for off,k in [(16,"pointer"),(0,"u16"),(2,"u16"),(4,"u16")]])
     counts=[]
     for j in range(0,len(words),4):
@@ -717,7 +720,29 @@ def mounted_view(slot,kind):
         require(len({(r,c,k,j):True for r,c,_,k,j in coords})==len(coords),"SPECIAL_DUPLICATE")
         selected=mounted_selection(groups)
         current=mounted_selection({j:c for (k,j),c in pages.items() if k==selected})
-        info.update(group=selected,page=current,mountedPages=[len([j for g,j in grids if g==k]) for k in range(1,17)])
+        # Count actual child vectors, not the maximum capacity of the deck.
+        # A missing deck or an unresolved page root has no trustworthy total.
+        sizes=[]
+        counts=[]
+        for k in range(1,17):
+            refs=[g for (tier,_),g in grids.items() if tier==k]
+            sizes.append(len(refs))
+            total=None
+            if k in decks and len(children[decks[k]])==len(refs):
+                total=0
+                for g in refs:
+                    total+=len(cells[g])
+            counts.append(total)
+        # The tier counter bar is a sibling of the page decks, not part
+        # of any subpage. Never derive quantities from the active marker.
+        bar=mounted_path({0:root},[0]).get(0) if None in counts else None
+        icons={i+1:c for i,c in special_children([bar],False)[bar]} if bar else {}
+        labels=mounted_path(icons,[3,0]) if len(icons)==16 and None in counts else {}
+        values=dict(zip(labels.keys(),decimal_labels(labels.values())))
+        info.update(group=selected,page=current,mountedPages=sizes,mountedCounts=counts,
+                    deckSizes=[len(children[decks[k]]) if k in decks else None for k in range(1,17)],
+                    tierCounts=[values.get(k) for k in range(1,17)])
+        chain=(chain,decks,pages,bar,icons,labels)
     entities=batch([(p+1248,"pointer") for _,_,p,_,_ in coords])
     require(all(entities),"SPECIAL_ENTITY")
     require(len({ptr(e):True for e in entities})==len(coords),"DUPLICATE_ENTITY")

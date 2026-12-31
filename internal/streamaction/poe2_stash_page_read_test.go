@@ -1220,6 +1220,23 @@ func mountedFixture(gem bool, n int) *pageMemory {
 		node(0x606000, tiles...)
 	} else {
 		groups := []int{}
+		icons := []int{}
+		for i := 0; i < 16; i++ {
+			icon := 0xa00000 + i*0x4000
+			icons = append(icons, icon)
+			node(icon, 0x600000, 0x600000, 0x600000, icon+4096)
+			label := icon + 8192
+			node(icon+4096, label)
+			digits := "0"
+			if i == 14 {
+				digits = strconv.Itoa(n)
+			}
+			f[label+872] = len(digits)
+			for j := 0; j < 3; j++ {
+				f[label+856+j*2] = int((digits + "   ")[j])
+			}
+		}
+		node(0x600000, icons...)
 		for i := 0; i < 16; i++ {
 			a := 0x610000 + i*0x10000
 			groups = append(groups, a)
@@ -1227,7 +1244,7 @@ func mountedFixture(gem bool, n int) *pageMemory {
 			f[a+360] = 2048
 			node(a+4096, 0x600000, a+8192)
 			pages := []int{}
-			for j := 0; j < 6; j++ {
+			for j := 0; i == 14 && j < 2; j++ {
 				page := a + (3+j*2)*4096
 				pages = append(pages, page)
 				node(page, page+4096)
@@ -1295,6 +1312,12 @@ func TestMountedCollections(t *testing.T) {
 			if !gem && (items[0].(pageMap)["group"] != 15.0 || items[0].(pageMap)["page"] != 2.0 || out["special"].(pageMap)["group"] != 0.0) {
 				t.Fatal(out["special"])
 			}
+			if !gem {
+				meta := out["special"].(pageMap)
+				if fmt.Sprint(meta["mountedCounts"]) != "[0 0 0 0 0 0 0 0 0 0 0 0 0 0 46 0]" || meta["mountedPages"].([]any)[14] != 2.0 {
+					t.Fatal(meta)
+				}
+			}
 			t.Log("broker calls", b.calls)
 		})
 	}
@@ -1321,11 +1344,14 @@ func (u *mountedCaller) Call(_ context.Context, id string, q pageMap) (json.RawM
 		n := 228
 		if u.layout == "WAYSTONES" {
 			n = 89
-			pages := []int{6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6}
+			pages := []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0}
+			counts := []any{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 43, 46, 0}
 			if u.miss {
-				pages[14] = 1
+				counts[14] = nil
 			}
-			meta = pageMap{"mountedPages": pages, "group": 0, "page": 0}
+			labels := append([]any{}, counts...)
+			counts[14] = nil
+			meta = pageMap{"mountedCounts": counts, "tierCounts": labels, "deckSizes": []int{6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6}, "mountedPages": pages, "group": 0, "page": 0}
 		}
 		for i := 0; i < n; i++ {
 			it := pageMap{"row": 1 + i/12, "column": 1 + i%12, "width": 1, "height": 1, "metadataKey": "Example", "missing": []string{"name"}, "identification": "UNKNOWN"}
@@ -1345,7 +1371,7 @@ func (u *mountedCaller) Call(_ context.Context, id string, q pageMap) (json.RawM
 		return json.Marshal(pageMap{"processId": 42, "capturedAt": "2026-01-01T01:00:02Z", "panel": "STASH", "inputMode": "KEYBOARD", "tabCount": 1, "selected": 1, "layout": u.layout, "section": 1})
 	case "poe2/stash-special":
 		if u.miss && len(u.calls) == 4 {
-			return json.Marshal(pageMap{"processId": 42, "capturedAt": "2026-01-01T01:00:03Z", "counts": []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 43, 47, 0}})
+			return json.Marshal(pageMap{"processId": 42, "capturedAt": "2026-01-01T01:00:03Z", "counts": []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 99, 47, 0}})
 		}
 	}
 	return nil, fmt.Errorf("unexpected input or fallback %s", id)
@@ -1367,8 +1393,89 @@ func TestMountedStream(t *testing.T) {
 		for _, p := range rep.payloads {
 			events += string(p)
 		}
+		if !tc.miss && tc.kind == "WAYSTONES" && !strings.Contains(events, "MEMORY_LABEL") {
+			t.Fatal("missing memory label")
+		}
+		if tc.miss && (strings.Count(events, "MOUNTED_COUNT") != 1 || strings.Contains(events, `"count":99`)) {
+			t.Fatal("foreign badge overrode mounted data")
+		}
 		if !strings.Contains(events, tc.want) || strings.Contains(events, "WHEEL") || strings.Contains(events, "PARTIAL") != tc.miss || len(u.calls) != map[bool]int{true: 4, false: 3}[tc.miss] {
 			t.Fatal(u.calls, events[:min(600, len(events))])
 		}
+	}
+}
+
+// A mounted empty deck, an absent deck and a page without its grid are distinct.
+func TestMountedCountEvidence(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg, err := scriptpackage.Load(filepath.Join(root, "stash-page-memory"), "poe2/stash-page-memory")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := mountedFixture(false, 7)
+	for _, a := range []int{0x610000, 0x610000 + 14*0x10000 + 3*4096} {
+		b.fields[a+24] = b.fields[a+16]
+	}
+	c := &pageCaller{memory: b, pkg: pkg}
+	raw, err := c.Call(context.Background(), "poe2/stash-page-memory", pageMap{"expectedProcessId": 42, "layout": "WAYSTONES", "details": true, "mounted": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out pageMap
+	if json.Unmarshal(raw, &out) != nil {
+		t.Fatal(string(raw))
+	}
+	meta := out["special"].(pageMap)
+	if meta["tierCounts"].([]any)[14] != 7.0 || meta["tierCounts"].([]any)[0] != 0.0 {
+		t.Fatal(meta)
+	}
+	counts := meta["mountedCounts"].([]any)
+	if counts[0] != nil || counts[1] != 0.0 || counts[14] != nil || len(out["items"].([]any)) != 7 {
+		t.Fatal(counts)
+	}
+}
+
+func TestMountedSparseDeckLabels(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg, err := scriptpackage.Load(filepath.Join(root, "stash-page-memory"), "poe2/stash-page-memory")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := mountedFixture(false, 37)
+	f := b.fields
+	for i := 0; i < 16; i++ {
+		a := 0x610000 + i*0x10000
+		deck := a + 8192
+		f[deck+24] = deck + 2048 + 6*8
+		f[a+360] = 0
+		if i == 14 {
+			f[a+360] = 2048
+		}
+		for j := 0; j < 6; j++ {
+			page := a + (3+j*2)*4096
+			f[deck+2048+j*8] = page
+			f[page+16], f[page+24], f[page+360] = 0, 0, 0
+			if i == 14 && j == 0 {
+				f[page+16], f[page+24], f[page+2048] = page+2048, page+2056, page+3*4096
+			}
+			if i == 14 && j == 1 {
+				f[page+360] = 2048
+			}
+		}
+	}
+	f[0xa02000+856] = int('X')
+	c := &pageCaller{memory: b, pkg: pkg}
+	raw, err := c.Call(context.Background(), "poe2/stash-page-memory", pageMap{"expectedProcessId": 42, "layout": "WAYSTONES", "details": true, "mounted": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out pageMap
+	if json.Unmarshal(raw, &out) != nil {
+		t.Fatal(string(raw))
+	}
+	meta := out["special"].(pageMap)
+	labels := meta["tierCounts"].([]any)
+	if labels[0] != nil || labels[1] != 0.0 || labels[14] != 37.0 || meta["deckSizes"].([]any)[14] != 6.0 || meta["mountedPages"].([]any)[14] != 1.0 || meta["group"] != 15.0 || meta["page"] != 2.0 || len(out["items"].([]any)) != 37 || out["items"].([]any)[0].(pageMap)["page"] != 1.0 {
+		t.Fatal(meta)
 	}
 }

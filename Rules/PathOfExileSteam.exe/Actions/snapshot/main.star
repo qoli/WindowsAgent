@@ -802,20 +802,26 @@ def mounted_page(p,row,budget):
         counts=[0]*16
         for item in items:
             counts[item["group"]-1]+=1
-        expected=counts
-        if min(mounted)<6:
-            # A missing child is not an empty page. Only ask for absent totals.
+        primary=info["mountedCounts"]
+        if len(primary)!=16 or len(mounted)!=16 or any([v!=None and v!=counts[i] for i,v in enumerate(primary)]):
+            fail("SNAPSHOT_MOUNTED_COUNT")
+        labels=info["tierCounts"]
+        expected=[v if v!=None else labels[i] for i,v in enumerate(primary)]
+        event("SECTION","MOUNTED_TIER_LABELS",index,len([v for v in labels if v!=None]))
+        if None in expected:
+            # Only unresolved tiers may use screen counters.
             badges=fresh(pid,action.call(id="poe2/stash-special",inputs=dict(layout=kind,section=1)),p["capturedAt"])
-            expected=badges["counts"]
-            if len(expected)!=16:
+            if len(badges["counts"])!=16:
                 fail("SNAPSHOT_ENDGAME_COUNTS")
             attempts.append(dict(source="resident-wgc",status="COUNTERS",section=1))
         reports=[]
         for i,total in enumerate(counts):
-            known=total if mounted[i]==6 else expected[i]
+            known=expected[i] if expected[i]!=None else badges["counts"][i]
             if known!=total:
                 missing.append(dict(section=1,group=i+1,reason="MOUNTED_COUNT",observed=total,expected=known))
             reports.append(dict(group=i+1,count=known,identified=total,mountedPages=mounted[i],
+                                deckSize=info["deckSizes"][i],tierCount=labels[i],
+                                countSource="MOUNTED_TREE" if primary[i]!=None else "MEMORY_LABEL" if labels[i]!=None else "COUNTERS",
                                 status="COMPLETE" if known==total else "PARTIAL"))
         row.update(sections=[dict(section=1,measurement="MOUNTED_TREE",checked=16,counts=[r["count"] for r in reports],groups=reports)])
         items=[dict(it,section=1) for it in items]

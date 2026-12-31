@@ -401,6 +401,20 @@ def guild_snapshot(capture, *, run=invoke_clipboard):
     return {"stash": {**saved, "json_path": str(dest)}}
 
 
+def frame_input(data, *, native):
+    # Only check request shape here. Source identity, freshness and digest
+    # checks retain their own errors in the owning observation path.
+    require(isinstance(data, dict) and "created_at" in data)
+    fg, rule = data.get("foreground"), data.get("rule")
+    require(isinstance(fg, dict) and {"executable_name", "process_id"} <= fg.keys())
+    require(isinstance(rule, dict) and {"id", "status", "schemaVersion"} <= rule.keys())
+    if native:
+        require({"profile", "include_cursor", "width", "height", "sha256"} <= data.keys())
+        path = data.get("png_path") or data.get("image_path")
+        require(isinstance(path, str) and path)
+    return data
+
+
 def cli(argv, stdin):
     if len(argv) == 2 and argv[0] == "--index-names":
         from poe2_visible_names import build
@@ -411,11 +425,11 @@ def cli(argv, stdin):
     if len(argv) == 2 and argv[0] == "--visible" or argv == ["--visible", "shop", "--prices"]:
         from poe2_visible import ACTIONS, observe
         require(argv[1] in ACTIONS, "VISIBLE_TARGET")
-        return observe(argv[1], read_input(stdin), stream=stream, prices=len(argv) == 3)
+        return observe(argv[1], frame_input(read_input(stdin), native=False), stream=stream, prices=len(argv) == 3)
     if argv[:1] == ["--resume-visible"]:
         from poe2_visible import observe
         require(len(argv) == 2 or (len(argv) == 4 and argv[2] == "--prior-run"), "VISIBLE_ARGUMENTS")
-        capture = read_input(stdin)
+        capture = frame_input(read_input(stdin), native=True)
         capture_bytes(capture, "SNAPSHOT")
         at = utc(capture["created_at"])
         require(age(at, at, datetime.now(timezone.utc), 60) == "recent", "SNAPSHOT_STALE_CAPTURE")
@@ -434,9 +448,10 @@ def cli(argv, stdin):
         return {"checkpoint": checkpoints.load(args.status)}
     inputs = read_input(stdin)
     if not args.clipboard:
+        require(isinstance(inputs, dict))
         require(not argv and not any(k in inputs for k in ("tiers", "tab", "tabCount", "maxProbes", "capture")),
                 "SNAPSHOT_EXPLICIT_CLIPBOARD_REQUIRED")
-        return snapshot(inputs)
+        return snapshot(frame_input(inputs, native=True))
     if isinstance(inputs, dict) and ("tab" in inputs or "tabCount" in inputs):
         require(argv == ["--clipboard"], "CHECKPOINT_TARGETED")
         return clipboard_snapshot(inputs)

@@ -45,11 +45,11 @@ of the private visible_content run directory.
 Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot --resume-visible "$RUN" < frame.json
 ```
 
-A sealed v48 partial run may also resume on the reviewed v49 candidate
+Sealed partial runs support the reviewed v48 to v49, v49 to v50 and v50 to v51 transitions
 using the same command. The matching PID, seals and last tab still apply.
 Gems report mounted slots through MOUNTED_TREE_NO_SCROLL. For Maps,
 MOUNTED_SELECTION reports group and page hints in index and count. Zero
-means unknown. Check per-group coverage before claiming a tier is empty.
+means unknown. Use countSource to distinguish mounted totals, in-memory tier labels (MEMORY_LABEL in v51) and screen counters for unresolved tiers. Check per-group coverage before claiming a tier is empty.
 
 For the reviewed v47 to v48 migration of an interrupted special-page read,
 append `--prior-run "$EVIDENCE"` with the basename of its private Rule tmp
@@ -177,7 +177,7 @@ The [player profile](../poe2-player-profile/SKILL.md) owns GGG data and
 
 Only for explicitly requested full Ctrl+C descriptions use
 `harness.sh snapshot --clipboard < frame.json`. This separate workflow
-overwrites the clipboard and supports legacy checkpoint controls. Never
+overwrites the clipboard and uses the [legacy checkpoint helper](scripts/poe2_checkpoint.py). Never
 use it as recovery for a memory scan. For a controlled
 first pass choose one-based pages. Each live command below needs its own
 authorized request and fresh safe native frame as above. Use the latest
@@ -242,8 +242,11 @@ See [coverage and fixed-slot reading](references/evidence.md) for details.
 
 ## Waystone and tablet inventory
 
+The [Waystone withdrawal helper](scripts/poe2_waystones.py) belongs to a
+separate transfer request. Never invoke it to inspect inventory or fill gaps.
+
 For an explicit clipboard snapshot with full map descriptions, use the same
-[personal prerequisites](#take-a-personal-snapshot) and one stream.
+prerequisites described under “Take a personal snapshot” and one stream.
 Supply a nonempty array of distinct integer tiers from 1 through 16.
 The stream finds WAYSTONES itself. No manual page loop or second request.
 For ordinary visible data use the default memory scan instead.

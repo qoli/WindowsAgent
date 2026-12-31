@@ -53,7 +53,12 @@ groups, their grids, slot owners and level headings including scrolled rows.
 Use collection-local positions and require contiguous slots within each
 group. Ignore viewport clipping and scroll position. For WAYSTONES retain
 the original one-based tier and page indices of mounted grids. Report the
-number of mounted grids per group in mountedPages. Report unique selection
+number of mounted grids per group in mountedPages. For each actual deck
+with a grid for every page, mountedCounts totals its slot vectors, including
+zero for an explicit empty deck. Missing decks or grids yield null.
+Only when a total is missing, read the sibling tier bar's 16 quantity labels
+as bounded decimals. Report tierCounts separately from the deckSizes and
+mountedPages. Selection flags never supply a quantity. Report unique selection
 flags separately as group and page, with zero for unknown. They never filter
 items. Check for duplicate entities, membership or metadata drift. An
 unpopulated collection alone does not prove an empty tab.

@@ -126,6 +126,12 @@ IMPORT_PAIR = (
 MOUNTED_IMPORT = (IMPORT_PAIR[1], "3936b18232f52d3bd27ac3e874b94802ee4a318f1d11226ce7a1eefd64e89931")
 
 
+COUNT_IMPORT = (MOUNTED_IMPORT[1], "b3ed82d94e2e21e2a052a0aba3c564bb92f8fe40a4372ff70c2f16b931f29f17")
+
+
+LABEL_IMPORT = (COUNT_IMPORT[1], "5668cea981bc6a4025b4e75af3cd24a087895d5abf2ab39dfb0e7bb1304b6a60")
+
+
 def complete(page):
     return (page["result"] == "COMPLETE" and page["source"] == "process-memory"
             and bool(page.get("items")) and not page.get("unresolved"))
@@ -198,7 +204,7 @@ def resume_plan(root, key, evidence, rule, pid):
         require((old, generation(rule)) == IMPORT_PAIR, "VISIBLE_VERSION")
         count, active, pages = load_prior(folder, evidence, accepted, pid)
     else:
-        require(old == generation(rule) or (old, generation(rule)) == MOUNTED_IMPORT, "VISIBLE_VERSION")
+        require(old == generation(rule) or (old, generation(rule)) in (MOUNTED_IMPORT, COUNT_IMPORT, LABEL_IMPORT), "VISIBLE_VERSION")
         raw = private_bytes(folder/"stash.json", 32 << 20)
         seal = json.loads(private_bytes(folder/"sealed.json"))
         doc = json.loads(raw)

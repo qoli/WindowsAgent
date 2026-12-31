@@ -727,6 +727,20 @@ class Snapshot(unittest.TestCase):
             self.assertEqual(info["sha256"], hashlib.sha256(Path(info["image_path"]).read_bytes()).hexdigest())
             self.assertEqual(self.count, 1)
 
+    def test_invalid_memory_requests_stop_before_catalog_or_capture(self):
+        import poe2_visible as visible
+        partial = {"created_at": stamp(1), "foreground": {"process_id": 7,
+                   "executable_name": snapshot.RULE}, "rule": {}}
+        with (patch.object(visible, "check_catalog", side_effect=AssertionError),
+              patch.object(snapshot, "capture_bytes", side_effect=AssertionError),
+              patch.object(snapshot.stream, "invoke", side_effect=AssertionError)):
+            for args in ([], ["--visible", "stash"], ["--resume-visible", "stash-example"]):
+                for data in ({}, None, [], partial, dict(partial, foreground=None)):
+                    with self.subTest(args=args, data=data):
+                        with self.assertRaises(snapshot.StateError) as failure:
+                            snapshot.cli(args, io.BytesIO(json.dumps(data).encode()))
+                        self.assertEqual(failure.exception.detail, {"code": "INVALID_STATE_INPUT"})
+
     def test_full_default_visible_handoff(self):
         import poe2_visible as visible
         import poe2_offline

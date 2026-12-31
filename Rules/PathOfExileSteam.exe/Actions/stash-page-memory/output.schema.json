@@ -232,6 +232,9 @@
           "minimum": 0,
           "maximum": 144
         },
+        "deckSizes": {"type":"array","minItems":16,"maxItems":16,"items":{"type":["integer","null"],"minimum":0,"maximum":6}},
+        "tierCounts": {"type":"array","minItems":16,"maxItems":16,"items":{"type":["integer","null"],"minimum":0,"maximum":999}},
+        "mountedCounts": {"type":"array","minItems":16,"maxItems":16,"items":{"type":["integer","null"],"minimum":0,"maximum":576}},
         "mountedPages": {"type":"array","minItems":16,"maxItems":16,"items":{"type":"integer","minimum":0,"maximum":6}},
         "visibleRows": {
           "type": "integer",

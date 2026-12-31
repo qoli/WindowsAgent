@@ -358,9 +358,12 @@ mounted slots rather than a second footer observation. A missing tree is
 a gap. Never infer a need to scroll from viewport size. For Maps the
 MOUNTED_SELECTION event index and count report the selected group and
 subpage flags independently of item membership. Zero means unconfirmed.
-MOUNTED_WAYSTONES gives the item count. If a tier has fewer than six
-mounted grids use the existing counter observation for missing coverage
-only. Preserve mismatches as unresolved. If no usable collection was
+MOUNTED_WAYSTONES gives the item count. Count each tier from its actual deck and grid vectors. Six is
+the maximum page count. For incomplete deck totals, first use the same mounted tree's numeric
+tier labels (MEMORY_LABEL). MOUNTED_TIER_LABELS reports the number decoded.
+A mismatch stays partial. Only a still missing total can request a screen
+counter observation. Use its values only for those tiers.
+An unreadable counter stays unknown. Record countSource per tier. Preserve mismatches as unresolved. If no usable collection was
 found use the selected deck reader, retaining the initial reason.
 Page COMPLETE measures enumeration only, not field
 completeness. Missing values never authorize an operation. DELIVERED confirms event delivery only. Consume all chunks, preserve source and missing fields and never treat the data as a clipboard snapshot or sale approval.
