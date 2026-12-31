@@ -273,6 +273,7 @@ func (e *episode) run(ctx context.Context) error {
 		e.guard = nil
 		e.session.observeOnly = e.result.Inputs >= e.config.Limits.Actions ||
 			e.result.Decisions+1 >= e.config.Limits.Decisions
+		beforeDecisions := e.result.Decisions
 		t, err := e.session.Next(ctx, e.boundary)
 		if t.Sample != nil {
 			if err2 := e.log.picture(t.Sample.Header, false); err2 != nil {
@@ -300,6 +301,20 @@ func (e *episode) run(ctx context.Context) error {
 			default:
 				return ErrOutput
 			}
+		}
+		if invalidAnswer(err) {
+			// Charge malformed answers once, including failures before Decide.
+			if e.result.Decisions == beforeDecisions {
+				e.result.Decisions++
+			}
+			e.result.Discarded++
+			if logErr := e.log.Record("discard", map[string]any{"proposal": t.ID, "reason": err.Error()}); logErr != nil {
+				return logErr
+			}
+			if err = e.stream.Barrier(); err != nil {
+				return err
+			}
+			continue
 		}
 		if err == errNoInputs {
 			e.result.Vetoes++

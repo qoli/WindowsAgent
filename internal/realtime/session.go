@@ -136,9 +136,14 @@ func (s *Session) pin(p *evidencereader.Sample) error {
 	return nil
 }
 
+// Only model replies rejected before dispatch are eligible for replanning.
+func invalidAnswer(err error) bool {
+	return err == qwen4.ErrLimit || err == qwen4.ErrOutput || err == ErrOutput || err == ErrPoint
+}
+
 // Next runs at most one read, one decision and (for a pointer request)
 // one location. A rebind can end a turn before Decide. Only a parsed decision
-// reaches the Decide boundary. Model and protocol failures are terminal.
+// reaches the Decide boundary. Backend and protocol failures are terminal.
 func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) {
 	if s.terminal {
 		return t, ErrClosed
@@ -150,7 +155,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		return t, ErrTask
 	}
 	defer func() {
-		if err != nil && err != errNoInputs && err != ErrStale && !errors.Is(err, ErrSuperseded) && !errors.Is(err, qwen4.ErrChanged) {
+		if err != nil && !invalidAnswer(err) && err != errNoInputs && err != ErrStale && !errors.Is(err, ErrSuperseded) && !errors.Is(err, qwen4.ErrChanged) {
 			s.terminal = true
 		}
 	}()

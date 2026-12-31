@@ -352,3 +352,31 @@ func TestBusyBeforeDispatchKeepsObservation(t *testing.T) {
 		t.Fatal(err, e.result)
 	}
 }
+
+type limitedLive struct {
+	*fakeLive
+	at int
+}
+
+func (f *limitedLive) Ask(ctx context.Context, p string, n int) (qwen4.Result, error) {
+	f.at--
+	if f.at == 0 {
+		return qwen4.Result{}, qwen4.ErrLimit
+	}
+	return f.fakeLive.Ask(ctx, p, n)
+}
+func TestRejectedAnswerReplansOnNewFrame(t *testing.T) {
+	for _, tc := range []struct {
+		at     int
+		prefix []string
+	}{
+		{1, nil}, {2, []string{"screen"}}, {3, []string{"screen", "CLICK button"}},
+		{0, []string{"screen", "not an action"}}, {0, []string{"screen", "CLICK button", "bad point"}},
+	} {
+		e, f, h := episodeFixture(t, append(tc.prefix, "new", "DONE")...)
+		e.session.stream = &limitedLive{f, tc.at}
+		if err := e.run(context.Background()); err != nil || h.calls != 0 || f.barriers != 1 || e.result.Decisions != 2 || e.result.Discarded != 1 || e.result.Proof == nil {
+			t.Fatal(tc, err, e.result)
+		}
+	}
+}
