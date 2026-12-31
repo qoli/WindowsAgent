@@ -141,7 +141,7 @@ func run() (retErr error) {
 	if *check {
 		return out.Encode(map[string]any{"event": "checked", "protocol": realtime.Protocol, "runtime": p.Identity(), "input": *input, "reuseIdentical": *reuse})
 	}
-	if *runID == "" || *origin == "" || *fps < 1 || *fps > 30 {
+	if *runID == "" || (*input && *origin == "") || *fps < 1 || *fps > 30 {
 		return realtime.ErrTask
 	}
 	peer, err := evidencereader.LoadProfile(*profile)

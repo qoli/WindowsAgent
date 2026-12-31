@@ -94,11 +94,15 @@ func Run(ctx context.Context, cfg Config, rt Runtime, j *Journal) (Assessment, e
 }
 
 func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessment) (retErr error) {
-	w, err := NewWindows(rt.Origin, j.Record)
-	if err != nil {
-		return err
+	var w *Windows
+	var err error
+	if cfg.Limits.Actions > 0 {
+		w, err = NewWindows(rt.Origin, j.Record)
+		if err != nil {
+			return err
+		}
+		defer w.Close()
 	}
-	defer w.Close()
 	manifest := map[string]any{"protocol": Protocol, "toolProtocol": ToolProtocol, "runtime": rt.Plan.Identity(), "runId": rt.RunID, "fps": rt.FPS, "reuseIdentical": rt.ReuseIdentical, "configuration": cfg, "start": time.Now().UTC(), "guideSha256": fmt.Sprintf("%x", sha256.Sum256([]byte(cfg.Task.Guide)))}
 	// Configuration is the immutable snapshot. Never reopen the source on replay.
 	manifest["episodePath"] = rt.EpisodePath
