@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 36,
+  "version": 37,
   "title": "Preview or list one verified item at an approved price",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

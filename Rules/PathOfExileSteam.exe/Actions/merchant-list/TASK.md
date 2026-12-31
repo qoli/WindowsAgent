@@ -206,3 +206,5 @@ resolved by its visible backpack tooltip. Check all other records and the
 entire approved identity, including corruption when present. Repeat the
 identity check at the final hover, without repositioning or copying. Any
 ambiguity, expiry or mismatch stops before the corresponding click.
+
+QUICK also requires the same visible tooltip proof when only the positive corruption status is missing. A competing unresolved match is ambiguous.

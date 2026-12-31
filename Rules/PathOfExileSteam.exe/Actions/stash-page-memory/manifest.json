@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 18,
+  "version": 22,
   "title": "Read the visible QUAD item container",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",

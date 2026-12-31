@@ -374,6 +374,16 @@ def item_label(row,key,has_mods):
         if label.isdigit() and len(label)<=2 and int(label)>0 and int(label)<=40:
             row["skillLevel"]=int(label)
 
+# doubleCorrupted: GGG reported both corrupted and doubleCorrupted for an
+# Ice Shot (冰霜射擊) gem whose tooltip read "雙重 Corrupted". The skills panel
+# did not expose a verified slot-to-item binding through this reader.
+# Bind the visible gem first, then compare single and double corruption
+# against GGG records on the same build. Level bonuses do not count corruptions.
+def item_corruption_flags(bases):
+    # Base.isCorrupted is bit zero. The other bits and Mods identification
+    # word are independent. Only read Base components of visible owners.
+    return [bool(v & 1) for v in batch([(p+199,"u8") for p in bases.values()])]
+
 def item_extra(components, output):
     if components["Base"]:
         item_base_names(components["Base"], output)
@@ -397,6 +407,8 @@ def item_fields(entities, keys):
     require(all([type(k) == "string" and len(k) > 0 and len(k) <= 185 for k in keys]), "ITEM_KEY")
     result = [dict(identification="UNKNOWN") for _ in keys]
     components = item_components(entities)
+    bases = components["Base"]
+    flags = item_corruption_flags(bases)
     item_extra(components, result)
     stacks = components["Stack"]
     if stacks:
@@ -424,6 +436,9 @@ def item_fields(entities, keys):
             item_title_words(known,result)
             item_affixes(known, result)
             require(batch([(p+144, "u32") for p in known.values()]) == [1 for _ in known], "ITEM_IDENTIFICATION_CHANGED")
+    require(item_corruption_flags(bases)==flags,"ITEM_CORRUPTION_CHANGED")
+    for i,flag in zip(bases.keys(),flags):
+        result[i]["corrupted"]=flag
     for i,(row,key) in enumerate(zip(result,keys)):
         item_label(row,key,i in mods)
         missing = [k for k in ["baseName","quality","sockets","rarity", "itemLevel", "stackCount", "affixes"] if k not in row]
@@ -443,6 +458,15 @@ def item_tip_lines(labels):
             if v:
                 lines.append(v)
     return lines
+
+def item_corruption(row,lines):
+    # Only standalone status labels on the current owner's visible tooltip.
+    # A corrupted-colour mod, fractured item or missing label proves nothing.
+    if not any([v in ["已汙染","已腐化","Corrupted","<corrupted>{已汙染}","<corrupted>{已腐化}","<corrupted>{Corrupted}"] for v in lines]):
+        return
+    require(row.get("corrupted",True)==True,"ITEM_CORRUPTION_CHANGED")
+    row["corrupted"]=True
+    row["missing"]=[k for k in row["missing"] if k!="corrupted"]
 
 def item_tip_evidence(lines,base):
     if not base or len([v for v in lines if v==base])!=1 or any(["未鑑定" in v for v in lines]):
@@ -643,9 +667,12 @@ def special_result(slot,kind,section,pid,window,inspect=None):
     fields=item_fields(entities,keys)
     evidence={}
     if inspect:
-        owners=[p for r,c,p in pre[1] if r==inspect["row"] and c==inspect["column"]]
-        require(len(owners)==1,"TIP_SLOT")
-        evidence["lines"]=special_lines(owners[0])[:32]
+        matches=[i for i,(r,c,p) in enumerate(pre[1]) if r==inspect["row"] and c==inspect["column"]]
+        require(len(matches)==1,"TIP_SLOT")
+        i=matches[0]
+        lines=special_lines(pre[1][i][2])
+        item_corruption(fields[i],lines)
+        evidence["lines"]=lines[:32]
     require(pre==special_view(slot,kind,section,window),"SPECIAL_CHANGED")
     if not entities:
         return dict(processId=pid,status="NO_VISIBLE_ITEMS",special=pre[2])
@@ -686,13 +713,11 @@ def special_lines(owner):
 def special_inspect(owner,entity,row,evidence):
     lines=special_lines(owner)
     evidence["lines"]=lines[:32]
+    item_corruption(row,lines)
     if row["identification"]!="UNKNOWN" or not row.get("baseName"):
         return
     if not lines:
         return
-    if "已汙染" in lines or "已腐化" in lines:
-        row["corrupted"]=True
-        row["missing"]=[k for k in row["missing"] if k!="corrupted"]
     if not item_tip_evidence(lines,row["baseName"]):
         return
     mods=item_components([entity])["Mods"]
@@ -720,8 +745,7 @@ def special_quote(owner,row):
     currencies=[v for v in lines if v in ["神聖石","崇高石","混沌石"]]
     if len(amounts)==1 and len(currencies)==1 and len([v for v in lines if v=="詢求價格"])==1 and int(amounts[0])>0:
         row["price"]=dict(amount=amounts[0],currency=currencies[0])
-    if "已汙染" in lines or "已腐化" in lines:
-        row["corrupted"]=True
+    item_corruption(row,lines)
     if row.get("rarity")=="MAGIC":
         titles=[v for v in lines if row.get("baseName") and row["baseName"] in v and len(v)<=96]
         if len(titles)==1:

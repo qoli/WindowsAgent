@@ -470,11 +470,21 @@ func TestPOE2VisibleGemViewport(t *testing.T) {
 type visibleQuoteCaller struct {
 	visibleCaller
 	changed bool
+	flip    bool
 }
 
 func (v *visibleQuoteCaller) Call(ctx context.Context, id string, in pageMap) (json.RawMessage, error) {
 	if id == "poe2/stash-page-read" {
-		return v.visibleCaller.Call(ctx, id, in)
+		raw, err := v.visibleCaller.Call(ctx, id, in)
+		if err != nil {
+			return nil, err
+		}
+		var res pageMap
+		if err = json.Unmarshal(raw, &res); err != nil {
+			return nil, err
+		}
+		res["items"].([]any)[0].(pageMap)["corrupted"] = false
+		return json.Marshal(res)
 	}
 	v.calls = append(v.calls, id)
 	switch id {
@@ -488,7 +498,7 @@ func (v *visibleQuoteCaller) Call(ctx context.Context, id string, in pageMap) (j
 		if v.changed {
 			key = "Other"
 		}
-		return json.Marshal(pageMap{"processId": 42, "status": "PARTIAL_ITEMS", "items": []any{pageMap{"row": 1, "column": 1, "width": 2, "height": 4, "metadataKey": key, "identification": "UNKNOWN", "price": pageMap{"amount": "3", "currency": "神聖石"}}}})
+		return json.Marshal(pageMap{"processId": 42, "status": "PARTIAL_ITEMS", "items": []any{pageMap{"row": 1, "column": 1, "width": 2, "height": 4, "metadataKey": key, "corrupted": v.flip, "identification": "UNKNOWN", "price": pageMap{"amount": "3", "currency": "神聖石"}}}})
 	}
 	return nil, fmt.Errorf("unexpected action %s", id)
 }
@@ -499,10 +509,9 @@ func TestPOE2VisibleQuote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, changed := range []bool{false, true} {
-		v := &visibleQuoteCaller{changed: changed}
+	for _, v := range []*visibleQuoteCaller{{}, {changed: true}, {flip: true}} {
 		raw, err := (Runner{}).Run(context.Background(), p, pageMap{"mode": "VISIBLE_CONTENT", "readPrices": true, "expectedProcessId": 42}, v, &fixtureReporter{})
-		if changed {
+		if v.changed || v.flip {
 			if err == nil || !strings.Contains(err.Error(), "VISIBLE_SHOP_CHANGED") {
 				t.Fatal(err)
 			}
@@ -609,6 +618,7 @@ func TestVisibleDeck(t *testing.T) {
 type inspectCaller struct {
 	visibleCaller
 	changed bool
+	flip    bool
 	reads   int
 }
 

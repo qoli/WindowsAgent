@@ -57,3 +57,13 @@ inspectAt also accepts a visible backpack owner and a visible tablet owner
 identification proof as stash. For identified magic items and tablet slots
 return only bounded visible label evidence alongside the original records.
 Recheck membership and metadata. No probing of other pages or item types.
+
+With details, read the visible item's Base corruption status bit before
+and after decoding. The current layout uses bit zero of byte 199, checked
+against independent corrupted, unmarked and fractured examples. A changed
+bit or conflict with an explicit status label fails ITEM_CORRUPTION_CHANGED.
+Never infer corruption from fracture, identification, mod colour or a missing
+label. Without Base, only an explicit standalone positive label in an already
+requested owner-bound tooltip can resolve the field. Otherwise leave it missing.
+No additional hover or visual observation is required. Revalidate this layout
+when the game build changes.

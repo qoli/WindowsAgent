@@ -48,7 +48,7 @@ func (b *broker) Call(ctx context.Context, ns, op string, args obj) (any, error)
 		size := map[string]int{"u8": 1, "u16": 2, "i32": 4, "u32": 4, "pointer": 8}[f.kind]
 		rows = append(rows, obj{"address": q["address"], "type": f.kind, "value": f.value, "bytesRead": size})
 		if b.change == int(a) {
-			b.mem[int(a)] = field{"u32", 0}
+			b.mem[int(a)] = field{f.kind, 0}
 		}
 		b.reads++
 	}
@@ -139,6 +139,11 @@ func load(t *testing.T) *scriptpackage.Package {
 def main(ctx):
     if item_tip_lines(["星 夜\r\n裝備","[Corrupted|已汙染]","[Other|已汙染]"])!=["星 夜","裝備","已汙染","[Other|已汙染]"]:
         fail("tip lines")
+    for raw,expected in [("已汙染",True),("破裂之物\n[Corrupted|已腐化]",True),("<corrupted>{Corrupted}",True),("破裂之物",False),("未汙染",False),("<corrupted>{+20%}",False),("對已汙染物品",False),("",False)]:
+        probe=dict(identification="IDENTIFIED",missing=["price","corrupted"])
+        item_corruption(probe,item_tip_lines([raw]))
+        if probe.get("corrupted")!=(True if expected else None) or ("corrupted" in probe["missing"])==expected or "price" not in probe["missing"]:
+            fail("corruption evidence")
     labels=["裝備","+23力量","-3消耗"]
     if not item_tip_evidence(labels,"裝備") or any([item_tip_evidence(v,"裝備") for v in [[],labels[1:],labels+["未鑑定"],labels[:2]+labels[1:2],labels+["裝備"]]]):
         fail("tip evidence")
@@ -175,6 +180,8 @@ func TestVisibleFields(t *testing.T) {
 		n, flag int
 		failure string
 	}{
+		{"base", 4, 1, ""}, {"fracture", 2, 65537, ""},
+		{"corruption-flip", 1, 1, "ITEM_CORRUPTION_CHANGED"},
 		{"mixed", 3, 1, ""}, {"same-base", 2, 1, ""},
 		{"hidden", 1, 0, ""},
 		{"combined", 1, 65537, ""},
@@ -195,6 +202,18 @@ func TestVisibleFields(t *testing.T) {
 				b.add(e+4096*i, tc.flag, i+1)
 			}
 			switch tc.name {
+			case "base", "fracture", "corruption-flip", "full":
+				b.str(0x13021, "Base", false)
+				for i := 0; i < tc.n; i++ {
+					entity := e + 4096*i
+					base := entity + 3072
+					b.mem[entity+144] = field{"pointer", base}
+					b.mem[base+16] = field{"pointer", 0}
+					b.mem[base+199] = field{"u8", (i % 4) ^ 1}
+				}
+				if tc.name == "corruption-flip" {
+					b.change = e + 3072 + 199
+				}
 			case "mixed":
 				b.mem[e+4096+1024+144] = field{"u32", 65537}
 				delete(b.mem, e+4096+1024+160)
@@ -234,6 +253,13 @@ func TestVisibleFields(t *testing.T) {
 			}
 			t.Logf("%d calls, %d fields, %d output bytes", b.calls, b.reads, len(data))
 			for i, it := range out.Items {
+				if tc.name == "base" || tc.name == "fracture" || tc.name == "full" {
+					if it["corrupted"] != (i%2 == 0) || strings.Contains(fmt.Sprint(it["missing"]), "corrupted") {
+						t.Fatal(it)
+					}
+				} else if it["corrupted"] != nil || !strings.Contains(fmt.Sprint(it["missing"]), "corrupted") {
+					t.Fatal(it)
+				}
 				if tc.name == "absent" || tc.name == "unknown" {
 					if it["stackCount"] != nil || it["rarity"] != nil || it["itemLevel"] != nil {
 						t.Fatal(it)

@@ -1140,11 +1140,13 @@ func (f *merchantFlow) memoryMock(id string, in snapshotObject) (json.RawMessage
 		target["width"], target["height"] = 2, f.height
 		if strings.HasPrefix(f.fault, "record-tip") {
 			if in["inspectAt"] == nil {
-				target["identification"] = "UNKNOWN"
-				delete(target, "affixes")
-				delete(target, "name")
+				if !strings.HasPrefix(f.fault, "record-tip-marker") {
+					target["identification"] = "UNKNOWN"
+					delete(target, "affixes")
+					delete(target, "name")
+				}
 				delete(target, "corrupted")
-			} else if f.fault == "record-tip-source" && f.tipReads == 1 || f.fault == "record-tip-delivery" && f.tipReads == 2 || f.fault == "record-tip-quick" && f.tipReads == 5 {
+			} else if f.fault == "record-tip-marker-lost" || f.fault == "record-tip-source" && f.tipReads == 1 || f.fault == "record-tip-delivery" && f.tipReads == 2 || f.fault == "record-tip-quick" && f.tipReads == 5 {
 				delete(target, "corrupted")
 			}
 		}
@@ -1220,6 +1222,8 @@ func TestMerchantMemoryDelivery(t *testing.T) {
 		withdraw, commands int
 	}{
 		{"record-tip", "SUBMITTED", 1, 4}, {"record-tip-short", "SUBMITTED", 1, 4},
+		{"record-tip-marker", "SUBMITTED", 1, 4},
+		{"record-tip-marker-lost", "MEMORY_TIP_CHANGED", 0, 0},
 		{"record-tip-source", "MEMORY_TIP_CHANGED", 0, 0},
 		{"record-tip-delivery", "MEMORY_TIP_CHANGED", 1, 0},
 		{"record-tip-quick", "LIST_MEMORY_IDENTITY", 1, 0},

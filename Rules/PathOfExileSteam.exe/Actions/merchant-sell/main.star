@@ -117,6 +117,8 @@ def page_guard(s,item):
         fail("MERCHANT_MEMORY_PAGE")
 
 def incomplete(it,target):
+    if it and target.get("corrupted") and "corrupted" not in it and dict(it,corrupted=True)==target:
+        return True
     return (it and it.get("identification")=="UNKNOWN" and target["identification"]=="IDENTIFIED" and
             it.get("baseName") and ("itemLevel" in it or "rarity" in it) and
             all([target.get(k)==v for k,v in it.items() if k!="identification"]))

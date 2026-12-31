@@ -78,3 +78,5 @@ observed stash and exact inspected record before withdrawal. An overlapping
 or indistinguishable retained candidate blocks withdrawal. Identify the single
 new bag origin by unchanged retained records, then inspect that exact owner
 on delivery and at the shop if needed. Failure stops without repeating input.
+
+If only a positive corruption marker is missing, use the existing bound tooltip check and require exact equality before withdrawal and on delivery.

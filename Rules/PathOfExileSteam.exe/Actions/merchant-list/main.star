@@ -56,6 +56,11 @@ def bag_single_issue(cells,area):
 
 # End shared backpack evidence.
 
+def missing_marker(it,full):
+    return (full.get("corrupted") and "corrupted" not in it and
+            {k:v for k,v in it.items() if k not in ["row","column","missing"]}==
+            {k:v for k,v in full.items() if k!="corrupted"})
+
 def quick_grid(s,source,positioned=False):
     deadline()
     target=s["plan"]["item"]
@@ -109,8 +114,9 @@ def quick_grid(s,source,positioned=False):
         r,c=target["inventoryRow"],target["inventoryColumn"]
         raw={(it["row"],it["column"]):it for it in g["items"]}
         candidate=raw.get((r,c))
-        if (source and not recheck and candidate and candidate["identification"]=="UNKNOWN" and
-            identity["identification"]=="IDENTIFIED" and s["memoryShape"]):
+        if (source and not recheck and candidate and s["memoryShape"] and
+            (missing_marker(candidate,full) or (candidate["identification"]=="UNKNOWN" and
+             identity["identification"]=="IDENTIFIED"))):
             if not positioned:
                 action.call(id="poe2/inventory-move",inputs=pointer(s,X[c-1],Y[r-1]))
                 task.sleep(milliseconds=310)
@@ -126,9 +132,9 @@ def quick_grid(s,source,positioned=False):
             s["tipBag"]=now
             if not positioned:
                 park(s)
-        if source and any([k!=(r,c) and it["identification"]=="UNKNOWN" and
+        if source and any([k!=(r,c) and (missing_marker(it,full) or (it["identification"]=="UNKNOWN" and
                 identity["identification"]=="IDENTIFIED" and it.get("metadataKey")==full["metadataKey"] and
-                all([full.get(key)==v for key,v in it.items() if key not in ["row","column","missing","identification"]])
+                all([full.get(key)==v for key,v in it.items() if key not in ["row","column","missing","identification"]])))
                 for k,it in raw.items()]):
             fail("LIST_MEMORY_AMBIGUOUS")
         matches=[(it["row"],it["column"]) for it in g["items"] if
@@ -386,6 +392,7 @@ def visible_shop(pid,prices):
     # The shop's asking price only becomes visible in its own tooltip.
     # Never read through an inactive tooltip, click, or copy an item.
     baseline=visible_identity(view["items"])
+    flags={(it["row"],it["column"]):it["corrupted"] for it in view["items"] if "corrupted" in it}
     if len(baseline)!=len(view["items"]):
         fail("VISIBLE_SHOP_DUPLICATE")
     s=dict(pid=pid)
@@ -401,6 +408,9 @@ def visible_shop(pid,prices):
         current=action.call(id="poe2/stash-page-memory",inputs=dict(args,quoteAt=dict(row=r,column=c)))
         if (current["processId"]!=pid or
             current["status"]!="PARTIAL_ITEMS" or visible_identity(current["items"])!=baseline):
+            fail("VISIBLE_SHOP_CHANGED")
+        if any([it.get("corrupted")!=flags[(it["row"],it["column"])] for it in current["items"]
+                if (it["row"],it["column"]) in flags]):
             fail("VISIBLE_SHOP_CHANGED")
         for observed in current["items"]:
             if observed["row"]==r and observed["column"]==c:
