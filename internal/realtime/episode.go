@@ -277,6 +277,11 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 
 func (e *episode) verify(ctx context.Context, t Turn) error {
 	v, err := e.session.Verify(ctx, t.ID)
+	if v.ProofPrompt != "" {
+		if logErr := e.log.appendEvent("verification.prompt", map[string]any{"id": t.ID, "prompt": v.ProofPrompt, "limit": 8}, false); logErr != nil {
+			return logErr
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -301,6 +306,7 @@ func (e *episode) verify(ctx context.Context, t Turn) error {
 }
 
 func (e *episode) run(ctx context.Context) error {
+	e.session.journal = e.log
 	e.session.scope = e.config.Scope
 	e.result.ByStage = make(map[Stage]BudgetCounts)
 	for e.result.Decisions < e.config.Limits.Decisions {

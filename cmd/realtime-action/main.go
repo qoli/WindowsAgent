@@ -131,7 +131,7 @@ func run() (retErr error) {
 	defer stop()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	rt := realtime.Runtime{Plan: p, ReuseIdentical: *reuse, Peer: peer, RunID: *runID, FPS: *fps, Origin: *origin, Stderr: os.Stderr, Listening: func() {
+	rt := realtime.Runtime{EpisodePath: *file, Plan: p, ReuseIdentical: *reuse, Peer: peer, RunID: *runID, FPS: *fps, Origin: *origin, Stderr: os.Stderr, Listening: func() {
 		if err := out.Encode(map[string]any{"event": "listening", "protocol": realtime.Protocol}); err != nil {
 			cancel()
 		}

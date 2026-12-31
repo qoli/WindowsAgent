@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Qwen4 Live Inspector</title>
+  <link rel="stylesheet" href="style.css" />
+  <header>
+    <strong
+      ><svg width="34" height="32" viewBox="0 0 34 32">
+        <path
+          d="M1 17h5l2-9 4 17 4-22 4 26 4-19 3 7h6"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+          stroke-linejoin="round"
+        /></svg
+      >Qwen4 Live Inspector</strong
+    >
+    <nav>
+      <button data-page="Replay">▷　Replay</button
+      ><button data-page="Guide">▤　Guide</button
+      ><button data-page="Performance">▥　Performance</button>
+    </nav>
+    <label
+      >Episode
+      <select id="catalog"></select
+    ></label>
+  </header>
+  <main>
+    <div id="stats"></div>
+    <div id="notice" role="status"></div>
+    <div id="page"></div>
+  </main>
+  <script src="inspector.js"></script>
+</html>

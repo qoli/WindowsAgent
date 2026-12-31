@@ -73,6 +73,9 @@ func (p Proposal) trace(reason string) any {
 // TokenBudget records the request even when no valid answer was returned.
 // NextLimit is the configured limit for this stage on its next occurrence.
 type TokenBudget struct {
+	Prompt    string  `json:"prompt,omitempty"`
+	Partial   string  `json:"partial,omitempty"`
+	Failure   string  `json:"error,omitempty"`
 	Stage     Stage   `json:"stage"`
 	Base      int     `json:"base"`
 	Limit     int     `json:"limit"`
@@ -106,6 +109,7 @@ type Boundary func(context.Context, Stage, *evidencereader.Sample, Proposal) err
 // One owner advances the session. Input execution is asynchronous and
 // there is no queue of decisions or tool requests.
 type Session struct {
+	journal     *Journal
 	task        Task
 	scope       Scope
 	observeOnly bool // prompt only; the dispatch boundary enforces budgets
@@ -193,6 +197,11 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		}
 		base := limit
 		limit = max(limit, s.retryTokens[stage])
+		if s.journal != nil {
+			if err := s.journal.appendEvent("inference.start", map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "prompt": prompt, "limit": limit}, false); err != nil {
+				return "", err
+			}
+		}
 		res, e := s.stream.Ask(ctx, prompt, limit)
 		if e == qwen4.ErrLimit {
 			if s.retryTokens == nil {
@@ -202,8 +211,15 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		} else {
 			delete(s.retryTokens, stage)
 		}
-		budget := TokenBudget{Stage: stage, Base: base, Limit: limit, NextLimit: max(base, s.retryTokens[stage]), Truncated: e == qwen4.ErrLimit, ElapsedMS: res.ElapsedMS}
+		budget := TokenBudget{Prompt: prompt, Stage: stage, Base: base, Limit: limit, NextLimit: max(base, s.retryTokens[stage]), Truncated: e == qwen4.ErrLimit, ElapsedMS: res.ElapsedMS}
+		if e != nil {
+			budget.Failure = e.Error()
+		}
 		if res.Answer != nil {
+			// Unparsed decisions can contain literal TEXT payloads.
+			if stage != Decide && budget.Truncated {
+				budget.Partial = res.Answer.Partial
+			}
 			n := res.Answer.Tokens
 			budget.Generated = &n
 		}

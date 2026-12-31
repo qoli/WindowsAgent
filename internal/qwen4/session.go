@@ -46,6 +46,7 @@ type Request struct {
 }
 
 type Result struct {
+	ProofPrompt string `json:"-"`
 	ReusedImage uint64 `json:"reusedImageSequence,omitempty"`
 	// Only the local Go evidence writer receives proof pixels. They never
 	// enter the JSON protocol or a subsequent inference handle.
@@ -165,6 +166,7 @@ func (s *session) verify(ctx context.Context, req Request, res *Result) error {
 	}
 	// A proof frame is single use and can never become a decision handle.
 	proof := o.pixels
+	res.ProofPrompt = text
 	if err = s.infer(ctx, o, branch{prompt: text, limit: 8, independent: true}, res); err != nil {
 		return err
 	}

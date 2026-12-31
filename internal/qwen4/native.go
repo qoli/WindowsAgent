@@ -39,7 +39,8 @@ type Metrics struct {
 }
 
 type Answer struct {
-	Text string `json:"text,omitempty"`
+	Partial string `json:"-"`
+	Text    string `json:"text,omitempty"`
 	Metrics
 }
 
@@ -135,6 +136,8 @@ func (n *Native) ask(ctx context.Context, b branch) (Answer, error) {
 		return Answer{}, ErrPrefix
 	}
 	if answer.Finish == "length" {
+		// A partial UTF-8 sequence cannot be presented as decoded text.
+		answer.Partial, _ = t.decode(tokens)
 		return answer, ErrLimit
 	}
 	if answer.Finish != "stop" || len(tokens) == 0 || (tokens[len(tokens)-1] != endMessage && tokens[len(tokens)-1] != endText) {

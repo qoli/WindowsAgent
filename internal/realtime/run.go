@@ -20,6 +20,7 @@ const Protocol = "windowsagent-realtime-episode-v1"
 // Runtime identifies one existing recorder run and one private worker plan.
 // The Harness is never given recorder-owner credentials.
 type Runtime struct {
+	EpisodePath    string
 	Plan           *qwen4.Plan
 	Peer           *evidencereader.Peer
 	ReuseIdentical bool
@@ -93,6 +94,9 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 	}
 	defer w.Close()
 	manifest := map[string]any{"protocol": Protocol, "toolProtocol": ToolProtocol, "runtime": rt.Plan.Identity(), "runId": rt.RunID, "fps": rt.FPS, "reuseIdentical": rt.ReuseIdentical, "configuration": cfg, "start": time.Now().UTC(), "guideSha256": fmt.Sprintf("%x", sha256.Sum256([]byte(cfg.Task.Guide)))}
+	// Configuration is the immutable snapshot. Never reopen the source on replay.
+	manifest["episodePath"] = rt.EpisodePath
+	manifest["traceVersion"] = 2
 	if err = j.document("manifest.json", manifest); err != nil {
 		return err
 	}

@@ -72,6 +72,11 @@ func (j *Journal) Close() error {
 }
 
 func (j *Journal) Record(event string, data any) error {
+	return j.appendEvent(event, data, true)
+}
+
+// Progress is visible immediately and synced with the next durable event.
+func (j *Journal) appendEvent(event string, data any, durable bool) error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.sequence++
@@ -82,7 +87,7 @@ func (j *Journal) Record(event string, data any) error {
 		Event     string    `json:"event"`
 		Data      any       `json:"data"`
 	}{j.sequence, time.Now().UTC(), milliseconds(j.start), event, data}
-	if err := json.NewEncoder(j.events).Encode(row); err != nil || j.events.Sync() != nil {
+	if err := json.NewEncoder(j.events).Encode(row); err != nil || durable && j.events.Sync() != nil {
 		return ErrJournal
 	}
 	return nil

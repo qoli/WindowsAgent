@@ -1,0 +1,362 @@
+"use strict";
+const $ = (s) => document.querySelector(s);
+const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+const fmt = (x) => (typeof x === "number" ? (x / 1000).toFixed(2) + " s" : "—");
+const json = (x) => JSON.stringify(x, null, 2);
+const num = (i) => String(i + 1).padStart(2, "0");
+const details = (title, text, open = false) =>
+  `<details ${open ? "open" : ""}><summary>${title}</summary><pre>${esc(text)}</pre></details>`;
+const card = (title, text) =>
+  `<article><h3 class="heading">${title}</h3><pre>${esc(text)}</pre></article>`;
+let catalog,
+  episode,
+  index,
+  stream,
+  events,
+  turns,
+  result,
+  pending,
+  proofPrompt,
+  selected,
+  stage,
+  follow,
+  play,
+  raf,
+  page = "Replay",
+  compare;
+function stop() {
+  clearInterval(play);
+  play = null;
+}
+function notice(text) {
+  $("#notice").className = "alert";
+  $("#notice").textContent = text;
+}
+function schedule() {
+  if (raf) return;
+  raf = requestAnimationFrame(() => {
+    raf = null;
+    render();
+  });
+}
+function openEpisode(i) {
+  stop();
+  stream?.close();
+  index = i;
+  episode = catalog[i];
+  events = [];
+  turns = [];
+  result = pending = proofPrompt = null;
+  selected = stage = 0;
+  follow = true;
+  compare = i === 0 ? 1 : 0;
+  notice("");
+  $("#catalog").value = i;
+  stream = new EventSource("episode/" + i + "/events");
+  stream.onmessage = (e) => {
+    const row = JSON.parse(e.data),
+      d = row.data;
+    events.push(row);
+    if (row.event === "inference.start") pending = d;
+    if (row.event === "turn") {
+      pending = null;
+      const t = d.turn;
+      const branches = t.branches || [];
+      const steps = (t.tokenBudgets?.length ? t.tokenBudgets : branches).map(
+        (b) => ({ ...branches.find((x) => x.stage === b.stage), ...b }),
+      );
+      turns.push({
+        ...t,
+        steps,
+        source: d.source,
+        at: row.elapsedMs,
+        events: [],
+      });
+    } else if (row.event === "verification.prompt") {
+      proofPrompt = d;
+    } else if (row.event === "verification") {
+      turns.push({
+        proof: true,
+        frame: d.frame.evidence,
+        source: d.frame.evidence,
+        op: "Proof",
+        at: row.elapsedMs,
+        steps: [{ ...d, ...proofPrompt, stage: "proof" }],
+        events: [row],
+      });
+    } else if (row.event !== "inference.start" && turns.length)
+      turns.at(-1).events.push(row);
+    if (follow) {
+      selected = Math.max(0, turns.length - 1);
+      stage = Math.max(0, (turns.at(-1)?.steps.length || 1) - 1);
+    }
+    if ((page === "Replay" && follow) || page === "Performance") schedule();
+    else status();
+  };
+  stream.addEventListener("assessment", (e) => {
+    result = JSON.parse(e.data);
+    stream.close();
+    schedule();
+  });
+  stream.addEventListener("broken", () => {
+    stream.close();
+    notice("紀錄格式異常，已停止讀取。");
+  });
+  stream.onerror = () => {
+    stream.close();
+    notice("連線中斷，請重新整理以重新載入紀錄。");
+  };
+  schedule();
+}
+function status() {
+  const m = episode.manifest,
+    last = events.at(-1);
+  const metrics = [
+    ["Turns", turns.filter((t) => !t.proof).length],
+    [
+      "Inputs",
+      result?.inputs ?? events.filter((e) => e.event === "submission").length,
+    ],
+    ["Elapsed", fmt(result?.elapsedMs ?? last?.elapsedMs)],
+    ["Runner", result?.end ?? "未見終局"],
+    ["截斷", result?.tokenBudget?.truncations ?? "—"],
+    ["Proof", result?.proof?.verdict ?? "—"],
+  ];
+  $("#stats").innerHTML =
+    `<h1>${esc(episode.name)}</h1>` +
+    metrics
+      .map(([k, v]) => `<div><small>${k}</small>${esc(v)}</div>`)
+      .join("") +
+    `<div><small>Guide SHA-256</small><button id="digest" class="${episode.verified ? "mint" : "warn"}">${esc(m.guideSha256?.slice(0, 10))} ${episode.verified ? "✓" : "⚠"}</button></div>`;
+  $("#digest").onclick = () => changePage("Guide");
+}
+function changePage(p) {
+  stop();
+  page = p;
+  render();
+}
+function choose(i) {
+  stop();
+  follow = false;
+  selected = Math.max(0, Math.min(i, turns.length - 1));
+  stage = Math.max(0, (turns[selected]?.steps.length || 1) - 1);
+  render();
+}
+function trace(t) {
+  let b = t.steps[stage],
+    a = b?.answer;
+  return `<div class="bar"><h2>Inference Trace</h2><div class="row"><small>${t.proof ? "Proof" : "Turn " + num(selected)}</small><button id="prev" ${selected ? "" : "disabled"}>‹</button><button id="next" ${selected + 1 < turns.length ? "" : "disabled"}>›</button></div></div>
+ <div class="steps">${t.steps.map((s, i) => `<button class="step ${s.truncated ? "warn" : ""} ${stage === i ? "active" : ""}" data-stage="${i}"><i>${{ read: "▧", decide: "◇", locate: "⌖", proof: "✓" }[s.stage] || "·"}</i><span><b>${esc(s.stage.toUpperCase())}</b><small>${s.truncated ? "截斷 → " + esc(s.nextLimit) : esc(s.error || { read: "讀屏", decide: "決策", locate: "定位", proof: "終驗" }[s.stage])}</small></span><span><small>Tokens</small>${esc(s.generatedTokens ?? s.answer?.generatedTokens ?? "—")}${s.limit ? " / " + esc(s.limit) : ""}</span><span><small>Time</small>${fmt(s.elapsedMs)}</span></button>`).join("")}</div>
+ ${b ? `<div class="body"><h3>Response　<small>${esc(b.stage)}</small></h3><pre>${esc(a?.text || b.partial || b.verdict || "未保存可顯示的回答")}</pre></div>` + details("Prompt · 實際輸入", b.prompt ?? "此紀錄未保存該輪 Prompt。", true) + details("Inference metrics", json({ ...b, prompt: undefined })) : ""}
+ ${proofPrompt && !turns.at(-1)?.proof && t === turns.at(-1) ? details("Proof prompt", proofPrompt.prompt) : ""}
+ ${details("Action & events · " + t.events.length, json({ proposal: t.op, target: t.target, point: t.steps.some((s) => s.stage === "locate" && s.answer) ? t.point : undefined, events: t.events }))}
+ ${details("Frame · 來源", json(t.source))}
+ ${result ? details("Assessment", json(result)) : ""}`;
+}
+function replay() {
+  const t = turns[selected],
+    m = episode.manifest;
+  const msg =
+    pending && !result
+      ? esc(pending.stage.toUpperCase()) + " · 等待結果"
+      : result
+        ? esc(result.error || result.end)
+        : "等待新紀錄";
+  if (!t)
+    return (
+      `<article>${msg}</article>` +
+      (pending ? details("Prompt", pending.prompt, true) : "") +
+      details("Events", json(events))
+    );
+  const outcome = t.events.find((e) =>
+    ["discard", "receipt", "veto"].includes(e.event),
+  );
+  const summary = outcome
+    ? [outcome.event, outcome.data.state || outcome.data.reason]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+  const point =
+    t.steps.some((s) => s.stage === "locate" && s.answer) &&
+    !t.events.some((e) => e.event === "discard") &&
+    t.point;
+  return `<div class="grid"><section><div class="screen"><span class="muted" id="missing"></span><img alt="" src="episode/${index}/${t.proof ? "proof" : esc(t.frame.sha256)}">${point ? `<span class="cross">＋</span>` : ""}</div>
+ <div class="controls"><button id="play">${play ? "Ⅱ" : "▶"}</button><small>${fmt(t.at)}</small><input aria-label="Turn" id="seek" type="range" min="0" max="${turns.length - 1}" value="${selected}"><button id="full">⛶</button></div>
+ <div class="meta">Frame ${esc(t.frame.sequence)}　·　${esc(t.source.width)} × ${esc(t.source.height)}　→　Vision ${esc(m.runtime.width)} × ${esc(m.runtime.height)}　·　${esc(t.source.foregroundExecutable)} ${point ? "　⌖ " + esc(point.x) + ", " + esc(point.y) : ""}</div><div class="meta mint">${esc(summary)}</div></section>
+ <section class="trace">${trace(t)}</section></div>
+ <section class="timeline"><div class="bar"><h2>Timeline　<small>${turns.length} frames</small></h2><div class="row"><small>${msg}</small><button id="follow" class="${follow ? "active" : ""}">${follow ? "● 跟隨最新" : "回到最新"}</button></div></div>
+ <div class="rail">${turns.map((v, i) => `<button data-turn="${i}" class="${v.steps.some((s) => s.truncated) || v.events.some((e) => ["veto", "discard"].includes(e.event)) ? "warn" : ""} ${i === selected ? "active" : ""}"><b>${v.proof ? "Proof" : num(i)}</b><span>${esc(v.steps.some((s) => s.truncated) ? "截斷" : v.proof ? v.steps[0].verdict : v.op || "未派發")}</span><small>${fmt(v.at)}</small></button>`).join("")}</div></section>
+ ${pending ? details("目前請求 · " + esc(pending.stage), pending.prompt) : ""}
+ ${details("Episode events · " + events.length, json(events.map((e) => [e.sequence, e.at, e.event])))}`;
+}
+function wire() {
+  if (!$("#prev")) return;
+  $("#prev").onclick = () => choose(selected - 1);
+  $("#next").onclick = () => choose(selected + 1);
+  $("#follow").onclick = () => {
+    if (follow) choose(selected);
+    else {
+      choose(turns.length - 1);
+      follow = true;
+      render();
+    }
+  };
+  $("#full").onclick = () => $(".screen").requestFullscreen();
+  $("#seek").onchange = (e) => choose(+e.target.value);
+  $("#play").onclick = () => {
+    if (play) {
+      stop();
+      render();
+      return;
+    }
+    follow = false;
+    if (selected === turns.length - 1) choose(0);
+    play = setInterval(() => {
+      if (selected + 1 >= turns.length) {
+        stop();
+      } else {
+        selected++;
+        stage = Math.max(0, turns[selected].steps.length - 1);
+      }
+      render();
+    }, 1700);
+    render();
+  };
+  const rail = $(".rail"),
+    active = $(".rail .active");
+  rail.scrollLeft = active.offsetLeft - rail.clientWidth / 2;
+  const img = $("img"),
+    p = turns[selected].point;
+  img.onerror = () => {
+    if (img !== $("img")) return;
+    $("#missing").textContent = "找不到此幀影像";
+  };
+  img.onload = () => {
+    if (img !== $("img")) return;
+    const screen = $(".screen");
+    screen.style.aspectRatio = img.naturalWidth + "/" + img.naturalHeight;
+    if (p && $(".cross")) {
+      $(".cross").style.left = (100 * p.x) / img.naturalWidth + "%";
+      $(".cross").style.top = (100 * p.y) / img.naturalHeight + "%";
+    }
+  };
+}
+// Compare complete lines without treating guide text as markup.
+function diff(left, right) {
+  const a = left.split("\n"),
+    b = right.split("\n");
+  if (a.length * b.length > 250000) return esc(left) + "\n────\n" + esc(right);
+  const l = a.map(() => new Uint32Array(b.length + 1));
+  l.push(new Uint32Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      l[i][j] =
+        a[i] === b[j]
+          ? 1 + l[i + 1][j + 1]
+          : Math.max(l[i + 1][j], l[i][j + 1]);
+  let i = 0,
+    j = 0,
+    out = "";
+  while (i < a.length || j < b.length) {
+    if (i < a.length && a[i] === b[j]) {
+      out += esc(a[i++]) + "\n";
+      j++;
+    } else if (j === b.length || (i < a.length && l[i + 1][j] >= l[i][j + 1]))
+      out += "<del>− " + esc(a[i++]) + "</del>";
+    else out += "<ins>+ " + esc(b[j++]) + "</ins>";
+  }
+  return out;
+}
+function guide() {
+  const m = episode.manifest,
+    c = m.configuration,
+    t = c.task,
+    [read, ...instructions] = t.guide.split("\n");
+  const full = (x) => [x.goal, x.guide, x.condition].join("\n");
+  return `<div class="grid"><div class="stack">${card("Goal · 任務目標", t.goal)}${card("Read · 讀屏問題", read)}${card("Guide · 決策指南", instructions.join("\n"))}${card("Proof · 終驗條件", t.condition)}</div>
+ <div class="stack">${card("Snapshot · " + (episode.verified ? "指南雜湊相符" : "⚠ 指南雜湊未通過驗證"), [m.start, m.episodePath || "未記錄來源路徑", m.guideSha256].join("\n"))}
+ ${card("Limits · 預算", json(c.limits))}${details("Scope · 權限", json(c.scope), true)}${details("Runtime", json(m.runtime))}</div></div>
+ ${catalog.length > 1 ? `<article class="timeline"><label class="compare">比較指南<select id="compare">${catalog.map((x, i) => (i === index ? "" : `<option value="${i}" ${i === compare ? "selected" : ""}>${esc(x.name)}</option>`)).join("")}</select> → 目前版本</label><pre>${diff(full(catalog[compare].manifest.configuration.task), full(t))}</pre></article>` : ""}`;
+}
+function performancePage() {
+  const steps = turns.flatMap((t) => t.steps);
+  return `<div class="stack"><article><h3>Inference · 已記錄的推理</h3><table><thead><tr>${["Stage", "請求", "生成 tokens", "平均耗時", "截斷", "調高預算", "使用擴容", "影像重用"].map((x) => "<th>" + x + "</th>").join("")}</tr></thead><tbody>${[
+    "read",
+    "decide",
+    "locate",
+    "proof",
+  ]
+    .map((k) => {
+      const set = steps.filter((s) => s.stage === k),
+        known = set.length && set.every((s) => s.limit);
+      return (
+        "<tr>" +
+        [
+          k,
+          set.length,
+          set.reduce(
+            (n, s) => n + (s.generatedTokens ?? s.answer?.generatedTokens ?? 0),
+            0,
+          ),
+          set.length
+            ? fmt(set.reduce((n, s) => n + s.elapsedMs, 0) / set.length)
+            : "—",
+          ...[
+            (s) => s.truncated,
+            (s) => s.nextLimit > s.limit,
+            (s) => s.limit > s.base,
+          ].map((f) => (known ? set.filter(f).length : "—")),
+          set.filter((s) => s.reusedImageSequence).length,
+        ]
+          .map((x) => "<td>" + esc(x) + "</td>")
+          .join("") +
+        "</tr>"
+      );
+    })
+    .join(
+      "",
+    )}</tbody></table><p class="meta">— 代表缺少資料。舊版紀錄可能只保留成功的推理。</p></article>${card("Assessment · Runner 回報", result ? json(result) : "未見終局紀錄")}</div>`;
+}
+function render() {
+  status();
+  document
+    .querySelectorAll("nav button")
+    .forEach((b) => b.classList.toggle("active", b.dataset.page === page));
+  $("#page").innerHTML =
+    page === "Guide"
+      ? guide()
+      : page === "Performance"
+        ? performancePage()
+        : replay();
+  if (page === "Replay") wire();
+  if ($("#compare"))
+    $("#compare").onchange = (e) => {
+      compare = +e.target.value;
+      render();
+    };
+}
+document.onclick = (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const d = b.dataset;
+  if (d.page) changePage(d.page);
+  if (d.turn !== undefined) choose(+d.turn);
+  if (d.stage !== undefined) {
+    follow = false;
+    stop();
+    stage = +d.stage;
+    render();
+  }
+};
+$("#catalog").onchange = (e) => openEpisode(+e.target.value);
+fetch("catalog")
+  .then((r) => r.json())
+  .then((data) => {
+    catalog = data;
+    $("#catalog").innerHTML = data
+      .map((e, i) => `<option value="${i}">${esc(e.name)}</option>`)
+      .join("");
+    openEpisode(0);
+  })
+  .catch(() => notice("無法載入 episode 清單。"));

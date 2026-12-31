@@ -1,0 +1,225 @@
+// Command qwen4-inspector tails explicitly selected private episode journals.
+// It neither connects to Windows nor participates in model execution.
+package main
+
+import (
+	"bufio"
+	"crypto/rand"
+	"crypto/sha256"
+	"embed"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"time"
+)
+
+//go:embed index.html inspector.js style.css
+var ui embed.FS
+
+type episode struct {
+	Name     string          `json:"name"`
+	Manifest json.RawMessage `json:"manifest"`
+	Verified bool            `json:"verified"`
+	dir      string
+}
+
+func load(dir string) (episode, error) {
+	var e episode
+	path, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return e, err
+	}
+	e.dir = path
+	e.Name = filepath.Base(path)
+	if e.Name == "episode" {
+		e.Name = filepath.Base(filepath.Dir(path))
+	}
+	b, err := e.read("manifest.json")
+	if err != nil {
+		return e, err
+	}
+	var m struct {
+		Protocol, GuideSHA256 string
+		Configuration         struct{ Task struct{ Guide string } }
+	}
+	if json.Unmarshal(b, &m) != nil || m.Protocol != "windowsagent-realtime-episode-v1" || m.Configuration.Task.Guide == "" {
+		return e, fmt.Errorf("invalid episode %s", dir)
+	}
+	e.Manifest = b
+	e.Verified = fmt.Sprintf("%x", sha256.Sum256([]byte(m.Configuration.Task.Guide))) == m.GuideSHA256
+	return e, nil
+}
+
+func (e episode) open(name string) (*os.File, error) {
+	path := filepath.Join(e.dir, name)
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, err
+	}
+	if resolved != path {
+		return nil, os.ErrPermission
+	}
+	st, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, os.ErrPermission
+	}
+	return os.Open(path)
+}
+func (e episode) read(name string) ([]byte, error) {
+	f, err := e.open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, 2<<20))
+}
+
+// Follow complete lines only. A terminal assessment is atomic and is written
+// after all events, so check for it before draining the next batch.
+func (e episode) stream(w http.ResponseWriter, r *http.Request) {
+	f, err := e.open("events.jsonl")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "text/event-stream")
+	flush := w.(http.Flusher)
+	fmt.Fprint(w, ": connected\n\n")
+	flush.Flush()
+	reader := bufio.NewReader(f)
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	var pending []byte
+	fail := func() { fmt.Fprint(w, "event: broken\ndata: invalid journal\n\n") }
+	for {
+		result, err := e.read("assessment.json")
+		if err != nil && !os.IsNotExist(err) {
+			fail()
+			return
+		}
+		for {
+			line, readErr := reader.ReadBytes('\n')
+			pending = append(pending, line...)
+			if readErr == io.EOF {
+				break
+			}
+			if readErr != nil || !json.Valid(pending) {
+				fail()
+				return
+			}
+			if _, err := fmt.Fprintf(w, "data: %s\n", pending); err != nil {
+				return
+			}
+			pending = nil
+		}
+		if result != nil {
+			if len(pending) > 0 || !json.Valid(result) {
+				fail()
+				return
+			}
+			compact, _ := json.Marshal(json.RawMessage(result))
+			fmt.Fprintf(w, "event: assessment\ndata: %s\n\n", compact)
+			return
+		}
+		fmt.Fprint(w, "event: caughtup\ndata: {}\n\n")
+		flush.Flush()
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+var digest = regexp.MustCompile("^[0-9a-f]{64}$")
+
+func handler(host, base string, episodes []episode) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /catalog", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(episodes)
+	})
+	mux.HandleFunc("GET /episode/{id}/{item}", func(w http.ResponseWriter, r *http.Request) {
+		i, err := strconv.Atoi(r.PathValue("id"))
+		if err != nil || i < 0 || i >= len(episodes) {
+			http.NotFound(w, r)
+			return
+		}
+		e := episodes[i]
+		item := r.PathValue("item")
+		if item == "events" {
+			e.stream(w, r)
+			return
+		}
+		name := "proof.png"
+		if item != "proof" {
+			if !digest.MatchString(item) {
+				http.NotFound(w, r)
+				return
+			}
+			name = filepath.Join("pixels", item+".png")
+		}
+		f, err := e.open(name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+		w.Header().Set("Content-Type", "image/png")
+		io.Copy(w, f)
+	})
+	mux.Handle("GET /", http.FileServerFS(ui))
+	guarded := http.StripPrefix(base, mux)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != host || r.Header.Get("Sec-Fetch-Site") == "cross-site" && r.Header.Get("Sec-Fetch-Mode") != "navigate" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		guarded.ServeHTTP(w, r)
+	})
+}
+func main() {
+	flag.Usage = func() { fmt.Fprintln(os.Stderr, "qwen4-inspector EPISODE_DIR [EPISODE_DIR ...]") }
+	flag.Parse()
+	if flag.NArg() == 0 {
+		flag.Usage()
+		os.Exit(2)
+	}
+	var episodes []episode
+	for _, dir := range flag.Args() {
+		e, err := load(dir)
+		if err != nil {
+			log.Fatal(err)
+		}
+		episodes = append(episodes, e)
+	}
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		log.Fatal(err)
+	}
+	var key [20]byte
+	if _, err = rand.Read(key[:]); err != nil {
+		log.Fatal(err)
+	}
+	base := fmt.Sprintf("/%x", key)
+	host := listener.Addr().String()
+	fmt.Printf("http://%s%s/\n", host, base)
+	server := http.Server{Handler: handler(host, base, episodes), ReadHeaderTimeout: 5 * time.Second}
+	log.Fatal(server.Serve(listener))
+}
