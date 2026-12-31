@@ -344,3 +344,11 @@ func TestPromptAdvertisesOnlyRemainingOperations(t *testing.T) {
 		})
 	}
 }
+
+func TestBusyBeforeDispatchKeepsObservation(t *testing.T) {
+	e, _, h := episodeFixture(t, "screen", "CLICK item", "500,500", "new", "HANDOFF")
+	h.failure = ErrRuleBusy
+	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.Vetoes != 1 || e.result.End != "handoff" {
+		t.Fatal(err, e.result)
+	}
+}
