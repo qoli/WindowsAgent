@@ -26,11 +26,10 @@ import (
 )
 
 var (
-	ErrOrigin   = errors.New("REALTIME_INVALID_WINDOWS_ORIGIN")
-	ErrHost     = errors.New("REALTIME_WINDOWS_UNAVAILABLE")
-	ErrStatus   = errors.New("REALTIME_WINDOWS_PROTOCOL")
-	ErrRuleBusy = errors.New("REALTIME_RULE_BUSY")
-	ErrCursor   = errors.New("REALTIME_CURSOR_CONFLICT")
+	ErrOrigin = errors.New("REALTIME_INVALID_WINDOWS_ORIGIN")
+	ErrHost   = errors.New("REALTIME_WINDOWS_UNAVAILABLE")
+	ErrStatus = errors.New("REALTIME_WINDOWS_PROTOCOL")
+	ErrCursor = errors.New("REALTIME_CURSOR_CONFLICT")
 )
 
 const pointerID = "windows/direct-pointer-input"
@@ -119,10 +118,7 @@ func (w *Windows) request(ctx context.Context, method, path string, body any, co
 	return resp.Header, nil
 }
 
-func (w *Windows) installed(ctx context.Context, h evidencepull.Header) error {
-	return w.inventory(ctx, h, false)
-}
-func (w *Windows) inventory(ctx context.Context, h evidencepull.Header, forInput bool) error {
+func (w *Windows) inventory(ctx context.Context, h evidencepull.Header) error {
 	src := h.Source
 	if src.RuleStatus == "unmatched" {
 		// Rule IDs are canonical and the status route is case sensitive.
@@ -145,11 +141,8 @@ func (w *Windows) inventory(ctx context.Context, h evidencepull.Header, forInput
 	if _, err := w.request(ctx, "GET", "/v1/rules/"+url.PathEscape(src.RuleID)+"/status", nil, 200, &st); err != nil {
 		return err
 	}
-	if st.RuleID != src.RuleID || st.Generation != src.Generation || st.SchemaVersion != rules.SchemaVersion || !st.SupportsExpectedRule || st.ActiveInvocations == nil {
+	if st.RuleID != src.RuleID || st.Generation != src.Generation || st.SchemaVersion != rules.SchemaVersion || !st.SupportsExpectedRule {
 		return ErrBinding
-	}
-	if forInput && len(st.ActiveInvocations) > 0 {
-		return ErrRuleBusy
 	}
 	return nil
 }
@@ -407,7 +400,7 @@ func (w *Windows) Preflight(ctx context.Context, h evidencepull.Header, op Opera
 	if !op.input() || h.Source == nil {
 		return ErrStatus
 	}
-	if err := w.inventory(ctx, h, true); err != nil {
+	if err := w.inventory(ctx, h); err != nil {
 		return err
 	}
 	if w.catalogEpoch != h.Source.Epoch {

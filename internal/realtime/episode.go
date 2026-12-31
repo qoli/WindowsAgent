@@ -151,9 +151,6 @@ func (e *episode) veto(t Turn, reason error) error {
 	if err := e.log.Record("veto", t.Proposal.trace(reason.Error())); err != nil {
 		return err
 	}
-	if reason == ErrRuleBusy {
-		return e.session.block(t.ID, vetoed+": concurrent Rule action. Wait for availability.")
-	}
 	if reason == ErrRepeat {
 		return e.session.block(t.ID, vetoed+": repeat limit reached. Do not retry this input.")
 	}
@@ -181,9 +178,6 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	default:
 	}
 	if err := e.host.Preflight(ctx, g.Header, t.Op); err != nil {
-		if err == ErrRuleBusy {
-			return e.veto(t, err)
-		}
 		return err
 	}
 	fresh, err := e.stream.Refresh(ctx, g.Sequence)

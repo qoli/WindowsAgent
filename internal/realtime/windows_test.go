@@ -81,10 +81,7 @@ func TestWindowsEndpointAndCatalog(t *testing.T) {
 				}
 			})
 			err := w.Preflight(context.Background(), p.Header, Press)
-			if mode == "busy" && (w.installed(context.Background(), p.Header) != nil || err != ErrRuleBusy) {
-				t.Fatal("busy handling")
-			}
-			if (err == nil) != (mode == "good") {
+			if (err == nil) != (mode == "good" || mode == "busy" || mode == "missing") {
 				t.Fatal(mode, err)
 			}
 		})
