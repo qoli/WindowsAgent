@@ -118,9 +118,18 @@ def index_rows(pixels, stride, limit):
             if pixels[(center-116)*stride+x]//65536 < 75:
                 dark += 1
         if lit >= 35 and upper >= 3 and lower >= 3 and dark >= 5:
-            if selected:
-                return selected, 0, "DUPLICATE_SELECTOR", i+1
-            selected = i+1
+            # Both arms flank the same dark channel. Scattered map text
+            # through the gutter can light both halves without this pairing.
+            paired = 0
+            for x in range(14, 23):
+                top = pixels[(center-117)*stride+x]
+                bottom = pixels[(center-115)*stride+x]
+                if min(top//65536, bottom//65536) > 95 and min(top//65536-top%256, bottom//65536-bottom%256) > 18:
+                    paired += 1
+            if paired >= 5:
+                if selected:
+                    return selected, 0, "DUPLICATE_SELECTOR", i+1
+                selected = i+1
         if rail(pixels, stride, center+18) or rail(pixels, stride, center+19):
             return selected, i+1, "SIDE_RAIL" if gap else ("OK" if selected else "NO_SELECTOR"), gap
     return selected, 0, "SIDE_RAIL" if gap else "BOTTOM_RAIL", gap

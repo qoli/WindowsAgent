@@ -446,7 +446,7 @@ func slotArt(x int, small bool) int {
 }
 
 func TestPoE2SnapshotPanel(t *testing.T) {
-	for _, kind := range []string{"HUD", "CHARACTER", "STASH", "dense", "unclear", "hidden-list", "duplicate", "fire", "pid", "UNKNOWN"} {
+	for _, kind := range []string{"HUD", "CHARACTER", "STASH", "dense", "unclear", "hidden-list", "duplicate", "fire", "map-text", "pid", "UNKNOWN"} {
 		t.Run(kind, func(t *testing.T) {
 			b := &snapshotFrame{bad: kind, pixel: func(x, y int) int {
 				if kind == "HUD" && y >= 1300 {
@@ -468,6 +468,11 @@ func TestPoE2SnapshotPanel(t *testing.T) {
 				if x >= 884 && kind != "hidden-list" {
 					if y == 120 || y == 188 || x == 887 {
 						return 0x866942
+					}
+					// Warm glyphs above and below a dark line meet the old
+					// population checks but do not form two aligned arms.
+					if kind == "map-text" && x >= 895 && x < 911 && y >= 135 && y <= 143 && y%2 == 1 && y != 139 {
+						return 0xcd6240
 					}
 					if kind == "fire" && x >= 895 && x < 911 && y >= 135 && y <= 143 {
 						return 0xe68a42
@@ -501,7 +506,7 @@ func TestPoE2SnapshotPanel(t *testing.T) {
 				}
 				return
 			}
-			if kind == "fire" {
+			if kind == "fire" || kind == "map-text" {
 				if err != nil || out["panel"] != "STASH" || out["selected"] != 2. || out["tabCount"] != 2. {
 					t.Fatal(out, err)
 				}

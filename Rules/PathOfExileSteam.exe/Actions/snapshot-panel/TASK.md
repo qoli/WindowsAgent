@@ -13,7 +13,9 @@ An ambiguous orb gives UNKNOWN and cannot authorize a key or click.
 Distinguish the keyboard sheet and stash by their title strokes. Discovery requires the
 full pinned list with one selector. Require at least 35 warm samples
 and three bright stroke samples in each half of the selector. At least five
-of six centre samples must be dark. Background
+of six centre samples must be dark. Require paired warm strokes directly
+above and below the channel in at least five of nine columns. Two complete
+selectors still fail, even when one matches the requested page. Background
 fire through the translucent gutter can satisfy the warm count alone. Check dedicated page controls first, including
 the seven currency illustrations, four gem category icons and active section
 buttons. The lower free area of Currency cannot verify a Quad page.
