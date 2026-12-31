@@ -538,3 +538,58 @@ del {
     min-height: 44px;
   }
 }
+.steps {
+  grid-template-columns: minmax(0, 1fr);
+}
+.step {
+  grid-template-columns: 38px minmax(0, 1fr) auto auto 12px;
+}
+.step > b {
+  color: var(--mint);
+}
+.step small {
+  overflow-wrap: anywhere;
+}
+.panels {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 2px 0 10px;
+}
+.panels section {
+  padding: 12px;
+}
+.panels h3 {
+  color: var(--mint);
+  font-size: 15px;
+}
+.panels h4 {
+  margin: 12px 0 6px;
+  color: var(--soft);
+}
+.panels pre {
+  max-height: clamp(130px, 21vh, 300px);
+  overflow: auto;
+}
+.panels .reply h3 {
+  color: #96cfff;
+}
+.panels details {
+  padding: 8px 12px;
+  color: var(--soft);
+}
+@media (max-width: 540px) {
+  .step {
+    grid-template-columns: minmax(0, 1fr) auto auto 10px;
+    gap: 6px;
+  }
+  .step span {
+    font-size: 13px;
+  }
+  .panels section {
+    padding: 9px;
+  }
+  .panels pre {
+    max-height: 30vh;
+  }
+}

@@ -11,7 +11,8 @@ the last known record and waits for the next announcement. On startup
 without arguments it finds the most recent episode under WindowsAgent's
 private state root. Optional episode directories provide an explicit replay
 list instead of searching history. Live still follows new announcements.
-Selecting an older turn or stage switches to Replay. Click Live to return.
+Selecting a stage pins it in Live. Selecting an older turn opens Replay.
+Click Live to resume following.
 
 Build the [current Go runner](../realtime-action/README.md) for auto-attach.
 It publishes only the output directory to a private file under
@@ -45,8 +46,11 @@ records the prompt and requested limit before Ask. The completed turn stores
 the same prompt in tokenBudgets even on truncation. Verification.prompt
 records the independent verification text returned by the inference path.
 These are the text prompts before tokenizer framing. Progress records share
-the next durable journal sync. Frames and responses become available at turn
-completion. Old runs without prompts are displayed without reconstruction.
+the next durable journal sync. The first request includes the pinned frame metadata
+and refers to an already saved PNG. Subsequent requests carry the previous
+validated response. Live displays these in newest-first order until the
+final turn replaces the in-progress entry. Older runners expose prompts
+while running but only publish the frame and answers at turn completion. Old runs without prompts are displayed without reconstruction.
 
 Treat the entire output directory as private. Prompts include screen text,
 instructions and history. Unparsed decisions and literal TEXT values remain
@@ -58,7 +62,7 @@ Tap **複製任務 ID** beside the episode name to copy the recording run ID
 and exact manifest start time. To report a particular inference, select
 its turn and stage, then tap **複製此步 ID**. The reference includes
 the turn ID, stage and matching invocation ID if available. Proof uses
-the preceding DONE turn. **複製目前請求 ID** captures an in-flight request.
+the preceding DONE turn. **複製此步 ID** also captures an in-flight request.
 
 Look up the run ID and start time in manifest.json, then match the turn ID
 against events.jsonl. The reference contains no viewer URL or prompt.
@@ -80,3 +84,9 @@ Performance lists each dispatch and the mean of available values per metric.
 Only matching submissions by callId count. These are dispatch estimates,
 not Windows delivery times or observed effects. The first interval, missing
 timestamps and negative differences are excluded from averages.
+
+Select any inference row to open its Prompt and Response panels immediately
+below it. Select it again to collapse. Repeated stages use their occurrence
+number within the turn, including in copied references. Missing response
+text is marked explicitly. A parsed GRID request in an older recording
+is shown separately from the model's original answer.

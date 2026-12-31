@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-//go:embed index.html inspector.js reference.js timing.js style.css
+//go:embed index.html inspector.js reference.js timing.js trace.js style.css
 var ui embed.FS
 
 type episode struct {

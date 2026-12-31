@@ -47,6 +47,9 @@ func (s *Session) choose(t *Turn, ask questionFunc, boundary func(Stage) error) 
 		if err != nil {
 			return "", err
 		}
+		// The intermediate decision is now validated. Preserve it even if a
+		// subsequent crop fails before the final decision.
+		t.Branches[len(t.Branches)-1].Answer.Text = answer
 		if err = t.Grid.read(t, ask, boundary); err != nil {
 			return "", err
 		}
@@ -70,6 +73,8 @@ func (s *Session) choose(t *Turn, ask questionFunc, boundary func(Stage) error) 
 			return "", err
 		}
 	}
+	// Only publish ZOOM after every requested view has parsed.
+	t.Branches[len(t.Branches)-1].Answer.Text = answer
 	if err = boundary(Zoom); err != nil {
 		return "", err
 	}

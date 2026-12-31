@@ -248,7 +248,20 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		firstDecision := stage == Decide && len(t.Branches) == 0
 		limit := s.outputLimit(stage)
 		if s.journal != nil {
-			if err := s.journal.appendEvent("inference.start", map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "region": region, "prompt": prompt, "limit": limit}, false); err != nil {
+			progress := map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "region": region, "prompt": prompt, "limit": limit}
+			if n := len(t.Branches); n == 0 {
+				// Publish the pinned frame before a potentially long crop sequence.
+				// The final turn reuses this digest in Journal.picture.
+				if err := s.journal.picture(p.Header, false); err != nil {
+					return "", err
+				}
+				progress["source"] = p.Header
+			} else {
+				// Only expose validated, already redacted answers. The final
+				// result is published by the authoritative turn record.
+				progress["previous"] = t.Branches[n-1]
+			}
+			if err := s.journal.appendEvent("inference.start", progress, false); err != nil {
 				return "", err
 			}
 		}
