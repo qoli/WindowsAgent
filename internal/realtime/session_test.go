@@ -184,7 +184,10 @@ func TestBoundariesAndInvalidAnswers(t *testing.T) {
 			t.Fatalf("invalid boundary %s %v", b, err)
 		}
 	}
-	for _, o := range []string{"CLICK", "RIGHT ", "DONE now", "CLICK t\nWAIT", "KEY b", "CLICK a|b", "click a", "LEFT", "CLICK " + strings.Repeat("x", 141)} {
+	if _, err := parseDecision("CLICK <label> " + strings.Repeat("x", 141)); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range []string{"CLICK", "RIGHT ", "DONE now", "CLICK t\nWAIT", "KEY b", "CLICK a|b", "click a", "LEFT"} {
 		if _, err := parseDecision(o); err != ErrOutput {
 			t.Fatal("accepted", o)
 		}

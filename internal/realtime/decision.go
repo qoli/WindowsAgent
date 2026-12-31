@@ -87,7 +87,7 @@ func parseDecision(text string) (Decision, error) {
 		}
 	}
 	target := strings.TrimSpace(what)
-	if !ok || !Operation(op).Pointer() || target == "" || utf8.RuneCountInString(target) > 140 || strings.ContainsAny(what, "|<>") {
+	if !ok || !Operation(op).Pointer() || target == "" || strings.Contains(what, "|") {
 		return Decision{}, ErrOutput
 	}
 	d.Target = target
