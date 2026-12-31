@@ -81,6 +81,7 @@ type Progress struct {
 }
 
 type Decision struct {
+	Detail      bool      `json:"detail,omitempty"`
 	Reason      string    `json:"reason,omitempty"`
 	Progress    *Progress `json:"progress,omitempty"`
 	Destination string    `json:"destination,omitempty"`
@@ -101,6 +102,17 @@ func parseDecision(text string) (Decision, error) {
 	}
 	op = strings.ToUpper(op)
 	what = strings.TrimLeft(what, " \t")
+	detail := op == "DETAIL"
+	if detail {
+		i := strings.IndexAny(what, " \t")
+		if i < 0 {
+			return Decision{}, ErrOutput
+		}
+		op, what = strings.ToUpper(what[:i]), strings.TrimSpace(what[i:])
+		if !Operation(op).Pointer() {
+			return Decision{}, ErrOutput
+		}
+	}
 	if !ok {
 		switch Operation(op) {
 		case Wait, Done, Handoff:
@@ -121,7 +133,7 @@ func parseDecision(text string) (Decision, error) {
 	if ok && Operation(op).Keyboard() {
 		return parseKeyboard(Operation(op), what)
 	}
-	d := Decision{Op: Operation(op)}
+	d := Decision{Op: Operation(op), Detail: detail}
 	if d.Op == ModClick {
 		if d.ModifiedInput, what, ok = parseModifiedClick(what); !ok {
 			return Decision{}, ErrOutput
@@ -234,6 +246,12 @@ func (s *Session) decisionPrompt(read string, extra ...string) (string, error) {
 	if s.progress.Current != "" {
 		note, _ := json.Marshal(s.progress)
 		instructions += "\nYour latest progress (unverified, check against screen): " + string(note)
+	}
+	if !s.observeOnly && s.scope.hasPointer() {
+		instructions += "\nA target may be a description or AT x,y (normalized 0-999). Optionally prefix a pointer command with DETAIL to refine descriptions and inspect the result."
+		if s.detail {
+			instructions += " Prefer DETAIL for small ambiguous targets."
+		}
 	}
 	if r := s.scope.Region; r != nil {
 		instructions += fmt.Sprintf("\nPointer bounds in native pixels: x [%d,%d), y [%d,%d).", r.Left, r.Right, r.Top, r.Bottom)

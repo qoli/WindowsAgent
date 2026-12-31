@@ -118,3 +118,5 @@ func inputBinding(h evidencepull.Header) error {
 func (s Scope) permitProposal(p Proposal, w, h int) bool {
 	return s.permitPointer(p.Decision, p.Point, w, h) && (p.Op != Drag || p.Point != p.To && s.permit(Drag, p.To, w, h))
 }
+
+func (s Scope) hasPointer() bool { return slices.ContainsFunc(s.Operations, Operation.Pointer) }

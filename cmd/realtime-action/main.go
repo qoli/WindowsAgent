@@ -122,7 +122,7 @@ func run() (retErr error) {
 	origin := flag.String("origin", "", "trusted WindowsAgent origin without trailing slash")
 	profile := flag.String("pull-config", "", "absolute Evidence reader TLS profile")
 	runID := flag.String("run-id", "", "existing Evidence run identifier")
-	detail := flag.Bool("pointer-detail", false, "refine pointer targets and inspect receipt effects on magnified native regions")
+	detail := flag.Bool("pointer-detail", false, "suggest DETAIL for small ambiguous targets")
 	reuse := flag.Bool("reuse-identical", false, "reuse the last image prefix only for an identical verified observation in the same epoch")
 	fps := flag.Int("fps", 15, "requested Evidence rate, 1 to 30")
 	check := flag.Bool("check", false, "validate the task and local model metadata without connecting or starting workers")

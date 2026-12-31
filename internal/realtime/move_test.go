@@ -27,7 +27,7 @@ func TestMoveExplicitGrant(t *testing.T) {
 
 func TestGridDragClearHoverAndReview(t *testing.T) {
 	e, m, h := episodeFixture(t,
-		"GRID 0,0 959,959 12x12 color", "blue", "empty", "DRAG CELL 1,1 | CELL 12,12", "blue", "empty",
+		"GRID 0,0 959,959 12x12 color", "blue", "empty", "DETAIL DRAG CELL 1,1 | CELL 12,12", "blue", "empty",
 		"empty", "tooltip obscures destination", "MOVE margin", "500,500",
 		"ZOOM 0,0 79,79 source; 880,880 959,959 destination", "empty", "blue", "NEXT review | moved blue",
 		"DONE")
