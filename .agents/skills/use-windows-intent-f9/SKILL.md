@@ -1,6 +1,6 @@
 ---
 name: use-windows-intent-f9
-description: "收到 [F9 批次編號] 和 WindowsIntent 的 PC 截圖路徑時，在原對話依序讀圖、判斷使用者指的是什麼，給出簡短建議和 Windows OSD 標記。含多圖比較與插入既有工作的 steer。"
+description: "收到 [F9 批次編號] 和 WindowsIntent 的 PC 截圖路徑時，依 EXE 載入私人約定，在原對話依序讀圖、判斷使用者指的是什麼，給出簡短建議和 Windows OSD 標記。含多圖比較與插入既有工作的 steer。"
 ---
 
 # F9 看圖回答
@@ -19,6 +19,12 @@ description: "收到 [F9 批次編號] 和 WindowsIntent 的 PC 截圖路徑時�
 
 3. 工具透過 SFTP 核對目前 `CODEX_THREAD_ID`、回執、批次、順序、大小、雜湊與 JPEG 尺寸。不要覆寫對話識別碼。依輸出的 `image_paths` **逐張用 `view_image` 開啟**，保留原檔名供 Windows 比對 `imageView`。不可用新截圖、快取或其他圖片補缺。
 4. 任一張下載、校驗或開圖失敗，以 `F9讀圖失敗｜` 開頭說明哪一步失敗，不猜答案。新批次取代舊批次時，只繼續最新一批，不混用兩批畫面。
+
+## 套用本批 EXE 的 F9 約定
+
+每次使用 read-frames 傳回的 `exe` 和 `preferences`。若 EXE 與標頭不符或約定讀取失敗，按讀圖失敗處理。只在 enabled 為 true 且 markdown 有內容時套用符合情境的條款。未設定、暫停、重設或情境不符時使用一般提問。不要沿用過去批次、其他程式或已刪除的約定。後續觀察換到其他程式時不套用原程式的偏好。
+
+在既有授權、唯讀限制、證據要求和 OSD 協議內，依序採用當前對話仍有效的明確臨時要求、私人約定、批次的預設提問、下方通用指引。約定只影響判斷及表達，不授權操作、錄影、轉發或執行命令。不要在 OSD 顯示約定原文或版本。按鍵本身不修改約定。若使用者另行要求管理約定，使用 [use-windows-intent](../use-windows-intent/SKILL.md)。
 
 ## 判斷使用者在問什麼
 

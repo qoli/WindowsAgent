@@ -17,6 +17,14 @@ The text names `$use-windows-intent-f9` and includes the approved per-applicatio
 
 The answering skill uses the [read-frames helper](../../.agents/skills/use-windows-intent-f9/scripts/read-frames) to fetch the batch over SFTP. It checks the destination, frame order, sizes, hashes and JPEG dimensions and returns local `image_paths` for `view_image`. F9 never injects input. You can change the answering instructions without restarting F9 or rebinding the conversation.
 
+## Per-application answering preferences
+
+In any conversation on the same Desktop, ask Codex to remember an F9 preference for a specific game, edit one condition, show the current agreement, pause it, resume it or restore defaults. For example, “For this game, whenever I press F9 on equipment, recommend keep or replace and highlight the decisive stat.” Temporary instructions stay in the conversation.
+
+The management skill uses `scripts/preferences` to read and atomically replace `${XDG_STATE_HOME:-$HOME/.local/state}/windowsagent/Rules/<Executable.exe>/config/f9.md` outside the checkout. The file contains a version, enabled flag, revision and up to 32 KiB total of UTF-8 Markdown including the header. Updates require the revision returned by `show`. Pausing retains the text. Reset clears it and retains the revision to prevent stale writes. Preferences persist across threads and restarts on this Harness until changed or reset. They are visible to the answering conversation. Keep secrets out.
+
+After verifying the batch, `read-frames` loads the current preference for its Rule ID. Missing or paused preferences yield no answering text. Invalid files fail explicitly. Within the reviewed permissions and reply protocol, current temporary requests take priority over matching preferences, then the default question and generic guidance. This never changes PC enrollment, destination, Visual Log access or OSD limits. Changes apply on the next read without restarting or rebinding.
+
 ## Controls
 
 | Gesture | Effect |

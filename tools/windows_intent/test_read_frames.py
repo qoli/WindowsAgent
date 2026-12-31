@@ -12,6 +12,7 @@ from PIL import Image
 
 import channel
 import observe
+import preferences
 import read_frames
 from windows_companion.frame import observation_ms
 
@@ -110,7 +111,11 @@ class FrameTests(unittest.TestCase):
         for patch in (
             mock.patch.object(read_frames, "SFTP", Fake),
             mock.patch.object(observe, "SFTP", Fake),
-            mock.patch.dict(os.environ, CODEX_THREAD_ID=THREAD),
+            mock.patch.dict(
+                os.environ,
+                CODEX_THREAD_ID=THREAD,
+                XDG_STATE_HOME=str(self.root.resolve() / "state"),
+            ),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -127,6 +132,22 @@ class FrameTests(unittest.TestCase):
             [p.stem for p in paths], [f["id"] for f in self.batch["frames"]]
         )
         self.assertEqual(len([p for p in self.gets if p.endswith(".jpg")]), 2)
+        self.assertEqual(self.puts, {})
+
+    def test_preferences_follow_verified_rule_and_refresh(self):
+        self.assertEqual(self.read()["preferences"]["revision"], 0)
+        path = preferences.location("Game.exe", create=True)
+        path.write_text("---\nversion: 1\nenabled: true\nrevision: 1\n---\n先看抗性")
+        path.chmod(0o600)
+        result = self.read()
+        self.assertEqual(result["exe"], "Game.exe")
+        self.assertEqual(result["preferences"]["markdown"], "先看抗性")
+        self.batch["rule"]["id"] = "Other.exe"
+        self.assertEqual(self.read()["preferences"]["markdown"], "")
+        self.batch["rule"]["id"] = "Game.exe"
+        path.write_text("corrupt")
+        with self.assertRaisesRegex(ValueError, "invalid_f9_preferences"):
+            self.read()
         self.assertEqual(self.puts, {})
 
     def test_reject_wrong_destination_or_closed_turn(self):

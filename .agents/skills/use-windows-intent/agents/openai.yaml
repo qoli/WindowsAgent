@@ -1,4 +1,4 @@
 interface:
   display_name: "Windows F9 設定與授權"
-  short_description: "設定 Windows F9 的登入、裝置配對、對話綁定及各 EXE 的畫面權限"
+  short_description: "在對話中管理每個 EXE 的 F9 行為約定、登入、配對、綁定與畫面權限"
   default_prompt: "請用 $use-windows-intent 檢查 F9 狀態與程式設定，指出還缺哪些授權，以及如何完成。"

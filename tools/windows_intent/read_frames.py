@@ -8,6 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from preferences import for_batch
 from channel import (
     ID,
     SHA,
@@ -59,7 +60,13 @@ def read_frames(bid, requested, scratch=SCRATCH):
                 paths.append(str(path))
             _, current = batch_access(channel, bid)
             require(batch == current, "changed_batch")
-            return {"batch": bid, "image_paths": paths}
+            exe = batch["rule"]["id"]
+            return {
+                "batch": bid,
+                "image_paths": paths,
+                "exe": exe,
+                "preferences": for_batch(exe),
+            }
     except BaseException:
         shutil.rmtree(output)
         raise
