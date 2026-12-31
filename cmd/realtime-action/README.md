@@ -168,7 +168,7 @@ scope in place of the read-only scope.
 
 ```json
 {
-  "operations": ["CLICK", "RIGHT", "MODCLICK", "DRAG", "PRESS", "CHORD", "HOLD", "TEXT"],
+  "operations": ["CLICK", "RIGHT", "MODCLICK", "MOVE", "DRAG", "PRESS", "CHORD", "HOLD", "TEXT"],
   "region": {"left": 740, "top": 512, "right": 1820, "bottom": 928},
   "modifiedClicks": [
     {"button": "LEFT", "keys": ["Key_LeftShift"]},
@@ -189,6 +189,7 @@ are independent examples for that scope.
 | Model reply | Authorized effect |
 | --- | --- |
 | `CLICK Start` or `RIGHT Start` | Locate a target and click it within the pointer grant |
+| `MOVE blank margin` | Move the pointer without pressing a button |
 | `DRAG blue tile \| empty slot` | Locate both endpoints and drag once with the left button |
 | `MODCLICK LEFT Key_LeftShift blue item` | Locate the item and hold the named key through one left click |
 | `MODCLICK RIGHT Key_LeftControl+Key_LeftShift blue item` | Hold both keys in order through one right click, then release them in reverse |
@@ -208,6 +209,10 @@ are independent examples for that scope.
   `HOLD 800 Key_LeftShift Key_W`, add
   `{"keys":["Key_LeftShift","Key_W"],"maxMs":800}` to `holds`.
   The model cannot hold a key across decisions. The host owns release.
+- `MOVE target` requires its own grant in an explicit scope. It costs one
+  input. Windows reports the cursor position and released buttons through
+  `setcursorpos`. Only the next image shows whether a tooltip cleared.
+  No automatic pointer movement follows a drag.
 - `DRAG source | destination` uses two independently recognizable descriptions.
   An explicit scope must grant `DRAG` and cover both points. One 275 ms gesture
   consumes one action. The receipt checks the released buttons and final cursor

@@ -498,6 +498,9 @@ func (s *Session) note(t Turn, status string) {
 		s.strategy.record(d, t.Point)
 		if (s.detail && d.Op.Pointer()) || t.BeforeDrag != nil {
 			sites := []effectSite{{"target", inspectPrompt(d.Target), t.Point}}
+			if d.Op == Move {
+				sites[0].prompt = fmt.Sprintf("Inspect the fresh view after moving the pointer without clicking to %q. Describe visible hover effects or unclear. Never assume success.", d.Target)
+			}
 			if before := t.BeforeDrag; before != nil {
 				sites = []effectSite{{"source", "", t.Point}, {"destination", "", t.To}}
 				for i, site := range sites {

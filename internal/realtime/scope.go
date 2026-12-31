@@ -34,7 +34,7 @@ func (r Rect) valid() bool { return r.Left >= 0 && r.Top >= 0 && r.Right > r.Lef
 // DesktopScope exposes the existing literal input adapters to an explicitly
 // input-enabled guide. A supplied scope never inherits these permissions.
 func DesktopScope() Scope {
-	return Scope{Desktop: true, FullScreen: true, Operations: []Operation{Click, Right, ModClick, Drag, Press, Chord, Hold, Text}}
+	return Scope{Desktop: true, FullScreen: true, Operations: []Operation{Click, Right, ModClick, Drag, Move, Press, Chord, Hold, Text}}
 }
 
 type Scope struct {

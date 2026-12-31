@@ -312,7 +312,10 @@ func decodePointer(b []byte, h evidencepull.Header, req pointeraction.DirectClic
 			return out, ErrReceipt
 		}
 	} else {
-		button := "LEFT"
+		backend, button := "sendinput-pointer", "LEFT"
+		if req.Operation == windowsinput.PointerMoveOperation {
+			backend, button = "setcursorpos", ""
+		}
 		if req.Operation == windowsinput.PointerRightClickOperation {
 			button = "RIGHT"
 		}
@@ -326,13 +329,13 @@ func decodePointer(b []byte, h evidencepull.Header, req pointeraction.DirectClic
 		if req.Operation == windowsinput.PointerDragOperation {
 			x, y = req.ToX, req.ToY
 		}
-		if x == nil || y == nil || out.Backend != "sendinput-pointer" || out.Button != button || out.ScreenX != *x || out.ScreenY != *y {
+		if x == nil || y == nil || out.Backend != backend || out.Button != button || out.ScreenX != *x || out.ScreenY != *y {
 			return out, ErrReceipt
 		}
 	}
 	obs := out.Observed
 	if obs == nil {
-		if state || req.Operation == windowsinput.PointerDragOperation || req.Operation == windowsinput.PointerRightClickOperation || req.Chord != nil {
+		if state || req.Operation == windowsinput.PointerMoveOperation || req.Operation == windowsinput.PointerDragOperation || req.Operation == windowsinput.PointerRightClickOperation || req.Chord != nil {
 			return out, ErrReceipt
 		}
 		return out, nil
@@ -394,6 +397,9 @@ func (w *Windows) Dispatch(ctx context.Context, h evidencepull.Header, c Call, a
 		switch c.Op {
 		case Click:
 			req.Operation = pointeraction.OperationClickScreen
+		case Move:
+			req.Operation = windowsinput.PointerMoveOperation
+			req.HoldMS = 0
 		case Drag:
 			req.Operation = windowsinput.PointerDragOperation
 			req.HoldMS = 0

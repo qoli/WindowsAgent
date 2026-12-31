@@ -35,6 +35,7 @@ type Task struct {
 type Operation string
 
 const (
+	Move      Operation = "MOVE"
 	Click     Operation = "CLICK"
 	Drag      Operation = "DRAG"
 	Right     Operation = "RIGHT"
@@ -49,7 +50,9 @@ const (
 	Handoff   Operation = "HANDOFF"
 )
 
-func (o Operation) Pointer() bool  { return o == Drag || o == Click || o == Right || o == ModClick }
+func (o Operation) Pointer() bool {
+	return o == Move || o == Drag || o == Click || o == Right || o == ModClick
+}
 func (o Operation) Keyboard() bool { return o == Press || o == Chord || o == Hold || o == Text }
 func (o Operation) input() bool    { return o.Pointer() || o.Keyboard() }
 

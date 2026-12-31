@@ -81,7 +81,7 @@ After a drag, first verify the source emptied, the destination gained that color
 If the goal is already met, verify the whole grid, counts, spacing and untouched areas, then DONE without rearranging.
 Use blue A-D columns 1-3, red F1-F3 and G1-G2, green I-K columns 1-3 and L1-L2.
 First clear greens blocking blue or red zones. Then gather blue, red, green in that order. Skip completed stages. Keep every correctly placed jewel.
-Choose one misplaced jewel in the first unfinished stage and an empty cell in its own zone. MOVE source destination. No swaps. If blocked or uncertain, HANDOFF.
+Choose one misplaced jewel in the first unfinished stage and an empty cell in its own zone. DRAG source | destination. If a tooltip hides a cell, MOVE to a clear margin and check again. No swaps. If blocked or uncertain, HANDOFF.
 ```
 
 第一次有 4 × 5 種合法配對。若模型選 D1 到 I3，下一次就檢查 D1 是否空、I3 是否綠。兩處均符合，整盤只有這兩格改變，M 就從 15 降到 14。若仍見 D1 有綠珠且 I3 為空，保留「已派發、未見生效、M 仍為 15」交回，不接著重拖。
