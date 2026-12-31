@@ -842,11 +842,18 @@ def _serve_locked(state, settings, bases, jewel_ids, variant_rows):
         way = None
         if settings.get("poe2way") is True:
             from way_market import ReferenceMarket, ReferenceWorker
-            from way_source import WayError
+            from way_source import MarketData, WayError
 
             try:
+                public_data = MarketData(state, settings["league"])
                 way = ReferenceWorker(
-                    ReferenceMarket(state, settings["league"], bases, variant_rows),
+                    ReferenceMarket(
+                        state,
+                        settings["league"],
+                        bases,
+                        variant_rows,
+                        market=public_data,
+                    ),
                     references,
                     log,
                 )
@@ -880,6 +887,25 @@ def _serve_locked(state, settings, bases, jewel_ids, variant_rows):
                 )
             except (ValueError, KeyError, TypeError, OSError) as err:
                 log("Weights settings unavailable " + type(err).__name__)
+        if way and planner and settings.get("wayImpactSha256"):
+            from way_impact import ImpactIndex
+
+            try:
+                planner.impact = ImpactIndex.load(
+                    state, settings, planner.vocab, public_data
+                )
+                log(
+                    f"POE2WAY impact enabled {len(planner.impact.pages)} pages {settings['wayImpactSha256'][:12]}"
+                )
+            except (
+                WayError,
+                KeyError,
+                OSError,
+                TypeError,
+                ValueError,
+                RecursionError,
+            ) as err:
+                log("POE2WAY impact unavailable " + type(err).__name__)
         while True:
             channel = None
             try:

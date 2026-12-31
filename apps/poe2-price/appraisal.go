@@ -68,6 +68,7 @@ func (e *Engine) appraise(ctx context.Context, it Item, target Request, saved Ca
 
 	plan, code := e.requestPlan(ctx, it, target)
 	view.PlanID = plan.ID
+	view.Impact = plan.Impact
 	if code != "" {
 		view.Reason = code
 	} else {
@@ -121,11 +122,12 @@ func (e *Engine) requestPlan(ctx context.Context, it Item, target Request) (Resp
 		return Response{}, transportCode(ctx.Err())
 	}
 	q := planningInput(it, target)
+	q.Impact = e.Config.POE2Way && q.Source == "clipboard" && q.Advanced && (q.Rarity == "rare" || q.Rarity == "magic")
 	q.ID, q.At = id, time.Now().Unix()
 	short, cancel := context.WithTimeout(ctx, planningTimeout)
 	defer cancel()
 	it.trace.event("query", map[string]any{"provider": "詞綴權重", "smart": true, "requestId": id, "request": map[string]any{
-		"id": id, "at": q.At, "mode": q.Mode, "base": q.Base, "rarity": q.Rarity, "source": q.Source, "advanced": q.Advanced, "lines": len(q.Lines), "metrics": q.Metrics, "strategy": q.Strategy,
+		"id": id, "at": q.At, "mode": q.Mode, "base": q.Base, "rarity": q.Rarity, "source": q.Source, "advanced": q.Advanced, "lines": len(q.Lines), "metrics": q.Metrics, "strategy": q.Strategy, "impact": q.Impact,
 	}})
 	plan, err := e.exchange(short, id, q.At, q.League, q)
 	if err != nil {
@@ -135,7 +137,11 @@ func (e *Engine) requestPlan(ctx context.Context, it Item, target Request) (Resp
 		}
 		return Response{ID: id}, code
 	}
-	it.trace.event("response", map[string]any{"provider": "詞綴權重", "smart": true, "requestId": id, "plan": plan.Plan, "error": plan.Error, "strategy": plan.Strategy, "weightsId": plan.WeightsID, "ranking": plan.Ranking})
+	details := map[string]any{"provider": "詞綴權重", "smart": true, "requestId": id, "plan": plan.Plan, "error": plan.Error, "strategy": plan.Strategy, "weightsId": plan.WeightsID, "ranking": plan.Ranking}
+	if plan.Impact != nil {
+		details["impact"] = plan.Impact
+	}
+	it.trace.event("response", details)
 	return plan, plan.Error
 }
 

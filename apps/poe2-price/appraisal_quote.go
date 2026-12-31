@@ -12,6 +12,7 @@ import (
 // is immutable after publication to the Windows thread. Each range comes
 // from a single official query and the exchange table observed at that time.
 type appraisalRound struct {
+	impactLines []impactLine
 	appraisalStep
 	Strategy       string          `json:"strategy,omitempty"`
 	Window         int             `json:"window,omitempty"`
@@ -41,6 +42,7 @@ type appraisalRound struct {
 }
 
 type appraisalView struct {
+	Impact            *impactReceipt
 	PlanID            string
 	Rounds            []appraisalRound
 	SelectedRequestID string

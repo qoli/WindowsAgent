@@ -1,6 +1,7 @@
 """Public POE2WAY market snapshots. No browser, trade session or item text."""
 
 from datetime import date, datetime, timezone
+from contextlib import closing
 from email.utils import parsedate_to_datetime
 import gzip
 from html.parser import HTMLParser
@@ -10,6 +11,7 @@ import json
 import math
 import re
 import sqlite3
+from threading import Lock
 import time
 from urllib.parse import urlencode
 import urllib.error
@@ -19,6 +21,7 @@ ORIGIN = "https://www.poe2way.com"
 MAX_BYTES = 8 << 20
 MAX_SECONDS = 9
 STEP = 1.0
+IMPACT_URL = ORIGIN + "/api/db-option-values?"
 
 
 class WayError(Exception):
@@ -145,6 +148,9 @@ def exchange_doc(html):
 
 
 def market_url(league, section, variant, unique_key=""):
+    if section == "impact":
+        require(not unique_key and re.fullmatch("[a-z][a-z0-9-]{0,47}", variant))
+        return IMPACT_URL + urlencode(dict(page=variant, locale="en", view="page"))
     if section == "exchange":
         return ORIGIN + "/market/browse?" + urlencode({"league": league, "lang": "en"})
     params = {"kind": section, "league": league}
@@ -179,7 +185,7 @@ def remaining(stop, deadline):
 
 def read_public(url, stop, deadline):
     html = url.startswith(ORIGIN + "/market/browse?")
-    require(html or url.startswith(ORIGIN + "/api/market/item-values?"))
+    require(html or url.startswith((ORIGIN + "/api/market/item-values?", IMPACT_URL)))
     media = "text/html" if html else "application/json"
     ask = urllib.request.Request(
         url,
@@ -243,7 +249,7 @@ class RateLimited(WayError):
 
 
 class MarketData:
-    """Single worker, no periodic jobs. Refresh only the requested league/table."""
+    """Shared public endpoint budget. Refresh only the requested league/table."""
 
     def __init__(self, root, league, fetch=read_public):
         self.path = root / "poe2way.sqlite3"
@@ -252,6 +258,7 @@ class MarketData:
         self.path.chmod(0o600)
         self.league = league
         self.fetch = fetch
+        self.network = Lock()
         self.next_at = 0
         self.cooldown = 0
         db = sqlite3.connect(self.path, timeout=1)
@@ -268,30 +275,8 @@ class MarketData:
         finally:
             db.close()
 
-    def get(self, db, section, variant, stop, deadline, *, key="", asof=None):
+    def _fetch(self, identity, stop, deadline):
         remaining(stop, deadline)
-        identity = (self.league, section, variant, key)
-        ttl = 3600 if section == "exchange" else 10800
-        days = {"exchange": 0, "uniques": 7, "bases": 14}[section]
-        now = time.time()
-        row = db.execute(
-            "SELECT fetched,body FROM public_quotes WHERE league=? AND section=? AND variant=? AND item=?",
-            identity,
-        ).fetchone()
-        if row and 0 <= now - row[0] < ttl:
-            doc = json.loads(row[1])
-            try:
-                if key:
-                    require(
-                        doc.get("uniqueKey") == key and doc.get("tableDay") == asof,
-                        "STALE",
-                    )
-                else:
-                    check_source(doc, self.league, now, days)
-                return doc, row[0], True
-            except WayError as err:
-                if str(err) != "STALE":
-                    raise
         require(time.monotonic() >= self.cooldown, "LIMIT")
         delay = max(0, self.next_at - time.monotonic())
         stop.wait(min(delay, remaining(stop, deadline)))
@@ -303,17 +288,10 @@ class MarketData:
             self.cooldown = time.monotonic() + err.delay
             raise
         remaining(stop, deadline)
-        fetched = int(time.time())
-        if key:
-            require(
-                doc["uniqueKey"] == key
-                and isinstance(doc["options"], list)
-                and len(doc["options"]) <= 2000
-            )
-            require(isinstance(doc["optionLabels"], dict))
-            doc = dict(doc, tableDay=asof)
-        else:
-            check_source(doc, self.league, fetched, days)
+        return doc
+
+    @staticmethod
+    def save(db, identity, fetched, doc):
         raw = json.dumps(
             doc, allow_nan=False, ensure_ascii=False, separators=(",", ":")
         ).encode()
@@ -323,4 +301,57 @@ class MarketData:
                 "INSERT OR REPLACE INTO public_quotes VALUES(?,?,?,?,?,?)",
                 (*identity, fetched, raw),
             )
+
+    def impact(self, page, stop, deadline):
+        with closing(sqlite3.connect(self.path, timeout=0.15)) as db:
+            return self.get(db, "impact", page, stop, deadline)
+
+    def get(self, db, section, variant, stop, deadline, *, key="", asof=None):
+        remaining(stop, deadline)
+        identity = (self.league, section, variant, key)
+        ttl = {"exchange": 3600, "impact": 21600}.get(section, 10800)
+
+        def validate(doc, stamp):
+            if section == "impact":
+                from way_impact import check_table
+
+                check_table(doc, variant, self.league, stamp)
+            elif key:
+                require(
+                    doc.get("uniqueKey") == key and doc.get("tableDay") == asof, "STALE"
+                )
+            else:
+                days = {"exchange": 0, "uniques": 7, "bases": 14}[section]
+                check_source(doc, self.league, stamp, days)
+
+        now = time.time()
+        row = db.execute(
+            "SELECT fetched,body FROM public_quotes WHERE league=? AND section=? AND variant=? AND item=?",
+            identity,
+        ).fetchone()
+        if row and 0 <= now - row[0] < ttl:
+            doc = json.loads(row[1])
+            try:
+                validate(doc, now)
+                return doc, row[0], True
+            except WayError as err:
+                if str(err) != "STALE":
+                    raise
+        while not self.network.acquire(timeout=min(0.05, remaining(stop, deadline))):
+            pass
+        try:
+            doc = self._fetch(identity, stop, deadline)
+        finally:
+            self.network.release()
+        fetched = int(time.time())
+        if key:
+            require(
+                doc["uniqueKey"] == key
+                and isinstance(doc["options"], list)
+                and len(doc["options"]) <= 2000
+            )
+            require(isinstance(doc["optionLabels"], dict))
+            doc = dict(doc, tableDay=asof)
+        validate(doc, fetched)
+        self.save(db, identity, fetched, doc)
         return doc, fetched, False

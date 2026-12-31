@@ -8,7 +8,7 @@ import re
 import time
 import unicodedata
 
-STRATEGY = "affix-weights-v4"
+STRATEGY = "affix-weights-v5"
 INDEX_REVISION = "7df7e0d468a8b220b6aaeb7d6af0507bb4c1290d"
 PREFIX = {
     "explicit": "x",
@@ -349,8 +349,9 @@ class Vocabulary:
     def read(self, req):
         version = req.get("strategy")
         require(version == STRATEGY)
+        require(type(req.get("impact", False)) is bool)
         require(
-            set(req) - {"name", "strategy"}
+            set(req) - {"name", "strategy", "impact"}
             == {
                 "mode",
                 "id",
@@ -498,12 +499,12 @@ def protected(item):
     return ids
 
 
-def plan(item, table, deadline, cancelled):
+def plan(item, table, deadline, cancelled, impact=None):
     from buyers import buyer_plan
 
     if cancelled.is_set() or time.monotonic() > deadline:
         raise TimeoutError("expired plan")
-    steps = buyer_plan(item, table)
+    steps = buyer_plan(item, table, impact)
     if cancelled.is_set() or time.monotonic() > deadline:
         raise TimeoutError("late plan")
     return steps

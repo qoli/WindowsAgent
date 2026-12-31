@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 )
 
-const buyerStrategy = "affix-weights-v4"
+const buyerStrategy = "affix-weights-v5"
 
 type affixRank struct {
 	Key   string `json:"key"`
@@ -162,6 +162,7 @@ func decodeAppraisalPlan(data []byte) (Response, error) {
 	var envelope struct {
 		ID, League, Error, Strategy, WeightsID string
 		Ranking                                []affixRank
+		Impact                                 *impactReceipt
 		At                                     int64
 		Plan                                   []appraisalStep
 	}
@@ -171,7 +172,8 @@ func decodeAppraisalPlan(data []byte) (Response, error) {
 		return Response{}, errors.New("invalid planning envelope")
 	}
 	r := Response{ID: envelope.ID, League: envelope.League, At: envelope.At, Error: envelope.Error, Plan: envelope.Plan, Strategy: envelope.Strategy, WeightsID: envelope.WeightsID, Ranking: envelope.Ranking}
-	if !r.validRanking() {
+	r.Impact = envelope.Impact
+	if !r.validRanking() || !r.validImpact() {
 		return Response{}, errors.New("invalid weight receipt")
 	}
 	if r.Strategy != "" && r.Strategy != buyerStrategy {

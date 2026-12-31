@@ -31,6 +31,50 @@ def first(row):
     return signature(row["steps"][0]) if row["steps"] else ()
 
 
+def compare_impact(a, b):
+    """Use the same after-snapshot to score the two plans. No price inference."""
+    status = Counter()
+    changes = Counter()
+    slots = Counter()
+    diagnostics = {
+        name: Counter({"missingAnchor": 0, "crossTier": 0, "fullCombo": 0})
+        for name in ("before", "after")
+    }
+    for k, after in b.items():
+        data = after.get("impact", {})
+        status[data.get("status", "skipped")] += 1
+        stats = data.get("stats", [])
+        anchors = {s["key"]: s["floor"] for s in stats if s["floor"]}
+        combos = [set(g["keys"]) for g in data.get("combos", [])]
+        changes["withBonus"] += any(s["bonus"] for s in stats)
+        changes["withAnchor"] += bool(anchors)
+        changes["withCombo"] += bool(combos)
+        before = a[k]
+        if first(before) != first(after):
+            changes["firstChanged"] += 1
+            changes["firstExpanded"] += len(first(before)) < len(first(after))
+            slots[after["slot"]] += 1
+
+        def path(x):
+            return [(s.get("role"), signature(s)) for s in x["steps"]]
+
+        changes["planChanged"] += path(before) != path(after)
+        for label, row in (("before", before), ("after", after)):
+            if not row["steps"]:
+                continue
+            keys = dict(first(row)).keys()
+            metric = diagnostics[label]
+            metric["fullCombo"] += any(group <= keys for group in combos)
+            metric["missingAnchor"] += not anchors.keys() <= keys
+            metric["crossTier"] += any(
+                s.get("role") != "reference"
+                and len(s["filters"]) == len(keys)
+                and any(f["min"] < anchors.get(f["key"], 0) for f in s["filters"])
+                for s in row["steps"]
+            )
+    return dict(status=status, changes=changes, firstChangedBySlot=slots, **diagnostics)
+
+
 def observed(dbfile, a, b):
     # Only match actual observations, with both the copied item and every
     # filter bound identical. The old low-five sample cannot reconstruct
@@ -137,6 +181,8 @@ def compare(a, b, db=None):
         for g, keys in groups.items()
     }
     report = dict(groups=out, flow=dict(flow), sameFirstConditions=same)
+    if any("impact" in row for row in b.values()):
+        report["impact"] = compare_impact(a, b)
     if db:
         report["archive"] = observed(db, a, b)
     return report

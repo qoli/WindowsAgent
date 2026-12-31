@@ -238,6 +238,7 @@ type Response struct {
 	NextStep  *appraisalStep  `json:"nextStep,omitempty"`
 	WeightsID string          `json:"weightsId,omitempty"`
 	Ranking   []affixRank     `json:"ranking,omitempty"`
+	Impact    *impactReceipt  `json:"impact,omitempty"`
 	Plan      []appraisalStep `json:"plan,omitempty"`
 	Reused    bool            `json:"reused,omitempty"`
 	BusyRetry bool            `json:"busyRetry,omitempty"`
@@ -267,7 +268,7 @@ func decodeMarketData(data []byte, frame, smart bool) (Response, error) {
 		Total   *int
 		Partial *bool
 	}
-	if json.Unmarshal(data, &dest) != nil || json.Unmarshal(data, &fields) != nil || dest.Cache != nil || dest.Plan != nil || dest.WeightsID != "" || dest.Ranking != nil || dest.Way != nil {
+	if json.Unmarshal(data, &dest) != nil || json.Unmarshal(data, &fields) != nil || dest.Cache != nil || dest.Plan != nil || dest.WeightsID != "" || dest.Ranking != nil || dest.Way != nil || dest.Impact != nil {
 		return Response{}, errors.New("invalid reply encoding")
 	}
 	hasPrices := fields.Total != nil || fields.Partial != nil || dest.Offers != nil
@@ -373,11 +374,11 @@ func queryFileOp(ctx context.Context, phase, id string, op func() error) error {
 	}
 }
 
-func readReply(ctx context.Context, file, id string) ([]byte, error) {
+func readReply(ctx context.Context, file, id string, limit int64) ([]byte, error) {
 	var data []byte
 	err := queryFileOp(ctx, "read", id, func() error {
 		var err error
-		data, err = boundedRead(file, 4096)
+		data, err = boundedRead(file, limit)
 		return err
 	})
 	return data, err
@@ -423,6 +424,10 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 	file := filepath.Join(e.Dir, prefix+"offer-"+id+".json")
 	defer queryFileOp(context.Background(), "retire", id, func() error { return os.Remove(file) })
 	_, isCache := q.(cacheRequest)
+	replyLimit := int64(4096)
+	if ask, ok := q.(appraisalRequest); ok && ask.Impact {
+		replyLimit = 16384
+	}
 	delay := 100 * time.Millisecond
 	if isCache {
 		delay = 45 * time.Millisecond
@@ -434,7 +439,7 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 		case <-ctx.Done():
 			return none, ctx.Err()
 		case <-tick.C:
-			data, err := readReply(ctx, file, id)
+			data, err := readReply(ctx, file, id, replyLimit)
 			if os.IsNotExist(err) {
 				continue
 			}
@@ -452,6 +457,9 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 				}
 			case appraisalRequest:
 				r, err = decodeAppraisalPlan(data)
+				if err == nil && r.Impact != nil && !question.Impact {
+					return none, errors.New("unexpected impact receipt")
+				}
 				if err == nil && len(r.Plan) == 1 && r.Plan[0].Filters[0].Key == "ilvl" &&
 					(!question.Advanced || question.Source != "clipboard" || question.Rarity == "unique" ||
 						r.Plan[0].Filters[0].Min != question.Metrics["ilvl"]) {
@@ -461,7 +469,7 @@ func (e *Engine) exchange(ctx context.Context, id string, at int64, league strin
 				r, err = decodeAppraisalRound(data)
 			case cacheRequest:
 				err = json.Unmarshal(data, &r)
-				if r.Cache == nil || r.Error != "" || r.Tooltip != nil || r.Offers != nil || r.Total != 0 || r.Plan != nil || r.Way != nil {
+				if r.Cache == nil || r.Error != "" || r.Tooltip != nil || r.Offers != nil || r.Total != 0 || r.Plan != nil || r.Way != nil || r.Impact != nil {
 					return none, errors.New("invalid cache response")
 				}
 			default:

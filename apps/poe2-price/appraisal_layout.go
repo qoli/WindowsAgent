@@ -9,6 +9,7 @@ import (
 // Windows font. Leave extra room for full-width Chinese glyphs.
 type appraisalLayout struct {
 	prices, captions, conditions []string
+	impact                       []impactLine
 	priceSize, priceHeight       int32
 	stampWidth                   int32
 	quoted                       bool
@@ -29,6 +30,7 @@ func (v appraisalView) displayRows() []appraisalRound {
 		return v.Rounds
 	}
 	main := v.Rounds[idx]
+	main.impactLines = v.Impact.lines(main, v.Rounds)
 	rows := []appraisalRound{main}
 	for i, r := range v.Rounds {
 		if i == idx {
@@ -38,6 +40,9 @@ func (v appraisalView) displayRows() []appraisalRound {
 			r.Detail = detail
 			if strings.HasPrefix(r.Change, "不限") {
 				r.Change = "放寬條件"
+				if r.ComparisonOnly {
+					r.Change = "寬鬆參考"
+				}
 			}
 		}
 		rows = append(rows, r)
@@ -141,6 +146,7 @@ func (r appraisalRound) layout(primary bool) appraisalLayout {
 		// A dropped-stat list can include '、'. Keep individual filters
 		// intact instead of treating the rest of the line as a price list.
 		l.conditions = wrapFields(label, r.Detail, limit)
+		l.impact = r.impactLines
 	} else {
 		l.conditions = wrapCaption(label+"  ·  "+r.Detail, limit)
 	}
@@ -180,7 +186,7 @@ func (r appraisalRound) layout(primary bool) appraisalLayout {
 }
 
 func (l appraisalLayout) height() int32 {
-	return l.priceHeight*int32(len(l.prices)) + int32(27*len(l.conditions)+12)
+	return l.priceHeight*int32(len(l.prices)) + int32(27*(len(l.conditions)+len(l.impact))+12)
 }
 
 func wrapFields(label, detail string, limit int) []string {
@@ -233,8 +239,8 @@ func wrapCaption(text string, limit int) []string {
 				}
 				break
 			}
-			if ch == '、' {
-				split = i + len("、")
+			if ch == '、' || ch == '＋' {
+				split = i + len(string(ch))
 			} else if !priceList && ch == ' ' && length >= limit/2 {
 				split = i
 			}

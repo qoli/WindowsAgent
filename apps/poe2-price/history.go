@@ -160,6 +160,10 @@ func (t priceTrace) report(event string, c Card) {
 	}
 	if v := c.appraisal; v != nil {
 		details["smart"], details["planId"], details["rounds"] = true, v.PlanID, v.Rounds
+		if v.Impact != nil {
+			details["impact"] = v.Impact
+			details["strategy"] = buyerStrategy
+		}
 		if v.Reason != "" {
 			details["reason"] = v.Reason
 		}
@@ -168,10 +172,10 @@ func (t priceTrace) report(event string, c Card) {
 		}
 		if v.ComparisonOnlyID != "" {
 			details["comparisonOnlyRequestId"] = v.ComparisonOnlyID
-			for _, r := range v.Rounds {
-				if r.RequestID == v.ComparisonOnlyID && r.Strategy == buyerStrategy {
-					details["strategy"] = buyerStrategy
-				}
+		}
+		for _, r := range v.Rounds {
+			if (r.RequestID == v.SelectedRequestID || r.RequestID == v.ComparisonOnlyID) && r.Strategy == buyerStrategy && r.RequestID != "" {
+				details["strategy"] = buyerStrategy
 			}
 		}
 	}

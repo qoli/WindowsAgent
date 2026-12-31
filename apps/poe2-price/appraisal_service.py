@@ -72,11 +72,18 @@ def _modifiers(item):
             if group != "explicitMods":
                 require(group == domain + "Mods")
             flags = mod.get("flags", {})
+            require(isinstance(flags, dict))
+            # Trade can report a fractured craft with both flags. Trust the
+            # matching fractured hash and domain only. It must never serve
+            # as a crafted or a normal explicit roll.
+            marked = {d for d in ("crafted", "desecrated", "fractured") if flags.get(d)}
             require(
-                isinstance(flags, dict)
-                and not any(
-                    flags.get(d) and domain != d
-                    for d in ("crafted", "desecrated", "fractured")
+                marked <= {domain}
+                or (
+                    domain == "fractured"
+                    and marked == {"crafted", "fractured"}
+                    and flags["crafted"] is True
+                    and flags["fractured"] is True
                 )
             )
             description = mod.get("description")
@@ -319,6 +326,7 @@ class Planner:
         self.league, self.vocab, self.table = league, vocab, table
         self.executor, self.build_request, self.log = executor, build_request, log
         self.use_cache = use_cache
+        self.impact = None
         self.cache = OrderedDict()
         self.job = None
         self.current = None
@@ -345,6 +353,12 @@ class Planner:
             self.job[2].set()
         self.current = None
 
+    def _impact_plan(self, req, item, deadline, cancel):
+        evidence = self.impact.evaluate(req["base"], item, self.table, cancel, deadline)
+        steps = plan(item, self.table, deadline, cancel, evidence)
+        receipt = evidence.receipt() if evidence else None
+        return steps, receipt
+
     def poll(self, req, channel, now):
         if self.current:
             orig = self.current.request
@@ -370,12 +384,16 @@ class Planner:
             self.log("Weights cancelled")
             return
         try:
-            steps = task.result()
+            result = task.result()
+            steps, impact = result if isinstance(result, tuple) else (result, None)
             receipt = dict(
                 strategy=STRATEGY,
                 weightsId=self.table.digest,
                 ranking=self.table.receipt(item),
             )
+            if impact:
+                receipt["impact"] = impact
+                self.log("POE2WAY impact " + impact["status"] + " " + impact["page"])
         except (TimeoutError, ValueError, TypeError, KeyError, OverflowError) as exc:
             self.log("Weights unavailable " + type(exc).__name__)
             channel.reply(req, {"error": "WEIGHTS"})
@@ -401,9 +419,20 @@ class Planner:
                 self.current = None
                 item = self.vocab.read(req)
                 cancel = Event()
-                task = self.executor.submit(
-                    plan, item, self.table, time.monotonic() + 8.5, cancel
-                )
+                deadline = time.monotonic() + 8.5
+                if (
+                    req.get("impact")
+                    and self.impact
+                    and item.advanced
+                    and not item.unique
+                ):
+                    task = self.executor.submit(
+                        self._impact_plan, req, item, deadline, cancel
+                    )
+                else:
+                    task = self.executor.submit(
+                        plan, item, self.table, deadline, cancel
+                    )
                 self.job = (req, item, cancel, task, now)
                 return True
             target = self.current

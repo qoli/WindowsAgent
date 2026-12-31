@@ -439,6 +439,17 @@ func (c canvas) drawAppraisal(card Card) {
 			c.text(textLeft, yy, stampLeft-textLeft-10, 27, 20, 500, 0xbac3f5, detail, win.DT_LEFT)
 			yy += 27
 		}
+		for j, evidence := range row.impact {
+			// Evidence has its own sample and scale, separate from the
+			// official currency and match counts in the price row.
+			if j == 0 {
+				c.text(textLeft, yy, 101, 27, 18, 600, 0xd4bb8a, "POE2WAY", win.DT_LEFT)
+			}
+			c.text(134, yy, 326, 27, 18, 500, 0xdcd6ca, evidence.Label, win.DT_LEFT)
+			c.text(466, yy, 85, 27, 17, 500, 0xbcbcb9, evidence.Sample, win.DT_RIGHT)
+			c.text(557, yy, textRight-557, 27, 18, 700, 0xe3c994, evidence.Effect, win.DT_RIGHT)
+			yy += 27
+		}
 		y += row.height()
 	}
 }

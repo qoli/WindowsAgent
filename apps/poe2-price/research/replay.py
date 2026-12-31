@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -13,6 +14,33 @@ import sys
 import tempfile
 import threading
 import time
+
+
+class FrozenImpact:
+    """Private, read-only inputs. Even a missing page has no network path."""
+
+    def __init__(self, folder, league):
+        from way_impact import check_table
+
+        uri = (folder / "poe2way.sqlite3").resolve().as_uri() + "?mode=ro"
+        self.tables = {}
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            for page, fetched, raw in db.execute(
+                "SELECT variant,fetched,body FROM public_quotes WHERE league=? AND section='impact' AND item=''",
+                (league,),
+            ):
+                doc = json.loads(raw)
+                check_table(doc, page, league, fetched)
+                self.tables[page] = (doc, fetched, True)
+        if not self.tables:
+            raise ValueError("empty impact snapshot")
+
+    def impact(self, page, stop, deadline):
+        from way_source import WayError
+
+        if page not in self.tables:
+            raise WayError("NO_PAGE")
+        return self.tables[page]
 
 
 def project(args, league):
@@ -69,6 +97,15 @@ def replay(args):
         args.state, settings, load("bases.json"), load("variants.json")
     )
     table = WeightTable.load(args.state, settings, vocab)
+    impact = None
+    if args.impact_dir:
+        from way_impact import INDEX, ImpactIndex
+
+        impact = ImpactIndex(
+            json.loads((args.impact_dir / INDEX).read_bytes()),
+            vocab,
+            FrozenImpact(args.impact_dir, settings["league"]),
+        )
     cases = project(args, settings["league"])
     print(len(cases), Counter(r["cohort"] for r in cases), flush=True)
     if not cases:
@@ -79,7 +116,17 @@ def replay(args):
             req = case["request"]
             start = time.monotonic()
             item = vocab.read(req)
-            steps = plan(item, table, start + 1, threading.Event())
+            stop = threading.Event()
+            evidence = (
+                impact.evaluate(req["base"], item, table, stop, start + 1)
+                if impact
+                else None
+            )
+            steps = (
+                plan(item, table, start + 1, stop, evidence)
+                if impact
+                else plan(item, table, start + 1, stop)
+            )
             result = "plan" if steps else "no_match"
             elapsed = round((time.monotonic() - start) * 1000, 4)
             row = dict(
@@ -93,6 +140,8 @@ def replay(args):
                 weightsId=table.digest,
                 ranks=table.receipt(item),
             )
+            if evidence:
+                row["impact"] = evidence.receipt()
             print(json.dumps(row, ensure_ascii=False), file=out, flush=True)
             counts[result] += 1
             if index % 50 == 0:
@@ -109,4 +158,5 @@ if __name__ == "__main__":
         "--planner", type=Path, default=Path(__file__).resolve().parents[1]
     )
     cli.add_argument("--scans", action="store_true")
+    cli.add_argument("--impact-dir", type=Path)
     replay(cli.parse_args())

@@ -20,6 +20,7 @@ type appraisalLine struct {
 
 type appraisalRequest struct {
 	Strategy  string             `json:"strategy"`
+	Impact    bool               `json:"impact,omitempty"`
 	Mode      string             `json:"mode"`
 	ID        string             `json:"id"`
 	At        int64              `json:"at"`

@@ -212,7 +212,7 @@ def _required(item, ranks):
     return mandatory
 
 
-def candidates(item, table):
+def candidates(item, table, impact=None):
     """Constrain eligible groups first, then maximize weight within a single use."""
     by_id = dict(enumerate(item.rolls, 1))
     ranks = {i: table.rank(item, r) for i, r in by_id.items()}
@@ -223,12 +223,21 @@ def candidates(item, table):
     def score(i):
         return ranks[i].score
 
+    def priority(i):
+        return score(i) + (impact.bonus(by_id[i].key) if impact else 0)
+
+    def synergy(group):
+        return impact.synergy({by_id[i].key for i in group}) if impact else 0
+
+    def weight(group):
+        return sum(map(priority, group)) + synergy(group)
+
     mandatory = _required(item, ranks)
     if len(mandatory) > 4 or any(not score(i) for i in mandatory):
         return (), None, None
     order = sorted(
         (i for i in ranks if i in mandatory or score(i) >= 50),
-        key=lambda i: (-score(i), by_id[i].key),
+        key=lambda i: (-priority(i), by_id[i].key),
     )
     fixed = tuple(i for i in order if i in mandatory)
     rest = tuple(i for i in order if i not in mandatory)[:10]
@@ -260,12 +269,11 @@ def candidates(item, table):
         viable = (fixed + more for more in combinations(pool, n - len(fixed)))
         return max(
             (g for g in viable if valid(g)),
-            key=lambda g: sum(map(score, g)),
+            key=weight,
             default=(),
         )
 
-    # A fourth constraint refines a saturated search only. It cannot change
-    # the core of the first search or introduce another buyer profile.
+    # Start with the original compatibility and mandatory-stat limits.
     full = ()
     for width in range(
         min(max(3, len(fixed)), len(fixed) + len(rest)), max(len(fixed), 1) - 1, -1
@@ -275,14 +283,32 @@ def candidates(item, table):
             break
     if not full:
         return (), None, None
-    more = next(
-        (
-            full + (i,)
-            for i in rest
-            if len(full) < 4 and i not in full and score(i) >= 70 and valid(full + (i,))
-        ),
-        None,
-    )
+    extensions = [
+        full + (i,)
+        for i in rest
+        if len(full) < 4 and i not in full and valid(full + (i,))
+    ]
+    # A protected fourth stat must take part in the initial search. Treating
+    # it as an optional refinement lets a larger sample without it win.
+    if impact and len(full) == 3:
+        # When a complete combo displaces a strong independent stat, keep
+        # both if the four conditions still describe the same buyer.
+        combo = synergy(full)
+        critical = [
+            g
+            for g in extensions
+            if impact.floor(by_id[g[-1]].key)
+            or synergy(g) > combo
+            or (
+                combo
+                and priority(g[-1]) >= 70
+                and priority(g[-1]) > min(map(priority, full))
+            )
+        ]
+        if critical:
+            full = max(critical, key=weight)
+            extensions = []
+    more = next((g for g in extensions if score(g[-1]) >= 70), None)
     subset = None
     if len(full) > max(2, len(fixed)):
         subset = choose(len(full) - 1, tuple(i for i in full if i not in fixed)) or None
@@ -365,7 +391,7 @@ def _conditions(rolls):
     )
 
 
-def _source_groups(item, table, full):
+def _source_groups(item, table, full, impact=None):
     by_id = dict(enumerate(item.rolls, 1))
     ranks = {i: table.rank(item, r) for i, r in by_id.items() if r.source}
     if any(not rank.score and rank.role != "incidental" for rank in ranks.values()):
@@ -377,7 +403,7 @@ def _source_groups(item, table, full):
     # with the same role as a prefix must not spend a second ordinary slot.
     indexes = [i for i in by_id if i not in ranks]
     base = replace(item, rolls=tuple(by_id[i] for i in indexes))
-    core, _, subset = candidates(base, table)
+    core, _, subset = candidates(base, table, impact)
     if not core and not full:
         return (), ()
     ordinary = [indexes[i - 1] for i in core] or [i for i in full if i not in ranks]
@@ -412,8 +438,8 @@ def _source_groups(item, table, full):
     return strict, broad
 
 
-def _source_plan(item, table, full, step):
-    strict, broad = _source_groups(item, table, full)
+def _source_plan(item, table, full, step, impact=None):
+    strict, broad = _source_groups(item, table, full, impact)
     if not strict:
         return []
     first = step(strict, 0, "原值")
@@ -444,7 +470,7 @@ def _source_plan(item, table, full, step):
     return steps
 
 
-def _reference_plan(item, table, full, step):
+def _reference_plan(item, table, full, step, impact):
     """Related asks when the strict buyer rules cannot support an estimate."""
     if item.unique:
         return []
@@ -459,7 +485,11 @@ def _reference_plan(item, table, full, step):
     # Never discard a known domain to produce a simpler comparison.
     required.update(sources)
     advanced = item.advanced and 1 <= item.ilvl <= 100
-    order = sorted(ranks, key=lambda i: (-ranks[i].score, rolls[i].key))
+
+    def priority(i):
+        return ranks[i].score + (impact.bonus(rolls[i].key) if impact else 0)
+
+    order = sorted(ranks, key=lambda i: (-priority(i), rolls[i].key))
     main = [i for i in order if i in required or i in full]
     if sources and set(main) <= sources:
         ordinary = [i for i in order if i not in sources and ranks[i].score >= 50]
@@ -535,8 +565,8 @@ def _reference_plan(item, table, full, step):
     return steps
 
 
-def buyer_plan(item, table):
-    full, more, subset = candidates(item, table)
+def _steps(item, table, impact):
+    full, more, subset = candidates(item, table, impact)
 
     def step(group, stage, label):
         rolls = [(item.rolls[i - 1], _minimum(item.rolls[i - 1], stage)) for i in group]
@@ -552,13 +582,13 @@ def buyer_plan(item, table):
             for r in item.rolls
         ):
             return []
-        steps = _source_plan(item, table, full, step)
+        steps = _source_plan(item, table, full, step, impact)
         if steps or full:
             return steps
-        return _reference_plan(item, table, full, step)
+        return _reference_plan(item, table, full, step, impact)
 
     if not full or (not item.unique and len(full) == 1):
-        return _reference_plan(item, table, full, step)
+        return _reference_plan(item, table, full, step, impact)
     first = step(full, 0, "原值")
     if more:
         first["narrow"] = dict(step(more, 0, "加條件"), role="narrow")
@@ -585,3 +615,36 @@ def buyer_plan(item, table):
         if steps[-1]["filters"] != candidate["filters"]:
             steps.append(candidate)
     return steps
+
+
+def buyer_plan(item, table, impact=None):
+    steps = _steps(item, table, impact)
+    if not impact or len(steps) < 2:
+        return steps
+    # Keep first-round anchors inside their verified tier. Do not spend a
+    # request on an identical search when all values are already at its floor.
+    rolls = {r.key: r for r in item.rolls}
+    out = [steps[0]]
+    for step in steps[1:]:
+        pairs = [
+            (rolls[f["key"]], max(f["min"], impact.floor(f["key"])))
+            for f in step["filters"]
+        ]
+        filters = [dict(key=r.key, min=n) for r, n in pairs]
+        if filters == out[-1]["filters"]:
+            continue
+        if filters != step["filters"]:
+            step = dict(step, filters=filters, detail=_conditions(pairs))
+            if len(filters) == len(steps[0]["filters"]):
+                step["change"] = "保留關鍵階級"
+        out.append(step)
+    # If the tier lock would block an otherwise useful numeric fallback,
+    # allow it only as a last comparison after no accepted offers.
+    last = steps[-1]
+    if (
+        len(out) < 3
+        and last["filters"] != out[-1]["filters"]
+        and len(last["filters"]) == len(steps[0]["filters"])
+    ):
+        out.append(dict(last, role="reference", change="跨階參考"))
+    return out

@@ -343,10 +343,10 @@ class Ledger:
                 (d.get("reason") or d.get("price") or kind, status, check),
             )
         elif kind == "display":
-            # Keep old display outcomes stable on a JSONL replay. A v4
+            # Keep old display outcomes stable on a JSONL replay. A v4+
             # reference has a displayed result but no valuation link.
             reference = (
-                d.get("strategy") == "affix-weights-v4"
+                d.get("strategy") in ("affix-weights-v4", "affix-weights-v5")
                 and d.get("smart") is True
                 and d.get("notice") is True
                 and not d.get("selectedRequestId")
@@ -448,6 +448,7 @@ class Ledger:
             "affix-weights-v2",
             "affix-weights-v3",
             "affix-weights-v4",
+            "affix-weights-v5",
         )
         offers = details.get("offers") or []
         projection = details.get("projection", {})
@@ -532,7 +533,7 @@ class Ledger:
                     and sorted(set(ranks)) == ranks
                 ):
                     raise ValueError("invalid price sample ranks")
-            if strategy in ("affix-weights-v3", "affix-weights-v4"):
+            if strategy in ("affix-weights-v3", "affix-weights-v4", "affix-weights-v5"):
                 # Recompute from raw amounts and independently marked sellers,
                 # never from the display or an aggregate converted cap.
                 values = []
@@ -557,7 +558,7 @@ class Ledger:
                 )
 
             if not (
-                strategy == "affix-weights-v4"
+                strategy in ("affix-weights-v4", "affix-weights-v5")
                 and (comparison_only or projection.get("role") == "reference")
             ):
                 band = tuple(quartile(q) for q in (1, 2, 3))
@@ -656,7 +657,7 @@ class Ledger:
              AND ((coalesce(provider,'') NOT LIKE '智能比價%' AND coalesce(provider,'') NOT LIKE '詞綴比價%') OR a.sampled_us BETWEEN ? AND ?)
              AND (coalesce(provider,'') NOT LIKE '詞綴比價%' OR EXISTS (
                  SELECT 1 FROM responses p WHERE p.event_id=s.response_id
-                 AND json_extract(p.details_json,'$.strategy') IN ('affix-weights-v3','affix-weights-v4')))
+                 AND json_extract(p.details_json,'$.strategy') IN ('affix-weights-v3','affix-weights-v4','affix-weights-v5')))
              AND coalesce(rarity,'')<>'quest' AND price IS NOT NULL AND title IS NOT NULL
              ORDER BY display_us DESC,observed_us DESC,check_id DESC LIMIT 1""",
             (

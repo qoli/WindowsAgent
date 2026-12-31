@@ -33,14 +33,14 @@ func TestBridgeWaitsForBusyReply(t *testing.T) {
 	}
 	released := make(chan error, 1)
 	time.AfterFunc(20*time.Millisecond, func() { released <- windows.CloseHandle(h) })
-	data, err := readReply(context.Background(), path, "test")
+	data, err := readReply(context.Background(), path, "test", 4096)
 	if closeErr := <-released; err != nil || closeErr != nil || string(data) != body {
 		t.Fatal("lost locked reply", err, closeErr)
 	}
 	if err := os.WriteFile(path, make([]byte, 4097), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readReply(context.Background(), path, "test"); err == nil {
+	if _, err := readReply(context.Background(), path, "test", 4096); err == nil {
 		t.Fatal("oversized reply accepted after lock")
 	}
 }
