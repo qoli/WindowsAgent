@@ -96,7 +96,12 @@ branch sees earlier readings, model actions and receipts across foregrounds
 within the available model context. Old coordinates and raw
 text input are excluded. Read, localization and proof stay isolated. Equal readings
 are a literal text comparison, never a claim about visual progress. Only
-the target description and original image reach the location branch.
+the target description and current image reach localization. Optional
+[pointer detail](../../cmd/realtime-action/README.md#pointer-detail) adds
+one same-frame location on a crop and a local observation after the receipt
+barrier. Each view gets an isolated feature key and retains its parent
+Evidence identity. Neither local observation nor receipt replaces fresh
+full-screen proof.
 
 The decision prompt summarizes up to 16 acknowledged inputs since the last
 `PIVOT` or foreground epoch change. It counts matches to the latest command

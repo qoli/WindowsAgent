@@ -24,6 +24,7 @@ type Runtime struct {
 	Plan           *qwen4.Plan
 	Peer           *evidencereader.Peer
 	ReuseIdentical bool
+	PointerDetail  bool
 	RunID          string
 	FPS            int
 	Origin         string
@@ -108,7 +109,7 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 		}
 		defer w.Close()
 	}
-	manifest := map[string]any{"protocol": Protocol, "toolProtocol": ToolProtocol, "runtime": rt.Plan.Identity(), "runId": rt.RunID, "fps": rt.FPS, "reuseIdentical": rt.ReuseIdentical, "configuration": cfg, "start": time.Now().UTC(), "guideSha256": fmt.Sprintf("%x", sha256.Sum256([]byte(cfg.Task.Guide)))}
+	manifest := map[string]any{"protocol": Protocol, "toolProtocol": ToolProtocol, "runtime": rt.Plan.Identity(), "runId": rt.RunID, "fps": rt.FPS, "pointerDetail": rt.PointerDetail, "reuseIdentical": rt.ReuseIdentical, "configuration": cfg, "start": time.Now().UTC(), "guideSha256": fmt.Sprintf("%x", sha256.Sum256([]byte(cfg.Task.Guide)))}
 	// Configuration is the immutable snapshot. Never reopen the source on replay.
 	manifest["episodePath"] = rt.EpisodePath
 	manifest["traceVersion"] = 2
@@ -164,6 +165,7 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 	if err != nil {
 		return err
 	}
+	session.detail = rt.PointerDetail
 	e := episode{config: cfg, session: session, stream: live, host: w, log: j, result: a}
 	return e.run(ctx)
 }

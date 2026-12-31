@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"strings"
 
 	"github.com/qoli/WindowsAgent/internal/evidencepull"
@@ -19,6 +20,7 @@ import (
 type Stream interface {
 	Begin(context.Context, uint64) (*evidencereader.Sample, error)
 	Latest(context.Context, uint64) (*evidencereader.Sample, error)
+	AskRegion(context.Context, image.Rectangle, string, int) (qwen4.Result, error)
 	Ask(context.Context, string, int) (qwen4.Result, error)
 	Barrier() error
 	Verify(context.Context, string) (qwen4.Result, error)
@@ -41,17 +43,21 @@ func reference(h evidencepull.Header) FrameRef {
 type Stage string
 
 const (
-	Read   Stage = "read"
-	Decide Stage = "decide"
-	Locate Stage = "locate"
+	Read    Stage = "read"
+	Decide  Stage = "decide"
+	Locate  Stage = "locate"
+	Refine  Stage = "refine"
+	Inspect Stage = "inspect"
 )
 
 type Inference struct {
-	Stage       Stage        `json:"stage"`
-	Answer      qwen4.Answer `json:"answer"`
-	ElapsedMS   float64      `json:"elapsedMs"`
-	VisionMS    float64      `json:"visionMs"`
-	ReusedImage uint64       `json:"reusedImageSequence,omitempty"`
+	Region       *image.Rectangle `json:"region,omitempty"`
+	RegionDigest string           `json:"regionSha256,omitempty"`
+	Stage        Stage            `json:"stage"`
+	Answer       qwen4.Answer     `json:"answer"`
+	ElapsedMS    float64          `json:"elapsedMs"`
+	VisionMS     float64          `json:"visionMs"`
+	ReusedImage  uint64           `json:"reusedImageSequence,omitempty"`
 }
 
 type Proposal struct {
@@ -86,7 +92,10 @@ type TokenBudget struct {
 }
 
 type Turn struct {
-	Budgets []TokenBudget `json:"tokenBudgets,omitempty"`
+	InspectionSkipped string        `json:"inspectionSkipped,omitempty"`
+	Coarse            *Point        `json:"coarse,omitempty"`
+	Inspects          string        `json:"inspects,omitempty"`
+	Budgets           []TokenBudget `json:"tokenBudgets,omitempty"`
 	Proposal
 	Reading  string                 `json:"reading"`
 	Branches []Inference            `json:"branches"`
@@ -109,6 +118,8 @@ type Boundary func(context.Context, Stage, *evidencereader.Sample, Proposal) err
 // One owner advances the session. Input execution is asynchronous and
 // there is no queue of decisions or tool requests.
 type Session struct {
+	detail      bool
+	effect      *pointerEffect
 	journal     *Journal
 	task        Task
 	scope       Scope
@@ -149,6 +160,7 @@ func (s *Session) pin(p *evidencereader.Sample) error {
 		return ErrFrame
 	}
 	if now.Epoch != prev.Epoch {
+		s.effect = nil
 		s.epochStart = len(s.history)
 		s.strategy = strategyMemory{}
 		s.lastRead = FrameRef{}
@@ -162,8 +174,7 @@ func invalidAnswer(err error) bool {
 	return err == qwen4.ErrLimit || err == qwen4.ErrOutput || err == ErrOutput || err == ErrPoint
 }
 
-// Next runs at most one read, one decision and (for a pointer request)
-// one location. A rebind can end a turn before Decide. Only a parsed decision
+// Next pins one frame for all full and detail views. A rebind can end a turn before Decide. Only a parsed decision
 // reaches the Decide boundary. Backend and protocol failures are terminal.
 func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) {
 	if s.terminal {
@@ -192,17 +203,23 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	t.Frame = s.previous
 	t.ID = fmt.Sprintf("%s-%d", s.nonce, s.turns)
 	var handle string
-	ask := func(stage Stage, prompt string) (string, error) {
+	ask := func(stage Stage, prompt string, region *image.Rectangle) (string, error) {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
 		const limit = qwen4.StreamOutputTokens // Native worker output capacity.
 		if s.journal != nil {
-			if err := s.journal.appendEvent("inference.start", map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "prompt": prompt, "limit": limit}, false); err != nil {
+			if err := s.journal.appendEvent("inference.start", map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "region": region, "prompt": prompt, "limit": limit}, false); err != nil {
 				return "", err
 			}
 		}
-		res, e := s.stream.Ask(ctx, prompt, limit)
+		var res qwen4.Result
+		var e error
+		if region != nil {
+			res, e = s.stream.AskRegion(ctx, *region, prompt, limit)
+		} else {
+			res, e = s.stream.Ask(ctx, prompt, limit)
+		}
 		budget := TokenBudget{Prompt: prompt, Stage: stage, Base: limit, Limit: limit, NextLimit: limit, Truncated: e == qwen4.ErrLimit, ElapsedMS: res.ElapsedMS}
 		if e != nil {
 			budget.Failure = e.Error()
@@ -228,13 +245,27 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			}
 		}
 		if res.Code != "" || res.Fatal || f == nil || f.Handle == "" || f.Evidence == nil || f.Evidence.Source == nil ||
-			reference(*f.Evidence) != t.Frame || f.Digest != t.Frame.Digest || f.Width != p.Width || f.Height != p.Height || handle != "" && f.Handle != handle {
+			reference(*f.Evidence) != t.Frame {
 			return "", ErrFrame
 		}
-		handle = f.Handle
+		var digest string
+		if region == nil {
+			if f.Digest != t.Frame.Digest || f.Width != p.Width || f.Height != p.Height || handle != "" && f.Handle != handle {
+				return "", ErrFrame
+			}
+			handle = f.Handle
+		} else {
+			if f.Width != region.Dx() || f.Height != region.Dy() || f.Digest == "" || f.Handle == handle || res.ReusedImage != 0 {
+				return "", ErrFrame
+			}
+			digest = f.Digest
+		}
 		a := res.Answer
 		if a == nil || a.Finish != "stop" || a.Tokens < 1 || a.Tokens > limit || strings.TrimSpace(a.Text) == "" {
 			return "", ErrOutput
+		}
+		if region != nil && a.Reused != 0 {
+			return "", ErrFrame
 		}
 		if stage == Read {
 			if a.Reused != 0 && res.ReusedImage == 0 {
@@ -242,7 +273,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			}
 			s.lastRead = t.Frame
 		}
-		t.Branches = append(t.Branches, Inference{Stage: stage, Answer: *a, ElapsedMS: res.ElapsedMS, VisionMS: res.VisionMS, ReusedImage: res.ReusedImage})
+		t.Branches = append(t.Branches, Inference{Region: region, RegionDigest: digest, Stage: stage, Answer: *a, ElapsedMS: res.ElapsedMS, VisionMS: res.VisionMS, ReusedImage: res.ReusedImage})
 		if stage == Decide {
 			// Until successfully parsed, a decision may contain arbitrary text.
 			t.Branches[len(t.Branches)-1].Answer.Text = ""
@@ -263,17 +294,36 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			return ctx.Err()
 		}
 	}
-	if t.Reading, err = ask(Read, s.readPrompt()); err != nil {
+	var inspection string
+	if prev := s.effect; prev != nil && (prev.width != p.Width || prev.height != p.Height || prev.monitor != p.Source.Monitor) {
+		t.InspectionSkipped = "display changed"
+		s.effect = nil
+	}
+	if prev := s.effect; prev != nil {
+		t.Inspects = prev.id
+		r := detailRect(prev.point, p.Width, p.Height)
+		inspection, err = ask(Inspect, inspectPrompt(prev.target), &r)
+		if err != nil {
+			return t, err
+		}
+		if err = boundary(Inspect); err != nil {
+			return t, err
+		}
+	}
+	if t.Reading, err = ask(Read, s.readPrompt(), nil); err != nil {
 		return t, err
 	}
 	if err = boundary(Read); err != nil {
 		return t, err
 	}
+	if inspection != "" {
+		t.Reading += "\nFresh magnified view at last click (local evidence only, check against the full screen before acting): " + inspection
+	}
 	prompt, err := s.decisionPrompt(t.Reading)
 	if err != nil {
 		return t, err
 	}
-	answer, err := ask(Decide, prompt)
+	answer, err := ask(Decide, prompt, nil)
 	if err != nil {
 		return t, err
 	}
@@ -295,7 +345,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		return t, err
 	}
 	if t.Op.Pointer() {
-		coords, e := ask(Locate, locatePrompt(t.Target))
+		coords, e := ask(Locate, locatePrompt(t.Target), nil)
 		if e != nil {
 			return t, e
 		}
@@ -305,8 +355,26 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if err = boundary(Locate); err != nil {
 			return t, err
 		}
+		if s.detail {
+			coarse := t.Point
+			t.Coarse = &coarse
+			r := detailRect(coarse, p.Width, p.Height)
+			refined, e := ask(Refine, locatePrompt(t.Target), &r)
+			if e != nil {
+				return t, e
+			}
+			local, e := parsePoint(refined, r.Dx(), r.Dy())
+			if e != nil {
+				return t, e
+			}
+			t.Point = Point{local.X + r.Min.X, local.Y + r.Min.Y}
+			if err = boundary(Refine); err != nil {
+				return t, err
+			}
+		}
 	}
 	copy := t
+	s.effect = nil
 	s.pending = &copy
 	return t, nil
 }
@@ -336,6 +404,9 @@ func (s *Session) note(t Turn, status string) {
 	s.history = append(s.history, memory{t.Reading, d, status})
 	if status == acknowledged {
 		s.strategy.record(d, t.Point)
+		if s.detail && d.Op.Pointer() {
+			s.effect = &pointerEffect{t.ID, d.Target, t.Point, t.Sample.Width, t.Sample.Height, t.Sample.Source.Monitor}
+		}
 	}
 }
 func (s *Session) remember(status string) error {
@@ -451,4 +522,22 @@ func (s *Session) Verify(ctx context.Context, id string) (qwen4.Result, error) {
 		s.note(done, "Visual verification: "+r.Verdict+". Reassess the latest screen against the guide.")
 	}
 	return r, nil
+}
+
+// Retain only the delivered target, never the previous image or its proposal.
+type pointerEffect struct {
+	id, target    string
+	point         Point
+	width, height int
+	monitor       string
+}
+
+func detailRect(p Point, w, h int) image.Rectangle {
+	width, height := min(w, 640), min(h, 360)
+	x, y := min(max(0, p.X-width/2), w-width), min(max(0, p.Y-height/2), h-height)
+	return image.Rect(x, y, x+width, y+height)
+}
+
+func inspectPrompt(target string) string {
+	return fmt.Sprintf("Inspect this fresh magnified screenshot after a click targeting %q. Report the actual visible selection or state using local evidence such as an arrow, highlight, checkmark or changed control. Read the exact selected label if visible. Say whether it matches the target or is unclear. Never assume success from the click. Do not give instructions.", target)
 }

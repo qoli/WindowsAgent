@@ -104,6 +104,30 @@ This option never reuses a previous answer or bypasses a capture barrier.
 The full native image must match even inside a decorative motion region.
 Proof always gets a new image key, a fresh encode and zero reused tokens.
 
+## Pointer detail
+
+Add `--pointer-detail` to both check and execution. The default is off.
+The check and manifest report `pointerDetail`. This option grants no input.
+For CLICK, RIGHT and MODCLICK, Qwen4 first locates the target on the full
+frame. A second cold question (`refine`) uses the same target and a
+640×360 native crop centered on that estimate. The crop shifts inward at
+screen edges and shrinks on smaller displays. The worker scales it to its
+configured vision size. Only the remapped result goes through the existing
+scope and fresh dispatch checks. An invalid answer discards the proposal.
+
+On the next eligible frame after a completed click, `inspect` asks Qwen4
+about the visible effect near the dispatched point. The full-screen read
+is separate. The decision sees both observations and judges progress.
+No region is carried into a different foreground epoch or display geometry.
+A decision limit, cancellation or termination can leave the effect unobserved.
+Keep enough budget for the following turn and independent full-screen proof.
+
+Trace fields include `turn.coarse`, final `turn.point`, `turn.inspects`
+(the earlier proposal ID), and each detail branch's `region` (native
+top-left Min inclusive, Max exclusive) and `regionSha256` (bottom-up BGRX).
+View changes invalidate image reuse. Inspect the additional per-stage
+time and token counts before choosing a deadline.
+
 ## Explicit input authorization
 
 The episode follows the visible primary screen across applications. No

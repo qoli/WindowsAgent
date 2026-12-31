@@ -122,6 +122,7 @@ func run() (retErr error) {
 	origin := flag.String("origin", "", "trusted WindowsAgent origin without trailing slash")
 	profile := flag.String("pull-config", "", "absolute Evidence reader TLS profile")
 	runID := flag.String("run-id", "", "existing Evidence run identifier")
+	detail := flag.Bool("pointer-detail", false, "refine pointer targets and inspect receipt effects on magnified native regions")
 	reuse := flag.Bool("reuse-identical", false, "reuse the last image prefix only for an identical verified observation in the same epoch")
 	fps := flag.Int("fps", 15, "requested Evidence rate, 1 to 30")
 	check := flag.Bool("check", false, "validate the task and local model metadata without connecting or starting workers")
@@ -139,7 +140,7 @@ func run() (retErr error) {
 	}
 	out := json.NewEncoder(os.Stdout)
 	if *check {
-		return out.Encode(map[string]any{"event": "checked", "protocol": realtime.Protocol, "runtime": p.Identity(), "input": *input, "reuseIdentical": *reuse})
+		return out.Encode(map[string]any{"event": "checked", "protocol": realtime.Protocol, "runtime": p.Identity(), "input": *input, "pointerDetail": *detail, "reuseIdentical": *reuse})
 	}
 	if *runID == "" || (*input && *origin == "") || *fps < 1 || *fps > 30 {
 		return realtime.ErrTask
@@ -166,7 +167,7 @@ func run() (retErr error) {
 	defer stop()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	rt := realtime.Runtime{EpisodePath: *file, Plan: p, ReuseIdentical: *reuse, Peer: peer, RunID: *runID, FPS: *fps, Origin: *origin, Stderr: os.Stderr, Listening: func() {
+	rt := realtime.Runtime{EpisodePath: *file, Plan: p, PointerDetail: *detail, ReuseIdentical: *reuse, Peer: peer, RunID: *runID, FPS: *fps, Origin: *origin, Stderr: os.Stderr, Listening: func() {
 		if err := out.Encode(map[string]any{"event": "listening", "protocol": realtime.Protocol}); err != nil {
 			cancel()
 		}
