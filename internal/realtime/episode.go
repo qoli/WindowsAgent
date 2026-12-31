@@ -3,7 +3,6 @@ package realtime
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/qoli/WindowsAgent/internal/evidencepull"
 	"github.com/qoli/WindowsAgent/internal/evidencereader"
@@ -80,9 +79,6 @@ func (e *episode) check(ctx context.Context) error {
 }
 
 func (e *episode) checkFrame(p *evidencereader.Sample) error {
-	if p.Age() > time.Duration(e.config.Limits.MaxAgeMS)*time.Millisecond {
-		return ErrStale
-	}
 	select {
 	case <-p.Invalid:
 		return ErrSuperseded
@@ -314,7 +310,7 @@ func (e *episode) run(ctx context.Context) error {
 			}
 			continue
 		}
-		if err == ErrStale || err == ErrSuperseded || err == qwen4.ErrChanged {
+		if err == ErrSuperseded || err == qwen4.ErrChanged {
 			e.result.Discarded++
 			if e.session.pending != nil {
 				if err2 := e.session.Discard(t.ID); err2 != nil {

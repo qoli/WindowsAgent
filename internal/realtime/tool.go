@@ -169,7 +169,7 @@ func (s *Session) Receive() (Receipt, error) {
 	s.flight = nil
 	if out.err != nil {
 		s.pending = nil
-		s.terminal = out.err != ErrSuperseded && out.err != ErrStale
+		s.terminal = out.err != ErrSuperseded
 		return Receipt{}, out.err
 	}
 	s.invocations[out.receipt.Invocation] = true
