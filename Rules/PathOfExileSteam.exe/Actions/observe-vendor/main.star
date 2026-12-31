@@ -42,10 +42,23 @@ def locate(p):
                 found = (1072+x, 147+y)
     return found
 
+# Native WGC reference crops are multiples of four. Pad only the three
+# shop anchors and use one translation for the entire panel.
+PANEL_BOUNDS = STRIPS[:3] + [(x-4,y-4,w+8,h+8) for x,y,w,h in STRIPS[3:6]] + STRIPS[6:]
+
 def panel(parts):
-    name, trade, bye, title, cross, bag, tabs = parts
+    name, trade, bye = parts[:3]
+    tabs = parts[6]
     dialog = matches(name, NAME) and matches(trade, TRADE) and matches(bye, BYE)
-    shop = matches(title, TITLE) and matches(cross, EXIT) and matches(bag, BAG)
+    shop = None
+    for dy in [-1,0,1]:
+        for dx in [-1,0,1]:
+            if (glyph(parts[3],PANEL_BOUNDS[3],3,dx,dy) and
+                glyph(parts[4],PANEL_BOUNDS[4],4,dx,dy) and
+                glyph(parts[5],PANEL_BOUNDS[5],5,dx,dy)):
+                if shop:
+                    return "UNKNOWN"
+                shop = (dx,dy)
     if dialog and not shop:
         return "DIALOGUE"
     if shop and not dialog:
@@ -54,7 +67,7 @@ def panel(parts):
         runs = []
         start = -1
         for x in range(904):
-            if tabs[2*904+x]//65536 > 120:
+            if tabs[(2+shop[1])*904+x]//65536 > 120:
                 if start < 0:
                     start = x
             elif start >= 0:
@@ -84,7 +97,7 @@ def glyph(pixels, bounds, index, dx, dy):
     x,y,w,h = STRIPS[index]
     left,top,stride,_ = bounds
     start = (y+dy-top)*stride+x+dx-left
-    threshold,bright,dark = [NAME,TRADE,BYE][index]
+    threshold,bright,dark = [NAME,TRADE,BYE,TITLE,EXIT,BAG][index]
     misses = 0
     for a,b in zip(bright,dark):
         if pixels[start+a//w*stride+a%w]//65536 < threshold or pixels[start+b//w*stride+b%w]//65536 >= threshold:
@@ -111,14 +124,14 @@ def anchored(parts, bounds, cx, cy):
 
 def main(ctx):
     label = ctx.inputs["mode"] == "LABEL"
-    bounds = [(1024,136,384,160)] if label else STRIPS
+    bounds = [(1024,136,384,160)] if label else PANEL_BOUNDS
     anchor = ctx.inputs["mode"] == "ANCHOR"
     if anchor:
         cx,cy = ctx.inputs["anchorX"],ctx.inputs["anchorY"]
         bounds = [((x+cx-1218-8)//4*4,(y+cy-526-9)//4*4,w+20,h+24) for x,y,w,h in STRIPS[:3]]
     quote = ctx.inputs["mode"] == "QUOTE"
     if quote:
-        bounds = STRIPS + [((ctx.inputs["textX"]-48)//4*4, (ctx.inputs["textY"]-20)//4*4, 48, 40)]
+        bounds = PANEL_BOUNDS + [((ctx.inputs["textX"]-48)//4*4, (ctx.inputs["textY"]-20)//4*4, 48, 40)]
     refs = [dict(x=x*3//4, y=y*3//4, w=w*3//4, h=h*3//4) for x,y,w,h in bounds]
     batch = observer.screen.read_regions(regions=refs, sampling="native")
     f = batch["frame"]

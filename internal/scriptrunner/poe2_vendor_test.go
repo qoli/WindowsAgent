@@ -224,3 +224,75 @@ func TestVendorDialogueRounding(t *testing.T) {
 		})
 	}
 }
+
+func TestVendorShopTranslation(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/observe-vendor")
+	pkg, err := scriptpackage.Load(root, "poe2/observe-vendor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		dx, dy int
+		want   string
+	}{
+		{"original", 0, 0, "SHOP"}, {"right", 1, 0, "SHOP"}, {"up-left", -1, -1, "SHOP"}, {"down", 0, 1, "SHOP"},
+		{"outside", 2, 0, "UNKNOWN"}, {"split", 1, 0, "UNKNOWN"}, {"covered", 1, 0, "UNKNOWN"},
+		{"ambiguous", 0, 0, "UNKNOWN"}, {"double-tab", 1, 0, "UNKNOWN"}, {"bad-edge", 1, 0, "UNKNOWN"},
+		{"buyback", 1, 0, "BUYBACK"}, {"quote", 1, 0, "QUOTE"}, {"no-coin", 1, 0, "UNKNOWN"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			im := image.NewRGBA(image.Rect(0, 0, 2560, 1440))
+			drawShop := func(dx, dy int) {
+				stroke := func(x, y, width int, points []int) {
+					for _, i := range points {
+						im.Set(x+dx+i%width, y+dy+i/width, color.White)
+					}
+				}
+				stroke(764, 264, 144, []int{3741, 2386, 2189, 979, 2641, 3498, 3109, 2014, 1266, 2700, 1486, 1210, 3128, 3318, 465, 1980, 3051, 452, 1103, 818, 587, 443, 3598, 2867})
+				if tc.name != "covered" {
+					stroke(1256, 256, 24, []int{139, 399, 2, 561, 285, 584, 386, 67, 410, 520, 213, 441, 425, 47, 166, 49, 343, 261, 474, 490, 306, 439, 416, 453})
+				}
+				if tc.name == "split" {
+					dx = 0
+				}
+				stroke(2076, 76, 76, []int{1839, 1332, 316, 1551, 2238, 1596, 2291, 2121, 2405, 1430, 1014, 1219, 1421, 1618, 1193, 2311, 546, 953, 1627, 727, 2015, 930, 89, 647})
+
+			}
+			drawShop(tc.dx, tc.dy)
+			if tc.name == "ambiguous" {
+				drawShop(1, 0)
+			}
+			edge := func(x, w int) {
+				draw.Draw(im, image.Rect(x, 362+tc.dy, x+w, 363+tc.dy), image.White, image.Point{}, draw.Src)
+			}
+			switch tc.name {
+			case "double-tab":
+				edge(804, 69)
+				edge(930, 79)
+			case "buyback":
+				edge(838, 79)
+			case "bad-edge":
+				edge(804, 74)
+			default:
+				edge(804, 69)
+			}
+			args := map[string]any{"expectedProcessId": 7, "mode": "PANEL"}
+			if tc.name == "quote" || tc.name == "no-coin" {
+				args["mode"], args["textX"], args["textY"] = "QUOTE", 1743, 753
+				if tc.name == "quote" {
+					draw.Draw(im, image.Rect(1700, 740, 1720, 750), image.NewUniform(color.RGBA{220, 150, 20, 255}), image.Point{}, draw.Src)
+				}
+			}
+			r, err := New(&vendorFrame{frame: im, pid: 7})
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := r.Run(context.Background(), pkg, args)
+			var out struct{ State string }
+			if err != nil || json.Unmarshal(data, &out) != nil || out.State != tc.want {
+				t.Fatal(tc.want, string(data), err)
+			}
+		})
+	}
+}

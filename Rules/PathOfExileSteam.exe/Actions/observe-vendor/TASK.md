@@ -18,7 +18,13 @@ to the title. Reject multiple matching offsets for either option or more
 than one valid title translation. Return the measured trade centre including
 both offsets. Keep all stroke thresholds and the OCR title search unchanged.
 
-At y=362 require one continuous active edge in x=384..1287. Stock is
+For PANEL and QUOTE, require a unique shared translation of the shop title,
+close button and backpack title within one native pixel on each axis.
+Use the original stroke and background thresholds in the same frame.
+Reject inconsistent or ambiguous shifts. The tab edge retains its own
+horizontal alignment check and follows the measured vertical shift.
+
+At y=362 plus that vertical shift require one continuous active edge in x=384..1287. Stock is
 66–69 pixels wide and shifts left about 46 pixels per buyback tab.
 Buyback is 77–81 pixels wide. Require grid alignment, both titles and the
 close control. Reject fragmented, multiple or unsupported edges.
