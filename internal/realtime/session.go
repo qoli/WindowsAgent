@@ -130,11 +130,7 @@ func (s *Session) pin(p *evidencereader.Sample) error {
 		return ErrFrame
 	}
 	if now.Epoch != prev.Epoch {
-		for _, m := range s.history {
-			if m.Receipt == acknowledged {
-				s.priorInputs = append(s.priorInputs, fmt.Sprintf("%s: %s %s", m.Read, m.summary(), m.Target))
-			}
-		}
+		s.archive(s.history)
 		s.history = nil
 		s.lastRead = FrameRef{}
 	}
@@ -300,6 +296,15 @@ func (s *Session) expect(id string) error {
 	return nil
 }
 
+// Waiting through loading screens must not erase delivered actions.
+func (s *Session) archive(entries []memory) {
+	for _, m := range entries {
+		if m.Receipt == acknowledged {
+			s.priorInputs = append(s.priorInputs, fmt.Sprintf("%s: %s %s", m.Read, m.summary(), m.Target))
+		}
+	}
+}
+
 const historyLimit = 4
 
 func (s *Session) remember(status string) error {
@@ -309,6 +314,7 @@ func (s *Session) remember(status string) error {
 	d.Text = ""
 	s.history = append(s.history, memory{t.Reading, d, status})
 	if len(s.history) > historyLimit {
+		s.archive(s.history[:1])
 		s.history = s.history[1:]
 	}
 	if err := s.stream.Barrier(); err != nil {

@@ -197,7 +197,7 @@ func (s *Session) decisionPrompt(read string) (string, error) {
 	// the reader, the locator, or the independent verifier.
 	for i := 0; i < len(s.priorInputs); i++ {
 		b, _ := json.Marshal(s.priorInputs[i:])
-		part := "Earlier foreground inputs, effect unverified. Never replay: " + string(b) + "\n"
+		part := "Earlier inputs, effect unverified. Never replay: " + string(b) + "\n"
 		if len(prefix)+len(part)+len(suffix)+2 > 8192 {
 			continue
 		}

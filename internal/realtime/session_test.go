@@ -312,3 +312,18 @@ func TestDeliveredProgressSurvivesForegroundChange(t *testing.T) {
 		t.Fatal(m.prompts)
 	}
 }
+
+func TestLongWaitKeepsActionContext(t *testing.T) {
+	s, m := fixtureSession(t)
+	s.history = []memory{{Read: "start", Decision: Decision{Op: Click, Target: "launch"}, Receipt: acknowledged}}
+	for range historyLimit + 1 {
+		m.answers = []string{"loading", "WAIT"}
+		turn, err := s.Next(context.Background(), allowBoundary)
+		if err != nil || s.Wait(turn.ID) != nil {
+			t.Fatal(err)
+		}
+	}
+	if !strings.Contains(m.prompts[len(m.prompts)-1], "launch") {
+		t.Fatal("lost input during load")
+	}
+}
