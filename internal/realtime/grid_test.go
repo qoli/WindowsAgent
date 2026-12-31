@@ -16,7 +16,7 @@ func TestGridNativeCells(t *testing.T) {
 	}
 }
 func TestGridRejectsBadAddress(t *testing.T) {
-	for _, spec := range []string{"0,0 999,999 12x13 color", "0,0 0,0 2x1 color", "0,0 9,9 0x2 color"} {
+	for _, spec := range []string{"0,0 999,999 501x13 color", "0,0 0,0 2x1 color", "0,0 9,9 0x2 color"} {
 		if _, err := parseGrid(spec, 1000, 500); err == nil {
 			t.Fatal(spec)
 		}

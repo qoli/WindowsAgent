@@ -81,6 +81,7 @@ type Progress struct {
 }
 
 type Decision struct {
+	Reason      string    `json:"reason,omitempty"`
 	Progress    *Progress `json:"progress,omitempty"`
 	Destination string    `json:"destination,omitempty"`
 	Op          Operation `json:"op"`
@@ -106,10 +107,13 @@ func parseDecision(text string) (Decision, error) {
 			return Decision{Op: Operation(op)}, nil
 		}
 	}
+	if Operation(op) == Handoff {
+		return Decision{Op: Handoff, Reason: what}, nil
+	}
 	if Operation(op) == NextStage {
 		current, completed, found := strings.Cut(what, "|")
 		current, completed = strings.TrimSpace(current), strings.TrimSpace(completed)
-		if !found || current == "" || completed == "" || strings.Contains(completed, "|") || utf8.RuneCountInString(current) > 120 || utf8.RuneCountInString(completed) > 400 {
+		if !found || current == "" || completed == "" || strings.Contains(completed, "|") {
 			return Decision{}, ErrOutput
 		}
 		return Decision{Op: NextStage, Progress: &Progress{current, completed}}, nil
@@ -220,12 +224,12 @@ func (s *Session) decisionPrompt(read string, extra ...string) (string, error) {
 	ending := "Follow the guide. One action only:"
 	if s.observeOnly {
 		instructions = (Scope{}).inputPolicy()
-		ending = "No input available. Check the latest screen. Reply only WAIT, NEXT, HANDOFF or DONE:"
+		ending = "No input available. Check the latest screen. Use a view, WAIT, NEXT, HANDOFF or DONE:"
 	} else if len(s.scope.Operations) > 0 {
 		instructions = s.scope.inputPolicy()
 		ending = "Check effects from the latest screen. Follow the guide. One allowed action only:"
 	}
-	instructions += "\nFor a new guide stage or correction, NEXT current stage | cumulative completed work replaces your progress note and takes a fresh observation. No input. Never store typed text."
+	instructions += "\nHANDOFF may include a brief reason. For a new guide stage or correction, NEXT current stage | cumulative completed work replaces your progress note and takes a fresh observation. No input. Never store typed text."
 	if s.progress.Current != "" {
 		note, _ := json.Marshal(s.progress)
 		instructions += "\nYour latest progress (unverified, check against screen): " + string(note)

@@ -10,7 +10,7 @@ import (
 
 func TestZoomBeforeChoice(t *testing.T) {
 	e, m, h := episodeFixture(t, "ZOOM 100,0 299,999 read label", "READY", "DONE")
-	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.Decisions != 1 || e.result.ByStage[Zoom].Requests != 1 || !strings.Contains(m.prompts[2], "READY") || strings.Contains(m.prompts[2], zoomPolicy) {
+	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.Decisions != 1 || e.result.ByStage[Zoom].Requests != 1 || !strings.Contains(m.prompts[2], "READY") || !strings.Contains(m.prompts[2], zoomPolicy) {
 		t.Fatal(err, e.result, m.prompts)
 	}
 	v, err := parseView("100,0 299,999 read label", 1000, 500)
@@ -35,7 +35,7 @@ func TestMultipleViewsOnePin(t *testing.T) {
 	}
 }
 func TestBatchPreflightAndRevocation(t *testing.T) {
-	for _, bad := range []string{"invalid", strings.Repeat("0,0 1,1 x;", 8) + "0,0 1,1 x"} {
+	for _, bad := range []string{"invalid"} {
 		s, m := fixtureSession(t, "ZOOM 0,0 100,100 source;"+bad)
 		if _, err := s.Next(context.Background(), allowBoundary); !invalidAnswer(err) || len(m.prompts) != 1 {
 			t.Fatal(err)
@@ -50,5 +50,20 @@ func TestBatchPreflightAndRevocation(t *testing.T) {
 	})
 	if err != ErrSuperseded || s.pending != nil || len(m.prompts) != 2 {
 		t.Fatal(err)
+	}
+}
+
+func TestChainNativeQueries(t *testing.T) {
+	if _, err := parseGrid("0,0 999,999 13x12 color", 1000, 500); err != nil {
+		t.Fatal(err)
+	}
+	e, m, _ := episodeFixture(t, "GRID 0,0 999,999 1x1 icon", "star", "ZOOM "+strings.Repeat("0,0 1,1 x;", 8)+"0,0 1,1 x")
+	for range 9 {
+		m.answers = append(m.answers, "blue")
+	}
+	m.answers = append(m.answers, "CLICK CELL 1,1")
+	tr, err := e.session.Next(context.Background(), allowBoundary)
+	if err != nil || tr.Point != (Point{500, 250}) || !strings.Contains(tr.Reading, "star") || strings.Count(tr.Reading, "blue") != 9 {
+		t.Fatal(err, tr.Reading)
 	}
 }

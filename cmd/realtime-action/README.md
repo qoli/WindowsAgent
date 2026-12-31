@@ -466,11 +466,11 @@ Before committing to an operation Qwen4 can reply
 `ZOOM 100,200 450,600 read the small caption`. Both corners are inclusive
 and normalized to 0–999 on the full display. The worker crops native pixels
 before resizing. The final decision sees the full image and quoted local
-evidence from that same pin. This also works on observation-only turns.
-One request per turn, no input or extra decision slot. Each crop has its
+evidence that remains current. This also works on observation-only turns.
+Qwen4 can chain queries without sending input or spending a decision slot. Each crop has its
 own zoom timing, rectangle and digest. Invalid requests discard the turn.
 
-Separate up to eight views with semicolons in one request, for example
+Separate views with semicolons in one request, for example
 `ZOOM 0,0 300,400 read left label; 700,0 999,400 read right label`.
 All regions are validated first. A revoked pin or failed branch prevents
 a decision from partial results. The decision sees each numbered answer.
@@ -478,7 +478,7 @@ a decision from partial results. The decision sees each numbered answer.
 ### Regular grids
 
 Qwen4 may instead ask `GRID 0,0 959,959 12x12 read the color or empty`.
-The dimensions are rows × columns, up to 144 cells, at least one native
+The dimensions are rows × columns, with at least one native
 pixel per axis per cell. The session partitions the selected rectangle
 without gaps. Identical shapes and SHA-256 pixel digests share a reading
 only within this request. The journal maps each cell to its inference
@@ -490,10 +490,12 @@ top, columns at 1 on the left. Cell centers bypass free-form localization
 and refinement. Both native points still require the usual input grants.
 No cell address survives as an executable reference on another turn.
 
+A new GRID replaces the prior grid. HANDOFF may include a reason.
+
 ### Guide progress
 
 `NEXT current stage | cumulative completed work` records Qwen4's own
-summary (120 and 400 Unicode characters respectively). It consumes a
+summary within model capacity. It consumes a
 decision, sends no input and requests a new observation. The latest note
 replaces the previous one and survives history trimming and foreground
 changes within the episode. It is visible to the decision stage and in
