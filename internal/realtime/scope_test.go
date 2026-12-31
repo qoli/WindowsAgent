@@ -210,3 +210,19 @@ func TestExplicitPathStillBinds(t *testing.T) {
 		t.Fatal("ignored explicit path")
 	}
 }
+
+func TestFullScreenDisplayRebind(t *testing.T) {
+	b := bindings{scope: fixtureConfig().Scope}
+	b.scope.Region = nil
+	b.scope.Motion = nil
+	b.scope.FullScreen = true
+	p := fixtureSample(1, 1, nil)
+	if b.observe(p.Header) != nil {
+		t.Fatal("initial")
+	}
+	p.Width += 100
+	p.Source.HDR = !p.Source.HDR
+	if b.observe(p.Header) != nil {
+		t.Fatal("full screen coordinates should rebind")
+	}
+}

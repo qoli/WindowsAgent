@@ -149,7 +149,7 @@ func (b *bindings) observe(h evidencepull.Header) error {
 		return ErrDisplay
 	}
 	d := display{s.Monitor, h.Width, h.Height, s.HDR}
-	if b.display.name != "" && b.display != d {
+	if b.scope.Region != nil && b.display.name != "" && b.display != d {
 		return ErrDisplay
 	}
 	for _, rect := range []*Rect{b.scope.Region, b.scope.Motion} {
