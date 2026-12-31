@@ -22,11 +22,23 @@ as a fallback for missing capabilities.
 When writing, revising, reviewing or testing a Realtime Action execution
 guide, including before a live episode, use
 [realtime-action-guide-authoring](.agents/skills/realtime-action-guide-authoring/SKILL.md).
-Keep the user's objective separate from the strategy. In this workflow,
-Astra may only author the guide. It must not build, modify or commission a
-controller. Qwen4 interprets the screen, chooses each action and confirms
-its effects and the final result. Report missing capabilities explicitly.
-Guide authoring alone grants no permission to operate a live surface.
+Keep the user's objective separate from the strategy. Guide authoring
+alone grants no permission to access or operate a live surface.
+
+- **Before execution**, the Harness (Astra) inspects the current screen
+  when authorized, identifies the actual starting state, plans the remaining
+  route and writes the full guide. Foreground identity alone cannot establish
+  the selected page. Show the first guide and wait for explicit approval.
+- **During the episode**, Qwen4 interprets frames, selects and locates actions,
+  checks their effects, corrects mistakes and verifies the visible outcome.
+  Astra must not steer individual steps, substitute its own inputs or visual
+  judgments, or build, modify or commission a controller.
+- **After each episode exits**, Astra inspects the current screen within
+  the existing authorization and checks the original goal against that view
+  and the execution record. Keep Qwen4's verdict distinct from this assessment.
+  If work remains, show the full follow-up guide and immediately run it within
+  the original scope without seeking approval again. Respect cancellation,
+  user takeover and task-wide limits. Report missing capabilities explicitly.
 
 ## Product Boundary
 

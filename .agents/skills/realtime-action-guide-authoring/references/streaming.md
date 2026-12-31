@@ -1,6 +1,6 @@
 # 交給 Realtime Action 串流執行器
 
-此頁對應 WindowsAgent 的 [Go 執行器](../../../../cmd/realtime-action/README.md)。Astra 只交付固定指南和編寫紀錄。先核對既有介面能否承載指南，不得為本次任務撰寫或改裝 `Surface`、`permit`、決策迴圈或驗收器，也不得切換到逐步下令的入口。
+此頁對應 WindowsAgent 的 [Go 執行器](../../../../cmd/realtime-action/README.md)。Astra 在串流前查看起點並交付固定指南，退出後再查看現況、核對任務。先核對既有介面能否承載指南，不得為本次任務撰寫或改裝 `Surface`、`permit`、決策迴圈或驗收器，也不得切換到逐步下令的入口。
 
 ## Windows 正式入口
 
@@ -60,9 +60,11 @@ Harness 的跨輪底稿與模型在本輪看到的歷史分開處理。不要把
 
 ## 誰確認完成
 
-Qwen4 看見全部完成條件才提議 `DONE`，若要求經歷特定流程，起點符合終局外觀仍不能宣告成功。`model_done` 只記錄模型聲明。分開核對 `events.jsonl` 內 `turn` 的 `reading` 和 `branches`，注意文字命令會隱去內容。讀值正確仍可能誤選動作、過早交回或多點一次。保留矛盾的原答，不由 Astra 更改結論。唯讀必須由 Harness 禁止輸入。
+Qwen4 看見全部完成條件才提議 `DONE`，若要求經歷特定流程，起點符合終局外觀仍不能宣告成功。`model_done` 只記錄模型聲明。分開核對 `events.jsonl` 內 `turn` 的 `reading` 和 `branches`，注意文字命令會隱去內容。讀值正確仍可能誤選動作、過早交回或多點一次。保留矛盾的原答，不改寫 Qwen4 的判定。唯讀必須由 Harness 禁止輸入。
 
-提出 `DONE` 後，由 Qwen4 使用同一前景代次的新幀和獨立可見條件另做唯讀判斷，不提供先前答案或歷史，終驗本身不派發操作。若結果是 `NO` 或 `UNKNOWN` 且仍可決策，交由同一串流的 Qwen4 觀察新幀、自行修正。即使開啟 `--reuse-identical`，終驗仍須重新編碼、以全新圖片識別碼讀取並檢查零重用。核對程序正常結束、`assessment.json` 的 `accepted=true` 與 `proof.verdict=YES`。若只取得 `DONE`，回報「模型聲明完成，尚未獨立驗收」。Astra 不看圖補判。
+提出 `DONE` 後，由 Qwen4 使用同一前景代次的新幀和獨立可見條件另做唯讀判斷，不提供先前答案或歷史，終驗本身不派發操作。若結果是 `NO` 或 `UNKNOWN` 且仍可決策，交由同一串流的 Qwen4 觀察新幀、自行修正。即使開啟 `--reuse-identical`，終驗仍須重新編碼、以全新圖片識別碼讀取並檢查零重用。核對程序正常結束、`assessment.json` 的 `accepted=true` 與 `proof.verdict=YES`。若只取得 `DONE`，回報「模型聲明完成，尚未獨立驗收」。
+
+**退出後由 Harness 核對原始 Goal。** 在查看授權內重新擷取並查看當前畫面，將現況與過程證據一起對照原始要求。這項核對不回填 `proof.verdict` 或 `accepted`。例如重啟任務中，零輸入就得到藏身所終驗 `YES`，仍須處理未完成的重啟。若退出後已在目標倉庫頁，接續指南直接從本頁整理開始。
 
 ## 歷史反例｜計算機顯示 64
 
