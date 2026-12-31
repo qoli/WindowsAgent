@@ -9,6 +9,6 @@
   },
   "anyOf": [
     {"properties":{"x":{"maximum":1660},"y":{"maximum":700}}},
-    {"properties":{"x":{"minimum":1356},"y":{"minimum":546}}}
+    {"properties":{"x":{"minimum":1356},"y":{"minimum":466}}}
   ]
 }

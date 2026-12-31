@@ -572,10 +572,10 @@ func TestMerchantScanCoverage(t *testing.T) {
 			part, strip, x int
 			want           string
 		}{
-			{0, 0, 12, "0"}, {0, 3, edge, boundary}, {0, 12, 12, middle}, {1, 13, edge, next}, {1, 27, edge, last}, {1, -1, 708, ""},
+			{0, 0, 12, "0"}, {1, -4, 12, "14"}, {0, -3, 12, "14"}, {0, -2, 12, "1415"}, {0, -1, 12, "15"}, {0, 3, edge, boundary}, {0, 12, 12, middle}, {1, 13, edge, next}, {1, 27, edge, last}, {1, -5, 708, ""},
 		} {
 			f := &snapshotFrame{pixel: func(x, y int) int {
-				if tc.strip >= 0 && x >= left+tc.x && x < left+tc.x+40 && y >= top+4+20*tc.strip && y < top+8+20*tc.strip {
+				if tc.strip != -5 && x >= left+tc.x && x < left+tc.x+40 && y >= top+4+20*tc.strip && y < top+8+20*tc.strip {
 					return 0xffffff
 				}
 				return 0
@@ -587,6 +587,12 @@ func TestMerchantScanCoverage(t *testing.T) {
 			got := ""
 			for _, v := range out["bands"].([]any) {
 				got += fmt.Sprint(v)
+			}
+			if kind == "ANGE_SCAN" && tc.strip == 0 {
+				tc.want = "015"
+			}
+			if kind == "STASH_SCAN" && tc.strip < 0 {
+				tc.want = ""
 			}
 			if got != tc.want || out["matched"] != false {
 				t.Fatal(kind, tc, out)
@@ -631,7 +637,7 @@ func TestMerchantAngeBand(t *testing.T) {
 		x, y, band int
 		want       bool
 	}{
-		{2140, 1083, 13, true}, {1873, 982, 10, true}, {2292, 1088, 13, true}, {2293, 1088, 13, false}, {1356, 547, 0, true}, {2140, 1067, 12, true}, {2140, 1067, 13, true},
+		{1356, 467, 14, true}, {1356, 466, 14, false}, {2107, 502, 14, true}, {2292, 507, 14, true}, {2292, 507, 15, true}, {1356, 547, 15, true}, {2140, 1083, 13, true}, {1873, 982, 10, true}, {2292, 1088, 13, true}, {2293, 1088, 13, false}, {1356, 547, 0, true}, {2140, 1067, 12, true}, {2140, 1067, 13, true},
 	} {
 		f := &snapshotFrame{pixel: func(x, y int) int {
 			x, y = x-tc.x+24, y-tc.y+11
@@ -652,7 +658,7 @@ func TestMerchantAngeAnchorVariation(t *testing.T) {
 		x, band, lead int
 		fault         string
 	}{
-		{1460, 1, 1, ""}, {2107, 9, 3, ""}, {1800, 5, 1, "duplicate"},
+		{1460, 1, 1, ""}, {1500, 1, 2, "weak-row"}, {2107, 9, 3, ""}, {1800, 5, 1, "duplicate"},
 		{1864, 7, 1, "prefix"}, {1923, 10, 1, "suffix"}, {2011, 12, 1, "broken"},
 		{1548, 3, 1, "narrow"}, {1550, 4, 0, "shifted"}, {1355, 0, 1, "clipped"},
 	} {
@@ -663,6 +669,10 @@ func TestMerchantAngeAnchorVariation(t *testing.T) {
 			x, y = x-tc.x+24, y-cy+11
 			if tc.fault == "duplicate" && x >= 100 {
 				x -= 100
+			}
+			// Leave the anchor but remove enough ink to fall below 28 on this row.
+			if tc.fault == "weak-row" && y == 2 && x >= 20 {
+				return 0
 			}
 			if y == 5 && (tc.fault == "prefix" && x == -8 || tc.fault == "suffix" && x == 51) {
 				return 0xffffff
@@ -682,7 +692,7 @@ func TestMerchantAngeAnchorVariation(t *testing.T) {
 			}
 			continue
 		}
-		want := tc.fault == ""
+		want := tc.fault == "" || tc.fault == "weak-row"
 		if err != nil || out["matched"] != want || want && (out["x"] != float64(tc.x) || out["y"] != float64(cy)) {
 			t.Fatal(tc, out, err)
 		}

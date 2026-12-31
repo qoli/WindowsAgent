@@ -137,11 +137,27 @@ def possible_ink(p,width):
                 return largest
     return largest
 
-def scan(left,top,part,horizontal,width,stride,last):
-    # Every 23-row origin y=0..541 contains one full 4-row strip.
+def ange_support(rows,x,y):
+    # Pool eight 6x6 tiles. The first six profile rows contain 141 lit
+    # pixels before the same 55-pixel total error allowance as match().
+    total=0
+    for left in range(x,x+48,6):
+        for line in rows[y:y+6]:
+            total+=line[left:left+6].count("1")
+    return total>=141-55
+
+def band_id(i):
+    # Preserve IDs 0..13 for the original search. -2 and -1 are above it.
+    return i+16 if i<0 else i
+
+def scan(left,top,part,horizontal,width,stride,last,first):
+    # Every 23-row origin in the search domain contains one full 4-row strip.
     if part not in [0,1]:
         return job.fail(code="MERCHANT_SCAN_PART",message="Invalid scan half")
+    # At most sixteen strips per batch, including the upper Ange extension.
     indices=range(13) if part==0 else range(13,28)
+    if first<0:
+        indices=range(-3,13) if part==0 else [-4]+list(indices)
     boxes=[(left,top+4+20*i,width,4) for i in indices]
     r,parts=read(boxes)
     bounds=[horizontal[i]+horizontal[i+1]+horizontal[i+2]+horizontal[i+3]-55 for i in range(20)]
@@ -150,10 +166,10 @@ def scan(left,top,part,horizontal,width,stride,last):
         upper=possible_ink(parts[j],width)
         for offset,minimum in enumerate(bounds):
             y=4+20*i-offset
-            if upper>=minimum and 0<=y and y<=541:
-                candidates[min(last,y//stride)]=True
-                if y>=stride and y%stride<=1:
-                    candidates[y//stride-1]=True
+            if upper>=minimum and first*stride<=y and y<=541:
+                candidates[band_id(min(last,y//stride))]=True
+                if y//stride>first and y%stride<=1:
+                    candidates[band_id(y//stride-1)]=True
     return dict(r,matched=False,x=0,y=0,bands=sorted(candidates.keys()))
 
 def main(ctx):
@@ -172,12 +188,14 @@ def main(ctx):
         anchor,offset=2,2
     # Both labels use the same 64,512-pixel band budget.
     width,stride,last=1008,40,13
+    first=0 if stash else -2
     if a["kind"].endswith("_SCAN"):
-        return scan(left,top,a["band"],horizontal,width,stride,last)
-    if a["band"]>last:
+        return scan(left,top,a["band"],horizontal,width,stride,last,first)
+    band=a["band"] if a["band"]<=last else a["band"]-16
+    if band<first:
         return job.fail(code="MERCHANT_SIGN_BAND",message="Band outside label search")
-    height=min(stride+24,564-stride*a["band"])
-    top+=stride*a["band"]
+    height=min(stride+24,564-stride*band)
+    top+=stride*band
     r,parts=read([(left,top,width,height)])
     rows=[]
     for j in range(height):
@@ -196,7 +214,9 @@ def main(ctx):
             # by ink at both ends of the complete isolated glyph pair.
             origin=pos+10-offset
             for x in ([origin] if stash else [origin,origin+1,origin-1]):
-                if x<12 or x+60>width or row[x:x+48].count("1")<28:
+                if x<12 or x+60>width:
+                    continue
+                if row[x:x+48].count("1")<28 and (stash or not ange_support(rows,x,y)):
                     continue
                 if x!=origin and not (any([line[x]=="1" for line in rows[y:y+23]]) and
                                       any([line[x+47]=="1" for line in rows[y:y+23]])):

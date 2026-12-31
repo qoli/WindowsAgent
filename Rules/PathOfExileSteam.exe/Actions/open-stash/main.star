@@ -52,7 +52,7 @@ def locate(pid, after, attempt, lower):
         left, top, width, height, scale = 760, 320, 660, 396, 4.0/3.0
     else:
         data = action.call(id="poe2/stash-label-wide", inputs={})
-        left, top, width, height, scale = 760, 188, 660, 396, 4.0/3.0
+        left, top, width, height, scale = 760, 136, 660, 396, 4.0/3.0
     stamp = ocr(pid, data, width, height)
     bounds = [left, top, int(width*scale), int(height*scale)]
     clipped, sides = 0, {}

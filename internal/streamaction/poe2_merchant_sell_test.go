@@ -207,6 +207,8 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 				o["bands"] = []int{3}
 				if kind == "ANGE_SCAN" && f.fault == "far-right" {
 					o["bands"] = []int{13}
+				} else if kind == "ANGE_SCAN" && f.fault == "high-label" {
+					o["bands"] = []int{14}
 				}
 			}
 			o["matched"], o["x"], o["y"] = false, 0, 0
@@ -233,6 +235,8 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		matched := in["band"] == int64(2) || f.fault == "duplicate" && in["band"] == int64(3)
 		if kind == "ANGE" && f.fault == "far-right" {
 			matched = in["band"] == int64(13)
+		} else if kind == "ANGE" && f.fault == "high-label" {
+			matched = in["band"] == int64(14)
 		}
 		if matched {
 			f.signs++
@@ -242,6 +246,8 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 			x, y = 1873, 982
 			if f.fault == "far-right" {
 				x, y = 2140, 1083
+			} else if f.fault == "high-label" {
+				x, y = 1434, 502
 			}
 		}
 		if f.aims > 0 && f.fault == "hover-drift" {
@@ -284,6 +290,11 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		switch in["x"] {
 		case int64(660):
 			f.panel = "STASH"
+		case int64(1076):
+			if f.fault != "high-label" || in["y"] != int64(377) {
+				return nil, fmt.Errorf("wrong high label %v", in)
+			}
+			f.panel = "DIALOGUE"
 		case int64(1605):
 			if f.fault != "far-right" || in["y"] != int64(812) {
 				return nil, fmt.Errorf("wrong right label %v", in)
@@ -501,7 +512,7 @@ func TestMerchantSell(t *testing.T) {
 		{"same", "SUBMITTED", 3, 1, 1, 4, 1}, {"wrong-layout", "SELL_SOURCE_TAB", 1, 0, 0, 0, 0},
 		{"overlay", "ROUTE_OVERLAY", 0, 0, 0, 0, 0}, {"old-title", "ROUTE_STALE", 0, 0, 0, 0, 0},
 		{"delayed", "SUBMITTED", 3, 1, 1, 4, 1}, {"rail", "NO_SHOP", 3, 1, 0, 0, 0}, {"stuck", "NO_SHOP", 3, 1, 0, 0, 0},
-		{"upper", "SUBMITTED", 3, 1, 1, 4, 1}, {"far-right", "SUBMITTED", 3, 1, 1, 4, 1},
+		{"upper", "SUBMITTED", 3, 1, 1, 4, 1}, {"high-label", "SUBMITTED", 3, 1, 1, 4, 1}, {"far-right", "SUBMITTED", 3, 1, 1, 4, 1},
 		{"ten-bow", "SUBMITTED", 3, 1, 1, 5, 1}, {"wrong-price-bow", "EXPECTED_10_GOT_11", 3, 1, 1, 4, 0},
 		{"rare-bow", "SUBMITTED", 3, 1, 1, 4, 1}, {"drift-bow", "LIST_EDITOR_MOVED", 3, 1, 1, 3, 0}, {"wrong-bow", "SUBMITTED", 3, 1, 1, 4, 1}, {"bad-copy-bow", "SUBMITTED", 3, 1, 1, 4, 1},
 		{"rare-belt", "SUBMITTED", 3, 1, 1, 4, 1}, {"magic-belt", "SUBMITTED", 3, 1, 1, 4, 1}, {"magic-body", "SUBMITTED", 3, 1, 1, 4, 1}, {"bad-belt", "SUBMITTED", 3, 1, 1, 4, 1},
@@ -745,7 +756,7 @@ func TestMerchantWorldHover(t *testing.T) {
 	for _, tc := range []struct {
 		x, y int
 		ok   bool
-	}{{724, 158, true}, {1660, 700, true}, {1356, 546, true}, {2292, 1088, true}, {2074, 950, true}, {723, 158, false}, {1661, 500, false}, {1300, 701, false}, {2293, 1020, false}} {
+	}{{724, 158, true}, {1660, 700, true}, {1356, 546, true}, {2292, 1088, true}, {2074, 950, true}, {723, 158, false}, {1661, 465, false}, {1661, 466, true}, {1300, 701, false}, {2293, 1020, false}} {
 		if (aim.ValidateInput(snapshotObject{"expectedProcessId": 7, "x": tc.x, "y": tc.y}) == nil) != tc.ok {
 			t.Fatal(tc)
 		}
@@ -1062,7 +1073,7 @@ func TestMerchantStashReferenceBounds(t *testing.T) {
 	for _, tc := range []struct {
 		x, y int
 		ok   bool
-	}{{543, 119, true}, {1074, 410, true}, {1245, 119, true}, {1245, 409, true}, {1246, 409, false}, {542, 119, false}, {1245, 118, false}} {
+	}{{543, 119, true}, {1074, 410, true}, {1245, 119, true}, {1245, 409, true}, {1246, 349, false}, {1246, 350, true}, {542, 119, false}, {1245, 118, false}} {
 		if err := pkg.ValidateInput(snapshotObject{"expectedProcessId": 7, "x": tc.x, "y": tc.y}); (err == nil) != tc.ok {
 			t.Fatal(tc, err)
 		}

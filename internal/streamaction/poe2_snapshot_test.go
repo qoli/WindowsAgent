@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/inputaction"
+	"github.com/qoli/WindowsAgent/internal/ocrregionsaction"
 	"github.com/qoli/WindowsAgent/internal/pointeraction"
 )
 
@@ -293,8 +294,12 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 						regions = append(regions, wideLabel(437, 372))
 					}
 				} else if u.fault != "guild" {
-					// At 4/3 scale the reference centre (90,77) is native (880,291).
-					regions = append(regions, wideLabel(69, 65))
+					// At 4/3 scale the reference centre (90,116) is native (880,291).
+					if u.fault == "wide-upper" || u.fault == "wide-upper-drift" {
+						regions = append(regions, wideLabel(122, 23), textBox(203, 29, 80, "公會倉庫"))
+					} else {
+						regions = append(regions, wideLabel(69, 104))
+					}
 					if u.fault == "wide-ambiguous" {
 						regions = append(regions, wideLabel(289, 194))
 					}
@@ -316,12 +321,16 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 			if u.fault != "wide-low-duplicate" && (in["x"] != int64(1371) || in["y"] != int64(708)) {
 				return nil, fmt.Errorf("bad lower centre %v", in)
 			}
+		} else if strings.HasPrefix(u.fault, "wide-upper") {
+			if in["x"] != int64(951) || in["y"] != int64(183) {
+				return nil, fmt.Errorf("wrong upper point %v", in)
+			}
 		} else if u.detections > 1 && u.fault != "wide-ambiguous" && (in["x"] != int64(880) || in["y"] != int64(291)) {
 			return nil, fmt.Errorf("wrong native point %v", in)
 		}
 		u.glyphAt = stamp
 		u.checks++
-		out["matched"] = (u.fault != "moved" && u.fault != "wide-moved") || u.checks == 1
+		out["matched"] = (u.fault != "moved" && u.fault != "wide-moved" && u.fault != "wide-upper-drift") || u.checks == 1
 		if u.fault == "wide-low-guild" || (u.fault == "wide-low-drift" && u.checks > 1) || u.fault == "settling-label" && u.detections == 2 {
 			out["matched"] = false
 		}
@@ -346,6 +355,9 @@ func (u *snapshotUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		wantX, wantY := int64(851), int64(320)
 		if u.detections > 1 {
 			wantX, wantY = 660, 218
+			if u.fault == "wide-upper" {
+				wantX, wantY = 713, 137
+			}
 			if u.detections == 3 && strings.HasPrefix(u.fault, "wide-low") {
 				wantX, wantY = 1028, 531
 			}
@@ -570,6 +582,8 @@ func TestPoE2SnapshotEntryActions(t *testing.T) {
 		{"wide-edge", open, "HUD", "KEYBOARD", "", "STASH", "", 1},
 		{"wide-stale", open, "HUD", "KEYBOARD", "", "", "STALE_FRAME", 0},
 		{"wide-provider", open, "HUD", "KEYBOARD", "", "", "OCR_SOURCE", 0},
+		{"wide-upper", open, "HUD", "KEYBOARD", "", "STASH", "", 1},
+		{"wide-upper-drift", open, "HUD", "KEYBOARD", "", "", "LABEL_CHANGED", 0},
 		{"wide-ambiguous", open, "HUD", "KEYBOARD", "", "", "NOT_UNIQUE", 0},
 		{"wide-moved", open, "HUD", "KEYBOARD", "", "", "LABEL_CHANGED", 0},
 		{"guild", open, "HUD", "KEYBOARD", "", "", "NOT_FOUND", 0},
@@ -613,12 +627,26 @@ func TestPoE2SnapshotEntryActions(t *testing.T) {
 					}
 				}
 			}
+			if tc.name == "wide-upper" {
+				root, err := filepath.Abs("../../Rules/PathOfExileSteam.exe")
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg, err := ocrregionsaction.LoadForRule(filepath.Join(root, "Actions", "stash-label-wide"), root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				r := cfg.ReferenceRegion
+				if r.X+122+21 != 713 || r.Y+23+12 != 137 || r.Width != 660 || r.Height != 396 {
+					t.Fatalf("detector and verified click diverge: %+v", r)
+				}
+			}
 			if tc.name == "wide-edge" {
 				trace := fmt.Sprint(u.navigation.types)
 				for _, e := range u.navigation.payloads {
 					trace += string(e)
 				}
-				for _, part := range []string{"CLIPPED", "[960,280,640,408]", "[760,188,880,528]", "VERIFIED"} {
+				for _, part := range []string{"CLIPPED", "[960,280,640,408]", "[760,136,880,528]", "VERIFIED"} {
 					if !strings.Contains(trace, part) {
 						t.Fatal(trace)
 					}

@@ -20,7 +20,7 @@
     },
     "y": {
       "type": "integer",
-      "minimum": 156,
+      "minimum": 117,
       "maximum": 621
     }
   }

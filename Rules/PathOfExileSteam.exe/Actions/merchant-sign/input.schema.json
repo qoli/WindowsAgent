@@ -20,7 +20,7 @@
     "band": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 13
+      "maximum": 15
     }
   }
 }

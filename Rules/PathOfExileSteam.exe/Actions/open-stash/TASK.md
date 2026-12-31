@@ -11,8 +11,8 @@ returns its observed panel and a null label without another click.
 On keyboard HUD use the pinned PP-OCRv6 DirectML models. First search
 native (960,280,640,408). With zero verified labels, including clipped
 text, wait 300 ms and require a newer keyboard HUD. Use stash-label-wide
-for observation two. It expands on all sides to
-native (760,188,880,528), sampled at 660×396 reference pixels. Scale the
+for observation two. World labels have no panel-tree coordinates. Shift the wider search upwards to
+native (760,136,880,528), sampled at 660×396 reference pixels. Scale the
 box centre and dimensions by 4/3 before native filtering. Never mix
 candidates across frames. If observation two has no candidate, or any
 bottom clipping, use stash-label-low at (760,320,880,528) on the third

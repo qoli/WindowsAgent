@@ -342,11 +342,13 @@ func TestPoE2SnapshotShortFootprint(t *testing.T) {
 }
 
 func TestPoE2SnapshotLabel(t *testing.T) {
-	for _, bad := range []string{"", "antialias", "antialias-prefix", "antialias-suffix", "solid-gap", "expanded", "lower", "expanded-guild", "lower-guild", "prefix", "suffix", "missing", "one", "box", "pixels", "exe", "width"} {
+	for _, bad := range []string{"", "antialias", "antialias-prefix", "antialias-suffix", "solid-gap", "expanded", "upper", "upper-guild", "lower", "expanded-guild", "lower-guild", "prefix", "suffix", "missing", "one", "box", "pixels", "exe", "width"} {
 		t.Run(bad, func(t *testing.T) {
 			cx, cy := 1100, 410
 			if strings.HasPrefix(bad, "expanded") {
 				cx, cy = 880, 291
+			} else if strings.HasPrefix(bad, "upper") {
+				cx, cy = 950, 156
 			}
 			if strings.HasPrefix(bad, "lower") {
 				cx, cy = 1370, 708
@@ -357,7 +359,7 @@ func TestPoE2SnapshotLabel(t *testing.T) {
 				if strings.HasPrefix(bad, "lower") {
 					y += 3
 				}
-				if (bad == "prefix" || bad == "expanded-guild" || bad == "lower-guild") && x == -30 || bad == "suffix" && x == 32 {
+				if (bad == "prefix" || bad == "upper-guild" || bad == "expanded-guild" || bad == "lower-guild") && x == -30 || bad == "suffix" && x == 32 {
 					return 0xffffff
 				}
 				if strings.HasPrefix(bad, "antialias") && (y == 9 && x >= -19 && x <= -5 || bad == "antialias-prefix" && x == -30 || bad == "antialias-suffix" && x == 32) {
@@ -390,7 +392,7 @@ func TestPoE2SnapshotLabel(t *testing.T) {
 					t.Fatal("accepted corrupt label evidence")
 				}
 			default:
-				if err != nil || got["matched"] != (bad == "" || bad == "antialias" || bad == "expanded" || bad == "lower") {
+				if err != nil || got["matched"] != (bad == "" || bad == "antialias" || bad == "expanded" || bad == "upper" || bad == "lower") {
 					t.Fatal(got, err)
 				}
 			}

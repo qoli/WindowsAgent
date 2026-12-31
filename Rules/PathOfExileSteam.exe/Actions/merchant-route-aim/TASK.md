@@ -7,3 +7,4 @@ the topmost centre down one pixel. Require the bound foreground,
 exact position readback and released buttons. This is no proof that
 the game processed hover. The caller must verify the same sign again
 before any click. No walking, click, retry or recovery move.
+For Ange, the top reference point maps to native y=466.
