@@ -97,6 +97,7 @@ type TokenBudget struct {
 }
 
 type Turn struct {
+	origin            *evidencereader.Sample
 	BeforeDrag        *dragBaseline `json:"beforeDrag,omitempty"`
 	Grid              *gridView     `json:"grid,omitempty"`
 	InspectionSkipped string        `json:"inspectionSkipped,omitempty"`
@@ -258,7 +259,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 				return "", err
 			}
 			if len(t.Branches) > 0 {
-				if err = s.basis(&t, region).check(next); err != nil {
+				if err = s.basis(&t, nil).check(next); err != nil {
 					return "", err
 				}
 			} else if next.Invalid != p.Invalid {
@@ -269,16 +270,14 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			}
 			p, t.Sample, t.Frame, handle = next, next, s.previous, ""
 		}
+		if t.origin == nil {
+			t.origin = p
+		}
 		cold := handle == ""
 		limit := s.outputLimit(stage)
 		if s.journal != nil {
 			progress := map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "region": region, "prompt": prompt, "limit": limit}
 			if n := len(t.Branches); n == 0 || t.Branches[n-1].Frame != t.Frame {
-				// Publish the pinned frame before a potentially long crop sequence.
-				// The final turn reuses this digest in Journal.picture.
-				if err := s.journal.picture(p.Header, false); err != nil {
-					return "", err
-				}
 				progress["source"] = p.Header
 			}
 			if n := len(t.Branches); n > 0 {
@@ -291,6 +290,12 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			}
 		}
 		res, e := s.infer(ctx, s.basis(&t, region), region, prompt, limit)
+		// Keep PNG encoding out of the sample-to-inference interval.
+		if s.journal != nil {
+			if err := s.journal.picture(p.Header, false); err != nil {
+				return "", err
+			}
+		}
 		if e == ErrSuperseded && s.journal != nil {
 			newer, _, _ := s.stream.Snapshot()
 			if newer != nil {
@@ -671,7 +676,9 @@ func (s *Session) Verify(ctx context.Context, id string) (qwen4.Result, error) {
 		return qwen4.Result{}, ErrSuperseded
 	default:
 	}
-	r, err := s.stream.Verify(ctx, s.task.Condition, s.outputLimit(Proof))
+	r, err := s.watch(ctx, s.basis(&done, nil), func(work context.Context) (qwen4.Result, error) {
+		return s.stream.Verify(work, s.task.Condition, s.outputLimit(Proof))
+	})
 	s.recordLimit(Proof, err)
 	if err == qwen4.ErrVerdict || err == qwen4.ErrLimit || err == qwen4.ErrOutput {
 		s.note(done, "Verification returned no usable model answer. Check the new screen.")

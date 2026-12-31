@@ -198,14 +198,15 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 			}
 			latest = current
 		}
-		if t.Op.Pointer() && (targetChanged(t.Sample, latest, t.Point) || t.Op == Drag && targetChanged(t.Sample, latest, t.To)) {
+		basis := e.session.basis(&t, nil)
+		if t.Op.Pointer() && (targetChanged(basis.source, latest, t.Point) || t.Op == Drag && targetChanged(basis.source, latest, t.To)) {
 			if err := e.log.Record("target.changed", map[string]any{"proposal": t.ID, "frame": reference(latest.Header)}); err != nil {
 				return err
 			}
 			return ErrSuperseded
 		}
 		if t.Op.Keyboard() || t.Grid != nil {
-			if err := e.session.basis(&t, nil).check(latest); err != nil {
+			if err := basis.check(latest); err != nil {
 				return err
 			}
 		}

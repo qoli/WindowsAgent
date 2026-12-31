@@ -18,11 +18,16 @@ type visualBasis struct {
 
 func (s *Session) basis(t *Turn, region *image.Rectangle) visualBasis {
 	b := visualBasis{source: t.Sample, motion: s.scope.Motion}
+	// Compare with the original evidence too, so a sequence of small
+	// changes cannot silently move an address over a long series of calls.
+	if t.origin != nil {
+		b.source = t.origin
+	}
 	if r := s.scope.Region; r != nil && s.scope.Keyboard == nil {
 		b.areas = append(b.areas, image.Rect(r.Left, r.Top, r.Right, r.Bottom))
 	}
 	for _, branch := range t.Branches {
-		if branch.Stage == Zoom && branch.Region != nil && (t.Grid == nil || !branch.Region.In(t.Grid.Region)) {
+		if (branch.Stage == Zoom || branch.Stage == Inspect || branch.Stage == Baseline) && branch.Region != nil && (t.Grid == nil || !branch.Region.In(t.Grid.Region)) {
 			b.areas = append(b.areas, *branch.Region)
 		}
 	}
@@ -55,11 +60,15 @@ func (b visualBasis) check(next *evidencereader.Sample) error {
 	}
 	for _, area := range b.areas {
 		r := area.Intersect(image.Rect(0, 0, p.Width, p.Height))
+		changed := 0
 		for y := r.Min.Y; y < r.Max.Y; y++ {
 			start := 4 * ((p.Height-1-y)*p.Width + r.Min.X)
 			for i := start; i < start+4*r.Dx(); i += 4 {
 				if pixelDelta(p.Pixels[i:], next.Pixels[i:]) >= 19 {
-					return ErrSuperseded
+					changed++
+					if changed >= min(9, r.Dx()*r.Dy()) {
+						return ErrSuperseded
+					}
 				}
 			}
 		}
@@ -70,6 +79,15 @@ func (b visualBasis) check(next *evidencereader.Sample) error {
 // Ask is synchronous even on cancellation: Native drains the worker before
 // we allow another Begin. The watcher only reads immutable feed samples.
 func (s *Session) infer(ctx context.Context, b visualBasis, region *image.Rectangle, prompt string, limit int) (qwen4.Result, error) {
+	return s.watch(ctx, b, func(work context.Context) (qwen4.Result, error) {
+		if region == nil {
+			return s.stream.Ask(work, prompt, limit)
+		}
+		return s.stream.AskRegion(work, *region, prompt, limit)
+	})
+}
+
+func (s *Session) watch(ctx context.Context, b visualBasis, request func(context.Context) (qwen4.Result, error)) (qwen4.Result, error) {
 	work, cancel := context.WithCancelCause(ctx)
 	done := make(chan struct{})
 	go func() {
@@ -90,19 +108,13 @@ func (s *Session) infer(ctx context.Context, b visualBasis, region *image.Rectan
 			}
 		}
 	}()
-	var res qwen4.Result
-	var err error
-	if region == nil {
-		res, err = s.stream.Ask(work, prompt, limit)
-	} else {
-		res, err = s.stream.AskRegion(work, *region, prompt, limit)
-	}
+	res, err := request(work)
 	cancel(nil)
 	<-done
 	if ctx.Err() != nil {
 		return qwen4.Result{}, ctx.Err()
 	}
-	if err != nil && err != context.Canceled && err != qwen4.ErrOutput && err != qwen4.ErrLimit {
+	if err != nil && err != context.Canceled && err != qwen4.ErrOutput && err != qwen4.ErrLimit && err != qwen4.ErrVerdict {
 		return res, err
 	}
 	if cause := context.Cause(work); cause != context.Canceled {
