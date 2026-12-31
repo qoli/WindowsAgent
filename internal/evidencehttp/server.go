@@ -12,10 +12,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/qoli/WindowsAgent/internal/diagnosticlog"
 	"github.com/qoli/WindowsAgent/internal/evidence"
 	"github.com/qoli/WindowsAgent/internal/evidencestream"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
@@ -77,6 +79,18 @@ func New(store *evidence.Store, decoder evidence.VideoFrameDecoder, token string
 	mux.HandleFunc("POST /v1/evidence/contact-sheet", s.auth(s.postContactSheet))
 	s.handler = mux
 	return s, nil
+}
+
+// OpenStreamLog runs once before serving. Scheduled GUI tasks may have no
+// stderr handle, so write to the bounded file first.
+func (s *Server) OpenStreamLog(dataDir string) (io.Closer, error) {
+	file, err := diagnosticlog.Open(filepath.Join(dataDir, "stream-diagnostics.jsonl"))
+	if err != nil {
+		return nil, err
+	}
+	s.logger = slog.New(slog.NewJSONHandler(io.MultiWriter(file, os.Stderr), nil))
+	s.logger.Info("EVIDENCE_STREAM_DIAGNOSTICS_READY", "pid", os.Getpid())
+	return file, nil
 }
 
 type contactSheetRequest struct {

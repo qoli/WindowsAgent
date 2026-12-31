@@ -122,6 +122,12 @@ func run() (runErr error) {
 	if err != nil {
 		return err
 	}
+	report.advance("streamDiagnostics")
+	streamLog, err := api.OpenStreamLog(opts.dataDir)
+	if err != nil {
+		return fmt.Errorf("open Evidence stream diagnostics: %w", err)
+	}
+	defer streamLog.Close()
 	report.advance("listen")
 	listener, err := net.Listen("tcp", opts.listen)
 	if err != nil {

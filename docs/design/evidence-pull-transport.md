@@ -191,7 +191,9 @@ errors without this body.
 
 For HTTP 500 `EVIDENCE_STREAM_FAILED`, match the optional
 `X-Evidence-Diagnostic-Id` response header to `diagnosticId` in the recorder's
-private JSON stderr. Preserve stderr when launching the recorder. The
+private `<data-dir>/stream-diagnostics.jsonl`. The recorder writes a
+startup record with its PID, rotates at 8 MiB with two archives and also
+writes to stderr when available. The
 Realtime Action assessment stores this value in `feed.diagnosticId` and
 keeps the original error code. The reader ignores missing, duplicate or
 malformed IDs and does not copy server error text into the assessment.
