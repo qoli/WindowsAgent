@@ -207,6 +207,7 @@ func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
 			case "verdict":
 				f.answers = []string{"a", "DONE"}
 				f.verdict = "NO"
+				e.config.Limits.Decisions = 1
 			}
 			if err := e.run(context.Background()); !errors.Is(err, want) || h.calls != calls || e.result.Accepted {
 				t.Fatalf("got %v, calls %d, %+v", err, h.calls, e.result)
@@ -412,7 +413,18 @@ func TestProofDistinguishesMissingEvidenceFromContradiction(t *testing.T) {
 	for verdict, end := range map[string]string{"UNKNOWN": "proof_unknown", "NO": "proof_contradicted", "YES": "model_done"} {
 		e, f, h := episodeFixture(t, "screen", "DONE")
 		f.verdict = verdict
+		e.config.Limits.Decisions = 1
 		if err := e.run(context.Background()); err != nil || e.result.End != end || h.calls != 0 {
+			t.Fatal(err, e.result)
+		}
+	}
+}
+
+func TestProofFeedbackResumesModel(t *testing.T) {
+	for _, v := range []string{"NO", "UNKNOWN"} {
+		e, f, h := episodeFixture(t, "screen", "DONE", "new", "CLICK fix", "500,500", "end", "HANDOFF")
+		f.verdict = v
+		if err := e.run(context.Background()); err != nil || h.calls != 1 || e.result.End != "handoff" || !strings.Contains(f.prompts[3], "Visual verification: "+v) {
 			t.Fatal(err, e.result)
 		}
 	}

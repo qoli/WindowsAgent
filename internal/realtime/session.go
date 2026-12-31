@@ -430,14 +430,14 @@ func (s *Session) Verify(ctx context.Context, id string) (qwen4.Result, error) {
 	if s.pending.Op != Done {
 		return qwen4.Result{}, ErrPending
 	}
-	pin := s.pending.Sample
+	done := *s.pending
+	pin := done.Sample
 	s.pending = nil
 	select {
 	case <-pin.Invalid:
 		return qwen4.Result{}, ErrSuperseded
 	default:
 	}
-	s.terminal = true
 	r, err := s.stream.Verify(ctx, s.task.Condition)
 	if err != nil {
 		return r, err
@@ -451,6 +451,10 @@ func (s *Session) Verify(ctx context.Context, id string) (qwen4.Result, error) {
 	h := r.Frame.Evidence
 	if h.Kind != "frame" || h.Sequence <= pin.Sequence || h.ReaderID != pin.ReaderID || h.RunID != pin.RunID || h.Source.Epoch != pin.Source.Epoch || h.After <= 0 || h.CaptureStarted100ns <= h.After || h.Source.SystemRelativeTime <= h.After || h.SHA256 == "" || h.SHA256 != r.Frame.Digest {
 		return qwen4.Result{}, ErrFrame
+	}
+	s.terminal = r.Verdict == "YES"
+	if !s.terminal {
+		s.note(done, "Visual verification: "+r.Verdict+". Reassess the latest screen against the guide.")
 	}
 	return r, nil
 }

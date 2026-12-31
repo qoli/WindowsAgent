@@ -73,7 +73,7 @@ func testStream(t *testing.T) (*Stream, *manualFeed, *spyEngine, *joinedReader) 
 	return st, m, e, r
 }
 
-func TestStreamBranchesRemainPinnedAndProofJoins(t *testing.T) {
+func TestStreamBranchesRemainPinnedAndProofCanResume(t *testing.T) {
 	s, m, e, r := testStream(t)
 	ctx := context.Background()
 	for i := 0; i < 3; i++ {
@@ -100,25 +100,23 @@ func TestStreamBranchesRemainPinnedAndProofJoins(t *testing.T) {
 	if _, err = s.Ask(ctx, "next", 12); err != nil || e.encodes != 2 || e.calls[3].warm || e.calls[0].key == e.calls[3].key {
 		t.Fatalf("barrier leaked prefix: %v", err)
 	}
-	var gap, empty evidencepull.Header
-	gap.Kind, empty.Kind = "gap", "empty"
-	r.items = []evidencepull.Header{empty, gap, fixtureHeader(8, 1)}
-	s.proofMaxAgeMS = 1700
+	m.publish(8, 1)
 	z, err := s.Verify(ctx, "A panel is visible.")
-	if err != nil || z.Verdict != "YES" || z.Frame.Evidence.Sequence != 8 || e.encodes != 3 || !m.stop {
+	if err != nil || z.Verdict != "YES" || z.Frame.Evidence.Sequence != 8 || e.encodes != 3 || m.stop {
 		t.Fatalf("proof: %+v %v", z, err)
 	}
-	if len(r.opts) != 3 || r.opts[0].MaxAgeMS != 1700 || r.opts[2].MaxAgeMS != 1700 || !r.opts[0].Fresh || r.opts[1].Fresh || r.opts[2].Fresh {
-		t.Fatal("bad fresh barrier")
+	if len(r.opts) != 0 {
+		t.Fatal("proof raced the feed reader")
 	}
 	b := e.calls[4]
 	if b.warm || !b.independent || strings.Contains(b.prompt, "private") || b.key == e.calls[3].key {
 		t.Fatal("proof leaked decision state")
 	}
-	if _, err = s.Begin(ctx, 0); err != ErrInactive {
+	m.publish(9, 1)
+	if p, err := s.Begin(ctx, 0); err != nil || p.Sequence != 9 {
 		t.Fatal(err)
 	}
-	if _, err = s.Verify(ctx, "another"); err != ErrInactive {
+	if _, err := s.Ask(ctx, "resume", 12); err != nil || e.calls[5].warm {
 		t.Fatal(err)
 	}
 }

@@ -18,7 +18,6 @@ type Stream struct {
 	active         *evidencereader.Sample
 	cursor         uint64
 	stopped        bool
-	proofMaxAgeMS  int
 	reuseIdentical bool
 	previous       *observation
 }
@@ -56,7 +55,7 @@ func (n *Native) OpenStream(ctx context.Context, r *evidencereader.Reader, opt S
 		n.claimed.Store(false)
 		return nil, err
 	}
-	return &Stream{session: s, feed: f, proofMaxAgeMS: opt.Pull.MaxAgeMS, reuseIdentical: opt.ReuseIdentical}, nil
+	return &Stream{session: s, feed: f, reuseIdentical: opt.ReuseIdentical}, nil
 }
 
 func (s *Stream) Latest(ctx context.Context, after uint64) (*evidencereader.Sample, error) {
@@ -218,44 +217,42 @@ func (s *Stream) Barrier() error {
 	return s.feed.Barrier()
 }
 
-// Verify ends the decision stream. Join the single pull owner before
-// issuing one new freshness barrier. Empty replies and gaps keep it armed.
+// Verify uses the existing feed's independent freshness barrier. A negative
+// proof consumes its handle, but leaves the worker and reader available.
 func (s *Stream) Verify(ctx context.Context, condition string) (Result, error) {
-	if err := s.check(); err != nil {
-		return Result{}, err
-	}
-	if strings.TrimSpace(condition) == "" || len(condition) > maxPromptBytes-256 {
+	condition = strings.TrimSpace(condition)
+	if condition == "" || len(condition) > maxPromptBytes-256 {
 		return Result{}, ErrPrompt
 	}
 	begin := time.Now()
-	s.stopped = true
+	p, err := s.Refresh(ctx, s.cursor)
 	s.previous = nil
-	defer s.drop()
-	if err := s.feed.Stop(); err != nil {
+	if err != nil {
 		return Result{}, err
 	}
-	req := Request{Frame: s.session.current.Handle, Condition: condition}
-	if s.proofMaxAgeMS > 0 {
-		req.MaxAgeMS = &s.proofMaxAgeMS
+	defer s.drop()
+	if !sameProofBinding(s.active, p) {
+		return Result{}, ErrChanged
 	}
-	var observe float64
-	for {
-		if err := ctx.Err(); err != nil {
-			return Result{}, err
-		}
-		res := Result{Event: "result"}
-		err := s.session.verify(ctx, req, &res)
-		observe += res.ObserveMS
-		if errors.Is(err, ErrGap) || errors.Is(err, ErrNoFrame) {
-			continue
-		}
-		if err == nil && ctx.Err() != nil {
-			return Result{}, ctx.Err()
-		}
-		res.ObserveMS = observe
-		res.ElapsedMS = elapsed(begin)
+	s.cursor = p.Sequence
+	o := evidenceObservation(p.Header)
+	s.session.identify(o)
+	res := Result{Event: "result", Frame: &o.Frame, ObserveMS: elapsed(begin)}
+	err = s.session.prove(ctx, o, condition, &res)
+	res.ElapsedMS = elapsed(begin)
+	if err != nil {
 		return res, err
 	}
+	if err = s.check(); err != nil {
+		return Result{}, err
+	}
+	return res, ctx.Err()
+}
+
+func sameProofBinding(a, b *evidencereader.Sample) bool {
+	return a.Invalid == b.Invalid && a.Source != nil && b.Source != nil && a.Source.Epoch == b.Source.Epoch &&
+		a.Source.Monitor == b.Source.Monitor && a.Source.HDR == b.Source.HDR && a.Width == b.Width && a.Height == b.Height &&
+		a.RunID == b.RunID && a.ReaderID == b.ReaderID && b.Sequence > a.Sequence && b.After > 0
 }
 
 func (s *Stream) Close() error {

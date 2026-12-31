@@ -168,6 +168,9 @@ func TestNativeQwen4Episode(t *testing.T) {
 			cfg := realtime.Config{Task: task, Scope: realtime.Scope{Operations: []realtime.Operation{realtime.Click, realtime.Right},
 				Region: &realtime.Rect{Left: 740, Top: 512, Right: 1820, Bottom: 928}},
 				Limits: realtime.Limits{Actions: 2, Decisions: 6, Repeat: 1, Seconds: 50, MaxAgeMS: 1700}}
+			if verdict == "NO" {
+				cfg.Limits.Decisions = 3
+			}
 			if verdict == "identical" {
 				runtime.ReuseIdentical = true
 				cfg.Scope.Operations = nil
@@ -198,8 +201,12 @@ func TestNativeQwen4Episode(t *testing.T) {
 				expectIdenticalEpisode(t, dir, a, runtime.Plan.Identity().PrefixTokens)
 				return
 			}
-			if a.End != "model_done" || a.Proof == nil || a.Proof.Verdict != verdict || a.Accepted != (verdict == "YES") ||
-				a.Inputs != 2 || a.Receipts != 2 || index.Load() != 2 || a.Feed.Barriers != 2 || a.Feed.Refreshes != 2 || a.Proof.Answer.Reused != 0 {
+			wantEnd := "model_done"
+			if verdict == "NO" {
+				wantEnd = "proof_contradicted"
+			}
+			if a.End != wantEnd || a.Proof == nil || a.Proof.Verdict != verdict || a.Accepted != (verdict == "YES") ||
+				a.Inputs != 2 || a.Receipts != 2 || index.Load() != 2 || a.Feed.Barriers != 2 || a.Feed.Refreshes != 3 || a.Proof.Answer.Reused != 0 {
 				t.Fatalf("unexpected episode: %+v", a)
 			}
 			for _, file := range []string{"assessment.json", "manifest.json", "proof.png", "events.jsonl"} {

@@ -289,8 +289,12 @@ func (e *episode) run(ctx context.Context) error {
 				return e.session.Handoff(t.ID)
 			case Done:
 				err = e.verify(ctx, t)
-				if err != ErrSuperseded {
-					return err
+				if err == nil {
+					if e.result.End == "model_done" || e.result.Decisions >= e.config.Limits.Decisions {
+						return nil
+					}
+					e.result.End = ""
+					continue
 				}
 			case Wait:
 				e.result.Waits++
