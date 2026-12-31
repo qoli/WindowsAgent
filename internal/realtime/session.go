@@ -389,7 +389,7 @@ func (s *Session) Handoff(id string) error {
 	return nil
 }
 
-// Verify is available once, exclusively after DONE. It cannot inherit the
+// Verify consumes one DONE proposal. It cannot inherit the
 // decision transcript or take a caller-selected replacement condition.
 func (s *Session) Verify(ctx context.Context, id string) (qwen4.Result, error) {
 	if err := s.expect(id); err != nil {
@@ -407,6 +407,13 @@ func (s *Session) Verify(ctx context.Context, id string) (qwen4.Result, error) {
 	default:
 	}
 	r, err := s.stream.Verify(ctx, s.task.Condition)
+	if err == qwen4.ErrVerdict || err == qwen4.ErrLimit || err == qwen4.ErrOutput {
+		s.note(done, "Verification returned no usable model answer. Check the new screen.")
+		if err == qwen4.ErrVerdict {
+			return r, errProofReply
+		}
+		return r, err
+	}
 	if err != nil {
 		return r, err
 	}

@@ -9,6 +9,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/qwen4"
 )
 
+var errProofReply = errors.New("REALTIME_INVALID_PROOF_REPLY")
 var errNoInputs = errors.New("REALTIME_OBSERVE_ONLY")
 
 type BudgetCounts struct {
@@ -296,7 +297,7 @@ func (e *episode) run(ctx context.Context) error {
 				return ErrOutput
 			}
 		}
-		if invalidAnswer(err) {
+		if invalidAnswer(err) || err == errProofReply {
 			// Only a parsed decision reaches boundary(Decide).
 			e.result.Discarded++
 			if logErr := e.log.Record("discard", map[string]any{"proposal": t.ID, "reason": err.Error()}); logErr != nil {

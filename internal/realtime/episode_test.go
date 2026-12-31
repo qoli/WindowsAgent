@@ -440,6 +440,19 @@ func TestProofDistinguishesMissingEvidenceFromContradiction(t *testing.T) {
 	}
 }
 
+type malformedProof struct{ *fakeLive }
+
+func (m malformedProof) Verify(context.Context, string) (qwen4.Result, error) {
+	return qwen4.Result{}, qwen4.ErrVerdict
+}
+func TestBadProofReplyReobservesWithoutAccepting(t *testing.T) {
+	e, f, h := episodeFixture(t, "ready", "DONE", "new", "HANDOFF")
+	e.session.stream = malformedProof{f}
+	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.End != "handoff" || e.result.Proof != nil || e.result.Discarded != 1 {
+		t.Fatal(err, e.result)
+	}
+}
+
 func TestProofFeedbackResumesModel(t *testing.T) {
 	for _, v := range []string{"NO", "UNKNOWN"} {
 		e, f, h := episodeFixture(t, "screen", "DONE", "new", "CLICK fix", "500,500", "end", "HANDOFF")
