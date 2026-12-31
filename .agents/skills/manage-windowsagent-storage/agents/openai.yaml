@@ -1,0 +1,4 @@
+interface:
+  display_name: "WindowsAgent Storage"
+  short_description: "Plan private folders and audit WindowsAgent storage"
+  default_prompt: "Use $manage-windowsagent-storage to audit local WindowsAgent storage without changing any data."

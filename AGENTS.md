@@ -222,6 +222,15 @@ observability-first rule. Bound transport, process, runtime, execution, domain,
 and goal failure separately before changing behavior. Add targeted reversible
 instrumentation when the existing evidence cannot locate the failing layer.
 
+## Private storage
+
+Read [manage-windowsagent-storage](.agents/skills/manage-windowsagent-storage/SKILL.md)
+before creating, reading, writing, auditing, moving or cleaning private
+Harness storage directories, including private temporary work. Apply it
+when designing persistence for Core, Rules, Apps and Tools. Reuse existing
+authoritative paths until an authorized migration. The audit is read-only.
+Windows runtime paths remain governed by their component contracts.
+
 ## Project scratch space
 
 Use `.scratch/` at the WindowsAgent repository root for intermediate files,
