@@ -461,3 +461,24 @@ func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
 		t.Fatal(f.condition)
 	}
 }
+
+type shortRead struct {
+	*fakeLive
+	limits []int
+}
+
+func (f *shortRead) Ask(ctx context.Context, p string, n int) (qwen4.Result, error) {
+	f.limits = append(f.limits, n)
+	if n == 40 {
+		return qwen4.Result{}, qwen4.ErrLimit
+	}
+	return f.fakeLive.Ask(ctx, p, n)
+}
+func TestTruncationExpandsOnlyFailedBranch(t *testing.T) {
+	e, f, _ := episodeFixture(t, "ready", "DONE")
+	m := &shortRead{fakeLive: f}
+	e.session.stream = m
+	if err := e.run(context.Background()); err != nil || fmt.Sprint(m.limits) != "[40 80 32]" || e.result.End != "model_done" {
+		t.Fatal(err, m.limits)
+	}
+}

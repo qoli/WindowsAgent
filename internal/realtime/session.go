@@ -104,6 +104,7 @@ type Session struct {
 	lastRead    FrameRef
 	history     []memory
 	priorInputs []string
+	retryTokens map[Stage]int
 	invocations map[string]bool
 	pending     *Turn
 	flight      *flight
@@ -177,7 +178,16 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
+		limit = max(limit, s.retryTokens[stage])
 		res, e := s.stream.Ask(ctx, prompt, limit)
+		if e == qwen4.ErrLimit {
+			if s.retryTokens == nil {
+				s.retryTokens = make(map[Stage]int)
+			}
+			s.retryTokens[stage] = min(256, limit*2)
+		} else {
+			delete(s.retryTokens, stage)
+		}
 		if e != nil {
 			return "", e
 		}
