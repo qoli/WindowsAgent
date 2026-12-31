@@ -8,9 +8,9 @@ from build import TARGET
 from market import CAT as C
 from market import LEAGUE, ROOT
 import neversink as ns
-from policy import FLOOR, PRICE_GROUP, PRICE_TABLE, PRICED, signal
+from policy import FLOOR, HIGHLIGHT, HIGHLIGHT_GROUP, PRICE_GROUP, PRICE_TABLE, PRICED, signal
 from sources import BANDS
-from verify import CASH, indexed, item, parse
+from filter_rules import CASH, indexed, item, parse
 
 
 def encode(x):
@@ -48,15 +48,15 @@ def examples(fast):
         add("通貨", "Stackable Currency", "Breach Splinter", f"{count} 個", StackSize=count)
     add("通貨", "Stackable Currency", "Gold", "5,000 枚", title="金幣", StackSize=5000)
     for base, il, sockets, quality, rarity in [
+        ("Gold Ring", 80, 0, 0, "Normal"),
+        ("Gold Ring", 81, 0, 0, "Normal"),
+        ("Heavy Belt", 81, 0, 0, "Normal"),
+        ("Gold Ring", 80, 0, 0, "Magic"),
+        ("Gold Ring", 81, 0, 0, "Magic"),
         ("Heavy Belt", 81, 0, 0, "Magic"),
-        ("Warmonger Bow", 81, 0, 0, "Magic"),
-        ("Heavy Belt", 82, 0, 0, "Normal"),
         ("Ancestral Tiara", 81, 0, 0, "Normal"),
         ("Ancestral Tiara", 81, 2, 0, "Normal"),
-        ("Warmonger Bow", 82, 0, 0, "Magic"),
-        ("Warmonger Bow", 81, 3, 0, "Magic"),
         ("Warmonger Bow", 81, 0, 0, "Rare"),
-        ("Heavy Belt", 82, 0, 0, "Rare"),
     ]:
         text = {"Normal": "普通", "Magic": "魔法", "Rare": "稀有"}[rarity]
         detail = f"{text} · 物等 {il}"
@@ -158,7 +158,7 @@ def money_index(bs, fast):
     return cash
 
 
-def render(m, source, checks):
+def render(m, source, checks, name=TARGET):
     bs = parse(source)
     fast = indexed(bs)
     tw = C["translations"]
@@ -206,7 +206,7 @@ def render(m, source, checks):
         checked=checks,
         date=datetime.fromtimestamp(m["ts"], zone).strftime("%Y-%m-%d %H:%M"),
         asOf=m["asOf"],
-        file=TARGET,
+        file=name,
         league=LEAGUE,
         version=ns.VERSION,
     )
@@ -214,10 +214,13 @@ def render(m, source, checks):
         (ROOT / "layout.html")
         .read_text(encoding="utf8")
         .replace("__FLOOR__", str(FLOOR))
+        .replace("__HIGHLIGHT__", str(HIGHLIGHT))
+        .replace("__HIGHLIGHT_GROUP__", HIGHLIGHT_GROUP)
         .replace("__PRICE_GROUP__", PRICE_GROUP)
         .replace("__PRICE_TABLE__", PRICE_TABLE)
-        .replace("__FILE__", TARGET)
-        .replace("__STEM__", TARGET.removesuffix(".filter"))
+        .replace("__FILE__", name)
+        .replace("__RELEASE__", name.removeprefix("Ange-T15-").removesuffix(".filter"))
+        .replace("__STEM__", name.removesuffix(".filter"))
         .replace("__NSURL__", ns.URL)
         .replace("__PAYLOAD__", encode(data))
     )

@@ -21,6 +21,7 @@ RESOURCES = (
     "history-template.html",
     "audit.py",
     "build.py",
+    "filter_rules.py",
     "guide.py",
     "journal.py",
     "market.py",
@@ -31,6 +32,7 @@ RESOURCES = (
     "tables.py",
     "update.py",
     "verify.py",
+    "versions.py",
 )
 
 

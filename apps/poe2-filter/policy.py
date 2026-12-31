@@ -4,6 +4,10 @@ from market import positive, require
 from neversink import CHANCE_BASES, CHANCE_SOCKET, EXOTIC, HIGH_SOCKET
 
 FLOOR = 12
+HIGHLIGHT = 30
+HIGHLIGHT_GROUP = f"ange{HIGHLIGHT}"
+GOLD_BORDER = "255 202 82 255"
+GOLD_FONT = 42
 PRICE_GROUP = f"ange{FLOOR}"
 PRICE_TABLE = f"Thresholds-{FLOOR}E.csv"
 PRICED = ("Normal", "Magic")

@@ -191,10 +191,12 @@ def adjust(block):
     return block
 
 
-def assemble(price_section):
+def assemble(price_section, highlights=""):
     def patch(match):
         b = match[0]
         prefix = price_section + "\n\n" if key(b) == START_PRICE else ""
+        if highlights and key(b) == ("exoticbases", "superexoticbases"):
+            prefix = highlights + "\n\n"
         return prefix + adjust(b)
 
     return BLOCK.sub(patch, source(4))

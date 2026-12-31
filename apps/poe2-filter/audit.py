@@ -9,10 +9,20 @@ from pathlib import Path
 from unittest.mock import patch
 
 import update
-from build import ROOT, TARGET
+from build import ROOT, plain_filter
+from versions import FIRST, filename, target, version
 from market import CAT, require
 import neversink as ns
-from policy import FLOOR, PRICE_GROUP, PRICE_TABLE, price_kind
+from policy import (
+    FLOOR,
+    GOLD_BORDER,
+    GOLD_FONT,
+    HIGHLIGHT,
+    HIGHLIGHT_GROUP,
+    PRICE_GROUP,
+    PRICE_TABLE,
+    price_kind,
+)
 from sources import check_snapshot, parse_mrw, parse_way
 from update import INTERVAL, read_set, replace_set, run, validate_set
 from verify import indexed, item, parse, protected_region, verify
@@ -28,8 +38,11 @@ def reject(fn):
 
 def audit(folder=ROOT):
     initial = read_set(folder)
+    if version(initial) == FIRST:
+        initial = read_set(folder / "previous")
     m = validate_set(initial)
-    text = initial[TARGET].decode()
+    original_name = target(initial)
+    text = initial[original_name].decode()
     ts = m["ts"]
 
     firsthide = text.index(f"Hide # $type->{PRICE_GROUP}")
@@ -43,6 +56,8 @@ def audit(folder=ROOT):
     )
     malformed = [
         changed_unique,
+        text.replace(f"SetBorderColor {GOLD_BORDER}", "SetBorderColor 255 127 127 255", 1),
+        text.replace(f"Show # $type->{HIGHLIGHT_GROUP}", f"Hide # $type->{HIGHLIGHT_GROUP}", 1),
         "Hide\n" + text,
         text[: text.rfind("Show # $type->anyremaining")],
         text.replace("Class ==", 'Class == "Not A Real Class"', 1),
@@ -70,7 +85,10 @@ def audit(folder=ROOT):
     for bad in malformed:
         require(text != bad, "no-op mutation")
         reject(lambda: verify(bad, m))
-    require(FLOOR == 12, "expected 12E for this release")
+    require(
+        (FLOOR, HIGHLIGHT, GOLD_FONT, GOLD_BORDER) == (12, 30, 42, "255 202 82 255"),
+        "style contract",
+    )
     below, at, above = 11.99, 12, 12.01
     for q, visible in [(below, False), (at, True), (above, True)]:
         require((price_kind({"ex": q, "n": 25}) != "hide") == visible, "12E comparison")
@@ -110,6 +128,23 @@ def audit(folder=ROOT):
             ("Gold Amulet", "82", below),
         ]:
             changed["normal"][name][level].update(ex=x, p10=x * 0.75, lo=x * 0.95, hi=x * 1.05)
+        # Exercise the style boundary without relying on current market prices.
+        bow = changed["normal"]["Warmonger Bow"]
+        for band, value in (("80", 29.99), ("82", 30), ("83+", 30.01)):
+            bow[band] = dict(bow["81"], ex=value)
+        lower = deepcopy(changed)
+        lower["normal"]["Warmonger Bow"]["82"]["ex"] = 29.99
+        for source, dest, direction in [
+            (lower, changed, "highlightUp"),
+            (changed, lower, "highlightDown"),
+        ]:
+            counts, report = update.delta(source, dest)
+            require(
+                counts[direction] == 1
+                and counts["crossedUp"] == counts["crossedDown"] == 0
+                and report.decode("utf-8-sig").count("金框") == 2,
+                "30E crossing",
+            )
         changed["normal"]["Gold Ring"].pop("81", None)
         changed["normal"]["Heavy Belt"]["82"] = dict(
             ex=below, n=40, age=1, lo=below * 0.9, hi=below * 1.1, end=changed["asOf"]
@@ -139,6 +174,10 @@ def audit(folder=ROOT):
             )
         changed["exceptional"]["Ancestral Tiara"]["q79"]["ex"] = below
 
+        tiara = changed["exceptional"]["Ancestral Tiara"]
+        for key, value in (("s82", 30), ("q82", 29.99)):
+            tiara[key] = dict(tiara[key[0] + "79"], ex=value)
+
         def broken():
             raise RuntimeError("offline")
 
@@ -153,25 +192,35 @@ def audit(folder=ROOT):
                 read_set(root) == initial and not (root / "previous").exists(),
                 "source failure wrote a file",
             )
-        local = root / TARGET
-        local.write_bytes(initial[TARGET] + b"# player change\n")
+        local = root / original_name
+        local.write_bytes(initial[original_name] + b"# player change\n")
         reject(lambda: run(root, fetch=nofetch, now=due))
         require(local.read_bytes().endswith(b"# player change\n"), "overwrote manual change")
-        local.write_bytes(initial[TARGET])
+        local.write_bytes(initial[original_name])
         result = run(root, fetch=lambda: changed, now=due)
         require(
             result["status"] == "updated" and read_set(root / "previous") == initial,
             "four-hour refresh",
         )
         now = read_set(root)
+        new_name = filename(version(initial) + 1)
+        require(
+            target(now) == new_name
+            and result["version"] == version(initial) + 1
+            and not local.exists()
+            and result["previous"] == original_name,
+            "release numbering",
+        )
         require(validate_set(now) == changed, "incorrect refreshed market")
         stats = json.loads(now["Last-update.json"])["validation"]
 
-        checks = verify(now[TARGET].decode("utf8"), changed)
+        checks = verify(now[new_name].decode("utf8"), changed)
         require(checks == stats, "verification differs from receipt")
-        same = update.render(validate_set(now), now[TARGET].decode("utf8"), checks).encode("utf8")
+        same = update.render(
+            validate_set(now), now[new_name].decode("utf8"), checks, new_name
+        ).encode("utf8")
         require(same == now["Guide.html"], "unstable handbook source order")
-        fast = indexed(parse(now[TARGET].decode()))
+        fast = indexed(parse(now[new_name].decode()))
 
         def csv_rows(name):
             return list(csv.reader(io.StringIO(now[name].decode("utf-8-sig"))))
@@ -182,7 +231,10 @@ def audit(folder=ROOT):
         receipt = json.loads(now["Last-update.json"])
         require(
             receipt["thresholdE"] == FLOOR
-            and receipt["file"] == TARGET
+            and receipt["highlightE"] == HIGHLIGHT
+            and f"{HIGHLIGHT_GROUP}/" in guide
+            and f"≥ {HIGHLIGHT} E" in guide
+            and receipt["file"] == new_name
             and PRICE_TABLE in guide
             and f"≥ {FLOOR} E" in guide
             and f"{PRICE_GROUP}/" in guide
@@ -192,6 +244,9 @@ def audit(folder=ROOT):
         require(
             all(len(row) == 16 for row in sheet)
             and all(len(row) == 8 for row in changes)
+            and all(
+                ("金框" in cell) == (float(row[5]) >= 30) for row in sheet[1:] for cell in row[6:8]
+            )
             and any(
                 row[1] == "Heavy Belt" and row[3] == "82" and row[6:8] == ["機會石白底保留", "隱藏"]
                 for row in sheet
@@ -221,6 +276,42 @@ def audit(folder=ROOT):
                 "round-trip " + b,
             )
 
+        previous_style = indexed(parse(plain_filter(changed)))
+        for rarity in ("Normal", "Magic"):
+            for level, should_highlight in [(80, False), (82, True), (83, True)]:
+                x = item("Bows", "Warmonger Bow", rarity, ItemLevel=level)
+                hit = fast(x)
+                expected = dict(previous_style(x).act)
+                if should_highlight:
+                    expected["SetBorderColor"] = GOLD_BORDER
+                    expected["SetFontSize"] = str(max(GOLD_FONT, int(expected["SetFontSize"])))
+                require(
+                    hit.show
+                    and (hit.group == HIGHLIGHT_GROUP) == should_highlight
+                    and hit.act == expected,
+                    "30E threshold or cues",
+                )
+                for state in ("Corrupted", "Mirrored", "AlwaysShow"):
+                    require(
+                        fast(dict(x, **{state: True})).group != HIGHLIGHT_GROUP, "30E status leak"
+                    )
+            for sockets, quality, marked in [
+                (1, 21, False),
+                (2, 0, True),
+                (2, 21, True),
+                (2, 27, True),
+            ]:
+                x = item(
+                    "Helmets",
+                    "Ancestral Tiara",
+                    rarity,
+                    ItemLevel=82,
+                    Sockets=sockets,
+                    Quality=quality,
+                )
+                require(
+                    fast(x).show and (fast(x).group == HIGHLIGHT_GROUP) == marked, "30E exceptional"
+                )
         reference = indexed(parse(ns.source(4)))
         for count in (1, 2, 4, 5, 8, 20):
             x = item("Stackable Currency", "Breach Splinter", StackSize=count)
@@ -288,7 +379,7 @@ def audit(folder=ROOT):
         original = update.atomic
 
         def injected(path, data):
-            if path == root / TARGET:
+            if path == root / original_name:
                 raise OSError("injected write failure")
             original(path, data)
 
@@ -297,13 +388,48 @@ def audit(folder=ROOT):
         require(read_set(root) == now, "torn update")
         run(root, mode="rollback", fetch=nofetch, now=due)
         after = read_set(root)
-        for k in [TARGET, "Guide.html", PRICE_TABLE, "market.json"]:
+        for k in [original_name, "Guide.html", PRICE_TABLE, "market.json"]:
             require(after[k] == initial[k], "rollback mismatch " + k)
         validate_set(after)
+        require(after == initial and read_set(root / "previous") == now, "exact rollback")
+        require(
+            run(root, mode="status", now=due)["nextVersion"] == version(initial) + 2,
+            "rollback must not reuse a release number",
+        )
+        # Roll back, then refresh twice. Issued numbers must be monotonic in both slots.
+        future = deepcopy(changed)
+        future["ts"] += INTERVAL
+        before = read_set(root / "previous")
+        newer_name = filename(version(initial) + 2)
+        (root / newer_name).write_bytes(b"personal file")
+        reject(lambda: run(root, mode="now", fetch=lambda: future, now=due))
+        require(
+            (root / newer_name).read_bytes() == b"personal file"
+            and read_set(root) == after
+            and read_set(root / "previous") == before,
+            "version collision",
+        )
+        (root / newer_name).unlink()
+        for step in (2, 3):
+            future["ts"] = ts + INTERVAL * step
+            result = run(root, mode="due", fetch=lambda: future, now=future["ts"])
+            n = version(initial) + step
+            require(
+                result["version"] == n
+                and target(read_set(root)) == filename(n)
+                and target(read_set(root / "previous")) == filename(n - 1)
+                and {p.name for p in root.rglob("*.filter")} == {filename(n - 1), filename(n)},
+                "keep last two releases",
+            )
         cases.update(
+            localRetention=2,
+            versionCollision=True,
+            rollbackThenUpdate=True,
             rejected_filters=len(malformed),
             source_failures=12,
-            boundary_values=3,
+            boundary_values=6,
+            highlightCases=14,
+            highlightCrossings=2,
             replay_examples=11,
             stack_styles=6,
             rareUniquePriceIsolation=len(CAT["study"]) * 6,
@@ -394,8 +520,100 @@ def audit_log(folder=ROOT):
     )
 
 
+def audit_versions():
+    from pc_transfer import selected, sync
+    from versions import number_of, sha
+
+    v5, v6, v7, v8, v9 = (filename(i) for i in range(5, 10))
+    for invalid in (
+        "Ange-T15-v5.filter",
+        "Ange-T15-v0006.filter",
+        "../" + v6,
+        "other.filter",
+        "Ange-T15-v006.filter.bak",
+    ):
+        reject(lambda: number_of(invalid))
+    for encoding in ("utf-16", "utf-8-sig"):
+        ini = f"item_filter={v6}\nitem_filter_loaded_successfully={v5[:-7]}\n"
+        require(
+            selected(ini.encode(encoding)) == {v6.casefold(), v5.casefold()}, "selection decoder"
+        )
+    reject(lambda: selected(b"item_filter=unknown"))
+    reject(lambda: selected(b"item_filter=a\nitem_filter=b\nitem_filter_loaded_successfully=a"))
+
+    class Folder:
+        def __init__(self):
+            self.data = {"personal.filter": b"manual", "Ange-T15-test.filter": b"manual"}
+            self.active = set()
+            self.bad_upload = False
+            self.calls = []
+
+        def selection(self):
+            return {n.casefold() for n in self.active}
+
+        def read(self, name):
+            return self.data[name]
+
+        def names(self):
+            return set(self.data)
+
+        def add(self, name, body):
+            require(name not in self.data, "overwriting a filter")
+            self.calls.append(("add", name))
+            self.data[name] = b"damaged" if self.bad_upload else body
+
+        def retire(self, name, expected):
+            require(name not in self.active and self.data[name] == expected, "unsafe cleanup")
+            self.calls.append(("retire", name))
+            del self.data[name]
+
+    pc = Folder()
+    other = dict(pc.data)
+    a = {v6: b"six", v5: b"five"}
+    result, known = sync(pc, a, {})
+    require(result["verified"] and pc.data == {**a, **other}, "initial pair")
+    pc.calls.clear()
+    sync(pc, a, known)
+    require(not pc.calls, "resend should not rewrite")
+    pc.active = {v6}
+    b = {v7: b"seven", v6: b"six"}
+    result, known = sync(pc, b, known)
+    require(
+        result["removed"] == [v5]
+        and pc.data == {**b, **other}
+        and pc.calls == [("add", v7), ("retire", v5)],
+        "third release",
+    )
+    c = {v8: b"eight", v7: b"seven"}
+    result, known = sync(pc, c, known)
+    require(result["protected"] and set(known) == {v6, v8}, "selected filter was not protected")
+    pc.active = {v8}
+    result, known = sync(pc, c, known)
+    require(not result["protected"] and pc.data == {**c, **other}, "pending rotation")
+    d = {v9: b"nine", v8: b"eight"}
+    pc.data[v7] = b"manual"
+    before = dict(pc.data)
+    reject(lambda: sync(pc, d, known))
+    require(pc.data == before, "manual edit was lost")
+    pc.data[v7] = b"seven"
+    reject(lambda: sync(pc, b, known))
+    reject(lambda: sync(pc, d, {"personal.filter": sha(b"manual")}))
+    pc.bad_upload = True
+    reject(lambda: sync(pc, d, known))
+    require(pc.data[v7] == b"seven" and pc.data[v8] == b"eight", "pruned before read-back")
+    return dict(
+        numbered=True,
+        twoSlots=True,
+        activeProtected=True,
+        manualEditProtected=True,
+        staleKitRejected=True,
+        resendIdempotent=True,
+        verifiedBeforeCleanup=True,
+    )
+
+
 def run_tests(folder):
-    return dict(audit(folder), journal=audit_log(folder))
+    return dict(audit(folder), journal=audit_log(folder), delivery=audit_versions())
 
 
 if __name__ == "__main__":

@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>安潔 T15 · NS4.5 Blue__FLOOR__E｜更新日誌</title>
+<title>安潔 T15 · NS4.5 __FLOOR__E / __HIGHLIGHT__E｜更新日誌</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#10171b;color:#edf0ed;font:16px/1.65 -apple-system,BlinkMacSystemFont,"PingFang TC","Microsoft JhengHei",sans-serif}main{max-width:1040px;margin:auto;padding:40px 22px}nav,summary,.row{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap}nav{border-bottom:1px solid #31414a;padding-bottom:15px;color:#eac882;font-weight:650;letter-spacing:.06em}nav a:first-of-type{margin-left:auto}a{color:#eac882;text-underline-offset:4px}h1{font-size:clamp(29px,5vw,48px);margin:18px 0 3px}p{margin:2px 0 12px;color:#b4c4c8}small{color:#a6b9bd;font-size:13px}details{border:1px solid #37494f;background:#162127;border-radius:10px;margin:15px 0;padding:16px}summary{cursor:pointer;font-weight:650}em{font-style:normal;color:#9ce8d4}strong{color:#ebc980}.err{color:#ffb5a5}.row{border-top:1px solid #2a3a40;padding:8px 0;overflow-wrap:anywhere}.summary{margin:20px 0 16px;color:#91dfd0}.meta{overflow-wrap:anywhere}code{font-size:13px}.right{margin-left:auto}@media(max-width:650px){main{padding:24px 14px}.right{margin-left:0}nav a:first-of-type{margin-left:0}}
-</style></head><body><main><nav>ANGE　/　T15　·　NS4.5 Blue__FLOOR__E<a href="Guide.html">撿取手冊</a><a href="Last-update.json">版本摘要</a><a href="Latest-changes.csv">最近變化</a></nav>
-<h1>最近 72 小時的更新</h1><p>時間以 UTC+8 顯示。已到期代表可以抓價，沒有背景排程。同步成功代表 Windows 檔案核對一致，遊戲仍需重新載入。</p><div id="summary" class="summary"></div><div id="runs"></div>
-<small>執行更新或 <code>python3 update.py --log</code> 會清掉過期紀錄並重建本頁。只開啟網頁會略過過期紀錄，不會修改磁碟檔案。價格快照及上一版備份另存。</small>
+</style></head><body><main><nav>ANGE　/　T15　·　NS4.5 __FLOOR__E / __HIGHLIGHT__E<a href="Guide.html">撿取手冊</a><a href="Last-update.json">版本摘要</a><a href="Latest-changes.csv">最近變化</a></nav>
+<h1>最近 72 小時的更新</h1><p>時間以 UTC+8 顯示。已到期代表可以抓價，沒有背景排程。同步成功代表 Windows 檔案核對一致，遊戲仍需重新整理並選擇新版。</p><div id="summary" class="summary"></div><div id="runs"></div>
+<small>主目錄和 previous 各留一版。執行更新或 <code>python3 update.py --log</code> 會清掉過期紀錄並重建本頁。只開啟網頁會略過過期紀錄，不會修改磁碟檔案。價格快照及上一版備份另存。</small>
 </main><script>
 const raw=__EVENTS__, $=n=>document.getElementById(n),el=(k,s,c)=>{let e=document.createElement(k);if(c)e.className=c;e.textContent=s;return e};
-const names={due:'四小時到期檢查',now:'立即抓價',rollback:'還原上一版',updated:'已更新','rolled back':'已還原','not due':'未到期，沒抓價',failed:'失敗',incomplete:'進行中或未正常結束',check:'檢查原檔',sources:'行情',build:'產生與驗證',replace:'替換本機檔案',pc:'Windows 同步',saved:'本機已核對','already verified':'Windows 檔案已相符','new file verified':'Windows 已新增並核對','managed NS4.5 replaced and verified':'Windows 已更新並回讀'};
+const names={'versions verified':'版本已核對',due:'四小時到期檢查',now:'立即抓價',rollback:'還原上一版',updated:'已更新','rolled back':'已還原','not due':'未到期，沒抓價',failed:'失敗',incomplete:'進行中或未正常結束',check:'檢查原檔',sources:'行情',build:'產生與驗證',replace:'替換本機檔案',pc:'Windows 同步',saved:'本機已核對','already verified':'Windows 檔案已相符','new file verified':'Windows 已新增並核對','managed NS4.5 replaced and verified':'Windows 已更新並回讀'};
 function paint(){
  let by=new Map(),now=Date.now()/1000;
  for(let z of raw)if(now-z.time<259200&&now>=z.time){if(!by.has(z.run))by.set(z.run,[]);by.get(z.run).push(z)}
@@ -19,8 +19,12 @@ function paint(){
  e.open=by.size<=3||s==='failed'||!$('runs').children.length;
  title.append(el('span',b.at.slice(0,19).replace('T',' ')),el('span',names[b.mode]||'本輪紀錄'),el('em',names[s]||s,s==='failed'?'err':''),el('small',(last?.seconds??'—')+' 秒','right'));e.append(title);
  if(local){let l=local.matrix;
+ if(local.file)e.append(el('p',local.file));
+ if(win?.files)e.append(el('div','Windows 已核對　'+win.files.join('　·　')));
+ if(win?.protected)e.append(el('div','已保留使用中的舊檔。切換到新版本後可再次同步。'));
  e.append(el('p','行情時間 '+local.market+'　·　下次到期 '+local.due));
  if(l)e.append(el('div','升至 __FLOOR__E 以上 '+l.crossedUp+' 組　·　跌破 '+l.crossedDown+' 組　·　新增報價 '+l.newQuotes+' 組　·　缺價 '+l.withdrawn+' 組'));
+ if(l&&l.highlightUp!=null)e.append(el('div','跨過 __HIGHLIGHT__E 金框門檻　·　升至金框 '+l.highlightUp+' 組　·　退出金框 '+l.highlightDown+' 組'));
  e.append(el('div','本機 '+(names[local.status]||local.status)+'　·　'+(win?names[win.status]:(b.pc?'Windows 未確認':'未要求同步'))));
  e.append(el('small','SHA-256　'+local.hash,'meta'))}
  if(last?.code)e.append(el('p','失敗步驟 '+(names[last.stage]||last.stage)+'　·　'+last.code,'err'));

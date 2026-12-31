@@ -5,7 +5,7 @@ import io
 from datetime import datetime, timezone
 
 from market import CAT as C
-from policy import FLOOR, PRICED, SPECIAL, signal
+from policy import FLOOR, HIGHLIGHT, PRICED, SPECIAL, signal
 from sources import BANDS
 
 NAMES = {
@@ -16,6 +16,13 @@ NAMES = {
     "exotic": "NS4 特殊底材保留",
     "exceptional": "NS4 特殊洞數保留",
 }
+
+
+def label(decision, value):
+    text = NAMES[decision]
+    if value is not None and value >= HIGHLIGHT:
+        return text + "（金框）"
+    return text
 
 
 def decision_list(m):
@@ -72,7 +79,7 @@ def price_csv(m):
                 lev,
                 s,
                 q["ex"],
-                *(NAMES[which] for which in decisions),
+                *(label(which, q["ex"]) for which in decisions),
                 q["n"],
                 q.get("lo"),
                 q.get("hi"),
