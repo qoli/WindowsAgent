@@ -327,3 +327,21 @@ func TestLongWaitKeepsActionContext(t *testing.T) {
 		t.Fatal("lost input during load")
 	}
 }
+
+func TestRevokedDoneBeforeProofAllowsNewObservation(t *testing.T) {
+	ctx := context.Background()
+	s, m := fixtureSession(t, "first", "DONE", "new", "HANDOFF")
+	d, err := s.Next(ctx, allowBoundary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	close(m.invalid)
+	m.invalid = nil
+	m.epoch++
+	if _, err = s.Verify(ctx, d.ID); err != ErrSuperseded || m.condition != "" {
+		t.Fatal(err)
+	}
+	if z, err := s.Next(ctx, allowBoundary); err != nil || z.Op != Handoff {
+		t.Fatal(err, z.Op)
+	}
+}

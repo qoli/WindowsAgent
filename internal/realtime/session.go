@@ -390,7 +390,6 @@ func (s *Session) Verify(ctx context.Context, id string) (qwen4.Result, error) {
 	if s.pending.Op != Done {
 		return qwen4.Result{}, ErrPending
 	}
-	s.terminal = true
 	pin := s.pending.Sample
 	s.pending = nil
 	select {
@@ -398,6 +397,7 @@ func (s *Session) Verify(ctx context.Context, id string) (qwen4.Result, error) {
 		return qwen4.Result{}, ErrSuperseded
 	default:
 	}
+	s.terminal = true
 	r, err := s.stream.Verify(ctx, s.task.Condition)
 	if err != nil {
 		return r, err

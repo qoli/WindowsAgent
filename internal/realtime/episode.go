@@ -303,7 +303,10 @@ func (e *episode) run(ctx context.Context) error {
 				e.result.End = "handoff"
 				return e.session.Handoff(t.ID)
 			case Done:
-				return e.verify(ctx, t)
+				err = e.verify(ctx, t)
+				if err != ErrSuperseded {
+					return err
+				}
 			case Wait:
 				e.result.Waits++
 				err = e.session.Wait(t.ID)
