@@ -13,12 +13,6 @@ import (
 // identifies the crop separately from its full Evidence parent. Both views
 // share one feature buffer, so switching views always needs a cold encode.
 func (s *Stream) AskRegion(ctx context.Context, r image.Rectangle, prompt string, limit int) (Result, error) {
-	return s.region(ctx, r, prompt, limit, false)
-}
-func (s *Stream) AskCell(ctx context.Context, r image.Rectangle, prompt string, limit int) (Result, error) {
-	return s.region(ctx, r, prompt, limit, true)
-}
-func (s *Stream) region(ctx context.Context, r image.Rectangle, prompt string, limit int, cell bool) (Result, error) {
 	if err := s.check(); err != nil {
 		return Result{}, err
 	}
@@ -38,7 +32,7 @@ func (s *Stream) region(ctx context.Context, r image.Rectangle, prompt string, l
 	s.session.identify(o)
 	s.session.current = o
 	s.previous = nil
-	res, err := s.ask(ctx, prompt, limit, cell)
+	res, err := s.Ask(ctx, prompt, limit)
 	s.previous = nil
 	if s.active != nil {
 		full := evidenceObservation(p.Header)

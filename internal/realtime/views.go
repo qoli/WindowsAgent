@@ -33,14 +33,7 @@ func parseView(spec string, w, h int) (view, error) {
 type questionFunc func(Stage, string, *image.Rectangle) (string, error)
 
 func (s *Session) choose(t *Turn, ask questionFunc, boundary func(Stage) error) (string, error) {
-	policy := gridPolicy
-	if s.task.Board != nil {
-		policy = "\nWhen the configured board is visible, reply BOARD to inspect its fixed cells before selecting an action."
-	}
-	if s.task.Board != nil && s.task.Board.Layout != nil {
-		policy += " For a layout task always use BOARD before a transfer or DONE. Do not guess any addresses."
-	}
-	prompt, err := s.decisionPrompt(t.Reading, zoomPolicy+policy)
+	prompt, err := s.decisionPrompt(t.Reading, zoomPolicy+gridPolicy)
 	if err != nil {
 		return "", err
 	}
@@ -49,25 +42,13 @@ func (s *Session) choose(t *Turn, ask questionFunc, boundary func(Stage) error) 
 		return "", err
 	}
 	verb, spec, _ := strings.Cut(answer, " ")
-	if strings.EqualFold(verb, "GRID") || strings.EqualFold(answer, "BOARD") {
-		if b := s.task.Board; b != nil {
-			t.Grid, err = b.grid(t.Sample.Width, t.Sample.Height)
-		} else {
-			t.Grid, err = parseGrid(spec, t.Sample.Width, t.Sample.Height)
-		}
+	if strings.EqualFold(verb, "GRID") {
+		t.Grid, err = parseGrid(spec, t.Sample.Width, t.Sample.Height)
 		if err != nil {
 			return "", err
 		}
-		if s.task.Board != nil {
-			err = s.scanBoard(t, ask, boundary)
-		} else {
-			err = t.Grid.read(t, ask, boundary)
-		}
-		if err != nil {
+		if err = t.Grid.read(t, ask, boundary); err != nil {
 			return "", err
-		}
-		if s.task.Board != nil && s.task.Board.Layout != nil {
-			return s.selectPair(t, ask)
 		}
 		prompt, err = s.decisionPrompt(t.Reading, cellPolicy)
 		if err != nil {

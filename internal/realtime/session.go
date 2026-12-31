@@ -43,7 +43,6 @@ func reference(h evidencepull.Header) FrameRef {
 type Stage string
 
 const (
-	Classify Stage = "classify"
 	Read     Stage = "read"
 	Decide   Stage = "decide"
 	Locate   Stage = "locate"
@@ -97,7 +96,6 @@ type TokenBudget struct {
 }
 
 type Turn struct {
-	Board             *BoardState   `json:"board,omitempty"`
 	BeforeDrag        *dragBaseline `json:"beforeDrag,omitempty"`
 	Grid              *gridView     `json:"grid,omitempty"`
 	InspectionSkipped string        `json:"inspectionSkipped,omitempty"`
@@ -128,7 +126,6 @@ type Boundary func(context.Context, Stage, *evidencereader.Sample, Proposal) err
 // One owner advances the session. Input execution is asynchronous and
 // there is no queue of decisions or tool requests.
 type Session struct {
-	tiles       tileCache
 	progress    Progress
 	detail      bool
 	effect      *pointerEffect
@@ -158,9 +155,6 @@ type Session struct {
 const initialOutputLimit = 256
 
 func (s *Session) outputLimit(stage Stage) int {
-	if stage == Classify {
-		return 6
-	}
 	if limit := s.outputLimits[stage]; limit != 0 {
 		return limit
 	}
@@ -171,7 +165,7 @@ func (s *Session) outputLimit(stage Stage) int {
 // another request on the stale frame.
 func (s *Session) recordLimit(stage Stage, err error) int {
 	limit := s.outputLimit(stage)
-	if stage == Classify || err != qwen4.ErrLimit || limit == qwen4.StreamOutputTokens {
+	if err != qwen4.ErrLimit || limit == qwen4.StreamOutputTokens {
 		return limit
 	}
 	if s.outputLimits == nil {
@@ -205,7 +199,6 @@ func (s *Session) pin(p *evidencereader.Sample) error {
 		return ErrFrame
 	}
 	if now.Epoch != prev.Epoch {
-		s.tiles = nil
 		s.effect = nil
 		s.epochStart = len(s.history)
 		s.strategy = strategyMemory{}
@@ -261,15 +254,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		}
 		var res qwen4.Result
 		var e error
-		if stage == Classify {
-			reader, ok := s.stream.(interface {
-				AskCell(context.Context, image.Rectangle, string, int) (qwen4.Result, error)
-			})
-			if !ok || region == nil {
-				return "", qwen4.ErrVision
-			}
-			res, e = reader.AskCell(ctx, *region, prompt, limit)
-		} else if region != nil {
+		if region != nil {
 			res, e = s.stream.AskRegion(ctx, *region, prompt, limit)
 		} else {
 			res, e = s.stream.Ask(ctx, prompt, limit)
@@ -285,9 +270,6 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			}
 			n := res.Answer.Tokens
 			budget.Generated = &n
-		}
-		if stage == Classify {
-			budget.Base = limit
 		}
 		t.Budgets = append(t.Budgets, budget)
 		if e != nil {
@@ -386,9 +368,6 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	}
 	if t.Decision, err = parseDecision(answer); err != nil {
 		return t, err
-	}
-	if b := s.task.Board; b != nil && b.Layout != nil && t.Board == nil && (t.Op == Drag || t.Op == Done) {
-		return t, ErrOutput
 	}
 	if t.Op == Text {
 		t.Branches[len(t.Branches)-1].Answer.Text = t.summary()

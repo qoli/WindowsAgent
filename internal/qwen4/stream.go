@@ -168,9 +168,6 @@ func (s *Stream) FitsPrompt(text string, limit int) bool {
 // Ask cancels native work on revocation. Even if a worker races cancellation
 // and returns success, that answer and its image handle cannot escape.
 func (s *Stream) Ask(ctx context.Context, prompt string, limit int) (Result, error) {
-	return s.ask(ctx, prompt, limit, false)
-}
-func (s *Stream) ask(ctx context.Context, prompt string, limit int, cell bool) (Result, error) {
 	if err := s.check(); err != nil {
 		return Result{}, err
 	}
@@ -195,7 +192,7 @@ func (s *Stream) ask(ctx context.Context, prompt string, limit int, cell bool) (
 	// An interrupted encode can leave the backing buffer partially filled.
 	// Never restore the entry on error, revocation, deadline or STOP.
 	s.previous = nil
-	err := s.session.infer(work, o, branch{prompt: prompt, limit: limit, cell: cell}, &res)
+	err := s.session.infer(work, o, branch{prompt: prompt, limit: limit}, &res)
 	res.ElapsedMS = elapsed(begin)
 	switch {
 	case errors.Is(err, ErrVision), errors.Is(err, ErrLanguage), errors.Is(err, ErrPrefix):

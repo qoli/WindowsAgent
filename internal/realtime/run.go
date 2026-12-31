@@ -113,11 +113,6 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 	// Configuration is the immutable snapshot. Never reopen the source on replay.
 	manifest["episodePath"] = rt.EpisodePath
 	manifest["traceVersion"] = 2
-	startWorker := rt.Plan.Start
-	if cfg.Task.Board != nil {
-		manifest["cellRuntime"] = rt.Plan.CellIdentity()
-		startWorker = rt.Plan.StartWithCells
-	}
 	if err = j.document("manifest.json", manifest); err != nil {
 		return err
 	}
@@ -125,7 +120,7 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 		return err
 	}
 	begin := time.Now()
-	native, err := startWorker(ctx, rt.Stderr)
+	native, err := rt.Plan.Start(ctx, rt.Stderr)
 	if err != nil {
 		return err
 	}

@@ -27,10 +27,9 @@ var (
 )
 
 type Task struct {
-	Board     *BoardSpec `json:"board,omitempty"`
-	Goal      string     `json:"goal"`
-	Guide     string     `json:"guide"`
-	Condition string     `json:"condition"`
+	Goal      string `json:"goal"`
+	Guide     string `json:"guide"`
+	Condition string `json:"condition"`
 }
 
 type Operation string
@@ -159,9 +158,6 @@ func parsePoint(text string, w, h int) (Point, error) {
 }
 
 func (t Task) validate() error {
-	if t.Board != nil && !t.Board.valid() {
-		return ErrTask
-	}
 	for _, s := range []string{t.Guide, t.Goal, t.Condition} {
 		if strings.TrimSpace(s) == "" || !utf8.ValidString(s) || strings.ContainsRune(s, 0) {
 			return ErrTask

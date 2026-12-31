@@ -13,7 +13,6 @@ const gridPolicy = "\nFor a regular grid use GRID left,top right,bottom rowsxcol
 const cellPolicy = "\nFor this grid only, a pointer target may be CELL row,col (1-based, center). Use only permitted operations."
 
 type gridView struct {
-	Cells         []cellReading `json:"cells,omitempty"`
 	Region        image.Rectangle
 	Rows, Columns int
 	Question      string
