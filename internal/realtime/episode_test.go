@@ -196,6 +196,7 @@ func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
 				e.config.Limits.Actions = 0
 				f.answers = []string{"a", "CLICK target", "b", "DONE"}
 			case "superseded":
+				calls = 1
 				f.guardChange = true
 				f.answers = []string{"a", "CLICK target", "500,500", "new", "HANDOFF"}
 			case "preflight":
@@ -210,7 +211,7 @@ func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
 			if err := e.run(context.Background()); !errors.Is(err, want) || h.calls != calls || e.result.Accepted {
 				t.Fatalf("got %v, calls %d, %+v", err, h.calls, e.result)
 			}
-			if mode == "superseded" && (e.result.Discarded != 1 || e.result.Decisions != 2 || e.result.End != "handoff") {
+			if mode == "superseded" && (e.result.Discarded != 0 || e.result.Decisions != 2 || e.result.End != "handoff") {
 				t.Fatal("did not replan")
 			}
 			if mode == "verdict" && e.result.Proof.Verdict != "NO" {
@@ -394,10 +395,10 @@ func TestAdjacentDifferentControls(t *testing.T) {
 	}
 }
 
-func TestTargetMotionFeedbackWithoutDispatch(t *testing.T) {
+func TestTargetMotionIsDiagnostic(t *testing.T) {
 	e, f, h := episodeFixture(t, "menu", "CLICK first", "500,500", "new", "HANDOFF")
 	f.guardChange = true
-	if err := e.run(context.Background()); err != nil || h.calls != 0 || !strings.Contains(f.prompts[4], "click area changed") {
+	if err := e.run(context.Background()); err != nil || h.calls != 1 || e.result.Discarded != 0 {
 		t.Fatal(err, e.result)
 	}
 }

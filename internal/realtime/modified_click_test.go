@@ -158,13 +158,13 @@ func TestModifiedClickBudgetAndDrift(t *testing.T) {
 		{"repeat-even-after-wait", []string{"a", "MODCLICK LEFT Key_LeftWin item", "500,500", "a", "WAIT", "b", "MODCLICK LEFT Key_LeftWin item", "500,500", "c", "HANDOFF"}, nil, 2, 0, 0},
 		{"ungranted", []string{"a", "MODCLICK LEFT Key_LeftWin+Key_LeftShift item", "500,500", "b", "MODCLICK RIGHT Key_LeftShift+Key_LeftWin item", "500,500", "c", "HANDOFF"}, nil, 0, 2, 0},
 		{"plain-and-region", []string{"a", "CLICK item", "500,500", "b", "MODCLICK LEFT Key_LeftWin item", "0,0", "c", "HANDOFF"}, nil, 0, 2, 0},
-		{"stale", []string{"a", "MODCLICK LEFT Key_LeftWin item", "500,500", "b", "HANDOFF"}, nil, 0, 0, 1},
+		{"animation", []string{"a", "MODCLICK LEFT Key_LeftWin item", "500,500", "b", "HANDOFF"}, nil, 1, 0, 0},
 		{"last", []string{"a", "MODCLICK LEFT Key_LeftWin item"}, ErrBudget, 0, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, m, h := episodeFixture(t, tc.answers...)
 			e.config = modifiedConfig()
-			if tc.name == "stale" {
+			if tc.name == "animation" {
 				m.guardChange = true
 			}
 			if tc.name == "last" {
