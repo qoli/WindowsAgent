@@ -133,6 +133,69 @@ class GameCompanionTest(unittest.TestCase):
         self.assertEqual(self.ok("list"), [])
         self.assertEqual(self.ok("read", "trip")["uncertain"], "T6")
 
+    def test_partial_results_survive_handoff_until_the_missing_station_is_checked(self):
+        request = {
+            "goal": "比較三站庫存並建議補給順序",
+            "done_when": "三站庫存均已核實",
+            "constraints": "只讀，不下單",
+            "next": "查詢三站",
+        }
+        self.ok("save", "survey", "--rev", "0", data=request)
+        scope = "玩家允許查詢並補齊三站庫存，完成即止"
+        partial = {
+            "authorization": scope,
+            "confirmed": "甲站 8 箱、丙站 3 箱。已建議先補丙站，未比較乙站",
+            "gaps": "乙站讀取失敗，數量未知",
+            "work": "開發線修復乙站讀取",
+            "control": "玩家",
+            "next": "只補乙站，再比較三站",
+        }
+        self.ok("save", "survey", "--rev", "1", data=partial)
+        self.ok("save", "survey", "--rev", "2", data={"work": ""})
+        result = self.invoke(
+            "save",
+            "survey",
+            "--rev",
+            "3",
+            data={"status": "done", "outcome": "讀取已修好"},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("gaps", result.stderr)
+        saved = self.ok("read", "survey")
+        self.assertEqual(saved["rev"], 3)
+        for field in ("authorization", "confirmed", "gaps", "control", "next"):
+            self.assertEqual(saved[field], partial[field])
+        self.assertEqual(saved["constraints"], request["constraints"])
+        self.assertEqual(self.ok("checks"), [])
+        self.assertEqual(self.ok("list")[0]["slot"], "survey")
+        self.ok(
+            "save",
+            "survey",
+            "--rev",
+            "3",
+            data={
+                "gaps": "",
+                "confirmed": "同批甲站 8 箱、乙站 1 箱、丙站 3 箱",
+                "status": "done",
+                "outcome": "已核對三站，建議先補乙站",
+            },
+        )
+        self.assertEqual(self.ok("list"), [])
+
+    def test_authorization_changes_do_not_change_the_request_or_grant_control(self):
+        self.ok("save", "trip", "--rev", "0", data={**REQUEST, "control": "玩家"})
+        for rev, scope in enumerate(
+            ("只更新，等下次按鍵", "玩家同意一次驗收", "該次已用完"), 1
+        ):
+            self.ok("save", "trip", "--rev", str(rev), data={"authorization": scope})
+            saved = self.ok("read", "trip")
+            self.assertEqual(saved["authorization"], scope)
+            self.assertEqual(saved["control"], "玩家")
+            self.assertEqual(saved["constraints"], REQUEST["constraints"])
+        self.ok("save", "next-batch", "--rev", "0", data=REQUEST)
+        self.assertNotIn("authorization", self.ok("read", "next-batch"))
+        self.assertNotIn("authorization", self.ok("read", "trip", thread="other"))
+
     def test_player_control_and_pending_checks_outlive_a_repair(self):
         self.ok(
             "save",

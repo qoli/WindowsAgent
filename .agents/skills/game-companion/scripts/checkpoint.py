@@ -15,8 +15,10 @@ import sys
 REQUEST = {"goal", "done_when", "constraints"}
 FIELDS = REQUEST | {
     "status",
+    "authorization",
     "decisions",
     "confirmed",
+    "gaps",
     "uncertain",
     "checks",
     "control",
@@ -49,10 +51,12 @@ def merge(previous, patch, amend):
     for key in ("goal", "done_when", "next" if status in OPEN else "outcome"):
         if not data.get(key):
             raise ValueError(f"Missing {key}")
-    if status == "done" and any(data.get(k) for k in ("uncertain", "work", "checks")):
-        raise ValueError(
-            "Unresolved effects, assignments or required live checks remain"
-        )
+    if status == "done":
+        pending = [
+            key for key in ("gaps", "uncertain", "work", "checks") if data.get(key)
+        ]
+        if pending:
+            raise ValueError("Unresolved checkpoint fields: " + ", ".join(pending))
     if status in OPEN:
         data.pop("outcome", None)
     else:
