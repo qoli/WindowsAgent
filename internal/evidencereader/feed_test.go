@@ -257,3 +257,33 @@ func TestPreflightRefreshRetainsPinButSkipsOutstandingPull(t *testing.T) {
 	default:
 	}
 }
+
+func TestSkipWholeBindingAndResume(t *testing.T) {
+	ctx, f, p := feedFixture(t, func(_ context.Context, h evidencepull.Header) error {
+		if h.Source.Epoch == 2 {
+			return ErrSkipBinding
+		}
+		return nil
+	})
+	p.want(t, true)
+	p.responses <- testSample(1, 1)
+	a, err := f.Latest(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := uint64(2); i <= 4; i++ {
+		p.want(t, false)
+		p.responses <- testSample(i, 2)
+	}
+	p.want(t, false)
+	select {
+	case <-a.Invalid:
+	default:
+		t.Fatal("old frame survived")
+	}
+	p.responses <- testSample(5, 3)
+	z, err := f.Latest(ctx, 1)
+	if err != nil || z.Sequence != 5 || f.Stats().Discarded != 3 {
+		t.Fatal(err, z, f.Stats())
+	}
+}

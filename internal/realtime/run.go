@@ -131,6 +131,12 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 	bindings := bindings{scope: cfg.Scope}
 	validate := func(ctx context.Context, h evidencepull.Header) error {
 		if err := bindings.observe(h); err != nil {
+			if err == ErrNotAllowed {
+				if logErr := j.Record("foreground.skipped", map[string]uint64{"epoch": h.Source.Epoch}); logErr != nil {
+					return logErr
+				}
+				return evidencereader.ErrSkipBinding
+			}
 			return err
 		}
 		if err := w.Bind(ctx, h); err != nil {
