@@ -1,4 +1,4 @@
 interface:
   display_name: "Realtime Action Guide Authoring"
-  short_description: "Show the full guide and wait for approval before execution."
-  default_prompt: "Use $realtime-action-guide-authoring to write one fixed guide as 6.3 Astra. Show me the full guide and wait for my explicit approval before any live episode. Leave screen interpretation, action selection and outcome verification to Qwen4 without building a controller."
+  short_description: "Approve the first guide, then show and send follow-ups automatically."
+  default_prompt: "Use $realtime-action-guide-authoring to write the full first guide and wait for my approval. After every Qwen4 exit, check the original goal against the evidence. If incomplete, show the full next guide in chat and immediately run it within the approved scope without asking again. Leave screen interpretation, actions and visual verification to Qwen4."
