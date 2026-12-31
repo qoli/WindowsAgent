@@ -127,6 +127,7 @@ type Boundary func(context.Context, Stage, *evidencereader.Sample, Proposal) err
 // One owner advances the session. Input execution is asynchronous and
 // there is no queue of decisions or tool requests.
 type Session struct {
+	feedback    string
 	progress    Progress
 	detail      bool
 	effect      *pointerEffect
@@ -214,7 +215,7 @@ func invalidAnswer(err error) bool {
 	return err == qwen4.ErrLimit || err == qwen4.ErrOutput || err == ErrOutput || err == ErrPoint
 }
 
-// Next pins one frame for all full and detail views. A rebind can end a turn before Decide. Only a parsed decision
+// Next resamples the stream before each request. A rebind can end a turn before Decide. Only a parsed decision
 // reaches the Decide boundary. Backend and protocol failures are terminal.
 func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) {
 	if s.terminal {
@@ -523,8 +524,8 @@ func (s *Session) archive(entries []memory) {
 			} else if m.Target != "" {
 				action += " " + m.Target
 			}
-			if m.Read != "" {
-				action = m.Read + ": " + action
+			if m.Location != "" {
+				action += " " + m.Location
 			}
 			s.priorInputs = append(s.priorInputs, action)
 		}
@@ -534,7 +535,25 @@ func (s *Session) archive(entries []memory) {
 func (s *Session) note(t Turn, status string) {
 	d := t.Decision
 	d.Text = ""
-	s.history = append(s.history, memory{t.Reading, d, status})
+	m := memory{Read: t.Reading, Decision: d, Receipt: status}
+	if t.Sample != nil && d.Op.Pointer() {
+		location := func(pt Point) string {
+			value := fmt.Sprintf("(%d,%d)", pt.X, pt.Y)
+			if grid := t.Grid; grid != nil && image.Pt(pt.X, pt.Y).In(grid.Region) {
+				r := grid.Region
+				row := ((pt.Y-r.Min.Y+1)*grid.Rows-1)/r.Dy() + 1
+				col := ((pt.X-r.Min.X+1)*grid.Columns-1)/r.Dx() + 1
+				value += fmt.Sprintf(" CELL %d,%d", row, col)
+			}
+			return value
+		}
+		m.Location = fmt.Sprintf("frame %d %dx%d %s", t.Frame.Sequence, t.Sample.Width, t.Sample.Height, location(t.Point))
+		if d.Op == Drag {
+			m.Location += " -> " + location(t.To)
+		}
+	}
+	s.history = append(s.history, m)
+	s.feedback = ""
 	if status == acknowledged {
 		s.strategy.record(d, t.Point)
 		if (s.detail && d.Op.Pointer()) || t.BeforeDrag != nil {

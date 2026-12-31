@@ -328,7 +328,7 @@ func TestDeliveredProgressSurvivesForegroundChange(t *testing.T) {
 	if _, err := s.Next(context.Background(), allowBoundary); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(m.prompts[0], "launch") || !strings.Contains(m.prompts[0], "denied") || strings.Contains(m.prompts[1], "launch") {
+	if !strings.Contains(m.prompts[0], "launch") || strings.Contains(m.prompts[0], "denied") || !strings.Contains(m.prompts[0], vetoed) || strings.Contains(m.prompts[1], "launch") {
 		t.Fatal(m.prompts)
 	}
 }
@@ -375,7 +375,7 @@ func TestHistoryUsesWorkerContext(t *testing.T) {
 		s.note(Turn{Reading: fmt.Sprintf("observation-%d %s", i, strings.Repeat("x", 100))}, waited)
 	}
 	p, err := s.decisionPrompt("now")
-	if err != nil || !strings.Contains(p, "observation-0 ") || !strings.Contains(p, "observation-99 ") {
+	if err != nil || strings.Contains(p, "observation-") || strings.Count(p, waited) != 100 {
 		t.Fatal(err, len(p))
 	}
 }
@@ -383,7 +383,7 @@ func TestHistoryUsesWorkerContext(t *testing.T) {
 func TestRecentReceiptSurvivesLongArchive(t *testing.T) {
 	s, m := fixtureSession(t)
 	s.stream = testCapacity{m}
-	s.history = []memory{{Read: "latest receipt", Receipt: acknowledged}}
+	s.history = []memory{{Decision: Decision{Op: Click, Target: "latest receipt"}, Receipt: acknowledged}}
 	for range 200 {
 		s.priorInputs = append(s.priorInputs, strings.Repeat("a", 60))
 	}
@@ -418,4 +418,17 @@ func TestDirectDecisionUsesEntireGuide(t *testing.T) {
 
 func (m *synthetic) Snapshot() (*evidencereader.Sample, <-chan struct{}, error) {
 	return nil, nil, nil
+}
+
+func TestReceiptKeepsLocationsNotOldGrid(t *testing.T) {
+	s, _ := fixtureSession(t)
+	tr := Turn{Sample: fixtureSample(2, 1, nil), Reading: "Current grid obsolete"}
+	tr.Op, tr.Target, tr.Destination = Drag, "first", "last"
+	tr.Grid, _ = parseGrid("0,0 999,999 1x2 symbol", 1000, 500)
+	tr.Point, tr.To = Point{250, 250}, Point{750, 250}
+	s.note(tr, acknowledged)
+	p, err := s.decisionPrompt("")
+	if err != nil || strings.Contains(p, "obsolete") || !strings.Contains(p, "(250,250) CELL 1,1") || !strings.Contains(p, "(750,250) CELL 1,2") {
+		t.Fatal(err, p)
+	}
 }

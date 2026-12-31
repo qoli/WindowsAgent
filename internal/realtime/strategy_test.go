@@ -31,7 +31,7 @@ func TestReceiptWindowAndEpoch(t *testing.T) {
 	for i := range 18 {
 		tr := Turn{Reading: fmt.Sprintf("%d %s", i, strings.Repeat("x", 600))}
 		tr.Point = Point{400 + i%6, 140 + i%5}
-		tr.Decision = Decision{Op: Click, Target: fmt.Sprintf("tab %d", i%2)}
+		tr.Decision = Decision{Op: Click, Target: fmt.Sprintf("tab %d", i%2) + strings.Repeat("x", 600)}
 		s.note(tr, acknowledged)
 	}
 	s.note(Turn{}, vetoed)

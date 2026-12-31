@@ -333,7 +333,13 @@ func (e *episode) run(ctx context.Context) error {
 			}
 		}
 		if invalidAnswer(err) || err == errProofReply {
-			// Only a parsed decision reaches boundary(Decide).
+			if invalidAnswer(err) {
+				stage := Decide
+				if n := len(t.Budgets); n > 0 {
+					stage = t.Budgets[n-1].Stage
+				}
+				e.session.feedback = string(stage) + " returned " + err.Error() + ". No input was sent. Check the latest screen and reply with one valid command."
+			}
 			e.result.Discarded++
 			if logErr := e.log.Record("discard", map[string]any{"proposal": t.ID, "reason": err.Error()}); logErr != nil {
 				return logErr
@@ -355,6 +361,7 @@ func (e *episode) run(ctx context.Context) error {
 		}
 		if err == ErrSuperseded || err == qwen4.ErrChanged {
 			e.result.Discarded++
+			e.session.feedback = "Screen changed. Previous proposal not sent. Check current evidence."
 			if e.session.pending != nil {
 				if err2 := e.session.Discard(t.ID); err2 != nil {
 					return err2

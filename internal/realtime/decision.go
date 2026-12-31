@@ -180,7 +180,8 @@ const (
 )
 
 type memory struct {
-	Read string `json:"reading,omitempty"`
+	Read     string `json:"-"`
+	Location string `json:"nativePixels,omitempty"`
 	Decision
 	Receipt string `json:"receipt"`
 }
@@ -234,14 +235,20 @@ func (s *Session) decisionPrompt(read string, extra ...string) (string, error) {
 		note, _ := json.Marshal(s.progress)
 		instructions += "\nYour latest progress (unverified, check against screen): " + string(note)
 	}
-	prefix := instructions + strings.Join(extra, "") + "\nGoal: " + s.task.Goal + "\nEarlier turns across windows, oldest first. Receipts confirm only delivery: "
+	if r := s.scope.Region; r != nil {
+		instructions += fmt.Sprintf("\nPointer bounds in native pixels: x [%d,%d), y [%d,%d).", r.Left, r.Right, r.Top, r.Bottom)
+	}
+	if s.feedback != "" {
+		instructions += "\nLast attempt: " + s.feedback
+	}
+	prefix := instructions + strings.Join(extra, "") + "\nGoal: " + s.task.Goal + "\nEarlier turns across windows, oldest first. Past addresses are historical. Receipts confirm only delivery: "
 	suffix := s.strategy.prompt()
 	if repeat := s.recent(read); repeat != "" {
 		suffix += "\n" + repeat
 	}
 	suffix += "\nGuide:\n" + s.task.Guide
 	if read != "" {
-		suffix += "\nAdditional observations from this frame: " + strconv.Quote(read)
+		suffix += "\nAdditional observations for this decision: " + strconv.Quote(read)
 	}
 	suffix += "\n" + ending
 	// Drop only the oldest context when the actual worker cannot encode
