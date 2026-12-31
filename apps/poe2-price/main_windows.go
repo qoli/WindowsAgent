@@ -760,6 +760,12 @@ func stopF8() {
 }
 func main() {
 	runtime.LockOSThread()
+	if len(os.Args) == 2 && os.Args[1] == "--read-tooltip" {
+		if err := reportTooltip(os.Stdout); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return

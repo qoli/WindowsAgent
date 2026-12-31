@@ -1,6 +1,6 @@
 # PoE 2 controller price overlay
 
-This standalone Windows companion shows up to three click-through price notifications over the game without taking focus. It runs in the signed-in user's session. It has no game process access beyond foreground identity, no controller driver and no startup task. The optional Mac companion uses the existing WindowsAgent SFTP and screen capture tools and the local read-only PoE 2 market client.
+This standalone Windows companion shows up to three click-through price notifications over the game without taking focus. It runs in the signed-in user's session. Normal overlay operation checks only foreground process identity. It uses no controller driver or startup task. The optional Mac companion uses the existing WindowsAgent SFTP and screen capture tools and the local read-only PoE 2 market client.
 
 ## Controls
 
@@ -20,6 +20,14 @@ Bind one controller button to **F8** as a regular press in Steam Input. Keep the
 Pause and resume each show a 2.5-second status notice. Hover over the price tray icon to check for a pause. The setting lasts across focus changes and clears on process restart. While paused, tapping F8 sends no copy chord or OCR request. Manual clipboard updates are skipped without reading the text, logging items or replaying them later. Independent stash scans keep their own copy-only records and suppress all gestures during the scan. Update the overlay and F8 relay together so the relay can distinguish a pause from a scan.
 
 In the stash, some controller screens route the letter C to search. Double-tap F8 to avoid typing C. For exact text, open the in-game chat panel before a single tap. The application never opens or closes chat, search or inventory. Point at one item until the name appears.
+
+## Experimental one-shot controller diagnostic
+
+The Windows x64 price executable has an explicit `--read-tooltip` mode for the Steam client. This mode reads the foreground game's memory directly. [GGG's third-party policy](https://www.pathofexile.com/developer/docs) prohibits direct game interaction and warns of immediate account termination. Read-only access still carries that risk. Normal startup, the linked application manager and F8 never enable this mode.
+
+The diagnostic resolves the current gamepad highlight in the stash or backpack grid, matches it to one item, then checks the card's ownership, displayed labels, base, rarity and corruption twice. Old cards can still have their visibility bit set after focus moves. A missing or ambiguous highlight cannot authorize a price. No window activation, keyboard input, clipboard access, OCR, Rule call, persistent log, market request or bridge connection occurs in this mode.
+
+The process writes a single JSON record to redirected standard output and exits. Only `status=ITEM` contains an item. `EMPTY_CELL` means a highlight without a matching item, `NO_SELECTION` means no recognized grid highlight, and `NO_TOOLTIP` means the selected slot lacks a usable bound card. Changed, unsupported and ambiguous observations return no item. Metrics use the overlay parser. A requirement level does not establish an item level. The visible card does not establish advanced roll ranges or affix sources. Other layouts, client updates, hidden details and comparison panels require separate validation.
 
 ## Notifications
 
