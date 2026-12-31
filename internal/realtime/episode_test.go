@@ -28,9 +28,13 @@ type fakeLive struct {
 	nextPixels  []byte
 	expired     bool
 	latestCalls int
+	identity    func(*evidencereader.Sample)
 }
 
 func (f *fakeLive) frame(p *evidencereader.Sample) *evidencereader.Sample {
+	if f.identity != nil {
+		f.identity(p)
+	}
 	p.PulledAt = time.Now()
 	p.Pixels = f.pixels
 	p.SHA256 = f.digest
@@ -41,6 +45,9 @@ func (f *fakeLive) frame(p *evidencereader.Sample) *evidencereader.Sample {
 	return p
 }
 func (f *fakeLive) Begin(ctx context.Context, after uint64) (*evidencereader.Sample, error) {
+	if f.identity != nil {
+		f.epoch = uint64(f.barriers + 1)
+	}
 	p, err := f.synthetic.Begin(ctx, after)
 	return f.frame(p), err
 }
@@ -412,5 +419,45 @@ func TestProofDistinguishesMissingEvidenceFromContradiction(t *testing.T) {
 		if err := e.run(context.Background()); err != nil || e.result.End != end || h.calls != 0 {
 			t.Fatal(err, e.result)
 		}
+	}
+}
+
+// A complete round trip can begin and end on identical pixels. The
+// synthetic answers exercise the loop, not the quality of model inference.
+func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
+	e, f, h := episodeFixture(t, "home", "CLICK exit", "500,500", "launcher", "CLICK launch", "500,500", "sign-in", "PRESS Key_Enter", "loading", "WAIT", "home", "DONE")
+	e.config.Scope.Foregrounds[0].PID = 0
+	e.config.Scope.Operations = append(e.config.Scope.Operations, Press)
+	e.config.Scope.Keyboard = &KeyboardScope{Keys: []string{"Key_Enter"}}
+	e.config.Task = Task{Goal: "Relaunch", Guide: "Read screen.\nExit, launch and sign in.", Condition: "Home visible."}
+	e.session.task = e.config.Task
+	if err := e.config.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	b := bindings{scope: e.config.Scope}
+	f.identity = func(p *evidencereader.Sample) {
+		switch f.barriers {
+		case 0:
+		case 1:
+			p.ForegroundExecutable, p.ForegroundPath, p.Source.PID = "Other.exe", "C:\\Other.exe", 88
+		default:
+			p.Source.PID = 101
+			p.Source.Epoch = 3
+		}
+		if err := b.observe(p.Header); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.run(context.Background()); err != nil || e.result.End != "model_done" || e.result.Receipts != 3 || h.calls != 3 || e.result.Decisions != 5 || e.result.Proof.Verdict != "YES" {
+		t.Fatal(err, e.result)
+	}
+	policy := f.prompts[len(f.prompts)-1]
+	for _, want := range []string{"CLICK exit", "CLICK launch", "Key_Enter", "Relaunch"} {
+		if !strings.Contains(policy, want) {
+			t.Fatal(policy)
+		}
+	}
+	if f.condition != e.config.Task.Condition {
+		t.Fatal(f.condition)
 	}
 }
