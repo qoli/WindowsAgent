@@ -345,3 +345,16 @@ func TestRevokedDoneBeforeProofAllowsNewObservation(t *testing.T) {
 		t.Fatal(err, z.Op)
 	}
 }
+
+func TestRecentReceiptSurvivesLongArchive(t *testing.T) {
+	s, _ := fixtureSession(t)
+	s.history = []memory{{Read: "latest receipt", Receipt: acknowledged}}
+	for range 200 {
+		s.priorInputs = append(s.priorInputs, strings.Repeat("a", 60))
+	}
+	s.priorInputs = append(s.priorInputs, "recent launch")
+	p, err := s.decisionPrompt("visible")
+	if err != nil || len(p) > 8192 || !strings.Contains(p, "latest receipt") || !strings.Contains(p, "recent launch") {
+		t.Fatal("lost current progress", len(p), err)
+	}
+}

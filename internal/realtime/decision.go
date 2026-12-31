@@ -193,26 +193,37 @@ func (s *Session) decisionPrompt(read string) (string, error) {
 	}
 	prefix := instructions + "\nGoal: " + s.task.Goal + "\nEarlier turns, oldest first. Receipts confirm only delivery: "
 	suffix := "\n" + strings.TrimSpace(guide) + "\nLATEST SCREEN NOW: " + latest + "\n" + s.recent(read) + "\n" + ending
-	// Previous targets are historical evidence only. Never pass them to
-	// the reader, the locator, or the independent verifier.
-	for i := 0; i < len(s.priorInputs); i++ {
-		b, _ := json.Marshal(s.priorInputs[i:])
-		part := "Earlier inputs, effect unverified. Never replay: " + string(b) + "\n"
-		if len(prefix)+len(part)+len(suffix)+2 > 8192 {
-			continue
-		}
-		prefix = part + prefix
-		break
-	}
+	// Reserve space for recent outcomes first. Include only a contiguous
+	// suffix of earlier deliveries, never obsolete coordinates or raw text.
 	for i := 0; i <= len(s.history); i++ {
 		history := "[]"
 		if i < len(s.history) {
 			b, _ := json.Marshal(s.history[i:])
 			history = string(b)
 		}
-		if len(prefix)+len(history)+len(suffix) <= 8192 {
-			return prefix + history + suffix, nil
+		remaining := 8192 - len(prefix) - len(history) - len(suffix)
+		if remaining < 0 {
+			continue
 		}
+		const label = "Earlier inputs, effect unverified. Never replay: "
+		available := remaining - len(label) - 3
+		start := len(s.priorInputs)
+		for start > 0 {
+			entry, _ := json.Marshal(s.priorInputs[start-1])
+			if start < len(s.priorInputs) {
+				available--
+			}
+			available -= len(entry)
+			if available < 0 {
+				break
+			}
+			start--
+		}
+		if start < len(s.priorInputs) {
+			b, _ := json.Marshal(s.priorInputs[start:])
+			history += "\n" + label + string(b)
+		}
+		return prefix + history + suffix, nil
 	}
 	return "", ErrOutput
 }
