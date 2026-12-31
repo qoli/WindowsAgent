@@ -18,7 +18,7 @@ historical experiments. They are neither dependencies nor fallback options.
   writes one fixed guide plus an independently understandable visible
   completion condition. Follow the [authoring contract](../../.agents/skills/realtime-action-guide-authoring/SKILL.md).
   Guide authoring grants no permission to operate a live surface.
-- **Qwen4** reads the latest unmarked screen using the guide's first line.
+- **Qwen4** reads the latest unmarked screen using an optional first-line question.
   It uses the remaining instructions, its reading and limited retry history
   to choose one operation. For a click it locates the target from its own
   description and the same image. It checks effects and decides when to stop.
@@ -61,7 +61,7 @@ pull loop from the decision owner. One frame is pinned for inference and
 one latest sample is available for checks or the next decision. Normal
 motion never restarts a question. A revoked binding cancels the request,
 including a late successful reply. The stream provides receipt barriers
-and a terminal fresh check. These are scheduling primitives, with no
+and a fresh proof check. These are scheduling primitives, with no
 authority to choose or dispatch an operation.
 
 Duplex operation here means capture and delivery continue during generation
@@ -90,11 +90,10 @@ image history.
 
 The [Go session](../../internal/realtime/session.go) has one owner, one
 immutable goal and guide, and one independently understandable proof
-condition. The first line alone supplies the reading question. A decision
-receives the remaining instructions, current reading and up to four recent
-model readings, operations and delivery outcomes from this foreground
-epoch. Delivered input summaries can survive waits and transitions within
-the prompt budget. They describe delivery only. Old coordinates and raw
+condition. A single-line guide goes to the decision branch in full.
+Multiline guides reserve the first line for the visual question. The decision
+branch sees earlier readings, model actions and receipts across foregrounds
+within the available model context. Old coordinates and raw
 text input are excluded. Read, localization and proof stay isolated. Equal readings
 are a literal text comparison, never a claim about visual progress. Only
 the target description and original image reach the location branch.
@@ -121,11 +120,11 @@ the adapter has validated the result. An acceptance cannot advance
 the conversation. Evidence collection continues while the tool runs.
 
 A confirmed input, a wait or a veto each require a fresh observation.
-Scope and repeat vetoes are recorded as unsent. They spend a decision
+Scope and pointer-busy vetoes are recorded as unsent. They spend a decision
 without resetting the previous input or ending the episode on a veto count.
 A pre-write supersession discards the proposal. Missing, duplicated, mismatched or uncertain receipts stop
 the session without retry. An acknowledgement describes the command,
-leaving Qwen4 to check its effect. Handoff and verification end the
+leaving Qwen4 to check its effect. Handoff and successful verification end the
 conversation. See the [native replay scenarios](../../runtimes/qwen4-vision/README.md#conversation-acceptance).
 
 ## Execution and foreground changes
@@ -141,33 +140,17 @@ still includes startup, discarded work and proof.
 
 A pointer proposal needs a location on the decision image and a cursor
 and button preflight. A keyboard proposal skips localization. Both
-paths check the live Rule, request a fresh capture after preflight and
-check the latest available frame before dispatch. An in-flight pull
-begun before the refresh cannot supply that capture. Binding, geometry,
-ordering and guard age remain mandatory.
+paths use one post-preflight capture. Evidence enforces acquisition freshness.
+A foreground change invalidates pending input even if the original window
+returns. The next turn retains the task and prior observations.
 
-The [pixel comparison](../../internal/realtime/drift.go) records whole-screen
-and tile changes once on the preflight capture for diagnostics. Only a
-pointer proposal has a local target. Immediately before dispatch, compare
-the decision image to the latest frame within a 72 × 36 native-pixel box
-centered at the proposed point, clipped to the screen. Discard the unsent
-proposal if more than 3.8% of those pixels differ by at least 19 in any
-BGR channel. A stable neighborhood cannot prove object identity. A
-same-process keyboard focus change can also escape the binding checks.
-The model must check the effect on new evidence.
+The [pixel comparison](../../internal/realtime/drift.go) records whole-screen,
+tile and click-site changes as diagnostics. Neither a stable neighborhood
+nor a matching foreground can establish object identity or keyboard focus.
 
-Bind each dispatch to the current process. On foreground changes,
-revoke pending work and reset local retry history. Keep the goal, guide,
-delivered input context and remaining budgets. The visible primary screen continues
-to reach Qwen4 even when an unexpected window takes focus. No process
-list, PID, path or Rule version is part of the task scope. Check
-the current Rule and refresh the catalog before using a new binding for
-input. See the [episode contract](../../cmd/realtime-action/README.md#explicit-input-authorization).
-
-The [Windows adapter](../../internal/realtime/windows.go) checks live
-installation state, including the absence of a Rule for an unmatched
-executable. It binds the direct pointer or keyboard request to the observed process,
-validates the acceptance and polls the same invocation to completion.
+The [Windows adapter](../../internal/realtime/windows.go) binds direct
+pointer and keyboard requests to the observed process independently of
+installed Rule Actions. It validates the acceptance and polls the same invocation to completion.
 The typed receipt includes both the proposal and fresh guard identities.
 After a receipt, the next observation must start after that receipt.
 Waiting requires a new capture. An uncertain dispatch stops execution
@@ -179,9 +162,10 @@ through read-only observation before planning a new episode.
 
 ## Acceptance and limits
 
-After `DONE`, stop the producer and capture fresh evidence in the same
+After `DONE`, keep the producer active and request fresh evidence in the same
 foreground epoch. The same local Qwen4 model makes a separate judgment
 using the visible condition, newly encoded pixels and zero reused tokens.
+A negative or uncertain verdict returns to the model for reassessment while the episode remains active.
 Only a `YES` verdict after model completion
 can produce `accepted=true` in `assessment.json`. Keep execution traces,
 receipts and proof outside the checkout.
@@ -196,10 +180,9 @@ The Go CLI supports ordinary and modified left and right clicks, physical key pr
 chords, time-bounded holds, Unicode text, waiting, completion and handoff.
 See the [operation grammar and grants](../../cmd/realtime-action/README.md#explicit-input-authorization).
 Dragging, cross-turn key leases and persistent task memory remain open.
-Consecutive clicks of the same kind near the previous point count as
-repeats in one foreground epoch. Modified clicks must also match the button
-and ordered keys. Keyboard repeats require the same
-operation and arguments, including duration or exact text. Pixel bounds cannot
+Only a new Qwen4 decision can repeat an input. The guide owns retry strategy.
+The CLI supports optional operation grants and caller budgets. With input
+enabled, an omitted scope covers the visible desktop. Pixel bounds cannot
 guarantee object protection or a once-only semantic operation. Report any
 required capability gap before issuing an interactive guide.
 

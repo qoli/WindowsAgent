@@ -28,14 +28,23 @@ continues to own capture, foreground checks and literal input.
   },
   "scope": {},
   "limits": {
-    "decisions": 6, "actions": 0, "repeat": 1, "seconds": 60, "maxAgeMs": 1700
+    "decisions": 6, "actions": 0, "seconds": 60, "maxAgeMs": 1700
   }
 }
 ```
 
-The guide's first line is the reading question. The remaining lines are
-fixed decision instructions. The goal and guide together may use up to
-8192 bytes, the proof condition up to 7936 bytes and the file up to 64 KiB.
+The minimal document needs only the task.
+
+```json
+{"task":{"goal":"Open the menu","guide":"Find and open the menu. Confirm the result.","condition":"The menu is visible."}}
+```
+
+For a single line the operator receives the whole guide and the reader uses a
+general screen question. In a multiline guide the first line supplies a custom
+reading question and the rest goes to the operator. Live inference uses the
+native token context, including the image and output allowance. The episode
+file can contain up to 64 KiB. The offline check cannot predict the size of a
+future reading.
 Use exact field names and omit unused optional constraints. Duplicate,
 unknown, null and incomplete fields are errors.
 
@@ -104,14 +113,18 @@ the same guide, delivered input history and remaining budgets. Each input
 is still bound to the foreground observed for that decision.
 
 Old documents containing `scope.foregrounds` fail strict decoding. Review
-the screen-wide scope and remove that field before using them. A display change can rebind
-full-screen and keyboard tasks. Fixed pixel regions still require the same
-display geometry. The adapter checks live Rule state before inputs and
-refreshes the catalog on the first input of a matched foreground epoch.
+the screen-wide scope and remove that field before using them. New display geometry does not interrupt observation.
+Explicit rectangles still refer to physical pixels within the current frame.
 
-Use `--enable-input` on both commands only for an authorized interactive
-task. Set a positive `actions` budget and list each allowed input in
-`operations`. A pointer grant requires exactly one of `region` and
+Without `--enable-input` an omitted scope is read-only and needs no input
+origin. **With `--enable-input`, omitting scope enables all existing direct
+keyboard and pointer operations across the visible desktop.** Use this only
+when that scope matches the authorized task. A mistaken model action can
+affect any foreground window. The guide describes intent and cannot enforce
+a forbidden region, key or text value. An explicit scope narrows access,
+including during recovery. An empty scope grants nothing.
+For an explicit scope, list each allowed input in `operations`.
+A pointer grant requires exactly one of `region` and
 `"fullScreen": true`. A keyboard grant requires `keyboard`. Keyboard-only
 episodes omit pointer bounds. An isolated test panel could use this mixed
 scope in place of the read-only scope.
@@ -147,14 +160,14 @@ are independent examples for that scope.
 | `TEXT "Hello 世界"` | Type one JSON-quoted string as Unicode |
 | `WAIT`, `DONE`, `HANDOFF` | Take a new observation, request fresh proof, or stop |
 
-- Grant each operation separately. A single key grants no chords or holds.
+- In an explicit scope grant each operation separately. A single key grants no chords or holds.
   Use exact [Windows key names](../../docs/design/windows-action-runtime.md#direct-keyboard-operations).
   A chord contains 2–8 distinct virtual keys. A hold contains 1–8 and has
   its own `maxMs` from 1 to 30000. Order matters. To allow
   `HOLD 800 Key_LeftShift Key_W`, add
   `{"keys":["Key_LeftShift","Key_W"],"maxMs":800}` to `holds`.
   The model cannot hold a key across decisions. The host owns release.
-- `MODCLICK` requires a pointer region or authorized full screen and its
+- In an explicit scope `MODCLICK` requires a pointer region or authorized full screen and its
   own `modifiedClicks` list. Each entry grants exactly one button and one
   ordered list of 1–8 distinct physical modifiers. Use `LEFT` or `RIGHT`
   and the left or right Control, Shift, Alt or Win keys. Join multiple
@@ -178,39 +191,21 @@ are independent examples for that scope.
   Set `maxTextChars` to 1–256 Unicode scalars. Control characters and
   line separators are rejected. A truncated reply is never dispatched.
   Read, decide and locate each start with a fixed 256-token limit. Use short strings.
-- Each assembled prompt must fit 8192 bytes, including the command menu,
-  reading and context. Leave room for actual answers.
-  Use `--check` to validate the complete scope. Input grants follow the
-  visible screen across applications. A rectangle cannot restrict the keyboard focus
-  within a process. Never enter credentials or other secrets.
-- Bounds include the left and top edges and exclude right and bottom.
-  Only use `fullScreen`
-  with explicit whole-screen authority. An optional `motionRegion` must be
-  disjoint from the input rectangle and irrelevant in every application.
-  It suppresses the tile diagnostic for changes confined to that area.
-  It never crops the model input or changes dispatch eligibility.
-- Set a positive decision budget, a nonnegative input budget, a positive `repeat` limit for
-  consecutive nearby clicks of the same type (including the button and
-  ordered modifier list) or identical keyboard
-  commands, a positive duration in seconds and 1–5000 ms
-  for the guard age. The clock includes model startup and proof. Leave a
-  decision after the final possible input. Scope and repeat vetoes reject only
-  that proposal and require a fresh observation before replanning.
-  The Harness cannot substitute an operation or its arguments.
-  The decision prompt lists only granted operations. For read-only tasks,
-  after the final input and on the final decision, it offers only WAIT,
-  HANDOFF and DONE. Dispatch still enforces the configured limits.
-  An interrupted read costs time only. Malformed or truncated model
-  replies trigger a new observation without increasing the limit. A busy Rule vetoes
-  the proposed input. An expired guard discards the unsent proposal.
-  Nearby clicks with different descriptions and different coordinates
-  count separately. Descriptions cannot establish object identity. A parsed decision counts even if
-  its target later moves or the action is vetoed.
-- The adapter checks the Rule, requests a fresh guard and checks the
-  latest binding and age before sending. A digest change in `guard` and
-  the global and tile flags in `input.prepared.sceneDrift` are diagnostic.
-  [Local drift](../../docs/design/realtime-action.md#execution-and-foreground-changes)
-  at the proposed point causes `target.changed` and an unsent discard.
+- `limits` is optional. Omit `actions`, `decisions` or `seconds` for no
+  corresponding episode quota. Explicit zero actions means read-only.
+  A deadline includes model startup and proof. Without a deadline or decision
+  quota the episode may run until stopped, including on repeated bad replies.
+  Evidence accepts `maxAgeMs` of 1–5000 ms and uses 5000 when omitted.
+  The legacy `repeat` field is ignored. A new model decision may repeat an
+  input. A parsed decision counts even if vetoed. A failed read does not.
+  The final decision may send input but cannot establish success by itself.
+- Both pointer and keyboard operations use one fresh pre-dispatch frame.
+  Direct inputs use the foreground identity and need no Rule catalog.
+  A held mouse button blocks that proposal and returns control to the model.
+  Screen, tile and target changes are diagnostic. A moving target can cause
+  a misclick within the same foreground. Qwen4 checks the next observation.
+  Explicit bounds exclude right and bottom edges. `motionRegion` affects only
+  diagnostics. Never enter credentials or secrets.
   Keyboard input has no target pixel check. The foreground binding cannot
   guarantee focus within the application. A 60 ms click uses
   `windows/direct-pointer-input` after a cursor and released-button check.
@@ -239,6 +234,9 @@ typed content. Keep all artifacts private.
 taken after `DONE`. The verification prompt contains only the visible
 condition with the new image, without previous decisions or cached image
 state. Both reads use the same model and can share a visual mistake.
+A NO or UNKNOWN returns feedback to Qwen4 on the same stream if another
+decision is available. The latest proof replaces `proof.png`. Each attempt
+is recorded in the journal.
 
 The terminal JSON line summarizes `assessment.json`. Require a zero exit
 status and `accepted=true`. A `proof_contradicted` or `proof_unknown` result, a handoff,
