@@ -8,6 +8,8 @@
 
 ## 核對每種命令的授權
 
+若已授權整個可見桌面的鍵鼠操作，使用 `--enable-input` 並省略 `scope`，由 Qwen4 自選操作。以下說明需要限制操作時的選填設定。
+
 `scope.operations` 選擇種類，`scope.keyboard` 限定獨立鍵盤操作，`scope.modifiedClicks` 限定修飾鍵點擊。各項獨立授權。由 Harness 先核對 PC 的實體鍵名、鍵盤配置和重映射，把最終鍵名寫入指南及授權。Qwen4 不再換鍵，Windows 依序送出原鍵。完整格式見[執行器的輸入授權](../../../../cmd/realtime-action/README.md#explicit-input-authorization)。
 
 | Qwen4 可選的一步 | Harness 能限制什麼 | 指南還要說清楚什麼 |
