@@ -6,7 +6,9 @@
 
 只有眼前的任務需要現場能力時才啟動。玩家已提供足夠的資料、已接手遊玩、開發還在離線準備或尚未到驗收時間時，不預啟動子代理。主線可以先把交接內容準備好。
 
-同一操作任務先找已接手的子代理。運行中用 `collaboration.send_message` 傳入修正，閒置或已完成時用 `collaboration.followup_task` 交付下一階段。需要新的操作者時使用 `collaboration.spawn_agent`，取描述該階段的 `task_name`，用 `fork_turns: "none"`。省略 `model` 和 `reasoning_effort`，除非玩家明確指定。子代理不可用就交代限制，不擅自更換操作者。
+**操作子代理不限模型，推理強度固定為中等。** 使用 `collaboration.spawn_agent` 時，取描述該階段的 `task_name`，明確傳入 `fork_turns: "none"` 和 `reasoning_effort: "medium"`。玩家未指定模型時省略 `model`。此設定只適用於操作子代理。
+
+同一任務優先沿用已確認為 `medium` 的操作者。運行中用 `collaboration.send_message` 傳入修正，閒置或已完成時用 `collaboration.followup_task` 交付下一階段。這兩個工具不能調整推理強度。若原操作者的強度不符或無法確認，先依[釋放操作權](#釋放操作權)完成交接，仍需現場操作時才建立符合設定的子代理。子代理不可用就交代限制，不擅自改用其他強度。
 
 交接訊息要讓對方無需主線完整歷史就能執行。只帶這次需要的資訊。
 

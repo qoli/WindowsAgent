@@ -173,6 +173,9 @@ func TestMixedOriginsAreAlwaysComparisonOnly(t *testing.T) {
 		if !card.Notice || card.appraisal.SelectedRequestID != "" || card.appraisal.ComparisonOnlyID == "" || !strings.Contains(card.Price, "同效果參考") || !strings.Contains(card.Note, "工藝、破裂、符文") || !strings.Contains(card.Note, "不納入估值") {
 			t.Fatal(card)
 		}
+		if label := card.appraisal.comparisonLabel(card.appraisal.displayRows()[0]); label != "同效果參考" || !strings.HasPrefix(card.Price, label) {
+			t.Fatal("expanded reference disagrees with compact card", label, card.Price)
+		}
 		for _, r := range card.appraisal.Rounds {
 			if !r.ComparisonOnly || r.MedianD != 0 || len(r.Versions) == 0 || r.Versions[0].Capped || r.Versions[0].Ceiling != 0 || r.Price != second.Price {
 				t.Fatal("leaked band", r)
@@ -193,6 +196,14 @@ func TestMixedOriginsAreAlwaysComparisonOnly(t *testing.T) {
 	if !m.ComparisonOnly || m.MedianD != 0 || !card.Notice || !strings.Contains(card.Note, "可能來自符文") || strings.Contains(card.Note, "掛單含") || card.appraisal.SelectedRequestID != "" {
 		t.Fatal("a collision neither confirms origin nor supports valuation", m, card)
 	}
+	if label := card.appraisal.comparisonLabel(m); label != "同效果參考" || !strings.HasPrefix(card.Price, label) {
+		t.Fatal("possible rune displayed as a relaxed comparison", label)
+	}
+	partial := *card.appraisal
+	partial.FullFilterCount++
+	if label := partial.comparisonLabel(m); label != "寬鬆參考" {
+		t.Fatal("a removed condition still needs a relaxed label", label)
+	}
 	maybe.Effects = map[string]string{"x7": "cf"}
 	if maybe.valid(true) {
 		t.Fatal("claimed rune without authorized source")
@@ -211,6 +222,21 @@ func TestVisiblePriceCacheScope(t *testing.T) {
 			if old == visibleDigest(source, rarity, []byte("evidence")) {
 				t.Fatal("revived single-domain quote")
 			}
+		}
+	}
+}
+
+func TestVisibleTitleDoesNotRepeatAMagicBase(t *testing.T) {
+	for _, name := range []string{"守護者的紫晶戒指", "紫晶戒指 智者之", "靈巧的紫晶戒指 智者之"} {
+		m := Item{Name: name, Base: "紫晶戒指", Rarity: "magic"}
+		if m.title() != name {
+			t.Fatal(m.title())
+		}
+	}
+	for _, rarity := range []string{"unique", "rare", "magic"} {
+		m := Item{Name: "測試", Base: "紫晶戒指", Rarity: rarity}
+		if m.title() != "測試  ·  紫晶戒指" {
+			t.Fatal(m.title())
 		}
 	}
 }

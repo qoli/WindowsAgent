@@ -233,6 +233,19 @@ func (r appraisalRound) prefer(best *appraisalRound) bool {
 		len(r.Filters) == len(best.Filters) && r.depthTier() > best.depthTier()
 }
 
+// The full card and the compact notification must give the same reason
+// for a reference. A source conflict does not itself relax any filter.
+func (v appraisalView) comparisonLabel(r appraisalRound) string {
+	if r.Role != "reference" && len(r.Filters) >= v.FullFilterCount {
+		for _, seen := range v.Rounds {
+			if seen.Special != "" || seen.PossibleRune {
+				return "同效果參考"
+			}
+		}
+	}
+	return r.referenceLabel()
+}
+
 func (r appraisalRound) referenceLabel() string {
 	if r.Role != "reference" {
 		return "寬鬆參考"
@@ -352,10 +365,7 @@ func (v appraisalView) card(it Item, progress, reference string) Card {
 		if special != "" || possibleRune {
 			v.ComparisonOnlyID = chosen.RequestID
 			c.Notice = true
-			label := "同效果參考"
-			if chosen.Role == "reference" || len(chosen.Filters) < v.FullFilterCount {
-				label = chosen.referenceLabel()
-			}
+			label := v.comparisonLabel(*chosen)
 			c.Price, c.Detail = label+"  ·  "+chosen.Price, chosen.Detail
 			if special == "" {
 				c.Note = "數值可能來自符文  ·  不納入估值"

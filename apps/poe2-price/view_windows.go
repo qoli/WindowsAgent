@@ -416,7 +416,7 @@ func (c canvas) drawAppraisal(card Card) {
 			label = "主參考"
 			labelColor, priceColor = 0xf5d49c, 0xfff3da
 		} else if r.RequestID == v.ComparisonOnlyID {
-			label = r.referenceLabel()
+			label = v.comparisonLabel(r)
 			labelColor = 0xdec69e
 		} else if !row.quoted {
 			priceColor = 0xc6c3bd

@@ -49,6 +49,22 @@ It never closes a shop or sells anything. Stop if the farewell was already
 attempted or its outcome is uncertain. Never replay a sale or CLOSE.
 Never follow a failed or uncertain close with the close-vendor alias.
 
+### F9 from Ange’s controller dialogue
+
+For an authorized F9 listing task, retain the original dialogue as task
+evidence. Require fresh matched foreground, the name 安潔 and the
+管理商店 option, exclusive control and an empty hand. If that controller
+dialogue is still open and no close has been sent, dispatch one
+foreground-bound Escape to dismiss it. This is the initial close only.
+If already closed, skip Escape. Stop on ambiguous identity, pending or
+uncertain input, foreground change or player intervention. Never resend.
+
+Confirm HUD on fresh evidence, then use poe2/ensure-keyboard-ui and
+verify keyboard HUD. For shop inspection from there, use poe2/merchant-route
+with {"mode":"SHOP","visibleContent":true}. Only read listings after
+verified shop entry. Missing shop data before entry says nothing about
+dialogue dismissal. MANAGE requires an open keyboard dialogue.
+
 Only observe-ui is read-only. Other commands can send keys, click a label
 or move the pointer. None copy or move items. Never substitute Escape,
 arrows, coordinates or a different Action on failure. Retain the invocation

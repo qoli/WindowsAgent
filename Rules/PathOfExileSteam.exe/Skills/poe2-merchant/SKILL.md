@@ -45,6 +45,17 @@ The editor may switch currency once. If the option is absent, ambiguous
 or outside the visible menu, stop. Every entered prefix must verify.
 Keep each resolved price fixed throughout the operation.
 
+## F9 task selection
+
+The original controller dialogue showing 安潔 and 管理商店 selects the
+authorized listing task even after dismissal. Follow the [UI handoff](../poe2-ui/SKILL.md#f9-from-anges-controller-dialogue)
+for one initial close, fresh HUD evidence and keyboard mode. This uses
+existing controls. No controller listing flow or deployment is needed.
+For inspection, enter via SHOP and verify the shop before reading listings.
+Missing data before entry never authorizes another Escape. Stop on a
+different NPC, pending input or player interference. Keep the original
+price and item authorization boundaries.
+
 ## From stash to verified HUD
 
 Start merchant-sell directly from idle keyboard HUD. Never pre-open the
