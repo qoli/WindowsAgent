@@ -192,8 +192,17 @@ func TestRestartRebindsWithoutRetargetingProposal(t *testing.T) {
 			t.Fatal("old proposal survived restart")
 		}
 		fresh.ForegroundPath = `C:\Elsewhere\Fixture.exe`
-		if b.observe(fresh.Header) != ErrBinding {
-			t.Fatal("accepted changed executable path")
+		if b.observe(fresh.Header) != nil {
+			t.Fatal("implicitly pinned path")
 		}
+	}
+}
+
+func TestExplicitPathStillBinds(t *testing.T) {
+	c := fixtureConfig()
+	c.Scope.Foregrounds[0].Path = "C:\\Pinned\\Fixture.exe"
+	b := bindings{scope: c.Scope}
+	if b.observe(fixtureSample(1, 1, nil).Header) != ErrBinding {
+		t.Fatal("ignored explicit path")
 	}
 }

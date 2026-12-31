@@ -129,7 +129,6 @@ func identity(h evidencepull.Header) foreground.Identity {
 }
 
 type binding struct {
-	Path                     string
 	Status, Rule, Generation string
 }
 
@@ -139,7 +138,7 @@ type display struct {
 	hdr           bool
 }
 
-// Keep path and Rule continuity across foreground epochs. A PID belongs
+// Keep Rule continuity across foreground epochs. A PID belongs
 // to the current epoch and dispatch unless the caller explicitly pins it.
 type bindings struct {
 	scope   Scope
@@ -176,7 +175,7 @@ func (b *bindings) observe(h evidencepull.Header) error {
 		s.RuleStatus == "matched" && strings.EqualFold(s.RuleID, h.ForegroundExecutable) && ruleinventory.ValidHash(s.Generation)) {
 		return ErrBinding
 	}
-	now := binding{h.ForegroundPath, s.RuleStatus, s.RuleID, s.Generation}
+	now := binding{s.RuleStatus, s.RuleID, s.Generation}
 	if b.seen == nil {
 		b.seen = make(map[string]binding)
 	}
