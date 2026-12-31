@@ -39,7 +39,7 @@ func TestScopeRejectsAmbiguousGrants(t *testing.T) {
 		func(c *Config) { c.Limits.Actions = 0 }, func(c *Config) { c.Scope.Operations = nil },
 		func(c *Config) { c.Scope.Operations = []Operation{Done} }, func(c *Config) { c.Scope.Operations = []Operation{Click, Click} },
 		func(c *Config) { c.Scope.Region = nil }, func(c *Config) { c.Scope.Motion.Left = -1 },
-		func(c *Config) { c.Limits.Decisions = -1 }, func(c *Config) { c.Limits.MaxAgeMS = 0 },
+		func(c *Config) { c.Limits.Decisions = -1 }, func(c *Config) { c.Limits.MaxAgeMS = -1 },
 	} {
 		c := fixtureConfig()
 		mutate(&c)

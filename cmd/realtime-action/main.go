@@ -49,11 +49,10 @@ func exactDocument(data []byte, c realtime.Config) bool {
 		}
 	}
 	if limits, ok := supplied["limits"].(map[string]any); ok {
-		if _, present := limits["seconds"]; !present {
-			limits["seconds"] = float64(0)
-		}
-		if _, present := limits["decisions"]; !present {
-			limits["decisions"] = float64(0)
+		for _, key := range []string{"seconds", "decisions", "maxAgeMs"} {
+			if _, ok := limits[key]; !ok {
+				limits[key] = float64(0)
+			}
 		}
 	}
 	return reflect.DeepEqual(supplied, want)

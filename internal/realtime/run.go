@@ -61,6 +61,9 @@ func Run(ctx context.Context, cfg Config, rt Runtime, j *Journal) (Assessment, e
 	if rt.Plan == nil || rt.Peer == nil || rt.RunID == "" || !videocapture.ValidFPS(rt.FPS) || j == nil {
 		return a, ErrTask
 	}
+	if cfg.Limits.MaxAgeMS == 0 {
+		cfg.Limits.MaxAgeMS = 5000
+	} // Largest age supported by Evidence.
 	cfg.Scope = fixedScope(cfg.Scope)
 	start := time.Now()
 	if cfg.Limits.Seconds > 0 {
