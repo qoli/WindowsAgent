@@ -128,17 +128,30 @@ conversation. See the [native replay scenarios](../../runtimes/qwen4-vision/READ
 ## Execution and foreground changes
 
 The producer continues to pull frames during inference and input.
-The [episode loop](../../internal/realtime/episode.go) checks the newest
-frame at complete reply boundaries. A pointer proposal needs a location
-on the decision image and a cursor and button preflight. A keyboard
-proposal goes directly from the decision to the guard. Both paths check
-the live Rule state and request a fresh capture for identity, geometry
-and scene checks. Clicks also check the target neighborhood. An in-flight
-pull begun before that request cannot supply the fresh guard. The last
-check before sending also considers any newer frame. A disjoint decorative
-motion region can be declared only when irrelevant in every authorized
-program. Pixel checks detect stale proposals.
-They cannot establish semantic progress.
+The [episode loop](../../internal/realtime/episode.go) keeps the original
+image pinned through Read, Decide and optional Locate. Each boundary
+checks cancellation and binding revocation. Background animation does
+not interrupt a question or prevent the next one. A parsed decision
+spends one decision even if the proposal is later discarded or vetoed.
+A rebind before Decide only spends elapsed time. The episode deadline
+still includes startup, discarded work and proof.
+
+A pointer proposal needs a location on the decision image and a cursor
+and button preflight. A keyboard proposal skips localization. Both
+paths check the live Rule, request a fresh capture after preflight and
+check the latest available frame before dispatch. An in-flight pull
+begun before the refresh cannot supply that capture. Binding, geometry,
+ordering and guard age remain mandatory.
+
+The [pixel comparison](../../internal/realtime/drift.go) records whole-screen
+and tile changes once on the preflight capture for diagnostics. Only a
+pointer proposal has a local target. Immediately before dispatch, compare
+the decision image to the latest frame within a 72 × 36 native-pixel box
+centered at the proposed point, clipped to the screen. Discard the unsent
+proposal if more than 3.8% of those pixels differ by at least 19 in any
+BGR channel. A stable neighborhood cannot prove object identity. A
+same-process keyboard focus change can also escape the binding checks.
+The model must check the effect on new evidence.
 
 Bind each authorized executable to its process, path and Rule state,
 including generation when matched. An observed transition starts a new

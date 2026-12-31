@@ -38,14 +38,22 @@ func replayPixels(t *testing.T, path string, width, height int) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := make([]byte, 4*cfg.Width*cfg.Height)
-	for y := range cfg.Height {
-		for x := range cfg.Width {
+	return opaquePixels(t, img, width, height)
+}
+
+func opaquePixels(t *testing.T, img image.Image, width, height int) []byte {
+	t.Helper()
+	if img.Bounds() != image.Rect(0, 0, width, height) {
+		t.Fatal("invalid fixture dimensions")
+	}
+	b := make([]byte, 4*width*height)
+	for y := range height {
+		for x := range width {
 			r, g, blue, a := img.At(x, y).RGBA()
 			if a != 65535 {
 				t.Fatal("expected opaque fixture")
 			}
-			i := ((cfg.Height-1-y)*cfg.Width + x) * 4
+			i := ((height-1-y)*width + x) * 4
 			b[i], b[i+1], b[i+2], b[i+3] = byte(blue>>8), byte(g>>8), byte(r>>8), 255
 		}
 	}

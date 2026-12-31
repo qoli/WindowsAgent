@@ -65,7 +65,7 @@ func TestEpisodeKeyLimitsAndBarriers(t *testing.T) {
 			case "last decision":
 				e.config.Limits.Decisions = 1
 			case "superseded":
-				f.guardChange = true
+				f.revoke = true
 			case "preflight":
 				h.failure = ErrBinding
 			}

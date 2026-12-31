@@ -186,17 +186,24 @@ are independent examples for that scope.
   Only use `fullScreen`
   with explicit whole-screen authority. An optional `motionRegion` must be
   disjoint from the input rectangle and irrelevant in every application.
-  It can exempt small changes confined to that area. It never crops the
-  model input or exempts whole-scene and target-local checks.
-- Set 1–40 decision attempts, 0–20 actions, a positive `repeat` limit for
+  It suppresses the tile diagnostic for changes confined to that area.
+  It never crops the model input or changes dispatch eligibility.
+- Set 1–40 parsed decisions, 0–20 actions, a positive `repeat` limit for
   consecutive nearby clicks of the same type (including the button and
   ordered modifier list) or identical keyboard
   commands, 1–900 seconds and 1–5000 ms
   for the guard age. The clock includes model startup and proof. Leave a
   decision after the final possible input. Two disallowed proposals stop
   the loop. The Harness cannot substitute an operation or its arguments.
-- The adapter checks the Rule, requests a fresh guard, then checks newer
-  pixels before sending the command. A 60 ms click uses
+  An interrupted read costs time only. A parsed decision counts even if
+  its target later moves or the action is vetoed.
+- The adapter checks the Rule, requests a fresh guard and checks the
+  latest binding and age before sending. A digest change in `guard` and
+  the global and tile flags in `input.prepared.sceneDrift` are diagnostic.
+  [Local drift](../../docs/design/realtime-action.md#execution-and-foreground-changes)
+  at the proposed point causes `target.changed` and an unsent discard.
+  Keyboard input has no target pixel check. The foreground binding cannot
+  guarantee focus within the application. A 60 ms click uses
   `windows/direct-pointer-input` after a cursor and released-button check.
   A [modified click](../../docs/design/windows-action-runtime.md#modified-clicks)
   is one action with one invocation and receipt. It requires ordered scan
@@ -228,6 +235,28 @@ The terminal JSON line summarizes `assessment.json`. Require a zero exit
 status and `accepted=true`. A `NO` or `UNKNOWN` after `model_done`, a handoff,
 a budget stop, or a failed cleanup cannot pass. The Harness does not release
 the PC recording itself. Dragging and cross-turn key holds are unavailable.
+
+## Offline still-pair regression
+
+With the private worker configuration above, set `QWEN4_STILL_DIR` to a
+private folder containing two distinct opaque 2560×1440 PNG or JPEG
+files named `first` and `second` and a `task.json` with just `goal`,
+`guide` and `condition`. Choose an independently visible condition true
+in both pictures. The fixture replaces the first still during inference,
+requires one decision on the first and independent proof on the second,
+and provides only a loopback catalog. No Windows host is involved.
+
+```sh
+QWEN4_NATIVE_ACCEPTANCE=1 go test -count=1 -run '^TestNativeReadOnlyStillPair$' ./internal/evidencehttp
+```
+
+On 2027-01-01 the same two archived game HUD captures and short read-only
+guide exhausted one decision with one discard on the old loop at
+`0111fad4`. The revised loop reached `DONE` and independent `YES` in
+four runs with zero inputs.
+An earlier, longer reading prompt hit the output limit and was excluded
+from both sides of the comparison. These repeats exercise a single pair.
+They do not measure click accuracy or live gameplay success.
 
 ## Signed-in Windows acceptance
 

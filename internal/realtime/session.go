@@ -135,8 +135,8 @@ func (s *Session) pin(p *evidencereader.Sample) error {
 }
 
 // Next runs at most one read, one decision and (for a pointer request)
-// one location. A transient rebind consumes a turn just like any other
-// model work. A failed model or protocol cannot be retried here.
+// one location. A rebind can end a turn before Decide. Only a parsed decision
+// reaches the Decide boundary. Model and protocol failures are terminal.
 func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) {
 	if s.terminal {
 		return t, ErrClosed

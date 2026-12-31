@@ -102,31 +102,67 @@ func TestNativeDrift(t *testing.T) {
 		}
 	}
 	paint(b, 15, 15, 3, 3, 61)
-	if !changed(a, b, point, nil) || changed(a, b, point, motion) || !changed(a, b, &Point{20, 20}, motion) {
+	if !sceneDiagnostics(a, b, nil).Tile || sceneDiagnostics(a, b, motion).Tile || targetChanged(a, b, *point) {
 		t.Fatal("glyph spanning four tile corners or motion exemption")
 	}
 	paint(b, 200, 200, 1, 1, 1)
-	if !changed(a, b, point, motion) {
+	if !sceneDiagnostics(a, b, motion).Tile {
 		t.Fatal("exempted motion outside declared rectangle")
 	}
 	clear(b.Pixels)
+	// At the screen edge the denominator must use the clipped 36x18 box.
+	paint(b, 0, 0, 6, 4, 19)
+	if targetChanged(a, b, Point{}) {
+		t.Fatal("24 pixels below clipped threshold")
+	}
+	paint(b, 6, 0, 1, 1, 19)
+	if !targetChanged(a, b, Point{}) {
+		t.Fatal("25 pixels above clipped threshold")
+	}
+	clear(b.Pixels)
 	paint(b, 483, 249, 20, 6, 19)
-	if !changed(a, b, point, nil) || changed(a, b, nil, nil) {
+	if !targetChanged(a, b, *point) || sceneDiagnostics(a, b, nil).Global {
 		t.Fatal("target-local threshold")
 	}
 	clear(b.Pixels)
 	paint(b, 10, 10, 80, 80, 20)
-	if !changed(a, b, point, motion) {
+	if !sceneDiagnostics(a, b, motion).Global || targetChanged(a, b, *point) {
 		t.Fatal("global change exempted")
 	}
 	clear(b.Pixels)
 	paint(b, 31, 31, 2, 4, 255)
-	if changed(a, b, nil, nil) {
+	if sceneDiagnostics(a, b, nil).Tile {
 		t.Fatal("sub-threshold glyph")
 	}
 	b.SHA256 = a.SHA256
 	close(binding)
-	if !changed(a, b, nil, nil) {
+	if compareBinding(a, b) != ErrSuperseded {
 		t.Fatal("revoked binding survived identical pixels")
+	}
+}
+
+func TestGuardIdentitySurvivesDiagnosticOnlyDrift(t *testing.T) {
+	binding := make(chan struct{})
+	a := fixtureSample(5, 1, binding)
+	a.Pixels = make([]byte, 4*a.Width*a.Height)
+	for _, tc := range []struct {
+		name   string
+		mutate func(*evidencereader.Sample)
+		want   error
+	}{
+		{"reader", func(b *evidencereader.Sample) { b.ReaderID += "x" }, ErrFrame},
+		{"run", func(b *evidencereader.Sample) { b.RunID += "x" }, ErrFrame},
+		{"epoch", func(b *evidencereader.Sample) { b.Source.Epoch++ }, ErrFrame},
+		{"size", func(b *evidencereader.Sample) { b.Width-- }, ErrFrame},
+		{"truncated", func(b *evidencereader.Sample) { b.Pixels = b.Pixels[:1] }, ErrFrame},
+		{"older", func(b *evidencereader.Sample) { b.Sequence = 4 }, ErrFrame},
+		{"replacement", func(b *evidencereader.Sample) { b.Invalid = make(chan struct{}) }, ErrSuperseded},
+	} {
+		b := fixtureSample(6, 1, binding)
+		b.Pixels = a.Pixels
+		tc.mutate(b)
+		if err := compareBinding(a, b); err != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, err, tc.want)
+		}
 	}
 }

@@ -24,6 +24,8 @@ type fakeLive struct {
 	pixels      []byte
 	digest      string
 	guardChange bool
+	revoke      bool
+	nextPixels  []byte
 	expired     bool
 }
 
@@ -43,14 +45,28 @@ func (f *fakeLive) Begin(ctx context.Context, after uint64) (*evidencereader.Sam
 }
 func (f *fakeLive) Latest(ctx context.Context, after uint64) (*evidencereader.Sample, error) {
 	p, err := f.synthetic.Latest(ctx, after)
-	return f.frame(p), err
+	f.frame(p)
+	if f.nextPixels != nil {
+		p.Pixels = f.nextPixels
+		p.SHA256 = fmt.Sprintf("%x", sha256.Sum256(p.Pixels))
+	}
+	return p, err
 }
 func (f *fakeLive) Refresh(ctx context.Context, after uint64) (*evidencereader.Sample, error) {
 	p, err := f.Latest(ctx, after)
 	if f.guardChange {
-		p.Pixels = make([]byte, len(f.pixels))
-		p.SHA256 = strings.Repeat("f", 64)
+		// A small change at the click site after Refresh, before dispatch.
+		f.nextPixels = append([]byte(nil), f.pixels...)
+		for y := 245; y < 255; y++ {
+			i := 4 * (y*1000 + 495)
+			clear(f.nextPixels[i : i+10*4])
+		}
 		f.guardChange = false
+	}
+	if f.revoke {
+		f.revoke = false
+		close(f.invalid)
+		f.invalid = nil
 	}
 	return p, err
 }
@@ -186,7 +202,7 @@ func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
 			if err := e.run(context.Background()); !errors.Is(err, want) || h.calls != calls || e.result.Accepted {
 				t.Fatalf("got %v, calls %d, %+v", err, h.calls, e.result)
 			}
-			if mode == "superseded" && (e.result.Discarded != 1 || e.result.End != "handoff") {
+			if mode == "superseded" && (e.result.Discarded != 1 || e.result.Decisions != 2 || e.result.End != "handoff") {
 				t.Fatal("did not replan")
 			}
 			if mode == "verdict" && e.result.Proof.Verdict != "NO" {
@@ -223,5 +239,40 @@ func TestJournalStorageAndStop(t *testing.T) {
 	}
 	if err := e.run(ctx); !errors.Is(err, context.Canceled) || h.calls != 0 {
 		t.Fatal("ignored STOP", err)
+	}
+}
+
+// A changing background cannot consume a read or suppress the model's choice.
+func TestEpisodeAnimatedBackground(t *testing.T) {
+	for _, keyboard := range []bool{false, true} {
+		e, f, h := episodeFixture(t, "ready", "CLICK label", "500,500", "done", "DONE")
+		if keyboard {
+			e.config = keysConfig()
+			f.answers = []string{"ready", "PRESS Key_9", "done", "DONE"}
+		}
+		e.config.Limits.Decisions = 2
+		f.nextPixels = append([]byte(nil), f.pixels...)
+		clear(f.nextPixels[:1000*40*4])
+		if err := e.run(context.Background()); err != nil || h.calls != 1 || e.result.Decisions != 2 || e.result.Discarded != 0 || e.result.End != "model_done" {
+			t.Fatalf("keyboard=%v err=%v result=%+v", keyboard, err, e.result)
+		}
+		data, err := os.ReadFile(filepath.Join(e.log.root, "events.jsonl"))
+		if err != nil || !strings.Contains(string(data), `"sceneDrift":{"global":true,"tile":true}`) {
+			t.Fatal("missing background diagnostics", err)
+		}
+	}
+}
+
+func TestDiscardBeforeDecisionDoesNotSpendBudget(t *testing.T) {
+	e, f, h := episodeFixture(t, "old", "new", "HANDOFF")
+	e.config.Limits.Decisions = 1
+	f.corrupt = func(r *qwen4.Result) {
+		f.corrupt = nil
+		close(f.invalid)
+		f.invalid = nil
+		f.epoch++
+	}
+	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.Decisions != 1 || e.result.Discarded != 1 || e.result.End != "handoff" {
+		t.Fatalf("err=%v result=%+v", err, e.result)
 	}
 }

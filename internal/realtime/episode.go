@@ -72,7 +72,14 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 	if err := e.check(ctx); err != nil {
 		return err
 	}
-	if stage == Decide {
+	// Session.Next checks revocation at every boundary. Read and
+	// pointer Decide continue using the pinned image until input is ready.
+	switch stage {
+	case Read:
+		return nil
+	case Decide:
+		// Count parsed decisions, including proposals later vetoed.
+		e.result.Decisions++
 		if !a.Op.input() {
 			return nil
 		}
@@ -80,32 +87,29 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 		if e.result.Inputs >= e.config.Limits.Actions || e.result.Decisions >= e.config.Limits.Decisions {
 			return ErrBudget
 		}
+		if a.Op.Pointer() {
+			return nil
+		}
+	case Locate:
+		// A pointer decision now has its coordinates.
+	default:
+		return ErrOutput
 	}
-	after := uint64(0)
-	var point *Point
-	finalInput := stage == Locate || stage == Decide && a.Op.Keyboard()
-	if finalInput {
-		after = p.Sequence
-		point = a.Op.point(a.Point)
-	}
-	g, err := e.stream.Latest(ctx, after)
+	g, err := e.stream.Latest(ctx, p.Sequence)
 	if err != nil {
 		return err
 	}
 	if err = e.checkFrame(g); err != nil {
 		return err
 	}
-	stale := changed(p, g, point, e.config.Scope.Motion)
-	if err = e.log.Record("guard", map[string]any{"proposal": a.ID, "stage": stage, "frame": reference(g.Header), "ageMs": g.Age().Milliseconds(), "changed": stale}); err != nil {
+	if err = compareBinding(p, g); err != nil {
 		return err
 	}
-	if stale {
-		return ErrSuperseded
-	}
-	if finalInput {
-		e.guard = g
-	}
-	return nil
+	e.guard = g
+	return e.log.Record("guard", map[string]any{
+		"proposal": a.ID, "stage": stage, "frame": reference(g.Header),
+		"ageMs": g.Age().Milliseconds(), "digestChanged": p.SHA256 != g.SHA256,
+	})
 }
 
 func (e *episode) repeated(t Turn) int {
@@ -161,11 +165,10 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	if fresh.After <= 0 || fresh.Sequence <= g.Sequence || fresh.Source.SystemRelativeTime <= fresh.After || fresh.CaptureStarted100ns <= fresh.After {
 		return ErrFrame
 	}
-	motion := e.config.Scope.Motion
-	point := t.Op.point(t.Point)
-	if changed(t.Sample, fresh, point, motion) || changed(g, fresh, point, motion) {
-		return ErrSuperseded
+	if err = compareBinding(g, fresh); err != nil {
+		return err
 	}
+	drift := sceneDiagnostics(t.Sample, fresh, scope.Motion)
 	if err = e.log.picture(fresh.Header, false); err != nil {
 		return err
 	}
@@ -176,7 +179,7 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	if err != nil {
 		return err
 	}
-	if err = e.log.Record("input.prepared", map[string]any{"call": prepared, "preflight": fresh.Header}); err != nil {
+	if err = e.log.Record("input.prepared", map[string]any{"call": prepared, "preflight": fresh.Header, "sceneDrift": drift}); err != nil {
 		return err
 	}
 
@@ -190,7 +193,13 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 		if err = e.checkFrame(latest); err != nil {
 			return err
 		}
-		if changed(fresh, latest, point, motion) || changed(t.Sample, latest, point, motion) || changed(g, latest, point, motion) {
+		if err = compareBinding(fresh, latest); err != nil {
+			return err
+		}
+		if t.Op.Pointer() && targetChanged(t.Sample, latest, t.Point) {
+			if err = e.log.Record("target.changed", map[string]any{"proposal": t.ID, "frame": reference(latest.Header)}); err != nil {
+				return err
+			}
 			return ErrSuperseded
 		}
 		if err = e.log.Record("input.sending", map[string]any{"callId": c.ID, "frame": reference(latest.Header)}); err != nil {
@@ -250,7 +259,6 @@ func (e *episode) run(ctx context.Context) error {
 			return err
 		}
 		e.guard = nil
-		e.result.Decisions++
 		t, err := e.session.Next(ctx, e.boundary)
 		if t.Sample != nil {
 			if err2 := e.log.picture(t.Sample.Header, false); err2 != nil {
