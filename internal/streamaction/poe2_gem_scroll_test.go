@@ -373,7 +373,7 @@ func TestPoE2GemScroll(t *testing.T) {
 				u.offset = u.end
 			}
 			rep := &fixtureReporter{}
-			_, err := (Runner{Sleep: immediateSleep}).Run(ctx, snapshot, snapshotObject{"modifier": "CTRL", "expectedProcessId": 7, "checkpoint": snapshotObject{"pages": []any{4}}}, u, rep)
+			_, err := (Runner{Sleep: immediateSleep}).Run(ctx, snapshot, snapshotObject{"modifier": "CTRL", "expectedProcessId": 7, "clipboard": true, "checkpoint": snapshotObject{"pages": []any{4}}}, u, rep)
 			if u.scrolls != tc.wheels {
 				t.Fatalf("wheels=%d err=%v", u.scrolls, err)
 			}
@@ -395,7 +395,7 @@ func TestPoE2GemScroll(t *testing.T) {
 		u := &gemScrollUI{snapshotUI: &ui, wheel: wheel, copyPkg: cp, sizes: sparse, step: 160}
 		u.init()
 		rep := &fixtureReporter{}
-		_, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), snapshot, snapshotObject{"modifier": "CTRL", "expectedProcessId": 7, "checkpoint": snapshotObject{"pages": []any{4}}}, u, rep)
+		_, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), snapshot, snapshotObject{"modifier": "CTRL", "expectedProcessId": 7, "clipboard": true, "checkpoint": snapshotObject{"pages": []any{4}}}, u, rep)
 		events, _ := json.Marshal(rep.payloads)
 		if err == nil || !strings.Contains(err.Error(), "wheel failed") || u.copies != 53 || u.scrolls != 3 || !strings.Contains(string(events), `"returnPending":true`) || !strings.Contains(string(events), `"field":"commit"`) || strings.Contains(string(events), `"field":"restored"`) {
 			t.Fatal(err, u.scrolls, u.copies)
@@ -505,7 +505,7 @@ func TestPoE2GemScroll(t *testing.T) {
 					hovers++
 				}
 				return immediateSleep(ctx, d)
-			}}).Run(ctx, snapshot, snapshotObject{"modifier": "CTRL", "expectedProcessId": 7}, u, rep)
+			}}).Run(ctx, snapshot, snapshotObject{"modifier": "CTRL", "expectedProcessId": 7, "clipboard": true}, u, rep)
 			events, _ := json.Marshal(u.navigation.payloads)
 			if strings.HasPrefix(tc.fault, "rail-") && strings.Count(string(events), "SIDE_RAIL") != 1 {
 				t.Fatal("missing rail diagnostic", err, u.views)

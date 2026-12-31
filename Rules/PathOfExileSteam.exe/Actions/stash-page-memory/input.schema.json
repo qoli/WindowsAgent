@@ -9,6 +9,8 @@
     "inspectFocused": {
       "const": true
     },
+    "entryTree": {"const":true},
+    "mounted": {"const": true},
     "visibleBag": {"const": true},
     "expectedProcessId": {
       "type": "integer",
@@ -122,6 +124,11 @@
     }
   },
   "dependentSchemas": {
+    "entryTree":{"required":["surface"],"properties":{"surface":{"const":"STASH"},"surfaceOnly":false,"layout":false,"details":false,"section":false}},
+    "mounted": {
+      "required": ["layout","details"],
+      "properties": {"layout":{"enum":["GEMS_VISIBLE","WAYSTONES"]},"window":false,"section":false,"inspectAt":false,"surfaceOnly":false}
+    },
     "inspectFocused": {
       "required": [
         "surface",

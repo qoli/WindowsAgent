@@ -700,6 +700,45 @@ func TestPoE2SnapshotTransitionEvidence(t *testing.T) {
 	}
 }
 
+// Use the real panel, controller switch, open and navigation packages.
+// Replace only the observed page contents, and reject any copy request.
+type memorySnapshotUI struct {
+	*snapshotUI
+	reads   []int
+	missing bool
+}
+
+func (u *memorySnapshotUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	switch id {
+	case "poe2/stash-page-memory":
+		if in["entryTree"] != true || u.panel != "HUD" {
+			return nil, fmt.Errorf("unexpected tree query %v", in)
+		}
+		return json.Marshal(snapshotObject{"processId": 7, "status": "TREE_MISSING"})
+	case "poe2/stash-scan", "poe2/snapshot-copy", "poe2/gear-copy", "poe2/currency-scan":
+		return nil, fmt.Errorf("unexpected legacy action %s", id)
+	case "poe2/stash-page-read":
+		if in["mode"] != "MEMORY_THEN_GRID" || in["surface"] != "STASH" || in["details"] != true || u.panel != "STASH" {
+			return nil, fmt.Errorf("wrong source %v", in)
+		}
+		u.reads = append(u.reads, u.tab)
+		if u.missing {
+			return nil, errors.New("memory unavailable")
+		}
+		return json.Marshal(snapshotObject{"processId": 7, "surface": "STASH", "source": "process-memory", "status": "PARTIAL_ITEMS", "geometry": "12x12", "attempts": []any{snapshotObject{"source": "process-memory", "status": "PARTIAL_ITEMS"}}, "missing": []string{"fingerprint"}, "items": []any{snapshotObject{"row": 1, "column": 1, "width": 2, "height": 4, "metadataKey": "Example", "identification": "UNKNOWN"}}})
+	}
+	raw, err := u.snapshotUI.Call(ctx, id, in)
+	if err == nil && id == "poe2/snapshot-panel" && u.panel == "STASH" {
+		var obs snapshotObject
+		if err = json.Unmarshal(raw, &obs); err != nil {
+			return nil, err
+		}
+		obs["layout"], obs["section"] = "NORMAL", 0
+		return json.Marshal(obs)
+	}
+	return raw, err
+}
+
 func TestPoE2Snapshot(t *testing.T) {
 	dir, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
 	pkg, err := Load(filepath.Join(dir, "snapshot"))
@@ -718,6 +757,51 @@ func TestPoE2Snapshot(t *testing.T) {
 		return p
 	}
 	normal, section, move := pointer("snapshot-click"), pointer("stash-section-click"), pointer("stash-move")
+	for _, bad := range []snapshotObject{
+		{"expectedProcessId": 7, "modifier": "CTRL", "checkpoint": snapshotObject{}},
+		{"expectedProcessId": 7, "modifier": "CTRL", "tiers": []any{11}},
+		{"expectedProcessId": 7, "visibleContent": true, "clipboard": true, "modifier": "CTRL"},
+		{"expectedProcessId": 7, "includeCharacter": true, "modifier": "CTRL", "checkpoint": snapshotObject{}, "clipboard": true},
+	} {
+		if pkg.ValidateInput(bad) == nil {
+			t.Fatal("accepted implicit or mixed clipboard mode", bad)
+		}
+	}
+	for _, start := range []string{"KEYBOARD", "CONTROLLER", "modifier-only", "missing"} {
+		t.Run("memory-"+start, func(t *testing.T) {
+			u := &memorySnapshotUI{snapshotUI: &snapshotUI{panel: "HUD", fault: "forward", key: key, click: normal, sectionClick: section, move: move, sleep: immediateSleep}, missing: start == "missing"}
+			u.nested = u
+			in := snapshotObject{"expectedProcessId": 7}
+			if start == "CONTROLLER" {
+				u.mode = start
+				in["visibleContent"] = true
+				in["includeCharacter"] = true
+			}
+			if start == "modifier-only" {
+				in["modifier"] = "CTRL"
+			}
+			rep := &fixtureReporter{}
+			raw, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, u, rep)
+			if u.missing {
+				if err == nil || !strings.Contains(err.Error(), "memory unavailable") || len(u.reads) != 1 {
+					t.Fatal(err, u.reads)
+				}
+				return
+			}
+			if err != nil || fmt.Sprint(u.reads) != "[1 2 3 4]" || !strings.Contains(string(raw), `"characterImage"`) || !strings.Contains(string(raw), `"VISIBLE_CONTENT"`) {
+				t.Fatal(err, u.reads, string(raw))
+			}
+			commits := 0
+			for _, payload := range rep.payloads {
+				if strings.Contains(string(payload), `"field":"commit"`) {
+					commits++
+				}
+			}
+			if commits != 4 || u.clicks != 1 || u.fixedCopies != 0 {
+				t.Fatal(commits, u.clicks, u.fixedCopies)
+			}
+		})
+	}
 	for _, tc := range []struct {
 		name             string
 		usage            []int
@@ -731,7 +815,7 @@ func TestPoE2Snapshot(t *testing.T) {
 	} {
 		t.Run("probes-"+tc.name, func(t *testing.T) {
 			u := &snapshotUI{fault: "forward", panel: "HUD", probeUsage: tc.usage, key: key, click: normal, sectionClick: section, move: move, sleep: immediateSleep}
-			in := snapshotObject{"expectedProcessId": 7, "modifier": "CTRL"}
+			in := snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "clipboard": true}
 			if tc.checkpoint {
 				in["checkpoint"] = snapshotObject{}
 			}
@@ -770,7 +854,7 @@ func TestPoE2Snapshot(t *testing.T) {
 			defer cancel()
 			u := &snapshotUI{fault: "success", panel: "HUD", section: 2, cancel: cancel, key: key, click: normal, sectionClick: section, move: move, sleep: immediateSleep}
 			rep := &fixtureReporter{}
-			data, err := (Runner{Sleep: u.sleep}).Run(ctx, pkg, snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "checkpoint": tc.cp}, u, rep)
+			data, err := (Runner{Sleep: u.sleep}).Run(ctx, pkg, snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "clipboard": true, "checkpoint": tc.cp}, u, rep)
 			if tc.count < 0 {
 				if err == nil {
 					t.Fatal("accepted invalid scope")
@@ -858,7 +942,7 @@ func TestPoE2Snapshot(t *testing.T) {
 				u.panel, u.tab = "STASH", 3
 			}
 			rep := &fixtureReporter{}
-			in := snapshotObject{"modifier": "CTRL", "expectedProcessId": 7}
+			in := snapshotObject{"modifier": "CTRL", "expectedProcessId": 7, "clipboard": true}
 			if test == "legacy-ml" {
 				in["extentPolicy"] = "ML_GRID"
 			}
@@ -1194,7 +1278,7 @@ func TestPoE2TrialPages(t *testing.T) {
 			s.cancel, s.fault = cancel, tc.fault
 			start := [2]int{tc.page, 1}
 			u := &trialUI{snapshotUI: &s, copyPkg: copyPkg, group: tc.group, pages: start}
-			raw, err := (Runner{Sleep: immediateSleep}).Run(ctx, pkg, snapshotObject{"modifier": "CTRL", "expectedProcessId": 7}, u, &fixtureReporter{})
+			raw, err := (Runner{Sleep: immediateSleep}).Run(ctx, pkg, snapshotObject{"modifier": "CTRL", "expectedProcessId": 7, "clipboard": true}, u, &fixtureReporter{})
 			if u.clicks != tc.clicks || u.copies != tc.copies {
 				t.Fatalf("clicks=%d copies=%d err=%v", u.clicks, u.copies, err)
 			}
@@ -2170,7 +2254,7 @@ func TestPoE2DailyTiers(t *testing.T) {
 			base := &snapshotUI{panel: "HUD", fault: tc.name, key: key("snapshot-key"), click: point("snapshot-click"), sectionClick: point("stash-section-click"), move: point("stash-move")}
 			u := &tierSnapshotUI{snapshotUI: base, group: 16, page: 2, copyPkg: key("snapshot-copy")}
 			base.nested = u
-			raw, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "tiers": tc.tiers, "maxProbes": tc.budget}, u, &fixtureReporter{})
+			raw, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "clipboard": true, "tiers": tc.tiers, "maxProbes": tc.budget}, u, &fixtureReporter{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2208,7 +2292,7 @@ func TestPoE2TierSchema(t *testing.T) {
 		{"tiers": []any{11}, "maxProbes": 129}, {"maxProbes": 1},
 		{"tiers": []any{11}, "endgame": snapshotObject{"tab": 1, "tabCount": 3, "layout": "FRAGMENTS", "groups": []any{1}, "maxProbes": 2}},
 	} {
-		args["expectedProcessId"], args["modifier"] = 7, "CTRL"
+		args["expectedProcessId"], args["modifier"], args["clipboard"] = 7, "CTRL", true
 		if pkg.ValidateInput(args) == nil {
 			t.Fatalf("accepted invalid scope %v", args)
 		}

@@ -222,6 +222,8 @@ def verify_section(p, section, after):
 def memory_grid(p,section,after):
     # No second per-slot pass. Only the visible deck can supply item data.
     items,meta=read_special(p,section)
+    if "gap" in meta:
+        return meta
     page=meta.get("page",0)
     if page<1 or page>6:
         fail("SNAPSHOT_MEMORY_PAGE")
@@ -249,11 +251,15 @@ def memory_grid(p,section,after):
 
 def memory_trial(p,after):
     grid=memory_grid(p,3,after)
+    if "gap" in grid:
+        return grid
     return dict(grid,trialGroup=grid["group"],trialPage=grid["page"],trialCounts=grid["counters"],measurement="TRIAL_GRID")
 
 def trial_view(p, after, counts, group, page, stage):
     if p.get("memory"):
         obs=memory_trial(p,after)
+        if "gap" in obs:
+            return dict(gap=dict(obs["gap"],trialGroup=group,trialPage=page))
         if obs["trialGroup"]!=group or (page and obs["trialPage"]!=page) or obs["trialCounts"]!=counts:
             fail("SNAPSHOT_TRIAL_SELECTION")
         return obs
@@ -285,14 +291,39 @@ def restore_trial(p, view, entry):
     group = entry["trialGroup"]
     if view["trialGroup"] != group:
         view = select_trial(p, view, group)
+    if "gap" in view:
+        return view
     view = select_trial(p, view, group, entry["trialPage"])
+    if "gap" in view:
+        return view
     if view["candidates"] != entry["candidates"]:
         fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
     return view
 
+# Only failures from a read-only child at its own domain boundary qualify.
+# Unknown failures (including host, input and identity errors) stay terminal.
+def read_gap(attempt, direct=False):
+    if attempt["ok"]:
+        return None
+    err=attempt["error"]
+    prefix="child Action poe2/stash-page-memory failed: "
+    if not direct:
+        prefix="child Action poe2/stash-page-read failed: "+prefix
+    for code in ["PAGE_MOUNTED_PARENT","PAGE_MOUNTED_GROUPS","PAGE_MOUNTED_PAGES","PAGE_MOUNTED_GAP","PAGE_MOUNTED_OWNER","PAGE_SPECIAL_SELECTION","PAGE_FIXED_PANEL","PAGE_FIXED_MISSING","PAGE_SLOT_LAYOUT",
+                 "PAGE_FIXED_ROOT_HIDDEN","PAGE_SPECIAL_ROOT_HIDDEN","PAGE_SPECIAL_ROOT",
+                 "PAGE_SPECIAL_LAYOUT","PAGE_SPECIAL_GRID","PAGE_SPECIAL_BAR","PAGE_GEM_CLIP",
+                 "PAGE_GEOMETRY","PAGE_EXTENT","PAGE_SPECIAL_CELL","PAGE_GEM_CELL","PAGE_GEM_RANGE","PAGE_GEM_PITCH","PAGE_GEM_GROUP","PAGE_GEM_VIEW"]:
+        if attempt["errorCode"] in [None,code] and err.startswith(prefix+code+" at executing-script:"):
+            return code
+    fail(err)
+
 def read_special(p, section=1):
-    view=action.call(id="poe2/stash-page-read",inputs=dict(surface="STASH",layout=p["layout"],section=section,
+    attempt=action.try_call(id="poe2/stash-page-read",inputs=dict(surface="STASH",layout=p["layout"],section=section,
                      expectedProcessId=p["processId"],details=True,mode="MEMORY_ONLY"))
+    reason=read_gap(attempt)
+    if reason:
+        return None,dict(gap=dict(section=section,reason=reason))
+    view=attempt["output"]
     if view["processId"]!=p["processId"] or view["source"]!="process-memory":
         fail("SNAPSHOT_SPECIAL_SOURCE")
     if view["status"]=="NO_VISIBLE_ITEMS":
@@ -323,10 +354,14 @@ def scan_trials(p, first, modifier, budget, items, unresolved):
                     unresolved.append(gap)
                 continue
             view = select_trial(p, view, group)
+            if "gap" in view:
+                return view, used, pages
         entry, seen = view, 0
         start = entry["trialPage"]
         for page in [start]+[i for i in range(1, 7) if i != start]:
             view = select_trial(p, view, group, page)
+            if "gap" in view:
+                return view, used, pages
             pages[group-1].append(page)
             cells = view["candidates"]
             if modifier==None:
@@ -338,6 +373,11 @@ def scan_trials(p, first, modifier, budget, items, unresolved):
             if modifier!=None and total != None and total > 0 and seen <= total:
                 used += special_items(p["processId"], 3, cells, modifier, budget-used, items, unresolved, view)
             last = trial_view(p, view["capturedAt"], first["trialCounts"], group, page, "VERIFY")
+            if "gap" in last:
+                if modifier==None and cells:
+                    for _ in cells:
+                        items.pop()
+                return last, used, pages
             if last["candidates"] != cells:
                 fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
             view = last
@@ -346,6 +386,8 @@ def scan_trials(p, first, modifier, budget, items, unresolved):
         if seen != total or (not total and view["candidates"]):
             unresolved.append(gap)
         view = restore_trial(p, view, entry)
+        if "gap" in view:
+            return view, used, pages
     return restore_trial(p, view, first), used, pages
 
 def scan_sections(p, row, modifier, budget, coverage=None):
@@ -363,6 +405,12 @@ def scan_sections(p, row, modifier, budget, coverage=None):
                 if p["layout"]=="FRAGMENTS" and coverage:
                     request.update(coverage=coverage,evidence=row)
                 p,data,used=read_groups(p,request,None)
+                if "gap" in data:
+                    items.extend(data["items"])
+                    probes+=used
+                    unresolved.extend(data["unresolved"]+[data["gap"]])
+                    p=verify_section(p,section,p["capturedAt"])
+                    continue
                 items.extend(data["items"])
                 unresolved.extend(data["unresolved"])
                 probes+=used
@@ -371,13 +419,25 @@ def scan_sections(p, row, modifier, budget, coverage=None):
                 continue
             if p["layout"]=="FRAGMENTS" and section==3:
                 first=memory_trial(p,captured)
+                if "gap" in first:
+                    unresolved.append(first["gap"])
+                    p=verify_section(p,section,captured)
+                    continue
                 last,used,pages=scan_trials(p,first,None,budget-probes,items,unresolved)
                 probes+=used
+                if "gap" in last:
+                    unresolved.append(last["gap"])
+                    p=verify_section(p,section,captured)
+                    continue
                 report=dict(section=3,measurement="TRIAL_GRID",capturedAt=captured,trialCounts=first["trialCounts"],
                             trialPages=pages,checked=96*(len(pages[0])+len(pages[1])))
                 captured=last["capturedAt"]
             else:
                 found,info=read_special(p,section)
+                if "gap" in info:
+                    unresolved.append(info["gap"])
+                    p=verify_section(p,section,captured)
+                    continue
                 checked=info.get("slotCount",0)
                 if not found:
                     patch=fresh(pid,action.call(id="poe2/stash-special",inputs=dict(inputs,patch=True)),captured)
@@ -465,8 +525,13 @@ def copy_gem_rows(p, row, view, overlap, modifier, budget):
             fail("SNAPSHOT_VISIBLE_WINDOW")
         window=dict(start=start,centres=view["rows"][overlap:],
                     counts=[len([v for v in states if v=="OCCUPIED"]) for states in view["states"][overlap:]])
-        result=action.call(id="poe2/stash-page-memory",inputs=dict(expectedProcessId=p["processId"],
+        attempt=action.try_call(id="poe2/stash-page-memory",inputs=dict(expectedProcessId=p["processId"],
                     layout="GEMS_VISIBLE",details=True,window=window))
+        reason=read_gap(attempt,True)
+        if reason:
+            row["unresolved"].append(dict(reason=reason,row=start+1))
+            return None,0
+        result=attempt["output"]
         if (result["processId"]!=p["processId"] or result["status"]!="PARTIAL_ITEMS" or
             result["special"]["visibleRows"]!=len(window["centres"]) or len(result["items"])!=len(candidates)):
             fail("SNAPSHOT_VISIBLE_GEMS")
@@ -515,6 +580,8 @@ def gem_overflow(p, row, top, counted, modifier, budget, checkpoint):
         if total > count or (lower["stop"] == "BOTTOM" and total != count):
             fail("SNAPSHOT_GEM_COUNT")
         checked, probes = copy_gem_rows(p, row, lower, overlap, modifier, budget-used)
+        if checked==None:
+            return used,lower["at"]
         known.extend(tail)
         used += probes
         steps.append(dict(overlapRows=overlap, shift=shift, addedRows=len(tail), occupied=added,
@@ -594,6 +661,9 @@ def scan_gems(p, row, modifier, budget, checkpoint):
         fail("SNAPSHOT_GEM_TOP stop=%s first=%d" % (top["stop"], top["rows"][0]))
     row.update(items=[], unresolved=[], slotsChecked=0)
     checked, used = copy_gem_rows(p, row, top, 0, modifier, budget)
+    if checked==None:
+        row["result"]="PARTIAL"
+        return verify_page(p,p["selected"]),0
     count, stamp = gem_count(p["processId"], checked["at"])
     row["reportedCount"] = count
     # Only the gap to measured occupancy can justify scrolling. A missing
@@ -671,7 +741,15 @@ def visible_inspect(pid,layout,items,page,coverage=None,deck=None):
 def visible_page(p, row, coverage=None):
     # Navigation owns the page. Enrich only unresolved modifier records.
     pid, layout = p["processId"], p["layout"]
-    view = action.call(id="poe2/stash-page-read",inputs=dict(expectedProcessId=pid, surface="STASH",layout=layout,details=True,mode="MEMORY_THEN_GRID"))
+    attempt = action.try_call(id="poe2/stash-page-read",inputs=dict(expectedProcessId=pid, surface="STASH",layout=layout,details=True,mode="MEMORY_THEN_GRID"))
+    reason=read_gap(attempt)
+    if reason:
+        final=verify_page(p,p["selected"])
+        row.update(items=[],result="PARTIAL",source="process-memory",attempts=[dict(source="process-memory",status=reason)],
+                   unresolved=[dict(reason=reason)],verifiedAt=final["capturedAt"])
+        event("VERIFY","PARTIAL",p["selected"])
+        return final,row,0
+    view=attempt["output"]
     if view["processId"] != pid or view["surface"] != "STASH":
         fail("SNAPSHOT_VISIBLE_BINDING")
     row.update(result="PARTIAL",source=view["source"],attempts=view["attempts"])
@@ -689,6 +767,62 @@ def visible_page(p, row, coverage=None):
     event("VERIFY",row["result"],p["selected"],len(row["items"]))
     return p,row,0
 
+def mounted_page(p,row,budget):
+    kind,index,pid=p["layout"],p["selected"],p["processId"]
+    call=action.try_call(id="poe2/stash-page-memory",inputs=dict(expectedProcessId=pid,layout=kind,details=True,mounted=True))
+    reason=read_gap(call,True)
+    data=call.get("output") or {}
+    if not reason:
+        if data["processId"]!=pid or data["status"] not in ["NO_VISIBLE_ITEMS","PARTIAL_ITEMS"]:
+            fail("SNAPSHOT_MOUNTED_SOURCE")
+        if data["status"]=="NO_VISIBLE_ITEMS":
+            reason="NO_VISIBLE_ITEMS"
+    info=data.get("special",{})
+    items=data.get("items",[])
+    n=len(items)
+    if n>budget:
+        fail("SNAPSHOT_ITEM_LIMIT")
+    attempts=[dict(source="process-memory",status=reason or "MOUNTED_TREE",count=n)]
+    row.update(source="process-memory",attempts=attempts)
+    if kind=="WAYSTONES":
+        event("SECTION","MOUNTED_SELECTION",info.get("group",0),info.get("page",0))
+        if reason:
+            event("SECTION",reason,index)
+            return None
+    missing=[]
+    if reason:
+        missing.append(dict(reason=reason))
+        event("SECTION",reason,index)
+    elif kind=="GEMS_VISIBLE":
+        event("GEM_VIEW","MOUNTED_TREE_NO_SCROLL",index,n)
+        row.update(reportedCount=n,slotsChecked=info["visibleRows"]*12,countSource="MOUNTED_SLOTS")
+    else:
+        mounted=info["mountedPages"]
+        event("SECTION","MOUNTED_WAYSTONES",index,n)
+        counts=[0]*16
+        for item in items:
+            counts[item["group"]-1]+=1
+        expected=counts
+        if min(mounted)<6:
+            # A missing child is not an empty page. Only ask for absent totals.
+            badges=fresh(pid,action.call(id="poe2/stash-special",inputs=dict(layout=kind,section=1)),p["capturedAt"])
+            expected=badges["counts"]
+            if len(expected)!=16:
+                fail("SNAPSHOT_ENDGAME_COUNTS")
+            attempts.append(dict(source="resident-wgc",status="COUNTERS",section=1))
+        reports=[]
+        for i,total in enumerate(counts):
+            known=total if mounted[i]==6 else expected[i]
+            if known!=total:
+                missing.append(dict(section=1,group=i+1,reason="MOUNTED_COUNT",observed=total,expected=known))
+            reports.append(dict(group=i+1,count=known,identified=total,mountedPages=mounted[i],
+                                status="COMPLETE" if known==total else "PARTIAL"))
+        row.update(sections=[dict(section=1,measurement="MOUNTED_TREE",checked=16,counts=[r["count"] for r in reports],groups=reports)])
+        items=[dict(it,section=1) for it in items]
+    row.update(items=items,unresolved=missing,result="PARTIAL" if missing else "COMPLETE",verifiedAt=p["capturedAt"])
+    event("VERIFY",row["result"],index,n)
+    return p,row,n
+
 def scan(p, inputs, budget):
     index, kind, pid = p["selected"], p["layout"], p["processId"]
     event("SCAN", kind, index)
@@ -696,16 +830,25 @@ def scan(p, inputs, budget):
     probes = 0
     after = None
     if inputs.get("visibleContent"):
+        if kind in ["GEMS_VISIBLE","WAYSTONES"]:
+            mounted=mounted_page(p,row,budget)
+            if mounted:
+                return mounted
         if kind in ["NORMAL","QUAD"]:
             return visible_page(p,row,inputs.get("nameCoverage"))
         if kind=="UNSUPPORTED":
             row.update(source="resident-wgc",attempts=[dict(source="process-memory",status="UNSUPPORTED_LAYOUT"),dict(source="resident-wgc",status="UNSUPPORTED")])
         else:
-            row.update(source="process-memory",attempts=[dict(source="process-memory",status="VISIBLE_ITEMS")])
+            row.update(source="process-memory",attempts=row.get("attempts",[])+[dict(source="process-memory",status="VISIBLE_ITEMS")])
         inputs = dict(inputs,modifier=None)
     if kind == "CURRENCY":
         if inputs.get("visibleContent"):
             found,info=read_special(p)
+            if "gap" in info:
+                final=verify_page(p,index)
+                row.update(items=[],unresolved=[info["gap"]],result="PARTIAL",verifiedAt=final["capturedAt"])
+                event("VERIFY","PARTIAL",index)
+                return final,row,0
             row.update(items=found,slotsChecked=info.get("slotCount",0),unresolved=[],result="COMPLETE" if found else "PARTIAL")
             probes=len(found)
         else:
@@ -733,6 +876,8 @@ def scan(p, inputs, budget):
     elif kind in SECTIONS:
         p, probes = scan_sections(p, row, inputs["modifier"], budget, inputs.get("nameCoverage"))
     else:
+        if inputs.get("visibleContent"):
+            fail("SNAPSHOT_VISIBLE_LAYOUT")
         if budget < 1:
             fail("SNAPSHOT_ITEM_LIMIT")
         request = {
@@ -817,6 +962,8 @@ def endgame_view(p, counts, after, group=0, page=0):
     pid = p["processId"]
     if p.get("memory"):
         grid=memory_grid(p,p["section"],ready["capturedAt"])
+        if "gap" in grid:
+            return dict(gap=dict(grid["gap"],group=group,page=page))
         actual=grid["counters"]
         if actual==None:
             totals=fresh(pid,action.call(id="poe2/stash-special",inputs=args),grid["capturedAt"])
@@ -853,7 +1000,11 @@ def endgame_select(p, counts, view, group, page=0):
 
 def endgame_restore(p, counts, view, entry):
     view = endgame_select(p, counts, view, entry["group"])
+    if "gap" in view:
+        return view
     view = endgame_select(p, counts, view, entry["group"], entry["page"])
+    if "gap" in view:
+        return view
     if view["candidates"] != entry["candidates"]:
         fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
     return view
@@ -874,6 +1025,8 @@ def read_groups(p, request, modifier):
     if modifier==None:
         p=dict(p,memory=True)
         original=memory_grid(p,section,p["capturedAt"])
+        if "gap" in original:
+            return p,dict(original,items=[],unresolved=[]),0
         counts=original["counters"]
         first=original
         if counts==None:
@@ -906,9 +1059,13 @@ def read_groups(p, request, modifier):
             report["status"] = "COMPLETE"
             continue
         view = endgame_select(p, physical, view, group)
+        if "gap" in view:
+            return p,dict(view,items=items,unresolved=gaps),used
         entry, seen, start, missing = view, 0, len(items), len(gaps)
         for page in [entry["page"]]+[i for i in range(1,7) if i != entry["page"]]:
             view = endgame_select(p, physical, view, group, page)
+            if "gap" in view:
+                return p,dict(view,items=items,unresolved=gaps),used
             report["pages"].append(page)
             cells = view["candidates"]
             if modifier==None:
@@ -926,6 +1083,8 @@ def read_groups(p, request, modifier):
             if modifier!=None:
                 used += special_items(pid, section, cells, modifier, request["maxProbes"]-used, items, gaps, endgame=view)
             last = endgame_view(p, physical, view["capturedAt"], group, page)
+            if "gap" in last:
+                return p,dict(last,items=items[:-len(cells)] if cells else items,unresolved=gaps),used
             if last["candidates"] != cells:
                 fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
             view = last
@@ -939,8 +1098,14 @@ def read_groups(p, request, modifier):
         report["identified"] = len(items)-start
         report["status"] = "COMPLETE" if report["identified"] == total and len(gaps) == missing else "PARTIAL"
         view = endgame_restore(p, physical, view, entry)
+        if "gap" in view:
+            return p,dict(view,items=items,unresolved=gaps),used
     view = endgame_restore(p, physical, view, original)
+    if "gap" in view:
+        return p,dict(view,items=items,unresolved=gaps),used
     last = endgame_view(p, physical, view["capturedAt"], original["group"], original["page"])
+    if "gap" in last:
+        return p,dict(last,items=items,unresolved=gaps),used
     if last["candidates"] != original["candidates"]:
         fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
     final = verify_section(p, section, last["capturedAt"])
@@ -1032,22 +1197,25 @@ def main(ctx):
             fail("SNAPSHOT_LAYOUT_CHANGED")
         event("END", page["result"], restored["selected"], used)
         return {"gemPage": page, "processId": pid, "source": "resident-wgc", "elapsedMs": task.elapsed_milliseconds()}
-    visible = ctx.inputs.get("visibleContent")
+    # A modifier is a binding, never permission to switch the full scan to copies.
+    visible = not ctx.inputs.get("clipboard")
+    with_sheet = not ctx.inputs.get("visibleContent") or ctx.inputs.get("includeCharacter")
+    selection=ctx.inputs.get("visibleSelection")
     if visible:
-        surface=action.call(id="poe2/stash-page-memory",inputs=dict(
-            surfaceOnly=True,surface="STASH",expectedProcessId=pid))
-        if surface["processId"]!=pid or surface["status"] not in ["SURFACE_VISIBLE","SURFACE_HIDDEN","NO_SIGNATURE"]:
+        tree=action.call(id="poe2/stash-page-memory",inputs=dict(entryTree=True,surface="STASH",expectedProcessId=pid))
+        if tree["processId"]!=pid or tree["status"] not in ["TREE_PRESENT","TREE_MISSING","NO_SIGNATURE"]:
             fail("SNAPSHOT_SURFACE")
-        # A visible deck has no reliable ordinal or keyboard binding. A hidden
-        # deck alone cannot authorize a HUD click.
-        if surface["status"]=="SURFACE_VISIBLE":
-            current=panel(pid,"STASH")
-        else:
-            current=fresh(pid,action.call(id="poe2/snapshot-panel",inputs=dict(entryPatch=True)))
-            if current.get("stashKind"):
-                fail("SNAPSHOT_STASH_KIND_CHANGED")
-        if surface["status"]=="SURFACE_HIDDEN" and current["panel"]=="STASH":
-            fail("SNAPSHOT_SURFACE_CHANGED")
+        event("SETTLE",tree["status"])
+    if selection:
+        # A mounted root alone has no ordinal. Bind only navigation to the rail.
+        current=panel(pid,"STASH")
+        if current["inputMode"]!="KEYBOARD" or current["tabCount"]!=selection["tabCount"] or current["selected"]!=selection["selected"] or current["layout"]!=selection["layout"] or any([i>current["tabCount"] for i in selection["pages"]]):
+            fail("SNAPSHOT_VISIBLE_SCOPE")
+        hud=None
+    elif not with_sheet:
+        current=fresh(pid,action.call(id="poe2/snapshot-panel",inputs=dict(entryPatch=True)))
+        if current.get("stashKind"):
+            fail("SNAPSHOT_STASH_KIND_CHANGED")
         if current["inputMode"] != "KEYBOARD" or current["panel"] not in ["HUD","STASH"]:
             fail("SNAPSHOT_VISIBLE_ENTRY")
         hud = current if current["panel"] == "HUD" else None
@@ -1082,10 +1250,12 @@ def main(ctx):
     if cp != None:
         currency = cp.get("currencyTab", 0)
     for index in order:
+        if selection and index not in selection["pages"]:
+            continue
         if cp != None and "pages" in cp and index not in cp["pages"]:
             continue
         current = navigate(current, index)
-        options = ctx.inputs
+        options = dict(ctx.inputs,visibleContent=True) if visible else ctx.inputs
         if current["layout"] == "WAYSTONES" and "tiers" in options:
             options = dict(options, maxProbes=remaining)
         current, page, used = scan(current, options, min(1024, 2048-probes))
@@ -1110,8 +1280,11 @@ def main(ctx):
         pages = pages[::-1]
     if visible:
         event("END","DELIVERED",current["selected"],probes)
-        return dict(processId=pid,source="VISIBLE_CONTENT",result="DELIVERED",tabCount=n,
-                    delivered=[v["index"] for v in pages],elapsedMs=task.elapsed_milliseconds())
+        result = dict(processId=pid,source="VISIBLE_CONTENT",result="DELIVERED",tabCount=n,
+                      delivered=[v["index"] for v in pages],elapsedMs=task.elapsed_milliseconds())
+        if with_sheet:
+            result["characterImage"]=character
+        return result
     descriptor = None
     if currency:
         current = navigate(current, currency)

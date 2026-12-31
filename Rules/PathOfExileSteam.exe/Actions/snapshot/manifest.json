@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 46,
+  "version": 49,
   "title": "Collect a character and stash snapshot or inspect a pinned gem or endgame page",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

@@ -3,20 +3,31 @@
   "type": "object",
   "additionalProperties": false,
   "if": {"required":["stashKind"],"properties":{"stashKind":{"const":"GUILD"}}},
-  "then": {"not":{"anyOf":[{"required":["endgame"]},{"required":["gemTab"]}]}},
-  "dependentRequired": {"maxProbes":["tiers"],"nameCoverage":["visibleContent"]},
+  "then": {"required":["modifier"],"not":{"anyOf":[{"required":["endgame"]},{"required":["gemTab"]}]}},
+  "dependentRequired": {"maxProbes":["tiers"],"nameCoverage":["visibleContent"],"includeCharacter":["visibleContent"],"clipboard":["modifier"],"endgame":["modifier"],"gemTab":["modifier"],"tiers":["modifier","clipboard"],"checkpoint":["modifier","clipboard"],"extentPolicy":["modifier"]},
   "dependentSchemas": {
-    "visibleContent":{"properties":{"endgame":false,"gemTab":false,"stashKind":false,"tiers":false,"checkpoint":false,"extentPolicy":false}},
+    "visibleSelection":{"required":["visibleContent"],"properties":{"includeCharacter":false}},
+    "visibleContent":{"properties":{"clipboard":false,"endgame":false,"gemTab":false,"stashKind":false,"tiers":false,"checkpoint":false,"extentPolicy":false}},
     "checkpoint": {"properties":{"endgame":false,"gemTab":false,"stashKind":{"const":"PERSONAL"}}},
     "tiers": {"properties":{"endgame":false,"gemTab":false,"stashKind":{"const":"PERSONAL"}}},
     "extentPolicy": {"properties": {"endgame":false,"gemTab":false}}},
   "not": {"required": ["endgame", "gemTab"]},
   "required": [
-    "expectedProcessId",
-    "modifier"
+    "expectedProcessId"
   ],
   "properties": {
     "visibleContent":{"const":true},
+    "visibleSelection":{
+      "type":"object","additionalProperties":false,"required":["tabCount","pages","selected","layout"],
+      "properties":{
+        "tabCount":{"type":"integer","minimum":1,"maximum":24},
+        "pages":{"type":"array","minItems":1,"maxItems":24,"uniqueItems":true,"items":{"type":"integer","minimum":1,"maximum":24}},
+        "selected":{"type":"integer","minimum":1,"maximum":24},
+        "layout":{"enum":["NORMAL","QUAD","WAYSTONES","FRAGMENTS","SOCKETABLES","GEMS_VISIBLE","CURRENCY","UNSUPPORTED"]}
+      }
+    },
+    "includeCharacter":{"const":true},
+    "clipboard":{"const":true},
     "nameCoverage":{"type":"object","maxProperties":4096,"propertyNames":{"pattern":"^[A-Za-z0-9_]{1,96}$"},"additionalProperties":{"type":"array","minItems":3,"maxItems":17,"items":{"type":"integer","minimum":-2147483648,"maximum":2147483647}}},
     "checkpoint": {
       "type":"object","additionalProperties":false,

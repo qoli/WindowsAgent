@@ -6,7 +6,41 @@ Optional stashKind defaults to PERSONAL. GUILD starts at an already open, unobsc
 
 When stash-scan verifies the same guild page but reports OCCUPANCY_CHANGED, charge its probes, emit VERIFY with that reason and keep only index, layout, timestamps, result PARTIAL, reason OCCUPANCY_CHANGED and items null. Continue to the next page without replay. The entire snapshot is PARTIAL. Never interpret null as empty. Other failures remain terminal.
 
-## Personal stash
+## Partial visible delivery and gap fill
+
+A failed read-only stash-page-memory child with an explicitly classified
+layout, geometry or selection miss can leave a partial tab. Retain verified
+items, identify the missing section and requested group/page when known,
+recheck the personal tab and continue. A missing grid never establishes
+zero items. Do not retry, click through an unverified selection, or suppress
+input, identity, permission, process, protocol, budget or unknown errors.
+DELIVERED confirms transfer of exactly the requested tab records. Inspect
+each result and unresolved list before asserting coverage.
+
+visibleSelection with visibleContent=true is a stash-only continuation.
+Start on the bound open personal stash, checking PID, layout, selected tab
+and tab count. Scan only the specified page numbers. The local Harness
+merges whole verified pages with provenance and never patches individual
+items across observations.
+
+## Default personal stash
+
+Supply expectedProcessId alone, or visibleContent=true and includeCharacter=true.
+A modifier by itself never selects copying. Use sheet once on controller or
+keyboard HUD, emit the verified character window, open the personal stash
+and run the visible content stream below once. Return characterImage with
+DELIVERED. Save each committed page, its actual source and any gaps.
+An unavailable item field never triggers clipboard use or a second scan.
+Transport, permission, PID and protocol failures stop. A declared memory
+miss can use the existing 6×6 occupancy fallback. Never infer item identity
+or absence from UNKNOWN. Navigation and character capture still use UI evidence.
+
+## Explicit personal clipboard scan
+
+Use clipboard=true and modifier only for requested full copied descriptions.
+Legacy checkpoint and full tiers requests also require clipboard=true. A stale caller
+supplying checkpoint without that opt-in must fail before input.
+Dedicated gemTab, endgame and guild requests retain their own contracts.
 
 One interruptible invocation controls the panels, verifies the character
 capture window and indexes the stash. The caller must watch live to attach
@@ -316,21 +350,29 @@ Never infer a restored viewport from the item count or wheel receipt.
 
 ## Visible content stream
 
-visibleContent=true starts from the keyboard HUD or open personal stash. It skips the character/profile workflow. The same navigate, section, gem scroll and snapshot-page chunk/commit pipeline visits every page once. NORMAL and QUAD use stash-page-read details with the navigation layout. No copy. Only unresolved identification on a record with a base and modifier evidence permits a hover (up to eight per page). Read the owned visible tooltip after 310 ms, compare the original page and all known fields, then park. Leave unconfirmed data missing. The timestamp on memory pages is the navigation observation, not an independent capture. Currency, socketables, fragments, trials, tablets and Waystones retain their
-existing navigation and use visible slot entities. The same read_groups loop
-expands categories, records totals and restores selection. The gem reader
-requires a measured window and passes only new complete rows after overlap
-to internal stash-page-memory. Layout and scroll Actions still use their
-existing screen guards. Page COMPLETE measures enumeration only, not field
+visibleContent=true without includeCharacter starts from the keyboard HUD or open personal stash. It skips the character/profile workflow. The same navigation, section and snapshot-page chunk/commit pipeline visits every page once. NORMAL and QUAD use stash-page-read details with the navigation layout. No copy. Only unresolved identification on a record with a base and modifier evidence permits a hover (up to eight per page). Read the owned visible tooltip after 310 ms, compare the original page and all known fields, then park. Leave unconfirmed data missing. The timestamp on memory pages is the navigation observation, not an independent capture. Currency, socketables, fragments, trials and tablets retain their
+existing navigation. For Gems and Waystones request mounted data on the
+current tab before any section input or fallback. GEM_VIEW with reason
+MOUNTED_TREE_NO_SCROLL gives the enumerated item count, derived from the
+mounted slots rather than a second footer observation. A missing tree is
+a gap. Never infer a need to scroll from viewport size. For Maps the
+MOUNTED_SELECTION event index and count report the selected group and
+subpage flags independently of item membership. Zero means unconfirmed.
+MOUNTED_WAYSTONES gives the item count. If a tier has fewer than six
+mounted grids use the existing counter observation for missing coverage
+only. Preserve mismatches as unresolved. If no usable collection was
+found use the selected deck reader, retaining the initial reason.
+Page COMPLETE measures enumeration only, not field
 completeness. Missing values never authorize an operation. DELIVERED confirms event delivery only. Consume all chunks, preserve source and missing fields and never treat the data as a clipboard snapshot or sale approval.
 
 Visible gems carry a level across continuation rows only within the same
 verified group. Unknown levels remain missing. Never infer level from a
 metadata suffix or a modifier ID.
 
-Visible entry asks for STASH surface visibility first. Hidden or unavailable
-uses entryPatch. Ordinal, layout, keyboard and scroll controls still need
-navigation evidence. Fixed special slots and numbered decks use visible
+The first entryTree attempt records mounted branch availability. The
+current memory contract supplies no tab ordinal or mode. Determine these
+for navigation only. A verified HUD is required before opening the stash.
+Fixed special slots and numbered decks use visible
 records first. A missing fragment group uses GROUP_PATCH. Retain exact
 Waystone counters when the deck has no count text. Unresolved slots remain
 gaps. Never issue a clipboard command for visibleContent.

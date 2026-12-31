@@ -23,8 +23,16 @@ budget. This profile is structural and requires live validation after updates.
 Reject changes in membership, geometry, entity and metadata key. Page ordinal and ownership remain the navigation caller’s responsibility. Explicit layout uses its pitch. Automatic scale remains conservative. details=true follows only the bound entity’s component directory, Base localized display row, Stack, Quality, socket kind vector length and Mods. No socket child, unrelated UI subtree or unconfirmed modifier list is followed. Without an attached tooltip only verified identification value 1 permits implicit, explicit and enchant IDs and signed raw rolls. Read names from confirmed display words or literal labels only. Never infer tiers. Unread fields are missing. There is no atomic game lock. The 512-call, 301 MiB and 18 s limits apply across all reads and terminate on exhaustion.
 
 Special pages bind to a single selected container. Currency and socketable
-items use fixed slot centres in visual order. Page groups expose only the
-current grid. For gems only snapshot supplies an internal window from the
+items use fixed slot centres in visual order. Fixed decks (including the
+first fragment section) follow only active root, panel, slot and item nodes.
+Require exactly one matching panel and recheck its identity after decoding.
+PAGE_FIXED_PANEL reports visible child and matching panel counts.
+Legacy selected-window reads filter inactive children before inspecting their bounds or
+contents, including singleton groups and pages. Keep original child indices.
+PAGE_SPECIAL_SELECTION gives the stage, requested index, visible and matching
+counts. Never infer an empty page from missing or ambiguous selection. A
+verified empty grid retains its own group and page. Recheck the selected
+deck, page and grid identity even when no items are present. For legacy gem reads snapshot supplies an internal window from the
 measured top and contiguous overlap. Read layout bounds to intersect that
 window before following slot children. The canvas position alone does not
 encode scrolling. Reject pitch, count or membership disagreement.  Read only bounded decimal counter text
@@ -34,6 +42,21 @@ For an explicitly requested SHOP quote, follow only the attached tooltip
 owned by the requested slot. Validate ownership again after reading.
 A missing corruption marker does not prove an uncorrupted item. Read gem
 levels from explicit localized base labels or fully visible group headings.
+
+entryTree reads the current personal stash branch twice without an ancestor
+visibility probe. TREE_PRESENT proves structural membership only. TREE_MISSING
+does not authorize opening anything. Neither supplies a tab ordinal.
+
+mounted=true requests the current stash page's mounted collection. Do not
+follow another cached stash page. For GEMS_VISIBLE enumerate the canvas
+groups, their grids, slot owners and level headings including scrolled rows.
+Use collection-local positions and require contiguous slots within each
+group. Ignore viewport clipping and scroll position. For WAYSTONES retain
+the original one-based tier and page indices of mounted grids. Report the
+number of mounted grids per group in mountedPages. Report unique selection
+flags separately as group and page, with zero for unknown. They never filter
+items. Check for duplicate entities, membership or metadata drift. An
+unpopulated collection alone does not prove an empty tab.
 
 surfaceOnly=true checks only the selected surface chain twice. End at
 a hidden ancestor without descending or reading any item. SURFACE_VISIBLE

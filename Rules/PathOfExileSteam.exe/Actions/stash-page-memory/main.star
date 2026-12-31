@@ -100,7 +100,11 @@ def container(slot, path, probe=False, optional=False):
             active_pages = [p for p,v in zip(pages,flags) if v & 2048]
             if probe and not active_pages:
                 return chain,False
-            if not probe and count == 1:
+            if not probe and count==1 and path==PATH[:8]:
+                active_pages=pages
+            if optional and path == PATH[:8] and not active_pages:
+                return chain,None
+            if not probe and count == 1 and path == PATH:
                 active_pages = pages
             require(len(active_pages) == 1, "VISIBLE_WINDOWS_%d_OF_%d" % (len(active_pages),count))
             node = active_pages[0]
@@ -541,7 +545,7 @@ def item_tip_evidence(lines,base):
     stats={v:True for v in lines if len(v)>2 and v[0] in "+-" and v[1].isdigit()}
     return len(stats)>=2
 
-def special_children(nodes, select=False):
+def special_children(nodes, visible_only=True):
     spans = batch([(p+off,"pointer") for p in nodes for off in [16,24]])
     reads, owners = [], []
     result = {p:[] for p in nodes}
@@ -555,13 +559,13 @@ def special_children(nodes, select=False):
             owners.append((p,j))
     require(len(reads)<=1200,"SPECIAL_LIMIT")
     children = batch(reads)
-    if not select:
+    if not visible_only:
         for (p,j),c in zip(owners,children):
             result[p].append((j,ptr(c)))
         return result
     flags = batch([(ptr(c)+360,"u32") for c in children])
     for (p,j),c,f in zip(owners,children,flags):
-        if len(owners)==1 or f & 2048:
+        if f & 2048:
             result[p].append((j,c))
     return result
 
@@ -574,24 +578,27 @@ def special_boxes(nodes):
         out[p]=[int(v+0.5) if v>=0 else int(v-0.5) for v in [x,y,w,h]]
     return out
 
-def special_one(children,index=None):
+def special_one(children,index=None,stage="NODE"):
     found=[(j,p) for j,p in children if index==None or j==index]
-    require(len(found)==1,"SPECIAL_SELECTION")
+    if len(found)!=1:
+        job.fail(code="PAGE_SPECIAL_SELECTION",message="stage=%s index=%s visible=%d matches=%d" % (stage,index,len(children),len(found)))
     return found[0]
 
-def special_walk(node,indexes):
+def special_walk(node,indexes,stage="PATH"):
     for i in indexes:
-        _,node=special_one(special_children([node])[node],i)
+        _,node=special_one(special_children([node])[node],i,stage)
     return node
 
 def special_fixed(root,kind):
-    nodes=[p for _,p in special_children([root])[root]]
-    boxes=special_boxes(nodes)
+    # Inactive siblings can have the same bounds. Never descend into them.
     if kind=="FRAGMENTS":
         nodes=[special_walk(root,[0,0])]
-        boxes=special_boxes(nodes)
+    else:
+        nodes=[p for _,p in special_children([root])[root]]
+    boxes=special_boxes(nodes)
     panels=[p for p in nodes if boxes[p][2:]==[936,936]]
-    require(len(panels)==1,"FIXED_PANEL")
+    if len(panels)!=1:
+        job.fail(code="PAGE_FIXED_PANEL",message="%s visibleChildren=%d matchingPanels=%d" % (kind,len(nodes),len(panels)))
     panel=panels[0]
     tiles=[p for _,p in special_children([panel])[panel]]
     if kind=="CURRENCY":
@@ -618,7 +625,7 @@ def special_fixed(root,kind):
         if children:
             _,node=special_one(children,0)
             coords.append((row,col,node))
-    return coords,dict(slotCount=len(slots))
+    return coords,dict(slotCount=len(slots)),panel
 
 def special_counters(bar):
     icons=special_children([bar])[bar]
@@ -635,19 +642,119 @@ def special_counters(bar):
             counts.append(int("".join([chr(v) for v in digits])))
     return counts
 
+# Scope is the current stash page, never the other cached stash windows.
+# Descendant visibility describes rendering, not membership of a collection.
+def mounted_path(nodes,path):
+    for index in path:
+        children=special_children(nodes.values(),False)
+        nodes={k:c for k,p in nodes.items() for j,c in children[p] if j==index}
+    return nodes
+
+def mounted_selection(nodes):
+    flags=batch([(p+360,"u32") for p in nodes.values()])
+    marked=[k for k,f in zip(nodes.keys(),flags) if f&2048]
+    return marked[0] if len(marked)==1 else 0
+
+def mounted_view(slot,kind):
+    _,chain,nodes=item_container(slot,PATH[:8])
+    require(nodes,"SPECIAL_ROOT")
+    root=nodes[0]
+    gem=kind=="GEMS_VISIBLE"
+    parent=mounted_path({0:root},[1,0,1] if gem else [1]).get(0)
+    require(parent,"MOUNTED_PARENT")
+    groups={i+1:c for i,c in special_children([parent],False)[parent]}
+    require(len(groups)<=(64 if gem else 16),"MOUNTED_GROUPS")
+    coords=[]
+    info={}
+    if gem:
+        grids=mounted_path(groups,[1])
+        headers=mounted_path(groups,[0,0])
+        captions=item_text({k:p+856 for k,p in headers.items()})
+        levels={}
+        for k,caption in captions.items():
+            text=caption.strip().replace(" ","")
+            num=text[len("等級"):]
+            if text.startswith("等級") and num.isdigit() and len(num)<=2 and int(num) in range(1,41):
+                levels[k]=int(num)
+        # Derive positions from collection-local slots, independent of viewport.
+        children=special_children(grids.values(),False)
+        cells=[c for g in grids.values() for _,c in children[g]]
+        require(len(cells)<=500,"MOUNTED_COUNT")
+        owners=mounted_path({p:p for p in cells},[0])
+        require(len(owners)==len(cells),"MOUNTED_OWNER")
+        boxes=special_boxes(cells)
+        base=0
+        ordered=sorted([(b[1],p) for p,b in special_boxes([groups[k] for k in grids]).items()])
+        by_node={groups[k]:k for k in grids}
+        for _,node in ordered:
+            k=by_node[node]
+            slots=[]
+            for _,c in children[grids[k]]:
+                x,y=boxes[c][:2]
+                require(x>=0 and y>=0 and x<852 and not x%71 and not y%71,"GEM_CELL")
+                slots.append((y//71*12+x//71,owners[c]))
+            for i,(pos,o) in enumerate(sorted(slots)):
+                require(pos==i,"MOUNTED_GAP")
+                coords.append((base+1+i//12,1+i%12,o,levels.get(k,0),0))
+            base+=(len(slots)+11)//12
+        require(base<=64,"GEM_RANGE")
+        info.update(visibleRows=base)
+    else:
+        decks=mounted_path(groups,[0,1])
+        children=special_children(decks.values(),False)
+        pages={(k,j+1):c for k,p in decks.items() for j,c in children[p]}
+        require(all([j<=6 for k,j in pages]),"MOUNTED_PAGES")
+        grids=mounted_path(pages,[0])
+        cells=special_children(grids.values(),False)
+        tiles=[c for g in grids.values() for _,c in cells[g]]
+        require(len(tiles)<=576,"MOUNTED_COUNT")
+        boxes=special_boxes(tiles)
+        for (k,j),grid in grids.items():
+            for _,c in cells[grid]:
+                x,y=boxes[c][:2]
+                require(x>=0 and y>=0 and x<864 and y<576 and not x%72 and not y%72,"SPECIAL_CELL")
+                coords.append((1+y//72,1+x//72,c,k,j))
+        require(len({(r,c,k,j):True for r,c,_,k,j in coords})==len(coords),"SPECIAL_DUPLICATE")
+        selected=mounted_selection(groups)
+        current=mounted_selection({j:c for (k,j),c in pages.items() if k==selected})
+        info.update(group=selected,page=current,mountedPages=[len([j for g,j in grids if g==k]) for k in range(1,17)])
+    entities=batch([(p+1248,"pointer") for _,_,p,_,_ in coords])
+    require(all(entities),"SPECIAL_ENTITY")
+    require(len({ptr(e):True for e in entities})==len(coords),"DUPLICATE_ENTITY")
+    return (chain,root,parent,groups,grids),coords,info,entities
+
+def mounted_result(slot,kind,pid):
+    before=mounted_view(slot,kind)
+    entities=before[3]
+    keys=metadata(entities) if entities else []
+    fields=item_fields(entities,keys) if entities else []
+    require(before==mounted_view(slot,kind),"SPECIAL_CHANGED")
+    if not entities:
+        return dict(processId=pid,status="NO_VISIBLE_ITEMS",special=before[2])
+    require(keys==metadata(entities),"METADATA_CHANGED")
+    items=[]
+    for f,(r,c,_,k,j),key in zip(fields,before[1],keys):
+        item=dict(f,row=r,column=c,width=1,height=1,metadataKey=key)
+        if j:
+            item.update(group=k,page=j)
+        elif k and item.get("skillLevel",k)==k:
+            item.update(skillLevel=k,missing=[v for v in f["missing"] if v!="skillLevel"])
+        items.append(item)
+    return dict(processId=pid,status="PARTIAL_ITEMS",items=items,special=before[2])
+
 def special_grid(root,kind):
     if kind=="WAYSTONES":
-        parent=special_walk(root,[1])
-        group,node=special_one(special_children([parent],select=True)[parent])
-        deck=special_walk(node,[0,1])
+        parent=special_walk(root,[1],"GROUP_PARENT")
+        group,node=special_one(special_children([parent])[parent],stage="GROUP")
+        deck=special_walk(node,[0,1],"MAP_DECK")
     else:
-        bar=special_walk(root,[2])
+        bar=special_walk(root,[2],"COUNTER_BAR")
         group=-1
-        deck=special_walk(root,[0,0,1])
-    page,node=special_one(special_children([deck],select=True)[deck])
-    grid=special_walk(node,[0])
+        deck=special_walk(root,[0,0,1],"FRAGMENT_DECK")
+    page,node=special_one(special_children([deck])[deck],stage="PAGE")
+    grid=special_walk(node,[0],"GRID")
     if kind=="FRAGMENTS":
-        grid=special_walk(grid,[0])
+        grid=special_walk(grid,[0],"INNER_GRID")
     require(special_boxes([grid])[grid][2:]==[864,576],"SPECIAL_GRID")
     tiles=[p for _,p in special_children([grid])[grid]]
     coords=[]
@@ -658,7 +765,7 @@ def special_grid(root,kind):
     info=dict(group=group+1,page=page+1)
     if kind=="FRAGMENTS":
         info.update(counters=special_counters(bar))
-    return coords,info
+    return coords,info,(deck,node,grid)
 
 def special_gems(root,window):
     # The UI canvas is virtualized: local y is unchanged by scrolling.
@@ -718,13 +825,18 @@ def special_view(slot,kind,section,window):
     _,chain,nodes=item_container(slot,PATH[:8])
     require(nodes,"SPECIAL_ROOT")
     root=nodes[0]
+    grouped=kind=="WAYSTONES" or (kind=="FRAGMENTS" and section>1)
+    require(batch([(root+360,"u32")])[0]&2048,"SPECIAL_ROOT_HIDDEN" if grouped or kind=="GEMS_VISIBLE" else "FIXED_ROOT_HIDDEN")
+    chain=(chain,root)
     require(special_boxes([root])[root][2:]==([933,933] if kind=="GEMS_VISIBLE" else [936,936]),"SPECIAL_LAYOUT")
     if kind=="GEMS_VISIBLE":
         coords,info=special_gems(root,window)
-    elif kind=="WAYSTONES" or (kind=="FRAGMENTS" and section>1):
-        coords,info=special_grid(root,kind)
+    elif grouped:
+        coords,info,deck=special_grid(root,kind)
+        chain=(chain,deck)
     else:
-        coords,info=special_fixed(root,kind)
+        coords,info,panel=special_fixed(root,kind)
+        chain=(chain,panel)
     require(len({(r,c):True for r,c,_ in coords})==len(coords),"SPECIAL_DUPLICATE")
     entities=batch([(p+1248,"pointer") for _,_,p in coords])
     require(all([e for e in entities]),"SPECIAL_ENTITY")
@@ -779,7 +891,7 @@ def read_lines(owner):
         for p in nodes:
             require(p not in seen,"TIP_CYCLE")
             seen[p]=True
-        nodes=[p for v in special_children(nodes).values() for _,p in v]
+        nodes=[p for v in special_children(nodes,visible_only=False).values() for _,p in v]
     require(not nodes,"TIP_DEPTH")
     labels=item_text({p:p+856 for p in seen},multiline=True)
     require(special_tip(owner)==tip,"TIP_CHANGED")
@@ -838,6 +950,12 @@ def main(ctx):
         return dict(processId=pid, status="NO_SIGNATURE")
     surface = ctx.inputs.get("surface","STASH")
     layout = ctx.inputs.get("layout","AUTO")
+    if ctx.inputs.get("entryTree"):
+        tree=item_container(slot,PATH[:8])
+        require(tree==item_container(slot,PATH[:8]),"SURFACE_CHANGED")
+        return dict(processId=pid,status="TREE_PRESENT" if tree[2] else "TREE_MISSING")
+    if ctx.inputs.get("mounted"):
+        return mounted_result(slot,layout,pid)
     if layout not in ["AUTO","QUAD","NORMAL"]:
         return special_result(slot,layout,ctx.inputs.get("section",1),pid,ctx.inputs.get("window"),ctx.inputs.get("inspectAt"))
     path = PATH

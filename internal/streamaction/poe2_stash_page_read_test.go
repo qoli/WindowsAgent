@@ -334,10 +334,10 @@ func (v *visibleCaller) Call(_ context.Context, id string, q pageMap) (json.RawM
 	v.calls = append(v.calls, id)
 	switch id {
 	case "poe2/stash-page-memory":
-		if q["surfaceOnly"] != true || q["surface"] != "STASH" {
+		if q["entryTree"] != true || q["surface"] != "STASH" {
 			return nil, errors.New("bad probe")
 		}
-		return json.Marshal(pageMap{"processId": 42, "status": "SURFACE_VISIBLE"})
+		return json.Marshal(pageMap{"processId": 42, "status": "TREE_PRESENT"})
 	case "poe2/snapshot-panel":
 		return json.RawMessage(`{"processId":42,"panel":"STASH","inputMode":"KEYBOARD","selected":1,"tabCount":2,"layout":"QUAD","capturedAt":"2026-01-01T00:00:00Z"}`), nil
 	case "poe2/select-stash-tab":
@@ -436,7 +436,7 @@ func TestPOE2VisibleGemViewport(t *testing.T) {
 		node(0x309000, 5, 5, 933, 933, 0x600000, 0x601000)
 		node(0x601000, 0, 0, 906, 840, 0x602000)
 		node(0x602000, 0, 0, 892, 826, 0x600000, 0x603000)
-		node(0x603000, 0, dy, 849, 1450, 0x604000, 0x605000)
+		node(0x603000, 0, dy, 849, 1450, 0x604000, 0x605000, 0x600000)
 		node(0x604000, 0, 0, 857, 119, 0x608000, 0x606000)
 		node(0x608000, 0, 8, 858, 40, 0x609000)
 		node(0x609000, 10, 3, 79, 35)
@@ -554,10 +554,10 @@ func (v *visibleDeck) Call(_ context.Context, id string, q pageMap) (json.RawMes
 	out := pageMap{"processId": 42, "capturedAt": fmt.Sprintf("2026-01-01T00:00:%02dZ", v.seq)}
 	switch id {
 	case "poe2/stash-page-memory":
-		if v.seq != 1 || q["surfaceOnly"] != true {
+		if v.seq != 1 || q["entryTree"] != true {
 			return nil, fmt.Errorf("probe order")
 		}
-		return json.Marshal(pageMap{"processId": 42, "status": "SURFACE_VISIBLE"})
+		return json.Marshal(pageMap{"processId": 42, "status": "TREE_PRESENT"})
 	case "poe2/select-stash-section", "poe2/snapshot-panel":
 		if id == "poe2/select-stash-section" {
 			v.section = int(q["section"].(int64))
@@ -893,5 +893,482 @@ func TestPassiveItemReadsNeverCheckKeyboard(t *testing.T) {
 				t.Fatal(string(raw), err, c.ids)
 			}
 		})
+	}
+}
+
+func TestPOE2FixedPanelVisibility(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg, err := scriptpackage.Load(filepath.Join(root, "stash-page-memory"), "poe2/stash-page-memory")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, reason string }{
+		{"single", ""}, {"inactive-twin", ""}, {"inactive-only", "matchingPanels=0"}, {"hidden-root", "PAGE_FIXED_ROOT_HIDDEN"}, {"two-active", "matchingPanels=2"}, {"wrong-size", "PAGE_FIXED_PANEL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := syntheticPage(1, "")
+			f := b.fields
+			node := func(a, w int, kids ...int) {
+				v := a + 2048
+				f[a+8], f[a+360], f[a+16], f[a+24] = a, 2048, v, v+8*len(kids)
+				f[a+256], f[a+260], f[a+624], f[a+628] = 0., 0., float64(w), float64(w)
+				for i, k := range kids {
+					f[v+8*i] = k
+				}
+			}
+			node(0x309000, 936, 0x601000)
+			node(0x601000, 936, 0x602000)
+			node(0x602000, 78, 0x500000)
+			f[0x500168] = 2048
+			switch tc.name {
+			case "inactive-twin", "two-active":
+				node(0x309000, 936, 0x600000, 0x601000)
+				node(0x600000, 936)
+				if tc.name == "inactive-twin" {
+					f[0x600168] = 0
+					delete(f, 0x600010)
+				}
+			case "hidden-root":
+				f[0x309168] = 0
+				delete(f, 0x309010)
+			case "inactive-only":
+				f[0x601168] = 0
+				delete(f, 0x601010)
+			case "wrong-size":
+				node(0x601000, 800)
+			}
+			f[0x800128] = 0x900000
+			for i := 0; i < 3; i++ {
+				f[0x800010+i*8] = 0
+				f[0x900028+i*8] = 0
+			}
+			c := &pageCaller{memory: b, pkg: pkg}
+			raw, e := c.Call(context.Background(), "poe2/stash-page-memory", pageMap{"expectedProcessId": 42, "layout": "CURRENCY", "details": true})
+			if tc.reason != "" {
+				if e == nil || !strings.Contains(e.Error(), tc.reason) {
+					t.Fatal(e, string(raw))
+				}
+				return
+			}
+			if e != nil {
+				t.Fatal(e)
+			}
+			var out pageMap
+			if json.Unmarshal(raw, &out) != nil || out["status"] != "PARTIAL_ITEMS" || len(out["items"].([]any)) != 1 || out["special"].(pageMap)["slotCount"] != 1.0 {
+				t.Fatal(string(raw))
+			}
+		})
+	}
+}
+
+func TestPOE2SpecialDeckSelection(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg, err := scriptpackage.Load(filepath.Join(root, "stash-page-memory"), "poe2/stash-page-memory")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, want string }{
+		{"page2", ""}, {"page2-empty", ""}, {"hidden-tile", ""}, {"hidden-tier", "stage=GROUP"}, {"hidden-page", "stage=PAGE"}, {"two-pages", "visible=2"}, {"missing-grid", "stage=GRID"}, {"hidden-root", "PAGE_SPECIAL_ROOT"}, {"fragment", ""}, {"trial", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := syntheticPage(1, "")
+			f := b.fields
+			node := func(a int, kids ...int) {
+				v := a + 2048
+				f[a+8], f[a+360], f[a+16], f[a+24] = a, 2048, v, v+8*len(kids)
+				for i, k := range kids {
+					f[v+8*i] = k
+				}
+			}
+			const hidden = 0x600000 // Deliberately no accessible child vector, geometry or entity.
+			f[hidden+360] = 0
+			node(0x309000, hidden, 0x601000)
+			f[0x309100], f[0x309104], f[0x309270], f[0x309274] = 0., 0., 936., 936.
+			tiers := make([]int, 15)
+			for i := range tiers {
+				tiers[i] = hidden + i*16
+				f[tiers[i]+360] = 0
+			}
+			tiers[14] = 0x602000
+			node(0x601000, tiers...)
+			node(0x602000, 0x603000)
+			node(0x603000, hidden, 0x604000)
+			node(0x604000, hidden, 0x605000)
+			node(0x605000, 0x606000)
+			node(0x606000, 0x500000)
+			f[0x606100], f[0x606104], f[0x606270], f[0x606274] = 0., 0., 864., 576.
+			f[0x500270], f[0x500274] = 72., 72.
+			f[0x800128] = 0x900000
+			for i := 0; i < 3; i++ {
+				f[0x800010+i*8] = 0
+				f[0x900028+i*8] = 0
+			}
+			q := pageMap{"expectedProcessId": 42, "layout": "WAYSTONES", "details": true}
+			switch tc.name {
+			case "hidden-root":
+				f[0x309168] = 0
+			case "page2-empty":
+				node(0x606000)
+			case "hidden-tile":
+				node(0x606000, 0x500000, hidden)
+			case "hidden-tier":
+				node(0x601000, hidden)
+			case "hidden-page":
+				node(0x604000, hidden)
+			case "two-pages":
+				node(0x604000, 0x605000, 0x607000)
+				f[0x607168] = 2048
+			case "missing-grid":
+				node(0x605000, hidden)
+			case "fragment", "trial":
+				n, section := 9, 2
+				if tc.name == "trial" {
+					n, section = 2, 3
+				}
+				q["layout"], q["section"] = "FRAGMENTS", section
+				node(0x309000, 0x602000, hidden, 0x610000)
+				node(0x605000, 0x607000)
+				node(0x607000, 0x606000)
+				icons := []int{}
+				for i := 0; i < n; i++ {
+					icon := 0x620000 + i*8192
+					text := icon + 4096
+					node(icon, hidden, text)
+					node(text)
+					f[text+872], f[text+856], f[text+858], f[text+860] = 1, 49, 0, 0
+					icons = append(icons, icon)
+				}
+				node(0x610000, append(icons, hidden)...)
+			}
+			c := &pageCaller{memory: b, pkg: pkg}
+			raw, e := c.Call(context.Background(), "poe2/stash-page-memory", q)
+			if tc.want != "" {
+				if e == nil || !strings.Contains(e.Error(), tc.want) {
+					t.Fatal(e, string(raw))
+				}
+				return
+			}
+			if e != nil {
+				t.Fatal(e)
+			}
+			var out pageMap
+			if json.Unmarshal(raw, &out) != nil {
+				t.Fatal(string(raw))
+			}
+			meta := out["special"].(pageMap)
+			if meta["page"] != 2.0 {
+				t.Fatal(string(raw))
+			}
+			if q["layout"] == "WAYSTONES" {
+				if meta["group"] != 15.0 {
+					t.Fatal(meta)
+				}
+			} else if len(meta["counters"].([]any)) != map[string]int{"fragment": 9, "trial": 2}[tc.name] {
+				t.Fatal(meta)
+			}
+			if tc.name == "page2-empty" {
+				if out["status"] != "NO_VISIBLE_ITEMS" || out["items"] != nil {
+					t.Fatal(out)
+				}
+			} else if len(out["items"].([]any)) != 1 {
+				t.Fatal(out)
+			}
+		})
+	}
+}
+
+type gapSnapshotUI struct {
+	tab, page int
+	fault     string
+	reads     []int
+	clock     int
+}
+
+func (u *gapSnapshotUI) Call(_ context.Context, id string, in pageMap) (json.RawMessage, error) {
+	u.clock++
+	out := pageMap{"processId": 42, "capturedAt": fmt.Sprintf("2026-01-01T01:00:%02dZ", u.clock), "panel": "STASH", "inputMode": "KEYBOARD", "tabCount": 4, "selected": u.tab, "layout": "NORMAL", "section": 0}
+	switch id {
+	case "poe2/select-stash-tab":
+		u.tab = int(in["tabIndex"].(int64))
+		out["selected"] = u.tab
+	case "poe2/snapshot-panel":
+	case "poe2/stash-page-memory":
+		if in["entryTree"] == true {
+			return json.Marshal(pageMap{"processId": 42, "status": "TREE_PRESENT"})
+		}
+		if in["mounted"] != true {
+			return nil, errors.New("expected mounted read")
+		}
+		return json.Marshal(pageMap{"processId": 42, "status": "NO_VISIBLE_ITEMS"})
+	case "poe2/stash-page-read":
+		u.reads = append(u.reads, u.tab)
+		if u.tab == 2 && (u.page == 2 || u.fault == "PAGE_FIXED_PANEL" || u.fault == "PAGE_GEOMETRY") {
+			return nil, fmt.Errorf("child Action poe2/stash-page-memory failed: %s at executing-script: synthetic", u.fault)
+		}
+		out["source"], out["status"], out["surface"], out["geometry"] = "process-memory", "PARTIAL_ITEMS", "STASH", "12x12"
+		out["missing"], out["attempts"] = []string{"fingerprint"}, []any{}
+		out["items"] = []any{pageMap{"row": 1, "column": 1, "width": 1, "height": 1, "metadataKey": "Example", "identification": "UNKNOWN", "missing": []string{"name"}}}
+		if u.tab == 2 {
+			out["geometry"] = "SPECIAL"
+			out["special"] = pageMap{"group": 1, "page": u.page}
+		}
+	case "poe2/stash-special":
+		out["counts"] = []int{2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+	case "poe2/stash-section-click":
+		if u.page != 1 || in["x"] != int64(245) || in["y"] != int64(322) {
+			return nil, errors.New("unexpected click")
+		}
+		u.page = 2
+	case "poe2/stash-move":
+	default:
+		return nil, fmt.Errorf("unexpected action %s", id)
+	}
+	if u.tab == 2 {
+		out["layout"], out["section"] = "WAYSTONES", 1
+		if u.fault == "PAGE_FIXED_PANEL" {
+			out["layout"], out["section"] = "CURRENCY", 0
+		}
+		if u.fault == "PAGE_GEOMETRY" {
+			out["layout"], out["section"] = "NORMAL", 0
+		}
+	}
+	return json.Marshal(out)
+}
+func TestSnapshotVisibleGaps(t *testing.T) {
+	pkg := loadPoE2Stream(t, "snapshot")
+	for _, fault := range []string{"PAGE_SPECIAL_SELECTION", "PAGE_FIXED_PANEL", "PAGE_GEOMETRY", "PAGE_SPECIAL_CHANGED", "PERMISSION_DENIED", "bad-entry"} {
+		t.Run(fault, func(t *testing.T) {
+			u := &gapSnapshotUI{tab: 2, page: 1, fault: fault}
+			layout := "WAYSTONES"
+			if fault == "PAGE_FIXED_PANEL" {
+				layout = "CURRENCY"
+			}
+			if fault == "PAGE_GEOMETRY" || fault == "bad-entry" {
+				layout = "NORMAL"
+			}
+			sel := pageMap{"tabCount": 4, "pages": []any{2, 4}, "selected": 2, "layout": layout}
+			in := pageMap{"expectedProcessId": 42, "visibleContent": true, "visibleSelection": sel}
+			rep := &fixtureReporter{}
+			raw, e := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, u, rep)
+			if fault == "bad-entry" || fault == "PAGE_SPECIAL_CHANGED" || fault == "PERMISSION_DENIED" {
+				if e == nil || u.tab != 2 || (fault == "bad-entry" && len(u.reads) != 0) || fault != "bad-entry" && !strings.Contains(e.Error(), fault) {
+					t.Fatal(e, u.reads)
+				}
+				return
+			}
+			if e != nil {
+				t.Fatal(e, u.reads)
+			}
+			var result pageMap
+			if json.Unmarshal(raw, &result) != nil || fmt.Sprint(result["delivered"]) != "[2 4]" || u.tab != 4 {
+				t.Fatal(string(raw), u.reads)
+			}
+			var events string
+			for _, v := range rep.payloads {
+				events += string(v)
+			}
+			if !strings.Contains(events, fault) || !strings.Contains(events, `"result":"PARTIAL"`) || !strings.Contains(events, `"result":"COMPLETE"`) {
+				t.Fatal(events)
+			}
+			if fault == "PAGE_SPECIAL_SELECTION" && (!strings.Contains(events, `"page":2`) || strings.Count(events, `"metadataKey":"Example"`) != 2) {
+				t.Fatal(events)
+			}
+		})
+	}
+}
+
+// Render flags are absent on gems and deliberately ambiguous on map groups.
+// The fixture exposes neither viewport bounds nor a scroll thumb.
+func mountedFixture(gem bool, n int) *pageMemory {
+	b := syntheticPage(n, "")
+	f := b.fields
+	node := func(a int, kids ...int) {
+		v := a + 2048
+		f[a+8], f[a+16], f[a+24] = a, v, v+8*len(kids)
+		for i, k := range kids {
+			f[v+8*i] = k
+		}
+	}
+	node(0x309000, 0x600000, 0x601000)
+	delete(f, 0x309168)
+	tiles := []int{}
+	for i := 0; i < n; i++ {
+		e := 0x800000 + i*4096
+		f[e+0x128] = 0x900000
+		for j := 0; j < 3; j++ {
+			f[e+16+j*8] = 0
+			f[0x900028+j*8] = 0
+		}
+		p := 0x500000 + i*4096
+		unit := 72
+		if gem {
+			unit = 71
+			node(0x700000+i*4096, p)
+			p = 0x700000 + i*4096
+		}
+		f[p+8], f[p+256], f[p+260], f[p+624], f[p+628] = p, float64(i%12*unit), float64(i/12*unit), 0., 0.
+		tiles = append(tiles, p)
+	}
+	if gem {
+		node(0x601000, 0x602000)
+		node(0x602000, 0x600000, 0x603000)
+		node(0x603000, 0x604000)
+		node(0x604000, 0x608000, 0x606000)
+		node(0x608000, 0x609000)
+		f[0x609368], f[0x609370] = 0, 0
+		f[0x604100], f[0x604104], f[0x604270], f[0x604274] = 0., -2400., 0., 0.
+		node(0x606000, tiles...)
+	} else {
+		groups := []int{}
+		for i := 0; i < 16; i++ {
+			a := 0x610000 + i*0x10000
+			groups = append(groups, a)
+			node(a, a+4096)
+			f[a+360] = 2048
+			node(a+4096, 0x600000, a+8192)
+			pages := []int{}
+			for j := 0; j < 6; j++ {
+				page := a + (3+j*2)*4096
+				pages = append(pages, page)
+				node(page, page+4096)
+				f[page+360] = 0
+				if i == 14 && j == 1 {
+					node(page+4096, tiles...)
+				} else {
+					node(page + 4096)
+				}
+			}
+			node(a+8192, pages...)
+		}
+		node(0x601000, groups...)
+	}
+	return b
+}
+func TestMountedCollections(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg, err := scriptpackage.Load(filepath.Join(root, "stash-page-memory"), "poe2/stash-page-memory")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		kind  string
+		n     int
+		fault string
+	}{
+		{"GEMS_VISIBLE", 228, ""}, {"WAYSTONES", 46, ""}, {"GEMS_VISIBLE", 2, "gap"}, {"WAYSTONES", 2, "duplicate"}, {"WAYSTONES", 1, "permission"}, {"GEMS_VISIBLE", 0, ""}} {
+		t.Run(tc.kind+tc.fault+strconv.Itoa(tc.n), func(t *testing.T) {
+			gem := tc.kind == "GEMS_VISIBLE"
+			b := mountedFixture(gem, tc.n)
+			switch tc.fault {
+			case "gap":
+				b.fields[0x701100] = 142.
+			case "duplicate":
+				b.fields[0x5014e0] = 0x800000
+			case "permission":
+				b.fault = "permission"
+			}
+			c := &pageCaller{memory: b, pkg: pkg}
+			raw, e := c.Call(context.Background(), "poe2/stash-page-memory", pageMap{"expectedProcessId": 42, "layout": tc.kind, "details": true, "mounted": true})
+			if tc.fault != "" {
+				if e == nil || !strings.Contains(e.Error(), map[string]string{"gap": "MOUNTED_GAP", "duplicate": "DUPLICATE_ENTITY", "permission": "DENIED"}[tc.fault]) {
+					t.Fatal(e)
+				}
+				return
+			}
+			if e != nil {
+				t.Fatal(e)
+			}
+			var out pageMap
+			if json.Unmarshal(raw, &out) != nil {
+				t.Fatal(string(raw))
+			}
+			if tc.n == 0 {
+				if out["status"] != "NO_VISIBLE_ITEMS" {
+					t.Fatal(out)
+				}
+				return
+			}
+			items := out["items"].([]any)
+			if len(items) != tc.n {
+				t.Fatal(len(items))
+			}
+			if !gem && (items[0].(pageMap)["group"] != 15.0 || items[0].(pageMap)["page"] != 2.0 || out["special"].(pageMap)["group"] != 0.0) {
+				t.Fatal(out["special"])
+			}
+			t.Log("broker calls", b.calls)
+		})
+	}
+}
+
+type mountedCaller struct {
+	layout string
+	miss   bool
+	calls  []string
+}
+
+func (u *mountedCaller) Call(_ context.Context, id string, q pageMap) (json.RawMessage, error) {
+	u.calls = append(u.calls, id)
+	switch id {
+	case "poe2/stash-page-memory":
+		if q["entryTree"] == true && len(u.calls) == 1 {
+			return json.Marshal(pageMap{"processId": 42, "status": "TREE_PRESENT"})
+		}
+		if q["mounted"] != true || q["layout"] != u.layout || q["window"] != nil || len(u.calls) != 3 {
+			return nil, fmt.Errorf("incorrect mounted read %v", q)
+		}
+		meta := pageMap{"visibleRows": 19}
+		items := []any{}
+		n := 228
+		if u.layout == "WAYSTONES" {
+			n = 89
+			pages := []int{6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6}
+			if u.miss {
+				pages[14] = 1
+			}
+			meta = pageMap{"mountedPages": pages, "group": 0, "page": 0}
+		}
+		for i := 0; i < n; i++ {
+			it := pageMap{"row": 1 + i/12, "column": 1 + i%12, "width": 1, "height": 1, "metadataKey": "Example", "missing": []string{"name"}, "identification": "UNKNOWN"}
+			if u.layout == "WAYSTONES" {
+				it["group"], it["page"] = 15, 1
+				if i >= 46 {
+					it["group"] = 14
+				}
+			}
+			items = append(items, it)
+		}
+		return json.Marshal(pageMap{"processId": 42, "status": "PARTIAL_ITEMS", "special": meta, "items": items})
+	case "poe2/snapshot-panel":
+		if len(u.calls) != 2 {
+			return nil, errors.New("unexpected visual recheck")
+		}
+		return json.Marshal(pageMap{"processId": 42, "capturedAt": "2026-01-01T01:00:02Z", "panel": "STASH", "inputMode": "KEYBOARD", "tabCount": 1, "selected": 1, "layout": u.layout, "section": 1})
+	case "poe2/stash-special":
+		if u.miss && len(u.calls) == 4 {
+			return json.Marshal(pageMap{"processId": 42, "capturedAt": "2026-01-01T01:00:03Z", "counts": []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 43, 47, 0}})
+		}
+	}
+	return nil, fmt.Errorf("unexpected input or fallback %s", id)
+}
+func TestMountedStream(t *testing.T) {
+	pkg := loadPoE2Stream(t, "snapshot")
+	for _, tc := range []struct {
+		kind, want string
+		miss       bool
+	}{
+		{"GEMS_VISIBLE", "MOUNTED_TREE_NO_SCROLL", false}, {"WAYSTONES", "MOUNTED_SELECTION", false}, {"WAYSTONES", "MOUNTED_COUNT", true}} {
+		u := &mountedCaller{layout: tc.kind, miss: tc.miss}
+		rep := &fixtureReporter{}
+		_, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, pageMap{"expectedProcessId": 42, "visibleContent": true}, u, rep)
+		if err != nil {
+			t.Fatal(u.calls, err)
+		}
+		var events string
+		for _, p := range rep.payloads {
+			events += string(p)
+		}
+		if !strings.Contains(events, tc.want) || strings.Contains(events, "WHEEL") || strings.Contains(events, "PARTIAL") != tc.miss || len(u.calls) != map[bool]int{true: 4, false: 3}[tc.miss] {
+			t.Fatal(u.calls, events[:min(600, len(events))])
+		}
 	}
 }
