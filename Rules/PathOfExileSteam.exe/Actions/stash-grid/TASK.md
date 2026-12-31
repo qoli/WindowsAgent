@@ -23,7 +23,8 @@ within one pixel. Independently rebuild the whole visible sequence from
 the first occupied slot of each row. Its two interior patches expose the
 coloured backing around the icon. The middle sample must contain contrasting
 artwork. Require 60–61 px of backing height, all 61 at a clipping boundary.
-Reject missing, extra or shifted rows and report expected and measured
+Consume each confirmed span once. A patch inside it cannot start a
+second row with a fragment from the next group. Reject missing, extra or shifted rows and report expected and measured
 centres on mismatch. Read the heading, rows, first-slot contents
 and x=832..835 scrollbar in one frame. Measure the thumb across its two
 rightmost columns together to account for the bevel. Discard at most one

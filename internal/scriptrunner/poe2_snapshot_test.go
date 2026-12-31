@@ -694,6 +694,9 @@ func TestPoE2GemPanelClipping(t *testing.T) {
 		{"mixed", []int{322, 429, 493, 557, 664, 771, 835, 942}, "[322 429 493 557 664 771 835 942]"},
 		{"rounding", []int{297, 405, 512, 619, 726, 833, 940}, "[297 405 512 619 726 833 940]"},
 		{"one-pixel-clipped", []int{366, 473, 580, 687, 794, 901, 965}, "[366 473 580 687 794 901]"},
+		{"cross-bottom", []int{271, 378, 485, 592, 699, 806, 913, 1020}, "[378 485 592 699 806 913]"},
+		{"cross-wrap", []int{269, 333, 440, 547, 654, 761, 868, 932, 996}, "[333 440 547 654 761 868 932]"},
+		{"clipped-top", []int{283, 390, 497, 604}, "[390 497 604]"},
 		{"missing-row", []int{322, 429, 643}, ""},
 		{"occluded", []int{322, 429, 536}, ""},
 	} {
@@ -723,6 +726,17 @@ func TestPoE2GemPanelClipping(t *testing.T) {
 							return 0
 						}
 						if y >= center-29 && y <= center+31 {
+							if strings.HasPrefix(test.name, "cross-") {
+								// The artwork interrupts both patches, then exposes an
+								// interior run that could be stitched to a clipped row.
+								if (test.name == "cross-bottom" && center == 913 && y >= 925 && y < 935) ||
+									(test.name == "cross-wrap" && center == 932 && y >= 928 && y < 935) {
+									return 0
+								}
+								if center%2 == 0 && (x < 64 || x >= 80) {
+									return 0x521411
+								}
+							}
 							return gemItem(x, y)
 						}
 					}
@@ -739,6 +753,17 @@ func TestPoE2GemPanelClipping(t *testing.T) {
 			if err != nil || fmt.Sprint(v["gemRows"]) != test.want || f.calls != 1 {
 				t.Fatal(err, v, f.calls)
 			}
+			if strings.HasPrefix(test.name, "cross-") || test.name == "clipped-top" {
+				rows := []any{}
+				for _, y := range v["gemRows"].([]any) {
+					rows = append(rows, int(y.(float64)))
+				}
+				grid, e := readSnapshotFrame(t, "stash-grid", &snapshotFrame{pixel: f.pixel}, map[string]any{"layout": "GEMS_VISIBLE", "gemViewport": rows})
+				if e != nil || len(grid["cells"].([]any)) != len(rows)*12 {
+					t.Fatalf("grid mismatch %v", e)
+				}
+			}
+
 		})
 	}
 }

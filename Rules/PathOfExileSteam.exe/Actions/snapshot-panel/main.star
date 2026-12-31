@@ -165,8 +165,12 @@ def gem_centres(left, art, right):
         a.append(gem_backing(left, k))
         b.append(gem_backing(right, k))
         filled.append(a[-1] or b[-1])
-    rows = []
+    rows, next_free = [], 3
     for start in range(3, 684):
+        # Never pair a patch inside a proven item with the next group's
+        # backing. A clipped group can still expose its lower/upper corner.
+        if start < next_free:
+            continue
         if filled[start-1] or not all(filled[start:start+6]) or len([v for v in a[start:start+9] if v]) < 5:
             continue
         for height in [61, 60]:
@@ -182,6 +186,7 @@ def gem_centres(left, art, right):
             if rows and center+252-rows[-1] not in [63,64,65,106,107,108]:
                 return []
             rows.append(center+252)
+            next_free = end
             break
     # Reject unmatched backing inside the visible area. Only clipped
     # fragments at the very top and bottom can lie outside complete rows.
@@ -478,9 +483,11 @@ def main(ctx):
         elif reason != "OK" and not (reason == "TOP_RAIL" and verify in ["NORMAL", "QUAD"]):
             return job.fail(code="SNAPSHOT_TABS", message="reason=%s selected=%d count=%d row=%d" % (reason, selected, count, row))
         if viewport:
+            if not gem_controls(samples["GEMS_VISIBLE"], 72, 624):
+                return job.fail(code="SNAPSHOT_GEM_ROWS", message="Missing gem category icons")
             rows = gem_centres(samples["GEM44"], samples["GEM68"], samples["GEM96"])
-            if not rows or not gem_controls(samples["GEMS_VISIBLE"], 72, 624):
-                return job.fail(code="SNAPSHOT_GEM_ROWS", message="Missing gem controls or incomplete visible item groups")
+            if not rows:
+                return job.fail(code="SNAPSHOT_GEM_ROWS", message="Incomplete or inconsistent visible item groups")
             kind = "GEMS_VISIBLE"
         else:
             kind, section = layout(samples, selected, verify)

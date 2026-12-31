@@ -61,7 +61,8 @@ the four category icons in the same frame. Each packed group starts with
 a gem. Use two interior colour samples and a centre artwork sample inside
 that first item to locate the vertical extent of the occupied backing.
 Require 60–61 pixels of height, all 61 at a clipping boundary, and
-contrasting icon content. Reject unaccounted interior backing, gaps and
+contrasting icon content. Consume each confirmed span once. A patch inside it cannot start a
+second row with a fragment from the next group. Reject unaccounted interior backing, gaps and
 steps outside 64 or 107 pixels with one pixel of raster rounding.
 Return the measured
 native centres in gemRows. The grid must independently verify them before
