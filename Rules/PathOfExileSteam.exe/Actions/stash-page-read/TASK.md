@@ -1,0 +1,27 @@
+# Observe the currently visible stash page
+
+Finite read-only observation. Supply expectedProcessId and optionally mode
+MEMORY_FIRST (default), MEMORY_ONLY or SCREEN_ONLY. The host binds the
+foreground Steam executable and Rule. No navigation, user input, clipboard,
+OCR, polling or file access. No snapshot or transfer integration.
+
+In either memory mode call only stash-page-memory first. PARTIAL_ITEMS means
+stable visible item rectangles on the reviewed personal stash UI path with
+24-column geometry. No WGC or pixel check. No page name, ordinal, tab count,
+ownership or complete inventory is inferred from that path. Inventory metadata
+keys are untranslated. See missing for unavailable details. Missing fields
+never select another source. Stable endpoints do not exclude a switch away and
+back between reads. This diagnostic must not authorize a transfer.
+
+MEMORY_ONLY reports a domain miss directly. MEMORY_FIRST can advance only on
+NO_SIGNATURE, NO_VISIBLE_ITEMS or AMBIGUOUS_SCALE (no unit distinguishing
+12-column from 24-column coordinates). No catching child errors. Permission,
+protocol, budget, process and structural failures always terminate. Attempts
+are ordered and source-specific. Screen results never incorporate memory data.
+
+Only for that fallback or SCREEN_ONLY use snapshot-panel for a selected
+personal stash tab in the 2560×1440 keyboard UI. Check PID, panel, selection,
+count, layout and increasing WGC timestamps around stash-grid compact NORMAL
+or QUAD_TOP and QUAD_BOTTOM, including between halves. OCCUPANCY_ONLY returns
+row-major E/O/U (empty evidence, occupied evidence, unknown) and frame times,
+never an item list or a claim of zero items. Other layouts fail explicitly.

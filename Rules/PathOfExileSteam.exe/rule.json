@@ -364,6 +364,23 @@
       },
       "registrableAs": []
     },
+    "poe2/stash-page-memory": {
+      "path": "Actions/stash-page-memory",
+      "runtime": "windows-observation-v1",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": [],
+      "exposure": "internal"
+    },
+    "poe2/stash-page-read": {
+      "path": "Actions/stash-page-read",
+      "runtime": "windows-composite-action-v1",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": []
+    },
     "poe2/stash-grid": {
       "path": "Actions/stash-grid",
       "runtime": "windows-observation-v1",

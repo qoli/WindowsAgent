@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 2,
+  "version": 1,
+  "title": "Read the visible QUAD item container",
+  "entrypoint": "main.star",
+  "taskDocument": "TASK.md",
+  "inputSchema": "input.schema.json",
+  "outputSchema": "output.schema.json",
+  "files": [
+    "main.star",
+    "TASK.md",
+    "input.schema.json",
+    "output.schema.json"
+  ],
+  "permissions": {
+    "memory": {
+      "target": "rule/current-process",
+      "operations": [
+        "modules",
+        "scan",
+        "resolveRip",
+        "readBatch"
+      ],
+      "maxCalls": 128,
+      "maxBytesRead": 315621376
+    }
+  },
+  "limits": {
+    "wallTimeMs": 10000,
+    "maxSteps": 9500000,
+    "maxResultBytes": 350000,
+    "maxLogBytes": 512
+  }
+}
