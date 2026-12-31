@@ -11,6 +11,7 @@ import (
 // BoardSpec binds one regular grid to a native display size. Pixel bounds
 // are exclusive at bottom/right and do not grant any input.
 type BoardSpec struct {
+	Labels   string `json:"labels"`
 	Center   int    `json:"center,omitempty"`
 	Width    int    `json:"width"`
 	Height   int    `json:"height"`
@@ -22,6 +23,14 @@ type BoardSpec struct {
 
 func (b BoardSpec) valid() bool {
 	r := b.Region
+	if len(b.Labels) < 2 {
+		return false
+	}
+	for i, c := range b.Labels {
+		if c < 'A' || c > 'Z' || strings.ContainsRune(b.Labels[:i], c) {
+			return false
+		}
+	}
 	return b.Width > 0 && b.Height > 0 && r.valid() && r.Right <= b.Width && r.Bottom <= b.Height && b.Rows > 0 && b.Columns > 0 && b.Rows <= 144/b.Columns && r.divisibleBy(b.Columns, b.Rows) && b.Center >= 0 && b.Center <= min((r.Right-r.Left)/b.Columns, (r.Bottom-r.Top)/b.Rows) && strings.TrimSpace(b.Question) != ""
 }
 
@@ -78,11 +87,12 @@ func (s *Session) scanBoard(t *Turn, ask questionFunc, boundary func(Stage) erro
 				entry, ok = s.tiles[key]
 			}
 			if !ok {
-				label, err := ask(Zoom, "Classify this cell only. Answer a short label. "+b.Question, &r)
+				label, err := ask(Classify, b.Question+" Output only one letter from "+b.Labels+" or ? if unclear.", &r)
 				if err != nil {
 					return err
 				}
-				if strings.EqualFold(label, "unclear") || label == "" {
+				label = strings.TrimSpace(label)
+				if len(label) != 1 || !strings.Contains(b.Labels, label) {
 					return ErrOutput
 				}
 				entry = cellReading{label, p.Sequence, len(t.Branches) - 1, fmt.Sprintf("%x", key)}

@@ -190,6 +190,7 @@ func checkLanguage(w *worker, id Identity) error {
 }
 
 type Native struct {
+	cell             *Native
 	claimed          atomic.Bool
 	plan             *Plan
 	vision, language *worker
@@ -254,6 +255,11 @@ func (n *Native) start(ctx context.Context, stderr io.Writer) error {
 }
 
 func (n *Native) Close() {
+	if n.cell != nil {
+		n.cell.vision.close()
+		clear(n.cell.features)
+		n.cell = nil
+	}
 	n.vision.close()
 	n.language.close()
 	n.vision, n.language = nil, nil

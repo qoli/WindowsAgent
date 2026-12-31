@@ -514,3 +514,11 @@ Every frame hashes every current tile. Matching signatures can reuse
 classification within the frame and from the last completed board in
 this foreground epoch. Each cell records its signature, original
 sequence and branch index. Never use a center that omits meaningful marks.
+
+Declare `labels` as distinct uppercase ASCII letters and explain each in
+the single-cell question. Include a separate class for protected objects.
+A board episode starts a 96×96 MLX vision worker with the same weights,
+sharing the existing serialized Strata language worker. The manifest
+records its identity. Each unseen tile gets six output tokens and must
+return exactly one declared class. An unclear or malformed result never
+enters the cache. No alternate model or full-screen classification retry.

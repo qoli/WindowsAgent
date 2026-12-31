@@ -102,6 +102,7 @@ func readFeatures(r io.Reader, id Identity, dst []byte) error {
 }
 
 type branch struct {
+	cell        bool
 	image       *visionInput
 	key         uint64
 	prompt      string
@@ -113,6 +114,12 @@ type branch struct {
 }
 
 func (n *Native) ask(ctx context.Context, b branch) (Answer, error) {
+	if b.cell {
+		if n.cell == nil || b.warm || b.image == nil {
+			return Answer{}, ErrVision
+		}
+		n = n.cell
+	}
 	begin := time.Now()
 	t := n.plan.tokenizer
 	ids, err := t.prompt(b.prompt, b.limit)

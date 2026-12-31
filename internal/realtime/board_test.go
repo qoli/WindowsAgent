@@ -60,7 +60,7 @@ func replayCase(t *testing.T) boardCase {
 	return c
 }
 func TestBoardGeometry(t *testing.T) {
-	b := BoardSpec{Width: 800, Height: 500, Region: Rect{12, 4, 612, 304}, Rows: 3, Columns: 6, Question: "symbol"}
+	b := BoardSpec{Width: 800, Height: 500, Region: Rect{12, 4, 612, 304}, Rows: 3, Columns: 6, Question: "symbol", Labels: "XY"}
 	g, e := b.grid(800, 500)
 	if e != nil || g.cell(2, 5) != image.Rect(512, 204, 612, 304) {
 		t.Fatal(e)
@@ -117,5 +117,17 @@ func TestBoardCacheLifecycle(t *testing.T) {
 	s := Session{tiles: tileCache{{}: cellReading{Label: "X"}}}
 	if err := s.pin(fixtureSample(1, 2, make(chan struct{}))); err != nil || len(s.tiles) != 0 {
 		t.Fatal(err)
+	}
+}
+
+func TestBoardRejectsUnclassifiedCell(t *testing.T) {
+	b := BoardSpec{Width: 2, Height: 2, Region: Rect{0, 0, 2, 2}, Rows: 1, Columns: 1, Labels: "AZ", Question: "class"}
+	s := Session{task: Task{Board: &b}}
+	for _, raw := range []string{"?", "Z more", "B", ""} {
+		tr := replayTurn(b, boardFrame{pixels: make([]byte, 16)})
+		err := s.scanBoard(&tr, func(Stage, string, *image.Rectangle) (string, error) { return raw, nil }, func(Stage) error { return nil })
+		if err != ErrOutput || len(s.tiles) != 0 {
+			t.Fatal(raw, err)
+		}
 	}
 }
