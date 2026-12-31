@@ -189,7 +189,7 @@ func (s *Session) decisionPrompt(read string) (string, error) {
 	quoted := strconv.Quote(read)
 	latest := "'" + strings.ReplaceAll(quoted[1:len(quoted)-1], "'", "\\'") + "'"
 	instructions := policy
-	ending := "If the screen is unchanged after one click and you have not waited: WAIT. If unchanged after two clicks: HANDOFF. Otherwise follow the guide. One action only:"
+	ending := "Follow the guide. One action only:"
 	if s.observeOnly {
 		instructions = (Scope{}).inputPolicy()
 		ending = "No input available. Check the latest screen. Reply only WAIT, HANDOFF or DONE:"
