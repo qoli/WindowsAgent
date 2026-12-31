@@ -19,8 +19,7 @@ historical experiments. They are neither dependencies nor fallback options.
   completion condition. Follow the [authoring contract](../../.agents/skills/realtime-action-guide-authoring/SKILL.md).
   Guide authoring grants no permission to operate a live surface.
 - **Qwen4** chooses one operation directly from the current unmarked screen,
-  the goal, the entire guide and available execution history. It can request
-  magnified views before committing to an action. For a click it
+  the goal, the entire guide and available execution history. For a described target it
   locates the target from its own description and the latest screen. It checks
   effects and decides when to stop.
 - **The Harness** captures frames, checks authorization and freshness,
@@ -38,7 +37,7 @@ into running generation. Discard dependent proposals when their evidence
 changes. Preserve receipts, the objective and the guide. Neither advancing
 sequence numbers nor unrelated animation alone should starve inference.
 
-Qwen4 may request further views, act, wait, finish or hand off. No fixed
+Qwen4 may act, wait, finish or hand off. No fixed
 READ or application-specific planner intervenes. Tell it what was actually
 sent, which requests were blocked and what remains unverified. A receipt
 is evidence of delivery only. Use a fresh observation to check effects.
@@ -50,9 +49,9 @@ Test the production episode path with these independent oracles:
 |---|---|
 | Replace A by B during prefill in the same foreground | Cancel A before natural completion, drain, answer B, zero writes from A |
 | Same pixels at a higher sequence, or unrelated motion | Make progress and use the newest published image for the next request |
-| Change evidence between a crop and a decision or before dispatch | No stale tool results or old input, replan on the new state |
+| Change evidence between a decision and localization or before dispatch | No stale tool results or old input, replan on the new state |
 | Loading completes while handing off | Reconsider on the changed screen |
-| Ask for a crop, another view and then an operation | Full guide at each decision, no hidden choice or arbitrary view count |
+| Return a disabled command | Discard the answer without extra tool inference or input, then decide on the latest full frame |
 | Wrong placement, delay or missing effect | Model sees the delivered endpoints and new screen, can correct, wait or hand off |
 | Change foreground A to B to A, STOP, uncertain write | Revoke stale work, respect cancellation, never replay uncertain input |
 | Claim success | Independent fresh proof followed by goal assessment |
@@ -116,10 +115,9 @@ image history.
 The [Go session](../../internal/realtime/session.go) has one owner, one
 immutable goal and guide, and one independently understandable proof
 condition. Every decision receives the full guide including its first line.
-Qwen4 may request successive ZOOM observations. GRID and CELL are disabled. Qwen4 can also use normalized AT points or
-describe a target. DETAIL requests refinement of descriptions and a
-fresh effect check. A drag with DETAIL compares the same two regions
-before and after delivery. Direct targets retain their original positions.
+Qwen4 can use normalized AT points or describe a target for full-screen
+localization. GRID, CELL, ZOOM, NEXT and DETAIL are disabled. Live sessions
+do not run REFINE, BASELINE or INSPECT.
 History includes resolved native endpoints, unsent status and receipts.
 Raw text inputs and obsolete visual tables stay out of prompt history.
 
@@ -216,9 +214,7 @@ start, first question, same-frame branches and fresh proof timings separate.
 The Go CLI supports ordinary and modified left and right clicks, pointer-only moves, single left-button drags, physical key presses, ordered
 chords, time-bounded holds, Unicode text, waiting, completion and handoff.
 See the [operation grammar and grants](../../cmd/realtime-action/README.md#explicit-input-authorization).
-Qwen4 can read native regions before deciding and
-retain its own guide progress across windows within an episode.
-A delivered DETAIL drag schedules a fresh comparison at both endpoints.
+Qwen4 checks progress against the latest full frame and execution history.
 Cross-turn key leases and persistent task memory remain open.
 Only a new Qwen4 decision can repeat an input. The guide owns retry strategy.
 The CLI supports optional operation grants and caller budgets. With input

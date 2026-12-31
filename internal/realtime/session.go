@@ -128,19 +128,19 @@ type Boundary func(context.Context, Stage, *evidencereader.Sample, Proposal) err
 // One owner advances the session. Input execution is asynchronous and
 // there is no queue of decisions or tool requests.
 type Session struct {
-	gridEnabled bool // Experimental only. No live entry point enables batch inference.
-	feedback    string
-	progress    Progress
-	detail      bool
-	effect      *pointerEffect
-	journal     *Journal
-	task        Task
-	scope       Scope
-	observeOnly bool // prompt only; the dispatch boundary enforces budgets
-	stream      Stream
-	nonce       string
-	turns       uint64
-	previous    FrameRef
+	gridEnabled       bool // Experimental only. No live entry point enables batch inference.
+	feedback          string
+	progress          Progress
+	experimentalTools bool // Test fixtures only. Live sessions use full-frame decisions.
+	effect            *pointerEffect
+	journal           *Journal
+	task              Task
+	scope             Scope
+	observeOnly       bool // prompt only; the dispatch boundary enforces budgets
+	stream            Stream
+	nonce             string
+	turns             uint64
+	previous          FrameRef
 
 	outputLimits map[Stage]int
 
@@ -381,11 +381,11 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		}
 	}
 	var inspection string
-	if prev := s.effect; prev != nil && (prev.width != p.Width || prev.height != p.Height || prev.monitor != p.Source.Monitor) {
+	if prev := s.effect; s.experimentalTools && prev != nil && (prev.width != p.Width || prev.height != p.Height || prev.monitor != p.Source.Monitor) {
 		t.InspectionSkipped = "display changed"
 		s.effect = nil
 	}
-	if prev := s.effect; prev != nil {
+	if prev := s.effect; s.experimentalTools && prev != nil {
 		t.Inspects = prev.id
 		for _, site := range prev.sites {
 			r := site.region
@@ -418,7 +418,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		return t, qwen4.ErrChanged
 	default:
 	}
-	if t.Decision, err = parseDecision(answer); err != nil {
+	if t.Decision, err = parseModelCommand(answer, s.experimentalTools); err != nil {
 		return t, err
 	}
 	if t.Op == Text {
@@ -475,7 +475,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 				return t, err
 			}
 		}
-		if t.Detail {
+		if s.experimentalTools && t.Detail {
 			for _, end := range refinable {
 				coarse := *end.point
 				*end.coarse = &coarse
@@ -496,7 +496,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			}
 		}
 	}
-	if t.Detail && t.Op == Drag && s.scope.permitProposal(t.Proposal, p.Width, p.Height) {
+	if s.experimentalTools && t.Detail && t.Op == Drag && s.scope.permitProposal(t.Proposal, p.Width, p.Height) {
 		t.BeforeDrag = &dragBaseline{}
 		for _, site := range []struct {
 			role, target string
@@ -573,7 +573,7 @@ func (s *Session) note(t Turn, status string) {
 	s.feedback = ""
 	if status == acknowledged {
 		s.strategy.record(d, t.Point)
-		if (d.Detail && d.Op.Pointer()) || t.BeforeDrag != nil {
+		if s.experimentalTools && ((d.Detail && d.Op.Pointer()) || t.BeforeDrag != nil) {
 			sites := []effectSite{{role: "target", prompt: inspectPrompt(d.Target), point: t.Point}}
 			if d.Op == Move {
 				sites[0].prompt = fmt.Sprintf("Inspect the fresh view after moving the pointer without clicking to %q. Describe visible hover effects or unclear. Never assume success.", d.Target)
@@ -627,7 +627,7 @@ func (s *Session) Advance(id string) error {
 	if err := s.expect(id); err != nil {
 		return err
 	}
-	if s.pending.Op != NextStage || s.pending.Progress == nil {
+	if !s.experimentalTools || s.pending.Op != NextStage || s.pending.Progress == nil {
 		return ErrPending
 	}
 	note := *s.pending.Progress

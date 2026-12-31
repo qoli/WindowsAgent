@@ -25,10 +25,10 @@ Qwen4 持續看主螢幕可見畫面，任務文件不列程式、PID、路徑�
 若開局即 `HANDOFF`，先對照已展示原文、任務文件解碼後的 `task.guide` 和實際決策提示，核對標題、空行與當前畫面的處理段落。再查首輪畫面、模型命令和交回原因，區分排版、辨識與決策問題。
 
 1. **直接決策。** Qwen4 根據當幀畫面、任務目標、完整指南與可用執行歷史選擇下一步。沒有強制的 `READ` 請求。
-2. **核對進度。** 有操作回執時，從畫面確認效果。按需放大細節或讀格。達標就停，否則依現況選一步。
+2. **核對進度。** 有操作回執時，從畫面確認效果。達標就停，否則依現況選一步。
 3. **`CLICK`、`RIGHT`、`MODCLICK`、`MOVE` 和 `DRAG` 需要定位。** 定位分支看到最新畫面和模型選的目標描述。用可獨立辨認的視覺特徵，例如「設定視窗右上角的最小化橫線」。避免「前述按鈕」「第三步的目標」。Qwen4 自行定位，既有介面換算座標。鍵盤命令直接進入派發前檢查。
 
-`GRID` 與 `CELL` 已停用，指南不使用這兩個命令。Qwen4 可用 `ZOOM` 查看原生區域，以目標描述或全圖 0–999 正規化座標 `AT x,y` 定位。由 Qwen4 選擇目標及是否加上 `DETAIL` 要求描述定位細化與操作後局部觀察。跨階段時可用 `NEXT 目前階段 | 累計已完成工作` 更新記憶，仍要依新畫面核實。見[執行器語法](../../../../cmd/realtime-action/README.md#model-selected-native-views)。
+Qwen4 以目標描述或全圖 0–999 正規化座標 `AT x,y` 定位。`GRID`、`CELL`、`ZOOM`、`NEXT`、`DETAIL` 已停用，執行器也不插入 `REFINE`、`BASELINE`、`INSPECT`。指南不使用這些命令。由 Qwen4 依最新全圖與操作回執判斷進度。見[執行器語法](../../../../cmd/realtime-action/README.md#pointer-targets)。
 
 `MOVE 目標` 只移動游標，不會點擊或搬移物件。若浮窗遮擋，描述可辨認的中性位置並在新幀確認。明確限制操作時須另列 `MOVE`。
 
@@ -36,7 +36,7 @@ Qwen4 持續看主螢幕可見畫面，任務文件不列程式、PID、路徑�
 
 **核對每個階段。** 在相應段落寫明對象、可見特徵、操作範圍和判斷依據。
 
-一行一個命令的要求只適用於 Qwen4 每次決策的輸出。滑鼠可用 `CLICK 描述`、`RIGHT 描述`、`MODCLICK LEFT Key_LeftShift 描述` 或 `MODCLICK RIGHT Key_LeftControl+Key_LeftShift 描述`。鍵盤可用 `PRESS Key_Backspace`、`CHORD Key_LeftShift Key_A`、`HOLD 500 Key_W` 或 `TEXT "Hello"`。停止或等待可用 `WAIT`、`DONE`、`HANDOFF`。按[授權文件](../../../../cmd/realtime-action/README.md#explicit-input-authorization)核對實際可用命令。局部觀察、決策、定位、精定位、點擊效果檢查及終驗各自從 256 tokens 起步。截斷時只提高該階段下次請求的上限，依序為 2048、4056，保留到本次 episode 結束。格式錯誤不升額。兩種情況都丟棄回答，改看新幀。
+一行一個命令的要求只適用於 Qwen4 每次決策的輸出。滑鼠可用 `CLICK 描述`、`RIGHT 描述`、`MODCLICK LEFT Key_LeftShift 描述` 或 `MODCLICK RIGHT Key_LeftControl+Key_LeftShift 描述`。鍵盤可用 `PRESS Key_Backspace`、`CHORD Key_LeftShift Key_A`、`HOLD 500 Key_W` 或 `TEXT "Hello"`。停止或等待可用 `WAIT`、`DONE`、`HANDOFF`。按[授權文件](../../../../cmd/realtime-action/README.md#explicit-input-authorization)核對實際可用命令。決策、定位及終驗各自從 256 tokens 起步。截斷時只提高該階段下次請求的上限，依序為 2048、4056，保留到本次 episode 結束。格式錯誤不升額。兩種情況都丟棄回答，改看新幀。
 
 `TEXT` 的參數須為 JSON 雙引號字串，不能含控制字元或換行。實體鍵和 Unicode 文字不會互相替代。禁止輸入祕密。歷史及命令紀錄只保留文字字數，指南、讀值和截圖仍可能包含原文。
 
@@ -60,7 +60,7 @@ Qwen4 持續看主螢幕可見畫面，任務文件不列程式、PID、路徑�
 
 Harness 的跨輪底稿與模型在本輪看到的歷史分開處理。不要把先前 episode 的日誌、進度報告或快照讀值拼接進提示。接續時依[歷史資訊取捨](../SKILL.md#歷史資訊取捨)提煉仍影響操作的規則。
 
-- 決策保留跨程序的觀察、操作與回執，超過上下文容量時先省略較舊的紀錄。局部辨識、定位和終驗不接收歷史。
+- 決策保留跨程序的操作與回執，超過上下文容量時先省略較舊的紀錄。定位和終驗不接收歷史。
 - 模型依指南和新畫面決定是否重試。舊的 `limits.repeat` 已無作用。未決的派發不會自動重送。
 - 僅在有實際需求時設定操作次數、決策次數、時限或幀齡。成功解析的決策才計次。最後一輪可以操作，但操作回執無法證明目標已達成。
 

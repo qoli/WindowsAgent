@@ -92,6 +92,10 @@ type Decision struct {
 }
 
 func parseDecision(text string) (Decision, error) {
+	return parseModelCommand(text, false)
+}
+
+func parseModelCommand(text string, experimental bool) (Decision, error) {
 	s := strings.TrimSpace(text)
 	if !utf8.ValidString(s) || strings.ContainsAny(s, "\r\n\x00\u2028\u2029") {
 		return Decision{}, ErrOutput
@@ -104,6 +108,9 @@ func parseDecision(text string) (Decision, error) {
 	what = strings.TrimLeft(what, " \t")
 	detail := op == "DETAIL"
 	if detail {
+		if !experimental {
+			return Decision{}, ErrOutput
+		}
 		i := strings.IndexAny(what, " \t")
 		if i < 0 {
 			return Decision{}, ErrOutput
@@ -122,7 +129,7 @@ func parseDecision(text string) (Decision, error) {
 	if Operation(op) == Handoff {
 		return Decision{Op: Handoff, Reason: what}, nil
 	}
-	if Operation(op) == NextStage {
+	if experimental && Operation(op) == NextStage {
 		current, completed, found := strings.Cut(what, "|")
 		current, completed = strings.TrimSpace(current), strings.TrimSpace(completed)
 		if !found || current == "" || completed == "" || strings.Contains(completed, "|") {
@@ -237,21 +244,18 @@ func (s *Session) decisionPrompt(read string, extra ...string) (string, error) {
 	ending := "Follow the guide. One action only:"
 	if s.observeOnly {
 		instructions = (Scope{}).inputPolicy()
-		ending = "No input available. Check the latest screen. Use a view, WAIT, NEXT, HANDOFF or DONE:"
+		ending = "No input available. Check the latest screen. Reply WAIT, HANDOFF or DONE:"
 	} else if len(s.scope.Operations) > 0 {
 		instructions = s.scope.inputPolicy()
 		ending = "Check effects from the latest screen. Follow the guide. One allowed action only:"
 	}
-	instructions += "\nHANDOFF may include a brief reason. For a new guide stage or correction, NEXT current stage | cumulative completed work replaces your progress note and takes a fresh observation. No input. Never store typed text."
-	if s.progress.Current != "" {
+	instructions += "\nHANDOFF may include a brief reason."
+	if s.experimentalTools && s.progress.Current != "" {
 		note, _ := json.Marshal(s.progress)
 		instructions += "\nYour latest progress (unverified, check against screen): " + string(note)
 	}
 	if !s.observeOnly && s.scope.hasPointer() {
-		instructions += "\nA target may be a description or AT x,y (normalized 0-999). Optionally prefix a pointer command with DETAIL to refine descriptions and inspect the result."
-		if s.detail {
-			instructions += " Prefer DETAIL for small ambiguous targets."
-		}
+		instructions += "\nA target may be a description or AT x,y (normalized 0-999)."
 	}
 	if r := s.scope.Region; r != nil {
 		instructions += fmt.Sprintf("\nPointer bounds in native pixels: x [%d,%d), y [%d,%d).", r.Left, r.Right, r.Top, r.Bottom)

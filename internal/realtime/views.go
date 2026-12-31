@@ -33,6 +33,13 @@ func parseView(spec string, w, h int) (view, error) {
 type questionFunc func(Stage, string, *image.Rectangle) (string, error)
 
 func (s *Session) choose(t *Turn, ask questionFunc, boundary func(Stage) error) (string, error) {
+	if !s.experimentalTools {
+		prompt, err := s.decisionPrompt(t.Reading)
+		if err != nil {
+			return "", err
+		}
+		return ask(Decide, prompt, nil)
+	}
 	var grid string
 	observations := t.Reading
 	for {

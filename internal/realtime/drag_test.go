@@ -11,7 +11,7 @@ func TestDragDetail(t *testing.T) {
 	ctx := context.Background()
 	s, m := fixtureSession(t, "DETAIL DRAG blue tile | empty slot", "0,0", "999,999", "500,500", "500,500", "blue at source", "slot empty", "source now empty", "tile in slot", "DONE")
 	s.scope = DesktopScope()
-	s.detail = true
+	s.experimentalTools = true
 	tr, err := s.Next(ctx, allowBoundary)
 	if err != nil || tr.Op != Drag || tr.Coarse == nil || *tr.Coarse != (Point{}) || tr.CoarseTo == nil || *tr.CoarseTo != (Point{999, 499}) || tr.Point != (Point{320, 180}) || tr.To != (Point{680, 320}) {
 		t.Fatal(tr, err)
@@ -73,6 +73,7 @@ func TestMalformedDrag(t *testing.T) {
 
 func TestDragReceiptDoesNotProveMove(t *testing.T) {
 	e, m, h := episodeFixture(t, "DETAIL DRAG AT 300,500 | AT 600,500", "tile", "empty", "tile still present", "slot still empty", "HANDOFF")
+	e.session.experimentalTools = true
 	e.config.Scope.Operations = []Operation{Drag}
 	if err := e.run(context.Background()); err != nil || h.calls != 1 || e.result.Receipts != 1 || e.result.End != "handoff" || e.result.Proof != nil || e.result.ByStage[Baseline].Requests != 2 || e.result.ByStage[Inspect].Requests != 2 || !strings.Contains(m.prompts[5], "tile still present") || !strings.Contains(m.prompts[5], "slot still empty") {
 		t.Fatal(err, e.result)

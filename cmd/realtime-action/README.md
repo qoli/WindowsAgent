@@ -41,8 +41,7 @@ The minimal document needs only the task.
 
 Each decision uses the latest screenshot, the complete guide (including
 the first line) and available execution history. Newlines preserve formatting.
-There is no mandatory read request. Qwen4 may request ZOOM before
-choosing an action. Live inference uses the
+Qwen4 chooses directly from the latest full frame. Live inference uses the
 native token context, including the image and output allowance.
 The offline check cannot predict the size of a
 future reading.
@@ -105,24 +104,12 @@ This option never reuses a previous answer or bypasses a capture barrier.
 The full native image must match even inside a decorative motion region.
 Proof always gets a new image key, a fresh encode and zero reused tokens.
 
-## Pointer detail
+## Pointer targets
 
-Qwen4 can prefix a pointer command with `DETAIL` to request magnified
-localization and post-receipt observation. The `--pointer-detail` flag
-suggests this option for small ambiguous targets. A description uses
-full-screen localization and, with DETAIL, a native crop up to 640×360.
-A direct `AT x,y` target uses 0–999 normalized coordinates. Direct targets bypass refinement.
-
-`DETAIL DRAG blue tile | empty slot` requests checks of both endpoints before
-and after the gesture. The decision receives both observations alongside
-the latest full image. Only the model evaluates the effect. Regular
-`DRAG` uses the normal receipt and fresh full-screen decision.
-
-Trace fields include `turn.coarse`, final `turn.point`, `turn.inspects`
-(the earlier proposal ID), and each detail branch's `region` (native
-top-left Min inclusive, Max exclusive) and `regionSha256` (bottom-up BGRX).
-View changes invalidate image reuse. Inspect the additional per-stage
-time and token counts before choosing a deadline.
+Use a description for full-screen localization or `AT x,y` for a direct
+point in normalized 0–999 coordinates. After delivery, Qwen4 checks the
+effect on the next full frame using the receipt and execution history.
+`HANDOFF` may include a brief reason.
 
 ## Explicit input authorization
 
@@ -280,7 +267,7 @@ the PC recording itself. Cross-turn key holds are unavailable.
 ### Token budget observations
 
 The result line and `assessment.json` report `tokenBudget` totals and
-`tokenBudgetByStage` for decide, zoom, locate, refine, baseline and inspect. Independent
+`tokenBudgetByStage` for decide and locate. Independent
 proof has its own budget recorded in `verification.prompt` outside these totals.
 Each stage starts at 256 output tokens per episode. On truncation, discard the
 answer and reobserve. The next request for that stage gets 2048 tokens, then
@@ -442,32 +429,3 @@ polling. Each is a single observation. The three full episodes took
 37.10, 38.26 and 36.88 seconds including worker startup and independent
 proof. Strata logged model release and reload during these runs. These
 timings do not establish unloaded M2 Ultra throughput.
-
-## Model-selected native views
-
-Before committing to an operation Qwen4 can reply
-`ZOOM 100,200 450,600 read the small caption`. Both corners are inclusive
-and normalized to 0–999 on the full display. The worker crops native pixels
-before resizing. The final decision sees the full image and quoted local
-evidence that remains current. This also works on observation-only turns.
-Qwen4 can chain queries without sending input or spending a decision slot. Each crop has its
-own zoom timing, rectangle and digest. Invalid requests discard the turn.
-
-Separate views with semicolons in one request, for example
-`ZOOM 0,0 300,400 read left label; 700,0 999,400 read right label`.
-All regions are validated first. A revoked pin or failed branch prevents
-a decision from partial results. The decision sees each numbered answer.
-
-Batch GRID and its CELL references are disabled. Use ZOOM for local
-questions and descriptions or normalized AT points for targets.
-HANDOFF may include a reason.
-
-### Guide progress
-
-`NEXT current stage | cumulative completed work` records Qwen4's own
-summary within model capacity. It consumes a
-decision, sends no input and requests a new observation. The latest note
-replaces the previous one and survives history trimming and foreground
-changes within the episode. It is visible to the decision stage and in
-the private assessment. It never changes the fixed guide, selects an
-operation, carries a pending target across windows or satisfies proof.

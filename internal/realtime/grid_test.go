@@ -10,7 +10,7 @@ func TestGridNativeCells(t *testing.T) {
 	e, m, _ := episodeFixture(t, "GRID 0,0 959,959 12x12 color", "blue", "empty", "DRAG CELL 1,1 | CELL 12,12")
 	m.pixels[4*499*1000] = 0
 	e.session.gridEnabled = true
-	e.session.detail = true
+	e.session.experimentalTools = true
 	tr, err := e.session.Next(context.Background(), allowBoundary)
 	if err != nil || tr.Point != (Point{40, 20}) || tr.To != (Point{920, 460}) || len(tr.Grid.Branches) != 144 || len(tr.Branches) != 4 || !strings.Contains(m.prompts[3], "blue") || strings.Count(tr.Reading, "empty") != 143 {
 		t.Fatal(tr, err)

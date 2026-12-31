@@ -32,6 +32,7 @@ func TestGridDragClearHoverAndReview(t *testing.T) {
 		"ZOOM 0,0 79,79 source; 880,880 959,959 destination", "empty", "blue", "NEXT review | moved blue",
 		"DONE")
 	e.session.gridEnabled = true
+	e.session.experimentalTools = true
 	e.config.Scope = Scope{Operations: []Operation{Move, Drag}, FullScreen: true}
 	m.pixels[4*499*1000] = 0
 	m.digest = fmt.Sprintf("%x", sha256.Sum256(m.pixels))

@@ -12,6 +12,7 @@ import (
 func TestInspectorIntermediateDecision(t *testing.T) {
 	for _, request := range []string{"GRID 0,0 999,999 1x1 color", "ZOOM 0,0 999,999 color"} {
 		e, _, _ := episodeFixture(t, request, "red", "WAIT")
+		e.session.experimentalTools = true
 		e.session.gridEnabled = true
 		s := e.session
 		turn, err := s.Next(context.Background(), allowBoundary)
@@ -21,6 +22,7 @@ func TestInspectorIntermediateDecision(t *testing.T) {
 	}
 	for _, request := range []string{"GRID invalid", "ZOOM 0,0 999,999 color;invalid", "TEXT"} {
 		s, _ := fixtureSession(t, request)
+		s.experimentalTools = true
 		turn, err := s.Next(context.Background(), allowBoundary)
 		if err == nil || len(turn.Branches) != 1 || turn.Branches[0].Answer.Text != "" {
 			t.Fatalf("invalid request exposed: %q", request)
@@ -30,6 +32,7 @@ func TestInspectorIntermediateDecision(t *testing.T) {
 
 func TestInspectorProgressBeforeTurn(t *testing.T) {
 	e, _, _ := episodeFixture(t, "ZOOM 0,0 999,999 color", "blue", "WAIT")
+	e.session.experimentalTools = true
 	e.session.journal = e.log
 	turn, err := e.session.Next(context.Background(), allowBoundary)
 	if err != nil {
