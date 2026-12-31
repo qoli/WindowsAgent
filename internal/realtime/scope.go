@@ -165,7 +165,7 @@ func (b *bindings) observe(h evidencepull.Header) error {
 		}
 	}
 	idx := slices.IndexFunc(b.scope.Foregrounds, func(t Target) bool { return strings.EqualFold(t.Executable, h.ForegroundExecutable) })
-	if idx < 0 || b.seen == nil && idx != 0 {
+	if idx < 0 {
 		return ErrNotAllowed
 	}
 	target := b.scope.Foregrounds[idx]

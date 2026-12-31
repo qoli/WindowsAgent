@@ -58,8 +58,8 @@ func TestBindingsObserveAuthorizedTransitionsWithoutRetargeting(t *testing.T) {
 	next.ForegroundExecutable, next.ForegroundPath = "Other.exe", `C:\Other.exe`
 	next.Source.PID = 99
 	next.Source.RuleStatus, next.Source.RuleID, next.Source.Generation = "matched", "Other.exe", strings.Repeat("a", 64)
-	if b.observe(next.Header) != ErrNotAllowed {
-		t.Fatal("wrong starting foreground")
+	if b.observe(next.Header) != nil {
+		t.Fatal("rejected authorized start")
 	}
 	if b.observe(first.Header) != nil || b.observe(next.Header) != nil {
 		t.Fatal("authorized crossing rejected")
