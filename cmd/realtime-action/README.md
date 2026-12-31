@@ -64,7 +64,7 @@ To allow cancellation during a long Metal prefill, select the private
 [two-layer worker profile](../../runtimes/qwen4-strata/README.md#interruptible-prefill)
 for both checks and execution. Check for `prefillLayers` in the runtime
 identity. The live worker must confirm the same group size at startup.
-The default profile and the episode's frame selection policy are unchanged.
+The episode resamples before each inference and records per-branch frame identity.
 
 For live operation, identify the foreground from a fresh WindowsAgent
 capture. Use the same signed-in PC for the trusted WindowsAgent origin and
@@ -107,34 +107,17 @@ Proof always gets a new image key, a fresh encode and zero reused tokens.
 
 ## Pointer detail
 
-Add `--pointer-detail` to both check and execution. The default is off.
-The check and manifest report `pointerDetail`. This option grants no input.
-For CLICK, RIGHT and MODCLICK, Qwen4 first locates the target on the full
-frame. A second cold question (`refine`) uses the same target and a
-640×360 native crop centered on that estimate. The crop shifts inward at
-screen edges and shrinks on smaller displays. The worker scales it to its
-configured vision size. Only the remapped result goes through the existing
-scope and fresh dispatch checks. An invalid answer discards the proposal.
+Qwen4 can prefix a pointer command with `DETAIL` to request magnified
+localization and post-receipt observation. The `--pointer-detail` flag
+suggests this option for small ambiguous targets. A description uses
+full-screen localization and, with DETAIL, a native crop up to 640×360.
+A direct `AT x,y` target uses 0–999 normalized coordinates. A `CELL row,col`
+target uses the latest model-selected grid. Direct targets bypass refinement.
 
-For DRAG, locate both endpoints on the same full frame before refining each
-in its own crop. Grid addresses already resolve to native centers.
-
-With or without refinement, an authorized drag adds two baseline reads
-on the pinned decision image and two inspections on the first eligible
-post-receipt image. Qwen4 compares the source and destination against
-the two baseline descriptions, then sees both observations alongside
-the fresh full screen. The model judges the effect. A receipt alone
-cannot establish a successful transfer. A foreground or display change
-clears the pending comparison. Stopping before the next turn can leave
-the drag unverified.
-Use the full screen to check the source as well.
-
-On the next eligible frame after a completed pointer gesture, `inspect` asks Qwen4
-about the visible effect near the dispatched point. The full-screen read
-is separate. The decision sees both observations and judges progress.
-No region is carried into a different foreground epoch or display geometry.
-A decision limit, cancellation or termination can leave the effect unobserved.
-Keep enough budget for the following turn and independent full-screen proof.
+`DETAIL DRAG CELL 1,2 | CELL 3,4` requests checks of both endpoints before
+and after the gesture. The decision receives both observations alongside
+the latest full image. Only the model evaluates the effect. Regular
+`DRAG` uses the normal receipt and fresh full-screen decision.
 
 Trace fields include `turn.coarse`, final `turn.point`, `turn.inspects`
 (the earlier proposal ID), and each detail branch's `region` (native
@@ -253,10 +236,11 @@ are independent examples for that scope.
 - Both pointer and keyboard operations use one fresh pre-dispatch frame.
   Direct inputs use the foreground identity and need no Rule catalog.
   A held mouse button blocks that proposal and returns control to the model.
-  Screen, tile and target changes are diagnostic. A moving target can cause
-  a misclick within the same foreground. Qwen4 checks the next observation.
-  Explicit bounds exclude right and bottom edges. `motionRegion` affects only
-  diagnostics. Never enter credentials or secrets.
+  Changed targets invalidate pending writes. A new frame can interrupt
+  obsolete inference without ending the session. The watcher checks scoped
+  pointer regions and queried areas, otherwise it uses scene and tile changes.
+  `motionRegion` can identify unrelated background animation for this check.
+  Explicit bounds exclude right and bottom edges. Never enter credentials or secrets.
   Keyboard input has no target pixel check. The foreground binding cannot
   guarantee focus within the application. A 60 ms click uses
   `windows/direct-pointer-input` after a cursor and released-button check.

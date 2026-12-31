@@ -116,7 +116,8 @@ decision owner. A native pair accepts either this session or local IPC.
 - `Begin` pins the newest verified sample beyond the cursor. Repeated
   `Ask` calls use that sample. `Latest` inspects a newer guard without
   disturbing the active visual prefix. There is one replaceable waiting
-  slot, no frame queue and no per-frame interruption of generation.
+  slot. The episode owner uses `Snapshot` to subscribe to changes, cancel
+  obsolete work and rebind before subsequent requests.
 - A binding or display change revokes the pin. The validator checks
   every observed transition before publication, including an intermediate
   application the model never reads. Rebind on an authorized change.
@@ -128,7 +129,7 @@ decision owner. A native pair accepts either this session or local IPC.
   and keeps it across empty replies and gaps. Never infer action success
   from a receipt or a changed image digest.
 - `Verify` drains the bounded active pull, then obtains a fresh frame on
-  the same reader for one isolated verdict. It ends this decision stream.
+  the same reader for one isolated verdict. Negative or inconclusive proof permits a fresh decision.
 
 Reader FPS is requested capture demand. Actual frame publication depends
 on capture and transport. Use the feed counters, frame sequences, local

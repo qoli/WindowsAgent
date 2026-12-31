@@ -191,8 +191,7 @@ and network variation. They measure read-only responses, with no game
 input or action completion time.
 
 Both replacement experiments used explicit `observe` requests through
-[`qwen4-runtime`](../../internal/qwen4/ipc.go). The [episode runner](../../internal/realtime/episode.go)
-checks for visual changes within the same foreground at completed reply
-boundaries and before dispatch. A new Evidence frame alone does not
-cancel an in-flight question. The timings above exclude the time to
-detect that a question has become obsolete.
+[`qwen4-runtime`](../../internal/qwen4/ipc.go). The [episode runner](../../internal/realtime/streaming.go)
+now monitors the Evidence slot during inference and cancels superseded
+requests through the same native STOP path. The measurements above
+exclude detection time and do not measure the episode scheduler.

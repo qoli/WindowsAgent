@@ -75,8 +75,6 @@ use the separate 1 Hz tap.
 
 ## Resident inference
 
-The implementation notes below describe the original P2/P3 baseline. The required loop above governs changes.
-
 The Go [runtime](../../cmd/qwen4-runtime) owns one local JSON-lines connection,
 one Evidence reader or offline fixture root, one MLX C++ vision worker and
 one dedicated Strata Metal language process. It never starts a recording
@@ -93,24 +91,15 @@ requires a new capture, an isolated language state and a visible condition.
 An answer is evidence for the episode runner. It grants no input authority.
 
 The [Go stream](../../internal/qwen4/stream.go) separates the Evidence
-pull loop from the decision owner. One frame is pinned for inference and
-one latest sample is available for checks or the next decision. Normal
-motion never restarts a question. A revoked binding cancels the request,
-including a late successful reply. The stream provides receipt barriers
-and a fresh proof check. These are scheduling primitives, with no
-authority to choose or dispatch an operation.
-
-Duplex operation here means capture and delivery continue during generation
-and tool execution. Only a complete reply can advance a turn. The optional
-[interruptible Strata worker](../../runtimes/qwen4-strata/README.md#interruptible-prefill)
-checks for cancellation between groups of Metal layers during prefill.
-An explicit replacement observation in the JSON-lines runtime cancels the
-old question. The worker drains it, discards unfinished state and can then
-answer about the new frame. The same mechanism shortens cancellation when
-the episode loses its foreground binding. Ordinary Evidence updates still
-leave the pinned decision alone. The runner cannot inject new visual
-features into an answer in progress. Speculative encoding slowed the current
-decision in the [M2 Ultra comparison](../../runtimes/qwen4-vision/README.md#vision-and-language-overlap).
+pull loop from the decision owner. Each inference request uses an immutable observation.
+Before every request the episode samples the latest slot. It rebinds a
+new publication and records the source sequence on each branch. The
+[watcher](../../internal/realtime/streaming.go) observes publications
+during inference, including proof. A changed visual basis cancels the
+request. Native STOP drains the old generation before a replacement.
+The [interruptible Metal worker](../../runtimes/qwen4-strata/README.md#interruptible-prefill)
+checks between groups of layers during prefill. This is cancellation
+and restart, without injecting pixels into ongoing generation.
 
 With `--reuse-identical`, a later verified frame can reuse the last image's
 features and image-only prefix if the complete native digest, geometry,
@@ -127,17 +116,13 @@ image history.
 The [Go session](../../internal/realtime/session.go) has one owner, one
 immutable goal and guide, and one independently understandable proof
 condition. Every decision receives the full guide including its first line.
-There is no mandatory screen description. The decision branch sees optional
-observations, model actions and receipts across foregrounds
-within the available model context. Old coordinates and raw
-text input are excluded. Local inspection, localization and proof stay isolated. Equal readings
-are a literal text comparison, never a claim about visual progress. Only
-the target description and current image reach localization. Optional
-[pointer detail](../../cmd/realtime-action/README.md#pointer-detail) adds
-one same-frame location on a crop and a local observation after the receipt
-barrier. Each view gets an isolated feature key and retains its parent
-Evidence identity. Neither local observation nor receipt replaces fresh
-full-screen proof.
+Qwen4 may request successive ZOOM and GRID observations. The latest grid
+defines CELL references. Qwen4 can also use normalized AT points or
+describe a target. DETAIL requests refinement of descriptions and a
+fresh effect check. A drag with DETAIL compares the same two regions
+before and after delivery. Direct targets retain their original positions.
+History includes resolved native endpoints, unsent status and receipts.
+Raw text inputs and obsolete visual tables stay out of prompt history.
 
 The decision prompt reports repetitions among the last 16 acknowledged
 inputs in the current foreground epoch. It only reports counts of two or
@@ -180,10 +165,10 @@ conversation. See the [native replay scenarios](../../runtimes/qwen4-vision/READ
 ## Execution and foreground changes
 
 The producer continues to pull frames during inference and input.
-The [episode loop](../../internal/realtime/episode.go) keeps the original
-image pinned through Decide, optional detail views and Locate. Each boundary
-checks cancellation and binding revocation. Background animation does
-not interrupt a question or prevent the next one. A parsed decision
+The [episode loop](../../internal/realtime/episode.go) samples the stream again before
+each call. The original evidence remains a comparison reference across
+dependent calls. A superseded question returns control to Qwen4.
+A parsed decision
 spends one decision even if the proposal is later discarded or vetoed.
 A rebind before Decide only spends elapsed time. The episode deadline
 still includes startup, discarded work and proof.
@@ -192,11 +177,14 @@ A pointer proposal needs a location on the decision image and a cursor
 and button preflight. A keyboard proposal skips localization. Both
 paths use one post-preflight capture. Evidence enforces acquisition freshness.
 A foreground change invalidates pending input even if the original window
-returns. The next turn retains the task and prior observations.
+returns. The next turn retains the task and receipt history.
 
-The [pixel comparison](../../internal/realtime/drift.go) records whole-screen,
-tile and click-site changes as diagnostics. Neither a stable neighborhood
-nor a matching foreground can establish object identity or keyboard focus.
+The [pixel comparison](../../internal/realtime/drift.go) is a heuristic.
+A pointer-only region and queried areas focus cancellation on relevant
+pixels. Unscoped calls use scene and tile drift, with a declared motion
+region for unrelated animation. A changed target or drag endpoint before
+a write returns control to the model. Handoff requires a fresh comparison.
+A stable region cannot establish identity or keyboard focus.
 
 The [Windows adapter](../../internal/realtime/windows.go) binds direct
 pointer and keyboard requests to the observed process independently of
@@ -231,7 +219,7 @@ chords, time-bounded holds, Unicode text, waiting, completion and handoff.
 See the [operation grammar and grants](../../cmd/realtime-action/README.md#explicit-input-authorization).
 Qwen4 can read native regions or regular grids before deciding and
 retain its own guide progress across windows within an episode.
-A delivered drag schedules a fresh comparison at both endpoints.
+A delivered DETAIL drag schedules a fresh comparison at both endpoints.
 Cross-turn key leases and persistent task memory remain open.
 Only a new Qwen4 decision can repeat an input. The guide owns retry strategy.
 The CLI supports optional operation grants and caller budgets. With input
