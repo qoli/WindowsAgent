@@ -9,6 +9,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/videocapture"
 	"image"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -67,7 +68,8 @@ func TestBoardMetal(t *testing.T) {
 		for _, v := range tr.Grid.Cells {
 			got += v.Label
 		}
-		if got != f.Expected {
+		t.Log(f.Sequence, tr.Board.Counts)
+		if got != f.Expected || strings.Join(tr.Board.Rows, "") != f.Expected || tr.Board.Frame.Sequence != f.Sequence {
 			t.Errorf("sequence %d got %s want %s", f.Sequence, got, f.Expected)
 		}
 		if _, err = stream.Ask(ctx, "Read the title only.", 64); err != nil {

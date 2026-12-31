@@ -2,6 +2,7 @@ package realtime
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"github.com/qoli/WindowsAgent/internal/evidencereader"
 	"image"
@@ -73,9 +74,9 @@ func (s *Session) scanBoard(t *Turn, ask questionFunc, boundary func(Stage) erro
 		return ErrFrame
 	}
 	next := tileCache{}
-	var out strings.Builder
+
 	for row := 0; row < g.Rows; row++ {
-		fmt.Fprintf(&out, "\n%d:", row+1)
+
 		for col := 0; col < g.Columns; col++ {
 			if err := boundary(Zoom); err != nil {
 				return err
@@ -99,13 +100,49 @@ func (s *Session) scanBoard(t *Turn, ask questionFunc, boundary func(Stage) erro
 			}
 			next[key] = entry
 			g.Cells = append(g.Cells, entry)
-			fmt.Fprintf(&out, " %q", entry.Label)
+
 		}
 	}
 	if err := boundary(Zoom); err != nil {
 		return err
 	}
+	state, err := b.assemble(reference(p.Header), g.Cells)
+	if err != nil {
+		return err
+	}
 	s.tiles = next
-	t.Reading += "\nFixed grid by row:" + out.String()
+	t.Board = state
+	data, _ := json.Marshal(struct {
+		Rows   []string       `json:"rows"`
+		Counts map[string]int `json:"counts"`
+	}{state.Rows, state.Counts})
+	t.Reading += "\nCurrent fixed grid. Rows top to bottom, letters left to right. " + b.Question + "\n" + string(data)
 	return nil
+}
+
+// BoardState exists only after every current address has a valid reading.
+// Previous labels are never consulted by address.
+type BoardState struct {
+	Frame  FrameRef       `json:"frame"`
+	Rows   []string       `json:"rows"`
+	Counts map[string]int `json:"counts"`
+}
+
+func (b BoardSpec) assemble(frame FrameRef, cells []cellReading) (*BoardState, error) {
+	if len(cells) != b.Rows*b.Columns {
+		return nil, ErrOutput
+	}
+	state := &BoardState{Frame: frame, Counts: make(map[string]int)}
+	for row := 0; row < b.Rows; row++ {
+		var line strings.Builder
+		for _, cell := range cells[row*b.Columns : (row+1)*b.Columns] {
+			if len(cell.Label) != 1 || !strings.Contains(b.Labels, cell.Label) || cell.Sequence > frame.Sequence || cell.Sequence == 0 || cell.Branch < 0 {
+				return nil, ErrOutput
+			}
+			state.Counts[cell.Label]++
+			line.WriteString(cell.Label)
+		}
+		state.Rows = append(state.Rows, line.String())
+	}
+	return state, nil
 }

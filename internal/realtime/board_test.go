@@ -131,3 +131,18 @@ func TestBoardRejectsUnclassifiedCell(t *testing.T) {
 		}
 	}
 }
+
+func TestBoardAssembly(t *testing.T) {
+	b := BoardSpec{Rows: 1, Columns: 2, Labels: "AB"}
+	cells := []cellReading{{Sequence: 1, Label: "A"}, {Sequence: 2, Label: "B"}}
+	fr := FrameRef{Sequence: 2}
+	state, err := b.assemble(fr, cells)
+	if err != nil || state.Rows[0] != "AB" || state.Counts["B"] != 1 {
+		t.Fatal(state, err)
+	}
+	for _, bad := range [][]cellReading{cells[:1], {{Sequence: 3, Label: "A"}, cells[1]}, {{Sequence: 1, Label: "?"}, cells[1]}} {
+		if _, err = b.assemble(fr, bad); err != ErrOutput {
+			t.Fatal(bad)
+		}
+	}
+}

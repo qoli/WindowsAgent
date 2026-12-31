@@ -97,6 +97,7 @@ type TokenBudget struct {
 }
 
 type Turn struct {
+	Board             *BoardState   `json:"board,omitempty"`
 	BeforeDrag        *dragBaseline `json:"beforeDrag,omitempty"`
 	Grid              *gridView     `json:"grid,omitempty"`
 	InspectionSkipped string        `json:"inspectionSkipped,omitempty"`

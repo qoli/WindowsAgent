@@ -522,3 +522,7 @@ sharing the existing serialized Strata language worker. The manifest
 records its identity. Each unseen tile gets six output tokens and must
 return exactly one declared class. An unclear or malformed result never
 enters the cache. No alternate model or full-screen classification retry.
+
+A completed scan records `turn.board` with the current Evidence frame,
+top-to-bottom rows of class letters and class counts. The decision sees
+this matrix and its label legend. Partial scans cannot produce a board.
