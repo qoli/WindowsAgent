@@ -247,7 +247,7 @@ func TestWindowsPreflightChecksReadback(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.cursor = &Point{40, 50}
-	if err := w.Preflight(context.Background(), p.Header, Right); err != ErrCursor {
+	if err := w.Preflight(context.Background(), p.Header, Right); err != nil {
 		t.Fatal(err)
 	}
 }

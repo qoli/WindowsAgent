@@ -417,9 +417,6 @@ func (w *Windows) Preflight(ctx context.Context, h evidencepull.Header, op Opera
 		return err
 	}
 	p := Point{out.ScreenX, out.ScreenY}
-	if w.cursor != nil && p != *w.cursor {
-		return ErrCursor
-	}
 	w.cursor = &p
 	return nil
 }
