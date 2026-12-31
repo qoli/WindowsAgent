@@ -12,7 +12,7 @@ Realtime Action 唯一現行路徑為 Qwen4 Streaming。原版 GPT-Realtime 入�
 
 交付固定的 `task.goal`、`task.guide` 與獨立的 `task.condition`。驗收條件要能單獨成立，不引述執行模型的答案。唯讀任務設定 `limits.actions=0`，不授予輸入操作。已獲操作授權的任務須列出 `scope.operations` 和正數 `limits.actions`，Harness 在檢查和執行時均須加上 `--enable-input`。滑鼠須限定 `scope.region`，只有明確授權全螢幕才可改用 `scope.fullScreen`。修飾鍵點擊還須在 `scope.modifiedClicks` 明列按鈕與有序實體鍵。獨立鍵盤操作另用 `scope.keyboard` 逐項授權，純鍵盤任務省略滑鼠區域。這些限制只能否決，不能替 Qwen4 選擇目標。
 
-`scope.foregrounds` 首項指定起始程式，後續各項列出其餘已授權程式。每個程式首次出現時綁定 PID、執行檔路徑及 Rule 狀態與版本。切換後保留目標、指南與剩餘預算，重查綁定與可用能力，清除前一個前景代次的決策記憶。即使切回原程式，先前的提案也作廢。Qwen4 須重新讀屏，確認接收對象。未授權前景、同名程序替換、Rule 版本或顯示器、解析度、HDR 狀態變更均停止執行。
+`scope.foregrounds` 首項指定起始程式，後續各項列出其餘已授權程式。每個程式首次出現時綁定執行檔路徑及 Rule 狀態與版本。每次派發核對當前 PID。除非任務明確限定程序實例，省略 `pid`，讓程式重啟後由新幀重新綁定，沿用同一份指南。切換後保留目標、指南與剩餘預算，重查綁定與可用能力，清除前一個前景代次的決策記憶。即使切回原程式，先前的提案也作廢。Qwen4 須重新讀屏，確認接收對象。未授權前景、違反明確指定的 PID、執行檔路徑變更、Rule 版本或顯示器、解析度、HDR 狀態變更均停止執行。
 
 背景動畫不會打斷讀屏或決策。全畫面與局部區塊的變化只記入診斷。舊指南的 `scope.motionRegion` 仍須與 `scope.region` 分離，只影響區塊診斷，不改變模型看到的畫面或操作權限。
 

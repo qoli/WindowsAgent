@@ -101,12 +101,13 @@ Proof always gets a new image key, a fresh encode and zero reused tokens.
 
 The first foreground is required at start. Append another object for each
 authorized executable transition. Each entry can pin `pid`, `path` and a
-matched Rule `generation`. First observation fixes all three, including
-unmatched Rule status. The Harness checks the live installation and refreshes
+matched Rule `generation`. First observation fixes the path and Rule state,
+including unmatched status. Unless explicitly pinned, a new PID starts a
+fresh binding for the same executable and invalidates old proposals. The Harness checks the live installation and refreshes
 the applicable catalog at a transition. An observed A → B → A invalidates
 A's old proposal even with identical pixels. The original task and remaining
-budgets stay in force. Unlisted foregrounds, process replacement and display
-changes terminate the episode.
+budgets stay in force. Unlisted foregrounds, pin violations, path or
+Rule changes and display changes terminate the episode.
 
 Use `--enable-input` on both commands only for an authorized interactive
 task. Set a positive `actions` budget and list each allowed input in

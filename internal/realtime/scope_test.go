@@ -166,3 +166,34 @@ func TestGuardIdentitySurvivesDiagnosticOnlyDrift(t *testing.T) {
 		}
 	}
 }
+
+func TestRestartRebindsWithoutRetargetingProposal(t *testing.T) {
+	for _, viaOther := range []bool{false, true} {
+		c := fixtureConfig()
+		c.Scope.Foregrounds[0].PID = 0
+		b := bindings{scope: c.Scope}
+		old := fixtureSample(1, 1, make(chan struct{}))
+		if err := b.observe(old.Header); err != nil {
+			t.Fatal(err)
+		}
+		if viaOther {
+			other := fixtureSample(2, 2, nil)
+			other.ForegroundExecutable, other.ForegroundPath, other.Source.PID = "Other.exe", `C:\Other.exe`, 99
+			if err := b.observe(other.Header); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fresh := fixtureSample(3, 3, make(chan struct{}))
+		fresh.Source.PID = 123
+		if err := b.observe(fresh.Header); err != nil {
+			t.Fatalf("restart viaOther=%t: %v", viaOther, err)
+		}
+		if compareBinding(old, fresh) != ErrSuperseded {
+			t.Fatal("old proposal survived restart")
+		}
+		fresh.ForegroundPath = `C:\Elsewhere\Fixture.exe`
+		if b.observe(fresh.Header) != ErrBinding {
+			t.Fatal("accepted changed executable path")
+		}
+	}
+}

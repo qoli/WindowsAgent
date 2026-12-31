@@ -129,7 +129,7 @@ func identity(h evidencepull.Header) foreground.Identity {
 }
 
 type binding struct {
-	Identity                 foreground.Identity
+	Path                     string
 	Status, Rule, Generation string
 }
 
@@ -139,8 +139,8 @@ type display struct {
 	hdr           bool
 }
 
-// Only the producer calls observe. Keep first-seen bindings for *all*
-// authorized executables, including when A -> B -> A is faster than a turn.
+// Keep path and Rule continuity across foreground epochs. A PID belongs
+// to the current epoch and dispatch unless the caller explicitly pins it.
 type bindings struct {
 	scope   Scope
 	seen    map[string]binding
@@ -176,7 +176,7 @@ func (b *bindings) observe(h evidencepull.Header) error {
 		s.RuleStatus == "matched" && strings.EqualFold(s.RuleID, h.ForegroundExecutable) && ruleinventory.ValidHash(s.Generation)) {
 		return ErrBinding
 	}
-	now := binding{identity(h), s.RuleStatus, s.RuleID, s.Generation}
+	now := binding{h.ForegroundPath, s.RuleStatus, s.RuleID, s.Generation}
 	if b.seen == nil {
 		b.seen = make(map[string]binding)
 	}

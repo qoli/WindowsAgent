@@ -154,12 +154,13 @@ BGR channel. A stable neighborhood cannot prove object identity. A
 same-process keyboard focus change can also escape the binding checks.
 The model must check the effect on new evidence.
 
-Bind each authorized executable to its process, path and Rule state,
+Bind each dispatch to the current process. Preserve executable path and Rule state,
 including generation when matched. An observed transition starts a new
 foreground epoch. Discard outstanding proposals and screen-specific retry
 history even on a return to identical pixels. Keep the guide, goal and
-remaining budgets. An unauthorized foreground or a changed binding for
-a previously seen executable stops the episode.
+remaining budgets. Restarting an authorized executable permits a fresh PID
+unless the caller pinned it. An unauthorized foreground, a pin violation
+or a changed path or Rule state stops the episode.
 
 The [Windows adapter](../../internal/realtime/windows.go) checks live
 installation state, including the absence of a Rule for an unmatched
