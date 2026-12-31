@@ -138,7 +138,7 @@ func run() (retErr error) {
 		}
 	}}
 	a, err := realtime.Run(ctx, c, rt, journal)
-	if outputErr := out.Encode(map[string]any{"event": "result", "end": a.End, "accepted": a.Accepted, "decisions": a.Decisions, "inputs": a.Inputs, "receipts": a.Receipts, "elapsedMs": a.ElapsedMS}); outputErr != nil {
+	if outputErr := out.Encode(map[string]any{"event": "result", "end": a.End, "accepted": a.Accepted, "decisions": a.Decisions, "inputs": a.Inputs, "receipts": a.Receipts, "elapsedMs": a.ElapsedMS, "tokenBudget": a.TokenBudget, "tokenBudgetByStage": a.ByStage}); outputErr != nil {
 		return errors.Join(err, outputErr)
 	}
 	if err != nil {

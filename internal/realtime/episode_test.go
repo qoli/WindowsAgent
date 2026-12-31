@@ -481,4 +481,58 @@ func TestTruncationExpandsOnlyFailedBranch(t *testing.T) {
 	if err := e.run(context.Background()); err != nil || fmt.Sprint(m.limits) != "[40 80 32]" || e.result.End != "model_done" {
 		t.Fatal(err, m.limits)
 	}
+	if e.result.TokenBudget != (BudgetCounts{Requests: 3, Truncations: 1, Increases: 1, ExpandedRequests: 1}) || e.result.ByStage[Decide].Increases != 0 {
+		t.Fatal(e.result)
+	}
+}
+
+func TestBudgetCountsTruncationAtCapAndUnspentIncrease(t *testing.T) {
+	e, f, h := episodeFixture(t)
+	e.config.Limits.Decisions = 5
+	e.session.stream = &alwaysLimited{f}
+	if err := e.run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := BudgetCounts{Requests: 5, Truncations: 5, Increases: 3, ExpandedRequests: 4, AtCap: 2}
+	if e.result.TokenBudget != want || e.result.ByStage[Read] != want || h.calls != 0 {
+		t.Fatal(e.result)
+	}
+	raw, err := os.ReadFile(filepath.Join(e.log.root, "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var budgets []TokenBudget
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var row struct {
+			Data struct {
+				Turn struct {
+					Budgets []TokenBudget `json:"tokenBudgets"`
+				} `json:"turn"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(line), &row); err != nil {
+			t.Fatal(err)
+		}
+		budgets = append(budgets, row.Data.Turn.Budgets...)
+	}
+	if len(budgets) != 5 {
+		t.Fatal(budgets)
+	}
+	for i, n := range []int{40, 80, 160, 256, 256} {
+		b := budgets[i]
+		if b.Stage != Read || b.Base != 40 || b.Limit != n || b.NextLimit != min(n*2, 256) || !b.Truncated || b.Generated == nil || *b.Generated != n {
+			t.Fatal(b)
+		}
+	}
+	e, f, h = episodeFixture(t, "screen", "CLICK button", "new", "DONE")
+	e.session.stream = &limitedLive{f, 3}
+	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.ByStage[Locate].Increases != 1 || e.result.TokenBudget.ExpandedRequests != 0 || e.result.TokenBudget.Requests != 5 {
+		t.Fatal(err, e.result)
+	}
+}
+
+type alwaysLimited struct{ *fakeLive }
+
+func (f *alwaysLimited) Ask(_ context.Context, _ string, n int) (qwen4.Result, error) {
+	return qwen4.Result{Answer: &qwen4.Answer{Metrics: qwen4.Metrics{Tokens: n, Finish: "length"}}}, qwen4.ErrLimit
 }

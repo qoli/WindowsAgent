@@ -70,7 +70,20 @@ func (p Proposal) trace(reason string) any {
 	}{p, p.Op.point(p.Point), reason}
 }
 
+// TokenBudget records the request even when no valid answer was returned.
+// NextLimit is the configured limit for this stage on its next occurrence.
+type TokenBudget struct {
+	Stage     Stage   `json:"stage"`
+	Base      int     `json:"base"`
+	Limit     int     `json:"limit"`
+	NextLimit int     `json:"nextLimit"`
+	Truncated bool    `json:"truncated"`
+	Generated *int    `json:"generatedTokens,omitempty"`
+	ElapsedMS float64 `json:"elapsedMs"`
+}
+
 type Turn struct {
+	Budgets []TokenBudget `json:"tokenBudgets,omitempty"`
 	Proposal
 	Reading  string                 `json:"reading"`
 	Branches []Inference            `json:"branches"`
@@ -178,6 +191,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
+		base := limit
 		limit = max(limit, s.retryTokens[stage])
 		res, e := s.stream.Ask(ctx, prompt, limit)
 		if e == qwen4.ErrLimit {
@@ -188,6 +202,12 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		} else {
 			delete(s.retryTokens, stage)
 		}
+		budget := TokenBudget{Stage: stage, Base: base, Limit: limit, NextLimit: max(base, s.retryTokens[stage]), Truncated: e == qwen4.ErrLimit, ElapsedMS: res.ElapsedMS}
+		if res.Answer != nil {
+			n := res.Answer.Tokens
+			budget.Generated = &n
+		}
+		t.Budgets = append(t.Budgets, budget)
 		if e != nil {
 			return "", e
 		}

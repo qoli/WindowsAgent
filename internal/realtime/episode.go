@@ -12,20 +12,45 @@ import (
 
 var errNoInputs = errors.New("REALTIME_OBSERVE_ONLY")
 
+type BudgetCounts struct {
+	Requests         int `json:"requests"`
+	Truncations      int `json:"truncations"`
+	Increases        int `json:"increases"`
+	ExpandedRequests int `json:"expandedRequests"`
+	AtCap            int `json:"truncatedAtCap"`
+}
+
+func (c *BudgetCounts) add(b TokenBudget) {
+	c.Requests++
+	if b.Limit > b.Base {
+		c.ExpandedRequests++
+	}
+	if b.Truncated {
+		c.Truncations++
+		if b.NextLimit > b.Limit {
+			c.Increases++
+		} else {
+			c.AtCap++
+		}
+	}
+}
+
 type Assessment struct {
-	End       string                   `json:"end"`
-	Accepted  bool                     `json:"accepted"`
-	Error     string                   `json:"error,omitempty"`
-	Decisions int                      `json:"decisions"`
-	Inputs    int                      `json:"inputs"`
-	Receipts  int                      `json:"receipts"`
-	Waits     int                      `json:"waits"`
-	Vetoes    int                      `json:"vetoes"`
-	Discarded int                      `json:"discarded"`
-	StartupMS float64                  `json:"startupMs"`
-	ElapsedMS float64                  `json:"elapsedMs"`
-	Proof     *qwen4.Result            `json:"proof,omitempty"`
-	Feed      evidencereader.FeedStats `json:"feed"`
+	TokenBudget BudgetCounts             `json:"tokenBudget"`
+	ByStage     map[Stage]BudgetCounts   `json:"tokenBudgetByStage"`
+	End         string                   `json:"end"`
+	Accepted    bool                     `json:"accepted"`
+	Error       string                   `json:"error,omitempty"`
+	Decisions   int                      `json:"decisions"`
+	Inputs      int                      `json:"inputs"`
+	Receipts    int                      `json:"receipts"`
+	Waits       int                      `json:"waits"`
+	Vetoes      int                      `json:"vetoes"`
+	Discarded   int                      `json:"discarded"`
+	StartupMS   float64                  `json:"startupMs"`
+	ElapsedMS   float64                  `json:"elapsedMs"`
+	Proof       *qwen4.Result            `json:"proof,omitempty"`
+	Feed        evidencereader.FeedStats `json:"feed"`
 }
 
 type liveStream interface {
@@ -277,6 +302,7 @@ func (e *episode) verify(ctx context.Context, t Turn) error {
 
 func (e *episode) run(ctx context.Context) error {
 	e.session.scope = e.config.Scope
+	e.result.ByStage = make(map[Stage]BudgetCounts)
 	for e.result.Decisions < e.config.Limits.Decisions {
 		if err := e.check(ctx); err != nil {
 			return err
@@ -286,6 +312,12 @@ func (e *episode) run(ctx context.Context) error {
 			e.result.Decisions+1 >= e.config.Limits.Decisions
 		beforeDecisions := e.result.Decisions
 		t, err := e.session.Next(ctx, e.boundary)
+		for _, b := range t.Budgets {
+			e.result.TokenBudget.add(b)
+			c := e.result.ByStage[b.Stage]
+			c.add(b)
+			e.result.ByStage[b.Stage] = c
+		}
 		if t.Sample != nil {
 			if err2 := e.log.picture(t.Sample.Header, false); err2 != nil {
 				return err2

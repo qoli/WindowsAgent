@@ -247,6 +247,23 @@ status and `accepted=true`. A `proof_contradicted` or `proof_unknown` result, a 
 a budget stop, or a failed cleanup cannot pass. The Harness does not release
 the PC recording itself. Dragging and cross-turn key holds are unavailable.
 
+### Token budget observations
+
+The result line and `assessment.json` report `tokenBudget` totals and
+`tokenBudgetByStage` for read, decide and locate. Independent proof is excluded.
+Count `increases` for actual limit changes and `expandedRequests` for later
+requests issued above their base limit. The latter can be zero if a stage
+never runs again. `truncations` includes `truncatedAtCap`, which cannot raise
+the limit further. Each `turn` in `events.jsonl` records `data.turn.tokenBudgets`
+with stage, base, requested limit, next limit, truncation flag, elapsed time
+and generated tokens when reported. Older assessments without these fields
+have unknown counts.
+
+```sh
+jq '{tokenBudget,tokenBudgetByStage}' "$OUT/assessment.json"
+jq -c 'select(.event=="turn") | .data.turn | .id as $id | .tokenBudgets[]? | select(.nextLimit > .limit) | {id:$id,stage,limit,nextLimit}' "$OUT/events.jsonl"
+```
+
 ## Offline still-pair regression
 
 With the private worker configuration above, set `QWEN4_STILL_DIR` to a
