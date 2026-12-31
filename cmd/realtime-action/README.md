@@ -177,7 +177,7 @@ are independent examples for that scope.
   Authorize text only when the intended field and focus can be verified.
   Set `maxTextChars` to 1–256 Unicode scalars. Control characters and
   line separators are rejected. A truncated reply is never dispatched.
-  The decision token limit is at most 256. Use short strings.
+  Read, decide and locate each start with a fixed 256-token limit. Use short strings.
 - Each assembled prompt must fit 8192 bytes, including the command menu,
   reading and context. Leave room for actual answers.
   Use `--check` to validate the complete scope. Input grants follow the
@@ -201,8 +201,7 @@ are independent examples for that scope.
   after the final input and on the final decision, it offers only WAIT,
   HANDOFF and DONE. Dispatch still enforces the configured limits.
   An interrupted read costs time only. Malformed or truncated model
-  replies spend one decision and trigger a new observation. A truncated
-  branch can double its output limit up to 256 tokens. A busy Rule vetoes
+  replies trigger a new observation without increasing the limit. A busy Rule vetoes
   the proposed input. An expired guard discards the unsent proposal.
   Nearby clicks with different descriptions and different coordinates
   count separately. Descriptions cannot establish object identity. A parsed decision counts even if
@@ -250,17 +249,16 @@ the PC recording itself. Dragging and cross-turn key holds are unavailable.
 
 The result line and `assessment.json` report `tokenBudget` totals and
 `tokenBudgetByStage` for read, decide and locate. Independent proof is excluded.
-Count `increases` for actual limit changes and `expandedRequests` for later
-requests issued above their base limit. The latter can be zero if a stage
-never runs again. `truncations` includes `truncatedAtCap`, which cannot raise
-the limit further. Each `turn` in `events.jsonl` records `data.turn.tokenBudgets`
+Each request uses 256 tokens as its maximum, including the first request.
+Every truncation counts as `truncatedAtCap`. The legacy `increases` and
+`expandedRequests` counters remain zero. Each `turn` in `events.jsonl` records `data.turn.tokenBudgets`
 with stage, base, requested limit, next limit, truncation flag, elapsed time
 and generated tokens when reported. Older assessments without these fields
 have unknown counts.
 
 ```sh
 jq '{tokenBudget,tokenBudgetByStage}' "$OUT/assessment.json"
-jq -c 'select(.event=="turn") | .data.turn | .id as $id | .tokenBudgets[]? | select(.nextLimit > .limit) | {id:$id,stage,limit,nextLimit}' "$OUT/events.jsonl"
+jq -c 'select(.event=="turn") | .data.turn | .id as $id | .tokenBudgets[]? | select(.truncated) | {id:$id,stage,limit,elapsedMs}' "$OUT/events.jsonl"
 ```
 
 ## Offline still-pair regression
