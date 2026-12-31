@@ -173,7 +173,7 @@ func TestNativeQwen4Identical(t *testing.T) {
 			if _, err := stream.Begin(ctx, seq-1); err != nil {
 				t.Fatal(err)
 			}
-			r, err := stream.Ask(ctx, prompt, 24)
+			r, err := stream.Ask(ctx, prompt, maxIPCOutputTokens)
 			if err != nil || r.Frame.Evidence.Sequence != seq || r.Frame.Digest != img.Digest || r.Answer == nil {
 				t.Fatal("bad observation", err)
 			}

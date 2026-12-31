@@ -277,6 +277,24 @@ jq '{tokenBudget,tokenBudgetByStage}' "$OUT/assessment.json"
 jq -c 'select(.event=="turn") | .data.turn | .id as $id | .tokenBudgets[]? | select(.truncated) | {id:$id,stage,limit,elapsedMs}' "$OUT/events.jsonl"
 ```
 
+## Offline DONE diagnostics
+
+For a single-image experiment, render the first desktop decision from
+a task JSON containing `goal`, `guide` and `condition`. Send stdout as
+the prompt to the local Qwen4 runtime's `ask` request. Pass the raw
+`answer.text` back through the same mode to check the command format.
+
+```sh
+go run ./cmd/realtime-action-preview --debug-done < "$TASK_JSON"
+printf '%s' "$ANSWER" | go run ./cmd/realtime-action-preview --debug-done --reply
+```
+
+The preview command has no Windows connection or input dispatcher.
+By default it accepts bare `DONE`. With `--debug-done`, only `DONE`
+requires an additional nonempty reason on the same line. A reason is
+a model claim, never proof of completion. Live episodes do not expose
+this flag or change their prompts.
+
 ## Offline still-pair regression
 
 With the private worker configuration above, set `QWEN4_STILL_DIR` to a

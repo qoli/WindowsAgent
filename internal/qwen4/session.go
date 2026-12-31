@@ -160,7 +160,7 @@ func (s *session) verify(ctx context.Context, req Request, res *Result) error {
 			return ErrChanged
 		}
 	}
-	return s.prove(ctx, o, condition, res, 8)
+	return s.prove(ctx, o, condition, res, maxIPCOutputTokens)
 }
 
 func (s *session) prove(ctx context.Context, o *observation, condition string, res *Result, limit int) error {

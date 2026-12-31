@@ -110,7 +110,7 @@ func TestNativeQwen4Overlap(t *testing.T) {
 		for j := range overlapModes {
 			mode := (j + max(0, k)) % len(overlapModes)
 			key++
-			x, err := runOverlap(ctx, n, branch{key: key, prompt: cases[i].prompt(), limit: 24}, next, dst, mode)
+			x, err := runOverlap(ctx, n, branch{key: key, prompt: cases[i].prompt(), limit: maxIPCOutputTokens}, next, dst, mode)
 			if err != nil || x.Answer.Reused != 0 {
 				t.Fatalf("trial %d/%d: %+v %v", k, mode, x, err)
 			}

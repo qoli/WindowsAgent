@@ -208,7 +208,14 @@ path. When cancelled, the owner still finishes the pending record and
 drains Strata. Torn features terminate the pair. A stalled drain kills
 both owned workers after two seconds.
 
-The Qwen4 template fixes reasoning off. User text cannot introduce special
+Both the standalone Go runtime and Realtime Action use low reasoning effort.
+Every GENI request uses temperature 1.0, top_p 0.95, top_k 20, min_p 0,
+presence_penalty 0 and repetition_penalty 1. Strata chooses a fresh seed
+per request. The runtime identity reports the effort and sampling settings.
+The generated token budget includes reasoning. Only the final response
+after the reasoning boundary can become an answer or action.
+
+User text cannot introduce special
 tokens. At 960×544 the 510 image tokens terminate a 528-token shared prefix.
 Each observation gets a new handle. JSON-lines requests and default Go
 streams use a new image key too. Only the Go stream can opt into exact

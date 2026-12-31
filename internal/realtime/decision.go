@@ -95,6 +95,10 @@ func parseDecision(text string) (Decision, error) {
 }
 
 func parseModelCommand(text string, experimental bool) (Decision, error) {
+	return parseCommand(text, experimental, false)
+}
+
+func parseCommand(text string, experimental, debugDone bool) (Decision, error) {
 	s := strings.TrimSpace(text)
 	if !utf8.ValidString(s) || strings.ContainsAny(s, "\r\n\x00\u2028\u2029") {
 		return Decision{}, ErrOutput
@@ -118,6 +122,12 @@ func parseModelCommand(text string, experimental bool) (Decision, error) {
 		if !Operation(op).Pointer() {
 			return Decision{}, ErrOutput
 		}
+	}
+	if debugDone && Operation(op) == Done {
+		if strings.TrimSpace(what) == "" {
+			return Decision{}, ErrOutput
+		}
+		return Decision{Op: Done, Reason: what}, nil
 	}
 	if !ok {
 		switch Operation(op) {
@@ -239,13 +249,17 @@ func (s *Session) recent(read string) string {
 }
 
 func (s *Session) decisionPrompt(read string, extra ...string) (string, error) {
+	return s.renderDecisionPrompt(read, false, extra...)
+}
+
+func (s *Session) renderDecisionPrompt(read string, debugDone bool, extra ...string) (string, error) {
 	instructions := policy
 	ending := "Follow the guide. One action only:"
 	if s.observeOnly {
-		instructions = (Scope{}).inputPolicy()
+		instructions = (Scope{}).inputPolicy(debugDone)
 		ending = "No input available. Check the latest screen. Reply WAIT, HANDOFF or DONE:"
 	} else if len(s.scope.Operations) > 0 {
-		instructions = s.scope.inputPolicy()
+		instructions = s.scope.inputPolicy(debugDone)
 		ending = "Check effects from the latest screen. Follow the guide. One allowed action only:"
 	}
 	instructions += "\nHANDOFF may include a brief reason."

@@ -157,7 +157,7 @@ func TestFreshVerification(t *testing.T) {
 			if result.ProofPrompt != b.prompt {
 				t.Fatal("proof prompt differs from model input")
 			}
-			if !b.independent || b.warm || b.key == e.calls[0].key || strings.Contains(b.prompt, ask.Prompt) || b.limit != 8 {
+			if !b.independent || b.warm || b.key == e.calls[0].key || strings.Contains(b.prompt, ask.Prompt) || b.limit != maxIPCOutputTokens {
 				t.Fatal("history leak")
 			}
 		} else {

@@ -127,7 +127,7 @@ func TestNativeQwen4Localization(t *testing.T) {
 		if obs.Code != "" || obs.Frame == nil {
 			t.Fatalf("observe %d: %+v", i, obs)
 		}
-		r := s.run(ctx, Request{Op: "ask", Frame: obs.Frame.Handle, Prompt: prompt, Limit: 24}, nil)
+		r := s.run(ctx, Request{Op: "ask", Frame: obs.Frame.Handle, Prompt: prompt, Limit: maxIPCOutputTokens}, nil)
 		ms := elapsed(start)
 		if r.Code != "" || r.Answer == nil || r.Answer.Reused != 0 || r.VisionMS <= 0 {
 			t.Fatalf("ask %d: %+v", i, r)

@@ -137,13 +137,13 @@ func (n *Native) ask(ctx context.Context, b branch) (Answer, error) {
 	}
 	if answer.Finish == "length" {
 		// A partial UTF-8 sequence cannot be presented as decoded text.
-		answer.Partial, _ = t.decode(tokens)
+		answer.Partial, _ = t.finalText(tokens)
 		return answer, ErrLimit
 	}
 	if answer.Finish != "stop" || len(tokens) == 0 || (tokens[len(tokens)-1] != endMessage && tokens[len(tokens)-1] != endText) {
 		return Answer{}, ErrLanguage
 	}
-	out, err := t.decode(tokens)
+	out, err := t.finalText(tokens)
 	if err != nil || strings.TrimSpace(out) == "" {
 		return answer, ErrOutput
 	}
@@ -170,6 +170,7 @@ func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, er
 	}
 	line := []byte("GENI ")
 	line = strconv.AppendInt(line, int64(r.limit), 10)
+	line = append(line, " "+samplingParameters...)
 	if r.pin == 0 {
 		line = append(line, " ckpt=0"...)
 	} else {

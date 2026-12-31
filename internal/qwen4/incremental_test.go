@@ -61,7 +61,7 @@ func TestNativeQwen4Incremental(t *testing.T) {
 		if err != nil || m.Finish != "stop" || m.Reused != wantReuse {
 			t.Fatalf("expected prefix %d, got %+v: %v", wantReuse, m, err)
 		}
-		text, err := tk.decode(tokens)
+		text, err := tk.finalText(tokens)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,11 +69,11 @@ func TestNativeQwen4Incremental(t *testing.T) {
 	}
 	// ckpt=0 disables saving. Test that a different key, not just this
 	// setting, is needed to isolate a fresh proof from an earlier picture.
-	ids, err := tk.prompt(wordPrompt, 12)
+	ids, err := tk.prompt(wordPrompt, maxIPCOutputTokens)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := generation{ids: ids, limit: 12, pin: len(tk.prefix), keys: []uint64{1}, features: images[0]}
+	r := generation{ids: ids, limit: maxIPCOutputTokens, pin: len(tk.prefix), keys: []uint64{1}, features: images[0]}
 	first := ask(r, 0)
 	r.pin = 0
 	same := ask(r, len(tk.prefix))
@@ -86,11 +86,11 @@ func TestNativeQwen4Incremental(t *testing.T) {
 
 	// Pin a longer, exactly shared text prefix, with different suffixes.
 	common := "This panel is shown during a user interface check. " + strings.Repeat("Please report the current state of this panel only. ", 9)
-	read, err := tk.prompt(common+"\n"+wordPrompt, 12)
+	read, err := tk.prompt(common+"\n"+wordPrompt, maxIPCOutputTokens)
 	if err != nil {
 		t.Fatal(err)
 	}
-	color, err := tk.prompt(common+"\nWhat is the color of the rectangle? Reply BLUE, GREEN or ORANGE only.", 12)
+	color, err := tk.prompt(common+"\nWhat is the color of the rectangle? Reply BLUE, GREEN or ORANGE only.", maxIPCOutputTokens)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestNativeQwen4Incremental(t *testing.T) {
 	if lcp <= len(tk.prefix) {
 		t.Fatal("missing common text prefix")
 	}
-	r = generation{ids: read, limit: 12, pin: lcp, keys: []uint64{3}, features: images[0]}
+	r = generation{ids: read, limit: maxIPCOutputTokens, pin: lcp, keys: []uint64{3}, features: images[0]}
 	seed := ask(r, 0)
 	r.ids = color
 	branch := ask(r, lcp)
@@ -148,7 +148,7 @@ func TestNativeQwen4Incremental(t *testing.T) {
 			}
 			seq := tk.encode(slices.Clone(prefix), "\nOnly use the last image. "+wordPrompt)
 			seq = append(seq, tk.suffix...)
-			cmd := generation{limit: 12, ids: seq, pin: len(prefix), keys: keys, features: bytes.Join(data, nil)}
+			cmd := generation{limit: maxIPCOutputTokens, ids: seq, pin: len(prefix), keys: keys, features: bytes.Join(data, nil)}
 			result := ask(cmd, previous)
 			if mode == "incremental" {
 				previous = cmd.pin

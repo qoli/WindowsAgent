@@ -31,7 +31,7 @@ func TestNativeQwen4Interrupt(t *testing.T) {
 	read := func(image *visionInput, want string) {
 		t.Helper()
 		key++
-		a, err := n.ask(ctx, branch{key: key, image: image, prompt: wordPrompt, limit: 12, independent: true})
+		a, err := n.ask(ctx, branch{key: key, image: image, prompt: wordPrompt, limit: maxIPCOutputTokens, independent: true})
 		if err != nil || a.Reused != 0 || strings.TrimSpace(a.Text) != want {
 			t.Fatalf("isolated read: %q reused=%d err=%v", a.Text, a.Reused, err)
 		}
@@ -129,7 +129,7 @@ func TestNativeQwen4PrefillSweep(t *testing.T) {
 	read := func(idx int, warm bool) {
 		t.Helper()
 		copy(n.features, images[idx])
-		a, err := n.ask(ctx, branch{key: key, prompt: wordPrompt, limit: 12, warm: warm})
+		a, err := n.ask(ctx, branch{key: key, prompt: wordPrompt, limit: maxIPCOutputTokens, warm: warm})
 		reuse := 0
 		if warm {
 			reuse = n.plan.identity.PrefixTokens
@@ -146,7 +146,7 @@ func TestNativeQwen4PrefillSweep(t *testing.T) {
 		key++
 		copy(n.features, images[i%3])
 		when := 20 + 8*((i*17)%40)
-		_, at, ms, _ := cancelAt(t, ctx, n, branch{key: key, prompt: wordPrompt, limit: 12}, -when)
+		_, at, ms, _ := cancelAt(t, ctx, n, branch{key: key, prompt: wordPrompt, limit: maxIPCOutputTokens}, -when)
 		samples = append(samples, ms)
 		key++
 		read((i+1)%3, false)
@@ -161,7 +161,7 @@ func TestNativeQwen4PrefillSweep(t *testing.T) {
 	for i, when := range []int{30, 130, 235} {
 		key++
 		read(i, false)
-		b := branch{key: key, prompt: strings.Repeat("Read the panel and confirm the visible label. ", 90) + wordPrompt, limit: 12, warm: true}
+		b := branch{key: key, prompt: strings.Repeat("Read the panel and confirm the visible label. ", 90) + wordPrompt, limit: maxIPCOutputTokens, warm: true}
 		cancelAt(t, ctx, n, b, -when)
 		read(i, true)
 	}
@@ -173,7 +173,7 @@ func TestNativeQwen4PrefillSweep(t *testing.T) {
 		key++
 		copy(n.features, images[1])
 		for _, when := range []int{65, 220, 110} {
-			cancelAt(t, ctx, n, branch{key: key, prompt: wordPrompt, limit: 12}, -when)
+			cancelAt(t, ctx, n, branch{key: key, prompt: wordPrompt, limit: maxIPCOutputTokens}, -when)
 		}
 		read(1, false)
 		read(1, true)

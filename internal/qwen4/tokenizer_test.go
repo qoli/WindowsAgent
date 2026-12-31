@@ -59,10 +59,10 @@ func TestInspectTokenizer(t *testing.T) {
 		t.Fatal("unexpected visual prefix")
 	}
 	for s, want := range map[string]string{
-		"Select 6, then Backspace.\n第一格是什麼？":           "ee8da3e14024d807b24ed3f279b7087bbc2c8a68be279cc7e6de87a52fddc909",
-		" I'm\t  here!\r\n\n\u3000 汉語：é🙂  1934-50?  ": "2a6d9ff46150d918f6189a2d165f109cc650ed004b91cda27275124ca564b46f",
-		"YES":                                 "a535fd55994b7d5d01869842e12f187b18ce2638fda705fecc9f12a096de6297",
-		"  A\u00a0\u00a0B\r\t\n   $%?\t \n  ": "6da862f9c19ccb32c14a808d7f33b1519b0f76e3d37b56659294bee82833d59c",
+		"Select 6, then Backspace.\n第一格是什麼？":           "846ffe295ad3a1e7dac772b525638baa56035838d0c11718fa0c45c733788360",
+		" I'm\t  here!\r\n\n\u3000 汉語：é🙂  1934-50?  ": "3dea75ece203caa533e80e16f0e47aaedc51da4989f4dbabd40de3224a6d5723",
+		"YES":                                 "965041050d4f7e202fad4a05a8a9c558e646ba6d477ec7fe23c5ecfb6354bcb2",
+		"  A\u00a0\u00a0B\r\t\n   $%?\t \n  ": "e8123c9a00b824e417628691500eb27ea9d53e80b8f63053d36489e0ee106c3d",
 	} {
 		ids, err := p.tokenizer.prompt(s, 16)
 		if err != nil {
@@ -94,5 +94,25 @@ func TestInspectTokenizer(t *testing.T) {
 	}
 	if fmt.Sprintf("%x", sha256.Sum256(corpus)) != "99ec1f4bee6887a032cbc79906ef424b85c894600815d93f45e07ab767feef0e" {
 		t.Error("mixed-script tokenizer drift")
+	}
+}
+
+func TestLowEffortFinalText(t *testing.T) {
+	tok := tokenizer{bytes: []string{"hidden", "WAIT"}}
+	for _, tc := range []struct {
+		ids  []int
+		want string
+	}{
+		{[]int{0, endThink, 1, endMessage}, "WAIT"},
+		{[]int{endThink, 1, endText}, "WAIT"},
+		{[]int{0, endThink, 1}, "WAIT"},
+		{[]int{0}, ""},
+		{[]int{0, endMessage}, ""},
+		{[]int{0, endThink, 1, endThink, 1}, ""},
+	} {
+		got, err := tok.finalText(tc.ids)
+		if got != tc.want || (err != nil) != (tc.want == "") {
+			t.Fatal(tc.ids, err)
+		}
 	}
 }

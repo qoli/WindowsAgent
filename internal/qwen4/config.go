@@ -16,6 +16,10 @@ import (
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
+// Shared by the standalone and streaming paths. Omit seed for fresh Strata sampling.
+const reasoningEffort = "low"
+const samplingParameters = "temperature=1.0 top_p=0.95 top_k=20 min_p=0 penalty_present=0 penalty_repeat=1"
+
 // Config is supplied locally at launch. No IPC request can select an
 // executable, model, precision, environment or server.
 type Config struct {
@@ -24,17 +28,19 @@ type Config struct {
 }
 
 type Identity struct {
-	Model         string `json:"model"`
-	Vision        string `json:"vision"`
-	Language      string `json:"language"`
-	Device        string `json:"device"`
-	Width         int    `json:"width"`
-	Height        int    `json:"height"`
-	ImageTokens   int    `json:"imageTokens"`
-	PrefixTokens  int    `json:"prefixTokens"`
-	Spec          int    `json:"spec"`
-	Context       int    `json:"context"`
-	PrefillLayers int    `json:"prefillLayers,omitempty"`
+	Model           string `json:"model"`
+	Vision          string `json:"vision"`
+	Language        string `json:"language"`
+	Device          string `json:"device"`
+	Width           int    `json:"width"`
+	Height          int    `json:"height"`
+	ImageTokens     int    `json:"imageTokens"`
+	PrefixTokens    int    `json:"prefixTokens"`
+	Spec            int    `json:"spec"`
+	Context         int    `json:"context"`
+	PrefillLayers   int    `json:"prefillLayers,omitempty"`
+	ReasoningEffort string `json:"reasoningEffort"`
+	Sampling        string `json:"sampling"`
 	// Identifies binaries, configuration and tokenizer. Not a digest of weights.
 	Configuration string `json:"configurationSha256"`
 }
@@ -237,9 +243,9 @@ func Inspect(c Config) (*Plan, error) {
 		}
 		fmt.Fprintf(hash, "%x\n", sha256.Sum256(b))
 	}
-	fmt.Fprintf(hash, "%d %d %q", w, h, lm.args)
+	fmt.Fprintf(hash, "%d %d %q %s %s", w, h, lm.args, reasoningEffort, samplingParameters)
 	id := Identity{
-		Model: sp.Model, Vision: "MLX 0.33.0 Metal BF16", Language: "Strata " + strataVersion + " FP16",
+		ReasoningEffort: reasoningEffort, Sampling: samplingParameters, Model: sp.Model, Vision: "MLX 0.33.0 Metal BF16", Language: "Strata " + strataVersion + " FP16",
 		Device: "Apple M2 Ultra", Width: w, Height: h, ImageTokens: w * h / 1024,
 		PrefillLayers: layers,
 		PrefixTokens:  len(tok.prefix), Spec: sp.Spec, Context: ctx, Configuration: fmt.Sprintf("%x", hash.Sum(nil)),

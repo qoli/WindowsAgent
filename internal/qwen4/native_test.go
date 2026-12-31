@@ -70,7 +70,11 @@ func TestWorkerHelper(t *testing.T) {
 	s := bufio.NewScanner(os.Stdin)
 	for s.Scan() {
 		f := strings.Fields(s.Text())
-		if len(f) != 6 || f[0] != "GENI" || !strings.HasPrefix(f[3], "img_keys=") {
+		if len(f) != 12 || f[0] != "GENI" || strings.Join(f[2:8], " ") != "temperature=1.0 top_p=0.95 top_k=20 min_p=0 penalty_present=0 penalty_repeat=1" {
+			os.Exit(6)
+		}
+		f = append(f[:2], f[8:]...)
+		if !strings.HasPrefix(f[3], "img_keys=") {
 			os.Exit(6)
 		}
 		if mode == "limits" {
@@ -109,9 +113,10 @@ func TestWorkerHelper(t *testing.T) {
 			fmt.Printf("DONE 1 %d 2.0 1.0 length 0 0 %d\n", prompt, reuse)
 			continue
 		}
+		fmt.Println("T", endThink)
 		fmt.Println("T", features[20])
 		fmt.Println("T", endMessage)
-		fmt.Printf("DONE 2 %d 2.0 1.0 stop 1 2 %d 0 0\n", prompt, reuse)
+		fmt.Printf("DONE 3 %d 2.0 1.0 stop 1 2 %d 0 0\n", prompt, reuse)
 	}
 	os.Exit(0)
 }
@@ -158,7 +163,7 @@ func TestNativeBranches(t *testing.T) {
 		for j := range 2 {
 			b.warm = j > 0
 			out, err := n.ask(ctx, b)
-			if err != nil || out.Text != []string{"yes", "no"}[i] || out.Reused != 3*j || out.Tokens != 2 {
+			if err != nil || out.Text != []string{"yes", "no"}[i] || out.Reused != 3*j || out.Tokens != 3 {
 				t.Fatalf("%+v %v", out, err)
 			}
 		}
