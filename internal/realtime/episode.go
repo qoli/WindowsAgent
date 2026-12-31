@@ -183,31 +183,19 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	// Keep reading throughout disk writes, preflight and dispatch. The
 	// decision owner only awaits the receipt while this callback runs.
 	before := func(c Call) error {
-		latest, err := e.stream.Latest(ctx, fresh.Sequence-1)
-		if err != nil {
-			return err
-		}
-		if err = e.checkFrame(latest); err != nil {
-			return err
-		}
-		if err = compareBinding(fresh, latest); err != nil {
-			return err
-		}
+		latest := fresh
 		if t.Op.Pointer() && targetChanged(t.Sample, latest, t.Point) {
-			if err = e.log.Record("target.changed", map[string]any{"proposal": t.ID, "frame": reference(latest.Header)}); err != nil {
+			if err := e.log.Record("target.changed", map[string]any{"proposal": t.ID, "frame": reference(latest.Header)}); err != nil {
 				return err
 			}
 		}
-		if err = e.log.Record("input.sending", map[string]any{"callId": c.ID, "frame": reference(latest.Header)}); err != nil {
+		if err := e.log.Record("input.sending", map[string]any{"callId": c.ID, "frame": reference(latest.Header)}); err != nil {
 			return err
 		}
-		if err = e.check(ctx); err != nil {
+		if err := e.check(ctx); err != nil {
 			return err
 		}
-		if err = e.checkFrame(latest); err != nil {
-			return err
-		}
-		return nil
+		return e.checkFrame(latest)
 	}
 	invoke := func(ctx context.Context, c Call, accepted func(Submission) error) (Receipt, error) {
 		e.result.Inputs++

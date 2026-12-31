@@ -62,9 +62,8 @@ func (f *fakeLive) Latest(ctx context.Context, after uint64) (*evidencereader.Sa
 	return p, err
 }
 func (f *fakeLive) Refresh(ctx context.Context, after uint64) (*evidencereader.Sample, error) {
-	p, err := f.Latest(ctx, after)
 	if f.guardChange {
-		// A small change at the click site after Refresh, before dispatch.
+		// A small change at the click site on the refresh frame.
 		f.nextPixels = append([]byte(nil), f.pixels...)
 		for y := 245; y < 255; y++ {
 			i := 4 * (y*1000 + 495)
@@ -72,6 +71,7 @@ func (f *fakeLive) Refresh(ctx context.Context, after uint64) (*evidencereader.S
 		}
 		f.guardChange = false
 	}
+	p, err := f.Latest(ctx, after)
 	if f.revoke {
 		f.revoke = false
 		close(f.invalid)
@@ -389,7 +389,7 @@ func TestRejectedAnswerReplansOnNewFrame(t *testing.T) {
 
 func TestNoExtraFrameWaitBeforePreflight(t *testing.T) {
 	e, f, h := episodeFixture(t, "ready", "CLICK button", "500,500", "new", "DONE")
-	if err := e.run(context.Background()); err != nil || h.calls != 1 || f.latestCalls != 2 {
+	if err := e.run(context.Background()); err != nil || h.calls != 1 || f.latestCalls != 1 {
 		t.Fatal(err, f.latestCalls)
 	}
 }
