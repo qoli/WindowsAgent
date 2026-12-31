@@ -164,7 +164,7 @@ type generation struct {
 }
 
 func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, error) {
-	if len(r.ids) == 0 || len(r.keys) == 0 || r.limit < 1 || r.limit > maxOutputTokens || len(r.ids)+r.limit+8 > n.plan.identity.Context ||
+	if len(r.ids) == 0 || len(r.keys) == 0 || r.limit < 1 || r.limit > StreamOutputTokens || len(r.ids)+r.limit+8 > n.plan.identity.Context ||
 		r.pin < 0 || r.pin >= len(r.ids) || len(r.features) != len(n.features)*len(r.keys) || r.image != nil && len(r.keys) != 1 {
 		return nil, Metrics{}, ErrPrompt
 	}

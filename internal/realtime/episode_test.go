@@ -79,7 +79,7 @@ func (f *fakeLive) Refresh(ctx context.Context, after uint64) (*evidencereader.S
 	}
 	return p, err
 }
-func (f *fakeLive) Verify(_ context.Context, condition string) (qwen4.Result, error) {
+func (f *fakeLive) Verify(_ context.Context, condition string, _ int) (qwen4.Result, error) {
 	f.condition = condition
 	p := f.frame(f.sample(f.seq))
 	v := f.result(f.verdict, p)
@@ -442,7 +442,7 @@ func TestProofDistinguishesMissingEvidenceFromContradiction(t *testing.T) {
 
 type malformedProof struct{ *fakeLive }
 
-func (m malformedProof) Verify(context.Context, string) (qwen4.Result, error) {
+func (m malformedProof) Verify(context.Context, string, int) (qwen4.Result, error) {
 	return qwen4.Result{}, qwen4.ErrVerdict
 }
 func TestBadProofReplyReobservesWithoutAccepting(t *testing.T) {
@@ -501,7 +501,7 @@ func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
 	}
 }
 
-func TestAllBranchesUseWorkerCapacity(t *testing.T) {
+func TestAllBranchesStartAt256(t *testing.T) {
 	e, f, _ := episodeFixture(t, "ready", "CLICK button", "500,500", "final", "DONE")
 	if err := e.run(context.Background()); err != nil {
 		t.Fatal(err)
@@ -517,14 +517,14 @@ func TestAllBranchesUseWorkerCapacity(t *testing.T) {
 	}
 }
 
-func TestTruncationAtWorkerCapacity(t *testing.T) {
+func TestTruncationRaisesStageLimitToCap(t *testing.T) {
 	e, f, h := episodeFixture(t)
 	e.config.Limits.Decisions = 5
 	e.session.stream = &alwaysLimited{f}
 	if err := e.run(context.Background()); !errors.Is(err, context.Canceled) || e.result.Decisions != 0 {
 		t.Fatal(err, e.result)
 	}
-	want := BudgetCounts{Requests: 6, Truncations: 5, AtCap: 5}
+	want := BudgetCounts{Requests: 6, Truncations: 5, Increases: 2, ExpandedRequests: 5, AtCap: 3}
 	if e.result.TokenBudget != want || e.result.ByStage[Read] != want || h.calls != 0 {
 		t.Fatal(e.result)
 	}
@@ -549,15 +549,16 @@ func TestTruncationAtWorkerCapacity(t *testing.T) {
 	if len(budgets) != 6 {
 		t.Fatal(budgets)
 	}
-	for i, n := range []int{256, 256, 256, 256, 256} {
+	limits := []int{256, 2048, 4056, 4056, 4056, 4056}
+	for i, n := range limits[:5] {
 		b := budgets[i]
-		if b.Stage != Read || b.Base != 256 || b.Limit != n || b.NextLimit != 256 || !b.Truncated || b.Generated == nil || *b.Generated != n {
+		if b.Stage != Read || b.Base != 256 || b.Limit != n || b.NextLimit != limits[i+1] || !b.Truncated || b.Generated == nil || *b.Generated != n {
 			t.Fatal(b)
 		}
 	}
 	e, f, h = episodeFixture(t, "screen", "CLICK button", "new", "DONE")
 	e.session.stream = &limitedLive{f, 3}
-	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.ByStage[Locate].AtCap != 1 || e.result.TokenBudget.ExpandedRequests != 0 || e.result.TokenBudget.Requests != 5 {
+	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.ByStage[Locate].Increases != 1 || e.result.TokenBudget.ExpandedRequests != 0 || e.result.TokenBudget.Requests != 5 {
 		t.Fatal(err, e.result)
 	}
 }
@@ -569,4 +570,47 @@ func (f *alwaysLimited) Ask(_ context.Context, _ string, n int) (qwen4.Result, e
 		return qwen4.Result{}, context.Canceled
 	}
 	return qwen4.Result{Answer: &qwen4.Answer{Metrics: qwen4.Metrics{Tokens: n, Finish: "length"}}}, qwen4.ErrLimit
+}
+
+func TestIndependentOutputLimits(t *testing.T) {
+	stages := []Stage{Read, Decide, Locate, Refine, Inspect, Proof}
+	for _, stage := range stages {
+		var s Session
+		for _, want := range []int{2048, 4056, 4056} {
+			s.recordLimit(stage, qwen4.ErrLimit)
+			s.recordLimit(stage, nil)
+			s.recordLimit(stage, qwen4.ErrOutput)
+			for _, other := range stages {
+				expected := 256
+				if other == stage {
+					expected = want
+				}
+				if got := s.outputLimit(other); got != expected {
+					t.Fatalf("%s truncated, %s got %d want %d", stage, other, got, expected)
+				}
+			}
+		}
+	}
+}
+
+type truncatedProof struct {
+	*fakeLive
+	limits []int
+}
+
+func (f *truncatedProof) Verify(ctx context.Context, condition string, limit int) (qwen4.Result, error) {
+	f.limits = append(f.limits, limit)
+	if len(f.limits) < 3 {
+		return qwen4.Result{ProofPrompt: condition}, qwen4.ErrLimit
+	}
+	return f.fakeLive.Verify(ctx, condition, limit)
+}
+
+func TestProofRaisesOnlyItsOwnLimit(t *testing.T) {
+	e, f, h := episodeFixture(t, "first", "DONE", "next", "DONE", "final", "DONE")
+	proof := &truncatedProof{fakeLive: f}
+	e.session.stream = proof
+	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.Discarded != 2 || e.result.End != "model_done" || fmt.Sprint(proof.limits) != "[256 2048 4056]" || fmt.Sprint(f.limits) != "[256 256 256 256 256 256]" {
+		t.Fatal(err, proof.limits, f.limits, e.result)
+	}
 }

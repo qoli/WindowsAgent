@@ -16,16 +16,17 @@ import (
 )
 
 const (
-	maxPromptBytes  = 8192
-	maxOutputTokens = 256
-	endText         = 248044
-	startMessage    = 248045
-	endMessage      = 248046
-	startVision     = 248053
-	endVision       = 248054
-	imagePad        = 248056
-	startThink      = 248068
-	endThink        = 248069
+	maxPromptBytes     = 8192
+	maxIPCOutputTokens = 256  // Standalone JSON API.
+	StreamOutputTokens = 4056 // Maximum output per live inference.
+	endText            = 248044
+	startMessage       = 248045
+	endMessage         = 248046
+	startVision        = 248053
+	endVision          = 248054
+	imagePad           = 248056
+	startThink         = 248068
+	endThink           = 248069
 	// The ordinary byte ranks are shared by the vision checkpoint and
 	// the language pack. Never silently run a different tokenizer.
 	ranksDigest = "8dde380a6405e935f5de16a99eb61c824f3f814dd1ed298784c72babb7a03cdd"
@@ -77,7 +78,7 @@ func loadTokenizer(data []byte, special []string, patches int) (*tokenizer, erro
 }
 
 func (t *tokenizer) prompt(text string, limit int) ([]int, error) {
-	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || strings.ContainsAny(text, "\x00") || limit < 1 || limit > maxOutputTokens {
+	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || strings.ContainsAny(text, "\x00") || limit < 1 || limit > StreamOutputTokens {
 		return nil, errors.New("invalid prompt or output budget")
 	}
 	if strings.Contains(text, "<|") || strings.Contains(text, "|>") {

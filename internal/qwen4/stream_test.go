@@ -101,7 +101,7 @@ func TestStreamBranchesRemainPinnedAndProofCanResume(t *testing.T) {
 		t.Fatalf("barrier leaked prefix: %v", err)
 	}
 	m.publish(8, 1)
-	z, err := s.Verify(ctx, "A panel is visible.")
+	z, err := s.Verify(ctx, "A panel is visible.", 4056)
 	if err != nil || z.Verdict != "YES" || z.Frame.Evidence.Sequence != 8 || e.encodes != 3 || m.stop {
 		t.Fatalf("proof: %+v %v", z, err)
 	}
@@ -109,7 +109,7 @@ func TestStreamBranchesRemainPinnedAndProofCanResume(t *testing.T) {
 		t.Fatal("proof raced the feed reader")
 	}
 	b := e.calls[4]
-	if b.limit != StreamOutputTokens || b.warm || !b.independent || strings.Contains(b.prompt, "private") || b.key == e.calls[3].key {
+	if b.limit != 4056 || b.warm || !b.independent || strings.Contains(b.prompt, "private") || b.key == e.calls[3].key {
 		t.Fatal("proof leaked decision state")
 	}
 	m.publish(9, 1)

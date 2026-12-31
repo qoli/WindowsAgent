@@ -49,7 +49,7 @@ func parseRequest(b []byte) (Request, error) {
 	if q.Op == "cancel" && (q.Target < 1 || q.Target >= q.ID) || (q.Op == "ask" || q.Op == "verify" || q.Op == "drop") && q.Frame == "" {
 		return q, ErrRequest
 	}
-	if q.Op == "ask" && (q.Limit < 1 || q.Limit > maxOutputTokens || strings.TrimSpace(q.Prompt) == "" || len(q.Prompt) > maxPromptBytes) {
+	if q.Op == "ask" && (q.Limit < 1 || q.Limit > maxIPCOutputTokens || strings.TrimSpace(q.Prompt) == "" || len(q.Prompt) > maxPromptBytes) {
 		return q, ErrPrompt
 	}
 	if q.Op == "verify" && (strings.TrimSpace(q.Condition) == "" || len(q.Condition) > maxPromptBytes-256) {

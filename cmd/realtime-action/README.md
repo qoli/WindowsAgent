@@ -226,7 +226,7 @@ are independent examples for that scope.
   Authorize text only when the intended field and focus can be verified.
   Set `maxTextChars` to 1–256 Unicode scalars. Control characters and
   line separators are rejected. A truncated reply is never dispatched.
-  Read, decide and locate each start with a fixed 256-token limit. Use short strings.
+  Each stage starts with a 256-token output limit. Use short strings.
 - `limits` is optional. Omit `actions`, `decisions` or `seconds` for no
   corresponding episode quota. Explicit zero actions means read-only.
   A deadline includes model startup and proof. Without a deadline or decision
@@ -282,10 +282,14 @@ the PC recording itself. Cross-turn key holds are unavailable.
 ### Token budget observations
 
 The result line and `assessment.json` report `tokenBudget` totals and
-`tokenBudgetByStage` for read, decide and locate. Independent proof is excluded.
-Each request uses 256 tokens as its maximum, including the first request.
-Every truncation counts as `truncatedAtCap`. The legacy `increases` and
-`expandedRequests` counters remain zero. Each `turn` in `events.jsonl` records `data.turn.tokenBudgets`
+`tokenBudgetByStage` for read, decide, locate, refine and inspect. Independent
+proof has its own budget recorded in `verification.prompt` outside these totals.
+Each stage starts at 256 output tokens per episode. On truncation, discard the
+answer and reobserve. The next request for that stage gets 2048 tokens, then
+4056 after another truncation. The limit stays raised through success and
+foreground changes. Other errors do not increase it.
+`increases` counts upward steps, `expandedRequests` counts requests above 256,
+and `truncatedAtCap` counts truncations at 4056. Each `turn` in `events.jsonl` records `data.turn.tokenBudgets`
 with stage, base, requested limit, next limit, truncation flag, elapsed time
 and generated tokens when reported. Older assessments without these fields
 have unknown counts.

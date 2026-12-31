@@ -155,9 +155,6 @@ func (s *Stream) check() error {
 	}
 }
 
-// StreamOutputTokens is the native capacity for a live branch.
-const StreamOutputTokens = maxOutputTokens
-
 // FitsPrompt uses the same tokenizer and reserved tokens as Native.ask.
 func (s *Stream) FitsPrompt(text string, limit int) bool {
 	n, ok := s.session.engine.(*Native)
@@ -174,7 +171,7 @@ func (s *Stream) Ask(ctx context.Context, prompt string, limit int) (Result, err
 	if err := s.check(); err != nil {
 		return Result{}, err
 	}
-	if limit < 1 || limit > maxOutputTokens || strings.TrimSpace(prompt) == "" {
+	if limit < 1 || limit > StreamOutputTokens || strings.TrimSpace(prompt) == "" {
 		return Result{}, ErrPrompt
 	}
 	begin := time.Now()
@@ -232,9 +229,9 @@ func (s *Stream) Barrier() error {
 
 // Verify uses the existing feed's independent freshness barrier. A negative
 // proof consumes its handle, but leaves the worker and reader available.
-func (s *Stream) Verify(ctx context.Context, condition string) (Result, error) {
+func (s *Stream) Verify(ctx context.Context, condition string, limit int) (Result, error) {
 	condition = strings.TrimSpace(condition)
-	if condition == "" {
+	if condition == "" || limit < 1 || limit > StreamOutputTokens {
 		return Result{}, ErrPrompt
 	}
 	begin := time.Now()
@@ -251,7 +248,7 @@ func (s *Stream) Verify(ctx context.Context, condition string) (Result, error) {
 	o := evidenceObservation(p.Header)
 	s.session.identify(o)
 	res := Result{Event: "result", Frame: &o.Frame, ObserveMS: elapsed(begin)}
-	err = s.session.prove(ctx, o, condition, &res, StreamOutputTokens)
+	err = s.session.prove(ctx, o, condition, &res, limit)
 	res.ElapsedMS = elapsed(begin)
 	if err != nil {
 		return res, err

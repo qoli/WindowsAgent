@@ -66,11 +66,18 @@ func TestWorkerHelper(t *testing.T) {
 	fmt.Fprintln(os.Stderr, "strata metal: MTP draft layer from fixture")
 	fmt.Println("READY 12288 stop hold holdb")
 	var last string
+	limits := []string{"256", "2048", "4056"}
 	s := bufio.NewScanner(os.Stdin)
 	for s.Scan() {
 		f := strings.Fields(s.Text())
 		if len(f) != 6 || f[0] != "GENI" || !strings.HasPrefix(f[3], "img_keys=") {
 			os.Exit(6)
+		}
+		if mode == "limits" {
+			if len(limits) == 0 || f[1] != limits[0] {
+				os.Exit(9)
+			}
+			limits = limits[1:]
 		}
 		if mode == "reject" {
 			fmt.Println("ERR failed before opening")
@@ -412,5 +419,20 @@ func TestOverlapSeparateBuffers(t *testing.T) {
 	}
 	if err := n.encode(ctx, 1, 1, next.pixels, dst[:8]); !errors.Is(err, ErrVision) {
 		t.Fatalf("invalid destination: %v", err)
+	}
+}
+
+func TestNativeAdaptiveLimits(t *testing.T) {
+	n := simulated(t, "limits")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := n.prepare(ctx, 1, 1, []byte{0, 0, 0, 0}); err != nil {
+		t.Fatal(err)
+	}
+	for _, limit := range []int{256, 2048, 4056, 4057} {
+		_, err := n.ask(ctx, branch{key: uint64(limit), prompt: "a", limit: limit})
+		if limit == 4057 && err != ErrPrompt || limit <= 4056 && err != nil {
+			t.Fatal(limit, err)
+		}
 	}
 }

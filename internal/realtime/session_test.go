@@ -72,7 +72,7 @@ func (m *synthetic) Ask(_ context.Context, p string, limit int) (qwen4.Result, e
 	m.answers = m.answers[1:]
 	return m.result(a, m.current), nil
 }
-func (m *synthetic) Verify(_ context.Context, condition string) (qwen4.Result, error) {
+func (m *synthetic) Verify(_ context.Context, condition string, _ int) (qwen4.Result, error) {
 	m.condition = condition
 	r := m.result(m.verdict, m.sample(m.seq))
 	r.Verdict = m.verdict
