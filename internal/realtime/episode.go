@@ -143,6 +143,13 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	default:
 	}
 	if err := e.host.Preflight(ctx, g.Header, t.Op); err != nil {
+		if err == ErrCursor {
+			e.result.Vetoes++
+			if logErr := e.log.Record("veto", t.Proposal.trace(err.Error())); logErr != nil {
+				return logErr
+			}
+			return e.session.block(t.ID, vetoed+": pointer busy. Reassess on the next frame.")
+		}
 		return err
 	}
 	fresh, err := e.stream.Refresh(ctx, g.Sequence)

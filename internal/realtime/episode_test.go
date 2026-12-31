@@ -202,7 +202,7 @@ func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
 				f.answers = []string{"a", "CLICK target", "500,500", "new", "HANDOFF"}
 			case "preflight":
 				h.failure = ErrCursor
-				want = ErrCursor
+				f.answers = []string{"a", "CLICK target", "500,500", "new", "HANDOFF"}
 			case "handoff":
 				f.answers = []string{"a", "HANDOFF"}
 			case "verdict":
@@ -215,6 +215,9 @@ func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
 			}
 			if mode == "superseded" && (e.result.Discarded != 0 || e.result.Decisions != 2 || e.result.End != "handoff") {
 				t.Fatal("did not replan")
+			}
+			if mode == "preflight" && (e.result.Vetoes != 1 || e.result.End != "handoff") {
+				t.Fatal(e.result)
 			}
 			if mode == "verdict" && e.result.Proof.Verdict != "NO" {
 				t.Fatal("overrode negative proof")
