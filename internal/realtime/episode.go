@@ -221,7 +221,7 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 func (e *episode) verify(ctx context.Context, t Turn) error {
 	v, err := e.session.Verify(ctx, t.ID)
 	if v.ProofPrompt != "" {
-		if logErr := e.log.appendEvent("verification.prompt", map[string]any{"id": t.ID, "prompt": v.ProofPrompt, "limit": 8}, false); logErr != nil {
+		if logErr := e.log.appendEvent("verification.prompt", map[string]any{"id": t.ID, "prompt": v.ProofPrompt, "limit": qwen4.StreamOutputTokens}, false); logErr != nil {
 			return logErr
 		}
 	}

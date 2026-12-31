@@ -155,6 +155,9 @@ func (s *Stream) check() error {
 	}
 }
 
+// StreamOutputTokens is the native capacity for a live branch.
+const StreamOutputTokens = maxOutputTokens
+
 // FitsPrompt uses the same tokenizer and reserved tokens as Native.ask.
 func (s *Stream) FitsPrompt(text string, limit int) bool {
 	n, ok := s.session.engine.(*Native)
@@ -248,7 +251,7 @@ func (s *Stream) Verify(ctx context.Context, condition string) (Result, error) {
 	o := evidenceObservation(p.Header)
 	s.session.identify(o)
 	res := Result{Event: "result", Frame: &o.Frame, ObserveMS: elapsed(begin)}
-	err = s.session.prove(ctx, o, condition, &res)
+	err = s.session.prove(ctx, o, condition, &res, StreamOutputTokens)
 	res.ElapsedMS = elapsed(begin)
 	if err != nil {
 		return res, err

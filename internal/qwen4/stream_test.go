@@ -109,7 +109,7 @@ func TestStreamBranchesRemainPinnedAndProofCanResume(t *testing.T) {
 		t.Fatal("proof raced the feed reader")
 	}
 	b := e.calls[4]
-	if b.warm || !b.independent || strings.Contains(b.prompt, "private") || b.key == e.calls[3].key {
+	if b.limit != StreamOutputTokens || b.warm || !b.independent || strings.Contains(b.prompt, "private") || b.key == e.calls[3].key {
 		t.Fatal("proof leaked decision state")
 	}
 	m.publish(9, 1)

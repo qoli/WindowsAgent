@@ -210,7 +210,7 @@ func (s *Session) decisionPrompt(read string) (string, error) {
 	// the prompt. Keep the guide and latest reading intact.
 	fits := func(p string) bool {
 		if model, ok := s.stream.(interface{ FitsPrompt(string, int) bool }); ok {
-			return model.FitsPrompt(p, 256)
+			return model.FitsPrompt(p, qwen4.StreamOutputTokens)
 		}
 		return true
 	}

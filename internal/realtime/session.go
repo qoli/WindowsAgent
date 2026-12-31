@@ -194,7 +194,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		const limit = 256 // Native worker output capacity.
+		const limit = qwen4.StreamOutputTokens // Native worker output capacity.
 		if s.journal != nil {
 			if err := s.journal.appendEvent("inference.start", map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "prompt": prompt, "limit": limit}, false); err != nil {
 				return "", err
