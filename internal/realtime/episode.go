@@ -95,7 +95,7 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 	// Session.Next checks revocation at every boundary. Read and
 	// pointer Decide continue using the pinned image until input is ready.
 	switch stage {
-	case Read, Inspect:
+	case Read, Inspect, Zoom:
 		return nil
 	case Decide:
 		// Count parsed decisions, including proposals later vetoed.

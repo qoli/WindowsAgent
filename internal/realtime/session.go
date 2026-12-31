@@ -294,6 +294,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 				return "", ErrFrame
 			}
 			digest = f.Digest
+			handle = "" // AskRegion restores the full Evidence image with a new handle.
 		}
 		a := res.Answer
 		if a == nil || a.Finish != "stop" || a.Tokens < 1 || a.Tokens > limit || strings.TrimSpace(a.Text) == "" {
@@ -354,11 +355,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	if inspection != "" {
 		t.Reading += "\nFresh magnified view at last pointer endpoint (local evidence only, check against the full screen before acting): " + inspection
 	}
-	prompt, err := s.decisionPrompt(t.Reading)
-	if err != nil {
-		return t, err
-	}
-	answer, err := ask(Decide, prompt, nil)
+	answer, err := s.choose(&t, ask, boundary)
 	if err != nil {
 		return t, err
 	}

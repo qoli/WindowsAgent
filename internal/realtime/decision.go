@@ -208,7 +208,7 @@ func (s *Session) recent(read string) string {
 	return fmt.Sprintf("Your reading repeats after %d acknowledged input(s). Last input: %s. Already waited after the last input: %s.", inputs, last, didWait)
 }
 
-func (s *Session) decisionPrompt(read string) (string, error) {
+func (s *Session) decisionPrompt(read string, extra ...string) (string, error) {
 	_, guide := s.task.parts()
 	quoted := strconv.Quote(read)
 	latest := "'" + strings.ReplaceAll(quoted[1:len(quoted)-1], "'", "\\'") + "'"
@@ -221,7 +221,7 @@ func (s *Session) decisionPrompt(read string) (string, error) {
 		instructions = s.scope.inputPolicy()
 		ending = "Check effects from the latest screen. Follow the guide. One allowed action only:"
 	}
-	prefix := instructions + "\nGoal: " + s.task.Goal + "\nEarlier turns across windows, oldest first. Receipts confirm only delivery: "
+	prefix := instructions + strings.Join(extra, "") + "\nGoal: " + s.task.Goal + "\nEarlier turns across windows, oldest first. Receipts confirm only delivery: "
 	suffix := s.strategy.prompt()
 	if repeat := s.recent(read); repeat != "" {
 		suffix += "\n" + repeat

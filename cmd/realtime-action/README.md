@@ -444,3 +444,13 @@ polling. Each is a single observation. The three full episodes took
 37.10, 38.26 and 36.88 seconds including worker startup and independent
 proof. Strata logged model release and reload during these runs. These
 timings do not establish unloaded M2 Ultra throughput.
+
+## Model-selected native views
+
+Before committing to an operation Qwen4 can reply
+`ZOOM 100,200 450,600 read the small caption`. Both corners are inclusive
+and normalized to 0–999 on the full display. The worker crops native pixels
+before resizing. The final decision sees the full image and quoted local
+evidence from that same pin. This also works on observation-only turns.
+One request per turn, no input or extra decision slot. Each crop has its
+own zoom timing, rectangle and digest. Invalid requests discard the turn.
