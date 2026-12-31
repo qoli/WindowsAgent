@@ -37,7 +37,7 @@ continues to own capture, foreground checks and literal input.
 
 The guide's first line is the reading question. The remaining lines are
 fixed decision instructions. The goal and guide together may use up to
-4096 bytes, the proof condition up to 4096 bytes and the file up to 64 KiB.
+8192 bytes, the proof condition up to 7936 bytes and the file up to 64 KiB.
 Use exact field names and omit unused optional constraints. Duplicate,
 unknown, null and incomplete fields are errors.
 
@@ -99,15 +99,15 @@ Proof always gets a new image key, a fresh encode and zero reused tokens.
 
 ## Explicit input authorization
 
-The first foreground is required at start. Append another object for each
-authorized executable transition. Each entry can pin `pid`, `path` and a
-matched Rule `generation`. First observation fixes the path and Rule state,
-including unmatched status. Unless explicitly pinned, a new PID starts a
-fresh binding for the same executable and invalidates old proposals. The Harness checks the live installation and refreshes
-the applicable catalog at a transition. An observed A → B → A invalidates
-A's old proposal even with identical pixels. The original task and remaining
-budgets stay in force. Unlisted foregrounds, pin violations, path or
-Rule changes and display changes terminate the episode.
+List authorized executables in any order. A transition revokes the previous
+proposal, including on A → B → A. An unlisted foreground pauses publication
+until an authorized foreground returns or the deadline expires. No input
+can target the skipped foreground. The guide and budgets survive the pause.
+Only explicit `pid`, `path` and Rule `generation` pins constrain a rebind.
+A restart therefore works without a PID pin. A display change can rebind
+full-screen and keyboard tasks. Fixed pixel regions still require the same
+display geometry. The adapter checks live Rule state before inputs and
+refreshes the catalog on the first input of a matched foreground epoch.
 
 Use `--enable-input` on both commands only for an authorized interactive
 task. Set a positive `actions` budget and list each allowed input in
@@ -179,7 +179,8 @@ are independent examples for that scope.
   Set `maxTextChars` to 1–256 Unicode scalars. Control characters and
   line separators are rejected. A truncated reply is never dispatched.
   The decision token limit is at most 256. Use short strings.
-- Keep the generated command menu, goal and guide within 6144 bytes.
+- Each assembled prompt must fit 8192 bytes, including the command menu,
+  reading and context. Leave room for actual answers.
   Use `--check` to validate the complete scope. Every listed foreground
   shares the same grants. A rectangle cannot restrict the keyboard focus
   within a process. Never enter credentials or other secrets.
@@ -189,10 +190,10 @@ are independent examples for that scope.
   disjoint from the input rectangle and irrelevant in every application.
   It suppresses the tile diagnostic for changes confined to that area.
   It never crops the model input or changes dispatch eligibility.
-- Set 1–40 parsed decisions, 0–20 actions, a positive `repeat` limit for
+- Set a positive decision budget, a nonnegative input budget, a positive `repeat` limit for
   consecutive nearby clicks of the same type (including the button and
   ordered modifier list) or identical keyboard
-  commands, 1–900 seconds and 1–5000 ms
+  commands, a positive duration in seconds and 1–5000 ms
   for the guard age. The clock includes model startup and proof. Leave a
   decision after the final possible input. Scope and repeat vetoes reject only
   that proposal and require a fresh observation before replanning.
@@ -200,7 +201,12 @@ are independent examples for that scope.
   The decision prompt lists only granted operations. For read-only tasks,
   after the final input and on the final decision, it offers only WAIT,
   HANDOFF and DONE. Dispatch still enforces the configured limits.
-  An interrupted read costs time only. A parsed decision counts even if
+  An interrupted read costs time only. Malformed or truncated model
+  replies spend one decision and trigger a new observation. A truncated
+  branch can double its output limit up to 256 tokens. A busy Rule vetoes
+  the proposed input. An expired guard discards the unsent proposal.
+  Nearby clicks with different descriptions and different coordinates
+  count separately. Descriptions cannot establish object identity. A parsed decision counts even if
   its target later moves or the action is vetoed.
 - The adapter checks the Rule, requests a fresh guard and checks the
   latest binding and age before sending. A digest change in `guard` and
@@ -237,7 +243,7 @@ condition with the new image, without previous decisions or cached image
 state. Both reads use the same model and can share a visual mistake.
 
 The terminal JSON line summarizes `assessment.json`. Require a zero exit
-status and `accepted=true`. A `NO` or `UNKNOWN` after `model_done`, a handoff,
+status and `accepted=true`. A `proof_contradicted` or `proof_unknown` result, a handoff,
 a budget stop, or a failed cleanup cannot pass. The Harness does not release
 the PC recording itself. Dragging and cross-turn key holds are unavailable.
 

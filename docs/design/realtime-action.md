@@ -93,7 +93,9 @@ immutable goal and guide, and one independently understandable proof
 condition. The first line alone supplies the reading question. A decision
 receives the remaining instructions, current reading and up to four recent
 model readings, operations and delivery outcomes from this foreground
-epoch. Whole older entries are evicted to fit the prompt. Equal readings
+epoch. Delivered input summaries can survive waits and transitions within
+the prompt budget. They describe delivery only. Old coordinates and raw
+text input are excluded. Read, localization and proof stay isolated. Equal readings
 are a literal text comparison, never a claim about visual progress. Only
 the target description and original image reach the location branch.
 
@@ -154,13 +156,13 @@ BGR channel. A stable neighborhood cannot prove object identity. A
 same-process keyboard focus change can also escape the binding checks.
 The model must check the effect on new evidence.
 
-Bind each dispatch to the current process. Preserve executable path and Rule state,
-including generation when matched. An observed transition starts a new
-foreground epoch. Discard outstanding proposals and screen-specific retry
-history even on a return to identical pixels. Keep the guide, goal and
-remaining budgets. Restarting an authorized executable permits a fresh PID
-unless the caller pinned it. An unauthorized foreground, a pin violation
-or a changed path or Rule state stops the episode.
+Bind each dispatch to the current process. On foreground changes,
+revoke pending work and reset local retry history. Keep the goal, guide,
+delivered input context and remaining budgets. Unlisted applications
+pause publication without granting input. Authorized executables may
+restart or change path or Rule version unless explicitly pinned. Check
+the current Rule and refresh the catalog before using a new binding for
+input. See the [episode contract](../../cmd/realtime-action/README.md#explicit-input-authorization).
 
 The [Windows adapter](../../internal/realtime/windows.go) checks live
 installation state, including the absence of a Rule for an unmatched
