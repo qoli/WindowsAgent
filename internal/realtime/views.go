@@ -55,7 +55,12 @@ func (s *Session) choose(t *Turn, ask questionFunc, boundary func(Stage) error) 
 		if err != nil {
 			return "", err
 		}
-		if err = t.Grid.read(t, ask, boundary); err != nil {
+		if s.task.Board != nil {
+			err = s.scanBoard(t, ask, boundary)
+		} else {
+			err = t.Grid.read(t, ask, boundary)
+		}
+		if err != nil {
 			return "", err
 		}
 		prompt, err = s.decisionPrompt(t.Reading, cellPolicy)

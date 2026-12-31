@@ -507,3 +507,10 @@ left/top/right/bottom, `rows`, `columns` and a single-cell `question`.
 The region must divide evenly. A model request for BOARD or GRID uses
 this geometry without estimating it again. A display mismatch rejects
 the request. Input grants remain separate.
+
+Set `center` to the side length of a discriminative central square only
+when that area determines the class. Omit to hash the entire cell.
+Every frame hashes every current tile. Matching signatures can reuse
+classification within the frame and from the last completed board in
+this foreground epoch. Each cell records its signature, original
+sequence and branch index. Never use a center that omits meaningful marks.

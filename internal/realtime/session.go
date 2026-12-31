@@ -126,6 +126,7 @@ type Boundary func(context.Context, Stage, *evidencereader.Sample, Proposal) err
 // One owner advances the session. Input execution is asynchronous and
 // there is no queue of decisions or tool requests.
 type Session struct {
+	tiles       tileCache
 	progress    Progress
 	detail      bool
 	effect      *pointerEffect
@@ -199,6 +200,7 @@ func (s *Session) pin(p *evidencereader.Sample) error {
 		return ErrFrame
 	}
 	if now.Epoch != prev.Epoch {
+		s.tiles = nil
 		s.effect = nil
 		s.epochStart = len(s.history)
 		s.strategy = strategyMemory{}

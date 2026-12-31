@@ -1,6 +1,9 @@
 package realtime
 
 import (
+	"crypto/sha256"
+	"fmt"
+	"github.com/qoli/WindowsAgent/internal/evidencereader"
 	"image"
 	"strings"
 )
@@ -8,6 +11,7 @@ import (
 // BoardSpec binds one regular grid to a native display size. Pixel bounds
 // are exclusive at bottom/right and do not grant any input.
 type BoardSpec struct {
+	Center   int    `json:"center,omitempty"`
 	Width    int    `json:"width"`
 	Height   int    `json:"height"`
 	Region   Rect   `json:"region"`
@@ -18,7 +22,7 @@ type BoardSpec struct {
 
 func (b BoardSpec) valid() bool {
 	r := b.Region
-	return b.Width > 0 && b.Height > 0 && r.valid() && r.Right <= b.Width && r.Bottom <= b.Height && b.Rows > 0 && b.Columns > 0 && b.Rows <= 144/b.Columns && r.divisibleBy(b.Columns, b.Rows) && strings.TrimSpace(b.Question) != ""
+	return b.Width > 0 && b.Height > 0 && r.valid() && r.Right <= b.Width && r.Bottom <= b.Height && b.Rows > 0 && b.Columns > 0 && b.Rows <= 144/b.Columns && r.divisibleBy(b.Columns, b.Rows) && b.Center >= 0 && b.Center <= min((r.Right-r.Left)/b.Columns, (r.Bottom-r.Top)/b.Rows) && strings.TrimSpace(b.Question) != ""
 }
 
 func (r Rect) divisibleBy(cols, rows int) bool {
@@ -31,4 +35,67 @@ func (b BoardSpec) grid(w, h int) (*gridView, error) {
 	}
 	r := b.Region
 	return &gridView{Region: image.Rect(r.Left, r.Top, r.Right, r.Bottom), Rows: b.Rows, Columns: b.Columns, Question: b.Question}, nil
+}
+
+type cellReading struct {
+	Label     string `json:"label"`
+	Sequence  uint64 `json:"sequence"`
+	Branch    int    `json:"branch"`
+	Signature string `json:"signature"`
+}
+type tileCache map[[32]byte]cellReading
+
+func tileKey(p *evidencereader.Sample, r image.Rectangle, side int) [32]byte {
+	if side > 0 {
+		x, y := r.Min.X+(r.Dx()-side)/2, r.Min.Y+(r.Dy()-side)/2
+		r = image.Rect(x, y, x+side, y+side)
+	}
+	h := sha256.New()
+	for y := r.Max.Y - 1; y >= r.Min.Y; y-- {
+		offset := 4 * ((p.Height-1-y)*p.Width + r.Min.X)
+		h.Write(p.Pixels[offset : offset+4*r.Dx()])
+	}
+	return [32]byte(h.Sum(nil))
+}
+
+func (s *Session) scanBoard(t *Turn, ask questionFunc, boundary func(Stage) error) error {
+	b, g, p := s.task.Board, t.Grid, t.Sample
+	if len(p.Pixels) != 4*p.Width*p.Height {
+		return ErrFrame
+	}
+	next := tileCache{}
+	var out strings.Builder
+	for row := 0; row < g.Rows; row++ {
+		fmt.Fprintf(&out, "\n%d:", row+1)
+		for col := 0; col < g.Columns; col++ {
+			if err := boundary(Zoom); err != nil {
+				return err
+			}
+			r := g.cell(row, col)
+			key := tileKey(p, r, b.Center)
+			entry, ok := next[key]
+			if !ok {
+				entry, ok = s.tiles[key]
+			}
+			if !ok {
+				label, err := ask(Zoom, "Classify this cell only. Answer a short label. "+b.Question, &r)
+				if err != nil {
+					return err
+				}
+				if strings.EqualFold(label, "unclear") || label == "" {
+					return ErrOutput
+				}
+				entry = cellReading{label, p.Sequence, len(t.Branches) - 1, fmt.Sprintf("%x", key)}
+			}
+			next[key] = entry
+			g.Cells = append(g.Cells, entry)
+			fmt.Fprintf(&out, " %q", entry.Label)
+		}
+	}
+	if err := boundary(Zoom); err != nil {
+		return err
+	}
+	s.tiles = next
+	t.Reading += "\nFixed grid by row:" + out.String()
+	return nil
 }
