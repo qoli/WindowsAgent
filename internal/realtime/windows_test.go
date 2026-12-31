@@ -81,7 +81,10 @@ func TestWindowsEndpointAndCatalog(t *testing.T) {
 				}
 			})
 			err := w.Bind(context.Background(), p.Header)
-			if (err == nil) != (mode == "good") || mode == "busy" && err != ErrRuleBusy {
+			if mode == "busy" && w.Preflight(context.Background(), p.Header, Press) != ErrRuleBusy {
+				t.Fatal("busy input permitted")
+			}
+			if (err == nil) != (mode == "good" || mode == "busy") {
 				t.Fatal(mode, err)
 			}
 		})
