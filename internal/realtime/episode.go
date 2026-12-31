@@ -266,6 +266,12 @@ func (e *episode) verify(ctx context.Context, t Turn) error {
 	v.ProofPixels = nil
 	e.result.Proof = &v
 	e.result.End = "model_done"
+	if v.Verdict == "UNKNOWN" {
+		e.result.End = "proof_unknown"
+	}
+	if v.Verdict == "NO" {
+		e.result.End = "proof_contradicted"
+	}
 	return e.log.Record("verification", v)
 }
 

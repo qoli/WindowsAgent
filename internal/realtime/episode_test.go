@@ -404,3 +404,13 @@ func TestTargetMotionFeedbackWithoutDispatch(t *testing.T) {
 		t.Fatal(err, e.result)
 	}
 }
+
+func TestProofDistinguishesMissingEvidenceFromContradiction(t *testing.T) {
+	for verdict, end := range map[string]string{"UNKNOWN": "proof_unknown", "NO": "proof_contradicted", "YES": "model_done"} {
+		e, f, h := episodeFixture(t, "screen", "DONE")
+		f.verdict = verdict
+		if err := e.run(context.Background()); err != nil || e.result.End != end || h.calls != 0 {
+			t.Fatal(err, e.result)
+		}
+	}
+}
