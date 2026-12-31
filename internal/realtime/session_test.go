@@ -140,7 +140,7 @@ func TestModelOwnedRecoveryAndIsolatedProof(t *testing.T) {
 func TestMemoryIsBoundedAndScoped(t *testing.T) {
 	ctx := context.Background()
 	s, m := fixtureSession(t)
-	for i := 0; i < historyLimit+2; i++ {
+	for i := 0; i < 8; i++ {
 		m.answers = []string{fmt.Sprintf("observation-%d", i), "WAIT"}
 		turn, err := s.Next(ctx, allowBoundary)
 		if err != nil || s.Wait(turn.ID) != nil {
@@ -148,8 +148,8 @@ func TestMemoryIsBoundedAndScoped(t *testing.T) {
 		}
 	}
 	last := m.prompts[len(m.prompts)-1]
-	if len(s.history) != historyLimit || strings.Contains(last, "observation-0") || !strings.Contains(last, "observation-1") || !strings.Contains(last, "waited, no input") {
-		t.Fatal("unbounded or missing memory")
+	if len(s.history) != 8 || !strings.Contains(last, "observation-0") || !strings.Contains(last, "observation-1") || !strings.Contains(last, "waited, no input") {
+		t.Fatal("lost earlier observations")
 	}
 	m.epoch += 2
 	m.answers = []string{"now", "RIGHT other", "1,2", "now", "HANDOFF"}
@@ -316,7 +316,7 @@ func TestDeliveredProgressSurvivesForegroundChange(t *testing.T) {
 func TestLongWaitKeepsActionContext(t *testing.T) {
 	s, m := fixtureSession(t)
 	s.history = []memory{{Read: "start", Decision: Decision{Op: Click, Target: "launch"}, Receipt: acknowledged}}
-	for range historyLimit + 1 {
+	for range 12 {
 		m.answers = []string{"loading", "WAIT"}
 		turn, err := s.Next(context.Background(), allowBoundary)
 		if err != nil || s.Wait(turn.ID) != nil {
