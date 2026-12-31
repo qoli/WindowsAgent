@@ -103,19 +103,14 @@ barrier. Each view gets an isolated feature key and retains its parent
 Evidence identity. Neither local observation nor receipt replaces fresh
 full-screen proof.
 
-The decision prompt summarizes up to 16 acknowledged inputs since the last
-`PIVOT` or foreground epoch change. It counts matches to the latest command
+The decision prompt reports repetitions among the last 16 acknowledged
+inputs in the current foreground epoch. It only reports counts of two or
+more, including the latest input. It compares the latest command
 summary and target (case and whitespace ignored), and clicks with the same
 button and modifiers within eight native pixels on each axis of the latest
 click. Text comparisons use only character counts. Waits, vetoes and discarded
 proposals never count as deliveries. These are observations of commands.
 Qwen4 alone judges progress and chooses whether to change approach.
-
-`PIVOT` consumes one decision, crosses the fresh-frame barrier and starts a new
-input window. The previous nonempty window summary and elapsed turns since
-pivot stay available within the epoch even when detailed history is trimmed.
-The guide, task, grants, remaining budgets and ordinary history rules still
-apply. A pivot cannot authorize replay of an uncertain input or certify success.
 
 The [local tool protocol](../../internal/realtime/tool.go),
 `windowsagent-realtime-tool-v1`, has no network listener. Its call binds a
@@ -138,7 +133,7 @@ ID. The terminal receipt must echo the same call and invocation after
 the adapter has validated the result. An acceptance cannot advance
 the conversation. Evidence collection continues while the tool runs.
 
-A confirmed input, a wait, a pivot or a veto each require a fresh observation.
+A confirmed input, a wait or a veto each require a fresh observation.
 Scope and pointer-busy vetoes are recorded as unsent. They spend a decision
 without resetting the previous input or ending the episode on a veto count.
 A pre-write supersession discards the proposal. Missing, duplicated, mismatched or uncertain receipts stop
@@ -196,7 +191,7 @@ matching action on a recorded frame cannot establish recovery. Keep cold
 start, first question, same-frame branches and fresh proof timings separate.
 
 The Go CLI supports ordinary and modified left and right clicks, physical key presses, ordered
-chords, time-bounded holds, Unicode text, waiting, pivoting, completion and handoff.
+chords, time-bounded holds, Unicode text, waiting, completion and handoff.
 See the [operation grammar and grants](../../cmd/realtime-action/README.md#explicit-input-authorization).
 Dragging, cross-turn key leases and persistent task memory remain open.
 Only a new Qwen4 decision can repeat an input. The guide owns retry strategy.

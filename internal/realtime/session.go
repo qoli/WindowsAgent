@@ -452,21 +452,6 @@ func (s *Session) Wait(id string) error {
 	return s.remember(waited)
 }
 
-// Pivot changes the model's approach, never the guide or input grants.
-func (s *Session) Pivot(id string) error {
-	if err := s.expect(id); err != nil {
-		return err
-	}
-	if s.pending.Op != Pivot {
-		return ErrPending
-	}
-	if err := s.remember("replan, no input"); err != nil {
-		return err
-	}
-	s.strategy.pivot(s.turns)
-	return nil
-}
-
 func (s *Session) Handoff(id string) error {
 	if err := s.expect(id); err != nil {
 		return err

@@ -303,7 +303,7 @@ func TestRecentReadingsDoNotInheritEarlierWaits(t *testing.T) {
 	if msg := s.recent("new"); !strings.Contains(msg, "Already waited after the last input: yes") {
 		t.Fatal(msg)
 	}
-	if s.recent("different") != "No consecutive exact reading match after input." || s.recent("old") != "No consecutive exact reading match after input." {
+	if s.recent("different") != "" || s.recent("old") != "" {
 		t.Fatal("stale repeat")
 	}
 	s.task.Guide = "Open the menu."
