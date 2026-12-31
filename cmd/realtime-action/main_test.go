@@ -73,6 +73,7 @@ func TestPrivateEpisodeDocument(t *testing.T) {
 		name, src    string
 		input, valid bool
 	}{
+		{"optional decisions", with(watchEpisode, `"decisions":2,`, ""), false, true},
 		{"read-only", watchEpisode, false, true},
 		{"no operations", with(watchEpisode, `"scope":{}`, `"scope":{"operations":[]}`), false, true},
 		{"live", live, true, true},

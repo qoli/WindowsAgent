@@ -242,7 +242,7 @@ func (e *episode) run(ctx context.Context) error {
 	e.session.journal = e.log
 	e.session.scope = e.config.Scope
 	e.result.ByStage = make(map[Stage]BudgetCounts)
-	for e.result.Decisions < e.config.Limits.Decisions {
+	for e.config.Limits.Decisions == 0 || e.result.Decisions < e.config.Limits.Decisions {
 		if err := e.check(ctx); err != nil {
 			return err
 		}
@@ -274,7 +274,7 @@ func (e *episode) run(ctx context.Context) error {
 			case Done:
 				err = e.verify(ctx, t)
 				if err == nil {
-					if e.result.End == "model_done" || e.result.Decisions >= e.config.Limits.Decisions {
+					if e.result.End == "model_done" || e.config.Limits.Decisions > 0 && e.result.Decisions >= e.config.Limits.Decisions {
 						return nil
 					}
 					e.result.End = ""

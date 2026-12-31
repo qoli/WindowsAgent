@@ -61,7 +61,7 @@ func (c Config) Validate() error {
 		return err
 	}
 	s, l := c.Scope, c.Limits
-	if l.Decisions < 1 || l.Actions < 0 ||
+	if l.Decisions < 0 || l.Actions < 0 ||
 		l.Seconds < 1 || int64(l.Seconds) > (1<<63-1)/1_000_000_000 || l.MaxAgeMS < 1 || l.MaxAgeMS > 5000 ||
 		(len(s.Operations) > 0) != (l.Actions > 0) {
 		return ErrScope

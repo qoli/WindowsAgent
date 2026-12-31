@@ -48,6 +48,11 @@ func exactDocument(data []byte, c realtime.Config) bool {
 			delete(scope, "operations")
 		}
 	}
+	if limits, ok := supplied["limits"].(map[string]any); ok {
+		if _, present := limits["decisions"]; !present {
+			limits["decisions"] = float64(0)
+		}
+	}
 	return reflect.DeepEqual(supplied, want)
 }
 

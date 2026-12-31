@@ -317,6 +317,14 @@ func TestEpisodeRecoversAfterUnsentProposals(t *testing.T) {
 	}
 }
 
+func TestNoDecisionQuota(t *testing.T) {
+	e, _, _ := episodeFixture(t, "pending", "WAIT", "ready", "DONE")
+	e.config.Limits.Decisions = 0
+	if err := e.run(context.Background()); err != nil || e.result.End != "model_done" {
+		t.Fatal(err, e.result)
+	}
+}
+
 func TestRepeatedVetoCannotExtendDecisionBudget(t *testing.T) {
 	e, f, h := episodeFixture(t, "a", "CLICK blocked", "0,0", "b", "CLICK blocked", "0,0", "c", "CLICK blocked", "0,0", "d", "WAIT")
 	e.config.Limits.Decisions = 4
