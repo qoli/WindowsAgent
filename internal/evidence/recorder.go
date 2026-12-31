@@ -128,7 +128,7 @@ func (r Recorder) run(ctx, commitContext context.Context) error {
 			sample.Frame.Source.RuleUs = time.Since(before).Microseconds()
 			sample.Frame.Source.ReadyAt = time.Now().UTC()
 		} else {
-			identity.last = observationKey{}
+			identity.gap(sample, r.ResolveRule)
 		}
 		if r.hub != nil {
 			r.hub.Publish(tick, sample)
@@ -299,4 +299,16 @@ func (i *observationIdentity) bind(f *videocapture.Frame, resolve func(string) (
 	}
 	src.Epoch = i.epoch
 	i.last = key
+}
+
+// A missed compositor frame and a lost foreground binding are independent.
+// A different process or Rule, even for one missed slot, breaks continuity.
+func (i *observationIdentity) gap(s videocapture.Sample, resolve func(string) (RuleBinding, error)) {
+	fg := s.GapForeground
+	if s.Stage != "wgc_frame" || fg == nil || fg.Validate() != nil {
+		i.last = observationKey{}
+		return
+	}
+	f := videocapture.Frame{ForegroundExecutable: fg.ExecutableName, ForegroundPath: fg.ExecutablePath, Source: &videocapture.Source{PID: fg.ProcessID}}
+	i.bind(&f, resolve)
 }

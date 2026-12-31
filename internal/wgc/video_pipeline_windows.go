@@ -96,7 +96,13 @@ func (p *videoPipeline) gap(tick videocapture.Tick, stage string, err error) err
 	if p.ctx.Err() != nil {
 		return nil
 	}
-	p.pending = append(p.pending, videoRead{tick: tick, sample: videocapture.Sample{ScheduledAt: tick.At, Stage: stage, Err: err}})
+	miss := videocapture.Sample{ScheduledAt: tick.At, Stage: stage, Err: err}
+	if stage == "wgc_frame" {
+		if info, e := foreground.Snapshot(); e == nil {
+			miss.GapForeground = &foreground.Identity{ProcessID: info.ProcessID, ExecutableName: info.ExecutableName, ExecutablePath: info.ExecutablePath}
+		}
+	}
+	p.pending = append(p.pending, videoRead{tick: tick, sample: miss})
 	return nil
 }
 

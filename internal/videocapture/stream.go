@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/qoli/WindowsAgent/internal/foreground"
 )
 
 const MaxNativePixels = 4096 * 2160
@@ -99,12 +101,15 @@ func (f Frame) Validate() error {
 }
 
 type Sample struct {
-	RunID        string
-	RecordingFPS int
-	ScheduledAt  time.Time
-	Frame        *Frame
-	Stage        string
-	Err          error
+	// GapForeground is sampled independently at a missed acquisition.
+	// It can establish continuity but never supplies pixels or a timestamp.
+	GapForeground *foreground.Identity `json:"-"`
+	RunID         string
+	RecordingFPS  int
+	ScheduledAt   time.Time
+	Frame         *Frame
+	Stage         string
+	Err           error
 }
 
 func (s Sample) Validate() error { return s.validate(true) }

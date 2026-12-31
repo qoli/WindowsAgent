@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/evidencestream"
+	"github.com/qoli/WindowsAgent/internal/foreground"
 	"github.com/qoli/WindowsAgent/internal/videocapture"
 )
 
@@ -504,5 +505,35 @@ func TestLegacyArchiveWithLeadingGapUsesFirstRealFrameAsMediaOrigin(t *testing.T
 	_, err = reopened.CreateContactSheet(ctx, ContactSheetSpec{From: start, Columns: 2, Rows: 1, IntervalSeconds: 1}, decoder)
 	if err != nil || !reflect.DeepEqual(decoder.offsets, []time.Duration{0}) {
 		t.Fatal("legacy media offset", decoder.offsets, err)
+	}
+}
+
+func TestMissingPixelsPreserveOnlyObservedForeground(t *testing.T) {
+	for _, mode := range []string{"same", "other", "missing", "rule-change", "rule-error", "other-gap"} {
+		t.Run(mode, func(t *testing.T) {
+			var id observationIdentity
+			frame := videocapture.Frame{ForegroundExecutable: "App.exe", ForegroundPath: `C:\App.exe`, Source: &videocapture.Source{PID: 7}}
+			resolve := func(string) (RuleBinding, error) { return RuleBinding{"matched", "app", "one"}, nil }
+			id.bind(&frame, resolve)
+			gap := videocapture.Sample{Stage: "wgc_frame", GapForeground: &foreground.Identity{ProcessID: 7, ExecutableName: "App.exe", ExecutablePath: `C:\App.exe`}}
+			during := resolve
+			switch mode {
+			case "other":
+				gap.GapForeground.ProcessID = 8
+			case "missing":
+				gap.GapForeground = nil
+			case "rule-change":
+				during = func(string) (RuleBinding, error) { return RuleBinding{"matched", "app", "two"}, nil }
+			case "rule-error":
+				during = func(string) (RuleBinding, error) { return RuleBinding{}, errors.New("missing") }
+			case "other-gap":
+				gap.Stage = "wgc_submit"
+			}
+			id.gap(gap, during)
+			id.bind(&frame, resolve)
+			if (frame.Source.Epoch == 1) != (mode == "same") {
+				t.Fatalf("epoch %d", frame.Source.Epoch)
+			}
+		})
 	}
 }
