@@ -1,0 +1,4 @@
+interface:
+  display_name: "遊戲陪玩"
+  short_description: "按需交接現場操作，沿用開發對話，研究另開新題，集中實機驗收"
+  default_prompt: "請用 $game-companion 陪我玩，按需要安排分工，盡量讓我繼續玩。"
