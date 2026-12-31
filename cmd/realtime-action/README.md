@@ -196,6 +196,9 @@ are independent examples for that scope.
   decision after the final possible input. Scope and repeat vetoes reject only
   that proposal and require a fresh observation before replanning.
   The Harness cannot substitute an operation or its arguments.
+  The decision prompt lists only granted operations. For read-only tasks,
+  after the final input and on the final decision, it offers only WAIT,
+  HANDOFF and DONE. Dispatch still enforces the configured limits.
   An interrupted read costs time only. A parsed decision counts even if
   its target later moves or the action is vetoed.
 - The adapter checks the Rule, requests a fresh guard and checks the

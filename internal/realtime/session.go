@@ -93,12 +93,13 @@ type Boundary func(context.Context, Stage, *evidencereader.Sample, Proposal) err
 // One owner advances the session. Input execution is asynchronous and
 // there is no queue of decisions or tool requests.
 type Session struct {
-	task     Task
-	scope    Scope
-	stream   Stream
-	nonce    string
-	turns    uint64
-	previous FrameRef
+	task        Task
+	scope       Scope
+	observeOnly bool // prompt only; the dispatch boundary enforces budgets
+	stream      Stream
+	nonce       string
+	turns       uint64
+	previous    FrameRef
 	// A dispatch guard advances previous but has no language checkpoint.
 	lastRead    FrameRef
 	history     []memory

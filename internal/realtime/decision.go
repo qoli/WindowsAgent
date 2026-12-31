@@ -184,7 +184,10 @@ func (s *Session) decisionPrompt(read string) (string, error) {
 	latest := "'" + strings.ReplaceAll(quoted[1:len(quoted)-1], "'", "\\'") + "'"
 	instructions := policy
 	ending := "If the screen is unchanged after one click and you have not waited: WAIT. If unchanged after two clicks: HANDOFF. Otherwise follow the guide. One action only:"
-	if s.scope.Keyboard != nil || len(s.scope.ModifiedClicks) > 0 {
+	if s.observeOnly {
+		instructions = (Scope{}).inputPolicy()
+		ending = "No input available. Check the latest screen. Reply only WAIT, HANDOFF or DONE:"
+	} else if len(s.scope.Operations) > 0 {
 		instructions = s.scope.inputPolicy()
 		ending = "Check effects from the latest screen. Follow the guide. One allowed action only:"
 	}

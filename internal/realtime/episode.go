@@ -260,6 +260,8 @@ func (e *episode) run(ctx context.Context) error {
 			return err
 		}
 		e.guard = nil
+		e.session.observeOnly = e.result.Inputs >= e.config.Limits.Actions ||
+			e.result.Decisions+1 >= e.config.Limits.Decisions
 		t, err := e.session.Next(ctx, e.boundary)
 		if t.Sample != nil {
 			if err2 := e.log.picture(t.Sample.Header, false); err2 != nil {

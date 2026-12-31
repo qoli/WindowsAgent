@@ -315,3 +315,32 @@ func TestRepeatedVetoCannotExtendDecisionBudget(t *testing.T) {
 		t.Fatalf("unexpected budget outcome %+v %v", e.result, err)
 	}
 }
+
+func TestPromptAdvertisesOnlyRemainingOperations(t *testing.T) {
+	for _, mode := range []string{"read-only", "last decision", "after input"} {
+		t.Run(mode, func(t *testing.T) {
+			e, f, _ := episodeFixture(t, "screen", "HANDOFF")
+			e.config.Scope.Operations = []Operation{Click}
+			switch mode {
+			case "read-only":
+				e.config.Limits.Actions = 0
+				e.config.Scope.Operations = nil
+			case "last decision":
+				e.config.Limits.Decisions = 1
+			case "after input":
+				e.config.Limits.Actions = 1
+				f.answers = []string{"screen", "CLICK target", "500,500", "changed", "HANDOFF"}
+			}
+			if err := e.run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "after input" && (!strings.Contains(f.prompts[1], "CLICK") || strings.Contains(f.prompts[1], "RIGHT")) {
+				t.Fatal(f.prompts[1])
+			}
+			p := strings.Split(f.prompts[len(f.prompts)-1], "Goal:")[0]
+			if strings.Contains(p, "CLICK") || strings.Contains(p, "RIGHT") || !strings.Contains(p, "DONE") {
+				t.Fatal(p)
+			}
+		})
+	}
+}
