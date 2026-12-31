@@ -118,8 +118,7 @@ func (t Task) validate() error {
 			return ErrTask
 		}
 	}
-	q, body, ok := strings.Cut(t.Guide, "\n")
-	if !ok || strings.TrimSpace(q) == "" || strings.TrimSpace(body) == "" || len(t.Goal)+len(t.Guide) > 8192 || len(t.Condition) > 8192-256 {
+	if len(t.Goal)+len(t.Guide) > 8192 || len(t.Condition) > 8192-256 {
 		return ErrTask
 	}
 	return nil
@@ -142,8 +141,15 @@ type memory struct {
 
 // Old readings and requested targets must not prime the next visual read
 // or locator. Decisions alone receive recent history, oldest first.
+func (t Task) parts() (string, string) {
+	q, body, _ := strings.Cut(t.Guide, "\n")
+	if strings.TrimSpace(q) == "" || strings.TrimSpace(body) == "" {
+		return "Describe the visible controls and current state.", t.Guide
+	}
+	return q, body
+}
 func (s *Session) readPrompt() string {
-	question, _, _ := strings.Cut(s.task.Guide, "\n")
+	question, _ := s.task.parts()
 	return "Use ONLY this latest screenshot. " + strings.TrimSpace(question)
 }
 
@@ -179,7 +185,7 @@ func (s *Session) recent(read string) string {
 }
 
 func (s *Session) decisionPrompt(read string) (string, error) {
-	_, guide, _ := strings.Cut(s.task.Guide, "\n")
+	_, guide := s.task.parts()
 	quoted := strconv.Quote(read)
 	latest := "'" + strings.ReplaceAll(quoted[1:len(quoted)-1], "'", "\\'") + "'"
 	instructions := policy
