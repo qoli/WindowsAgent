@@ -415,3 +415,7 @@ func TestDirectDecisionUsesEntireGuide(t *testing.T) {
 		}
 	}
 }
+
+func (m *synthetic) Snapshot() (*evidencereader.Sample, <-chan struct{}, error) {
+	return nil, nil, nil
+}

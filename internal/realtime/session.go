@@ -15,10 +15,11 @@ import (
 	"github.com/qoli/WindowsAgent/internal/qwen4"
 )
 
-// Decisions always run on a single pinned input. The producer is
+// Each request runs on an immutable sample. The producer is
 // independent and can replace the latest observation during any branch.
 type Stream interface {
 	Begin(context.Context, uint64) (*evidencereader.Sample, error)
+	Snapshot() (*evidencereader.Sample, <-chan struct{}, error)
 	Latest(context.Context, uint64) (*evidencereader.Sample, error)
 	AskRegion(context.Context, image.Rectangle, string, int) (qwen4.Result, error)
 	Ask(context.Context, string, int) (qwen4.Result, error)
@@ -52,6 +53,7 @@ const (
 )
 
 type Inference struct {
+	Frame        FrameRef         `json:"frame"`
 	Region       *image.Rectangle `json:"region,omitempty"`
 	RegionDigest string           `json:"regionSha256,omitempty"`
 	Stage        Stage            `json:"stage"`
@@ -140,15 +142,15 @@ type Session struct {
 	outputLimits map[Stage]int
 
 	// A dispatch guard advances previous but has no language checkpoint.
-	lastDecisionFrame FrameRef
-	history           []memory
-	epochStart        int
-	strategy          strategyMemory
-	priorInputs       []string
-	invocations       map[string]bool
-	pending           *Turn
-	flight            *flight
-	terminal          bool
+	lastFullFrame FrameRef
+	history       []memory
+	epochStart    int
+	strategy      strategyMemory
+	priorInputs   []string
+	invocations   map[string]bool
+	pending       *Turn
+	flight        *flight
+	terminal      bool
 }
 
 const initialOutputLimit = 256
@@ -201,7 +203,7 @@ func (s *Session) pin(p *evidencereader.Sample) error {
 		s.effect = nil
 		s.epochStart = len(s.history)
 		s.strategy = strategyMemory{}
-		s.lastDecisionFrame = FrameRef{}
+		s.lastFullFrame = FrameRef{}
 	}
 	s.previous = now
 	return nil
@@ -245,18 +247,40 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		firstDecision := stage == Decide && len(t.Branches) == 0
+		latest, _, err := s.stream.Snapshot()
+		if err != nil {
+			return "", err
+		}
+		if latest != nil && latest.Sequence > p.Sequence {
+			next, err := s.stream.Begin(ctx, p.Sequence)
+			if err != nil {
+				return "", err
+			}
+			if len(t.Branches) > 0 {
+				if err = s.basis(&t, region).check(next); err != nil {
+					return "", err
+				}
+			} else if next.Invalid != p.Invalid {
+				return "", ErrSuperseded
+			}
+			if err = s.pin(next); err != nil {
+				return "", err
+			}
+			p, t.Sample, t.Frame, handle = next, next, s.previous, ""
+		}
+		cold := handle == ""
 		limit := s.outputLimit(stage)
 		if s.journal != nil {
 			progress := map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "region": region, "prompt": prompt, "limit": limit}
-			if n := len(t.Branches); n == 0 {
+			if n := len(t.Branches); n == 0 || t.Branches[n-1].Frame != t.Frame {
 				// Publish the pinned frame before a potentially long crop sequence.
 				// The final turn reuses this digest in Journal.picture.
 				if err := s.journal.picture(p.Header, false); err != nil {
 					return "", err
 				}
 				progress["source"] = p.Header
-			} else {
+			}
+			if n := len(t.Branches); n > 0 {
 				// Only expose validated, already redacted answers. The final
 				// result is published by the authoritative turn record.
 				progress["previous"] = t.Branches[n-1]
@@ -265,12 +289,14 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 				return "", err
 			}
 		}
-		var res qwen4.Result
-		var e error
-		if region != nil {
-			res, e = s.stream.AskRegion(ctx, *region, prompt, limit)
-		} else {
-			res, e = s.stream.Ask(ctx, prompt, limit)
+		res, e := s.infer(ctx, s.basis(&t, region), region, prompt, limit)
+		if e == ErrSuperseded && s.journal != nil {
+			newer, _, _ := s.stream.Snapshot()
+			if newer != nil {
+				if err := s.journal.Record("inference.superseded", map[string]any{"id": t.ID, "stage": stage, "from": t.Frame, "latest": reference(newer.Header)}); err != nil {
+					return "", err
+				}
+			}
 		}
 		budget := TokenBudget{Prompt: prompt, Stage: stage, Base: initialOutputLimit, Limit: limit, NextLimit: s.recordLimit(stage, e), Truncated: e == qwen4.ErrLimit, ElapsedMS: res.ElapsedMS}
 		if e != nil {
@@ -292,7 +318,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if res.ReusedImage != 0 {
 			source := t.Frame
 			source.Sequence = res.ReusedImage
-			if !firstDecision || source != s.lastDecisionFrame || source.Sequence >= t.Frame.Sequence || res.VisionMS != 0 {
+			if !cold || source != s.lastFullFrame || source.Sequence >= t.Frame.Sequence || res.VisionMS != 0 {
 				return "", ErrFrame
 			}
 		}
@@ -320,13 +346,13 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if region != nil && a.Reused != 0 {
 			return "", ErrFrame
 		}
-		if firstDecision {
-			if a.Reused != 0 && res.ReusedImage == 0 {
+		if region == nil {
+			if cold && a.Reused != 0 && res.ReusedImage == 0 {
 				return "", ErrFrame
 			}
-			s.lastDecisionFrame = t.Frame
+			s.lastFullFrame = t.Frame
 		}
-		t.Branches = append(t.Branches, Inference{Region: region, RegionDigest: digest, Stage: stage, Answer: *a, ElapsedMS: res.ElapsedMS, VisionMS: res.VisionMS, ReusedImage: res.ReusedImage})
+		t.Branches = append(t.Branches, Inference{Frame: t.Frame, Region: region, RegionDigest: digest, Stage: stage, Answer: *a, ElapsedMS: res.ElapsedMS, VisionMS: res.VisionMS, ReusedImage: res.ReusedImage})
 		if stage == Decide {
 			// Until successfully parsed, a decision may contain arbitrary text.
 			t.Branches[len(t.Branches)-1].Answer.Text = ""

@@ -23,6 +23,7 @@ type Stream struct {
 }
 
 type sampleFeed interface {
+	Snapshot() (*evidencereader.Sample, <-chan struct{}, error)
 	Latest(context.Context, uint64) (*evidencereader.Sample, error)
 	Refresh(context.Context, uint64) (*evidencereader.Sample, error)
 	Err() error
@@ -270,4 +271,9 @@ func (s *Stream) Close() error {
 	s.previous = nil
 	s.drop()
 	return s.feed.Stop()
+}
+
+// Snapshot never touches worker state. A watcher may call it during Ask.
+func (s *Stream) Snapshot() (*evidencereader.Sample, <-chan struct{}, error) {
+	return s.feed.Snapshot()
 }

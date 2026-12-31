@@ -161,3 +161,7 @@ func TestStreamFailureIsTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func (m *manualFeed) Snapshot() (*evidencereader.Sample, <-chan struct{}, error) {
+	return m.last, nil, m.err
+}

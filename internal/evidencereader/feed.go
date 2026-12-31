@@ -10,8 +10,8 @@ import (
 )
 
 // A Feed has one pull owner. It publishes immutable, verified samples in a
-// replaceable slot. The consumer may pin a sample throughout several model
-// calls. Receiving ordinary frames must never preempt those calls.
+// replaceable slot. The consumer decides when a new publication
+// supersedes an active inference.
 type Feed struct {
 	mu         sync.Mutex
 	stopping   bool
@@ -260,4 +260,12 @@ func (f *Feed) Stop() error {
 		return nil
 	}
 	return f.err
+}
+
+// Snapshot observes the slot and its change notification atomically.
+// The consumer must sample again after notification. A gap has no image.
+func (f *Feed) Snapshot() (*Sample, <-chan struct{}, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.current, f.update, f.err
 }
