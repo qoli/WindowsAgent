@@ -174,7 +174,7 @@ func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
 			switch mode {
 			case "expired":
 				f.expired = true
-				want = ErrStale
+				f.answers = append(f.answers, "new", "HANDOFF")
 			case "repeat":
 				f.answers = append(f.answers, "new", "HANDOFF")
 				calls = 1

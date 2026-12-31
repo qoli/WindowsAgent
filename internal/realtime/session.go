@@ -150,7 +150,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		return t, ErrTask
 	}
 	defer func() {
-		if err != nil && err != errNoInputs && !errors.Is(err, ErrSuperseded) && !errors.Is(err, qwen4.ErrChanged) {
+		if err != nil && err != errNoInputs && err != ErrStale && !errors.Is(err, ErrSuperseded) && !errors.Is(err, qwen4.ErrChanged) {
 			s.terminal = true
 		}
 	}()

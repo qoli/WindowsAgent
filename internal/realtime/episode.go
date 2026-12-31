@@ -305,7 +305,7 @@ func (e *episode) run(ctx context.Context) error {
 			}
 			continue
 		}
-		if err == ErrSuperseded || err == qwen4.ErrChanged {
+		if err == ErrStale || err == ErrSuperseded || err == qwen4.ErrChanged {
 			e.result.Discarded++
 			if e.session.pending != nil {
 				if err2 := e.session.Discard(t.ID); err2 != nil {
