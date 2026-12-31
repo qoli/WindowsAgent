@@ -2,8 +2,10 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/sha256"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -68,5 +70,19 @@ func TestReadOnlyReplay(t *testing.T) {
 	}
 	if scan.Err() != nil || len(lines) != 3 || !strings.Contains(lines[1], "測試") || lines[2] != `data: {"end":"halt"}` {
 		t.Fatal(lines, scan.Err())
+	}
+}
+
+func TestLANHost(t *testing.T) {
+	h := handler("0.0.0.0:8090", "/private", nil)
+	for host, want := range map[string]int{"192.168.1.2:8090": 200, "other.example:8090": 404, "192.168.1.2:1234": 404} {
+		req := httptest.NewRequest("GET", "http://"+host+"/private/live", nil)
+		addr := &net.TCPAddr{IP: net.IPv4(192, 168, 1, 2), Port: 8090}
+		req = req.WithContext(context.WithValue(req.Context(), http.LocalAddrContextKey, addr))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s: status %d", host, w.Code)
+		}
 	}
 }

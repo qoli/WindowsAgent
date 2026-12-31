@@ -371,3 +371,76 @@ del {
   border-top: 1px solid var(--line);
   color: var(--mint);
 }
+[hidden] {
+  display: none !important;
+}
+#live {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 14px 1%;
+  border-bottom: 1px solid var(--line);
+}
+#live strong {
+  font-size: 16px;
+  color: var(--mint);
+}
+#live span {
+  color: var(--soft);
+  font-size: 13px;
+}
+#live div {
+  flex: 1 1 310px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  header {
+    gap: 6px;
+    padding: 10px;
+  }
+  nav {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(4, auto);
+    gap: 2px;
+  }
+  nav button {
+    font-size: 13px;
+    padding: 0 2px;
+    min-height: 44px;
+  }
+  #stats {
+    gap: 8px 14px;
+    padding: 10px 0;
+  }
+  #stats div {
+    font-size: 14px;
+  }
+  #live {
+    padding: 8px 0;
+    font-size: 14px;
+  }
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .step {
+    grid-template-columns: 1fr auto auto;
+    min-height: 44px;
+  }
+  .step i {
+    display: none;
+  }
+  .step span {
+    font-size: 14px;
+  }
+  .controls {
+    gap: 6px;
+    padding: 8px;
+  }
+  .bar button,
+  .controls button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}

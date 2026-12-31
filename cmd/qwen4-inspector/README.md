@@ -1,15 +1,31 @@
 # Qwen4 Live Inspector
 
-Run from the repository root with one or more private [episode output
-directories](../realtime-action/README.md). Wait for the runner to create
-`manifest.json` before attaching.
+Start the viewer before or during a run. No episode selection is required.
 
 ```sh
-go run ./cmd/qwen4-inspector "$OUT" "$PREVIOUS_OUT"
+go run ./cmd/qwen4-inspector
 ```
 
-Open the printed loopback URL on the same machine. Keep the full URL
-private. Stop the inspector with Ctrl+C. This has no effect on the runner.
+**Live** opens the newest active task automatically. When idle it shows
+the last known record and waits for the next announcement. On startup
+without arguments it finds the most recent episode under WindowsAgent's
+private state root. Optional episode directories provide an explicit replay
+list instead of searching history. Live still follows new announcements.
+Selecting an older turn or stage switches to Replay. Click Live to return.
+
+Build the [current Go runner](../realtime-action/README.md) for auto-attach.
+It publishes only the output directory to a private file under
+`${XDG_STATE_HOME:-$HOME/.local/state}/windowsagent/Core/state/realtime-active/`.
+Runner and viewer must share this state root. A heartbeat every two seconds
+expires after eight seconds if the runner crashes. Normal shutdown removes
+the file. Discovery errors are reported separately from episode execution.
+The viewer checks presence every 750 ms and follows journal rows over SSE.
+Old runners without announcements support explicit replay only.
+
+The viewer listens on 0.0.0.0 with an ephemeral TCP port. On an iPhone
+on the same Wi-Fi, open the printed URL for the Mac's LAN IPv4 address.
+The random path grants read access to private screenshots and prompts.
+Keep it private. Use trusted networks only, as HTTP is unencrypted. Stop the inspector with Ctrl+C. This has no effect on the runner.
 The viewer creates no additional store and has no control endpoints.
 
 - **Replay** follows new journal events over SSE. Select a turn or stage

@@ -1,4 +1,4 @@
-// Command qwen4-inspector tails explicitly selected private episode journals.
+// Command qwen4-inspector follows active runners and replays private journals.
 // It neither connects to Windows nor participates in model execution.
 package main
 
@@ -29,6 +29,7 @@ type episode struct {
 	Manifest json.RawMessage `json:"manifest"`
 	Verified bool            `json:"verified"`
 	dir      string
+	start    time.Time
 }
 
 func load(dir string) (episode, error) {
@@ -48,11 +49,13 @@ func load(dir string) (episode, error) {
 	}
 	var m struct {
 		Protocol, GuideSHA256 string
+		Start                 time.Time
 		Configuration         struct{ Task struct{ Guide string } }
 	}
 	if json.Unmarshal(b, &m) != nil || m.Protocol != "windowsagent-realtime-episode-v1" || m.Configuration.Task.Guide == "" {
 		return e, fmt.Errorf("invalid episode %s", dir)
 	}
+	e.start = m.Start
 	e.Manifest = b
 	e.Verified = fmt.Sprintf("%x", sha256.Sum256([]byte(m.Configuration.Task.Guide))) == m.GuideSHA256
 	return e, nil
@@ -146,18 +149,26 @@ func (e episode) stream(w http.ResponseWriter, r *http.Request) {
 var digest = regexp.MustCompile("^[0-9a-f]{64}$")
 
 func handler(host, base string, episodes []episode) http.Handler {
+	lib := &library{items: episodes}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /live", lib.live)
 	mux.HandleFunc("GET /catalog", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(episodes)
+		lib.RLock()
+		snapshot := lib.items
+		lib.RUnlock()
+		json.NewEncoder(w).Encode(snapshot)
 	})
 	mux.HandleFunc("GET /episode/{id}/{item}", func(w http.ResponseWriter, r *http.Request) {
 		i, err := strconv.Atoi(r.PathValue("id"))
-		if err != nil || i < 0 || i >= len(episodes) {
+		lib.RLock()
+		items := lib.items
+		lib.RUnlock()
+		if err != nil || i < 0 || i >= len(items) {
 			http.NotFound(w, r)
 			return
 		}
-		e := episodes[i]
+		e := items[i]
 		item := r.PathValue("item")
 		if item == "events" {
 			e.stream(w, r)
@@ -183,7 +194,12 @@ func handler(host, base string, episodes []episode) http.Handler {
 	mux.Handle("GET /", http.FileServerFS(ui))
 	guarded := http.StripPrefix(base, mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Host != host || r.Header.Get("Sec-Fetch-Site") == "cross-site" && r.Header.Get("Sec-Fetch-Mode") != "navigate" {
+		expected := host
+		if addr, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr); ok {
+			// A wildcard listener accepts the concrete destination IP and port.
+			expected = addr.String()
+		}
+		if r.Host != expected || r.Header.Get("Sec-Fetch-Site") == "cross-site" && r.Header.Get("Sec-Fetch-Mode") != "navigate" {
 			http.NotFound(w, r)
 			return
 		}
@@ -195,13 +211,14 @@ func handler(host, base string, episodes []episode) http.Handler {
 	})
 }
 func main() {
-	flag.Usage = func() { fmt.Fprintln(os.Stderr, "qwen4-inspector EPISODE_DIR [EPISODE_DIR ...]") }
+	flag.Usage = func() { fmt.Fprintln(os.Stderr, "qwen4-inspector [EPISODE_DIR ...]") }
 	flag.Parse()
-	if flag.NArg() == 0 {
-		flag.Usage()
-		os.Exit(2)
-	}
 	var episodes []episode
+	if flag.NArg() == 0 {
+		if latest, ok := recent(); ok {
+			episodes = append(episodes, latest)
+		}
+	}
 	for _, dir := range flag.Args() {
 		e, err := load(dir)
 		if err != nil {
@@ -209,7 +226,7 @@ func main() {
 		}
 		episodes = append(episodes, e)
 	}
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	listener, err := net.Listen("tcp4", "0.0.0.0:0")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -219,7 +236,16 @@ func main() {
 	}
 	base := fmt.Sprintf("/%x", key)
 	host := listener.Addr().String()
-	fmt.Printf("http://%s%s/\n", host, base)
+	_, port, _ := net.SplitHostPort(host)
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, addr := range addrs {
+		if n, ok := addr.(*net.IPNet); ok && n.IP.To4() != nil && n.IP.IsGlobalUnicast() {
+			fmt.Printf("http://%s%s/\n", net.JoinHostPort(n.IP.String(), port), base)
+		}
+	}
 	server := http.Server{Handler: handler(host, base, episodes), ReadHeaderTimeout: 5 * time.Second}
 	log.Fatal(server.Serve(listener))
 }

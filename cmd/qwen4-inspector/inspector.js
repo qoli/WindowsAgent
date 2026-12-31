@@ -9,7 +9,10 @@ const details = (title, text, open = false) =>
   `<details ${open ? "open" : ""}><summary>${title}</summary><pre>${esc(text)}</pre></details>`;
 const card = (title, text) =>
   `<article><h3 class="heading">${title}</h3><pre>${esc(text)}</pre></article>`;
-let catalog,
+let latest = -1,
+  active = 0,
+  discoveryError = false;
+let catalog = [],
   episode,
   index,
   stream,
@@ -23,7 +26,7 @@ let catalog,
   follow,
   play,
   raf,
-  page = "Replay",
+  page = "Live",
   compare;
 function stop() {
   clearInterval(play);
@@ -55,6 +58,7 @@ function openEpisode(i) {
   $("#catalog").value = i;
   stream = new EventSource("episode/" + i + "/events");
   stream.onmessage = (e) => {
+    if (e.target !== stream) return;
     const row = JSON.parse(e.data),
       d = row.data;
     events.push(row);
@@ -91,21 +95,33 @@ function openEpisode(i) {
       selected = Math.max(0, turns.length - 1);
       stage = Math.max(0, (turns.at(-1)?.steps.length || 1) - 1);
     }
-    if ((page === "Replay" && follow) || page === "Performance") schedule();
+    if (
+      page === "Live" ||
+      (page === "Replay" && follow) ||
+      page === "Performance"
+    )
+      schedule();
     else status();
   };
   stream.addEventListener("assessment", (e) => {
+    if (e.target !== stream) return;
     result = JSON.parse(e.data);
     stream.close();
     schedule();
   });
-  stream.addEventListener("broken", () => {
+  stream.addEventListener("broken", (e) => {
+    if (e.target !== stream) return;
     stream.close();
     notice("紀錄格式異常，已停止讀取。");
   });
-  stream.onerror = () => {
+  stream.onerror = (e) => {
+    if (e.target !== stream) return;
     stream.close();
-    notice("連線中斷，請重新整理以重新載入紀錄。");
+    notice("連線中斷");
+    if (page === "Live")
+      setTimeout(() => {
+        if (e.target === stream && page === "Live") openEpisode(index);
+      }, 1000);
   };
   schedule();
 }
@@ -134,9 +150,19 @@ function status() {
 function changePage(p) {
   stop();
   page = p;
+  if (page === "Live") {
+    if (latest >= 0 && latest !== index) {
+      openEpisode(latest);
+      return;
+    }
+    follow = true;
+    selected = Math.max(0, turns.length - 1);
+    stage = Math.max(0, (turns.at(-1)?.steps.length || 1) - 1);
+  }
   render();
 }
 function choose(i) {
+  page = "Replay";
   stop();
   follow = false;
   selected = Math.max(0, Math.min(i, turns.length - 1));
@@ -205,6 +231,7 @@ function wire() {
   $("#full").onclick = () => $(".screen").requestFullscreen();
   $("#seek").onchange = (e) => choose(+e.target.value);
   $("#play").onclick = () => {
+    page = "Replay";
     if (play) {
       stop();
       render();
@@ -319,6 +346,39 @@ function performancePage() {
     )}</tbody></table><p class="meta">— 代表缺少資料。舊版紀錄可能只保留成功的推理。</p></article>${card("Assessment · Runner 回報", result ? json(result) : "未見終局紀錄")}</div>`;
 }
 function render() {
+  const live = page === "Live";
+  $("#catalog").parentElement.hidden = live;
+  $("#live").hidden = !live;
+  const current = active > 0 && index === latest && !result;
+  const state = discoveryError
+    ? "無法確認 Runner 狀態"
+    : current
+      ? "正在執行" +
+        (active > 1 ? " · " + active + " 個任務，顯示最新一個" : "")
+      : "等待新任務";
+  const goal = episode?.manifest.configuration.task.goal;
+  const label = current
+    ? pending?.stage?.toUpperCase() || events.at(-1)?.event || "準備中"
+    : episode
+      ? "最近一次"
+      : "";
+  $("#live").innerHTML =
+    "<strong>" +
+    esc(state) +
+    "</strong><span>" +
+    esc(label) +
+    "</span><div>" +
+    esc(goal || "新任務啟動後會自動顯示") +
+    "</div>";
+  if (!episode) {
+    $("#stats").replaceChildren();
+    document.querySelectorAll("nav button").forEach((b) => {
+      b.disabled = b.dataset.page !== "Live";
+      b.classList.toggle("active", !b.disabled);
+    });
+    return;
+  }
+  document.querySelectorAll("nav button").forEach((b) => (b.disabled = false));
   status();
   document
     .querySelectorAll("nav button")
@@ -329,7 +389,21 @@ function render() {
       : page === "Performance"
         ? performancePage()
         : replay();
-  if (page === "Replay") wire();
+  if (page === "Replay" || live) wire();
+  if (live && pending && !result && turns.length) {
+    const box = $(".trace");
+    box.insertAdjacentHTML(
+      "afterbegin",
+      details(
+        "目前請求 · " +
+          esc(pending.stage) +
+          " · Frame " +
+          esc(pending.frame.sequence),
+        pending.prompt,
+        true,
+      ),
+    );
+  }
   if ($("#compare"))
     $("#compare").onchange = (e) => {
       compare = +e.target.value;
@@ -343,20 +417,46 @@ document.onclick = (e) => {
   if (d.page) changePage(d.page);
   if (d.turn !== undefined) choose(+d.turn);
   if (d.stage !== undefined) {
+    page = "Replay";
     follow = false;
     stop();
     stage = +d.stage;
     render();
   }
 };
-$("#catalog").onchange = (e) => openEpisode(+e.target.value);
-fetch("catalog")
-  .then((r) => r.json())
-  .then((data) => {
-    catalog = data;
-    $("#catalog").innerHTML = data
-      .map((e, i) => `<option value="${i}">${esc(e.name)}</option>`)
-      .join("");
-    openEpisode(0);
-  })
-  .catch(() => notice("無法載入 episode 清單。"));
+$("#catalog").onchange = (e) => {
+  page = "Replay";
+  openEpisode(+e.target.value);
+};
+async function refresh() {
+  try {
+    const response = await fetch("live");
+    if (!response.ok) throw Error();
+    const state = await response.json();
+    const changed =
+      state.latest !== latest ||
+      state.active !== active ||
+      state.failed !== discoveryError;
+    if (state.count !== catalog.length) {
+      const data = await fetch("catalog").then((r) => r.json());
+      catalog = data;
+      $("#catalog").innerHTML = data
+        .map((e, i) => `<option value="${i}">${esc(e.name)}</option>`)
+        .join("");
+      if (index !== undefined) $("#catalog").value = index;
+    }
+    latest = state.latest;
+    active = state.active;
+    discoveryError = state.failed;
+    if (page === "Live" && latest >= 0 && latest !== index) openEpisode(latest);
+    else if (page === "Live" && (changed || !episode)) render();
+  } catch {
+    if (!discoveryError) {
+      discoveryError = true;
+      if (page === "Live") render();
+    }
+  } finally {
+    setTimeout(refresh, 750);
+  }
+}
+refresh();
