@@ -1,6 +1,6 @@
 ---
 name: poe2-items
-description: Inspect a PoE2 stash tab, withdraw or return items, audit backpack contents, or sell selected items to Doryani for gold in one or multiple trips.
+description: Organize a backpack into the personal stash, inspect a PoE2 stash tab, withdraw or return items, audit backpack contents, or sell selected items to Doryani for gold in one or multiple trips.
 ---
 
 # Item operations
@@ -26,6 +26,53 @@ the player sets conditions. Respect exclusions and any request to preview.
 Supply the required Action `confirmation` values internally. After an
 interruption reconcile the evidence below and continue only verified
 outstanding work within the same request, without asking again.
+
+## Organize a backpack into the personal stash
+
+Use one `poe2/stash-organize` stream for a request to store every non-quest
+item. No value, rarity or name exclusion is implied. Never issue this for
+a partial selection. It uses the live bag and needs no clipboard permission.
+Start APPLY at the hideout HUD near the stash or at an open personal stash
+with exclusive control, released buttons, empty cursor and no other modal.
+The controller side view is closed once and reopened in keyboard mode.
+If that transition is uncertain stop. PLAN requires an open keyboard stash
+and does not navigate or deposit.
+
+From the checkout root run
+`Rules/PathOfExileSteam.exe/Tools/harness.sh stash-organize < request.json`.
+Pass the fresh capture object in `capture`, the absolute private profile
+path in `profile` and `mode` PLAN or APPLY. Only for an authorized deposit
+use APPLY with `confirmation` STORE_NON_QUEST. Never retry a pending or
+interrupted batch. SENT means only a released gesture. BAG_VERIFIED
+confirms the final retained backpack, not the destination or stack size.
+
+The profile has `settings` (absolute private settings path), `modifier`
+(CTRL or WIN_AS_CTRL), ordered `pages` such as
+`[{"tab":1,"layout":"QUAD"},{"tab":2,"layout":"NORMAL"}]` and optional
+`history` (absolute personal visible stash JSON). Supply history to PLAN
+for pages other than the current one. The Action derives PREFERRED destinations from
+family concentration on complete history pages. Check evidence.count,
+pageItems, total and sameKey. A single incidental base is insufficient.
+Full preferred pages fall through to other eligible pages then overflow.
+Multiple enabled targets use tab 0 for game routing. Report noSpace separately.
+Those items must remain in the final bag. Predictions reserve full rectangles
+even if stacks could merge. The game can redirect items on Ctrl-click.
+
+Collect once with `harness.sh stash-organize collect < reviewed.json`.
+Use a new absolute `output` outside the repo. Supply `settings` containing
+`enabled`, `autoNavigate`, `tabs` (one array of active category IDs per
+tab in order, including empty arrays) and `matches` (reviewed exceptions
+such as `{"metadataKey":"Currency/CurrencyWeaponQuality","rarity":"ANY","category":"Currency"}`).
+Alternatively supply `observations` with `global` pointing to the open options
+capture JSON, `tabCount`, `matches` and `pages`. Each page needs the reviewed
+capture JSON path in `capture`, its 1-based `tab`, native first checkbox
+centre `x`, `y` and `grid` ALL for a full 14-option sheet or a single
+category ID for a dedicated sheet. Include a full sheet and every owner.
+Use only visible matched settings captures. Right-clicking the sidebar changes
+tab order. Use only the upper tab name to inspect settings. Bright ticks
+mark the owner, dim ticks indicate another tab. Recollect after changes.
+No settings are mutated. Do not infer ownership from a tab name or contents.
+
 
 ## Batch withdrawal to backpack
 

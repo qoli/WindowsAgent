@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "action.poe2.stash-organize"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "sent",
+        "tab",
+        "row",
+        "column"
+      ],
+      "properties": {
+        "phase": {
+          "enum": [
+            "LEAVE_SIDE",
+            "PLANNED",
+            "NO_SPACE",
+            "SETTLING",
+            "SELECT",
+            "PENDING",
+            "SENT",
+            "VERIFY",
+            "BAG_VERIFIED"
+          ]
+        },
+        "sent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60
+        },
+        "tab": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 24
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12
+        }
+      }
+    }
+  }
+}

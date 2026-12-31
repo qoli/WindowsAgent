@@ -1,0 +1,223 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "expectedProcessId",
+    "mode",
+    "modifier",
+    "tabCount",
+    "enabled",
+    "autoNavigate",
+    "routes",
+    "matches",
+    "pages"
+  ],
+  "properties": {
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "mode": {
+      "enum": [
+        "PLAN",
+        "APPLY"
+      ]
+    },
+    "modifier": {
+      "enum": [
+        "CTRL",
+        "WIN_AS_CTRL"
+      ]
+    },
+    "tabCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "autoNavigate": {
+      "type": "boolean"
+    },
+    "routes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "category",
+          "tab"
+        ],
+        "properties": {
+          "category": {
+            "enum": [
+              "Currency",
+              "Delirium",
+              "Essence",
+              "Fragment",
+              "Waystone",
+              "Breach",
+              "Unique",
+              "Flask",
+              "Gem",
+              "Augment",
+              "Expedition",
+              "Ritual",
+              "Abyss",
+              "Relics"
+            ]
+          },
+          "tab": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24
+          }
+        }
+      },
+      "minItems": 0,
+      "maxItems": 14
+    },
+    "matches": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "metadataKey",
+          "rarity",
+          "category"
+        ],
+        "properties": {
+          "metadataKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "rarity": {
+            "enum": [
+              "ANY",
+              "NORMAL",
+              "MAGIC",
+              "RARE",
+              "UNIQUE"
+            ]
+          },
+          "category": {
+            "enum": [
+              "Currency",
+              "Delirium",
+              "Essence",
+              "Fragment",
+              "Waystone",
+              "Breach",
+              "Unique",
+              "Flask",
+              "Gem",
+              "Augment",
+              "Expedition",
+              "Ritual",
+              "Abyss",
+              "Relics"
+            ]
+          }
+        }
+      },
+      "minItems": 0,
+      "maxItems": 256
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tab",
+          "layout",
+          "mask"
+        ],
+        "properties": {
+          "tab": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24
+          },
+          "layout": {
+            "enum": [
+              "NORMAL",
+              "QUAD"
+            ]
+          },
+          "mask": {
+            "type": "string",
+            "pattern": "^[EO]*$",
+            "maxLength": 576
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 24
+    },
+    "confirmation": {
+      "const": "STORE_NON_QUEST"
+    },
+    "history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tab",
+          "layout",
+          "mask",
+          "keys"
+        ],
+        "properties": {
+          "tab": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24
+          },
+          "layout": {
+            "enum": [
+              "NORMAL",
+              "QUAD"
+            ]
+          },
+          "mask": {
+            "type": "string",
+            "pattern": "^[EO]*$",
+            "maxLength": 576,
+            "minLength": 144
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 576
+          }
+        }
+      },
+      "minItems": 0,
+      "maxItems": 24
+    }
+  },
+  "if": {
+    "properties": {
+      "mode": {
+        "const": "APPLY"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "confirmation"
+    ]
+  }
+}

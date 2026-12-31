@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "capturedAt",
+    "votes"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "capturedAt": {
+      "type": "string",
+      "pattern": "Z$",
+      "maxLength": 48
+    },
+    "votes": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 36
+      },
+      "minItems": 5,
+      "maxItems": 5
+    }
+  }
+}

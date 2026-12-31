@@ -4,6 +4,9 @@ set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 skills="$root/../Skills"
 client="$root/../../../.agents/skills/use-windows-pc/scripts"
+if [[ "$#:${1:-}:${2:-}" == 2:stash-organize:collect ]]; then
+  PYTHONPATH="$root" exec python3 -B "$skills/poe2-items/scripts/stash_organize.py" collect
+fi
 if [[ "${1:-}" == stash-swap ]]; then
   shift
   case "$#:${1:-}" in
@@ -61,6 +64,7 @@ case "$#:${1:-}" in
     PYTHONPATH="$root" exec python3 -B "$skills/poe2-market/scripts/poe2_market.py" ;;
   1:travel)
     PYTHONPATH="$root" exec python3 -B "$skills/poe2-travel-to-hideout/scripts/poe2_travel.py" ;;
+  1:stash-organize) script="$skills/poe2-items/scripts/stash_organize.py" ;;
   1:stash-sale) script="$skills/poe2-items/scripts/stash_sale.py" ;;
   1:merchant-quick-place) script="$root/poe2_merchant_quick.py" ;;
   1:merchant-sell) script="$root/poe2_merchant_sell.py" ;;
@@ -76,7 +80,7 @@ case "$#:${1:-}" in
   1:currency) script="$skills/poe2-snapshot/scripts/poe2_currency.py" ;;
   1:endgame) script="$skills/poe2-snapshot/scripts/poe2_endgame.py" ;;
   1:guild-snapshot) script="$skills/poe2-snapshot/scripts/poe2_snapshot.py" ;;
-  *) echo 'Usage: harness.sh {map|map-refresh|profile|player-state|build-progress|build-search|crafting|simulate-setup|simulate|dps|exchange|market|market-way|market-radar|price-history|travel|ui|stash-sale|stash-swap|vendor|merchant-list|merchant-quick-place|merchant-sell|gems|items|withdraw-waystones|withdraw-socketable|currency|endgame|snapshot|guild-snapshot} < request.json' >&2; exit 2 ;;
+  *) echo 'Usage: harness.sh {map|map-refresh|profile|player-state|build-progress|build-search|crafting|simulate-setup|simulate|dps|exchange|market|market-way|market-radar|price-history|travel|ui|stash-sale|stash-organize|stash-swap|vendor|merchant-list|merchant-quick-place|merchant-sell|gems|items|withdraw-waystones|withdraw-socketable|currency|endgame|snapshot|guild-snapshot} < request.json' >&2; exit 2 ;;
 esac
 
 # Use the same configured host as the PC Skill.

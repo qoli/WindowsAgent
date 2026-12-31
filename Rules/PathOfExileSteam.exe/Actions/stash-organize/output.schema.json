@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "result",
+    "moves",
+    "retained",
+    "sent",
+    "noSpace"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "result": {
+      "enum": [
+        "PLAN",
+        "BAG_VERIFIED"
+      ]
+    },
+    "moves": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "row",
+          "column",
+          "width",
+          "height",
+          "tab",
+          "affinity",
+          "predictedRow",
+          "predictedColumn",
+          "route"
+        ],
+        "properties": {
+          "row": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "column": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          },
+          "tab": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 24
+          },
+          "affinity": {
+            "type": "boolean"
+          },
+          "predictedRow": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 24
+          },
+          "predictedColumn": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 24
+          },
+          "route": {
+            "enum": [
+              "AFFINITY",
+              "PREFERRED",
+              "OVERFLOW"
+            ]
+          },
+          "evidence": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "family",
+              "count",
+              "total",
+              "pageItems",
+              "sameKey",
+              "stackCandidate"
+            ],
+            "properties": {
+              "family": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 13824
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 13824
+              },
+              "pageItems": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 13824
+              },
+              "sameKey": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 13824
+              },
+              "stackCandidate": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "minItems": 0,
+      "maxItems": 60
+    },
+    "retained": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 60
+    },
+    "sent": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 60
+    },
+    "noSpace": {
+      "type": "array",
+      "maxItems": 60,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "row",
+          "column",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "row": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "column": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          }
+        }
+      }
+    }
+  }
+}

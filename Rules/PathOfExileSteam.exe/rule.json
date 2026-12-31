@@ -61,6 +61,15 @@
       },
       "registrableAs": []
     },
+    "poe2/stash-side-entry": {
+      "path": "Actions/stash-side-entry",
+      "runtime": "windows-observation-v1",
+      "execution": {
+        "completion": "return"
+      },
+      "registrableAs": [],
+      "exposure": "internal"
+    },
     "poe2/inventory-grid": {
       "path": "Actions/inventory-grid",
       "runtime": "windows-observation-v1",
@@ -875,6 +884,16 @@
     },
     "poe2/stash-swap": {
       "path": "Actions/stash-swap",
+      "runtime": "windows-streaming-action-v1",
+      "execution": {
+        "completion": "stream",
+        "lifecycle": "linear",
+        "interruptible": true
+      },
+      "registrableAs": []
+    },
+    "poe2/stash-organize": {
+      "path": "Actions/stash-organize",
       "runtime": "windows-streaming-action-v1",
       "execution": {
         "completion": "stream",

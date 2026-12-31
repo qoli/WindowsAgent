@@ -30,7 +30,7 @@ local trade cookie lives in the [private trade profile](Tools/README.md#trade-se
 | Observe UI state, switch mode, open or close a panel, select a stash tab or section | [poe2-ui](Skills/poe2-ui/SKILL.md) |
 | Read visible stash, backpack or Ange shop contents from memory, inspect Waystone or tablet counts and item details, scan, resume or incrementally refresh personal stash pages, scan the 公會倉庫 (guild stash), read a character panel or currency amounts, or review saved item descriptions for vendor, salvage, market or disenchantment advice | [poe2-snapshot](Skills/poe2-snapshot/SKILL.md) |
 | Locate or withdraw cut support gems by full name and tier or uncut gems across scrolling rows, or audit gem groups | [poe2-gems](Skills/poe2-gems/SKILL.md) |
-| Inspect one live stash tab or withdraw items, audit backpack contents or sell selected items to Doryani | [poe2-items](Skills/poe2-items/SKILL.md) |
+| Organize a backpack into personal stash tabs, inspect one live stash tab or withdraw items, audit backpack contents or sell selected items to Doryani | [poe2-items](Skills/poe2-items/SKILL.md) |
 | Predict a layout, move or swap whole items within one personal stash tab, or clear a rectangle in that tab | [poe2-stash-swap](Skills/poe2-stash-swap/SKILL.md) |
 | List stash or backpack items with Ange, check prices or close her shop | [poe2-merchant](Skills/poe2-merchant/SKILL.md) |
 | Check Currency Exchange (通貨交易所) prices, volume, trends or batch totals in Divine, Exalted and Chaos | [poe2-exchange](Skills/poe2-exchange/SKILL.md) |
