@@ -38,7 +38,7 @@ func testWindows(t *testing.T, fn http.HandlerFunc) *Windows {
 	return w
 }
 
-func TestWindowsEndpointAndCatalog(t *testing.T) {
+func TestWindowsDirectInputWithoutRuleCatalog(t *testing.T) {
 	for _, origin := range []string{"https://example.com/path", "http://x?a=1", "http://user@host", "file:///tmp/test", "nope", ""} {
 		if _, err := NewWindows(origin, noRecord); err != ErrOrigin {
 			t.Errorf("allowed %q", origin)
@@ -49,20 +49,9 @@ func TestWindowsEndpointAndCatalog(t *testing.T) {
 	}
 	p := fixtureSample(1, 1, nil)
 	p.Source.RuleStatus, p.Source.RuleID, p.Source.Generation = "matched", "Fixture.exe", strings.Repeat("a", 64)
-	for _, different := range []bool{true, false} {
-		w := testWindows(t, func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/v3/rules/Fixture.exe/actions" {
-				t.Error(r.URL.Path)
-			}
-			h := p.Source.Generation
-			if different {
-				h = strings.Repeat("b", 64)
-			}
-			fmt.Fprintf(w, `{"ruleId":"Fixture.exe","generation":"%s","actions":[]}`, h)
-		})
-		if err := w.Preflight(context.Background(), p.Header, Press); (err != nil) != different {
-			t.Fatal(err)
-		}
+	w := testWindows(t, func(_ http.ResponseWriter, r *http.Request) { t.Error(r.URL.Path) })
+	if err := w.Preflight(context.Background(), p.Header, Press); err != nil {
+		t.Fatal(err)
 	}
 }
 

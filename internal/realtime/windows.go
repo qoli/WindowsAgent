@@ -36,11 +36,10 @@ const pointerID = "windows/direct-pointer-input"
 // Windows only speaks to an existing WindowsAgent. Evidence acquisition
 // and recording authority stay on separate channels.
 type Windows struct {
-	origin       string
-	transport    *http.Transport
-	record       Record
-	cursor       *Point
-	catalogEpoch uint64
+	origin    string
+	transport *http.Transport
+	record    Record
+	cursor    *Point
 }
 
 type Record func(event string, data any) error
@@ -115,26 +114,6 @@ func (w *Windows) request(ctx context.Context, method, path string, body any, co
 		return nil, ErrStatus
 	}
 	return resp.Header, nil
-}
-
-// Refresh the applicable catalog before the first input of each epoch.
-// The Evidence producer never waits for a Windows HTTP request.
-func (w *Windows) catalog(ctx context.Context, h evidencepull.Header) error {
-	if h.Source.RuleStatus == "unmatched" {
-		return nil
-	}
-	var cat struct {
-		RuleID     string            `json:"ruleId"`
-		Generation string            `json:"generation"`
-		Actions    []json.RawMessage `json:"actions"`
-	}
-	if _, err := w.request(ctx, "GET", "/v3/rules/"+url.PathEscape(h.Source.RuleID)+"/actions", nil, 200, &cat); err != nil {
-		return err
-	}
-	if cat.RuleID != h.Source.RuleID || cat.Generation != h.Source.Generation || cat.Actions == nil {
-		return ErrBinding
-	}
-	return nil
 }
 
 type inputEndpoint struct {
@@ -370,12 +349,7 @@ func (w *Windows) Preflight(ctx context.Context, h evidencepull.Header, op Opera
 	if !op.input() || h.Source == nil {
 		return ErrStatus
 	}
-	if w.catalogEpoch != h.Source.Epoch {
-		if err := w.catalog(ctx, h); err != nil {
-			return err
-		}
-		w.catalogEpoch = h.Source.Epoch
-	}
+	// These are host-owned literal inputs, not installed Rule Actions.
 	if op.Keyboard() {
 		return nil
 	}
