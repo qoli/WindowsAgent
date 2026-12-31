@@ -3,9 +3,9 @@ Use the merchant Harness with a planned immutable item and price.
 Begin on idle hideout keyboard HUD, empty hand, exclusive
 input, clear filters and visible labels. No appraisal or NPC sale.
 NORMAL and QUAD require exact tab index and count, top-left row and
-column, dimensions and fresh clipboard fingerprint from reviewed evidence.
+column, dimensions and either reviewed memoryIdentity or a fresh clipboard fingerprint.
 QUICK accepts measured rectangles one or two cells wide and one to four
-cells high. Use the full fresh Ctrl+C fingerprint and exact origin and
+cells high. For clipboard orders use the full fresh Ctrl+C fingerprint and exact origin and
 dimensions. Class, rarity, name and the presence or number of base lines
 do not determine eligibility. An empty first section is valid. Stop on
 an existing trade note, uncertain identity or a conflicting footprint.
@@ -54,3 +54,27 @@ use its timestamp directly. Withdrawal still independently measures the
 pinned tab before any movement. Otherwise select and verify as usual.
 stageMs measures time since the previous sell event or start. STASH_CLOSED
 separates closing the stash from the SHOP approach and opening.
+
+## Visible order
+
+For item.memoryIdentity, bind the metadata key, base, identification and
+all additional fields exposed by the reader, including stack count when
+present. No affix, rarity or display name is required. UNKNOWN is allowed
+only without modifier fields. Stop before withdrawal on possible merging
+with a retained stack. Equal records elsewhere on the page must stay at
+their original coordinates. Reject any duplicate origin or delivery.
+Compare all supplied raw fields, dimensions and coordinates. Do not use
+a localized projection as identity. Inspect the selected stash page and
+bag before one shortcut withdrawal. Verify exact source removal and one
+matching delivery with all other records unchanged. Preserve existing
+items only under preserveBag. Recheck the complete delivery in the shop,
+use inline QUICK and compare the original bag again before close. An empty
+container may be confirmed only by all E votes with panel guards. No pixel
+identity, clipboard substitution, retry or continuation by fingerprint.
+The receipt source describes the terminal HUD observation.
+
+If a named item resolves only under its own tooltip, compare the complete
+observed stash and exact inspected record before withdrawal. An overlapping
+or indistinguishable retained candidate blocks withdrawal. Identify the single
+new bag origin by unchanged retained records, then inspect that exact owner
+on delivery and at the shop if needed. Failure stops without repeating input.

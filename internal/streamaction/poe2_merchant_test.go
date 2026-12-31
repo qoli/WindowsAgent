@@ -25,6 +25,13 @@ type merchantUI struct {
 }
 
 func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	if id == "poe2/stash-page-read" {
+		raw, err := u.Call(ctx, "poe2/inventory-grid", snapshotObject{"layout": "KEYBOARD_FRAME", "expectedProcessId": 7})
+		if err != nil {
+			return nil, err
+		}
+		return merchantPatchGrid(raw, u.stamp)
+	}
 	u.calls++
 	width := 2
 	if u.fault == "narrow" || u.height == 1 && !strings.Contains(u.fault, "belt") {
@@ -842,6 +849,13 @@ func TestMerchantReviewBoundedReads(t *testing.T) {
 type quickEditorUI struct{ priceUI }
 
 func (u *quickEditorUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	if id == "poe2/stash-page-read" {
+		raw, err := u.Call(ctx, "poe2/inventory-grid", snapshotObject{"layout": "KEYBOARD_FRAME", "expectedProcessId": 7})
+		if err != nil {
+			return nil, err
+		}
+		return merchantPatchGrid(raw, u.stamp)
+	}
 	switch id {
 	case "poe2/merchant-state":
 		mode := in["mode"]
@@ -952,4 +966,19 @@ func TestMerchantQuickEditorContinuation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func merchantPatchGrid(raw json.RawMessage, stamp func() string) (json.RawMessage, error) {
+	var data struct {
+		Cells     []string
+		ProcessID int
+	}
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return nil, err
+	}
+	states := ""
+	for _, c := range data.Cells {
+		states += c[:1]
+	}
+	return json.Marshal(snapshotObject{"surface": "BACKPACK", "processId": data.ProcessID, "source": "resident-wgc", "status": "OCCUPANCY_ONLY", "before": stamp(), "times": []string{stamp()}, "after": stamp(), "states": states})
 }

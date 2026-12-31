@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "version": 37,
+  "version": 45,
   "title": "Collect a character and stash snapshot or inspect a pinned gem or endgame page",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
   "taskDocument": "TASK.md",
   "eventSchema": "event.schema.json",
   "limits": {
-    "maxSteps": 3500000,
+    "maxSteps": 9500000,
     "maxOutputBytes": 925000,
     "maxEventBytes": 262144,
     "maxSleepMs": 4000

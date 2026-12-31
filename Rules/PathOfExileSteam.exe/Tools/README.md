@@ -400,7 +400,7 @@ Use the [Ange Skill](../Skills/poe2-merchant/SKILL.md) and Python 3.10+.
 Begin on a clear keyboard hideout HUD at 2560×1440 with an empty hand
 and the personal stash label visible. The single item and price request keeps
 existing backpack items in place and checks room for the delivery. This operation moves
-the character, moves items, changes the clipboard and posts real listings.
+the character, moves items and posts real listings. Clipboard orders also replace clipboard contents.
 A live Ange listing request covers selection and pricing when delegated.
 Bind the exact items and prices before execution. The Harness supplies
 confirmation constants without a separate player prompt.
@@ -414,7 +414,22 @@ jq -n --arg stash "$STASH" '{item:{stash:$stash,tabIndex:4,row:2,column:3},price
   Tools/harness.sh merchant-sell
 ```
 
-Optionally pin item.fingerprint. Only a unique resolved origin in a personal
+For VISIBLE_CONTENT use the same command with a COMPLETE personal NORMAL
+or QUAD memory page from the same PID and Rule generation. Do not provide
+a fingerprint. The Harness derives memoryIdentity from the exact origin.
+Bind the metadata key, base, dimensions and every decoded field at the
+reviewed origin. No specific rarity, name, explicit modifier or roll is
+required. Equal records at distinct origins are separate items. Require
+only the selected origin to disappear and exactly one matching rectangle
+to appear in the backpack. Stop on unknown identification for a modifier
+record, potential stack merging, overlap or ambiguous delivery. Keep the
+approved price and currency.
+The Action rechecks delivery and bag contents without Ctrl+C, uses the
+existing QUICK shortcut and restores the original backpack. Stop on missing
+identity, conflicting evidence or uncertain input. Never retry or switch
+to a clipboard order. A visible snapshot alone grants no listing authority.
+
+For a clipboard snapshot, optionally pin item.fingerprint. Only a unique resolved origin in a personal
 NORMAL or QUAD page qualifies. A PARTIAL page may have unrelated gaps.
 The Harness reads the dimensions and fingerprint, uses the configured
 copy modifier, takes a fresh native capture, checks the same PID and

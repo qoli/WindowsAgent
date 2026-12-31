@@ -37,3 +37,8 @@ For multi-digit Waystone totals, test the estimated origin and its one-pixel
 neighbours on the same frame. Keep all marks inside the common nine-pixel
 pitch. Require a single accepted value across alignments with unchanged
 per-digit confidence and range checks. Conflicting values yield null.
+
+patch=true uses only 6×6 interior votes for missing fixed-slot evidence.
+For fragment sections 2 and 3, GROUP_PATCH reports only the active category
+and minimum votes per badge. Require three consistent patches per badge,
+24 of 36 votes each, and one active badge. Never infer counts from colour.

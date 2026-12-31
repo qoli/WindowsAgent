@@ -351,6 +351,16 @@ def guild_snapshot(capture, *, run=invoke):
 
 
 def cli(argv, stdin):
+    if len(argv) == 2 and argv[0] == "--index-names":
+        from poe2_visible_names import build
+        return build(argv[1])
+    if argv == ["--visible-names"]:
+        from poe2_visible_names import project
+        return project(stdin)
+    if len(argv) == 2 and argv[0] == "--visible" or argv == ["--visible", "shop", "--prices"]:
+        from poe2_visible import ACTIONS, observe
+        require(argv[1] in ACTIONS, "VISIBLE_TARGET")
+        return observe(argv[1], read_input(stdin), stream=stream, prices=len(argv) == 3)
     if argv == ["--guild"]:
         return guild_snapshot(read_input(stdin))
     parser = argparse.ArgumentParser(allow_abbrev=False)

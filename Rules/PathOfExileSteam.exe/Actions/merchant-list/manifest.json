@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 28,
+  "version": 36,
   "title": "Preview or list one verified item at an approved price",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
@@ -8,7 +8,7 @@
   "eventSchema": "event.schema.json",
   "limits": {
     "maxSteps": 1500000,
-    "maxOutputBytes": 4096,
+    "maxOutputBytes": 940000,
     "maxEventBytes": 262144,
     "maxSleepMs": 1000
   },

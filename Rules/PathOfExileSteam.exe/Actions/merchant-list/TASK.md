@@ -6,7 +6,7 @@ Use only with a current COMPLETE audit (sole item by default), inlineAuditAt, a 
 source and explicit QUICK_LIST_AT_PRICE authorization. Require the same
 keyboard profile, verified geometry, clear cursor, exclusive input and
 prices as below. Verify QUICK_PAGE (sole selected page, any label) and recheck the single source, guarded shape
-and fresh copy before one Ctrl-left-click. The game assigns a slot only
+and fresh identity before one Ctrl-left-click. The game assigns a slot only
 after confirmation. No target, vacancy scan, placement click or empty-bag
 requirement during pricing. Require positive editor evidence and exact
 price and currency before confirming. QUICK may receive bagBaseline from merchant-sell after an exact
@@ -19,7 +19,7 @@ location, final note or sale. Never replay or invoke the manual flow
 on failure. No automatic recovery from a QUICK editor.
 
 QUICK accepts measured rectangles one or two cells wide and one to four
-cells high. Use the full fresh Ctrl+C fingerprint and exact origin and
+cells high. For clipboard orders use the full fresh Ctrl+C fingerprint and exact origin and
 dimensions. Class, rarity, name and the presence or number of base lines
 do not determine eligibility. An empty first section is valid. Stop on
 an existing trade note, uncertain identity or a conflicting footprint.
@@ -169,4 +169,40 @@ again after changing currency. Two menu reads must independently identify
 a unique aligned option with centres within three reference pixels and
 a common interior. Reject any prior menu or confirmation intent.
 
-Measure each backpack grid in one native KEYBOARD_FRAME containing the rail and all 60 cells. Require a single fresh timestamp.
+Manual placement retains the single KEYBOARD_FRAME inventory measurement.
+QUICK asks stash-page-read for BACKPACK geometry before placement and after
+confirmation. Check PID, all rectangles, target origin and extent and the entire
+baseline. A declared miss uses one 6×6 occupancy vote per slot between fresh
+keyboard guards. Only source uncertainty inside the target can proceed to a
+guarded footprint. A memory shape replaces that footprint check. For clipboard orders neither
+source can replace the original transaction fingerprint. Existing editor,
+currency, unique shop page and modal guards remain required.
+
+## Read visible content
+
+VISIBLE_CONTENT with expectedProcessId reads the open SHOP through
+stash-page-read. A domain miss can yield occupancy only. By default this
+does not move the cursor. Optional readPrices=true permits hover on the
+visible items and parking. Accept only an active owner-bound tooltip, one
+asking-price label, one integral amount and one supported currency. Stop on
+a changed inventory or a hard failure. Missing quotes remain unknown.
+No clicks, keys, clipboard, placement or submission. Never use the result as
+a transfer authorization.
+
+## Inline QUICK with memoryIdentity
+
+Accept only the inline audited record. Resolve SHOP visibility first, then
+QUICK_CONTROLS for the exclusive page and modal state. Require identical
+live bag geometry and one exact decoded identity at the delivered origin
+immediately before the single shortcut. Reject ambiguous or incomplete
+identities. Match the delivered rectangle and all decoded fields, including
+any observed quantity, with no class, rarity or explicit-modifier gate.
+Never call gear-copy in this branch. Preserve editor binding,
+exact price, currency, single confirm and restored bag checks. A missing
+receipt or uncertain input stops the operation without replay.
+
+For memory QUICK, an unresolved modifier status at the exact target can be
+resolved by its visible backpack tooltip. Check all other records and the
+entire approved identity, including corruption when present. Repeat the
+identity check at the final hover, without repositioning or copying. Any
+ambiguity, expiry or mismatch stops before the corresponding click.

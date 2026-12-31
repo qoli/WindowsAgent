@@ -81,3 +81,8 @@ together even when the panel and selected page are both recognised.
 Both routes use the same CONTEXT HUD evidence as closing. LAYOUT,
 FLASK_FRAME and SKILL_FRAME identify a conflicting layout or obscured
 fixed border. GUARD still checks both dialogue bands before interaction.
+
+With visibleContent=true, observe the requested deck via surfaceOnly
+after interaction before reading navigation controls. Hidden may consume
+only the existing observation budget. No label, click or key is replayed.
+Visibility never establishes HUD safety, tab order or input mode.

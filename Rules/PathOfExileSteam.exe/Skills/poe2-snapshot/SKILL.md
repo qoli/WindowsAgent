@@ -1,10 +1,66 @@
 ---
 name: poe2-snapshot
-description: Checkpoint, resume or incrementally refresh personal stash pages (斷點續掃、增量快照). Read selected Waystone tiers (換界石階級) and modifiers in a personal snapshot, scan an open 公會倉庫 (guild stash) separately, or refresh the character, stash item descriptions and Currency snapshot in one stream, read saved item details for offline review, or count fixed Currency slots.
+description: Read visible personal stash, backpack or Ange shop contents from memory (倉庫、背包、安潔商店). Checkpoint, resume or incrementally refresh personal stash pages (斷點續掃、增量快照). Read selected Waystone tiers (換界石階級) and modifiers in a personal snapshot, scan an open 公會倉庫 (guild stash) separately, or refresh the character, stash item descriptions and Currency snapshot in one stream, read saved item details for offline review, or count fixed Currency slots.
 ---
 
 For targeted cut support or uncut gem lookup use [poe2-gems](../poe2-gems/SKILL.md).
 No full snapshot is required.
+
+# Read visible contents without clipboard access
+
+The [visible page reader](scripts/poe2_visible.py) validates each delivery.
+The [local name resolver](scripts/poe2_visible_names.py) checks modifier
+ranges and slot-bound tooltip evidence. A base label alone leaves the individual name unknown.
+
+For a read-only memory observation, use one command below from the checkout
+root (Bash and Python 3.10+ with Pillow). Follow the live prerequisites in
+[the guide](../../AGENTS.md#live-operations) and supply fresh matched capture
+JSON on stdin. Check the installed catalog and foreground PID. Choose only
+the requested surface. Start stash on the keyboard hideout HUD near 倉庫 or
+with the personal stash open. The existing snapshot Action opens it if
+needed and navigates all pages. For the other commands open the keyboard
+backpack or Ange management page first using authorized UI Actions.
+
+```sh
+Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot --visible stash < frame.json
+Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot --visible backpack < frame.json
+Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot --visible shop < frame.json
+```
+
+If the request includes asking prices and authorizes hovering visible
+shop items, use `snapshot --visible shop --prices` with the same Harness
+and fresh capture. This moves and parks the pointer without clicking.
+Only confirmed tooltip prices are returned. Absence of a corruption marker
+leaves the flag unknown. Gem levels require a visible level label.
+
+For offline name enrichment, use trusted local POE2WAY zh-Hant database
+HTML pages. The first command rebuilds the private dictionary. The second
+creates a separate projection of a completed visible stash. Neither command
+contacts the PC or a website.
+
+```sh
+Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot --index-names "$LOCAL_HTML_DIR"
+Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot --visible-names < stash.json
+```
+
+Future visible reads reuse that index if present. A derived name carries
+nameSource and nameIndexSha256. Only identified magic items with every
+explicit modifier ID, unique side and matching roll ranges qualify. Keep
+unresolved titles absent. The projection cannot establish corruption,
+ownership, fingerprints or permission to trade.
+
+Read the returned json_path in private visible_content storage. Each committed
+stash page is saved independently. DELIVERED means transport succeeded.
+Check coverage, source, attempts, unresolved and each item's missing list.
+Normal and quad pages, bag and shop support memory items. A confirmed domain
+miss permits only 6×6 screen occupancy votes there. Special tabs use the existing section, group and scroll navigation.
+Slots on different sections, groups and pages are distinct. coverage tracks
+enumeration and fieldCoverage tracks fields separately. A COMPLETE enumeration
+does not guarantee complete descriptions. Missing names, flags and prices are unknown. Never
+infer a price or an empty page from gaps. No item copy or transaction is
+authorized. Only a separately authorized merchant-sell request may use a complete
+memory page as structured identity. Never manufacture a fingerprint or sale receipt.
+Stop on failure and retain the invocation and committed pages.
 
 # Scan a guild stash (公會倉庫)
 

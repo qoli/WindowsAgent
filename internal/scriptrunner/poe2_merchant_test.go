@@ -168,9 +168,9 @@ func TestMerchantRenamedPage(t *testing.T) {
 				}
 				return merchantHeaderPixel(x, y, "", 0)
 			}
-			for _, mode := range []string{"QUICK_PAGE", "PAGE"} {
+			for _, mode := range []string{"QUICK_PAGE", "QUICK_CONTROLS", "PAGE"} {
 				out, err := readSnapshotFrame(t, "merchant-state", &snapshotFrame{pixel: pixel}, map[string]any{"mode": mode})
-				if err != nil || (out["state"] == "SHOP") != (mode == "QUICK_PAGE") {
+				if err != nil || (out["state"] == "SHOP") != (mode != "PAGE") {
 					t.Fatal(color, dx, mode, out, err)
 				}
 			}

@@ -6,6 +6,7 @@
     "mode"
   ],
   "properties": {
+    "visibleContent":{"const":true},
     "expectedProcessId": {
       "type": "integer",
       "minimum": 1,

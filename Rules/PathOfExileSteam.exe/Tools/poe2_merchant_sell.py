@@ -28,7 +28,47 @@ def check_price(price):
     )
 
 
-def snapshot_order(req):
+def visible_identity(entry):
+    identity = {k: v for k, v in entry.items() if k not in (
+        "row", "column", "height", "width", "missing", "nameSource", "nameIndexSha256")}
+    if "nameSource" in entry:
+        require((entry["nameSource"] == "POE2WAY_ZH_HANT_EXPLICIT" or
+                 (entry["nameSource"] == "VISIBLE_TOOLTIP" and entry.get("rarity") == "MAGIC"
+                  and entry.get("identification") == "IDENTIFIED" and
+                  any(m.get("group") == "explicit" for m in entry.get("affixes", []) if isinstance(m, dict))))
+                and entry.get("name")
+                and entry.get("affixes"), "MERCHANT_MEMORY_LABEL")
+        identity.pop("name", None)
+    validate_identity(identity)
+    return identity
+
+
+def validate_identity(identity):
+    required = {"metadataKey", "baseName", "identification"}
+    mod_fields = {"itemLevel", "rarity", "affixes"}
+    ranges = {"itemLevel": (1, 100), "stackCount": (1, 2147483647), "quality": (0, 30),
+              "sockets": (1, 6), "skillLevel": (1, 40)}
+    text = {"metadataKey": 185, "baseName": 96, "name": 100, "rarity": 48}
+    allowed = required | set(ranges) | set(text) | {"affixes", "corrupted"}
+    require(isinstance(identity, dict) and required <= identity.keys() <= allowed,
+            "MERCHANT_MEMORY_IDENTITY")
+    status = identity["identification"]
+    mods = identity.get("affixes", [])
+    require((status == "IDENTIFIED" or (status == "UNKNOWN" and mod_fields.isdisjoint(identity)))
+            and all(number(identity[k], *r) for k, r in ranges.items() if k in identity)
+            and all(isinstance(identity[k], str) and identity[k].strip() and len(identity[k]) <= n
+                    for k, n in text.items() if k in identity)
+            and type(identity.get("corrupted", False)) is bool
+            and isinstance(mods, list) and len(mods) <= 16 and ("affixes" not in identity or mods)
+            and all(isinstance(m, dict) and m.keys() == {"group", "id", "rolls"}
+                    and m["group"] in ("implicit", "explicit", "enchant")
+                    and isinstance(m["id"], str) and re.fullmatch("[!-~]{1,79}", m["id"])
+                    and isinstance(m["rolls"], list) and len(m["rolls"]) <= 8
+                    and all(type(v) is int and -(2**31) <= v < 2**31 for v in m["rolls"]) for m in mods),
+            "MERCHANT_MEMORY_IDENTITY")
+
+
+def snapshot_order(req, *, with_generation=False):
     """Resolve one reviewed origin, never a name, guess or neighbouring cell."""
     fields(req, ["item", "price"])
     check_price(req["price"])
@@ -55,22 +95,30 @@ def snapshot_order(req):
     require(len(found) == 1 and found[0].get("copy", "FRESH") == "FRESH", "MERCHANT_ORIGIN")
     entry = found[0]
     require(number(stash.get("processId")) and all(number(entry.get(k)) for k in ("row", "column", "width", "height"))
-            and isinstance(entry.get("fingerprint"), str) and re.fullmatch("[a-f0-9]{64}", entry["fingerprint"])
-            and isinstance(entry.get("sections"), list) and len(entry["sections"]) >= 2
             and not entry.get("unresolved") and "extentConflict" not in entry, "MERCHANT_IDENTITY")
-    item = {k: entry[k] for k in ("row", "column", "width", "height", "fingerprint")}
+    item = {k: entry[k] for k in ("row", "column", "width", "height")}
+    if stash.get("source") == "VISIBLE_CONTENT":
+        require(tab.get("source") == "process-memory" and tab["result"] == "COMPLETE"
+                and not tab["unresolved"] and "fingerprint" not in ref and "fingerprint" not in entry
+                and stash.get("ruleVersion", {}).get("generation"), "MERCHANT_MEMORY_SOURCE")
+        item["memoryIdentity"] = visible_identity(entry)
+    else:
+        require(isinstance(entry.get("fingerprint"), str) and re.fullmatch("[a-f0-9]{64}", entry["fingerprint"])
+                and isinstance(entry.get("sections"), list) and len(entry["sections"]) >= 2, "MERCHANT_IDENTITY")
+        item["fingerprint"] = entry["fingerprint"]
     item.update(layout=tab["layout"], tabIndex=index, tabCount=count)
     size = 12 if tab["layout"] == "NORMAL" else 24
-    require(ref.get("fingerprint", item["fingerprint"]) == item["fingerprint"]
+    require(ref.get("fingerprint", item.get("fingerprint")) == item.get("fingerprint")
             and number(item["width"], 1, 2) and number(item["height"], 1, 4)
             and number(item["row"], 1, size + 1 - item["height"])
             and number(item["column"], 1, size + 1 - item["width"]), "MERCHANT_IDENTITY")
 
-    sections = entry["sections"]
-    require(len(sections) < 16 and all(isinstance(group, list) for group in sections)
-            and sum(map(len, sections)) < 48
-            and all(isinstance(line, str) and line.strip() and not line.startswith(("Note:", "備註:"))
-                    for group in sections for line in group), "MERCHANT_CONTENT")
+    if "fingerprint" in item:
+        sections = entry["sections"]
+        require(len(sections) < 16 and all(isinstance(group, list) for group in sections)
+                and sum(map(len, sections)) < 48
+                and all(isinstance(line, str) and line.strip() and not line.startswith(("Note:", "備註:"))
+                        for group in sections for line in group), "MERCHANT_CONTENT")
 
     def intersects(other):
         return all(other[pos] < item[pos] + item[dim] and item[pos] < other[pos] + other.get(dim, 1)
@@ -80,7 +128,10 @@ def snapshot_order(req):
             and not any(intersects(gap) for gap in tab["unresolved"]), "MERCHANT_AMBIGUOUS")
     stamp = tab.get("verifiedAt")
     utc(stamp)
-    return dict(item=item, price=req["price"]), stamp, stash["processId"]
+    result = dict(item=item, price=req["price"]), stamp, stash["processId"]
+    if with_generation:
+        return (*result, stash["ruleVersion"]["generation"] if "memoryIdentity" in item else None)
+    return result
 
 
 def environment():
@@ -121,12 +172,17 @@ def prepare(req):
                 "column",
                 "width",
                 "height",
-                "fingerprint",
+                "memoryIdentity" if "memoryIdentity" in item else "fingerprint",
             ],
         )
         check_price(price)
         layout, tab, count = item["layout"], item["tabIndex"], item["tabCount"]
-        w, h, digest = item["width"], item["height"], item["fingerprint"]
+        w, h = item["width"], item["height"]
+        if "memoryIdentity" in item:
+            validate_identity(item["memoryIdentity"])
+            digest = hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest()
+        else:
+            digest = item["fingerprint"]
         size = 12 if layout == "NORMAL" else 24
         require(
             layout in ("NORMAL", "QUAD")
@@ -202,9 +258,10 @@ def run(req):
     require(isinstance(req, dict), "MERCHANT_REQUEST")
     single = "item" in req
     if single:
-        order, stamp, pid = snapshot_order(req)
+        order, stamp, pid, version = snapshot_order(req, with_generation=True)
         capture, modifier = environment()
         require(capture["foreground"]["process_id"] == pid, "MERCHANT_PID_CHANGED")
+        require(version is None or version == generation(capture["rule"]), "MERCHANT_VERSION_CHANGED")
         require(utc(stamp) < utc(capture["created_at"]), "MERCHANT_STALE_CAPTURE")
         req = dict(capture=capture, modifier=modifier, preserveBag=True,
                    confirmation="LIST_EXACT_STASH_ITEM", listings=[order])

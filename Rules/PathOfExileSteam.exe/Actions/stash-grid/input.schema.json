@@ -1,4 +1,6 @@
 {
+  "oneOf": [
+{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
@@ -29,4 +31,32 @@
   },
   "if": {"required": ["profiles"]},
   "then": {"properties": {"layout": {"enum": ["NORMAL", "QUAD_TOP", "QUAD_BOTTOM"]}}}
+},
+{
+  "type": "object",
+  "required": [
+    "patchLayout",
+    "startRow"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "patchLayout": {
+      "enum": [
+        "NORMAL",
+        "QUAD",
+        "BACKPACK",
+        "SHOP"
+      ]
+    },
+    "startRow": {
+      "enum": [
+        0,
+        6,
+        12,
+        18
+      ]
+    }
+  }
+}
+  ]
 }

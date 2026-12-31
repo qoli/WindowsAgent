@@ -49,6 +49,8 @@ class UI(unittest.TestCase):
                 self.assertEqual(spec["runtime"], ui.stream.RUNTIME)
         for bad in [
             self.call("poe2/merchant-route", mode="RETRY"),
+            self.call("poe2/merchant-route", mode="SHOP", visibleContent=1),
+            self.call("poe2/merchant-route", mode="CHECK_HUD", visibleContent=True),
             self.call("poe2/cancel-merchant-editor", height=5),
             self.call("poe2/cancel-merchant-editor", height=4, menuOpen=True),
             self.call("poe2/merchant-review", target=dict(tab="6", row=11, column=5), height=3, modifier="CTRL"),
@@ -80,6 +82,7 @@ class UI(unittest.TestCase):
     def test_dispatch(self):
         for action, args in [
             ("poe2/merchant-route", dict(mode="MANAGE")),
+            ("poe2/merchant-route", dict(mode="SHOP", visibleContent=True)),
             ("poe2/merchant-route", dict(mode="CHECK_HUD")),
             ("poe2/cancel-merchant-editor", dict(height=4)),
             ("poe2/cancel-merchant-editor", dict(height=1, menuOpen=True)),

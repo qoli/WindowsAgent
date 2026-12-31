@@ -3,11 +3,11 @@
 Finite read-only observation. Supply expectedProcessId and optionally mode
 MEMORY_FIRST (default), MEMORY_ONLY or SCREEN_ONLY. The host binds the
 foreground Steam executable and Rule. No navigation, user input, clipboard,
-OCR, polling or file access. No snapshot or transfer integration.
+OCR, polling or file access. Read-only use within snapshot. No transfer authority.
 
 In either memory mode call only stash-page-memory first. PARTIAL_ITEMS means
 stable visible item rectangles on the reviewed personal stash UI path with
-24-column geometry. No WGC or pixel check. No page name, ordinal, tab count,
+the requested geometry. No WGC or pixel check. No page name, ordinal, tab count,
 ownership or complete inventory is inferred from that path. Inventory metadata
 keys are untranslated. See missing for unavailable details. Missing fields
 never select another source. Stable endpoints do not exclude a switch away and
@@ -25,3 +25,11 @@ count, layout and increasing WGC timestamps around stash-grid compact NORMAL
 or QUAD_TOP and QUAD_BOTTOM, including between halves. OCCUPANCY_ONLY returns
 row-major E/O/U (empty evidence, occupied evidence, unknown) and frame times,
 never an item list or a claim of zero items. Other layouts fail explicitly.
+
+## Visible content
+
+Use surface STASH, SHOP or BACKPACK with details=true. For STASH only, layout may be supplied by the existing navigation owner. A successful memory result has no visual dependencies. Read missing per item. A screen fallback on this interface uses guarded native 6×6 centres and reports states and vote counts only. SHOP requires the open merchant panel, BACKPACK the keyboard inventory rail. The original compact screen interface remains available when surface and details are omitted.
+
+Fixed and grouped special layouts require MEMORY_ONLY and details=true.
+Return special slot or page evidence. Gems require a validated scroll sequence
+owned by snapshot and are not a public standalone layout.

@@ -25,6 +25,7 @@ func bagWithBottomRow(n int) []string {
 }
 
 type merchantFlow struct {
+	tipReads int
 	aims     int
 	preserve bool
 	drift    string
@@ -38,6 +39,36 @@ type merchantFlow struct {
 }
 
 func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+	if id == "poe2/stash-footprint" && strings.HasPrefix(f.fault, "memory-") {
+		return nil, fmt.Errorf("unexpected highlight")
+	}
+	if strings.HasPrefix(f.fault, "record-") {
+		switch id {
+		case "poe2/stash-page-memory", "poe2/stash-page-read", "poe2/snapshot-panel", "poe2/stash-move", "poe2/withdraw-item", "poe2/gear-copy", "poe2/backpack-audit", "poe2/stash-footprint", "poe2/stash-withdraw":
+			return f.memoryMock(id, in)
+		}
+	}
+	if id == "poe2/stash-page-read" {
+		if strings.HasPrefix(f.fault, "memory-") && f.commands == 0 {
+			if in["surface"] != "BACKPACK" || in["expectedProcessId"] != int64(7) {
+				return nil, fmt.Errorf("wrong surface %v", in)
+			}
+			target := snapshotObject{"row": 1, "column": 1, "width": 2, "height": f.height}
+			if f.fault == "memory-shape" {
+				target["width"] = 1
+			}
+			items := []snapshotObject{target}
+			if f.fault == "memory-overlap" {
+				items = append(items, target)
+			}
+			return json.Marshal(snapshotObject{"processId": 7, "source": "process-memory", "surface": "BACKPACK", "geometry": "12x5", "status": "PARTIAL_ITEMS", "items": items})
+		}
+		raw, err := f.Call(ctx, "poe2/inventory-grid", snapshotObject{"layout": "KEYBOARD_FRAME", "expectedProcessId": 7})
+		if err != nil {
+			return nil, err
+		}
+		return merchantPatchGrid(raw, f.stamp)
+	}
 	o := snapshotObject{"processId": 7, "capturedAt": f.stamp(), "source": "resident-wgc"}
 	offset := 0
 	if f.drift == "right" {
@@ -66,7 +97,7 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		if e = pkg.ValidateInput(in); e != nil {
 			return nil, e
 		}
-		if f.commands != 0 || f.gearCopies != 1 {
+		if f.commands != 0 || (f.gearCopies != 1 && !strings.HasPrefix(f.fault, "record-")) {
 			return nil, fmt.Errorf("unexpected quick click")
 		}
 		f.commands = 2 // replaces the two manual placement commands in merchantUI
@@ -135,7 +166,7 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 					o["state"] = "UNKNOWN"
 				}
 			}
-		case "QUICK_PAGE":
+		case "QUICK_PAGE", "QUICK_CONTROLS":
 			o["state"] = f.panel
 			if f.fault == "still-editor" && f.commands == 4 {
 				o["state"] = "UNKNOWN"
@@ -466,6 +497,7 @@ func TestMerchantSell(t *testing.T) {
 		clicks, withdraw, apply, commands, close int
 	}{
 		{"", "SUBMITTED", 3, 1, 1, 4, 1}, {"sequence", "SUBMITTED", 3, 1, 1, 4, 1},
+		{"memory-ok", "SUBMITTED", 3, 1, 1, 4, 1}, {"memory-shape", "LIST_SHAPE", 3, 1, 1, 0, 0}, {"memory-overlap", "LIST_SHAPE", 3, 1, 1, 0, 0},
 		{"same", "SUBMITTED", 3, 1, 1, 4, 1}, {"wrong-layout", "SELL_SOURCE_TAB", 1, 0, 0, 0, 0},
 		{"overlay", "ROUTE_OVERLAY", 0, 0, 0, 0, 0}, {"old-title", "ROUTE_STALE", 0, 0, 0, 0, 0},
 		{"delayed", "SUBMITTED", 3, 1, 1, 4, 1}, {"rail", "NO_SHOP", 3, 1, 0, 0, 0}, {"stuck", "NO_SHOP", 3, 1, 0, 0, 0},
@@ -1034,5 +1066,191 @@ func TestMerchantStashReferenceBounds(t *testing.T) {
 		if err := pkg.ValidateInput(snapshotObject{"expectedProcessId": 7, "x": tc.x, "y": tc.y}); (err == nil) != tc.ok {
 			t.Fatal(tc, err)
 		}
+	}
+}
+
+func syntheticIdentity() snapshotObject {
+	return snapshotObject{"identification": "IDENTIFIED", "baseName": "示例", "rarity": "MAGIC", "metadataKey": "Test/X", "itemLevel": 80, "affixes": []any{snapshotObject{"group": "explicit", "id": "Synthetic1", "rolls": []int{4}}}}
+}
+func visibleOrderIdentity(fault string) snapshotObject {
+	v := syntheticIdentity()
+	if strings.HasPrefix(fault, "record-tip") {
+		v["rarity"] = "RARE"
+		v["name"] = "星 甲"
+		if fault != "record-tip-short" {
+			v["corrupted"] = true
+		}
+	}
+	switch fault {
+	case "record-plain", "record-implicit", "record-twins", "record-wrong-twin":
+		v["rarity"] = "NORMAL"
+		delete(v, "affixes")
+		if fault == "record-implicit" {
+			v["affixes"] = []any{snapshotObject{"group": "implicit", "id": "Synthetic2", "rolls": []int{7}}}
+		}
+	case "record-stack", "record-merge", "record-quantity", "record-special":
+		v = snapshotObject{"metadataKey": "Test/S", "baseName": "示例", "identification": "UNKNOWN"}
+		if fault != "record-special" {
+			v["stackCount"] = 10
+		}
+	case "record-unknown":
+		v["identification"] = "UNKNOWN"
+	}
+	return v
+}
+
+func (f *merchantFlow) memoryMock(id string, in snapshotObject) (json.RawMessage, error) {
+	o := snapshotObject{"processId": 7}
+	if id == "poe2/stash-page-memory" && in["inspectAt"] != nil {
+		f.tipReads++
+		q := in["inspectAt"].(snapshotObject)
+		if (in["surface"] == "STASH" && (q["row"] != int64(2) || q["column"] != int64(3))) || (in["surface"] == "BACKPACK" && (q["row"] != int64(1) || q["column"] != int64(1))) {
+			return nil, fmt.Errorf("wrong tooltip origin %v", in)
+		}
+		id = "poe2/stash-page-read"
+	}
+	switch id {
+	case "poe2/stash-page-memory":
+		if in["surfaceOnly"] != true || in["surface"] != f.panel {
+			return nil, fmt.Errorf("unexpected probe")
+		}
+		o["status"] = "SURFACE_VISIBLE"
+		if f.fault == "record-stash-hidden" || (f.fault == "record-hidden" && f.panel == "SHOP") {
+			o["status"] = "SURFACE_HIDDEN"
+		}
+	case "poe2/stash-move":
+		o["observedX"], o["observedY"] = in["x"], in["y"]
+	case "poe2/snapshot-panel":
+		o["panel"], o["selected"], o["layout"], o["inputMode"], o["tabCount"], o["capturedAt"] = "STASH", 4, "NORMAL", "KEYBOARD", 18, f.stamp()
+		if f.fault == "record-page" {
+			o["selected"] = 5
+		}
+	case "poe2/withdraw-item":
+		if f.withdraw != 0 || in["x"] != int64(198) || in["y"] != int64(273+70*((f.height-1)/2)) {
+			return nil, fmt.Errorf("unexpected withdrawal %v", in)
+		}
+		f.withdraw++
+		o["ctrlVerified"], o["released"], o["screenX"], o["screenY"] = true, true, in["x"], in["y"]
+	case "poe2/stash-page-read":
+		if in["details"] != true {
+			return nil, fmt.Errorf("missing evidence")
+		}
+		o["status"], o["source"], o["surface"] = "PARTIAL_ITEMS", "process-memory", in["surface"]
+		target := visibleOrderIdentity(f.fault)
+		target["width"], target["height"] = 2, f.height
+		if strings.HasPrefix(f.fault, "record-tip") {
+			if in["inspectAt"] == nil {
+				target["identification"] = "UNKNOWN"
+				delete(target, "affixes")
+				delete(target, "name")
+				delete(target, "corrupted")
+			} else if f.fault == "record-tip-source" && f.tipReads == 1 || f.fault == "record-tip-delivery" && f.tipReads == 2 || f.fault == "record-tip-quick" && f.tipReads == 5 {
+				delete(target, "corrupted")
+			}
+		}
+		retained := snapshotObject{"row": 5, "column": 12, "width": 1, "height": 1, "metadataKey": "Test/P", "identification": "UNKNOWN"}
+		items := []snapshotObject{retained}
+		if f.fault == "record-merge" && in["surface"] == "BACKPACK" {
+			retained["metadataKey"] = "Test/S"
+			retained["stackCount"] = 2
+		}
+		if in["surface"] == "STASH" {
+			if f.fault == "record-twins" || f.fault == "record-wrong-twin" {
+				twin := visibleOrderIdentity(f.fault)
+				twin["row"], twin["column"], twin["width"], twin["height"] = 2, 7, 2, 3
+				if f.fault == "record-wrong-twin" && f.withdraw > 0 {
+					twin["column"] = 3
+				}
+				items = append(items, twin)
+			}
+			o["geometry"] = "12x12"
+			if f.withdraw == 0 {
+				target["row"], target["column"] = 2, 3
+				if f.fault == "record-source" {
+					target["itemLevel"] = 77
+				}
+				items = append(items, target)
+				if f.fault == "record-duplicate" {
+					items = append(items, syntheticIdentityAt(2, 3))
+				}
+			}
+		} else {
+			o["geometry"] = "12x5"
+			if f.withdraw == 1 && f.commands == 0 {
+				target["row"], target["column"] = 1, 1
+				if f.fault == "record-multi" {
+					items = append(items, syntheticIdentityAt(1, 5))
+				}
+				if f.fault == "record-quantity" {
+					target["stackCount"] = 9
+				}
+				if f.fault == "record-delta" {
+					target["metadataKey"] = "Test/Y"
+				}
+				if f.fault == "record-swap" && f.apply == 1 {
+					target["itemLevel"] = 81
+				}
+				items = append(items, target)
+			}
+			if f.commands > 0 && f.fault == "record-post" {
+				retained["metadataKey"] = "Test/Z"
+			}
+		}
+		o["items"] = items
+	default:
+		return nil, fmt.Errorf("disallowed %v", id)
+	}
+	return json.Marshal(o)
+}
+
+func syntheticIdentityAt(r, c int) snapshotObject {
+	v := syntheticIdentity()
+	v["row"], v["column"], v["width"], v["height"] = r, c, 2, 3
+	return v
+}
+
+func TestMerchantMemoryDelivery(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	pkg, e := Load(filepath.Join(root, "merchant-sell"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, tc := range []struct {
+		fault, want        string
+		withdraw, commands int
+	}{
+		{"record-tip", "SUBMITTED", 1, 4}, {"record-tip-short", "SUBMITTED", 1, 4},
+		{"record-tip-source", "MEMORY_TIP_CHANGED", 0, 0},
+		{"record-tip-delivery", "MEMORY_TIP_CHANGED", 1, 0},
+		{"record-tip-quick", "LIST_MEMORY_IDENTITY", 1, 0},
+		{"record-plain", "SUBMITTED", 1, 4},
+		{"record-implicit", "SUBMITTED", 1, 4},
+		{"record-twins", "SUBMITTED", 1, 4},
+		{"record-wrong-twin", "MEMORY_SOURCE_DELTA", 1, 0},
+		{"record-special", "SUBMITTED", 1, 4},
+		{"record-stack", "SUBMITTED", 1, 4},
+		{"record-merge", "MEMORY_STACK_MERGE", 0, 0},
+		{"record-multi", "MEMORY_DELTA", 1, 0},
+		{"record-quantity", "MEMORY_DELTA", 1, 0},
+		{"record-unknown", "MEMORY_INCOMPLETE", 0, 0},
+		{"record-ok", "SUBMITTED", 1, 4}, {"record-hidden", "MERCHANT_ROUTE_SHOP_HIDDEN", 1, 0}, {"record-stash-hidden", "MERCHANT_ROUTE_NO_STASH", 0, 0}, {"record-source", "MEMORY_IDENTITY", 0, 0}, {"record-page", "MEMORY_PAGE", 0, 0}, {"record-duplicate", "MEMORY_DUPLICATE", 0, 0}, {"record-delta", "MEMORY_DELTA", 1, 0}, {"record-swap", "LIST_MEMORY_IDENTITY", 1, 0}, {"record-post", "MEMORY_RESTORE", 1, 4},
+	} {
+		t.Run(tc.fault, func(t *testing.T) {
+			f := &merchantFlow{merchantUI: merchantUI{height: 3, amount: 3, root: root, fault: tc.fault}, panel: "HUD", preserve: true}
+			if tc.fault == "record-tip-short" {
+				f.height = 2
+			}
+			in := snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "confirmation": "LIST_EXACT_STASH_ITEM", "preserveBag": true, "price": snapshotObject{"amount": 3, "currency": "exalted"}, "item": snapshotObject{"layout": "NORMAL", "tabIndex": 4, "tabCount": 18, "row": 2, "column": 3, "width": 2, "height": f.height, "memoryIdentity": visibleOrderIdentity(tc.fault)}}
+			raw, _ := json.Marshal(in)
+			in = nil
+			json.Unmarshal(raw, &in)
+			out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, f, &fixtureReporter{})
+			if (tc.fault == "record-tip" || tc.fault == "record-tip-short") && f.tipReads != 5 {
+				t.Fatal("tip reads", f.tipReads, err)
+			}
+			if (err == nil) != (tc.want == "SUBMITTED") || !strings.Contains(string(out)+fmt.Sprint(err), tc.want) || f.withdraw != tc.withdraw || f.commands != tc.commands || f.gearCopies != 0 {
+				t.Fatal(err, string(out), f.withdraw, f.commands, f.gearCopies)
+			}
+		})
 	}
 }

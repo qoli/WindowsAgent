@@ -328,8 +328,69 @@ def endgame_grid(maps):
     return dict(processId=pid, capturedAt=stamp, measurement="ENDGAME_GRID", checked=96,
                 group=group, page=page, candidates=candidates)
 
+# The visible fragment deck exposes a numbered page but no group index.
+# Require coherent 6x6 patches on all three portions of every badge.
+def group_patch(section):
+    centers=[402,485] if section==3 else range(112,777,83)
+    pid,stamp,strips=read_rows([340],[12])
+    pixels=strips[0]
+    chosen=[]
+    votes=[]
+    for i,x in enumerate(centers):
+        samples=[]
+        for dx in [-15,0,15]:
+            hot,idle=0,0
+            for y in range(2,8):
+                k=848*y+x-20+dx-3
+                for v in pixels[k:k+6]:
+                    r,g=v//65536,v//256%256
+                    if r>=220 and r-g>70:
+                        hot+=1
+                    elif r>=120 and r<=180 and r>g and r-g<40:
+                        idle+=1
+            samples.append(hot if hot>=24 else -idle if idle>=24 else 0)
+        if min(samples)>=24:
+            chosen.append(i+1)
+        elif max(samples)>-24:
+            job.fail(code="SPECIAL_PATCH_UNKNOWN",message="Inconclusive category patch")
+        votes.append(min([abs(v) for v in samples]))
+    if len(chosen)!=1:
+        job.fail(code="SPECIAL_PATCH_SELECTION",message="Expected exactly one active category")
+    return dict(processId=pid,capturedAt=stamp,measurement="GROUP_PATCH",checked=len(centers),
+                group=chosen[0],votes=votes,candidates=[])
+
+def slot_patch(pixels,x):
+    # Sample the established stack-label area, not the socket illustration.
+    # Every 6x6 tile must be quiet before accepting a negative observation.
+    votes=[]
+    low,high,bright,blue=255,0,0,0
+    for dx in [-29,-23,-17,-11]:
+        quiet=0
+        for y in range(1,7):
+            k=848*y+x-20+dx
+            for v in pixels[k:k+6]:
+                r,g,b=v//65536,v//256%256,v%256
+                low,high=min(low,g),max(high,g)
+                if r+g+b>=450:
+                    bright+=1
+                elif r+g+b>30 and r+g+b<395:
+                    quiet+=1
+                if b-r>38:
+                    blue+=1
+        votes.append(quiet)
+    if bright>=5 and blue>=8:
+        return "OCCUPIED"
+    if not bright and min(votes)>=28 and votes[0]+votes[1]+votes[2]+votes[3]>=132 and blue<68 and high-low>=4:
+        return "EMPTY"
+    return "UNKNOWN"
+
 def main(ctx):
     layout, section = ctx.inputs["layout"], ctx.inputs["section"]
+    patch=ctx.inputs.get("patch",False)
+    if patch and (ctx.inputs.get("grid") or layout=="WAYSTONES"):
+        job.fail(code="SPECIAL_PATCH_LAYOUT",message="Unexpected category")
+    if patch and layout=="FRAGMENTS" and section in [2,3]:
+        return group_patch(section)
     if layout == "FRAGMENTS" and section == 3:
         return trials()
     counters = groups(layout, section)
@@ -357,7 +418,7 @@ def main(ctx):
                 counts.append(count)
                 state = "EMPTY" if count == 0 else "COUNTER"
             else:
-                state = fixed(pixels, x)
+                state = slot_patch(pixels,x) if patch else fixed(pixels, x)
             if state != "EMPTY":
                 candidates.append({"row": row+1, "column": col+1, "x": x, "y": y, "state": state})
     if counters:

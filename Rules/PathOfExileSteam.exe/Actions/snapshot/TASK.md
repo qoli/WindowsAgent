@@ -313,3 +313,34 @@ return in this invocation. A return failure stops input. Preserve sealed
 data with unverified return status. Quarantine explicit RETURN_CONTENT
 or RETURN_COUNT contradictions for review instead of inheriting the page.
 Never infer a restored viewport from the item count or wheel receipt.
+
+## Visible content stream
+
+visibleContent=true starts from the keyboard HUD or open personal stash. It skips the character/profile workflow. The same navigate, section, gem scroll and snapshot-page chunk/commit pipeline visits every page once. NORMAL and QUAD use stash-page-read details with the navigation layout. No copy. Only unresolved identification on a record with a base and modifier evidence permits a hover (up to eight per page). Read the owned visible tooltip after 310 ms, compare the original page and all known fields, then park. Leave unconfirmed data missing. The timestamp on memory pages is the navigation observation, not an independent capture. Currency, socketables, fragments, trials, tablets and Waystones retain their
+existing navigation and use visible slot entities. The same read_groups loop
+expands categories, records totals and restores selection. The gem reader
+requires a measured window and passes only new complete rows after overlap
+to internal stash-page-memory. Layout and scroll Actions still use their
+existing screen guards. Page COMPLETE measures enumeration only, not field
+completeness. Missing values never authorize an operation. DELIVERED confirms event delivery only. Consume all chunks, preserve source and missing fields and never treat the data as a clipboard snapshot or sale approval.
+
+Visible gems carry a level across continuation rows only within the same
+verified group. Unknown levels remain missing. Never infer level from a
+metadata suffix or a modifier ID.
+
+Visible entry asks for STASH surface visibility first. Hidden or unavailable
+uses entryPatch. Ordinal, layout, keyboard and scroll controls still need
+navigation evidence. Fixed special slots and numbered decks use visible
+records first. A missing fragment group uses GROUP_PATCH. Retain exact
+Waystone counters when the deck has no count text. Unresolved slots remain
+gaps. Never issue a clipboard command for visibleContent.
+
+Only targeted identification or name gaps retain up to 32 visible owner-bound tooltip lines (96 characters each) as evidence. An empty list means no usable labels. Never use these lines as a clipboard fingerprint.
+
+Optional nameCoverage is a projection of the local name dictionary containing
+only modifier IDs, sides and roll intervals. It requests no names from the
+caller. For uncovered identified magic records on NORMAL, QUAD and visible
+tablet decks, use the remaining eight-per-tab tooltip allowance. Preserve
+section, group, subpage and origin. Never mutate the underlying deck records
+used for comparison. The Harness can attach an unambiguous displayed title.
+No tooltip or only a base label leaves the individual name missing.

@@ -1278,13 +1278,19 @@ func TestPoE2SnapshotSpecialSlots(t *testing.T) {
 				}
 				return 0x202020 + (x%9)*0x010101
 			}}
-			out, err := readSnapshotFrame(t, "stash-special", b, map[string]any{"layout": "SOCKETABLES", "section": 5})
-			if err != nil || out["checked"] != 17. {
-				t.Fatal(err, out)
-			}
-			hits := out["candidates"].([]any)
-			if pattern == "empty" && len(hits) != 0 || pattern != "empty" && (len(hits) != 1 || hits[0].(map[string]any)["state"] != map[string]string{"stack": "OCCUPIED", "obscured": "UNKNOWN"}[pattern]) {
-				t.Fatal(out)
+			for _, patch := range []bool{false, true} {
+				q := map[string]any{"layout": "SOCKETABLES", "section": 5}
+				if patch {
+					q["patch"] = true
+				}
+				out, err := readSnapshotFrame(t, "stash-special", &snapshotFrame{pixel: b.pixel}, q)
+				if err != nil || out["checked"] != 17. {
+					t.Fatal(err, out)
+				}
+				hits := out["candidates"].([]any)
+				if pattern == "empty" && len(hits) != 0 || pattern != "empty" && (len(hits) != 1 || hits[0].(map[string]any)["state"] != map[string]string{"stack": "OCCUPIED", "obscured": "UNKNOWN"}[pattern]) {
+					t.Fatal(out)
+				}
 			}
 		})
 	}
@@ -1754,5 +1760,51 @@ func TestWaystoneCounterAlignment(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPoE2VisibleGroupPatch(t *testing.T) {
+	for _, fault := range []string{"trial", "tablet", "two", "none", "weak"} {
+		t.Run(fault, func(t *testing.T) {
+			section, center := 3, 402
+			if fault == "tablet" {
+				section, center = 2, 776
+			}
+			f := &snapshotFrame{pixel: func(x, y int) int {
+				if fault == "weak" && y < 345 {
+					return 0
+				}
+				if fault == "two" || (fault != "none" && x >= center-20 && x <= center+20) {
+					return 0xff8100
+				}
+				return 0xa99200
+			}}
+			out, err := readSnapshotFrame(t, "stash-special", f, map[string]any{"layout": "FRAGMENTS", "section": section, "patch": true})
+			if fault == "trial" || fault == "tablet" {
+				if err != nil || out["measurement"] != "GROUP_PATCH" || fmt.Sprint(out["group"]) != map[string]string{"trial": "1", "tablet": "9"}[fault] {
+					t.Fatal(err, out)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "SPECIAL_PATCH") {
+				t.Fatal(err, out)
+			}
+		})
+	}
+}
+
+func TestVisibleHUDEntry(t *testing.T) {
+	for _, cover := range []bool{false, true} {
+		frame := &snapshotFrame{pixel: func(x, y int) int {
+			if y >= 1300 {
+				return 0x990000
+			}
+			if cover && y >= 76 && y < 82 && x < 402 {
+				return 0xffb200
+			}
+			return 0
+		}}
+		out, err := readSnapshotFrame(t, "snapshot-panel", frame, map[string]any{"entryPatch": true})
+		if err != nil || (out["panel"] == "HUD") == cover {
+			t.Fatal(out, err)
+		}
 	}
 }

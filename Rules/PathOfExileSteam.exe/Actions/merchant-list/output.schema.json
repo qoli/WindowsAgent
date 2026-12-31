@@ -1,4 +1,6 @@
 {
+  "oneOf": [
+{
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -23,47 +25,7 @@
         "WIN_AS_CTRL"
       ]
     },
-    "item": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "inventoryRow",
-        "inventoryColumn",
-        "width",
-        "height",
-        "fingerprint"
-      ],
-      "properties": {
-        "inventoryRow": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 5
-        },
-        "inventoryColumn": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 12
-        },
-        "width": {
-          "enum": [
-            1,
-            2
-          ]
-        },
-        "height": {
-          "enum": [
-            1,
-            2,
-            3,
-            4
-          ]
-        },
-        "fingerprint": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
-        }
-      }
-    },
+    "item": {"type":"object","additionalProperties":false,"required":["inventoryRow","inventoryColumn","width","height"],"properties":{"inventoryRow":{"type":"integer","minimum":1,"maximum":5},"inventoryColumn":{"type":"integer","minimum":1,"maximum":12},"width":{"enum":[1,2]},"height":{"enum":[1,2,3,4]},"fingerprint":{"type":"string","pattern":"^[0-9a-f]{64}$"},"memoryIdentity":{"type":"object","additionalProperties":false,"required":["metadataKey","baseName","identification"],"properties":{"metadataKey":{"type":"string","minLength":1,"maxLength":185},"baseName":{"type":"string","minLength":1,"maxLength":96},"identification":{"enum":["IDENTIFIED","UNKNOWN"]},"rarity":{"type":"string","minLength":1,"maxLength":48},"itemLevel":{"type":"integer","minimum":1,"maximum":100},"affixes":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"object","additionalProperties":false,"required":["group","id","rolls"],"properties":{"group":{"enum":["implicit","explicit","enchant"]},"id":{"type":"string","minLength":1,"maxLength":79,"pattern":"^[!-~]+$"},"rolls":{"type":"array","maxItems":8,"items":{"type":"integer","minimum":-2147483648,"maximum":2147483647}}}}},"sockets":{"type":"integer","minimum":1,"maximum":6},"quality":{"type":"integer","minimum":0,"maximum":30},"name":{"type":"string","minLength":1,"maxLength":100},"corrupted":{"type":"boolean"},"skillLevel":{"type":"integer","minimum":1,"maximum":40},"stackCount":{"type":"integer","minimum":1,"maximum":2147483647}}}},"oneOf":[{"required":["memoryIdentity"]},{"required":["fingerprint"]}]},
     "target": {
       "type": "object",
       "additionalProperties": false,
@@ -193,4 +155,380 @@
       }
     }
   }
+},
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "processId",
+    "source",
+    "status",
+    "attempts"
+  ],
+  "properties": {
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "layout": {
+      "enum": [
+        "NORMAL",
+        "QUAD",
+        "BACKPACK",
+        "SHOP"
+      ]
+    },
+    "tabIndex": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "tabCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "before": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 40,
+      "pattern": "Z$"
+    },
+    "after": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 40,
+      "pattern": "Z$"
+    },
+    "source": {
+      "enum": [
+        "process-memory",
+        "resident-wgc"
+      ]
+    },
+    "status": {
+      "enum": [
+        "PARTIAL_ITEMS",
+        "OCCUPANCY_ONLY",
+        "AMBIGUOUS_SCALE",
+        "NO_SIGNATURE",
+        "NO_VISIBLE_ITEMS"
+      ]
+    },
+    "attempts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "status"
+        ],
+        "properties": {
+          "source": {
+            "enum": [
+              "process-memory",
+              "resident-wgc"
+            ]
+          },
+          "status": {
+            "enum": [
+              "PARTIAL_ITEMS",
+              "OCCUPANCY_ONLY",
+              "AMBIGUOUS_SCALE",
+              "NO_SIGNATURE",
+              "NO_VISIBLE_ITEMS"
+            ]
+          }
+        }
+      }
+    },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 576,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "row",
+          "column",
+          "width",
+          "height",
+          "metadataKey",
+          "identification"
+        ],
+        "properties": {
+          "row": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24
+          },
+          "column": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          },
+          "metadataKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 185
+          },
+          "identification": {
+            "enum": [
+              "IDENTIFIED",
+              "UNIDENTIFIED",
+              "UNKNOWN"
+            ]
+          },
+          "rarity": {
+            "enum": [
+              "NORMAL",
+              "MAGIC",
+              "RARE",
+              "UNIQUE"
+            ]
+          },
+          "itemLevel": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "stackCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "affixes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 96,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "group",
+                "id",
+                "rolls"
+              ],
+              "properties": {
+                "group": {
+                  "enum": [
+                    "implicit",
+                    "explicit",
+                    "enchant"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 79,
+                  "pattern": "^[!-~]+$"
+                },
+                "rolls": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647
+                  }
+                }
+              }
+            }
+          },
+          "missing": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 12,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "rarity",
+                "itemLevel",
+                "identification",
+                "stackCount",
+                "affixes",
+                "corrupted",
+                "quality",
+                "sockets",
+                "skillLevel",
+                "price",
+                "baseName",
+                "name"
+              ]
+            }
+          },
+          "name": {"type":"string","minLength":1,"maxLength":100},
+          "skillLevel": {"type":"integer","minimum":1,"maximum":40},
+          "corrupted": {"type":"boolean"},
+          "price": {"type":"object","required":["amount","currency"],"additionalProperties":false,"properties":{"amount":{"type":"string","pattern":"^[1-9][0-9]{0,7}$"},"currency":{"enum":["神聖石","混沌石","崇高石"]}}},
+          "baseName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "quality": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 30
+          },
+          "sockets": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          }
+        },
+        "if": {
+          "required": [
+            "affixes"
+          ]
+        },
+        "then": {
+          "properties": {
+            "identification": {
+              "const": "IDENTIFIED"
+            }
+          }
+        }
+      }
+    },
+    "missing": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16
+    },
+    "states": {
+      "type": "string",
+      "pattern": "^([EOU]{60}|[EOU]{144}|[EOU]{576})$"
+    },
+    "times": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": {
+        "type": "string",
+        "minLength": 20,
+        "maxLength": 40,
+        "pattern": "Z$"
+      }
+    },
+    "geometry": {
+      "enum": [
+        "24x24",
+        "12x12",
+        "12x5"
+      ]
+    },
+    "surface": {
+      "enum": [
+        "STASH",
+        "BACKPACK",
+        "SHOP"
+      ]
+    },
+    "votes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 576,
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 36
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "items",
+        "geometry",
+        "missing"
+      ],
+      "properties": {
+        "tabIndex": false,
+        "tabCount": false,
+        "layout": false,
+        "before": false,
+        "after": false,
+        "states": false,
+        "times": false,
+        "source": {
+          "const": "process-memory"
+        },
+        "status": {
+          "enum": [
+            "PARTIAL_ITEMS"
+          ]
+        },
+        "votes": false
+      }
+    },
+    {
+      "required": [
+        "layout",
+        "before",
+        "after",
+        "states",
+        "times"
+      ],
+      "properties": {
+        "items": false,
+        "geometry": false,
+        "missing": false,
+        "source": {
+          "const": "resident-wgc"
+        },
+        "status": {
+          "enum": [
+            "OCCUPANCY_ONLY"
+          ]
+        }
+      }
+    },
+    {
+      "required": [],
+      "properties": {
+        "items": false,
+        "geometry": false,
+        "missing": false,
+        "tabIndex": false,
+        "tabCount": false,
+        "layout": false,
+        "before": false,
+        "after": false,
+        "states": false,
+        "times": false,
+        "source": {
+          "const": "process-memory"
+        },
+        "status": {
+          "enum": [
+            "NO_VISIBLE_ITEMS",
+            "AMBIGUOUS_SCALE",
+            "NO_SIGNATURE"
+          ]
+        },
+        "votes": false
+      }
+    }
+  ]
+}
+  ]
 }

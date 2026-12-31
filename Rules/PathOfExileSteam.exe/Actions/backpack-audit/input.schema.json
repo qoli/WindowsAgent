@@ -1,4 +1,6 @@
 {
+  "oneOf": [
+{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "required": [
@@ -36,4 +38,24 @@
     }
   },
   "additionalProperties": false
+},
+{
+  "type": "object",
+  "required": [
+    "expectedProcessId",
+    "mode"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "expectedProcessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "mode": {
+      "const": "VISIBLE_CONTENT"
+    }
+  }
+}
+  ]
 }

@@ -210,7 +210,9 @@ def sync_context(check):
     panel = (ACTIONS / "snapshot-panel/main.star").read_text()
     bag = (ACTIONS / "inventory-grid/main.star").read_text()
     parts = [
-        panel[panel.index("def dark("):panel.index("def brass(")],
+        # entry_title is the snapshot-only entry probe, not a shop classifier.
+        panel[panel.index("def dark("):panel.index("def entry_title(")],
+        panel[panel.index("def title("):panel.index("def brass(")],
         panel[panel.index("def hud_mode("):panel.index("def guild_tabs(")],
         bag[bag.index("CENTERS ="):bag.index("def strip(")],
         bag[bag.index("def rail("):bag.index("def blue_margins(")],

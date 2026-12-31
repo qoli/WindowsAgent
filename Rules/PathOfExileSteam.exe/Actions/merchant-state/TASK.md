@@ -129,3 +129,7 @@ after validating every glyph and the full field. The latter additionally
 binds the editor icon to the delivered bag rectangle.
 
 QUICK_BIND and QUICK_BIND_NUMBER use the measured width and height. For one-column sources, confine horizontal icon samples to the centre cell even on multi-row items. Editor continuation requires the calibrated icon geometry for heights 1–3.
+
+QUICK_CONTROLS follows a memory-confirmed shop. Check active versus
+dimmed controls with paired 6×6 patches at three heights. At least two
+pairs need 24 votes per side. Keep the unique tray and modal guards.

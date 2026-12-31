@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 6,
+  "version": 8,
   "title": "Audit individual keyboard backpack items and their footprints",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
@@ -8,7 +8,7 @@
   "eventSchema": "event.schema.json",
   "limits": {
     "maxSteps": 6000000,
-    "maxOutputBytes": 950000,
+    "maxOutputBytes": 940000,
     "maxEventBytes": 1024,
     "maxSleepMs": 500
   },

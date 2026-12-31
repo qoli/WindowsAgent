@@ -41,3 +41,7 @@ dimensions for identical fingerprints, overlap with another observation,
 unresolved touching cells and indistinguishable touching items. No retries.
 Unlisted entries keep the original scan. Require the same final 60 raw cells.
 A reviewed input alone is never a sale receipt or authorization.
+
+## Read visible content
+
+mode VISIBLE_CONTENT accepts only expectedProcessId. It reads the open BACKPACK through stash-page-read with details. A domain miss can yield occupancy only. No cursor, key, copy, placement, submission or price inference. This result is not a listing or transfer authorization.

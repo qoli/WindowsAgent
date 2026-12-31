@@ -1,4 +1,6 @@
 {
+  "oneOf": [
+{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
@@ -106,4 +108,68 @@
     "details": ["profiles"], "profiles": ["profileTimes"], "profileTimes": ["profiles"],
     "gemScroll": ["gemThumb"], "gemThumb": ["gemScroll"]
   }
+},
+{
+  "type": "object",
+  "required": [
+    "patchLayout",
+    "startRow",
+    "processId",
+    "source",
+    "times",
+    "states",
+    "votes"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "patchLayout": {
+      "enum": [
+        "NORMAL",
+        "QUAD",
+        "BACKPACK",
+        "SHOP"
+      ]
+    },
+    "startRow": {
+      "enum": [
+        0,
+        6,
+        12,
+        18
+      ]
+    },
+    "processId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "source": {
+      "const": "resident-wgc"
+    },
+    "times": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {
+        "type": "string",
+        "pattern": "Z$"
+      }
+    },
+    "states": {
+      "type": "string",
+      "pattern": "^[EOU]{60,144}$"
+    },
+    "votes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 576,
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 36
+      }
+    }
+  }
+}
+  ]
 }

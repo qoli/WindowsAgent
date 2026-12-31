@@ -86,3 +86,7 @@ centres xs, row centres ys and 12 rows of states in row-major order.
 E, O and U mean EMPTY, OCCUPIED and UNKNOWN. The heading, boundaries,
 geometry, native samples and slot classifier are identical to cells.
 The layout fixes the first row. No inference about item shapes.
+
+## Visible-content fallback
+
+patchLayout and zero-based startRow read up to six rows on one native frame. Only the central 6×6 pixels vote. Return O for strong colour or light, E for consistent dark backgrounds, U otherwise. votes is the strongest count out of 36, not a probability. This evidence is diagnostic only.

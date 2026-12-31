@@ -7,7 +7,7 @@ description: List stash items one at a time or as a temporary sequence in Angeâ€
 
 For offline advice use supplied evidence only. Market research and NPC
 sales have separate Skills. A live listing request covers the batch, transfers, exclusive input,
-clipboard use and submission. When delegated, select suitable items and
+submission and, only for clipboard orders, clipboard use. When delegated, select suitable items and
 set prices from the available evidence within the player's constraints.
 Do not ask for separate readiness, item, price, batch or submission
 confirmation. Check control availability directly and stop on interference.
@@ -23,7 +23,7 @@ change. Stop on ambiguity. Manual placement and review still require
 the verified orange page labelled 6.
 
 QUICK accepts measured rectangles one or two cells wide and one to four
-cells high. Use the full fresh Ctrl+C fingerprint and exact origin and
+cells high. For clipboard orders use the full fresh Ctrl+C fingerprint and exact origin and
 dimensions. Class, rarity, name and the presence or number of base lines
 do not determine eligibility. An empty first section is valid. Stop on
 an existing trade note, uncertain identity or a conflicting footprint.
@@ -60,7 +60,22 @@ jq -n --arg stash "$STASH" '{item:{stash:$stash,tabIndex:4,row:2,column:3},price
   Tools/harness.sh merchant-sell
 ```
 
-Optionally pin item.fingerprint. Only a unique resolved origin in a personal
+For VISIBLE_CONTENT use the same command with a COMPLETE personal NORMAL
+or QUAD memory page from the same PID and Rule generation. Do not provide
+a fingerprint. The Harness derives memoryIdentity from the exact origin.
+Bind the metadata key, base, dimensions and every decoded field at the
+reviewed origin. No specific rarity, name, explicit modifier or roll is
+required. Equal records at distinct origins are separate items. Require
+only the selected origin to disappear and exactly one matching rectangle
+to appear in the backpack. Stop on unknown identification for a modifier
+record, potential stack merging, overlap or ambiguous delivery. Keep the
+approved price and currency.
+The Action rechecks delivery and bag contents without Ctrl+C, uses the
+existing QUICK shortcut and restores the original backpack. Stop on missing
+identity, conflicting evidence or uncertain input. Never retry or switch
+to a clipboard order. A visible snapshot alone grants no listing authority.
+
+For a clipboard snapshot, optionally pin item.fingerprint. Only a unique resolved origin in a personal
 NORMAL or QUAD page qualifies. A PARTIAL page may have unrelated gaps.
 The Harness reads the dimensions and fingerprint, uses the configured
 copy modifier, takes a fresh native capture, checks the same PID and
@@ -72,7 +87,7 @@ and use the appropriate continuation after interruption.
 
 Use [merchant-sell](../../Tools/README.md#list-from-the-stash) for stash listings. Resolve each
 item from a current [stash snapshot](../poe2-snapshot/SKILL.md) to its
-tab index, tab count, layout, origin, dimensions and fingerprint. Stop
+tab index, tab count, layout, origin, dimensions and either memoryIdentity or fingerprint. Stop
 on ambiguity, protected items or unresolved prices. Begin on idle keyboard HUD with
 empty hand, no overlays, visible personal stash label
 in the hideout and exclusive input. Require a fresh matched native capture

@@ -27,7 +27,7 @@ if [[ "${1:-}" == market-radar ]]; then
 fi
 if [[ "${1:-}" == snapshot ]]; then
   shift
-  if [[ "${1:-}" != --status && "${1:-}" != --status=* ]]; then
+  if [[ "${1:-}" != --status && "${1:-}" != --status=* && "${1:-}" != --index-names && "${1:-}" != --visible-names ]]; then
     source "$client/resolve-pc.sh"
   fi
   PYTHONPATH="$root:$client" exec python3 -B "$skills/poe2-snapshot/scripts/poe2_snapshot.py" "$@"

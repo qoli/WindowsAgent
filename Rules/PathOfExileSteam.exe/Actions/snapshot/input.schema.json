@@ -4,8 +4,9 @@
   "additionalProperties": false,
   "if": {"required":["stashKind"],"properties":{"stashKind":{"const":"GUILD"}}},
   "then": {"not":{"anyOf":[{"required":["endgame"]},{"required":["gemTab"]}]}},
-  "dependentRequired": {"maxProbes":["tiers"]},
+  "dependentRequired": {"maxProbes":["tiers"],"nameCoverage":["visibleContent"]},
   "dependentSchemas": {
+    "visibleContent":{"properties":{"endgame":false,"gemTab":false,"stashKind":false,"tiers":false,"checkpoint":false,"extentPolicy":false}},
     "checkpoint": {"properties":{"endgame":false,"gemTab":false,"stashKind":{"const":"PERSONAL"}}},
     "tiers": {"properties":{"endgame":false,"gemTab":false,"stashKind":{"const":"PERSONAL"}}},
     "extentPolicy": {"properties": {"endgame":false,"gemTab":false}}},
@@ -15,6 +16,8 @@
     "modifier"
   ],
   "properties": {
+    "visibleContent":{"const":true},
+    "nameCoverage":{"type":"object","maxProperties":4096,"propertyNames":{"pattern":"^[A-Za-z0-9_]{1,96}$"},"additionalProperties":{"type":"array","minItems":3,"maxItems":17,"items":{"type":"integer","minimum":-2147483648,"maximum":2147483647}}},
     "checkpoint": {
       "type":"object","additionalProperties":false,
       "properties":{

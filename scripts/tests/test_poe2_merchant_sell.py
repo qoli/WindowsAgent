@@ -79,6 +79,67 @@ class Sell(unittest.TestCase):
                        price=dict(amount=1, currency="divine"))
         return path, stash, page, entry, request
 
+    def test_visible_order(self):
+        path, stash, page, entry, request = self.single()
+        stash["source"] = "VISIBLE_CONTENT"
+        page["source"] = "process-memory"
+        for key in ["fingerprint", "sections", "itemClass"]:
+            del entry[key]
+        entry.update(metadataKey="Test/X", baseName="示例", rarity="MAGIC", itemLevel=80,
+                     identification="IDENTIFIED", nameSource="POE2WAY_ZH_HANT_EXPLICIT",
+                     affixes=[dict(group="explicit", id="Synthetic1", rolls=[4])])
+        path.write_text(json.dumps(stash))
+        order, _, _, version = m.snapshot_order(request, with_generation=True)
+        self.assertEqual(version, "b"*64)
+        self.assertNotIn("fingerprint", order["item"])
+        self.assertNotIn("name", order["item"]["memoryIdentity"])
+        m.prepare(dict(self.req, listings=[order]))
+        with patch.object(m, "environment", return_value=(self.req["capture"], "CTRL")), \
+                self.assertRaisesRegex(m.StateError, "MERCHANT_VERSION_CHANGED"):
+            m.run(request)
+        for fault in ["duplicate", "rolls", "source", "missing", "mixed", "no-affixes"]:
+            d = copy.deepcopy(stash)
+            t = d["tabs"][0]
+            if fault == "duplicate":
+                t["items"].append(dict(entry, row=6))
+            elif fault == "no-affixes":
+                del t["items"][0]["affixes"]
+            elif fault == "rolls":
+                t["items"][0]["affixes"][0]["rolls"] = [False]
+            elif fault == "source":
+                t["source"] = "resident-wgc"
+            elif fault == "mixed":
+                t["items"][0]["fingerprint"] = "a"*64
+            else:
+                t["items"][0]["identification"] = "UNKNOWN"
+            path.write_text(json.dumps(d))
+            with self.subTest(fault=fault), self.assertRaisesRegex(m.StateError, "MERCHANT_"):
+                m.snapshot_order(request)
+
+    def test_visible_records_by_position(self):
+        path, stash, page, entry, request = self.single()
+        stash["source"] = "VISIBLE_CONTENT"
+        page["source"] = "process-memory"
+        for fields in [dict(identification="IDENTIFIED", rarity="NORMAL", itemLevel=8),
+                       dict(identification="IDENTIFIED", rarity="FUTURE", itemLevel=80,
+                            affixes=[dict(group="implicit", id="Example", rolls=[])]),
+                       dict(identification="UNKNOWN", stackCount=10),
+                       dict(identification="UNKNOWN")]:
+            item = dict(metadataKey="Test/X", baseName="示例", width=1, height=1, **fields)
+            page["items"] = [dict(item, row=7, column=c) for c in [9, 10]]
+            path.write_text(json.dumps(stash))
+            orders = [m.snapshot_order(dict(request, item=dict(request["item"], column=c)))[0]
+                      for c in [9, 10]]
+            for order in orders:
+                self.assertEqual(order["item"]["memoryIdentity"], dict(fields, metadataKey="Test/X", baseName="示例"))
+            m.prepare(dict(self.req, listings=orders))
+            with self.assertRaisesRegex(m.StateError, "MERCHANT_DUPLICATE"):
+                m.prepare(dict(self.req, listings=orders[:1]*2))
+        for invalid in [dict(stackCount=0), dict(stackCount=True), dict(itemLevel=4),
+                        dict(metadataKey=""), dict(baseName=""), dict(affixes=[])]:
+            with self.assertRaisesRegex(m.StateError, "MERCHANT_MEMORY_IDENTITY"):
+                m.validate_identity(dict({"metadataKey":"Test", "baseName":"Sample", "identification":"UNKNOWN"}, **invalid))
+
     def test_single_snapshot(self):
         path, stash, page, entry, request = self.single()
         path.write_text(json.dumps(stash))

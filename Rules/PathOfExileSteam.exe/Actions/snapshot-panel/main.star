@@ -66,6 +66,22 @@ def dark(pixels, x, y):
             n += 1
     return n
 
+def entry_title(pixels):
+    # A missing/hidden deck is not proof of a HUD. Use both ends of the
+    # header and leave partial or contradictory evidence unresolved.
+    votes=[]
+    for x in [0,8,14,76,84,90]:
+        hits=0
+        for y in range(6):
+            for v in pixels[y*96+x:y*96+x+6]:
+                if v//65536>=165 and v//65536-v%256>=24:
+                    hits+=1
+        votes.append(hits)
+    label=title(pixels)
+    if label=="NONE":
+        return label if max(votes)<=6 else "UNKNOWN"
+    return label if min(votes)>=24 else "UNKNOWN"
+
 def title(pixels):
     gold = 0
     for p in pixels[:192]:
@@ -455,7 +471,7 @@ def main(ctx):
         for x in [44,68,96]:
             boxes["GEM%d" % x] = (x, 252, 4, 744)
     pid, stamp, samples = read_panel(boxes)
-    panel = title(samples["TITLE"])
+    panel = entry_title(samples["TITLE"]) if ctx.inputs.get("entryPatch") else title(samples["TITLE"])
     selected, count, kind, section = 0, 0, "NONE", 0
     mode = "KEYBOARD" if panel in ["CHARACTER", "STASH"] else "UNKNOWN"
     if panel == "NONE":

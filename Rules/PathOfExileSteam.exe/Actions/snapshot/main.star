@@ -161,6 +161,10 @@ def special_items(pid, section, candidates, modifier, budget, items, unresolved,
         if c["state"] != "OCCUPIED" and not (fixed and c["state"] == "UNKNOWN"):
             unresolved.append(dict(loc, reason=c["state"]))
             continue
+        if modifier == None:
+            unresolved.append(dict(loc,reason="OCCUPANCY_ONLY",state=c["state"]))
+            probes += 1
+            continue
         if probes >= budget:
             fail("SNAPSHOT_ITEM_LIMIT")
         if not probes:
@@ -190,7 +194,7 @@ def special_items(pid, section, candidates, modifier, budget, items, unresolved,
             size, limit = values
             item.update(stackSize=size, stackLimit=limit)
         items.append(item)
-    if probes:
+    if probes and modifier != None:
         action.call(id="poe2/stash-move", inputs=footer)
         task.sleep(milliseconds=180)
         action.clear_on_failure()
@@ -215,7 +219,44 @@ def verify_section(p, section, after):
         fail("SNAPSHOT_SECTION_SELECTION_CHANGED")
     return current
 
+def memory_grid(p,section,after):
+    # No second per-slot pass. Only the visible deck can supply item data.
+    items,meta=read_special(p,section)
+    page=meta.get("page",0)
+    if page<1 or page>6:
+        fail("SNAPSHOT_MEMORY_PAGE")
+    group=meta.get("group",0)
+    counters=meta.get("counters")
+    if p["layout"]=="FRAGMENTS":
+        if not counters or len(counters)!=(2 if section==3 else 9):
+            fail("SNAPSHOT_MEMORY_BAR")
+        if not group:
+            mark=fresh(p["processId"],action.call(id="poe2/stash-special",inputs=dict(
+                layout="FRAGMENTS",section=section,patch=True)),after)
+            if mark["measurement"]!="GROUP_PATCH" or mark["checked"]!=len(counters) or min(mark["votes"])<24:
+                fail("SNAPSHOT_MEMORY_PATCH")
+            group=mark["group"]
+            if "attempts" in p and not any([v.get("section")==section and v["status"]=="GROUP_PATCH" for v in p["attempts"]]):
+                p["attempts"].append(dict(source="resident-wgc",status="GROUP_PATCH",section=section,
+                                          initialGroup=group,minVotes=min(mark["votes"])))
+            after=mark["capturedAt"]
+    if group<1 or group>(len(counters) if counters else 16):
+        fail("SNAPSHOT_MEMORY_GROUP")
+    if any([i["row"]>8 or i["column"]>12 for i in items]):
+        fail("SNAPSHOT_MEMORY_GRID")
+    return dict(processId=p["processId"],capturedAt=after,group=group,page=page,
+                counters=counters,candidates=items,checked=96,measurement="ENDGAME_GRID")
+
+def memory_trial(p,after):
+    grid=memory_grid(p,3,after)
+    return dict(grid,trialGroup=grid["group"],trialPage=grid["page"],trialCounts=grid["counters"],measurement="TRIAL_GRID")
+
 def trial_view(p, after, counts, group, page, stage):
+    if p.get("memory"):
+        obs=memory_trial(p,after)
+        if obs["trialGroup"]!=group or (page and obs["trialPage"]!=page) or obs["trialCounts"]!=counts:
+            fail("SNAPSHOT_TRIAL_SELECTION")
+        return obs
     obs = action.call(id="poe2/stash-special", inputs={"layout": "FRAGMENTS", "section": 3})
     fresh(p["processId"], obs, after)
     section_evidence(p["selected"], 3, stage, obs)
@@ -249,6 +290,26 @@ def restore_trial(p, view, entry):
         fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
     return view
 
+def read_special(p, section=1):
+    view=action.call(id="poe2/stash-page-read",inputs=dict(surface="STASH",layout=p["layout"],section=section,
+                     expectedProcessId=p["processId"],details=True,mode="MEMORY_ONLY"))
+    if view["processId"]!=p["processId"] or view["source"]!="process-memory":
+        fail("SNAPSHOT_SPECIAL_SOURCE")
+    if view["status"]=="NO_VISIBLE_ITEMS":
+        return [],view.get("special",{})
+    if view["status"]!="PARTIAL_ITEMS" or view.get("geometry")!="SPECIAL" or not view.get("special"):
+        fail("SNAPSHOT_SPECIAL_DATA")
+    return view["items"],view["special"]
+
+def collect_page(p, section, view, items, trial=False):
+    group,page=(view["trialGroup"],view["trialPage"]) if trial else (view["group"],view["page"])
+    batch,meta=view["candidates"],view
+    if batch and (meta.get("page")!=page or (p["layout"]=="WAYSTONES" and meta.get("group")!=group)):
+        fail("SNAPSHOT_GROUP_CHANGED")
+    loc=dict(trialGroup=group,trialPage=page) if trial else dict(group=group,page=page)
+    items.extend([dict(it,section=section,**loc) for it in batch])
+    return len(batch)
+
 def scan_trials(p, first, modifier, budget, items, unresolved):
     if first["measurement"] != "TRIAL_GRID":
         fail("SNAPSHOT_TRIAL_SELECTION")
@@ -268,8 +329,13 @@ def scan_trials(p, first, modifier, budget, items, unresolved):
             view = select_trial(p, view, group, page)
             pages[group-1].append(page)
             cells = view["candidates"]
-            seen += len([c for c in cells if c["state"] == "OCCUPIED"])
-            if total != None and total > 0 and seen <= total:
+            if modifier==None:
+                n=collect_page(p,3,view,items,True)
+                seen+=n
+                used+=n
+            else:
+                seen += len([c for c in cells if c["state"] == "OCCUPIED"])
+            if modifier!=None and total != None and total > 0 and seen <= total:
                 used += special_items(p["processId"], 3, cells, modifier, budget-used, items, unresolved, view)
             last = trial_view(p, view["capturedAt"], first["trialCounts"], group, page, "VERIFY")
             if last["candidates"] != cells:
@@ -282,12 +348,52 @@ def scan_trials(p, first, modifier, budget, items, unresolved):
         view = restore_trial(p, view, entry)
     return restore_trial(p, view, first), used, pages
 
-def scan_sections(p, row, modifier, budget):
+def scan_sections(p, row, modifier, budget, coverage=None):
     pid, initial = p["processId"], p["section"]
     items, unresolved, sections, probes = [], [], [], 0
     for section in range(1, SECTIONS[p["layout"]]+1):
         p = select_section(p, section)
         inputs = {"layout": p["layout"], "section": section}
+        if modifier==None:
+            p=dict(p,memory=True,attempts=row["attempts"])
+            captured=p["capturedAt"]
+            if p["layout"]=="WAYSTONES" or section==2 and p["layout"]=="FRAGMENTS":
+                size=16 if p["layout"]=="WAYSTONES" else 9
+                request=dict(groups=range(1,size+1),maxProbes=budget-probes)
+                if p["layout"]=="FRAGMENTS" and coverage:
+                    request.update(coverage=coverage,evidence=row)
+                p,data,used=read_groups(p,request,None)
+                items.extend(data["items"])
+                unresolved.extend(data["unresolved"])
+                probes+=used
+                sections.append(dict(section=section,measurement="COUNTERS",checked=size,capturedAt=captured,
+                                     counts=data["counts"],groups=data["groups"],verifiedAt=data["verifiedAt"]))
+                continue
+            if p["layout"]=="FRAGMENTS" and section==3:
+                first=memory_trial(p,captured)
+                last,used,pages=scan_trials(p,first,None,budget-probes,items,unresolved)
+                probes+=used
+                report=dict(section=3,measurement="TRIAL_GRID",capturedAt=captured,trialCounts=first["trialCounts"],
+                            trialPages=pages,checked=96*(len(pages[0])+len(pages[1])))
+                captured=last["capturedAt"]
+            else:
+                found,info=read_special(p,section)
+                checked=info.get("slotCount",0)
+                if not found:
+                    patch=fresh(pid,action.call(id="poe2/stash-special",inputs=dict(inputs,patch=True)),captured)
+                    captured=patch["capturedAt"]
+                    if not checked or patch["measurement"]!="FIXED_SLOTS" or checked!=patch["checked"]:
+                        fail("SNAPSHOT_FIXED_LAYOUT")
+                    row["attempts"].append(dict(source="resident-wgc",status="FIXED_PATCH",section=section))
+                    for cell in patch["candidates"]:
+                        unresolved.append(dict(section=section,row=cell["row"],column=cell["column"],reason="UNKNOWN"))
+                items.extend([dict(it,section=section) for it in found])
+                probes+=len(found)
+                report=dict(section=section,measurement="FIXED_SLOTS",checked=checked,observed=len(found),
+                            memorySlots=checked,capturedAt=p["capturedAt"])
+            p=verify_section(p,section,captured)
+            sections.append(dict(report,verifiedAt=p["capturedAt"]))
+            continue
         first = fresh(pid, action.call(id="poe2/stash-special", inputs=inputs), p["capturedAt"])
         section_evidence(p["selected"], section, "BASELINE", first)
         report = dict(section=section, measurement=first["measurement"], checked=first["checked"], capturedAt=first["capturedAt"])
@@ -354,7 +460,34 @@ def copy_gem_rows(p, row, view, overlap, modifier, budget):
     start = row["slotsChecked"]//12
     tail = view["cells"][12*overlap:]
     candidates = [dict(c, row=start+c["row"]-overlap) for c in tail if c["state"] != "EMPTY"]
-    used = special_items(p["processId"], None, candidates, modifier, budget, row["items"], row["unresolved"])
+    if modifier==None:
+        if view["unknown"] or overlap>start or not tail:
+            fail("SNAPSHOT_VISIBLE_WINDOW")
+        window=dict(start=start,centres=view["rows"][overlap:],
+                    counts=[len([v for v in states if v=="OCCUPIED"]) for states in view["states"][overlap:]])
+        result=action.call(id="poe2/stash-page-memory",inputs=dict(expectedProcessId=p["processId"],
+                    layout="GEMS_VISIBLE",details=True,window=window))
+        if (result["processId"]!=p["processId"] or result["status"]!="PARTIAL_ITEMS" or
+            result["special"]["visibleRows"]!=len(window["centres"]) or len(result["items"])!=len(candidates)):
+            fail("SNAPSHOT_VISIBLE_GEMS")
+        levels=list(result["special"]["levels"])
+        continuations=result["special"]["continuations"]
+        if len(levels)!=len(window["counts"]) or len(levels)!=len(continuations):
+            fail("SNAPSHOT_LEVEL_LAYOUT")
+        carry=row["items"][-1].get("skillLevel") if row["items"] else None
+        for i,level in enumerate(levels):
+            if continuations[i] and carry:
+                levels[i]=carry
+            carry=levels[i]
+        for it in sorted([(it["row"],it["column"],it) for it in result["items"]]):
+            line,col,cell=it
+            level=levels[line-1]
+            if level and cell.get("skillLevel",level)==level:
+                cell=dict(cell,skillLevel=level,missing=[k for k in cell["missing"] if k!="skillLevel"])
+            row["items"].append(dict(cell,row=start+line))
+        used=len(candidates)
+    else:
+        used = special_items(p["processId"], None, candidates, modifier, budget, row["items"], row["unresolved"])
     checked = gem_view(p, view["at"])
     if not same_view(checked, view):
         fail("SNAPSHOT_GEM_CHANGED")
@@ -472,14 +605,111 @@ def scan_gems(p, row, modifier, budget, checkpoint):
     row["result"] = "COMPLETE" if complete else "PARTIAL"
     return verify_page(dict(p, capturedAt=stamp), p["selected"]), used
 
+def name_gap(it,coverage):
+    # Hints only suppress unnecessary hovers. They cannot supply names.
+    if (not coverage or it.get("name") or it.get("rarity")!="MAGIC" or
+        it.get("identification")!="IDENTIFIED" or not it.get("baseName")):
+        return False
+    sides=[]
+    for mod in it.get("affixes",[]):
+        if mod["group"]!="explicit":
+            continue
+        rule=coverage.get(mod["id"])
+        rolls=mod["rolls"]
+        if (not rule or len(rule)!=1+2*len(rolls) or rule[0] in sides or
+            any([v<rule[1+2*i] or v>rule[2+2*i] for i,v in enumerate(rolls)])):
+            return True
+        sides.append(rule[0])
+    return False
+
+def visible_inspect(pid,layout,items,page,coverage=None,deck=None):
+    out=list(items)
+    targets=[] if deck else [i for i,it in enumerate(items) if it["identification"]=="UNKNOWN" and
+             it.get("baseName") and ("itemLevel" in it or "rarity" in it)]
+    targets.extend([i for i,it in enumerate(items) if name_gap(it,coverage)])
+    targets=targets[:8-len(page.get("tooltipEvidence",[]))]
+    if not targets:
+        return out
+    footer=dict(expectedProcessId=pid,x=440,y=1136)
+    action.on_failure(id="poe2/stash-move",inputs=footer)
+    x,y,pitch=(40,186,35) if layout=="QUAD" else (58,203,70)
+    for i in targets[:8]:
+        it=items[i]
+        r,c=it["row"],it["column"]
+        args=dict(expectedProcessId=pid,surface="STASH",layout=layout,details=True,inspectAt=dict(row=r,column=c))
+        px,py=x+pitch*(c-1),y+pitch*(r-1)
+        if deck:
+            args["section"]=2
+            px=[90,155,220,285,350,414,479,544,609,674,738,803][c-1]
+            py=[461,526,591,656,720,785,850,915][r-1]
+        action.call(id="poe2/stash-move",inputs=dict(expectedProcessId=pid,x=px,y=py))
+        task.sleep(milliseconds=310)
+        obs=action.call(id="poe2/stash-page-memory",inputs=args)
+        if deck and (obs.get("special",{}).get("page")!=deck["page"] or
+                     obs["special"].get("counters")!=deck["counters"]):
+            fail("SNAPSHOT_TIP_DECK")
+        if obs["processId"]!=pid or obs["status"]!="PARTIAL_ITEMS" or len(obs["items"])!=len(items):
+            fail("SNAPSHOT_TIP_BINDING")
+        current=obs["items"]
+        if current[:i]!=items[:i] or current[i+1:]!=items[i+1:]:
+            fail("SNAPSHOT_TIP_PAGE_CHANGED")
+        enriched=current[i]
+        if (any([enriched.get(k)!=v for k,v in it.items() if k not in ["missing","identification"]]) or
+            enriched["identification"] not in ["UNKNOWN","IDENTIFIED"]):
+            fail("SNAPSHOT_TIP_ITEM_CHANGED")
+        if "tooltipEvidence" not in page:
+            page["tooltipEvidence"]=[]
+        evidence=dict(row=r,column=c,lines=obs.get("lines",[]))
+        if deck:
+            evidence.update(section=2,group=deck["group"],page=deck["page"])
+        page["tooltipEvidence"].append(evidence)
+        out[i]=enriched
+    action.call(id="poe2/stash-move",inputs=footer)
+    action.clear_on_failure()
+    return out
+
+def visible_page(p, row, coverage=None):
+    # Navigation owns the page. Enrich only unresolved modifier records.
+    pid, layout = p["processId"], p["layout"]
+    view = action.call(id="poe2/stash-page-read",inputs=dict(expectedProcessId=pid, surface="STASH",layout=layout,details=True))
+    if view["processId"] != pid or view["surface"] != "STASH":
+        fail("SNAPSHOT_VISIBLE_BINDING")
+    row.update(result="PARTIAL",source=view["source"],attempts=view["attempts"])
+    if view["source"] == "process-memory":
+        if view["status"] != "PARTIAL_ITEMS" or not view["items"] or view["geometry"] != ("24x24" if layout=="QUAD" else "12x12"):
+            fail("SNAPSHOT_VISIBLE_GEOMETRY")
+        row.update(result="COMPLETE",items=visible_inspect(pid,layout,view["items"],row,coverage),missing=view["missing"],unresolved=[])
+    else:
+        if (view["status"]!="OCCUPANCY_ONLY" or view["layout"]!=layout or
+            view["tabIndex"]!=p["selected"] or view["tabCount"]!=p["tabCount"]):
+            fail("SNAPSHOT_VISIBLE_PAGE")
+        p = fresh(pid,dict(p,capturedAt=view["after"]),p["capturedAt"])
+        row.update(items=[],states=view["states"],votes=view["votes"],slotsChecked=len(view["states"]))
+    row["verifiedAt"] = p["capturedAt"]
+    event("VERIFY",row["result"],p["selected"],len(row["items"]))
+    return p,row,0
+
 def scan(p, inputs, budget):
     index, kind, pid = p["selected"], p["layout"], p["processId"]
     event("SCAN", kind, index)
     row = {"index": index, "layout": kind, "capturedAt": p["capturedAt"], "items": None}
     probes = 0
     after = None
+    if inputs.get("visibleContent"):
+        if kind in ["NORMAL","QUAD"]:
+            return visible_page(p,row,inputs.get("nameCoverage"))
+        if kind=="UNSUPPORTED":
+            row.update(source="resident-wgc",attempts=[dict(source="process-memory",status="UNSUPPORTED_LAYOUT"),dict(source="resident-wgc",status="UNSUPPORTED")])
+        else:
+            row.update(source="process-memory",attempts=[dict(source="process-memory",status="VISIBLE_ITEMS")])
+        inputs = dict(inputs,modifier=None)
     if kind == "CURRENCY":
-        row["result"] = "IMAGE"
+        if inputs.get("visibleContent"):
+            found,info=read_special(p)
+            row.update(items=found,slotsChecked=info.get("slotCount",0),unresolved=[],result="COMPLETE" if found else "PARTIAL")
+            probes=len(found)
+        else:
+            row["result"] = "IMAGE"
     elif kind == "UNSUPPORTED":
         row["result"] = "UNSUPPORTED"
     elif kind == "GEMS_VISIBLE":
@@ -501,7 +731,7 @@ def scan(p, inputs, budget):
                    restoredGroup=data["restoredGroup"], restoredPage=data["restoredPage"],
                    result="PARTIAL" if missing else data["result"])
     elif kind in SECTIONS:
-        p, probes = scan_sections(p, row, inputs["modifier"], budget)
+        p, probes = scan_sections(p, row, inputs["modifier"], budget, inputs.get("nameCoverage"))
     else:
         if budget < 1:
             fail("SNAPSHOT_ITEM_LIMIT")
@@ -585,10 +815,20 @@ def endgame_view(p, counts, after, group=0, page=0):
     ready = verify_section(p, p["section"], after)
     args = dict(layout=p["layout"], section=p["section"])
     pid = p["processId"]
-    totals = fresh(pid, action.call(id="poe2/stash-special", inputs=args), ready["capturedAt"])
-    if totals["counts"] != counts:
-        fail("SNAPSHOT_ENDGAME_COUNTS_CHANGED")
-    grid = fresh(pid, action.call(id="poe2/stash-special", inputs=dict(args, grid=True)), totals["capturedAt"])
+    if p.get("memory"):
+        grid=memory_grid(p,p["section"],ready["capturedAt"])
+        actual=grid["counters"]
+        if actual==None:
+            totals=fresh(pid,action.call(id="poe2/stash-special",inputs=args),grid["capturedAt"])
+            actual=totals["counts"]
+            grid["capturedAt"]=totals["capturedAt"]
+        if actual!=counts:
+            fail("SNAPSHOT_ENDGAME_COUNTS_CHANGED")
+    else:
+        totals = fresh(pid, action.call(id="poe2/stash-special", inputs=args), ready["capturedAt"])
+        if totals["counts"] != counts:
+            fail("SNAPSHOT_ENDGAME_COUNTS_CHANGED")
+        grid = fresh(pid, action.call(id="poe2/stash-special", inputs=dict(args, grid=True)), totals["capturedAt"])
     if (group and grid["group"] != group) or (page and grid["page"] != page):
         fail("SNAPSHOT_ENDGAME_SELECTION")
     event("SECTION", "ENDGAME_VIEW", grid["group"], grid["page"])
@@ -631,47 +871,76 @@ def endgame(ctx, pid):
 def read_groups(p, request, modifier):
     pid, section = p["processId"], p["section"]
     args = dict(layout=p["layout"], section=section)
-    first = fresh(pid, action.call(id="poe2/stash-special", inputs=args), p["capturedAt"])
-    counts = first["counts"]
+    if modifier==None:
+        p=dict(p,memory=True)
+        original=memory_grid(p,section,p["capturedAt"])
+        counts=original["counters"]
+        first=original
+        if counts==None:
+            first=fresh(pid,action.call(id="poe2/stash-special",inputs=args),p["capturedAt"])
+            counts=first["counts"]
+            if "attempts" in p:
+                p["attempts"].append(dict(source="resident-wgc",status="COUNTERS",section=section))
+            original["capturedAt"]=first["capturedAt"]
+    else:
+        first = fresh(pid, action.call(id="poe2/stash-special", inputs=args), p["capturedAt"])
+        counts = first["counts"]
+    physical=counts
     items, gaps, reports, used = [], [], [], 0
     if len(counts) != (16 if p["layout"] == "WAYSTONES" else 9):
         fail("SNAPSHOT_ENDGAME_COUNTS")
-    original = endgame_view(p, counts, first["capturedAt"])
+    if modifier!=None:
+        original = endgame_view(p, physical, first["capturedAt"])
     view = original
     for group in request["groups"]:
         total = counts[group-1]
         report = dict(group=group, count=total, pages=[], identified=0)
         reports.append(report)
-        if total == None:
+        if total == None and modifier!=None:
             report["status"] = "UNREADABLE"
             continue
-        if total > request["maxProbes"]-used:
+        if total!=None and total > request["maxProbes"]-used:
             report["status"] = "BUDGET"
             continue
-        if not total and group != view["group"]:
+        if total==0 and group != view["group"]:
             report["status"] = "COMPLETE"
             continue
-        view = endgame_select(p, counts, view, group)
+        view = endgame_select(p, physical, view, group)
         entry, seen, start, missing = view, 0, len(items), len(gaps)
         for page in [entry["page"]]+[i for i in range(1,7) if i != entry["page"]]:
-            view = endgame_select(p, counts, view, group, page)
+            view = endgame_select(p, physical, view, group, page)
             report["pages"].append(page)
             cells = view["candidates"]
-            seen += len([c for c in cells if c["state"] == "OCCUPIED"])
-            if seen > total:
+            if modifier==None:
+                if request.get("coverage"):
+                    visible_inspect(pid,p["layout"],cells,request["evidence"],request["coverage"],view)
+                n=collect_page(p,section,view,items)
+                seen+=n
+                used+=n
+                if used>request["maxProbes"]:
+                    fail("SNAPSHOT_ITEM_LIMIT")
+            else:
+                seen += len([c for c in cells if c["state"] == "OCCUPIED"])
+            if total!=None and seen > total:
                 fail("SNAPSHOT_ENDGAME_COUNT_CONFLICT")
-            used += special_items(pid, section, cells, modifier, request["maxProbes"]-used, items, gaps, endgame=view)
-            last = endgame_view(p, counts, view["capturedAt"], group, page)
+            if modifier!=None:
+                used += special_items(pid, section, cells, modifier, request["maxProbes"]-used, items, gaps, endgame=view)
+            last = endgame_view(p, physical, view["capturedAt"], group, page)
             if last["candidates"] != cells:
                 fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
             view = last
             if seen == total:
                 break
+        if total==None and modifier==None and len(report["pages"])==6 and seen>0:
+            total=seen
+            report.update(count=seen,countSource="ENUMERATED")
+        if modifier==None and seen!=total:
+            gaps.append(dict(section=section,row=1,column=group,reason="COUNTER"))
         report["identified"] = len(items)-start
         report["status"] = "COMPLETE" if report["identified"] == total and len(gaps) == missing else "PARTIAL"
-        view = endgame_restore(p, counts, view, entry)
-    view = endgame_restore(p, counts, view, original)
-    last = endgame_view(p, counts, view["capturedAt"], original["group"], original["page"])
+        view = endgame_restore(p, physical, view, entry)
+    view = endgame_restore(p, physical, view, original)
+    last = endgame_view(p, physical, view["capturedAt"], original["group"], original["page"])
     if last["candidates"] != original["candidates"]:
         fail("SNAPSHOT_SECTION_CONTENT_CHANGED")
     final = verify_section(p, section, last["capturedAt"])
@@ -763,13 +1032,36 @@ def main(ctx):
             fail("SNAPSHOT_LAYOUT_CHANGED")
         event("END", page["result"], restored["selected"], used)
         return {"gemPage": page, "processId": pid, "source": "resident-wgc", "elapsedMs": task.elapsed_milliseconds()}
-    character, hud = sheet(pid)
-    event("LOCATE", "HUD_VERIFIED")
-    result = action.call(id="poe2/open-stash", inputs={"expectedProcessId": pid})
-    label = result["label"]
-    if not label or label["capturedAt"][:-1] <= hud["capturedAt"][:-1]:
-        fail("SNAPSHOT_STALE_FRAME")
-    current = settle_entry(fresh(pid, result["opened"], label["verifiedAt"]))
+    visible = ctx.inputs.get("visibleContent")
+    if visible:
+        surface=action.call(id="poe2/stash-page-memory",inputs=dict(
+            surfaceOnly=True,surface="STASH",expectedProcessId=pid))
+        if surface["processId"]!=pid or surface["status"] not in ["SURFACE_VISIBLE","SURFACE_HIDDEN","NO_SIGNATURE"]:
+            fail("SNAPSHOT_SURFACE")
+        # A visible deck has no reliable ordinal or keyboard binding. A hidden
+        # deck alone cannot authorize a HUD click.
+        if surface["status"]=="SURFACE_VISIBLE":
+            current=panel(pid,"STASH")
+        else:
+            current=fresh(pid,action.call(id="poe2/snapshot-panel",inputs=dict(entryPatch=True)))
+            if current.get("stashKind"):
+                fail("SNAPSHOT_STASH_KIND_CHANGED")
+        if surface["status"]=="SURFACE_HIDDEN" and current["panel"]=="STASH":
+            fail("SNAPSHOT_SURFACE_CHANGED")
+        if current["inputMode"] != "KEYBOARD" or current["panel"] not in ["HUD","STASH"]:
+            fail("SNAPSHOT_VISIBLE_ENTRY")
+        hud = current if current["panel"] == "HUD" else None
+    else:
+        character, hud = sheet(pid)
+    if hud:
+        event("LOCATE", "HUD_VERIFIED")
+        result = action.call(id="poe2/open-stash", inputs={"expectedProcessId": pid})
+        label = result["label"]
+        if not label or label["capturedAt"][:-1] <= hud["capturedAt"][:-1]:
+            fail("SNAPSHOT_STALE_FRAME")
+        current = settle_entry(fresh(pid, result["opened"], label["verifiedAt"]))
+    if current["selected"] < 1 or current["selected"] > current["tabCount"]:
+        fail("SNAPSHOT_VISIBLE_SELECTION")
     event("OPEN", current["layout"], current["selected"], current["tabCount"])
     # Start at the nearer end. Always report in the user's list order.
     n = current["tabCount"]
@@ -805,7 +1097,9 @@ def main(ctx):
             if currency:
                 fail("SNAPSHOT_CURRENCY_NOT_UNIQUE")
             currency = index
-        if cp != None:
+        if visible:
+            deliver(page)
+        elif cp != None:
             if "gemOverflow" in page:
                 chunk(index, 0, "restored", dict(verifiedAt=page["verifiedAt"], gemOverflow=page["gemOverflow"]))
             else:
@@ -814,6 +1108,10 @@ def main(ctx):
         fail("SNAPSHOT_WAYSTONES_NOT_FOUND")
     if reverse:
         pages = pages[::-1]
+    if visible:
+        event("END","DELIVERED",current["selected"],probes)
+        return dict(processId=pid,source="VISIBLE_CONTENT",result="DELIVERED",tabCount=n,
+                    delivered=[v["index"] for v in pages],elapsedMs=task.elapsed_milliseconds())
     descriptor = None
     if currency:
         current = navigate(current, currency)

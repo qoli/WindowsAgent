@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 14,
+  "version": 17,
   "title": "List one approved stash item with Ange and return to HUD",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
@@ -8,7 +8,7 @@
   "eventSchema": "event.schema.json",
   "limits": {
     "maxSteps": 2000000,
-    "maxOutputBytes": 4096,
+    "maxOutputBytes": 16384,
     "maxEventBytes": 4096,
     "maxSleepMs": 1200
   },

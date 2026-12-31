@@ -361,7 +361,46 @@ def slot(pixels, x, half):
         return "EMPTY"
     return "UNKNOWN"
 
+# One bounded band of aligned native strips. Vote only on the central 6x6 patches.
+def patch_band(q):
+    layout, start = q["patchLayout"], q["startRow"]
+    if layout == "BACKPACK":
+        xs = [1731,1801,1871,1942,2012,2082,2152,2222,2293,2363,2433,2503]
+        ys = [823,893,963,1033,1103]
+        left = 1692
+    else:
+        pitch = 35 if layout == "QUAD" else 70
+        xs = [23+pitch//2+i*pitch for i in range(840//pitch)]
+        ys = [(215 if layout == "SHOP" else 168)+(pitch+1)//2+i*pitch for i in range(len(xs))]
+        left = 20
+    if start not in [0,6,12,18] or start >= len(ys):
+        job.fail(code="PATCH_RANGE",message="Invalid band")
+    rows = ys[start:start+6]
+    if start % 6:
+        job.fail(code="PATCH_START",message="Misaligned band")
+    expected = [(left,(y-3)//4*4,848,12) for y in rows]
+    boxes = [dict(x=x*3//4,y=y*3//4,w=636,h=9) for x,y,_,_ in expected]
+    pid, stamp, strips = read_strips(boxes,expected)
+    states, confidence = [], []
+    for (_,top,_,_),y,pixels in zip(expected,rows,strips):
+        for x in xs:
+            colour,black = 0,0
+            for j in range(y-top-3,y-top+3):
+                k = j*848+x-left-3
+                for v in pixels[k:k+6]:
+                    r,g,b = v//65536,v//256%256,v%256
+                    if max(r,g,b)-min(r,g,b) >= 24 or r+g+b >= 190:
+                        colour += 1
+                    elif max(r,g,b) <= 32 and r+g+b >= 12:
+                        black += 1
+            states.append("O" if colour >= 26 else "E" if black >= 33 and not colour else "U")
+            confidence.append(max(colour,black))
+    return dict(processId=pid,source="resident-wgc",times=[stamp],patchLayout=layout,
+                startRow=start,states="".join(states),votes=confidence)
+
 def main(ctx):
+    if "patchLayout" in ctx.inputs:
+        return patch_band(ctx.inputs)
     layout = ctx.inputs["layout"]
     currency = layout == "CURRENCY"
     gems = layout in ["GEMS_FIRST_ROW", "GEMS_VISIBLE"]

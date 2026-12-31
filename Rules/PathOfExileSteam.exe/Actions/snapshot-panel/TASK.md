@@ -87,3 +87,7 @@ a broken side rail, no bottom and exactly one matching selector candidate,
 return UNKNOWN with obstructedRow, zero selected and tabCount, and no gemRows.
 This result cannot authorize input or supply grid geometry. All other pinned
 checks remain strict. Each invocation reads one resident WGC frame.
+
+entryPatch=true is an entry-only fallback when the personal deck is
+hidden or unavailable. Require six 6×6 header patches to agree with the
+panel classification. Ambiguous evidence cannot establish a HUD.

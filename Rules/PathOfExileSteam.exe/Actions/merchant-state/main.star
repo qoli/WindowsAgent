@@ -60,7 +60,23 @@ def tab_mean(p,x,y,w,h):
             total+=p[row*108+col]//256%256
     return total//(w*h)
 
-def panel_issue(data):
+def control_contrast(tab):
+    # Memory establishes the shop, not whether its tab is active or dimmed.
+    # Require both sides of the gap at two of three heights in this frame.
+    rows=0
+    for y in [5,15,23]:
+        gap,edge=0,0
+        for j in range(y,y+6):
+            for x in range(6):
+                if tab[j*108+83+x]//256%256<80:
+                    gap+=1
+                if tab[j*108+98+x]//256%256>140:
+                    edge+=1
+        if min(gap,edge)>=24:
+            rows+=1
+    return rows>=2
+
+def panel_issue(data, controls=False):
     # Fixed tabs: active copper, recessed gap, light inactive edge.
     # Below the gap the same frame must have a gold rail over dark trim.
     tab=data[0]
@@ -71,6 +87,8 @@ def panel_issue(data):
     left=tab_mean(tab,68,4,8,24)
     gap=tab_mean(tab,80,4,12,24)
     right=tab_mean(tab,96,4,12,24)
+    if controls and not control_contrast(tab):
+        return "TAB_LAYOUT"
     if gap>80 or left-gap<35 or right-left<50 or right<150:
         return "TAB_LAYOUT"
     if tab_mean(tab,80,33,12,2)-tab_mean(tab,80,36,12,4)<60:
@@ -713,9 +731,9 @@ def context_panel(data):
 def main(ctx):
     a = ctx.inputs
     boxes = [(292,132,108,40),(420,180,48,28),(408,80,72,28),(828,80,20,20)]
-    if a["mode"]=="QUICK_PAGE":
+    if a["mode"] in ["QUICK_PAGE","QUICK_CONTROLS"]:
         r,data=read(boxes+TRAY)
-        valid=panel_issue(data)=="OK" and single_issue(data[1],data[-2:])=="OK"
+        valid=panel_issue(data,a["mode"]=="QUICK_CONTROLS")=="OK" and single_issue(data[1],data[-2:])=="OK"
         return dict(r,state="SHOP" if valid else "UNKNOWN")
     if a["mode"]=="PAGE":
         r,data=read(boxes)

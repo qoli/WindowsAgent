@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 1,
+  "version": 7,
   "title": "Observe one open personal stash page",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",
@@ -15,8 +15,8 @@
   ],
   "eventSchema": "event.schema.json",
   "limits": {
-    "maxSteps": 250000,
-    "maxOutputBytes": 360000,
+    "maxSteps": 850000,
+    "maxOutputBytes": 930000,
     "maxEventBytes": 1024,
     "maxSleepMs": 1
   }

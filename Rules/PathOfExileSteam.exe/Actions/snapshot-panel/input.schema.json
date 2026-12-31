@@ -3,6 +3,7 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "entryPatch": {"const":true},
     "stashKind": {"const":"GUILD"},
     "probeSideRail": {"const": true},
     "gemViewport": {"const": true},
@@ -20,6 +21,7 @@
     }
   },
   "dependentSchemas": {
+    "entryPatch":{"maxProperties":1},
     "stashKind": {"properties":{"verifyLayout":{"enum":["NORMAL","QUAD"]},"gemViewport":false,"probeSideRail":false,"verifyPanel":false}},
     "probeSideRail": {"required": ["gemViewport"]},
     "gemViewport": {

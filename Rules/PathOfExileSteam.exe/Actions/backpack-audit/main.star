@@ -157,4 +157,10 @@ def audit_backpack(args, after=""):
                 items=s["items"],cells=s["cells"],occupancy=occupancy,soleItem=sole,unresolved=gaps)
 
 def main(ctx):
+    if ctx.inputs.get("mode") == "VISIBLE_CONTENT":
+        pid = ctx.inputs["expectedProcessId"]
+        view = action.call(id="poe2/stash-page-read",inputs=dict(expectedProcessId=pid,surface="BACKPACK",details=True))
+        if view["processId"] != pid or view["surface"] != "BACKPACK":
+            fail("VISIBLE_CONTENT_BINDING")
+        return view
     return audit_backpack(ctx.inputs)

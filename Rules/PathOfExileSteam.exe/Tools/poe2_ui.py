@@ -67,7 +67,7 @@ def prepare(request):
     fields(request, ["capture", "actionId", "inputs"])
     action, args = request["actionId"], request["inputs"]
     require(action in PARAMETERS, "UI_ACTION")
-    optional = {"poe2/merchant-review": ("height",), "poe2/cancel-merchant-editor": ("menuOpen",)}
+    optional = {"poe2/merchant-route": ("visibleContent",), "poe2/merchant-review": ("height",), "poe2/cancel-merchant-editor": ("menuOpen",)}
     fields(args, PARAMETERS[action], optional.get(action, ()))
     if action == "poe2/merchant-review":
         t = args["target"]
@@ -102,6 +102,8 @@ def prepare(request):
             require(number(args["section"], 1, limit), "UI_SECTION")
     if action == "poe2/merchant-route":
         require(args["mode"] in ("STASH", "SHOP", "MANAGE", "CHECK_HUD"), "UI_MERCHANT_ROUTE")
+        if "visibleContent" in args:
+            require(args["visibleContent"] is True and args["mode"] != "CHECK_HUD", "UI_MERCHANT_VISIBLE")
     if action == "poe2/cancel-merchant-editor":
         require(number(args["height"], 1, 4), "UI_MERCHANT_SIZE")
         menu = args.get("menuOpen", False)

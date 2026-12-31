@@ -108,9 +108,18 @@ def interact(s,kind,i,previous,phase):
             fail("MERCHANT_ROUTE_CLICK_RECEIPT")
         emit(s,"INTERACT_SENT",dict(x=px,y=py))
 
+def surface_ready(s,kind):
+    if not s["memory"]:
+        return True
+    r=action.call(id="poe2/stash-page-memory",inputs=dict(
+        surfaceOnly=True,surface=kind,expectedProcessId=s["pid"]))
+    if r["processId"]!=s["pid"] or r["status"] not in ["SURFACE_VISIBLE","SURFACE_HIDDEN"]:
+        fail("MERCHANT_ROUTE_MEMORY")
+    return r["status"]=="SURFACE_VISIBLE"
+
 def main(ctx):
     mode=ctx.inputs["mode"]
-    s=dict(pid=ctx.inputs["expectedProcessId"],at="")
+    s=dict(pid=ctx.inputs["expectedProcessId"],at="",memory=ctx.inputs.get("visibleContent",False))
     if mode=="CHECK_HUD":
         sample=probe(s,"CHECK")
         d=dialogue(s)
@@ -147,9 +156,12 @@ def main(ctx):
     if mode=="STASH":
         started=task.elapsed_milliseconds()
         splits,inventory=0,0
+        p=None
         action.call(id="poe2/stash-move",inputs=dict(expectedProcessId=s["pid"],x=440,y=1136))
         for i in range(8):
             task.sleep(milliseconds=300 if i==0 else 400)
+            if not surface_ready(s,"STASH"):
+                continue
             p=observe(s,attempt=i+1,started=started)
             if p["panel"]=="STASH":
                 break
@@ -163,7 +175,7 @@ def main(ctx):
                 inventory+=1
             if inventory>1 or splits>2:
                 fail("MERCHANT_ROUTE_PANEL")
-        if p["panel"]!="STASH" or p["selected"]<1 or p["selected"]>p["tabCount"]:
+        if not p or p["panel"]!="STASH" or p["selected"]<1 or p["selected"]>p["tabCount"]:
             fail("MERCHANT_ROUTE_NO_STASH")
         selected,count=p["selected"],p["tabCount"]
     else:
@@ -180,8 +192,12 @@ def main(ctx):
         label=dialog
         emit(s,"LOCATED",label)
         interact(s,"DIALOGUE",dialog["band"],dialog,"MANAGE_PENDING")
+        r=None
         for attempt in range(3):
             task.sleep(milliseconds=250)
+            if not surface_ready(s,"SHOP"):
+                r=None
+                continue
             r=context(s)
             sample=dict(phase="SHOP_PROBE",attempt=attempt+1,capturedAt=s["at"],elapsedMs=task.elapsed_milliseconds(),
                         state=r["state"],panel=r["panel"],inputMode=r["inputMode"])
@@ -190,6 +206,8 @@ def main(ctx):
             stream.emit(type="action.poe2.merchant-route",payload=sample)
             if r["state"]!="UNKNOWN":
                 break
+        if not r:
+            fail("MERCHANT_ROUTE_SHOP_HIDDEN")
         if r["state"]!="SHOP" or r["panel"]!="INVENTORY" or r["inputMode"]!="KEYBOARD":
             fail("MERCHANT_ROUTE_NO_SHOP state=%s panel=%s inputMode=%s shopReason=%s" % (r["state"],r["panel"],r["inputMode"],r.get("life",{}).get("shopReason","UNKNOWN")))
         selected,count=1,1

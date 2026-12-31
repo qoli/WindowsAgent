@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 1,
+  "version": 18,
   "title": "Read the visible QUAD item container",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",
@@ -21,14 +21,14 @@
         "resolveRip",
         "readBatch"
       ],
-      "maxCalls": 128,
+      "maxCalls": 512,
       "maxBytesRead": 315621376
     }
   },
   "limits": {
-    "wallTimeMs": 10000,
-    "maxSteps": 9500000,
-    "maxResultBytes": 350000,
+    "wallTimeMs": 18000,
+    "maxSteps": 42000000,
+    "maxResultBytes": 920000,
     "maxLogBytes": 512
   }
 }

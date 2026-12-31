@@ -56,7 +56,94 @@ def bag_single_issue(cells,area):
 
 # End shared backpack evidence.
 
+def quick_grid(s,source,positioned=False):
+    deadline()
+    target=s["plan"]["item"]
+    args=dict(expectedProcessId=s["pid"],surface="BACKPACK")
+    if "memoryIdentity" in target:
+        args["details"]=True
+    # The final hover already owns the target. One new memory observation
+    # contains the complete bag and its tooltip together within the click window.
+    recheck=positioned and source and s.get("tipBag")!=None
+    if recheck:
+        point=dict(row=target["inventoryRow"],column=target["inventoryColumn"])
+        observed=action.call(id="poe2/stash-page-memory",inputs=dict(args,inspectAt=point))
+        if observed["processId"]!=s["pid"] or observed["status"]!="PARTIAL_ITEMS":
+            fail("LIST_TIP_BINDING")
+        if {(it["row"],it["column"]):it for it in observed["items"]}!=s["tipBag"]:
+            fail("LIST_MEMORY_IDENTITY")
+        g=dict(observed,surface="BACKPACK",source="process-memory",geometry="12x5")
+    else:
+        g=action.call(id="poe2/stash-page-read",inputs=args)
+    deadline()
+    if g["processId"]!=s["pid"] or g["surface"]!="BACKPACK":
+        fail("LIST_BAG_BINDING")
+    s["memoryShape"]=False
+    if g["source"]=="resident-wgc" and g["status"]=="OCCUPANCY_ONLY":
+        if "memoryIdentity" in target and (source or g["states"]!="E"*60):
+            fail("LIST_MEMORY_MISSING")
+        fresh(s,g["processId"],g["before"])
+        fresh(s,g["processId"],g["times"][0])
+        fresh(s,g["processId"],g["after"])
+        if len(g["states"])!=60 or len(g["times"])!=1 or (not source and "U" in g["states"]):
+            fail("LIST_BAG_UNCERTAIN")
+        return [{"E":"EMPTY","O":"OCCUPIED","U":"UNKNOWN"}[v] for v in g["states"].elems()]
+    if g["source"]!="process-memory" or g["status"]!="PARTIAL_ITEMS" or g["geometry"]!="12x5" or not g["items"]:
+        fail("LIST_BAG_UNCERTAIN")
+    cells=["EMPTY"]*60
+    target=s["plan"]["item"]
+    for it in g["items"]:
+        r,c,w,h=it["row"],it["column"],it["width"],it["height"]
+        if r<1 or c<1 or w<1 or h<1 or r+h>6 or c+w>13:
+            fail("LIST_SHAPE")
+        for y in range(r-1,r-1+h):
+            for x in range(c-1,c-1+w):
+                if cells[y*12+x]!="EMPTY":
+                    fail("LIST_SHAPE")
+                cells[y*12+x]="OCCUPIED"
+        if (r,c,w,h)==(target["inventoryRow"],target["inventoryColumn"],target["width"],target["height"]):
+            s["memoryShape"]=True
+    if "memoryIdentity" in target:
+        identity=target["memoryIdentity"]
+        full=dict(identity,width=target["width"],height=target["height"])
+        r,c=target["inventoryRow"],target["inventoryColumn"]
+        raw={(it["row"],it["column"]):it for it in g["items"]}
+        candidate=raw.get((r,c))
+        if (source and not recheck and candidate and candidate["identification"]=="UNKNOWN" and
+            identity["identification"]=="IDENTIFIED" and s["memoryShape"]):
+            if not positioned:
+                action.call(id="poe2/inventory-move",inputs=pointer(s,X[c-1],Y[r-1]))
+                task.sleep(milliseconds=310)
+            obs=action.call(id="poe2/stash-page-memory",inputs=dict(args,inspectAt=dict(row=r,column=c)))
+            if obs["processId"]!=s["pid"] or obs["status"]!="PARTIAL_ITEMS":
+                fail("LIST_TIP_BINDING")
+            now={(it["row"],it["column"]):it for it in obs["items"]}
+            if (len(now)!=len(obs["items"]) or len(now)!=len(raw) or (r,c) not in now or
+                any([now.get(k)!=v for k,v in raw.items() if k!=(r,c)]) or
+                any([now[(r,c)].get(k)!=v for k,v in candidate.items() if k not in ["missing","identification"]])):
+                fail("LIST_TIP_CHANGED")
+            g=obs
+            s["tipBag"]=now
+            if not positioned:
+                park(s)
+        if source and any([k!=(r,c) and it["identification"]=="UNKNOWN" and
+                identity["identification"]=="IDENTIFIED" and it.get("metadataKey")==full["metadataKey"] and
+                all([full.get(key)==v for key,v in it.items() if key not in ["row","column","missing","identification"]])
+                for k,it in raw.items()]):
+            fail("LIST_MEMORY_AMBIGUOUS")
+        matches=[(it["row"],it["column"]) for it in g["items"] if
+                 {k:v for k,v in it.items() if k not in ["row","column","missing"]}==full]
+        expected=[(target["inventoryRow"],target["inventoryColumn"])] if source else []
+        if matches!=expected or (identity["identification"]=="UNKNOWN" and
+                                 any([k in identity for k in ["rarity","itemLevel","affixes"]])):
+            fail("LIST_MEMORY_IDENTITY")
+    if source and not s["memoryShape"]:
+        fail("LIST_SHAPE")
+    return cells
+
 def grid(s,source=False):
+    if s["quick"]:
+        return quick_grid(s,source)
     args=dict(expectedProcessId=s["pid"],layout="KEYBOARD_FRAME",after=s["at"])
     g=action.call(id="poe2/inventory-grid",inputs=args)
     if g["source"]!="resident-wgc" or len(g["times"])!=1 or len(g["cells"])!=60 or (not source and "UNKNOWN" in g["cells"]):
@@ -67,7 +154,7 @@ def grid(s,source=False):
 
 def measure(s,mode):
     if mode=="PAGE":
-        args=dict(mode="QUICK_PAGE" if s["quick"] else "PAGE")
+        args=dict(mode="QUICK_CONTROLS" if "memoryIdentity" in s["plan"]["item"] else "QUICK_PAGE" if s["quick"] else "PAGE")
     elif s["quick"]:
         args=dict(mode="QUICK_"+mode,height=s["h"])
         if mode in ["BIND","BIND_NUMBER"]:
@@ -99,6 +186,12 @@ def state(s,mode,expected):
         fail("LIST_"+mode+"_EXPECTED_"+expected+"_GOT_"+actual)
 
 def destination(s):
+    if "memoryIdentity" in s["plan"]["item"]:
+        view=action.call(id="poe2/stash-page-memory",inputs=dict(
+            expectedProcessId=s["pid"],surface="SHOP",surfaceOnly=True))
+        if view["processId"]!=s["pid"] or view["status"]!="SURFACE_VISIBLE":
+            fail("LIST_MEMORY_SURFACE")
+        # Neither the exclusive tray nor editor occlusion is encoded by visibility.
     if s["quick"]:
         state(s,"PAGE","SHOP")
     else:
@@ -280,7 +373,44 @@ def verified_content(source):
             len(groups)>=2 and len(groups)<16 and len([v for group in groups for v in group])<48 and
             not any([line.startswith(("Note:","備註:")) for group in groups for line in group]))
 
+def visible_identity(items):
+    return {(i["row"],i["column"]):{k:v for k,v in i.items() if k not in ["price","corrupted","name","missing"]} for i in items}
+
+def visible_shop(pid,prices):
+    args=dict(expectedProcessId=pid,surface="SHOP",details=True)
+    view=action.call(id="poe2/stash-page-read",inputs=args)
+    if view["processId"]!=pid or view.get("surface")!="SHOP":
+        fail("VISIBLE_CONTENT_BINDING")
+    if not prices or view["source"]!="process-memory":
+        return view
+    # The shop's asking price only becomes visible in its own tooltip.
+    # Never read through an inactive tooltip, click, or copy an item.
+    baseline=visible_identity(view["items"])
+    if len(baseline)!=len(view["items"]):
+        fail("VISIBLE_SHOP_DUPLICATE")
+    s=dict(pid=pid)
+    view=dict(view,items=[dict(item) for item in view["items"]])
+    for item in view["items"]:
+        if item.get("price"):
+            continue
+        if task.elapsed_milliseconds()>52000:
+            break
+        r,c=item["row"],item["column"]
+        action.call(id="poe2/merchant-move",inputs=pointer(s,58+70*(c-1),250+70*(r-1)))
+        task.sleep(milliseconds=310)
+        current=action.call(id="poe2/stash-page-memory",inputs=dict(args,quoteAt=dict(row=r,column=c)))
+        if (current["processId"]!=pid or
+            current["status"]!="PARTIAL_ITEMS" or visible_identity(current["items"])!=baseline):
+            fail("VISIBLE_SHOP_CHANGED")
+        for observed in current["items"]:
+            if observed["row"]==r and observed["column"]==c:
+                item.update(observed)
+    park(s)
+    return view
+
 def main(ctx):
+    if ctx.inputs.get("mode") == "VISIBLE_CONTENT":
+        return visible_shop(ctx.inputs["expectedProcessId"],ctx.inputs.get("readPrices",False))
     a=ctx.inputs
     ref="inlineAuditAt" if "inlineAuditAt" in a else "auditInvocationId"
     quick=a["mode"]=="QUICK"
@@ -347,15 +477,24 @@ def main(ctx):
     start=task.elapsed_milliseconds()
     action.call(id="poe2/inventory-move",inputs=pos)
     task.sleep(milliseconds=200)
-    box=action.call(id="poe2/stash-footprint",inputs=dict(layout="BACKPACK",row=row+1,column=col+1,checkOrigin=True))
-    fresh(s,box["processId"],box["capturedAt"])
-    if (box["width"],box["height"])!=(w,h):
-        fail("LIST_SHAPE")
-    source=action.call(id="poe2/gear-copy",inputs=dict(pos,modifier=a["modifier"]))
-    if source["status"]!="FRESH" or source["fingerprint"]!=item["fingerprint"]:
-        fail("LIST_SOURCE_CHANGED")
-    if not verified_content(source):
-        fail("LIST_UNSUPPORTED_ITEM")
+    if not s.get("memoryShape",False):
+        box=action.call(id="poe2/stash-footprint",inputs=dict(layout="BACKPACK",row=row+1,column=col+1,checkOrigin=True))
+        fresh(s,box["processId"],box["capturedAt"])
+        if (box["width"],box["height"])!=(w,h):
+            fail("LIST_SHAPE")
+    if "memoryIdentity" in item:
+        if not quick or not s.get("memoryShape"):
+            fail("LIST_MEMORY_SCOPE")
+        grid_now=quick_grid(s,True,True)
+        if grid_now!=before:
+            fail("LIST_MEMORY_CHANGED")
+        source=None
+    else:
+        source=action.call(id="poe2/gear-copy",inputs=dict(pos,modifier=a["modifier"]))
+        if source["status"]!="FRESH" or source["fingerprint"]!=item["fingerprint"]:
+            fail("LIST_SOURCE_CHANGED")
+        if not verified_content(source):
+            fail("LIST_UNSUPPORTED_ITEM")
     action.clear_on_failure()
     if quick:
         pending(s,"QUICK_CLICK_PENDING",start)
