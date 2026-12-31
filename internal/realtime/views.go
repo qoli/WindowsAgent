@@ -33,7 +33,7 @@ func parseView(spec string, w, h int) (view, error) {
 type questionFunc func(Stage, string, *image.Rectangle) (string, error)
 
 func (s *Session) choose(t *Turn, ask questionFunc, boundary func(Stage) error) (string, error) {
-	prompt, err := s.decisionPrompt(t.Reading, zoomPolicy)
+	prompt, err := s.decisionPrompt(t.Reading, zoomPolicy+gridPolicy)
 	if err != nil {
 		return "", err
 	}
@@ -42,6 +42,20 @@ func (s *Session) choose(t *Turn, ask questionFunc, boundary func(Stage) error) 
 		return "", err
 	}
 	verb, spec, _ := strings.Cut(answer, " ")
+	if strings.EqualFold(verb, "GRID") {
+		t.Grid, err = parseGrid(spec, t.Sample.Width, t.Sample.Height)
+		if err != nil {
+			return "", err
+		}
+		if err = t.Grid.read(t, ask, boundary); err != nil {
+			return "", err
+		}
+		prompt, err = s.decisionPrompt(t.Reading, cellPolicy)
+		if err != nil {
+			return "", err
+		}
+		return ask(Decide, prompt, nil)
+	}
 	if !strings.EqualFold(verb, "ZOOM") {
 		return answer, nil
 	}

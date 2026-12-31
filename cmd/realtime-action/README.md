@@ -459,3 +459,18 @@ Separate up to eight views with semicolons in one request, for example
 `ZOOM 0,0 300,400 read left label; 700,0 999,400 read right label`.
 All regions are validated first. A revoked pin or failed branch prevents
 a decision from partial results. The decision sees each numbered answer.
+
+### Regular grids
+
+Qwen4 may instead ask `GRID 0,0 959,959 12x12 read the color or empty`.
+The dimensions are rows × columns, up to 144 cells, at least one native
+pixel per axis per cell. The session partitions the selected rectangle
+without gaps. Identical shapes and SHA-256 pixel digests share a reading
+only within this request. The journal maps each cell to its inference
+branch. Distinct tiles require separate model calls and can be expensive.
+
+Qwen4 receives row-major labels and can use `CELL 1,2` as a target
+in that decision, including both ends of a drag. Rows start at 1 at the
+top, columns at 1 on the left. Cell centers bypass free-form localization
+and refinement. Both native points still require the usual input grants.
+No cell address survives as an executable reference on another turn.

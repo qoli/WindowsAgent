@@ -95,6 +95,7 @@ type TokenBudget struct {
 }
 
 type Turn struct {
+	Grid              *gridView     `json:"grid,omitempty"`
 	InspectionSkipped string        `json:"inspectionSkipped,omitempty"`
 	CoarseTo          *Point        `json:"coarseTo,omitempty"`
 	Coarse            *Point        `json:"coarse,omitempty"`
@@ -387,7 +388,20 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if t.Op == Drag {
 			ends = append(ends, endpoint{t.Destination, &t.To, &t.CoarseTo})
 		}
+		refinable := make([]endpoint, 0, len(ends))
 		for _, end := range ends {
+			pt, cell, e := t.Grid.resolve(end.target)
+			if e != nil {
+				return t, e
+			}
+			if cell {
+				*end.point = pt
+				if err = boundary(Locate); err != nil {
+					return t, err
+				}
+				continue
+			}
+			refinable = append(refinable, end)
 			coords, e := ask(Locate, locatePrompt(end.target), nil)
 			if e != nil {
 				return t, e
@@ -400,7 +414,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			}
 		}
 		if s.detail {
-			for _, end := range ends {
+			for _, end := range refinable {
 				coarse := *end.point
 				*end.coarse = &coarse
 				r := detailRect(coarse, p.Width, p.Height)
