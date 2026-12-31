@@ -317,6 +317,14 @@ func TestEpisodeRecoversAfterUnsentProposals(t *testing.T) {
 	}
 }
 
+func TestObservationDoesNotRequireWindowsInputIdentity(t *testing.T) {
+	e, f, h := episodeFixture(t, "menu", "HANDOFF")
+	f.identity = func(p *evidencereader.Sample) { p.ForegroundPath = "not a Windows path" }
+	if err := e.run(context.Background()); err != nil || len(f.prompts) != 2 || h.calls != 0 {
+		t.Fatal(err, e.result)
+	}
+}
+
 func TestNoDecisionQuota(t *testing.T) {
 	e, _, _ := episodeFixture(t, "pending", "WAIT", "ready", "DONE")
 	e.config.Limits.Decisions = 0
@@ -451,7 +459,6 @@ func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
 	if err := e.config.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	b := bindings{scope: e.config.Scope}
 	f.identity = func(p *evidencereader.Sample) {
 		switch f.barriers {
 		case 0:
@@ -462,9 +469,7 @@ func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
 			p.Source.PID = 101
 			p.Source.Epoch = 5
 		}
-		if err := b.observe(p.Header); err != nil {
-			t.Fatal(err)
-		}
+
 	}
 	if err := e.run(context.Background()); err != nil || e.result.End != "model_done" || e.result.Receipts != 5 || h.calls != 5 || e.result.Decisions != 7 || e.result.Proof.Verdict != "YES" {
 		t.Fatal(err, e.result)

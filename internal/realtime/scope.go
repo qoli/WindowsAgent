@@ -3,11 +3,9 @@ package realtime
 import (
 	"errors"
 	"slices"
-	"strings"
 
 	"github.com/qoli/WindowsAgent/internal/evidencepull"
 	"github.com/qoli/WindowsAgent/internal/foreground"
-	"github.com/qoli/WindowsAgent/internal/ruleinventory"
 	"github.com/qoli/WindowsAgent/internal/videocapture"
 	"github.com/qoli/WindowsAgent/internal/windowsinput"
 )
@@ -103,19 +101,15 @@ func identity(h evidencepull.Header) foreground.Identity {
 	return foreground.Identity{ProcessID: h.Source.PID, ExecutableName: h.ForegroundExecutable, ExecutablePath: h.ForegroundPath}
 }
 
-type bindings struct{ scope Scope }
-
-func (b *bindings) observe(h evidencepull.Header) error {
+// Reader.Next already validates the frame and Rule metadata. Validate
+// Windows identity only for a proposal about to use the host adapter.
+func inputBinding(h evidencepull.Header) error {
 	s := h.Source
-	if s == nil || s.Epoch == 0 || identity(h).Validate() != nil || s.RuleError != "" || h.ForegroundError != "" {
+	if s == nil || s.Epoch == 0 || identity(h).Validate() != nil || h.ForegroundError != "" {
 		return ErrBinding
 	}
 	if h.Width < 1 || h.Height < 1 || h.Width > videocapture.MaxNativePixels/h.Height || s.Monitor == "" {
 		return ErrDisplay
-	}
-	if !(s.RuleStatus == "unmatched" && s.RuleID == "" && s.Generation == "" ||
-		s.RuleStatus == "matched" && strings.EqualFold(s.RuleID, h.ForegroundExecutable) && ruleinventory.ValidHash(s.Generation)) {
-		return ErrBinding
 	}
 	return nil
 }

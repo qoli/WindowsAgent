@@ -50,38 +50,36 @@ func TestScopeRejectsAmbiguousGrants(t *testing.T) {
 }
 
 func TestBindingsObserveScreenAcrossProcesses(t *testing.T) {
-	c := fixtureConfig()
-	b := bindings{scope: c.Scope}
 	first := fixtureSample(1, 1, nil)
 	next := fixtureSample(2, 2, nil)
 	next.ForegroundExecutable, next.ForegroundPath = "Other.exe", `C:\Other.exe`
 	next.Source.PID = 99
 	next.Source.RuleStatus, next.Source.RuleID, next.Source.Generation = "matched", "Other.exe", strings.Repeat("a", 64)
-	if b.observe(next.Header) != nil {
+	if inputBinding(next.Header) != nil {
 		t.Fatal("rejected authorized start")
 	}
-	if b.observe(first.Header) != nil || b.observe(next.Header) != nil {
+	if inputBinding(first.Header) != nil || inputBinding(next.Header) != nil {
 		t.Fatal("authorized crossing rejected")
 	}
 	again := fixtureSample(3, 3, nil)
-	if b.observe(again.Header) != nil {
+	if inputBinding(again.Header) != nil {
 		t.Fatal("cannot return to original application")
 	}
 	again.Source.PID = 12
-	if b.observe(again.Header) != nil {
+	if inputBinding(again.Header) != nil {
 		t.Fatal("rejected new PID")
 	}
 	next.Source.Generation = strings.Repeat("b", 64)
-	if b.observe(next.Header) != nil {
+	if inputBinding(next.Header) != nil {
 		t.Fatal("failed to rebind generation")
 	}
 	next.Source.Monitor = "another"
 	next.Width = 300
-	if b.observe(next.Header) != nil {
+	if inputBinding(next.Header) != nil {
 		t.Fatal("display change suppressed observation")
 	}
 	first.ForegroundExecutable, first.ForegroundPath = "Unknown.exe", `C:\Unknown.exe`
-	if b.observe(first.Header) != nil {
+	if inputBinding(first.Header) != nil {
 		t.Fatal("blocked intermediate application")
 	}
 }
@@ -169,46 +167,40 @@ func TestGuardIdentitySurvivesDiagnosticOnlyDrift(t *testing.T) {
 
 func TestRestartRebindsWithoutRetargetingProposal(t *testing.T) {
 	for _, viaOther := range []bool{false, true} {
-		c := fixtureConfig()
-		b := bindings{scope: c.Scope}
 		old := fixtureSample(1, 1, make(chan struct{}))
-		if err := b.observe(old.Header); err != nil {
+		if err := inputBinding(old.Header); err != nil {
 			t.Fatal(err)
 		}
 		if viaOther {
 			other := fixtureSample(2, 2, nil)
 			other.ForegroundExecutable, other.ForegroundPath, other.Source.PID = "Other.exe", `C:\Other.exe`, 99
-			if err := b.observe(other.Header); err != nil {
+			if err := inputBinding(other.Header); err != nil {
 				t.Fatal(err)
 			}
 		}
 		fresh := fixtureSample(3, 3, make(chan struct{}))
 		fresh.Source.PID = 123
-		if err := b.observe(fresh.Header); err != nil {
+		if err := inputBinding(fresh.Header); err != nil {
 			t.Fatalf("restart viaOther=%t: %v", viaOther, err)
 		}
 		if compareBinding(old, fresh) != ErrSuperseded {
 			t.Fatal("old proposal survived restart")
 		}
 		fresh.ForegroundPath = `C:\Elsewhere\Fixture.exe`
-		if b.observe(fresh.Header) != nil {
+		if inputBinding(fresh.Header) != nil {
 			t.Fatal("implicitly pinned path")
 		}
 	}
 }
 
 func TestFullScreenDisplayRebind(t *testing.T) {
-	b := bindings{scope: fixtureConfig().Scope}
-	b.scope.Region = nil
-	b.scope.Motion = nil
-	b.scope.FullScreen = true
 	p := fixtureSample(1, 1, nil)
-	if b.observe(p.Header) != nil {
+	if inputBinding(p.Header) != nil {
 		t.Fatal("initial")
 	}
 	p.Width += 100
 	p.Source.HDR = !p.Source.HDR
-	if b.observe(p.Header) != nil {
+	if inputBinding(p.Header) != nil {
 		t.Fatal("full screen coordinates should rebind")
 	}
 }

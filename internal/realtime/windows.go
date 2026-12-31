@@ -346,7 +346,10 @@ func decodePointer(b []byte, h evidencepull.Header, req pointeraction.DirectClic
 }
 
 func (w *Windows) Preflight(ctx context.Context, h evidencepull.Header, op Operation) error {
-	if !op.input() || h.Source == nil {
+	if err := inputBinding(h); err != nil {
+		return err
+	}
+	if !op.input() {
 		return ErrStatus
 	}
 	// These are host-owned literal inputs, not installed Rule Actions.

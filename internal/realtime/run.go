@@ -137,11 +137,7 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 	if err = j.Record("attached", r.Lease()); err != nil {
 		return err
 	}
-	bindings := bindings{scope: cfg.Scope}
 	validate := func(ctx context.Context, h evidencepull.Header) error {
-		if err := bindings.observe(h); err != nil {
-			return err
-		}
 		return j.Record("bound", h)
 	}
 	pull := evidencereader.Options{Fresh: true, WaitMS: 200, MaxAgeMS: cfg.Limits.MaxAgeMS}
