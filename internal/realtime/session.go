@@ -128,6 +128,7 @@ type Boundary func(context.Context, Stage, *evidencereader.Sample, Proposal) err
 // One owner advances the session. Input execution is asynchronous and
 // there is no queue of decisions or tool requests.
 type Session struct {
+	gridEnabled bool // Experimental only. No live entry point enables batch inference.
 	feedback    string
 	progress    Progress
 	detail      bool

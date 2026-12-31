@@ -9,6 +9,7 @@ import (
 func TestGridNativeCells(t *testing.T) {
 	e, m, _ := episodeFixture(t, "GRID 0,0 959,959 12x12 color", "blue", "empty", "DRAG CELL 1,1 | CELL 12,12")
 	m.pixels[4*499*1000] = 0
+	e.session.gridEnabled = true
 	e.session.detail = true
 	tr, err := e.session.Next(context.Background(), allowBoundary)
 	if err != nil || tr.Point != (Point{40, 20}) || tr.To != (Point{920, 460}) || len(tr.Grid.Branches) != 144 || len(tr.Branches) != 4 || !strings.Contains(m.prompts[3], "blue") || strings.Count(tr.Reading, "empty") != 143 {
@@ -30,5 +31,20 @@ func TestGridRejectsBadAddress(t *testing.T) {
 	s, _ := fixtureSession(t, "CLICK CELL 1,1")
 	if _, err := s.Next(context.Background(), allowBoundary); err != ErrPoint {
 		t.Fatal(err)
+	}
+}
+
+func TestLiveGridDisabled(t *testing.T) {
+	for _, command := range []string{"GRID 9,117 337,699 12x12 question", "grid 0,0 999,999 1x1 color", "DRAG CELL 1,2 | CELL 9,8"} {
+		e, m, h := episodeFixture(t, command, "HANDOFF")
+		e.config.Scope = DesktopScope()
+		if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.ByStage[Zoom].Requests != 0 || len(m.prompts) != 2 || e.result.End != "handoff" {
+			t.Fatal(command, err, e.result)
+		}
+		for _, p := range m.prompts {
+			if strings.Contains(p, gridPolicy) || strings.Contains(p, cellPolicy) {
+				t.Fatal("disabled tool advertised")
+			}
+		}
 	}
 }

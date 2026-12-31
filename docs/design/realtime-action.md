@@ -20,7 +20,7 @@ historical experiments. They are neither dependencies nor fallback options.
   Guide authoring grants no permission to operate a live surface.
 - **Qwen4** chooses one operation directly from the current unmarked screen,
   the goal, the entire guide and available execution history. It can request
-  a grid or magnified views before committing to an action. For a click it
+  magnified views before committing to an action. For a click it
   locates the target from its own description and the latest screen. It checks
   effects and decides when to stop.
 - **The Harness** captures frames, checks authorization and freshness,
@@ -52,7 +52,7 @@ Test the production episode path with these independent oracles:
 | Same pixels at a higher sequence, or unrelated motion | Make progress and use the newest published image for the next request |
 | Change evidence between a crop and a decision or before dispatch | No stale tool results or old input, replan on the new state |
 | Loading completes while handing off | Reconsider on the changed screen |
-| Ask for a grid, another view and then an operation | Full guide at each decision, no hidden choice or arbitrary view count |
+| Ask for a crop, another view and then an operation | Full guide at each decision, no hidden choice or arbitrary view count |
 | Wrong placement, delay or missing effect | Model sees the delivered endpoints and new screen, can correct, wait or hand off |
 | Change foreground A to B to A, STOP, uncertain write | Revoke stale work, respect cancellation, never replay uncertain input |
 | Claim success | Independent fresh proof followed by goal assessment |
@@ -116,8 +116,7 @@ image history.
 The [Go session](../../internal/realtime/session.go) has one owner, one
 immutable goal and guide, and one independently understandable proof
 condition. Every decision receives the full guide including its first line.
-Qwen4 may request successive ZOOM and GRID observations. The latest grid
-defines CELL references. Qwen4 can also use normalized AT points or
+Qwen4 may request successive ZOOM observations. GRID and CELL are disabled. Qwen4 can also use normalized AT points or
 describe a target. DETAIL requests refinement of descriptions and a
 fresh effect check. A drag with DETAIL compares the same two regions
 before and after delivery. Direct targets retain their original positions.
@@ -217,7 +216,7 @@ start, first question, same-frame branches and fresh proof timings separate.
 The Go CLI supports ordinary and modified left and right clicks, pointer-only moves, single left-button drags, physical key presses, ordered
 chords, time-bounded holds, Unicode text, waiting, completion and handoff.
 See the [operation grammar and grants](../../cmd/realtime-action/README.md#explicit-input-authorization).
-Qwen4 can read native regions or regular grids before deciding and
+Qwen4 can read native regions before deciding and
 retain its own guide progress across windows within an episode.
 A delivered DETAIL drag schedules a fresh comparison at both endpoints.
 Cross-turn key leases and persistent task memory remain open.

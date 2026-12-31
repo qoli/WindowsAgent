@@ -36,8 +36,11 @@ func (s *Session) choose(t *Turn, ask questionFunc, boundary func(Stage) error) 
 	var grid string
 	observations := t.Reading
 	for {
-		tools := zoomPolicy + gridPolicy
-		if t.Grid != nil {
+		tools := zoomPolicy
+		if s.gridEnabled {
+			tools += gridPolicy
+		}
+		if s.gridEnabled && t.Grid != nil {
 			tools += cellPolicy
 		}
 		t.Reading = observations + grid
@@ -56,6 +59,9 @@ func (s *Session) choose(t *Turn, ask questionFunc, boundary func(Stage) error) 
 		spec := strings.TrimSpace(answer[i:])
 		switch strings.ToUpper(answer[:i]) {
 		case "GRID":
+			if !s.gridEnabled {
+				return "", ErrOutput
+			}
 			t.Grid, err = parseGrid(spec, t.Sample.Width, t.Sample.Height)
 			if err != nil {
 				return "", err

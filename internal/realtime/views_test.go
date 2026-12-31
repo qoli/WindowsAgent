@@ -58,6 +58,7 @@ func TestChainNativeQueries(t *testing.T) {
 		t.Fatal(err)
 	}
 	e, m, _ := episodeFixture(t, "GRID 0,0 999,999 1x1 icon", "star", "ZOOM "+strings.Repeat("0,0 1,1 x;", 8)+"0,0 1,1 x")
+	e.session.gridEnabled = true
 	for range 9 {
 		m.answers = append(m.answers, "blue")
 	}

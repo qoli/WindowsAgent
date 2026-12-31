@@ -41,7 +41,7 @@ The minimal document needs only the task.
 
 Each decision uses the latest screenshot, the complete guide (including
 the first line) and available execution history. Newlines preserve formatting.
-There is no mandatory read request. Qwen4 may request ZOOM or GRID before
+There is no mandatory read request. Qwen4 may request ZOOM before
 choosing an action. Live inference uses the
 native token context, including the image and output allowance.
 The offline check cannot predict the size of a
@@ -111,10 +111,9 @@ Qwen4 can prefix a pointer command with `DETAIL` to request magnified
 localization and post-receipt observation. The `--pointer-detail` flag
 suggests this option for small ambiguous targets. A description uses
 full-screen localization and, with DETAIL, a native crop up to 640×360.
-A direct `AT x,y` target uses 0–999 normalized coordinates. A `CELL row,col`
-target uses the latest model-selected grid. Direct targets bypass refinement.
+A direct `AT x,y` target uses 0–999 normalized coordinates. Direct targets bypass refinement.
 
-`DETAIL DRAG CELL 1,2 | CELL 3,4` requests checks of both endpoints before
+`DETAIL DRAG blue tile | empty slot` requests checks of both endpoints before
 and after the gesture. The decision receives both observations alongside
 the latest full image. Only the model evaluates the effect. Regular
 `DRAG` uses the normal receipt and fresh full-screen decision.
@@ -459,22 +458,9 @@ Separate views with semicolons in one request, for example
 All regions are validated first. A revoked pin or failed branch prevents
 a decision from partial results. The decision sees each numbered answer.
 
-### Regular grids
-
-Qwen4 may instead ask `GRID 0,0 959,959 12x12 read the color or empty`.
-The dimensions are rows × columns, with at least one native
-pixel per axis per cell. The session partitions the selected rectangle
-without gaps. Identical shapes and SHA-256 pixel digests share a reading
-only within this request. The journal maps each cell to its inference
-branch. Distinct tiles require separate model calls and can be expensive.
-
-Qwen4 receives row-major labels and can use `CELL 1,2` as a target
-in that decision, including both ends of a drag. Rows start at 1 at the
-top, columns at 1 on the left. Cell centers bypass free-form localization
-and refinement. Both native points still require the usual input grants.
-No cell address survives as an executable reference on another turn.
-
-A new GRID replaces the prior grid. HANDOFF may include a reason.
+Batch GRID and its CELL references are disabled. Use ZOOM for local
+questions and descriptions or normalized AT points for targets.
+HANDOFF may include a reason.
 
 ### Guide progress
 

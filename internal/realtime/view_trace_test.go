@@ -12,6 +12,7 @@ import (
 func TestInspectorIntermediateDecision(t *testing.T) {
 	for _, request := range []string{"GRID 0,0 999,999 1x1 color", "ZOOM 0,0 999,999 color"} {
 		e, _, _ := episodeFixture(t, request, "red", "WAIT")
+		e.session.gridEnabled = true
 		s := e.session
 		turn, err := s.Next(context.Background(), allowBoundary)
 		if err != nil || len(turn.Branches) != 3 || turn.Branches[0].Answer.Text != request || turn.Branches[2].Answer.Text != "WAIT" {
