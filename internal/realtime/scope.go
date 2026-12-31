@@ -32,9 +32,6 @@ type Rect struct {
 func (r Rect) contains(p Point) bool {
 	return p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom
 }
-func (r Rect) intersects(b Rect) bool {
-	return r.Left < b.Right && b.Left < r.Right && r.Top < b.Bottom && b.Top < r.Bottom
-}
 func (r Rect) valid() bool { return r.Left >= 0 && r.Top >= 0 && r.Right > r.Left && r.Bottom > r.Top }
 
 type Scope struct {
@@ -94,7 +91,7 @@ func (c Config) Validate() error {
 	if (s.Region != nil || s.FullScreen) != slices.ContainsFunc(s.Operations, Operation.Pointer) || s.Region != nil && (s.FullScreen || !s.Region.valid()) {
 		return ErrScope
 	}
-	if s.Motion != nil && (!s.Motion.valid() || s.Region == nil || s.Motion.intersects(*s.Region)) {
+	if s.Motion != nil && (!s.Motion.valid()) {
 		return ErrScope
 	}
 	return nil

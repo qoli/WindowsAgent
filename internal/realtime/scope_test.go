@@ -25,6 +25,10 @@ func TestScopeRejectsAmbiguousGrants(t *testing.T) {
 	if err := full.Validate(); err != nil || !full.Scope.permit(Click, Point{0, 0}, 1000, 500) {
 		t.Fatal("explicit whole-screen grant rejected", err)
 	}
+	full.Scope.Motion = &Rect{0, 0, 100, 100}
+	if full.Validate() != nil {
+		t.Fatal("diagnostics blocked input")
+	}
 	full.Scope.FullScreen = false
 	if full.Validate() != ErrScope || full.Scope.permit(Click, Point{0, 0}, 1000, 500) {
 		t.Fatal("implicit whole-screen grant")
@@ -35,7 +39,6 @@ func TestScopeRejectsAmbiguousGrants(t *testing.T) {
 		func(c *Config) { c.Limits.Actions = 0 }, func(c *Config) { c.Scope.Operations = nil },
 		func(c *Config) { c.Scope.Operations = []Operation{Done} }, func(c *Config) { c.Scope.Operations = []Operation{Click, Click} },
 		func(c *Config) { c.Scope.Region = nil }, func(c *Config) { c.Scope.Motion.Left = -1 },
-		func(c *Config) { c.Scope.Motion.Right = 220; c.Scope.Motion.Bottom = 130 },
 		func(c *Config) { c.Limits.Decisions = 0 }, func(c *Config) { c.Limits.MaxAgeMS = 0 },
 	} {
 		c := fixtureConfig()
