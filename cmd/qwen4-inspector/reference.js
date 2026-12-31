@@ -1,0 +1,66 @@
+"use strict";
+
+// A recorder may serve several episodes. The manifest start distinguishes
+// those runs, while the turn ID also matches the dispatched callId.
+function reference(manifest, turn, stage) {
+  const parts = [manifest.runId, manifest.start];
+  if (turn) {
+    parts.push(turn.id, stage);
+    const receipt = turn.events?.find(
+      (row) =>
+        ["receipt", "submission"].includes(row.event) &&
+        row.data?.call?.callId === turn.id &&
+        row.data.invocationId,
+    );
+    if (receipt) parts.push(receipt.data.invocationId);
+  }
+  return parts.filter(Boolean).join(" ");
+}
+
+function copyButton(code, label) {
+  return `<button class="copy" data-reference="${esc(code)}" ${code ? "" : "disabled"}>${label}</button>`;
+}
+
+let copyTimer,
+  copySequence = 0;
+async function copyReference(code, label) {
+  const sequence = ++copySequence;
+  const panel = document.querySelector("#copy-status");
+  const field = panel.querySelector("textarea");
+  const message = panel.querySelector("span");
+  clearTimeout(copyTimer);
+  let copied = false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(code);
+      copied = true;
+    } else {
+      // LAN HTTP on mobile browsers may lack the async clipboard API.
+      // Keep selection and copy inside the original tap gesture.
+      field.hidden = false;
+      field.value = code;
+      panel.hidden = false;
+      field.focus({ preventScroll: true });
+      field.select();
+      field.setSelectionRange(0, code.length);
+      copied = document.execCommand("copy");
+    }
+  } catch {
+    // A denied write must never show a success notice.
+  }
+  if (sequence !== copySequence) return;
+  panel.hidden = false;
+  field.hidden = copied;
+  if (copied) {
+    message.textContent = "已" + label;
+    copyTimer = setTimeout(() => {
+      panel.hidden = true;
+    }, 2200);
+  } else {
+    message.textContent = "請長按下方識別碼複製";
+    field.value = code;
+    field.focus({ preventScroll: true });
+    field.select();
+    field.setSelectionRange(0, code.length);
+  }
+}

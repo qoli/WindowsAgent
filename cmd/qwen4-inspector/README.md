@@ -51,3 +51,15 @@ completion. Old runs without prompts are displayed without reconstruction.
 Treat the entire output directory as private. Prompts include screen text,
 instructions and history. Unparsed decisions and literal TEXT values remain
 redacted. Truncated read and locate text is shown only when decodable.
+
+## Report an issue
+
+Tap **複製任務 ID** beside the episode name to copy the recording run ID
+and exact manifest start time. To report a particular inference, select
+its turn and stage, then tap **複製此步 ID**. The reference includes
+the turn ID, stage and matching invocation ID if available. Proof uses
+the preceding DONE turn. **複製目前請求 ID** captures an in-flight request.
+
+Look up the run ID and start time in manifest.json, then match the turn ID
+against events.jsonl. The reference contains no viewer URL or prompt.
+If clipboard access is unavailable, long-press the selected text to copy.

@@ -82,6 +82,7 @@ function openEpisode(i) {
     } else if (row.event === "verification") {
       turns.push({
         proof: true,
+        id: proofPrompt?.id ?? turns.at(-1)?.id,
         frame: d.frame.evidence,
         source: d.frame.evidence,
         op: "Proof",
@@ -140,7 +141,7 @@ function status() {
     ["Proof", result?.proof?.verdict ?? "—"],
   ];
   $("#stats").innerHTML =
-    `<h1>${esc(episode.name)}</h1>` +
+    `<div class="identity"><h1>${esc(episode.name)}</h1>${copyButton(reference(m), "複製任務 ID")}</div>` +
     metrics
       .map(([k, v]) => `<div><small>${k}</small>${esc(v)}</div>`)
       .join("") +
@@ -172,13 +173,19 @@ function choose(i) {
 function trace(t) {
   let b = t.steps[stage],
     a = b?.answer;
-  return `<div class="bar"><h2>Inference Trace</h2><div class="row"><small>${t.proof ? "Proof" : "Turn " + num(selected)}</small><button id="prev" ${selected ? "" : "disabled"}>‹</button><button id="next" ${selected + 1 < turns.length ? "" : "disabled"}>›</button></div></div>
+  return `<div class="bar"><h2>Inference Trace</h2>${copyButton(reference(episode.manifest, t, b?.stage), "複製此步 ID")}<div class="row"><small>${t.proof ? "Proof" : "Turn " + num(selected)}</small><button id="prev" ${selected ? "" : "disabled"}>‹</button><button id="next" ${selected + 1 < turns.length ? "" : "disabled"}>›</button></div></div>
  <div class="steps">${t.steps.map((s, i) => `<button class="step ${s.truncated ? "warn" : ""} ${stage === i ? "active" : ""}" data-stage="${i}"><i>${{ read: "▧", decide: "◇", locate: "⌖", proof: "✓" }[s.stage] || "·"}</i><span><b>${esc(s.stage.toUpperCase())}</b><small>${s.truncated ? "截斷 → " + esc(s.nextLimit) : esc(s.error || { read: "讀屏", decide: "決策", locate: "定位", proof: "終驗" }[s.stage])}</small></span><span><small>Tokens</small>${esc(s.generatedTokens ?? s.answer?.generatedTokens ?? "—")}${s.limit ? " / " + esc(s.limit) : ""}</span><span><small>Time</small>${fmt(s.elapsedMs)}</span></button>`).join("")}</div>
  ${b ? `<div class="body"><h3>Response　<small>${esc(b.stage)}</small></h3><pre>${esc(a?.text || b.partial || b.verdict || "未保存可顯示的回答")}</pre></div>` + details("Prompt · 實際輸入", b.prompt ?? "此紀錄未保存該輪 Prompt。", true) + details("Inference metrics", json({ ...b, prompt: undefined })) : ""}
  ${proofPrompt && !turns.at(-1)?.proof && t === turns.at(-1) ? details("Proof prompt", proofPrompt.prompt) : ""}
  ${details("Action & events · " + t.events.length, json({ proposal: t.op, target: t.target, point: t.steps.some((s) => s.stage === "locate" && s.answer) ? t.point : undefined, events: t.events }))}
  ${details("Frame · 來源", json(t.source))}
  ${result ? details("Assessment", json(result)) : ""}`;
+}
+function pendingButton() {
+  return copyButton(
+    reference(episode.manifest, pending, pending.stage),
+    "複製目前請求 ID",
+  );
 }
 function replay() {
   const t = turns[selected],
@@ -192,7 +199,9 @@ function replay() {
   if (!t)
     return (
       `<article>${msg}</article>` +
-      (pending ? details("Prompt", pending.prompt, true) : "") +
+      (pending
+        ? pendingButton() + details("Prompt", pending.prompt, true)
+        : "") +
       details("Events", json(events))
     );
   const outcome = t.events.find((e) =>
@@ -394,14 +403,15 @@ function render() {
     const box = $(".trace");
     box.insertAdjacentHTML(
       "afterbegin",
-      details(
-        "目前請求 · " +
-          esc(pending.stage) +
-          " · Frame " +
-          esc(pending.frame.sequence),
-        pending.prompt,
-        true,
-      ),
+      pendingButton() +
+        details(
+          "目前請求 · " +
+            esc(pending.stage) +
+            " · Frame " +
+            esc(pending.frame.sequence),
+          pending.prompt,
+          true,
+        ),
     );
   }
   if ($("#compare"))
@@ -410,10 +420,14 @@ function render() {
       render();
     };
 }
+$("#dismiss-copy").onclick = () => {
+  $("#copy-status").hidden = true;
+};
 document.onclick = (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   const d = b.dataset;
+  if (d.reference) return copyReference(d.reference, b.textContent);
   if (d.page) changePage(d.page);
   if (d.turn !== undefined) choose(+d.turn);
   if (d.stage !== undefined) {

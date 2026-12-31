@@ -444,3 +444,58 @@ del {
     min-height: 40px;
   }
 }
+#stats .identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.copy {
+  font-size: 14px;
+  color: var(--mint);
+  min-height: 44px;
+  white-space: nowrap;
+}
+#copy-status {
+  position: fixed;
+  z-index: 5;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(92vw, 440px);
+  border: 1px solid var(--mint);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--mint);
+  box-shadow: 0 6px 26px #0009;
+  padding: 8px 14px;
+}
+#copy-status .row {
+  justify-content: space-between;
+}
+#copy-status textarea {
+  width: 100%;
+  margin: 8px 0;
+  resize: none;
+  font: 16px/1.4 monospace;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+@media (max-width: 540px) {
+  #stats .identity {
+    width: 100%;
+    justify-content: space-between;
+  }
+  #stats .identity h1 {
+    width: auto;
+    flex: 1;
+    min-width: 0;
+  }
+  .trace .bar {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .trace .bar h2 {
+    font-size: 16px;
+  }
+}
