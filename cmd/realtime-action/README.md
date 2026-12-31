@@ -193,8 +193,9 @@ are independent examples for that scope.
   ordered modifier list) or identical keyboard
   commands, 1–900 seconds and 1–5000 ms
   for the guard age. The clock includes model startup and proof. Leave a
-  decision after the final possible input. Two disallowed proposals stop
-  the loop. The Harness cannot substitute an operation or its arguments.
+  decision after the final possible input. Scope and repeat vetoes reject only
+  that proposal and require a fresh observation before replanning.
+  The Harness cannot substitute an operation or its arguments.
   An interrupted read costs time only. A parsed decision counts even if
   its target later moves or the action is vetoed.
 - The adapter checks the Rule, requests a fresh guard and checks the

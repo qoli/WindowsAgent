@@ -43,13 +43,13 @@ func TestEpisodeKeyLimitsAndBarriers(t *testing.T) {
 		fail          error
 		calls         int
 	}{
-		{"two vetoes", "PRESS Key_A", "CHORD Key_A Key_LeftControl", ErrVeto, 0},
-		{"blocked holds", "HOLD 501 Key_W", "HOLD 1 Key_9", ErrVeto, 0},
-		{"blocked text", `TEXT "tooLong"`, `TEXT "tooLong"`, ErrVeto, 0},
-		{"repeat", "PRESS Key_9", "PRESS Key_9", ErrRepeat, 1},
+		{"two vetoes", "PRESS Key_A", "CHORD Key_A Key_LeftControl", nil, 0},
+		{"blocked holds", "HOLD 501 Key_W", "HOLD 1 Key_9", nil, 0},
+		{"blocked text", `TEXT "tooLong"`, `TEXT "tooLong"`, nil, 0},
+		{"repeat", "PRESS Key_9", "PRESS Key_9", nil, 1},
 		{"different keys", "PRESS Key_9", "PRESS Key_7", nil, 2},
 		{"different lengths", "HOLD 200 Key_W", "HOLD 300 Key_W", nil, 2},
-		{"same text", `TEXT "once"`, `TEXT "once"`, ErrRepeat, 1},
+		{"same text", `TEXT "once"`, `TEXT "once"`, nil, 1},
 		{"different text", `TEXT "once"`, `TEXT "next"`, nil, 2},
 		{"budget", "PRESS Key_9", "HOLD 50 Key_W", ErrBudget, 1},
 		{"last decision", "PRESS Key_9", "WAIT", ErrBudget, 0},
@@ -73,7 +73,10 @@ func TestEpisodeKeyLimitsAndBarriers(t *testing.T) {
 			if !errors.Is(err, tc.fail) || h.calls != tc.calls || e.result.Receipts != tc.calls || f.barriers != tc.calls+e.result.Vetoes {
 				t.Fatalf("error=%v, calls=%d, barriers=%d, result=%+v", err, h.calls, f.barriers, e.result)
 			}
-			if tc.fail == ErrVeto && (h.preflight != 0 || e.result.Vetoes != 2) || tc.name == "superseded" && e.result.Discarded != 1 {
+			if tc.fail == nil && tc.name != "superseded" && (h.preflight != tc.calls || e.result.Vetoes != 2-tc.calls || e.result.End != "handoff") {
+				t.Fatal("blocked key was sent or ended the episode")
+			}
+			if tc.name == "superseded" && e.result.Discarded != 1 {
 				t.Fatal("unsafe dispatch boundary")
 			}
 			data, err := os.ReadFile(filepath.Join(e.log.root, "events.jsonl"))

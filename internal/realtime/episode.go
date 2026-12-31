@@ -124,8 +124,19 @@ func (e *episode) repeated(t Turn) int {
 	return e.attempts + 1
 }
 
-// Only a definitely unsent, stale proposal may be discarded and replanned.
-// Capture guard evidence before entering the one-shot dispatch protocol.
+// A rejected proposal never enters preflight. It spends its decision,
+// keeps the last delivered input and requires a new observation.
+func (e *episode) veto(t Turn, reason error) error {
+	e.result.Vetoes++
+	if err := e.log.Record("veto", t.Proposal.trace(reason.Error())); err != nil {
+		return err
+	}
+	if reason == ErrRepeat {
+		return e.session.block(t.ID, vetoed+": repeat limit reached. Do not retry this input.")
+	}
+	return e.session.Veto(t.ID)
+}
+
 func (e *episode) issue(ctx context.Context, t Turn) error {
 	g := e.guard
 	if g == nil {
@@ -133,21 +144,11 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	}
 	scope := e.config.Scope
 	if !scope.permitPointer(t.Decision, t.Point, g.Width, g.Height) && !scope.permitKeyboard(t.Decision) {
-		e.result.Vetoes++
-		if err := e.log.Record("veto", t.Proposal.trace()); err != nil {
-			return err
-		}
-		if err := e.session.Veto(t.ID); err != nil {
-			return err
-		}
-		if e.result.Vetoes >= 2 {
-			return ErrVeto
-		}
-		return nil
+		return e.veto(t, ErrVeto)
 	}
 	attempts := e.repeated(t)
 	if attempts > e.config.Limits.Repeat {
-		return ErrRepeat
+		return e.veto(t, ErrRepeat)
 	}
 	if err := e.checkFrame(g); err != nil {
 		return err

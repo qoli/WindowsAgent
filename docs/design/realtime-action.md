@@ -119,8 +119,9 @@ the adapter has validated the result. An acceptance cannot advance
 the conversation. Evidence collection continues while the tool runs.
 
 A confirmed input, a wait or a veto each require a fresh observation.
-A veto is recorded as unsent. A pre-write supersession discards the
-proposal. Missing, duplicated, mismatched or uncertain receipts stop
+Scope and repeat vetoes are recorded as unsent. They spend a decision
+without resetting the previous input or ending the episode on a veto count.
+A pre-write supersession discards the proposal. Missing, duplicated, mismatched or uncertain receipts stop
 the session without retry. An acknowledgement describes the command,
 leaving Qwen4 to check its effect. Handoff and verification end the
 conversation. See the [native replay scenarios](../../runtimes/qwen4-vision/README.md#conversation-acceptance).

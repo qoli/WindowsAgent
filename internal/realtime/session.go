@@ -62,11 +62,12 @@ type Proposal struct {
 	Point Point `json:"point"`
 }
 
-func (p Proposal) trace() any {
+func (p Proposal) trace(reason string) any {
 	return struct {
 		Proposal
-		Point *Point `json:"point,omitempty"`
-	}{p, p.Op.point(p.Point)}
+		Point  *Point `json:"point,omitempty"`
+		Reason string `json:"reason"`
+	}{p, p.Op.point(p.Point), reason}
 }
 
 type Turn struct {
@@ -315,13 +316,17 @@ func (s *Session) Discard(id string) error {
 }
 
 func (s *Session) Veto(id string) error {
+	return s.block(id, vetoed+": outside authorization. Reassess or hand off.")
+}
+
+func (s *Session) block(id, feedback string) error {
 	if err := s.expect(id); err != nil {
 		return err
 	}
 	if !s.pending.Op.input() {
 		return ErrPending
 	}
-	return s.remember(vetoed)
+	return s.remember(feedback)
 }
 
 func (s *Session) Wait(id string) error {

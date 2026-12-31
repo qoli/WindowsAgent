@@ -176,11 +176,11 @@ func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
 				f.expired = true
 				want = ErrStale
 			case "repeat":
-				want = ErrRepeat
+				f.answers = append(f.answers, "new", "HANDOFF")
 				calls = 1
 			case "veto":
 				e.config.Scope.Operations = []Operation{Right}
-				want = ErrVeto
+				f.answers = append(f.answers, "new", "HANDOFF")
 			case "turn":
 				e.config.Limits.Decisions = 1
 				want = ErrBudget
@@ -274,5 +274,44 @@ func TestDiscardBeforeDecisionDoesNotSpendBudget(t *testing.T) {
 	}
 	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.Decisions != 1 || e.result.Discarded != 1 || e.result.End != "handoff" {
 		t.Fatalf("err=%v result=%+v", err, e.result)
+	}
+}
+
+func TestEpisodeRecoversAfterUnsentProposals(t *testing.T) {
+	// Only the first and final clicks may reach the driver. Neither a
+	// different reading nor an intervening veto resets the repeat limit.
+	e, f, h := episodeFixture(t,
+		"start", "CLICK first", "500,500",
+		"changed", "CLICK first", "508,508",
+		"changed", "CLICK outside", "0,0",
+		"changed", "CLICK first", "500,500",
+		"changed", "CLICK outside", "999,999",
+		"ready", "CLICK next", "700,500",
+		"complete", "DONE")
+	e.config.Limits.Actions = 2
+	if err := e.run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	a := e.result
+	if a.End != "model_done" || a.Proof == nil || a.Proof.Verdict != "YES" ||
+		a.Decisions != 7 || a.Inputs != 2 || a.Receipts != 2 || a.Vetoes != 4 ||
+		h.calls != 2 || h.preflight != 2 || f.barriers != 6 {
+		t.Fatalf("unexpected recovery %+v", a)
+	}
+	if !strings.Contains(f.prompts[7], "repeat limit") || !strings.Contains(f.prompts[10], "outside authorization") {
+		t.Fatal("missing reason for unsent proposal")
+	}
+	data, err := os.ReadFile(filepath.Join(e.log.root, "events.jsonl"))
+	if err != nil || strings.Count(string(data), ErrRepeat.Error()) != 2 || strings.Count(string(data), ErrVeto.Error()) != 2 {
+		t.Fatalf("expected both veto reasons twice: %v", err)
+	}
+}
+
+func TestRepeatedVetoCannotExtendDecisionBudget(t *testing.T) {
+	e, f, h := episodeFixture(t, "a", "CLICK blocked", "0,0", "b", "CLICK blocked", "0,0", "c", "CLICK blocked", "0,0", "d", "WAIT")
+	e.config.Limits.Decisions = 4
+	if err := e.run(context.Background()); err != nil || e.result.End != "decision_budget" ||
+		e.result.Vetoes != 3 || e.result.Decisions != 4 || f.barriers != 4 || h.preflight != 0 || h.calls != 0 {
+		t.Fatalf("unexpected budget outcome %+v %v", e.result, err)
 	}
 }
