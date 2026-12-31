@@ -33,3 +33,5 @@ Use surface STASH, SHOP or BACKPACK with details=true. For STASH only, layout ma
 Fixed and grouped special layouts require MEMORY_ONLY and details=true.
 Return special slot or page evidence. Gems require a validated scroll sequence
 owned by snapshot and are not a public standalone layout.
+
+visibleBag selects the read-only visible backpack contract. A successful memory result is final. A side container with no visible items can supply only occupancy through the corresponding 6x6 patches, bracketed by source checks. Absence of a verified surface is never proof of an empty bag. Operation-bound requests retain their original profile.

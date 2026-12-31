@@ -45,3 +45,5 @@ A reviewed input alone is never a sale receipt or authorization.
 ## Read visible content
 
 mode VISIBLE_CONTENT accepts only expectedProcessId. It reads the open BACKPACK through stash-page-read with details. A domain miss can yield occupancy only. No cursor, key, copy, placement, submission or price inference. This result is not a listing or transfer authorization.
+
+VISIBLE_CONTENT requests discovery of the visible bag across both supported panel trees. No input mode selection or UI transition. Other modes are unchanged.

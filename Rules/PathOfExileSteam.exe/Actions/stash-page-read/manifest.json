@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 7,
+  "version": 8,
   "title": "Observe one open personal stash page",
   "entrypoint": "main.star",
   "taskDocument": "TASK.md",

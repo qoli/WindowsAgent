@@ -76,6 +76,8 @@ def container(slot, path, probe=False):
         chain.extend([node, first, end])
         if index == None and first == 0 and end == 0:
             return chain, []
+        if probe == "BAG" and first == 0 and end == 0:
+            return chain,False
         count = (ptr(end)-ptr(first))//8
         require(count >= 0 and count <= (576 if index == None else 1024), "VECTOR")
         if index == None:
@@ -94,8 +96,28 @@ def container(slot, path, probe=False):
             require(len(active_pages) == 1, "VISIBLE_WINDOWS_%d_OF_%d" % (len(active_pages),count))
             node = active_pages[0]
             continue
+        if probe=="BAG" and index>=count:
+            return chain,False
         require(index < count, "PATH_INDEX_D%d" % depth)
         node = pointer(first+index*8)
+
+BAG_PATH = [36,5,39]
+SIDE_BAG_PATH = [22,2,1,0,0,0,0,2]
+
+def visible_bag(slot):
+    paths=[BAG_PATH,SIDE_BAG_PATH]
+    evidence=[container(slot,path,"BAG") for path in paths]
+    selected=[i for i,(_,shown) in enumerate(evidence) if shown]
+    require(len(selected)<=1,"BAG_AMBIGUOUS")
+    if not selected:
+        return None,evidence
+    i=selected[0]
+    if paths[i]==SIDE_BAG_PATH:
+        chain=evidence[i][0]
+        # The side panel contains separate equipment and inventory groups.
+        frames=special_boxes([chain[-4],chain[-1]]).values()
+        require(frames==[[10,10,953,409],[10,10,933,389]],"BAG_FRAME")
+    return paths[i],evidence
 
 def observe(slot, path):
     chain, nodes = container(slot, path)
@@ -768,8 +790,13 @@ def main(ctx):
     path = PATH
     unit,cols,rows = 1400.0/36,24,24
     if surface == "BACKPACK":
-        path = [36,5,39]
-        unit,cols,rows = 78.0,12,5
+        path = BAG_PATH
+        if ctx.inputs.get("visibleBag"):
+            path,proof=visible_bag(slot)
+            if not path:
+                require(visible_bag(slot)==(path,proof),"BAG_CHANGED")
+                return dict(processId=pid,status="NO_VISIBLE_ITEMS")
+        unit,cols,rows = (1400.0/18 if path==SIDE_BAG_PATH else 78.0),12,5
     elif surface == "SHOP":
         path = [38,2,0,0,0,1,1,0,0,1,1,0,0,0]
         unit,cols,rows = 1400.0/18,12,12
@@ -824,7 +851,11 @@ def main(ctx):
     require(observe(slot,path) == before, "CHANGED")
     if keys:
         require(metadata(entities.keys()) == keys, "METADATA_CHANGED")
+    if ctx.inputs.get("visibleBag"):
+        require(visible_bag(slot)==(path,proof),"BAG_CHANGED")
     if not items:
+        if path==SIDE_BAG_PATH:
+            return dict(processId=pid,status="NO_VISIBLE_ITEMS",sideBag=True)
         return dict(processId=pid,status="NO_VISIBLE_ITEMS")
     if not distinct:
         return dict(processId=pid,status="AMBIGUOUS_SCALE")

@@ -90,3 +90,5 @@ The layout fixes the first row. No inference about item shapes.
 ## Visible-content fallback
 
 patchLayout and zero-based startRow read up to six rows on one native frame. Only the central 6×6 pixels vote. Return O for strong colour or light, E for consistent dark backgrounds, U otherwise. votes is the strongest count out of 36, not a probability. This evidence is diagnostic only.
+
+SIDE_BAG uses the visible right-side inventory centres for the same 6x6 occupancy votes. This patch profile is for observation only, never for input.

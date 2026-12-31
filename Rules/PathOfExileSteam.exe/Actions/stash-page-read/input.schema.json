@@ -6,6 +6,7 @@
     "expectedProcessId"
   ],
   "properties": {
+    "visibleBag": {"const": true},
     "expectedProcessId": {
       "type": "integer",
       "minimum": 1,
@@ -45,6 +46,10 @@
     }
   },
   "dependentSchemas": {
+    "visibleBag": {
+      "required": ["surface", "details"],
+      "properties": {"surface": {"const": "BACKPACK"}, "surfaceOnly": false, "inspectAt": false, "quoteAt": false, "section": false, "window": false}
+    },
     "layout": {
       "properties": {
         "surface": {

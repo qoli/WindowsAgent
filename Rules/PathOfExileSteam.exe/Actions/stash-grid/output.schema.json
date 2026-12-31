@@ -127,6 +127,7 @@
         "NORMAL",
         "QUAD",
         "BACKPACK",
+        "SIDE_BAG",
         "SHOP"
       ]
     },

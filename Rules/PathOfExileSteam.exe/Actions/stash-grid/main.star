@@ -368,6 +368,10 @@ def patch_band(q):
         xs = [1731,1801,1871,1942,2012,2082,2152,2222,2293,2363,2433,2503]
         ys = [823,893,963,1033,1103]
         left = 1692
+    elif layout == "SIDE_BAG":
+        xs = [1579+70*i for i in range(12)]
+        ys = [917+70*i for i in range(5)]
+        left = 1540
     else:
         pitch = 35 if layout == "QUAD" else 70
         xs = [23+pitch//2+i*pitch for i in range(840//pitch)]

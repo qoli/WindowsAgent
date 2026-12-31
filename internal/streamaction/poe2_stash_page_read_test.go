@@ -344,6 +344,9 @@ func (v *visibleCaller) Call(_ context.Context, id string, q pageMap) (json.RawM
 	case "poe2/stash-page-read":
 		geom := "12x12"
 		if q["surface"] == "BACKPACK" {
+			if q["visibleBag"] != true {
+				return nil, errors.New("missing visible bag selector")
+			}
 			geom = "12x5"
 		} else if q["layout"] == "QUAD" {
 			geom = "24x24"
@@ -745,6 +748,126 @@ func TestVisibleInspectionScope(t *testing.T) {
 		}
 		if e := p.ValidateInputs(q); (e == nil) != c.ok {
 			t.Fatal(q, e)
+		}
+	}
+}
+
+func syntheticBag(keyboard, side bool) *pageMemory {
+	m := syntheticPage(1, "")
+	f := m.fields
+	for i, path := range [][]int{{36, 5, 39}, {22, 2, 1, 0, 0, 0, 0, 2}} {
+		v := 0x400000
+		for j, index := range path {
+			n := 0x600000 + i*0x100000 + j*4096
+			f[v+index*8], f[n+8], f[n+360] = n, n, 0
+			if !(i == 0 && keyboard || i == 1 && side) {
+				break
+			} // no readable child bounds
+			v = n + 0x50000
+			f[n+360], f[n+16] = 2048, v
+			if j+1 < len(path) {
+				f[n+24] = v + (path[j+1]+1)*8
+			} else {
+				f[n+24], f[v] = v+8, 0x500000
+			}
+			if i == 1 && j >= 6 {
+				f[n+256], f[n+260], f[n+624], f[n+628] = 10, 10, 953-(j-6)*20, 409-(j-6)*20
+			}
+		}
+	}
+	u := 1400.0 / 18
+	f[0x500100], f[0x500104], f[0x500270], f[0x500274] = 10*u, 0, 2*u, 2*u
+	f[0x800128] = 0x900000
+	for _, v := range []int{0x800010, 0x900028} {
+		f[v], f[v+8], f[v+16] = 0, 0, 0
+	}
+	return m
+}
+
+func TestReadVisibleBackpack(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	p, err := Load(filepath.Join(root, "stash-page-read"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := scriptpackage.Load(filepath.Join(root, "stash-page-memory"), "poe2/stash-page-memory")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		k, s bool
+		want string
+	}{
+		{"keyboard", true, false, "PARTIAL_ITEMS"}, {"side", false, true, "PARTIAL_ITEMS"}, {"absent", false, true, "PARTIAL_ITEMS"}, {"hidden", false, false, "NO_VISIBLE_ITEMS"}, {"both", true, true, "PAGE_BAG_AMBIGUOUS"}, {"wrong", false, true, "PAGE_BAG_FRAME"}, {"legacy", false, true, "PAGE_HIDDEN_D1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := syntheticBag(tc.k, tc.s)
+			if tc.name == "absent" {
+				m.fields[0x300018] = 0x400000 + 23*8
+			}
+			if tc.name == "wrong" {
+				m.fields[0x707270] = 800
+			}
+			c := &pageCaller{memory: m, pkg: pkg}
+			q := pageMap{"expectedProcessId": 42, "surface": "BACKPACK", "details": true, "visibleBag": true}
+			if tc.name == "legacy" {
+				delete(q, "visibleBag")
+			}
+			if tc.name == "hidden" {
+				q["mode"] = "MEMORY_ONLY"
+			}
+			raw, err := (Runner{}).Run(context.Background(), p, q, c, &fixtureReporter{})
+			if !strings.Contains(string(raw)+fmt.Sprint(err), tc.want) || len(c.ids) != 1 || tc.want == "PARTIAL_ITEMS" && (err != nil || !strings.Contains(string(raw), `"column":11`)) {
+				t.Fatal(string(raw), err, c.ids)
+			}
+		})
+	}
+}
+
+type bagPatchCaller struct {
+	*pageCaller
+	changed bool
+}
+
+func (c *bagPatchCaller) Call(ctx context.Context, id string, q pageMap) (json.RawMessage, error) {
+	if id == "poe2/stash-page-memory" {
+		if c.changed && len(c.ids) > 0 {
+			c.memory.fields[0x500168] = 2048
+		}
+		return c.pageCaller.Call(ctx, id, q)
+	}
+	c.ids = append(c.ids, id)
+	ts := fmt.Sprintf("2026-01-01T00:00:%02dZ", len(c.ids))
+	switch id {
+	case "poe2/inventory-grid":
+		return json.Marshal(pageMap{"processId": 42, "rail": "NONE", "capturedAt": ts})
+	case "poe2/stash-grid":
+		if q["patchLayout"] == "SIDE_BAG" {
+			return json.Marshal(pageMap{"processId": 42, "patchLayout": "SIDE_BAG", "startRow": 0, "votes": make([]int, 60), "states": strings.Repeat("U", 60), "times": []string{ts}, "source": "resident-wgc"})
+		}
+	}
+	return nil, fmt.Errorf("unexpected %s", id)
+}
+
+func TestVisibleBackpackPatchGuard(t *testing.T) {
+	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
+	p, err := Load(filepath.Join(root, "stash-page-read"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := scriptpackage.Load(filepath.Join(root, "stash-page-memory"), "poe2/stash-page-memory")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, changed := range []bool{false, true} {
+		m := syntheticBag(false, true)
+		m.fields[0x500168] = 0
+		c := &bagPatchCaller{&pageCaller{memory: m, pkg: pkg}, changed}
+		q := pageMap{"expectedProcessId": 42, "surface": "BACKPACK", "details": true, "visibleBag": true}
+		raw, err := (Runner{}).Run(context.Background(), p, q, c, &fixtureReporter{})
+		if len(c.ids) != 5 || changed && !strings.Contains(fmt.Sprint(err), "PAGE_BAG_CHANGED") || !changed && (err != nil || !strings.Contains(string(raw), strings.Repeat("U", 60))) {
+			t.Fatal(string(raw), err, c.ids)
 		}
 	}
 }

@@ -67,3 +67,5 @@ label. Without Base, only an explicit standalone positive label in an already
 requested owner-bound tooltip can resolve the field. Otherwise leave it missing.
 No additional hover or visual observation is required. Revalidate this layout
 when the game build changes.
+
+visibleBag is for inventory observation only. Inspect the two supported container paths without reading below hidden or absent nodes. Use one unique visible container and bind the same path and ancestry through the end of the observation. A missing path is not an empty bag. Details and identities are read only for visible slots. Contradictory, malformed or changed evidence is terminal. No pixels or input.

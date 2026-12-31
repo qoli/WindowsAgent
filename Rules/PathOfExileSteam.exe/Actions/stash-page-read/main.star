@@ -48,18 +48,19 @@ def visible_guard(pid, surface, last, layout, page):
         stamp(p["capturedAt"],last)
         return p
     p = action.call(id="poe2/inventory-grid",inputs=dict(layout="PROBE",expectedProcessId=pid))
-    if p["processId"] != pid or p["rail"] != "KEYBOARD":
+    if p["processId"] != pid or (layout!="SIDE_BAG" and p["rail"] != "KEYBOARD"):
         fail("PAGE_BAG")
-    return dict(capturedAt=stamp(p["times"][0],last))
+    return dict(capturedAt=stamp(p["capturedAt"],last))
 
 def patch_screen(pid, surface, layout, attempts):
     page = visible_guard(pid,surface,"",layout,None)
     kind = page["layout"] if surface == "STASH" else surface
+    profile = "SIDE_BAG" if layout=="SIDE_BAG" else kind
     h,w = (5,12) if kind == "BACKPACK" else (24,24) if kind == "QUAD" else (12,12)
     last, times, states, votes = page["capturedAt"], [], "", []
     for i in range(0,h,6):
-        g = action.call(id="poe2/stash-grid",inputs=dict(patchLayout=kind,startRow=i))
-        if (g["processId"] != pid or g["patchLayout"] != kind or g["startRow"] != i or
+        g = action.call(id="poe2/stash-grid",inputs=dict(patchLayout=profile,startRow=i))
+        if (g["processId"] != pid or g["patchLayout"] != profile or g["startRow"] != i or
             g["source"] != "resident-wgc" or len(g["times"]) != 1 or
             len(g["states"]) != min(6,h-i)*w or len(g["votes"]) != len(g["states"])):
             fail("PAGE_PATCH")
@@ -67,7 +68,7 @@ def patch_screen(pid, surface, layout, attempts):
         times.append(last)
         states += g["states"]
         votes.extend(g["votes"])
-        last = visible_guard(pid,surface,last,kind,page)["capturedAt"]
+        last = visible_guard(pid,surface,last,profile,page)["capturedAt"]
     attempts.append(dict(source="resident-wgc",status="OCCUPANCY_ONLY"))
     result = dict(processId=pid,source="resident-wgc",status="OCCUPANCY_ONLY",attempts=attempts,
                   surface=surface,layout=kind,before=page["capturedAt"],after=last,states=states,times=times,votes=votes)
@@ -101,6 +102,16 @@ def main(ctx):
             if not args.get("details"):
                 gaps.extend(["baseName","rarity","itemLevel","identification","affixes","rolls","stackCount"])
             return dict(m,source="process-memory",attempts=attempts,geometry=geometry,surface=surface,missing=gaps)
+        if m.get("sideBag"):
+            if not args.get("visibleBag") or status!="NO_VISIBLE_ITEMS":
+                fail("PAGE_BAG_BINDING")
+            if mode!="MEMORY_ONLY":
+                patch=patch_screen(pid,surface,"SIDE_BAG",attempts)
+                after=action.call(id="poe2/stash-page-memory",inputs=args)
+                if after!=m:
+                    fail("PAGE_BAG_CHANGED")
+                return patch
+            m={k:v for k,v in m.items() if k!="sideBag"}
         if mode == "MEMORY_ONLY":
             return dict(m,source="process-memory",attempts=attempts)
     if args.get("details") or surface != "STASH" or "layout" in args:

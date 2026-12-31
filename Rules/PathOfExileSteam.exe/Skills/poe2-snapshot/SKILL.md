@@ -18,8 +18,11 @@ root (Bash and Python 3.10+ with Pillow). Follow the live prerequisites in
 JSON on stdin. Check the installed catalog and foreground PID. Choose only
 the requested surface. Start stash on the keyboard hideout HUD near 倉庫 or
 with the personal stash open. The existing snapshot Action opens it if
-needed and navigates all pages. For the other commands open the keyboard
-backpack or Ange management page first using authorized UI Actions.
+needed and navigates all pages. For backpack, leave the visible 12×5 inventory open in either keyboard
+or controller UI, including beside a stash. No mode switch or clipboard is
+needed. Memory items are final. A 6×6 patch result describes occupancy only
+and UNKNOWN never means empty. For shop, open the keyboard Ange management
+page first using authorized UI Actions.
 
 ```sh
 Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot --visible stash < frame.json
