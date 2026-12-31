@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
-
-	"github.com/qoli/WindowsAgent/internal/qwen4"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/qoli/WindowsAgent/internal/qwen4"
 )
 
 var (
@@ -215,7 +215,7 @@ func (s *Session) decisionPrompt(read string) (string, error) {
 		}
 		if j < len(s.priorInputs) {
 			b, _ := json.Marshal(s.priorInputs[j:])
-			body += "\\nEarlier inputs, effect unverified: " + string(b)
+			body += "\nEarlier inputs, effect unverified: " + string(b)
 		}
 		return prefix + body + suffix
 	}
@@ -224,11 +224,18 @@ func (s *Session) decisionPrompt(read string) (string, error) {
 		return full, nil
 	}
 	i := sort.Search(n, func(i int) bool { return fits(render(i, m)) })
+	if i > 0 {
+		s.archive(s.history[:i])
+		s.history = s.history[i:]
+		s.epochStart = max(0, s.epochStart-i)
+		i, m = 0, len(s.priorInputs)
+	}
 	j := sort.Search(m, func(j int) bool { return fits(render(i, j)) })
 	p := render(i, j)
 	if !fits(p) {
 		return "", qwen4.ErrPrompt
 	}
+	s.priorInputs = s.priorInputs[j:]
 	return p, nil
 }
 

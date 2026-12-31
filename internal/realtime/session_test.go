@@ -358,6 +358,17 @@ func TestRevokedDoneBeforeProofAllowsNewObservation(t *testing.T) {
 type testCapacity struct{ *synthetic }
 
 func (testCapacity) FitsPrompt(p string, n int) bool { return len(p) <= 8192 }
+func TestHistoryUsesWorkerContext(t *testing.T) {
+	s, _ := fixtureSession(t)
+	for i := range 100 {
+		s.note(Turn{Reading: fmt.Sprintf("observation-%d %s", i, strings.Repeat("x", 100))}, waited)
+	}
+	p, err := s.decisionPrompt("now")
+	if err != nil || !strings.Contains(p, "observation-0 ") || !strings.Contains(p, "observation-99 ") {
+		t.Fatal(err, len(p))
+	}
+}
+
 func TestRecentReceiptSurvivesLongArchive(t *testing.T) {
 	s, m := fixtureSession(t)
 	s.stream = testCapacity{m}

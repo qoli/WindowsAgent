@@ -332,16 +332,7 @@ func (s *Session) note(t Turn, status string) {
 	d := t.Decision
 	d.Text = ""
 	s.history = append(s.history, memory{t.Reading, d, status})
-	// Bound by the prompt capacity, not a fixed number of turns.
-	for len(s.history) > 1 {
-		b, _ := json.Marshal(s.history)
-		if len(b) <= 8192 {
-			break
-		}
-		s.archive(s.history[:1])
-		s.history = s.history[1:]
-		s.epochStart = max(0, s.epochStart-1)
-	}
+
 }
 func (s *Session) remember(status string) error {
 	s.note(*s.pending, status)
