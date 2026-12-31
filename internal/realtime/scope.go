@@ -33,7 +33,14 @@ func (r Rect) contains(p Point) bool {
 }
 func (r Rect) valid() bool { return r.Left >= 0 && r.Top >= 0 && r.Right > r.Left && r.Bottom > r.Top }
 
+// DesktopScope exposes the existing literal input adapters to an explicitly
+// input-enabled guide. A supplied scope never inherits these permissions.
+func DesktopScope() Scope {
+	return Scope{Desktop: true, FullScreen: true, Operations: []Operation{Click, Right, ModClick, Press, Chord, Hold, Text}}
+}
+
 type Scope struct {
+	Desktop        bool                      `json:"desktop,omitempty"`
 	Operations     []Operation               `json:"operations,omitempty"`
 	FullScreen     bool                      `json:"fullScreen,omitempty"`
 	Region         *Rect                     `json:"region,omitempty"`
@@ -71,7 +78,11 @@ func (c Config) Validate() error {
 			return ErrScope
 		}
 	}
-	if (s.Keyboard != nil) != slices.ContainsFunc(s.Operations, Operation.Keyboard) ||
+	if s.Desktop {
+		if !slices.Equal(s.Operations, DesktopScope().Operations) || s.Keyboard != nil || s.ModifiedClicks != nil || !s.FullScreen {
+			return ErrScope
+		}
+	} else if (s.Keyboard != nil) != slices.ContainsFunc(s.Operations, Operation.Keyboard) ||
 		s.Keyboard != nil && !s.Keyboard.valid(s.Operations) || !s.validModifiedClicks() {
 		return ErrScope
 	}

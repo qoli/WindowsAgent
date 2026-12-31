@@ -56,5 +56,8 @@ func (s Scope) permitPointer(d Decision, p Point, w, h int) bool {
 	if d.Op != ModClick {
 		return d.ModifiedInput == (ModifiedInput{})
 	}
+	if s.Desktop {
+		return d.chord().Valid()
+	}
 	return hasClick(s.ModifiedClicks, d.chord())
 }

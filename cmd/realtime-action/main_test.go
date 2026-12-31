@@ -76,6 +76,8 @@ func TestPrivateEpisodeDocument(t *testing.T) {
 		{"optional decisions", with(watchEpisode, `"decisions":2,`, ""), false, true},
 		{"optional seconds", with(watchEpisode, `"seconds":12,`, ""), false, true},
 		{"optional age", with(watchEpisode, `,"maxAgeMs":1200`, ""), false, true},
+		{"guide only", `{"task":{"goal":"Navigate","guide":"Open the menu","condition":"Menu visible"}}`, true, true},
+		{"guide only read", `{"task":{"goal":"Inspect","guide":"Read the menu","condition":"Menu visible"}}`, false, true},
 		{"read-only", watchEpisode, false, true},
 		{"no operations", with(watchEpisode, `"scope":{}`, `"scope":{"operations":[]}`), false, true},
 		{"live", live, true, true},

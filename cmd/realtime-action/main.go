@@ -49,6 +49,9 @@ func exactDocument(data []byte, c realtime.Config) bool {
 			delete(scope, "operations")
 		}
 	}
+	if _, present := supplied["scope"]; !present {
+		supplied["scope"] = map[string]any{}
+	}
 	if _, present := supplied["limits"]; !present {
 		supplied["limits"] = map[string]any{}
 	}
@@ -86,6 +89,7 @@ func load(path string, input bool) (realtime.Config, error) {
 		return c, realtime.ErrTask
 	}
 	var fields struct {
+		Scope  *realtime.Scope `json:"scope"`
 		Limits struct {
 			Actions *int `json:"actions"`
 		} `json:"limits"`
@@ -93,11 +97,14 @@ func load(path string, input bool) (realtime.Config, error) {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return c, err
 	}
+	if input && fields.Scope == nil {
+		c.Scope = realtime.DesktopScope()
+	}
 	if input && fields.Limits.Actions == nil {
 		c.Limits.Actions = math.MaxInt
 	}
 	if (c.Limits.Actions > 0) != input {
-		return c, errors.New("input requires --enable-input, explicit operations and no explicit zero action budget")
+		return c, errors.New("input settings conflict with --enable-input")
 	}
 	return c, c.Validate()
 }
@@ -110,7 +117,7 @@ func run() (retErr error) {
 	flag.IntVar(&cfg.Width, "width", 960, "vision width in pixels, multiple of 32")
 	flag.IntVar(&cfg.Height, "height", 544, "vision height in pixels, multiple of 32")
 	file := flag.String("episode", "", "absolute path to the immutable episode JSON")
-	input := flag.Bool("enable-input", false, "allow only the episode's explicit pointer and keyboard grants")
+	input := flag.Bool("enable-input", false, "enable desktop input (an explicit scope narrows permitted operations)")
 	dir := flag.String("out", "", "new private evidence directory outside the checkout")
 	origin := flag.String("origin", "", "trusted WindowsAgent origin without trailing slash")
 	profile := flag.String("pull-config", "", "absolute Evidence reader TLS profile")

@@ -36,6 +36,17 @@ func TestMixedEpisodeGuardsDecisionsAndChecksEffect(t *testing.T) {
 	}
 }
 
+func TestDesktopGuideChoosesArguments(t *testing.T) {
+	e, _, h := episodeFixture(t, "start", "PRESS Key_Escape", "desktop", "CHORD Key_LeftAlt Key_Tab", "menu", "MODCLICK LEFT Key_LeftShift item", "0,0", "done", "DONE")
+	e.config.Scope = DesktopScope()
+	if err := e.config.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.run(context.Background()); err != nil || h.calls != 3 || e.result.End != "model_done" {
+		t.Fatal(err, e.result)
+	}
+}
+
 func TestEpisodeKeyLimitsAndBarriers(t *testing.T) {
 	for _, tc := range []struct {
 		name          string

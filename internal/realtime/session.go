@@ -283,10 +283,10 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	} else {
 		t.Branches[len(t.Branches)-1].Answer.Text = answer
 	}
-	if t.Op.Keyboard() && s.scope.Keyboard == nil {
+	if !s.scope.Desktop && t.Op.Keyboard() && s.scope.Keyboard == nil {
 		return t, ErrOutput
 	}
-	if t.Op == ModClick && len(s.scope.ModifiedClicks) == 0 {
+	if !s.scope.Desktop && t.Op == ModClick && len(s.scope.ModifiedClicks) == 0 {
 		return t, ErrOutput
 	}
 	if err = boundary(Decide); err != nil {
