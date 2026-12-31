@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"reflect"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/evidencepull"
@@ -116,35 +115,6 @@ func (w *Windows) request(ctx context.Context, method, path string, body any, co
 		return nil, ErrStatus
 	}
 	return resp.Header, nil
-}
-
-func (w *Windows) inventory(ctx context.Context, h evidencepull.Header) error {
-	src := h.Source
-	if src.RuleStatus == "unmatched" {
-		// Rule IDs are canonical and the status route is case sensitive.
-		// Check every installed name so a case variant cannot look absent.
-		var list rules.InstallationList
-		if _, err := w.request(ctx, "GET", "/v1/rules", nil, 200, &list); err != nil {
-			return err
-		}
-		if list.Rules == nil {
-			return ErrBinding
-		}
-		for _, rule := range list.Rules {
-			if rule.RuleID == "" || strings.EqualFold(rule.RuleID, h.ForegroundExecutable) {
-				return ErrBinding
-			}
-		}
-		return nil
-	}
-	var st rules.InstalledStatus
-	if _, err := w.request(ctx, "GET", "/v1/rules/"+url.PathEscape(src.RuleID)+"/status", nil, 200, &st); err != nil {
-		return err
-	}
-	if st.RuleID != src.RuleID || st.Generation != src.Generation || st.SchemaVersion != rules.SchemaVersion || !st.SupportsExpectedRule {
-		return ErrBinding
-	}
-	return nil
 }
 
 // Refresh the applicable catalog before the first input of each epoch.
@@ -399,9 +369,6 @@ func decodePointer(b []byte, h evidencepull.Header, req pointeraction.DirectClic
 func (w *Windows) Preflight(ctx context.Context, h evidencepull.Header, op Operation) error {
 	if !op.input() || h.Source == nil {
 		return ErrStatus
-	}
-	if err := w.inventory(ctx, h); err != nil {
-		return err
 	}
 	if w.catalogEpoch != h.Source.Epoch {
 		if err := w.catalog(ctx, h); err != nil {

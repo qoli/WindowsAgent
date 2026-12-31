@@ -49,66 +49,27 @@ func TestWindowsEndpointAndCatalog(t *testing.T) {
 	}
 	p := fixtureSample(1, 1, nil)
 	p.Source.RuleStatus, p.Source.RuleID, p.Source.Generation = "matched", "Fixture.exe", strings.Repeat("a", 64)
-	for _, mode := range []string{"good", "busy", "different", "missing", "redirect"} {
-		t.Run(mode, func(t *testing.T) {
-			w := testWindows(t, func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != "GET" {
-					t.Errorf("unexpected %s", r.Method)
-				}
-				h := p.Source.Generation
-				switch r.URL.Path {
-				case "/v1/rules/Fixture.exe/status":
-					if mode == "redirect" {
-						http.Redirect(w, r, "/bad", 307)
-						return
-					}
-					active := "[]"
-					if mode == "busy" {
-						active = "[{}]"
-					}
-					if mode == "missing" {
-						active = "null"
-					}
-					fmt.Fprintf(w, `{"schemaVersion":7,"supportsExpectedRule":true,"ruleId":"Fixture.exe","generation":"%s","activeInvocations":%s}`, h, active)
-				case "/v3/rules/Fixture.exe/actions":
-					if mode == "different" {
-						h = strings.Repeat("b", 64)
-					}
-					fmt.Fprintf(w, `{"ruleId":"Fixture.exe","generation":"%s","actions":[]}`, h)
-				default:
-					t.Errorf("unexpected path %s", r.URL.Path)
-					http.Error(w, "invalid", 404)
-				}
-			})
-			err := w.Preflight(context.Background(), p.Header, Press)
-			if (err == nil) != (mode == "good" || mode == "busy" || mode == "missing") {
-				t.Fatal(mode, err)
+	for _, different := range []bool{true, false} {
+		w := testWindows(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/v3/rules/Fixture.exe/actions" {
+				t.Error(r.URL.Path)
 			}
+			h := p.Source.Generation
+			if different {
+				h = strings.Repeat("b", 64)
+			}
+			fmt.Fprintf(w, `{"ruleId":"Fixture.exe","generation":"%s","actions":[]}`, h)
 		})
+		if err := w.Preflight(context.Background(), p.Header, Press); (err != nil) != different {
+			t.Fatal(err)
+		}
 	}
 }
 
-func TestWindowsUnmatchedRequiresCurrentInventory(t *testing.T) {
-	p := fixtureSample(1, 1, nil)
-	for _, tc := range []struct {
-		body  string
-		valid bool
-	}{
-		{`{"rules":[]}`, true},
-		{`{"rules":[{"ruleId":"Other.exe"}]}`, true},
-		{`{"rules":[{"ruleId":"fixture.EXE"}]}`, false},
-		{`{"rules":null}`, false},
-		{`{"rules":[{}]}`, false},
-	} {
-		w := testWindows(t, func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != "GET" || r.URL.Path != "/v1/rules" {
-				t.Errorf("unexpected path %s", r.URL.Path)
-			}
-			fmt.Fprint(w, tc.body)
-		})
-		if err := w.Preflight(context.Background(), p.Header, Press); (err == nil) != tc.valid {
-			t.Fatalf("unmatched %+v: %v", tc, err)
-		}
+func TestUnmatchedLiteralInputSkipsRuleInventory(t *testing.T) {
+	w := testWindows(t, func(_ http.ResponseWriter, r *http.Request) { t.Error(r.URL.Path) })
+	if err := w.Preflight(context.Background(), fixtureSample(1, 1, nil).Header, Press); err != nil {
+		t.Fatal(err)
 	}
 }
 

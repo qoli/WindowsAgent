@@ -155,7 +155,7 @@ func TestWindowsKeyboardAdapter(t *testing.T) {
 				}
 				return nil
 			})
-			if err != nil || n != 1 || posts.Load() != 1 || inventories.Load() != 1 || got.Call != c || got.State != "COMPLETED" || w.cursor != &prev {
+			if err != nil || n != 1 || posts.Load() != 1 || inventories.Load() != 0 || got.Call != c || got.State != "COMPLETED" || w.cursor != &prev {
 				t.Fatalf("invalid keyboard lifecycle %+v err=%v", got, err)
 			}
 		})
