@@ -43,7 +43,7 @@ func TestKeyboardGrammar(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{
-		"PRESS A", "PRESS key_i", "PRESS  Key_I", "PRESS Key_I Key_A", "PRESS Key_F01", "PRESS Key_I\nWAIT", "PRESS Key_I|DONE",
+		"PRESS A", "PRESS key_i", "PRESS Key_I Key_A", "PRESS Key_F01", "PRESS Key_I\nWAIT", "PRESS Key_I|DONE",
 		"CHORD Key_A", "CHORD Key_Enter Key_NumpadEnter", "CHORD Key_A Key_A", "CHORD Key_A Key_B Key_C Key_D Key_E Key_F Key_G Key_H Key_I",
 		"HOLD Key_W", "HOLD +5 Key_W", "HOLD 005 Key_W", "HOLD 1.1 Key_W", "HOLD 0 Key_W", "HOLD 30001 Key_W", "HOLD 4294967297 Key_W", "HOLD 20 Key_X Key_Unknown",
 		"KEYDOWN Key_A", "KEYUP Key_A", "TYPE abc", "TEXT abc", `TEXT ""`, `TEXT null`, `TEXT "\t"`, `TEXT "hi\n"`,

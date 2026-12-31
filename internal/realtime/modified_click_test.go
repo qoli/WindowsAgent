@@ -35,7 +35,7 @@ func TestModifiedClickGrantAndChoice(t *testing.T) {
 	}
 	for _, bad := range []string{
 		"MODCLICK item", "MODCLICK LEFT item", "MODCLICK CTRL LEFT item", "MODCLICK LEFT CTRL item", "MODCLICK LEFT Key_LeftControl",
-		"MODCLICK  LEFT Key_LeftShift item", "MODCLICK RIGHT Key_LeftAlt+Key_LeftAlt item", "MODCLICK LEFT Key_A item",
+		"MODCLICK RIGHT Key_LeftAlt+Key_LeftAlt item", "MODCLICK LEFT Key_A item",
 		"MODCLICK RIGHT Key_LeftControl Key_LeftShift item", "MODCLICK LEFT Key_LeftAlt+ item",
 		"MODCLICK LEFT Key_LeftControl + Key_LeftShift item", "MODCLICK LEFT Key_LeftControl +Key_LeftShift item",
 		"MODCLICK LEFT Key_LeftShift item|RIGHT", "MODCLICK LEFT Key_LeftControl item\nCLICK x",

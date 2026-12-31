@@ -75,11 +75,18 @@ func parseDecision(text string) (Decision, error) {
 	if !utf8.ValidString(s) || strings.ContainsAny(s, "\r\n\x00\u2028\u2029") {
 		return Decision{}, ErrOutput
 	}
-	switch Operation(s) {
-	case Wait, Done, Handoff:
-		return Decision{Op: Operation(s)}, nil
+	op, what, ok := s, "", false
+	if i := strings.IndexAny(s, " \t"); i >= 0 {
+		op, what, ok = s[:i], s[i+1:], true
 	}
-	op, what, ok := strings.Cut(s, " ")
+	op = strings.ToUpper(op)
+	what = strings.TrimLeft(what, " \t")
+	if !ok {
+		switch Operation(op) {
+		case Wait, Done, Handoff:
+			return Decision{Op: Operation(op)}, nil
+		}
+	}
 	if ok && Operation(op).Keyboard() {
 		return parseKeyboard(Operation(op), what)
 	}

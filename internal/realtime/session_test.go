@@ -189,7 +189,12 @@ func TestBoundariesAndInvalidAnswers(t *testing.T) {
 	if _, err := parseDecision("CLICK <label> " + strings.Repeat("x", 141)); err != nil {
 		t.Fatal(err)
 	}
-	for _, o := range []string{"CLICK", "RIGHT ", "DONE now", "CLICK t\nWAIT", "KEY b", "CLICK a|b", "click a", "LEFT"} {
+	for _, reply := range []string{"click a", "Right  menu", "wait", "press\t Key_I", "modclick  LEFT Key_LeftShift item"} {
+		if _, err := parseDecision(reply); err != nil {
+			t.Fatal(reply, err)
+		}
+	}
+	for _, o := range []string{"CLICK", "RIGHT ", "DONE now", "CLICK t\nWAIT", "KEY b", "CLICK a|b", "LEFT"} {
 		if _, err := parseDecision(o); err != ErrOutput {
 			t.Fatal("accepted", o)
 		}
