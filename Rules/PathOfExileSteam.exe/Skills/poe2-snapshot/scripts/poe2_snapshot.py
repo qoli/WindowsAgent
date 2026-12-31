@@ -1,4 +1,4 @@
-"""Capture a character PNG, a stash index and a fixed-slot currency PNG in one run."""
+"""Capture a character PNG and visible stash in one stream. Copy mode is explicit."""
 
 import argparse
 import hashlib
@@ -73,7 +73,7 @@ def copy_modifier():
     return modifier
 
 
-def invoke(capture, on_character, *, guild=False, tiers=None, max_probes=128, checkpoint=None):
+def invoke_clipboard(capture, on_character, *, guild=False, tiers=None, max_probes=128, checkpoint=None):
     # Only forward the PID and copy binding. No capture, path or PC identity
     # belongs in the public Action inputs.
     require(isinstance(capture, dict) and "foreground" in capture and "rule" in capture)
@@ -93,6 +93,8 @@ def invoke(capture, on_character, *, guild=False, tiers=None, max_probes=128, ch
     if guild:
         check_catalog(ACTION, rule, observed)
         inputs["stashKind"] = "GUILD"
+    if not guild:
+        inputs["clipboard"] = True
     hooks = {}
     if checkpoint:
         if tiers is None:
@@ -158,7 +160,7 @@ def save_image(folder, filename, picture, info):
     }
 
 
-def snapshot(inputs, *, run=invoke, capture=capture_native, checkpoint=None):
+def character_watcher(capture, checkpoint):
     frame = None
     picture = None
     evidence = None
@@ -179,7 +181,64 @@ def snapshot(inputs, *, run=invoke, capture=capture_native, checkpoint=None):
 
         if checkpoint:
             checkpoint.character(picture, evidence)
+        return picture, evidence
 
+    def finish(char, report):
+        ref = report["invocationId"]
+        require(
+            frame is not None
+            and evidence["invocationId"] == ref
+            and evidence["generation"] == generation(report["ruleVersion"])
+            and char == {**frame, "verifiedAt": char["verifiedAt"]}
+            and utc(evidence["capturedAt"]) <= utc(char["verifiedAt"]),
+            "SNAPSHOT_CHARACTER_WINDOW",
+            ref,
+        )
+        return picture, evidence
+
+    return on_character, finish
+
+
+def snapshot(capture):
+    from poe2_visible import observe, save, seal_stash
+    capture_bytes(capture, "SNAPSHOT")
+    at = utc(capture["created_at"])
+    require(age(at, at, datetime.now(timezone.utc), 60) == "recent", "SNAPSHOT_STALE_CAPTURE")
+    receive, finish = character_watcher(capture_native, None)
+
+    def watch_sheet(opened, ref):
+        picture, evidence = receive(opened, ref)
+        require(generation(capture["rule"]) == evidence["generation"]
+                and opened["processId"] == capture["foreground"]["process_id"],
+                "SNAPSHOT_VISIBLE_BINDING", ref)
+
+        def persist(folder):
+            panel = save_image(folder, "character.png", picture, evidence)
+            path = folder/"character.json"
+            save(path, dict(panel, **opened, status="TITLE_VERIFIED"))
+            print(f"Character observation: {path}", file=sys.stderr)
+        return persist
+
+    report, result, folder = observe("stash", capture, stream=stream, on_character=watch_sheet)
+    ref = report["invocationId"]
+    char = result.pop("characterImage")
+    picture, evidence = finish(char, report)
+    require(result["source"] == "VISIBLE_CONTENT" and char["processId"] == result["processId"]
+            and generation(capture["rule"]) == evidence["generation"]
+            and all(utc(char["verifiedAt"]) < utc(t["verifiedAt"]) for t in result["tabs"]),
+            "SNAPSHOT_VISIBLE_BINDING", ref)
+    stash = dict(result, verifiedAt=max((t["verifiedAt"] for t in result["tabs"]), key=utc),
+                 currencyImage=None, invocationId=ref, ruleVersion=report["ruleVersion"])
+    seal_stash(folder, stash)
+    # Keep the same private, digest-checked handoff expected by player-state.
+    handoff = Path(tempfile.mkdtemp(prefix="poe2-snapshot-"))
+    save(handoff/"stash.json", stash)
+    panel = save_image(handoff, "character.png", picture, evidence)
+    return dict(characterImage=panel, stash=dict(stash, json_path=str(folder/"stash.json")))
+
+
+def clipboard_snapshot(inputs, *, run=invoke_clipboard, capture=capture_native, checkpoint=None):
+    on_character, finish = character_watcher(capture, checkpoint)
     options = {"checkpoint": checkpoint} if checkpoint else {}
     tiers = None
     # Also accept native capture metadata extended in place with the tier options.
@@ -207,15 +266,7 @@ def snapshot(inputs, *, run=invoke, capture=capture_native, checkpoint=None):
     data = report["output"]
     fields(data, ["characterImage", "stash"])
     char, stash = data["characterImage"], data["stash"]
-    require(
-        frame is not None
-        and evidence["invocationId"] == ref
-        and evidence["generation"] == generation(report["ruleVersion"])
-        and char == {**frame, "verifiedAt": char["verifiedAt"]}
-        and utc(evidence["capturedAt"]) <= utc(char["verifiedAt"]),
-        "SNAPSHOT_CHARACTER_WINDOW",
-        ref,
-    )
+    picture, evidence = finish(char, report)
     tabs = stash["tabs"]
     require(
         stash.get("stashKind", "PERSONAL") == "PERSONAL"
@@ -293,7 +344,7 @@ def snapshot(inputs, *, run=invoke, capture=capture_native, checkpoint=None):
     return {"characterImage": character, "stash": {**stash, "json_path": str(path)}}
 
 
-def guild_snapshot(capture, *, run=invoke):
+def guild_snapshot(capture, *, run=invoke_clipboard):
     """Archive guild contents without linking them to a character or personal budget."""
     def unexpected_character(frame, ref):
         raise StateError("GUILD_UNEXPECTED_CHARACTER", ref)
@@ -361,6 +412,14 @@ def cli(argv, stdin):
         from poe2_visible import ACTIONS, observe
         require(argv[1] in ACTIONS, "VISIBLE_TARGET")
         return observe(argv[1], read_input(stdin), stream=stream, prices=len(argv) == 3)
+    if argv[:1] == ["--resume-visible"]:
+        from poe2_visible import observe
+        require(len(argv) == 2 or (len(argv) == 4 and argv[2] == "--prior-run"), "VISIBLE_ARGUMENTS")
+        capture = read_input(stdin)
+        capture_bytes(capture, "SNAPSHOT")
+        at = utc(capture["created_at"])
+        require(age(at, at, datetime.now(timezone.utc), 60) == "recent", "SNAPSHOT_STALE_CAPTURE")
+        return observe("stash", capture, stream=stream, resume=argv[1], prior=argv[3] if len(argv)==4 else None)
     if argv == ["--guild"]:
         return guild_snapshot(read_input(stdin))
     parser = argparse.ArgumentParser(allow_abbrev=False)
@@ -368,14 +427,19 @@ def cli(argv, stdin):
     for name in ("resume", "refresh", "status"):
         choice.add_argument("--" + name)
     parser.add_argument("--pages")
+    parser.add_argument("--clipboard", action="store_true")
     args = parser.parse_args(argv)
     if args.status is not None:
         require(args.pages is None, "CHECKPOINT_ARGUMENTS")
         return {"checkpoint": checkpoints.load(args.status)}
     inputs = read_input(stdin)
-    if isinstance(inputs, dict) and ("tab" in inputs or "tabCount" in inputs):
-        require(not argv, "CHECKPOINT_TARGETED")
+    if not args.clipboard:
+        require(not argv and not any(k in inputs for k in ("tiers", "tab", "tabCount", "maxProbes", "capture")),
+                "SNAPSHOT_EXPLICIT_CLIPBOARD_REQUIRED")
         return snapshot(inputs)
+    if isinstance(inputs, dict) and ("tab" in inputs or "tabCount" in inputs):
+        require(argv == ["--clipboard"], "CHECKPOINT_TARGETED")
+        return clipboard_snapshot(inputs)
     pages = checkpoints.parse_pages(args.pages) if args.pages is not None else None
     require(args.refresh is None or pages, "CHECKPOINT_REFRESH_PAGES")
     parent = args.refresh if args.refresh is not None else args.resume
@@ -385,7 +449,7 @@ def cli(argv, stdin):
     if cp.base and cp.base["tiers"] is not None and "tiers" not in inputs:
         inputs = dict(capture=inputs, tiers=cp.base["tiers"], maxProbes=cp.base["budget"])
     try:
-        result = snapshot(inputs, checkpoint=cp)
+        result = clipboard_snapshot(inputs, checkpoint=cp)
         cp.finish(result)
         return dict(result, checkpoint=cp.summary())
     except BaseException as error:

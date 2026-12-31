@@ -1,6 +1,11 @@
 # Snapshot coverage
 
-On NORMAL and QUAD pages, DATA_GRID visits uncovered occupied and uncertain
+For VISIBLE_CONTENT use the delivered tabs and their actual source,
+attempts and missing fields. coverage measures enumeration and fieldCoverage
+measures item detail. Do not interpret clipboard coverage metrics as memory
+completeness or generate copy fingerprints. Never rerun for a missing field.
+
+For explicit clipboard snapshots on NORMAL and QUAD pages, DATA_GRID visits uncovered occupied and uncertain
 cells in row order. A fresh copy plus known dimensions can cover several
 cells. Identical fingerprints at different verified origins count separately.
 UNVERIFIED_EXTENT preserves a copy under unresolved without a confirmed

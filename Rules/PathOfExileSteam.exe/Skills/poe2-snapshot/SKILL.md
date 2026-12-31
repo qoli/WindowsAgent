@@ -30,6 +30,38 @@ Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot --visible backpack < frame.
 Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot --visible shop < frame.json
 ```
 
+### Partial personal stash and gap fill
+
+Answer from sealed data immediately. Report coverage, missingPages, unresolved
+section/group/page and reason. A failed selection gives no evidence of absence.
+A recoverable read gap keeps earlier verified items and continues to the next
+safe section or tab. Do not retry a click or automatically start a second scan.
+
+To fill gaps only, leave the same personal stash open at the last selected
+tab in the same process. Supply a fresh matched capture. Use the basename
+of the private visible_content run directory.
+
+```sh
+Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot --resume-visible "$RUN" < frame.json
+```
+
+A sealed v48 partial run may also resume on the reviewed v49 candidate
+using the same command. The matching PID, seals and last tab still apply.
+Gems report mounted slots through MOUNTED_TREE_NO_SCROLL. For Maps,
+MOUNTED_SELECTION reports group and page hints in index and count. Zero
+means unknown. Check per-group coverage before claiming a tier is empty.
+
+For the reviewed v47 to v48 migration of an interrupted special-page read,
+append `--prior-run "$EVIDENCE"` with the basename of its private Rule tmp
+directory containing terminal.json and timeline.jsonl. No manual edits.
+The Harness checks the terminal, page seals, character crop and generation
+pair. Other interruptions are terminal. A new observation replaces each
+incomplete tab as a unit, including its child pages. It never re-reads a
+complete tab. In the merged file segmentDelivered lists newly read tabs, inherited lists
+the rest, and delivered indexes all tabs with per-page provenance. These observations
+span invocations. Do not treat them as a simultaneous inventory or a fresh
+character observation. The parent remains unchanged.
+
 If the request includes asking prices and authorizes hovering visible
 shop items, use `snapshot --visible shop --prices` with the same Harness
 and fresh capture. This moves and parks the pointer without clicking.
@@ -53,7 +85,10 @@ unresolved titles absent. The projection cannot establish corruption,
 ownership, fingerprints or permission to trade.
 
 Read the returned json_path in private visible_content storage. Each committed
-stash page is saved independently. DELIVERED means transport succeeded.
+stash page is saved independently. On a full run the CHARACTER TITLE_VERIFIED
+event saves character.json and its hashed character.png crop beside accepted.json.
+If a later page fails, check the invocation, generation, PID and hash there.
+This is character evidence only. It does not certify stash completion or update the profile. DELIVERED means transport succeeded.
 Check coverage, source, attempts, unresolved and each item's missing list.
 Normal and quad pages, bag and shop support memory items. A confirmed domain
 miss permits only 6×6 screen occupancy votes there. Special tabs use the existing section, group and scroll navigation.
@@ -102,7 +137,9 @@ For a requested live snapshot follow [Live operations](../../AGENTS.md#live-oper
 Check the fresh cursor-free native PNG for a safe town or hideout beside
 the personal 倉庫 or an open personal stash. A controller HUD is fine.
 Once verified, run [poe2/snapshot](../../Actions/snapshot/TASK.md) immediately.
-The request covers the stream and its clipboard use. Do not ask about
+For a full personal scan, including F9 from the hideout, use the plain
+command below once. It includes character capture and memory-first stash
+reading. Never run a second stash scan or use clipboard mode for missing data. Do not ask about
 readiness, key mapping or UI setup. Leave the current HUD and panels
 untouched for the stream.
 
@@ -114,14 +151,13 @@ to the required Python helper's absolute path where prescribed.
 Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot < frame.json
 ```
 
-The [watcher](scripts/poe2_snapshot.py) uses the [PC binding](../../Tools/README.md#take-a-snapshot),
-pins the captured PID and Rule generation, and attaches the panel and
-Currency images. The single stream switches to keyboard, opens the
-personal stash and scans all tabs. It overwrites the clipboard and leaves
-Currency open if found. No item moves. On a blocker report the last
-verified step, observed reason and invocation ID if available. End there
-without asking to retry or suggesting a new position from a failed match.
-Never replay a failed stream or try another key.
+The [watcher](scripts/poe2_snapshot.py) captures the verified character
+window and saves committed pages from the same invocation. Check
+stash.coverage and stash.fieldCoverage separately. DELIVERED only verifies
+delivery. Preserve unknowns and report any gaps. The memory stream does
+not copy items or require a clipboard binding. It may hover for owner-bound
+tooltip evidence. Only a declared memory gap can use the existing 6×6
+occupancy checks. Stop on failure. Never replay input.
 
 Read the character name from `characterImage.image_path`. If unclear,
 leave the profile untouched. Otherwise pass `name` and the unchanged
@@ -131,30 +167,28 @@ leave the profile untouched. Otherwise pass `name` and the unchanged
 Rules/PathOfExileSteam.exe/Tools/harness.sh player-state < panel.json
 ```
 
-For advice, read the [decision record](../poe2-items/references/decisions.md)
-alongside the snapshot. Preserve it across refreshes.
-Report the saved paths, times, coverage and gaps. Read the saved
-[item descriptions and coverage](references/evidence.md) before recommending
-vendor sales, salvage, market listings or disenchantment. Use each fresh
-copy's sections for visible stats. Do not repeat a page review to collect
-details already in the snapshot. Compare each gem tab's
-footer with fresh identified copies. A gap cannot prove a gem is absent.
+If a current GGG refresh is requested, pass that saved snapshot to
+`Rules/PathOfExileSteam.exe/Tools/harness.sh profile`. Do not identify the
+character by folder timestamp. For advice read the saved [coverage](references/evidence.md).
 The [player profile](../poe2-player-profile/SKILL.md) owns GGG data and
 [item operations](../poe2-items/SKILL.md) owns separate live verification and transfers.
 
 ## Save pages, resume or refresh (個人倉庫斷點續掃)
 
-The personal command saves verified pages by default. For a controlled
+Only for explicitly requested full Ctrl+C descriptions use
+`harness.sh snapshot --clipboard < frame.json`. This separate workflow
+overwrites the clipboard and supports legacy checkpoint controls. Never
+use it as recovery for a memory scan. For a controlled
 first pass choose one-based pages. Each live command below needs its own
 authorized request and fresh safe native frame as above. Use the latest
 checkpoint.id as ID. It also prints to stderr before invocation.
 
 ```sh
 H=Rules/PathOfExileSteam.exe/Tools/harness.sh
-"$H" snapshot --pages 1,2 < frame.json
+"$H" snapshot --clipboard --pages 1,2 < frame.json
 "$H" snapshot --status "$ID"
-"$H" snapshot --resume "$ID" < fresh.json
-"$H" snapshot --refresh "$ID" --pages 2,4 < fresh.json
+"$H" snapshot --clipboard --resume "$ID" < fresh.json
+"$H" snapshot --clipboard --refresh "$ID" --pages 2,4 < fresh.json
 ```
 
 Status reads private local JSON only, including checkpoint.pages keyed by
@@ -208,20 +242,20 @@ See [coverage and fixed-slot reading](references/evidence.md) for details.
 
 ## Waystone and tablet inventory
 
-For a daily personal snapshot with map descriptions, use the same
+For an explicit clipboard snapshot with full map descriptions, use the same
 [personal prerequisites](#take-a-personal-snapshot) and one stream.
 Supply a nonempty array of distinct integer tiers from 1 through 16.
 The stream finds WAYSTONES itself. No manual page loop or second request.
-Omit the wrapper to retain the usual counts-only behavior for Waystones.
+For ordinary visible data use the default memory scan instead.
 
 ```sh
 jq '{capture:., tiers:[11,12,13,14,15]}' frame.json |
-  Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot
+  Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot --clipboard
 ```
 
 For a disjoint set use e.g. `tiers:[15,11,13]`. Optional `maxProbes`
 limits Waystone copies across the stream to 1–128 (default 128). The
-full scan still shares the 1024-copy limit. A group that cannot fit
+full scan still shares the 2048-copy limit. A group that cannot fit
 is skipped whole. Later smaller groups may fit. Do not automatically retry.
 
 Read and save the character snapshot as usual. In `stash.waystoneCoverage`
@@ -243,7 +277,7 @@ tab and tabCount. Example only for tab 8 of 18.
 
 ```sh
 jq '{capture:., tiers:[11,14], tab:8, tabCount:18, maxProbes:32}' frame.json |
-  Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot
+  Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot --clipboard
 ```
 
 This uses the existing endgame stream and private archive. Read

@@ -152,12 +152,12 @@ class Snapshot(unittest.TestCase):
 
     def run_snapshot(self):
         with patch.object(tempfile, "tempdir", str(self.folder)):
-            return snapshot.snapshot(
+            return snapshot.clipboard_snapshot(
                 self.inputs, run=self.run_action, capture=self.capture
             )
 
     def checkpoint_scan(self, args, fault=None, version=None):
-        original = snapshot.snapshot
+        original = snapshot.clipboard_snapshot
         self.count = 0
         frame = self.fresh_capture()
         self.count = 0
@@ -255,7 +255,7 @@ class Snapshot(unittest.TestCase):
             patch.object(snapshot, "capture_native", capture),
             patch.object(
                 snapshot,
-                "snapshot",
+                "clipboard_snapshot",
                 wraps=lambda inputs, checkpoint: original(
                     inputs, checkpoint=checkpoint, capture=capture
                 ),
@@ -265,7 +265,7 @@ class Snapshot(unittest.TestCase):
             patch.object(snapshot.stream, "invoke", side_effect=invoke),
             patch.object(tempfile, "tempdir", str(self.folder)),
         ):
-            return snapshot.cli(args, io.BytesIO(json.dumps(frame).encode()))
+            return snapshot.cli(["--clipboard", *args], io.BytesIO(json.dumps(frame).encode()))
 
     def checkpoint_setup(self):
         env = patch.dict(os.environ, XDG_STATE_HOME=str(self.folder))
@@ -693,17 +693,100 @@ class Snapshot(unittest.TestCase):
         with self.assertRaises(snapshot.StateError):
             self.run_snapshot()
 
+    def test_visible_character_survives_stash_failure(self):
+        import poe2_visible as visible
+        self.checkpoint_setup()
+        frame = self.fresh_capture()
+
+        def invoke(action, args, *, reviewed_rule, on_event, on_accepted):
+            on_accepted(self.ref, 1, {"generation": ("b" if fault == "version" else "a")*64})
+            opened = dict(self.frame, processId=8 if fault == "pid" else 7)
+            on_event(dict(type="action.poe2.character-frame", payload=opened), self.ref)
+            if fault != "unverified":
+                on_event(dict(type="action.poe2.snapshot", payload=dict(phase="CHARACTER", reason="TITLE_VERIFIED")),
+                         self.ref if fault != "ref" else "other")
+            raise RuntimeError("PAGE_FIXED_PANEL")
+
+        with (patch.object(snapshot, "capture_native", self.capture),
+              patch.object(visible, "check_catalog"), patch.object(visible, "load_index", return_value=None),
+              patch.object(snapshot.stream, "invoke", side_effect=invoke)):
+            for fault in ("version", "pid", "ref", "unverified", "page"):
+                self.count = 0
+                with self.subTest(fault=fault):
+                    if fault in ("page", "unverified"):
+                        with self.assertRaisesRegex(RuntimeError, "PAGE_FIXED_PANEL"):
+                            snapshot.snapshot(frame)
+                    else:
+                        with self.assertRaises(snapshot.StateError):
+                            snapshot.snapshot(frame)
+                    proofs = list(self.folder.rglob("character.json"))
+                    self.assertEqual(len(proofs), int(fault == "page"))
+                    self.assertFalse(list(self.folder.rglob("stash.json")))
+            info = json.loads(proofs[0].read_text())
+            self.assertEqual((info["invocationId"], info["processId"], info["status"]), (self.ref, 7, "TITLE_VERIFIED"))
+            self.assertEqual(info["sha256"], hashlib.sha256(Path(info["image_path"]).read_bytes()).hexdigest())
+            self.assertEqual(self.count, 1)
+
+    def test_full_default_visible_handoff(self):
+        import poe2_visible as visible
+        import poe2_offline
+        self.checkpoint_setup()
+        frame = self.fresh_capture()
+        self.count = 0
+
+        def invoke(action, args, *, reviewed_rule, on_event, on_accepted):
+            self.assertEqual(action, "poe2/snapshot")
+            self.assertEqual(args, dict(expectedProcessId=7, visibleContent=True, includeCharacter=True))
+            version = {"generation": "a"*64}
+            on_accepted(self.ref, 1, version)
+            on_event(dict(type="action.poe2.character-frame", payload=self.frame), self.ref)
+            for i in [2, 1]:
+                header = dict(index=i, source="process-memory", layout="NORMAL", result="COMPLETE",
+                              items=[], unresolved=[], verifiedAt=stamp(11-i))
+                items = [dict(row=1, column=1, width=2, height=4, metadataKey="Test", missing=["baseName"])]
+                for part, (field, data) in enumerate([("header", header), ("items", items),
+                                                       ("commit", dict(items=1, unresolved=0))]):
+                    on_event(dict(type="action.poe2.snapshot-page",
+                                  payload=dict(index=i, part=part, field=field, data=data)), self.ref)
+            return dict(invocationId=self.ref, ruleVersion=version,
+                        output=dict(characterImage=dict(self.frame, verifiedAt=stamp(5)), processId=7,
+                                    source="VISIBLE_CONTENT", result="DELIVERED", delivered=[1, 2], tabCount=2))
+
+        with (patch.object(tempfile, "tempdir", str(self.folder)),
+              patch.object(snapshot, "capture_native", self.capture),
+              patch.object(visible, "check_catalog"), patch.object(visible, "load_index", return_value=None),
+              patch.object(snapshot, "copy_modifier", side_effect=AssertionError),
+              patch.object(snapshot, "clipboard_snapshot", side_effect=AssertionError),
+              patch.object(snapshot.stream, "invoke", side_effect=invoke) as call):
+            result = snapshot.cli([], io.BytesIO(json.dumps(frame).encode()))
+            call.assert_called_once()
+            self.assertEqual(self.count, 1)
+            stash = result["stash"]
+            self.assertEqual((stash["verifiedAt"], stash["fieldCoverage"]), (stamp(10), "PARTIAL"))
+            saved = poe2_offline.save_snapshot("Example", result["characterImage"])
+            self.assertEqual(saved["character"]["name"], "Example")
+            self.assertEqual(saved["stash"]["itemCount"], 2)
+            self.assertEqual(saved["stash"]["fieldCoverage"], "PARTIAL")
+            self.assertNotIn("itemCoverage", saved["stash"])
+            self.assertEqual(json.loads(Path(saved["stash"]["json_path"]).read_text())["source"], "VISIBLE_CONTENT")
+            for argv, inp in [(["--pages","1"], frame), ([], dict(capture=frame, tiers=[1]))]:
+                with self.assertRaises(snapshot.StateError):
+                    snapshot.cli(argv, io.BytesIO(json.dumps(inp).encode()))
+            call.assert_called_once()
+
     def test_only_guild_invocation_selects_guild(self):
         frame = self.capture(self.folder)
         with patch.object(snapshot, "age", return_value="recent"), patch.object(
             snapshot, "copy_modifier", return_value="CTRL"
         ), patch.object(snapshot, "check_catalog") as catalog, patch.object(snapshot.stream, "invoke") as call:
             for guild in (False, True):
-                snapshot.invoke(frame, Mock(), guild=guild)
+                snapshot.invoke_clipboard(frame, Mock(), guild=guild)
                 expected = dict(expectedProcessId=7, modifier="CTRL")
                 if guild:
                     catalog.assert_called_once_with("poe2/snapshot", frame["rule"], snapshot.utc(frame["created_at"]))
                     expected["stashKind"] = "GUILD"
+                else:
+                    expected["clipboard"] = True
                 self.assertEqual(call.call_args.args, ("poe2/snapshot", expected))
 
     def test_daily_waystone_tiers(self):
@@ -718,7 +801,7 @@ class Snapshot(unittest.TestCase):
             return self.run_action(frame, callback)
 
         with patch.object(tempfile, "tempdir", str(self.folder)):
-            result = snapshot.snapshot(dict(capture=self.inputs, tiers=tiers), run=run, capture=self.capture)
+            result = snapshot.clipboard_snapshot(dict(capture=self.inputs, tiers=tiers), run=run, capture=self.capture)
         stash = result["stash"]
         persisted = json.loads(Path(stash["json_path"]).read_text())
         summary = persisted["waystoneCoverage"][0]
@@ -748,20 +831,20 @@ class Snapshot(unittest.TestCase):
         with patch.object(snapshot, "age", return_value="recent"), patch.object(
             snapshot, "copy_modifier", return_value="CTRL"
         ), patch.object(snapshot, "check_catalog"), patch.object(snapshot.stream, "invoke") as call:
-            snapshot.invoke(frame, Mock(), tiers=[15, 11], max_probes=12)
+            snapshot.invoke_clipboard(frame, Mock(), tiers=[15, 11], max_probes=12)
             call.assert_called_once()
             self.assertEqual(call.call_args.args[1], dict(expectedProcessId=7, modifier="CTRL",
-                                                         tiers=[15, 11], maxProbes=12))
+                                                         clipboard=True, tiers=[15, 11], maxProbes=12))
 
     def test_daily_tiers_invalid(self):
         run = Mock()
         for tiers in ([], [11, 11], [1, 17], [0], [True], [11.0], ["11"], None, "11"):
             with self.assertRaises(snapshot.StateError):
-                snapshot.snapshot(dict(capture={}, tiers=tiers), run=run)
+                snapshot.clipboard_snapshot(dict(capture={}, tiers=tiers), run=run)
         for extra in (dict(maxProbes=0), dict(maxProbes=129), dict(maxProbes=True),
                       dict(tab=1), dict(tabCount=2), dict(groups=[1]), dict(stashKind="GUILD")):
             with self.assertRaises(snapshot.StateError):
-                snapshot.snapshot(dict(capture={}, tiers=[11], **extra), run=run)
+                snapshot.clipboard_snapshot(dict(capture={}, tiers=[11], **extra), run=run)
         run.assert_not_called()
 
     def test_pinned_tier_request(self):
@@ -774,7 +857,7 @@ class Snapshot(unittest.TestCase):
         ), patch.object(snapshot, "copy_modifier", return_value="CTRL"), patch.object(
             endgame.stream, "invoke", return_value=report
         ) as call:
-            saved = snapshot.snapshot(dict(capture=frame, tiers=[15, 11], tab=8, tabCount=18, maxProbes=9))
+            saved = snapshot.clipboard_snapshot(dict(capture=frame, tiers=[15, 11], tab=8, tabCount=18, maxProbes=9))
             call.assert_called_once()
             self.assertEqual(call.call_args.args[1]["endgame"],
                              dict(layout="WAYSTONES", groups=[15, 11], tab=8, tabCount=18, maxProbes=9))
@@ -856,11 +939,11 @@ class Snapshot(unittest.TestCase):
                 ),
                 patch.object(snapshot.stream, "invoke") as run,
             ):
-                snapshot.invoke(frame, Mock())
+                snapshot.invoke_clipboard(frame, Mock())
                 run.assert_called_once()
                 self.assertEqual(
                     run.call_args.args,
-                    (snapshot.ACTION, {"expectedProcessId": 7, "modifier": binding}),
+                    (snapshot.ACTION, {"expectedProcessId": 7, "modifier": binding, "clipboard": True}),
                 )
                 self.assertEqual(run.call_args.kwargs["reviewed_rule"], frame["rule"])
         config.write_text('{"pc-one":"UNVERIFIED"}')
@@ -873,7 +956,7 @@ class Snapshot(unittest.TestCase):
             patch.object(snapshot.stream, "invoke") as run,
             self.assertRaisesRegex(snapshot.StateError, "SNAPSHOT_BINDING"),
         ):
-            snapshot.invoke(frame, Mock())
+            snapshot.invoke_clipboard(frame, Mock())
         run.assert_not_called()
 
     def test_bad_or_old_capture_never_starts_input(self):
@@ -886,7 +969,7 @@ class Snapshot(unittest.TestCase):
                 dict(frame, sha256="wrong"),
             ]:
                 with self.assertRaises(snapshot.StateError):
-                    snapshot.invoke(bad, Mock())
+                    snapshot.invoke_clipboard(bad, Mock())
             run.assert_not_called()
 
     def test_changed_generation_never_submits(self):
@@ -911,7 +994,7 @@ class Snapshot(unittest.TestCase):
             ) as request,
             self.assertRaisesRegex(snapshot.StateError, "RULE_GENERATION_CONFLICT"),
         ):
-            snapshot.invoke(frame, Mock())
+            snapshot.invoke_clipboard(frame, Mock())
         request.assert_called_once()
         self.assertEqual(request.call_args.args[1], "GET")
 
@@ -962,10 +1045,10 @@ class Snapshot(unittest.TestCase):
             patch("sys.stderr", new_callable=io.StringIO) as error,
             self.assertRaisesRegex(snapshot.StateError, "SNAPSHOT_MISSING_TERMINAL"),
         ):
-            snapshot.invoke(self.fresh_capture(), Mock())
+            snapshot.invoke_clipboard(self.fresh_capture(), Mock())
         payload = request.call_args_list[1].args[-1]
         self.assertEqual(
-            payload["inputs"], {"expectedProcessId": 7, "modifier": "CTRL"}
+            payload["inputs"], {"expectedProcessId": 7, "modifier": "CTRL", "clipboard": True}
         )
         self.assertEqual(
             payload["expectedRule"], {"id": snapshot.RULE, "generation": "a" * 64}
@@ -1042,7 +1125,7 @@ class Snapshot(unittest.TestCase):
                 {"modifier": "CTRL", "click": True},
             ]:
                 with self.assertRaises(snapshot.StateError):
-                    snapshot.invoke(v, Mock())
+                    snapshot.invoke_clipboard(v, Mock())
             request.assert_not_called()
 
 

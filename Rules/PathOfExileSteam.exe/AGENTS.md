@@ -107,7 +107,9 @@ panel if input was excluded. Rows, columns and tab indices start at one.
   player is beside the personal stash in town or the hideout, or has that
   stash open. Run the linked snapshot Skill immediately. The request covers
   one `poe2/snapshot` stream, exclusive input, UI switching, navigation,
-  clipboard overwrites and saving the result. Never ask again for readiness,
+  one visible memory scan and saving the result. Use plain `snapshot` for
+  full personal scans including F9. No Ctrl+C or second scan. Reserve
+  `snapshot --clipboard` for explicit copied descriptions only. Never ask again for readiness,
   key mapping or permission. The controller HUD is supported. The stream
   owns all UI input. No manual setup calls, retries or item transfers.
 - For fixed-slot quantities alone use the snapshot Skill's Currency reader.

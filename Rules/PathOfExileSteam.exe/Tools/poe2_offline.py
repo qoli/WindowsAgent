@@ -170,7 +170,6 @@ def save_snapshot(name, panel):
         "characterImage": dict(panel, image_path=str(dest / "character.png")),
         "stash": {
             "json_path": str(dest / "stash.json"),
-            "itemCoverage": item_coverage(stash),
             "gemCoverage": gems,
             **{
                 k: stash[k]
@@ -178,6 +177,10 @@ def save_snapshot(name, panel):
             },
         },
     }
+    if stash.get("source") == "VISIBLE_CONTENT":
+        result["stash"].update({k: stash[k] for k in ("source", "coverage", "fieldCoverage", "itemCount")})
+    else:
+        result["stash"]["itemCoverage"] = item_coverage(stash)
     if "waystoneCoverage" in stash:
         result["stash"]["waystoneCoverage"] = stash["waystoneCoverage"]
     save_json(dest / "snapshot.json", result)

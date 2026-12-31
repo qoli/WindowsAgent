@@ -212,22 +212,22 @@ with the same ticket and that value. A second prompt stops the operation.
 `harness.sh snapshot` and `harness.sh currency` belong to the
 [snapshot Skill](../Skills/poe2-snapshot/SKILL.md). The same Skill owns
 `harness.sh guild-snapshot`. All three use Pillow and the configured PC.
-The two stash scans use input and overwrite the clipboard. All accept fresh native capture metadata on stdin. For a full snapshot
+Plain `snapshot` captures the character and reads visible stash items from memory in one pass without copying. Only explicitly requested `snapshot --clipboard` descriptions and guild scans overwrite the clipboard here. All accept fresh native capture metadata on stdin. For a full snapshot
 the watcher binds the capture PID and Rule generation to one stream.
 The optional file `config/controls.json` under the [shared root](#private-poe2-state) maps each configured PC's normalized hostname or
 IP to `CTRL` or `WIN_AS_CTRL`. Use mode 0600. A PC without an entry uses
 standard Ctrl. A malformed setting stops the request. Never probe keys or
 change bindings on a failed scan. The file contains no input permissions.
 
-For a personal snapshot including individual T11–15 maps, use one call.
+For an explicit clipboard snapshot including individual T11–15 maps, use one call.
 
 ```sh
-jq '{capture:.,tiers:[11,12,13,14,15]}' frame.json | Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot
+jq '{capture:.,tiers:[11,12,13,14,15]}' frame.json | Rules/PathOfExileSteam.exe/Tools/harness.sh snapshot --clipboard
 ```
 
 Distinct nonconsecutive tiers are valid. See the [tier examples](../Skills/poe2-snapshot/SKILL.md#waystone-and-tablet-inventory)
 for copy budgets, coverage, raw sections and the separate pinned-tab option.
-Raw frame input keeps the original count overview.
+For ordinary personal scans use plain `snapshot` with raw capture metadata.
 
 For a guild scan, open 公會倉庫 in keyboard mode with the horizontal tabs visible.
 Pass the fresh native capture directly to `harness.sh guild-snapshot`.

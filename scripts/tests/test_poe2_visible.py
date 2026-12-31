@@ -89,6 +89,71 @@ class TestVisible(unittest.TestCase):
                 send(0, "header", {})
 
 
+    def test_resume_visible_gaps(self):
+        import json
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)/"visible_content"
+            parent = root/"stash-example"
+            parent.mkdir(parents=True)
+            version = {"generation":"a"*64}
+            source = dict(invocationId="act_old",ruleVersion=version,action="poe2/snapshot")
+            visible.save(parent/"accepted.json", source)
+            page = dict(index=1, layout="NORMAL", result="COMPLETE", items=[item()], occupied=1,
+                        source="process-memory", unresolved=[])
+            gap = dict(index=2, layout="CURRENCY", result="PARTIAL", items=[], occupied=None,
+                       source="process-memory", unresolved=[{"reason":"PAGE_FIXED_PANEL"}])
+            data = dict(source="VISIBLE_CONTENT", processId=7, tabCount=3, coverage="PARTIAL",
+                        tabs=[page, gap, dict(page,index=3)], lastSelected=1,
+                        invocationId="act_old",ruleVersion=version)
+            old, new = visible.MOUNTED_IMPORT
+            old_version = dict(generation=old)
+            visible.save(parent/"accepted.json", dict(source, ruleVersion=old_version))
+            visible.seal_stash(parent, dict(data, ruleVersion=old_version))
+            sel, kept = visible.resume_plan(root, parent.name, None, dict(generation=new), 7)
+            self.assertEqual(sel["pages"], [2])
+            self.assertEqual([kept[i]["provenance"]["generation"] for i in (1, 3)], [old, old])
+            for pid, dest in [(8, new), (7, "b"*64)]:
+                with self.assertRaises(StateError):
+                    visible.resume_plan(root, parent.name, None, dict(generation=dest), pid)
+            visible.save(parent/"accepted.json", source)
+            visible.seal_stash(parent, data)
+            capture = dict(foreground=dict(process_id=7,executable_name="Game"),
+                           rule=dict(version,schemaVersion=7,status="matched",id="Game"),
+                           created_at="2026-01-01T00:00:00Z")
+            def invoke(action, args, *, reviewed_rule, on_event, on_accepted):
+                self.assertEqual(args,dict(expectedProcessId=7,visibleContent=True,visibleSelection=dict(
+                    tabCount=3,pages=[2],selected=1,layout="NORMAL")))
+                on_accepted("act_new", 1, version)
+                header = dict(gap, items=[], unresolved=[], result="COMPLETE")
+                for j,(field,part) in enumerate([("header",header),("items",[item()]),
+                                                ("commit",dict(items=1,unresolved=0))]):
+                    on_event(dict(type="action.poe2.snapshot-page",
+                                  payload=dict(index=2,part=j,field=field,data=part)), "act_new")
+                return dict(invocationId="act_new", ruleVersion=version, output=dict(
+                    processId=7, source="VISIBLE_CONTENT", result="DELIVERED", tabCount=3, delivered=[2]))
+            stream = SimpleNamespace(RULE="Game",invoke=invoke)
+            with (patch.object(visible,"state_root",return_value=Path(tmp)),
+                  patch.object(visible,"check_catalog"),patch.object(visible,"load_index",return_value=None)):
+                saved = visible.observe("stash", capture, stream=stream, resume=parent.name)
+            result = json.loads(Path(saved["json_path"]).read_bytes())
+            self.assertEqual((result["coverage"],result["inherited"],result["segmentDelivered"],result["itemCount"]),
+                             ("COMPLETE",[1,3],[2],3))
+            self.assertEqual(result["delivered"], [1,2,3])
+            self.assertEqual([t["provenance"]["invocationId"] for t in result["tabs"]],
+                             ["act_old","act_new","act_old"])
+            for key, rule, pid in [(parent.name,version,8), ("..",version,7),
+                                   (parent.name,dict(generation="e"*64),7)]:
+                with self.assertRaises(StateError):
+                    visible.resume_plan(root,key,None,rule,pid)
+            original = parent/"stash.json"
+            self.assertEqual(json.loads(original.read_text()),data)
+            original.write_bytes(original.read_bytes()+b" ")
+            with self.assertRaises(StateError):
+                visible.resume_plan(root,parent.name,None,version,7)
+
+
 class TestVisibleNames(unittest.TestCase):
     def test_identified_words_and_rejections(self):
         from poe2_visible_names import magic_name, enrich
