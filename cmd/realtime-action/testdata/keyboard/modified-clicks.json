@@ -2,11 +2,11 @@
   "mod-shift": {
     "task": {
       "goal": "Pass the modifier-click test in the isolated blue panel.",
-      "guide": "Read the complete word in the large blue rectangle. Reply with just that word or UNKNOWN.\nIf the blue panel reads PASSED, DONE. Only if it reads READY and no input has been attempted, use MODCLICK LEFT Key_LeftShift on the blue READY button. If still READY after delivery, WAIT once then HANDOFF if unchanged. Never repeat. If unclear, blocked, vetoed or unexpected, HANDOFF.",
+      "guide": "Read the complete word in the large blue rectangle.\nIf the blue panel reads PASSED, DONE. Only if it reads READY and no input has been attempted, use CLICK Key_LeftShift AT x,y with the coordinates of the blue READY button. If still READY after delivery, WAIT once then HANDOFF if unchanged. Never repeat. If unclear, blocked, vetoed or unexpected, HANDOFF.",
       "condition": "The large blue rectangle in the center displays exactly PASSED."
     },
     "scope": {
-      "operations": ["MODCLICK"],
+      "operations": ["CLICK"],
       "region": {"left": 740, "top": 512, "right": 1820, "bottom": 928},
       "modifiedClicks": [{"button": "LEFT", "keys": ["Key_LeftShift"]}]
     },
@@ -15,11 +15,11 @@
   "mod-ctrl": {
     "task": {
       "goal": "Pass the modifier-click test in the isolated blue panel.",
-      "guide": "Read the complete word in the large blue rectangle. Reply with just that word or UNKNOWN.\nIf the blue panel reads PASSED, DONE. Only if it reads READY and no input has been attempted, use MODCLICK LEFT Key_LeftControl on the blue READY button. If still READY after delivery, WAIT once then HANDOFF if unchanged. Never repeat. If unclear, blocked, vetoed or unexpected, HANDOFF.",
+      "guide": "Read the complete word in the large blue rectangle.\nIf the blue panel reads PASSED, DONE. Only if it reads READY and no input has been attempted, use CLICK Key_LeftControl AT x,y with the coordinates of the blue READY button. If still READY after delivery, WAIT once then HANDOFF if unchanged. Never repeat. If unclear, blocked, vetoed or unexpected, HANDOFF.",
       "condition": "The large blue rectangle in the center displays exactly PASSED."
     },
     "scope": {
-      "operations": ["MODCLICK"],
+      "operations": ["CLICK"],
       "region": {"left": 740, "top": 512, "right": 1820, "bottom": 928},
       "modifiedClicks": [{"button": "LEFT", "keys": ["Key_LeftControl"]}]
     },
@@ -28,11 +28,11 @@
   "mod-both": {
     "task": {
       "goal": "Pass the modifier-click test in the isolated blue panel.",
-      "guide": "Read the complete word in the large blue rectangle. Reply with just that word or UNKNOWN.\nIf the blue panel reads PASSED, DONE. Only if it reads READY and no input has been attempted, use MODCLICK RIGHT Key_LeftControl+Key_LeftShift on the blue READY button. If still READY after delivery, WAIT once then HANDOFF if unchanged. Never repeat. If unclear, blocked, vetoed or unexpected, HANDOFF.",
+      "guide": "Read the complete word in the large blue rectangle.\nIf the blue panel reads PASSED, DONE. Only if it reads READY and no input has been attempted, use RIGHT Key_LeftControl+Key_LeftShift AT x,y with the coordinates of the blue READY button. If still READY after delivery, WAIT once then HANDOFF if unchanged. Never repeat. If unclear, blocked, vetoed or unexpected, HANDOFF.",
       "condition": "The large blue rectangle in the center displays exactly PASSED."
     },
     "scope": {
-      "operations": ["MODCLICK"],
+      "operations": ["RIGHT"],
       "region": {"left": 740, "top": 512, "right": 1820, "bottom": 928},
       "modifiedClicks": [{"button": "RIGHT", "keys": ["Key_LeftControl", "Key_LeftShift"]}]
     },

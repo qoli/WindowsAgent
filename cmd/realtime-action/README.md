@@ -137,9 +137,11 @@ scope in place of the read-only scope.
 
 ```json
 {
-  "operations": ["CLICK", "RIGHT", "MODCLICK", "MOVE", "DRAG", "PRESS", "CHORD", "HOLD", "TEXT"],
+  "operations": ["CLICK", "RIGHT", "MOVE", "DRAG", "PRESS", "CHORD", "HOLD", "TEXT"],
   "region": {"left": 740, "top": 512, "right": 1820, "bottom": 928},
   "modifiedClicks": [
+    {"button": "LEFT", "keys": []},
+    {"button": "RIGHT", "keys": []},
     {"button": "LEFT", "keys": ["Key_LeftShift"]},
     {"button": "RIGHT", "keys": ["Key_LeftControl", "Key_LeftShift"]}
   ],
@@ -160,8 +162,8 @@ are independent examples for that scope.
 | `CLICK AT 500,500` or `RIGHT AT 500,500` | Locate a target and click it within the pointer grant |
 | `MOVE AT 400,450` | Move the pointer without pressing a button |
 | `DRAG AT 400,500 \| AT 600,500` | Locate both endpoints and drag once with the left button |
-| `MODCLICK LEFT Key_LeftShift AT 500,500` | Locate the item and hold the named key through one left click |
-| `MODCLICK RIGHT Key_LeftControl+Key_LeftShift AT 500,500` | Hold both keys in order through one right click, then release them in reverse |
+| `CLICK Key_LeftShift AT 500,500` | Locate the item and hold the named key through one left click |
+| `RIGHT Key_LeftControl+Key_LeftShift AT 500,500` | Hold both keys in order through one right click, then release them in reverse |
 | `PRESS Key_Backspace` | Tap one named key for 60 ms |
 | `CHORD Key_LeftShift Key_A` | Press the exact ordered combination for 60 ms, release in reverse |
 | `HOLD 500 Key_W` | Hold the specified keys for the requested integer milliseconds |
@@ -186,13 +188,13 @@ are independent examples for that scope.
   An explicit scope must grant `DRAG` and cover both points. One 275 ms gesture
   consumes one action. The receipt checks the released buttons and final cursor
   position. Verify the actual drop on a new frame.
-- In an explicit scope `MODCLICK` requires a pointer region or authorized full screen and its
-  own `modifiedClicks` list. Each entry grants exactly one button and one
-  ordered list of 1–8 distinct physical modifiers. Use `LEFT` or `RIGHT`
-  and the left or right Control, Shift, Alt or Win keys. Join multiple
-  names with `+` in the model reply. Neither `CLICK` plus `PRESS` nor a keyboard chord grants
-  this operation. A modifier click alone needs no `keyboard` grant and
-  permits no standalone keys or ordinary clicks.
+- `CLICK` (LEFT) and `RIGHT` (RIGHT) accept optional ordered modifier keys
+  before `AT`. Join 1–8 distinct physical Control, Shift, Alt or Win keys
+  with `+`. The desktop scope allows the model to choose the combination.
+  In an explicit scope, a button without entries in `modifiedClicks` allows
+  only plain clicks. Entries restrict that button to the listed combinations.
+  Include `"keys": []` to also allow plain clicks. The corresponding operation
+  must be enabled. One click consumes one action and grants no standalone keys.
 - One episode can allow several combinations. The list defines which
   combinations are legal. `limits.actions` counts inputs across all
   operations. Each complete modified click uses one action, including

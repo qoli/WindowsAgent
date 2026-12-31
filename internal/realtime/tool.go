@@ -76,7 +76,7 @@ func (s *Session) call(id string, g *evidencereader.Sample) (Call, error) {
 		return Call{}, ErrVeto
 	}
 	p := t.Sample
-	if (t.Op == ModClick || t.Op == Drag || t.Op == Move) && !s.scope.permitProposal(t.Proposal, p.Width, p.Height) || t.Op != ModClick && t.ModifiedInput != (ModifiedInput{}) {
+	if (t.ModifierKeys != "" || t.Op == Drag || t.Op == Move || s.scope.limitsButton(t.Op)) && !s.scope.permitProposal(t.Proposal, p.Width, p.Height) {
 		return Call{}, ErrVeto
 	}
 	if g == nil || g.Kind != "frame" || g.Source == nil || g.Sequence <= p.Sequence || g.SHA256 == "" || g.RunID != p.RunID || g.ReaderID != p.ReaderID ||

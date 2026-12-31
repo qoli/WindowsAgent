@@ -374,7 +374,7 @@ func (w *Windows) Preflight(ctx context.Context, h evidencepull.Header, op Opera
 
 func (w *Windows) Dispatch(ctx context.Context, h evidencepull.Header, c Call, accepted func(Submission) error) (Receipt, error) {
 	if c.Protocol != ToolProtocol || c.ID == "" || !c.Op.input() || h.Source == nil || c.Guard != reference(h) || accepted == nil ||
-		c.Op != Drag && c.To != (Point{}) || c.Op != ModClick && c.ModifiedInput != (ModifiedInput{}) {
+		c.Op != Drag && c.To != (Point{}) || c.Op.button() == "" && c.ModifierKeys != "" {
 		return Receipt{}, ErrReceipt
 	}
 	var sub Submission
@@ -395,8 +395,18 @@ func (w *Windows) Dispatch(ctx context.Context, h evidencepull.Header, c Call, a
 		}
 		req := pointeraction.DirectClickRequest{X: &c.Point.X, Y: &c.Point.Y, HoldMS: tapMS}
 		switch c.Op {
-		case Click:
-			req.Operation = pointeraction.OperationClickScreen
+		case Click, Right:
+			if c.ModifierKeys != "" {
+				chord := c.chord(c.Op)
+				if !chord.Valid() {
+					return Receipt{}, ErrReceipt
+				}
+				req.Operation, req.Chord = windowsinput.PointerModifiedClickOperation, &chord
+			} else if c.Op == Right {
+				req.Operation = windowsinput.PointerRightClickOperation
+			} else {
+				req.Operation = pointeraction.OperationClickScreen
+			}
 		case Move:
 			req.Operation = windowsinput.PointerMoveOperation
 			req.HoldMS = 0
@@ -405,14 +415,6 @@ func (w *Windows) Dispatch(ctx context.Context, h evidencepull.Header, c Call, a
 			req.HoldMS = 0
 			req.ToX, req.ToY = &c.To.X, &c.To.Y
 			req.DurationMS = 275 // Match the original single-gesture experiment.
-		case Right:
-			req.Operation = windowsinput.PointerRightClickOperation
-		case ModClick:
-			chord := c.ModifiedInput.chord()
-			if !chord.Valid() {
-				return Receipt{}, ErrReceipt
-			}
-			req.Operation, req.Chord = windowsinput.PointerModifiedClickOperation, &chord
 		default:
 			return Receipt{}, ErrReceipt
 		}

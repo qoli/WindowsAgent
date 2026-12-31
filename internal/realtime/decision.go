@@ -39,7 +39,6 @@ const (
 	Click     Operation = "CLICK"
 	Drag      Operation = "DRAG"
 	Right     Operation = "RIGHT"
-	ModClick  Operation = "MODCLICK"
 	Press     Operation = "PRESS"
 	Chord     Operation = "CHORD"
 	Hold      Operation = "HOLD"
@@ -51,7 +50,7 @@ const (
 )
 
 func (o Operation) Pointer() bool {
-	return o == Move || o == Drag || o == Click || o == Right || o == ModClick
+	return o == Move || o == Drag || o == Click || o == Right
 }
 func (o Operation) Keyboard() bool { return o == Press || o == Chord || o == Hold || o == Text }
 func (o Operation) input() bool    { return o.Pointer() || o.Keyboard() }
@@ -141,8 +140,8 @@ func parseModelCommand(text string, experimental bool) (Decision, error) {
 		return parseKeyboard(Operation(op), what)
 	}
 	d := Decision{Op: Operation(op), Detail: detail}
-	if d.Op == ModClick {
-		if d.ModifiedInput, what, ok = parseModifiedClick(what); !ok {
+	if d.Op.button() != "" && strings.HasPrefix(what, "Key_") {
+		if d.ModifiedInput, what, ok = parseClickModifiers(d.Op, what); !ok {
 			return Decision{}, ErrOutput
 		}
 	}

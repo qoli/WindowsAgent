@@ -331,7 +331,7 @@ func (e *episode) run(ctx context.Context) error {
 			case Wait:
 				e.result.Waits++
 				err = e.session.Wait(t.ID)
-			case Click, Move, Right, ModClick, Drag, Press, Chord, Hold, Text:
+			case Click, Move, Right, Drag, Press, Chord, Hold, Text:
 				err = e.issue(ctx, t)
 			default:
 				return ErrOutput

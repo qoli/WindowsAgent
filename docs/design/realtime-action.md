@@ -129,8 +129,8 @@ Qwen4 alone judges progress and chooses whether to change approach.
 The [local tool protocol](../../internal/realtime/tool.go),
 `windowsagent-realtime-tool-v1`, has no network listener. Its call binds a
 unique turn ID, source and newer guard references and one literal input.
-Pointer calls carry a button and native screen coordinates. A `MODCLICK`
-also carries ordered physical `modifierKeys`. The Harness resolves local
+Pointer calls carry native screen coordinates. `CLICK` and `RIGHT` select
+the button and optionally carry ordered physical `modifierKeys`. The Harness resolves local
 bindings once when authoring the guide and grants. Qwen4 chooses a literal
 combination and provides its target coordinates. The adapter checks the complete
 combination, sends one [modified click](windows-action-runtime.md#modified-clicks)

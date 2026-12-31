@@ -433,9 +433,6 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	if !s.scope.Desktop && t.Op.Keyboard() && s.scope.Keyboard == nil {
 		return t, ErrOutput
 	}
-	if !s.scope.Desktop && t.Op == ModClick && len(s.scope.ModifiedClicks) == 0 {
-		return t, ErrOutput
-	}
 	if t.Op.Pointer() && !s.legacyInference {
 		direct := func(target string) (Point, error) {
 			if !strings.HasPrefix(strings.ToUpper(target), "AT ") {

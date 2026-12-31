@@ -13,7 +13,7 @@ import (
 
 func modifiedConfig() Config {
 	c := fixtureConfig()
-	c.Scope.Operations = []Operation{ModClick}
+	c.Scope.Operations = []Operation{Click, Right}
 	c.Scope.ModifiedClicks = []windowsinput.ClickChord{
 		{Button: "LEFT", Keys: []string{"Key_LeftWin"}},
 		{Button: "LEFT", Keys: []string{"Key_LeftShift"}},
@@ -34,11 +34,11 @@ func TestModifiedClickGrantAndChoice(t *testing.T) {
 		t.Fatal("mutable grants")
 	}
 	for _, bad := range []string{
-		"MODCLICK item", "MODCLICK LEFT item", "MODCLICK CTRL LEFT item", "MODCLICK LEFT CTRL item", "MODCLICK LEFT Key_LeftControl",
-		"MODCLICK RIGHT Key_LeftAlt+Key_LeftAlt item", "MODCLICK LEFT Key_A item",
-		"MODCLICK RIGHT Key_LeftControl Key_LeftShift item", "MODCLICK LEFT Key_LeftAlt+ item",
-		"MODCLICK LEFT Key_LeftControl + Key_LeftShift item", "MODCLICK LEFT Key_LeftControl +Key_LeftShift item",
-		"MODCLICK LEFT Key_LeftShift item|RIGHT", "MODCLICK LEFT Key_LeftControl item\nCLICK x",
+		"MODCLICK LEFT Key_LeftShift AT 500,500", "CLICK Key_LeftControl",
+		"RIGHT Key_LeftAlt+Key_LeftAlt AT 0,0", "CLICK Key_A AT 1,1",
+		"RIGHT Key_LeftControl Key_LeftShift AT 1,1", "CLICK Key_LeftAlt+ AT 1,1",
+		"CLICK Key_LeftControl + Key_LeftShift AT 1,1", "CLICK Key_LeftControl +Key_LeftShift AT 1,1",
+		"CLICK Key_LeftShift AT 1,1|RIGHT", "CLICK Key_LeftControl AT 1,1\nCLICK x",
 	} {
 		if _, err := parseDecision(bad); err != ErrOutput {
 			t.Errorf("accepted %q", bad)
@@ -48,7 +48,7 @@ func TestModifiedClickGrantAndChoice(t *testing.T) {
 		func(s *Scope) { s.Operations = []Operation{Click} },
 		func(s *Scope) { s.Operations = append(s.Operations, Press) },
 		func(s *Scope) { s.Region = nil; s.Motion = nil },
-		func(s *Scope) { s.ModifiedClicks = nil },
+		func(s *Scope) { s.ModifiedClicks = []windowsinput.ClickChord{} },
 		func(s *Scope) { s.ModifiedClicks[0].Keys[0] = "Key_9" },
 		func(s *Scope) { s.ModifiedClicks[1] = s.ModifiedClicks[0] },
 		func(s *Scope) { s.ModifiedClicks[2].Keys = nil },
@@ -60,8 +60,8 @@ func TestModifiedClickGrantAndChoice(t *testing.T) {
 			t.Errorf("invalid scope %d", i)
 		}
 	}
-	d, err := parseDecision("MODCLICK RIGHT Key_LeftWin+Key_LeftShift a blue item")
-	if err != nil || d.Target != "a blue item" || d.ModifierKeys != "Key_LeftWin Key_LeftShift" || !d.Op.Pointer() || d.Op.Keyboard() {
+	d, err := parseDecision("RIGHT Key_LeftWin+Key_LeftShift AT 500,500")
+	if err != nil || d.Target != "AT 500,500" || d.ModifierKeys != "Key_LeftWin Key_LeftShift" || !d.Op.Pointer() || d.Op.Keyboard() {
 		t.Fatalf("parse %+v %v", d, err)
 	}
 	if !s.permitPointer(d, Point{200, 100}, 1000, 500) || s.permitPointer(d, Point{800, 300}, 1000, 500) {
@@ -72,7 +72,7 @@ func TestModifiedClickGrantAndChoice(t *testing.T) {
 		t.Fatal("permit changed key order")
 	}
 	for _, key := range []KeySequence{"Key_LeftControl", "Key_RightWin"} {
-		other := Decision{Op: ModClick, ModifiedInput: ModifiedInput{Button: "LEFT", ModifierKeys: key}}
+		other := Decision{Op: Click, ModifiedInput: ModifiedInput{ModifierKeys: key}}
 		if s.permitPointer(other, Point{200, 100}, 1000, 500) {
 			t.Fatalf("substituted %s for Key_LeftWin", key)
 		}
@@ -85,16 +85,17 @@ func TestModifiedClickGrantAndChoice(t *testing.T) {
 		t.Fatal("combined other grants")
 	}
 	if s.permitPointer(Decision{Op: Click}, Point{200, 100}, 1000, 500) || s.permitKeyboard(Decision{Op: Press, KeyInput: KeyInput{Keys: "Key_LeftWin", HoldMS: tapMS}}) {
-		t.Fatal("implicit grant from MODCLICK")
+		t.Fatal("implicit plain click or key grant")
 	}
 }
 
 func TestModifiedClickSessionPreservesLiteralKeys(t *testing.T) {
 	ctx := context.Background()
-	s, f := fixtureSession(t, "MODCLICK RIGHT Key_LeftWin+Key_LeftShift a blue item", "500,500", "DONE")
+	s, f := fixtureSession(t, "RIGHT Key_LeftWin+Key_LeftShift AT 500,500", "DONE")
+	s.legacyInference = false
 	s.scope = modifiedConfig().Scope
 	tr, err := s.Next(ctx, allowBoundary)
-	if err != nil || len(tr.Branches) != 2 || tr.Branches[1].Stage != Locate || f.prompts[1] != locatePrompt("a blue item") || !strings.Contains(f.prompts[0], "MODCLICK RIGHT Key_LeftWin+Key_LeftShift") || strings.Contains(f.prompts[0], "Key_LeftControl") {
+	if err != nil || len(tr.Branches) != 1 || tr.Op != Right || strings.Contains(f.prompts[0], "MODCLICK") || !strings.Contains(f.prompts[0], "RIGHT Key_LeftWin+Key_LeftShift") || strings.Contains(f.prompts[0], "Key_LeftControl") {
 		t.Fatalf("turn %+v err %v", tr, err)
 	}
 	original := tr.ModifiedInput
@@ -113,24 +114,25 @@ func TestModifiedClickSessionPreservesLiteralKeys(t *testing.T) {
 		t.Fatalf("receipt did not round trip %s", b)
 	}
 	done, err := s.Next(ctx, allowBoundary)
-	if err != nil || done.Op != Done || !strings.Contains(f.prompts[2], `"modifierKeys":["Key_LeftWin","Key_LeftShift"]`) || strings.Contains(f.prompts[2], "Key_LeftControl") {
+	if err != nil || done.Op != Done || !strings.Contains(f.prompts[1], `"modifierKeys":["Key_LeftWin","Key_LeftShift"]`) || strings.Contains(f.prompts[1], "Key_LeftControl") {
 		t.Fatal("missing history", err)
 	}
-	if _, err = s.Verify(ctx, done.ID); err != nil {
+	if err = s.Done(done.ID); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestModifiedClicksAndIndependentActionsInOneEpisode(t *testing.T) {
-	e, frames, host := episodeFixture(t,
-		"MODCLICK LEFT Key_LeftWin on the blue READY button", "250,500",
-		"MODCLICK RIGHT Key_LeftWin+Key_LeftShift on the blue READY button", "750,500",
-		"CLICK + button", "500,500",
+	e, frames, host := liveEpisodeFixture(t,
+		"CLICK Key_LeftWin AT 250,500",
+		"RIGHT Key_LeftWin+Key_LeftShift AT 750,500",
+		"CLICK AT 500,500",
 		"PRESS Key_9",
 		"DONE",
 	)
 	c := modifiedConfig()
-	c.Scope.Operations = append(c.Scope.Operations, Click, Press)
+	c.Scope.Operations = append(c.Scope.Operations, Press)
+	c.Scope.ModifiedClicks = append(c.Scope.ModifiedClicks, windowsinput.ClickChord{Button: "LEFT", Keys: []string{}})
 	c.Scope.Keyboard = &KeyboardScope{Keys: []string{"Key_9"}}
 	c.Limits.Actions = 4
 	if err := c.Validate(); err != nil {
@@ -153,16 +155,16 @@ func TestModifiedClickBudgetAndDrift(t *testing.T) {
 		want                    error
 		calls, vetoes, discards int
 	}{
-		{"one", []string{"MODCLICK LEFT Key_LeftWin item", "500,500", "DONE"}, nil, 1, 0, 0},
-		{"other-combination", []string{"MODCLICK LEFT Key_LeftWin item", "500,500", "MODCLICK LEFT Key_LeftShift item", "500,500", "HANDOFF"}, nil, 2, 0, 0},
-		{"repeat-even-after-wait", []string{"MODCLICK LEFT Key_LeftWin item", "500,500", "WAIT", "MODCLICK LEFT Key_LeftWin item", "500,500", "HANDOFF"}, nil, 2, 0, 0},
-		{"ungranted", []string{"MODCLICK LEFT Key_LeftWin+Key_LeftShift item", "500,500", "MODCLICK RIGHT Key_LeftShift+Key_LeftWin item", "500,500", "HANDOFF"}, nil, 0, 2, 0},
-		{"plain-and-region", []string{"CLICK item", "500,500", "MODCLICK LEFT Key_LeftWin item", "0,0", "HANDOFF"}, nil, 0, 2, 0},
-		{"animation", []string{"MODCLICK LEFT Key_LeftWin item", "500,500", "HANDOFF"}, nil, 0, 0, 1},
-		{"last", []string{"MODCLICK LEFT Key_LeftWin item", "500,500"}, nil, 1, 0, 0},
+		{"one", []string{"CLICK Key_LeftWin AT 500,500", "DONE"}, nil, 1, 0, 0},
+		{"other-combination", []string{"CLICK Key_LeftWin AT 500,500", "CLICK Key_LeftShift AT 500,500", "HANDOFF"}, nil, 2, 0, 0},
+		{"repeat-even-after-wait", []string{"CLICK Key_LeftWin AT 500,500", "WAIT", "CLICK Key_LeftWin AT 500,500", "HANDOFF"}, nil, 2, 0, 0},
+		{"ungranted", []string{"CLICK Key_LeftWin+Key_LeftShift AT 500,500", "RIGHT Key_LeftShift+Key_LeftWin AT 500,500", "HANDOFF"}, nil, 0, 2, 0},
+		{"plain-and-region", []string{"CLICK AT 500,500", "CLICK Key_LeftWin AT 0,0", "HANDOFF"}, nil, 0, 2, 0},
+		{"animation", []string{"CLICK Key_LeftWin AT 500,500", "HANDOFF"}, nil, 0, 0, 1},
+		{"last", []string{"CLICK Key_LeftWin AT 500,500"}, nil, 1, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e, m, h := episodeFixture(t, tc.answers...)
+			e, m, h := liveEpisodeFixture(t, tc.answers...)
 			e.config = modifiedConfig()
 			if tc.name == "animation" {
 				m.guardChange = true

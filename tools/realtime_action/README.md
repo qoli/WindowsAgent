@@ -17,7 +17,7 @@ The [Python CLI](streaming/README.md) is a separate experiment.
    [pointer region or keyboard grants](../../cmd/realtime-action/README.md#explicit-input-authorization).
 3. Qwen4 reads the latest frame, returns one command per inference.
    Pointer commands include normalized AT coordinates for all endpoints. It checks the effect
-   on a new frame after the receipt. The Go runner accepts `CLICK`, `RIGHT`, `MODCLICK`, `MOVE`, `DRAG`,
+   on a new frame after the receipt. The Go runner accepts `CLICK`, `RIGHT`, `MOVE`, `DRAG`,
    `PRESS`, `CHORD`, `HOLD`, `TEXT`, `WAIT`, `DONE` and `HANDOFF`.
    For a modified click the guide and grant name the exact physical
    modifiers. One invocation holds them through a left or right click.

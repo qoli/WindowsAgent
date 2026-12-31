@@ -23,11 +23,11 @@
 
 ## 按住修飾鍵點擊一次
 
-例如面板要求按住左 Shift 再左鍵點擊中央藍色按鈕。指南可寫 `MODCLICK LEFT Key_LeftShift` 後接可見目標描述。多鍵用 `+` 串接，例如 `MODCLICK RIGHT Key_LeftControl+Key_LeftShift`。每個授權列出一個按鈕與按下順序，僅准用 1–8 個不同的左右 Control、Shift、Alt 或 Win 實體鍵。
+例如面板要求按住左 Shift 再左鍵點擊中央藍色按鈕。指南描述可見目標，Qwen4 回覆 `CLICK Key_LeftShift AT x,y`。多鍵用 `+` 串接，例如 `RIGHT Key_LeftControl+Key_LeftShift AT x,y`。每個授權列出一個按鈕與按下順序，僅准用 1–8 個不同的左右 Control、Shift、Alt 或 Win 實體鍵。
 
 ```json
 {
-  "operations": ["MODCLICK"],
+  "operations": ["CLICK"],
   "region": {"left": 740, "top": 512, "right": 1820, "bottom": 928},
   "modifiedClicks": [{"button": "LEFT", "keys": ["Key_LeftShift"]}]
 }
@@ -38,7 +38,7 @@
 同一份指南可以允許多種組合，分別列入 `scope.modifiedClicks`。`limits.actions` 控制整個任務最多能執行幾次輸入，`scope.region` 或 `scope.fullScreen` 控制可點範圍。例如要逐件移動三件物品，可以只列一種組合，給三次動作額度，讓 Qwen4 每次從新畫面選擇下一件物品。
 
 - Qwen4 依畫面選擇已授權的組合，同時以 `AT x,y` 給出目標座標。Windows 移動游標後按下修飾鍵，按住滑鼠按鈕 60 ms，先放按鈕，再反序放鍵。整組算一次動作。`HOLD` 完成時已經放鍵，後接 `CLICK` 無法達成同時按住的效果。
-- 只授權這一組時，不要另開普通點擊或鍵盤權限。反過來，同時授予 `CLICK`、`CHORD` 或 `HOLD` 也不會授權修飾鍵點擊。
+- 明列範圍時，`CLICK` 對應 `LEFT`，`RIGHT` 對應 `RIGHT`。未列組合的按鈕僅允許普通點擊。若列出組合，該按鈕只允許列出的參數。要同時允許普通點擊，另列該按鈕的 `"keys": []`。省略整個 `scope` 時由 Qwen4 自選修飾鍵。
 - 把動作的可見結果寫明。例如物品移動須核對來源與目的地，游標移動、懸停提示和放鍵回執都不足以證明移動成功。若效果不明或輸入已取消，不重送。
 
 ## K3 實例｜在隔離編輯器輸入 97

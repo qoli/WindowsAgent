@@ -510,12 +510,11 @@ Evidence v1 through [native inference](runtimes/qwen4-vision/README.md)
 and Windows input. Read-only is the default. Input requires explicit
 foreground, operation and action grants plus `--enable-input`. Left and
 right clicks require a screen region or explicit full-screen access.
-A `MODCLICK` also requires the exact
-button and ordered physical modifier keys in `scope.modifiedClicks`.
+`CLICK` and `RIGHT` take optional ordered modifier keys. Explicit scopes
+list allowed combinations in `scope.modifiedClicks`.
 Keyboard grants separately limit single keys, ordered chords, timed
 holds and Unicode text.
-An independent Qwen4 check on a fresh screen decides acceptance after
-`DONE`. The experimental [Python CLI](tools/realtime_action/streaming/README.md)
+Astra checks the original goal after `DONE`. The experimental [Python CLI](tools/realtime_action/streaming/README.md)
 uses the capture helper separately. The original GPT-Realtime prototype
 is retired.
 

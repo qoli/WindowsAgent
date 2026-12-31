@@ -18,9 +18,9 @@ import (
 
 func TestWindowsModifiedClick(t *testing.T) {
 	h := fixtureSample(9, 1, make(chan struct{})).Header
-	c := Call{Protocol: ToolProtocol, ID: "m", Guard: reference(h), Op: ModClick, Point: Point{0, 220},
-		ModifiedInput: ModifiedInput{Button: "RIGHT", ModifierKeys: "Key_RightControl Key_LeftShift"}}
-	chord := c.chord()
+	c := Call{Protocol: ToolProtocol, ID: "m", Guard: reference(h), Op: Right, Point: Point{0, 220},
+		ModifiedInput: ModifiedInput{ModifierKeys: "Key_RightControl Key_LeftShift"}}
+	chord := c.chord(c.Op)
 	req := pointeraction.DirectClickRequest{SchemaVersion: 1, ExpectedForeground: identity(h), Operation: "modified-click", X: &c.Point.X, Y: &c.Point.Y, HoldMS: 60, Chord: &chord}
 	const scan = windowsinput.BackendSendInputScanCode
 	out := pointeraction.DirectClickResult{SchemaVersion: 1, Foreground: identity(h), Operation: "modified-click", Button: "RIGHT", Backend: "sendinput-pointer",
@@ -90,8 +90,8 @@ func TestWindowsModifiedClick(t *testing.T) {
 			})
 			if mode == "hybrid" {
 				for _, mutate := range []func(*Call){
-					func(b *Call) { b.Op = Right }, func(b *Call) { b.Op = Press }, func(b *Call) { b.Keys = "Key_W" },
-					func(b *Call) { b.ModifierKeys = "" }, func(b *Call) { b.Button = "MIDDLE" },
+					func(b *Call) { b.Op = Move }, func(b *Call) { b.Op = Press }, func(b *Call) { b.Keys = "Key_W" },
+					func(b *Call) { b.Op = Drag },
 					func(b *Call) { b.ModifierKeys = "Key_A Key_LeftShift" },
 				} {
 					bad := c
