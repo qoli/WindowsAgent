@@ -41,7 +41,7 @@ func appraisalRarity(it Item) bool {
 
 func smartGroup(group string) bool {
 	switch group {
-	case "weapon", "armour", "accessory", "jewel":
+	case "weapon", "armour", "accessory", "jewel", "flask":
 		return true
 	}
 	return false
@@ -57,7 +57,9 @@ func (e *Engine) smartTarget(it Item) (Request, bool) {
 	if !ok || base.EN == "" {
 		return Request{}, true
 	}
-	if base.Group == "map" || base.Group == "sanctum" || base.Group == "flask" {
+	// Named flasks retain the exact unique version lookup. Ordinary
+	// flask and charm rolls use their own pool on the bridge.
+	if base.Group == "map" || base.Group == "sanctum" || (base.Group == "flask" && it.Rarity == "unique") {
 		return Request{}, false
 	}
 	if !smartGroup(base.Group) || it.Stack > 1 {

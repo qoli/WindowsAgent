@@ -1,6 +1,8 @@
 """Verify copied equipment and its resolved trade stats before local ranking."""
 
 from collections import Counter
+import csv
+from pathlib import Path
 from dataclasses import dataclass
 import hashlib
 import json
@@ -70,7 +72,7 @@ CHARGE_RATES = {
     "x185580205",  # charm
     "x1873752457",  # charges per second
 }
-_GROUPS = {"weapon", "armour", "accessory", "jewel"}
+_GROUPS = {"weapon", "armour", "accessory", "jewel", "flask"}
 _SLOTS = {
     "Body Armour": "胸甲",
     "Helmet": "頭部",
@@ -309,6 +311,90 @@ def _roll(index, text, group, category, domain="explicit"):
     )
 
 
+# The pinned trade category combines flasks and charms. Some local stats
+# have different names, signs or IDs in the general equipment dictionary.
+# These reviewed templates are limited to ordinary flask/charm affixes.
+FLASK_TABLE = Path(__file__).with_name("flask_affixes.csv").read_bytes()
+REDUCED_CHARGES = "x388617051"
+
+
+@dataclass(frozen=True)
+class FlaskAffix:
+    scope: str
+    side: str
+    template: str
+    key: str
+    label: str
+    priority: int
+    minimum: float
+    maximum: float
+
+
+def _flask_index():
+    rows = csv.DictReader(FLASK_TABLE.decode("utf8").splitlines())
+    out = {}
+    keys = set()
+    for row in rows:
+        f = FlaskAffix(
+            row["scope"],
+            row["side"],
+            row["template"],
+            "x" + row["stat"],
+            row["label"],
+            int(row["priority"]),
+            float(row["minimum"]),
+            float(row["maximum"]),
+        )
+        require(
+            f.scope in ("All", "Life", "Mana", "Charm", "Flask")
+            and f.side in ("prefix", "suffix")
+            and f.template.count("#") == 1
+            and re.fullmatch(r"[㐀-鿿#%]{2,48}", f.template)
+            and re.fullmatch(r"x[0-9]{1,10}", f.key)
+            and f.label
+            and 70 <= f.priority <= 100
+            and 0 < f.minimum <= f.maximum <= 50000
+            and f.key not in keys
+            and f.template not in out
+        )
+        out[f.template] = f
+        keys.add(f.key)
+    require(REDUCED_CHARGES in keys)
+    return out
+
+
+FLASK_AFFIXES = _flask_index()
+
+
+def _flask_roll(text, base, category):
+    # The advanced copy displays reduced consumption as 26(26-24)%.
+    # Only reverse endpoints for this exact signed local stat.
+    clean = "".join(unicodedata.normalize("NFKC", text).split())
+    reduced = re.fullmatch(r"每次使用減少(\d+)\((\d+)-(\d+)\)%充能", clean)
+    if reduced and int(reduced[2]) > int(reduced[3]):
+        clean = f"每次使用減少{reduced[1]}({reduced[3]}-{reduced[2]})%充能"
+    parsed = _parse_line(clean)
+    if not parsed:
+        return None
+    template, values, _ = parsed
+    spec = FLASK_AFFIXES.get(template)
+    if not spec or category not in ("Flask", "Charm"):
+        return None
+    if spec.scope not in ("All", category):
+        if category != "Flask" or not base.endswith(" " + spec.scope + " Flask"):
+            return None
+    value = values[0]
+    if not spec.minimum <= value <= spec.maximum:
+        return None
+    if value.is_integer():
+        value = int(value)
+    elif spec.key not in CHARGE_RATES or value not in (0.15, 0.2, 0.25):
+        return None
+    return Roll(
+        spec.key, spec.label, value, "%" if "#%" in template else "", template, text
+    )
+
+
 class Vocabulary:
     """Only this pinned vocabulary and the local catalog can supply query identities."""
 
@@ -377,6 +463,8 @@ class Vocabulary:
         require(isinstance(base, str) and base in self.bases)
         group, tw = self.bases[base]
         category = self.categories.get(base, group)
+        if group == "flask":
+            require(rarity in ("magic", "rare") and category in ("Flask", "Charm"))
         unique = None
         if rarity == "unique":
             require(isinstance(req.get("name"), str))
@@ -407,6 +495,14 @@ class Vocabulary:
                 and 0 < len(text) <= 180
                 and text.isprintable()
             )
+            if group == "flask":
+                require(kind not in SOURCE_LABELS)
+                require((kind == "plain") != req["advanced"])
+                if kind != "implicit":
+                    roll = _flask_roll(text, base, category)
+                    if roll:
+                        parsed.append(roll)
+                continue
             if kind in SOURCE_LABELS:
                 # Only a tagged game copy can claim a special market domain.
                 # Never fall back to the explicit interpretation of a failed match.
@@ -427,7 +523,13 @@ class Vocabulary:
         # Resist accidentally adding two hybrid affixes or selecting only one.
         require(all(counts[r.key] == 1 for r in parsed if r.source))
         rolls = [r for r in parsed if counts[r.key] == 1]
-        if rarity != "unique":
+        if group == "flask":
+            # A magic card can have at most one of each. Conflicting
+            # readings cannot be combined as evidence for a better item.
+            sides = {FLASK_AFFIXES[r.template].side for r in parsed}
+            if len(sides) != len(parsed):
+                rolls = []
+        elif rarity != "unique":
             self._derived(rolls, group, category, metrics)
             from buyers import panel_rolls
 

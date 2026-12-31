@@ -17,6 +17,7 @@ import tempfile
 import time
 import unicodedata
 
+from appraisal import FLASK_AFFIXES
 from directml_ocr import FX_PIXEL_LIMIT, FrameOCR, Reject, View
 from history import stamp
 
@@ -37,6 +38,14 @@ ACTIONS = {
     "販賣": "inventory",
     "出售": "inventory",
 }
+# The same reviewed templates as the planner. A digit-first instant
+# recovery line and decimal charges do not match ordinary gear patterns.
+FLASK_STAT = re.compile(
+    "|".join(
+        re.escape(t).replace(r"\#", r"[0-9]{1,3}(?:\.[0-9]{1,3})?")
+        for t in FLASK_AFFIXES
+    )
+)
 # Only publish observed, agreed metric lines understood by the app.
 STAT = re.compile(
     r"(?:(?:護甲值?|能量護盾|閃避值|精魂|暴擊率|暴擊機率|每秒攻擊次數):[0-9,.]+%?"
@@ -290,7 +299,7 @@ def corruption(frame, cx, y, stop, lines):
     raise Reject("UNSURE")
 
 
-def select_action(lines, cx, y):
+def select_action(lines, cx, y, *, frame=None):
     entries = []
     for line in lines:
         txt = norm(line.text)
@@ -301,15 +310,38 @@ def select_action(lines, cx, y):
             and line.recognition >= 0.87
             and line.detection >= 0.53
         ):
-            entries.append((ACTIONS[txt], line.center[1]))
+            entries.append((txt, line))
     if not entries:
         return None
-    if (
-        len({k for k, _ in entries}) != 1
-        or max(n for _, n in entries) - min(n for _, n in entries) > 9
-    ):
+    rows = [line.center[1] for _, line in entries]
+    if max(rows) - min(rows) > 9:
         raise Reject("UNSURE")
-    return entries[0]
+    roles = {ACTIONS[txt] for txt, _ in entries}
+    if len(roles) == 1:
+        return roles.pop(), rows[0]
+
+    # A controller can equip straight from the stash. Only the paired
+    # X Equip / Y Withdraw footer proves this case, never "Equip" alone.
+    if frame is not None and len(entries) == 2:
+        (left, equip), (right, take) = sorted(entries, key=lambda e: e[1].center[0])
+        if (
+            (left, right) == ("裝備", "從倉庫中取出")
+            and abs(equip.center[0] - cx + 83) <= 18
+            and abs(take.center[0] - cx - 86) <= 18
+            and all(
+                line.recognition >= 0.93 and line.detection >= 0.65
+                for _, line in entries
+            )
+        ):
+            button = controller_button(frame, cx, y, min(1335, max(rows) + 34))
+            if (
+                button
+                and button[0] == "Y"
+                and abs(button[1] - cx + 12) <= 12
+                and all(abs(button[2] - row) <= 8 for row in rows)
+            ):
+                return "stash", min(rows)
+    raise Reject("UNSURE")
 
 
 class Reader:
@@ -688,7 +720,7 @@ class Reader:
         return dict(name=title, base=title, rarity="currency", stack=qty, action=role)
 
     def panel(self, frame, lines, cx, y, rarity):
-        action = select_action(lines, cx, y)
+        action = select_action(lines, cx, y, frame=frame)
         if not action:
             # An inventory item the character cannot equip can show only
             # the short Y prompt. Never accept a standalone stash heading.
@@ -744,7 +776,8 @@ class Reader:
                     or not y + 85 < line.center[1] < stop - 20
                 ):
                     continue
-                if not STAT.fullmatch(norm(line.text)):
+                text = norm(line.text)
+                if not STAT.fullmatch(text) and not FLASK_STAT.fullmatch(text):
                     continue
                 if stat := self.confirm(frame, line, 0.91):
                     stats.append(stat)

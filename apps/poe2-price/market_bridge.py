@@ -22,7 +22,14 @@ import tempfile
 import time
 import tty
 
-from appraisal import CHARGE_RATES, MAX_SOURCES, SOURCE_LABELS, domain_of, trade_stat
+from appraisal import (
+    CHARGE_RATES,
+    MAX_SOURCES,
+    REDUCED_CHARGES,
+    SOURCE_LABELS,
+    domain_of,
+    trade_stat,
+)
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -211,7 +218,10 @@ def build(
         if reviewed is not None:
             require(k in reviewed and n <= reviewed[k])
         if reviewed is not None and domain_of(k):
-            stats.append({"id": trade_stat(k), "value": {"min": n}})
+            # Trade stores "increased Charges per use". A reduction of
+            # at least 20% is a signed maximum of -20 on that exact stat.
+            value = {"max": -n} if k == REDUCED_CHARGES else {"min": n}
+            stats.append({"id": trade_stat(k), "value": value})
         elif k in STATS:
             stats.append({"id": STATS[k], "value": {"min": n}})
         elif jewel_ids and k in jewel_ids:

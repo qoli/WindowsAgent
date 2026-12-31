@@ -211,7 +211,13 @@ func parseWithIndex(text string, index modifierIndex) (Item, bool) {
 		}
 	}
 	if index != nil && appraisalRarity(it) {
-		it.affixes, it.missingSource = index.project(lines[idx+1:], it.Advanced)
+		projection := index
+		if (it.Class == "生命藥劑" || it.Class == "魔力藥劑" || it.Class == "護符") && it.Rarity != "unique" {
+			// A charm can show its intrinsic resistance like a gear affix.
+			// Keep only actual flask and charm rolls for this lookup.
+			projection = flaskTemplates
+		}
+		it.affixes, it.missingSource = projection.project(lines[idx+1:], it.Advanced)
 	}
 	it.readWayTraits(lines[idx+1:], index)
 	return it, true

@@ -164,14 +164,17 @@ func (t *Tooltip) observation(bases Catalog, templates modifierIndex) (Item, boo
 				}
 			}
 		}
-		if _, found := bases.Resolve(it); !found {
+		base, found := bases.Resolve(it)
+		if !found {
 			return Item{}, false
 		}
+		it.projectFlask(base, t.Stats)
 	}
 	// The unique path performs an exact title + base + corruption join
 	// with the league table in Export.match. No nearest-name search.
 	if it.Rarity == "rare" {
 		base, found := bases.Resolve(it)
+		it.projectFlask(base, t.Stats)
 		if !found || key(base.TW) != key(t.Base) || base.Group != "jewel" && len(filters(it, base)) == 0 && !(smartGroup(base.Group) && len(it.affixes) > 0) {
 			return Item{}, false
 		}

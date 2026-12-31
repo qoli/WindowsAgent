@@ -6,6 +6,7 @@ import math
 
 from appraisal import (
     CHARGE_RATES,
+    FLASK_AFFIXES,
     MAX_SOURCES,
     SOURCE_DETAIL_LIMIT,
     Roll,
@@ -569,12 +570,28 @@ def _steps(item, table, impact):
     full, more, subset = candidates(item, table, impact)
 
     def step(group, stage, label):
-        rolls = [(item.rolls[i - 1], _minimum(item.rolls[i - 1], stage)) for i in group]
+        rolls = []
+        for i in group:
+            r = item.rolls[i - 1]
+            value = _minimum(r, stage)
+            if item.group == "flask":
+                # Charge regeneration is discrete. A nominal 5% relaxation
+                # between adjacent rolls just repeats the first search.
+                if r.key in CHARGE_RATES:
+                    value = round(r.value - 0.05, 2) if stage else r.value
+                value = max(value, FLASK_AFFIXES[r.template].minimum)
+                if isinstance(value, float) and value.is_integer():
+                    value = int(value)
+            rolls.append((r, value))
         return dict(
             detail=_conditions(rolls),
             change=label,
             filters=[dict(key=r.key, min=n) for r, n in rolls],
         )
+
+    if item.group == "flask" and not item.rolls:
+        # Even an advanced copy with an ilvl is not a flask roll.
+        return []
 
     if any(r.source and table.rank(item, r).role != "incidental" for r in item.rolls):
         if item.unique and not any(

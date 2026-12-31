@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import re
 
-from appraisal import NUMBER, require
+from appraisal import FLASK_AFFIXES, FLASK_TABLE, NUMBER, require
 from prepare_tiers import FORMAT, SOURCE, _PAGES
 
 TABLE = Path(__file__).with_name("affix_weights.csv")
@@ -198,7 +198,7 @@ class Rank:
 class WeightTable:
     def __init__(self, tiers, rules, overrides=b""):
         self.digest = hashlib.sha256(
-            rules + b"\0" + tiers + b"\0" + overrides
+            rules + b"\0" + tiers + b"\0" + overrides + b"\0" + FLASK_TABLE
         ).hexdigest()
         data = json.loads(tiers)
         self.families = defaultdict(list)
@@ -296,6 +296,10 @@ class WeightTable:
         return tier, bonus
 
     def rank(self, item, roll):
+        if item.group == "flask":
+            spec = FLASK_AFFIXES[roll.template]
+            require(spec.key == roll.key)
+            return Rank("flask", spec.priority, spec.priority)
         role = kind(roll)
         if (
             roll.source

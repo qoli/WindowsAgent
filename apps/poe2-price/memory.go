@@ -25,6 +25,7 @@ type memoryItem struct {
 }
 
 var (
+	currentCharges  = regexp.MustCompile(`^目前有\s*[0-9]+\s*充能次數$`)
 	gameLink        = regexp.MustCompile(`\[[^|\[\]\r\n]{1,96}\|([^|\[\]\r\n]{1,96})\]`)
 	gameValue       = regexp.MustCompile(`<[a-zA-Z0-9_]{1,32}>\{([^{}\r\n]*)\}`)
 	badPresentation = errors.New("unsupported item presentation")
@@ -123,7 +124,15 @@ const memoryLabel = "手柄讀取"
 
 func (m memoryItem) digest() string {
 	// Same visible data, different acquisition methods never share a quote.
-	m.Stats = append([]string{}, m.Stats...)
+	// Current fill changes on use. Keep it in the observation journal,
+	// but do not invalidate the quote for an otherwise identical item.
+	stats := make([]string, 0, len(m.Stats))
+	for _, s := range m.Stats {
+		if !currentCharges.MatchString(s) {
+			stats = append(stats, s)
+		}
+	}
+	m.Stats = stats
 	sort.Strings(m.Stats)
 	raw, _ := json.Marshal(m)
 	return itemDigest(memorySource, string(raw))
@@ -180,6 +189,12 @@ func (e *Engine) memoryObservation(m memoryItem) (Item, bool) {
 			return Item{}, false
 		}
 		if it.Rarity != "normal" {
+			if b.Group == "flask" {
+				// A verified item with no supported roll gets the planner's
+				// no-match notice. Never submit a legacy bare-base estimate.
+				it.projectFlask(b, m.Stats)
+				return it, e.Config.SmartPricing && e.Config.OfficialMarket && it.affixes != nil
+			}
 			e.identifyJewel(&it, m.Stats)
 			if len(filters(it, b)) == 0 && !(smartGroup(b.Group) && len(it.affixes) > 0) {
 				return Item{}, false

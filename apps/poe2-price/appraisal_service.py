@@ -12,6 +12,7 @@ from appraisal import (
     CHARGE_RATES,
     NUMBER,
     PREFIX,
+    REDUCED_CHARGES,
     STAT,
     STRATEGY,
     Vocabulary,
@@ -124,6 +125,10 @@ def _number(item, key, *, flat=False):
                 matches[0],
             ):
                 return 1
+            if key == REDUCED_CHARGES:
+                text = re.sub(r"\[(?:[^\]|]+\|)?([^\]]+)\]", r"\1", matches[0])
+                match = re.fullmatch(r"(\d+)% reduced Charges per [uU]se", text)
+                return int(match[1]) if match else None
             nums = re.findall(r"[+-]?\d+(?:\.\d+)?", matches[0])
             if (
                 flat
@@ -209,7 +214,12 @@ class Comparison:
         if missing:
             return "otherDomain"
         for key in required:
-            if self.rolls[key].source or "|" in key or key in CHARGE_RATES:
+            if (
+                self.target.item.group == "flask"
+                or self.rolls[key].source
+                or "|" in key
+                or key in CHARGE_RATES
+            ):
                 n = _number(item, key, flat=self.rolls[key].flat)
                 require(n is not None and n >= self.fields[key])
         return "extra" if extra else ""

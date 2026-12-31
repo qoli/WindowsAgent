@@ -95,7 +95,7 @@ func TestSmartRouting(t *testing.T) {
 				it := Item{Name: "月光", Base: base.TW, Rarity: rarity, Unidentified: unid}
 				target, smart := e.smartTarget(it)
 				want := !unid && (rarity == "rare" || rarity == "magic" || rarity == "unique") &&
-					base.Group != "map" && base.Group != "flask" && base.Group != "sanctum"
+					base.Group != "map" && (base.Group != "flask" || rarity != "unique") && base.Group != "sanctum"
 				if smart != want {
 					t.Fatalf("route %s %s %t", base.TW, rarity, unid)
 				}
