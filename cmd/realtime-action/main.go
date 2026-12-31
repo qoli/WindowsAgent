@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -48,8 +49,11 @@ func exactDocument(data []byte, c realtime.Config) bool {
 			delete(scope, "operations")
 		}
 	}
+	if _, present := supplied["limits"]; !present {
+		supplied["limits"] = map[string]any{}
+	}
 	if limits, ok := supplied["limits"].(map[string]any); ok {
-		for _, key := range []string{"seconds", "decisions", "maxAgeMs"} {
+		for _, key := range []string{"actions", "seconds", "decisions", "maxAgeMs"} {
 			if _, ok := limits[key]; !ok {
 				limits[key] = float64(0)
 			}
@@ -81,8 +85,19 @@ func load(path string, input bool) (realtime.Config, error) {
 	if d.Decode(&c) != nil || !exactDocument(data, c) {
 		return c, realtime.ErrTask
 	}
+	var fields struct {
+		Limits struct {
+			Actions *int `json:"actions"`
+		} `json:"limits"`
+	}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return c, err
+	}
+	if input && fields.Limits.Actions == nil {
+		c.Limits.Actions = math.MaxInt
+	}
 	if (c.Limits.Actions > 0) != input {
-		return c, errors.New("input requires --enable-input, explicit operations and a positive action budget together")
+		return c, errors.New("input requires --enable-input, explicit operations and no explicit zero action budget")
 	}
 	return c, c.Validate()
 }
