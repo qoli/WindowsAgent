@@ -144,7 +144,7 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 		}
 		return j.Record("bound", h)
 	}
-	pull := evidencereader.Options{Fresh: true, WaitMS: 200, MaxAgeMS: min(500, cfg.Limits.MaxAgeMS)}
+	pull := evidencereader.Options{Fresh: true, WaitMS: 200, MaxAgeMS: cfg.Limits.MaxAgeMS}
 	live, err := native.OpenStream(ctx, r, qwen4.StreamOptions{Pull: pull, ReuseIdentical: rt.ReuseIdentical}, validate)
 	if err != nil {
 		return err
