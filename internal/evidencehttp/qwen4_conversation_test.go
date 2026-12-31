@@ -252,7 +252,7 @@ func runConversation(t *testing.T, ctx context.Context, srv *Server, index *atom
 			t.Fatalf("turn %d: %v", i, err)
 		}
 		t.Logf("seq %d reading %q proposed %s %q %v", turn.Frame.Sequence, turn.Reading, turn.Op, turn.Target, turn.Point)
-		if turn.Op != want || turn.Reading != step.word || turn.Frame.Sequence <= last || turn.Sample.After <= 0 {
+		if turn.Op != want || len(turn.Branches) == 0 || turn.Branches[0].Stage != realtime.Decide || turn.Frame.Sequence <= last || turn.Sample.After <= 0 {
 			t.Fatal("unexpected proposal or stale frame")
 		}
 		identical := clip.reuse && prior.Digest == turn.Frame.Digest

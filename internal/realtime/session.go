@@ -43,7 +43,6 @@ func reference(h evidencepull.Header) FrameRef {
 type Stage string
 
 const (
-	Read     Stage = "read"
 	Decide   Stage = "decide"
 	Locate   Stage = "locate"
 	Refine   Stage = "refine"
@@ -141,15 +140,15 @@ type Session struct {
 	outputLimits map[Stage]int
 
 	// A dispatch guard advances previous but has no language checkpoint.
-	lastRead    FrameRef
-	history     []memory
-	epochStart  int
-	strategy    strategyMemory
-	priorInputs []string
-	invocations map[string]bool
-	pending     *Turn
-	flight      *flight
-	terminal    bool
+	lastDecisionFrame FrameRef
+	history           []memory
+	epochStart        int
+	strategy          strategyMemory
+	priorInputs       []string
+	invocations       map[string]bool
+	pending           *Turn
+	flight            *flight
+	terminal          bool
 }
 
 const initialOutputLimit = 256
@@ -202,7 +201,7 @@ func (s *Session) pin(p *evidencereader.Sample) error {
 		s.effect = nil
 		s.epochStart = len(s.history)
 		s.strategy = strategyMemory{}
-		s.lastRead = FrameRef{}
+		s.lastDecisionFrame = FrameRef{}
 	}
 	s.previous = now
 	return nil
@@ -246,6 +245,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
+		firstDecision := stage == Decide && len(t.Branches) == 0
 		limit := s.outputLimit(stage)
 		if s.journal != nil {
 			if err := s.journal.appendEvent("inference.start", map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "region": region, "prompt": prompt, "limit": limit}, false); err != nil {
@@ -279,7 +279,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if res.ReusedImage != 0 {
 			source := t.Frame
 			source.Sequence = res.ReusedImage
-			if stage != Read || source != s.lastRead || source.Sequence >= t.Frame.Sequence || res.VisionMS != 0 {
+			if !firstDecision || source != s.lastDecisionFrame || source.Sequence >= t.Frame.Sequence || res.VisionMS != 0 {
 				return "", ErrFrame
 			}
 		}
@@ -307,11 +307,11 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if region != nil && a.Reused != 0 {
 			return "", ErrFrame
 		}
-		if stage == Read {
+		if firstDecision {
 			if a.Reused != 0 && res.ReusedImage == 0 {
 				return "", ErrFrame
 			}
-			s.lastRead = t.Frame
+			s.lastDecisionFrame = t.Frame
 		}
 		t.Branches = append(t.Branches, Inference{Region: region, RegionDigest: digest, Stage: stage, Answer: *a, ElapsedMS: res.ElapsedMS, VisionMS: res.VisionMS, ReusedImage: res.ReusedImage})
 		if stage == Decide {
@@ -353,18 +353,17 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			inspection += fmt.Sprintf("\n%s: %q", site.role, answer)
 		}
 	}
-	if t.Reading, err = ask(Read, s.readPrompt(), nil); err != nil {
-		return t, err
-	}
-	if err = boundary(Read); err != nil {
-		return t, err
-	}
 	if inspection != "" {
 		t.Reading += "\nFresh magnified observations after last input (local evidence only, check against the full screen before acting): " + inspection
 	}
 	answer, err := s.choose(&t, ask, boundary)
 	if err != nil {
 		return t, err
+	}
+	select {
+	case <-p.Invalid:
+		return t, qwen4.ErrChanged
+	default:
 	}
 	if t.Decision, err = parseDecision(answer); err != nil {
 		return t, err
@@ -485,7 +484,10 @@ func (s *Session) archive(entries []memory) {
 			} else if m.Target != "" {
 				action += " " + m.Target
 			}
-			s.priorInputs = append(s.priorInputs, m.Read+": "+action)
+			if m.Read != "" {
+				action = m.Read + ": " + action
+			}
+			s.priorInputs = append(s.priorInputs, action)
 		}
 	}
 }

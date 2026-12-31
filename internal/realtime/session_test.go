@@ -100,20 +100,20 @@ func TestModelOwnedRecoveryAndIsolatedProof(t *testing.T) {
 	// A deterministic transcript tests transport and memory only.
 	// No fixture answer is inferred from pixels by the host.
 	ctx := context.Background()
-	s, m := fixtureSession(t, "0", "CLICK digit six", "[600,0]", "6", "CLICK Backspace", "10,500", "0", "CLICK digit nine", "900,30", "9", "CLICK digit seven", "700,10", "97", "DONE")
+	s, m := fixtureSession(t, "CLICK digit six", "[600,0]", "CLICK Backspace", "10,500", "CLICK digit nine", "900,30", "CLICK digit seven", "700,10", "DONE")
 	for i, target := range []string{"digit six", "Backspace", "digit nine", "digit seven"} {
 		turn, err := s.Next(ctx, allowBoundary)
-		if err != nil || turn.Op != Click || turn.Target != target || len(turn.Branches) != 3 {
+		if err != nil || turn.Op != Click || turn.Target != target || len(turn.Branches) != 2 {
 			t.Fatalf("turn %d: %+v %v", i, turn, err)
 		}
-		read, policy, locate := m.prompts[3*i], m.prompts[3*i+1], m.prompts[3*i+2]
-		if read != "Use ONLY this latest screenshot. Read the display." || locate != locatePrompt(target) || !strings.Contains(policy, fixtureTask.Goal) || !strings.Contains(policy, "Follow the fixture guide.") {
+		policy, locate := m.prompts[2*i], m.prompts[2*i+1]
+		if turn.Branches[0].Stage != Decide || !strings.Contains(policy, fixtureTask.Guide) || locate != locatePrompt(target) || !strings.Contains(policy, fixtureTask.Goal) || !strings.Contains(policy, "Follow the fixture guide.") {
 			t.Fatal("cross-branch leak")
 		}
 		if i == 0 && strings.Contains(policy, "Backspace") {
 			t.Fatal("injected correction")
 		}
-		if i == 1 && (!strings.Contains(policy, "digit six") || !strings.Contains(policy, "acknowledged, effect unverified") || !strings.Contains(policy, `LATEST SCREEN NOW: '6'`)) {
+		if i == 1 && (!strings.Contains(policy, "digit six") || !strings.Contains(policy, "acknowledged, effect unverified") || strings.Contains(policy, "reading")) {
 			t.Fatal("lost recovery evidence")
 		}
 		guard := m.sample(turn.Frame.Sequence)
@@ -127,7 +127,7 @@ func TestModelOwnedRecoveryAndIsolatedProof(t *testing.T) {
 		}
 	}
 	done, err := s.Next(ctx, allowBoundary)
-	if err != nil || done.Op != Done || len(done.Branches) != 2 || m.condition != "" {
+	if err != nil || done.Op != Done || len(done.Branches) != 1 || m.condition != "" {
 		t.Fatal("premature success")
 	}
 	proof, err := s.Verify(ctx, done.ID)
@@ -143,24 +143,24 @@ func TestMemoryIsBoundedAndScoped(t *testing.T) {
 	ctx := context.Background()
 	s, m := fixtureSession(t)
 	for i := 0; i < 8; i++ {
-		m.answers = []string{fmt.Sprintf("observation-%d", i), "WAIT"}
+		m.answers = []string{"WAIT"}
 		turn, err := s.Next(ctx, allowBoundary)
 		if err != nil || s.Wait(turn.ID) != nil {
 			t.Fatal("wait failed", err)
 		}
 	}
 	last := m.prompts[len(m.prompts)-1]
-	if len(s.history) != 8 || !strings.Contains(last, "observation-0") || !strings.Contains(last, "observation-1") || !strings.Contains(last, "waited, no input") {
+	if len(s.history) != 8 || strings.Count(last, "waited, no input") != 7 || !strings.Contains(last, "waited, no input") {
 		t.Fatal("lost earlier observations")
 	}
 	m.epoch += 2
-	m.answers = []string{"now", "RIGHT other", "1,2", "now", "HANDOFF"}
+	m.answers = []string{"RIGHT other", "1,2", "HANDOFF"}
 	turn, err := s.Next(ctx, allowBoundary)
 	if err != nil || s.Veto(turn.ID) != nil {
 		t.Fatal(err)
 	}
 	policy := m.prompts[len(m.prompts)-2]
-	if !strings.Contains(policy, "observation-") || !strings.Contains(policy, fixtureTask.Goal) {
+	if strings.Count(policy, "waited, no input") != 8 || !strings.Contains(policy, fixtureTask.Goal) {
 		t.Fatal("epoch erased task history")
 	}
 	handoff, err := s.Next(ctx, allowBoundary)
@@ -174,8 +174,8 @@ func TestMemoryIsBoundedAndScoped(t *testing.T) {
 
 func TestBoundariesAndInvalidAnswers(t *testing.T) {
 	ctx := context.Background()
-	for i, b := range []Stage{Read, Decide, Locate} {
-		s, m := fixtureSession(t, "a", "CLICK b", "1,2")
+	for i, b := range []Stage{Decide, Locate} {
+		s, m := fixtureSession(t, "CLICK b", "1,2")
 		_, err := s.Next(ctx, func(_ context.Context, stage Stage, _ *evidencereader.Sample, _ Proposal) error {
 			if stage == b {
 				return ErrSuperseded
@@ -211,7 +211,7 @@ func TestBoundariesAndInvalidAnswers(t *testing.T) {
 	if err != nil || point != (Point{2559, 720}) {
 		t.Fatal(point, err)
 	}
-	s, m := fixtureSession(t, "read", "DONE")
+	s, m := fixtureSession(t, "DONE")
 	m.corrupt = func(r *qwen4.Result) { r.Frame.Evidence.Sequence++ }
 	if _, err := s.Next(ctx, allowBoundary); err != ErrFrame {
 		t.Fatal(err)
@@ -225,7 +225,7 @@ func TestImageReuseProvenanceAfterReceipt(t *testing.T) {
 	ctx := context.Background()
 	for _, mode := range []string{"same", "guard", "other-epoch", "missing-source", "second-branch", "encoded"} {
 		t.Run(mode, func(t *testing.T) {
-			s, m := fixtureSession(t, "blue", "CLICK blue", "500,500", "blue", "WAIT")
+			s, m := fixtureSession(t, "CLICK blue", "500,500", "WAIT")
 			turn, err := s.Next(ctx, allowBoundary)
 			if err != nil {
 				t.Fatal(err)
@@ -240,8 +240,11 @@ func TestImageReuseProvenanceAfterReceipt(t *testing.T) {
 			if mode == "other-epoch" {
 				m.epoch++
 			}
+			if mode == "second-branch" {
+				m.answers = []string{"CLICK blue", "500,500"}
+			}
 			m.corrupt = func(r *qwen4.Result) {
-				if (r.Answer.Text == "blue") == (mode == "second-branch") {
+				if (r.Answer.Text != "500,500") == (mode == "second-branch") {
 					return
 				}
 				r.Answer.Reused = 528
@@ -278,7 +281,7 @@ func TestRejectContaminatedProof(t *testing.T) {
 		func(r *qwen4.Result) { r.Frame.Evidence.After = 0 },
 		func(r *qwen4.Result) { r.Answer.Text = "maybe" },
 	} {
-		s, m := fixtureSession(t, "ready", "DONE")
+		s, m := fixtureSession(t, "DONE")
 		turn, err := s.Next(context.Background(), allowBoundary)
 		if err != nil {
 			t.Fatal(err)
@@ -318,14 +321,14 @@ func TestRecentReadingsDoNotInheritEarlierWaits(t *testing.T) {
 }
 
 func TestDeliveredProgressSurvivesForegroundChange(t *testing.T) {
-	s, m := fixtureSession(t, "current", "CLICK new", "100,100")
+	s, m := fixtureSession(t, "CLICK new", "100,100")
 	s.previous.Epoch = 1
 	s.history = []memory{{Read: "old", Decision: Decision{Op: Click, Target: "launch"}, Receipt: acknowledged}, {Read: "denied", Receipt: vetoed}}
 	m.epoch = 3
 	if _, err := s.Next(context.Background(), allowBoundary); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(m.prompts[1], "launch") || !strings.Contains(m.prompts[1], "denied") || strings.Contains(m.prompts[0]+m.prompts[2], "launch") {
+	if !strings.Contains(m.prompts[0], "launch") || !strings.Contains(m.prompts[0], "denied") || strings.Contains(m.prompts[1], "launch") {
 		t.Fatal(m.prompts)
 	}
 }
@@ -334,7 +337,7 @@ func TestLongWaitKeepsActionContext(t *testing.T) {
 	s, m := fixtureSession(t)
 	s.history = []memory{{Read: "start", Decision: Decision{Op: Click, Target: "launch"}, Receipt: acknowledged}}
 	for range 12 {
-		m.answers = []string{"loading", "WAIT"}
+		m.answers = []string{"WAIT"}
 		turn, err := s.Next(context.Background(), allowBoundary)
 		if err != nil || s.Wait(turn.ID) != nil {
 			t.Fatal(err)
@@ -347,7 +350,7 @@ func TestLongWaitKeepsActionContext(t *testing.T) {
 
 func TestRevokedDoneBeforeProofAllowsNewObservation(t *testing.T) {
 	ctx := context.Background()
-	s, m := fixtureSession(t, "first", "DONE", "new", "HANDOFF")
+	s, m := fixtureSession(t, "DONE", "HANDOFF")
 	d, err := s.Next(ctx, allowBoundary)
 	if err != nil {
 		t.Fatal(err)
@@ -388,5 +391,27 @@ func TestRecentReceiptSurvivesLongArchive(t *testing.T) {
 	p, err := s.decisionPrompt("visible")
 	if err != nil || len(p) > 8192 || !strings.Contains(p, "latest receipt") || !strings.Contains(p, "recent launch") {
 		t.Fatal("lost current progress", len(p), err)
+	}
+}
+
+func TestDirectDecisionUsesEntireGuide(t *testing.T) {
+	for _, guide := range []string{"Choose the visible tab.", "First line,\ncontinued here.\n\nConfirm the visible selection."} {
+		s, m := fixtureSession(t, "WAIT", "HANDOFF")
+		s.task.Guide = guide
+		for i := 0; i < 2; i++ {
+			tr, err := s.Next(context.Background(), allowBoundary)
+			if err != nil || len(tr.Branches) != 1 || tr.Branches[0].Stage != Decide || tr.Reading != "" || len(m.prompts) != i+1 {
+				t.Fatal(tr, err)
+			}
+			prompt := m.prompts[i]
+			if !strings.Contains(prompt, guide) || strings.Contains(prompt, "Your reading repeats") || strings.Contains(prompt, "LATEST SCREEN NOW") || strings.Contains(prompt, waited) != (i == 1) {
+				t.Fatal(prompt)
+			}
+			if i == 0 {
+				if err := s.Wait(tr.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 	}
 }

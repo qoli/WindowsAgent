@@ -13,7 +13,7 @@ func TestRemovedDecisionIsRejected(t *testing.T) {
 			t.Fatal(reply, err)
 		}
 	}
-	e, f, h := episodeFixture(t, "initial", "PIVOT", "new", "HANDOFF")
+	e, f, h := episodeFixture(t, "PIVOT", "HANDOFF")
 	if err := e.run(context.Background()); err != nil || e.result.End != "handoff" || e.result.Discarded != 1 || e.result.Decisions != 1 || h.calls != 0 {
 		t.Fatal(err, e.result)
 	}
@@ -25,7 +25,7 @@ func TestRemovedDecisionIsRejected(t *testing.T) {
 }
 
 func TestReceiptWindowAndEpoch(t *testing.T) {
-	s, m := fixtureSession(t, "new", "HANDOFF")
+	s, m := fixtureSession(t, "HANDOFF")
 	s.previous.Epoch = 1
 	s.stream = testCapacity{m}
 	for i := range 18 {
@@ -42,7 +42,7 @@ func TestReceiptWindowAndEpoch(t *testing.T) {
 	}
 
 	m.epoch = 2
-	if _, err := s.Next(context.Background(), allowBoundary); err != nil || strings.Contains(m.prompts[1], "same gesture") || !strings.Contains(m.prompts[1], "tab 1") {
+	if _, err := s.Next(context.Background(), allowBoundary); err != nil || strings.Contains(m.prompts[0], "same gesture") || !strings.Contains(m.prompts[0], "tab 1") {
 		t.Fatal(err, m.prompts)
 	}
 }
@@ -50,7 +50,7 @@ func TestReceiptWindowAndEpoch(t *testing.T) {
 // Reproduce a long cluster with changing readings, two paraphrases and one
 // outlying click. The next model decision still owns the outcome.
 func TestRepeatedClicksRemainAdvisory(t *testing.T) {
-	s, m := fixtureSession(t, "another reading", "HANDOFF")
+	s, m := fixtureSession(t, "HANDOFF")
 	s.previous.Epoch = m.epoch
 	for i := range 14 {
 		var tr Turn
@@ -69,7 +69,7 @@ func TestRepeatedClicksRemainAdvisory(t *testing.T) {
 	if err != nil || tr.Op != Handoff || s.Handoff(tr.ID) != nil {
 		t.Fatal(err, tr.Op)
 	}
-	p := m.prompts[1]
+	p := m.prompts[0]
 	if !strings.Contains(p, "12x CLICK") || !strings.Contains(p, "13 same gesture") || m.barriers != 0 {
 		t.Fatal(p)
 	}
@@ -98,7 +98,7 @@ func TestSingleReceiptDoesNotSuggestStalling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, tail, ok := strings.Cut(p, "LATEST SCREEN NOW:")
+	_, tail, ok := strings.Cut(p, "Additional observations from this frame:")
 	if !ok || strings.Contains(tail, "PIVOT") || strings.Contains(tail, "HANDOFF") ||
 		strings.Contains(p, "same gesture") || strings.Contains(p, "1x CLICK") ||
 		!strings.Contains(p, "numbered tab") {

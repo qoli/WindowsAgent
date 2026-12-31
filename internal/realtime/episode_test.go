@@ -130,7 +130,7 @@ func episodeFixture(t *testing.T, answers ...string) (*episode, *fakeLive, *fixt
 }
 
 func TestEpisodeLifecycleAndPrivateEvidence(t *testing.T) {
-	e, f, h := episodeFixture(t, "start", "CLICK label", "500,500", "old", "WAIT", "next", "RIGHT new", "501,501", "pass", "DONE")
+	e, f, h := episodeFixture(t, "CLICK label", "500,500", "WAIT", "RIGHT new", "501,501", "DONE")
 	if err := e.run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -176,37 +176,37 @@ func TestEpisodeLifecycleAndPrivateEvidence(t *testing.T) {
 func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
 	for _, mode := range []string{"expired", "repeat", "veto", "turn", "action", "superseded", "preflight", "handoff", "verdict"} {
 		t.Run(mode, func(t *testing.T) {
-			e, f, h := episodeFixture(t, "a", "CLICK target", "500,500", "b", "CLICK target", "500,500")
+			e, f, h := episodeFixture(t, "CLICK target", "500,500", "CLICK target", "500,500")
 			var want error
 			calls := 0
 			switch mode {
 			case "expired":
 				f.expired = true
 				calls = 2
-				f.answers = append(f.answers, "new", "HANDOFF")
+				f.answers = append(f.answers, "HANDOFF")
 			case "repeat":
-				f.answers = append(f.answers, "new", "HANDOFF")
+				f.answers = append(f.answers, "HANDOFF")
 				calls = 2
 			case "veto":
 				e.config.Scope.Operations = []Operation{Right}
-				f.answers = append(f.answers, "new", "HANDOFF")
+				f.answers = append(f.answers, "HANDOFF")
 			case "turn":
 				e.config.Limits.Decisions = 1
 				calls = 1
 			case "action":
 				e.config.Limits.Actions = 0
-				f.answers = []string{"a", "CLICK target", "b", "DONE"}
+				f.answers = []string{"CLICK target", "DONE"}
 			case "superseded":
 				calls = 1
 				f.guardChange = true
-				f.answers = []string{"a", "CLICK target", "500,500", "new", "HANDOFF"}
+				f.answers = []string{"CLICK target", "500,500", "HANDOFF"}
 			case "preflight":
 				h.failure = ErrCursor
-				f.answers = []string{"a", "CLICK target", "500,500", "new", "HANDOFF"}
+				f.answers = []string{"CLICK target", "500,500", "HANDOFF"}
 			case "handoff":
-				f.answers = []string{"a", "HANDOFF"}
+				f.answers = []string{"HANDOFF"}
 			case "verdict":
-				f.answers = []string{"a", "DONE"}
+				f.answers = []string{"DONE"}
 				f.verdict = "NO"
 				e.config.Limits.Decisions = 1
 			}
@@ -240,7 +240,7 @@ func TestJournalStorageAndStop(t *testing.T) {
 	if _, err := NewJournal(filepath.Join(dir, "scratch")); err != ErrJournal {
 		t.Fatal("wrote inside checkout")
 	}
-	e, _, h := episodeFixture(t, "a", "CLICK target", "500,500")
+	e, _, h := episodeFixture(t, "CLICK target", "500,500")
 	ctx, stop := e.log.Watch(context.Background())
 	defer stop()
 	if err := os.WriteFile(filepath.Join(e.log.root, "STOP"), nil, 0600); err != nil {
@@ -259,10 +259,10 @@ func TestJournalStorageAndStop(t *testing.T) {
 // A changing background cannot consume a read or suppress the model's choice.
 func TestEpisodeAnimatedBackground(t *testing.T) {
 	for _, keyboard := range []bool{false, true} {
-		e, f, h := episodeFixture(t, "ready", "CLICK label", "500,500", "done", "DONE")
+		e, f, h := episodeFixture(t, "CLICK label", "500,500", "DONE")
 		if keyboard {
 			e.config = keysConfig()
-			f.answers = []string{"ready", "PRESS Key_9", "done", "DONE"}
+			f.answers = []string{"PRESS Key_9", "DONE"}
 		}
 		e.config.Limits.Decisions = 2
 		f.nextPixels = append([]byte(nil), f.pixels...)
@@ -278,7 +278,7 @@ func TestEpisodeAnimatedBackground(t *testing.T) {
 }
 
 func TestDiscardBeforeDecisionDoesNotSpendBudget(t *testing.T) {
-	e, f, h := episodeFixture(t, "old", "new", "HANDOFF")
+	e, f, h := episodeFixture(t, "WAIT", "HANDOFF")
 	e.config.Limits.Decisions = 1
 	f.corrupt = func(r *qwen4.Result) {
 		f.corrupt = nil
@@ -294,13 +294,13 @@ func TestDiscardBeforeDecisionDoesNotSpendBudget(t *testing.T) {
 func TestEpisodeRecoversAfterUnsentProposals(t *testing.T) {
 	// Each new model decision may repeat a delivered input.
 	e, f, h := episodeFixture(t,
-		"start", "CLICK first", "500,500",
-		"changed", "CLICK first", "508,508",
-		"changed", "CLICK outside", "0,0",
-		"changed", "CLICK first", "500,500",
-		"changed", "CLICK outside", "999,999",
-		"ready", "CLICK next", "700,500",
-		"complete", "DONE")
+		"CLICK first", "500,500",
+		"CLICK first", "508,508",
+		"CLICK outside", "0,0",
+		"CLICK first", "500,500",
+		"CLICK outside", "999,999",
+		"CLICK next", "700,500",
+		"DONE")
 	e.config.Limits.Actions = 4
 	if err := e.run(context.Background()); err != nil {
 		t.Fatal(err)
@@ -311,7 +311,7 @@ func TestEpisodeRecoversAfterUnsentProposals(t *testing.T) {
 		h.calls != 4 || h.preflight != 4 || f.barriers != 6 {
 		t.Fatalf("unexpected recovery %+v", a)
 	}
-	if !strings.Contains(f.prompts[10], "outside authorization") {
+	if !strings.Contains(f.prompts[6], "outside authorization") {
 		t.Fatal("missing reason for unsent proposal")
 	}
 	data, err := os.ReadFile(filepath.Join(e.log.root, "events.jsonl"))
@@ -321,15 +321,15 @@ func TestEpisodeRecoversAfterUnsentProposals(t *testing.T) {
 }
 
 func TestObservationDoesNotRequireWindowsInputIdentity(t *testing.T) {
-	e, f, h := episodeFixture(t, "menu", "HANDOFF")
+	e, f, h := episodeFixture(t, "HANDOFF")
 	f.identity = func(p *evidencereader.Sample) { p.ForegroundPath = "not a Windows path" }
-	if err := e.run(context.Background()); err != nil || len(f.prompts) != 2 || h.calls != 0 {
+	if err := e.run(context.Background()); err != nil || len(f.prompts) != 1 || h.calls != 0 {
 		t.Fatal(err, e.result)
 	}
 }
 
 func TestNoDecisionQuota(t *testing.T) {
-	e, _, _ := episodeFixture(t, "pending", "WAIT", "ready", "DONE")
+	e, _, _ := episodeFixture(t, "WAIT", "DONE")
 	e.config.Limits.Decisions = 0
 	if err := e.run(context.Background()); err != nil || e.result.End != "model_done" {
 		t.Fatal(err, e.result)
@@ -337,7 +337,7 @@ func TestNoDecisionQuota(t *testing.T) {
 }
 
 func TestRepeatedVetoCannotExtendDecisionBudget(t *testing.T) {
-	e, f, h := episodeFixture(t, "a", "CLICK blocked", "0,0", "b", "CLICK blocked", "0,0", "c", "CLICK blocked", "0,0", "d", "WAIT")
+	e, f, h := episodeFixture(t, "CLICK blocked", "0,0", "CLICK blocked", "0,0", "CLICK blocked", "0,0", "WAIT")
 	e.config.Limits.Decisions = 4
 	if err := e.run(context.Background()); err != nil || e.result.End != "decision_budget" ||
 		e.result.Vetoes != 3 || e.result.Decisions != 4 || f.barriers != 4 || h.preflight != 0 || h.calls != 0 {
@@ -348,7 +348,7 @@ func TestRepeatedVetoCannotExtendDecisionBudget(t *testing.T) {
 func TestPromptAdvertisesOnlyRemainingOperations(t *testing.T) {
 	for _, mode := range []string{"read-only", "last decision", "after input"} {
 		t.Run(mode, func(t *testing.T) {
-			e, f, _ := episodeFixture(t, "screen", "HANDOFF")
+			e, f, _ := episodeFixture(t, "HANDOFF")
 			e.config.Scope.Operations = []Operation{Click}
 			switch mode {
 			case "read-only":
@@ -358,13 +358,13 @@ func TestPromptAdvertisesOnlyRemainingOperations(t *testing.T) {
 				e.config.Limits.Decisions = 1
 			case "after input":
 				e.config.Limits.Actions = 1
-				f.answers = []string{"screen", "CLICK target", "500,500", "changed", "HANDOFF"}
+				f.answers = []string{"CLICK target", "500,500", "HANDOFF"}
 			}
 			if err := e.run(context.Background()); err != nil {
 				t.Fatal(err)
 			}
-			if mode == "after input" && (!strings.Contains(f.prompts[1], "CLICK") || strings.Contains(f.prompts[1], "RIGHT")) {
-				t.Fatal(f.prompts[1])
+			if mode == "after input" && (!strings.Contains(f.prompts[0], "CLICK") || strings.Contains(f.prompts[0], "RIGHT")) {
+				t.Fatal(f.prompts[0])
 			}
 			p := strings.Split(f.prompts[len(f.prompts)-1], "Goal:")[0]
 			if strings.Contains(p, "CLICK") != (mode == "last decision") || strings.Contains(p, "RIGHT") || !strings.Contains(p, "DONE") {
@@ -391,13 +391,13 @@ func TestRejectedAnswerReplansOnNewFrame(t *testing.T) {
 		at     int
 		prefix []string
 	}{
-		{1, nil}, {2, []string{"screen"}}, {3, []string{"screen", "CLICK button"}},
-		{0, []string{"screen", "not an action"}}, {0, []string{"screen", "CLICK button", "bad point"}},
+		{1, nil}, {2, []string{"CLICK button"}},
+		{0, []string{"not an action"}}, {0, []string{"CLICK button", "bad point"}},
 	} {
-		e, f, h := episodeFixture(t, append(tc.prefix, "new", "DONE")...)
+		e, f, h := episodeFixture(t, append(tc.prefix, "DONE")...)
 		e.session.stream = &limitedLive{f, tc.at}
 		want := 1
-		if len(tc.prefix) >= 2 && tc.prefix[1] == "CLICK button" {
+		if len(tc.prefix) >= 1 && tc.prefix[0] == "CLICK button" {
 			want = 2
 		}
 		e.config.Limits.Decisions = want
@@ -408,21 +408,21 @@ func TestRejectedAnswerReplansOnNewFrame(t *testing.T) {
 }
 
 func TestNoExtraFrameWaitBeforePreflight(t *testing.T) {
-	e, f, h := episodeFixture(t, "ready", "CLICK button", "500,500", "new", "DONE")
+	e, f, h := episodeFixture(t, "CLICK button", "500,500", "DONE")
 	if err := e.run(context.Background()); err != nil || h.calls != 1 || f.latestCalls != 1 {
 		t.Fatal(err, f.latestCalls)
 	}
 }
 
 func TestAdjacentDifferentControls(t *testing.T) {
-	e, _, h := episodeFixture(t, "menu", "CLICK first", "500,500", "menu", "CLICK second", "508,508", "done", "DONE")
+	e, _, h := episodeFixture(t, "CLICK first", "500,500", "CLICK second", "508,508", "DONE")
 	if err := e.run(context.Background()); err != nil || h.calls != 2 || e.result.Vetoes != 0 {
 		t.Fatal(err, e.result)
 	}
 }
 
 func TestTargetMotionIsDiagnostic(t *testing.T) {
-	e, f, h := episodeFixture(t, "menu", "CLICK first", "500,500", "new", "HANDOFF")
+	e, f, h := episodeFixture(t, "CLICK first", "500,500", "HANDOFF")
 	f.guardChange = true
 	if err := e.run(context.Background()); err != nil || h.calls != 1 || e.result.Discarded != 0 {
 		t.Fatal(err, e.result)
@@ -431,7 +431,7 @@ func TestTargetMotionIsDiagnostic(t *testing.T) {
 
 func TestProofDistinguishesMissingEvidenceFromContradiction(t *testing.T) {
 	for verdict, end := range map[string]string{"UNKNOWN": "proof_unknown", "NO": "proof_contradicted", "YES": "model_done"} {
-		e, f, h := episodeFixture(t, "screen", "DONE")
+		e, f, h := episodeFixture(t, "DONE")
 		f.verdict = verdict
 		e.config.Limits.Decisions = 1
 		if err := e.run(context.Background()); err != nil || e.result.End != end || h.calls != 0 {
@@ -446,7 +446,7 @@ func (m malformedProof) Verify(context.Context, string, int) (qwen4.Result, erro
 	return qwen4.Result{}, qwen4.ErrVerdict
 }
 func TestBadProofReplyReobservesWithoutAccepting(t *testing.T) {
-	e, f, h := episodeFixture(t, "ready", "DONE", "new", "HANDOFF")
+	e, f, h := episodeFixture(t, "DONE", "HANDOFF")
 	e.session.stream = malformedProof{f}
 	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.End != "handoff" || e.result.Proof != nil || e.result.Discarded != 1 {
 		t.Fatal(err, e.result)
@@ -455,9 +455,9 @@ func TestBadProofReplyReobservesWithoutAccepting(t *testing.T) {
 
 func TestProofFeedbackResumesModel(t *testing.T) {
 	for _, v := range []string{"NO", "UNKNOWN"} {
-		e, f, h := episodeFixture(t, "screen", "DONE", "new", "CLICK fix", "500,500", "end", "HANDOFF")
+		e, f, h := episodeFixture(t, "DONE", "CLICK fix", "500,500", "HANDOFF")
 		f.verdict = v
-		if err := e.run(context.Background()); err != nil || h.calls != 1 || e.result.End != "handoff" || !strings.Contains(f.prompts[3], "Visual verification: "+v) {
+		if err := e.run(context.Background()); err != nil || h.calls != 1 || e.result.End != "handoff" || !strings.Contains(f.prompts[1], "Visual verification: "+v) {
 			t.Fatal(err, e.result)
 		}
 	}
@@ -466,7 +466,7 @@ func TestProofFeedbackResumesModel(t *testing.T) {
 // A complete round trip can begin and end on identical pixels. The
 // synthetic answers exercise the loop, not the quality of model inference.
 func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
-	e, f, h := episodeFixture(t, "home", "CLICK exit", "500,500", "unrelated window", "CHORD Key_LeftAlt Key_Tab", "task view", "CLICK launcher window", "500,500", "launcher", "CLICK launch", "500,500", "sign-in", "PRESS Key_Enter", "loading", "WAIT", "home", "DONE")
+	e, f, h := episodeFixture(t, "CLICK exit", "500,500", "CHORD Key_LeftAlt Key_Tab", "CLICK launcher window", "500,500", "CLICK launch", "500,500", "PRESS Key_Enter", "WAIT", "DONE")
 	e.config.Scope.Operations = append(e.config.Scope.Operations, Press, Chord)
 	e.config.Scope.Keyboard = &KeyboardScope{Keys: []string{"Key_Enter"}, Chords: [][]string{{"Key_LeftAlt", "Key_Tab"}}}
 	e.config.Task = Task{Goal: "Relaunch", Guide: "Read screen.\nExit, launch and sign in.", Condition: "Home visible."}
@@ -502,15 +502,15 @@ func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
 }
 
 func TestAllBranchesStartAt256(t *testing.T) {
-	e, f, _ := episodeFixture(t, "ready", "CLICK button", "500,500", "final", "DONE")
+	e, f, _ := episodeFixture(t, "CLICK button", "500,500", "DONE")
 	if err := e.run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	// Read, decide, locate, then read and decide on the next frame.
-	if fmt.Sprint(f.limits) != "[256 256 256 256 256]" {
+	// Decide, locate, then decide on the next frame.
+	if fmt.Sprint(f.limits) != "[256 256 256]" {
 		t.Fatalf("worker request limits = %v", f.limits)
 	}
-	for _, stage := range []Stage{Read, Decide, Locate} {
+	for _, stage := range []Stage{Decide, Locate} {
 		if e.result.ByStage[stage].Requests == 0 {
 			t.Fatal(stage)
 		}
@@ -525,7 +525,7 @@ func TestTruncationRaisesStageLimitToCap(t *testing.T) {
 		t.Fatal(err, e.result)
 	}
 	want := BudgetCounts{Requests: 6, Truncations: 5, Increases: 2, ExpandedRequests: 5, AtCap: 3}
-	if e.result.TokenBudget != want || e.result.ByStage[Read] != want || h.calls != 0 {
+	if e.result.TokenBudget != want || e.result.ByStage[Decide] != want || h.calls != 0 {
 		t.Fatal(e.result)
 	}
 	raw, err := os.ReadFile(filepath.Join(e.log.root, "events.jsonl"))
@@ -552,13 +552,13 @@ func TestTruncationRaisesStageLimitToCap(t *testing.T) {
 	limits := []int{256, 2048, 4056, 4056, 4056, 4056}
 	for i, n := range limits[:5] {
 		b := budgets[i]
-		if b.Stage != Read || b.Base != 256 || b.Limit != n || b.NextLimit != limits[i+1] || !b.Truncated || b.Generated == nil || *b.Generated != n {
+		if b.Stage != Decide || b.Base != 256 || b.Limit != n || b.NextLimit != limits[i+1] || !b.Truncated || b.Generated == nil || *b.Generated != n {
 			t.Fatal(b)
 		}
 	}
-	e, f, h = episodeFixture(t, "screen", "CLICK button", "new", "DONE")
-	e.session.stream = &limitedLive{f, 3}
-	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.ByStage[Locate].Increases != 1 || e.result.TokenBudget.ExpandedRequests != 0 || e.result.TokenBudget.Requests != 5 {
+	e, f, h = episodeFixture(t, "CLICK button", "DONE")
+	e.session.stream = &limitedLive{f, 2}
+	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.ByStage[Locate].Increases != 1 || e.result.TokenBudget.ExpandedRequests != 0 || e.result.TokenBudget.Requests != 3 {
 		t.Fatal(err, e.result)
 	}
 }
@@ -573,7 +573,7 @@ func (f *alwaysLimited) Ask(_ context.Context, _ string, n int) (qwen4.Result, e
 }
 
 func TestIndependentOutputLimits(t *testing.T) {
-	stages := []Stage{Read, Decide, Locate, Refine, Inspect, Proof}
+	stages := []Stage{Decide, Locate, Refine, Inspect, Proof}
 	for _, stage := range stages {
 		var s Session
 		for _, want := range []int{2048, 4056, 4056} {
@@ -607,10 +607,10 @@ func (f *truncatedProof) Verify(ctx context.Context, condition string, limit int
 }
 
 func TestProofRaisesOnlyItsOwnLimit(t *testing.T) {
-	e, f, h := episodeFixture(t, "first", "DONE", "next", "DONE", "final", "DONE")
+	e, f, h := episodeFixture(t, "DONE", "DONE", "DONE")
 	proof := &truncatedProof{fakeLive: f}
 	e.session.stream = proof
-	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.Discarded != 2 || e.result.End != "model_done" || fmt.Sprint(proof.limits) != "[256 2048 4056]" || fmt.Sprint(f.limits) != "[256 256 256 256 256 256]" {
+	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.Discarded != 2 || e.result.End != "model_done" || fmt.Sprint(proof.limits) != "[256 2048 4056]" || fmt.Sprint(f.limits) != "[256 256 256]" {
 		t.Fatal(err, proof.limits, f.limits, e.result)
 	}
 }

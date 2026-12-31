@@ -18,10 +18,11 @@ historical experiments. They are neither dependencies nor fallback options.
   writes one fixed guide plus an independently understandable visible
   completion condition. Follow the [authoring contract](../../.agents/skills/realtime-action-guide-authoring/SKILL.md).
   Guide authoring grants no permission to operate a live surface.
-- **Qwen4** reads the latest unmarked screen using an optional first-line question.
-  It uses the remaining instructions, its reading and limited retry history
-  to choose one operation. For a click it locates the target from its own
-  description and the same image. It checks effects and decides when to stop.
+- **Qwen4** chooses one operation directly from the current unmarked screen,
+  the goal, the entire guide and available execution history. It can request
+  a grid or magnified views before committing to an action. For a click it
+  locates the target from its own description and the same image. It checks
+  effects and decides when to stop.
 - **The Harness** captures frames, checks authorization and freshness,
   enforces budgets, dispatches foreground-bound input through WindowsAgent
   and records evidence. It can reject a proposal but cannot replace the
@@ -90,11 +91,11 @@ image history.
 
 The [Go session](../../internal/realtime/session.go) has one owner, one
 immutable goal and guide, and one independently understandable proof
-condition. A single-line guide goes to the decision branch in full.
-Multiline guides reserve the first line for the visual question. The decision
-branch sees earlier readings, model actions and receipts across foregrounds
+condition. Every decision receives the full guide including its first line.
+There is no mandatory screen description. The decision branch sees optional
+observations, model actions and receipts across foregrounds
 within the available model context. Old coordinates and raw
-text input are excluded. Read, localization and proof stay isolated. Equal readings
+text input are excluded. Local inspection, localization and proof stay isolated. Equal readings
 are a literal text comparison, never a claim about visual progress. Only
 the target description and current image reach localization. Optional
 [pointer detail](../../cmd/realtime-action/README.md#pointer-detail) adds
@@ -145,7 +146,7 @@ conversation. See the [native replay scenarios](../../runtimes/qwen4-vision/READ
 
 The producer continues to pull frames during inference and input.
 The [episode loop](../../internal/realtime/episode.go) keeps the original
-image pinned through Read, Decide and optional Locate. Each boundary
+image pinned through Decide, optional detail views and Locate. Each boundary
 checks cancellation and binding revocation. Background animation does
 not interrupt a question or prevent the next one. A parsed decision
 spends one decision even if the proposal is later discarded or vetoed.

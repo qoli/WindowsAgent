@@ -19,13 +19,13 @@ func (m *synthetic) AskRegion(ctx context.Context, r image.Rectangle, prompt str
 }
 func TestPointerDetailReceipt(t *testing.T) {
 	ctx := context.Background()
-	s, m := fixtureSession(t, "list", "CLICK item", "999,999", "[0,0]", "highlighted item", "list open", "WAIT")
+	s, m := fixtureSession(t, "CLICK item", "999,999", "[0,0]", "highlighted item", "WAIT")
 	s.detail = true
 	tr, e := s.Next(ctx, allowBoundary)
-	if e != nil || tr.Coarse == nil || *tr.Coarse != (Point{999, 499}) || tr.Point != (Point{360, 140}) || len(tr.Branches) != 4 || tr.Branches[3].Stage != Refine {
+	if e != nil || tr.Coarse == nil || *tr.Coarse != (Point{999, 499}) || tr.Point != (Point{360, 140}) || len(tr.Branches) != 3 || tr.Branches[2].Stage != Refine {
 		t.Fatalf("%+v %v", tr, e)
 	}
-	if m.prompts[2] != m.prompts[3] {
+	if m.prompts[1] != m.prompts[2] {
 		t.Fatal("changed target")
 	}
 	call, e := s.Send(ctx, tr.ID, m.sample(tr.Frame.Sequence), successful, recorded)
@@ -36,12 +36,12 @@ func TestPointerDetailReceipt(t *testing.T) {
 		t.Fatal(e)
 	}
 	next, e := s.Next(ctx, allowBoundary)
-	if e != nil || next.Inspects != tr.ID || next.Frame.Sequence <= call.Guard.Sequence || next.Branches[0].Stage != Inspect || *next.Branches[0].Region != image.Rect(40, 0, 680, 360) || !strings.Contains(m.prompts[6], "highlighted item") || strings.Contains(m.prompts[5], "highlighted item") {
+	if e != nil || next.Inspects != tr.ID || next.Frame.Sequence <= call.Guard.Sequence || next.Branches[0].Stage != Inspect || *next.Branches[0].Region != image.Rect(40, 0, 680, 360) || !strings.Contains(m.prompts[4], "highlighted item") || strings.Contains(m.prompts[3], "highlighted item") {
 		t.Fatal(next, e)
 	}
 }
 func TestDetailNoFallback(t *testing.T) {
-	s, _ := fixtureSession(t, "list", "CLICK item", "20,30", "bad")
+	s, _ := fixtureSession(t, "CLICK item", "20,30", "bad")
 	s.detail = true
 	if _, err := s.Next(context.Background(), allowBoundary); err != ErrPoint || s.pending != nil {
 		t.Fatal(err)
@@ -49,7 +49,7 @@ func TestDetailNoFallback(t *testing.T) {
 }
 func TestDetailEpochAndVeto(t *testing.T) {
 	for _, veto := range []bool{true, false} {
-		s, m := fixtureSession(t, "list", "CLICK item", "0,0", "999,999", "other", "WAIT")
+		s, m := fixtureSession(t, "CLICK item", "0,0", "999,999", "WAIT")
 		s.detail = true
 		ctx := context.Background()
 		tr, e := s.Next(ctx, allowBoundary)
@@ -78,7 +78,7 @@ func TestDetailEpochAndVeto(t *testing.T) {
 func TestDetailEpisodeChecksFinalPointAndProof(t *testing.T) {
 	// Both coarse points fall inside the grant. The first refined point
 	// falls outside it, so only the second click can receive an inspection.
-	e, _, host := episodeFixture(t, "list", "CLICK label", "500,500", "0,0", "list", "RIGHT label", "500,500", "500,500", "selected label", "panel", "DONE")
+	e, _, host := episodeFixture(t, "CLICK label", "500,500", "0,0", "RIGHT label", "500,500", "500,500", "selected label", "DONE")
 	e.session.detail = true
 	if err := e.run(context.Background()); err != nil {
 		t.Fatal(err)

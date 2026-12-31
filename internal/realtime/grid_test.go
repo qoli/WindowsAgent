@@ -7,11 +7,11 @@ import (
 )
 
 func TestGridNativeCells(t *testing.T) {
-	e, m, _ := episodeFixture(t, "panel", "GRID 0,0 959,959 12x12 color", "blue", "empty", "DRAG CELL 1,1 | CELL 12,12")
+	e, m, _ := episodeFixture(t, "GRID 0,0 959,959 12x12 color", "blue", "empty", "DRAG CELL 1,1 | CELL 12,12")
 	m.pixels[4*499*1000] = 0
 	e.session.detail = true
 	tr, err := e.session.Next(context.Background(), allowBoundary)
-	if err != nil || tr.Point != (Point{40, 20}) || tr.To != (Point{920, 460}) || len(tr.Grid.Branches) != 144 || len(tr.Branches) != 5 || !strings.Contains(m.prompts[4], "blue") || strings.Count(tr.Reading, "empty") != 143 {
+	if err != nil || tr.Point != (Point{40, 20}) || tr.To != (Point{920, 460}) || len(tr.Grid.Branches) != 144 || len(tr.Branches) != 4 || !strings.Contains(m.prompts[3], "blue") || strings.Count(tr.Reading, "empty") != 143 {
 		t.Fatal(tr, err)
 	}
 }
@@ -27,7 +27,7 @@ func TestGridRejectsBadAddress(t *testing.T) {
 			t.Fatal(target)
 		}
 	}
-	s, _ := fixtureSession(t, "panel", "CLICK CELL 1,1")
+	s, _ := fixtureSession(t, "CLICK CELL 1,1")
 	if _, err := s.Next(context.Background(), allowBoundary); err != ErrPoint {
 		t.Fatal(err)
 	}

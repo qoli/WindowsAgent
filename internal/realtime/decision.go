@@ -176,29 +176,18 @@ const (
 )
 
 type memory struct {
-	Read string `json:"reading"`
+	Read string `json:"reading,omitempty"`
 	Decision
 	Receipt string `json:"receipt"`
-}
-
-// Old readings and requested targets must not prime the next visual read
-// or locator. Decisions alone receive recent history, oldest first.
-func (t Task) parts() (string, string) {
-	q, body, _ := strings.Cut(t.Guide, "\n")
-	if strings.TrimSpace(q) == "" || strings.TrimSpace(body) == "" {
-		return "Describe the visible controls and current state.", t.Guide
-	}
-	return q, body
-}
-func (s *Session) readPrompt() string {
-	question, _ := s.task.parts()
-	return "Use ONLY this latest screenshot. " + strings.TrimSpace(question)
 }
 
 // Summarize literal reading repetitions only. A match does not establish
 // visual equality or a failed operation. Count waits after the latest
 // acknowledged input, never on an earlier reading.
 func (s *Session) recent(read string) string {
+	if read == "" {
+		return ""
+	}
 	inputs, waits := 0, 0
 	var last string
 	for i := len(s.history) - 1; i >= s.epochStart; i-- {
@@ -227,9 +216,6 @@ func (s *Session) recent(read string) string {
 }
 
 func (s *Session) decisionPrompt(read string, extra ...string) (string, error) {
-	_, guide := s.task.parts()
-	quoted := strconv.Quote(read)
-	latest := "'" + strings.ReplaceAll(quoted[1:len(quoted)-1], "'", "\\'") + "'"
 	instructions := policy
 	ending := "Follow the guide. One action only:"
 	if s.observeOnly {
@@ -249,7 +235,11 @@ func (s *Session) decisionPrompt(read string, extra ...string) (string, error) {
 	if repeat := s.recent(read); repeat != "" {
 		suffix += "\n" + repeat
 	}
-	suffix += "\n" + strings.TrimSpace(guide) + "\nLATEST SCREEN NOW: " + latest + "\n" + ending
+	suffix += "\nGuide:\n" + s.task.Guide
+	if read != "" {
+		suffix += "\nAdditional observations from this frame: " + strconv.Quote(read)
+	}
+	suffix += "\n" + ending
 	// Drop only the oldest context when the actual worker cannot encode
 	// the prompt. Keep the guide and latest reading intact.
 	fits := func(p string) bool {

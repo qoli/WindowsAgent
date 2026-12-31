@@ -10,7 +10,7 @@ import (
 func TestSingleFlightWhileEvidenceAdvances(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	s, m := fixtureSession(t, "ready", "RIGHT blue panel", "100,20", "changed", "DONE")
+	s, m := fixtureSession(t, "RIGHT blue panel", "100,20", "DONE")
 	turn, err := s.Next(ctx, allowBoundary)
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestNoReplayAfterUncertainDispatch(t *testing.T) {
 	for _, mode := range []string{"missing", "duplicate", "bad-id", "bad-call", "dropped", "unknown", "mixed", "late-unsent", "failed", "altered", "log-failure", "early-error", "reused-id"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
-			s, m := fixtureSession(t, "a", "CLICK target", "0,0")
+			s, m := fixtureSession(t, "CLICK target", "0,0")
 			turn, err := s.Next(ctx, allowBoundary)
 			if err != nil {
 				t.Fatal(err)
@@ -143,7 +143,7 @@ func TestNoReplayAfterUncertainDispatch(t *testing.T) {
 }
 
 func TestDefinitePreflightSupersessionHasNoReceipt(t *testing.T) {
-	s, m := fixtureSession(t, "ready", "CLICK target", "20,40", "new", "HANDOFF")
+	s, m := fixtureSession(t, "CLICK target", "20,40", "HANDOFF")
 	ctx := context.Background()
 	turn, err := s.Next(ctx, allowBoundary)
 	if err != nil {
@@ -165,7 +165,7 @@ func TestDefinitePreflightSupersessionHasNoReceipt(t *testing.T) {
 func TestCancelledToolMustJoin(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s, m := fixtureSession(t, "a", "CLICK target", "1,2")
+	s, m := fixtureSession(t, "CLICK target", "1,2")
 	turn, err := s.Next(ctx, allowBoundary)
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +201,7 @@ func TestCancelledToolMustJoin(t *testing.T) {
 }
 
 func TestPrewriteFailureDoesNotImplyUncertainInput(t *testing.T) {
-	s, m := fixtureSession(t, "ready", "CLICK panel", "512,512")
+	s, m := fixtureSession(t, "CLICK panel", "512,512")
 	ctx := context.Background()
 	turn, err := s.Next(ctx, allowBoundary)
 	if err != nil {

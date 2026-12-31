@@ -10,7 +10,7 @@ import (
 )
 
 func TestInspectorPromptTranscript(t *testing.T) {
-	e, m, _ := episodeFixture(t, "screen", "CLICK button", "500,500", "done", "DONE")
+	e, m, _ := episodeFixture(t, "CLICK button", "500,500", "DONE")
 	if err := e.run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestInspectorPromptTranscript(t *testing.T) {
 			}
 		}
 	}
-	if len(m.prompts) != 5 || len(requests) != 5 || len(completed) != 5 {
+	if len(m.prompts) != 3 || len(requests) != 3 || len(completed) != 3 {
 		t.Fatal(len(m.prompts), len(requests), len(completed))
 	}
 	for i, p := range m.prompts {

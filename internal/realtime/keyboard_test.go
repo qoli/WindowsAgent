@@ -82,7 +82,7 @@ func TestKeyboardTraceCanBeReadAsTypedTurns(t *testing.T) {
 
 func TestKeyboardDoesNotFollowAReboundForeground(t *testing.T) {
 	ctx := context.Background()
-	s, stream := fixtureSession(t, "field", "HOLD 500 Key_W", "other", "HANDOFF")
+	s, stream := fixtureSession(t, "HOLD 500 Key_W", "HANDOFF")
 	s.scope = keysConfig().Scope
 	turn, err := s.Next(ctx, allowBoundary)
 	if err != nil {
@@ -100,7 +100,7 @@ func TestKeyboardDoesNotFollowAReboundForeground(t *testing.T) {
 	stream.epoch += 2
 	next, err := s.Next(ctx, allowBoundary)
 	if err != nil || next.Op != Handoff || next.Frame.Epoch != 3 || stream.barriers != 0 || len(s.history) != 0 ||
-		strings.Contains(stream.prompts[3], `"reading":"field"`) || !strings.Contains(stream.prompts[3], s.task.Goal) {
+		strings.Contains(stream.prompts[1], `"reading":"field"`) || !strings.Contains(stream.prompts[1], s.task.Goal) {
 		t.Fatal("stale command followed the old foreground or task was lost", err)
 	}
 }
@@ -159,11 +159,11 @@ func TestIndependentKeyboardGrants(t *testing.T) {
 
 func TestKeyboardOneTurnAndRedactedHistory(t *testing.T) {
 	ctx := context.Background()
-	s, m := fixtureSession(t, "empty", `TEXT "hi界"`, "empty", "PRESS Key_Backspace", "done", "DONE")
+	s, m := fixtureSession(t, `TEXT "hi界"`, "PRESS Key_Backspace", "DONE")
 	s.scope = keysConfig().Scope
 	turn, err := s.Next(ctx, allowBoundary)
-	if err != nil || len(turn.Branches) != 2 || turn.Text != "hi界" || len(m.prompts) != 2 || strings.Contains(m.prompts[1], "CLICK") || !strings.Contains(m.prompts[1], "CHORD Key_LeftControl Key_A") {
-		t.Fatal("not a scoped two-branch decision", err)
+	if err != nil || len(turn.Branches) != 1 || turn.Text != "hi界" || len(m.prompts) != 1 || strings.Contains(m.prompts[0], "CLICK") || !strings.Contains(m.prompts[0], "CHORD Key_LeftControl Key_A") {
+		t.Fatal("not a scoped single-branch decision", err)
 	}
 	turn.Text = "other"
 	call, err := s.Send(ctx, turn.ID, m.sample(turn.Frame.Sequence), successful, recorded)
@@ -179,25 +179,25 @@ func TestKeyboardOneTurnAndRedactedHistory(t *testing.T) {
 		t.Fatalf("unsafe or missing trace %s, %v", b, err)
 	}
 	next, err := s.Next(ctx, allowBoundary)
-	if err != nil || next.Op != Press || !strings.Contains(m.prompts[3], "TEXT (3 characters)") || strings.Contains(m.prompts[3], "hi界") || len(next.Branches) != 2 {
+	if err != nil || next.Op != Press || !strings.Contains(m.prompts[1], `"characters":3`) || strings.Contains(m.prompts[1], "hi界") || len(next.Branches) != 1 {
 		t.Fatal("wrong history", err)
 	}
 	if err = s.Veto(next.ID); err != nil {
 		t.Fatal(err)
 	}
 	done, err := s.Next(ctx, allowBoundary)
-	if err != nil || done.Op != Done || !strings.Contains(m.prompts[5], `"keys":["Key_Backspace"]`) || !strings.Contains(m.prompts[5], vetoed) || m.barriers != 2 {
+	if err != nil || done.Op != Done || !strings.Contains(m.prompts[2], `"keys":["Key_Backspace"]`) || !strings.Contains(m.prompts[2], vetoed) || m.barriers != 2 {
 		t.Fatal("missing veto", err)
 	}
 }
 
 func TestKeyboardProtocolDeniesUnboundOrChangedCall(t *testing.T) {
 	ctx := context.Background()
-	s, _ := fixtureSession(t, "ready", "PRESS Key_A")
+	s, _ := fixtureSession(t, "PRESS Key_A")
 	if _, err := s.Next(ctx, allowBoundary); err != ErrOutput {
 		t.Fatal("legacy session gained keyboard", err)
 	}
-	s, m := fixtureSession(t, "ready", "PRESS Key_A")
+	s, m := fixtureSession(t, "PRESS Key_A")
 	s.scope = keysConfig().Scope
 	p, err := s.Next(ctx, allowBoundary)
 	if err != nil {
@@ -207,7 +207,7 @@ func TestKeyboardProtocolDeniesUnboundOrChangedCall(t *testing.T) {
 		t.Fatal("ungranted input", err)
 	}
 	for _, line := range []string{"PRESS Key_9", "HOLD 500 Key_W", `TEXT "one"`} {
-		s, m = fixtureSession(t, "ready", line)
+		s, m = fixtureSession(t, line)
 		s.scope = keysConfig().Scope
 		p, err = s.Next(ctx, allowBoundary)
 		if err != nil {

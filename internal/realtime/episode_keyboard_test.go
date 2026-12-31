@@ -13,10 +13,10 @@ func TestMixedEpisodeGuardsDecisionsAndChecksEffect(t *testing.T) {
 	// The scripted stream owns all answers, including the choice to correct
 	// an unexpected effect. Only the click should consume a location answer.
 	e, f, h := episodeFixture(t,
-		"start", "CLICK input", "500,500",
-		"0", "PRESS Key_9", "6", "PRESS Key_Backspace",
-		"0", "PRESS Key_9", "9", "PRESS Key_7",
-		"97", "DONE")
+		"CLICK input", "500,500",
+		"PRESS Key_9", "PRESS Key_Backspace",
+		"PRESS Key_9", "PRESS Key_7",
+		"DONE")
 	e.config.Scope.Keyboard = &KeyboardScope{Keys: []string{"Key_9", "Key_7", "Key_Backspace"}}
 	e.config.Scope.Operations = append(e.config.Scope.Operations, Press)
 	e.config.Limits.Actions = 5
@@ -28,16 +28,16 @@ func TestMixedEpisodeGuardsDecisionsAndChecksEffect(t *testing.T) {
 	}
 	a := e.result
 	if a.Decisions != 6 || a.Receipts != 5 || a.Inputs != 5 || h.preflight != 5 || h.calls != 5 || f.barriers != 5 ||
-		len(f.prompts) != 13 || f.condition != e.config.Task.Condition || a.Proof == nil || a.Proof.Verdict != "YES" {
+		len(f.prompts) != 7 || f.condition != e.config.Task.Condition || a.Proof == nil || a.Proof.Verdict != "YES" {
 		t.Fatalf("wrong episode lifecycle %+v, %d prompts", a, len(f.prompts))
 	}
-	if !strings.Contains(f.prompts[6], `LATEST SCREEN NOW: '6'`) || !strings.Contains(f.prompts[6], `"keys":["Key_9"]`) {
+	if !strings.Contains(f.prompts[3], acknowledged) || !strings.Contains(f.prompts[3], `"keys":["Key_9"]`) {
 		t.Fatal("missing evidence to reconsider the previous key")
 	}
 }
 
 func TestDesktopGuideChoosesArguments(t *testing.T) {
-	e, _, h := episodeFixture(t, "start", "PRESS Key_Escape", "desktop", "CHORD Key_LeftAlt Key_Tab", "menu", "MODCLICK LEFT Key_LeftShift item", "0,0", "done", "DONE")
+	e, _, h := episodeFixture(t, "PRESS Key_Escape", "CHORD Key_LeftAlt Key_Tab", "MODCLICK LEFT Key_LeftShift item", "0,0", "DONE")
 	e.config.Scope = DesktopScope()
 	if err := e.config.Validate(); err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestEpisodeKeyLimitsAndBarriers(t *testing.T) {
 		{"preflight", "PRESS Key_9", "WAIT", ErrBinding, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e, f, h := episodeFixture(t, "first", tc.first, "second", tc.second, "end", "HANDOFF")
+			e, f, h := episodeFixture(t, tc.first, tc.second, "HANDOFF")
 			e.config = keysConfig()
 			switch tc.name {
 			case "budget":

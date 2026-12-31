@@ -91,10 +91,10 @@ func TestModifiedClickGrantAndChoice(t *testing.T) {
 
 func TestModifiedClickSessionPreservesLiteralKeys(t *testing.T) {
 	ctx := context.Background()
-	s, f := fixtureSession(t, "READY", "MODCLICK RIGHT Key_LeftWin+Key_LeftShift a blue item", "500,500", "DONE", "DONE")
+	s, f := fixtureSession(t, "MODCLICK RIGHT Key_LeftWin+Key_LeftShift a blue item", "500,500", "DONE")
 	s.scope = modifiedConfig().Scope
 	tr, err := s.Next(ctx, allowBoundary)
-	if err != nil || len(tr.Branches) != 3 || tr.Branches[2].Stage != Locate || f.prompts[2] != locatePrompt("a blue item") || !strings.Contains(f.prompts[1], "MODCLICK RIGHT Key_LeftWin+Key_LeftShift") || strings.Contains(f.prompts[1], "Key_LeftControl") {
+	if err != nil || len(tr.Branches) != 2 || tr.Branches[1].Stage != Locate || f.prompts[1] != locatePrompt("a blue item") || !strings.Contains(f.prompts[0], "MODCLICK RIGHT Key_LeftWin+Key_LeftShift") || strings.Contains(f.prompts[0], "Key_LeftControl") {
 		t.Fatalf("turn %+v err %v", tr, err)
 	}
 	original := tr.ModifiedInput
@@ -113,7 +113,7 @@ func TestModifiedClickSessionPreservesLiteralKeys(t *testing.T) {
 		t.Fatalf("receipt did not round trip %s", b)
 	}
 	done, err := s.Next(ctx, allowBoundary)
-	if err != nil || done.Op != Done || !strings.Contains(f.prompts[4], `"modifierKeys":["Key_LeftWin","Key_LeftShift"]`) || strings.Contains(f.prompts[4], "Key_LeftControl") {
+	if err != nil || done.Op != Done || !strings.Contains(f.prompts[2], `"modifierKeys":["Key_LeftWin","Key_LeftShift"]`) || strings.Contains(f.prompts[2], "Key_LeftControl") {
 		t.Fatal("missing history", err)
 	}
 	if _, err = s.Verify(ctx, done.ID); err != nil {
@@ -123,11 +123,11 @@ func TestModifiedClickSessionPreservesLiteralKeys(t *testing.T) {
 
 func TestModifiedClicksAndIndependentActionsInOneEpisode(t *testing.T) {
 	e, frames, host := episodeFixture(t,
-		"item", "MODCLICK LEFT Key_LeftWin on the blue READY button", "250,500",
-		"next item", "MODCLICK RIGHT Key_LeftWin+Key_LeftShift on the blue READY button", "750,500",
-		"editor", "CLICK + button", "500,500",
-		"focused", "PRESS Key_9",
-		"finished", "DONE",
+		"MODCLICK LEFT Key_LeftWin on the blue READY button", "250,500",
+		"MODCLICK RIGHT Key_LeftWin+Key_LeftShift on the blue READY button", "750,500",
+		"CLICK + button", "500,500",
+		"PRESS Key_9",
+		"DONE",
 	)
 	c := modifiedConfig()
 	c.Scope.Operations = append(c.Scope.Operations, Click, Press)
@@ -153,13 +153,13 @@ func TestModifiedClickBudgetAndDrift(t *testing.T) {
 		want                    error
 		calls, vetoes, discards int
 	}{
-		{"one", []string{"READY", "MODCLICK LEFT Key_LeftWin item", "500,500", "SELECTED", "DONE"}, nil, 1, 0, 0},
-		{"other-combination", []string{"a", "MODCLICK LEFT Key_LeftWin item", "500,500", "b", "MODCLICK LEFT Key_LeftShift item", "500,500", "c", "HANDOFF"}, nil, 2, 0, 0},
-		{"repeat-even-after-wait", []string{"a", "MODCLICK LEFT Key_LeftWin item", "500,500", "a", "WAIT", "b", "MODCLICK LEFT Key_LeftWin item", "500,500", "c", "HANDOFF"}, nil, 2, 0, 0},
-		{"ungranted", []string{"a", "MODCLICK LEFT Key_LeftWin+Key_LeftShift item", "500,500", "b", "MODCLICK RIGHT Key_LeftShift+Key_LeftWin item", "500,500", "c", "HANDOFF"}, nil, 0, 2, 0},
-		{"plain-and-region", []string{"a", "CLICK item", "500,500", "b", "MODCLICK LEFT Key_LeftWin item", "0,0", "c", "HANDOFF"}, nil, 0, 2, 0},
-		{"animation", []string{"a", "MODCLICK LEFT Key_LeftWin item", "500,500", "b", "HANDOFF"}, nil, 1, 0, 0},
-		{"last", []string{"a", "MODCLICK LEFT Key_LeftWin item", "500,500"}, nil, 1, 0, 0},
+		{"one", []string{"MODCLICK LEFT Key_LeftWin item", "500,500", "DONE"}, nil, 1, 0, 0},
+		{"other-combination", []string{"MODCLICK LEFT Key_LeftWin item", "500,500", "MODCLICK LEFT Key_LeftShift item", "500,500", "HANDOFF"}, nil, 2, 0, 0},
+		{"repeat-even-after-wait", []string{"MODCLICK LEFT Key_LeftWin item", "500,500", "WAIT", "MODCLICK LEFT Key_LeftWin item", "500,500", "HANDOFF"}, nil, 2, 0, 0},
+		{"ungranted", []string{"MODCLICK LEFT Key_LeftWin+Key_LeftShift item", "500,500", "MODCLICK RIGHT Key_LeftShift+Key_LeftWin item", "500,500", "HANDOFF"}, nil, 0, 2, 0},
+		{"plain-and-region", []string{"CLICK item", "500,500", "MODCLICK LEFT Key_LeftWin item", "0,0", "HANDOFF"}, nil, 0, 2, 0},
+		{"animation", []string{"MODCLICK LEFT Key_LeftWin item", "500,500", "HANDOFF"}, nil, 1, 0, 0},
+		{"last", []string{"MODCLICK LEFT Key_LeftWin item", "500,500"}, nil, 1, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, m, h := episodeFixture(t, tc.answers...)

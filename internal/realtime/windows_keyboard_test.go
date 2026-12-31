@@ -242,7 +242,7 @@ func TestWindowsKeyCancellationDrainsAndNeverReplays(t *testing.T) {
 			})
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			s, m := fixtureSession(t, "ready", "HOLD 500 Key_W")
+			s, m := fixtureSession(t, "HOLD 500 Key_W")
 			s.scope = keysConfig().Scope
 			turn, err := s.Next(ctx, allowBoundary)
 			if err != nil {

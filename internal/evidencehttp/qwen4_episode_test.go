@@ -226,7 +226,7 @@ func expectIdenticalEpisode(t *testing.T, dir string, a realtime.Assessment, pre
 	}
 	turns := replayTurns(t, dir)
 	if len(turns) != 2 || turns[0].Op != realtime.Wait || turns[1].Op != realtime.Done || turns[1].Frame.Sequence <= turns[0].Frame.Sequence ||
-		turns[1].Frame.Digest != turns[0].Frame.Digest || len(turns[1].Branches) != 2 || turns[1].Branches[0].Stage != realtime.Read ||
+		turns[1].Frame.Digest != turns[0].Frame.Digest || len(turns[1].Branches) != 1 || turns[1].Branches[0].Stage != realtime.Decide ||
 		turns[1].Branches[0].ReusedImage != turns[0].Frame.Sequence || turns[1].Branches[0].Answer.Reused != prefix {
 		t.Fatal("did not reuse a verified identical observation across WAIT")
 	}

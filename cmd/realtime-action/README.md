@@ -39,9 +39,10 @@ The minimal document needs only the task.
 {"task":{"goal":"Open the menu","guide":"Find and open the menu. Confirm the result.","condition":"The menu is visible."}}
 ```
 
-For a single line the operator receives the whole guide and the reader uses a
-general screen question. In a multiline guide the first line supplies a custom
-reading question and the rest goes to the operator. Live inference uses the
+Each decision uses the latest screenshot, the complete guide (including
+the first line) and available execution history. Newlines preserve formatting.
+There is no mandatory read request. Qwen4 may request ZOOM or GRID before
+choosing an action. Live inference uses the
 native token context, including the image and output allowance. The episode
 file can contain up to 64 KiB. The offline check cannot predict the size of a
 future reading.
@@ -97,7 +98,7 @@ evidence and input coordinates use the full native primary display.
 The default is to encode every new decision frame. To enable
 [exact image reuse](../../runtimes/qwen4-vision/README.md#prefix-reuse-and-interruption),
 add `--reuse-identical` to the check and run commands. Both the check
-result and `manifest.json` report `reuseIdentical`. The first read on a
+result and `manifest.json` report `reuseIdentical`. The initial decision on a
 matching new frame records `reusedImageSequence` in `events.jsonl` and
 `visionMs=0`. See `answer.reusedTokens` for the actual language prefix.
 This option never reuses a previous answer or bypasses a capture barrier.
@@ -247,7 +248,7 @@ are independent examples for that scope.
   quota the episode may run until stopped, including on repeated bad replies.
   Evidence accepts `maxAgeMs` of 1–5000 ms and uses 5000 when omitted.
   The legacy `repeat` field is ignored. A new model decision may repeat an
-  input. A parsed decision counts even if vetoed. A failed read does not.
+  input. A parsed decision counts even if vetoed. An unparsed reply does not.
   The final decision may send input but cannot establish success by itself.
 - Both pointer and keyboard operations use one fresh pre-dispatch frame.
   Direct inputs use the foreground identity and need no Rule catalog.
@@ -296,7 +297,7 @@ the PC recording itself. Cross-turn key holds are unavailable.
 ### Token budget observations
 
 The result line and `assessment.json` report `tokenBudget` totals and
-`tokenBudgetByStage` for read, decide, locate, refine and inspect. Independent
+`tokenBudgetByStage` for decide, zoom, locate, refine, baseline and inspect. Independent
 proof has its own budget recorded in `verification.prompt` outside these totals.
 Each stage starts at 256 output tokens per episode. On truncation, discard the
 answer and reobserve. The next request for that stage gets 2048 tokens, then
