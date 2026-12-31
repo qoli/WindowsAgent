@@ -8,7 +8,7 @@
 
 ## 核對每種命令的授權
 
-`scope.operations` 選擇種類，`scope.keyboard` 限定各自的參數。各項獨立授權。確認 PC 的實體鍵名、鍵盤配置和重映射。完整格式見[執行器的輸入授權](../../../../cmd/realtime-action/README.md#explicit-input-authorization)。
+`scope.operations` 選擇種類，`scope.keyboard` 限定獨立鍵盤操作，`scope.modifiedClicks` 限定修飾鍵點擊。各項獨立授權。由 Harness 先核對 PC 的實體鍵名、鍵盤配置和重映射，把最終鍵名寫入指南及授權。Qwen4 不再換鍵，Windows 依序送出原鍵。完整格式見[執行器的輸入授權](../../../../cmd/realtime-action/README.md#explicit-input-authorization)。
 
 | Qwen4 可選的一步 | Harness 能限制什麼 | 指南還要說清楚什麼 |
 |---|---|---|
@@ -18,6 +18,26 @@
 | `TEXT "Hi世界"` | `maxTextChars` 限定 1–256 個 Unicode 純量值的長度上限，無法指定唯一准用字串 | 寫入前的欄位狀態、完整目標字串與大小寫，少字或多字時如何停止 |
 
 實體鍵與 Unicode 輸入不自動互換。只接受實體鍵的遊戲可能忽略 `TEXT`。若硬限制要求只能寫入某個精確字串，僅有字數上限無法保證。長按由主機負責釋放，不能跨決策保留按鍵。不得輸入祕密。
+
+## 按住修飾鍵點擊一次
+
+例如面板要求按住左 Shift 再左鍵點擊中央藍色按鈕。指南可寫 `MODCLICK LEFT Key_LeftShift` 後接可見目標描述。多鍵用 `+` 串接，例如 `MODCLICK RIGHT Key_LeftControl+Key_LeftShift`。每個授權列出一個按鈕與按下順序，僅准用 1–8 個不同的左右 Control、Shift、Alt 或 Win 實體鍵。
+
+```json
+{
+  "operations": ["MODCLICK"],
+  "region": {"left": 740, "top": 512, "right": 1820, "bottom": 928},
+  "modifiedClicks": [{"button": "LEFT", "keys": ["Key_LeftShift"]}]
+}
+```
+
+這是[隔離測試面板](../../../../cmd/realtime-action/testdata/keyboard/modified-clicks.json)的部分授權。實機另綁當次前景。若本機需要別的實體鍵，Harness 必須在發布前同步修改指南和授權。不要把映射表、邏輯鍵別名或「遇到某鍵再換成另一鍵」寫進指南。無法確定鍵名時，先指出缺少的配置。
+
+同一份指南可以允許多種組合，分別列入 `scope.modifiedClicks`。`limits.actions` 控制整個任務最多能執行幾次輸入，`scope.region` 或 `scope.fullScreen` 控制可點範圍。例如要逐件移動三件物品，可以只列一種組合，給三次動作額度，讓 Qwen4 每次從新畫面選擇下一件物品。
+
+- Qwen4 依畫面選擇已授權的組合並描述目標，在同幀定位。Windows 移動游標後按下修飾鍵，按住滑鼠按鈕 60 ms，先放按鈕，再反序放鍵。整組算一次動作。`HOLD` 完成時已經放鍵，後接 `CLICK` 無法達成同時按住的效果。
+- 只授權這一組時，不要另開普通點擊或鍵盤權限。反過來，同時授予 `CLICK`、`CHORD` 或 `HOLD` 也不會授權修飾鍵點擊。
+- 把動作的可見結果寫明。例如物品移動須核對來源與目的地，游標移動、懸停提示和放鍵回執都不足以證明移動成功。若效果不明或輸入已取消，不重送。
 
 ## K3 實例｜在隔離編輯器輸入 97
 

@@ -37,6 +37,7 @@ func TestModifiedClickGrantAndChoice(t *testing.T) {
 		"MODCLICK item", "MODCLICK LEFT item", "MODCLICK CTRL LEFT item", "MODCLICK LEFT CTRL item", "MODCLICK LEFT Key_LeftControl",
 		"MODCLICK  LEFT Key_LeftShift item", "MODCLICK RIGHT Key_LeftAlt+Key_LeftAlt item", "MODCLICK LEFT Key_A item",
 		"MODCLICK RIGHT Key_LeftControl Key_LeftShift item", "MODCLICK LEFT Key_LeftAlt+ item",
+		"MODCLICK LEFT Key_LeftControl + Key_LeftShift item", "MODCLICK LEFT Key_LeftControl +Key_LeftShift item",
 		"MODCLICK LEFT Key_LeftShift item|RIGHT", "MODCLICK LEFT Key_LeftControl item\nCLICK x",
 	} {
 		if _, err := parseDecision(bad); err != ErrOutput {
@@ -117,6 +118,31 @@ func TestModifiedClickSessionPreservesLiteralKeys(t *testing.T) {
 	}
 	if _, err = s.Verify(ctx, done.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestModifiedClicksAndIndependentActionsInOneEpisode(t *testing.T) {
+	e, frames, host := episodeFixture(t,
+		"item", "MODCLICK LEFT Key_LeftWin on the blue READY button", "250,500",
+		"next item", "MODCLICK RIGHT Key_LeftWin+Key_LeftShift on the blue READY button", "750,500",
+		"editor", "CLICK + button", "500,500",
+		"focused", "PRESS Key_9",
+		"finished", "DONE",
+	)
+	c := modifiedConfig()
+	c.Scope.Operations = append(c.Scope.Operations, Click, Press)
+	c.Scope.Keyboard = &KeyboardScope{Keys: []string{"Key_9"}}
+	c.Limits.Actions = 4
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	e.config = c
+	if err := e.run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if e.result.End != "model_done" || e.result.Decisions != 5 || e.result.Receipts != 4 ||
+		host.calls != 4 || frames.barriers != 4 || e.result.Vetoes != 0 {
+		t.Fatalf("mixed episode lost an input or guard: %+v", e.result)
 	}
 }
 

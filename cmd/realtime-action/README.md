@@ -118,8 +118,12 @@ scope in place of the read-only scope.
 ```json
 {
   "foregrounds": [{"executable": "Test.exe", "pid": 91}],
-  "operations": ["CLICK", "RIGHT", "PRESS", "CHORD", "HOLD", "TEXT"],
+  "operations": ["CLICK", "RIGHT", "MODCLICK", "PRESS", "CHORD", "HOLD", "TEXT"],
   "region": {"left": 740, "top": 512, "right": 1820, "bottom": 928},
+  "modifiedClicks": [
+    {"button": "LEFT", "keys": ["Key_LeftShift"]},
+    {"button": "RIGHT", "keys": ["Key_LeftControl", "Key_LeftShift"]}
+  ],
   "keyboard": {
     "keys": ["Key_7", "Key_9", "Key_Backspace"],
     "chords": [["Key_LeftShift", "Key_A"]],
@@ -135,6 +139,8 @@ are independent examples for that scope.
 | Model reply | Authorized effect |
 | --- | --- |
 | `CLICK Start` or `RIGHT Start` | Locate a target and click it within the pointer grant |
+| `MODCLICK LEFT Key_LeftShift blue item` | Locate the item and hold the named key through one left click |
+| `MODCLICK RIGHT Key_LeftControl+Key_LeftShift blue item` | Hold both keys in order through one right click, then release them in reverse |
 | `PRESS Key_Backspace` | Tap one named key for 60 ms |
 | `CHORD Key_LeftShift Key_A` | Press the exact ordered combination for 60 ms, release in reverse |
 | `HOLD 500 Key_W` | Hold the specified keys for the requested integer milliseconds |
@@ -148,6 +154,23 @@ are independent examples for that scope.
   `HOLD 800 Key_LeftShift Key_W`, add
   `{"keys":["Key_LeftShift","Key_W"],"maxMs":800}` to `holds`.
   The model cannot hold a key across decisions. The host owns release.
+- `MODCLICK` requires a pointer region or authorized full screen and its
+  own `modifiedClicks` list. Each entry grants exactly one button and one
+  ordered list of 1–8 distinct physical modifiers. Use `LEFT` or `RIGHT`
+  and the left or right Control, Shift, Alt or Win keys. Join multiple
+  names with `+` in the model reply. Only the target description goes to
+  the locator. Neither `CLICK` plus `PRESS` nor a keyboard chord grants
+  this operation. A modifier click alone needs no `keyboard` grant and
+  permits no standalone keys or ordinary clicks.
+- One episode can allow several combinations. The list defines which
+  combinations are legal. `limits.actions` counts inputs across all
+  operations. Each complete modified click uses one action, including
+  key and button release. The pointer bounds apply to each target.
+- Resolve any local bindings once in the Harness before writing the
+  guide. Put the same final `Key_*` names in the guide and grant.
+  Qwen4 selects a literal combination. Windows sends those exact keys.
+  Keep mapping instructions and logical aliases out of the episode.
+  [Panel cases](testdata/keyboard/modified-clicks.json) assume a standard layout.
 - Physical keys follow the PC's layout and remapping. `TEXT` requests
   Unicode injection directly. A game using raw keyboard input may ignore
   it. The Harness never substitutes physical keys for text or vice versa.
@@ -166,7 +189,8 @@ are independent examples for that scope.
   It can exempt small changes confined to that area. It never crops the
   model input or exempts whole-scene and target-local checks.
 - Set 1–40 decision attempts, 0–20 actions, a positive `repeat` limit for
-  consecutive nearby clicks of the same type or identical keyboard
+  consecutive nearby clicks of the same type (including the button and
+  ordered modifier list) or identical keyboard
   commands, 1–900 seconds and 1–5000 ms
   for the guard age. The clock includes model startup and proof. Leave a
   decision after the final possible input. Two disallowed proposals stop
@@ -174,6 +198,9 @@ are independent examples for that scope.
 - The adapter checks the Rule, requests a fresh guard, then checks newer
   pixels before sending the command. A 60 ms click uses
   `windows/direct-pointer-input` after a cursor and released-button check.
+  A [modified click](../../docs/design/windows-action-runtime.md#modified-clicks)
+  is one action with one invocation and receipt. It requires ordered scan
+  code evidence, released keys and an observed button and cursor state.
   Keyboard operations skip localization and the cursor check. They use
   `windows/direct-key-input` with `windows-key-action-v1`. Only a validated
   `COMPLETED` receipt ends the flight. Any ambiguity stops the episode
@@ -294,3 +321,34 @@ All five proofs used zero reused tokens. The six feeds delivered 394
 observations with zero gaps. Every reader detached and the temporary
 recorders reported zero remaining live demand. This verifies the fixture
 and delivery path. A game can handle physical keys or Unicode differently.
+
+### Modified clicks
+
+On 2026-12-31 Qwen4 ran three [isolated panel cases](testdata/keyboard/README.md#test-a-modified-click)
+through the installed `windows/direct-pointer-input` adapter
+(`windows-pointer-action-v1`) in signed-in session 1. Each episode bound
+the specific PowerShell process and its unmatched Rule state. The Harness
+resolved the desktop's bindings when preparing the private guides. The
+model's key names, grants and `sendinput-scancode` receipts matched exactly.
+The panel independently recorded the following effects.
+
+| Modifiers at mouse down and up | Button | Send to receipt | Qwen4 fresh proof |
+| --- | --- | --- | --- |
+| Shift | Left | 473 ms | YES at frame 224 |
+| Control | Left | 455 ms | YES at frame 290 |
+| Control and Shift | Right | 462 ms | YES at frame 323 |
+
+Each case had one read-only cursor check, one `modified-click` invocation
+using `sendinput-pointer` and one successful receipt. The model read
+`READY`, located the target, read `PASSED` after delivery and chose `DONE`.
+All three proofs used zero reused tokens. The panel recorded button up
+before key up, reverse key release and no remaining held keys. The three
+15 fps Evidence pull sessions recorded zero gaps and detached cleanly.
+The second recorder completed before a temporary-file cleanup error.
+The test owner verified cleanup and ran the third case on a fresh panel.
+
+Times above span `input.sending` to `receipt`, including transport and
+polling. Each is a single observation. The three full episodes took
+37.10, 38.26 and 36.88 seconds including worker startup and independent
+proof. Strata logged model release and reload during these runs. These
+timings do not establish unloaded M2 Ultra throughput.

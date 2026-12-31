@@ -100,7 +100,13 @@ the target description and original image reach the location branch.
 The [local tool protocol](../../internal/realtime/tool.go),
 `windowsagent-realtime-tool-v1`, has no network listener. Its call binds a
 unique turn ID, source and newer guard references and one literal input.
-Pointer calls carry a button and native screen coordinates. Keyboard
+Pointer calls carry a button and native screen coordinates. A `MODCLICK`
+also carries ordered physical `modifierKeys`. The Harness resolves local
+bindings once when authoring the guide and grants. Qwen4 chooses a literal
+combination and describes its target. The adapter checks the complete
+combination, sends one [modified click](windows-action-runtime.md#modified-clicks)
+and verifies its ordered key receipts and release. It never translates
+key names or sequences independent key and pointer invocations. Keyboard
 calls carry exact ordered key names and a duration, or a Unicode string.
 The in-memory receipt must match every argument, including the actual
 text. Decision history and the serialized call record only the character
@@ -169,12 +175,13 @@ by a model-selected Backspace and a verified correction can succeed. A
 matching action on a recorded frame cannot establish recovery. Keep cold
 start, first question, same-frame branches and fresh proof timings separate.
 
-The Go CLI supports left and right clicks, physical key presses, ordered
+The Go CLI supports ordinary and modified left and right clicks, physical key presses, ordered
 chords, time-bounded holds, Unicode text, waiting, completion and handoff.
 See the [operation grammar and grants](../../cmd/realtime-action/README.md#explicit-input-authorization).
 Dragging, cross-turn key leases and persistent task memory remain open.
 Consecutive clicks of the same kind near the previous point count as
-repeats in one foreground epoch. Keyboard repeats require the same
+repeats in one foreground epoch. Modified clicks must also match the button
+and ordered keys. Keyboard repeats require the same
 operation and arguments, including duration or exact text. Pixel bounds cannot
 guarantee object protection or a once-only semantic operation. Report any
 required capability gap before issuing an interactive guide.

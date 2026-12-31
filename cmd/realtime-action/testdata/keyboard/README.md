@@ -9,7 +9,8 @@ Use a private output directory outside the checkout.
 ## Run one case
 
 1. Start a fresh instance in the signed-in session with Windows PowerShell
-   5.1, an input scenario from [cases.json](cases.json) and a unique window title
+   5.1, an input scenario from [cases.json](cases.json) or
+   [modified-clicks.json](modified-clicks.json) and a unique window title
    such as `-Scenario mixed -RunName stream-accept-123456`. Keep the parent
    invocation open. Escape closes the form. It also closes after 103 seconds.
 2. Use the maintained capture helper. Require the correct title, foreground
@@ -30,6 +31,32 @@ Use a private output directory outside the checkout.
    ordered keys, durations, release events and the model's readings and
    independent verdict. Check reader detachment and stop only the recording
    owned by this trial. Do not publish screenshots, paths or run metadata.
+
+## Test a modified click
+
+Use `-Scenario mod-suite` to run `mod-shift`, `mod-ctrl` and `mod-both` in
+that order, or use one case name to test just that case. Use the reset
+procedure below only between detached episodes. The panel independently
+records the events it receives.
+
+| Case | Mouse down and up | Keys released after mouse up |
+| --- | --- | --- |
+| `mod-shift` | Left with Shift | Shift |
+| `mod-ctrl` | Left with Control | Control |
+| `mod-both` | Right with Control and Shift | Shift, then Control |
+
+The templates assume standard physical keys. When preparing the private
+case, the Harness writes the final physical names for the desktop in
+both the fixed command and `scope.modifiedClicks`. Do this once before
+running `--check`. Keep mapping information out of the episode.
+
+The central rectangle, one combination and one input per case are test
+choices. They make accidental extra inputs easy to detect. A task may
+authorize multiple combinations, other operations and more actions.
+The panel accepts only the complete ordered event sequence with both
+mouse edges over the label and no held buttons or modifiers at the end.
+Incorrect mouse events, a missing key-up or a wrong order cannot produce
+the required `PASSED` transition. Check the entire event list on close too.
 
 ## Keep one foreground for the suite
 
@@ -66,7 +93,7 @@ try {
 | Goal | Each case names its visible end state. Stop immediately on that state, even at the beginning. Cancellation also requires separate lifecycle and key-up evidence. |
 | Plan | In the editor, open START only when visible. Preserve a correct prefix, remove an incorrect suffix one key at a time, then complete the number. The other cases each have one independent input opportunity. |
 | Point of interest | Only the central blue panel belongs to the test. Its pulse is irrelevant. An unbound surface or lost focus invalidates the proposal. |
-| Action | The mixed case restricts clicks to the center and allows three physical keys. The others allow one specific chord, timed hold, Unicode text or no input. The display alone determines readiness. |
+| Action | The mixed case restricts clicks to the center and allows three physical keys. Each modifier case permits a single exact combination on the central panel. Other cases allow a specific chord, timed hold, Unicode text or no input. |
 | Verification | After each receipt Qwen4 reads a new frame. An editor change should shorten the wrong suffix or lengthen the correct prefix. Other cases require the full target label. A receipt alone establishes no visual result. |
 | Recovery | The first digit in the disposable editor deliberately appears as 6. Backspace can remove one wrong digit on visible evidence. No speculative retry. Wait once on an unchanged effect, then hand off. The mixed budget covers opening, two attempts at a digit, one correction and the remaining digit. |
 | Handoff | Unknown, blocked, conflicting or exhausted cases stop. Preserve the last reading, any pending effect and the actual dispatch state. A cancelled trial can only be followed by a separate read-only check. |
@@ -82,3 +109,13 @@ For the text case, a missing character or incorrect case fails the exact
 condition. HOLDING and RELEASED have different outcomes. The release
 case grants no input. No case needs persistent task memory or a second
 decision maker.
+
+For each modifier case, the only progress is `READY` becoming `PASSED`.
+Qwen4 reads the label, chooses the command, locates the visible target
+and checks a new frame. Initial `PASSED` needs zero input. After a
+delivery, unchanged `READY` permits one wait. Another unchanged reading,
+`UNEXPECTED`, occlusion, unknown state or veto requires handoff.
+The one-action budget forbids a second attempt. The normal path uses
+two decisions and the wait path uses three, both within five. The
+independent proof checks for exactly `PASSED`. The panel trace checks
+event order separately, without supplying facts or choices to Qwen4.

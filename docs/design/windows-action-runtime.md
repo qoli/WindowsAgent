@@ -6,11 +6,10 @@
 implements serialized, foreground-bound keyboard presses and one non-blocking
 held-key lease through Windows scan-code `SendInput`. A host-owned direct keyboard
 surface is implemented for callers that already hold a fresh exact foreground
-identity. Direct left clicks and ephemeral Starlark composition passed the
-signed-in Windows acceptance below. Pointer state, absolute movement, drag,
-right-click and scroll still require signed-in Windows acceptance. Direct chords, bounded holds, additional key mappings and
-Unicode text also await signed-in Windows acceptance. Renewable direct leases
-remain deferred.
+identity. Signed-in Windows tests cover direct clicks, pointer readback,
+modified left and right clicks, selected keyboard operations and ephemeral
+Starlark composition. See [interactive acceptance](#interactive-acceptance)
+for the cases and remaining checks. Renewable direct leases remain deferred.
 
 ## Boundary
 
@@ -63,8 +62,8 @@ direct HTTP or generic clipboard-read adapter. It runs under the key lock,
 rejects an active lease, pins foreground PID, checks cursor and released
 buttons, and samples logical left Ctrl three times before pressing C.
 Only private copy and Ctrl-click gestures use the Rule-specific
-`WIN_AS_CTRL` selector. Direct modified clicks bind explicit physical keys
-to logical modifiers separately. All exits after modifier down attempt
+`WIN_AS_CTRL` selector. Direct modified clicks use literal physical keys.
+All exits after modifier down attempt
 release, including cancellation.
 
 The system clipboard is shared. Callers must exclude concurrent writers.
@@ -404,7 +403,16 @@ activate a window, elevate the caller, or provide an alternate input backend.
 
 ## Interactive acceptance
 
-For the new keyboard operations use a controlled foreground test window with
+On 2026-12-31 a signed-in [isolated panel](../../cmd/realtime-action/testdata/keyboard/README.md)
+observed Shift + left, Control + left and Control + Shift + right at both
+mouse edges. A separate pre-install driver test cancelled a 1500 ms hold
+after the button went down. The button and key were released in order,
+with no completed result. All three combinations subsequently passed the
+[installed adapter tests](../../cmd/realtime-action/README.md#modified-clicks).
+The [keyboard tests](../../cmd/realtime-action/README.md#keyboard-and-mixed-input)
+cover a chord, a timed hold, cancellation, text and a mixed editing task.
+
+For additional keyboard cases use a controlled foreground test window with
 independent key-down/up logging and a Unicode edit control. Capture its identity
 before each case. Verify Ctrl+Shift+F8 down order and reverse release, keypad
 Enter versus main Enter, and exact text including Chinese and a supplementary

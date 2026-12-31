@@ -509,8 +509,11 @@ The [Go episode runner](cmd/realtime-action/README.md) keeps pulling
 Evidence v1 through [native inference](runtimes/qwen4-vision/README.md)
 and Windows input. Read-only is the default. Input requires explicit
 foreground, operation and action grants plus `--enable-input`. Left and
-right clicks require a screen region. Keyboard grants independently bound
-single keys, ordered chords, timed holds and Unicode text.
+right clicks require a screen region or explicit full-screen access.
+A `MODCLICK` also requires the exact
+button and ordered physical modifier keys in `scope.modifiedClicks`.
+Keyboard grants separately limit single keys, ordered chords, timed
+holds and Unicode text.
 An independent Qwen4 check on a fresh screen decides acceptance after
 `DONE`. The experimental [Python CLI](tools/realtime_action/streaming/README.md)
 uses the capture helper separately. The original GPT-Realtime prototype
@@ -1104,6 +1107,11 @@ stop, and terminal-result contract as direct key input. Use
 Coordinate clicks wait 40 ms after moving so message-driven UI can update its
 position and hover state, then check the foreground again before pressing.
 `holdMs` remains the duration of the button hold.
+
+For one [modified click](docs/design/windows-action-runtime.md#modified-clicks),
+the Go runner sends `operation: "modified-click"` to that endpoint with
+`chord`, the point and the hold time. The host owns the button and keys
+through release. Separate key and pointer requests cannot express this gesture.
 
 The same foreground flags are required for each of these commands. Substitute
 the appropriate command and coordinates in the example above.

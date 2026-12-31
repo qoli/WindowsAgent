@@ -20,7 +20,8 @@ func parseModifiedClick(args string) (ModifiedInput, string, bool) {
 	m := ModifiedInput{Button: button, ModifierKeys: KeySequence(strings.ReplaceAll(names, "+", " "))}
 	// A space separates the target. Never downgrade a malformed multi-key
 	// command by treating the second key as part of the target.
-	if !ok || !hasTarget || !m.chord().Valid() || strings.HasPrefix(strings.TrimSpace(target), "Key_") {
+	remainder := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(target), "+"))
+	if !ok || !hasTarget || !m.chord().Valid() || strings.HasPrefix(remainder, "Key_") {
 		return ModifiedInput{}, "", false
 	}
 	return m, target, true

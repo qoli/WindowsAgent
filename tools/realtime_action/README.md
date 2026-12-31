@@ -17,8 +17,10 @@ The [Python CLI](streaming/README.md) is a separate experiment.
    [pointer region or keyboard grants](../../cmd/realtime-action/README.md#explicit-input-authorization).
 3. Qwen4 reads the latest frame, chooses one operation and locates its own
    click target. Keyboard commands skip localization. It checks the effect
-   on a new frame after the receipt. The Go runner accepts `CLICK`, `RIGHT`,
+   on a new frame after the receipt. The Go runner accepts `CLICK`, `RIGHT`, `MODCLICK`,
    `PRESS`, `CHORD`, `HOLD`, `TEXT`, `WAIT`, `DONE` and `HANDOFF`.
+   For a modified click the guide and grant name the exact physical
+   modifiers. One invocation holds them through a left or right click.
 4. Check `assessment.json` for `accepted=true`. An input receipt or a
    `DONE` claim alone cannot establish success. See the
    [design and evidence requirements](../../docs/design/realtime-action.md).
