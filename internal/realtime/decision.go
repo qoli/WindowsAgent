@@ -193,6 +193,17 @@ func (s *Session) decisionPrompt(read string) (string, error) {
 	}
 	prefix := instructions + "\nGoal: " + s.task.Goal + "\nEarlier turns, oldest first. Receipts confirm only delivery: "
 	suffix := "\n" + strings.TrimSpace(guide) + "\nLATEST SCREEN NOW: " + latest + "\n" + s.recent(read) + "\n" + ending
+	// Previous targets are historical evidence only. Never pass them to
+	// the reader, the locator, or the independent verifier.
+	for i := 0; i < len(s.priorInputs); i++ {
+		b, _ := json.Marshal(s.priorInputs[i:])
+		part := "Earlier foreground inputs, effect unverified. Never replay: " + string(b) + "\n"
+		if len(prefix)+len(part)+len(suffix)+2 > 8192 {
+			continue
+		}
+		prefix = part + prefix
+		break
+	}
 	for i := 0; i <= len(s.history); i++ {
 		history := "[]"
 		if i < len(s.history) {

@@ -103,6 +103,7 @@ type Session struct {
 	// A dispatch guard advances previous but has no language checkpoint.
 	lastRead    FrameRef
 	history     []memory
+	priorInputs []string
 	invocations map[string]bool
 	pending     *Turn
 	flight      *flight
@@ -129,6 +130,11 @@ func (s *Session) pin(p *evidencereader.Sample) error {
 		return ErrFrame
 	}
 	if now.Epoch != prev.Epoch {
+		for _, m := range s.history {
+			if m.Receipt == acknowledged {
+				s.priorInputs = append(s.priorInputs, fmt.Sprintf("%s: %s %s", m.Read, m.summary(), m.Target))
+			}
+		}
 		s.history = nil
 		s.lastRead = FrameRef{}
 	}

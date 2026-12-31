@@ -299,3 +299,16 @@ func TestRecentReadingsDoNotInheritEarlierWaits(t *testing.T) {
 		}
 	}
 }
+
+func TestDeliveredProgressSurvivesForegroundChange(t *testing.T) {
+	s, m := fixtureSession(t, "current", "CLICK new", "100,100")
+	s.previous.Epoch = 1
+	s.history = []memory{{Read: "old", Decision: Decision{Op: Click, Target: "launch"}, Receipt: acknowledged}, {Read: "denied", Receipt: vetoed}}
+	m.epoch = 3
+	if _, err := s.Next(context.Background(), allowBoundary); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(m.prompts[1], "launch") || strings.Contains(m.prompts[1], "denied") || strings.Contains(m.prompts[0]+m.prompts[2], "launch") {
+		t.Fatal(m.prompts)
+	}
+}
