@@ -82,15 +82,12 @@ func (p Proposal) trace(reason string) any {
 }
 
 // TokenBudget records the request even when no valid answer was returned.
-// NextLimit is the configured limit for this stage on its next occurrence.
+// Keep the event name for Inspector compatibility. No per-stage cap applies.
 type TokenBudget struct {
 	Prompt    string  `json:"prompt,omitempty"`
 	Partial   string  `json:"partial,omitempty"`
 	Failure   string  `json:"error,omitempty"`
 	Stage     Stage   `json:"stage"`
-	Base      int     `json:"base"`
-	Limit     int     `json:"limit"`
-	NextLimit int     `json:"nextLimit"`
 	Truncated bool    `json:"truncated"`
 	Generated *int    `json:"generatedTokens,omitempty"`
 	ElapsedMS float64 `json:"elapsedMs"`
@@ -143,8 +140,6 @@ type Session struct {
 	turns             uint64
 	previous          FrameRef
 
-	outputLimits map[Stage]int
-
 	// A dispatch guard advances previous but has no language checkpoint.
 	lastFullFrame FrameRef
 	history       []memory
@@ -155,33 +150,6 @@ type Session struct {
 	pending       *Turn
 	flight        *flight
 	terminal      bool
-}
-
-const initialOutputLimit = 256
-
-func (s *Session) outputLimit(stage Stage) int {
-	if limit := s.outputLimits[stage]; limit != 0 {
-		return limit
-	}
-	return initialOutputLimit
-}
-
-// Retain each increase for this episode. A discarded answer never authorizes
-// another request on the stale frame.
-func (s *Session) recordLimit(stage Stage, err error) int {
-	limit := s.outputLimit(stage)
-	if err != qwen4.ErrLimit || limit == qwen4.StreamOutputTokens {
-		return limit
-	}
-	if s.outputLimits == nil {
-		s.outputLimits = make(map[Stage]int)
-	}
-	next := qwen4.StreamOutputTokens
-	if limit == initialOutputLimit {
-		next = 2048
-	}
-	s.outputLimits[stage] = next
-	return next
 }
 
 func NewSession(task Task, stream Stream) (*Session, error) {
@@ -215,7 +183,7 @@ func (s *Session) pin(p *evidencereader.Sample) error {
 
 // Only model replies rejected before dispatch are eligible for replanning.
 func invalidAnswer(err error) bool {
-	return err == qwen4.ErrLimit || err == qwen4.ErrOutput || err == ErrOutput || err == ErrPoint
+	return err == qwen4.ErrOutput || err == ErrOutput || err == ErrPoint
 }
 
 // Next resamples the stream before each request. A rebind can end a turn before Decide. Only a parsed decision
@@ -279,9 +247,9 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			t.origin = p
 		}
 		cold := handle == ""
-		limit := s.outputLimit(stage)
+
 		if s.journal != nil {
-			progress := map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "region": region, "prompt": prompt, "limit": limit}
+			progress := map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "region": region, "prompt": prompt}
 			if n := len(t.Branches); n == 0 || t.Branches[n-1].Frame != t.Frame {
 				progress["source"] = p.Header
 			}
@@ -294,7 +262,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 				return "", err
 			}
 		}
-		res, e := s.infer(ctx, s.basis(&t, region), region, prompt, limit)
+		res, e := s.infer(ctx, s.basis(&t, region), region, prompt, qwen4.RemainingContext)
 		// Keep PNG encoding out of the sample-to-inference interval.
 		if s.journal != nil {
 			if err := s.journal.picture(p.Header, false); err != nil {
@@ -309,7 +277,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 				}
 			}
 		}
-		budget := TokenBudget{Prompt: prompt, Stage: stage, Base: initialOutputLimit, Limit: limit, NextLimit: s.recordLimit(stage, e), Truncated: e == qwen4.ErrLimit, ElapsedMS: res.ElapsedMS}
+		budget := TokenBudget{Prompt: prompt, Stage: stage, Truncated: e == qwen4.ErrLimit, ElapsedMS: res.ElapsedMS}
 		if e != nil {
 			budget.Failure = e.Error()
 		}
@@ -351,7 +319,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			handle = "" // AskRegion restores the full Evidence image with a new handle.
 		}
 		a := res.Answer
-		if a == nil || a.Finish != "stop" || a.Tokens < 1 || a.Tokens > limit || strings.TrimSpace(a.Text) == "" {
+		if a == nil || a.Finish != "stop" || a.Tokens < 1 || strings.TrimSpace(a.Text) == "" {
 			return "", ErrOutput
 		}
 		if region != nil && a.Reused != 0 {
@@ -702,9 +670,9 @@ func (s *Session) Verify(ctx context.Context, id string) (qwen4.Result, error) {
 	default:
 	}
 	r, err := s.watch(ctx, s.basis(&done, nil), func(work context.Context) (qwen4.Result, error) {
-		return s.stream.Verify(work, s.task.Condition, s.outputLimit(Proof))
+		return s.stream.Verify(work, s.task.Condition, qwen4.RemainingContext)
 	})
-	s.recordLimit(Proof, err)
+
 	if err == qwen4.ErrVerdict || err == qwen4.ErrLimit || err == qwen4.ErrOutput {
 		s.note(done, "Verification returned no usable model answer. Check the new screen.")
 		if err == qwen4.ErrVerdict {

@@ -36,7 +36,7 @@ Qwen4 持續看主螢幕可見畫面，任務文件不列程式、PID、路徑�
 
 **核對每個階段。** 在相應段落寫明對象、可見特徵、操作範圍和判斷依據。
 
-一行一個命令的要求只適用於 Qwen4 每次決策的輸出。滑鼠可用 `CLICK AT x,y`、`RIGHT AT x,y`、`CLICK Key_LeftShift AT x,y` 或 `RIGHT Key_LeftControl+Key_LeftShift AT x,y`。鍵盤可用 `PRESS Key_Backspace`、`CHORD Key_LeftShift Key_A`、`HOLD 500 Key_W` 或 `TEXT "Hello"`。停止或等待可用 `WAIT`、`DONE`、`HANDOFF`。按[授權文件](../../../../cmd/realtime-action/README.md#explicit-input-authorization)核對實際可用命令。決策從 256 tokens 起步。截斷時只提高該階段下次請求的上限，依序為 2048、4056，保留到本次 episode 結束。格式錯誤不升額。兩種情況都丟棄回答，改看新幀。
+一行一個命令的要求只適用於 Qwen4 每次決策的輸出。滑鼠可用 `CLICK AT x,y`、`RIGHT AT x,y`、`CLICK Key_LeftShift AT x,y` 或 `RIGHT Key_LeftControl+Key_LeftShift AT x,y`。鍵盤可用 `PRESS Key_Backspace`、`CHORD Key_LeftShift Key_A`、`HOLD 500 Key_W` 或 `TEXT "Hello"`。停止或等待可用 `WAIT`、`DONE`、`HANDOFF`。按[授權文件](../../../../cmd/realtime-action/README.md#explicit-input-authorization)核對實際可用命令。每次決策使用模型剩餘的上下文，不另設生成預算。若上下文耗盡，執行器回報 `QWEN4_OUTPUT_LIMIT` 並結束，不派發殘缺指令或自動重試。格式錯誤仍丟棄回答，改看新幀。
 
 `TEXT` 的參數須為 JSON 雙引號字串，不能含控制字元或換行。實體鍵和 Unicode 文字不會互相替代。禁止輸入祕密。歷史及命令紀錄只保留文字字數，指南、讀值和截圖仍可能包含原文。
 

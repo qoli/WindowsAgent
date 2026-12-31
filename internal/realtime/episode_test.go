@@ -383,36 +383,27 @@ func TestPromptAdvertisesOnlyRemainingOperations(t *testing.T) {
 	}
 }
 
-type limitedLive struct {
-	*fakeLive
-	at int
+type contextFullLive struct{ *fakeLive }
+
+func (f *contextFullLive) Ask(_ context.Context, _ string, limit int) (qwen4.Result, error) {
+	if limit != qwen4.RemainingContext {
+		return qwen4.Result{}, fmt.Errorf("unexpected limit %d", limit)
+	}
+	return qwen4.Result{Answer: &qwen4.Answer{Metrics: qwen4.Metrics{Tokens: 8192, Finish: "length"}}}, qwen4.ErrLimit
 }
 
-func (f *limitedLive) Ask(ctx context.Context, p string, n int) (qwen4.Result, error) {
-	f.at--
-	if f.at == 0 {
-		return qwen4.Result{}, qwen4.ErrLimit
+func TestContextExhaustionStopsWithoutRetry(t *testing.T) {
+	e, f, h := episodeFixture(t)
+	e.session.stream = &contextFullLive{f}
+	if err := e.run(context.Background()); !errors.Is(err, qwen4.ErrLimit) || h.calls != 0 || e.result.TokenBudget != (BudgetCounts{Requests: 1, Truncations: 1}) {
+		t.Fatal(err, e.result)
 	}
-	return f.fakeLive.Ask(ctx, p, n)
 }
+
 func TestRejectedAnswerReplansOnNewFrame(t *testing.T) {
-	for _, tc := range []struct {
-		at     int
-		prefix []string
-	}{
-		{1, nil}, {2, []string{"CLICK button"}},
-		{0, []string{"not an action"}}, {0, []string{"CLICK button", "bad point"}},
-	} {
-		e, f, h := episodeFixture(t, append(tc.prefix, "DONE")...)
-		e.session.stream = &limitedLive{f, tc.at}
-		want := 1
-		if len(tc.prefix) >= 1 && tc.prefix[0] == "CLICK button" {
-			want = 2
-		}
-		e.config.Limits.Decisions = want
-		if err := e.run(context.Background()); err != nil || h.calls != 0 || f.barriers != 1 || e.result.Decisions != want || e.result.Discarded != 1 || e.result.Proof == nil {
-			t.Fatal(tc, err, e.result)
-		}
+	e, f, h := episodeFixture(t, "not an action", "DONE")
+	if err := e.run(context.Background()); err != nil || h.calls != 0 || f.barriers != 1 || e.result.Discarded != 1 {
+		t.Fatal(err, e.result)
 	}
 }
 
@@ -510,117 +501,14 @@ func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
 	}
 }
 
-func TestAllBranchesStartAt256(t *testing.T) {
-	e, f, _ := episodeFixture(t, "CLICK button", "500,500", "DONE")
+func TestLiveUsesRemainingContext(t *testing.T) {
+	e, f, _ := episodeFixture(t, "WAIT", "DONE")
+	e.session.legacyInference = false
 	if err := e.run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	// Decide, locate, then decide on the next frame.
-	if fmt.Sprint(f.limits) != "[256 256 256]" {
-		t.Fatalf("worker request limits = %v", f.limits)
-	}
-	for _, stage := range []Stage{Decide, Locate} {
-		if e.result.ByStage[stage].Requests == 0 {
-			t.Fatal(stage)
-		}
-	}
-}
-
-func TestTruncationRaisesStageLimitToCap(t *testing.T) {
-	e, f, h := episodeFixture(t)
-	e.config.Limits.Decisions = 5
-	e.session.stream = &alwaysLimited{f}
-	if err := e.run(context.Background()); !errors.Is(err, context.Canceled) || e.result.Decisions != 0 {
-		t.Fatal(err, e.result)
-	}
-	want := BudgetCounts{Requests: 6, Truncations: 5, Increases: 2, ExpandedRequests: 5, AtCap: 3}
-	if e.result.TokenBudget != want || e.result.ByStage[Decide] != want || h.calls != 0 {
-		t.Fatal(e.result)
-	}
-	raw, err := os.ReadFile(filepath.Join(e.log.root, "events.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var budgets []TokenBudget
-	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
-		var row struct {
-			Data struct {
-				Turn struct {
-					Budgets []TokenBudget `json:"tokenBudgets"`
-				} `json:"turn"`
-			} `json:"data"`
-		}
-		if err := json.Unmarshal([]byte(line), &row); err != nil {
-			t.Fatal(err)
-		}
-		budgets = append(budgets, row.Data.Turn.Budgets...)
-	}
-	if len(budgets) != 6 {
-		t.Fatal(budgets)
-	}
-	limits := []int{256, 2048, 4056, 4056, 4056, 4056}
-	for i, n := range limits[:5] {
-		b := budgets[i]
-		if b.Stage != Decide || b.Base != 256 || b.Limit != n || b.NextLimit != limits[i+1] || !b.Truncated || b.Generated == nil || *b.Generated != n {
-			t.Fatal(b)
-		}
-	}
-	e, f, h = episodeFixture(t, "CLICK button", "DONE")
-	e.session.stream = &limitedLive{f, 2}
-	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.ByStage[Locate].Increases != 1 || e.result.TokenBudget.ExpandedRequests != 0 || e.result.TokenBudget.Requests != 3 {
-		t.Fatal(err, e.result)
-	}
-}
-
-type alwaysLimited struct{ *fakeLive }
-
-func (f *alwaysLimited) Ask(_ context.Context, _ string, n int) (qwen4.Result, error) {
-	if f.barriers == 5 {
-		return qwen4.Result{}, context.Canceled
-	}
-	return qwen4.Result{Answer: &qwen4.Answer{Metrics: qwen4.Metrics{Tokens: n, Finish: "length"}}}, qwen4.ErrLimit
-}
-
-func TestIndependentOutputLimits(t *testing.T) {
-	stages := []Stage{Decide, Locate, Refine, Inspect, Proof}
-	for _, stage := range stages {
-		var s Session
-		for _, want := range []int{2048, 4056, 4056} {
-			s.recordLimit(stage, qwen4.ErrLimit)
-			s.recordLimit(stage, nil)
-			s.recordLimit(stage, qwen4.ErrOutput)
-			for _, other := range stages {
-				expected := 256
-				if other == stage {
-					expected = want
-				}
-				if got := s.outputLimit(other); got != expected {
-					t.Fatalf("%s truncated, %s got %d want %d", stage, other, got, expected)
-				}
-			}
-		}
-	}
-}
-
-type truncatedProof struct {
-	*fakeLive
-	limits []int
-}
-
-func (f *truncatedProof) Verify(ctx context.Context, condition string, limit int) (qwen4.Result, error) {
-	f.limits = append(f.limits, limit)
-	if len(f.limits) < 3 {
-		return qwen4.Result{ProofPrompt: condition}, qwen4.ErrLimit
-	}
-	return f.fakeLive.Verify(ctx, condition, limit)
-}
-
-func TestProofRaisesOnlyItsOwnLimit(t *testing.T) {
-	e, f, h := episodeFixture(t, "DONE", "DONE", "DONE")
-	proof := &truncatedProof{fakeLive: f}
-	e.session.stream = proof
-	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.Discarded != 2 || e.result.End != "model_done" || fmt.Sprint(proof.limits) != "[256 2048 4056]" || fmt.Sprint(f.limits) != "[256 256 256]" {
-		t.Fatal(err, proof.limits, f.limits, e.result)
+	if len(f.limits) != 2 || f.limits[0] != qwen4.RemainingContext || f.limits[1] != qwen4.RemainingContext {
+		t.Fatal(f.limits)
 	}
 }
 

@@ -116,7 +116,11 @@ func (n *Native) ask(ctx context.Context, b branch) (Answer, error) {
 	begin := time.Now()
 	t := n.plan.tokenizer
 	ids, err := t.prompt(b.prompt, b.limit)
-	if err != nil || len(ids)+b.limit+8 > n.plan.identity.Context {
+	available := n.plan.identity.Context - len(ids) - contextReserve
+	if b.limit == RemainingContext {
+		b.limit = available
+	}
+	if err != nil || b.limit < 1 || b.limit > available {
 		return Answer{}, ErrPrompt
 	}
 	cut := len(t.prefix)
@@ -164,7 +168,7 @@ type generation struct {
 }
 
 func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, error) {
-	if len(r.ids) == 0 || len(r.keys) == 0 || r.limit < 1 || r.limit > StreamOutputTokens || len(r.ids)+r.limit+8 > n.plan.identity.Context ||
+	if len(r.ids) == 0 || len(r.keys) == 0 || r.limit < 1 || r.limit > n.plan.identity.Context-len(r.ids)-contextReserve ||
 		r.pin < 0 || r.pin >= len(r.ids) || len(r.features) != len(n.features)*len(r.keys) || r.image != nil && len(r.keys) != 1 {
 		return nil, Metrics{}, ErrPrompt
 	}

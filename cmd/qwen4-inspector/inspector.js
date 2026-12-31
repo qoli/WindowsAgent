@@ -397,8 +397,10 @@ function performancePage() {
           set.length
             ? fmt(set.reduce((n, s) => n + s.elapsedMs, 0) / set.length)
             : "—",
+          set.length && set.every((s) => typeof s.truncated === "boolean")
+            ? set.filter((s) => s.truncated).length
+            : "—",
           ...[
-            (s) => s.truncated,
             (s) => s.nextLimit > s.limit,
             (s) => s.limit > s.base,
           ].map((f) => (known ? set.filter(f).length : "—")),

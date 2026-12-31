@@ -66,7 +66,7 @@ func TestWorkerHelper(t *testing.T) {
 	fmt.Fprintln(os.Stderr, "strata metal: MTP draft layer from fixture")
 	fmt.Println("READY 12288 stop hold holdb")
 	var last string
-	limits := []string{"256", "2048", "4056"}
+	limits := []string{"12274", "12273", "4057"}
 	s := bufio.NewScanner(os.Stdin)
 	for s.Scan() {
 		f := strings.Fields(s.Text())
@@ -113,10 +113,15 @@ func TestWorkerHelper(t *testing.T) {
 			fmt.Printf("DONE 1 %d 2.0 1.0 length 0 0 %d\n", prompt, reuse)
 			continue
 		}
+		generated := 3
+		if mode == "limits" && len(limits) == 2 {
+			fmt.Print(strings.Repeat("T 3\n", 4096))
+			generated += 4096
+		}
 		fmt.Println("T", endThink)
 		fmt.Println("T", features[20])
 		fmt.Println("T", endMessage)
-		fmt.Printf("DONE 3 %d 2.0 1.0 stop 1 2 %d 0 0\n", prompt, reuse)
+		fmt.Printf("DONE %d %d 2.0 1.0 stop 1 2 %d 0 0\n", generated, prompt, reuse)
 	}
 	os.Exit(0)
 }
@@ -427,17 +432,44 @@ func TestOverlapSeparateBuffers(t *testing.T) {
 	}
 }
 
-func TestNativeAdaptiveLimits(t *testing.T) {
+func TestNativeRemainingContext(t *testing.T) {
 	n := simulated(t, "limits")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := n.prepare(ctx, 1, 1, []byte{0, 0, 0, 0}); err != nil {
 		t.Fatal(err)
 	}
-	for _, limit := range []int{256, 2048, 4056, 4057} {
-		_, err := n.ask(ctx, branch{key: uint64(limit), prompt: "a", limit: limit})
-		if limit == 4057 && err != ErrPrompt || limit <= 4056 && err != nil {
-			t.Fatal(limit, err)
+	for i, b := range []branch{{prompt: "a", limit: RemainingContext}, {prompt: "aa", limit: RemainingContext}, {prompt: "a", limit: 4057}} {
+		b.key = uint64(i + 1)
+		a, err := n.ask(ctx, b)
+		if err != nil || a.Text != "yes" || (i == 0 && a.Tokens != 4099) {
+			t.Fatal(i, a, err)
 		}
 	}
+	if _, err := n.ask(ctx, branch{key: 4, prompt: "a", limit: 12275}); err != ErrPrompt {
+		t.Fatal(err)
+	}
+}
+
+// Opt-in smoke test with a fresh synthetic frame, no desktop or replay files.
+func TestNativeFullContextGeneration(t *testing.T) {
+	p, err := Inspect(testConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	n, err := p.Start(ctx, os.Stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	if err = n.prepare(ctx, 960, 544, make([]byte, 960*544*4)); err != nil {
+		t.Fatal(err)
+	}
+	a, err := n.ask(ctx, branch{key: 1, prompt: "Write the integers from 1 through 150 in order, separated by spaces. Give only the numbers.", limit: RemainingContext})
+	if err != nil || a.Finish != "stop" || a.Tokens <= 256 {
+		t.Fatalf("tokens=%d finish=%s err=%v", a.Tokens, a.Finish, err)
+	}
+	t.Logf("prompt=%d generated=%d finish=%s", a.Prompt, a.Tokens, a.Finish)
 }

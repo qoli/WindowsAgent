@@ -210,7 +210,6 @@ are independent examples for that scope.
   Authorize text only when the intended field and focus can be verified.
   Set `maxTextChars` to 1–256 Unicode scalars. Control characters and
   line separators are rejected. A truncated reply is never dispatched.
-  Each stage starts with a 256-token output limit. Use short strings.
 - `limits` is optional. Omit `actions`, `decisions` or `seconds` for no
   corresponding episode quota. Explicit zero actions means read-only.
   A deadline includes model startup and decisions. Without a deadline or decision
@@ -258,23 +257,22 @@ exits. Neither produces proof or sets `accepted=true`. The Harness checks
 the original goal against a fresh screen and execution record after exit.
 The Harness does not release the PC recording itself.
 
-### Token budget observations
+### Token usage
 
-The result line and `assessment.json` report `tokenBudget` totals and
-`tokenBudgetByStage` for decide only.
-Each stage starts at 256 output tokens per episode. On truncation, discard the
-answer and reobserve. The next request for that stage gets 2048 tokens, then
-4056 after another truncation. The limit stays raised through success and
-foreground changes. Other errors do not increase it.
-`increases` counts upward steps, `expandedRequests` counts requests above 256,
-and `truncatedAtCap` counts truncations at 4056. Each `turn` in `events.jsonl` records `data.turn.tokenBudgets`
-with stage, base, requested limit, next limit, truncation flag, elapsed time
-and generated tokens when reported. Older assessments without these fields
-have unknown counts.
+Each live request can generate until the model stops or the remaining
+context is exhausted. Strata reserves eight positions in addition to the
+tokenized prompt (including the image). Reasoning and the command share
+the remaining space. Context exhaustion ends the episode with
+`QWEN4_OUTPUT_LIMIT` without dispatching a partial command or retrying.
+
+The existing `tokenBudget` and `tokenBudgetByStage` keys report request
+and truncation counts. Turn records keep the prompt, stage, elapsed time,
+truncation flag and generated token count when available. Only historical
+records contain the adaptive limit fields.
 
 ```sh
 jq '{tokenBudget,tokenBudgetByStage}' "$OUT/assessment.json"
-jq -c 'select(.event=="turn") | .data.turn | .id as $id | .tokenBudgets[]? | select(.truncated) | {id:$id,stage,limit,elapsedMs}' "$OUT/events.jsonl"
+jq -c 'select(.event=="turn") | .data.turn | .id as $id | .tokenBudgets[]? | select(.truncated) | {id:$id,stage,generatedTokens,elapsedMs}' "$OUT/events.jsonl"
 ```
 
 ## Offline DONE diagnostics

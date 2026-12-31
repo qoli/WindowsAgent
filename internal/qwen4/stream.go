@@ -163,7 +163,10 @@ func (s *Stream) FitsPrompt(text string, limit int) bool {
 		return true
 	}
 	ids, err := n.plan.tokenizer.prompt(text, limit)
-	return err == nil && len(ids)+limit+8 <= n.plan.identity.Context
+	if limit == RemainingContext {
+		limit = 1 // At least one output token must fit.
+	}
+	return err == nil && limit <= n.plan.identity.Context-len(ids)-contextReserve
 }
 
 // Ask cancels native work on revocation. Even if a worker races cancellation
@@ -172,7 +175,7 @@ func (s *Stream) Ask(ctx context.Context, prompt string, limit int) (Result, err
 	if err := s.check(); err != nil {
 		return Result{}, err
 	}
-	if limit < 1 || limit > StreamOutputTokens || strings.TrimSpace(prompt) == "" {
+	if (limit < 1 && limit != RemainingContext) || strings.TrimSpace(prompt) == "" {
 		return Result{}, ErrPrompt
 	}
 	begin := time.Now()
@@ -232,7 +235,7 @@ func (s *Stream) Barrier() error {
 // proof consumes its handle, but leaves the worker and reader available.
 func (s *Stream) Verify(ctx context.Context, condition string, limit int) (Result, error) {
 	condition = strings.TrimSpace(condition)
-	if condition == "" || limit < 1 || limit > StreamOutputTokens {
+	if condition == "" || (limit < 1 && limit != RemainingContext) {
 		return Result{}, ErrPrompt
 	}
 	begin := time.Now()

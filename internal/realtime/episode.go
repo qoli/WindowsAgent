@@ -13,25 +13,14 @@ var errProofReply = errors.New("REALTIME_INVALID_PROOF_REPLY")
 var errNoInputs = errors.New("REALTIME_OBSERVE_ONLY")
 
 type BudgetCounts struct {
-	Requests         int `json:"requests"`
-	Truncations      int `json:"truncations"`
-	Increases        int `json:"increases"`
-	ExpandedRequests int `json:"expandedRequests"`
-	AtCap            int `json:"truncatedAtCap"`
+	Requests    int `json:"requests"`
+	Truncations int `json:"truncations"`
 }
 
 func (c *BudgetCounts) add(b TokenBudget) {
 	c.Requests++
-	if b.Limit > b.Base {
-		c.ExpandedRequests++
-	}
 	if b.Truncated {
 		c.Truncations++
-		if b.NextLimit > b.Limit {
-			c.Increases++
-		} else {
-			c.AtCap++
-		}
 	}
 }
 
@@ -237,10 +226,10 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 }
 
 func (e *episode) verify(ctx context.Context, t Turn) error {
-	limit := e.session.outputLimit(Proof)
+
 	v, err := e.session.Verify(ctx, t.ID)
 	if v.ProofPrompt != "" {
-		if logErr := e.log.appendEvent("verification.prompt", map[string]any{"id": t.ID, "prompt": v.ProofPrompt, "limit": limit, "nextLimit": e.session.outputLimit(Proof)}, false); logErr != nil {
+		if logErr := e.log.appendEvent("verification.prompt", map[string]any{"id": t.ID, "prompt": v.ProofPrompt}, false); logErr != nil {
 			return logErr
 		}
 	}
