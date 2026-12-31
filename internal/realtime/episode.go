@@ -10,6 +10,8 @@ import (
 	"github.com/qoli/WindowsAgent/internal/qwen4"
 )
 
+var errNoInputs = errors.New("REALTIME_OBSERVE_ONLY")
+
 type Assessment struct {
 	End       string                   `json:"end"`
 	Accepted  bool                     `json:"accepted"`
@@ -85,7 +87,10 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 		}
 		// A final possible turn must remain to check the effect.
 		if e.result.Inputs >= e.config.Limits.Actions || e.result.Decisions >= e.config.Limits.Decisions {
-			return ErrBudget
+			if e.result.Decisions >= e.config.Limits.Decisions {
+				return ErrBudget
+			}
+			return errNoInputs
 		}
 		if a.Op.Pointer() {
 			return nil
@@ -289,6 +294,16 @@ func (e *episode) run(ctx context.Context) error {
 			default:
 				return ErrOutput
 			}
+		}
+		if err == errNoInputs {
+			e.result.Vetoes++
+			if err = e.log.Record("veto", t.Proposal.trace(errNoInputs.Error())); err != nil {
+				return err
+			}
+			if err = e.stream.Barrier(); err != nil {
+				return err
+			}
+			continue
 		}
 		if err == ErrSuperseded || err == qwen4.ErrChanged {
 			e.result.Discarded++

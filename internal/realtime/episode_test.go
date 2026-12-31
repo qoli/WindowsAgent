@@ -186,7 +186,7 @@ func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
 				want = ErrBudget
 			case "action":
 				e.config.Limits.Actions = 0
-				want = ErrBudget
+				f.answers = []string{"a", "CLICK target", "b", "DONE"}
 			case "superseded":
 				f.guardChange = true
 				f.answers = []string{"a", "CLICK target", "500,500", "new", "HANDOFF"}

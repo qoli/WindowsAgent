@@ -51,7 +51,7 @@ func TestEpisodeKeyLimitsAndBarriers(t *testing.T) {
 		{"different lengths", "HOLD 200 Key_W", "HOLD 300 Key_W", nil, 2},
 		{"same text", `TEXT "once"`, `TEXT "once"`, nil, 1},
 		{"different text", `TEXT "once"`, `TEXT "next"`, nil, 2},
-		{"budget", "PRESS Key_9", "HOLD 50 Key_W", ErrBudget, 1},
+		{"budget", "PRESS Key_9", "HOLD 50 Key_W", nil, 1},
 		{"last decision", "PRESS Key_9", "WAIT", ErrBudget, 0},
 		{"superseded", "PRESS Key_9", "HANDOFF", nil, 0},
 		{"preflight", "PRESS Key_9", "WAIT", ErrBinding, 0},
