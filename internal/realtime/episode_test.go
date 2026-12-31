@@ -389,3 +389,10 @@ func TestNoExtraFrameWaitBeforePreflight(t *testing.T) {
 		t.Fatal(err, f.latestCalls)
 	}
 }
+
+func TestAdjacentDifferentControls(t *testing.T) {
+	e, _, h := episodeFixture(t, "menu", "CLICK first", "500,500", "menu", "CLICK second", "508,508", "done", "DONE")
+	if err := e.run(context.Background()); err != nil || h.calls != 2 || e.result.Vetoes != 0 {
+		t.Fatal(err, e.result)
+	}
+}

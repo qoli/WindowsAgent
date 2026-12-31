@@ -40,14 +40,15 @@ type host interface {
 }
 
 type episode struct {
-	config   Config
-	session  *Session
-	stream   liveStream
-	host     host
-	log      *Journal
-	result   *Assessment
-	previous Call
-	attempts int
+	previousTarget string
+	config         Config
+	session        *Session
+	stream         liveStream
+	host           host
+	log            *Journal
+	result         *Assessment
+	previous       Call
+	attempts       int
 }
 
 func (e *episode) check(ctx context.Context) error {
@@ -105,6 +106,11 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 func (e *episode) repeated(t Turn) int {
 	prior := e.previous
 	if prior.Op != t.Op || prior.Frame.Epoch != t.Frame.Epoch || prior.KeyInput != t.KeyInput || prior.ModifiedInput != t.ModifiedInput {
+		return 1
+	}
+	// A different named control at a distinct point is not a repeat
+	// merely because it is nearby. Exact coordinates still count.
+	if prior.Point != t.Point && e.previousTarget != t.Target {
 		return 1
 	}
 	dist := max(distance(prior.Point.X, t.Point.X), distance(prior.Point.Y, t.Point.Y))
@@ -229,6 +235,7 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	if receipt.Invocation != "" {
 		e.result.Receipts++
 		e.previous = receipt.Call
+		e.previousTarget = t.Target
 		e.attempts = attempts
 		if failure := e.log.Record("receipt", receipt); failure != nil {
 			return errors.Join(err, failure)
