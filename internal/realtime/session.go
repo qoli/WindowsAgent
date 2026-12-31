@@ -122,7 +122,6 @@ type Session struct {
 	history     []memory
 	epochStart  int
 	priorInputs []string
-	retryTokens map[Stage]int
 	invocations map[string]bool
 	pending     *Turn
 	flight      *flight
@@ -191,27 +190,18 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	t.Frame = s.previous
 	t.ID = fmt.Sprintf("%s-%d", s.nonce, s.turns)
 	var handle string
-	ask := func(stage Stage, prompt string, limit int) (string, error) {
+	ask := func(stage Stage, prompt string) (string, error) {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		base := limit
-		limit = max(limit, s.retryTokens[stage])
+		const limit = 256 // Native worker output capacity.
 		if s.journal != nil {
 			if err := s.journal.appendEvent("inference.start", map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "prompt": prompt, "limit": limit}, false); err != nil {
 				return "", err
 			}
 		}
 		res, e := s.stream.Ask(ctx, prompt, limit)
-		if e == qwen4.ErrLimit {
-			if s.retryTokens == nil {
-				s.retryTokens = make(map[Stage]int)
-			}
-			s.retryTokens[stage] = min(256, limit*2)
-		} else {
-			delete(s.retryTokens, stage)
-		}
-		budget := TokenBudget{Prompt: prompt, Stage: stage, Base: base, Limit: limit, NextLimit: max(base, s.retryTokens[stage]), Truncated: e == qwen4.ErrLimit, ElapsedMS: res.ElapsedMS}
+		budget := TokenBudget{Prompt: prompt, Stage: stage, Base: limit, Limit: limit, NextLimit: limit, Truncated: e == qwen4.ErrLimit, ElapsedMS: res.ElapsedMS}
 		if e != nil {
 			budget.Failure = e.Error()
 		}
@@ -271,7 +261,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			return ctx.Err()
 		}
 	}
-	if t.Reading, err = ask(Read, s.readPrompt(), 40); err != nil {
+	if t.Reading, err = ask(Read, s.readPrompt()); err != nil {
 		return t, err
 	}
 	if err = boundary(Read); err != nil {
@@ -281,20 +271,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	if err != nil {
 		return t, err
 	}
-	limit := 32
-	if len(s.scope.ModifiedClicks) > 0 {
-		limit = 96
-	}
-	if k := s.scope.Keyboard; k != nil {
-		// Eight named keys can exceed the pointer decision budget.
-		if len(k.Chords)+len(k.Holds) > 0 {
-			limit = 96
-		}
-		if k.MaxTextChars > 0 {
-			limit = min(256, max(limit, 16+4*k.MaxTextChars))
-		}
-	}
-	answer, err := ask(Decide, prompt, limit)
+	answer, err := ask(Decide, prompt)
 	if err != nil {
 		return t, err
 	}
@@ -316,7 +293,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		return t, err
 	}
 	if t.Op.Pointer() {
-		coords, e := ask(Locate, locatePrompt(t.Target), 16)
+		coords, e := ask(Locate, locatePrompt(t.Target))
 		if e != nil {
 			return t, e
 		}

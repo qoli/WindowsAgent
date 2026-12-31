@@ -472,38 +472,26 @@ func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
 	}
 }
 
-type shortRead struct {
-	*fakeLive
-	limits []int
-}
-
-func (f *shortRead) Ask(ctx context.Context, p string, n int) (qwen4.Result, error) {
-	f.limits = append(f.limits, n)
-	if n == 40 {
-		return qwen4.Result{}, qwen4.ErrLimit
+func TestAllBranchesUseWorkerCapacity(t *testing.T) {
+	e, _, _ := episodeFixture(t, "ready", "CLICK button", "500,500", "final", "DONE")
+	if err := e.run(context.Background()); err != nil {
+		t.Fatal(err)
 	}
-	return f.fakeLive.Ask(ctx, p, n)
-}
-func TestTruncationExpandsOnlyFailedBranch(t *testing.T) {
-	e, f, _ := episodeFixture(t, "ready", "DONE")
-	m := &shortRead{fakeLive: f}
-	e.session.stream = m
-	if err := e.run(context.Background()); err != nil || fmt.Sprint(m.limits) != "[40 80 32]" || e.result.End != "model_done" {
-		t.Fatal(err, m.limits)
-	}
-	if e.result.TokenBudget != (BudgetCounts{Requests: 3, Truncations: 1, Increases: 1, ExpandedRequests: 1}) || e.result.ByStage[Decide].Increases != 0 {
-		t.Fatal(e.result)
+	for _, stage := range []Stage{Read, Decide, Locate} {
+		if e.result.ByStage[stage].Requests == 0 {
+			t.Fatal(stage)
+		}
 	}
 }
 
-func TestBudgetCountsTruncationAtCapAndUnspentIncrease(t *testing.T) {
+func TestTruncationAtWorkerCapacity(t *testing.T) {
 	e, f, h := episodeFixture(t)
 	e.config.Limits.Decisions = 5
 	e.session.stream = &alwaysLimited{f}
 	if err := e.run(context.Background()); !errors.Is(err, context.Canceled) || e.result.Decisions != 0 {
 		t.Fatal(err, e.result)
 	}
-	want := BudgetCounts{Requests: 6, Truncations: 5, Increases: 3, ExpandedRequests: 5, AtCap: 2}
+	want := BudgetCounts{Requests: 6, Truncations: 5, AtCap: 5}
 	if e.result.TokenBudget != want || e.result.ByStage[Read] != want || h.calls != 0 {
 		t.Fatal(e.result)
 	}
@@ -528,15 +516,15 @@ func TestBudgetCountsTruncationAtCapAndUnspentIncrease(t *testing.T) {
 	if len(budgets) != 6 {
 		t.Fatal(budgets)
 	}
-	for i, n := range []int{40, 80, 160, 256, 256} {
+	for i, n := range []int{256, 256, 256, 256, 256} {
 		b := budgets[i]
-		if b.Stage != Read || b.Base != 40 || b.Limit != n || b.NextLimit != min(n*2, 256) || !b.Truncated || b.Generated == nil || *b.Generated != n {
+		if b.Stage != Read || b.Base != 256 || b.Limit != n || b.NextLimit != min(n*2, 256) || !b.Truncated || b.Generated == nil || *b.Generated != n {
 			t.Fatal(b)
 		}
 	}
 	e, f, h = episodeFixture(t, "screen", "CLICK button", "new", "DONE")
 	e.session.stream = &limitedLive{f, 3}
-	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.ByStage[Locate].Increases != 1 || e.result.TokenBudget.ExpandedRequests != 0 || e.result.TokenBudget.Requests != 5 {
+	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.ByStage[Locate].AtCap != 1 || e.result.TokenBudget.ExpandedRequests != 0 || e.result.TokenBudget.Requests != 5 {
 		t.Fatal(err, e.result)
 	}
 }
