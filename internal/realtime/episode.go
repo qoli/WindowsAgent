@@ -64,15 +64,12 @@ type host interface {
 }
 
 type episode struct {
-	previousTarget string
-	config         Config
-	session        *Session
-	stream         liveStream
-	host           host
-	log            *Journal
-	result         *Assessment
-	previous       Call
-	attempts       int
+	config  Config
+	session *Session
+	stream  liveStream
+	host    host
+	log     *Journal
+	result  *Assessment
 }
 
 func (e *episode) check(ctx context.Context) error {
@@ -127,32 +124,12 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 	return nil
 }
 
-func (e *episode) repeated(t Turn) int {
-	prior := e.previous
-	if prior.Op != t.Op || prior.Frame.Epoch != t.Frame.Epoch || prior.KeyInput != t.KeyInput || prior.ModifiedInput != t.ModifiedInput {
-		return 1
-	}
-	// A different named control at a distinct point is not a repeat
-	// merely because it is nearby. Exact coordinates still count.
-	if prior.Point != t.Point && e.previousTarget != t.Target {
-		return 1
-	}
-	dist := max(distance(prior.Point.X, t.Point.X), distance(prior.Point.Y, t.Point.Y))
-	if dist > max(10, t.Sample.Width*9/1000) {
-		return 1
-	}
-	return e.attempts + 1
-}
-
 // A rejected proposal never enters preflight. It spends its decision,
 // keeps the last delivered input and requires a new observation.
 func (e *episode) veto(t Turn, reason error) error {
 	e.result.Vetoes++
 	if err := e.log.Record("veto", t.Proposal.trace(reason.Error())); err != nil {
 		return err
-	}
-	if reason == ErrRepeat {
-		return e.session.block(t.ID, vetoed+": repeat limit reached. Do not retry this input.")
 	}
 	return e.session.Veto(t.ID)
 }
@@ -165,10 +142,6 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	scope := e.config.Scope
 	if !scope.permitPointer(t.Decision, t.Point, g.Width, g.Height) && !scope.permitKeyboard(t.Decision) {
 		return e.veto(t, ErrVeto)
-	}
-	attempts := e.repeated(t)
-	if attempts > e.config.Limits.Repeat {
-		return e.veto(t, ErrRepeat)
 	}
 	// The decision image supplies identity only. Refresh after preflight
 	// supplies the mandatory new guard, including its actual age.
@@ -258,9 +231,6 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	}
 	if receipt.Invocation != "" {
 		e.result.Receipts++
-		e.previous = receipt.Call
-		e.previousTarget = t.Target
-		e.attempts = attempts
 		if failure := e.log.Record("receipt", receipt); failure != nil {
 			return errors.Join(err, failure)
 		}

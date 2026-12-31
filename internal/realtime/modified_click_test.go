@@ -155,7 +155,7 @@ func TestModifiedClickBudgetAndDrift(t *testing.T) {
 	}{
 		{"one", []string{"READY", "MODCLICK LEFT Key_LeftWin item", "500,500", "SELECTED", "DONE"}, nil, 1, 0, 0},
 		{"other-combination", []string{"a", "MODCLICK LEFT Key_LeftWin item", "500,500", "b", "MODCLICK LEFT Key_LeftShift item", "500,500", "c", "HANDOFF"}, nil, 2, 0, 0},
-		{"repeat-even-after-wait", []string{"a", "MODCLICK LEFT Key_LeftWin item", "500,500", "a", "WAIT", "b", "MODCLICK LEFT Key_LeftWin item", "500,500", "c", "HANDOFF"}, nil, 1, 1, 0},
+		{"repeat-even-after-wait", []string{"a", "MODCLICK LEFT Key_LeftWin item", "500,500", "a", "WAIT", "b", "MODCLICK LEFT Key_LeftWin item", "500,500", "c", "HANDOFF"}, nil, 2, 0, 0},
 		{"ungranted", []string{"a", "MODCLICK LEFT Key_LeftWin+Key_LeftShift item", "500,500", "b", "MODCLICK RIGHT Key_LeftShift+Key_LeftWin item", "500,500", "c", "HANDOFF"}, nil, 0, 2, 0},
 		{"plain-and-region", []string{"a", "CLICK item", "500,500", "b", "MODCLICK LEFT Key_LeftWin item", "0,0", "c", "HANDOFF"}, nil, 0, 2, 0},
 		{"stale", []string{"a", "MODCLICK LEFT Key_LeftWin item", "500,500", "b", "HANDOFF"}, nil, 0, 0, 1},

@@ -185,7 +185,7 @@ func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
 				f.answers = append(f.answers, "new", "HANDOFF")
 			case "repeat":
 				f.answers = append(f.answers, "new", "HANDOFF")
-				calls = 1
+				calls = 2
 			case "veto":
 				e.config.Scope.Operations = []Operation{Right}
 				f.answers = append(f.answers, "new", "HANDOFF")
@@ -286,8 +286,7 @@ func TestDiscardBeforeDecisionDoesNotSpendBudget(t *testing.T) {
 }
 
 func TestEpisodeRecoversAfterUnsentProposals(t *testing.T) {
-	// Only the first and final clicks may reach the driver. Neither a
-	// different reading nor an intervening veto resets the repeat limit.
+	// Each new model decision may repeat a delivered input.
 	e, f, h := episodeFixture(t,
 		"start", "CLICK first", "500,500",
 		"changed", "CLICK first", "508,508",
@@ -296,22 +295,22 @@ func TestEpisodeRecoversAfterUnsentProposals(t *testing.T) {
 		"changed", "CLICK outside", "999,999",
 		"ready", "CLICK next", "700,500",
 		"complete", "DONE")
-	e.config.Limits.Actions = 2
+	e.config.Limits.Actions = 4
 	if err := e.run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	a := e.result
 	if a.End != "model_done" || a.Proof == nil || a.Proof.Verdict != "YES" ||
-		a.Decisions != 7 || a.Inputs != 2 || a.Receipts != 2 || a.Vetoes != 4 ||
-		h.calls != 2 || h.preflight != 2 || f.barriers != 6 {
+		a.Decisions != 7 || a.Inputs != 4 || a.Receipts != 4 || a.Vetoes != 2 ||
+		h.calls != 4 || h.preflight != 4 || f.barriers != 6 {
 		t.Fatalf("unexpected recovery %+v", a)
 	}
-	if !strings.Contains(f.prompts[7], "repeat limit") || !strings.Contains(f.prompts[10], "outside authorization") {
+	if !strings.Contains(f.prompts[10], "outside authorization") {
 		t.Fatal("missing reason for unsent proposal")
 	}
 	data, err := os.ReadFile(filepath.Join(e.log.root, "events.jsonl"))
-	if err != nil || strings.Count(string(data), ErrRepeat.Error()) != 2 || strings.Count(string(data), ErrVeto.Error()) != 2 {
-		t.Fatalf("expected both veto reasons twice: %v", err)
+	if err != nil || strings.Count(string(data), ErrVeto.Error()) != 2 {
+		t.Fatalf("expected region veto twice: %v", err)
 	}
 }
 

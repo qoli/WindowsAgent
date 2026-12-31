@@ -17,7 +17,6 @@ var (
 	ErrBinding = errors.New("REALTIME_BINDING_CHANGED")
 	ErrDisplay = errors.New("REALTIME_DISPLAY_CHANGED")
 	ErrBudget  = errors.New("REALTIME_INPUT_BUDGET")
-	ErrRepeat  = errors.New("REALTIME_REPEAT_LIMIT")
 	ErrStale   = errors.New("REALTIME_STALE_GUARD")
 	ErrVeto    = errors.New("REALTIME_INPUT_NOT_PERMITTED")
 )
@@ -51,7 +50,7 @@ type Scope struct {
 type Limits struct {
 	Decisions int `json:"decisions"`
 	Actions   int `json:"actions"`
-	Repeat    int `json:"repeat"`
+	Repeat    int `json:"repeat,omitempty"` // Legacy field, ignored.
 	Seconds   int `json:"seconds"`
 	MaxAgeMS  int `json:"maxAgeMs"`
 }
@@ -67,7 +66,7 @@ func (c Config) Validate() error {
 		return err
 	}
 	s, l := c.Scope, c.Limits
-	if l.Decisions < 1 || l.Actions < 0 || l.Repeat < 1 ||
+	if l.Decisions < 1 || l.Actions < 0 ||
 		l.Seconds < 1 || int64(l.Seconds) > (1<<63-1)/1_000_000_000 || l.MaxAgeMS < 1 || l.MaxAgeMS > 5000 ||
 		(len(s.Operations) > 0) != (l.Actions > 0) {
 		return ErrScope
