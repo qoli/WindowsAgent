@@ -141,14 +141,55 @@ class FrameTests(unittest.TestCase):
         path.chmod(0o600)
         result = self.read()
         self.assertEqual(result["exe"], "Game.exe")
-        self.assertEqual(result["preferences"]["markdown"], "先看抗性")
+        self.assertTrue(result["preferences"]["active"])
+        self.assertNotIn("先看抗性", json.dumps(result, ensure_ascii=False))
         self.batch["rule"]["id"] = "Other.exe"
-        self.assertEqual(self.read()["preferences"]["markdown"], "")
+        self.assertFalse(self.read()["preferences"]["active"])
         self.batch["rule"]["id"] = "Game.exe"
         path.write_text("corrupt")
         with self.assertRaisesRegex(ValueError, "invalid_f9_preferences"):
             self.read()
         self.assertEqual(self.puts, {})
+
+    def test_go_frame_digest(self):
+        # Shared with TestHarnessFrameDigest, including reversed cursor fields.
+        frame = dict(
+            id="a" * 32,
+            pressedMs=12,
+            observedMs=13,
+            cursor=dict(y=7, x=4),
+            width=16,
+            height=10,
+            bytes=123,
+            sha256="b" * 64,
+        )
+        self.assertEqual(
+            channel.frame_digest(dict(rule=dict(id="Game.exe"), frames=[frame])),
+            "46d958362f4fbfbeb5035e5d71ecf9328a0a82d3e060c85f69702a50c0b75193",
+        )
+
+    @mock.patch.object(read_frames, "directory", return_value=REMOTE)
+    def test_compact_trigger(self, _):
+        def fetch():
+            return read_frames.read_frames(BATCH, scratch=self.root)
+
+        with self.assertRaisesRegex(ValueError, "missing_frame_manifest"):
+            fetch()
+        for frame in self.batch["frames"]:
+            frame.update(pressedMs=1234, observedMs=1235, cursor=dict(x=4, y=8))
+        self.record.update(
+            framesHash=channel.frame_digest(self.batch),
+            osd=dict(preferredPosition=[12, 82], maxTags=2),
+        )
+        result = fetch()
+        self.assertEqual(result["osd"]["maxTags"], 2)
+        self.assertEqual(result["frames"][0]["cursor"]["x"], 4)
+        self.assertEqual(
+            [Path(p).read_bytes() for p in result["image_paths"]], list(self.images)
+        )
+        self.batch["frames"].reverse()
+        with self.assertRaisesRegex(ValueError, "changed_frame_manifest"):
+            fetch()
 
     def test_reject_wrong_destination_or_closed_turn(self):
         with mock.patch.dict(os.environ, CODEX_THREAD_ID=CLIENT):

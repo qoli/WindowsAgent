@@ -93,10 +93,10 @@ footer{font-size:.88rem;color:var(--quiet);margin-top:1rem}
 {{if .Revision}}<input type="hidden" name="revision" value="{{.Revision}}">{{end}}
 {{range .Hosts}}<label class="option"><input name="host" type="radio" value="{{.Fingerprint}}" {{if .Online}}required{{else}}disabled{{end}}> {{.Name}} · {{if .Online}}線上{{else}}離線{{end}}<code>{{.Fingerprint}}</code></label>{{end}}
 <details open><summary>應用程式與畫面權限</summary><div>{{.Description}}</div></details>
-<label class="option"><input type="checkbox" name="confirm" value="BIND" required> 同意按 F9 時將提問、游標與 PC 截圖路徑送到這個對話，由 Codex 讀圖。</label>
+<label class="option"><input type="checkbox" name="confirm" value="BIND" required> 同意按 F9 時將批次通知送到這個對話，讓 Codex 讀取該批截圖、游標位置及本機的程式約定。</label>
 <button type="submit">確認綁定</button>
 </form>
-<footer>Windows 會先驗證主機與對話。這次確認不會傳送截圖或提問。</footer>
+<footer>Windows 會先驗證主機與對話。這次確認不會傳送截圖或批次通知。</footer>
 {{else}}
 <h1>{{if .Enroll}}完成 Remote 裝置授權{{else}}完成 Windows 帳號登入{{end}}</h1>
 {{if .Link}}

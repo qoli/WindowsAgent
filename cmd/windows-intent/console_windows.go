@@ -147,7 +147,7 @@ func (t terminal) manage(ctx context.Context, dir, command string) error {
 			return err
 		}
 		for _, p := range profiles {
-			t.print("F9 enabled=%t path=%q visualLog=%t prompt=%q", p.Enabled, p.Path, p.VisualLog, p.Prompt)
+			t.print("F9 enabled=%t path=%q visualLog=%t maxTags=%d", p.Enabled, p.Path, p.VisualLog, p.OSD.MaxTags)
 		}
 		host, err := t.read("Enter the selected host fingerprint.")
 		if err != nil {
@@ -157,7 +157,7 @@ func (t terminal) manage(ctx context.Context, dir, command string) error {
 		if err != nil {
 			return err
 		}
-		t.print("Send F9 text and PC paths for these bindings to %s / %s while the listener runs.", host, thread)
+		t.print("Send F9 batch notifications to %s / %s and allow Codex to read the corresponding screenshots and cursor positions.", host, thread)
 		confirm, err := t.read("Type BIND to confirm. This does not start the listener.")
 		if err != nil || confirm != "BIND" {
 			return codexremote.Code("binding_cancelled")
@@ -185,7 +185,7 @@ func reviewBinding(dir string) (string, string, error) {
 		if p.VisualLog {
 			watch = "允許後續觀察，可能包含其他視窗"
 		}
-		fmt.Fprintf(&summary, "%s（%s）\n%s\n畫面觀察　%s\nOSD 最多 %d 個標記\n\n%s\n\n", p.Executable, status, p.Path, watch, p.OSD.MaxTags, p.Prompt)
+		fmt.Fprintf(&summary, "%s（%s）\n%s\n畫面觀察　%s\nOSD 最多 %d 個標記\n\n", p.Executable, status, p.Path, watch, p.OSD.MaxTags)
 	}
 	return policy, summary.String(), nil
 }

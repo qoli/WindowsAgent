@@ -319,7 +319,6 @@ def init_rule(exe, root=ROOT / "Rules", *, new_workspace=False):
         "kind": "codex-screen-intent",
         "targetExecutable": exe,
         "hotkey": "F9",
-        "defaultPrompt": "根據這批畫面和我最近的目標，建議下一步並說明原因。",
         "visualLog": False,
         "osd": DEFAULT_OSD,
     }
@@ -348,7 +347,6 @@ def intent_rule(exe, root=ROOT / "Rules"):
             "kind",
             "targetExecutable",
             "hotkey",
-            "defaultPrompt",
             "osd",
             "visualLog",
         }
@@ -357,44 +355,32 @@ def intent_rule(exe, root=ROOT / "Rules"):
         and type(rule["visualLog"]) is bool
         and rule["kind"] == "codex-screen-intent"
         and rule["targetExecutable"] == exe
-        and rule["hotkey"] == "F9"
-        and type(rule["defaultPrompt"]) is str
-        and rule["defaultPrompt"].strip()
-        and len(rule["defaultPrompt"]) <= 2000
-        and "\0" not in rule["defaultPrompt"],
+        and rule["hotkey"] == "F9",
         "invalid_intent_rule",
     )
     validate_osd(rule["osd"])
     return rule
 
 
-def binding(exe, path, prompt_file=None):
+def binding(exe, path):
     require(
         EXE.fullmatch(exe)
         and PureWindowsPath(path).is_absolute()
         and PureWindowsPath(path).name.casefold() == exe.casefold(),
         "wrong_foreground",
     )
-    if prompt_file:
-        require(
-            prompt_file.is_file() and prompt_file.stat().st_size <= 16384,
-            "invalid_prompt_file",
-        )
-        prompt = prompt_file.read_text().strip()
-        require(0 < len(prompt) <= 2000 and "\0" not in prompt, "invalid_prompt")
-        osd, watch = DEFAULT_OSD, False
-    else:
-        rule = intent_rule(exe)
-        prompt, osd, watch = rule["defaultPrompt"], rule["osd"], rule["visualLog"]
+    rule = intent_rule(exe)
     return dict(
         version=1,
         route=secrets.token_hex(16),
         executable=exe,
         path=path,
         enabled=True,
-        prompt=prompt,
-        osd=osd,
-        visualLog=watch,
+        # Profile v1 requires a nonempty field in the bound policy. Compact
+        # senders never include it in the conversation.
+        prompt="F9",
+        osd=rule["osd"],
+        visualLog=rule["visualLog"],
     )
 
 
@@ -468,11 +454,7 @@ def describe_profiles(data, root=ROOT / "Rules"):
     for i, row in enumerate(profiles(data)):
         try:
             rule = intent_rule(row["executable"], root)
-            same = (
-                row["prompt"] == rule["defaultPrompt"]
-                and row["osd"] == rule["osd"]
-                and row["visualLog"] == rule["visualLog"]
-            )
+            same = row["osd"] == rule["osd"] and row["visualLog"] == rule["visualLog"]
             workspace = "matches" if same else "different"
         except (ValueError, OSError) as exc:
             workspace = safe_error(exc)
@@ -505,7 +487,7 @@ def deploy(folder, tmp, args):
             check=True,
         )
     if action == "install":
-        data = policy_bytes([binding(args.exe, foreground(args.exe), args.prompt_file)])
+        data = policy_bytes([binding(args.exe, foreground(args.exe))])
         transfer(folder, tmp, [f'@mkdir "{folder}"'])
     elif action == "migrate":
         data = migrate_profile(existing(folder, tmp, "profile.json"))
@@ -524,14 +506,14 @@ def deploy(folder, tmp, args):
             )
             if action == "add-exe":
                 require(index is None, "duplicate_executable")
-                rows.append(binding(args.exe, foreground(args.exe), args.prompt_file))
+                rows.append(binding(args.exe, foreground(args.exe)))
             elif action == "remove-exe":
                 require(index is not None and index > 0, "secondary_not_found")
                 del rows[index]
             elif action == "refresh-rule":
                 require(index is not None, "unknown_executable")
                 old = rows[index]
-                rows[index] = binding(old["executable"], old["path"], args.prompt_file)
+                rows[index] = binding(old["executable"], old["path"])
                 rows[index]["enabled"] = old["enabled"]
             data = policy_bytes(rows)
     new = action in ("install", "migrate")
@@ -564,8 +546,6 @@ def main():
     for action in ("install", "check-rule", "add-exe", "remove-exe", "refresh-rule"):
         sub = modes.add_parser(action)
         sub.add_argument("--exe", required=True)
-        if action in ("install", "add-exe", "refresh-rule"):
-            sub.add_argument("--prompt-file", type=Path)
     for action in (
         "start",
         "quit",

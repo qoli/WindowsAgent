@@ -15,6 +15,7 @@ from channel import (
     SCRATCH,
     SFTP,
     batch_access,
+    directory,
     pc_path,
     require,
     safe_error,
@@ -22,11 +23,14 @@ from channel import (
 from windows_companion.artifacts import atomic, verify
 
 
-def read_frames(bid, requested, scratch=SCRATCH):
-    require(ID.fullmatch(bid) and 0 < len(requested) <= 90, "invalid_batch")
-    folder, _ = pc_path(requested[0][0])
+def read_frames(bid, requested=None, scratch=SCRATCH):
+    require(
+        ID.fullmatch(bid) and (requested is None or 0 < len(requested) <= 90),
+        "invalid_batch",
+    )
+    folder = directory() if requested is None else pc_path(requested[0][0])[0]
     ids = []
-    for filename, digest in requested:
+    for filename, digest in requested or ():
         parent, image = pc_path(filename)
         require(
             folder == parent and SHA.fullmatch(digest) and image not in ids,
@@ -38,13 +42,25 @@ def read_frames(bid, requested, scratch=SCRATCH):
     output = Path(tempfile.mkdtemp(prefix=f"view-{bid}-", dir=scratch))
     try:
         with SFTP(folder, output) as channel:
-            _, batch = batch_access(channel, bid)
+            receipt, batch = batch_access(channel, bid)
             frames = batch["frames"]
+            if requested is None:
+                require(
+                    "framesHash" in receipt and "osd" in receipt,
+                    "missing_frame_manifest",
+                )
+                ids = [f["id"] for f in frames]
+                require(
+                    len(set(ids)) == len(ids) and all(ID.fullmatch(i) for i in ids),
+                    "invalid_frame_request",
+                )
+                requested = [(None, f["sha256"]) for f in frames]
             require([f["id"] for f in frames] == ids, "wrong_frame_order")
             paths = []
             for f, (_, digest) in zip(frames, requested):
                 require(
-                    f["sha256"] == digest
+                    SHA.fullmatch(digest)
+                    and f["sha256"] == digest
                     and type(f["bytes"]) is int
                     and 0 < f["bytes"] <= 32 << 20
                     and type(f["width"]) is type(f["height"]) is int
@@ -58,14 +74,31 @@ def read_frames(bid, requested, scratch=SCRATCH):
                 path = output / name
                 atomic(path, data)
                 paths.append(str(path))
-            _, current = batch_access(channel, bid)
-            require(batch == current, "changed_batch")
+            final, current = batch_access(channel, bid)
+            require(
+                batch == current
+                and all(
+                    receipt.get(k) == final.get(k)
+                    for k in ("clientId", "framesHash", "osd", "visualLog")
+                ),
+                "changed_batch",
+            )
             exe = batch["rule"]["id"]
+            prefs = for_batch(exe)
             return {
                 "batch": bid,
                 "image_paths": paths,
                 "exe": exe,
-                "preferences": for_batch(exe),
+                "preferences": {
+                    "revision": prefs["revision"],
+                    "active": bool(prefs["markdown"]),
+                },
+                "osd": receipt.get("osd"),
+                "visualLog": receipt["visualLog"],
+                "frames": [
+                    {k: f.get(k) for k in ("width", "height", "cursor", "pressedMs")}
+                    for f in frames
+                ],
             }
     except BaseException:
         shutil.rmtree(output)
@@ -80,7 +113,6 @@ def main():
         "--frame",
         action="append",
         nargs=2,
-        required=True,
         metavar=("PC_PATH", "SHA256"),
     )
     args = parser.parse_args()

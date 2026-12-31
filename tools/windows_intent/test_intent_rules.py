@@ -113,9 +113,7 @@ class IntentRuleTests(unittest.TestCase):
             {"schemaVersion": True},
             {"targetExecutable": "Another.exe"},
             {"threadId": "not-a-destination"},
-            {"defaultPrompt": " "},
-            {"defaultPrompt": "a" * 2001},
-            {"defaultPrompt": "a\0b"},
+            {"defaultPrompt": "legacy question"},
             {"visualLog": 1},
             {"osd": dict(pc.DEFAULT_OSD, maxTags=4)},
             {"osd": dict(pc.DEFAULT_OSD, preferredPosition=[-1, 1000])},
@@ -134,15 +132,21 @@ class ProfileOperationTests(unittest.TestCase):
         self.root = Path(tmp.name)
         pc.init_rule(self.exe, self.root, new_workspace=True)
         self.path = r"C:\Private Folder\Second.exe"
-        self.prompt = self.root / "question"
-        self.prompt.write_text("private question")
-        self.primary = pc.binding(
-            "First.exe", r"C:\Private Folder\First.exe", self.prompt
+        # Previously bound profiles must survive operations on another EXE.
+        self.primary = dict(
+            version=1,
+            enabled=True,
+            route="a" * 32,
+            executable="First.exe",
+            path=r"C:\Private Folder\First.exe",
+            prompt="private question",
+            osd=pc.DEFAULT_OSD,
+            visualLog=False,
         )
         self.data = {"additional": [], **self.primary}
 
-    def apply(self, action, exe, prompt_file=None, active=False):
-        args = argparse.Namespace(action=action, exe=exe, prompt_file=prompt_file)
+    def apply(self, action, exe, active=False):
+        args = argparse.Namespace(action=action, exe=exe)
         resolve = pc.intent_rule
         with (
             mock.patch.object(pc, "require_stopped") as stopped,
@@ -195,16 +199,29 @@ class ProfileOperationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate_executable"):
             self.apply("add-exe", self.exe.lower())
         added["enabled"] = False
-        self.apply("refresh-rule", self.exe, self.prompt)
+        added["prompt"] = "old question"
+        self.assertEqual(
+            pc.describe_profiles(self.data, self.root)[1]["workspace"], "matches"
+        )
+        self.assertEqual(added["prompt"], "old question")
+        config = self.root / self.exe / "Intent/config.json"
+        rule = json.loads(config.read_text())
+        self.assertNotIn("defaultPrompt", rule)
+        rule["osd"]["maxTags"] = 1
+        config.write_text(json.dumps(rule))
+        self.assertEqual(
+            pc.describe_profiles(self.data, self.root)[1]["workspace"], "different"
+        )
+        self.apply("refresh-rule", self.exe)
         updated = self.data["additional"][0]
         self.assertFalse(updated["enabled"])
         self.assertEqual(updated["path"], self.path)
         self.assertNotEqual(updated["route"], added["route"])
-        self.assertEqual(updated["prompt"], "private question")
-        self.assertEqual(updated["osd"], pc.DEFAULT_OSD)
+        self.assertEqual(updated["prompt"], "F9")
+        self.assertEqual(updated["osd"], rule["osd"])
         self.assertFalse(updated["visualLog"])
         self.assertEqual(
-            pc.describe_profiles(self.data, self.root)[1]["workspace"], "different"
+            pc.describe_profiles(self.data, self.root)[1]["workspace"], "matches"
         )
         self.apply("remove-exe", self.exe)
         self.assertEqual(self.data["additional"], [])

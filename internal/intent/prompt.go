@@ -79,31 +79,25 @@ func prompt(dir string, b Batch, p Profile, steer bool) (string, error) {
 	if b.State != "ready" || len(b.Frames) == 0 || p.Route != b.Route || p.Executable != b.Rule.ID || !p.Enabled || !validID(b.ID) || !validPCDir(dir) {
 		return "", codexremote.Code("invalid_intent_input")
 	}
-	var text strings.Builder
-	// Keep the reviewed question and per-batch facts in the single text item.
-	// The named Desktop skill owns the reading procedure and the OSD grammar.
-	fmt.Fprintf(&text, "[F9 %s] $use-windows-intent-f9 · %s · %d 張", b.ID, p.Executable, len(b.Frames))
-	if steer {
-		text.WriteString(" · steer")
-	}
-	fmt.Fprintf(&text, "\nOSD (%d,%d) maxTags=%d visualLog=%t\n%s", p.OSD.Position[0], p.OSD.Position[1], p.OSD.MaxTags, p.VisualLog, p.Prompt)
-	for i, f := range b.Frames {
+	// Remote only wakes the Harness. The receipt binds the ordered frame
+	// manifest, so paths, profile text and image metadata stay off the turn.
+	for _, f := range b.Frames {
 		if !validID(f.ID) || !ruleinventory.ValidHash(f.SHA) {
 			return "", codexremote.Code("invalid_intent_input")
 		}
-		xy := "未知"
-		if f.Cursor != nil {
-			xy = fmt.Sprintf("(%d, %d)", f.Cursor.X, f.Cursor.Y)
-		}
-		fmt.Fprintf(&text, "\n%d. %d×%d 游標%s %dms %dB SHA256 %s\n%s\\frames\\%s.jpg", i+1, f.Width, f.Height, xy, f.Pressed, f.Bytes, f.SHA, dir, f.ID)
 	}
-	// Reserve ample room for JSON escaping and the RPC envelope.
-	raw, err := json.Marshal(text.String())
-	if err != nil || len(raw) > 240<<10 {
-		return "", codexremote.Code("intent_prompt_too_large")
+	text := fmt.Sprintf("[F9 %s] $use-windows-intent-f9", b.ID)
+	if steer {
+		text += " · steer"
 	}
-	return text.String(), nil
+	return text, nil
 }
+
+func frameDigest(b Batch) string {
+	frames, _ := json.Marshal(b.Frames)
+	return hash(append([]byte(b.Rule.ID+"\x00"), frames...))
+}
+
 func validPCDir(dir string) bool {
 	if len(dir) < 4 || dir[1:3] != `:\` || !strings.HasSuffix(dir, `\WindowsIntent\F9`) || !((dir[0] >= 'A' && dir[0] <= 'Z') || (dir[0] >= 'a' && dir[0] <= 'z')) {
 		return false

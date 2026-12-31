@@ -163,23 +163,13 @@ func TestNativeForwarderTextPathsAndOSD(t *testing.T) {
 		t.Fatal("missing input")
 	}
 	input := h.d.inputs[0].Text
-	last := -1
-	for _, f := range b.Frames {
-		pos := strings.Index(input, pcFolder+`\frames\`+f.ID+".jpg")
-		if pos <= last || !strings.Contains(input, f.SHA) {
-			t.Fatal("unordered or incomplete PC paths")
-		}
-		last = pos
+	if input != "[F9 "+b.ID+"] $use-windows-intent-f9" {
+		t.Fatalf("unexpected F9 trigger: %q", input)
 	}
-	for _, bad := range []string{"base64", "/Users/", h.s.dir, "file://", "data:image", h.b.Thread, h.b.Host, "receiver.py", "本機圖片"} {
-		if strings.Contains(input, bad) {
-			t.Fatalf("unexpected prompt data %q", bad)
-		}
-	}
-	for _, want := range []string{"[F9 " + b.ID + "] $use-windows-intent-f9", "OSD (12,82) maxTags=1 visualLog=true", h.p.Profile.Executable, h.p.Profile.Prompt, "(10, 25)", "(11, 25)", "2×3"} {
-		if !strings.Contains(input, want) {
-			t.Fatal("prompt missing", want)
-		}
+	r, err := h.f.load(b)
+	check(t, err)
+	if r.OSD == nil || *r.OSD != h.p.Profile.OSD || r.FramesHash != frameDigest(b) {
+		t.Fatal("missing display policy or frame digest")
 	}
 	h.d.view(b.Frames[0].ID)
 	h.d.say("commentary", "F9｜前一張圖")
@@ -217,7 +207,17 @@ func TestNativeForwarderTextPathsAndOSD(t *testing.T) {
 	check(t, CanBind(h.s.dir))
 }
 
-func TestF9TextUsesSkillAndReviewedPolicy(t *testing.T) {
+// Shared with the Python Harness to catch changes to the wire encoding.
+func TestHarnessFrameDigest(t *testing.T) {
+	var b Batch
+	b.Rule.ID = "Game.exe"
+	b.Frames = []Frame{{ID: strings.Repeat("a", 32), Pressed: 12, Observed: 13, Cursor: &Point{X: 4, Y: 7}, Width: 16, Height: 10, Bytes: 123, SHA: strings.Repeat("b", 64)}}
+	if got := frameDigest(b); got != "46d958362f4fbfbeb5035e5d71ecf9328a0a82d3e060c85f69702a50c0b75193" {
+		t.Fatal(got)
+	}
+}
+
+func TestF9TextOnlyTriggersSkill(t *testing.T) {
 	h := newDeliveryFixture(t)
 	b := h.capture(1)
 	f := &b.Frames[0]
@@ -229,14 +229,11 @@ func TestF9TextUsesSkillAndReviewedPolicy(t *testing.T) {
 	for _, steer := range []bool{false, true} {
 		msg, err := prompt(pcFolder, b, p, steer)
 		check(t, err)
-		header := fmt.Sprintf("[F9 %s] $use-windows-intent-f9 · %s · 1 張", b.ID, p.Executable)
+		header := fmt.Sprintf("[F9 %s] $use-windows-intent-f9", b.ID)
 		if steer {
 			header += " · steer"
 		}
-		path := pcFolder + `\frames\` + f.ID + ".jpg"
-		want := fmt.Sprintf("%s\nOSD (0,1000) maxTags=0 visualLog=false\n%s\n1. %d×%d 游標未知 %dms %dB SHA256 %s\n%s",
-			header, p.Prompt, f.Width, f.Height, f.Pressed, f.Bytes, f.SHA, path)
-		if msg != want {
+		if msg != header {
 			t.Errorf("unexpected F9 text (steer=%t): %q", steer, msg)
 		}
 	}
@@ -253,7 +250,7 @@ func TestSteeringSupersedesOlderAnswerInSameTurn(t *testing.T) {
 	next := h.capture(1)
 	check(t, h.step())
 	h.take("accepted", next)
-	if len(h.d.inputs) != 2 || !strings.Contains(h.d.inputs[1].Text, " · steer\n") {
+	if len(h.d.inputs) != 2 || !strings.Contains(h.d.inputs[1].Text, " · steer") {
 		t.Fatal("not steering")
 	}
 	h.d.view(next.Frames[0].ID)

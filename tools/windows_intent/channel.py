@@ -2,6 +2,7 @@
 
 from pathlib import Path, PureWindowsPath
 import hashlib
+import json
 import os
 import re
 import sys
@@ -100,7 +101,29 @@ def status(channel):
     return data
 
 
-def batch_access(channel, bid, *, followup=False):
+def frame_digest(batch):
+    # Match Go intent.Frame field order independently of index formatting.
+    keys = (
+        "id",
+        "pressedMs",
+        "observedMs",
+        "cursor",
+        "width",
+        "height",
+        "bytes",
+        "sha256",
+    )
+    frames = []
+    for frame in batch["frames"]:
+        row = {key: frame[key] for key in keys}
+        if row["cursor"] is not None:
+            row["cursor"] = {k: row["cursor"][k] for k in ("x", "y")}
+        frames.append(row)
+    encoded = json.dumps(frames, separators=(",", ":")).encode()
+    return hashlib.sha256(batch["rule"]["id"].encode() + b"\0" + encoded).hexdigest()
+
+
+def batch_access(channel, bid, *, followup=False, latest=False):
     """Read the exact sent batch. The account and binding remain on Windows."""
     thread = os.environ.get("CODEX_THREAD_ID", "")
     require(ID.fullmatch(bid) and UUID.fullmatch(thread), "invalid_f9_destination")
@@ -135,15 +158,17 @@ def batch_access(channel, bid, *, followup=False):
         and 0 < len(b["frames"]) <= 90,
         "invalid_batch",
     )
-    if followup:
+    if "framesHash" in r:
+        require(r["framesHash"] == frame_digest(b), "changed_frame_manifest")
+    if followup or latest:
         require(
             r["state"] == "answering"
-            and r["visualLog"] is True
+            and (not followup or r["visualLog"] is True)
             and health["last"]["batch"] == bid
             and health["last"]["state"] == "ready"
             and queue["states"].get(bid) == "answering"
             and queue["index"] == index["revision"],
-            "inactive_followup",
+            "inactive_followup" if followup else "inactive_task",
         )
     return r, b
 

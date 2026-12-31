@@ -17,27 +17,29 @@ import (
 // write-ahead record for the single permitted network submission. Never
 // reconstruct either from the state of a conversation alone.
 type receipt struct {
-	Batch      string `json:"batch"`
-	Binding    string `json:"binding"`
-	Route      string `json:"route"`
-	ThreadHash string `json:"threadHash"`
-	ClientID   string `json:"clientId"`
-	Digest     string `json:"digest"`
-	Expected   string `json:"expectedTurnId,omitempty"`
-	Turn       string `json:"turnId,omitempty"`
-	State      string `json:"state"`
-	Created    int64  `json:"createdMs"`
-	Sent       int64  `json:"sentMs,omitempty"`
-	VisualLog  bool   `json:"visualLog"`
-	Sequence   uint32 `json:"sequence,omitempty"`
-	Stage      string `json:"stage,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-	LastUpdate string `json:"lastUpdate,omitempty"`
-	Viewed     int    `json:"viewed,omitempty"`
-	View       string `json:"view,omitempty"`
-	Anchor     string `json:"anchor,omitempty"`
-	From       int64  `json:"fromMs,omitempty"`
-	Until      int64  `json:"untilMs,omitempty"`
+	FramesHash string         `json:"framesHash,omitempty"`
+	OSD        *DisplayPolicy `json:"osd,omitempty"`
+	Batch      string         `json:"batch"`
+	Binding    string         `json:"binding"`
+	Route      string         `json:"route"`
+	ThreadHash string         `json:"threadHash"`
+	ClientID   string         `json:"clientId"`
+	Digest     string         `json:"digest"`
+	Expected   string         `json:"expectedTurnId,omitempty"`
+	Turn       string         `json:"turnId,omitempty"`
+	State      string         `json:"state"`
+	Created    int64          `json:"createdMs"`
+	Sent       int64          `json:"sentMs,omitempty"`
+	VisualLog  bool           `json:"visualLog"`
+	Sequence   uint32         `json:"sequence,omitempty"`
+	Stage      string         `json:"stage,omitempty"`
+	Reason     string         `json:"reason,omitempty"`
+	LastUpdate string         `json:"lastUpdate,omitempty"`
+	Viewed     int            `json:"viewed,omitempty"`
+	View       string         `json:"view,omitempty"`
+	Anchor     string         `json:"anchor,omitempty"`
+	From       int64          `json:"fromMs,omitempty"`
+	Until      int64          `json:"untilMs,omitempty"`
 }
 
 func (s *Store) marker(id, state string) string { return filepath.Join(s.dir, "queue", id+"."+state) }
@@ -77,7 +79,7 @@ func (f *forwarder) load(b Batch) (receipt, error) {
 	var r receipt
 	if rulefs.ReadJSON(f.store.record(b.ID), 8192, &r) != nil || r.Batch != b.ID || r.Binding != b.Binding ||
 		r.Route != b.Route || r.ThreadHash != hash([]byte(f.binding.Thread)) || !codexremote.ValidUUID(r.ClientID) ||
-		len(r.Digest) != 64 || r.Created <= 0 || r.Viewed < 0 || r.Viewed > len(b.Frames) ||
+		(r.FramesHash != "" && r.FramesHash != frameDigest(b)) || len(r.Digest) != 64 || r.Created <= 0 || r.Viewed < 0 || r.Viewed > len(b.Frames) ||
 		(r.Expected != "" && !codexremote.ValidUUID(r.Expected)) || (r.Turn != "" && (!codexremote.ValidUUID(r.Turn) || (r.Expected != "" && r.Expected != r.Turn))) {
 		return receipt{}, codexremote.Code("invalid_delivery_receipt")
 	}
@@ -141,7 +143,7 @@ func (f *forwarder) submit(ctx context.Context, b Batch, p Profile) error {
 		return err
 	}
 	r := receipt{Batch: b.ID, Binding: b.Binding, Route: b.Route, ThreadHash: hash([]byte(f.binding.Thread)), ClientID: codexremote.NewID(), State: dispatching,
-		Digest: hash([]byte(text)), Expected: expected, Created: time.Now().UnixMilli(), VisualLog: p.VisualLog}
+		FramesHash: frameDigest(b), OSD: &p.OSD, Digest: hash([]byte(text)), Expected: expected, Created: time.Now().UnixMilli(), VisualLog: p.VisualLog}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

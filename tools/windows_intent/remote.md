@@ -57,7 +57,7 @@ The executable, `instance.lock` and `intent.log` reside in `%LOCALAPPDATA%\Windo
 
 | Relative path | Contents |
 | --- | --- |
-| `profile.json` | Reviewed executable paths, routes, prompts, OSD preferences and Visual Log permissions. No remote credentials or thread selector. |
+| `profile.json` | Reviewed executable paths, routes, legacy binding fields, OSD preferences and Visual Log permissions. No remote credentials or thread selector. |
 | `controller.dpapi` | Protected controller record. Only the local Windows user manages it. |
 | `frames/<id>.jpg` and `index.json` | Immutable JPEGs and ordered metadata. At most 90 retained key images. |
 | `queue/<batch>.<state>` and `queue.json` | Authoritative rename markers and a published inspection snapshot. |
@@ -65,7 +65,8 @@ The executable, `instance.lock` and `intent.log` reside in `%LOCALAPPDATA%\Windo
 | `status.json` | Listener PID, update time, registration, latest capture, queue counts, Remote status and local presentation. |
 | `watch/` | Optional finite observation manifest and recent follow-up references scoped to one batch. |
 
-Remote carries one text item. Its header has `[F9 <batch>] $use-windows-intent-f9`, the executable, the frame count and an optional `steer` flag. Then come the OSD position, maximum mark count, Visual Log permission and the approved question. Each frame has dimensions, cursor pixels or `未知`, Unix time in milliseconds, byte count, SHA-256 and an absolute PC path. The [answering skill](../../.agents/skills/use-windows-intent-f9/SKILL.md) supplies the reading procedure and the reply grammar. The skill name is plain text. The Windows process still enforces its own policy and verifies the full submitted text against its receipt.
+Remote carries only `[F9 <batch>] $use-windows-intent-f9` with optional ` · steer`. Windows checks the submitted text against its receipt. The Harness retrieves display limits and Visual Log permission from the receipt, and the executable, cursor, timestamps and ordered frames from the verified index over SFTP. The receipt binds the executable and frame order with SHA-256 over the UTF-8 Rule ID, a zero byte and the compact Go JSON frame array. Legacy messages require explicit ordered path and SHA-256 pairs. No profile question or agreement is embedded in compact messages.
+
 
 PC paths may expose a Windows user name. Once Desktop reads the files, their content can enter that conversation through the image viewer. Restrict access to PC files, Desktop history, tool output and downloaded copies accordingly. The [one-shot reader](read_frames.py) uses the configured SFTP client and an isolated `.scratch/windows-intent/view-…` directory per read. On failure it removes the incomplete download. It leaves successful files for Desktop to open.
 
