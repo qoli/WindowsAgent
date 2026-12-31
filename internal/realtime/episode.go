@@ -133,7 +133,7 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 		return ErrFrame
 	}
 	scope := e.config.Scope
-	if !scope.permitPointer(t.Decision, t.Point, g.Width, g.Height) && !scope.permitKeyboard(t.Decision) {
+	if !scope.permitProposal(t.Proposal, g.Width, g.Height) && !scope.permitKeyboard(t.Decision) {
 		return e.veto(t, ErrVeto)
 	}
 	// The decision image supplies identity only. Refresh after preflight
@@ -188,7 +188,7 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	// decision owner only awaits the receipt while this callback runs.
 	before := func(c Call) error {
 		latest := fresh
-		if t.Op.Pointer() && targetChanged(t.Sample, latest, t.Point) {
+		if t.Op.Pointer() && (targetChanged(t.Sample, latest, t.Point) || t.Op == Drag && targetChanged(t.Sample, latest, t.To)) {
 			if err := e.log.Record("target.changed", map[string]any{"proposal": t.ID, "frame": reference(latest.Header)}); err != nil {
 				return err
 			}
@@ -291,7 +291,7 @@ func (e *episode) run(ctx context.Context) error {
 			case Wait:
 				e.result.Waits++
 				err = e.session.Wait(t.ID)
-			case Click, Right, ModClick, Press, Chord, Hold, Text:
+			case Click, Right, ModClick, Drag, Press, Chord, Hold, Text:
 				err = e.issue(ctx, t)
 			default:
 				return ErrOutput

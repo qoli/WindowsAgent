@@ -36,6 +36,7 @@ type Operation string
 
 const (
 	Click    Operation = "CLICK"
+	Drag     Operation = "DRAG"
 	Right    Operation = "RIGHT"
 	ModClick Operation = "MODCLICK"
 	Press    Operation = "PRESS"
@@ -47,7 +48,7 @@ const (
 	Handoff  Operation = "HANDOFF"
 )
 
-func (o Operation) Pointer() bool  { return o == Click || o == Right || o == ModClick }
+func (o Operation) Pointer() bool  { return o == Drag || o == Click || o == Right || o == ModClick }
 func (o Operation) Keyboard() bool { return o == Press || o == Chord || o == Hold || o == Text }
 func (o Operation) input() bool    { return o.Pointer() || o.Keyboard() }
 
@@ -63,9 +64,17 @@ type Point struct {
 	Y int `json:"y"`
 }
 
+func (o Operation) destination(p Point) *Point {
+	if o == Drag {
+		return &p
+	}
+	return nil
+}
+
 type Decision struct {
-	Op     Operation `json:"op"`
-	Target string    `json:"target,omitempty"`
+	Destination string    `json:"destination,omitempty"`
+	Op          Operation `json:"op"`
+	Target      string    `json:"target,omitempty"`
 	ModifiedInput
 	KeyInput
 }
@@ -93,6 +102,14 @@ func parseDecision(text string) (Decision, error) {
 	d := Decision{Op: Operation(op)}
 	if d.Op == ModClick {
 		if d.ModifiedInput, what, ok = parseModifiedClick(what); !ok {
+			return Decision{}, ErrOutput
+		}
+	}
+	if d.Op == Drag {
+		var end string
+		what, end, ok = strings.Cut(what, "|")
+		d.Destination = strings.TrimSpace(end)
+		if !ok || d.Destination == "" || strings.Contains(end, "|") {
 			return Decision{}, ErrOutput
 		}
 	}

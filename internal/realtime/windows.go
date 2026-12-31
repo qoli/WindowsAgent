@@ -300,7 +300,7 @@ func decodePointer(b []byte, h evidencepull.Header, req pointeraction.DirectClic
 	var out pointeraction.DirectClickResult
 	if !present(b, "screenX", "screenY") || json.Unmarshal(b, &out) != nil || out.SchemaVersion != 1 || out.Foreground != req.ExpectedForeground || out.Operation != req.Operation ||
 		out.CoordinateSpace != "native-primary-screen" || out.ScreenWidth != h.Width || out.ScreenHeight != h.Height ||
-		out.ScreenX < 0 || out.ScreenX >= h.Width || out.ScreenY < 0 || out.ScreenY >= h.Height || out.HoldMS != int64(req.HoldMS) {
+		out.ScreenX < 0 || out.ScreenX >= h.Width || out.ScreenY < 0 || out.ScreenY >= h.Height || out.HoldMS != int64(req.HoldMS) || out.DurationMS != req.DurationMS {
 		return out, ErrReceipt
 	}
 	state := req.Operation == windowsinput.PointerStateOperation
@@ -322,13 +322,17 @@ func decodePointer(b []byte, h evidencepull.Header, req pointeraction.DirectClic
 				return out, ErrReceipt
 			}
 		}
-		if out.Backend != "sendinput-pointer" || out.Button != button || out.ScreenX != *req.X || out.ScreenY != *req.Y {
+		x, y := req.X, req.Y
+		if req.Operation == windowsinput.PointerDragOperation {
+			x, y = req.ToX, req.ToY
+		}
+		if x == nil || y == nil || out.Backend != "sendinput-pointer" || out.Button != button || out.ScreenX != *x || out.ScreenY != *y {
 			return out, ErrReceipt
 		}
 	}
 	obs := out.Observed
 	if obs == nil {
-		if state || req.Operation == windowsinput.PointerRightClickOperation || req.Chord != nil {
+		if state || req.Operation == windowsinput.PointerDragOperation || req.Operation == windowsinput.PointerRightClickOperation || req.Chord != nil {
 			return out, ErrReceipt
 		}
 		return out, nil
@@ -367,7 +371,7 @@ func (w *Windows) Preflight(ctx context.Context, h evidencepull.Header, op Opera
 
 func (w *Windows) Dispatch(ctx context.Context, h evidencepull.Header, c Call, accepted func(Submission) error) (Receipt, error) {
 	if c.Protocol != ToolProtocol || c.ID == "" || !c.Op.input() || h.Source == nil || c.Guard != reference(h) || accepted == nil ||
-		c.Op != ModClick && c.ModifiedInput != (ModifiedInput{}) {
+		c.Op != Drag && c.To != (Point{}) || c.Op != ModClick && c.ModifiedInput != (ModifiedInput{}) {
 		return Receipt{}, ErrReceipt
 	}
 	var sub Submission
@@ -390,6 +394,11 @@ func (w *Windows) Dispatch(ctx context.Context, h evidencepull.Header, c Call, a
 		switch c.Op {
 		case Click:
 			req.Operation = pointeraction.OperationClickScreen
+		case Drag:
+			req.Operation = windowsinput.PointerDragOperation
+			req.HoldMS = 0
+			req.ToX, req.ToY = &c.To.X, &c.To.Y
+			req.DurationMS = 275 // Match the original single-gesture experiment.
 		case Right:
 			req.Operation = windowsinput.PointerRightClickOperation
 		case ModClick:
@@ -405,6 +414,9 @@ func (w *Windows) Dispatch(ctx context.Context, h evidencepull.Header, c Call, a
 			return Receipt{}, err
 		}
 		w.cursor = &c.Point
+		if c.Op == Drag {
+			w.cursor = &c.To
+		}
 	}
 	return Receipt{Submission: sub, State: invocation.StateCompleted}, nil
 }

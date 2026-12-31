@@ -63,12 +63,18 @@ func TestUnmatchedLiteralInputSkipsRuleInventory(t *testing.T) {
 }
 
 func TestWindowsDispatchContract(t *testing.T) {
-	for _, mode := range []string{"CLICK", "RIGHT", "missing-field", "point", "identity", "pressed", "bad-accept", "foreign-id", "wrong-command", "watch-changed", "bad-state", "failure", "cursor", "missing-readback", "malformed", "redirect", "cancel"} {
+	for _, mode := range []string{"CLICK", "RIGHT", "DRAG", "DRAG-origin", "DRAG-duration", "DRAG-down", "DRAG-missing", "missing-field", "point", "identity", "pressed", "bad-accept", "foreign-id", "wrong-command", "watch-changed", "bad-state", "failure", "cursor", "missing-readback", "malformed", "redirect", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			p := fixtureSample(5, 1, make(chan struct{}))
 			c := Call{Protocol: ToolProtocol, ID: "one", Op: Right, Point: Point{0, 220}, Guard: reference(p.Header)}
 			if mode == "CLICK" {
 				c.Op = Click
+			}
+			end, hold := c.Point, uint32(60)
+			if strings.HasPrefix(mode, "DRAG") {
+				c.Op = Drag
+				c.To = Point{650, 0}
+				end, hold = c.To, 0
 			}
 			var posts, polls, stops atomic.Int32
 			w := testWindows(t, func(w http.ResponseWriter, r *http.Request) {
@@ -80,8 +86,11 @@ func TestWindowsDispatchContract(t *testing.T) {
 						v.State = "UNKNOWN"
 					}
 					var q pointeraction.DirectClickRequest
-					if json.NewDecoder(r.Body).Decode(&q) != nil || q.Validate() != nil || q.ExpectedForeground != identity(p.Header) || q.HoldMS != 60 || q.X == nil || *q.X != 0 || q.Y == nil || *q.Y != 220 || (q.Operation == "right-click") != (c.Op == Right) {
+					if json.NewDecoder(r.Body).Decode(&q) != nil || q.Validate() != nil || q.ExpectedForeground != identity(p.Header) || q.HoldMS != hold || q.X == nil || *q.X != 0 || q.Y == nil || *q.Y != 220 || (q.Operation == "right-click") != (c.Op == Right) {
 						t.Error("bad pointer request")
+					}
+					if c.Op == Drag && (q.Operation != "drag" || q.DurationMS != 275 || q.ToX == nil || *q.ToX != end.X || q.ToY == nil || *q.ToY != end.Y) {
+						t.Error("bad drag")
 					}
 					if mode == "redirect" {
 						http.Redirect(w, r, "/bad", 307)
@@ -100,7 +109,21 @@ func TestWindowsDispatchContract(t *testing.T) {
 					}
 					v.State = "COMPLETED"
 					out := pointeraction.DirectClickResult{SchemaVersion: 1, Foreground: identity(p.Header), Operation: "right-click", Button: "RIGHT", Backend: "sendinput-pointer", CoordinateSpace: "native-primary-screen", ScreenX: 0, ScreenY: 220, ScreenWidth: p.Width, ScreenHeight: p.Height, HoldMS: 60, Observed: &windowsinput.PointerState{Y: 220, SampledAt: time.Now()}}
+					if c.Op == Drag {
+						out.Operation, out.Button, out.DurationMS, out.HoldMS = "drag", "LEFT", 275, 0
+						out.ScreenX, out.ScreenY = end.X, end.Y
+						out.Observed.X, out.Observed.Y = end.X, end.Y
+					}
 					switch mode {
+					case "DRAG-origin":
+						out.ScreenX, out.ScreenY = c.Point.X, c.Point.Y
+						out.Observed.X, out.Observed.Y = c.Point.X, c.Point.Y
+					case "DRAG-duration":
+						out.DurationMS++
+					case "DRAG-down":
+						out.Observed.LeftDown = true
+					case "DRAG-missing":
+						out.Observed = nil
 					case "CLICK":
 						out.Operation = "click"
 						out.Button = "LEFT"
@@ -158,8 +181,8 @@ func TestWindowsDispatchContract(t *testing.T) {
 			if posts.Load() != 1 {
 				t.Fatalf("input sent %d times", posts.Load())
 			}
-			if mode == "CLICK" || mode == "RIGHT" {
-				if err != nil || accepted != 1 || result.Call != c || result.Invocation != "act_fixture" || result.State != "COMPLETED" || w.cursor == nil || *w.cursor != c.Point {
+			if mode == "CLICK" || mode == "RIGHT" || mode == "DRAG" {
+				if err != nil || accepted != 1 || result.Call != c || result.Invocation != "act_fixture" || result.State != "COMPLETED" || w.cursor == nil || *w.cursor != end {
 					t.Fatalf("missing receipt %+v %v", result, err)
 				}
 			} else if err == nil {

@@ -190,10 +190,10 @@ by a model-selected Backspace and a verified correction can succeed. A
 matching action on a recorded frame cannot establish recovery. Keep cold
 start, first question, same-frame branches and fresh proof timings separate.
 
-The Go CLI supports ordinary and modified left and right clicks, physical key presses, ordered
+The Go CLI supports ordinary and modified left and right clicks, single left-button drags, physical key presses, ordered
 chords, time-bounded holds, Unicode text, waiting, completion and handoff.
 See the [operation grammar and grants](../../cmd/realtime-action/README.md#explicit-input-authorization).
-Dragging, cross-turn key leases and persistent task memory remain open.
+Cross-turn key leases and persistent task memory remain open.
 Only a new Qwen4 decision can repeat an input. The guide owns retry strategy.
 The CLI supports optional operation grants and caller budgets. With input
 enabled, an omitted scope covers the visible desktop. Pixel bounds cannot

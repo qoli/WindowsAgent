@@ -66,14 +66,16 @@ type Proposal struct {
 	Decision
 	// Point is used only for pointer operations.
 	Point Point `json:"point"`
+	To    Point `json:"to"`
 }
 
 func (p Proposal) trace(reason string) any {
 	return struct {
 		Proposal
 		Point  *Point `json:"point,omitempty"`
+		To     *Point `json:"to,omitempty"`
 		Reason string `json:"reason"`
-	}{p, p.Op.point(p.Point), reason}
+	}{p, p.Op.point(p.Point), p.Op.destination(p.To), reason}
 }
 
 // TokenBudget records the request even when no valid answer was returned.
@@ -93,6 +95,7 @@ type TokenBudget struct {
 
 type Turn struct {
 	InspectionSkipped string        `json:"inspectionSkipped,omitempty"`
+	CoarseTo          *Point        `json:"coarseTo,omitempty"`
 	Coarse            *Point        `json:"coarse,omitempty"`
 	Inspects          string        `json:"inspects,omitempty"`
 	Budgets           []TokenBudget `json:"tokenBudgets,omitempty"`
@@ -108,7 +111,8 @@ func (t Turn) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		plain
 		Point *Point `json:"point,omitempty"`
-	}{plain(t), t.Op.point(t.Point)})
+		To    *Point `json:"to,omitempty"`
+	}{plain(t), t.Op.point(t.Point), t.Op.destination(t.To)})
 }
 
 // A boundary may veto further work, never supply a model answer. The
@@ -302,7 +306,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	if prev := s.effect; prev != nil {
 		t.Inspects = prev.id
 		r := detailRect(prev.point, p.Width, p.Height)
-		inspection, err = ask(Inspect, inspectPrompt(prev.target), &r)
+		inspection, err = ask(Inspect, prev.prompt, &r)
 		if err != nil {
 			return t, err
 		}
@@ -317,7 +321,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		return t, err
 	}
 	if inspection != "" {
-		t.Reading += "\nFresh magnified view at last click (local evidence only, check against the full screen before acting): " + inspection
+		t.Reading += "\nFresh magnified view at last pointer endpoint (local evidence only, check against the full screen before acting): " + inspection
 	}
 	prompt, err := s.decisionPrompt(t.Reading)
 	if err != nil {
@@ -345,31 +349,45 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		return t, err
 	}
 	if t.Op.Pointer() {
-		coords, e := ask(Locate, locatePrompt(t.Target), nil)
-		if e != nil {
-			return t, e
+		// Locate both endpoints before switching the pinned image to any detail crop.
+		type endpoint struct {
+			target string
+			point  *Point
+			coarse **Point
 		}
-		if t.Point, err = parsePoint(coords, p.Width, p.Height); err != nil {
-			return t, err
+		ends := []endpoint{{t.Target, &t.Point, &t.Coarse}}
+		if t.Op == Drag {
+			ends = append(ends, endpoint{t.Destination, &t.To, &t.CoarseTo})
 		}
-		if err = boundary(Locate); err != nil {
-			return t, err
+		for _, end := range ends {
+			coords, e := ask(Locate, locatePrompt(end.target), nil)
+			if e != nil {
+				return t, e
+			}
+			if *end.point, err = parsePoint(coords, p.Width, p.Height); err != nil {
+				return t, err
+			}
+			if err = boundary(Locate); err != nil {
+				return t, err
+			}
 		}
 		if s.detail {
-			coarse := t.Point
-			t.Coarse = &coarse
-			r := detailRect(coarse, p.Width, p.Height)
-			refined, e := ask(Refine, locatePrompt(t.Target), &r)
-			if e != nil {
-				return t, e
-			}
-			local, e := parsePoint(refined, r.Dx(), r.Dy())
-			if e != nil {
-				return t, e
-			}
-			t.Point = Point{local.X + r.Min.X, local.Y + r.Min.Y}
-			if err = boundary(Refine); err != nil {
-				return t, err
+			for _, end := range ends {
+				coarse := *end.point
+				*end.coarse = &coarse
+				r := detailRect(coarse, p.Width, p.Height)
+				refined, e := ask(Refine, locatePrompt(end.target), &r)
+				if e != nil {
+					return t, e
+				}
+				local, e := parsePoint(refined, r.Dx(), r.Dy())
+				if e != nil {
+					return t, e
+				}
+				*end.point = Point{local.X + r.Min.X, local.Y + r.Min.Y}
+				if err = boundary(Refine); err != nil {
+					return t, err
+				}
 			}
 		}
 	}
@@ -393,7 +411,13 @@ func (s *Session) expect(id string) error {
 func (s *Session) archive(entries []memory) {
 	for _, m := range entries {
 		if m.Receipt == acknowledged {
-			s.priorInputs = append(s.priorInputs, fmt.Sprintf("%s: %s %s", m.Read, m.summary(), m.Target))
+			action := m.summary()
+			if m.Op == Drag {
+				action = "DRAG " + m.Target + " | " + m.Destination
+			} else if m.Target != "" {
+				action += " " + m.Target
+			}
+			s.priorInputs = append(s.priorInputs, m.Read+": "+action)
 		}
 	}
 }
@@ -405,7 +429,12 @@ func (s *Session) note(t Turn, status string) {
 	if status == acknowledged {
 		s.strategy.record(d, t.Point)
 		if s.detail && d.Op.Pointer() {
-			s.effect = &pointerEffect{t.ID, d.Target, t.Point, t.Sample.Width, t.Sample.Height, t.Sample.Source.Monitor}
+			point, prompt := t.Point, inspectPrompt(d.Target)
+			if d.Op == Drag {
+				point = t.To
+				prompt = fmt.Sprintf("Inspect this fresh crop at the drop point after dragging %q to %q. Describe what is visible there or say unclear. Do not assume the drop succeeded.", d.Target, d.Destination)
+			}
+			s.effect = &pointerEffect{t.ID, prompt, point, t.Sample.Width, t.Sample.Height, t.Sample.Source.Monitor}
 		}
 	}
 }
@@ -511,7 +540,7 @@ func (s *Session) Verify(ctx context.Context, id string) (qwen4.Result, error) {
 
 // Retain only the delivered target, never the previous image or its proposal.
 type pointerEffect struct {
-	id, target    string
+	id, prompt    string
 	point         Point
 	width, height int
 	monitor       string

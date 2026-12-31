@@ -34,7 +34,7 @@ func (r Rect) valid() bool { return r.Left >= 0 && r.Top >= 0 && r.Right > r.Lef
 // DesktopScope exposes the existing literal input adapters to an explicitly
 // input-enabled guide. A supplied scope never inherits these permissions.
 func DesktopScope() Scope {
-	return Scope{Desktop: true, FullScreen: true, Operations: []Operation{Click, Right, ModClick, Press, Chord, Hold, Text}}
+	return Scope{Desktop: true, FullScreen: true, Operations: []Operation{Click, Right, ModClick, Drag, Press, Chord, Hold, Text}}
 }
 
 type Scope struct {
@@ -112,4 +112,9 @@ func inputBinding(h evidencepull.Header) error {
 		return ErrDisplay
 	}
 	return nil
+}
+
+// A straight drag stays inside the rectangular grant when both endpoints do.
+func (s Scope) permitProposal(p Proposal, w, h int) bool {
+	return s.permitPointer(p.Decision, p.Point, w, h) && (p.Op != Drag || p.Point != p.To && s.permit(Drag, p.To, w, h))
 }

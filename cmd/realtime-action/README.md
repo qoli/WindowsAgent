@@ -115,7 +115,11 @@ screen edges and shrinks on smaller displays. The worker scales it to its
 configured vision size. Only the remapped result goes through the existing
 scope and fresh dispatch checks. An invalid answer discards the proposal.
 
-On the next eligible frame after a completed click, `inspect` asks Qwen4
+For DRAG, locate both endpoints on the same full frame before refining each
+in its own crop. After dispatch the local inspection covers the drop point.
+Use the full screen to check the source as well.
+
+On the next eligible frame after a completed pointer gesture, `inspect` asks Qwen4
 about the visible effect near the dispatched point. The full-screen read
 is separate. The decision sees both observations and judges progress.
 No region is carried into a different foreground epoch or display geometry.
@@ -155,7 +159,7 @@ scope in place of the read-only scope.
 
 ```json
 {
-  "operations": ["CLICK", "RIGHT", "MODCLICK", "PRESS", "CHORD", "HOLD", "TEXT"],
+  "operations": ["CLICK", "RIGHT", "MODCLICK", "DRAG", "PRESS", "CHORD", "HOLD", "TEXT"],
   "region": {"left": 740, "top": 512, "right": 1820, "bottom": 928},
   "modifiedClicks": [
     {"button": "LEFT", "keys": ["Key_LeftShift"]},
@@ -176,6 +180,7 @@ are independent examples for that scope.
 | Model reply | Authorized effect |
 | --- | --- |
 | `CLICK Start` or `RIGHT Start` | Locate a target and click it within the pointer grant |
+| `DRAG blue tile \| empty slot` | Locate both endpoints and drag once with the left button |
 | `MODCLICK LEFT Key_LeftShift blue item` | Locate the item and hold the named key through one left click |
 | `MODCLICK RIGHT Key_LeftControl+Key_LeftShift blue item` | Hold both keys in order through one right click, then release them in reverse |
 | `PRESS Key_Backspace` | Tap one named key for 60 ms |
@@ -194,6 +199,10 @@ are independent examples for that scope.
   `HOLD 800 Key_LeftShift Key_W`, add
   `{"keys":["Key_LeftShift","Key_W"],"maxMs":800}` to `holds`.
   The model cannot hold a key across decisions. The host owns release.
+- `DRAG source | destination` uses two independently recognizable descriptions.
+  An explicit scope must grant `DRAG` and cover both points. One 275 ms gesture
+  consumes one action. The receipt checks the released buttons and final cursor
+  position. Verify the actual drop on a new frame.
 - In an explicit scope `MODCLICK` requires a pointer region or authorized full screen and its
   own `modifiedClicks` list. Each entry grants exactly one button and one
   ordered list of 1–8 distinct physical modifiers. Use `LEFT` or `RIGHT`
@@ -268,7 +277,7 @@ is recorded in the journal.
 The terminal JSON line summarizes `assessment.json`. Require a zero exit
 status and `accepted=true`. A `proof_contradicted` or `proof_unknown` result, a handoff,
 a budget stop, or a failed cleanup cannot pass. The Harness does not release
-the PC recording itself. Dragging and cross-turn key holds are unavailable.
+the PC recording itself. Cross-turn key holds are unavailable.
 
 ### Token budget observations
 
