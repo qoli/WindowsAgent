@@ -195,6 +195,7 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 
 	// Keep reading throughout disk writes, preflight and dispatch. The
 	// decision owner only awaits the receipt while this callback runs.
+	moved := false
 	before := func(c Call) error {
 		latest, err := e.stream.Latest(ctx, fresh.Sequence-1)
 		if err != nil {
@@ -207,6 +208,7 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 			return err
 		}
 		if t.Op.Pointer() && targetChanged(t.Sample, latest, t.Point) {
+			moved = true
 			if err = e.log.Record("target.changed", map[string]any{"proposal": t.ID, "frame": reference(latest.Header)}); err != nil {
 				return err
 			}
@@ -232,6 +234,10 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 		return err
 	}
 	receipt, err := e.session.Receive()
+	if moved && err == ErrSuperseded {
+		// Receive joined the pre-write check. The click never entered Dispatch.
+		e.session.note(t, vetoed+": click area changed. Reassess on this new image.")
+	}
 	if receipt.Invocation != "" {
 		e.result.Receipts++
 		e.previous = receipt.Call

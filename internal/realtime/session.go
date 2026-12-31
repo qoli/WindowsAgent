@@ -307,9 +307,7 @@ func (s *Session) archive(entries []memory) {
 
 const historyLimit = 4
 
-func (s *Session) remember(status string) error {
-	t := s.pending
-	s.pending = nil
+func (s *Session) note(t Turn, status string) {
 	d := t.Decision
 	d.Text = ""
 	s.history = append(s.history, memory{t.Reading, d, status})
@@ -317,6 +315,10 @@ func (s *Session) remember(status string) error {
 		s.archive(s.history[:1])
 		s.history = s.history[1:]
 	}
+}
+func (s *Session) remember(status string) error {
+	s.note(*s.pending, status)
+	s.pending = nil
 	if err := s.stream.Barrier(); err != nil {
 		s.terminal = true
 		return err

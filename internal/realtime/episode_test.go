@@ -396,3 +396,11 @@ func TestAdjacentDifferentControls(t *testing.T) {
 		t.Fatal(err, e.result)
 	}
 }
+
+func TestTargetMotionFeedbackWithoutDispatch(t *testing.T) {
+	e, f, h := episodeFixture(t, "menu", "CLICK first", "500,500", "new", "HANDOFF")
+	f.guardChange = true
+	if err := e.run(context.Background()); err != nil || h.calls != 0 || !strings.Contains(f.prompts[4], "click area changed") {
+		t.Fatal(err, e.result)
+	}
+}
