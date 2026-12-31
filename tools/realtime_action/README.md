@@ -11,7 +11,7 @@ The [Python CLI](streaming/README.md) is a separate experiment.
 1. Use the [guide authoring skill](../../.agents/skills/realtime-action-guide-authoring/SKILL.md).
    Astra writes one fixed guide and a separate visible completion condition.
    If planning depends on the initial screen, use a read-only Qwen4 report.
-2. The Harness binds the starting foreground and any authorized transitions.
+2. The episode follows the visible primary screen across processes.
    The CLI defaults to zero input. An authorized interactive run requires
    `--enable-input`, allowed operations, an action budget and the applicable
    [pointer region or keyboard grants](../../cmd/realtime-action/README.md#explicit-input-authorization).

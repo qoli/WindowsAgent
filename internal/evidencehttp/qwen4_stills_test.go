@@ -74,7 +74,7 @@ func TestNativeReadOnlyStillPair(t *testing.T) {
 	defer j.Close()
 	cfg := realtime.Config{
 		Task:   task,
-		Scope:  realtime.Scope{Foregrounds: []realtime.Target{{Executable: "Test.exe", PID: 91}}},
+		Scope:  realtime.Scope{},
 		Limits: realtime.Limits{Decisions: 1, Repeat: 1, Seconds: 120, MaxAgeMS: 5000},
 	}
 	connected := make(chan int, 1)

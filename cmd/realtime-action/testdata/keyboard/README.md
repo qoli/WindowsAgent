@@ -16,10 +16,9 @@ Use a private output directory outside the checkout.
 2. Use the maintained capture helper. Require the correct title, foreground
    child PID and executable path, an unmatched Rule and a 2560×1440 primary
    screen. Abort if the desktop is busy or any identity is ambiguous.
-3. Copy just that case to a private episode document and add one entry to
-   `scope.foregrounds` using the captured executable, PID and path.
-   The case files deliberately omit this required binding. Never authorize
-   PowerShell in general. Use the [Go check and run commands](../../README.md#check-and-attach)
+3. Copy just that case to a private episode document. The input grants
+   follow the visible desktop, so keep the panel isolated during testing.
+   Use the [Go check and run commands](../../README.md#check-and-attach)
    with a finite Evidence recording and the same selected model profile.
    Enable input only for a case with a positive action budget.
 4. For `cancel`, create `STOP` in the episode directory while the accepted

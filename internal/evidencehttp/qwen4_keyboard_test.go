@@ -81,7 +81,7 @@ If exactly 97, DONE. A lone 0 is empty. For empty or a correct prefix, PRESS onl
 A nonzero number must start with 9. If it does not start with 9, or has a wrong or extra digit, remove the last digit first using PRESS Key_Backspace. Never append to a wrong number.`,
 			Condition: "The white Calculator number display shows exactly 97.",
 		},
-		Scope: realtime.Scope{Foregrounds: []realtime.Target{{Executable: "Test.exe", PID: 91}}, Operations: []realtime.Operation{realtime.Press},
+		Scope: realtime.Scope{Operations: []realtime.Operation{realtime.Press},
 			Keyboard: &realtime.KeyboardScope{Keys: []string{"Key_7", "Key_9", "Key_Backspace"}}},
 		Limits: realtime.Limits{Actions: 4, Decisions: 8, Repeat: 1, Seconds: 50, MaxAgeMS: 1700},
 	}

@@ -425,11 +425,11 @@ func TestProofDistinguishesMissingEvidenceFromContradiction(t *testing.T) {
 // A complete round trip can begin and end on identical pixels. The
 // synthetic answers exercise the loop, not the quality of model inference.
 func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
-	e, f, h := episodeFixture(t, "home", "CLICK exit", "500,500", "launcher", "CLICK launch", "500,500", "sign-in", "PRESS Key_Enter", "loading", "WAIT", "home", "DONE")
-	e.config.Scope.Foregrounds[0].PID = 0
-	e.config.Scope.Operations = append(e.config.Scope.Operations, Press)
-	e.config.Scope.Keyboard = &KeyboardScope{Keys: []string{"Key_Enter"}}
+	e, f, h := episodeFixture(t, "home", "CLICK exit", "500,500", "unrelated window", "CHORD Key_LeftAlt Key_Tab", "task view", "CLICK launcher window", "500,500", "launcher", "CLICK launch", "500,500", "sign-in", "PRESS Key_Enter", "loading", "WAIT", "home", "DONE")
+	e.config.Scope.Operations = append(e.config.Scope.Operations, Press, Chord)
+	e.config.Scope.Keyboard = &KeyboardScope{Keys: []string{"Key_Enter"}, Chords: [][]string{{"Key_LeftAlt", "Key_Tab"}}}
 	e.config.Task = Task{Goal: "Relaunch", Guide: "Read screen.\nExit, launch and sign in.", Condition: "Home visible."}
+	e.config.Limits.Actions = 5
 	e.session.task = e.config.Task
 	if err := e.config.Validate(); err != nil {
 		t.Fatal(err)
@@ -438,21 +438,22 @@ func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
 	f.identity = func(p *evidencereader.Sample) {
 		switch f.barriers {
 		case 0:
-		case 1:
-			p.ForegroundExecutable, p.ForegroundPath, p.Source.PID = "Other.exe", "C:\\Other.exe", 88
+		case 1, 2, 3:
+			name := []string{"", "Unexpected.exe", "Shell.exe", "Launcher.exe"}[f.barriers]
+			p.ForegroundExecutable, p.ForegroundPath, p.Source.PID = name, "C:\\"+name, uint32(88+f.barriers)
 		default:
 			p.Source.PID = 101
-			p.Source.Epoch = 3
+			p.Source.Epoch = 5
 		}
 		if err := b.observe(p.Header); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := e.run(context.Background()); err != nil || e.result.End != "model_done" || e.result.Receipts != 3 || h.calls != 3 || e.result.Decisions != 5 || e.result.Proof.Verdict != "YES" {
+	if err := e.run(context.Background()); err != nil || e.result.End != "model_done" || e.result.Receipts != 5 || h.calls != 5 || e.result.Decisions != 7 || e.result.Proof.Verdict != "YES" {
 		t.Fatal(err, e.result)
 	}
 	policy := f.prompts[len(f.prompts)-1]
-	for _, want := range []string{"CLICK exit", "CLICK launch", "Key_Enter", "Relaunch"} {
+	for _, want := range []string{"CLICK exit", "Key_Tab", "CLICK launcher window", "CLICK launch", "Key_Enter", "Relaunch"} {
 		if !strings.Contains(policy, want) {
 			t.Fatal(policy)
 		}

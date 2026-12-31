@@ -12,8 +12,7 @@ import (
 func keysConfig() Config {
 	c := fixtureConfig()
 	c.Scope = Scope{
-		Foregrounds: c.Scope.Foregrounds,
-		Operations:  []Operation{Press, Chord, Hold, Text},
+		Operations: []Operation{Press, Chord, Hold, Text},
 		Keyboard: &KeyboardScope{
 			Keys:         []string{"Key_9", "Key_7", "Key_Backspace"},
 			Chords:       [][]string{{"Key_LeftControl", "Key_A"}},

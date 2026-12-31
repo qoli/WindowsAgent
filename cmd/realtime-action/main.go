@@ -31,8 +31,7 @@ func main() {
 }
 
 // The fixed document must round-trip with exactly the supplied fields.
-// This rejects case aliases, nulls, missing rectangle edges, and zero-value
-// identity constraints that would silently become an unrestricted binding.
+// This rejects case aliases, nulls and missing rectangle edges.
 func exactDocument(data []byte, c realtime.Config) bool {
 	normalized, err := json.Marshal(c)
 	if err != nil {

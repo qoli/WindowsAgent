@@ -24,9 +24,6 @@ type Feed struct {
 	stats      FeedStats
 }
 
-// ErrSkipBinding suppresses this entire binding until the next transition.
-var ErrSkipBinding = errors.New("EVIDENCE_SKIP_BINDING")
-
 var ErrStopped = errors.New("EVIDENCE_FEED_STOPPED")
 
 // The Header and its pixels are immutable. Invalid closes on a change of
@@ -104,7 +101,6 @@ func (f *Feed) invalidate() {
 func (f *Feed) pump(ctx context.Context, r puller, opt Options, validate ValidateBinding) error {
 	var gen uint64
 	var last evidencepull.Header
-	var skip bool
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -139,9 +135,7 @@ func (f *Feed) pump(ctx context.Context, r puller, opt Options, validate Validat
 				f.mu.Unlock()
 				last = h
 				last.Pixels = nil
-				err := validate(ctx, last)
-				skip = err == ErrSkipBinding
-				if err != nil && !skip {
+				if err := validate(ctx, last); err != nil {
 					return err
 				}
 			}
@@ -158,7 +152,7 @@ func (f *Feed) pump(ctx context.Context, r puller, opt Options, validate Validat
 		case "empty":
 			f.stats.Empty++
 		case "frame":
-			if skip || gen != f.generation {
+			if gen != f.generation {
 				f.stats.Discarded++
 			} else {
 				f.stats.Frames++

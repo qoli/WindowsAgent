@@ -258,13 +258,8 @@ func TestPreflightRefreshRetainsPinButSkipsOutstandingPull(t *testing.T) {
 	}
 }
 
-func TestSkipWholeBindingAndResume(t *testing.T) {
-	ctx, f, p := feedFixture(t, func(_ context.Context, h evidencepull.Header) error {
-		if h.Source.Epoch == 2 {
-			return ErrSkipBinding
-		}
-		return nil
-	})
+func TestPublishIntermediateForegroundAndRevokeOldFrames(t *testing.T) {
+	ctx, f, p := feedFixture(t, func(context.Context, evidencepull.Header) error { return nil })
 	p.want(t, true)
 	p.responses <- testSample(1, 1)
 	a, err := f.Latest(ctx, 0)
@@ -281,9 +276,18 @@ func TestSkipWholeBindingAndResume(t *testing.T) {
 	default:
 		t.Fatal("old frame survived")
 	}
+	mid, err := f.Latest(ctx, 1)
+	if err != nil || mid.Sequence != 4 {
+		t.Fatal(err, mid)
+	}
 	p.responses <- testSample(5, 3)
-	z, err := f.Latest(ctx, 1)
-	if err != nil || z.Sequence != 5 || f.Stats().Discarded != 3 {
+	z, err := f.Latest(ctx, 4)
+	if err != nil || z.Sequence != 5 || f.Stats().Discarded != 0 {
 		t.Fatal(err, z, f.Stats())
+	}
+	select {
+	case <-mid.Invalid:
+	default:
+		t.Fatal("intermediate frame survived")
 	}
 }

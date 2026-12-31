@@ -10,7 +10,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
-func TestKeyboardPanelCasesRequirePrivateBinding(t *testing.T) {
+func TestKeyboardPanelCasesUseScreenScope(t *testing.T) {
 	checkPanelCases(t, "cases.json", "mixed", "chord", "hold", "text", "cancel", "release")
 	checkPanelCases(t, "modified-clicks.json", "mod-shift", "mod-ctrl", "mod-both")
 }
@@ -33,24 +33,15 @@ func checkPanelCases(t *testing.T, filename string, names ...string) {
 				t.Fatal("the fixture must not pre-authorize a process")
 			}
 			path := filepath.Join(t.TempDir(), "case.json")
-			save := func() {
-				t.Helper()
-				b, err := json.Marshal(doc)
-				if err != nil || os.WriteFile(path, b, 0600) != nil {
-					t.Fatal("write fixture", err)
-				}
+			b, err := json.Marshal(doc)
+			if err != nil || os.WriteFile(path, b, 0600) != nil {
+				t.Fatal("write fixture", err)
 			}
 			input := name != "release"
-			save()
-			if _, err := load(path, input); err == nil {
-				t.Fatal("unbound case passed validation")
-			}
-			scope["foregrounds"] = []any{map[string]any{"executable": "Fixture.exe", "pid": 91, "path": `C:\Fixture.exe`}}
-			save()
 			c, err := load(path, input)
 			modified := strings.HasPrefix(name, "mod-")
 			if err != nil || c.Limits.Actions >= c.Limits.Decisions || (c.Scope.Keyboard != nil) != (input && !modified) {
-				t.Fatal("invalid bound case", err)
+				t.Fatal("invalid screen case", err)
 			}
 			if modified && (c.Limits.Actions != 1 || len(c.Scope.Operations) != 1 || len(c.Scope.ModifiedClicks) != 1 || c.Scope.Region == nil) {
 				t.Fatal("modified click cases require exactly one scoped combination")
@@ -61,7 +52,7 @@ func checkPanelCases(t *testing.T, filename string, names ...string) {
 
 const watchEpisode = `{
  "task":{"goal":"Inspect one panel","guide":"Read the word.\nNo input. HANDOFF if unknown.","condition":"The word is present"},
- "scope":{"foregrounds":[{"executable":"Panel.exe","pid":7}]},
+ "scope":{},
  "limits":{"decisions":2,"actions":0,"repeat":1,"seconds":12,"maxAgeMs":1200}
 }`
 
@@ -75,15 +66,15 @@ func TestPrivateEpisodeDocument(t *testing.T) {
 		t.Error("directory accepted")
 	}
 	with := func(src, key, value string) string { return strings.Replace(src, key, value, 1) }
-	live := with(with(watchEpisode, `"actions":0`, `"actions":1`), `"foregrounds":`, `"operations":["CLICK"],"region":{"left":0,"top":0,"right":400,"bottom":300},"foregrounds":`)
+	live := with(with(watchEpisode, `"actions":0`, `"actions":1`), `"scope":{}`, `"scope":{"operations":["CLICK"],"region":{"left":0,"top":0,"right":400,"bottom":300}}`)
 	mod := with(live, `"CLICK"]`, `"MODCLICK"],"modifiedClicks":[{"button":"LEFT","keys":["Key_LeftControl"]}]`)
-	keys := with(with(watchEpisode, `"actions":0`, `"actions":1`), `"foregrounds":`, `"operations":["PRESS","CHORD","HOLD","TEXT"],"keyboard":{"keys":["Key_W"],"chords":[["Key_LeftControl","Key_A"]],"holds":[{"keys":["Key_W"],"maxMs":300}],"maxTextChars":8},"foregrounds":`)
+	keys := with(with(watchEpisode, `"actions":0`, `"actions":1`), `"scope":{}`, `"scope":{"operations":["PRESS","CHORD","HOLD","TEXT"],"keyboard":{"keys":["Key_W"],"chords":[["Key_LeftControl","Key_A"]],"holds":[{"keys":["Key_W"],"maxMs":300}],"maxTextChars":8}}`)
 	for _, tc := range []struct {
 		name, src    string
 		input, valid bool
 	}{
 		{"read-only", watchEpisode, false, true},
-		{"no operations", with(watchEpisode, `"foregrounds"`, `"operations":[],"foregrounds"`), false, true},
+		{"no operations", with(watchEpisode, `"scope":{}`, `"scope":{"operations":[]}`), false, true},
 		{"live", live, true, true},
 		{"modifier click", mod, true, true},
 		{"modifier click missing switch", mod, false, false},
@@ -108,15 +99,12 @@ func TestPrivateEpisodeDocument(t *testing.T) {
 		{"missing switch", live, false, false},
 		{"implicit input", watchEpisode, true, false},
 		{"missing grant", with(watchEpisode, `"actions":0`, `"actions":1`), true, false},
-		{"unknown field", with(live, "pid", "process"), true, false},
-		{"duplicate", with(live, `"pid":7`, `"pid":8,"pid":7`), true, false},
-		{"ambiguous", with(live, `"pid":7`, `"pid":8,"PID":7`), true, false},
+		{"obsolete process restriction", with(live, `"operations":`, `"foregrounds":[{"executable":"Panel.exe"}],"operations":`), true, false},
+		{"duplicate", with(live, `"top":0`, `"top":8,"top":0`), true, false},
+		{"ambiguous", with(live, `"top":0`, `"top":8,"TOP":0`), true, false},
 		{"misspelled", with(live, `"task"`, `"TASK"`), true, false},
 		{"partial rectangle", with(live, `"left":0,`, ""), true, false},
 		{"null coordinate", with(live, `"left":0`, `"left":null`), true, false},
-		{"null grant", with(live, `"pid":7`, `"pid":null`), true, false},
-		{"empty PID", with(live, `"pid":7`, `"pid":0`), true, false},
-		{"out of range", with(live, `"pid":7`, `"pid":4294967296`), true, false},
 		{"excess deadline", with(live, `"seconds":12`, `"seconds":9999999999999`), true, false},
 		{"missing limit", with(watchEpisode, `"actions":0,`, ""), false, false},
 		{"trailing value", watchEpisode + "{}", false, false},
@@ -131,7 +119,7 @@ func TestPrivateEpisodeDocument(t *testing.T) {
 			if (err == nil) != tc.valid {
 				t.Fatalf("load = %v, want valid=%v", err, tc.valid)
 			}
-			if err == nil && (c.Scope.Foregrounds[0].PID != 7 || (len(c.Scope.Operations) > 0) != tc.input) {
+			if err == nil && ((len(c.Scope.Operations) > 0) != tc.input) {
 				t.Fatal("grants changed during load")
 			}
 		})

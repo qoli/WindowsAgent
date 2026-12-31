@@ -13,22 +13,14 @@ import (
 )
 
 var (
-	ErrScope      = errors.New("REALTIME_INVALID_SCOPE")
-	ErrBinding    = errors.New("REALTIME_BINDING_CHANGED")
-	ErrNotAllowed = errors.New("REALTIME_FOREGROUND_NOT_ALLOWED")
-	ErrDisplay    = errors.New("REALTIME_DISPLAY_CHANGED")
-	ErrBudget     = errors.New("REALTIME_INPUT_BUDGET")
-	ErrRepeat     = errors.New("REALTIME_REPEAT_LIMIT")
-	ErrStale      = errors.New("REALTIME_STALE_GUARD")
-	ErrVeto       = errors.New("REALTIME_INPUT_NOT_PERMITTED")
+	ErrScope   = errors.New("REALTIME_INVALID_SCOPE")
+	ErrBinding = errors.New("REALTIME_BINDING_CHANGED")
+	ErrDisplay = errors.New("REALTIME_DISPLAY_CHANGED")
+	ErrBudget  = errors.New("REALTIME_INPUT_BUDGET")
+	ErrRepeat  = errors.New("REALTIME_REPEAT_LIMIT")
+	ErrStale   = errors.New("REALTIME_STALE_GUARD")
+	ErrVeto    = errors.New("REALTIME_INPUT_NOT_PERMITTED")
 )
-
-type Target struct {
-	Executable string `json:"executable"`
-	PID        uint32 `json:"pid,omitempty"`
-	Path       string `json:"path,omitempty"`
-	Generation string `json:"generation,omitempty"`
-}
 
 // Rect uses top-down physical primary-screen coordinates and excludes
 // the right and bottom edges.
@@ -48,7 +40,6 @@ func (r Rect) intersects(b Rect) bool {
 func (r Rect) valid() bool { return r.Left >= 0 && r.Top >= 0 && r.Right > r.Left && r.Bottom > r.Top }
 
 type Scope struct {
-	Foregrounds    []Target                  `json:"foregrounds"`
 	Operations     []Operation               `json:"operations,omitempty"`
 	FullScreen     bool                      `json:"fullScreen,omitempty"`
 	Region         *Rect                     `json:"region,omitempty"`
@@ -78,26 +69,8 @@ func (c Config) Validate() error {
 	s, l := c.Scope, c.Limits
 	if l.Decisions < 1 || l.Actions < 0 || l.Repeat < 1 ||
 		l.Seconds < 1 || int64(l.Seconds) > (1<<63-1)/1_000_000_000 || l.MaxAgeMS < 1 || l.MaxAgeMS > 5000 ||
-		len(s.Foregrounds) == 0 || (len(s.Operations) > 0) != (l.Actions > 0) {
+		(len(s.Operations) > 0) != (l.Actions > 0) {
 		return ErrScope
-	}
-	for i, a := range s.Foregrounds {
-		name := a.Executable
-		if len(name) <= 4 || !strings.HasSuffix(strings.ToLower(name), ".exe") || strings.TrimSpace(name) != name || strings.ContainsAny(name, `/\:*?"<>|`) || strings.IndexFunc(name, func(r rune) bool { return r < 32 }) >= 0 ||
-			a.Generation != "" && !ruleinventory.ValidHash(a.Generation) {
-			return ErrScope
-		}
-		if a.Path != "" {
-			id := foreground.Identity{ProcessID: 1, ExecutableName: name, ExecutablePath: a.Path}
-			if id.Validate() != nil {
-				return ErrScope
-			}
-		}
-		for _, prev := range s.Foregrounds[:i] {
-			if strings.EqualFold(prev.Executable, name) {
-				return ErrScope
-			}
-		}
 	}
 	for i, op := range s.Operations {
 		if !op.input() || slices.Contains(s.Operations[:i], op) {
@@ -165,14 +138,6 @@ func (b *bindings) observe(h evidencepull.Header) error {
 		if rect != nil && (rect.Right > h.Width || rect.Bottom > h.Height) {
 			return ErrDisplay
 		}
-	}
-	idx := slices.IndexFunc(b.scope.Foregrounds, func(t Target) bool { return strings.EqualFold(t.Executable, h.ForegroundExecutable) })
-	if idx < 0 {
-		return ErrNotAllowed
-	}
-	target := b.scope.Foregrounds[idx]
-	if target.PID != 0 && target.PID != s.PID || target.Path != "" && !strings.EqualFold(target.Path, h.ForegroundPath) || target.Generation != "" && target.Generation != s.Generation {
-		return ErrBinding
 	}
 	if !(s.RuleStatus == "unmatched" && s.RuleID == "" && s.Generation == "" ||
 		s.RuleStatus == "matched" && strings.EqualFold(s.RuleID, h.ForegroundExecutable) && ruleinventory.ValidHash(s.Generation)) {

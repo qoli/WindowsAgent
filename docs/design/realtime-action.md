@@ -158,9 +158,9 @@ The model must check the effect on new evidence.
 
 Bind each dispatch to the current process. On foreground changes,
 revoke pending work and reset local retry history. Keep the goal, guide,
-delivered input context and remaining budgets. Unlisted applications
-pause publication without granting input. Authorized executables may
-restart or change path or Rule version unless explicitly pinned. Check
+delivered input context and remaining budgets. The visible primary screen continues
+to reach Qwen4 even when an unexpected window takes focus. No process
+list, PID, path or Rule version is part of the task scope. Check
 the current Rule and refresh the catalog before using a new binding for
 input. See the [episode contract](../../cmd/realtime-action/README.md#explicit-input-authorization).
 

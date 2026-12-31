@@ -26,9 +26,7 @@ continues to own capture, foreground checks and literal input.
     "guide": "Read the single word in the colored rectangle.\nRead only. If the word is START on a blue rectangle, DONE. Otherwise HANDOFF. Never click.",
     "condition": "The central rectangle is blue and reads START."
   },
-  "scope": {
-    "foregrounds": [{"executable": "Test.exe"}]
-  },
+  "scope": {},
   "limits": {
     "decisions": 6, "actions": 0, "repeat": 1, "seconds": 60, "maxAgeMs": 1700
   }
@@ -99,12 +97,14 @@ Proof always gets a new image key, a fresh encode and zero reused tokens.
 
 ## Explicit input authorization
 
-List authorized executables in any order. A transition revokes the previous
-proposal, including on A → B → A. An unlisted foreground pauses publication
-until an authorized foreground returns or the deadline expires. No input
-can target the skipped foreground. The guide and budgets survive the pause.
-Only explicit `pid`, `path` and Rule `generation` pins constrain a rebind.
-A restart therefore works without a PID pin. A display change can rebind
+The episode follows the visible primary screen across applications. No
+process list is required. A foreground transition revokes the old proposal,
+including on A → B → A. Qwen4 sees the new screen and decides again with
+the same guide, delivered input history and remaining budgets. Each input
+is still bound to the foreground observed for that decision.
+
+Old documents containing `scope.foregrounds` fail strict decoding. Review
+the screen-wide scope and remove that field before using them. A display change can rebind
 full-screen and keyboard tasks. Fixed pixel regions still require the same
 display geometry. The adapter checks live Rule state before inputs and
 refreshes the catalog on the first input of a matched foreground epoch.
@@ -118,7 +118,6 @@ scope in place of the read-only scope.
 
 ```json
 {
-  "foregrounds": [{"executable": "Test.exe", "pid": 91}],
   "operations": ["CLICK", "RIGHT", "MODCLICK", "PRESS", "CHORD", "HOLD", "TEXT"],
   "region": {"left": 740, "top": 512, "right": 1820, "bottom": 928},
   "modifiedClicks": [
@@ -181,8 +180,8 @@ are independent examples for that scope.
   The decision token limit is at most 256. Use short strings.
 - Each assembled prompt must fit 8192 bytes, including the command menu,
   reading and context. Leave room for actual answers.
-  Use `--check` to validate the complete scope. Every listed foreground
-  shares the same grants. A rectangle cannot restrict the keyboard focus
+  Use `--check` to validate the complete scope. Input grants follow the
+  visible screen across applications. A rectangle cannot restrict the keyboard focus
   within a process. Never enter credentials or other secrets.
 - Bounds include the left and top edges and exclude right and bottom.
   Only use `fullScreen`

@@ -9,7 +9,7 @@ import (
 )
 
 func fixtureConfig() Config {
-	return Config{Task: fixtureTask, Scope: Scope{Foregrounds: []Target{{Executable: "Fixture.exe", PID: 77}, {Executable: "Other.exe"}}, Operations: []Operation{Click, Right}, Region: &Rect{200, 100, 800, 450}, Motion: &Rect{0, 0, 90, 90}}, Limits: Limits{Decisions: 8, Actions: 3, Repeat: 1, Seconds: 60, MaxAgeMS: 1700}}
+	return Config{Task: fixtureTask, Scope: Scope{Operations: []Operation{Click, Right}, Region: &Rect{200, 100, 800, 450}, Motion: &Rect{0, 0, 90, 90}}, Limits: Limits{Decisions: 8, Actions: 3, Repeat: 1, Seconds: 60, MaxAgeMS: 1700}}
 }
 
 func TestScopeRejectsAmbiguousGrants(t *testing.T) {
@@ -36,10 +36,6 @@ func TestScopeRejectsAmbiguousGrants(t *testing.T) {
 		func(c *Config) { c.Scope.Operations = []Operation{Done} }, func(c *Config) { c.Scope.Operations = []Operation{Click, Click} },
 		func(c *Config) { c.Scope.Region = nil }, func(c *Config) { c.Scope.Motion.Left = -1 },
 		func(c *Config) { c.Scope.Motion.Right = 220; c.Scope.Motion.Bottom = 130 },
-		func(c *Config) { c.Scope.Foregrounds[0].Executable = "other.EXE" },
-		func(c *Config) { c.Scope.Foregrounds[0].Generation = "latest" },
-		func(c *Config) { c.Scope.Foregrounds[0].Path = `C:\Other.exe` },
-		func(c *Config) { c.Scope.Foregrounds[0].Executable = "foo/one.exe" },
 		func(c *Config) { c.Limits.Repeat = 0 }, func(c *Config) { c.Limits.Decisions = 0 }, func(c *Config) { c.Limits.MaxAgeMS = 0 },
 	} {
 		c := fixtureConfig()
@@ -50,7 +46,7 @@ func TestScopeRejectsAmbiguousGrants(t *testing.T) {
 	}
 }
 
-func TestBindingsObserveAuthorizedTransitionsWithoutRetargeting(t *testing.T) {
+func TestBindingsObserveScreenAcrossProcesses(t *testing.T) {
 	c := fixtureConfig()
 	b := bindings{scope: c.Scope}
 	first := fixtureSample(1, 1, nil)
@@ -69,24 +65,20 @@ func TestBindingsObserveAuthorizedTransitionsWithoutRetargeting(t *testing.T) {
 		t.Fatal("cannot return to original application")
 	}
 	again.Source.PID = 12
-	if b.observe(again.Header) != ErrBinding {
-		t.Fatal("accepted new PID")
+	if b.observe(again.Header) != nil {
+		t.Fatal("rejected new PID")
 	}
 	next.Source.Generation = strings.Repeat("b", 64)
 	if b.observe(next.Header) != nil {
 		t.Fatal("failed to rebind generation")
-	}
-	b.scope.Foregrounds[1].Generation = strings.Repeat("a", 64)
-	if b.observe(next.Header) != ErrBinding {
-		t.Fatal("ignored generation pin")
 	}
 	next.Source.Monitor = "another"
 	if b.observe(next.Header) != ErrDisplay {
 		t.Fatal("accepted new display")
 	}
 	first.ForegroundExecutable, first.ForegroundPath = "Unknown.exe", `C:\Unknown.exe`
-	if b.observe(first.Header) != ErrNotAllowed {
-		t.Fatal("accepted unknown application")
+	if b.observe(first.Header) != nil {
+		t.Fatal("blocked intermediate application")
 	}
 }
 
@@ -174,7 +166,6 @@ func TestGuardIdentitySurvivesDiagnosticOnlyDrift(t *testing.T) {
 func TestRestartRebindsWithoutRetargetingProposal(t *testing.T) {
 	for _, viaOther := range []bool{false, true} {
 		c := fixtureConfig()
-		c.Scope.Foregrounds[0].PID = 0
 		b := bindings{scope: c.Scope}
 		old := fixtureSample(1, 1, make(chan struct{}))
 		if err := b.observe(old.Header); err != nil {
@@ -199,15 +190,6 @@ func TestRestartRebindsWithoutRetargetingProposal(t *testing.T) {
 		if b.observe(fresh.Header) != nil {
 			t.Fatal("implicitly pinned path")
 		}
-	}
-}
-
-func TestExplicitPathStillBinds(t *testing.T) {
-	c := fixtureConfig()
-	c.Scope.Foregrounds[0].Path = "C:\\Pinned\\Fixture.exe"
-	b := bindings{scope: c.Scope}
-	if b.observe(fixtureSample(1, 1, nil).Header) != ErrBinding {
-		t.Fatal("ignored explicit path")
 	}
 }
 

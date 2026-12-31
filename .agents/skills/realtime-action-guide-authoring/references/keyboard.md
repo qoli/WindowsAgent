@@ -31,7 +31,7 @@
 }
 ```
 
-這是[隔離測試面板](../../../../cmd/realtime-action/testdata/keyboard/modified-clicks.json)的部分授權。實機另綁當次前景。若本機需要別的實體鍵，Harness 必須在發布前同步修改指南和授權。不要把映射表、邏輯鍵別名或「遇到某鍵再換成另一鍵」寫進指南。無法確定鍵名時，先指出缺少的配置。
+這是[隔離測試面板](../../../../cmd/realtime-action/testdata/keyboard/modified-clicks.json)的部分授權。每次派發核對當前前景。若本機需要別的實體鍵，Harness 必須在發布前同步修改指南和授權。不要把映射表、邏輯鍵別名或「遇到某鍵再換成另一鍵」寫進指南。無法確定鍵名時，先指出缺少的配置。
 
 同一份指南可以允許多種組合，分別列入 `scope.modifiedClicks`。`limits.actions` 控制整個任務最多能執行幾次輸入，`scope.region` 或 `scope.fullScreen` 控制可點範圍。例如要逐件移動三件物品，可以只列一種組合，給三次動作額度，讓 Qwen4 每次從新畫面選擇下一件物品。
 
@@ -41,7 +41,7 @@
 
 ## K3 實例｜在隔離編輯器輸入 97
 
-這個測試視窗只有一個編輯目標。中央藍框從 `START` 變為數字是該面板進入編輯模式的可見證據。其他程式須另找焦點線索。以下是 [`mixed` 案例](../../../../cmd/realtime-action/testdata/keyboard/cases.json)實際受測的三個欄位。公開案例刻意省略前景綁定，不能直接執行。
+這個測試視窗只有一個編輯目標。中央藍框從 `START` 變為數字是該面板進入編輯模式的可見證據。其他程式須另找焦點線索。以下是 [`mixed` 案例](../../../../cmd/realtime-action/testdata/keyboard/cases.json)實際受測的三個欄位。實機時只取單一案例，操作授權會跟隨可見螢幕。
 
 **`task.goal`**　Enter 97 in the isolated blue editor and leave it displaying exactly 97.
 
