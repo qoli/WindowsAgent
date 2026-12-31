@@ -77,7 +77,7 @@ func loadTokenizer(data []byte, special []string, patches int) (*tokenizer, erro
 }
 
 func (t *tokenizer) prompt(text string, limit int) ([]int, error) {
-	if len(text) > maxPromptBytes || !utf8.ValidString(text) || strings.TrimSpace(text) == "" || strings.ContainsAny(text, "\x00") || limit < 1 || limit > maxOutputTokens {
+	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || strings.ContainsAny(text, "\x00") || limit < 1 || limit > maxOutputTokens {
 		return nil, errors.New("invalid prompt or output budget")
 	}
 	if strings.Contains(text, "<|") || strings.Contains(text, "|>") {
@@ -109,7 +109,7 @@ func (t *tokenizer) encode(dst []int, text string) []int {
 	return dst
 }
 
-// Byte pair encoding. Bound all work by maxPromptBytes. Adjacent pair
+// Byte pair encoding. Adjacent pair
 // ranks change only at the two edges of a merge. Resolve ties left first.
 func (t *tokenizer) merge(dst []int, piece string) []int {
 	if id, ok := t.ranks[piece]; ok {

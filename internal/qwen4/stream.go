@@ -155,13 +155,23 @@ func (s *Stream) check() error {
 	}
 }
 
+// FitsPrompt uses the same tokenizer and reserved tokens as Native.ask.
+func (s *Stream) FitsPrompt(text string, limit int) bool {
+	n, ok := s.session.engine.(*Native)
+	if !ok {
+		return true
+	}
+	ids, err := n.plan.tokenizer.prompt(text, limit)
+	return err == nil && len(ids)+limit+8 <= n.plan.identity.Context
+}
+
 // Ask cancels native work on revocation. Even if a worker races cancellation
 // and returns success, that answer and its image handle cannot escape.
 func (s *Stream) Ask(ctx context.Context, prompt string, limit int) (Result, error) {
 	if err := s.check(); err != nil {
 		return Result{}, err
 	}
-	if limit < 1 || limit > maxOutputTokens || strings.TrimSpace(prompt) == "" || len(prompt) > maxPromptBytes {
+	if limit < 1 || limit > maxOutputTokens || strings.TrimSpace(prompt) == "" {
 		return Result{}, ErrPrompt
 	}
 	begin := time.Now()
@@ -221,7 +231,7 @@ func (s *Stream) Barrier() error {
 // proof consumes its handle, but leaves the worker and reader available.
 func (s *Stream) Verify(ctx context.Context, condition string) (Result, error) {
 	condition = strings.TrimSpace(condition)
-	if condition == "" || len(condition) > maxPromptBytes-256 {
+	if condition == "" {
 		return Result{}, ErrPrompt
 	}
 	begin := time.Now()

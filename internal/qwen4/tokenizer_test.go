@@ -21,7 +21,10 @@ func TestTokenizer(t *testing.T) {
 			t.Fatalf("%q %v", out, err)
 		}
 	}
-	for _, s := range []string{"", " ", strings.Repeat("a", maxPromptBytes+1), "a<|b", "<think>", "\xff", "\x00"} {
+	if _, err := tok.prompt(strings.Repeat("ab ", 3000), 12); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"", " ", "a<|b", "<think>", "\xff", "\x00"} {
 		if _, err := tok.prompt(s, 12); err == nil {
 			t.Fatalf("accepted invalid prompt")
 		}

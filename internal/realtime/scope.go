@@ -86,22 +86,10 @@ func (c Config) Validate() error {
 		s.Keyboard != nil && !s.Keyboard.valid(s.Operations) || !s.validModifiedClicks() {
 		return ErrScope
 	}
-	// Validate each prompt independently against the native byte budget.
-	probe := Session{task: c.Task, scope: s}
-	if len(probe.readPrompt()) > 8192 {
-		return ErrScope
-	}
-	if _, err := probe.decisionPrompt(""); err != nil {
-		return ErrScope
-	}
-	probe.observeOnly = true
-	if _, err := probe.decisionPrompt(""); err != nil {
-		return ErrScope
-	}
 	if (s.Region != nil || s.FullScreen) != slices.ContainsFunc(s.Operations, Operation.Pointer) || s.Region != nil && (s.FullScreen || !s.Region.valid()) {
 		return ErrScope
 	}
-	if s.Motion != nil && (!s.Motion.valid()) {
+	if s.Motion != nil && !s.Motion.valid() {
 		return ErrScope
 	}
 	return nil

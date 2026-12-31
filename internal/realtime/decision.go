@@ -8,6 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
+
+	"github.com/qoli/WindowsAgent/internal/qwen4"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -118,9 +121,6 @@ func (t Task) validate() error {
 			return ErrTask
 		}
 	}
-	if len(t.Goal)+len(t.Guide) > 8192 || len(t.Condition) > 8192-256 {
-		return ErrTask
-	}
 	return nil
 }
 
@@ -199,39 +199,37 @@ func (s *Session) decisionPrompt(read string) (string, error) {
 	}
 	prefix := instructions + "\nGoal: " + s.task.Goal + "\nEarlier turns across windows, oldest first. Receipts confirm only delivery: "
 	suffix := "\n" + strings.TrimSpace(guide) + "\nLATEST SCREEN NOW: " + latest + "\n" + s.recent(read) + "\n" + ending
-	// Reserve space for recent outcomes first. Include only a contiguous
-	// suffix of earlier deliveries, never obsolete coordinates or raw text.
-	for i := 0; i <= len(s.history); i++ {
-		history := "[]"
+	// Drop only the oldest context when the actual worker cannot encode
+	// the prompt. Keep the guide and latest reading intact.
+	fits := func(p string) bool {
+		if model, ok := s.stream.(interface{ FitsPrompt(string, int) bool }); ok {
+			return model.FitsPrompt(p, 256)
+		}
+		return true
+	}
+	render := func(i, j int) string {
+		body := "[]"
 		if i < len(s.history) {
 			b, _ := json.Marshal(s.history[i:])
-			history = string(b)
+			body = string(b)
 		}
-		remaining := 8192 - len(prefix) - len(history) - len(suffix)
-		if remaining < 0 {
-			continue
+		if j < len(s.priorInputs) {
+			b, _ := json.Marshal(s.priorInputs[j:])
+			body += "\\nEarlier inputs, effect unverified: " + string(b)
 		}
-		const label = "Earlier inputs, effect unverified. Never replay: "
-		available := remaining - len(label) - 3
-		start := len(s.priorInputs)
-		for start > 0 {
-			entry, _ := json.Marshal(s.priorInputs[start-1])
-			if start < len(s.priorInputs) {
-				available--
-			}
-			available -= len(entry)
-			if available < 0 {
-				break
-			}
-			start--
-		}
-		if start < len(s.priorInputs) {
-			b, _ := json.Marshal(s.priorInputs[start:])
-			history += "\n" + label + string(b)
-		}
-		return prefix + history + suffix, nil
+		return prefix + body + suffix
 	}
-	return "", ErrOutput
+	n, m := len(s.history), len(s.priorInputs)
+	if full := render(0, 0); fits(full) {
+		return full, nil
+	}
+	i := sort.Search(n, func(i int) bool { return fits(render(i, m)) })
+	j := sort.Search(m, func(j int) bool { return fits(render(i, j)) })
+	p := render(i, j)
+	if !fits(p) {
+		return "", qwen4.ErrPrompt
+	}
+	return p, nil
 }
 
 func locatePrompt(target string) string {

@@ -17,6 +17,7 @@ var fixtureTask = Task{Goal: "fixture objective", Guide: "Read the display.\nFol
 type synthetic struct {
 	answers    []string
 	prompts    []string
+	limits     []int
 	seq, epoch uint64
 	invalid    chan struct{}
 	current    *evidencereader.Sample
@@ -61,7 +62,8 @@ func (m *synthetic) result(text string, p *evidencereader.Sample) qwen4.Result {
 	return r
 }
 
-func (m *synthetic) Ask(_ context.Context, p string, _ int) (qwen4.Result, error) {
+func (m *synthetic) Ask(_ context.Context, p string, limit int) (qwen4.Result, error) {
+	m.limits = append(m.limits, limit)
 	m.prompts = append(m.prompts, p)
 	if len(m.answers) == 0 {
 		return qwen4.Result{}, errors.New("unexpected extra question")
@@ -300,7 +302,7 @@ func TestRecentReadingsDoNotInheritEarlierWaits(t *testing.T) {
 	if p, err := s.decisionPrompt("screen"); err != nil || !strings.Contains(p, s.task.Guide) {
 		t.Fatal(p, err)
 	}
-	for _, bad := range []Task{{}, {Goal: "missing", Guide: "read\nbody"}, {Guide: "q\n" + strings.Repeat("b", 8192), Goal: "go", Condition: "ok"}} {
+	for _, bad := range []Task{{}, {Goal: "missing", Guide: "read\nbody"}} {
 		if _, err := NewSession(bad, m); err != ErrTask {
 			t.Fatal(err)
 		}
@@ -353,8 +355,12 @@ func TestRevokedDoneBeforeProofAllowsNewObservation(t *testing.T) {
 	}
 }
 
+type testCapacity struct{ *synthetic }
+
+func (testCapacity) FitsPrompt(p string, n int) bool { return len(p) <= 8192 }
 func TestRecentReceiptSurvivesLongArchive(t *testing.T) {
-	s, _ := fixtureSession(t)
+	s, m := fixtureSession(t)
+	s.stream = testCapacity{m}
 	s.history = []memory{{Read: "latest receipt", Receipt: acknowledged}}
 	for range 200 {
 		s.priorInputs = append(s.priorInputs, strings.Repeat("a", 60))

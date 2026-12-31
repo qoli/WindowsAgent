@@ -481,9 +481,13 @@ func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
 }
 
 func TestAllBranchesUseWorkerCapacity(t *testing.T) {
-	e, _, _ := episodeFixture(t, "ready", "CLICK button", "500,500", "final", "DONE")
+	e, f, _ := episodeFixture(t, "ready", "CLICK button", "500,500", "final", "DONE")
 	if err := e.run(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+	// Read, decide, locate, then read and decide on the next frame.
+	if fmt.Sprint(f.limits) != "[256 256 256 256 256]" {
+		t.Fatalf("worker request limits = %v", f.limits)
 	}
 	for _, stage := range []Stage{Read, Decide, Locate} {
 		if e.result.ByStage[stage].Requests == 0 {
@@ -526,7 +530,7 @@ func TestTruncationAtWorkerCapacity(t *testing.T) {
 	}
 	for i, n := range []int{256, 256, 256, 256, 256} {
 		b := budgets[i]
-		if b.Stage != Read || b.Base != 256 || b.Limit != n || b.NextLimit != min(n*2, 256) || !b.Truncated || b.Generated == nil || *b.Generated != n {
+		if b.Stage != Read || b.Base != 256 || b.Limit != n || b.NextLimit != 256 || !b.Truncated || b.Generated == nil || *b.Generated != n {
 			t.Fatal(b)
 		}
 	}
