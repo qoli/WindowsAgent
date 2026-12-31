@@ -73,8 +73,12 @@ func TestBindingsObserveAuthorizedTransitionsWithoutRetargeting(t *testing.T) {
 		t.Fatal("accepted new PID")
 	}
 	next.Source.Generation = strings.Repeat("b", 64)
+	if b.observe(next.Header) != nil {
+		t.Fatal("failed to rebind generation")
+	}
+	b.scope.Foregrounds[1].Generation = strings.Repeat("a", 64)
 	if b.observe(next.Header) != ErrBinding {
-		t.Fatal("accepted generation change")
+		t.Fatal("ignored generation pin")
 	}
 	next.Source.Monitor = "another"
 	if b.observe(next.Header) != ErrDisplay {
