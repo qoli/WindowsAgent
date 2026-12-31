@@ -119,7 +119,7 @@ func (t Task) validate() error {
 		}
 	}
 	q, body, ok := strings.Cut(t.Guide, "\n")
-	if !ok || strings.TrimSpace(q) == "" || strings.TrimSpace(body) == "" || len(t.Goal)+len(t.Guide) > 4096 || len(t.Condition) > 4096 {
+	if !ok || strings.TrimSpace(q) == "" || strings.TrimSpace(body) == "" || len(t.Goal)+len(t.Guide) > 8192 || len(t.Condition) > 8192-256 {
 		return ErrTask
 	}
 	return nil

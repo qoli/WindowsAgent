@@ -293,7 +293,7 @@ func TestRecentReadingsDoNotInheritEarlierWaits(t *testing.T) {
 	if s.recent("different") != "No recent input with this same reading." || s.recent("old") != "No recent input with this same reading." {
 		t.Fatal("stale repeat")
 	}
-	for _, bad := range []Task{{}, {Guide: "read only", Goal: "go", Condition: "ok"}, {Goal: "missing", Guide: "read\nbody"}, {Guide: "q\n" + strings.Repeat("b", 4096), Goal: "go", Condition: "ok"}} {
+	for _, bad := range []Task{{}, {Guide: "read only", Goal: "go", Condition: "ok"}, {Goal: "missing", Guide: "read\nbody"}, {Guide: "q\n" + strings.Repeat("b", 8192), Goal: "go", Condition: "ok"}} {
 		if _, err := NewSession(bad, m); err != ErrTask {
 			t.Fatal(err)
 		}

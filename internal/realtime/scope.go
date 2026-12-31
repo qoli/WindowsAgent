@@ -108,7 +108,16 @@ func (c Config) Validate() error {
 		s.Keyboard != nil && !s.Keyboard.valid(s.Operations) || !s.validModifiedClicks() {
 		return ErrScope
 	}
-	if (s.Keyboard != nil || len(s.ModifiedClicks) > 0) && len(s.inputPolicy())+len(c.Task.Goal)+len(c.Task.Guide) > 6144 {
+	// Validate each prompt independently against the native byte budget.
+	probe := Session{task: c.Task, scope: s}
+	if len(probe.readPrompt()) > 8192 {
+		return ErrScope
+	}
+	if _, err := probe.decisionPrompt(""); err != nil {
+		return ErrScope
+	}
+	probe.observeOnly = true
+	if _, err := probe.decisionPrompt(""); err != nil {
 		return ErrScope
 	}
 	if (s.Region != nil || s.FullScreen) != slices.ContainsFunc(s.Operations, Operation.Pointer) || s.Region != nil && (s.FullScreen || !s.Region.valid()) {

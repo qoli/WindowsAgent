@@ -236,3 +236,11 @@ func TestCallerBudgets(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLongGuideFitsNativePrompts(t *testing.T) {
+	c := fixtureConfig()
+	c.Task.Guide = "read\n" + strings.Repeat("字", 1500)
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
