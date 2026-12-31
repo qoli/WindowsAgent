@@ -108,17 +108,7 @@ func identity(h evidencepull.Header) foreground.Identity {
 	return foreground.Identity{ProcessID: h.Source.PID, ExecutableName: h.ForegroundExecutable, ExecutablePath: h.ForegroundPath}
 }
 
-type display struct {
-	name          string
-	width, height int
-	hdr           bool
-}
-
-type bindings struct {
-	scope Scope
-
-	display display
-}
+type bindings struct{ scope Scope }
 
 func (b *bindings) observe(h evidencepull.Header) error {
 	s := h.Source
@@ -128,19 +118,9 @@ func (b *bindings) observe(h evidencepull.Header) error {
 	if h.Width < 1 || h.Height < 1 || h.Width > videocapture.MaxNativePixels/h.Height || s.Monitor == "" {
 		return ErrDisplay
 	}
-	d := display{s.Monitor, h.Width, h.Height, s.HDR}
-	if b.scope.Region != nil && b.display.name != "" && b.display != d {
-		return ErrDisplay
-	}
-	for _, rect := range []*Rect{b.scope.Region, b.scope.Motion} {
-		if rect != nil && (rect.Right > h.Width || rect.Bottom > h.Height) {
-			return ErrDisplay
-		}
-	}
 	if !(s.RuleStatus == "unmatched" && s.RuleID == "" && s.Generation == "" ||
 		s.RuleStatus == "matched" && strings.EqualFold(s.RuleID, h.ForegroundExecutable) && ruleinventory.ValidHash(s.Generation)) {
 		return ErrBinding
 	}
-	b.display = d
 	return nil
 }

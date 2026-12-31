@@ -73,8 +73,9 @@ func TestBindingsObserveScreenAcrossProcesses(t *testing.T) {
 		t.Fatal("failed to rebind generation")
 	}
 	next.Source.Monitor = "another"
-	if b.observe(next.Header) != ErrDisplay {
-		t.Fatal("accepted new display")
+	next.Width = 300
+	if b.observe(next.Header) != nil {
+		t.Fatal("display change suppressed observation")
 	}
 	first.ForegroundExecutable, first.ForegroundPath = "Unknown.exe", `C:\Unknown.exe`
 	if b.observe(first.Header) != nil {
