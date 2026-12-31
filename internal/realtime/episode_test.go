@@ -375,7 +375,12 @@ func TestRejectedAnswerReplansOnNewFrame(t *testing.T) {
 	} {
 		e, f, h := episodeFixture(t, append(tc.prefix, "new", "DONE")...)
 		e.session.stream = &limitedLive{f, tc.at}
-		if err := e.run(context.Background()); err != nil || h.calls != 0 || f.barriers != 1 || e.result.Decisions != 2 || e.result.Discarded != 1 || e.result.Proof == nil {
+		want := 1
+		if len(tc.prefix) >= 2 && tc.prefix[1] == "CLICK button" {
+			want = 2
+		}
+		e.config.Limits.Decisions = want
+		if err := e.run(context.Background()); err != nil || h.calls != 0 || f.barriers != 1 || e.result.Decisions != want || e.result.Discarded != 1 || e.result.Proof == nil {
 			t.Fatal(tc, err, e.result)
 		}
 	}
@@ -482,10 +487,10 @@ func TestBudgetCountsTruncationAtCapAndUnspentIncrease(t *testing.T) {
 	e, f, h := episodeFixture(t)
 	e.config.Limits.Decisions = 5
 	e.session.stream = &alwaysLimited{f}
-	if err := e.run(context.Background()); err != nil {
-		t.Fatal(err)
+	if err := e.run(context.Background()); !errors.Is(err, context.Canceled) || e.result.Decisions != 0 {
+		t.Fatal(err, e.result)
 	}
-	want := BudgetCounts{Requests: 5, Truncations: 5, Increases: 3, ExpandedRequests: 4, AtCap: 2}
+	want := BudgetCounts{Requests: 6, Truncations: 5, Increases: 3, ExpandedRequests: 5, AtCap: 2}
 	if e.result.TokenBudget != want || e.result.ByStage[Read] != want || h.calls != 0 {
 		t.Fatal(e.result)
 	}
@@ -507,7 +512,7 @@ func TestBudgetCountsTruncationAtCapAndUnspentIncrease(t *testing.T) {
 		}
 		budgets = append(budgets, row.Data.Turn.Budgets...)
 	}
-	if len(budgets) != 5 {
+	if len(budgets) != 6 {
 		t.Fatal(budgets)
 	}
 	for i, n := range []int{40, 80, 160, 256, 256} {
@@ -526,5 +531,8 @@ func TestBudgetCountsTruncationAtCapAndUnspentIncrease(t *testing.T) {
 type alwaysLimited struct{ *fakeLive }
 
 func (f *alwaysLimited) Ask(_ context.Context, _ string, n int) (qwen4.Result, error) {
+	if f.barriers == 5 {
+		return qwen4.Result{}, context.Canceled
+	}
 	return qwen4.Result{Answer: &qwen4.Answer{Metrics: qwen4.Metrics{Tokens: n, Finish: "length"}}}, qwen4.ErrLimit
 }

@@ -264,7 +264,6 @@ func (e *episode) run(ctx context.Context) error {
 		}
 
 		e.session.observeOnly = e.result.Inputs >= e.config.Limits.Actions
-		beforeDecisions := e.result.Decisions
 		t, err := e.session.Next(ctx, e.boundary)
 		for _, b := range t.Budgets {
 			e.result.TokenBudget.add(b)
@@ -303,10 +302,7 @@ func (e *episode) run(ctx context.Context) error {
 			}
 		}
 		if invalidAnswer(err) {
-			// Charge malformed answers once, including failures before Decide.
-			if e.result.Decisions == beforeDecisions {
-				e.result.Decisions++
-			}
+			// Only a parsed decision reaches boundary(Decide).
 			e.result.Discarded++
 			if logErr := e.log.Record("discard", map[string]any{"proposal": t.ID, "reason": err.Error()}); logErr != nil {
 				return logErr
