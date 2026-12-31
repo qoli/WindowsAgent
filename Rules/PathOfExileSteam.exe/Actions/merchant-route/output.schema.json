@@ -4,6 +4,8 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["processId","verifiedAt","source","mode","selected","tabCount","layout"],
+      "if":{"properties":{"mode":{"enum":["SHOP","MANAGE"]}}},
+      "then":{"properties":{"selected":{"const":1},"tabCount":{"const":1},"layout":{"const":"NONE"}}},
       "properties": {
         "layout": {"enum":["NONE","NORMAL","QUAD","CURRENCY","GEMS_VISIBLE","WAYSTONES","FRAGMENTS","SOCKETABLES","UNSUPPORTED"]},
         "processId": {"type":"integer","minimum":1,"maximum":4294967295},

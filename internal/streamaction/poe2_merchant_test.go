@@ -77,7 +77,7 @@ func (u *merchantUI) Call(ctx context.Context, id string, in snapshotObject) (js
 		if u.commands == 4 || u.fault == "r1c7" || u.fault == "left" || u.fault == "full" || u.fault == "above" || u.fault == "no-copy" || u.fault == "ambiguous" {
 			state = "OCCUPIED"
 		}
-		if in["mode"] == "PAGE" {
+		if in["mode"] == "PAGE" || in["mode"] == "QUICK_PAGE" {
 			if len(in) != 1 {
 				return nil, fmt.Errorf("unexpected footprint %v", in)
 			}
@@ -866,7 +866,7 @@ func (u *quickEditorUI) Call(ctx context.Context, id string, in snapshotObject) 
 			if in["row"] == int64(1) && in["column"] == int64(1) && u.fault != "icon" {
 				state = "CARET"
 			}
-		case "PAGE":
+		case "QUICK_PAGE":
 			state = "SHOP"
 		}
 		return json.Marshal(snapshotObject{"processId": 7, "source": "resident-wgc", "capturedAt": u.stamp(), "state": state})

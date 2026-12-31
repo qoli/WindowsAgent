@@ -7,7 +7,7 @@ Direct callers must supply equivalent evidence as CLEAR_FOOTER and the
 original UTC capture time. Region capture excludes the system cursor.
 
 Require two fresh independent keyboard rail and native shop observations
-with tab 6, lit close glyph, backpack title and clear trim. Click once.
+with one uniquely selected page regardless of name or colour, lit close glyph, backpack title and clear trim. Click once.
 After 600 ms require two agreeing samples 250 ms apart. Only the exposed
 life label plus bag title and keyboard rail permit one close-panel INVENTORY.
 Verify stable HUD with exposed life label and no bag rail. Fail on any

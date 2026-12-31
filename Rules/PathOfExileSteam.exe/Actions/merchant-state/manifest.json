@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": 28,
+  "version": 31,
   "title": "Measure shop or price field",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",
@@ -14,7 +14,7 @@
       ],
       "captureMode": "resident-wgc",
       "maxCalls": 1,
-      "maxPixels": 49152
+      "maxPixels": 57744
     }
   },
   "limits": {

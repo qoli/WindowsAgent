@@ -48,6 +48,7 @@
             "CLOSE",
             "CONTEXT",
             "EDITOR_BAG",
+            "QUICK_PAGE",
             "PAGE"
           ]
         }

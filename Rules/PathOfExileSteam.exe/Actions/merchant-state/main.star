@@ -45,10 +45,10 @@ def cell(pixels):
 
 # Compare broad vertical stroke densities on light backgrounds. Require
 # both title glyphs, the separator gap and the entire earnings caption.
-def signature(pixels, width, strip, threshold, expected, tolerance):
+def signature(pixels, width, strip, threshold, expected, tolerance, dx):
     counts = [0 for _ in expected]
     for i,v in enumerate(pixels):
-        x = (i%width)//strip
+        x = min(width-1,max(0,i%width-dx))//strip
         if x<len(counts) and v//256%256<threshold:
             counts[x] += 1
     return all([abs(n-expected[i])<=tolerance for i,n in enumerate(counts)])
@@ -86,13 +86,74 @@ def panel_issue(data):
             bright+=1
     if bright<1400 or abs(dark[0]-168)>48 or abs(dark[1]-89)>34:
         return "TITLE"
-    cross=[0]*5
-    for i,v in enumerate(data[3]):
-        if v//65536>190 and v//256%256>155 and v%256>75:
-            cross[(i%20)//4]+=1
-    if any([abs(cross[i]-n)>7 for i,n in enumerate([0,26,20,24,0])]):
+    if close_offset(data[3])==None:
         return "CLOSE_BUTTON"
     return "OK"
+
+def close_offset(pixels):
+    best=(1000,0)
+    for dx in [0,-1,1]:
+        cross=[0]*5
+        for i,v in enumerate(pixels):
+            if v//65536>190 and v//256%256>155 and v%256>75:
+                cross[min(19,max(0,i%20-dx))//4]+=1
+        error=max([abs(cross[i]-n) for i,n in enumerate([0,26,20,24,0])])
+        if error<best[0]:
+            best=error,dx
+    return best[1] if best[0]<=7 else None
+
+# A single page occupies the middle of the tray. Its raised foot flares
+# out below the caption. Inspect the whole tray, including other pages.
+TRAY=[(24,180,840,4),(24,208,840,4)]
+
+def tab_run(strip,upper):
+    spans=[]
+    start=-1
+    for x in range(841):
+        hits=0
+        if x<840:
+            for i in range(x,3360,840):
+                v=strip[i]
+                r,g,b=v//65536,v//256%256,v%256
+                high=max(r,g,b)
+                if high-min(r,g,b)>23 or high>(75 if upper else 50) or high<(10 if upper else 1):
+                    hits+=1
+        if hits>=3:
+            if start<0:
+                start=x
+        elif start>=0:
+            if x-start>=4:
+                spans.append((start,x))
+            start=-1
+    if len(spans)!=1:
+        return None
+    start,end=spans[0]
+    if end-start<50 or end-start>360 or abs(start+end-840)>6:
+        return None
+    return spans[0]
+
+def single_issue(caption,tray,dim=False):
+    top=tab_run(tray[0],True)
+    base=tab_run(tray[1],False)
+    if not top or not base or not (2<=top[0]-base[0] and top[0]-base[0]<=8 and 2<=base[1]-top[1] and base[1]-top[1]<=8):
+        return "TAB_LAYOUT"
+    for x in [120,620]:
+        total=0
+        for v in tray[0][x:x+96]:
+            total+=v//256%256
+        if abs(total//96-(24 if dim else 49))>(8 if dim else 11):
+            return "PAGE_COLOR"
+    # Require actual caption ink, not a specific numeral, name or hue.
+    # A black obstruction can look like saturated tray edges. Require
+    # exposed background across the caption's upper margin as well.
+    if len([v for v in caption[:4*48] if max(v//65536,v//256%256,v%256)<10])>=16:
+        return "PAGE_COLOR"
+    ink=0
+    for i in range(4*48,24*48):
+        p,q=caption[i],caption[i%48]
+        if max(abs(p//65536-q//65536),abs(p//256%256-q//256%256),abs(p%256-q%256))>70:
+            ink+=1
+    return "OK" if ink>=24 and ink<780 else "PAGE_GLYPH"
 
 def shop_light(data):
     # Independent, glyph-free backgrounds. Require consistent exposure
@@ -371,7 +432,7 @@ def matching_icons(target,modal,dx,dy,h,w=2):
     vx,vy,cov=n*xx-sx*sx,n*yy-sy*sy,n*xy-sx*sy
     return min(vx,vy)>n*n*100 and cov>0 and 100*cov*cov>=(81 if socket else 64)*vx*vy
 
-def clear_footer(data):
+def clear_footer(data,dx):
     p=data[6]
     # Luminance of the exposed stone trim around the parked pointer.
     # Ignore its lower-right quadrant in cursor-inclusive offline captures.
@@ -384,15 +445,15 @@ def clear_footer(data):
             total=0
             for y in range(j*8,j*8+8):
                 for x in range(i*8,i*8+8):
-                    v=p[y*64+x]
+                    v=p[y*64+max(0,min(63,x+dx))]
                     total+=v//65536+v//256%256+v%256
             deltas.append(total//192-expected)
     if all([abs(n)<=8 for n in deltas]):
         return True
     # Only a coherent lift across all exposed blocks can explain a
     # brighter footer. A local obstruction must still fail.
-    shift=shop_light(data)
-    return shift>0 and all([abs(n-shift*2//3)<=3 for n in deltas])
+    shift=tab_mean(data[0],96,4,12,24)-185
+    return shift>0 and shift<=16 and all([abs(n-shift*2//3)<=3 for n in deltas])
 
 def life_visible(pixels,trace):
     # Calibrate the bright core by total support, independently of
@@ -415,13 +476,21 @@ def life_visible(pixels,trace):
         support-=hist[threshold]
         if abs(support-316)<best[0]:
             best=(abs(support-316),threshold,support)
-    core=[0]*12
+    horizontal=[0]*48
     rows=[0]*24
     for i,v in enumerate(ink):
         if v>best[1]:
-            core[(i%48)//4]+=1
+            horizontal[i%48]+=1
             rows[i//48]+=1
-    trace.update(core=core,rows=rows,fringe=total-best[2])
+    # Align the entire caption once. Keep every sample, including the
+    # outermost ink, and leave the raw projection in the diagnostic.
+    projections=[]
+    for shift in [0,-1,1]:
+        core=[0]*12
+        for x,n in enumerate(horizontal):
+            core[max(0,min(11,(x+shift)//4))]+=n
+        projections.append(core)
+    trace.update(core=projections[0],rows=rows,fringe=total-best[2])
     if total>632 or best[2]>350:
         trace["reason"]="EXCESS"
         return False
@@ -429,13 +498,18 @@ def life_visible(pixels,trace):
         trace["reason"]="DEFICIT"
         return False
     # Compare both projections globally and bound coherent occlusions.
-    for actual,reference,reason in [(core,expected,"COLUMNS"),(rows,profile,"ROWS")]:
-        error,largest=0,0
-        for i,n in enumerate(reference):
-            delta=abs(actual[i]-n)
-            error+=delta
-            largest=max(largest,delta)
-        if error>32 or largest>9:
+    for options,reference,reason in [(projections,expected,"COLUMNS"),([rows],profile,"ROWS")]:
+        matched=False
+        for actual in options:
+            error,largest=0,0
+            for i,n in enumerate(reference):
+                delta=abs(actual[i]-n)
+                error+=delta
+                largest=max(largest,delta)
+            if error<=32 and largest<=9:
+                matched=True
+                break
+        if not matched:
             trace["reason"]=reason
             return False
     trace["reason"]="FRINGE_MATCH" if total>best[2] else "MATCH"
@@ -453,7 +527,8 @@ def hud_rim(pixels):
     return min(top,edge)>=150 and min(top,edge)-gap>=38 and gap-base>=16 and abs(top-edge)<=32
 
 def close_state(data,trace,panel,mode):
-    inv=signature(data[4],64,8,120,[0,11,70,45,38,49,56,40],12)
+    dx=close_offset(data[3]) or 0
+    inv=signature(data[4],64,8,120,[0,11,70,45,38,49,56,40],12,dx)
     visible=life_visible(data[5],trace)
     trace["inventoryTitle"]=inv
     issue=panel_issue(data)
@@ -472,14 +547,14 @@ def close_state(data,trace,panel,mode):
                 trace["reason"]=reason
                 return "UNKNOWN"
         return target
-    issue=page_issue(data)
+    issue=single_issue(data[1],data[-2:])
     trace["shopHeader"]=issue=="OK"
     if issue=="OK":
         if not inv:
             issue="INVENTORY_TITLE"
         elif visible:
             issue="LIFE_VISIBLE"
-        elif not clear_footer(data):
+        elif not clear_footer(data,dx):
             issue="FOOTER"
     trace["shopReason"]=issue
     return "SHOP" if issue=="OK" else "UNKNOWN"
@@ -638,6 +713,10 @@ def context_panel(data):
 def main(ctx):
     a = ctx.inputs
     boxes = [(292,132,108,40),(420,180,48,28),(408,80,72,28),(828,80,20,20)]
+    if a["mode"]=="QUICK_PAGE":
+        r,data=read(boxes+TRAY)
+        valid=panel_issue(data)=="OK" and single_issue(data[1],data[-2:])=="OK"
+        return dict(r,state="SHOP" if valid else "UNKNOWN")
     if a["mode"]=="PAGE":
         r,data=read(boxes)
         return dict(r,state=header(data))
@@ -660,7 +739,7 @@ def main(ctx):
         boxes.extend([(2076,80,64,28),(64,1088,48,24),(2136,1136,64,64)])
         boxes.extend([(396,76,96,32),(60,1300,152,8),(1692,1132,848,16),(1676,1220,848,16),
                       (332,1240,64,16),(1992,1240,64,16)])
-        r,data=read(boxes)
+        r,data=read(boxes+TRAY)
         panel,mode=context_panel(data)
         trace={}
         state=close_state(data,trace,panel,mode)

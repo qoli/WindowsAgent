@@ -192,6 +192,6 @@ def main(ctx):
                 break
         if r["state"]!="SHOP" or r["panel"]!="INVENTORY" or r["inputMode"]!="KEYBOARD":
             fail("MERCHANT_ROUTE_NO_SHOP state=%s panel=%s inputMode=%s shopReason=%s" % (r["state"],r["panel"],r["inputMode"],r.get("life",{}).get("shopReason","UNKNOWN")))
-        selected,count=6,1
+        selected,count=1,1
     emit(s,"OPEN",label)
     return dict(mode=mode,processId=s["pid"],source="resident-wgc",verifiedAt=s["at"],selected=selected,tabCount=count,layout=p["layout"] if mode=="STASH" else "NONE")

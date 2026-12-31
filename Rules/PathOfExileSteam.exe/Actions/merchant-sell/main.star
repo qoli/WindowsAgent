@@ -31,7 +31,7 @@ def event(s,phase):
 
 def route(s,mode):
     r=verify(s,action.call(id="poe2/merchant-route",inputs=dict(mode=mode,expectedProcessId=s["pid"])))
-    if r["mode"]!=mode or (mode=="SHOP" and r["selected"]!=6):
+    if r["mode"]!=mode or (mode=="SHOP" and (r["selected"]!=1 or r["tabCount"]!=1)):
         fail("MERCHANT_SELL_ROUTE")
     event(s,mode)
     return r

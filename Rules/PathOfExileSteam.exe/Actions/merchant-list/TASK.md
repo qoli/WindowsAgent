@@ -5,7 +5,7 @@
 Use only with a current COMPLETE audit (sole item by default), inlineAuditAt, a bound
 source and explicit QUICK_LIST_AT_PRICE authorization. Require the same
 keyboard profile, verified geometry, clear cursor, exclusive input and
-prices as below. Verify PAGE and recheck the single source, guarded shape
+prices as below. Verify QUICK_PAGE (sole selected page, any label) and recheck the single source, guarded shape
 and fresh copy before one Ctrl-left-click. The game assigns a slot only
 after confirmation. No target, vacancy scan, placement click or empty-bag
 requirement during pricing. Require positive editor evidence and exact
@@ -13,7 +13,7 @@ price and currency before confirming. QUICK may receive bagBaseline from merchan
 verified delivery and unique audit. Require all 60 original states known,
 the target originally empty, the fresh target physically present and every
 other cell unchanged. Only guarded shape and fresh identity may resolve
-weak samples inside the target. Park once and verify PAGE and the exact
+weak samples inside the target. Park once and verify QUICK_PAGE and the exact
 baseline (all empty by default). Echo bagBaseline when supplied. SUBMITTED does not establish an observed listing,
 location, final note or sale. Never replay or invoke the manual flow
 on failure. No automatic recovery from a QUICK editor.

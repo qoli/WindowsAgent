@@ -20,9 +20,9 @@ The Manage Shop menu command is unchanged.
 Click the label once and allow the game
 to approach. Never click guessed ground. For SHOP verify the NPC name
 and two dialogue entries together twice before clicking Manage Shop once.
-Require keyboard stash and measured selection or Ange shop tab 6 and
-keyboard inventory rail. The shop label 6 identifies the sole supported
-page. No input retries, alternate target or cleanup on ambiguity.
+Require keyboard stash and measured selection or a keyboard inventory rail with a single
+selected Ange shop page. SHOP and MANAGE report selected=1, tabCount=1
+as an ordinal and count regardless of the page name or colour. No input retries, alternate target or cleanup on ambiguity.
 
 HUD_PROBE records the bound CONTEXT timestamp, panel, inputMode, state
 and life summary before the ENTRY and GUARD decisions. Compare the GUARD

@@ -30,7 +30,7 @@ Pass bagBaseline to QUICK. Never choose an item by audit order. Reject
 ambiguous identities and any unrelated occupancy change. No clearing.
 
 Run merchant-list QUICK once with the inline audit timestamp, exact
-backpack entry and planned price. Recheck page 6, grid against the applicable baseline,
+backpack entry and planned price. Recheck the sole selected shop page (ordinal 1 of 1), grid against the applicable baseline,
 guarded source and fresh fingerprint. Ctrl-click the source once. The
 item remains in the backpack while pricing. The game chooses the slot.
 Verify amount and currency before confirming once. Require a fresh open

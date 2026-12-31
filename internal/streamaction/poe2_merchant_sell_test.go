@@ -39,9 +39,17 @@ type merchantFlow struct {
 
 func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
 	o := snapshotObject{"processId": 7, "capturedAt": f.stamp(), "source": "resident-wgc"}
+	offset := 0
+	if f.drift == "right" {
+		offset = 8
+	}
 	retained := 4
 	if f.drift == "three" {
 		retained = 3
+	}
+	baseline := bagWithBottomRow(0)
+	for i := 0; i < retained; i++ {
+		baseline[48+offset+i] = "OCCUPIED"
 	}
 	width := 2
 	if f.fault == "narrow" || f.height == 1 && !strings.Contains(f.fault, "belt") {
@@ -127,7 +135,7 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 					o["state"] = "UNKNOWN"
 				}
 			}
-		case "PAGE":
+		case "QUICK_PAGE":
 			o["state"] = f.panel
 			if f.fault == "still-editor" && f.commands == 4 {
 				o["state"] = "UNKNOWN"
@@ -288,7 +296,7 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 			cells[59] = "UNKNOWN"
 		}
 		if f.preserve {
-			copy(cells[48:], bagWithBottomRow(retained)[48:])
+			copy(cells[48:], baseline[48:])
 			if (f.drift == "before" && id == "poe2/inventory-grid" && f.commands == 0) || (f.drift == "after" && f.commands > 0) || (f.drift == "audit" && id == "poe2/backpack-audit") {
 				cells[50] = "EMPTY"
 			}
@@ -346,7 +354,7 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 				if f.drift == "duplicate" && c == 1 {
 					digest = vendorDigest
 				}
-				entries = append(entries, snapshotObject{"inventoryRow": 5, "inventoryColumn": c, "width": 1, "height": 1, "fingerprint": digest})
+				entries = append(entries, snapshotObject{"inventoryRow": 5, "inventoryColumn": c + offset, "width": 1, "height": 1, "fingerprint": digest})
 			}
 			if f.drift == "wrong-origin" {
 				entry["inventoryColumn"] = 2
@@ -361,7 +369,7 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 			if in["preserveBagAfter"] == nil || in["requireEmptyAfter"] != nil {
 				return nil, fmt.Errorf("missing preserve gate")
 			}
-			base := bagWithBottomRow(retained)
+			base := baseline
 			if f.drift == "overlap" {
 				base[0] = "OCCUPIED"
 			}
@@ -650,6 +658,12 @@ func TestMerchantManage(t *testing.T) {
 		t.Run(tc.fault, func(t *testing.T) {
 			u := &manageFlow{merchantFlow: merchantFlow{merchantUI: merchantUI{root: root, fault: tc.fault}, panel: "DIALOGUE"}}
 			out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, snapshotObject{"expectedProcessId": 7, "mode": "MANAGE"}, u, &fixtureReporter{})
+			if err == nil {
+				var page struct{ Selected, TabCount int }
+				if json.Unmarshal(out, &page) != nil || page.Selected != 1 || page.TabCount != 1 {
+					t.Fatal(string(out))
+				}
+			}
 			if (err == nil) != (tc.want == "MANAGE") || !strings.Contains(string(out)+fmt.Sprint(err), tc.want) || u.upper != tc.upper || u.wide != tc.wide || u.clicks != tc.clicks {
 				t.Fatal(u.upper, u.wide, u.clicks, string(out), err)
 			}
@@ -986,16 +1000,24 @@ func TestMerchantStashSplitFrame(t *testing.T) {
 func TestMerchantThreeRoundTrips(t *testing.T) {
 	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions")
 	pkg := loadPoE2Stream(t, "merchant-sell")
-	ui := snapshotUI{}
-	panel := "HUD"
-	for step := 0; step < 3; step++ {
-		f := &merchantFlow{merchantUI: merchantUI{snapshotUI: ui, height: 2, amount: 1, root: root, fault: "roundtrip"}, panel: panel, returning: step > 0}
-		in := snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "confirmation": "LIST_EXACT_STASH_ITEM", "price": snapshotObject{"amount": 1, "currency": "exalted"}, "item": snapshotObject{"layout": "QUAD", "tabIndex": 4, "tabCount": 18, "row": 2, "column": 3 + 2*step, "width": 2, "height": 2, "fingerprint": vendorDigest}}
-		out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, f, &fixtureReporter{})
-		if err != nil || !strings.Contains(string(out), "SUBMITTED") || f.panel != "HUD" || f.withdraw != 1 || f.closes != 1 || f.commands != 4 || f.clicks != 3 || f.selects != 0 || f.splitReads != min(step, 1) {
-			t.Fatal(step, err, string(out), f.clicks, f.commands, f.closes, f.splitReads)
+	for _, preserve := range []bool{false, true} {
+		ui := snapshotUI{}
+		panel := "HUD"
+		for step := 0; step < 3; step++ {
+			f := &merchantFlow{merchantUI: merchantUI{snapshotUI: ui, height: 2, amount: 1, root: root, fault: "roundtrip"}, panel: panel, preserve: preserve, drift: "right", returning: step > 0}
+			in := snapshotObject{"expectedProcessId": 7, "modifier": "CTRL", "confirmation": "LIST_EXACT_STASH_ITEM", "price": snapshotObject{"amount": 1, "currency": "exalted"}, "item": snapshotObject{"layout": "QUAD", "tabIndex": 4, "tabCount": 18, "row": 2, "column": 3 + 2*step, "width": 2, "height": 2, "fingerprint": vendorDigest}}
+			if preserve {
+				in["preserveBag"] = true
+			}
+			out, err := (Runner{Sleep: immediateSleep}).Run(context.Background(), pkg, in, f, &fixtureReporter{})
+			if preserve && !strings.Contains(string(out), "RESTORED") {
+				t.Fatal(step, err, string(out))
+			}
+			if err != nil || !strings.Contains(string(out), "SUBMITTED") || f.panel != "HUD" || f.withdraw != 1 || f.closes != 1 || f.commands != 4 || f.clicks != 3 || f.selects != 0 || f.splitReads != min(step, 1) {
+				t.Fatal(step, err, string(out), f.clicks, f.commands, f.closes, f.splitReads)
+			}
+			ui, panel = f.snapshotUI, f.panel
 		}
-		ui, panel = f.snapshotUI, f.panel
 	}
 }
 

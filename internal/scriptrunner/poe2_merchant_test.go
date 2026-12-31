@@ -115,6 +115,69 @@ func merchantHeaderPixel(x, y int, fault string, shift int) int {
 	}
 }
 
+// The caption occupies the inner 48 pixels. The outer tray supplies
+// independent evidence of selection, uniqueness and modal dimming.
+func merchantTray(x, y int, dim bool, fault string) (int, bool) {
+	upper := y >= 180 && y < 184
+	if !upper && !(y >= 208 && y < 212) {
+		return 0, false
+	}
+	if upper && x >= 420 && x < 468 {
+		return 0, false
+	}
+	margin := 32
+	if !upper && fault != "flat-foot" {
+		margin += 4
+	}
+	if x >= 444-margin && x < 444+margin || fault == "another" && x >= 550 && x < 620 {
+		if dim {
+			return 0x934401, true
+		}
+		return 0xff7000, true
+	}
+	if upper {
+		if dim {
+			return 0x181818, true
+		}
+		return 0x313131, true
+	}
+	if dim {
+		return 0x090909, true
+	}
+	return 0x171717, true
+}
+
+func TestMerchantRenamedPage(t *testing.T) {
+	for _, color := range []int{0xad1717, 0x1276ac, 0x538d24} {
+		for _, dx := range []int{-1, 0, 1} {
+			pixel := func(x, y int) int {
+				if y >= 180 && y < 212 {
+					if v, ok := merchantTray(x, y, false, ""); ok && v != 0xff7000 {
+						return v
+					}
+					if y >= 187 && y < 202 && (x >= 433 && x < 437 || x >= 447 && x < 451) {
+						return 0xffffff
+					}
+					return color
+				}
+				if x >= 828 {
+					x -= dx
+					if x < 828 || x >= 848 {
+						return 0
+					}
+				}
+				return merchantHeaderPixel(x, y, "", 0)
+			}
+			for _, mode := range []string{"QUICK_PAGE", "PAGE"} {
+				out, err := readSnapshotFrame(t, "merchant-state", &snapshotFrame{pixel: pixel}, map[string]any{"mode": mode})
+				if err != nil || (out["state"] == "SHOP") != (mode == "QUICK_PAGE") {
+					t.Fatal(color, dx, mode, out, err)
+				}
+			}
+		}
+	}
+}
+
 func TestMerchantEvidenceLayers(t *testing.T) {
 	trim := [][]int{{43, 42, 41, 42, 43, 44, 45, 42}, {38, 40, 39, 39, 39, 40, 41, 41}, {51, 54, 58, 54, 60, 58, 56, 55}, {53, 56, 48, 50, 55, 62, 57, 54}, {63, 57, 56, 57}, {50, 49, 52, 51}, {42, 36, 41, 45}, {60, 51, 46, 41}}
 	for _, tc := range []struct {
@@ -125,11 +188,14 @@ func TestMerchantEvidenceLayers(t *testing.T) {
 		{"", "OK", 0, true, true}, {"bright", "OK", 12, true, true}, {"brighter", "OK", 15, true, true},
 		{"unselected", "ACTIVE_TAB", 12, false, false}, {"wrongFrame", "FRAME", 12, false, false},
 		{"seam", "TAB_LAYOUT", 12, false, false}, {"cross", "CLOSE_BUTTON", 12, false, false}, {"wrongTitle", "TITLE", 12, false, false},
-		{"dimTab", "PAGE_COLOR", 12, true, false}, {"wrongTab", "PAGE_GLYPH", 12, true, false},
+		{"another", "TAB_LAYOUT", 0, true, true}, {"flat-foot", "TAB_LAYOUT", 0, true, true}, {"dimTab", "PAGE_COLOR", 12, true, false}, {"wrongTab", "PAGE_GLYPH", 12, true, false},
 		{"bowl", "PAGE_GLYPH", 12, true, false}, {"uneven", "PAGE_GLYPH", 12, true, false}, {"detached", "PAGE_GLYPH", 12, true, false},
 		{"cover", "FOOTER", 12, true, true}, {"inventory", "INVENTORY_TITLE", 12, true, true},
 	} {
 		pixel := func(x, y int) int {
+			if v, ok := merchantTray(x, y, tc.fault == "dimTab", tc.fault); ok {
+				return v
+			}
 			switch {
 			case x >= 2076 && y < 108:
 				if tc.fault != "inventory" && (y-80)*8+(x-2076)%8 < []int{0, 11, 70, 45, 38, 49, 56, 40}[(x-2076)/8] {
@@ -151,14 +217,26 @@ func TestMerchantEvidenceLayers(t *testing.T) {
 			}
 			return 0
 		}
-		for _, mode := range []string{"PAGE", "CLOSE", "CONTEXT"} {
+		reason := tc.reason
+		if tc.fault == "bowl" || tc.fault == "uneven" || tc.fault == "detached" {
+			reason = "OK"
+		} // caption need not spell six in QUICK
+		header := reason == "OK" || reason == "FOOTER" || reason == "INVENTORY_TITLE"
+		for _, mode := range []string{"PAGE", "QUICK_PAGE", "CLOSE", "CONTEXT"} {
+			want := reason == "OK"
+			if mode == "PAGE" {
+				want = tc.page
+			}
+			if mode == "QUICK_PAGE" {
+				want = header
+			}
 			out, err := readSnapshotFrame(t, "merchant-state", &snapshotFrame{pixel: pixel}, map[string]any{"mode": mode})
-			if err != nil || (out["state"] == "SHOP") != (tc.reason == "OK" || mode == "PAGE" && tc.page) {
+			if err != nil || (out["state"] == "SHOP") != want {
 				t.Fatal(tc, mode, out, err)
 			}
 			if mode == "CONTEXT" {
 				life := out["life"].(map[string]any)
-				if life["shopPanel"] != tc.panel || life["shopHeader"] != tc.page || life["shopReason"] != tc.reason {
+				if life["shopPanel"] != tc.panel || life["shopHeader"] != header || life["shopReason"] != reason {
 					t.Fatal(tc, life)
 				}
 			}
@@ -689,7 +767,7 @@ func TestMerchantLifeFringe(t *testing.T) {
 			t.Fatal("insufficient fringe", col, n)
 		}
 	}
-	for _, fault := range []string{"", "noise", "cluster", "detached", "ground", "flask", "skill", "pad", "blank-orb", "occluded", "shift", "dim", "solid", "flood"} {
+	for _, fault := range []string{"", "noise", "cluster", "detached", "ground", "flask", "skill", "pad", "blank-orb", "occluded", "right", "left", "far", "right-covered", "shift", "dim", "solid", "flood"} {
 		for _, mode := range []string{"CLOSE", "CONTEXT"} {
 			f := &snapshotFrame{pixel: func(x, y int) int {
 				if y >= 1240 && y < 1256 {
@@ -727,6 +805,25 @@ func TestMerchantLifeFringe(t *testing.T) {
 					if x == 0 && y == 0 {
 						return 0xa0a0a0
 					}
+				case "right", "right-covered", "far", "left":
+					if fault == "right-covered" && y == 7 {
+						return 0
+					}
+					// Pack ink against the boundary crossed by the translation.
+					if fault == "left" {
+						x++
+					} else {
+						x--
+						if fault == "far" {
+							x--
+						}
+						if x < 44 {
+							x ^= 3
+						}
+					}
+					if x < 0 || x >= 48 {
+						return 0
+					}
 				case "occluded":
 					if y == 7 {
 						return 0
@@ -753,7 +850,7 @@ func TestMerchantLifeFringe(t *testing.T) {
 				}
 			}
 			want := "UNKNOWN"
-			if fault == "" || fault == "noise" || fault == "cluster" || fault == "detached" || fault == "ground" {
+			if fault == "right" || fault == "left" || fault == "" || fault == "noise" || fault == "cluster" || fault == "detached" || fault == "ground" {
 				want = "HUD"
 			}
 			if err != nil || out["state"] != want || f.calls != 1 || mode == "CONTEXT" && want == "HUD" && (out["panel"] != "HUD" || out["inputMode"] != "KEYBOARD") {
@@ -786,7 +883,7 @@ func TestMerchantContext(t *testing.T) {
 			return 0
 		}}
 		out, err := readSnapshotFrame(t, "merchant-state", f, map[string]any{"mode": "CONTEXT"})
-		if err != nil || f.calls != 1 || f.total != 48592 || out["panel"] != tc.panel || out["inputMode"] != tc.mode || out["state"] != "UNKNOWN" {
+		if err != nil || f.calls != 1 || f.total != 55312 || out["panel"] != tc.panel || out["inputMode"] != tc.mode || out["state"] != "UNKNOWN" {
 			t.Fatal(tc, out, f.calls, f.total, err)
 		}
 	}

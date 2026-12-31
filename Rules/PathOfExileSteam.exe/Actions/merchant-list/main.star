@@ -67,7 +67,7 @@ def grid(s,source=False):
 
 def measure(s,mode):
     if mode=="PAGE":
-        args=dict(mode="PAGE")
+        args=dict(mode="QUICK_PAGE" if s["quick"] else "PAGE")
     elif s["quick"]:
         args=dict(mode="QUICK_"+mode,height=s["h"])
         if mode in ["BIND","BIND_NUMBER"]:

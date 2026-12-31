@@ -472,7 +472,7 @@ In this stream, merchant-route owns the initial HUD checks. Inspect
 CANDIDATES for the full bands scanned. By default stash-withdraw proves the empty
 bag at EMPTY_VERIFIED. With preserveBag it returns the original grid. After the inline audit, QUICK verifies the exact source and
 Ctrl-clicks it once. The game chooses the slot. Verify the amount and
-currency before confirmation, then check page 6 and original occupancy and
+currency before confirmation, then check the sole selected shop page and original occupancy and
 close to HUD. SUBMITTED echoes the planned quote. It does not report
 a destination or post-listing price. No separate PREVIEW is required.
 The [sale Harness](poe2_merchant_sell.py) records cumulative elapsedMs
@@ -508,7 +508,7 @@ a fresh matched keyboard capture, enter Manage Shop once.
 jq '{capture:., actionId:"poe2/merchant-route", inputs:{mode:"MANAGE"}}' capture.json | Tools/harness.sh ui
 ```
 
-Require mode MANAGE and selected 6. Inspect DIALOGUE_SCAN for native
+Require mode MANAGE and selected=1, tabCount=1 (ordinal, independent of label). Inspect DIALOGUE_SCAN for native
 bounds, candidate count and reason. On failure stop. This action never
 withdraws, places or lists anything. Audit the current bag separately.
 
@@ -546,7 +546,7 @@ do not determine eligibility. An empty first section is valid. Stop on
 an existing trade note, uncertain identity or a conflicting footprint.
 
 After a confirmed withdrawal, inspect the current state. Start only with
-Ange shop tab 6 open, no editor, empty hand, clear filter, exclusive control
+Ange shop open on its sole selected page, no editor, empty hand, clear filter, exclusive control
 and exactly one approved item. Obtain a current COMPLETE backpack-audit
 with soleItem=true and no unresolved cells, then a fresh native capture.
 Use the approved fingerprint and dimensions and the audited backpack
@@ -575,7 +575,7 @@ with one extra field in inputs. Use failedSequenceId for the failed parent
 sequence (last started step only), or failedSellId for a single merchant-sell.
 Never supply bagBaseline. Keep the original price and delivered item,
 including inventoryRow, inventoryColumn, width, height and fingerprint.
-Require shop 6 open with no editor, unchanged original items, a new COMPLETE
+Require the single-page shop open with no editor, unchanged original items, a new COMPLETE
 audit after failure, and a later native capture from the same process.
 Use the active generation for both. Historical evidence binds to its own invocation, step and
 withdrawal generation. Only the verified v1 delivery contract supplies
@@ -620,7 +620,7 @@ check all 60 occupied/empty cells, focus and original currency.
 Supported continuation heights are 1–3. No withdrawal, pickup, new
 Ctrl-click or new clipboard operation. Type the approved price once,
 verify amount and currency before confirming and require SUBMITTED with
-restored baseline and shop 6. Never retry a failed continuation.
+restored baseline and the sole selected shop page. Never retry a failed continuation.
 
 ### Filled QUICK editor
 
@@ -645,7 +645,7 @@ Switch currency only if needed. Require two consistent unique menu reads
 and a common safe click point. Recheck price and currency before the
 only confirmation. Stop on missing evidence, partial amount, any menu
 or confirmation intent in history, lost receipt or previously consumed
-attempt. Require SUBMITTED, restored baseline and shop 6.
+attempt. Require SUBMITTED, restored baseline and the sole selected shop page.
 
 ### One merchant listing
 

@@ -17,6 +17,11 @@ Use Python 3 and the [stash listing Harness](../../Tools/README.md#list-from-the
 from the executable workspace. Keep receipts and single-use reservations
 in private storage. Closing requires Pillow.
 
+SHOP and MANAGE must report selected=1 and tabCount=1. These are the
+position and count of the sole selected page. Its name and colour may
+change. Stop on ambiguity. Manual placement and review still require
+the verified orange page labelled 6.
+
 QUICK accepts measured rectangles one or two cells wide and one to four
 cells high. Use the full fresh Ctrl+C fingerprint and exact origin and
 dimensions. Class, rarity, name and the presence or number of base lines
@@ -25,7 +30,7 @@ an existing trade note, uncertain identity or a conflicting footprint.
 
 For a verified withdrawal with the item still in the bag, use
 [QUICK continuation](../../Tools/README.md#continue-from-one-audited-item-in-the-open-shop).
-Require shop 6, COMPLETE soleItem with no unresolved cells, exact dimensions
+Require the single-page shop, COMPLETE soleItem with no unresolved cells, exact dimensions
 and fingerprint, then a fresh capture. Submit once. Require SUBMITTED,
 empty backpack and return to shop. Do not choose a target, replay the
 withdrawal or place the item manually during QUICK continuation.
@@ -41,6 +46,10 @@ or outside the visible menu, stop. Every entered prefix must verify.
 Keep each resolved price fixed throughout the operation.
 
 ## From stash to verified HUD
+
+Start merchant-sell directly from idle keyboard HUD. Never pre-open the
+shop with SHOP or MANAGE for this sequence. Each step opens its own
+shop after withdrawal and returns to HUD after submission.
 
 For one listing, pass just the reviewed item at its page and the price.
 Use an absolute private stash.json path and one-based top-left coordinates.
@@ -67,7 +76,7 @@ tab index, tab count, layout, origin, dimensions and fingerprint. Stop
 on ambiguity, protected items or unresolved prices. Begin on idle keyboard HUD with
 empty hand, no overlays, visible personal stash label
 in the hideout and exclusive input. Require a fresh matched native capture
-and installed catalog on the same generation. Keep tab 6 and filters clear.
+and installed catalog on the same generation. Keep the selected page visible and filters clear.
 
 For the legacy listings array with an existing backpack, set top-level `"preserveBag":true` on the
 `Tools/harness.sh merchant-sell` request beside capture, modifier,
@@ -81,7 +90,7 @@ the run. Leave other items in place. For an interrupted preserveBag listing, nev
 Only after VERIFIED withdrawal, WITHDRAWN and STASH_CLOSED followed by a
 failed merchant-route before APPLY_PENDING, use the
 [verified delivery continuation](../../Tools/README.md#verified-delivery-continuation).
-Confirm shop 6 open, no editor, empty hand and unchanged original items.
+Confirm the single-page shop open, no editor, empty hand and unchanged original items.
 Get a new COMPLETE backpack-audit and then a fresh native capture.
 Use Tools/harness.sh merchant-list QUICK with failedSequenceId (parent
 invocation) or failedSellId (single), auditInvocationId, exact delivered
@@ -109,7 +118,7 @@ filledInvocationId. Set confirmation to CONFIRM_FILLED_QUICK_EDITOR.
 Require exact complete digit history and live native digits. No digit
 is sent. Change currency only if necessary and recheck the quote.
 Stop on partial typing, any menu or confirm intent, ambiguity or lost
-receipt. Verify SUBMITTED, shop 6 and restored baseline.
+receipt. Verify SUBMITTED, the single-page shop and restored baseline.
 
 Use one merchant-sell request with the planned ordered item and price
 pairs. The Harness invokes poe2/merchant-sell once for one item or creates
@@ -131,7 +140,7 @@ substitute a new capture merely to clear the reservation.
 
 If the item was withdrawn and Ange’s dialogue is already visible, use
 [MANAGE](../../Tools/README.md#enter-an-open-ange-dialogue) once with
-fresh evidence within the same request. Require shop 6, then audit the backpack
+fresh evidence within the same request. Require the single-page shop, then audit the backpack
 anew. Never restart the withdrawal or batch.
 
 ## Manual placement in the open shop
@@ -169,6 +178,11 @@ anew. Never restart the withdrawal or batch.
    Report OBSERVED with identity and original `note`. Readback preserves
    ~price and ~b/o with the original currency token. Keep decimal, ratio
    and large integer strings exact. Readback can exceed editor limits. No sale inference.
-7. To [close the idle shop](../../Tools/README.md#close-the-merchant-shop)
-   use ui with poe2/close-merchant. Require the clear parked cursor.
-   This can click once and dismiss a verified remaining backpack. Require HUD.
+
+## Close the idle shop independently
+
+On the sole selected page, with the editor closed, an empty hand and
+the cursor parked at (2170,1170), obtain a fresh cursor-inclusive capture.
+To [close the idle shop](../../Tools/README.md#close-the-merchant-shop)
+use ui with poe2/close-merchant. Require the clear parked cursor.
+This can click once and dismiss a verified remaining backpack. Require HUD.
