@@ -103,11 +103,12 @@ func TestStreamBranchesRemainPinnedAndProofJoins(t *testing.T) {
 	var gap, empty evidencepull.Header
 	gap.Kind, empty.Kind = "gap", "empty"
 	r.items = []evidencepull.Header{empty, gap, fixtureHeader(8, 1)}
+	s.proofMaxAgeMS = 1700
 	z, err := s.Verify(ctx, "A panel is visible.")
 	if err != nil || z.Verdict != "YES" || z.Frame.Evidence.Sequence != 8 || e.encodes != 3 || !m.stop {
 		t.Fatalf("proof: %+v %v", z, err)
 	}
-	if len(r.opts) != 3 || !r.opts[0].Fresh || r.opts[1].Fresh || r.opts[2].Fresh {
+	if len(r.opts) != 3 || r.opts[0].MaxAgeMS != 1700 || r.opts[2].MaxAgeMS != 1700 || !r.opts[0].Fresh || r.opts[1].Fresh || r.opts[2].Fresh {
 		t.Fatal("bad fresh barrier")
 	}
 	b := e.calls[4]

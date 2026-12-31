@@ -18,6 +18,7 @@ type Stream struct {
 	active         *evidencereader.Sample
 	cursor         uint64
 	stopped        bool
+	proofMaxAgeMS  int
 	reuseIdentical bool
 	previous       *observation
 }
@@ -55,7 +56,7 @@ func (n *Native) OpenStream(ctx context.Context, r *evidencereader.Reader, opt S
 		n.claimed.Store(false)
 		return nil, err
 	}
-	return &Stream{session: s, feed: f, reuseIdentical: opt.ReuseIdentical}, nil
+	return &Stream{session: s, feed: f, proofMaxAgeMS: opt.Pull.MaxAgeMS, reuseIdentical: opt.ReuseIdentical}, nil
 }
 
 func (s *Stream) Latest(ctx context.Context, after uint64) (*evidencereader.Sample, error) {
@@ -234,6 +235,9 @@ func (s *Stream) Verify(ctx context.Context, condition string) (Result, error) {
 		return Result{}, err
 	}
 	req := Request{Frame: s.session.current.Handle, Condition: condition}
+	if s.proofMaxAgeMS > 0 {
+		req.MaxAgeMS = &s.proofMaxAgeMS
+	}
 	var observe float64
 	for {
 		if err := ctx.Err(); err != nil {
