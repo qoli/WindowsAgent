@@ -63,8 +63,11 @@ func Run(ctx context.Context, cfg Config, rt Runtime, j *Journal) (Assessment, e
 	}
 	cfg.Scope = fixedScope(cfg.Scope)
 	start := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(cfg.Limits.Seconds)*time.Second)
-	defer cancel()
+	if cfg.Limits.Seconds > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(cfg.Limits.Seconds)*time.Second)
+		defer cancel()
+	}
 	ctx, stop := j.Watch(ctx)
 	defer stop()
 	err := execute(ctx, cfg, rt, j, &a)

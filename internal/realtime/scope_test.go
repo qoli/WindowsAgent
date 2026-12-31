@@ -35,7 +35,7 @@ func TestScopeRejectsAmbiguousGrants(t *testing.T) {
 	}
 	for i, mutate := range []func(*Config){
 		func(c *Config) { c.Scope.FullScreen = true },
-		func(c *Config) { c.Limits.Seconds = 0 }, func(c *Config) { c.Limits.Actions = -1 },
+		func(c *Config) { c.Limits.Seconds = -1 }, func(c *Config) { c.Limits.Actions = -1 },
 		func(c *Config) { c.Limits.Actions = 0 }, func(c *Config) { c.Scope.Operations = nil },
 		func(c *Config) { c.Scope.Operations = []Operation{Done} }, func(c *Config) { c.Scope.Operations = []Operation{Click, Click} },
 		func(c *Config) { c.Scope.Region = nil }, func(c *Config) { c.Scope.Motion.Left = -1 },
