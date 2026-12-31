@@ -191,7 +191,7 @@ func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
 				f.answers = append(f.answers, "new", "HANDOFF")
 			case "turn":
 				e.config.Limits.Decisions = 1
-				want = ErrBudget
+				calls = 1
 			case "action":
 				e.config.Limits.Actions = 0
 				f.answers = []string{"a", "CLICK target", "b", "DONE"}
@@ -346,7 +346,7 @@ func TestPromptAdvertisesOnlyRemainingOperations(t *testing.T) {
 				t.Fatal(f.prompts[1])
 			}
 			p := strings.Split(f.prompts[len(f.prompts)-1], "Goal:")[0]
-			if strings.Contains(p, "CLICK") || strings.Contains(p, "RIGHT") || !strings.Contains(p, "DONE") {
+			if strings.Contains(p, "CLICK") != (mode == "last decision") || strings.Contains(p, "RIGHT") || !strings.Contains(p, "DONE") {
 				t.Fatal(p)
 			}
 		})

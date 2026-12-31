@@ -106,11 +106,7 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 		if !a.Op.input() {
 			return nil
 		}
-		// A final possible turn must remain to check the effect.
-		if e.result.Inputs >= e.config.Limits.Actions || e.result.Decisions >= e.config.Limits.Decisions {
-			if e.result.Decisions >= e.config.Limits.Decisions {
-				return ErrBudget
-			}
+		if e.result.Inputs >= e.config.Limits.Actions {
 			return errNoInputs
 		}
 		if a.Op.Pointer() {
@@ -267,8 +263,7 @@ func (e *episode) run(ctx context.Context) error {
 			return err
 		}
 
-		e.session.observeOnly = e.result.Inputs >= e.config.Limits.Actions ||
-			e.result.Decisions+1 >= e.config.Limits.Decisions
+		e.session.observeOnly = e.result.Inputs >= e.config.Limits.Actions
 		beforeDecisions := e.result.Decisions
 		t, err := e.session.Next(ctx, e.boundary)
 		for _, b := range t.Budgets {

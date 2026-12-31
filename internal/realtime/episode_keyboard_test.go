@@ -52,7 +52,7 @@ func TestEpisodeKeyLimitsAndBarriers(t *testing.T) {
 		{"same text", `TEXT "once"`, `TEXT "once"`, nil, 2},
 		{"different text", `TEXT "once"`, `TEXT "next"`, nil, 2},
 		{"budget", "PRESS Key_9", "HOLD 50 Key_W", nil, 1},
-		{"last decision", "PRESS Key_9", "WAIT", ErrBudget, 0},
+		{"last decision", "PRESS Key_9", "WAIT", nil, 1},
 		{"superseded", "PRESS Key_9", "HANDOFF", nil, 0},
 		{"preflight", "PRESS Key_9", "WAIT", ErrBinding, 0},
 	} {
@@ -73,7 +73,10 @@ func TestEpisodeKeyLimitsAndBarriers(t *testing.T) {
 			if !errors.Is(err, tc.fail) || h.calls != tc.calls || e.result.Receipts != tc.calls || f.barriers != tc.calls+e.result.Vetoes {
 				t.Fatalf("error=%v, calls=%d, barriers=%d, result=%+v", err, h.calls, f.barriers, e.result)
 			}
-			if tc.fail == nil && tc.name != "superseded" && (h.preflight != tc.calls || e.result.Vetoes != 2-tc.calls || e.result.End != "handoff") {
+			if tc.name == "last decision" && e.result.End != "decision_budget" {
+				t.Fatal(e.result)
+			}
+			if tc.fail == nil && tc.name != "last decision" && tc.name != "superseded" && (h.preflight != tc.calls || e.result.Vetoes != 2-tc.calls || e.result.End != "handoff") {
 				t.Fatal("blocked key was sent or ended the episode")
 			}
 			if tc.name == "superseded" && e.result.Discarded != 1 {

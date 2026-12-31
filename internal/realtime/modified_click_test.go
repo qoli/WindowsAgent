@@ -159,7 +159,7 @@ func TestModifiedClickBudgetAndDrift(t *testing.T) {
 		{"ungranted", []string{"a", "MODCLICK LEFT Key_LeftWin+Key_LeftShift item", "500,500", "b", "MODCLICK RIGHT Key_LeftShift+Key_LeftWin item", "500,500", "c", "HANDOFF"}, nil, 0, 2, 0},
 		{"plain-and-region", []string{"a", "CLICK item", "500,500", "b", "MODCLICK LEFT Key_LeftWin item", "0,0", "c", "HANDOFF"}, nil, 0, 2, 0},
 		{"animation", []string{"a", "MODCLICK LEFT Key_LeftWin item", "500,500", "b", "HANDOFF"}, nil, 1, 0, 0},
-		{"last", []string{"a", "MODCLICK LEFT Key_LeftWin item"}, ErrBudget, 0, 0, 0},
+		{"last", []string{"a", "MODCLICK LEFT Key_LeftWin item", "500,500"}, nil, 1, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, m, h := episodeFixture(t, tc.answers...)

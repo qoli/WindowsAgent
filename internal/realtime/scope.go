@@ -16,7 +16,6 @@ var (
 	ErrScope   = errors.New("REALTIME_INVALID_SCOPE")
 	ErrBinding = errors.New("REALTIME_BINDING_CHANGED")
 	ErrDisplay = errors.New("REALTIME_DISPLAY_CHANGED")
-	ErrBudget  = errors.New("REALTIME_INPUT_BUDGET")
 	ErrStale   = errors.New("REALTIME_STALE_GUARD")
 	ErrVeto    = errors.New("REALTIME_INPUT_NOT_PERMITTED")
 )
