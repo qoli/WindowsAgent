@@ -99,6 +99,15 @@ No caller-supplied grid or soleItem override. Require the verified baseline
 restored and shop open after SUBMITTED. Stop on ambiguity or lost receipt.
 Never resubmit with another audit.
 
+If a sequence reached APPLY_PENDING and opened the editor, stop the batch.
+Only with unchanged exclusive control, the same editor, no digit intent
+and a fresh same-PID capture, use [open QUICK editor](../../Tools/README.md#open-quick-editor)
+once. Pass failedSequenceId, the delivered item and original price from
+QUICK_CLICK_PENDING, and CONFIRM_QUICK_EDITOR under inputs in QUICK mode.
+The parent supplies the inline audit. Do not supply auditInvocationId,
+withdraw or Ctrl-click again. Verify SUBMITTED and restored bag occupancy.
+The shop stays open. Do not replay the sequence.
+
 If standalone QUICK already opened the price editor and stopped before
 typing, **never repeat QUICK placement**. Only on continuous exclusive
 control and an unchanged focused editor, follow

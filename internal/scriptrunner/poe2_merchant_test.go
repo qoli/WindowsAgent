@@ -320,6 +320,13 @@ func TestMerchantEditorTarget(t *testing.T) {
 	for _, fault := range []string{"", "shifted", "tab", "uniform", "sockets", "centre-socket", "socket-mismatch", "blink", "visible", "no-button", "selected4", "number", "gap", "extra-ink"} {
 		t.Run(fault, func(t *testing.T) {
 			f := &snapshotFrame{pixel: func(x, y int) int {
+				if x == 978 && y >= 810 {
+					return 0xd8c9a5
+				}
+				if v, ok := merchantTray(x, y, true, ""); ok {
+					return v
+				}
+
 				switch {
 				case y < 210:
 					if fault == "tab" {
@@ -1018,8 +1025,15 @@ func TestMerchantDimmedPageContrast(t *testing.T) {
 	for _, tc := range []struct {
 		lift        int
 		fault, want string
-	}{{0, "", "CARET"}, {11, "", "CARET"}, {11, "blink", "BLANK"}, {11, "closed", "UNKNOWN"}, {11, "side", "UNKNOWN"}, {11, "bright", "UNKNOWN"}} {
+	}{{0, "", "CARET"}, {11, "", "CARET"}, {11, "blink", "BLANK"}, {11, "closed", "CARET"}, {11, "another", "UNKNOWN"}, {11, "side", "UNKNOWN"}, {11, "bright", "UNKNOWN"}} {
 		f := &snapshotFrame{pixel: func(x, y int) int {
+			if x == 978 && y >= 810 {
+				return 0xd8c9a5
+			}
+			if v, ok := merchantTray(x, y, tc.fault != "bright", tc.fault); ok {
+				return v
+			}
+
 			switch {
 			case x >= 420 && x < 468 && y >= 180 && y < 208:
 				if tc.fault == "bright" {
@@ -1070,6 +1084,13 @@ func TestMerchantQuickQuoteGlyphs(t *testing.T) {
 	for _, digits := range []string{"5", "50", "505", "5050", "500", "5005"} {
 		for _, fault := range []string{"", "grey", "flat", "partial", "selected", "heavy", "heavy-caret", "broken-caret"} {
 			f := &snapshotFrame{pixel: func(x, y int) int {
+				if x == 978 && y >= 810 {
+					return 0xd8c9a5
+				}
+				if v, ok := merchantTray(x, y, true, ""); ok {
+					return v
+				}
+
 				if y < 210 {
 					if x >= 439 && x <= 440 && y >= 189 && y <= 198 || x >= 442 && x <= 445 && (y == 186 || y == 193 || y == 202) || x >= 446 && x <= 447 && y >= 195 && y <= 199 {
 						return 0xb7aaaa

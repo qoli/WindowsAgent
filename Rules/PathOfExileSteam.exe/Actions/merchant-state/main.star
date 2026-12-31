@@ -405,7 +405,7 @@ def centre_socket(target,dx,dy):
 
 def matching_icons(target,modal,dx,dy,h,w=2):
     socket=h==2 and centre_socket(target,dx,dy)
-    tall=h==3
+    tall=h>=3
     # Compare local means at the shop and dialog scales. Skip the cursor.
     n,sx,sy,xx,yy,xy=0,0,0,0,0,0
     # Three-row items can have two socket rims covering the middle.
@@ -747,39 +747,41 @@ def main(ctx):
             return dict(r,state=state)
         return dict(r,state=state,panel=panel,inputMode=mode,life=trace)
     h = a["height"]
-    if a["mode"] in ["QUICK_BIND","QUICK_BIND_NUMBER"]:
-        w,row,col=a["width"],a["row"],a["column"]
-        if row+h>6 or col+w>13:
-            return job.fail(code="MERCHANT_BOUNDS",message="Invalid delivery rectangle")
-        cx=[1731,1801,1871,1942,2012,2082,2152,2222,2293,2363,2433,2503][col-1]+35*(w-1)
-        cy=[823,893,963,1033,1103][row-1]+35*(h-1)
-        extent=176 if h==3 else 124
-        left,top=cx//4*4-56,cy//4*4-(88 if h==3 else 60)
-        y=[864,872,904][h-1]
-        r,data=read([(980,y-16,60,32),(1408,y-20,164,36),(420,180,48,28),
-                     (left,top,112,extent),(1224,664 if h==3 else 692,112,extent)])
-        if not dimmed_tab(data[2]) or not matching_icons(data[3],data[4],cx-left,cy-top,h,w):
-            return dict(r,state="UNKNOWN")
-        if a["mode"]=="QUICK_BIND_NUMBER":
-            return exact_number(r,data[0],data[1])
-        return editor_result(r,data[0],data[1],False)
-    if a["mode"] in ["QUICK_EDITOR","QUICK_NUMBER"]:
+    if a["mode"] in ["QUICK_BIND","QUICK_BIND_NUMBER","QUICK_EDITOR","QUICK_NUMBER"]:
+        bind=a["mode"] in ["QUICK_BIND","QUICK_BIND_NUMBER"]
         y=((a["editorY"]+1)//3)*4 if h==4 else [864,872,904][h-1]
         band=32 if h==4 else 16
-        r,data=read([(980,y-band,60,band*2),(1408,y-20,164,36),(420,180,48,28)])
-        if not dimmed_tab(data[2]):
+        boxes=[(976,y-band,68,band*2),(1408,y-20,164,36),(420,180,48,28)]
+        if bind:
+            w,row,col=a["width"],a["row"],a["column"]
+            if row+h>6 or col+w>13:
+                return job.fail(code="MERCHANT_BOUNDS",message="Invalid delivery rectangle")
+            cx=[1731,1801,1871,1942,2012,2082,2152,2222,2293,2363,2433,2503][col-1]+35*(w-1)
+            cy=[823,893,963,1033,1103][row-1]+35*(h-1)
+            extent=176 if h>=3 else 124
+            left,top=cx//4*4-56,cy//4*4-(88 if h>=3 else 60)
+            boxes.extend([(left,top,112,extent),(1224,664 if h>=3 else 692,112,extent)])
+        r,data=read(boxes+TRAY)
+        if single_issue(data[2],data[-2:],True)!="OK":
             return dict(r,state="UNKNOWN")
-        pixels=data[0]
+        if bind and not matching_icons(data[3],data[4],cx-left,cy-top,h,w):
+            return dict(r,state="UNKNOWN")
+        # Align the entire field from the independent vertical frame.
+        # Never search offsets using the requested price or caret.
+        strip=data[0]
+        rails=[x for x in range(5) if len([j for j in range(band-12,band+12) if strip[j*68+x]//256%256>140])>=22]
+        if len(rails)!=1 or rails[0] not in [1,2,3]:
+            return dict(r,state="UNKNOWN")
+        left=rails[0]+2
+        pixels=[strip[j*68+x] for j in range(2*band) for x in range(left,left+60)]
         if h==4:
-            # Locate both input rules in native pixels before taking the glyph
-            # window. The OCR crop centre alone is quantized to four rows.
             edges=[j for j in range(64) if len([v for v in pixels[j*60:(j+1)*60] if v//256%256>140])>=56]
             if len(edges)!=2 or edges[1]-edges[0]!=44:
                 return dict(r,state="UNKNOWN")
             pixels=pixels[(edges[0]+8)*60:(edges[0]+40)*60]
-        if a["mode"]=="QUICK_NUMBER":
+        if a["mode"] in ["QUICK_NUMBER","QUICK_BIND_NUMBER"]:
             return exact_number(r,pixels,data[1])
-        return editor_result(r,pixels,data[1],a["mode"]=="QUICK_NUMBER")
+        return editor_result(r,pixels,data[1],False)
     if h>1 and a["column"]>11:
         return job.fail(code="MERCHANT_BOUNDS",message="Item exceeds grid")
     if a["mode"] in ["EDITOR","NUMBER"]:

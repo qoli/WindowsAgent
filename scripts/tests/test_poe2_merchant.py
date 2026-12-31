@@ -256,6 +256,156 @@ class Merchant(unittest.TestCase):
             with self.assertRaisesRegex(m.StateError, "LIST_NOT_PRE_KEY"):
                 m.prepare(req, self.now)
 
+    def test_sequence_prekey_tall(self):
+        ref = "act_parent"
+        old = dict(generation="c" * 64, packageSha256="d" * 64)
+        sell = "poe2/merchant-sell"
+        step = dict(step=1, totalSteps=2, actionId=sell, childExecutionId="act_child")
+        req = self.quick()
+        item = dict(self.item, height=4, inventoryRow=1, inventoryColumn=1)
+        price = dict(currency="divine", amount=3)
+        req["inputs"] = dict(
+            item=item, price=price, confirmation="CONFIRM_QUICK_EDITOR", failedSequenceId=ref
+        )
+        baseline = ["EMPTY"] * 56 + ["OCCUPIED"] * 4
+        occupied = ["OCCUPIED" if i < 48 and i % 12 < 2 else v for i, v in enumerate(baseline)]
+        common = dict(processId=7, source="resident-wgc", modifier="CTRL")
+        move = dict(
+            common,
+            result="VERIFIED",
+            verified=1,
+            mode="WITHDRAW",
+            schemaVersion=1,
+            items=[dict(item)],
+            bagBaseline=baseline,
+            verifiedAt=self.stamp(90),
+        )
+        target = dict(item, name="test", rarity="test", itemClass="test", sections=[["base"], ["mod"]])
+        audit = dict(
+            common,
+            result="COMPLETE",
+            unresolved=[],
+            soleItem=False,
+            occupancy=occupied,
+            items=[target],
+            verifiedAt=self.stamp(60),
+        )
+        error = "fail: LIST_EDITOR_EXPECTED_FOCUSED_GOT_UNKNOWN"
+        report = dict(
+            state="FAILED",
+            error="child Action " + m.ACTION + " failed: " + error,
+            ruleVersion=old,
+            watch=dict(afterCursor=1),
+        )
+        events = [
+            dict(type="action.started", payload=dict(ruleVersion=old, actionId=m.stream.SEQUENCE)),
+            dict(type="action.sequence.step.started", payload=dict(step, ruleVersion=old)),
+        ]
+
+        def emit(kind, payload):
+            events.append(
+                dict(type="action.sequence.child.event", payload=dict(step, type=kind, payload=payload))
+            )
+
+        def phase(name, seconds):
+            emit(
+                "action.poe2.merchant-sell",
+                dict(phase=name, price=price, capturedAt=self.stamp(seconds)),
+            )
+
+        def child(action, output):
+            tag = dict(actionId=action, childExecutionId="child_" + action)
+            emit("action.child.started", dict(tag, ruleVersion=dict(old)))
+            emit("action.child.completed", dict(tag, output=output))
+
+        phase("STASH", 110)
+        phase("WITHDRAW_PENDING", 100)
+        child("poe2/stash-withdraw", move)
+        phase("WITHDRAWN", 90)
+        phase("STASH_CLOSED", 80)
+        phase("SHOP", 70)
+        child(m.AUDIT, audit)
+        phase("AUDITED", 60)
+        phase("APPLY_PENDING", 60)
+        tag = dict(actionId=m.ACTION, childExecutionId="child_final")
+        emit("action.child.started", dict(tag, ruleVersion=dict(old)))
+        for name, seconds in (("CHECK", 55), ("QUICK_CLICK_PENDING", 50)):
+            click = dict(
+                quick=True,
+                phase=name,
+                price=dict(price),
+                item=dict(item),
+                capturedAt=self.stamp(seconds),
+                inlineAuditAt=audit["verifiedAt"],
+                modifier="CTRL",
+            )
+            emit("action.child.event", dict(tag, type="action.poe2.merchant-list", payload=click))
+        boxes = [
+            dict(
+                text=text,
+                recognitionConfidence=0.99,
+                detectionConfidence=0.91,
+                points=[dict(x=x - 10, y=307), dict(x=x + 10, y=327)],
+            )
+            for x, text in [(126, "崇高石"), (393, "列出物品")]
+        ]
+        editor = dict(region="EDITOR_TALL", capturedAt=self.stamp(45), regions=boxes)
+        emit("action.child.event", dict(tag, type="action.poe2.merchant-ocr", payload=editor))
+        emit("action.child.failed", dict(tag, error=error))
+        events.append(
+            dict(type="action.failed", payload=dict(error=report["error"]), observedAt=self.stamp(40))
+        )
+
+        def history(*args):
+            for e in events:
+                args[-1](e, ref)
+
+        with (
+            patch.object(m.stream, "result", return_value=report),
+            patch.object(m.stream, "read_history", side_effect=history),
+        ):
+            out, _ = m.prepare(req, self.now)
+            self.assertEqual(
+                (out["failedInvocationId"], out["originalCurrency"], out["bagBaseline"]),
+                (ref, "exalted", baseline),
+            )
+            for obj, key, value in (
+                (click, "phase", "DIGIT_PENDING"),
+                (click, "price", dict(price, amount=4)),
+                (audit, "processId", 8),
+                (audit, "result", "PARTIAL"),
+                (move, "verified", 0),
+                (target, "fingerprint", "c" * 64),
+                (baseline, 0, "OCCUPIED"),
+                (occupied, 59, "EMPTY"),
+                (events[-3]["payload"], "step", 2),
+                (events[-3]["payload"]["payload"], "childExecutionId", "other"),
+                (events[-6]["payload"]["payload"]["ruleVersion"], "generation", "a" * 64),
+                (editor, "region", "EDITOR"),
+                (boxes[1], "text", "other"),
+                (audit, "verifiedAt", self.stamp(3800)),
+                (audit, "items", [target, target]),
+            ):
+                original = obj[key]
+                obj[key] = value
+                with self.assertRaises(m.StateError, msg=key):
+                    m.prepare(req, self.now)
+                obj[key] = original
+            events.insert(-2, events[-4])
+            with self.assertRaises(m.StateError):
+                m.prepare(req, self.now)
+            events.pop(-3)
+            with (
+                tempfile.TemporaryDirectory() as root,
+                patch.object(m, "state_root", return_value=Path(root)),
+                patch.object(m, "check_catalog"),
+                patch.object(m.stream, "invoke", side_effect=m.StateError("lost")) as invoke,
+            ):
+                for code in ("lost", "LIST_ALREADY_RESERVED"):
+                    with self.assertRaisesRegex(m.StateError, code):
+                        m.run(req)
+                self.assertEqual(invoke.call_count, 1)
+
     def quick(self, **change):
         rule = "PathOfExileSteam.exe"
         cap = dict(

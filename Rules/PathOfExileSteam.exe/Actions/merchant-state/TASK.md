@@ -104,7 +104,13 @@ If bright-edge validation runs it also reports core columns, row counts
 and fringe size from that same frame. No raw pixels are returned.
 Require agreement at the caller. No item cells are inspected.
 
-QUICK_EDITOR and QUICK_NUMBER for height 4 require the observed editorY in reference pixels. Collect a native 64-pixel band centered on the rounded row. Require two full-width input edges 44 pixels apart (at least 56 of 60 lit), then align the 32-pixel glyph window eight pixels below the top edge. Require the same dimmed tab, button and field evidence.
+All QUICK fields use the same native left frame edge to align the entire
+60-pixel field. Require one vertical rail at x=978 ±1, before examining
+the caret or digits. Never select an alignment by matching a price.
+Four-row binding compares the upper and lower bands around the preview
+centre with the delivered rectangle at the same icon scale and threshold
+as three-row binding. The bag mask is checked separately.
+QUICK_EDITOR, QUICK_NUMBER and both QUICK_BIND modes for height 4 require the observed editorY in reference pixels. Collect a native 64-pixel band centered on the rounded row. Require two full-width input edges 44 pixels apart (at least 56 of 60 lit), then align the 32-pixel glyph window eight pixels below the top edge. Require the same dimmed tab, button and field evidence.
 
 For all QUICK heights, QUICK_NUMBER returns digits only after checking contiguous length and independently recognizing every native 13-pixel glyph in the same frame. Compare the full exact prefix. OCR checks the currency and button only on this path. No alternate decoder on failure.
 

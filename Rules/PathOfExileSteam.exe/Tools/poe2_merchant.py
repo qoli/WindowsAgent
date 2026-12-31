@@ -104,8 +104,7 @@ def editor_history(args, cap, now):
     return audit
 
 
-def withdrawn(args, audit, kind):
-    """Recover only a verified delivery interrupted on the route to the shop."""
+def sale_history(args, kind, before):
     ref = args[kind]
     sell = "poe2/merchant-sell"
     action = stream.SEQUENCE if kind == "failedSequenceId" else sell
@@ -123,7 +122,7 @@ def withdrawn(args, audit, kind):
             and events[0]["payload"]["actionId"] == action
             and events[-1]["type"] == "action.failed"
             and events[-1]["payload"]["error"] == failed["error"]
-            and utc(events[-1]["observedAt"]) < utc(audit["verifiedAt"]),
+            and utc(events[-1]["observedAt"]) < before,
             "LIST_RECOVERY_TERMINAL", ref)
     body = events[1:-1]
     if action == stream.SEQUENCE:
@@ -138,12 +137,23 @@ def withdrawn(args, audit, kind):
                         for e in body), "LIST_RECOVERY_STEP", ref)
         body = [e["payload"] for e in body]
     phases = [e["payload"] for e in body if e["type"] == "action.poe2.merchant-sell"]
+    return body, phases, historical, events[-1], failed
+
+
+def withdrawn(args, audit, kind):
+    """Recover only a verified delivery interrupted on the route to the shop."""
+    ref = args[kind]
+    body, phases, historical, terminal, _ = sale_history(args, kind, utc(audit["verifiedAt"]))
     require([p["phase"] for p in phases] == ["STASH", "WITHDRAW_PENDING", "WITHDRAWN", "STASH_CLOSED"]
             and all(p["price"] == args["price"] for p in phases)
             and all(e["payload"].get("actionId") != ACTION for e in body)
             and body[-1]["type"] == "action.child.failed"
             and body[-1]["payload"]["actionId"] == "poe2/merchant-route",
             "LIST_RECOVERY_PHASE", ref)
+    return delivery(args, audit, ref, body, phases, historical, terminal)
+
+
+def delivery(args, audit, ref, body, phases, historical, terminal):
     moves = [e for e in body if e["type"] in ("action.child.started", "action.child.completed")
              and e["payload"]["actionId"] == "poe2/stash-withdraw"]
     require([e["type"] for e in moves] == ["action.child.started", "action.child.completed"]
@@ -157,7 +167,7 @@ def withdrawn(args, audit, kind):
             and move["modifier"] == audit["modifier"] and len(move["items"]) == 1
             and all(move["items"][0][k] == item[k] for k in ITEM)
             and utc(phases[1]["capturedAt"]) <= utc(move["verifiedAt"]) == utc(phases[2]["capturedAt"])
-            <= utc(phases[3]["capturedAt"]) <= utc(events[-1]["observedAt"]),
+            <= utc(phases[3]["capturedAt"]) <= utc(terminal["observedAt"]),
             "LIST_RECOVERY_DELIVERY", ref)
     base = move.get("bagBaseline")
     require(isinstance(base, list) and len(base) == 60 and all(v in ("EMPTY", "OCCUPIED") for v in base),
@@ -191,8 +201,24 @@ def failed_quick(ref):
 
 def historical_field(editor, height, ref, amount=None):
     labels = {"崇高石": "exalted", "混沌石": "chaos", "神聖石": "divine"}
-    require(editor["region"] == "EDITOR" and height <= 3, "LIST_EDITOR_REGION", ref)
-    y = (311, 317, 341)[height-1]
+    if height == 4:
+        require(editor["region"] == "EDITOR_TALL", "LIST_EDITOR_REGION", ref)
+        buttons = []
+        for box in editor["regions"]:
+            if box["text"].strip() != "列出物品":
+                continue
+            xs = [p["x"] for p in box["points"]]
+            ys = [p["y"] for p in box["points"]]
+            x, y = int((min(xs)+max(xs))/2), int((min(ys)+max(ys))/2)
+            if abs(x-393) <= 20 and abs(y-301) <= 39:
+                require(box["recognitionConfidence"] >= .85 and box["detectionConfidence"] >= .65,
+                        "LIST_EDITOR_BUTTON", ref)
+                buttons.append(y)
+        require(len(buttons) == 1 and 263 <= buttons[0] <= 340, "LIST_EDITOR_BUTTON", ref)
+        y = buttons[0]
+    else:
+        require(editor["region"] == "EDITOR", "LIST_EDITOR_REGION", ref)
+        y = (311, 317, 341)[height-1]
     hits, numbers = [], []
     for box in editor["regions"]:
         xs = [p["x"] for p in box["points"]]
@@ -212,6 +238,57 @@ def historical_field(editor, height, ref, amount=None):
         require(len(numbers) == 1 and numbers[0]["text"].strip() == amount
                 and numbers[0]["recognitionConfidence"] >= .9, "LIST_EDITOR_AMOUNT", ref)
     return labels[hits[0]["text"].strip()]
+
+
+def inline_editor(args, cap, now):
+    """Only a terminal sequence step interrupted before its first price key."""
+    ref = args["failedSequenceId"]
+    body, phases, old, terminal, report = sale_history(args, "failedSequenceId", utc(cap["created_at"]))
+    phase_names = ["STASH", "WITHDRAW_PENDING", "WITHDRAWN", "STASH_CLOSED",
+                   "SHOP", "AUDITED", "APPLY_PENDING"]
+    require([p["phase"] for p in phases] == phase_names
+            and all(p["price"] == args["price"] for p in phases)
+            and [e["type"] for e in body[-7:]] == [
+                "action.poe2.merchant-sell", "action.poe2.merchant-sell", "action.child.started",
+                "action.child.event", "action.child.event", "action.child.event", "action.child.failed"],
+            "LIST_RECOVERY_PHASE", ref)
+    start, check, click, ocr, failure = [e["payload"] for e in body[-5:]]
+    require(all(e["actionId"] == ACTION and e["childExecutionId"] == start["childExecutionId"]
+                for e in (start, check, click, ocr, failure))
+            and sum(e["payload"].get("actionId") == ACTION for e in body) == 5
+            and [check["type"], click["type"], ocr["type"]] == [
+                "action.poe2.merchant-list", "action.poe2.merchant-list", "action.poe2.merchant-ocr"]
+            and failure["error"] in ("fail: LIST_EDITOR_EXPECTED_FOCUSED_GOT_UNKNOWN",
+                                     "fail: LIST_EDITOR_CARET_TIMEOUT")
+            and report["error"].endswith("child Action " + ACTION + " failed: " + failure["error"]),
+            "LIST_NOT_PRE_KEY", ref)
+    for e in body:
+        if e["type"] == "action.child.started":
+            version = e["payload"]["ruleVersion"]
+            require(generation(version) == old and re.fullmatch("[a-f0-9]{64}", version.get("packageSha256", "")),
+                    "LIST_RECOVERY_VERSION", ref)
+    audits = [e for e in body if e["type"] in ("action.child.started", "action.child.completed")
+              and e["payload"]["actionId"] == AUDIT]
+    require([e["type"] for e in audits] == ["action.child.started", "action.child.completed"]
+            and audits[1] is body[-8]
+            and audits[0]["payload"]["childExecutionId"] == audits[1]["payload"]["childExecutionId"],
+            "LIST_EDITOR_HISTORY", ref)
+    audit = audits[1]["payload"]["output"]
+    check, click, editor = check["payload"], click["payload"], ocr["payload"]
+    plan = dict(quick=True, inlineAuditAt=audit["verifiedAt"], modifier=audit["modifier"],
+                item=args["item"], price=args["price"])
+    stamp = utc(audit["verifiedAt"])
+    require(audit["processId"] == cap["foreground"]["process_id"] and audit["source"] == "resident-wgc"
+            and check["phase"] == "CHECK" and click["phase"] == "QUICK_CLICK_PENDING"
+            and all(e[k] == v for e in (check, click) for k, v in plan.items())
+            and age(stamp, stamp, now, 3600) == "recent"
+            and utc(phases[3]["capturedAt"]) < utc(phases[4]["capturedAt"]) < stamp
+            == utc(phases[5]["capturedAt"]) == utc(phases[6]["capturedAt"])
+            < utc(check["capturedAt"]) < utc(click["capturedAt"])
+            < utc(editor["capturedAt"]) <= utc(terminal["observedAt"]),
+            "LIST_EDITOR_PROVENANCE", ref)
+    baseline = delivery(args, audit, ref, body, phases, old, terminal)
+    return audit, historical_field(editor, args["item"]["height"], ref), baseline
 
 
 def quick_history(args, cap, now):
@@ -270,13 +347,16 @@ def prepare(request, now):
     require(mode in ("PREVIEW", "APPLY", "CONFIRM_EDITOR", "QUICK"), "LIST_MODE")
     resume = mode == "CONFIRM_EDITOR"
     apply = mode == "APPLY"
-    continuing = quick and "failedInvocationId" in args
+    inline = (quick and "failedSequenceId" in args and "auditInvocationId" not in args
+              and args.get("confirmation") == "CONFIRM_QUICK_EDITOR")
+    continuing = quick and ("failedInvocationId" in args or inline)
     filled = continuing and args.get("confirmation") == "CONFIRM_FILLED_QUICK_EDITOR"
     chain = ("filledInvocationId",) if filled and "filledInvocationId" in args else ()
     recovery = [key for key in ("failedSequenceId", "failedSellId") if key in args]
     require(not recovery or (quick and len(recovery) == 1), "LIST_RECOVERY_MODE")
     fields(
         args,
+        ("failedSequenceId", "item", "price", "confirmation") if inline else
         ("auditInvocationId", "item", "price", "confirmation") + tuple(recovery) + chain + (("failedInvocationId",) if continuing else ()) if quick else (
             PLAN
             + (("previewInvocationId", "confirmation") if apply or resume else ())
@@ -309,7 +389,9 @@ def prepare(request, now):
         )),
         "LIST_RECTANGLE",
     )
-    if continuing:
+    if inline:
+        audit, original, baseline = inline_editor(args, cap, now)
+    elif continuing:
         audit, original = quick_history(args, cap, now)
     elif resume:
         audit = editor_history(args, cap, now)
@@ -317,7 +399,8 @@ def prepare(request, now):
         audit, _ = receipt(AUDIT, args["auditInvocationId"], cap, now, 600)
     require(audit["result"] == "COMPLETE" and audit["unresolved"] == [], "LIST_BAG_NOT_SINGLE")
     if recovery:
-        baseline = withdrawn(args, audit, recovery[0])
+        if not inline:
+            baseline = withdrawn(args, audit, recovery[0])
         matches = [e for e in audit["items"] if e["fingerprint"] == item["fingerprint"]]
         require(len(matches) == 1, "LIST_RECOVERY_IDENTITY")
         entry = matches[0]
@@ -342,7 +425,10 @@ def prepare(request, now):
                           sourceItem=dict(fields=[entry[k] for k in ("itemClass", "rarity", "name")],
                                           sections=entry["sections"], fingerprint=item["fingerprint"]))
             inputs.setdefault("bagBaseline", ["EMPTY"] * 60)
-        del inputs["auditInvocationId"]
+        if inline:
+            inputs["failedInvocationId"] = args["failedSequenceId"]
+        else:
+            del inputs["auditInvocationId"]
         inputs["inlineAuditAt"] = audit["verifiedAt"]
         # Audit and listing share a Rule generation but have distinct packages.
         # Bind via reviewed_rule. Only APPLY reuses a listing preview version.

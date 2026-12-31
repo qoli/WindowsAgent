@@ -590,7 +590,7 @@ func (u *priceUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 			return nil, e
 		}
 		return (Runner{Sleep: immediateSleep}).Run(ctx, pkg, in, u, &fixtureReporter{})
-	case "poe2/merchant-menu", "poe2/merchant-editor":
+	case "poe2/merchant-menu", "poe2/merchant-editor", "poe2/merchant-editor-tall":
 		raw, e := u.merchantUI.Call(ctx, id, in)
 		if e != nil {
 			return nil, e
@@ -666,7 +666,7 @@ func (u *priceUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 			}
 			switch in["x"] {
 			case int64(1026):
-				if u.menu != 0 || in["y"] != int64(map[int]int{1: 647, 2: 653}[u.height]) {
+				if u.menu != 0 || in["y"] != int64(map[int]int{1: 647, 2: 653, 4: 701}[u.height]) {
 					return nil, fmt.Errorf("wrong dropdown")
 				}
 			case int64(847), int64(851):
@@ -863,6 +863,9 @@ func (u *quickEditorUI) Call(ctx context.Context, id string, in snapshotObject) 
 			}
 			return json.Marshal(snapshotObject{"processId": 7, "source": "resident-wgc", "capturedAt": u.stamp(), "state": fmt.Sprintf("LEN%d", len(digits)), "digits": digits})
 		case "QUICK_BIND":
+			if u.height == 4 && in["editorY"] != int64(701) {
+				return nil, fmt.Errorf("unbound height")
+			}
 			if in["row"] == int64(1) && in["column"] == int64(1) && u.fault != "icon" {
 				state = "CARET"
 			}
@@ -895,7 +898,7 @@ func TestMerchantQuickEditorContinuation(t *testing.T) {
 	for _, tc := range []struct {
 		fault, want string
 		confirmed   int
-	}{{"", "SUBMITTED", 1}, {"icon", "EXPECTED_FOCUSED", 0}, {"grid", "LIST_EDITOR_BAG", 0}, {"currency", "LIST_OCR_CURRENCY", 0}, {"post", "LIST_BAG_POST", 1}, {"fingerprint", "LIST_EDITOR_BINDING", 0}, {"filled", "SUBMITTED", 1}, {"belt-filled", "SUBMITTED", 1}, {"same-price", "SUBMITTED", 1}, {"changed-number", "EXPECTED_5_GOT_6", 0}, {"wrong-filled", "EXPECTED_5_GOT_6", 0}} {
+	}{{"tall", "SUBMITTED", 1}, {"", "SUBMITTED", 1}, {"icon", "EXPECTED_FOCUSED", 0}, {"grid", "LIST_EDITOR_BAG", 0}, {"currency", "LIST_OCR_CURRENCY", 0}, {"post", "LIST_BAG_POST", 1}, {"fingerprint", "LIST_EDITOR_BINDING", 0}, {"filled", "SUBMITTED", 1}, {"belt-filled", "SUBMITTED", 1}, {"same-price", "SUBMITTED", 1}, {"changed-number", "EXPECTED_5_GOT_6", 0}, {"wrong-filled", "EXPECTED_5_GOT_6", 0}} {
 		t.Run(tc.fault, func(t *testing.T) {
 			u := &quickEditorUI{priceUI: priceUI{merchantUI: merchantUI{root: root, height: 2, amount: 5, commands: 2, fault: tc.fault}, currency: "exalted", want: "divine"}}
 			base := make([]any, 60)
@@ -905,6 +908,12 @@ func TestMerchantQuickEditorContinuation(t *testing.T) {
 			base[59] = "OCCUPIED"
 			source := snapshotObject{"fields": []any{"鞋子", "稀有", "name"}, "sections": []any{[]any{"base"}, []any{"mod"}}, "fingerprint": vendorDigest}
 			in := snapshotObject{"mode": "QUICK", "confirmation": "CONFIRM_QUICK_EDITOR", "modifier": "CTRL", "expectedProcessId": 7, "failedInvocationId": "act_failure", "inlineAuditAt": "1970-01-01T00:00:00Z", "reviewedAt": "1970-01-01T00:00:00Z", "originalCurrency": "exalted", "bagBaseline": base, "sourceItem": source, "item": snapshotObject{"inventoryRow": 1, "inventoryColumn": 1, "width": 2, "height": 2, "fingerprint": vendorDigest}, "price": snapshotObject{"amount": 5, "currency": "divine"}}
+			if tc.fault == "tall" {
+				u.height = 4
+				u.amount = 3
+				in["item"].(snapshotObject)["height"] = 4
+				in["price"].(snapshotObject)["amount"] = 3
+			}
 			if tc.fault == "currency" {
 				in["originalCurrency"] = "chaos"
 			}

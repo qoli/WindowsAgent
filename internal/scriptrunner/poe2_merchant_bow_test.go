@@ -15,6 +15,12 @@ func TestMerchantTallQuickNumber(t *testing.T) {
 		want string
 	}{{701, heavy, false, "LEN2"}, {703, light, false, "LEN2"}, {701, heavy, true, "UNKNOWN"}, {680, heavy, false, "UNKNOWN"}} {
 		f := &snapshotFrame{pixel: func(x, y int) int {
+			if x == 978 && y >= 810 {
+				return 0xd8c9a5
+			}
+			if v, ok := merchantTray(x, y, true, ""); ok {
+				return v
+			}
 			switch {
 			case y < 210:
 				if x >= 439 && x <= 440 && y >= 189 && y <= 198 || x >= 442 && x <= 445 && (y == 186 || y == 193 || y == 202) || x >= 446 && x <= 447 && y >= 195 && y <= 199 {
@@ -51,9 +57,57 @@ func TestMerchantTallQuickNumber(t *testing.T) {
 			}
 			return 0
 		}}
-		out, err := readSnapshotFrame(t, "merchant-state", f, map[string]any{"mode": "QUICK_NUMBER", "height": 4, "editorY": tc.row})
-		if err != nil || out["state"] != tc.want || tc.want == "LEN2" && out["digits"] != "10" {
-			t.Fatal(tc, out, err)
+		for _, dx := range []int{-1, 0, 1} {
+			shifted := &snapshotFrame{pixel: func(x, y int) int {
+				if x >= 976 && x < 1044 {
+					x -= dx
+				}
+				return f.pixel(x, y)
+			}}
+			out, err := readSnapshotFrame(t, "merchant-state", shifted, map[string]any{"mode": "QUICK_NUMBER", "height": 4, "editorY": tc.row})
+			if err != nil || out["state"] != tc.want || tc.want == "LEN2" && out["digits"] != "10" {
+				t.Fatal(dx, tc, out, err)
+			}
+		}
+	}
+}
+
+func TestMerchantQuickFieldRegistration(t *testing.T) {
+	for _, height := range []int{1, 2, 3, 4} {
+		for _, tc := range []struct {
+			rail, caret int
+			want        string
+		}{
+			{977, 984, "CARET"}, {978, 985, "CARET"}, {979, 986, "CARET"},
+			{979, 985, "UNKNOWN"}, {976, 983, "UNKNOWN"}, {0, 985, "UNKNOWN"}, {-1, 985, "UNKNOWN"},
+		} {
+			f := &snapshotFrame{pixel: func(x, y int) int {
+				if v, ok := merchantTray(x, y, true, ""); ok {
+					return v
+				}
+				switch {
+				case y < 210:
+					if x >= 438 && x <= 448 && y >= 188 && y < 200 {
+						return 0xbbbbbb
+					}
+					return 0x934401
+				case x >= 1408:
+					return merchantButtonPixel(x, false)
+				case x == tc.rail || tc.rail == -1 && (x == 978 || x == 979) || height == 4 && (y == 913 || y == 957):
+					return 0xd8c9a5
+				case x == tc.caret:
+					return 0xffffff
+				}
+				return 0
+			}}
+			in := map[string]any{"mode": "QUICK_EDITOR", "height": height}
+			if height == 4 {
+				in["editorY"] = 701
+			}
+			out, e := readSnapshotFrame(t, "merchant-state", f, in)
+			if e != nil || out["state"] != tc.want {
+				t.Fatal(height, tc, out, e)
+			}
 		}
 	}
 }

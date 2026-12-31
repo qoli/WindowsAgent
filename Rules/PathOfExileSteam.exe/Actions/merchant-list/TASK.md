@@ -154,7 +154,11 @@ QUICK with CONFIRM_QUICK_EDITOR is only for a verified interrupted
 QUICK before any digit or menu input. The Harness binds failedInvocationId,
 the original audit, baseline, historical currency and exact plan. Require
 a current editor, matching bag mask and matching icon at the delivered
-rectangle (heights 1–3), plus visible focus. No pickup, Ctrl-click or
+rectangle (heights 1–4), plus visible focus. For a sequence failure the
+Harness consumes the parent ID once and verifies the failed final step's
+withdrawal, COMPLETE inline audit, exact baseline and pre-key editor
+chain. The historical generation proves delivery only. Dispatch requires
+a fresh current capture on the same PID with uninterrupted control. No pickup, Ctrl-click or
 withdrawal. Retain amount, currency, post-submit baseline and page checks.
 Do not retry if any input may already have occurred.
 

@@ -303,7 +303,7 @@ def main(ctx):
     result=dict(plan,mode=a["mode"],processId=s["pid"],source="resident-wgc")
     if resume:
         source=a["sourceItem"]
-        if h>3 or source["fingerprint"]!=item["fingerprint"] or not verified_content(source):
+        if source["fingerprint"]!=item["fingerprint"] or not verified_content(source):
             fail("LIST_EDITOR_BINDING")
         after=a["bagBaseline"]
         expected=list(after)

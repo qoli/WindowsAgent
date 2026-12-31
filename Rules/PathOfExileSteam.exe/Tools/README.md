@@ -598,7 +598,26 @@ Never retry a failed or uncertain submission, even with a new audit.
 
 ### Open QUICK editor
 
-Only for a failed standalone merchant-list QUICK with the same editor
+For an interrupted merchant-sell sequence that reached APPLY_PENDING
+and opened the editor, retain uninterrupted exclusive control and the
+original approved price. Use a fresh matched capture on the same PID.
+Pass the parent sequence ID and the exact item (inventoryRow,
+inventoryColumn, width, height, fingerprint) and price from the last
+step's QUICK_CLICK_PENDING payload. Given that payload as click.json:
+
+```sh
+jq --arg id "$FAILED_SEQUENCE_ID" --slurpfile cap capture.json '
+  {capture:$cap[0], mode:"QUICK", inputs:{failedSequenceId:$id,
+    item, price, confirmation:"CONFIRM_QUICK_EDITOR"}}' click.json |
+  Tools/harness.sh merchant-list
+```
+
+The Harness verifies the terminal step, delivery, inline audit, original
+baseline and pre-key failure. It consumes the parent ID once. Do not
+supply an audit ID, rerun the sequence or use this after any digit intent.
+This continuation submits only the interrupted item and leaves the shop open.
+
+For a failed standalone merchant-list QUICK with the same editor
 still open, uninterrupted control and explicit approval at the original
 price. Use the exact original QUICK JSON (including any delivery ID),
 the failed merchant-list invocation ID and a fresh matched native capture.
@@ -617,7 +636,7 @@ the old receipts only. The current capture binds dispatch. The original
 Ctrl+C fingerprint is historical evidence. In the open editor, compare
 the icon at the verified inventory rectangle against the preview and
 check all 60 occupied/empty cells, focus and original currency.
-Supported continuation heights are 1–3. No withdrawal, pickup, new
+Supported continuation heights are 1–4. No withdrawal, pickup, new
 Ctrl-click or new clipboard operation. Type the approved price once,
 verify amount and currency before confirming and require SUBMITTED with
 restored baseline and the sole selected shop page. Never retry a failed continuation.
