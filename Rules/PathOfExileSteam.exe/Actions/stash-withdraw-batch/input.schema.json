@@ -1,148 +1,46 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "expectedProcessId",
-    "modifier",
-    "confirmation",
-    "items"
-  ],
-  "properties": {
-    "expectedProcessId": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 4294967295
-    },
-    "modifier": {
-      "enum": [
-        "CTRL",
-        "WIN_AS_CTRL"
-      ]
-    },
-    "confirmation": {
-      "const": "WITHDRAW_TO_BACKPACK_ONLY"
-    },
-    "items": {
-      "type": "array",
-      "minItems": 1,
-      "maxItems": 12,
-      "items": {
-        "oneOf": [
-          {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "row",
-              "column",
-              "width",
-              "height",
-              "fingerprint",
-              "tabIndex"
-            ],
-            "properties": {
-              "row": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 24
-              },
-              "column": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 24
-              },
-              "width": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 2
-              },
-              "height": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 4
-              },
-              "fingerprint": {
-                "type": "string",
-                "pattern": "^[0-9a-f]{64}$"
-              },
-              "itemName": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 80
-              },
-              "tabIndex": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 24
-              }
-            }
-          },
-          {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "itemName",
-              "quantity",
-              "tabIndex"
-            ],
-            "properties": {
-              "itemName": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 80
-              },
-              "quantity": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 12
-              },
-              "fingerprint": {
-                "type": "string",
-                "pattern": "^[0-9a-f]{64}$"
-              },
-              "tabIndex": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 24
-              }
-            }
-          },
-          {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "itemName",
-              "quantity",
-              "tabIndex",
-              "origin",
-              "fingerprint"
-            ],
-            "properties": {
-              "itemName": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 80
-              },
-              "quantity": {
-                "const": 1
-              },
-              "fingerprint": {
-                "type": "string",
-                "pattern": "^[0-9a-f]{64}$"
-              },
-              "tabIndex": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 24
-              },
-              "origin": {
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "expectedProcessId",
+        "modifier",
+        "confirmation",
+        "items"
+      ],
+      "properties": {
+        "expectedProcessId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "modifier": {
+          "enum": [
+            "CTRL",
+            "WIN_AS_CTRL"
+          ]
+        },
+        "confirmation": {
+          "const": "WITHDRAW_TO_BACKPACK_ONLY"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "oneOf": [
+              {
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
                   "row",
                   "column",
                   "width",
-                  "height"
+                  "height",
+                  "fingerprint",
+                  "tabIndex"
                 ],
                 "properties": {
                   "row": {
@@ -164,18 +62,315 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 4
+                  },
+                  "fingerprint": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "itemName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "tabIndex": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 24
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "itemName",
+                  "quantity",
+                  "tabIndex"
+                ],
+                "properties": {
+                  "itemName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 12
+                  },
+                  "fingerprint": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "tabIndex": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 24
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "itemName",
+                  "quantity",
+                  "tabIndex",
+                  "origin",
+                  "fingerprint"
+                ],
+                "properties": {
+                  "itemName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "quantity": {
+                    "const": 1
+                  },
+                  "fingerprint": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "tabIndex": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 24
+                  },
+                  "origin": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "row",
+                      "column",
+                      "width",
+                      "height"
+                    ],
+                    "properties": {
+                      "row": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 24
+                      },
+                      "column": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 24
+                      },
+                      "width": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2
+                      },
+                      "height": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 4
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "tabCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "expectedProcessId",
+        "modifier",
+        "confirmation",
+        "items",
+        "source",
+        "tabCount"
+      ],
+      "properties": {
+        "expectedProcessId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "modifier": {
+          "enum": [
+            "CTRL",
+            "WIN_AS_CTRL"
+          ]
+        },
+        "confirmation": {
+          "const": "WITHDRAW_TO_BACKPACK_ONLY"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tabIndex",
+              "layout",
+              "row",
+              "column",
+              "width",
+              "height",
+              "memoryIdentity"
+            ],
+            "properties": {
+              "tabIndex": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 24
+              },
+              "layout": {
+                "type": "string",
+                "enum": [
+                  "QUAD",
+                  "NORMAL"
+                ]
+              },
+              "row": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 24
+              },
+              "column": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 24
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              "memoryIdentity": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "metadataKey",
+                  "baseName",
+                  "identification"
+                ],
+                "properties": {
+                  "metadataKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 185
+                  },
+                  "baseName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 96
+                  },
+                  "identification": {
+                    "enum": [
+                      "IDENTIFIED",
+                      "UNKNOWN"
+                    ]
+                  },
+                  "rarity": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 48
+                  },
+                  "itemLevel": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "affixes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "group",
+                        "id",
+                        "rolls"
+                      ],
+                      "properties": {
+                        "group": {
+                          "enum": [
+                            "implicit",
+                            "explicit",
+                            "enchant"
+                          ]
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 79,
+                          "pattern": "^[!-~]+$"
+                        },
+                        "rolls": {
+                          "type": "array",
+                          "maxItems": 8,
+                          "items": {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "sockets": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 6
+                  },
+                  "quality": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 30
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "corrupted": {
+                    "type": "boolean"
+                  },
+                  "skillLevel": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 40
+                  },
+                  "stackCount": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
                   }
                 }
               }
             }
           }
-        ]
+        },
+        "tabCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "source": {
+          "const": "process-memory"
+        }
       }
-    },
-    "tabCount": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 24
     }
-  }
+  ]
 }

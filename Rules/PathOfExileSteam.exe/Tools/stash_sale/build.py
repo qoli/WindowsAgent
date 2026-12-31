@@ -151,7 +151,30 @@ def build(batch=False, multi=False):
                   panel=dict(const="STASH"), selected=entry["tabIndex"], tabCount=entry["tabCount"],
                   result=dict(const="VERIFIED"), verifiedAt=fields["verifiedAt"],
                   verified=fields["verified"], items=fields["items"], modifier=entry["modifier"])
-        event = {"$defs": dict(origin=origin, delivered=delivered), **events[0]}
+        # Reuse the visible-content identity contract, never manufacture a
+        # clipboard fingerprint. The request cannot mix evidence sources.
+        merchant = load("merchant-sell", "input.schema.json")["properties"]["item"]["properties"]
+        memory = obj(**{k: merchant[k] for k in (
+            "tabIndex", "layout", "row", "column", "width", "height", "memoryIdentity")})
+        mem_in = deepcopy(inputs)
+        mem_in["properties"]["source"] = {"const": "process-memory"}
+        mem_in["required"].extend(["source", "tabCount"])
+        mem_in["properties"]["items"]["items"] = memory
+        inputs = {"oneOf": [inputs, mem_in]}
+
+        def memory_ref(shape):
+            props = {k: v for k, v in shape["properties"].items() if k != "fingerprint"}
+            return obj(**props, source={"const": "process-memory"})
+
+        mem_out = deepcopy(out)
+        mem_out["properties"]["source"] = {"const": "process-memory"}
+        moved = mem_out["properties"]["items"]["items"]
+        moved["properties"].pop("fingerprint")
+        moved["required"].remove("fingerprint")
+        moved["properties"]["batch"] = memory_ref(delivered)
+        out = {"oneOf": [out, mem_out]}
+        event = {"$defs": {k: {"oneOf": [shape, memory_ref(shape)]}
+                           for k, shape in (("origin", origin), ("delivered", delivered))}, **events[0]}
         files = {"main.star": source}
         for key, val in [("event", event), ("input", inputs), ("output", out)]:
             files[key + ".schema.json"] = json.dumps({**schema, **val}, indent=2) + "\n"

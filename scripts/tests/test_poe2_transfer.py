@@ -222,3 +222,106 @@ class BatchWithdrawal(TestCase):
                     self.assertEqual(progress.summary()["cursor"], 20)
                     self.assertEqual(progress.pending["phase"], "QUICK_CLICK")
                     self.assertFalse(progress.verified)
+
+
+class MemoryBatchTransfer(TestCase):
+    def setUp(self):
+        import tempfile
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "stash.json"
+        self.loc = dict(tabIndex=1, row=3, column=4)
+        self.item = dict(row=3, column=4, height=2, width=2, metadataKey="Example/Test",
+                         baseName="測試", identification="IDENTIFIED", rarity="MAGIC",
+                         nameSource="POE2WAY_ZH_HANT_EXPLICIT", name="組合名",
+                         affixes=[dict(group="explicit", id="Example", rolls=[2])])
+        self.tab = dict(index=1, result="COMPLETE", layout="QUAD", verifiedAt=AT,
+                        source="process-memory", occupied=4, unresolved=[], items=[self.item])
+        self.snapshot = dict(tabCount=18, tabs=[self.tab], source="VISIBLE_CONTENT",
+                             processId=7, ruleVersion=VERSION)
+        self.args = dict(modifier="WIN_AS_CTRL", confirmation="WITHDRAW_TO_BACKPACK_ONLY",
+                         stash=str(self.path), items=[self.loc])
+
+    def save(self):
+        import json
+        self.path.write_text(json.dumps(self.snapshot))
+
+    def test_reject_before_connection(self):
+        from copy import deepcopy
+        for change in ("pid", "guild", "source", "partial", "overlap", "mixed", "duplicate",
+                       "stack", "identity", "occupied", "layout", "missing"):
+            data, args = deepcopy(self.snapshot), deepcopy(self.args)
+            tab = data["tabs"][0]
+            item = tab["items"][0]
+            if change == "pid":
+                data["processId"] = 8
+            elif change == "guild":
+                data["stashKind"] = "GUILD"
+            elif change == "source":
+                tab["source"] = "resident-wgc"
+            elif change == "partial":
+                tab["result"] = "PARTIAL"
+            elif change == "overlap":
+                tab["items"].append(dict(item, row=4))
+            elif change == "mixed":
+                args["items"][0]["fingerprint"] = "a" * 64
+            elif change == "duplicate":
+                args["items"].append(self.loc)
+            elif change == "stack":
+                item["stackCount"] = 1
+            elif change == "identity":
+                item["identification"] = "UNKNOWN"
+            elif change == "occupied":
+                tab["occupied"] = 5
+            elif change == "layout":
+                tab["layout"] = "SPECIAL"
+            else:
+                args["items"][0]["row"] = 4
+            with patch.object(self, "snapshot", data), self.subTest(change=change):
+                self.save()
+                with self.assertRaises(t.StateError):
+                    t.memory_batch(args, 7)
+
+    def test_memory_receipt_and_interruption(self):
+        self.save()
+        args, plan = t.memory_batch(self.args, 7)
+        self.assertNotIn("stash", args)
+        self.assertNotIn("fingerprint", args["items"][0])
+        self.assertNotIn("name", args["items"][0]["memoryIdentity"])
+        self.assertEqual(args["items"][0]["memoryIdentity"]["affixes"], self.item["affixes"])
+        for outcome in ("ok", "wrong-slot", "lost"):
+            progress = t.Progress()
+
+            def invoke(action, inputs, **kw):
+                self.assertEqual(action, t.BATCH)
+                self.assertEqual(inputs, dict(args, expectedProcessId=7))
+                kw["on_accepted"](REF, 1, VERSION)
+                origin = dict(source="process-memory", itemIndex=1, transferIndex=1, unitIndex=1,
+                              sourceRow=3, sourceColumn=4, tabIndex=1, width=2, height=2)
+                dst = dict(inventoryRow=2, inventoryColumn=1)
+                for n, phase in enumerate(("QUICK_CLICK", "ITEM_VERIFIED"), 2):
+                    batch = origin if n == 2 else dict(origin, **dst)
+                    payload = dict(self.loc, phase=phase, batch=batch, **dst)
+                    kw["on_event"](dict(type="action.poe2.stash-withdraw", sequence=n, payload=payload), REF)
+                    if outcome == "lost":
+                        raise OSError("disconnected")
+                moved = dict(row=3, column=4, width=2, height=2, batch=batch, **dst)
+                if outcome == "wrong-slot":
+                    moved["inventoryColumn"] = 3
+                return dict(invocationId=REF, output=dict(processId=7, source="process-memory",
+                            modifier="WIN_AS_CTRL", result="VERIFIED", selected=1, tabCount=18,
+                            panel="STASH", verified=1, items=[moved]))
+
+            req = dict(mode="BATCH", capture=dict(foreground=dict(process_id=7)), inputs=self.args)
+            with patch.object(t, "bind_capture", return_value=(
+                t.BATCH, dict(args, expectedProcessId=7), VERSION, NOW
+            )), patch.object(t, "check_catalog"), patch.object(t.stream, "invoke", side_effect=invoke) as call:
+                if outcome == "ok":
+                    self.assertEqual(t.run("items", req, progress)["output"]["verified"], 1)
+                else:
+                    with self.assertRaises(OSError if outcome == "lost" else t.StateError):
+                        t.run("items", req, progress)
+                call.assert_called_once()
+                if outcome == "lost":
+                    self.assertEqual(progress.pending["batch"]["itemIndex"], 1)
+                    self.assertEqual(progress.summary()["withoutIntent"], [])

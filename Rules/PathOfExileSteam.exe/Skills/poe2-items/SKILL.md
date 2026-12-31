@@ -90,7 +90,23 @@ clear filters, pinned tabs and the configured modifier. Resolve tabIndex
 from the visible list. Include tabCount when known. Do not open, select
 or close pages separately. This invocation never prompts per item, sells or operates a shop.
 
-Example inputs for one invocation with two pages
+For a current VISIBLE_CONTENT personal stash, use the memory batch.
+Supply the absolute local stash.json path and the exact top-left
+coordinates of authorized items on COMPLETE process-memory NORMAL or
+QUAD pages. The snapshot identifies the selection only. Require the same
+game PID, fresh matched capture and current installed Rule. Each transfer
+uses the live item record and dimensions. A partial overall scan may
+supply complete pages. Do not mix names, fingerprints or quantities into
+these selectors. No clipboard, per-item verification or automatic fallback
+to copying. Reject stackable or ambiguous selections. Use 1–12 items.
+
+Example inputs for two memory selections
+
+```json
+{"modifier":"WIN_AS_CTRL","confirmation":"WITHDRAW_TO_BACKPACK_ONLY","stash":"/absolute/path/to/stash.json","items":[{"tabIndex":1,"row":3,"column":4},{"tabIndex":2,"row":1,"column":1}]}
+```
+
+For explicit legacy clipboard selections only, example inputs for two pages
 
 ```json
 {"modifier":"WIN_AS_CTRL","confirmation":"WITHDRAW_TO_BACKPACK_ONLY","tabCount":18,"items":[{"tabIndex":2,"itemName":"宿敵 利眼","quantity":1},{"tabIndex":3,"row":12,"column":1,"width":2,"height":1,"fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}
@@ -116,7 +132,11 @@ version and cursors. Match `progress.verified` to the original itemIndex
 and unitIndex. ITEM_VERIFIED confirms that unit's transfer to the
 recorded backpack destination. It does not prove the whole batch.
 Several QUICK_CLICK events can precede the first ITEM_VERIFIED. All
-shortcuts on the page share one final comparison of the stash and bag.
+shortcuts share one source comparison per page. Memory batches compare
+the backpack once at the end of the entire stream. Match source=process-memory
+receipts by original item index and coordinates. progress.withoutIntent
+lists indices with no observed intent, which may reflect missing events.
+Clipboard batches compare the backpack once per page.
 Keep all `progress.pendingItems` separate from `progress.uncertain`.
 The compatibility field `progress.pending` shows the first pending entry.
 QUICK_CLICK may have moved an item. Missing events or a lost watch do

@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from http.client import HTTPException
 import json
 import sys
+from pathlib import Path
 
 import windowsagent_client as agent
 from poe2_evidence import StateError, age, fields, number, read_input, require, utc
@@ -78,6 +79,7 @@ class Progress:
         self.pending_items = {}
         self.uncertain = None
         self.batch_watch = {}
+        self.remaining = None
 
     def accepted_batch(self, ref, cursor, version):
         self.ref = ref
@@ -103,6 +105,8 @@ class Progress:
                data.get("tabIndex"), data.get("row"), data.get("column"))
         if phase in ("QUICK_CLICK", "PICK", "SALE_PENDING"):
             self.pending_items[key] = data
+            if self.remaining is not None and batch.get("itemIndex") in self.remaining:
+                self.remaining.remove(batch["itemIndex"])
         elif phase in ("ITEM_VERIFIED", "SOLD"):
             self.verified.append(data)
             self.pending_items.pop(key, None)
@@ -121,7 +125,68 @@ class Progress:
             pendingItems=list(self.pending_items.values()),
             uncertain=self.uncertain,
             **self.batch_watch,
+            **({"withoutIntent": self.remaining} if self.remaining is not None else {}),
         )
+
+
+def memory_batch(args, pid):
+    """Read one saved selection. Only the current Action can authorize a live match."""
+    from poe2_merchant_sell import visible_identity
+
+    fields(args, ["modifier", "confirmation", "stash", "items"], ["tabCount"])
+    require(args["confirmation"] == "WITHDRAW_TO_BACKPACK_ONLY"
+            and args["modifier"] in ("CTRL", "WIN_AS_CTRL"), "BATCH_APPROVAL")
+    require(isinstance(args["items"], list) and 1 <= len(args["items"]) <= 12, "BATCH_SIZE")
+    require(isinstance(args["stash"], str), "BATCH_PATH")
+    path = Path(args["stash"])
+    require(path.is_absolute() and not path.is_symlink() and path.is_file(), "BATCH_PATH")
+    with path.open("rb") as src:
+        stash = read_input(src, limit=32 << 20)
+    require(isinstance(stash, dict) and stash.get("source") == "VISIBLE_CONTENT"
+            and stash.get("stashKind", "PERSONAL") == "PERSONAL" and number(stash.get("processId"))
+            and stash["processId"] == pid and isinstance(stash.get("tabs"), list), "BATCH_SOURCE")
+    generation(stash.get("ruleVersion"))
+    count = stash.get("tabCount")
+    require(number(count, 1, 24) and number(args.get("tabCount", count), count, count), "BATCH_COUNT")
+    pages, items, identities = {}, [], []
+    for i, loc in enumerate(args["items"], 1):
+        fields(loc, ["tabIndex", "row", "column"])
+        index = loc["tabIndex"]
+        require(number(index, 1, count) and number(loc["row"], 1, 24)
+                and number(loc["column"], 1, 24), "BATCH_ORIGIN")
+        matches = [tab for tab in stash["tabs"] if isinstance(tab, dict)
+                   and number(tab.get("index")) and tab["index"] == index]
+        require(len(matches) == 1, "BATCH_PAGE")
+        page = matches[0]
+        require(page.get("layout") in ("NORMAL", "QUAD") and page.get("source") == "process-memory"
+                and page.get("result") == "COMPLETE" and page.get("unresolved") == []
+                and isinstance(page.get("items"), list), "BATCH_PAGE")
+        utc(page["verifiedAt"])
+        size = 12 if page["layout"] == "NORMAL" else 24
+        occupied, selected = set(), None
+        for obj in page["items"]:
+            require(isinstance(obj, dict) and all(number(obj.get(k), 1, size)
+                    for k in ("row", "column", "width", "height")), "BATCH_GEOMETRY")
+            r, c, w, h = (obj[k] for k in ("row", "column", "width", "height"))
+            area = {(r+y, c+x) for x in range(w) for y in range(h)}
+            require(r+h <= size+1 and c+w <= size+1 and not occupied.intersection(area), "BATCH_GEOMETRY")
+            occupied.update(area)
+            if (r, c) == (loc["row"], loc["column"]):
+                selected = obj
+        require(number(page.get("occupied"), len(occupied), len(occupied)), "BATCH_OCCUPANCY")
+        require(selected and number(selected["width"], 1, 2) and number(selected["height"], 1, 4)
+                and "stackCount" not in selected, "BATCH_ORIGIN")
+        identity = visible_identity(selected)
+        key = (identity, selected["width"], selected["height"])
+        require(key not in identities, "BATCH_AMBIGUOUS")
+        identities.append(key)
+        item = dict(loc, layout=page["layout"], width=selected["width"], height=selected["height"],
+                    memoryIdentity=identity)
+        items.append(item)
+        pages.setdefault(index, []).append((i, 1, item))
+    inputs = dict(source="process-memory", modifier=args["modifier"], confirmation=args["confirmation"],
+                  items=items, tabCount=count)
+    return inputs, [unit for group in pages.values() for unit in group]
 
 
 def batch_plan(args):
@@ -175,14 +240,23 @@ def check_batch(data, args, plan, progress, ref):
         zip(plan, data["items"], progress.verified), 1
     ):
         batch = dict(transferIndex=n, itemIndex=index, unitIndex=unit, tabIndex=asked["tabIndex"],
-                     width=moved["width"], height=moved["height"], fingerprint=moved["fingerprint"],
+                     width=moved["width"], height=moved["height"],
                      sourceRow=moved["row"], sourceColumn=moved["column"],
                      inventoryRow=moved["inventoryRow"], inventoryColumn=moved["inventoryColumn"])
+        if "memoryIdentity" in asked:
+            batch["source"] = "process-memory"
+            require("fingerprint" not in moved and data.get("source") == "process-memory"
+                    and event["row"] == asked["row"] and event["column"] == asked["column"]
+                    and event["tabIndex"] == asked["tabIndex"]
+                    and event["inventoryRow"] == moved["inventoryRow"]
+                    and event["inventoryColumn"] == moved["inventoryColumn"], "BATCH_MEMORY_RECEIPT", ref)
+        else:
+            batch["fingerprint"] = moved["fingerprint"]
+            require(moved["fingerprint"] == asked.get("fingerprint", moved["fingerprint"]), "BATCH_RECEIPT", ref)
         origin = asked.get("origin", asked)
         require(moved["batch"] == event["batch"] == batch
                 and batch["tabIndex"] <= data["tabCount"]
-                and all(moved[k] == origin[k] for k in ("row", "column", "width", "height") if k in origin)
-                and moved["fingerprint"] == asked.get("fingerprint", moved["fingerprint"]),
+                and all(moved[k] == origin[k] for k in ("row", "column", "width", "height") if k in origin),
                 "BATCH_RECEIPT", ref)
 
 
@@ -200,7 +274,11 @@ def run(command, request, progress):
             args["scope"] = "PAGED"
     elif command == "items" and mode == "BATCH":
         action = BATCH
-        plan = batch_plan(args)
+        if "stash" in args:
+            args, plan = memory_batch(args, request["capture"]["foreground"]["process_id"])
+            progress.remaining = [i for i, _, _ in plan]
+        else:
+            plan = batch_plan(args)
     elif command == "items" and mode == "AUDIT":
         action = BAG
     elif command == "items" and mode in ("REVIEW", "WITHDRAW"):
@@ -230,7 +308,7 @@ def run(command, request, progress):
     data = out["output"]
     require(
         data["processId"] == inputs["expectedProcessId"]
-        and data["source"] == "resident-wgc"
+        and data["source"] == ("process-memory" if action == BATCH and "source" in inputs else "resident-wgc")
         and (
             action in (BAG, BATCH)
             or (

@@ -2,138 +2,278 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
     "origin": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "itemIndex",
-        "unitIndex",
-        "tabIndex",
-        "sourceRow",
-        "sourceColumn",
-        "transferIndex",
-        "width",
-        "height",
-        "fingerprint"
-      ],
-      "properties": {
-        "itemIndex": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 12
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "itemIndex",
+            "unitIndex",
+            "tabIndex",
+            "sourceRow",
+            "sourceColumn",
+            "transferIndex",
+            "width",
+            "height",
+            "fingerprint"
+          ],
+          "properties": {
+            "itemIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "unitIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "tabIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "sourceRow": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "sourceColumn": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "transferIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            },
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
         },
-        "unitIndex": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 12
-        },
-        "tabIndex": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 24
-        },
-        "sourceRow": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 24
-        },
-        "sourceColumn": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 24
-        },
-        "transferIndex": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 12
-        },
-        "width": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 2
-        },
-        "height": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 4
-        },
-        "fingerprint": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "itemIndex",
+            "unitIndex",
+            "tabIndex",
+            "sourceRow",
+            "sourceColumn",
+            "transferIndex",
+            "width",
+            "height",
+            "source"
+          ],
+          "properties": {
+            "itemIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "unitIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "tabIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "sourceRow": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "sourceColumn": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "transferIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            },
+            "source": {
+              "const": "process-memory"
+            }
+          }
         }
-      }
+      ]
     },
     "delivered": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "itemIndex",
-        "unitIndex",
-        "tabIndex",
-        "sourceRow",
-        "sourceColumn",
-        "inventoryRow",
-        "inventoryColumn",
-        "transferIndex",
-        "width",
-        "height",
-        "fingerprint"
-      ],
-      "properties": {
-        "itemIndex": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 12
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "itemIndex",
+            "unitIndex",
+            "tabIndex",
+            "sourceRow",
+            "sourceColumn",
+            "inventoryRow",
+            "inventoryColumn",
+            "transferIndex",
+            "width",
+            "height",
+            "fingerprint"
+          ],
+          "properties": {
+            "itemIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "unitIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "tabIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "sourceRow": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "sourceColumn": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "inventoryRow": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "inventoryColumn": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "transferIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            },
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
         },
-        "unitIndex": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 12
-        },
-        "tabIndex": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 24
-        },
-        "sourceRow": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 24
-        },
-        "sourceColumn": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 24
-        },
-        "inventoryRow": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 5
-        },
-        "inventoryColumn": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 12
-        },
-        "transferIndex": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 12
-        },
-        "width": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 2
-        },
-        "height": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 4
-        },
-        "fingerprint": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "itemIndex",
+            "unitIndex",
+            "tabIndex",
+            "sourceRow",
+            "sourceColumn",
+            "inventoryRow",
+            "inventoryColumn",
+            "transferIndex",
+            "width",
+            "height",
+            "source"
+          ],
+          "properties": {
+            "itemIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "unitIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "tabIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "sourceRow": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "sourceColumn": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "inventoryRow": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "inventoryColumn": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "transferIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            },
+            "source": {
+              "const": "process-memory"
+            }
+          }
         }
-      }
+      ]
     }
   },
   "type": "object",

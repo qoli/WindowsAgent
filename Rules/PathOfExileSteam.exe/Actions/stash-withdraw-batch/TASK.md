@@ -2,12 +2,46 @@
 
 One interruptible stream, foreground Steam PID and reviewed Rule generation.
 Require the approved selection, empty hand, exclusive keyboard control,
-clipboard overwrite, Traditional Chinese 2560×1440 hideout HUD with the
+Traditional Chinese 2560×1440 hideout HUD with the
 personal stash label visible or the keyboard stash already open. Keep
 the pinned list stable, filters clear and panels unobstructed.
 
 Use WITHDRAW_TO_BACKPACK_ONLY, the configured modifier and 1–12 whole
-objects total. Each entry adds one-based tabIndex to a stash-withdraw
+objects total. Keep the two contracts separate within an invocation.
+
+## Visible content
+
+Use source=process-memory with tabCount. Each item supplies tabIndex,
+layout (NORMAL or QUAD), one-based row and column, width, height and
+memoryIdentity from the reviewed personal snapshot. The Harness resolves
+the local selectors. The Action compares the complete item record excluding
+coordinates and missing-field annotations. Reject uncertain modifier identity,
+stackable objects, duplicate targets and target collisions with retained items.
+
+Open or reuse the keyboard stash. Read detailed stash-page-read results.
+Only an empty initial backpack or a source expected to become empty may
+use MEMORY_THEN_GRID. Require NO_VISIBLE_ITEMS and independent all-empty
+6×6 patch evidence for that case. Never infer emptiness from a miss.
+All other reads use MEMORY_ONLY. The PID and selected personal page are
+bound by navigation and snapshot-panel for input safety. No clipboard,
+per-item grid or destination hover. The batch budget is 300 seconds
+after opening. Check packing, preflight all requested pages and refresh
+the current source map before each page burst. Ctrl-click mapped centres
+once in order. Require exact source removal once per page before leaving.
+Read the final backpack once for the whole invocation. Every original
+record must remain at the same origin and every added record must have
+one unique selected counterpart with the same dimensions and identity.
+
+QUICK_CLICK records intent only. Emit ITEM_VERIFIED in execution order
+only after the entire delta matches. processed counts batch deliveries.
+Each batch receipt carries source=process-memory and the original item,
+unit and transfer indices instead of a clipboard hash. On any interruption
+retain pending intentions. Do not replay. Require COMPLETED and matching
+VERIFIED receipts before using the items. Leave the last page open.
+
+## Legacy clipboard selection
+
+This path requires clipboard overwrite permission. Each entry adds one-based tabIndex to a stash-withdraw
 selector (itemName and quantity with optional fingerprint, or row, column,
 width, height and fingerprint with optional itemName). Also accept the
 stash-sale nested origin form with name, quantity 1 and fingerprint.

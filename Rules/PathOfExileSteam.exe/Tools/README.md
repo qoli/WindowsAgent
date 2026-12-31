@@ -258,7 +258,17 @@ even for a single item on the active page. See [item calls](../Skills/poe2-items
 for REVIEW, CHECK, AUDIT and explicitly requested standalone WITHDRAW
 on an already selected page. These operations move the pointer and
 can overwrite the clipboard.
-Save the reviewed array as items.json, then use the configured modifier.
+For a VISIBLE_CONTENT snapshot, save only the reviewed tabIndex, row and
+column objects in items.json. Set STASH to the absolute path of the
+personal stash.json and use the configured modifier. This route uses
+memory identities without overwriting the clipboard.
+
+```sh
+jq --arg stash "$STASH" --slurpfile items items.json '{capture:.,mode:"BATCH",inputs:{stash:$stash,modifier:"WIN_AS_CTRL",confirmation:"WITHDRAW_TO_BACKPACK_ONLY",items:$items[0]}}' frame.json |
+  Rules/PathOfExileSteam.exe/Tools/harness.sh items
+```
+
+For legacy clipboard selection save the reviewed array as items.json, then use the configured modifier.
 
 ```sh
 jq --slurpfile items items.json '{capture:.,mode:"BATCH",inputs:{modifier:"WIN_AS_CTRL",confirmation:"WITHDRAW_TO_BACKPACK_ONLY",items:$items[0]}}' frame.json |
