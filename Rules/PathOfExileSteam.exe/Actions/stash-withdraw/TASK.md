@@ -9,7 +9,7 @@ REVIEW copies the descriptions and fingerprints and reports unresolved cells.
 WITHDRAW accepts one to twelve whole objects by name and quantity or by
 row, column, width, height and fingerprint. Names are limited to the 80 characters returned by gear-copy. Exact
 origins may also bind itemName. Check every supplied name against the fresh
-source copy in preflight. A matching digest
+source copy before dispatch. A matching digest
 does not override a name mismatch.
 A duplicate requires a fingerprint or exact origin unless taking every match.
 Partial identification cannot prove a unique name. Exact entries skip full-page review. A guarded origin may require
@@ -40,7 +40,7 @@ verified copy with dimensions. Never publish copied text or fingerprints
 in failure messages. Use check-item with probeFootprint for independent
 read-only diagnosis. Its result cannot replace a source check.
 
-For NORMAL only, a repeated identical single guard plus a positive
+For NORMAL review or name search only, a repeated identical single guard plus a positive
 singletonHighlight on both frames may trigger CHECK_NEIGHBOR. Both slots
 must be OCCUPIED. Only a 1x1 request or a review is eligible. At the
 immediate guarded neighbor require a strict origin-checked 1x1 rectangle
@@ -71,7 +71,16 @@ When embedded in stash-sale, QUICK_CLICK carries the requested unit and
 verified origin. ITEM_VERIFIED adds its observed backpack destination.
 The standalone entry accepts no batch identity and emits no such extension.
 
-For NORMAL and QUAD stash origins only, after both centre measurements
+For reviewed NORMAL and QUAD origins, require in-bounds, disjoint rectangles
+with every cell OCCUPIED. Reject UNKNOWN or EMPTY within a requested area.
+Use the whole-cell centre nearest the rectangle centre, breaking ties up
+and left. Use this point for both fresh gear-copy and mapped Ctrl-click.
+Match the complete fingerprint and any supplied name. Do not infer dimensions
+from highlights or relocate a mismatch. A single immediate transfer copies
+the source once at CHECK_SOURCE. Groups verify all sources before clicking.
+Recheck after leaving a page. Keep independent destination verification.
+
+For review or name search on NORMAL and QUAD only, after both centre measurements
 report insufficient highlight (NO_HIGHLIGHT or NON_RECTANGULAR), call
 probe-item-footprint for up to two same-cell offsets. Require a fresh
 guarded rectangle with diagonal support. Return to the centre before
@@ -84,7 +93,7 @@ on the normal initial sweep and emit EMPTY_VERIFIED before preflight.
 Keep the full unchanged-board check before transferring. Missing or
 uncertain evidence never authorizes a click.
 
-If the first centre observation is inconclusive, a valid second measurement
+For review or name search, if the first centre observation is inconclusive, a valid second measurement
 starts its window before the settle wait. A VERIFIED same-cell probe
 uses the start of its successful landing, conservatively measured from
 child dispatch plus its monotonic attemptStartMs offset. Keep the final
@@ -115,8 +124,8 @@ Keep all source, destination delta, fingerprint and final checks.
 ## Continuous withdrawal
 
 Preflight every page and the complete selection before dispatch. Recheck
-sources together on a revisited page. A single target or a guarded
-neighbour retains its additional pre-dispatch identity check. Journal
+sources together on a revisited page. Check a single target immediately before dispatch. Recheck any
+guarded neighbour used during name search. Journal
 QUICK_CLICK for each shortcut. Between shortcuts move to the next native
 centre and use the pinned mapped Ctrl-click. No grid reads or parking.
 

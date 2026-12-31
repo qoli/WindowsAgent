@@ -49,7 +49,7 @@ failing tab, origin, phase and evidence type. A PREFLIGHT failure blocks
 all clicks for that stage. Preserve earlier ITEM_VERIFIED receipts from
 other pages. Never repeat an earlier transfer to diagnose a later failure.
 
-The linked normal-tab jewelry check can emit CHECK_NEIGHBOR during
+The linked normal-tab name search can emit CHECK_NEIGHBOR during
 source verification. This is a hover and fresh copy only. It never adds
 that neighbor to the requested items or authorizes a sale on its own.
 
@@ -82,7 +82,16 @@ causally linked history with a matching failed or cancelled terminal can
 prove a later step was never attempted. Loss of contact alone leaves that
 step unknown. No history read authorizes another input.
 
-For NORMAL and QUAD stash origins only, after both centre measurements
+For reviewed NORMAL and QUAD origins, require in-bounds, disjoint rectangles
+with every cell OCCUPIED. Reject UNKNOWN or EMPTY within a requested area.
+Use the whole-cell centre nearest the rectangle centre, breaking ties up
+and left. Use this point for both fresh gear-copy and mapped Ctrl-click.
+Match the complete fingerprint and any supplied name. Do not infer dimensions
+from highlights or relocate a mismatch. A single immediate transfer copies
+the source once at CHECK_SOURCE. Groups verify all sources before clicking.
+Recheck after leaving a page. Keep independent destination verification.
+
+For review or name search on NORMAL and QUAD only, after both centre measurements
 report insufficient highlight (NO_HIGHLIGHT or NON_RECTANGULAR), call
 probe-item-footprint for up to two same-cell offsets. Require a fresh
 guarded rectangle with diagonal support. Return to the centre before
@@ -107,8 +116,8 @@ round. Only the new vendor audit and per-item checks authorize sales.
 ## Continuous withdrawal
 
 Preflight every page and the complete selection before dispatch. Recheck
-sources together on a revisited page. A single target or a guarded
-neighbour retains its additional pre-dispatch identity check. Journal
+sources together on a revisited page. Check a single target immediately before dispatch. Recheck any
+guarded neighbour used during name search. Journal
 QUICK_CLICK for each shortcut. Between shortcuts move to the next native
 centre and use the pinned mapped Ctrl-click. No grid reads or parking.
 
@@ -136,6 +145,13 @@ For requireFullBag, name lookup or uncertain cells perform a backpack audit.
 Only the current round owns this baseline. Check all target names, sizes
 and digests before the first sale. Emit one SELL stage per round. Journal
 every SALE_PENDING and issue one mapped shortcut per target in order.
+For direct sales, pin each audited or delivered rectangle to its top-left
+cell centre for both fresh gear-copy and mapped Ctrl-click. Check bounds,
+non-overlap, consistent dimensions per fingerprint and observed cursor.
+Reject any EMPTY target cell. A fully OCCUPIED rectangle needs no second
+highlight measurement. If any selected cell is UNKNOWN, require a fresh
+guarded origin and matching dimensions for that item before copying.
+Match all full fingerprints and any linked names before the first sale.
 Park once and allow 450 ms for multiple sales or 180 ms for one.
 Compare one fresh backpack frame against the entire expected removal.
 Only a full match emits SOLD in order with one frame time. Closing is

@@ -96,6 +96,7 @@ func (v *vendorUI) Call(ctx context.Context, id string, in snapshotObject) (json
 			}
 		}
 	case "poe2/inventory-move":
+		o["observedX"], o["observedY"] = in["x"], in["y"]
 		if in["x"] == int64(2170) {
 			v.parks++
 		}

@@ -215,7 +215,7 @@ func TestPoE2StashSale(t *testing.T) {
 		{"later-name-mismatch", 0, 0, "phase=PREFLIGHT tab=3 origin=R2C2 reason=NAME"},
 		{"name-drift", 0, 0, "phase=CHECK_SOURCE tab=2 origin=R2C2 reason=NAME"},
 		{"long-name", 0, 0, "schema"},
-		{"extent", 0, 0, "WITHDRAW_SOURCE_CHANGED phase=PREFLIGHT tab=2 origin=R2C2 reason=FOOTPRINT issue=NO_HIGHLIGHT"},
+		{"extent", 1, 1, ""},
 		{"short", 0, 0, "SALE_CAPACITY"},
 		{"missing-origin", 0, 0, "SALE_ORIGIN"},
 		{"approval", 0, 0, "schema"},

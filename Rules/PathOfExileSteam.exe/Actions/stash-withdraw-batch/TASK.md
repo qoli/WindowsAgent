@@ -39,8 +39,8 @@ transfer. Keep UNKNOWN unavailable and require exact raw grid stability.
 ## Continuous withdrawal
 
 Preflight every page and the complete selection before dispatch. Recheck
-sources together on a revisited page. A single target or a guarded
-neighbour retains its additional pre-dispatch identity check. Journal
+sources together on a revisited page. Check a single target immediately before dispatch. Recheck any
+guarded neighbour used during name search. Journal
 QUICK_CLICK for each shortcut. Between shortcuts move to the next native
 centre and use the pinned mapped Ctrl-click. No grid reads or parking.
 
@@ -59,3 +59,12 @@ Emit ITEM_VERIFIED in source order only after all matches. Each tab is
 a separate boundary because changing tabs hides the source evidence.
 On mismatch keep all unmatched intents pending. Never infer completion,
 click again or sell based on partial delivery.
+
+For reviewed NORMAL and QUAD origins, require in-bounds, disjoint rectangles
+with every cell OCCUPIED. Reject UNKNOWN or EMPTY within a requested area.
+Use the whole-cell centre nearest the rectangle centre, breaking ties up
+and left. Use this point for both fresh gear-copy and mapped Ctrl-click.
+Match the complete fingerprint and any supplied name. Do not infer dimensions
+from highlights or relocate a mismatch. A single immediate transfer copies
+the source once at CHECK_SOURCE. Groups verify all sources before clicking.
+Recheck after leaving a page. Keep independent destination verification.

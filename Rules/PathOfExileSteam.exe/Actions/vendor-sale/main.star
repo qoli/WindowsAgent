@@ -97,40 +97,56 @@ def sale_context(a, stamp=""):
 
 def sale_plan_cells(s, items, baseline=None, covered=[]):
     # Only an enclosing round can supply an in-memory, parked baseline.
-    points, selected = [], {}
+    points, selected, shapes = [], {}, {}
     for item in items:
         row,col = item["inventoryRow"]-1,item["inventoryColumn"]-1
         if row < 0 or col < 0 or row+item["height"]>5 or col+item["width"]>12:
             fail("VENDOR_RECTANGLE")
+        shape = (item["width"],item["height"])
+        if shapes.setdefault(item["fingerprint"],shape) != shape:
+            fail("VENDOR_FINGERPRINT_SHAPE")
+        # Use the audited origin cell centre for both copy and click.
         points.append(dict(expectedProcessId=s["pid"],x=SALE_X[col],y=SALE_Y[row]))
         for dy in range(item["height"]):
             for dx in range(item["width"]):
                 i = (row+dy)*12+col+dx
                 if i in selected:
                     fail("VENDOR_ITEM_OVERLAP")
-                selected[i] = True
+                selected[i] = len(points)-1
     if baseline == None:
         sale_park(s)
         sale_shop(s)
         baseline = sale_board(s, selected)
+    uncertain = {}
     expected = list(baseline)
     for i,v in enumerate(baseline):
         if i in selected:
             if v not in ["OCCUPIED","UNKNOWN"]:
-                fail("VENDOR_ITEM_MISSING")
+                fail("VENDOR_ITEM_MISSING R%dC%d" % (i//12+1,i%12+1))
+            if v == "UNKNOWN":
+                uncertain[selected[i]] = True
             expected[i] = "EMPTY"
         elif v == "UNKNOWN" and i not in covered:
             fail("VENDOR_GRID_UNCERTAIN")
-    return points,expected
+    return points,expected,uncertain
 
-def sale_hover(s, item, dest, ms):
-    action.call(id="poe2/inventory-move", inputs=dest)
+def sale_move(dest):
+    moved = action.call(id="poe2/inventory-move",inputs=dest)
+    if (moved["observedX"],moved["observedY"]) != (dest["x"],dest["y"]):
+        fail("VENDOR_CURSOR_CHANGED expected=(%d,%d)" % (dest["x"],dest["y"]))
+
+def sale_hover(s, item, dest, ms, measure=True):
+    sale_move(dest)
     task.sleep(milliseconds=ms)
+    if not measure:
+        return
     box = action.call(id="poe2/stash-footprint",inputs=dict(layout="BACKPACK",
         row=item["inventoryRow"],column=item["inventoryColumn"],checkOrigin=True))
     sale_fresh(s,box["processId"],box["capturedAt"])
     if (box["width"],box["height"]) != (item["width"],item["height"]):
-        fail("VENDOR_FOOTPRINT_CHANGED")
+        fail("VENDOR_FOOTPRINT_CHANGED origin=R%dC%d expected=%dx%d observed=%dx%d issue=%s" % (
+            item["inventoryRow"],item["inventoryColumn"],item["width"],item["height"],
+            box["width"],box["height"],box.get("issue","NONE")))
 
 def sale_identity(dest, modifier, item, name=None):
     copied = action.call(id="poe2/gear-copy", inputs=dict(dest,modifier=modifier))
@@ -164,14 +180,14 @@ def sell_direct(a, items, names=[], batches=[], baseline=None, covered=[], stamp
         (batches and (len(items)!=len(batches) or len(items)!=len(names) or baseline==None))):
         fail("VENDOR_BATCH_MISMATCH")
     s = sale_context(a, stamp)
-    points, expected = sale_plan_cells(s, items, baseline, covered)
+    points, expected, uncertain = sale_plan_cells(s, items, baseline, covered)
     receipts = []
     action.on_failure(id="poe2/inventory-move", inputs=s["park"])
     for i,item in enumerate(items):
         if batches and (batches[i]["saleIndex"]!=i+1 or batches[i]["inventoryRow"]!=item["inventoryRow"] or
                         batches[i]["inventoryColumn"]!=item["inventoryColumn"]):
             fail("VENDOR_BATCH_MISMATCH")
-        sale_hover(s,item,points[i],100)
+        sale_hover(s,item,points[i],100,measure=i in uncertain)
         name = sale_identity(points[i],a["modifier"],item,names[i] if batches else None)
         if not name or len(list(name.codepoints()))>80:
             fail("VENDOR_ITEM_NAME")
@@ -180,7 +196,7 @@ def sell_direct(a, items, names=[], batches=[], baseline=None, covered=[], stamp
     action.clear_on_failure()
     for i,point in enumerate(points):
         if len(points)>1:
-            action.call(id="poe2/inventory-move",inputs=point)
+            sale_move(point)
             task.sleep(milliseconds=50)
         sale_index(s,batches,i,standalone)
         sale_emit(s,"SALE_PENDING",None,None)
@@ -204,7 +220,7 @@ def sell_quoted(a):
     item = a["item"]
     apply = a["mode"] == "APPLY"
     s = sale_context(a,a.get("reviewedAt",""))
-    points,expected = sale_plan_cells(s,[item])
+    points,expected,_ = sale_plan_cells(s,[item])
     dest = points[0]
     before = sale_balance(s)
     if apply and (a["confirmation"] != "SELL_ONE_FOR_GOLD" or a["expectedGold"] != before):

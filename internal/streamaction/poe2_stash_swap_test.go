@@ -275,6 +275,7 @@ func TestPoE2StashSwap(t *testing.T) {
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
 				u := &swapUI{cleanupUI: cleanupFixture(p, layout, tc.fault, cancel)}
+				u.unknownInterior = true
 				r, c := u.n/2, 4
 				if strings.HasPrefix(tc.fault, "unknown") {
 					c = 2

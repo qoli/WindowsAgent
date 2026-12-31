@@ -28,7 +28,9 @@ func TestPoE2DirectBatch(t *testing.T) {
 		{"late-frame", "", 7, 1}, {"persistent", "R4C7:E>O,R4C8:E>O", 7, 1},
 		{"mixed", "R4C7:E>U,R4C8:E>O", 6, 1}, {"lost", "lost contact", 3, 0},
 		{"miss", "R1C5:E>O", 7, 1}, {"other", "R5C11:O>E", 7, 1}, {"fade", "R1C3:E>U", 7, 1},
-		{"wrong-last", "VENDOR_ITEM_CHANGED", 0, 0}, {"shape", "VENDOR_FOOTPRINT_CHANGED", 0, 0},
+		{"reviewed", "", 6, 1}, {"missing-interior", "VENDOR_ITEM_MISSING R3C4", 0, 0},
+		{"uncertain-target", "", 7, 1}, {"stale-copy", "reason=COPY", 0, 0}, {"cursor", "VENDOR_CURSOR_CHANGED", 0, 0},
+		{"bad-shape", "VENDOR_FINGERPRINT_SHAPE", 0, 0}, {"wrong-last", "VENDOR_ITEM_CHANGED", 0, 0}, {"shape", "VENDOR_FOOTPRINT_CHANGED", 0, 0},
 		{"tab", "VENDOR_NOT_STOCK", 0, 0}, {"overlap", "VENDOR_ITEM_OVERLAP", 0, 0},
 		{"bounds", "VENDOR_RECTANGLE", 0, 0}, {"auth", "schema", 0, 0}, {"too-many", "schema", 0, 0},
 	} {
@@ -38,6 +40,9 @@ func TestPoE2DirectBatch(t *testing.T) {
 			layout := []rect{{1, 3, 2, 3}, {1, 5, 2, 3}, {1, 7, 2, 3}, {4, 1, 2, 2}, {4, 3, 2, 2}, {4, 5, 2, 2}, {4, 7, 2, 2}}
 			if tc.fault == "mixed" {
 				layout = []rect{{1, 1, 2, 3}, {1, 3, 2, 3}, {1, 5, 2, 3}, {1, 7, 2, 3}, {1, 9, 2, 3}, {4, 7, 2, 2}}
+			}
+			if tc.fault == "reviewed" || tc.fault == "missing-interior" {
+				layout = []rect{{1, 1, 2, 4}, {1, 3, 2, 3}, {1, 5, 2, 3}, {1, 7, 2, 3}, {4, 3, 2, 2}, {4, 5, 2, 2}}
 			}
 			if tc.fault == "maximum" || tc.fault == "too-many" {
 				layout = nil
@@ -50,6 +55,9 @@ func TestPoE2DirectBatch(t *testing.T) {
 				cells[i] = "EMPTY"
 			}
 			cells[58], cells[59] = "OCCUPIED", "OCCUPIED"
+			if tc.fault == "reviewed" {
+				cells[56], cells[57] = "OCCUPIED", "OCCUPIED"
+			}
 			fill := func(r rect, v string) {
 				for y := r.row - 1; y < r.row-1+r.h; y++ {
 					for x := r.col - 1; x < r.col-1+r.w; x++ {
@@ -64,6 +72,12 @@ func TestPoE2DirectBatch(t *testing.T) {
 			}
 			args := snapshotObject{"expectedProcessId": 7, "mode": "DIRECT_BATCH", "modifier": "WIN_AS_CTRL", "confirmation": "SELL_SELECTED_FOR_GOLD", "openInvocationId": "act_open", "auditInvocationId": "act_audit", "items": items, "reviewedAt": "1970-01-01T00:00:00Z"}
 			switch tc.fault {
+			case "bad-shape":
+				items[3].(snapshotObject)["fingerprint"] = cleanupHash(1)
+			case "missing-interior":
+				cells[27] = "EMPTY"
+			case "shape", "uncertain-target":
+				cells[55] = "UNKNOWN"
 			case "overlap":
 				items[1].(snapshotObject)["inventoryColumn"] = 4
 			case "bounds":
@@ -74,7 +88,7 @@ func TestPoE2DirectBatch(t *testing.T) {
 				args["items"] = append(items, items[0])
 			}
 			xs := []int64{1731, 1801, 1871, 1942, 2012, 2082, 2152, 2222, 2293, 2363, 2433, 2503}
-			var n, posts, pre, copies int
+			var n, posts, pre, copies, probes int
 			var settled time.Duration
 			sleep := func(_ context.Context, d time.Duration) error {
 				if n == len(layout) {
@@ -118,10 +132,17 @@ func TestPoE2DirectBatch(t *testing.T) {
 					}
 				case "poe2/inventory-move":
 					x, y = in["x"].(int64), in["y"].(int64)
+					if tc.fault == "cursor" && x != 2170 {
+						return json.Marshal(snapshotObject{"observedX": x + 1, "observedY": y})
+					}
 					if n > 0 && n < len(layout) && x == 2170 {
 						t.Fatal("parked inside burst")
 					}
 				case "poe2/stash-footprint":
+					probes++
+					if (tc.fault != "shape" && tc.fault != "uncertain-target") || copies != len(layout)-1 {
+						t.Fatal("unexpected highlight measurement", in)
+					}
 					r := layout[copies]
 					if in["checkOrigin"] != true || int64(r.col) != in["column"] || int64(r.row) != in["row"] {
 						t.Fatal(in)
@@ -131,6 +152,13 @@ func TestPoE2DirectBatch(t *testing.T) {
 					}
 					return json.Marshal(snapshotObject{"width": r.w, "height": r.h, "capturedAt": ui.stamp(), "processId": 7})
 				case "poe2/gear-copy":
+					r := layout[copies]
+					if x != xs[r.col-1] || y != int64(823+70*(r.row-1)) || in["x"] != x || in["y"] != y || in["modifier"] != "WIN_AS_CTRL" {
+						t.Fatal(in)
+					}
+					if tc.fault == "stale-copy" && copies == len(layout)-1 {
+						return json.Marshal(snapshotObject{"status": "NO_UPDATE"})
+					}
 					copies++
 					digest := cleanupHash(copies)
 					if tc.fault == "wrong-last" && copies == len(layout) {
@@ -160,6 +188,9 @@ func TestPoE2DirectBatch(t *testing.T) {
 			})
 			rep := &fixtureReporter{}
 			out, e := (Runner{Sleep: sleep}).Run(context.Background(), pkg, args, caller, rep)
+			if (tc.fault == "shape" || tc.fault == "uncertain-target") && probes != 1 {
+				t.Fatal(probes, e)
+			}
 			if (e == nil) != (tc.want == "") || !strings.Contains(fmt.Sprint(e), tc.want) || n != tc.sends || posts != tc.posts || n > 0 && pre != 1 {
 				t.Fatalf("sent=%d pre=%d post=%d err=%v", n, pre, posts, e)
 			}

@@ -345,18 +345,40 @@ def room(bag, pending):
         if not fit:
             fail("WITHDRAW_NO_SPACE")
 
+def transfer_point(s, req):
+    if req.get("searched"):
+        return source(s, req)
+    # The host permits whole-cell centres. On even axes choose the
+    # upper/left of the two nearest centres, never a cell boundary.
+    return source(s, dict(row=req["row"]+(req["height"]-1)//2,
+                          column=req["column"]+(req["width"]-1)//2))
+
+def reviewed_copy(s, req):
+    point = transfer_point(s, req)
+    moved = action.call(id="poe2/stash-move", inputs=point)
+    if (moved["observedX"], moved["observedY"]) != (point["x"], point["y"]):
+        fail("WITHDRAW_CURSOR_CHANGED")
+    task.sleep(milliseconds=120)
+    copied = action.call(id="poe2/gear-copy", inputs=dict(point, modifier=s["modifier"]))
+    if copied["status"] != "FRESH":
+        return dict(reason="NO_UPDATE")
+    return dict(fingerprint=copied["fingerprint"], name=copied["fields"][2])
+
 def check_source(s, req, phase):
     key = (req["row"], req["column"])
     proof = {}
     if phase == "CHECK_SOURCE":
         proof["required"] = s["neighbors"].get(key)
     proof["start"] = elapsed(s)
-    observed = inspect(s, {"row": req["row"], "column": req["column"]}, req, proof)
+    if req.get("searched"):
+        observed = inspect(s, {"row": req["row"], "column": req["column"]}, req, proof)
+    else:
+        observed = reviewed_copy(s, req)
     reason = observed.get("reason")
     if not reason and phase == "CHECK_SOURCE" and proof.get("neighbor") != proof["required"]:
         reason = "NEIGHBOR_CHANGED"
     if not reason:
-        if (observed["width"], observed["height"]) != (req["width"], req["height"]):
+        if req.get("searched") and (observed["width"], observed["height"]) != (req["width"], req["height"]):
             reason = "SIZE"
         elif "itemName" in req and observed["name"] != req["itemName"]:
             reason = "NAME"
@@ -418,7 +440,7 @@ def map_deliveries(s, requests, bag):
                 fail("WITHDRAW_DESTINATION_SHAPE R%dC%d" % (row+1,col+1))
         for k in area:
             gained.pop(k)
-        receipt = {k:v for k,v in req.items() if k!="itemName"}
+        receipt = {k:v for k,v in req.items() if k not in ["itemName","searched"]}
         measured[index] = dict(receipt,inventoryRow=row+1,inventoryColumn=col+1)
     if gained or None in measured:
         fail("WITHDRAW_BAG_DELTA")
@@ -427,7 +449,7 @@ def map_deliveries(s, requests, bag):
     return measured
 
 def resolve(s, entries):
-    # Exact coordinates skip page review. A single guard may require its immediate neighbor.
+    # Preserve the guarded search path for entries without reviewed geometry.
     if all(["row" in e for e in entries]):
         return entries
     page = review(s, False)
@@ -444,10 +466,10 @@ def resolve(s, entries):
             fail("WITHDRAW_AMBIGUOUS")
         for v in matches:
             source_item = {k:v[k] for k in ["row","column","width","height","fingerprint"]}
-            requests.append(dict(source_item, itemName=e["itemName"]))
+            requests.append(dict(source_item, itemName=e["itemName"], searched=True))
     return requests
 
-def preflight(s, args):
+def preflight(s, args, immediate=False):
     total = 0
     for entry in args["items"]:
         total += entry.get("quantity", 1)
@@ -458,13 +480,21 @@ def preflight(s, args):
     used = {}
     areas = [claim(s, used, req) for req in requests]
     room(s["bag"], requests)
-    # A stale later request must block the first click as well.
-    action.on_failure(id="poe2/stash-move", inputs=s["footer"])
     shapes = {}
-    for req in requests:
+    for i,req in enumerate(requests):
+        if not req.get("searched") and any([s["stash"][j]!="OCCUPIED" for j in areas[i]]):
+            fail("WITHDRAW_SOURCE_UNCERTAIN tab=%d origin=R%dC%d" % (s["index"], req["row"], req["column"]))
         shape = (req["width"],req["height"])
         if shapes.setdefault(req["fingerprint"],shape) != shape:
             fail("WITHDRAW_FINGERPRINT_SHAPE")
+    # A lone reviewed target on this page needs just one source copy,
+    # immediately before dispatch. Revisited pages must rebind identity.
+    if immediate and len(requests)==1 and not requests[0].get("searched"):
+        unchanged(s)
+        event(s, "READY")
+        return requests, areas
+    action.on_failure(id="poe2/stash-move", inputs=s["footer"])
+    for req in requests:
         start = check_source(s,req,"PREFLIGHT")
         if len(requests)>1:
             require_fresh_source(s,start)
@@ -475,7 +505,7 @@ def preflight(s, args):
     return requests, areas
 
 def withdraw(s, args, units):
-    requests, areas = preflight(s, args)
+    requests, areas = preflight(s, args, immediate=True)
     return take_checked(s, requests, areas, units)
 
 def take_checked(s, requests, areas, units, revisit=False):
@@ -503,10 +533,12 @@ def take_checked(s, requests, areas, units, revisit=False):
     # reads, post-click parking or inferred placement inside this burst.
     origins = []
     for i,req in enumerate(requests):
-        point = source(s,req)
+        point = transfer_point(s,req)
         if not single:
             start = elapsed(s)
-            action.call(id="poe2/stash-move",inputs=point)
+            moved = action.call(id="poe2/stash-move",inputs=point)
+            if (moved["observedX"], moved["observedY"]) != (point["x"], point["y"]):
+                fail("WITHDRAW_CURSOR_CHANGED")
             task.sleep(milliseconds=50)
         if units:
             s["batch"] = dict(units[i],tabIndex=s["index"],sourceRow=req["row"],sourceColumn=req["column"])
@@ -612,7 +644,7 @@ def main(ctx):
         if bag != None and bag != s["bag"]:
             fail("BATCH_BAG_CHANGED")
         bag = s["bag"]
-        requests, areas = preflight(s, args)
+        requests, areas = preflight(s, args, immediate=len(pages)==1)
         if len(requests) != len(units[index]):
             fail("WITHDRAW_BATCH_MISMATCH")
         plans[index] = (s, requests, areas)

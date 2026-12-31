@@ -50,6 +50,9 @@ func (m *saleTrips) Call(ctx context.Context, id string, in snapshotObject) (jso
 	if w.closed && w.shop.sales > 0 && w.shop.sales < len(w.stash.items) && id != "poe2/inventory-move" && id != "poe2/vendor-quick-click" {
 		return nil, fmt.Errorf("unexpected operation in sale burst: %s", id)
 	}
+	if id == "poe2/stash-footprint" && w.closed && m.fault == "audit-hole" {
+		return nil, fmt.Errorf("re-measured an already verified delivery")
+	}
 	if id == "poe2/inventory-grid" && w.closed {
 		if in["layout"] != "KEYBOARD_FRAME" {
 			return nil, fmt.Errorf("unexpected sweep %v", in)
@@ -183,10 +186,10 @@ func TestPoE2SaleTrips(t *testing.T) {
 					counts[ev.Phase]++
 				}
 			}
-			if fault != "ok" && fault != "maximum" {
+			if fault != "ok" && fault != "maximum" && fault != "audit-hole" {
 				want := map[string]string{"cancel": "canceled", "lost": "lost sale response", "close": "lost HUD", "stale": "SALE_STALE_ROUND", "identity": "WITHDRAW_SOURCE_CHANGED",
 					"shop-drift": "SALE_BAG_CHANGED", "unknown-arrival": "VENDOR_GRID_UNCERTAIN", "sale-drift": "VENDOR_BAG_DELTA",
-					"extra-stamp": "VENDOR_GRID", "swap": "VENDOR_ITEM_CHANGED", "audit-hole": "VENDOR_FOOTPRINT_CHANGED", "late-name": "VENDOR_ITEM_CHANGED"}[fault]
+					"extra-stamp": "VENDOR_GRID", "swap": "VENDOR_ITEM_CHANGED", "late-name": "VENDOR_ITEM_CHANGED"}[fault]
 				sold, pending := 1, 1
 				if fault == "lost" || fault == "close" || fault == "cancel" {
 					pending = 2

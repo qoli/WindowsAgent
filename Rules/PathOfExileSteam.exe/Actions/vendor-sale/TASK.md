@@ -13,8 +13,13 @@ freshness and every audit match. Reject overlaps and out-of-bounds
 selections before moving. Only a linked round may supply an internal
 baseline or audited coverage for unchanged uncertain cells.
 
-Before dispatch require a guarded origin, dimensions and copied fingerprint
-for every selected rectangle. A linked round also requires the name.
+For direct sales, pin each audited or delivered rectangle to its top-left
+cell centre for both fresh gear-copy and mapped Ctrl-click. Check bounds,
+non-overlap, consistent dimensions per fingerprint and observed cursor.
+Reject any EMPTY target cell. A fully OCCUPIED rectangle needs no second
+highlight measurement. If any selected cell is UNKNOWN, require a fresh
+guarded origin and matching dimensions for that item before copying.
+Match all full fingerprints and any linked names before the first sale.
 A changed last item blocks the whole selection. Confirm the stock page.
 Emit durable SALE_PENDING before each mapped Ctrl-click. Between shortcuts
 only move to the next centre, allow 50 ms to land and record intent.

@@ -47,8 +47,8 @@ round. Only the new vendor audit and per-item checks authorize sales.
 ## Continuous withdrawal
 
 Preflight every page and the complete selection before dispatch. Recheck
-sources together on a revisited page. A single target or a guarded
-neighbour retains its additional pre-dispatch identity check. Journal
+sources together on a revisited page. Check a single target immediately before dispatch. Recheck any
+guarded neighbour used during name search. Journal
 QUICK_CLICK for each shortcut. Between shortcuts move to the next native
 centre and use the pinned mapped Ctrl-click. No grid reads or parking.
 
@@ -76,9 +76,25 @@ For requireFullBag, name lookup or uncertain cells perform a backpack audit.
 Only the current round owns this baseline. Check all target names, sizes
 and digests before the first sale. Emit one SELL stage per round. Journal
 every SALE_PENDING and issue one mapped shortcut per target in order.
+For direct sales, pin each audited or delivered rectangle to its top-left
+cell centre for both fresh gear-copy and mapped Ctrl-click. Check bounds,
+non-overlap, consistent dimensions per fingerprint and observed cursor.
+Reject any EMPTY target cell. A fully OCCUPIED rectangle needs no second
+highlight measurement. If any selected cell is UNKNOWN, require a fresh
+guarded origin and matching dimensions for that item before copying.
+Match all full fingerprints and any linked names before the first sale.
 Park once and allow 450 ms for multiple sales or 180 ms for one.
 Compare one fresh backpack frame against the entire expected removal.
 Only a full match emits SOLD in order with one frame time. Closing is
 a separate stage. On a difference report the affected cells, leave the
 shop open and stop with pending intents. No second bag read, shop check,
 gold check, OCR or compensating click. Buyback requires a separate player request.
+
+For reviewed NORMAL and QUAD origins, require in-bounds, disjoint rectangles
+with every cell OCCUPIED. Reject UNKNOWN or EMPTY within a requested area.
+Use the whole-cell centre nearest the rectangle centre, breaking ties up
+and left. Use this point for both fresh gear-copy and mapped Ctrl-click.
+Match the complete fingerprint and any supplied name. Do not infer dimensions
+from highlights or relocate a mismatch. A single immediate transfer copies
+the source once at CHECK_SOURCE. Groups verify all sources before clicking.
+Recheck after leaving a page. Keep independent destination verification.

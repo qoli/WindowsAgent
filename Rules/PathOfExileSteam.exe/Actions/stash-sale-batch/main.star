@@ -345,18 +345,40 @@ def room(bag, pending):
         if not fit:
             fail("WITHDRAW_NO_SPACE")
 
+def transfer_point(s, req):
+    if req.get("searched"):
+        return source(s, req)
+    # The host permits whole-cell centres. On even axes choose the
+    # upper/left of the two nearest centres, never a cell boundary.
+    return source(s, dict(row=req["row"]+(req["height"]-1)//2,
+                          column=req["column"]+(req["width"]-1)//2))
+
+def reviewed_copy(s, req):
+    point = transfer_point(s, req)
+    moved = action.call(id="poe2/stash-move", inputs=point)
+    if (moved["observedX"], moved["observedY"]) != (point["x"], point["y"]):
+        fail("WITHDRAW_CURSOR_CHANGED")
+    task.sleep(milliseconds=120)
+    copied = action.call(id="poe2/gear-copy", inputs=dict(point, modifier=s["modifier"]))
+    if copied["status"] != "FRESH":
+        return dict(reason="NO_UPDATE")
+    return dict(fingerprint=copied["fingerprint"], name=copied["fields"][2])
+
 def check_source(s, req, phase):
     key = (req["row"], req["column"])
     proof = {}
     if phase == "CHECK_SOURCE":
         proof["required"] = s["neighbors"].get(key)
     proof["start"] = elapsed(s)
-    observed = inspect(s, {"row": req["row"], "column": req["column"]}, req, proof)
+    if req.get("searched"):
+        observed = inspect(s, {"row": req["row"], "column": req["column"]}, req, proof)
+    else:
+        observed = reviewed_copy(s, req)
     reason = observed.get("reason")
     if not reason and phase == "CHECK_SOURCE" and proof.get("neighbor") != proof["required"]:
         reason = "NEIGHBOR_CHANGED"
     if not reason:
-        if (observed["width"], observed["height"]) != (req["width"], req["height"]):
+        if req.get("searched") and (observed["width"], observed["height"]) != (req["width"], req["height"]):
             reason = "SIZE"
         elif "itemName" in req and observed["name"] != req["itemName"]:
             reason = "NAME"
@@ -418,7 +440,7 @@ def map_deliveries(s, requests, bag):
                 fail("WITHDRAW_DESTINATION_SHAPE R%dC%d" % (row+1,col+1))
         for k in area:
             gained.pop(k)
-        receipt = {k:v for k,v in req.items() if k!="itemName"}
+        receipt = {k:v for k,v in req.items() if k not in ["itemName","searched"]}
         measured[index] = dict(receipt,inventoryRow=row+1,inventoryColumn=col+1)
     if gained or None in measured:
         fail("WITHDRAW_BAG_DELTA")
@@ -427,7 +449,7 @@ def map_deliveries(s, requests, bag):
     return measured
 
 def resolve(s, entries):
-    # Exact coordinates skip page review. A single guard may require its immediate neighbor.
+    # Preserve the guarded search path for entries without reviewed geometry.
     if all(["row" in e for e in entries]):
         return entries
     page = review(s, False)
@@ -444,10 +466,10 @@ def resolve(s, entries):
             fail("WITHDRAW_AMBIGUOUS")
         for v in matches:
             source_item = {k:v[k] for k in ["row","column","width","height","fingerprint"]}
-            requests.append(dict(source_item, itemName=e["itemName"]))
+            requests.append(dict(source_item, itemName=e["itemName"], searched=True))
     return requests
 
-def preflight(s, args):
+def preflight(s, args, immediate=False):
     total = 0
     for entry in args["items"]:
         total += entry.get("quantity", 1)
@@ -458,13 +480,21 @@ def preflight(s, args):
     used = {}
     areas = [claim(s, used, req) for req in requests]
     room(s["bag"], requests)
-    # A stale later request must block the first click as well.
-    action.on_failure(id="poe2/stash-move", inputs=s["footer"])
     shapes = {}
-    for req in requests:
+    for i,req in enumerate(requests):
+        if not req.get("searched") and any([s["stash"][j]!="OCCUPIED" for j in areas[i]]):
+            fail("WITHDRAW_SOURCE_UNCERTAIN tab=%d origin=R%dC%d" % (s["index"], req["row"], req["column"]))
         shape = (req["width"],req["height"])
         if shapes.setdefault(req["fingerprint"],shape) != shape:
             fail("WITHDRAW_FINGERPRINT_SHAPE")
+    # A lone reviewed target on this page needs just one source copy,
+    # immediately before dispatch. Revisited pages must rebind identity.
+    if immediate and len(requests)==1 and not requests[0].get("searched"):
+        unchanged(s)
+        event(s, "READY")
+        return requests, areas
+    action.on_failure(id="poe2/stash-move", inputs=s["footer"])
+    for req in requests:
         start = check_source(s,req,"PREFLIGHT")
         if len(requests)>1:
             require_fresh_source(s,start)
@@ -475,7 +505,7 @@ def preflight(s, args):
     return requests, areas
 
 def withdraw(s, args, units):
-    requests, areas = preflight(s, args)
+    requests, areas = preflight(s, args, immediate=True)
     return take_checked(s, requests, areas, units)
 
 def take_checked(s, requests, areas, units, revisit=False):
@@ -503,10 +533,12 @@ def take_checked(s, requests, areas, units, revisit=False):
     # reads, post-click parking or inferred placement inside this burst.
     origins = []
     for i,req in enumerate(requests):
-        point = source(s,req)
+        point = transfer_point(s,req)
         if not single:
             start = elapsed(s)
-            action.call(id="poe2/stash-move",inputs=point)
+            moved = action.call(id="poe2/stash-move",inputs=point)
+            if (moved["observedX"], moved["observedY"]) != (point["x"], point["y"]):
+                fail("WITHDRAW_CURSOR_CHANGED")
             task.sleep(milliseconds=50)
         if units:
             s["batch"] = dict(units[i],tabIndex=s["index"],sourceRow=req["row"],sourceColumn=req["column"])
@@ -763,40 +795,56 @@ def sale_context(a, stamp=""):
 
 def sale_plan_cells(s, items, baseline=None, covered=[]):
     # Only an enclosing round can supply an in-memory, parked baseline.
-    points, selected = [], {}
+    points, selected, shapes = [], {}, {}
     for item in items:
         row,col = item["inventoryRow"]-1,item["inventoryColumn"]-1
         if row < 0 or col < 0 or row+item["height"]>5 or col+item["width"]>12:
             fail("VENDOR_RECTANGLE")
+        shape = (item["width"],item["height"])
+        if shapes.setdefault(item["fingerprint"],shape) != shape:
+            fail("VENDOR_FINGERPRINT_SHAPE")
+        # Use the audited origin cell centre for both copy and click.
         points.append(dict(expectedProcessId=s["pid"],x=SALE_X[col],y=SALE_Y[row]))
         for dy in range(item["height"]):
             for dx in range(item["width"]):
                 i = (row+dy)*12+col+dx
                 if i in selected:
                     fail("VENDOR_ITEM_OVERLAP")
-                selected[i] = True
+                selected[i] = len(points)-1
     if baseline == None:
         sale_park(s)
         sale_shop(s)
         baseline = sale_board(s, selected)
+    uncertain = {}
     expected = list(baseline)
     for i,v in enumerate(baseline):
         if i in selected:
             if v not in ["OCCUPIED","UNKNOWN"]:
-                fail("VENDOR_ITEM_MISSING")
+                fail("VENDOR_ITEM_MISSING R%dC%d" % (i//12+1,i%12+1))
+            if v == "UNKNOWN":
+                uncertain[selected[i]] = True
             expected[i] = "EMPTY"
         elif v == "UNKNOWN" and i not in covered:
             fail("VENDOR_GRID_UNCERTAIN")
-    return points,expected
+    return points,expected,uncertain
 
-def sale_hover(s, item, dest, ms):
-    action.call(id="poe2/inventory-move", inputs=dest)
+def sale_move(dest):
+    moved = action.call(id="poe2/inventory-move",inputs=dest)
+    if (moved["observedX"],moved["observedY"]) != (dest["x"],dest["y"]):
+        fail("VENDOR_CURSOR_CHANGED expected=(%d,%d)" % (dest["x"],dest["y"]))
+
+def sale_hover(s, item, dest, ms, measure=True):
+    sale_move(dest)
     task.sleep(milliseconds=ms)
+    if not measure:
+        return
     box = action.call(id="poe2/stash-footprint",inputs=dict(layout="BACKPACK",
         row=item["inventoryRow"],column=item["inventoryColumn"],checkOrigin=True))
     sale_fresh(s,box["processId"],box["capturedAt"])
     if (box["width"],box["height"]) != (item["width"],item["height"]):
-        fail("VENDOR_FOOTPRINT_CHANGED")
+        fail("VENDOR_FOOTPRINT_CHANGED origin=R%dC%d expected=%dx%d observed=%dx%d issue=%s" % (
+            item["inventoryRow"],item["inventoryColumn"],item["width"],item["height"],
+            box["width"],box["height"],box.get("issue","NONE")))
 
 def sale_identity(dest, modifier, item, name=None):
     copied = action.call(id="poe2/gear-copy", inputs=dict(dest,modifier=modifier))
@@ -830,14 +878,14 @@ def sell_direct(a, items, names=[], batches=[], baseline=None, covered=[], stamp
         (batches and (len(items)!=len(batches) or len(items)!=len(names) or baseline==None))):
         fail("VENDOR_BATCH_MISMATCH")
     s = sale_context(a, stamp)
-    points, expected = sale_plan_cells(s, items, baseline, covered)
+    points, expected, uncertain = sale_plan_cells(s, items, baseline, covered)
     receipts = []
     action.on_failure(id="poe2/inventory-move", inputs=s["park"])
     for i,item in enumerate(items):
         if batches and (batches[i]["saleIndex"]!=i+1 or batches[i]["inventoryRow"]!=item["inventoryRow"] or
                         batches[i]["inventoryColumn"]!=item["inventoryColumn"]):
             fail("VENDOR_BATCH_MISMATCH")
-        sale_hover(s,item,points[i],100)
+        sale_hover(s,item,points[i],100,measure=i in uncertain)
         name = sale_identity(points[i],a["modifier"],item,names[i] if batches else None)
         if not name or len(list(name.codepoints()))>80:
             fail("VENDOR_ITEM_NAME")
@@ -846,7 +894,7 @@ def sell_direct(a, items, names=[], batches=[], baseline=None, covered=[], stamp
     action.clear_on_failure()
     for i,point in enumerate(points):
         if len(points)>1:
-            action.call(id="poe2/inventory-move",inputs=point)
+            sale_move(point)
             task.sleep(milliseconds=50)
         sale_index(s,batches,i,standalone)
         sale_emit(s,"SALE_PENDING",None,None)
@@ -870,7 +918,7 @@ def sell_quoted(a):
     item = a["item"]
     apply = a["mode"] == "APPLY"
     s = sale_context(a,a.get("reviewedAt",""))
-    points,expected = sale_plan_cells(s,[item])
+    points,expected,_ = sale_plan_cells(s,[item])
     dest = points[0]
     before = sale_balance(s)
     if apply and (a["confirmation"] != "SELL_ONE_FOR_GOLD" or a["expectedGold"] != before):

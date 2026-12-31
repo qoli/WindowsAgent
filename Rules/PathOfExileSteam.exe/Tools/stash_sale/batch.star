@@ -50,7 +50,7 @@ def main(ctx):
         if bag != None and bag != s["bag"]:
             fail("BATCH_BAG_CHANGED")
         bag = s["bag"]
-        requests, areas = preflight(s, args)
+        requests, areas = preflight(s, args, immediate=len(pages)==1)
         if len(requests) != len(units[index]):
             fail("WITHDRAW_BATCH_MISMATCH")
         plans[index] = (s, requests, areas)

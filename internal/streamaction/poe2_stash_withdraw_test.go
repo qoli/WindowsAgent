@@ -62,6 +62,7 @@ func loadCleanup(t *testing.T) *cleanupPackages {
 // The withdrawal action cannot infer a destination from a successful
 // click. Model the backpack and stash as independently observed boards.
 type cleanupUI struct {
+	unknownInterior bool
 	*cleanupPackages
 	fault                                                          string
 	layout                                                         string
@@ -191,7 +192,7 @@ func (u *cleanupUI) readGear() snapshotObject {
 	case "missing-level":
 		sections = sections[:2]
 	case "name-drift":
-		if u.copies == 2 {
+		if u.copies == 1 {
 			fields[2] = "改名"
 		}
 	case "later-stale":
@@ -202,6 +203,8 @@ func (u *cleanupUI) readGear() snapshotObject {
 		if u.copies == 3 {
 			j = 3
 		}
+	case "twins":
+		j = 1
 	case "stale-first":
 		if u.copies == 1 {
 			j = 3
@@ -234,7 +237,7 @@ func (u *cleanupUI) grid(bottom bool) []any {
 			status := "EMPTY"
 			if u.cell(r, c) != 0 {
 				status = "OCCUPIED"
-				if r == u.n/2+1 && c == 2 {
+				if (u.unknownInterior || u.fault == "unknown" || u.fault == "unknown-source") && r == u.n/2+1 && c == 2 {
 					status = "UNKNOWN"
 				}
 			}
@@ -549,7 +552,7 @@ func TestPoE2StashWithdraw(t *testing.T) {
 		{"tab", "WRONG_TAB", 0, 0}, {"tab-count", "TABS_CHANGED", 0, 0}, {"layout", "WRONG_TAB", 0, 0},
 		{"pid", "PID_CHANGED", 0, 0}, {"stale", "STALE_FRAME", 0, 0}, {"stale-row", "STALE_FRAME", 0, 0}, {"extra-frame", "BAD_SWEEP", 0, 0},
 		{"axes", "GRID_GEOMETRY", 0, 0}, {"part", "GRID_GEOMETRY", 0, 0}, {"short", "INCOMPLETE_GRID", 0, 0}, {"geometry", "GRID_GEOMETRY", 0, 0}, {"fragmented", "NO_SPACE", 0, 0}, {"uncertain", "BAG_UNCERTAIN", 0, 0},
-		{"no-update", "reason=NO_UPDATE", 0, 0}, {"extent", "reason=FOOTPRINT issue=NO_HIGHLIGHT", 0, 0}, {"later-stale", "SOURCE_CHANGED", 0, 0},
+		{"no-update", "reason=NO_UPDATE", 0, 0}, {"extent", "", 2, 2}, {"unknown-source", "SOURCE_UNCERTAIN", 0, 0}, {"later-stale", "SOURCE_CHANGED", 0, 0},
 		{"stale-first", "phase=PREFLIGHT", 0, 0}, {"slow", "SOURCE_EXPIRED", 0, 0},
 		{"protected", "", 2, 2}, {"unidentified", "", 2, 2}, {"material", "", 2, 2},
 		{"price", "", 2, 2}, {"missing-level", "", 2, 2}, {"socketed", "", 2, 2},
@@ -748,9 +751,18 @@ type jewelryGuardUI struct {
 	neighborCopies, targetCopies int
 }
 
+func (u *cleanupUI) searchInputs() snapshotObject {
+	in := u.inputs(true)
+	in["items"] = []any{snapshotObject{"itemName": "同名測試", "quantity": 1, "fingerprint": cleanupHash(1)}}
+	return in
+}
+
 func (u *jewelryGuardUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
 	raw, err := u.cleanupUI.Call(ctx, id, in)
-	if err != nil || u.x >= 1700 {
+	if id == "poe2/stash-grid" && u.grids == 2 {
+		u.probes = 0
+	}
+	if err != nil || u.x >= 1700 || (u.fault != "review" && u.grids < 2 && id != "poe2/stash-grid") {
 		return raw, err
 	}
 	if id != "poe2/stash-footprint" && id != "poe2/gear-copy" && id != "poe2/stash-grid" {
@@ -842,7 +854,7 @@ func TestPoE2JewelryGuard(t *testing.T) {
 			}
 			args := u.inputs(fault != "review")
 			if fault != "review" {
-				args["items"] = args["items"].([]any)[:1]
+				args = u.searchInputs()
 			}
 			rep := &fixtureReporter{}
 			raw, err := (Runner{Sleep: immediateSleep, Now: func() time.Time { return u.now }}).Run(context.Background(), u.main, args, u, rep)
@@ -905,7 +917,7 @@ func (u *withdrawalTiming) Call(ctx context.Context, id string, in snapshotObjec
 		return u.runner().Run(ctx, u.probe, in, u, &fixtureReporter{})
 	}
 	raw, err := u.cleanupUI.Call(ctx, id, in)
-	if err != nil || u.copies == 0 || u.clicks > 0 {
+	if err != nil || u.copies < 2 || u.clicks > 0 {
 		return raw, err
 	}
 	switch id {
@@ -943,7 +955,7 @@ func (u *withdrawalTiming) Call(ctx context.Context, id string, in snapshotObjec
 			}
 		}
 	case "poe2/gear-copy":
-		if u.copies == 1 {
+		if u.copies == 2 {
 			return raw, nil
 		}
 		delay := 200
@@ -981,9 +993,9 @@ func TestPoE2StashWithdrawSourceTiming(t *testing.T) {
 			u := &withdrawalTiming{cleanupUI: cleanupFixture(p, "NORMAL", tc.name, nil)}
 			u.items = []cleanupPiece{{1, 8, 2, 3, 17, false}}
 			rep := &fixtureReporter{}
-			out, err := u.runner().Run(context.Background(), u.main, u.inputs(true), u, rep)
+			out, err := u.runner().Run(context.Background(), u.main, u.searchInputs(), u, rep)
 			if tc.code == "" {
-				if err != nil || u.clicks != 1 || u.copies != 3 || !strings.Contains(string(out), "VERIFIED") {
+				if err != nil || u.clicks != 1 || u.copies != 4 || !strings.Contains(string(out), "VERIFIED") {
 					t.Fatal(string(out), err, u.clicks, u.copies)
 				}
 			} else {
@@ -1018,8 +1030,8 @@ func (j *slowWithdrawalJournal) Emit(ctx context.Context, kind string, payload j
 func TestPoE2StashWithdrawJournalExpiry(t *testing.T) {
 	u := &withdrawalTiming{cleanupUI: cleanupFixture(loadCleanup(t), "NORMAL", "first", nil)}
 	u.items = []cleanupPiece{{1, 8, 2, 3, 17, false}}
-	_, err := u.runner().Run(context.Background(), u.main, u.inputs(true), u, &slowWithdrawalJournal{ui: u})
-	if err == nil || !strings.Contains(err.Error(), "WITHDRAW_SOURCE_EXPIRED ageMs=1958") || u.clicks != 0 || u.copies != 2 {
+	_, err := u.runner().Run(context.Background(), u.main, u.searchInputs(), u, &slowWithdrawalJournal{ui: u})
+	if err == nil || !strings.Contains(err.Error(), "WITHDRAW_SOURCE_EXPIRED ageMs=1958") || u.clicks != 0 || u.copies != 3 {
 		t.Fatal(err, u.clicks, u.copies)
 	}
 }
@@ -1054,7 +1066,7 @@ func TestWithdrawPinnedSettlement(t *testing.T) {
 		})
 		r := Runner{Now: func() time.Time { return u.now }, Sleep: func(ctx context.Context, d time.Duration) error { u.now = u.now.Add(d); return ctx.Err() }}
 		_, err := r.Run(context.Background(), u.main, in, caller, &fixtureReporter{})
-		if err != nil || panels != 6 || delay != max(100, ms) || u.grids != 3 || u.bagReads != 3 || u.clicks != 1 || u.copies != 3 {
+		if err != nil || panels != 6 || delay != max(100, ms) || u.grids != 3 || u.bagReads != 3 || u.clicks != 1 || u.copies != 2 {
 			t.Fatal(ms, err, panels, delay, u.grids, u.bagReads, u.clicks, u.copies)
 		}
 	}
@@ -1109,5 +1121,94 @@ func TestPoE2StashWithdrawPreserve(t *testing.T) {
 				t.Fatal(err, string(out), u.clicks)
 			}
 		})
+	}
+}
+
+func TestReviewedStashWithdrawPoint(t *testing.T) {
+	p := loadCleanup(t)
+	for _, layout := range []string{"NORMAL", "QUAD"} {
+		for _, size := range [][2]int{{1, 1}, {1, 2}, {1, 3}, {1, 4}, {2, 1}, {2, 2}, {2, 3}, {2, 4}} {
+			u := cleanupFixture(p, layout, "extent", nil)
+			w, h := size[0], size[1]
+			r, c := u.n-h+1, u.n-w+1
+			if layout == "QUAD" && h == 4 && w == 2 {
+				r, c = 7, 9
+			}
+			u.items = []cleanupPiece{{r, c, w, h, 17, false}}
+			x, y := 23+(c-1+(w-1)/2)*u.pitch+u.pitch/2, 168+(r-1+(h-1)/2)*u.pitch+(u.pitch+1)/2
+			if r == 7 && c == 9 && (x != 320 || y != 431) {
+				t.Fatal(x, y)
+			}
+			sourceCopies := 0
+			caller := CallerFunc(func(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+				if id == "poe2/stash-footprint" || id == "poe2/probe-item-footprint" {
+					t.Fatal("reconstructed reviewed source", in)
+				}
+				if id == "poe2/withdraw-item" || id == "poe2/gear-copy" && u.clicks == 0 {
+					if in["x"] != int64(x) || in["y"] != int64(y) {
+						t.Fatal(layout, size, in)
+					}
+					if id == "poe2/gear-copy" {
+						sourceCopies++
+					}
+				}
+				return u.Call(ctx, id, in)
+			})
+			out, err := (Runner{Sleep: immediateSleep, Now: func() time.Time { return u.now }}).Run(context.Background(), u.main, u.inputs(true), caller, &fixtureReporter{})
+			if err != nil || sourceCopies != 1 || u.copies != 2 || u.clicks != 1 || !strings.Contains(string(out), "VERIFIED") {
+				t.Fatal(layout, size, err, string(out), u.copies, u.clicks)
+			}
+		}
+	}
+}
+
+func TestReviewedStashWithdrawRejectsDrift(t *testing.T) {
+	p := loadCleanup(t)
+	for _, fault := range []string{"cursor", "expired", "shape", "moved", "stale-first", "no-update"} {
+		t.Run(fault, func(t *testing.T) {
+			u := cleanupFixture(p, "QUAD", fault, nil)
+			in := u.inputs(true)
+			items := in["items"].([]any)
+			if fault == "shape" {
+				items[1].(snapshotObject)["fingerprint"] = cleanupHash(1)
+			} else {
+				in["items"] = items[:1]
+			}
+			if fault == "moved" {
+				u.items[0].col++
+			}
+			caller := CallerFunc(func(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
+				raw, err := u.Call(ctx, id, in)
+				if fault == "cursor" && id == "poe2/stash-move" && u.y < 1008 {
+					return json.RawMessage(`{"observedX":0,"observedY":0}`), nil
+				}
+				if fault == "expired" && id == "poe2/gear-copy" {
+					u.now = u.now.Add(1501 * time.Millisecond)
+				}
+				return raw, err
+			})
+			rep := &fixtureReporter{}
+			_, err := (Runner{Sleep: immediateSleep, Now: func() time.Time { return u.now }}).Run(context.Background(), u.main, in, caller, rep)
+			want := map[string]string{"cursor": "CURSOR_CHANGED", "expired": "SOURCE_EXPIRED", "shape": "FINGERPRINT_SHAPE", "moved": "FOOTPRINT_CONFLICT", "stale-first": "reason=FINGERPRINT", "no-update": "NO_UPDATE"}[fault]
+			if err == nil || !strings.Contains(err.Error(), want) || u.clicks != 0 {
+				t.Fatal(err, u.clicks)
+			}
+			for _, ev := range rep.payloads {
+				if strings.Contains(string(ev), "QUICK_CLICK") {
+					t.Fatal(string(ev))
+				}
+			}
+		})
+	}
+}
+
+func TestReviewedStashWithdrawTwins(t *testing.T) {
+	u := cleanupFixture(loadCleanup(t), "QUAD", "twins", nil)
+	u.items = []cleanupPiece{{7, 9, 2, 4, 17, false}, {7, 11, 2, 4, 19, false}}
+	in := u.inputs(true)
+	in["items"].([]any)[1].(snapshotObject)["fingerprint"] = cleanupHash(1)
+	out, err := (Runner{Sleep: immediateSleep, Now: func() time.Time { return u.now }}).Run(context.Background(), u.main, in, u, &fixtureReporter{})
+	if err != nil || u.copies != 4 || u.clicks != 2 || !u.items[0].gone || !u.items[1].gone || u.probes != 0 || !strings.Contains(string(out), "VERIFIED") {
+		t.Fatal(err, string(out), u.copies, u.clicks, u.probes)
 	}
 }
