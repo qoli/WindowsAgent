@@ -1,17 +1,28 @@
 package evidencehttp
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/evidence"
+	"github.com/qoli/WindowsAgent/internal/evidencepull"
 	"github.com/qoli/WindowsAgent/internal/evidencestream"
 )
 
-func streamError(w http.ResponseWriter, err error) {
+var runIDPattern = regexp.MustCompile(`^evr_[a-zA-Z0-9_-]{1,64}$`)
+var readerIDPattern = regexp.MustCompile(`^evp_[a-f0-9]{32}$`)
+
+func (s *Server) streamError(w http.ResponseWriter, r *http.Request, stage string, err error) {
+	s.streamFailure(w, r, evidencepull.Trace{Stage: stage}, err)
+}
+
+func (s *Server) streamFailure(w http.ResponseWriter, r *http.Request, trace evidencepull.Trace, err error) {
 	switch {
 	case errors.Is(err, evidence.ErrRunNotFound):
 		writeError(w, 404, "EVIDENCE_RUN_NOT_FOUND", err)
@@ -28,6 +39,23 @@ func streamError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errReaderBusy):
 		writeError(w, 409, "EVIDENCE_READER_BUSY", err)
 	default:
+		// Only log bounded identifiers. Never log the URL, query, peer or headers.
+		run, reader := r.PathValue("runId"), r.PathValue("readerId")
+		if !runIDPattern.MatchString(run) {
+			run = ""
+		}
+		if !readerIDPattern.MatchString(reader) {
+			reader = ""
+		}
+		var nonce [16]byte
+		var id string
+		if _, e := rand.Read(nonce[:]); e == nil {
+			id = hex.EncodeToString(nonce[:])
+			w.Header().Set("X-Evidence-Diagnostic-Id", id)
+		}
+		s.logger.Error("EVIDENCE_STREAM_FAILED", "diagnosticId", id, "runId", run, "readerId", reader,
+			"route", r.Pattern, "stage", trace.Stage, "sequence", trace.Sequence, "captureStarted100ns", trace.CaptureStarted100ns,
+			"systemRelative100ns", trace.SystemRelative100ns, "counter100ns", trace.Counter100ns, "after100ns", trace.After100ns, "error", err)
 		writeError(w, 500, "EVIDENCE_STREAM_FAILED", err)
 	}
 }
@@ -48,12 +76,12 @@ func (s *Server) getBarrier(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("runId")
 	if _, err := s.activeRun(id); err != nil {
-		streamError(w, err)
+		s.streamError(w, r, "barrier_run", err)
 		return
 	}
 	stamp, err := s.counter()
 	if err != nil {
-		streamError(w, err)
+		s.streamError(w, r, "barrier_clock", err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"runId": id, "after100ns": stamp})
@@ -72,7 +100,7 @@ func (s *Server) getStream(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("runId")
 	sub, err := s.controller.Subscribe(id, fps)
 	if err != nil {
-		streamError(w, err)
+		s.streamError(w, r, "subscribe", err)
 		return
 	}
 	defer sub.Close()
@@ -104,13 +132,13 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 	case s.history <- struct{}{}:
 		defer func() { <-s.history }()
 	default:
-		streamError(w, evidencestream.ErrFull)
+		s.streamError(w, r, "history_limit", evidencestream.ErrFull)
 		return
 	}
 	id := r.PathValue("runId")
 	packets, err := s.controller.History(id)
 	if err != nil {
-		streamError(w, err)
+		s.streamError(w, r, "history", err)
 		return
 	}
 	if !beginStream(w) {

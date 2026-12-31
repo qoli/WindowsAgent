@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -42,6 +43,7 @@ type RunControl interface {
 }
 
 type Server struct {
+	logger     *slog.Logger
 	readers    *readers
 	history    chan struct{}
 	counter    func() (int64, error)
@@ -61,7 +63,7 @@ func New(store *evidence.Store, decoder evidence.VideoFrameDecoder, token string
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{readers: pool, history: make(chan struct{}, 1), counter: videocapture.Counter100ns, store: store, decoder: decoder, token: token, maxRange: maxRange, controller: controller}
+	s := &Server{logger: slog.New(slog.NewJSONHandler(os.Stderr, nil)), readers: pool, history: make(chan struct{}, 1), counter: videocapture.Counter100ns, store: store, decoder: decoder, token: token, maxRange: maxRange, controller: controller}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /v1/evidence/status", s.auth(s.getStatus))

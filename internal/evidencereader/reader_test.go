@@ -153,3 +153,29 @@ func TestInvalidProfileAndRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestFeedRetainsOnlyValidatedFailureID(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef"
+	for _, tc := range []struct {
+		ids  []string
+		want string
+	}{
+		{[]string{id}, id}, {nil, ""}, {[]string{"private detail"}, ""}, {[]string{id, id}, ""},
+	} {
+		r := Reader{origin: "https://127.0.0.1", path: "/reader", transport: handler(func(*http.Request) (*http.Response, error) {
+			h := http.Header{}
+			for _, v := range tc.ids {
+				h.Add("X-Evidence-Diagnostic-Id", v)
+			}
+			return &http.Response{StatusCode: 500, Header: h, Body: io.NopCloser(strings.NewReader(`{"error":{"code":"EVIDENCE_STREAM_FAILED","message":"private detail"}}`))}, nil
+		})}
+		f, err := r.StartFeed(context.Background(), Options{MaxAgeMS: 500, WaitMS: 200}, func(context.Context, evidencepull.Header) error { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-f.done
+		if err := f.Stop(); err == nil || err.Error() != "EVIDENCE_STREAM_FAILED" || f.Stats().DiagnosticID != tc.want {
+			t.Fatal(err, f.Stats())
+		}
+	}
+}

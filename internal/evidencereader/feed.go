@@ -46,6 +46,7 @@ func (s *Sample) Age() time.Duration {
 func (s *Sample) Transit() time.Duration { return s.received.Sub(s.PulledAt) }
 
 type FeedStats struct {
+	DiagnosticID                                                  string `json:"diagnosticId,omitempty"`
 	Frames, Empty, Gaps, Discarded, Replaced, Barriers, Refreshes uint64
 	LastGapStage                                                  string
 }
@@ -74,6 +75,10 @@ func startFeed(ctx context.Context, r puller, opt Options, validate ValidateBind
 		err := f.pump(ctx, r, opt, validate)
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		var failure *ServerError
+		if errors.As(err, &failure) {
+			f.stats.DiagnosticID = failure.DiagnosticID
+		}
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		} else if err == nil {

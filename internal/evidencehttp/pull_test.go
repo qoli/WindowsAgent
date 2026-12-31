@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -401,5 +402,49 @@ func TestPullDetachCannotBypassBlockedWriteLimit(t *testing.T) {
 	}
 	if h := decode(t, local(s, "GET", path), id, nil); h.Sequence != 2 || h.Source.Epoch != 2 {
 		t.Fatal("busy response lost the unconsumed sample")
+	}
+}
+
+func TestStreamFailureCorrelatesOnlyFailingPacket(t *testing.T) {
+	s, c := newPullFixture(t)
+	var logs bytes.Buffer
+	s.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	id := attach(t, s)
+	path := pullRoot + "/" + id + "/frame"
+	publishNative(c, 41, 90000000, 1)
+	decode(t, local(s, "GET", path), id, nil)
+	c.hub.Publish(videocapture.Tick{At: time.Now().UTC(), FPS: 15, Live: true}, videocapture.Sample{Stage: "wgc_frame", Err: errors.New("unrelated gap")})
+	if h := decode(t, local(s, "GET", path), id, nil); h.Kind != "gap" {
+		t.Fatal(h)
+	}
+	if w := local(s, "GET", path+"?waitMs=0"); w.Code != 204 || logs.Len() != 0 {
+		t.Fatal(w.Code, logs.String())
+	}
+
+	publishTimed(c, 42, 99999999, 100000100, 1)
+	w := local(s, "GET", path+"?after100ns=123&waitMs=500")
+	var record struct {
+		DiagnosticID, RunID, ReaderID, Stage, Error, Msg                             string
+		Sequence, CaptureStarted100ns, SystemRelative100ns, Counter100ns, After100ns int64
+	}
+	if err := json.Unmarshal(logs.Bytes(), &record); err != nil {
+		t.Fatal(err, logs.String())
+	}
+	if w.Code != 500 || record.Msg != "EVIDENCE_STREAM_FAILED" || len(record.DiagnosticID) != 32 || w.Header().Get("X-Evidence-Diagnostic-Id") != record.DiagnosticID ||
+		record.RunID != "evr_test" || record.ReaderID != id || record.Stage != "compositor_wait" || record.Sequence != 42 || record.CaptureStarted100ns != 99999999 || record.SystemRelative100ns != 100000100 || record.Counter100ns != 100000000 || record.After100ns != 123 ||
+		record.Error != "Evidence clock did not reach the compositor time" {
+		t.Fatal(w.Code, logs.String())
+	}
+	for _, private := range []string{testToken, "Test.exe", "unrelated gap", "waitMs="} {
+		if strings.Contains(logs.String(), private) {
+			t.Fatal("unexpected private context")
+		}
+	}
+	previous := record.DiagnosticID
+	logs.Reset()
+	s.counter = func() (int64, error) { return 0, errors.New("counter unavailable") }
+	w = local(s, "GET", path+"?fresh=1")
+	if w.Code != 500 || json.Unmarshal(logs.Bytes(), &record) != nil || record.Stage != "fresh_clock" || record.Sequence != 0 || record.Error != "counter unavailable" || record.DiagnosticID == previous {
+		t.Fatal(w.Code, logs.String())
 	}
 }

@@ -189,6 +189,20 @@ errors without this body.
 | 429 | `EVIDENCE_STREAM_BUSY` when the shared reader or in-flight limit is reached. |
 | 500 / 502 | `EVIDENCE_STREAM_FAILED` for a stream or clock failure, or `EVIDENCE_CONNECT_FAILED` during outbound setup. |
 
+For HTTP 500 `EVIDENCE_STREAM_FAILED`, match the optional
+`X-Evidence-Diagnostic-Id` response header to `diagnosticId` in the recorder's
+private JSON stderr. Preserve stderr when launching the recorder. The
+Realtime Action assessment stores this value in `feed.diagnosticId` and
+keeps the original error code. The reader ignores missing, duplicate or
+malformed IDs and does not copy server error text into the assessment.
+
+The recorder logs the route pattern, run and reader IDs, failure stage,
+original error, packet sequence and available 100 ns clock values. Zero
+sequence means no numbered frame was available. A gap has no frame
+sequence. A normal gap or empty selection does not emit a failure record.
+Use the diagnostic ID to identify the failed pull. The last gap stage and
+last frame used for inference can both belong to earlier pulls.
+
 Treat a partial response or disconnected socket as delivery failure. Only
 the local run status and committed manifests establish recording completion
 and coverage. A transport reply cannot certify a successful Action.

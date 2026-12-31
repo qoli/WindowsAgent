@@ -22,13 +22,14 @@ import (
 )
 
 var (
-	ErrProtocol   = errors.New("EVIDENCE_PULL_PROTOCOL")
-	ErrBinding    = errors.New("EVIDENCE_FOREGROUND_INVALID")
-	ErrTransport  = errors.New("EVIDENCE_PULL_TRANSPORT")
-	ErrRequest    = errors.New("EVIDENCE_PULL_INVALID")
-	runPattern    = regexp.MustCompile(`^evr_[A-Za-z0-9_-]{1,64}$`)
-	readerPattern = regexp.MustCompile(`^evp_[a-f0-9]{32}$`)
-	codePattern   = regexp.MustCompile(`^EVIDENCE_[A-Z0-9_]{1,80}$`)
+	ErrProtocol       = errors.New("EVIDENCE_PULL_PROTOCOL")
+	ErrBinding        = errors.New("EVIDENCE_FOREGROUND_INVALID")
+	ErrTransport      = errors.New("EVIDENCE_PULL_TRANSPORT")
+	ErrRequest        = errors.New("EVIDENCE_PULL_INVALID")
+	runPattern        = regexp.MustCompile(`^evr_[A-Za-z0-9_-]{1,64}$`)
+	readerPattern     = regexp.MustCompile(`^evp_[a-f0-9]{32}$`)
+	diagnosticPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
+	codePattern       = regexp.MustCompile(`^EVIDENCE_[A-Z0-9_]{1,80}$`)
 )
 
 type Lease struct {
@@ -55,8 +56,9 @@ type Reader struct {
 func (r *Reader) Lease() Lease { return r.lease }
 
 type ServerError struct {
-	Status int
-	Code   string
+	Status       int
+	DiagnosticID string
+	Code         string
 }
 
 func (e *ServerError) Error() string { return e.Code }
@@ -71,7 +73,11 @@ func rejection(resp *http.Response) error {
 	if err != nil || len(body) > 8192 || strictjson.Validate(body) != nil || json.Unmarshal(body, &msg) != nil || !codePattern.MatchString(msg.Error.Code) {
 		return ErrProtocol
 	}
-	return &ServerError{resp.StatusCode, msg.Error.Code}
+	failure := &ServerError{Status: resp.StatusCode, Code: msg.Error.Code}
+	if ids := resp.Header.Values("X-Evidence-Diagnostic-Id"); resp.StatusCode == 500 && failure.Code == "EVIDENCE_STREAM_FAILED" && len(ids) == 1 && diagnosticPattern.MatchString(ids[0]) {
+		failure.DiagnosticID = ids[0]
+	}
+	return failure
 }
 
 func (r *Reader) request(ctx context.Context, method, path string) (*http.Response, error) {

@@ -26,14 +26,22 @@ type Request struct {
 	KnownSHA256   string
 }
 
+// Trace belongs to one pull. Never retain pixel buffers or foreground details.
+type Trace struct {
+	Stage                                                              string
+	Sequence                                                           uint64
+	CaptureStarted100ns, SystemRelative100ns, Counter100ns, After100ns int64
+}
+
 // Next consumes at most one eligible observation. The hub coalesces pending
 // samples during inference, compression and network writes. A real source gap
 // remains visible and never satisfies a caller's request for newer pixels.
-func (e *Encoder) Next(ctx context.Context, sub *evidencestream.Subscription, readerID string, req Request, counter func() (int64, error)) (*Reply, error) {
+func (e *Encoder) Next(ctx context.Context, sub *evidencestream.Subscription, readerID string, req Request, counter func() (int64, error), trace *Trace) (*Reply, error) {
 	timer := time.NewTimer(req.Wait)
 	defer timer.Stop()
 	var discarded, replaced uint64
 	for {
+		*trace = Trace{Stage: "wait", After100ns: req.After100ns}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -57,12 +65,20 @@ func (e *Encoder) Next(ctx context.Context, sub *evidencestream.Subscription, re
 		if !ok {
 			return nil, evidencestream.ErrClosed
 		}
+		trace.Stage = "selection_clock"
+		trace.Sequence = p.Sequence
+		trace.CaptureStarted100ns = p.CaptureStarted100ns
+		if p.Source != nil {
+			trace.SystemRelative100ns = p.Source.SystemRelativeTime
+		}
 		now, err := counter()
+		trace.Counter100ns = now
 		if err != nil {
 			return nil, err
 		}
 		replaced += p.Replaced
 		if p.Kind == "frame" && p.Source != nil {
+			trace.Stage = "acquisition_time"
 			stamp := p.Source.SystemRelativeTime
 			if p.CaptureStarted100ns <= 0 || p.CaptureStarted100ns > now || stamp <= 0 {
 				return nil, errors.New("invalid Evidence acquisition or compositor time")
@@ -78,6 +94,7 @@ func (e *Encoder) Next(ctx context.Context, sub *evidencestream.Subscription, re
 			// Leave the source stamp untouched and wait on the pull worker,
 			// within the original selection budget. Never stall acquisition.
 			if stamp > now {
+				trace.Stage = "compositor_wait"
 				lead := stamp - now
 				if lead > MaxWait.Nanoseconds()/100 {
 					return nil, fmt.Errorf("Evidence compositor time leads the clock by %d ticks", lead)
@@ -95,6 +112,7 @@ func (e *Encoder) Next(ctx context.Context, sub *evidencestream.Subscription, re
 				case <-time.After(time.Duration(lead) * 100 * time.Nanosecond):
 				}
 				now, err = counter()
+				trace.Counter100ns = now
 				if err != nil {
 					return nil, err
 				}
@@ -110,6 +128,7 @@ func (e *Encoder) Next(ctx context.Context, sub *evidencestream.Subscription, re
 				continue
 			}
 		}
+		trace.Stage = "encode"
 		p.Replaced = replaced
 		reply, err := e.encode(Header{Packet: p, ReaderID: readerID, After: req.After100ns, Selected: now, Discarded: discarded}, req.KnownSHA256)
 		if err != nil {
@@ -125,7 +144,9 @@ func (e *Encoder) Next(ctx context.Context, sub *evidencestream.Subscription, re
 			return nil, evidencestream.ErrClosed
 		default:
 		}
+		trace.Stage = "ready_clock"
 		reply.Ready, err = counter()
+		trace.Counter100ns = reply.Ready
 		if err != nil {
 			reply.Release()
 			return nil, err

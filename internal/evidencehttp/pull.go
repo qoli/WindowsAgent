@@ -40,7 +40,7 @@ func (s *Server) pullHandler(runID string) http.Handler {
 				return
 			}
 			if runID != "" && r.PathValue("runId") != runID {
-				streamError(w, evidence.ErrRunNotFound)
+				s.streamError(w, r, "ownership", evidence.ErrRunNotFound)
 				return
 			}
 			next(w, r)
@@ -60,7 +60,7 @@ func (s *Server) EnablePullConnect(remote *evidencepull.Remote) {
 		id := r.PathValue("runId")
 		acquisition, err := s.controller.Acquisition(id)
 		if err != nil {
-			streamError(w, err)
+			s.streamError(w, r, "connect", err)
 			return
 		}
 		if err := remote.Connect(r.Context(), acquisition, s.pullHandler(id)); err != nil {
@@ -96,22 +96,22 @@ func (s *Server) openReader(w http.ResponseWriter, r *http.Request) {
 	key := keyFor(r)
 	run, err := s.activeRun(key.run)
 	if err != nil {
-		streamError(w, err)
+		s.streamError(w, r, "open_run", err)
 		return
 	}
 	acquisition, err := s.controller.Acquisition(key.run)
 	if err != nil {
-		streamError(w, err)
+		s.streamError(w, r, "acquisition", err)
 		return
 	}
 	sub, err := s.controller.Subscribe(key.run, fps)
 	if err != nil {
-		streamError(w, err)
+		s.streamError(w, r, "subscribe", err)
 		return
 	}
 	id, err := s.readers.add(key, sub, acquisition.Done())
 	if err != nil {
-		streamError(w, err)
+		s.streamError(w, r, "register", err)
 		return
 	}
 	path := "/v1/evidence/runs/" + url.PathEscape(key.run) + "/readers/" + id
@@ -129,7 +129,7 @@ func (s *Server) closeReader(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.readers.remove(keyFor(r)) {
-		streamError(w, errReaderMissing)
+		s.streamError(w, r, "close", errReaderMissing)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -187,12 +187,12 @@ func (s *Server) pullFrame(w http.ResponseWriter, r *http.Request) {
 	key := keyFor(r)
 	run, err := s.activeRun(key.run)
 	if err != nil {
-		streamError(w, err)
+		s.streamError(w, r, "active_run", err)
 		return
 	}
 	reader, err := s.readers.acquire(key)
 	if err != nil {
-		streamError(w, err)
+		s.streamError(w, r, "acquire", err)
 		return
 	}
 	defer s.readers.release(reader)
@@ -200,7 +200,7 @@ func (s *Server) pullFrame(w http.ResponseWriter, r *http.Request) {
 		// Fuse a post-receipt barrier and pull in one network round trip.
 		req.After100ns, err = s.counter()
 		if err != nil {
-			streamError(w, err)
+			s.streamError(w, r, "fresh_clock", err)
 			return
 		}
 	}
@@ -208,7 +208,8 @@ func (s *Server) pullFrame(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Evidence-After100ns", strconv.FormatInt(req.After100ns, 10))
 	ctx, cancel := context.WithDeadline(r.Context(), *run.EndsAt)
 	defer cancel()
-	reply, err := s.readers.encoder.Next(ctx, reader.sub, key.id, req, s.counter)
+	var trace evidencepull.Trace
+	reply, err := s.readers.encoder.Next(ctx, reader.sub, key.id, req, s.counter, &trace)
 	if reply != nil {
 		defer reply.Release()
 	}
@@ -216,7 +217,8 @@ func (s *Server) pullFrame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, stateErr := s.activeRun(key.run); stateErr != nil {
-		streamError(w, stateErr)
+		trace.Stage = "recheck_run"
+		s.streamFailure(w, r, trace, stateErr)
 		return
 	}
 	switch {
@@ -227,17 +229,19 @@ func (s *Server) pullFrame(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 409, "EVIDENCE_FRAME_STALE", err)
 		return
 	case err != nil:
-		streamError(w, err)
+		s.streamFailure(w, r, trace, err)
 		return
 	}
 	prefix, err := reply.Prefix()
 	if err != nil {
-		streamError(w, err)
+		trace.Stage = "prefix"
+		s.streamFailure(w, r, trace, err)
 		return
 	}
 	rc := http.NewResponseController(w)
 	if err := rc.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		streamError(w, err)
+		trace.Stage = "write_deadline"
+		s.streamFailure(w, r, trace, err)
 		return
 	}
 	w.Header().Set("Content-Type", evidencepull.ContentType)
