@@ -27,6 +27,7 @@ type fakeLive struct {
 	revoke      bool
 	nextPixels  []byte
 	expired     bool
+	latestCalls int
 }
 
 func (f *fakeLive) frame(p *evidencereader.Sample) *evidencereader.Sample {
@@ -44,6 +45,7 @@ func (f *fakeLive) Begin(ctx context.Context, after uint64) (*evidencereader.Sam
 	return f.frame(p), err
 }
 func (f *fakeLive) Latest(ctx context.Context, after uint64) (*evidencereader.Sample, error) {
+	f.latestCalls++
 	p, err := f.synthetic.Latest(ctx, after)
 	f.frame(p)
 	if f.nextPixels != nil {
@@ -378,5 +380,12 @@ func TestRejectedAnswerReplansOnNewFrame(t *testing.T) {
 		if err := e.run(context.Background()); err != nil || h.calls != 0 || f.barriers != 1 || e.result.Decisions != 2 || e.result.Discarded != 1 || e.result.Proof == nil {
 			t.Fatal(tc, err, e.result)
 		}
+	}
+}
+
+func TestNoExtraFrameWaitBeforePreflight(t *testing.T) {
+	e, f, h := episodeFixture(t, "ready", "CLICK button", "500,500", "new", "DONE")
+	if err := e.run(context.Background()); err != nil || h.calls != 1 || f.latestCalls != 2 {
+		t.Fatal(err, f.latestCalls)
 	}
 }

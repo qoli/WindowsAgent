@@ -48,7 +48,6 @@ type episode struct {
 	result   *Assessment
 	previous Call
 	attempts int
-	guard    *evidencereader.Sample
 }
 
 func (e *episode) check(ctx context.Context) error {
@@ -100,21 +99,7 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 	default:
 		return ErrOutput
 	}
-	g, err := e.stream.Latest(ctx, p.Sequence)
-	if err != nil {
-		return err
-	}
-	if err = e.checkFrame(g); err != nil {
-		return err
-	}
-	if err = compareBinding(p, g); err != nil {
-		return err
-	}
-	e.guard = g
-	return e.log.Record("guard", map[string]any{
-		"proposal": a.ID, "stage": stage, "frame": reference(g.Header),
-		"ageMs": g.Age().Milliseconds(), "digestChanged": p.SHA256 != g.SHA256,
-	})
+	return nil
 }
 
 func (e *episode) repeated(t Turn) int {
@@ -146,7 +131,7 @@ func (e *episode) veto(t Turn, reason error) error {
 }
 
 func (e *episode) issue(ctx context.Context, t Turn) error {
-	g := e.guard
+	g := t.Sample
 	if g == nil {
 		return ErrFrame
 	}
@@ -158,8 +143,12 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	if attempts > e.config.Limits.Repeat {
 		return e.veto(t, ErrRepeat)
 	}
-	if err := e.checkFrame(g); err != nil {
-		return err
+	// The decision image supplies identity only. Refresh after preflight
+	// supplies the mandatory new guard, including its actual age.
+	select {
+	case <-g.Invalid:
+		return ErrSuperseded
+	default:
 	}
 	if err := e.host.Preflight(ctx, g.Header, t.Op); err != nil {
 		if err == ErrRuleBusy {
@@ -178,6 +167,9 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 		return ErrFrame
 	}
 	if err = compareBinding(g, fresh); err != nil {
+		return err
+	}
+	if err = e.log.Record("guard", map[string]any{"proposal": t.ID, "frame": reference(fresh.Header), "ageMs": fresh.Age().Milliseconds(), "digestChanged": g.SHA256 != fresh.SHA256}); err != nil {
 		return err
 	}
 	drift := sceneDiagnostics(t.Sample, fresh, scope.Motion)
@@ -270,7 +262,7 @@ func (e *episode) run(ctx context.Context) error {
 		if err := e.check(ctx); err != nil {
 			return err
 		}
-		e.guard = nil
+
 		e.session.observeOnly = e.result.Inputs >= e.config.Limits.Actions ||
 			e.result.Decisions+1 >= e.config.Limits.Decisions
 		beforeDecisions := e.result.Decisions
