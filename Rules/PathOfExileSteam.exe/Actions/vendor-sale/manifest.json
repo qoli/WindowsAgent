@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 16,
+  "version": 17,
   "title": "Quote one item or sell an approved backpack selection for gold",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

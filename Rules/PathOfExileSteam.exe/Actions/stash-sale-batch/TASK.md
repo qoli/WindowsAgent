@@ -98,3 +98,9 @@ Match the complete fingerprint and any supplied name. Do not infer dimensions
 from highlights or relocate a mismatch. A single immediate transfer copies
 the source once at CHECK_SOURCE. Groups verify all sources before clicking.
 Recheck after leaving a page. Keep independent destination verification.
+
+The final vendor backpack comparison alone requests same-frame diagnostics.
+VENDOR_BAG_DELTA retains its full diff and existing timing. An optional
+samples suffix describes up to four mismatches as
+RrCc@centreX,stripTopY:branch:dark/mid/lit/colour from inventory-grid.
+This cannot change the result, authorize a retry or add a frame.

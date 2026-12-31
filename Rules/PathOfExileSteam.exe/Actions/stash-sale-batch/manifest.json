@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": 13,
+  "version": 15,
   "title": "Sell successive backpack loads to Doryani in one stream",
   "inputSchema": "input.schema.json",
   "outputSchema": "output.schema.json",

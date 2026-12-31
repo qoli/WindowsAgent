@@ -63,3 +63,9 @@ This is the immediate sale boundary. No retry, alternate gesture, buyback
 or rollback. SALE_PENDING is intent only. On interruption preserve
 the pending intent and stop. SOLD requires exact footprint removal, unchanged remaining
 occupancy, stock page and balance increase equal to the quoted price.
+
+The final vendor backpack comparison alone requests same-frame diagnostics.
+VENDOR_BAG_DELTA retains its full diff and existing timing. An optional
+samples suffix describes up to four mismatches as
+RrCc@centreX,stripTopY:branch:dark/mid/lit/colour from inventory-grid.
+This cannot change the result, authorize a retry or add a frame.

@@ -107,6 +107,10 @@ func TestPoE2DirectBatch(t *testing.T) {
 				}
 				switch id {
 				case "poe2/inventory-grid":
+					ref, diagnosing := in["diagnoseAgainst"].(string)
+					if diagnosing != (n > 0) || diagnosing && len(ref) != 60 {
+						t.Fatal("unexpected diagnostic request", in)
+					}
 					if n > 0 {
 						posts++
 						if strings.HasSuffix(tc.fault, "-row") {
@@ -135,7 +139,14 @@ func TestPoE2DirectBatch(t *testing.T) {
 					} else {
 						pre++
 					}
-					return json.Marshal(snapshotObject{"processId": 7, "source": "resident-wgc", "cells": cells, "times": []string{ui.stamp()}})
+					frame := snapshotObject{"processId": 7, "source": "resident-wgc", "cells": cells, "times": []string{ui.stamp()}}
+					if tc.fault == "persistent-row" && n > 0 {
+						if ref != strings.Repeat("E", 56)+"OOOO" {
+							t.Fatal(ref)
+						}
+						frame["diagnostics"] = []string{"R1C9@2293,816:COLOUR:0/180/0/180", "R1C10@2363,816:COLOUR:0/180/0/180", "R1C11@2433,816:UNKNOWN:0/180/180/0"}
+					}
+					return json.Marshal(frame)
 				case "poe2/observe-vendor":
 					if n > 0 {
 						t.Fatal("unexpected post-sale shop observation")
@@ -211,7 +222,7 @@ func TestPoE2DirectBatch(t *testing.T) {
 				t.Fatal(settled)
 			}
 			if tc.fault == "persistent-row" {
-				for _, field := range []string{"releaseToReadMs=", "readMs=", "last=R1C9:2x2"} {
+				for _, field := range []string{"releaseToReadMs=", "readMs=", "last=R1C9:2x2", " samples=R1C9@2293,816:COLOUR:0/180/0/180;R1C10@2363,816:COLOUR:0/180/0/180;R1C11@2433,816:UNKNOWN:0/180/180/0"} {
 					if !strings.Contains(e.Error(), field) {
 						t.Fatal(e)
 					}

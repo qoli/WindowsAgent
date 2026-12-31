@@ -6,6 +6,7 @@
     "layout"
   ],
   "properties": {
+    "diagnoseAgainst": {"type":"string","minLength":60,"maxLength":60,"pattern":"^[EOU]{60}$"},
     "layout": {
       "enum": [
         "KEYBOARD",
@@ -22,6 +23,12 @@
     "after": {
       "type": "string",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    }
+  },
+  "dependentSchemas": {
+    "diagnoseAgainst": {
+      "required": ["expectedProcessId","after"],
+      "properties": {"layout":{"const":"KEYBOARD_FRAME"}}
     }
   },
   "dependentRequired": {

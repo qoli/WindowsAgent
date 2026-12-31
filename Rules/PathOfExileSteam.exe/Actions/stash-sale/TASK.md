@@ -158,3 +158,9 @@ Only a full match emits SOLD in order with one frame time. Closing is
 a separate stage. On a difference report the affected cells, leave the
 shop open and stop with pending intents. No second bag read, shop check,
 gold check, OCR or compensating click. Buyback requires a separate player request.
+
+The final vendor backpack comparison alone requests same-frame diagnostics.
+VENDOR_BAG_DELTA retains its full diff and existing timing. An optional
+samples suffix describes up to four mismatches as
+RrCc@centreX,stripTopY:branch:dark/mid/lit/colour from inventory-grid.
+This cannot change the result, authorize a retry or add a frame.

@@ -713,15 +713,19 @@ def sale_shop(s, quote=None):
     if r["state"] != ("QUOTE" if quote else "SHOP"):
         fail("VENDOR_NOT_STOCK_OR_NO_COIN")
 
-def sale_board(s, target=[]):
-    r = action.call(id="poe2/inventory-grid", inputs=dict(
-        layout="KEYBOARD_FRAME", expectedProcessId=s["pid"], after=s["at"]))
+def sale_board(s, target=[], expected=None):
+    args = dict(layout="KEYBOARD_FRAME", expectedProcessId=s["pid"], after=s["at"])
+    if expected != None:
+        args["diagnoseAgainst"] = "".join([v[0] for v in expected])
+    r = action.call(id="poe2/inventory-grid", inputs=args)
     if len(r["times"]) != 1 or r["source"] != "resident-wgc" or len(r["cells"]) != 60:
         fail("VENDOR_GRID")
     for stamp in r["times"]:
         sale_fresh(s, r["processId"], stamp)
     if any([v not in ["EMPTY", "OCCUPIED"] and i not in target for i,v in enumerate(r["cells"])]):
         fail("VENDOR_GRID_UNCERTAIN")
+    if expected != None:
+        s["differenceSamples"] = r.get("diagnostics",[])
     return r["cells"]
 
 def sale_park(s, delay=180):
@@ -857,7 +861,7 @@ def sale_identity(dest, modifier, item, name=None):
 def sale_difference(s, expected, released=None, last=None):
     # One final raw frame, including uncertainty in the diagnostic diff.
     read_start = task.elapsed_milliseconds()
-    cells = sale_board(s, range(60))
+    cells = sale_board(s, range(60), expected)
     diff = ["R%dC%d:%s>%s" % (i//12+1,i%12+1,v[0],cells[i][0])
             for i,v in enumerate(expected) if cells[i] != v]
     if diff:
@@ -867,6 +871,8 @@ def sale_difference(s, expected, released=None, last=None):
             timing = " capturedAt=%s releaseToCheckMs=%d releaseToReadMs=%d readMs=%d last=R%dC%d:%dx%d" % (
                 s["at"],checked-released,read_start-released,checked-read_start,
                 last["inventoryRow"],last["inventoryColumn"],last["width"],last["height"])
+        if s["differenceSamples"]:
+            timing += " samples=" + ";".join(s["differenceSamples"][:4])
         fail("VENDOR_BAG_DELTA expected>observed=%s%s" % (",".join(diff),timing))
 
 def sale_index(s, batches, i, standalone):

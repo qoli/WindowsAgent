@@ -110,22 +110,22 @@ def cell(pixels, x, right_occupied=False, paired=False, keyboard=False):
             if abs(r-b) > 22 or abs(g-b) > 22:
                 colour += 1
     if 4 <= dark and dark <= 38 and 100 <= mid and mid <= 158 and not lit and not colour:
-        return "EMPTY"
+        return "EMPTY","EMPTY",dark,mid,lit,colour
     if keyboard and 4 <= dark and dark <= 38 and mid > 158 and not lit and not colour and empty_texture(pixels, x):
-        return "EMPTY"
+        return "EMPTY","TEXTURE",dark,mid,lit,colour
     if mid >= 145 and dark <= 15 and (colour >= 60 or (colour >= 18 and lit >= 20)):
-        return "OCCUPIED"
+        return "OCCUPIED","COLOUR",dark,mid,lit,colour
     if (right_occupied and dark > 15 and dark <= 22 and mid >= 150 and
         colour >= 80 and lit >= 36 and shaded_icon(pixels, x)):
-        return "OCCUPIED"
+        return "OCCUPIED","SHADED",dark,mid,lit,colour
     if paired and mid >= 165 and dark <= 15 and colour >= 36:
-        return "OCCUPIED"
+        return "OCCUPIED","PAIR",dark,mid,lit,colour
     if mid == 180 and lit >= 150 and blue_margins(pixels, x, [-32, -30, 28, 30]):
-        return "OCCUPIED"
+        return "OCCUPIED","BLUE",dark,mid,lit,colour
     # Wide flask glass fills the inner margins. Require a fully lit strip.
     if lit == 180 and blue_margins(pixels, x, [-34, -33, 31, 32]):
-        return "OCCUPIED"
-    return "UNKNOWN"
+        return "OCCUPIED","GLASS",dark,mid,lit,colour
+    return "UNKNOWN","UNKNOWN",dark,mid,lit,colour
 
 def probe():
     bounds = [("KEYBOARD", 1692, 1132), ("CONTROLLER", 1676, 1220)]
@@ -158,18 +158,24 @@ def check_start(args, pid, stamp):
 
 ROW_TOPS = [816, 888, 956, 1028, 1096]
 
-def append_row(cells, row, keyboard=True):
+def append_row(cells, row, keyboard=True, expected=None, diagnostics=None):
     line = [cell(row, x, keyboard=keyboard) for x in CENTERS]
     # Only independent, first-pass neighbours can corroborate a cell.
     for i, v in enumerate(line):
-        if v == "UNKNOWN" and i < 11 and line[i+1] == "OCCUPIED":
+        if v[0] == "UNKNOWN" and i < 11 and line[i+1][0] == "OCCUPIED":
             v = cell(row, CENTERS[i], right_occupied=True)
-        if keyboard and v == "UNKNOWN":
+        if keyboard and v[0] == "UNKNOWN":
             for j in [i-1,i+1]:
-                if j >= 0 and j < 12 and line[j] == "OCCUPIED" and red_pair(row, CENTERS[min(i,j)], CENTERS[max(i,j)]):
+                if j >= 0 and j < 12 and line[j][0] == "OCCUPIED" and red_pair(row, CENTERS[min(i,j)], CENTERS[max(i,j)]):
                     v = cell(row, CENTERS[i], paired=True)
                     break
-        cells.append(v)
+        # Compare only after the original neighbour decision. The tuple
+        # carries its own counts, including any corroborated classification.
+        index = len(cells)
+        cells.append(v[0])
+        if expected != None and len(diagnostics)<4 and v[0][0]!=expected[index]:
+            diagnostics.append("R%dC%d@%d,%d:%s:%d/%d/%d/%d" % (
+                index//12+1,i+1,1692+CENTERS[i],ROW_TOPS[index//12],v[1],v[2],v[3],v[4],v[5]))
 
 def keyboard_frame(args):
     strips = [(1132, 16)] + [(top, 12) for top in ROW_TOPS]
@@ -177,7 +183,8 @@ def keyboard_frame(args):
     batch = observer.screen.read_regions(regions=refs, sampling="native")
     if len(batch["regions"]) != len(strips):
         return job.fail(code="INVENTORY_REGION", message="Incomplete inventory frame")
-    cells = []
+    cells, diagnostics = [], []
+    expected = args.get("diagnoseAgainst")
     for (top, height), part in zip(strips, batch["regions"]):
         pid, stamp, pixels = validate(batch["frame"], batch["sampling"], part, 1692, top, height)
         if top == 1132:
@@ -185,8 +192,11 @@ def keyboard_frame(args):
             if not rail(pixels):
                 return job.fail(code="INVENTORY_RAIL", message="Open the selected inventory layout and clear overlays")
         else:
-            append_row(cells, pixels)
-    return {"processId": pid, "source": "resident-wgc", "times": [stamp], "cells": cells}
+            append_row(cells, pixels, expected=expected, diagnostics=diagnostics)
+    result = {"processId": pid, "source": "resident-wgc", "times": [stamp], "cells": cells}
+    if diagnostics:
+        result["diagnostics"] = diagnostics
+    return result
 
 def main(ctx):
     if ctx.inputs["layout"] == "KEYBOARD_FRAME":

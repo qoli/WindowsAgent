@@ -52,3 +52,15 @@ both other channels by at least 32. Require at least 165 mid and 36
 coloured samples and at most 15 dark in the uncertain cell itself.
 Use only the current strip. Never propagate a derived neighbour, infer
 item boundaries or change EMPTY. Footprint and copy checks remain separate.
+
+## Optional terminal difference diagnostics
+
+Only a PID-pinned KEYBOARD_FRAME with after can supply diagnoseAgainst,
+60 row-major E/O/U characters. Compare after classification. Never use
+the reference to decide occupancy. On mismatch only, diagnostics lists
+up to four differing cells in row-major order. Each entry gives one-based
+row and column, native centre X and strip top Y, final decision branch
+and dark/mid/lit/colour counts from the same 180 sampled points.
+EMPTY and TEXTURE identify empty cells. COLOUR, SHADED, PAIR, BLUE and
+GLASS identify occupied cells. UNKNOWN remains unresolved. No pixels,
+extra frame or change to the ordinary response.
