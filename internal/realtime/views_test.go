@@ -2,6 +2,7 @@ package realtime
 
 import (
 	"context"
+	"github.com/qoli/WindowsAgent/internal/evidencereader"
 	"image"
 	"strings"
 	"testing"
@@ -23,5 +24,31 @@ func TestZoomInvalid(t *testing.T) {
 		if _, err := s.Next(context.Background(), allowBoundary); !invalidAnswer(err) || s.pending != nil {
 			t.Fatal(spec, err)
 		}
+	}
+}
+
+func TestMultipleViewsOnePin(t *testing.T) {
+	s, m := fixtureSession(t, "panel", "ZOOM 0,0 100,100 source; 800,800 999,999 destination", "red", "empty", "WAIT")
+	tr, err := s.Next(context.Background(), allowBoundary)
+	if err != nil || tr.Op != Wait || m.seq != 1 || !strings.Contains(m.prompts[4], "red") || !strings.Contains(m.prompts[4], "empty") || tr.Branches[2].Region.Min.X != 0 || tr.Branches[3].Region.Min.X != 800 {
+		t.Fatal(tr, err)
+	}
+}
+func TestBatchPreflightAndRevocation(t *testing.T) {
+	for _, bad := range []string{"invalid", strings.Repeat("0,0 1,1 x;", 8) + "0,0 1,1 x"} {
+		s, m := fixtureSession(t, "panel", "ZOOM 0,0 100,100 source;"+bad)
+		if _, err := s.Next(context.Background(), allowBoundary); !invalidAnswer(err) || len(m.prompts) != 2 {
+			t.Fatal(err)
+		}
+	}
+	s, m := fixtureSession(t, "panel", "ZOOM 0,0 100,100 source; 800,800 999,999 destination", "red")
+	_, err := s.Next(context.Background(), func(_ context.Context, stage Stage, _ *evidencereader.Sample, _ Proposal) error {
+		if stage == Zoom && len(m.prompts) == 3 {
+			return ErrSuperseded
+		}
+		return nil
+	})
+	if err != ErrSuperseded || s.pending != nil || len(m.prompts) != 3 {
+		t.Fatal(err)
 	}
 }

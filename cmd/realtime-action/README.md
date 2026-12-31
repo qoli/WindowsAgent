@@ -454,3 +454,8 @@ before resizing. The final decision sees the full image and quoted local
 evidence from that same pin. This also works on observation-only turns.
 One request per turn, no input or extra decision slot. Each crop has its
 own zoom timing, rectangle and digest. Invalid requests discard the turn.
+
+Separate up to eight views with semicolons in one request, for example
+`ZOOM 0,0 300,400 read left label; 700,0 999,400 read right label`.
+All regions are validated first. A revoked pin or failed branch prevents
+a decision from partial results. The decision sees each numbered answer.
