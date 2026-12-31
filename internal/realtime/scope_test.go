@@ -31,7 +31,7 @@ func TestScopeRejectsAmbiguousGrants(t *testing.T) {
 	}
 	for i, mutate := range []func(*Config){
 		func(c *Config) { c.Scope.FullScreen = true },
-		func(c *Config) { c.Limits.Decisions = 41 }, func(c *Config) { c.Limits.Seconds = 901 }, func(c *Config) { c.Limits.Actions = 21 },
+		func(c *Config) { c.Limits.Seconds = 0 }, func(c *Config) { c.Limits.Actions = -1 },
 		func(c *Config) { c.Limits.Actions = 0 }, func(c *Config) { c.Scope.Operations = nil },
 		func(c *Config) { c.Scope.Operations = []Operation{Done} }, func(c *Config) { c.Scope.Operations = []Operation{Click, Click} },
 		func(c *Config) { c.Scope.Region = nil }, func(c *Config) { c.Scope.Motion.Left = -1 },
@@ -224,5 +224,15 @@ func TestFullScreenDisplayRebind(t *testing.T) {
 	p.Source.HDR = !p.Source.HDR
 	if b.observe(p.Header) != nil {
 		t.Fatal("full screen coordinates should rebind")
+	}
+}
+
+func TestCallerBudgets(t *testing.T) {
+	c := fixtureConfig()
+	c.Limits.Decisions = 100
+	c.Limits.Actions = 35
+	c.Limits.Seconds = 1200
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
 	}
 }

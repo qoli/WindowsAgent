@@ -76,8 +76,8 @@ func (c Config) Validate() error {
 		return err
 	}
 	s, l := c.Scope, c.Limits
-	if l.Decisions < 1 || l.Decisions > 40 || l.Actions < 0 || l.Actions > 20 || l.Repeat < 1 ||
-		l.Seconds < 1 || l.Seconds > 900 || l.MaxAgeMS < 1 || l.MaxAgeMS > 5000 ||
+	if l.Decisions < 1 || l.Actions < 0 || l.Repeat < 1 ||
+		l.Seconds < 1 || int64(l.Seconds) > (1<<63-1)/1_000_000_000 || l.MaxAgeMS < 1 || l.MaxAgeMS > 5000 ||
 		len(s.Foregrounds) == 0 || (len(s.Operations) > 0) != (l.Actions > 0) {
 		return ErrScope
 	}
