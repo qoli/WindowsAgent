@@ -252,7 +252,7 @@ func runConversation(t *testing.T, ctx context.Context, srv *Server, index *atom
 			t.Fatalf("turn %d: %v", i, err)
 		}
 		t.Logf("seq %d reading %q proposed %s %q %v", turn.Frame.Sequence, turn.Reading, turn.Op, turn.Target, turn.Point)
-		if turn.Op != want || len(turn.Branches) == 0 || turn.Branches[0].Stage != realtime.Decide || turn.Frame.Sequence <= last || turn.Sample.After <= 0 {
+		if turn.Op != want || len(turn.Branches) != 1 || turn.Branches[0].Stage != realtime.Decide || turn.Frame.Sequence <= last || turn.Sample.After <= 0 {
 			t.Fatal("unexpected proposal or stale frame")
 		}
 		identical := clip.reuse && prior.Digest == turn.Frame.Digest
@@ -288,12 +288,9 @@ func runConversation(t *testing.T, ctx context.Context, srv *Server, index *atom
 			break
 		}
 		if want == realtime.Done {
-			index.Store(step.next)
-			v, err := sess.Verify(ctx, turn.ID)
-			if err != nil || v.Verdict != "YES" || v.Frame.Evidence.Sequence <= last || v.Answer.Reused != 0 || v.ReusedImage != 0 || v.VisionMS <= 0 {
-				t.Fatalf("proof %s %v", v.Verdict, err)
+			if err := sess.Done(turn.ID); err != nil {
+				t.Fatal(err)
 			}
-			t.Logf("independent proof %s seq %d, feed %+v", v.Verdict, v.Frame.Evidence.Sequence, stream.Stats())
 			break
 		}
 		if click >= len(clip.targets) || strings.TrimSpace(turn.Target) == "" || !image.Pt(turn.Point.X, turn.Point.Y).In(clip.targets[click]) {

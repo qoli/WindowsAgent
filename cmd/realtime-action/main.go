@@ -178,8 +178,8 @@ func run() (retErr error) {
 	if err != nil {
 		return err
 	}
-	if !a.Accepted {
-		return errors.New("episode ended without an independently verified goal")
+	if a.End != "model_done" && a.End != "handoff" {
+		return errors.New("episode ended without DONE or HANDOFF")
 	}
 	return nil
 }

@@ -131,6 +131,7 @@ type Session struct {
 	gridEnabled       bool // Experimental only. No live entry point enables batch inference.
 	feedback          string
 	progress          Progress
+	legacyInference   bool // Only historical test fixtures use localization and proof requests.
 	experimentalTools bool // Test fixtures only. Live sessions use full-frame decisions.
 	effect            *pointerEffect
 	journal           *Journal
@@ -247,6 +248,9 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	t.ID = fmt.Sprintf("%s-%d", s.nonce, s.turns)
 	var handle string
 	ask := func(stage Stage, prompt string, region *image.Rectangle) (string, error) {
+		if !s.legacyInference && (stage != Decide || region != nil || len(t.Branches) != 0) {
+			return "", ErrOutput
+		}
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
@@ -432,10 +436,26 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	if !s.scope.Desktop && t.Op == ModClick && len(s.scope.ModifiedClicks) == 0 {
 		return t, ErrOutput
 	}
+	if t.Op.Pointer() && !s.legacyInference {
+		direct := func(target string) (Point, error) {
+			if !strings.HasPrefix(strings.ToUpper(target), "AT ") {
+				return Point{}, ErrPoint
+			}
+			return parsePoint(target[3:], p.Width, p.Height)
+		}
+		if t.Point, err = direct(t.Target); err != nil {
+			return t, err
+		}
+		if t.Op == Drag {
+			if t.To, err = direct(t.Destination); err != nil {
+				return t, err
+			}
+		}
+	}
 	if err = boundary(Decide); err != nil {
 		return t, err
 	}
-	if t.Op.Pointer() {
+	if s.legacyInference && t.Op.Pointer() {
 		// Locate both endpoints before switching the pinned image to any detail crop.
 		type endpoint struct {
 			target string
@@ -649,10 +669,17 @@ func (s *Session) Wait(id string) error {
 }
 
 func (s *Session) Handoff(id string) error {
+	return s.finish(id, Handoff)
+}
+
+// Done records the model claim without an independent inference.
+func (s *Session) Done(id string) error { return s.finish(id, Done) }
+
+func (s *Session) finish(id string, op Operation) error {
 	if err := s.expect(id); err != nil {
 		return err
 	}
-	if s.pending.Op != Handoff {
+	if s.pending.Op != op {
 		return ErrPending
 	}
 	s.terminal = true
@@ -666,7 +693,7 @@ func (s *Session) Verify(ctx context.Context, id string) (qwen4.Result, error) {
 	if err := s.expect(id); err != nil {
 		return qwen4.Result{}, err
 	}
-	if s.pending.Op != Done {
+	if !s.legacyInference || s.pending.Op != Done {
 		return qwen4.Result{}, ErrPending
 	}
 	done := *s.pending

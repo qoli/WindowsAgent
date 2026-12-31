@@ -51,7 +51,7 @@ func fixedScope(s Scope) Scope {
 	return s
 }
 
-// Run owns a bounded live episode, including cold startup, independent proof,
+// Run owns a bounded live episode, including cold startup,
 // lease release and worker shutdown. The caller owns the private journal.
 func Run(ctx context.Context, cfg Config, rt Runtime, j *Journal) (Assessment, error) {
 	var a Assessment
@@ -84,13 +84,13 @@ func Run(ctx context.Context, cfg Config, rt Runtime, j *Journal) (Assessment, e
 	if err != nil {
 		a.End = "halt"
 		a.Error = err.Error()
-		// Attach and independent proof pulls can fail outside the feed pump.
+		// Attach requests can fail outside the feed pump.
 		var failure *evidencereader.ServerError
 		if a.Feed.DiagnosticID == "" && errors.As(err, &failure) {
 			a.Feed.DiagnosticID = failure.DiagnosticID
 		}
 	}
-	a.Accepted = err == nil && a.End == "model_done" && a.Proof != nil && a.Proof.Verdict == "YES"
+	a.Accepted = false // Only the Harness assesses the goal after exit.
 	if save := j.document("assessment.json", a); save != nil {
 		a.Accepted = false
 		return a, errors.Join(err, save)

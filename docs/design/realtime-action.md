@@ -19,8 +19,7 @@ historical experiments. They are neither dependencies nor fallback options.
   completion condition. Follow the [authoring contract](../../.agents/skills/realtime-action-guide-authoring/SKILL.md).
   Guide authoring grants no permission to operate a live surface.
 - **Qwen4** chooses one operation directly from the current unmarked screen,
-  the goal, the entire guide and available execution history. For a described target it
-  locates the target from its own description and the latest screen. It checks
+  the goal, the entire guide and available execution history. It supplies all pointer coordinates in that same decision. It checks
   effects and decides when to stop.
 - **The Harness** captures frames, checks authorization and freshness,
   enforces budgets, dispatches foreground-bound input through WindowsAgent
@@ -30,7 +29,7 @@ historical experiments. They are neither dependencies nor fallback options.
 ## Required loop and acceptance
 
 Astra supplies one guide. Qwen4 owns the loop. At every inference boundary
-sample the latest verified frame, including after a visual tool. A frame
+sample the latest verified frame. A frame
 is immutable for one request. Replace obsolete in-flight work by cancelling
 and draining it, then ask again on current evidence. Never splice pixels
 into running generation. Discard dependent proposals when their evidence
@@ -49,12 +48,12 @@ Test the production episode path with these independent oracles:
 |---|---|
 | Replace A by B during prefill in the same foreground | Cancel A before natural completion, drain, answer B, zero writes from A |
 | Same pixels at a higher sequence, or unrelated motion | Make progress and use the newest published image for the next request |
-| Change evidence between a decision and localization or before dispatch | No stale tool results or old input, replan on the new state |
+| Change evidence after a decision and before dispatch | No stale tool results or old input, replan on the new state |
 | Loading completes while handing off | Reconsider on the changed screen |
 | Return a disabled command | Discard the answer without extra tool inference or input, then decide on the latest full frame |
 | Wrong placement, delay or missing effect | Model sees the delivered endpoints and new screen, can correct, wait or hand off |
 | Change foreground A to B to A, STOP, uncertain write | Revoke stale work, respect cancellation, never replay uncertain input |
-| Claim success | Independent fresh proof followed by goal assessment |
+| Claim success | End without another inference, then Astra assesses the goal |
 
 Use real Windows evidence for final acceptance. Score intended versus
 delivered actions, visible effects and the final state separately. Do not
@@ -67,7 +66,7 @@ sampling. [Evidence pull v1](evidence-pull-transport.md) provides a native
 frame on demand over loopback or optional mutual TLS. A reader can request
 a post-receipt clock barrier in the same round trip. The Go inference client
 preserves run, sequence, foreground epoch, Rule generation and Windows clocks
-through inference and independent verification. The episode runner checks the
+through inference. The episode runner checks the
 active binding and a newer native frame before dispatch.
 The Python experiment still uses its capture helper. Reaction continues to
 use the separate 1 Hz tap.
@@ -85,8 +84,7 @@ computes all visual features. Further questions can branch from the
 image-only prefix. New observations invalidate the old handle even if the
 pixels match.
 Cancellation discards the answer and drains the interrupted request before
-another can start. A broken worker ends the session. An independent check
-requires a new capture, an isolated language state and a visible condition.
+another can start. A broken worker ends the session.
 An answer is evidence for the episode runner. It grants no input authority.
 
 The [Go stream](../../internal/qwen4/stream.go) separates the Evidence
@@ -94,7 +92,7 @@ pull loop from the decision owner. Each inference request uses an immutable obse
 Before every request the episode samples the latest slot. It rebinds a
 new publication and records the source sequence on each branch. The
 [watcher](../../internal/realtime/streaming.go) observes publications
-during inference, including proof. A changed visual basis cancels the
+during inference. A changed visual basis cancels the
 request. Native STOP drains the old generation before a replacement.
 The [interruptible Metal worker](../../runtimes/qwen4-strata/README.md#interruptible-prefill)
 checks between groups of layers during prefill. This is cancellation
@@ -113,11 +111,9 @@ image history.
 ## Conversation and receipts
 
 The [Go session](../../internal/realtime/session.go) has one owner, one
-immutable goal and guide, and one independently understandable proof
-condition. Every decision receives the full guide including its first line.
-Qwen4 can use normalized AT points or describe a target for full-screen
-localization. GRID, CELL, ZOOM, NEXT and DETAIL are disabled. Live sessions
-do not run REFINE, BASELINE or INSPECT.
+immutable goal and guide, and one visible completion condition. Every decision receives the full guide including its first line.
+Each decision includes the completion condition. Qwen4 supplies normalized AT points. GRID, CELL, ZOOM, NEXT and DETAIL are disabled. Live sessions
+run only DECIDE, with no LOCATE, REFINE, BASELINE, INSPECT or PROOF.
 History includes resolved native endpoints, unsent status and receipts.
 Raw text inputs and obsolete visual tables stay out of prompt history.
 
@@ -136,7 +132,7 @@ unique turn ID, source and newer guard references and one literal input.
 Pointer calls carry a button and native screen coordinates. A `MODCLICK`
 also carries ordered physical `modifierKeys`. The Harness resolves local
 bindings once when authoring the guide and grants. Qwen4 chooses a literal
-combination and describes its target. The adapter checks the complete
+combination and provides its target coordinates. The adapter checks the complete
 combination, sends one [modified click](windows-action-runtime.md#modified-clicks)
 and verifies its ordered key receipts and release. It never translates
 key names or sequences independent key and pointer invocations. Keyboard
@@ -156,7 +152,7 @@ Scope and pointer-busy vetoes are recorded as unsent. They spend a decision
 without resetting the previous input or ending the episode on a veto count.
 A pre-write supersession discards the proposal. Missing, duplicated, mismatched or uncertain receipts stop
 the session without retry. An acknowledgement describes the command,
-leaving Qwen4 to check its effect. Handoff and successful verification end the
+leaving Qwen4 to check its effect. HANDOFF and DONE end the
 conversation. See the [native replay scenarios](../../runtimes/qwen4-vision/README.md#conversation-acceptance).
 
 ## Execution and foreground changes
@@ -168,7 +164,7 @@ dependent calls. A superseded question returns control to Qwen4.
 A parsed decision
 spends one decision even if the proposal is later discarded or vetoed.
 A rebind before Decide only spends elapsed time. The episode deadline
-still includes startup, discarded work and proof.
+still includes startup and discarded work.
 
 A pointer proposal needs a location on the decision image and a cursor
 and button preflight. A keyboard proposal skips localization. Both
@@ -197,19 +193,16 @@ through read-only observation before planning a new episode.
 
 ## Acceptance and limits
 
-After `DONE`, keep the producer active and request fresh evidence in the same
-foreground epoch. The same local Qwen4 model makes a separate judgment
-using the visible condition, newly encoded pixels and zero reused tokens.
-A negative or uncertain verdict returns to the model for reassessment while the episode remains active.
-Only a `YES` verdict after model completion
-can produce `accepted=true` in `assessment.json`. Keep execution traces,
-receipts and proof outside the checkout.
+After `DONE`, record `model_done` and exit. Runtime performs no further
+inference. The model claim leaves `accepted=false`. Astra checks the
+original goal separately after exit using a fresh screen and the execution
+record. Keep execution traces and receipts outside the checkout.
 
 Evaluate model choices on completed tasks, time to the verified result
 including recovery, and failure or handoff rates. An incorrect digit followed
 by a model-selected Backspace and a verified correction can succeed. A
 matching action on a recorded frame cannot establish recovery. Keep cold
-start, first question, same-frame branches and fresh proof timings separate.
+start, decision and post-exit assessment timings separate.
 
 The Go CLI supports ordinary and modified left and right clicks, pointer-only moves, single left-button drags, physical key presses, ordered
 chords, time-bounded holds, Unicode text, waiting, completion and handoff.

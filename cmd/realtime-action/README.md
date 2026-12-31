@@ -102,12 +102,11 @@ matching new frame records `reusedImageSequence` in `events.jsonl` and
 `visionMs=0`. See `answer.reusedTokens` for the actual language prefix.
 This option never reuses a previous answer or bypasses a capture barrier.
 The full native image must match even inside a decorative motion region.
-Proof always gets a new image key, a fresh encode and zero reused tokens.
 
 ## Pointer targets
 
-Use a description for full-screen localization or `AT x,y` for a direct
-point in normalized 0–999 coordinates. After delivery, Qwen4 checks the
+Each decision includes the completion condition. Use `AT x,y` for a direct
+point in normalized 0–999 coordinates. A missing or invalid point discards the command without a locator request. After delivery, Qwen4 checks the
 effect on the next full frame using the receipt and execution history.
 `HANDOFF` may include a brief reason.
 
@@ -158,16 +157,16 @@ are independent examples for that scope.
 
 | Model reply | Authorized effect |
 | --- | --- |
-| `CLICK Start` or `RIGHT Start` | Locate a target and click it within the pointer grant |
-| `MOVE blank margin` | Move the pointer without pressing a button |
-| `DRAG blue tile \| empty slot` | Locate both endpoints and drag once with the left button |
-| `MODCLICK LEFT Key_LeftShift blue item` | Locate the item and hold the named key through one left click |
-| `MODCLICK RIGHT Key_LeftControl+Key_LeftShift blue item` | Hold both keys in order through one right click, then release them in reverse |
+| `CLICK AT 500,500` or `RIGHT AT 500,500` | Locate a target and click it within the pointer grant |
+| `MOVE AT 400,450` | Move the pointer without pressing a button |
+| `DRAG AT 400,500 \| AT 600,500` | Locate both endpoints and drag once with the left button |
+| `MODCLICK LEFT Key_LeftShift AT 500,500` | Locate the item and hold the named key through one left click |
+| `MODCLICK RIGHT Key_LeftControl+Key_LeftShift AT 500,500` | Hold both keys in order through one right click, then release them in reverse |
 | `PRESS Key_Backspace` | Tap one named key for 60 ms |
 | `CHORD Key_LeftShift Key_A` | Press the exact ordered combination for 60 ms, release in reverse |
 | `HOLD 500 Key_W` | Hold the specified keys for the requested integer milliseconds |
 | `TEXT "Hello 世界"` | Type one JSON-quoted string as Unicode |
-| `WAIT`, `DONE`, `HANDOFF` | Take a new observation, request fresh proof, or stop |
+| `WAIT`, `DONE`, `HANDOFF` | Take a new observation, claim completion, or hand off |
 
 - Qwen4 sees repeated target and nearby click counts when the latest input
   matches an earlier delivery in the same foreground epoch. Repetition alone
@@ -179,11 +178,11 @@ are independent examples for that scope.
   `HOLD 800 Key_LeftShift Key_W`, add
   `{"keys":["Key_LeftShift","Key_W"],"maxMs":800}` to `holds`.
   The model cannot hold a key across decisions. The host owns release.
-- `MOVE target` requires its own grant in an explicit scope. It costs one
+- `MOVE AT x,y` requires its own grant in an explicit scope. It costs one
   input. Windows reports the cursor position and released buttons through
   `setcursorpos`. Only the next image shows whether a tooltip cleared.
   No automatic pointer movement follows a drag.
-- `DRAG source | destination` uses two independently recognizable descriptions.
+- `DRAG AT x1,y1 | AT x2,y2` gives both points in one decision.
   An explicit scope must grant `DRAG` and cover both points. One 275 ms gesture
   consumes one action. The receipt checks the released buttons and final cursor
   position. Verify the actual drop on a new frame.
@@ -191,8 +190,7 @@ are independent examples for that scope.
   own `modifiedClicks` list. Each entry grants exactly one button and one
   ordered list of 1–8 distinct physical modifiers. Use `LEFT` or `RIGHT`
   and the left or right Control, Shift, Alt or Win keys. Join multiple
-  names with `+` in the model reply. Only the target description goes to
-  the locator. Neither `CLICK` plus `PRESS` nor a keyboard chord grants
+  names with `+` in the model reply. Neither `CLICK` plus `PRESS` nor a keyboard chord grants
   this operation. A modifier click alone needs no `keyboard` grant and
   permits no standalone keys or ordinary clicks.
 - One episode can allow several combinations. The list defines which
@@ -213,7 +211,7 @@ are independent examples for that scope.
   Each stage starts with a 256-token output limit. Use short strings.
 - `limits` is optional. Omit `actions`, `decisions` or `seconds` for no
   corresponding episode quota. Explicit zero actions means read-only.
-  A deadline includes model startup and proof. Without a deadline or decision
+  A deadline includes model startup and decisions. Without a deadline or decision
   quota the episode may run until stopped, including on repeated bad replies.
   Evidence accepts `maxAgeMs` of 1–5000 ms and uses 5000 when omitted.
   The legacy `repeat` field is ignored. A new model decision may repeat an
@@ -251,24 +249,17 @@ invocation snapshots and receipts. `pixels/` holds lossless, unmarked PNGs
 keyed by the native BGRX digest. A `TEXT` decision and its receipts record
 the character count. The guide, model readings and images can still expose
 typed content. Keep all artifacts private.
-`proof.png` is a separate fresh observation
-taken after `DONE`. The verification prompt contains only the visible
-condition with the new image, without previous decisions or cached image
-state. Both reads use the same model and can share a visual mistake.
-A NO or UNKNOWN returns feedback to Qwen4 on the same stream if another
-decision is available. The latest proof replaces `proof.png`. Each attempt
-is recorded in the journal.
 
-The terminal JSON line summarizes `assessment.json`. Require a zero exit
-status and `accepted=true`. A `proof_contradicted` or `proof_unknown` result, a handoff,
-a budget stop, or a failed cleanup cannot pass. The Harness does not release
-the PC recording itself. Cross-turn key holds are unavailable.
+Each turn has one decision request. `DONE` ends the episode immediately
+with `end=model_done`. `HANDOFF` reports `end=handoff`. Both are normal
+exits. Neither produces proof or sets `accepted=true`. The Harness checks
+the original goal against a fresh screen and execution record after exit.
+The Harness does not release the PC recording itself.
 
 ### Token budget observations
 
 The result line and `assessment.json` report `tokenBudget` totals and
-`tokenBudgetByStage` for decide and locate. Independent
-proof has its own budget recorded in `verification.prompt` outside these totals.
+`tokenBudgetByStage` for decide only.
 Each stage starts at 256 output tokens per episode. On truncation, discard the
 answer and reobserve. The next request for that stage gets 2048 tokens, then
 4056 after another truncation. The limit stays raised through success and
@@ -291,13 +282,14 @@ private folder containing two distinct opaque 2560×1440 PNG or JPEG
 files named `first` and `second` and a `task.json` with just `goal`,
 `guide` and `condition`. Choose an independently visible condition true
 in both pictures. The fixture replaces the first still during inference,
-requires one decision on the first and independent proof on the second,
+requires a decision-only completion with no independent proof,
 and provides only a loopback catalog. No Windows host is involved.
 
 ```sh
 QWEN4_NATIVE_ACCEPTANCE=1 go test -count=1 -run '^TestNativeReadOnlyStillPair$' ./internal/evidencehttp
 ```
 
+The historical results below predate decision-only execution.
 On 2027-01-01 the same two archived game HUD captures and short read-only
 guide exhausted one decision with one discard on the old loop at
 `0111fad4`. The revised loop reached `DONE` and independent `YES` in

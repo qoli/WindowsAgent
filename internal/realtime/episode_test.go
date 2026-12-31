@@ -105,6 +105,13 @@ func (h *fixtureHost) Dispatch(ctx context.Context, _ evidencepull.Header, c Cal
 
 func episodeFixture(t *testing.T, answers ...string) (*episode, *fakeLive, *fixtureHost) {
 	t.Helper()
+	e, model, host := liveEpisodeFixture(t, answers...)
+	e.session.legacyInference = true
+	return e, model, host
+}
+
+func liveEpisodeFixture(t *testing.T, answers ...string) (*episode, *fakeLive, *fixtureHost) {
+	t.Helper()
 	_, model := fixtureSession(t, answers...)
 	pixels := make([]byte, 1000*500*4)
 	for i := range pixels {
@@ -622,5 +629,24 @@ func TestHandoffReconsidersChangedScreen(t *testing.T) {
 	f.guardChange = true
 	if err := e.run(context.Background()); err != nil || e.result.Discarded != 1 || e.result.End != "model_done" || h.calls != 0 {
 		t.Fatal(err, e.result)
+	}
+}
+
+func TestLiveDecisionOnly(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		inputs  int
+	}{
+		{"CLICK AT 500,500", 1}, {"DRAG AT 300,500 | AT 600,500", 1},
+		{"CLICK label", 0}, {"DRAG AT 300,500 | slot", 0}, {"RIGHT AT 1000,100", 0},
+	} {
+		e, m, h := liveEpisodeFixture(t, tc.command, "DONE")
+		e.config.Scope = DesktopScope()
+		if err := e.run(context.Background()); err != nil || h.calls != tc.inputs || len(m.prompts) != 2 || m.condition != "" || e.result.End != "model_done" || e.result.Accepted || e.result.Proof != nil || len(e.result.ByStage) != 1 || e.result.ByStage[Decide].Requests != 2 || !e.session.terminal {
+			t.Fatal(tc.command, err, e.result)
+		}
+		if !strings.Contains(m.prompts[0], e.config.Task.Condition) || !strings.Contains(m.prompts[0], "DRAG AT x1,y1 | AT x2,y2") {
+			t.Fatal(m.prompts[0])
+		}
 	}
 }

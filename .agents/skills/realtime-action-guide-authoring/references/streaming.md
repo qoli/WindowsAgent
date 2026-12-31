@@ -26,17 +26,17 @@ Qwen4 持續看主螢幕可見畫面，任務文件不列程式、PID、路徑�
 
 1. **直接決策。** Qwen4 根據當幀畫面、任務目標、完整指南與可用執行歷史選擇下一步。沒有強制的 `READ` 請求。
 2. **核對進度。** 有操作回執時，從畫面確認效果。達標就停，否則依現況選一步。
-3. **`CLICK`、`RIGHT`、`MODCLICK`、`MOVE` 和 `DRAG` 需要定位。** 定位分支看到最新畫面和模型選的目標描述。用可獨立辨認的視覺特徵，例如「設定視窗右上角的最小化橫線」。避免「前述按鈕」「第三步的目標」。Qwen4 自行定位，既有介面換算座標。鍵盤命令直接進入派發前檢查。
+3. **同一次決策給出座標。** 指南描述可見目標，不預填座標。Qwen4 依最新全圖自行選點，直接回覆帶有全圖 0–999 正規化座標 `AT x,y` 的命令。只有描述或座標無效時，丟棄提案，不派發輸入，也不追加定位推理。
 
-Qwen4 以目標描述或全圖 0–999 正規化座標 `AT x,y` 定位。`GRID`、`CELL`、`ZOOM`、`NEXT`、`DETAIL` 已停用，執行器也不插入 `REFINE`、`BASELINE`、`INSPECT`。指南不使用這些命令。由 Qwen4 依最新全圖與操作回執判斷進度。見[執行器語法](../../../../cmd/realtime-action/README.md#pointer-targets)。
+每輪只有 `DECIDE`。`GRID`、`CELL`、`ZOOM`、`NEXT`、`DETAIL` 已停用，執行器不插入 `LOCATE`、`REFINE`、`BASELINE`、`INSPECT` 或 `PROOF`。見[執行器語法](../../../../cmd/realtime-action/README.md#pointer-targets)。
 
-`MOVE 目標` 只移動游標，不會點擊或搬移物件。若浮窗遮擋，描述可辨認的中性位置並在新幀確認。明確限制操作時須另列 `MOVE`。
+`MOVE AT x,y` 只移動游標，不會點擊或搬移物件。若浮窗遮擋，描述可辨認的中性位置並在新幀確認。明確限制操作時須另列 `MOVE`。
 
-單次左鍵拖曳用 `DRAG 來源 | 落點`，例如 `DRAG 左側藍色方塊 | 右側空白框中央`。兩端依最新且仍有效的畫面定位，不能用「它」或「旁邊」指代另一端。一次派發包含按下、移動和放開。明確限制操作時列入 `DRAG`，區域涵蓋兩端。下一幀核對兩端的預期變化，回執只證明輸入已送達。
+單次左鍵拖曳用 `DRAG AT x1,y1 | AT x2,y2`。來源和落點在同一次決策給出。一次派發包含按下、移動和放開。明確限制操作時列入 `DRAG`，區域涵蓋兩端。下一幀核對兩端的預期變化，回執只證明輸入已送達。
 
 **核對每個階段。** 在相應段落寫明對象、可見特徵、操作範圍和判斷依據。
 
-一行一個命令的要求只適用於 Qwen4 每次決策的輸出。滑鼠可用 `CLICK 描述`、`RIGHT 描述`、`MODCLICK LEFT Key_LeftShift 描述` 或 `MODCLICK RIGHT Key_LeftControl+Key_LeftShift 描述`。鍵盤可用 `PRESS Key_Backspace`、`CHORD Key_LeftShift Key_A`、`HOLD 500 Key_W` 或 `TEXT "Hello"`。停止或等待可用 `WAIT`、`DONE`、`HANDOFF`。按[授權文件](../../../../cmd/realtime-action/README.md#explicit-input-authorization)核對實際可用命令。決策、定位及終驗各自從 256 tokens 起步。截斷時只提高該階段下次請求的上限，依序為 2048、4056，保留到本次 episode 結束。格式錯誤不升額。兩種情況都丟棄回答，改看新幀。
+一行一個命令的要求只適用於 Qwen4 每次決策的輸出。滑鼠可用 `CLICK AT x,y`、`RIGHT AT x,y`、`MODCLICK LEFT Key_LeftShift AT x,y` 或 `MODCLICK RIGHT Key_LeftControl+Key_LeftShift AT x,y`。鍵盤可用 `PRESS Key_Backspace`、`CHORD Key_LeftShift Key_A`、`HOLD 500 Key_W` 或 `TEXT "Hello"`。停止或等待可用 `WAIT`、`DONE`、`HANDOFF`。按[授權文件](../../../../cmd/realtime-action/README.md#explicit-input-authorization)核對實際可用命令。決策從 256 tokens 起步。截斷時只提高該階段下次請求的上限，依序為 2048、4056，保留到本次 episode 結束。格式錯誤不升額。兩種情況都丟棄回答，改看新幀。
 
 `TEXT` 的參數須為 JSON 雙引號字串，不能含控制字元或換行。實體鍵和 Unicode 文字不會互相替代。禁止輸入祕密。歷史及命令紀錄只保留文字字數，指南、讀值和截圖仍可能包含原文。
 
@@ -60,7 +60,7 @@ Qwen4 以目標描述或全圖 0–999 正規化座標 `AT x,y` 定位。`GRID`�
 
 Harness 的跨輪底稿與模型在本輪看到的歷史分開處理。不要把先前 episode 的日誌、進度報告或快照讀值拼接進提示。接續時依[歷史資訊取捨](../SKILL.md#歷史資訊取捨)提煉仍影響操作的規則。
 
-- 決策保留跨程序的操作與回執，超過上下文容量時先省略較舊的紀錄。定位和終驗不接收歷史。
+- 決策保留跨程序的操作與回執，超過上下文容量時先省略較舊的紀錄。
 - 模型依指南和新畫面決定是否重試。舊的 `limits.repeat` 已無作用。未決的派發不會自動重送。
 - 僅在有實際需求時設定操作次數、決策次數、時限或幀齡。成功解析的決策才計次。最後一輪可以操作，但操作回執無法證明目標已達成。
 
@@ -68,9 +68,9 @@ Harness 的跨輪底稿與模型在本輪看到的歷史分開處理。不要把
 
 Qwen4 看見全部完成條件才提議 `DONE`，若要求經歷特定流程，起點符合終局外觀仍不能宣告成功。`model_done` 只記錄模型聲明。分開核對 `events.jsonl` 內 `turn` 的 `reading` 和 `branches`，注意文字命令會隱去內容。讀值正確仍可能誤選動作、過早交回或多點一次。保留矛盾的原答，不改寫 Qwen4 的判定。唯讀必須由 Harness 禁止輸入。
 
-提出 `DONE` 後，由 Qwen4 使用同一前景代次的新幀和獨立可見條件另做唯讀判斷，不提供先前答案或歷史，終驗本身不派發操作。若結果是 `NO` 或 `UNKNOWN` 且仍可決策，交由同一串流的 Qwen4 觀察新幀、自行修正。即使開啟 `--reuse-identical`，終驗仍須重新編碼、以全新圖片識別碼讀取並檢查零重用。核對程序正常結束、`assessment.json` 的 `accepted=true` 與 `proof.verdict=YES`。若只取得 `DONE`，回報「模型聲明完成，尚未獨立驗收」。
+每輪主提示都包含 `task.condition`。提出 `DONE` 後直接退出，沒有第二次模型判斷。查看 `assessment.json` 的 `end`，區分 `model_done` 和 `handoff`。這兩種正常退出都保留 `accepted=false`，不產生 `proof`。
 
-**退出後由 Harness 核對原始 Goal。** 在查看授權內重新擷取並查看當前畫面，將現況與過程證據一起對照原始要求。這項核對不回填 `proof.verdict` 或 `accepted`。例如重啟任務中，零輸入就得到藏身所終驗 `YES`，仍須處理未完成的重啟。若退出後已在目標倉庫頁，接續指南直接從本頁整理開始。
+**退出後由 Harness 核對原始 Goal。** 在查看授權內重新擷取並查看當前畫面，將現況與過程證據一起對照原始要求。例如重啟任務中，零輸入就得到 `DONE`，仍須處理未完成的重啟。若退出後已在目標倉庫頁，接續指南直接從本頁整理開始。
 
 ## 歷史反例｜計算機顯示 64
 
@@ -86,7 +86,7 @@ After an input with unchanged display, WAIT once. If still unchanged, retry once
 A lone 0 means empty. CLICK the first missing digit only on a correct prefix of 64. For any wrong or extra digit, CLICK Backspace once and read again. Never append to a wrong prefix.
 ```
 
-以「刪掉錯誤尾碼的次數＋補齊剩餘數字的次數」衡量進度。單獨的 0 當空白。每個正確生效的編輯會讓這個數值減 1。終驗時由 Qwen4 另讀新幀，檢查完整數字等於 64。
+以「刪掉錯誤尾碼的次數＋補齊剩餘數字的次數」衡量進度。單獨的 0 當空白。每個正確生效的編輯會讓這個數值減 1。Qwen4 在決策時核對新幀，檢查完整數字等於 64。
 
 | 新讀值 | 無待確認輸入時的選擇 | 剩餘編輯次數 |
 |---|---|---|

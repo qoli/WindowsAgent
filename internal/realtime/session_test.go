@@ -88,6 +88,7 @@ func fixtureSession(t *testing.T, answers ...string) (*Session, *synthetic) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.legacyInference = true
 	return s, m
 }
 

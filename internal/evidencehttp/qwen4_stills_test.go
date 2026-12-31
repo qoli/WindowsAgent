@@ -3,7 +3,7 @@ package evidencehttp
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+
 	"encoding/json"
 	"fmt"
 	"image"
@@ -96,12 +96,14 @@ func TestNativeReadOnlyStillPair(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if !a.Accepted || a.Decisions != 1 || a.Inputs != 0 || a.Discarded != 0 || a.Proof == nil ||
-		a.Proof.Frame == nil || a.Proof.Frame.Digest != fmt.Sprintf("%x", sha256.Sum256(images[1])) {
-		t.Fatal("expected independent proof on second still")
+	if a.End != "model_done" || a.Accepted || a.Proof != nil || a.Decisions != 1 || a.Inputs != 0 || len(a.ByStage) != 1 || a.ByStage[realtime.Decide].Requests == 0 {
+		t.Fatal("expected decision-only completion")
 	}
-	// The decision must actually have used the earlier still.
-	if _, err = os.Stat(filepath.Join(dir, "pixels", fmt.Sprintf("%x.png", sha256.Sum256(images[0])))); err != nil {
-		t.Fatal("missing first still")
+	turns := replayTurns(t, dir)
+	if len(turns) == 0 || turns[len(turns)-1].Op != realtime.Done {
+		t.Fatal("missing completion")
+	}
+	if _, err = os.Stat(filepath.Join(dir, "pixels", turns[len(turns)-1].Frame.Digest+".png")); err != nil {
+		t.Fatal(err)
 	}
 }

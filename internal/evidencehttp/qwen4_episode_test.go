@@ -139,7 +139,7 @@ func replayHTTP(t *testing.T, endpoint, actionID, runtime string, run func(*http
 }
 
 // These are full Go episodes on the real model, with reverse mTLS and an
-// archived panel. The negative condition never enters the decision prompts.
+// archived panel. The decision includes the completion condition.
 func TestNativeQwen4Episode(t *testing.T) {
 	for _, verdict := range []string{"YES", "NO", "stop", "identical"} {
 		t.Run(verdict, func(t *testing.T) {
@@ -147,7 +147,8 @@ func TestNativeQwen4Episode(t *testing.T) {
 			defer cancel()
 			srv, c, index, task := panelFixture(t, ctx)
 			if verdict == "NO" {
-				task.Condition = "The central rectangle is blue and reads START."
+				task.Condition = "The central rectangle is yellow and reads STOP."
+				task.Guide += "\nIf the final screen shows PASS but the completion condition is unmet, HANDOFF instead of DONE."
 			}
 			dir := filepath.Join(t.TempDir(), "episode")
 			j, err := realtime.NewJournal(dir)
@@ -201,27 +202,27 @@ func TestNativeQwen4Episode(t *testing.T) {
 				expectIdenticalEpisode(t, dir, a, runtime.Plan.Identity().PrefixTokens)
 				return
 			}
-			wantEnd := "model_done"
+			wantEnd, refreshes := "model_done", 2
 			if verdict == "NO" {
-				wantEnd = "proof_contradicted"
+				wantEnd, refreshes = "handoff", 3
 			}
-			if a.End != wantEnd || a.Proof == nil || a.Proof.Verdict != verdict || a.Accepted != (verdict == "YES") ||
-				a.Inputs != 2 || a.Receipts != 2 || index.Load() != 2 || a.Feed.Barriers != 2 || a.Feed.Refreshes != 3 || a.Proof.Answer.Reused != 0 {
+			if a.End != wantEnd || a.Proof != nil || a.Accepted || len(a.ByStage) != 1 || a.ByStage[realtime.Decide].Requests != 3 ||
+				a.Inputs != 2 || a.Receipts != 2 || index.Load() != 2 || a.Feed.Barriers != 2 || int(a.Feed.Refreshes) != refreshes {
 				t.Fatalf("unexpected episode: %+v", a)
 			}
-			for _, file := range []string{"assessment.json", "manifest.json", "proof.png", "events.jsonl"} {
+			for _, file := range []string{"assessment.json", "manifest.json", "events.jsonl"} {
 				if st, err := os.Stat(filepath.Join(dir, file)); err != nil || st.Size() == 0 {
 					t.Errorf("missing %s", file)
 				}
 			}
-			t.Logf("verified %s accepted=%t startup %.1f ms total %.1f ms, %d frames, %d inputs, %d receipts", verdict, a.Accepted, a.StartupMS, a.ElapsedMS, a.Feed.Frames, a.Inputs, a.Receipts)
+			t.Logf("case %s accepted=%t startup %.1f ms total %.1f ms, %d frames, %d inputs, %d receipts", verdict, a.Accepted, a.StartupMS, a.ElapsedMS, a.Feed.Frames, a.Inputs, a.Receipts)
 		})
 	}
 }
 
 func expectIdenticalEpisode(t *testing.T, dir string, a realtime.Assessment, prefix int) {
 	t.Helper()
-	if !a.Accepted || a.Proof == nil || a.Proof.Answer == nil || a.Proof.Verdict != "YES" || a.Proof.Answer.Reused != 0 || a.Proof.ReusedImage != 0 || a.Waits != 1 || a.Decisions != 2 || a.Receipts != 0 || a.Inputs != 0 || a.Feed.Barriers != 1 {
+	if a.End != "model_done" || a.Accepted || a.Proof != nil || a.Waits != 1 || a.Decisions != 2 || a.Receipts != 0 || a.Inputs != 0 || a.Feed.Barriers != 1 {
 		t.Fatalf("bad repeat read %+v", a)
 	}
 	turns := replayTurns(t, dir)

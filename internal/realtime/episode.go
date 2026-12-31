@@ -310,6 +310,10 @@ func (e *episode) run(ctx context.Context) error {
 					return e.session.Handoff(t.ID)
 				}
 			case Done:
+				if !e.session.legacyInference {
+					e.result.End = "model_done"
+					return e.session.Done(t.ID)
+				}
 				err = e.verify(ctx, t)
 				if err == nil {
 					if e.result.End == "model_done" || e.config.Limits.Decisions > 0 && e.result.Decisions >= e.config.Limits.Decisions {

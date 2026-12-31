@@ -77,7 +77,7 @@ func TestChainNativeQueries(t *testing.T) {
 
 func TestLiveSessionUsesOnlyFullFrameCommands(t *testing.T) {
 	for _, command := range []string{"ZOOM 0,0 999,999 title", "NEXT stage | done", "DETAIL DRAG AT 300,500 | AT 600,500", "REFINE item", "BASELINE source", "INSPECT destination"} {
-		e, m, h := episodeFixture(t, command, "HANDOFF")
+		e, m, h := liveEpisodeFixture(t, command, "HANDOFF")
 		e.config.Scope = DesktopScope()
 		if err := e.run(context.Background()); err != nil || h.calls != 0 || len(m.prompts) != 2 || e.result.End != "handoff" || e.result.Progress != nil || len(e.result.ByStage) != 1 || e.result.ByStage[Decide].Requests != 2 {
 			t.Fatal(command, err, e.result)
