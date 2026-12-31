@@ -149,6 +149,37 @@ Apply these rules to new and existing Actions. Start with one sentence naming
 the authorized target, permitted effects, evidence of completion and what
 remains knowable after interruption. Example limits belong to their packages.
 
+### Optimize end-to-end reliability
+
+Maximize the probability of correctly completing the authorized objective
+within its time, resource and risk limits. Hold the objective, workload and
+success criteria fixed when comparing designs. Count a wrong effect or a
+false success claim as a failure even when every check passed. A justified
+stop can protect the user while leaving the objective unfinished.
+
+Authorization, foreground and target identity, Rule generation, permissions
+and required proof of effects remain hard constraints. Respect any explicit
+risk ceiling. Never invent a risk allowance or trade a mandatory safeguard
+for throughput.
+
+Every check can fail. Evaluate an optional check against the same workflow
+with the other checks in place. Count the wrong outcomes it uniquely
+prevents and the correct completions it costs. Include time spent checking,
+evidence that expires during the delay, recovery and downstream work lost
+to a stop. Weigh consequences as well as counts. A plausible hazard alone
+does not establish that another blocking check improves the outcome.
+
+Use the strongest available evidence proportionate to the decision. A proof
+of redundancy or a reproducible counterexample can settle a design question
+without estimating a production rate. Label assumptions and unknowns.
+Missing statistics create no new runtime prerequisite.
+
+For a sequence that requires every step, multiply each step's probability
+of success **conditional on all preceding steps succeeding**. For fallback,
+count the extra completions among cases where the primary actually returned
+an eligible miss. Shared detectors and repeated observations can fail
+together. Do not multiply standalone rates without evidence of independence.
+
 ### Model the external system
 
 Every Action relies on a model of the application. Before adding a condition,
@@ -169,6 +200,21 @@ of a controller inventory unless the application makes one depend on the
 other. A missing signal proves absence only when the observation covers
 every relevant way the target could be present.
 
+**Evidence compatibility.** Compare observations against the expected
+transition for the same target. A previously unknown field becoming known
+adds information. Check it against established facts. Losing a reading
+leaves a gap. Two unknown readings prove no stability. A known occupied
+slot becoming empty may contradict an unchanged inventory or confirm an
+authorized removal. Only the decision that depends on the missing fact
+needs to wait or stop. Respect shared preconditions and observation budgets.
+
+**Decision equivalence.** Compare the properties that determine the claim
+or effect. If two measurements still identify the same unique target and
+produce the same valid input under the current mapping, a raw coordinate
+difference alone cannot justify rejection. Equal coordinates alone cannot
+prove identity. Retain exact comparisons where equality is itself required,
+such as a generation binding.
+
 Choose evidence by the consequence of a wrong decision. A read may return
 verified fields with explicit gaps. A reversible adjustment needs a way to
 observe its effect and recover. An irreversible operation needs fresh proof
@@ -186,9 +232,9 @@ when an input is unsafe and the observation budget permits.
    only under an explicit bounded policy. On exhaustion report the uncertainty.
 3. **Failure scope.** Isolate a fault only if other results remain valid.
    Stop all work that depends on a lost shared precondition.
-4. **Ownership and cost.** Among designs passing the first three checks,
-   reuse the smallest complete capability and remove unnecessary dependencies.
-   Optimize latency and coverage only within those constraints.
+4. **Reliability and cost.** Among designs passing the first three checks,
+   compare correct completion, residual risk and cost across the workflow.
+   Reuse the smallest complete capability and remove redundant dependencies.
 
 Stopping input, ending observation and declaring failure are separate decisions.
 A lower priority cannot waive a higher one.
@@ -210,12 +256,13 @@ A lower priority cannot waive a higher one.
    Keep a measured scroll step internal when it needs the parent's prior
    viewport. Do not publish every helper or duplicate navigation in each flow.
    Decide reuse by contract and exposure by safe independent invocation.
-4. **Minimum dependencies.** For each blocking check identify the specific
-   unauthorized effect, wrong operation or false claim it prevents. Test
-   whether the promised result can still be established when the check fails.
-   If so, allow that path throughout the caller, children and readers. A
-   quoted sale needs price evidence. A direct NPC sale can omit price OCR.
-   Separate modes when removing a dependency changes the promise.
+4. **Minimum dependencies.** For each blocking check identify the contract
+   obligation it enforces or its [marginal benefit](#optimize-end-to-end-reliability).
+   If valid evidence can independently establish the result when the check
+   fails, allow that path through callers, children and readers. Keep hints
+   advisory unless their failure invalidates the decision. A quoted sale
+   needs price evidence. A direct NPC sale can omit price OCR. Separate
+   modes when removing a dependency changes the promise.
 5. **Fault tolerance.** Define the variation that preserves the answer and
    the nearest change that invalidates it. Account for measurement error,
    content, layout and timing. Derive tolerances from target geometry,
@@ -234,7 +281,10 @@ A lower priority cannot waive a higher one.
    partial while retaining verified entries. Do not use unresolved geometry
    for withdrawal or claim complete totals. If the process or page identity
    changes, stop dependent work. Preserve partial results only where the
-   schema supports them and declare their remaining valid uses.
+   schema supports them and declare their remaining valid uses. For batches,
+   identify which later items depend on a failed step and where verified
+   progress permits safe continuation or resumption. Assess complete batches
+   and verified items out of all planned items separately.
 8. **Evidence validity.** Bind transient identity and geometry to the same
    frame. Recheck volatile conditions after slow work or meaningful transitions.
    A declared save-file result can describe the last save. It cannot authorize
@@ -456,8 +506,10 @@ Failure must remain visible at the layer that owns it.
   This never permits retrying a failed invocation or bypassing permissions,
   protocol, schema, process identity or deadline checks.
 - Domain `UNKNOWN` represents an owning classifier's valid insufficient or
-  ambiguous evidence. It must not absorb infrastructure failure or be replaced
-  with cached, commanded, guessed, or previous state.
+  ambiguous evidence. Within a declared observation budget, an inconclusive
+  sample may permit another read. Prior evidence may reveal contradictions
+  but cannot fill gaps in a required fresh result. Never convert infrastructure
+  failure to `UNKNOWN` or substitute commanded or guessed state.
 - Multiple observation sources are allowed only when their order and transition
   rules are explicit in the package task, implementation, schemas, tests, and
   output attempts. In a primary-first mode, attempt the primary independently.

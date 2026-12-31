@@ -99,8 +99,9 @@ model turns.
 
 ## Design evidence before implementation
 
-Use the [external system model](../../../Rules/AGENTS.md#model-the-external-system)
-and the ten principles to review new and existing Actions. For a defect,
+Use the [reliability objective](../../../Rules/AGENTS.md#optimize-end-to-end-reliability),
+[external system model](../../../Rules/AGENTS.md#model-the-external-system)
+and ten principles to review new and existing Actions. For a defect,
 start with [failure analysis](#6-analyze-failures) and revisit the affected
 decisions. Record the promise, assumptions and transitions in `TASK.md` and
 the counterexamples in tests. Scale the work to the decision being made.
@@ -109,32 +110,54 @@ the counterexamples in tests. Scale the work to the decision being made.
 
 Name the caller's target, permitted effects, price or other limits and
 earliest safe handoff. Trace existing callers, children and readers.
-Compare available successes and failures, including the starting state,
-input mode, content and timing. Separate real observations from synthetic
-experiments. If the evidence fits several explanations, identify the
-smallest observation that would distinguish them. Use existing fixtures
-or authorized observations. A single successful run cannot establish a
-universal precondition.
+Define the outcome and denominator before counting. For a batch, report
+fully verified batches per batch started and verified items per item
+planned. Keep stopped, unattempted and unresolved work visible. A last
+event locates a stop. Calling it a false rejection requires independent
+evidence that the rejected path was valid.
+
+Compare outcomes by Rule generation, starting state, input mode, content,
+timing and batch size where relevant. Separate live observations, historical
+records, synthetic cases and model predictions. If several explanations fit,
+find the smallest fixture or authorized observation that distinguishes them.
 
 ### 2. Model states and transitions
 
-Before coding, describe what can change without changing the answer, what
-would change it and how to tell the difference. Include already satisfied,
-in progress and indistinguishable states where applicable. For each blocking
-check, remove it mentally and name the exact wrong claim or effect now
-possible. Move it to the first decision that needs it. A layout hint may
-help find a target without being necessary to read its data.
+Describe what can change without changing the answer and what would change
+it. Include already satisfied, in progress and indistinguishable states.
+For the same target and phase, classify new evidence against the expected
+transition before comparing raw values.
+
+| Observation | Decision |
+|---|---|
+| Known and consistent | Use it within its scope and freshness limits. |
+| Unknown becomes known | Check against independently established facts. Accept compatible refinement. |
+| Known becomes unknown or remains unknown | Mark the gap. Resample only within budget. Require fresh proof for dependent effects. |
+| Known facts conflict with the expected transition | Suspend dependent input and reconcile or stop under the contract. |
+
+Test equivalence at the decision boundary. For a mapping
+`floor((3*y + 2)/4)`, both 982 and 983 produce 737. Given unchanged target
+identity and a valid hit region, both authorize the same coordinate. Test
+984 separately because it maps to 738. Also replace the target at 737 and
+verify that equal coordinates cannot bypass the identity check.
 
 ### 3. Design observations
 
-Compare sources by the facts they prove, coverage, freshness, cost and
-failure modes. Trace shared dependencies. Two readers that require the
-same panel detector lose coverage together. For ordered sources, define
-the primary attempt, the precise domain result that permits fallback and
-what the next source can establish. A fallback that finds occupancy cannot
-supply item identity. Keep order, transitions and attempts consistent in
-task, code, schemas, tests and output. Never switch sources on infrastructure
-failure or silently change modes.
+Compare coverage, accuracy, freshness, cost and shared failure modes. For
+each gate identify the obligation or unique error it catches after other
+checks. Place it at the first decision that needs it. Trace optional
+dependencies into child readers. Two readers gated by the same detector
+can both lose the very cases the fallback should recover.
+
+For a primary followed by one fallback, let `B` mean correct primary
+completion, `M` an eligible primary miss and `A` correct fallback completion
+of the same goal. The total is `P(B) + P(M) × P(A | M)` when these are the
+only completion paths. Measure recovery among eligible misses. With no
+eligible misses, report zero observed recoveries and leave the conditional
+rate unestimated. Occupancy alone cannot recover item identity.
+Declare order, transition reasons and attempts consistently in task, code,
+schemas, tests and output.
+Never switch sources on infrastructure failure or silently change modes.
 
 For visual features, compare signal variation with nearby distractors.
 Choose the measurement and search range from that comparison. Distinguish
@@ -148,6 +171,14 @@ For each phase, observe current state, check for completion, choose the
 smallest necessary operation and observe its effect before deciding again.
 Omit input for reads. Map same-Rule children to results. Expose independent
 navigation when safe and keep steps requiring a parent's viewport internal.
+
+For a chain of required steps, estimate `P(all) = ∏ pᵢ`, where each `pᵢ`
+conditions on prior success and includes allowed recovery. With equal
+conditional rates, a hypothetical 95% complete-batch target over 20 items
+requires `0.95^(1/20) ≈ 99.744%` per item across all its steps. Use an
+actual target only when supplied by the task or contract. Trace repeated
+checks, delays and shared failures against that budget. For branching or
+resumable workflows, follow the actual paths and count each goal once.
 
 Specify separate sample and command budgets, total deadline and stop
 conditions. Distinguish never sent, possibly sent and verified effects.
@@ -164,7 +195,7 @@ prove only execution of an input primitive.
 
 For conflicts, apply [the ordered decision procedure](../../../Rules/AGENTS.md#resolve-conflicts-in-order).
 Check authorization and safety first, evidence and possible effects second,
-failure scope third and ownership and cost last. Freeze unsafe input even
+failure scope third and reliability and cost last. Freeze unsafe input even
 when the contract still allows observation. If unresolved, stop at the owning
 boundary and report exactly what remains unknown.
 
@@ -199,6 +230,20 @@ Vary one factor at a time, then combine changes that occur together. Derive
 expected answers from the fixture's known state. Check both false rejection
 and false acceptance.
 
+- **Paired ablation.** When a disputed optional check needs empirical
+  evaluation, replay the same labeled cases with the current check and a
+  variant that removes, changes or makes it advisory. Hold other logic and
+  initial conditions fixed.
+  Simulate effects offline, especially irreversible ones. Record where the
+  final outcome changes in each direction. A downstream rejection in both
+  variants gives the earlier check no extra prevention credit for that
+  outcome. Compare intermediate effects, elapsed time and input counts
+  separately.
+- **Evidence compatibility.** Keep the modeled inventory unchanged while
+  different cells become unreadable on successive frames. Test recovery
+  with a complete fresh frame, persistent gaps at exhaustion and a genuine
+  unexpected change. Verify that no old cell fills a fresh gap and that
+  another observation never duplicates an uncertain command.
 - **Source independence.** With valid primary data, make the fallback hint
   absent or misleading. Assert primary success and zero fallback calls.
   Then force a declared domain miss and verify exact attempt order, reason
@@ -217,6 +262,21 @@ and false acceptance.
   and command counts, including zero duplicate effects.
 
 ### 6. Analyze failures
+
+Rank changes by their marginal effect on the goal. For comparable costs,
+estimate the loss avoided by an optional check as
+`E[loss without check] − E[loss with check]`. Include wrong effects,
+lost completions, time, stale evidence and recovery without double counting.
+When costs or frequencies are unknown, report the tradeoffs separately.
+Do not assign invented weights or relax mandatory safeguards.
+
+Report paired counts with denominators. For labeled decisions, divide
+false rejections by valid cases and false acceptances by invalid cases.
+Report a rate only when its denominator is positive. Keep unlabeled cases
+separate. A synthetic counterexample proves possibility.
+Even exhaustive fixture coverage gives no production frequency without a
+workload model. A proof of equivalence can resolve a question without a
+sample quota.
 
 Prefer the highest-level Action whose documented postcondition owns the goal.
 Trace the first divergence between prediction and observation through the
