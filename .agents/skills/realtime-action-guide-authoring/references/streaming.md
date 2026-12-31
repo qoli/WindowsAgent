@@ -8,7 +8,7 @@ Realtime Action 唯一現行路徑為 Qwen4 Streaming。原版 GPT-Realtime 入�
 `python -m tools.realtime_action` 已退役，僅保留探索紀錄。若串流缺少必要能力，
 明確交回，不切換至原版。
 
-正式入口為 `cmd/realtime-action`。[Python 串流 CLI](../../../../tools/realtime_action/streaming/README.md) 僅供實驗。離線編寫可用假設情境。Harness 可用 [`--check`](../../../../cmd/realtime-action/README.md#check-and-attach) 核對完整任務文件、授權開關和本機模型資料，不連 PC 或啟動推理。這一步無法驗證焦點、按鍵效果或策略可行性。依[送審格式](worksheet.md#送審格式)展示首份指南，等使用者明確同意後才啟動首次實機任務，唯讀亦同。每輪退出後按[自動接續流程](../SKILL.md#每次退出後核對原始目標並自動接續)核對原始 Goal。原授權內的接續指南包含唯讀核實，均先展示全文，隨即遞送，無須再次授權。實機執行前核對新擷取的前景身分、WindowsAgent 和已啟動的 Evidence pull v1 錄製。錄製擁有者管理錄製生命週期。
+正式入口為 `cmd/realtime-action`。[Python 串流 CLI](../../../../tools/realtime_action/streaming/README.md) 僅供實驗。離線編寫可用假設情境。Harness 可用 [`--check`](../../../../cmd/realtime-action/README.md#check-and-attach) 核對完整任務文件、授權開關和本機模型資料，不連 PC 或啟動推理。這一步無法驗證焦點、按鍵效果或策略可行性。依[送審格式](worksheet.md#送審格式)展示首份指南，等使用者明確同意後才啟動首次實機任務，唯讀亦同。每輪退出後按[自動接續流程](../SKILL.md#每次退出後核對原始目標並自動接續)核對原始 Goal。原授權內的接續指南包含唯讀核實，均先展示全文，隨即遞送，無須再次授權。編寫前依[起點調查](../SKILL.md#編寫前先看起點)查看已授權的當前畫面。執行前另核對新擷取的前景身分、WindowsAgent 和已啟動的 Evidence pull v1 錄製。錄製擁有者管理錄製生命週期。
 
 交付固定的 `task.goal`、`task.guide` 與獨立的 `task.condition`。驗收條件要能單獨成立，不引述執行模型的答案。唯讀任務不加 `--enable-input`。互動任務經同意後，Harness 在檢查和執行時使用 `--enable-input`。省略 `scope` 代表可在整個可見桌面使用現有鍵鼠操作，Qwen4 依指南自選按鍵、組合及目標。只有任務需要縮小操作範圍時才列出對應的 `scope`。明列的範圍仍生效，空物件不授予任何操作。省略 `limits` 時沒有任務級次數或時間上限，模型可能持續等待，直到完成、交回、取消或發生故障。
 
