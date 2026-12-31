@@ -139,9 +139,6 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 			}
 			return err
 		}
-		if err := w.Bind(ctx, h); err != nil {
-			return err
-		}
 		return j.Record("bound", h)
 	}
 	pull := evidencereader.Options{Fresh: true, WaitMS: 200, MaxAgeMS: cfg.Limits.MaxAgeMS}

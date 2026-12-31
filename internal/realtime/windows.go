@@ -38,10 +38,11 @@ const pointerID = "windows/direct-pointer-input"
 // Windows only speaks to an existing WindowsAgent. Evidence acquisition
 // and recording authority stay on separate channels.
 type Windows struct {
-	origin    string
-	transport *http.Transport
-	record    Record
-	cursor    *Point
+	origin       string
+	transport    *http.Transport
+	record       Record
+	cursor       *Point
+	catalogEpoch uint64
 }
 
 type Record func(event string, data any) error
@@ -153,12 +154,9 @@ func (w *Windows) inventory(ctx context.Context, h evidencepull.Header, forInput
 	return nil
 }
 
-// Bind refreshes the applicable Rule at every foreground transition, even
-// when the next proposal will use only a literal input operation.
-func (w *Windows) Bind(ctx context.Context, h evidencepull.Header) error {
-	if err := w.installed(ctx, h); err != nil {
-		return err
-	}
+// Refresh the applicable catalog before the first input of each epoch.
+// The Evidence producer never waits for a Windows HTTP request.
+func (w *Windows) catalog(ctx context.Context, h evidencepull.Header) error {
 	if h.Source.RuleStatus == "unmatched" {
 		return nil
 	}
@@ -411,6 +409,12 @@ func (w *Windows) Preflight(ctx context.Context, h evidencepull.Header, op Opera
 	}
 	if err := w.inventory(ctx, h, true); err != nil {
 		return err
+	}
+	if w.catalogEpoch != h.Source.Epoch {
+		if err := w.catalog(ctx, h); err != nil {
+			return err
+		}
+		w.catalogEpoch = h.Source.Epoch
 	}
 	if op.Keyboard() {
 		return nil

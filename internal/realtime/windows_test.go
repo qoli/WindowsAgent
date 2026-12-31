@@ -80,11 +80,11 @@ func TestWindowsEndpointAndCatalog(t *testing.T) {
 					http.Error(w, "invalid", 404)
 				}
 			})
-			err := w.Bind(context.Background(), p.Header)
-			if mode == "busy" && w.Preflight(context.Background(), p.Header, Press) != ErrRuleBusy {
-				t.Fatal("busy input permitted")
+			err := w.Preflight(context.Background(), p.Header, Press)
+			if mode == "busy" && (w.installed(context.Background(), p.Header) != nil || err != ErrRuleBusy) {
+				t.Fatal("busy handling")
 			}
-			if (err == nil) != (mode == "good" || mode == "busy") {
+			if (err == nil) != (mode == "good") {
 				t.Fatal(mode, err)
 			}
 		})
@@ -109,7 +109,7 @@ func TestWindowsUnmatchedRequiresCurrentInventory(t *testing.T) {
 			}
 			fmt.Fprint(w, tc.body)
 		})
-		if err := w.Bind(context.Background(), p.Header); (err == nil) != tc.valid {
+		if err := w.Preflight(context.Background(), p.Header, Press); (err == nil) != tc.valid {
 			t.Fatalf("unmatched %+v: %v", tc, err)
 		}
 	}
